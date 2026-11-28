@@ -105,4 +105,37 @@ export const TASKS = say({
     (handle: string, more: number) => `Waiting on ${handle} +${more}`,
     (handle: string, more: number) => `En attente de ${handle} +${more}`,
   ],
+
+  /* A list dropped on the tasks or pasted into a new task's title.
+     Asana's "Create 5 tasks?". */
+  dropAList: ['Drop a list to make tasks', 'Déposez une liste pour créer des tâches'],
+  makeTasksAsk: [
+    (n: number) => (n === 1 ? 'Make 1 task?' : `Make ${n} tasks?`),
+    (n: number) => (one(n) ? `Créer ${n} tâche ?` : `Créer ${n} tâches ?`),
+  ],
+  makeTasks: [
+    (n: number) => (n === 1 ? 'Make 1 task' : `Make ${n} tasks`),
+    (n: number) => (one(n) ? `Créer ${n} tâche` : `Créer ${n} tâches`),
+  ],
+  listSays: [
+    (tasks: number, parts: number, list: string) =>
+      `${tasks === 1 ? '1 task' : `${tasks} tasks`}${parts ? ` and ${parts === 1 ? '1 subtask' : `${parts} subtasks`}` : ''}, in ${list}.`,
+    (tasks: number, parts: number, list: string) =>
+      `${one(tasks) ? `${tasks} tâche` : `${tasks} tâches`}${parts ? ` et ${one(parts) ? `${parts} sous-tâche` : `${parts} sous-tâches`}` : ''}, dans ${list}.`,
+  ],
+  tickedGo: [(list: string) => `Ticked items go in ${list}.`, (list: string) => `Les éléments cochés vont dans ${list}.`],
+  listTooLong: [
+    (n: number, most: number) => `This list has ${n} items. Up to ${most} can be made at once.`,
+    (n: number, most: number) => `Cette liste contient ${n} éléments. ${most} au maximum en une fois.`,
+  ],
+  listTooLarge: ['This file is too large to read as a list.', 'Ce fichier est trop volumineux pour être lu comme une liste.'],
+  listEmpty: ['There are no items in this file.', 'Ce fichier ne contient aucun élément.'],
+  fromAList: ['Tasks from a list', 'Tâches à partir d’une liste'],
+  makingTasks: [(made: number, n: number) => `Making ${made} of ${n}…`, (made: number, n: number) => `Création ${made} sur ${n}…`],
+  listStopped: [
+    (made: number, n: number) => `Stopped after ${made} of ${n}. The rest were not made.`,
+    (made: number, n: number) => `Arrêté après ${made} sur ${n}. Le reste n’a pas été créé.`,
+  ],
+  pasteAsOne: ['Paste as one task', 'Coller comme une seule tâche'],
+  cancel: ['Cancel', 'Annuler'],
 })

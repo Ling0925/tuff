@@ -14,7 +14,7 @@ import { useState } from 'react'
 let fromPage = false
 
 /** Whether a drag carries files from outside the page. */
-function carriesFiles(data: DataTransfer | null): boolean {
+export function carriesFiles(data: DataTransfer | null): boolean {
   return !fromPage && Boolean(data?.types.includes('Files'))
 }
 
