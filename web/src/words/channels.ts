@@ -31,8 +31,21 @@ export const CHANNELS = say({
     'Notified only when someone mentions you. Other messages show a grey count.',
     'Notification uniquement quand quelqu’un vous mentionne. Les autres messages affichent un nombre en gris.',
   ],
-  nothing: ['Nothing', 'Rien'],
-  nothingSaid: ['Muted. A grey count, no notifications.', 'En sourdine. Un nombre en gris, aucune notification.'],
+  /* Muted for a while. As
+     Slack says it: *Mute*, *For 1 hour*, *Until tomorrow*; in French
+     *Mettre en sourdine*, *Pendant 1 heure*, *Jusqu’à demain*. */
+  mute: ['Mute', 'Mettre en sourdine'],
+  muteSaid: ['A grey count, no notifications.', 'Un nombre en gris, aucune notification.'],
+  forAnHour: ['For 1 hour', 'Pendant 1 heure'],
+  untilTomorrow: ['Until tomorrow', 'Jusqu’à demain'],
+  untilMonday: ['Until Monday', 'Jusqu’à lundi'],
+  untilBackOn: ['Until I turn it back on', 'Jusqu’à ce que je la réactive'],
+  muted: ['Muted', 'En sourdine'],
+  /* "Muted until 9:00", "Muted until tomorrow at 9:00", "Muted until Mon at 9:00". */
+  mutedUntil: [(when: string) => `Muted until ${when}`, (when: string) => `En sourdine jusqu’à ${when}`],
+  tomorrowAt: [(time: string) => `tomorrow at ${time}`, (time: string) => `demain, ${time}`],
+  dayAt: [(day: string, time: string) => `${day} at ${time}`, (day: string, time: string) => `${day}, ${time}`],
+  turnBackOn: ['Turn back on', 'Réactiver'],
   notificationsFor: [(room: string) => `Notifications for ${room}`, (room: string) => `Notifications pour ${room}`],
   notifyMeAbout: ['Notify me about', 'Me notifier pour'],
   /** A room's incoming webhooks. */

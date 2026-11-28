@@ -5112,6 +5112,12 @@
         "notify": {
           "type": "string"
         },
+        "muted_until": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "unread": {
           "$ref": "#/$defs/Count"
         },

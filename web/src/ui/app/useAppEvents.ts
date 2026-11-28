@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react'
 import { isOnline, onReach, whenSignedOut, Unreachable, api } from '../../data/api.js'
 import { heard } from '../../data/live.js'
 import { readScheduled } from '../../data/scheduled.js'
-import { type Room } from '../Sidebar.jsx'
+import { type Room, levelOf } from '../Sidebar.jsx'
 import { keepOpen } from '../../data/socket.js'
 import { watching, chime, readyChime } from '../../data/chime.js'
 import { warmRoom } from '../../data/warm.js'
@@ -21,6 +21,7 @@ export function useAppEvents({
   projects,
   route,
   replace,
+  rooms,
   setRooms,
   roomsNow,
   setRevision,
@@ -34,7 +35,18 @@ export function useAppEvents({
   fromShelf,
 }: Pick<
   AppState,
-  'me' | 'projects' | 'route' | 'replace' | 'setRooms' | 'roomsNow' | 'setRevision' | 'setNotes' | 'setUnread' | 'signedIn' | 'setSignedIn'
+  | 'me'
+  | 'projects'
+  | 'route'
+  | 'replace'
+  | 'rooms'
+  | 'setRooms'
+  | 'roomsNow'
+  | 'setRevision'
+  | 'setNotes'
+  | 'setUnread'
+  | 'signedIn'
+  | 'setSignedIn'
 > &
   Pick<AppLoad, 'load' | 'shelve' | 'setStranded' | 'fromShelf'>) {
   /*
@@ -191,7 +203,8 @@ export function useAppEvents({
          screen; a mention wherever, unless the room was told to say
          nothing, in which case the server made no note to hear. */
       if (word === 'message' && room) {
-        const level = roomsNow.current.find((r) => r.id === room)?.notify ?? 'all'
+        const here = roomsNow.current.find((r) => r.id === room)
+        const level = here ? levelOf(here) : 'all'
         if (level === 'all' && !watching(room)) chime()
       }
       if (word === 'notification' && reason === 'mentioned') chime()
@@ -308,5 +321,30 @@ export function useAppEvents({
        place. */
     if (me && location.pathname === '/') replace(route)
   }, [route, projects, me, replace])
+
+  /*
+   * A room muted for a while is loud again at its moment, with nobody
+   * doing anything. The
+   * server already reads it so; the list in hand is put the same way when
+   * the soonest moment comes, so a window left open stops greying it. One
+   * past what a timer can hold (some twenty-four days) waits for a read.
+   */
+  const soonest = rooms.reduce<number | null>((n, r) => {
+    const t = r.muted_until ? Date.parse(r.muted_until) : Number.NaN
+    return Number.isFinite(t) && (n === null || t < n) ? t : n
+  }, null)
+  useEffect(() => {
+    if (soonest === null) return
+    const wait = Math.max(0, soonest - Date.now()) + 100
+    if (wait > 2 ** 31 - 1) return
+    const t = setTimeout(
+      () =>
+        setRooms((all) =>
+          all.map((r) => (r.muted_until && Date.parse(r.muted_until) <= Date.now() ? { ...r, notify: 'all', muted_until: null } : r)),
+        ),
+      wait,
+    )
+    return () => clearTimeout(t)
+  }, [soonest, setRooms])
 }
 export type AppEvents = ReturnType<typeof useAppEvents>

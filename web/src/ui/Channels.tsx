@@ -4,7 +4,9 @@ import { api, unlessOffline } from '../data/api.js'
 import { offerUndo } from '../data/undo.js'
 import { Icon } from './glyphs.jsx'
 import { Avatar, Dialog, Hairline, Popover, Segments, notALogin, findField } from './kit.jsx'
-import { roomName, type Room } from './Sidebar.jsx'
+import { levelOf, mutedUntil, mutedWords, roomName, type Room } from './Sidebar.jsx'
+import { timeOf, writtenMoment } from './RemindMe.jsx'
+import { clockIn, presets } from '../data/zone.js'
 import { recall, remember } from '../data/memory.js'
 import { MORE, PLACES, SAYS } from '../data/words.js'
 import { CHANNELS as W } from '../words/channels.js'
@@ -613,17 +615,19 @@ function RoomSettingsBody({
   )
 }
 
-const LEVELS: { id: 'all' | 'mentions' | 'none'; label: string; said: string }[] = [
+const LEVELS: { id: 'all' | 'mentions'; label: string; said: string }[] = [
   { id: 'all', label: W.allNew, said: W.allNewSaid },
   { id: 'mentions', label: W.mentionsOnly, said: W.mentionsOnlySaid },
-  { id: 'none', label: W.nothing, said: W.nothingSaid },
 ]
 
 /**
  * How loud this room is for you.
  *
- * Slack's three, behind a bell beside the room's name. Moves on the press;
- * the list is asked again after, which puts it back if the server refused.
+ * Slack's three, behind a bell beside the room's name: all new messages
+ * and mentions only, then Mute, for an hour, until tomorrow, until Monday
+ * or until you turn it back on — "For a while". Moves on the press; the
+ * list is asked again after, which puts it back if the server refused.
+ * Every row closes the menu, so it never changes height while it is open.
  */
 export function RoomNotify({
   room,
@@ -635,59 +639,151 @@ export function RoomNotify({
   /** A round grey button, on a bar of them — a room's own bar. */
   round?: boolean
 }) {
-  const [said, setSaid] = useState<Room['notify'] | null>(null)
+  const [said, setSaid] = useState<Pick<Room, 'notify' | 'muted_until'> | null>(null)
   // biome-ignore lint/correctness/useExhaustiveDependencies: what was said is about one room's setting, and goes when either changes
-  useEffect(() => setSaid(null), [room.id, room.notify])
-  const level = said ?? room.notify ?? 'all'
+  useEffect(() => setSaid(null), [room.id, room.notify, room.muted_until])
+  const now = said ?? room
+  const level = levelOf(now)
+  const until = mutedUntil(now)
+  const take = (to: Pick<Room, 'notify' | 'muted_until'>) => {
+    setSaid(to)
+    void api(`/conversations/${room.id}/notify`, {
+      method: 'PUT',
+      body: JSON.stringify(to.muted_until ? { notify: to.notify, until: to.muted_until } : { notify: to.notify }),
+    })
+      .catch(() => setSaid(null))
+      .finally(() => void onChanged())
+  }
   return (
-    <Popover
-      shape="bare"
-      width={280}
-      align="right"
-      testId="room-notify"
-      said={W.notificationsFor(roomName(room))}
-      label={
-        <span
-          data-control
-          data-level={level}
-          className={`flex items-center justify-center rounded-full ${round ? 'size-9' : 'size-8 mouse:hover:bg-[var(--hover)]'}`}
-          style={{ color: level === 'all' ? 'var(--ink-2)' : 'var(--accent)', ...(round ? { background: 'var(--track)' } : {}) }}
-        >
-          <Icon name={level === 'none' ? 'bellOff' : 'bell'} size={16} />
+    <>
+      {/* Until when, quietly, beside the bell — a phone's head has no room. */}
+      {until && (
+        <span data-muted-until={until} className="shrink-0 text-sm text-ink-3 tabular-nums max-md:hidden">
+          {mutedWords(until)}
         </span>
-      }
-    >
-      {(close) => (
-        <div role="radiogroup" aria-label={W.notifyMeAbout} className="flex flex-col p-2">
-          {LEVELS.map((l) => (
-            <button
-              key={l.id}
-              role="radio"
-              aria-checked={l.id === level}
-              data-notify={l.id}
-              onClick={() => {
-                close()
-                setSaid(l.id)
-                void api(`/conversations/${room.id}/notify`, {
-                  method: 'PUT',
-                  body: JSON.stringify({ notify: l.id }),
-                })
-                  .catch(() => setSaid(null))
-                  .finally(() => void onChanged())
-              }}
-              className="flex items-start gap-3 rounded-[var(--r-row)] px-2 py-2 text-left mouse:hover:bg-[var(--hover)]"
-            >
-              <span className="flex size-4 shrink-0 items-center justify-center pt-1 text-accent">
-                {l.id === level && <Icon name="check" size={14} />}
-              </span>
-              <span className="flex min-w-px flex-col gap-1">
-                <span className="text-base font-medium text-ink">{l.label}</span>
-                <span className="text-xs text-ink-3">{l.said}</span>
-              </span>
-            </button>
-          ))}
-        </div>
       )}
-    </Popover>
+      <Popover
+        shape="bare"
+        width={280}
+        align="right"
+        testId="room-notify"
+        said={until ? `${W.notificationsFor(roomName(room))} · ${mutedWords(until)}` : W.notificationsFor(roomName(room))}
+        label={
+          <span
+            data-control
+            data-level={level}
+            className={`flex items-center justify-center rounded-full ${round ? 'size-9' : 'size-8 mouse:hover:bg-[var(--hover)]'}`}
+            style={{ color: level === 'all' ? 'var(--ink-2)' : 'var(--accent)', ...(round ? { background: 'var(--track)' } : {}) }}
+          >
+            <Icon name={level === 'none' ? 'bellOff' : 'bell'} size={16} />
+          </span>
+        }
+      >
+        {(close) => <MuteMenu level={level} until={until} close={close} take={take} />}
+      </Popover>
+    </>
+  )
+}
+
+function MuteMenu({
+  level,
+  until,
+  close,
+  take,
+}: {
+  level: 'all' | 'mentions' | 'none'
+  until: string | null
+  close: () => void
+  take: (to: Pick<Room, 'notify' | 'muted_until'>) => void
+}) {
+  /* Worked out once, when it opens: a menu whose times move while it is
+     open is a menu changing under the pointer. Until Monday is not offered
+     on a Sunday, when it is Until tomorrow's own moment. */
+  const [offer] = useState(() => {
+    const p = presets()
+    const sunday = clockIn(new Date()).dow === 7
+    return [
+      { key: 'hour', said: W.forAnHour, when: new Date(Date.now() + 3_600_000) },
+      { key: 'tomorrow', said: W.untilTomorrow, when: p.tomorrow },
+      ...(sunday ? [] : [{ key: 'monday', said: W.untilMonday, when: p.nextWeek }]),
+    ]
+  })
+  const pick = (to: Pick<Room, 'notify' | 'muted_until'>) => {
+    close()
+    take(to)
+  }
+  const row = 'flex w-full items-center gap-3 rounded-[var(--r-row)] px-2 text-left mouse:hover:bg-[var(--hover)]'
+  return (
+    <div className="flex flex-col p-2">
+      <div role="radiogroup" aria-label={W.notifyMeAbout} className="flex flex-col">
+        {LEVELS.map((l) => (
+          <button
+            key={l.id}
+            role="radio"
+            aria-checked={l.id === level}
+            data-notify={l.id}
+            onClick={() => pick({ notify: l.id, muted_until: null })}
+            className="flex items-start gap-3 rounded-[var(--r-row)] px-2 py-2 text-left mouse:hover:bg-[var(--hover)]"
+          >
+            <span className="flex size-4 shrink-0 items-center justify-center pt-1 text-accent">
+              {l.id === level && <Icon name="check" size={14} />}
+            </span>
+            <span className="flex min-w-px flex-col gap-1">
+              <span className="text-base font-medium text-ink">{l.label}</span>
+              <span className="text-xs text-ink-3">{l.said}</span>
+            </span>
+          </button>
+        ))}
+      </div>
+      <div className="py-1">
+        <Hairline inset={8} />
+      </div>
+      {/* Mute, and until when — what Nothing was, with an end. Its head
+          says what is set, the way the reminder's menu does. */}
+      <div role="group" aria-label={W.mute} className="flex flex-col">
+        <div data-mute-head className="flex items-start gap-3 px-2 py-2">
+          <span className="flex size-4 shrink-0 items-center justify-center pt-1 text-accent">
+            {level === 'none' && <Icon name="check" size={14} />}
+          </span>
+          <span className="flex min-w-px flex-col gap-1">
+            <span className="text-base font-medium text-ink">{level === 'none' ? (until ? mutedWords(until) : W.muted) : W.mute}</span>
+            <span className="text-xs text-ink-3">{W.muteSaid}</span>
+          </span>
+        </div>
+        {offer.map((o) => (
+          <button
+            key={o.key}
+            data-mute={o.key}
+            onClick={() => pick({ notify: 'none', muted_until: o.when.toISOString() })}
+            className={`${row} h-8 text-base text-ink`}
+          >
+            <span className="w-4 shrink-0" />
+            <span className="min-w-px flex-1 truncate">{o.said}</span>
+            <span className="shrink-0 text-sm text-ink-3 tabular-nums">
+              {o.key === 'monday' ? writtenMoment(o.when.toISOString()) : timeOf(o.when)}
+            </span>
+          </button>
+        ))}
+        <button data-mute="ever" onClick={() => pick({ notify: 'none', muted_until: null })} className={`${row} h-8 text-base text-ink`}>
+          <span className="w-4 shrink-0" />
+          <span className="min-w-px flex-1 truncate">{W.untilBackOn}</span>
+        </button>
+      </div>
+      {/* Only when there is something to turn back on, as Remove reminder
+          is: it closes the menu, so the menu never changes height open. */}
+      {level === 'none' && (
+        <>
+          <div className="py-1">
+            <Hairline inset={8} />
+          </div>
+          <button data-mute="off" onClick={() => pick({ notify: 'all', muted_until: null })} className={`${row} h-8 text-base text-ink`}>
+            <span className="flex w-4 shrink-0 items-center justify-center text-ink-2">
+              <Icon name="bell" size={14} />
+            </span>
+            <span className="min-w-px flex-1 truncate">{W.turnBackOn}</span>
+          </button>
+        </>
+      )}
+    </div>
   )
 }

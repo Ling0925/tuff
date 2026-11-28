@@ -454,11 +454,14 @@ export async function notify(
   /*
    * How loud the room is for each of them.
    * Nothing is nothing, named or not; mentions only lets a name through, and
-   * a reply in a thread they are in, which is addressed to them.
+   * a reply in a thread they are in, which is addressed to them. A level
+   * set for a while is that level until its moment and all new messages
+   * after (`room_notify`, "For a while"): asked now, at the send, so a mute
+   * that ended an hour ago holds nothing back.
    */
   if (about.objectType === 'conversation') {
     const levels = await tx<{ actor_id: string; notify: string }[]>`
-      select actor_id, notify from conversation_member
+      select actor_id, room_notify(notify, muted_until) as notify from conversation_member
       where conversation_id = ${about.objectId} and deleted_at is null
         and actor_id = any(${[...targets.keys()]}::uuid[])`
     for (const l of levels) {

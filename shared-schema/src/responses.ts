@@ -845,7 +845,10 @@ export const ConversationInList = z.object({
   project_slug: z.string().nullable().optional(),
   project_archived: z.boolean().optional(),
   hidden: z.boolean().optional(),
+  /** How loud the room is for this reader now: `all`, `mentions` or `none`. */
   notify: z.string().optional(),
+  /** When this reader's mute ends and the room is `all` again; null for good, or when no mute is running — "For a while". */
+  muted_until: z.string().nullable().optional(),
   /** Unread, counted to 100 — a client draws 99+ past it. */
   unread: Count.optional(),
   /** Unread times this person was named. */

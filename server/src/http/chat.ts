@@ -18,6 +18,7 @@ import { fits, roomFor } from '../ceilings.js'
 import { pageSize, timeCursor } from './limits.js'
 import { used } from './used.js'
 import { listTaker } from './tasks.js'
+import { momentFor, readAsked } from './reminders.js'
 
 type Vars = { ctx: AuthContext }
 export const chat = new Hono<{ Variables: Vars }>()
@@ -104,9 +105,15 @@ chat.get('/conversations', async (c) => {
               exists (select 1 from conversation_member cm9
                       where cm9.conversation_id = c.id and cm9.actor_id = current_actor()
                         and cm9.deleted_at is null and cm9.left_at is not null) as "left",
-              coalesce((select cm6.notify from conversation_member cm6
+              /* The level as it is now: one set for a while is all again
+                 once its moment has passed, and the moment is said only
+                 while it is still to come -- chat-notify.md, For a while. */
+              coalesce((select room_notify(cm6.notify, cm6.muted_until) from conversation_member cm6
                         where cm6.conversation_id = c.id and cm6.actor_id = current_actor()
                           and cm6.deleted_at is null), 'all') as notify,
+              (select cm10.muted_until from conversation_member cm10
+               where cm10.conversation_id = c.id and cm10.actor_id = current_actor()
+                 and cm10.deleted_at is null and cm10.muted_until > now()) as muted_until,
               (select count(*) from notification n
                where n.actor_id = current_actor() and n.object_type = 'conversation'
                  and n.object_id = c.id and n.reason = 'mentioned'
@@ -574,26 +581,61 @@ function readFrom(tx: Parameters<Parameters<typeof withActor>[2]>[0], ctx: { act
  *
  * Kept on their own row in it, made here if reading never made one: with no
  * `joined_at`, which is a place to keep a setting and not a way in.
+ *
+ * Turned down for a while — "For a while": `until` an instant, or a preset
+ * read on the clock of the zone the account keeps, as a reminder's is. Every
+ * reader asks `room_notify`, so the room is loud again at that moment with
+ * nothing run. Setting a level with neither is for good, and ends a while.
  */
+const NotifyBody = z
+  .object({
+    notify: z.enum(['all', 'mentions', 'none']),
+    until: z.string().max(40).nullable().optional(),
+    preset: z.enum(['hour', 'tomorrow', 'monday']).optional(),
+  })
+  .strict()
 chat.put('/conversations/:id/notify', async (c) => {
   const ctx = c.get('ctx')
   const id = c.req.param('id')
-  const body = z.object({ notify: z.enum(['all', 'mentions', 'none']) }).safeParse(await c.req.json().catch(() => ({})))
+  const body = NotifyBody.safeParse(await c.req.json().catch(() => ({})))
   if (!body.success) return c.json({ error: { code: 'invalid' } }, 400)
+  const { notify: level, until, preset } = body.data
+  const at = until ?? null
+  if ((at !== null || preset !== undefined) && level === 'all') {
+    return c.json({ error: { code: 'invalid', message: 'Only a muted room can come back on by itself.' } }, 400)
+  }
+  if (at !== null && preset !== undefined) return c.json({ error: { code: 'invalid' } }, 400)
+  /* An instant read as a reminder's is; a preset handed to `momentFor` as
+     it stands — the reminder's own list does not have an hour. */
+  const read = at === null ? null : readAsked({ at })
+  if (read === 'invalid' || read === 'unreadable') {
+    return c.json({ error: { code: 'invalid', message: 'That isn’t a valid time.' } }, 400)
+  }
+  const asked = read ?? (preset !== undefined ? { wall: null, instant: null, preset } : null)
   const room = await roomOf(ctx, id)
   if (!room) return c.json(missing, 404)
-  await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
+  const done = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
+    let ends: Date | null = null
+    if (asked) {
+      const when = await momentFor(tx, ctx.actorId, asked, '1 year')
+      if (when === 'past') return 'past' as const
+      if (when === 'invalid') return 'invalid' as const
+      ends = when.at
+    }
     const [had] = await tx`
-      update conversation_member set notify = ${body.data.notify}, updated_at = now()
+      update conversation_member set notify = ${level}, muted_until = ${ends}, updated_at = now()
       where conversation_id = ${id} and actor_id = ${ctx.actorId} and deleted_at is null
       returning id`
     if (!had) {
       await tx`
-        insert into conversation_member (id, workspace_id, conversation_id, actor_id, notify, last_read_at)
-        values (${uuidv7()}, ${ctx.workspaceId}, ${id}, ${ctx.actorId}, ${body.data.notify}, ${readFrom(tx, ctx, id)})`
+        insert into conversation_member (id, workspace_id, conversation_id, actor_id, notify, muted_until, last_read_at)
+        values (${uuidv7()}, ${ctx.workspaceId}, ${id}, ${ctx.actorId}, ${level}, ${ends}, ${readFrom(tx, ctx, id)})`
     }
+    return { ends }
   })
-  return c.json({ ok: true })
+  if (done === 'past') return c.json({ error: { code: 'invalid', message: 'That time has passed.' } }, 400)
+  if (done === 'invalid') return c.json({ error: { code: 'invalid', message: 'That isn’t a valid time.' } }, 400)
+  return c.json({ ok: true, notify: level, muted_until: done.ends ? done.ends.toISOString() : null })
 })
 
 /**
@@ -614,6 +656,7 @@ chat.put('/conversations/:id/hidden', async (c) => {
     const [had] = await tx`
       update conversation_member set hidden_at = ${at}, surfaced_at = null, updated_at = now(),
         notify = case when ${at === null} and left_at is not null then 'all' else notify end,
+        muted_until = case when ${at === null} and left_at is not null then null else muted_until end,
         left_at = case when ${at === null} then null else left_at end
       where conversation_id = ${id} and actor_id = ${ctx.actorId} and deleted_at is null
       returning id`
@@ -671,7 +714,7 @@ chat.post('/conversations/:id/leave', async (c) => {
     }
     const [had] = await tx`
       update conversation_member set hidden_at = now(), surfaced_at = null, left_at = now(),
-        notify = 'mentions', updated_at = now()
+        notify = 'mentions', muted_until = null, updated_at = now()
       where conversation_id = ${id} and actor_id = ${ctx.actorId} and deleted_at is null
       returning id`
     if (!had) {

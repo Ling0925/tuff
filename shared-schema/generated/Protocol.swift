@@ -1845,6 +1845,7 @@ public enum API {
         public let id: String
         public let conversationInListLeft: Bool?
         public let mentions: Count?
+        public let mutedUntil: String?
         public let name: String?
         public let notify: String?
         public let otherAvatarURL: String?
@@ -1861,7 +1862,9 @@ public enum API {
             case createdAt = "created_at"
             case hidden, id
             case conversationInListLeft = "left"
-            case mentions, name, notify
+            case mentions
+            case mutedUntil = "muted_until"
+            case name, notify
             case otherAvatarURL = "other_avatar_url"
             case otherID = "other_id"
             case otherPresence = "other_presence"
@@ -1874,7 +1877,7 @@ public enum API {
             case unread
         }
 
-        public init(can: [String]?, channel: Bool?, chosen: Bool?, createdAt: String?, hidden: Bool?, id: String, conversationInListLeft: Bool?, mentions: Count?, name: String?, notify: String?, otherAvatarURL: String?, otherID: String?, otherPresence: String?, others: String?, othersGone: Bool?, projectArchived: Bool?, projectID: String?, projectSlug: String?, readThrough: String?, unread: Count?) {
+        public init(can: [String]?, channel: Bool?, chosen: Bool?, createdAt: String?, hidden: Bool?, id: String, conversationInListLeft: Bool?, mentions: Count?, mutedUntil: String?, name: String?, notify: String?, otherAvatarURL: String?, otherID: String?, otherPresence: String?, others: String?, othersGone: Bool?, projectArchived: Bool?, projectID: String?, projectSlug: String?, readThrough: String?, unread: Count?) {
             self.can = can
             self.channel = channel
             self.chosen = chosen
@@ -1883,6 +1886,7 @@ public enum API {
             self.id = id
             self.conversationInListLeft = conversationInListLeft
             self.mentions = mentions
+            self.mutedUntil = mutedUntil
             self.name = name
             self.notify = notify
             self.otherAvatarURL = otherAvatarURL

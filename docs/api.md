@@ -2210,11 +2210,11 @@ project channel follows the project, a direct one follows its members.
 
 | Method | Path | Notes |
 | --- | --- | --- |
-| GET | `/api/conversations` | everything this person can see; each with `channel`, `project_slug`, `created_by`, `can: ("edit" \| "delete")[]`, `notify`, `mentions` (unread times you were named) and `project_archived` — a channel of an archived project, which a client keeps out of its list and its counts and still opens inside the project. `unread` counts to 100 and stops — a client draws 99+ past it — from `read_through`, worked out first so the count is a walk along the room's index. `others_gone` — a direct conversation whose everybody else was removed from the workspace or deleted their account (a group's, only when nobody else live remains; false again once somebody is back): readable, and `POST …/messages` there is `409 gone`; a client keeps it out of its list, its counts and its chat search, and lists it apart as a conversation with people who left (`docs/specs/sidebar.md`, "The Chats page"); `other_presence` is null for somebody removed |
+| GET | `/api/conversations` | everything this person can see; each with `channel`, `project_slug`, `created_by`, `can: ("edit" \| "delete")[]`, `notify` (the level as it is now), `muted_until` (when your mute ends, null for good or when it is not running), `mentions` (unread times you were named) and `project_archived` — a channel of an archived project, which a client keeps out of its list and its counts and still opens inside the project. `unread` counts to 100 and stops — a client draws 99+ past it — from `read_through`, worked out first so the count is a walk along the room's index. `others_gone` — a direct conversation whose everybody else was removed from the workspace or deleted their account (a group's, only when nobody else live remains; false again once somebody is back): readable, and `POST …/messages` there is `409 gone`; a client keeps it out of its list, its counts and its chat search, and lists it apart as a conversation with people who left (`docs/specs/sidebar.md`, "The Chats page"); `other_presence` is null for somebody removed |
 | POST | `/api/conversations/:id/uploads` | a file of the room's, seen by whoever may see the room. In a project's room it is also a row in the project's Docs, carrying both `project_id` and `conversation_id`, so a channel with chosen people keeps its files to its people; the project's feed logs `file.upload` only for a room nobody is chosen for. Clients upload a room's files here, not to `/projects/:id/uploads` |
 | PUT | `/api/conversations/:id/hidden` | `{ hidden }`, your own sidebar; a message from somebody else brings it back out, first — `docs/specs/sidebar-hide.md`. `GET /api/conversations` carries `hidden` |
 | POST | `/api/conversations/:id/leave` | `channel.leave` — anybody who can see the channel, in person; never through a token, never an agent (`403`); `404` for a room the asker cannot see; a direct conversation is `400` (hide it). A project's channel of chosen people, or a channel outside every project, ends the leaver's place (`joined_at` null) → `{ ok, left: "out" }`, logs `conversation.leave` and publishes as a change of its people; the last person in a channel outside every project is `409 last` (delete it instead). An open project channel has no place to end: it is put away and quieted to mentions for the leaver (`hidden_at`, `notify: mentions` — a mention, a reply in their thread or a question for them still reaches them — `left_at`, migration 273) → `{ ok, left: "muted" }`, and a message no longer brings it back out. `PUT …/hidden { hidden: false }` undoes it, `notify` back to `all`. `GET /api/conversations` carries `chosen`, `left`, and `leave` in `can` |
-| PUT | `/api/conversations/:id/notify` | `{ notify: "all" \| "mentions" \| "none" }`, your own |
+| PUT | `/api/conversations/:id/notify` | `{ notify: "all" \| "mentions" \| "none", until?, preset? }`, your own. `until` (an instant; with no offset, read in your zone) or `preset` (`hour`, `tomorrow` 9:00, `monday` 9:00, in your zone) turns the room down for a while, only with `mentions` or `none`; neither is for good, and ends a while that was running. A moment passed or more than a year away is `400`. → `{ ok, notify, muted_until }` |
 | POST | `/api/projects/:id/conversations` | extra channels, made inside a project; `channel.create`; `member_ids` of whom nobody is on the project is `400 invalid`, nothing made |
 | POST | `/api/conversations/channels` | a channel outside every project; `channel.create.workspace`; `{ name, member_ids? }` — left out, everybody in the workspace now |
 | PATCH | `/api/conversations/:id` | `{ name }`, a channel's; `can` includes `edit` |
@@ -3737,6 +3737,16 @@ and `last_read_at` stands in. An **agent** reading a room's newest messages
 (`GET /api/conversations/:id/messages`, no cursor, no `thread`, no `q`, as
 the agent itself) marks it read for itself, both marks — an agent reads
 through its token, never through a screen; a person's token never marks.
+
+**`conversation_member.muted_until`** (migration 340) is when a level set
+for a while stops holding — null for good. Nothing runs at that moment:
+every reader of the level asks `room_notify(notify, muted_until)`, which is
+`all` once it has passed — the inbox and push (`notify.ts`), the icon's
+number (`waiting.ts`) and `GET /api/conversations`, whose `notify` is the
+level as it is now and whose `muted_until` is null unless the reader's mute
+is still running. A client that ignores the field is still right about how
+loud the room is. Setting a level, leaving an open channel and showing it
+again clear it.
 
 **`conversation.unread`** counts what arrived after the reader's mark, and
 falls back when there is none: to their project membership for a project's

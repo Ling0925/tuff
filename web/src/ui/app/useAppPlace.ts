@@ -8,7 +8,7 @@ import { remember } from '../../data/memory.js'
 import { badge } from '../../data/push.js'
 import { lastLook, rememberLook } from '../../data/look.js'
 import { letGo, ARRIVAL_CAP, inboxCount } from './model.js'
-import { leftRoom } from '../Sidebar.jsx'
+import { leftRoom, levelOf } from '../Sidebar.jsx'
 import { type AppState } from './useAppState.js'
 import { type AppLoad } from './useAppLoad.js'
 
@@ -445,7 +445,7 @@ export function useAppPlace({
     const inbox = inboxCount(unread)
     const waiting = rooms.reduce(
       (n, r) =>
-        r.id === openRoom || r.project_archived || leftRoom(r) || (r.notify ?? 'all') !== 'all'
+        r.id === openRoom || r.project_archived || leftRoom(r) || levelOf(r) !== 'all'
           ? n
           : n + Math.max(0, Number(r.unread ?? 0) - Number(r.mentions ?? 0)),
       0,

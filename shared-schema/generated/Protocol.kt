@@ -1455,6 +1455,10 @@ data class ConversationInList (
     val id: String,
     val left: Boolean? = null,
     val mentions: Count? = null,
+
+    @SerialName("muted_until")
+    val mutedUntil: String? = null,
+
     val name: String? = null,
     val notify: String? = null,
 

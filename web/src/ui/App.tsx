@@ -125,6 +125,7 @@ export function App() {
     projects,
     route,
     replace,
+    rooms,
     setRooms,
     roomsNow,
     setRevision,

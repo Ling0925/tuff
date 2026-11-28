@@ -134,6 +134,11 @@ export async function momentFor(
       /* Monday of next week — a week on, from a Monday — and never
          tomorrow: from a Sunday, the Monday after, or it is Tomorrow twice. */
       when 'next_week' then ((l.here::date + (case when extract(isodow from l.here)::int = 7 then 8 else 8 - extract(isodow from l.here)::int end)) + time '09:00') at time zone ${tz}
+      /* A room muted for a while — chat-notify.md, "For a while": an
+         hour from now, and the coming Monday at nine, which from a Sunday
+         is tomorrow (the menu offers only Until tomorrow then). */
+      when 'hour' then now() + interval '1 hour'
+      when 'monday' then ((l.here::date + (8 - extract(isodow from l.here)::int)) + time '09:00') at time zone ${tz}
       /* Through text: a parameter typed as a timestamp is turned into a
          Date by the driver, in this process's zone, before it leaves. */
       else coalesce(${wall}::text::timestamp at time zone ${tz}, ${instant}::text::timestamptz)

@@ -123,6 +123,7 @@ export const ERRORS_FR: Record<string, string> = {
   'Choose a time for the reminder.': 'Choisissez une heure pour le rappel.',
   'That isn’t a valid time.': 'Cette heure n’est pas valide.',
   'That time has passed.': 'Cette heure est déjà passée.',
+  'Only a muted room can come back on by itself.': 'Seule une conversation en sourdine peut se réactiver toute seule.',
   'You have too many reminders set. Remove some first.': 'Vous avez trop de rappels. Supprimez-en d’abord quelques-uns.',
   /* Scheduled messages. */
   'Choose a time to send it.': 'Choisissez quand l’envoyer.',

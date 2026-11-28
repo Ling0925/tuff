@@ -3,7 +3,7 @@ import { CHATS as W } from '../../words/chats.js'
 import { CreateButton } from '../Create.jsx'
 import { Icon } from '../glyphs.jsx'
 import { Avatar, Empty, GroupLabel, Hairline, PageTitle, Panel } from '../kit.jsx'
-import { roomCount, roomName, type Room } from '../Sidebar.jsx'
+import { levelOf, roomCount, roomName, type Room } from '../Sidebar.jsx'
 import { SCHEDULED as WS } from '../../words/scheduled.js'
 import { useScheduled } from '../../data/scheduled.js'
 import { ScheduledRow, unsentWhy } from './scheduledRows.jsx'
@@ -136,7 +136,7 @@ function ChatRow({ r, onOpen, gone = false }: { r: Room; onOpen: (id: string) =>
       )}
       <span
         className={`min-w-px flex-1 truncate text-base ${n.fresh && !gone ? 'font-semibold' : 'font-medium'}`}
-        style={{ color: gone || r.notify === 'none' ? 'var(--ink-2)' : 'var(--ink)' }}
+        style={{ color: gone || levelOf(r) === 'none' ? 'var(--ink-2)' : 'var(--ink)' }}
       >
         {roomName(r)}
       </span>
