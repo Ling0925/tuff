@@ -1257,8 +1257,9 @@ updated_at`. `at` and `preset` are read as a reminder's are (above), with
 `preset` only `tomorrow` or `next_week`; a time that has passed, or more than
 a year away, is `400 invalid`, and so is a new one past the 100 a person may
 have waiting. Someone else's, or one in another workspace, is `404` for every
-call. `message.schedule` is the owner's and a member's, through a token too,
-never an agent's, a board's link's or a feedback page's; the MCP tools do not
+call. `message.schedule` is the owner's and a member's, in person — never through a
+token, never an agent's, a board's link's, a feedback page's or an address
+not yet proved; the MCP tools do not
 offer it.
 
 It is its author's alone until it goes: nothing about it reaches the room,
@@ -1281,9 +1282,10 @@ now, deleted, or a direct conversation with nobody left — `unsent: "room"`;
 the message it answers deleted — `unsent: "thread"`; five failed tries —
 `unsent: "error"`. It is kept, with its words, and the author gets an
 `unsent` note (below). Leaving the workspace takes a person's scheduled
-messages with it.
+messages with it, and so does an account's holder being put out (`put_out`,
+337): the real owner never sends what whoever held the account wrote.
 
-Kept in `scheduled_message` (migration 336): workspace, room, author
+Kept in `scheduled_message` (migrations 336, 337): workspace, room, author
 (`actor_id`), `parent_id`, `also_in_room`, body, `send_at`, `attempts`,
 `claimed_at`, `unsent`; under policies that are the author and the
 workspace (`sm_*`), a write asking the room of `can_see_conversation` and

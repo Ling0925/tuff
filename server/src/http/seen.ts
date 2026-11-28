@@ -149,7 +149,11 @@ async function mark(c: Context<{ Variables: Vars }>, kind: SeenKind) {
        people is not the rest of the project's to hear about. Ids, not
        names: the screen reads the lists again. */
     if (made.length > 0 && now) {
-      const to = [...new Set([...now.everyone, t.author_id])].filter((a) => a !== ctx.actorId)
+      /* The author too, asked as everybody else is: one taken off the
+         project, or gone from the workspace, hears nothing of it. */
+      const [author] = await tx<{ ok: boolean }[]>`
+        select may_read(${t.author_id}, ${kind}::object_kind, ${id}) as ok`
+      const to = [...new Set([...now.everyone, ...(author?.ok ? [t.author_id] : [])])].filter((a) => a !== ctx.actorId)
       await publishTo(
         tx,
         to.map((a) => `actor:${a}`),

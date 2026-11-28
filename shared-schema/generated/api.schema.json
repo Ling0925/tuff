@@ -12380,6 +12380,7 @@
     "instance"
   ],
   "x-never-via-mcp": [
+    "message.schedule",
     "workspace.create",
     "workspace.enter",
     "workspace.confirm",

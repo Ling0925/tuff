@@ -281,14 +281,18 @@ scheduled.post('/scheduled-messages/:id/send', async (c) => {
 export async function sendScheduled(
   ctx: AuthContext,
   id: string,
-  how: { tab: string | null; tell: boolean },
+  how: { tab: string | null; tell: boolean; due?: boolean },
 ): Promise<{ sent: string } | { unsent: 'room' | 'thread' } | 'missing'> {
   const out = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
     const [row] = await tx<(Row & { ok: boolean })[]>`
       select ${COLUMNS(tx)}, can_see_conversation(conversation_id) as ok
       from scheduled_message
       where id = ${id} and actor_id = ${ctx.actorId} and unsent is null
+        ${how.due ? tx`and send_at <= now()` : tx``}
       for update`
+    /* From the worker, only if it is still due: moved to later between the
+       claim and this lock, it waits for its new moment. Send now asks no
+       time — it is the author saying now. */
     if (!row) return 'missing' as const
     let why: 'room' | 'thread' | null = row.ok ? null : 'room'
     if (!why && row.parent_id) {
@@ -357,7 +361,7 @@ export async function sendScheduledDue(limit = 100): Promise<number> {
     /* Out of the workspace: leaving takes the row (migration 336). */
     if (!ctx) continue
     try {
-      const out = await sendScheduled(ctx, d.id, { tab: null, tell: true })
+      const out = await sendScheduled(ctx, d.id, { tab: null, tell: true, due: true })
       if (out !== 'missing' && 'sent' in out) sent += 1
     } catch (e) {
       console.error('worker: a scheduled message failed', e)

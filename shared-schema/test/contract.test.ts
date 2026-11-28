@@ -550,7 +550,7 @@ test('a reminder is for a person, through a token too, and never an agent’s or
   // Anybody who can see the task, which the
   // database decides — so a project they are not on is not asked here.
   // A message's and an announcement's are the same rule.
-  for (const action of ['task.remind', 'message.remind', 'post.remind', 'message.schedule'] as const) {
+  for (const action of ['task.remind', 'message.remind', 'post.remind'] as const) {
     for (const role of Role.options) {
       assert.equal(can(action, base(role, { inProject: false })), true, `${role} on ${action}`)
       assert.equal(can(action, base(role, { viaMcp: true, plan: 'team' })), true, `${role} through MCP on ${action}`)
@@ -558,6 +558,16 @@ test('a reminder is for a person, through a token too, and never an agent’s or
       assert.equal(can(action, base(role, { board: true })), false, `${role} on a board on ${action}`)
       assert.equal(can(action, base(role, { feedbackPage: true, onItsPage: true })), false, `${role} on a feedback page on ${action}`)
     }
+  }
+})
+
+test('a scheduled message is a person’s own press: never a token’s, an agent’s, a link’s or an unproved address’s', () => {
+  for (const role of Role.options) {
+    assert.equal(can('message.schedule', base(role, { inProject: false })), true, `${role}`)
+    assert.equal(can('message.schedule', base(role, { viaMcp: true, plan: 'team' })), false, `${role} through a token`)
+    assert.equal(can('message.schedule', base(role, { agent: true })), false, `${role} as an agent`)
+    assert.equal(can('message.schedule', base(role, { board: true })), false, `${role} on a board`)
+    assert.equal(can('message.schedule', base(role, { feedbackPage: true, onItsPage: true })), false, `${role} on a feedback page`)
   }
 })
 

@@ -225,8 +225,8 @@ type World = {
   boss: Awaited<ReturnType<typeof makeOwner>>
   h: Awaited<ReturnType<typeof holderIn>>
   room: string
-  mine: { webhook: string; hook: string; agent: string; agentHook: string; token: string }
-  theirs: { webhook: string; hook: string; agent: string; agentHook: string; token: string }
+  mine: { webhook: string; hook: string; agent: string; agentHook: string; token: string; scheduled: string }
+  theirs: { webhook: string; hook: string; agent: string; agentHook: string; token: string; scheduled: string }
 }
 
 /** The holder's webhook, room hook and agent (with a token and a webhook of its own), and the same of the owner's. */
@@ -241,7 +241,7 @@ async function world(tag: string): Promise<World> {
       tx`insert into conversation (id, workspace_id, project_id, name, channel) values (${room}, ${boss.workspaceId}, ${p}, 'deploys', true)`,
   )
   const make = async (by: string) => {
-    const ids = { webhook: uuidv7(), hook: uuidv7(), agent: uuidv7(), agentHook: uuidv7(), token: uuidv7() }
+    const ids = { webhook: uuidv7(), hook: uuidv7(), agent: uuidv7(), agentHook: uuidv7(), token: uuidv7(), scheduled: uuidv7() }
     await owner()`insert into webhook (id, workspace_id, url, events, secret_enc, created_by)
                   values (${ids.webhook}, ${boss.workspaceId}, 'https://hooks.example.com/w', '{}', 'whs_x', ${by})`
     await owner()`insert into room_hook (id, workspace_id, conversation_id, name, secret_hash, created_by)
@@ -254,19 +254,25 @@ async function world(tag: string): Promise<World> {
                   values (${ids.agentHook}, ${boss.workspaceId}, 'https://hooks.example.com/a', '{}', 'whs_x', ${by}, ${ids.agent})`
     await owner()`insert into api_token (id, workspace_id, actor_id, name, token_hash, expires_at)
                   values (${ids.token}, ${boss.workspaceId}, ${ids.agent}, 'Probe agent', ${`tok-${ids.token}`}, now() + interval '1 day')`
+    /* A message waiting to go out as them, next week (337). */
+    await owner()`insert into scheduled_message (id, workspace_id, conversation_id, actor_id, body, send_at)
+                  values (${ids.scheduled}, ${boss.workspaceId}, ${room}, ${by}, ${owner().json({ type: 'doc', content: [] })}, now() + interval '7 days')`
     return ids
   }
   return { boss, h, room, mine: await make(h.actor_id), theirs: await make(boss.ctx.actorId) }
 }
 
 async function state(sql: postgres.Sql | postgres.TransactionSql, w: World) {
-  const one = async (ids: { webhook: string; hook: string; agent: string; token: string; agentHook?: string }) => {
-    const [r] = await sql<{ webhook: boolean; hook: boolean; agent: boolean; token: boolean; agent_hook: boolean | null }[]>`
+  const one = async (ids: { webhook: string; hook: string; agent: string; token: string; agentHook?: string; scheduled: string }) => {
+    const [r] = await sql<
+      { webhook: boolean; hook: boolean; agent: boolean; token: boolean; agent_hook: boolean | null; scheduled: boolean }[]
+    >`
       select (select enabled from webhook where id = ${ids.webhook}) as webhook,
              (select stopped_at is null from room_hook where id = ${ids.hook}) as hook,
              (select stopped_at is null from agent where actor_id = ${ids.agent}) as agent,
              (select revoked_at is null from api_token where id = ${ids.token}) as token,
-             (select enabled from webhook where agent_id = ${ids.agent} and deleted_at is null) as agent_hook`
+             (select enabled from webhook where agent_id = ${ids.agent} and deleted_at is null) as agent_hook,
+             exists (select 1 from scheduled_message where id = ${ids.scheduled}) as scheduled`
     return { ...r }
   }
   const [u] = await sql<{ factor: boolean; after: boolean }[]>`
@@ -275,8 +281,8 @@ async function state(sql: postgres.Sql | postgres.TransactionSql, w: World) {
   return { mine: await one(w.mine), theirs: await one(w.theirs), account: { ...u } }
 }
 
-const ON = { webhook: true, hook: true, agent: true, token: true, agent_hook: true }
-const OFF = { webhook: false, hook: false, agent: false, token: false, agent_hook: false }
+const ON = { webhook: true, hook: true, agent: true, token: true, agent_hook: true, scheduled: true }
+const OFF = { webhook: false, hook: false, agent: false, token: false, agent_hook: false, scheduled: false }
 
 /** As the factor would be, on with a time, before the put-out. */
 const factorOn = (actor: string) =>
@@ -385,7 +391,7 @@ test('each is started again by its own press, and nothing sends to the previous 
   )
   assert.equal(ended!.ok, true)
   const s = await state(owner(), w)
-  assert.deepEqual(s.mine, { webhook: true, hook: true, agent: true, token: false, agent_hook: false })
+  assert.deepEqual(s.mine, { webhook: true, hook: true, agent: true, token: false, agent_hook: false, scheduled: false })
   assert.deepEqual(s.theirs, ON)
   // Only its reach set again — the address given, a new secret — sends to it.
   const [reached] = await inWorkspaceOf(

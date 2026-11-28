@@ -512,6 +512,10 @@ export type PermissionInput = {
  * relies on somebody reading it, and people click OK without reading.
  */
 export const NEVER_VIA_MCP: readonly Action[] = [
+  /* A message that goes out later as a person is that person pressing
+     Send, not a tool on their behalf: what went out would read as typed in
+     person, without the mark a tool's message carries. */
+  'message.schedule',
   /* A session's to open, never a token's: a narrow key turned wide. */
   'workspace.create',
   'workspace.enter',
@@ -649,6 +653,9 @@ export const NEVER_UNPROVED: readonly Action[] = [
   'workspace.create', 'workspace.enter', 'workspace.confirm', 'workspace.billing', 'workspace.transfer', 'workspace.delete',
   'workspace.domain', 'people.invite', 'people.role', 'token.issue.own', 'token.revoke.any', 'audit.read',
   'agent.connect', 'agent.manage', 'agent.remove', 'feedback.manage', 'operator', 'instance', 'hook.manage',
+  /* Something left running as the account, which the real owner would send
+     after proving the address. */
+  'message.schedule',
 ]
 
 /*
