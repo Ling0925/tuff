@@ -187,6 +187,13 @@ export const Action = z.enum([
   'post.seen',
   'file.seen',
   /*
+   * Asking who has read past a message.
+   * Its author's alone, in person, through their token, or an agent about
+   * its own: reading it changes nothing. Which room is the database's to
+   * say; who wrote it is the handler's (`isAuthor`).
+   */
+  'message.seen',
+  /*
    * A message written now that goes out later.
    * Writing, moving, editing, sending at once and deleting one of your own.
    * Which room is the database's to say, again when it goes; never an agent.
@@ -319,6 +326,7 @@ const FIXED: Partial<Record<Action, Grant>> = {
   'post.remind': ['owner', 'member'],
   'post.seen': ['owner', 'member'],
   'file.seen': ['owner', 'member'],
+  'message.seen': ['owner', 'member'],
   'message.schedule': ['owner', 'member'],
   'question.ask': ['owner', 'member'],
   'question.answer': ['owner', 'member'],
@@ -884,6 +892,10 @@ export function can(action: Action, input: PermissionInput): boolean {
     if (input.maySeeMembers != null) return input.maySeeMembers && role === 'member'
     return role === 'member' && settings.who_sees_members === 'members'
   }
+
+  /* Seen by on a message is its author's question, and nobody else's —
+     the owner's neither. */
+  if (action === 'message.seen' && input.isAuthor !== true) return false
 
   const grant = FIXED[action]
   if (!grant) return false

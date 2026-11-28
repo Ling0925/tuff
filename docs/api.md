@@ -1240,6 +1240,33 @@ project's published written document you can read, never as an agent and
 never through a tool (`ps_write`, `fs_write`, `via_tool()`). Nobody changes
 or deletes one.
 
+#### On a chat message
+
+| Method | Path | Action |
+| --- | --- | --- |
+| GET | `/api/messages/:id/seen` | `message.seen` — the message's author alone → `MessageSeen` — `{ seen, seen_count, not_yet, not_yet_count }` |
+
+Who of the people who can see a room has read past a message, and who has
+not. Each list is `[{ actor_id,
+name, avatar_url, agent }]` (`MessageReader`), by name, **the first 100**;
+the counts are exact. No moments: a read mark says how far somebody has
+read, not when they read this line.
+
+Seen is `conversation_member.seen_up_to` (or, on a row from before it,
+`last_read_at`) at or past the message's `created_at`. A thread reply is
+counted by the room's mark, as the unread count counts it. Counted:
+everybody who may see the room now, each asked as that person
+(`sees_conversation`) — its people, the project's people for an open
+channel, and whoever has a mark there — never the author, nobody whose
+membership ended or who never joined, nobody who left the channel
+(`left_at`). Agents are counted, `agent: true`.
+
+`404` for a message the asker cannot see, a deleted one, or none; `403` for
+one they can see and did not write — the owner included — and for one
+brought across from Slack by name (`said_as`). Asked in person, through our own token, or by an agent about its own message: reading it
+changes nothing. A token made for some projects cannot ask about a direct
+conversation. Nothing is said on any socket.
+
 ### Scheduled messages
 
 | Method | Path | Action |
@@ -2187,7 +2214,7 @@ project channel follows the project, a direct one follows its members.
 | DELETE | `/api/conversations/:id` | a channel; `can` includes `delete` — a direct conversation is left, not deleted. Records `deleted_by` (migration 263) |
 | POST | `/api/conversations/:id/restore` | → `{ ok }`; puts a deleted channel back with its people and messages — the toast's **Undo**. Whoever may delete it as `can` says (`channel.delete`, `manage`, the owner; a workspace channel's maker), never through a token (`403`); `404` when it is not deleted, not a channel, its project deleted, or it was not the asker's to see while it stood — a room of chosen people stays its people's (`deleted_room`, `room_back`, migration 263). Logs `conversation.restore` (no name: the feed names a room to who may see it, and a chosen room is sent to no webhook) and says `conversation` on the project's socket. The undo spec |
 | POST | `/api/conversations/direct` | one to one, or a group, outside any project; the one these exact people already have comes back (200) rather than a second (201) |
-| GET | `/api/conversations/:id/messages` | keyset paged by `created_at` and `id` — `next_cursor` is `<moment in UTC>_<id>`, opaque to clients, and a bare moment from before is still read — and no more than 4 MB of bodies a page (at least one message; `next_cursor` points at the rest when cut short); `?thread=` for one thread; `?q=` the room's messages that say those words, replies included, newest first, thirty a page, on the same cursor (`search_room` takes the moment and the id, migration 304); a cursor that is neither is `400 invalid` — `message.said` is the body's words, kept by the database (`docs/specs/find.md`); each message carries `reminder_at`, the reader's own reminder on it or null (migration 334, "Remind me") |
+| GET | `/api/conversations/:id/messages` | keyset paged by `created_at` and `id` — `next_cursor` is `<moment in UTC>_<id>`, opaque to clients, and a bare moment from before is still read — and no more than 4 MB of bodies a page (at least one message; `next_cursor` points at the rest when cut short); `?thread=` for one thread; `?q=` the room's messages that say those words, replies included, newest first, thirty a page, on the same cursor (`search_room` takes the moment and the id, migration 304); a cursor that is neither is `400 invalid` — `message.said` is the body's words, kept by the database (`docs/specs/find.md`); each message carries `reminder_at`, the reader's own reminder on it or null (migration 334, "Remind me"); asked by an agent as itself with no cursor, `thread` or `q`, it marks the room read for that agent (`mark_read`) — no other read marks anything |
 | GET | `/api/gifs/key` | the deployment's KLIPY key for the browser to search with, or `null` — `docs/specs/gifs.md`. A body's `gif` node must point at `static*.klipy.com`, or the write is `invalid` |
 | POST | `/api/conversations/:id/messages` | `parent_id` puts it in a thread; `also_in_room: true` with it lists the reply in the room too; `id` may be the sender's own |
 | POST | `/api/conversations/:id/import` | a room's history from Slack: `{ messages: [{ key, name, email?, text, at, parent_key?, parent_id? }] }`, up to 1 000, oldest first; answers `{ ids: { [key]: id } }`. Only into a room nobody has said anything in (409 otherwise), by whoever may make rooms like it, never through a token |
@@ -3683,12 +3710,24 @@ window opened before the change, and a native client may send
 **`POST /api/conversations/:id/read` marks the room read**, and a client sends
 it when it shows the room. Fetching messages does not: a client that fetches a
 room ahead of opening it — the web sidebar does, on hover — has not read it,
-and neither has an agent listing messages under a token. Marking also makes
+and neither has a tool listing messages under a person's token. The one
+exception is an agent reading a room's newest messages as itself, which is
+the agent reading it. Marking also makes
 the reader a `conversation_member` if they were not one, which is how somebody
 who reaches a project's channel through the project gets a mark of their own.
 It also reads the notifications about that room that have already arrived: a
 mention seen in the room has been seen, and the inbox should not go on
 counting it.
+
+**`conversation_member.seen_up_to`** (migration 339) is the same mark kept
+for Seen by on a message, and set only by `mark_read`: it only rises, and a
+row made by muting, hiding or leaving starts at `-infinity` — such a row's
+`last_read_at` is when its person joined, which the unread count wants and
+Seen by must not read as having read anything. Rows from before it are null,
+and `last_read_at` stands in. An **agent** reading a room's newest messages
+(`GET /api/conversations/:id/messages`, no cursor, no `thread`, no `q`, as
+the agent itself) marks it read for itself, both marks — an agent reads
+through its token, never through a screen; a person's token never marks.
 
 **`conversation.unread`** counts what arrived after the reader's mark, and
 falls back when there is none: to their project membership for a project's

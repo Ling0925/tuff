@@ -1380,6 +1380,30 @@ export const SeenRead = z.object({ seen: Seen.nullable() })
 /** `POST /api/{posts,files}/:id/seen`: marked, or marked already, and the lists now. */
 export const SeenMarked = z.object({ ok: z.boolean(), seen: Seen.nullable() })
 
+/**
+ * Who of the people who can see a room has read past a message, and who
+ * has not. Its author's question alone.
+ * People and agents, never its author; no moments, since a read mark says
+ * how far, not when. Both lists by name, the first 100 of each, with the
+ * counts exact.
+ */
+export const MessageReader = z.object({
+  actor_id: Uuid,
+  name: z.string(),
+  avatar_url: SignedLink.nullable().optional(),
+  /** An agent rather than a person. */
+  agent: z.boolean(),
+})
+/** `GET /api/messages/:id/seen`. */
+export const MessageSeen = z.object({
+  seen: z.array(MessageReader),
+  seen_count: z.number().int(),
+  not_yet: z.array(MessageReader),
+  not_yet_count: z.number().int(),
+})
+export type MessageSeen = z.infer<typeof MessageSeen>
+export type MessageReader = z.infer<typeof MessageReader>
+
 /** A file read whole — `GET /api/files/:id`: a document's body, or what an
     upload or a link is, and what was said on it. */
 export const FileInDetail = z.object({

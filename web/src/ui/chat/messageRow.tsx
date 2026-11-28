@@ -19,6 +19,8 @@ import { MessageEditor, MessageMenu } from './messageMenu.jsx'
 import { isKey } from '../../data/keys.js'
 import { api } from '../../data/api.js'
 import { RemindMenu, ahead } from '../RemindMe.jsx'
+import { knownMessageSeen, readMessageSeen } from './messageSeen.jsx'
+import type { MessageSeen } from '@tracker/shared-schema'
 
 /** The words of a body, every one of them — mentions as their names. */
 export function wordsOf(body: unknown): string {
@@ -188,6 +190,20 @@ export function MessageRow({
   const [reminder, setReminder] = useState<string | null>(m.reminder_at ?? null)
   useEffect(() => setReminder(m.reminder_at ?? null), [m.reminder_at])
   const [remindFrom, setRemindFrom] = useState<{ x: number; y: number; r: number } | null>(null)
+  /*
+   * Seen by, on your own message. Read
+   * ahead while the ⋯ is under the pointer or has the focus, and again as
+   * the menu opens or a phone's sheet stands up, so the row's words are
+   * there and then current.
+   */
+  const asksSeen = mine && Boolean(roomId)
+  const [seen, setSeen] = useState<MessageSeen | null>(() => (asksSeen ? knownMessageSeen(m.id) : null))
+  const askSeen = () => {
+    if (!asksSeen) return
+    void readMessageSeen(m.id)
+      .then(setSeen)
+      .catch(() => {})
+  }
   const openRemind = () => {
     /* Where the ⋯ was, or the message itself from a phone's sheet. */
     const el = row.current
@@ -218,6 +234,10 @@ export function MessageRow({
     back.current = undefined
     to?.()
   }
+  // biome-ignore lint/correctness/useExhaustiveDependencies: asked once as the sheet stands up
+  useEffect(() => {
+    if (acting) askSeen()
+  }, [acting])
   /* How far it is lifted to stand above its sheet, in pixels (negative). */
   const [lift, setLift] = useState(0)
   useEffect(() => {
@@ -375,6 +395,7 @@ export function MessageRow({
           reminderAt: reminder && ahead({ at: reminder }) ? reminder : null,
         }
       : {}),
+    ...(asksSeen ? { seen } : {}),
     canEdit: mine && Boolean(onEdit),
     canDelete,
     ...(onPromote && !made
@@ -676,24 +697,29 @@ export function MessageRow({
             </span>
           )}
           {hasMenu ? (
-            <Popover
-              shape="bare"
-              width={240}
-              sheet={false}
-              align="right"
-              testId="message-menu"
-              said={W.moreActions}
-              label={
-                <span
-                  data-control
-                  className="flex size-7 items-center justify-center rounded-[var(--r-row)] transition-colors mouse:hover:bg-[var(--hover)] text-ink-2"
-                >
-                  <Icon name="ellipsis" size={16} />
-                </span>
-              }
-            >
-              {(close) => <MessageMenu {...actions(close)} />}
-            </Popover>
+            /* Seen by read ahead from here — the ⋯ under the pointer, or
+               reached with Tab. */
+            <span className="flex" onPointerEnter={askSeen} onFocus={askSeen}>
+              <Popover
+                shape="bare"
+                width={240}
+                sheet={false}
+                align="right"
+                testId="message-menu"
+                said={W.moreActions}
+                onOpenChange={(open) => open && askSeen()}
+                label={
+                  <span
+                    data-control
+                    className="flex size-7 items-center justify-center rounded-[var(--r-row)] transition-colors mouse:hover:bg-[var(--hover)] text-ink-2"
+                  >
+                    <Icon name="ellipsis" size={16} />
+                  </span>
+                }
+              >
+                {(close) => <MessageMenu {...actions(close)} />}
+              </Popover>
+            </span>
           ) : null}
         </div>
       )}

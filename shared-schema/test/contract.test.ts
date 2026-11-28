@@ -546,6 +546,25 @@ test('seen is said by a person in person: never an agent, a token or a link', ()
   }
 })
 
+test('who read past a message is its author’s question: in person, through a token or as an agent, never anybody else’s', () => {
+  // Reading it changes nothing, so a token
+  // and an agent asking about their own message are answered; the owner
+  // asking about somebody else's is not.
+  for (const role of Role.options) {
+    assert.equal(can('message.seen', base(role, { isAuthor: true, inProject: false })), true, `${role}, its author`)
+    assert.equal(can('message.seen', base(role, { isAuthor: true, viaMcp: true, plan: 'team' })), true, `${role} through a token`)
+    assert.equal(can('message.seen', base(role, { isAuthor: true, agent: true, viaMcp: true, plan: 'team' })), true, `${role} as an agent`)
+    assert.equal(can('message.seen', base(role, { isAuthor: false })), false, `${role}, not its author`)
+    assert.equal(can('message.seen', base(role, { isAuthor: false, rights: ['manage', 'edit.any'] })), false, `${role} running the project`)
+    assert.equal(can('message.seen', base(role, { isAuthor: true, board: true })), false, `${role} on a board`)
+    assert.equal(
+      can('message.seen', base(role, { isAuthor: true, feedbackPage: true, onItsPage: true })),
+      false,
+      `${role} on a feedback page`,
+    )
+  }
+})
+
 test('a reminder is for a person, through a token too, and never an agent’s or a link’s', () => {
   // Anybody who can see the task, which the
   // database decides — so a project they are not on is not asked here.

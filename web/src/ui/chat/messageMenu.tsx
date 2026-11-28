@@ -10,6 +10,8 @@ import { ChatComposer } from '../ChatComposer.jsx'
 import { type Message } from './lines.jsx'
 import { REMIND } from '../../words/remind.js'
 import { writtenMoment } from '../RemindMe.jsx'
+import type { MessageSeen } from '@tracker/shared-schema'
+import { MessageSeenList, seenSaid } from './messageSeen.jsx'
 
 /**
  * Its link, Edit, and Delete behind one more press — it cannot be taken back.
@@ -31,8 +33,15 @@ export function MessageMenu({
   onQuote,
   onRemind,
   reminderAt = null,
+  seen,
   tall = false,
 }: {
+  /**
+   * Seen by, on your own message. Left
+   * out on anybody else's; null while the answer is still on its way, the
+   * row drawn at its height with its words to come.
+   */
+  seen?: MessageSeen | null
   /** A reminder for yourself on it. */
   onRemind?: () => void
   /** The one you set, still to come, said on its row. */
@@ -53,6 +62,10 @@ export function MessageMenu({
   tall?: boolean
 }) {
   const [sure, setSure] = useState(false)
+  /* The row pressed: the list in the menu's place, and a press asked
+     before the answer came opens it when it does. */
+  const [list, setList] = useState(false)
+  if (list && seen) return <MessageSeenList seen={seen} tall={tall} />
   if (sure) {
     return (
       <div className="flex flex-col gap-3 p-3">
@@ -96,6 +109,9 @@ export function MessageMenu({
       {onReply && row('sheet-reply', 'reply', W.replyInThread, onReply)}
       {onCopyText && row('copy-message-text', 'copy', W.copyText, onCopyText)}
       {onSelectText && row('select-message-text', 'type', W.selectText, onSelectText)}
+      {seen !== undefined &&
+        (seen === null || seen.seen_count + seen.not_yet_count > 0) &&
+        row('message-seen', 'eye', seenSaid(seen), () => setList(true))}
       {onQuote && row('quote-message', 'quote', W.quote, onQuote)}
       {onCopyLink && row('copy-message-link', 'link', W.copyMessageLink, onCopyLink)}
       {onRemind && row('remind-message', 'bell', reminderAt ? REMIND.reminderSet(writtenMoment(reminderAt)) : REMIND.remindMe, onRemind)}

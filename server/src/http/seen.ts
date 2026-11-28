@@ -171,6 +171,81 @@ async function mark(c: Context<{ Variables: Vars }>, kind: SeenKind) {
   return c.json({ ok: true, ...out })
 }
 
+/*
+ * Seen by on a chat message.
+ *
+ * Its author's question alone (`message.seen`, which asks `isAuthor`), in
+ * person, through their token, or an agent about its own: reading it
+ * changes nothing, and it says only how far the room's people have read
+ * past our own words. Worked out from the room's read marks —
+ * `seen_up_to`, which only a read sets and which only rises (migration
+ * 339), and `last_read_at` for a row from before it.
+ *
+ * Counted: everybody who can see the room now, asked as that person
+ * (`sees_conversation`) — its people, a project's people for an open
+ * channel, and whoever has a mark there — never its author, never somebody
+ * who left the channel. Agents too. Both counts exact, the first hundred
+ * names of each.
+ */
+const SEEN_NAMES = 100
+type Reader = { actor_id: string; name: string; avatar_url: string | null; agent: boolean }
+
+seen.get('/messages/:id/seen', async (c) => {
+  const ctx = c.get('ctx')
+  const id = c.req.param('id')
+  const out = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
+    const [m] = await tx<
+      { conversation_id: string; author_id: string; said_as: string | null; created_at: Date; project_id: string | null }[]
+    >`
+      select m.conversation_id, m.author_id, m.said_as, m.created_at, cv.project_id
+      from message m join conversation cv on cv.id = m.conversation_id and cv.deleted_at is null
+      where m.id = ${id} and m.workspace_id = ${ctx.workspaceId} and m.deleted_at is null`
+    if (!m) return 'missing' as const
+    /* Brought across by name from Slack, it is nobody's here — not the
+       words of whoever ran the import. */
+    const isAuthor = m.author_id === ctx.actorId && m.said_as === null
+    if (!allowIn(ctx, 'message.seen', m.project_id, { isAuthor })) return 'forbidden' as const
+    const rows = await tx<{ actor_id: string; name: string; avatar_key: string | null; agent: boolean; seen: boolean }[]>`
+      with asked as (
+        select cm.actor_id from conversation_member cm
+        where cm.workspace_id = ${ctx.workspaceId} and cm.conversation_id = ${m.conversation_id} and cm.deleted_at is null
+        union
+        select pm.actor_id from project_member pm
+        where ${m.project_id !== null} and pm.workspace_id = ${ctx.workspaceId}
+          and pm.project_id = ${m.project_id} and pm.deleted_at is null
+      )
+      select a.id as actor_id, a.name, a.avatar_key,
+             exists (select 1 from agent g where g.actor_id = q.actor_id) as agent,
+             coalesce(coalesce(cm.seen_up_to, cm.last_read_at) >= ${m.created_at}, false) as seen
+      from asked q
+      join actor a on a.id = q.actor_id
+      left join conversation_member cm on cm.conversation_id = ${m.conversation_id}
+        and cm.actor_id = q.actor_id and cm.deleted_at is null
+      where q.actor_id <> ${m.author_id}
+        /* Left an open channel: put away and quiet, and not waited for. */
+        and cm.left_at is null
+        and sees_conversation(${m.conversation_id}, q.actor_id)`
+    /* By name, ordered here rather than by the database, whose collation is
+       not the same on every machine. */
+    const sorted = rows.sort((a, b) => a.name.localeCompare(b.name) || a.actor_id.localeCompare(b.actor_id))
+    const face = (r: (typeof rows)[number]): Reader => ({
+      ...faced({ actor_id: r.actor_id, name: r.name, avatar_key: r.avatar_key }),
+      agent: r.agent,
+    })
+    const seenBy = sorted.filter((r) => r.seen)
+    const notYet = sorted.filter((r) => !r.seen)
+    return {
+      seen: seenBy.slice(0, SEEN_NAMES).map(face),
+      seen_count: seenBy.length,
+      not_yet: notYet.slice(0, SEEN_NAMES).map(face),
+      not_yet_count: notYet.length,
+    }
+  })
+  if (out === 'missing') return c.json(missing, 404)
+  if (out === 'forbidden') return c.json(forbidden, 403)
+  return c.json(out)
+})
+
 seen.get('/posts/:id/seen', (c) => read(c, 'post'))
 seen.post('/posts/:id/seen', (c) => mark(c, 'post'))
 seen.get('/files/:id/seen', (c) => read(c, 'file'))

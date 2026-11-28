@@ -1334,6 +1334,17 @@ chat.get('/conversations/:id/messages', async (c) => {
   )
   /* Cut short by weight, the rest are the next page's; else as before. */
   const more = rows.length > 0 && (rows.length < rows[0]!.total || rows.length === limit)
+  /*
+   * An agent reading the room's newest messages as itself has read the room
+   * to its last word — it reads through its token, never through a screen
+   * that says so. Its own mark only, which Seen by on a message counts.
+   * A thread, an older page or a search
+   * saw part of the room, and a person's token reads for a tool, not for
+   * the person: neither marks anything.
+   */
+  if (ctx.agent && !from && parent === null) {
+    await withActor(ctx.actorId, ctx.workspaceId, (tx) => tx`select mark_read(${c.req.param('id')}, ${ctx.actorId}, ${ctx.workspaceId})`)
+  }
   return c.json({
     messages: rows
       .map(({ total: _total, at_key: _at, ...r }) => r)

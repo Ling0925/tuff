@@ -315,6 +315,12 @@ data class Contract (
     @SerialName("MessagePage")
     val messagePage: MessagePage? = null,
 
+    @SerialName("MessageReader")
+    val messageReader: MessageReader? = null,
+
+    @SerialName("MessageSeen")
+    val messageSeen: MessageSeen? = null,
+
     @SerialName("MessagesImported")
     val messagesImported: MessagesImported? = null,
 
@@ -2898,6 +2904,33 @@ data class MessagePage (
 
     @SerialName("next_cursor")
     val nextCursor: String? = null
+)
+
+@Serializable
+data class MessageReader (
+    @SerialName("actor_id")
+    val actorID: String,
+
+    val agent: Boolean,
+
+    @SerialName("avatar_url")
+    val avatarURL: String? = null,
+
+    val name: String
+)
+
+@Serializable
+data class MessageSeen (
+    @SerialName("not_yet")
+    val notYet: List<MessageReader>,
+
+    @SerialName("not_yet_count")
+    val notYetCount: Long,
+
+    val seen: List<MessageReader>,
+
+    @SerialName("seen_count")
+    val seenCount: Long
 )
 
 @Serializable

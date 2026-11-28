@@ -27,3 +27,22 @@ export const SEEN = say({
   ],
   you: [' · you', ' · vous'],
 })
+
+/**
+ * Seen by on a chat message, behind its ⋯.
+ * A message is *un message*: "Vu par", as Slack and WhatsApp say it.
+ */
+export const MESSAGE_SEEN = say({
+  /* The menu's row before its answer is in hand: one height, the words fill in. */
+  seenBy: ['Seen by', 'Vu par'],
+  /* "Seen by 3 of 5". */
+  seenOf: [(n: number, of: number) => `Seen by ${n} of ${of}`, (n: number, of: number) => `Vu par ${n} sur ${of}`],
+  everyone: ['Seen by everyone', 'Vu par tout le monde'],
+  notYet: ['Not seen yet', 'Pas encore vu'],
+  /* The list's two parts. */
+  seen: ['Seen', 'Vu'],
+  notYetPart: ['Not yet', 'Pas encore'],
+  /* Under a part the answer does not hold whole. */
+  more: [(n: number) => `and ${n} more`, (n: number) => `et ${n} de plus`],
+  agent: [' · agent', ' · agent'],
+})

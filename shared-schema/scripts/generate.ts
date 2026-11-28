@@ -262,6 +262,9 @@ const RESPONSES: Record<string, z.ZodType> = {
   Seen: S.Seen,
   SeenRead: S.SeenRead,
   SeenMarked: S.SeenMarked,
+  // Seen by on a chat message.
+  MessageReader: S.MessageReader,
+  MessageSeen: S.MessageSeen,
   CommentsPage: S.CommentsPage,
   FileInList: S.FileInList,
   FilesInProject: S.FilesInProject,
