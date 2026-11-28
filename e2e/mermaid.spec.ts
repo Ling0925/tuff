@@ -133,6 +133,20 @@ test('a Mermaid block in a document is drawn, shows its code on Code, and a brok
     document.documentElement.dataset.theme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'
   })
   await expect(flow.locator('[data-diagram-picture]')).not.toHaveAttribute('src', light!, { timeout: 10_000 })
+  /* In either theme a node is filled with the card and its words with the
+     ink — never both the ink, which drew white boxes with white words at
+     night — and the frame starts at the drawing, not half a node before
+     it, which cut the picture's right and bottom off. */
+  for (const src of [light!, (await flow.locator('[data-diagram-picture]').getAttribute('src'))!]) {
+    const svg = decodeURIComponent(src.split(',').slice(1).join(','))
+    const node = /\.node rect[^{]*\{[^}]*fill:\s*([^;}]+)/.exec(svg)?.[1]?.trim()
+    const words = /\.label text[^{]*\{[^}]*fill:\s*([^;}]+)/.exec(svg)?.[1]?.trim()
+    expect(node, 'a node has a fill').toBeTruthy()
+    expect(node).not.toBe(words)
+    const [x, y] = (/viewBox="([^"]+)"/.exec(svg)?.[1] ?? '').split(/[\s,]+/).map(Number)
+    expect(x).toBeGreaterThanOrEqual(-1)
+    expect(y).toBeGreaterThanOrEqual(-1)
+  }
 
   // Opened again, the diagram is there from the first frame: one height.
   await page.getByTestId('tool-tasks').click()
