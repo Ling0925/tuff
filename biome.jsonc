@@ -1,8 +1,8 @@
 {
   "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
-  // The web app, the server and the tests. Not what is generated from the
-  // schema, and not the migrations, which are written once and replayed as
-  // they were.
+  // The web app, the server, the runner and the tests. Not what is generated
+  // from the schema, and not the migrations, which are written once and
+  // replayed as they were.
   "vcs": { "enabled": false },
   "files": {
     "includes": [
@@ -14,6 +14,7 @@
       "server/bench/**/*.ts",
       "shared-schema/test/**/*.ts",
       "e2e/**/*.ts",
+      "runner/**/*.js",
       "!**/generated/**",
       "!server/migrations/**",
       // Editors and agents that keep git worktrees under .claude/ leave a

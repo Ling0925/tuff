@@ -1,0 +1,278 @@
+/**
+ * The runner: say hello every 30 seconds (every 5 while a run is going),
+ * take work with a long poll, and start a run for each piece, up to `max`
+ * at once. It does nothing the server asks but start the configured CLI,
+ * in the configured folder, on a run.
+ */
+import { hostname } from 'node:os'
+import { AuthError, client } from './api.js'
+import { forHello, probe, shellCache } from './cli.js'
+import { isUuid } from './fields.js'
+import { startRun } from './run.js'
+import { TOO_OLD } from './stream.js'
+
+export const TIMINGS = {
+  helloIdle: 30000,
+  helloBusy: 5000,
+  flush: 1000,
+  killAfter: 5000,
+  backoffBase: 1000,
+  backoffMax: 60000,
+  claimTimeout: 40000,
+  /* A server that answers "nothing" at once rather than holding the poll
+     is not asked again more than once a second. */
+  claimGap: 1000,
+  probeEvery: 10 * 60 * 1000,
+}
+
+export const PRODUCT = { claude: 'Claude Code', codex: 'Codex' }
+const UPDATE = { claude: 'claude update', codex: 'npm install -g @openai/codex@latest' }
+
+export const machineName = () => hostname().split('.')[0] || 'this machine'
+
+/**
+ * Build a runner on checked settings. `start()` resolves with the exit code
+ * when it ends — 0 after `shutdown()`, 78 when Tuff refuses the token.
+ */
+export function createRunner(settings, deps = {}) {
+  const {
+    version = '0.0.0',
+    log = (line) => console.log(line),
+    env = process.env,
+    fetch = globalThis.fetch,
+    timings: t = {},
+    shell = shellCache(),
+    versionOf,
+  } = deps
+  const timings = { ...TIMINGS, ...t }
+  const call = client({ server: settings.server, token: settings.token, version, fetch })
+  const machine = deps.machine ?? machineName()
+  const runs = new Map()
+  const claims = new Set()
+  const timers = new Set()
+  let found = {}
+  /* The version a run's stream called too old: the CLI stays reported as
+     too old until a probe finds another one. */
+  let tooOld = null
+  let closing = false
+  let exitCode = 0
+  let finish
+  const ended = new Promise((r) => {
+    finish = r
+  })
+  let wake = () => {}
+
+  const later = (ms, fn) => {
+    const h = setTimeout(() => {
+      timers.delete(h)
+      fn()
+    }, ms)
+    timers.add(h)
+    return h
+  }
+  const sleep = (ms) => new Promise((r) => later(ms, r))
+
+  const taken = () => found[settings.cli]
+  const usable = () => {
+    const c = taken()
+    return Boolean(c && !c.missing && !c.outdated)
+  }
+
+  function describe(c, name) {
+    if (!c) {
+      log(`${PRODUCT[name]} is not on this machine. Install it, or set ${name}_path in ${settings.file}.`)
+      return
+    }
+    if (c.missing) {
+      log(`${PRODUCT[name]} is not at ${c.path}, the path in the settings.`)
+      return
+    }
+    log(`${PRODUCT[name]} ${c.version ?? '(version unknown)'} at ${c.path}`)
+    for (const o of c.copies?.filter((x) => x.path !== c.path) ?? []) {
+      log(`  also found ${o.path} (${o.version ?? 'version unknown'}${o.outdated ? ', too old' : ''}) — not used`)
+    }
+    if (c.outdated) log(`  It is older than the oldest that works. Update it: ${UPDATE[name]}`)
+  }
+
+  async function reprobe(say = false) {
+    const before = taken()
+    const next = await probe({ env, settings, shell, version: versionOf })
+    if (tooOld && next[settings.cli] && next[settings.cli].path === tooOld.path && next[settings.cli].version === tooOld.version) {
+      next[settings.cli].outdated = true
+    } else tooOld = null
+    found = next
+    const now = taken()
+    if (say || before?.path !== now?.path || before?.version !== now?.version || before?.outdated !== now?.outdated) {
+      describe(now, settings.cli)
+    }
+    if (usable()) {
+      const w = wake
+      wake = () => {}
+      w()
+    }
+  }
+
+  function fatal(e) {
+    if (closing) return
+    log(e.message)
+    exitCode = 78
+    shutdown()
+  }
+
+  let helloFailing = false
+  let onAir = false
+  async function hello() {
+    if (closing) return
+    if (!usable()) await reprobe().catch(() => {})
+    try {
+      const res = await call('/api/runner/hello', { machine, version, clis: forHello(found), running: [...runs.keys()] })
+      if (res.status >= 400) throw new Error(`Tuff answered ${res.status}`)
+      if (helloFailing) log('Back on air.')
+      helloFailing = false
+      if (!onAir) {
+        onAir = true
+        log(usable() ? 'On air. Waiting for work.' : `On air, but not taking work until ${PRODUCT[settings.cli]} is ready.`)
+      }
+      for (const id of Array.isArray(res.body?.stop) ? res.body.stop : []) {
+        const r = runs.get(id)
+        if (r) {
+          log('Asked to stop a run')
+          r.stop('stopped')
+        }
+      }
+    } catch (e) {
+      if (e instanceof AuthError) return fatal(e)
+      if (!helloFailing) log(`Cannot reach ${settings.server} (${e.message ?? e}). Trying again.`)
+      helloFailing = true
+    }
+  }
+
+  function helloLoop() {
+    if (closing) return
+    later(runs.size ? timings.helloBusy : timings.helloIdle, async () => {
+      await hello()
+      helloLoop()
+    })
+  }
+
+  function probeLoop() {
+    if (closing) return
+    later(timings.probeEvery, async () => {
+      await reprobe().catch(() => {})
+      probeLoop()
+    })
+  }
+
+  const backoff = (n) => {
+    const d = Math.min(timings.backoffMax, timings.backoffBase * 2 ** n)
+    return Math.round(d / 2 + (Math.random() * d) / 2)
+  }
+
+  async function claimLoop() {
+    let failures = 0
+    while (!closing) {
+      if (!usable()) {
+        await new Promise((r) => {
+          const prev = wake
+          wake = () => {
+            prev()
+            r()
+          }
+          later(timings.helloIdle, r)
+        })
+        continue
+      }
+      const asked = Date.now()
+      const c = new AbortController()
+      claims.add(c)
+      let res
+      try {
+        const cli = taken()
+        res = await call(
+          '/api/runner/claim',
+          { machine, cli: settings.cli, cli_version: cli.version },
+          { signal: c.signal, timeoutMs: timings.claimTimeout },
+        )
+      } catch (e) {
+        claims.delete(c)
+        if (closing) return
+        if (e instanceof AuthError) return fatal(e)
+        const wait = backoff(failures++)
+        log(`Cannot reach ${settings.server} (${e.message ?? e}). Trying again in ${Math.ceil(wait / 1000)} s.`)
+        await sleep(wait)
+        continue
+      }
+      claims.delete(c)
+      if (closing) return
+      if (res.status !== 200 && res.status !== 204) {
+        const wait = backoff(failures++)
+        log(`Tuff answered ${res.status}. Trying again in ${Math.ceil(wait / 1000)} s.`)
+        await sleep(wait)
+        continue
+      }
+      failures = 0
+      const run = res.status === 200 ? res.body?.run : null
+      if (!run) {
+        const quick = timings.claimGap - (Date.now() - asked)
+        if (quick > 0) await sleep(quick)
+        continue
+      }
+      if (!isUuid(run.id)) {
+        log('Tuff sent a run without a proper id; it was left alone.')
+        continue
+      }
+      if (runs.has(run.id)) continue
+      const r = startRun({ run, settings, cli: taken(), call, log, timings, env, onAuth: fatal })
+      runs.set(run.id, r)
+      /* Say hello now, so the stop list is read every five seconds from
+         the first. */
+      hello()
+      const body = await r.done
+      runs.delete(run.id)
+      if (body?.error_code === TOO_OLD) {
+        const cli = taken()
+        tooOld = { path: cli.path, version: cli.version }
+        cli.outdated = true
+        describe(cli, settings.cli)
+        hello()
+      }
+    }
+  }
+
+  function shutdown() {
+    if (closing) return ended
+    closing = true
+    for (const c of claims) c.abort(new Error('shutting down'))
+    for (const r of runs.values()) r.stop('stopped')
+    Promise.allSettled([...runs.values()].map((r) => r.done)).then(() => {
+      for (const h of timers) clearTimeout(h)
+      timers.clear()
+      finish(exitCode)
+    })
+    return ended
+  }
+
+  async function start() {
+    log(`Tuff runner ${version} · ${machine} · ${settings.server}`)
+    log(
+      `Working in ${settings.dir} · ${settings.preset}${settings.send_output ? ' · sending tool output' : ''}${settings.max > 1 ? ` · up to ${settings.max} at once` : ''}`,
+    )
+    await reprobe(true)
+    await hello()
+    if (!closing) {
+      helloLoop()
+      probeLoop()
+      for (let i = 0; i < settings.max; i++) claimLoop()
+    }
+    return ended
+  }
+
+  return {
+    start,
+    shutdown,
+    runs,
+    get found() {
+      return found
+    },
+  }
+}

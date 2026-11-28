@@ -1,0 +1,197 @@
+/**
+ * Finding the CLI. The known names are looked up on `PATH`. A runner
+ * started as a service does not see the `PATH` a person's shell sets up
+ * (nvm, fnm, volta, `~/.local/bin`), so for a name not found there it asks
+ * the person's login shell once and keeps the answer half an hour. A path
+ * in the settings wins over both. Then `--version`, compared with the
+ * oldest that works; every copy found is reported, with the one taken.
+ */
+import { execFile } from 'node:child_process'
+import { constants } from 'node:fs'
+import { access, realpath, stat } from 'node:fs/promises'
+import { homedir } from 'node:os'
+import { delimiter, join } from 'node:path'
+
+/**
+ * The oldest Claude Code that works with the current models. Older ones
+ * fail on a task with `claude_code_version_too_old` — which is how a
+ * machine with three copies of `claude` on it failed every run when
+ * another runner took the oldest. Keep this current: raise it when
+ * Anthropic retires a version, and the agent's page says to update rather
+ * than a task failing. Set in November 2026, when 2.1.332 was the newest.
+ */
+export const CLAUDE_MIN = '2.1.300'
+
+/** Codex states no oldest that works, so there is none to hold it to. */
+export const MINIMUM = { claude: CLAUDE_MIN, codex: null }
+
+export const NAMES = ['claude', 'codex']
+
+/* Where the installers put them, for a service whose PATH has none of it. */
+const WELL_KNOWN = (home) => [
+  join(home, '.local', 'bin'),
+  join(home, '.claude', 'local'),
+  join(home, '.npm-global', 'bin'),
+  join(home, '.bun', 'bin'),
+  join(home, '.volta', 'bin'),
+  '/opt/homebrew/bin',
+  '/usr/local/bin',
+]
+
+/** `1.2.3` → [1, 2, 3], from the first such run in the text. */
+export function parseVersion(text) {
+  const m = typeof text === 'string' ? text.match(/(\d+)\.(\d+)\.(\d+)/) : null
+  return m ? `${Number(m[1])}.${Number(m[2])}.${Number(m[3])}` : null
+}
+
+export function compareVersions(a, b) {
+  const x = a.split('.').map(Number)
+  const y = b.split('.').map(Number)
+  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] < y[i] ? -1 : 1
+  return 0
+}
+
+export const isOutdated = (name, version) => Boolean(version && MINIMUM[name] && compareVersions(version, MINIMUM[name]) < 0)
+
+async function executable(p) {
+  try {
+    const s = await stat(p)
+    if (!s.isFile()) return false
+    await access(p, constants.X_OK)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** Every copy of `name` in these folders, in their order — `which -a`. */
+export async function whichAll(name, dirs) {
+  const out = []
+  for (const dir of dirs) {
+    if (!dir) continue
+    const p = join(dir, name)
+    if (!out.includes(p) && (await executable(p))) out.push(p)
+  }
+  return out
+}
+
+/**
+ * Ask the person's login shell for its `PATH` and for where it finds each
+ * name — an alias included, which is how the old local install of Claude
+ * Code was reached. The output is fenced with markers, because an
+ * interactive shell prints whatever its rc files print.
+ */
+export function askLoginShell({ env = process.env, timeoutMs = 8000 } = {}) {
+  const shell = env.SHELL
+  if (!shell || !shell.startsWith('/')) return Promise.resolve(null)
+  const script = `echo __TUFF_ENV__; env; echo __TUFF_CMD__; ${NAMES.map((n) => `command -v ${n}`).join('; ')}; echo __TUFF_END__`
+  return new Promise((resolve) => {
+    execFile(shell, ['-l', '-i', '-c', script], { timeout: timeoutMs, env, maxBuffer: 1 << 20 }, (_err, stdout) => {
+      resolve(parseShell(String(stdout ?? '')))
+    })
+  })
+}
+
+export function parseShell(out) {
+  const envAt = out.indexOf('__TUFF_ENV__')
+  const cmdAt = out.indexOf('__TUFF_CMD__')
+  if (envAt < 0 || cmdAt < envAt) return null
+  const endAt = out.indexOf('__TUFF_END__', cmdAt)
+  const envPart = out.slice(envAt, cmdAt).split('\n')
+  const cmdPart = out.slice(cmdAt, endAt < 0 ? undefined : endAt).split('\n')
+  const pathLine = envPart.find((l) => l.startsWith('PATH='))
+  const found = []
+  for (const raw of cmdPart) {
+    const l = raw.trim()
+    if (l.startsWith('/')) found.push(l)
+    else {
+      /* `alias claude=/Users/x/.claude/local/claude` (zsh) or
+         `alias claude='~/.claude/local/claude'` (bash). */
+      const m = l.match(/^alias [\w-]+=['"]?([^'"\s]+)['"]?$/)
+      if (m) found.push(m[1].replace(/^~(?=\/)/, homedir()))
+    }
+  }
+  return { path: pathLine ? pathLine.slice(5) : '', found }
+}
+
+/** The login shell's answer, kept half an hour, and asked again when PATH, SHELL or HOME change. */
+export function shellCache({ ask = askLoginShell, ttlMs = 30 * 60 * 1000, now = () => Date.now() } = {}) {
+  let kept = null
+  return async (env = process.env) => {
+    const key = `${env.PATH}\n${env.SHELL}\n${env.HOME}`
+    if (kept && kept.key === key && now() - kept.at < ttlMs) return kept.answer
+    const answer = await ask({ env })
+    kept = { key, at: now(), answer }
+    return answer
+  }
+}
+
+export function versionOf(path, { timeoutMs = 10000 } = {}) {
+  return new Promise((resolve) => {
+    execFile(path, ['--version'], { timeout: timeoutMs }, (err, stdout, stderr) => {
+      resolve(err && !stdout ? null : parseVersion(`${stdout}\n${stderr}`))
+    })
+  })
+}
+
+/**
+ * One CLI: every copy found, with its version, and the one taken. A path
+ * in the settings is taken whatever it is; otherwise the newest copy, the
+ * first on the path among equals — never the oldest because it came first.
+ */
+export async function findCli(name, { env = process.env, explicit = null, shell, version = versionOf } = {}) {
+  const home = env.HOME || homedir()
+  let paths = []
+  if (explicit) paths.push(explicit)
+  else {
+    paths = await whichAll(name, (env.PATH ?? '').split(delimiter))
+    if (!paths.length && shell) {
+      const answer = await shell(env)
+      if (answer) {
+        for (const p of answer.found) if (p.endsWith(`/${name}`) && !paths.includes(p) && (await executable(p))) paths.push(p)
+        for (const p of await whichAll(name, answer.path.split(delimiter))) if (!paths.includes(p)) paths.push(p)
+      }
+    }
+    if (!paths.length) paths = await whichAll(name, WELL_KNOWN(home))
+  }
+  /* The same program reached by two names — a symlink and its target —
+     is one copy. */
+  const copies = []
+  const real = new Set()
+  for (const p of paths) {
+    let r = p
+    try {
+      r = await realpath(p)
+    } catch {
+      if (explicit) return { name, path: p, version: null, outdated: false, others: [], missing: true }
+      continue
+    }
+    if (real.has(r)) continue
+    real.add(r)
+    const v = await version(p)
+    copies.push({ path: p, version: v, outdated: isOutdated(name, v) })
+  }
+  if (!copies.length) return null
+  let taken = copies[0]
+  if (!explicit) {
+    for (const c of copies.slice(1)) {
+      if (c.version && (!taken.version || compareVersions(c.version, taken.version) > 0)) taken = c
+    }
+  }
+  return { name, ...taken, others: copies.filter((c) => c !== taken).map((c) => c.path), copies }
+}
+
+/** Both CLIs, as the hello reports them. */
+export async function probe({ env = process.env, settings = {}, shell, version } = {}) {
+  const out = {}
+  for (const name of NAMES) {
+    out[name] = await findCli(name, { env, explicit: settings[`${name}_path`] ?? null, shell, version })
+  }
+  return out
+}
+
+/** What the hello sends of what was found. */
+export const forHello = (found) =>
+  NAMES.map((n) => found[n])
+    .filter((c) => c && !c.missing)
+    .map((c) => ({ name: c.name, version: c.version, path: c.path, outdated: c.outdated, others: c.others }))
