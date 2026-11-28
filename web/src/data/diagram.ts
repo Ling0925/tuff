@@ -67,6 +67,24 @@ function settings(dark: boolean): MermaidConfig {
   const accent = c('--accent', '#007aff', '#0a84ff')
   const font = getComputedStyle(document.documentElement).getPropertyValue('--font-sans').trim() || 'system-ui, sans-serif'
   probe.remove()
+  /*
+   * Mermaid's own shadow is a hard grey smudge down and to the right; a
+   * card here lifts off its ground with a soft one straight down, and at
+   * night with none — a shadow on near-black reads as dirt, the border
+   * carries the shape. An edge's word sits on a patch of the ground with
+   * room round it, so the line stops short of the word instead of running
+   * into its letters: the patch is the label's own box, widened by a
+   * stroke of the same colour.
+   */
+  const lift = dark ? 'none' : 'drop-shadow(0 1px 1px rgba(0,0,0,0.04)) drop-shadow(0 2px 6px rgba(0,0,0,0.06))'
+  const shapes = '.node rect, .node polygon, .node circle, .node ellipse, .node path, .actor, .note, .cluster rect'
+  const css = [
+    `${shapes} { filter: ${lift}; stroke-width: 1px; }`,
+    `.flowchart-link, .edgePath .path, .transition, .relation { stroke-width: 1.5px; }`,
+    `.edgeLabel rect.background { fill: ${ground}; stroke: ${ground}; stroke-width: 12px; stroke-linejoin: round; opacity: 1; }`,
+    `.edgeLabel, .edgeLabel text, .edgeLabel tspan { fill: ${muted}; color: ${muted}; }`,
+    `.marker, .arrowheadPath { fill: ${muted}; stroke: ${muted}; }`,
+  ].join('\n')
   return {
     startOnLoad: false,
     /* Labels sanitised, `click` and its callbacks off, links kept from
@@ -85,9 +103,13 @@ function settings(dark: boolean): MermaidConfig {
     /* Dagre, as GitHub draws: ELK, mermaid 12's default, is a further
        1.5 MB for a flowchart. A diagram may still ask for ELK itself. */
     layout: 'dagre',
+    /* Classic shapes, not mermaid 12's "neo": its gradient borders and grey
+       smudge are a second look beside the product's. */
+    look: 'classic',
     theme: 'base',
     darkMode: dark,
     fontFamily: font,
+    themeCSS: css,
     themeVariables: {
       darkMode: dark,
       fontFamily: font,
