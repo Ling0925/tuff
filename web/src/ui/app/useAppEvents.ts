@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { isOnline, onReach, whenSignedOut, Unreachable, api } from '../../data/api.js'
 import { heard } from '../../data/live.js'
+import { readScheduled } from '../../data/scheduled.js'
 import { type Room } from '../Sidebar.jsx'
 import { keepOpen } from '../../data/socket.js'
 import { watching, chime, readyChime } from '../../data/chime.js'
@@ -41,6 +42,12 @@ export function useAppEvents({
    * asked again, the same refetch a reload would do.
    */
   const [, setOnline] = useState(isOnline)
+  /* Your scheduled messages, read once the workspace is known, so a room's
+     line and the Chat page open with them. */
+  const inWorkspace = Boolean(me)
+  useEffect(() => {
+    if (inWorkspace) void readScheduled().catch(() => {})
+  }, [inWorkspace])
   useEffect(
     () =>
       onReach((now) => {

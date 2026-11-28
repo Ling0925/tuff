@@ -2477,6 +2477,7 @@
                   "post.remind",
                   "post.seen",
                   "file.seen",
+                  "message.schedule",
                   "question.ask",
                   "question.answer",
                   "agent.status",
@@ -7261,6 +7262,127 @@
       },
       "required": [
         "reminder"
+      ]
+    },
+    "ScheduledMessage": {
+      "title": "ScheduledMessage",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "conversation_id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "parent_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "also_in_room": {
+          "type": "boolean"
+        },
+        "body": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {}
+        },
+        "send_at": {
+          "type": "string"
+        },
+        "unsent": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "room",
+                "thread",
+                "error"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "created_at": {
+          "type": "string"
+        },
+        "updated_at": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "conversation_id",
+        "parent_id",
+        "also_in_room",
+        "body",
+        "send_at",
+        "unsent",
+        "created_at",
+        "updated_at"
+      ]
+    },
+    "ScheduledMessagePage": {
+      "title": "ScheduledMessagePage",
+      "type": "object",
+      "properties": {
+        "scheduled_messages": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ScheduledMessage"
+          }
+        },
+        "next_cursor": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "scheduled_messages",
+        "next_cursor"
+      ]
+    },
+    "ScheduledMessageSaved": {
+      "title": "ScheduledMessageSaved",
+      "type": "object",
+      "properties": {
+        "scheduled_message": {
+          "$ref": "#/$defs/ScheduledMessage"
+        }
+      },
+      "required": [
+        "scheduled_message"
+      ]
+    },
+    "ScheduledMessageSent": {
+      "title": "ScheduledMessageSent",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        }
+      },
+      "required": [
+        "id"
       ]
     },
     "TaskRelated": {
@@ -12238,6 +12360,7 @@
     "post.remind",
     "post.seen",
     "file.seen",
+    "message.schedule",
     "question.ask",
     "question.answer",
     "agent.status",

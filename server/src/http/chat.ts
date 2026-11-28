@@ -1409,69 +1409,18 @@ chat.post('/conversations/:id/messages', async (c) => {
   if (!body.success || !onlyKlipy(body.data.body)) return c.json({ error: { code: 'invalid' } }, 400)
 
   const id = body.data.id ?? uuidv7()
-  const alsoInRoom = Boolean(body.data.parent_id && body.data.also_in_room)
-  let made: { project_id: string | null } | 'gone' | null
+  let made: { project_id: string | null; channel: boolean } | 'gone' | null
   try {
-    made = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
-      const [conv] = await tx<{ project_id: string | null; channel: boolean; gone: boolean | null }[]>`
-        select project_id, channel,
-               /* A direct conversation whose everybody else was removed:
-                  what is written there reaches nobody. */
-               (select bool_and(not exists (select 1 from membership mg
-                                            where mg.workspace_id = c.workspace_id
-                                              and mg.actor_id = cm.actor_id
-                                              and mg.deleted_at is null))
-                from conversation_member cm
-                where cm.conversation_id = c.id and cm.deleted_at is null
-                  and cm.actor_id <> ${ctx.actorId} and not c.channel) as gone
-        from conversation c
-        where id = ${conversationId} and deleted_at is null`
-      if (!conv) return null
-      if (conv.gone) return 'gone' as const
-      /* Said in a channel or directly. */
-      if (!conv.channel) used(c, 'dm.send')
-      await tx`
-        insert into message (id, workspace_id, conversation_id, author_id, parent_id, body, origin, also_in_room)
-        values (${id}, ${ctx.workspaceId}, ${conversationId}, ${ctx.actorId},
-                ${body.data.parent_id ?? null}, ${tx.json((await veilDocrefs(tx, body.data.body)) as never)},
-                ${ctx.viaMcp ? 'mcp' : 'web'}::origin_kind, ${alsoInRoom})`
-      /* A room somebody put away comes back out when something is said in
-         it, and stands at the head of their list — sidebar-hide.md. Not
-         for whoever said it: their own words are not news to them, though
-         speaking in a room is reason enough to have it back. */
-      await tx`
-        update conversation_member
-        set hidden_at = null,
-            surfaced_at = case when actor_id = ${ctx.actorId} then surfaced_at else now() end,
-            updated_at = now()
-        where conversation_id = ${conversationId} and deleted_at is null and hidden_at is not null
-          /* Not a room somebody left: it stays put away -- leaving.md. */
-          and left_at is null`
-      // Chat is the one thing separable from the rest of the inbox: a busy
-      // channel otherwise drowns the assignments and nobody reads either.
-      /* A reply reaches the thread's people — whoever started it and
-         whoever has answered — named or not. `docs/specs/notifications.md`. */
-      const thread = body.data.parent_id
-        ? (await tx<{ actor_id: string }[]>`select * from thread_people(${body.data.parent_id})`).map((r) => r.actor_id)
-        : []
-      const who = thread.length ? await doer(tx, ctx.actorId) : null
-      await notify(tx, ctx, {
-        objectType: 'conversation',
-        objectId: conversationId,
+    made = await withActor(ctx.actorId, ctx.workspaceId, (tx) =>
+      writeMessage(tx, ctx, conversationId, {
+        id,
         body: body.data.body,
-        isChat: true,
-        ...(who
-          ? {
-              also: { ids: thread, reason: 'replied' as const },
-              kind: 'replied' as const,
-              whatFor: { replied: (l) => LINES(l).replied(who(l)) },
-            }
-          : {}),
-      })
-      // What was sent with it says it was sent here — docs/specs/docs.md.
-      await claimFiles(tx, { type: 'message', id }, body.data.body)
-      return conv
-    })
+        parentId: body.data.parent_id ?? null,
+        alsoInRoom: Boolean(body.data.also_in_room),
+      }),
+    )
+    /* Said in a channel or directly. */
+    if (made && made !== 'gone' && !made.channel) used(c, 'dm.send')
   } catch (e) {
     /*
      * An id already used, which is the one way a sender-chosen id can fail.
@@ -1498,6 +1447,78 @@ chat.post('/conversations/:id/messages', async (c) => {
   await told(ctx.actorId, ctx.workspaceId, conversationId, id, ctx.tab ?? null)
   return c.json({ id }, 201)
 })
+
+/**
+ * One message written into a room, as `ctx` — the one way a message is
+ * sent, whether the person pressed Enter or the worker is sending one they
+ * scheduled: the row, the room coming
+ * back out, the thread's people, the notes and push, and the files it
+ * carries. The room is asked of the reader's own policies, so one they may
+ * not write in is `null`; a direct conversation with nobody left in it is
+ * `'gone'`. The caller says it round the socket after the commit (`told`).
+ */
+export async function writeMessage(
+  tx: Tx,
+  ctx: AuthContext,
+  conversationId: string,
+  m: { id: string; body: Record<string, unknown>; parentId: string | null; alsoInRoom: boolean },
+): Promise<{ project_id: string | null; channel: boolean } | 'gone' | null> {
+  const alsoInRoom = Boolean(m.parentId && m.alsoInRoom)
+  const [conv] = await tx<{ project_id: string | null; channel: boolean; gone: boolean | null }[]>`
+    select project_id, channel,
+           /* A direct conversation whose everybody else was removed:
+              what is written there reaches nobody. */
+           (select bool_and(not exists (select 1 from membership mg
+                                        where mg.workspace_id = c.workspace_id
+                                          and mg.actor_id = cm.actor_id
+                                          and mg.deleted_at is null))
+            from conversation_member cm
+            where cm.conversation_id = c.id and cm.deleted_at is null
+              and cm.actor_id <> ${ctx.actorId} and not c.channel) as gone
+    from conversation c
+    where id = ${conversationId} and deleted_at is null`
+  if (!conv) return null
+  if (conv.gone) return 'gone' as const
+  await tx`
+    insert into message (id, workspace_id, conversation_id, author_id, parent_id, body, origin, also_in_room)
+    values (${m.id}, ${ctx.workspaceId}, ${conversationId}, ${ctx.actorId},
+            ${m.parentId}, ${tx.json((await veilDocrefs(tx, m.body)) as never)},
+            ${ctx.viaMcp ? 'mcp' : 'web'}::origin_kind, ${alsoInRoom})`
+  /* A room somebody put away comes back out when something is said in
+     it, and stands at the head of their list — sidebar-hide.md. Not
+     for whoever said it: their own words are not news to them, though
+     speaking in a room is reason enough to have it back. */
+  await tx`
+    update conversation_member
+    set hidden_at = null,
+        surfaced_at = case when actor_id = ${ctx.actorId} then surfaced_at else now() end,
+        updated_at = now()
+    where conversation_id = ${conversationId} and deleted_at is null and hidden_at is not null
+      /* Not a room somebody left: it stays put away -- leaving.md. */
+      and left_at is null`
+  // Chat is the one thing separable from the rest of the inbox: a busy
+  // channel otherwise drowns the assignments and nobody reads either.
+  /* A reply reaches the thread's people — whoever started it and
+     whoever has answered — named or not. `docs/specs/notifications.md`. */
+  const thread = m.parentId ? (await tx<{ actor_id: string }[]>`select * from thread_people(${m.parentId})`).map((r) => r.actor_id) : []
+  const who = thread.length ? await doer(tx, ctx.actorId) : null
+  await notify(tx, ctx, {
+    objectType: 'conversation',
+    objectId: conversationId,
+    body: m.body,
+    isChat: true,
+    ...(who
+      ? {
+          also: { ids: thread, reason: 'replied' as const },
+          kind: 'replied' as const,
+          whatFor: { replied: (l) => LINES(l).replied(who(l)) },
+        }
+      : {}),
+  })
+  // What was sent with it says it was sent here — docs/specs/docs.md.
+  await claimFiles(tx, { type: 'message', id: m.id }, m.body)
+  return { project_id: conv.project_id, channel: conv.channel }
+}
 
 /**
  * A message is in the room: said round the room's socket, and to everybody

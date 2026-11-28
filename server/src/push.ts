@@ -210,6 +210,7 @@ export type Due = {
     | 'reminder'
     | 'unblocked'
     | 'asked'
+    | 'unsent'
   object_type: 'post' | 'task' | 'file' | 'message' | 'conversation' | 'actor' | 'project'
   object_id: string
   /** What happened, in the product's words — `docs/specs/notifications.md`. */
@@ -232,6 +233,7 @@ const WHY_SAID = {
   reminder: ['Reminder', 'Rappel'],
   unblocked: ['Ready to start', 'Prête à commencer'],
   asked: ['Asked you a question', 'Vous pose une question'],
+  unsent: ['Message not sent', 'Message non envoyé'],
   /* What stands in for a title there is none of. */
   aMessage: ['A message', 'Un message'],
   something: ['Something', 'Sans titre'],
@@ -282,6 +284,18 @@ export async function about(d: Due, language?: Language): Promise<Told | null> {
   /* Somebody who followed your invitation: their name, and their page —
      read as the person told, so somebody gone from the workspace since
      is told nothing. */
+  /* A message you scheduled that could not go.
+     About you, so it opens the Chat page, where it waits with its words;
+     it says no room and nothing written. */
+  if (d.object_type === 'actor' && d.reason === 'unsent') {
+    const [row] = await withActor(
+      d.actor_id,
+      d.workspace_id,
+      (tx) => tx<{ slug: string }[]>`select slug::text from workspace where id = ${d.workspace_id}`,
+    ).catch(() => [])
+    if (!row) return null
+    return { title: WHY.unsent, body: d.what ?? WHY.unsent, reason: d.reason, url: `/${row.slug}/chat`, tag: `unsent:${d.workspace_id}` }
+  }
   if (d.object_type === 'actor') {
     const [row] = await withActor(
       d.actor_id,

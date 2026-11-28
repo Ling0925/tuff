@@ -931,6 +931,40 @@ export const TaskReminder = z.object({
 export const TaskReminderSet = z.object({ reminder: TaskReminder })
 
 /**
+ * A message written now that goes out later.
+ * Its author's alone until it is sent, when it becomes a `Message` with a
+ * new id and this row is gone.
+ */
+export const ScheduledMessage = z.object({
+  id: Uuid,
+  conversation_id: Uuid,
+  /** The message it answers, for a reply in a thread; null in the room. */
+  parent_id: Uuid.nullable(),
+  /** A reply said in the room as well, as `POST …/messages` takes it. */
+  also_in_room: z.boolean(),
+  body: RichText,
+  /** When it goes, as an ISO instant. */
+  send_at: z.string(),
+  /**
+   * Null while it waits. Otherwise why it was not sent, and it waits no
+   * more: `room` — the room is not one its author may write in now;
+   * `thread` — the message it answers is gone; `error` — it failed five
+   * times. Its words are kept until it is deleted or given a new time.
+   */
+  unsent: z.enum(['room', 'thread', 'error']).nullable(),
+  created_at: z.string(),
+  updated_at: z.string(),
+})
+export const ScheduledMessagePage = z.object({
+  scheduled_messages: z.array(ScheduledMessage),
+  next_cursor: z.string().nullable(),
+})
+export const ScheduledMessageSaved = z.object({ scheduled_message: ScheduledMessage })
+/** Sent now: the id of the message it became. */
+export const ScheduledMessageSent = z.object({ id: Uuid })
+export type ScheduledMessage = z.infer<typeof ScheduledMessage>
+
+/**
  * One end of "blocked by", as the task's screen draws it.
  * Only ever a task the reader can see.
  */
@@ -1059,7 +1093,7 @@ export type PullOnTask = z.infer<typeof PullOnTask>
  */
 export const NotificationInInbox = z.object({
   id: Uuid,
-  /** Why it is here: `mentioned`, `assigned`, `subscribed`, `due`, `replied`, `posted`, `joined`, `added`, `reminder`, `unblocked`, `asked`. */
+  /** Why it is here: `mentioned`, `assigned`, `subscribed`, `due`, `replied`, `posted`, `joined`, `added`, `shared`, `reminder`, `unblocked`, `asked`, `unsent`. */
   reason: z.string(),
   object_type: z.string(),
   object_id: Uuid,

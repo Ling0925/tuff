@@ -63,6 +63,7 @@ const BELL = [
   'reminder',
   'unblocked',
   'asked',
+  'unsent',
 ] as const
 
 /** The notes the bell counts, for this person, in this workspace. */

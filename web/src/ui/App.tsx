@@ -562,6 +562,9 @@ export function App() {
                       ...(thread ? { threadId: thread } : {}),
                     })
                   }
+                  /* A scheduled message that did not go waits on the Chat
+                     page. */
+                  if (n.reason === 'unsent') return replace({ view: 'chat' })
                   if (n.object_type === 'actor') {
                     if (canMembers) return replace({ view: 'members', actorId: n.object_id })
                     replace(under.current)

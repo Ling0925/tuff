@@ -22,6 +22,7 @@ export type Note = {
     | 'reminder'
     | 'unblocked'
     | 'asked'
+    | 'unsent'
   object_type: string
   /** What happened, in the product's words — `docs/specs/notifications.md`. */
   what?: string | null
@@ -310,6 +311,7 @@ const REASON: Record<Note['reason'], { icon: IconName; said: string }> = {
   reminder: { icon: 'bell', said: W.reminder },
   unblocked: { icon: 'wait', said: W.unblocked },
   asked: { icon: 'flag', said: W.asked },
+  unsent: { icon: 'clock', said: W.unsent },
 }
 
 /* What somebody did, after their name, for a note with no line of its own. */
@@ -369,6 +371,8 @@ const BY_REASON: Record<Note['reason'], { icon: IconName; tone: string }> = {
   /* What it waited on is done: green, the colour of finished. */
   unblocked: { icon: 'wait', tone: 'var(--tint-3)' },
   asked: { icon: 'flag', tone: 'var(--accent)' },
+  /* A message you scheduled did not go: it waits on you. */
+  unsent: { icon: 'clock', tone: 'var(--danger)' },
 }
 function glyphOf(n: Note): { icon: IconName; tone: string } {
   if (n.reason === 'due') return n.kind === 'overdue' ? { icon: 'clock', tone: 'var(--due)' } : BY_REASON.due
@@ -385,6 +389,8 @@ const NEW_GROUND = 'color-mix(in srgb, var(--accent) 8%, var(--panel))'
 
 /** What a note is about, in words: the task's handle and title, the room. */
 function noteSubject(n: Note): string {
+  /* About you, and naming no room: where the message waits. */
+  if (n.reason === 'unsent') return W.scheduledMessages
   if (n.object_type === 'task' && n.project_key && n.task_number) return `${n.project_key}-${n.task_number} ${n.title ?? ''}`.trim()
   /* A room, or one message in it — a reminder on a message says its room. */
   if (n.object_type === 'conversation' || n.object_type === 'message') {

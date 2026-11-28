@@ -15,6 +15,7 @@ import { githubOut } from './githubIssues.js'
 import { importWork } from './importWork.js'
 import { slackOut, slackUnfurl } from './slackWork.js'
 import { begin, startWatchdog } from './watchdog.js'
+import { sendScheduledDue } from './http/scheduled.js'
 
 /**
  * The part of the product that runs when nobody is looking.
@@ -293,6 +294,20 @@ async function chosen(): Promise<void> {
   }
 }
 
+/*
+ * Messages people wrote to go out later.
+ * Every five seconds: the moment is a minute somebody picked, and the
+ * message is the thing they are waiting on, not a note about it.
+ */
+async function scheduledLoop(): Promise<void> {
+  try {
+    const sent = await sendScheduledDue()
+    if (sent > 0) console.log(`worker: sent ${sent} scheduled messages`)
+  } catch (e) {
+    console.error('worker: scheduled messages failed', e)
+  }
+}
+
 /**
  * A loop that waits *between* runs rather than on a fixed schedule.
  *
@@ -376,6 +391,7 @@ await Promise.all([
   every(PURGE_EVERY_MS, purge),
   every(5 * 60_000, clock),
   every(20_000, chosen),
+  every(5_000, scheduledLoop),
   /* And the edition's own loops, if it has any. `edition.ts`. */
   ...edition.jobs({ turned: () => turned }).map((j) => every(j.every, j.run)),
 ])

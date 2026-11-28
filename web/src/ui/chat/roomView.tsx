@@ -9,6 +9,7 @@ import { day, hand, dayLabel, clock, litLine } from './lines.jsx'
 import { MessageRow, editLastIn } from './messageRow.jsx'
 import { TypingLine } from './typing.jsx'
 import { quoteOf } from './quote.js'
+import { ScheduledOverLine, scheduleFrom } from './scheduledRows.jsx'
 import { type Message } from './lines.jsx'
 import { type ChatProps } from '../Chat.jsx'
 import { type RoomHistory } from './useRoomHistory.js'
@@ -345,23 +346,28 @@ export function roomView({
           ) : (
             /* The clip in every room: a project's puts the file in its Docs,
                any other keeps it as the room's own. */
-            <ChatComposer
-              ref={field}
-              key={roomId}
-              placeholder={W.placeholder(room.name ?? '')}
-              projectId={room.project_id ?? null}
-              roomId={roomId}
-              people={members.filter((p) => p.actor_id !== meId)}
-              clip={attach.clip}
-              tray={attach.strip}
-              holding={attach.held.length > 0 || attach.uploading}
-              dropping={attach.over}
-              onSend={(doc, text) => void send(doc, text)}
-              onGif={(g, q) => sharedGif(g.slug, q)}
-              onPaste={(data) => attach.take(data)}
-              onTyping={() => sayTyping(null)}
-              onEditLast={() => editLastIn(sheet.current, () => field.current?.focus())}
-            />
+            <>
+              {/* What you scheduled here, over the line. */}
+              <ScheduledOverLine roomId={roomId} parentId={null} projectId={room.project_id ?? null} people={members} meId={meId} />
+              <ChatComposer
+                ref={field}
+                key={roomId}
+                placeholder={W.placeholder(room.name ?? '')}
+                projectId={room.project_id ?? null}
+                roomId={roomId}
+                people={members.filter((p) => p.actor_id !== meId)}
+                clip={attach.clip}
+                tray={attach.strip}
+                holding={attach.held.length > 0 || attach.uploading}
+                dropping={attach.over}
+                onSend={(doc, text) => void send(doc, text)}
+                onGif={(g, q) => sharedGif(g.slug, q)}
+                onPaste={(data) => attach.take(data)}
+                onTyping={() => sayTyping(null)}
+                onEditLast={() => editLastIn(sheet.current, () => field.current?.focus())}
+                onSchedule={scheduleFrom({ roomId, parentId: null, attach, field })}
+              />
+            </>
           )}
           {/* Who is writing, in a slot that is always there. */}
           <TypingLine typists={typists} thread={null} people={members} meId={meId} working={working} />

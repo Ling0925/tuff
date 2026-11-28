@@ -29,6 +29,8 @@ export type Reason =
   | 'unblocked'
   /* A question with choices, addressed to you. */
   | 'asked'
+  /* A message you scheduled could not be sent. */
+  | 'unsent'
 
 /* A reason addressed to the person outranks one about something they watch,
    when one thing earns somebody two. */
@@ -43,6 +45,7 @@ const RANK: Record<Reason, number> = {
   due: 3,
   reminder: 3,
   unblocked: 3,
+  unsent: 3,
   messaged: 2,
   joined: 2,
   subscribed: 1,
@@ -97,6 +100,9 @@ export const LINES = (language: Language) =>
       dueTomorrow: ['Due tomorrow', 'Échéance demain'],
       overdue: [(day: string) => `Overdue since ${day}`, (day: string) => `En retard depuis le ${day}`],
       reminder: ['Reminder', 'Rappel'],
+      /* No room and no words — the room
+         may be one the person can no longer read the name of. */
+      unsent: ['A scheduled message wasn’t sent', 'Un message programmé n’a pas été envoyé'],
       /* The handles, never a title, so a lock
          screen says no more than the inbox's subject does. */
       unblocked: [
@@ -150,6 +156,7 @@ export type Kind =
   | 'answered'
   | 'handoff'
   | 'handoff_cap'
+  | 'unsent'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 

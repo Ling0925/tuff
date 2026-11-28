@@ -124,6 +124,12 @@ export const ERRORS_FR: Record<string, string> = {
   'That isn’t a valid time.': 'Cette heure n’est pas valide.',
   'That time has passed.': 'Cette heure est déjà passée.',
   'You have too many reminders set. Remove some first.': 'Vous avez trop de rappels. Supprimez-en d’abord quelques-uns.',
+  /* Scheduled messages. */
+  'Choose a time to send it.': 'Choisissez quand l’envoyer.',
+  'You have too many scheduled messages. Send or delete some first.':
+    'Vous avez trop de messages programmés. Envoyez-en ou supprimez-en d’abord quelques-uns.',
+  'You can’t send messages in that room.': 'Vous ne pouvez pas envoyer de messages dans cette discussion.',
+  'The message it replies to was deleted.': 'Le message auquel il répond a été supprimé.',
   'This project is still being imported. Try again when it’s done.':
     'Ce projet est encore en cours d’importation. Réessayez quand ce sera fini.',
   'Some rows could not be read.': 'Certaines lignes n’ont pas pu être lues.',

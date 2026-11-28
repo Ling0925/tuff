@@ -28,6 +28,7 @@ note nobody needed is how people learn to ignore the ones they did.
 | `added` | somebody puts you on a project | you |
 | `reminder` | a moment you chose on a task, a message or an announcement has come | you; not held by quiet hours |
 | `unblocked` | the last open task a task waited on is finished | the waiting task's assignees who may read both |
+| `unsent` | a message you scheduled could not be sent when its moment came | you; about you, naming no room; not held by quiet hours |
 
 A room set to **Nothing** lets nothing through, a thread reply included. A
 room set to **Mentions only** lets a thread reply through: a thread you

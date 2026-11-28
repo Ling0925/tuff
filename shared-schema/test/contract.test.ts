@@ -55,6 +55,7 @@ const MATRIX: [Action, Record<Who, boolean>][] = [
   ['post.remind', { owner: true, member: true }],
   ['post.seen', { owner: true, member: true }],
   ['file.seen', { owner: true, member: true }],
+  ['message.schedule', { owner: true, member: true }],
 ]
 
 for (const [action, expected] of MATRIX) {
@@ -549,7 +550,7 @@ test('a reminder is for a person, through a token too, and never an agent’s or
   // Anybody who can see the task, which the
   // database decides — so a project they are not on is not asked here.
   // A message's and an announcement's are the same rule.
-  for (const action of ['task.remind', 'message.remind', 'post.remind'] as const) {
+  for (const action of ['task.remind', 'message.remind', 'post.remind', 'message.schedule'] as const) {
     for (const role of Role.options) {
       assert.equal(can(action, base(role, { inProject: false })), true, `${role} on ${action}`)
       assert.equal(can(action, base(role, { viaMcp: true, plan: 'team' })), true, `${role} through MCP on ${action}`)

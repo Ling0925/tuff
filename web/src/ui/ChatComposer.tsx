@@ -14,6 +14,8 @@ import { Autolink } from './autolink.js'
 import { EmojiPicker, soonPicker } from './LazyEmojiPicker.jsx'
 import { find, emojiNow, loadEmoji, skinTone, toned, type Emoji } from '../data/emoji.js'
 import { used } from '../data/frequent.js'
+import { RemindMenu } from './RemindMe.jsx'
+import { SCHEDULED as WS } from '../words/scheduled.js'
 
 /**
  * The line a message is written on, with what a chat needs — TRA-97,
@@ -109,6 +111,10 @@ type Props = {
   /** ↑ in a line with nothing in it: the last message you wrote here opens
       for editing — `docs/specs/keyboard.md`. True when one did. */
   onEditLast?: () => boolean
+  /** Sent later rather than now — the chevron beside the arrow and its
+      menu of moments. What was written
+      leaves the line as a send does. */
+  onSchedule?: (doc: { type: 'doc'; content: unknown[] }, text: string, at: Date) => void
 }
 
 export const ChatComposer = forwardRef<ChatComposerHandle, Props>(function ChatComposer(
@@ -128,6 +134,7 @@ export const ChatComposer = forwardRef<ChatComposerHandle, Props>(function ChatC
     onGif,
     onTyping,
     onEditLast,
+    onSchedule,
   },
   ref,
 ) {
@@ -487,18 +494,28 @@ export const ChatComposer = forwardRef<ChatComposerHandle, Props>(function ChatC
     setCalling(null)
   }
 
-  function send() {
-    if (!editor) return
+  /* What is in the line, as one message: the words, then the GIF. Null
+     when there is nothing to send. */
+  function written(): { doc: { type: 'doc'; content: unknown[] }; text: string } | null {
+    if (!editor) return null
     const json = editor.getJSON() as { type: 'doc'; content: unknown[] }
     const text = editor.getText().trim()
     const gif = heldRef.current
-    if (!text && !holding && !gif) return
-    /* The words, then the GIF — one message. */
+    if (!text && !holding && !gif) return null
     const content = [
       ...(text ? json.content : []),
       ...(gif ? [{ type: 'gif', attrs: { url: gif.gif.url, width: gif.gif.width, height: gif.gif.height, title: gif.gif.title } }] : []),
     ]
-    onSend({ type: 'doc', content }, text)
+    return { doc: { type: 'doc', content }, text }
+  }
+
+  function send(at?: Date) {
+    if (!editor) return
+    const out = written()
+    if (!out) return
+    const gif = heldRef.current
+    if (at && onSchedule) onSchedule(out.doc, out.text, at)
+    else onSend(out.doc, out.text)
     if (gif) {
       onGif?.(gif.gif, gif.q)
       setHeld(null)
@@ -508,7 +525,10 @@ export const ChatComposer = forwardRef<ChatComposerHandle, Props>(function ChatC
     setEmpty(true)
     keep(editor)
   }
-  sendRef.current = send
+  sendRef.current = () => send()
+  /* The schedule menu, where the chevron is. */
+  const [later, setLater] = useState<{ x: number; y: number; r: number } | null>(null)
+  const chevron = useRef<HTMLButtonElement>(null)
 
   useImperativeHandle(ref, () => ({
     focus: (o) => {
@@ -760,24 +780,62 @@ export const ChatComposer = forwardRef<ChatComposerHandle, Props>(function ChatC
               data-testid="save-message"
               disabled={empty && !holding}
               onMouseDown={(e) => e.preventDefault()}
-              onClick={send}
+              onClick={() => send()}
               className="flex h-8 items-center rounded-full px-4 text-base font-medium disabled:opacity-50 bg-accent text-on-accent"
             >
               {MORE.save}
             </button>
           </span>
         ) : (
-          <button
-            type="button"
-            aria-label={BAR.send}
-            data-testid="send-message"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={send}
-            className="ml-auto flex shrink-0 items-center"
-            style={{ color: !empty || holding || held ? 'var(--accent)' : 'var(--n-5)' }}
-          >
-            <Icon name="send" size={30} />
-          </button>
+          <span className="ml-auto flex shrink-0 items-center gap-1">
+            <button
+              type="button"
+              aria-label={BAR.send}
+              data-testid="send-message"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => send()}
+              className="flex shrink-0 items-center"
+              style={{ color: !empty || holding || held ? 'var(--accent)' : 'var(--n-5)' }}
+            >
+              <Icon name="send" size={30} />
+            </button>
+            {/* Sent later — Slack's split button. Always in its place, lit
+                as the arrow is, so nothing moves when words arrive. */}
+            {onSchedule && (
+              <button
+                ref={chevron}
+                type="button"
+                aria-label={WS.later}
+                title={WS.later}
+                aria-haspopup="menu"
+                aria-expanded={later !== null}
+                data-testid="schedule-message"
+                disabled={empty && !holding && !held}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  if (later) return setLater(null)
+                  const b = chevron.current?.getBoundingClientRect()
+                  if (b) setLater({ x: b.left, y: b.bottom - 4, r: b.right })
+                }}
+                className="flex size-6 shrink-0 items-center justify-center rounded-full transition-colors mouse:hover:bg-[var(--hover)] disabled:pointer-events-none"
+                style={{ color: !empty || holding || held ? 'var(--ink-2)' : 'var(--n-5)' }}
+              >
+                <Icon name="chevron" size={12} />
+              </button>
+            )}
+          </span>
+        )}
+        {later && (
+          <RemindMenu
+            schedule
+            at={later}
+            value={null}
+            onClose={() => {
+              setLater(null)
+              editor.view.focus()
+            }}
+            onTake={(to) => to && send(to)}
+          />
         )}
       </div>
 

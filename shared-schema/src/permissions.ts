@@ -187,6 +187,12 @@ export const Action = z.enum([
   'post.seen',
   'file.seen',
   /*
+   * A message written now that goes out later.
+   * Writing, moving, editing, sending at once and deleting one of your own.
+   * Which room is the database's to say, again when it goes; never an agent.
+   */
+  'message.schedule',
+  /*
    * A question with choices on a task, and the press that answers it.
    * Asking is an agent's alone, where it
    * may comment: the buttons are for somebody waiting elsewhere. Answering
@@ -313,6 +319,7 @@ const FIXED: Partial<Record<Action, Grant>> = {
   'post.remind': ['owner', 'member'],
   'post.seen': ['owner', 'member'],
   'file.seen': ['owner', 'member'],
+  'message.schedule': ['owner', 'member'],
   'question.ask': ['owner', 'member'],
   'question.answer': ['owner', 'member'],
   'agent.status': ['owner', 'member'],
@@ -593,7 +600,7 @@ const NEVER_AN_AGENT: readonly Action[] = [
   'project.create', 'project.member.add', 'project.member.remove', 'project.leave', 'project.archive', 'project.tools',
   'people.invite', 'people.role', 'members.read', 'agent.connect', 'agent.manage', 'agent.remove', 'agent.work.read', 'token.issue.own',
   'channel.create', 'channel.create.workspace', 'channel.delete', 'task.delete', 'file.delete', 'file.share', 'post.publish', 'time.any', 'feedback.manage',
-  'instance', 'task.remind', 'message.remind', 'post.remind', 'post.seen', 'file.seen', 'hook.manage', 'question.answer', 'workspace.leave', 'channel.leave', 'list.agent',
+  'instance', 'task.remind', 'message.remind', 'post.remind', 'post.seen', 'file.seen', 'message.schedule', 'hook.manage', 'question.answer', 'workspace.leave', 'channel.leave', 'list.agent',
   'file.for_agents',
 ]
 

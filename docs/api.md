@@ -1240,6 +1240,58 @@ project's published written document you can read, never as an agent and
 never through a tool (`ps_write`, `fs_write`, `via_tool()`). Nobody changes
 or deletes one.
 
+### Scheduled messages
+
+| Method | Path | Action |
+| --- | --- | --- |
+| POST | `/api/conversations/:id/scheduled-messages` | `message.schedule`; `{ id?, body, parent_id?, also_in_room?, at \| preset }` → `201 ScheduledMessageSaved` — `{ scheduled_message }`. A room the author may not write in (as `POST …/messages` asks it), or a `parent_id` that is not a message at the head of a thread in this room, is `404`; a direct conversation with nobody left in it `409 gone`; an `id` already used `409 conflict` |
+| GET | `/api/scheduled-messages?conversation_id=&cursor=&limit=` | `ScheduledMessagePage` — `{ scheduled_messages, next_cursor }`: **yours** in this workspace, soonest first (`send_at`, then `id`); `conversation_id` for one room; `limit` 1–100, default 50; `next_cursor` `<moment in UTC>_<id>`, opaque — anything else is `400 invalid` |
+| PATCH | `/api/scheduled-messages/:id` | `{ body? , at \| preset? }` → `ScheduledMessageSaved`. A new time on one not sent puts it back to waiting (`unsent: null`), only where the room is the author's to write in again (`409 unsent`, `reason: "room"`, otherwise) |
+| DELETE | `/api/scheduled-messages/:id` | → `{ ok }`; never sent, so nothing in the room changes |
+| POST | `/api/scheduled-messages/:id/send` | sends it now → `201 ScheduledMessageSent` — `{ id }`, the message it became; or `409 unsent` with `reason` `room` or `thread`, and it is kept as not sent |
+
+A message written now that goes out at a moment its author chose.
+`ScheduledMessage`: `id,
+conversation_id, parent_id, also_in_room, body, send_at, unsent, created_at,
+updated_at`. `at` and `preset` are read as a reminder's are (above), with
+`preset` only `tomorrow` or `next_week`; a time that has passed, or more than
+a year away, is `400 invalid`, and so is a new one past the 100 a person may
+have waiting. Someone else's, or one in another workspace, is `404` for every
+call. `message.schedule` is the owner's and a member's, through a token too,
+never an agent's, a board's link's or a feedback page's; the MCP tools do not
+offer it.
+
+It is its author's alone until it goes: nothing about it reaches the room,
+its counts, the activity feed or a webhook. Every change — made, edited,
+moved, sent, not sent, deleted — says `scheduled` with `{ conversation_id,
+workspace_id }` on our own socket (`actor:<id>`), so their other
+windows read the list again.
+
+When `send_at` comes, the worker (every five seconds) claims it with
+`claim_scheduled_messages(limit)` — a definer function only the worker's
+role may call, which marks rows taken (`claimed_at`, `attempts`) and does
+not give one out again for a minute — and sends each as its author, in one
+transaction that locks the row, writes the message through the same code as
+`POST /api/conversations/:id/messages` (the row, mentions and notes, push,
+the thread's people, webhooks, `message` on the room's socket) with a new id
+and `created_at` the moment it went, and deletes the row. So it is sent
+once, and a worker stopped or killed loses nothing: the row is sent on the
+next pass. The room is asked again as the author: one they may not write in
+now, deleted, or a direct conversation with nobody left — `unsent: "room"`;
+the message it answers deleted — `unsent: "thread"`; five failed tries —
+`unsent: "error"`. It is kept, with its words, and the author gets an
+`unsent` note (below). Leaving the workspace takes a person's scheduled
+messages with it.
+
+Kept in `scheduled_message` (migration 336): workspace, room, author
+(`actor_id`), `parent_id`, `also_in_room`, body, `send_at`, `attempts`,
+`claimed_at`, `unsent`; under policies that are the author and the
+workspace (`sm_*`), a write asking the room of `can_see_conversation` and
+the thread of the message's own policy, and a row put back to waiting only
+where the room is theirs again; the room and the thread never change once
+written. Gone with its room or its thread's message when the clear-out
+takes them.
+
 ### Blocked by
 
 | Method | Path | Action |
@@ -2486,10 +2538,17 @@ Your own actions are never reported back to you.
   words. Never merged. Also kind `handoff`, *Agents handed this back and
   forth 3 times. Take a look.*, to whoever connected the agents when a
   chain of hand-offs stops on anything but a task.
+- `unsent` — a message the person scheduled could not be sent;
+  `object_type` is `actor` and
+  `object_id` the person themselves, `what` *A scheduled message wasn't
+  sent*, `kind` `unsent`, no `by_id`. It names no room and no words; it opens
+  the Chat page (`/:ws/chat`), where the message waits with `unsent` set.
+  Sent at once, through quiet hours; merged while unread. A client that does
+  not know the reason says it as *new activity*.
 
 Each is listed and counted: `unread` carries `mentioned`, `assigned`,
 `subscribed`, `joined`, `posted`, `replied`, `due`, `added`, `shared`, `reminder`,
-`unblocked` and `asked`. A client
+`unblocked`, `asked` and `unsent`. A client
 adds up what it is given rather than the keys it knows.
 
 **`what`** on a notification says what happened, in the product's words:

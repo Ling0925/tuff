@@ -4,6 +4,9 @@ import { CreateButton } from '../Create.jsx'
 import { Icon } from '../glyphs.jsx'
 import { Avatar, Empty, GroupLabel, Hairline, PageTitle, Panel } from '../kit.jsx'
 import { roomCount, roomName, type Room } from '../Sidebar.jsx'
+import { SCHEDULED as WS } from '../../words/scheduled.js'
+import { useScheduled } from '../../data/scheduled.js'
+import { ScheduledRow, unsentWhy } from './scheduledRows.jsx'
 
 /**
  * Every room this person is in — project channels, channels outside every
@@ -33,11 +36,41 @@ export function Chats({
   onOpen: (id: string) => void
   onNew: () => void
 }) {
+  const scheduled = useScheduled()
   return (
     <div className="flex h-full flex-col">
       <div data-foot className="min-h-0 flex-1 overflow-y-auto px-[var(--gutter)] pt-5 pb-6" style={{ scrollbarGutter: 'stable' }}>
         <div data-chats-page className="mx-auto flex w-full max-w-[800px] flex-col gap-8">
           <PageTitle action={<CreateButton label={W.start} testId="chat-list-new" onClick={onNew} />}>{W.head}</PageTitle>
+          {/* What you scheduled, everywhere.
+              Only when there is one; where one that could not go waits. */}
+          {scheduled.length > 0 && (
+            <section data-scheduled-chats className="flex flex-col gap-2">
+              <GroupLabel>
+                {WS.heading} · {scheduled.length}
+              </GroupLabel>
+              <Panel>
+                {scheduled.map((s, i) => {
+                  const r = [...rooms, ...left].find((x) => x.id === s.conversation_id)
+                  return (
+                    <div key={s.id} className="contents">
+                      {i > 0 && <Hairline inset={12} />}
+                      <div className="py-1">
+                        <ScheduledRow
+                          s={s}
+                          projectId={r?.project_id ?? null}
+                          people={[]}
+                          where={r ? roomName(r) : WS.goneRoom}
+                          {...(r ? { onOpen: () => onOpen(r.id) } : {})}
+                        />
+                        {s.unsent && <p className="pb-2 pl-9 pr-4 text-sm text-ink-3">{unsentWhy(s)}</p>}
+                      </div>
+                    </div>
+                  )
+                })}
+              </Panel>
+            </section>
+          )}
           {loaded && rooms.length === 0 && left.length === 0 && <Empty>{SAYS.noConversations}</Empty>}
           {rooms.length > 0 && (
             <Panel>

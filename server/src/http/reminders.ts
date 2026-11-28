@@ -68,7 +68,7 @@ export async function myReminder(tx: Tx, kind: Kind, id: string, actorId: string
 }
 
 /** The moment asked for, read, or what is wrong with it. */
-function readAsked(raw: unknown): { wall: string | null; instant: string | null; preset: string | null } | 'invalid' | 'unreadable' {
+export function readAsked(raw: unknown): { wall: string | null; instant: string | null; preset: string | null } | 'invalid' | 'unreadable' {
   const body = ReminderBody.safeParse(raw)
   if (!body.success) return 'invalid'
   const wall = 'at' in body.data && WALL.test(body.data.at) ? body.data.at : null
@@ -103,6 +103,47 @@ function readAsked(raw: unknown): { wall: string | null; instant: string | null;
   return { wall, instant: given === null ? null : new Date(given).toISOString(), preset: 'preset' in body.data ? body.data.preset : null }
 }
 
+/**
+ * The moment asked for, as an instant: a preset or a wall time read on the
+ * clock of the zone the account keeps, an instant as it is. `past` for one
+ * that has gone, `invalid` for one past the furthest allowed — five years
+ * for a reminder, less for a scheduled message.
+ */
+export async function momentFor(
+  tx: Tx,
+  actorId: string,
+  asked: { wall: string | null; instant: string | null; preset: string | null },
+  furthest = '5 years',
+): Promise<{ at: Date } | 'past' | 'invalid'> {
+  const { wall, instant, preset } = asked
+  /* The account's zone, or UTC for one the database does not know. */
+  const [zone] = await tx<{ tz: string }[]>`
+    select coalesce(
+      (select u.timezone from app_user u
+       where u.actor_id = ${actorId}
+         and exists (select 1 from pg_timezone_names z where z.name = u.timezone)),
+      'UTC') as tz`
+  const tz = zone?.tz ?? 'UTC'
+  const [when] = await tx<{ at: Date; past: boolean; far: boolean }[]>`
+    with l as (select now() at time zone ${tz} as here)
+    select x.at, x.at <= now() as past, x.at > now() + ${furthest}::interval as far
+    from l, lateral (select case ${preset}::text
+      /* Three hours on, to the nearest hour. */
+      when 'later_today' then date_trunc('hour', l.here + interval '3 hours 30 minutes') at time zone ${tz}
+      when 'tomorrow' then ((l.here::date + 1) + time '09:00') at time zone ${tz}
+      /* Monday of next week — a week on, from a Monday — and never
+         tomorrow: from a Sunday, the Monday after, or it is Tomorrow twice. */
+      when 'next_week' then ((l.here::date + (case when extract(isodow from l.here)::int = 7 then 8 else 8 - extract(isodow from l.here)::int end)) + time '09:00') at time zone ${tz}
+      /* Through text: a parameter typed as a timestamp is turned into a
+         Date by the driver, in this process's zone, before it leaves. */
+      else coalesce(${wall}::text::timestamp at time zone ${tz}, ${instant}::text::timestamptz)
+    end as at) x`
+  if (!when || !when.at) return 'invalid'
+  if (when.past) return 'past'
+  if (when.far) return 'invalid'
+  return { at: when.at }
+}
+
 async function setReminder(c: Context<{ Variables: Vars }>, kind: Kind) {
   const ctx = c.get('ctx')
   const id = c.req.param('id') ?? ''
@@ -110,37 +151,13 @@ async function setReminder(c: Context<{ Variables: Vars }>, kind: Kind) {
   const asked = readAsked(await c.req.json().catch(() => ({})))
   if (asked === 'invalid') return c.json({ error: { code: 'invalid', message: 'Choose a time for the reminder.' } }, 400)
   if (asked === 'unreadable') return c.json({ error: { code: 'invalid', message: 'That isn’t a valid time.' } }, 400)
-  const { wall, instant, preset } = asked
 
   const done = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
     const [t] = await k.find(tx, id)
     if (!t) return 'missing' as const
     if (!allowIn(ctx, k.action, t.project_id)) return 'forbidden' as const
-    /* The account's zone, or UTC for one the database does not know. */
-    const [zone] = await tx<{ tz: string }[]>`
-      select coalesce(
-        (select u.timezone from app_user u
-         where u.actor_id = ${ctx.actorId}
-           and exists (select 1 from pg_timezone_names z where z.name = u.timezone)),
-        'UTC') as tz`
-    const tz = zone?.tz ?? 'UTC'
-    const [when] = await tx<{ at: Date; past: boolean; far: boolean }[]>`
-      with l as (select now() at time zone ${tz} as here)
-      select x.at, x.at <= now() as past, x.at > now() + interval '5 years' as far
-      from l, lateral (select case ${preset}::text
-        /* Three hours on, to the nearest hour. */
-        when 'later_today' then date_trunc('hour', l.here + interval '3 hours 30 minutes') at time zone ${tz}
-        when 'tomorrow' then ((l.here::date + 1) + time '09:00') at time zone ${tz}
-        /* Monday of next week — a week on, from a Monday — and never
-           tomorrow: from a Sunday, the Monday after, or it is Tomorrow twice. */
-        when 'next_week' then ((l.here::date + (case when extract(isodow from l.here)::int = 7 then 8 else 8 - extract(isodow from l.here)::int end)) + time '09:00') at time zone ${tz}
-        /* Through text: a parameter typed as a timestamp is turned into a
-           Date by the driver, in this process's zone, before it leaves. */
-        else coalesce(${wall}::text::timestamp at time zone ${tz}, ${instant}::text::timestamptz)
-      end as at) x`
-    if (!when) return 'invalid' as const
-    if (when.past) return 'past' as const
-    if (when.far) return 'invalid' as const
+    const when = await momentFor(tx, ctx.actorId, asked)
+    if (typeof when === 'string') return when
     /* A ceiling on what one person has waiting, so one account cannot set
        everything it sees for the same minute and hold the shared worker
        for everybody else. Moving one already set is never refused. */

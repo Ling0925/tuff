@@ -51,6 +51,7 @@ import { posts } from './posts.js'
 import { tasks } from './tasks.js'
 import { reminders } from './reminders.js'
 import { seen } from './seen.js'
+import { scheduled } from './scheduled.js'
 import { blocks } from './blocks.js'
 import { files, rasterOf } from './files.js'
 import { versions } from './versions.js'
@@ -1257,6 +1258,8 @@ app.route('/api', tasks)
 app.route('/api', reminders)
 /* Seen by, on an announcement and a document. */
 app.route('/api', seen)
+/* Messages written now that go out later. */
+app.route('/api', scheduled)
 app.route('/api', blocks)
 app.route('/api', files)
 app.route('/api', versions)

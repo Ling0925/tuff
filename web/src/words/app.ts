@@ -184,6 +184,9 @@ export const APP = say({
   reminder: ['reminder', 'rappel'],
   unblocked: ['ready to start', 'prête à commencer'],
   asked: ['asked you a question', 'vous pose une question'],
+  /* A message you scheduled could not go. */
+  unsent: ['message not sent', 'message non envoyé'],
+  scheduledMessages: ['Scheduled messages', 'Messages programmés'],
   /* The inbox's two views. */
   /* One note read, or put back to unread — docs/specs/inbox.md, "Unread again". */
   markRead: ['Mark as read', 'Marquer comme lu'],

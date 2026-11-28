@@ -498,6 +498,18 @@ data class Contract (
     @SerialName("SavedTemplates")
     val savedTemplates: SavedTemplates? = null,
 
+    @SerialName("ScheduledMessage")
+    val scheduledMessage: ScheduledMessage? = null,
+
+    @SerialName("ScheduledMessagePage")
+    val scheduledMessagePage: ScheduledMessagePage? = null,
+
+    @SerialName("ScheduledMessageSaved")
+    val scheduledMessageSaved: ScheduledMessageSaved? = null,
+
+    @SerialName("ScheduledMessageSent")
+    val scheduledMessageSent: ScheduledMessageSent? = null,
+
     @SerialName("SearchResult")
     val searchResult: SearchResult? = null,
 
@@ -3970,6 +3982,60 @@ data class SavedTemplate (
 @Serializable
 data class SavedTemplates (
     val templates: List<SavedTemplate>
+)
+
+@Serializable
+data class ScheduledMessage (
+    @SerialName("also_in_room")
+    val alsoInRoom: Boolean,
+
+    val body: JsonObject,
+
+    @SerialName("conversation_id")
+    val conversationID: String,
+
+    @SerialName("created_at")
+    val createdAt: String,
+
+    val id: String,
+
+    @SerialName("parent_id")
+    val parentID: String? = null,
+
+    @SerialName("send_at")
+    val sendAt: String,
+
+    val unsent: Unsent? = null,
+
+    @SerialName("updated_at")
+    val updatedAt: String
+)
+
+@Serializable
+enum class Unsent(val value: String) {
+    @SerialName("error") Error("error"),
+    @SerialName("room") Room("room"),
+    @SerialName("thread") Thread("thread");
+}
+
+@Serializable
+data class ScheduledMessagePage (
+    @SerialName("next_cursor")
+    val nextCursor: String? = null,
+
+    @SerialName("scheduled_messages")
+    val scheduledMessages: List<ScheduledMessage>
+)
+
+@Serializable
+data class ScheduledMessageSaved (
+    @SerialName("scheduled_message")
+    val scheduledMessage: ScheduledMessage
+)
+
+@Serializable
+data class ScheduledMessageSent (
+    val id: String
 )
 
 @Serializable
