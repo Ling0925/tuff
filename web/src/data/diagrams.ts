@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Drawn } from './diagram.js'
+import { looksLikeMermaid } from './mermaidText.js'
+
+export { looksLikeMermaid }
 
 /**
  * A code block in Mermaid, drawn as its diagram.
@@ -16,6 +19,15 @@ export type { Drawn }
 /** Whether a block's language says it is a diagram. */
 export function isDiagram(language: unknown): boolean {
   return typeof language === 'string' && /^(mermaid|mmd)$/i.test(language.trim())
+}
+
+/**
+ * Whether a block is a diagram: its language says so, or it has none —
+ * Auto detect — and its words read as Mermaid ("Known without a fence").
+ */
+export function isDiagramBlock(language: unknown, code: string): boolean {
+  if (isDiagram(language)) return true
+  return (language === null || language === undefined || language === '') && looksLikeMermaid(code)
 }
 
 /** Whether a drawing is a picture, rather than the reason there is none. */
@@ -47,6 +59,29 @@ function remember(key: string, d: Drawn) {
   drawn.set(key, d)
   if (drawn.size > 48) drawn.delete(drawn.keys().next().value as string)
 }
+
+/**
+ * A block's picture, drawn ahead for a surface about to show it — the
+ * preview — or the one drawn already. Null when it cannot come: offline.
+ */
+export function drawAhead(code: string): Promise<Drawn | null> {
+  const dark = darkNow()
+  const key = keyOf(code, dark)
+  const had = drawn.get(key)
+  if (had) return Promise.resolve(had)
+  return loadDiagrams()
+    .then((c) => c.draw(code, dark))
+    .then(
+      (d) => {
+        remember(key, d)
+        return d
+      },
+      () => null,
+    )
+}
+
+/** Whether a block's picture is drawn already, in the window's theme. */
+export const drawnAlready = (code: string): boolean => drawn.has(keyOf(code, darkNow()))
 
 /* --------------------------------------------------------- the theme */
 

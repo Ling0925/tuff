@@ -523,6 +523,11 @@ export function Editor({
       onSettle?.(settled(e.getJSON()))
     },
   })
+  /* A diagram's bar offers Comment where words are commented on here.
+     Handed over before its node
+     views are drawn, and read through the ref, as the bar over words is. */
+  const blockStore = (editor?.storage as unknown as { codeBlock?: { words: typeof words | null } } | undefined)?.codeBlock
+  if (blockStore) blockStore.words = words
 
   /* ⌘ or Ctrl held marks the page, so links in a body look followable for
      as long as it is — the press that follows one is `handleClick`. */

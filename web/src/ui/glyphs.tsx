@@ -230,6 +230,16 @@ const SHAPES = {
     vb: '0 0 16 16',
     body: `<path d="M8 3.6V12.4M3.6 8H12.4" stroke="currentColor" stroke-width="1.44" stroke-linecap="round" stroke-linejoin="round"/>`,
   },
+  /* The thin plus without its upright: zooming out, beside it. */
+  minus: {
+    vb: '0 0 16 16',
+    body: `<path d="M3.6 8H12.4" stroke="currentColor" stroke-width="1.44" stroke-linecap="round"/>`,
+  },
+  /* Four corners round nothing: the whole thing, fitted to its room. */
+  fit: {
+    vb: '0 0 16 16',
+    body: `<path d="M2.5 5.5V3.5a1 1 0 0 1 1-1h2M10.5 2.5h2a1 1 0 0 1 1 1v2M13.5 10.5v2a1 1 0 0 1-1 1h-2M5.5 13.5h-2a1 1 0 0 1-1-1v-2" stroke="currentColor" stroke-width="1.44" stroke-linecap="round" stroke-linejoin="round"/>`,
+  },
   /*
    * The plus turned forty-five degrees, and drawn to the same numbers.
    *

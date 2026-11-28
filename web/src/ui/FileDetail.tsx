@@ -440,10 +440,11 @@ export function FileDetail({
   const bound = into.current?.editor?.() ?? null
   const present = bound ? threadsIn(bound) : null
   const lost = new Set(threads.filter((c) => (present ? !present.has(c.id) : c.on_deleted_text)).map((c) => c.id))
-  /** A thread's words, scrolled to, with its card open under them. */
+  /** A thread's words, scrolled to, with its card open under them — or under the picture they are the code of. */
   const showThread = (id: string) => {
-    const spans = written.current?.querySelectorAll(`[data-comment~="${id}"]`)
-    const last = spans?.[spans.length - 1] as HTMLElement | undefined
+    const spans = written.current?.querySelectorAll<HTMLElement>(`[data-comment~="${id}"]`)
+    const words = [...(spans ?? [])].filter((el) => el.getClientRects().length > 0)
+    const last = words[words.length - 1]
     if (!last) return
     last.scrollIntoView({ block: 'center' })
     setCard({ kind: 'thread', id, at: cardAt(last.getBoundingClientRect()) })
@@ -593,8 +594,8 @@ export function FileDetail({
             const anchor = anchorOf(e, { from, to })
             const quote = e.state.doc.textBetween(from, to, ' ').replace(/\s+/g, ' ').trim()
             if (!anchor || !quote) return
-            const end = e.view.coordsAtPos(to)
-            const startAt = e.view.coordsAtPos(from)
+            const end = placeOf(e, to)
+            const startAt = placeOf(e, from)
             /* Tinted at once; the bar goes with the selection. */
             wait(e, { from, to })
             e.commands.setTextSelection(to)
@@ -1001,7 +1002,7 @@ export function FileDetail({
                      card stands where the waiting tint stood. */
                     const r = ed ? waitingRange(ed) : null
                     if (ed) wait(ed, null)
-                    setCard((c) => (c ? { kind: 'thread', id, at: r && ed ? cardAt(ed.view.coordsAtPos(r.to)) : c.at } : c))
+                    setCard((c) => (c ? { kind: 'thread', id, at: r && ed ? cardAt(placeOf(ed, r.to)) : c.at } : c))
                   }}
                 />
               )}
@@ -1395,4 +1396,15 @@ function DocLook({
       )}
     </div>
   )
+}
+
+/**
+ * Where a place in the body stands on the screen: the words there, or —
+ * for the code of a diagram, hidden under its picture — the picture.
+ */
+function placeOf(e: Tip, pos: number): { bottom: number; left: number } {
+  const at = e.view.domAtPos(pos).node
+  const el = at instanceof HTMLElement ? at : at.parentElement
+  const picture = el?.closest('[data-diagram-block]')?.querySelector<HTMLElement>(':scope > [data-diagram]')
+  return picture ? picture.getBoundingClientRect() : e.view.coordsAtPos(pos)
 }

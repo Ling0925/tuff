@@ -1,10 +1,11 @@
 import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { gutterFor, LANGUAGES, languageName, languageOf, useLit, type Lit } from '../data/code.js'
-import { type Drawn, isDiagram, isPicture, useDiagram, useNear } from '../data/diagrams.js'
+import { type Drawn, isDiagramBlock, isPicture, useDiagram, useNear } from '../data/diagrams.js'
 import { tokens } from '../data/highlight.js'
 import { CODE as W, LANGUAGE_NAMES } from '../words/code.js'
 import { Icon } from './glyphs.jsx'
 import { Popover, Switch, usePhone } from './kit.jsx'
+import { DiagramPreview, DiagramTools, usePreview } from './diagram.jsx'
 
 /**
  * A code block's bar and the block as it is read.
@@ -22,14 +23,15 @@ import { Popover, Switch, usePhone } from './kit.jsx'
  */
 export const CodeTools = createContext(true)
 
-/** The pill over a block. A press on it keeps the caret where it was. */
-export function CodeBar({ children }: { children: React.ReactNode }) {
+/** The pill over a block. A press on it keeps the caret where it was. A diagram's is a size up, for its icons. */
+export function CodeBar({ children, diagram = false }: { children: React.ReactNode; diagram?: boolean }) {
   return (
     <div
       className="code-bar"
       contentEditable={false}
       data-node-control
       data-code-bar
+      data-diagram-bar={diagram || undefined}
       /* The caret stays in the code: a press that took the focus would
          put the bar away under the hand that is reaching for it. */
       onMouseDown={(e) => {
@@ -97,15 +99,18 @@ async function put(text: string): Promise<boolean> {
  */
 export function LanguagePick({
   value,
+  said,
   onPick,
   onOpen,
 }: {
   value: unknown
+  /** What the button says when the block's words say more than its language: Auto detect on Mermaid. */
+  said?: string | undefined
   onPick: (id: string | null) => void
   onOpen: (open: boolean) => void
 }) {
   const known = languageOf(value)
-  const name = languageName(value) ?? W.autoDetect
+  const name = languageName(value) ?? said ?? W.autoDetect
   return (
     <Popover
       shape="bare"
@@ -259,32 +264,49 @@ function ReadBlock({ code, language, wrap, numbered }: { code: string; language:
     () => (lit && tree ? lit.lines(tree) : code.split('\n').map((l) => (l ? [{ text: l, classes: [] as string[] }] : []))),
     [lit, tree, code],
   )
-  const name = readName(language, lit, tree && lit ? lit.guessed(tree) : null)
+  const chart = isDiagramBlock(language, code)
+  const name = chart ? LANGUAGE_NAMES.mermaid : readName(language, lit, tree && lit ? lit.guessed(tree) : null)
   const box = useRef<HTMLDivElement | null>(null)
   const [view, setView] = useState<BlockView>('diagram')
-  const diagram = useDiagramBlock(box, code, isDiagram(language), view)
+  const diagram = useDiagramBlock(box, code, chart, view)
+  const preview = usePreview(code)
+  /* Back to where it was opened from: the block's Expand, or the block. */
+  const closed = () => {
+    preview.hide()
+    const back = box.current?.querySelector<HTMLElement>('[data-diagram-tool="expand"]') ?? box.current
+    back?.focus({ preventScroll: true })
+  }
   return (
     <div
       ref={box}
+      tabIndex={chart ? -1 : undefined}
       className="code-block"
       data-code-block
       data-read
-      data-diagram-block={diagram.is || undefined}
+      data-diagram-block={chart || undefined}
       data-wrap={wrap || undefined}
       data-lines={numbered || undefined}
       style={numbered ? ({ '--gutter': `${gutterFor(rows.length)}px` } as React.CSSProperties) : undefined}
     >
-      <CodeBar>
-        {name && (
+      <CodeBar diagram={chart}>
+        {name && (!chart || view === 'code') && (
           <span className="code-name" data-code-name>
             {name}
           </span>
         )}
-        {diagram.is && <DiagramSwitch view={view} onView={setView} />}
-        <CopyCode text={() => code} />
+        {chart ? (
+          <DiagramTools
+            code={() => code}
+            showingCode={view === 'code'}
+            onCode={() => setView((v) => (v === 'code' ? 'diagram' : 'code'))}
+            onExpand={preview.show}
+          />
+        ) : (
+          <CopyCode text={() => code} />
+        )}
       </CodeBar>
       {diagram.picture ? (
-        <DiagramPicture drawn={diagram.picture} />
+        <DiagramPicture drawn={diagram.picture} onOpen={preview.show} />
       ) : (
         <pre className="text-sm">
           <code>
@@ -307,6 +329,7 @@ function ReadBlock({ code, language, wrap, numbered }: { code: string; language:
         </pre>
       )}
       {diagram.broken !== null && <DiagramBroken why={diagram.broken} />}
+      {preview.open && <DiagramPreview code={code} onClose={closed} />}
     </div>
   )
 }
@@ -335,35 +358,34 @@ export function useDiagramBlock(
   return isPicture(drawn) ? { is, picture: drawn, broken: null } : { is, picture: null, broken: drawn.error }
 }
 
-/** The two ways a Mermaid block is shown, on its bar: Diagram and Code. */
-export function DiagramSwitch({ view, onView }: { view: BlockView; onView: (v: BlockView) => void }) {
-  return (
-    <span role="radiogroup" aria-label={W.show} className="code-switch" data-diagram-switch>
-      {(['diagram', 'code'] as const).map((v) => (
-        <button
-          key={v}
-          type="button"
-          role="radio"
-          aria-checked={view === v}
-          data-view={v}
-          className="code-tool code-tool-word"
-          onClick={() => onView(v)}
-        >
-          {v === 'diagram' ? W.diagram : W.source}
-        </button>
-      ))}
-    </span>
-  )
-}
-
 /**
  * A diagram, as its picture: an image, so nothing in it runs, at the size
  * it was drawn and never wider than the block. The size is given before
  * the picture is decoded, so its room is kept from the first frame.
  */
-export function DiagramPicture({ drawn, onOpen }: { drawn: Extract<Drawn, { src: string }>; onOpen?: (() => void) | undefined }) {
+export function DiagramPicture({
+  drawn,
+  onOpen,
+  threads,
+}: {
+  drawn: Extract<Drawn, { src: string }>
+  /** A double-click: the preview. */
+  onOpen?: (() => void) | undefined
+  /** The threads on its code, where the body takes them — pressed, the picture opens the newest. */
+  threads?: string | undefined
+}) {
   return (
-    <div className="code-diagram" data-diagram contentEditable={false} onDoubleClick={onOpen}>
+    <div
+      className="code-diagram"
+      data-diagram
+      data-comment={threads || undefined}
+      contentEditable={false}
+      onDoubleClick={(e) => {
+        if (!onOpen) return
+        e.preventDefault()
+        onOpen()
+      }}
+    >
       <img src={drawn.src} width={drawn.width} height={drawn.height} alt={W.diagram} draggable={false} data-diagram-picture />
     </div>
   )

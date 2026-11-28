@@ -2164,7 +2164,8 @@ html[data-follow] .prose-body .ProseMirror a {
   transition: opacity 150ms var(--ease-out);
 }
 .code-block:hover > .code-bar,
-.code-block[data-active] > .code-bar {
+.code-block[data-active] > .code-bar,
+.code-block > .code-bar:focus-within {
   opacity: 1;
   pointer-events: auto;
 }
@@ -2213,23 +2214,29 @@ html[data-follow] .prose-body .ProseMirror a {
   background: var(--line-strong);
 }
 /*
- * A Mermaid block. Diagram and
- * Code on the bar, as words, the one shown on the hover ground; the
- * picture on the code's own ground, centred, never wider than the block,
- * and the size it was drawn at given before it decodes, so its room is
- * there from the first frame.
+ * A Mermaid block. Its bar is a
+ * size up, for its icons: 28 on 36. Code is one button that stays down
+ * while the code is shown. The picture on the code's own ground, centred,
+ * never wider than the block, and the size it was drawn at given before it
+ * decodes, so its room is there from the first frame.
  */
-.code-switch {
-  display: flex;
-  align-items: center;
-  gap: 4px;
+.code-bar[data-diagram-bar] {
+  height: 36px;
 }
-.code-tool-word {
-  padding: 0 8px;
+.code-bar[data-diagram-bar] .code-tool {
+  height: 28px;
+  min-width: 28px;
 }
-.code-tool-word[aria-checked='true'] {
+.code-tool[aria-pressed='true'] {
   background: var(--hover);
   color: var(--ink);
+}
+.code-tool:disabled {
+  opacity: 0.4;
+}
+.code-tool:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 .code-diagram {
   display: flex;
@@ -2248,6 +2255,11 @@ html[data-follow] .prose-body .ProseMirror a {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
+/* A thread on a diagram's code: its line along the picture's foot, the
+   ground kept — the edge words' patches are the ground's colour. */
+.code-diagram[data-comment] {
+  background: var(--sunken) !important;
+}
 /* Under the code of a diagram that can't be drawn: one line, quiet. */
 .code-diagram-error {
   padding-top: 8px;
@@ -2255,6 +2267,141 @@ html[data-follow] .prose-body .ProseMirror a {
   font-size: 13px;
   line-height: 16px;
   user-select: text;
+}
+/*
+ * A diagram's preview over the window.
+ * Content, so no glass: the page's own grounds, the picture on
+ * the one it was drawn for. The picture is placed by its transform alone,
+ * from the stage's corner; nothing composites it ahead, so it is drawn
+ * again sharp at each zoom.
+ */
+.diagram-preview {
+  background: var(--surface);
+  color: var(--ink);
+}
+.diagram-preview-stage {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--sunken);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.diagram-preview-stage:active {
+  cursor: grabbing;
+}
+.diagram-preview-stage > img {
+  position: absolute;
+  left: 0;
+  top: 0;
+  max-width: none;
+  transform-origin: 0 0;
+  pointer-events: none;
+}
+.diagram-preview-none {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 32px;
+  color: var(--ink-3);
+  font-size: 13px;
+  line-height: 16px;
+  text-align: center;
+}
+.diagram-preview-zoom {
+  position: absolute;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 36px;
+  padding: 0 4px;
+  border-radius: var(--r-pill);
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--line);
+  color: var(--ink-2);
+  cursor: default;
+}
+.diagram-preview-zoom .code-tool {
+  height: 28px;
+  min-width: 28px;
+}
+.diagram-preview-scale {
+  min-width: 48px;
+  text-align: center;
+  font-size: 13px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-2);
+}
+.diagram-preview-code {
+  display: flex;
+  flex-direction: column;
+  width: 400px;
+  flex-shrink: 0;
+  min-height: 0;
+  border-left: 1px solid var(--line);
+  background: var(--surface);
+}
+.diagram-preview-code-below {
+  width: auto;
+  height: 40%;
+  border-left: 0;
+  border-top: 1px solid var(--line);
+}
+.diagram-preview-code-head .code-tool {
+  height: 28px;
+  min-width: 28px;
+}
+.diagram-preview-code-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 48px;
+  padding: 0 8px 0 16px;
+  flex-shrink: 0;
+  color: var(--ink-3);
+  font-size: 13px;
+  line-height: 16px;
+}
+.diagram-preview-field {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 4px 16px 16px;
+  overflow: auto;
+  resize: none;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 20px;
+  white-space: pre;
+  tab-size: 2;
+  user-select: text;
+}
+.diagram-preview-status {
+  display: flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 8px 16px;
+  flex-shrink: 0;
+  border-top: 1px solid var(--line);
+  color: var(--ink-3);
+  font-size: 13px;
+  line-height: 16px;
+}
+.diagram-preview-status[data-broken] {
+  color: var(--ink-2);
 }
 /* The highlighter's classes, onto the tokens. Colour and a ground only —
    never a weight or a slant, so the colours arriving move nothing. */

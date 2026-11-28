@@ -3,9 +3,11 @@ import { add, drawnWhole, login, openProject } from './helpers.js'
 
 /*
  * A code block in Mermaid is drawn as its diagram:
- * in a document, with Diagram and Code on its bar; a broken one
- * is its code and a line saying why; a hostile one runs nothing; and
- * without the chunk it is its code.
+ * in a document, with its icons on its bar; a broken one is its
+ * code and a line saying why; a hostile one runs nothing; and without the
+ * chunk it is its code. Pasted, or on Auto detect, Mermaid is a diagram
+ * without a fence, in a document, a description and an announcement; and
+ * its preview zooms, pans, and writes the block.
  */
 
 const FLOW = 'flowchart LR\n  A[Start] --> B[Done]'
@@ -90,17 +92,32 @@ test('a Mermaid block in a document is drawn, shows its code on Code, and a brok
   const box = await flow.boundingBox()
   expect(pic!.width).toBeLessThanOrEqual(box!.width)
 
-  // Code: the source, with the caret in it; Diagram: the picture again.
+  // The bar: icons, each named; Code is one button that stays down.
   await flow.hover()
   const bar = flow.locator('[data-code-bar]')
-  await expect(bar.getByTestId('code-language')).toContainText('Mermaid')
-  await expect(bar.locator('[data-view="diagram"]')).toHaveAttribute('aria-checked', 'true')
-  await bar.locator('[data-view="code"]').click()
+  await expect(bar).toHaveAttribute('data-diagram-bar', 'true')
+  for (const [tool, said] of [
+    ['code', 'Show code'],
+    ['expand', 'Expand'],
+    ['remove', 'Remove diagram'],
+  ] as const) {
+    await expect(bar.locator(`[data-diagram-tool="${tool}"]`)).toHaveAttribute('aria-label', said)
+  }
+  await expect(bar.locator('[data-code-copy]')).toBeVisible()
+  const tool = await bar.locator('[data-diagram-tool="expand"]').boundingBox()
+  expect(tool!.width).toBe(28)
+  expect(tool!.height).toBe(28)
+  await expect(bar.getByTestId('code-language')).toHaveCount(0)
+  // Code: the source, with the caret in it, and the language; again: the picture.
+  const code = bar.locator('[data-diagram-tool="code"]')
+  await expect(code).toHaveAttribute('aria-pressed', 'false')
+  await code.click()
   await expect(flow.locator('pre')).toBeVisible()
   await expect(flow.locator('pre')).toContainText('A[Start] --> B[Done]')
   await expect(picture).toHaveCount(0)
-  await expect(bar.locator('[data-view="code"]')).toHaveAttribute('aria-checked', 'true')
-  await bar.locator('[data-view="diagram"]').click()
+  await expect(code).toHaveAttribute('aria-pressed', 'true')
+  await expect(bar.getByTestId('code-language')).toContainText('Mermaid')
+  await code.click()
   await expect(flow.locator('[data-diagram-picture]')).toBeVisible()
   await expect(flow.locator('pre')).toBeHidden()
 
@@ -262,4 +279,226 @@ test('nothing of Mermaid is fetched for a page with no diagram', async ({ page }
   ])
   await page.waitForTimeout(1500)
   expect(later).toEqual([])
+})
+
+/* ------------------------------------------------------ */
+
+/** Text pasted where the caret is, as a clipboard would hand it over. */
+async function paste(page: Page, text: string) {
+  await page.evaluate((t) => {
+    const dt = new DataTransfer()
+    dt.setData('text/plain', t)
+    const el = document.activeElement as HTMLElement
+    el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
+  }, text)
+}
+
+/** Through the API as the person signed in: the project's id, and a request. */
+async function call(page: Page, path: string, method: string, body?: unknown): Promise<{ status: number; json: unknown }> {
+  return page.evaluate(
+    async ({ path, method, body }) => {
+      const s = JSON.parse(localStorage.getItem('session') ?? '{}') as { access_token?: string }
+      const headers = { 'x-api-version': '1', authorization: `Bearer ${s.access_token}`, 'content-type': 'application/json' }
+      const r = await fetch(`/api${path}`, { method, headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })
+      return { status: r.status, json: await r.json().catch(() => null) }
+    },
+    { path, method, body },
+  )
+}
+async function projectId(page: Page, name: string): Promise<string> {
+  const { json } = await call(page, '/projects', 'GET')
+  return (json as { projects: { id: string; name: string }[] }).projects.find((p) => p.name === name)!.id
+}
+
+const SEQUENCE = '%% who asks whom\nsequenceDiagram\n  Alice->>Bob: Ready?\n  Bob-->>Alice: Ready.'
+
+test('Mermaid pasted into a document, a description and an announcement is a diagram, drawn at once', async ({ page }) => {
+  test.setTimeout(90_000)
+  await login(page)
+  await openProject(page, 'Website')
+
+  // A document: pasted on an empty line, it is a block in Mermaid, drawn.
+  const { body } = await openDoc(page, 'Website', [para('Before.'), { type: 'paragraph' }])
+  await body.locator('p').nth(1).click()
+  await paste(page, FLOW)
+  const inDoc = body.locator('[data-diagram-block]')
+  await expect(inDoc).toHaveCount(1)
+  await expect(inDoc.locator('[data-diagram-picture]')).toBeVisible({ timeout: 20_000 })
+  await expect(inDoc.locator('pre')).toBeHidden()
+  await expect(body.locator('p').filter({ hasText: 'A[Start]' })).toHaveCount(0)
+  // Prose that opens with a diagram's word is pasted as prose.
+  await body.locator('p').first().click()
+  await page.keyboard.press('End')
+  await paste(page, 'graph\nThe numbers went up.')
+  await expect(inDoc).toHaveCount(1)
+  await expect(body).toContainText('The numbers went up.')
+
+  // A description.
+  const pid = await projectId(page, 'Website')
+  const title = `Described ${Date.now()}`
+  expect((await call(page, `/projects/${pid}/tasks`, 'POST', { title })).status).toBe(201)
+  await page.getByTestId('tool-tasks').click()
+  await page.locator('[data-open-task]').filter({ hasText: title }).click()
+  const description = page.getByTestId('task-body')
+  await expect(description).toBeVisible({ timeout: 15_000 })
+  await description.click()
+  await paste(page, SEQUENCE)
+  await expect(description.locator('[data-diagram-block] [data-diagram-picture]')).toBeVisible({ timeout: 20_000 })
+  expect(decodeURIComponent((await description.locator('[data-diagram-picture]').getAttribute('src')) ?? '')).toContain('Alice')
+  await page.keyboard.press('Escape')
+
+  // An announcement: read in the list, drawn; opened and written in, pasted.
+  const heading = `Flow ${Date.now()}`
+  const made = await call(page, `/projects/${pid}/posts`, 'POST', {
+    title: heading,
+    body: {
+      type: 'doc',
+      content: [para('How a request goes:'), { type: 'codeBlock', attrs: { language: null }, content: [{ type: 'text', text: FLOW }] }],
+    },
+  })
+  expect(made.status).toBe(201)
+  await page.getByTestId('tool-posts').click()
+  const card = page.locator('[data-post]').filter({ hasText: heading }).first()
+  await expect(card.locator('[data-diagram-block] [data-diagram-picture]')).toBeVisible({ timeout: 20_000 })
+  await card.locator('[data-open-post]').click()
+  const post = page.getByTestId('post-body')
+  await expect(post.locator('[data-diagram-block] [data-diagram-picture]')).toBeVisible({ timeout: 20_000 })
+  await post.locator('p').first().click()
+  await page.keyboard.press('End')
+  await page.keyboard.press('Enter')
+  await paste(page, SEQUENCE)
+  await expect(post.locator('[data-diagram-block]')).toHaveCount(2)
+  // Both drawn: the caret is on the line after the new one, in neither's code.
+  await expect(post.locator('[data-diagram-block] [data-diagram-picture]')).toHaveCount(2, { timeout: 20_000 })
+  await page.keyboard.type('After.')
+  await expect(post.locator('p').filter({ hasText: 'After.' })).toHaveCount(1)
+})
+
+test('a block on Auto detect whose words are Mermaid is a diagram, and says Mermaid', async ({ page }) => {
+  await login(page)
+  await openProject(page, 'Website')
+  const { body } = await openDoc(page, 'Website', [
+    { type: 'codeBlock', attrs: { language: null }, content: [{ type: 'text', text: FLOW }] },
+    { type: 'codeBlock', attrs: { language: null }, content: [{ type: 'text', text: 'graph\nis a word' }] },
+  ])
+  const blocks = body.locator('[data-code-block]')
+  await expect(blocks.first().locator('[data-diagram-picture]')).toBeVisible({ timeout: 20_000 })
+  await expect(blocks.nth(1)).not.toHaveAttribute('data-diagram-block', /.*/)
+  await blocks.first().hover()
+  await blocks.first().locator('[data-diagram-tool="code"]').click()
+  await expect(blocks.first().getByTestId('code-language')).toContainText('Mermaid')
+})
+
+test('the preview opens whole, zooms and pans, writes the block, and Escape closes it', async ({ page }) => {
+  test.setTimeout(90_000)
+  await login(page)
+  await openProject(page, 'Website')
+  const { body } = await openDoc(page, 'Website', [para('Above.'), mermaid(FLOW)])
+  const block = body.locator('[data-diagram-block]')
+  const picture = block.locator('[data-diagram-picture]')
+  await expect(picture).toBeVisible({ timeout: 20_000 })
+
+  // Double-click: the preview, drawn whole — the picture in it from its first frame.
+  const heights = await drawnWhole(page, '[data-diagram-preview] [data-preview-picture]', () => picture.dblclick())
+  expect(heights.length, `the preview's picture moved as it came: ${heights.join(' → ')}`).toBe(1)
+  const preview = page.locator('[data-diagram-preview]')
+  await expect(preview).toBeVisible()
+  const shown = preview.locator('[data-preview-picture]')
+  expect(await shown.getAttribute('src')).toMatch(/^data:image\/svg\+xml/)
+  expect(await preview.locator('svg, foreignObject').count()).toBeLessThan(20)
+  expect(await preview.locator('[data-preview-picture] *').count()).toBe(0)
+  const field = preview.locator('textarea[data-preview-code]')
+  await expect(field).toHaveValue(FLOW)
+  await expect(preview.locator('[data-preview-status]')).toHaveText('No errors')
+
+  // Zoom: the buttons, the keys and the wheel change the transform; Fit puts it back.
+  const transform = () => shown.evaluate((img) => (img as HTMLElement).style.transform)
+  const scaleOf = async () => Number(/scale\(([\d.]+)\)/.exec(await transform())?.[1])
+  const fitted = await scaleOf()
+  await preview.locator('[data-zoom="in"]').click()
+  expect(await scaleOf()).toBeCloseTo(fitted * 1.25, 3)
+  await preview.locator('[data-preview-stage]').click({ position: { x: 20, y: 20 } })
+  await page.keyboard.press('-')
+  expect(await scaleOf()).toBeCloseTo(fitted, 3)
+  const stage = (await preview.locator('[data-preview-stage]').boundingBox())!
+  await page.mouse.move(stage.x + stage.width / 2, stage.y + stage.height / 2)
+  await page.mouse.wheel(0, -200)
+  await expect.poll(scaleOf).toBeGreaterThan(fitted)
+  // A drag moves it.
+  const before = await transform()
+  await page.mouse.down()
+  await page.mouse.move(stage.x + stage.width / 2 + 60, stage.y + stage.height / 2 + 40, { steps: 4 })
+  await page.mouse.up()
+  expect(await transform()).not.toBe(before)
+  await page.keyboard.press('0')
+  expect(await scaleOf()).toBeCloseTo(fitted, 3)
+
+  // Written in: the picture redrawn, the block's code changed, a broken one said.
+  await field.click()
+  await field.press('End')
+  await field.pressSequentially('\n  B --> C[Shipped]')
+  await expect.poll(async () => decodeURIComponent((await shown.getAttribute('src')) ?? ''), { timeout: 10_000 }).toContain('Shipped')
+  await expect.poll(() => block.locator('pre').textContent(), { timeout: 5_000 }).toContain('B --> C[Shipped]')
+  await field.pressSequentially('\n  C -->')
+  await expect(preview.locator('[data-preview-status]')).toContainText("Couldn't draw this diagram.", { timeout: 10_000 })
+  await expect(shown).toBeVisible()
+  for (let i = 0; i < '\n  C -->'.length; i++) await field.press('Backspace')
+  await expect(preview.locator('[data-preview-status]')).toHaveText('No errors', { timeout: 10_000 })
+
+  // Escape: closed, and the block selected — the focus back in the body.
+  await page.keyboard.press('Escape')
+  await expect(preview).toHaveCount(0)
+  expect(await page.evaluate(() => !!document.activeElement?.closest('[data-testid="file-body"]'))).toBe(true)
+  await expect(page.getByTestId('file-body')).toBeVisible()
+
+  // The bin takes it out, and one undo brings it back.
+  await block.hover()
+  await block.locator('[data-diagram-tool="remove"]').click()
+  await expect(body.locator('[data-diagram-block]')).toHaveCount(0)
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect(body.locator('[data-diagram-block]')).toHaveCount(1)
+})
+
+test('read, the preview shows the code to select and copy, not to change; Comment is where words take comments', async ({ page }) => {
+  test.setTimeout(90_000)
+  await login(page)
+  await openProject(page, 'Website')
+  const pid = await projectId(page, 'Website')
+  const heading = `Read flow ${Date.now()}`
+  expect(
+    (await call(page, `/projects/${pid}/posts`, 'POST', { title: heading, body: { type: 'doc', content: [mermaid(FLOW)] } })).status,
+  ).toBe(201)
+  await page.getByTestId('tool-posts').click()
+  const card = page.locator('[data-post]').filter({ hasText: heading }).first()
+  const block = card.locator('[data-diagram-block]')
+  await expect(block.locator('[data-diagram-picture]')).toBeVisible({ timeout: 20_000 })
+  await block.hover()
+  await expect(block.locator('[data-diagram-tool="remove"]')).toHaveCount(0)
+  await expect(block.locator('[data-diagram-tool="comment"]')).toHaveCount(0)
+  await block.locator('[data-diagram-tool="expand"]').click()
+  const preview = page.locator('[data-diagram-preview]')
+  await expect(preview.locator('[data-preview-picture]')).toBeVisible()
+  await expect(preview.locator('textarea')).toHaveCount(0)
+  await expect(preview.locator('[data-preview-code]')).toHaveText(FLOW)
+  await expect(preview.locator('[data-preview-code]')).not.toHaveAttribute('contenteditable', /.*/)
+  await expect(preview.locator('[data-code-copy]')).toBeVisible()
+  await preview.locator('[data-preview-close]').click()
+  await expect(preview).toHaveCount(0)
+
+  // A document written together takes a comment on the diagram's code.
+  const { body } = await openDoc(page, 'Website', [mermaid(FLOW)])
+  await expect(page.locator('[data-together]')).toBeVisible({ timeout: 15_000 })
+  const inDoc = body.locator('[data-diagram-block]')
+  await expect(inDoc.locator('[data-diagram-picture]')).toBeVisible({ timeout: 20_000 })
+  await inDoc.hover()
+  await inDoc.locator('[data-diagram-tool="comment"]').click()
+  const words = page.locator('[data-words-card]')
+  await expect(words).toBeVisible()
+  await expect(words.locator('[data-thread-words]')).toContainText('A[Start]')
+  await page.getByTestId('comment-on-words-field').fill('Is Done the end?')
+  await page.getByTestId('comment-on-words-field').press('Enter')
+  await expect(words.locator('[data-thread] [data-comment]')).toContainText('Is Done the end?')
+  // The picture stays up, and carries the thread.
+  await expect(inDoc.locator('[data-diagram-picture]')).toBeVisible()
+  await expect(inDoc.locator('[data-diagram]')).toHaveAttribute('data-comment', /.+/, { timeout: 10_000 })
 })

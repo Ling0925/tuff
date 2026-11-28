@@ -20,6 +20,21 @@ export const CODE = say({
   source: ['Code', 'Code'],
   /* Under a diagram that can't be drawn, before what Mermaid said. */
   broken: ["Couldn't draw this diagram.", 'Impossible d’afficher ce diagramme.'],
+  /* A diagram's bar, as icons: each one's tooltip and what a screen
+     reader hears. Show code is one button that stays down while the code
+     is shown. */
+  showCode: ['Show code', 'Afficher le code'],
+  expand: ['Expand', 'Agrandir'],
+  comment: ['Comment', 'Commenter'],
+  removeDiagram: ['Remove diagram', 'Retirer le diagramme'],
+  /* The preview over the window: zoom, the code beside it, and how it is. */
+  zoomIn: ['Zoom in', 'Zoom avant'],
+  zoomOut: ['Zoom out', 'Zoom arrière'],
+  fit: ['Fit to window', 'Ajuster à la fenêtre'],
+  zoom: ['Zoom', 'Zoom'],
+  close: ['Close', 'Fermer'],
+  diagramCode: ['Diagram code', 'Code du diagramme'],
+  noErrors: ['No errors', 'Aucune erreur'],
 })
 
 /*
