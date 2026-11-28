@@ -501,7 +501,7 @@ export function Tasks({
         tasks — once the window it opens is answered.
       */}
       <div data-list-drop className="relative flex min-h-0 flex-1 flex-col" {...listDrop.handlers}>
-        {listDrop.held && <DropHere said={W.dropAList} />}
+        {listDrop.held && <DropHere solid said={W.dropAList} />}
         {dropped && (
           <FromList
             read={dropped.read}

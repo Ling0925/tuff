@@ -91,8 +91,11 @@ export function useDropFiles(on: boolean, take: (files: File[]) => void) {
  * Said across the screen while files are held over it, where they will go.
  * `bleed` for a screen whose scrolling runs out into the pane's gutter: the
  * ground stands eight in from the pane's edge rather than the words'.
+ * `solid` for a screen whose own words would show through it — an empty
+ * project's tasks say "No tasks yet" right where this says where to drop.
  */
-export function DropHere({ said, bleed = false }: { said: string; bleed?: boolean }) {
+export function DropHere({ said, bleed = false, solid = false }: { said: string; bleed?: boolean; solid?: boolean }) {
+  const tint = 'color-mix(in oklch, var(--accent) 8%, transparent)'
   return (
     <div
       aria-hidden
@@ -101,7 +104,7 @@ export function DropHere({ said, bleed = false }: { said: string; bleed?: boolea
       style={{
         ...(bleed ? { left: 'calc(8px - var(--gutter))', right: 'calc(8px - var(--gutter))' } : {}),
         borderRadius: 12,
-        background: 'color-mix(in oklch, var(--accent) 8%, transparent)',
+        background: solid ? `linear-gradient(${tint}, ${tint}), var(--panel)` : tint,
         boxShadow: 'inset 0 0 0 2px color-mix(in oklch, var(--accent) 48%, transparent)',
         color: 'var(--accent)',
       }}
