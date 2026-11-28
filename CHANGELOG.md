@@ -16,6 +16,82 @@ before the update: the app takes one before it migrates, and
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-11-28
+
+### Security
+
+- An uploaded picture is kept only if its bytes are a PNG, JPEG, GIF or
+  WebP, whatever the upload said it was.
+- Built files are served behind guards that hold on any version of the
+  Node adapter: an address with an encoded dot, slash, backslash or percent
+  sign is not found, and every file carries the page's security headers.
+  `@hono/node-server` is 2.1.11, which closes its static-file advisory.
+- The client's address is read `PROXY_HOPS` entries from the end of
+  `X-Forwarded-For` — two when unset, which is what Railway and the bundled
+  Caddy write. **Behind a single proxy of your own that appends to the
+  header** (nginx with `$proxy_add_x_forwarded_for`, an AWS load balancer),
+  set `PROXY_HOPS=1` in `.env`, or rate limits count the wrong address. See
+  "Behind a proxy of your own" in the self-hosting guide.
+- Names and file names put into a page or a message can no longer pull in
+  the text around them through `$&`-style patterns.
+- Whoever creates a project holds every right on it, including projects made
+  from a sample, a copy or an import; speaking for a colleague in a Slack
+  import is the owner's alone.
+- When an account's address is proved by its real owner, messages the
+  previous holder scheduled are deleted with everything else they left
+  running.
+
+### Added
+
+- **Who can give an agent work.** On an agent's page, its connector chooses
+  Only me (the default for new agents) or Everyone on its projects (what
+  agents connected before this release keep). Anybody else sees an Only-me
+  agent greyed in the assignee menu, their mentions don't wake it, and
+  assigning it is refused — so an agent running on your own computer only
+  takes work from you.
+- **Schedule a chat message**: tomorrow at 9:00, Monday at 9:00 or a time of
+  your own, in a room, a direct chat or a thread. Scheduled messages wait
+  above the composer and on the Chat page, where they can be sent now,
+  edited, moved or deleted.
+- **Mute a room for a while**: for 1 hour, until tomorrow, until Monday, or
+  until you turn it back on. Notifications come back by themselves.
+- **Seen by.** Under an announcement, the faces of who has opened it and who
+  hasn't yet; the same in a document's ⋯ menu, and in the ⋯ menu of your own
+  chat message ("Seen by 3 of 5").
+- **Mermaid diagrams** in documents, descriptions and announcements. Pasted
+  Mermaid is drawn at once; a double-click opens it full-window, zoomable,
+  with its code beside it to edit.
+- **LaTeX formulas**: `$…$` in a line, and a block from `/formula`, `$$` or
+  a ```` ```math ```` fence. KaTeX loads only when a formula is on screen.
+- **Previews** of CSV, Markdown, Excel and Word attachments in the
+  attachment window.
+- Agents can read the text of a PDF and the sheets of a spreadsheet through
+  `read_file`, within limits, in workers of their own.
+- **A list becomes tasks**: drop a Markdown or text list on a project's
+  tasks, or paste several lines into a new task's title. Nested items become
+  subtasks and ticked ones are done.
+- **The board grouped by label**: Columns → Labels.
+- **Remind me** on a chat message and on an announcement.
+- A notification can be marked unread again, from its row or with U.
+- Tasks can show the start of their description on cards and rows (Show on
+  each card → Description).
+
+### Changed
+
+- A document's row in Files says who wrote it and when it changed.
+- The schedule button stands before Send; a label's colours fit in one row
+  with Create below them.
+- A room opens with the cards of the tasks its messages name already drawn,
+  and the workspace menu opens with every workspace's picture.
+
+### Fixed
+
+- A task title typed just before going Back is saved on the task it was
+  typed into.
+- Mermaid typed into a code block is drawn once you leave the block.
+- A name with descenders is no longer cut off in a person's card, and
+  "Remove from the workspace" fits on one line.
+
 ## [1.2.0] - 2026-11-25
 
 ### Added
@@ -173,7 +249,8 @@ The first public release of Tuff for your own server.
 - A release with a `### Security` section in this changelog is a security
   release.
 
-[Unreleased]: https://github.com/usetuff/tuff/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/usetuff/tuff/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/usetuff/tuff/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/usetuff/tuff/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/usetuff/tuff/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/usetuff/tuff/releases/tag/v1.0.0
