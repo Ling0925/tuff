@@ -41,6 +41,11 @@ export type Note = {
   room_others?: string | null
   said_by?: string | null
   said?: string | null
+  /* For a note about one message — a reminder on it — the room, the
+     message and the thread it is in, to open it where it was said. */
+  said_id?: string | null
+  said_thread?: string | null
+  conversation_id?: string | null
   /* Who did it and what kind of thing — `docs/specs/inbox.md`, "Who, and
      what kind". */
   kind?: string | null
@@ -381,7 +386,8 @@ const NEW_GROUND = 'color-mix(in srgb, var(--accent) 8%, var(--panel))'
 /** What a note is about, in words: the task's handle and title, the room. */
 function noteSubject(n: Note): string {
   if (n.object_type === 'task' && n.project_key && n.task_number) return `${n.project_key}-${n.task_number} ${n.title ?? ''}`.trim()
-  if (n.object_type === 'conversation') {
+  /* A room, or one message in it — a reminder on a message says its room. */
+  if (n.object_type === 'conversation' || n.object_type === 'message') {
     if (n.room_channel) {
       const own = (n.room_name ?? 'main').toLowerCase().replace(/\s+/g, '-')
       return `# ${n.project_slug ? `${n.project_slug}-${own}` : own}`
@@ -435,11 +441,14 @@ function NoteRow({ n, fresh, onGo, onToggleRead }: { n: Note; fresh: boolean; on
 function NoteFace({ n, fresh, onGo }: { n: Note; fresh: boolean; onGo: () => void }) {
   const why = REASON[n.reason] ?? REASON.subscribed
   const glyph = glyphOf(n)
-  const where = n.object_type === 'conversation' ? null : n.project_name
+  const where = n.object_type === 'conversation' || n.object_type === 'message' ? null : n.project_name
   /* Who, from the note — or, for a mention written before notes knew,
      from the message that named you. */
-  const who = n.by_name ?? (n.said ? n.said_by : null) ?? null
-  const said = n.excerpt ?? n.said ?? null
+  /* A reminder has nobody behind it: on a message, who wrote it is said
+     with its words, not as the one who did something. */
+  const reminded = n.reason === 'reminder'
+  const who = n.by_name ?? (n.said && !reminded ? n.said_by : null) ?? null
+  const said = n.excerpt ?? (n.said && reminded && n.said_by ? `${W.saidBy(n.said_by)}${n.said}` : n.said) ?? null
   /* The line already starts with the name, in the reader's language —
      "Emily Brooks moved it to Done" — so the name is set in weight and
      the rest follows it; a line that does not ("Due tomorrow") is said

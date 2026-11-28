@@ -46,9 +46,18 @@ export async function remindChosenDue(limit = 200): Promise<number> {
       tx<{ workspace_id: string; actor_id: string; task_id: string }[]>`
       select workspace_id, actor_id, task_id from claim_task_reminders(${limit})`,
   )
+  /* And those on a message or an announcement. */
+  const items = await asWorker(
+    (tx) =>
+      tx<{ workspace_id: string; actor_id: string; object_type: 'message' | 'post'; object_id: string }[]>`
+      select workspace_id, actor_id, object_type, object_id from claim_item_reminders(${limit})`,
+  )
   let sent = 0
   for (const r of due) {
     if (await remindChosen(r.workspace_id, r.actor_id, r.task_id)) sent += 1
+  }
+  for (const r of items) {
+    if (await remindChosen(r.workspace_id, r.actor_id, r.object_id, r.object_type)) sent += 1
   }
   return sent
 }

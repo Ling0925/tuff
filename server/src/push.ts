@@ -254,7 +254,15 @@ const why = (language: Language) => say<Record<keyof typeof WHY_SAID, string>>(W
  */
 async function stillSees(d: Due): Promise<boolean> {
   return withActor(d.actor_id, d.workspace_id, async (tx) => {
-    if (d.object_type === 'message' || d.object_type === 'conversation') {
+    /* A message — a reminder on one, the remind me spec — is its own
+       row, in a room they may still open; its id is not the room's. */
+    if (d.object_type === 'message') {
+      const [r] = await tx<{ ok: boolean }[]>`
+        select can_see_conversation(m.conversation_id) as ok from message m
+        where m.id = ${d.object_id} and m.deleted_at is null`
+      return r?.ok === true
+    }
+    if (d.object_type === 'conversation') {
       const [r] = await tx<{ ok: boolean }[]>`select can_see_conversation(${d.object_id}) as ok`
       return r?.ok === true
     }
@@ -353,14 +361,26 @@ export async function about(d: Due, language?: Language): Promise<Told | null> {
         tag: row.conversation,
       }
     }
+    /* A note about one message opens the room at it — in its thread, for
+       a reply: `/chat/:room/:thread/:message`. Read as its reader. */
+    let at = ''
+    if (d.object_type === 'message') {
+      const [m] = await withActor(
+        d.actor_id,
+        d.workspace_id,
+        (tx) => tx<{ parent_id: string | null }[]>`select parent_id from message where id = ${d.object_id} and deleted_at is null`,
+      ).catch(() => [])
+      if (!m) return null
+      at = m.parent_id ? `/${m.parent_id}/${d.object_id}` : `/${d.object_id}`
+    }
     return {
       /* `push_about` answers a room with no name in English, as the
          stand-in it is; it is said here in the reader's. */
       title: row.title && row.title !== 'A message' ? `#${row.title}` : WHY.aMessage,
       body: d.what ?? WHY[d.reason],
       reason: d.reason,
-      url: `/${row.workspace_slug}/chat/${row.conversation}`,
-      tag: row.conversation,
+      url: `/${row.workspace_slug}/chat/${row.conversation}${at}`,
+      tag: d.object_type === 'message' ? d.object_id : row.conversation,
     }
   }
 

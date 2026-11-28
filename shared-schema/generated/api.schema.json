@@ -2473,6 +2473,8 @@
                   "channel.leave",
                   "hook.manage",
                   "task.remind",
+                  "message.remind",
+                  "post.remind",
                   "question.ask",
                   "question.answer",
                   "agent.status",
@@ -2969,6 +2971,12 @@
           ]
         },
         "hook_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reminder_at": {
           "type": [
             "string",
             "null"
@@ -6039,6 +6047,18 @@
         },
         "kept_unread": {
           "type": "boolean"
+        },
+        "conversation_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -10880,6 +10900,16 @@
             },
             "may_delete": {
               "type": "boolean"
+            },
+            "my_reminder": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/TaskReminder"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             }
           },
           "required": [
@@ -12091,6 +12121,8 @@
     "channel.leave",
     "hook.manage",
     "task.remind",
+    "message.remind",
+    "post.remind",
     "question.ask",
     "question.answer",
     "agent.status",

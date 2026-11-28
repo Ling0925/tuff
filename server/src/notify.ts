@@ -667,20 +667,43 @@ export async function remind(
  * Not held by quiet hours: this is the one note whose moment the person
  * chose. Never merged either — it is addressed to them, like `due`.
  */
-export async function remindChosen(workspaceId: string, actorId: string, taskId: string): Promise<boolean> {
+export async function remindChosen(
+  workspaceId: string,
+  actorId: string,
+  objectId: string,
+  kind: 'task' | 'message' | 'post' = 'task',
+): Promise<boolean> {
   return withActor(actorId, workspaceId, async (tx) => {
-    const [open] = await tx<{ id: string }[]>`
-      select t.id from task t join project p on p.id = t.project_id and p.deleted_at is null
-      where t.id = ${taskId} and t.deleted_at is null and t.completed_at is null`
+    /*
+     * Still there, and still theirs to read — each asked of the thing's own
+     * policies, as the person: a message in a room they are still in, its
+     * room not gone; an announcement still published, its project not
+     * gone; a task open. Anything else is told of nothing, and nothing
+     * about it is said.
+     */
+    const [open] =
+      kind === 'message'
+        ? await tx<{ id: string }[]>`
+          select m.id from message m join conversation c on c.id = m.conversation_id and c.deleted_at is null
+          left join project p on p.id = c.project_id
+          where m.id = ${objectId} and m.deleted_at is null and (c.project_id is null or p.deleted_at is null)
+            and m.conversation_id in (select visible_conversations())`
+        : kind === 'post'
+          ? await tx<{ id: string }[]>`
+          select x.id from post x join project p on p.id = x.project_id and p.deleted_at is null
+          where x.id = ${objectId} and x.deleted_at is null and x.audience = 'project'`
+          : await tx<{ id: string }[]>`
+          select t.id from task t join project p on p.id = t.project_id and p.deleted_at is null
+          where t.id = ${objectId} and t.deleted_at is null and t.completed_at is null`
     if (!open) return false
     const what = LINES(await languageOf(tx, actorId)).reminder
     await tx`
       select notify_once(${uuidv7()}, ${workspaceId}, ${actorId}, 'reminder'::notify_reason,
-                         'task'::object_kind, ${taskId}, ${what}, now(), false, 'reminder', false)`
+                         ${kind}::object_kind, ${objectId}, ${what}, now(), false, 'reminder', false)`
     await publish(
       `actor:${actorId}`,
       'notification',
-      { reason: 'reminder', object_type: 'task', object_id: taskId, workspace_id: workspaceId },
+      { reason: 'reminder', object_type: kind, object_id: objectId, workspace_id: workspaceId },
       tx,
     )
     return true

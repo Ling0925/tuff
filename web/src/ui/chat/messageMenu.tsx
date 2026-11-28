@@ -8,6 +8,8 @@ import { Doc } from '../Doc.jsx'
 import { asDoc } from '../../data/doc.js'
 import { ChatComposer } from '../ChatComposer.jsx'
 import { type Message } from './lines.jsx'
+import { REMIND } from '../../words/remind.js'
+import { writtenMoment } from '../RemindMe.jsx'
 
 /**
  * Its link, Edit, and Delete behind one more press — it cannot be taken back.
@@ -27,8 +29,14 @@ export function MessageMenu({
   onCopyText,
   onSelectText,
   onQuote,
+  onRemind,
+  reminderAt = null,
   tall = false,
 }: {
+  /** A reminder for yourself on it. */
+  onRemind?: () => void
+  /** The one you set, still to come, said on its row. */
+  reminderAt?: string | null
   /** The address that opens the room at it. */
   onCopyLink?: () => void
   canEdit: boolean
@@ -90,6 +98,7 @@ export function MessageMenu({
       {onSelectText && row('select-message-text', 'type', W.selectText, onSelectText)}
       {onQuote && row('quote-message', 'quote', W.quote, onQuote)}
       {onCopyLink && row('copy-message-link', 'link', W.copyMessageLink, onCopyLink)}
+      {onRemind && row('remind-message', 'bell', reminderAt ? REMIND.reminderSet(writtenMoment(reminderAt)) : REMIND.remindMe, onRemind)}
       {onPromote && row('make-task-from-message', 'tasks', MORE.makeATask, onPromote)}
       {canEdit && row('edit-message', 'compose', W.editMessage, onEdit)}
       {canDelete && row('delete-message', 'trash', W.deleteMessage, () => setSure(true), true)}

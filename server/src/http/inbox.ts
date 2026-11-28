@@ -28,10 +28,15 @@ export const inbox = new Hono<{ Variables: Vars }>()
  * itself, under the reader's own policies, so what is listed is what opens.
  */
 const standing = (tx: Tx) => tx`(
-  n.object_type not in ('task', 'post', 'file', 'conversation')
+  n.object_type not in ('task', 'post', 'file', 'conversation', 'message')
   /* A room's note, to somebody who may open the room: a channel with
      chosen people is nobody else's to hear of. */
   or (n.object_type = 'conversation' and n.object_id in (select visible_conversations()))
+  /* One message's — a reminder on it, the remind me spec: still
+     there, in a room they may still open. */
+  or exists (select 1 from message x join conversation xc on xc.id = x.conversation_id and xc.deleted_at is null
+             where n.object_type = 'message' and x.id = n.object_id and x.deleted_at is null
+               and x.conversation_id in (select visible_conversations()))
   or exists (select 1 from task x join project xp on xp.id = x.project_id
              where n.object_type = 'task' and x.id = n.object_id and x.deleted_at is null and xp.deleted_at is null)
   or exists (select 1 from post x join project xp on xp.id = x.project_id
@@ -145,13 +150,18 @@ inbox.get('/inbox', async (c) => {
               from conversation_member cm join actor a on a.id = cm.actor_id
               where cm.conversation_id = cv.id and cm.deleted_at is null
                 and cm.actor_id <> ${ctx.actorId} and not cv.channel) as room_others,
-             said.author as said_by, said.text as said,
+             /* For a note about one message — a reminder on it — that
+                message, read under the reader's own policies. */
+             coalesce(said.author, mm.author) as said_by, coalesce(said.text, mm.text) as said,
              /* The message itself and the thread it is in, so an answer
-                can go where the question was — an agent's, through MCP. */
-             said.id as said_id, coalesce(said.parent_id, said.id) as said_thread,
+                can go where the question was — an agent's, through MCP —
+                and a reminder opens where it was set. */
+             coalesce(said.id, mm.id) as said_id, coalesce(said.parent_id, said.id, mm.parent_id, mm.id) as said_thread,
              /* The files in it, by id, for an agent to be handed links to —
                 each one still asked of the reader's own policies then. */
-             said.files as said_files
+             said.files as said_files,
+             /* The room, for a note about a room or a message in it. */
+             cv.id as conversation_id
       /* The page first, then what each line is about: everything below was
          worked out for every note the person had ever had, read or not, and
          fifty of them kept. */
@@ -182,7 +192,13 @@ inbox.get('/inbox', async (c) => {
       left join post p on p.id = n.object_id and n.object_type = 'post'
       left join task t on t.id = n.object_id and n.object_type = 'task'
       left join file f on f.id = n.object_id and n.object_type = 'file'
-      left join conversation cv on cv.id = n.object_id and n.object_type = 'conversation'
+      left join lateral (
+        select m.id, m.parent_id, m.conversation_id, coalesce(m.said_as, a.name) as author,
+               (select string_agg(x #>> '{}', '') from jsonb_path_query(m.body, 'strict $.**.text') x) as text
+        from message m join actor a on a.id = m.author_id
+        where n.object_type = 'message' and m.id = n.object_id and m.deleted_at is null
+      ) mm on true
+      left join conversation cv on cv.id = coalesce(case when n.object_type = 'conversation' then n.object_id end, mm.conversation_id)
       left join actor doer on doer.id = n.by_id
       left join lateral (
         select (select string_agg(x #>> '{}', '') from jsonb_path_query(cm.body, 'strict $.**.text') x) as text

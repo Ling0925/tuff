@@ -226,6 +226,9 @@ export const MessageInRoom = Message.partial({
   /** The room's incoming webhook it came through, named by `said_as` —
       drawn with App beside it. Null for everything else. */
   hook_id: z.string().nullable().optional(),
+  /** When **you** asked to be reminded of it, or null — nobody else's is
+      ever said. */
+  reminder_at: z.string().nullable().optional(),
 })
 
 /** One answer a question offers. */
@@ -1099,6 +1102,13 @@ export const NotificationInInbox = z.object({
    * reading it by its id, or `{ all: true }`, reads it. `docs/specs/inbox.md`.
    */
   kept_unread: z.boolean().optional(),
+  /**
+   * The room, for a note about a room or about one message in it. A
+   * reminder on a message (`object_type` `message`)
+   * opens at `/chat/:conversation_id/:said_id`, or in its thread —
+   * `/chat/:conversation_id/:said_thread/:said_id` — when the two differ.
+   */
+  conversation_id: Uuid.nullable().optional(),
 })
 export const Inbox = z.object({
   notifications: z.array(NotificationInInbox),
@@ -1479,6 +1489,9 @@ export const PostRead = z.object({
     /** Whether the reader may take it away, as `DELETE` asks: the same
         people, and never through a token at all. */
     may_delete: z.boolean().optional(),
+    /** The reader's own reminder on it, or null — nobody else's is ever
+        said. */
+    my_reminder: TaskReminder.nullable().optional(),
   }),
   comments: z.array(CommentOnObject).optional(),
   /** Where the comments this answer did not carry start: the newest 200, and no more than 4 MB of them, are here; `GET …/comments?before=` with this answers the ones before. Null when all are here. */

@@ -2851,6 +2851,7 @@ public enum API {
         public let byAvatarURL: String?
         public let byID: String?
         public let byName: String?
+        public let conversationID: String?
         public let createdAt: String
         public let excerpt: String?
         public let id: String
@@ -2873,6 +2874,7 @@ public enum API {
             case byAvatarURL = "by_avatar_url"
             case byID = "by_id"
             case byName = "by_name"
+            case conversationID = "conversation_id"
             case createdAt = "created_at"
             case excerpt, id
             case keptUnread = "kept_unread"
@@ -2897,10 +2899,11 @@ public enum API {
             case title, what
         }
 
-        public init(byAvatarURL: String?, byID: String?, byName: String?, createdAt: String, excerpt: String?, id: String, keptUnread: Bool?, kind: String?, objectID: String, objectType: String, projectID: String?, projectKey: String?, projectName: String?, projectSlug: String?, readAt: String?, reason: String, roomChannel: Bool?, roomName: String?, roomOthers: String?, said: String?, saidBy: String?, saidFiles: [String]?, saidID: String?, saidThread: String?, taskNumber: Int?, title: String?, what: String?) {
+        public init(byAvatarURL: String?, byID: String?, byName: String?, conversationID: String?, createdAt: String, excerpt: String?, id: String, keptUnread: Bool?, kind: String?, objectID: String, objectType: String, projectID: String?, projectKey: String?, projectName: String?, projectSlug: String?, readAt: String?, reason: String, roomChannel: Bool?, roomName: String?, roomOthers: String?, said: String?, saidBy: String?, saidFiles: [String]?, saidID: String?, saidThread: String?, taskNumber: Int?, title: String?, what: String?) {
             self.byAvatarURL = byAvatarURL
             self.byID = byID
             self.byName = byName
+            self.conversationID = conversationID
             self.createdAt = createdAt
             self.excerpt = excerpt
             self.id = id
@@ -3829,6 +3832,7 @@ public enum API {
         public let parentID: String?
         public let promotedTaskID: String?
         public let reactions: [Reaction]?
+        public let reminderAt: String?
         public let repliers: [Replier]?
         public let replies: Count?
         public let saidAs, threadSaid: String?
@@ -3852,14 +3856,16 @@ public enum API {
             case origin
             case parentID = "parent_id"
             case promotedTaskID = "promoted_task_id"
-            case reactions, repliers, replies
+            case reactions
+            case reminderAt = "reminder_at"
+            case repliers, replies
             case saidAs = "said_as"
             case threadSaid = "thread_said"
             case updatedAt = "updated_at"
             case workspaceID = "workspace_id"
         }
 
-        public init(alsoInRoom: Bool?, authorAvatarURL: String?, authorID: String?, authorName: String, body: [String: JSONAny]?, conversationID: String?, createdAt: String, deleted: Bool?, deletedAt: String?, editedAt: String?, hookID: String?, id: String, lastReplyAt: String?, origin: Origin, parentID: String?, promotedTaskID: String?, reactions: [Reaction]?, repliers: [Replier]?, replies: Count?, saidAs: String?, threadSaid: String?, updatedAt: String?, workspaceID: String?) {
+        public init(alsoInRoom: Bool?, authorAvatarURL: String?, authorID: String?, authorName: String, body: [String: JSONAny]?, conversationID: String?, createdAt: String, deleted: Bool?, deletedAt: String?, editedAt: String?, hookID: String?, id: String, lastReplyAt: String?, origin: Origin, parentID: String?, promotedTaskID: String?, reactions: [Reaction]?, reminderAt: String?, repliers: [Replier]?, replies: Count?, saidAs: String?, threadSaid: String?, updatedAt: String?, workspaceID: String?) {
             self.alsoInRoom = alsoInRoom
             self.authorAvatarURL = authorAvatarURL
             self.authorID = authorID
@@ -3877,6 +3883,7 @@ public enum API {
             self.parentID = parentID
             self.promotedTaskID = promotedTaskID
             self.reactions = reactions
+            self.reminderAt = reminderAt
             self.repliers = repliers
             self.replies = replies
             self.saidAs = saidAs
@@ -4785,6 +4792,7 @@ public enum API {
         public let createdAt: String
         public let id: String
         public let mayDelete, mayEdit: Bool?
+        public let myReminder: TaskReminder?
         public let number: Int?
         public let projectID: String?
         public let publishedAt: String?
@@ -4805,6 +4813,7 @@ public enum API {
             case id
             case mayDelete = "may_delete"
             case mayEdit = "may_edit"
+            case myReminder = "my_reminder"
             case number
             case projectID = "project_id"
             case publishedAt = "published_at"
@@ -4813,7 +4822,7 @@ public enum API {
             case updatedAt = "updated_at"
         }
 
-        public init(audience: String?, authorAgent: Bool?, authorAvatarURL: String?, authorID: String?, authorName: String?, body: [String: JSONAny]?, category: String?, createdAt: String, id: String, mayDelete: Bool?, mayEdit: Bool?, number: Int?, projectID: String?, publishedAt: String?, replyCount: Count?, schedule: String?, subscribed: Bool?, title: String, updatedAt: String?) {
+        public init(audience: String?, authorAgent: Bool?, authorAvatarURL: String?, authorID: String?, authorName: String?, body: [String: JSONAny]?, category: String?, createdAt: String, id: String, mayDelete: Bool?, mayEdit: Bool?, myReminder: TaskReminder?, number: Int?, projectID: String?, publishedAt: String?, replyCount: Count?, schedule: String?, subscribed: Bool?, title: String, updatedAt: String?) {
             self.audience = audience
             self.authorAgent = authorAgent
             self.authorAvatarURL = authorAvatarURL
@@ -4825,6 +4834,7 @@ public enum API {
             self.id = id
             self.mayDelete = mayDelete
             self.mayEdit = mayEdit
+            self.myReminder = myReminder
             self.number = number
             self.projectID = projectID
             self.publishedAt = publishedAt
@@ -4833,6 +4843,15 @@ public enum API {
             self.subscribed = subscribed
             self.title = title
             self.updatedAt = updatedAt
+        }
+    }
+
+    // MARK: - TaskReminder
+    public struct TaskReminder: Codable, Sendable {
+        public let at: String
+
+        public init(at: String) {
+            self.at = at
         }
     }
 
@@ -6394,15 +6413,6 @@ public enum API {
             self.id = id
             self.number = number
             self.title = title
-        }
-    }
-
-    // MARK: - TaskReminder
-    public struct TaskReminder: Codable, Sendable {
-        public let at: String
-
-        public init(at: String) {
-            self.at = at
         }
     }
 

@@ -1321,7 +1321,11 @@ chat.get('/conversations/:id/messages', async (c) => {
               join task t on t.id = l.from_id and t.deleted_at is null
               where l.to_id = m.id and l.to_type = 'message' and l.from_type = 'task'
                 and l.deleted_at is null
-              order by l.created_at limit 1) as promoted_task_id
+              order by l.created_at limit 1) as promoted_task_id,
+             -- Your own reminder on it, by the key the table is kept by:
+             -- Nobody else's is said.
+             (select r.at from message_reminder r
+              where r.message_id = m.id and r.actor_id = ${ctx.actorId}) as reminder_at
       from kept k
       join message m on m.id = k.id
       join actor a on a.id = m.author_id

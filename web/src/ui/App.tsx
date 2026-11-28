@@ -550,6 +550,18 @@ export function App() {
                     void api('/inbox/read', { method: 'POST', body: JSON.stringify({ id: n.id }) }).catch(() => null)
                   }
                   if (n.object_type === 'conversation') return replace({ view: 'chat', roomId: n.object_id })
+                  /* A reminder on a message opens the room at it, in its
+                     thread when it is a reply. */
+                  if (n.object_type === 'message') {
+                    if (!n.conversation_id) return replace(under.current)
+                    const thread = n.said_thread && n.said_thread !== n.object_id ? n.said_thread : null
+                    return replace({
+                      view: 'chat',
+                      roomId: n.conversation_id,
+                      messageId: n.object_id,
+                      ...(thread ? { threadId: thread } : {}),
+                    })
+                  }
                   if (n.object_type === 'actor') {
                     if (canMembers) return replace({ view: 'members', actorId: n.object_id })
                     replace(under.current)

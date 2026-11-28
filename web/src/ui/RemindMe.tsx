@@ -131,6 +131,47 @@ export function RemindMe({
   )
 }
 
+/**
+ * The same menu, opened from somewhere that is not its own button — a
+ * message's ⋯ menu, the remind me spec: at the point given, over the screen, shut by Escape or a
+ * press outside, and by a pick.
+ */
+export function RemindMenu({
+  at,
+  value,
+  onTake,
+  onClose,
+}: {
+  at: { x: number; y: number; r: number }
+  value: string | null
+  onTake: (to: Date | null) => void
+  onClose: () => void
+}) {
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation()
+        onClose()
+      }
+    }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  }, [onClose])
+  return (
+    <>
+      <Over onClose={onClose} />
+      <Menu
+        at={at}
+        value={value}
+        onTake={(to) => {
+          onClose()
+          onTake(to)
+        }}
+      />
+    </>
+  )
+}
+
 function Menu({ at, value, onTake }: { at: { x: number; y: number; r: number }; value: string | null; onTake: (to: Date | null) => void }) {
   /* Worked out once, when it opens: a menu whose times move while it is
      open is a menu changing under the pointer. */

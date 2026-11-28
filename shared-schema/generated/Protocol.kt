@@ -2117,6 +2117,9 @@ data class NotificationInInbox (
     @SerialName("by_name")
     val byName: String? = null,
 
+    @SerialName("conversation_id")
+    val conversationID: String? = null,
+
     @SerialName("created_at")
     val createdAt: String,
 
@@ -2806,6 +2809,10 @@ data class MessageInRoom (
     val promotedTaskID: String? = null,
 
     val reactions: List<Reaction>? = null,
+
+    @SerialName("reminder_at")
+    val reminderAt: String? = null,
+
     val repliers: List<Replier>? = null,
     val replies: Count? = null,
 
@@ -3488,6 +3495,9 @@ data class PostClass (
     @SerialName("may_edit")
     val mayEdit: Boolean? = null,
 
+    @SerialName("my_reminder")
+    val myReminder: TaskReminder? = null,
+
     val number: Long? = null,
 
     @SerialName("project_id")
@@ -3505,6 +3515,11 @@ data class PostClass (
 
     @SerialName("updated_at")
     val updatedAt: String? = null
+)
+
+@Serializable
+data class TaskReminder (
+    val at: String
 )
 
 @Serializable
@@ -4571,11 +4586,6 @@ data class Ancestor (
     val id: String,
     val number: Long? = null,
     val title: String
-)
-
-@Serializable
-data class TaskReminder (
-    val at: String
 )
 
 @Serializable

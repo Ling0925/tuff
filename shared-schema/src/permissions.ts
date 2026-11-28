@@ -172,6 +172,13 @@ export const Action = z.enum([
    */
   'task.remind',
   /*
+   * The same on a message and on an announcement.
+   * Anybody who can read it, which the
+   * database decides again when the moment comes; never an agent.
+   */
+  'message.remind',
+  'post.remind',
+  /*
    * A question with choices on a task, and the press that answers it.
    * Asking is an agent's alone, where it
    * may comment: the buttons are for somebody waiting elsewhere. Answering
@@ -294,6 +301,8 @@ const FIXED: Partial<Record<Action, Grant>> = {
   'content.edit.own': ['owner', 'member'],
   'activity.read': ['owner', 'member'],
   'task.remind': ['owner', 'member'],
+  'message.remind': ['owner', 'member'],
+  'post.remind': ['owner', 'member'],
   'question.ask': ['owner', 'member'],
   'question.answer': ['owner', 'member'],
   'agent.status': ['owner', 'member'],
@@ -570,7 +579,7 @@ const NEVER_AN_AGENT: readonly Action[] = [
   'project.create', 'project.member.add', 'project.member.remove', 'project.leave', 'project.archive', 'project.tools',
   'people.invite', 'people.role', 'members.read', 'agent.connect', 'agent.manage', 'agent.remove', 'agent.work.read', 'token.issue.own',
   'channel.create', 'channel.create.workspace', 'channel.delete', 'task.delete', 'file.delete', 'file.share', 'post.publish', 'time.any', 'feedback.manage',
-  'instance', 'task.remind', 'hook.manage', 'question.answer', 'workspace.leave', 'channel.leave', 'list.agent',
+  'instance', 'task.remind', 'message.remind', 'post.remind', 'hook.manage', 'question.answer', 'workspace.leave', 'channel.leave', 'list.agent',
   'file.for_agents',
 ]
 

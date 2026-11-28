@@ -17,6 +17,8 @@ import { type Message, gutterClock, clock } from './lines.jsx'
 import { readThread } from './threadRead.js'
 import { MessageEditor, MessageMenu } from './messageMenu.jsx'
 import { isKey } from '../../data/keys.js'
+import { api } from '../../data/api.js'
+import { RemindMenu, ahead } from '../RemindMe.jsx'
 
 /** The words of a body, every one of them — mentions as their names. */
 export function wordsOf(body: unknown): string {
@@ -178,6 +180,38 @@ export function MessageRow({
       letGo()
     }
   }, [mayEdit])
+  /*
+   * Your own reminder on it.
+   * The menu's row says it at once and goes back if the
+   * server says no; nobody else's answer carries it.
+   */
+  const [reminder, setReminder] = useState<string | null>(m.reminder_at ?? null)
+  useEffect(() => setReminder(m.reminder_at ?? null), [m.reminder_at])
+  const [remindFrom, setRemindFrom] = useState<{ x: number; y: number; r: number } | null>(null)
+  const openRemind = () => {
+    /* Where the ⋯ was, or the message itself from a phone's sheet. */
+    const el = row.current
+    const anchor = (el?.querySelector('[data-testid="message-menu"]') as HTMLElement | null) ?? el
+    const b = anchor?.getBoundingClientRect()
+    if (b) setRemindFrom({ x: b.left, y: b.bottom, r: b.right })
+  }
+  const remindAt = async (to: Date | null) => {
+    const had = reminder
+    setReminder(to ? to.toISOString() : null)
+    try {
+      if (to) {
+        const r = await api<{ reminder: { at: string } }>(`/messages/${m.id}/reminder`, {
+          method: 'PUT',
+          body: JSON.stringify({ at: to.toISOString() }),
+        })
+        setReminder(r.reminder.at)
+      } else {
+        await api(`/messages/${m.id}/reminder`, { method: 'DELETE' })
+      }
+    } catch {
+      setReminder(had)
+    }
+  }
   const doneEditing = () => {
     setEditing(false)
     const to = back.current
@@ -328,6 +362,17 @@ export function MessageRow({
             close()
             onQuote(m)
           },
+        }
+      : {}),
+    /* In a room, for whoever reads it: the server asks `message.remind`
+       and the message's own policies. */
+    ...(roomId
+      ? {
+          onRemind: () => {
+            openRemind()
+            close()
+          },
+          reminderAt: reminder && ahead({ at: reminder }) ? reminder : null,
         }
       : {}),
     canEdit: mine && Boolean(onEdit),
@@ -690,6 +735,18 @@ export function MessageRow({
         </span>
       )}
       {phone && <Note words={copied} />}
+      {/* Over the page rather than inside the row: a row lifted above its
+          sheet is transformed, and a fixed menu inside it would ride along. */}
+      {remindFrom &&
+        createPortal(
+          <RemindMenu
+            at={remindFrom}
+            value={reminder && ahead({ at: reminder }) ? reminder : null}
+            onTake={(to) => void remindAt(to)}
+            onClose={() => setRemindFrom(null)}
+          />,
+          document.body,
+        )}
     </div>
   )
 }

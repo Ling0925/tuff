@@ -459,6 +459,7 @@ export function Project({
                 canWrite={canWrite}
                 canEditAny={can.includes('content.edit.said')}
                 canDeleteAny={can.includes('content.edit.said')}
+                canRemind={can.includes('post.remind')}
                 meId={meId}
                 onClose={() => onNavigate({ objectId: null })}
                 onChanged={() => setBeat((b) => b + 1)}

@@ -51,6 +51,8 @@ const MATRIX: [Action, Record<Who, boolean>][] = [
   ['token.revoke.any', { owner: true, member: false }],
   ['audit.read', { owner: true, member: false }],
   ['task.remind', { owner: true, member: true }],
+  ['message.remind', { owner: true, member: true }],
+  ['post.remind', { owner: true, member: true }],
 ]
 
 for (const [action, expected] of MATRIX) {
@@ -530,12 +532,15 @@ test('a feedback page is set up by whoever runs the project, on a paid plan, by 
 test('a reminder is for a person, through a token too, and never an agent’s or a link’s', () => {
   // Anybody who can see the task, which the
   // database decides — so a project they are not on is not asked here.
-  for (const role of Role.options) {
-    assert.equal(can('task.remind', base(role, { inProject: false })), true)
-    assert.equal(can('task.remind', base(role, { viaMcp: true, plan: 'team' })), true, `${role} through MCP`)
-    assert.equal(can('task.remind', base(role, { agent: true })), false, `${role} as an agent`)
-    assert.equal(can('task.remind', base(role, { board: true })), false, `${role} on a board`)
-    assert.equal(can('task.remind', base(role, { feedbackPage: true, onItsPage: true })), false, `${role} on a feedback page`)
+  // A message's and an announcement's are the same rule.
+  for (const action of ['task.remind', 'message.remind', 'post.remind'] as const) {
+    for (const role of Role.options) {
+      assert.equal(can(action, base(role, { inProject: false })), true, `${role} on ${action}`)
+      assert.equal(can(action, base(role, { viaMcp: true, plan: 'team' })), true, `${role} through MCP on ${action}`)
+      assert.equal(can(action, base(role, { agent: true })), false, `${role} as an agent on ${action}`)
+      assert.equal(can(action, base(role, { board: true })), false, `${role} on a board on ${action}`)
+      assert.equal(can(action, base(role, { feedbackPage: true, onItsPage: true })), false, `${role} on a feedback page on ${action}`)
+    }
   }
 })
 

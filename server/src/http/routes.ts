@@ -49,6 +49,7 @@ import { confirming } from './confirming.js'
 import { tokens } from './tokens.js'
 import { posts } from './posts.js'
 import { tasks } from './tasks.js'
+import { reminders } from './reminders.js'
 import { blocks } from './blocks.js'
 import { files, rasterOf } from './files.js'
 import { versions } from './versions.js'
@@ -1251,6 +1252,8 @@ app.route('/api', people)
 app.route('/api', tokens)
 app.route('/api', posts)
 app.route('/api', tasks)
+/* Remind me, on a task, a message or an announcement. */
+app.route('/api', reminders)
 app.route('/api', blocks)
 app.route('/api', files)
 app.route('/api', versions)

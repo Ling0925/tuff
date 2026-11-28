@@ -13,6 +13,7 @@ import { dayAndClock } from '../data/said.js'
 import { POST_DETAIL as W } from '../words/postDetail.js'
 import { offerUndo } from '../data/undo.js'
 import { SubscribePill } from './Leaving.jsx'
+import { RemindMe, ahead } from './RemindMe.jsx'
 
 type Full = {
   id: string
@@ -33,6 +34,8 @@ type Full = {
   may_delete?: boolean
   /** `author` while it is its author's draft. */
   audience?: string
+  /** **Your** reminder on it, or none. */
+  my_reminder?: { at: string } | null
 }
 
 /**
@@ -84,11 +87,14 @@ export function PostDetail({
   canWrite,
   canEditAny,
   canDeleteAny = false,
+  canRemind = false,
   meId,
   onClose,
   onChanged,
   onGone,
 }: {
+  /** `post.remind` — a reminder for yourself on it. */
+  canRemind?: boolean
   postId: string
   /** Where a picture or a file put into the body becomes a row. */
   projectId: string
@@ -265,6 +271,29 @@ export function PostDetail({
      render it was made in, and leaving a field in the same tick as the last
      keystroke then compares against text that is one render old, decides
      nothing changed and writes nothing. No request, no error, no sign. */
+  /*
+   * Your own reminder, from the bell on the bar as a task's is: it lights
+   * when pressed and goes back if the server says no. Nothing else on the
+   * screen hears of it.
+   */
+  async function remindAt(at: Date | null) {
+    const had = post?.my_reminder ?? null
+    setPost((p) => (p ? { ...p, my_reminder: at ? { at: at.toISOString() } : null } : p))
+    try {
+      if (at) {
+        const r = await api<{ reminder: { at: string } }>(`/posts/${postId}/reminder`, {
+          method: 'PUT',
+          body: JSON.stringify({ at: at.toISOString() }),
+        })
+        setPost((p) => (p ? { ...p, my_reminder: r.reminder } : p))
+      } else {
+        await api(`/posts/${postId}/reminder`, { method: 'DELETE' })
+      }
+    } catch {
+      setPost((p) => (p ? { ...p, my_reminder: had } : p))
+    }
+  }
+
   async function patch(part: Record<string, unknown>): Promise<boolean> {
     if (!post) return false
     try {
@@ -332,6 +361,17 @@ export function PostDetail({
               <span className="text-sm text-ink-3" role="status">
                 {copied}
               </span>
+            )}
+            {/* Yours alone, on the bar beside following it, as a task's
+                bell is — never on a draft, which is in its author's drafts. */}
+            {!draft && canRemind && (
+              <RemindMe
+                round
+                testId="post-reminder"
+                value={ahead(post.my_reminder) ? post.my_reminder.at : null}
+                said={post.title}
+                onPick={(at) => void remindAt(at)}
+              />
             )}
             {!draft && (
               <SubscribePill
