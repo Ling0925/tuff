@@ -1324,6 +1324,28 @@ export const TemplateChanged = z.object({ ok: z.boolean(), template_at: z.string
 /** What marking a document as the project's instructions for agents, or taking the mark off, answers. `replaced` is the document that held the mark before, when marking this one took it off that one. */
 export const ForAgentsChanged = z.object({ ok: z.boolean(), for_agents: z.boolean(), replaced: Uuid.nullable().optional() })
 
+/**
+ * Who has been shown an announcement or a published document, and who of
+ * the people who can see it has not. People only,
+ * never an agent, never its author; each asked whether they may read it.
+ * `by` in the order the marks were made, `not_yet` by name.
+ */
+export const SeenPerson = z.object({
+  actor_id: Uuid,
+  name: z.string(),
+  avatar_url: SignedLink.nullable().optional(),
+  /** The first time they were shown it. Not on `not_yet`. */
+  seen_at: z.string().optional(),
+})
+export const Seen = z.object({
+  by: z.array(SeenPerson),
+  not_yet: z.array(SeenPerson),
+})
+/** `GET /api/{posts,files}/:id/seen`: the same as the read carries; null where nothing is marked (a draft, an upload). */
+export const SeenRead = z.object({ seen: Seen.nullable() })
+/** `POST /api/{posts,files}/:id/seen`: marked, or marked already, and the lists now. */
+export const SeenMarked = z.object({ ok: z.boolean(), seen: Seen.nullable() })
+
 /** A file read whole — `GET /api/files/:id`: a document's body, or what an
     upload or a link is, and what was said on it. */
 export const FileInDetail = z.object({
@@ -1371,6 +1393,8 @@ export const FileInDetail = z.object({
   /** What a written document wears, or null for its own look: one of `MarkIcon`, and an index into the ten tints — `docs/specs/docs.md`, "A document's mark" (migration 276). */
   mark_icon: z.string().nullable().optional(),
   mark_tint: z.number().int().nullable().optional(),
+  /** Seen by, for a project's written document once published, or null. */
+  seen: Seen.nullable().optional(),
 })
 export const FileRead = z.object({
   file: FileInDetail,
@@ -1492,6 +1516,8 @@ export const PostRead = z.object({
     /** The reader's own reminder on it, or null — nobody else's is ever
         said. */
     my_reminder: TaskReminder.nullable().optional(),
+    /** Seen by, once published; null on a draft. */
+    seen: Seen.nullable().optional(),
   }),
   comments: z.array(CommentOnObject).optional(),
   /** Where the comments this answer did not carry start: the newest 200, and no more than 4 MB of them, are here; `GET …/comments?before=` with this answers the ones before. Null when all are here. */

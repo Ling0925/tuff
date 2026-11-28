@@ -179,6 +179,14 @@ export const Action = z.enum([
   'message.remind',
   'post.remind',
   /*
+   * Saying you were shown an announcement or a document, for its Seen by.
+   * Anybody who can read it, which the database
+   * decides; never an agent, and never through a token: a tool reading on
+   * somebody's behalf is not somebody it reached.
+   */
+  'post.seen',
+  'file.seen',
+  /*
    * A question with choices on a task, and the press that answers it.
    * Asking is an agent's alone, where it
    * may comment: the buttons are for somebody waiting elsewhere. Answering
@@ -303,6 +311,8 @@ const FIXED: Partial<Record<Action, Grant>> = {
   'task.remind': ['owner', 'member'],
   'message.remind': ['owner', 'member'],
   'post.remind': ['owner', 'member'],
+  'post.seen': ['owner', 'member'],
+  'file.seen': ['owner', 'member'],
   'question.ask': ['owner', 'member'],
   'question.answer': ['owner', 'member'],
   'agent.status': ['owner', 'member'],
@@ -554,6 +564,10 @@ export const NEVER_VIA_MCP: readonly Action[] = [
   'question.answer',
   /* Who takes a list's new tasks. */
   'list.agent',
+  /* A tool reading an announcement or a document for somebody is not
+     somebody seeing it. */
+  'post.seen',
+  'file.seen',
   /* What every agent on a project is told to read first. */
   'file.for_agents',
 ]
@@ -579,7 +593,7 @@ const NEVER_AN_AGENT: readonly Action[] = [
   'project.create', 'project.member.add', 'project.member.remove', 'project.leave', 'project.archive', 'project.tools',
   'people.invite', 'people.role', 'members.read', 'agent.connect', 'agent.manage', 'agent.remove', 'agent.work.read', 'token.issue.own',
   'channel.create', 'channel.create.workspace', 'channel.delete', 'task.delete', 'file.delete', 'file.share', 'post.publish', 'time.any', 'feedback.manage',
-  'instance', 'task.remind', 'message.remind', 'post.remind', 'hook.manage', 'question.answer', 'workspace.leave', 'channel.leave', 'list.agent',
+  'instance', 'task.remind', 'message.remind', 'post.remind', 'post.seen', 'file.seen', 'hook.manage', 'question.answer', 'workspace.leave', 'channel.leave', 'list.agent',
   'file.for_agents',
 ]
 

@@ -14,6 +14,7 @@ import { POST_DETAIL as W } from '../words/postDetail.js'
 import { offerUndo } from '../data/undo.js'
 import { SubscribePill } from './Leaving.jsx'
 import { RemindMe, ahead } from './RemindMe.jsx'
+import { SeenLine, useSeen, type Seen } from './SeenBy.jsx'
 
 type Full = {
   id: string
@@ -36,6 +37,8 @@ type Full = {
   audience?: string
   /** **Your** reminder on it, or none. */
   my_reminder?: { at: string } | null
+  /** Who has seen it, and who of the project has not — null on a draft. */
+  seen?: Seen | null
 }
 
 /**
@@ -203,6 +206,16 @@ export function PostDetail({
     if (editing) title.current?.focus()
   }, [editing])
 
+  /* Seen by: the lists from the read, and this person's own mark, sent
+     once it is drawn in front of them — a published one, not theirs. */
+  const seen = useSeen({
+    kind: 'post',
+    id: postId,
+    read: post?.seen,
+    meId,
+    mark: Boolean(post && !gone && post.audience !== 'author' && post.author_id !== meId),
+  })
+
   if (gone) {
     return (
       <div className="flex h-full flex-col">
@@ -230,6 +243,9 @@ export function PostDetail({
       .then((at) => {
         setPost((p) => (p ? { ...p, audience: 'project', ...(at ? { created_at: at } : {}) } : p))
         onChanged()
+        /* Read again for what a published one carries and a draft does
+           not — who has seen it. */
+        void load().catch(() => {})
       })
       .catch(() => {
         setPost((p) => (p ? { ...p, audience: was.audience ?? 'author', created_at: was.created_at } : p))
@@ -577,6 +593,13 @@ export function PostDetail({
                 }}
               />
             </div>
+
+            {/* Who it reached, between its words and its replies. */}
+            {!draft && (
+              <div className="mt-4">
+                <SeenLine kind="post" seen={seen} meId={meId} />
+              </div>
+            )}
 
             <div className="mt-6 flex flex-col gap-6">
               <MentionedIn type="post" id={post.id} />

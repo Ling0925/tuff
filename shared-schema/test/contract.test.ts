@@ -53,6 +53,8 @@ const MATRIX: [Action, Record<Who, boolean>][] = [
   ['task.remind', { owner: true, member: true }],
   ['message.remind', { owner: true, member: true }],
   ['post.remind', { owner: true, member: true }],
+  ['post.seen', { owner: true, member: true }],
+  ['file.seen', { owner: true, member: true }],
 ]
 
 for (const [action, expected] of MATRIX) {
@@ -527,6 +529,20 @@ test('a feedback page is set up by whoever runs the project, on a paid plan, by 
   assert.equal(can('content.create', unsaid), false)
   assert.equal(can('feedback.manage', page), false)
   assert.equal(can('content.edit.any', page), false)
+})
+
+test('seen is said by a person in person: never an agent, a token or a link', () => {
+  // Anybody who can read it, which the database
+  // decides; a tool reading for somebody is not somebody seeing it.
+  for (const action of ['post.seen', 'file.seen'] as const) {
+    for (const role of Role.options) {
+      assert.equal(can(action, base(role, { inProject: false })), true, `${role} on ${action}`)
+      assert.equal(can(action, base(role, { viaMcp: true, plan: 'team' })), false, `${role} through MCP on ${action}`)
+      assert.equal(can(action, base(role, { agent: true })), false, `${role} as an agent on ${action}`)
+      assert.equal(can(action, base(role, { board: true })), false, `${role} on a board on ${action}`)
+      assert.equal(can(action, base(role, { feedbackPage: true, onItsPage: true })), false, `${role} on a feedback page on ${action}`)
+    }
+  }
 })
 
 test('a reminder is for a person, through a token too, and never an agent’s or a link’s', () => {

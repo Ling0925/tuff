@@ -253,6 +253,11 @@ const RESPONSES: Record<string, z.ZodType> = {
   PostPage: S.PostPage,
   PostRead: S.PostRead,
   PostPublished: S.PostPublished,
+  // Seen by, on an announcement and a document.
+  SeenPerson: S.SeenPerson,
+  Seen: S.Seen,
+  SeenRead: S.SeenRead,
+  SeenMarked: S.SeenMarked,
   CommentsPage: S.CommentsPage,
   FileInList: S.FileInList,
   FilesInProject: S.FilesInProject,

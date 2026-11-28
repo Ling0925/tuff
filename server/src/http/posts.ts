@@ -25,6 +25,7 @@ import {
 import { pageSize, timeCursor } from './limits.js'
 import { used } from './used.js'
 import { myReminder } from './reminders.js'
+import { seenOf } from './seen.js'
 
 type Vars = { ctx: AuthContext }
 export const posts = new Hono<{ Variables: Vars }>()
@@ -276,6 +277,9 @@ posts.get('/posts/:id', async (c) => {
       connector: await agentsConnector(tx, ctx, p.author_id),
       /* Your own reminder on it, and only yours. */
       my_reminder: await myReminder(tx, 'post', id, ctx.actorId),
+      /* Who has seen it and who has not, drawn with it — null on a draft.
+         Read here, never marked: */
+      seen: await seenOf(tx, ctx, 'post', id, { project_id: p.project_id, author_id: p.author_id, audience: p.audience, written: true }),
     }
   })
   if (!row) return c.json(missing, 404)

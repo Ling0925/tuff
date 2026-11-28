@@ -31,6 +31,7 @@ import { todayFor } from '../day.js'
 import { anchorReady, anchorThread, mergeBody, Refused, storePatched, topicOf, type Anchor } from '../coedit.js'
 import { carryRich, threadsIn } from '../yjson.js'
 import { publish } from '../realtime.js'
+import { seenOf } from './seen.js'
 import { LINES, doer, notify } from '../notify.js'
 import { keepVersion } from '../versions.js'
 
@@ -631,7 +632,14 @@ files.get('/files/:id', async (c) => {
              ) end as loose_files
       from file f join actor a on a.id = f.author_id
       where f.id = ${id} and f.deleted_at is null`
-    return f
+    if (!f) return f
+    /* Who has seen it and who has not, for a project's written document
+       once published; null otherwise. Read here, never marked: */
+    const written = f.project_id != null && f.conversation_id == null && f.storage_key == null && f.url == null && f.body != null
+    return {
+      ...f,
+      seen: await seenOf(tx, ctx, 'file', id, { project_id: f.project_id, author_id: f.author_id, audience: f.audience, written }),
+    }
   })
   if (!row) return c.json(missing, 404)
   /* `said` is the search index's, not the contract's — the body is here.

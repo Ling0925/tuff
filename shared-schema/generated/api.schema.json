@@ -2475,6 +2475,8 @@
                   "task.remind",
                   "message.remind",
                   "post.remind",
+                  "post.seen",
+                  "file.seen",
                   "question.ask",
                   "question.answer",
                   "agent.status",
@@ -10910,6 +10912,16 @@
                   "type": "null"
                 }
               ]
+            },
+            "seen": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Seen"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             }
           },
           "required": [
@@ -10956,6 +10968,97 @@
         "ok",
         "audience",
         "published_at"
+      ]
+    },
+    "SeenPerson": {
+      "title": "SeenPerson",
+      "type": "object",
+      "properties": {
+        "actor_id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "name": {
+          "type": "string"
+        },
+        "avatar_url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "seen_at": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "actor_id",
+        "name"
+      ]
+    },
+    "Seen": {
+      "title": "Seen",
+      "type": "object",
+      "properties": {
+        "by": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SeenPerson"
+          }
+        },
+        "not_yet": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SeenPerson"
+          }
+        }
+      },
+      "required": [
+        "by",
+        "not_yet"
+      ]
+    },
+    "SeenRead": {
+      "title": "SeenRead",
+      "type": "object",
+      "properties": {
+        "seen": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Seen"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "seen"
+      ]
+    },
+    "SeenMarked": {
+      "title": "SeenMarked",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "seen": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Seen"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "ok",
+        "seen"
       ]
     },
     "CommentsPage": {
@@ -11639,6 +11742,16 @@
               "type": "null"
             }
           ]
+        },
+        "seen": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Seen"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -12123,6 +12236,8 @@
     "task.remind",
     "message.remind",
     "post.remind",
+    "post.seen",
+    "file.seen",
     "question.ask",
     "question.answer",
     "agent.status",
@@ -12169,6 +12284,8 @@
     "hook.manage",
     "question.answer",
     "list.agent",
+    "post.seen",
+    "file.seen",
     "file.for_agents"
   ],
   "x-default-settings": {

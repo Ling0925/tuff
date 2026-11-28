@@ -28,6 +28,7 @@ import { readTemplates } from '../data/docTemplates.js'
 import { useCoedit } from '../data/coedit.js'
 import { collaboration } from './editor/collab.js'
 import { DocAccess, type Audience } from './DocAccess.jsx'
+import { SeenFaces, useSeen, type Seen } from './SeenBy.jsx'
 import { UploadInto } from '../data/upload.js'
 import { VersionHistory, nearVersions, readyVersions } from './VersionHistory.jsx'
 import { VERSION_HISTORY } from '../words/versionHistory.js'
@@ -67,6 +68,9 @@ type Full = {
   may_share?: boolean
   /** Pictures its body shows that it does not hold. */
   loose_files?: number | null
+  /** Who has seen it, and who of those who can see it has not — a
+      project's written document once published. */
+  seen?: Seen | null
 }
 
 type Read = { file: Full; comments: Comment[] }
@@ -617,6 +621,16 @@ export function FileDetail({
       : undefined
 
   const drop = useDropFiles(Boolean(file && canWrite && !file.url && !file.upload), (files) => into.current?.files?.(files))
+  /* Seen by: the lists from the read, and this person's own mark, sent
+     once it is drawn in front of them — only where the read carries lists
+     (a project's written document, published) and it is not theirs. */
+  const seen = useSeen({
+    kind: 'file',
+    id: fileId,
+    read: file?.seen,
+    meId,
+    mark: Boolean(file?.seen && !gone && file.author_id !== meId),
+  })
 
   if (gone) {
     return (
@@ -723,6 +737,8 @@ export function FileDetail({
                   {copied}
                 </span>
               )}
+              {/* Who has seen it, beside who can. */}
+              {!file.url && !file.upload && <SeenFaces kind="file" seen={seen} meId={meId} />}
               {/* Who sees it: Publish on a draft, then who it is shared
                 with. */}
               {!file.url && !file.upload && file.audience && (
@@ -738,6 +754,9 @@ export function FileDetail({
                   onChange={(audience, reader_ids) => {
                     setFile((f) => (f ? { ...f, audience, reader_ids, ...(audience === 'project' ? {} : { public_token: null }) } : f))
                     onChanged()
+                    /* Who has seen it is counted among who may now — read
+                       again. */
+                    void load().catch(() => {})
                   }}
                   onSaid={(said) => {
                     setCopied(said)

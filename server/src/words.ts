@@ -381,6 +381,9 @@ export const ERRORS_FR: Record<string, string> = {
   /* An announcement kept as a draft. */
   'A draft has no schedule.': 'Un brouillon ne peut pas être programmé.',
   'Publish it before anyone can reply.': 'Publiez-la avant que quiconque puisse y répondre.',
+  /* Seen by. */
+  'Only a written document says who saw it.': 'Seul un document rédigé indique qui l’a vu.',
+  'A draft isn’t seen by anyone yet.': 'Personne d’autre ne voit encore un brouillon.',
   /* Who a document is for. */
   'Publish this document to everyone on the project before sharing it to the web.':
     'Publiez ce document pour toutes les personnes du projet avant de le partager sur le Web.',

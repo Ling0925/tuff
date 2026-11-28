@@ -1197,6 +1197,49 @@ in a deleted project, finished, or no longer theirs to see is sent nothing.
 Either way the row is gone. Quiet hours do not hold a reminder — its moment
 was chosen.
 
+### Seen by
+
+| Method | Path | Action |
+| --- | --- | --- |
+| POST | `/api/posts/:id/seen` | `post.seen`; you were shown this announcement → `SeenMarked` — `{ ok, seen }`. Published only: a draft is `409 not_published` |
+| POST | `/api/files/:id/seen` | `file.seen`; the same, on a project's written document once published — an upload, a link, a folder or a file sent in a room is `400 not_a_document`, a draft `409 not_published` |
+| GET | `/api/posts/:id/seen`, `/api/files/:id/seen` | membership → `SeenRead` — `{ seen }`, what the read carries |
+
+Who has been shown an announcement or a document, and who of the people who
+can see it has not. `seen` is `{ by:
+[{ actor_id, name, avatar_url, seen_at }], not_yet: [{ actor_id, name,
+avatar_url }] }` (`Seen`), `by` in the order the marks were made and
+`not_yet` by name, or null where nothing is marked — a draft, an upload, a
+link. `GET /api/posts/:id` carries it as `post.seen` and `GET
+/api/files/:id` as `file.seen`; both optional.
+
+A mark is one per person per thing, the first time: `seen_at` never moves,
+and a `POST` again is answered the same and writes nothing. **Only the
+`POST` marks** — no `GET` does, so reading ahead, MCP and a token's reads
+never count as somebody seeing it; a client sends it when the thing is
+drawn in front of the person. Its author leaves no mark (`200`, nothing
+written) and is on neither list. `post.seen` and `file.seen` are the
+owner's and every member's, never an agent's and never through a token
+(`403`); `404` for what the asker cannot read.
+
+Both lists are people still in the workspace — never an agent — each
+asked whether that person may read it now (`may_read`): the project's
+people, a document's chosen people, and whoever left a mark. A document
+with chosen people counts only them; somebody taken off it drops out of
+both lists, their mark kept. A new mark is said on `/ws/me` to each of
+those people and the author — the word `seen` with `object_type` (`post`
+or `file`), `object_id`, `project_id` and `workspace_id` — never on the
+project's socket, and not to a token's socket. Nothing reaches the feed,
+a webhook or a note.
+
+Kept in `post_seen` and `file_seen` (migration 335): workspace, the post or
+file, the person, `seen_at`, one row per thing and person, gone with the
+post or file. Read under the thing's own `o_read` (policies `ps_read`,
+`fs_read`); written only as yourself, on a published announcement or a
+project's published written document you can read, never as an agent and
+never through a tool (`ps_write`, `fs_write`, `via_tool()`). Nobody changes
+or deletes one.
+
 ### Blocked by
 
 | Method | Path | Action |
@@ -1376,7 +1419,7 @@ oldest first, the same bounds; `400 invalid` for a cursor that is not one,
 | --- | --- | --- |
 | GET POST | `/api/projects/:id/posts` | `content.create` to write; GET answers each post whole — its `body` — with `reply_count` and not the replies; newest first, then by id, `next_cursor` `<moment in UTC>_<id>` (a bare moment from before reads to the end of its millisecond; anything else `400 invalid`). Each carries `audience`. **Drafts** (migration 320): `posts` are published ones only, the asker's own included; asked with `drafts=1`, a first page (no `cursor`) also carries `drafts` — the asker's own drafts in the project, newest first, at most fifty, each `audience: "author"` — and a client that does not ask is never given one (`PostPage`). POST with `audience: "author"` (or `publish: false`, which means the same; `publish: false` beside `audience: "project"` is `400`) keeps it its author's draft: no note, mention, push, email, feed line, socket, webhook or Slack until it is published, and `published_at` null. Left out, it is the project's and posted at once, as always. A draft asked for through a token of any kind, by an agent, an import or GitHub is `403` (`post.publish`), and the insert policy refuses one from a tool's request too (`via_tool()`, the server's `app.via_tool`); a draft with `schedule` is `400`, and `POST /api/checkins/run` copies only published check-ins |
 | PUT | `/api/posts/:id/audience` | `post.publish` — its author, while they may post on the project (`content.create`); never through a token, never an agent, GitHub or an import (`403`); `404` for one the asker cannot see — every draft but their own. Body exactly `{ audience: "project" }` (anything else `400 invalid`) → `PostPublished` — `{ ok, audience: "project", published_at }`. Publishing sets `published_at` and `created_at` to the moment — its place in the list — and does what posting does, once: the `posted` notes to the project and the notes for whoever its words name now (and so the push, the email, an agent's webhook), the `post.create` line, socket, webhook and Slack — and links what its words point at now (added, never removed). Again, for one already published, `200` with nothing done. Never back to a draft: the row's trigger refuses `audience` going back to `author`, or changed by anybody but its author or through a tool (`post_audience_is_the_authors`). The post drafts spec |
-| GET PATCH DELETE | `/api/posts/:id` | PATCH and DELETE: author, or `content.edit.said` (owner, `edit.any`, `manage` — not the workspace's edit switch), or — on a post an agent wrote — whoever connected that agent (`agent.created_by`) while on the post's project, the agent live in this workspace (not disconnected, `agent.deleted_at`; not stopped, `agent.stopped_at`); PATCH of somebody else's post never through a token, DELETE never through a token at all (`403`). GET's `post` carries `author_agent` (an agent wrote it), `may_edit` (what PATCH would answer), `may_delete` (what DELETE would answer) and `my_reminder` (yours, or null — "Remind me") — the web offers Edit on somebody else's only where `author_agent` and `may_edit` are both true. The posts spec. And `audience`: a draft (`author`) is read, changed and deleted by its author alone — the owner and agents included, everybody else is answered `404` (`o_read`, `o_update` on `post`, migration 320); its changes, its delete and its restore write no feed line and send nothing (`record()` keeps any line about a draft its actor's, `post_apart()`). PATCH never changes `audience` |
+| GET PATCH DELETE | `/api/posts/:id` | PATCH and DELETE: author, or `content.edit.said` (owner, `edit.any`, `manage` — not the workspace's edit switch), or — on a post an agent wrote — whoever connected that agent (`agent.created_by`) while on the post's project, the agent live in this workspace (not disconnected, `agent.deleted_at`; not stopped, `agent.stopped_at`); PATCH of somebody else's post never through a token, DELETE never through a token at all (`403`). GET's `post` carries `author_agent` (an agent wrote it), `may_edit` (what PATCH would answer), `may_delete` (what DELETE would answer), `my_reminder` (yours, or null — "Remind me") and `seen` ("Seen by", null on a draft) — the web offers Edit on somebody else's only where `author_agent` and `may_edit` are both true. The posts spec. And `audience`: a draft (`author`) is read, changed and deleted by its author alone — the owner and agents included, everybody else is answered `404` (`o_read`, `o_update` on `post`, migration 320); its changes, its delete and its restore write no feed line and send nothing (`record()` keeps any line about a draft its actor's, `post_apart()`). PATCH never changes `audience` |
 | POST | `/api/posts/:id/restore` | → `{ ok }`; puts a deleted announcement back with its replies — the toast's **Undo**. Whoever deleted it (`post.deleted_by`, migration 263) or whoever holds `content.edit.said` — not its author as such (`403` otherwise, and through a token); `404` when it is not deleted, already cleared out, its project deleted, or not the asker's to see. Logs `post.restore` with `meta.title`. DELETE records `deleted_by`. The undo spec |
 | POST | `/api/posts/:id/comments` | `content.create`; on a draft `409 not_published`, and the row's policy refuses it (`cmt_write`, migration 320) |
 | GET | `/api/{tasks,posts,files}/:id/comments?before=` | the comments a read did not carry, before `comments_earlier`; `CommentsPage` |

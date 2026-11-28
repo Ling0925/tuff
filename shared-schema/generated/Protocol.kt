@@ -504,6 +504,18 @@ data class Contract (
     @SerialName("SearchResults")
     val searchResults: SearchResults? = null,
 
+    @SerialName("Seen")
+    val seen: Seen? = null,
+
+    @SerialName("SeenMarked")
+    val seenMarked: SeenMarked? = null,
+
+    @SerialName("SeenPerson")
+    val seenPerson: SeenPerson? = null,
+
+    @SerialName("SeenRead")
+    val seenRead: SeenRead? = null,
+
     @SerialName("ServerRelease")
     val serverRelease: ServerRelease? = null,
 
@@ -1829,6 +1841,8 @@ data class FileInDetail (
     @SerialName("reader_ids")
     val readerIDS: List<String>? = null,
 
+    val seen: Seen? = null,
+
     @SerialName("size_bytes")
     val sizeBytes: CountOrNone? = null,
 
@@ -1843,6 +1857,28 @@ data class FileInDetail (
     val upload: Boolean? = null,
     val url: String? = null,
     val version: Long? = null
+)
+
+@Serializable
+data class Seen (
+    val by: List<SeenPerson>,
+
+    @SerialName("not_yet")
+    val notYet: List<SeenPerson>
+)
+
+@Serializable
+data class SeenPerson (
+    @SerialName("actor_id")
+    val actorID: String,
+
+    @SerialName("avatar_url")
+    val avatarURL: String? = null,
+
+    val name: String,
+
+    @SerialName("seen_at")
+    val seenAt: String? = null
 )
 
 @Serializable
@@ -3510,6 +3546,7 @@ data class PostClass (
     val replyCount: Count? = null,
 
     val schedule: String? = null,
+    val seen: Seen? = null,
     val subscribed: Boolean? = null,
     val title: String,
 
@@ -3970,6 +4007,17 @@ data class SearchResult (
 @Serializable
 data class SearchResults (
     val results: List<SearchResult>
+)
+
+@Serializable
+data class SeenMarked (
+    val ok: Boolean,
+    val seen: Seen? = null
+)
+
+@Serializable
+data class SeenRead (
+    val seen: Seen? = null
 )
 
 @Serializable

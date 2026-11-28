@@ -165,6 +165,7 @@ export function useAppEvents({
       let word = ''
       let room = ''
       let reason = ''
+      let payload: Record<string, unknown> | undefined
       try {
         const said = JSON.parse(String(ev.data)) as {
           kind?: string
@@ -173,10 +174,11 @@ export function useAppEvents({
         word = String(said.kind ?? '')
         room = String(said.payload?.conversation_id ?? '')
         reason = String(said.payload?.reason ?? '')
+        payload = said.payload && typeof said.payload === 'object' ? (said.payload as Record<string, unknown>) : undefined
       } catch {
         word = ''
       }
-      heard(word)
+      heard(word, payload)
       /* A sound for something said to you — `docs/specs/chime.md`: every
          message in a room left at "all", unless it is the room on the
          screen; a mention wherever, unless the room was told to say
