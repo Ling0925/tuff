@@ -20,6 +20,7 @@ import { makeNext, ruleToStore, takeNextBack, type Finished } from '../repeat.js
 import { used } from './used.js'
 import { notTaking, notTakenAnswer, type NotTaken } from '../intake.js'
 import { liveStatuses } from '../doing.js'
+import { runsOfTask } from './runner.js'
 
 type Vars = { ctx: AuthContext }
 export const tasks = new Hono<{ Variables: Vars }>()
@@ -945,7 +946,7 @@ tasks.get('/tasks/:id', async (c) => {
    * the answer is decided by the first.
    */
   const row = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
-    const [found, steps, time, watched, comments, pictures, pulls, issue, spend, asked, reminded, working] = await Promise.all([
+    const [found, steps, time, watched, comments, pictures, pulls, issue, spend, asked, reminded, working, runs] = await Promise.all([
       tx`
       select t.*, a.name as author_name,
              /* The words on it, with the task rather than behind a second
@@ -1072,6 +1073,9 @@ tasks.get('/tasks/:id', async (c) => {
       select at from task_reminder where task_id = ${id} and actor_id = ${ctx.actorId}`,
       /* The agents saying they are at it now. */
       liveStatuses(tx, { task: id }),
+      /* Its latest runs, so the run block opens whole with the task.
+         As the reader, under the run's policy. */
+      runsOfTask(tx, ctx, id),
     ])
     const [whole] = found
     if (!whole) return null
@@ -1102,6 +1106,7 @@ tasks.get('/tasks/:id', async (c) => {
       time,
       spend,
       working,
+      runs,
       comments: comments.comments,
       /* Where the comments not carried here start. */
       comments_earlier: comments.earlier,

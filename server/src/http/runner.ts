@@ -1,0 +1,624 @@
+import { Hono } from 'hono'
+import { z } from 'zod'
+import { v7 as uuidv7 } from 'uuid'
+import { withActor, type Tx } from '../db.js'
+import { allow, allowIn, type AuthContext } from '../auth/context.js'
+import { origin } from '../publicUrl.js'
+import { publish, subscribe } from '../realtime.js'
+import { facedAs } from '../storage.js'
+import { connectorOf, mayGive, type WorkFrom } from '../intake.js'
+import { record } from './activity.js'
+import { pageSize, timeCursor } from './limits.js'
+
+type Vars = { ctx: AuthContext }
+
+/**
+ * The runner and the run history and Stop
+ * of.
+ *
+ * A small program on an agent's connector's machine signs in with the
+ * agent's own token, says hello, takes the runs queued for it (`agent_hears`,
+ * migration 343), starts Claude Code or Codex on each, and says what the run
+ * did and how it ended. The four `/api/runner/*` endpoints are that
+ * program's and nothing else's: an agent's own token, for an agent reached
+ * by runner (`agent.run`) — a person, a person's token or session, and an
+ * agent reached any other way are `403`; a run that is not this agent's is
+ * `404`.
+ *
+ * The readers' side is the task's: its runs and their steps are read as the
+ * thing they are about, under row-level security, and Stop is whoever may
+ * give the agent work there.
+ */
+export const runner = new Hono<{ Variables: Vars }>()
+
+const forbidden = { error: { code: 'forbidden' } }
+const missing = { error: { code: 'not_found' } }
+
+/**
+ * How long a claim waits for a run before it answers `204` — 25 seconds, a
+ * setting so a test can make it a tenth of one rather than wait on a clock.
+ */
+export const RUNNER = { wait: Number(process.env.RUNNER_CLAIM_WAIT_MS) || 25_000, poll: 5_000 }
+/** The most steps a run keeps. */
+const STEPS_KEPT = 2_000
+
+/** Cut by characters, never inside one. */
+const cut = (s: string, n: number) => {
+  const chars = Array.from(s)
+  return chars.length > n ? chars.slice(0, n).join('') : s
+}
+
+/**
+ * Whether the one asking is the runner of an agent: an agent, through its
+ * own token, reached by runner now. Asked of `can()`, fed whether the
+ * database says it is reached by runner.
+ */
+async function isRunner(ctx: AuthContext): Promise<boolean> {
+  if (!ctx.agent || !ctx.viaMcp || ctx.sessionId) return false
+  const [g] = await withActor(ctx.actorId, ctx.workspaceId, (tx) => tx<{ yes: boolean }[]>`select agent_is_runner(${ctx.actorId}) as yes`)
+  return allow(ctx, 'agent.run', { runner: g?.yes === true })
+}
+
+/** A run's state changed, or it said more: the open task hears it, as its own changes. */
+async function told(tx: Tx, run: { id: string; project_id: string | null; object_type: string; object_id: string; agent_id: string }) {
+  if (run.object_type !== 'task' || !run.project_id) return
+  await publish(`project:${run.project_id}`, 'agent.run', { run_id: run.id, task_id: run.object_id, agent_id: run.agent_id }, tx)
+}
+
+/* ------------------------------------------------------------ the runner's */
+
+const Hello = z.object({
+  machine: z.string().trim().min(1).max(100),
+  version: z.string().trim().min(1).max(40),
+  clis: z
+    .array(
+      z.object({
+        name: z.enum(['claude', 'codex']),
+        version: z.string().max(40).nullable(),
+        path: z.string().max(500),
+        outdated: z.boolean(),
+        others: z.array(z.string().max(500)).max(10).default([]),
+      }),
+    )
+    .max(5),
+  running: z.array(z.uuid()).max(20).default([]),
+})
+
+/**
+ * Every 30 seconds, and every five while a run is going: where it is, what
+ * it found, what it is running. Answers the runs somebody asked to stop —
+ * pressed Stop on one running, or one it says it runs that was ended here
+ * (lost, or its agent's reach changed).
+ */
+runner.post('/runner/hello', async (c) => {
+  const ctx = c.get('ctx')
+  if (!(await isRunner(ctx))) return c.json(forbidden, 403)
+  const body = Hello.safeParse(await c.req.json().catch(() => null))
+  if (!body.success) return c.json({ error: { code: 'invalid' } }, 400)
+  const b = body.data
+  const stop = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
+    await tx`
+      insert into agent_runner (agent_id, workspace_id, machine, version, clis, hello_at)
+      values (${ctx.actorId}, ${ctx.workspaceId}, ${b.machine}, ${b.version}, ${tx.json(b.clis as never)}, now())
+      on conflict (agent_id) do update
+        set machine = excluded.machine, version = excluded.version, clis = excluded.clis, hello_at = now()`
+    return tx<{ id: string }[]>`
+      select id from agent_run
+      where agent_id = ${ctx.actorId} and workspace_id = ${ctx.workspaceId}
+        and ((state = 'running' and stop_asked_at is not null)
+             or (id = any(${b.running}::uuid[]) and state <> 'running'))
+      order by queued_at`
+  })
+  return c.json({ stop: stop.map((r) => r.id) })
+})
+
+const Claim = z.object({
+  machine: z.string().trim().min(1).max(100),
+  cli: z.enum(['claude', 'codex']),
+  cli_version: z.string().max(40).nullable().default(null),
+})
+
+type Taken = {
+  id: string
+  reason: 'assigned' | 'mentioned' | 'answered'
+  object_type: 'task' | 'conversation' | 'post' | 'file'
+  object_id: string
+  project_id: string | null
+  agent_id: string
+  handle: string | null
+  title: string | null
+  path: string | null
+  by_name: string | null
+  session_id: string | null
+}
+
+/**
+ * The oldest queued run of this agent whose thing has no run of it going,
+ * taken in the same statement — `for update skip locked`, so two runners on
+ * one token never take the same run. A run queued behind a running one on
+ * the same thing waits until that one ends.
+ */
+function take(ctx: AuthContext, b: z.infer<typeof Claim>): Promise<Taken | null> {
+  return withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
+    const [r] = await tx<Taken[]>`
+      with picked as (
+        select q.id from agent_run q
+        where q.agent_id = ${ctx.actorId} and q.workspace_id = ${ctx.workspaceId} and q.state = 'queued'
+          and not exists (
+            select 1 from agent_run x
+            where x.agent_id = q.agent_id and x.object_id = q.object_id and x.state = 'running')
+        order by q.queued_at, q.id
+        limit 1
+        for update skip locked
+      ),
+      taken as (
+        update agent_run r
+        set state = 'running', started_at = now(), machine = ${b.machine}, cli = ${b.cli}, cli_version = ${b.cli_version}
+        from picked
+        where r.id = picked.id and r.state = 'queued'
+        returning r.*
+      )
+      select t.id, t.reason, t.object_type::text as object_type, t.object_id, t.project_id, t.agent_id,
+             t.handle, t.title, t.path, a.name as by_name,
+             (select p.session_id from agent_run p
+              where p.agent_id = t.agent_id and p.object_id = t.object_id and p.id <> t.id
+                and p.state in ('done', 'failed', 'stopped') and p.session_id is not null
+              order by p.finished_at desc nulls last
+              limit 1) as session_id
+      from taken t left join actor a on a.id = t.by_id`
+    if (!r) return null
+    /* Its notes about the thing are read: the runner reads the thread when
+       it starts, and a mention after this is a new wake rather than the
+       same one still unread (`already_named`). */
+    await tx`
+      update notification set read_at = now(), kept_unread = false
+      where actor_id = ${ctx.actorId} and workspace_id = ${ctx.workspaceId}
+        and object_type = ${r.object_type}::object_kind and object_id = ${r.object_id} and read_at is null`
+    await told(tx, r)
+    return r
+  })
+}
+
+/**
+ * A long poll: up to `RUNNER.wait`, answered the moment a run is queued for
+ * this agent (`runner:<agent>` on the socket's channel, said by the trigger
+ * that queued it) and asked again every few seconds besides, so a word
+ * missed costs seconds, not the wait. `204` when nothing came.
+ */
+runner.post('/runner/claim', async (c) => {
+  const ctx = c.get('ctx')
+  if (!(await isRunner(ctx))) return c.json(forbidden, 403)
+  const body = Claim.safeParse(await c.req.json().catch(() => null))
+  if (!body.success) return c.json({ error: { code: 'invalid' } }, 400)
+  const site = origin(c)
+  const signal = c.req.raw.signal
+  const deadline = Date.now() + RUNNER.wait
+  let poked = false
+  let poke: () => void = () => {}
+  const off = await subscribe(`runner:${ctx.actorId}`, () => {
+    poked = true
+    poke()
+  })
+  try {
+    for (;;) {
+      poked = false
+      const r = await take(ctx, body.data)
+      if (r) {
+        const path = r.path ?? ''
+        return c.json({
+          run: {
+            id: r.id,
+            reason: r.reason,
+            object_type: r.object_type,
+            object_id: r.object_id,
+            handle: r.handle,
+            title: r.title ?? (r.object_type === 'conversation' ? 'Direct message' : ''),
+            by_name: r.by_name ?? '',
+            link: `${site}${path}`,
+            path,
+            session_id: r.session_id,
+          },
+        })
+      }
+      const left = deadline - Date.now()
+      if (left <= 0 || signal?.aborted) return c.body(null, 204)
+      if (poked) continue
+      await new Promise<void>((resolve) => {
+        const t = setTimeout(done, Math.min(left, RUNNER.poll))
+        function done() {
+          clearTimeout(t)
+          signal?.removeEventListener('abort', done)
+          poke = () => {}
+          resolve()
+        }
+        poke = done
+        signal?.addEventListener('abort', done, { once: true })
+      })
+    }
+  } finally {
+    off()
+  }
+})
+
+const Steps = z.object({
+  steps: z
+    .array(
+      z.object({
+        seq: z.int().min(0).max(2_147_483_647),
+        kind: z.enum(['thought', 'tool', 'text', 'error']),
+        title: z.string(),
+        detail: z.string().nullish(),
+        at: z.iso.datetime({ offset: true }).optional(),
+      }),
+    )
+    .min(1)
+    .max(50),
+})
+
+/** A run of this agent, as its runner asks about it: `404` for any other. */
+async function ownRun(tx: Tx, ctx: AuthContext, id: string) {
+  if (!z.uuid().safeParse(id).success) return null
+  const [r] = await tx<
+    {
+      id: string
+      state: string
+      stop_asked: boolean
+      project_id: string | null
+      object_type: string
+      object_id: string
+      agent_id: string
+      cli: string | null
+    }[]
+  >`
+    select id, state, stop_asked_at is not null as stop_asked, project_id, object_type::text as object_type,
+           object_id, agent_id, cli
+    from agent_run where id = ${id} and agent_id = ${ctx.actorId} and workspace_id = ${ctx.workspaceId}
+    for update`
+  return r ?? null
+}
+
+/**
+ * What a run did since the last call, in order, at most fifty — accepted for
+ * a run of this agent that is running (`409` otherwise). A `seq` it already
+ * has is ignored, so a call sent again adds nothing. Titles are cut to 200
+ * characters and details to 4 096; a run keeps its last 2 000 steps.
+ */
+runner.post('/runner/runs/:id/steps', async (c) => {
+  const ctx = c.get('ctx')
+  if (!(await isRunner(ctx))) return c.json(forbidden, 403)
+  const body = Steps.safeParse(await c.req.json().catch(() => null))
+  if (!body.success) return c.json({ error: { code: 'invalid' } }, 400)
+  const steps = body.data.steps.map((s) => ({
+    seq: s.seq,
+    kind: s.kind,
+    title: cut(s.title, 200),
+    detail: s.detail ? cut(s.detail, 4096) : null,
+    at: s.at ? new Date(s.at).toISOString() : null,
+  }))
+  const done = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
+    const run = await ownRun(tx, ctx, c.req.param('id'))
+    if (!run) return 'missing' as const
+    if (run.state !== 'running') return 'finished' as const
+    await tx`
+      insert into agent_run_step (run_id, workspace_id, seq, kind, title, detail, at)
+      select ${run.id}, ${ctx.workspaceId}, x.seq, x.kind, x.title, x.detail, least(coalesce(x.at, now()), now())
+      from jsonb_to_recordset(${tx.json(steps as never)}) as x(seq int, kind text, title text, detail text, at timestamptz)
+      on conflict (run_id, seq) do nothing`
+    await tx`
+      delete from agent_run_step
+      where run_id = ${run.id} and seq < (
+        select s.seq from agent_run_step s where s.run_id = ${run.id} order by s.seq desc offset ${STEPS_KEPT - 1} limit 1)`
+    await told(tx, run)
+    return { stop: run.stop_asked }
+  })
+  if (done === 'missing') return c.json(missing, 404)
+  if (done === 'finished') return c.json({ error: { code: 'conflict', message: 'This run is not running.' } }, 409)
+  return c.json({ ok: true, stop: done.stop })
+})
+
+const Count = z.int().min(0).max(Number.MAX_SAFE_INTEGER)
+const Finish = z.object({
+  outcome: z.enum(['done', 'failed', 'stopped']),
+  session_id: z.string().trim().min(1).max(200).nullish(),
+  error_code: z.string().trim().min(1).max(60).nullish(),
+  model: z.string().trim().min(1).max(80).nullish(),
+  tokens: z.object({ input: Count, output: Count, cache_read: Count.nullish(), cache_write: Count.nullish() }).nullish(),
+  cost_usd: z.number().min(0).lt(100_000_000).nullish(),
+})
+
+/** What a spend line calls the CLI. */
+const CLIENT = { claude: 'Claude Code', codex: 'Codex' } as const
+
+/**
+ * How a run ended — once: a finished run is `409`. Tokens and cost also
+ * become a spend line on its task, keyed by the
+ * run's session, so "AI spend" and the agent's week count it once.
+ */
+runner.post('/runner/runs/:id/finish', async (c) => {
+  const ctx = c.get('ctx')
+  if (!(await isRunner(ctx))) return c.json(forbidden, 403)
+  const body = Finish.safeParse(await c.req.json().catch(() => null))
+  if (!body.success) return c.json({ error: { code: 'invalid' } }, 400)
+  const b = body.data
+  const cost = b.cost_usd == null ? null : Math.round(b.cost_usd * 1e6) / 1e6
+  const done = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
+    const run = await ownRun(tx, ctx, c.req.param('id'))
+    if (!run) return 'missing' as const
+    if (run.state !== 'running') return 'finished' as const
+    await tx`
+      update agent_run set
+        state = ${b.outcome}, finished_at = now(),
+        session_id = ${b.session_id ?? null}, error_code = ${b.error_code ?? null}, model = ${b.model ?? null},
+        tokens_input = ${b.tokens?.input ?? null}, tokens_output = ${b.tokens?.output ?? null},
+        tokens_cache_read = ${b.tokens?.cache_read ?? null}, tokens_cache_write = ${b.tokens?.cache_write ?? null},
+        cost_usd = ${cost}
+      where id = ${run.id}`
+    const tokens = b.tokens ? b.tokens.input + b.tokens.output + (b.tokens.cache_read ?? 0) + (b.tokens.cache_write ?? 0) : 0
+    /* A spend line as its own client would have sent it, under the right
+       that writes it (`time.own`); an agent taken off the project since is
+       written none. */
+    if (run.object_type === 'task' && run.project_id && (tokens > 0 || (cost ?? 0) > 0) && allowIn(ctx, 'time.own', run.project_id)) {
+      const client = CLIENT[(run.cli ?? 'claude') as keyof typeof CLIENT] ?? CLIENT.claude
+      await tx
+        .savepoint(
+          (sp) => sp`
+          insert into task_spend (id, workspace_id, project_id, task_id, actor_id, client, model, tokens, cost_usd, session)
+          select ${uuidv7()}, ${ctx.workspaceId}, t.project_id, t.id, ${ctx.actorId}, ${client}, ${b.model ?? null},
+                 ${tokens}, ${cost}, ${b.session_id ?? `run:${run.id}`}
+          from task t where t.id = ${run.object_id} and t.deleted_at is null
+          on conflict (task_id, actor_id, client, session) where session is not null and deleted_at is null
+          do update set tokens = excluded.tokens, cost_usd = excluded.cost_usd, model = excluded.model`,
+        )
+        .catch(() => {})
+    }
+    await told(tx, run)
+    return 'ok' as const
+  })
+  if (done === 'missing') return c.json(missing, 404)
+  if (done === 'finished') return c.json({ error: { code: 'conflict', message: 'This run has finished.' } }, 409)
+  return c.json({ ok: true })
+})
+
+/* ------------------------------------------------------------ the readers' */
+
+type Row = {
+  id: string
+  agent_id: string
+  agent_name: string
+  agent_avatar: string | null
+  object_type: string
+  object_id: string
+  project_id: string | null
+  handle: string | null
+  title: string | null
+  reason: string
+  by_name: string | null
+  state: string
+  queued_at: string
+  started_at: string | null
+  finished_at: string | null
+  machine: string | null
+  cli: string | null
+  cli_version: string | null
+  model: string | null
+  tokens_input: string | null
+  tokens_output: string | null
+  tokens_cache_read: string | null
+  tokens_cache_write: string | null
+  cost_usd: number | null
+  error_code: string | null
+  stopped_by_name: string | null
+  stop_asked: boolean
+  takes_work_from: WorkFrom | null
+  created_by: string | null
+  step: { seq: number; kind: string; title: string; at: string } | null
+  steps_count: number
+}
+
+/** A moment as the cursors write it, to the microsecond. */
+const at = (col: string) => `to_char(${col} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`
+
+/** The runs, read as the reader under row-level security, newest first. */
+type Which = { task: string } | { agent: string; workspace: string } | { run: string }
+function runRows(tx: Tx, which: Which, cursor: { at: string; id: string | null } | null, limit: number) {
+  const where =
+    'task' in which
+      ? tx`r.object_id = ${which.task} and r.object_type = 'task'`
+      : 'agent' in which
+        ? tx`r.agent_id = ${which.agent} and r.workspace_id = ${which.workspace}`
+        : tx`r.id = ${which.run}`
+  return tx<Row[]>`
+    select r.id, r.agent_id, ga.name as agent_name, ga.avatar_key as agent_avatar,
+           r.object_type::text as object_type, r.object_id, r.project_id, r.handle, r.title, r.reason,
+           b.name as by_name, r.state,
+           ${tx.unsafe(at('r.queued_at'))} as queued_at, ${tx.unsafe(at('r.started_at'))} as started_at,
+           ${tx.unsafe(at('r.finished_at'))} as finished_at,
+           r.machine, r.cli, r.cli_version, r.model,
+           r.tokens_input::text, r.tokens_output::text, r.tokens_cache_read::text, r.tokens_cache_write::text,
+           r.cost_usd::float8 as cost_usd, r.error_code, sb.name as stopped_by_name,
+           r.stop_asked_at is not null as stop_asked,
+           g.takes_work_from, g.created_by,
+           (select json_build_object('seq', s.seq, 'kind', s.kind, 'title', s.title, 'at', ${tx.unsafe(at('s.at'))})
+            from agent_run_step s where s.run_id = r.id order by s.seq desc limit 1) as step,
+           (select count(*) from agent_run_step s where s.run_id = r.id)::int as steps_count
+    from agent_run r
+    join actor ga on ga.id = r.agent_id
+    left join agent g on g.actor_id = r.agent_id and g.deleted_at is null
+    left join actor b on b.id = r.by_id
+    left join actor sb on sb.id = r.stopped_by
+    where ${where}
+      ${
+        cursor
+          ? cursor.id
+            ? tx`and (r.queued_at, r.id) < (${cursor.at}::text::timestamptz, ${cursor.id}::uuid)`
+            : tx`and r.queued_at <= ${cursor.at}::text::timestamptz`
+          : tx``
+      }
+    order by r.queued_at desc, r.id desc
+    limit ${limit}`
+}
+
+/**
+ * Whether the reader may stop this agent's runs here: whoever may give it
+ * work (`agent.give` — its connector's side, or anybody on its projects for
+ * an agent that takes work from them) and may write on the thing, as a
+ * mention would. A room the reader sees is one they may write in.
+ */
+function mayStop(ctx: AuthContext, r: Row, mine: string | null): boolean {
+  return (
+    r.takes_work_from !== null &&
+    r.created_by !== null &&
+    mayGive(ctx, { actor_id: r.agent_id, takes_work_from: r.takes_work_from, created_by: r.created_by }, mine) &&
+    (r.project_id === null || allowIn(ctx, 'content.create', r.project_id))
+  )
+}
+
+/** A row as the contract says it, with whether the reader may stop it. */
+function shaped(ctx: AuthContext, r: Row, mine: string | null) {
+  const n = (v: string | null) => (v === null ? 0 : Number(v))
+  const live = r.state === 'queued' || r.state === 'running'
+  const gives = live && !r.stop_asked && mayStop(ctx, r, mine)
+  const {
+    agent_avatar: _a,
+    takes_work_from: _t,
+    created_by: _c,
+    tokens_input,
+    tokens_output,
+    tokens_cache_read,
+    tokens_cache_write,
+    ...rest
+  } = facedAs(r as unknown as Record<string, unknown>, 'agent_avatar', 'agent_avatar_url') as unknown as Row & {
+    agent_avatar_url: string | null
+  }
+  return {
+    ...rest,
+    tokens:
+      tokens_input === null && tokens_output === null
+        ? null
+        : {
+            input: n(tokens_input),
+            output: n(tokens_output),
+            cache_read: n(tokens_cache_read),
+            cache_write: n(tokens_cache_write),
+          },
+    can_stop: gives,
+  }
+}
+
+/** A task's first runs, for its own read — `GET /api/tasks/:id` carries them. */
+export async function runsOfTask(tx: Tx, ctx: AuthContext, taskId: string, limit = 5) {
+  const rows = await runRows(tx, { task: taskId }, null, limit)
+  if (!rows.length) return []
+  const mine = await connectorOf(tx, ctx)
+  return rows.map((r) => shaped(ctx, r, mine))
+}
+
+/** A page, cut where it ends: `<moment>_<id>`. */
+function paged(ctx: AuthContext, rows: Row[], limit: number, mine: string | null) {
+  const last = rows[rows.length - 1]
+  return { runs: rows.map((r) => shaped(ctx, r, mine)), next_cursor: rows.length === limit && last ? `${last.queued_at}_${last.id}` : null }
+}
+
+/** A task's runs, newest first, as the task: one the reader cannot see is `404`. */
+runner.get('/tasks/:id/runs', async (c) => {
+  const ctx = c.get('ctx')
+  const id = c.req.param('id')
+  if (!z.uuid().safeParse(id).success) return c.json(missing, 404)
+  const raw = c.req.query('cursor')
+  const cursor = raw === undefined ? null : timeCursor(raw)
+  if (raw !== undefined && !cursor) return c.json({ error: { code: 'invalid' } }, 400)
+  const limit = pageSize(c.req.query('limit'), 20, 100)
+  const read = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
+    const [t] = await tx`select 1 from task where id = ${id} and deleted_at is null`
+    if (!t) return null
+    const rows = await runRows(tx, { task: id }, cursor, limit)
+    return paged(ctx, rows, limit, rows.length ? await connectorOf(tx, ctx) : null)
+  })
+  if (!read) return c.json(missing, 404)
+  return c.json(read)
+})
+
+/** An agent's runs across what the reader can see — its page, with `agent.work.read`. */
+runner.get('/agents/:id/runs', async (c) => {
+  const ctx = c.get('ctx')
+  if (!allow(ctx, 'people.read') || ctx.agent) return c.json(forbidden, 403)
+  const id = c.req.param('id')
+  if (!z.uuid().safeParse(id).success) return c.json(missing, 404)
+  const raw = c.req.query('cursor')
+  const cursor = raw === undefined ? null : timeCursor(raw)
+  if (raw !== undefined && !cursor) return c.json({ error: { code: 'invalid' } }, 400)
+  const limit = pageSize(c.req.query('limit'), 20, 100)
+  const read = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
+    const [g] = await tx<{ created_by: string }[]>`
+      select created_by from agent where actor_id = ${id} and workspace_id = ${ctx.workspaceId} and deleted_at is null`
+    if (!g) return 'missing' as const
+    if (!allow(ctx, 'agent.work.read', { connectedIt: g.created_by === ctx.actorId })) return 'forbidden' as const
+    const rows = await runRows(tx, { agent: id, workspace: ctx.workspaceId }, cursor, limit)
+    return paged(ctx, rows, limit, rows.length ? await connectorOf(tx, ctx) : null)
+  })
+  if (read === 'missing') return c.json(missing, 404)
+  if (read === 'forbidden') return c.json(forbidden, 403)
+  return c.json(read)
+})
+
+/** One run with its steps, in order — after `?after=<seq>` for the ones since. As its thing. */
+runner.get('/runs/:id', async (c) => {
+  const ctx = c.get('ctx')
+  const id = c.req.param('id')
+  if (!z.uuid().safeParse(id).success) return c.json(missing, 404)
+  const after = c.req.query('after')
+  const from = after === undefined ? -1 : Number(after)
+  if (!Number.isInteger(from) || from < -1) return c.json({ error: { code: 'invalid' } }, 400)
+  const read = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
+    const [r] = await runRows(tx, { run: id }, null, 1)
+    if (!r) return null
+    const steps = await tx`
+      select seq, kind, title, detail, ${tx.unsafe(at('at'))} as at
+      from agent_run_step where run_id = ${id} and seq > ${from}
+      order by seq
+      limit ${STEPS_KEPT}`
+    return { run: shaped(ctx, r, await connectorOf(tx, ctx)), steps }
+  })
+  if (!read) return c.json(missing, 404)
+  return c.json(read)
+})
+
+/**
+ * Stop — whoever may give the agent work on its thing (`can('agent.give')`,
+ * and may write there), which takes in its connector. A queued run is ended
+ * as stopped; a running one is marked, its runner hears it in the next
+ * hello and ends the process. Logged as `agent.run_stopped`, and the run
+ * says who. `agent_run_stop` asks again on the rows.
+ */
+runner.post('/runs/:id/stop', async (c) => {
+  const ctx = c.get('ctx')
+  const id = c.req.param('id')
+  if (!z.uuid().safeParse(id).success) return c.json(missing, 404)
+  const done = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
+    const [r] = await runRows(tx, { run: id }, null, 1)
+    if (!r) return 'missing' as const
+    if (!mayStop(ctx, r, await connectorOf(tx, ctx))) return 'forbidden' as const
+    if (r.state !== 'queued' && r.state !== 'running') return 'finished' as const
+    if (r.stop_asked) return { state: r.state }
+    const [s] = await tx<{ state: string; changed: boolean }[]>`select * from agent_run_stop(${id})`
+    if (!s) return 'forbidden' as const
+    if (s.changed) {
+      await record(tx, ctx, 'agent.run_stopped', {
+        projectId: r.project_id,
+        objectType: r.object_type,
+        objectId: r.object_id,
+        meta: { run_id: id, agent_id: r.agent_id, name: r.agent_name, was: r.state },
+        feedOnly: true,
+      })
+      await told(tx, r)
+    }
+    return { state: s.state }
+  })
+  if (done === 'missing') return c.json(missing, 404)
+  if (done === 'forbidden') return c.json(forbidden, 403)
+  if (done === 'finished') return c.json({ error: { code: 'conflict', message: 'This run has finished.' } }, 409)
+  return c.json({ ok: true, state: done.state })
+})
+
+/** On air within 90 seconds of its last hello. */
+export const ON_AIR_SECONDS = 90

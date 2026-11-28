@@ -1051,6 +1051,106 @@ export const SpendOnTask = z.object({
   updated_at: z.string().optional(),
 })
 
+/* ------------------------------------------------------------ the runner */
+
+/** What a run did, one line of it. A title of at
+    most 200 characters, a detail of at most 4 096. */
+export const RunStep = z.object({
+  seq: z.number().int(),
+  kind: z.enum(['thought', 'tool', 'text', 'error']),
+  title: z.string(),
+  detail: z.string().nullable().optional(),
+  at: z.string(),
+})
+
+/**
+ * A run — a wake of an agent reached by runner, taken by its runner and run
+ * on its connector's machine. A service record of
+ * the task, room, announcement or document it is about; read as that thing.
+ */
+export const RunRow = z.object({
+  id: Uuid,
+  agent_id: Uuid,
+  agent_name: z.string(),
+  agent_avatar_url: z.string().nullable().optional(),
+  object_type: z.enum(['task', 'conversation', 'post', 'file']),
+  object_id: Uuid,
+  project_id: Uuid.nullable(),
+  /**` for a task. */
+  handle: z.string().nullable().optional(),
+  title: z.string().nullable().optional(),
+  reason: z.enum(['assigned', 'mentioned', 'answered']),
+  by_name: z.string().nullable().optional(),
+  state: z.enum(['queued', 'running', 'done', 'failed', 'stopped']),
+  queued_at: z.string(),
+  started_at: z.string().nullable().optional(),
+  finished_at: z.string().nullable().optional(),
+  machine: z.string().nullable().optional(),
+  /** `claude` or `codex`. */
+  cli: z.string().nullable().optional(),
+  cli_version: z.string().nullable().optional(),
+  model: z.string().nullable().optional(),
+  tokens: z
+    .object({ input: z.number(), output: z.number(), cache_read: z.number().optional(), cache_write: z.number().optional() })
+    .nullable()
+    .optional(),
+  cost_usd: z.number().nullable().optional(),
+  /** Why it failed: `runner_lost`, `reach_changed`, `disconnected`, or what the runner said. */
+  error_code: z.string().nullable().optional(),
+  /** Who pressed Stop, once somebody did. */
+  stopped_by_name: z.string().nullable().optional(),
+  /** Stop was pressed and the runner has not finished it yet. */
+  stop_asked: z.boolean().optional(),
+  /** The step it is on, or ended on. */
+  step: RunStep.nullable().optional(),
+  steps_count: Count.optional(),
+  /** Whether the reader may stop it: `agent.give` on its thing, while it is queued or running. */
+  can_stop: z.boolean().optional(),
+})
+/** `GET /api/tasks/:id/runs`, `GET /api/agents/:id/runs` — newest first, by cursor. */
+export const RunList = z.object({ runs: z.array(RunRow), next_cursor: z.string().nullable().optional() })
+/** `GET /api/runs/:id` — the run and its steps in order (after `?after=` when given). */
+export const RunDetail = z.object({ run: RunRow, steps: z.array(RunStep) })
+/** `POST /api/runs/:id/stop` — the run's state after: `stopped` for one that was queued, `running` until its runner hears. */
+export const RunStopped = z.object({ ok: z.literal(true), state: RunRow.shape.state })
+
+/** A CLI the runner found on its machine, as its hello said. `path` and `others` to whoever manages the agent. */
+export const RunnerCli = z.object({
+  name: z.string(),
+  version: z.string().nullable().optional(),
+  path: z.string().optional(),
+  outdated: z.boolean(),
+  others: z.array(z.string()).optional(),
+})
+/** An agent's runner, as its last hello said — on air within 90 seconds of it. */
+export const RunnerPresence = z.object({
+  on_air: z.boolean(),
+  machine: z.string(),
+  version: z.string(),
+  last_seen: z.string(),
+  clis: z.array(RunnerCli),
+})
+/** `POST /api/runner/hello` — the runs somebody asked to stop. */
+export const RunnerHelloAnswer = z.object({ stop: z.array(Uuid) })
+/** A run as the runner takes it — `POST /api/runner/claim`. */
+export const RunnerRun = z.object({
+  id: Uuid,
+  reason: z.enum(['assigned', 'mentioned', 'answered']),
+  object_type: z.enum(['task', 'conversation', 'post', 'file']),
+  object_id: Uuid,
+  handle: z.string().nullable(),
+  title: z.string(),
+  by_name: z.string(),
+  /** Where it opens, whole: `https://usetuff.com/acme/site/tasks/41`. */
+  link: z.string(),
+  path: z.string(),
+  /** The last finished run's session on the same thing, to continue it. */
+  session_id: z.string().nullable(),
+})
+export const RunnerClaimed = z.object({ run: RunnerRun })
+/** `POST /api/runner/runs/:id/steps` — and whether somebody asked to stop it. */
+export const RunnerStepsAnswer = z.object({ ok: z.literal(true), stop: z.boolean() })
+
 /** `GET /api/tasks/:id`: the task, its parts, its hours and what was said on it. */
 export const TaskRead = z.object({
   task: TaskInDetail,
@@ -1060,6 +1160,8 @@ export const TaskRead = z.object({
   spend: z.array(SpendOnTask).optional(),
   /** The agents saying they are at it now. */
   working: z.array(AgentStatus).optional(),
+  /** Its latest runs, newest first, up to five. */
+  runs: z.array(RunRow).optional(),
   comments: z.array(CommentOnObject).optional(),
   /** Where the comments this answer did not carry start: the newest 200, and no more than 4 MB of them, are here; `GET …/comments?before=` with this answers the ones before. Null when all are here. */
   comments_earlier: z.string().nullable().optional(),
@@ -1894,7 +1996,7 @@ export const FileImported = z.object({ id: Uuid, name: z.string(), content_type:
 
 /**
  * An agent in the workspace — `GET /api/agents`, the agents spec and
- * `agent-page.md`: how it is reached (`mcp` or `webhook`), who connected it,
+ * `agent-page.md`: how it is reached (`mcp`, `webhook` or `runner`), who connected it,
  * where it works, where the reader could put it, its last visit, and whether
  * the reader manages it (`can_manage`, `agent.manage`: whoever connected it)
  * and may take it away (`can_disconnect`, `agent.remove`: the owner too).
@@ -1942,6 +2044,9 @@ export const AgentRow = z.object({
       tokens revoked, its webhook off, until its connector gives it a new
       token. */
   stopped: z.boolean().optional(),
+  /** Reached by runner: what its runner said in its last hello, or null
+      when it never said one. */
+  runner: RunnerPresence.nullable().optional(),
 })
 export const AgentList = z.object({ agents: z.array(AgentRow) })
 /** A new token for an agent, the old one ended — `POST /api/agents/:id/token`. Said once. */

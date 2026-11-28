@@ -374,7 +374,9 @@ test('every action is reachable by somebody', () => {
         can(action, base(role, { instanceOwner: true })) ||
         /* `workspace.domain` only where a plan is said at all. */
         can(action, base(role, { plan: 'company' })) ||
-        can(action, base(role, { agent: true, viaMcp: true, plan: 'team' })),
+        can(action, base(role, { agent: true, viaMcp: true, plan: 'team' })) ||
+        /* `agent.run` by an agent reached by runner alone. */
+        can(action, base(role, { agent: true, viaMcp: true, plan: 'team', runner: true })),
     )
     assert.ok(anyone, `${action} is granted to no role at all`)
   }
@@ -674,6 +676,17 @@ test('only an agent asks with choices, and only a person answers', () => {
   }
   assert.equal(can('question.ask', base('member', { agent: true, viaMcp: true, plan: 'team', inProject: false })), false)
   assert.equal(can('question.answer', base('member', { inProject: false })), false)
+})
+
+/* Only an agent reached by runner, through its own token, works as one. */
+test('only an agent reached by runner works as a runner', () => {
+  for (const role of Role.options) {
+    assert.equal(can('agent.run', base(role)), false, `${role} in person`)
+    assert.equal(can('agent.run', base(role, { runner: true })), false, `${role} in person, saying runner`)
+    assert.equal(can('agent.run', base(role, { viaMcp: true, plan: 'team', runner: true })), false, `${role}'s own token`)
+    assert.equal(can('agent.run', base(role, { agent: true, viaMcp: true, plan: 'team' })), false, `${role} agent by another way`)
+    assert.equal(can('agent.run', base(role, { agent: true, viaMcp: true, plan: 'team', runner: true })), true, `${role} runner agent`)
+  }
 })
 
 /* Only an agent says what it is doing. */

@@ -4,6 +4,7 @@ import { address } from './address.js'
 import { waysIn } from './waysIn.js'
 import { agents } from './agents.js'
 import { agentWork } from './agentWork.js'
+import { runner } from './runner.js'
 import { password } from './password.js'
 import { ownership } from './ownership.js'
 import { Hono, type Context } from 'hono'
@@ -1287,6 +1288,8 @@ app.route('/api', waysIn)
 app.route('/api', agents)
 /* What an agent did this week. */
 app.route('/api', agentWork)
+/* The runner, and the runs it reads and stops. */
+app.route('/api', runner)
 app.route('/api', password)
 app.route('/api', ownership)
 app.route('/api', oauthApi)

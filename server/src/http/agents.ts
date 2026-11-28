@@ -17,6 +17,7 @@ import { spendOn } from './limits.js'
 import { publish } from '../realtime.js'
 import { cleanDoing, inRoom, liveStatuses, sayDoing, statusByAgent, stopDoing } from '../doing.js'
 import { mayGive, type WorkFrom } from '../intake.js'
+import { ON_AIR_SECONDS } from './runner.js'
 
 type Vars = { ctx: AuthContext }
 
@@ -72,6 +73,11 @@ agents.get('/agents', async (c) => {
           webhook_stopped: boolean | null
           connections: { id: string; client: string; created_at: string; linked_by_name: string }[]
           stopped: boolean
+          runner_machine: string | null
+          runner_version: string | null
+          runner_clis: { name: string; version: string | null; path: string; outdated: boolean; others?: string[] }[] | null
+          runner_seen: string | null
+          runner_on_air: boolean | null
         }[]
       >`
       select g.actor_id, a.name, a.avatar_key, g.reach, g.takes_work_from, g.created_by, b.name as created_by_name, g.created_at,
@@ -108,13 +114,19 @@ agents.get('/agents', async (c) => {
                 none to anybody else (agent_oauth_connections). */
              (select coalesce(json_agg(json_build_object('id', o.id, 'client', o.client, 'created_at', o.created_at,
                                                          'linked_by_name', o.linked_by_name)), '[]')
-              from agent_oauth_connections(g.actor_id) o) as connections
+              from agent_oauth_connections(g.actor_id) o) as connections,
+             /* What its runner said in its last hello.
+                On air within ninety seconds of it. */
+             p.machine as runner_machine, p.version as runner_version, p.clis as runner_clis,
+             to_char(p.hello_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as runner_seen,
+             p.hello_at > now() - make_interval(secs => ${ON_AIR_SECONDS}) as runner_on_air
       from agent g
       join actor a on a.id = g.actor_id
       join actor b on b.id = g.created_by
       left join agents_last_here() h on h.actor_id = g.actor_id
       left join lateral (select * from agent_webhook_said(g.actor_id)) k
         on g.reach = 'webhook'
+      left join agent_runner p on p.agent_id = g.actor_id and g.reach = 'runner'
       where g.workspace_id = ${ctx.workspaceId} and g.deleted_at is null
       order by a.name`,
       statusByAgent(tx),
@@ -126,9 +138,42 @@ agents.get('/agents', async (c) => {
          (`agent.manage`); taking it away is the owner's too (`agent.remove`). */
       const manage = allow(ctx, 'agent.manage', { connectedIt: r.created_by === ctx.actorId })
       const remove = allow(ctx, 'agent.remove', { connectedIt: r.created_by === ctx.actorId })
-      const { authorization_set, webhook_shape, webhook_url, webhook_stopped, connections, ...rest } = r
+      const {
+        authorization_set,
+        webhook_shape,
+        webhook_url,
+        webhook_stopped,
+        connections,
+        runner_machine,
+        runner_version,
+        runner_clis,
+        runner_seen,
+        runner_on_air,
+        ...rest
+      } = r
       return {
         ...faced(rest),
+        /* Reached by runner: what its last hello said, or null before one.
+           Where its CLIs live on the machine, to whoever manages it. */
+        ...(r.reach === 'runner'
+          ? {
+              runner:
+                runner_machine !== null && runner_version !== null && runner_seen !== null
+                  ? {
+                      on_air: runner_on_air === true,
+                      machine: runner_machine,
+                      version: runner_version,
+                      last_seen: runner_seen,
+                      clis: (runner_clis ?? []).map((x) => ({
+                        name: x.name,
+                        version: x.version ?? null,
+                        outdated: x.outdated === true,
+                        ...(manage ? { path: x.path, others: x.others ?? [] } : {}),
+                      })),
+                    }
+                  : null,
+            }
+          : {}),
         ...(manage && authorization_set !== null ? { authorization_set } : {}),
         ...(manage && webhook_shape !== null ? { webhook_shape } : {}),
         /* Where it is sent, so its page can change it — migration 268. */
@@ -176,6 +221,13 @@ const Connect = z.discriminatedUnion('reach', [
     name: z.string().trim().min(1).max(60),
     project_ids: z.array(z.uuid()).min(1).max(50),
     reach: z.literal('mcp'),
+  }),
+  /* By a runner on its connector's machine, with its token.
+     Nothing to give but the projects either. */
+  z.object({
+    name: z.string().trim().min(1).max(60),
+    project_ids: z.array(z.uuid()).min(1).max(50),
+    reach: z.literal('runner'),
   }),
 ])
 
@@ -327,6 +379,7 @@ const WorkFromSaid = z.enum(['connector', 'project'])
 /** How a reach change is asked: MCP, or a webhook at an address in a shape. */
 const Reach = z.discriminatedUnion('reach', [
   z.object({ reach: z.literal('mcp') }),
+  z.object({ reach: z.literal('runner') }),
   z.object({
     reach: z.literal('webhook'),
     url: z.url().max(2000),

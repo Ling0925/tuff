@@ -1,0 +1,434 @@
+import { test, after } from 'node:test'
+import assert from 'node:assert/strict'
+import postgres from 'postgres'
+import { app } from '../src/http/routes.js'
+import { RUNNER } from '../src/http/runner.js'
+import { closeRealtime } from '../src/realtime.js'
+import { issueApiToken, startSession } from '../src/auth/flows.js'
+import { addPerson, asWorker, bearerFor, closeDb, makeOwner, makeProject } from './helpers.js'
+
+/*
+ * The runner.
+ *
+ * Yuri connects an agent reached by runner. A wake that would have been a
+ * webhook delivery is a run queued for it; its runner, with the agent's own
+ * token and nothing else, says hello, takes the run, says its steps and how
+ * it ended. Whoever can see the task reads its runs; whoever may give the
+ * agent work stops one. Every refusal below is a door somebody could try.
+ */
+
+/* A claim waits a tenth of a second here, not twenty-five. */
+RUNNER.wait = 100
+RUNNER.poll = 30
+
+const owner = postgres(process.env.DATABASE_URL!, { max: 1, onnotice: () => {} })
+after(async () => {
+  await owner.end()
+  await closeRealtime()
+  await closeDb()
+})
+
+async function send(method: string, path: string, token: string, body?: unknown) {
+  const r = await app.request(path, {
+    method,
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  })
+  return { status: r.status, body: (await r.json().catch(() => ({}))) as Record<string, unknown> }
+}
+const HOOK = 'https://93.184.215.14/tuff'
+const naming = (id: string) => ({
+  type: 'doc',
+  content: [
+    {
+      type: 'paragraph',
+      content: [
+        { type: 'mention', attrs: { id, label: 'Runner' } },
+        { type: 'text', text: ' look' },
+      ],
+    },
+  ],
+})
+const HELLO = {
+  machine: 'MacBook-Pro',
+  version: '0.1.0',
+  clis: [{ name: 'claude', version: '2.1.332', path: '/Users/yuri/.local/bin/claude', outdated: false, others: ['/usr/local/bin/claude'] }],
+  running: [],
+}
+const CLAIM = { machine: 'MacBook-Pro', cli: 'claude', cli_version: '2.1.332' }
+type Run = { id: string; state: string; reason: string; can_stop?: boolean; stop_asked?: boolean; error_code?: string | null }
+const runsOf = (agent: string) =>
+  owner<{ id: string; state: string; reason: string; object_id: string; chain: number | null; error_code: string | null }[]>`
+    select id, state, reason, object_id, chain, error_code from agent_run where agent_id = ${agent} order by queued_at, id`
+
+async function setUp() {
+  const boss = await makeOwner()
+  const project = await makeProject(boss.ctx, boss.workspaceId, 'Site')
+  const rights = ['task.create', 'channel.create', 'edit.any']
+  const yuri = await addPerson(boss.ctx, boss.workspaceId, 'member', [project], rights)
+  const bob = await addPerson(boss.ctx, boss.workspaceId, 'member', [project], rights)
+  const stranger = await addPerson(boss.ctx, boss.workspaceId, 'member', [], rights)
+  await owner`update actor set name = 'Yuri' where id = ${yuri.actorId}`
+  assert.equal((await send('PATCH', `/api/people/${yuri.actorId}`, boss.token, { may_connect_agents: true })).status, 200)
+  const yuriT = (await startSession(yuri.actorId, boss.workspaceId, {}, null)).access_token
+  const bobT = await bearerFor(bob.actorId, boss.workspaceId)
+  const strangerT = await bearerFor(stranger.actorId, boss.workspaceId)
+  const made = await send('POST', '/api/agents', yuriT, { name: 'Runner', project_ids: [project], reach: 'runner' })
+  assert.equal(made.status, 201, JSON.stringify(made.body))
+  const agent = { id: made.body.agent_id as string, token: made.body.token as string }
+  return { boss, project, yuri, yuriT, bob, bobT, stranger, strangerT, agent }
+}
+const task = async (token: string, project: string, title: string, assignee_ids: string[] = []) => {
+  const r = await send('POST', `/api/projects/${project}/tasks`, token, { title, assignee_ids })
+  assert.equal(r.status, 201, JSON.stringify(r.body))
+  return r.body.id as string
+}
+
+test('a wake of a runner agent is a run, not a delivery; its runner says hello, takes it, says its steps and finishes it', async () => {
+  const { project, yuriT, bobT, agent } = await setUp()
+
+  // Reached by runner, and never heard from yet.
+  let listed = (await send('GET', '/api/agents', yuriT)).body.agents as { actor_id: string; reach: string; runner?: unknown }[]
+  assert.equal(listed.find((a) => a.actor_id === agent.id)!.reach, 'runner')
+  assert.equal(listed.find((a) => a.actor_id === agent.id)!.runner, null)
+
+  // Hello: on air, with the CLI it found; where it lives only to whoever manages the agent.
+  const hi = await send('POST', '/api/runner/hello', agent.token, HELLO)
+  assert.equal(hi.status, 200, JSON.stringify(hi.body))
+  assert.deepEqual(hi.body.stop, [])
+  listed = (await send('GET', '/api/agents', yuriT)).body.agents as typeof listed
+  const seen = listed.find((a) => a.actor_id === agent.id)!.runner as {
+    on_air: boolean
+    machine: string
+    clis: { name: string; path?: string }[]
+  }
+  assert.equal(seen.on_air, true)
+  assert.equal(seen.machine, 'MacBook-Pro')
+  assert.equal(seen.clis[0]!.path, '/Users/yuri/.local/bin/claude')
+  const toBob = ((await send('GET', '/api/agents', bobT)).body.agents as typeof listed).find((a) => a.actor_id === agent.id)!.runner as {
+    clis: { path?: string }[]
+  }
+  assert.equal(toBob.clis[0]!.path, undefined)
+
+  // Nothing queued: the long poll answers 204 when its wait is up.
+  assert.equal((await send('POST', '/api/runner/claim', agent.token, CLAIM)).status, 204)
+
+  // Given a task by its connector: a run, and no webhook delivery.
+  const t = await task(yuriT, project, 'Fix the build', [agent.id])
+  const [queued] = await runsOf(agent.id)
+  assert.equal(queued!.state, 'queued')
+  assert.equal(queued!.reason, 'assigned')
+  assert.equal(queued!.chain, 0)
+  const [d] = await owner<{ n: number }[]>`
+    select count(*)::int as n from webhook_delivery d join webhook w on w.id = d.webhook_id where w.agent_id = ${agent.id}`
+  assert.equal(d!.n, 0)
+
+  const claimed = await send('POST', '/api/runner/claim', agent.token, CLAIM)
+  assert.equal(claimed.status, 200, JSON.stringify(claimed.body))
+  const run = claimed.body.run as Record<string, unknown>
+  assert.equal(run.id, queued!.id)
+  assert.equal(run.reason, 'assigned')
+  assert.equal(run.object_type, 'task')
+  assert.equal(run.object_id, t)
+  assert.match(String(run.handle), /^[A-Z0-9]+-\d+$/)
+  assert.equal(run.title, 'Fix the build')
+  assert.equal(run.by_name, 'Yuri')
+  assert.match(String(run.link), /^https?:\/\/[^/]+\/.+\/tasks\/\d+$/)
+  assert.ok(String(run.link).endsWith(String(run.path)))
+  assert.equal(run.session_id, null)
+  const [taken] = await owner<{ state: string; machine: string; cli: string; cli_version: string }[]>`
+    select state, machine, cli, cli_version from agent_run where id = ${queued!.id}`
+  assert.deepEqual({ ...taken }, { state: 'running', machine: 'MacBook-Pro', cli: 'claude', cli_version: '2.1.332' })
+
+  // Steps: in order, a seq said again ignored, a title cut to 200 and a detail to 4 096.
+  const long = 'x'.repeat(300)
+  const said = await send('POST', `/api/runner/runs/${queued!.id}/steps`, agent.token, {
+    steps: [
+      { seq: 0, kind: 'thought', title: 'Reading the task' },
+      { seq: 1, kind: 'tool', title: long, detail: 'y'.repeat(5000) },
+    ],
+  })
+  assert.equal(said.status, 200, JSON.stringify(said.body))
+  assert.deepEqual(said.body, { ok: true, stop: false })
+  await send('POST', `/api/runner/runs/${queued!.id}/steps`, agent.token, {
+    steps: [
+      { seq: 1, kind: 'text', title: 'again' },
+      { seq: 2, kind: 'text', title: 'Done' },
+    ],
+  })
+  const read = await send('GET', `/api/runs/${queued!.id}`, yuriT)
+  assert.equal(read.status, 200, JSON.stringify(read.body))
+  const steps = read.body.steps as { seq: number; kind: string; title: string; detail: string | null }[]
+  assert.deepEqual(
+    steps.map((s) => [s.seq, s.kind]),
+    [
+      [0, 'thought'],
+      [1, 'tool'],
+      [2, 'text'],
+    ],
+  )
+  assert.equal(steps[1]!.title.length, 200)
+  assert.equal(steps[1]!.detail!.length, 4096)
+  assert.equal((await send('GET', `/api/runs/${queued!.id}?after=1`, yuriT)).body.steps instanceof Array, true)
+  assert.equal(((await send('GET', `/api/runs/${queued!.id}?after=1`, yuriT)).body.steps as unknown[]).length, 1)
+
+  // Finished once, with its spend on the task as one line keyed by its session.
+  const fin = {
+    outcome: 'done',
+    session_id: '0b7f0b5e-2a4c-4d1e-9a51-7a1c2d3e4f50',
+    model: 'claude-opus-5-5',
+    tokens: { input: 1000, output: 200, cache_read: 5000 },
+    cost_usd: 0.12,
+  }
+  assert.equal((await send('POST', `/api/runner/runs/${queued!.id}/finish`, agent.token, fin)).status, 200)
+  assert.equal((await send('POST', `/api/runner/runs/${queued!.id}/finish`, agent.token, fin)).status, 409)
+  assert.equal(
+    (await send('POST', `/api/runner/runs/${queued!.id}/steps`, agent.token, { steps: [{ seq: 3, kind: 'text', title: 'late' }] })).status,
+    409,
+  )
+  const spend = await owner<{ client: string; tokens: string; session: string; actor_id: string }[]>`
+    select client, tokens::text, session, actor_id from task_spend where task_id = ${t} and deleted_at is null`
+  assert.deepEqual(
+    spend.map((s) => ({ ...s })),
+    [{ client: 'Claude Code', tokens: '6200', session: fin.session_id, actor_id: agent.id }],
+  )
+
+  // The task's read carries it, and its runs list it.
+  const opened = await send('GET', `/api/tasks/${t}`, yuriT)
+  const runs = opened.body.runs as (Run & { tokens: { input: number }; steps_count: number; step: { title: string } })[]
+  assert.equal(runs.length, 1)
+  assert.equal(runs[0]!.state, 'done')
+  assert.equal(runs[0]!.tokens.input, 1000)
+  assert.equal(runs[0]!.steps_count, 3)
+  assert.equal(runs[0]!.step.title, 'Done')
+  assert.equal(((await send('GET', `/api/tasks/${t}/runs`, yuriT)).body.runs as Run[]).length, 1)
+  assert.equal(((await send('GET', `/api/agents/${agent.id}/runs`, yuriT)).body.runs as Run[]).length, 1)
+
+  // The next comment continues the same session.
+  assert.equal((await send('POST', `/api/tasks/${t}/comments`, yuriT, { body: naming(agent.id) })).status, 201)
+  const next = await send('POST', '/api/runner/claim', agent.token, CLAIM)
+  assert.equal((next.body.run as Record<string, unknown>).session_id, fin.session_id)
+  assert.equal((next.body.run as Record<string, unknown>).reason, 'mentioned')
+})
+
+test('a second wake folds into the queued run; one while it runs waits behind it', async () => {
+  const { project, yuriT, agent } = await setUp()
+  const t = await task(yuriT, project, 'Deploy', [agent.id])
+  await send('POST', `/api/tasks/${t}/comments`, yuriT, { body: naming(agent.id) })
+  await send('POST', `/api/tasks/${t}/comments`, yuriT, { body: naming(agent.id) })
+  assert.equal((await runsOf(agent.id)).length, 1, 'folded into the one queued')
+
+  const first = (await send('POST', '/api/runner/claim', agent.token, CLAIM)).body.run as { id: string }
+  await send('POST', `/api/tasks/${t}/comments`, yuriT, { body: naming(agent.id) })
+  await send('POST', `/api/tasks/${t}/comments`, yuriT, { body: naming(agent.id) })
+  assert.deepEqual(
+    (await runsOf(agent.id)).map((r) => r.state),
+    ['running', 'queued'],
+  )
+  // Behind the running one: not taken until it ends.
+  assert.equal((await send('POST', '/api/runner/claim', agent.token, CLAIM)).status, 204)
+  // Another task's run is taken meanwhile.
+  const other = await task(yuriT, project, 'Other', [agent.id])
+  const meanwhile = (await send('POST', '/api/runner/claim', agent.token, CLAIM)).body.run as { object_id: string }
+  assert.equal(meanwhile.object_id, other)
+  await send('POST', `/api/runner/runs/${first.id}/finish`, agent.token, { outcome: 'done', session_id: 'sess-1' })
+  const behind = (await send('POST', '/api/runner/claim', agent.token, CLAIM)).body.run as { object_id: string; session_id: string }
+  assert.equal(behind.object_id, t)
+  assert.equal(behind.session_id, 'sess-1')
+})
+
+test('two claims racing for one run: one takes it, the other is told there is nothing', async () => {
+  const { project, yuriT, agent } = await setUp()
+  await task(yuriT, project, 'Race', [agent.id])
+  const [a, b] = await Promise.all([
+    send('POST', '/api/runner/claim', agent.token, { ...CLAIM, machine: 'one' }),
+    send('POST', '/api/runner/claim', agent.token, { ...CLAIM, machine: 'two' }),
+  ])
+  assert.deepEqual([a.status, b.status].sort(), [200, 204])
+  const [r] = await runsOf(agent.id)
+  assert.equal(r!.state, 'running')
+  const [m] = await owner<{ machine: string }[]>`select machine from agent_run where id = ${r!.id}`
+  assert.equal(m!.machine, a.status === 200 ? 'one' : 'two')
+})
+
+test('every runner endpoint refuses a person, a person’s token, a session and an agent reached another way', async () => {
+  const { boss, project, yuri, yuriT, bobT, agent } = await setUp()
+  const t = await task(yuriT, project, 'Guarded', [agent.id])
+  const run = ((await send('POST', '/api/runner/claim', agent.token, CLAIM)).body.run as { id: string }).id
+  const personsToken = await issueApiToken(yuri.actorId, boss.workspaceId, 'cli', [], 30, null)
+  const hook = await send('POST', '/api/agents', yuriT, { name: 'Hook', project_ids: [project], reach: 'webhook', url: HOOK })
+  const mcp = await send('POST', '/api/agents', yuriT, { name: 'Mcp', project_ids: [project], reach: 'mcp' })
+  const doors: [string, string, unknown][] = [
+    ['POST', '/api/runner/hello', HELLO],
+    ['POST', '/api/runner/claim', CLAIM],
+    ['POST', `/api/runner/runs/${run}/steps`, { steps: [{ seq: 9, kind: 'text', title: 'forged' }] }],
+    ['POST', `/api/runner/runs/${run}/finish`, { outcome: 'done' }],
+  ]
+  for (const [who, token] of [
+    ['its connector’s session', yuriT],
+    ['another person’s session', bobT],
+    ['the owner’s session', boss.token],
+    ['its connector’s own token', personsToken],
+    ['an agent reached by webhook', hook.body.token as string],
+    ['an agent reached through MCP', mcp.body.token as string],
+  ] as const) {
+    for (const [method, path, body] of doors) {
+      const r = await send(method, path, token, body)
+      assert.equal(r.status, 403, `${who} on ${path}: ${r.status} ${JSON.stringify(r.body)}`)
+    }
+  }
+  // Nothing they sent arrived.
+  const [s] = await owner<{ n: number }[]>`select count(*)::int as n from agent_run_step where run_id = ${run}`
+  assert.equal(s!.n, 0)
+  assert.equal((await runsOf(agent.id))[0]!.state, 'running')
+  assert.equal(t.length > 0, true)
+
+  // Another runner agent's token, forging this agent's run: not there.
+  const other = await send('POST', '/api/agents', yuriT, { name: 'Other runner', project_ids: [project], reach: 'runner' })
+  const otherT = other.body.token as string
+  assert.equal((await send('POST', `/api/runner/runs/${run}/steps`, otherT, doors[2]![2])).status, 404)
+  assert.equal((await send('POST', `/api/runner/runs/${run}/finish`, otherT, doors[3]![2])).status, 404)
+  // Nor does its claim take this agent's runs.
+  await task(yuriT, project, 'For the first', [agent.id])
+  assert.equal((await send('POST', '/api/runner/claim', otherT, CLAIM)).status, 204)
+  assert.equal((await runsOf(agent.id)).filter((r) => r.state === 'queued').length, 1)
+  // A run id that is no run at all.
+  assert.equal((await send('POST', '/api/runner/runs/not-a-run/finish', agent.token, { outcome: 'done' })).status, 404)
+  assert.equal((await runsOf(agent.id))[0]!.state, 'running')
+})
+
+test('Stop: refused to somebody who may not give the agent work, the run untouched; its connector stops a queued run and a running one', async () => {
+  const { project, yuriT, bobT, agent } = await setUp()
+  const t = await task(yuriT, project, 'Stoppable', [agent.id])
+  const [queued] = await runsOf(agent.id)
+
+  // Bob is on the project and sees the run; the agent takes work only from Yuri.
+  const seen = (await send('GET', `/api/tasks/${t}/runs`, bobT)).body.runs as Run[]
+  assert.equal(seen[0]!.can_stop, false)
+  const refused = await send('POST', `/api/runs/${queued!.id}/stop`, bobT)
+  assert.equal(refused.status, 403, JSON.stringify(refused.body))
+  const [still] = await owner<{ state: string; stopped_by: string | null; stop_asked_at: Date | null }[]>`
+    select state, stopped_by, stop_asked_at from agent_run where id = ${queued!.id}`
+  assert.deepEqual({ ...still }, { state: 'queued', stopped_by: null, stop_asked_at: null })
+  // Nor through the database's own door.
+  const yuriRow = (await runsOf(agent.id))[0]!
+  assert.equal(yuriRow.state, 'queued')
+
+  // Yuri stops it while queued: ended, said who, and the feed says it.
+  assert.equal(((await send('GET', `/api/tasks/${t}/runs`, yuriT)).body.runs as Run[])[0]!.can_stop, true)
+  const stopped = await send('POST', `/api/runs/${queued!.id}/stop`, yuriT)
+  assert.deepEqual(stopped.body, { ok: true, state: 'stopped' })
+  const [line] = await owner<{ action: string }[]>`
+    select action from activity_event where object_id = ${t} and action = 'agent.run_stopped'`
+  assert.equal(line!.action, 'agent.run_stopped')
+  assert.equal((await send('POST', '/api/runner/claim', agent.token, CLAIM)).status, 204, 'nothing left to take')
+  assert.equal((await send('POST', `/api/runs/${queued!.id}/stop`, yuriT)).status, 409)
+
+  // A running one: marked, heard in the hello and in the next steps, finished as stopped by the runner.
+  await send('POST', `/api/tasks/${t}/comments`, yuriT, { body: naming(agent.id) })
+  const run = ((await send('POST', '/api/runner/claim', agent.token, CLAIM)).body.run as { id: string }).id
+  assert.equal((await send('POST', `/api/runs/${run}/stop`, bobT)).status, 403)
+  assert.deepEqual((await send('POST', '/api/runner/hello', agent.token, { ...HELLO, running: [run] })).body.stop, [])
+  assert.deepEqual((await send('POST', `/api/runs/${run}/stop`, yuriT)).body, { ok: true, state: 'running' })
+  assert.deepEqual((await send('POST', '/api/runner/hello', agent.token, { ...HELLO, running: [run] })).body.stop, [run])
+  assert.deepEqual(
+    (await send('POST', `/api/runner/runs/${run}/steps`, agent.token, { steps: [{ seq: 0, kind: 'text', title: 'x' }] })).body,
+    { ok: true, stop: true },
+  )
+  assert.equal((await send('POST', `/api/runner/runs/${run}/finish`, agent.token, { outcome: 'stopped' })).status, 200)
+  const [ended] = await owner<{ state: string; stopped_by: string }[]>`select state, stopped_by from agent_run where id = ${run}`
+  assert.equal(ended!.state, 'stopped')
+})
+
+test('a reader not on the project reads no runs, no steps and stops nothing: 404', async () => {
+  const { project, yuriT, bobT, strangerT, agent } = await setUp()
+  const t = await task(yuriT, project, 'Private', [agent.id])
+  const [r] = await runsOf(agent.id)
+  for (const [method, path] of [
+    ['GET', `/api/tasks/${t}/runs`],
+    ['GET', `/api/runs/${r!.id}`],
+    ['POST', `/api/runs/${r!.id}/stop`],
+  ] as const) {
+    const got = await send(method, path, strangerT)
+    assert.equal(got.status, 404, `${path}: ${got.status}`)
+  }
+  // The agent's page lists nothing it cannot see.
+  const theirs = await send('GET', `/api/agents/${agent.id}/runs`, strangerT)
+  if (theirs.status === 200) assert.equal((theirs.body.runs as Run[]).length, 0)
+  else assert.equal(theirs.status, 403)
+  // Somebody on the project reads it.
+  assert.equal((await send('GET', `/api/runs/${r!.id}`, bobT)).status, 200)
+  assert.equal((await runsOf(agent.id))[0]!.state, 'queued')
+})
+
+test('no run is queued for a wake the gates refuse: Only me, and the chain at three', async () => {
+  const { project, yuriT, bobT, agent } = await setUp()
+  const t = await task(yuriT, project, 'Gate')
+  // Bob may not give it work: neither his assignment nor his mention reaches it.
+  assert.equal((await send('PATCH', `/api/tasks/${t}`, bobT, { assignee_ids: [agent.id] })).status, 403)
+  assert.equal((await send('POST', `/api/tasks/${t}/comments`, bobT, { body: naming(agent.id) })).status, 201)
+  assert.equal((await runsOf(agent.id)).length, 0)
+
+  // Two runner agents of the owner, waking each other on two tasks: the third hop is not queued.
+  const boss = await makeOwner()
+  const p = await makeProject(boss.ctx, boss.workspaceId, 'Loop')
+  const a = await send('POST', '/api/agents', boss.token, { name: 'A', project_ids: [p], reach: 'runner' })
+  const b = await send('POST', '/api/agents', boss.token, { name: 'B', project_ids: [p], reach: 'runner' })
+  const [aId, aT, bId, bT] = [a.body.agent_id as string, a.body.token as string, b.body.agent_id as string, b.body.token as string]
+  const x = await task(boss.token, p, 'X')
+  const y = await task(boss.token, p, 'Y')
+  for (let i = 0; i < 4; i++) {
+    assert.equal((await send('POST', `/api/tasks/${y}/comments`, aT, { body: naming(bId) })).status, 201)
+    assert.equal((await send('POST', `/api/tasks/${x}/comments`, bT, { body: naming(aId) })).status, 201)
+    // Each runner takes and finishes what it was given, so nothing is folded out of sight.
+    for (const tok of [aT, bT]) {
+      const got = await send('POST', '/api/runner/claim', tok, CLAIM)
+      if (got.status === 200) await send('POST', `/api/runner/runs/${(got.body.run as { id: string }).id}/finish`, tok, { outcome: 'done' })
+    }
+  }
+  assert.deepEqual(
+    (await runsOf(bId)).map((r) => r.chain),
+    [1],
+    'B woken once',
+  )
+  const toA = await runsOf(aId)
+  assert.ok(toA.length >= 1 && toA.every((r) => r.chain === 2), JSON.stringify(toA))
+})
+
+test('the worker closes a run whose runner went quiet, and clears steps after thirty days; a reach changed ends what was waiting', async () => {
+  const { project, yuriT, agent } = await setUp()
+  await send('POST', '/api/runner/hello', agent.token, HELLO)
+  const t = await task(yuriT, project, 'Lost', [agent.id])
+  const run = ((await send('POST', '/api/runner/claim', agent.token, CLAIM)).body.run as { id: string }).id
+  await send('POST', `/api/runner/runs/${run}/steps`, agent.token, { steps: [{ seq: 0, kind: 'text', title: 'working' }] })
+
+  // Heard from a minute ago: not lost.
+  await asWorker((tx) => tx`select * from agent_runs_lost()`)
+  assert.equal((await runsOf(agent.id))[0]!.state, 'running')
+  // Nothing for six minutes: lost.
+  await owner`update agent_runner set hello_at = now() - interval '6 minutes' where agent_id = ${agent.id}`
+  await owner`update agent_run set started_at = now() - interval '6 minutes' where id = ${run}`
+  await asWorker((tx) => tx`select * from agent_runs_lost()`)
+  const [lost] = await runsOf(agent.id)
+  assert.deepEqual([lost!.state, lost!.error_code], ['failed', 'runner_lost'])
+  // Its runner, still at it, is told to stop in the next hello.
+  assert.deepEqual((await send('POST', '/api/runner/hello', agent.token, { ...HELLO, running: [run] })).body.stop, [run])
+
+  // Steps older than thirty days go; the run stays.
+  await owner`update agent_run_step set at = now() - interval '31 days' where run_id = ${run}`
+  await asWorker((tx) => tx`select agent_run_steps_clear()`)
+  const [s] = await owner<{ n: number }[]>`select count(*)::int as n from agent_run_step where run_id = ${run}`
+  assert.equal(s!.n, 0)
+  assert.equal((await runsOf(agent.id)).length, 1)
+
+  // Turned to MCP: what was queued is ended, and its token is no runner's any more.
+  await send('POST', `/api/tasks/${t}/comments`, yuriT, { body: naming(agent.id) })
+  assert.equal((await runsOf(agent.id)).at(-1)!.state, 'queued')
+  assert.equal((await send('PUT', `/api/agents/${agent.id}/reach`, yuriT, { reach: 'mcp' })).status, 200)
+  const last = (await runsOf(agent.id)).at(-1)!
+  assert.deepEqual([last.state, last.error_code], ['failed', 'reach_changed'])
+  assert.equal((await send('POST', '/api/runner/hello', agent.token, HELLO)).status, 403)
+  // And back: a runner again.
+  assert.equal((await send('PUT', `/api/agents/${agent.id}/reach`, yuriT, { reach: 'runner' })).status, 200)
+  assert.equal((await send('POST', '/api/runner/hello', agent.token, HELLO)).status, 200)
+})

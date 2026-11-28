@@ -256,6 +256,13 @@ export const Action = z.enum([
    */
   'agent.work.read',
   /*
+   * Working as a runner — saying hello, taking a run, saying its steps and
+   * how it ended. An agent's own, through its own
+   * token, and only while it is reached by runner: a person, a person's
+   * token or session, and an agent reached any other way are refused.
+   */
+  'agent.run',
+  /*
    * Setting up a project's public feedback page.
    * Whoever runs the project, on a paid plan, and never through a token:
    * putting a page on the web is a person's press.
@@ -475,6 +482,8 @@ export type PermissionInput = {
    * person connected, or the agent itself.
    */
   itsConnectorsOwn?: boolean
+  /** Whether the agent asking is reached by runner — `agent.run`, */
+  runner?: boolean
   /** Whether the deployment trusts this person to run the product. */
   operator?: boolean
   /** Whether this person owns the server it runs on. */
@@ -745,6 +754,9 @@ export function can(action: Action, input: PermissionInput): boolean {
   if (input.tokenLimited && (input.outsideToken || NEVER_A_LIMITED_TOKEN.includes(action))) return false
 
   if (action === 'agent.use') return true
+  /* Only an agent, through its own token, reached by runner — never a
+     person in a session, never a person's token. */
+  if (action === 'agent.run') return input.agent === true && input.viaMcp === true && input.runner === true
   /* Only where a plan is said at all: the community edition never says
      one, and has no domains to set. An agent is never an owner. */
   if (action === 'workspace.domain') return role === 'owner' && input.plan !== undefined && input.agent !== true
