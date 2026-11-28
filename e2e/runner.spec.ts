@@ -138,12 +138,14 @@ test('the connect window offers a runner, and hands over the command with its to
   const made = page.getByTestId('agent-made')
   const token = (await made.getByTestId('agent-token').textContent())?.trim() ?? ''
   expect(token).toMatch(/^tok_/)
-  await expect(made.getByTestId('runner-command')).toHaveText(
-    `npx -y @usetuff/runner --server ${new URL(page.url()).origin} --token ${token}`,
-  )
+  /* The token in the environment, never on the command line, and the line that installs it. */
+  const origin = new URL(page.url()).origin
+  await expect(made.getByTestId('runner-command')).toHaveText(`TUFF_TOKEN=${token} npx -y @usetuff/runner --server ${origin}`)
+  await expect(made.getByTestId('runner-install')).toHaveText(`TUFF_TOKEN=${token} npx -y @usetuff/runner install --server ${origin}`)
   await made.getByRole('button', { name: 'Done' }).click()
   /* Its page: not connected yet, and the command with a place for the token. */
   const open = page.locator('[data-agent-open]')
   await expect(open.locator('[data-runner-status="never"]')).toBeVisible({ timeout: 15_000 })
-  await expect(open.getByTestId('runner-command')).toContainText('--token <token>')
+  await expect(open.getByTestId('runner-command')).toContainText('TUFF_TOKEN=<token> npx')
+  await expect(open.getByTestId('runner-command')).not.toContainText('--token')
 })

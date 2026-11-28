@@ -205,8 +205,8 @@ export const AGENTS = say({
     'Copiez le jeton maintenant : il ne sera plus affiché. Il figure déjà dans la commande ci-dessous.',
   ],
   runnerService: [
-    'To start it whenever you sign in to your computer, run it once more with install at the end.',
-    'Pour le lancer à chaque connexion à votre ordinateur, relancez-le une fois avec install à la fin.',
+    'Or, to start it whenever you sign in to your computer, run this once',
+    'Ou, pour le lancer à chaque connexion à votre ordinateur, lancez ceci une fois',
   ],
   runnerOnAir: [
     (machine: string, cli: string | null) => `Runner on air · ${machine}${cli ? ` · ${cli}` : ''}`,

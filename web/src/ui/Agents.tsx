@@ -1008,6 +1008,7 @@ export function useConnect({ projects, onClose, onMade }: ConnectProps): Framed 
           {!made.secret && !made.routine && !made.runner && <McpSteps token={made.token} />}
           {/* By a runner: the command that starts it, with its token. */}
           {made.runner && <CopyLine label={W.runnerCommand} text={runnerCommand(made.token)} testId="runner-command" />}
+          {made.runner && <CopyLine label={W.runnerService} text={runnerCommand(made.token, true)} testId="runner-install" />}
         </div>
       ),
     }

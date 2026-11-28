@@ -10,8 +10,15 @@ import { ago } from './taskDetail/runs.jsx'
  * it found and the command that updates one too old to run.
  */
 
-/** The runner's own command: this server, and the agent's token or a place for it. */
-export const runnerCommand = (token?: string) => `npx -y @usetuff/runner --server ${location.origin} --token ${token ?? '<token>'}`
+/**
+ * The runner's own command: this server, and the agent's token or a place
+ * for it — in `TUFF_TOKEN`, not `--token`, since every program on the
+ * computer can read a command line and the shell keeps it in its history.
+ * With `install`, the runner writes the token to a file only its owner can
+ * read and starts at every sign-in.
+ */
+export const runnerCommand = (token?: string, install = false) =>
+  `TUFF_TOKEN=${token ?? '<token>'} npx -y @usetuff/runner${install ? ' install' : ''} --server ${location.origin}`
 
 /** What a CLI is called on the screen. */
 const CLI_NAME: Record<string, string> = { claude: 'Claude Code', codex: 'Codex' }
@@ -99,7 +106,7 @@ export function RunnerSetup({ runner, token }: { runner: RunnerPresence | null |
     <div data-runner-setup className="flex flex-col gap-4">
       <RunnerStatus runner={runner} />
       <CopyLine label={token ? W.runnerCommand : W.runnerCommandLater} text={runnerCommand(token)} testId="runner-command" />
-      <p className="text-sm leading-5 text-ink-3">{W.runnerService}</p>
+      <CopyLine label={W.runnerService} text={runnerCommand(token, true)} testId="runner-install" />
     </div>
   )
 }
