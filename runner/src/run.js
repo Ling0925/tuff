@@ -5,18 +5,56 @@
  * after five seconds.
  */
 import { spawn } from 'node:child_process'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { createInterface } from 'node:readline'
-import { argv, flat, label, prompt, sessionId } from './fields.js'
+import { argv, flat, label, MCP_NAME, mcpUrl, prompt, sessionId, TOKEN_ENV } from './fields.js'
 import { reader } from './stream.js'
 
 export const minutes = (ms) => (ms < 60000 ? `${Math.max(1, Math.round(ms / 1000))} s` : `${Math.round(ms / 60000)} min`)
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
-/** What the CLI is started with: this environment, less the runner's own token. */
-function childEnv(env) {
-  const { TUFF_TOKEN, ...rest } = env
-  return rest
+/**
+ * What the CLI is started with: this environment, less the runner's own
+ * token and any agent token it inherited — plus, for Codex, the agent's
+ * token under the name its MCP config reads it from. It is set on the
+ * child alone; the runner's own environment is never changed.
+ */
+export function childEnv(env, cli, token) {
+  const { TUFF_TOKEN, [TOKEN_ENV]: inherited, ...rest } = env
+  return cli === 'codex' ? { ...rest, [TOKEN_ENV]: token } : rest
+}
+
+/* The folders holding a run's MCP config, while it runs. Each is removed
+   when its run ends; whatever a crash leaves is removed as the runner
+   exits, on any path that lets it. */
+const configs = new Set()
+process.on('exit', () => {
+  for (const dir of configs) rmSync(dir, { recursive: true, force: true })
+})
+
+/**
+ * Claude Code's MCP config for one run: the agent's Tuff, in a file only
+ * this user can read, in a folder of its own. The token is written into
+ * it: Claude Code documents `${VAR}` in `.mcp.json` and not in a file
+ * given with `--mcp-config`, and a token that failed to expand would be a
+ * run that cannot reach Tuff.
+ */
+export function writeMcpConfig(server, token) {
+  const dir = mkdtempSync(join(tmpdir(), 'tuff-runner-'))
+  configs.add(dir)
+  const file = join(dir, 'mcp.json')
+  const config = { mcpServers: { [MCP_NAME]: { type: 'http', url: mcpUrl(server), headers: { Authorization: `Bearer ${token}` } } } }
+  writeFileSync(file, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600, flag: 'wx' })
+  return {
+    file,
+    remove() {
+      rmSync(dir, { recursive: true, force: true })
+      configs.delete(dir)
+    },
+  }
 }
 
 /**
@@ -35,22 +73,35 @@ export function startRun({ run, settings, cli, call, log, timings, env = process
   let killTimer = null
   let stderrTail = ''
 
-  const args = argv(settings.cli, { prompt: prompt(run, settings.server), session: run.session_id, preset: settings.preset })
+  let mcp = null
+  let spawnError = null
+  try {
+    if (settings.cli === 'claude') mcp = writeMcpConfig(settings.server, settings.token)
+  } catch (e) {
+    spawnError = e
+  }
+  const args = argv(settings.cli, {
+    prompt: prompt(run, settings.server),
+    session: run.session_id,
+    preset: settings.preset,
+    mcpConfig: mcp?.file,
+    server: settings.server,
+  })
   const resuming = Boolean(sessionId(run.session_id))
   log(
     `Took ${name}${run.by_name ? ` (${run.reason ?? 'sent'} by ${flat(run.by_name, 40)})` : ''}${resuming ? ', continuing its session' : ''}`,
   )
 
   let child
-  let spawnError = null
   try {
-    child = spawn(cli.path, args, {
-      cwd: settings.dir,
-      env: childEnv(env),
-      stdio: ['ignore', 'pipe', 'pipe'],
-      detached: process.platform !== 'win32',
-      shell: false,
-    })
+    if (!spawnError)
+      child = spawn(cli.path, args, {
+        cwd: settings.dir,
+        env: childEnv(env, settings.cli, settings.token),
+        stdio: ['ignore', 'pipe', 'pipe'],
+        detached: process.platform !== 'win32',
+        shell: false,
+      })
   } catch (e) {
     spawnError = e
   }
@@ -130,6 +181,9 @@ export function startRun({ run, settings, cli, call, log, timings, env = process
       })
     }
     exited = true
+    /* The process is gone, and the file with the agent's token goes with
+       it — done, failed or stopped alike. */
+    mcp?.remove()
     clearTimeout(killTimer)
     clearInterval(ticker)
     if (flushing) await flushing

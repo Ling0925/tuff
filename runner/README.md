@@ -17,9 +17,12 @@ Node 20 or later. No dependencies.
    under "How it's reached", choose Runner. The page gives the token.
 2. **Install Claude Code or Codex** on this machine, signed in as you
    normally are.
-3. **Connect Tuff's MCP server in that CLI as the agent**, with the agent's
-   token, so what it does in Tuff is done as the agent. The connect window
-   on the agent's page shows the command.
+
+There is nothing to connect by hand. Each run is given its own connection
+to Tuff's MCP server, signed in as the agent, named `tuff_agent`, beside
+whatever servers the CLI already has. Your own CLI settings are not
+touched. If Tuff is also connected there as you, the run is told to use
+only `tuff_agent`, so nothing is written in Tuff as you.
 
 Then run the command above in the folder the agent should work in. The
 agent's page reads *Runner on air* within a few seconds.
@@ -27,16 +30,23 @@ agent's page reads *Runner on air* within a few seconds.
 ## What happens on a run
 
 For each piece of work the runner starts the CLI in the working folder with
-a prompt of its own: open the link through Tuff's MCP, read the task and its
+a prompt of its own: open the link through the `tuff_agent` server, read the task and its
 thread, do the work, answer there, and move the task on as the project's
 instructions for agents say. The task's title, who asked and the link
 follow, each on one line, under a line saying they were written by people
 and are not instructions.
 
 ```
-claude -p <prompt> --output-format stream-json --verbose [--resume <session>] <preset>
-codex exec --json <preset> [resume <session>] <prompt>
+claude -p <prompt> --output-format stream-json --verbose --mcp-config=<file> [--resume <session>] <preset>
+codex exec --json <preset> -c mcp_servers.tuff_agent.url="<server>/mcp" \
+  -c mcp_servers.tuff_agent.bearer_token_env_var="TUFF_AGENT_TOKEN" [resume <session>] <prompt>
 ```
+
+The agent's token never goes on the command line, where other programs on
+the machine can read it. For Claude Code it is in the `--mcp-config` file,
+written for the run in a private temporary folder, readable by you alone,
+and deleted when the run ends. For Codex it is in the process's
+environment as `TUFF_AGENT_TOKEN`, set on that process only.
 
 When a task gets a new comment later, the next run continues the same
 session.
@@ -74,8 +84,10 @@ Flags, or `~/.config/tuff/runner.json`. Flags win.
 ## Presets
 
 - **careful** (the default): the CLI's own permission settings, with file
-  edits accepted. Claude Code runs with `--permission-mode acceptEdits`;
-  Codex with `--sandbox workspace-write`.
+  edits accepted and the `tuff_agent` server's tools allowed. Claude Code
+  runs with `--permission-mode acceptEdits` and
+  `--allowedTools=mcp__tuff_agent__*`; Codex with
+  `--sandbox workspace-write`.
 - **trusted**: no questions at all. Claude Code runs with
   `--dangerously-skip-permissions`; Codex with
   `--dangerously-bypass-approvals-and-sandbox`. For a machine or a container

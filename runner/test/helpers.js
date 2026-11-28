@@ -36,7 +36,10 @@ export function stub(dir, name, cfg = {}) {
 const fs = require('fs')
 const cfg = ${JSON.stringify(c)}
 if (process.argv[2] === '--version') { console.log(cfg.version); process.exit(0) }
-if (cfg.record) fs.appendFileSync(cfg.record, JSON.stringify({ argv: process.argv.slice(2), cwd: process.cwd(), token: process.env.TUFF_TOKEN ?? null, pid: process.pid }) + '\\n')
+const cfgArg = process.argv.find((a) => a.startsWith('--mcp-config='))
+const mcpFile = cfgArg ? cfgArg.slice('--mcp-config='.length) : null
+const mcp = mcpFile ? { file: mcpFile, mode: fs.statSync(mcpFile).mode & 0o777, body: JSON.parse(fs.readFileSync(mcpFile, 'utf8')) } : null
+if (cfg.record) fs.appendFileSync(cfg.record, JSON.stringify({ argv: process.argv.slice(2), cwd: process.cwd(), token: process.env.TUFF_TOKEN ?? null, agentToken: process.env.TUFF_AGENT_TOKEN ?? null, mcp, pid: process.pid }) + '\\n')
 if (cfg.ignoreTerm) process.on('SIGTERM', () => {})
 for (const l of cfg.lines) process.stdout.write((typeof l === 'string' ? l : JSON.stringify(l)) + '\\n')
 if (cfg.stderr) process.stderr.write(cfg.stderr)
