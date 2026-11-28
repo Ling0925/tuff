@@ -2122,6 +2122,10 @@ data class NotificationInInbox (
 
     val excerpt: String? = null,
     val id: String,
+
+    @SerialName("kept_unread")
+    val keptUnread: Boolean? = null,
+
     val kind: String? = null,
 
     @SerialName("object_id")
