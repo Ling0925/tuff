@@ -16,6 +16,10 @@ things kept elsewhere, and folders. What changed, and why:
   **Download** beside it. It is served as `application/pdf`, known by its
   first bytes as a picture is (`sniff`): served as a byte stream, as it was,
   the viewer drew a white sheet and the browser saved the file instead. Anything uploaded can be saved from its row.
+- **So do a CSV, a Markdown file, a workbook and a Word file**, in the same
+  window — a table with its sheets as tabs, the Markdown drawn as a body,
+  the Word file as its words and pictures. A presentation
+  is saved, not shown.
 - **A picture or a video is shown on its own screen**, not linked to. An
   upload opened from the list was its name and "Open the file", so a picture
   had to be opened in another tab to be seen at all. It is drawn under its

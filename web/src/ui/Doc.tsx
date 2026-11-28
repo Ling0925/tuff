@@ -14,6 +14,7 @@ import { DOC as W } from '../words/doc.js'
 import { addresses } from '@tracker/shared-schema'
 import { followHere } from '../data/route.js'
 import { emojiOf, toneOf } from '../data/callout.js'
+import { useFileView } from './FileView.jsx'
 
 /**
  * A body, drawn and not edited.
@@ -618,6 +619,8 @@ function Attachment({
      `docs/specs/offline.md`. */
   const [away, setAway] = useState(false)
   const [open, setOpen] = useState(false)
+  /* A PDF, a table, a Markdown or a Word file opens over the page. */
+  const files = useFileView()
   /* The picture on the page, for the lightbox to grow out of. */
   const pic = useRef<HTMLImageElement>(null)
   /* The sender's own copy, when this browser sent it. */
@@ -825,6 +828,12 @@ function Attachment({
         target="_blank"
         rel="noreferrer noopener"
         className="flex min-w-px flex-1 flex-col"
+        /* A plain press opens it over the page when it is a kind that can
+           be shown there; a press with a key held still opens a tab. */
+        onClick={(e) => {
+          if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+          if (files.open({ id, name, size: size ?? sizeOf(id) })) e.preventDefault()
+        }}
       >
         <span className="truncate text-md text-ink">{name}</span>
         <span className="text-sm tabular-nums text-ink-3">{fileLine(name, size ?? sizeOf(id))}</span>
@@ -841,6 +850,7 @@ function Attachment({
           <Icon name="download" size={16} />
         </a>
       )}
+      {files.view}
     </div>
   )
 }

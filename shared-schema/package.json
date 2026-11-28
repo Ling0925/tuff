@@ -8,6 +8,10 @@
     ".": {
       "compiled": "./dist/index.js",
       "default": "./src/index.ts"
+    },
+    "./markdown": {
+      "compiled": "./dist/markdown.js",
+      "default": "./src/markdown.ts"
     }
   },
   "scripts": {

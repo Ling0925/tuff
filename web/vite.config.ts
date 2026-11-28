@@ -64,7 +64,8 @@ function ownServerPage(): Plugin {
 }
 
 /*
- * Mermaid, and everything only it uses, under `assets/later/`.
+ * Mermaid, SheetJS and mammoth, and everything only they use, under
+ * `assets/later/`, and
  *
  * The service worker keeps every file the bundles name, by following the
  * names they carry (`public/sw.js`), so a window opened offline is the app.
@@ -74,11 +75,13 @@ function ownServerPage(): Plugin {
  * here are fetched when a diagram is drawn and not before.
  *
  * Which modules those are is worked out from the graph: reached from
- * `data/diagram.ts`, and not from any entry without passing through it.
- * A chunk all of whose modules are such goes here; anything shared with
- * the app stays where it was, and is kept as it always was.
+ * `data/diagram.ts`, `data/sheet.ts` or `data/word.ts`, and not from any
+ * entry without passing through one of them. A chunk all of whose modules
+ * are such goes here; anything shared with the app stays where it was, and
+ * is kept as it always was. A workbook or a Word file opened offline is
+ * not previewed, which the window says; it is still there to save.
  */
-const LATER = /\/src\/data\/diagram\.ts$/
+const LATER = /\/src\/data\/(diagram|sheet|word)\.ts$/
 let later = new Set<string>()
 function laterChunks(): Plugin {
   return {
@@ -86,14 +89,14 @@ function laterChunks(): Plugin {
     apply: 'build',
     buildEnd() {
       const ids = [...this.getModuleIds()]
-      const root = ids.find((id) => LATER.test(id))
-      if (!root) return
-      const walk = (from: string[], stop?: string) => {
+      const roots = ids.filter((id) => LATER.test(id))
+      if (!roots.length) return
+      const walk = (from: string[], stop: string[] = []) => {
         const seen = new Set<string>()
         const next = [...from]
         while (next.length) {
           const id = next.pop()!
-          if (id === stop || seen.has(id)) continue
+          if (stop.includes(id) || seen.has(id)) continue
           seen.add(id)
           const info = this.getModuleInfo(id)
           if (info) next.push(...info.importedIds, ...info.dynamicallyImportedIds)
@@ -102,9 +105,9 @@ function laterChunks(): Plugin {
       }
       const app = walk(
         ids.filter((id) => this.getModuleInfo(id)?.isEntry),
-        root,
+        roots,
       )
-      later = new Set([...walk([root])].filter((id) => !app.has(id)))
+      later = new Set([...walk(roots)].filter((id) => !app.has(id)))
     },
   }
 }

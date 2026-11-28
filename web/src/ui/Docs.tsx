@@ -1,13 +1,13 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Icon, type IconName } from './glyphs.jsx'
 import { type Brand, BrandIcon } from './brandIcons.jsx'
 import { DocMark, Dialog, Hairline, Panel, Popover, Segments, notALogin, linkField } from './kit.jsx'
 import { ago } from './chat/messageRow.jsx'
 import { Lightbox } from './Doc.jsx'
 import { fileLinks } from '../data/files.js'
+import { useFileView } from './FileView.jsx'
 import { nearFile } from './FileDetail.jsx'
-import { BAR, LOCALE } from '../data/words.js'
+import { LOCALE } from '../data/words.js'
 import { DOCS as W } from '../words/docs.js'
 import { BYTES } from '../words/bytes.js'
 import { DOC_TEMPLATE } from '../words/docTemplates.js'
@@ -16,8 +16,9 @@ import { FILE_DETAIL } from '../words/fileDetail.js'
 /**
  * A project's Docs, as a list somebody works from — `docs/specs/docs.md`.
  *
- * Pictures show in the list rather than behind a click, a PDF opens over
- * the page with a way to save it, anything uploaded can be saved from its
+ * Pictures show in the list rather than behind a click, a PDF, a table, a
+ * Markdown or a Word file opens over the page with a way to save it
+ * (`FileView.tsx`), anything uploaded can be saved from its
  * row, a link says where it goes by its mark and its name, and the list
  * narrows by kind.
  */
@@ -466,7 +467,8 @@ export function DocsRows({
 }) {
   const pictures = useMemo(() => rows.filter(isImage), [rows])
   const [looking, setLooking] = useState<{ at: number; url: string; quick: string | null } | null>(null)
-  const [pdf, setPdf] = useState<{ row: DocRow; url: string } | null>(null)
+  /* A PDF, a table, a Markdown or a Word file, over the page. */
+  const files = useFileView()
 
   async function show(at: number) {
     const f = pictures[at]
@@ -484,11 +486,8 @@ export function DocsRows({
     if (f.kind === 'folder') return onFolder(f.id)
     if (f.kind === 'link' && f.url) return void window.open(f.url, '_blank', 'noopener')
     if (isImage(f)) return void show(pictures.indexOf(f))
-    if (isPdf(f)) {
-      const links = await fileLinks(f.id).catch(() => null)
-      if (links) setPdf({ row: f, url: links.url })
+    if (f.kind === 'upload' && files.open({ id: f.id, name: f.name, size: Number(f.size_bytes) || null, type: f.content_type ?? null }))
       return
-    }
     onOpen(f.id)
   }
 
@@ -770,7 +769,7 @@ export function DocsRows({
           onClose={() => setLooking(null)}
         />
       )}
-      {pdf && <PdfView name={pdf.row.name} url={pdf.url} onClose={() => setPdf(null)} />}
+      {files.view}
     </div>
   )
 }
@@ -1105,64 +1104,6 @@ function PinnedCard({
       </div>
       <span className="truncate px-1 text-sm text-ink-3">{f.updated_at ? W.updated(ago(f.updated_at)) : what(f)}</span>
     </div>
-  )
-}
-
-/** A PDF over the page, read in the browser's own viewer, with a way to save it. */
-function PdfView({ name, url, onClose }: { name: string; url: string; onClose: () => void }) {
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation()
-        onClose()
-      }
-    }
-    window.addEventListener('keydown', key, true)
-    return () => window.removeEventListener('keydown', key, true)
-  }, [onClose])
-  return createPortal(
-    <div
-      data-pdf-view
-      role="dialog"
-      aria-label={name}
-      className="fixed inset-0 z-50 flex flex-col bg-dialog-scrim"
-      /* Dimmed and a little out of focus, as every window over the work is
-         — nothing glass stands on this one. */
-      style={{
-        backdropFilter: 'blur(var(--scrim-blur))',
-        WebkitBackdropFilter: 'blur(var(--scrim-blur))',
-      }}
-      onPointerDown={(e) => e.target === e.currentTarget && onClose()}
-    >
-      <div className="flex h-14 shrink-0 items-center gap-3 px-4" style={{ color: '#fff' }}>
-        <span className="min-w-px flex-1 truncate text-md font-medium">{name}</span>
-        <a
-          data-testid="pdf-save"
-          href={`${url}&download=1&name=${encodeURIComponent(name)}`}
-          download={name}
-          className="flex h-8 items-center gap-2 rounded-full px-4 text-base font-medium"
-          style={{ background: 'rgb(255 255 255 / 0.14)', color: '#fff' }}
-        >
-          <Icon name="download" size={16} />
-          {W.download}
-        </a>
-        <button
-          aria-label={BAR.close}
-          onClick={onClose}
-          className="flex size-8 items-center justify-center rounded-full"
-          style={{ background: 'rgb(255 255 255 / 0.14)', color: '#fff' }}
-        >
-          <Icon name="close" size={16} />
-        </button>
-      </div>
-      <iframe
-        title={name}
-        src={url}
-        className="mx-auto mb-4 w-[min(1000px,calc(100vw-32px))] flex-1 rounded-[12px]"
-        style={{ background: '#fff' }}
-      />
-    </div>,
-    document.body,
   )
 }
 
