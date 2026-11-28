@@ -63,8 +63,64 @@ function ownServerPage(): Plugin {
   }
 }
 
+/*
+ * Mermaid, and everything only it uses, under `assets/later/`.
+ *
+ * The service worker keeps every file the bundles name, by following the
+ * names they carry (`public/sw.js`), so a window opened offline is the app.
+ * Mermaid is the largest thing in the build and most people never draw a
+ * diagram; kept the same way, every deploy would send it to every device.
+ * The worker follows names in `assets/` and not below it, so the chunks
+ * here are fetched when a diagram is drawn and not before.
+ *
+ * Which modules those are is worked out from the graph: reached from
+ * `data/diagram.ts`, and not from any entry without passing through it.
+ * A chunk all of whose modules are such goes here; anything shared with
+ * the app stays where it was, and is kept as it always was.
+ */
+const LATER = /\/src\/data\/diagram\.ts$/
+let later = new Set<string>()
+function laterChunks(): Plugin {
+  return {
+    name: 'later-chunks',
+    apply: 'build',
+    buildEnd() {
+      const ids = [...this.getModuleIds()]
+      const root = ids.find((id) => LATER.test(id))
+      if (!root) return
+      const walk = (from: string[], stop?: string) => {
+        const seen = new Set<string>()
+        const next = [...from]
+        while (next.length) {
+          const id = next.pop()!
+          if (id === stop || seen.has(id)) continue
+          seen.add(id)
+          const info = this.getModuleInfo(id)
+          if (info) next.push(...info.importedIds, ...info.dynamicallyImportedIds)
+        }
+        return seen
+      }
+      const app = walk(
+        ids.filter((id) => this.getModuleInfo(id)?.isEntry),
+        root,
+      )
+      later = new Set([...walk([root])].filter((id) => !app.has(id)))
+    },
+  }
+}
+
 export default defineConfig({
-  plugins: [react(), tailwindcss(), ownServerPage()],
+  plugins: [react(), tailwindcss(), ownServerPage(), laterChunks()],
+  build: {
+    rollupOptions: {
+      output: {
+        chunkFileNames: (chunk) =>
+          chunk.moduleIds.length > 0 && chunk.moduleIds.every((id) => later.has(id))
+            ? 'assets/later/[name]-[hash].js'
+            : 'assets/[name]-[hash].js',
+      },
+    },
+  },
   server: { port: 5180, proxy },
   /*
    * The built app, on the same port and behind the same proxy.

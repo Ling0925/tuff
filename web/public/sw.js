@@ -26,6 +26,12 @@ const SHELL = 'shell-v3'
  * loads without it). Whatever the old build had
  * that this one does not is thrown away, so the cache holds one version of
  * the app and not every one ever deployed.
+ *
+ * Only names directly under `/assets/` are followed. Mermaid, and what only
+ * it uses, is built under `/assets/later/` (`vite.config.ts`): the largest
+ * part of the build, and wanted only where a diagram is drawn, so it is
+ * fetched then and not sent to every device on every deploy. Offline, a
+ * diagram that has not come is its code.
  */
 async function keepShell(page) {
   const cache = await caches.open(SHELL)

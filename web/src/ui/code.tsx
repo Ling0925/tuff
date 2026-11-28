@@ -1,5 +1,6 @@
 import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { gutterFor, LANGUAGES, languageName, languageOf, useLit, type Lit } from '../data/code.js'
+import { type Drawn, isDiagram, isPicture, useDiagram, useNear } from '../data/diagrams.js'
 import { tokens } from '../data/highlight.js'
 import { CODE as W, LANGUAGE_NAMES } from '../words/code.js'
 import { Icon } from './glyphs.jsx'
@@ -259,11 +260,16 @@ function ReadBlock({ code, language, wrap, numbered }: { code: string; language:
     [lit, tree, code],
   )
   const name = readName(language, lit, tree && lit ? lit.guessed(tree) : null)
+  const box = useRef<HTMLDivElement | null>(null)
+  const [view, setView] = useState<BlockView>('diagram')
+  const diagram = useDiagramBlock(box, code, isDiagram(language), view)
   return (
     <div
+      ref={box}
       className="code-block"
       data-code-block
       data-read
+      data-diagram-block={diagram.is || undefined}
       data-wrap={wrap || undefined}
       data-lines={numbered || undefined}
       style={numbered ? ({ '--gutter': `${gutterFor(rows.length)}px` } as React.CSSProperties) : undefined}
@@ -274,27 +280,100 @@ function ReadBlock({ code, language, wrap, numbered }: { code: string; language:
             {name}
           </span>
         )}
+        {diagram.is && <DiagramSwitch view={view} onView={setView} />}
         <CopyCode text={() => code} />
       </CodeBar>
-      <pre className="text-sm">
-        <code>
-          {rows.map((runs, i) => (
-            <Fragment key={i}>
-              {numbered && <span className="code-ln" data-n={i + 1} aria-hidden />}
-              {runs.map((r, k) =>
-                r.classes.length ? (
-                  <span key={k} className={r.classes.join(' ')}>
-                    {r.text}
-                  </span>
-                ) : (
-                  r.text
-                ),
-              )}
-              {i < rows.length - 1 ? '\n' : null}
-            </Fragment>
-          ))}
-        </code>
-      </pre>
+      {diagram.picture ? (
+        <DiagramPicture drawn={diagram.picture} />
+      ) : (
+        <pre className="text-sm">
+          <code>
+            {rows.map((runs, i) => (
+              <Fragment key={i}>
+                {numbered && <span className="code-ln" data-n={i + 1} aria-hidden />}
+                {runs.map((r, k) =>
+                  r.classes.length ? (
+                    <span key={k} className={r.classes.join(' ')}>
+                      {r.text}
+                    </span>
+                  ) : (
+                    r.text
+                  ),
+                )}
+                {i < rows.length - 1 ? '\n' : null}
+              </Fragment>
+            ))}
+          </code>
+        </pre>
+      )}
+      {diagram.broken !== null && <DiagramBroken why={diagram.broken} />}
+    </div>
+  )
+}
+
+/* ------------------------------------------------------------ diagrams */
+
+/** How a Mermaid block is shown: drawn, or as the code it is written in. */
+export type BlockView = 'diagram' | 'code'
+
+/**
+ * What a block shows for its diagram: the picture once it is drawn, or
+ * the reason it cannot be — and neither for a block that is not a diagram,
+ * one shown as code, or one not yet drawn, which is its code until then.
+ * Drawn as it comes near the screen, never before.
+ */
+export function useDiagramBlock(
+  box: React.RefObject<HTMLElement | null>,
+  code: string,
+  is: boolean,
+  view: BlockView,
+): { is: boolean; picture: Extract<Drawn, { src: string }> | null; broken: string | null } {
+  const shown = is && view === 'diagram'
+  const near = useNear(box, shown)
+  const drawn = useDiagram(code, shown && near)
+  if (!shown || !drawn) return { is, picture: null, broken: null }
+  return isPicture(drawn) ? { is, picture: drawn, broken: null } : { is, picture: null, broken: drawn.error }
+}
+
+/** The two ways a Mermaid block is shown, on its bar: Diagram and Code. */
+export function DiagramSwitch({ view, onView }: { view: BlockView; onView: (v: BlockView) => void }) {
+  return (
+    <span role="radiogroup" aria-label={W.show} className="code-switch" data-diagram-switch>
+      {(['diagram', 'code'] as const).map((v) => (
+        <button
+          key={v}
+          type="button"
+          role="radio"
+          aria-checked={view === v}
+          data-view={v}
+          className="code-tool code-tool-word"
+          onClick={() => onView(v)}
+        >
+          {v === 'diagram' ? W.diagram : W.source}
+        </button>
+      ))}
+    </span>
+  )
+}
+
+/**
+ * A diagram, as its picture: an image, so nothing in it runs, at the size
+ * it was drawn and never wider than the block. The size is given before
+ * the picture is decoded, so its room is kept from the first frame.
+ */
+export function DiagramPicture({ drawn, onOpen }: { drawn: Extract<Drawn, { src: string }>; onOpen?: (() => void) | undefined }) {
+  return (
+    <div className="code-diagram" data-diagram contentEditable={false} onDoubleClick={onOpen}>
+      <img src={drawn.src} width={drawn.width} height={drawn.height} alt={W.diagram} draggable={false} data-diagram-picture />
+    </div>
+  )
+}
+
+/** Under the code of a diagram that cannot be drawn: that it cannot, and what Mermaid said. */
+export function DiagramBroken({ why }: { why: string }) {
+  return (
+    <div className="code-diagram-error" data-diagram-error contentEditable={false}>
+      {why ? `${W.broken} ${why}` : W.broken}
     </div>
   )
 }

@@ -2212,6 +2212,50 @@ html[data-follow] .prose-body .ProseMirror a {
   height: 16px;
   background: var(--line-strong);
 }
+/*
+ * A Mermaid block. Diagram and
+ * Code on the bar, as words, the one shown on the hover ground; the
+ * picture on the code's own ground, centred, never wider than the block,
+ * and the size it was drawn at given before it decodes, so its room is
+ * there from the first frame.
+ */
+.code-switch {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.code-tool-word {
+  padding: 0 8px;
+}
+.code-tool-word[aria-checked='true'] {
+  background: var(--hover);
+  color: var(--ink);
+}
+.code-diagram {
+  display: flex;
+  justify-content: center;
+  background: var(--sunken);
+  border-radius: var(--r-row);
+  padding: 16px;
+  user-select: none;
+}
+.code-diagram > img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+.prose-body .ProseMirror-focused .ProseMirror-selectednode > .code-block > .code-diagram {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+/* Under the code of a diagram that can't be drawn: one line, quiet. */
+.code-diagram-error {
+  padding-top: 8px;
+  color: var(--ink-3);
+  font-size: 13px;
+  line-height: 16px;
+  user-select: text;
+}
 /* The highlighter's classes, onto the tokens. Colour and a ground only —
    never a weight or a slant, so the colours arriving move nothing. */
 .code-block :is(.hljs-comment, .hljs-quote, .hljs-formula) { color: var(--code-comment); }

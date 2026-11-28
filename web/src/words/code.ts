@@ -13,6 +13,13 @@ export const CODE = say({
   copy: ['Copy', 'Copier'],
   copied: ['Copied', 'Copié'],
   remove: ['Remove code block', 'Retirer le bloc de code'],
+  /* A Mermaid block: drawn as its diagram, or shown as the code it is
+     written in. GitHub's and Notion's words for the two. */
+  show: ['Show as', 'Afficher en tant que'],
+  diagram: ['Diagram', 'Diagramme'],
+  source: ['Code', 'Code'],
+  /* Under a diagram that can't be drawn, before what Mermaid said. */
+  broken: ["Couldn't draw this diagram.", 'Impossible d’afficher ce diagramme.'],
 })
 
 /*
@@ -38,6 +45,7 @@ export const LANGUAGE_NAMES = say({
   lua: ['Lua', 'Lua'],
   makefile: ['Makefile', 'Makefile'],
   markdown: ['Markdown', 'Markdown'],
+  mermaid: ['Mermaid', 'Mermaid'],
   objectivec: ['Objective-C', 'Objective-C'],
   perl: ['Perl', 'Perl'],
   php: ['PHP', 'PHP'],

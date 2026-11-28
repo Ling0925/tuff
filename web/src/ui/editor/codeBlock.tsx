@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   type AnyExtension,
   type Editor as Tip,
@@ -16,7 +16,18 @@ import type { Node as Prose } from '@tiptap/pm/model'
 import { gutterFor, languageName as nameOf, litNow, loadLit } from '../../data/code.js'
 import { CODE as W } from '../../words/code.js'
 import { Icon } from '../glyphs.jsx'
-import { CodeBar, CodeOptions, CopyCode, LanguagePick } from '../code.jsx'
+import { isDiagram } from '../../data/diagrams.js'
+import {
+  type BlockView,
+  CodeBar,
+  CodeOptions,
+  CopyCode,
+  DiagramBroken,
+  DiagramPicture,
+  DiagramSwitch,
+  LanguagePick,
+  useDiagramBlock,
+} from '../code.jsx'
 
 /**
  * A code block in the editor: its language, wrapped or numbered lines, and
@@ -33,6 +44,10 @@ import { CodeBar, CodeOptions, CopyCode, LanguagePick } from '../code.jsx'
  * editor's own stands in its place from the start and runs it once it has
  * come, so the editor is never made again and nothing in it moves: the
  * words are in the body's ink until then, the same size.
+ *
+ * A block in Mermaid is drawn as its diagram, with Diagram and Code on its
+ * bar. The code stays in the document underneath — it is what the block
+ * is — and is shown whenever the caret is in it.
  */
 
 /* The code block the kit would have made. `addExtensions` is how the kit
@@ -87,6 +102,16 @@ function CodeView({ node, editor, getPos }: NodeViewProps) {
   const [held, setHeld] = useState(0)
   const hold = (open: boolean) => setHeld((n) => Math.max(0, n + (open ? 1 : -1)))
 
+  /* A diagram shows its code while the caret is in it: typed into, a
+     diagram is its words, and the picture comes back on Diagram. */
+  const box = useRef<HTMLDivElement | null>(null)
+  const isChart = isDiagram(node.attrs.language)
+  const [view, setView] = useState<BlockView>('diagram')
+  useEffect(() => {
+    if (inside && isChart) setView('code')
+  }, [inside, isChart])
+  const diagram = useDiagramBlock(box, text, isChart, inside ? 'code' : view)
+
   /** Written into the block now, as a picture's resize is: one step of undo, saved at once. */
   const set = (attrs: Record<string, unknown>) => {
     const at = getPos()
@@ -95,10 +120,30 @@ function CodeView({ node, editor, getPos }: NodeViewProps) {
     editor.view.dispatch(tr)
   }
 
+  /** The diagram, and the caret out of the code it hides: the block is selected whole, as Escape leaves it. */
+  const showDiagram = () => {
+    setView('diagram')
+    const at = getPos()
+    if (inside && typeof at === 'number') editor.commands.setNodeSelection(at)
+  }
+  /** The code, with the caret at its start. */
+  const showCode = () => {
+    setView('code')
+    const at = getPos()
+    if (writable && typeof at === 'number')
+      editor
+        .chain()
+        .setTextSelection(at + 1)
+        .focus()
+        .run()
+  }
+
   return (
     <NodeViewWrapper
+      ref={box}
       className="code-block"
       data-code-block
+      data-diagram-block={isChart || undefined}
       data-wrap={wrap || undefined}
       data-lines={numbered || undefined}
       data-active={inside || held > 0 || undefined}
@@ -108,7 +153,15 @@ function CodeView({ node, editor, getPos }: NodeViewProps) {
       <CodeBar>
         {writable ? (
           <>
-            <LanguagePick value={node.attrs.language} onPick={(id) => set({ language: id })} onOpen={hold} />
+            <LanguagePick
+              value={node.attrs.language}
+              onPick={(id) => {
+                set({ language: id })
+                if (isDiagram(id)) showDiagram()
+              }}
+              onOpen={hold}
+            />
+            {isChart && <DiagramSwitch view={inside ? 'code' : view} onView={(v) => (v === 'diagram' ? showDiagram() : showCode())} />}
             <CodeOptions
               wrap={wrap}
               lines={numbered}
@@ -118,7 +171,10 @@ function CodeView({ node, editor, getPos }: NodeViewProps) {
             />
           </>
         ) : (
-          <ReadName language={node.attrs.language} />
+          <>
+            <ReadName language={node.attrs.language} />
+            {isChart && <DiagramSwitch view={view} onView={setView} />}
+          </>
         )}
         <CopyCode text={() => node.textContent} />
         {writable && (
@@ -142,9 +198,13 @@ function CodeView({ node, editor, getPos }: NodeViewProps) {
           </>
         )}
       </CodeBar>
-      <pre spellCheck={false}>
+      {diagram.picture && <DiagramPicture drawn={diagram.picture} onOpen={writable ? showCode : undefined} />}
+      {/* The code stays in the document while the picture is up: it is what
+          the block holds, and the editor's to keep. */}
+      <pre spellCheck={false} style={diagram.picture ? { display: 'none' } : undefined}>
         <NodeViewContent<'code'> as="code" style={{ whiteSpace: wrap ? 'pre-wrap' : 'pre' }} />
       </pre>
+      {diagram.broken !== null && <DiagramBroken why={diagram.broken} />}
     </NodeViewWrapper>
   )
 }
