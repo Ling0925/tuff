@@ -960,6 +960,9 @@ data class AgentRow (
     @SerialName("created_by_name")
     val createdByName: String,
 
+    @SerialName("may_give_work")
+    val mayGiveWork: Boolean? = null,
+
     val name: String,
 
     @SerialName("offered_project_ids")
@@ -971,6 +974,9 @@ data class AgentRow (
     val reach: String,
     val status: AgentStatus? = null,
     val stopped: Boolean? = null,
+
+    @SerialName("takes_work_from")
+    val takesWorkFrom: TakesWorkFrom? = null,
 
     @SerialName("webhook_shape")
     val webhookShape: String? = null,
@@ -1023,6 +1029,12 @@ data class AgentStatus (
 
     val until: String
 )
+
+@Serializable
+enum class TakesWorkFrom(val value: String) {
+    @SerialName("connector") Connector("connector"),
+    @SerialName("project") Project("project");
+}
 
 @Serializable
 data class AgentMade (
@@ -2627,6 +2639,9 @@ data class ListInProject (
     @SerialName("agent_id")
     val agentID: String? = null,
 
+    @SerialName("agent_refuses")
+    val agentRefuses: Boolean? = null,
+
     val color: String? = null,
     val finishes: Boolean? = null,
     val icon: String? = null,
@@ -3249,6 +3264,9 @@ data class PersonInWorkspace (
     @SerialName("may_create_projects")
     val mayCreateProjects: Boolean? = null,
 
+    @SerialName("may_give_work")
+    val mayGiveWork: Boolean? = null,
+
     @SerialName("may_invite_people")
     val mayInvitePeople: Boolean? = null,
 
@@ -3263,6 +3281,10 @@ data class PersonInWorkspace (
     val seesMembers: Boolean? = null,
 
     val status: AgentStatus? = null,
+
+    @SerialName("takes_work_from")
+    val takesWorkFrom: TakesWorkFrom? = null,
+
     val title: String? = null
 )
 
@@ -3333,6 +3355,9 @@ data class PersonInProject (
     @SerialName("may_create_projects")
     val mayCreateProjects: Boolean? = null,
 
+    @SerialName("may_give_work")
+    val mayGiveWork: Boolean? = null,
+
     @SerialName("may_invite_people")
     val mayInvitePeople: Boolean? = null,
 
@@ -3348,6 +3373,10 @@ data class PersonInProject (
     val seesMembers: Boolean? = null,
 
     val status: AgentStatus? = null,
+
+    @SerialName("takes_work_from")
+    val takesWorkFrom: TakesWorkFrom? = null,
+
     val title: String? = null
 )
 
@@ -3995,9 +4024,19 @@ data class RoomPerson (
     @SerialName("avatar_url")
     val avatarURL: String? = null,
 
+    @SerialName("connected_by_name")
+    val connectedByName: String? = null,
+
+    @SerialName("may_give_work")
+    val mayGiveWork: Boolean? = null,
+
     val name: String,
     val presence: String? = null,
     val role: String? = null,
+
+    @SerialName("takes_work_from")
+    val takesWorkFrom: TakesWorkFrom? = null,
+
     val title: String? = null
 )
 

@@ -642,6 +642,8 @@ comments.put('/comments/:id/answer', async (c) => {
       watchers: false,
       also: { ids: [q.author_id], reason: 'mentioned' },
       kind: 'answered',
+      /* Whoever it takes work from: the choices are its own. */
+      answers: true,
       what: (l) => LINES(l).answered(who(l)),
     })
     /* And everybody else asked reads their Needs you again: it is answered. */

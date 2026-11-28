@@ -2,6 +2,7 @@ import { v7 as uuidv7 } from 'uuid'
 import { publish, publishTo } from './realtime.js'
 import { withActor, type Tx } from './db.js'
 import type { AuthContext } from './auth/context.js'
+import { notTaking } from './intake.js'
 import { asLanguage, languageOf, say, type Language } from './words.js'
 
 /**
@@ -307,6 +308,9 @@ export async function notify(
     /** Others it is addressed to, for a reason of their own: an announcement's
         project, a thread's people. */
     also?: { ids: string[]; reason: Reason }
+    /** The answer to a question an agent asked: choices it wrote, pressed
+        by somebody it asked, which reach it whoever pressed. */
+    answers?: boolean
   },
 ): Promise<void> {
   const targets = new Map<string, Reason>()
@@ -373,6 +377,26 @@ export async function notify(
   }
 
   targets.delete(ctx.actorId)
+
+  /*
+   * An agent hears what is handed to it only from whom it takes work.
+   * One that takes work from its connector
+   * alone is not told of an assignment, a mention, a reply or a direct
+   * message from anybody else: no note, so neither its webhook nor
+   * `my_mentions`. The mention stays in what was written. The database
+   * drops the same note again (migration 341).
+   */
+  if (!about.answers) {
+    const handing = [...targets].filter(([, r]) => r === 'assigned' || r === 'mentioned' || r === 'replied' || r === 'messaged')
+    if (handing.length) {
+      for (const n of await notTaking(
+        tx,
+        ctx,
+        handing.map(([id]) => id),
+      ))
+        targets.delete(n.agent_id)
+    }
+  }
 
   /*
    * A document is told only to who may read it now.

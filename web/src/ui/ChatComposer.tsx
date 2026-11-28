@@ -5,7 +5,7 @@ import StarterKit from '@tiptap/starter-kit'
 import { Selection } from '@tiptap/pm/state'
 import type { PersonInWorkspace } from '@tracker/shared-schema'
 import { Icon, type IconName } from './glyphs.jsx'
-import { Avatar, Popover, agentLabel, linkField, findField } from './kit.jsx'
+import { Avatar, NotTold, Popover, agentLabel, linkField, findField } from './kit.jsx'
 import { api } from '../data/api.js'
 import { findGifs, gifKey, type Gif } from '../data/gifs.js'
 import { BAR, MORE } from '../data/words.js'
@@ -970,6 +970,7 @@ export const ChatComposer = forwardRef<ChatComposerHandle, Props>(function ChatC
                 )}
               </span>
               {p.actor_id === 'everyone' && <span className="ml-auto shrink-0 text-xs text-ink-3">{W.everyoneHere}</span>}
+              <NotTold p={p as PersonInWorkspace} />
             </button>
           ))}
         </div>

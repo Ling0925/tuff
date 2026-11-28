@@ -311,3 +311,27 @@ export function agentLabel(p: PersonInWorkspace): string {
   const away = agentAway(p)
   return away === null ? W.agent : away === 0 ? W.agentNotYet : W.agentAwaySince(awaySince(away))
 }
+
+/**
+ * An agent the reader may not give work to, in an @ menu: its name can be
+ * written, and it will not be told. Said
+ * at the end of its row, with whose agent it is on the pointer, so the row
+ * keeps its height.
+ */
+export function NotTold({
+  p,
+}: {
+  p: { agent?: boolean | undefined; may_give_work?: boolean | undefined; connected_by_name?: string | null | undefined }
+}) {
+  /* Only an agent carries `may_give_work`; a room's people say no `agent`. */
+  if (p.may_give_work !== false) return null
+  return (
+    <span
+      data-mention-not-told
+      title={p.connected_by_name ? W.takesOnlyFrom(p.connected_by_name) : undefined}
+      className="ml-auto shrink-0 text-xs text-ink-3"
+    >
+      {W.notTold}
+    </span>
+  )
+}

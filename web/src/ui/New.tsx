@@ -841,9 +841,11 @@ function TaskMaker({ what, d, setD, onClose, onMade, onMore }: MakerProps<Extrac
   /* Nobody chosen, in a list an agent takes: the agent is who it goes to,
      said in the quiet ink. */
   const into = lists.find((l) => l.id === status)
+  /* Not an agent that does not take work from the reader: the server leaves
+     the task with nobody on it then. */
   const takes =
-    d.assignees.length === 0 && into?.agent_id && !into.agent_gone && !into.finishes
-      ? people.find((p) => p.actor_id === into.agent_id)
+    d.assignees.length === 0 && into?.agent_id && !into.agent_gone && !into.agent_refuses && !into.finishes
+      ? people.find((p) => p.actor_id === into.agent_id && p.may_give_work !== false)
       : undefined
 
   /*

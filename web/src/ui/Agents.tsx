@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { AGENTS as W } from '../words/agents.js'
 import { APP } from '../words/app.js'
 import { MORE, now } from '../data/words.js'
@@ -50,6 +50,11 @@ type Agent_ = {
   can_disconnect: boolean
   /** `agent.manage`: its face, name, token and reach — whoever connected it alone. */
   can_manage: boolean
+  /** Whom it takes work from. Absent from
+      an answer kept from before it, and read as the team's then. */
+  takes_work_from?: WorkFrom
+  /** Whether the reader may give it work (`agent.give`). */
+  may_give_work?: boolean
   /** To whoever manages one reached by webhook: whether it sends the
       receiver's own key, never the key. */
   authorization_set?: boolean
@@ -171,6 +176,100 @@ export function McpSteps({ token }: { token?: string }) {
       </ol>
       <Copyable label={W.serverLabel} text={mcpSetup(location.origin, client, token)} testId="agent-mcp-setup" />
       <Copyable label={W.promptLabel} text={AGENT_PROMPT} testId="agent-prompt" />
+    </div>
+  )
+}
+
+/** Whom an agent takes work from. */
+type WorkFrom = 'connector' | 'project'
+const FROMS: readonly WorkFrom[] = ['connector', 'project']
+
+/** One of the two, as the reach picker draws one of its three: a glyph,
+    a name, one line. Said with the connector's name to anybody else. */
+function FromFace({ from, on, connector }: { from: WorkFrom; on: boolean; connector: string | null }) {
+  const name = from === 'project' ? W.givesProject : connector ? W.givesOnly(connector) : W.givesMe
+  const line = from === 'project' ? W.givesProjectLine : connector ? W.givesOnlyLine(connector) : W.givesMeLine
+  return (
+    <span className="flex min-w-px flex-col gap-1">
+      <span className="flex min-w-px items-center gap-2">
+        <span
+          aria-hidden
+          className="flex size-5 shrink-0 items-center justify-center transition-colors duration-150 ease-[var(--ease-out)]"
+          style={{ color: on ? 'var(--accent)' : 'var(--ink-2)' }}
+        >
+          <Icon name={from === 'project' ? 'people' : 'lock'} size={16} />
+        </span>
+        <span className="truncate text-base leading-5 font-medium text-ink">{name}</span>
+      </span>
+      <span className="truncate text-sm leading-5 text-ink-3">{line}</span>
+    </span>
+  )
+}
+
+/**
+ * Who can give it work, for whoever manages it: Only me or Everyone on its
+ * projects, side by side in the reach picker's shape — one height, so the
+ * choice moves nothing. Moved on the press, put back if the server says no.
+ */
+function WorkFromPicker({ agent, onChanged }: { agent: Agent; onChanged: () => Promise<void> }) {
+  const said = agent.takes_work_from ?? 'project'
+  const [from, setFrom] = useState<WorkFrom>(said)
+  useEffect(() => setFrom(said), [said])
+  const [failed, setFailed] = useState(false)
+  const refs = useRef<(HTMLButtonElement | null)[]>([])
+  async function choose(to: WorkFrom) {
+    if (to === from) return
+    const was = from
+    setFrom(to)
+    setFailed(false)
+    try {
+      await api(`/agents/${agent.actor_id}`, { method: 'PATCH', body: JSON.stringify({ takes_work_from: to }) })
+    } catch {
+      setFrom(was)
+      setFailed(true)
+    }
+    await onChanged()
+  }
+  return (
+    <div className="flex flex-col gap-3">
+      <div role="radiogroup" aria-label={W.givesHead} data-agent-work-from-picker className="grid grid-cols-2 gap-2 max-sm:grid-cols-1">
+        {FROMS.map((f, i) => {
+          const on = from === f
+          return (
+            <button
+              type="button"
+              role="radio"
+              key={f}
+              ref={(el) => {
+                refs.current[i] = el
+              }}
+              data-agent-work-from={f}
+              aria-checked={on}
+              tabIndex={on ? 0 : -1}
+              onClick={() => void choose(f)}
+              onKeyDown={(e) => {
+                const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0
+                if (!step) return
+                e.preventDefault()
+                const next = (i + step + FROMS.length) % FROMS.length
+                void choose(FROMS[next]!)
+                refs.current[next]?.focus()
+              }}
+              className="flex min-w-px flex-col rounded-[var(--r-card)] bg-sunken px-3 py-3 text-left transition-[box-shadow,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.98] mouse:hover:bg-[var(--hover)]"
+              style={{ boxShadow: on ? 'inset 0 0 0 2px var(--accent)' : 'none' }}
+            >
+              <FromFace from={f} on={on} connector={null} />
+            </button>
+          )
+        })}
+      </div>
+      {failed ? (
+        <p role="alert" className="text-sm leading-5 text-danger">
+          {W.couldntChangeGives}
+        </p>
+      ) : (
+        <p className="text-sm leading-5 text-ink-3">{W.givesHint}</p>
+      )}
     </div>
   )
 }
@@ -566,6 +665,22 @@ export function AgentPage({
             </p>
           )}
           {agent.can_manage ? <ReachEditor agent={agent} onChanged={onChanged} /> : <ReachShown r={reachOfRow(agent)} />}
+        </div>
+      </div>
+
+      {/* Who can give it work. Chosen by
+          whoever manages it; anybody else sees the one chosen, with its
+          connector's name. */}
+      <div className="mt-5">
+        <GroupLabel>{W.givesHead}</GroupLabel>
+        <div className="mt-2 px-4 py-4 bg-panel" data-agent-work-from-card style={{ borderRadius: 'var(--r-card)' }}>
+          {agent.can_manage ? (
+            <WorkFromPicker agent={agent} onChanged={onChanged} />
+          ) : (
+            <div className="flex" data-agent-work-from-shown={agent.takes_work_from ?? 'project'}>
+              <FromFace from={agent.takes_work_from ?? 'project'} on={false} connector={agent.created_by_name} />
+            </div>
+          )}
         </div>
       </div>
 

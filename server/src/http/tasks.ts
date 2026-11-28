@@ -18,6 +18,7 @@ import { roomFor, storageRefusal } from '../ceilings.js'
 import { relationsOf, tellUnblocked, waitingOnNow, type Waiting } from './blocks.js'
 import { makeNext, ruleToStore, takeNextBack, type Finished } from '../repeat.js'
 import { used } from './used.js'
+import { notTaking, notTakenAnswer, type NotTaken } from '../intake.js'
 import { liveStatuses } from '../doing.js'
 
 type Vars = { ctx: AuthContext }
@@ -97,8 +98,24 @@ export async function listTaker(tx: Tx, ctx: AuthContext, projectId: string, lis
     join agent g on g.actor_id = l.agent_id and g.workspace_id = l.workspace_id and g.deleted_at is null
     where l.id = ${listId} and l.project_id = ${projectId} and l.deleted_at is null and not l.finishes`
   if (!l) return null
+  /* Nor from somebody it does not take work from: the task arrives with
+     nobody on it. */
+  if ((await notTaking(tx, ctx, [l.agent_id])).length) return null
   return (await assigneesBelong(tx, ctx, projectId, [l.agent_id])) ? l.agent_id : null
 }
+
+/**
+ * The first of these an agent that does not take work from the one asking
+ * — as the refusal says it, or null.
+ * Asked of those newly put on a task only: somebody on it before stays.
+ */
+async function refusedAgent(tx: Tx, ctx: AuthContext, ids: readonly string[]): Promise<{ not_taken: NotTaken } | null> {
+  const [n] = await notTaking(tx, ctx, ids)
+  return n ? { not_taken: n } : null
+}
+
+/** Whether a write's answer is a refused hand-over. */
+const isNotTaken = (r: unknown): r is { not_taken: NotTaken } => typeof r === 'object' && r !== null && 'not_taken' in r
 
 /**
  * Who a write puts on the task. `assignee_ids` is
@@ -624,6 +641,8 @@ tasks.post('/projects/:projectId/tasks', async (c) => {
       if (!(await labelsBelong(tx, projectId, body.data.labels))) return 'labels' as const
       const assignees = assigneesOf(body.data) ?? []
       if (!(await assigneesBelong(tx, ctx, projectId, assignees))) return 'assignee' as const
+      const refused = await refusedAgent(tx, ctx, assignees)
+      if (refused) return refused
       /* A sprint of this project, the way the labels are this project's: a
        task in another project's sprint is drawn in neither. */
       if (body.data.cycle_id) {
@@ -758,6 +777,7 @@ tasks.post('/projects/:projectId/tasks', async (c) => {
   }
   if (made === 'labels') return c.json({ error: { code: 'invalid', message: 'That label belongs to another project.' } }, 400)
   if (made === 'assignee') return c.json(notOnIt, 400)
+  if (isNotTaken(made)) return c.json(notTakenAnswer(made.not_taken), 403)
   if (made === 'part_repeat') return c.json(partRepeats, 400)
   if (made === 'cycle') return c.json({ error: { code: 'invalid', message: 'That sprint belongs to another project.' } }, 400)
   return made === 'ok' ? c.json({ id, number }, 201) : c.json(missing, 404)
@@ -1325,6 +1345,8 @@ tasks.patch('/tasks/:id', async (c) => {
       if (added.length && !(await assigneesBelong(tx, ctx, row.project_id, added))) {
         return 'assignee' as const
       }
+      const refused = await refusedAgent(tx, ctx, added)
+      if (refused) return refused
       /* Under another task, or out from under one — after every other
        refusal, since returning from here commits what was written: a
        refusal after the move was a move that half happened. */
@@ -1850,6 +1872,7 @@ tasks.patch('/tasks/:id', async (c) => {
   if (result === 'part_repeat') return c.json(partRepeats, 400)
   if (result === 'labels') return c.json({ error: { code: 'invalid', message: 'That label belongs to another project.' } }, 400)
   if (result === 'assignee') return c.json(notOnIt, 400)
+  if (isNotTaken(result)) return c.json(notTakenAnswer(result.not_taken), 403)
   if (result === 'nested') return c.json(subtaskNested, 400)
   if (result === 'has_subtasks') return c.json(hasSubtasks, 400)
   if (result === 'invalid_nest') {
@@ -2108,6 +2131,11 @@ async function copyTask(
         select 1 from project_member pm
         where pm.project_id = ${target} and pm.actor_id = m.actor_id and pm.deleted_at is null))`
   const stays = new Set(onIt.map((r) => r.actor_id))
+  /* Nor an agent that does not take work from whoever copies it: a copy is
+     a task they make, and putting the agent on it is giving it work.
+     Left off and named, as somebody not
+     on the project is. */
+  for (const n of await notTaking(tx, ctx, [...stays])) stays.delete(n.agent_id)
   const notOn = everyone.filter((a) => !stays.has(a))
   const notOnNames = notOn.length
     ? await tx<{ actor_id: string; name: string }[]>`
@@ -2558,6 +2586,8 @@ tasks.post('/tasks/:id/steps', async (c) => {
     if (!(await labelsBelong(tx, t.project_id, body.data.labels))) return 'labels' as const
     const assignees = assigneesOf(body.data) ?? []
     if (!(await assigneesBelong(tx, ctx, t.project_id, assignees))) return 'assignee' as const
+    const refused = await refusedAgent(tx, ctx, assignees)
+    if (refused) return refused
 
     const [last] = await tx<{ sort_key: string }[]>`
       select sort_key from task where parent_id = ${parentId} and deleted_at is null
@@ -2602,6 +2632,7 @@ tasks.post('/tasks/:id/steps', async (c) => {
   })
   if (made === 'labels') return c.json({ error: { code: 'invalid', message: 'That label belongs to another project.' } }, 400)
   if (made === 'assignee') return c.json(notOnIt, 400)
+  if (isNotTaken(made)) return c.json(notTakenAnswer(made.not_taken), 403)
   if (made === 'forbidden') return c.json(forbidden, 403)
   return made === 'missing' ? c.json(missing, 404) : c.json({ id, ...(made.row ? { task: made.row } : {}) }, 201)
 })
@@ -2781,19 +2812,18 @@ tasks.delete('/cycles/:id', async (c) => {
 
 tasks.get('/projects/:projectId/lists', async (c) => {
   const ctx = c.get('ctx')
-  const rows = await withActor(
-    ctx.actorId,
-    ctx.workspaceId,
-    (tx) =>
-      /*
-       * How many are in each, counted here rather than by the caller.
-       *
-       * The settings screen has to say "this one holds seven" before it takes a
-       * list away, and the only other way to know is to fetch the project's
-       * tasks and count them — ten thousand rows to write one number. One join
-       * over the index that already exists for the board.
-       */
-      tx`select l.id, l.name, l.sort_key, l.progress, l.finishes, l.icon, l.color, l.narrow, l.intake,
+  const [rows, refusing] = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
+    /*
+     * How many are in each, counted here rather than by the caller.
+     *
+     * The settings screen has to say "this one holds seven" before it takes a
+     * list away, and the only other way to know is to fetch the project's
+     * tasks and count them — ten thousand rows to write one number. One join
+     * over the index that already exists for the board.
+     */
+    const rows = await tx<
+      { agent_id: string | null }[]
+    >`select l.id, l.name, l.sort_key, l.progress, l.finishes, l.icon, l.color, l.narrow, l.intake,
               l.agent_id,
               /* Its agent left the project or was disconnected: kept, and
                  said, and given nothing. */
@@ -2806,9 +2836,13 @@ tasks.get('/projects/:projectId/lists', async (c) => {
        left join task t on t.list_id = l.id and t.deleted_at is null
        where l.project_id = ${c.req.param('projectId')} and l.deleted_at is null
        group by l.id
-       order by l.sort_key`,
-  )
-  return c.json({ lists: rows })
+       order by l.sort_key`
+    /* Its agent does not take work from the reader, so what they make or
+       move here is not given to it. */
+    const named = rows.flatMap((r) => (r.agent_id ? [r.agent_id] : []))
+    return [rows, new Set((await notTaking(tx, ctx, named)).map((n) => n.agent_id))] as const
+  })
+  return c.json({ lists: rows.map((r) => (r.agent_id ? { ...r, agent_refuses: refusing.has(r.agent_id) } : r)) })
 })
 
 tasks.post('/projects/:projectId/lists', async (c) => {
@@ -2973,6 +3007,13 @@ tasks.patch('/lists/:id', async (c) => {
         const [agent] = await tx`
           select 1 from agent where actor_id = ${naming} and workspace_id = ${ctx.workspaceId} and deleted_at is null`
         if (!agent || !(await assigneesBelong(tx, ctx, list.project_id, [naming]))) return 'not_agent' as const
+        /* A list's agent is a standing assignment, so it is giving the agent
+           work: an agent that takes work from its connector alone is named
+           only by its connector. */
+        if (naming !== list.agent_id) {
+          const refused = await refusedAgent(tx, ctx, [naming])
+          if (refused) return refused
+        }
       }
     }
 
@@ -3034,6 +3075,7 @@ tasks.patch('/lists/:id', async (c) => {
     return c.json({ error: { code: 'invalid', message: 'A list that finishes tasks can’t have an agent.' } }, 400)
   }
   if (done === 'not_agent') return c.json({ error: { code: 'invalid', message: 'Choose an agent on this project.' } }, 400)
+  if (isNotTaken(done)) return c.json(notTakenAnswer(done.not_taken), 403)
   return done === 'ok' ? c.json({ ok: true }) : c.json(missing, 404)
 })
 

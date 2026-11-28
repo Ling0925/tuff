@@ -220,6 +220,8 @@ export type List = {
       project. */
   agent_id?: string | null
   agent_gone?: boolean
+  /** That agent does not take work from the reader. */
+  agent_refuses?: boolean
 }
 
 /**
@@ -232,7 +234,7 @@ export function takenBy(
   into: List | undefined,
   t: { list_id: string | null; assignee_ids?: string[]; parent_id?: string | null },
 ): Partial<Task> {
-  if (!into?.agent_id || into.agent_gone || into.finishes) return {}
+  if (!into?.agent_id || into.agent_gone || into.agent_refuses || into.finishes) return {}
   if (t.list_id === into.id || t.parent_id || (t.assignee_ids ?? []).length > 0) return {}
   return given([into.agent_id])
 }

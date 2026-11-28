@@ -2173,6 +2173,16 @@
             "string",
             "null"
           ]
+        },
+        "takes_work_from": {
+          "type": "string",
+          "enum": [
+            "connector",
+            "project"
+          ]
+        },
+        "may_give_work": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -2306,6 +2316,16 @@
             "string",
             "null"
           ]
+        },
+        "takes_work_from": {
+          "type": "string",
+          "enum": [
+            "connector",
+            "project"
+          ]
+        },
+        "may_give_work": {
+          "type": "boolean"
         },
         "rights": {
           "type": "array",
@@ -2489,6 +2509,7 @@
                   "agent.connect",
                   "agent.manage",
                   "agent.remove",
+                  "agent.give",
                   "agent.work.read",
                   "feedback.manage",
                   "token.issue.own",
@@ -4660,6 +4681,9 @@
           ]
         },
         "agent_gone": {
+          "type": "boolean"
+        },
+        "agent_refuses": {
           "type": "boolean"
         },
         "tasks": {
@@ -7560,6 +7584,22 @@
             "string",
             "null"
           ]
+        },
+        "connected_by_name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "takes_work_from": {
+          "type": "string",
+          "enum": [
+            "connector",
+            "project"
+          ]
+        },
+        "may_give_work": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -9504,6 +9544,16 @@
           "type": "boolean"
         },
         "can_manage": {
+          "type": "boolean"
+        },
+        "takes_work_from": {
+          "type": "string",
+          "enum": [
+            "connector",
+            "project"
+          ]
+        },
+        "may_give_work": {
           "type": "boolean"
         },
         "authorization_set": {
@@ -12441,6 +12491,7 @@
     "agent.connect",
     "agent.manage",
     "agent.remove",
+    "agent.give",
     "agent.work.read",
     "feedback.manage",
     "token.issue.own",

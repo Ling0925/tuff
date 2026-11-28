@@ -89,7 +89,12 @@ export function WhoPick({
   const whole = one || single
   /* A person pressed: on or off the list, which stays open to pick the
      next; Nobody, or anyone for several tasks, is the whole answer. */
+  /* An agent that does not take work from the reader, and is not on it
+     already: shown, greyed, saying whose it is.
+     One on it can still be taken off. */
+  const closed = (p: PersonInWorkspace | null) => Boolean(p?.agent && p.may_give_work === false && !on.includes(p.actor_id))
   const pick = (id: string | null) => {
+    if (id !== null && closed(people.find((p) => p.actor_id === id) ?? null)) return
     if (id === null) {
       setAt(null)
       return onPick([])
@@ -277,9 +282,11 @@ export function WhoPick({
                   data-row
                   data-who-pick={p?.actor_id ?? 'nobody'}
                   aria-checked={p ? on.includes(p.actor_id) : !one && on.length === 0}
+                  aria-disabled={closed(p) || undefined}
+                  data-who-closed={closed(p) || undefined}
                   onClick={() => pick(p?.actor_id ?? null)}
-                  className={`flex w-full items-center gap-3 px-3 text-left text-base text-ink ${p?.agent ? 'py-1' : ''}`}
-                  style={{ minHeight: 'var(--row-h)' }}
+                  className={`flex w-full items-center gap-3 px-3 text-left text-base text-ink ${p?.agent ? 'py-1' : ''} ${closed(p) ? 'cursor-default' : ''}`}
+                  style={{ minHeight: 'var(--row-h)', opacity: closed(p) ? 0.5 : undefined }}
                 >
                   {p ? <Avatar id={p.actor_id} name={p.name} url={p.avatar_url} size={20} /> : <span className="size-5" />}
                   {/* An agent, said under its name: giving it a task sets it
@@ -288,8 +295,9 @@ export function WhoPick({
                   <span className="flex min-w-px flex-1 flex-col">
                     <span className="truncate">{p?.name ?? W.noOne}</span>
                     {p?.agent && (
-                      <span data-who-agent className="truncate text-badge text-ink-3">
-                        {agentLabel(p)}
+                      /* Whose it is wraps rather than being cut: the name is the point. */
+                      <span data-who-agent className={`text-badge text-ink-3 ${closed(p) ? '' : 'truncate'}`}>
+                        {closed(p) ? W.takesOnlyFrom(p.connected_by_name ?? W.agent) : agentLabel(p)}
                       </span>
                     )}
                   </span>

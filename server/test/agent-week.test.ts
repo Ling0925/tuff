@@ -104,7 +104,11 @@ async function world() {
   /* Something from long ago, in the project apart: given forty days back,
      still open, with spend reported then. Open counts it; the period not. */
   const old = await task(apart, 'Given long ago', false)
-  await owner`update task set assignee_ids = array[${agent}]::uuid[] where id = ${old}`
+  /* Given by its connector, as the row's trigger asks (migration 341). */
+  await owner.begin(async (tx) => {
+    await tx`select set_config('app.actor_id', ${boss.ctx.actorId}, true)`
+    await tx`update task set assignee_ids = array[${agent}]::uuid[] where id = ${old}`
+  })
   await owner`
     insert into activity_event (id, workspace_id, project_id, actor_id, action, object_type, object_id, origin, meta, at)
     values (${uuidv7()}, ${boss.workspaceId}, ${apart}, ${boss.ctx.actorId}, 'task.update', 'task', ${old}, 'web',

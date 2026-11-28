@@ -138,6 +138,18 @@ export const PersonInWorkspace = z.object({
    * that chooses a document's people says it under the agent's name.
    */
   connected_by_name: z.string().nullable().optional(),
+  /**
+   * Whom an agent takes work from, for agents only:
+   * `connector`, its connector alone (and their other agents), or
+   * `project`, anybody on its projects. Absent on a person.
+   */
+  takes_work_from: z.enum(['connector', 'project']).optional(),
+  /**
+   * Whether the reader may give this agent work — assign it, wake it with a
+   * mention, name it on a list (`agent.give`). For agents only; a picker
+   * shows one the reader may not give work to, and says whose it is.
+   */
+  may_give_work: z.boolean().optional(),
 })
 
 /** The same person, as a project's member list answers: with their rights. */
@@ -737,6 +749,9 @@ export const ListInProject = z.object({
   agent_id: Uuid.nullable().optional(),
   /** That agent is off the project or disconnected, so the list gives nothing. */
   agent_gone: z.boolean().optional(),
+  /** That agent does not take work from the reader, so what they make or
+      move here stays with nobody on it. */
+  agent_refuses: z.boolean().optional(),
   /** How many tasks are in it. */
   tasks: Count.optional(),
 })
@@ -1221,6 +1236,11 @@ export const RoomPerson = z.object({
   presence: z.string().nullable().optional(),
   role: z.string().nullable().optional(),
   avatar_url: SignedLink.nullable().optional(),
+  /** For an agent: whose it is, whom it takes work from, and whether the
+      reader may give it work. */
+  connected_by_name: z.string().nullable().optional(),
+  takes_work_from: z.enum(['connector', 'project']).optional(),
+  may_give_work: z.boolean().optional(),
 })
 export const RoomPeople = z.object({
   members: z.array(RoomPerson),
@@ -1892,6 +1912,12 @@ export const AgentRow = z.object({
   active_at: z.string().nullable(),
   can_disconnect: z.boolean(),
   can_manage: z.boolean(),
+  /** Whom it takes work from — `connector` or `project`; changed by whoever
+      manages it with `PATCH /api/agents/:id`.
+      Optional, so an answer from before it still decodes. */
+  takes_work_from: z.enum(['connector', 'project']).optional(),
+  /** Whether the reader may give it work (`agent.give`). */
+  may_give_work: z.boolean().optional(),
   /** To whoever manages an agent reached by webhook: whether its webhook
       sends the receiver's own key as `Authorization` — never the key. */
   authorization_set: z.boolean().optional(),

@@ -1052,11 +1052,14 @@ public enum API {
         public let connections: [ConnectionElement]?
         public let createdAt: String
         public let createdBy: String
-        public let createdByName, name: String
+        public let createdByName: String
+        public let mayGiveWork: Bool?
+        public let name: String
         public let offeredProjectIDS, projectIDS: [String]
         public let reach: String
         public let status: AgentStatus?
         public let stopped: Bool?
+        public let takesWorkFrom: TakesWorkFrom?
         public let webhookShape: String?
         public let webhookStopped: Bool?
         public let webhookURL: String?
@@ -1072,16 +1075,18 @@ public enum API {
             case createdAt = "created_at"
             case createdBy = "created_by"
             case createdByName = "created_by_name"
+            case mayGiveWork = "may_give_work"
             case name
             case offeredProjectIDS = "offered_project_ids"
             case projectIDS = "project_ids"
             case reach, status, stopped
+            case takesWorkFrom = "takes_work_from"
             case webhookShape = "webhook_shape"
             case webhookStopped = "webhook_stopped"
             case webhookURL = "webhook_url"
         }
 
-        public init(activeAt: String?, actorID: String, authorizationSet: Bool?, avatarURL: String?, canDisconnect: Bool, canManage: Bool, connections: [ConnectionElement]?, createdAt: String, createdBy: String, createdByName: String, name: String, offeredProjectIDS: [String], projectIDS: [String], reach: String, status: AgentStatus?, stopped: Bool?, webhookShape: String?, webhookStopped: Bool?, webhookURL: String?) {
+        public init(activeAt: String?, actorID: String, authorizationSet: Bool?, avatarURL: String?, canDisconnect: Bool, canManage: Bool, connections: [ConnectionElement]?, createdAt: String, createdBy: String, createdByName: String, mayGiveWork: Bool?, name: String, offeredProjectIDS: [String], projectIDS: [String], reach: String, status: AgentStatus?, stopped: Bool?, takesWorkFrom: TakesWorkFrom?, webhookShape: String?, webhookStopped: Bool?, webhookURL: String?) {
             self.activeAt = activeAt
             self.actorID = actorID
             self.authorizationSet = authorizationSet
@@ -1092,12 +1097,14 @@ public enum API {
             self.createdAt = createdAt
             self.createdBy = createdBy
             self.createdByName = createdByName
+            self.mayGiveWork = mayGiveWork
             self.name = name
             self.offeredProjectIDS = offeredProjectIDS
             self.projectIDS = projectIDS
             self.reach = reach
             self.status = status
             self.stopped = stopped
+            self.takesWorkFrom = takesWorkFrom
             self.webhookShape = webhookShape
             self.webhookStopped = webhookStopped
             self.webhookURL = webhookURL
@@ -1163,6 +1170,11 @@ public enum API {
             self.threadID = threadID
             self.until = until
         }
+    }
+
+    public enum TakesWorkFrom: String, Codable, Sendable {
+        case connector = "connector"
+        case project = "project"
     }
 
     // MARK: - AgentMade
@@ -3587,6 +3599,7 @@ public enum API {
     public struct ListInProject: Codable, Sendable {
         public let agentGone: Bool?
         public let agentID: String?
+        public let agentRefuses: Bool?
         public let color: String?
         public let finishes: Bool?
         public let icon: String?
@@ -3600,14 +3613,16 @@ public enum API {
         public enum CodingKeys: String, CodingKey {
             case agentGone = "agent_gone"
             case agentID = "agent_id"
+            case agentRefuses = "agent_refuses"
             case color, finishes, icon, id, intake, name, narrow
             case sortKey = "sort_key"
             case tasks
         }
 
-        public init(agentGone: Bool?, agentID: String?, color: String?, finishes: Bool?, icon: String?, id: String, intake: Bool?, name: String, narrow: Bool?, sortKey: String?, tasks: Count?) {
+        public init(agentGone: Bool?, agentID: String?, agentRefuses: Bool?, color: String?, finishes: Bool?, icon: String?, id: String, intake: Bool?, name: String, narrow: Bool?, sortKey: String?, tasks: Count?) {
             self.agentGone = agentGone
             self.agentID = agentID
+            self.agentRefuses = agentRefuses
             self.color = color
             self.finishes = finishes
             self.icon = icon
@@ -4422,12 +4437,15 @@ public enum API {
         public let connectsAgents, createsProjects, invitesPeople: Bool?
         public let joinedAt: String?
         public let mayConnectAgents, mayCreateChannels: Bool?
-        public let mayCreateProjects, mayInvitePeople, maySeeMembers: Bool?
+        public let mayCreateProjects: Bool?
+        public let mayGiveWork: Bool?
+        public let mayInvitePeople, maySeeMembers: Bool?
         public let name: String
         public let presence: Presence?
         public let role: String?
         public let seesMembers: Bool?
         public let status: AgentStatus?
+        public let takesWorkFrom: TakesWorkFrom?
         public let title: String?
 
         public enum CodingKeys: String, CodingKey {
@@ -4443,14 +4461,17 @@ public enum API {
             case mayConnectAgents = "may_connect_agents"
             case mayCreateChannels = "may_create_channels"
             case mayCreateProjects = "may_create_projects"
+            case mayGiveWork = "may_give_work"
             case mayInvitePeople = "may_invite_people"
             case maySeeMembers = "may_see_members"
             case name, presence, role
             case seesMembers = "sees_members"
-            case status, title
+            case status
+            case takesWorkFrom = "takes_work_from"
+            case title
         }
 
-        public init(activeAt: String?, actorID: String, agent: Bool?, avatarURL: String?, connectedByName: String?, connectsAgents: Bool?, createsProjects: Bool?, invitesPeople: Bool?, joinedAt: String?, mayConnectAgents: Bool?, mayCreateChannels: Bool?, mayCreateProjects: Bool?, mayInvitePeople: Bool?, maySeeMembers: Bool?, name: String, presence: Presence?, role: String?, seesMembers: Bool?, status: AgentStatus?, title: String?) {
+        public init(activeAt: String?, actorID: String, agent: Bool?, avatarURL: String?, connectedByName: String?, connectsAgents: Bool?, createsProjects: Bool?, invitesPeople: Bool?, joinedAt: String?, mayConnectAgents: Bool?, mayCreateChannels: Bool?, mayCreateProjects: Bool?, mayGiveWork: Bool?, mayInvitePeople: Bool?, maySeeMembers: Bool?, name: String, presence: Presence?, role: String?, seesMembers: Bool?, status: AgentStatus?, takesWorkFrom: TakesWorkFrom?, title: String?) {
             self.activeAt = activeAt
             self.actorID = actorID
             self.agent = agent
@@ -4463,6 +4484,7 @@ public enum API {
             self.mayConnectAgents = mayConnectAgents
             self.mayCreateChannels = mayCreateChannels
             self.mayCreateProjects = mayCreateProjects
+            self.mayGiveWork = mayGiveWork
             self.mayInvitePeople = mayInvitePeople
             self.maySeeMembers = maySeeMembers
             self.name = name
@@ -4470,6 +4492,7 @@ public enum API {
             self.role = role
             self.seesMembers = seesMembers
             self.status = status
+            self.takesWorkFrom = takesWorkFrom
             self.title = title
         }
     }
@@ -4527,13 +4550,16 @@ public enum API {
         public let connectsAgents, createsProjects, invitesPeople: Bool?
         public let joinedAt: String?
         public let mayConnectAgents, mayCreateChannels: Bool?
-        public let mayCreateProjects, mayInvitePeople, maySeeMembers: Bool?
+        public let mayCreateProjects: Bool?
+        public let mayGiveWork: Bool?
+        public let mayInvitePeople, maySeeMembers: Bool?
         public let name: String
         public let presence: Presence?
         public let rights: [String]
         public let role: String?
         public let seesMembers: Bool?
         public let status: AgentStatus?
+        public let takesWorkFrom: TakesWorkFrom?
         public let title: String?
 
         public enum CodingKeys: String, CodingKey {
@@ -4549,14 +4575,17 @@ public enum API {
             case mayConnectAgents = "may_connect_agents"
             case mayCreateChannels = "may_create_channels"
             case mayCreateProjects = "may_create_projects"
+            case mayGiveWork = "may_give_work"
             case mayInvitePeople = "may_invite_people"
             case maySeeMembers = "may_see_members"
             case name, presence, rights, role
             case seesMembers = "sees_members"
-            case status, title
+            case status
+            case takesWorkFrom = "takes_work_from"
+            case title
         }
 
-        public init(activeAt: String?, actorID: String, agent: Bool?, avatarURL: String?, connectedByName: String?, connectsAgents: Bool?, createsProjects: Bool?, invitesPeople: Bool?, joinedAt: String?, mayConnectAgents: Bool?, mayCreateChannels: Bool?, mayCreateProjects: Bool?, mayInvitePeople: Bool?, maySeeMembers: Bool?, name: String, presence: Presence?, rights: [String], role: String?, seesMembers: Bool?, status: AgentStatus?, title: String?) {
+        public init(activeAt: String?, actorID: String, agent: Bool?, avatarURL: String?, connectedByName: String?, connectsAgents: Bool?, createsProjects: Bool?, invitesPeople: Bool?, joinedAt: String?, mayConnectAgents: Bool?, mayCreateChannels: Bool?, mayCreateProjects: Bool?, mayGiveWork: Bool?, mayInvitePeople: Bool?, maySeeMembers: Bool?, name: String, presence: Presence?, rights: [String], role: String?, seesMembers: Bool?, status: AgentStatus?, takesWorkFrom: TakesWorkFrom?, title: String?) {
             self.activeAt = activeAt
             self.actorID = actorID
             self.agent = agent
@@ -4569,6 +4598,7 @@ public enum API {
             self.mayConnectAgents = mayConnectAgents
             self.mayCreateChannels = mayCreateChannels
             self.mayCreateProjects = mayCreateProjects
+            self.mayGiveWork = mayGiveWork
             self.mayInvitePeople = mayInvitePeople
             self.maySeeMembers = maySeeMembers
             self.name = name
@@ -4577,6 +4607,7 @@ public enum API {
             self.role = role
             self.seesMembers = seesMembers
             self.status = status
+            self.takesWorkFrom = takesWorkFrom
             self.title = title
         }
     }
@@ -5568,22 +5599,32 @@ public enum API {
     // MARK: - RoomPerson
     public struct RoomPerson: Codable, Sendable {
         public let actorID: String
-        public let avatarURL: String?
+        public let avatarURL, connectedByName: String?
+        public let mayGiveWork: Bool?
         public let name: String
-        public let presence, role, title: String?
+        public let presence, role: String?
+        public let takesWorkFrom: TakesWorkFrom?
+        public let title: String?
 
         public enum CodingKeys: String, CodingKey {
             case actorID = "actor_id"
             case avatarURL = "avatar_url"
-            case name, presence, role, title
+            case connectedByName = "connected_by_name"
+            case mayGiveWork = "may_give_work"
+            case name, presence, role
+            case takesWorkFrom = "takes_work_from"
+            case title
         }
 
-        public init(actorID: String, avatarURL: String?, name: String, presence: String?, role: String?, title: String?) {
+        public init(actorID: String, avatarURL: String?, connectedByName: String?, mayGiveWork: Bool?, name: String, presence: String?, role: String?, takesWorkFrom: TakesWorkFrom?, title: String?) {
             self.actorID = actorID
             self.avatarURL = avatarURL
+            self.connectedByName = connectedByName
+            self.mayGiveWork = mayGiveWork
             self.name = name
             self.presence = presence
             self.role = role
+            self.takesWorkFrom = takesWorkFrom
             self.title = title
         }
     }

@@ -19,6 +19,7 @@ import { pageSize, timeCursor } from './limits.js'
 import { used } from './used.js'
 import { listTaker } from './tasks.js'
 import { momentFor, readAsked } from './reminders.js'
+import { connectorOf, mayGive, type WorkFrom } from '../intake.js'
 
 type Vars = { ctx: AuthContext }
 export const chat = new Hono<{ Variables: Vars }>()
@@ -871,7 +872,7 @@ chat.post('/conversations/:id/read', async (c) => {
 chat.get('/conversations/:id/members', async (c) => {
   const ctx = c.get('ctx')
   const id = c.req.param('id')
-  const { rows, chosen } = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
+  const { rows, chosen, mine } = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
     /* With what the list of them shows when opened — what each does and
        whether they are here — `docs/specs/room-people.md`. */
     const rows = await tx`
@@ -879,11 +880,16 @@ chat.get('/conversations/:id/members', async (c) => {
              /* Nothing a member waiting for their own Join keeps for the
                 workspaces they are in — password-after-proof.md. */
              case when m.joined_at is not null or m.actor_id is null then a.title end as title,
-             case when m.joined_at is not null then presence_of(a.seen_at, a.presence) end as presence, m.role
+             case when m.joined_at is not null then presence_of(a.seen_at, a.presence) end as presence, m.role,
+             /* Whom an agent takes work from, so the @ menu can say it
+                will not be told. */
+             g.takes_work_from, g.created_by as connected_by, b.name as connected_by_name
       from channel_members(${id}) cm
       join actor a on a.id = cm.actor_id
       left join membership m on m.actor_id = cm.actor_id
         and m.workspace_id = ${ctx.workspaceId} and m.deleted_at is null
+      left join agent g on g.actor_id = cm.actor_id and g.deleted_at is null
+      left join actor b on b.id = g.created_by
       /* Not a feedback page's actor, which is on the project only to file
          requests: nobody to mention or count. */
       where not page_actor(cm.actor_id)
@@ -893,10 +899,23 @@ chat.get('/conversations/:id/members', async (c) => {
        everyone looks the same — and the difference is what it has to say. */
     const [c2] = await tx<{ chosen: boolean }[]>`
       select chosen or project_id is null as chosen from conversation where id = ${id}`
-    return { rows, chosen: c2?.chosen === true }
+    return { rows, chosen: c2?.chosen === true, mine: await connectorOf(tx, ctx) }
   })
   return c.json({
-    members: rows.map((r) => faced(r as { avatar_key?: string | null })),
+    members: rows.map(({ takes_work_from, connected_by, connected_by_name, ...r }) => ({
+      ...faced(r as { avatar_key?: string | null }),
+      ...(takes_work_from
+        ? {
+            connected_by_name: connected_by_name as string,
+            takes_work_from: takes_work_from as WorkFrom,
+            may_give_work: mayGive(
+              ctx,
+              { actor_id: String(r.actor_id), takes_work_from: takes_work_from as WorkFrom, created_by: String(connected_by) },
+              mine,
+            ),
+          }
+        : {}),
+    })),
     chosen,
   })
 })

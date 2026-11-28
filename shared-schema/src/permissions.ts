@@ -241,6 +241,14 @@ export const Action = z.enum([
    */
   'agent.remove',
   /*
+   * Giving an agent work — assigning it a task, waking it with a mention or
+   * a reply, naming it on a list, putting it on a copy. An agent says whom
+   * it takes work from (`takesWorkFrom`): its connector, or everybody on
+   * its projects. Asked of the agent's setting and of who is giving, not of
+   * the giver's right to assign at all, which is asked as before.
+   */
+  'agent.give',
+  /*
    * Reading what one agent did this week or month — the tasks it took and
    * finished, the questions it asked, what it spent. Whoever the Members
    * screen is open to, and whoever connected it, since it works for them;
@@ -455,6 +463,18 @@ export type PermissionInput = {
   /** Whether the one asking connected the agent in question — `agent.manage`;
       for `content.edit.said`, the live agent that wrote the words. */
   connectedIt?: boolean
+  /**
+   * Whom the agent in question takes work from — `agent.give`,
+   * `connector`, or `project` (anybody on
+   * its projects). Unsaid is `project`, what every agent did before.
+   */
+  takesWorkFrom?: 'connector' | 'project'
+  /**
+   * Whether the one giving is that agent's own side: whoever connected it
+   * (in person or through their own token), another live agent the same
+   * person connected, or the agent itself.
+   */
+  itsConnectorsOwn?: boolean
   /** Whether the deployment trusts this person to run the product. */
   operator?: boolean
   /** Whether this person owns the server it runs on. */
@@ -694,6 +714,16 @@ export function can(action: Action, input: PermissionInput): boolean {
 
   if (input.board) return ON_A_BOARD.includes(action)
   if (input.feedbackPage) return input.onItsPage === true && ON_A_FEEDBACK_PAGE.includes(action)
+
+  /*
+   * Whom an agent takes work from. Its own
+   * setting, and nothing about the giver but whether they are its
+   * connector's side: not the owner's role, not a plan, not a right. An
+   * owner giving work to somebody's personal agent, which runs on that
+   * person's machine, is the case this is for. Whether the giver may
+   * assign at all is the endpoint's other question.
+   */
+  if (action === 'agent.give') return input.takesWorkFrom !== 'connector' || input.itsConnectorsOwn === true
 
   /* A member's rights in the workspace it joined, and no more: an owner's
      role held by an unproved account counts as a member's. */

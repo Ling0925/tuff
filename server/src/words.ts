@@ -398,6 +398,8 @@ export const ERRORS_FR: Record<string, string> = {
   'Choose people who are on this project.': 'Choisissez des personnes qui font partie de ce projet.',
   // A list an agent takes.
   'Choose an agent on this project.': 'Choisissez un agent de ce projet.',
+  /* Whom an agent takes work from. */
+  'Choose who can give it work.': 'Choisissez qui peut lui confier du travail.',
   'A list that finishes tasks can’t have an agent.': 'Une liste qui termine les tâches ne peut pas avoir d’agent.',
   'This link is for another account. Sign in to the account that asked for the change, then confirm.':
     'Ce lien est destiné à un autre compte. Connectez-vous au compte qui a demandé le changement, puis confirmez.',
@@ -486,6 +488,8 @@ export const ERRORS_FR_LIKE: [RegExp, (m: RegExpExecArray) => string][] = [
   ],
   /* `waysIn.ts`: a server's own provider that could not be read, by its name (`OIDC_NAME`). */
   [/^Couldn’t reach (.+)\. Try again later\.$/, (m) => `Impossible de joindre ${m[1]}. Réessayez plus tard.`],
+  /* `intake.ts`: an agent that takes work from its connector alone, by its connector's name. */
+  [/^This agent takes work only from (.+)\.$/, (m) => `Cet agent n’accepte du travail que de ${m[1]}.`],
 ]
 
 /* And the edition's own routes' (`edition.errorsFr`); on your own server,

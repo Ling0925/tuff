@@ -421,6 +421,27 @@ test('an agent is managed by whoever connected it alone, and taken away by the o
   assert.equal(can('agent.remove', base('member', { connectedIt: true, agent: true })), false)
 })
 
+test('an agent takes work from whom its connector says, the owner not exempt', () => {
+  const fromConnector = { takesWorkFrom: 'connector' as const }
+  for (const role of Role.options) {
+    // Only me: its connector's side alone — whatever the role, the plan, the rights or the token.
+    assert.equal(can('agent.give', base(role, fromConnector)), false, `${role}, not its connector's`)
+    assert.equal(can('agent.give', base(role, { ...fromConnector, rights: ['manage'], plan: 'unlimited' })), false)
+    assert.equal(can('agent.give', base(role, { ...fromConnector, itsConnectorsOwn: true })), true)
+    assert.equal(can('agent.give', base(role, { ...fromConnector, itsConnectorsOwn: true, viaMcp: true, plan: 'team' })), true)
+    // Its connector's other agent hands it work; anybody else's agent does not.
+    assert.equal(can('agent.give', base(role, { ...fromConnector, itsConnectorsOwn: true, agent: true, viaMcp: true })), true)
+    assert.equal(can('agent.give', base(role, { ...fromConnector, agent: true, viaMcp: true })), false)
+    // Everyone on its projects, and unsaid: as every agent did before.
+    assert.equal(can('agent.give', base(role, { takesWorkFrom: 'project' })), true)
+    assert.equal(can('agent.give', base(role, { takesWorkFrom: 'project', agent: true, viaMcp: true, plan: 'team' })), true)
+    assert.equal(can('agent.give', base(role)), true)
+  }
+  // An owner unproved, or on a host, is asked the same question and no other.
+  assert.equal(can('agent.give', base('owner', { ...fromConnector, unproved: true })), false)
+  assert.equal(can('agent.give', base('owner', { ...fromConnector, itsConnectorsOwn: true, onAHost: true })), true)
+})
+
 test('an agent’s week is read where the Members screen is open, or by whoever connected it', () => {
   const closed = { ...DEFAULT_SETTINGS, who_sees_members: 'owner' as const }
   assert.equal(can('agent.work.read', base('owner')), true)

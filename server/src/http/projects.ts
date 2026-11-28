@@ -21,6 +21,7 @@ import { subscribe } from './objects.js'
 import { faced, linkFor, put } from '../storage.js'
 import { rasterOf } from './files.js'
 import { statusByAgent } from '../doing.js'
+import { connectorOf, mayGive, type WorkFrom } from '../intake.js'
 import { isMoment, pageSize, spendOn } from './limits.js'
 import { LABELS_FR, SAMPLE, SAMPLE_FR, TEMPLATES_FR, doc, listName, type Label } from '../templates.js'
 import { languageOf, type Language } from '../words.js'
@@ -870,17 +871,20 @@ const mayRun = (ctx: AuthContext, projectId: string): boolean =>
 projects.get('/projects/:id/members', async (c) => {
   const ctx = c.get('ctx')
   /* With what each agent says it is doing now. */
-  const [rows, doing] = await withActor(ctx.actorId, ctx.workspaceId, (tx) =>
+  const [rows, doing, mine] = await withActor(ctx.actorId, ctx.workspaceId, (tx) =>
     Promise.all([
       tx`select pm.actor_id, a.name, a.avatar_key, m.role, pm.rights,
               exists (select 1 from agent g where g.actor_id = pm.actor_id and g.deleted_at is null) as agent,
               /* Whose agent it is: who connected it — the panel that chooses
                  a document's people says it under the agent's name. */
-              (select c.name from agent g join actor c on c.id = g.created_by
-                where g.actor_id = pm.actor_id and g.deleted_at is null) as connected_by_name,
-              h.active_at
+              c.name as connected_by_name,
+              h.active_at,
+              /* Whom it takes work from. */
+              g.takes_work_from, g.created_by as connected_by
        from project_member pm
        join actor a on a.id = pm.actor_id
+       left join agent g on g.actor_id = pm.actor_id and g.deleted_at is null
+       left join actor c on c.id = g.created_by
        left join membership m on m.actor_id = pm.actor_id
          and m.workspace_id = ${ctx.workspaceId} and m.deleted_at is null
        left join agents_last_here() h on h.actor_id = pm.actor_id
@@ -891,17 +895,24 @@ projects.get('/projects/:id/members', async (c) => {
        /* People first, the agents under them. */
        order by 6, a.name`,
       statusByAgent(tx),
+      connectorOf(tx, ctx),
     ]),
   )
   /* An agent's last visit, which a task it is working on shows. */
   return c.json({
-    members: rows.map(({ active_at, connected_by_name, ...r }) => ({
+    members: rows.map(({ active_at, connected_by_name, takes_work_from, connected_by, ...r }) => ({
       ...faced(r),
       ...(r.agent
         ? {
             active_at: active_at ? (active_at as Date).toISOString() : null,
             status: doing.get(String(r.actor_id)) ?? null,
             connected_by_name: connected_by_name ?? null,
+            takes_work_from: takes_work_from as WorkFrom,
+            may_give_work: mayGive(
+              ctx,
+              { actor_id: String(r.actor_id), takes_work_from: takes_work_from as WorkFrom, created_by: String(connected_by) },
+              mine,
+            ),
           }
         : {}),
     })),

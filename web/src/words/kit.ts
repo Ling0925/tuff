@@ -59,6 +59,9 @@ export const KIT = say({
   agent: ['Agent', 'Agent'],
   agentAwaySince: [(when: string) => `Agent · away since ${when}`, (when: string) => `Agent · absent depuis ${when}`],
   agentNotYet: ['Agent · not connected yet', 'Agent · pas encore connecté'],
+  /* An agent that takes work from its connector alone, to anybody else. */
+  takesOnlyFrom: [(name: string) => `Takes work only from ${name}`, (name: string) => `N’accepte du travail que de ${name}`],
+  notTold: ['Won’t be told', 'Ne sera pas prévenu'],
   projectIs: [(name: string) => `Project: ${name}`, (name: string) => `Projet : ${name}`],
   chooseAProject: ['Choose a project', 'Choisir un projet'],
   findAProject: ['Find a project', 'Trouver un projet'],

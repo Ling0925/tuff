@@ -31,7 +31,7 @@ export {
   MarkRails,
   DocMark,
 } from './kit/marks.jsx'
-export { Avatar, agentLabel } from './kit/avatar.jsx'
+export { Avatar, agentLabel, NotTold } from './kit/avatar.jsx'
 export { AgentDoing, AgentDoingOf, doingSaid, howLong } from './kit/doing.jsx'
 export type { Presence } from './kit/avatar.jsx'
 export {

@@ -16,7 +16,7 @@ import { upload, kindOf, measure, UploadInto } from '../data/upload.js'
 import { api } from '../data/api.js'
 import { recall, remember } from '../data/memory.js'
 import { Icon, type IconName } from './glyphs.jsx'
-import { Avatar, usePhone } from './kit.jsx'
+import { Avatar, NotTold, usePhone } from './kit.jsx'
 import { DocRef, Mention } from './refs.js'
 import { TaskChip } from './editor/taskChip.jsx'
 import { cleanLine } from '@tracker/shared-schema'
@@ -1436,6 +1436,7 @@ export function Editor({
                 >
                   <Avatar id={p.actor_id} name={p.name} url={p.avatar_url ?? null} size={20} />
                   <span className="min-w-px flex-1 truncate">{p.name}</span>
+                  <NotTold p={p} />
                 </button>
               ))}
             </div>
@@ -1538,7 +1539,15 @@ function warmLinkable(project: string) {
 }
 
 /** Somebody `@` can name: who they are and the face to show. */
-export type Callable = { actor_id: string; name: string; avatar_url?: string | null | undefined }
+export type Callable = {
+  actor_id: string
+  name: string
+  avatar_url?: string | null | undefined
+  /* An agent, and whether it will be told. */
+  agent?: boolean | undefined
+  may_give_work?: boolean | undefined
+  connected_by_name?: string | null | undefined
+}
 
 /**
  * The caret where the browser has already put it.

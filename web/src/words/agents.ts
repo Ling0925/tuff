@@ -112,6 +112,25 @@ export const AGENTS = say({
   done: ['Done', 'Terminé'],
   reachWebhook: ['Webhook', 'Webhook'],
   reachedHead: ['How it’s reached', 'Comment il est joint'],
+  /* Whom it takes work from. */
+  givesHead: ['Who can give it work', 'Qui peut lui confier du travail'],
+  givesMe: ['Only me', 'Moi seulement'],
+  givesMeLine: ['Others can’t assign or mention it', 'Les autres ne peuvent ni l’attribuer ni le mentionner'],
+  givesOnly: [(name: string) => `Only ${name}`, (name: string) => `Seulement ${name}`],
+  givesOnlyLine: [
+    (name: string) => `Only ${name} can assign or mention it`,
+    (name: string) => `Seul ${name} peut l’attribuer ou le mentionner`,
+  ],
+  givesProject: ['Everyone on its projects', 'Tout le monde sur ses projets'],
+  givesProjectLine: ['Anyone who can assign tasks there', 'Toute personne pouvant y attribuer des tâches'],
+  givesHint: [
+    'It runs where you run it, with your access there. Tasks it already has stay on it.',
+    'Il s’exécute là où vous le lancez, avec vos accès. Les tâches qu’il a déjà lui restent attribuées.',
+  ],
+  couldntChangeGives: [
+    'Couldn’t change who can give it work. Try again.',
+    'Impossible de modifier qui peut lui confier du travail. Réessayez.',
+  ],
   people: ['People', 'Personnes'],
   copy: ['Copy', 'Copier'],
   copied: ['Copied', 'Copié'],

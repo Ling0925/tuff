@@ -16,6 +16,7 @@ import { record } from './activity.js'
 import { spendOn } from './limits.js'
 import { publish } from '../realtime.js'
 import { cleanDoing, inRoom, liveStatuses, sayDoing, statusByAgent, stopDoing } from '../doing.js'
+import { mayGive, type WorkFrom } from '../intake.js'
 
 type Vars = { ctx: AuthContext }
 
@@ -58,6 +59,7 @@ agents.get('/agents', async (c) => {
           name: string
           avatar_key: string | null
           reach: string
+          takes_work_from: WorkFrom
           created_by: string
           created_by_name: string
           created_at: Date
@@ -72,7 +74,7 @@ agents.get('/agents', async (c) => {
           stopped: boolean
         }[]
       >`
-      select g.actor_id, a.name, a.avatar_key, g.reach, g.created_by, b.name as created_by_name, g.created_at,
+      select g.actor_id, a.name, a.avatar_key, g.reach, g.takes_work_from, g.created_by, b.name as created_by_name, g.created_at,
              /* Stopped when whoever connected it was put out of the account:
                 its tokens revoked, its webhook off; a new token starts it
                 again. */
@@ -147,6 +149,9 @@ agents.get('/agents', async (c) => {
         active_at: r.active_at ? r.active_at.toISOString() : null,
         can_disconnect: remove,
         can_manage: manage,
+        /* Whether the reader may give it work.
+           Never asked by an agent: this list is not an agent's to read. */
+        may_give_work: mayGive(ctx, r, null),
         status: doing.get(r.actor_id) ?? null,
       }
     }),
@@ -265,12 +270,16 @@ agents.patch('/agents/:id', async (c) => {
   const keyed = keyOf(raw)
   if (keyed === 'invalid') return c.json(badKey, 400)
   const named = raw && typeof raw === 'object' && 'name' in raw
-  if (!named && keyed === undefined) return c.json({ error: { code: 'invalid', message: 'Give it a name.' } }, 400)
+  /* Whom it takes work from. */
+  const from = raw && typeof raw === 'object' && 'takes_work_from' in raw ? WorkFromSaid.safeParse(raw.takes_work_from) : undefined
+  if (from && !from.success) return c.json({ error: { code: 'invalid', message: 'Choose who can give it work.' } }, 400)
+  if (!named && keyed === undefined && from === undefined) return c.json({ error: { code: 'invalid', message: 'Give it a name.' } }, 400)
   const body = z.object({ name: z.string().trim().min(1).max(60).optional() }).safeParse(raw)
   if (!body.success || (named && body.data.name === undefined)) {
     return c.json({ error: { code: 'invalid', message: 'Give it a name.' } }, 400)
   }
   const name = body.data.name
+  const takes = from?.data
   const done = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
     if (keyed !== undefined) {
       const [hook] = await tx<{ shape: string }[]>`select shape from agent_webhook_said(${id})`
@@ -292,12 +301,28 @@ agents.patch('/agents/:id', async (c) => {
         await record(tx, ctx, 'agent.rename', { meta: { agent_id: id, was: was.name, renamed: name } })
       }
     }
+    if (takes !== undefined) {
+      const [was] = await tx<{ takes_work_from: WorkFrom; name: string }[]>`
+        select g.takes_work_from, a.name from agent g join actor a on a.id = g.actor_id where g.actor_id = ${id}`
+      const [r] = await tx<{ ok: boolean }[]>`select agent_takes_work(${id}, ${takes}) as ok`
+      if (!r?.ok) return false
+      /* Assignments it already holds stay as they are; from now on only
+         this decides who gives it more. */
+      if (was && was.takes_work_from !== takes) {
+        await record(tx, ctx, 'agent.work_from', {
+          meta: { agent_id: id, name: was.name, was: was.takes_work_from, takes_work_from: takes },
+        })
+      }
+    }
     return true
   })
   if (done === 'no_webhook') return c.json({ error: { code: 'invalid', message: 'This agent has no webhook.' } }, 400)
   if (done === 'routine') return c.json(routineNeedsToken, 400)
   return done ? c.json({ ok: true }) : c.json({ error: { code: 'not_found' } }, 404)
 })
+
+/** Whom it takes work from, as `PATCH` says it. */
+const WorkFromSaid = z.enum(['connector', 'project'])
 
 /** How a reach change is asked: MCP, or a webhook at an address in a shape. */
 const Reach = z.discriminatedUnion('reach', [
