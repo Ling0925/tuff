@@ -104,6 +104,9 @@ export const ERRORS_FR: Record<string, string> = {
   'Linear didn’t accept that key.': 'Linear n’a pas accepté cette clé.',
   'Linear asked us to wait. Try again in a minute.': 'Linear nous demande de patienter. Réessayez dans une minute.',
   'Couldn’t reach Linear. Try again.': 'Impossible de joindre Linear. Réessayez.',
+  /* An agent's run. */
+  'This run is not running.': 'Cette exécution n’est pas en cours.',
+  'This run has finished.': 'Cette exécution est terminée.',
   'Enter your Jira site, like acme.atlassian.net.': 'Indiquez votre site Jira, par exemple acme.atlassian.net.',
   'Enter the email and API token you use for Jira.': 'Indiquez l’e-mail et le jeton d’API que vous utilisez pour Jira.',
   'Jira didn’t accept that email and token.': 'Jira n’a pas accepté cet e-mail et ce jeton.',
