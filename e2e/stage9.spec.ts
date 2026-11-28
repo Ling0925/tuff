@@ -12358,8 +12358,8 @@ test('a document row opens from anywhere on it', async ({ page }) => {
   await add(page, 'new-document', name)
   const row = page.locator('[data-file]').filter({ hasText: name }).first()
   await expect(row).toBeVisible({ timeout: 15_000 })
-  /* The line under the name, not the name. */
-  await row.getByText('Document').first().click()
+  /* The line under the name, not the name — who wrote it and when. */
+  await row.getByText(/Updated /).first().click()
   await expect(page.getByTestId('file-name')).toHaveValue(name, { timeout: 15_000 })
 })
 
