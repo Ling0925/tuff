@@ -1593,6 +1593,15 @@ written. `wrap` (long lines wrapped at the block's edge, not scrolled) and
 absent. Markdown written out carries the language and not the two
 booleans; a block an agent leaves unchanged through `update_doc` keeps them.
 
+**A formula** is LaTeX, and nothing new in the shape.
+A block is a code block whose `language` is
+`math` (```` ```math ````, as GitHub writes it). A formula in a line is the
+text itself, `$E = mc^2$`, between two dollars that touch it — not `$5 and
+$10`. The web draws both; a client that does not shows the text. Markdown
+written through a token keeps a line's formula as its words, `_` and `*`
+inside it included, and reads `$$` on lines of their own as a block in
+`math`.
+
 **A callout and a toggle** are blocks too. A
 callout holds blocks under an emoji, in one of five tones; anything else in
 `tone` is read as `grey`:

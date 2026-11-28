@@ -66,6 +66,7 @@ function ownServerPage(): Plugin {
 /*
  * Mermaid, SheetJS and mammoth, and everything only they use, under
  * `assets/later/`, and
+ * KaTeX too, with its stylesheet and its fonts.
  *
  * The service worker keeps every file the bundles name, by following the
  * names they carry (`public/sw.js`), so a window opened offline is the app.
@@ -81,7 +82,7 @@ function ownServerPage(): Plugin {
  * is kept as it always was. A workbook or a Word file opened offline is
  * not previewed, which the window says; it is still there to save.
  */
-const LATER = /\/src\/data\/(diagram|sheet|word)\.ts$/
+const LATER = /\/src\/data\/(diagram|sheet|word|formula)\.ts$/
 let later = new Set<string>()
 function laterChunks(): Plugin {
   return {
@@ -90,7 +91,7 @@ function laterChunks(): Plugin {
     buildEnd() {
       const ids = [...this.getModuleIds()]
       const roots = ids.filter((id) => LATER.test(id))
-      if (!roots.length) return
+      if (roots.length === 0) return
       const walk = (from: string[], stop: string[] = []) => {
         const seen = new Set<string>()
         const next = [...from]
@@ -121,6 +122,12 @@ export default defineConfig({
           chunk.moduleIds.length > 0 && chunk.moduleIds.every((id) => later.has(id))
             ? 'assets/later/[name]-[hash].js'
             : 'assets/[name]-[hash].js',
+        /* KaTeX's stylesheet — the formula chunk's own — and the fonts it
+           names, beside the chunk: fetched with the first formula. */
+        assetFileNames: (asset) =>
+          asset.names.some((n) => /^formula.*\.css$|^KaTeX_/.test(n))
+            ? 'assets/later/[name]-[hash][extname]'
+            : 'assets/[name]-[hash][extname]',
       },
     },
   },

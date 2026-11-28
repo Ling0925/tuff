@@ -2260,6 +2260,79 @@ html[data-follow] .prose-body .ProseMirror a {
 .code-diagram[data-comment] {
   background: var(--sunken) !important;
 }
+/*
+ * A formula. In the body's ink, light and dark:
+ * KaTeX draws in the colour round it, its roots and rules included. A
+ * block on the body's own ground — it is part of the writing, not a box of
+ * code — centred, as tall as the bar over it at the least so the bar never
+ * stands over the edge, and scrolled sideways inside itself when wider
+ * than the column. In a line, a little larger than the words round it,
+ * as KaTeX sets it, though not by the fifth KaTeX gives it.
+ */
+.code-formula {
+  min-height: 56px;
+  padding: 16px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  border-radius: var(--r-row);
+  color: var(--ink);
+  user-select: none;
+  transition: background-color 150ms var(--ease-out);
+}
+.code-formula .katex-display {
+  margin: 0;
+}
+.code-formula .katex,
+.formula-inline .katex {
+  font-size: 1.1em;
+}
+.code-block[data-formula-block]:hover > .code-formula {
+  background: var(--hover);
+}
+.prose-body .ProseMirror-focused .ProseMirror-selectednode > .code-block > .code-formula {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.formula-inline {
+  position: relative;
+  color: inherit;
+}
+.prose-body .ProseMirror[contenteditable='true'] .formula-inline {
+  cursor: text;
+}
+/* The words a typeset formula stands for: hidden in the editor while it
+   stands; read, out of sight but copied, while the drawing is not. */
+.formula-hidden {
+  display: none;
+}
+.formula-source {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: pre;
+}
+.formula-drawn {
+  user-select: none;
+}
+/* The caret in a formula: its words, on a patch of the code's ground that
+   takes no room. */
+.formula-words {
+  background: var(--sunken);
+  box-shadow: 0 0 0 2px var(--sunken);
+  border-radius: 2px;
+}
+/* A formula KaTeX can't read: its words, underlined in dots, the reason as a tooltip. */
+.formula-broken {
+  text-decoration: underline dotted var(--ink-3);
+  text-underline-offset: 4px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .code-formula {
+    transition: none;
+  }
+}
 /* Under the code of a diagram that can't be drawn: one line, quiet. */
 .code-diagram-error {
   padding-top: 8px;

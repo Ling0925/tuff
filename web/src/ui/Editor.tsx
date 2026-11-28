@@ -22,6 +22,7 @@ import { TaskChip } from './editor/taskChip.jsx'
 import { cleanLine } from '@tracker/shared-schema'
 import { PersonDoorsContext } from './PersonCard.jsx'
 import { Autolink } from './autolink.js'
+import { Formulas } from './editor/formulas.js'
 import * as sending from '../data/sending.js'
 import { EDITOR as W } from '../words/editor.js'
 import { type Block, offered, PhoneDock, TextBar, Mark } from './editor/bars.jsx'
@@ -280,6 +281,8 @@ export function Editor({
       DocRef,
       /* An address stored as words, drawn as the link it is. */
       Autolink,
+      /* `$…$` drawn as its formula, stored as its words. */
+      Formulas,
       /* Not resizable: a column is as wide as the table divides it, and a
          table wider than the body scrolls inside its own frame — the
          wrapper — rather than pushing the page. */

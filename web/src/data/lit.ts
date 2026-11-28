@@ -71,8 +71,8 @@ function remember(key: string, make: () => Tree): Tree {
 /** The grammar a written language means: a fence's `shell` is Bash, not a terminal's transcript. */
 function grammarOf(written: string): string | null {
   const known = languageOf(written)
-  /* A diagram's words are not coloured by a guess: they are drawn. */
-  if (known?.id === 'mermaid') return 'plaintext'
+  /* A diagram's words and a formula's are not coloured by a guess: they are drawn. */
+  if (known?.id === 'mermaid' || known?.id === 'math') return 'plaintext'
   if (known) return known.id
   return lowlight.registered(written) ? written : null
 }

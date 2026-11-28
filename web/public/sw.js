@@ -32,6 +32,8 @@ const SHELL = 'shell-v3'
  * part of the build, and wanted only where a diagram is drawn, so it is
  * fetched then and not sent to every device on every deploy. Offline, a
  * diagram that has not come is its code.
+ * KaTeX, its stylesheet and its fonts are there too, for the same reason:
+ * offline, a formula that has not come is its words.
  */
 async function keepShell(page) {
   const cache = await caches.open(SHELL)

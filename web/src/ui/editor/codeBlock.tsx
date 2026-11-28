@@ -19,7 +19,21 @@ import { CODE as W } from '../../words/code.js'
 import { Icon } from '../glyphs.jsx'
 import { isDiagram, isDiagramBlock, looksLikeMermaid } from '../../data/diagrams.js'
 import { LANGUAGE_NAMES } from '../../words/code.js'
-import { type BlockView, CodeBar, CodeOptions, CopyCode, DiagramBroken, DiagramPicture, LanguagePick, useDiagramBlock } from '../code.jsx'
+import {
+  type BlockView,
+  CodeBar,
+  CodeOptions,
+  CopyCode,
+  DiagramBroken,
+  DiagramPicture,
+  FormulaBroken,
+  FormulaShown,
+  FormulaTools,
+  LanguagePick,
+  useDiagramBlock,
+  useFormulaBlock,
+} from '../code.jsx'
+import { isFormulaLanguage } from '../../data/formulas.js'
 import { DiagramPreview, DiagramTools, usePreview } from '../diagram.jsx'
 import type { OnWords } from '../Editor.jsx'
 
@@ -44,6 +58,9 @@ import type { OnWords } from '../Editor.jsx'
  * — it is what the block is — and is shown whenever the caret is in it. A
  * block on Auto detect whose words read as Mermaid is one too, and Mermaid
  * pasted into a body becomes one (`diagramPaste`).
+ *
+ * A block in `math` is a formula, typeset by KaTeX, the same way: its bar
+ * is Copy, Code and the bin, and the caret in it shows its LaTeX.
  */
 
 /* The code block the kit would have made. `addExtensions` is how the kit
@@ -111,11 +128,14 @@ function CodeView({ node, editor, getPos }: NodeViewProps) {
   /* A diagram shows its code while the caret is in it: typed into, a
      diagram is its words, and the picture comes back on Code pressed again. */
   const box = useRef<HTMLDivElement | null>(null)
-  const isChart = isDiagramBlock(node.attrs.language, text)
+  const isFormula = isFormulaLanguage(node.attrs.language)
+  const isChart = !isFormula && isDiagramBlock(node.attrs.language, text)
+  /* Drawn as something other than its code: a diagram, or a formula. */
+  const drawn = isChart || isFormula
   const [view, setView] = useState<BlockView>('diagram')
   useEffect(() => {
-    if (inside && isChart) setView('code')
-  }, [inside, isChart])
+    if (inside && drawn) setView('code')
+  }, [inside, drawn])
   /* Left by the keys — Escape, which selects the block whole, or an arrow
      past its last line — the picture is drawn again: nothing is under a
      pointer to move. Left by a press elsewhere it stays code, so what was
@@ -135,11 +155,12 @@ function CodeView({ node, editor, getPos }: NodeViewProps) {
   }, [editor])
   const was = useRef(inside)
   useEffect(() => {
-    if (was.current && !inside && isChart && keyed.current) setView('diagram')
+    if (was.current && !inside && drawn && keyed.current) setView('diagram')
     was.current = inside
-  }, [inside, isChart])
+  }, [inside, drawn])
   const showing: BlockView = inside ? 'code' : view
   const diagram = useDiagramBlock(box, text, isChart, showing)
+  const formula = useFormulaBlock(box, text, isFormula, showing)
   const preview = usePreview(text)
   /* The threads on its code, for the picture to open — `selection-comments.md`. */
   const threads = useMemo(() => {
@@ -176,6 +197,11 @@ function CodeView({ node, editor, getPos }: NodeViewProps) {
         .setTextSelection(at + 1)
         .focus()
         .run()
+  }
+  /** The block chosen whole, with the ring a picture wears. */
+  const choose = () => {
+    const at = getPos()
+    if (typeof at === 'number') editor.chain().setNodeSelection(at).focus().run()
   }
   const remove = () => {
     const at = getPos()
@@ -225,21 +251,22 @@ function CodeView({ node, editor, getPos }: NodeViewProps) {
       className="code-block"
       data-code-block
       data-diagram-block={isChart || undefined}
+      data-formula-block={isFormula || undefined}
       data-wrap={wrap || undefined}
       data-lines={numbered || undefined}
       data-active={inside || held > 0 || undefined}
       {...(writable ? {} : { 'data-read': '' })}
       style={numbered ? ({ '--gutter': `${gutterFor(count)}px` } as React.CSSProperties) : undefined}
     >
-      <CodeBar diagram={isChart}>
-        {isChart && showing === 'code' && writable && (
+      <CodeBar diagram={drawn}>
+        {drawn && showing === 'code' && writable && (
           <>
             <LanguagePick
               value={node.attrs.language}
-              said={LANGUAGE_NAMES.mermaid}
+              said={isChart ? LANGUAGE_NAMES.mermaid : undefined}
               onPick={(id) => {
                 set({ language: id })
-                if (isDiagram(id)) showDiagram()
+                if (isDiagram(id) || isFormulaLanguage(id)) showDiagram()
               }}
               onOpen={hold}
             />
@@ -252,8 +279,15 @@ function CodeView({ node, editor, getPos }: NodeViewProps) {
             />
           </>
         )}
-        {isChart && showing === 'code' && !writable && <ReadName language={node.attrs.language} chart />}
-        {isChart ? (
+        {drawn && showing === 'code' && !writable && <ReadName language={node.attrs.language} chart={isChart} />}
+        {isFormula ? (
+          <FormulaTools
+            code={() => node.textContent}
+            showingCode={showing === 'code'}
+            onCode={() => (showing === 'code' ? showDiagram() : showCode())}
+            onRemove={writable ? remove : undefined}
+          />
+        ) : isChart ? (
           <DiagramTools
             code={() => node.textContent}
             showingCode={showing === 'code'}
@@ -291,12 +325,14 @@ function CodeView({ node, editor, getPos }: NodeViewProps) {
         )}
       </CodeBar>
       {diagram.picture && <DiagramPicture drawn={diagram.picture} onOpen={preview.show} threads={threads} />}
+      {formula.html !== null && <FormulaShown html={formula.html} onPress={choose} onOpen={writable ? showCode : undefined} />}
       {/* The code stays in the document while the picture is up: it is what
           the block holds, and the editor's to keep. */}
-      <pre spellCheck={false} style={diagram.picture ? { display: 'none' } : undefined}>
+      <pre spellCheck={false} style={diagram.picture || formula.html !== null ? { display: 'none' } : undefined}>
         <NodeViewContent<'code'> as="code" style={{ whiteSpace: wrap ? 'pre-wrap' : 'pre' }} />
       </pre>
       {diagram.broken !== null && <DiagramBroken why={diagram.broken} />}
+      {formula.broken !== null && <FormulaBroken why={formula.broken} />}
       {preview.open && <DiagramPreview code={text} onWrite={writable ? write : undefined} onClose={closed} />}
     </NodeViewWrapper>
   )

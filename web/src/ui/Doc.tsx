@@ -3,7 +3,7 @@ import { isPersonId, PersonDoorsContext, personOf } from './PersonCard.jsx'
 import { onReach, Unreachable, isGone } from '../data/api.js'
 import { Icon } from './glyphs.jsx'
 import { BAR, MORE } from '../data/words.js'
-import { ReadCode } from './code.jsx'
+import { CodeTools, InlineFormula, ReadCode } from './code.jsx'
 import { fileLine } from '../data/bytes.js'
 import { fileLinks, knownLinks, sizeOf, type Links } from '../data/files.js'
 import { previewOf } from '../data/sending.js'
@@ -11,7 +11,7 @@ import { DocName, TaskName } from './TaskCard.jsx'
 import { isKlipy } from '../data/gifs.js'
 import { LinkCard } from './LinkCard.jsx'
 import { DOC as W } from '../words/doc.js'
-import { addresses } from '@tracker/shared-schema'
+import { addresses, formulas } from '@tracker/shared-schema'
 import { followHere } from '../data/route.js'
 import { emojiOf, toneOf } from '../data/callout.js'
 import { useFileView } from './FileView.jsx'
@@ -121,6 +121,26 @@ function linked(text: string): React.ReactNode {
   return parts
 }
 
+/**
+ * A run of words, with its formulas typeset —
+ * and its addresses linked. Not in a room's messages, which draw words as
+ * they always did, as they draw code.
+ */
+function Worded({ text }: { text: string }) {
+  const tools = useContext(CodeTools)
+  const found = tools ? formulas(text) : []
+  if (found.length === 0) return <>{linked(text)}</>
+  const parts: React.ReactNode[] = []
+  let at = 0
+  for (const f of found) {
+    if (f.index > at) parts.push(<span key={`w${at}`}>{linked(text.slice(at, f.index))}</span>)
+    parts.push(<InlineFormula key={`f${f.index}`} tex={f.tex} words={f.text} />)
+    at = f.index + f.text.length
+  }
+  if (at < text.length) parts.push(<span key={`w${at}`}>{linked(text.slice(at))}</span>)
+  return <>{parts}</>
+}
+
 /*
  * Where each link really goes, drawn beside it — for a body whose words are
  * a stranger's: a room's incoming webhook.
@@ -151,7 +171,7 @@ function LinkHost({ href }: { href: string }) {
 
 function marked(node: Node, key: string) {
   const plainly = !(node.marks ?? []).some((m) => m.type === 'link' || m.type === 'code')
-  let out: React.ReactNode = plainly ? linked(node.text ?? '') : (node.text ?? '')
+  let out: React.ReactNode = plainly ? <Worded text={node.text ?? ''} /> : (node.text ?? '')
   for (const m of node.marks ?? []) {
     if (m.type === 'bold') out = <strong>{out}</strong>
     else if (m.type === 'italic') out = <em>{out}</em>

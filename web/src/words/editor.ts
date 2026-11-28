@@ -24,6 +24,10 @@ export const EDITOR = say({
   numberedList: ['Numbered list', 'Liste numérotée'],
   quote: ['Quote', 'Citation'],
   codeBlock: ['Code block', 'Bloc de code'],
+  /* A formula in LaTeX, drawn. The a word;
+     `formulaFind` is what else typed after the slash finds it. */
+  formula: ['Formula', 'Formule'],
+  formulaFind: ['math equation LaTeX', 'maths équation LaTeX'],
   divider: ['Divider', 'Séparateur'],
   table: ['Table', 'Tableau'],
   link: ['Link', 'Lien'],

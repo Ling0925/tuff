@@ -43,6 +43,9 @@ const ALL: readonly Language[] = [
   /* Not a grammar but a diagram: drawn as a picture, its code uncoloured —
      `diagrams.ts`. */
   { id: 'mermaid', also: ['mmd'] },
+  /* Not a grammar either but a formula, LaTeX drawn by KaTeX, written
+     ```math as GitHub has it — `formulas.ts`. */
+  { id: 'math', also: ['katex'] },
   { id: 'objectivec', also: ['objc', 'objective-c', 'obj-c', 'mm'] },
   { id: 'perl', also: ['pl', 'pm'] },
   { id: 'php', also: [] },

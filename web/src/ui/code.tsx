@@ -5,7 +5,8 @@ import { tokens } from '../data/highlight.js'
 import { CODE as W, LANGUAGE_NAMES } from '../words/code.js'
 import { Icon } from './glyphs.jsx'
 import { Popover, Switch, usePhone } from './kit.jsx'
-import { DiagramPreview, DiagramTools, usePreview } from './diagram.jsx'
+import { DiagramPreview, DiagramTool, DiagramTools, usePreview } from './diagram.jsx'
+import { blockTex, isFormulaLanguage, isTypeset, useFormula } from '../data/formulas.js'
 
 /**
  * A code block's bar and the block as it is read.
@@ -264,11 +265,14 @@ function ReadBlock({ code, language, wrap, numbered }: { code: string; language:
     () => (lit && tree ? lit.lines(tree) : code.split('\n').map((l) => (l ? [{ text: l, classes: [] as string[] }] : []))),
     [lit, tree, code],
   )
-  const chart = isDiagramBlock(language, code)
+  const formula = isFormulaLanguage(language)
+  const chart = !formula && isDiagramBlock(language, code)
+  const drawn = chart || formula
   const name = chart ? LANGUAGE_NAMES.mermaid : readName(language, lit, tree && lit ? lit.guessed(tree) : null)
   const box = useRef<HTMLDivElement | null>(null)
   const [view, setView] = useState<BlockView>('diagram')
   const diagram = useDiagramBlock(box, code, chart, view)
+  const typeset = useFormulaBlock(box, code, formula, view)
   const preview = usePreview(code)
   /* Back to where it was opened from: the block's Expand, or the block. */
   const closed = () => {
@@ -279,17 +283,18 @@ function ReadBlock({ code, language, wrap, numbered }: { code: string; language:
   return (
     <div
       ref={box}
-      tabIndex={chart ? -1 : undefined}
+      tabIndex={drawn ? -1 : undefined}
       className="code-block"
       data-code-block
       data-read
       data-diagram-block={chart || undefined}
+      data-formula-block={formula || undefined}
       data-wrap={wrap || undefined}
       data-lines={numbered || undefined}
       style={numbered ? ({ '--gutter': `${gutterFor(rows.length)}px` } as React.CSSProperties) : undefined}
     >
-      <CodeBar diagram={chart}>
-        {name && (!chart || view === 'code') && (
+      <CodeBar diagram={drawn}>
+        {name && (!drawn || view === 'code') && (
           <span className="code-name" data-code-name>
             {name}
           </span>
@@ -301,12 +306,20 @@ function ReadBlock({ code, language, wrap, numbered }: { code: string; language:
             onCode={() => setView((v) => (v === 'code' ? 'diagram' : 'code'))}
             onExpand={preview.show}
           />
+        ) : formula ? (
+          <FormulaTools
+            code={() => code}
+            showingCode={view === 'code'}
+            onCode={() => setView((v) => (v === 'code' ? 'diagram' : 'code'))}
+          />
         ) : (
           <CopyCode text={() => code} />
         )}
       </CodeBar>
       {diagram.picture ? (
         <DiagramPicture drawn={diagram.picture} onOpen={preview.show} />
+      ) : typeset.html !== null ? (
+        <FormulaShown html={typeset.html} />
       ) : (
         <pre className="text-sm">
           <code>
@@ -329,6 +342,7 @@ function ReadBlock({ code, language, wrap, numbered }: { code: string; language:
         </pre>
       )}
       {diagram.broken !== null && <DiagramBroken why={diagram.broken} />}
+      {typeset.broken !== null && <FormulaBroken why={typeset.broken} />}
       {preview.open && <DiagramPreview code={code} onClose={closed} />}
     </div>
   )
@@ -397,6 +411,134 @@ export function DiagramBroken({ why }: { why: string }) {
     <div className="code-diagram-error" data-diagram-error contentEditable={false}>
       {why ? `${W.broken} ${why}` : W.broken}
     </div>
+  )
+}
+
+/* ------------------------------------------------------------ formulas */
+
+/**
+ * What a formula block shows: its formula typeset, or the reason it cannot
+ * be — and neither for a block shown as code, or before KaTeX is here,
+ * when it is its code. KaTeX is asked for as the block comes near the
+ * screen; once it is here, a block is typeset in the frame that draws it.
+ */
+export function useFormulaBlock(
+  box: React.RefObject<HTMLElement | null>,
+  code: string,
+  is: boolean,
+  view: BlockView,
+): { html: string | null; broken: string | null } {
+  const shown = is && view === 'diagram'
+  const near = useNear(box, shown)
+  const typeset = useFormula(blockTex(code), true, shown && near)
+  if (!shown || !typeset || !blockTex(code)) return { html: null, broken: null }
+  return isTypeset(typeset) ? { html: typeset.html, broken: null } : { html: null, broken: typeset.error }
+}
+
+/**
+ * A formula block, typeset: KaTeX's markup, scrubbed (`data/formula.ts`),
+ * centred on the body's own ground in the body's ink. A double-click in
+ * the editor shows its code with the caret in it.
+ */
+export function FormulaShown({
+  html,
+  onPress,
+  onOpen,
+}: {
+  html: string
+  /** In the editor, a press: the block chosen whole, as a picture is — not the caret put in the code it hides. */
+  onPress?: (() => void) | undefined
+  /** A double-click: the code, with the caret in it. */
+  onOpen?: (() => void) | undefined
+}) {
+  return (
+    <div
+      className="code-formula"
+      data-formula
+      data-node-control={onPress ? '' : undefined}
+      contentEditable={false}
+      onMouseDown={(e) => {
+        if (!onPress || e.button !== 0) return
+        e.preventDefault()
+        onPress()
+      }}
+      onDoubleClick={(e) => {
+        if (!onOpen) return
+        e.preventDefault()
+        onOpen()
+      }}
+      /* KaTeX's markup with trust off, passed through an allow-list — data/formula.ts. */
+      dangerouslySetInnerHTML={{ __html: html }}
+    />
+  )
+}
+
+/** Under the code of a formula KaTeX can't read: that it can't, and what KaTeX said. */
+export function FormulaBroken({ why }: { why: string }) {
+  return (
+    <div className="code-diagram-error" data-formula-error contentEditable={false}>
+      {why ? `${W.formulaBroken} ${why}` : W.formulaBroken}
+    </div>
+  )
+}
+
+/**
+ * A formula in a line that is read, typeset: KaTeX's markup, and its words
+ * beside it out of sight — so a selection copied across it comes out as
+ * the `$…$` it was written as, not as KaTeX's two drawings of it. Its words
+ * until KaTeX is here, asked for as it comes near the screen; a broken one
+ * is its words, with KaTeX's reason as a tooltip.
+ */
+export function InlineFormula({ tex, words }: { tex: string; words: string }) {
+  const box = useRef<HTMLSpanElement | null>(null)
+  const near = useNear(box, true)
+  const typeset = useFormula(tex, false, near)
+  if (!isTypeset(typeset))
+    return (
+      <span
+        ref={box}
+        data-formula-inline-words
+        data-formula-broken={typeset ? '' : undefined}
+        className={typeset ? 'formula-broken' : undefined}
+        title={typeset?.error || undefined}
+      >
+        {words}
+      </span>
+    )
+  return (
+    <span ref={box} className="formula-inline" data-formula-inline>
+      <span className="formula-source" aria-hidden>
+        {words}
+      </span>
+      {/* KaTeX's markup with trust off, passed through an allow-list — data/formula.ts. */}
+      <span className="formula-drawn" dangerouslySetInnerHTML={{ __html: typeset.html }} />
+    </span>
+  )
+}
+
+/** A formula block's icons: Copy, Code — one button that stays down — and the bin where it can be changed. */
+export function FormulaTools({
+  code,
+  showingCode,
+  onCode,
+  onRemove,
+}: {
+  code: () => string
+  showingCode: boolean
+  onCode: () => void
+  onRemove?: (() => void) | undefined
+}) {
+  return (
+    <>
+      <CopyCode text={code} />
+      <DiagramTool icon="code" said={W.showCode} pressed={showingCode} onPress={onCode} testId="code" />
+      {onRemove && (
+        <>
+          <span aria-hidden className="code-bar-rule" />
+          <DiagramTool icon="trash" said={W.removeFormula} onPress={onRemove} testId="remove" />
+        </>
+      )}
+    </>
   )
 }
 

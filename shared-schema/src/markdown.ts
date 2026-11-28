@@ -17,6 +17,7 @@
  */
 
 import { addressAt, nextAddress } from './addresses.js'
+import { formulas } from './formulas.js'
 
 type Mark = { type: string; attrs?: Record<string, unknown> }
 type Node = {
@@ -101,7 +102,18 @@ export function inline(text: string, marks: Mark[] = [], limit = Infinity, meter
   ]
   /* Inside a link already, an address is that link's words. */
   const linking = !marks.some((m) => m.type === 'link')
+  /* A formula, `$a_{1} * b_{2}$`, is its words as written: an underscore
+     or a star in LaTeX is not a mark. */
+  const said = formulas(text)
+  let f = 0
   outer: while (rest && out.length <= limit && meter.spent <= meter.room) {
+    const at = text.length - rest.length
+    while (f < said.length && said[f]!.index < at) f++
+    if (said[f]?.index === at) {
+      push(said[f]!.text, marks)
+      rest = rest.slice(said[f]!.text.length)
+      continue
+    }
     if (linking) {
       const found = addressAt(rest)
       if (found) {
@@ -124,7 +136,8 @@ export function inline(text: string, marks: Mark[] = [], limit = Infinity, meter
        second character, so the word it would be stuck to is still there to
        tell `xhttps://` from ` https://`. */
     const mark = rest.slice(1).search(/[`[*_~]/)
-    const near = mark === -1 ? rest.length : mark + 1
+    const next = f < said.length ? said[f]!.index - at : rest.length
+    const near = Math.min(mark === -1 ? rest.length : mark + 1, next)
     const address = linking ? nextAddress(rest, 1, near) : -1
     const take = address === -1 ? near : address
     push(rest.slice(0, take), marks)
@@ -289,6 +302,24 @@ export function fromMarkdown(source: string, depth = 0, budget: Budget = fresh(s
     if (budget.left <= 0) {
       blocks.push(plain(rest(lines.slice(i))))
       break
+    }
+    /* A formula on lines of its own — `$$` alone, the LaTeX, `$$` — or on
+       one line between two pairs: a block in math, as ```` ```math ```` is,
+       and written out as that. Opened by a line
+       of `$$` alone, so prose that starts with two dollars stays prose; a
+       block never closed runs to the end, as a fence does. */
+    const said = line.trim()
+    if (said === '$$' || (said.length > 4 && said.startsWith('$$') && said.endsWith('$$'))) {
+      const body: string[] = []
+      if (said === '$$') {
+        i++
+        while (i < lines.length && lines[i]!.trim() !== '$$') body.push(lines[i++]!)
+      } else body.push(said.slice(2, -2).trim())
+      i++
+      const text = body.join('\n').trim()
+      budget.left -= text ? 2 : 1
+      blocks.push({ type: 'codeBlock', attrs: { language: 'math' }, ...(text ? { content: [{ type: 'text', text }] } : {}) })
+      continue
     }
     /* Read with the end of the line trimmed first: `\s*([\w+-]*)\s*$`,
        with no language between them, tried every split of a run of

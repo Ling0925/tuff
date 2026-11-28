@@ -35,6 +35,11 @@ export const CODE = say({
   close: ['Close', 'Fermer'],
   diagramCode: ['Diagram code', 'Code du diagramme'],
   noErrors: ['No errors', 'Aucune erreur'],
+  /* A formula block: its bar, and the line under
+     one KaTeX can't read, before what KaTeX said. */
+  formula: ['Formula', 'Formule'],
+  removeFormula: ['Remove formula', 'Retirer la formule'],
+  formulaBroken: ["Couldn't show this formula.", 'Impossible d’afficher cette formule.'],
 })
 
 /*
@@ -61,6 +66,7 @@ export const LANGUAGE_NAMES = say({
   makefile: ['Makefile', 'Makefile'],
   markdown: ['Markdown', 'Markdown'],
   mermaid: ['Mermaid', 'Mermaid'],
+  math: ['Formula', 'Formule'],
   objectivec: ['Objective-C', 'Objective-C'],
   perl: ['Perl', 'Perl'],
   php: ['PHP', 'PHP'],
