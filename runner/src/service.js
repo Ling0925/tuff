@@ -5,8 +5,9 @@
  * where any process on the machine could read it.
  */
 import { execFileSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
-import { dirname, join, sep } from 'node:path'
+import { randomBytes } from 'node:crypto'
+import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { basename, dirname, join, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { readFile } from './settings.js'
 
@@ -101,6 +102,25 @@ WantedBy=default.target
 }
 
 /**
+ * A file only this user can read, holding the token from its first byte:
+ * written as a new file beside it — created, never opened if it is there,
+ * mode 600 — and renamed over the old one. Writing the old file in place
+ * would leave the token readable for as long as its old mode lasted, and
+ * would write through a link at that path to wherever it points; a rename
+ * replaces the link itself.
+ */
+export function writePrivate(file, text) {
+  const temp = join(dirname(file), `.${basename(file)}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`)
+  try {
+    writeFileSync(temp, text, { mode: 0o600, flag: 'wx' })
+    renameSync(temp, file)
+  } catch (e) {
+    rmSync(temp, { force: true })
+    throw e
+  }
+}
+
+/**
  * Write the settings given on the command line into the settings file
  * (over what it had), then the service, then load it. `exec` runs
  * launchctl or systemctl and is passed in, so a test never touches the
@@ -127,8 +147,7 @@ export function install({
   if (settings.claude_path) next.claude_path = settings.claude_path
   if (settings.codex_path) next.codex_path = settings.codex_path
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
-  writeFileSync(file, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600 })
-  chmodSync(file, 0o600)
+  writePrivate(file, `${JSON.stringify(next, null, 2)}\n`)
 
   const args = command({ node, script, version, config: file })
   if (platform === 'darwin') {

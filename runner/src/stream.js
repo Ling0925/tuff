@@ -3,13 +3,19 @@
  * name with its own description (*Bash — Run the tests*), the text of an
  * answer, an error. A command's output, a file's contents and a tool's
  * input beyond its description stay on the machine — they carry code,
- * paths and keys from `.env` — unless the settings file says
- * `"send_output": true`, and then a tool's output is its step's detail,
- * cut to 4 KB.
+ * paths and keys from `.env` — and so does what the model says along the
+ * way beyond its first line: a thought is sent as its first line, cut to
+ * 120, and so is a text that is not the last; only the final answer goes
+ * whole. The model narrates what it reads, so a thought can quote the
+ * `.env` it just opened. `"send_output": true` in the settings file sends
+ * all of it — every thought and text whole, and each tool's output — cut
+ * to 4 KB. Whatever is sent has secret-looking strings masked (`mask.js`).
  */
 import { flat, sessionId } from './fields.js'
+import { mask } from './mask.js'
 
 export const TITLE_MAX = 200
+export const THOUGHT_MAX = 120
 export const DETAIL_MAX = 4096
 export const TOO_OLD = 'claude_code_version_too_old'
 
@@ -21,18 +27,27 @@ export function cut(s, max) {
   return t
 }
 
-/** A detail as it is shown: its lines kept, other control characters gone. */
+/* A text is cut to this before it is searched for secrets, so a long one
+   costs little; what is past it is never sent anyway. */
+const SEARCHED = DETAIL_MAX + 1024
+
+/** Secrets masked, in a text cut short enough to search. */
+const masked = (s) => (typeof s === 'string' ? mask(cut(s, SEARCHED)) : s)
+
+/** A detail as it is shown: secrets masked, its lines kept, other control characters gone. */
 function detailOf(s) {
   if (typeof s !== 'string') return undefined
-  const t = s.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, '').trim()
+  const t = masked(s)
+    .replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, '')
+    .trim()
   return t ? cut(t, DETAIL_MAX) : undefined
 }
 
-/** The first line that says something, without Markdown's marks, as a title. */
-function firstLine(s) {
+/** The first line that says something, without Markdown's marks, as a title — secrets masked first. */
+function firstLine(s, max = TITLE_MAX) {
   if (typeof s !== 'string') return null
-  for (const line of s.split('\n')) {
-    const t = flat(line.replace(/^[\s#>*_-]+|[*_]+$/g, ''), TITLE_MAX)
+  for (const line of masked(s).split('\n')) {
+    const t = flat(line.replace(/^[\s#>*_-]+|[*_]+$/g, ''), max)
     if (t) return t
   }
   return null
@@ -52,15 +67,19 @@ export class Steps {
     this.last = null
   }
 
-  add(kind, title, detail, toolId) {
-    const t = flat(title, TITLE_MAX) ?? kind
+  /**
+   * A step. `toolId` holds it until its output arrives (`resolve`);
+   * `hold` holds it until `release` says whether it gets its detail.
+   */
+  add(kind, title, detail, toolId, { hold = false } = {}) {
+    const t = flat(masked(title), TITLE_MAX) ?? kind
     const step = { seq: ++this.seq, kind, title: t, at: this.now().toISOString() }
     const d = detailOf(detail)
     if (d && d !== t) step.detail = d
     if (toolId !== undefined) {
       step.held = true
       this.tools.set(toolId, step)
-    }
+    } else if (hold) step.held = true
     this.list.push(step)
     this.last = step
     return step
@@ -73,6 +92,13 @@ export class Steps {
     this.tools.delete(toolId)
     const d = detailOf(output)
     if (d) step.detail = d
+    step.held = false
+  }
+
+  /** A held step may go now — with `detail` as its detail, if given. */
+  release(step, detail) {
+    const d = detailOf(detail)
+    if (d && d !== step.title) step.detail = d
     step.held = false
   }
 
@@ -125,8 +151,36 @@ export function reader(cli, { sendOutput = false, now } = {}) {
   const toolId = (id) => (sendOutput && typeof id === 'string' ? id : undefined)
   const codexStarted = new Set()
 
-  const tooOld = (text) => {
-    if (typeof text === 'string' && text.includes(TOO_OLD)) seen.errorCode = TOO_OLD
+  /* Claude Code's refusal of a version too old for the models is looked
+     for only where Claude Code itself reports an error — its `result`, an
+     `error` event, its standard error — never in what the model said or a
+     tool returned, where anybody's comment could put the same words. */
+  const tooOld = (...texts) => {
+    for (const t of texts) {
+      const s = typeof t === 'string' ? t : t && typeof t === 'object' ? JSON.stringify(t) : ''
+      if (s.includes(TOO_OLD)) seen.errorCode = TOO_OLD
+    }
+  }
+
+  /* A text the model wrote is held until it is known whether it was the
+     last: the final answer is sent whole, any other text as its first line
+     only. Held, it keeps every step after it waiting too, so the order
+     stays. With send_output it is sent whole at once and nothing waits. */
+  let lastText = null
+  const settle = (final) => {
+    if (!lastText) return
+    steps.release(lastText.step, final ? lastText.text : undefined)
+    lastText = null
+  }
+  const text = (s) => {
+    settle(false)
+    if (sendOutput) steps.add('text', firstLine(s), s)
+    else lastText = { step: steps.add('text', firstLine(s), undefined, undefined, { hold: true }), text: s }
+  }
+  /* A thought is its first line, cut to 120, unless send_output says to send it all. */
+  const thought = (s) => {
+    settle(false)
+    steps.add('thought', firstLine(s, THOUGHT_MAX), sendOutput ? s : undefined)
   }
 
   function claude(o) {
@@ -139,17 +193,22 @@ export function reader(cli, { sendOutput = false, now } = {}) {
       if (!seen.model && typeof o.message.model === 'string') seen.model = o.message.model
       seen.session = sessionId(o.session_id) ?? seen.session
       for (const b of Array.isArray(o.message.content) ? o.message.content : []) {
-        if (b?.type === 'thinking' && b.thinking) steps.add('thought', firstLine(b.thinking), b.thinking)
-        else if (b?.type === 'text' && b.text) steps.add('text', firstLine(b.text), b.text)
+        if (b?.type === 'thinking' && b.thinking) thought(b.thinking)
+        else if (b?.type === 'text' && b.text) text(b.text)
         else if (b?.type === 'tool_use') {
+          settle(false)
           const name = flat(b.name, 100) ?? 'Tool'
           const what = flat(b.input?.description, TITLE_MAX)
           steps.add('tool', what ? `${name} — ${what}` : name, undefined, toolId(b.id))
         }
       }
-      if (typeof o.error === 'string') steps.add('error', o.error)
+      if (typeof o.error === 'string') {
+        settle(false)
+        steps.add('error', firstLine(o.error) ?? 'error')
+      }
       return
     }
+    if (o.type === 'user' && o.message) settle(false)
     if (o.type === 'user' && o.message && sendOutput) {
       for (const b of Array.isArray(o.message.content) ? o.message.content : []) {
         if (b?.type === 'tool_result') steps.resolve(b.tool_use_id, resultText(b.content))
@@ -159,6 +218,8 @@ export function reader(cli, { sendOutput = false, now } = {}) {
     if (o.type === 'result') {
       seen.result = true
       seen.isError = o.is_error === true || (typeof o.subtype === 'string' && o.subtype !== 'success')
+      if (seen.isError) tooOld(o.result, o.error, o.errors)
+      settle(!seen.isError)
       seen.session = sessionId(o.session_id) ?? seen.session
       seen.cost = num(o.total_cost_usd)
       const u = o.usage ?? {}
@@ -175,7 +236,11 @@ export function reader(cli, { sendOutput = false, now } = {}) {
       if (seen.isError) steps.add('error', firstLine(typeof o.result === 'string' ? o.result : '') ?? o.subtype ?? 'error')
       return
     }
-    if (o.type === 'error') steps.add('error', firstLine(o.error?.message ?? o.message) ?? 'error')
+    if (o.type === 'error') {
+      tooOld(o.error, o.message)
+      settle(false)
+      steps.add('error', firstLine(o.error?.message ?? o.message) ?? 'error')
+    }
   }
 
   /* Codex's `exec --json` events, from its `exec_events.rs`. A command's
@@ -187,6 +252,7 @@ export function reader(cli, { sendOutput = false, now } = {}) {
       return
     }
     if (o.type === 'turn.completed') {
+      settle(true)
       const u = o.usage ?? {}
       const t = seen.tokens ?? { input: 0, output: 0, cache_read: 0 }
       t.input += num(u.input_tokens) ?? 0
@@ -199,15 +265,21 @@ export function reader(cli, { sendOutput = false, now } = {}) {
     }
     if (o.type === 'turn.failed') {
       seen.failed = true
+      tooOld(o.error)
+      settle(false)
       steps.add('error', firstLine(o.error?.message) ?? 'The turn failed')
       return
     }
     if (o.type === 'error') {
+      tooOld(o.message)
+      settle(false)
       steps.add('error', firstLine(o.message) ?? 'error')
       return
     }
     const item = o.item
     if (!item || typeof item !== 'object') return
+    /* Any item after a message means the message was not the last. */
+    settle(false)
     const id = typeof item.id === 'string' ? item.id : undefined
     const started = o.type === 'item.started'
     const completed = o.type === 'item.completed'
@@ -220,10 +292,10 @@ export function reader(cli, { sendOutput = false, now } = {}) {
     }
     switch (item.type) {
       case 'reasoning':
-        if (completed) steps.add('thought', firstLine(item.text), item.text)
+        if (completed) thought(item.text)
         break
       case 'agent_message':
-        if (completed) steps.add('text', firstLine(item.text), item.text)
+        if (completed) text(item.text)
         break
       case 'command_execution':
         begin('Shell')
@@ -252,11 +324,10 @@ export function reader(cli, { sendOutput = false, now } = {}) {
   return {
     steps,
     seen,
-    line(text) {
-      tooOld(text)
+    line(l) {
       let o
       try {
-        o = JSON.parse(text)
+        o = JSON.parse(l)
       } catch {
         return
       }

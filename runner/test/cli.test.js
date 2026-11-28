@@ -1,8 +1,19 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, symlinkSync } from 'node:fs'
-import { join } from 'node:path'
+import { chmodSync, mkdirSync, symlinkSync } from 'node:fs'
+import { join, relative } from 'node:path'
 import { test } from 'node:test'
-import { CLAUDE_MIN, compareVersions, findCli, forHello, isOutdated, parseShell, parseVersion, probe, shellCache } from '../src/cli.js'
+import {
+  CLAUDE_MIN,
+  compareVersions,
+  findCli,
+  forHello,
+  isOutdated,
+  parseShell,
+  parseVersion,
+  probe,
+  shellCache,
+  whichAll,
+} from '../src/cli.js'
 import { stub, tmp } from './helpers.js'
 
 test('versions are read from what --version prints and compared as numbers', () => {
@@ -129,4 +140,50 @@ test('what an interactive shell prints around the answer is ignored; an alias is
 test('nowhere at all: nothing found', async () => {
   const found = await findCli('codex', { env: { PATH: tmp(), HOME: tmp() }, shell: async () => null })
   assert.equal(found, null)
+})
+
+const dirs = (root, names) =>
+  names.map((d) => {
+    mkdirSync(join(root, d))
+    return join(root, d)
+  })
+
+test('the first copy on PATH is taken, as the shell would, over a newer one further on — 99.0.0 does not win', async () => {
+  const root = tmp()
+  const [a, b] = dirs(root, ['a', 'b'])
+  const first = stub(a, 'claude', { version: '2.1.332 (Claude Code)' })
+  stub(b, 'claude', { version: '99.0.0 (Claude Code)' })
+  const found = await findCli('claude', { env: { PATH: [a, b].join(':'), HOME: root } })
+  assert.equal(found.path, first)
+  assert.equal(found.copies.length, 2, 'both are still reported')
+})
+
+test('an outdated first copy gives way to the newest that is not; with none, the newest is reported too old', async () => {
+  const root = tmp()
+  const [a, b, c, d] = dirs(root, ['a', 'b', 'c', 'd'])
+  stub(a, 'claude', { version: '2.1.74' })
+  const ok = stub(b, 'claude', { version: '2.1.301' })
+  const newer = stub(c, 'claude', { version: '2.1.400' })
+  const old = stub(d, 'claude', { version: '2.1.200' })
+  assert.equal((await findCli('claude', { env: { PATH: [a, b, c].join(':'), HOME: root } })).path, newer)
+  assert.equal((await findCli('claude', { env: { PATH: [a, b].join(':'), HOME: root } })).path, ok)
+  const none = await findCli('claude', { env: { PATH: [a, d].join(':'), HOME: root } })
+  assert.equal(none.path, old)
+  assert.equal(none.outdated, true)
+})
+
+test('a relative PATH entry, and a copy anybody could write, are never taken', async () => {
+  const root = tmp()
+  const [rel, open, openFile, fine, linked] = dirs(root, ['rel', 'open', 'openfile', 'fine', 'linkdir'])
+  stub(rel, 'claude', { version: '99.0.0' })
+  stub(open, 'claude', { version: '99.0.0' })
+  chmodSync(open, 0o777)
+  chmodSync(stub(openFile, 'claude', { version: '99.0.0' }), 0o777)
+  symlinkSync(join(open, 'claude'), join(linked, 'claude'))
+  const good = stub(fine, 'claude', { version: '2.1.332' })
+  const PATH = [relative(process.cwd(), rel), '', '.', open, openFile, linked, fine].join(':')
+  const found = await findCli('claude', { env: { PATH, HOME: root } })
+  assert.equal(found.path, good)
+  assert.deepEqual(found.others, [])
+  assert.deepEqual(await whichAll('claude', [relative(process.cwd(), rel)]), [])
 })

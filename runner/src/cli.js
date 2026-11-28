@@ -10,7 +10,7 @@ import { execFile } from 'node:child_process'
 import { constants } from 'node:fs'
 import { access, realpath, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { delimiter, join } from 'node:path'
+import { delimiter, dirname, isAbsolute, join } from 'node:path'
 
 /**
  * The oldest Claude Code that works with the current models. Older ones
@@ -53,22 +53,45 @@ export function compareVersions(a, b) {
 
 export const isOutdated = (name, version) => Boolean(version && MINIMUM[name] && compareVersions(version, MINIMUM[name]) < 0)
 
+/* Writable by anybody: a file anyone could have replaced, in a folder
+   anyone could have put it in. */
+const openToAll = async (p) => {
+  try {
+    return ((await stat(p)).mode & 0o002) !== 0
+  } catch {
+    return true
+  }
+}
+
+/**
+ * Whether `p` is a program the runner may start: a file it can execute,
+ * and neither it, its folder, nor — through a link — the real file or the
+ * real file's folder writable by every user on the machine. A copy in
+ * `/tmp`, or in a folder somebody left open, could be anybody's.
+ */
 async function executable(p) {
   try {
     const s = await stat(p)
     if (!s.isFile()) return false
     await access(p, constants.X_OK)
+    const real = await realpath(p)
+    for (const q of new Set([p, dirname(p), real, dirname(real)])) if (await openToAll(q)) return false
     return true
   } catch {
     return false
   }
 }
 
-/** Every copy of `name` in these folders, in their order — `which -a`. */
+/**
+ * Every copy of `name` in these folders, in their order — `which -a`. A
+ * folder that is not an absolute path is skipped: `.` or an empty entry in
+ * `PATH` means whatever folder the runner was started in, which is the
+ * agent's working folder — a file the agent itself could write.
+ */
 export async function whichAll(name, dirs) {
   const out = []
   for (const dir of dirs) {
-    if (!dir) continue
+    if (!dir || !isAbsolute(dir)) continue
     const p = join(dir, name)
     if (!out.includes(p) && (await executable(p))) out.push(p)
   }
@@ -136,8 +159,10 @@ export function versionOf(path, { timeoutMs = 10000 } = {}) {
 
 /**
  * One CLI: every copy found, with its version, and the one taken. A path
- * in the settings is taken whatever it is; otherwise the newest copy, the
- * first on the path among equals — never the oldest because it came first.
+ * in the settings is taken whatever it is. Otherwise the first on the
+ * path, as the shell would — unless it is too old (or says no version),
+ * and then the newest that is not. Taking the newest outright let any copy
+ * that printed 99.0.0 win over the one the person's shell runs.
  */
 export async function findCli(name, { env = process.env, explicit = null, shell, version = versionOf } = {}) {
   const home = env.HOME || homedir()
@@ -173,10 +198,13 @@ export async function findCli(name, { env = process.env, explicit = null, shell,
   }
   if (!copies.length) return null
   let taken = copies[0]
-  if (!explicit) {
-    for (const c of copies.slice(1)) {
-      if (c.version && (!taken.version || compareVersions(c.version, taken.version) > 0)) taken = c
-    }
+  if (!explicit && (!taken.version || taken.outdated)) {
+    /* The newest, the first on the path among equals. */
+    const newest = (list) => list.reduce((a, c) => (compareVersions(c.version, a.version) > 0 ? c : a))
+    const good = copies.filter((c) => c.version && !c.outdated)
+    const known = copies.filter((c) => c.version)
+    if (good.length) taken = newest(good)
+    else if (known.length) taken = newest(known)
   }
   return { name, ...taken, others: copies.filter((c) => c !== taken).map((c) => c.path), copies }
 }

@@ -9,7 +9,8 @@
  * do or what leaves the machine, and a command line is the thing people
  * copy from a page, a chat or a README without reading it to the end;
  * writing one line in a file is a decision somebody made on this machine.
- * `--preset careful` is a flag, since it can only narrow.
+ * `--preset careful` is a flag, since it can only narrow. `"isolate_mcp":
+ * false` is file-only for the same reason.
  */
 import { readFileSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -86,6 +87,10 @@ export function load({ values = {}, env = process.env, home = env.HOME || homedi
     max: values.max ?? f.max ?? 1,
     preset: values.preset ?? f.preset ?? 'careful',
     send_output: f.send_output === true,
+    /* Under trusted a run loads no MCP server of the person's but the
+       agent's own; `"isolate_mcp": false` in the file lets them back. Only
+       the file can widen it, as with trusted itself. */
+    isolate_mcp: f.isolate_mcp !== false,
     claude_path: values['claude-path'] ?? f.claude_path ?? null,
     codex_path: values['codex-path'] ?? f.codex_path ?? null,
   }
@@ -104,7 +109,7 @@ export function load({ values = {}, env = process.env, home = env.HOME || homedi
   s.server = url.origin
 
   if (typeof s.token !== 'string' || !s.token.trim()) {
-    throw new SettingsError(`No token. Pass --token, set TUFF_TOKEN, or put "token" in ${file}. The agent's page in Tuff gives it.`)
+    throw new SettingsError(`No token. Set TUFF_TOKEN, or put "token" in ${file}. The agent's page in Tuff gives it.`)
   }
   s.token = s.token.trim()
 

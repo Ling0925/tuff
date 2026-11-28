@@ -8,7 +8,7 @@ import { hostname } from 'node:os'
 import { AuthError, client } from './api.js'
 import { forHello, probe, shellCache } from './cli.js'
 import { isUuid } from './fields.js'
-import { startRun } from './run.js'
+import { startRun, sweepStale } from './run.js'
 import { TOO_OLD } from './stream.js'
 
 export const TIMINGS = {
@@ -43,6 +43,7 @@ export function createRunner(settings, deps = {}) {
     timings: t = {},
     shell = shellCache(),
     versionOf,
+    tmpRoot,
   } = deps
   const timings = { ...TIMINGS, ...t }
   const call = client({ server: settings.server, token: settings.token, version, fetch })
@@ -51,9 +52,6 @@ export function createRunner(settings, deps = {}) {
   const claims = new Set()
   const timers = new Set()
   let found = {}
-  /* The version a run's stream called too old: the CLI stays reported as
-     too old until a probe finds another one. */
-  let tooOld = null
   let closing = false
   let exitCode = 0
   let finish
@@ -96,11 +94,7 @@ export function createRunner(settings, deps = {}) {
 
   async function reprobe(say = false) {
     const before = taken()
-    const next = await probe({ env, settings, shell, version: versionOf })
-    if (tooOld && next[settings.cli] && next[settings.cli].path === tooOld.path && next[settings.cli].version === tooOld.version) {
-      next[settings.cli].outdated = true
-    } else tooOld = null
-    found = next
+    found = await probe({ env, settings, shell, version: versionOf })
     const now = taken()
     if (say || before?.path !== now?.path || before?.version !== now?.version || before?.outdated !== now?.outdated) {
       describe(now, settings.cli)
@@ -230,13 +224,20 @@ export function createRunner(settings, deps = {}) {
       const body = await r.done
       runs.delete(run.id)
       if (body?.error_code === TOO_OLD) {
-        const cli = taken()
-        tooOld = { path: cli.path, version: cli.version }
-        cli.outdated = true
-        describe(cli, settings.cli)
+        /* Claude Code said it is too old. Its version is asked again and
+           held to CLAUDE_MIN, rather than the copy being marked too old
+           for good: a flag nothing but a probe clears is a runner that one
+           odd answer stops until somebody restarts it. */
+        log(`${PRODUCT[settings.cli]} said it is too old for the current models. Checking its version again.`)
+        await reprobe(true).catch(() => {})
         hello()
       }
     }
+  }
+
+  /** A second Ctrl-C: every run's processes killed now, synchronously, before the runner exits. */
+  function kill() {
+    for (const r of runs.values()) r.kill()
   }
 
   function shutdown() {
@@ -257,6 +258,7 @@ export function createRunner(settings, deps = {}) {
     log(
       `Working in ${settings.dir} · ${settings.preset}${settings.send_output ? ' · sending tool output' : ''}${settings.max > 1 ? ` · up to ${settings.max} at once` : ''}`,
     )
+    sweepStale(tmpRoot ? { root: tmpRoot } : {})
     await reprobe(true)
     await hello()
     if (!closing) {
@@ -270,6 +272,7 @@ export function createRunner(settings, deps = {}) {
   return {
     start,
     shutdown,
+    kill,
     runs,
     get found() {
       return found

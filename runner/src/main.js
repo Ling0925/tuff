@@ -10,14 +10,15 @@ export const VERSION = JSON.parse(readFileSync(new URL('../package.json', import
 export const HELP = `Tuff runner ${VERSION} — waits for work given to your Tuff agent and starts
 a fresh Claude Code or Codex process on this machine for each piece.
 
-  npx -y @usetuff/runner --token tuff_…
+  TUFF_TOKEN=tok_… npx -y @usetuff/runner
+  TUFF_TOKEN=tok_… npx -y @usetuff/runner install
 
   tuff-runner [settings]            run in this terminal
   tuff-runner install [settings]    run at every sign-in (macOS, Linux)
   tuff-runner uninstall             stop running at sign-in
 
 Settings (flags win over ${configPath('~').replace(homedir(), '~')}):
-  --token <token>       the agent's token, from its page in Tuff (or TUFF_TOKEN)
+  --token <token>       the agent's token — better in TUFF_TOKEN, off the command line
   --server <address>    default https://usetuff.com
   --cli claude|codex    default claude
   --dir <folder>        where the agent works; default this folder
@@ -30,8 +31,14 @@ Settings (flags win over ${configPath('~').replace(homedir(), '~')}):
 Only in the settings file:
   "preset": "trusted"   no questions at all — for a machine you are willing
                         to have the agent act freely on
-  "send_output": true   also send each tool's output to Tuff, cut to 4 KB
+  "send_output": true   send every thought and text whole, and each tool's
+                        output, to Tuff, cut to 4 KB
+  "isolate_mcp": false  under trusted, let a run load your own MCP servers too
 `
+
+/** Said when the token came on the command line, where `ps` and the shell's history keep it. */
+export const TOKEN_HINT =
+  'The token on the command line can be read by other programs here and stays in your shell history. Next time set TUFF_TOKEN instead, or run install once, which keeps it in a file only you can read.'
 
 /**
  * Run the command. Answers the exit code; the runner itself resolves it
@@ -72,6 +79,7 @@ export async function main(args, { env = process.env, log = (l) => console.log(l
     }
     throw e
   }
+  if (values.token !== undefined) log(TOKEN_HINT)
   if (cmd === 'install') return install({ settings, home, version: VERSION, log, ...deps.service })
 
   const runner = createRunner(settings, { version: VERSION, log, env, ...deps })

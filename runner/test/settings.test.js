@@ -87,7 +87,7 @@ test('--help, --version and a wrong command', async () => {
   assert.equal(await main(['--version'], { log }), 0)
   assert.match(out.pop(), /^\d+\.\d+\.\d+$/)
   assert.equal(await main(['--help'], { log }), 0)
-  assert.match(out.pop(), /npx -y @usetuff\/runner --token/)
+  assert.match(out.pop(), /TUFF_TOKEN=tok_… npx -y @usetuff\/runner\n.*npx -y @usetuff\/runner install/)
   assert.equal(await main(['frobnicate'], { log, env: { HOME: tmp() } }), 2)
   assert.equal(await main(['--preset', 'trusted', '--token', 't'], { log, env: { HOME: tmp() } }), 78)
 })

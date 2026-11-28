@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
-import { existsSync } from 'node:fs'
+import { existsSync, lutimesSync, mkdirSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { sweepStale } from '../src/run.js'
 import { aRun, alive, fakeTuff, RUN_ID, records, runnerFor, SESSION, stub, TOKEN, tmp, until } from './helpers.js'
 
 const CLAUDE_LINES = [
@@ -39,13 +40,12 @@ const CLAUDE_LINES = [
   },
 ]
 
-async function scenario(t, { runs = [aRun()], handle, stubCfg = {}, cli = 'claude', settings = {}, env } = {}) {
+async function scenario(t, { runs = [aRun()], handle, stubCfg = {}, cli = 'claude', settings = {}, env, deps, work = tmp() } = {}) {
   const dir = tmp()
   const record = join(dir, 'record.jsonl')
   const cliPath = stub(dir, cli, { lines: CLAUDE_LINES, record, ...stubCfg })
   const tuff = await fakeTuff({ runs, handle })
-  const work = tmp()
-  const { runner, log } = runnerFor(tuff, { cli, cliPath, dir: work, settings, env })
+  const { runner, log } = runnerFor(tuff, { cli, cliPath, dir: work, settings, env, deps })
   const ended = runner.start()
   t.after(async () => {
     await runner.shutdown()
@@ -84,6 +84,9 @@ test('a run: claimed, started in the folder, its steps sent, finished with the s
   const sent = JSON.stringify(tuff.calls.map((c) => c.body))
   for (const secret of ['cat .env', 'SECRET_KEY', 'API_KEY', '/Users/x/secret']) assert.ok(!sent.includes(secret), `${secret} was sent`)
   assert.equal(steps[1].detail, undefined)
+  assert.equal(steps[0].detail, undefined, 'a thought is its first line only')
+  assert.equal(steps[3].detail, 'Fixed the Safari login.\nDetails follow.', 'the final answer goes whole')
+  assert.ok(!sent.includes('Let me read the form'))
 
   const [r] = records(record)
   assert.equal(r.cwd, await import('node:fs').then((fs) => fs.realpathSync(work)))
@@ -99,6 +102,7 @@ test('a run: claimed, started in the folder, its steps sent, finished with the s
   assert.ok(!existsSync(r.mcp.file), 'the config with the token is gone once the run is done')
   assert.ok(!existsSync(join(r.mcp.file, '..')), 'and its folder')
   assert.equal(r.agentToken, null, 'Claude reads the token from the file, not the environment')
+  assert.equal(r.claudeAi, 'false', 'no claude.ai connector is loaded for a run')
   assert.equal(process.env.TUFF_AGENT_TOKEN, undefined, 'the runner’s own environment is not changed')
   assert.equal(r.argv[0], '-p')
   assert.match(r.argv[1], /^You were assigned something in Tuff\./)
@@ -266,26 +270,146 @@ test('with send_output a tool’s output is its detail, cut to 4096', async (t) 
   )
 })
 
-test('claude_code_version_too_old fails the run with that code and the CLI is reported too old', async (t) => {
+const TOO_OLD_STDERR = 'API Error: 400 {"type":"error","error":{"type":"claude_code_version_too_old"}}\n'
+const SECOND = '9b9d5f3e-6f2a-4c3b-9d7e-2a1b3c4d5e6f'
+
+test('claude_code_version_too_old fails the run with that code, and the version is asked again rather than kept as too old', async (t) => {
+  let version = '2.1.332'
+  let asked = 0
+  const versionOf = async () => {
+    asked++
+    return version
+  }
   const { tuff, log } = await scenario(t, {
-    runs: [aRun(), aRun({ id: '9b9d5f3e-6f2a-4c3b-9d7e-2a1b3c4d5e6f' })],
-    stubCfg: { lines: [], stderr: 'API Error: 400 {"type":"error","error":{"type":"claude_code_version_too_old"}}\n', exit: 1 },
+    runs: [aRun(), aRun({ id: SECOND })],
+    stubCfg: { lines: [], stderr: TOO_OLD_STDERR, exit: 1 },
+    deps: { versionOf },
   })
-  await until(() => tuff.of(/\/finish$/).length)
+  await until(() => tuff.of(/\/finish$/).length >= 2, 5000, 'both runs')
   assert.equal(tuff.of(/\/finish$/)[0].body.error_code, 'claude_code_version_too_old')
-  await until(() => tuff.of('/api/runner/hello').some((h) => h.body.clis[0]?.outdated === true), 3000, 'a hello saying too old')
-  await new Promise((r) => setTimeout(r, 300))
-  assert.equal(tuff.of(/\/finish$/).length, 1, 'no second run is taken with a CLI that is too old')
-  assert.ok(log.some((l) => l.includes('Update it: claude update')))
+  assert.ok(asked >= 3, 'probed at the start and after each such run')
+  assert.ok(log.some((l) => l.includes('said it is too old')))
+  assert.ok(!tuff.of('/api/runner/hello').some((h) => h.body.clis[0]?.outdated), 'a version past CLAUDE_MIN is not reported too old')
+  /* And when the probe does find it older than CLAUDE_MIN, it is. */
+  version = '2.1.74'
+  tuff.queue.push(aRun({ id: '8b9d5f3e-6f2a-4c3b-9d7e-2a1b3c4d5e6f' }))
+  await until(() => tuff.of('/api/runner/hello').some((h) => h.body.clis[0]?.outdated === true), 5000, 'a hello saying too old')
 })
 
-test('a failing CLI without a result finishes failed with its last error line as a step', async (t) => {
-  const { tuff, record } = await scenario(t, { stubCfg: { lines: [], stderr: 'boom\nError: not logged in\n', exit: 1 } })
+test('the too-old words in a tool’s result or the model’s text fail nothing', async (t) => {
+  const lines = [
+    CLAUDE_LINES[0],
+    {
+      type: 'assistant',
+      session_id: SESSION,
+      message: { content: [{ type: 'tool_use', id: 't1', name: 'mcp__tuff_agent__read_task', input: {} }] },
+    },
+    { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't1', content: 'Comment: claude_code_version_too_old' }] } },
+    { type: 'assistant', session_id: SESSION, message: { content: [{ type: 'text', text: 'It said claude_code_version_too_old.' }] } },
+    CLAUDE_LINES[4],
+  ]
+  const { tuff } = await scenario(t, { stubCfg: { lines } })
+  await until(() => tuff.of(/\/finish$/).length)
+  assert.equal(tuff.of(/\/finish$/)[0].body.outcome, 'done')
+  assert.equal(tuff.of(/\/finish$/)[0].body.error_code, undefined)
+})
+
+test('a failing CLI without a result finishes failed with a fixed line; what it said stays on the terminal', async (t) => {
+  const { tuff, record, log } = await scenario(t, {
+    stubCfg: { lines: [], stderr: 'boom\nError: not logged in at /Users/anna/x\n', exit: 1 },
+  })
   await until(() => tuff.of(/\/finish$/).length)
   assert.equal(tuff.of(/\/finish$/)[0].body.outcome, 'failed')
   assert.equal(tuff.of(/\/finish$/)[0].body.error_code, 'cli_exit')
-  assert.ok(allSteps(tuff).some((s) => s.kind === 'error' && s.title === 'Error: not logged in'))
+  assert.ok(allSteps(tuff).some((s) => s.kind === 'error' && s.title === 'Claude Code exited with code 1'))
+  assert.ok(!JSON.stringify(tuff.calls.map((c) => c.body)).includes('/Users/anna'))
+  assert.ok(log.some((l) => l.includes('Error: not logged in at /Users/anna/x')))
   assert.ok(!existsSync(records(record)[0].mcp.file), 'a failed run’s config is gone too')
+})
+
+test('secrets in what the model says are masked, and only the final answer goes whole', async (t) => {
+  const lines = [
+    CLAUDE_LINES[0],
+    {
+      type: 'assistant',
+      session_id: SESSION,
+      message: {
+        content: [
+          {
+            type: 'thinking',
+            thinking: 'The .env has OPENAI_API_KEY=sk-proj-abcdefghijklmnopqrstuvwx in it.\nAnd more: ghp_abcdefghijklmnopqrstuvwxyz0123',
+          },
+          { type: 'text', text: 'Reading .env now.\nIt says DB_PASSWORD=hunter2' },
+          { type: 'tool_use', id: 't1', name: 'Bash', input: { description: 'Use token tok_abcdefghijklmnopqrstuvwx' } },
+        ],
+      },
+    },
+    {
+      type: 'assistant',
+      session_id: SESSION,
+      message: {
+        content: [
+          {
+            type: 'text',
+            text: 'Done.\n{"api_key": "abc123"}\n-----BEGIN OPENSSH PRIVATE KEY-----\nb3Blbn\n-----END OPENSSH PRIVATE KEY-----',
+          },
+        ],
+      },
+    },
+    CLAUDE_LINES[4],
+  ]
+  const { tuff } = await scenario(t, { stubCfg: { lines } })
+  await until(() => tuff.of(/\/finish$/).length)
+  const steps = allSteps(tuff)
+  assert.deepEqual(
+    steps.map((s) => [s.kind, s.title, s.detail]),
+    [
+      ['thought', 'The .env has OPENAI_API_KEY=••• in it.', undefined],
+      ['text', 'Reading .env now.', undefined],
+      ['tool', 'Bash — Use token •••', undefined],
+      ['text', 'Done.', 'Done.\n{"api_key": "•••"}\n•••'],
+    ],
+  )
+  const sent = JSON.stringify(tuff.calls.map((c) => c.body))
+  for (const s of ['sk-proj', 'ghp_', 'hunter2', 'tok_abc', 'abc123', 'b3Blbn']) assert.ok(!sent.includes(s), `${s} was sent`)
+})
+
+test('a thought’s title is cut to 120', async (t) => {
+  const lines = [
+    CLAUDE_LINES[0],
+    { type: 'assistant', message: { content: [{ type: 'thinking', thinking: 'x'.repeat(300) }] } },
+    CLAUDE_LINES[4],
+  ]
+  const { tuff } = await scenario(t, { stubCfg: { lines } })
+  await until(() => tuff.of(/\/finish$/).length)
+  assert.equal(allSteps(tuff)[0].title.length, 120)
+})
+
+test('the person’s own Tuff in their Claude Code config is denied for the run', async (t) => {
+  const home = tmp()
+  const work = tmp()
+  const { tuff, record } = await scenario(t, { work, env: { HOME: home }, runs: [] })
+  writeFileSync(
+    join(home, '.claude.json'),
+    JSON.stringify({ mcpServers: { tuff: { type: 'http', url: `${tuff.url}/mcp` }, figma: { url: 'https://figma.com/mcp' } } }),
+  )
+  writeFileSync(
+    join(work, '.mcp.json'),
+    JSON.stringify({ mcpServers: { 'tuff me': { command: 'npx', args: ['mcp-remote', `${tuff.url}/mcp`] } } }),
+  )
+  tuff.queue.push(aRun())
+  await until(() => tuff.of(/\/finish$/).length)
+  const a = records(record)[0].argv
+  assert.equal(a.at(-1), '--disallowedTools=mcp__tuff__*,mcp__tuff_me__*')
+  assert.ok(!a.includes('--strict-mcp-config'), 'careful keeps the person’s other servers')
+})
+
+test('trusted loads none of the person’s servers, unless the settings file says isolate_mcp: false', async (t) => {
+  const { tuff, record } = await scenario(t, { settings: { preset: 'trusted', isolate_mcp: false } })
+  await until(() => tuff.of(/\/finish$/).length)
+  const a = records(record)[0].argv
+  assert.ok(!a.includes('--strict-mcp-config'))
+  assert.equal(a.at(-1), '--dangerously-skip-permissions')
 })
 
 test('an outdated CLI takes no work and says so in the hello', async (t) => {
@@ -351,7 +475,7 @@ test('Codex: exec --json in the sandbox, its events as steps, its thread as the 
   const { tuff, record } = await scenario(t, { cli: 'codex', stubCfg: { lines: CODEX_LINES, version: 'codex-cli 0.63.0' } })
   await until(() => tuff.of(/\/finish$/).length)
   const [r] = records(record)
-  assert.deepEqual(r.argv.slice(0, 8), [
+  assert.deepEqual(r.argv.slice(0, 10), [
     'exec',
     '--json',
     '--sandbox',
@@ -360,9 +484,11 @@ test('Codex: exec --json in the sandbox, its events as steps, its thread as the 
     `mcp_servers.tuff_agent.url="${tuff.url}/mcp"`,
     '-c',
     'mcp_servers.tuff_agent.bearer_token_env_var="TUFF_AGENT_TOKEN"',
+    '-c',
+    'shell_environment_policy.exclude=["TUFF_AGENT_TOKEN"]',
   ])
-  assert.equal(r.argv.length, 9)
-  assert.match(r.argv[8], /^You were assigned something in Tuff\./)
+  assert.equal(r.argv.length, 11)
+  assert.match(r.argv[10], /^You were assigned something in Tuff\./)
   assert.ok(!r.argv.join(' ').includes(TOKEN), 'the token is never on the command line')
   assert.equal(r.agentToken, TOKEN, 'the token is in the child’s environment, under the name the config reads')
   assert.equal(r.token, null)
@@ -378,6 +504,8 @@ test('Codex: exec --json in the sandbox, its events as steps, its thread as the 
       ['text', 'Done: the form posts again.'],
     ],
   )
+  assert.equal(allSteps(tuff).at(-1).detail, undefined, 'one line: the title is all of it')
+  assert.equal(allSteps(tuff)[0].detail, undefined, 'a thought is its first line only')
   const sent = JSON.stringify(tuff.calls.map((c) => c.body))
   assert.ok(!sent.includes('SECRET') && !sent.includes('cat .env') && !sent.includes('/secret/a.ts'))
   assert.deepEqual(tuff.of(/\/finish$/)[0].body, {
@@ -397,8 +525,8 @@ test('Codex: a session is resumed with exec resume, the sandbox before it', asyn
   await until(() => tuff.of(/\/finish$/).length)
   assert.deepEqual(
     records(record)[0]
-      .argv.slice(4, 10)
-      .filter((a) => a !== '-c' && !a.startsWith('mcp_servers.')),
+      .argv.slice(4, 12)
+      .filter((a) => a !== '-c' && !a.startsWith('mcp_servers.') && !a.startsWith('shell_environment_policy.')),
     ['resume', SESSION],
   )
   assert.deepEqual(records(record)[0].argv.slice(0, 4), ['exec', '--json', '--sandbox', 'workspace-write'])
@@ -418,10 +546,69 @@ test('a server that answers 204 at once is not asked again more than once a gap'
   assert.ok(n >= 3 && n <= 7, `${n} claims in half a second`)
 })
 
-test('the trusted preset, from the settings, is the CLIs’ own no-questions flag', async (t) => {
+test('the trusted preset, from the settings, is the CLIs’ own no-questions flag, with no server but the agent’s', async (t) => {
   const { tuff, record } = await scenario(t, { settings: { preset: 'trusted' } })
   await until(() => tuff.of(/\/finish$/).length)
   const a = records(record)[0].argv
   assert.deepEqual(a.slice(2, 5), ['--output-format', 'stream-json', '--verbose'])
-  assert.deepEqual(a.slice(6), ['--dangerously-skip-permissions'])
+  assert.deepEqual(a.slice(6), ['--strict-mcp-config', '--dangerously-skip-permissions'])
+})
+
+test('a second Ctrl-C kills the runs’ processes at once', async (t) => {
+  const { record, runner } = await scenario(t, { stubCfg: { lines: [CLAUDE_LINES[0]], sleep: true, ignoreTerm: true } })
+  await until(() => records(record).length, 5000, 'the process')
+  await new Promise((r) => setTimeout(r, 150))
+  runner.kill()
+  await until(() => !alive(records(record)[0].pid), 1000, 'the process to die')
+})
+
+test('Codex: the person’s Tuff servers are turned off for the run, and every one under trusted', async (t) => {
+  const home = tmp()
+  mkdirSync(join(home, '.codex'))
+  const tomlFor = (url) =>
+    `[shell_environment_policy]\nexclude = ["AWS_*"]\n[mcp_servers.tuff]\nurl = "${url}/mcp"\n[mcp_servers.figma]\nurl = "https://mcp.figma.com/mcp"\n`
+  const { tuff, record } = await scenario(t, {
+    cli: 'codex',
+    runs: [],
+    env: { HOME: home },
+    settings: { preset: 'careful' },
+    stubCfg: { lines: CODEX_LINES, version: 'codex-cli 0.63.0' },
+  })
+  writeFileSync(join(home, '.codex', 'config.toml'), tomlFor(tuff.url))
+  tuff.queue.push(aRun())
+  await until(() => tuff.of(/\/finish$/).length)
+  const a = records(record)[0].argv
+  assert.ok(
+    a.includes('shell_environment_policy.exclude=["AWS_*","TUFF_AGENT_TOKEN"]'),
+    'the person’s exclusions are kept beside the token',
+  )
+  assert.ok(a.includes('mcp_servers.tuff.enabled=false'))
+  assert.ok(!a.includes('mcp_servers.figma.enabled=false'))
+})
+
+test('at start, run folders a hard exit left are swept: this user’s, older than a day, never through a link', () => {
+  const root = tmp()
+  const old = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000)
+  const mk = (name) => {
+    const d = join(root, name)
+    mkdirSync(d)
+    writeFileSync(join(d, 'mcp.json'), '{}')
+    utimesSync(d, old, old)
+    return d
+  }
+  const stale = mk('tuff-runner-stale')
+  const fresh = join(root, 'tuff-runner-fresh')
+  mkdirSync(fresh)
+  const other = mk('something-else')
+  const target = mk('target')
+  const link = join(root, 'tuff-runner-link')
+  symlinkSync(target, link)
+  lutimesSync(link, old, old)
+  assert.equal(sweepStale({ root }), 1)
+  assert.ok(!existsSync(stale))
+  assert.ok(existsSync(fresh), 'a run folder from today may be another runner’s')
+  assert.ok(existsSync(other))
+  assert.ok(existsSync(join(target, 'mcp.json')), 'a link is not followed')
+  mk('tuff-runner-theirs')
+  assert.equal(sweepStale({ root, uid: process.getuid() + 1 }), 0, 'another user’s folders are left alone')
 })

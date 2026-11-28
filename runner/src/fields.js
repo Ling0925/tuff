@@ -124,23 +124,49 @@ export function label(run) {
   return [h ?? KINDS[run.object_type] ?? 'Item', title].filter(Boolean).join(' — ')
 }
 
+/** A TOML basic string: JSON's escapes are TOML's. */
+const toml = (v) => JSON.stringify(String(v))
+
+/**
+ * Codex's override that keeps the agent's token out of the environment of
+ * every command Codex runs. Codex hands its shell the whole environment by
+ * default (`ignore_default_excludes` is true), `TUFF_AGENT_TOKEN` with it,
+ * and a command the agent runs could print it. `exclude` is the key every
+ * Codex reads; an override replaces the person's own list rather than
+ * adding to it, so their patterns are written into it too. Where their
+ * config uses `filters` instead — which Codex refuses beside `exclude` in
+ * one layer, and merges by key across layers — the token is one more
+ * filter.
+ */
+export function envPolicy(policy = {}) {
+  if (policy.filters) return `shell_environment_policy.filters.${TOKEN_ENV}="exclude"`
+  const list = [...(policy.exclude ?? []).filter((p) => typeof p === 'string' && p !== TOKEN_ENV), TOKEN_ENV]
+  return `shell_environment_policy.exclude=[${list.map(toml).join(',')}]`
+}
+
 /**
  * The command line, as an argument array — never a shell. Every flag in it
  * is written here; what came from the server is the prompt (which begins
  * with fixed words) and a session id that has been checked to be a UUID.
- * The preset is the machine's setting.
+ * The preset and what is cut off are the machine's.
+ *
+ * `cut` is the person's own MCP servers that reach the same Tuff
+ * (`mcp.js`): Claude Code's tool prefixes, or Codex's server names. With
+ * `strict`, Claude Code loads no server but the agent's own.
  */
-export function argv(cli, { prompt: text, session, preset, mcpConfig, server }) {
+export function argv(cli, { prompt: text, session, preset, mcpConfig, server, cut = [], strict = false, policy }) {
   const resume = sessionId(session)
   if (cli === 'claude') {
-    /* `--mcp-config` and `--allowedTools` take several values, so each is
-       written `--flag=value`, as one argument, and after the prompt: a
-       value list cannot run on into anything. The config is a file the
-       runner wrote, beside the person's own servers — never
-       `--strict-mcp-config`. In careful, a run with nobody to answer a
-       prompt is refused a tool not allowed, so the agent's own server is
-       allowed whole; `mcp__<server>__*` is the rule Claude Code documents
-       for that. */
+    /* `--mcp-config`, `--allowedTools` and `--disallowedTools` take
+       several values, so each is written `--flag=value`, as one argument,
+       and after the prompt: a value list cannot run on into anything. The
+       config is a file the runner wrote. In careful, a run with nobody to
+       answer a prompt is refused a tool not allowed, so the agent's own
+       server is allowed whole; `mcp__<server>__*` is the rule Claude Code
+       documents for that, and the same rule denies a whole server of the
+       person's that reaches this Tuff as them. */
+    const isolate = mcpConfig && strict
+    const deny = !isolate && cut.length ? [`--disallowedTools=${cut.map((p) => `mcp__${p}__*`).join(',')}`] : []
     return [
       '-p',
       text,
@@ -148,10 +174,12 @@ export function argv(cli, { prompt: text, session, preset, mcpConfig, server }) 
       'stream-json',
       '--verbose',
       ...(mcpConfig ? [`--mcp-config=${mcpConfig}`] : []),
+      ...(isolate ? ['--strict-mcp-config'] : []),
       ...(resume ? ['--resume', resume] : []),
       ...(preset === 'trusted'
         ? ['--dangerously-skip-permissions']
         : ['--permission-mode', 'acceptEdits', ...(mcpConfig ? [`--allowedTools=mcp__${MCP_NAME}__*`] : [])]),
+      ...deny,
     ]
   }
   if (cli === 'codex') {
@@ -166,9 +194,20 @@ export function argv(cli, { prompt: text, session, preset, mcpConfig, server }) 
        `ps` shows it. The address is the server's origin and `/mcp`, with
        nothing in it that could close the TOML string. */
     const mcp = server
-      ? ['-c', `mcp_servers.${MCP_NAME}.url="${mcpUrl(server)}"`, '-c', `mcp_servers.${MCP_NAME}.bearer_token_env_var="${TOKEN_ENV}"`]
+      ? [
+          '-c',
+          `mcp_servers.${MCP_NAME}.url="${mcpUrl(server)}"`,
+          '-c',
+          `mcp_servers.${MCP_NAME}.bearer_token_env_var="${TOKEN_ENV}"`,
+          '-c',
+          envPolicy(policy),
+        ]
       : []
-    return ['exec', '--json', ...mode, ...mcp, ...(resume ? ['resume', resume] : []), text]
+    /* The person's servers that reach this Tuff, off for this process.
+       Their names were checked to be plain: Codex splits a `-c` key at its
+       dots. */
+    const off = cut.filter((n) => /^[A-Za-z0-9_-]+$/.test(n) && n !== MCP_NAME).flatMap((n) => ['-c', `mcp_servers.${n}.enabled=false`])
+    return ['exec', '--json', ...mode, ...mcp, ...off, ...(resume ? ['resume', resume] : []), text]
   }
   throw new Error(`unknown CLI ${cli}`)
 }

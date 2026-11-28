@@ -5,12 +5,15 @@
  * after five seconds.
  */
 import { spawn } from 'node:child_process'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { lstatSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { argv, flat, label, MCP_NAME, mcpUrl, prompt, sessionId, TOKEN_ENV } from './fields.js'
+import { isolation } from './mcp.js'
 import { reader } from './stream.js'
+
+const PRODUCT = { claude: 'Claude Code', codex: 'Codex' }
 
 export const minutes = (ms) => (ms < 60000 ? `${Math.max(1, Math.round(ms / 1000))} s` : `${Math.round(ms / 60000)} min`)
 
@@ -21,19 +24,60 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
  * token and any agent token it inherited — plus, for Codex, the agent's
  * token under the name its MCP config reads it from. It is set on the
  * child alone; the runner's own environment is never changed.
+ *
+ * Claude Code also loads the connectors of the claude.ai account it is
+ * signed in with, and a Tuff connector there is Tuff signed in as the
+ * person. `ENABLE_CLAUDEAI_MCP_SERVERS=false` turns them all off for the
+ * run — the switch Claude Code reads for that, and sets itself on the
+ * processes it sandboxes; the local config cannot say which connector is
+ * Tuff, so none comes.
  */
 export function childEnv(env, cli, token) {
   const { TUFF_TOKEN, [TOKEN_ENV]: inherited, ...rest } = env
-  return cli === 'codex' ? { ...rest, [TOKEN_ENV]: token } : rest
+  return cli === 'codex' ? { ...rest, [TOKEN_ENV]: token } : { ...rest, ENABLE_CLAUDEAI_MCP_SERVERS: 'false' }
 }
 
 /* The folders holding a run's MCP config, while it runs. Each is removed
    when its run ends; whatever a crash leaves is removed as the runner
-   exits, on any path that lets it. */
+   exits, on any path that lets it, and what a hard exit leaves is swept at
+   the next start (`sweepStale`). */
 const configs = new Set()
 process.on('exit', () => {
   for (const dir of configs) rmSync(dir, { recursive: true, force: true })
 })
+
+export const PREFIX = 'tuff-runner-'
+const DAY = 24 * 60 * 60 * 1000
+
+/**
+ * The run folders a runner killed outright left behind: `tuff-runner-*`
+ * in the temporary directory, older than a day, that are folders (never a
+ * link to one — `lstat`, not `stat`) owned by this user. A day leaves alone
+ * whatever a runner still going on this machine is using. Removing one
+ * removes links inside it, never what they point at.
+ */
+export function sweepStale({ root = tmpdir(), now = Date.now(), uid = process.getuid?.() } = {}) {
+  let names
+  try {
+    names = readdirSync(root)
+  } catch {
+    return 0
+  }
+  let swept = 0
+  for (const name of names) {
+    if (!name.startsWith(PREFIX)) continue
+    const dir = join(root, name)
+    try {
+      const st = lstatSync(dir)
+      if (!st.isDirectory() || st.isSymbolicLink()) continue
+      if (uid !== undefined && st.uid !== uid) continue
+      if (now - st.mtimeMs < DAY) continue
+      rmSync(dir, { recursive: true, force: true })
+      swept++
+    } catch {}
+  }
+  return swept
+}
 
 /**
  * Claude Code's MCP config for one run: the agent's Tuff, in a file only
@@ -80,12 +124,26 @@ export function startRun({ run, settings, cli, call, log, timings, env = process
   } catch (e) {
     spawnError = e
   }
+  /* The person's own servers that reach this Tuff, cut off for the run;
+     under trusted, unless the settings file says `"isolate_mcp": false`,
+     every server of theirs, since nothing asks before a tool is used. */
+  const all = settings.preset === 'trusted' && settings.isolate_mcp !== false
+  let cut = { cut: [], clash: false, policy: undefined }
+  try {
+    cut = isolation(settings.cli, { dir: settings.dir, server: settings.server, env, home: env.HOME || homedir(), all })
+  } catch {}
+  const strict = settings.cli === 'claude' && (all || cut.clash)
+  if (cut.cut.length && !strict) log(`  Not for this run: ${cut.cut.join(', ')} — it reaches Tuff as you`)
+  if (cut.clash && !all) log(`  Your own server is called ${MCP_NAME}; this run loads none of your servers`)
   const args = argv(settings.cli, {
     prompt: prompt(run, settings.server),
     session: run.session_id,
     preset: settings.preset,
     mcpConfig: mcp?.file,
     server: settings.server,
+    cut: cut.cut,
+    strict,
+    policy: cut.policy,
   })
   const resuming = Boolean(sessionId(run.session_id))
   log(
@@ -205,11 +263,15 @@ export function startRun({ run, settings, cli, call, log, timings, env = process
         outcome = 'failed'
         errorCode = seen.isError || seen.failed ? 'cli_error' : 'cli_exit'
         if (!seen.result) {
+          /* What it said on its standard error carries paths and user
+             names: it stays on this terminal, and Tuff is told only how
+             it ended. */
           const last = stderrTail
             .split('\n')
             .reverse()
             .find((l) => flat(l))
-          read.steps.add('error', last ? flat(last) : `${settings.cli} exited with ${code}`)
+          if (last) log(`  ${settings.cli}: ${flat(last, 300)}`)
+          read.steps.add('error', `${PRODUCT[settings.cli] ?? settings.cli} exited with code ${code}`)
         }
       }
     }
@@ -251,9 +313,15 @@ export function startRun({ run, settings, cli, call, log, timings, env = process
     return body
   })()
 
+  /** At once and without waiting: SIGKILL to the process group, for a runner about to exit. */
+  function kill() {
+    signal('SIGKILL')
+  }
+
   return {
     id,
     stop,
+    kill,
     done,
     get running() {
       return !exited

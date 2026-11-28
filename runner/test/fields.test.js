@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { argv, flat, handle, label, link, prompt, sessionId } from '../src/fields.js'
+import { argv, envPolicy, flat, handle, label, link, prompt, sessionId } from '../src/fields.js'
 import { childEnv } from '../src/run.js'
 import { aRun, SESSION } from './helpers.js'
 
 test('the child’s environment: no runner token, and the agent’s token only for Codex, under its own name', () => {
   const env = { PATH: '/bin', TUFF_TOKEN: 'runner', TUFF_AGENT_TOKEN: 'inherited' }
-  assert.deepEqual(childEnv(env, 'claude', 'agent'), { PATH: '/bin' })
+  assert.deepEqual(childEnv(env, 'claude', 'agent'), { PATH: '/bin', ENABLE_CLAUDEAI_MCP_SERVERS: 'false' }, 'and no claude.ai connector')
+  assert.equal(childEnv({ ENABLE_CLAUDEAI_MCP_SERVERS: 'true' }, 'claude', 'a').ENABLE_CLAUDEAI_MCP_SERVERS, 'false')
   assert.deepEqual(childEnv(env, 'codex', 'agent'), { PATH: '/bin', TUFF_AGENT_TOKEN: 'agent' })
   assert.equal(env.TUFF_AGENT_TOKEN, 'inherited', 'the environment given is not changed')
 })
@@ -100,11 +101,42 @@ test('the command line is built here: the prompt as one argument, and flags only
     'mcp_servers.tuff_agent.url="https://usetuff.com/mcp"',
     '-c',
     'mcp_servers.tuff_agent.bearer_token_env_var="TUFF_AGENT_TOKEN"',
+    '-c',
+    'shell_environment_policy.exclude=["TUFF_AGENT_TOKEN"]',
     'resume',
     SESSION,
     'P',
   ])
   assert.throws(() => argv('sh', { prompt: 'P' }))
+})
+
+test('the person’s servers that reach this Tuff are cut off: denied whole for Claude, turned off for Codex', () => {
+  const claude = argv('claude', { prompt: 'P', preset: 'careful', mcpConfig: '/x/mcp.json', cut: ['tuff', 'my_tuff'] })
+  assert.deepEqual(claude.slice(5), [
+    '--mcp-config=/x/mcp.json',
+    '--permission-mode',
+    'acceptEdits',
+    '--allowedTools=mcp__tuff_agent__*',
+    '--disallowedTools=mcp__tuff__*,mcp__my_tuff__*',
+  ])
+  assert.deepEqual(argv('claude', { prompt: 'P', preset: 'trusted', mcpConfig: '/x/mcp.json', cut: ['tuff'], strict: true }).slice(5), [
+    '--mcp-config=/x/mcp.json',
+    '--strict-mcp-config',
+    '--dangerously-skip-permissions',
+  ])
+  assert.ok(
+    !argv('claude', { prompt: 'P', preset: 'careful', strict: true }).includes('--strict-mcp-config'),
+    'never strict without the agent’s own server',
+  )
+  const codex = argv('codex', { prompt: 'P', preset: 'careful', server: 'https://usetuff.com', cut: ['tuff', 'bad.name', 'tuff_agent'] })
+  assert.deepEqual(codex.slice(10, 12), ['-c', 'mcp_servers.tuff.enabled=false'])
+  assert.equal(codex.length, 13, 'a name with a dot, or the agent’s own, is never written')
+})
+
+test('Codex’s shell is kept from the agent’s token, beside the person’s own exclusions', () => {
+  assert.equal(envPolicy(), 'shell_environment_policy.exclude=["TUFF_AGENT_TOKEN"]')
+  assert.equal(envPolicy({ exclude: ['AWS_*', 'A"B'] }), 'shell_environment_policy.exclude=["AWS_*","A\\"B","TUFF_AGENT_TOKEN"]')
+  assert.equal(envPolicy({ exclude: ['X'], filters: true }), 'shell_environment_policy.filters.TUFF_AGENT_TOKEN="exclude"')
 })
 
 test('the terminal’s name for a run', () => {
