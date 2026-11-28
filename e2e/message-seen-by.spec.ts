@@ -61,7 +61,7 @@ test('your own message says who has seen it, behind its ⋯, and lists them', as
   await row.hover()
   await row.getByTestId('message-menu').hover()
   await row.getByTestId('message-menu').click()
-  await expect(page.getByTestId('message-seen')).toHaveText('Not seen yet')
+  await expect(page.getByTestId('message-seen').locator('[data-row-words]')).toHaveText('Not seen yet')
   await page.keyboard.press('Escape')
 
   /* Sol opens the room: their screen says they read it. */
@@ -78,7 +78,10 @@ test('your own message says who has seen it, behind its ⋯, and lists them', as
   await row.hover()
   await row.getByTestId('message-menu').hover()
   await row.getByTestId('message-menu').click()
-  await expect(page.getByTestId('message-seen')).toHaveText(`Seen by 1 of ${total}`)
+  const seenRow = page.getByTestId('message-seen')
+  await expect(seenRow.locator('[data-row-words]')).toHaveText(`Seen by 1 of ${total}`)
+  // The faces of who has, at the row's end.
+  await expect(seenRow.locator('[data-message-seen-faces] [data-seen-face]')).toHaveCount(1)
 
   /* Pressed, the list stands in the menu's place, whole. */
   const heights = await drawnWhole(page, '[data-message-seen-panel]', () => page.getByTestId('message-seen').click())

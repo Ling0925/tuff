@@ -97,7 +97,10 @@ function names(people: SeenPerson[]): string {
   return W.andMore(`${n[0]}, ${n[1]}`, n.length - 2)
 }
 
-function Faces({ people, size, max, ground }: { people: SeenPerson[]; size: 20 | 24; max: number; ground: string }) {
+/** Whoever has a face: a person on a list here, or a chat message's reader. */
+type Faced = { actor_id: string; name: string; avatar_url?: string | null | undefined }
+
+export function Faces({ people, size, max, ground }: { people: Faced[]; size: 20 | 24; max: number; ground: string }) {
   return (
     <span className={`flex shrink-0 items-center ${size === 24 ? '-space-x-2' : '-space-x-1'}`}>
       {people.slice(0, max).map((p) => (
@@ -183,33 +186,35 @@ export function SeenLine({ kind, seen, meId }: { kind: SeenThing; seen: Seen | n
 }
 
 /**
- * In a document's head, beside who can see it: up to four faces on the
- * bar's own track, and an eye before anybody has seen it, so the panel is
- * always there to open.
+ * In a document's ⋯, first: "Seen by 1 of 3" and the first faces at the
+ * row's end, as a chat message's ⋯ has it. The
+ * head keeps to who can see it; who has is one press further, where it is
+ * looked for. Pressed, the menu becomes the panel.
  */
-export function SeenFaces({ kind, seen, meId }: { kind: SeenThing; seen: Seen | null; meId: string }) {
+export function SeenRow({ kind, seen, onPress }: { kind: SeenThing; seen: Seen | null; onPress: () => void }) {
   if (!seen || (seen.by.length === 0 && seen.not_yet.length === 0)) return null
-  const more = seen.by.length - 4
-  const face = (
-    <span
-      data-control
-      data-seen-faces
-      className={`flex h-9 items-center justify-center gap-1 rounded-full ${seen.by.length ? 'px-2' : 'w-9'}`}
-      style={{ background: 'var(--track)', color: 'var(--ink-2)' }}
-    >
-      {seen.by.length > 0 ? (
-        <>
-          <Faces people={seen.by} size={20} max={4} ground="var(--canvas)" />
-          {more > 0 && <span className="pl-1 text-sm text-ink-2">+{more}</span>}
-        </>
-      ) : (
-        <Icon name="eye" size={16} />
-      )}
-    </span>
-  )
+  const of = seen.by.length + seen.not_yet.length
+  const said = seen.by.length === 0 ? W.notYet(kind) : seen.not_yet.length === 0 ? W.everyone(kind) : W.seenOf(kind, seen.by.length, of)
   return (
-    <Popover shape="bare" width={320} align="right" sheet={false} testId="seen-by" said={W.seenBy(kind)} label={face}>
-      {() => <Panel kind={kind} seen={seen} meId={meId} />}
-    </Popover>
+    <button
+      data-row
+      data-testid="seen-by"
+      onClick={onPress}
+      className="flex w-full items-center gap-3 px-3 text-left text-base text-ink"
+      style={{ height: 'var(--row-h)' }}
+    >
+      <Icon name="eye" size={16} className="text-ink-2" />
+      <span className="min-w-0 flex-1 truncate">{said}</span>
+      {seen.by.length > 0 && (
+        <span data-seen-faces className="flex shrink-0">
+          <Faces people={seen.by} size={20} max={3} ground="var(--surface)" />
+        </span>
+      )}
+    </button>
   )
+}
+
+/** Both lists, in a menu's place. */
+export function SeenPanel({ kind, seen, meId }: { kind: SeenThing; seen: Seen; meId: string }) {
+  return <Panel kind={kind} seen={seen} meId={meId} />
 }

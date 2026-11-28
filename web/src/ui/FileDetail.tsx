@@ -28,7 +28,7 @@ import { readTemplates } from '../data/docTemplates.js'
 import { useCoedit } from '../data/coedit.js'
 import { collaboration } from './editor/collab.js'
 import { DocAccess, type Audience } from './DocAccess.jsx'
-import { SeenFaces, useSeen, type Seen } from './SeenBy.jsx'
+import { SeenPanel, SeenRow, useSeen, type Seen } from './SeenBy.jsx'
 import { UploadInto } from '../data/upload.js'
 import { VersionHistory, nearVersions, readyVersions } from './VersionHistory.jsx'
 import { VERSION_HISTORY } from '../words/versionHistory.js'
@@ -624,6 +624,8 @@ export function FileDetail({
   /* Seen by: the lists from the read, and this person's own mark, sent
      once it is drawn in front of them — only where the read carries lists
      (a project's written document, published) and it is not theirs. */
+  /* The ⋯ showing who has seen it, in the menu's place. */
+  const [seenOpen, setSeenOpen] = useState(false)
   const seen = useSeen({
     kind: 'file',
     id: fileId,
@@ -737,8 +739,6 @@ export function FileDetail({
                   {copied}
                 </span>
               )}
-              {/* Who has seen it, beside who can. */}
-              {!file.url && !file.upload && <SeenFaces kind="file" seen={seen} meId={meId} />}
               {/* Who sees it: Publish on a draft, then who it is shared
                 with. */}
               {!file.url && !file.upload && file.audience && (
@@ -766,193 +766,200 @@ export function FileDetail({
               )}
               <Popover
                 shape="bare"
-                width={232}
+                width={seenOpen ? 320 : 232}
                 align="right"
                 testId="file-menu"
                 said={W.more}
                 sheet={false}
                 /* What Version history opens on, read while the menu is open. */
                 onOpenChange={(open) => {
+                  setSeenOpen(false)
                   if (open && !file.url && !file.upload) nearVersions(file.id)
                 }}
                 label={<RoundFace icon="ellipsis" on={false} />}
               >
-                {(close) => (
-                  <div data-menu className="py-1">
-                    <button
-                      data-row
-                      data-testid="copy-file-link"
-                      onClick={() => {
-                        close()
-                        void navigator.clipboard
-                          .writeText(location.href)
-                          .then(() => setCopied(W.linkCopied))
-                          .catch(() => setCopied(W.couldNotCopy))
-                          .finally(() => setTimeout(() => setCopied(null), 1800))
-                      }}
-                      className="flex w-full items-center gap-3 px-3 text-left text-base text-ink"
-                      style={{ height: 'var(--row-h)' }}
-                    >
-                      <Icon name="link" size={16} className="text-ink-2" />
-                      {W.copyLink}
-                    </button>
-                    {/* Whether somebody else's comment is a notification to
+                {(close) =>
+                  seenOpen && seen ? (
+                    <SeenPanel kind="file" seen={seen} meId={meId} />
+                  ) : (
+                    <div data-menu className="py-1">
+                      {/* Who has seen it, first. */}
+                      {!file.url && !file.upload && <SeenRow kind="file" seen={seen} onPress={() => setSeenOpen(true)} />}
+                      <button
+                        data-row
+                        data-testid="copy-file-link"
+                        onClick={() => {
+                          close()
+                          void navigator.clipboard
+                            .writeText(location.href)
+                            .then(() => setCopied(W.linkCopied))
+                            .catch(() => setCopied(W.couldNotCopy))
+                            .finally(() => setTimeout(() => setCopied(null), 1800))
+                        }}
+                        className="flex w-full items-center gap-3 px-3 text-left text-base text-ink"
+                        style={{ height: 'var(--row-h)' }}
+                      >
+                        <Icon name="link" size={16} className="text-ink-2" />
+                        {W.copyLink}
+                      </button>
+                      {/* Whether somebody else's comment is a notification to
                       you: the reader's own, so in the menu rather than on
                       the head, where it was a pill as wide as a button.
                       Optimistic, and put back if
                       the server says no. */}
-                    <button
-                      data-row
-                      role="switch"
-                      aria-checked={Boolean(file.subscribed)}
-                      data-testid="follow-file"
-                      onClick={() => {
-                        const next = !file.subscribed
-                        setFile((f) => (f ? { ...f, subscribed: next } : f))
-                        void api(`/files/${file.id}/subscription`, { method: next ? 'POST' : 'DELETE' }).catch(() =>
-                          setFile((f) => (f ? { ...f, subscribed: !next } : f)),
-                        )
-                      }}
-                      className="flex w-full items-center gap-3 px-3 text-left text-base text-ink"
-                      style={{ height: 'var(--row-h)' }}
-                    >
-                      <Icon name="bell" size={16} style={{ color: file.subscribed ? 'var(--accent)' : 'var(--ink-2)' }} />
-                      <span className="min-w-px flex-1">{W.subscribe}</span>
-                      <Switch on={Boolean(file.subscribed)} />
-                    </button>
-                    {/* On the web, for anybody with the link — a written
+                      <button
+                        data-row
+                        role="switch"
+                        aria-checked={Boolean(file.subscribed)}
+                        data-testid="follow-file"
+                        onClick={() => {
+                          const next = !file.subscribed
+                          setFile((f) => (f ? { ...f, subscribed: next } : f))
+                          void api(`/files/${file.id}/subscription`, { method: next ? 'POST' : 'DELETE' }).catch(() =>
+                            setFile((f) => (f ? { ...f, subscribed: !next } : f)),
+                          )
+                        }}
+                        className="flex w-full items-center gap-3 px-3 text-left text-base text-ink"
+                        style={{ height: 'var(--row-h)' }}
+                      >
+                        <Icon name="bell" size={16} style={{ color: file.subscribed ? 'var(--accent)' : 'var(--ink-2)' }} />
+                        <span className="min-w-px flex-1">{W.subscribe}</span>
+                        <Switch on={Boolean(file.subscribed)} />
+                      </button>
+                      {/* On the web, for anybody with the link — a written
                       document only, for whoever may edit it; the server
                       decides, and says so if not. */}
-                    {!file.url && !file.upload && canWrite && (
-                      <>
-                        {/* Only once the project has it: a draft or a
+                      {!file.url && !file.upload && canWrite && (
+                        <>
+                          {/* Only once the project has it: a draft or a
                           document of chosen people is not for anybody
                           with a link. */}
-                        {(file.audience ?? 'project') === 'project' && (
+                          {(file.audience ?? 'project') === 'project' && (
+                            <button
+                              data-row
+                              role="switch"
+                              aria-checked={Boolean(file.public_token)}
+                              data-testid="share-to-web"
+                              disabled={sharing}
+                              onClick={() => void share(!file.public_token)}
+                              className="flex w-full items-center gap-3 px-3 text-left text-base text-ink"
+                              style={{ height: 'var(--row-h)' }}
+                            >
+                              <Icon name="globe" size={16} style={{ color: file.public_token ? 'var(--accent)' : 'var(--ink-2)' }} />
+                              <span className="min-w-px flex-1">{W.shareToWeb}</span>
+                              <Switch on={Boolean(file.public_token)} />
+                            </button>
+                          )}
+                          {/* A shape to start other documents from, kept here
+                          and offered across the workspace. */}
                           <button
                             data-row
                             role="switch"
-                            aria-checked={Boolean(file.public_token)}
-                            data-testid="share-to-web"
-                            disabled={sharing}
-                            onClick={() => void share(!file.public_token)}
+                            aria-checked={Boolean(file.template_at)}
+                            data-testid="save-as-template"
+                            onClick={() => void template(!file.template_at)}
                             className="flex w-full items-center gap-3 px-3 text-left text-base text-ink"
                             style={{ height: 'var(--row-h)' }}
                           >
-                            <Icon name="globe" size={16} style={{ color: file.public_token ? 'var(--accent)' : 'var(--ink-2)' }} />
-                            <span className="min-w-px flex-1">{W.shareToWeb}</span>
-                            <Switch on={Boolean(file.public_token)} />
+                            <Icon name="copy" size={16} style={{ color: file.template_at ? 'var(--accent)' : 'var(--ink-2)' }} />
+                            <span className="min-w-px flex-1">{TEMPLATE.saveAsTemplate}</span>
+                            <Switch on={Boolean(file.template_at)} />
                           </button>
-                        )}
-                        {/* A shape to start other documents from, kept here
-                          and offered across the workspace. */}
+                          {/* What every agent on the project reads first —
+                          a document the whole project reads, for whoever
+                          runs it; the server decides. */}
+                          {file.may_for_agents && ((file.audience ?? 'project') === 'project' || file.for_agents) && (
+                            <button
+                              data-row
+                              role="switch"
+                              aria-checked={Boolean(file.for_agents)}
+                              data-testid="for-agents"
+                              onClick={() => void forAgents(!file.for_agents)}
+                              className="flex w-full items-center gap-3 px-3 text-left text-base text-ink"
+                              style={{ height: 'var(--row-h)' }}
+                            >
+                              <Icon name="prompt" size={16} style={{ color: file.for_agents ? 'var(--accent)' : 'var(--ink-2)' }} />
+                              <span className="min-w-px flex-1">{W.forAgents}</span>
+                              <Switch on={Boolean(file.for_agents)} />
+                            </button>
+                          )}
+                          {file.public_token && (
+                            <button
+                              data-row
+                              data-testid="copy-public-link"
+                              onClick={() => {
+                                close()
+                                void copyPublic(file.public_token!)
+                              }}
+                              className="flex w-full items-center gap-3 px-3 text-left text-base text-ink"
+                              style={{ height: 'var(--row-h)' }}
+                            >
+                              <Icon name="link" size={16} className="text-ink-2" />
+                              {W.copyPublicLink}
+                            </button>
+                          )}
+                        </>
+                      )}
+                      {/* What it said before, and a way to put it back.
+                      Any reader looks;
+                      Restore inside is for whoever may edit. */}
+                      {!file.url && !file.upload && (
                         <button
                           data-row
-                          role="switch"
-                          aria-checked={Boolean(file.template_at)}
-                          data-testid="save-as-template"
-                          onClick={() => void template(!file.template_at)}
+                          data-testid="version-history-open"
+                          onClick={() => {
+                            close()
+                            void readyVersions(file.id).then(() => setHistory(true))
+                          }}
                           className="flex w-full items-center gap-3 px-3 text-left text-base text-ink"
                           style={{ height: 'var(--row-h)' }}
                         >
-                          <Icon name="copy" size={16} style={{ color: file.template_at ? 'var(--accent)' : 'var(--ink-2)' }} />
-                          <span className="min-w-px flex-1">{TEMPLATE.saveAsTemplate}</span>
-                          <Switch on={Boolean(file.template_at)} />
+                          <Icon name="clock" size={16} className="text-ink-2" />
+                          {VERSION_HISTORY.title}
                         </button>
-                        {/* What every agent on the project reads first —
-                          a document the whole project reads, for whoever
-                          runs it; the server decides. */}
-                        {file.may_for_agents && ((file.audience ?? 'project') === 'project' || file.for_agents) && (
-                          <button
-                            data-row
-                            role="switch"
-                            aria-checked={Boolean(file.for_agents)}
-                            data-testid="for-agents"
-                            onClick={() => void forAgents(!file.for_agents)}
-                            className="flex w-full items-center gap-3 px-3 text-left text-base text-ink"
-                            style={{ height: 'var(--row-h)' }}
-                          >
-                            <Icon name="prompt" size={16} style={{ color: file.for_agents ? 'var(--accent)' : 'var(--ink-2)' }} />
-                            <span className="min-w-px flex-1">{W.forAgents}</span>
-                            <Switch on={Boolean(file.for_agents)} />
-                          </button>
-                        )}
-                        {file.public_token && (
-                          <button
-                            data-row
-                            data-testid="copy-public-link"
-                            onClick={() => {
-                              close()
-                              void copyPublic(file.public_token!)
-                            }}
-                            className="flex w-full items-center gap-3 px-3 text-left text-base text-ink"
-                            style={{ height: 'var(--row-h)' }}
-                          >
-                            <Icon name="link" size={16} className="text-ink-2" />
-                            {W.copyPublicLink}
-                          </button>
-                        )}
-                      </>
-                    )}
-                    {/* What it said before, and a way to put it back.
-                      Any reader looks;
-                      Restore inside is for whoever may edit. */}
-                    {!file.url && !file.upload && (
-                      <button
-                        data-row
-                        data-testid="version-history-open"
-                        onClick={() => {
-                          close()
-                          void readyVersions(file.id).then(() => setHistory(true))
-                        }}
-                        className="flex w-full items-center gap-3 px-3 text-left text-base text-ink"
-                        style={{ height: 'var(--row-h)' }}
-                      >
-                        <Icon name="clock" size={16} className="text-ink-2" />
-                        {VERSION_HISTORY.title}
-                      </button>
-                    )}
-                    {/* A written document as a PDF, through the browser's own
+                      )}
+                      {/* A written document as a PDF, through the browser's own
                       printing — `docs/specs/export.md`. An upload already is
                       a file, and a link lives somewhere else. */}
-                    {!file.url && !file.upload && (
-                      <button
-                        data-row
-                        data-testid="export-pdf"
-                        onClick={() => {
-                          close()
-                          printAsPdf({
-                            title: file.name,
-                            facts: [file.author_name, W.versionFact(saved ?? file.version)],
-                            body: written.current?.querySelector('.ProseMirror') ?? written.current,
-                          })
-                        }}
-                        className="flex w-full items-center gap-3 px-3 text-left text-base text-ink"
-                        style={{ height: 'var(--row-h)' }}
-                      >
-                        <Icon name="download" size={16} className="text-ink-2" />
-                        {W.exportPdf}
-                      </button>
-                    )}
-                    {/* Last, and red: gone at once, with Undo on the list it
+                      {!file.url && !file.upload && (
+                        <button
+                          data-row
+                          data-testid="export-pdf"
+                          onClick={() => {
+                            close()
+                            printAsPdf({
+                              title: file.name,
+                              facts: [file.author_name, W.versionFact(saved ?? file.version)],
+                              body: written.current?.querySelector('.ProseMirror') ?? written.current,
+                            })
+                          }}
+                          className="flex w-full items-center gap-3 px-3 text-left text-base text-ink"
+                          style={{ height: 'var(--row-h)' }}
+                        >
+                          <Icon name="download" size={16} className="text-ink-2" />
+                          {W.exportPdf}
+                        </button>
+                      )}
+                      {/* Last, and red: gone at once, with Undo on the list it
                       goes back to. */}
-                    {onDelete && mayDelete?.(file.author_id) && (
-                      <button
-                        data-row
-                        data-testid="delete-file"
-                        onClick={() => {
-                          close()
-                          onDelete({ id: file.id, name: file.name })
-                        }}
-                        className="flex w-full items-center gap-3 px-3 text-left text-base text-danger"
-                        style={{ height: 'var(--row-h)' }}
-                      >
-                        <Icon name="trash" size={16} />
-                        {file.url ? DOCS.deleteLink : file.upload ? DOCS.deleteFile : DOCS.deleteDocument}
-                      </button>
-                    )}
-                  </div>
-                )}
+                      {onDelete && mayDelete?.(file.author_id) && (
+                        <button
+                          data-row
+                          data-testid="delete-file"
+                          onClick={() => {
+                            close()
+                            onDelete({ id: file.id, name: file.name })
+                          }}
+                          className="flex w-full items-center gap-3 px-3 text-left text-base text-danger"
+                          style={{ height: 'var(--row-h)' }}
+                        >
+                          <Icon name="trash" size={16} />
+                          {file.url ? DOCS.deleteLink : file.upload ? DOCS.deleteFile : DOCS.deleteDocument}
+                        </button>
+                      )}
+                    </div>
+                  )
+                }
               </Popover>
             </span>
           </div>

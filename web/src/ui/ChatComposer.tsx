@@ -788,19 +788,9 @@ export const ChatComposer = forwardRef<ChatComposerHandle, Props>(function ChatC
           </span>
         ) : (
           <span className="ml-auto flex shrink-0 items-center gap-1">
-            <button
-              type="button"
-              aria-label={BAR.send}
-              data-testid="send-message"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => send()}
-              className="flex shrink-0 items-center"
-              style={{ color: !empty || holding || held ? 'var(--accent)' : 'var(--n-5)' }}
-            >
-              <Icon name="send" size={30} />
-            </button>
-            {/* Sent later — Slack's split button. Always in its place, lit
-                as the arrow is, so nothing moves when words arrive. */}
+            {/* Sent later — before the arrow, so the arrow keeps the corner
+                the thumb and the eye go to. Always in its place, lit as the
+                arrow is, so nothing moves when words arrive. */}
             {onSchedule && (
               <button
                 ref={chevron}
@@ -823,6 +813,17 @@ export const ChatComposer = forwardRef<ChatComposerHandle, Props>(function ChatC
                 <Icon name="chevron" size={12} />
               </button>
             )}
+            <button
+              type="button"
+              aria-label={BAR.send}
+              data-testid="send-message"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => send()}
+              className="flex shrink-0 items-center"
+              style={{ color: !empty || holding || held ? 'var(--accent)' : 'var(--n-5)' }}
+            >
+              <Icon name="send" size={30} />
+            </button>
           </span>
         )}
         {later && (

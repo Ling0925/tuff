@@ -12,6 +12,7 @@ import { REMIND } from '../../words/remind.js'
 import { writtenMoment } from '../RemindMe.jsx'
 import type { MessageSeen } from '@tracker/shared-schema'
 import { MessageSeenList, seenSaid } from './messageSeen.jsx'
+import { Faces } from '../SeenBy.jsx'
 
 /**
  * Its link, Edit, and Delete behind one more press — it cannot be taken back.
@@ -91,7 +92,7 @@ export function MessageMenu({
       </div>
     )
   }
-  const row = (testId: string, icon: IconName, words: string, press: () => void, danger = false) => (
+  const row = (testId: string, icon: IconName, words: string, press: () => void, danger = false, trail?: React.ReactNode) => (
     <button
       data-row
       data-testid={testId}
@@ -101,9 +102,21 @@ export function MessageMenu({
       style={{ height: tall ? 44 : 'var(--row-h)', color: danger ? 'var(--danger)' : 'var(--ink)' }}
     >
       <Icon name={icon} size={tall ? 20 : 16} style={{ color: danger ? undefined : 'var(--ink-2)' }} />
-      {words}
+      <span data-row-words className="min-w-0 flex-1 truncate">
+        {words}
+      </span>
+      {trail}
     </button>
   )
+  /* Who has seen it, as faces at the row's end — the first three, the way
+     the count reads them; the list behind the row has every name. Their
+     room is kept while the answer is on its way, so the words never move. */
+  const seenFaces =
+    seen && seen.seen_count > 0 ? (
+      <span data-message-seen-faces className="flex shrink-0">
+        <Faces people={seen.seen} size={20} max={3} ground={tall ? 'var(--glass-tint)' : 'var(--surface)'} />
+      </span>
+    ) : null
   return (
     <div data-menu className="py-1">
       {onReply && row('sheet-reply', 'reply', W.replyInThread, onReply)}
@@ -111,7 +124,7 @@ export function MessageMenu({
       {onSelectText && row('select-message-text', 'type', W.selectText, onSelectText)}
       {seen !== undefined &&
         (seen === null || seen.seen_count + seen.not_yet_count > 0) &&
-        row('message-seen', 'eye', seenSaid(seen), () => setList(true))}
+        row('message-seen', 'eye', seenSaid(seen), () => setList(true), false, seenFaces)}
       {onQuote && row('quote-message', 'quote', W.quote, onQuote)}
       {onCopyLink && row('copy-message-link', 'link', W.copyMessageLink, onCopyLink)}
       {onRemind && row('remind-message', 'bell', reminderAt ? REMIND.reminderSet(writtenMoment(reminderAt)) : REMIND.remindMe, onRemind)}

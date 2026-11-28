@@ -89,15 +89,17 @@ test('opening an announcement or a document puts your face on it for the others,
   await expect(line.locator(`[data-seen-face="${name}"]`)).toBeVisible({ timeout: 10_000 })
   await expect(line).toContainText(`Seen by ${name}`)
 
-  /* The document: the same, in its head. */
+  /* The document: the same, first in its ⋯, the faces at the row's end. */
   const ws = new URL(page.url()).pathname.split('/')[1]!
   await page.goto(`/${ws}/${onboarding.slug}/files/${number}`)
-  const faces = page.locator('[data-seen-faces]')
-  await expect(faces).toBeVisible({ timeout: 15_000 })
-  await expect(faces.locator(`[data-seen-face="${name}"]`)).toHaveCount(0)
+  await expect(page.locator('[data-seen-faces]')).toHaveCount(0)
   const docMarked = them.waitForResponse((r) => r.url().endsWith(`/api/files/${file.id}/seen`) && r.request().method() === 'POST')
   await them.goto(`/${ws}/${onboarding.slug}/files/${number}`)
   expect((await docMarked).status()).toBe(200)
-  await expect(faces.locator(`[data-seen-face="${name}"]`)).toBeVisible({ timeout: 10_000 })
+  await page.getByTestId('file-menu').click()
+  const row = page.getByTestId('seen-by')
+  await expect(row.locator(`[data-seen-face="${name}"]`)).toBeVisible({ timeout: 10_000 })
+  await row.click()
+  await expect(page.locator(`[data-seen-panel] [data-seen-row="${name}"]`)).toBeVisible()
   await them.context().close()
 })

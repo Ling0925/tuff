@@ -166,7 +166,7 @@ export function Person({
           {!self && can.includes('people.role') && (
             <Popover
               shape="bare"
-              width={288}
+              width={removeWidth()}
               align="right"
               testId="person-menu"
               said={W.more}
@@ -194,7 +194,6 @@ export function Person({
                       style={{ height: 'var(--row-h)' }}
                     >
                       <Icon name="trash" size={16} />
-                      {/* One line, in French too: 288 holds "Retirer de l’espace de travail". */}
                       <span className="min-w-0 truncate">{W.removeFromWorkspace}</span>
                     </button>
                   )}
@@ -599,4 +598,27 @@ function Allowed({
       </button>
     </label>
   )
+}
+
+/*
+ * The ⋯ menu as wide as its one row: the words measured in the size they
+ * are drawn, plus the icon and the row's own padding — so the space after
+ * the words is the space before the icon, in English and in French alike.
+ * A fixed width either broke the line or left a gap on the right.
+ */
+let removeWide = { words: '', width: 0 }
+function removeWidth(): number {
+  if (typeof document === 'undefined') return 240
+  if (removeWide.words === W.removeFromWorkspace) return removeWide.width
+  const probe = document.createElement('span')
+  probe.className = 'text-base'
+  probe.style.cssText = 'position:absolute;visibility:hidden;white-space:nowrap;left:-9999px'
+  probe.textContent = W.removeFromWorkspace
+  document.body.appendChild(probe)
+  const words = probe.getBoundingClientRect().width
+  probe.remove()
+  /* 12 + icon 16 + 12 before the words, 12 after, and the panel's own
+     inset round its rows — 5 a side with its edge. */
+  removeWide = { words: W.removeFromWorkspace, width: Math.min(360, Math.ceil((12 + 16 + 12 + words + 12 + 10) / 4) * 4) }
+  return removeWide.width
 }

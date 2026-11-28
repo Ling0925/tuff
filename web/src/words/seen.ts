@@ -19,6 +19,11 @@ export const SEEN = say({
     (k: SeenThing, names: string) => `Pas encore vu${fem(k)} par ${names}`,
   ],
   everyone: [(_k: SeenThing) => 'Seen by everyone', (k: SeenThing) => `Vu${fem(k)} par tout le monde`],
+  /* A document's ⋯ row: "Seen by 3 of 5". */
+  seenOf: [
+    (_k: SeenThing, n: number, of: number) => `Seen by ${n} of ${of}`,
+    (k: SeenThing, n: number, of: number) => `Vu${fem(k)} par ${n} sur ${of}`,
+  ],
   /* Names, joined as a person says them. */
   two: [(a: string, b: string) => `${a} and ${b}`, (a: string, b: string) => `${a} et ${b}`],
   andMore: [
