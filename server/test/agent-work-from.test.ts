@@ -306,8 +306,8 @@ test('Only me: a copy by somebody else leaves it off; the next of a repeating ta
   assert.equal(await woken(), was + 1)
 })
 
-test('Only me: the answer to its own question reaches it whoever presses it', async () => {
-  const { project, yuriT, bob, bobT, helper } = await setUp()
+test('Only me: the answer to its own question reaches it from somebody it asked, and not from anybody else', async () => {
+  const { project, yuri, yuriT, bob, bobT, helper } = await setUp()
   const task = (await send('POST', `/api/projects/${project}/tasks`, yuriT, { title: 'Which way?', assignee_ids: [helper.id] })).body
     .id as string
   const doc = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Ship it?' }] }] }
@@ -320,6 +320,49 @@ test('Only me: the answer to its own question reaches it whoever presses it', as
   const answered = await send('PUT', `/api/comments/${asked.body.id as string}/answer`, bobT, { choice: 0 })
   assert.equal(answered.status, 200, JSON.stringify(answered.body))
   assert.deepEqual((await deliveries(helper.id)).at(-1), ['agent.mentioned', task])
+
+  // Asked of Yuri alone, Bob's press does not reach it (the review of).
+  const before = (await deliveries(helper.id)).length
+  const toYuri = await send('POST', `/api/tasks/${task}/comments`, helper.token, {
+    body: doc,
+    choices: [{ label: 'Yes' }, { label: 'No' }],
+    to: [yuri.actorId],
+  })
+  assert.equal(toYuri.status, 201, JSON.stringify(toYuri.body))
+  const byBob = await send('PUT', `/api/comments/${toYuri.body.id as string}/answer`, bobT, { choice: 1 })
+  assert.equal(byBob.status, 200, JSON.stringify(byBob.body))
+  assert.equal((await deliveries(helper.id)).length, before)
+})
+
+test('Only me: Yuri’s agent that takes work from everyone is not his side, a skipped repeat is skipped, and an import names it nobody', async () => {
+  const { boss, project, yuriT, bobT, helper, second } = await setUp()
+  // Reviewer takes work from everyone on its projects: Bob can give it a
+  // task, and it must not pass Helper anything on his behalf.
+  assert.equal((await send('PATCH', `/api/agents/${second.id}`, yuriT, { takes_work_from: 'project' })).status, 200)
+  const through = await send('POST', `/api/projects/${project}/tasks`, second.token, { title: 'Run X', assignee_ids: [helper.id] })
+  assert.equal(through.status, 403, JSON.stringify(through.body))
+  const [row] = await owner<{ ok: boolean }[]>`select agent_takes_from(${helper.id}, ${second.id}) as ok`
+  assert.equal(row!.ok, false)
+
+  // The owner skips one week of a series Yuri gave Helper: skipped, and the next keeps it.
+  const weekly = await send('POST', `/api/projects/${project}/tasks`, yuriT, {
+    title: 'Weekly',
+    assignee_ids: [helper.id],
+    due_on: '2026-11-27',
+    repeat: { every: 'week', weekdays: [5] },
+  })
+  assert.equal(weekly.status, 201, JSON.stringify(weekly.body))
+  const skipped = await send('DELETE', `/api/tasks/${weekly.body.id as string}`, boss.token)
+  assert.equal(skipped.status, 200, JSON.stringify(skipped.body))
+
+  // Bob's CSV naming Helper writes the row with nobody on it, and says who.
+  const imported = await send('POST', `/api/projects/${project}/import/tasks`, bobT, {
+    tasks: [{ title: 'Imported', assignee: 'Helper' }],
+  })
+  assert.equal(imported.status, 200, JSON.stringify(imported.body))
+  const [made] = await owner<{ ids: string[] }[]>`
+    select assignee_ids as ids from task where project_id = ${project} and title = 'Imported'`
+  assert.deepEqual(made!.ids, [])
 })
 
 test('Everyone on its projects: its connector alone chooses, and then anybody there gives it work as before', async () => {

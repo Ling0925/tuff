@@ -295,7 +295,9 @@ await owner`insert into actor (id, name) values (${agentId}, 'Person Agent')`
 await owner`
   insert into membership (id, workspace_id, actor_id, role, joined_at)
   values (${uuidv7()}, ${ws}, ${agentId}, 'member', now())`
-await owner`insert into agent (actor_id, workspace_id, created_by, reach) values (${agentId}, ${ws}, ${me}, 'mcp')`
+/* Everyone on its projects: the load gives it tasks on the owner's
+   connection, as nobody. */
+await owner`insert into agent (actor_id, workspace_id, created_by, reach, takes_work_from) values (${agentId}, ${ws}, ${me}, 'mcp', 'project')`
 await owner`
   insert into project_member (id, workspace_id, project_id, actor_id, added_by)
   values (${uuidv7()}, ${ws}, ${big}, ${agentId}, ${me})`

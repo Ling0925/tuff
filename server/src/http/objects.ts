@@ -642,8 +642,10 @@ comments.put('/comments/:id/answer', async (c) => {
       watchers: false,
       also: { ids: [q.author_id], reason: 'mentioned' },
       kind: 'answered',
-      /* Whoever it takes work from: the choices are its own. */
-      answers: true,
+      /* From somebody it asked, whoever it takes work from: the choices
+         are its own. Anybody else's answer is a word from somebody it may
+         not take work from, and asked as one (the review of). */
+      answers: (q.asked ?? []).includes(ctx.actorId),
       what: (l) => LINES(l).answered(who(l)),
     })
     /* And everybody else asked reads their Needs you again: it is answered. */

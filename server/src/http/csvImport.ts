@@ -10,6 +10,7 @@ import { languageOf } from '../words.js'
 import { record } from './activity.js'
 import { forbidden, isInProject } from './objects.js'
 import { spendOn } from './limits.js'
+import { notTaking } from '../intake.js'
 
 /**
  * Tasks brought from a spreadsheet.
@@ -147,6 +148,10 @@ csvImport.post('/projects/:projectId/import/tasks', async (c) => {
     /* Asked again under the lock: somebody taken off the project while the
        bodies were read is given nothing. */
     const still = new Set((await peopleIn(tx)).filter((p) => p.may).map((p) => p.actor_id))
+    /* An agent that takes work only from its connector is given nothing by
+       anybody else's import: the row is written with nobody on it, as a
+       copy leaves it off. */
+    for (const n of await notTaking(tx, ctx, [...still])) still.delete(n.agent_id)
 
     const labels = new Map(
       (
