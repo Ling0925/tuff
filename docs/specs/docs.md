@@ -79,6 +79,15 @@ or task**.
 Not done: previews of a link's page (title and image fetched from it) —
 the name comes from the address alone.
 
+## What a row says under its name
+
+A written document's row says **who wrote it and when it last changed** —
+"Yuri Gokoryan · Updated 2m ago". It used to open with "Document", which
+every row in Docs is: the word took the place of the one thing a reader
+scans the list for. An upload keeps what it is and its size, then who put
+it there ("PDF · 2 MB · Yuri"), since that is what tells one file from the
+next. A card in the grid says the same under it: the author, then when.
+
 ## A link's address
 
 A link's name could be changed on its screen and its address could not,

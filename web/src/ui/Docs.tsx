@@ -597,8 +597,11 @@ export function DocsRows({
                 </button>
                 <span className="flex w-full min-w-0 items-center gap-1 text-sm text-ink-2">
                   <span className="shrink-0">
-                    {what(f)}
-                    {f.author_name && f.kind !== 'folder' ? ` · ${f.author_name}` : ''}
+                    {/* A written document is a document — the row says who and
+                        when instead; an upload keeps what it is and its size. */}
+                    {f.kind === 'document'
+                      ? [f.author_name, f.updated_at ? W.updated(ago(f.updated_at)) : what(f)].filter(Boolean).join(' · ')
+                      : `${what(f)}${f.author_name && f.kind !== 'folder' ? ` · ${f.author_name}` : ''}`}
                     {f.template_at ? <span data-file-template>{` · ${DOC_TEMPLATE.template}`}</span> : null}
                     {f.for_agents ? <span data-file-for-agents>{` · ${FILE_DETAIL.forAgents}`}</span> : null}
                   </span>
@@ -1102,7 +1105,9 @@ function PinnedCard({
           )}
         </div>
       </div>
-      <span className="truncate px-1 text-sm text-ink-3">{f.updated_at ? W.updated(ago(f.updated_at)) : what(f)}</span>
+      <span data-file-card-meta className="truncate px-1 text-sm text-ink-3">
+        {[f.kind !== 'folder' ? f.author_name : null, f.updated_at ? W.updated(ago(f.updated_at)) : what(f)].filter(Boolean).join(' · ')}
+      </span>
     </div>
   )
 }
