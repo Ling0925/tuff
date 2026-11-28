@@ -72,6 +72,9 @@ export type What =
        * would be the interface inventing one.
        */
       who?: string
+      /** Its labels, when the screen already knows: the board of labels'
+          column it was made from. */
+      labels?: Label[]
     }
   | { kind: 'project' }
   /** An announcement: a title and its words. */
@@ -201,6 +204,8 @@ export function NewDialog({
         /* Empty is said too: the people view's No assignee column asks for
            nobody, not for whoever the last task was given to. */
         assignees: what.who !== undefined ? (what.who ? [what.who] : []) : project === was.project ? was.assignees : [],
+        /* The same for a label column, No labels asking for none. */
+        ...(what.labels !== undefined ? { labels: what.labels } : {}),
       }
     })
   }, [open])

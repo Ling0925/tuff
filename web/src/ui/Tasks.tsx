@@ -9,7 +9,7 @@ import { UndoBar } from './UndoToast.jsx'
 import { View } from './tasks/view.jsx'
 import { boardView } from './tasks/boardView.jsx'
 import { listView } from './tasks/listView.jsx'
-import { peopleView, personColumns, peopleWalk, usePeopleMoves } from './tasks/peopleView.jsx'
+import { peopleView, personColumns, labelColumns, peopleWalk, usePeopleMoves } from './tasks/peopleView.jsx'
 import { takenBar } from './tasks/takenBar.jsx'
 import { taskMenu } from './tasks/taskMenu.jsx'
 import { useColumnPanes } from './tasks/useColumnPanes.js'
@@ -17,6 +17,7 @@ import { useTaskKeys } from './tasks/useTaskKeys.js'
 import { rowRenderer } from './tasks/rowRenderer.jsx'
 import { cardRenderer } from './tasks/cardRenderer.jsx'
 import { type CardFns } from './tasks/board.jsx'
+import { type Task } from './tasks/model.jsx'
 import { useListShape } from './tasks/useListShape.js'
 import { useTaskActions } from './tasks/useTaskActions.js'
 import { useUndoOffer } from '../data/undo.js'
@@ -275,18 +276,36 @@ export function Tasks({
   })
   /* Each assignee's open work as a column, from the board's own columns —
      only while the people view is on the screen. */
+  /* Or each label's, the same way. */
   const columns = useMemo(
-    () => (view === 'people' ? personColumns({ lists, byColumn, people, who, meId, sort, dir }) : []),
-    [view, lists, byColumn, people, who, meId, sort, dir],
+    () =>
+      view === 'people'
+        ? personColumns({ lists, byColumn, people, who, meId, sort, dir })
+        : view === 'labels'
+          ? labelColumns({ lists, byColumn, allLabels, labels, sort, dir })
+          : [],
+    [view, lists, byColumn, people, who, meId, sort, dir, allLabels, labels],
   )
   const walk = useMemo(() => peopleWalk(columns), [columns])
   /* The board's drag with a drop of its own: carried to a column, a card
-     is given to that person. */
-  const peopleMoves = usePeopleMoves({ canWrite, sort, tasks, patch, undone, people, lists, columns, EDGE })
+     is given to that person, or that label. */
+  const peopleMoves = usePeopleMoves({
+    canWrite,
+    sort,
+    tasks,
+    patch,
+    undone,
+    people,
+    lists,
+    columns,
+    EDGE,
+    by: view === 'labels' ? 'label' : 'who',
+  })
   /* The board card's handlers, drawing each card for the column it is in,
      with its status where the board draws the face. */
+  const columnCard = (t: Task, col: string) => (view === 'labels' ? card(t, col, undefined, col) : card(t, col, col))
   const peopleFns = useRef<CardFns>(null as unknown as CardFns)
-  peopleFns.current = { ...cardFns.current, card: (t, col) => card(t, col, col) }
+  peopleFns.current = { ...cardFns.current, card: columnCard }
   const { columnPane, paneNode, paneReady, pane, before, after, pageTo } = useColumnPanes({
     projectId,
     mode,
@@ -534,7 +553,7 @@ export function Tasks({
         taken,
         look,
         partsSaid,
-        card,
+        card: columnCard,
         fns: peopleFns,
         moves: peopleMoves,
       })}

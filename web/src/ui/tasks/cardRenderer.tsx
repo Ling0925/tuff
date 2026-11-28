@@ -91,12 +91,17 @@ export function cardRenderer({
    * `whose` is the people view's column — an actor's id, or `~` / `?` —
    * and turns the head's face into the task's status: the column already
    * says whose it is.
+   *
+   * `label` is the board of labels' column — a label's id, or `~` — and
+   * draws the same ring before the title, keeps the face at the head, and
+   * shows the task's other labels whatever the Labels switch says.
    */
-  function card(t: Task, col: string, whose?: string) {
-    /* On the board of members the title stands after the status ring
-       (20) and its gap (8), so what follows it starts where the title's
-       words do rather than under the ring. */
-    const under = whose === undefined ? '' : 'pl-7'
+  function card(t: Task, col: string, whose?: string, label?: string) {
+    /* On the boards of members and labels the title stands after the
+       status ring (20) and its gap (8), so what follows it starts where the
+       title's words do rather than under the ring. */
+    const ringed = whose !== undefined || label !== undefined
+    const under = ringed ? 'pl-7' : ''
     return (
       <>
         {/*
@@ -146,7 +151,7 @@ export function cardRenderer({
           )}
         </div>
 
-        {whose === undefined ? (
+        {!ringed ? (
           <button
             data-open-task
             /* A modifier means the card is being taken, not opened — and the
@@ -327,7 +332,13 @@ export function cardRenderer({
               ),
             })
           }
-          if (shows.labels) {
+          if (label !== undefined) {
+            /* On the board of labels, the ones the column is not — always,
+               as the board of members draws the other faces. */
+            for (const l of t.labels ?? []) {
+              if (l.id !== label) chips.push({ node: <LabelChip key={l.id} label={l} size={13} tight />, bare: true })
+            }
+          } else if (shows.labels) {
             for (const l of t.labels ?? []) {
               chips.push({ node: <LabelChip key={l.id} label={l} size={13} tight />, bare: true })
             }

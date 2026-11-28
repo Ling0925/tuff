@@ -4,7 +4,7 @@ import { MAKE } from '../../data/words.js'
 import { TASKS as W } from '../../words/tasks.js'
 import { useWorkingOf } from '../../data/working.js'
 import { columnAt, useBoardDrag, slid, stopSlides, type Drag, type Spot } from '../useDrag.js'
-import { Avatar, Fluid, doingSaid, whoOf } from '../kit.jsx'
+import { Avatar, Fluid, doingSaid, whoOf, TINT_AT, tintOf, type Label } from '../kit.jsx'
 import { Icon } from '../glyphs.jsx'
 import { NewButton, type What } from '../New.jsx'
 import { type Task, type List, given, inOrder, inKeyOrder, chainKeys, takenBy } from './model.jsx'
@@ -16,16 +16,18 @@ import { type TaskData } from './useTaskData.js'
 import { type ListShape } from './useListShape.js'
 import { type ColumnPanes } from './useColumnPanes.js'
 import { type BoardMoves } from './useBoardMoves.js'
-import { type CardRenderer } from './cardRenderer.jsx'
 import { type TaskKeys } from './useTaskKeys.js'
 
 /**
  * One assignee's column: who, and the open work on them.
  */
 export type PersonColumn = {
-  /** The actor's id; `~` for nobody, `?` for people no longer on the project. */
+  /** The actor's id; `~` for nobody, `?` for people no longer on the project.
+      On the board of labels, the label's id, and `~` for No labels. */
   key: string
   person: Member | null
+  /** The label the column is, on the board of labels. */
+  label?: Label | null
   /** Their open tasks, in the board's order: list by list, then as each list orders them. */
   open: Task[]
   /** How many of their tasks are in a list that finishes them. */
@@ -119,6 +121,64 @@ export function personColumns({
   return [columns.get(NOBODY) ?? { key: NOBODY, person: null, open: [], done: 0 }, ...shown.sort((a, b) => rank(a.key) - rank(b.key))]
 }
 
+/**
+ * The board of labels' columns.
+ *
+ * The board of members' rules with labels for people: No labels first and
+ * always there, then every label of the project in the labels' own order,
+ * used or not, so a column never changes places because of what it holds.
+ * A task with two labels is in both columns. The labels picked in the menu
+ * narrow the columns to those, as "Assigned to" narrows the members.
+ */
+export function labelColumns({
+  lists,
+  byColumn,
+  allLabels,
+  labels,
+  sort,
+  dir,
+}: {
+  lists: List[]
+  byColumn: Map<string, Task[]>
+  allLabels: Label[]
+  /** The labels picked in the menu, by id, comma-separated; empty is all. */
+  labels: string
+  sort: string
+  dir: string
+}): PersonColumn[] {
+  const picked = new Set(labels.split(',').filter(Boolean))
+  const none: PersonColumn = { key: NOBODY, person: null, label: null, open: [], done: 0 }
+  const columns = new Map<string, PersonColumn>(
+    allLabels
+      .filter((l) => picked.size === 0 || picked.has(l.id))
+      .map((l) => [l.id, { key: l.id, person: null, label: l, open: [], done: 0 }]),
+  )
+  for (const l of lists) {
+    for (const t of byColumn.get(l.id) ?? []) {
+      const own = (t.labels ?? []).map((x) => columns.get(x.id)).filter((c) => c !== undefined)
+      const into = (t.labels ?? []).length === 0 ? [none] : own
+      for (const c of into) {
+        if (l.finishes) c.done++
+        else c.open.push(t)
+      }
+    }
+  }
+  const out = [none, ...columns.values()]
+  if (sort !== 'manual') for (const c of out) c.open = inOrder(c.open, sort, dir)
+  return out
+}
+
+/**
+ * The labels a task has once its card is carried from one label's column to
+ * another's: the one it left is taken off, the one it landed in is put on,
+ * and every other label stays. Already on it, it is not added twice; to No
+ * labels, only the one it left is taken off.
+ */
+export function relabelled(was: Label[], from: string, to: Label | null): Label[] {
+  const next = from === NOBODY ? was : was.filter((l) => l.id !== from)
+  return to && !next.some((l) => l.id === to.id) ? [...next, to] : next
+}
+
 /** Every open task once, in the order the columns draw them — what ← and → page through. */
 export function peopleWalk(columns: PersonColumn[]): Task[] {
   const seen = new Set<string>()
@@ -177,9 +237,14 @@ export function usePeopleMoves({
   lists,
   columns,
   EDGE,
+  by = 'who',
 }: Pick<TasksProps, 'canWrite' | 'sort'> &
   Pick<TaskData, 'tasks' | 'patch' | 'people' | 'lists' | 'EDGE'> &
-  Pick<BoardMoves, 'undone'> & { columns: PersonColumn[] }) {
+  Pick<BoardMoves, 'undone'> & {
+    columns: PersonColumn[]
+    /** What a column is: a person, or a label. */
+    by?: 'who' | 'label'
+  }) {
   /* What a drop is measured against, read when the pointer moves. */
   const now = useRef({ tasks, sort })
   now.current = { tasks, sort }
@@ -228,8 +293,13 @@ export function usePeopleMoves({
       const t = tasks?.find((x) => x.id === task)
       if (!t) return
       const was = whoOf(t)
-      const next = spot.column === from ? was : reassigned(was, from, spot.column, new Set(people.map((p) => p.actor_id)))
-      const moved = next.join() !== was.join()
+      const next = by === 'label' || spot.column === from ? was : reassigned(was, from, spot.column, new Set(people.map((p) => p.actor_id)))
+      /* On the board of labels the drop answers which labels instead of whose. */
+      const hadLabels = t.labels ?? []
+      const toLabel = by === 'label' ? (columns.find((c) => c.key === spot.column)?.label ?? null) : null
+      const nextLabels = by === 'label' && spot.column !== from ? relabelled(hadLabels, from, toLabel) : hadLabels
+      const relabel = nextLabels.map((l) => l.id).join() !== hadLabels.map((l) => l.id).join()
+      const moved = next.join() !== was.join() || relabel
       /* Where it lands, with Manual on — `landsIn`. Put back where it was
          picked up, it is not a move. */
       let place: Landing = null
@@ -248,15 +318,17 @@ export function usePeopleMoves({
       undone.current.push({
         kind: 'assign',
         id: task,
-        before: was,
+        ...(by === 'label' ? (relabel ? { labels: hadLabels } : {}) : { before: was }),
         ...(place ? { after: below > 0 ? own[below - 1]!.id : null, key: t.sort_key } : {}),
         ...(list ? { list: t.list_id } : {}),
       })
       const key = place?.list ? chainKeys(tasks ?? [], place.list, [t], place.after).get(task) : undefined
+      const gave = by === 'who' && moved ? given(next) : {}
       void patch(
         task,
         {
-          ...(moved ? given(next) : {}),
+          ...gave,
+          ...(relabel ? { labels: nextLabels } : {}),
           /* Given to the list's agent when it takes the list's new tasks and
              nobody is on it — as a move on the board says before the server
              does. */
@@ -266,13 +338,14 @@ export function usePeopleMoves({
           ...(place ? { decided_at: new Date().toISOString() } : {}),
         },
         {
-          ...(moved ? given(next) : {}),
+          ...gave,
+          ...(relabel ? { labels: nextLabels.map((l) => l.id) } : {}),
           ...(list ? { list_id: list.id } : {}),
           ...(place ? { after: place.after } : {}),
         },
       )
     },
-    [tasks, patch, undone, people, columns, sort, lists],
+    [tasks, patch, undone, people, columns, sort, lists, by],
   )
   const { drag, board, layer, handlers } = useBoardDrag({ enabled: canWrite, resolve, onDrop: commit })
   useSlides(board, drag, sort)
@@ -429,14 +502,16 @@ export function peopleView({
   Pick<ListShape, 'allLabels'> &
   Pick<ColumnPanes, 'columnPane'> &
   Pick<BoardMoves, 'taken'> &
-  Pick<TaskKeys, 'look' | 'partsSaid'> &
-  Pick<CardRenderer, 'card'> & {
+  Pick<TaskKeys, 'look' | 'partsSaid'> & {
     columns: PersonColumn[]
+    /** A card drawn for the column it is in — the same as `fns`' own. */
+    card: (t: Task, column: string) => React.ReactNode
     /** The board card's handlers, drawing each card for its column. */
     fns: React.RefObject<CardFns>
     moves: PeopleMoves
   }): React.ReactNode {
-  if (view !== 'people') return null
+  if (view !== 'people' && view !== 'labels') return null
+  const byLabel = view === 'labels'
   const { drag, board, layer, handlers } = moves
   /* The list the board's own + would use: the first open one, never Triage. */
   const into = (lists.find((l) => !l.intake && !l.finishes) ?? lists.find((l) => !l.intake) ?? lists[0])?.id ?? null
@@ -472,21 +547,27 @@ export function peopleView({
       {/* Down into the tool body's foot, as the board does: its columns are the floor. */}
       <div className="-mb-6 flex min-h-0 flex-1">
         <div className="flex min-h-0 min-w-px flex-1 flex-col">
-          <div ref={board} data-board data-people-board {...handlers} className="flex min-h-0 min-w-px flex-1 gap-3 overflow-x-auto">
+          <div
+            ref={board}
+            data-board
+            {...(byLabel ? { 'data-label-board': true } : { 'data-people-board': true })}
+            {...handlers}
+            className="flex min-h-0 min-w-px flex-1 gap-3 overflow-x-auto"
+          >
             {columns.map((c) => {
-              const name = c.person?.name ?? (c.key === NOBODY ? W.noAssignee : W.notOnProject)
+              const name = byLabel ? (c.label?.name ?? W.noLabels) : (c.person?.name ?? (c.key === NOBODY ? W.noAssignee : W.notOnProject))
               /* With an Ordering on, the column a card is carried over
                  lights as a whole, as an ordered column on the board does:
                  the drop answers whose, not where. Not the column it came
                  from, and never Not on this project, which nobody can be
                  given to. */
               const over = sort !== 'manual' && drag?.spot?.column === c.key && c.key !== from && c.key !== GONE
-              const pane = columnPane(`person:${c.key}`)
+              const pane = columnPane(`${byLabel ? 'label' : 'person'}:${c.key}`)
               return (
                 <div
                   key={c.key}
                   data-list={c.key}
-                  data-person-column={c.key}
+                  {...(byLabel ? { 'data-label-column': c.key } : { 'data-person-column': c.key })}
                   data-column={name}
                   className="relative flex min-w-[256px] max-w-[336px] flex-1 flex-col gap-2 p-2"
                   style={{
@@ -496,12 +577,23 @@ export function peopleView({
                     transition: 'background 120ms var(--ease-out), box-shadow 120ms var(--ease-out)',
                   }}
                 >
-                  <PersonHead
-                    column={c}
-                    name={name}
-                    newTask={canMake ? { kind: 'task', projectId, list: into, who: c.key === NOBODY || c.key === GONE ? '' : c.key } : null}
-                    onMade={load}
-                  />
+                  {byLabel ? (
+                    <LabelHead
+                      column={c}
+                      name={name}
+                      newTask={canMake ? { kind: 'task', projectId, list: into, labels: c.label ? [c.label] : [] } : null}
+                      onMade={load}
+                    />
+                  ) : (
+                    <PersonHead
+                      column={c}
+                      name={name}
+                      newTask={
+                        canMake ? { kind: 'task', projectId, list: into, who: c.key === NOBODY || c.key === GONE ? '' : c.key } : null
+                      }
+                      onMade={load}
+                    />
+                  )}
                   <div className="relative flex min-h-0 flex-1 flex-col">
                     <div
                       data-column-scroll
@@ -532,7 +624,7 @@ export function peopleView({
                                 boxShadow: 'inset 0 0 0 1px var(--line), inset 0 1px 3px rgb(0 0 0 / 0.12)',
                               }}
                             >
-                              <div hidden>{card(t, c.key, c.key)}</div>
+                              <div hidden>{card(t, c.key)}</div>
                             </div>
                           )
                         /* Where it lands answers to the drag's name while the
@@ -595,7 +687,7 @@ export function peopleView({
                    */}
                   {(() => {
                     const whose = drag.settling && drag.spot && drag.spot.column !== GONE ? drag.spot.column : (from ?? '')
-                    return card(held, whose, whose)
+                    return card(held, whose)
                   })()}
                 </div>
               </div>
@@ -606,7 +698,7 @@ export function peopleView({
         {wide && (
           <ViewPanel
             open={panel}
-            on="people"
+            on={view}
             group={group}
             sort={sort}
             dir={dir}
@@ -623,6 +715,42 @@ export function peopleView({
           />
         )}
       </div>
+    </div>
+  )
+}
+
+/**
+ * A label column's head: the board's, with the label where the list was —
+ * its colour where the ring is, at the ring's size, its name, how many are
+ * open, and the + that makes a task with it. No labels has the tag, grey.
+ */
+function LabelHead({ column, name, newTask, onMade }: { column: PersonColumn; name: string; newTask: What | null; onMade: () => void }) {
+  const l = column.label
+  const count = column.open.length
+  const tint = l ? (l.color ? `var(--tint-${TINT_AT.get(l.color) ?? 0})` : tintOf(l.id)) : null
+  return (
+    <div className="flex shrink-0 items-center gap-2 pt-1 pr-1 pb-2 pl-2">
+      <span data-label-mark aria-hidden className="flex size-5 shrink-0 items-center justify-center text-ink-3">
+        {tint ? <span className="block size-3 rounded-full" style={{ background: tint }} /> : <Icon name="tag" size={16} />}
+      </span>
+      <span
+        data-label-name
+        className="min-w-0 truncate text-lg leading-7 font-medium text-ink"
+        style={{ letterSpacing: 'var(--track-title)' }}
+      >
+        {name}
+      </span>
+      <span
+        data-count
+        aria-label={W.openCount(count)}
+        className="text-lg leading-7 font-medium tabular-nums text-ink-3"
+        style={{ letterSpacing: 'var(--track-title)' }}
+      >
+        {count}
+      </span>
+      <span className="ml-auto flex items-center gap-1" data-no-drag>
+        {newTask && <NewButton label={MAKE.addTask} variant="bare" testId={`add-for-${column.key}`} what={newTask} onMade={onMade} />}
+      </span>
     </div>
   )
 }

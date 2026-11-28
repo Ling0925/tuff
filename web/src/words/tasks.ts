@@ -46,6 +46,7 @@ export const TASKS = say({
   columns: ['Columns', 'Colonnes'],
   columnsLists: ['Status', 'Statut'],
   columnsMembers: ['Members', 'Membres'],
+  columnsLabels: ['Labels', 'Étiquettes'],
   /* The ring before a card's title on the board of members, for whoever
      cannot see it: the list the task is in. */
   statusIs: [(list: string) => `Status: ${list}`, (list: string) => `Statut : ${list}`],
