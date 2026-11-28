@@ -87,7 +87,7 @@ Flags, or `~/.config/tuff/runner.json`. Flags win.
 
 ```json
 {
-  "token": "tuff_…",
+  "token": "tok_…",
   "cli": "claude",
   "dir": "~/code/our-app",
   "preset": "careful"
