@@ -374,6 +374,32 @@ test('Mermaid pasted into a document, a description and an announcement is a dia
   await expect(post.locator('p').filter({ hasText: 'After.' })).toHaveCount(1)
 })
 
+test('Mermaid pasted into a fresh code block is drawn when Escape leaves it, and on an arrow out of it', async ({ page }) => {
+  await login(page)
+  await openProject(page, 'Website')
+  const { body } = await openDoc(page, 'Website', [para('Before.'), { type: 'paragraph' }, para('After.')])
+  await body.locator('p').nth(1).click()
+  await page.keyboard.type('```')
+  await page.keyboard.press('Enter')
+  const block = body.locator('[data-code-block]')
+  await expect(block).toHaveCount(1)
+  await paste(page, FLOW)
+  // The caret is in it: its code, now a diagram's.
+  await expect(block).toHaveAttribute('data-diagram-block')
+  await expect(block.locator('[data-diagram-picture]')).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(block.locator('[data-diagram-picture]')).toBeVisible({ timeout: 20_000 })
+  await expect(block.locator('pre')).toBeHidden()
+
+  // Into its code with Code, and out past its last line with an arrow: drawn again.
+  await block.hover()
+  await block.locator('[data-diagram-tool="code"]').click()
+  await expect(block.locator('pre')).toBeVisible()
+  for (let i = 0; i < FLOW.split('\n').length + 1; i++) await page.keyboard.press('ArrowDown')
+  await expect(block.locator('pre')).toBeHidden()
+  await expect(block.locator('[data-diagram-picture]')).toBeVisible({ timeout: 20_000 })
+})
+
 test('a block on Auto detect whose words are Mermaid is a diagram, and says Mermaid', async ({ page }) => {
   await login(page)
   await openProject(page, 'Website')

@@ -116,6 +116,28 @@ function CodeView({ node, editor, getPos }: NodeViewProps) {
   useEffect(() => {
     if (inside && isChart) setView('code')
   }, [inside, isChart])
+  /* Left by the keys — Escape, which selects the block whole, or an arrow
+     past its last line — the picture is drawn again: nothing is under a
+     pointer to move. Left by a press elsewhere it stays code, so what was
+     pressed does not jump. A block that has only just become a diagram,
+     typed or pasted into, is drawn the same way. */
+  const keyed = useRef(false)
+  useEffect(() => {
+    const dom = editor.view.dom
+    const key = () => (keyed.current = true)
+    const press = () => (keyed.current = false)
+    dom.addEventListener('keydown', key, true)
+    dom.addEventListener('pointerdown', press, true)
+    return () => {
+      dom.removeEventListener('keydown', key, true)
+      dom.removeEventListener('pointerdown', press, true)
+    }
+  }, [editor])
+  const was = useRef(inside)
+  useEffect(() => {
+    if (was.current && !inside && isChart && keyed.current) setView('diagram')
+    was.current = inside
+  }, [inside, isChart])
   const showing: BlockView = inside ? 'code' : view
   const diagram = useDiagramBlock(box, text, isChart, showing)
   const preview = usePreview(text)
