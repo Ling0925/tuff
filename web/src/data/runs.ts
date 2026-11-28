@@ -42,3 +42,19 @@ export const cursorOf = (r: Run) => `${r.queued_at}_${r.id}`
 
 /** Whether it is still going: waiting for its runner, or at work. */
 export const isLive = (r: Pick<Run, 'state'>) => r.state === 'queued' || r.state === 'running'
+
+/**
+ * A step's title as one line of words. An agent answers in Markdown, and
+ * the line it is drawn on is not a document: `**In Review**` showed its
+ * stars. Links keep their words, code its letters; the marks go.
+ */
+export function asLine(title: string): string {
+  return title
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/(\*\*|__)(.+?)\1/g, '$2')
+    .replace(/(^|[^\w*])[*_]([^*_\s][^*_]*?)[*_](?=[^\w*]|$)/g, '$1$2')
+    .replace(/`([^`]*)`/g, '$1')
+    .replace(/^\s*(#{1,6}|>|[-*+]|\d+\.)\s+/gm, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+}

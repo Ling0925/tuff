@@ -4,7 +4,7 @@ import { LOCALE } from '../../data/words.js'
 import { api } from '../../data/api.js'
 import { recall, remember } from '../../data/memory.js'
 import { asDollars, asTokens } from '../../data/spend.js'
-import { type Run, type Step, cursorOf, isLive, onRunHeard, readRun, readRuns } from '../../data/runs.js'
+import { type Run, type Step, asLine, cursorOf, isLive, onRunHeard, readRun, readRuns } from '../../data/runs.js'
 import { Avatar, Button, Hairline, Panel } from '../kit.jsx'
 import { Icon } from '../glyphs.jsx'
 
@@ -222,12 +222,12 @@ export function RunBlock({ taskId, runs, onRuns }: { taskId: string; runs: Run[]
         {run.step && (
           <>
             <Hairline inset={16} />
-            <div className="flex items-center gap-3 px-4 py-3" title={run.step.title}>
+            <div className="flex items-center gap-3 px-4 py-3" title={asLine(run.step.title)}>
               <span className="flex size-5 shrink-0 items-center justify-center text-ink-3" aria-hidden>
                 <Icon name={GLYPH[run.step.kind]} size={14} />
               </span>
               <span data-run-step className="min-w-px flex-1 truncate text-base text-ink-2">
-                {run.step.title}
+                {asLine(run.step.title)}
               </span>
             </div>
           </>
@@ -284,7 +284,7 @@ export function RunBlock({ taskId, runs, onRuns }: { taskId: string; runs: Run[]
                       <span className="flex size-5 shrink-0 items-center justify-center text-ink-3" aria-hidden>
                         <Icon name={GLYPH[s.kind]} size={12} />
                       </span>
-                      <span className="min-w-px flex-1 truncate">{s.title}</span>
+                      <span className="min-w-px flex-1 truncate">{asLine(s.title)}</span>
                     </button>
                     {shown && s.detail && (
                       <pre
