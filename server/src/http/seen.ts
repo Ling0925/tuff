@@ -183,8 +183,9 @@ async function mark(c: Context<{ Variables: Vars }>, kind: SeenKind) {
  *
  * Counted: everybody who can see the room now, asked as that person
  * (`sees_conversation`) — its people, a project's people for an open
- * channel, and whoever has a mark there — never its author, never somebody
- * who left the channel. Agents too. Both counts exact, the first hundred
+ * channel, and whoever has a mark there — never its author, never a
+ * feedback page. Somebody who left an open channel is counted: they still
+ * see it, and leaving is theirs alone to know (`leaving.md`). Agents too. Both counts exact, the first hundred
  * names of each.
  */
 const SEEN_NAMES = 100
@@ -205,6 +206,13 @@ seen.get('/messages/:id/seen', async (c) => {
        words of whoever ran the import. */
     const isAuthor = m.author_id === ctx.actorId && m.said_as === null
     if (!allowIn(ctx, 'message.seen', m.project_id, { isAuthor })) return 'forbidden' as const
+    /*
+     * Who can see the room, worked out for all of them at once — the rule
+     * `sees_conversation` asks one person at a time, written set-wise, as
+     * `channel_members` does. Asked per row it was a definer call each, and
+     * 2.4 s in a channel of a thousand (the review of). The asker's
+     * own right to see the room was proved when the message was found.
+     */
     const rows = await tx<{ actor_id: string; name: string; avatar_key: string | null; agent: boolean; seen: boolean }[]>`
       with asked as (
         select cm.actor_id from conversation_member cm
@@ -219,12 +227,18 @@ seen.get('/messages/:id/seen', async (c) => {
              coalesce(coalesce(cm.seen_up_to, cm.last_read_at) >= ${m.created_at}, false) as seen
       from asked q
       join actor a on a.id = q.actor_id
+      join conversation cv on cv.id = ${m.conversation_id} and cv.deleted_at is null
+      join membership mb on mb.workspace_id = ${ctx.workspaceId} and mb.actor_id = q.actor_id
+        and mb.deleted_at is null and mb.joined_at is not null
       left join conversation_member cm on cm.conversation_id = ${m.conversation_id}
         and cm.actor_id = q.actor_id and cm.deleted_at is null
       where q.actor_id <> ${m.author_id}
-        /* Left an open channel: put away and quiet, and not waited for. */
-        and cm.left_at is null
-        and sees_conversation(${m.conversation_id}, q.actor_id)`
+        /* A feedback page's actor is nobody to wait for, as every other list of people has it. */
+        and not page_actor(q.actor_id)
+        and (cv.project_id is null or mb.role = 'owner' or exists (
+          select 1 from project_member pm
+          where pm.project_id = cv.project_id and pm.actor_id = q.actor_id and pm.deleted_at is null))
+        and (cm.joined_at is not null or (cv.project_id is not null and not cv.chosen))`
     /* By name, ordered here rather than by the database, whose collation is
        not the same on every machine. */
     const sorted = rows.sort((a, b) => a.name.localeCompare(b.name) || a.actor_id.localeCompare(b.actor_id))

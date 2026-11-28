@@ -13,12 +13,23 @@ import { Avatar } from '../kit.jsx'
  */
 const reading = new Map<string, Promise<MessageSeen>>()
 const key = (id: string) => `seen:message:${id}`
+/* When each answer came. A pointer passing over the ⋯ again asks nothing
+   for a while — a hand moving down a channel's messages is not a reason to
+   count a thousand people on each (the review of). Opening the menu
+   asks whatever the age. */
+const readAt = new Map<string, number>()
+const FRESH_MS = 15_000
 
-export function readMessageSeen(id: string): Promise<MessageSeen> {
+export function readMessageSeen(id: string, ahead = false): Promise<MessageSeen> {
   let r = reading.get(id)
   if (r) return r
+  const known = recall<MessageSeen>(key(id))
+  if (ahead && known && Date.now() - (readAt.get(id) ?? 0) < FRESH_MS) return Promise.resolve(known)
   r = api<MessageSeen>(`/messages/${id}/seen`)
-    .then((a) => remember(key(id), a))
+    .then((a) => {
+      readAt.set(id, Date.now())
+      return remember(key(id), a)
+    })
     .finally(() => reading.delete(id))
   reading.set(id, r)
   return r

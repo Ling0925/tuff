@@ -166,7 +166,7 @@ test('a direct conversation, and a reply in a thread counted by the room’s mar
   assert.deepEqual(ids((await seenOf(w.t.ann, reply)).seen), [w.ben.actorId, w.cara.actorId].sort())
 })
 
-test('a row made by muting is not a read, a mark moved back unsees nothing, and who left is not counted', async () => {
+test('a row made by muting is not a read, a mark moved back unsees nothing, who left the workspace is not counted and who left an open channel still is', async () => {
   const w = await studio()
   const m = await say(w.t.ann, w.room, 'Before Eve came')
   /* Eve joins the project after the message and quiets the room without
@@ -199,12 +199,14 @@ test('a row made by muting is not a read, a mark moved back unsees nothing, and 
     where conversation_id = ${w.room} and actor_id = ${w.cara.actorId}`
   assert.ok((await seenOf(w.t.ann, m)).seen.some((p) => p.actor_id === w.cara.actorId))
 
-  // Ben leaves the channel: on neither list. Cara leaves the workspace: the same.
+  /* Ben leaves the open channel: he still sees it, and leaving is his alone
+     to know — counted as before, not dropped (the review of). Cara
+     leaves the workspace: on neither list. */
   assert.equal((await call(w.t.ben, 'POST', `/api/conversations/${w.room}/leave`)).status, 200)
   await asTableOwner()`update membership set deleted_at = now() where actor_id = ${w.cara.actorId}`
   const now = await seenOf(w.t.ann, m)
   const everyone = [...ids(now.seen), ...ids(now.not_yet)]
-  assert.equal(everyone.includes(w.ben.actorId), false)
+  assert.ok(ids(now.seen).includes(w.ben.actorId))
   assert.equal(everyone.includes(w.cara.actorId), false)
   assert.ok(everyone.includes(eve.actorId))
   assert.equal(now.seen_count + now.not_yet_count, everyone.length)

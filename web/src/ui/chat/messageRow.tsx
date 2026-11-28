@@ -198,12 +198,14 @@ export function MessageRow({
    */
   const asksSeen = mine && Boolean(roomId)
   const [seen, setSeen] = useState<MessageSeen | null>(() => (asksSeen ? knownMessageSeen(m.id) : null))
-  const askSeen = () => {
+  /** `ahead`: the pointer or the focus on the ⋯, not the menu opening — a fresh answer is kept. */
+  const askSeen = (ahead = false) => {
     if (!asksSeen) return
-    void readMessageSeen(m.id)
+    void readMessageSeen(m.id, ahead)
       .then(setSeen)
       .catch(() => {})
   }
+  const askSeenAhead = () => askSeen(true)
   const openRemind = () => {
     /* Where the ⋯ was, or the message itself from a phone's sheet. */
     const el = row.current
@@ -699,7 +701,7 @@ export function MessageRow({
           {hasMenu ? (
             /* Seen by read ahead from here — the ⋯ under the pointer, or
                reached with Tab. */
-            <span className="flex" onPointerEnter={askSeen} onFocus={askSeen}>
+            <span className="flex" onPointerEnter={askSeenAhead} onFocus={askSeenAhead}>
               <Popover
                 shape="bare"
                 width={240}
