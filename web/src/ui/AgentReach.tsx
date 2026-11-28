@@ -5,6 +5,8 @@ import { api, Refused } from '../data/api.js'
 import { Button, Dialog, SecretInput, urlField } from './kit.jsx'
 import { Icon } from './glyphs.jsx'
 import { ROUTINE_URL, WebhookKey, keyFits } from './WebhookKey.jsx'
+import { RunnerSetup, RunnerStatus } from './AgentRunner.jsx'
+import type { RunnerPresence } from '@tracker/shared-schema'
 
 /**
  * How an agent is reached.
@@ -12,19 +14,22 @@ import { ROUTINE_URL, WebhookKey, keyFits } from './WebhookKey.jsx'
  * Claude Code's shape). The connect window and the agent's page draw the
  * choice with the same picker, so it looks the same in both.
  */
-export type Reach = 'mcp' | 'webhook' | 'routine'
-export const REACHES: readonly Reach[] = ['mcp', 'webhook', 'routine']
+export type Reach = 'mcp' | 'webhook' | 'routine' | 'runner'
+/* The runner last, so the three there before keep their places. */
+export const REACHES: readonly Reach[] = ['mcp', 'webhook', 'routine', 'runner']
 
-/** Its own glyph each: a prompt for MCP, the bolt for a webhook, a spark for Claude. */
-const GLYPH = { mcp: 'prompt', webhook: 'bolt', routine: 'spark' } as const
+/** Its own glyph each: a prompt for MCP, the bolt for a webhook, a spark for Claude, a loop for a runner. */
+const GLYPH = { mcp: 'prompt', webhook: 'bolt', routine: 'spark', runner: 'cycle' } as const
 /** Its name in a list, in full. */
-export const reachName = (r: Reach) => (r === 'mcp' ? W.reachMcp : r === 'webhook' ? W.reachWebhook : K.routine)
-/** Its name on the picker, where a third of the window holds it; the line under it says Claude Code. */
+export const reachName = (r: Reach) =>
+  r === 'mcp' ? W.reachMcp : r === 'webhook' ? W.reachWebhook : r === 'runner' ? W.reachRunner : K.routine
+/** Its name on the picker, where a quarter of the window holds it; the line under it says Claude Code. */
 const pickName = (r: Reach) => (r === 'routine' ? W.reachRoutine : reachName(r))
-export const reachLine = (r: Reach) => (r === 'mcp' ? W.reachMcpLine : r === 'webhook' ? W.reachWebhookLine : W.reachRoutineLine)
+export const reachLine = (r: Reach) =>
+  r === 'mcp' ? W.reachMcpLine : r === 'webhook' ? W.reachWebhookLine : r === 'runner' ? W.reachRunnerLine : W.reachRoutineLine
 /** What an agent from `/api/agents` is reached by, as the picker names it. */
 export const reachOfRow = (a: { reach: string; webhook_shape?: string | undefined }): Reach =>
-  a.reach !== 'webhook' ? 'mcp' : a.webhook_shape === 'claude_routine' ? 'routine' : 'webhook'
+  a.reach === 'runner' ? 'runner' : a.reach !== 'webhook' ? 'mcp' : a.webhook_shape === 'claude_routine' ? 'routine' : 'webhook'
 
 /**
  * Its glyph on the left of its name, and one short line under both — the
@@ -54,7 +59,7 @@ function Face({ r, on }: { r: Reach; on: boolean }) {
 }
 
 /**
- * The three side by side, each its glyph on the left of its name and one
+ * The four two by two, each its glyph on the left of its name and one
  * short line — one height, so choosing one moves nothing. A radio group:
  * the arrows move the choice, at once, with no motion; the press scales a
  * hair, as a button does.
@@ -62,7 +67,7 @@ function Face({ r, on }: { r: Reach; on: boolean }) {
 export function ReachPicker({ value, onChange }: { value: Reach; onChange: (r: Reach) => void }) {
   const refs = useRef<(HTMLButtonElement | null)[]>([])
   return (
-    <div role="radiogroup" aria-label={W.reachedHead} data-agent-reach-picker className="grid grid-cols-3 gap-2 max-sm:grid-cols-1">
+    <div role="radiogroup" aria-label={W.reachedHead} data-agent-reach-picker className="grid grid-cols-2 gap-2 max-sm:grid-cols-1">
       {REACHES.map((r, i) => {
         const on = value === r
         return (
@@ -99,10 +104,14 @@ export function ReachPicker({ value, onChange }: { value: Reach; onChange: (r: R
 }
 
 /** How it is reached, to somebody who cannot change it: the same face, one of them. */
-export function ReachShown({ r }: { r: Reach }) {
+export function ReachShown({ r, runner }: { r: Reach; runner?: RunnerPresence | null | undefined }) {
   return (
-    <div className="flex">
-      <Face r={r} on={false} />
+    <div className="flex flex-col gap-4">
+      <div className="flex">
+        <Face r={r} on={false} />
+      </div>
+      {/* Whether its runner is there, to anybody who sees the agent. */}
+      {r === 'runner' && <RunnerStatus runner={runner} />}
     </div>
   )
 }
@@ -130,7 +139,12 @@ type Row = {
   authorization_set?: boolean | undefined
   webhook_shape?: string | undefined
   webhook_url?: string | undefined
+  /** Reached by runner: what its last hello said. */
+  runner?: RunnerPresence | null | undefined
 }
+
+/** Whether a way of reaching it is a webhook Tuff calls: an address, a key. */
+const hooked = (r: Reach) => r === 'webhook' || r === 'routine'
 
 /**
  * Changing it on the agent's page.
@@ -165,15 +179,15 @@ export function ReachEditor({ agent, onChanged }: { agent: Row; onChanged: () =>
     setKey('')
   }
   const trimmed = url.trim()
-  const moved = draft !== now || (draft !== 'mcp' && trimmed !== (agent.webhook_url ?? ''))
+  const moved = draft !== now || (hooked(draft) && trimmed !== (agent.webhook_url ?? ''))
   /* What saving takes away from the key that is there. */
-  const clears = moved && Boolean(agent.authorization_set) && draft !== 'mcp'
+  const clears = moved && Boolean(agent.authorization_set) && hooked(draft)
   /* A webhook moved to a new address, or made, is signed with a new secret. */
   const resigned = moved && draft === 'webhook'
   /* A routine is fired with its token or not at all: one that keeps its
      token needs none, any other needs one given here. */
   const needsKey = draft === 'routine' && (!agent.authorization_set || moved)
-  const urlOk = draft === 'mcp' || (draft === 'routine' ? ROUTINE_URL.test(trimmed) : /^https:\/\/\S+$/.test(trimmed))
+  const urlOk = !hooked(draft) || (draft === 'routine' ? ROUTINE_URL.test(trimmed) : /^https:\/\/\S+$/.test(trimmed))
   const keyOk = key.trim() ? keyFits(key) : !needsKey
   const ready = moved && urlOk && keyOk && !busy
 
@@ -185,8 +199,8 @@ export function ReachEditor({ agent, onChanged }: { agent: Row; onChanged: () =>
       const r = await api<{ ok: true; authorization_cleared: boolean; secret?: string }>(`/agents/${agent.actor_id}/reach`, {
         method: 'PUT',
         body: JSON.stringify(
-          draft === 'mcp'
-            ? { reach: 'mcp' }
+          !hooked(draft)
+            ? { reach: draft }
             : {
                 reach: 'webhook',
                 url: trimmed,
@@ -210,7 +224,9 @@ export function ReachEditor({ agent, onChanged }: { agent: Row; onChanged: () =>
   return (
     <div className="flex flex-col gap-4" data-agent-reach-editor>
       <ReachPicker value={draft} onChange={pick} />
-      {draft !== 'mcp' && (
+      {/* Reached by runner: whether it is there, and the command that starts it. */}
+      {draft === 'runner' && now === 'runner' && <RunnerSetup runner={agent.runner} />}
+      {hooked(draft) && (
         <Field title={draft === 'routine' ? K.routineUrl : W.webhook} hint={draft === 'routine' ? K.routineUrlHint : W.webhookHint}>
           <input
             data-testid="agent-reach-url"
@@ -222,7 +238,7 @@ export function ReachEditor({ agent, onChanged }: { agent: Row; onChanged: () =>
           />
         </Field>
       )}
-      {draft !== 'mcp' && moved && (
+      {hooked(draft) && moved && (
         /* The key for the new address — a routine's token, or what a
            receiver asks for. Never shown again. */
         <Field title={draft === 'routine' ? K.routineToken : K.head} hint={draft === 'routine' ? K.routineTokenHint : K.hint}>
@@ -243,7 +259,7 @@ export function ReachEditor({ agent, onChanged }: { agent: Row; onChanged: () =>
       )}
       {/* The stored key while nothing else changes: set, replaced, or taken
           off on its own. */}
-      {!moved && draft !== 'mcp' && agent.authorization_set !== undefined && (
+      {!moved && hooked(draft) && agent.authorization_set !== undefined && (
         <WebhookKey
           testId="agent-key"
           set={agent.authorization_set}
@@ -256,9 +272,13 @@ export function ReachEditor({ agent, onChanged }: { agent: Row; onChanged: () =>
       )}
       {moved && (
         <div className="flex flex-col gap-3">
-          {(clears || resigned || (draft === 'mcp' && now !== 'mcp')) && (
+          {(clears || resigned || (!hooked(draft) && hooked(now))) && (
             <p data-testid="agent-reach-warning" className="text-sm leading-5 text-ink-2">
-              {draft === 'mcp' ? W.reachToMcp : [clears && W.reachKeyCleared, resigned && W.reachNewSecretAhead].filter(Boolean).join(' ')}
+              {draft === 'mcp'
+                ? W.reachToMcp
+                : draft === 'runner'
+                  ? W.reachToRunner
+                  : [clears && W.reachKeyCleared, resigned && W.reachNewSecretAhead].filter(Boolean).join(' ')}
             </p>
           )}
           {said && (

@@ -1,0 +1,46 @@
+import { one, say } from '../data/words.js'
+
+/** An agent's runs on a task, and its runner — `ui/taskDetail/runs.tsx`. */
+export const RUNS = say({
+  head: ['Runs', 'Exécutions'],
+  /* What the run is doing now, at the head of the block. */
+  queued: ['Waiting for its runner', 'En attente de son runner'],
+  running: [(time: string) => `Working · ${time}`, (time: string) => `Au travail · ${time}`],
+  stopping: ['Stopping…', 'Arrêt en cours…'],
+  done: [(time: string) => `Done in ${time}`, (time: string) => `Terminé en ${time}`],
+  failed: ['Failed', 'Échec'],
+  stopped: ['Stopped', 'Arrêté'],
+  /* The outcome, short, in the list of runs. */
+  outcomeQueued: ['Waiting', 'En attente'],
+  outcomeRunning: ['Working', 'Au travail'],
+  outcomeDone: ['Done', 'Terminé'],
+  outcomeFailed: ['Failed', 'Échec'],
+  outcomeStopped: ['Stopped', 'Arrêté'],
+  stop: ['Stop', 'Arrêter'],
+  stopOf: [(name: string) => `Stop ${name}`, (name: string) => `Arrêter ${name}`],
+  couldntStop: ['Couldn’t stop it. Try again.', 'Impossible de l’arrêter. Réessayez.'],
+  stoppedBy: [(name: string) => `Stopped by ${name}`, (name: string) => `Arrêté par ${name}`],
+  /* Why it ran. */
+  assigned: [(name: string) => `Given the task by ${name}`, (name: string) => `Tâche attribuée par ${name}`],
+  mentioned: [(name: string) => `Mentioned by ${name}`, (name: string) => `Mentionné par ${name}`],
+  answered: [(name: string) => `Answered by ${name}`, (name: string) => `Réponse de ${name}`],
+  /* Why it failed, when Tuff knows. */
+  runnerLost: ['Its runner stopped answering', 'Son runner ne répond plus'],
+  reachChanged: ['It’s no longer reached by a runner', 'Il n’est plus joint par un runner'],
+  disconnected: ['It was disconnected', 'Il a été déconnecté'],
+  tooOld: ['Its CLI is too old to run', 'Sa CLI est trop ancienne pour s’exécuter'],
+  steps: [(n: number) => (one(n) ? `${n} step` : `${n} steps`), (n: number) => (one(n) ? `${n} étape` : `${n} étapes`)],
+  showSteps: ['Show steps', 'Afficher les étapes'],
+  hideSteps: ['Hide steps', 'Masquer les étapes'],
+  noSteps: ['Nothing yet.', 'Rien pour l’instant.'],
+  stepsKept: ['Steps are kept for 30 days.', 'Les étapes sont conservées 30 jours.'],
+  showMore: ['Show more', 'Afficher plus'],
+  seconds: [(n: number) => `${n} s`, (n: number) => `${n} s`],
+  minutes: [(n: number) => `${n} min`, (n: number) => `${n} min`],
+  hours: [(h: number, m: number) => (m ? `${h} h ${m} min` : `${h} h`), (h: number, m: number) => (m ? `${h} h ${m} min` : `${h} h`)],
+  tokens: [(n: string) => `${n} tokens`, (n: string) => `${n} jetons`],
+  /* The agent's page. */
+  agentRuns: ['Runs', 'Exécutions'],
+  noRuns: ['No runs yet.', 'Aucune exécution pour l’instant.'],
+  onTask: [(handle: string) => `on ${handle}`, (handle: string) => `sur ${handle}`],
+})

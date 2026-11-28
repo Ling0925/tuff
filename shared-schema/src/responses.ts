@@ -1150,6 +1150,10 @@ export const RunnerRun = z.object({
 export const RunnerClaimed = z.object({ run: RunnerRun })
 /** `POST /api/runner/runs/:id/steps` — and whether somebody asked to stop it. */
 export const RunnerStepsAnswer = z.object({ ok: z.literal(true), stop: z.boolean() })
+export type RunStep = z.infer<typeof RunStep>
+export type RunRow = z.infer<typeof RunRow>
+export type RunnerPresence = z.infer<typeof RunnerPresence>
+export type RunnerCli = z.infer<typeof RunnerCli>
 
 /** `GET /api/tasks/:id`: the task, its parts, its hours and what was said on it. */
 export const TaskRead = z.object({

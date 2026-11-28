@@ -1,0 +1,149 @@
+import { test, expect, type Page } from '@playwright/test'
+import { drawnWhole, login, openProject } from './helpers.js'
+
+/**
+ * The runner, seen from the task and the agent's page.
+ *
+ * The runner itself is a program on somebody's computer; here its four calls
+ * are made with the agent's token from the page, as it would make them. Who
+ * may call them, read the runs and press Stop is the server's tests
+ * (`server/test/runner.test.ts`).
+ */
+
+/** As the runner would: its own token, the agent's. */
+async function asRunner(
+  page: Page,
+  token: string,
+  path: string,
+  body: unknown,
+): Promise<{ status: number; body: Record<string, unknown> }> {
+  return page.evaluate(
+    async ([t, p, b]) => {
+      const r = await fetch(`/api${p}`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${t}`, 'x-api-version': '1', 'content-type': 'application/json' },
+        body: JSON.stringify(b),
+      })
+      return { status: r.status, body: (await r.json().catch(() => ({}))) as Record<string, unknown> }
+    },
+    [token, path, body] as const,
+  )
+}
+
+const HELLO = {
+  machine: 'MacBook-Pro',
+  version: '0.1.0',
+  clis: [{ name: 'claude', version: '2.1.332', path: '/usr/local/bin/claude', outdated: false, others: [] }],
+  running: [] as string[],
+}
+
+test('a runner’s run is drawn on the task whole: its steps open to their detail, a new step arrives live, and Stop ends it', async ({
+  page,
+}) => {
+  await login(page)
+  await openProject(page, 'Website')
+  const stamp = Date.now()
+
+  /* An agent reached by runner, connected by me and given a task by me. */
+  const made = await page.evaluate(async (n) => {
+    const s = JSON.parse(localStorage.getItem('session') ?? '{}') as { access_token?: string }
+    const h = { authorization: `Bearer ${s.access_token}`, 'x-api-version': '1', 'content-type': 'application/json' }
+    const projects = (await (await fetch('/api/projects', { headers: h })).json()) as { projects: { id: string; name: string }[] }
+    const p = projects.projects.find((x) => x.name === 'Website')!
+    const agent = await fetch('/api/agents', {
+      method: 'POST',
+      headers: h,
+      body: JSON.stringify({ name: `Runner ${String(n).slice(-5)}`, project_ids: [p.id], reach: 'runner' }),
+    })
+    if (!agent.ok) return { error: `agents ${agent.status}` }
+    const { agent_id, token } = (await agent.json()) as { agent_id: string; token: string }
+    const t = await fetch(`/api/projects/${p.id}/tasks`, {
+      method: 'POST',
+      headers: h,
+      body: JSON.stringify({ title: `Run me ${n}`, assignee_ids: [agent_id] }),
+    })
+    if (!t.ok) return { error: `task ${t.status}` }
+    return { agentId: agent_id, token, ws: location.pathname.split('/')[1] ?? '' }
+  }, stamp)
+  if ('error' in made) throw new Error(made.error)
+  const { token, agentId, ws } = made
+
+  /* The runner says hello, takes the run and says two steps. */
+  expect((await asRunner(page, token, '/runner/hello', HELLO)).status).toBe(200)
+  const claimed = await asRunner(page, token, '/runner/claim', { machine: 'MacBook-Pro', cli: 'claude', cli_version: '2.1.332' })
+  expect(claimed.status).toBe(200)
+  const runId = (claimed.body.run as { id: string }).id
+  expect(
+    (
+      await asRunner(page, token, `/runner/runs/${runId}/steps`, {
+        steps: [
+          { seq: 0, kind: 'thought', title: 'Reading the task' },
+          { seq: 1, kind: 'tool', title: 'Bash — Run the tests', detail: 'pnpm test\n42 passed' },
+        ],
+      })
+    ).status,
+  ).toBe(200)
+
+  /* The task opens with its run block drawn whole. */
+  await page.reload()
+  await expect(page.getByTestId('tool-tasks')).toBeVisible({ timeout: 30_000 })
+  const row = page.locator('[data-open-task]').filter({ hasText: `Run me ${stamp}` })
+  await expect(row.first()).toBeVisible({ timeout: 15_000 })
+  const heights = await drawnWhole(page, '[data-task-runs]', () => row.first().click())
+  expect(heights, `the run block changed height: ${heights.join(' → ')}`).toHaveLength(1)
+  const block = page.locator('[data-task-runs]')
+  await expect(block.locator('[data-run-said]')).toHaveText(/^Working · /)
+  await expect(block.locator('[data-run-step]')).toHaveText('Bash — Run the tests')
+
+  /* Its steps, each opening to its detail. */
+  await block.getByTestId('run-steps-toggle').click()
+  await expect(block.locator('[data-run-step-row]')).toHaveCount(2)
+  await block.locator('[data-run-step-row="1"]').click()
+  await expect(block.locator('[data-run-step-detail="1"]')).toContainText('42 passed')
+
+  /* A step said now arrives on the open task without a reload. */
+  await asRunner(page, token, `/runner/runs/${runId}/steps`, { steps: [{ seq: 2, kind: 'text', title: 'Opening a pull request' }] })
+  await expect(block.locator('[data-run-step]')).toHaveText('Opening a pull request', { timeout: 15_000 })
+  await expect(block.locator('[data-run-step-row]')).toHaveCount(3, { timeout: 15_000 })
+
+  /* Stop: said at once, heard by the runner, ended as stopped. */
+  await block.getByTestId('run-stop').click()
+  await expect(block.locator('[data-run-said]')).toHaveText('Stopping…')
+  await expect(block.getByTestId('run-stop')).toHaveCount(0)
+  await expect
+    .poll(async () => (await asRunner(page, token, '/runner/hello', { ...HELLO, running: [runId] })).body.stop, { timeout: 10_000 })
+    .toEqual([runId])
+  expect((await asRunner(page, token, `/runner/runs/${runId}/finish`, { outcome: 'stopped' })).status).toBe(200)
+  await expect(block.locator('[data-run-said]')).toHaveText(/^Stopped by /, { timeout: 15_000 })
+
+  /* Its page says its runner is on air, and lists the run. */
+  await page.goto(`/${ws}/members/${agentId}`)
+  await expect(page.locator('[data-runner-status="on"]')).toContainText('Runner on air · MacBook-Pro · Claude Code 2.1.332', {
+    timeout: 15_000,
+  })
+  await expect(page.locator('[data-agent-runs] [data-run-row]')).toHaveCount(1)
+})
+
+test('the connect window offers a runner, and hands over the command with its token', async ({ page }) => {
+  await login(page)
+  await page.getByTestId('nav-members').click()
+  await page.getByTestId('members-add').click()
+  await page.getByTestId('add-tab-agents').click()
+  const asked = page.getByTestId('agent-connect')
+  await asked.locator('[data-agent-reach="runner"]').click()
+  await expect(asked.locator('[data-agent-runner-how]')).toBeVisible()
+  await asked.getByTestId('agent-name').fill(`Runner ${Date.now()}`)
+  await asked.locator('[data-agent-project]').filter({ hasText: 'Website' }).click()
+  await asked.getByTestId('agent-connect-go').click()
+  const made = page.getByTestId('agent-made')
+  const token = (await made.getByTestId('agent-token').textContent())?.trim() ?? ''
+  expect(token).toMatch(/^tok_/)
+  await expect(made.getByTestId('runner-command')).toHaveText(
+    `npx -y @usetuff/runner --server ${new URL(page.url()).origin} --token ${token}`,
+  )
+  await made.getByRole('button', { name: 'Done' }).click()
+  /* Its page: not connected yet, and the command with a place for the token. */
+  const open = page.locator('[data-agent-open]')
+  await expect(open.locator('[data-runner-status="never"]')).toBeVisible({ timeout: 15_000 })
+  await expect(open.getByTestId('runner-command')).toContainText('--token <token>')
+})

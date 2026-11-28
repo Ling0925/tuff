@@ -176,4 +176,54 @@ export const AGENTS = say({
   endConnection: ['Disconnect', 'Déconnecter'],
   endConnectionOf: [(client: string) => `Disconnect ${client}`, (client: string) => `Déconnecter ${client}`],
   couldntEndConnection: ['Couldn’t disconnect it. Try again.', 'Impossible de le déconnecter. Réessayez.'],
+  /* A runner on its connector's computer. */
+  reachRunner: ['Runner', 'Runner'],
+  reachRunnerLine: ['Runs on your computer', 'Tourne sur votre ordinateur'],
+  runnerHow: ['How it runs', 'Comment il tourne'],
+  runnerStepConnect: ['Connect', 'Connectez-le'],
+  runnerStepToken: [
+    'You get its token, shown once, and the command to run.',
+    'Vous recevez son jeton, affiché une seule fois, et la commande à lancer.',
+  ],
+  runnerStepRunHead: ['Run the command on your computer', 'Lancez la commande sur votre ordinateur'],
+  runnerStepRun: [
+    'It waits for work. Claude Code or Codex needs to be installed.',
+    'Il attend du travail. Claude Code ou Codex doit être installé.',
+  ],
+  runnerStepGiveHead: ['Give it a task', 'Attribuez-lui une tâche'],
+  runnerStepGive: [
+    'It starts Claude Code or Codex for each one, and you see the steps on the task.',
+    'Il lance Claude Code ou Codex pour chacune, et vous voyez les étapes sur la tâche.',
+  ],
+  runnerCommand: ['Run this on your computer', 'Lancez ceci sur votre ordinateur'],
+  runnerCommandLater: [
+    'Run this on your computer, with the token Tuff showed when it was connected. Lost it? Get a new token above.',
+    'Lancez ceci sur votre ordinateur, avec le jeton affiché par Tuff à la connexion. Perdu ? Créez un nouveau jeton ci-dessus.',
+  ],
+  runnerCopyToken: [
+    'Copy the token now — it won’t be shown again. It’s already in the command below.',
+    'Copiez le jeton maintenant : il ne sera plus affiché. Il figure déjà dans la commande ci-dessous.',
+  ],
+  runnerService: [
+    'To start it whenever you sign in to your computer, run it once more with install at the end.',
+    'Pour le lancer à chaque connexion à votre ordinateur, relancez-le une fois avec install à la fin.',
+  ],
+  runnerOnAir: [
+    (machine: string, cli: string | null) => `Runner on air · ${machine}${cli ? ` · ${cli}` : ''}`,
+    (machine: string, cli: string | null) => `Runner en ligne · ${machine}${cli ? ` · ${cli}` : ''}`,
+  ],
+  runnerOff: [
+    (when: string) => `Runner not connected · last seen ${when}`,
+    (when: string) => `Runner non connecté · vu pour la dernière fois ${when}`,
+  ],
+  runnerNever: ['Runner not connected yet', 'Runner pas encore connecté'],
+  runnerOutdated: [
+    (cli: string) => `${cli} is too old to run tasks. Update it:`,
+    (cli: string) => `${cli} est trop ancien pour exécuter des tâches. Mettez-le à jour :`,
+  ],
+  runnerNoCli: ['It found neither Claude Code nor Codex on that computer.', 'Il n’a trouvé ni Claude Code ni Codex sur cet ordinateur.'],
+  reachToRunner: [
+    'Tuff stops calling it. Its work waits for the runner on your computer.',
+    'Tuff cesse de l’appeler. Son travail attend le runner de votre ordinateur.',
+  ],
 })

@@ -73,6 +73,8 @@ import { HistoryPanel } from './taskDetail/history.jsx'
 import { Time } from './taskDetail/time.jsx'
 import { NewSubtask } from './taskDetail/newSubtask.jsx'
 import { Blockers } from './taskDetail/blockers.jsx'
+import { RunBlock } from './taskDetail/runs.jsx'
+import type { Run } from '../data/runs.js'
 export { seen, near, taskReady } from './taskDetail/model.js'
 export { RoundFace, Round, Fact } from './taskDetail/aside.jsx'
 
@@ -213,6 +215,8 @@ export function TaskDetail({
   const [comments, setComments] = useState<Comment[]>(() => recall<Read>(`task:${taskId}`)?.comments ?? [])
   const [spent, setSpent] = useState<Spent[]>(() => recall<Read>(`task:${taskId}`)?.time ?? [])
   const [ai, setAi] = useState<AiSpent[]>(() => recall<Read>(`task:${taskId}`)?.spend ?? [])
+  /* Its runs, from its own read. */
+  const [runs, setRuns] = useState<Run[]>(() => recall<Read>(`task:${taskId}`)?.runs ?? [])
   /* The project's cycles, for the picker below. Loaded here rather than
      passed down: this is the only screen that sets one, and a project with
      no cycles pays a request that returns an empty list once. */
@@ -525,6 +529,7 @@ export function TaskDetail({
     setComments(r.comments)
     setSpent(r.time ?? [])
     setAi(r.spend ?? [])
+    setRuns(r.runs ?? [])
     if (!touched.current) setBody(r.task.body ?? null)
   }
   // biome-ignore lint/correctness/useExhaustiveDependencies: show and setBody are new on every render and close over taskId, which is listed
@@ -566,8 +571,9 @@ export function TaskDetail({
       comments,
       time: spent,
       spend: ai,
+      runs,
     })
-  }, [task, body, steps, comments, spent, ai, taskId])
+  }, [task, body, steps, comments, spent, ai, runs, taskId])
 
   /* And it is read from its head. The screen stays mounted from one task to
      the next — a part opened from its parent, the next task paged to — so
@@ -641,6 +647,7 @@ export function TaskDetail({
     setComments(had?.comments ?? [])
     setSpent(had?.time ?? [])
     setAi(had?.spend ?? [])
+    setRuns(had?.runs ?? [])
     setBody(had?.task.body ?? null)
     /* Gone only when the server says so — a 404 or a 403. Anything else (a
        restart, a 500, a dropped connection) is asked again: it said "this
@@ -1506,6 +1513,10 @@ export function TaskDetail({
                 />
               </div>
             </div>
+
+            {/* What an agent reached by runner is doing on it, and its runs.
+                Only on a task that has had one. */}
+            {runs.length > 0 && <RunBlock taskId={taskId} runs={runs} onRuns={setRuns} />}
 
             {/*
           Sub-tasks, and the word the spec has always used.

@@ -33,6 +33,9 @@ import { AgentWeek } from './AgentWeek.jsx'
 import { ROUTINE_URL, keyFits } from './WebhookKey.jsx'
 import { ReachEditor, ReachPicker, ReachShown, reachName, reachOfRow, type Reach } from './AgentReach.jsx'
 import { WEBHOOK_KEY as K } from '../words/webhookKey.js'
+import { CopyLine, runnerCommand } from './AgentRunner.jsx'
+import { AgentRuns } from './taskDetail/agentRuns.jsx'
+import type { RunnerPresence } from '@tracker/shared-schema'
 
 type Agent_ = {
   actor_id: string
@@ -70,6 +73,8 @@ type Agent_ = {
   /** Stopped because whoever connected it was put out of the account; a
       new token starts it again. */
   stopped?: boolean
+  /** Reached by runner: what its last hello said. */
+  runner?: RunnerPresence | null
 }
 export type Agent = Agent_
 type Listed = { agents: Agent[] }
@@ -664,7 +669,11 @@ export function AgentPage({
               {W.reachStopped}
             </p>
           )}
-          {agent.can_manage ? <ReachEditor agent={agent} onChanged={onChanged} /> : <ReachShown r={reachOfRow(agent)} />}
+          {agent.can_manage ? (
+            <ReachEditor agent={agent} onChanged={onChanged} />
+          ) : (
+            <ReachShown r={reachOfRow(agent)} runner={agent.runner} />
+          )}
         </div>
       </div>
 
@@ -816,6 +825,10 @@ export function AgentPage({
 
       {work && <TheirWork open={work.open} onOpen={onOpen} />}
 
+      {/* Its runs across what the reader can see, for whoever may read its
+          work. Only an agent that has had one. */}
+      <AgentRuns agentId={agent.actor_id} onOpen={onOpen} />
+
       {agent.reach === 'mcp' && agent.can_disconnect && (
         <div className="mt-5 flex flex-col">
           <GroupLabel>{W.setUp}</GroupLabel>
@@ -907,7 +920,7 @@ export function useConnect({ projects, onClose, onMade }: ConnectProps): Framed 
      called at an address. Named as what it is until they name it —
      several agents may be connected. */
   /* A routine is a webhook of Claude Code's shape. */
-  const [reach, setReach] = useState<'mcp' | 'webhook' | 'routine'>('mcp')
+  const [reach, setReach] = useState<Reach>('mcp')
   /* The receiver's own key: optional for a webhook, a routine's token. */
   const [key, setKey] = useState('')
   const [name, setName] = useState<string>(W.defaultName)
@@ -916,7 +929,7 @@ export function useConnect({ projects, onClose, onMade }: ConnectProps): Framed 
   const [find, setFind] = useState('')
   const [busy, setBusy] = useState(false)
   const [said, setSaid] = useState<string | null>(null)
-  const [made, setMade] = useState<{ token: string; secret?: string; routine?: boolean } | null>(null)
+  const [made, setMade] = useState<{ token: string; secret?: string; routine?: boolean; runner?: boolean } | null>(null)
   /* A robot to start from, dealt at random so two agents connected one
      after the other are not twins; its initials are one press away. */
   const [face, setFace] = useState<AgentFace | null>(() => OFFERED[Math.floor(Math.random() * OFFERED.length)] ?? null)
@@ -924,6 +937,7 @@ export function useConnect({ projects, onClose, onMade }: ConnectProps): Framed 
     name.trim().length > 0 &&
     chosen.length > 0 &&
     (reach === 'mcp' ||
+      reach === 'runner' ||
       (reach === 'webhook' && /^https:\/\/\S+$/.test(url.trim()) && (!key.trim() || keyFits(key))) ||
       (reach === 'routine' && ROUTINE_URL.test(url.trim()) && keyFits(key)))
 
@@ -937,10 +951,10 @@ export function useConnect({ projects, onClose, onMade }: ConnectProps): Framed 
         body: JSON.stringify({
           name: name.trim(),
           project_ids: chosen,
-          reach: reach === 'mcp' ? 'mcp' : 'webhook',
-          ...(reach === 'mcp' ? {} : { url: url.trim() }),
+          reach: reach === 'mcp' || reach === 'runner' ? reach : 'webhook',
+          ...(reach === 'mcp' || reach === 'runner' ? {} : { url: url.trim() }),
           ...(reach === 'routine' ? { shape: 'claude_routine' } : {}),
-          ...(reach !== 'mcp' && key.trim() ? { authorization: key.trim() } : {}),
+          ...((reach === 'webhook' || reach === 'routine') && key.trim() ? { authorization: key.trim() } : {}),
         }),
       })
       /* Its face, once it is there to wear one. A face that does not
@@ -949,7 +963,7 @@ export function useConnect({ projects, onClose, onMade }: ConnectProps): Framed 
         await api(`/agents/${r.agent_id}/avatar`, { method: 'PUT', body: JSON.stringify({ preset: face }) }).catch(() => null)
       }
       setKey('')
-      setMade({ ...r, routine: reach === 'routine' })
+      setMade({ ...r, routine: reach === 'routine', runner: reach === 'runner' })
       onMade(r.agent_id)
     } catch (e) {
       setSaid(e instanceof Refused && e.status !== 500 ? e.message : W.couldntConnect)
@@ -974,7 +988,9 @@ export function useConnect({ projects, onClose, onMade }: ConnectProps): Framed 
       ),
       body: (
         <div className="flex flex-col gap-3 px-4 pt-2 pb-4 text-sm">
-          <p className="leading-5 text-ink-3">{made.routine ? K.routineMade : made.secret ? W.copyBoth : W.copyToken}</p>
+          <p className="leading-5 text-ink-3">
+            {made.routine ? K.routineMade : made.runner ? W.runnerCopyToken : made.secret ? W.copyBoth : W.copyToken}
+          </p>
           {(
             [
               [W.token, made.token, 'agent-token'],
@@ -989,7 +1005,9 @@ export function useConnect({ projects, onClose, onMade }: ConnectProps): Framed 
             </div>
           ))}
           {/* Through MCP: what to give the agent they run, with its token. */}
-          {!made.secret && !made.routine && <McpSteps token={made.token} />}
+          {!made.secret && !made.routine && !made.runner && <McpSteps token={made.token} />}
+          {/* By a runner: the command that starts it, with its token. */}
+          {made.runner && <CopyLine label={W.runnerCommand} text={runnerCommand(made.token)} testId="runner-command" />}
         </div>
       ),
     }
@@ -1090,7 +1108,7 @@ export function useConnect({ projects, onClose, onMade }: ConnectProps): Framed 
             the same cell: the cell is as tall as the tallest, so choosing
             one never changes the window's height. */}
         <div className="grid">
-          {(['mcp', 'webhook', 'routine'] as const).map((r) => (
+          {(['mcp', 'webhook', 'routine', 'runner'] as const).map((r) => (
             <div
               key={r}
               className="col-start-1 row-start-1 flex flex-col gap-3"
@@ -1135,18 +1153,23 @@ function ReachNeeds({
 }) {
   const input = 'h-10 rounded-[var(--r-row)] px-3 text-base outline-none placeholder:text-[var(--ink-3)] bg-sunken text-ink'
   const id = (name: string) => (live ? name : undefined)
-  if (r === 'mcp') {
+  if (r === 'mcp' || r === 'runner') {
     /* What happens after Connect, on a ground that fills the slot the
-       other two ways' fields take, so the window keeps its height with
-       nothing empty in it. */
+       other ways' fields take, so the window keeps its height with
+       nothing empty in it. A runner's the same, with its own steps. */
+    const runner = r === 'runner'
     return (
-      <div data-agent-mcp-how={live ? '' : undefined} className="flex flex-1 flex-col gap-4 rounded-[var(--r-card)] bg-sunken p-4">
+      <div
+        data-agent-mcp-how={live && !runner ? '' : undefined}
+        data-agent-runner-how={live && runner ? '' : undefined}
+        className="flex flex-1 flex-col gap-4 rounded-[var(--r-card)] bg-sunken p-4"
+      >
         {/* What it works with, beside what this is: the three clients the
             setup after Connect is written for. */}
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-sm font-medium text-ink-2">{W.mcpHow}</span>
+          <span className="text-sm font-medium text-ink-2">{runner ? W.runnerHow : W.mcpHow}</span>
           <span className="flex items-center gap-2">
-            {CLIENTS.filter((c) => c.client !== 'other').map((c) => (
+            {CLIENTS.filter((c) => c.client !== 'other' && (!runner || c.client !== 'cursor')).map((c) => (
               <span
                 key={c.client}
                 className="flex h-6 items-center rounded-full px-2 text-sm text-ink-2"
@@ -1159,11 +1182,17 @@ function ReachNeeds({
         </div>
         <ol className="flex flex-col gap-3">
           {(
-            [
-              [W.mcpStepConnect, W.mcpStepToken],
-              [W.mcpStepServerHead, W.mcpStepServer],
-              [W.mcpStepRunHead, W.mcpStepRun],
-            ] as const
+            (runner
+              ? [
+                  [W.runnerStepConnect, W.runnerStepToken],
+                  [W.runnerStepRunHead, W.runnerStepRun],
+                  [W.runnerStepGiveHead, W.runnerStepGive],
+                ]
+              : [
+                  [W.mcpStepConnect, W.mcpStepToken],
+                  [W.mcpStepServerHead, W.mcpStepServer],
+                  [W.mcpStepRunHead, W.mcpStepRun],
+                ]) as readonly (readonly [string, string])[]
           ).map(([head, line], i) => (
             <li key={head} className="flex items-start gap-3">
               <span

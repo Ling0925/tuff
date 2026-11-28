@@ -88,6 +88,8 @@ export const DONE = say<Record<string, string>>({
   /* Who takes a list's new tasks. */
   'list.agent': ['changed which agent takes a list’s new tasks', 'a modifié l’agent qui prend les nouvelles tâches d’une liste'],
   'task.import': ['imported tasks from a spreadsheet', 'a importé des tâches depuis un tableur'],
+  /* Stop pressed on an agent's run. */
+  'agent.run_stopped': ['stopped an agent working on', 'a arrêté un agent qui travaillait sur'],
   'time.log': ['logged time', 'a saisi du temps'],
   'time.remove': ['removed logged time', 'a supprimé du temps saisi'],
   'time.edit': ['changed logged time', 'a modifié du temps saisi'],
