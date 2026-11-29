@@ -47,7 +47,9 @@ export function cleanModels(list) {
     if (out.length >= MAX_MODELS) break
     const id = typeof m?.id === 'string' ? m.id.trim() : ''
     if (!MODEL_ID.test(id) || seen.has(id)) continue
-    const name = flat(m.name, MODEL_NAME_MAX) ?? flat(id, MODEL_NAME_MAX)
+    /* No control or format character — the server refuses a hello with one in a name. */
+    const bare = typeof m.name === 'string' ? m.name.replace(/[\p{Cc}\p{Cf}]/gu, (c) => (/\s/.test(c) ? ' ' : '')) : m.name
+    const name = flat(bare, MODEL_NAME_MAX) ?? flat(id, MODEL_NAME_MAX)
     if (!name) continue
     seen.add(id)
     out.push({ id, name })

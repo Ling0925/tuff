@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../../data/api.js'
 import { recall, remember } from '../../data/memory.js'
-import { type Run, type Step, asLine, isLive, readRoomRuns, readRun } from '../../data/runs.js'
+import { type Run, type Step, asLine, isLive, readRoomRuns, readRun, readRunAlone } from '../../data/runs.js'
 import { RUNS as R } from '../../words/runs.js'
 import { Popover } from '../kit.jsx'
 import { StepList, failedSaid, stateSaid, took, useNow } from '../taskDetail/runs.jsx'
@@ -14,8 +14,8 @@ import { StepList, failedSaid, stateSaid, took, useNow } from '../taskDetail/run
  * slot under the line, where who is typing is said, says *Claude Code is
  * working… · 1 min* and the step it is on, with Stop; pressed, it opens
  * the run's steps. The room's open runs are read when it opens and again
- * whenever its socket says `agent.working`, which every change of a run in
- * the room says. A run that ends badly leaves a quiet line for a few
+ * when its socket says `agent.working` — every change of a run in the room,
+ * and its steps at most every few seconds — once for a burst of them. A run that ends badly leaves a quiet line for a few
  * seconds; one that is done goes, and its answer is the message.
  */
 
@@ -36,7 +36,7 @@ export function useRoomRuns(roomId: string | null) {
   /* How one that left the list ended: a quiet line if it failed or was
      stopped, nothing if it is done — the answer is the message. */
   const settle = useCallback(async (id: string) => {
-    const r = await readRun(id).catch(() => null)
+    const r = await readRunAlone(id).catch(() => null)
     if (!r || (r.run.state !== 'failed' && r.run.state !== 'stopped')) return
     setEnded((had) => [...had.filter((e) => e.run.id !== id), { run: r.run, until: Date.now() + ENDED_STAYS }])
   }, [])
@@ -54,6 +54,27 @@ export function useRoomRuns(roomId: string | null) {
     setRuns(page.runs)
     for (const r of had) if (!now.has(r.id)) void settle(r.id)
   }, [roomId, settle])
+
+  /* On the socket's word, read once for a burst of them: every working
+     agent in the room says its steps every few seconds, and every window
+     with the room open reads the list again on each — as the board does
+     (`taskRuns.ts`). The last word always gets its read. */
+  const soon = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const readSoon = useCallback(() => {
+    if (soon.current) return
+    soon.current = setTimeout(() => {
+      soon.current = null
+      void read()
+    }, 300)
+  }, [read])
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a different room drops the read the last one held back
+  useEffect(
+    () => () => {
+      if (soon.current) clearTimeout(soon.current)
+      soon.current = null
+    },
+    [roomId],
+  )
 
   /* Another room: what it showed last, then its own answer in place. */
   // biome-ignore lint/correctness/useExhaustiveDependencies: a different room starts again
@@ -97,7 +118,7 @@ export function useRoomRuns(roomId: string | null) {
     }
   }, [])
 
-  return { runs, ended, read, stop }
+  return { runs, ended, read, readSoon, stop }
 }
 export type RoomRuns = ReturnType<typeof useRoomRuns>
 

@@ -40,7 +40,12 @@ const missing = { error: { code: 'not_found' } }
  * How long a claim waits for a run before it answers `204` — 25 seconds, a
  * setting so a test can make it a tenth of one rather than wait on a clock.
  */
-export const RUNNER = { wait: Number(process.env.RUNNER_CLAIM_WAIT_MS) || 25_000, poll: 5_000 }
+export const RUNNER = {
+  wait: Number(process.env.RUNNER_CLAIM_WAIT_MS) || 25_000,
+  poll: 5_000,
+  /* How often a run's steps are said on its room, at most (`told`). */
+  roomEvery: Number(process.env.RUNNER_ROOM_EVERY_MS) || 2_500,
+}
 /** The most steps a run keeps. */
 const STEPS_KEPT = 2_000
 /**
@@ -84,23 +89,63 @@ export async function reachedByRunner(ctx: AuthContext): Promise<boolean> {
 }
 
 /**
+ * When each run's steps were last said on its room, so they are said at
+ * most every `RUNNER.roomEvery`: a working agent says steps about once a
+ * second, and every client with the room open reads its open runs again
+ * on the word. Steps held back are said once when the time is up, so the
+ * room is never left on a step older than the last. A change of state —
+ * taken, finished, stopped — is said by the row's own trigger, every
+ * time, and is not held to this. Counted in this process, the only one
+ * answering the API, as `claimsOpen` is; a run finished leaves it.
+ */
+type RoomWord = { conversation_id: string; agent_id: string; run_id: string }
+const roomSaid = new Map<string, { at: number; later?: ReturnType<typeof setTimeout> }>()
+
+/** Whether to say a run's steps on its room now; if not, they are said when the time is up. */
+function sayInRoom(word: RoomWord): boolean {
+  const now = Date.now()
+  const last = roomSaid.get(word.run_id)
+  if (!last || now - last.at >= RUNNER.roomEvery) {
+    if (last?.later) clearTimeout(last.later)
+    roomSaid.set(word.run_id, { at: now })
+    return true
+  }
+  if (!last.later) {
+    last.later = setTimeout(
+      () => {
+        roomSaid.set(word.run_id, { at: Date.now() })
+        publish(`conversation:${word.conversation_id}`, 'agent.working', word).catch(() => {})
+      },
+      last.at + RUNNER.roomEvery - now,
+    )
+    last.later.unref?.()
+  }
+  return false
+}
+
+/** A run changed — taken, finished, stopped: said by its trigger, so steps held back are not said after it. */
+function roomChanged(runId: string) {
+  const last = roomSaid.get(runId)
+  if (last?.later) clearTimeout(last.later)
+  roomSaid.delete(runId)
+}
+
+/**
  * A run's state changed, or it said more: the open task hears it, as its
  * own changes. A room hears a change of state from the row's own trigger
  * (`agent_run_said_in_room`, migration 350); `steps` says the steps,
- * which change no row of the run, there too.
+ * which change no row of the run, there too — at most every
+ * `RUNNER.roomEvery` (`sayInRoom`).
  */
 async function told(
   tx: Tx,
   run: { id: string; project_id: string | null; object_type: string; object_id: string; agent_id: string },
   { steps = false }: { steps?: boolean } = {},
 ) {
-  if (steps && run.object_type === 'conversation') {
-    await publish(
-      `conversation:${run.object_id}`,
-      'agent.working',
-      { conversation_id: run.object_id, agent_id: run.agent_id, run_id: run.id },
-      tx,
-    )
+  if (run.object_type === 'conversation') {
+    if (!steps) return roomChanged(run.id)
+    const word = { conversation_id: run.object_id, agent_id: run.agent_id, run_id: run.id }
+    if (sayInRoom(word)) await publish(`conversation:${run.object_id}`, 'agent.working', word, tx)
     return
   }
   if (run.object_type !== 'task' || !run.project_id) return
@@ -123,8 +168,14 @@ const Skills = z.partialRecord(RunnerCliName, z.array(Skill).max(200))
 const Servers = z.partialRecord(RunnerCliName, z.array(Server).max(100))
 /* The models a CLI offers on the machine, for the Model picker — an id its
    `--model` takes, as an agent's own model is held (`AGENT_MODEL`), and a
-   name to show. Refused past its caps, as the lists above are. */
-const Model = z.strictObject({ id: z.string().max(100).regex(AGENT_MODEL), name: Said })
+   name to show. Refused past its caps, as the lists above are. The name
+   is drawn in a picker and the read-only Runtime line for everybody who
+   reads the agent, so it is stricter than `Said`: no control character
+   and no format one — a bidi override, a zero-width mark — which could
+   make one model read as another. `Said` itself stays as it was, since a
+   skill's or a server's source, said by older runners, is held to it. */
+const ModelName = Said.refine((s) => !/[\p{Cc}\p{Cf}]/u.test(s))
+const Model = z.strictObject({ id: z.string().max(100).regex(AGENT_MODEL), name: ModelName })
 
 const Hello = z.object({
   machine: z.string().trim().min(1).max(100),
@@ -855,7 +906,12 @@ runner.get('/agents/:id/runs', async (c) => {
   return c.json(read)
 })
 
-/** One run with its steps, in order — after `?after=<seq>` for the ones since. As its thing. */
+/**
+ * One run with its steps, in order — after `?after=<seq>` for the ones
+ * since. As its thing. `?steps=0` is the run alone, with `steps: []` so the
+ * answer keeps its shape: what a screen reads to learn how a run ended,
+ * rather than up to 2 000 steps of 4 KB it does not draw.
+ */
 runner.get('/runs/:id', async (c) => {
   const ctx = c.get('ctx')
   const id = c.req.param('id')
@@ -863,9 +919,12 @@ runner.get('/runs/:id', async (c) => {
   const after = c.req.query('after')
   const from = after === undefined ? -1 : Number(after)
   if (!Number.isInteger(from) || from < -1) return c.json({ error: { code: 'invalid' } }, 400)
+  const withSteps = c.req.query('steps')
+  if (withSteps !== undefined && withSteps !== '0' && withSteps !== '1') return c.json({ error: { code: 'invalid' } }, 400)
   const read = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
     const [r] = await runRows(tx, { run: id }, null, 1)
     if (!r) return null
+    if (withSteps === '0') return { run: shaped(ctx, r, await connectorOf(tx, ctx)), steps: [] }
     const steps = await tx`
       select seq, kind, title, detail, ${tx.unsafe(at('at'))} as at
       from agent_run_step where run_id = ${id} and seq > ${from}

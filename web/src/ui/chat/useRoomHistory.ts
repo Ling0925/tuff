@@ -563,7 +563,7 @@ export function useRoomHistory({
       /* An agent at work is drawn too, and only its list is read again:
          the room's runs when it is a run that changed, which says its id. */
       if (said?.kind === 'agent.working') {
-        if (said.payload?.run_id) void runs.read()
+        if (said.payload?.run_id) runs.readSoon()
         else void agents.read()
         return
       }

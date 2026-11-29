@@ -203,12 +203,21 @@ printed, a file it read, a search's results, an edit's diff (without the
 file's path). Each is cut to 4 KB and ends with *… cut* when it was. Only
 the machine turns this on; nothing in a run Tuff sends can.
 
-In everything sent, strings that look like secrets are replaced by `•••`:
-API keys by their prefix (`sk-`, `sk-ant-`, `ghp_`, `github_pat_`, `xoxb-`,
-`AKIA…`, `tuff_`, `tok_`, `glpat-`), JWTs, PEM blocks, `Bearer …`, the
-value of `NAME=value` or `"name": "value"` when the name contains KEY,
-SECRET, TOKEN, PASSWORD or PASSWD, and the agent's own token by its value. A secret with no recognisable shape is
-not caught, so this is a net, not a reason to send output.
+In everything sent, terminal escapes and control characters are taken
+out, and then strings that look like secrets are replaced by `•••`: API
+keys by their prefix (`sk-`, `sk-ant-`, `ghp_`, `github_pat_`, `xoxb-`,
+`xapp-`, `AKIA…`, `tuff_`, `tok_`, `glpat-`, `sk_live_`, `rk_test_`,
+`whsec_`, `AIza…`, `npm_`, `hf_`, `SG.…`), JWTs, PEM blocks, `Bearer …`
+and `Basic …`, `x-api-key:` headers, the password in a URL, the value of
+`NAME=value`, `name: value` or `"name": "value"` when the name contains
+KEY, SECRET, TOKEN, PASSWORD or PASSWD, or PASS, PWD, AUTH, PRIVATE or
+CREDENTIAL as a word of it, and the agent's own token by its value. A
+Read or an Edit of a secrets file — `.env` and `.env.*` (not
+`.env.example` or `.env.sample`), `*.pem`, `*.key`, an `id_*` key under
+`.ssh`, `.npmrc`, `.netrc`, `.pgpass`, `credentials`, `credentials.json`,
+`*.tfvars` — sends no output at all, only *Not sent: a secrets file*. A
+secret with no recognisable shape is not caught, so this is a net, not a
+reason to send output.
 
 ## What Tuff can make it do
 
@@ -445,6 +454,13 @@ agent is not set to be reached by a runner on its page.
   detail cut to 4 KB says *… cut*. The agent's own token is masked by its
   value wherever it appears. Antigravity's answer is held to what is
   sent as it streams in, and a run holds at most 2 000 steps waiting.
+  Masking is wider: a URL's password, `name: value`, `Basic` and
+  `x-api-key` headers, more names (PASS, PWD, AUTH, PRIVATE, CREDENTIAL)
+  and more key prefixes (Stripe, `whsec_`, `AIza`, `npm_`, `hf_`,
+  `xapp-`, `SG.`), with terminal escapes taken out before it rather than
+  after; and a Read or an Edit of a secrets file (`.env`, a key, `.npmrc`,
+  `credentials`…) sends *Not sent: a secrets file* in place of its
+  output. A model's name loses any control or format character.
 
 - **0.3.0** — Antigravity (`agy`, 1.5.18 or later) runs work: the agent's
   Tuff in a private run folder given with `--add-dir`, your own Tuff in

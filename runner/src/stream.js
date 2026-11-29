@@ -16,11 +16,12 @@
  * file for `npx`, or the Mac app's *Show full steps* for one agent, which
  * the app hands over in its own messages (`runner-entry.js`). Never by
  * the server: nothing in a claim reaches `sendOutput`. Whatever is sent
- * has secret-looking strings masked, and the agent's own token by its
- * value (`mask.js`).
+ * has terminal escapes taken out and then secret-looking strings masked,
+ * and the agent's own token by its value (`mask.js`); a tool given a
+ * secrets file — a Read of `.env` — sends no detail but a line saying so.
  */
 import { flat, sessionId } from './fields.js'
-import { mask } from './mask.js'
+import { mask, NOT_SENT, plain, secretsFile } from './mask.js'
 
 export const TITLE_MAX = 200
 export const THOUGHT_MAX = 120
@@ -45,24 +46,39 @@ export function cut(s, max) {
    costs little; what is past it is never sent anyway. */
 export const SEARCHED = DETAIL_MAX + 1024
 
-/** Secrets masked — those that look like one, and each of `secrets` by its value — in a text cut short enough to search. */
-const hider = (secrets) => (s) => (typeof s === 'string' ? mask(cut(s, SEARCHED), secrets, { cut: s.length > SEARCHED }) : s)
+/* What is read of a text before its escapes are taken out: a terminal's
+   colours can make a few kilobytes of output many more, and what is past
+   this is never sent. */
+const STRIPPED = SEARCHED * 4
 
-/** A detail as it is shown: secrets masked, its lines kept, other control characters gone, and a line saying so when it was cut. */
+/**
+ * A text as it is searched and sent: terminal escapes and control
+ * characters out first (`plain`), so a secret split by a colour code is
+ * whole when it is looked for; then cut short enough to search, and
+ * secrets masked — those that look like one, and each of `secrets` by its
+ * value. `cut` on the result says the text went on past what was kept.
+ */
+const hider = (secrets) => (s) => {
+  if (typeof s !== 'string') return { text: s, cut: false }
+  const p = plain(s.length > STRIPPED ? cut(s, STRIPPED) : s)
+  const over = s.length > STRIPPED || p.length > SEARCHED
+  return { text: mask(cut(p, SEARCHED), secrets, { cut: over }), cut: over }
+}
+
+/** A detail as it is shown: control characters gone, secrets masked, its lines kept, and a line saying so when it was cut. */
 function detailOf(s, hide) {
   if (typeof s !== 'string') return undefined
-  const t = hide(s)
-    .replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, '')
-    .trim()
+  const h = hide(s)
+  const t = h.text.trim()
   if (!t) return undefined
-  if (s.length <= SEARCHED && t.length <= DETAIL_MAX) return t
+  if (!h.cut && t.length <= DETAIL_MAX) return t
   return `${cut(t, DETAIL_MAX - CUT_NOTE.length).trimEnd()}${CUT_NOTE}`
 }
 
 /** The first line that says something, without Markdown's marks, as a title — secrets masked first. */
 function lineOf(hide, s, max = TITLE_MAX) {
   if (typeof s !== 'string') return null
-  for (const line of hide(s).split('\n')) {
+  for (const line of hide(s).text.split('\n')) {
     const t = flat(line.replace(/^[\s#>*_-]+|[*_]+$/g, ''), max)
     if (t) return t
   }
@@ -90,7 +106,7 @@ export class Steps {
    * `hold` holds it until `release` says whether it gets its detail.
    */
   add(kind, title, detail, toolId, { hold = false } = {}) {
-    const t = flat(this.hide(title), TITLE_MAX) ?? kind
+    const t = flat(this.hide(title).text, TITLE_MAX) ?? kind
     const step = { seq: ++this.seq, kind, title: t, at: this.now().toISOString() }
     const d = detailOf(detail, this.hide)
     if (d && d !== t) step.detail = d
@@ -210,8 +226,19 @@ export function reader(cli, { sendOutput = false, secrets = [], now } = {}) {
   const full = typeof sendOutput === 'function' ? () => sendOutput() === true : () => sendOutput === true
   const firstLine = (s, max) => lineOf(steps.hide, s, max)
   const toolId = (id) => (full() && typeof id === 'string' ? id : undefined)
+  /* The tools given a secrets file by their own input — a Read's or an
+     Edit's `file_path` (`secretsFile`): their step stays, and its detail
+     says the file was not sent, in place of what it holds. A command's
+     text is never read for one. */
+  const secretTools = new Set()
+  const secretFor = (id, ...paths) => {
+    if (typeof id === 'string' && paths.some(secretsFile)) remember(secretTools, id)
+  }
   /* A tool's step that waited goes on its output, which is its detail only with full steps on. */
-  const output = (id, out) => steps.resolve(id, full() ? out : undefined)
+  const output = (id, out) => {
+    const secret = secretTools.delete(id)
+    steps.resolve(id, full() ? (secret ? NOT_SENT : out) : undefined)
+  }
   const codexStarted = new Set()
 
   /* Claude Code's refusal of a version too old for the models is looked
@@ -263,6 +290,7 @@ export function reader(cli, { sendOutput = false, secrets = [], now } = {}) {
           const name = flat(b.name, 100) ?? 'Tool'
           const what = flat(b.input?.description, TITLE_MAX)
           steps.add('tool', what ? `${name} — ${what}` : name, undefined, toolId(b.id))
+          secretFor(b.id, b.input?.file_path, b.input?.notebook_path)
         }
       }
       if (typeof o.error === 'string') {
@@ -438,6 +466,8 @@ export function reader(cli, { sendOutput = false, secrets = [], now } = {}) {
           steps.add('tool', title, undefined, toolId(id))
           if (id) remember(agyStarted, id)
         }
+        /* A file's path among its parameters, under whatever name a tool gives it. */
+        secretFor(id, ...Object.entries(p).flatMap(([k, v]) => (/path|file/i.test(k) && typeof v === 'string' ? [v] : [])))
         if (done && id) output(id, typeof info.output === 'string' ? info.output : info.error?.message)
       }
       return

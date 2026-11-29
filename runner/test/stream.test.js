@@ -332,3 +332,159 @@ test('a step that waits for an output never sent keeps at most what the server k
   for (let i = 0; i < KEPT_MAX + 50; i++) r.line(JSON.stringify(thinking(`T${i}.`)))
   assert.equal(r.steps.pending, KEPT_MAX)
 })
+
+/* What a `cat .env` prints, read as a tool's result with full steps on:
+   each kind of secret the review found going through, one test each. */
+const TOKEN = `tuff_${'k'.repeat(24)}`
+const shown = (output, input = {}) => {
+  const r = reader('claude', { sendOutput: () => true, secrets: [TOKEN] })
+  r.line(JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 't1', name: 'Bash', input }] } }))
+  r.line(JSON.stringify(toolResult('t1', output)))
+  return r.steps.take(10, true)[0].detail
+}
+
+test('masked: the password in a URL, the user and the host kept', () => {
+  assert.equal(
+    shown('DATABASE_URL=postgres://app:hunter2pass@db.internal:5432/prod'),
+    'DATABASE_URL=postgres://app:•••@db.internal:5432/prod',
+  )
+  assert.equal(shown('url: postgres://app:hunter2pass@db.internal:5432/prod'), 'url: postgres://app:•••@db.internal:5432/prod')
+  assert.equal(shown('git remote: https://bot:ghtokenvalue99@git.example.com/x.git'), 'git remote: https://bot:•••@git.example.com/x.git')
+  assert.equal(shown('see https://example.com/a:b@c'), 'see https://example.com/a:b@c', 'a colon in the path is no password')
+})
+
+test('masked: a named secret written with a colon, as YAML and headers write it', () => {
+  assert.equal(shown('password: hunter2yaml'), 'password: •••')
+  assert.equal(shown("db:\n  password: 'two words'\n  host: db"), "db:\n  password: '•••'\n  host: db")
+  assert.equal(shown("{'secret': abc123xyz, 'n': 1}"), "{'secret': •••, 'n': 1}")
+  assert.equal(shown('api_token: zzz123 # rotated'), 'api_token: ••• # rotated')
+})
+
+test('masked: the shorter names — PASS, PWD, CREDENTIAL, AUTH, PRIVATE — as words of a name', () => {
+  assert.equal(shown('DB_PASS=plainpass'), 'DB_PASS=•••')
+  assert.equal(shown('MYSQL_PWD=abc123'), 'MYSQL_PWD=•••')
+  assert.equal(shown('GOOGLE_CREDENTIALS=blobvalue'), 'GOOGLE_CREDENTIALS=•••')
+  assert.equal(shown('auth=opaque-value'), 'auth=•••')
+  assert.equal(shown('PRIVATE_SIGNING=xyz987'), 'PRIVATE_SIGNING=•••')
+  assert.equal(shown('git log --author=anna'), 'git log --author=anna', 'author is no secret')
+  assert.equal(shown('COMPASS=north'), 'COMPASS=north')
+})
+
+test('masked: Basic auth, as Bearer is', () => {
+  assert.equal(shown('Authorization: Basic dXNlcjpwYXNz'), 'Authorization: Basic •••')
+  assert.equal(shown('-H "authorization: basic YWxhZGRpbjpvcGVuc2VzYW1l"'), '-H "authorization: basic •••"')
+  assert.equal(shown('Basic auth with Basic dXNlcjpodW50ZXIy'), 'Basic auth with Basic •••')
+  assert.equal(shown('Basic instructions follow.'), 'Basic instructions follow.')
+})
+
+test('masked: x-api-key and api-key headers', () => {
+  assert.equal(shown('x-api-key: abc.def.123'), 'x-api-key: •••')
+  assert.equal(shown('curl -H "api-key: Zm9vYmFy" https://x'), 'curl -H "api-key: •••" https://x')
+  assert.equal(shown('X-Api-Key:raw'), 'X-Api-Key:•••')
+})
+
+test('masked: keys by the prefixes added — Stripe, webhook secrets, Google, npm, Hugging Face, Slack apps, SendGrid', () => {
+  const keys = [
+    `sk_live_${'a1'.repeat(12)}`,
+    `rk_test_${'b2'.repeat(12)}`,
+    `whsec_${'c3'.repeat(16)}`,
+    `AIza${'D'.repeat(35)}`,
+    `npm_${'e'.repeat(36)}`,
+    `hf_${'f'.repeat(34)}`,
+    `xapp-1-A0${'1'.repeat(10)}-${'2'.repeat(12)}-${'ab'.repeat(16)}`,
+    `SG.${'g'.repeat(22)}.${'h'.repeat(43)}`,
+  ]
+  for (const k of keys) assert.equal(shown(`here ${k} there`), 'here ••• there', k)
+  for (const w of ['sk_live_short', 'hf_hub', 'npm_install', 'SG.x.y', 'AIzaShort']) assert.equal(shown(`a ${w} b`), `a ${w} b`, w)
+})
+
+test('a secrets file read or edited sends no detail: the step stays and says so', () => {
+  const read = (file_path, name = 'Read') => {
+    const r = reader('claude', { sendOutput: () => true, secrets: [TOKEN] })
+    r.line(JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 't1', name, input: { file_path } }] } }))
+    r.line(JSON.stringify(toolResult('t1', 'something=else\nplain line')))
+    return r.steps.take(10, true).map((s) => [s.title, s.detail])
+  }
+  for (const p of [
+    '/app/.env',
+    '/app/.env.local',
+    '/app/.env.production',
+    '/k/server.pem',
+    '/k/tls.key',
+    '/Users/a/.ssh/id_rsa',
+    '/Users/a/.ssh/id_ed25519',
+    '/Users/a/.ssh/id_work',
+    '/Users/a/.npmrc',
+    '/Users/a/.netrc',
+    '/Users/a/.pgpass',
+    '/Users/a/.aws/credentials',
+    '/g/credentials.json',
+    '/infra/prod.tfvars',
+    'C:\\app\\.env',
+  ])
+    assert.deepEqual(read(p), [['Read', 'Not sent: a secrets file']], p)
+  assert.deepEqual(read('/app/.env', 'Edit'), [['Edit', 'Not sent: a secrets file']])
+  for (const p of [
+    '/app/.env.example',
+    '/app/.env.sample',
+    '/app/src/env.ts',
+    '/Users/a/.ssh/id_rsa.pub',
+    '/Users/a/.ssh/config',
+    '/a/key.ts',
+    '/a/README.md',
+  ])
+    assert.deepEqual(read(p), [['Read', 'something=else\nplain line']], p)
+  /* With full steps off it is as before: no detail at all. */
+  const off = reader('claude', { sendOutput: false })
+  off.line(
+    JSON.stringify({
+      type: 'assistant',
+      message: { content: [{ type: 'tool_use', id: 't1', name: 'Read', input: { file_path: '/app/.env' } }] },
+    }),
+  )
+  off.line(JSON.stringify(toolResult('t1', 'X=1')))
+  assert.deepEqual(
+    off.steps.take(10, true).map((s) => s.detail),
+    [undefined],
+  )
+  /* Antigravity: a path among the tool's parameters. */
+  const agy = reader('agy', { sendOutput: true })
+  agy.line(
+    JSON.stringify(
+      up({
+        step_index: 2,
+        state: 'DONE',
+        step_type: 'tool',
+        tool_name: 'view_file',
+        tool_info: { parameters: { AbsolutePath: '/app/.env' }, output: 'A=1' },
+      }),
+    ),
+  )
+  assert.deepEqual(
+    agy.steps.take(10, true).map((s) => [s.title, s.detail]),
+    [['view_file', 'Not sent: a secrets file']],
+  )
+})
+
+test('control characters go before the mask: a secret split by colour codes is masked, not glued back together', () => {
+  const key = `sk-ant-${'x'.repeat(20)}`
+  assert.equal(shown(`key \x1b[31m${key.slice(0, 10)}\x1b[0m${key.slice(10)} end`), 'key ••• end')
+  assert.equal(shown(`DB_PASS=\x1b[1mhun\x00ter2\x1b[22m\nnext`), 'DB_PASS=•••\nnext')
+  assert.equal(shown(`${TOKEN.slice(0, 8)}\x1b[2K${TOKEN.slice(8)}`), '•••', 'the agent’s own token too')
+  assert.equal(shown('\x1b]8;;https://x.test\x07link\x1b]8;;\x07 and \ttab'), 'link and \ttab')
+})
+
+test('prose is not masked: a word with a secret’s name in it, or a colon before a sentence', () => {
+  for (const s of [
+    'passwordless login works now',
+    'the auth flow redirects twice',
+    'The key: it opens the door to the rest.',
+    'Tokens used: 1200 in, 300 out',
+    'private=true',
+    '"max_tokens": 4096',
+    'function check(password: string) {',
+    'password: string;',
+    'Bypass the cache with --no-cache.',
+  ])
+    assert.equal(shown(s), s, s)
+})
