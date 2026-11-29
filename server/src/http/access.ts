@@ -289,6 +289,14 @@ access.get('/oauth/:provider/start', async (c) => {
   if (challenge !== undefined && !/^[\w-]{43}$/.test(challenge)) return c.redirect('/signin?oauth=failed')
   const sheet = c.req.header('sec-fetch-site') === 'none'
   const bind = forHost ?? (sheet && challenge ? `app:${challenge}` : 'web')
+  /* Which app began it: the Mac app's start
+     leaves the browser on `/signin` afterwards, which must hand the ticket
+     back to the app rather than trade it. A word nobody knows is refused
+     as a bad challenge is; `desktop` counts only beside a challenge that
+     does, and is kept in that challenge's row, so a page's link sets
+     nothing. */
+  const client = c.req.query('app_client')
+  if (client !== undefined && client !== 'desktop') return c.redirect('/signin?oauth=failed')
   /* Adding a way to sign in rather than signing in: the ticket only from
      the cookie Account settings left, sealed into the state this browser
      carries. */
@@ -343,7 +351,7 @@ access.get('/oauth/:provider/start', async (c) => {
     if (!onThisMachine(from) && !(await spendOn(`appstart:${networkOf(from)}`, 120, 600))) {
       return c.redirect('/signin?oauth=failed')
     }
-    const [once] = await asAuth((tx) => tx<{ ok: boolean }[]>`select auth_app_start_once(${challenge}) as ok`)
+    const [once] = await asAuth((tx) => tx<{ ok: boolean }[]>`select auth_app_start_once(${challenge}, ${client ?? null}::text) as ok`)
     if (!once?.ok) return c.redirect('/signin?oauth=failed')
   }
   const sealed = await new SignJWT({
@@ -528,8 +536,15 @@ async function callback(c: Context, p: Provider, params: { code?: string; state?
 
   const ticket = generateToken('hof')
   let binding: string
-  if (bound.bind?.startsWith('app:')) binding = bound.bind
-  else {
+  /* The Mac app's start: the browser it was opened in is shown the way
+     back rather than signed in. Read from the
+     challenge's row, which only a start that counted wrote. */
+  let desktop = false
+  if (bound.bind?.startsWith('app:')) {
+    binding = bound.bind
+    const [row] = await asAuth((tx) => tx<{ client: string | null }[]>`select auth_app_start_client(${bound.bind!.slice(4)}) as client`)
+    desktop = row?.client === 'desktop'
+  } else {
     const browser = generateToken('hob')
     binding = `web:${hashToken(browser)}`
     c.header('set-cookie', `${HANDOFF}=${browser}; Path=/; Max-Age=120; HttpOnly; Secure; SameSite=Lax`, { append: true })
@@ -549,7 +564,7 @@ async function callback(c: Context, p: Provider, params: { code?: string; state?
   /* Somebody known, signed in and not joined: the invitation goes back with
      the ticket, and the page opens it once signed in, to be pressed. */
   const waiting = invite && 'press' in who && who.press ? `&invite=${encodeURIComponent(invite)}` : ''
-  return c.redirect(`/signin?handoff=${encodeURIComponent(ticket)}${waiting}`)
+  return c.redirect(`/signin?handoff=${encodeURIComponent(ticket)}${waiting}${desktop ? '&app_client=desktop' : ''}`)
 }
 
 /**

@@ -20,6 +20,7 @@ import { apnsConfigured, countToPhone, phones, sendToPhone, type Post } from './
 import { fcmConfigured, sendToAndroid, type Send } from './fcm.js'
 import { languageFor, say, type Language } from './words.js'
 import { freshPushKey, keptSubject, vapidPair, type VapidPair } from './pushKey.js'
+import { publish } from './realtime.js'
 
 /**
  * How a push service reaches whoever runs this: `VAPID_SUBJECT`, else the
@@ -44,11 +45,35 @@ export const vapidPublicKey = (): string | null => (webPushConfigured() ? (vapid
 export const pushConfigured = (): boolean => webPushConfigured() || apnsConfigured() || fcmConfigured()
 
 /** A device's kind, as `push_subscription.kind` says it. */
-export type DeviceKind = 'web' | 'apns' | 'fcm'
+export type DeviceKind = 'web' | 'apns' | 'fcm' | 'desktop'
 
-/** Whether this deployment has the keys to reach a device of [kind]. */
+/** Whether this deployment has the keys to reach a device of [kind]. The Mac app needs none: it is told on its own socket. */
 export const reachable = (kind: DeviceKind): boolean =>
-  kind === 'apns' ? apnsConfigured() : kind === 'fcm' ? fcmConfigured() : webPushConfigured()
+  kind === 'desktop' ? true : kind === 'apns' ? apnsConfigured() : kind === 'fcm' ? fcmConfigured() : webPushConfigured()
+
+/**
+ * What the Mac app is told instead of a push.
+ * Web Push does not reach Electron, so the push the
+ * worker decided on — after quiet hours, the ten seconds a direct message
+ * waits, what was read meanwhile, and whether its reader can still see
+ * it — is said as `push` on the person's own socket, and the app draws it
+ * through the system. The same words a push carries, the title and the
+ * address and never what anybody wrote; to sessions only, since a word
+ * with no room in it is one no token hears (`listening.ts`). Said once per
+ * notification however many of the person's Macs are registered: every
+ * one of their sockets hears it.
+ */
+export async function sayToDesktop(d: Pick<Due, 'workspace_id' | 'actor_id'>, told: Told): Promise<void> {
+  await publish(`actor:${d.actor_id}`, 'push', {
+    workspace_id: d.workspace_id,
+    title: told.title,
+    body: told.body ?? '',
+    url: told.url,
+    tag: told.tag ?? null,
+    reason: told.reason ?? null,
+    unread: told.unread ?? null,
+  })
+}
 
 /* -------------------------------------------------------------- the crypto */
 
@@ -450,12 +475,26 @@ async function drain(limit: number, fetchImpl: typeof timed, toPhone: Post, toAn
           tx<{ id: string; kind: DeviceKind; endpoint: string; p256dh: string | null; auth: string | null }[]>`
           select * from push_targets(${d.workspace_id}, ${d.actor_id})`,
       )
+      let desktop: Promise<void> | null = null
       for (const to of targets) {
         /* An iPhone by Apple's service, an Android phone by Google's, a
            browser by its own; each only when this deployment has the keys
            for it. */
         const phone = to.kind === 'apns'
         if (!reachable(to.kind)) continue
+        /* The Mac app, on the person's socket: once, whatever the number of Macs. */
+        if (to.kind === 'desktop') {
+          desktop ??= sayToDesktop(d, told)
+          const said = await desktop.then(
+            () => true,
+            () => false,
+          )
+          if (said) {
+            await asWorker((tx) => tx`select push_used(${to.id})`)
+            sent += 1
+          }
+          continue
+        }
         /* Only a push service is posted to — rows saved before that was
            asked are passed over rather than followed. `outbound.ts`. */
         if (to.kind === 'web' && !pushService(to.endpoint)) continue

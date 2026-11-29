@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { v7 as uuidv7 } from 'uuid'
 import { withActor } from '../db.js'
 import { type AuthContext } from '../auth/context.js'
-import { reachable, sendTo, vapidPublicKey, type DeviceKind } from '../push.js'
+import { reachable, sayToDesktop, sendTo, vapidPublicKey, type DeviceKind } from '../push.js'
 import { freshPushKey } from '../pushKey.js'
 import { apnsConfigured, apnsEndpoint, askPhone, phones } from '../apns.js'
 import { askAndroid, fcmConfigured } from '../fcm.js'
@@ -50,6 +50,18 @@ const Android = z.object({
   said: z.string().max(200).nullish(),
 })
 
+/**
+ * The Mac app saying the same.
+ * It has no push service: what the worker would have pushed is said on the
+ * person's own socket, and the app draws it. Nothing to send but that it
+ * is one; its endpoint is the device it is signed in on, so it is one row
+ * per Mac, and goes when that Mac is signed in nowhere (migration 186).
+ */
+const Desktop = z.object({
+  desktop: z.literal(true),
+  said: z.string().max(200).nullish(),
+})
+
 /** The row a registration writes, from any kind of body. */
 type Device = { kind: DeviceKind; endpoint: string; p256dh: string | null; auth: string | null; said: string | null }
 
@@ -69,6 +81,12 @@ function aPhone(raw: unknown): Device | null {
     auth: null,
     said: p.data.said ?? null,
   }
+}
+
+function aDesktop(raw: unknown, device: string): Device | null {
+  const p = Desktop.safeParse(raw)
+  if (!p.success) return null
+  return { kind: 'desktop', endpoint: `desktop:${device}`, p256dh: null, auth: null, said: p.data.said ?? null }
 }
 
 function anAndroid(raw: unknown): Device | null {
@@ -116,10 +134,22 @@ push.post('/push', async (c) => {
      revoked: nothing revoking it touches this row. */
   if (ctx.viaMcp) return c.json({ error: { code: 'forbidden', message: 'Connected tools can’t turn on notifications.' } }, 403)
   const raw: unknown = await c.req.json().catch(() => ({}))
-  const kind: DeviceKind = typeof raw === 'object' && raw !== null ? ('apns' in raw ? 'apns' : 'fcm' in raw ? 'fcm' : 'web') : 'web'
+  const kind: DeviceKind =
+    typeof raw === 'object' && raw !== null ? ('apns' in raw ? 'apns' : 'fcm' in raw ? 'fcm' : 'desktop' in raw ? 'desktop' : 'web') : 'web'
   if (kind === 'web') await freshPushKey()
   if (!reachable(kind)) return c.json({ error: { code: 'unavailable' } }, 503)
-  const device = kind === 'apns' ? aPhone(raw) : kind === 'fcm' ? anAndroid(raw) : aBrowser(raw)
+  /* The Mac's row is named by the device its session is on, so it needs one. */
+  let mac: string | null = null
+  if (kind === 'desktop') {
+    const [s] = await withActor(
+      ctx.actorId,
+      ctx.workspaceId,
+      (tx) => tx<{ device: string | null }[]>`select auth_session_device(${ctx.sessionId ?? null}::uuid) as device`,
+    )
+    mac = s?.device ?? null
+    if (!mac) return c.json({ error: { code: 'no_device', message: 'Sign in again to turn on notifications on this device.' } }, 400)
+  }
+  const device = kind === 'apns' ? aPhone(raw) : kind === 'fcm' ? anAndroid(raw) : kind === 'desktop' ? aDesktop(raw, mac!) : aBrowser(raw)
   if (!device) return c.json({ error: { code: 'invalid' } }, 400)
 
   const id = uuidv7()
@@ -205,7 +235,11 @@ push.post('/push/test', async (c) => {
         reason = 'Unconfigured'
       } else {
         try {
-          if (row.kind === 'apns' || row.kind === 'fcm') {
+          if (row.kind === 'desktop') {
+            /* Said on the socket, as the worker says it: taken when said. */
+            await sayToDesktop({ workspace_id: ctx.workspaceId, actor_id: ctx.actorId }, told)
+            status = 200
+          } else if (row.kind === 'apns' || row.kind === 'fcm') {
             const answer =
               row.kind === 'apns' ? await askPhone(row.endpoint, told, apple.post) : await askAndroid(row.endpoint, told, trial.android)
             status = answer.status

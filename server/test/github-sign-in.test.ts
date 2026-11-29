@@ -87,11 +87,12 @@ let browser = ''
 
 async function signIn(
   who: Account,
-  opts: { invite?: string; forge?: 'state' | 'cookie' | 'provider'; challenge?: string; sheet?: boolean } = {},
+  opts: { invite?: string; forge?: 'state' | 'cookie' | 'provider'; challenge?: string; sheet?: boolean; client?: string } = {},
 ): Promise<string> {
   const q = new URLSearchParams({
     ...(opts.invite ? { invite: opts.invite } : {}),
     ...(opts.challenge ? { app_challenge: opts.challenge } : {}),
+    ...(opts.client ? { app_client: opts.client } : {}),
   })
   const start = await app.request(`/auth/oauth/${opts.forge === 'provider' ? 'google' : 'github'}/start${q.size ? `?${q}` : ''}`, {
     headers: { 'sec-fetch-site': opts.sheet ? 'none' : 'same-origin' },
@@ -329,4 +330,64 @@ test('a sheet that sends no challenge gets a ticket bound to its browser, which 
   })
   assert.match(back.headers.get('set-cookie') ?? '', /__Host-tuff_handoff=hob_[^;]+; Path=\/; Max-Age=120; HttpOnly; Secure; SameSite=Lax/)
   assert.equal((await exchange(ticketIn(back.headers.get('location')!))).status, 401)
+})
+
+/* The Mac app opens the start in the
+   person's own browser, which is left on `/signin` afterwards. */
+const pairOf = (seed: string) => {
+  const verifier = createHash('sha256').update(seed).digest('base64url')
+  return { verifier, challenge: createHash('sha256').update(verifier).digest('base64url') }
+}
+
+test('the Mac app’s start sends the browser to the way back, and its ticket is still the secret’s alone', async () => {
+  const stamp = Date.now().toString(36)
+  const who = account(`mac${stamp}@example.com`)
+  await session(await signIn(who))
+  const mac = pairOf(`mac-${stamp}`)
+  const back = await signIn(who, { challenge: mac.challenge, sheet: true, client: 'desktop' })
+  const at = new URL(back, 'https://usetuff.com')
+  assert.equal(at.pathname, '/signin')
+  assert.equal(at.searchParams.get('app_client'), 'desktop')
+  assert.equal(browser, '')
+  // Nothing about the ticket changed: no secret, no session; the secret, one.
+  assert.equal((await exchange(ticketIn(back), { native: true })).status, 401)
+  assert.equal((await exchange(ticketIn(back), { native: true, verifier: mac.verifier })).status, 200)
+  // A phone's sheet is sent back as it always was.
+  const phone = await signIn(who, { challenge: pairOf(`phone-${stamp}`).challenge, sheet: true })
+  assert.equal(new URL(phone, 'https://usetuff.com').searchParams.get('app_client'), null)
+})
+
+test('the Mac app’s word counts only beside a challenge that does, and no other word is taken', async () => {
+  const stamp = Date.now().toString(36)
+  const who = account(`macflag${stamp}@example.com`)
+  await session(await signIn(who))
+  // From a page's link, with a challenge in it: the ticket is the browser's, and no way back is offered.
+  const fromPage = await signIn(who, { challenge: pairOf(`page-${stamp}`).challenge, client: 'desktop' })
+  assert.equal(new URL(fromPage, 'https://usetuff.com').searchParams.get('app_client'), null)
+  assert.match(browser, /^hob_/)
+  assert.equal((await exchange(ticketIn(fromPage), { cookie: browser })).status, 200)
+  // From outside, with no challenge: the browser's too.
+  const bare = await signIn(who, { sheet: true, client: 'desktop' })
+  assert.equal(new URL(bare, 'https://usetuff.com').searchParams.get('app_client'), null)
+  assert.match(browser, /^hob_/)
+  // A word nobody knows is refused, as a bad challenge is, and spends no challenge.
+  const other = pairOf(`other-${stamp}`)
+  const odd = await app.request(`/auth/oauth/github/start?app_challenge=${other.challenge}&app_client=windows`, {
+    headers: { 'sec-fetch-site': 'none' },
+  })
+  assert.equal(odd.headers.get('location'), '/signin?oauth=failed')
+  const after = await signIn(who, { challenge: other.challenge, sheet: true, client: 'desktop' })
+  assert.equal(new URL(after, 'https://usetuff.com').searchParams.get('app_client'), 'desktop')
+})
+
+test('a page that brings the Mac app’s ticket burns it, whatever it says', async () => {
+  const stamp = Date.now().toString(36)
+  const who = account(`macburn${stamp}@example.com`)
+  await session(await signIn(who))
+  const mac = pairOf(`burn-${stamp}`)
+  const ticket = ticketIn(await signIn(who, { challenge: mac.challenge, sheet: true, client: 'desktop' }))
+  // The page in the browser it landed in, trading it after all — even with the secret.
+  assert.equal((await exchange(ticket, { verifier: mac.verifier })).status, 401)
+  // Spent: the app that holds the secret is refused too.
+  assert.equal((await exchange(ticket, { native: true, verifier: mac.verifier })).status, 401)
 })

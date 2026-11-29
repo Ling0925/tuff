@@ -7,6 +7,7 @@ import { sendToPhone, type Post } from '../src/apns.js'
 import { trial } from '../src/http/push.js'
 import { forgetFcmToken, type Send } from '../src/fcm.js'
 import { env } from '../src/env.js'
+import { closeRealtime, subscribe } from '../src/realtime.js'
 import { jwtVerify, decodeProtectedHeader } from 'jose'
 import postgres from 'postgres'
 import { closeDb, withActor, asWorker, uuidv7, makeOwner, makeProject } from './helpers.js'
@@ -48,6 +49,7 @@ const admin = postgres(process.env.DATABASE_URL!, { max: 1, onnotice: () => {} }
 
 after(async () => {
   await admin.end()
+  await closeRealtime()
   await closeDb()
 })
 
@@ -744,4 +746,61 @@ test('a phone signed in hears through a refresh, and only its own person’s ses
     left.map((r) => r.id),
     [theirPhone],
   )
+})
+
+/*
+ * The Mac app. It has no push
+ * service, so what the worker decided to push is said on the person's own
+ * socket, once, and only when it would have been pushed.
+ */
+test('the Mac app is told on its socket what the worker would have pushed, once, and not before it is due', async () => {
+  const { ctx, token, workspaceId, due } = await aTask()
+  const made = await call('/api/push', token, { method: 'POST', body: { desktop: true, said: 'Tuff for Mac' } })
+  assert.equal(made.status, 201)
+  // Registered again, it is the same row: the Mac is its device.
+  const again = await call('/api/push', token, { method: 'POST', body: { desktop: true, said: 'Tuff for Mac' } })
+  assert.equal(again.status, 201)
+  const listed = await call('/api/push', token)
+  assert.deepEqual(
+    (listed.body.devices as { kind: string }[]).map((d) => d.kind),
+    ['desktop'],
+  )
+  const heard: { kind: string; payload: Record<string, unknown> }[] = []
+  const off = await subscribe(`actor:${ctx.actorId}`, (e) => {
+    if (e.kind === 'push') heard.push({ kind: e.kind, payload: e.payload as Record<string, unknown> })
+  })
+  try {
+    // Held for quiet hours: nothing yet.
+    await withActor(ctx.actorId, async (tx) => {
+      await tx`
+        insert into notification (id, workspace_id, actor_id, reason, object_type, object_id, deliver_after)
+        select ${uuidv7()}, ${workspaceId}, ${ctx.actorId}, 'mentioned', 'task', id, now() + interval '1 hour'
+        from task where workspace_id = ${workspaceId} limit 1`
+    })
+    await pushDue(50)
+    await new Promise((r) => setTimeout(r, 300))
+    assert.equal(heard.length, 0)
+    // Due now: said once, with the title, the address and the reason.
+    await due('assigned')
+    await pushDue(50)
+    for (let i = 0; i < 40 && heard.length < 1; i++) await new Promise((r) => setTimeout(r, 50))
+    assert.equal(heard.length, 1)
+    const said = heard[0]!.payload
+    assert.equal(said.workspace_id, workspaceId)
+    assert.equal(said.reason, 'assigned')
+    assert.match(String(said.url), /^\/[^/]/)
+    assert.ok(String(said.title).length > 0)
+    assert.equal('conversation_id' in said, false)
+    // And done with: a second pass says nothing.
+    await pushDue(50)
+    await new Promise((r) => setTimeout(r, 300))
+    assert.equal(heard.length, 1)
+  } finally {
+    off()
+  }
+  // Without a device to be, it is refused, as a phone is.
+  const bare = await makeOwner()
+  const refused = await call('/api/push', bare.token, { method: 'POST', body: { desktop: true } })
+  assert.equal(refused.status, 400)
+  assert.equal((refused.body.error as { code: string }).code, 'no_device')
 })

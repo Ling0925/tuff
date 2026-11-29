@@ -12,6 +12,8 @@ export const AUTH_DEFINERS = [
   'accept_invite',
   'agent_end_tokens',
   'agent_oauth_end',
+  /* 345: which app began a start, for the Mac app's way back. */
+  'auth_app_start_client',
   'auth_app_start_once',
   'auth_change_password',
   'auth_claim_email',

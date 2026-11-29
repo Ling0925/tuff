@@ -1,6 +1,7 @@
 import { useRef, useEffect, useCallback, useLayoutEffect, useMemo } from 'react'
 import { untilAnswered, api, readsInFlight } from '../../data/api.js'
-import { type Route, type Numbered, carrying, numbered } from '../../data/route.js'
+import { type Route, type Numbered, carrying, numbered, parse } from '../../data/route.js'
+import { edition } from '../../edition.jsx'
 import { isKey } from '../../data/keys.js'
 import { faviconDot } from '../../data/favicon.js'
 import { warmRoom } from '../../data/warm.js'
@@ -313,6 +314,26 @@ export function useAppPlace({
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [setMaking])
+
+  /*
+   * The Mac app's doors, once: its new-task key
+   * opens the composer `c` opens, and a notification pressed or a
+   * `tuff://open/` link goes to its address as a step in the history, as a
+   * link pressed does. While somebody is signed in, and nothing in a
+   * browser.
+   */
+  const goRef = useRef(navigate)
+  goRef.current = navigate
+  useEffect(
+    () =>
+      signedIn && edition.desktop?.here()
+        ? edition.desktop.start({
+            open: (path) => goRef.current(parse(new URL(path, location.origin).href)),
+            newTask: () => setMaking(true),
+          })
+        : undefined,
+    [setMaking, signedIn],
+  )
 
   /*
    * A project asked for while the pointer is still on its way to it.

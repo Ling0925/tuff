@@ -647,7 +647,14 @@ export const KEY = (
  * button. Each is a link: the server sends the browser on to the provider
  * and back.
  */
-export function ProviderButtons({ invite }: { invite?: string } = {}) {
+export function ProviderButtons({
+  invite,
+  onProvider,
+}: {
+  invite?: string
+  /** In the Mac app: the press goes to the app, which signs in through the person's own browser. */
+  onProvider?: (p: 'google' | 'apple' | 'github') => void
+} = {}) {
   const [on, setOn] = useState<Offered>(() => written() ?? NONE)
   useEffect(() => {
     if (!written()) void offered().then(setOn)
@@ -657,12 +664,20 @@ export function ProviderButtons({ invite }: { invite?: string } = {}) {
   /* Following an invitation, it goes with them to the provider and back,
      and they arrive in the workspace that asked. */
   const carried = invite ? `?invite=${encodeURIComponent(invite)}` : ''
+  const via = (p: 'google' | 'apple' | 'github') =>
+    onProvider
+      ? (e: React.MouseEvent) => {
+          e.preventDefault()
+          onProvider(p)
+        }
+      : undefined
   return (
     <>
       {on.google && (
         <a
           href={`/auth/oauth/google/start${carried}`}
           data-testid="with-google"
+          onClick={via('google')}
           className={look}
           style={{ background: '#fff', color: '#1f1f1f' }}
         >
@@ -674,6 +689,7 @@ export function ProviderButtons({ invite }: { invite?: string } = {}) {
         <a
           href={`/auth/oauth/apple/start${carried}`}
           data-testid="with-apple"
+          onClick={via('apple')}
           className={look}
           style={{ background: '#000', color: '#fff', boxShadow: 'inset 0 0 0 1px rgb(255 255 255 / 0.2)' }}
         >
@@ -685,6 +701,7 @@ export function ProviderButtons({ invite }: { invite?: string } = {}) {
         <a
           href={`/auth/oauth/github/start${carried}`}
           data-testid="with-github"
+          onClick={via('github')}
           className={look}
           style={{ background: '#24292f', color: '#fff', boxShadow: 'inset 0 0 0 1px rgb(255 255 255 / 0.2)' }}
         >

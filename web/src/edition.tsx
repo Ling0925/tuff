@@ -28,6 +28,8 @@ export const edition: WebEdition = {
   admin: null,
   settingsReads: () => [],
   vendor: null,
+  /* The Mac app speaks to usetuff.com alone. */
+  desktop: null,
   help: false,
   legal: false,
 }

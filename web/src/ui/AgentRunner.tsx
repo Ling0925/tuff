@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { RunnerPresence } from '@tracker/shared-schema'
 import { AGENTS as W } from '../words/agents.js'
 import { ago } from './taskDetail/runs.jsx'
+import { edition } from '../edition.jsx'
 
 /**
  * An agent reached by runner. The command that
@@ -100,12 +101,35 @@ export function RunnerStatus({ runner }: { runner: RunnerPresence | null | undef
   )
 }
 
-/** On the agent's page, for whoever manages it: the line, and the command with a place for the token. */
-export function RunnerSetup({ runner, token }: { runner: RunnerPresence | null | undefined; token?: string }) {
+/**
+ * On the agent's page, for whoever manages it: the line, whether it runs
+ * on this Mac when the page is the Mac app's,
+ * and the command with a place for the token.
+ */
+export function RunnerSetup({ runner, agentId }: { runner: RunnerPresence | null | undefined; agentId: string }) {
+  const Here = edition.desktop?.RunningHere
   return (
     <div data-runner-setup className="flex flex-col gap-4">
       <RunnerStatus runner={runner} />
-      <CopyLine label={token ? W.runnerCommand : W.runnerCommandLater} text={runnerCommand(token)} testId="runner-command" />
+      {Here && <Here agentId={agentId} />}
+      <CopyLine label={W.runnerCommandLater} text={runnerCommand()} testId="runner-command" />
+      <CopyLine label={W.runnerService} text={runnerCommand(undefined, true)} testId="runner-install" />
+    </div>
+  )
+}
+
+/**
+ * Wherever the page holds a runner agent's token — connected a moment ago,
+ * or a new token made: **Run on this Mac** in the Mac app, which hands the
+ * token to the app on that press and no other, and the commands that start
+ * it from a terminal, with the token in them.
+ */
+export function RunnerWithToken({ agentId, name, token }: { agentId: string; name: string; token: string }) {
+  const RunHere = edition.desktop?.RunHere
+  return (
+    <div className="flex flex-col gap-3">
+      {RunHere && <RunHere agentId={agentId} name={name} token={token} />}
+      <CopyLine label={W.runnerCommand} text={runnerCommand(token)} testId="runner-command" />
       <CopyLine label={W.runnerService} text={runnerCommand(token, true)} testId="runner-install" />
     </div>
   )

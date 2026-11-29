@@ -917,6 +917,26 @@ export const RealtimeEvent = z.object({
     .optional(),
 })
 
+/**
+ * `push` on `/ws/me`: what the worker would have pushed to this person,
+ * said to the Mac app, which has no push service.
+ * The same words a push carries: the title, a line, the
+ * address it opens, the tag several about one thing share, why it arrived,
+ * and the unread count for the icon. Never what anybody wrote. Its own
+ * shape rather than more of `RealtimeEvent`'s payload, which a client
+ * builds by hand in its tests.
+ */
+export const DesktopPush = z.object({
+  workspace_id: Uuid,
+  title: z.string(),
+  body: z.string(),
+  url: z.string(),
+  tag: z.string().nullable(),
+  reason: z.string().nullable(),
+  unread: z.number().int().nullable(),
+})
+export type DesktopPush = z.infer<typeof DesktopPush>
+
 /* ------------------------------------------------------------------------
  * The task read whole, the inbox, the search and the people,
  * the second step.
@@ -2264,12 +2284,12 @@ export const LinkPreview = z.object({
  * The devices notifications go to, and what this deployment can push to.
  * `key` is the VAPID public key a browser subscribes
  * with, null without one; `apns` is whether the Apple apps can be, `fcm`
- * the Android app. `kind` is a word rather than an enum to a client, so a
+ * the Android app; `desktop` is the Mac app, told on its socket. `kind` is a word rather than an enum to a client, so a
  * kind of device it has not heard of does not stop it reading the list.
  */
 export const PushDevice = z.object({
   id: Uuid,
-  kind: z.enum(['web', 'apns', 'fcm']).or(z.string()),
+  kind: z.enum(['web', 'apns', 'fcm', 'desktop']).or(z.string()),
   said: z.string().nullable(),
   created_at: z.string(),
   last_used_at: z.string().nullable(),
@@ -2290,7 +2310,7 @@ export const PushDevices = z.object({
  */
 export const PushTriedDevice = z.object({
   id: Uuid,
-  kind: z.enum(['web', 'apns', 'fcm']).or(z.string()),
+  kind: z.enum(['web', 'apns', 'fcm', 'desktop']).or(z.string()),
   said: z.string().nullable(),
   status: z.number().int(),
   reason: z.string().nullable(),

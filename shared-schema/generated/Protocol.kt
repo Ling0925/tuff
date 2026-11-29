@@ -147,6 +147,9 @@ data class Contract (
     @SerialName("DeletionPlan")
     val deletionPlan: DeletionPlan? = null,
 
+    @SerialName("DesktopPush")
+    val desktopPush: DesktopPush? = null,
+
     @SerialName("DirectMade")
     val directMade: DirectMade? = null,
 
@@ -1673,6 +1676,19 @@ data class Blocked (
 @Serializable
 data class Leaf (
     val name: String
+)
+
+@Serializable
+data class DesktopPush (
+    val body: String,
+    val reason: String? = null,
+    val tag: String? = null,
+    val title: String,
+    val unread: Long? = null,
+    val url: String,
+
+    @SerialName("workspace_id")
+    val workspaceID: String
 )
 
 @Serializable

@@ -5313,6 +5313,59 @@
         "kind"
       ]
     },
+    "DesktopPush": {
+      "title": "DesktopPush",
+      "type": "object",
+      "properties": {
+        "workspace_id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "title": {
+          "type": "string"
+        },
+        "body": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        },
+        "tag": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "unread": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "workspace_id",
+        "title",
+        "body",
+        "url",
+        "tag",
+        "reason",
+        "unread"
+      ]
+    },
     "LabelOnTask": {
       "title": "LabelOnTask",
       "type": "object",
@@ -8445,7 +8498,8 @@
               "enum": [
                 "web",
                 "apns",
-                "fcm"
+                "fcm",
+                "desktop"
               ]
             },
             {
@@ -8522,7 +8576,8 @@
               "enum": [
                 "web",
                 "apns",
-                "fcm"
+                "fcm",
+                "desktop"
               ]
             },
             {

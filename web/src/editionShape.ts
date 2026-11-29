@@ -99,6 +99,35 @@ export type WebEdition = {
    * without looking for the service's letters.
    */
   vendor: { support: string; mailDomain: string } | null
+  /**
+   * The Mac app, which speaks to usetuff.com
+   * alone. Its pieces of the page: each does nothing, and draws nothing,
+   * where the page is not inside the app. Null on your own server.
+   */
+  desktop: {
+    /** Whether this page is inside the Mac app. */
+    here(): boolean
+    /** Once the app is drawn: its doors wired — a notification pressed, the new-task key — and this Mac a device. Answers how to undo it. */
+    start(app: { open(path: string): void; newTask(): void }): () => void
+    /** The number on the Dock icon. */
+    badge(count: number): void
+    /** A provider's sign-in, done in the person's own browser; the session the app traded, or why not. */
+    signIn(provider: 'google' | 'apple' | 'github'): Promise<{ ok: true; session: unknown } | { ok: false; reason: string }>
+    /** The second factor for the sign-in the app is holding. */
+    signInCode(code: string): Promise<{ ok: true; session: unknown } | { ok: false; reason: string }>
+    /** Waiting for the browser given up. */
+    cancelSignIn(): void
+    /** The sign-in screen while the browser has it. */
+    Waiting: ComponentType<{ onCancel: () => void }>
+    /** `/signin?app_client=desktop` in a browser: the way back to the app, never a trade. */
+    BackToApp: ComponentType<{ handoff: string }>
+    /** Run on this Mac, beside a runner agent's token. */
+    RunHere: ComponentType<{ agentId: string; name: string; token: string }>
+    /** Running on this Mac, and the press that stops it. */
+    RunningHere: ComponentType<{ agentId: string }>
+    /** What the sign-in says only in the app. */
+    say: { busy: string; cancel: string }
+  } | null
   /** Whether help (`/help`) and the legal pages (`/terms`, `/privacy`) are here to link to. */
   help: boolean
   legal: boolean

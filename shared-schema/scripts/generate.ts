@@ -111,6 +111,8 @@ const RESPONSES: Record<string, z.ZodType> = {
   ConversationList: S.ConversationList,
   MessagePage: S.MessagePage,
   RealtimeEvent: S.RealtimeEvent,
+  // What the Mac app is told instead of a push.
+  DesktopPush: S.DesktopPush,
   // The second step: a task whole, the inbox, the search and the people.
   LabelOnTask: S.LabelOnTask,
   PullOnTask: S.PullOnTask,

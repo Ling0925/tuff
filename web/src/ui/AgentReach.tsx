@@ -225,7 +225,7 @@ export function ReachEditor({ agent, onChanged }: { agent: Row; onChanged: () =>
     <div className="flex flex-col gap-4" data-agent-reach-editor>
       <ReachPicker value={draft} onChange={pick} />
       {/* Reached by runner: whether it is there, and the command that starts it. */}
-      {draft === 'runner' && now === 'runner' && <RunnerSetup runner={agent.runner} />}
+      {draft === 'runner' && now === 'runner' && <RunnerSetup runner={agent.runner} agentId={agent.actor_id} />}
       {hooked(draft) && (
         <Field title={draft === 'routine' ? K.routineUrl : W.webhook} hint={draft === 'routine' ? K.routineUrlHint : W.webhookHint}>
           <input

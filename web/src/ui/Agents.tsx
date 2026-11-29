@@ -33,7 +33,7 @@ import { AgentWeek } from './AgentWeek.jsx'
 import { ROUTINE_URL, keyFits } from './WebhookKey.jsx'
 import { ReachEditor, ReachPicker, ReachShown, reachName, reachOfRow, type Reach } from './AgentReach.jsx'
 import { WEBHOOK_KEY as K } from '../words/webhookKey.js'
-import { CopyLine, runnerCommand } from './AgentRunner.jsx'
+import { RunnerWithToken } from './AgentRunner.jsx'
 import { AgentRuns } from './taskDetail/agentRuns.jsx'
 import type { RunnerPresence } from '@tracker/shared-schema'
 
@@ -929,7 +929,7 @@ export function useConnect({ projects, onClose, onMade }: ConnectProps): Framed 
   const [find, setFind] = useState('')
   const [busy, setBusy] = useState(false)
   const [said, setSaid] = useState<string | null>(null)
-  const [made, setMade] = useState<{ token: string; secret?: string; routine?: boolean; runner?: boolean } | null>(null)
+  const [made, setMade] = useState<{ agent_id: string; token: string; secret?: string; routine?: boolean; runner?: boolean } | null>(null)
   /* A robot to start from, dealt at random so two agents connected one
      after the other are not twins; its initials are one press away. */
   const [face, setFace] = useState<AgentFace | null>(() => OFFERED[Math.floor(Math.random() * OFFERED.length)] ?? null)
@@ -1007,8 +1007,7 @@ export function useConnect({ projects, onClose, onMade }: ConnectProps): Framed 
           {/* Through MCP: what to give the agent they run, with its token. */}
           {!made.secret && !made.routine && !made.runner && <McpSteps token={made.token} />}
           {/* By a runner: the command that starts it, with its token. */}
-          {made.runner && <CopyLine label={W.runnerCommand} text={runnerCommand(made.token)} testId="runner-command" />}
-          {made.runner && <CopyLine label={W.runnerService} text={runnerCommand(made.token, true)} testId="runner-install" />}
+          {made.runner && <RunnerWithToken agentId={made.agent_id} name={name.trim()} token={made.token} />}
         </div>
       ),
     }
@@ -1357,6 +1356,8 @@ function NewToken({ agent, onClose }: { agent: Agent; onClose: () => void }) {
             {token}
           </code>
           {agent.reach === 'mcp' && <McpSteps token={token} />}
+          {/* A runner's new token: the commands with it, and on a Mac in the app, the press that runs it there. */}
+          {agent.reach === 'runner' && <RunnerWithToken agentId={agent.actor_id} name={agent.name} token={token} />}
         </div>
       ) : (
         <p className="px-4 pt-2 pb-4 text-base leading-5" style={{ color: said ? 'var(--danger)' : 'var(--ink-2)' }}>
