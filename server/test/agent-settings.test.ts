@@ -293,6 +293,11 @@ test('the hello says the models each CLI offers: kept with it, read by everybody
     ['an id past 100', [{ id: 'm'.repeat(101), name: 'Long' }]],
     ['a name past 60', [{ id: 'opus', name: 'x'.repeat(61) }]],
     ['an empty name', [{ id: 'opus', name: '  ' }]],
+    ['a name with a control character', [{ id: 'opus', name: 'Op\u0007us' }]],
+    ['a name with a line in it', [{ id: 'opus', name: 'Opus\nSonnet' }]],
+    ['a name with a bidi override', [{ id: 'opus', name: '‮SUPO' }]],
+    ['a name with a zero-width mark', [{ id: 'opus', name: 'Op​us' }]],
+    ['a name with a soft hyphen', [{ id: 'opus', name: 'Op­us' }]],
     ['a key besides', [{ id: 'opus', name: 'Opus', args: ['--dangerously-skip-permissions'] }]],
     ['not a list', { opus: 'Opus' }],
   ] as const) {
@@ -305,6 +310,11 @@ test('the hello says the models each CLI offers: kept with it, read by everybody
   const forty = Array.from({ length: 40 }, (_, i) => ({ id: `m${i}`, name: `M ${i}` }))
   assert.equal((await send('POST', '/api/runner/hello', agent.token, withModels({ claude: forty }))).status, 200)
   assert.equal(models(await read(yuriT, agent.id), 'claude')!.length, 40)
+
+  // A name in any script, with a dash and a sign, is a name.
+  const worded = [{ id: 'gemini-3', name: 'Gémini 3 — Flash ✨' }]
+  assert.equal((await send('POST', '/api/runner/hello', agent.token, withModels({ claude: worded }))).status, 200)
+  assert.deepEqual(models(await read(yuriT, agent.id), 'claude'), worded)
 
   // An older runner says none, and its hello is taken as before.
   assert.equal((await send('POST', '/api/runner/hello', agent.token, HELLO)).status, 200)

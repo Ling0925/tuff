@@ -15,6 +15,23 @@ import {
 } from '../src/models.js'
 import { fakeTuff, records, runnerFor, stub, tmp, until } from './helpers.js'
 
+test('a model’s name loses its control and format characters, which the server refuses', () => {
+  assert.deepEqual(
+    cleanModels([
+      { id: 'a', name: '‮SUPO‬' },
+      { id: 'b', name: 'Op­us​ 4' },
+      { id: 'c', name: 'One\u0007\tTwo' },
+      { id: 'd', name: '⁦⁩' },
+    ]),
+    [
+      { id: 'a', name: 'SUPO' },
+      { id: 'b', name: 'Opus 4' },
+      { id: 'c', name: 'One Two' },
+      { id: 'd', name: 'd' },
+    ],
+  )
+})
+
 test('Claude Code’s models are its three aliases, which always mean the latest', () => {
   assert.deepEqual(CLAUDE_MODELS, [
     { id: 'opus', name: 'Opus' },

@@ -2,7 +2,7 @@ import { useEffect, useSyncExternalStore } from 'react'
 import type { OpenRun } from '@tracker/shared-schema'
 import { api } from './api.js'
 import { recall, remember } from './memory.js'
-import { onRunHeard, readRun } from './runs.js'
+import { onRunHeard, readRunAlone } from './runs.js'
 
 /**
  * The runs under way on a project's tasks.
@@ -87,7 +87,7 @@ function byTask(runs: OpenRun[]): Map<string, OpenRun> {
 
 /* How one that left the list ended: a quiet line if it failed or was stopped. */
 async function settle(r: OpenRun, of: string): Promise<void> {
-  const read = await readRun(r.run_id).catch(() => null)
+  const read = await readRunAlone(r.run_id).catch(() => null)
   if (project !== of || !read || (read.run.state !== 'failed' && read.run.state !== 'stopped')) return
   /* Only one that ended just now: a screen opened on what it showed
      yesterday does not announce yesterday's failure. */
