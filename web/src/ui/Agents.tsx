@@ -36,6 +36,17 @@ import { WEBHOOK_KEY as K } from '../words/webhookKey.js'
 import { RunnerWithToken, runnerAgainMs } from './AgentRunner.jsx'
 import { AgentRuns } from './taskDetail/agentRuns.jsx'
 import type { RunnerPresence } from '@tracker/shared-schema'
+import {
+  AgentTabs,
+  Capabilities,
+  ChosenPeople,
+  Description,
+  Runtime,
+  chosenNames,
+  tabShown,
+  tabsOf,
+  type AgentTab,
+} from './AgentSettings.jsx'
 
 type Agent_ = {
   actor_id: string
@@ -75,6 +86,15 @@ type Agent_ = {
   stopped?: boolean
   /** Reached by runner: what its last hello said. */
   runner?: RunnerPresence | null
+  /** Present when it takes work from chosen people: who. */
+  chosen_people?: { actor_id: string; name: string }[]
+  /** What it is for. */
+  description?: string | null
+  /** How it runs, for a runner agent: the CLI, the model, thinking, how many at once. */
+  cli?: string
+  model?: string | null
+  thinking?: string | null
+  concurrency?: number
 }
 export type Agent = Agent_
 type Listed = { agents: Agent[] }
@@ -185,15 +205,51 @@ export function McpSteps({ token }: { token?: string }) {
   )
 }
 
-/** Whom an agent takes work from. */
-type WorkFrom = 'connector' | 'project'
-const FROMS: readonly WorkFrom[] = ['connector', 'project']
+/** Whom an agent takes work from, with
+    Chosen people. */
+type WorkFrom = 'connector' | 'project' | 'people'
+const FROMS: readonly WorkFrom[] = ['connector', 'people', 'project']
 
-/** One of the two, as the reach picker draws one of its three: a glyph,
-    a name, one line. Said with the connector's name to anybody else. */
-function FromFace({ from, on, connector }: { from: WorkFrom; on: boolean; connector: string | null }) {
-  const name = from === 'project' ? W.givesProject : connector ? W.givesOnly(connector) : W.givesMe
-  const line = from === 'project' ? W.givesProjectLine : connector ? W.givesOnlyLine(connector) : W.givesMeLine
+/** Which of the three it is: the server says Chosen people as Only me, with its people beside it. */
+const fromOf = (a: Agent): WorkFrom => (a.chosen_people ? 'people' : (a.takes_work_from ?? 'project'))
+
+const FROM_ICON = { connector: 'lock', people: 'person', project: 'people' } as const
+
+/** One of the three, as the reach picker draws one of its three: a glyph,
+    a name, one line. Said with the connector's name to anybody else, and
+    Chosen people with who: *Yuri, Sam and Ana*. */
+function FromFace({
+  from,
+  on,
+  connector,
+  chosen,
+}: {
+  from: WorkFrom
+  on: boolean
+  connector: string | null
+  /** Chosen people's line, once somebody is picked: who, its connector first. */
+  chosen?: string | null
+}) {
+  const name =
+    from === 'project'
+      ? W.givesProject
+      : from === 'people'
+        ? connector && chosen
+          ? chosen
+          : W.givesChosen
+        : connector
+          ? W.givesOnly(connector)
+          : W.givesMe
+  const line =
+    from === 'project'
+      ? W.givesProjectLine
+      : from === 'people'
+        ? connector
+          ? W.givesChosenOfLine
+          : (chosen ?? W.givesChosenLine)
+        : connector
+          ? W.givesOnlyLine(connector)
+          : W.givesMeLine
   return (
     <span className="flex min-w-px flex-col gap-1">
       <span className="flex min-w-px items-center gap-2">
@@ -202,31 +258,52 @@ function FromFace({ from, on, connector }: { from: WorkFrom; on: boolean; connec
           className="flex size-5 shrink-0 items-center justify-center transition-colors duration-150 ease-[var(--ease-out)]"
           style={{ color: on ? 'var(--accent)' : 'var(--ink-2)' }}
         >
-          <Icon name={from === 'project' ? 'people' : 'lock'} size={16} />
+          <Icon name={FROM_ICON[from]} size={16} />
         </span>
         <span className="truncate text-base leading-5 font-medium text-ink">{name}</span>
       </span>
-      <span className="truncate text-sm leading-5 text-ink-3">{line}</span>
+      <span data-agent-work-from-line className="truncate text-sm leading-5 text-ink-3">
+        {line}
+      </span>
     </span>
   )
 }
 
 /**
- * Who can give it work, for whoever manages it: Only me or Everyone on its
- * projects, side by side in the reach picker's shape — one height, so the
- * choice moves nothing. Moved on the press, put back if the server says no.
+ * Who can give it work, for whoever manages it: Only me, Chosen people or
+ * Everyone on its projects, side by side in the reach picker's shape — one
+ * height, so the choice moves nothing. Only me and Everyone are saved on
+ * the press and put back if the server says no. Chosen people opens its
+ * picker under the three and saves nothing until somebody is ticked: with
+ * nobody but its connector it is Only me.
  */
 function WorkFromPicker({ agent, onChanged }: { agent: Agent; onChanged: () => Promise<void> }) {
-  const said = agent.takes_work_from ?? 'project'
+  const said = fromOf(agent)
   const [from, setFrom] = useState<WorkFrom>(said)
-  useEffect(() => setFrom(said), [said])
+  /* Open on Chosen people by a press, it stays open while the list is
+     emptied, which the server keeps as Only me. */
+  const [picking, setPicking] = useState(false)
+  useEffect(() => {
+    if (!picking) setFrom(said)
+  }, [said, picking])
+  const saidIds = (agent.chosen_people ?? []).map((p) => p.actor_id).join(',')
+  const [ids, setIds] = useState<string[]>(() => (saidIds ? saidIds.split(',') : []))
+  useEffect(() => setIds(saidIds ? saidIds.split(',') : []), [saidIds])
   const [failed, setFailed] = useState(false)
+  const [peopleFailed, setPeopleFailed] = useState(false)
   const refs = useRef<(HTMLButtonElement | null)[]>([])
   async function choose(to: WorkFrom) {
     if (to === from) return
-    const was = from
-    setFrom(to)
     setFailed(false)
+    if (to === 'people') {
+      /* Nothing saved yet: a list of nobody is Only me. */
+      setPicking(true)
+      setFrom('people')
+      return
+    }
+    const was = from
+    setPicking(false)
+    setFrom(to)
     try {
       await api(`/agents/${agent.actor_id}`, { method: 'PATCH', body: JSON.stringify({ takes_work_from: to }) })
     } catch {
@@ -235,9 +312,37 @@ function WorkFromPicker({ agent, onChanged }: { agent: Agent; onChanged: () => P
     }
     await onChanged()
   }
+  /* Names of the people ticked here, until the list says them. */
+  const names = useRef(new Map<string, string>())
+  async function pick(next: string[], named: readonly { actor_id: string; name: string }[]) {
+    for (const p of named) names.current.set(p.actor_id, p.name)
+    const was = ids
+    setIds(next)
+    setPeopleFailed(false)
+    setPicking(true)
+    try {
+      await api(`/agents/${agent.actor_id}`, {
+        method: 'PATCH',
+        body: JSON.stringify(next.length ? { takes_work_from: 'people', people: next } : { people: [] }),
+      })
+    } catch {
+      setIds(was)
+      setPeopleFailed(true)
+    }
+    await onChanged()
+  }
+  for (const p of agent.chosen_people ?? []) names.current.set(p.actor_id, p.name)
+  const summary = ids.length
+    ? W.chosenSummary(
+        chosenNames(
+          agent,
+          ids.map((id) => ({ actor_id: id, name: names.current.get(id) ?? '' })),
+        ),
+      )
+    : null
   return (
     <div className="flex flex-col gap-3">
-      <div role="radiogroup" aria-label={W.givesHead} data-agent-work-from-picker className="grid grid-cols-2 gap-2 max-sm:grid-cols-1">
+      <div role="radiogroup" aria-label={W.givesHead} data-agent-work-from-picker className="grid grid-cols-3 gap-2 max-sm:grid-cols-1">
         {FROMS.map((f, i) => {
           const on = from === f
           return (
@@ -263,11 +368,12 @@ function WorkFromPicker({ agent, onChanged }: { agent: Agent; onChanged: () => P
               className="flex min-w-px flex-col rounded-[var(--r-card)] bg-sunken px-3 py-3 text-left transition-[box-shadow,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.98] mouse:hover:bg-[var(--hover)]"
               style={{ boxShadow: on ? 'inset 0 0 0 2px var(--accent)' : 'none' }}
             >
-              <FromFace from={f} on={on} connector={null} />
+              <FromFace from={f} on={on} connector={null} chosen={f === 'people' ? summary : null} />
             </button>
           )
         })}
       </div>
+      {from === 'people' && <ChosenPeople agent={agent} ids={ids} onPick={(next, named) => void pick(next, named)} failed={peopleFailed} />}
       {failed ? (
         <p role="alert" className="text-sm leading-5 text-danger">
           {W.couldntChangeGives}
@@ -302,6 +408,8 @@ export function AgentPage({
   onOpen,
   onOpenIn,
   onMessage,
+  tab,
+  onTab,
 }: {
   agent: Agent
   /** The reader's projects: where they could take it off one. */
@@ -320,7 +428,13 @@ export function AgentPage({
   onOpenIn?: (projectId: string, tool: string, objectId: string) => void
   /** The conversation with it — beside this page where there is room, */
   onMessage?: (actorId: string) => void
+  /** The tab its address asks for — `?tab=`; Overview when absent or not this reader's. */
+  tab?: string | undefined
+  /** A tab pressed: a new address, pushed. */
+  onTab: (tab: AgentTab) => void
 }) {
+  const tabs = tabsOf(agent)
+  const shown = tabShown(tab, tabs)
   const [leaving, setLeaving] = useState(false)
   const [rekeying, setRekeying] = useState(false)
   /* Its name as it is being typed, for whoever manages it; the list's
@@ -668,195 +782,229 @@ export function AgentPage({
         )}
       </div>
 
-      {/* Its numbers, the person's block. No
-          hours: an agent logs no time. */}
-      {work && <Stats open={work.open} weeks={work.weeks} days={work.days} />}
+      {/* Its page in tabs, each at its own address.
+          Every tab stays drawn under the others, hidden, so going back to one
+          shows what it showed, with nothing to read again. */}
+      <AgentTabs tabs={tabs} value={shown} onPick={onTab} />
 
-      {/* What it did this week, and what that cost.
-          Drawn only for whoever may read it; the server says who. */}
-      <AgentWeek
-        agentId={agent.actor_id}
-        onOpenTask={onOpen}
-        onOpenLine={(projectId, tool, objectId) => (tool === 'tasks' ? onOpen(projectId, objectId) : onOpenIn?.(projectId, tool, objectId))}
-      />
+      <div data-agent-panel="overview" hidden={shown !== 'overview'}>
+        <Description agent={agent} onChanged={onChanged} />
 
-      {/* How it is reached, on a ground of its own, with the picker the
-          window that connected it drew — changed here by whoever manages
-          it, shown to anybody else. */}
-      <div className="mt-5">
-        <GroupLabel>{W.reachedHead}</GroupLabel>
-        <div className="mt-2 px-4 py-4 bg-panel" data-agent-reach-card style={{ borderRadius: 'var(--r-card)' }}>
-          {agent.can_manage && agent.webhook_stopped && (
-            <p data-agent-reach-stopped className="mb-4 text-sm leading-5 text-ink-2">
-              {W.reachStopped}
-            </p>
-          )}
-          {agent.can_manage ? (
-            <ReachEditor agent={agent} onChanged={onChanged} onNewToken={() => setRekeying(true)} />
-          ) : (
-            <ReachShown r={reachOfRow(agent)} runner={agent.runner} />
-          )}
-        </div>
+        {/* Its numbers, the person's block. No
+            hours: an agent logs no time. */}
+        {work && <Stats open={work.open} weeks={work.weeks} days={work.days} />}
+
+        {/* What it did this week, and what that cost.
+            Drawn only for whoever may read it; the server says who. */}
+        <AgentWeek
+          agentId={agent.actor_id}
+          onOpenTask={onOpen}
+          onOpenLine={(projectId, tool, objectId) =>
+            tool === 'tasks' ? onOpen(projectId, objectId) : onOpenIn?.(projectId, tool, objectId)
+          }
+        />
+
+        {work && <TheirWork open={work.open} onOpen={onOpen} />}
+
+        {/* Its runs across what the reader can see, for whoever may read its
+            work. Only an agent that has had one. */}
+        <AgentRuns agentId={agent.actor_id} onOpen={onOpen} />
       </div>
 
-      {/* Who can give it work. Chosen by
-          whoever manages it; anybody else sees the one chosen, with its
-          connector's name. */}
-      <div className="mt-5">
-        <GroupLabel>{W.givesHead}</GroupLabel>
-        <div className="mt-2 px-4 py-4 bg-panel" data-agent-work-from-card style={{ borderRadius: 'var(--r-card)' }}>
-          {agent.can_manage ? (
-            <WorkFromPicker agent={agent} onChanged={onChanged} />
+      <div data-agent-panel="settings" hidden={shown !== 'settings'}>
+        {/* Who can give it work. Chosen by
+            whoever manages it; anybody else sees the one chosen, with its
+            connector's name. */}
+        <div className="mt-5">
+          <GroupLabel>{W.givesHead}</GroupLabel>
+          <div className="mt-2 px-4 py-4 bg-panel" data-agent-work-from-card style={{ borderRadius: 'var(--r-card)' }}>
+            {agent.can_manage ? (
+              <WorkFromPicker agent={agent} onChanged={onChanged} />
+            ) : (
+              <div className="flex" data-agent-work-from-shown={fromOf(agent)}>
+                <FromFace
+                  from={fromOf(agent)}
+                  on={false}
+                  connector={agent.created_by_name}
+                  chosen={W.chosenSummary(chosenNames(agent, agent.chosen_people ?? []))}
+                />
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="mt-5">
+          <GroupLabel>{W.projects}</GroupLabel>
+          {where.length === 0 ? (
+            <p className="mt-2 px-3 text-sm text-ink-3">{W.noProjects}</p>
           ) : (
-            <div className="flex" data-agent-work-from-shown={agent.takes_work_from ?? 'project'}>
-              <FromFace from={agent.takes_work_from ?? 'project'} on={false} connector={agent.created_by_name} />
+            /* A card each, as a person's: its mark, its name, and what of it
+               is on the agent — and a cross to take it off, where the reader
+               staffs that project. */
+            <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3" data-agent-projects>
+              {where.map((p) => {
+                const theirs = work?.open.filter((t) => t.project_id === p.id) ?? []
+                const late = theirs.filter((t) => t.overdue).length
+                return (
+                  <div
+                    key={p.id}
+                    data-agent-project-card={p.id}
+                    className="group flex min-w-px items-center transition-colors mouse:hover:bg-[var(--hover)]"
+                    style={{ background: 'var(--panel)', borderRadius: 'var(--r-card)' }}
+                  >
+                    <button onClick={() => onProject(p.id)} className="flex min-w-px flex-1 items-center gap-3 py-3 pr-2 pl-4 text-left">
+                      <ProjectMark {...markOf(p)} size={32} />
+                      <span className="flex min-w-px flex-1 flex-col gap-1">
+                        <span className="truncate text-base font-medium text-ink">{p.name}</span>
+                        <span className="truncate text-sm text-ink-3">
+                          {theirs.length ? APP.nOpen(theirs.length) : APP.nothingOpen}
+                          {late > 0 && <span className="text-due">{APP.nOverdue(late)}</span>}
+                        </span>
+                      </span>
+                    </button>
+                    {/* Taking somebody off is running the project, and the
+                        server says where: `project.member.remove` on its can. */}
+                    {Boolean(p.can?.includes('project.member.remove')) && (
+                      /* Behind the pointer where there is one; a finger has
+                         no hover, so there it stays. */
+                      <button
+                        data-testid="agent-remove-project"
+                        aria-label={W.removeFrom(p.name)}
+                        title={W.removeFrom(p.name)}
+                        onClick={() => void remove(p.id)}
+                        className="mr-2 flex size-8 shrink-0 items-center justify-center rounded-full transition-[opacity,transform] duration-150 ease-[var(--ease-out)] group-focus-within:opacity-100 active:scale-[0.97] mouse:opacity-0 mouse:on-group-hover:opacity-100 mouse:hover:bg-[var(--hover)] text-ink-3"
+                      >
+                        <Icon name="close" size={14} />
+                      </button>
+                    )}
+                  </div>
+                )
+              })}
             </div>
           )}
-        </div>
-      </div>
-
-      <div className="mt-5">
-        <GroupLabel>{W.projects}</GroupLabel>
-        {where.length === 0 ? (
-          <p className="mt-2 px-3 text-sm text-ink-3">{W.noProjects}</p>
-        ) : (
-          /* A card each, as a person's: its mark, its name, and what of it
-             is on the agent — and a cross to take it off, where the reader
-             staffs that project. */
-          <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3" data-agent-projects>
-            {where.map((p) => {
-              const theirs = work?.open.filter((t) => t.project_id === p.id) ?? []
-              const late = theirs.filter((t) => t.overdue).length
-              return (
-                <div
-                  key={p.id}
-                  data-agent-project-card={p.id}
-                  className="group flex min-w-px items-center transition-colors mouse:hover:bg-[var(--hover)]"
-                  style={{ background: 'var(--panel)', borderRadius: 'var(--r-card)' }}
-                >
-                  <button onClick={() => onProject(p.id)} className="flex min-w-px flex-1 items-center gap-3 py-3 pr-2 pl-4 text-left">
-                    <ProjectMark {...markOf(p)} size={32} />
-                    <span className="flex min-w-px flex-1 flex-col gap-1">
-                      <span className="truncate text-base font-medium text-ink">{p.name}</span>
-                      <span className="truncate text-sm text-ink-3">
-                        {theirs.length ? APP.nOpen(theirs.length) : APP.nothingOpen}
-                        {late > 0 && <span className="text-due">{APP.nOverdue(late)}</span>}
-                      </span>
-                    </span>
-                  </button>
-                  {/* Taking somebody off is running the project, and the
-                      server says where: `project.member.remove` on its can. */}
-                  {Boolean(p.can?.includes('project.member.remove')) && (
-                    /* Behind the pointer where there is one; a finger has
-                       no hover, so there it stays. */
-                    <button
-                      data-testid="agent-remove-project"
-                      aria-label={W.removeFrom(p.name)}
-                      title={W.removeFrom(p.name)}
-                      onClick={() => void remove(p.id)}
-                      className="mr-2 flex size-8 shrink-0 items-center justify-center rounded-full transition-[opacity,transform] duration-150 ease-[var(--ease-out)] group-focus-within:opacity-100 active:scale-[0.97] mouse:opacity-0 mouse:on-group-hover:opacity-100 mouse:hover:bg-[var(--hover)] text-ink-3"
-                    >
-                      <Icon name="close" size={14} />
-                    </button>
-                  )}
-                </div>
-              )
-            })}
-          </div>
-        )}
-        {offered.length > 0 && (
-          /* The projects it would be taken on, and nothing it would be
-             refused: no rights to choose, so a press on one is the add. */
-          <div className="mt-2 flex">
-            <Popover
-              shape="bare"
-              width={280}
-              testId="agent-add-project"
-              said={W.addToProject}
-              label={
-                <span
-                  className="flex h-9 items-center gap-2 rounded-[var(--r-row)] px-2 text-base transition-colors mouse:hover:bg-[var(--hover)] text-accent"
-                  style={{ letterSpacing: 'var(--track-body)' }}
-                >
-                  <Icon name="plusThin" size={14} />
-                  {W.addToProject}
-                </span>
-              }
-            >
-              {(close) => (
-                <div className="flex max-h-[320px] flex-col overflow-y-auto py-1" data-menu data-agent-offered>
-                  {offered.map((p) => (
-                    <button
-                      key={p.id}
-                      data-row
-                      data-agent-offer={p.id}
-                      onClick={() => {
-                        close()
-                        void add(p.id)
-                      }}
-                      className="flex w-full shrink-0 items-center gap-3 px-3 text-left text-base text-ink"
-                      style={{ height: 'var(--row-h)' }}
-                    >
-                      <ProjectMark {...markOf(p)} size={20} />
-                      <span className="min-w-px flex-1 truncate">{p.name}</span>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </Popover>
-          </div>
-        )}
-        {said && (
-          <p role="alert" className="mt-2 px-3 text-sm text-danger">
-            {said}
-          </p>
-        )}
-      </div>
-
-      {/* What Tuff's connector signed in as it, for whoever may take it
-          away — its connector, and the owner: seen, and ended one by one. */}
-      {agent.can_disconnect && (connections.length > 0 || endSaid) && (
-        <div className="mt-5" data-agent-connections>
-          <GroupLabel>{W.signedInHead}</GroupLabel>
-          <div className="mt-2 flex flex-col bg-panel" style={{ borderRadius: 'var(--r-card)' }}>
-            {connections.map((o) => (
-              <div key={o.id} data-agent-connection={o.id} className="flex items-center gap-3 py-3 pr-2 pl-4">
-                <span className="flex min-w-px flex-1 flex-col gap-1">
-                  <span className="truncate text-base font-medium text-ink">{o.client}</span>
-                  <span className="truncate text-sm text-ink-3">{W.signedInBy(o.linked_by_name, since(o.created_at))}</span>
-                </span>
-                <button
-                  data-testid="agent-end-connection"
-                  aria-label={W.endConnectionOf(o.client)}
-                  onClick={() => void endConnection(o.id)}
-                  className="shrink-0 rounded-full px-4 text-sm font-medium bg-hover text-ink"
-                  style={{ height: 'var(--control-h)' }}
-                >
-                  {W.endConnection}
-                </button>
-              </div>
-            ))}
-          </div>
-          {endSaid && (
+          {offered.length > 0 && (
+            /* The projects it would be taken on, and nothing it would be
+               refused: no rights to choose, so a press on one is the add. */
+            <div className="mt-2 flex">
+              <Popover
+                shape="bare"
+                width={280}
+                testId="agent-add-project"
+                said={W.addToProject}
+                label={
+                  <span
+                    className="flex h-9 items-center gap-2 rounded-[var(--r-row)] px-2 text-base transition-colors mouse:hover:bg-[var(--hover)] text-accent"
+                    style={{ letterSpacing: 'var(--track-body)' }}
+                  >
+                    <Icon name="plusThin" size={14} />
+                    {W.addToProject}
+                  </span>
+                }
+              >
+                {(close) => (
+                  <div className="flex max-h-[320px] flex-col overflow-y-auto py-1" data-menu data-agent-offered>
+                    {offered.map((p) => (
+                      <button
+                        key={p.id}
+                        data-row
+                        data-agent-offer={p.id}
+                        onClick={() => {
+                          close()
+                          void add(p.id)
+                        }}
+                        className="flex w-full shrink-0 items-center gap-3 px-3 text-left text-base text-ink"
+                        style={{ height: 'var(--row-h)' }}
+                      >
+                        <ProjectMark {...markOf(p)} size={20} />
+                        <span className="min-w-px flex-1 truncate">{p.name}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </Popover>
+            </div>
+          )}
+          {said && (
             <p role="alert" className="mt-2 px-3 text-sm text-danger">
-              {endSaid}
+              {said}
             </p>
           )}
         </div>
-      )}
 
-      {work && <TheirWork open={work.open} onOpen={onOpen} />}
-
-      {/* Its runs across what the reader can see, for whoever may read its
-          work. Only an agent that has had one. */}
-      <AgentRuns agentId={agent.actor_id} onOpen={onOpen} />
-
-      {agent.reach === 'mcp' && agent.can_disconnect && (
-        <div className="mt-5 flex flex-col">
-          <GroupLabel>{W.setUp}</GroupLabel>
-          <div className="mt-2 px-4 py-4 bg-panel" data-agent-setup style={{ borderRadius: 'var(--r-card)' }}>
-            <McpSteps />
+        {/* How it is reached, on a ground of its own, with the picker the
+            window that connected it drew — changed here by whoever manages
+            it, shown to anybody else. */}
+        <div className="mt-5">
+          <GroupLabel>{W.reachedHead}</GroupLabel>
+          <div className="mt-2 px-4 py-4 bg-panel" data-agent-reach-card style={{ borderRadius: 'var(--r-card)' }}>
+            {agent.can_manage && agent.webhook_stopped && (
+              <p data-agent-reach-stopped className="mb-4 text-sm leading-5 text-ink-2">
+                {W.reachStopped}
+              </p>
+            )}
+            {agent.can_manage ? (
+              <ReachEditor agent={agent} onChanged={onChanged} onNewToken={() => setRekeying(true)} />
+            ) : (
+              <ReachShown r={reachOfRow(agent)} runner={agent.runner} />
+            )}
           </div>
+        </div>
+
+        {/* What Tuff's connector signed in as it, for whoever may take it
+            away — its connector, and the owner: seen, and ended one by one. */}
+        {agent.can_disconnect && (connections.length > 0 || endSaid) && (
+          <div className="mt-5" data-agent-connections>
+            <GroupLabel>{W.signedInHead}</GroupLabel>
+            <div className="mt-2 flex flex-col bg-panel" style={{ borderRadius: 'var(--r-card)' }}>
+              {connections.map((o) => (
+                <div key={o.id} data-agent-connection={o.id} className="flex items-center gap-3 py-3 pr-2 pl-4">
+                  <span className="flex min-w-px flex-1 flex-col gap-1">
+                    <span className="truncate text-base font-medium text-ink">{o.client}</span>
+                    <span className="truncate text-sm text-ink-3">{W.signedInBy(o.linked_by_name, since(o.created_at))}</span>
+                  </span>
+                  <button
+                    data-testid="agent-end-connection"
+                    aria-label={W.endConnectionOf(o.client)}
+                    onClick={() => void endConnection(o.id)}
+                    className="shrink-0 rounded-full px-4 text-sm font-medium bg-hover text-ink"
+                    style={{ height: 'var(--control-h)' }}
+                  >
+                    {W.endConnection}
+                  </button>
+                </div>
+              ))}
+            </div>
+            {endSaid && (
+              <p role="alert" className="mt-2 px-3 text-sm text-danger">
+                {endSaid}
+              </p>
+            )}
+          </div>
+        )}
+
+        {agent.reach === 'mcp' && agent.can_disconnect && (
+          <div className="mt-5 flex flex-col">
+            <GroupLabel>{W.setUp}</GroupLabel>
+            <div className="mt-2 px-4 py-4 bg-panel" data-agent-setup style={{ borderRadius: 'var(--r-card)' }}>
+              <McpSteps />
+            </div>
+          </div>
+        )}
+
+        {/* How it runs, for an agent reached by a runner. */}
+        {agent.reach === 'runner' && (
+          <div className="mt-5" data-agent-runtime-card>
+            <GroupLabel>{W.runtimeHead}</GroupLabel>
+            <div className="mt-2">
+              <Runtime agent={agent} onChanged={onChanged} />
+            </div>
+          </div>
+        )}
+      </div>
+
+      {tabs.includes('capabilities') && (
+        <div data-agent-panel="capabilities" hidden={shown !== 'capabilities'}>
+          <Capabilities agent={agent} />
         </div>
       )}
 

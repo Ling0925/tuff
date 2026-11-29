@@ -444,6 +444,25 @@ test('an agent takes work from whom its connector says, the owner not exempt', (
   assert.equal(can('agent.give', base('owner', { ...fromConnector, itsConnectorsOwn: true, onAHost: true })), true)
 })
 
+test('an agent that takes work from chosen people takes it from its connector and whoever is picked', () => {
+  const chosen = { takesWorkFrom: 'people' as const }
+  for (const role of Role.options) {
+    assert.equal(can('agent.give', base(role, chosen)), false, `${role}, not picked`)
+    assert.equal(can('agent.give', base(role, { ...chosen, rights: ['manage'], plan: 'unlimited' })), false)
+    assert.equal(can('agent.give', base(role, { ...chosen, itsConnectorsOwn: true })), true)
+    assert.equal(can('agent.give', base(role, { ...chosen, onItsList: true })), true)
+    assert.equal(can('agent.give', base(role, { ...chosen, onItsList: true, viaMcp: true, plan: 'team' })), true)
+    // An agent picked counts only while it takes work from its connector alone, and that connector is picked.
+    assert.equal(can('agent.give', base(role, { ...chosen, onItsList: true, agent: true, viaMcp: true })), false)
+    assert.equal(
+      can('agent.give', base(role, { ...chosen, onItsList: true, itsConnectorOnItsList: true, agent: true, viaMcp: true })),
+      true,
+    )
+    // Its connector picked says nothing for an agent that is not.
+    assert.equal(can('agent.give', base(role, { ...chosen, itsConnectorOnItsList: true, agent: true, viaMcp: true })), false)
+  }
+})
+
 test('an agent’s week is read where the Members screen is open, or by whoever connected it', () => {
   const closed = { ...DEFAULT_SETTINGS, who_sees_members: 'owner' as const }
   assert.equal(can('agent.work.read', base('owner')), true)

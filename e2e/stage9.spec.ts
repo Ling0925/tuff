@@ -13647,7 +13647,8 @@ test('an agent is connected from the plus in Members, opened beside the list, of
   /* Its name is a field for whoever manages it. */
   await expect(open.getByTestId('agent-name')).toHaveValue(name, { timeout: 15_000 })
   await expect(open.locator('[data-agent-projects]')).toContainText('Website')
-  await expect(page).toHaveURL(/\/members\/[0-9a-f-]{36}$/)
+  /* On its Settings, where how it is reached is. */
+  await expect(page).toHaveURL(/\/members\/[0-9a-f-]{36}\?tab=settings$/)
   await expect(row).toHaveAttribute('data-selected', /.*/)
   // In the agents' group, not among the people.
   await expect(page.locator('[data-person]').filter({ hasText: name })).toHaveCount(0)
@@ -13745,8 +13746,11 @@ test('an agent’s page reads as a person’s, puts it on a project and takes it
   })
   expect(heights.length, `the page grew under the reader: ${heights.join(' → ')}`).toBe(1)
   await expect(open.locator('[data-person-stats]')).toBeVisible()
-  await expect(open.locator('[data-agent-reach-card]')).toContainText('MCP')
   await expect(open.locator('[data-their-task]').filter({ hasText: title })).toBeVisible()
+  // Its settings, a tab of their own.
+  await open.getByTestId('agent-tab-settings').click()
+  await expect(page).toHaveURL(/\?tab=settings$/)
+  await expect(open.locator('[data-agent-reach-card]')).toContainText('MCP')
   await expect(open.locator('[data-agent-project-card]').filter({ hasText: 'Website' })).toContainText('1 open')
   await expect(open.locator('[data-agent-setup]')).toBeVisible()
 

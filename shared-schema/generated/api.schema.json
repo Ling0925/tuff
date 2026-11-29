@@ -2183,6 +2183,12 @@
         },
         "may_give_work": {
           "type": "boolean"
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
@@ -2326,6 +2332,12 @@
         },
         "may_give_work": {
           "type": "boolean"
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "rights": {
           "type": "array",
@@ -9680,6 +9692,52 @@
               "type": "null"
             }
           ]
+        },
+        "chosen_people": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "actor_id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "actor_id",
+              "name"
+            ]
+          }
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "cli": {
+          "type": "string"
+        },
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "thinking": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "concurrency": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
         }
       },
       "required": [
@@ -10152,6 +10210,62 @@
           "items": {
             "$ref": "#/$defs/RunnerCli"
           }
+        },
+        "skills": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "source": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name",
+                "source"
+              ]
+            }
+          }
+        },
+        "mcp": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "transport": {
+                  "type": "string"
+                },
+                "source": {
+                  "type": "string"
+                },
+                "ours": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "name",
+                "transport",
+                "source",
+                "ours"
+              ]
+            }
+          }
         }
       },
       "required": [
@@ -10233,6 +10347,31 @@
             "string",
             "null"
           ]
+        },
+        "agent": {
+          "type": "object",
+          "properties": {
+            "cli": {
+              "type": "string"
+            },
+            "model": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "thinking": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "cli",
+            "model",
+            "thinking"
+          ]
         }
       },
       "required": [
@@ -10245,7 +10384,8 @@
         "by_name",
         "link",
         "path",
-        "session_id"
+        "session_id",
+        "agent"
       ]
     },
     "RunnerClaimed": {

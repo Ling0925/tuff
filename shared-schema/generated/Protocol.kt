@@ -985,6 +985,11 @@ data class AgentRow (
     @SerialName("can_manage")
     val canManage: Boolean,
 
+    @SerialName("chosen_people")
+    val chosenPeople: List<ChosenPerson>? = null,
+
+    val cli: String? = null,
+    val concurrency: Long? = null,
     val connections: List<ConnectionElement>? = null,
 
     @SerialName("created_at")
@@ -996,9 +1001,12 @@ data class AgentRow (
     @SerialName("created_by_name")
     val createdByName: String,
 
+    val description: String? = null,
+
     @SerialName("may_give_work")
     val mayGiveWork: Boolean? = null,
 
+    val model: String? = null,
     val name: String,
 
     @SerialName("offered_project_ids")
@@ -1015,6 +1023,8 @@ data class AgentRow (
     @SerialName("takes_work_from")
     val takesWorkFrom: TakesWorkFrom? = null,
 
+    val thinking: String? = null,
+
     @SerialName("webhook_shape")
     val webhookShape: String? = null,
 
@@ -1023,6 +1033,14 @@ data class AgentRow (
 
     @SerialName("webhook_url")
     val webhookURL: String? = null
+)
+
+@Serializable
+data class ChosenPerson (
+    @SerialName("actor_id")
+    val actorID: String,
+
+    val name: String
 )
 
 @Serializable
@@ -1046,10 +1064,12 @@ data class RunnerPresence (
     val lastSeen: String,
 
     val machine: String,
+    val mcp: Map<String, List<MCP>>? = null,
 
     @SerialName("on_air")
     val onAir: Boolean,
 
+    val skills: Map<String, List<Skill>>? = null,
     val version: String
 )
 
@@ -1060,6 +1080,20 @@ data class RunnerCLI (
     val outdated: Boolean,
     val path: String? = null,
     val version: String? = null
+)
+
+@Serializable
+data class MCP (
+    val name: String,
+    val ours: Boolean,
+    val source: String,
+    val transport: String
+)
+
+@Serializable
+data class Skill (
+    val name: String,
+    val source: String
 )
 
 @Serializable
@@ -3323,6 +3357,8 @@ data class PersonInWorkspace (
     @SerialName("creates_projects")
     val createsProjects: Boolean? = null,
 
+    val description: String? = null,
+
     @SerialName("invites_people")
     val invitesPeople: Boolean? = null,
 
@@ -3413,6 +3449,8 @@ data class PersonInProject (
 
     @SerialName("creates_projects")
     val createsProjects: Boolean? = null,
+
+    val description: String? = null,
 
     @SerialName("invites_people")
     val invitesPeople: Boolean? = null,
@@ -4263,6 +4301,8 @@ data class RunnerClaimed (
 
 @Serializable
 data class RunnerRun (
+    val agent: Agent,
+
     @SerialName("by_name")
     val byName: String,
 
@@ -4283,6 +4323,13 @@ data class RunnerRun (
     val sessionID: String? = null,
 
     val title: String
+)
+
+@Serializable
+data class Agent (
+    val cli: String,
+    val model: String? = null,
+    val thinking: String? = null
 )
 
 @Serializable

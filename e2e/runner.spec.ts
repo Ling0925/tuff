@@ -118,10 +118,11 @@ test('a runner’s run is drawn on the task whole: its steps open to their detai
 
   /* Its page says its runner is on air, and lists the run. */
   await page.goto(`/${ws}/members/${agentId}`)
+  await expect(page.locator('[data-agent-runs] [data-run-row]')).toHaveCount(1, { timeout: 15_000 })
+  await page.getByTestId('agent-tab-settings').click()
   await expect(page.locator('[data-runner-status="on"]')).toContainText('Connected · MacBook-Pro · Claude Code 2.1.332', {
     timeout: 15_000,
   })
-  await expect(page.locator('[data-agent-runs] [data-run-row]')).toHaveCount(1)
 })
 
 test('the connect window offers a runner, and hands over the command with its token', async ({ page }) => {
@@ -192,7 +193,7 @@ test('after a runner says goodbye its page reads Not connected without a reload,
   const { token, agentId, ws } = made
 
   expect((await asRunner(page, token, '/runner/hello', HELLO)).status).toBe(200)
-  await page.goto(`/${ws}/members/${agentId}`)
+  await page.goto(`/${ws}/members/${agentId}?tab=settings`)
   const line = page.locator('[data-runner-setup] [data-runner-status]')
   await expect(line).toHaveAttribute('data-runner-status', 'on', { timeout: 15_000 })
   await expect(line).toContainText('Connected · MacBook-Pro')

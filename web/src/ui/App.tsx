@@ -881,7 +881,10 @@ export function App() {
                     onInvited={() => void loadInvites()}
                     onConnected={(agentId) => {
                       void load()
-                      void loadAgents().then(() => navigate({ view: 'members', actorId: agentId }))
+                      /* Onto its Settings, where how it is reached and the
+                         steps to set it up are — what comes next after
+                         connecting one. */
+                      void loadAgents().then(() => navigate({ view: 'members', actorId: agentId, tab: 'settings' }))
                     }}
                   />
                 )}

@@ -7,6 +7,7 @@ import { asDollars, asTokens } from '../../data/spend.js'
 import { type Run, type Step, asLine, cursorOf, isLive, onRunHeard, readRun, readRuns } from '../../data/runs.js'
 import { Avatar, Button, Hairline, Panel } from '../kit.jsx'
 import { Icon } from '../glyphs.jsx'
+import { cliName } from '../../data/clis.js'
 
 /**
  * An agent's runs on a task.
@@ -38,11 +39,13 @@ export function ago(at: string, now = Date.now()): string {
 }
 
 /** Why it failed, in words, where Tuff knows; the runner's own code otherwise. */
-function failedSaid(code: string | null | undefined): string | null {
+function failedSaid(r: Run): string | null {
+  const code = r.error_code
   if (!code) return null
   if (code === 'runner_lost') return R.runnerLost
   if (code === 'reach_changed') return R.reachChanged
   if (code === 'disconnected') return R.disconnected
+  if (code === 'cli_missing') return R.cliMissing(cliName(r.cli ?? 'claude'), r.machine ?? null)
   if (code === 'claude_code_version_too_old' || code === 'cli_too_old') return R.tooOld
   return code
 }
@@ -57,7 +60,7 @@ export function stateSaid(r: Run, now: number): string {
     case 'done':
       return R.done(took(Date.parse(r.finished_at ?? r.queued_at) - Date.parse(r.started_at ?? r.queued_at)))
     case 'failed':
-      return [R.failed, failedSaid(r.error_code)].filter(Boolean).join(' · ')
+      return [R.failed, failedSaid(r)].filter(Boolean).join(' · ')
     default:
       return r.stopped_by_name ? R.stoppedBy(r.stopped_by_name) : R.stopped
   }

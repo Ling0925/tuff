@@ -21,7 +21,7 @@ import { subscribe } from './objects.js'
 import { faced, linkFor, put } from '../storage.js'
 import { rasterOf } from './files.js'
 import { statusByAgent } from '../doing.js'
-import { connectorOf, mayGive, type WorkFrom } from '../intake.js'
+import { connectorOf, mayGive, workFromSaid, type WorkFrom } from '../intake.js'
 import { isMoment, pageSize, spendOn } from './limits.js'
 import { LABELS_FR, SAMPLE, SAMPLE_FR, TEMPLATES_FR, doc, listName, type Label } from '../templates.js'
 import { languageOf, type Language } from '../words.js'
@@ -907,7 +907,7 @@ projects.get('/projects/:id/members', async (c) => {
             active_at: active_at ? (active_at as Date).toISOString() : null,
             status: doing.get(String(r.actor_id)) ?? null,
             connected_by_name: connected_by_name ?? null,
-            takes_work_from: takes_work_from as WorkFrom,
+            takes_work_from: workFromSaid(takes_work_from as WorkFrom),
             may_give_work: mayGive(
               ctx,
               { actor_id: String(r.actor_id), takes_work_from: takes_work_from as WorkFrom, created_by: String(connected_by) },

@@ -16,7 +16,8 @@ import { record } from './activity.js'
 import { spendOn } from './limits.js'
 import { publish } from '../realtime.js'
 import { cleanDoing, inRoom, liveStatuses, sayDoing, statusByAgent, stopDoing } from '../doing.js'
-import { mayGive, type WorkFrom } from '../intake.js'
+import { connectorOf, mayGive, workFromSaid, type WorkFrom } from '../intake.js'
+import { AGENT_CONCURRENCY_MOST, AGENT_MODEL, AgentThinking, RunnerCliName } from '@tracker/shared-schema'
 import { ON_AIR_SECONDS } from './runner.js'
 
 type Vars = { ctx: AuthContext }
@@ -52,7 +53,7 @@ agents.get('/agents', async (c) => {
      agent, is asked below. */
   const adds = allow(ctx, 'project.member.add')
   /* With what each says it is doing now. */
-  const [rows, doing] = await withActor(ctx.actorId, ctx.workspaceId, (tx) =>
+  const [rows, doing, side] = await withActor(ctx.actorId, ctx.workspaceId, (tx) =>
     Promise.all([
       tx<
         {
@@ -78,9 +79,27 @@ agents.get('/agents', async (c) => {
           runner_clis: { name: string; version: string | null; path: string; outdated: boolean; others?: string[] }[] | null
           runner_seen: string | null
           runner_on_air: boolean | null
+          runner_skills: Record<string, { name: string; source: string }[]> | null
+          runner_mcp: Record<string, { name: string; transport: string; source: string; ours: boolean }[]> | null
+          chosen: { actor_id: string; name: string }[]
+          cli: string
+          model: string | null
+          thinking: string | null
+          concurrency: number
+          description: string | null
         }[]
       >`
       select g.actor_id, a.name, a.avatar_key, g.reach, g.takes_work_from, g.created_by, b.name as created_by_name, g.created_at,
+             /* How it runs and what it is for. */
+             g.cli, g.model, g.thinking, g.concurrency, g.description,
+             /* The people it takes work from when it takes it from chosen
+                people, besides its connector: those who still count — in
+                the workspace and on one of its projects — by name. */
+             coalesce((select json_agg(json_build_object('actor_id', w.actor_id, 'name', ca.name) order by ca.name, w.actor_id)
+                       from agent_work_giver w
+                       join actor ca on ca.id = w.actor_id
+                       where w.workspace_id = g.workspace_id and w.agent_id = g.actor_id
+                         and agent_picked(w.agent_id, w.workspace_id, w.actor_id)), '[]') as chosen,
              /* Stopped when whoever connected it was put out of the account:
                 its tokens revoked, its webhook off; a new token starts it
                 again. */
@@ -119,6 +138,7 @@ agents.get('/agents', async (c) => {
                 On air within ninety seconds of it, unless it said goodbye
                 since (POST /api/runner/bye, migration 347). */
              p.machine as runner_machine, p.version as runner_version, p.clis as runner_clis,
+             p.skills as runner_skills, p.mcp as runner_mcp,
              /* Last seen when it last said anything — a goodbye too. */
              to_char(greatest(p.hello_at, p.left_at) at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as runner_seen,
              (p.hello_at > now() - make_interval(secs => ${ON_AIR_SECONDS})
@@ -133,6 +153,7 @@ agents.get('/agents', async (c) => {
       where g.workspace_id = ${ctx.workspaceId} and g.deleted_at is null
       order by a.name`,
       statusByAgent(tx),
+      connectorOf(tx, ctx),
     ]),
   )
   return c.json({
@@ -152,6 +173,10 @@ agents.get('/agents', async (c) => {
         runner_clis,
         runner_seen,
         runner_on_air,
+        runner_skills,
+        runner_mcp,
+        chosen,
+        takes_work_from,
         ...rest
       } = r
       return {
@@ -173,6 +198,9 @@ agents.get('/agents', async (c) => {
                         outdated: x.outdated === true,
                         ...(manage ? { path: x.path, others: x.others ?? [] } : {}),
                       })),
+                      /* What its CLIs have on the machine, by name — to
+                         whoever manages it, as the paths are. */
+                      ...(manage ? { skills: runner_skills ?? {}, mcp: runner_mcp ?? {} } : {}),
                     }
                   : null,
             }
@@ -197,9 +225,13 @@ agents.get('/agents', async (c) => {
         active_at: r.active_at ? r.active_at.toISOString() : null,
         can_disconnect: remove,
         can_manage: manage,
+        /* Chosen people said as Only me to a decoder that knows two values,
+           with the people beside it. */
+        takes_work_from: workFromSaid(takes_work_from),
+        ...(takes_work_from === 'people' ? { chosen_people: chosen } : {}),
         /* Whether the reader may give it work.
            Never asked by an agent: this list is not an agent's to read. */
-        may_give_work: mayGive(ctx, r, null),
+        may_give_work: mayGive(ctx, r, side),
         status: doing.get(r.actor_id) ?? null,
       }
     }),
@@ -309,8 +341,11 @@ agents.delete('/agents/:id', async (c) => {
 })
 
 /**
- * Renaming one. Whoever manages it, in a
- * session of their own; `agent_rename` asks the same again on the row.
+ * Renaming one — and its other settings:
+ * whom it takes work from, the people it
+ * takes it from, and how it runs. Whoever
+ * manages it, in a session of their own; each definer asks the same again
+ * on the row.
  */
 agents.patch('/agents/:id', async (c) => {
   const ctx = c.get('ctx')
@@ -324,11 +359,22 @@ agents.patch('/agents/:id', async (c) => {
      it, null takes it off, absent leaves it. */
   const keyed = keyOf(raw)
   if (keyed === 'invalid') return c.json(badKey, 400)
-  const named = raw && typeof raw === 'object' && 'name' in raw
+  const said = (k: string) => raw !== null && typeof raw === 'object' && k in raw
+  const named = said('name')
   /* Whom it takes work from. */
-  const from = raw && typeof raw === 'object' && 'takes_work_from' in raw ? WorkFromSaid.safeParse(raw.takes_work_from) : undefined
+  const from = said('takes_work_from') ? WorkFromSaid.safeParse((raw as Record<string, unknown>).takes_work_from) : undefined
   if (from && !from.success) return c.json({ error: { code: 'invalid', message: 'Choose who can give it work.' } }, 400)
-  if (!named && keyed === undefined && from === undefined) return c.json({ error: { code: 'invalid', message: 'Give it a name.' } }, 400)
+  /* The people it takes work from, and how it runs. */
+  const settings = Settings.safeParse(raw ?? {})
+  if (!settings.success) {
+    const field = String(settings.error.issues[0]?.path[0] ?? '')
+    return c.json({ error: { code: 'invalid', message: SETTING_REFUSED[field] ?? 'Give it a name.' } }, 400)
+  }
+  const s = settings.data
+  const runtime = (['cli', 'model', 'thinking', 'concurrency', 'description'] as const).filter((k) => s[k] !== undefined)
+  if (!named && keyed === undefined && from === undefined && s.people === undefined && runtime.length === 0) {
+    return c.json({ error: { code: 'invalid', message: 'Give it a name.' } }, 400)
+  }
   const body = z.object({ name: z.string().trim().min(1).max(60).optional() }).safeParse(raw)
   if (!body.success || (named && body.data.name === undefined)) {
     return c.json({ error: { code: 'invalid', message: 'Give it a name.' } }, 400)
@@ -356,16 +402,87 @@ agents.patch('/agents/:id', async (c) => {
         await record(tx, ctx, 'agent.rename', { meta: { agent_id: id, was: was.name, renamed: name } })
       }
     }
-    if (takes !== undefined) {
-      const [was] = await tx<{ takes_work_from: WorkFrom; name: string }[]>`
-        select g.takes_work_from, a.name from agent g join actor a on a.id = g.actor_id where g.actor_id = ${id}`
-      const [r] = await tx<{ ok: boolean }[]>`select agent_takes_work(${id}, ${takes}) as ok`
+    if (takes === undefined && s.people === undefined && runtime.length === 0) return true
+    const [was] = await tx<
+      {
+        takes_work_from: WorkFrom
+        name: string
+        cli: string
+        model: string | null
+        thinking: string | null
+        concurrency: number
+        description: string | null
+        people: number
+      }[]
+    >`
+      select g.takes_work_from, a.name, g.cli, g.model, g.thinking, g.concurrency, g.description,
+             (select count(*) from agent_work_giver w where w.workspace_id = g.workspace_id and w.agent_id = g.actor_id)::int as people
+      from agent g join actor a on a.id = g.actor_id where g.actor_id = ${id}`
+    if (!was) return false
+    /* The list first, so a switch to Chosen people never stands for a
+       moment on the list before it. */
+    let people = was.people
+    const counted = async () => {
+      const [n] = await tx<{ n: number }[]>`
+        select count(*)::int as n from agent_work_giver w
+        where w.workspace_id = ${ctx.workspaceId} and w.agent_id = ${id} and agent_picked(w.agent_id, w.workspace_id, w.actor_id)`
+      return n?.n ?? 0
+    }
+    if (s.people !== undefined) {
+      const [r] = await tx<{ ok: boolean }[]>`select agent_work_givers(${id}, ${[...new Set(s.people)]}::uuid[]) as ok`
       if (!r?.ok) return false
-      /* Assignments it already holds stay as they are; from now on only
-         this decides who gives it more. */
-      if (was && was.takes_work_from !== takes) {
-        await record(tx, ctx, 'agent.work_from', {
-          meta: { agent_id: id, name: was.name, was: was.takes_work_from, takes_work_from: takes },
+      people = await counted()
+    }
+    /* `people` alone is Chosen people; Chosen people with nobody but its
+       connector is Only me — one meaning, one spelling — and any other
+       answer keeps no list. */
+    let now: WorkFrom = takes ?? was.takes_work_from
+    if (takes === undefined && s.people !== undefined && people > 0) now = 'people'
+    if (now === 'people' && s.people === undefined && takes !== undefined) people = await counted()
+    if (now === 'people' && people === 0) now = 'connector'
+    if (now !== was.takes_work_from) {
+      const [r] = await tx<{ ok: boolean }[]>`select agent_takes_work(${id}, ${now}) as ok`
+      if (!r?.ok) return false
+    }
+    if (now !== 'people' && was.people > 0) {
+      await tx`select agent_work_givers(${id}, '{}'::uuid[])`
+      people = 0
+    }
+    /* Assignments it already holds stay as they are; from now on only
+       this decides who gives it more. */
+    if (now !== was.takes_work_from || (now === 'people' && people !== was.people) || (now === 'people' && s.people !== undefined)) {
+      await record(tx, ctx, 'agent.work_from', {
+        meta: {
+          agent_id: id,
+          name: was.name,
+          was: was.takes_work_from,
+          takes_work_from: now,
+          ...(now === 'people' ? { people } : {}),
+        },
+      })
+    }
+    if (runtime.length) {
+      const next = {
+        cli: s.cli ?? was.cli,
+        model: s.model === undefined ? was.model : s.model,
+        thinking: s.thinking === undefined ? was.thinking : s.thinking,
+        concurrency: s.concurrency ?? was.concurrency,
+        description: s.description === undefined ? was.description : s.description,
+      }
+      const [r] = await tx<{ ok: boolean }[]>`
+        select agent_runtime(${id}, ${next.cli}, ${next.model}, ${next.thinking}, ${next.concurrency}, ${next.description}) as ok`
+      if (!r?.ok) return false
+      /* Which settings changed, and to what — never the description's words,
+         which are its manager's prose. */
+      const changed = runtime.filter((k) => next[k] !== was[k])
+      if (changed.length) {
+        await record(tx, ctx, 'agent.settings', {
+          meta: {
+            agent_id: id,
+            name: was.name,
+            changed,
+            ...Object.fromEntries(changed.filter((k) => k !== 'description').map((k) => [k, next[k]])),
+          },
         })
       }
     }
@@ -377,7 +494,34 @@ agents.patch('/agents/:id', async (c) => {
 })
 
 /** Whom it takes work from, as `PATCH` says it. */
-const WorkFromSaid = z.enum(['connector', 'project'])
+const WorkFromSaid = z.enum(['connector', 'project', 'people'])
+
+/** Empty is none: a field cleared is the CLI's own, or no description. */
+const orNone = (v: unknown) => (typeof v === 'string' && v.trim() === '' ? null : v)
+
+/**
+ * The people it takes work from and how it runs, as `PATCH` says them.
+ * Values among which the server chooses,
+ * never a flag, a path or an argument: the CLI a word of the list, the
+ * model an id that starts with a letter or a digit, thinking one of four.
+ */
+const Settings = z.object({
+  people: z.array(z.uuid()).max(100).optional(),
+  cli: RunnerCliName.optional(),
+  model: z.preprocess(orNone, z.string().trim().regex(AGENT_MODEL).nullable()).optional(),
+  thinking: z.preprocess(orNone, AgentThinking.nullable()).optional(),
+  concurrency: z.int().min(1).max(AGENT_CONCURRENCY_MOST).optional(),
+  description: z.preprocess(orNone, z.string().trim().min(1).max(255).nullable()).optional(),
+})
+/** What a refused setting says, by its field. */
+const SETTING_REFUSED: Record<string, string> = {
+  people: 'Choose up to 100 people.',
+  cli: 'Choose a CLI from the list.',
+  model: 'A model’s ID can only have letters, digits, dots, dashes, colons, slashes and underscores.',
+  thinking: 'Choose how hard it thinks.',
+  concurrency: 'Choose from 1 to 8 at once.',
+  description: 'Keep the description under 255 characters.',
+}
 
 /** How a reach change is asked: MCP, or a webhook at an address in a shape. */
 const Reach = z.discriminatedUnion('reach', [

@@ -4,6 +4,9 @@ import { AGENTS as W } from '../words/agents.js'
 import { ago } from './taskDetail/runs.jsx'
 import { edition } from '../edition.jsx'
 import { Button } from './kit.jsx'
+import { cliName } from '../data/clis.js'
+
+export { cliName }
 
 /**
  * An agent reached by runner. The command that
@@ -22,9 +25,6 @@ import { Button } from './kit.jsx'
 export const runnerCommand = (token?: string, install = false) =>
   `TUFF_TOKEN=${token ?? '<token>'} npx -y @usetuff/runner${install ? ' install' : ''} --server ${location.origin}`
 
-/** What a CLI is called on the screen. */
-const CLI_NAME: Record<string, string> = { claude: 'Claude Code', codex: 'Codex' }
-export const cliName = (name: string) => CLI_NAME[name] ?? name
 /** How a CLI too old to run is brought up to date. */
 const UPDATE: Record<string, string> = { claude: 'claude update', codex: 'npm install -g @openai/codex@latest' }
 

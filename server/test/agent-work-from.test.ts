@@ -409,3 +409,201 @@ test('another workspace neither sees the setting nor changes it', async () => {
   const [row] = await owner<{ takes_work_from: string }[]>`select takes_work_from from agent where actor_id = ${helper.id}`
   assert.equal(row!.takes_work_from, 'connector')
 })
+
+/* ------------------------------------------------------- Chosen people */
+
+/*
+ * Yuri picks Bob:
+ * Bob gives Helper work every way there is; Carol, the owner and anybody
+ * else are refused on every path Only me refuses them on.
+ */
+async function chosen() {
+  const s = await setUp()
+  const carol = await addPerson(s.boss.ctx, s.boss.workspaceId, 'member', [s.project], ['task.create', 'channel.create', 'edit.any'])
+  await owner`update actor set name = 'Carol' where id = ${carol.actorId}`
+  const carolT = await bearerFor(carol.actorId, s.boss.workspaceId)
+  const picked = await send('PATCH', `/api/agents/${s.helper.id}`, s.yuriT, { takes_work_from: 'people', people: [s.bob.actorId] })
+  assert.equal(picked.status, 200, JSON.stringify(picked.body))
+  return { ...s, carol, carolT }
+}
+
+test('Chosen people: only its connector sets it; the list reads back by name, and to the apps it says Only me', async () => {
+  const { boss, yuriT, bob, bobT, carolT, helper } = await chosen()
+  // Not Bob, not the owner, not the agent itself.
+  for (const token of [bobT, boss.token, helper.token]) {
+    const r = await send('PATCH', `/api/agents/${helper.id}`, token, { people: [bob.actorId] })
+    assert.equal(r.status, 403, JSON.stringify(r.body))
+  }
+  assert.equal((await send('PATCH', `/api/agents/${helper.id}`, yuriT, { people: ['not-an-id'] })).status, 400)
+
+  const mine = ((await send('GET', '/api/agents', yuriT)).body.agents as (Person & { chosen_people?: unknown })[]).find(
+    (a) => a.actor_id === helper.id,
+  )!
+  assert.equal(mine.takes_work_from, 'connector')
+  assert.deepEqual(mine.chosen_people, [{ actor_id: bob.actorId, name: 'member' }])
+  const [row] = await owner<{ takes_work_from: string }[]>`select takes_work_from from agent where actor_id = ${helper.id}`
+  assert.equal(row!.takes_work_from, 'people')
+  const [logged] = await owner<{ meta: { was: string; takes_work_from: string; people: number } }[]>`
+    select meta from activity_event where action = 'agent.work_from' and workspace_id = ${boss.workspaceId}`
+  assert.deepEqual([logged!.meta.was, logged!.meta.takes_work_from, logged!.meta.people], ['connector', 'people', 1])
+
+  // list_people: Bob may give it work, Carol and the owner may not.
+  const giving = async (token: string) =>
+    ((await send('GET', '/api/people', token)).body.people as Person[]).find((p) => p.actor_id === helper.id)!.may_give_work
+  assert.equal(await giving(bobT), true)
+  assert.equal(await giving(carolT), false)
+  assert.equal(await giving(boss.token), false)
+  assert.equal(await giving(yuriT), true)
+})
+
+test('Chosen people: a picked person assigns it, mentions it and names it on a list; somebody unpicked is refused on every path', async () => {
+  const { boss, project, yuriT, bob, bobT, carol, carolT, helper } = await chosen()
+
+  // Bob gives it a task, and a mention reaches it.
+  const given = await send('POST', `/api/projects/${project}/tasks`, bobT, { title: 'From Bob', assignee_ids: [helper.id] })
+  assert.equal(given.status, 201, JSON.stringify(given.body))
+  const t = given.body.id as string
+  await send('POST', `/api/tasks/${t}/comments`, bobT, { body: naming(helper.id) })
+  assert.deepEqual(await deliveries(helper.id), [
+    ['agent.assigned', t],
+    ['agent.mentioned', t],
+  ])
+
+  // Carol: refused, and told whom it takes work from.
+  const refused = await send('POST', `/api/projects/${project}/tasks`, carolT, { title: 'From Carol', assignee_ids: [helper.id] })
+  assert.equal(refused.status, 403, JSON.stringify(refused.body))
+  const error = refused.body.error as { code: string; message: string; agent_id: string }
+  assert.equal(error.code, 'agent_takes_work_from_connector')
+  assert.equal(error.message, 'This agent takes work only from Yuri and 1 other.')
+  assert.equal(error.agent_id, helper.id)
+  const fr = await app.request(`/api/projects/${project}/tasks`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${carolT}`, 'x-tongue': 'fr' },
+    body: JSON.stringify({ title: 'x', assignee_ids: [helper.id] }),
+  })
+  assert.equal(
+    ((await fr.json()) as { error: { message: string } }).error.message,
+    'Cet agent n’accepte du travail que de Yuri et d’une autre personne.',
+  )
+  // The owner too.
+  assert.equal((await send('POST', `/api/projects/${project}/tasks`, boss.token, { title: 'x', assignee_ids: [helper.id] })).status, 403)
+
+  // Added to Carol's task, a subtask for it, a mention, a copy: refused or dropped.
+  const hers = (await send('POST', `/api/projects/${project}/tasks`, carolT, { title: 'Carol’s' })).body.id as string
+  assert.equal((await send('PATCH', `/api/tasks/${hers}`, carolT, { assignee_ids: [helper.id] })).status, 403)
+  assert.equal((await send('POST', `/api/tasks/${hers}/steps`, carolT, { title: 'Step', assignee_ids: [helper.id] })).status, 403)
+  await send('POST', `/api/tasks/${t}/comments`, carolT, { body: naming(helper.id) })
+  const dup = await send('POST', `/api/tasks/${t}/duplicate`, carolT)
+  assert.equal(dup.status, 201, JSON.stringify(dup.body))
+  assert.deepEqual(await onIt(dup.body.id as string), [])
+  assert.equal((await deliveries(helper.id)).length, 2, 'nothing of Carol’s reached it')
+
+  // Straight on the row, the database says the same.
+  await assert.rejects(
+    withActor(carol.actorId, boss.workspaceId, (tx) => tx`update task set assignee_ids = array[${helper.id}]::uuid[] where id = ${hers}`),
+    (e: { code?: string }) => e.code === '42501',
+  )
+  await withActor(bob.actorId, boss.workspaceId, (tx) => tx`update task set assignee_ids = array[${helper.id}]::uuid[] where id = ${hers}`)
+  assert.deepEqual(await onIt(hers), [helper.id])
+
+  // A list: Bob names it, Carol may not; what Carol moves there arrives with nobody on it, what Bob moves is given.
+  const list = (await send('POST', `/api/projects/${project}/lists`, yuriT, { name: 'Ops' })).body.id as string
+  const byCarol = await send('PATCH', `/api/lists/${list}`, carolT, { agent_id: helper.id })
+  assert.equal(byCarol.status, 403, JSON.stringify(byCarol.body))
+  assert.equal((await send('PATCH', `/api/lists/${list}`, bobT, { agent_id: helper.id })).status, 200)
+  const lists = async (token: string) =>
+    ((await send('GET', `/api/projects/${project}/lists`, token)).body.lists as { id: string; agent_refuses?: boolean }[]).find(
+      (l) => l.id === list,
+    )!.agent_refuses
+  assert.equal(await lists(bobT), false)
+  assert.equal(await lists(carolT), true)
+  const carols = (await send('POST', `/api/projects/${project}/tasks`, carolT, { title: 'Moved by Carol' })).body.id as string
+  assert.equal((await send('PATCH', `/api/tasks/${carols}`, carolT, { list_id: list })).status, 200)
+  assert.deepEqual(await onIt(carols), [])
+  const bobs = (await send('POST', `/api/projects/${project}/tasks`, bobT, { title: 'Moved by Bob' })).body.id as string
+  assert.equal((await send('PATCH', `/api/tasks/${bobs}`, bobT, { list_id: list })).status, 200)
+  assert.deepEqual(await onIt(bobs), [helper.id])
+})
+
+test('Chosen people: a picked agent counts only while it takes work from its connector alone, and its connector is picked', async () => {
+  const { boss, project, yuriT, bob, helper, bosses } = await chosen()
+  const give = (token: string) => send('POST', `/api/projects/${project}/tasks`, token, { title: 'Handed', assignee_ids: [helper.id] })
+
+  // The owner's agent picked, the owner not: anybody the owner's side
+  // reaches is not on the list, so it is not counted.
+  assert.equal((await send('PATCH', `/api/agents/${helper.id}`, yuriT, { people: [bob.actorId, bosses.id] })).status, 200)
+  assert.equal((await give(bosses.token)).status, 403)
+  // The owner picked too: the owner's Only-me agent hands it work.
+  assert.equal((await send('PATCH', `/api/agents/${helper.id}`, yuriT, { people: [bob.actorId, bosses.id, boss.ctx.actorId] })).status, 200)
+  const handed = await give(bosses.token)
+  assert.equal(handed.status, 201, JSON.stringify(handed.body))
+  // The owner turns their agent to everyone on its projects: anybody could
+  // reach Helper through it now, so it no longer counts.
+  assert.equal((await send('PATCH', `/api/agents/${bosses.id}`, boss.token, { takes_work_from: 'project' })).status, 200)
+  const through = await give(bosses.token)
+  assert.equal(through.status, 403, JSON.stringify(through.body))
+  assert.equal((through.body.error as { message: string }).message, 'This agent takes work only from Yuri and 3 others.')
+  const [row] = await owner<{ ok: boolean }[]>`select agent_takes_from(${helper.id}, ${bosses.id}) as ok`
+  assert.equal(row!.ok, false)
+})
+
+test('Chosen people: taken off the list, or out of the workspace, somebody gives it nothing more', async () => {
+  const { boss, project, yuriT, bob, bobT, carol, carolT, helper } = await chosen()
+  const give = (token: string) => send('POST', `/api/projects/${project}/tasks`, token, { title: 'Again', assignee_ids: [helper.id] })
+  assert.equal((await send('PATCH', `/api/agents/${helper.id}`, yuriT, { people: [carol.actorId] })).status, 200)
+  assert.equal((await give(bobT)).status, 403)
+  assert.equal((await give(carolT)).status, 201)
+
+  // Carol leaves the workspace: off the list, and not back on it by an id said again.
+  const removed = await send('DELETE', `/api/people/${carol.actorId}`, boss.token)
+  assert.equal(removed.status, 200, JSON.stringify(removed.body))
+  const [n] = await owner<{ n: number }[]>`select count(*)::int as n from agent_work_giver where actor_id = ${carol.actorId}`
+  assert.equal(n!.n, 0)
+  assert.equal((await send('PATCH', `/api/agents/${helper.id}`, yuriT, { people: [carol.actorId, bob.actorId] })).status, 200)
+  const listed = (
+    (await send('GET', '/api/agents', yuriT)).body.agents as { actor_id: string; chosen_people?: { actor_id: string }[] }[]
+  ).find((a) => a.actor_id === helper.id)!
+  assert.deepEqual(
+    listed.chosen_people!.map((p) => p.actor_id),
+    [bob.actorId],
+  )
+  const [row] = await owner<{ ok: boolean }[]>`select agent_takes_from(${helper.id}, ${carol.actorId}) as ok`
+  assert.equal(row!.ok, false)
+
+  // Back to Only me: no list kept.
+  assert.equal((await send('PATCH', `/api/agents/${helper.id}`, yuriT, { takes_work_from: 'connector' })).status, 200)
+  assert.equal((await give(bobT)).status, 403)
+  const [kept] = await owner<{ n: number }[]>`select count(*)::int as n from agent_work_giver where agent_id = ${helper.id}`
+  assert.equal(kept!.n, 0)
+})
+
+test('Chosen people: somebody taken off its projects stops counting at once; nobody but its connector is Only me', async () => {
+  const { boss, project, yuriT, bob, bobT, helper } = await chosen()
+  const give = (token: string) => send('POST', `/api/projects/${project}/tasks`, token, { title: 'Off', assignee_ids: [helper.id] })
+  // Somebody on none of its projects is not picked.
+  const outside = await addPerson(boss.ctx, boss.workspaceId, 'member', [], ['task.create'])
+  assert.equal((await send('PATCH', `/api/agents/${helper.id}`, yuriT, { people: [bob.actorId, outside.actorId] })).status, 200)
+  const [rows] = await owner<{ n: number }[]>`select count(*)::int as n from agent_work_giver where agent_id = ${helper.id}`
+  assert.equal(rows!.n, 1)
+
+  // Bob taken off Site, its one project: refused at once, his row not yet rewritten.
+  assert.equal((await send('DELETE', `/api/projects/${project}/members/${bob.actorId}`, boss.token)).status, 200)
+  const [row] = await owner<{ ok: boolean }[]>`select agent_takes_from(${helper.id}, ${bob.actorId}) as ok`
+  assert.equal(row!.ok, false)
+  const people = (await send('GET', '/api/people', bobT)).body.people as Person[]
+  assert.equal(people.find((p) => p.actor_id === helper.id)!.may_give_work, false)
+  const listed = (
+    (await send('GET', '/api/agents', yuriT)).body.agents as { actor_id: string; takes_work_from: string; chosen_people?: unknown[] }[]
+  ).find((a) => a.actor_id === helper.id)!
+  assert.deepEqual(listed.chosen_people, [])
+
+  // The list emptied, it is Only me, spelt so.
+  assert.equal((await send('PATCH', `/api/agents/${helper.id}`, yuriT, { people: [] })).status, 200)
+  const [g] = await owner<{ takes_work_from: string }[]>`select takes_work_from from agent where actor_id = ${helper.id}`
+  assert.equal(g!.takes_work_from, 'connector')
+  // And choosing Chosen people with nobody picked stays Only me.
+  assert.equal((await send('PATCH', `/api/agents/${helper.id}`, yuriT, { takes_work_from: 'people' })).status, 200)
+  const [h] = await owner<{ takes_work_from: string }[]>`select takes_work_from from agent where actor_id = ${helper.id}`
+  assert.equal(h!.takes_work_from, 'connector')
+  assert.equal((await give(bobT)).status, 403)
+})

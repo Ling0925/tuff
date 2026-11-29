@@ -27,7 +27,13 @@ export type Route =
     }
   | { view: 'search'; q?: string }
   | { view: 'notifications' }
-  | { view: 'members'; actorId?: string; agents?: true }
+  | {
+      view: 'members'
+      actorId?: string
+      agents?: true
+      /** An agent's tab — `settings` or `capabilities`; Overview when absent. */
+      tab?: string
+    }
   /** The workspace's settings — its switches, webhooks. */
   | {
       view: 'settings'
@@ -238,7 +244,8 @@ export function parse(url: string): Route {
   if (a === 'notifications') return { view: 'notifications' }
   /* The agents' tab; an agent opened has the address a person has. */
   if (a === 'members' && b === 'agents') return { view: 'members', agents: true }
-  if (a === 'members') return { view: 'members', ...(b ? { actorId: b } : {}) }
+  /* `?tab=` belongs to the one opened, and travels nowhere else. */
+  if (a === 'members') return { view: 'members', ...(b ? { actorId: b, ...(q.get('tab') ? { tab: q.get('tab')! } : {}) } : {}) }
   if (a === 'settings' && b === 'audit') {
     return {
       view: 'settings',
@@ -372,7 +379,9 @@ export function format(r: Route): string {
     case 'notifications':
       return `${here}/notifications`
     case 'members':
-      return r.actorId ? `${here}/members/${r.actorId}` : r.agents ? `${here}/members/agents` : `${here}/members`
+      /* An agent's tab, and only one that is not the default. */
+      if (r.actorId) return `${here}/members/${r.actorId}${r.tab && r.tab !== 'overview' ? `?tab=${encodeURIComponent(r.tab)}` : ''}`
+      return r.agents ? `${here}/members/agents` : `${here}/members`
     case 'settings': {
       if (!r.audit) return `${here}/settings`
       const q = new URLSearchParams()

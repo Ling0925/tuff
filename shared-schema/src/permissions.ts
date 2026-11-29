@@ -243,9 +243,10 @@ export const Action = z.enum([
   /*
    * Giving an agent work — assigning it a task, waking it with a mention or
    * a reply, naming it on a list, putting it on a copy. An agent says whom
-   * it takes work from (`takesWorkFrom`): its connector, or everybody on
-   * its projects. Asked of the agent's setting and of who is giving, not of
-   * the giver's right to assign at all, which is asked as before.
+   * it takes work from (`takesWorkFrom`): its connector, everybody on its
+   * projects, or its connector and the people its manager chose. Asked of
+   * the agent's setting and of who is giving, not of the giver's right to
+   * assign at all, which is asked as before. The agent work from spec,
    */
   'agent.give',
   /*
@@ -472,16 +473,31 @@ export type PermissionInput = {
   connectedIt?: boolean
   /**
    * Whom the agent in question takes work from — `agent.give`,
-   * `connector`, or `project` (anybody on
-   * its projects). Unsaid is `project`, what every agent did before.
+   * `connector`, `project` (anybody on
+   * its projects), or `people` (its connector and the people its manager
+   * chose). Unsaid is `project`, what
+   * every agent did before.
    */
-  takesWorkFrom?: 'connector' | 'project'
+  takesWorkFrom?: 'connector' | 'project' | 'people'
   /**
    * Whether the one giving is that agent's own side: whoever connected it
    * (in person or through their own token), another live agent the same
    * person connected, or the agent itself.
    */
   itsConnectorsOwn?: boolean
+  /**
+   * Whether the one giving is on the agent's list of chosen people, and
+   * still in the workspace — `agent.give` for an agent that takes work
+   * from chosen people.
+   */
+  onItsList?: boolean
+  /**
+   * For an agent giving: whether it takes work only from its own connector,
+   * and that connector is on the list too. An agent on the list that takes
+   * work from anybody wider is no gate: whoever reaches it would reach this
+   * agent through it (the rule Only me has).
+   */
+  itsConnectorOnItsList?: boolean
   /** Whether the agent asking is reached by runner — `agent.run`, */
   runner?: boolean
   /** Whether the deployment trusts this person to run the product. */
@@ -732,7 +748,14 @@ export function can(action: Action, input: PermissionInput): boolean {
    * person's machine, is the case this is for. Whether the giver may
    * assign at all is the endpoint's other question.
    */
-  if (action === 'agent.give') return input.takesWorkFrom !== 'connector' || input.itsConnectorsOwn === true
+  if (action === 'agent.give') {
+    if (input.itsConnectorsOwn === true) return true
+    /* Chosen people: somebody picked, still in the workspace; an agent
+       picked only while it, too, takes work from its connector alone, and
+       that connector is picked. */
+    if (input.takesWorkFrom === 'people') return input.onItsList === true && (input.agent !== true || input.itsConnectorOnItsList === true)
+    return input.takesWorkFrom !== 'connector'
+  }
 
   /* A member's rights in the workspace it joined, and no more: an owner's
      role held by an unproved account counts as a member's. */

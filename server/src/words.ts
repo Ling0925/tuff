@@ -405,6 +405,16 @@ export const ERRORS_FR: Record<string, string> = {
   'Choose an agent on this project.': 'Choisissez un agent de ce projet.',
   /* Whom an agent takes work from. */
   'Choose who can give it work.': 'Choisissez qui peut lui confier du travail.',
+  /* An agent's settings. */
+  'Choose up to 100 people.': 'Choisissez jusqu’à 100 personnes.',
+  'Choose a CLI from the list.': 'Choisissez une CLI dans la liste.',
+  'A model’s ID can only have letters, digits, dots, dashes, colons, slashes and underscores.':
+    'L’identifiant d’un modèle ne peut contenir que des lettres, des chiffres, des points, des tirets, des deux-points, des barres obliques et des tirets bas.',
+  'Choose how hard it thinks.': 'Choisissez avec quelle intensité il réfléchit.',
+  'Choose from 1 to 8 at once.': 'Choisissez de 1 à 8 en parallèle.',
+  'Keep the description under 255 characters.': 'Limitez la description à 255 caractères.',
+  'This agent is running as many tasks as it takes at once. Try again in a moment.':
+    'Cet agent traite déjà autant de tâches qu’il en accepte à la fois. Réessayez dans un instant.',
   'A list that finishes tasks can’t have an agent.': 'Une liste qui termine les tâches ne peut pas avoir d’agent.',
   'This link is for another account. Sign in to the account that asked for the change, then confirm.':
     'Ce lien est destiné à un autre compte. Connectez-vous au compte qui a demandé le changement, puis confirmez.',
@@ -493,6 +503,11 @@ export const ERRORS_FR_LIKE: [RegExp, (m: RegExpExecArray) => string][] = [
   ],
   /* `waysIn.ts`: a server's own provider that could not be read, by its name (`OIDC_NAME`). */
   [/^Couldn’t reach (.+)\. Try again later\.$/, (m) => `Impossible de joindre ${m[1]}. Réessayez plus tard.`],
+  /* `intake.ts`: an agent that takes work from chosen people, by its connector's name and how many more. */
+  [
+    /^This agent takes work only from (.+) and (\d+) others?\.$/,
+    (m) => `Cet agent n’accepte du travail que de ${m[1]} et ${m[2] === '1' ? 'd’une autre personne' : `de ${m[2]} autres personnes`}.`,
+  ],
   /* `intake.ts`: an agent that takes work from its connector alone, by its connector's name. */
   [/^This agent takes work only from (.+)\.$/, (m) => `Cet agent n’accepte du travail que de ${m[1]}.`],
 ]

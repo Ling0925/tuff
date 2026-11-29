@@ -6,10 +6,11 @@ import { allow, allowIn, type AuthContext } from '../auth/context.js'
 import { origin } from '../publicUrl.js'
 import { publish, subscribe } from '../realtime.js'
 import { facedAs } from '../storage.js'
-import { connectorOf, mayGive, type WorkFrom } from '../intake.js'
+import { NO_SIDE, connectorOf, mayGive, type Side, type WorkFrom } from '../intake.js'
 import { agentGone } from '../presence.js'
 import { record } from './activity.js'
 import { pageSize, timeCursor } from './limits.js'
+import { RunnerCliName } from '@tracker/shared-schema'
 
 type Vars = { ctx: AuthContext }
 
@@ -90,13 +91,29 @@ async function told(tx: Tx, run: { id: string; project_id: string | null; object
 
 /* ------------------------------------------------------------ the runner's */
 
+/**
+ * What a CLI has on the machine, by name.
+ * Names, kinds and where they come from, never their
+ * configuration: an entry with anything more is refused, and so is a list
+ * past its count, rather than cut.
+ */
+const Named = z.string().trim().min(1).max(100)
+const Said = z.string().trim().min(1).max(60)
+const Skill = z.strictObject({ name: Named, source: Said })
+const Server = z.strictObject({ name: Named, transport: Said, source: Said, ours: z.boolean() })
+const Skills = z.partialRecord(RunnerCliName, z.array(Skill).max(200))
+const Servers = z.partialRecord(RunnerCliName, z.array(Server).max(100))
+
 const Hello = z.object({
   machine: z.string().trim().min(1).max(100),
   version: z.string().trim().min(1).max(40),
+  /* Absent from a runner from before them, and kept as they were then. */
+  skills: Skills.optional(),
+  mcp: Servers.optional(),
   clis: z
     .array(
       z.object({
-        name: z.enum(['claude', 'codex']),
+        name: RunnerCliName,
         version: z.string().max(40).nullable(),
         path: z.string().max(500),
         outdated: z.boolean(),
@@ -121,10 +138,13 @@ runner.post('/runner/hello', async (c) => {
   const b = body.data
   const stop = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
     await tx`
-      insert into agent_runner (agent_id, workspace_id, machine, version, clis, hello_at)
-      values (${ctx.actorId}, ${ctx.workspaceId}, ${b.machine}, ${b.version}, ${tx.json(b.clis as never)}, now())
+      insert into agent_runner (agent_id, workspace_id, machine, version, clis, skills, mcp, hello_at)
+      values (${ctx.actorId}, ${ctx.workspaceId}, ${b.machine}, ${b.version}, ${tx.json(b.clis as never)},
+              ${tx.json((b.skills ?? {}) as never)}, ${tx.json((b.mcp ?? {}) as never)}, now())
       on conflict (agent_id) do update
-        set machine = excluded.machine, version = excluded.version, clis = excluded.clis, hello_at = now()`
+        set machine = excluded.machine, version = excluded.version, clis = excluded.clis, hello_at = now()
+            ${b.skills === undefined ? tx`` : tx`, skills = excluded.skills`}
+            ${b.mcp === undefined ? tx`` : tx`, mcp = excluded.mcp`}`
     return tx<{ id: string }[]>`
       select id from agent_run
       where agent_id = ${ctx.actorId} and workspace_id = ${ctx.workspaceId}
@@ -156,7 +176,10 @@ runner.post('/runner/bye', async (c) => {
 
 const Claim = z.object({
   machine: z.string().trim().min(1).max(100),
-  cli: z.enum(['claude', 'codex']),
+  /* The CLI the runner would start by its own settings, and its version.
+     The run is the agent's CLI (`run.agent.cli`); this says only which
+     version that is, when they are the same. */
+  cli: RunnerCliName.optional(),
   cli_version: z.string().max(40).nullable().default(null),
 })
 
@@ -172,30 +195,47 @@ type Taken = {
   path: string | null
   by_name: string | null
   session_id: string | null
+  agent_cli: string
+  agent_model: string | null
+  agent_thinking: string | null
 }
 
 /**
  * The oldest queued run of this agent whose thing has no run of it going,
  * taken in the same statement — `for update skip locked`, so two runners on
  * one token never take the same run. A run queued behind a running one on
- * the same thing waits until that one ends.
+ * the same thing waits until that one ends, and none is taken while as
+ * many run as the agent's concurrency allows: the takes of one agent are
+ * one at a time (an advisory lock), so two claims at once cannot both find
+ * room for one. The run is the agent's
+ * CLI, as its manager set it.
  */
 function take(ctx: AuthContext, b: z.infer<typeof Claim>): Promise<Taken | null> {
   return withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
+    await tx`select pg_advisory_xact_lock(hashtextextended(${`agent_claim:${ctx.actorId}`}, 0))`
     const [r] = await tx<Taken[]>`
-      with picked as (
+      with me as (
+        select g.cli, g.model, g.thinking, g.concurrency from agent g
+        where g.actor_id = ${ctx.actorId} and g.workspace_id = ${ctx.workspaceId} and g.deleted_at is null
+      ),
+      picked as (
         select q.id from agent_run q
         where q.agent_id = ${ctx.actorId} and q.workspace_id = ${ctx.workspaceId} and q.state = 'queued'
           and not exists (
             select 1 from agent_run x
             where x.agent_id = q.agent_id and x.object_id = q.object_id and x.state = 'running')
+          and (select count(*) from agent_run x where x.agent_id = q.agent_id and x.state = 'running')
+              < (select concurrency from me)
         order by q.queued_at, q.id
         limit 1
-        for update skip locked
+        for update of q skip locked
       ),
       taken as (
         update agent_run r
-        set state = 'running', started_at = now(), machine = ${b.machine}, cli = ${b.cli}, cli_version = ${b.cli_version}
+        set state = 'running', started_at = now(), machine = ${b.machine}, cli = (select cli from me),
+            cli_version = case when (select cli from me) = ${b.cli ?? null}::text then ${b.cli_version}::text
+                               else (select left(e->>'version', 40) from agent_runner p, jsonb_array_elements(p.clis) e
+                                     where p.agent_id = r.agent_id and e->>'name' = (select cli from me) limit 1) end
         from picked
         where r.id = picked.id and r.state = 'queued'
         returning r.*
@@ -205,8 +245,11 @@ function take(ctx: AuthContext, b: z.infer<typeof Claim>): Promise<Taken | null>
              (select p.session_id from agent_run p
               where p.agent_id = t.agent_id and p.object_id = t.object_id and p.id <> t.id
                 and p.state in ('done', 'failed', 'stopped') and p.session_id is not null
+                /* A session resumes only in the CLI that made it. */
+                and p.cli = (select cli from me)
               order by p.finished_at desc nulls last
-              limit 1) as session_id
+              limit 1) as session_id,
+             (select cli from me) as agent_cli, (select model from me) as agent_model, (select thinking from me) as agent_thinking
       from taken t left join actor a on a.id = t.by_id`
     if (!r) return null
     /* Its notes about the thing are read: the runner reads the thread when
@@ -245,6 +288,28 @@ runner.post('/runner/claim', async (c) => {
     )
   }
   claimsOpen.set(ctx.actorId, open + 1)
+  /* And no more claims open than its concurrency leaves room for beside
+     the runs it is running: held here,
+     not left to the runner. Counted after this claim is, so two at once
+     see each other. */
+  const [room] = await withActor(
+    ctx.actorId,
+    ctx.workspaceId,
+    (tx) => tx<{ concurrency: number; running: number }[]>`
+      select g.concurrency,
+             (select count(*) from agent_run r where r.agent_id = g.actor_id and r.state = 'running')::int as running
+      from agent g where g.actor_id = ${ctx.actorId} and g.workspace_id = ${ctx.workspaceId} and g.deleted_at is null`,
+  ).catch(() => [])
+  if (!room || open + 1 + room.running > room.concurrency) {
+    const left = (claimsOpen.get(ctx.actorId) ?? 1) - 1
+    if (left > 0) claimsOpen.set(ctx.actorId, left)
+    else claimsOpen.delete(ctx.actorId)
+    return c.json(
+      { error: { code: 'rate_limited', message: 'This agent is running as many tasks as it takes at once. Try again in a moment.' } },
+      429,
+      { 'retry-after': String(Math.ceil(RUNNER.poll / 1000)) },
+    )
+  }
   const site = origin(c)
   const signal = c.req.raw.signal
   const deadline = Date.now() + RUNNER.wait
@@ -273,6 +338,9 @@ runner.post('/runner/claim', async (c) => {
             link: `${site}${path}`,
             path,
             session_id: r.session_id,
+            /* How to run it, as its manager set it: values the runner
+               maps itself, never a flag. */
+            agent: { cli: r.agent_cli, model: r.agent_model, thinking: r.agent_thinking },
           },
         })
       }
@@ -394,7 +462,7 @@ const Finish = z.object({
 })
 
 /** What a spend line calls the CLI. */
-const CLIENT = { claude: 'Claude Code', codex: 'Codex' } as const
+const CLIENT = { claude: 'Claude Code', codex: 'Codex', agy: 'Antigravity', gemini: 'Gemini CLI' } as const
 
 /**
  * How a run ended — once: a finished run is `409`. Tokens and cost also
@@ -535,7 +603,7 @@ function runRows(tx: Tx, which: Which, cursor: { at: string; id: string | null }
  * an agent that takes work from them) and may write on the thing, as a
  * mention would. A room the reader sees is one they may write in.
  */
-function mayStop(ctx: AuthContext, r: Row, mine: string | null): boolean {
+function mayStop(ctx: AuthContext, r: Row, mine: Side): boolean {
   return (
     r.takes_work_from !== null &&
     r.created_by !== null &&
@@ -545,7 +613,7 @@ function mayStop(ctx: AuthContext, r: Row, mine: string | null): boolean {
 }
 
 /** A row as the contract says it, with whether the reader may stop it. */
-function shaped(ctx: AuthContext, r: Row, mine: string | null) {
+function shaped(ctx: AuthContext, r: Row, mine: Side) {
   const n = (v: string | null) => (v === null ? 0 : Number(v))
   const live = r.state === 'queued' || r.state === 'running'
   const gives = live && !r.stop_asked && mayStop(ctx, r, mine)
@@ -585,7 +653,7 @@ export async function runsOfTask(tx: Tx, ctx: AuthContext, taskId: string, limit
 }
 
 /** A page, cut where it ends: `<moment>_<id>`. */
-function paged(ctx: AuthContext, rows: Row[], limit: number, mine: string | null) {
+function paged(ctx: AuthContext, rows: Row[], limit: number, mine: Side) {
   const last = rows[rows.length - 1]
   return { runs: rows.map((r) => shaped(ctx, r, mine)), next_cursor: rows.length === limit && last ? `${last.queued_at}_${last.id}` : null }
 }
@@ -603,7 +671,7 @@ runner.get('/tasks/:id/runs', async (c) => {
     const [t] = await tx`select 1 from task where id = ${id} and deleted_at is null`
     if (!t) return null
     const rows = await runRows(tx, { task: id }, cursor, limit)
-    return paged(ctx, rows, limit, rows.length ? await connectorOf(tx, ctx) : null)
+    return paged(ctx, rows, limit, rows.length ? await connectorOf(tx, ctx) : NO_SIDE)
   })
   if (!read) return c.json(missing, 404)
   return c.json(read)
@@ -625,7 +693,7 @@ runner.get('/agents/:id/runs', async (c) => {
     if (!g) return 'missing' as const
     if (!allow(ctx, 'agent.work.read', { connectedIt: g.created_by === ctx.actorId })) return 'forbidden' as const
     const rows = await runRows(tx, { agent: id, workspace: ctx.workspaceId }, cursor, limit)
-    return paged(ctx, rows, limit, rows.length ? await connectorOf(tx, ctx) : null)
+    return paged(ctx, rows, limit, rows.length ? await connectorOf(tx, ctx) : NO_SIDE)
   })
   if (read === 'missing') return c.json(missing, 404)
   if (read === 'forbidden') return c.json(forbidden, 403)

@@ -19,7 +19,7 @@ import { pageSize, timeCursor } from './limits.js'
 import { used } from './used.js'
 import { listTaker } from './tasks.js'
 import { momentFor, readAsked } from './reminders.js'
-import { connectorOf, mayGive, type WorkFrom } from '../intake.js'
+import { connectorOf, mayGive, workFromSaid, type WorkFrom } from '../intake.js'
 
 type Vars = { ctx: AuthContext }
 export const chat = new Hono<{ Variables: Vars }>()
@@ -907,7 +907,7 @@ chat.get('/conversations/:id/members', async (c) => {
       ...(takes_work_from
         ? {
             connected_by_name: connected_by_name as string,
-            takes_work_from: takes_work_from as WorkFrom,
+            takes_work_from: workFromSaid(takes_work_from as WorkFrom),
             may_give_work: mayGive(
               ctx,
               { actor_id: String(r.actor_id), takes_work_from: takes_work_from as WorkFrom, created_by: String(connected_by) },

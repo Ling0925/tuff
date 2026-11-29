@@ -1,0 +1,297 @@
+import { test, after } from 'node:test'
+import assert from 'node:assert/strict'
+import postgres from 'postgres'
+import { app } from '../src/http/routes.js'
+import { RUNNER } from '../src/http/runner.js'
+import { closeRealtime } from '../src/realtime.js'
+import { startSession } from '../src/auth/flows.js'
+import { addPerson, bearerFor, closeDb, makeOwner, makeProject } from './helpers.js'
+
+/*
+ * An agent's settings.
+ *
+ * Yuri's agent is reached by a runner. He says which CLI it runs, the
+ * model, how hard it thinks, how many at once and what it is for; the
+ * server keeps them, sends them with each claim as values, and holds the
+ * agent to its concurrency itself. Nobody else changes them. The runner
+ * says what its CLIs have on the machine, by name, capped.
+ */
+
+RUNNER.wait = 100
+RUNNER.poll = 30
+
+const owner = postgres(process.env.DATABASE_URL!, { max: 1, onnotice: () => {} })
+after(async () => {
+  await owner.end()
+  await closeRealtime()
+  await closeDb()
+})
+
+async function send(method: string, path: string, token: string, body?: unknown) {
+  const r = await app.request(path, {
+    method,
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  })
+  return {
+    status: r.status,
+    retry: r.headers.get('retry-after'),
+    body: (await r.json().catch(() => ({}))) as Record<string, unknown>,
+  }
+}
+const HELLO = {
+  machine: 'iMac',
+  version: '0.2.0',
+  clis: [
+    { name: 'claude', version: '2.1.332', path: '/usr/local/bin/claude', outdated: false },
+    { name: 'codex', version: '0.80.0', path: '/usr/local/bin/codex', outdated: false },
+  ],
+  running: [],
+}
+const CLAIM = { machine: 'iMac', cli: 'claude', cli_version: '2.1.332' }
+type Row = {
+  actor_id: string
+  cli?: string
+  model?: string | null
+  thinking?: string | null
+  concurrency?: number
+  description?: string | null
+  runner?: { skills?: Record<string, unknown[]>; mcp?: Record<string, unknown[]> } | null
+}
+
+async function setUp() {
+  const boss = await makeOwner()
+  const project = await makeProject(boss.ctx, boss.workspaceId, 'Site')
+  const rights = ['task.create', 'channel.create', 'edit.any']
+  const yuri = await addPerson(boss.ctx, boss.workspaceId, 'member', [project], rights)
+  const bob = await addPerson(boss.ctx, boss.workspaceId, 'member', [project], rights)
+  await owner`update actor set name = 'Yuri' where id = ${yuri.actorId}`
+  assert.equal((await send('PATCH', `/api/people/${yuri.actorId}`, boss.token, { may_connect_agents: true })).status, 200)
+  const yuriT = (await startSession(yuri.actorId, boss.workspaceId, {}, null)).access_token
+  const bobT = await bearerFor(bob.actorId, boss.workspaceId)
+  const made = await send('POST', '/api/agents', yuriT, { name: 'Runner', project_ids: [project], reach: 'runner' })
+  assert.equal(made.status, 201, JSON.stringify(made.body))
+  const agent = { id: made.body.agent_id as string, token: made.body.token as string }
+  return { boss, project, yuri, yuriT, bob, bobT, agent }
+}
+const read = async (token: string, id: string) =>
+  ((await send('GET', '/api/agents', token)).body.agents as Row[]).find((a) => a.actor_id === id)!
+const task = async (token: string, project: string, title: string, assignee_ids: string[]) => {
+  const r = await send('POST', `/api/projects/${project}/tasks`, token, { title, assignee_ids })
+  assert.equal(r.status, 201, JSON.stringify(r.body))
+  return r.body.id as string
+}
+
+test('the runtime settings start at their defaults, are changed by its connector alone, and read back to everybody', async () => {
+  const { boss, yuriT, bobT, agent } = await setUp()
+  const fresh = await read(yuriT, agent.id)
+  assert.deepEqual([fresh.cli, fresh.model, fresh.thinking, fresh.concurrency, fresh.description], ['claude', null, null, 8, null])
+
+  const set = { cli: 'codex', model: 'gpt-5.1-codex', thinking: 'high', concurrency: 2, description: 'Fixes the build.' }
+  for (const token of [bobT, boss.token, agent.token]) {
+    assert.equal((await send('PATCH', `/api/agents/${agent.id}`, token, set)).status, 403)
+  }
+  const changed = await send('PATCH', `/api/agents/${agent.id}`, yuriT, set)
+  assert.equal(changed.status, 200, JSON.stringify(changed.body))
+  for (const token of [yuriT, bobT]) {
+    const r = await read(token, agent.id)
+    assert.deepEqual([r.cli, r.model, r.thinking, r.concurrency, r.description], ['codex', 'gpt-5.1-codex', 'high', 2, 'Fixes the build.'])
+  }
+  // list_people says what it is for.
+  const people = (await send('GET', '/api/people', bobT)).body.people as { actor_id: string; description?: string | null }[]
+  assert.equal(people.find((p) => p.actor_id === agent.id)!.description, 'Fixes the build.')
+  // Logged with what changed, never the description's words.
+  const [logged] = await owner<{ meta: Record<string, unknown> }[]>`
+    select meta from activity_event where action = 'agent.settings' and workspace_id = ${boss.workspaceId}`
+  assert.deepEqual(logged!.meta.changed, ['cli', 'model', 'thinking', 'concurrency', 'description'])
+  assert.equal(JSON.stringify(logged!.meta).includes('Fixes the build'), false)
+
+  // One field leaves the rest; empty is none.
+  assert.equal((await send('PATCH', `/api/agents/${agent.id}`, yuriT, { model: '', thinking: null })).status, 200)
+  const after = await read(yuriT, agent.id)
+  assert.deepEqual([after.cli, after.model, after.thinking, after.concurrency], ['codex', null, null, 2])
+})
+
+test('a setting that could become a flag, a path or a shell word is refused, and nothing changes', async () => {
+  const { yuriT, agent } = await setUp()
+  for (const bad of [
+    { cli: 'bash' },
+    { cli: '/usr/bin/claude' },
+    { cli: 'claude --dangerously-skip-permissions' },
+    { model: '--dangerously-skip-permissions' },
+    { model: 'opus; rm -rf ~' },
+    { model: 'a b' },
+    { model: 'x'.repeat(101) },
+    { thinking: 'ultra' },
+    { concurrency: 0 },
+    { concurrency: 9 },
+    { concurrency: 2.5 },
+    { description: 'x'.repeat(256) },
+    { people: Array.from({ length: 101 }, () => crypto.randomUUID()) },
+  ]) {
+    const r = await send('PATCH', `/api/agents/${agent.id}`, yuriT, bad)
+    assert.equal(r.status, 400, `${JSON.stringify(bad).slice(0, 80)}: ${r.status}`)
+  }
+  const r = await read(yuriT, agent.id)
+  assert.deepEqual([r.cli, r.model, r.thinking, r.concurrency, r.description], ['claude', null, null, 8, null])
+  // On the row too: the database's own checks.
+  await assert.rejects(owner`update agent set model = '-x' where actor_id = ${agent.id}`)
+  await assert.rejects(owner`update agent set cli = 'a b' where actor_id = ${agent.id}`)
+  await assert.rejects(owner`update agent set concurrency = 9 where actor_id = ${agent.id}`)
+})
+
+test('the claim carries the agent’s settings as values, and the run is its CLI', async () => {
+  const { project, yuriT, agent } = await setUp()
+  assert.equal((await send('POST', '/api/runner/hello', agent.token, HELLO)).status, 200)
+  await task(yuriT, project, 'First', [agent.id])
+  const first = await send('POST', '/api/runner/claim', agent.token, CLAIM)
+  assert.equal(first.status, 200, JSON.stringify(first.body))
+  assert.deepEqual((first.body.run as { agent: unknown }).agent, { cli: 'claude', model: null, thinking: null })
+  const one = (first.body.run as { id: string }).id
+  assert.equal((await send('POST', `/api/runner/runs/${one}/finish`, agent.token, { outcome: 'done' })).status, 200)
+
+  assert.equal(
+    (await send('PATCH', `/api/agents/${agent.id}`, yuriT, { cli: 'codex', model: 'gpt-5.1-codex', thinking: 'max' })).status,
+    200,
+  )
+  await task(yuriT, project, 'Second', [agent.id])
+  const second = await send('POST', '/api/runner/claim', agent.token, CLAIM)
+  assert.equal(second.status, 200, JSON.stringify(second.body))
+  const run = second.body.run as { id: string; agent: unknown }
+  assert.deepEqual(run.agent, { cli: 'codex', model: 'gpt-5.1-codex', thinking: 'max' })
+  // The run says the agent's CLI, at the version its hello said for it.
+  const [row] = await owner<{ cli: string; cli_version: string | null }[]>`select cli, cli_version from agent_run where id = ${run.id}`
+  assert.deepEqual({ ...row }, { cli: 'codex', cli_version: '0.80.0' })
+
+  // A CLI the runner does not have fails the run with cli_missing, said on the run.
+  const failed = await send('POST', `/api/runner/runs/${run.id}/finish`, agent.token, { outcome: 'failed', error_code: 'cli_missing' })
+  assert.equal(failed.status, 200, JSON.stringify(failed.body))
+  const shown = await send('GET', `/api/runs/${run.id}`, yuriT)
+  const said = shown.body.run as { error_code: string; cli: string; machine: string }
+  assert.deepEqual([said.error_code, said.cli, said.machine], ['cli_missing', 'codex', 'iMac'])
+})
+
+test('the server holds the agent to its concurrency: past it a claim is 429 with Retry-After 5, and a run finished makes room', async () => {
+  const { project, yuriT, agent } = await setUp()
+  const was = RUNNER.poll
+  RUNNER.poll = 5000
+  try {
+    assert.equal((await send('PATCH', `/api/agents/${agent.id}`, yuriT, { concurrency: 1 })).status, 200)
+    await task(yuriT, project, 'One', [agent.id])
+    await task(yuriT, project, 'Two', [agent.id])
+    const first = await send('POST', '/api/runner/claim', agent.token, CLAIM)
+    assert.equal(first.status, 200, JSON.stringify(first.body))
+    // One running and the agent takes one at a time: the next claim waits.
+    const refused = await send('POST', '/api/runner/claim', agent.token, CLAIM)
+    assert.equal(refused.status, 429, JSON.stringify(refused.body))
+    assert.equal(refused.retry, '5')
+    const [n] = await owner<{ n: number }[]>`select count(*)::int as n from agent_run where agent_id = ${agent.id} and state = 'running'`
+    assert.equal(n!.n, 1)
+
+    // Finished: room for the second.
+    const id = (first.body.run as { id: string }).id
+    assert.equal((await send('POST', `/api/runner/runs/${id}/finish`, agent.token, { outcome: 'done' })).status, 200)
+    const next = await send('POST', '/api/runner/claim', agent.token, CLAIM)
+    assert.equal(next.status, 200, JSON.stringify(next.body))
+    assert.notEqual((next.body.run as { id: string }).id, id)
+  } finally {
+    RUNNER.poll = was
+  }
+
+  // Two at once: one more runs beside the one running, and the next waits.
+  assert.equal((await send('PATCH', `/api/agents/${agent.id}`, yuriT, { concurrency: 2 })).status, 200)
+  await task(yuriT, project, 'Three', [agent.id])
+  await task(yuriT, project, 'Four', [agent.id])
+  const third = await send('POST', '/api/runner/claim', agent.token, CLAIM)
+  assert.equal(third.status, 200, JSON.stringify(third.body))
+  assert.equal((await send('POST', '/api/runner/claim', agent.token, CLAIM)).status, 429)
+})
+
+test('the hello says what its CLIs have, by name: kept with its presence, read by its manager alone, and refused past its caps', async () => {
+  const { yuriT, bobT, agent } = await setUp()
+  const skills = { claude: [{ name: 'review', source: 'user' }], codex: [{ name: 'deploy', source: 'project' }] }
+  const mcp = {
+    claude: [
+      { name: 'tuff', transport: 'http', source: 'user', ours: true },
+      { name: 'github', transport: 'stdio', source: 'project', ours: false },
+    ],
+  }
+  const hi = await send('POST', '/api/runner/hello', agent.token, { ...HELLO, skills, mcp })
+  assert.equal(hi.status, 200, JSON.stringify(hi.body))
+  const mine = await read(yuriT, agent.id)
+  assert.deepEqual(mine.runner!.skills, skills)
+  assert.deepEqual(mine.runner!.mcp, mcp)
+  const bobs = await read(bobT, agent.id)
+  assert.equal(bobs.runner!.skills, undefined)
+  assert.equal(bobs.runner!.mcp, undefined)
+
+  // A hello from a runner that says neither keeps what was said.
+  assert.equal((await send('POST', '/api/runner/hello', agent.token, HELLO)).status, 200)
+  assert.deepEqual((await read(yuriT, agent.id)).runner!.skills, skills)
+
+  for (const [why, body] of [
+    ['201 skills', { skills: { claude: Array.from({ length: 201 }, (_, i) => ({ name: `s${i}`, source: 'user' })) } }],
+    [
+      '101 servers',
+      { mcp: { claude: Array.from({ length: 101 }, (_, i) => ({ name: `m${i}`, transport: 'http', source: 'user', ours: false })) } },
+    ],
+    ['a name past 100', { skills: { claude: [{ name: 'x'.repeat(101), source: 'user' }] } }],
+    ['a source past 60', { skills: { claude: [{ name: 'x', source: 'y'.repeat(61) }] } }],
+    [
+      'a configuration',
+      { mcp: { claude: [{ name: 'x', transport: 'stdio', source: 'user', ours: false, command: 'node', env: { KEY: 's' } }] } },
+    ],
+    ['a CLI not on the list', { skills: { bash: [{ name: 'x', source: 'user' }] } }],
+    ['a list, not by CLI', { skills: [{ name: 'x', source: 'user' }] }],
+  ] as const) {
+    const r = await send('POST', '/api/runner/hello', agent.token, { ...HELLO, ...body })
+    assert.equal(r.status, 400, `${why}: ${r.status}`)
+  }
+  assert.deepEqual((await read(yuriT, agent.id)).runner!.skills, skills)
+
+  // A CLI the list has, said in the hello.
+  const more = await send('POST', '/api/runner/hello', agent.token, {
+    ...HELLO,
+    clis: [...HELLO.clis, { name: 'gemini', version: '1.0.0', path: '/usr/local/bin/gemini', outdated: false }],
+  })
+  assert.equal(more.status, 200, JSON.stringify(more.body))
+})
+
+test('a run resumes only a session its own CLI made', async () => {
+  const { project, yuriT, agent } = await setUp()
+  assert.equal((await send('POST', '/api/runner/hello', agent.token, HELLO)).status, 200)
+  const t = await task(yuriT, project, 'Resume me', [agent.id])
+  const naming = {
+    type: 'doc',
+    content: [
+      {
+        type: 'paragraph',
+        content: [
+          { type: 'mention', attrs: { id: agent.id, label: 'Runner' } },
+          { type: 'text', text: ' again' },
+        ],
+      },
+    ],
+  }
+  const runOnce = async (session: string) => {
+    const r = await send('POST', '/api/runner/claim', agent.token, CLAIM)
+    assert.equal(r.status, 200, JSON.stringify(r.body))
+    const run = r.body.run as { id: string; session_id: string | null }
+    assert.equal(
+      (await send('POST', `/api/runner/runs/${run.id}/finish`, agent.token, { outcome: 'done', session_id: session })).status,
+      200,
+    )
+    return run.session_id
+  }
+  assert.equal(await runOnce('claude-session'), null)
+
+  // Codex next: Claude's session is not handed to it.
+  assert.equal((await send('PATCH', `/api/agents/${agent.id}`, yuriT, { cli: 'codex' })).status, 200)
+  assert.equal((await send('POST', `/api/tasks/${t}/comments`, yuriT, { body: naming })).status, 201)
+  assert.equal(await runOnce('codex-thread'), null)
+
+  // Back to Claude: its own session, not Codex's thread.
+  assert.equal((await send('PATCH', `/api/agents/${agent.id}`, yuriT, { cli: 'claude' })).status, 200)
+  assert.equal((await send('POST', `/api/tasks/${t}/comments`, yuriT, { body: naming })).status, 201)
+  assert.equal(await runOnce('claude-again'), 'claude-session')
+})

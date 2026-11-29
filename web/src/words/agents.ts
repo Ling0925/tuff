@@ -131,6 +131,72 @@ export const AGENTS = say({
     'Couldn’t change who can give it work. Try again.',
     'Impossible de modifier qui peut lui confier du travail. Réessayez.',
   ],
+  /* Chosen people. */
+  givesChosen: ['Chosen people', 'Personnes choisies'],
+  givesChosenLine: ['You and the people you pick', 'Vous et les personnes que vous choisissez'],
+  /** Who it takes work from, its connector first: *Yuri, Sam and Ana*, or *Yuri and 4 others* past three. */
+  chosenSummary: [
+    (names: string[]) =>
+      names.length > 3
+        ? `${names[0]} and ${names.length - 1} others`
+        : names.length > 1
+          ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
+          : (names[0] ?? ''),
+    (names: string[]) =>
+      names.length > 3
+        ? `${names[0]} et ${names.length - 1} autres personnes`
+        : names.length > 1
+          ? `${names.slice(0, -1).join(', ')} et ${names.at(-1)}`
+          : (names[0] ?? ''),
+  ],
+  givesChosenOfLine: ['They can assign or mention it', 'Ces personnes peuvent l’attribuer ou le mentionner'],
+  chosenFind: ['Find a person', 'Trouver une personne'],
+  chosenNoneFound: ['Nobody on its projects by that name.', 'Personne de ce nom sur ses projets.'],
+  /** Beside its connector in the picker, ticked and not to be unticked. */
+  chosenAlways: ['Always', 'Toujours'],
+  chosenTick: [(name: string) => `Can give it work: ${name}`, (name: string) => `Peut lui confier du travail : ${name}`],
+  couldntChangePeople: ['Couldn’t change the people. Try again.', 'Impossible de modifier les personnes. Réessayez.'],
+  /* Its page in tabs. */
+  tabs: ['Agent', 'Agent'],
+  tabOverview: ['Overview', 'Aperçu'],
+  tabSettings: ['Settings', 'Paramètres'],
+  tabCapabilities: ['Capabilities', 'Capacités'],
+  descriptionLabel: ['Description', 'Description'],
+  descriptionPlaceholder: ['What it’s for', 'À quoi il sert'],
+  couldntSaveDescription: ['Couldn’t save the description. Try again.', 'Impossible d’enregistrer la description. Réessayez.'],
+  /* How it runs, for an agent reached by a runner. */
+  runtimeHead: ['Runtime', 'Exécution'],
+  cliLabel: ['CLI', 'CLI'],
+  cliHint: ['What it starts for each task', 'Ce qu’il lance pour chaque tâche'],
+  cliNotThere: [(machine: string) => `Not on ${machine}`, (machine: string) => `Absent de ${machine}`],
+  cliNotSeen: ['Not found yet', 'Pas encore trouvé'],
+  modelLabel: ['Model', 'Modèle'],
+  modelHint: ['Leave empty for its default', 'Laissez vide pour le modèle par défaut'],
+  modelDefault: [(cli: string) => `${cli} default`, (cli: string) => `Par défaut de ${cli}`],
+  modelBad: ['Letters, digits and . _ : / - only', 'Lettres, chiffres et . _ : / - uniquement'],
+  thinkingLabel: ['Thinking', 'Réflexion'],
+  thinkingHint: ['How hard it thinks', 'Avec quelle intensité il réfléchit'],
+  thinkingDefault: ['Default', 'Par défaut'],
+  thinkingLow: ['Low', 'Faible'],
+  thinkingMedium: ['Medium', 'Moyenne'],
+  thinkingHigh: ['High', 'Élevée'],
+  thinkingMax: ['Max', 'Max'],
+  atOnceLabel: ['At once', 'En parallèle'],
+  atOnceHint: ['How many tasks it works on at the same time', 'Combien de tâches il traite en même temps'],
+  atOnceFewer: ['Fewer', 'Moins'],
+  atOnceMore: ['More', 'Plus'],
+  couldntSaveRuntime: ['Couldn’t save it. Try again.', 'Impossible d’enregistrer. Réessayez.'],
+  onThisMac: ['On this Mac', 'Sur ce Mac'],
+  /* What its CLI has on the machine — Capabilities. */
+  capsHint: [
+    'What its runner last said it found. Names only.',
+    'Ce que son runner a trouvé lors de son dernier signalement. Les noms seulement.',
+  ],
+  capsNotYet: ['Its runner hasn’t said yet.', 'Son runner ne l’a pas encore indiqué.'],
+  skillsHead: ['Skills', 'Compétences'],
+  mcpHead: ['MCP servers', 'Serveurs MCP'],
+  capsNone: ['None', 'Aucun'],
+  mcpOurs: ['Turned off for runs: it is this Tuff', 'Désactivé pour les exécutions : c’est ce Tuff'],
   people: ['People', 'Personnes'],
   copy: ['Copy', 'Copier'],
   copied: ['Copied', 'Copié'],

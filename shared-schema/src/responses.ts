@@ -141,7 +141,10 @@ export const PersonInWorkspace = z.object({
   /**
    * Whom an agent takes work from, for agents only:
    * `connector`, its connector alone (and their other agents), or
-   * `project`, anybody on its projects. Absent on a person.
+   * `project`, anybody on its projects. Absent on a person. An agent that
+   * takes work from chosen people is said
+   * as `connector` — the narrower of the two the apps' decoders know —
+   * and `may_give_work` is the answer for the reader.
    */
   takes_work_from: z.enum(['connector', 'project']).optional(),
   /**
@@ -150,6 +153,9 @@ export const PersonInWorkspace = z.object({
    * shows one the reader may not give work to, and says whose it is.
    */
   may_give_work: z.boolean().optional(),
+  /** What an agent is for, as its manager wrote it, up to 255 characters.
+      For agents only. */
+  description: z.string().nullable().optional(),
 })
 
 /** The same person, as a project's member list answers: with their rights. */
@@ -1149,6 +1155,15 @@ export const RunnerPresence = z.object({
   version: z.string(),
   last_seen: z.string(),
   clis: z.array(RunnerCli),
+  /**
+   * To whoever manages it: the skills each CLI has on the machine, keyed by
+   * the CLI — names and where they come from, never their configuration.
+   */
+  skills: z.record(z.string(), z.array(z.object({ name: z.string(), source: z.string() }))).optional(),
+  /** To whoever manages it: the MCP servers each CLI has, keyed by the CLI; `ours` for one that reaches this Tuff, which a run turns off. */
+  mcp: z
+    .record(z.string(), z.array(z.object({ name: z.string(), transport: z.string(), source: z.string(), ours: z.boolean() })))
+    .optional(),
 })
 /** `POST /api/runner/hello` — the runs somebody asked to stop. */
 export const RunnerHelloAnswer = z.object({ stop: z.array(Uuid) })
@@ -1166,6 +1181,13 @@ export const RunnerRun = z.object({
   path: z.string(),
   /** The last finished run's session on the same thing, to continue it. */
   session_id: z.string().nullable(),
+  /**
+   * How to run it, as the agent's manager set it.
+   * Values, never flags: `cli` one of the server's list (a runner without it
+   * fails the run with `cli_missing`), `model` a model's id or null for the
+   * CLI's own, `thinking` `low` to `max` or null for the CLI's own.
+   */
+  agent: z.object({ cli: z.string(), model: z.string().nullable(), thinking: z.string().nullable() }),
 })
 export const RunnerClaimed = z.object({ run: RunnerRun })
 /** `POST /api/runner/runs/:id/steps` — and whether somebody asked to stop it. */
@@ -2071,6 +2093,22 @@ export const AgentRow = z.object({
   /** Reached by runner: what its runner said in its last hello, or null
       when it never said one. */
   runner: RunnerPresence.nullable().optional(),
+  /**
+   * Present when it takes work from chosen people, and then the people
+   * picked, still in the workspace (`takes_work_from` says `connector` for
+   * it, so a decoder that knows two values still reads it).
+   */
+  chosen_people: z.array(z.object({ actor_id: Uuid, name: z.string() })).optional(),
+  /** What it is for, up to 255 characters, or null. */
+  description: z.string().nullable().optional(),
+  /** The CLI its runner starts — one of `claude`, `codex`, `agy`, `gemini`. */
+  cli: z.string().optional(),
+  /** The model its CLI is told, or null for the CLI's own. */
+  model: z.string().nullable().optional(),
+  /** How hard it thinks — `low`, `medium`, `high`, `max` — or null for the CLI's own. */
+  thinking: z.string().nullable().optional(),
+  /** How many runs it takes at once, 1 to 8. */
+  concurrency: z.int().optional(),
 })
 export const AgentList = z.object({ agents: z.array(AgentRow) })
 /** A new token for an agent, the old one ended — `POST /api/agents/:id/token`. Said once. */

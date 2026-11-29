@@ -9,7 +9,7 @@ import { allow, planSaid, type AuthContext } from '../auth/context.js'
 import { record } from './activity.js'
 import { startNowhereSession, startSession } from '../auth/flows.js'
 import { metaOf } from './limits.js'
-import { connectorOf, mayGive, type WorkFrom } from '../intake.js'
+import { connectorOf, mayGive, workFromSaid, type WorkFrom } from '../intake.js'
 
 type Vars = { ctx: AuthContext }
 export const people = new Hono<{ Variables: Vars }>()
@@ -49,7 +49,9 @@ people.get('/people', async (c) => {
               -- An agent's last visit, which a task it is working on shows.
               h.active_at,
               -- Whom an agent takes work from, and whose it is.
-              g.takes_work_from, g.created_by as connected_by, c.name as connected_by_name
+              g.takes_work_from, g.created_by as connected_by, c.name as connected_by_name,
+              -- What it is for, as its manager wrote it.
+              g.description as agent_description
        from membership m
        join actor a on a.id = m.actor_id
        left join agents_last_here() h on h.actor_id = m.actor_id
@@ -68,14 +70,15 @@ people.get('/people', async (c) => {
   /* What each of them may start, said once here rather than worked out by
      every client from a switch and a flag — `docs/specs/member-rights.md`. */
   return c.json({
-    people: rows.map(({ active_at, takes_work_from, connected_by, connected_by_name, ...r }) => ({
+    people: rows.map(({ active_at, takes_work_from, connected_by, connected_by_name, agent_description, ...r }) => ({
       ...faced(r),
       ...(r.agent
         ? {
             active_at: active_at ? (active_at as Date).toISOString() : null,
             status: doing.get(String(r.actor_id)) ?? null,
             connected_by_name: (connected_by_name as string | null) ?? null,
-            takes_work_from: takes_work_from as WorkFrom,
+            description: (agent_description as string | null) ?? null,
+            takes_work_from: workFromSaid(takes_work_from as WorkFrom),
             may_give_work: mayGive(
               ctx,
               { actor_id: String(r.actor_id), takes_work_from: takes_work_from as WorkFrom, created_by: String(connected_by) },

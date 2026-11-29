@@ -125,6 +125,8 @@ export type WebEdition = {
     RunHere: ComponentType<{ agentId: string; name: string; token: string }>
     /** Running on this Mac, and the press that stops it. */
     RunningHere: ComponentType<{ agentId: string; onStopped?: () => void }>
+    /** A runner agent's folders on this Mac, under Runtime. Kept by the app, never sent to the server. */
+    Folders: ComponentType<{ agentId: string }>
     /** Account → Notifications in the app, in place of the browser's push. */
     ThisMac: ComponentType<{ unread: () => Promise<number> }>
     /** What the sign-in says only in the app. */

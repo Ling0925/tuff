@@ -29,6 +29,11 @@ export const RUNS = say({
   reachChanged: ['It’s no longer reached by a runner', 'Il n’est plus joint par un runner'],
   disconnected: ['It was disconnected', 'Il a été déconnecté'],
   tooOld: ['Its CLI is too old to run', 'Sa CLI est trop ancienne pour s’exécuter'],
+  /* The CLI its manager chose is not on the machine that took the run. */
+  cliMissing: [
+    (cli: string, machine: string | null) => (machine ? `${cli} isn’t installed on ${machine}` : `${cli} isn’t installed`),
+    (cli: string, machine: string | null) => (machine ? `${cli} n’est pas installé sur ${machine}` : `${cli} n’est pas installé`),
+  ],
   steps: [(n: number) => (one(n) ? `${n} step` : `${n} steps`), (n: number) => (one(n) ? `${n} étape` : `${n} étapes`)],
   showSteps: ['Show steps', 'Afficher les étapes'],
   hideSteps: ['Hide steps', 'Masquer les étapes'],

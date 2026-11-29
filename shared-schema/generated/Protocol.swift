@@ -1085,11 +1085,16 @@ public enum API {
         public let authorizationSet: Bool?
         public let avatarURL: String?
         public let canDisconnect, canManage: Bool
+        public let chosenPeople: [ChosenPerson]?
+        public let cli: String?
+        public let concurrency: Int?
         public let connections: [ConnectionElement]?
         public let createdAt: String
         public let createdBy: String
         public let createdByName: String
+        public let description: String?
         public let mayGiveWork: Bool?
+        public let model: String?
         public let name: String
         public let offeredProjectIDS, projectIDS: [String]
         public let reach: String
@@ -1097,6 +1102,7 @@ public enum API {
         public let status: AgentStatus?
         public let stopped: Bool?
         public let takesWorkFrom: TakesWorkFrom?
+        public let thinking: String?
         public let webhookShape: String?
         public let webhookStopped: Bool?
         public let webhookURL: String?
@@ -1108,33 +1114,41 @@ public enum API {
             case avatarURL = "avatar_url"
             case canDisconnect = "can_disconnect"
             case canManage = "can_manage"
-            case connections
+            case chosenPeople = "chosen_people"
+            case cli, concurrency, connections
             case createdAt = "created_at"
             case createdBy = "created_by"
             case createdByName = "created_by_name"
+            case description
             case mayGiveWork = "may_give_work"
-            case name
+            case model, name
             case offeredProjectIDS = "offered_project_ids"
             case projectIDS = "project_ids"
             case reach, runner, status, stopped
             case takesWorkFrom = "takes_work_from"
+            case thinking
             case webhookShape = "webhook_shape"
             case webhookStopped = "webhook_stopped"
             case webhookURL = "webhook_url"
         }
 
-        public init(activeAt: String?, actorID: String, authorizationSet: Bool?, avatarURL: String?, canDisconnect: Bool, canManage: Bool, connections: [ConnectionElement]?, createdAt: String, createdBy: String, createdByName: String, mayGiveWork: Bool?, name: String, offeredProjectIDS: [String], projectIDS: [String], reach: String, runner: RunnerPresence?, status: AgentStatus?, stopped: Bool?, takesWorkFrom: TakesWorkFrom?, webhookShape: String?, webhookStopped: Bool?, webhookURL: String?) {
+        public init(activeAt: String?, actorID: String, authorizationSet: Bool?, avatarURL: String?, canDisconnect: Bool, canManage: Bool, chosenPeople: [ChosenPerson]?, cli: String?, concurrency: Int?, connections: [ConnectionElement]?, createdAt: String, createdBy: String, createdByName: String, description: String?, mayGiveWork: Bool?, model: String?, name: String, offeredProjectIDS: [String], projectIDS: [String], reach: String, runner: RunnerPresence?, status: AgentStatus?, stopped: Bool?, takesWorkFrom: TakesWorkFrom?, thinking: String?, webhookShape: String?, webhookStopped: Bool?, webhookURL: String?) {
             self.activeAt = activeAt
             self.actorID = actorID
             self.authorizationSet = authorizationSet
             self.avatarURL = avatarURL
             self.canDisconnect = canDisconnect
             self.canManage = canManage
+            self.chosenPeople = chosenPeople
+            self.cli = cli
+            self.concurrency = concurrency
             self.connections = connections
             self.createdAt = createdAt
             self.createdBy = createdBy
             self.createdByName = createdByName
+            self.description = description
             self.mayGiveWork = mayGiveWork
+            self.model = model
             self.name = name
             self.offeredProjectIDS = offeredProjectIDS
             self.projectIDS = projectIDS
@@ -1143,9 +1157,26 @@ public enum API {
             self.status = status
             self.stopped = stopped
             self.takesWorkFrom = takesWorkFrom
+            self.thinking = thinking
             self.webhookShape = webhookShape
             self.webhookStopped = webhookStopped
             self.webhookURL = webhookURL
+        }
+    }
+
+    // MARK: - ChosenPerson
+    public struct ChosenPerson: Codable, Sendable {
+        public let actorID: String
+        public let name: String
+
+        public enum CodingKeys: String, CodingKey {
+            case actorID = "actor_id"
+            case name
+        }
+
+        public init(actorID: String, name: String) {
+            self.actorID = actorID
+            self.name = name
         }
     }
 
@@ -1174,22 +1205,26 @@ public enum API {
     public struct RunnerPresence: Codable, Sendable {
         public let clis: [RunnerCLI]
         public let lastSeen, machine: String
+        public let mcp: [String: [MCP]]?
         public let onAir: Bool
+        public let skills: [String: [Skill]]?
         public let version: String
 
         public enum CodingKeys: String, CodingKey {
             case clis
             case lastSeen = "last_seen"
-            case machine
+            case machine, mcp
             case onAir = "on_air"
-            case version
+            case skills, version
         }
 
-        public init(clis: [RunnerCLI], lastSeen: String, machine: String, onAir: Bool, version: String) {
+        public init(clis: [RunnerCLI], lastSeen: String, machine: String, mcp: [String: [MCP]]?, onAir: Bool, skills: [String: [Skill]]?, version: String) {
             self.clis = clis
             self.lastSeen = lastSeen
             self.machine = machine
+            self.mcp = mcp
             self.onAir = onAir
+            self.skills = skills
             self.version = version
         }
     }
@@ -1208,6 +1243,30 @@ public enum API {
             self.outdated = outdated
             self.path = path
             self.version = version
+        }
+    }
+
+    // MARK: - MCP
+    public struct MCP: Codable, Sendable {
+        public let name: String
+        public let ours: Bool
+        public let source, transport: String
+
+        public init(name: String, ours: Bool, source: String, transport: String) {
+            self.name = name
+            self.ours = ours
+            self.source = source
+            self.transport = transport
+        }
+    }
+
+    // MARK: - Skill
+    public struct Skill: Codable, Sendable {
+        public let name, source: String
+
+        public init(name: String, source: String) {
+            self.name = name
+            self.source = source
         }
     }
 
@@ -4538,7 +4597,9 @@ public enum API {
         public let actorID: String
         public let agent: Bool?
         public let avatarURL, connectedByName: String?
-        public let connectsAgents, createsProjects, invitesPeople: Bool?
+        public let connectsAgents, createsProjects: Bool?
+        public let description: String?
+        public let invitesPeople: Bool?
         public let joinedAt: String?
         public let mayConnectAgents, mayCreateChannels: Bool?
         public let mayCreateProjects: Bool?
@@ -4560,6 +4621,7 @@ public enum API {
             case connectedByName = "connected_by_name"
             case connectsAgents = "connects_agents"
             case createsProjects = "creates_projects"
+            case description
             case invitesPeople = "invites_people"
             case joinedAt = "joined_at"
             case mayConnectAgents = "may_connect_agents"
@@ -4575,7 +4637,7 @@ public enum API {
             case title
         }
 
-        public init(activeAt: String?, actorID: String, agent: Bool?, avatarURL: String?, connectedByName: String?, connectsAgents: Bool?, createsProjects: Bool?, invitesPeople: Bool?, joinedAt: String?, mayConnectAgents: Bool?, mayCreateChannels: Bool?, mayCreateProjects: Bool?, mayGiveWork: Bool?, mayInvitePeople: Bool?, maySeeMembers: Bool?, name: String, presence: Presence?, role: String?, seesMembers: Bool?, status: AgentStatus?, takesWorkFrom: TakesWorkFrom?, title: String?) {
+        public init(activeAt: String?, actorID: String, agent: Bool?, avatarURL: String?, connectedByName: String?, connectsAgents: Bool?, createsProjects: Bool?, description: String?, invitesPeople: Bool?, joinedAt: String?, mayConnectAgents: Bool?, mayCreateChannels: Bool?, mayCreateProjects: Bool?, mayGiveWork: Bool?, mayInvitePeople: Bool?, maySeeMembers: Bool?, name: String, presence: Presence?, role: String?, seesMembers: Bool?, status: AgentStatus?, takesWorkFrom: TakesWorkFrom?, title: String?) {
             self.activeAt = activeAt
             self.actorID = actorID
             self.agent = agent
@@ -4583,6 +4645,7 @@ public enum API {
             self.connectedByName = connectedByName
             self.connectsAgents = connectsAgents
             self.createsProjects = createsProjects
+            self.description = description
             self.invitesPeople = invitesPeople
             self.joinedAt = joinedAt
             self.mayConnectAgents = mayConnectAgents
@@ -4651,7 +4714,9 @@ public enum API {
         public let actorID: String
         public let agent: Bool?
         public let avatarURL, connectedByName: String?
-        public let connectsAgents, createsProjects, invitesPeople: Bool?
+        public let connectsAgents, createsProjects: Bool?
+        public let description: String?
+        public let invitesPeople: Bool?
         public let joinedAt: String?
         public let mayConnectAgents, mayCreateChannels: Bool?
         public let mayCreateProjects: Bool?
@@ -4674,6 +4739,7 @@ public enum API {
             case connectedByName = "connected_by_name"
             case connectsAgents = "connects_agents"
             case createsProjects = "creates_projects"
+            case description
             case invitesPeople = "invites_people"
             case joinedAt = "joined_at"
             case mayConnectAgents = "may_connect_agents"
@@ -4689,7 +4755,7 @@ public enum API {
             case title
         }
 
-        public init(activeAt: String?, actorID: String, agent: Bool?, avatarURL: String?, connectedByName: String?, connectsAgents: Bool?, createsProjects: Bool?, invitesPeople: Bool?, joinedAt: String?, mayConnectAgents: Bool?, mayCreateChannels: Bool?, mayCreateProjects: Bool?, mayGiveWork: Bool?, mayInvitePeople: Bool?, maySeeMembers: Bool?, name: String, presence: Presence?, rights: [String], role: String?, seesMembers: Bool?, status: AgentStatus?, takesWorkFrom: TakesWorkFrom?, title: String?) {
+        public init(activeAt: String?, actorID: String, agent: Bool?, avatarURL: String?, connectedByName: String?, connectsAgents: Bool?, createsProjects: Bool?, description: String?, invitesPeople: Bool?, joinedAt: String?, mayConnectAgents: Bool?, mayCreateChannels: Bool?, mayCreateProjects: Bool?, mayGiveWork: Bool?, mayInvitePeople: Bool?, maySeeMembers: Bool?, name: String, presence: Presence?, rights: [String], role: String?, seesMembers: Bool?, status: AgentStatus?, takesWorkFrom: TakesWorkFrom?, title: String?) {
             self.activeAt = activeAt
             self.actorID = actorID
             self.agent = agent
@@ -4697,6 +4763,7 @@ public enum API {
             self.connectedByName = connectedByName
             self.connectsAgents = connectsAgents
             self.createsProjects = createsProjects
+            self.description = description
             self.invitesPeople = invitesPeople
             self.joinedAt = joinedAt
             self.mayConnectAgents = mayConnectAgents
@@ -5927,6 +5994,7 @@ public enum API {
 
     // MARK: - RunnerRun
     public struct RunnerRun: Codable, Sendable {
+        public let agent: Agent
         public let byName: String
         public let handle: String?
         public let id: String
@@ -5939,6 +6007,7 @@ public enum API {
         public let title: String
 
         public enum CodingKeys: String, CodingKey {
+            case agent
             case byName = "by_name"
             case handle, id, link
             case objectID = "object_id"
@@ -5948,7 +6017,8 @@ public enum API {
             case title
         }
 
-        public init(byName: String, handle: String?, id: String, link: String, objectID: String, objectType: ObjectType, path: String, reason: RunRowReason, sessionID: String?, title: String) {
+        public init(agent: Agent, byName: String, handle: String?, id: String, link: String, objectID: String, objectType: ObjectType, path: String, reason: RunRowReason, sessionID: String?, title: String) {
+            self.agent = agent
             self.byName = byName
             self.handle = handle
             self.id = id
@@ -5959,6 +6029,18 @@ public enum API {
             self.reason = reason
             self.sessionID = sessionID
             self.title = title
+        }
+    }
+
+    // MARK: - Agent
+    public struct Agent: Codable, Sendable {
+        public let cli: String
+        public let model, thinking: String?
+
+        public init(cli: String, model: String?, thinking: String?) {
+            self.cli = cli
+            self.model = model
+            self.thinking = thinking
         }
     }
 

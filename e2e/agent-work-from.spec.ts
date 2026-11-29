@@ -32,7 +32,7 @@ test('a new agent takes work from its connector alone, and its connector switche
   await page.locator('aside [data-project]').first().waitFor({ timeout: 30_000 })
   const s = await connect(page, Date.now())
 
-  await page.goto(`/${s.ws}/members/${s.agent}`)
+  await page.goto(`/${s.ws}/members/${s.agent}?tab=settings`)
   const card = page.locator('[data-agent-work-from-card]')
   await expect(card).toBeVisible({ timeout: 30_000 })
   const me = card.locator('[data-agent-work-from="connector"]')
@@ -52,8 +52,11 @@ test('a new agent takes work from its connector alone, and its connector switche
   await page.reload()
   await expect(page.locator('[data-agent-work-from="project"]')).toHaveAttribute('aria-checked', 'true', { timeout: 30_000 })
 
-  // And back, by the keyboard as a radio group is.
+  // And back, by the keyboard as a radio group is: through Chosen people,
+  // which saves nothing until somebody is ticked, to Only me.
   await page.locator('[data-agent-work-from="project"]').focus()
+  await page.keyboard.press('ArrowLeft')
+  await expect(page.locator('[data-agent-work-from="people"]')).toHaveAttribute('aria-checked', 'true')
   const back = page.waitForResponse((r) => r.url().endsWith(`/api/agents/${s.agent}`) && r.request().method() === 'PATCH')
   await page.keyboard.press('ArrowLeft')
   expect((await back).status()).toBe(200)

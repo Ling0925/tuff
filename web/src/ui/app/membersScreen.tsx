@@ -321,6 +321,10 @@ export function membersScreen({
                   onOpen={(projectId, taskId) => navigate({ view: 'projects', projectId, tool: 'tasks', objectId: taskId })}
                   onOpenIn={(projectId, tool, objectId) => navigate({ view: 'projects', projectId, tool, objectId })}
                   onMessage={(actorId) => void startDirect(actorId, true)}
+                  /* Its tab is in the address: a press is a new entry,
+                     so back returns to the tab before. */
+                  tab={beneath.view === 'members' ? beneath.tab : undefined}
+                  onTab={(tab) => navigate({ view: 'members', actorId: agentOpen.actor_id, ...(tab === 'overview' ? {} : { tab }) })}
                 />
               )
             ) : (
