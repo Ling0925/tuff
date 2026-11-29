@@ -1156,6 +1156,24 @@ export const RunRow = z.object({
 })
 /** `GET /api/tasks/:id/runs`, `GET /api/conversations/:id/runs`, `GET /api/agents/:id/runs` — newest first, by cursor. */
 export const RunList = z.object({ runs: z.array(RunRow), next_cursor: z.string().nullable().optional() })
+/**
+ * A run under way on a task, as the project's board and list draw it under
+ * the task — `GET /api/projects/:id/runs?state=open`. The agent, the state, the step it is on and since when.
+ */
+export const OpenRun = z.object({
+  run_id: Uuid,
+  task_id: Uuid,
+  agent_id: Uuid,
+  agent_name: z.string(),
+  state: z.enum(['queued', 'running']),
+  /** The latest step's title, as the runner said it (Markdown marks and all); null before the first. */
+  step_title: z.string().nullable(),
+  /** Null while it is queued. */
+  started_at: z.string().nullable(),
+  queued_at: z.string(),
+})
+/** `GET /api/projects/:id/runs?state=open` — newest first, by cursor. */
+export const OpenRunList = z.object({ runs: z.array(OpenRun), next_cursor: z.string().nullable().optional() })
 /** `GET /api/runs/:id` — the run and its steps in order (after `?after=` when given). */
 export const RunDetail = z.object({ run: RunRow, steps: z.array(RunStep) })
 /** `POST /api/runs/:id/stop` — the run's state after: `stopped` for one that was queued, `running` until its runner hears. */
@@ -1215,6 +1233,7 @@ export const RunnerClaimed = z.object({ run: RunnerRun })
 export const RunnerStepsAnswer = z.object({ ok: z.literal(true), stop: z.boolean() })
 export type RunStep = z.infer<typeof RunStep>
 export type RunRow = z.infer<typeof RunRow>
+export type OpenRun = z.infer<typeof OpenRun>
 export type RunnerPresence = z.infer<typeof RunnerPresence>
 export type RunnerCli = z.infer<typeof RunnerCli>
 

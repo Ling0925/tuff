@@ -760,6 +760,65 @@ runner.get('/conversations/:id/runs', async (c) => {
   return c.json(read)
 })
 
+/**
+ * A project's runs under way on its tasks, newest first, as the project:
+ * one the reader cannot see is `404`.
+ * What the board and the list draw under a task an agent is
+ * working on, read once for the screen and joined to its rows in memory,
+ * so a row costs no query. Short rather than a `RunRow`: the agent, the
+ * state, the step it is on and since when — the screen opens the task for
+ * the rest. Each run is read under row-level security as its task is, and
+ * the open ones are found through `agent_run_going_in_project`
+ * (migration 351).
+ */
+runner.get('/projects/:id/runs', async (c) => {
+  const ctx = c.get('ctx')
+  const id = c.req.param('id')
+  if (!z.uuid().safeParse(id).success) return c.json(missing, 404)
+  /* Only the open ones for now: the finished are the task's to list. */
+  if (c.req.query('state') !== 'open') return c.json({ error: { code: 'invalid' } }, 400)
+  const raw = c.req.query('cursor')
+  const cursor = raw === undefined ? null : timeCursor(raw)
+  if (raw !== undefined && !cursor) return c.json({ error: { code: 'invalid' } }, 400)
+  const limit = pageSize(c.req.query('limit'), 100, 100)
+  const read = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
+    const [p] = await tx`select 1 from project where id = ${id} and workspace_id = ${ctx.workspaceId} and deleted_at is null`
+    if (!p) return null
+    const rows = await tx<
+      {
+        run_id: string
+        task_id: string
+        agent_id: string
+        agent_name: string
+        state: 'queued' | 'running'
+        step_title: string | null
+        started_at: string | null
+        queued_at: string
+      }[]
+    >`
+      select r.id as run_id, r.object_id as task_id, r.agent_id, ga.name as agent_name, r.state,
+             (select s.title from agent_run_step s where s.run_id = r.id order by s.seq desc limit 1) as step_title,
+             ${tx.unsafe(at('r.started_at'))} as started_at, ${tx.unsafe(at('r.queued_at'))} as queued_at
+      from agent_run r
+      join actor ga on ga.id = r.agent_id
+      where r.project_id = ${id} and r.workspace_id = ${ctx.workspaceId}
+        and r.state in ('queued', 'running') and r.object_type = 'task'
+        ${
+          cursor
+            ? cursor.id
+              ? tx`and (r.queued_at, r.id) < (${cursor.at}::text::timestamptz, ${cursor.id}::uuid)`
+              : tx`and r.queued_at <= ${cursor.at}::text::timestamptz`
+            : tx``
+        }
+      order by r.queued_at desc, r.id desc
+      limit ${limit}`
+    const last = rows[rows.length - 1]
+    return { runs: rows, next_cursor: rows.length === limit && last ? `${last.queued_at}_${last.run_id}` : null }
+  })
+  if (!read) return c.json(missing, 404)
+  return c.json(read)
+})
+
 /** An agent's runs across what the reader can see — its page, with `agent.work.read`. */
 runner.get('/agents/:id/runs', async (c) => {
   const ctx = c.get('ctx')

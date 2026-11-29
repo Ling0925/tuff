@@ -7,6 +7,7 @@ import type { PersonInWorkspace } from '@tracker/shared-schema'
 import { Icon } from '../glyphs.jsx'
 import { type Task, type TaskPicture, given, days, short } from './model.jsx'
 import { Waiting, waitingSaid } from './waiting.jsx'
+import { RunLine } from './runLine.jsx'
 import { type TasksProps } from '../Tasks.jsx'
 import { type TaskData } from './useTaskData.js'
 import { type TaskActions } from './useTaskActions.js'
@@ -219,6 +220,10 @@ export function cardRenderer({
             {t.excerpt}
           </p>
         )}
+
+        {/* What an agent's runner is doing on it now, a line that opens
+            while it works and closes when it is done — `RunLine`, */}
+        <RunLine taskId={t.id} on={shows.agentRun} card className={under} />
 
         {/*
           What is true about it, as chips.

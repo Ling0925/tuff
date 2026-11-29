@@ -4,6 +4,7 @@ import { near } from '../TaskDetail.jsx'
 import { type Task, short, given } from './model.jsx'
 import { soon } from './view.jsx'
 import { Waiting, waitingSaid } from './waiting.jsx'
+import { RunLine } from './runLine.jsx'
 import { type TasksProps } from '../Tasks.jsx'
 import { type TaskData } from './useTaskData.js'
 import { type BoardMoves } from './useBoardMoves.js'
@@ -201,6 +202,8 @@ export function rowRenderer({
               {t.excerpt}
             </span>
           )}
+          {/* What an agent's runner is doing on it now — `RunLine`, */}
+          <RunLine taskId={t.id} on={drawn.agentRun} />
         </span>
 
         {/*

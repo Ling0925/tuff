@@ -26,6 +26,7 @@ import { useUndoOffer } from '../data/undo.js'
 import { useBoardLayout } from './tasks/useBoardLayout.js'
 import { useBoardMoves } from './tasks/useBoardMoves.js'
 import { useTaskData } from './tasks/useTaskData.js'
+import { useProjectRuns } from '../data/taskRuns.js'
 export { given } from './tasks/model.jsx'
 export type { Task } from './tasks/model.jsx'
 export { readShut, readPanel, readFolds, readShows } from './tasks/view.jsx'
@@ -176,6 +177,9 @@ export function Tasks({
     drag,
     board,
   })
+  /* The runs under way on its tasks, read once for the screen while the
+     line under a task is shown. */
+  useProjectRuns(projectId, shows.agentRun)
   /* A newer delete elsewhere — a comment's — holds the foot until it goes. */
   const elsewhere = useUndoOffer()
   const { today, anyLabels, onTask, setOnTask, triageStart, setTriageStart, duplicate, remove, removeAll, putBack } = useTaskActions({

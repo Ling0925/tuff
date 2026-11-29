@@ -66,6 +66,8 @@ export type Shows = {
   pictures: boolean
   /** The start of its description, under the title. */
   excerpt: boolean
+  /** A line under the title while an agent's runner works on the task. */
+  agentRun: boolean
 }
 /* The handle is on by default: it is the row's name in a sentence, and a
    name nobody can see is one nobody learns to use. It can be turned off
@@ -108,6 +110,10 @@ const SHOWS_DEFAULT: Shows = {
   /* Off until somebody asks: a line of grey under every title is a
      list half as long on the screen. */
   excerpt: false,
+  /* On, on both: a line only while an agent works on the task, which is
+     the moment somebody wants to know what it is doing, and nothing the
+     rest of the time. */
+  agentRun: true,
 }
 /**
  * And what a board starts with, which is not what a list starts with.
@@ -539,6 +545,9 @@ function ViewAnswers({ on, group, sort, dir, who, labels, people, meId, allLabel
             /* On both: a card has room under its title for two lines of
                it, and a row for one. */
             ['excerpt', W.description] as const,
+            /* On both: a card and a row each have room for one line under
+               the title. */
+            ['agentRun', W.agentAtWork] as const,
           ] as const
         ).map(([key, said]) => (
           <Toggle key={key} testId={`shows-${key}`} on={shows[key]} onChange={(on) => onShows({ ...shows, [key]: on })} wide>

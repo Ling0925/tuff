@@ -335,6 +335,28 @@ await owner`
   select gen_random_uuid(), ${ws}, ${big}, ${agentId}, 'task.update', 'task', t.id,
          '{"finished": true}'::jsonb, now() - ((t.number % 30) || ' days')::interval
   from task t where t.project_id = ${big} and t.number % 2 = 0`
+/* Its runs, as a runner would have left them: eight finished on each of
+   its two and a half thousand tasks, and three under way — what the board
+   and the list read for the line under a task. Twenty thousand to step over for three. */
+await owner`
+  insert into agent_run (id, workspace_id, agent_id, project_id, object_type, object_id, reason, state,
+                         queued_at, started_at, finished_at)
+  select gen_random_uuid(), ${ws}, ${agentId}, ${big}, 'task', t.id, 'assigned', 'done',
+         now() - (n || ' hours')::interval - interval '5 minutes', now() - (n || ' hours')::interval - interval '4 minutes',
+         now() - (n || ' hours')::interval
+  from task t, generate_series(1, 8) n where t.project_id = ${big} and t.number % 4 = 0`
+const going = await owner<{ id: string; number: number }[]>`
+  insert into agent_run (id, workspace_id, agent_id, project_id, object_type, object_id, reason, state, queued_at, started_at)
+  select gen_random_uuid(), ${ws}, ${agentId}, ${big}, 'task', t.id, 'assigned',
+         case when t.number = 16 then 'queued' else 'running' end,
+         now() - interval '3 minutes', case when t.number = 16 then null else now() - interval '2 minutes' end
+  from task t where t.project_id = ${big} and t.number in (8, 12, 16)
+  returning id, (select number from task where id = object_id) as number`
+for (const r of going.filter((g) => g.number !== 16)) {
+  await owner`
+    insert into agent_run_step (run_id, workspace_id, seq, kind, title)
+    select ${r.id}, ${ws}, s, 'tool', 'Editing src/auth.ts, step ' || s from generate_series(0, 199) s`
+}
 
 await owner`analyze`
 
@@ -517,6 +539,7 @@ const budget: [string, number, () => Promise<unknown>][] = [
   ['board: pictures, a page deep', 200, asked(`/projects/${big}/tasks?pictures=1&limit=500&cursor=${encodeURIComponent(deepKey)}`)],
   ['board: every column’s first fifty, with its count and pictures', 200, asked(`/projects/${big}/tasks?by=list&pictures=1`)],
   ['board: Done, a thousand cards down', 200, asked(`/projects/${big}/tasks?list=${doneList!.id}&pictures=1&cursor=${doneCursor}`)],
+  ['board and list: the runs under way, among twenty thousand finished', 200, asked(`/projects/${big}/runs?state=open`)],
   ['project screen: newest first', 200, asked(`/projects/${big}/tasks?order=created`)],
   ['project screen: newest first, a page deep', 200, asked(`/projects/${big}/tasks?order=created&cursor=${encodeURIComponent(deepMade)}`)],
   ['an open task, among a hundred thousand comments', 200, asked(`/tasks/${someTask!.id}`)],
@@ -685,7 +708,7 @@ if (process.env.KEEP) {
   // in the product reads by them. On a table that has just lost a million
   // rows those checks scan a million dead pages, once per actor. Reclaiming
   // the space first turns the last step from minutes into nothing.
-  await owner.unsafe('vacuum (analyze) message, task, post, file, comment, activity_event, notification, conversation, conversation_member, membership')
+  await owner.unsafe('vacuum (analyze) message, task, post, file, comment, activity_event, notification, conversation, conversation_member, membership, agent_run, agent_run_step')
   await owner`delete from actor where id = ${me} or name like 'Person %'`
   await owner`analyze`
   console.log('\ncleaned up. KEEP=1 to keep the workspace and sign in to it.')

@@ -360,6 +360,12 @@ data class Contract (
     @SerialName("OpenOnPerson")
     val openOnPerson: OpenOnPerson? = null,
 
+    @SerialName("OpenRun")
+    val openRun: OpenRun? = null,
+
+    @SerialName("OpenRunList")
+    val openRunList: OpenRunList? = null,
+
     @SerialName("PasswordChanged")
     val passwordChanged: PasswordChanged? = null,
 
@@ -3308,6 +3314,46 @@ data class OpenOnPerson (
     val projectSlug: String? = null,
 
     val title: String
+)
+
+@Serializable
+data class OpenRun (
+    @SerialName("agent_id")
+    val agentID: String,
+
+    @SerialName("agent_name")
+    val agentName: String,
+
+    @SerialName("queued_at")
+    val queuedAt: String,
+
+    @SerialName("run_id")
+    val runID: String,
+
+    @SerialName("started_at")
+    val startedAt: String? = null,
+
+    val state: OpenRunState,
+
+    @SerialName("step_title")
+    val stepTitle: String? = null,
+
+    @SerialName("task_id")
+    val taskID: String
+)
+
+@Serializable
+enum class OpenRunState(val value: String) {
+    @SerialName("queued") Queued("queued"),
+    @SerialName("running") Running("running");
+}
+
+@Serializable
+data class OpenRunList (
+    @SerialName("next_cursor")
+    val nextCursor: String? = null,
+
+    val runs: List<OpenRun>
 )
 
 @Serializable

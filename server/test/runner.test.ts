@@ -839,3 +839,129 @@ test('a room reads its runs: open ones by state, on the line that woke them, liv
   assert.equal(inThread[0]!.message_id, reply.body.id)
   assert.equal((await send('GET', `/api/conversations/${channel}/runs?state=open`, strangerT)).status, 404)
 })
+
+type OpenRun = {
+  run_id: string
+  task_id: string
+  agent_id: string
+  agent_name: string
+  state: string
+  step_title: string | null
+  started_at: string | null
+}
+
+test('a project reads its runs under way: queued, running with its step, gone when finished, each change said on its project; 404 for one not on it or from another workspace; found by their own index', async () => {
+  const { boss, project, yuriT, bobT, strangerT, agent } = await setUp()
+  const said: Record<string, unknown>[] = []
+  const off = await subscribe(`project:${project}`, (e) => {
+    if (e.kind === 'agent.run') said.push(e.payload as Record<string, unknown>)
+  })
+  const settle = () => new Promise((r) => setTimeout(r, 300))
+  const going = async (token: string) => (await send('GET', `/api/projects/${project}/runs?state=open`, token)).body.runs as OpenRun[]
+  try {
+    // A task with nobody at it, and one given to the agent: one run, queued, said on the project.
+    await task(yuriT, project, 'Nobody at it')
+    const t = await task(yuriT, project, 'Board me', [agent.id])
+    const [queued] = await runsOf(agent.id)
+    await settle()
+    assert.ok(
+      said.some((s) => s.run_id === queued!.id && s.task_id === t && s.agent_id === agent.id),
+      'queued is said on the project',
+    )
+    let runs = await going(bobT)
+    assert.equal(runs.length, 1)
+    assert.deepEqual(
+      { ...runs[0]!, queued_at: undefined },
+      {
+        run_id: queued!.id,
+        task_id: t,
+        agent_id: agent.id,
+        agent_name: 'Runner',
+        state: 'queued',
+        step_title: null,
+        started_at: null,
+        queued_at: undefined,
+      },
+    )
+
+    // Taken and a step said: each heard on the project; listed running with the step.
+    said.length = 0
+    await send('POST', '/api/runner/hello', agent.token, HELLO)
+    assert.equal((await send('POST', '/api/runner/claim', agent.token, CLAIM)).status, 200)
+    await settle()
+    assert.ok(
+      said.some((s) => s.run_id === queued!.id),
+      'taken is said on the project',
+    )
+    said.length = 0
+    const steps = await send('POST', `/api/runner/runs/${queued!.id}/steps`, agent.token, {
+      steps: [
+        { seq: 0, kind: 'thought', title: 'Reading the task' },
+        { seq: 1, kind: 'tool', title: 'Editing `src/auth.ts`' },
+      ],
+    })
+    assert.equal(steps.status, 200)
+    await settle()
+    assert.ok(
+      said.some((s) => s.run_id === queued!.id && s.task_id === t),
+      'a step is said on the project',
+    )
+    runs = await going(yuriT)
+    assert.equal(runs.length, 1)
+    assert.equal(runs[0]!.state, 'running')
+    assert.equal(runs[0]!.step_title, 'Editing `src/auth.ts`')
+    assert.ok(runs[0]!.started_at)
+
+    // Finished: said, and no longer under way.
+    said.length = 0
+    assert.equal((await send('POST', `/api/runner/runs/${queued!.id}/finish`, agent.token, { outcome: 'done' })).status, 200)
+    await settle()
+    assert.ok(
+      said.some((s) => s.run_id === queued!.id),
+      'the finish is said on the project',
+    )
+    assert.deepEqual(await going(yuriT), [])
+
+    // Stopped while queued: said too.
+    const t2 = await task(yuriT, project, 'Stop me', [agent.id])
+    const waiting = (await going(yuriT)).find((r) => r.task_id === t2)!
+    said.length = 0
+    assert.equal((await send('POST', `/api/runs/${waiting.run_id}/stop`, yuriT)).status, 200)
+    await settle()
+    assert.ok(
+      said.some((s) => s.run_id === waiting.run_id),
+      'Stop is said on the project',
+    )
+    assert.deepEqual(await going(yuriT), [])
+  } finally {
+    await off()
+  }
+
+  // Not theirs to see: not on the project, another workspace — 404, as the project would be.
+  const elsewhere = await makeOwner()
+  for (const tok of [strangerT, elsewhere.token]) {
+    assert.equal((await send('GET', `/api/projects/${project}/runs?state=open`, tok)).status, 404)
+  }
+  // The owner, on no project, sees it as the project.
+  assert.equal((await send('GET', `/api/projects/${project}/runs?state=open`, boss.token)).status, 200)
+  // A state it does not know, none, a cursor that is not one, and an id that is none.
+  assert.equal((await send('GET', `/api/projects/${project}/runs?state=done`, yuriT)).status, 400)
+  assert.equal((await send('GET', `/api/projects/${project}/runs`, yuriT)).status, 400)
+  assert.equal((await send('GET', `/api/projects/${project}/runs?state=open&cursor=nope`, yuriT)).status, 400)
+  assert.equal((await send('GET', '/api/projects/nope/runs?state=open', yuriT)).status, 404)
+
+  // The open runs are found by the index that holds only them.
+  const [ix] = await owner<{ indexdef: string }[]>`
+    select indexdef from pg_indexes where tablename = 'agent_run' and indexname = 'agent_run_going_in_project'`
+  assert.match(ix!.indexdef, /\(project_id, queued_at DESC, id DESC\) WHERE/)
+  const plan = await owner.begin(async (tx) => {
+    await tx`set local enable_seqscan = off`
+    const rows = await tx<{ 'QUERY PLAN': unknown }[]>`
+      explain (format json)
+      select r.id from agent_run r
+      where r.project_id = ${project} and r.state in ('queued', 'running') and r.object_type = 'task'
+      order by r.queued_at desc, r.id desc limit 100`
+    return JSON.stringify(rows[0]!['QUERY PLAN'])
+  })
+  assert.match(plan, /agent_run_going_in_project/)
+})

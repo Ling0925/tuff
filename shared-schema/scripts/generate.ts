@@ -234,6 +234,8 @@ const RESPONSES: Record<string, z.ZodType> = {
   RunRow: S.RunRow,
   RunList: S.RunList,
   RunDetail: S.RunDetail,
+  OpenRun: S.OpenRun,
+  OpenRunList: S.OpenRunList,
   RunStopped: S.RunStopped,
   RunnerCli: S.RunnerCli,
   RunnerPresence: S.RunnerPresence,

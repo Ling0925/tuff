@@ -91,6 +91,8 @@ export const TASKS = say({
   images: ['Images', 'Images'],
   /* The start of the task's description under its title. */
   description: ['Description', 'Description'],
+  /* A line under the title while an agent's runner works on the task. */
+  agentAtWork: ['Agent at work', 'Agent au travail'],
 
   /* Whose work, in the View panel. */
   assignedTo: ['Assigned to', 'Attribuées à'],

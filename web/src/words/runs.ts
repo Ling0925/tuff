@@ -61,4 +61,9 @@ export const RUNS = say({
     (name: string, why: string | null) => (why ? `${name} n’a pas pu terminer : ${why}` : `${name} n’a pas pu terminer`),
   ],
   roomSteps: [(name: string) => `What ${name} is doing`, (name: string) => `Ce que fait ${name}`],
+  /* Under a task's title on the board and the list — `ui/tasks/runLine.tsx`. Joined with " · ". */
+  lineQueued: ['will start soon', 'va bientôt commencer'],
+  lineWorking: ['working…', 'au travail…'],
+  lineStopped: ['stopped', 'arrêté'],
+  lineFailed: ['couldn’t finish', 'n’a pas pu terminer'],
 })
