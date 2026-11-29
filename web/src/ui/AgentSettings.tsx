@@ -481,8 +481,10 @@ export function Capabilities({ agent }: { agent: AgentSettingsRow }) {
   if (!runner) return <p className="mt-5 px-1 text-sm leading-5 text-ink-3">{W.capsNotYet}</p>
   const skills = runner.skills ?? {}
   const mcp = runner.mcp ?? {}
-  /* Its CLIs in the order the runner found them, then any it named besides. */
-  const clis = [...new Set([...runner.clis.map((c) => c.name), ...Object.keys(skills), ...Object.keys(mcp)])]
+  /* The CLI this agent runs, and only that one: the other CLIs on the
+     machine have skills of their own that this agent never sees, and
+     listing them under it read as if it had them. */
+  const clis = [agent.cli ?? 'claude']
   return (
     <div className="mt-5 flex flex-col gap-5" data-agent-capabilities>
       <p className="px-1 text-sm leading-5 text-ink-3">{W.capsHint}</p>
