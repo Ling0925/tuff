@@ -168,6 +168,14 @@ export const AGENTS = say({
   runtimeHead: ['Runtime', 'Exécution'],
   cliLabel: ['CLI', 'CLI'],
   cliHint: ['What it starts for each task', 'Ce qu’il lance pour chaque tâche'],
+  cliNotHeard: [
+    'What it starts for each task. Its runner hasn’t said yet what’s on its computer.',
+    'Ce qu’il lance pour chaque tâche. Son runner n’a pas encore indiqué ce qu’il y a sur son ordinateur.',
+  ],
+  cliInstall: [
+    (name: string, how: string) => `${name} isn’t on its computer yet. Install it with ${how}, then restart the runner.`,
+    (name: string, how: string) => `${name} n’est pas encore sur son ordinateur. Installez-le avec ${how}, puis redémarrez le runner.`,
+  ],
   cliNotThere: [(machine: string) => `Not on ${machine}`, (machine: string) => `Absent de ${machine}`],
   cliNotSeen: ['Not found yet', 'Pas encore trouvé'],
   modelLabel: ['Model', 'Modèle'],

@@ -304,16 +304,24 @@ export function Runtime({ agent, onChanged }: { agent: AgentSettingsRow; onChang
     await onChanged()
   }
 
-  /* What its runner found that a run can be started with today — `RUNNER_CLIS_OFFERED`. */
-  const found = (agent.runner?.clis ?? []).filter((c) => (RUNNER_CLIS_OFFERED as readonly string[]).includes(c.name))
+  /*
+   * Every CLI a run can be started with today (`RUNNER_CLIS_OFFERED`),
+   * always, in the same order for every agent: one its runner found with
+   * its version, one it did not greyed and unpickable with where it is
+   * missing — so the choice is seen to exist before the CLI is installed.
+   * Before its runner has said anything, all of them can be picked.
+   */
+  const heard = Boolean(agent.runner)
   const machine = agent.runner?.machine ?? null
-  const offered = [
-    ...found.map((c) => ({ id: c.name, label: [cliName(c.name), c.version].filter(Boolean).join(' ') })),
-    ...(found.some((c) => c.name === cli)
-      ? []
-      : [{ id: cli, label: `${cliName(cli)} — ${machine ? W.cliNotThere(machine) : W.cliNotSeen}` }]),
-  ]
-  const missing = !found.some((c) => c.name === cli)
+  const found = new Map((agent.runner?.clis ?? []).filter((c) => !c.outdated).map((c) => [c.name, c]))
+  const names = [...new Set<string>([...(RUNNER_CLIS_OFFERED as readonly string[]), cli])]
+  const offered = names.map((name) => {
+    const c = found.get(name)
+    if (c) return { id: name, label: [cliName(name), c.version].filter(Boolean).join(' ') }
+    if (!heard) return { id: name, label: cliName(name) }
+    return { id: name, label: `${cliName(name)} — ${machine ? W.cliNotThere(machine) : W.cliNotSeen}`, disabled: name !== cli }
+  })
+  const missing = heard && !found.has(cli)
   const Folders = edition.desktop?.here() ? edition.desktop.Folders : null
 
   if (!agent.can_manage) {
@@ -345,7 +353,7 @@ export function Runtime({ agent, onChanged }: { agent: AgentSettingsRow; onChang
     <div className="flex flex-col gap-2">
       <Panel>
         <div data-agent-runtime className="flex flex-col">
-          <Line label={W.cliLabel} hint={missing && machine ? W.cliNotThere(machine) : W.cliHint}>
+          <Line label={W.cliLabel} hint={missing ? W.cliInstall(cliName(cli), INSTALL[cli] ?? '') : heard ? W.cliHint : W.cliNotHeard}>
             <Select
               label={W.cliLabel}
               testId="agent-cli"
@@ -466,6 +474,12 @@ function Stepper({ value, min, max, onStep }: { value: number; min: number; max:
       </button>
     </div>
   )
+}
+
+/* How each CLI is put on a computer, said under the picker when it is missing there. */
+const INSTALL: Record<string, string> = {
+  claude: 'npm install -g @anthropic-ai/claude-code',
+  codex: 'npm install -g @openai/codex',
 }
 
 /* ----------------------------------------------------------- capabilities */

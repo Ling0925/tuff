@@ -163,9 +163,10 @@ test('Runtime: the CLI, model, thinking and how many at once are saved, read bac
   await expect(runtime).toBeVisible({ timeout: 30_000 })
   const patched = () => page.waitForResponse((r) => r.url().endsWith(`/api/agents/${a.agentId}`) && r.request().method() === 'PATCH')
 
-  // Only the CLIs its runner found, with their versions.
+  // Every CLI a run can use, each with the version its runner found.
   const cli = runtime.getByTestId('agent-cli')
   await expect(cli.locator('option')).toHaveText(['Claude Code 2.1.332', 'Codex 0.80.0'])
+  await expect(cli.locator('option[value="codex"]')).toBeEnabled()
   let saved = patched()
   await cli.selectOption('codex')
   expect((await saved).status()).toBe(200)
@@ -225,4 +226,18 @@ test('Capabilities lists the skills and MCP servers its runner said, and marks T
   await expect(caps.locator('[data-agent-capabilities-cli="codex"]')).toHaveCount(0)
   await expect(caps.locator('[data-agent-mcp="tuff"] [data-agent-mcp-ours]')).toHaveText('Turned off for runs: it is this Tuff')
   await expect(caps.locator('[data-agent-mcp="github"] [data-agent-mcp-ours]')).toHaveCount(0)
+})
+
+test('the CLI picker shows a CLI its runner did not find, greyed, with how to install it', async ({ page }) => {
+  await login(page)
+  await page.locator('aside [data-project]').first().waitFor({ timeout: 30_000 })
+  const a = await connect(page, 'runner')
+  const only = { ...HELLO, clis: HELLO.clis.filter((c) => c.name === 'claude'), skills: { claude: [] }, mcp: { claude: [] } }
+  expect((await asRunner(page, a.token, '/runner/hello', only)).status).toBe(200)
+  await page.goto(`/${a.ws}/members/${a.agentId}?tab=settings`)
+  const runtime = page.locator('[data-agent-runtime]')
+  await expect(runtime).toBeVisible({ timeout: 30_000 })
+  const cli = runtime.getByTestId('agent-cli')
+  await expect(cli.locator('option')).toHaveText(['Claude Code 2.1.332', 'Codex — Not on iMac'])
+  await expect(cli.locator('option[value="codex"]')).toBeDisabled()
 })
