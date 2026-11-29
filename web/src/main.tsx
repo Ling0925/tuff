@@ -35,6 +35,13 @@ const here = location.pathname.replace(/^\/fr(?=\/|$)/, '') || '/'
    in and its sign-in otherwise, and none of the site's pages are drawn. */
 const host = onHost()
 if (host && here === '/') history.replaceState(null, '', stored() ? `/${host.slug}` : '/signin')
+/* In the Mac app `/` is the app when signed in and its sign-in otherwise:
+   the landing is the site's, for somebody deciding whether to sign up, and
+   whoever opened the app has decided. The bridge
+   is there before any of the page's scripts run. */
+const inMacApp = 'tuffDesktop' in window
+const macDoor = inMacApp && here === '/' && !stored()
+if (macDoor) history.replaceState(null, '', '/signin')
 /* A document shared to the web. */
 const PublicDoc = lazy(() => import('./ui/PublicDoc.jsx').then((m) => ({ default: m.PublicDoc })))
 const shared = /^\/d\/([A-Za-z0-9_-]+)\/?$/.exec(location.pathname)?.[1]
@@ -71,7 +78,7 @@ const invited = /^\/invite\/([^/?#]+)/.exec(location.pathname)?.[1]
    `/signup` makes an account; `/oauth/authorize` is an agent asking to be
    connected. Everything else is the app, which asks for a sign-in where it
    needs one — and on your own server that is what `/` is. */
-const path = here
+const path = macDoor ? '/signin' : here
 const edition_ = host ? null : front.page(path, Boolean(stored()))
 const app =
   !invited &&
@@ -122,7 +129,7 @@ const page = invited ? (
  */
 const rootEl = document.getElementById('root')!
 const written = rootEl.querySelector<HTMLElement>('[data-prerendered]')
-const kept = written && !(written.hasAttribute('data-home') && stored()) ? written.innerHTML : null
+const kept = written && !(written.hasAttribute('data-home') && (stored() || inMacApp)) ? written.innerHTML : null
 
 createRoot(rootEl).render(
   <StrictMode>
