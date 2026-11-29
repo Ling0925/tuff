@@ -652,7 +652,9 @@ app.use('/api/*', async (c, next) => {
   if (c.req.path.startsWith('/api/f/')) return next()
   /* What the edition answered above before anybody signs in; never past here. */
   if (edition.openApi(c.req.path)) return next()
-  const ctx = await authenticate(c.req.header('authorization'))
+  /* A runner's goodbye is not its agent being here — it says the
+     opposite (`runner.ts`, `/runner/bye`). */
+  const ctx = await authenticate(c.req.header('authorization'), { here: !(c.req.method === 'POST' && c.req.path === '/api/runner/bye') })
   if (!ctx) return c.json({ error: { code: 'unauthorized' } }, 401)
   /* On a workspace's own domain, a session made there for its workspace
      and nothing else: any other token is as one that has ended. */

@@ -3,7 +3,7 @@ import { existsSync, lutimesSync, mkdirSync, symlinkSync, utimesSync, writeFileS
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { sweepStale } from '../src/run.js'
-import { aRun, alive, fakeTuff, RUN_ID, records, runnerFor, SESSION, stub, TOKEN, tmp, until } from './helpers.js'
+import { aRun, alive, FAST, fakeTuff, RUN_ID, records, runnerFor, SESSION, stub, TOKEN, tmp, until } from './helpers.js'
 
 const CLAUDE_LINES = [
   { type: 'system', subtype: 'init', session_id: SESSION, model: 'claude-opus-5-5', tools: [] },
@@ -219,6 +219,46 @@ test('Ctrl-C stops the running process, finishes its run as stopped and exits 0'
   assert.equal(await ended, 0)
   assert.equal(tuff.of(/\/finish$/)[0].body.outcome, 'stopped')
   assert.ok(!alive(records(record)[0].pid))
+})
+
+test('on the way out, one bye, after the runs have stopped and finished', async (t) => {
+  const { tuff, record, runner, ended } = await scenario(t, { stubCfg: { lines: [CLAUDE_LINES[0]], sleep: true } })
+  await until(() => records(record).length, 5000, 'the process')
+  runner.shutdown()
+  runner.shutdown()
+  assert.equal(await ended, 0)
+  const byes = tuff.of('/api/runner/bye')
+  assert.equal(byes.length, 1)
+  assert.equal(byes[0].auth, `Bearer ${TOKEN}`)
+  const finished = tuff.of(/\/finish$/)[0]
+  assert.ok(finished && finished.at <= byes[0].at, 'the bye comes after the run is finished')
+  assert.ok(!alive(records(record)[0].pid))
+  /* And nothing after it: a hello landing later would put the agent back on air. */
+  const last = tuff.calls[tuff.calls.length - 1]
+  assert.equal(last.path, '/api/runner/bye')
+})
+
+test('a bye that hangs does not hold the exit past its timeout', async (t) => {
+  const { tuff, runner, ended } = await scenario(t, {
+    runs: [],
+    handle: (path) => (path === '/api/runner/bye' ? new Promise(() => {}) : null),
+    deps: { timings: { ...FAST, byeTimeout: 300 } },
+  })
+  await until(() => tuff.of('/api/runner/claim').length, 5000, 'a claim')
+  const at = Date.now()
+  runner.shutdown()
+  assert.equal(await ended, 0)
+  assert.equal(tuff.of('/api/runner/bye').length, 1)
+  const took = Date.now() - at
+  assert.ok(took < 1500, `exited in ${took} ms`)
+})
+
+test('a token Tuff refused sends no bye', async (t) => {
+  const tuff = await fakeTuff()
+  t.after(() => tuff.close())
+  const { runner } = runnerFor(tuff, { cliPath: stub(tmp(), 'claude'), settings: { token: 'tuff_wrong' } })
+  assert.equal(await runner.start(), 78)
+  assert.equal(tuff.of('/api/runner/bye').length, 0)
 })
 
 test('401 stops the runner with a plain message', async (t) => {

@@ -23,6 +23,9 @@ export const TIMINGS = {
      is not asked again more than once a second. */
   claimGap: 1000,
   probeEvery: 10 * 60 * 1000,
+  /* The goodbye on the way out is best effort: never more than this
+     between the last run settling and the exit. */
+  byeTimeout: 3000,
 }
 
 export const PRODUCT = { claude: 'Claude Code', codex: 'Codex' }
@@ -115,11 +118,18 @@ export function createRunner(settings, deps = {}) {
 
   let helloFailing = false
   let onAir = false
+  /* The hellos on their way, so the goodbye is sent after them: a hello
+     landing after it would put the agent back on air. */
+  const helloing = new Set()
   async function hello() {
     if (closing) return
     if (!usable()) await reprobe().catch(() => {})
+    if (closing) return
+    const asking = call('/api/runner/hello', { machine, version, clis: forHello(found), running: [...runs.keys()] })
+    helloing.add(asking)
+    asking.catch(() => {}).finally(() => helloing.delete(asking))
     try {
-      const res = await call('/api/runner/hello', { machine, version, clis: forHello(found), running: [...runs.keys()] })
+      const res = await asking
       if (res.status >= 400) throw new Error(`Tuff answered ${res.status}`)
       if (helloFailing) log('Back on air.')
       helloFailing = false
@@ -252,14 +262,36 @@ export function createRunner(settings, deps = {}) {
     for (const r of runs.values()) r.kill()
   }
 
+  /*
+   * Tuff told the runner is gone, so the agent's page reads Not connected
+   * and its dot goes grey now rather than in ninety seconds and five
+   * minutes. Once, after the hellos on their way, and never holding the
+   * exit longer than `byeTimeout`; nothing it answers matters. Not for a
+   * token Tuff refused — it would be refused again.
+   */
+  async function bye() {
+    if (exitCode !== 0) return
+    let timer
+    const limit = new Promise((r) => {
+      timer = setTimeout(r, timings.byeTimeout)
+    })
+    const said = (async () => {
+      await Promise.allSettled([...helloing])
+      await call('/api/runner/bye', {}, { timeoutMs: timings.byeTimeout }).catch(() => {})
+    })()
+    await Promise.race([said, limit])
+    clearTimeout(timer)
+  }
+
   function shutdown() {
     if (closing) return ended
     closing = true
     for (const c of claims) c.abort(new Error('shutting down'))
     for (const r of runs.values()) r.stop('stopped')
-    Promise.allSettled([...runs.values()].map((r) => r.done)).then(() => {
+    Promise.allSettled([...runs.values()].map((r) => r.done)).then(async () => {
       for (const h of timers) clearTimeout(h)
       timers.clear()
+      await bye()
       finish(exitCode)
     })
     return ended

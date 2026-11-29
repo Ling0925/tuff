@@ -3,6 +3,7 @@ import type { RunnerPresence } from '@tracker/shared-schema'
 import { AGENTS as W } from '../words/agents.js'
 import { ago } from './taskDetail/runs.jsx'
 import { edition } from '../edition.jsx'
+import { Button } from './kit.jsx'
 
 /**
  * An agent reached by runner. The command that
@@ -61,10 +62,22 @@ export function CopyLine({ label, text, testId }: { label: string; text: string;
 }
 
 /**
- * The line that says whether its runner is there: *Runner on air ·
- * MacBook-Pro · Claude Code 2.1.332* within ninety seconds of its last
- * hello, *Runner not connected · last seen 3 hours ago* after, and under it
- * a CLI too old to run with the command that updates it.
+ * How often the agent's page asks again while it shows the line, so it
+ * moves from Connected to Not connected without a reload. Thirty seconds,
+ * a runner's own hello; a browser test shortens it by setting
+ * `window.tuffRunnerAgainMs` before the page loads, rather than waiting on
+ * a clock.
+ */
+export function runnerAgainMs(): number {
+  const set = Number((globalThis as { tuffRunnerAgainMs?: unknown }).tuffRunnerAgainMs)
+  return Number.isFinite(set) && set > 0 ? set : 30_000
+}
+
+/**
+ * The line that says whether its runner is there: *Connected · MacBook-Pro
+ * · Claude Code 2.1.332* within ninety seconds of its last hello and until
+ * it says goodbye, *Not connected · last seen 3 hours ago* after, and under
+ * it a CLI too old to run with the command that updates it.
  */
 export function RunnerStatus({ runner }: { runner: RunnerPresence | null | undefined }) {
   if (!runner) {
@@ -104,15 +117,39 @@ export function RunnerStatus({ runner }: { runner: RunnerPresence | null | undef
 /**
  * On the agent's page, for whoever manages it: the line, whether it runs
  * on this Mac when the page is the Mac app's,
- * and the command with a place for the token.
+ * and the command with a place for the token — and, beside it, **New
+ * token**, the header's own dialog, since a token is shown once and the
+ * command is no use without it.
  */
-export function RunnerSetup({ runner, agentId }: { runner: RunnerPresence | null | undefined; agentId: string }) {
+export function RunnerSetup({
+  runner,
+  agentId,
+  onNewToken,
+  onStopped,
+}: {
+  runner: RunnerPresence | null | undefined
+  agentId: string
+  /** Opens the New token dialog; absent, no button. */
+  onNewToken?: (() => void) | undefined
+  /** Stop running here went through: the page reads the agent again. */
+  onStopped?: (() => void) | undefined
+}) {
   const Here = edition.desktop?.RunningHere
   return (
     <div data-runner-setup className="flex flex-col gap-4">
       <RunnerStatus runner={runner} />
-      {Here && <Here agentId={agentId} />}
-      <CopyLine label={W.runnerCommandLater} text={runnerCommand()} testId="runner-command" />
+      {Here && <Here agentId={agentId} {...(onStopped ? { onStopped } : {})} />}
+      <div className="flex items-center justify-between gap-4">
+        <p data-runner-token-once className="text-sm leading-5 text-ink-3">
+          {W.runnerTokenOnce}
+        </p>
+        {onNewToken && (
+          <Button data-testid="runner-new-token" onClick={onNewToken}>
+            {W.newToken}
+          </Button>
+        )}
+      </div>
+      <CopyLine label={W.runnerCommand} text={runnerCommand()} testId="runner-command" />
       <CopyLine label={W.runnerService} text={runnerCommand(undefined, true)} testId="runner-install" />
     </div>
   )

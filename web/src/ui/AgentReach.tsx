@@ -155,7 +155,16 @@ const hooked = (r: Reach) => r === 'webhook' || r === 'routine'
  * the calls and drops the address and the header. The server checks the
  * address as connecting does.
  */
-export function ReachEditor({ agent, onChanged }: { agent: Row; onChanged: () => Promise<void> }) {
+export function ReachEditor({
+  agent,
+  onChanged,
+  onNewToken,
+}: {
+  agent: Row
+  onChanged: () => Promise<void>
+  /** The page's New token dialog, offered again beside a runner's command. */
+  onNewToken?: () => void
+}) {
   const now = reachOfRow(agent)
   const [draft, setDraft] = useState<Reach>(now)
   const [url, setUrl] = useState(agent.webhook_url ?? '')
@@ -225,7 +234,9 @@ export function ReachEditor({ agent, onChanged }: { agent: Row; onChanged: () =>
     <div className="flex flex-col gap-4" data-agent-reach-editor>
       <ReachPicker value={draft} onChange={pick} />
       {/* Reached by runner: whether it is there, and the command that starts it. */}
-      {draft === 'runner' && now === 'runner' && <RunnerSetup runner={agent.runner} agentId={agent.actor_id} />}
+      {draft === 'runner' && now === 'runner' && (
+        <RunnerSetup runner={agent.runner} agentId={agent.actor_id} onNewToken={onNewToken} onStopped={() => void onChanged()} />
+      )}
       {hooked(draft) && (
         <Field title={draft === 'routine' ? K.routineUrl : W.webhook} hint={draft === 'routine' ? K.routineUrlHint : W.webhookHint}>
           <input

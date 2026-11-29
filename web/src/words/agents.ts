@@ -196,9 +196,10 @@ export const AGENTS = say({
     'Il lance Claude Code ou Codex pour chacune, et vous voyez les étapes sur la tâche.',
   ],
   runnerCommand: ['Run this on your computer', 'Lancez ceci sur votre ordinateur'],
-  runnerCommandLater: [
-    'Run this on your computer, with the token Tuff showed when it was connected. Lost it? Get a new token above.',
-    'Lancez ceci sur votre ordinateur, avec le jeton affiché par Tuff à la connexion. Perdu ? Créez un nouveau jeton ci-dessus.',
+  /** Beside New token in the runner's section, where the command has no token in it. */
+  runnerTokenOnce: [
+    'The command needs the agent’s token. Tuff shows a token only once. If you don’t have it, make a new one. The old one stops working.',
+    'La commande a besoin du jeton de l’agent. Tuff n’affiche un jeton qu’une seule fois. Si vous ne l’avez plus, créez-en un nouveau. L’ancien cesse de fonctionner.',
   ],
   runnerCopyToken: [
     'Copy the token now — it won’t be shown again. It’s already in the command below.',
@@ -209,14 +210,11 @@ export const AGENTS = say({
     'Ou, pour le lancer à chaque connexion à votre ordinateur, lancez ceci une fois',
   ],
   runnerOnAir: [
-    (machine: string, cli: string | null) => `Runner on air · ${machine}${cli ? ` · ${cli}` : ''}`,
-    (machine: string, cli: string | null) => `Runner en ligne · ${machine}${cli ? ` · ${cli}` : ''}`,
+    (machine: string, cli: string | null) => `Connected · ${machine}${cli ? ` · ${cli}` : ''}`,
+    (machine: string, cli: string | null) => `Connecté · ${machine}${cli ? ` · ${cli}` : ''}`,
   ],
-  runnerOff: [
-    (when: string) => `Runner not connected · last seen ${when}`,
-    (when: string) => `Runner non connecté · vu pour la dernière fois ${when}`,
-  ],
-  runnerNever: ['Runner not connected yet', 'Runner pas encore connecté'],
+  runnerOff: [(when: string) => `Not connected · last seen ${when}`, (when: string) => `Non connecté · vu pour la dernière fois ${when}`],
+  runnerNever: ['Not connected yet', 'Pas encore connecté'],
   runnerOutdated: [
     (cli: string) => `${cli} is too old to run tasks. Update it:`,
     (cli: string) => `${cli} est trop ancien pour exécuter des tâches. Mettez-le à jour :`,

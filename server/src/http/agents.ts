@@ -116,10 +116,13 @@ agents.get('/agents', async (c) => {
                                                          'linked_by_name', o.linked_by_name)), '[]')
               from agent_oauth_connections(g.actor_id) o) as connections,
              /* What its runner said in its last hello.
-                On air within ninety seconds of it. */
+                On air within ninety seconds of it, unless it said goodbye
+                since (POST /api/runner/bye, migration 347). */
              p.machine as runner_machine, p.version as runner_version, p.clis as runner_clis,
-             to_char(p.hello_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as runner_seen,
-             p.hello_at > now() - make_interval(secs => ${ON_AIR_SECONDS}) as runner_on_air
+             /* Last seen when it last said anything — a goodbye too. */
+             to_char(greatest(p.hello_at, p.left_at) at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as runner_seen,
+             (p.hello_at > now() - make_interval(secs => ${ON_AIR_SECONDS})
+              and (p.left_at is null or p.left_at < p.hello_at)) as runner_on_air
       from agent g
       join actor a on a.id = g.actor_id
       join actor b on b.id = g.created_by

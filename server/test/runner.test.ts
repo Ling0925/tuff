@@ -212,6 +212,73 @@ test('a wake of a runner agent is a run, not a delivery; its runner says hello, 
   assert.equal((next.body.run as Record<string, unknown>).reason, 'mentioned')
 })
 
+/*
+ * On the way out the runner says goodbye — `POST /api/runner/bye`,
+ * migration 347. The page read it on air for ninety seconds after a
+ * runner was stopped, and its dot stayed green for five minutes.
+ */
+type Listed = { actor_id: string; runner?: { on_air: boolean; last_seen: string } | null }
+const onAir = async (token: string, agent: string) =>
+  ((await send('GET', '/api/agents', token)).body.agents as Listed[]).find((a) => a.actor_id === agent)!.runner?.on_air
+const presence = async (token: string, agent: string) =>
+  ((await send('GET', '/api/people', token)).body.people as { actor_id: string; presence: string }[]).find((p) => p.actor_id === agent)
+    ?.presence
+const seenAt = async (agent: string) => (await owner<{ seen_at: Date | null }[]>`select seen_at from actor where id = ${agent}`)[0]!.seen_at
+async function eventually(what: string, ok: () => Promise<boolean>) {
+  for (let i = 0; i < 50; i++) {
+    if (await ok()) return
+    await new Promise((r) => setTimeout(r, 20))
+  }
+  assert.fail(what)
+}
+
+test('a goodbye takes the runner off air and the agent away at once; a hello after it is on air again', async () => {
+  const { project, yuriT, boss, agent } = await setUp()
+  assert.equal((await send('POST', '/api/runner/hello', agent.token, HELLO)).status, 200)
+  assert.equal(await onAir(yuriT, agent.id), true)
+  await eventually('its hello made it here', async () => (await presence(boss.token, agent.id)) === 'here')
+
+  // Another runner agent's goodbye is its own: this one stays on air.
+  const other = await send('POST', '/api/agents', yuriT, { name: 'Other runner', project_ids: [project], reach: 'runner' })
+  assert.equal((await send('POST', '/api/runner/bye', other.body.token as string, {})).status, 200)
+  assert.equal(await onAir(yuriT, agent.id), true)
+  assert.equal(await presence(boss.token, agent.id), 'here')
+
+  const bye = await send('POST', '/api/runner/bye', agent.token, {})
+  assert.equal(bye.status, 200, JSON.stringify(bye.body))
+  assert.deepEqual(bye.body, { ok: true })
+  assert.equal(await onAir(yuriT, agent.id), false)
+  assert.equal(await presence(boss.token, agent.id), 'away')
+  const [row] = await owner<
+    { left_at: Date | null; hello_at: Date }[]
+  >`select left_at, hello_at from agent_runner where agent_id = ${agent.id}`
+  assert.ok(row!.left_at && row!.left_at >= row!.hello_at)
+  const listed = ((await send('GET', '/api/agents', yuriT)).body.agents as Listed[]).find((a) => a.actor_id === agent.id)!
+  // Last seen when it said goodbye.
+  assert.ok(Math.abs(new Date(listed.runner!.last_seen).getTime() - row!.left_at.getTime()) < 1)
+  // The goodbye itself did not count as being here, a moment later either.
+  await new Promise((r) => setTimeout(r, 200))
+  assert.equal(await presence(boss.token, agent.id), 'away')
+
+  // Started again: on air, and here, at once.
+  assert.equal((await send('POST', '/api/runner/hello', agent.token, HELLO)).status, 200)
+  assert.equal(await onAir(yuriT, agent.id), true)
+  await eventually('a hello after the goodbye made it here again', async () => (await presence(boss.token, agent.id)) === 'here')
+})
+
+test('a goodbye stamps nothing: an agent never seen stays never seen', async () => {
+  const { project, yuriT } = await setUp()
+  const fresh = await send('POST', '/api/agents', yuriT, { name: 'Fresh runner', project_ids: [project], reach: 'runner' })
+  const id = fresh.body.agent_id as string
+  await owner`update actor set seen_at = null where id = ${id}`
+  // Before any hello: nothing to take off air, and nothing written.
+  assert.equal((await send('POST', '/api/runner/bye', fresh.body.token as string, {})).status, 200)
+  await new Promise((r) => setTimeout(r, 200))
+  assert.equal(await seenAt(id), null)
+  const [n] = await owner<{ n: number }[]>`select count(*)::int as n from agent_runner where agent_id = ${id}`
+  assert.equal(n!.n, 0)
+})
+
 test('a second wake folds into the queued run; one while it runs waits behind it', async () => {
   const { project, yuriT, agent } = await setUp()
   const t = await task(yuriT, project, 'Deploy', [agent.id])
@@ -264,6 +331,7 @@ test('every runner endpoint refuses a person, a person’s token, a session and 
     ['POST', '/api/runner/claim', CLAIM],
     ['POST', `/api/runner/runs/${run}/steps`, { steps: [{ seq: 9, kind: 'text', title: 'forged' }] }],
     ['POST', `/api/runner/runs/${run}/finish`, { outcome: 'done' }],
+    ['POST', '/api/runner/bye', {}],
   ]
   for (const [who, token] of [
     ['its connector’s session', yuriT],
@@ -544,6 +612,7 @@ test('an agent stopped ends what was queued and running for it, and its runner i
     ['/api/runner/claim', CLAIM],
     [`/api/runner/runs/${running}/steps`, { steps: [{ seq: 0, kind: 'text', title: 'still here' }] }],
     [`/api/runner/runs/${running}/finish`, { outcome: 'done' }],
+    ['/api/runner/bye', {}],
   ] as const) {
     const got = await send('POST', path, agent.token, body)
     assert.equal(got.status, 403, `${path}: ${got.status} ${JSON.stringify(got.body)}`)

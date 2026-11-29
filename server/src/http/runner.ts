@@ -7,6 +7,7 @@ import { origin } from '../publicUrl.js'
 import { publish, subscribe } from '../realtime.js'
 import { facedAs } from '../storage.js'
 import { connectorOf, mayGive, type WorkFrom } from '../intake.js'
+import { agentGone } from '../presence.js'
 import { record } from './activity.js'
 import { pageSize, timeCursor } from './limits.js'
 
@@ -19,9 +20,9 @@ type Vars = { ctx: AuthContext }
  * A small program on an agent's connector's machine signs in with the
  * agent's own token, says hello, takes the runs queued for it (`agent_hears`,
  * migration 343), starts Claude Code or Codex on each, and says what the run
- * did and how it ended. The four `/api/runner/*` endpoints are that
- * program's and nothing else's: an agent's own token, for an agent reached
- * by runner (`agent.run`) — a person, a person's token or session, and an
+ * did and how it ended, and says goodbye on its way out. The
+ * `/api/runner/*` endpoints are that program's and nothing else's: an
+ * agent's own token, for an agent reached by runner (`agent.run`) — a person, a person's token or session, and an
  * agent reached any other way are `403`; a run that is not this agent's is
  * `404`.
  *
@@ -132,6 +133,25 @@ runner.post('/runner/hello', async (c) => {
       order by queued_at`
   })
   return c.json({ stop: stop.map((r) => r.id) })
+})
+
+/**
+ * On the way out — Ctrl-C, or Stop running here in the Mac app: the runner
+ * says it left, so its agent's page reads Not connected and its dot goes
+ * grey now, rather than ninety seconds and five minutes after it went
+ * quiet. A hello after it is on air again; a goodbye before any hello
+ * writes nothing. Its own call does not count as the agent being here
+ * (`authenticate`, `here: false`).
+ */
+runner.post('/runner/bye', async (c) => {
+  const ctx = c.get('ctx')
+  if (!(await isRunner(ctx))) return c.json(forbidden, 403)
+  await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
+    await tx`update agent_runner set left_at = now()
+             where agent_id = ${ctx.actorId} and workspace_id = ${ctx.workspaceId}`
+    await agentGone(tx, ctx.actorId)
+  })
+  return c.json({ ok: true })
 })
 
 const Claim = z.object({
@@ -671,5 +691,5 @@ runner.post('/runs/:id/stop', async (c) => {
   return c.json({ ok: true, state: done.state })
 })
 
-/** On air within 90 seconds of its last hello. */
+/** On air within 90 seconds of its last hello, unless it said goodbye after it. */
 export const ON_AIR_SECONDS = 90

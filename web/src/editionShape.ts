@@ -124,7 +124,7 @@ export type WebEdition = {
     /** Run on this Mac, beside a runner agent's token. */
     RunHere: ComponentType<{ agentId: string; name: string; token: string }>
     /** Running on this Mac, and the press that stops it. */
-    RunningHere: ComponentType<{ agentId: string }>
+    RunningHere: ComponentType<{ agentId: string; onStopped?: () => void }>
     /** What the sign-in says only in the app. */
     say: { busy: string; cancel: string }
   } | null

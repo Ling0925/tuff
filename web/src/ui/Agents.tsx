@@ -33,7 +33,7 @@ import { AgentWeek } from './AgentWeek.jsx'
 import { ROUTINE_URL, keyFits } from './WebhookKey.jsx'
 import { ReachEditor, ReachPicker, ReachShown, reachName, reachOfRow, type Reach } from './AgentReach.jsx'
 import { WEBHOOK_KEY as K } from '../words/webhookKey.js'
-import { RunnerWithToken } from './AgentRunner.jsx'
+import { RunnerWithToken, runnerAgainMs } from './AgentRunner.jsx'
 import { AgentRuns } from './taskDetail/agentRuns.jsx'
 import type { RunnerPresence } from '@tracker/shared-schema'
 
@@ -297,6 +297,7 @@ export function AgentPage({
   onBack,
   onGone,
   onChanged,
+  onAgain,
   onProject,
   onOpen,
   onOpenIn,
@@ -311,6 +312,8 @@ export function AgentPage({
   onGone: () => void
   /** Asks the list again, and stays here. */
   onChanged: () => Promise<void>
+  /** Asks the agents again and nothing else — the runner's line, now and then. */
+  onAgain?: () => Promise<void>
   onProject: (projectId: string) => void
   onOpen: (projectId: string, taskId: string) => void
   /** A line of its week opens what it happened to. */
@@ -355,6 +358,25 @@ export function AgentPage({
   useEffect(() => {
     void reread()
   }, [reread])
+  /* Whether its runner is there, asked again while the page shows it, so
+     Connected turns to Not connected without a reload — a runner stopped
+     says goodbye, and one that went quiet is off air ninety seconds after
+     its last hello — and the moment the window
+     is back in view. One quiet read of the agents: the line is one line
+     whichever it says, so nothing moves. */
+  const runnerShown = agent.reach === 'runner'
+  useEffect(() => {
+    if (!runnerShown || !onAgain) return
+    const ask = () => {
+      if (document.visibilityState === 'visible') void onAgain().catch(() => {})
+    }
+    const again = setInterval(ask, runnerAgainMs())
+    document.addEventListener('visibilitychange', ask)
+    return () => {
+      clearInterval(again)
+      document.removeEventListener('visibilitychange', ask)
+    }
+  }, [runnerShown, onAgain])
   /* What it says it is doing, asked again while the page is open: no
      project's socket is listening here. */
   useEffect(() => {
@@ -670,7 +692,7 @@ export function AgentPage({
             </p>
           )}
           {agent.can_manage ? (
-            <ReachEditor agent={agent} onChanged={onChanged} />
+            <ReachEditor agent={agent} onChanged={onChanged} onNewToken={() => setRekeying(true)} />
           ) : (
             <ReachShown r={reachOfRow(agent)} runner={agent.runner} />
           )}

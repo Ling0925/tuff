@@ -1,6 +1,6 @@
 {
   "name": "@usetuff/runner",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Waits for work given to your Tuff agent and starts a fresh Claude Code or Codex process on your machine for each piece.",
   "license": "AGPL-3.0-only",
   "homepage": "https://usetuff.com",

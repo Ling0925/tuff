@@ -1,6 +1,6 @@
 /**
- * The four calls to Tuff: hello, claim, steps and finish. JSON both ways,
- * the agent's token on every one; `docs/api.md` is the contract.
+ * The calls to Tuff: hello, claim, steps, finish, and bye on the way out.
+ * JSON both ways, the agent's token on every one; `docs/api.md` is the contract.
  */
 
 export class AuthError extends Error {

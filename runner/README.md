@@ -32,7 +32,7 @@ Code's claude.ai connectors are off for runs too (a Tuff connector there
 is you, and the runner cannot tell which one it is).
 
 Then run the command above in the folder the agent should work in. The
-agent's page reads *Runner on air* within a few seconds.
+agent's page reads *Connected* within a few seconds.
 
 Run one runner per agent. Tuff keeps at most eight requests for work open
 for one agent, so a second runner on the same token is told to wait, and
@@ -137,6 +137,7 @@ Under `trusted` the agent can do anything your user can on this machine.
   to 200 characters, details to 4 KB.
 - At the end: how it ended, the CLI's session id, the model, tokens and
   cost.
+- On the way out, that the runner has left. Nothing else is in it.
 
 **Not sent:** a command's text and output, a file's path or contents, a
 tool's input beyond its description, the rest of a thought or of a text
@@ -204,7 +205,7 @@ terminal there.
 ## On the terminal
 
 ```
-Tuff runner 0.1.0 · MacBook-Pro · https://usetuff.com
+Tuff runner 0.1.1 · MacBook-Pro · https://usetuff.com
 Working in /Users/anna/code/our-app · careful
 Claude Code 2.1.332 at /Users/anna/.local/bin/claude
 On air. Waiting for work.
@@ -212,12 +213,20 @@ Took ACM-41 — Fix the login (assigned by Anna)
 Done ACM-41 — Fix the login in 3 min
 ```
 
-Ctrl-C stops any run in progress, reports it as stopped, and exits. A
-second Ctrl-C kills the runs' processes at once and exits without
-reporting.
+Ctrl-C stops any run in progress, reports it as stopped, tells Tuff the
+runner has left — so the agent's page reads *Not connected* at once — and
+exits. Telling Tuff waits at most three seconds. A second Ctrl-C kills the
+runs' processes at once and exits without reporting.
 
 If the runner says Tuff refused the token, either the token is wrong or the
 agent is not set to be reached by a runner on its page.
+
+## Changes
+
+- **0.1.1** — On the way out the runner tells Tuff it has left, so the
+  agent's page reads *Not connected* and its dot goes grey at once rather
+  than up to five minutes later.
+- **0.1.0** — The first release.
 
 ## Licence
 

@@ -96,6 +96,7 @@ export async function fakeTuff({ runs = [], handle = () => null, hold = 80 } = {
       const custom = await handle(req.url, body, calls)
       if (custom) return send(custom.status, custom.body, custom.headers)
       if (req.url === '/api/runner/hello') return send(200, { stop: [] })
+      if (req.url === '/api/runner/bye') return send(200, { ok: true })
       if (req.url === '/api/runner/claim') {
         const run = queue.shift()
         if (run) return send(200, { run })

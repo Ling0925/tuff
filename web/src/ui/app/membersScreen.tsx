@@ -316,6 +316,7 @@ export function membersScreen({
                   onChanged={async () => {
                     await Promise.all([loadAgents(), load()])
                   }}
+                  onAgain={loadAgents}
                   onProject={(projectId) => navigate({ view: 'projects', projectId, tool: 'tasks' })}
                   onOpen={(projectId, taskId) => navigate({ view: 'projects', projectId, tool: 'tasks', objectId: taskId })}
                   onOpenIn={(projectId, tool, objectId) => navigate({ view: 'projects', projectId, tool, objectId })}

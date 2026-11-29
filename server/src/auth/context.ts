@@ -239,7 +239,11 @@ export async function contextIn(ctx: AuthContext, workspaceId: string): Promise<
   return load(ctx.actorId, workspaceId, false, [])
 }
 
-export async function authenticate(header: string | undefined): Promise<AuthContext | null> {
+/**
+ * `here: false` for a call that must not count as its agent being here —
+ * the runner's goodbye, which says the opposite (`POST /api/runner/bye`).
+ */
+export async function authenticate(header: string | undefined, { here = true }: { here?: boolean } = {}): Promise<AuthContext | null> {
   const token = header?.startsWith('Bearer ') ? header.slice(7) : null
   if (!token) return null
 
@@ -255,7 +259,7 @@ export async function authenticate(header: string | undefined): Promise<AuthCont
     /* An agent calling with its token is an agent at work: its dot is green
        while it is — `presence.ts`, `agentHere`. Not awaited: a dot is never
        a reason for a request to wait. */
-    if (ctx?.agent) void agentHere(row.actor_id, row.workspace_id)
+    if (ctx?.agent && here) void agentHere(row.actor_id, row.workspace_id)
     return ctx ? { ...ctx, tokenId: row.token_id } : null
   }
 

@@ -4,7 +4,7 @@ import { drawnWhole, login, openProject } from './helpers.js'
 /**
  * The runner, seen from the task and the agent's page.
  *
- * The runner itself is a program on somebody's computer; here its four calls
+ * The runner itself is a program on somebody's computer; here its calls
  * are made with the agent's token from the page, as it would make them. Who
  * may call them, read the runs and press Stop is the server's tests
  * (`server/test/runner.test.ts`).
@@ -118,7 +118,7 @@ test('a runner’s run is drawn on the task whole: its steps open to their detai
 
   /* Its page says its runner is on air, and lists the run. */
   await page.goto(`/${ws}/members/${agentId}`)
-  await expect(page.locator('[data-runner-status="on"]')).toContainText('Runner on air · MacBook-Pro · Claude Code 2.1.332', {
+  await expect(page.locator('[data-runner-status="on"]')).toContainText('Connected · MacBook-Pro · Claude Code 2.1.332', {
     timeout: 15_000,
   })
   await expect(page.locator('[data-agent-runs] [data-run-row]')).toHaveCount(1)
@@ -148,4 +148,62 @@ test('the connect window offers a runner, and hands over the command with its to
   await expect(open.locator('[data-runner-status="never"]')).toBeVisible({ timeout: 15_000 })
   await expect(open.getByTestId('runner-command')).toContainText('TUFF_TOKEN=<token> npx')
   await expect(open.getByTestId('runner-command')).not.toContainText('--token')
+
+  /* The token was shown once. New token is right there, by the command,
+     and opens the header's dialog: the commands with the new one in them. */
+  await expect(open.locator('[data-runner-token-once]')).toContainText('Tuff shows a token only once')
+  await open.getByTestId('runner-new-token').click()
+  const dialog = page.getByTestId('agent-new-token-dialog')
+  await expect(dialog).toBeVisible()
+  await dialog.getByTestId('agent-new-token-go').click()
+  const fresh = (await dialog.getByTestId('agent-token').textContent())?.trim() ?? ''
+  expect(fresh).toMatch(/^tok_/)
+  expect(fresh).not.toBe(token)
+  await expect(dialog.getByTestId('runner-command')).toHaveText(`TUFF_TOKEN=${fresh} npx -y @usetuff/runner --server ${origin}`)
+  await expect(dialog.getByTestId('runner-install')).toHaveText(`TUFF_TOKEN=${fresh} npx -y @usetuff/runner install --server ${origin}`)
+})
+
+/*
+ * A runner stopped — Ctrl-C, or Stop running here — says goodbye, and the
+ * page that shows it moves from Connected to Not connected by itself. The
+ * page asks again every thirty seconds; here every half second
+ * (`runnerAgainMs`), rather than waiting on a clock.
+ */
+test('after a runner says goodbye its page reads Not connected without a reload, and Connected again after a hello', async ({ page }) => {
+  await page.addInitScript(() => {
+    ;(window as unknown as { tuffRunnerAgainMs: number }).tuffRunnerAgainMs = 500
+  })
+  await login(page)
+  const made = await page.evaluate(async (n) => {
+    const s = JSON.parse(localStorage.getItem('session') ?? '{}') as { access_token?: string }
+    const h = { authorization: `Bearer ${s.access_token}`, 'x-api-version': '1', 'content-type': 'application/json' }
+    const projects = (await (await fetch('/api/projects', { headers: h })).json()) as { projects: { id: string; name: string }[] }
+    const p = projects.projects.find((x) => x.name === 'Website')!
+    const agent = await fetch('/api/agents', {
+      method: 'POST',
+      headers: h,
+      body: JSON.stringify({ name: `Bye ${String(n).slice(-5)}`, project_ids: [p.id], reach: 'runner' }),
+    })
+    if (!agent.ok) return { error: `agents ${agent.status}` }
+    const { agent_id, token } = (await agent.json()) as { agent_id: string; token: string }
+    return { agentId: agent_id, token, ws: location.pathname.split('/')[1] ?? '' }
+  }, Date.now())
+  if ('error' in made) throw new Error(made.error)
+  const { token, agentId, ws } = made
+
+  expect((await asRunner(page, token, '/runner/hello', HELLO)).status).toBe(200)
+  await page.goto(`/${ws}/members/${agentId}`)
+  const line = page.locator('[data-runner-setup] [data-runner-status]')
+  await expect(line).toHaveAttribute('data-runner-status', 'on', { timeout: 15_000 })
+  await expect(line).toContainText('Connected · MacBook-Pro')
+  const tall = (await line.boundingBox())?.height
+
+  expect((await asRunner(page, token, '/runner/bye', {})).status).toBe(200)
+  await expect(line).toHaveAttribute('data-runner-status', 'off', { timeout: 5_000 })
+  await expect(line).toContainText('Not connected · last seen')
+  /* The line keeps its height whichever it says. */
+  expect((await line.boundingBox())?.height).toBe(tall)
+
+  expect((await asRunner(page, token, '/runner/hello', HELLO)).status).toBe(200)
+  await expect(line).toHaveAttribute('data-runner-status', 'on', { timeout: 5_000 })
 })

@@ -1142,7 +1142,7 @@ export const RunnerCli = z.object({
   outdated: z.boolean(),
   others: z.array(z.string()).optional(),
 })
-/** An agent's runner, as its last hello said — on air within 90 seconds of it. */
+/** An agent's runner, as its last hello said — on air within 90 seconds of it, unless it said goodbye since (`POST /api/runner/bye`). */
 export const RunnerPresence = z.object({
   on_air: z.boolean(),
   machine: z.string(),
