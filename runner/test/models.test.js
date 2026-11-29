@@ -32,8 +32,9 @@ test('a model’s name loses its control and format characters, which the server
   )
 })
 
-test('Claude Code’s models are its three aliases, which always mean the latest', () => {
+test('Claude Code’s models are its four aliases, which always mean the latest', () => {
   assert.deepEqual(CLAUDE_MODELS, [
+    { id: 'fable', name: 'Fable' },
     { id: 'opus', name: 'Opus' },
     { id: 'sonnet', name: 'Sonnet' },
     { id: 'haiku', name: 'Haiku' },
