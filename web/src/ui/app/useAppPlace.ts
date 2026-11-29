@@ -33,6 +33,7 @@ export function useAppPlace({
   found,
   setFound,
   setMaking,
+  toggleSidebar,
   unread,
   signedIn,
   loadInvites,
@@ -55,6 +56,7 @@ export function useAppPlace({
   | 'found'
   | 'setFound'
   | 'setMaking'
+  | 'toggleSidebar'
   | 'unread'
   | 'signedIn'
   | 'loadInvites'
@@ -317,19 +319,22 @@ export function useAppPlace({
 
   /*
    * The Mac app's doors, once: its new-task key
-   * opens the composer `c` opens, and a notification pressed or a
-   * `tuff://open/` link goes to its address as a step in the history, as a
-   * link pressed does. While somebody is signed in, and nothing in a
-   * browser.
+   * opens the composer `c` opens, its sidebar button presses the side
+   * column's own toggle, and a notification pressed or a `tuff://open/`
+   * link goes to its address as a step in the history, as a link pressed
+   * does. While somebody is signed in, and nothing in a browser.
    */
   const goRef = useRef(navigate)
   goRef.current = navigate
+  const sideRef = useRef(toggleSidebar)
+  sideRef.current = toggleSidebar
   useEffect(
     () =>
       signedIn && edition.desktop?.here()
         ? edition.desktop.start({
             open: (path) => goRef.current(parse(new URL(path, location.origin).href)),
             newTask: () => setMaking(true),
+            toggleSidebar: (typed) => sideRef.current(typed),
           })
         : undefined,
     [setMaking, signedIn],

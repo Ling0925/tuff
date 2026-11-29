@@ -144,6 +144,22 @@ export function useAppState() {
   /* One number for the column, the bar above it and the handle between
      them. */
   const column = useColumn('sidebar-width', 248, 200, 380)
+  /*
+   * The side column opened or shut by one press, wherever it is: shut to
+   * its glyphs and back on a laptop's width (the drag's own two states,
+   * `docs/specs/collapsed-sidebar.md`), and the drawer the bar's button
+   * opens below it. A phone has no side column, only its tabs, so nothing.
+   * The Mac app's sidebar button and ⌃⌘S press it.
+   */
+  const toggleColumn = column.toggle
+  const toggleSidebar = useCallback(
+    (typed = false) => {
+      if (phone) return
+      if (wide) toggleColumn(typed)
+      else setDrawer((open) => !open)
+    },
+    [phone, wide, toggleColumn],
+  )
   /** The global create, opened by the sidebar's button and by `c`. */
   const [making, setMaking] = useState(false)
   /* `null` until the inbox answers — see `Empty` in the kit. */
@@ -296,6 +312,7 @@ export function useAppState() {
     loadAgents,
     membersWhole,
     column,
+    toggleSidebar,
     making,
     setMaking,
     notes,

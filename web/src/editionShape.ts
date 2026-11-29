@@ -107,8 +107,8 @@ export type WebEdition = {
   desktop: {
     /** Whether this page is inside the Mac app. */
     here(): boolean
-    /** Once the app is drawn: its doors wired — a notification pressed, the new-task key — and this Mac a device. Answers how to undo it. */
-    start(app: { open(path: string): void; newTask(): void }): () => void
+    /** Once the app is drawn: its doors wired — a notification pressed, the new-task key, the sidebar button — and this Mac a device. Answers how to undo it. */
+    start(app: { open(path: string): void; newTask(): void; toggleSidebar(typed: boolean): void }): () => void
     /** The number on the Dock icon. */
     badge(count: number): void
     /** A provider's sign-in, done in the person's own browser; the session the app traded, or why not. */
