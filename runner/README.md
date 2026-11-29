@@ -34,6 +34,10 @@ is you, and the runner cannot tell which one it is).
 Then run the command above in the folder the agent should work in. The
 agent's page reads *Runner on air* within a few seconds.
 
+Run one runner per agent. Tuff keeps at most eight requests for work open
+for one agent, so a second runner on the same token is told to wait, and
+says so once.
+
 ## What happens on a run
 
 For each piece of work the runner starts the CLI in the working folder with

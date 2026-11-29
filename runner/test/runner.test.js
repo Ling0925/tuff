@@ -253,6 +253,18 @@ test('a 500 on claim backs off, doubling, and then takes the run', async (t) => 
   assert.equal(log.filter((l) => l.startsWith('Tuff answered 500')).length, 3)
 })
 
+test('a 429 on claim waits as long as Tuff says, says once that another runner is there, and then takes the run', async (t) => {
+  let crowded = 2
+  const { tuff, log } = await scenario(t, {
+    handle: (path) => (path === '/api/runner/claim' && crowded-- > 0 ? { status: 429, body: {}, headers: { 'retry-after': '1' } } : null),
+  })
+  await until(() => tuff.of(/\/finish$/).length, 8000, 'finish')
+  const claims = tuff.of('/api/runner/claim').map((c) => c.at)
+  assert.ok(claims[1] - claims[0] >= 990, `waited ${claims[1] - claims[0]}`)
+  assert.equal(log.filter((l) => l.startsWith('Another runner is already taking')).length, 1)
+  assert.equal(log.filter((l) => l.startsWith('Tuff answered 429')).length, 0)
+})
+
 test('with send_output a tool’s output is its detail, cut to 4096', async (t) => {
   const long = `${'x'.repeat(5000)}`
   const lines = CLAUDE_LINES.map((l) =>

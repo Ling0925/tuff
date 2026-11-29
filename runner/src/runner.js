@@ -162,6 +162,7 @@ export function createRunner(settings, deps = {}) {
     return Math.round(d / 2 + (Math.random() * d) / 2)
   }
 
+  let crowded = false
   async function claimLoop() {
     let failures = 0
     while (!closing) {
@@ -198,6 +199,17 @@ export function createRunner(settings, deps = {}) {
       }
       claims.delete(c)
       if (closing) return
+      // Tuff holds at most eight claims open for one agent: a ninth is
+      // told to wait. That is another runner on the same token, not a
+      // fault — said once, and waited out at Tuff's pace.
+      if (res.status === 429) {
+        if (!crowded) log("Another runner is already taking this agent's work. Run one runner per agent.")
+        crowded = true
+        const wait = Math.max((res.retryAfter ?? 5) * 1000, backoff(0))
+        await sleep(wait)
+        continue
+      }
+      crowded = false
       if (res.status !== 200 && res.status !== 204) {
         const wait = backoff(failures++)
         log(`Tuff answered ${res.status}. Trying again in ${Math.ceil(wait / 1000)} s.`)

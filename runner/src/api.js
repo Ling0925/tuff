@@ -55,7 +55,8 @@ export function client({ server, token, version, fetch = globalThis.fetch }) {
           json = JSON.parse(text)
         } catch {}
       }
-      return { status: res.status, body: json }
+      const after = Number(res.headers.get('retry-after'))
+      return { status: res.status, body: json, retryAfter: Number.isFinite(after) && after > 0 ? Math.min(after, 300) : null }
     } finally {
       w.done()
     }

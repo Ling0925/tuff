@@ -88,13 +88,13 @@ export async function fakeTuff({ runs = [], handle = () => null, hold = 80 } = {
       const body = text ? JSON.parse(text) : null
       const call = { path: req.url, body, auth: req.headers.authorization, at: Date.now() }
       calls.push(call)
-      const send = (status, json) => {
-        res.writeHead(status, { 'content-type': 'application/json' })
+      const send = (status, json, headers = {}) => {
+        res.writeHead(status, { 'content-type': 'application/json', ...headers })
         res.end(json === undefined ? '' : JSON.stringify(json))
       }
       if (call.auth !== `Bearer ${TOKEN}`) return send(401, { error: 'unauthorized' })
       const custom = await handle(req.url, body, calls)
-      if (custom) return send(custom.status, custom.body)
+      if (custom) return send(custom.status, custom.body, custom.headers)
       if (req.url === '/api/runner/hello') return send(200, { stop: [] })
       if (req.url === '/api/runner/claim') {
         const run = queue.shift()
