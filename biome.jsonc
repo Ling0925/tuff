@@ -15,6 +15,10 @@
       "shared-schema/test/**/*.ts",
       "e2e/**/*.ts",
       "runner/**/*.js",
+      "desktop/src/**/*.js",
+      "desktop/src/**/*.cjs",
+      "desktop/test/**/*.js",
+      "desktop/scripts/**/*.js",
       "!**/generated/**",
       "!server/migrations/**",
       // Editors and agents that keep git worktrees under .claude/ leave a
