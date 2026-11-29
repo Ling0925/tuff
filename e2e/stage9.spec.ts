@@ -13689,7 +13689,8 @@ test('an agent is connected from the plus in Members, opened beside the list, of
   // Disconnected after asking, from its page.
   await page.getByTestId('nav-members').click()
   await row.click()
-  await page.locator('[data-agent-open]').getByTestId('agent-disconnect').click()
+  await page.locator('[data-agent-open]').getByTestId('agent-menu').click()
+  await page.getByTestId('agent-disconnect').click()
   await page.getByTestId('agent-disconnect-go').click()
   await expect(row).toHaveCount(0, { timeout: 15_000 })
 })

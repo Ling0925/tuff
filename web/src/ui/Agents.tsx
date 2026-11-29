@@ -750,36 +750,71 @@ export function AgentPage({
             }
           </AgentDoingOf>
         </div>
-        {onMessage && (
-          <button
-            data-testid="agent-message"
-            onClick={() => onMessage(agent.actor_id)}
-            className="ml-auto shrink-0 rounded-full px-4 text-sm font-medium bg-hover text-ink"
-            style={{ height: 'var(--control-h)' }}
-          >
-            {W.message}
-          </button>
-        )}
-        {agent.can_manage && (
-          <button
-            data-testid="agent-new-token"
-            onClick={() => setRekeying(true)}
-            className={`${onMessage ? '' : 'ml-auto '}shrink-0 rounded-full px-4 text-sm font-medium bg-hover text-ink`}
-            style={{ height: 'var(--control-h)' }}
-          >
-            {W.newToken}
-          </button>
-        )}
-        {agent.can_disconnect && (
-          <button
-            data-testid="agent-disconnect"
-            onClick={() => setLeaving(true)}
-            className={`${agent.can_manage || onMessage ? '' : 'ml-auto '}shrink-0 rounded-full px-4 text-sm font-medium bg-hover text-ink`}
-            style={{ height: 'var(--control-h)' }}
-          >
-            {W.disconnect}
-          </button>
-        )}
+        {/* At the head, on the name's line, as a person's page has it:
+            Message, and the rarer acts behind ⋯ — a new token and, in red,
+            disconnecting it. */}
+        <div className="ml-auto flex shrink-0 items-center gap-2">
+          {onMessage && (
+            <button
+              data-testid="agent-message"
+              onClick={() => onMessage(agent.actor_id)}
+              className="rounded-full px-4 text-sm font-medium bg-hover text-ink"
+              style={{ height: 'var(--control-h)' }}
+            >
+              {W.message}
+            </button>
+          )}
+          {(agent.can_manage || agent.can_disconnect) && (
+            <Popover
+              shape="bare"
+              width={240}
+              align="right"
+              testId="agent-menu"
+              said={APP.more}
+              sheet={false}
+              label={
+                <span data-control className="flex size-9 items-center justify-center rounded-full bg-hover text-ink-2">
+                  <Icon name="ellipsis" size={16} />
+                </span>
+              }
+            >
+              {(close) => (
+                <div data-menu className="py-1">
+                  {agent.can_manage && (
+                    <button
+                      data-row
+                      data-testid="agent-new-token"
+                      onClick={() => {
+                        close()
+                        setRekeying(true)
+                      }}
+                      className="flex w-full items-center gap-3 whitespace-nowrap px-3 text-left text-base text-ink"
+                      style={{ height: 'var(--row-h)' }}
+                    >
+                      <Icon name="lock" size={16} className="text-ink-2" />
+                      <span className="min-w-0 truncate">{W.newToken}</span>
+                    </button>
+                  )}
+                  {agent.can_disconnect && (
+                    <button
+                      data-row
+                      data-testid="agent-disconnect"
+                      onClick={() => {
+                        close()
+                        setLeaving(true)
+                      }}
+                      className="flex w-full items-center gap-3 whitespace-nowrap px-3 text-left text-base text-danger"
+                      style={{ height: 'var(--row-h)' }}
+                    >
+                      <Icon name="trash" size={16} />
+                      <span className="min-w-0 truncate">{W.disconnect}</span>
+                    </button>
+                  )}
+                </div>
+              )}
+            </Popover>
+          )}
+        </div>
       </div>
 
       {/* Its page in tabs, each at its own address.
