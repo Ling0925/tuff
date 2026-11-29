@@ -253,13 +253,13 @@ export const AGENTS = say({
   ],
   runnerStepRunHead: ['Run the command on your computer', 'Lancez la commande sur votre ordinateur'],
   runnerStepRun: [
-    'It waits for work. Claude Code or Codex needs to be installed.',
-    'Il attend du travail. Claude Code ou Codex doit être installé.',
+    'It waits for work. Claude Code, Codex or Antigravity needs to be installed.',
+    'Il attend du travail. Claude Code, Codex ou Antigravity doit être installé.',
   ],
   runnerStepGiveHead: ['Give it a task', 'Attribuez-lui une tâche'],
   runnerStepGive: [
-    'It starts Claude Code or Codex for each one, and you see the steps on the task.',
-    'Il lance Claude Code ou Codex pour chacune, et vous voyez les étapes sur la tâche.',
+    'It starts Claude Code, Codex or Antigravity for each one, and you see the steps on the task.',
+    'Il lance Claude Code, Codex ou Antigravity pour chacune, et vous voyez les étapes sur la tâche.',
   ],
   runnerCommand: ['Run this on your computer', 'Lancez ceci sur votre ordinateur'],
   /** Beside New token in the runner's section, where the command has no token in it. */

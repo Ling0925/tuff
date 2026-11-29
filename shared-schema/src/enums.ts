@@ -155,7 +155,7 @@ export type RunnerCliName = z.infer<typeof RunnerCliName>
  * for one run yet, which is how a run reaches Tuff as the agent. Added here
  * when the runner can start them.
  */
-export const RUNNER_CLIS_OFFERED: readonly RunnerCliName[] = ['claude', 'codex']
+export const RUNNER_CLIS_OFFERED: readonly RunnerCliName[] = ['claude', 'codex', 'agy']
 
 /** How hard an agent's CLI thinks — each CLI's own effort setting, mapped by the runner. None is the CLI's own. */
 export const AGENT_THINKING = ['low', 'medium', 'high', 'max'] as const
