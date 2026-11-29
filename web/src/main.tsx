@@ -40,6 +40,12 @@ if (host && here === '/') history.replaceState(null, '', stored() ? `/${host.slu
    whoever opened the app has decided. The bridge
    is there before any of the page's scripts run. */
 const inMacApp = 'tuffDesktop' in window
+/* And it lets the Mac's own sidebar material through its frame — the bar
+   across the top and the column down the side — where the work stays
+   solid: Said by the bridge
+   being there, never by an address; it changes how the page looks and
+   nothing else. Before the app draws, so its first frame is the right one. */
+if (inMacApp) document.documentElement.setAttribute('data-mac-app', '')
 const macDoor = inMacApp && here === '/' && !stored()
 if (macDoor) history.replaceState(null, '', '/signin')
 /* A document shared to the web. */

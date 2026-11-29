@@ -371,6 +371,7 @@ export function Sidebar({
   return (
     <aside
       data-panel
+      data-side-column
       className="group/sidebar relative flex shrink-0 flex-col"
       /* No border down the right of its own: the sidebar and the page are
          different greys, and a line between two different greys is a third

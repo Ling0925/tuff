@@ -4464,3 +4464,43 @@ aside[data-moving] > [data-fluid] {
     transform: translateY(-2px);
   }
 }
+
+/*
+ * The Mac app's frame.
+ *
+ * In the Mac app the window has the Mac's own sidebar material under it
+ * and every view of it is see-through, so the page's ground is what lets
+ * the material show: the root, the body, and the bar across the top, which
+ * paints the canvas itself. The sidebar has no ground of its own on a wide
+ * window, so it shows the material too, and the sheets of the work stand on
+ * it solid. `data-mac-app` is set only when the app's bridge is there
+ * (`main.tsx`).
+ *
+ * Only where the page and the Mac agree about the theme: the material
+ * follows the Mac, and the page's light ink on the Mac's light material is
+ * unreadable. Only on a wide window, where the sidebar is a column on the
+ * ground rather than a drawer over the work. And never for somebody who
+ * asked the Mac for less transparency — the Mac makes its material solid
+ * then, and the page's own grey is the better solid.
+ */
+@media (min-width: 1024px) and (prefers-reduced-transparency: no-preference) and (prefers-color-scheme: light) {
+  html[data-mac-app][data-theme='light'],
+  html[data-mac-app][data-theme='light'] body,
+  html[data-mac-app][data-theme='light'] [data-top-bar] {
+    background: transparent;
+  }
+}
+@media (min-width: 1024px) and (prefers-reduced-transparency: no-preference) and (prefers-color-scheme: dark) {
+  html[data-mac-app][data-theme='dark'],
+  html[data-mac-app][data-theme='dark'] body,
+  html[data-mac-app][data-theme='dark'] [data-top-bar] {
+    background: transparent;
+  }
+  /* The quietest grey was made for #090909, and on the Mac's dark
+     material, which is lighter, it sank: the column's headings and the
+     bar's hints are a step up there, still under the rows' own grey. */
+  html[data-mac-app][data-theme='dark'] [data-top-bar],
+  html[data-mac-app][data-theme='dark'] [data-side-column] {
+    --ink-3: #85858c;
+  }
+}

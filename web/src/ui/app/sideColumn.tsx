@@ -4,7 +4,7 @@ import { type Route } from '../../data/route.js'
 import { Sidebar } from '../Sidebar.jsx'
 import { NewChat } from '../Channels.jsx'
 import { rearranged } from './model.js'
-import { WindowTitle } from './shell.jsx'
+import { TabMark, WindowTitle } from './shell.jsx'
 import { type AppState } from './useAppState.js'
 import { type AppPlace } from './useAppPlace.js'
 import { type ShellParts } from './shellParts.jsx'
@@ -211,6 +211,7 @@ export function sideColumn({
         canChannel={me.can.includes('channel.create.workspace')}
       />
       <WindowTitle title={tabTitle} />
+      <TabMark project={(current && projects.find((p) => p.id === current)) || null} workspace={me.workspace} />
       {channelDraft && (
         <NewChat
           canChannel={me.can.includes('channel.create.workspace')}
