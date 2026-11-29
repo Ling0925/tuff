@@ -7,7 +7,7 @@
 import { hostname } from 'node:os'
 import { AuthError, client } from './api.js'
 import { capabilities } from './capabilities.js'
-import { forHello, NAMES, probe, shellCache } from './cli.js'
+import { forHello, NAMES, pathFor, probe, shellCache } from './cli.js'
 import { isUuid } from './fields.js'
 import { modelLists } from './models.js'
 import { chooseCli, startRun, sweepStale } from './run.js'
@@ -261,6 +261,9 @@ export function createRunner(settings, deps = {}) {
       }
       if (runs.has(run.id)) continue
       const pick = chooseCli(run, settings, found)
+      /* The CLI's own folder and the login shell's PATH on the PATH it runs with (`pathFor`). */
+      const shellPath = pick.cli && typeof shell === 'function' ? ((await Promise.resolve(shell(env)).catch(() => null))?.path ?? '') : ''
+      const runEnv = pick.cli ? { ...env, PATH: pathFor(pick.cli.path ?? pick.cli, env, shellPath) } : env
       const r = startRun({
         run,
         settings,
@@ -271,7 +274,7 @@ export function createRunner(settings, deps = {}) {
         call,
         log,
         timings,
-        env,
+        env: runEnv,
         onAuth: fatal,
       })
       runs.set(run.id, r)

@@ -162,9 +162,23 @@ export function shellCache({ ask = askLoginShell, ttlMs = 30 * 60 * 1000, now = 
   }
 }
 
-export function versionOf(path, { timeoutMs = 10000 } = {}) {
+/**
+ * The PATH a CLI is started with: its own folder first, then the login
+ * shell's PATH, then the runner's. Codex is a Node script (`#!/usr/bin/env
+ * node`), and the Mac app, started from the Dock, has a PATH of
+ * `/usr/bin:/bin:/usr/sbin:/sbin` with no `node` on it — so Codex said no
+ * version there, and a run would have died on `env: node: No such file`.
+ * Node installed beside it (Homebrew, nvm, npm's global bin) is found
+ * by the first; anything else the person's shell reaches, by the second.
+ */
+export function pathFor(cliPath, env = process.env, shellPath = '') {
+  const parts = [cliPath ? dirname(cliPath) : '', ...String(shellPath ?? '').split(delimiter), ...String(env.PATH ?? '').split(delimiter)]
+  return [...new Set(parts.filter((p) => p && isAbsolute(p)))].join(delimiter)
+}
+
+export function versionOf(path, { timeoutMs = 10000, env } = {}) {
   return new Promise((resolve) => {
-    execFile(path, ['--version'], { timeout: timeoutMs }, (err, stdout, stderr) => {
+    execFile(path, ['--version'], { timeout: timeoutMs, ...(env ? { env } : {}) }, (err, stdout, stderr) => {
       resolve(err && !stdout ? null : parseVersion(`${stdout}\n${stderr}`))
     })
   })
@@ -180,11 +194,13 @@ export function versionOf(path, { timeoutMs = 10000 } = {}) {
 export async function findCli(name, { env = process.env, explicit = null, shell, version = versionOf } = {}) {
   const home = env.HOME || homedir()
   let paths = []
+  let shellPath = ''
   if (explicit) paths.push(explicit)
   else {
     paths = await whichAll(name, (env.PATH ?? '').split(delimiter))
     if (!paths.length && shell) {
       const answer = await shell(env)
+      shellPath = answer?.path ?? ''
       if (answer) {
         for (const p of answer.found) if (p.endsWith(`/${name}`) && !paths.includes(p) && (await executable(p))) paths.push(p)
         for (const p of await whichAll(name, answer.path.split(delimiter))) if (!paths.includes(p)) paths.push(p)
@@ -206,7 +222,7 @@ export async function findCli(name, { env = process.env, explicit = null, shell,
     }
     if (real.has(r)) continue
     real.add(r)
-    const v = await version(p)
+    const v = await version(p, { env: { ...env, PATH: pathFor(p, env, shellPath) } })
     copies.push({ path: p, version: v, outdated: isOutdated(name, v) })
   }
   if (!copies.length) return null

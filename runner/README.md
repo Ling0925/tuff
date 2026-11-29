@@ -364,6 +364,10 @@ agent is not set to be reached by a runner on its page.
 
 ## Changes
 
+- **0.3.3** — A CLI runs with its own folder and the login shell's
+  `PATH` before the runner's. Codex is a Node script, and the Mac app,
+  started from the Dock, had no `node` on its `PATH`: Codex showed no
+  version there and its runs would have failed.
 - **0.3.2** — Runs as many at once as the agent's *How many at once*
   in Tuff allows, eight unless it says fewer, rather than one: a long
   conversation with the agent no longer holds a task back. `--max` still
