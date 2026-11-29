@@ -9,7 +9,7 @@ import { allow, planSaid, type AuthContext } from '../auth/context.js'
 import { record } from './activity.js'
 import { startNowhereSession, startSession } from '../auth/flows.js'
 import { metaOf } from './limits.js'
-import { connectorOf, mayGive, workFromSaid, type WorkFrom } from '../intake.js'
+import { connectorOf, mayGive, othersSaid, workFromSaid, type WorkFrom } from '../intake.js'
 
 type Vars = { ctx: AuthContext }
 export const people = new Hono<{ Variables: Vars }>()
@@ -50,6 +50,13 @@ people.get('/people', async (c) => {
               h.active_at,
               -- Whom an agent takes work from, and whose it is.
               g.takes_work_from, g.created_by as connected_by, c.name as connected_by_name,
+              -- For Chosen people, how many besides its connector, which a
+              -- picker says beside the connector's name.
+              case when g.takes_work_from = 'people' then (
+               select count(*) from agent_work_giver w
+               where w.workspace_id = g.workspace_id and w.agent_id = g.actor_id and w.actor_id <> g.created_by
+                 and agent_picked(w.agent_id, w.workspace_id, w.actor_id))
+             end::int as chosen_others,
               -- What it is for, as its manager wrote it.
               g.description as agent_description
        from membership m
@@ -70,7 +77,7 @@ people.get('/people', async (c) => {
   /* What each of them may start, said once here rather than worked out by
      every client from a switch and a flag — `docs/specs/member-rights.md`. */
   return c.json({
-    people: rows.map(({ active_at, takes_work_from, connected_by, connected_by_name, agent_description, ...r }) => ({
+    people: rows.map(({ active_at, takes_work_from, connected_by, connected_by_name, agent_description, chosen_others, ...r }) => ({
       ...faced(r),
       ...(r.agent
         ? {
@@ -79,6 +86,7 @@ people.get('/people', async (c) => {
             connected_by_name: (connected_by_name as string | null) ?? null,
             description: (agent_description as string | null) ?? null,
             takes_work_from: workFromSaid(takes_work_from as WorkFrom),
+            ...othersSaid(takes_work_from as WorkFrom, chosen_others),
             may_give_work: mayGive(
               ctx,
               { actor_id: String(r.actor_id), takes_work_from: takes_work_from as WorkFrom, created_by: String(connected_by) },

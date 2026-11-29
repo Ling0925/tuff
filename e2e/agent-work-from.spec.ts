@@ -67,7 +67,7 @@ test('somebody else sees an Only me agent greyed in the assignee menu, saying wh
   page,
   browser,
 }) => {
-  test.setTimeout(90_000)
+  test.setTimeout(120_000)
   await login(page)
   await page.locator('aside [data-project]').first().waitFor({ timeout: 30_000 })
   const n = Date.now()
@@ -130,6 +130,45 @@ test('somebody else sees an Only me agent greyed in the assignee menu, saying wh
     await expect(mine.locator('[data-who-agent]')).not.toHaveText(/Takes work only from/)
     await page.keyboard.press('Escape')
     await page.keyboard.press('Escape')
+
+    // Chosen people, with somebody else on Onboarding picked: Kit's menu says
+    // how many besides its connector, as the server's refusal does.
+    const picked = await page.evaluate(
+      async ({ agent, project, kit }) => {
+        const t = JSON.parse(localStorage.getItem('session') ?? '{}') as { access_token?: string }
+        const h = { authorization: `Bearer ${t.access_token}`, 'x-api-version': '1', 'content-type': 'application/json' }
+        const me = (await (await fetch('/api/me', { headers: h })).json()) as { actor: { id: string } }
+        const on = (await (await fetch(`/api/projects/${project}/members`, { headers: h })).json()) as {
+          members: { actor_id: string; name: string; agent?: boolean }[]
+        }
+        const other = on.members.find((m) => !m.agent && m.actor_id !== me.actor.id && m.name !== kit)
+        if (!other) return 0
+        const r = await fetch(`/api/agents/${agent}`, {
+          method: 'PATCH',
+          headers: h,
+          body: JSON.stringify({ takes_work_from: 'people', people: [other.actor_id] }),
+        })
+        return r.status
+      },
+      { agent: s.agent, project: s.project, kit: `Kit ${n}` },
+    )
+    expect(picked).toBe(200)
+    // The @ menu of the room, after a reload so the room's people are read again.
+    await them.reload()
+    await openProject(them, 'Onboarding')
+    await them.getByTestId('tool-messages').click()
+    const box = them.locator('[data-message-field]')
+    // Reloaded on the room already, so the press does not focus it: a click does.
+    await box.click()
+    await expect(box).toBeFocused({ timeout: 15_000 })
+    // What was typed there before may be kept as a draft.
+    await them.keyboard.press('ControlOrMeta+a')
+    await them.keyboard.press('Backspace')
+    await them.keyboard.type('@Helper')
+    const told = them.locator(`[data-mention-row="${s.agent}"] [data-mention-not-told]`)
+    await expect(told).toHaveText('Won’t be told', { timeout: 15_000 })
+    await expect(told).toHaveAttribute('title', /^Takes work only from .+ and 1 other$/, { timeout: 15_000 })
+    await them.keyboard.press('Escape')
   } finally {
     await them.context().close()
   }

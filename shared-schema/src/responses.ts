@@ -148,6 +148,13 @@ export const PersonInWorkspace = z.object({
    */
   takes_work_from: z.enum(['connector', 'project']).optional(),
   /**
+   * For an agent that takes work from chosen people alone: how many it
+   * takes work from besides its connector, counted as its refusal counts
+   * them, so a picker says *Takes work only from Yuri and 2 others*. A
+   * count, never who; absent for any other.
+   */
+  chosen_others: z.number().int().optional(),
+  /**
    * Whether the reader may give this agent work — assign it, wake it with a
    * mention, name it on a list (`agent.give`). For agents only; a picker
    * shows one the reader may not give work to, and says whose it is.
@@ -732,6 +739,16 @@ export const Me = z.object({
       the host refuses (`NEVER_ON_A_HOST`), so a client can point there
       instead of hiding it. Strings, as `can` is. */
   can_off_host: z.array(z.string()).optional(),
+  /** To a runner's own token alone: whom its agent takes work from, and
+      for Chosen people how many of those chosen count now — what the Mac
+      app's warning says before it runs without asking.
+      Absent for everybody else. */
+  works_for: z
+    .object({
+      takes_from: z.enum(['connector', 'project', 'people']),
+      people: z.number().int(),
+    })
+    .optional(),
 })
 
 /** `GET /api/projects`. */
@@ -1388,6 +1405,8 @@ export const RoomPerson = z.object({
       reader may give it work. */
   connected_by_name: z.string().nullable().optional(),
   takes_work_from: z.enum(['connector', 'project']).optional(),
+  /** For Chosen people, how many besides its connector, as in `PersonInWorkspace`. */
+  chosen_others: z.number().int().optional(),
   may_give_work: z.boolean().optional(),
 })
 export const RoomPeople = z.object({

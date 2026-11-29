@@ -2181,6 +2181,11 @@
             "project"
           ]
         },
+        "chosen_others": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
         "may_give_work": {
           "type": "boolean"
         },
@@ -2329,6 +2334,11 @@
             "connector",
             "project"
           ]
+        },
+        "chosen_others": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
         },
         "may_give_work": {
           "type": "boolean"
@@ -4612,6 +4622,28 @@
           "items": {
             "type": "string"
           }
+        },
+        "works_for": {
+          "type": "object",
+          "properties": {
+            "takes_from": {
+              "type": "string",
+              "enum": [
+                "connector",
+                "project",
+                "people"
+              ]
+            },
+            "people": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "takes_from",
+            "people"
+          ]
         }
       },
       "required": [
@@ -7669,6 +7701,11 @@
             "connector",
             "project"
           ]
+        },
+        "chosen_others": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
         },
         "may_give_work": {
           "type": "boolean"

@@ -19,7 +19,7 @@ import { pageSize, timeCursor } from './limits.js'
 import { used } from './used.js'
 import { listTaker } from './tasks.js'
 import { momentFor, readAsked } from './reminders.js'
-import { connectorOf, mayGive, workFromSaid, type WorkFrom } from '../intake.js'
+import { connectorOf, mayGive, othersSaid, workFromSaid, type WorkFrom } from '../intake.js'
 
 type Vars = { ctx: AuthContext }
 export const chat = new Hono<{ Variables: Vars }>()
@@ -883,7 +883,12 @@ chat.get('/conversations/:id/members', async (c) => {
              case when m.joined_at is not null then presence_of(a.seen_at, a.presence) end as presence, m.role,
              /* Whom an agent takes work from, so the @ menu can say it
                 will not be told. */
-             g.takes_work_from, g.created_by as connected_by, b.name as connected_by_name
+             g.takes_work_from, g.created_by as connected_by, b.name as connected_by_name,
+             case when g.takes_work_from = 'people' then (
+               select count(*) from agent_work_giver w
+               where w.workspace_id = g.workspace_id and w.agent_id = g.actor_id and w.actor_id <> g.created_by
+                 and agent_picked(w.agent_id, w.workspace_id, w.actor_id))
+             end::int as chosen_others
       from channel_members(${id}) cm
       join actor a on a.id = cm.actor_id
       left join membership m on m.actor_id = cm.actor_id
@@ -902,12 +907,13 @@ chat.get('/conversations/:id/members', async (c) => {
     return { rows, chosen: c2?.chosen === true, mine: await connectorOf(tx, ctx) }
   })
   return c.json({
-    members: rows.map(({ takes_work_from, connected_by, connected_by_name, ...r }) => ({
+    members: rows.map(({ takes_work_from, connected_by, connected_by_name, chosen_others, ...r }) => ({
       ...faced(r as { avatar_key?: string | null }),
       ...(takes_work_from
         ? {
             connected_by_name: connected_by_name as string,
             takes_work_from: workFromSaid(takes_work_from as WorkFrom),
+            ...othersSaid(takes_work_from as WorkFrom, chosen_others),
             may_give_work: mayGive(
               ctx,
               { actor_id: String(r.actor_id), takes_work_from: takes_work_from as WorkFrom, created_by: String(connected_by) },

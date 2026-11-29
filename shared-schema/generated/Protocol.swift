@@ -3837,6 +3837,7 @@ public enum API {
         public let server: ServerVersion?
         public let settings: Settings?
         public let viaMCP: Bool?
+        public let worksFor: WorksFor?
         public let workspace: MeWorkspace
 
         public enum CodingKeys: String, CodingKey {
@@ -3844,10 +3845,11 @@ public enum API {
             case canOffHost = "can_off_host"
             case host, plan, role, server, settings
             case viaMCP = "via_mcp"
+            case worksFor = "works_for"
             case workspace
         }
 
-        public init(actor: MeActor, can: [String], canOffHost: [String]?, host: String?, plan: String?, role: String, server: ServerVersion?, settings: Settings?, viaMCP: Bool?, workspace: MeWorkspace) {
+        public init(actor: MeActor, can: [String], canOffHost: [String]?, host: String?, plan: String?, role: String, server: ServerVersion?, settings: Settings?, viaMCP: Bool?, worksFor: WorksFor?, workspace: MeWorkspace) {
             self.actor = actor
             self.can = can
             self.canOffHost = canOffHost
@@ -3857,6 +3859,7 @@ public enum API {
             self.server = server
             self.settings = settings
             self.viaMCP = viaMCP
+            self.worksFor = worksFor
             self.workspace = workspace
         }
     }
@@ -3914,6 +3917,28 @@ public enum API {
     public enum Who: String, Codable, Sendable {
         case members = "members"
         case owner = "owner"
+    }
+
+    // MARK: - WorksFor
+    public struct WorksFor: Codable, Sendable {
+        public let people: Int
+        public let takesFrom: TakesFrom
+
+        public enum CodingKeys: String, CodingKey {
+            case people
+            case takesFrom = "takes_from"
+        }
+
+        public init(people: Int, takesFrom: TakesFrom) {
+            self.people = people
+            self.takesFrom = takesFrom
+        }
+    }
+
+    public enum TakesFrom: String, Codable, Sendable {
+        case connector = "connector"
+        case people = "people"
+        case project = "project"
     }
 
     // MARK: - MeWorkspace
@@ -4596,7 +4621,9 @@ public enum API {
         public let activeAt: String?
         public let actorID: String
         public let agent: Bool?
-        public let avatarURL, connectedByName: String?
+        public let avatarURL: String?
+        public let chosenOthers: Int?
+        public let connectedByName: String?
         public let connectsAgents, createsProjects: Bool?
         public let description: String?
         public let invitesPeople: Bool?
@@ -4618,6 +4645,7 @@ public enum API {
             case actorID = "actor_id"
             case agent
             case avatarURL = "avatar_url"
+            case chosenOthers = "chosen_others"
             case connectedByName = "connected_by_name"
             case connectsAgents = "connects_agents"
             case createsProjects = "creates_projects"
@@ -4637,11 +4665,12 @@ public enum API {
             case title
         }
 
-        public init(activeAt: String?, actorID: String, agent: Bool?, avatarURL: String?, connectedByName: String?, connectsAgents: Bool?, createsProjects: Bool?, description: String?, invitesPeople: Bool?, joinedAt: String?, mayConnectAgents: Bool?, mayCreateChannels: Bool?, mayCreateProjects: Bool?, mayGiveWork: Bool?, mayInvitePeople: Bool?, maySeeMembers: Bool?, name: String, presence: Presence?, role: String?, seesMembers: Bool?, status: AgentStatus?, takesWorkFrom: TakesWorkFrom?, title: String?) {
+        public init(activeAt: String?, actorID: String, agent: Bool?, avatarURL: String?, chosenOthers: Int?, connectedByName: String?, connectsAgents: Bool?, createsProjects: Bool?, description: String?, invitesPeople: Bool?, joinedAt: String?, mayConnectAgents: Bool?, mayCreateChannels: Bool?, mayCreateProjects: Bool?, mayGiveWork: Bool?, mayInvitePeople: Bool?, maySeeMembers: Bool?, name: String, presence: Presence?, role: String?, seesMembers: Bool?, status: AgentStatus?, takesWorkFrom: TakesWorkFrom?, title: String?) {
             self.activeAt = activeAt
             self.actorID = actorID
             self.agent = agent
             self.avatarURL = avatarURL
+            self.chosenOthers = chosenOthers
             self.connectedByName = connectedByName
             self.connectsAgents = connectsAgents
             self.createsProjects = createsProjects
@@ -4713,7 +4742,9 @@ public enum API {
         public let activeAt: String?
         public let actorID: String
         public let agent: Bool?
-        public let avatarURL, connectedByName: String?
+        public let avatarURL: String?
+        public let chosenOthers: Int?
+        public let connectedByName: String?
         public let connectsAgents, createsProjects: Bool?
         public let description: String?
         public let invitesPeople: Bool?
@@ -4736,6 +4767,7 @@ public enum API {
             case actorID = "actor_id"
             case agent
             case avatarURL = "avatar_url"
+            case chosenOthers = "chosen_others"
             case connectedByName = "connected_by_name"
             case connectsAgents = "connects_agents"
             case createsProjects = "creates_projects"
@@ -4755,11 +4787,12 @@ public enum API {
             case title
         }
 
-        public init(activeAt: String?, actorID: String, agent: Bool?, avatarURL: String?, connectedByName: String?, connectsAgents: Bool?, createsProjects: Bool?, description: String?, invitesPeople: Bool?, joinedAt: String?, mayConnectAgents: Bool?, mayCreateChannels: Bool?, mayCreateProjects: Bool?, mayGiveWork: Bool?, mayInvitePeople: Bool?, maySeeMembers: Bool?, name: String, presence: Presence?, rights: [String], role: String?, seesMembers: Bool?, status: AgentStatus?, takesWorkFrom: TakesWorkFrom?, title: String?) {
+        public init(activeAt: String?, actorID: String, agent: Bool?, avatarURL: String?, chosenOthers: Int?, connectedByName: String?, connectsAgents: Bool?, createsProjects: Bool?, description: String?, invitesPeople: Bool?, joinedAt: String?, mayConnectAgents: Bool?, mayCreateChannels: Bool?, mayCreateProjects: Bool?, mayGiveWork: Bool?, mayInvitePeople: Bool?, maySeeMembers: Bool?, name: String, presence: Presence?, rights: [String], role: String?, seesMembers: Bool?, status: AgentStatus?, takesWorkFrom: TakesWorkFrom?, title: String?) {
             self.activeAt = activeAt
             self.actorID = actorID
             self.agent = agent
             self.avatarURL = avatarURL
+            self.chosenOthers = chosenOthers
             self.connectedByName = connectedByName
             self.connectsAgents = connectsAgents
             self.createsProjects = createsProjects
@@ -5770,7 +5803,9 @@ public enum API {
     // MARK: - RoomPerson
     public struct RoomPerson: Codable, Sendable {
         public let actorID: String
-        public let avatarURL, connectedByName: String?
+        public let avatarURL: String?
+        public let chosenOthers: Int?
+        public let connectedByName: String?
         public let mayGiveWork: Bool?
         public let name: String
         public let presence, role: String?
@@ -5780,6 +5815,7 @@ public enum API {
         public enum CodingKeys: String, CodingKey {
             case actorID = "actor_id"
             case avatarURL = "avatar_url"
+            case chosenOthers = "chosen_others"
             case connectedByName = "connected_by_name"
             case mayGiveWork = "may_give_work"
             case name, presence, role
@@ -5787,9 +5823,10 @@ public enum API {
             case title
         }
 
-        public init(actorID: String, avatarURL: String?, connectedByName: String?, mayGiveWork: Bool?, name: String, presence: String?, role: String?, takesWorkFrom: TakesWorkFrom?, title: String?) {
+        public init(actorID: String, avatarURL: String?, chosenOthers: Int?, connectedByName: String?, mayGiveWork: Bool?, name: String, presence: String?, role: String?, takesWorkFrom: TakesWorkFrom?, title: String?) {
             self.actorID = actorID
             self.avatarURL = avatarURL
+            self.chosenOthers = chosenOthers
             self.connectedByName = connectedByName
             self.mayGiveWork = mayGiveWork
             self.name = name

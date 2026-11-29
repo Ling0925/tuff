@@ -428,7 +428,10 @@ agents.patch('/agents/:id', async (c) => {
         where w.workspace_id = ${ctx.workspaceId} and w.agent_id = ${id} and agent_picked(w.agent_id, w.workspace_id, w.actor_id)`
       return n?.n ?? 0
     }
-    if (s.people !== undefined) {
+    /* A list said beside another answer is not written: Only me and
+       Everyone keep no list. */
+    const listed = s.people !== undefined && (takes === undefined || takes === 'people')
+    if (listed) {
       const [r] = await tx<{ ok: boolean }[]>`select agent_work_givers(${id}, ${[...new Set(s.people)]}::uuid[]) as ok`
       if (!r?.ok) return false
       people = await counted()
@@ -437,20 +440,23 @@ agents.patch('/agents/:id', async (c) => {
        connector is Only me — one meaning, one spelling — and any other
        answer keeps no list. */
     let now: WorkFrom = takes ?? was.takes_work_from
-    if (takes === undefined && s.people !== undefined && people > 0) now = 'people'
-    if (now === 'people' && s.people === undefined && takes !== undefined) people = await counted()
+    if (takes === undefined && listed && people > 0) now = 'people'
+    if (now === 'people' && !listed && takes !== undefined) people = await counted()
     if (now === 'people' && people === 0) now = 'connector'
     if (now !== was.takes_work_from) {
       const [r] = await tx<{ ok: boolean }[]>`select agent_takes_work(${id}, ${now}) as ok`
       if (!r?.ok) return false
     }
-    if (now !== 'people' && was.people > 0) {
-      await tx`select agent_work_givers(${id}, '{}'::uuid[])`
+    /* Whatever else is saved keeps no list — asked of the rows as they
+       stand after the write, not of the count before it. */
+    if (now !== 'people' && (was.people > 0 || listed)) {
+      const [r] = await tx<{ ok: boolean }[]>`select agent_work_givers(${id}, '{}'::uuid[]) as ok`
+      if (!r?.ok) return false
       people = 0
     }
     /* Assignments it already holds stay as they are; from now on only
        this decides who gives it more. */
-    if (now !== was.takes_work_from || (now === 'people' && people !== was.people) || (now === 'people' && s.people !== undefined)) {
+    if (now !== was.takes_work_from || (now === 'people' && people !== was.people) || (now === 'people' && listed)) {
       await record(tx, ctx, 'agent.work_from', {
         meta: {
           agent_id: id,

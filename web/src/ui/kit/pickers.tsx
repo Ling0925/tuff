@@ -297,7 +297,7 @@ export function WhoPick({
                     {p?.agent && (
                       /* Whose it is wraps rather than being cut: the name is the point. */
                       <span data-who-agent className={`text-badge text-ink-3 ${closed(p) ? '' : 'truncate'}`}>
-                        {closed(p) ? W.takesOnlyFrom(p.connected_by_name ?? W.agent) : agentLabel(p)}
+                        {closed(p) ? W.takesOnlyFrom(p.connected_by_name ?? W.agent, p.chosen_others ?? 0) : agentLabel(p)}
                       </span>
                     )}
                   </span>

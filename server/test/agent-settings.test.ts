@@ -257,6 +257,45 @@ test('the hello says what its CLIs have, by name: kept with its presence, read b
   assert.equal(more.status, 200, JSON.stringify(more.body))
 })
 
+test('a hello that says the same lists again does not write them', async () => {
+  const { yuriT, agent } = await setUp()
+  const skills = { claude: [{ name: 'review', source: 'user' }] }
+  const mcp = { claude: [{ name: 'github', transport: 'stdio', source: 'project', ours: false }] }
+  assert.equal((await send('POST', '/api/runner/hello', agent.token, { ...HELLO, skills, mcp })).status, 200)
+
+  /* A write to either list of this agent's row is refused while the guard
+     stands, so a hello that wrote them would fail. */
+  const guard = `refuse_lists_${agent.id.replaceAll('-', '')}`
+  await owner.unsafe(`
+    create function ${guard}() returns trigger language plpgsql as $$
+    begin raise exception 'the lists were written'; end $$`)
+  await owner.unsafe(`
+    create trigger ${guard} before update of skills, mcp on agent_runner
+    for each row when (old.agent_id = '${agent.id}') execute function ${guard}()`)
+  try {
+    // Said again, the same, in another order of keys: nothing written.
+    const again = await send('POST', '/api/runner/hello', agent.token, {
+      ...HELLO,
+      skills: { claude: [{ source: 'user', name: 'review' }] },
+      mcp,
+    })
+    assert.equal(again.status, 200, JSON.stringify(again.body))
+    // Changed: written, which the guard refuses — so it is the guard that held above.
+    const changed = await send('POST', '/api/runner/hello', agent.token, {
+      ...HELLO,
+      skills: { claude: [{ name: 'deploy', source: 'user' }] },
+      mcp,
+    })
+    assert.notEqual(changed.status, 200)
+  } finally {
+    await owner.unsafe(`drop trigger ${guard} on agent_runner`)
+    await owner.unsafe(`drop function ${guard}()`)
+  }
+  const after = await send('POST', '/api/runner/hello', agent.token, { ...HELLO, skills: { claude: [] }, mcp })
+  assert.equal(after.status, 200)
+  assert.deepEqual((await read(yuriT, agent.id)).runner!.skills, { claude: [] })
+})
+
 test('a run resumes only a session its own CLI made', async () => {
   const { project, yuriT, agent } = await setUp()
   assert.equal((await send('POST', '/api/runner/hello', agent.token, HELLO)).status, 200)

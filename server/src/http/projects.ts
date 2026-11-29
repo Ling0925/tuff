@@ -21,7 +21,7 @@ import { subscribe } from './objects.js'
 import { faced, linkFor, put } from '../storage.js'
 import { rasterOf } from './files.js'
 import { statusByAgent } from '../doing.js'
-import { connectorOf, mayGive, workFromSaid, type WorkFrom } from '../intake.js'
+import { connectorOf, mayGive, othersSaid, workFromSaid, type WorkFrom } from '../intake.js'
 import { isMoment, pageSize, spendOn } from './limits.js'
 import { LABELS_FR, SAMPLE, SAMPLE_FR, TEMPLATES_FR, doc, listName, type Label } from '../templates.js'
 import { languageOf, type Language } from '../words.js'
@@ -879,8 +879,14 @@ projects.get('/projects/:id/members', async (c) => {
                  a document's people says it under the agent's name. */
               c.name as connected_by_name,
               h.active_at,
-              /* Whom it takes work from. */
-              g.takes_work_from, g.created_by as connected_by
+              /* Whom it takes work from —
+                 and for Chosen people how many besides its connector. */
+              g.takes_work_from, g.created_by as connected_by,
+              case when g.takes_work_from = 'people' then (
+               select count(*) from agent_work_giver w
+               where w.workspace_id = g.workspace_id and w.agent_id = g.actor_id and w.actor_id <> g.created_by
+                 and agent_picked(w.agent_id, w.workspace_id, w.actor_id))
+             end::int as chosen_others
        from project_member pm
        join actor a on a.id = pm.actor_id
        left join agent g on g.actor_id = pm.actor_id and g.deleted_at is null
@@ -900,7 +906,7 @@ projects.get('/projects/:id/members', async (c) => {
   )
   /* An agent's last visit, which a task it is working on shows. */
   return c.json({
-    members: rows.map(({ active_at, connected_by_name, takes_work_from, connected_by, ...r }) => ({
+    members: rows.map(({ active_at, connected_by_name, takes_work_from, connected_by, chosen_others, ...r }) => ({
       ...faced(r),
       ...(r.agent
         ? {
@@ -908,6 +914,7 @@ projects.get('/projects/:id/members', async (c) => {
             status: doing.get(String(r.actor_id)) ?? null,
             connected_by_name: connected_by_name ?? null,
             takes_work_from: workFromSaid(takes_work_from as WorkFrom),
+            ...othersSaid(takes_work_from as WorkFrom, chosen_others),
             may_give_work: mayGive(
               ctx,
               { actor_id: String(r.actor_id), takes_work_from: takes_work_from as WorkFrom, created_by: String(connected_by) },

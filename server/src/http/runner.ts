@@ -142,9 +142,20 @@ runner.post('/runner/hello', async (c) => {
       values (${ctx.actorId}, ${ctx.workspaceId}, ${b.machine}, ${b.version}, ${tx.json(b.clis as never)},
               ${tx.json((b.skills ?? {}) as never)}, ${tx.json((b.mcp ?? {}) as never)}, now())
       on conflict (agent_id) do update
-        set machine = excluded.machine, version = excluded.version, clis = excluded.clis, hello_at = now()
-            ${b.skills === undefined ? tx`` : tx`, skills = excluded.skills`}
-            ${b.mcp === undefined ? tx`` : tx`, mcp = excluded.mcp`}`
+        set machine = excluded.machine, version = excluded.version, clis = excluded.clis, hello_at = now()`
+    /* The lists, up to two hundred names each, are written only when they
+       changed: a runner says them on every hello, every half minute, and
+       they rarely do. Unsaid, what was said before stays. */
+    if (b.skills !== undefined || b.mcp !== undefined) {
+      const skills = b.skills === undefined ? null : tx.json(b.skills as never)
+      const mcp = b.mcp === undefined ? null : tx.json(b.mcp as never)
+      await tx`
+        update agent_runner
+        set skills = coalesce(${skills}::jsonb, skills), mcp = coalesce(${mcp}::jsonb, mcp)
+        where agent_id = ${ctx.actorId} and workspace_id = ${ctx.workspaceId}
+          and (skills is distinct from coalesce(${skills}::jsonb, skills)
+               or mcp is distinct from coalesce(${mcp}::jsonb, mcp))`
+    }
     return tx<{ id: string }[]>`
       select id from agent_run
       where agent_id = ${ctx.actorId} and workspace_id = ${ctx.workspaceId}

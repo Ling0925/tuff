@@ -779,6 +779,7 @@ app.use('/api/*', async (c, next) => {
  */
 app.get('/api/me', async (c) => {
   const ctx = c.get('ctx')
+  const runner = await reachedByRunner(ctx)
   const me = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
     const [actor] = await tx<
       {
@@ -829,7 +830,25 @@ app.get('/api/me', async (c) => {
           ...(edition.hosts && allow(ctx, 'workspace.domain') && (await edition.hosts.stopped(tx, ws.id)) ? { domain_stopped: true } : {}),
         }
       : ws
-    return { actor: actor ? faced(actor) : actor, workspace }
+    /* Whom a runner's agent takes work from, to its own token alone: the
+       Mac app's warning before it runs without asking says it, read with
+       the token it would run on. A count of the
+       people chosen who count now, never who. */
+    const takes = runner
+      ? (
+          await tx<{ takes_work_from: 'connector' | 'project' | 'people'; people: number }[]>`
+            select g.takes_work_from,
+                   (select count(*) from agent_work_giver w
+                    where w.workspace_id = g.workspace_id and w.agent_id = g.actor_id
+                      and agent_picked(w.agent_id, w.workspace_id, w.actor_id))::int as people
+            from agent g where g.actor_id = ${ctx.actorId} and g.workspace_id = ${ctx.workspaceId}`
+        )[0]
+      : undefined
+    return {
+      actor: actor ? faced(actor) : actor,
+      workspace,
+      ...(takes ? { works_for: { takes_from: takes.takes_work_from, people: takes.takes_work_from === 'people' ? takes.people : 0 } } : {}),
+    }
   })
   return c.json({
     ...me,
@@ -841,7 +860,7 @@ app.get('/api/me', async (c) => {
     /* With `agent.run` for a runner's own token, which the Mac app reads
        to know a token is the agent's it was offered before keeping it.
        Nobody else's answer asks the database. */
-    can: allowedActions(ctx, { inProject: true, isAuthor: true, runner: await reachedByRunner(ctx) }),
+    can: allowedActions(ctx, { inProject: true, isAuthor: true, runner }),
     /* On a host's session, what the person's role allows at usetuff.com and
        this session may not do — so the app can point there rather than
        hide it. Worked out here,

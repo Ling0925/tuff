@@ -714,6 +714,13 @@ test('GET /api/me says agent.run for a runner agent’s own token and for nobody
   assert.ok((me.body.can as string[]).includes('agent.run'))
   const [p] = await owner<{ n: number }[]>`select count(*)::int as n from agent_runner where agent_id = ${agent.id}`
   assert.equal(p!.n, 0)
+  // Whom it takes work from, for the Mac app's warning: a count, never who.
+  assert.deepEqual(me.body.works_for, { takes_from: 'connector', people: 0 })
+  const bob = await addPerson(boss.ctx, boss.workspaceId, 'member', [project], ['task.create'])
+  assert.equal((await send('PATCH', `/api/agents/${agent.id}`, yuriT, { takes_work_from: 'people', people: [bob.actorId] })).status, 200)
+  assert.deepEqual((await send('GET', '/api/me', agent.token)).body.works_for, { takes_from: 'people', people: 1 })
+  assert.equal((await send('PATCH', `/api/agents/${agent.id}`, yuriT, { takes_work_from: 'project' })).status, 200)
+  assert.deepEqual((await send('GET', '/api/me', agent.token)).body.works_for, { takes_from: 'project', people: 0 })
 
   const personsToken = await issueApiToken(yuri.actorId, boss.workspaceId, 'cli', [], 30, null)
   const mcp = await send('POST', '/api/agents', yuriT, { name: 'Mcp', project_ids: [project], reach: 'mcp' })
@@ -725,8 +732,11 @@ test('GET /api/me says agent.run for a runner agent’s own token and for nobody
     const r = await send('GET', '/api/me', token)
     assert.equal(r.status, 200, who)
     assert.equal((r.body.can as string[]).includes('agent.run'), false, who)
+    assert.equal(r.body.works_for, undefined, who)
   }
   // Its reach changed, it is no runner's any more.
   assert.equal((await send('PUT', `/api/agents/${agent.id}/reach`, yuriT, { reach: 'mcp' })).status, 200)
-  assert.equal(((await send('GET', '/api/me', agent.token)).body.can as string[]).includes('agent.run'), false)
+  const after = await send('GET', '/api/me', agent.token)
+  assert.equal((after.body.can as string[]).includes('agent.run'), false)
+  assert.equal(after.body.works_for, undefined)
 })

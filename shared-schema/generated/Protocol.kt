@@ -2796,6 +2796,9 @@ data class Me (
     @SerialName("via_mcp")
     val viaMCP: Boolean? = null,
 
+    @SerialName("works_for")
+    val worksFor: WorksFor? = null,
+
     val workspace: MeWorkspace
 )
 
@@ -2838,6 +2841,21 @@ enum class EditOthersContent(val value: String) {
 enum class Who(val value: String) {
     @SerialName("members") Members("members"),
     @SerialName("owner") Owner("owner");
+}
+
+@Serializable
+data class WorksFor (
+    val people: Long,
+
+    @SerialName("takes_from")
+    val takesFrom: TakesFrom
+)
+
+@Serializable
+enum class TakesFrom(val value: String) {
+    @SerialName("connector") Connector("connector"),
+    @SerialName("people") People("people"),
+    @SerialName("project") Project("project");
 }
 
 @Serializable
@@ -3348,6 +3366,9 @@ data class PersonInWorkspace (
     @SerialName("avatar_url")
     val avatarURL: String? = null,
 
+    @SerialName("chosen_others")
+    val chosenOthers: Long? = null,
+
     @SerialName("connected_by_name")
     val connectedByName: String? = null,
 
@@ -3440,6 +3461,9 @@ data class PersonInProject (
 
     @SerialName("avatar_url")
     val avatarURL: String? = null,
+
+    @SerialName("chosen_others")
+    val chosenOthers: Long? = null,
 
     @SerialName("connected_by_name")
     val connectedByName: String? = null,
@@ -4135,6 +4159,9 @@ data class RoomPerson (
 
     @SerialName("avatar_url")
     val avatarURL: String? = null,
+
+    @SerialName("chosen_others")
+    val chosenOthers: Long? = null,
 
     @SerialName("connected_by_name")
     val connectedByName: String? = null,

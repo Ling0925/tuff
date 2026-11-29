@@ -428,7 +428,7 @@ async function chosen() {
 }
 
 test('Chosen people: only its connector sets it; the list reads back by name, and to the apps it says Only me', async () => {
-  const { boss, yuriT, bob, bobT, carolT, helper } = await chosen()
+  const { boss, project, yuriT, bob, bobT, carolT, helper, second: other } = await chosen()
   // Not Bob, not the owner, not the agent itself.
   for (const token of [bobT, boss.token, helper.token]) {
     const r = await send('PATCH', `/api/agents/${helper.id}`, token, { people: [bob.actorId] })
@@ -454,6 +454,23 @@ test('Chosen people: only its connector sets it; the list reads back by name, an
   assert.equal(await giving(carolT), false)
   assert.equal(await giving(boss.token), false)
   assert.equal(await giving(yuriT), true)
+
+  // A picker says how many besides its connector, as the refusal does: a count, never who.
+  const people = ((await send('GET', '/api/people', carolT)).body.people as (Person & { chosen_others?: number })[]).find(
+    (p) => p.actor_id === helper.id,
+  )!
+  assert.equal(people.chosen_others, 1)
+  const onSite = (
+    (await send('GET', `/api/projects/${project}/members`, carolT)).body.members as (Person & { chosen_others?: number })[]
+  ).find((p) => p.actor_id === helper.id)!
+  assert.equal(onSite.chosen_others, 1)
+  const refused = await send('POST', `/api/projects/${project}/tasks`, carolT, { title: 'No', assignee_ids: [helper.id] })
+  assert.equal((refused.body.error as { message: string }).message, 'This agent takes work only from Yuri and 1 other.')
+  // Any other agent says none.
+  const second = ((await send('GET', '/api/people', carolT)).body.people as (Person & { chosen_others?: number })[]).find(
+    (p) => p.actor_id === other.id,
+  )!
+  assert.equal(second.chosen_others, undefined)
 })
 
 test('Chosen people: a picked person assigns it, mentions it and names it on a list; somebody unpicked is refused on every path', async () => {
@@ -586,10 +603,12 @@ test('Chosen people: somebody taken off its projects stops counting at once; nob
   const [rows] = await owner<{ n: number }[]>`select count(*)::int as n from agent_work_giver where agent_id = ${helper.id}`
   assert.equal(rows!.n, 1)
 
-  // Bob taken off Site, its one project: refused at once, his row not yet rewritten.
+  // Bob taken off Site, its one project: refused at once, and off the list.
   assert.equal((await send('DELETE', `/api/projects/${project}/members/${bob.actorId}`, boss.token)).status, 200)
   const [row] = await owner<{ ok: boolean }[]>`select agent_takes_from(${helper.id}, ${bob.actorId}) as ok`
   assert.equal(row!.ok, false)
+  const [left] = await owner<{ n: number }[]>`select count(*)::int as n from agent_work_giver where agent_id = ${helper.id}`
+  assert.equal(left!.n, 0)
   const people = (await send('GET', '/api/people', bobT)).body.people as Person[]
   assert.equal(people.find((p) => p.actor_id === helper.id)!.may_give_work, false)
   const listed = (
@@ -606,4 +625,53 @@ test('Chosen people: somebody taken off its projects stops counting at once; nob
   const [h] = await owner<{ takes_work_from: string }[]>`select takes_work_from from agent where actor_id = ${helper.id}`
   assert.equal(h!.takes_work_from, 'connector')
   assert.equal((await give(bobT)).status, 403)
+})
+
+test('Chosen people: somebody taken off its projects and put back does not count again until chosen again', async () => {
+  const { boss, project, yuriT, bob, bobT, helper } = await chosen()
+  const give = (token: string) => send('POST', `/api/projects/${project}/tasks`, token, { title: 'Back', assignee_ids: [helper.id] })
+  const rows = async () =>
+    (await owner<{ n: number }[]>`select count(*)::int as n from agent_work_giver where agent_id = ${helper.id}`)[0]!.n
+
+  // Taken off Site and put back: the manager's choice is not remembered by the project.
+  assert.equal((await send('DELETE', `/api/projects/${project}/members/${bob.actorId}`, boss.token)).status, 200)
+  assert.equal(await rows(), 0)
+  assert.equal((await send('POST', `/api/projects/${project}/members`, boss.token, { actor_id: bob.actorId })).status, 200)
+  const [back] = await owner<{ ok: boolean }[]>`select agent_takes_from(${helper.id}, ${bob.actorId}) as ok`
+  assert.equal(back!.ok, false)
+  assert.equal((await give(bobT)).status, 403)
+
+  // Chosen again, he counts; then the agent taken off Site, and put back, empties the list the same way.
+  assert.equal((await send('PATCH', `/api/agents/${helper.id}`, yuriT, { takes_work_from: 'people', people: [bob.actorId] })).status, 200)
+  assert.equal((await give(bobT)).status, 201)
+  assert.equal((await send('DELETE', `/api/projects/${project}/members/${helper.id}`, boss.token)).status, 200)
+  assert.equal(await rows(), 0)
+  assert.equal((await send('POST', `/api/projects/${project}/members`, boss.token, { actor_id: helper.id })).status, 200)
+  const [again] = await owner<{ ok: boolean }[]>`select agent_takes_from(${helper.id}, ${bob.actorId}) as ok`
+  assert.equal(again!.ok, false)
+
+  // A row gone with its project, deleted rather than ended, goes with it.
+  assert.equal((await send('PATCH', `/api/agents/${helper.id}`, yuriT, { takes_work_from: 'people', people: [bob.actorId] })).status, 200)
+  assert.equal(await rows(), 1)
+  await owner`delete from project_member where project_id = ${project} and actor_id = ${bob.actorId}`
+  assert.equal(await rows(), 0)
+})
+
+test('Chosen people: a list said beside Only me or Everyone is not kept', async () => {
+  const { yuriT, bob, helper } = await setUp()
+  const rows = async () =>
+    (await owner<{ n: number }[]>`select count(*)::int as n from agent_work_giver where agent_id = ${helper.id}`)[0]!.n
+  const from = async () => (await owner<{ t: string }[]>`select takes_work_from as t from agent where actor_id = ${helper.id}`)[0]!.t
+  for (const takes of ['project', 'connector'] as const) {
+    const r = await send('PATCH', `/api/agents/${helper.id}`, yuriT, { takes_work_from: takes, people: [bob.actorId] })
+    assert.equal(r.status, 200, JSON.stringify(r.body))
+    assert.equal(await from(), takes)
+    assert.equal(await rows(), 0, takes)
+  }
+  // From Chosen people to Everyone with the list said again: emptied all the same.
+  assert.equal((await send('PATCH', `/api/agents/${helper.id}`, yuriT, { takes_work_from: 'people', people: [bob.actorId] })).status, 200)
+  assert.equal(await rows(), 1)
+  assert.equal((await send('PATCH', `/api/agents/${helper.id}`, yuriT, { takes_work_from: 'project', people: [bob.actorId] })).status, 200)
+  assert.equal(await from(), 'project')
+  assert.equal(await rows(), 0)
 })

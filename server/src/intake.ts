@@ -82,6 +82,14 @@ export function mayGive(ctx: AuthContext, a: Taker, side: Side): boolean {
  */
 export const workFromSaid = (w: WorkFrom): 'connector' | 'project' => (w === 'project' ? 'project' : 'connector')
 
+/**
+ * For a Chosen-people agent in a list of people, `chosen_others`: how many
+ * it takes work from besides its connector, counted as its refusal counts
+ * them (`notTaking`), so a picker says *Takes work only from Yuri and 2
+ * others* as the server would. A count, never who; absent for the other two.
+ */
+export const othersSaid = (w: WorkFrom, n: unknown): { chosen_others?: number } => (w === 'people' ? { chosen_others: Number(n ?? 0) } : {})
+
 /** An agent that does not take work from the one asking, and whose it is. */
 export type NotTaken = { agent_id: string; connector_name: string; others: number }
 
