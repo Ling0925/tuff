@@ -203,3 +203,13 @@ test('a relative PATH entry, and a copy anybody could write, are never taken', a
   assert.deepEqual(found.others, [])
   assert.deepEqual(await whichAll('claude', [relative(process.cwd(), rel)]), [])
 })
+
+test('a CLI runs with its own folder and the login shell’s PATH before the runner’s, so a Node script finds node', async () => {
+  const { pathFor } = await import('../src/cli.js')
+  assert.equal(
+    pathFor('/opt/x/bin/codex', { PATH: '/usr/bin:/bin' }, '/Users/a/.nvm/bin:/usr/bin'),
+    '/opt/x/bin:/Users/a/.nvm/bin:/usr/bin:/bin',
+  )
+  assert.equal(pathFor(null, { PATH: '/usr/bin' }, ''), '/usr/bin')
+  assert.equal(pathFor('/a/codex', { PATH: 'relative:/usr/bin' }, 'also-relative'), '/a:/usr/bin')
+})
