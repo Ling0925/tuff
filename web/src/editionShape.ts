@@ -137,6 +137,8 @@ export type WebEdition = {
     Folders: ComponentType<{ agentId: string }>
     /** Account → Notifications in the app, in place of the browser's push. */
     ThisMac: ComponentType<{ unread: () => Promise<number> }>
+    /** Account in the app: the see-through frame, on this Mac. */
+    MacLook: ComponentType
     /** Account, in a browser on a Mac: whether links to Tuff open in the app. Draws nothing anywhere else. */
     OpenLinks: ComponentType
     /** What the sign-in says only in the app. */

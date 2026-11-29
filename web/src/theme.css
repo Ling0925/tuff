@@ -4473,8 +4473,9 @@ aside[data-moving] > [data-fluid] {
  * the material show: the root, the body, and the bar across the top, which
  * paints the canvas itself. The sidebar has no ground of its own on a wide
  * window, so it shows the material too, and the sheets of the work stand on
- * it solid. `data-mac-app` is set only when the app's bridge is there
- * (`main.tsx`).
+ * it solid. `data-mac-glass` is set only when the app's bridge is there
+ * and the person has not turned the see-through frame off in Account
+ * (`main.tsx`, `cloud/data/desktop.ts` `macGlass`).
  *
  * Only where the page and the Mac agree about the theme: the material
  * follows the Mac, and the page's light ink on the Mac's light material is
@@ -4484,23 +4485,23 @@ aside[data-moving] > [data-fluid] {
  * then, and the page's own grey is the better solid.
  */
 @media (min-width: 1024px) and (prefers-reduced-transparency: no-preference) and (prefers-color-scheme: light) {
-  html[data-mac-app][data-theme='light'],
-  html[data-mac-app][data-theme='light'] body,
-  html[data-mac-app][data-theme='light'] [data-top-bar] {
+  html[data-mac-glass][data-theme='light'],
+  html[data-mac-glass][data-theme='light'] body,
+  html[data-mac-glass][data-theme='light'] [data-top-bar] {
     background: transparent;
   }
 }
 @media (min-width: 1024px) and (prefers-reduced-transparency: no-preference) and (prefers-color-scheme: dark) {
-  html[data-mac-app][data-theme='dark'],
-  html[data-mac-app][data-theme='dark'] body,
-  html[data-mac-app][data-theme='dark'] [data-top-bar] {
+  html[data-mac-glass][data-theme='dark'],
+  html[data-mac-glass][data-theme='dark'] body,
+  html[data-mac-glass][data-theme='dark'] [data-top-bar] {
     background: transparent;
   }
   /* The quietest grey was made for #090909, and on the Mac's dark
      material, which is lighter, it sank: the column's headings and the
      bar's hints are a step up there, still under the rows' own grey. */
-  html[data-mac-app][data-theme='dark'] [data-top-bar],
-  html[data-mac-app][data-theme='dark'] [data-side-column] {
+  html[data-mac-glass][data-theme='dark'] [data-top-bar],
+  html[data-mac-glass][data-theme='dark'] [data-side-column] {
     --ink-3: #85858c;
   }
 }

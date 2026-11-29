@@ -46,6 +46,17 @@ const inMacApp = 'tuffDesktop' in window
    being there, never by an address; it changes how the page looks and
    nothing else. Before the app draws, so its first frame is the right one. */
 if (inMacApp) document.documentElement.setAttribute('data-mac-app', '')
+/* The see-through frame, unless this Mac turned it off in Account — kept
+   on the device, like the theme. */
+if (inMacApp) {
+  let glass = true
+  try {
+    glass = localStorage.getItem('mac-glass') !== 'off'
+  } catch {
+    /* No storage: the default. */
+  }
+  if (glass) document.documentElement.setAttribute('data-mac-glass', '')
+}
 const macDoor = inMacApp && here === '/' && !stored()
 if (macDoor) history.replaceState(null, '', '/signin')
 /* A document shared to the web. */

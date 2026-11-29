@@ -938,6 +938,7 @@ export function App() {
                 here to change. */}
                             <Face me={me} onChanged={load} />
                             <Tongue />
+                            {edition.desktop?.here() && <edition.desktop.MacLook />}
                             {/* This device's notifications are push, which a workspace's
                 own domain does not offer. */}
                             {!host && <Notifications />}
