@@ -46,6 +46,19 @@ import { useAppEvents } from './app/useAppEvents.js'
 import { useAppLoad } from './app/useAppLoad.js'
 import { useAppState } from './app/useAppState.js'
 
+/*
+ * Back in the browser after a sign-in the Mac app began: the page that
+ * hands the ticket to the app, whoever this browser is already signed in
+ * as — a browser signed in to Tuff is the usual case, and the app would
+ * otherwise draw its own screens over the way back. Read once, as the page
+ * loads: the page takes the ticket out of the address at once.
+ */
+const BACK_TO_MAC = (() => {
+  if (edition.desktop === null || typeof location === 'undefined' || location.pathname !== '/signin') return false
+  const q = new URLSearchParams(location.search)
+  return q.get('app_client') === 'desktop' && q.has('handoff')
+})()
+
 export function App() {
   const {
     me,
@@ -209,6 +222,7 @@ export function App() {
 
   /* On a workspace's own domain: a code or a provider, never a password. */
   const host = onHost()
+  if (BACK_TO_MAC && !host) return <SignIn onDone={() => setSignedIn(true)} />
   if (!signedIn && host) return <HostSignIn host={host} onDone={() => setSignedIn(true)} />
   if (!signedIn)
     return (
