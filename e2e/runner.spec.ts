@@ -78,7 +78,13 @@ test('a runner’s run is drawn on the task whole: its steps open to their detai
       await asRunner(page, token, `/runner/runs/${runId}/steps`, {
         steps: [
           { seq: 0, kind: 'thought', title: 'Reading the task' },
-          { seq: 1, kind: 'tool', title: 'Bash — Run the tests', detail: 'pnpm test\n42 passed' },
+          /* A command's output, as full steps send it: long enough to scroll. */
+          {
+            seq: 1,
+            kind: 'tool',
+            title: 'Bash — Run the tests',
+            detail: `pnpm test\n42 passed\n${Array.from({ length: 200 }, (_, i) => `ok ${i}`).join('\n')}`,
+          },
         ],
       })
     ).status,
@@ -98,8 +104,19 @@ test('a runner’s run is drawn on the task whole: its steps open to their detai
   /* Its steps, each opening to its detail. */
   await block.getByTestId('run-steps-toggle').click()
   await expect(block.locator('[data-run-step-row]')).toHaveCount(2)
+  await expect(block.locator('[data-run-step-detail]'), 'a detail is closed until pressed').toHaveCount(0)
   await block.locator('[data-run-step-row="1"]').click()
-  await expect(block.locator('[data-run-step-detail="1"]')).toContainText('42 passed')
+  const detail = block.locator('[data-run-step-detail="1"]')
+  await expect(detail).toContainText('42 passed')
+  /* A long one scrolls in its own monospace box rather than pushing the task down. */
+  const box = await detail.evaluate((el) => ({
+    height: el.getBoundingClientRect().height,
+    scrolls: el.scrollHeight > el.clientHeight,
+    font: getComputedStyle(el).fontFamily,
+  }))
+  expect(box.height).toBeLessThanOrEqual(240)
+  expect(box.scrolls).toBe(true)
+  expect(box.font).toMatch(/mono/i)
 
   /* A step said now arrives on the open task without a reload. */
   await asRunner(page, token, `/runner/runs/${runId}/steps`, { steps: [{ seq: 2, kind: 'text', title: 'Opening a pull request' }] })

@@ -7,16 +7,30 @@
  * way beyond its first line: a thought is sent as its first line, cut to
  * 120, and so is a text that is not the last; only the final answer goes
  * whole. The model narrates what it reads, so a thought can quote the
- * `.env` it just opened. `"send_output": true` in the settings file sends
- * all of it — every thought and text whole, and each tool's output — cut
- * to 4 KB. Whatever is sent has secret-looking strings masked (`mask.js`).
+ * `.env` it just opened.
+ *
+ * Full steps send all of it — every thought and text whole, and each
+ * tool's output (what a command printed, a file read, a search's results,
+ * an edit's diff) — each cut to 4 KB with a line saying so. They are
+ * turned on by the machine alone: `"send_output": true` in the settings
+ * file for `npx`, or the Mac app's *Show full steps* for one agent, which
+ * the app hands over in its own messages (`runner-entry.js`). Never by
+ * the server: nothing in a claim reaches `sendOutput`. Whatever is sent
+ * has secret-looking strings masked, and the agent's own token by its
+ * value (`mask.js`).
  */
 import { flat, sessionId } from './fields.js'
 import { mask } from './mask.js'
 
 export const TITLE_MAX = 200
 export const THOUGHT_MAX = 120
+/* The server takes a detail of up to 16 384 characters and keeps 4 096 of
+   it (`server/src/http/runner.ts`): this is what it keeps. */
 export const DETAIL_MAX = 4096
+/** The line a detail ends with when it was cut. */
+export const CUT_NOTE = '\n… cut'
+/** The steps one run holds while Tuff cannot be reached, as many as the server keeps. */
+export const KEPT_MAX = 2000
 export const TOO_OLD = 'claude_code_version_too_old'
 
 /** Cut to `max` characters without splitting a surrogate pair. */
@@ -29,24 +43,26 @@ export function cut(s, max) {
 
 /* A text is cut to this before it is searched for secrets, so a long one
    costs little; what is past it is never sent anyway. */
-const SEARCHED = DETAIL_MAX + 1024
+export const SEARCHED = DETAIL_MAX + 1024
 
-/** Secrets masked, in a text cut short enough to search. */
-const masked = (s) => (typeof s === 'string' ? mask(cut(s, SEARCHED)) : s)
+/** Secrets masked — those that look like one, and each of `secrets` by its value — in a text cut short enough to search. */
+const hider = (secrets) => (s) => (typeof s === 'string' ? mask(cut(s, SEARCHED), secrets, { cut: s.length > SEARCHED }) : s)
 
-/** A detail as it is shown: secrets masked, its lines kept, other control characters gone. */
-function detailOf(s) {
+/** A detail as it is shown: secrets masked, its lines kept, other control characters gone, and a line saying so when it was cut. */
+function detailOf(s, hide) {
   if (typeof s !== 'string') return undefined
-  const t = masked(s)
+  const t = hide(s)
     .replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, '')
     .trim()
-  return t ? cut(t, DETAIL_MAX) : undefined
+  if (!t) return undefined
+  if (s.length <= SEARCHED && t.length <= DETAIL_MAX) return t
+  return `${cut(t, DETAIL_MAX - CUT_NOTE.length).trimEnd()}${CUT_NOTE}`
 }
 
 /** The first line that says something, without Markdown's marks, as a title — secrets masked first. */
-function firstLine(s, max = TITLE_MAX) {
+function lineOf(hide, s, max = TITLE_MAX) {
   if (typeof s !== 'string') return null
-  for (const line of masked(s).split('\n')) {
+  for (const line of hide(s).split('\n')) {
     const t = flat(line.replace(/^[\s#>*_-]+|[*_]+$/g, ''), max)
     if (t) return t
   }
@@ -54,17 +70,19 @@ function firstLine(s, max = TITLE_MAX) {
 }
 
 /**
- * The steps of one run, in order. With `send_output` a tool's step waits
+ * The steps of one run, in order. With full steps a tool's step waits
  * for its output before it goes, and everything after it waits too, so
- * the steps still arrive in order; without it nothing waits.
+ * the steps still arrive in order; without them nothing waits. `secrets`
+ * are values masked wherever they appear — the agent's own token.
  */
 export class Steps {
-  constructor({ now = () => new Date() } = {}) {
+  constructor({ now = () => new Date(), secrets = [] } = {}) {
     this.list = []
     this.seq = 0
     this.tools = new Map()
     this.now = now
     this.last = null
+    this.hide = hider(secrets.filter((s) => typeof s === 'string' && s))
   }
 
   /**
@@ -72,9 +90,9 @@ export class Steps {
    * `hold` holds it until `release` says whether it gets its detail.
    */
   add(kind, title, detail, toolId, { hold = false } = {}) {
-    const t = flat(masked(title), TITLE_MAX) ?? kind
+    const t = flat(this.hide(title), TITLE_MAX) ?? kind
     const step = { seq: ++this.seq, kind, title: t, at: this.now().toISOString() }
-    const d = detailOf(detail)
+    const d = detailOf(detail, this.hide)
     if (d && d !== t) step.detail = d
     if (toolId !== undefined) {
       step.held = true
@@ -82,22 +100,25 @@ export class Steps {
     } else if (hold) step.held = true
     this.list.push(step)
     this.last = step
+    /* A step that waits for an output never sent keeps every step after it
+       here: the oldest go past what the server would keep anyway. */
+    if (this.list.length > KEPT_MAX) this.list.splice(0, this.list.length - KEPT_MAX)
     return step
   }
 
-  /** A tool's output arrived: it becomes the detail, and the step may go. */
+  /** A tool's output arrived: it becomes the detail, when there is one, and the step may go. */
   resolve(toolId, output) {
     const step = this.tools.get(toolId)
     if (!step) return
     this.tools.delete(toolId)
-    const d = detailOf(output)
+    const d = detailOf(output, this.hide)
     if (d) step.detail = d
     step.held = false
   }
 
   /** A held step may go now — with `detail` as its detail, if given. */
   release(step, detail) {
-    const d = detailOf(detail)
+    const d = detailOf(detail, this.hide)
     if (d && d !== step.title) step.detail = d
     step.held = false
   }
@@ -120,7 +141,7 @@ export class Steps {
     this.list.unshift(...batch)
     /* The server keeps a run's last 2 000 steps; so does a runner that
        cannot reach it. */
-    if (this.list.length > 2000) this.list.splice(0, this.list.length - 2000)
+    if (this.list.length > KEPT_MAX) this.list.splice(0, this.list.length - KEPT_MAX)
   }
 
   get pending() {
@@ -140,15 +161,57 @@ function resultText(content) {
 
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : undefined)
 
+/* The ids of tools seen starting, kept to tell a completion from a tool
+   seen only completed: the oldest forgotten past this many, so a run of
+   a hundred thousand tools holds no more than these. */
+const IDS_MAX = 4096
+function remember(set, id) {
+  set.add(id)
+  if (set.size > IDS_MAX) set.delete(set.values().next().value)
+}
+
+/**
+ * An edit's diff, from what Claude Code says it did beside the tool's
+ * result (`tool_use_result.structuredPatch`): each hunk's head and its
+ * lines, as `diff -u` writes them, without the file's path — where a file
+ * is on the machine is the machine's. Stops once it is longer than will
+ * be searched and sent.
+ */
+function patchText(r) {
+  const hunks = r && typeof r === 'object' && Array.isArray(r.structuredPatch) ? r.structuredPatch : null
+  if (!hunks) return undefined
+  const out = []
+  let size = 0
+  for (const h of hunks) {
+    if (!h || typeof h !== 'object' || !Array.isArray(h.lines)) continue
+    const head = `@@ -${num(h.oldStart) ?? 0},${num(h.oldLines) ?? 0} +${num(h.newStart) ?? 0},${num(h.newLines) ?? 0} @@`
+    for (const l of [head, ...h.lines]) {
+      if (typeof l !== 'string') continue
+      out.push(l)
+      size += l.length + 1
+      if (size > SEARCHED) return out.join('\n')
+    }
+  }
+  return out.length ? out.join('\n') : undefined
+}
+
 /**
  * One reader per run. `line` takes each line of the CLI's standard output,
  * `stderr` its standard error; `outcome` says what the run came to, read
  * from what was seen.
  */
-export function reader(cli, { sendOutput = false, now } = {}) {
-  const steps = new Steps({ now })
+export function reader(cli, { sendOutput = false, secrets = [], now } = {}) {
+  const steps = new Steps({ now, secrets })
   const seen = { session: null, model: null, tokens: null, cost: undefined, result: false, isError: false, errorCode: null, failed: false }
-  const toolId = (id) => (sendOutput && typeof id === 'string' ? id : undefined)
+  /* Full steps, asked again at each step: the Mac app's switch can be
+     turned off while a run goes, and what comes after it is sent as
+     without. `sendOutput` is a boolean, or a function the runner reads
+     the machine's setting through. */
+  const full = typeof sendOutput === 'function' ? () => sendOutput() === true : () => sendOutput === true
+  const firstLine = (s, max) => lineOf(steps.hide, s, max)
+  const toolId = (id) => (full() && typeof id === 'string' ? id : undefined)
+  /* A tool's step that waited goes on its output, which is its detail only with full steps on. */
+  const output = (id, out) => steps.resolve(id, full() ? out : undefined)
   const codexStarted = new Set()
 
   /* Claude Code's refusal of a version too old for the models is looked
@@ -165,7 +228,7 @@ export function reader(cli, { sendOutput = false, now } = {}) {
   /* A text the model wrote is held until it is known whether it was the
      last: the final answer is sent whole, any other text as its first line
      only. Held, it keeps every step after it waiting too, so the order
-     stays. With send_output it is sent whole at once and nothing waits. */
+     stays. With full steps it is sent whole at once and nothing waits. */
   let lastText = null
   const settle = (final) => {
     if (!lastText) return
@@ -174,13 +237,13 @@ export function reader(cli, { sendOutput = false, now } = {}) {
   }
   const text = (s) => {
     settle(false)
-    if (sendOutput) steps.add('text', firstLine(s), s)
+    if (full()) steps.add('text', firstLine(s), s)
     else lastText = { step: steps.add('text', firstLine(s), undefined, undefined, { hold: true }), text: s }
   }
-  /* A thought is its first line, cut to 120, unless send_output says to send it all. */
+  /* A thought is its first line, cut to 120, as the title; with full steps the whole of it is the detail. */
   const thought = (s) => {
     settle(false)
-    steps.add('thought', firstLine(s, THOUGHT_MAX), sendOutput ? s : undefined)
+    steps.add('thought', firstLine(s, THOUGHT_MAX), full() ? s : undefined)
   }
 
   function claude(o) {
@@ -208,11 +271,13 @@ export function reader(cli, { sendOutput = false, now } = {}) {
       }
       return
     }
-    if (o.type === 'user' && o.message) settle(false)
-    if (o.type === 'user' && o.message && sendOutput) {
-      for (const b of Array.isArray(o.message.content) ? o.message.content : []) {
-        if (b?.type === 'tool_result') steps.resolve(b.tool_use_id, resultText(b.content))
-      }
+    if (o.type === 'user' && o.message) {
+      settle(false)
+      /* Every waiting step goes on its result, whatever the switch says
+         now; an edit's result is its diff, when Claude Code says it. */
+      const results = (Array.isArray(o.message.content) ? o.message.content : []).filter((b) => b?.type === 'tool_result')
+      const diff = results.length === 1 ? patchText(o.tool_use_result) : undefined
+      for (const b of results) output(b.tool_use_id, diff ?? resultText(b.content))
       return
     }
     if (o.type === 'result') {
@@ -299,11 +364,11 @@ export function reader(cli, { sendOutput = false, now } = {}) {
         break
       case 'command_execution':
         begin('Shell')
-        if (completed) steps.resolve(id, item.aggregated_output)
+        if (completed) output(id, item.aggregated_output)
         break
       case 'mcp_tool_call':
         begin(`mcp__${flat(item.server, 40) ?? 'server'}__${flat(item.tool, 60) ?? 'tool'}`)
-        if (completed) steps.resolve(id, item.error?.message ?? resultText(item.result?.content))
+        if (completed) output(id, item.error?.message ?? resultText(item.result?.content))
         break
       case 'file_change':
         if (completed) {
@@ -318,7 +383,7 @@ export function reader(cli, { sendOutput = false, now } = {}) {
         if (completed) steps.add('error', firstLine(item.message) ?? 'error')
         break
     }
-    if (started && id) codexStarted.add(id)
+    if (started && id) remember(codexStarted, id)
   }
 
   /* Antigravity's `--output-format stream-json`, as 1.5.18 writes it: an
@@ -354,7 +419,9 @@ export function reader(cli, { sendOutput = false, now } = {}) {
       if (u.step_type === 'agent_response') {
         if (agyText && agyText.index !== index) agyFlush()
         if (!agyText) agyText = { index, text: '' }
-        if (typeof u.text_delta === 'string') agyText.text += u.text_delta
+        /* Held to what is searched and sent: past it a long answer is cut anyway. */
+        if (typeof u.text_delta === 'string' && agyText.text.length <= SEARCHED)
+          agyText.text = cut(agyText.text + u.text_delta, SEARCHED + 1)
         if (u.state !== 'ACTIVE') agyFlush()
         return
       }
@@ -369,9 +436,9 @@ export function reader(cli, { sendOutput = false, now } = {}) {
         const done = u.state === 'DONE' || u.state === 'ERROR'
         if (!id || !agyStarted.has(id)) {
           steps.add('tool', title, undefined, toolId(id))
-          if (id) agyStarted.add(id)
+          if (id) remember(agyStarted, id)
         }
-        if (done && id) steps.resolve(id, typeof info.output === 'string' ? info.output : info.error?.message)
+        if (done && id) output(id, typeof info.output === 'string' ? info.output : info.error?.message)
       }
       return
     }

@@ -316,11 +316,58 @@ test('with send_output a tool’s output is its detail, cut to 4096', async (t) 
   const steps = allSteps(tuff)
   const bash = steps.find((s) => s.title === 'Bash — Run the tests')
   assert.equal(bash.detail.length, 4096)
+  assert.ok(bash.detail.endsWith('\n… cut'), 'and says it was cut')
   assert.equal(steps.find((s) => s.title === 'Read').detail, undefined, 'a tool with no output has none')
   assert.deepEqual(
     steps.map((s) => s.seq),
     [1, 2, 3, 4],
   )
+})
+
+/* A run whose thought, command output and answer each carry the agent's
+   own token, which has no shape the masking knows (`tuff_test_token`). */
+const FULL_LINES = [
+  CLAUDE_LINES[0],
+  {
+    type: 'assistant',
+    session_id: SESSION,
+    message: {
+      content: [
+        { type: 'thinking', thinking: `Look at the config.\nIt has ${TOKEN} in it, and more.` },
+        { type: 'tool_use', id: 'toolu_1', name: 'Bash', input: { command: 'cat config', description: 'Read the config' } },
+      ],
+    },
+  },
+  { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_1', content: `token = ${TOKEN}\nport = 80` }] } },
+  CLAUDE_LINES[4],
+]
+
+test('a claim cannot turn full steps on: whatever it says, a thought is its first line and a tool has no output', async (t) => {
+  const run = aRun({ send_output: true, full_steps: true, fullSteps: true, agent: { cli: 'claude', send_output: true, full_steps: true } })
+  const { tuff } = await scenario(t, { runs: [run], stubCfg: { lines: FULL_LINES } })
+  await until(() => tuff.of(/\/finish$/).length)
+  const steps = allSteps(tuff)
+  assert.deepEqual(
+    steps.slice(0, 2).map((s) => [s.kind, s.title, s.detail]),
+    [
+      ['thought', 'Look at the config.', undefined],
+      ['tool', 'Bash — Read the config', undefined],
+    ],
+  )
+})
+
+test('with full steps on, a thought goes whole and a command’s output is its detail, the agent’s own token masked in both', async (t) => {
+  const { tuff } = await scenario(t, { stubCfg: { lines: FULL_LINES }, settings: { send_output: true } })
+  await until(() => tuff.of(/\/finish$/).length)
+  const steps = allSteps(tuff)
+  assert.deepEqual(
+    steps.slice(0, 2).map((s) => [s.kind, s.title, s.detail]),
+    [
+      ['thought', 'Look at the config.', 'Look at the config.\nIt has ••• in it, and more.'],
+      ['tool', 'Bash — Read the config', 'token = •••\nport = 80'],
+    ],
+  )
+  assert.ok(!JSON.stringify(tuff.calls.map((c) => c.body)).includes(TOKEN), 'the token went nowhere')
 })
 
 const TOO_OLD_STDERR = 'API Error: 400 {"type":"error","error":{"type":"claude_code_version_too_old"}}\n'

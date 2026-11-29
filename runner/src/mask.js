@@ -52,10 +52,37 @@ const BEARER = /\b(Bearer\s+)[A-Za-z0-9._~+/-]{8,}=*/g
    to search, and the stream reader cuts a text to a few kilobytes before
    it is searched at all. */
 
-/** The text with every secret-looking string in it replaced by `•••`. */
-export function mask(s) {
+/* A secret the runner knows by its value — the agent's own token — is
+   masked wherever it appears whole, whatever its shape; and in a text cut
+   short, so is the start of one left at its very end. Shorter than this a
+   value is no secret worth the search, and masking it would eat words. */
+const EXACT_MIN = 8
+const TAIL_MIN = 4
+
+function exactly(s, secrets, cut) {
+  let out = s
+  for (const x of secrets) {
+    if (typeof x !== 'string' || x.length < EXACT_MIN) continue
+    out = out.split(x).join(MASK)
+    if (!cut) continue
+    for (let k = Math.min(x.length - 1, out.length); k >= TAIL_MIN; k--) {
+      if (out.endsWith(x.slice(0, k))) {
+        out = out.slice(0, -k) + MASK
+        break
+      }
+    }
+  }
+  return out
+}
+
+/**
+ * The text with every secret-looking string in it replaced by `•••`, and
+ * each of `secrets` — exact values, such as the agent's own token — too.
+ * `cut` says the text was cut short of where it ended.
+ */
+export function mask(s, secrets = [], { cut = false } = {}) {
   if (typeof s !== 'string' || !s) return s
-  return s
+  return exactly(s, Array.isArray(secrets) ? secrets : [], cut)
     .replace(PEM, MASK)
     .replace(QUOTED, (_, a, v, z) => (v ? `${a}${MASK}${z}` : `${a}${z}`))
     .replace(ASSIGNED, (_, a, q) => `${a}${q}${MASK}`)

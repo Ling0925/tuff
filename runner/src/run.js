@@ -223,7 +223,12 @@ export function startRun({
   /* The run's CLI, which the agent's settings may choose; everything else
      — the preset, the folder, what is sent — is the machine's. */
   const settings = { ...base, cli: cliName ?? base.cli }
-  const read = reader(settings.cli, { sendOutput: settings.send_output })
+  /* Full steps are the machine's — the settings file's `send_output`, or
+     the Mac app's switch, which it sets on these same settings while the
+     runner goes (`runner-entry.js`) — read at each step, so turning them
+     off holds back what follows. Nothing of the claim's is read for it.
+     The agent's own token is masked wherever a step would carry it. */
+  const read = reader(settings.cli, { sendOutput: () => base.send_output === true, secrets: [settings.token] })
   const started = Date.now()
   let stopped = false
   let closed = false

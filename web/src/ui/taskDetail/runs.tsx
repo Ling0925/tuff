@@ -340,7 +340,7 @@ export function StepList({ steps }: { steps: Step[] | null }) {
               {shown && s.detail && (
                 <pre
                   data-run-step-detail={s.seq}
-                  className="mr-4 mb-2 ml-12 max-h-[240px] overflow-auto rounded-[var(--r-row)] p-3 text-xs leading-4 whitespace-pre-wrap bg-sunken text-ink-2"
+                  className="mr-4 mb-2 ml-12 max-h-[240px] overflow-auto overscroll-contain rounded-[var(--r-row)] p-3 font-mono text-xs leading-4 break-words whitespace-pre-wrap bg-sunken text-ink-2"
                 >
                   {s.detail}
                 </pre>

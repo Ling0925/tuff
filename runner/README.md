@@ -171,15 +171,20 @@ Under `trusted` the agent can do anything your user can on this machine.
 tool's input beyond its description, the rest of a thought or of a text
 that was not the final answer, or what the CLI printed on its standard
 error when it failed (that stays on the terminal; Tuff gets *Claude Code
-exited with code 1*). These carry code, paths and keys from `.env`. With
-`"send_output": true` in the settings file every thought and text is sent
-whole, and each tool's output too, cut to 4 KB.
+exited with code 1*). These carry code, paths and keys from `.env`.
+
+**Full steps.** With `"send_output": true` in the settings file — or, in
+Tuff for Mac, *Show full steps* turned on for one agent — every thought
+and text is sent whole, and each tool's output too: what a command
+printed, a file it read, a search's results, an edit's diff (without the
+file's path). Each is cut to 4 KB and ends with *… cut* when it was. Only
+the machine turns this on; nothing in a run Tuff sends can.
 
 In everything sent, strings that look like secrets are replaced by `•••`:
 API keys by their prefix (`sk-`, `sk-ant-`, `ghp_`, `github_pat_`, `xoxb-`,
-`AKIA…`, `tuff_`, `tok_`, `glpat-`), JWTs, PEM blocks, `Bearer …`, and the
+`AKIA…`, `tuff_`, `tok_`, `glpat-`), JWTs, PEM blocks, `Bearer …`, the
 value of `NAME=value` or `"name": "value"` when the name contains KEY,
-SECRET, TOKEN, PASSWORD or PASSWD. A secret with no recognisable shape is
+SECRET, TOKEN, PASSWORD or PASSWD, and the agent's own token by its value. A secret with no recognisable shape is
 not caught, so this is a net, not a reason to send output.
 
 ## What Tuff can make it do
@@ -338,6 +343,15 @@ If the runner says Tuff refused the token, either the token is wrong or the
 agent is not set to be reached by a runner on its page.
 
 ## Changes
+
+- **0.3.1** — Full steps: a thought whole and each tool's output — a
+  command's, a file read, a search's results, an edit's diff from Claude
+  Code — sent as the step's detail when the settings file says
+  `"send_output": true` or Tuff for Mac's *Show full steps* is on for the
+  agent, read at each step so turning it off holds back what follows. A
+  detail cut to 4 KB says *… cut*. The agent's own token is masked by its
+  value wherever it appears. Antigravity's answer is held to what is
+  sent as it streams in, and a run holds at most 2 000 steps waiting.
 
 - **0.3.0** — Antigravity (`agy`, 1.5.18 or later) runs work: the agent's
   Tuff in a private run folder given with `--add-dir`, your own Tuff in

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { reader, TOO_OLD } from '../src/stream.js'
+import { CUT_NOTE, DETAIL_MAX, KEPT_MAX, reader, SEARCHED, TOO_OLD } from '../src/stream.js'
+import { mask } from '../src/mask.js'
 
 const feed = (cli, lines, opts) => {
   const r = reader(cli, opts)
@@ -175,4 +176,159 @@ test('too old is read from the result, an error event and standard error — not
   const r = reader('claude')
   r.stderr(`{"error":{"type":"${TOO_OLD}"}}`)
   assert.equal(r.seen.errorCode, TOO_OLD)
+})
+
+/* Full steps — the settings file's `send_output`, or the Mac app's
+ *Show full steps*. */
+const AGENT_TOKEN = 'tuff_agent_own_token'
+const thinking = (s) => ({ type: 'assistant', message: { content: [{ type: 'thinking', thinking: s }] } })
+const toolUse = (id, name = 'Bash', description) => ({
+  type: 'assistant',
+  message: { content: [{ type: 'tool_use', id, name, input: description ? { description } : {} }] },
+})
+const toolResult = (id, content, extra = {}) => ({
+  type: 'user',
+  message: { content: [{ type: 'tool_result', tool_use_id: id, content }] },
+  ...extra,
+})
+
+test('full steps on: a thought’s whole text and a tool’s result reach the detail, masked, the first line still the title', () => {
+  const r = feed(
+    'claude',
+    [
+      thinking(`Reading the config.\nIt has OPENAI_API_KEY=sk-proj-abcdefghijklmnopqrstuvwx and ${AGENT_TOKEN}.`),
+      toolUse('t1', 'Bash', 'Show the config'),
+      toolResult('t1', [{ type: 'text', text: `token=${AGENT_TOKEN}\nport 80` }]),
+    ],
+    { sendOutput: true, secrets: [AGENT_TOKEN] },
+  )
+  assert.deepEqual(sent(r), [
+    ['thought', 'Reading the config.', 'Reading the config.\nIt has OPENAI_API_KEY=••• and •••.'],
+    ['tool', 'Bash — Show the config', 'token=•••\nport 80'],
+  ])
+})
+
+test('full steps off: as before — a thought is its first line, a tool has no output, and nothing waits', () => {
+  const r = feed(
+    'claude',
+    [thinking('Reading the config.\nIt has a key.'), toolUse('t1', 'Bash', 'Show the config'), toolResult('t1', 'SECRET')],
+    { sendOutput: false },
+  )
+  assert.deepEqual(sent(r), [
+    ['thought', 'Reading the config.', undefined],
+    ['tool', 'Bash — Show the config', undefined],
+  ])
+  const waiting = feed('claude', [toolUse('t2')])
+  assert.equal(waiting.steps.take(50).length, 1, 'a tool’s step goes at once without full steps')
+})
+
+test('a long tool result and a long thought are cut to what the server keeps, with a line saying so', () => {
+  const r = feed('claude', [thinking(`First.\n${'y'.repeat(9000)}`), toolUse('t1'), toolResult('t1', 'x'.repeat(50_000))], {
+    sendOutput: true,
+  })
+  const [thought, tool] = r.steps.take(100, true)
+  for (const s of [thought, tool]) {
+    assert.equal(s.detail.length, DETAIL_MAX)
+    assert.ok(s.detail.endsWith(CUT_NOTE))
+  }
+  assert.equal(thought.title, 'First.')
+  /* Exactly at the cap: whole, and no line. */
+  const fits = feed('claude', [toolUse('t1'), toolResult('t1', 'z'.repeat(DETAIL_MAX))], { sendOutput: true })
+  assert.equal(fits.steps.take(10, true)[0].detail, 'z'.repeat(DETAIL_MAX))
+})
+
+test('the agent’s own token is masked by its value, even cut in half at the end of a long output', () => {
+  const token = `zz${'Q'.repeat(30)}`
+  const out = `${'a'.repeat(SEARCHED - 10)}${token}`
+  const r = feed('claude', [toolUse('t1'), toolResult('t1', out), toolUse('t2', 'Bash', `Use ${token}`)], {
+    sendOutput: true,
+    secrets: [token],
+  })
+  const steps = r.steps.take(10, true)
+  assert.ok(!JSON.stringify(steps).includes(token.slice(0, 8)), 'not even its start')
+  assert.equal(steps[1].title, 'Bash — Use •••')
+  /* The start of one at the end of a text that was cut is masked; not in a text that ended there. */
+  assert.equal(mask(`key ${token.slice(0, 12)}`, [token], { cut: true }), 'key •••')
+  assert.equal(mask(`key ${token.slice(0, 12)}`, [token]), `key ${token.slice(0, 12)}`)
+  assert.equal(mask(`a ${token} b ${token}`, [token]), 'a ••• b •••')
+  /* Too short to be one, and not a string: masks nothing. */
+  const short = feed('claude', [thinking('a b c')], { sendOutput: true, secrets: ['a', null, 7] })
+  assert.equal(short.steps.take(10, true)[0].title, 'a b c')
+})
+
+test('an edit’s result is its diff, when Claude Code says it, without the file’s path', () => {
+  const r = feed(
+    'claude',
+    [
+      toolUse('t1', 'Edit'),
+      toolResult('t1', 'The file /Users/me/work/a.js has been updated.', {
+        tool_use_result: {
+          filePath: '/Users/me/work/a.js',
+          structuredPatch: [{ oldStart: 3, oldLines: 1, newStart: 3, newLines: 1, lines: ['-const a = 1', '+const a = 2'] }],
+        },
+      }),
+    ],
+    { sendOutput: true },
+  )
+  assert.deepEqual(sent(r), [['tool', 'Edit', '@@ -3,1 +3,1 @@\n-const a = 1\n+const a = 2']])
+})
+
+test('turned off while a run goes, what follows is sent as without, and a step waiting for its output still goes', () => {
+  let on = true
+  const r = reader('claude', { sendOutput: () => on })
+  const line = (o) => r.line(JSON.stringify(o))
+  line(thinking('One.\nwhole'))
+  line(toolUse('t1'))
+  assert.equal(r.steps.take(50).length, 1, 'the tool waits for its output')
+  on = false
+  line(toolResult('t1', 'printed'))
+  line(thinking('Two.\nhidden'))
+  assert.deepEqual(
+    r.steps.take(50).map((s) => [s.title, s.detail]),
+    [
+      ['Bash', undefined],
+      ['Two.', undefined],
+    ],
+  )
+  /* Only true is on. */
+  for (const v of ['true', 1, {}, () => 'true']) {
+    const x = feed('claude', [thinking('T.\nmore')], { sendOutput: v })
+    assert.equal(x.steps.take(10, true)[0].detail, undefined, String(v))
+  }
+})
+
+test('Codex with full steps: a command’s output and a reasoning’s whole text are details', () => {
+  const codex = feed(
+    'codex',
+    [
+      { type: 'item.completed', item: { id: 'r1', type: 'reasoning', text: 'Plan.\nRead the file first.' } },
+      { type: 'item.started', item: { id: 'c1', type: 'command_execution', command: 'ls' } },
+      { type: 'item.completed', item: { id: 'c1', type: 'command_execution', aggregated_output: 'a.js\nb.js' } },
+    ],
+    { sendOutput: true },
+  )
+  assert.deepEqual(sent(codex), [
+    ['thought', 'Plan.', 'Plan.\nRead the file first.'],
+    ['tool', 'Shell', 'a.js\nb.js'],
+  ])
+})
+
+test('Antigravity’s text deltas are held to what is searched and sent, however many come', () => {
+  const r = reader('agy')
+  const delta = 'x'.repeat(1000)
+  r.line(JSON.stringify(up({ step_index: 1, state: 'ACTIVE', step_type: 'agent_response', text_delta: 'Answer.\n' })))
+  for (let i = 0; i < 200; i++)
+    r.line(JSON.stringify(up({ step_index: 1, state: 'ACTIVE', step_type: 'agent_response', text_delta: delta })))
+  r.line(JSON.stringify({ event: 'result', result: { status: 'SUCCESS', usage: {} } }))
+  const [answer] = r.steps.take(10, true)
+  assert.equal(answer.title, 'Answer.')
+  assert.equal(answer.detail.length, DETAIL_MAX)
+  assert.ok(answer.detail.endsWith(CUT_NOTE))
+})
+
+test('a step that waits for an output never sent keeps at most what the server keeps behind it', () => {
+  const r = reader('claude', { sendOutput: true })
+  r.line(JSON.stringify(toolUse('never')))
+  for (let i = 0; i < KEPT_MAX + 50; i++) r.line(JSON.stringify(thinking(`T${i}.`)))
+  assert.equal(r.steps.pending, KEPT_MAX)
 })
