@@ -221,7 +221,9 @@ export function ChosenPeople({
               className={row}
             >
               <Avatar id={m.actor_id} name={m.name} url={m.avatar_url ?? null} size={20} />
-              <span className="min-w-px flex-1 truncate text-base text-ink">{m.name}</span>
+              <span data-agent-chosen-name className="min-w-px flex-1 truncate text-base text-ink">
+                {m.name}
+              </span>
               <Tick on={on} />
             </button>
           )

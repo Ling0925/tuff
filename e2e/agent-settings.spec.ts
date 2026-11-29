@@ -133,7 +133,7 @@ test('Chosen people: picked on its page, saved, said on the card, and there afte
   await expect(picker.locator('[data-always]')).toContainText('Always')
   const someone = picker.locator('button[data-agent-chosen-person]').first()
   await expect(someone).toBeVisible({ timeout: 15_000 })
-  const who = (await someone.textContent())?.trim() ?? ''
+  const who = (await someone.locator('[data-agent-chosen-name]').textContent())?.trim() ?? ''
   const saved = page.waitForResponse((r) => r.url().endsWith(`/api/agents/${a.agentId}`) && r.request().method() === 'PATCH')
   await someone.click()
   expect((await saved).status()).toBe(200)
