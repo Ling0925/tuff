@@ -109,7 +109,7 @@ export function Description({ agent, onChanged }: { agent: AgentSettingsRow; onC
           }
         }}
         onBlur={(e) => void save(e.target.value)}
-        className="h-8 rounded-[var(--r-row)] bg-transparent px-2 text-base text-ink-2 outline-none placeholder:text-[var(--ink-3)] focus:bg-[var(--sunken)] mouse:hover:bg-[var(--hover)]"
+        className="-mx-2 h-8 rounded-[var(--r-row)] bg-transparent px-2 text-base text-ink-2 outline-none placeholder:text-[var(--ink-3)] focus:bg-[var(--sunken)] mouse:hover:bg-[var(--hover)]"
       />
       {failed && (
         <p role="alert" className="text-sm leading-5 text-danger">
@@ -577,6 +577,8 @@ const OTHER = ' other'
 const INSTALL: Record<string, string> = {
   claude: 'npm install -g @anthropic-ai/claude-code',
   codex: 'npm install -g @openai/codex',
+  grok: 'curl -fsSL https://x.ai/cli/install.sh | bash',
+  cursor: 'curl https://cursor.com/install -fsS | bash',
 }
 
 /* ----------------------------------------------------------- capabilities */

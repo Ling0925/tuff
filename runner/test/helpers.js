@@ -4,6 +4,7 @@ import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createRunner } from '../src/runner.js'
 
 export const TOKEN = 'tuff_test_token'
@@ -20,6 +21,8 @@ export const FAST = {
   claimTimeout: 3000,
   claimGap: 50,
   probeEvery: 60000,
+  acpStart: 3000,
+  acpGrace: 50,
 }
 
 /**
@@ -38,8 +41,6 @@ const cfg = ${JSON.stringify(c)}
 if (process.argv[2] === '--version') { console.log(cfg.version); process.exit(0) }
 /* \`agy models\`: no list, and not a run. */
 if (process.argv[2] === 'models') { if (cfg.models) process.stdout.write(cfg.models); process.exit(0) }
-/* \`codex debug models\`: no catalog unless the test gives one, and not a run. */
-if (process.argv[2] === 'debug' && process.argv[3] === 'models') { if (cfg.catalog) { process.stdout.write(cfg.catalog); process.exit(0) } process.exit(1) }
 const cfgArg = process.argv.find((a) => a.startsWith('--mcp-config='))
 const mcpFile = cfgArg ? cfgArg.slice('--mcp-config='.length) : null
 const mcp = mcpFile ? { file: mcpFile, mode: fs.statSync(mcpFile).mode & 0o777, body: JSON.parse(fs.readFileSync(mcpFile, 'utf8')) } : null
@@ -54,6 +55,26 @@ for (const l of cfg.lines) process.stdout.write((typeof l === 'string' ? l : JSO
 if (cfg.stderr) process.stderr.write(cfg.stderr)
 if (cfg.sleep) setInterval(() => {}, 1000)
 else process.exitCode = cfg.exit
+`,
+  )
+  chmodSync(p, 0o755)
+  return p
+}
+
+const FAKE_ACP = fileURLToPath(new URL('./fixtures/fake-acp.js', import.meta.url))
+
+/**
+ * A fake ACP agent (`fixtures/fake-acp.js`) at `dir/name`: a script that
+ * hands it `cfg` and starts it. What it was sent and said is appended to
+ * `cfg.record`, a line each.
+ */
+export function fakeAcp(dir, name, cfg = {}) {
+  const p = join(dir, name)
+  writeFileSync(
+    p,
+    `#!${process.execPath}
+process.env.FAKE_ACP_CFG = ${JSON.stringify(JSON.stringify(cfg))}
+import(${JSON.stringify(pathToFileURL(FAKE_ACP).href)})
 `,
   )
   chmodSync(p, 0o755)
@@ -174,6 +195,8 @@ export function runnerFor(tuff, { cli = 'claude', cliPath, dir = tmp(), settings
     claude_path: cli === 'claude' ? cliPath : null,
     codex_path: cli === 'codex' ? cliPath : null,
     agy_path: cli === 'agy' ? cliPath : null,
+    grok_path: cli === 'grok' ? cliPath : null,
+    cursor_path: cli === 'cursor' ? cliPath : null,
     experimental_agy: cli === 'agy',
     ...settings,
   }

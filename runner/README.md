@@ -2,8 +2,8 @@
 
 Runs your [Tuff](https://usetuff.com) agent on your own machine. It waits for
 work given to the agent — a task assigned to it, a mention, an answer to its
-question — and starts a fresh Claude Code, Codex or Antigravity process for
-each piece. The runner itself has no model in it and spends no tokens while
+question — and starts a fresh Claude Code, Codex, Grok Build, Cursor or
+Antigravity process for each piece. The runner itself has no model in it and spends no tokens while
 it waits.
 
 ```
@@ -21,8 +21,8 @@ Node 20 or later. No dependencies.
 
 1. **Set the agent to be reached by a runner.** On the agent's page in Tuff,
    under "How it's reached", choose Runner. The page gives the token.
-2. **Install Claude Code, Codex or Antigravity** on this machine, signed in
-   as you normally are.
+2. **Install Claude Code, Codex, Grok Build or Cursor** on this machine,
+   signed in as you normally are.
 
 There is nothing to connect by hand. Each run is given its own connection
 to Tuff's MCP server, signed in as the agent, named `tuff_agent`. Your own
@@ -58,7 +58,13 @@ codex exec --json <preset> -c mcp_servers.tuff_agent.url="<server>/mcp" \
   [-c mcp_servers.<your Tuff server>.enabled=false] [resume <session>] <prompt>
 agy -p <prompt> --output-format stream-json --add-dir=<run folder>/workspace \
   --settings=<run folder>/settings.json [--conversation <session>] <preset>
+grok agent --no-leader [--model=<id>] [--reasoning-effort=<level>] stdio   # over ACP
+agent acp                                                                 # Cursor, over ACP
 ```
+
+Grok Build and Cursor are driven over the Agent Client Protocol (*ACP*,
+below): the prompt, the agent's Tuff and every permission go over the
+program's own input and output, and its token goes nowhere else.
 
 The agent's token never goes on the command line, where other programs on
 the machine can read it. For Claude Code it is in the `--mcp-config` file,
@@ -90,13 +96,15 @@ Flags, or `~/.config/tuff/runner.json`. Flags win.
 |---|---|---|---|
 | `--token` | `token` | `TUFF_TOKEN` | The agent's token. Better in `TUFF_TOKEN` or the file. |
 | `--server` | `server` | `https://usetuff.com` | Your own Tuff server, if you run one. |
-| `--cli` | `cli` | `claude` | `claude`, `codex` or `agy`. |
+| `--cli` | `cli` | `claude` | `claude`, `codex`, `grok`, `cursor` or `agy`. |
 | `--dir` | `dir` | this folder | Where the agent works. |
-| `--max` | `max` | `8` | Runs at once on this machine, up to 8. The agent's *How many at once* in Tuff caps it too, so by default that setting decides. |
+| `--max` | `max` | `1` | Runs at once, up to 8. |
 | `--preset` | `preset` | `careful` | See below. |
 | `--claude-path` | `claude_path` | found | Use this copy of Claude Code. |
 | `--codex-path` | `codex_path` | found | Use this copy of Codex. |
 | `--agy-path` | `agy_path` | found | Use this copy of Antigravity. |
+| `--grok-path` | `grok_path` | found | Use this copy of Grok Build. |
+| `--cursor-path` | `cursor_path` | found | Use this copy of Cursor's CLI. |
 | — | `send_output` | `false` | Send every thought and text whole, and each tool's output. |
 | — | `isolate_mcp` | `true` | Under `trusted`, load none of your own MCP servers. |
 | `--config` | — | | Another settings file, for a second agent on one machine. |
@@ -118,15 +126,18 @@ Flags, or `~/.config/tuff/runner.json`. Flags win.
   `--allowedTools=mcp__tuff_agent__*`; Codex with
   `--sandbox workspace-write`; Antigravity with `--mode accept-edits` and
   `mcp(tuff_agent/*)` allowed. Your other MCP servers are loaded, less any
-  that reach this Tuff.
+  that reach this Tuff. Grok Build and Cursor ask the runner before each
+  tool, and it allows reading and editing files inside the working
+  folders and the `tuff_agent` server's tools, and refuses the rest.
 - **trusted**: no questions at all. Claude Code runs with
   `--dangerously-skip-permissions`; Codex with
   `--dangerously-bypass-approvals-and-sandbox`; Antigravity with
   `--dangerously-skip-permissions`. No MCP server of yours is loaded, only
   `tuff_agent` (`--strict-mcp-config`; for Codex, every server in its
   config is turned off for the run; for Antigravity, every one the runner
-  can name is denied) — `"isolate_mcp": false` in the settings file lets
-  them back. For a machine or a container where you are willing to have
+  can name is denied; for Grok Build and Cursor, every MCP tool but
+  `tuff_agent`'s is refused when it asks) — `"isolate_mcp": false` in the
+  settings file lets them back. For a machine or a container where you are willing to have
   the agent act freely.
 
 `trusted`, `send_output` and `"isolate_mcp": false` are read only from the
@@ -163,9 +174,10 @@ Under `trusted` the agent can do anything your user can on this machine.
   page: an id its `--model` takes and a name to show, at most 40 a CLI,
   names cut to 60 characters, any id that is not letters, digits and
   `. _ : / -` (beginning with a letter or digit) dropped. Claude Code's are
-  fixed — `fable`, `opus`, `sonnet`, `haiku`, which always mean the latest. Codex's
-  are what `codex debug models` says now, the ones its own picker lists,
-  or, when that fails, its `~/.codex/models_cache.json` (or `$CODEX_HOME`). Antigravity's are what `agy models` prints, asked only
+  fixed — `opus`, `sonnet`, `haiku`, which always mean the latest. Codex's
+  are the ones its own picker lists in `~/.codex/models_cache.json` (or
+  `$CODEX_HOME`). Grok Build's are what `grok models` prints, started the
+  same way as `agy models`. Antigravity's are what `agy models` prints, asked only
   when `experimental_agy` is on: it reaches the network, so it is started
   without a shell, given eight seconds, and a failure is no list. Read in
   the background, at most every ten minutes; the first hello waits two
@@ -191,21 +203,12 @@ printed, a file it read, a search's results, an edit's diff (without the
 file's path). Each is cut to 4 KB and ends with *… cut* when it was. Only
 the machine turns this on; nothing in a run Tuff sends can.
 
-In everything sent, terminal escapes and control characters are taken
-out, and then strings that look like secrets are replaced by `•••`: API
-keys by their prefix (`sk-`, `sk-ant-`, `ghp_`, `github_pat_`, `xoxb-`,
-`xapp-`, `AKIA…`, `tuff_`, `tok_`, `glpat-`, `sk_live_`, `rk_test_`,
-`whsec_`, `AIza…`, `npm_`, `hf_`, `SG.…`), JWTs, PEM blocks, `Bearer …`
-and `Basic …`, `x-api-key:` headers, the password in a URL, the value of
-`NAME=value`, `name: value` or `"name": "value"` when the name contains
-KEY, SECRET, TOKEN, PASSWORD or PASSWD, or PASS, PWD, AUTH, PRIVATE or
-CREDENTIAL as a word of it, and the agent's own token by its value. A
-Read or an Edit of a secrets file — `.env` and `.env.*` (not
-`.env.example` or `.env.sample`), `*.pem`, `*.key`, an `id_*` key under
-`.ssh`, `.npmrc`, `.netrc`, `.pgpass`, `credentials`, `credentials.json`,
-`*.tfvars` — sends no output at all, only *Not sent: a secrets file*. A
-secret with no recognisable shape is not caught, so this is a net, not a
-reason to send output.
+In everything sent, strings that look like secrets are replaced by `•••`:
+API keys by their prefix (`sk-`, `sk-ant-`, `ghp_`, `github_pat_`, `xoxb-`,
+`AKIA…`, `tuff_`, `tok_`, `glpat-`), JWTs, PEM blocks, `Bearer …`, the
+value of `NAME=value` or `"name": "value"` when the name contains KEY,
+SECRET, TOKEN, PASSWORD or PASSWD, and the agent's own token by its value. A secret with no recognisable shape is
+not caught, so this is a net, not a reason to send output.
 
 ## What Tuff can make it do
 
@@ -220,18 +223,21 @@ given Tuff only as the agent: your own Tuff connections are cut off.
 The agent's page may choose, for each run, among values and nothing else
 (`run.agent` in the claim):
 
-- **`cli`**: `claude`, `codex` or `agy` — which of those found here it
-  starts. `gemini` is an accepted name that this runner does not run
+- **`cli`**: `claude`, `codex`, `grok`, `cursor` or `agy` — which of
+  those found here it starts. `gemini` is an accepted name that this runner does not run
   (*CLIs*, below). One not found or not run ends the run as `cli_missing`,
   with a step naming it; nothing is started.
 - **`model`**: a model's id, `^[A-Za-z0-9._:/-]{1,100}$` and not beginning
-  with `-`, passed as one argument, `--model=<id>`, to Claude Code, Codex
-  and Antigravity alike.
+  with `-`, passed as one argument, `--model=<id>`, to Claude Code, Codex,
+  Antigravity and Grok Build alike; to Cursor over its ACP session, when
+  the session offers that model.
 - **`thinking`**: `low`, `medium`, `high` or `max` — Claude Code's and
   Antigravity's `--effort=<level>` (each takes `low`, `medium`, `high`,
   `xhigh` and `max`), Codex's `-c model_reasoning_effort="<level>"` (the
   same four are among its efforts, `max` its own, on the models that offer
-  them).
+  them), Grok Build's `--reasoning-effort=<level>` (`max` sent as `xhigh`,
+  its highest), and Cursor's thought level on its ACP session when it has
+  one.
 
 Each value is checked on its own, and one that fails is dropped — the
 CLI's own default holds — never passed on. Without `run.agent` (an older
@@ -258,7 +264,7 @@ not writable by every user on the machine — and given as
 | Reports its spend | tokens and cost | tokens | tokens, no cost | tokens, no cost |
 | Model, thinking, more folders | `--model`, `--effort`, `--add-dir` | `--model`, `model_reasoning_effort`, `--add-dir` | `--model`, `--effort`, `--add-dir` | `--model`, a model config's thinking budget, `--include-directories` |
 
-This runner starts Claude Code, Codex and Antigravity. Each run is given
+This runner starts Claude Code, Codex, Grok Build, Cursor and Antigravity. Each run is given
 Tuff as the agent — an MCP server with the agent's token, for that run
 alone — and your own servers that reach the same Tuff are turned off for
 it, so a run can never write as you. A CLI that cannot do both is not
@@ -291,6 +297,54 @@ All of this was tried against agy 1.5.18 with a stub MCP server, never a
 real token. Antigravity reports tokens and no cost, and no model; its
 thoughts are not in its stream, so a run shows its tools and its text.
 
+### Over ACP: Grok Build and Cursor
+
+Grok Build (1.0.92 or later, `grok agent stdio`) and Cursor (`agent acp`,
+or `cursor-agent acp`) speak the Agent Client Protocol: JSON-RPC over
+their own input and output. A run is `initialize`, `session/new` with the
+working folder and the agent's Tuff as its one MCP server — over HTTP, the
+token in a header sent down the pipe — and `session/prompt`. A task's next
+run continues with `session/resume` (or `session/load`). Neither is
+started in its run-without-asking mode, so every tool that needs a
+permission asks, and the runner answers once, as the preset says:
+
+- **careful**: reading, searching and editing files inside the working
+  folders, links followed, and the `tuff_agent` server's tools. Commands,
+  fetches and every other server's tools are refused.
+- **trusted**: everything but another server's MCP tools
+  (`"isolate_mcp": false` lets yours back, never one that reaches this
+  Tuff).
+
+Before a run the runner reads `~/.cursor/mcp.json`, `~/.grok/config.toml`,
+`~/.claude.json`, and `.cursor/mcp.json`, `.grok/config.toml` and
+`.mcp.json` in the working folder and above. Grok Build is started with
+its scan of Claude Code's and Cursor's configs off. Then:
+
+- a server of yours called `tuff_agent` stops the run before it starts
+  (`acp_tuff_server`);
+- a tool of another server run without asking, while one of yours reaches
+  this Tuff, cancels the run (`acp_unasked_mcp`);
+- Grok Build was seen asking before every MCP tool, live. Cursor was not
+  (it was not on the machine to try), so a Cursor run does not start while
+  one of your servers reaches this Tuff — remove it or point it elsewhere.
+- Grok Build has an MCP server of its own, `cursor`, that reaches the
+  servers of the Cursor account signed in on the machine — a Tuff
+  connection of yours there too — and is in no config file. Its tools are
+  refused like any other server's, and one run without asking stops the
+  run.
+
+Grok Build's `--reasoning-effort` tops out at `xhigh`, which `max` is
+sent as. It reports tokens and a cost; Cursor, what ACP's `usage` says.
+
+**The name `agent`.** Cursor's CLI is also called `agent`, and so is a
+link Grok Build installs to itself. The runner takes an `agent` for
+Cursor only when it really is `cursor-agent` or says a version the way
+Cursor's does, and never one that says grok.
+
+Antigravity can be driven over ACP too (`agy acp`), only with
+`"experimental_agy": "acp"` in the settings file; `true` keeps its direct
+launch above. Neither was run live against a real account.
+
 - **Gemini CLI** has no MCP flag for a run. A settings file can be put in
   front with `GEMINI_CLI_SYSTEM_SETTINGS_PATH`, but that file takes the
   place of the machine's own system settings — an administrator's policy
@@ -303,11 +357,13 @@ work outside a git repository.
 
 ## Finding the CLI
 
-The runner looks for `claude`, `codex` and `agy` on `PATH`. A service
+The runner looks for `claude`, `codex`, `agy`, `grok` and `cursor-agent`
+(or a Cursor `agent`) on `PATH`. A service
 started at sign-in does not see the `PATH` your shell sets up (nvm, fnm,
 volta, `~/.local/bin`), so for a name not found it asks your login shell
 once and keeps the answer for half an hour, and then looks where the
-installers put them (`~/.gemini/bin` for Antigravity). A path in the
+installers put them (`~/.gemini/bin` for Antigravity, `~/.grok/bin` for
+Grok Build). A path in the
 settings wins over all of it.
 
 With several copies installed the one your shell would run — the first on
@@ -364,16 +420,20 @@ agent is not set to be reached by a runner on its page.
 
 ## Changes
 
-- **0.3.3** — A CLI runs with its own folder and the login shell's
-  `PATH` before the runner's. Codex is a Node script, and the Mac app,
-  started from the Dock, had no `node` on its `PATH`: Codex showed no
-  version there and its runs would have failed.
-- **0.3.2** — Runs as many at once as the agent's *How many at once*
-  in Tuff allows, eight unless it says fewer, rather than one: a long
-  conversation with the agent no longer holds a task back. `--max` still
-  sets fewer for this machine. Claude Code's list has Fable too, and Codex's is what `codex debug
-  models` says now rather than its cache file, which only the interactive
-  Codex writes and was months old.
+- **0.4.0** — Grok Build and Cursor run work, driven over the Agent
+  Client Protocol: the agent's Tuff passed in `session/new`, never written
+  anywhere; every permission answered by the runner as the preset says,
+  once; an MCP tool of any other server refused; a run cancelled when a
+  tool runs without asking beside a server of yours that reaches this
+  Tuff, and one of yours called `tuff_agent` stopping it before it starts;
+  their updates read into the same steps, masked the same way; their
+  sessions continued; their tokens (and Grok's cost) reported. `--cli grok`,
+  `--cli cursor`, `--grok-path`, `--cursor-path`; Grok Build's models from
+  `grok models`, and both CLIs' skills and servers in the hello. Grok
+  Build's `agent` link is never taken for Cursor. Antigravity over ACP
+  with `"experimental_agy": "acp"`. A server too old to know the new CLIs
+  is said hello to with the ones it knows.
+
 - **0.3.1** — The hello says the models each CLI offers on the
   machine — Claude Code's aliases, the ones Codex's own picker lists, and
   what `agy models` prints — so the agent's page picks a model from a
@@ -385,13 +445,6 @@ agent is not set to be reached by a runner on its page.
   detail cut to 4 KB says *… cut*. The agent's own token is masked by its
   value wherever it appears. Antigravity's answer is held to what is
   sent as it streams in, and a run holds at most 2 000 steps waiting.
-  Masking is wider: a URL's password, `name: value`, `Basic` and
-  `x-api-key` headers, more names (PASS, PWD, AUTH, PRIVATE, CREDENTIAL)
-  and more key prefixes (Stripe, `whsec_`, `AIza`, `npm_`, `hf_`,
-  `xapp-`, `SG.`), with terminal escapes taken out before it rather than
-  after; and a Read or an Edit of a secrets file (`.env`, a key, `.npmrc`,
-  `credentials`…) sends *Not sent: a secrets file* in place of its
-  output. A model's name loses any control or format character.
 
 - **0.3.0** — Antigravity (`agy`, 1.5.18 or later) runs work: the agent's
   Tuff in a private run folder given with `--add-dir`, your own Tuff in

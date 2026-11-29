@@ -7,7 +7,7 @@
 import { hostname } from 'node:os'
 import { AuthError, client } from './api.js'
 import { capabilities } from './capabilities.js'
-import { forHello, NAMES, pathFor, probe, shellCache } from './cli.js'
+import { forHello, NAMES, probe, shellCache } from './cli.js'
 import { isUuid } from './fields.js'
 import { modelLists } from './models.js'
 import { chooseCli, startRun, sweepStale } from './run.js'
@@ -39,8 +39,18 @@ export const TIMINGS = {
   byeTimeout: 3000,
 }
 
-export const PRODUCT = { claude: 'Claude Code', codex: 'Codex', agy: 'Antigravity' }
-const UPDATE = { claude: 'claude update', codex: 'npm install -g @openai/codex@latest', agy: 'agy update' }
+export const PRODUCT = { claude: 'Claude Code', codex: 'Codex', agy: 'Antigravity', grok: 'Grok Build', cursor: 'Cursor' }
+const UPDATE = {
+  claude: 'claude update',
+  codex: 'npm install -g @openai/codex@latest',
+  agy: 'agy update',
+  grok: 'grok update',
+  cursor: 'agent update',
+}
+
+/* The CLIs a server older than runner 0.4.0 knows: one that refuses a
+   hello naming another is said hello to with these alone. */
+const OLDER_CLIS = ['claude', 'codex', 'agy']
 
 export const machineName = () => hostname().split('.')[0] || 'this machine'
 
@@ -92,11 +102,15 @@ export function createRunner(settings, deps = {}) {
      only when the server sends none. */
   const usable = () => NAMES.some((n) => ready(found[n]))
   const lists = capabilities({ dir: settings.dir, server: settings.server, env, home, everyMs: timings.capabilitiesEvery })
-  const models = modelLists({ env, home, agy: settings.experimental_agy === true, everyMs: timings.modelsEvery })
+  const models = modelLists({ env, home, agy: Boolean(settings.experimental_agy), everyMs: timings.modelsEvery })
 
   function describe(c, name) {
     if (!c) {
       log(`${PRODUCT[name]} is not on this machine. Install it, or set ${name}_path in ${settings.file}.`)
+      return
+    }
+    if (c.notCursor) {
+      log(`${c.path}, the path in the settings, is not Cursor's CLI.`)
       return
     }
     if (c.missing) {
@@ -135,6 +149,7 @@ export function createRunner(settings, deps = {}) {
   }
 
   let helloFailing = false
+  let older = false
   let onAir = false
   /* The hellos on their way, so the goodbye is sent after them: a hello
      landing after it would put the agent back on air. */
@@ -147,17 +162,34 @@ export function createRunner(settings, deps = {}) {
     if (!models.read) await models.settled(timings.modelsWait)
     if (closing) return
     const offers = models.get(found)
-    const asking = call('/api/runner/hello', { machine, version, clis: forHello(found, offers), running: [...runs.keys()], ...(has ?? {}) })
+    /* A server that does not know Grok Build or Cursor yet refuses the
+       whole hello: it is said again with the CLIs it knows, and from then on. */
+    const known = (list) => (older ? list.filter((c) => OLDER_CLIS.includes(c.name)) : list)
+    const knownLists = (v) =>
+      older && v
+        ? Object.fromEntries(
+            Object.entries(v).map(([k, x]) => [k, Object.fromEntries(Object.entries(x).filter(([c]) => OLDER_CLIS.includes(c)))]),
+          )
+        : v
+    const body = () => ({ machine, version, clis: known(forHello(found, offers)), running: [...runs.keys()], ...(knownLists(has) ?? {}) })
+    let asking = call('/api/runner/hello', body())
     helloing.add(asking)
     asking.catch(() => {}).finally(() => helloing.delete(asking))
     try {
-      const res = await asking
+      let res = await asking
+      if (res.status === 400 && !older) {
+        older = true
+        asking = call('/api/runner/hello', body())
+        helloing.add(asking)
+        asking.catch(() => {}).finally(() => helloing.delete(asking))
+        res = await asking
+      }
       if (res.status >= 400) throw new Error(`Tuff answered ${res.status}`)
       if (helloFailing) log('Back on air.')
       helloFailing = false
       if (!onAir) {
         onAir = true
-        log(usable() ? 'On air. Waiting for work.' : 'On air, but not taking work until Claude Code, Codex or Antigravity is ready.')
+        log(usable() ? 'On air. Waiting for work.' : 'On air, but not taking work until Claude Code, Codex, Grok Build or Cursor is ready.')
       }
       for (const id of Array.isArray(res.body?.stop) ? res.body.stop : []) {
         const r = runs.get(id)
@@ -217,7 +249,9 @@ export function createRunner(settings, deps = {}) {
         const cli = taken()
         res = await call(
           '/api/runner/claim',
-          { machine, cli: settings.cli, cli_version: cli?.version ?? null },
+          older && !OLDER_CLIS.includes(settings.cli)
+            ? { machine, cli_version: cli?.version ?? null }
+            : { machine, cli: settings.cli, cli_version: cli?.version ?? null },
           { signal: c.signal, timeoutMs: timings.claimTimeout },
         )
       } catch (e) {
@@ -261,9 +295,6 @@ export function createRunner(settings, deps = {}) {
       }
       if (runs.has(run.id)) continue
       const pick = chooseCli(run, settings, found)
-      /* The CLI's own folder and the login shell's PATH on the PATH it runs with (`pathFor`). */
-      const shellPath = pick.cli && typeof shell === 'function' ? ((await Promise.resolve(shell(env)).catch(() => null))?.path ?? '') : ''
-      const runEnv = pick.cli ? { ...env, PATH: pathFor(pick.cli.path ?? pick.cli, env, shellPath) } : env
       const r = startRun({
         run,
         settings,
@@ -274,7 +305,7 @@ export function createRunner(settings, deps = {}) {
         call,
         log,
         timings,
-        env: runEnv,
+        env,
         onAuth: fatal,
       })
       runs.set(run.id, r)

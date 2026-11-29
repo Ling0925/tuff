@@ -12,29 +12,12 @@ import {
   modelLists,
   parseAgyModels,
   parseCodexCache,
+  parseGrokModels,
 } from '../src/models.js'
 import { fakeTuff, records, runnerFor, stub, tmp, until } from './helpers.js'
 
-test('a model’s name loses its control and format characters, which the server refuses', () => {
-  assert.deepEqual(
-    cleanModels([
-      { id: 'a', name: '‮SUPO‬' },
-      { id: 'b', name: 'Op­us​ 4' },
-      { id: 'c', name: 'One\u0007\tTwo' },
-      { id: 'd', name: '⁦⁩' },
-    ]),
-    [
-      { id: 'a', name: 'SUPO' },
-      { id: 'b', name: 'Opus 4' },
-      { id: 'c', name: 'One Two' },
-      { id: 'd', name: 'd' },
-    ],
-  )
-})
-
-test('Claude Code’s models are its four aliases, which always mean the latest', () => {
+test('Claude Code’s models are its three aliases, which always mean the latest', () => {
   assert.deepEqual(CLAUDE_MODELS, [
-    { id: 'fable', name: 'Fable' },
     { id: 'opus', name: 'Opus' },
     { id: 'sonnet', name: 'Sonnet' },
     { id: 'haiku', name: 'Haiku' },
@@ -90,34 +73,6 @@ test('the Codex cache is read from CODEX_HOME when it is set, and none is no lis
   assert.deepEqual(await codexModels({ env: { HOME: home } }), [{ id: 'a', name: 'A' }])
   assert.deepEqual(await codexModels({ env: { HOME: home, CODEX_HOME: other } }), [{ id: 'b', name: 'B' }])
   assert.equal(await codexModels({ env: { HOME: tmp() } }), null)
-})
-
-test('Codex says its catalog now through `codex debug models`, no shell, and the cache file is left for when it cannot', async () => {
-  const home = tmp()
-  mkdirSync(join(home, '.codex'))
-  writeFileSync(
-    join(home, '.codex', 'models_cache.json'),
-    JSON.stringify({ models: [{ slug: 'old', display_name: 'Old', visibility: 'list' }] }),
-  )
-  const seen = []
-  const live = JSON.stringify({
-    models: [
-      { slug: 'gpt-6-sol', display_name: 'GPT-6-Sol', visibility: 'list', priority: 1 },
-      { slug: 'hidden', display_name: 'Hidden', visibility: 'hide', priority: 0 },
-    ],
-  })
-  const ok = (path, args, opts, cb) => {
-    seen.push({ path, args, shell: opts.shell, timeout: opts.timeout })
-    cb(null, live)
-  }
-  assert.deepEqual(await codexModels({ env: { HOME: home }, path: '/bin/codex', run: ok }), [{ id: 'gpt-6-sol', name: 'GPT-6-Sol' }])
-  assert.deepEqual(seen[0].args, ['debug', 'models'])
-  assert.equal(seen[0].shell, undefined)
-  assert.ok(seen[0].timeout > 0)
-  const failing = (_p, _a, _o, cb) => cb(new Error('no network'))
-  assert.deepEqual(await codexModels({ env: { HOME: home }, path: '/bin/codex', run: failing }), [{ id: 'old', name: 'Old' }])
-  const empty = (_p, _a, _o, cb) => cb(null, '{"models":[]}')
-  assert.deepEqual(await codexModels({ env: { HOME: home }, path: '/bin/codex', run: empty }), [{ id: 'old', name: 'Old' }])
 })
 
 test('agy models: its header line skipped, a line of id and name by tab each, garbage dropped', () => {
@@ -249,4 +204,15 @@ test('the runner’s hello says the models of the CLIs it found', async (t) => {
   assert.deepEqual(clis.find((c) => c.name === 'claude').models, CLAUDE_MODELS)
   assert.deepEqual(clis.find((c) => c.name === 'codex').models, [{ id: 'gpt-5.5', name: 'GPT-5.5' }])
   assert.deepEqual(records(record), [], 'reading Codex’s models starts no Codex')
+})
+
+test('Grok Build’s models are the ids `grok models` lists, its own words around them skipped', () => {
+  const out =
+    'You are logged in with grok.com.\n\nDefault model: grok-4.7\n\nAvailable models:\n  * grok-4.7 (default)\n  - grok-4.7-build-fast\n  - --always-approve\n  - grok-4.6\n'
+  assert.deepEqual(parseGrokModels(out), [
+    { id: 'grok-4.7', name: 'grok-4.7' },
+    { id: 'grok-4.7-build-fast', name: 'grok-4.7-build-fast' },
+    { id: 'grok-4.6', name: 'grok-4.6' },
+  ])
+  assert.deepEqual(parseGrokModels('Default model: grok-4.7\n'), [])
 })

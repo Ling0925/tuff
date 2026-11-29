@@ -36,6 +36,8 @@ export const FLAGS = {
   'claude-path': { type: 'string' },
   'codex-path': { type: 'string' },
   'agy-path': { type: 'string' },
+  'grok-path': { type: 'string' },
+  'cursor-path': { type: 'string' },
   config: { type: 'string' },
   help: { type: 'boolean', short: 'h' },
   version: { type: 'boolean', short: 'v' },
@@ -88,10 +90,7 @@ export function load({ values = {}, env = process.env, home = env.HOME || homedi
     token: values.token ?? env.TUFF_TOKEN ?? f.token ?? null,
     cli: values.cli ?? f.cli ?? 'claude',
     dir: values.dir ?? f.dir ?? cwd,
-    /* As many at once as Tuff lets this agent take — its "How many at
-       once", which the server holds its claims to — unless this machine
-       says fewer. One at a time made a long conversation hold a task back. */
-    max: values.max ?? f.max ?? MAX_RUNS,
+    max: values.max ?? f.max ?? 1,
     preset: values.preset ?? f.preset ?? 'careful',
     send_output: f.send_output === true,
     /* Under trusted a run loads no MCP server of the person's but the
@@ -101,10 +100,13 @@ export function load({ values = {}, env = process.env, home = env.HOME || homedi
     claude_path: values['claude-path'] ?? f.claude_path ?? null,
     codex_path: values['codex-path'] ?? f.codex_path ?? null,
     agy_path: values['agy-path'] ?? f.agy_path ?? null,
+    grok_path: values['grok-path'] ?? f.grok_path ?? null,
+    cursor_path: values['cursor-path'] ?? f.cursor_path ?? null,
     /* Antigravity's isolation is not finished (H1 and
        H2): the runner starts it only for somebody who has said so in the
-       settings file, to test it, never because the server asked. */
-    experimental_agy: f.experimental_agy === true,
+       settings file, to test it, never because the server asked — `true`
+       for its direct launch, `"acp"` for it over ACP (`acp.js`). */
+    experimental_agy: f.experimental_agy === true || f.experimental_agy === 'acp' ? f.experimental_agy : false,
   }
 
   let url
@@ -125,7 +127,8 @@ export function load({ values = {}, env = process.env, home = env.HOME || homedi
   }
   s.token = s.token.trim()
 
-  if (!['claude', 'codex', 'agy'].includes(s.cli)) throw new SettingsError(`--cli is claude, codex or agy, not ${s.cli}.`)
+  if (!['claude', 'codex', 'agy', 'grok', 'cursor'].includes(s.cli))
+    throw new SettingsError(`--cli is claude, codex, agy, grok or cursor, not ${s.cli}.`)
   if (s.preset !== 'careful' && s.preset !== 'trusted') throw new SettingsError(`The preset is careful or trusted, not ${s.preset}.`)
 
   const max = Number(s.max)
@@ -139,7 +142,7 @@ export function load({ values = {}, env = process.env, home = env.HOME || homedi
   } catch {}
   if (!isDir) throw new SettingsError(`The folder ${s.dir} does not exist.`)
 
-  for (const k of ['claude_path', 'codex_path', 'agy_path']) {
+  for (const k of ['claude_path', 'codex_path', 'agy_path', 'grok_path', 'cursor_path']) {
     if (s[k] === null) continue
     if (typeof s[k] !== 'string' || !isAbsolute(expand(s[k], home))) throw new SettingsError(`${k} must be an absolute path.`)
     s[k] = expand(s[k], home)

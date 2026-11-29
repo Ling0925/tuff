@@ -1,5 +1,4 @@
 import type { ComponentType, ReactNode } from 'react'
-import type { RunnerPresence } from '@tracker/shared-schema'
 import type { Route } from './data/route.js'
 
 /*
@@ -132,18 +131,8 @@ export type WebEdition = {
     BackToApp: ComponentType<{ handoff: string; code: string | null }>
     /** Run on this Mac, beside a runner agent's token. */
     RunHere: ComponentType<{ agentId: string; name: string; token: string }>
-    /**
-     * Running on this Mac, and the press that stops it. Given the server's
-     * line (`status`) and what it is about (`runner`), it draws the line
-     * too — above the card only when the two disagree, alone when the
-     * agent is not on this Mac.
-     */
-    RunningHere: ComponentType<{
-      agentId: string
-      onStopped?: () => void
-      runner?: RunnerPresence | null | undefined
-      status?: ReactNode
-    }>
+    /** Running on this Mac, and the press that stops it. */
+    RunningHere: ComponentType<{ agentId: string; onStopped?: () => void }>
     /** A runner agent's folders on this Mac, under Runtime. Kept by the app, never sent to the server. */
     Folders: ComponentType<{ agentId: string }>
     /** Account → Notifications in the app, in place of the browser's push. */

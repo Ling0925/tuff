@@ -9,8 +9,10 @@
  * the ones it shows in its own picker are `visibility: 'list'`, in
  * `priority` order. Antigravity prints its own with `agy models`, which
  * asks the network, so it is started without a shell, given eight seconds
- * and a capped output, and a failure of any kind is no list. Gemini CLI is
- * left out: this runner does not start it.
+ * and a capped output, and a failure of any kind is no list. Grok Build
+ * prints its own with `grok models` the same way. Cursor's are not read:
+ * its CLI was not on a machine to try. Gemini CLI is left out: this runner
+ * does not start it.
  *
  * Read in the background, at most every ten minutes, so a slow network
  * never holds a hello up.
@@ -31,7 +33,6 @@ const AGY_OUTPUT_MAX = 256 << 10
 const MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$/
 
 export const CLAUDE_MODELS = [
-  { id: 'fable', name: 'Fable' },
   { id: 'opus', name: 'Opus' },
   { id: 'sonnet', name: 'Sonnet' },
   { id: 'haiku', name: 'Haiku' },
@@ -46,9 +47,7 @@ export function cleanModels(list) {
     if (out.length >= MAX_MODELS) break
     const id = typeof m?.id === 'string' ? m.id.trim() : ''
     if (!MODEL_ID.test(id) || seen.has(id)) continue
-    /* No control or format character — the server refuses a hello with one in a name. */
-    const bare = typeof m.name === 'string' ? m.name.replace(/[\p{Cc}\p{Cf}]/gu, (c) => (/\s/.test(c) ? ' ' : '')) : m.name
-    const name = flat(bare, MODEL_NAME_MAX) ?? flat(id, MODEL_NAME_MAX)
+    const name = flat(m.name, MODEL_NAME_MAX) ?? flat(id, MODEL_NAME_MAX)
     if (!name) continue
     seen.add(id)
     out.push({ id, name })
@@ -90,33 +89,24 @@ export function parseAgyModels(out) {
   return cleanModels(found)
 }
 
-/**
- * Codex's catalog as it says it now: `codex debug models`, started without
- * a shell, which refreshes the catalog from OpenAI as Codex's own picker
- * does. Its `models_cache.json` is only written by the interactive Codex,
- * so on a machine that runs `codex exec` alone it was months old — GPT-5.5
- * at the top in November. The file is what is left when the command is not
- * there, fails, or takes too long.
- */
-export async function codexModels({
-  env = process.env,
-  home = env.HOME || homedir(),
-  path = null,
-  timeoutMs = AGY_TIMEOUT_MS,
-  run = execFile,
-} = {}) {
-  if (path) {
-    const live = await new Promise((resolve) => {
-      try {
-        run(path, ['debug', 'models'], { timeout: timeoutMs, maxBuffer: 4 << 20, env, windowsHide: true }, (err, stdout) => {
-          resolve(err ? null : parseCodexCache(String(stdout ?? '')))
-        })
-      } catch {
-        resolve(null)
-      }
-    })
-    if (live?.length) return live
+/** What `grok models` printed: its ids under *Available models*, one a line, `* ` or `- ` before each. */
+export function parseGrokModels(out) {
+  if (typeof out !== 'string') return null
+  const found = []
+  let listing = false
+  for (const line of out.split(/\r?\n/)) {
+    if (/^\s*available models:?\s*$/i.test(line)) {
+      listing = true
+      continue
+    }
+    if (!listing) continue
+    const m = line.match(/^\s*[*-]\s+([A-Za-z0-9][A-Za-z0-9._:/-]*)/)
+    if (m) found.push({ id: m[1], name: m[1] })
   }
+  return cleanModels(found)
+}
+
+export async function codexModels({ env = process.env, home = env.HOME || homedir() } = {}) {
   const base = env.CODEX_HOME || join(home, '.codex')
   let text
   try {
@@ -129,11 +119,22 @@ export async function codexModels({
 }
 
 /** `agy models`, started without a shell; a timeout, an error or too much output is no list. */
-export function agyModels(path, { env = process.env, timeoutMs = AGY_TIMEOUT_MS, run = execFile } = {}) {
+export function agyModels(path, opts = {}) {
+  return listed(path, parseAgyModels, opts)
+}
+
+/** `grok models`, the same way. */
+export function grokModels(path, opts = {}) {
+  return listed(path, parseGrokModels, opts)
+}
+
+/* Started with the runner's environment less its token, which listing models has no use for. */
+function listed(path, parse, { env = process.env, timeoutMs = AGY_TIMEOUT_MS, run = execFile } = {}) {
+  const { TUFF_TOKEN, TUFF_AGENT_TOKEN, ...rest } = env
   return new Promise((resolve) => {
     try {
-      run(path, ['models'], { timeout: timeoutMs, maxBuffer: AGY_OUTPUT_MAX, env, windowsHide: true }, (err, stdout) => {
-        resolve(err ? null : parseAgyModels(String(stdout ?? '')))
+      run(path, ['models'], { timeout: timeoutMs, maxBuffer: AGY_OUTPUT_MAX, env: rest, windowsHide: true }, (err, stdout) => {
+        resolve(err ? null : parse(String(stdout ?? '')))
       })
     } catch {
       resolve(null)
@@ -143,12 +144,12 @@ export function agyModels(path, { env = process.env, timeoutMs = AGY_TIMEOUT_MS,
 
 const READERS = {
   claude: () => CLAUDE_MODELS,
-  codex: ({ found, env, home, timeoutMs }) =>
-    codexModels({ env, home, timeoutMs, path: found.codex?.path && !found.codex.missing ? found.codex.path : null }),
+  codex: ({ env, home }) => codexModels({ env, home }),
   /* Only for somebody who said `experimental_agy`, the only runner that
      starts it: nobody else's machine is asked to reach the network for it. */
   agy: ({ found, env, agy, timeoutMs }) =>
     agy && found.agy?.path && !found.agy.missing ? agyModels(found.agy.path, { env, timeoutMs }) : null,
+  grok: ({ found, env, timeoutMs }) => (found.grok?.path && !found.grok.missing ? grokModels(found.grok.path, { env, timeoutMs }) : null),
 }
 
 /**

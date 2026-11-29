@@ -46,11 +46,8 @@ function useThemeName(): string {
 }
 
 /*
- * The tab's icon: the open project's mark inside a project, and anywhere
- * else what the brand says — a branded workspace's mark, or Tuff's — which
- * `data/brand.ts` wears (`docs/specs/window-title.md`, "The icon";
- * `white-label.md`). The workspace's own mark on every tab would be the
- * Company plan's, given to all. Beside the title, and
+ * The tab's icon: the open project's mark, or the workspace's anywhere
+ * else — `docs/specs/window-title.md`, "The icon". Beside the title, and
  * for the same reason: one place that knows where the window is. Asked
  * again only when what the mark looks like changes, or the theme its
  * colours come from.
@@ -62,12 +59,12 @@ export function TabMark({ project, workspace }: { project: Marked | null; worksp
   const picture = (url: string | null | undefined) => (url ? pictureKey(url) : null)
   const look = project
     ? ['project', project.id, picture(project.icon_url), project.mark_icon, project.mark_tint]
-    : ['workspace', workspace.id]
+    : ['workspace', workspace.id, workspace.name.trim()[0], picture(workspace.icon_url), workspace.mark_icon, workspace.mark_tint]
   const key = JSON.stringify([...look, theme])
   // biome-ignore lint/correctness/useExhaustiveDependencies: the key is what the mark looks like; the rows behind it are new objects on every load
   useEffect(() => {
     const now = latest.current
-    wearPlaceMark(now.project ? { project: now.project } : null)
+    wearPlaceMark(now.project ? { project: now.project } : { workspace: now.workspace })
   }, [key])
   useEffect(() => () => wearPlaceMark(null), [])
   return null

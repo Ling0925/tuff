@@ -29,6 +29,16 @@ export const RUNS = say({
   reachChanged: ['It’s no longer reached by a runner', 'Il n’est plus joint par un runner'],
   disconnected: ['It was disconnected', 'Il a été déconnecté'],
   tooOld: ['Its CLI is too old to run', 'Sa CLI est trop ancienne pour s’exécuter'],
+  /* The person's own Tuff is in its CLI's MCP settings, and the run could not keep it out. */
+  yourTuffServer: [
+    'Its CLI has another Tuff connection the run couldn’t keep out',
+    'Sa CLI a une autre connexion Tuff que l’exécution ne pouvait pas écarter',
+  ],
+  unaskedTool: [
+    'Its CLI used a tool without asking, so the run was stopped',
+    'Sa CLI a utilisé un outil sans demander, l’exécution a donc été arrêtée',
+  ],
+  notSignedIn: ['Its CLI isn’t signed in on that computer', 'Sa CLI n’est pas connectée sur cet ordinateur'],
   /* The CLI its manager chose is not on the machine that took the run. */
   cliMissing: [
     (cli: string, machine: string | null) => (machine ? `${cli} isn’t installed on ${machine}` : `${cli} isn’t installed`),

@@ -9,12 +9,20 @@ import { lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, w
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
+import { ACP_CLIS, acpArgv, acpEnv, acpIsolation, driveAcp, isAcp } from './acp.js'
 import { agentOf, argv, flat, label, MCP_NAME, mcpUrl, prompt, RUNS_CLIS, sessionId, TOKEN_ENV } from './fields.js'
 import { agyIsolation, agySettings, isolation } from './mcp.js'
 import { checkDirs } from './settings.js'
 import { reader, TOO_OLD } from './stream.js'
 
-export const PRODUCT = { claude: 'Claude Code', codex: 'Codex', agy: 'Antigravity', gemini: 'Gemini CLI' }
+export const PRODUCT = {
+  claude: 'Claude Code',
+  codex: 'Codex',
+  agy: 'Antigravity',
+  gemini: 'Gemini CLI',
+  grok: 'Grok Build',
+  cursor: 'Cursor',
+}
 
 export const minutes = (ms) => (ms < 60000 ? `${Math.max(1, Math.round(ms / 1000))} s` : `${Math.round(ms / 60000)} min`)
 
@@ -42,6 +50,8 @@ export function childEnv(env, cli, token) {
   const { TUFF_TOKEN, [TOKEN_ENV]: inherited, ...rest } = env
   if (cli === 'codex') return { ...rest, [TOKEN_ENV]: token }
   if (cli === 'agy') return rest
+  /* Over ACP the agent's token goes down the pipe in `session/new`. */
+  if (ACP_CLIS.includes(cli)) return acpEnv(cli, rest)
   return { ...rest, ENABLE_CLAUDEAI_MCP_SERVERS: 'false' }
 }
 
@@ -168,6 +178,14 @@ const AGY_REFUSED = {
   unreadable: (r) => `${r.file} names this Tuff and cannot be read. Fix it, or remove that server.`,
   unread: () => 'Antigravity’s MCP config could not be read, so a server of yours that reaches this Tuff could not be turned off.',
 }
+/* Why a run over ACP does not start (`acpIsolation`). */
+export const ACP_TUFF_SERVER = 'acp_tuff_server'
+const ACP_REFUSED = {
+  clash: () => `You have an MCP server called ${MCP_NAME}, the name the agent's own Tuff takes for a run. Rename it.`,
+  unasked: (product, r) =>
+    `${product} was not seen asking before it runs an MCP tool, and your MCP server ${r.names.length ? r.names.join(', ') : 'in a config that cannot be read'} reaches this Tuff as you. Remove it, or point it elsewhere.`,
+  unread: () => 'The MCP configs on this machine could not be read, so a server of yours that reaches this Tuff could not be ruled out.',
+}
 const AGY_SAID = {
   ...AGY_REFUSED,
   unreadable: () => 'An Antigravity MCP config on this machine names this Tuff and cannot be read. Fix it, or remove that server.',
@@ -183,7 +201,7 @@ export function chooseCli(run, settings, found = {}) {
   const name = agent?.cli ?? settings.cli
   if (!RUNS_CLIS.includes(name))
     return { name, agent, cli: null, why: 'cli_missing', said: `${PRODUCT[name] ?? name} is not supported by this runner` }
-  if (name === 'agy' && settings.experimental_agy !== true)
+  if (name === 'agy' && !settings.experimental_agy)
     return { name, agent, cli: null, why: 'cli_missing', said: 'Antigravity support is not finished yet' }
   const c = found[name]
   if (!c || c.missing) return { name, agent, cli: null, why: 'cli_missing', said: `${PRODUCT[name]} is not on this machine` }
@@ -223,6 +241,11 @@ export function startRun({
   /* The run's CLI, which the agent's settings may choose; everything else
      — the preset, the folder, what is sent — is the machine's. */
   const settings = { ...base, cli: cliName ?? base.cli }
+  /* Grok Build, Cursor, and Antigravity when the file says `"acp"`: driven over ACP (`acp.js`). */
+  const acp = isAcp(settings.cli, settings)
+  let iso = { ours: [], unknown: false }
+  let acpMore = []
+  let drive = null
   /* Full steps are the machine's — the settings file's `send_output`, or
      the Mac app's switch, which it sets on these same settings while the
      runner goes (`runner-entry.js`) — read at each step, so turning them
@@ -258,6 +281,7 @@ export function startRun({
        under trusted, unless the settings file says `"isolate_mcp": false`,
        every server of theirs, since nothing asks before a tool is used. */
     const all = settings.preset === 'trusted' && settings.isolate_mcp !== false
+    if (acp) return prepareAcp(dirs.ok)
     if (settings.cli === 'agy') return prepareAgy(dirs.ok, all)
     let cut = { cut: [], clash: false, policy: undefined }
     try {
@@ -321,6 +345,25 @@ export function startRun({
     })
   }
 
+  /* Over ACP: the person's servers that reach this Tuff, read now, so a
+     tool of theirs run without asking stops the run; where the program
+     was not seen asking, or one is called `tuff_agent`, it does not start. */
+  function prepareAcp(more) {
+    try {
+      iso = acpIsolation({ cli: settings.cli, dir: settings.dir, more, server: settings.server, home: env.HOME || homedir(), env })
+    } catch {
+      iso = { ours: [], unknown: true, refuse: [{ why: 'unread' }] }
+    }
+    if (iso.refuse.length) {
+      const said = ACP_REFUSED[iso.refuse[0].why](PRODUCT[settings.cli], iso.refuse[0])
+      missing = { why: ACP_TUFF_SERVER, said }
+      return null
+    }
+    if (iso.ours.length) log(`  Refused for this run: any tool of ${iso.ours.join(', ')} — it reaches Tuff as you`)
+    acpMore = more
+    return acpArgv(settings.cli, { model: agent?.model, effort: agent?.thinking, dirs: more })
+  }
+
   if (missing) log(`  ${missing.said}`)
 
   let child
@@ -329,7 +372,7 @@ export function startRun({
       child = spawn(cli.path, args, {
         cwd: settings.dir,
         env: childEnv(env, settings.cli, settings.token),
-        stdio: ['ignore', 'pipe', 'pipe'],
+        stdio: [acp ? 'pipe' : 'ignore', 'pipe', 'pipe'],
         detached: process.platform !== 'win32',
         shell: false,
       })
@@ -354,6 +397,15 @@ export function startRun({
     if (exited || stopped || closed) return
     if (why === 'closed') closed = true
     else stopped = true
+    if (drive) {
+      /* Over ACP the turn is cancelled first, so the program can put its session away; the process is ended after a moment either way. */
+      drive.cancel()
+      killTimer = setTimeout(() => {
+        signal('SIGTERM')
+        killTimer = setTimeout(() => signal('SIGKILL'), timings.killAfter)
+      }, timings.acpGrace ?? 1000)
+      return
+    }
     signal('SIGTERM')
     killTimer = setTimeout(() => signal('SIGKILL'), timings.killAfter)
   }
@@ -395,9 +447,48 @@ export function startRun({
 
   const done = (async () => {
     let code = null
+    let endTimer = null
+    if (!spawnError && !missing && acp) {
+      child.stdin.on('error', () => {})
+      drive = driveAcp({
+        child,
+        cli: settings.cli,
+        read,
+        product: PRODUCT[settings.cli],
+        prompt: prompt(run, settings.server),
+        session: run.session_id,
+        server: settings.server,
+        token: settings.token,
+        cwd: settings.dir,
+        more: acpMore,
+        preset: settings.preset,
+        isolate: settings.isolate_mcp !== false,
+        ours: iso.ours,
+        theirs: iso.theirs ?? [],
+        unknown: iso.unknown,
+        model: agent?.model,
+        effort: agent?.thinking,
+        env,
+        log,
+        startMs: timings.acpStart ?? 120000,
+      })
+      /* The turn is over: the program is told by its input closing, then ended as a stop would end it. */
+      drive.done.then(() => {
+        if (exited) return
+        try {
+          child.stdin.end()
+        } catch {}
+        endTimer = setTimeout(() => {
+          signal('SIGTERM')
+          endTimer = setTimeout(() => signal('SIGKILL'), timings.killAfter)
+        }, timings.acpGrace ?? 1000)
+      })
+    }
     if (!spawnError && !missing) {
-      const out = createInterface({ input: child.stdout, crlfDelay: Number.POSITIVE_INFINITY })
-      out.on('line', (l) => read.line(l))
+      if (!acp) {
+        const out = createInterface({ input: child.stdout, crlfDelay: Number.POSITIVE_INFINITY })
+        out.on('line', (l) => read.line(l))
+      }
       child.stderr.setEncoding('utf8')
       child.stderr.on('data', (d) => {
         read.stderr(d)
@@ -412,6 +503,11 @@ export function startRun({
       })
     }
     exited = true
+    clearTimeout(endTimer)
+    if (drive) {
+      drive.close()
+      await drive.done
+    }
     /* The process is gone, and the file with the agent's token goes with
        it — done, failed or stopped alike. */
     mcp?.remove()
@@ -435,7 +531,12 @@ export function startRun({
       outcome = 'failed'
       errorCode = seen.errorCode
     } else {
-      const ok = settings.cli !== 'codex' ? seen.result && !seen.isError && code === 0 : code === 0 && !seen.failed
+      /* Over ACP the turn's answer says how it went; the process is ended after it, whatever its code. */
+      const ok = acp
+        ? seen.result && !seen.isError
+        : settings.cli !== 'codex'
+          ? seen.result && !seen.isError && code === 0
+          : code === 0 && !seen.failed
       if (!ok) {
         outcome = 'failed'
         errorCode = seen.isError || seen.failed ? 'cli_error' : 'cli_exit'

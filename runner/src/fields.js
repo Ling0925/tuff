@@ -25,10 +25,11 @@ export const handle = (v) => (typeof v === 'string' && HANDLE.test(v) ? v : null
  * and the ones this runner can start. Gemini CLI (`gemini`) is a name the
  * server knows that this runner does not start, since it takes no MCP
  * server for one run (README, "CLIs"), and a run sent to it ends as
- * `cli_missing`.
+ * `cli_missing`. Grok Build (`grok`) and Cursor (`cursor`) are driven over
+ * ACP (`acp.js`).
  */
-export const KNOWN_CLIS = ['claude', 'codex', 'agy', 'gemini']
-export const RUNS_CLIS = ['claude', 'codex', 'agy']
+export const KNOWN_CLIS = ['claude', 'codex', 'agy', 'gemini', 'grok', 'cursor']
+export const RUNS_CLIS = ['claude', 'codex', 'agy', 'grok', 'cursor']
 export const THINKING = ['low', 'medium', 'high', 'max']
 /* A model's id as the server keeps it. One that begins with a dash is
    refused here too: it is written `--model=<id>`, so it could not be read
@@ -43,7 +44,7 @@ export const thinking = (v) => (typeof v === 'string' && THINKING.includes(v) ? 
  * its own: a value that fails is dropped and the CLI's own default holds,
  * never passed on. `null` when the server sent none (an older one), and the
  * settings file decides, as before. Nothing here can name a flag, a path or
- * an environment variable: the CLI is one of four words, the model one
+ * an environment variable: the CLI is one of six words, the model one
  * argument of a fixed shape, the thinking one of four words mapped below.
  */
 export function agentOf(run) {
