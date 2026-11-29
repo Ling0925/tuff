@@ -21,6 +21,53 @@ export const sessionId = (v) => (isUuid(v) ? v.toLowerCase() : null)
 export const handle = (v) => (typeof v === 'string' && HANDLE.test(v) ? v : null)
 
 /**
+ * The CLIs the server may name for an agent,
+ * and the ones this runner can start. Antigravity (`agy`) and Gemini CLI
+ * (`gemini`) are names the server knows; this runner does not start them,
+ * since neither takes an MCP server for one run (README, "CLIs"), and a run
+ * sent to one ends as `cli_missing`.
+ */
+export const KNOWN_CLIS = ['claude', 'codex', 'agy', 'gemini']
+export const RUNS_CLIS = ['claude', 'codex']
+export const THINKING = ['low', 'medium', 'high', 'max']
+/* A model's id as the server keeps it. One that begins with a dash is
+   refused here too: it is written `--model=<id>`, so it could not be read
+   as a flag, but nothing the server sends should even look like one. */
+const MODEL = /^[A-Za-z0-9._:/-]{1,100}$/
+
+export const modelId = (v) => (typeof v === 'string' && MODEL.test(v) && !v.startsWith('-') ? v : null)
+export const thinking = (v) => (typeof v === 'string' && THINKING.includes(v) ? v : null)
+
+/**
+ * The agent's runtime settings from a claim's `run.agent`, each checked on
+ * its own: a value that fails is dropped and the CLI's own default holds,
+ * never passed on. `null` when the server sent none (an older one), and the
+ * settings file decides, as before. Nothing here can name a flag, a path or
+ * an environment variable: the CLI is one of four words, the model one
+ * argument of a fixed shape, the thinking one of four words mapped below.
+ */
+export function agentOf(run) {
+  const a = run?.agent
+  if (!a || typeof a !== 'object' || Array.isArray(a)) return null
+  return {
+    cli: typeof a.cli === 'string' && KNOWN_CLIS.includes(a.cli) ? a.cli : null,
+    model: modelId(a.model),
+    thinking: thinking(a.thinking),
+  }
+}
+
+/**
+ * Each CLI's word for how hard it thinks. Claude Code's `--effort` takes
+ * low, medium, high, xhigh and max (2.1.332's `--help`); Codex's
+ * `model_reasoning_effort` takes the same four among its own
+ * (`ReasoningEffort` in its source), on models that offer them.
+ */
+export const EFFORT = {
+  claude: { low: 'low', medium: 'medium', high: 'high', max: 'max' },
+  codex: { low: 'low', medium: 'medium', high: 'high', max: 'max' },
+}
+
+/**
  * One field people wrote, made safe to stand in a prompt — and on a
  * terminal — as data: control characters gone (an escape sequence in a
  * title would otherwise draw on the person's terminal), every run of
@@ -154,8 +201,18 @@ export function envPolicy(policy = {}) {
  * (`mcp.js`): Claude Code's tool prefixes, or Codex's server names. With
  * `strict`, Claude Code loads no server but the agent's own.
  */
-export function argv(cli, { prompt: text, session, preset, mcpConfig, server, cut = [], strict = false, policy }) {
+export function argv(
+  cli,
+  { prompt: text, session, preset, mcpConfig, server, cut = [], strict = false, policy, model, effort, dirs = [] },
+) {
   const resume = sessionId(session)
+  /* The agent's model and thinking, checked again here where they become
+     arguments; each `--flag=value`, one argument that cannot be split. */
+  const m = modelId(model)
+  const e = EFFORT[cli]?.[thinking(effort)] ?? null
+  /* More folders, from the Mac app: absolute paths the runner has checked
+     (`run.js`, `folders`). One beginning with anything but `/` is not one. */
+  const more = dirs.filter((d) => typeof d === 'string' && d.startsWith('/') && !/[\0\n\r]/.test(d)).map((d) => `--add-dir=${d}`)
   if (cli === 'claude') {
     /* `--mcp-config`, `--allowedTools` and `--disallowedTools` take
        several values, so each is written `--flag=value`, as one argument,
@@ -173,7 +230,12 @@ export function argv(cli, { prompt: text, session, preset, mcpConfig, server, cu
       '--output-format',
       'stream-json',
       '--verbose',
+      ...(m ? [`--model=${m}`] : []),
+      ...(e ? [`--effort=${e}`] : []),
       ...(mcpConfig ? [`--mcp-config=${mcpConfig}`] : []),
+      /* `--add-dir` takes several values, so a flag always follows it:
+         the permission flags below are never left out. */
+      ...more,
       ...(isolate ? ['--strict-mcp-config'] : []),
       ...(resume ? ['--resume', resume] : []),
       ...(preset === 'trusted'
@@ -207,7 +269,11 @@ export function argv(cli, { prompt: text, session, preset, mcpConfig, server, cu
        Their names were checked to be plain: Codex splits a `-c` key at its
        dots. */
     const off = cut.filter((n) => /^[A-Za-z0-9_-]+$/.test(n) && n !== MCP_NAME).flatMap((n) => ['-c', `mcp_servers.${n}.enabled=false`])
-    return ['exec', '--json', ...mode, ...mcp, ...off, ...(resume ? ['resume', resume] : []), text]
+    /* `--add-dir` and `--model` are `codex exec`'s own (its
+       `SharedCliOptions`), so before `resume`; the effort is a config
+       override, as its docs give it. */
+    const tuning = [...(m ? [`--model=${m}`] : []), ...(e ? ['-c', `model_reasoning_effort="${e}"`] : [])]
+    return ['exec', '--json', ...mode, ...tuning, ...more, ...mcp, ...off, ...(resume ? ['resume', resume] : []), text]
   }
   throw new Error(`unknown CLI ${cli}`)
 }

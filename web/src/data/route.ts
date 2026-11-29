@@ -148,18 +148,51 @@ const numberOf = new Map<string, number>()
 const slugOf = new Map<string, string>()
 const listeners = new Set<() => void>()
 
+/*
+ * The way a project's tasks were last looked at, on this device — list,
+ * board or calendar — so a task opened from elsewhere (a notification, a
+ * link, the Mac app's `tuff://open`) opens over the view the person was
+ * using rather than over the list. Its address says no view, and the list
+ * is what an address without one means. Kept as Docs keeps its kind:
+ * the bare tab is the default, a task opened
+ * into it takes the one last chosen.
+ */
+const MODES = new Set(['list', 'board', 'calendar'])
+const modeKey = (projectId: string) => `tasks-mode:${projectId}`
+type ProjectRoute = Extract<Route, { view: 'projects' }>
+function noteMode(r: Route): void {
+  if (r.view !== 'projects' || r.tool !== 'tasks' || !r.projectId || r.objectId) return
+  try {
+    localStorage.setItem(modeKey(r.projectId), (r as ProjectRoute).mode ?? 'list')
+  } catch {
+    /* Kept for this visit only. */
+  }
+}
+function overKeptMode(r: Route): Route {
+  if (r.view !== 'projects' || r.tool !== 'tasks' || !r.projectId || !r.objectId || (r as ProjectRoute).mode) return r
+  try {
+    const m = localStorage.getItem(modeKey(r.projectId))
+    if (m && m !== 'list' && MODES.has(m)) return { ...r, mode: m } as Route
+  } catch {
+    /* No storage: the list. */
+  }
+  return r
+}
+
 /**
  * Somewhere new, from outside the shell — what `go` does inside it, for the
  * one place that moves the screen without owning it: a task made in the
  * window opens itself, whichever button the window came from.
  */
-export function goTo(r: Route): void {
+export function goTo(to: Route): void {
+  const r = overKeptMode(to)
   const next = withBeside(format(r))
   if (next === location.pathname + location.search) return
   /* From a workspace's own domain, another workspace is usetuff.com's. */
   const away = leaveFor(next)
   if (away) return location.assign(away)
   history.pushState(null, '', next)
+  noteMode(parse(next))
   for (const said of listeners) said()
 }
 
@@ -458,10 +491,18 @@ export function useRoute(): {
   go: (r: Route) => void
   replace: (r: Route) => void
 } {
-  const [route, setRoute] = useState<Route>(() => parse(location.href))
+  const [route, setRoute] = useState<Route>(() => {
+    const r = parse(location.href)
+    noteMode(r)
+    return r
+  })
 
   useEffect(() => {
-    const again = () => setRoute(parse(location.href))
+    const again = () => {
+      const r = parse(location.href)
+      noteMode(r)
+      setRoute(r)
+    }
     window.addEventListener('popstate', again)
     /* And when a name the address used becomes readable. The address does
        not change; what it means does. */
@@ -485,22 +526,26 @@ export function useRoute(): {
    * The address is the single source of truth for where you are, so the
    * test is the address and not the object that was passed in.
    */
-  const go = useCallback((r: Route) => {
-    const next = withBeside(format(r))
+  const go = useCallback((to: Route) => {
+    const next = withBeside(format(overKeptMode(to)))
     if (next === location.pathname + location.search) return
     /* A path into another workspace from a workspace's own domain is a full
        navigation to the same path at usetuff.com. */
     const away = leaveFor(next)
     if (away) return location.assign(away)
     history.pushState(null, '', next)
-    setRoute(parse(next))
+    const r = parse(next)
+    noteMode(r)
+    setRoute(r)
   }, [])
 
   const replace = useCallback((r: Route) => {
     const next = withBeside(format(r))
     if (next === location.pathname + location.search) return
     history.replaceState(null, '', next)
-    setRoute(parse(next))
+    const now = parse(next)
+    noteMode(now)
+    setRoute(now)
   }, [])
 
   return { route, go, replace }

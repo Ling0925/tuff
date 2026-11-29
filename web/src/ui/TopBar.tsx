@@ -282,11 +282,15 @@ export function TopBar({
             onWarmSettings={() => warm(workspaceSettingsReads(me.can ?? []))}
             mayMake={(me.can ?? []).includes('workspace.create')}
           />
-          {/* The project's column folded into the sidebar and back, over
-              the edge where the column begins. */}
-          <span className="ml-auto flex shrink-0 pr-1">
-            <FoldToggle />
-          </span>
+          {/* The project's column folded into the sidebar and back. Its
+              press is on the open project's row in the sidebar; here only
+              while the sidebar is shut to its glyphs and that row has no
+              room for it. */}
+          {column === SHUT && (
+            <span className="ml-auto flex shrink-0 pr-1">
+              <FoldToggle />
+            </span>
+          )}
         </div>
       ) : (
         <div

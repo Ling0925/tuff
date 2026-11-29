@@ -38,6 +38,14 @@ export type WebFront = {
   page(path: string, signedIn: boolean): ReactNode | null
   /** Once, as the page loads: what the site keeps or counts before the app. */
   boot(path: string, signedIn: boolean): void
+  /**
+   * Once, before the app is drawn at a screen's address: when this browser
+   * chose to open Tuff's links in the Mac app, the address handed to it and
+   * the page that says so, holding the app for a press that stays here.
+   * Null to draw the app.
+   * `warm` fetches the app's files ahead of that press.
+   */
+  away(at: Location, app: ReactNode, warm: () => void): ReactNode | null
 }
 
 export type WebEdition = {
@@ -129,6 +137,8 @@ export type WebEdition = {
     Folders: ComponentType<{ agentId: string }>
     /** Account → Notifications in the app, in place of the browser's push. */
     ThisMac: ComponentType<{ unread: () => Promise<number> }>
+    /** Account, in a browser on a Mac: whether links to Tuff open in the app. Draws nothing anywhere else. */
+    OpenLinks: ComponentType
     /** What the sign-in says only in the app. */
     say: { busy: string; cancel: string }
   } | null

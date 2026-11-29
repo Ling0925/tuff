@@ -12,11 +12,14 @@
  * `--preset careful` is a flag, since it can only narrow. `"isolate_mcp":
  * false` is file-only for the same reason.
  */
-import { readFileSync, statSync } from 'node:fs'
+import { readFileSync, realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { isAbsolute, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { isLocalHost } from './fields.js'
+
+/** At most this many more folders for one agent, as the Mac app keeps. */
+export const MAX_DIRS = 10
 
 export const DEFAULT_SERVER = 'https://usetuff.com'
 export const MAX_RUNS = 8
@@ -133,4 +136,50 @@ export function load({ values = {}, env = process.env, home = env.HOME || homedi
     s[k] = expand(s[k], home)
   }
   return s
+}
+
+/* A folder every user on the machine may write to: anybody could put in it
+   what the agent then reads as its own — the same test the CLI's own path
+   is held to (`cli.js`). */
+const openToAll = (p) => (statSync(p).mode & 0o002) !== 0
+
+/**
+ * The more folders an agent may work in, as the Mac app hands them over:
+ * each an absolute path to a folder that exists — through a link, the real
+ * one too — and that not every user on the machine can write to; not the
+ * working folder itself, no two the same, and at most `MAX_DIRS`. Read
+ * again before each run, since a folder can go between runs. `refused`
+ * says which were left out and why, for the terminal.
+ */
+export function checkDirs(list, { dir } = {}) {
+  const ok = []
+  const refused = []
+  if (!Array.isArray(list)) return { ok, refused }
+  let main = dir
+  try {
+    if (dir) main = realpathSync(dir)
+  } catch {}
+  for (const d of list) {
+    if (ok.length >= MAX_DIRS) break
+    if (typeof d !== 'string' || !isAbsolute(d) || d.length > 4096 || /[\0\n\r]/.test(d)) {
+      refused.push({ dir: String(d).slice(0, 200), why: 'not an absolute path' })
+      continue
+    }
+    try {
+      const real = realpathSync(d)
+      if (!statSync(real).isDirectory()) {
+        refused.push({ dir: d, why: 'not a folder' })
+        continue
+      }
+      if (openToAll(d) || openToAll(real)) {
+        refused.push({ dir: d, why: 'anybody on this machine can write to it' })
+        continue
+      }
+      if (real === main || ok.includes(real)) continue
+      ok.push(real)
+    } catch {
+      refused.push({ dir: d, why: 'it does not exist' })
+    }
+  }
+  return { ok, refused }
 }

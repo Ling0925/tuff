@@ -92,6 +92,11 @@ const app =
 /* A branded workspace's icon and name, as the tab last wore them, before
    the server has said again — `data/brand.ts`. */
 if (app) wearKept(stored()?.workspace_id)
+/* A screen's address in a browser that chose to open Tuff's links in the
+   Mac app: handed to it before the app is drawn, so the app never shows
+   behind the page that says so.
+   Never on a workspace's own domain, never in the app. */
+const away = app && !host && !inMacApp ? front.away(location, <App />, () => void import('./ui/App.jsx')) : null
 const page = invited ? (
   <Join token={decodeURIComponent(invited)} />
 ) : (
@@ -135,7 +140,7 @@ createRoot(rootEl).render(
   <StrictMode>
     {/* Above every page: the window saying it cannot reach the server. */}
     <OfflineBand />
-    <Suspense fallback={kept ? <div data-prerendered dangerouslySetInnerHTML={{ __html: kept }} /> : null}>{page}</Suspense>
+    <Suspense fallback={kept ? <div data-prerendered dangerouslySetInnerHTML={{ __html: kept }} /> : null}>{away ?? page}</Suspense>
   </StrictMode>,
 )
 

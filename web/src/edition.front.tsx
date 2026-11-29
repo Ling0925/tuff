@@ -9,4 +9,5 @@ import type { WebFront } from './editionShape.js'
 export const front: WebFront = {
   page: () => null,
   boot: () => {},
+  away: () => null,
 }

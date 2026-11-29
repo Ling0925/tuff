@@ -9,11 +9,12 @@ import { lstatSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
-import { argv, flat, label, MCP_NAME, mcpUrl, prompt, sessionId, TOKEN_ENV } from './fields.js'
+import { agentOf, argv, flat, label, MCP_NAME, mcpUrl, prompt, RUNS_CLIS, sessionId, TOKEN_ENV } from './fields.js'
 import { isolation } from './mcp.js'
-import { reader } from './stream.js'
+import { checkDirs } from './settings.js'
+import { reader, TOO_OLD } from './stream.js'
 
-const PRODUCT = { claude: 'Claude Code', codex: 'Codex' }
+export const PRODUCT = { claude: 'Claude Code', codex: 'Codex', agy: 'Antigravity', gemini: 'Gemini CLI' }
 
 export const minutes = (ms) => (ms < 60000 ? `${Math.max(1, Math.round(ms / 1000))} s` : `${Math.round(ms / 60000)} min`)
 
@@ -102,14 +103,47 @@ export function writeMcpConfig(server, token) {
 }
 
 /**
- * Start a run. `cli` is what discovery took (`{ path, version }`); `call` is
- * the API client. Answers `{ id, stop, done }`, where `done` resolves when
- * the run has been finished on Tuff (or was closed there first).
+ * Which CLI a run uses, and why it cannot when it cannot. The claim's
+ * `run.agent.cli` when the server sent one — an older server sends none,
+ * and the settings file's holds. `found` is what discovery found.
  */
-export function startRun({ run, settings, cli, call, log, timings, env = process.env, onAuth = () => {} }) {
+export function chooseCli(run, settings, found = {}) {
+  const agent = agentOf(run)
+  const name = agent?.cli ?? settings.cli
+  if (!RUNS_CLIS.includes(name))
+    return { name, agent, cli: null, why: 'cli_missing', said: `${PRODUCT[name] ?? name} is not supported by this runner` }
+  const c = found[name]
+  if (!c || c.missing) return { name, agent, cli: null, why: 'cli_missing', said: `${PRODUCT[name]} is not on this machine` }
+  if (c.outdated) return { name, agent, cli: null, why: TOO_OLD, said: `${PRODUCT[name]} ${c.version} on this machine is too old` }
+  return { name, agent, cli: c, why: null, said: null }
+}
+
+/**
+ * Start a run. `cli` is what discovery took (`{ path, version }`), or null
+ * with `missing` saying why it cannot start; `agent` is the claim's
+ * checked runtime settings; `call` is the API client. Answers `{ id, stop,
+ * done }`, where `done` resolves when the run has been finished on Tuff
+ * (or was closed there first).
+ */
+export function startRun({
+  run,
+  settings: base,
+  cli,
+  cliName,
+  agent = null,
+  missing = null,
+  call,
+  log,
+  timings,
+  env = process.env,
+  onAuth = () => {},
+}) {
   const id = run.id
   const name = label(run)
-  const read = reader(settings.cli, { sendOutput: settings.send_output })
+  /* The run's CLI, which the agent's settings may choose; everything else
+     — the preset, the folder, what is sent — is the machine's. */
+  const settings = { ...base, cli: cliName ?? base.cli }
+  const read = reader(settings.cli === 'codex' ? 'codex' : 'claude', { sendOutput: settings.send_output })
   const started = Date.now()
   let stopped = false
   let closed = false
@@ -120,39 +154,52 @@ export function startRun({ run, settings, cli, call, log, timings, env = process
   let mcp = null
   let spawnError = null
   try {
-    if (settings.cli === 'claude') mcp = writeMcpConfig(settings.server, settings.token)
+    if (settings.cli === 'claude' && cli && !missing) mcp = writeMcpConfig(settings.server, settings.token)
   } catch (e) {
     spawnError = e
   }
-  /* The person's own servers that reach this Tuff, cut off for the run;
-     under trusted, unless the settings file says `"isolate_mcp": false`,
-     every server of theirs, since nothing asks before a tool is used. */
-  const all = settings.preset === 'trusted' && settings.isolate_mcp !== false
-  let cut = { cut: [], clash: false, policy: undefined }
-  try {
-    cut = isolation(settings.cli, { dir: settings.dir, server: settings.server, env, home: env.HOME || homedir(), all })
-  } catch {}
-  const strict = settings.cli === 'claude' && (all || cut.clash)
-  if (cut.cut.length && !strict) log(`  Not for this run: ${cut.cut.join(', ')} — it reaches Tuff as you`)
-  if (cut.clash && !all) log(`  Your own server is called ${MCP_NAME}; this run loads none of your servers`)
-  const args = argv(settings.cli, {
-    prompt: prompt(run, settings.server),
-    session: run.session_id,
-    preset: settings.preset,
-    mcpConfig: mcp?.file,
-    server: settings.server,
-    cut: cut.cut,
-    strict,
-    policy: cut.policy,
-  })
   const resuming = Boolean(sessionId(run.session_id))
   log(
     `Took ${name}${run.by_name ? ` (${run.reason ?? 'sent'} by ${flat(run.by_name, 40)})` : ''}${resuming ? ', continuing its session' : ''}`,
   )
+  /* A run whose CLI cannot start reads nothing of the machine's config
+     and builds no command: it ends at once, saying why. */
+  const args = missing ? null : prepare()
+  function prepare() {
+    /* The more folders the Mac app gave, checked again now. */
+    const dirs = checkDirs(settings.add_dirs, { dir: settings.dir })
+    for (const r of dirs.refused) log(`  Not giving the agent ${r.dir}: ${r.why}`)
+    /* The person's own servers that reach this Tuff, cut off for the run;
+       under trusted, unless the settings file says `"isolate_mcp": false`,
+       every server of theirs, since nothing asks before a tool is used. */
+    const all = settings.preset === 'trusted' && settings.isolate_mcp !== false
+    let cut = { cut: [], clash: false, policy: undefined }
+    try {
+      cut = isolation(settings.cli, { dir: settings.dir, server: settings.server, env, home: env.HOME || homedir(), all })
+    } catch {}
+    const strict = settings.cli === 'claude' && (all || cut.clash)
+    if (cut.cut.length && !strict) log(`  Not for this run: ${cut.cut.join(', ')} — it reaches Tuff as you`)
+    if (cut.clash && !all) log(`  Your own server is called ${MCP_NAME}; this run loads none of your servers`)
+    return argv(settings.cli, {
+      prompt: prompt(run, settings.server),
+      session: run.session_id,
+      preset: settings.preset,
+      mcpConfig: mcp?.file,
+      server: settings.server,
+      cut: cut.cut,
+      strict,
+      policy: cut.policy,
+      model: agent?.model,
+      effort: agent?.thinking,
+      dirs: dirs.ok,
+    })
+  }
+
+  if (missing) log(`  ${missing.said}`)
 
   let child
   try {
-    if (!spawnError)
+    if (!spawnError && !missing)
       child = spawn(cli.path, args, {
         cwd: settings.dir,
         env: childEnv(env, settings.cli, settings.token),
@@ -222,7 +269,7 @@ export function startRun({ run, settings, cli, call, log, timings, env = process
 
   const done = (async () => {
     let code = null
-    if (!spawnError) {
+    if (!spawnError && !missing) {
       const out = createInterface({ input: child.stdout, crlfDelay: Number.POSITIVE_INFINITY })
       out.on('line', (l) => read.line(l))
       child.stderr.setEncoding('utf8')
@@ -250,7 +297,11 @@ export function startRun({ run, settings, cli, call, log, timings, env = process
     let outcome = 'done'
     let errorCode = null
     if (stopped) outcome = 'stopped'
-    else if (spawnError) {
+    else if (missing) {
+      outcome = 'failed'
+      errorCode = missing.why
+      read.steps.add('error', missing.said)
+    } else if (spawnError) {
       outcome = 'failed'
       errorCode = 'cli_not_started'
       read.steps.add('error', `Could not start ${settings.cli}: ${spawnError.code ?? spawnError.message}`)

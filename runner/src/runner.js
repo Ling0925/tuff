@@ -6,9 +6,10 @@
  */
 import { hostname } from 'node:os'
 import { AuthError, client } from './api.js'
-import { forHello, probe, shellCache } from './cli.js'
+import { capabilities } from './capabilities.js'
+import { forHello, NAMES, probe, shellCache } from './cli.js'
 import { isUuid } from './fields.js'
-import { startRun, sweepStale } from './run.js'
+import { chooseCli, startRun, sweepStale } from './run.js'
 import { TOO_OLD } from './stream.js'
 
 export const TIMINGS = {
@@ -23,6 +24,9 @@ export const TIMINGS = {
      is not asked again more than once a second. */
   claimGap: 1000,
   probeEvery: 10 * 60 * 1000,
+  /* What the CLIs have on the machine — skills and MCP servers, by name —
+     is read again at most this often, and never while a hello waits. */
+  capabilitiesEvery: 5 * 60 * 1000,
   /* The goodbye on the way out is best effort: never more than this
      between the last run settling and the exit. */
   byeTimeout: 3000,
@@ -47,6 +51,7 @@ export function createRunner(settings, deps = {}) {
     shell = shellCache(),
     versionOf,
     tmpRoot,
+    home,
   } = deps
   const timings = { ...TIMINGS, ...t }
   const call = client({ server: settings.server, token: settings.token, version, fetch })
@@ -74,10 +79,12 @@ export function createRunner(settings, deps = {}) {
   const sleep = (ms) => new Promise((r) => later(ms, r))
 
   const taken = () => found[settings.cli]
-  const usable = () => {
-    const c = taken()
-    return Boolean(c && !c.missing && !c.outdated)
-  }
+  const ready = (c) => Boolean(c && !c.missing && !c.outdated)
+  /* Work is taken once any CLI here can start: which one a run uses is the
+     agent's setting, sent with the claim, and the settings file's `cli`
+     only when the server sends none. */
+  const usable = () => NAMES.some((n) => ready(found[n]))
+  const lists = capabilities({ dir: settings.dir, server: settings.server, env, home, everyMs: timings.capabilitiesEvery })
 
   function describe(c, name) {
     if (!c) {
@@ -102,6 +109,9 @@ export function createRunner(settings, deps = {}) {
     if (say || before?.path !== now?.path || before?.version !== now?.version || before?.outdated !== now?.outdated) {
       describe(now, settings.cli)
     }
+    /* The other CLI too, once, when it is here: an agent's setting may
+       choose it for a run. */
+    if (say) for (const n of NAMES) if (n !== settings.cli && found[n]) describe(found[n], n)
     if (usable()) {
       const w = wake
       wake = () => {}
@@ -125,7 +135,8 @@ export function createRunner(settings, deps = {}) {
     if (closing) return
     if (!usable()) await reprobe().catch(() => {})
     if (closing) return
-    const asking = call('/api/runner/hello', { machine, version, clis: forHello(found), running: [...runs.keys()] })
+    const has = lists.get(NAMES.filter((n) => found[n] && !found[n].missing))
+    const asking = call('/api/runner/hello', { machine, version, clis: forHello(found), running: [...runs.keys()], ...(has ?? {}) })
     helloing.add(asking)
     asking.catch(() => {}).finally(() => helloing.delete(asking))
     try {
@@ -135,7 +146,7 @@ export function createRunner(settings, deps = {}) {
       helloFailing = false
       if (!onAir) {
         onAir = true
-        log(usable() ? 'On air. Waiting for work.' : `On air, but not taking work until ${PRODUCT[settings.cli]} is ready.`)
+        log(usable() ? 'On air. Waiting for work.' : 'On air, but not taking work until Claude Code or Codex is ready.')
       }
       for (const id of Array.isArray(res.body?.stop) ? res.body.stop : []) {
         const r = runs.get(id)
@@ -195,7 +206,7 @@ export function createRunner(settings, deps = {}) {
         const cli = taken()
         res = await call(
           '/api/runner/claim',
-          { machine, cli: settings.cli, cli_version: cli.version },
+          { machine, cli: settings.cli, cli_version: cli?.version ?? null },
           { signal: c.signal, timeoutMs: timings.claimTimeout },
         )
       } catch (e) {
@@ -238,7 +249,20 @@ export function createRunner(settings, deps = {}) {
         continue
       }
       if (runs.has(run.id)) continue
-      const r = startRun({ run, settings, cli: taken(), call, log, timings, env, onAuth: fatal })
+      const pick = chooseCli(run, settings, found)
+      const r = startRun({
+        run,
+        settings,
+        cli: pick.cli,
+        cliName: pick.name,
+        agent: pick.agent,
+        missing: pick.cli ? null : { why: pick.why, said: pick.said },
+        call,
+        log,
+        timings,
+        env,
+        onAuth: fatal,
+      })
       runs.set(run.id, r)
       /* Say hello now, so the stop list is read every five seconds from
          the first. */
@@ -250,7 +274,7 @@ export function createRunner(settings, deps = {}) {
            held to CLAUDE_MIN, rather than the copy being marked too old
            for good: a flag nothing but a probe clears is a runner that one
            odd answer stops until somebody restarts it. */
-        log(`${PRODUCT[settings.cli]} said it is too old for the current models. Checking its version again.`)
+        log(`${PRODUCT[pick.name] ?? pick.name} said it is too old for the current models. Checking its version again.`)
         await reprobe(true).catch(() => {})
         hello()
       }
@@ -303,6 +327,7 @@ export function createRunner(settings, deps = {}) {
       `Working in ${settings.dir} · ${settings.preset}${settings.send_output ? ' · sending tool output' : ''}${settings.max > 1 ? ` · up to ${settings.max} at once` : ''}`,
     )
     sweepStale(tmpRoot ? { root: tmpRoot } : {})
+    lists.refresh()
     await reprobe(true)
     await hello()
     if (!closing) {

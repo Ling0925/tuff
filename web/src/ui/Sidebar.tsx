@@ -12,6 +12,7 @@ import { Glass } from './Glass.jsx'
 import { NewButton } from './New.jsx'
 import { Avatar, Badge, COLUMN_MS, Fluid, GroupLabel, Over, Resizer, Row } from './kit.jsx'
 import { foldSlot } from './project/fold.js'
+import { FoldToggle } from './project/foldToggle.jsx'
 import { ThemeButton, WorkspaceMenu } from './TopBar.jsx'
 import { useReorder } from './useReorder.js'
 import { cappedRows, landing } from './capped.js'
@@ -595,16 +596,31 @@ export function Sidebar({
           onPlace={onPlaceProject}
           render={(p, drag) => (
             <Fragment key={p.id}>
-              <Item
-                id={p.id}
-                kind="project"
-                drag={drag}
-                glyph={<ProjectMark {...markOf(p)} size={glyphSize} />}
-                label={p.name}
-                on={view === 'projects' && project === p.id}
-                onClick={() => leaving(onProject)(p.id)}
-                onNear={() => onProjectNear(p.id)}
-              />
+              {/* The open project's row carries the press that folds its
+                column in and out, drawn while the pointer is on the row or
+                the press has the keyboard — the project it belongs to,
+                rather than the bar. */}
+              <div className="group/fold relative">
+                <Item
+                  id={p.id}
+                  kind="project"
+                  drag={drag}
+                  glyph={<ProjectMark {...markOf(p)} size={glyphSize} />}
+                  label={p.name}
+                  on={view === 'projects' && project === p.id}
+                  onClick={() => leaving(onProject)(p.id)}
+                  onNear={() => onProjectNear(p.id)}
+                />
+                {wide && !shut && view === 'projects' && project === p.id && (
+                  <span
+                    data-fold-press
+                    className="absolute top-1/2 right-1 flex -translate-y-1/2 opacity-0 transition-opacity duration-150 focus-within:opacity-100 group-hover/fold:opacity-100"
+                    style={{ background: 'var(--hover)', borderRadius: 'var(--r-row)' }}
+                  >
+                    <FoldToggle />
+                  </span>
+                )}
+              </div>
               {/*
                 Where the open project's tools go when its column is folded
                 away — under its own row, as Linear keeps a team's views

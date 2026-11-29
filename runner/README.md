@@ -131,6 +131,19 @@ Under `trusted` the agent can do anything your user can on this machine.
 
 - The machine's name, the runner's version, and the CLIs found: version,
   path, whether too old, other copies.
+- What each CLI has here, by name: its skills (`{ name, source }`) and its
+  MCP servers (`{ name, transport, source, ours }`), at most 200 and 100
+  a CLI, names cut to 100 characters and sources to 60. Never a server's
+  command, address, headers or environment, nor a skill's text; `ours`
+  says only whether it reaches this same Tuff. Read in the background, at
+  most every five minutes. For Claude Code: `~/.claude/skills`, the
+  working folder's `.claude/skills` and above, the enabled plugins'
+  skills and `.mcp.json`, and `~/.claude.json` (its own servers and the
+  working folder's project entry) with `.mcp.json` in the working folder
+  and above. For Codex: `~/.codex/skills`, `~/.agents/skills`, the working
+  folder's `.agents/skills` and `.codex/skills`, and the `mcp_servers`
+  tables of `~/.codex/config.toml` and the working folder's
+  `.codex/config.toml`.
 - For each run, its steps: a thought's first line (cut to 120 characters),
   a tool's name with its own description, the first line of what the agent
   wrote along the way, its final answer in full, an error. Titles are cut
@@ -156,13 +169,76 @@ not caught, so this is a net, not a reason to send output.
 
 ## What Tuff can make it do
 
-Only start the configured CLI, in the configured folder, on a run. The
-runner builds the prompt and the command line itself. A session id from the
-server is used only if it is a UUID, a task's handle only if it looks like
-one, a link only if it is on the configured server's address. Anything else
-is dropped. The preset, the folder, the CLI and whether output is sent are
-this machine's settings, and nothing the server says changes them. A run
-is given Tuff only as the agent: your own Tuff connections are cut off.
+Only start a CLI, in the configured folder, on a run. The runner builds
+the prompt and the command line itself. A session id from the server is
+used only if it is a UUID, a task's handle only if it looks like one, a
+link only if it is on the configured server's address. Anything else is
+dropped. The preset, the folder and whether output is sent are this
+machine's settings, and nothing the server says changes them. A run is
+given Tuff only as the agent: your own Tuff connections are cut off.
+
+The agent's page may choose, for each run, among values and nothing else
+(`run.agent` in the claim):
+
+- **`cli`**: `claude` or `codex` — which of the two found here it starts.
+  `agy` and `gemini` are accepted names that this runner does not run
+  (*CLIs*, below). One not found or not run ends the run as `cli_missing`,
+  with a step naming it; nothing is started.
+- **`model`**: a model's id, `^[A-Za-z0-9._:/-]{1,100}$` and not beginning
+  with `-`, passed as one argument, `--model=<id>`, to Claude Code and to
+  Codex alike.
+- **`thinking`**: `low`, `medium`, `high` or `max` — Claude Code's
+  `--effort=<level>` (it takes `low`, `medium`, `high`, `xhigh` and `max`),
+  Codex's `-c model_reasoning_effort="<level>"` (the same four are among
+  its efforts, on the models that offer them).
+
+Each value is checked on its own, and one that fails is dropped — the
+CLI's own default holds — never passed on. Without `run.agent` (an older
+server) the settings file's `cli` is used, as before. None of these can
+add a flag: trusted comes only from the settings file, or for the Mac app
+from its own switch, confirmed in the Mac's own dialog.
+
+In the Mac app the agent may also have **more folders**, up to ten, which
+the app hands the runner in its start message. Before each run each is
+checked — absolute, there, a folder (through a link the real one too),
+not writable by every user on the machine — and given as
+`--add-dir=<path>`, to Claude Code and to `codex exec` alike.
+
+## CLIs
+
+| | Claude Code | Codex | Antigravity (`agy`) | Gemini CLI (`gemini`) |
+|---|---|---|---|---|
+| Runs a prompt with no one there | `-p` | `exec` | `-p` | `-p` |
+| JSON stream | `stream-json` | `--json` | `stream-json` (`init`, `step_update`, `result`) | `stream-json` (`init`, `message`, `tool_use`, `tool_result`, `result`) |
+| An MCP server for one run | `--mcp-config` | `-c mcp_servers.…` | **no** | **not as a flag** |
+| Your own servers off for one run | `--disallowedTools`, `--strict-mcp-config` | `-c mcp_servers.<name>.enabled=false` | **no** | `--allowed-mcp-server-names` |
+| Careful / trusted | `acceptEdits` / `--dangerously-skip-permissions` | `workspace-write` / `--dangerously-bypass-approvals-and-sandbox` | `--mode accept-edits` / `--dangerously-skip-permissions` | `--approval-mode auto_edit` / `yolo` |
+| Resumes a session | `--resume <id>` | `exec resume <id>` | `--conversation <id>` | `--resume`, documented by index or `latest` |
+| Reports its spend | tokens and cost | tokens | tokens, no cost | tokens, no cost |
+| Model, thinking, more folders | `--model`, `--effort`, `--add-dir` | `--model`, `model_reasoning_effort`, `--add-dir` | `--model`, `--effort`, `--add-dir` | `--model`, a model config's thinking budget, `--include-directories` |
+
+This runner starts Claude Code and Codex. Each run is given Tuff as the
+agent — an MCP server with the agent's token, for that run alone — and
+your own servers that reach the same Tuff are turned off for it, so a run
+can never write as you. A CLI that cannot do both is not started:
+
+- **Antigravity** (1.5.18) reads MCP servers only from
+  `~/.gemini/config/mcp_config.json` and a workspace's
+  `.agents/mcp_config.json`. Its `--settings` takes no MCP keys, and
+  nothing turns one server off for one run. Giving it the agent's Tuff
+  would mean writing the token into a file it keeps and you use, where
+  every later session of yours would find it.
+- **Gemini CLI** has no MCP flag for a run. A settings file can be put in
+  front with `GEMINI_CLI_SYSTEM_SETTINGS_PATH`, but that file takes the
+  place of the machine's own system settings — an administrator's policy
+  with it — and it was not on this machine to try, so its stream was
+  never seen.
+
+Either is added once it takes an MCP server for one run.
+
+Two things to know about a CLI chosen per run: a session continued from a
+run of the other CLI cannot be resumed by this one, and Codex refuses to
+work outside a git repository.
 
 ## Finding the CLI
 
@@ -223,6 +299,11 @@ agent is not set to be reached by a runner on its page.
 
 ## Changes
 
+- **0.2.0** — The agent's page chooses the CLI, the model and how hard it
+  thinks, sent with each claim as values and checked here; a CLI not
+  found or not run ends the run as `cli_missing`. The hello says each
+  CLI's skills and MCP servers by name. The Mac app can give an agent more
+  folders, as `--add-dir`. Work is taken once either CLI is ready.
 - **0.1.1** — On the way out the runner tells Tuff it has left, so the
   agent's page reads *Not connected* and its dot goes grey at once rather
   than up to five minutes later.

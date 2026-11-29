@@ -135,6 +135,8 @@ function tomlKey(text) {
  */
 export function parseCodexToml(text) {
   const servers = new Map()
+  /* Each server's kind, from which of its keys says where it is. */
+  const transports = new Map()
   const policy = { exclude: [], filters: false }
   let table = []
   const lines = String(text).split(/\r?\n/)
@@ -174,12 +176,14 @@ export function parseCodexToml(text) {
     if (path[0] === 'mcp_servers' && path.length >= 2) {
       if (!servers.has(path[1])) servers.set(path[1], [])
       servers.get(path[1]).push(...tomlStrings(value))
+      if (path.length === 3 && path[2] === 'url') transports.set(path[1], 'http')
+      else if (path.length === 3 && path[2] === 'command' && !transports.has(path[1])) transports.set(path[1], 'stdio')
     } else if (path[0] === 'shell_environment_policy') {
       if (path[1] === 'exclude' && path.length === 2) policy.exclude = tomlStrings(value)
       if (path[1] === 'filters') policy.filters = true
     }
   }
-  return { servers, policy }
+  return { servers, policy, transports }
 }
 
 /** Codex's servers and environment policy for a run in `dir`, from every file it reads. */
