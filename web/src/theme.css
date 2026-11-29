@@ -4474,7 +4474,8 @@ aside[data-moving] > [data-fluid] {
  * paints the canvas itself. The sidebar has no ground of its own on a wide
  * window, so it shows the material too, and the sheets of the work stand on
  * it solid. `data-mac-glass` is set only when the app's bridge is there
- * and the person has not turned the see-through frame off in Account
+ * and the person has turned the see-through frame on in Account (off by
+ * default, by decision)
  * (`main.tsx`, `cloud/data/desktop.ts` `macGlass`).
  *
  * Only where the page and the Mac agree about the theme: the material
