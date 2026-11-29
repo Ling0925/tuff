@@ -159,6 +159,17 @@ Under `trusted` the agent can do anything your user can on this machine.
   folder's `.agents/skills` and `.codex/skills`, and the `mcp_servers`
   tables of `~/.codex/config.toml` and the working folder's
   `.codex/config.toml`.
+- The models each CLI offers here, for the Model picker on the agent's
+  page: an id its `--model` takes and a name to show, at most 40 a CLI,
+  names cut to 60 characters, any id that is not letters, digits and
+  `. _ : / -` (beginning with a letter or digit) dropped. Claude Code's are
+  fixed — `opus`, `sonnet`, `haiku`, which always mean the latest. Codex's
+  are the ones its own picker lists in `~/.codex/models_cache.json` (or
+  `$CODEX_HOME`). Antigravity's are what `agy models` prints, asked only
+  when `experimental_agy` is on: it reaches the network, so it is started
+  without a shell, given eight seconds, and a failure is no list. Read in
+  the background, at most every ten minutes; the first hello waits two
+  seconds at most for them and goes without what is late.
 - For each run, its steps: a thought's first line (cut to 120 characters),
   a tool's name with its own description, the first line of what the agent
   wrote along the way, its final answer in full, an error. Titles are cut
@@ -344,7 +355,10 @@ agent is not set to be reached by a runner on its page.
 
 ## Changes
 
-- **0.3.1** — Full steps: a thought whole and each tool's output — a
+- **0.3.1** — The hello says the models each CLI offers on the
+  machine — Claude Code's aliases, the ones Codex's own picker lists, and
+  what `agy models` prints — so the agent's page picks a model from a
+  list rather than a typed id. Full steps: a thought whole and each tool's output — a
   command's, a file read, a search's results, an edit's diff from Claude
   Code — sent as the step's detail when the settings file says
   `"send_output": true` or Tuff for Mac's *Show full steps* is on for the

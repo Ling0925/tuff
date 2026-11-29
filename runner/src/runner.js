@@ -9,6 +9,7 @@ import { AuthError, client } from './api.js'
 import { capabilities } from './capabilities.js'
 import { forHello, NAMES, probe, shellCache } from './cli.js'
 import { isUuid } from './fields.js'
+import { modelLists } from './models.js'
 import { chooseCli, startRun, sweepStale } from './run.js'
 import { TOO_OLD } from './stream.js'
 
@@ -27,6 +28,12 @@ export const TIMINGS = {
   /* What the CLIs have on the machine — skills and MCP servers, by name —
      is read again at most this often, and never while a hello waits. */
   capabilitiesEvery: 5 * 60 * 1000,
+  /* The models each CLI offers — Antigravity's asked of the network — are
+     read again at most this often, in the background too. The first hello
+     waits for the first read at most `modelsWait`, and goes without
+     whatever has not landed by then; the next hello carries it. */
+  modelsEvery: 10 * 60 * 1000,
+  modelsWait: 2000,
   /* The goodbye on the way out is best effort: never more than this
      between the last run settling and the exit. */
   byeTimeout: 3000,
@@ -85,6 +92,7 @@ export function createRunner(settings, deps = {}) {
      only when the server sends none. */
   const usable = () => NAMES.some((n) => ready(found[n]))
   const lists = capabilities({ dir: settings.dir, server: settings.server, env, home, everyMs: timings.capabilitiesEvery })
+  const models = modelLists({ env, home, agy: settings.experimental_agy === true, everyMs: timings.modelsEvery })
 
   function describe(c, name) {
     if (!c) {
@@ -136,7 +144,10 @@ export function createRunner(settings, deps = {}) {
     if (!usable()) await reprobe().catch(() => {})
     if (closing) return
     const has = lists.get(NAMES.filter((n) => found[n] && !found[n].missing))
-    const asking = call('/api/runner/hello', { machine, version, clis: forHello(found), running: [...runs.keys()], ...(has ?? {}) })
+    if (!models.read) await models.settled(timings.modelsWait)
+    if (closing) return
+    const offers = models.get(found)
+    const asking = call('/api/runner/hello', { machine, version, clis: forHello(found, offers), running: [...runs.keys()], ...(has ?? {}) })
     helloing.add(asking)
     asking.catch(() => {}).finally(() => helloing.delete(asking))
     try {
@@ -329,6 +340,7 @@ export function createRunner(settings, deps = {}) {
     sweepStale(tmpRoot ? { root: tmpRoot } : {})
     lists.refresh()
     await reprobe(true)
+    models.refresh(found)
     await hello()
     if (!closing) {
       helloLoop()

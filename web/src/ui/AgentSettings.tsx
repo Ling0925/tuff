@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { AGENT_CONCURRENCY_MOST, AGENT_MODEL, RUNNER_CLIS_OFFERED, type RunnerPresence } from '@tracker/shared-schema'
 import { ahead, known } from '../data/ahead.js'
 import { AGENTS as W } from '../words/agents.js'
@@ -288,7 +288,14 @@ export function Runtime({ agent, onChanged }: { agent: AgentSettingsRow; onChang
   const [thinking, setThinking] = useState<Thinking>(said.thinking)
   const [concurrency, setConcurrency] = useState(said.concurrency)
   useEffect(() => setCli(said.cli), [said.cli])
-  useEffect(() => setModel(said.model), [said.model])
+  /* Open while a model is typed by hand under Other… (below); the agents'
+     list read again meanwhile does not write over what is being typed. */
+  const [other, setOther] = useState(false)
+  const typing = useRef(false)
+  typing.current = other
+  useEffect(() => {
+    if (!typing.current) setModel(said.model)
+  }, [said.model])
   useEffect(() => setThinking(said.thinking), [said.thinking])
   useEffect(() => setConcurrency(said.concurrency), [said.concurrency])
   const [failed, setFailed] = useState<string | null>(null)
@@ -324,6 +331,20 @@ export function Runtime({ agent, onChanged }: { agent: AgentSettingsRow; onChang
   const missing = heard && !found.has(cli)
   const Folders = edition.desktop?.here() ? edition.desktop.Folders : null
 
+  /*
+   * The models the chosen CLI offers on its machine, as its runner read
+   * them. With a list the Model line is a picker of them — its default
+   * first, the saved one kept when it is not among them, and Other… for an
+   * id typed by hand; without one, from an older runner or a CLI not
+   * found, it is the text field it always was.
+   */
+  const modelsOf = (name: string) => agent.runner?.clis.find((c) => c.name === name)?.models ?? []
+  const list = modelsOf(cli)
+  const otherField = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    if (other) otherField.current?.focus()
+  }, [other])
+
   if (!agent.can_manage) {
     return (
       <Panel>
@@ -333,7 +354,9 @@ export function Runtime({ agent, onChanged }: { agent: AgentSettingsRow; onChang
           </Line>
           <Hairline inset={16} />
           <Line label={W.modelLabel}>
-            <span className="text-sm text-ink-2">{said.model || W.modelDefault(cliName(said.cli))}</span>
+            <span data-agent-model-shown className="text-sm text-ink-2">
+              {said.model ? (modelsOf(said.cli).find((m) => m.id === said.model)?.name ?? said.model) : W.modelDefault(cliName(said.cli))}
+            </span>
           </Line>
           <Hairline inset={16} />
           <Line label={W.thinkingLabel}>
@@ -349,6 +372,67 @@ export function Runtime({ agent, onChanged }: { agent: AgentSettingsRow; onChang
   }
 
   const modelBad = model.trim() !== '' && !AGENT_MODEL.test(model.trim())
+  /* The saved one, when the list does not have it — typed by hand, or the
+     last CLI's: kept, and shown by its id, so it is never hidden. */
+  const kept = (other ? said.model : model.trim()) || ''
+  const unlisted = Boolean(kept) && !list.some((m) => m.id === kept)
+  const picks = [
+    { id: DEFAULT, label: W.modelDefault(cliName(cli)) },
+    ...list.map((m) => ({ id: m.id, label: m.name })),
+    ...(unlisted ? [{ id: kept, label: kept }] : []),
+    { id: OTHER, label: W.modelOther },
+  ]
+  const modelSaid = other
+    ? modelBad
+      ? W.modelBad
+      : W.modelOtherHint
+    : unlisted
+      ? W.modelNotInList(cliName(cli))
+      : W.modelFromList(cliName(cli), machine ?? '')
+
+  /* The model typed by hand: the whole line without a list, the row under
+     Other… with one. Saved on Enter or leaving it; Escape puts it back. */
+  function modelField(byHand: boolean) {
+    return (
+      <input
+        {...notALogin}
+        ref={byHand ? otherField : undefined}
+        data-testid="agent-model"
+        aria-label={W.modelLabel}
+        aria-invalid={modelBad || undefined}
+        placeholder={byHand ? W.modelIdPlaceholder : W.modelDefault(cliName(cli))}
+        value={model}
+        maxLength={100}
+        spellCheck={false}
+        onChange={(e) => setModel(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') e.currentTarget.blur()
+          if (e.key === 'Escape') {
+            setModel(said.model)
+            if (byHand) setOther(false)
+            requestAnimationFrame(() => (document.activeElement as HTMLElement | null)?.blur())
+          }
+        }}
+        onBlur={() => {
+          const next = model.trim()
+          /* Nothing typed under Other… is not the default — that is the
+             picker's first line — so the row closes and nothing changes. */
+          if (byHand && next === '') {
+            setModel(said.model)
+            setOther(false)
+            return
+          }
+          if (next === said.model) return
+          if (next !== '' && !AGENT_MODEL.test(next)) return
+          const was = said.model
+          void save({ model: next || null }, () => setModel(was))
+        }}
+        className="h-8 w-[200px] rounded-[var(--r-tile)] bg-sunken px-2 text-sm text-ink outline-none placeholder:text-[var(--ink-3)] max-sm:w-full"
+        style={modelBad ? { boxShadow: 'inset 0 0 0 1px var(--danger)' } : undefined}
+      />
+    )
+  }
+
   return (
     <div className="flex flex-col gap-2">
       <Panel>
@@ -367,35 +451,42 @@ export function Runtime({ agent, onChanged }: { agent: AgentSettingsRow; onChang
             />
           </Line>
           <Hairline inset={16} />
-          <Line label={W.modelLabel} hint={modelBad ? W.modelBad : W.modelHint}>
-            <input
-              {...notALogin}
-              data-testid="agent-model"
-              aria-label={W.modelLabel}
-              aria-invalid={modelBad || undefined}
-              placeholder={W.modelDefault(cliName(cli))}
-              value={model}
-              maxLength={100}
-              spellCheck={false}
-              onChange={(e) => setModel(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') e.currentTarget.blur()
-                if (e.key === 'Escape') {
-                  setModel(said.model)
-                  requestAnimationFrame(() => (document.activeElement as HTMLElement | null)?.blur())
-                }
-              }}
-              onBlur={() => {
-                const next = model.trim()
-                if (next === said.model) return
-                if (next !== '' && !AGENT_MODEL.test(next)) return
-                const was = said.model
-                void save({ model: next || null }, () => setModel(was))
-              }}
-              className="h-8 w-[200px] rounded-[var(--r-tile)] bg-sunken px-2 text-sm text-ink outline-none placeholder:text-[var(--ink-3)] max-sm:w-full"
-              style={modelBad ? { boxShadow: 'inset 0 0 0 1px var(--danger)' } : undefined}
-            />
-          </Line>
+          {list.length ? (
+            <>
+              <Line label={W.modelLabel} hint={modelSaid}>
+                <Select
+                  label={W.modelLabel}
+                  testId="agent-model-pick"
+                  value={other ? OTHER : model.trim() || DEFAULT}
+                  options={picks}
+                  onPick={(to) => {
+                    if (to === OTHER) {
+                      /* An id from the list is not a start for one typed
+                         by hand; one already typed by hand is. */
+                      if (list.some((m) => m.id === model)) setModel('')
+                      setOther(true)
+                      return
+                    }
+                    setOther(false)
+                    const was = said.model
+                    setModel(to)
+                    if (to !== said.model) void save({ model: to || null }, () => setModel(was))
+                  }}
+                />
+              </Line>
+              {/* Its own row under the line, so opening it moves nothing
+                  but what is below. */}
+              {other && (
+                <div data-agent-model-other className="flex justify-end px-4 pb-3">
+                  {modelField(true)}
+                </div>
+              )}
+            </>
+          ) : (
+            <Line label={W.modelLabel} hint={modelBad ? W.modelBad : W.modelHint}>
+              {modelField(false)}
+            </Line>
+          )}
           <Hairline inset={16} />
           <Line label={W.thinkingLabel} hint={W.thinkingHint} wrap>
             <Segments
@@ -475,6 +566,12 @@ function Stepper({ value, min, max, onStep }: { value: number; min: number; max:
     </div>
   )
 }
+
+/* The Model picker's own lines: the CLI's default, saved as none, and
+   Other…, which opens a field. Neither can be a model's id — an id has no
+   space and is never empty. */
+const DEFAULT = ''
+const OTHER = ' other'
 
 /* How each CLI is put on a computer, said under the picker when it is missing there. */
 const INSTALL: Record<string, string> = {

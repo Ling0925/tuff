@@ -36,6 +36,8 @@ export function stub(dir, name, cfg = {}) {
 const fs = require('fs')
 const cfg = ${JSON.stringify(c)}
 if (process.argv[2] === '--version') { console.log(cfg.version); process.exit(0) }
+/* \`agy models\`: no list, and not a run. */
+if (process.argv[2] === 'models') { if (cfg.models) process.stdout.write(cfg.models); process.exit(0) }
 const cfgArg = process.argv.find((a) => a.startsWith('--mcp-config='))
 const mcpFile = cfgArg ? cfgArg.slice('--mcp-config='.length) : null
 const mcp = mcpFile ? { file: mcpFile, mode: fs.statSync(mcpFile).mode & 0o777, body: JSON.parse(fs.readFileSync(mcpFile, 'utf8')) } : null

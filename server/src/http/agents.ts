@@ -76,7 +76,16 @@ agents.get('/agents', async (c) => {
           stopped: boolean
           runner_machine: string | null
           runner_version: string | null
-          runner_clis: { name: string; version: string | null; path: string; outdated: boolean; others?: string[] }[] | null
+          runner_clis:
+            | {
+                name: string
+                version: string | null
+                path: string
+                outdated: boolean
+                others?: string[]
+                models?: { id: string; name: string }[]
+              }[]
+            | null
           runner_seen: string | null
           runner_on_air: boolean | null
           runner_skills: Record<string, { name: string; source: string }[]> | null
@@ -196,6 +205,10 @@ agents.get('/agents', async (c) => {
                         name: x.name,
                         version: x.version ?? null,
                         outdated: x.outdated === true,
+                        /* The models it offers there, to everybody who
+                           reads the list: the Model line names the
+                           agent's model by them, read only too. */
+                        ...(x.models?.length ? { models: x.models } : {}),
                         ...(manage ? { path: x.path, others: x.others ?? [] } : {}),
                       })),
                       /* What its CLIs have on the machine, by name — to

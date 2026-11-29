@@ -10,7 +10,7 @@ import { NO_SIDE, connectorOf, mayGive, type Side, type WorkFrom } from '../inta
 import { agentGone } from '../presence.js'
 import { record } from './activity.js'
 import { pageSize, timeCursor } from './limits.js'
-import { RunnerCliName } from '@tracker/shared-schema'
+import { AGENT_MODEL, RunnerCliName } from '@tracker/shared-schema'
 
 type Vars = { ctx: AuthContext }
 
@@ -121,6 +121,10 @@ const Skill = z.strictObject({ name: Named, source: Said })
 const Server = z.strictObject({ name: Named, transport: Said, source: Said, ours: z.boolean() })
 const Skills = z.partialRecord(RunnerCliName, z.array(Skill).max(200))
 const Servers = z.partialRecord(RunnerCliName, z.array(Server).max(100))
+/* The models a CLI offers on the machine, for the Model picker — an id its
+   `--model` takes, as an agent's own model is held (`AGENT_MODEL`), and a
+   name to show. Refused past its caps, as the lists above are. */
+const Model = z.strictObject({ id: z.string().max(100).regex(AGENT_MODEL), name: Said })
 
 const Hello = z.object({
   machine: z.string().trim().min(1).max(100),
@@ -136,6 +140,8 @@ const Hello = z.object({
         path: z.string().max(500),
         outdated: z.boolean(),
         others: z.array(z.string().max(500)).max(10).default([]),
+        /* Absent from a runner from before them, and for a CLI that offers no list. */
+        models: z.array(Model).max(40).optional(),
       }),
     )
     .max(5),

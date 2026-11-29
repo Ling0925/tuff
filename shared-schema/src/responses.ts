@@ -1186,6 +1186,13 @@ export const RunnerCli = z.object({
   path: z.string().optional(),
   outdated: z.boolean(),
   others: z.array(z.string()).optional(),
+  /**
+   * The models the CLI offers on that machine, as the runner read them —
+   * an id its `--model` takes and a name to show, in the CLI's own order, at
+   * most 40. Absent from a runner from before them and for a CLI that offers
+   * no list.
+   */
+  models: z.array(z.object({ id: z.string(), name: z.string() })).optional(),
 })
 /** An agent's runner, as its last hello said — on air within 90 seconds of it, unless it said goodbye since (`POST /api/runner/bye`). */
 export const RunnerPresence = z.object({

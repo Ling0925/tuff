@@ -1237,18 +1237,30 @@ public enum API {
 
     // MARK: - RunnerCLI
     public struct RunnerCLI: Codable, Sendable {
+        public let models: [Model]?
         public let name: String
         public let others: [String]?
         public let outdated: Bool
         public let path: String?
         public let version: String?
 
-        public init(name: String, others: [String]?, outdated: Bool, path: String?, version: String?) {
+        public init(models: [Model]?, name: String, others: [String]?, outdated: Bool, path: String?, version: String?) {
+            self.models = models
             self.name = name
             self.others = others
             self.outdated = outdated
             self.path = path
             self.version = version
+        }
+    }
+
+    // MARK: - Model
+    public struct Model: Codable, Sendable {
+        public let id, name: String
+
+        public init(id: String, name: String) {
+            self.id = id
+            self.name = name
         }
     }
 

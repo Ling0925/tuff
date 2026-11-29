@@ -532,6 +532,11 @@ test('an outdated CLI takes no work and says so in the hello', async (t) => {
     path: runner.found.claude.path,
     outdated: true,
     others: [],
+    models: [
+      { id: 'opus', name: 'Opus' },
+      { id: 'sonnet', name: 'Sonnet' },
+      { id: 'haiku', name: 'Haiku' },
+    ],
   })
   assert.ok(log.some((l) => l.includes('not taking work')))
 })

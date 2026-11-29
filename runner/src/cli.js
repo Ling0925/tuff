@@ -231,8 +231,15 @@ export async function probe({ env = process.env, settings = {}, shell, version }
   return out
 }
 
-/** What the hello sends of what was found. */
-export const forHello = (found) =>
+/** What the hello sends of what was found, with the models each offers when they are known (`models.js`). */
+export const forHello = (found, models = {}) =>
   NAMES.map((n) => found[n])
     .filter((c) => c && !c.missing)
-    .map((c) => ({ name: c.name, version: c.version, path: c.path, outdated: c.outdated, others: c.others }))
+    .map((c) => ({
+      name: c.name,
+      version: c.version,
+      path: c.path,
+      outdated: c.outdated,
+      others: c.others,
+      ...(models[c.name]?.length ? { models: models[c.name] } : {}),
+    }))

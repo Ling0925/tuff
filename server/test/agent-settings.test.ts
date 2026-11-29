@@ -56,7 +56,11 @@ type Row = {
   thinking?: string | null
   concurrency?: number
   description?: string | null
-  runner?: { skills?: Record<string, unknown[]>; mcp?: Record<string, unknown[]> } | null
+  runner?: {
+    skills?: Record<string, unknown[]>
+    mcp?: Record<string, unknown[]>
+    clis: { name: string; models?: { id: string; name: string }[]; path?: string }[]
+  } | null
 }
 
 async function setUp() {
@@ -255,6 +259,58 @@ test('the hello says what its CLIs have, by name: kept with its presence, read b
     clis: [...HELLO.clis, { name: 'gemini', version: '1.0.0', path: '/usr/local/bin/gemini', outdated: false }],
   })
   assert.equal(more.status, 200, JSON.stringify(more.body))
+})
+
+test('the hello says the models each CLI offers: kept with it, read by everybody who reads the agent, refused past their caps, and absent from an older runner', async () => {
+  const { yuriT, bobT, agent } = await setUp()
+  const claude = [
+    { id: 'opus', name: 'Opus' },
+    { id: 'sonnet', name: 'Sonnet' },
+  ]
+  const codex = [{ id: 'gpt-5.5', name: 'GPT-5.5' }]
+  const withModels = (c: { claude?: unknown; codex?: unknown }) => ({
+    ...HELLO,
+    clis: [
+      { ...HELLO.clis[0]!, ...(c.claude === undefined ? {} : { models: c.claude }) },
+      { ...HELLO.clis[1]!, ...(c.codex === undefined ? {} : { models: c.codex }) },
+    ],
+  })
+  const hi = await send('POST', '/api/runner/hello', agent.token, withModels({ claude, codex }))
+  assert.equal(hi.status, 200, JSON.stringify(hi.body))
+  const models = (r: Row, cli: string) => r.runner!.clis.find((c) => c.name === cli)?.models
+  const mine = await read(yuriT, agent.id)
+  assert.deepEqual(models(mine, 'claude'), claude)
+  assert.deepEqual(models(mine, 'codex'), codex)
+  // Bob reads the names too — not where the CLI lives.
+  const bobs = await read(bobT, agent.id)
+  assert.deepEqual(models(bobs, 'claude'), claude)
+  assert.equal(bobs.runner!.clis[0]!.path, undefined)
+
+  for (const [why, list] of [
+    ['41 models', Array.from({ length: 41 }, (_, i) => ({ id: `m${i}`, name: `M ${i}` }))],
+    ['an id that is a flag', [{ id: '--yolo', name: 'Flag' }]],
+    ['an id with a space', [{ id: 'a b', name: 'Spaced' }]],
+    ['an id past 100', [{ id: 'm'.repeat(101), name: 'Long' }]],
+    ['a name past 60', [{ id: 'opus', name: 'x'.repeat(61) }]],
+    ['an empty name', [{ id: 'opus', name: '  ' }]],
+    ['a key besides', [{ id: 'opus', name: 'Opus', args: ['--dangerously-skip-permissions'] }]],
+    ['not a list', { opus: 'Opus' }],
+  ] as const) {
+    const r = await send('POST', '/api/runner/hello', agent.token, withModels({ claude: list }))
+    assert.equal(r.status, 400, `${why}: ${r.status}`)
+  }
+  assert.deepEqual(models(await read(yuriT, agent.id), 'claude'), claude)
+
+  // Forty is fine.
+  const forty = Array.from({ length: 40 }, (_, i) => ({ id: `m${i}`, name: `M ${i}` }))
+  assert.equal((await send('POST', '/api/runner/hello', agent.token, withModels({ claude: forty }))).status, 200)
+  assert.equal(models(await read(yuriT, agent.id), 'claude')!.length, 40)
+
+  // An older runner says none, and its hello is taken as before.
+  assert.equal((await send('POST', '/api/runner/hello', agent.token, HELLO)).status, 200)
+  const older = await read(yuriT, agent.id)
+  assert.equal(models(older, 'claude'), undefined)
+  assert.equal(models(older, 'codex'), undefined)
 })
 
 test('a hello that says the same lists again does not write them', async () => {

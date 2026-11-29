@@ -213,6 +213,92 @@ test('Runtime: the CLI, model, thinking and how many at once are saved, read bac
   expect((claimed.body.run as { agent: unknown }).agent).toEqual({ cli: 'codex', model: 'gpt-5.1-codex', thinking: 'high' })
 })
 
+test('Runtime: the model is picked from what its CLI offers, Other… takes an id by hand, and a reader sees its name', async ({ page }) => {
+  await login(page)
+  await page.locator('aside [data-project]').first().waitFor({ timeout: 30_000 })
+  const a = await connect(page, 'runner')
+  const offers = {
+    ...HELLO,
+    clis: [
+      {
+        ...HELLO.clis[0]!,
+        models: [
+          { id: 'opus', name: 'Opus' },
+          { id: 'sonnet', name: 'Sonnet' },
+        ],
+      },
+      { ...HELLO.clis[1]!, models: [{ id: 'gpt-5.5', name: 'GPT-5.5' }] },
+    ],
+  }
+  expect((await asRunner(page, a.token, '/runner/hello', offers)).status).toBe(200)
+  await page.goto(`/${a.ws}/members/${a.agentId}?tab=settings`)
+  const runtime = page.locator('[data-agent-runtime]')
+  await expect(runtime).toBeVisible({ timeout: 30_000 })
+  const patched = () => page.waitForResponse((r) => r.url().endsWith(`/api/agents/${a.agentId}`) && r.request().method() === 'PATCH')
+  const sent = async (p: ReturnType<typeof patched>) => {
+    const r = await p
+    expect(r.status()).toBe(200)
+    return JSON.parse(r.request().postData() ?? '{}') as Record<string, unknown>
+  }
+
+  // A picker of what Claude Code offers there, its default first, in place of the field and as tall.
+  const pick = runtime.getByTestId('agent-model-pick')
+  await expect(pick.locator('option')).toHaveText(['Claude Code default', 'Opus', 'Sonnet', 'Other…'])
+  await expect(pick).toHaveValue('')
+  await expect(runtime.getByTestId('agent-model')).toHaveCount(0)
+  expect((await pick.boundingBox())!.height).toBe(32)
+  await expect(runtime).toContainText('The models Claude Code offers on iMac')
+
+  let saved = patched()
+  await pick.selectOption('sonnet')
+  expect(await sent(saved)).toEqual({ model: 'sonnet' })
+
+  // Other… opens a field on its own row, focused; nothing above it moves.
+  const inPanel = async () => (await pick.boundingBox())!.y - (await runtime.boundingBox())!.y
+  const at = await inPanel()
+  await pick.selectOption({ label: 'Other…' })
+  const field = runtime.getByTestId('agent-model')
+  await expect(field).toBeFocused()
+  await expect(field).toHaveValue('')
+  expect(await inPanel()).toBe(at)
+  expect((await field.boundingBox())!.height).toBe(32)
+  saved = patched()
+  await field.fill('claude-opus-4-1')
+  await field.press('Enter')
+  expect(await sent(saved)).toEqual({ model: 'claude-opus-4-1' })
+
+  // Read back, the id typed by hand is kept by its id, and said not to be in the list.
+  await page.reload()
+  await expect(pick).toHaveValue('claude-opus-4-1', { timeout: 30_000 })
+  await expect(pick.locator('option')).toHaveText(['Claude Code default', 'Opus', 'Sonnet', 'claude-opus-4-1', 'Other…'])
+  await expect(runtime).toContainText('Not in Claude Code’s list')
+  await expect(runtime.getByTestId('agent-model')).toHaveCount(0)
+
+  // Another CLI keeps the model, and offers its own list.
+  saved = patched()
+  await runtime.getByTestId('agent-cli').selectOption('codex')
+  expect(await sent(saved)).toEqual({ cli: 'codex' })
+  await expect(pick.locator('option')).toHaveText(['Codex default', 'GPT-5.5', 'claude-opus-4-1', 'Other…'])
+  await expect(pick).toHaveValue('claude-opus-4-1')
+  await expect(runtime).toContainText('Not in Codex’s list')
+  saved = patched()
+  await pick.selectOption('gpt-5.5')
+  expect(await sent(saved)).toEqual({ model: 'gpt-5.5' })
+  await expect(pick.locator('option')).toHaveText(['Codex default', 'GPT-5.5', 'Other…'])
+
+  // Somebody who cannot change it reads the model by its name.
+  await page.route(/\/api\/agents$/, async (route) => {
+    const r = await route.fetch()
+    const body = (await r.json()) as { agents: { actor_id: string; can_manage: boolean }[] }
+    for (const g of body.agents) if (g.actor_id === a.agentId) g.can_manage = false
+    await route.fulfill({ response: r, json: body })
+  })
+  await page.reload()
+  const shown = page.locator('[data-agent-runtime-shown]')
+  await expect(shown).toBeVisible({ timeout: 30_000 })
+  await expect(shown.locator('[data-agent-model-shown]')).toHaveText('GPT-5.5')
+})
+
 test('Capabilities lists the skills and MCP servers its runner said, and marks Tuff’s own', async ({ page }) => {
   await login(page)
   await page.locator('aside [data-project]').first().waitFor({ timeout: 30_000 })

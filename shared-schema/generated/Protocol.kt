@@ -1081,11 +1081,18 @@ data class RunnerPresence (
 
 @Serializable
 data class RunnerCLI (
+    val models: List<Model>? = null,
     val name: String,
     val others: List<String>? = null,
     val outdated: Boolean,
     val path: String? = null,
     val version: String? = null
+)
+
+@Serializable
+data class Model (
+    val id: String,
+    val name: String
 )
 
 @Serializable
