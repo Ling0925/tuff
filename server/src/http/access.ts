@@ -540,10 +540,17 @@ async function callback(c: Context, p: Provider, params: { code?: string; state?
      back rather than signed in. Read from the
      challenge's row, which only a start that counted wrote. */
   let desktop = false
+  let appCode = ''
   if (bound.bind?.startsWith('app:')) {
     binding = bound.bind
-    const [row] = await asAuth((tx) => tx<{ client: string | null }[]>`select auth_app_start_client(${bound.bind!.slice(4)}) as client`)
+    const challenge = bound.bind.slice(4)
+    const [row] = await asAuth((tx) => tx<{ client: string | null }[]>`select auth_app_start_client(${challenge}) as client`)
     desktop = row?.client === 'desktop'
+    /* What the browser shows beside the way back, and the app beside its
+       waiting: six characters from the one challenge, so a sign-in
+       somebody else started — with their own challenge — shows a code the
+       Mac in front of the person does not. */
+    if (desktop) appCode = `&app_code=${desktopCode(challenge)}`
   } else {
     const browser = generateToken('hob')
     binding = `web:${hashToken(browser)}`
@@ -564,7 +571,27 @@ async function callback(c: Context, p: Provider, params: { code?: string; state?
   /* Somebody known, signed in and not joined: the invitation goes back with
      the ticket, and the page opens it once signed in, to be pressed. */
   const waiting = invite && 'press' in who && who.press ? `&invite=${encodeURIComponent(invite)}` : ''
-  return c.redirect(`/signin?handoff=${encodeURIComponent(ticket)}${waiting}${desktop ? '&app_client=desktop' : ''}`)
+  return c.redirect(`/signin?handoff=${encodeURIComponent(ticket)}${waiting}${desktop ? `&app_client=desktop${appCode}` : ''}`)
+}
+
+/* Crockford's base32: no I, L, O or U, so no character on the screen reads
+   as another. */
+const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
+
+/**
+ * The code the Mac app's sign-in shows on both sides:
+ * the first six characters of
+ * `sha256('tuff-desktop-code:' + challenge)` in Crockford's base32 — its
+ * first thirty bits — written `XXX-XXX`. The app works it out from its own
+ * challenge (`codeOf` in `desktop/src/signin.js`), so the two agree only
+ * when the sign-in in the browser is the one this Mac began. Not a secret,
+ * and it proves nothing to the server: it is for the person to compare.
+ */
+export function desktopCode(challenge: string): string {
+  const n = createHash('sha256').update(`tuff-desktop-code:${challenge}`).digest().readUInt32BE(0) >>> 2
+  let out = ''
+  for (let i = 5; i >= 0; i--) out += CROCKFORD[(n >>> (i * 5)) & 31]
+  return `${out.slice(0, 3)}-${out.slice(3)}`
 }
 
 /**

@@ -627,3 +627,37 @@ test('two runs on one resumed session each count once: the task’s spend adds t
   )
   assert.equal(Math.round(spend.reduce((n, s) => n + s.cost_usd, 0) * 100), 3)
 })
+
+/*
+ * The Mac app asks `GET /api/me` with a token before it keeps it as a
+ * runner's: whose it
+ * is, in which workspace, and whether it is a runner's — `agent.run` in its
+ * `can`, and nowhere else. Read, so asking writes nothing: no hello.
+ */
+test('GET /api/me says agent.run for a runner agent’s own token and for nobody else’s, and writes nothing', async () => {
+  const { boss, project, yuri, yuriT, agent } = await setUp()
+  const me = await send('GET', '/api/me', agent.token)
+  assert.equal(me.status, 200)
+  assert.equal((me.body.actor as { id: string; name: string }).id, agent.id)
+  assert.equal((me.body.actor as { name: string }).name, 'Runner')
+  assert.equal(typeof (me.body.workspace as { name: string }).name, 'string')
+  assert.equal(me.body.via_mcp, true)
+  assert.ok((me.body.can as string[]).includes('agent.run'))
+  const [p] = await owner<{ n: number }[]>`select count(*)::int as n from agent_runner where agent_id = ${agent.id}`
+  assert.equal(p!.n, 0)
+
+  const personsToken = await issueApiToken(yuri.actorId, boss.workspaceId, 'cli', [], 30, null)
+  const mcp = await send('POST', '/api/agents', yuriT, { name: 'Mcp', project_ids: [project], reach: 'mcp' })
+  for (const [who, token] of [
+    ['its connector’s session', yuriT],
+    ['its connector’s own token', personsToken],
+    ['an agent reached through MCP', mcp.body.token as string],
+  ] as const) {
+    const r = await send('GET', '/api/me', token)
+    assert.equal(r.status, 200, who)
+    assert.equal((r.body.can as string[]).includes('agent.run'), false, who)
+  }
+  // Its reach changed, it is no runner's any more.
+  assert.equal((await send('PUT', `/api/agents/${agent.id}/reach`, yuriT, { reach: 'mcp' })).status, 200)
+  assert.equal(((await send('GET', '/api/me', agent.token)).body.can as string[]).includes('agent.run'), false)
+})

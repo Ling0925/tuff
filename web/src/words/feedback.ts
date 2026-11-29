@@ -27,6 +27,10 @@ export const FEEDBACK = say({
   sent: ['Request sent', 'Demande envoyée'],
   sentBody: ['Thanks. The team will see it.', 'Merci. L’équipe la verra.'],
   another: ['Send another request', 'Envoyer une autre demande'],
+  /* Opened inside the Mac app, which runs no script from anywhere else,
+     Cloudflare's check included. */
+  inBrowser: ['Open this page in your browser to send a request.', 'Ouvrez cette page dans votre navigateur pour envoyer une demande.'],
+  openInBrowser: ['Open in browser', 'Ouvrir dans le navigateur'],
   failed: ['Couldn’t send your request. Try again.', 'Impossible d’envoyer votre demande. Réessayez.'],
   missing: ['This page doesn’t exist.', 'Cette page n’existe pas.'],
   missingBody: ['Check the address and try again.', 'Vérifiez l’adresse et réessayez.'],

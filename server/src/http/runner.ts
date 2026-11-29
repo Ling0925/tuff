@@ -65,9 +65,20 @@ const cut = (s: string, n: number) => {
  * database says it is reached by runner.
  */
 async function isRunner(ctx: AuthContext): Promise<boolean> {
+  return allow(ctx, 'agent.run', { runner: await reachedByRunner(ctx) })
+}
+
+/**
+ * What the database says `can()`'s `runner` is for the one asking: an
+ * agent, through its own token, reached by runner now. A read, nothing
+ * written — `GET /api/me` asks it too, so its `can` carries `agent.run` for
+ * a runner's token, which the Mac app checks a token against before it
+ * keeps it.
+ */
+export async function reachedByRunner(ctx: AuthContext): Promise<boolean> {
   if (!ctx.agent || !ctx.viaMcp || ctx.sessionId) return false
   const [g] = await withActor(ctx.actorId, ctx.workspaceId, (tx) => tx<{ yes: boolean }[]>`select agent_is_runner(${ctx.actorId}) as yes`)
-  return allow(ctx, 'agent.run', { runner: g?.yes === true })
+  return g?.yes === true
 }
 
 /** A run's state changed, or it said more: the open task hears it, as its own changes. */

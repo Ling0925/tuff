@@ -83,10 +83,19 @@ function aPhone(raw: unknown): Device | null {
   }
 }
 
-function aDesktop(raw: unknown, device: string): Device | null {
+/**
+ * The Mac's row is named by who registered it as well as by its device:
+ * `push_claim` takes whatever row has the endpoint, whoever's it was, so a
+ * name made of the device alone let somebody who had the same device id —
+ * it is the page's, and a page can be told any — take another person's
+ * Mac off their list. Nothing reads the endpoint back: the worker says a
+ * desktop push on the person's socket, and the clear-out goes by the
+ * device column.
+ */
+function aDesktop(raw: unknown, actorId: string, device: string): Device | null {
   const p = Desktop.safeParse(raw)
   if (!p.success) return null
-  return { kind: 'desktop', endpoint: `desktop:${device}`, p256dh: null, auth: null, said: p.data.said ?? null }
+  return { kind: 'desktop', endpoint: `desktop:${actorId}:${device}`, p256dh: null, auth: null, said: p.data.said ?? null }
 }
 
 function anAndroid(raw: unknown): Device | null {
@@ -149,7 +158,8 @@ push.post('/push', async (c) => {
     mac = s?.device ?? null
     if (!mac) return c.json({ error: { code: 'no_device', message: 'Sign in again to turn on notifications on this device.' } }, 400)
   }
-  const device = kind === 'apns' ? aPhone(raw) : kind === 'fcm' ? anAndroid(raw) : kind === 'desktop' ? aDesktop(raw, mac!) : aBrowser(raw)
+  const device =
+    kind === 'apns' ? aPhone(raw) : kind === 'fcm' ? anAndroid(raw) : kind === 'desktop' ? aDesktop(raw, ctx.actorId, mac!) : aBrowser(raw)
   if (!device) return c.json({ error: { code: 'invalid' } }, 400)
 
   const id = uuidv7()

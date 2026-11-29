@@ -20,6 +20,7 @@ process.env.GITHUB_PRIVATE_KEY = generateKeyPairSync('rsa', { modulusLength: 204
 const { app } = await import('../src/http/routes.js')
 const { registerUser } = await import('../src/auth/flows.js')
 const { closeDb } = await import('./helpers.js')
+const { desktopCode } = await import('../src/http/access.js')
 
 after(async () => {
   await closeDb()
@@ -348,6 +349,9 @@ test('the Mac app’s start sends the browser to the way back, and its ticket is
   const at = new URL(back, 'https://usetuff.com')
   assert.equal(at.pathname, '/signin')
   assert.equal(at.searchParams.get('app_client'), 'desktop')
+  // And the code the Mac shows beside its waiting, worked out from the same challenge.
+  assert.equal(at.searchParams.get('app_code'), desktopCode(mac.challenge))
+  assert.match(at.searchParams.get('app_code')!, /^[0-9A-HJKMNP-TV-Z]{3}-[0-9A-HJKMNP-TV-Z]{3}$/)
   assert.equal(browser, '')
   // Nothing about the ticket changed: no secret, no session; the secret, one.
   assert.equal((await exchange(ticketIn(back), { native: true })).status, 401)
@@ -355,6 +359,14 @@ test('the Mac app’s start sends the browser to the way back, and its ticket is
   // A phone's sheet is sent back as it always was.
   const phone = await signIn(who, { challenge: pairOf(`phone-${stamp}`).challenge, sheet: true })
   assert.equal(new URL(phone, 'https://usetuff.com').searchParams.get('app_client'), null)
+  assert.equal(new URL(phone, 'https://usetuff.com').searchParams.get('app_code'), null)
+})
+
+/* The same vector as `desktop/test/signin.test.js`: the server and the app
+   work the code out the same way, or the person is shown two different ones. */
+test('the Mac app’s code is its challenge’s, worked out as the app does', () => {
+  assert.equal(desktopCode('Pa1NQwpeSjYoIJqLyfinxhCcEJk_v3T641mLcJH12u0'), '881-Q24')
+  assert.notEqual(desktopCode(pairOf('another').challenge), '881-Q24')
 })
 
 test('the Mac app’s word counts only beside a challenge that does, and no other word is taken', async () => {
@@ -364,6 +376,7 @@ test('the Mac app’s word counts only beside a challenge that does, and no othe
   // From a page's link, with a challenge in it: the ticket is the browser's, and no way back is offered.
   const fromPage = await signIn(who, { challenge: pairOf(`page-${stamp}`).challenge, client: 'desktop' })
   assert.equal(new URL(fromPage, 'https://usetuff.com').searchParams.get('app_client'), null)
+  assert.equal(new URL(fromPage, 'https://usetuff.com').searchParams.get('app_code'), null)
   assert.match(browser, /^hob_/)
   assert.equal((await exchange(ticketIn(fromPage), { cookie: browser })).status, 200)
   // From outside, with no challenge: the browser's too.

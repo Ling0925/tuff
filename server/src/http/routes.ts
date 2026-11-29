@@ -4,7 +4,7 @@ import { address } from './address.js'
 import { waysIn } from './waysIn.js'
 import { agents } from './agents.js'
 import { agentWork } from './agentWork.js'
-import { runner } from './runner.js'
+import { reachedByRunner, runner } from './runner.js'
 import { password } from './password.js'
 import { ownership } from './ownership.js'
 import { Hono, type Context } from 'hono'
@@ -836,7 +836,10 @@ app.get('/api/me', async (c) => {
     ...planSaid(ctx),
     settings: ctx.settings,
     via_mcp: ctx.viaMcp,
-    can: allowedActions(ctx, { inProject: true, isAuthor: true }),
+    /* With `agent.run` for a runner's own token, which the Mac app reads
+       to know a token is the agent's it was offered before keeping it.
+       Nobody else's answer asks the database. */
+    can: allowedActions(ctx, { inProject: true, isAuthor: true, runner: await reachedByRunner(ctx) }),
     /* On a host's session, what the person's role allows at usetuff.com and
        this session may not do — so the app can point there rather than
        hide it. Worked out here,

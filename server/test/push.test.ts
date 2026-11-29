@@ -804,3 +804,29 @@ test('the Mac app is told on its socket what the worker would have pushed, once,
   assert.equal(refused.status, 400)
   assert.equal((refused.body.error as { code: string }).code, 'no_device')
 })
+
+/*
+ * The device id is the page's, and a page can be told anybody's. Two people
+ * on the same one — somebody who learned it, or two accounts on one Mac —
+ * each keep their own row: registering never takes another person's Mac
+ * off their list.
+ */
+test('a Mac registered by somebody on the same device id leaves the other person’s row standing', async () => {
+  const one = await makeOwner()
+  const two = await makeOwner()
+  const device = await onADevice(one.ctx.actorId)
+  await admin`update refresh_session set device = ${device} where actor_id = ${two.ctx.actorId}`
+  assert.equal((await call('/api/push', one.token, { method: 'POST', body: { desktop: true } })).status, 201)
+  assert.equal((await call('/api/push', two.token, { method: 'POST', body: { desktop: true } })).status, 201)
+  const rows = await admin<{ actor_id: string; endpoint: string }[]>`
+    select actor_id, endpoint from push_subscription
+    where kind = 'desktop' and deleted_at is null and actor_id in (${one.ctx.actorId}, ${two.ctx.actorId})`
+  assert.deepEqual(
+    rows.map((r) => r.endpoint).sort(),
+    [`desktop:${one.ctx.actorId}:${device}`, `desktop:${two.ctx.actorId}:${device}`].sort(),
+  )
+  assert.deepEqual(
+    ((await call('/api/push', one.token)).body.devices as { kind: string }[]).map((d) => d.kind),
+    ['desktop'],
+  )
+})

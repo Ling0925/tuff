@@ -119,8 +119,8 @@ export type WebEdition = {
     cancelSignIn(): void
     /** The sign-in screen while the browser has it. */
     Waiting: ComponentType<{ onCancel: () => void }>
-    /** `/signin?app_client=desktop` in a browser: the way back to the app, never a trade. */
-    BackToApp: ComponentType<{ handoff: string }>
+    /** `/signin?app_client=desktop` in a browser: the way back to the app beside the code to compare, never a trade. */
+    BackToApp: ComponentType<{ handoff: string; code: string | null }>
     /** Run on this Mac, beside a runner agent's token. */
     RunHere: ComponentType<{ agentId: string; name: string; token: string }>
     /** Running on this Mac, and the press that stops it. */
