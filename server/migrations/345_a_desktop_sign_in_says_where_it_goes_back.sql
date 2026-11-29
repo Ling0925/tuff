@@ -30,7 +30,7 @@ alter table auth_app_start add constraint auth_app_start_client_known check (cli
 
 /* As 185 wrote it, in case an earlier draft of this took it away. */
 create or replace function auth_app_start_once(p_challenge text) returns boolean
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 begin
   insert into auth_app_start (challenge) values (p_challenge)
   on conflict (challenge) do update set created_at = now(), client = null
@@ -39,7 +39,7 @@ begin
 end $$;
 
 create or replace function auth_app_start_once(p_challenge text, p_client text) returns boolean
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 begin
   /* One left from more than an hour ago is as good as gone. */
   insert into auth_app_start (challenge, client) values (p_challenge, p_client)
@@ -51,7 +51,7 @@ end $$;
 /* Which app began the start this challenge was made for: `desktop`, or
    null for the phone apps and for a challenge kept no longer. */
 create or replace function auth_app_start_client(p_challenge text) returns text
-language sql stable security definer set search_path = public as $$
+language sql stable security definer set search_path = public, pg_temp as $$
   select client from auth_app_start
   where challenge = p_challenge and created_at > now() - interval '1 hour'
 $$;
