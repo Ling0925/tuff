@@ -83,8 +83,26 @@ export async function reachedByRunner(ctx: AuthContext): Promise<boolean> {
   return g?.yes === true
 }
 
-/** A run's state changed, or it said more: the open task hears it, as its own changes. */
-async function told(tx: Tx, run: { id: string; project_id: string | null; object_type: string; object_id: string; agent_id: string }) {
+/**
+ * A run's state changed, or it said more: the open task hears it, as its
+ * own changes. A room hears a change of state from the row's own trigger
+ * (`agent_run_said_in_room`, migration 350); `steps` says the steps,
+ * which change no row of the run, there too.
+ */
+async function told(
+  tx: Tx,
+  run: { id: string; project_id: string | null; object_type: string; object_id: string; agent_id: string },
+  { steps = false }: { steps?: boolean } = {},
+) {
+  if (steps && run.object_type === 'conversation') {
+    await publish(
+      `conversation:${run.object_id}`,
+      'agent.working',
+      { conversation_id: run.object_id, agent_id: run.agent_id, run_id: run.id },
+      tx,
+    )
+    return
+  }
   if (run.object_type !== 'task' || !run.project_id) return
   await publish(`project:${run.project_id}`, 'agent.run', { run_id: run.id, task_id: run.object_id, agent_id: run.agent_id }, tx)
 }
@@ -454,7 +472,7 @@ runner.post('/runner/runs/:id/steps', async (c) => {
       delete from agent_run_step
       where run_id = ${run.id} and seq < (
         select s.seq from agent_run_step s where s.run_id = ${run.id} order by s.seq desc offset ${STEPS_KEPT - 1} limit 1)`
-    await told(tx, run)
+    await told(tx, run, { steps: true })
     return { stop: run.stop_asked }
   })
   if (done === 'missing') return c.json(missing, 404)
@@ -563,20 +581,29 @@ type Row = {
   created_by: string | null
   step: { seq: number; kind: string; title: string; at: string } | null
   steps_count: number
+  /** In a room: the message that woke it, and the thread it is in. */
+  woke: { id: string; parent_id: string | null } | null
 }
 
 /** A moment as the cursors write it, to the microsecond. */
 const at = (col: string) => `to_char(${col} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`
 
 /** The runs, read as the reader under row-level security, newest first. */
-type Which = { task: string } | { agent: string; workspace: string } | { run: string }
+type Which =
+  | { task: string }
+  | { agent: string; workspace: string }
+  | { run: string }
+  | { conversation: string; workspace: string; open: boolean }
 function runRows(tx: Tx, which: Which, cursor: { at: string; id: string | null } | null, limit: number) {
   const where =
     'task' in which
       ? tx`r.object_id = ${which.task} and r.object_type = 'task'`
       : 'agent' in which
         ? tx`r.agent_id = ${which.agent} and r.workspace_id = ${which.workspace}`
-        : tx`r.id = ${which.run}`
+        : 'conversation' in which
+          ? tx`r.object_id = ${which.conversation} and r.object_type = 'conversation' and r.workspace_id = ${which.workspace}
+               ${which.open ? tx`and r.state in ('queued', 'running')` : tx``}`
+          : tx`r.id = ${which.run}`
   return tx<Row[]>`
     select r.id, r.agent_id, ga.name as agent_name, ga.avatar_key as agent_avatar,
            r.object_type::text as object_type, r.object_id, r.project_id, r.handle, r.title, r.reason,
@@ -590,7 +617,25 @@ function runRows(tx: Tx, which: Which, cursor: { at: string; id: string | null }
            g.takes_work_from, g.created_by,
            (select json_build_object('seq', s.seq, 'kind', s.kind, 'title', s.title, 'at', ${tx.unsafe(at('s.at'))})
             from agent_run_step s where s.run_id = r.id order by s.seq desc limit 1) as step,
-           (select count(*) from agent_run_step s where s.run_id = r.id)::int as steps_count
+           (select count(*) from agent_run_step s where s.run_id = r.id)::int as steps_count,
+           /* In a room, the message that woke it — as the wake of a
+              webhook's finds it (agent_was_woken, migration 270): the
+              latest naming the agent when it was queued, or any line of the
+              other's in a conversation of two — so a screen says it in the
+              thread its answer will go to. */
+           case when r.object_type = 'conversation' then (
+             select json_build_object('id', m.id, 'parent_id', m.parent_id)
+             from message m join conversation c on c.id = m.conversation_id
+             where m.conversation_id = r.object_id and m.workspace_id = r.workspace_id
+               and m.deleted_at is null and m.author_id <> r.agent_id
+               and m.created_at <= r.queued_at + interval '5 seconds'
+               and m.created_at >= r.queued_at - interval '10 minutes'
+               and (m.body::text like '%' || r.agent_id::text || '%'
+                    or (not c.channel and c.project_id is null
+                        and (select count(*) from conversation_member cm
+                             where cm.conversation_id = c.id and cm.deleted_at is null and cm.joined_at is not null) = 2))
+             order by m.created_at desc
+             limit 1) end as woke
     from agent_run r
     join actor ga on ga.id = r.agent_id
     left join agent g on g.actor_id = r.agent_id and g.deleted_at is null
@@ -636,6 +681,7 @@ function shaped(ctx: AuthContext, r: Row, mine: Side) {
     tokens_output,
     tokens_cache_read,
     tokens_cache_write,
+    woke,
     ...rest
   } = facedAs(r as unknown as Record<string, unknown>, 'agent_avatar', 'agent_avatar_url') as unknown as Row & {
     agent_avatar_url: string | null
@@ -652,6 +698,7 @@ function shaped(ctx: AuthContext, r: Row, mine: Side) {
             cache_write: n(tokens_cache_write),
           },
     can_stop: gives,
+    ...(r.object_type === 'conversation' ? { thread_id: woke?.parent_id ?? null, message_id: woke?.id ?? null } : {}),
   }
 }
 
@@ -682,6 +729,31 @@ runner.get('/tasks/:id/runs', async (c) => {
     const [t] = await tx`select 1 from task where id = ${id} and deleted_at is null`
     if (!t) return null
     const rows = await runRows(tx, { task: id }, cursor, limit)
+    return paged(ctx, rows, limit, rows.length ? await connectorOf(tx, ctx) : NO_SIDE)
+  })
+  if (!read) return c.json(missing, 404)
+  return c.json(read)
+})
+
+/**
+ * A room's runs, newest first, as the room: one the reader cannot open is
+ * `404`. `?state=open` for the ones queued or running — what the room
+ * draws under its line.
+ */
+runner.get('/conversations/:id/runs', async (c) => {
+  const ctx = c.get('ctx')
+  const id = c.req.param('id')
+  if (!z.uuid().safeParse(id).success) return c.json(missing, 404)
+  const state = c.req.query('state')
+  if (state !== undefined && state !== 'open') return c.json({ error: { code: 'invalid' } }, 400)
+  const raw = c.req.query('cursor')
+  const cursor = raw === undefined ? null : timeCursor(raw)
+  if (raw !== undefined && !cursor) return c.json({ error: { code: 'invalid' } }, 400)
+  const limit = pageSize(c.req.query('limit'), 20, 100)
+  const read = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
+    const [seen] = await tx<{ ok: boolean }[]>`select can_see_conversation(${id}) as ok`
+    if (!seen?.ok) return null
+    const rows = await runRows(tx, { conversation: id, workspace: ctx.workspaceId, open: state === 'open' }, cursor, limit)
     return paged(ctx, rows, limit, rows.length ? await connectorOf(tx, ctx) : NO_SIDE)
   })
   if (!read) return c.json(missing, 404)

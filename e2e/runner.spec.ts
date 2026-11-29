@@ -208,3 +208,127 @@ test('after a runner says goodbye its page reads Not connected without a reload,
   expect((await asRunner(page, token, '/runner/hello', HELLO)).status).toBe(200)
   await expect(line).toHaveAttribute('data-runner-status', 'on', { timeout: 5_000 })
 })
+
+/** As me: a message in a room, through my own session. */
+async function sayIn(page: Page, room: string, text: string): Promise<number> {
+  return page.evaluate(
+    async ([r, t]) => {
+      const s = JSON.parse(localStorage.getItem('session') ?? '{}') as { access_token?: string }
+      const res = await fetch(`/api/conversations/${r}/messages`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${s.access_token}`, 'x-api-version': '1', 'content-type': 'application/json' },
+        body: JSON.stringify({ body: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: t }] }] } }),
+      })
+      return res.status
+    },
+    [room, text] as const,
+  )
+}
+
+/*
+ * In a room. Somebody wrote to a
+ * runner agent and nothing said it had taken the message.
+ */
+test('a runner’s run on a direct message is said under the line: soon, then working with its step, its steps on a press, Stop, and gone when it finishes', async ({
+  page,
+}) => {
+  await login(page)
+  const made = await page.evaluate(async (n) => {
+    const s = JSON.parse(localStorage.getItem('session') ?? '{}') as { access_token?: string }
+    const h = { authorization: `Bearer ${s.access_token}`, 'x-api-version': '1', 'content-type': 'application/json' }
+    const projects = (await (await fetch('/api/projects', { headers: h })).json()) as { projects: { id: string; name: string }[] }
+    const p = projects.projects.find((x) => x.name === 'Website')!
+    const name = `Chatty ${String(n).slice(-5)}`
+    const agent = await fetch('/api/agents', {
+      method: 'POST',
+      headers: h,
+      body: JSON.stringify({ name, project_ids: [p.id], reach: 'runner' }),
+    })
+    if (!agent.ok) return { error: `agents ${agent.status}` }
+    const { agent_id, token } = (await agent.json()) as { agent_id: string; token: string }
+    const dm = await fetch('/api/conversations/direct', { method: 'POST', headers: h, body: JSON.stringify({ actor_ids: [agent_id] }) })
+    if (!dm.ok) return { error: `direct ${dm.status}` }
+    const { id } = (await dm.json()) as { id: string }
+    return { name, token, room: id, ws: location.pathname.split('/')[1] ?? '' }
+  }, Date.now())
+  if ('error' in made) throw new Error(made.error)
+  const { name, token, room, ws } = made
+
+  await page.goto(`/${ws}/chat/${room}`)
+  const composer = page.locator('[data-chat-composer]').first()
+  await expect(composer).toBeVisible({ timeout: 30_000 })
+  const slot = page.locator('[data-typing-line]').first()
+  const before = await composer.boundingBox()
+  const tall = (await slot.boundingBox())?.height
+  expect(tall).toBe(20)
+
+  /* Written to: it will start soon — and the slot, a line tall all along, moves nothing. */
+  const heights = await drawnWhole(
+    page,
+    '[data-typing-line]',
+    async () => {
+      expect(await sayIn(page, room, 'Look at the build?')).toBe(201)
+      await expect(slot.locator('[data-run-said]')).toHaveText(`${name} will start soon`, { timeout: 15_000 })
+    },
+    600,
+  )
+  expect(heights, `the line changed height: ${heights.join(' → ')}`).toEqual([20])
+  expect(await composer.boundingBox()).toEqual(before)
+
+  /* Taken, and two steps said: working, with the step it is on. */
+  expect((await asRunner(page, token, '/runner/hello', HELLO)).status).toBe(200)
+  const claimed = await asRunner(page, token, '/runner/claim', { machine: 'MacBook-Pro', cli: 'claude', cli_version: '2.1.332' })
+  expect(claimed.status).toBe(200)
+  const run = claimed.body.run as { id: string; object_type: string }
+  expect(run.object_type).toBe('conversation')
+  await asRunner(page, token, `/runner/runs/${run.id}/steps`, {
+    steps: [
+      { seq: 0, kind: 'thought', title: 'Reading the message' },
+      { seq: 1, kind: 'tool', title: 'Bash — **Read** the build log', detail: 'pnpm build\n3 errors' },
+    ],
+  })
+  await expect(slot.locator('[data-run-said]')).toHaveText(`${name} is working…`, { timeout: 15_000 })
+  await expect(slot.locator('[data-run-step]')).toHaveText('Bash — Read the build log', { timeout: 15_000 })
+  expect((await slot.boundingBox())?.height).toBe(tall)
+  expect(await composer.boundingBox()).toEqual(before)
+
+  /* Pressed: its steps, the task's own list, each opening to its detail. */
+  await slot.getByTestId('room-run-open').click()
+  const steps = page.locator('[data-room-run-steps]')
+  await expect(steps).toBeVisible()
+  await expect(steps.locator('[data-run-step-row]')).toHaveCount(2)
+  await steps.locator('[data-run-step-row="1"]').click()
+  await expect(steps.locator('[data-run-step-detail="1"]')).toContainText('3 errors')
+  /* A step said while they are open arrives in them. */
+  await asRunner(page, token, `/runner/runs/${run.id}/steps`, { steps: [{ seq: 2, kind: 'text', title: 'Writing the answer' }] })
+  await expect(steps.locator('[data-run-step-row]')).toHaveCount(3, { timeout: 15_000 })
+  await page.keyboard.press('Escape')
+  await expect(steps).toHaveCount(0)
+  await expect(slot.locator('[data-run-step]')).toHaveText('Writing the answer')
+
+  /* Stop: stopping at once, heard by the runner, and a quiet line once it has stopped, which then goes. */
+  await slot.getByTestId('room-run-stop').click()
+  await expect(slot.locator('[data-run-said]')).toHaveText(`${name} is stopping…`)
+  await expect(slot.getByTestId('room-run-stop')).toHaveCount(0)
+  await expect
+    .poll(async () => (await asRunner(page, token, '/runner/hello', { ...HELLO, running: [run.id] })).body.stop, { timeout: 10_000 })
+    .toEqual([run.id])
+  expect((await asRunner(page, token, `/runner/runs/${run.id}/finish`, { outcome: 'stopped' })).status).toBe(200)
+  await expect(page.locator('[data-run-ended]')).toHaveText(`${name} stopped`, { timeout: 15_000 })
+  expect((await slot.boundingBox())?.height).toBe(tall)
+  await expect(page.locator('[data-run-ended]')).toHaveCount(0, { timeout: 10_000 })
+
+  /* Written to again: a run that finishes leaves no line — its answer is the message. */
+  expect(await sayIn(page, room, 'And the tests?')).toBe(201)
+  await expect(slot.locator('[data-run-said]')).toHaveText(`${name} will start soon`, { timeout: 15_000 })
+  const again = await asRunner(page, token, '/runner/claim', { machine: 'MacBook-Pro', cli: 'claude', cli_version: '2.1.332' })
+  expect(again.status).toBe(200)
+  const second = (again.body.run as { id: string }).id
+  await asRunner(page, token, `/runner/runs/${second}/steps`, { steps: [{ seq: 0, kind: 'tool', title: 'Bash — Run the tests' }] })
+  await expect(slot.locator('[data-run-step]')).toHaveText('Bash — Run the tests', { timeout: 15_000 })
+  expect((await asRunner(page, token, `/runner/runs/${second}/finish`, { outcome: 'done' })).status).toBe(200)
+  await expect(page.locator('[data-room-run]')).toHaveCount(0, { timeout: 15_000 })
+  await expect(page.locator('[data-run-ended]')).toHaveCount(0)
+  expect((await slot.boundingBox())?.height).toBe(tall)
+  expect(await composer.boundingBox()).toEqual(before)
+})

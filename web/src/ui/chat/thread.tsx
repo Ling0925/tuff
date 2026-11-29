@@ -15,6 +15,7 @@ import { type Message, hand } from './lines.jsx'
 import { MessageRow, editLastIn } from './messageRow.jsx'
 import { readThread, knownThread } from './threadRead.js'
 import { type Typist, TypingLine } from './typing.jsx'
+import type { RoomRuns } from './roomRuns.jsx'
 import { quoteOf } from './quote.js'
 import { ScheduledOverLine, scheduleFrom } from './scheduledRows.jsx'
 
@@ -46,6 +47,7 @@ export function ThreadPane({
   onDelete,
   typists = [],
   working = [],
+  runs,
   onTyping,
   onAlso,
   alsoTo,
@@ -71,6 +73,8 @@ export function ThreadPane({
   typists?: Typist[]
   /** Agents at work in the room. */
   working?: AgentInRoom[]
+  /** The room's runs, an agent reached by runner at work. */
+  runs?: RoomRuns
   onTyping?: () => void
   /** A reply also said in the room, put up there at once — and taken
       down again if it did not go. */
@@ -323,7 +327,7 @@ export function ThreadPane({
           onEditLast={() => editLastIn(bottom.current?.parentElement, () => field.current?.focus())}
           onSchedule={scheduleFrom({ roomId, parentId: head.id, attach, field, also: alsoNow })}
         />
-        <TypingLine typists={typists} thread={head.id} people={people} meId={meId} working={working} />
+        <TypingLine typists={typists} thread={head.id} people={people} meId={meId} working={working} runs={runs} />
       </div>
       {/* Above a phone's tabs, as the room's own line is. */}
       <div aria-hidden className="shrink-0" style={{ height: 'var(--foot)' }} />

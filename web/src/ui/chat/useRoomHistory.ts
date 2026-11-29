@@ -11,6 +11,7 @@ import { cardsKnown, cardsWithin, tasksOnPage } from '../TaskCard.jsx'
 import { type Message } from './lines.jsx'
 import { sending } from './thread.jsx'
 import { useAgentsWorking, useSayTyping, useTypists } from './typing.jsx'
+import { useRoomRuns } from './roomRuns.jsx'
 import { type ChatProps } from '../Chat.jsx'
 
 /**
@@ -526,6 +527,8 @@ export function useRoomHistory({
   const sayTyping = useSayTyping(say)
   /* And the agents at work in it. */
   const agents = useAgentsWorking(roomId)
+  /* And the runs of an agent reached by runner on a message here. */
+  const runs = useRoomRuns(roomId)
   // biome-ignore lint/correctness/useExhaustiveDependencies: typing's handlers only set its state
   useEffect(() => {
     if (!roomId) return
@@ -540,9 +543,10 @@ export function useRoomHistory({
     const reopened = () => {
       again()
       void agents.read()
+      void runs.read()
     }
     const word = (ev: MessageEvent) => {
-      type Word = { kind?: string; payload?: { actor_id?: string; author_id?: string; thread?: string | null } }
+      type Word = { kind?: string; payload?: { actor_id?: string; author_id?: string; thread?: string | null; run_id?: string } }
       const said = ((): Word | null => {
         try {
           return JSON.parse(String(ev.data)) as Word
@@ -556,9 +560,11 @@ export function useRoomHistory({
         if (said.payload?.actor_id) typing.heard(said.payload.actor_id, said.payload.thread ?? null)
         return
       }
-      /* An agent at work is drawn too, and only its list is read again. */
+      /* An agent at work is drawn too, and only its list is read again:
+         the room's runs when it is a run that changed, which says its id. */
       if (said?.kind === 'agent.working') {
-        void agents.read()
+        if (said.payload?.run_id) void runs.read()
+        else void agents.read()
         return
       }
       if (said?.kind === 'message' && said.payload?.author_id) {
@@ -667,6 +673,7 @@ export function useRoomHistory({
     setBeat,
     typists: typing.typists,
     working: agents.working,
+    runs,
     sayTyping,
   } as const
 }

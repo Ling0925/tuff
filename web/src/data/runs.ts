@@ -33,6 +33,13 @@ export const readRuns = (taskId: string, cursor?: string) =>
     `/tasks/${taskId}/runs?limit=${cursor ? 20 : 5}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`,
   )
 
+/**
+ * A room's runs queued or running — what its line says while an agent
+ * works on a message there. Read again when the room's socket says
+ * `agent.working`, which a run in the room says on every change.
+ */
+export const readRoomRuns = (roomId: string) => api<{ runs: Run[] }>(`/conversations/${roomId}/runs?state=open&limit=20`)
+
 /** One run and its steps — after `after`, the ones since. */
 export const readRun = (runId: string, after?: number) =>
   api<{ run: Run; steps: Step[] }>(`/runs/${runId}${after !== undefined ? `?after=${after}` : ''}`)

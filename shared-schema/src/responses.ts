@@ -1149,8 +1149,12 @@ export const RunRow = z.object({
   steps_count: Count.optional(),
   /** Whether the reader may stop it: `agent.give` on its thing, while it is queued or running. */
   can_stop: z.boolean().optional(),
+  /** In a room: the thread the message that woke it is in, null for the room's own line. Absent on any other thing. */
+  thread_id: Uuid.nullable().optional(),
+  /** In a room: the message that woke it, when one is found. Absent on any other thing. */
+  message_id: Uuid.nullable().optional(),
 })
-/** `GET /api/tasks/:id/runs`, `GET /api/agents/:id/runs` — newest first, by cursor. */
+/** `GET /api/tasks/:id/runs`, `GET /api/conversations/:id/runs`, `GET /api/agents/:id/runs` — newest first, by cursor. */
 export const RunList = z.object({ runs: z.array(RunRow), next_cursor: z.string().nullable().optional() })
 /** `GET /api/runs/:id` — the run and its steps in order (after `?after=` when given). */
 export const RunDetail = z.object({ run: RunRow, steps: z.array(RunStep) })

@@ -2402,7 +2402,11 @@ carries `author_id`, so a reader drops that person from who is typing.
 on the room's topic — said when a wake for a message there is settled and
 when a status naming the room comes, changes or goes; never the words. A
 screen reads `GET /api/conversations/:id/working` again for it; a `message`
-from that agent lets it go at once.
+from that agent lets it go at once. The same
+word with `run_id` is a run of an agent reached by runner in the room
+changing — queued, taken, a step, Stop, finished (migration 350): a screen
+that draws runs reads `GET /api/conversations/:id/runs?state=open` again
+for it, and one that does not reads `/working` as for any other.
 
 Every message in a room's list carries `promoted_task_id`: the task it was
 made into, or null. It is read through the task, so a task deleted since,
@@ -3283,6 +3287,7 @@ And the readers' side:
 | Method | Path | Action |
 | --- | --- | --- |
 | GET | `/api/tasks/:id/runs` | as the task (`404` for one the reader cannot see); `?limit=` (20, at most 100), `?cursor=` → `RunList` — `{ runs: RunRow[], next_cursor }`, newest first by `queued_at` then id. `RunRow` — `{ id, agent_id, agent_name, agent_avatar_url, object_type, object_id, project_id, handle, title, reason, by_name, state, queued_at, started_at, finished_at, machine, cli, cli_version, model, tokens: { input, output, cache_read, cache_write } \| null, cost_usd, error_code, stopped_by_name, stop_asked, step, steps_count, can_stop }`, `step` the latest `{ seq, kind, title, at }`, `can_stop` whether the reader may stop it now |
+| GET | `/api/conversations/:id/runs` | as the room (`can_see_conversation`; `404` for one the reader cannot open, or in another workspace); `?state=open` for the runs queued or running, `?state=` anything else `400`; `?limit=` (20, at most 100), `?cursor=` → `RunList`, newest first. A room's `RunRow` also carries `thread_id` — the thread the message that woke it is in, null for the room's own line — and `message_id`, that message: the latest naming the agent when the run was queued, or any line of the other's in a conversation of two, as `agent_was_woken` finds it (both null when none is found; absent on a run about anything else). What a room draws under its line |
 | GET | `/api/runs/:id` | as its thing (`404` otherwise); `?after=<seq>` for the steps since → `RunDetail` — `{ run: RunRow, steps: [{ seq, kind, title, detail, at }] }` in order |
 | GET | `/api/agents/:id/runs` | `people.read` and `agent.work.read` (the Members screen's, or whoever connected it), never an agent (`403`); `404` for an id that is not an agent here → `RunList`, its runs on what the reader can see |
 | POST | `/api/runs/:id/stop` | whoever may give the agent work there (`agent.give` — its connector's side, or anybody on its projects for one that takes work from them) and may write on the thing (`content.create` on its project; a room they see); `403` otherwise, the run untouched; `404` for a run the reader cannot see; `409` for one finished. A queued run is ended `stopped`; a running one is marked (`stop_asked_at`, `stopped_by`) and its runner hears it in the next hello or steps and finishes it `stopped`. → `RunStopped` — `{ ok: true, state }`. `agent_run_stop` asks again on the rows (the thing visible to the caller, `agent_takes_from`). Logs `agent.run_stopped` in the feed with `{ run_id, agent_id, name, was }` |
@@ -3290,7 +3295,11 @@ And the readers' side:
 Live: a run queued, taken, said a step of, finished or stopped is said on
 its task's project socket as `agent.run { run_id, task_id, agent_id }`;
 the open task reads `/api/tasks/:id/runs` (and `/api/runs/:id?after=`)
-again.
+again. A run in a room is said on the room's own topic instead, as
+`agent.working { conversation_id, agent_id, run_id }`: a change of its
+state or Stop pressed on it by the row's trigger (`agent_run_said_in_room`,
+migration 350), a step by the API that writes it. The open room reads
+`/api/conversations/:id/runs?state=open` again.
 
 The worker, once a minute, closes a run that is running and whose agent's
 runner has said no hello for five minutes as `failed`, `runner_lost`

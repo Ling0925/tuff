@@ -39,7 +39,7 @@ export function ago(at: string, now = Date.now()): string {
 }
 
 /** Why it failed, in words, where Tuff knows; the runner's own code otherwise. */
-function failedSaid(r: Run): string | null {
+export function failedSaid(r: Run): string | null {
   const code = r.error_code
   if (!code) return null
   if (code === 'runner_lost') return R.runnerLost
@@ -95,7 +95,7 @@ export function reasonSaid(r: Run): string {
 const GLYPH = { thought: 'spark', tool: 'prompt', text: 'bubble', error: 'flag' } as const
 
 /** A clock that moves while something is going, and stands still otherwise. */
-function useNow(going: boolean): number {
+export function useNow(going: boolean): number {
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     if (!going) return
@@ -111,7 +111,6 @@ export function RunBlock({ taskId, runs, onRuns }: { taskId: string; runs: Run[]
   const run = runs.find((r) => r.id === chosen) ?? runs[0] ?? null
   const [open, setOpen] = useState(false)
   const [steps, setSteps] = useState<Step[] | null>(null)
-  const [detail, setDetail] = useState<Set<number>>(() => new Set())
   const [said, setSaid] = useState<string | null>(null)
   /* Whether there are older runs than the ones here: unknown until a page
      says, and a full first page says there may be. */
@@ -129,7 +128,6 @@ export function RunBlock({ taskId, runs, onRuns }: { taskId: string; runs: Run[]
     setChosen(null)
     setOpen(false)
     setSteps(null)
-    setDetail(new Set())
     setSaid(null)
     setMore(null)
   }, [taskId])
@@ -258,52 +256,7 @@ export function RunBlock({ taskId, runs, onRuns }: { taskId: string; runs: Run[]
           </span>
           <span className="tabular-nums text-ink-3">{R.steps(count)}</span>
         </button>
-        {open && (
-          <div data-run-steps className="flex flex-col pb-2">
-            {steps === null ? null : steps.length === 0 ? (
-              <p className="px-4 py-2 text-sm text-ink-3">{R.noSteps}</p>
-            ) : (
-              steps.map((s) => {
-                const shown = detail.has(s.seq)
-                return (
-                  <div key={s.seq} className="flex flex-col">
-                    <button
-                      type="button"
-                      data-row
-                      data-run-step-row={s.seq}
-                      aria-expanded={s.detail ? shown : undefined}
-                      disabled={!s.detail}
-                      onClick={() =>
-                        setDetail((had) => {
-                          const next = new Set(had)
-                          if (next.has(s.seq)) next.delete(s.seq)
-                          else next.add(s.seq)
-                          return next
-                        })
-                      }
-                      className="flex min-h-8 items-center gap-3 px-4 py-1 text-left text-sm"
-                      style={{ color: s.kind === 'error' ? 'var(--danger)' : 'var(--ink-2)' }}
-                    >
-                      <span className="flex size-5 shrink-0 items-center justify-center text-ink-3" aria-hidden>
-                        <Icon name={GLYPH[s.kind]} size={12} />
-                      </span>
-                      <span className="min-w-px flex-1 truncate">{asLine(s.title)}</span>
-                    </button>
-                    {shown && s.detail && (
-                      <pre
-                        data-run-step-detail={s.seq}
-                        className="mr-4 mb-2 ml-12 max-h-[240px] overflow-auto rounded-[var(--r-row)] p-3 text-xs leading-4 whitespace-pre-wrap bg-sunken text-ink-2"
-                      >
-                        {s.detail}
-                      </pre>
-                    )}
-                  </div>
-                )
-              })
-            )}
-            <p className="px-4 pt-2 text-xs text-ink-3">{R.stepsKept}</p>
-          </div>
-        )}
+        {open && <StepList key={run.id} steps={steps} />}
       </Panel>
       {said && (
         <p role="alert" className="px-1 text-sm text-danger">
@@ -342,6 +295,62 @@ export function RunBlock({ taskId, runs, onRuns }: { taskId: string; runs: Run[]
         </Panel>
       )}
     </section>
+  )
+}
+
+/**
+ * A run's steps in order, each opening to its detail — the task's run
+ * block draws them under its toggle, and a room's run line in its popover
+ * (`ui/chat/roomRuns.tsx`). `null` while they are being read: nothing,
+ * rather than a frame that fills.
+ */
+export function StepList({ steps }: { steps: Step[] | null }) {
+  const [detail, setDetail] = useState<Set<number>>(() => new Set())
+  return (
+    <div data-run-steps className="flex flex-col pb-2">
+      {steps === null ? null : steps.length === 0 ? (
+        <p className="px-4 py-2 text-sm text-ink-3">{R.noSteps}</p>
+      ) : (
+        steps.map((s) => {
+          const shown = detail.has(s.seq)
+          return (
+            <div key={s.seq} className="flex flex-col">
+              <button
+                type="button"
+                data-row
+                data-run-step-row={s.seq}
+                aria-expanded={s.detail ? shown : undefined}
+                disabled={!s.detail}
+                onClick={() =>
+                  setDetail((had) => {
+                    const next = new Set(had)
+                    if (next.has(s.seq)) next.delete(s.seq)
+                    else next.add(s.seq)
+                    return next
+                  })
+                }
+                className="flex min-h-8 items-center gap-3 px-4 py-1 text-left text-sm"
+                style={{ color: s.kind === 'error' ? 'var(--danger)' : 'var(--ink-2)' }}
+              >
+                <span className="flex size-5 shrink-0 items-center justify-center text-ink-3" aria-hidden>
+                  <Icon name={GLYPH[s.kind]} size={12} />
+                </span>
+                <span className="min-w-px flex-1 truncate">{asLine(s.title)}</span>
+              </button>
+              {shown && s.detail && (
+                <pre
+                  data-run-step-detail={s.seq}
+                  className="mr-4 mb-2 ml-12 max-h-[240px] overflow-auto rounded-[var(--r-row)] p-3 text-xs leading-4 whitespace-pre-wrap bg-sunken text-ink-2"
+                >
+                  {s.detail}
+                </pre>
+              )}
+            </div>
+          )
+        })
+      )}
+      <p className="px-4 pt-2 text-xs text-ink-3">{R.stepsKept}</p>
+    </div>
   )
 }
 

@@ -48,4 +48,17 @@ export const RUNS = say({
   agentRuns: ['Runs', 'Exécutions'],
   noRuns: ['No runs yet.', 'Aucune exécution pour l’instant.'],
   onTask: [(handle: string) => `on ${handle}`, (handle: string) => `sur ${handle}`],
+  /* Under a room's line, while it works on a message there — `ui/chat/roomRuns.tsx`. */
+  roomQueued: [(name: string) => `${name} will start soon`, (name: string) => `${name} va bientôt commencer`],
+  roomWorking: [
+    (name: string, time: string | null) => (time ? `${name} is working… · ${time}` : `${name} is working…`),
+    (name: string, time: string | null) => (time ? `${name} travaille… · ${time}` : `${name} travaille…`),
+  ],
+  roomStopping: [(name: string) => `${name} is stopping…`, (name: string) => `${name} s’arrête…`],
+  roomStopped: [(name: string) => `${name} stopped`, (name: string) => `${name} s’est arrêté`],
+  roomFailed: [
+    (name: string, why: string | null) => (why ? `${name} couldn’t finish: ${why}` : `${name} couldn’t finish`),
+    (name: string, why: string | null) => (why ? `${name} n’a pas pu terminer : ${why}` : `${name} n’a pas pu terminer`),
+  ],
+  roomSteps: [(name: string) => `What ${name} is doing`, (name: string) => `Ce que fait ${name}`],
 })

@@ -5859,7 +5859,9 @@ public enum API {
         public let costUsd: Double?
         public let errorCode, finishedAt, handle: String?
         public let id: String
-        public let machine, model: String?
+        public let machine: String?
+        public let messageID: String?
+        public let model: String?
         public let objectID: String
         public let objectType: ObjectType
         public let projectID: String?
@@ -5870,7 +5872,9 @@ public enum API {
         public let step: RunStep?
         public let stepsCount: Count?
         public let stopAsked: Bool?
-        public let stoppedByName, title: String?
+        public let stoppedByName: String?
+        public let threadID: String?
+        public let title: String?
         public let tokens: Tokens?
 
         public enum CodingKeys: String, CodingKey {
@@ -5884,7 +5888,9 @@ public enum API {
             case costUsd = "cost_usd"
             case errorCode = "error_code"
             case finishedAt = "finished_at"
-            case handle, id, machine, model
+            case handle, id, machine
+            case messageID = "message_id"
+            case model
             case objectID = "object_id"
             case objectType = "object_type"
             case projectID = "project_id"
@@ -5895,10 +5901,11 @@ public enum API {
             case stepsCount = "steps_count"
             case stopAsked = "stop_asked"
             case stoppedByName = "stopped_by_name"
+            case threadID = "thread_id"
             case title, tokens
         }
 
-        public init(agentAvatarURL: String?, agentID: String, agentName: String, byName: String?, canStop: Bool?, cli: String?, cliVersion: String?, costUsd: Double?, errorCode: String?, finishedAt: String?, handle: String?, id: String, machine: String?, model: String?, objectID: String, objectType: ObjectType, projectID: String?, queuedAt: String, reason: RunRowReason, startedAt: String?, state: RunRowState, step: RunStep?, stepsCount: Count?, stopAsked: Bool?, stoppedByName: String?, title: String?, tokens: Tokens?) {
+        public init(agentAvatarURL: String?, agentID: String, agentName: String, byName: String?, canStop: Bool?, cli: String?, cliVersion: String?, costUsd: Double?, errorCode: String?, finishedAt: String?, handle: String?, id: String, machine: String?, messageID: String?, model: String?, objectID: String, objectType: ObjectType, projectID: String?, queuedAt: String, reason: RunRowReason, startedAt: String?, state: RunRowState, step: RunStep?, stepsCount: Count?, stopAsked: Bool?, stoppedByName: String?, threadID: String?, title: String?, tokens: Tokens?) {
             self.agentAvatarURL = agentAvatarURL
             self.agentID = agentID
             self.agentName = agentName
@@ -5912,6 +5919,7 @@ public enum API {
             self.handle = handle
             self.id = id
             self.machine = machine
+            self.messageID = messageID
             self.model = model
             self.objectID = objectID
             self.objectType = objectType
@@ -5924,6 +5932,7 @@ public enum API {
             self.stepsCount = stepsCount
             self.stopAsked = stopAsked
             self.stoppedByName = stoppedByName
+            self.threadID = threadID
             self.title = title
             self.tokens = tokens
         }

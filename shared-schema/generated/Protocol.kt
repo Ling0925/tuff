@@ -4219,6 +4219,10 @@ data class RunRow (
     val handle: String? = null,
     val id: String,
     val machine: String? = null,
+
+    @SerialName("message_id")
+    val messageID: String? = null,
+
     val model: String? = null,
 
     @SerialName("object_id")
@@ -4249,6 +4253,9 @@ data class RunRow (
 
     @SerialName("stopped_by_name")
     val stoppedByName: String? = null,
+
+    @SerialName("thread_id")
+    val threadID: String? = null,
 
     val title: String? = null,
     val tokens: Tokens? = null

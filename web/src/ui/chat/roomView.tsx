@@ -53,6 +53,7 @@ export function roomView({
   mayDeleteSaid,
   typists,
   working,
+  runs,
   sayTyping,
 }: { meId: ChatProps['meId'] } & Pick<
   RoomHistory,
@@ -71,6 +72,7 @@ export function roomView({
   | 'older'
   | 'typists'
   | 'working'
+  | 'runs'
   | 'sayTyping'
 > &
   Pick<
@@ -370,7 +372,7 @@ export function roomView({
             </>
           )}
           {/* Who is writing, in a slot that is always there. */}
-          <TypingLine typists={typists} thread={null} people={members} meId={meId} working={working} />
+          <TypingLine typists={typists} thread={null} people={members} meId={meId} working={working} runs={runs} />
         </div>
         {/* The line to write on stands above a phone's tabs, which float
               over the foot of the screen. Nothing inside a room, where they

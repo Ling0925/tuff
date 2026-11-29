@@ -4,7 +4,7 @@ import postgres from 'postgres'
 import { app } from '../src/http/routes.js'
 import { CLAIMS_OPEN_MOST, RUNNER } from '../src/http/runner.js'
 import { withActor as asActor } from '../src/db.js'
-import { closeRealtime } from '../src/realtime.js'
+import { closeRealtime, subscribe } from '../src/realtime.js'
 import { issueApiToken, startSession } from '../src/auth/flows.js'
 import { addPerson, asWorker, bearerFor, closeDb, makeOwner, makeProject } from './helpers.js'
 
@@ -739,4 +739,103 @@ test('GET /api/me says agent.run for a runner agent’s own token and for nobody
   const after = await send('GET', '/api/me', agent.token)
   assert.equal((after.body.can as string[]).includes('agent.run'), false)
   assert.equal(after.body.works_for, undefined)
+})
+
+/*
+ * In a room. Somebody wrote to a
+ * runner agent and nothing said it had taken the message; the room reads
+ * its open runs and hears them change on its own topic.
+ */
+const words = (text: string) => ({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] })
+type RoomRun = Run & { object_type: string; thread_id?: string | null; message_id?: string | null; step?: { title: string } | null }
+
+test('a room reads its runs: open ones by state, on the line that woke them, live on its topic; one who cannot open it, or from another workspace, gets 404', async () => {
+  const { project, yuriT, bobT, strangerT, agent } = await setUp()
+  const dm = await send('POST', '/api/conversations/direct', yuriT, { actor_ids: [agent.id] })
+  assert.ok(dm.status === 200 || dm.status === 201, JSON.stringify(dm.body))
+  const room = dm.body.id as string
+  const said: Record<string, unknown>[] = []
+  const off = await subscribe(`conversation:${room}`, (e) => {
+    if (e.kind === 'agent.working') said.push(e.payload as Record<string, unknown>)
+  })
+  const settle = () => new Promise((r) => setTimeout(r, 300))
+  const openIn = async (id: string, token: string) =>
+    (await send('GET', `/api/conversations/${id}/runs?state=open`, token)).body.runs as RoomRun[]
+  try {
+    const msg = await send('POST', `/api/conversations/${room}/messages`, yuriT, { body: words('Look at the build?') })
+    assert.equal(msg.status, 201, JSON.stringify(msg.body))
+    const [queued] = await runsOf(agent.id)
+    assert.equal(queued!.state, 'queued')
+    assert.equal(queued!.object_id, room)
+
+    // Queued: listed open, on the room's own line, with the message that woke it; its connector may stop it.
+    let runs = await openIn(room, yuriT)
+    assert.equal(runs.length, 1)
+    assert.equal(runs[0]!.id, queued!.id)
+    assert.equal(runs[0]!.object_type, 'conversation')
+    assert.equal(runs[0]!.thread_id, null)
+    assert.equal(runs[0]!.message_id, msg.body.id)
+    assert.equal(runs[0]!.can_stop, true)
+    await settle()
+    assert.ok(
+      said.some((s) => s.run_id === queued!.id && s.conversation_id === room && s.agent_id === agent.id),
+      'queued is said on the room',
+    )
+
+    // Taken and a step said: heard on the room, listed running with its step.
+    await send('POST', '/api/runner/hello', agent.token, HELLO)
+    assert.equal((await send('POST', '/api/runner/claim', agent.token, CLAIM)).status, 200)
+    said.length = 0
+    const step = await send('POST', `/api/runner/runs/${queued!.id}/steps`, agent.token, {
+      steps: [{ seq: 0, kind: 'thought', title: 'Reading the room' }],
+    })
+    assert.equal(step.status, 200)
+    await settle()
+    assert.ok(
+      said.some((s) => s.run_id === queued!.id),
+      'a step is said on the room',
+    )
+    runs = await openIn(room, yuriT)
+    assert.equal(runs[0]!.state, 'running')
+    assert.equal(runs[0]!.step?.title, 'Reading the room')
+
+    // Finished: no longer open, still among the room's runs; the finish is said.
+    said.length = 0
+    assert.equal((await send('POST', `/api/runner/runs/${queued!.id}/finish`, agent.token, { outcome: 'done' })).status, 200)
+    await settle()
+    assert.ok(
+      said.some((s) => s.run_id === queued!.id),
+      'the finish is said on the room',
+    )
+    assert.deepEqual(await openIn(room, yuriT), [])
+    const all = (await send('GET', `/api/conversations/${room}/runs`, yuriT)).body.runs as RoomRun[]
+    assert.equal(all.length, 1)
+    assert.equal(all[0]!.state, 'done')
+
+    // Not theirs to open: on the project but not in the conversation, on no project, another workspace.
+    const elsewhere = await makeOwner()
+    for (const t of [bobT, strangerT, elsewhere.token]) {
+      assert.equal((await send('GET', `/api/conversations/${room}/runs?state=open`, t)).status, 404)
+      assert.equal((await send('GET', `/api/conversations/${room}/runs`, t)).status, 404)
+    }
+    // A state it does not know, and an id that is none.
+    assert.equal((await send('GET', `/api/conversations/${room}/runs?state=done`, yuriT)).status, 400)
+    assert.equal((await send('GET', '/api/conversations/nope/runs', yuriT)).status, 404)
+  } finally {
+    await off()
+  }
+
+  // In a project's channel, named in a thread: the run says the thread, to whoever can open the channel.
+  const made = await send('POST', `/api/projects/${project}/conversations`, yuriT, { name: `runs-${Date.now()}` })
+  assert.equal(made.status, 201, JSON.stringify(made.body))
+  const channel = made.body.id as string
+  const head = await send('POST', `/api/conversations/${channel}/messages`, bobT, { body: words('The deploy failed') })
+  assert.equal(head.status, 201)
+  const reply = await send('POST', `/api/conversations/${channel}/messages`, yuriT, { body: naming(agent.id), parent_id: head.body.id })
+  assert.equal(reply.status, 201, JSON.stringify(reply.body))
+  const inThread = await openIn(channel, bobT)
+  assert.equal(inThread.length, 1)
+  assert.equal(inThread[0]!.thread_id, head.body.id)
+  assert.equal(inThread[0]!.message_id, reply.body.id)
+  assert.equal((await send('GET', `/api/conversations/${channel}/runs?state=open`, strangerT)).status, 404)
 })

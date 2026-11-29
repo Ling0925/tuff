@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { type AgentInRoom, type PersonInWorkspace } from '@tracker/shared-schema'
 import { api } from '../../data/api.js'
 import { CHAT as W } from '../../words/chat.js'
+import type { Run } from '../../data/runs.js'
+import { type RoomRuns, RunLine, endedSaid, runHere } from './roomRuns.jsx'
 
 /*
  * Who is typing.
@@ -117,7 +119,9 @@ export function workingWords(working: AgentInRoom[], thread: string | null): str
 
 /**
  * The slot under a line: always a line tall, the words faded in and out in
- * it. Only the people this room knows, and never the reader.
+ * it. Only the people this room knows, and never the reader. An agent
+ * reached by runner at work on a message here is said in it too, with its
+ * step and Stop.
  */
 export function TypingLine({
   typists,
@@ -125,6 +129,7 @@ export function TypingLine({
   people,
   meId,
   working = [],
+  runs,
 }: {
   typists: Typist[]
   thread: string | null
@@ -132,30 +137,56 @@ export function TypingLine({
   meId?: string | undefined
   /** Agents at work here — said when nobody is typing. */
   working?: AgentInRoom[]
+  /** The room's runs — one here is said when nobody is typing, before an agent's own words. */
+  runs?: RoomRuns | undefined
 }) {
   const names = typists
     .filter((t) => t.thread === thread && t.id !== meId)
     .map((t) => people.find((p) => p.actor_id === t.id)?.name)
     .filter((n): n is string => Boolean(n))
-  /* The last words kept while they fade, so the line does not empty first
+  const typing = names.length > 0
+  const { run, ended } = runHere(runs, thread)
+  /* Somebody typing is said first: it is over in seconds, and the agent's
+     line comes back the moment they stop. Then a run here, then how one
+     just ended, then an agent's own words. The words are set, not
+     animated: the slot fades in once, and a new status only changes them. */
+  const showRun = !typing && run !== null
+  const endedWords = !typing && !showRun && ended ? endedSaid(ended) : ''
+  const busy = typing || showRun || endedWords ? '' : workingWords(working, thread)
+  const said = typing ? W.typing(names) : endedWords || busy
+  const on = showRun || Boolean(said)
+  /* The last of each kept while it fades, so the line does not empty first
      and then fade nothing. */
   const [shown, setShown] = useState('')
-  /* Somebody typing is said first: it is over in seconds, and the agent's
-     line comes back the moment they stop. The words are set, not
-     animated: the slot fades in once, and a new status only changes them. */
-  const busy = names.length ? '' : workingWords(working, thread)
-  const said = names.length ? W.typing(names) : busy
+  const [lastRun, setLastRun] = useState<Run | null>(null)
+  const [last, setLast] = useState<'words' | 'run'>('words')
   if (said && said !== shown) setShown(said)
+  if (showRun && run !== lastRun) setLastRun(run)
+  const kind = showRun ? 'run' : said ? 'words' : null
+  if (kind && kind !== last) setLast(kind)
+  const drawn = showRun ? run : !said && last === 'run' ? lastRun : null
+  /* Faded out, the run's line is let go: nothing to press in an empty slot. */
+  useEffect(() => {
+    if (on || !lastRun) return
+    const t = setTimeout(() => setLastRun(null), 250)
+    return () => clearTimeout(t)
+  }, [on, lastRun])
   return (
     <div
-      data-typing={names.length ? '' : undefined}
+      data-typing-line
+      data-typing={typing ? '' : undefined}
       data-working={busy ? '' : undefined}
-      title={busy || undefined}
+      data-run-ended={endedWords ? '' : undefined}
+      title={busy || endedWords || undefined}
       aria-live="polite"
-      className="flex h-5 shrink-0 items-center truncate px-4 text-sm text-ink-3 transition-opacity duration-200 ease-[var(--ease-out)] motion-reduce:transition-none"
-      style={{ opacity: said ? 1 : 0 }}
+      className="flex h-5 shrink-0 items-center px-4 text-sm text-ink-3 transition-opacity duration-200 ease-[var(--ease-out)] motion-reduce:transition-none"
+      style={{ opacity: on ? 1 : 0 }}
     >
-      {said || shown}
+      {drawn && runs ? (
+        <RunLine run={drawn} onStop={(r) => void runs.stop(r)} gone={!showRun} />
+      ) : (
+        <span className="min-w-px truncate">{said || shown}</span>
+      )}
     </div>
   )
 }
