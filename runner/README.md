@@ -98,7 +98,7 @@ Flags, or `~/.config/tuff/runner.json`. Flags win.
 | `--server` | `server` | `https://usetuff.com` | Your own Tuff server, if you run one. |
 | `--cli` | `cli` | `claude` | `claude`, `codex`, `grok`, `cursor` or `agy`. |
 | `--dir` | `dir` | this folder | Where the agent works. |
-| `--max` | `max` | `1` | Runs at once, up to 8. |
+| `--max` | `max` | `8` | Runs at once on this machine, up to 8. The agent's *How many at once* in Tuff caps it too, so by default that setting decides. |
 | `--preset` | `preset` | `careful` | See below. |
 | `--claude-path` | `claude_path` | found | Use this copy of Claude Code. |
 | `--codex-path` | `codex_path` | found | Use this copy of Codex. |
@@ -174,10 +174,11 @@ Under `trusted` the agent can do anything your user can on this machine.
   page: an id its `--model` takes and a name to show, at most 40 a CLI,
   names cut to 60 characters, any id that is not letters, digits and
   `. _ : / -` (beginning with a letter or digit) dropped. Claude Code's are
-  fixed — `opus`, `sonnet`, `haiku`, which always mean the latest. Codex's
-  are the ones its own picker lists in `~/.codex/models_cache.json` (or
-  `$CODEX_HOME`). Grok Build's are what `grok models` prints, started the
-  same way as `agy models`. Antigravity's are what `agy models` prints, asked only
+  fixed — `fable`, `opus`, `sonnet`, `haiku`, which always mean the latest. Codex's
+  are what `codex debug models` says now, the ones its own picker lists,
+  or, when that fails, its `~/.codex/models_cache.json` (or `$CODEX_HOME`).
+  Grok Build's are what `grok models` prints, started the same way as
+  `agy models`. Antigravity's are what `agy models` prints, asked only
   when `experimental_agy` is on: it reaches the network, so it is started
   without a shell, given eight seconds, and a failure is no list. Read in
   the background, at most every ten minutes; the first hello waits two
@@ -443,6 +444,12 @@ agent is not set to be reached by a runner on its page.
   with `"experimental_agy": "acp"`. A server too old to know the new CLIs
   is said hello to with the ones it knows.
 
+- **0.3.2** — Runs as many at once as the agent's *How many at once*
+  in Tuff allows, eight unless it says fewer, rather than one: a long
+  conversation with the agent no longer holds a task back. `--max` still
+  sets fewer for this machine. Claude Code's list has Fable too, and Codex's is what `codex debug
+  models` says now rather than its cache file, which only the interactive
+  Codex writes and was months old.
 - **0.3.1** — The hello says the models each CLI offers on the
   machine — Claude Code's aliases, the ones Codex's own picker lists, and
   what `agy models` prints — so the agent's page picks a model from a

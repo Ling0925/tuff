@@ -533,6 +533,7 @@ test('an outdated CLI takes no work and says so in the hello', async (t) => {
     outdated: true,
     others: [],
     models: [
+      { id: 'fable', name: 'Fable' },
       { id: 'opus', name: 'Opus' },
       { id: 'sonnet', name: 'Sonnet' },
       { id: 'haiku', name: 'Haiku' },

@@ -137,8 +137,11 @@ export function RunnerSetup({
   const Here = edition.desktop?.RunningHere
   return (
     <div data-runner-setup className="flex flex-col gap-4">
-      <RunnerStatus runner={runner} />
-      {Here && <Here agentId={agentId} {...(onStopped ? { onStopped } : {})} />}
+      {Here ? (
+        <Here agentId={agentId} runner={runner} status={<RunnerStatus runner={runner} />} {...(onStopped ? { onStopped } : {})} />
+      ) : (
+        <RunnerStatus runner={runner} />
+      )}
       <div className="flex items-center justify-between gap-4">
         <p data-runner-token-once className="text-sm leading-5 text-ink-3">
           {W.runnerTokenOnce}

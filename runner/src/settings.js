@@ -90,7 +90,10 @@ export function load({ values = {}, env = process.env, home = env.HOME || homedi
     token: values.token ?? env.TUFF_TOKEN ?? f.token ?? null,
     cli: values.cli ?? f.cli ?? 'claude',
     dir: values.dir ?? f.dir ?? cwd,
-    max: values.max ?? f.max ?? 1,
+    /* As many at once as Tuff lets this agent take — its "How many at
+       once", which the server holds its claims to — unless this machine
+       says fewer. One at a time made a long conversation hold a task back. */
+    max: values.max ?? f.max ?? MAX_RUNS,
     preset: values.preset ?? f.preset ?? 'careful',
     send_output: f.send_output === true,
     /* Under trusted a run loads no MCP server of the person's but the

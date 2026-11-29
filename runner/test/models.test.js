@@ -33,8 +33,9 @@ test('a model’s name loses its control and format characters, which the server
   )
 })
 
-test('Claude Code’s models are its three aliases, which always mean the latest', () => {
+test('Claude Code’s models are its four aliases, which always mean the latest', () => {
   assert.deepEqual(CLAUDE_MODELS, [
+    { id: 'fable', name: 'Fable' },
     { id: 'opus', name: 'Opus' },
     { id: 'sonnet', name: 'Sonnet' },
     { id: 'haiku', name: 'Haiku' },
@@ -90,6 +91,34 @@ test('the Codex cache is read from CODEX_HOME when it is set, and none is no lis
   assert.deepEqual(await codexModels({ env: { HOME: home } }), [{ id: 'a', name: 'A' }])
   assert.deepEqual(await codexModels({ env: { HOME: home, CODEX_HOME: other } }), [{ id: 'b', name: 'B' }])
   assert.equal(await codexModels({ env: { HOME: tmp() } }), null)
+})
+
+test('Codex says its catalog now through `codex debug models`, no shell, and the cache file is left for when it cannot', async () => {
+  const home = tmp()
+  mkdirSync(join(home, '.codex'))
+  writeFileSync(
+    join(home, '.codex', 'models_cache.json'),
+    JSON.stringify({ models: [{ slug: 'old', display_name: 'Old', visibility: 'list' }] }),
+  )
+  const seen = []
+  const live = JSON.stringify({
+    models: [
+      { slug: 'gpt-6-sol', display_name: 'GPT-6-Sol', visibility: 'list', priority: 1 },
+      { slug: 'hidden', display_name: 'Hidden', visibility: 'hide', priority: 0 },
+    ],
+  })
+  const ok = (path, args, opts, cb) => {
+    seen.push({ path, args, shell: opts.shell, timeout: opts.timeout })
+    cb(null, live)
+  }
+  assert.deepEqual(await codexModels({ env: { HOME: home }, path: '/bin/codex', run: ok }), [{ id: 'gpt-6-sol', name: 'GPT-6-Sol' }])
+  assert.deepEqual(seen[0].args, ['debug', 'models'])
+  assert.equal(seen[0].shell, undefined)
+  assert.ok(seen[0].timeout > 0)
+  const failing = (_p, _a, _o, cb) => cb(new Error('no network'))
+  assert.deepEqual(await codexModels({ env: { HOME: home }, path: '/bin/codex', run: failing }), [{ id: 'old', name: 'Old' }])
+  const empty = (_p, _a, _o, cb) => cb(null, '{"models":[]}')
+  assert.deepEqual(await codexModels({ env: { HOME: home }, path: '/bin/codex', run: empty }), [{ id: 'old', name: 'Old' }])
 })
 
 test('agy models: its header line skipped, a line of id and name by tab each, garbage dropped', () => {

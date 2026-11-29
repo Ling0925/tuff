@@ -33,6 +33,7 @@ const AGY_OUTPUT_MAX = 256 << 10
 const MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$/
 
 export const CLAUDE_MODELS = [
+  { id: 'fable', name: 'Fable' },
   { id: 'opus', name: 'Opus' },
   { id: 'sonnet', name: 'Sonnet' },
   { id: 'haiku', name: 'Haiku' },
@@ -108,7 +109,33 @@ export function parseGrokModels(out) {
   return cleanModels(found)
 }
 
-export async function codexModels({ env = process.env, home = env.HOME || homedir() } = {}) {
+/**
+ * Codex's catalog as it says it now: `codex debug models`, started without
+ * a shell, which refreshes the catalog from OpenAI as Codex's own picker
+ * does. Its `models_cache.json` is only written by the interactive Codex,
+ * so on a machine that runs `codex exec` alone it was months old — GPT-5.5
+ * at the top in November. The file is what is left when the command is not
+ * there, fails, or takes too long.
+ */
+export async function codexModels({
+  env = process.env,
+  home = env.HOME || homedir(),
+  path = null,
+  timeoutMs = AGY_TIMEOUT_MS,
+  run = execFile,
+} = {}) {
+  if (path) {
+    const live = await new Promise((resolve) => {
+      try {
+        run(path, ['debug', 'models'], { timeout: timeoutMs, maxBuffer: 4 << 20, env, windowsHide: true }, (err, stdout) => {
+          resolve(err ? null : parseCodexCache(String(stdout ?? '')))
+        })
+      } catch {
+        resolve(null)
+      }
+    })
+    if (live?.length) return live
+  }
   const base = env.CODEX_HOME || join(home, '.codex')
   let text
   try {
@@ -146,7 +173,8 @@ function listed(path, parse, { env = process.env, timeoutMs = AGY_TIMEOUT_MS, ru
 
 const READERS = {
   claude: () => CLAUDE_MODELS,
-  codex: ({ env, home }) => codexModels({ env, home }),
+  codex: ({ found, env, home, timeoutMs }) =>
+    codexModels({ env, home, timeoutMs, path: found.codex?.path && !found.codex.missing ? found.codex.path : null }),
   /* Only for somebody who said `experimental_agy`, the only runner that
      starts it: nobody else's machine is asked to reach the network for it. */
   agy: ({ found, env, agy, timeoutMs }) =>
