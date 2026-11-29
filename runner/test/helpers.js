@@ -38,6 +38,8 @@ const cfg = ${JSON.stringify(c)}
 if (process.argv[2] === '--version') { console.log(cfg.version); process.exit(0) }
 /* \`agy models\`: no list, and not a run. */
 if (process.argv[2] === 'models') { if (cfg.models) process.stdout.write(cfg.models); process.exit(0) }
+/* \`codex debug models\`: no catalog unless the test gives one, and not a run. */
+if (process.argv[2] === 'debug' && process.argv[3] === 'models') { if (cfg.catalog) { process.stdout.write(cfg.catalog); process.exit(0) } process.exit(1) }
 const cfgArg = process.argv.find((a) => a.startsWith('--mcp-config='))
 const mcpFile = cfgArg ? cfgArg.slice('--mcp-config='.length) : null
 const mcp = mcpFile ? { file: mcpFile, mode: fs.statSync(mcpFile).mode & 0o777, body: JSON.parse(fs.readFileSync(mcpFile, 'utf8')) } : null
