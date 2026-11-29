@@ -664,6 +664,15 @@ export function ProviderButtons({
   /* Following an invitation, it goes with them to the provider and back,
      and they arrive in the workspace that asked. */
   const carried = invite ? `?invite=${encodeURIComponent(invite)}` : ''
+  /* In the Mac app a provider is never opened in the window — Google
+     refuses an embedded browser, and the ticket would come back to the
+     wrong place. A page that does not hand the press to the app (signing
+     up, an invitation) sends it to the app's sign-in, where it does; a
+     provider's sign-in makes the account when there is none. An invitation
+     is joined from its own page afterwards, as after any provider's
+     sign-in. */
+  const toApp = !onProvider && Boolean(edition.desktop?.here())
+  const start = (p: 'google' | 'apple' | 'github') => (toApp ? '/signin' : `/auth/oauth/${p}/start${carried}`)
   const via = (p: 'google' | 'apple' | 'github') =>
     onProvider
       ? (e: React.MouseEvent) => {
@@ -675,7 +684,7 @@ export function ProviderButtons({
     <>
       {on.google && (
         <a
-          href={`/auth/oauth/google/start${carried}`}
+          href={start('google')}
           data-testid="with-google"
           onClick={via('google')}
           className={look}
@@ -687,7 +696,7 @@ export function ProviderButtons({
       )}
       {on.apple && (
         <a
-          href={`/auth/oauth/apple/start${carried}`}
+          href={start('apple')}
           data-testid="with-apple"
           onClick={via('apple')}
           className={look}
@@ -699,7 +708,7 @@ export function ProviderButtons({
       )}
       {on.github && (
         <a
-          href={`/auth/oauth/github/start${carried}`}
+          href={start('github')}
           data-testid="with-github"
           onClick={via('github')}
           className={look}
