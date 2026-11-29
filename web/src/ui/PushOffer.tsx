@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from '../data/api.js'
+import { edition } from '../edition.jsx'
 import { remember } from '../data/memory.js'
 import { canPush, pushOn, pushState, type PushState } from '../data/push.js'
 import { Icon } from './glyphs.jsx'
@@ -41,6 +42,9 @@ export function PushOffer() {
   const [busy, setBusy] = useState(false)
 
   useEffect(() => {
+    /* Not in the Mac app, whose notifications come through the app and
+       not the browser's push. */
+    if (edition.desktop?.here()) return
     if (offered() || !canPush() || typeof Notification === 'undefined' || Notification.permission !== 'default') return
     let alive = true
     void api<{ key: string | null }>('/push')
