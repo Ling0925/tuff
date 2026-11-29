@@ -41,6 +41,17 @@ const missing = { error: { code: 'not_found' } }
 export const RUNNER = { wait: Number(process.env.RUNNER_CLAIM_WAIT_MS) || 25_000, poll: 5_000 }
 /** The most steps a run keeps. */
 const STEPS_KEPT = 2_000
+/**
+ * The most claims one agent holds open at once — a runner takes at most
+ * eight runs at a time, and holds one claim for each it has room for.
+ * Counted in this process, which is the only one answering the API
+ * (the worker takes no
+ * claims). Without it the token's rate limit let a hundred claims wait at
+ * once, each asking the database every few seconds and all woken by one
+ * run queued.
+ */
+export const CLAIMS_OPEN_MOST = 8
+const claimsOpen = new Map<string, number>()
 
 /** Cut by characters, never inside one. */
 const cut = (s: string, n: number) => {
@@ -183,23 +194,37 @@ function take(ctx: AuthContext, b: z.infer<typeof Claim>): Promise<Taken | null>
  * A long poll: up to `RUNNER.wait`, answered the moment a run is queued for
  * this agent (`runner:<agent>` on the socket's channel, said by the trigger
  * that queued it) and asked again every few seconds besides, so a word
- * missed costs seconds, not the wait. `204` when nothing came.
+ * missed costs seconds, not the wait. `204` when nothing came; `429` with
+ * `Retry-After` for a claim past the eight an agent may hold open.
  */
 runner.post('/runner/claim', async (c) => {
   const ctx = c.get('ctx')
   if (!(await isRunner(ctx))) return c.json(forbidden, 403)
   const body = Claim.safeParse(await c.req.json().catch(() => null))
   if (!body.success) return c.json({ error: { code: 'invalid' } }, 400)
+  /* Eight open at once an agent; the ninth is told when to come back. */
+  const open = claimsOpen.get(ctx.actorId) ?? 0
+  if (open >= CLAIMS_OPEN_MOST) {
+    return c.json(
+      { error: { code: 'rate_limited', message: 'This agent’s runner is already waiting for work. Try again in a moment.' } },
+      429,
+      {
+        'retry-after': String(Math.ceil(RUNNER.poll / 1000)),
+      },
+    )
+  }
+  claimsOpen.set(ctx.actorId, open + 1)
   const site = origin(c)
   const signal = c.req.raw.signal
   const deadline = Date.now() + RUNNER.wait
   let poked = false
   let poke: () => void = () => {}
-  const off = await subscribe(`runner:${ctx.actorId}`, () => {
-    poked = true
-    poke()
-  })
+  let off: () => void = () => {}
   try {
+    off = await subscribe(`runner:${ctx.actorId}`, () => {
+      poked = true
+      poke()
+    })
     for (;;) {
       poked = false
       const r = await take(ctx, body.data)
@@ -237,6 +262,9 @@ runner.post('/runner/claim', async (c) => {
     }
   } finally {
     off()
+    const left = (claimsOpen.get(ctx.actorId) ?? 1) - 1
+    if (left > 0) claimsOpen.set(ctx.actorId, left)
+    else claimsOpen.delete(ctx.actorId)
   }
 })
 
@@ -246,8 +274,11 @@ const Steps = z.object({
       z.object({
         seq: z.int().min(0).max(2_147_483_647),
         kind: z.enum(['thought', 'tool', 'text', 'error']),
-        title: z.string(),
-        detail: z.string().nullish(),
+        /* Refused well past what is kept, so a megabyte is never cut by
+           characters: four times the title's 200, four times the detail's
+           4 096. */
+        title: z.string().max(800),
+        detail: z.string().max(16_384).nullish(),
         at: z.iso.datetime({ offset: true }).optional(),
       }),
     )
@@ -281,7 +312,10 @@ async function ownRun(tx: Tx, ctx: AuthContext, id: string) {
  * What a run did since the last call, in order, at most fifty — accepted for
  * a run of this agent that is running (`409` otherwise). A `seq` it already
  * has is ignored, so a call sent again adds nothing. Titles are cut to 200
- * characters and details to 4 096; a run keeps its last 2 000 steps.
+ * characters and details to 4 096 — refused past 800 and 16 384; a step is
+ * dated no earlier than its run was taken and no later than now, so none
+ * is backdated past the thirty days' clear-out; a run keeps its last 2 000
+ * steps.
  */
 runner.post('/runner/runs/:id/steps', async (c) => {
   const ctx = c.get('ctx')
@@ -301,8 +335,10 @@ runner.post('/runner/runs/:id/steps', async (c) => {
     if (run.state !== 'running') return 'finished' as const
     await tx`
       insert into agent_run_step (run_id, workspace_id, seq, kind, title, detail, at)
-      select ${run.id}, ${ctx.workspaceId}, x.seq, x.kind, x.title, x.detail, least(coalesce(x.at, now()), now())
+      select ${run.id}, ${ctx.workspaceId}, x.seq, x.kind, x.title, x.detail,
+             greatest(r.started_at, least(coalesce(x.at, now()), now()))
       from jsonb_to_recordset(${tx.json(steps as never)}) as x(seq int, kind text, title text, detail text, at timestamptz)
+      join agent_run r on r.id = ${run.id}
       on conflict (run_id, seq) do nothing`
     await tx`
       delete from agent_run_step
@@ -332,7 +368,10 @@ const CLIENT = { claude: 'Claude Code', codex: 'Codex' } as const
 /**
  * How a run ended — once: a finished run is `409`. Tokens and cost also
  * become a spend line on its task, keyed by the
- * run's session, so "AI spend" and the agent's week count it once.
+ * run — `run:<id>` — so "AI spend" and the agent's week count each run
+ * once. Not by the CLI's session: a run that resumes the last one keeps its
+ * session id and reports only its own spend, so a line by session was
+ * overwritten by every run after it, and a task's spend was its last run's.
  */
 runner.post('/runner/runs/:id/finish', async (c) => {
   const ctx = c.get('ctx')
@@ -359,12 +398,13 @@ runner.post('/runner/runs/:id/finish', async (c) => {
        written none. */
     if (run.object_type === 'task' && run.project_id && (tokens > 0 || (cost ?? 0) > 0) && allowIn(ctx, 'time.own', run.project_id)) {
       const client = CLIENT[(run.cli ?? 'claude') as keyof typeof CLIENT] ?? CLIENT.claude
+      const line = `run:${run.id}`
       await tx
         .savepoint(
           (sp) => sp`
           insert into task_spend (id, workspace_id, project_id, task_id, actor_id, client, model, tokens, cost_usd, session)
           select ${uuidv7()}, ${ctx.workspaceId}, t.project_id, t.id, ${ctx.actorId}, ${client}, ${b.model ?? null},
-                 ${tokens}, ${cost}, ${b.session_id ?? `run:${run.id}`}
+                 ${tokens}, ${cost}, ${line}
           from task t where t.id = ${run.object_id} and t.deleted_at is null
           on conflict (task_id, actor_id, client, session) where session is not null and deleted_at is null
           do update set tokens = excluded.tokens, cost_usd = excluded.cost_usd, model = excluded.model`,

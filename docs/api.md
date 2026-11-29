@@ -3194,7 +3194,7 @@ is worse than one that fails, because the queue looks drained and is not.
 
 ### The runner
 
-Migration 343. An agent reached by runner
+Migrations 343 and 344. An agent reached by runner
 (`agent.reach = 'runner'`) is never sent `agent.assigned` or
 `agent.mentioned`: where its webhook would have been, `agent_hears` queues
 an **`agent_run`** with the same fields, after every gate that decides
@@ -3203,12 +3203,17 @@ hourly caps, nothing from GitHub, an import, a board or a feedback page,
 nothing on Duo). A second wake on the same thing while its run is queued is
 folded into it (one queued run an agent a thing, `agent_run_one_queued`);
 one while a run is running is queued behind it and taken when that one
-ends. Nothing is queued for an agent stopped (`agent.stopped_at`).
+ends. At most thirty runs are queued an hour for one agent and twenty
+wait at once, counted one at a time per agent under an advisory lock: past
+either nothing is queued, and nobody is told, as past a routine's thirty
+(migration 344). Nothing is queued for an agent stopped
+(`agent.stopped_at`); stopping one ends what was queued or running for it
+as `failed`, `disconnected`, and its token is no runner's.
 
 A run is a service record, not a fifth entity: `{ agent, object_type
 (task | conversation | post | file), object_id, project_id, reason
 (assigned | mentioned | answered), by, chain, handle, title, path, state
-(queued → running → done | failed | stopped), queued_at, started_at,
+(queued → running → done | failed | stopped, forward only), queued_at, started_at,
 finished_at, machine, cli (claude | codex), cli_version, session_id, model,
 tokens_input, tokens_output, tokens_cache_read, tokens_cache_write,
 cost_usd, error_code, stopped_by, stop_asked_at }`. Its steps,
@@ -3217,7 +3222,13 @@ title ≤ 200, detail ≤ 4096, at }` — kept to the last 2 000 a run and for
 thirty days (`agent_run_steps_clear`, hourly from the worker); the run
 stays. Both are read under row-level security as the thing they are about —
 the task, announcement or document under its own policy, a room by
-`can_see_conversation` — and by the agent, its own.
+`can_see_conversation` — and by the agent, its own. The agent writes only
+the columns the claim and the finish write (state, times, machine, CLI,
+session, model, tokens, cost, error code — column grants), never a run
+that finished, its state only forward (queued → running or stopped,
+running → done, failed or stopped) and its times the database's
+(`agent_run_moves_on`, migration 344); it trims steps only of a run that
+is running.
 
 The runner's four endpoints take **only an agent's own token, for an agent
 reached by runner** (`agent.run` in `can()`): a person's session, a
@@ -3227,9 +3238,9 @@ not this agent's is `404`. Bodies are snake_case JSON.
 | Method | Path | Action |
 | --- | --- | --- |
 | POST | `/api/runner/hello` | `{ machine ≤100, version ≤40, clis: [{ name: "claude" \| "codex", version: string \| null ≤40, path ≤500, outdated, others: string[] ≤10 }] ≤5, running: uuid[] ≤20 }` → `200 RunnerHelloAnswer` — `{ stop: uuid[] }`, the runs of this agent somebody pressed Stop on while they run, and any it says it runs that are no longer running here (lost, or ended by a reach changed). Records `agent_runner` — the machine, version, CLIs and `hello_at` — which `/api/agents` reads as `runner`. Every 30 seconds; every five while a run is going |
-| POST | `/api/runner/claim` | `{ machine ≤100, cli: "claude" \| "codex", cli_version: string \| null ≤40 }` → a long poll of up to 25 seconds (`RUNNER.wait`; answered at once when a run is queued, said on `runner:<agent>`): `200 RunnerClaimed` — `{ run: { id, reason, object_type, object_id, handle, title, by_name, link, path, session_id } }`, the oldest queued run of this agent whose thing has no run of it running, taken in one statement (`for update skip locked`, queued → running, `started_at`, machine and CLI recorded), so two runners on one token never take the same run; `link` the absolute address it opens at, `session_id` the session of the last finished run of this agent on the same thing, or null. Taking it marks the agent's unread notes on that thing read, so a mention after it is a new wake. `204` when none came |
-| POST | `/api/runner/runs/:id/steps` | `{ steps: [{ seq: int ≥0, kind: "thought" \| "tool" \| "text" \| "error", title, detail?, at? }] }`, 1–50 → `200 RunnerStepsAnswer` — `{ ok: true, stop }`, `stop` true once somebody pressed Stop. `title` cut to 200 characters and `detail` to 4 096 rather than refused; `at` an ISO time, never later than now; a `seq` the run has is ignored. Past 2 000 a run keeps its last 2 000. `409` when the run is not running |
-| POST | `/api/runner/runs/:id/finish` | `{ outcome: "done" \| "failed" \| "stopped", session_id? ≤200, error_code? ≤60, model? ≤80, tokens?: { input, output, cache_read?, cache_write? }, cost_usd? }` → `200 { ok: true }`; `409` once it is not running. Tokens (all four summed) and cost also become a spend line on its task (`task_spend`) as the agent, client `Claude Code` or `Codex`, keyed by `session_id` (or `run:<id>`), so a run is counted once; not for an agent without `time.own` there |
+| POST | `/api/runner/claim` | `{ machine ≤100, cli: "claude" \| "codex", cli_version: string \| null ≤40 }` → a long poll of up to 25 seconds (`RUNNER.wait`; answered at once when a run is queued, said on `runner:<agent>`): `200 RunnerClaimed` — `{ run: { id, reason, object_type, object_id, handle, title, by_name, link, path, session_id } }`, the oldest queued run of this agent whose thing has no run of it running, taken in one statement (`for update skip locked`, queued → running, `started_at`, machine and CLI recorded), so two runners on one token never take the same run; `link` the absolute address it opens at, `session_id` the session of the last finished run of this agent on the same thing, or null. Taking it marks the agent's unread notes on that thing read, so a mention after it is a new wake. `204` when none came. At most eight claims open at once for one agent (`CLAIMS_OPEN_MOST`, counted in the server's one process): one more is `429 rate_limited` with `Retry-After` in seconds, and the runner waits that long before it claims again |
+| POST | `/api/runner/runs/:id/steps` | `{ steps: [{ seq: int ≥0, kind: "thought" \| "tool" \| "text" \| "error", title, detail?, at? }] }`, 1–50 → `200 RunnerStepsAnswer` — `{ ok: true, stop }`, `stop` true once somebody pressed Stop. `title` at most 800 characters and `detail` 16 384 (`400` past either), cut to 200 and 4 096; `at` an ISO time, dated no earlier than the run was taken and no later than now; a `seq` the run has is ignored. Past 2 000 a run keeps its last 2 000. `409` when the run is not running |
+| POST | `/api/runner/runs/:id/finish` | `{ outcome: "done" \| "failed" \| "stopped", session_id? ≤200, error_code? ≤60, model? ≤80, tokens?: { input, output, cache_read?, cache_write? }, cost_usd? }` → `200 { ok: true }`; `409` once it is not running. Tokens (all four summed) and cost also become a spend line on its task (`task_spend`) as the agent, client `Claude Code` or `Codex`, keyed by the run — `session` is `run:<id>` — so each run is counted once and runs that resume one CLI session add up (the session id stays on the run); not for an agent without `time.own` there |
 
 And the readers' side:
 

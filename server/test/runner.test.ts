@@ -2,7 +2,8 @@ import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
 import postgres from 'postgres'
 import { app } from '../src/http/routes.js'
-import { RUNNER } from '../src/http/runner.js'
+import { CLAIMS_OPEN_MOST, RUNNER } from '../src/http/runner.js'
+import { withActor as asActor } from '../src/db.js'
 import { closeRealtime } from '../src/realtime.js'
 import { issueApiToken, startSession } from '../src/auth/flows.js'
 import { addPerson, asWorker, bearerFor, closeDb, makeOwner, makeProject } from './helpers.js'
@@ -172,7 +173,7 @@ test('a wake of a runner agent is a run, not a delivery; its runner says hello, 
   assert.equal((await send('GET', `/api/runs/${queued!.id}?after=1`, yuriT)).body.steps instanceof Array, true)
   assert.equal(((await send('GET', `/api/runs/${queued!.id}?after=1`, yuriT)).body.steps as unknown[]).length, 1)
 
-  // Finished once, with its spend on the task as one line keyed by its session.
+  // Finished once, with its spend on the task as one line keyed by the run.
   const fin = {
     outcome: 'done',
     session_id: '0b7f0b5e-2a4c-4d1e-9a51-7a1c2d3e4f50',
@@ -190,7 +191,7 @@ test('a wake of a runner agent is a run, not a delivery; its runner says hello, 
     select client, tokens::text, session, actor_id from task_spend where task_id = ${t} and deleted_at is null`
   assert.deepEqual(
     spend.map((s) => ({ ...s })),
-    [{ client: 'Claude Code', tokens: '6200', session: fin.session_id, actor_id: agent.id }],
+    [{ client: 'Claude Code', tokens: '6200', session: `run:${queued!.id}`, actor_id: agent.id }],
   )
 
   // The task's read carries it, and its runs list it.
@@ -431,4 +432,198 @@ test('the worker closes a run whose runner went quiet, and clears steps after th
   // And back: a runner again.
   assert.equal((await send('PUT', `/api/agents/${agent.id}/reach`, yuriT, { reach: 'runner' })).status, 200)
   assert.equal((await send('POST', '/api/runner/hello', agent.token, HELLO)).status, 200)
+})
+
+/* ------------------------------------------- the review's findings, held */
+
+test('a runner agent gets at most twenty runs waiting and thirty queued an hour; past either nothing is queued', async () => {
+  const { project, yuriT, agent } = await setUp()
+  // Twenty waiting at once: the twenty-first wake queues nothing.
+  for (let i = 0; i < 21; i++) await task(yuriT, project, `Waiting ${i}`, [agent.id])
+  let runs = await runsOf(agent.id)
+  assert.equal(runs.length, 20)
+  assert.ok(runs.every((r) => r.state === 'queued'))
+
+  // Ended, they wait no more, and still count for the hour: ten more, and the thirty-first is not queued.
+  await owner`update agent_run set state = 'running' where agent_id = ${agent.id}`
+  await owner`update agent_run set state = 'done' where agent_id = ${agent.id}`
+  for (let i = 0; i < 11; i++) await task(yuriT, project, `This hour ${i}`, [agent.id])
+  runs = await runsOf(agent.id)
+  assert.equal(runs.length, 30)
+  assert.equal(runs.filter((r) => r.state === 'queued').length, 10)
+
+  // The hour is an hour: runs queued before it count no more.
+  await owner`update agent_run set queued_at = now() - interval '2 hours' where agent_id = ${agent.id} and state = 'done'`
+  await task(yuriT, project, 'Later', [agent.id])
+  assert.equal((await runsOf(agent.id)).length, 31)
+})
+
+async function claimRaw(token: string) {
+  const r = await app.request('/api/runner/claim', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+    body: JSON.stringify(CLAIM),
+  })
+  return { status: r.status, retry: r.headers.get('retry-after') }
+}
+
+test('an agent holds at most eight claims open: the ninth is 429 with Retry-After, and a claim ended frees its place', async () => {
+  const { agent } = await setUp()
+  const was = RUNNER.wait
+  RUNNER.wait = 1500
+  try {
+    const all = await Promise.all(Array.from({ length: CLAIMS_OPEN_MOST + 2 }, () => claimRaw(agent.token)))
+    assert.equal(all.filter((a) => a.status === 204).length, CLAIMS_OPEN_MOST, JSON.stringify(all))
+    const refused = all.filter((a) => a.status === 429)
+    assert.equal(refused.length, 2)
+    assert.ok(
+      refused.every((r) => Number(r.retry) >= 1),
+      JSON.stringify(refused),
+    )
+  } finally {
+    RUNNER.wait = was
+  }
+  assert.equal((await claimRaw(agent.token)).status, 204)
+})
+
+test('a step past 800 characters of title or 16 384 of detail is refused; one dated 1970 is dated when its run was taken', async () => {
+  const { project, yuriT, agent } = await setUp()
+  await task(yuriT, project, 'Big', [agent.id])
+  const run = ((await send('POST', '/api/runner/claim', agent.token, CLAIM)).body.run as { id: string }).id
+  for (const step of [
+    { seq: 0, kind: 'text', title: 'x'.repeat(801) },
+    { seq: 0, kind: 'tool', title: 'Bash', detail: 'y'.repeat(16_385) },
+  ]) {
+    assert.equal((await send('POST', `/api/runner/runs/${run}/steps`, agent.token, { steps: [step] })).status, 400)
+  }
+  const count = async () => (await owner<{ n: number }[]>`select count(*)::int as n from agent_run_step where run_id = ${run}`)[0]!.n
+  assert.equal(await count(), 0)
+  // At the edge: taken, and cut to what is kept.
+  const edge = await send('POST', `/api/runner/runs/${run}/steps`, agent.token, {
+    steps: [{ seq: 0, kind: 'tool', title: 'x'.repeat(800), detail: 'y'.repeat(16_384) }],
+  })
+  assert.equal(edge.status, 200, JSON.stringify(edge.body))
+
+  // Backdated to 1970: dated when the run was taken, so the clear-out does not take it at once; the future is now.
+  await send('POST', `/api/runner/runs/${run}/steps`, agent.token, {
+    steps: [
+      { seq: 1, kind: 'text', title: 'old', at: '1970-01-01T00:00:00Z' },
+      { seq: 2, kind: 'text', title: 'later', at: '2999-01-01T00:00:00Z' },
+    ],
+  })
+  const [r] = await owner<{ started_at: Date }[]>`select started_at from agent_run where id = ${run}`
+  const steps = await owner<{ seq: number; at: Date }[]>`select seq, at from agent_run_step where run_id = ${run} order by seq`
+  assert.equal(steps[1]!.at.getTime(), r!.started_at.getTime())
+  assert.ok(steps[2]!.at.getTime() <= Date.now() + 1000)
+  await asWorker((tx) => tx`select agent_run_steps_clear()`)
+  assert.equal(await count(), 3)
+})
+
+test('an agent stopped ends what was queued and running for it, and its runner is refused', async () => {
+  const { project, yuriT, agent } = await setUp()
+  await task(yuriT, project, 'One', [agent.id])
+  const running = ((await send('POST', '/api/runner/claim', agent.token, CLAIM)).body.run as { id: string }).id
+  await task(yuriT, project, 'Two', [agent.id])
+  assert.deepEqual(
+    (await runsOf(agent.id)).map((r) => r.state),
+    ['running', 'queued'],
+  )
+
+  // Its connector's account changed hands (migration 317): stopped.
+  await owner`update agent set stopped_at = now() where actor_id = ${agent.id}`
+  assert.deepEqual(
+    (await runsOf(agent.id)).map((r) => [r.state, r.error_code]),
+    [
+      ['failed', 'disconnected'],
+      ['failed', 'disconnected'],
+    ],
+  )
+  // Its token, not revoked here, is no runner's.
+  for (const [path, body] of [
+    ['/api/runner/hello', HELLO],
+    ['/api/runner/claim', CLAIM],
+    [`/api/runner/runs/${running}/steps`, { steps: [{ seq: 0, kind: 'text', title: 'still here' }] }],
+    [`/api/runner/runs/${running}/finish`, { outcome: 'done' }],
+  ] as const) {
+    const got = await send('POST', path, agent.token, body)
+    assert.equal(got.status, 403, `${path}: ${got.status} ${JSON.stringify(got.body)}`)
+  }
+})
+
+test('the agent writes only what the API writes: no other thing, no state backwards, its own times, nothing on a finished run', async () => {
+  const { boss, project, yuriT, agent } = await setUp()
+  await task(yuriT, project, 'Mine', [agent.id])
+  const elsewhere = await task(yuriT, project, 'Elsewhere')
+  const run = ((await send('POST', '/api/runner/claim', agent.token, CLAIM)).body.run as { id: string }).id
+  const asAgent = <T>(fn: Parameters<typeof asActor<T>>[2]) => asActor(agent.id, boss.workspaceId, fn)
+
+  // Columns the API never writes are not the agent's to write.
+  await assert.rejects(
+    asAgent((tx) => tx`update agent_run set object_id = ${elsewhere} where id = ${run}`),
+    /permission denied/,
+  )
+  await assert.rejects(
+    asAgent((tx) => tx`update agent_run set project_id = null where id = ${run}`),
+    /permission denied/,
+  )
+  await assert.rejects(
+    asAgent((tx) => tx`update agent_run set stopped_by = ${agent.id} where id = ${run}`),
+    /permission denied/,
+  )
+  // A state moves forward only.
+  await assert.rejects(
+    asAgent((tx) => tx`update agent_run set state = 'queued' where id = ${run}`),
+    /cannot become/,
+  )
+  // Its times are the database's.
+  await asAgent((tx) => tx`update agent_run set started_at = '1970-01-01T00:00:00Z' where id = ${run}`)
+  const [r] = await owner<{ started_at: Date; state: string }[]>`select started_at, state from agent_run where id = ${run}`
+  assert.ok(r!.started_at.getFullYear() > 2000)
+  assert.equal(r!.state, 'running')
+
+  // Finished, a run is no longer the agent's to change, nor its steps to trim.
+  await send('POST', `/api/runner/runs/${run}/steps`, agent.token, { steps: [{ seq: 0, kind: 'text', title: 'did it' }] })
+  assert.equal((await send('POST', `/api/runner/runs/${run}/finish`, agent.token, { outcome: 'done' })).status, 200)
+  await assert.rejects(
+    asAgent((tx) => tx`update agent_run set tokens_input = 1, state = 'running' where id = ${run}`),
+    /finished run is not changed/,
+  )
+  await assert.rejects(
+    asAgent((tx) => tx`update agent_run set tokens_input = 1 where id = ${run}`),
+    /finished run is not changed/,
+  )
+  const trimmed = await asAgent((tx) => tx`delete from agent_run_step where run_id = ${run}`)
+  assert.equal(trimmed.count, 0)
+  const [after] = await owner<{ state: string; tokens_input: string | null }[]>`select state, tokens_input from agent_run where id = ${run}`
+  assert.deepEqual({ ...after }, { state: 'done', tokens_input: null })
+})
+
+test('two runs on one resumed session each count once: the task’s spend adds them up', async () => {
+  const { project, yuriT, agent } = await setUp()
+  const t = await task(yuriT, project, 'Twice', [agent.id])
+  const first = ((await send('POST', '/api/runner/claim', agent.token, CLAIM)).body.run as { id: string }).id
+  const session = 'b2c1e6f0-3c4d-4e5f-8a9b-0c1d2e3f4a5b'
+  const fin = { outcome: 'done', session_id: session, model: 'claude-opus-5-5' }
+  const once = await send('POST', `/api/runner/runs/${first}/finish`, agent.token, {
+    ...fin,
+    tokens: { input: 100, output: 10 },
+    cost_usd: 0.01,
+  })
+  assert.equal(once.status, 200)
+  assert.equal((await send('POST', `/api/tasks/${t}/comments`, yuriT, { body: naming(agent.id) })).status, 201)
+  const second = (await send('POST', '/api/runner/claim', agent.token, CLAIM)).body.run as { id: string; session_id: string }
+  assert.equal(second.session_id, session, 'the same session, resumed')
+  const again = await send('POST', `/api/runner/runs/${second.id}/finish`, agent.token, {
+    ...fin,
+    tokens: { input: 50, output: 5 },
+    cost_usd: 0.02,
+  })
+  assert.equal(again.status, 200)
+  const spend = (await send('GET', `/api/tasks/${t}`, yuriT)).body.spend as { tokens: number; cost_usd: number }[]
+  assert.equal(spend.length, 2)
+  assert.equal(
+    spend.reduce((n, s) => n + s.tokens, 0),
+    165,
+  )
+  assert.equal(Math.round(spend.reduce((n, s) => n + s.cost_usd, 0) * 100), 3)
 })
