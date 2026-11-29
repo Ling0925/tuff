@@ -12,6 +12,8 @@ export const TASK_DETAIL = say({
   couldNotCopy: ['Couldn’t copy. Try again.', 'Impossible de copier. Réessayez.'],
   more: ['More', 'Plus'],
   copyAsPrompt: ['Copy as prompt', 'Copier en prompt'],
+  copyLink: ['Copy link', 'Copier le lien'],
+  linkCopied: ['Link copied', 'Lien copié'],
   exportPdf: ['Export PDF', 'Exporter en PDF'],
   /* A copy in a project. */
   copyToProject: ['Copy to project…', 'Copier vers un projet…'],

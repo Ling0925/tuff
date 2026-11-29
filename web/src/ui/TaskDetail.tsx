@@ -49,7 +49,7 @@ import { DropHere, useDropFiles } from './DropFiles.jsx'
 import { EDITOR } from '../words/editor.js'
 import { Discussion, type Comment } from './Comments.jsx'
 import { setDetail } from '../data/title.js'
-import { goTo } from '../data/route.js'
+import { format, goTo, numbered } from '../data/route.js'
 import { CopyTaskDialog } from './CopyTask.jsx'
 import { RemindMe, ahead } from './RemindMe.jsx'
 import {
@@ -1086,6 +1086,28 @@ export function TaskDetail({
                                 <span className="text-xs text-ink-3">⌘⌥P</span>
                               </button>
                             )}
+                            {/* The task's own address, whatever screen it is
+                            open over — in the Mac app there is no address bar
+                            to copy it from. */}
+                            <button
+                              data-row
+                              data-testid="copy-task-link"
+                              onClick={() => {
+                                close()
+                                numbered([{ id: taskId, number: task.number, project_id: projectId }], projectId, 'task')
+                                const link = `${location.origin}${format({ view: 'projects', projectId, tool: 'tasks', objectId: taskId })}`
+                                void navigator.clipboard
+                                  .writeText(link)
+                                  .then(() => setCopied(W.linkCopied))
+                                  .catch(() => setCopied(W.couldNotCopy))
+                                  .finally(() => setTimeout(() => setCopied(null), 1800))
+                              }}
+                              className="flex w-full items-center gap-3 px-3 text-left text-base text-ink"
+                              style={{ height: 'var(--row-h)' }}
+                            >
+                              <Icon name="link" size={16} className="text-ink-2" />
+                              {W.copyLink}
+                            </button>
                             {/* The branch it is worked on, named so GitHub finds
                             the task by it. */}
                             <button

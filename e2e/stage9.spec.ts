@@ -5446,6 +5446,25 @@ test('a task can be copied as a prompt, from its menu or by ⌘⌥P', async ({ p
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText()), { timeout: 10_000 }).toContain(title)
 })
 
+test('a task’s link is copied from its menu: its own address, by number, whatever is around it', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await login(page)
+  await openProject(page, 'Website')
+  const title = `Linked ${Date.now()}`
+  await add(page, 'new-task', title)
+  await page.locator('[data-open-task]').filter({ hasText: title }).click()
+  await expect(page.getByTestId('task-title')).toHaveValue(title, { timeout: 15_000 })
+
+  await page.getByTestId('task-menu').click()
+  await page.getByTestId('copy-task-link').click()
+  await expect(page.locator('[data-copied]')).toContainText('Link copied', { timeout: 10_000 })
+  const link = await page.evaluate(() => navigator.clipboard.readText())
+  expect(link).toMatch(new RegExp(`^${new URL(page.url()).origin}/[^/]+/[^/]+/tasks/\\d+$`))
+  // It opens the task.
+  await page.goto(link)
+  await expect(page.getByTestId('task-title')).toHaveValue(title, { timeout: 15_000 })
+})
+
 test('a list carries the mark it is given', async ({ page }) => {
   await login(page)
   const stamp = Date.now()
