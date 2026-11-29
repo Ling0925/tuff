@@ -339,7 +339,9 @@ test('claude_code_version_too_old fails the run with that code, and the version 
   })
   await until(() => tuff.of(/\/finish$/).length >= 2, 5000, 'both runs')
   assert.equal(tuff.of(/\/finish$/)[0].body.error_code, 'claude_code_version_too_old')
-  assert.ok(asked >= 3, 'probed at the start and after each such run')
+  /* The probe after the second run follows its finish, looking for each
+     CLI the runner knows; it is waited for, not raced. */
+  await until(() => asked >= 3, 5000, 'probed at the start and after each such run')
   assert.ok(log.some((l) => l.includes('said it is too old')))
   assert.ok(!tuff.of('/api/runner/hello').some((h) => h.body.clis[0]?.outdated), 'a version past CLAUDE_MIN is not reported too old')
   /* And when the probe does find it older than CLAUDE_MIN, it is. */
@@ -636,6 +638,121 @@ test('Codex: the person’s Tuff servers are turned off for the run, and every o
   )
   assert.ok(a.includes('mcp_servers.tuff.enabled=false'))
   assert.ok(!a.includes('mcp_servers.figma.enabled=false'))
+})
+
+/* Antigravity, as agy 1.5.18 streams a run. */
+const CONV = '5f61085c-7272-4ce7-94dc-b8d6a08ded2c'
+const agyUp = (u) => ({ event: 'step_update', step_update: { conversation_id: CONV, ...u } })
+const AGY_LINES = [
+  { event: 'init', conversation_id: CONV, init: { cwd: '/w', tools: [], permission_mode: 'accept-edits' } },
+  agyUp({
+    step_index: 1,
+    state: 'DONE',
+    step_type: 'tool',
+    tool_name: 'run_command',
+    tool_info: { name: 'run_command', parameters: { CommandLine: 'cat .env' }, output: 'SECRET=1' },
+  }),
+  agyUp({
+    step_index: 2,
+    state: 'DONE',
+    step_type: 'tool',
+    tool_name: 'call_mcp_tool',
+    tool_info: { name: 'call_mcp_tool', parameters: { ServerName: 'tuff_agent', ToolName: 'comment' }, output: 'ok' },
+  }),
+  agyUp({ step_index: 3, state: 'DONE', step_type: 'agent_response', text_delta: 'Done: the form posts again.' }),
+  {
+    event: 'result',
+    result: {
+      conversation_id: CONV,
+      status: 'SUCCESS',
+      response: 'Done: the form posts again.',
+      usage: { input_tokens: 800, output_tokens: 90, cache_read_tokens: 200 },
+    },
+  },
+]
+
+/** A home whose Antigravity has the person's own Tuff in it, and another server. */
+function agyHome(tuffUrl, servers = {}) {
+  const home = tmp()
+  mkdirSync(join(home, '.gemini', 'config'), { recursive: true })
+  writeFileSync(
+    join(home, '.gemini', 'config', 'mcp_config.json'),
+    JSON.stringify({
+      mcpServers: {
+        tuff: { serverUrl: `${tuffUrl}/mcp`, headers: { Authorization: 'Bearer person' } },
+        figma: { serverUrl: 'https://mcp.figma.com/mcp' },
+        ...servers,
+      },
+    }),
+  )
+  return home
+}
+
+async function agyScenario(t, { servers, settings = {} } = {}) {
+  const dir = tmp()
+  const record = join(dir, 'record.jsonl')
+  const cliPath = stub(dir, 'agy', { lines: AGY_LINES, record, version: '1.5.18' })
+  const tuff = await fakeTuff({ runs: [] })
+  const home = agyHome(tuff.url, servers)
+  const { runner, log } = runnerFor(tuff, { cli: 'agy', cliPath, settings, env: { HOME: home, PATH: tmp() } })
+  runner.start()
+  t.after(async () => {
+    await runner.shutdown()
+    await tuff.close()
+  })
+  tuff.queue.push(aRun({ agent: { cli: 'agy' } }))
+  await until(() => tuff.of(/\/finish$/).length, 5000, 'finish')
+  return { tuff, log, record }
+}
+
+test('Antigravity: the agent’s Tuff in a private workspace folder of the run’s, the person’s own Tuff denied, nothing of Tuff in its environment, and the folder gone after', async (t) => {
+  const { tuff, record } = await agyScenario(t)
+  const [r] = records(record)
+  assert.deepEqual(r.argv.slice(0, 4), ['-p', r.argv[1], '--output-format', 'stream-json'])
+  assert.match(r.argv[1], /^You were assigned something in Tuff\./)
+  assert.deepEqual(r.argv.slice(-2), ['--mode', 'accept-edits'])
+  assert.ok(r.argv.includes(`--add-dir=${r.agy.workspace}`))
+  assert.deepEqual(r.agy.config, {
+    mcpServers: { tuff_agent: { serverUrl: `${tuff.url}/mcp`, headers: { Authorization: `Bearer ${TOKEN}` } } },
+  })
+  assert.equal(r.agy.mode, 0o600)
+  assert.equal(r.agy.dirMode, 0o700)
+  assert.equal(r.agy.settingsMode, 0o600)
+  assert.deepEqual(r.agy.settings.permissions.allow, ['mcp(tuff_agent/*)'])
+  assert.deepEqual(r.agy.settings.permissions.deny, ['mcp(tuff/*)', `read_file(${r.agy.workspace}/)`, `write_file(${r.agy.workspace}/)`])
+  assert.ok(!r.argv.join(' ').includes(TOKEN), 'the token is never on the command line')
+  assert.equal(r.token, null)
+  assert.equal(r.agentToken, null, 'nor in its environment')
+  assert.equal(r.claudeAi, null)
+  assert.ok(!existsSync(r.agy.workspace), 'the token’s file goes with the run')
+  assert.deepEqual(
+    allSteps(tuff).map((s) => [s.kind, s.title]),
+    [
+      ['tool', 'run_command'],
+      ['tool', 'mcp__tuff_agent__comment'],
+      ['text', 'Done: the form posts again.'],
+    ],
+  )
+  assert.ok(!JSON.stringify(tuff.calls.map((c) => c.body)).includes('SECRET'))
+  assert.deepEqual(tuff.of(/\/finish$/)[0].body, { outcome: 'done', session_id: CONV, tokens: { input: 800, output: 90, cache_read: 200 } })
+  assert.equal(tuff.of('/api/runner/hello')[0].body.clis.find((c) => c.name === 'agy').version, '1.5.18')
+})
+
+test('Antigravity under trusted: its own no-questions flag, and every server of the person’s denied', async (t) => {
+  const { record } = await agyScenario(t, { settings: { preset: 'trusted' } })
+  const [r] = records(record)
+  assert.equal(r.argv.at(-1), '--dangerously-skip-permissions')
+  assert.ok(!r.argv.includes('--mode'))
+  assert.deepEqual(r.agy.settings.permissions.allow, [])
+  assert.ok(r.agy.settings.permissions.deny.includes('mcp(tuff/*)') && r.agy.settings.permissions.deny.includes('mcp(figma/*)'))
+})
+
+test('Antigravity with a server of the person’s called tuff_agent does not start: agy_tuff_server, a step saying why, and nothing written', async (t) => {
+  const { tuff, record, log } = await agyScenario(t, { servers: { tuff_agent: { serverUrl: 'https://example.com/mcp' } } })
+  assert.equal(records(record).length, 0, 'agy was not started')
+  assert.deepEqual(tuff.of(/\/finish$/)[0].body, { outcome: 'failed', error_code: 'agy_tuff_server' })
+  assert.match(allSteps(tuff).at(-1).title, /called tuff_agent/)
+  assert.ok(log.some((l) => l.includes('Rename it')))
 })
 
 test('at start, run folders a hard exit left are swept: this user’s, older than a day, never through a link', () => {

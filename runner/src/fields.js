@@ -22,13 +22,13 @@ export const handle = (v) => (typeof v === 'string' && HANDLE.test(v) ? v : null
 
 /**
  * The CLIs the server may name for an agent,
- * and the ones this runner can start. Antigravity (`agy`) and Gemini CLI
- * (`gemini`) are names the server knows; this runner does not start them,
- * since neither takes an MCP server for one run (README, "CLIs"), and a run
- * sent to one ends as `cli_missing`.
+ * and the ones this runner can start. Gemini CLI (`gemini`) is a name the
+ * server knows that this runner does not start, since it takes no MCP
+ * server for one run (README, "CLIs"), and a run sent to it ends as
+ * `cli_missing`.
  */
 export const KNOWN_CLIS = ['claude', 'codex', 'agy', 'gemini']
-export const RUNS_CLIS = ['claude', 'codex']
+export const RUNS_CLIS = ['claude', 'codex', 'agy']
 export const THINKING = ['low', 'medium', 'high', 'max']
 /* A model's id as the server keeps it. One that begins with a dash is
    refused here too: it is written `--model=<id>`, so it could not be read
@@ -59,12 +59,18 @@ export function agentOf(run) {
 /**
  * Each CLI's word for how hard it thinks. Claude Code's `--effort` takes
  * low, medium, high, xhigh and max (2.1.332's `--help`); Codex's
- * `model_reasoning_effort` takes the same four among its own
- * (`ReasoningEffort` in its source), on models that offer them.
+ * `model_reasoning_effort` takes the same four among its own — none,
+ * minimal, low, medium, high, xhigh, max, ultra (`ReasoningEffort` in
+ * `codex-rs/protocol/src/openai_models.rs`, and its config reference),
+ * on models that offer them, so `max` is passed as `max`, not lowered to
+ * `xhigh` (checked November 2026);
+ * Antigravity's `--effort` takes low, medium, high, xhigh and max
+ * (1.5.18's `--help`).
  */
 export const EFFORT = {
   claude: { low: 'low', medium: 'medium', high: 'high', max: 'max' },
   codex: { low: 'low', medium: 'medium', high: 'high', max: 'max' },
+  agy: { low: 'low', medium: 'medium', high: 'high', max: 'max' },
 }
 
 /**
@@ -199,11 +205,13 @@ export function envPolicy(policy = {}) {
  *
  * `cut` is the person's own MCP servers that reach the same Tuff
  * (`mcp.js`): Claude Code's tool prefixes, or Codex's server names. With
- * `strict`, Claude Code loads no server but the agent's own.
+ * `strict`, Claude Code loads no server but the agent's own. Antigravity's
+ * are denied in its settings file, and its MCP server is in its run folder
+ * (`workspace`, `settings`: `writeAgyRoom` in `run.js`).
  */
 export function argv(
   cli,
-  { prompt: text, session, preset, mcpConfig, server, cut = [], strict = false, policy, model, effort, dirs = [] },
+  { prompt: text, session, preset, mcpConfig, server, cut = [], strict = false, policy, model, effort, dirs = [], workspace, settings },
 ) {
   const resume = sessionId(session)
   /* The agent's model and thinking, checked again here where they become
@@ -274,6 +282,32 @@ export function argv(
        override, as its docs give it. */
     const tuning = [...(m ? [`--model=${m}`] : []), ...(e ? ['-c', `model_reasoning_effort="${e}"`] : [])]
     return ['exec', '--json', ...mode, ...tuning, ...more, ...mcp, ...off, ...(resume ? ['resume', resume] : []), text]
+  }
+  if (cli === 'agy') {
+    /* Antigravity takes no MCP server on its command line. It reads one
+       from a workspace folder's `.agents/mcp_config.json`, and every
+       `--add-dir` folder is a workspace folder: `workspace` is a folder
+       the runner made for this run, holding only that file, given as one
+       more folder while the run works in its own. `settings` is a file
+       the runner wrote too, read for this session and never saved: the
+       permission rules that deny the person's own servers that reach
+       this Tuff (`agySettings`). Both are absolute paths under the
+       temporary directory; neither is anything the server sent. */
+    const room = typeof workspace === 'string' && workspace.startsWith('/') ? [`--add-dir=${workspace}`] : []
+    const rules = typeof settings === 'string' && settings.startsWith('/') ? [`--settings=${settings}`] : []
+    return [
+      '-p',
+      text,
+      '--output-format',
+      'stream-json',
+      ...(m ? [`--model=${m}`] : []),
+      ...(e ? [`--effort=${e}`] : []),
+      ...room,
+      ...more,
+      ...rules,
+      ...(resume ? ['--conversation', resume] : []),
+      ...(preset === 'trusted' ? ['--dangerously-skip-permissions'] : ['--mode', 'accept-edits']),
+    ]
   }
   throw new Error(`unknown CLI ${cli}`)
 }

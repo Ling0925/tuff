@@ -146,6 +146,7 @@ export function install({
   const next = { ...kept, server: settings.server, token: settings.token, cli: settings.cli, dir: settings.dir, max: settings.max }
   if (settings.claude_path) next.claude_path = settings.claude_path
   if (settings.codex_path) next.codex_path = settings.codex_path
+  if (settings.agy_path) next.agy_path = settings.agy_path
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
   writePrivate(file, `${JSON.stringify(next, null, 2)}\n`)
 

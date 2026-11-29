@@ -2,8 +2,9 @@
 
 Runs your [Tuff](https://usetuff.com) agent on your own machine. It waits for
 work given to the agent — a task assigned to it, a mention, an answer to its
-question — and starts a fresh Claude Code or Codex process for each piece.
-The runner itself has no model in it and spends no tokens while it waits.
+question — and starts a fresh Claude Code, Codex or Antigravity process for
+each piece. The runner itself has no model in it and spends no tokens while
+it waits.
 
 ```
 TUFF_TOKEN=tok_… npx -y @usetuff/runner
@@ -20,14 +21,15 @@ Node 20 or later. No dependencies.
 
 1. **Set the agent to be reached by a runner.** On the agent's page in Tuff,
    under "How it's reached", choose Runner. The page gives the token.
-2. **Install Claude Code or Codex** on this machine, signed in as you
-   normally are.
+2. **Install Claude Code, Codex or Antigravity** on this machine, signed in
+   as you normally are.
 
 There is nothing to connect by hand. Each run is given its own connection
 to Tuff's MCP server, signed in as the agent, named `tuff_agent`. Your own
 CLI settings are not touched. If Tuff is also connected there as you — in
-`~/.claude.json`, a `.mcp.json`, or Codex's `config.toml` — that connection
-is cut off for the run, so nothing can be written in Tuff as you. Claude
+`~/.claude.json`, a `.mcp.json`, Codex's `config.toml`, or Antigravity's
+`mcp_config.json` — that connection is cut off for the run, so nothing can
+be written in Tuff as you. Claude
 Code's claude.ai connectors are off for runs too (a Tuff connector there
 is you, and the runner cannot tell which one it is).
 
@@ -54,6 +56,8 @@ codex exec --json <preset> -c mcp_servers.tuff_agent.url="<server>/mcp" \
   -c mcp_servers.tuff_agent.bearer_token_env_var="TUFF_AGENT_TOKEN" \
   -c shell_environment_policy.exclude=[…,"TUFF_AGENT_TOKEN"] \
   [-c mcp_servers.<your Tuff server>.enabled=false] [resume <session>] <prompt>
+agy -p <prompt> --output-format stream-json --add-dir=<run folder>/workspace \
+  --settings=<run folder>/settings.json [--conversation <session>] <preset>
 ```
 
 The agent's token never goes on the command line, where other programs on
@@ -62,7 +66,14 @@ written for the run in a private temporary folder, readable by you alone,
 and deleted when the run ends (a runner killed outright clears what it left
 at its next start). For Codex it is in the process's environment as
 `TUFF_AGENT_TOKEN`, set on that process only, and kept out of the
-commands Codex runs; your own `exclude` patterns are kept beside it.
+commands Codex runs; your own `exclude` patterns are kept beside it. For
+Antigravity it is in `workspace/.agents/mcp_config.json` inside such a
+private folder, which the run is given as one more workspace folder:
+Antigravity reads the MCP config of every workspace folder, and its config
+cannot read a header from the environment. The same folder holds the
+run's `settings.json` — your own permission rules, `mcp(tuff_agent/*)`
+allowed in careful, and `mcp(<your Tuff server>/*)` denied — and the
+agent's tools may not read or write it. Both go when the run ends.
 
 When a task gets a new comment later, the next run continues the same
 session.
@@ -79,12 +90,13 @@ Flags, or `~/.config/tuff/runner.json`. Flags win.
 |---|---|---|---|
 | `--token` | `token` | `TUFF_TOKEN` | The agent's token. Better in `TUFF_TOKEN` or the file. |
 | `--server` | `server` | `https://usetuff.com` | Your own Tuff server, if you run one. |
-| `--cli` | `cli` | `claude` | `claude` or `codex`. |
+| `--cli` | `cli` | `claude` | `claude`, `codex` or `agy`. |
 | `--dir` | `dir` | this folder | Where the agent works. |
 | `--max` | `max` | `1` | Runs at once, up to 8. |
 | `--preset` | `preset` | `careful` | See below. |
 | `--claude-path` | `claude_path` | found | Use this copy of Claude Code. |
 | `--codex-path` | `codex_path` | found | Use this copy of Codex. |
+| `--agy-path` | `agy_path` | found | Use this copy of Antigravity. |
 | — | `send_output` | `false` | Send every thought and text whole, and each tool's output. |
 | — | `isolate_mcp` | `true` | Under `trusted`, load none of your own MCP servers. |
 | `--config` | — | | Another settings file, for a second agent on one machine. |
@@ -104,15 +116,18 @@ Flags, or `~/.config/tuff/runner.json`. Flags win.
   edits accepted and the `tuff_agent` server's tools allowed. Claude Code
   runs with `--permission-mode acceptEdits` and
   `--allowedTools=mcp__tuff_agent__*`; Codex with
-  `--sandbox workspace-write`. Your other MCP servers are loaded, less any
+  `--sandbox workspace-write`; Antigravity with `--mode accept-edits` and
+  `mcp(tuff_agent/*)` allowed. Your other MCP servers are loaded, less any
   that reach this Tuff.
 - **trusted**: no questions at all. Claude Code runs with
   `--dangerously-skip-permissions`; Codex with
-  `--dangerously-bypass-approvals-and-sandbox`. No MCP server of yours is
-  loaded, only `tuff_agent` (`--strict-mcp-config`; for Codex, every server
-  in its config is turned off for the run) — `"isolate_mcp": false` in the
-  settings file lets them back. For a machine or a container where you are
-  willing to have the agent act freely.
+  `--dangerously-bypass-approvals-and-sandbox`; Antigravity with
+  `--dangerously-skip-permissions`. No MCP server of yours is loaded, only
+  `tuff_agent` (`--strict-mcp-config`; for Codex, every server in its
+  config is turned off for the run; for Antigravity, every one the runner
+  can name is denied) — `"isolate_mcp": false` in the settings file lets
+  them back. For a machine or a container where you are willing to have
+  the agent act freely.
 
 `trusted`, `send_output` and `"isolate_mcp": false` are read only from the
 settings file. A command line is easy to copy from somewhere without
@@ -180,17 +195,18 @@ given Tuff only as the agent: your own Tuff connections are cut off.
 The agent's page may choose, for each run, among values and nothing else
 (`run.agent` in the claim):
 
-- **`cli`**: `claude` or `codex` — which of the two found here it starts.
-  `agy` and `gemini` are accepted names that this runner does not run
+- **`cli`**: `claude`, `codex` or `agy` — which of those found here it
+  starts. `gemini` is an accepted name that this runner does not run
   (*CLIs*, below). One not found or not run ends the run as `cli_missing`,
   with a step naming it; nothing is started.
 - **`model`**: a model's id, `^[A-Za-z0-9._:/-]{1,100}$` and not beginning
-  with `-`, passed as one argument, `--model=<id>`, to Claude Code and to
-  Codex alike.
-- **`thinking`**: `low`, `medium`, `high` or `max` — Claude Code's
-  `--effort=<level>` (it takes `low`, `medium`, `high`, `xhigh` and `max`),
-  Codex's `-c model_reasoning_effort="<level>"` (the same four are among
-  its efforts, on the models that offer them).
+  with `-`, passed as one argument, `--model=<id>`, to Claude Code, Codex
+  and Antigravity alike.
+- **`thinking`**: `low`, `medium`, `high` or `max` — Claude Code's and
+  Antigravity's `--effort=<level>` (each takes `low`, `medium`, `high`,
+  `xhigh` and `max`), Codex's `-c model_reasoning_effort="<level>"` (the
+  same four are among its efforts, `max` its own, on the models that offer
+  them).
 
 Each value is checked on its own, and one that fails is dropped — the
 CLI's own default holds — never passed on. Without `run.agent` (an older
@@ -202,7 +218,7 @@ In the Mac app the agent may also have **more folders**, up to ten, which
 the app hands the runner in its start message. Before each run each is
 checked — absolute, there, a folder (through a link the real one too),
 not writable by every user on the machine — and given as
-`--add-dir=<path>`, to Claude Code and to `codex exec` alike.
+`--add-dir=<path>`, to Claude Code, `codex exec` and Antigravity alike.
 
 ## CLIs
 
@@ -210,31 +226,51 @@ not writable by every user on the machine — and given as
 |---|---|---|---|---|
 | Runs a prompt with no one there | `-p` | `exec` | `-p` | `-p` |
 | JSON stream | `stream-json` | `--json` | `stream-json` (`init`, `step_update`, `result`) | `stream-json` (`init`, `message`, `tool_use`, `tool_result`, `result`) |
-| An MCP server for one run | `--mcp-config` | `-c mcp_servers.…` | **no** | **not as a flag** |
-| Your own servers off for one run | `--disallowedTools`, `--strict-mcp-config` | `-c mcp_servers.<name>.enabled=false` | **no** | `--allowed-mcp-server-names` |
+| An MCP server for one run | `--mcp-config` | `-c mcp_servers.…` | a run folder's `.agents/mcp_config.json`, given with `--add-dir` | **not as a flag** |
+| Your own servers off for one run | `--disallowedTools`, `--strict-mcp-config` | `-c mcp_servers.<name>.enabled=false` | denied: `"deny": ["mcp(<name>/*)"]` in `--settings` | `--allowed-mcp-server-names` |
 | Careful / trusted | `acceptEdits` / `--dangerously-skip-permissions` | `workspace-write` / `--dangerously-bypass-approvals-and-sandbox` | `--mode accept-edits` / `--dangerously-skip-permissions` | `--approval-mode auto_edit` / `yolo` |
 | Resumes a session | `--resume <id>` | `exec resume <id>` | `--conversation <id>` | `--resume`, documented by index or `latest` |
 | Reports its spend | tokens and cost | tokens | tokens, no cost | tokens, no cost |
 | Model, thinking, more folders | `--model`, `--effort`, `--add-dir` | `--model`, `model_reasoning_effort`, `--add-dir` | `--model`, `--effort`, `--add-dir` | `--model`, a model config's thinking budget, `--include-directories` |
 
-This runner starts Claude Code and Codex. Each run is given Tuff as the
-agent — an MCP server with the agent's token, for that run alone — and
-your own servers that reach the same Tuff are turned off for it, so a run
-can never write as you. A CLI that cannot do both is not started:
+This runner starts Claude Code, Codex and Antigravity. Each run is given
+Tuff as the agent — an MCP server with the agent's token, for that run
+alone — and your own servers that reach the same Tuff are turned off for
+it, so a run can never write as you. A CLI that cannot do both is not
+started.
 
-- **Antigravity** (1.5.18) reads MCP servers only from
-  `~/.gemini/config/mcp_config.json` and a workspace's
-  `.agents/mcp_config.json`. Its `--settings` takes no MCP keys, and
-  nothing turns one server off for one run. Giving it the agent's Tuff
-  would mean writing the token into a file it keeps and you use, where
-  every later session of yours would find it.
+**Antigravity** (1.5.18 or later) takes no MCP server on its command line,
+and nothing in a run's config turns one of yours off: a workspace's
+`.agents/mcp_config.json` adds servers, but yours win by name, `disabled`
+included. What it does take is permission rules for one session,
+`--settings`, and a deny rule holds in every mode, trusted too. So:
+
+- the agent's server is in `.agents/mcp_config.json` in a folder of the
+  run's own, given with `--add-dir` — Antigravity reads that file in
+  every workspace folder, and the run still works in yours;
+- each server of yours that reaches this Tuff — in
+  `~/.gemini/config/mcp_config.json`, the older
+  `~/.gemini/antigravity/mcp_config.json`, a plugin in
+  `~/.gemini/config/plugins/<plugin>` (named `<plugin>_<server>`), or a
+  workspace folder's `.agents/mcp_config.json` — stays connected and has
+  every tool denied, `mcp(<name>/*)`. A call to it ends *Permission
+  denied … Matches user-configured deny rule*;
+- a run does not start, ending as `agy_tuff_server` with a step saying
+  why, when that cannot be done: a server of yours called `tuff_agent`
+  (yours would stand in for the agent's), one that reaches this Tuff
+  under a name a rule cannot hold (anything but letters, digits, `_`,
+  `.` and `-`), or a config that names this Tuff and cannot be read.
+  Rename or remove it, or point it elsewhere.
+
+All of this was tried against agy 1.5.18 with a stub MCP server, never a
+real token. Antigravity reports tokens and no cost, and no model; its
+thoughts are not in its stream, so a run shows its tools and its text.
+
 - **Gemini CLI** has no MCP flag for a run. A settings file can be put in
   front with `GEMINI_CLI_SYSTEM_SETTINGS_PATH`, but that file takes the
   place of the machine's own system settings — an administrator's policy
   with it — and it was not on this machine to try, so its stream was
-  never seen.
-
-Either is added once it takes an MCP server for one run.
+  never seen. It is added once it takes an MCP server for one run.
 
 Two things to know about a CLI chosen per run: a session continued from a
 run of the other CLI cannot be resumed by this one, and Codex refuses to
@@ -242,10 +278,12 @@ work outside a git repository.
 
 ## Finding the CLI
 
-The runner looks for `claude` and `codex` on `PATH`. A service started at
-sign-in does not see the `PATH` your shell sets up (nvm, fnm, volta,
-`~/.local/bin`), so for a name not found it asks your login shell once and
-keeps the answer for half an hour. A path in the settings wins over both.
+The runner looks for `claude`, `codex` and `agy` on `PATH`. A service
+started at sign-in does not see the `PATH` your shell sets up (nvm, fnm,
+volta, `~/.local/bin`), so for a name not found it asks your login shell
+once and keeps the answer for half an hour, and then looks where the
+installers put them (`~/.gemini/bin` for Antigravity). A path in the
+settings wins over all of it.
 
 With several copies installed the one your shell would run — the first on
 `PATH` — is taken, unless it is too old; then the newest that is not.
@@ -253,7 +291,9 @@ Every copy is reported. A relative `PATH` entry (`.`, or an empty one) is
 skipped, and so is a copy that anybody on the machine could have written. A Claude Code older than the oldest that works with the current
 models takes no work: the terminal and the agent's page say so, with the
 command that updates it (`claude update`). It looks again every ten
-minutes.
+minutes. An Antigravity older than 1.5.18, the one its isolation was
+tried against, is too old the same way (`agy update`), and a run sent to
+it ends as `cli_too_old`.
 
 Codex refuses to work outside a git repository; point `--dir` at one.
 
@@ -298,6 +338,16 @@ If the runner says Tuff refused the token, either the token is wrong or the
 agent is not set to be reached by a runner on its page.
 
 ## Changes
+
+- **0.3.0** — Antigravity (`agy`, 1.5.18 or later) runs work: the agent's
+  Tuff in a private run folder given with `--add-dir`, your own Tuff in
+  its config denied with `mcp(<name>/*)` in a `--settings` file for the
+  run, careful as `--mode accept-edits` and trusted as
+  `--dangerously-skip-permissions`, its `stream-json` read into steps,
+  its conversation resumed with `--conversation`, its tokens reported. A
+  server of yours that cannot be denied ends the run as
+  `agy_tuff_server`. `--cli agy` and `--agy-path`; it is looked for in
+  `~/.gemini/bin` too, and its skills and servers are in the hello.
 
 - **0.2.0** — The agent's page chooses the CLI, the model and how hard it
   thinks, sent with each claim as values and checked here; a CLI not

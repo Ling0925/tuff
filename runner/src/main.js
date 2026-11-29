@@ -8,7 +8,7 @@ import { configPath, load, parseFlags, SettingsError } from './settings.js'
 export const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version
 
 export const HELP = `Tuff runner ${VERSION} — waits for work given to your Tuff agent and starts
-a fresh Claude Code or Codex process on this machine for each piece.
+a fresh Claude Code, Codex or Antigravity process on this machine for each piece.
 
   TUFF_TOKEN=tok_… npx -y @usetuff/runner
   TUFF_TOKEN=tok_… npx -y @usetuff/runner install
@@ -20,12 +20,13 @@ a fresh Claude Code or Codex process on this machine for each piece.
 Settings (flags win over ${configPath('~').replace(homedir(), '~')}):
   --token <token>       the agent's token — better in TUFF_TOKEN, off the command line
   --server <address>    default https://usetuff.com
-  --cli claude|codex    default claude
+  --cli claude|codex|agy  default claude
   --dir <folder>        where the agent works; default this folder
   --max <n>             runs at once; default 1
   --preset careful      edits accepted, everything else asks (the default)
   --claude-path <path>  this copy of Claude Code, not the one found
   --codex-path <path>   this copy of Codex, not the one found
+  --agy-path <path>     this copy of Antigravity, not the one found
   --config <file>       another settings file
 
 Only in the settings file:

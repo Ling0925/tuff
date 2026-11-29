@@ -35,6 +35,7 @@ export const FLAGS = {
   preset: { type: 'string' },
   'claude-path': { type: 'string' },
   'codex-path': { type: 'string' },
+  'agy-path': { type: 'string' },
   config: { type: 'string' },
   help: { type: 'boolean', short: 'h' },
   version: { type: 'boolean', short: 'v' },
@@ -96,6 +97,7 @@ export function load({ values = {}, env = process.env, home = env.HOME || homedi
     isolate_mcp: f.isolate_mcp !== false,
     claude_path: values['claude-path'] ?? f.claude_path ?? null,
     codex_path: values['codex-path'] ?? f.codex_path ?? null,
+    agy_path: values['agy-path'] ?? f.agy_path ?? null,
   }
 
   let url
@@ -116,7 +118,7 @@ export function load({ values = {}, env = process.env, home = env.HOME || homedi
   }
   s.token = s.token.trim()
 
-  if (s.cli !== 'claude' && s.cli !== 'codex') throw new SettingsError(`--cli is claude or codex, not ${s.cli}.`)
+  if (!['claude', 'codex', 'agy'].includes(s.cli)) throw new SettingsError(`--cli is claude, codex or agy, not ${s.cli}.`)
   if (s.preset !== 'careful' && s.preset !== 'trusted') throw new SettingsError(`The preset is careful or trusted, not ${s.preset}.`)
 
   const max = Number(s.max)
@@ -130,7 +132,7 @@ export function load({ values = {}, env = process.env, home = env.HOME || homedi
   } catch {}
   if (!isDir) throw new SettingsError(`The folder ${s.dir} does not exist.`)
 
-  for (const k of ['claude_path', 'codex_path']) {
+  for (const k of ['claude_path', 'codex_path', 'agy_path']) {
     if (s[k] === null) continue
     if (typeof s[k] !== 'string' || !isAbsolute(expand(s[k], home))) throw new SettingsError(`${k} must be an absolute path.`)
     s[k] = expand(s[k], home)

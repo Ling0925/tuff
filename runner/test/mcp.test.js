@@ -4,7 +4,18 @@ import assert from 'node:assert/strict'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { claudeServers, claudeToolPrefix, codexConfig, isolation, parseCodexToml, pointsAt } from '../src/mcp.js'
+import {
+  agyIsolation,
+  agyServers,
+  agySettings,
+  claudeServers,
+  claudeToolPrefix,
+  codexConfig,
+  isolation,
+  jsonc,
+  parseCodexToml,
+  pointsAt,
+} from '../src/mcp.js'
 import { tmp } from './helpers.js'
 
 const SERVER = 'https://usetuff.com'
@@ -123,4 +134,115 @@ test('Codex: the servers that reach this Tuff, from CODEX_HOME and the project�
     'inline',
     'local',
   ])
+})
+
+/* Antigravity: a home and folders of its own, with its config where agy reads it. */
+function agyHome() {
+  const home = tmp()
+  const g = join(home, '.gemini')
+  mkdirSync(join(g, 'config', 'plugins', 'tuffkit', '.antigravity-plugin'), { recursive: true })
+  mkdirSync(join(g, 'config', 'plugins', 'figma'), { recursive: true })
+  mkdirSync(join(g, 'antigravity'), { recursive: true })
+  /* Comments and trailing commas, which agy reads. */
+  writeFileSync(
+    join(g, 'config', 'mcp_config.json'),
+    `﻿{
+  // mine, as me
+  "mcpServers": {
+    "tuff": { "serverUrl": "https://usetuff.com/mcp", "headers": { "Authorization": "Bearer person" }, },
+    "github": { "command": "gh-mcp", "args": ["--url", "https://example.com/x//y"] }, /* not Tuff */
+  },
+}`,
+  )
+  writeFileSync(join(g, 'antigravity', 'mcp_config.json'), JSON.stringify({ mcpServers: { old: { url: 'https://www.usetuff.com/mcp' } } }))
+  const kit = join(g, 'config', 'plugins', 'tuffkit')
+  writeFileSync(join(kit, 'plugin.json'), JSON.stringify({ name: 'tuffkit', mcpServers: './.antigravity-plugin/servers.json' }))
+  writeFileSync(
+    join(kit, '.antigravity-plugin', 'servers.json'),
+    JSON.stringify({ mcpServers: { cloud: { httpUrl: 'https://usetuff.com/mcp' } } }),
+  )
+  writeFileSync(
+    join(g, 'config', 'plugins', 'figma', 'mcp_config.json'),
+    JSON.stringify({ mcpServers: { figma: { serverUrl: 'https://mcp.figma.com/mcp' } } }),
+  )
+  return home
+}
+
+test('JSON as Antigravity reads it: a byte-order mark, comments and trailing commas, and none of it inside a string', () => {
+  assert.deepEqual(jsonc('﻿{ // c\n "a": "x // not, ]", /* b */ "b": [1, 2,], "c": "q\\"//", }'), { a: 'x // not, ]', b: [1, 2], c: 'q"//' })
+  assert.equal(jsonc('{ not json'), undefined)
+  assert.equal(jsonc(null), undefined)
+})
+
+test('Antigravity’s servers: its config and the older one, each plugin’s as <plugin>_<server>, and .agents/mcp_config.json in every workspace folder and above', () => {
+  const home = agyHome()
+  const root = tmp()
+  const dir = join(root, 'app')
+  const more = tmp()
+  mkdirSync(join(dir, '.agents'), { recursive: true })
+  mkdirSync(join(root, '.agents'))
+  mkdirSync(join(more, '.agents'))
+  writeFileSync(join(root, '.agents', 'mcp_config.json'), JSON.stringify({ mcpServers: { above: { url: 'https://usetuff.com/mcp' } } }))
+  writeFileSync(
+    join(dir, '.agents', 'mcp_config.json'),
+    JSON.stringify({ mcpServers: { here: { command: 'npx', args: ['mcp-remote', 'https://usetuff.com/mcp'] } } }),
+  )
+  writeFileSync(
+    join(more, '.agents', 'mcp_config.json'),
+    JSON.stringify({ mcpServers: { added: { serverUrl: 'https://usetuff.com/mcp' } } }),
+  )
+  const names = agyServers({ dir, more: [more], home }).servers.map((s) => s.names.join('|'))
+  for (const n of ['tuff', 'github', 'old', 'tuffkit_cloud|cloud', 'figma_figma|figma', 'here', 'above', 'added'])
+    assert.ok(names.includes(n), n)
+  const iso = agyIsolation({ dir, more: [more], server: SERVER, home })
+  assert.deepEqual(iso.deny.sort(), ['above', 'added', 'cloud', 'here', 'old', 'tuff', 'tuffkit_cloud'])
+  assert.deepEqual(iso.refuse, [])
+  assert.ok(!iso.deny.includes('github') && !iso.deny.includes('figma_figma'), 'careful keeps the person’s other servers')
+})
+
+test('Antigravity under trusted denies every server of the person’s it can name, those it has connected to before too', () => {
+  const home = agyHome()
+  mkdirSync(join(home, '.gemini', 'antigravity-cli', 'mcp', 'gone_server'), { recursive: true })
+  mkdirSync(join(home, '.gemini', 'antigravity-cli', 'mcp', 'tuff_agent'), { recursive: true })
+  const iso = agyIsolation({ dir: tmp(), server: SERVER, home, all: true })
+  for (const n of ['tuff', 'github', 'figma_figma', 'figma', 'gone_server']) assert.ok(iso.deny.includes(n), n)
+  assert.ok(!iso.deny.includes('tuff_agent'), 'never the agent’s own')
+})
+
+test('Antigravity does not start when a server of the person’s cannot be denied: called tuff_agent, a name no rule holds, a config naming this Tuff that cannot be read', () => {
+  const at = (servers, text) => {
+    const home = tmp()
+    mkdirSync(join(home, '.gemini', 'config'), { recursive: true })
+    writeFileSync(join(home, '.gemini', 'config', 'mcp_config.json'), text ?? JSON.stringify({ mcpServers: servers }))
+    return home
+  }
+  const clash = at({ tuff_agent: { url: 'https://example.com/mcp' } })
+  assert.deepEqual(agyIsolation({ dir: tmp(), server: SERVER, home: clash }).refuse, [{ name: 'tuff_agent', why: 'clash' }])
+
+  const odd = at({ 'my tuff/*)': { url: 'https://usetuff.com/mcp' }, 'not tuff': { url: 'https://x.dev' } })
+  assert.deepEqual(agyIsolation({ dir: tmp(), server: SERVER, home: odd }).refuse, [{ name: 'my tuff/*)', why: 'name' }])
+  assert.deepEqual(agyIsolation({ dir: tmp(), server: 'https://other.example', home: odd, all: true }).skipped, ['my tuff/*)', 'not tuff'])
+
+  const broken = at(null, '{ "mcpServers": { "tuff": { "url": "https://usetuff.com/mcp" ')
+  assert.equal(agyIsolation({ dir: tmp(), server: SERVER, home: broken }).refuse[0].why, 'unreadable')
+  assert.deepEqual(
+    agyIsolation({ dir: tmp(), server: 'https://other.example', home: broken }).refuse,
+    [],
+    'one naming another server is skipped',
+  )
+})
+
+test('Antigravity’s settings for a run keep the person’s own rules, allow the agent’s server only in careful, and deny each server whole', () => {
+  const home = tmp()
+  mkdirSync(join(home, '.gemini', 'antigravity-cli'), { recursive: true })
+  writeFileSync(
+    join(home, '.gemini', 'antigravity-cli', 'settings.json'),
+    '{ "permissions": { "allow": ["command(git)"], "ask": ["command(*)"], "deny": ["write_file(.git/)", 5], }, "model": "x" }',
+  )
+  assert.deepEqual(agySettings({ deny: ['tuff', 'bad name', 'tuff_agent'], preset: 'careful', home }), {
+    permissions: { allow: ['command(git)', 'mcp(tuff_agent/*)'], ask: ['command(*)'], deny: ['write_file(.git/)', 'mcp(tuff/*)'] },
+  })
+  assert.deepEqual(agySettings({ deny: ['tuff'], preset: 'trusted', home: tmp() }), {
+    permissions: { allow: [], ask: [], deny: ['mcp(tuff/*)'] },
+  })
 })

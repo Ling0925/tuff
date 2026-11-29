@@ -22,14 +22,25 @@ import { delimiter, dirname, isAbsolute, join } from 'node:path'
  */
 export const CLAUDE_MIN = '2.1.300'
 
-/** Codex states no oldest that works, so there is none to hold it to. */
-export const MINIMUM = { claude: CLAUDE_MIN, codex: null }
+/**
+ * The oldest Antigravity a run is given to: the one its way of keeping
+ * the person's Tuff out was tried against — a deny rule in `--settings`
+ * holding under `--dangerously-skip-permissions`, a workspace folder's
+ * `.agents/mcp_config.json` read from an `--add-dir` folder. Deny rules
+ * were ignored for some MCP tools before 1.5.8.
+ */
+export const AGY_MIN = '1.5.18'
 
-export const NAMES = ['claude', 'codex']
+/** Codex states no oldest that works, so there is none to hold it to. */
+export const MINIMUM = { claude: CLAUDE_MIN, codex: null, agy: AGY_MIN }
+
+export const NAMES = ['claude', 'codex', 'agy']
 
 /* Where the installers put them, for a service whose PATH has none of it. */
 const WELL_KNOWN = (home) => [
   join(home, '.local', 'bin'),
+  /* Antigravity's installer: `agy install` puts it on the shell's PATH from here. */
+  join(home, '.gemini', 'bin'),
   join(home, '.claude', 'local'),
   join(home, '.npm-global', 'bin'),
   join(home, '.bun', 'bin'),
@@ -209,7 +220,7 @@ export async function findCli(name, { env = process.env, explicit = null, shell,
   return { name, ...taken, others: copies.filter((c) => c !== taken).map((c) => c.path), copies }
 }
 
-/** Both CLIs, as the hello reports them. */
+/** Every CLI the runner knows, as found here. */
 export async function probe({ env = process.env, settings = {}, shell, version } = {}) {
   const out = {}
   for (const name of NAMES) {

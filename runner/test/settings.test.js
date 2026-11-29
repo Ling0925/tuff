@@ -62,7 +62,7 @@ test('what is refused, and said so', () => {
   assert.throws(l({}, {}), /No token/)
   assert.throws(l(flags('--server', 'http://usetuff.com')), /https/)
   assert.throws(l(flags('--server', 'not a url')), /not an address/)
-  assert.throws(l(flags('--cli', 'bash')), /claude or codex/)
+  assert.throws(l(flags('--cli', 'bash')), /claude, codex or agy/)
   assert.throws(l(flags('--max', '0')), /1 to 8/)
   assert.throws(l(flags('--max', '1.5')), /1 to 8/)
   assert.throws(l(flags('--dir', '/no/such/folder')), /does not exist/)

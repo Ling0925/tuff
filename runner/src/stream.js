@@ -321,6 +321,88 @@ export function reader(cli, { sendOutput = false, now } = {}) {
     if (started && id) codexStarted.add(id)
   }
 
+  /* Antigravity's `--output-format stream-json`, as 1.5.18 writes it: an
+     `init` with the conversation's id; `step_update`s, each one step by
+     its index — an `agent_response` whose text comes as `text_delta`s
+     until it is DONE, a `tool` ACTIVE then DONE or ERROR, with its name
+     and `tool_info` (its parameters, output or error); and a `result`
+     with `status`, the `response` and `usage`. It says no thoughts, only
+     how many tokens they took, and no model. An MCP call is
+     `call_mcp_tool` with its server and tool among the parameters, which
+     the step is named by, as Codex's are; every other parameter — a
+     command, a path — stays here. */
+  let agyText = null
+  /* Whether the last thing seen was a text the model wrote: if not, the result's response is the answer. */
+  let agySaid = false
+  const agyStarted = new Set()
+  const agyFlush = () => {
+    if (agyText?.text.trim()) {
+      text(agyText.text)
+      agySaid = true
+    }
+    agyText = null
+  }
+  function agy(o) {
+    if (o.event === 'init') {
+      seen.session = sessionId(o.conversation_id) ?? seen.session
+      return
+    }
+    if (o.event === 'step_update' && o.step_update && typeof o.step_update === 'object') {
+      const u = o.step_update
+      seen.session = sessionId(u.conversation_id) ?? seen.session
+      const index = Number.isInteger(u.step_index) ? u.step_index : null
+      if (u.step_type === 'agent_response') {
+        if (agyText && agyText.index !== index) agyFlush()
+        if (!agyText) agyText = { index, text: '' }
+        if (typeof u.text_delta === 'string') agyText.text += u.text_delta
+        if (u.state !== 'ACTIVE') agyFlush()
+        return
+      }
+      if (u.step_type === 'tool') {
+        agyFlush()
+        agySaid = false
+        const info = u.tool_info && typeof u.tool_info === 'object' ? u.tool_info : {}
+        const name = flat(u.tool_name ?? info.name, 100) ?? 'Tool'
+        const p = info.parameters && typeof info.parameters === 'object' ? info.parameters : {}
+        const title = name === 'call_mcp_tool' ? `mcp__${flat(p.ServerName, 40) ?? 'server'}__${flat(p.ToolName, 60) ?? 'tool'}` : name
+        const id = index === null ? undefined : `agy:${index}`
+        const done = u.state === 'DONE' || u.state === 'ERROR'
+        if (!id || !agyStarted.has(id)) {
+          steps.add('tool', title, undefined, toolId(id))
+          if (id) agyStarted.add(id)
+        }
+        if (done && id) steps.resolve(id, typeof info.output === 'string' ? info.output : info.error?.message)
+      }
+      return
+    }
+    if (o.event === 'result' && o.result && typeof o.result === 'object') {
+      const r = o.result
+      agyFlush()
+      seen.result = true
+      seen.session = sessionId(r.conversation_id) ?? seen.session
+      seen.isError = r.status !== 'SUCCESS' || (typeof r.finished_reason === 'string' && r.finished_reason !== '')
+      /* The response, when no text step carried it — it is the answer. */
+      if (!agySaid && typeof r.response === 'string' && r.response.trim() && !seen.isError) text(r.response)
+      settle(!seen.isError)
+      const u = r.usage ?? {}
+      seen.tokens = {
+        input: num(u.input_tokens) ?? 0,
+        output: num(u.output_tokens) ?? 0,
+        ...(num(u.cache_read_tokens) !== undefined ? { cache_read: u.cache_read_tokens } : {}),
+      }
+      if (seen.isError) {
+        const why = typeof r.error === 'string' ? r.error : r.error?.message
+        steps.add('error', firstLine(why ?? '') ?? (flat(r.finished_reason, 40) ? `Ended: ${flat(r.finished_reason, 40)}` : 'error'))
+      }
+      return
+    }
+    if (o.event === 'error') {
+      agyFlush()
+      settle(false)
+      steps.add('error', firstLine(typeof o.error === 'string' ? o.error : (o.error?.message ?? o.message)) ?? 'error')
+    }
+  }
+
   return {
     steps,
     seen,
@@ -333,6 +415,7 @@ export function reader(cli, { sendOutput = false, now } = {}) {
       }
       if (!o || typeof o !== 'object') return
       if (cli === 'claude') claude(o)
+      else if (cli === 'agy') agy(o)
       else codex(o)
     },
     stderr(text) {

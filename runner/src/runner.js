@@ -32,8 +32,8 @@ export const TIMINGS = {
   byeTimeout: 3000,
 }
 
-export const PRODUCT = { claude: 'Claude Code', codex: 'Codex' }
-const UPDATE = { claude: 'claude update', codex: 'npm install -g @openai/codex@latest' }
+export const PRODUCT = { claude: 'Claude Code', codex: 'Codex', agy: 'Antigravity' }
+const UPDATE = { claude: 'claude update', codex: 'npm install -g @openai/codex@latest', agy: 'agy update' }
 
 export const machineName = () => hostname().split('.')[0] || 'this machine'
 
@@ -146,7 +146,7 @@ export function createRunner(settings, deps = {}) {
       helloFailing = false
       if (!onAir) {
         onAir = true
-        log(usable() ? 'On air. Waiting for work.' : 'On air, but not taking work until Claude Code or Codex is ready.')
+        log(usable() ? 'On air. Waiting for work.' : 'On air, but not taking work until Claude Code, Codex or Antigravity is ready.')
       }
       for (const id of Array.isArray(res.body?.stop) ? res.body.stop : []) {
         const r = runs.get(id)

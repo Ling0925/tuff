@@ -39,7 +39,12 @@ if (process.argv[2] === '--version') { console.log(cfg.version); process.exit(0)
 const cfgArg = process.argv.find((a) => a.startsWith('--mcp-config='))
 const mcpFile = cfgArg ? cfgArg.slice('--mcp-config='.length) : null
 const mcp = mcpFile ? { file: mcpFile, mode: fs.statSync(mcpFile).mode & 0o777, body: JSON.parse(fs.readFileSync(mcpFile, 'utf8')) } : null
-if (cfg.record) fs.appendFileSync(cfg.record, JSON.stringify({ argv: process.argv.slice(2), cwd: process.cwd(), token: process.env.TUFF_TOKEN ?? null, agentToken: process.env.TUFF_AGENT_TOKEN ?? null, claudeAi: process.env.ENABLE_CLAUDEAI_MCP_SERVERS ?? null, mcp, pid: process.pid }) + '\\n')
+/* Antigravity's run folder: the workspace given with --add-dir and the settings file, read while they exist. */
+const after = (p) => { const a = process.argv.find((x) => x.startsWith(p)); return a ? a.slice(p.length) : null }
+const room = process.argv.filter((x) => x.startsWith('--add-dir=')).map((x) => x.slice(10)).find((d) => fs.existsSync(d + '/.agents/mcp_config.json'))
+const settingsFile = after('--settings=')
+const agy = room ? { workspace: room, mode: fs.statSync(room + '/.agents/mcp_config.json').mode & 0o777, dirMode: fs.statSync(require('path').dirname(room)).mode & 0o777, config: JSON.parse(fs.readFileSync(room + '/.agents/mcp_config.json', 'utf8')), settings: settingsFile ? JSON.parse(fs.readFileSync(settingsFile, 'utf8')) : null, settingsMode: settingsFile ? fs.statSync(settingsFile).mode & 0o777 : null } : null
+if (cfg.record) fs.appendFileSync(cfg.record, JSON.stringify({ argv: process.argv.slice(2), cwd: process.cwd(), token: process.env.TUFF_TOKEN ?? null, agentToken: process.env.TUFF_AGENT_TOKEN ?? null, claudeAi: process.env.ENABLE_CLAUDEAI_MCP_SERVERS ?? null, mcp, agy, pid: process.pid }) + '\\n')
 if (cfg.ignoreTerm) process.on('SIGTERM', () => {})
 for (const l of cfg.lines) process.stdout.write((typeof l === 'string' ? l : JSON.stringify(l)) + '\\n')
 if (cfg.stderr) process.stderr.write(cfg.stderr)
@@ -164,6 +169,7 @@ export function runnerFor(tuff, { cli = 'claude', cliPath, dir = tmp(), settings
     send_output: false,
     claude_path: cli === 'claude' ? cliPath : null,
     codex_path: cli === 'codex' ? cliPath : null,
+    agy_path: cli === 'agy' ? cliPath : null,
     ...settings,
   }
   const runner = createRunner(s, {

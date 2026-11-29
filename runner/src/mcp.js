@@ -17,8 +17,23 @@
  * `$CODEX_HOME/config.toml`) and `.codex/config.toml` in the working folder
  * and above, its `[mcp_servers.*]` tables — read with the little of TOML
  * they use, not a TOML parser.
+ *
+ * Antigravity (`agy`) has no switch that turns one server off for one run,
+ * and a workspace's config cannot turn off a server of the person's own:
+ * theirs wins by name. What it has is permission rules for one session
+ * (`--settings`), and a deny rule holds in every mode, trusted included.
+ * So a server of theirs that reaches this Tuff stays connected and every
+ * one of its tools is denied, `mcp(<name>/*)` — tried against agy 1.5.18,
+ * where the call ends "Permission denied … Matches user-configured deny
+ * rule." It reads servers from `~/.gemini/config/mcp_config.json` (and the
+ * older `~/.gemini/antigravity/mcp_config.json`), from each plugin in
+ * `~/.gemini/config/plugins/<plugin>/`, named `<plugin>_<server>`, and
+ * from `.agents/mcp_config.json` in every workspace folder — the working
+ * folder and each folder added — all JSON with comments and trailing
+ * commas allowed. A file that cannot be read as that is searched as text
+ * for this Tuff's address, and if it is there the run does not start.
  */
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { MCP_NAME } from './fields.js'
@@ -242,4 +257,200 @@ export function isolation(cli, { dir, server, home, env, all = false }) {
     if (all || pointsAt(strings, server)) cut.push(name)
   }
   return { cut, policy }
+}
+
+/* ------------------------------------------------------------ Antigravity */
+
+/**
+ * JSON as Antigravity reads its config: a byte-order mark, `//` and
+ * block comments, and trailing commas allowed. `undefined` when it is not
+ * even that.
+ */
+export function jsonc(text) {
+  if (typeof text !== 'string') return undefined
+  const t = text.replace(/^﻿/, '')
+  /* Comments out, strings kept whole and set aside, so nothing inside a
+     string is taken for a comment or a trailing comma. */
+  const strings = []
+  let bare = ''
+  let i = 0
+  while (i < t.length) {
+    const ch = t[i]
+    if (ch === '"') {
+      let j = i + 1
+      while (j < t.length && t[j] !== '"') j += t[j] === '\\' ? 2 : 1
+      bare += `"${strings.push(t.slice(i, j + 1)) - 1}"`
+      i = j + 1
+    } else if (ch === '/' && t[i + 1] === '/') {
+      while (i < t.length && t[i] !== '\n') i++
+    } else if (ch === '/' && t[i + 1] === '*') {
+      const end = t.indexOf('*/', i + 2)
+      i = end < 0 ? t.length : end + 2
+    } else {
+      bare += ch
+      i++
+    }
+  }
+  const fixed = bare.replace(/,(\s*[}\]])/g, '$1').replace(/"(\d+)"/g, (_, n) => strings[Number(n)])
+  try {
+    return JSON.parse(fixed)
+  } catch {
+    return undefined
+  }
+}
+
+const objectOf = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : null)
+
+/** `~/.gemini`, where Antigravity keeps the person's own config. */
+export const geminiHome = (home) => join(home, '.gemini')
+
+/** The files in a plugin's folder that can name its MCP servers. */
+const PLUGIN_FILES = [
+  'mcp_config.json',
+  'mcp.json',
+  '.mcp.json',
+  'gemini-extension.json',
+  'plugin.json',
+  '.antigravity-plugin/mcp_config.json',
+]
+
+/**
+ * Antigravity's servers for a run in `dir` with `more` folders: each as
+ * `{ names, config, source }` — `names` every name a rule may know it by
+ * (a plugin's as `<plugin>_<server>`, and its own name besides) — and the
+ * files that are there but could not be read as JSON, with their text.
+ */
+export function agyServers({ dir, more = [], home = homedir() }) {
+  const servers = []
+  const unreadable = []
+  const g = geminiHome(home)
+  const load = (file) => {
+    const t = read(file)
+    if (t === null) return null
+    const v = jsonc(t)
+    if (v === undefined) {
+      unreadable.push({ file, text: t })
+      return null
+    }
+    return objectOf(v)
+  }
+  const add = (map, source, prefix = null) => {
+    for (const [name, config] of Object.entries(objectOf(map) ?? {})) {
+      servers.push({ names: prefix ? [`${prefix}_${name}`, name] : [name], config, source })
+    }
+  }
+  for (const file of [join(g, 'config', 'mcp_config.json'), join(g, 'antigravity', 'mcp_config.json')]) add(load(file)?.mcpServers, 'user')
+
+  const plugins = join(g, 'config', 'plugins')
+  let entries = []
+  try {
+    entries = readdirSync(plugins, { withFileTypes: true })
+  } catch {}
+  for (const e of entries.slice(0, 200)) {
+    if (!(e.isDirectory() || e.isSymbolicLink())) continue
+    const root = join(plugins, e.name)
+    const prefixes = new Set([e.name])
+    const files = [...PLUGIN_FILES]
+    const manifest = load(join(root, 'plugin.json'))
+    if (typeof manifest?.name === 'string' && manifest.name) prefixes.add(manifest.name)
+    /* A manifest may point at its servers' file; only one inside the plugin is read. */
+    if (typeof manifest?.mcpServers === 'string') {
+      const p = resolve(root, manifest.mcpServers)
+      if (p.startsWith(`${root}/`)) files.push(p.slice(root.length + 1))
+    }
+    for (const f of new Set(files)) {
+      const v = f === 'plugin.json' ? manifest : load(join(root, f))
+      if (!v) continue
+      const map = objectOf(v.mcpServers) ?? (f.endsWith('.mcp.json') ? v : null)
+      for (const prefix of prefixes) add(map, `plugin:${e.name}`, prefix)
+    }
+  }
+
+  const seen = new Set()
+  for (const d of [dir, ...more]) {
+    for (const up of upwards(d)) {
+      if (seen.has(up)) continue
+      seen.add(up)
+      for (const sub of ['.agents', '_agents']) add(load(join(up, sub, 'mcp_config.json'))?.mcpServers, 'project')
+    }
+  }
+  return { servers, unreadable }
+}
+
+/* A name a deny rule can hold: `mcp(<name>/*)` with nothing in it that
+   could close the rule or widen it. */
+const AGY_NAME = /^[A-Za-z0-9_.-]{1,100}$/
+
+/* A name as the terminal says it: one line, short. */
+const shown = (n) =>
+  String(n)
+    .replace(/[\u0000-\u001f\u007f-\u009f]/g, '')
+    .slice(0, 100)
+
+/** The names Antigravity has connected to before, from its own cache of their tools: for `all`, which denies each. */
+function agyCached(home) {
+  const out = []
+  for (const sub of ['antigravity-cli', 'antigravity']) {
+    try {
+      for (const e of readdirSync(join(geminiHome(home), sub, 'mcp'), { withFileTypes: true })) if (e.isDirectory()) out.push(e.name)
+    } catch {}
+  }
+  return out
+}
+
+/**
+ * What a run of Antigravity must deny, or why it cannot start. `deny`:
+ * the names of the person's servers that reach this Tuff (with `all`,
+ * every server of theirs that can be named). `refuse`: what stops the run
+ * — a server of theirs called `tuff_agent`, which would stand in front of
+ * the agent's own, since theirs wins by name; one that reaches this Tuff
+ * under a name no rule can hold; a config file that names this Tuff but
+ * cannot be read. `skipped`: servers of theirs, not this Tuff, that `all`
+ * could not name.
+ */
+export function agyIsolation({ dir, more = [], server, home = homedir(), all = false }) {
+  const { servers, unreadable } = agyServers({ dir, more, home })
+  const deny = []
+  const refuse = []
+  const skipped = []
+  const put = (list, v) => {
+    if (!list.includes(v)) list.push(v)
+  }
+  for (const { names, config } of servers) {
+    if (names.includes(MCP_NAME)) {
+      if (!refuse.some((r) => r.why === 'clash')) refuse.push({ name: MCP_NAME, why: 'clash' })
+      continue
+    }
+    let ours = false
+    try {
+      ours = pointsAt(config, server)
+    } catch {}
+    if (!ours && !all) continue
+    for (const name of names) {
+      if (AGY_NAME.test(name)) put(deny, name)
+      else if (ours) refuse.push({ name: shown(name), why: 'name' })
+      else put(skipped, shown(name))
+    }
+  }
+  for (const { file, text } of unreadable) if (pointsAt(text, server)) refuse.push({ file, why: 'unreadable' })
+  if (all) for (const name of agyCached(home)) if (name !== MCP_NAME && AGY_NAME.test(name)) put(deny, name)
+  return { deny, refuse, skipped }
+}
+
+/**
+ * The settings Antigravity is given for one run (`--settings`, never
+ * saved): the person's own permission rules from
+ * `~/.gemini/antigravity-cli/settings.json` kept — a key given here may
+ * stand in place of theirs — with the agent's server allowed in careful,
+ * where nobody is there to answer a prompt, and every server in `deny`
+ * denied whole. Deny wins over ask and allow, theirs included.
+ */
+export function agySettings({ deny = [], preset = 'careful', home = homedir() } = {}) {
+  const file = jsonc(read(join(geminiHome(home), 'antigravity-cli', 'settings.json')) ?? '')
+  const theirs = objectOf(objectOf(file)?.permissions) ?? {}
+  const list = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string') : [])
+  const allow = list(theirs.allow)
+  if (preset !== 'trusted') allow.push(`mcp(${MCP_NAME}/*)`)
+  const denied = [...list(theirs.deny), ...deny.filter((n) => AGY_NAME.test(n) && n !== MCP_NAME).map((n) => `mcp(${n}/*)`)]
+  return { permissions: { allow, ask: list(theirs.ask), deny: denied } }
 }

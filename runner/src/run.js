@@ -5,12 +5,12 @@
  * after five seconds.
  */
 import { spawn } from 'node:child_process'
-import { lstatSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { agentOf, argv, flat, label, MCP_NAME, mcpUrl, prompt, RUNS_CLIS, sessionId, TOKEN_ENV } from './fields.js'
-import { isolation } from './mcp.js'
+import { agyIsolation, agySettings, isolation } from './mcp.js'
 import { checkDirs } from './settings.js'
 import { reader, TOO_OLD } from './stream.js'
 
@@ -32,10 +32,17 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
  * run — the switch Claude Code reads for that, and sets itself on the
  * processes it sandboxes; the local config cannot say which connector is
  * Tuff, so none comes.
+ *
+ * Antigravity is given neither: its MCP config cannot read a header from
+ * the environment (tried in 1.5.18: `${VAR}` reaches the server as
+ * written), so its token is in the run's own config file, and nothing of
+ * Tuff's is in its environment.
  */
 export function childEnv(env, cli, token) {
   const { TUFF_TOKEN, [TOKEN_ENV]: inherited, ...rest } = env
-  return cli === 'codex' ? { ...rest, [TOKEN_ENV]: token } : { ...rest, ENABLE_CLAUDEAI_MCP_SERVERS: 'false' }
+  if (cli === 'codex') return { ...rest, [TOKEN_ENV]: token }
+  if (cli === 'agy') return rest
+  return { ...rest, ENABLE_CLAUDEAI_MCP_SERVERS: 'false' }
 }
 
 /* The folders holding a run's MCP config, while it runs. Each is removed
@@ -103,6 +110,70 @@ export function writeMcpConfig(server, token) {
 }
 
 /**
+ * Antigravity's folder for one run, private to this user, the token's
+ * file sitting in it the same way Claude Code's does:
+ *
+ *   tuff-runner-XXXXXX/                 0700
+ *     workspace/.agents/mcp_config.json 0600  the agent's Tuff, with its token
+ *     settings.json                     0600  the run's permission rules
+ *
+ * `workspace` is given to the run as one more folder (`--add-dir`), and
+ * Antigravity reads the MCP config of every workspace folder it has —
+ * tried in 1.5.18, with a header that reached a stub server. A header
+ * cannot name an environment variable there (it went out as `${VAR}`),
+ * so the token is written into the file, which is removed when the run
+ * ends — done, failed or stopped — as the runner exits, and at the next
+ * start if a hard exit left it (`sweepStale`). The agent's tools may not
+ * read or write the folder (two more deny rules); a shell command run
+ * under trusted still could, as it could read Claude Code's file. The
+ * path is the real one, not through `/var`'s link, so the rules match the
+ * folder as Antigravity sees it.
+ */
+export function writeAgyRoom(server, token, settings) {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), PREFIX)))
+  configs.add(dir)
+  try {
+    const workspace = join(dir, 'workspace')
+    mkdirSync(join(workspace, '.agents'), { recursive: true, mode: 0o700 })
+    const config = { mcpServers: { [MCP_NAME]: { serverUrl: mcpUrl(server), headers: { Authorization: `Bearer ${token}` } } } }
+    writeFileSync(join(workspace, '.agents', 'mcp_config.json'), `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600, flag: 'wx' })
+    const rules = settings?.permissions ?? { allow: [], ask: [], deny: [] }
+    const own = {
+      ...settings,
+      permissions: { ...rules, deny: [...(rules.deny ?? []), `read_file(${workspace}/)`, `write_file(${workspace}/)`] },
+    }
+    const file = join(dir, 'settings.json')
+    writeFileSync(file, `${JSON.stringify(own, null, 2)}\n`, { mode: 0o600, flag: 'wx' })
+    return {
+      workspace,
+      settings: file,
+      remove() {
+        rmSync(dir, { recursive: true, force: true })
+        configs.delete(dir)
+      },
+    }
+  } catch (e) {
+    rmSync(dir, { recursive: true, force: true })
+    configs.delete(dir)
+    throw e
+  }
+}
+
+/* Why a run of Antigravity does not start, on the terminal (with the
+   file, which stays here) and in the step Tuff shows. */
+export const AGY_TUFF_SERVER = 'agy_tuff_server'
+const AGY_REFUSED = {
+  clash: () => `Antigravity has an MCP server of yours called ${MCP_NAME}, the name the agent's own Tuff takes for a run. Rename it.`,
+  name: (r) => `Your Antigravity MCP server ${r.name} reaches this Tuff as you, and no rule can name it. Remove it, or point it elsewhere.`,
+  unreadable: (r) => `${r.file} names this Tuff and cannot be read. Fix it, or remove that server.`,
+  unread: () => 'Antigravity’s MCP config could not be read, so a server of yours that reaches this Tuff could not be turned off.',
+}
+const AGY_SAID = {
+  ...AGY_REFUSED,
+  unreadable: () => 'An Antigravity MCP config on this machine names this Tuff and cannot be read. Fix it, or remove that server.',
+}
+
+/**
  * Which CLI a run uses, and why it cannot when it cannot. The claim's
  * `run.agent.cli` when the server sent one — an older server sends none,
  * and the settings file's holds. `found` is what discovery found.
@@ -114,7 +185,14 @@ export function chooseCli(run, settings, found = {}) {
     return { name, agent, cli: null, why: 'cli_missing', said: `${PRODUCT[name] ?? name} is not supported by this runner` }
   const c = found[name]
   if (!c || c.missing) return { name, agent, cli: null, why: 'cli_missing', said: `${PRODUCT[name]} is not on this machine` }
-  if (c.outdated) return { name, agent, cli: null, why: TOO_OLD, said: `${PRODUCT[name]} ${c.version} on this machine is too old` }
+  if (c.outdated)
+    return {
+      name,
+      agent,
+      cli: null,
+      why: name === 'claude' ? TOO_OLD : 'cli_too_old',
+      said: `${PRODUCT[name]} ${c.version} on this machine is too old`,
+    }
   return { name, agent, cli: c, why: null, said: null }
 }
 
@@ -143,7 +221,7 @@ export function startRun({
   /* The run's CLI, which the agent's settings may choose; everything else
      — the preset, the folder, what is sent — is the machine's. */
   const settings = { ...base, cli: cliName ?? base.cli }
-  const read = reader(settings.cli === 'codex' ? 'codex' : 'claude', { sendOutput: settings.send_output })
+  const read = reader(settings.cli, { sendOutput: settings.send_output })
   const started = Date.now()
   let stopped = false
   let closed = false
@@ -173,6 +251,7 @@ export function startRun({
        under trusted, unless the settings file says `"isolate_mcp": false`,
        every server of theirs, since nothing asks before a tool is used. */
     const all = settings.preset === 'trusted' && settings.isolate_mcp !== false
+    if (settings.cli === 'agy') return prepareAgy(dirs.ok, all)
     let cut = { cut: [], clash: false, policy: undefined }
     try {
       cut = isolation(settings.cli, { dir: settings.dir, server: settings.server, env, home: env.HOME || homedir(), all })
@@ -192,6 +271,46 @@ export function startRun({
       model: agent?.model,
       effort: agent?.thinking,
       dirs: dirs.ok,
+    })
+  }
+
+  /* Antigravity: the person's servers that reach this Tuff denied by
+     name for the run (`agyIsolation`), and the agent's own in a workspace
+     folder of the run's. Where one cannot be denied — a server of theirs
+     called `tuff_agent`, a name no rule can hold, a config that names this
+     Tuff and cannot be read, or the config not read at all — the run does
+     not start: nothing is written and nothing is spawned. */
+  function prepareAgy(more, all) {
+    const home = env.HOME || homedir()
+    let iso
+    try {
+      iso = agyIsolation({ dir: settings.dir, more, server: settings.server, home, all })
+    } catch {
+      iso = { deny: [], refuse: [{ why: 'unread' }], skipped: [] }
+    }
+    if (iso.refuse.length) {
+      for (const r of iso.refuse) log(`  ${AGY_REFUSED[r.why](r)}`)
+      const first = iso.refuse[0]
+      missing = { why: AGY_TUFF_SERVER, said: AGY_SAID[first.why](first) }
+      return null
+    }
+    if (iso.deny.length && !all) log(`  Not for this run: ${iso.deny.join(', ')} — it reaches Tuff as you`)
+    if (iso.skipped.length) log(`  Could not turn off ${iso.skipped.join(', ')} for this run: no rule can name it`)
+    try {
+      mcp = writeAgyRoom(settings.server, settings.token, agySettings({ deny: iso.deny, preset: settings.preset, home }))
+    } catch (e) {
+      spawnError = e
+      return null
+    }
+    return argv('agy', {
+      prompt: prompt(run, settings.server),
+      session: run.session_id,
+      preset: settings.preset,
+      model: agent?.model,
+      effort: agent?.thinking,
+      dirs: more,
+      workspace: mcp.workspace,
+      settings: mcp.settings,
     })
   }
 
@@ -309,7 +428,7 @@ export function startRun({
       outcome = 'failed'
       errorCode = seen.errorCode
     } else {
-      const ok = settings.cli === 'claude' ? seen.result && !seen.isError && code === 0 : code === 0 && !seen.failed
+      const ok = settings.cli !== 'codex' ? seen.result && !seen.isError && code === 0 : code === 0 && !seen.failed
       if (!ok) {
         outcome = 'failed'
         errorCode = seen.isError || seen.failed ? 'cli_error' : 'cli_exit'

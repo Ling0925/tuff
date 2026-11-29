@@ -13,7 +13,7 @@
  * the plugins' `.mcp.json`. Codex: skills in `~/.codex/skills`,
  * `~/.agents/skills` and the working folder's `.agents/skills` and
  * `.codex/skills`; MCP servers in `~/.codex/config.toml` and the working
- * folder's `.codex/config.toml`.
+ * folder's `.codex/config.toml`. Antigravity: below, at `agy`.
  *
  * Read in the background, at most every few minutes (`capabilities`), so
  * a slow disk never holds a hello up; a file that cannot be read or parsed
@@ -23,7 +23,7 @@ import { readdir, readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { flat, MCP_NAME } from './fields.js'
-import { parseCodexToml, pointsAt } from './mcp.js'
+import { agyServers, geminiHome, parseCodexToml, pointsAt } from './mcp.js'
 
 export const MAX_SKILLS = 200
 export const MAX_MCP = 100
@@ -102,7 +102,7 @@ function transportOf(config) {
   if (typeof c.type === 'string' && TRANSPORTS.includes(c.type)) return c.type
   if (typeof c.transport === 'string' && TRANSPORTS.includes(c.transport)) return c.transport
   if (typeof c.command === 'string') return 'stdio'
-  if (typeof c.url === 'string') return 'http'
+  if (typeof c.url === 'string' || typeof c.serverUrl === 'string' || typeof c.httpUrl === 'string') return 'http'
   return 'unknown'
 }
 
@@ -211,11 +211,40 @@ async function codex({ dir, home, env, server }) {
   return { skills: capped(skills, MAX_SKILLS), mcp: capped(mcp, MAX_MCP) }
 }
 
-const READERS = { claude, codex }
+/* Antigravity: skills in `~/.gemini/config/skills`, `~/.agents/skills`
+   and the working folder's `.agents/skills` and above, and in each
+   plugin's `skills` in `~/.gemini/config/plugins`; MCP servers wherever a
+   run reads them (`agyServers` in `mcp.js`), a plugin's by the name
+   Antigravity gives it, `<plugin>_<server>`. */
+async function agy({ dir, home, server }) {
+  const g = geminiHome(home)
+  const ups = upwards(dir)
+  const skills = [...(await skillsIn(join(g, 'config', 'skills'), 'user')), ...(await skillsIn(join(home, '.agents', 'skills'), 'user'))]
+  for (const d of ups) {
+    if (d === home) continue
+    skills.push(...(await skillsIn(join(d, '.agents', 'skills'), 'project')))
+  }
+  let plugins = []
+  try {
+    plugins = (await readdir(join(g, 'config', 'plugins'), { withFileTypes: true })).filter((e) => e.isDirectory() || e.isSymbolicLink())
+  } catch {}
+  for (const p of plugins.slice(0, 50))
+    skills.push(...(await skillsIn(join(g, 'config', 'plugins', p.name, 'skills'), `plugin:${p.name}`, `${p.name}:`)))
+
+  const mcp = []
+  for (const { names, config, source } of agyServers({ dir, home }).servers) {
+    const n = nameOf(names[0])
+    if (n && n !== MCP_NAME) mcp.push({ name: n, transport: transportOf(config), source: sourceOf(source), ours: ourOf(config, server) })
+  }
+  return { skills: capped(skills, MAX_SKILLS), mcp: capped(mcp, MAX_MCP) }
+}
+
+const READERS = { claude, codex, agy }
 
 /**
- * Both CLIs' lists, read now: `{ skills: { claude, codex }, mcp: { claude,
- * codex } }`. One CLI's lists failing to read is that CLI's lists empty.
+ * Every CLI's lists, read now: `{ skills: { claude, codex, agy }, mcp: {
+ * claude, codex, agy } }`. One CLI's lists failing to read is that CLI's
+ * lists empty.
  */
 export async function inventory({ dir, server, env = process.env, home = env.HOME || homedir() }) {
   const skills = {}

@@ -12,6 +12,7 @@ import { checkDirs } from '../src/settings.js'
 import { aRun, fakeTuff, records, runnerFor, stub, tmp, until } from './helpers.js'
 
 const SERVER = 'https://usetuff.com'
+const SESSION_ID = '7f9f9a2e-1b3c-4c7a-9b0e-1234567890ab'
 const base = { prompt: 'Tuff sent you work.', preset: 'careful', server: SERVER }
 
 const RESULT = [{ type: 'result', subtype: 'success', is_error: false, usage: { input_tokens: 1, output_tokens: 1 } }]
@@ -51,6 +52,53 @@ test('the model and thinking become one argument each — Claude Code’s --mode
     assert.ok(!a.some((v) => v.startsWith('--model') || v.startsWith('--effort') || v.includes('reasoning')), cli)
     assert.ok(!a.includes('--dangerously-skip-permissions') && !a.includes('--dangerously-bypass-approvals-and-sandbox'), cli)
   }
+})
+
+test('Codex’s highest effort is its own max: Tuff’s four words pass through as they are', () => {
+  /* Codex's ReasoningEffort has none, minimal, low, medium, high, xhigh,
+     max and ultra (codex-rs/protocol/src/openai_models.rs), and its config
+     reference lists max among them: max is not lowered to xhigh. */
+  for (const level of ['low', 'medium', 'high', 'max']) {
+    assert.ok(argv('codex', { ...base, effort: level }).includes(`model_reasoning_effort="${level}"`), level)
+  }
+  assert.ok(!argv('codex', { ...base, effort: 'xhigh' }).some((a) => a.includes('reasoning')), 'only Tuff’s four words')
+})
+
+test('Antigravity: -p and stream-json, its folder and settings as one argument each, careful as accept-edits, trusted as its own flag', () => {
+  const room = { workspace: '/tmp/tuff-runner-x/workspace', settings: '/tmp/tuff-runner-x/settings.json' }
+  const a = argv('agy', { ...base, ...room, model: 'gemini-4-pro', effort: 'max', dirs: ['/Users/me/apple'], session: SESSION_ID })
+  assert.deepEqual(a, [
+    '-p',
+    base.prompt,
+    '--output-format',
+    'stream-json',
+    '--model=gemini-4-pro',
+    '--effort=max',
+    '--add-dir=/tmp/tuff-runner-x/workspace',
+    '--add-dir=/Users/me/apple',
+    '--settings=/tmp/tuff-runner-x/settings.json',
+    '--conversation',
+    SESSION_ID,
+    '--mode',
+    'accept-edits',
+  ])
+  const t = argv('agy', { ...base, ...room, preset: 'trusted' })
+  assert.equal(t.at(-1), '--dangerously-skip-permissions')
+  assert.ok(!t.includes('--mode'))
+  /* What fails is not there at all. */
+  const bad = argv('agy', {
+    ...base,
+    workspace: 'relative',
+    settings: '-x',
+    model: '--dangerously-skip-permissions',
+    effort: 'ultra',
+    session: 'not-a-uuid',
+    dirs: ['-x'],
+  })
+  assert.ok(
+    !bad.some((v) => v.startsWith('--add-dir') || v.startsWith('--settings') || v.startsWith('--model') || v.startsWith('--effort')),
+  )
+  assert.ok(!bad.includes('--conversation') && !bad.includes('--dangerously-skip-permissions'))
 })
 
 test('more folders are --add-dir, one argument each: Claude Code’s followed by a flag, Codex’s before resume', () => {
@@ -108,10 +156,14 @@ test('which CLI: the claim’s, or the settings’ when the server sends none; o
     why: 'cli_missing',
     said: 'Codex is not on this machine',
   })
-  assert.equal(chooseCli(aRun({ agent: { cli: 'agy' } }), s, found).said, 'Antigravity is not supported by this runner')
+  assert.equal(chooseCli(aRun({ agent: { cli: 'agy' } }), s, found).said, 'Antigravity is not on this machine')
   assert.equal(chooseCli(aRun({ agent: { cli: 'gemini' } }), s, found).said, 'Gemini CLI is not supported by this runner')
   const old = chooseCli(aRun(), s, { claude: { name: 'claude', path: '/c', version: '2.1.2', outdated: true } })
   assert.equal(old.why, 'claude_code_version_too_old')
+  const agy = { name: 'agy', path: '/a', version: '1.5.18' }
+  assert.equal(chooseCli(aRun({ agent: { cli: 'agy' } }), s, { agy }).cli.path, '/a')
+  const agyOld = chooseCli(aRun({ agent: { cli: 'agy' } }), s, { agy: { ...agy, version: '1.5.7', outdated: true } })
+  assert.deepEqual([agyOld.why, agyOld.said], ['cli_too_old', 'Antigravity 1.5.7 on this machine is too old'])
 })
 
 /* A runner with both CLIs stubbed, and a PATH that holds neither, so only
@@ -160,7 +212,7 @@ test('a claim’s values that fail are dropped: Claude Code starts with its own 
 test('a CLI that is not here, or not supported, ends the run as cli_missing with a step naming it, and starts nothing', async (t) => {
   const { tuff, record } = await both(t, {
     codex: false,
-    runs: [aRun({ agent: { cli: 'codex' } }), aRun({ id: '1b9d5f3e-6f2a-4c3b-9d7e-2a1b3c4d5e6f', agent: { cli: 'agy' } })],
+    runs: [aRun({ agent: { cli: 'codex' } }), aRun({ id: '1b9d5f3e-6f2a-4c3b-9d7e-2a1b3c4d5e6f', agent: { cli: 'gemini' } })],
   })
   await until(() => tuff.of(/\/finish$/).length === 2, 5000, 'two finishes')
   for (const f of tuff.of(/\/finish$/)) assert.deepEqual(f.body, { outcome: 'failed', error_code: 'cli_missing' })
@@ -169,7 +221,7 @@ test('a CLI that is not here, or not supported, ends the run as cli_missing with
     .flatMap((c) => c.body.steps)
     .map((s) => s.title)
   assert.ok(said.includes('Codex is not on this machine'))
-  assert.ok(said.includes('Antigravity is not supported by this runner'))
+  assert.ok(said.includes('Gemini CLI is not supported by this runner'))
   assert.equal(records(record).length, 0, 'no CLI was started')
 })
 
@@ -286,6 +338,47 @@ test('the hello says each CLI’s skills and MCP servers by name, kind and sourc
   ]) {
     assert.ok(!sent.includes(secret), `${secret} was sent`)
   }
+})
+
+test('Antigravity’s lists: its skills, the plugins’ by plugin, and its servers by the names agy gives them — ours marked, no address or header', async () => {
+  const home = tmp()
+  const work = tmp()
+  const g = join(home, '.gemini', 'config')
+  const skill = (folder, name) => {
+    mkdirSync(join(folder, name), { recursive: true })
+    writeFileSync(join(folder, name, 'SKILL.md'), `---\nname: ${name}\n---\nText.`)
+  }
+  skill(join(g, 'skills'), 'ship')
+  skill(join(home, '.agents', 'skills'), 'shared')
+  skill(join(work, '.agents', 'skills'), 'local')
+  skill(join(g, 'plugins', 'mobbin', 'skills'), 'search')
+  writeFileSync(
+    join(g, 'mcp_config.json'),
+    JSON.stringify({
+      mcpServers: {
+        tuff: { serverUrl: 'https://usetuff.com/mcp', headers: { Authorization: 'Bearer tuff_secretsecret' } },
+        gh: { command: 'gh-mcp' },
+      },
+    }),
+  )
+  writeFileSync(
+    join(g, 'plugins', 'mobbin', 'mcp_config.json'),
+    JSON.stringify({ mcpServers: { mobbin: { serverUrl: 'https://api.mobbin.com/mcp' } } }),
+  )
+  const { skills, mcp } = await inventory({ dir: work, server: SERVER, home, env: {} })
+  const sorted = (l) => [...l].sort((a, b) => a.name.localeCompare(b.name))
+  assert.deepEqual(sorted(skills.agy), [
+    { name: 'local', source: 'project' },
+    { name: 'mobbin:search', source: 'plugin:mobbin' },
+    { name: 'shared', source: 'user' },
+    { name: 'ship', source: 'user' },
+  ])
+  assert.deepEqual(sorted(mcp.agy), [
+    { name: 'gh', transport: 'stdio', source: 'user', ours: false },
+    { name: 'mobbin_mobbin', transport: 'http', source: 'plugin:mobbin', ours: false },
+    { name: 'tuff', transport: 'http', source: 'user', ours: true },
+  ])
+  assert.ok(!JSON.stringify({ skills, mcp }).includes('secret') && !JSON.stringify(mcp).includes('mobbin.com'))
 })
 
 test('the lists are capped: 200 skills and 100 servers a CLI, names to 100 characters and sources to 60', async () => {
