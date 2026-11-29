@@ -170,6 +170,7 @@ export function runnerFor(tuff, { cli = 'claude', cliPath, dir = tmp(), settings
     claude_path: cli === 'claude' ? cliPath : null,
     codex_path: cli === 'codex' ? cliPath : null,
     agy_path: cli === 'agy' ? cliPath : null,
+    experimental_agy: cli === 'agy',
     ...settings,
   }
   const runner = createRunner(s, {

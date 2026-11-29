@@ -98,6 +98,10 @@ export function load({ values = {}, env = process.env, home = env.HOME || homedi
     claude_path: values['claude-path'] ?? f.claude_path ?? null,
     codex_path: values['codex-path'] ?? f.codex_path ?? null,
     agy_path: values['agy-path'] ?? f.agy_path ?? null,
+    /* Antigravity's isolation is not finished (H1 and
+       H2): the runner starts it only for somebody who has said so in the
+       settings file, to test it, never because the server asked. */
+    experimental_agy: f.experimental_agy === true,
   }
 
   let url

@@ -183,6 +183,8 @@ export function chooseCli(run, settings, found = {}) {
   const name = agent?.cli ?? settings.cli
   if (!RUNS_CLIS.includes(name))
     return { name, agent, cli: null, why: 'cli_missing', said: `${PRODUCT[name] ?? name} is not supported by this runner` }
+  if (name === 'agy' && settings.experimental_agy !== true)
+    return { name, agent, cli: null, why: 'cli_missing', said: 'Antigravity support is not finished yet' }
   const c = found[name]
   if (!c || c.missing) return { name, agent, cli: null, why: 'cli_missing', said: `${PRODUCT[name]} is not on this machine` }
   if (c.outdated)

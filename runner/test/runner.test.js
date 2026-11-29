@@ -120,7 +120,8 @@ test('a run: claimed, started in the folder, its steps sent, finished with the s
   )
   assert.deepEqual(tuff.of('/api/runner/claim')[0].body, { machine: 'test-mac', cli: 'claude', cli_version: '2.1.332' })
   assert.ok(log.some((l) => l.startsWith('Took ACM-41 — Fix the login')))
-  assert.ok(log.some((l) => /^Done ACM-41 — Fix the login in \d+ s$/.test(l)))
+  /* Said once the finish is answered, which may land a moment after Tuff heard it. */
+  await until(() => log.some((l) => /^Done ACM-41 — Fix the login in \d+ s$/.test(l)), 5000, 'the Done line')
 })
 
 test('a run on an object with a session continues it', async (t) => {
