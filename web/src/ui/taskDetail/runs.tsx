@@ -49,6 +49,8 @@ export function failedSaid(r: Run): string | null {
   if (code === 'claude_code_version_too_old' || code === 'cli_too_old') return R.tooOld
   if (code === 'acp_tuff_server' || code === 'agy_tuff_server') return R.yourTuffServer
   if (code === 'acp_unasked_mcp' || code === 'acp_unasked') return R.unaskedTool
+  if (code === 'acp_other_mcp') return R.otherMcp
+  if (code === 'acp_escape') return R.escapedRun
   if (code === 'cli_not_signed_in') return R.notSignedIn
   return code
 }

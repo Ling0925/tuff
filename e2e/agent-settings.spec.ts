@@ -166,10 +166,10 @@ test('Runtime: the CLI, model, thinking and how many at once are saved, read bac
 
   // Every CLI a run can use, each with the version its runner found.
   const cli = runtime.getByTestId('agent-cli')
-  await expect(cli.locator('option')).toHaveText(['Claude Code 2.1.332', 'Codex 0.80.0', 'Grok Build 1.0.92', 'Cursor — Not on iMac'])
+  await expect(cli.locator('option')).toHaveText(['Claude Code 2.1.332', 'Codex 0.80.0', 'Grok Build 1.0.92'])
   await expect(cli.locator('option[value="codex"]')).toBeEnabled()
   await expect(cli.locator('option[value="grok"]')).toBeEnabled()
-  await expect(cli.locator('option[value="cursor"]')).toBeDisabled()
+  await expect(cli.locator('option[value="cursor"]')).toHaveCount(0)
   let saved = patched()
   await cli.selectOption('codex')
   expect((await saved).status()).toBe(200)
@@ -327,12 +327,7 @@ test('the CLI picker shows a CLI its runner did not find, greyed, with how to in
   const runtime = page.locator('[data-agent-runtime]')
   await expect(runtime).toBeVisible({ timeout: 30_000 })
   const cli = runtime.getByTestId('agent-cli')
-  await expect(cli.locator('option')).toHaveText([
-    'Claude Code 2.1.332',
-    'Codex — Not on iMac',
-    'Grok Build — Not on iMac',
-    'Cursor — Not on iMac',
-  ])
+  await expect(cli.locator('option')).toHaveText(['Claude Code 2.1.332', 'Codex — Not on iMac', 'Grok Build — Not on iMac'])
   await expect(cli.locator('option[value="codex"]')).toBeDisabled()
   await expect(cli.locator('option[value="grok"]')).toBeDisabled()
 })

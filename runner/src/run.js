@@ -9,7 +9,7 @@ import { lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, w
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
-import { ACP_CLIS, acpArgv, acpEnv, acpIsolation, driveAcp, isAcp } from './acp.js'
+import { ACP_CLIS, acpArgv, acpEnv, acpIsolation, driveAcp, grokDenies, isAcp } from './acp.js'
 import { agentOf, argv, flat, label, MCP_NAME, mcpUrl, prompt, RUNS_CLIS, sessionId, TOKEN_ENV } from './fields.js'
 import { agyIsolation, agySettings, isolation } from './mcp.js'
 import { checkDirs } from './settings.js'
@@ -361,7 +361,17 @@ export function startRun({
     }
     if (iso.ours.length) log(`  Refused for this run: any tool of ${iso.ours.join(', ')} — it reaches Tuff as you`)
     acpMore = more
-    return acpArgv(settings.cli, { model: agent?.model, effort: agent?.thinking, dirs: more })
+    const rules = {
+      preset: settings.preset,
+      isolate: settings.isolate_mcp !== false,
+      ours: iso.ours,
+      theirs: iso.theirs ?? [],
+    }
+    if (settings.cli === 'grok') {
+      const { skipped } = grokDenies(rules)
+      if (skipped.length) log(`  No Grok Build rule can name ${skipped.join(', ')}; its tools are still refused when asked`)
+    }
+    return acpArgv(settings.cli, { model: agent?.model, effort: agent?.thinking, dirs: more, cwd: settings.dir, ...rules })
   }
 
   if (missing) log(`  ${missing.said}`)
@@ -470,7 +480,10 @@ export function startRun({
         effort: agent?.thinking,
         env,
         log,
+        /* A tool run that the rules refuse ends the process group at once. */
+        kill: () => signal('SIGKILL'),
         startMs: timings.acpStart ?? 120000,
+        mcpWaitMs: timings.acpMcpWait ?? 20000,
       })
       /* The turn is over: the program is told by its input closing, then ended as a stop would end it. */
       drive.done.then(() => {
@@ -548,7 +561,7 @@ export function startRun({
             .split('\n')
             .reverse()
             .find((l) => flat(l))
-          if (last) log(`  ${settings.cli}: ${flat(last, 300)}`)
+          if (last) log(`  ${settings.cli}: ${flat(read.say.mask(last), 300)}`)
           read.steps.add('error', `${PRODUCT[settings.cli] ?? settings.cli} exited with code ${code}`)
         }
       }

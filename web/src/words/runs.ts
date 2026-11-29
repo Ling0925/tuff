@@ -38,6 +38,14 @@ export const RUNS = say({
     'Its CLI used a tool without asking, so the run was stopped',
     'Sa CLI a utilisé un outil sans demander, l’exécution a donc été arrêtée',
   ],
+  otherMcp: [
+    'Its CLI connected another MCP server, so the run was stopped',
+    'Sa CLI a connecté un autre serveur MCP, l’exécution a donc été arrêtée',
+  ],
+  escapedRun: [
+    'Its CLI tried to start work outside the run, so the run was stopped',
+    'Sa CLI a voulu lancer un travail hors de l’exécution, l’exécution a donc été arrêtée',
+  ],
   notSignedIn: ['Its CLI isn’t signed in on that computer', 'Sa CLI n’est pas connectée sur cet ordinateur'],
   /* The CLI its manager chose is not on the machine that took the run. */
   cliMissing: [

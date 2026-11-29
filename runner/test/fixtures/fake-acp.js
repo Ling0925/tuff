@@ -14,6 +14,8 @@
  *   newError  `session/new` answers this error
  *   session   the session id it gives
  *   open      more of `session/new`'s answer (configOptions, models)
+ *   afterNew  notifications sent once `session/new` is answered, in order:
+ *             { notify, params }, or { sleep } ms between them
  *   turn      what it does on `session/prompt`, in order:
  *             { update } a `session/update`; { notify, params } any notification;
  *             { ask } a `session/request_permission` for this tool call, waited for;
@@ -36,7 +38,7 @@ const record = (dir, m) => {
   if (cfg.record)
     appendFileSync(
       cfg.record,
-      `${JSON.stringify({ dir, m, argv: process.argv.slice(2), pid: process.pid, cwd: process.cwd(), env: { tuff: process.env.TUFF_TOKEN ?? null, agent: process.env.TUFF_AGENT_TOKEN ?? null, claudeMcps: process.env.GROK_CLAUDE_MCPS_ENABLED ?? null } })}\n`,
+      `${JSON.stringify({ dir, m, argv: process.argv.slice(2), pid: process.pid, cwd: process.cwd(), env: { tuff: process.env.TUFF_TOKEN ?? null, agent: process.env.TUFF_AGENT_TOKEN ?? null, claudeMcps: process.env.GROK_CLAUDE_MCPS_ENABLED ?? null, own: Object.fromEntries(Object.entries(process.env).filter(([k]) => /^(GROK|CURSOR)_/.test(k))) } })}\n`,
     )
 }
 const send = (m) => {
@@ -108,7 +110,12 @@ async function onRequest(m) {
     case 'session/new':
       if (cfg.newError) return error(cfg.newError.code, cfg.newError.message)
       if (cfg.auth && !authed) return error(-32000, 'Authentication required')
-      return reply({ sessionId: sid, ...(cfg.open ?? {}) })
+      reply({ sessionId: sid, ...(cfg.open ?? {}) })
+      for (const a of cfg.afterNew ?? []) {
+        if (a.sleep) await sleep(a.sleep)
+        else send({ jsonrpc: '2.0', method: a.notify, params: { sessionId: sid, ...(a.params ?? {}) } })
+      }
+      return
     case 'session/resume':
       sid = m.params.sessionId
       return reply({})

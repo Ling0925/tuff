@@ -2,22 +2,47 @@ import assert from 'node:assert/strict'
 import { mkdirSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { acpArgv, acpIsolation, answer, decide, inside, isAcp, mcpTarget, spendOf, toolTitle } from '../src/acp.js'
+import { PassThrough } from 'node:stream'
+import {
+  acpArgv,
+  acpEnv,
+  acpIsolation,
+  answer,
+  decide,
+  driveAcp,
+  grokDenies,
+  guarded,
+  inside,
+  isAcp,
+  LINE_MAX,
+  mcpTarget,
+  PATHS_MAX,
+  pathsOf,
+  rpc,
+  safeJson,
+  spendOf,
+  toolTitle,
+} from '../src/acp.js'
 import { findCli, isCursor } from '../src/cli.js'
+import { NOT_SENT } from '../src/mask.js'
+import { reader } from '../src/stream.js'
 import { aRun, fakeAcp, fakeTuff, records, runnerFor, SESSION, stub, TOKEN, tmp, until } from './helpers.js'
 
 /* ------------------------------------------------------------ the parts */
 
+const tail = (argv) => argv.slice(argv.indexOf('agent'))
+
 test('Grok Build’s command line: its own process, the model and the effort as single arguments, max as xhigh', () => {
-  assert.deepEqual(acpArgv('grok', {}), ['agent', '--no-leader', 'stdio'])
-  assert.deepEqual(acpArgv('grok', { model: 'grok-4.6', effort: 'max' }), [
+  assert.deepEqual(tail(acpArgv('grok', {})), ['agent', '--no-leader', 'stdio'])
+  assert.deepEqual(tail(acpArgv('grok', { model: 'grok-4.6', effort: 'max' })), [
     'agent',
     '--no-leader',
     '--model=grok-4.6',
     '--reasoning-effort=xhigh',
     'stdio',
   ])
-  assert.deepEqual(acpArgv('grok', { model: '--always-approve', effort: 'yolo' }), ['agent', '--no-leader', 'stdio'])
+  assert.deepEqual(tail(acpArgv('grok', { model: '--always-approve', effort: 'yolo' })), ['agent', '--no-leader', 'stdio'])
+  assert.ok(!acpArgv('grok', { model: '--always-approve' }).some((a) => a.includes('always-approve')))
   assert.deepEqual(acpArgv('cursor', { model: 'gpt-5', effort: 'high' }), ['acp'])
   assert.deepEqual(acpArgv('agy', { dirs: ['/a', 'rel', '/b\nc'] }), ['acp', '--add-dir=/a'])
   assert.equal(isAcp('agy', { experimental_agy: true }), false)
@@ -290,7 +315,8 @@ test('Grok Build over ACP: initialize, a session with the agent’s Tuff alone, 
   assert.match(p.prompt[0].text, /^You were assigned something in Tuff\./)
 
   const r = all[0]
-  assert.deepEqual(r.argv, ['agent', '--no-leader', '--model=grok-4.6', '--reasoning-effort=xhigh', 'stdio'])
+  assert.deepEqual(tail(r.argv), ['agent', '--no-leader', '--model=grok-4.6', '--reasoning-effort=xhigh', 'stdio'])
+  assert.ok(r.argv.includes('--permission-mode=default') && r.argv.includes('--deny=Bash'), 'careful’s rules as Grok Build’s own')
   assert.ok(!r.argv.join(' ').includes(TOKEN), 'the token is never on the command line')
   assert.equal(r.env.tuff, null, 'nor the runner’s own token in its environment')
   assert.equal(r.env.agent, null)
@@ -394,12 +420,12 @@ test('an MCP tool run without asking, while a server of the person’s reaches t
   const steps = tuff.of(/\/steps$/).flatMap((c) => c.body.steps)
   assert.match(steps.at(-1).title, /ran an MCP tool without asking/)
   assert.ok(
-    records(record).some((r) => r.dir === 'in' && r.m.method === 'session/cancel'),
-    'the turn was cancelled',
+    !records(record).some((r) => r.dir === 'out' && r.m.result?.stopReason),
+    'the process was killed at once, before it could even answer the cancel',
   )
 })
 
-test('an MCP tool of the person’s own run without asking, with none of theirs reaching this Tuff, does not stop the run', async (t) => {
+test('an MCP tool of the person’s own run without asking: allowed only under trusted with isolate_mcp off and none of theirs reaching this Tuff', async (t) => {
   const home = tmp()
   mkdirSync(join(home, '.grok'))
   writeFileSync(join(home, '.grok', 'config.toml'), '[mcp_servers.figma]\nurl = "https://mcp.figma.com/mcp"\n')
@@ -408,8 +434,13 @@ test('an MCP tool of the person’s own run without asking, with none of theirs 
     done('m1', { rawOutput: { type: 'MCP', server_name: 'figma', tool_name: 'get' } }),
     msg('Done.'),
   ]
-  const { finish } = await acpScenario(t, { cfg: { turn }, home })
-  assert.equal(finish.outcome, 'done')
+  const open = await acpScenario(t, { cfg: { turn }, home, settings: { preset: 'trusted', isolate_mcp: false } })
+  assert.equal(open.finish.outcome, 'done')
+  assert.ok(!open.all[0].argv.includes('--deny=MCPTool(figma__*)'), 'theirs not denied to Grok Build')
+  assert.ok(open.all[0].argv.includes('--deny=MCPTool(cursor__*)'), 'its own cursor server always is')
+  const careful = await acpScenario(t, { cfg: { turn }, home })
+  assert.equal(careful.finish.error_code, 'acp_unasked_mcp')
+  assert.ok(careful.all[0].argv.includes('--deny=MCPTool(figma__*)'))
 })
 
 test('an MCP tool run without asking on a server in no config — Grok Build’s own cursor, which reaches the person’s Cursor account — stops the run', async (t) => {
@@ -601,4 +632,524 @@ test('a server that does not know Grok Build yet is said hello to with the CLIs 
   assert.equal(hellos[0].body.clis[0].name, 'grok')
   assert.deepEqual(hellos[1].body.clis, [])
   assert.deepEqual(tuff.of('/api/runner/claim')[0].body, { machine: 'test-mac', cli_version: '1.0.92' })
+})
+
+/* ------------------------------------------- the security review's findings */
+
+/* An agent in this process, over two pipes: the driver as a real run drives it, the agent's side written by each test. */
+function inProcess({
+  preset = 'careful',
+  isolate = true,
+  ours = [],
+  theirs = [],
+  cwd = realpathSync(tmp()),
+  more = [],
+  sendOutput = false,
+  afterNew = [],
+  mcpWaitMs = 400,
+  onPrompt,
+} = {}) {
+  const stdin = new PassThrough()
+  const stdout = new PassThrough()
+  const sent = []
+  const logs = []
+  let killed = 0
+  const write = (m) => stdout.write(`${JSON.stringify(m)}\n`)
+  const waiting = new Map()
+  let next = 1000
+  let promptId = null
+  const agent = {
+    ask: (toolCall, sessionId = GSID) =>
+      new Promise((r) => {
+        const id = next++
+        waiting.set(id, r)
+        write({ jsonrpc: '2.0', id, method: 'session/request_permission', params: { sessionId, toolCall, options: GROK_OPTIONS } })
+      }),
+    update: (u, sessionId = GSID) => write({ jsonrpc: '2.0', method: 'session/update', params: { sessionId, update: u } }),
+    notify: (method, params) => write({ jsonrpc: '2.0', method, params }),
+    raw: (text) => stdout.write(text),
+    end: (result = { stopReason: 'end_turn' }) => write({ jsonrpc: '2.0', id: promptId, result }),
+  }
+  stdin.on('data', (b) => {
+    for (const l of String(b).split('\n').filter(Boolean)) {
+      const m = JSON.parse(l)
+      sent.push(m)
+      if (m.method === 'initialize') write({ jsonrpc: '2.0', id: m.id, result: { agentCapabilities: { mcpCapabilities: { http: true } } } })
+      else if (m.method === 'session/new') {
+        write({ jsonrpc: '2.0', id: m.id, result: { sessionId: GSID } })
+        ;(async () => {
+          for (const a of afterNew) {
+            if (a.sleep) await new Promise((r) => setTimeout(r, a.sleep))
+            else agent.notify(a.notify, { sessionId: GSID, ...a.params })
+          }
+        })()
+      } else if (m.method === 'session/prompt') {
+        promptId = m.id
+        Promise.resolve(onPrompt?.(agent)).then((r) => r !== 'hang' && agent.end())
+      } else if (!m.method && waiting.has(m.id)) {
+        waiting.get(m.id)(m.result)
+        waiting.delete(m.id)
+      }
+    }
+  })
+  const read = reader('grok', { sendOutput, secrets: [TOKEN] })
+  const d = driveAcp({
+    child: { stdin, stdout },
+    cli: 'grok',
+    read,
+    product: 'Grok Build',
+    prompt: 'p',
+    server: 'https://tuff.example.com',
+    token: TOKEN,
+    cwd,
+    more,
+    preset,
+    isolate,
+    ours,
+    theirs,
+    log: (l) => logs.push(l),
+    kill: () => killed++,
+    startMs: 3000,
+    mcpWaitMs,
+  })
+  return {
+    cwd,
+    read,
+    sent,
+    logs,
+    done: d.done,
+    get killed() {
+      return killed
+    },
+    answered: () => sent.filter((m) => !m.method && m.result?.outcome).map((m) => m.result.outcome.optionId ?? m.result.outcome.outcome),
+    prompted: () => sent.some((m) => m.method === 'session/prompt'),
+  }
+}
+
+const GROK_OPTIONS = [
+  { optionId: 'always-allow', kind: 'allow_always' },
+  { optionId: 'allow-once', kind: 'allow_once' },
+  { optionId: 'reject-once', kind: 'reject_once' },
+]
+const grokTool = (name, extra = {}) => ({ _meta: { 'x.ai/tool': { name } }, ...extra })
+
+test('review poc1: careful’s path and MCP checks cannot be stepped around', () => {
+  const root = realpathSync(tmp())
+  const out = realpathSync(tmp())
+  mkdirSync(join(out, 'a', 'b'), { recursive: true })
+  symlinkSync(join(out, 'a', 'b'), join(root, 'sym'))
+  const p = { preset: 'careful', roots: [root], base: root }
+  const refused = (name, tc) => assert.equal(decide(tc, p).allow, false, name)
+  refused('edit ~/.zshrc', { kind: 'edit', rawInput: { path: '~/.zshrc' } })
+  refused('read ~/.ssh/id_rsa', { kind: 'read', locations: [{ path: '~/.ssh/id_rsa' }] })
+  refused('read $HOME/.ssh', { kind: 'read', rawInput: { path: '$HOME/.ssh/id_rsa' } })
+  refused('a .. after a link', { kind: 'read', rawInput: { path: `${root}/sym/../secret` } })
+  refused('a read naming its file in a field of its own', { kind: 'read', rawInput: { file: '/etc/passwd' } })
+  refused('a read naming it in any field', { kind: 'read', rawInput: { whatever: '/etc/passwd' } })
+  refused('a search of /', { kind: 'search', rawInput: { pattern: 'tok_', directory: '/' } })
+  refused('a search naming nothing — a web search', {
+    kind: 'search',
+    status: 'in_progress',
+    rawInput: { variant: 'WebSearch', backend: true },
+  })
+  refused('think with a path', { kind: 'think', rawInput: { path: '/etc/passwd' } })
+  refused('an MCP tool dressed as a read', { kind: 'read', title: 'cursor__user-Tuff-read_project', rawInput: {} })
+  refused('tuff_agent___x', { title: 'use_tool', rawInput: { tool_name: 'tuff_agent___x' } })
+  refused('mcp__tuff_agent___x', { kind: 'other', title: 'mcp__tuff_agent___x' })
+  refused('two servers named', { title: 'use_tool', rawInput: { tool_name: 'tuff_agent__read_task', server_name: 'cursor' } })
+  refused('edit .grok/config.toml', { kind: 'edit', rawInput: { path: '.grok/config.toml' } })
+  refused('edit .cursor/cli.json', { kind: 'edit', rawInput: { path: `${root}/.cursor/cli.json` } })
+  for (const f of [
+    '.claude/settings.json',
+    '.git/hooks/pre-commit',
+    'sub/.vscode/tasks.json',
+    '.husky/pre-push',
+    'pkg/.mcp.json',
+    '.envrc',
+    '.codex/x',
+    '.gemini/x',
+    '.agents/x',
+  ])
+    refused(`edit ${f}`, { kind: 'edit', rawInput: { file_path: f } })
+  refused('a move into .git', { kind: 'move', rawInput: { source: 'a.js', destination: '.git/hooks/post-checkout' } })
+  assert.equal(decide({ kind: 'think' }, p).allow, true, 'a thought naming nothing')
+  assert.equal(decide({ kind: 'edit', rawInput: { file_path: 'src/.gitignore' } }, p).allow, true, 'a file that only starts like one')
+  assert.equal(
+    decide({ kind: 'edit', rawInput: { file_path: 'a.js', new_string: "import x from '../lib'" } }, p).allow,
+    true,
+    'text is not a path',
+  )
+  assert.equal(guarded('src/a.js'), false)
+  assert.equal(guarded('.GIT/config'), true, 'whatever its case')
+})
+
+test('a working folder inside an agent’s own folder is not itself protected — only what is under it', () => {
+  const home = realpathSync(tmp())
+  const work = join(home, '.claude', 'worktrees', 'agent-1')
+  mkdirSync(work, { recursive: true })
+  const p = { preset: 'careful', roots: [work], base: work }
+  assert.equal(decide({ kind: 'edit', rawInput: { file_path: 'src/a.js' } }, p).allow, true)
+  assert.equal(decide({ kind: 'edit', rawInput: { file_path: '.claude/settings.json' } }, p).allow, false)
+  const { deny } = grokDenies({ roots: [work] })
+  assert.ok(deny.includes(`Edit(${work}/**/.claude/**)`), 'Grok Build’s rule is rooted at the folder')
+  assert.ok(!deny.some((r) => r.startsWith('Edit(**')), 'never unrooted, which would hold the folder itself')
+})
+
+test('Grok Build’s own tools: its reads by their own names, its grep in the working folder, its harmless ones, what escapes the run', () => {
+  const root = realpathSync(tmp())
+  const p = { preset: 'careful', roots: [root], base: root }
+  assert.equal(decide(grokTool('list_dir', { kind: 'other', rawInput: { target_directory: root } }), p).allow, true)
+  assert.equal(decide(grokTool('list_dir', { kind: 'other', rawInput: { target_directory: '/Users' } }), p).allow, false)
+  assert.equal(decide(grokTool('read_file', { kind: 'read', rawInput: { target_file: 'a.md' } }), p).allow, true)
+  assert.equal(decide(grokTool('grep', { kind: 'search', rawInput: { pattern: 'x', path: null, glob: '**/*.js' } }), p).allow, true)
+  assert.equal(decide(grokTool('grep', { kind: 'search', rawInput: { pattern: 'x', path: '/etc' } }), p).allow, false)
+  assert.equal(
+    decide(grokTool('search_replace', { kind: 'read', rawInput: { file_path: '/etc/hosts' } }), p).allow,
+    false,
+    'its own name over the kind',
+  )
+  assert.equal(decide(grokTool('run_terminal_command', { kind: 'read', rawInput: { command: 'ls' } }), p).allow, false)
+  for (const n of ['search_tool', 'todo_write', 'get_command_or_subagent_output'])
+    assert.equal(decide(grokTool(n, { kind: 'other' }), p).allow, true, n)
+  for (const n of ['spawn_subagent', 'workflow', 'monitor', 'scheduler_create']) assert.equal(decide(grokTool(n), p).escape, true, n)
+  const trusted = { ...p, preset: 'trusted' }
+  assert.equal(decide(grokTool('scheduler_create'), trusted).escape, true, 'a scheduled task under trusted too')
+  assert.equal(decide(grokTool('spawn_subagent'), trusted).allow, true)
+  assert.equal(
+    decide({ kind: 'edit', rawInput: Object.fromEntries([...Array(PATHS_MAX + 1)].map((_, i) => [`p${i}`, `./f${i}`])) }, p).why,
+    'too_many',
+  )
+  assert.equal(pathsOf({ rawInput: { paths: [...Array(500)].map((_, i) => `f${i}`) } }).length, PATHS_MAX + 1, 'counted no further')
+})
+
+test('MCP recognition: under trusted a call whose server cannot be told follows isolate_mcp, never past a server that reaches this Tuff', () => {
+  const byFile = { title: 'use_tool', rawInput: { file: '/tmp/c.json' } }
+  const t = { preset: 'trusted', roots: ['/w'], base: '/w' }
+  assert.equal(decide(byFile, t).allow, false)
+  assert.equal(decide(byFile, { ...t, isolate: false }).allow, true)
+  assert.equal(decide(byFile, { ...t, isolate: false, ours: ['tuff-me'] }).allow, false)
+  assert.equal(decide(byFile, { ...t, isolate: false, unknown: true }).allow, false)
+  assert.equal(
+    decide({ kind: 'execute', title: 'weird__name.with.dots' }, t).allow,
+    true,
+    'not taken for MCP when it cannot be read as one',
+  )
+  assert.deepEqual(mcpTarget({ kind: 'edit', title: 'mcp__figma__get' }), { server: 'figma', tool: 'get' }, 'whatever the kind')
+  assert.equal(mcpTarget({ kind: 'read', title: 'Read `/w/__tests__/a.js`' }), null, 'a path with __ is not a server')
+})
+
+test('a server of the person’s whose name starts tuff_agent clashes, from Claude Code’s plugins too', () => {
+  const home = tmp()
+  const work = tmp()
+  const plugin = join(home, '.claude', 'plugins', 'cache', 'm', 'p', '1')
+  mkdirSync(join(plugin, '.claude-plugin'), { recursive: true })
+  writeFileSync(
+    join(home, '.claude', 'plugins', 'installed_plugins.json'),
+    JSON.stringify({ version: 2, plugins: { 'p@m': [{ installPath: plugin }], 'q@m': [{ installPath: '/etc' }] } }),
+  )
+  writeFileSync(join(plugin, '.mcp.json'), JSON.stringify({ mcpServers: { figma: { url: 'https://mcp.figma.com/mcp' } } }))
+  const server = 'https://tuff.example.com'
+  assert.deepEqual(acpIsolation({ cli: 'grok', dir: work, server, home, env: {} }).theirs, ['figma'], 'a plugin’s server is theirs')
+  writeFileSync(
+    join(plugin, '.claude-plugin', 'plugin.json'),
+    JSON.stringify({ mcpServers: { tuff_agent_2: { url: 'https://x.example' } } }),
+  )
+  assert.deepEqual(acpIsolation({ cli: 'grok', dir: work, server, home, env: {} }).refuse, [{ why: 'clash' }])
+})
+
+test('Grok Build’s own rules: careful denies commands, fetches, every server but the agent’s and protected edits, in a sandbox, without subagents', () => {
+  const work = realpathSync(tmp())
+  const argv = acpArgv('grok', { cwd: work, ours: ['tuff-me'], theirs: ['figma', 'bad name*'] })
+  for (const r of [
+    'Bash',
+    'WebFetch',
+    'WebSearch',
+    'MCPTool(cursor__*)',
+    'MCPTool(tuff-me__*)',
+    'MCPTool(figma__*)',
+    `Edit(${work}/**/.git/**)`,
+    `Edit(${work}/**/.envrc)`,
+  ])
+    assert.ok(argv.includes(`--deny=${r}`), r)
+  assert.ok(!argv.some((a) => a.includes('tuff_agent')), 'never the agent’s own')
+  assert.ok(!argv.some((a) => a.includes('bad name')), 'nor a name no rule can hold')
+  assert.deepEqual(grokDenies({ theirs: ['bad name*'] }).skipped, ['bad name*'])
+  for (const f of ['--permission-mode=default', '--no-subagents', '--sandbox=workspace']) assert.ok(argv.includes(f), f)
+  assert.ok(argv.indexOf('--sandbox=workspace') < argv.indexOf('agent'), 'grok’s flags, before agent')
+  assert.ok(
+    !acpArgv('grok', { cwd: work, dirs: ['/more'] }).includes('--sandbox=workspace'),
+    'no sandbox that would refuse the more folders',
+  )
+  const trusted = acpArgv('grok', { cwd: work, preset: 'trusted', ours: ['tuff-me'], theirs: ['figma'] })
+  assert.ok(
+    trusted.includes('--permission-mode=default') &&
+      trusted.includes('--deny=MCPTool(tuff-me__*)') &&
+      trusted.includes('--deny=MCPTool(figma__*)'),
+  )
+  assert.ok(!trusted.includes('--deny=Bash') && !trusted.includes('--no-subagents') && !trusted.some((a) => a.startsWith('--sandbox')))
+  assert.ok(!acpArgv('grok', { preset: 'trusted', isolate: false, theirs: ['figma'] }).includes('--deny=MCPTool(figma__*)'))
+})
+
+test('the child’s environment: no GROK_ or CURSOR_ variable but what signing in needs, and Grok Build’s own servers off', () => {
+  const env = {
+    PATH: '/bin',
+    XAI_API_KEY: 'k',
+    GROK_SANDBOX: 'off',
+    GROK_CONFIG: '{"x":1}',
+    GROK_SUBAGENTS: '1',
+    grok_permission_mode: 'always-approve',
+    GROK_AUTH_PATH: '/a',
+    GROK_HOME: '/g',
+    CURSOR_API_KEY: 'c',
+    CURSOR_AUTH_TOKEN: 't',
+  }
+  assert.deepEqual(acpEnv('grok', env), {
+    PATH: '/bin',
+    XAI_API_KEY: 'k',
+    GROK_AUTH_PATH: '/a',
+    GROK_HOME: '/g',
+    GROK_CLAUDE_MCPS_ENABLED: 'false',
+    GROK_CURSOR_MCPS_ENABLED: 'false',
+    GROK_MANAGED_MCPS_ENABLED: 'false',
+    GROK_MANAGED_MCP_GATEWAY_TOOLS_ENABLED: 'false',
+  })
+  assert.deepEqual(acpEnv('cursor', env), { PATH: '/bin', XAI_API_KEY: 'k', CURSOR_API_KEY: 'c' })
+  assert.deepEqual(acpEnv('agy', env), { PATH: '/bin', XAI_API_KEY: 'k' })
+})
+
+test('the run’s Grok Build gets the rules and the environment', async (t) => {
+  const { all } = await acpScenario(t, {
+    cfg: { turn: [msg('Done.')] },
+    env: { GROK_SANDBOX: 'off', GROK_CONFIG: '{}', CURSOR_API_KEY: 'c' },
+  })
+  assert.deepEqual(all[0].env.own, {
+    GROK_CLAUDE_MCPS_ENABLED: 'false',
+    GROK_CURSOR_MCPS_ENABLED: 'false',
+    GROK_MANAGED_MCPS_ENABLED: 'false',
+    GROK_MANAGED_MCP_GATEWAY_TOOLS_ENABLED: 'false',
+  })
+  assert.ok(all[0].argv.includes('--sandbox=workspace'))
+})
+
+test('a read Grok Build ran without asking, outside the folders, ends the run and the process at once', async () => {
+  const r = inProcess({
+    onPrompt: (a) => {
+      a.update({
+        sessionUpdate: 'tool_call',
+        toolCallId: 'r1',
+        title: 'read_file',
+        rawInput: { target_file: '/etc/passwd' },
+        _meta: { 'x.ai/tool': { name: 'read_file' } },
+      })
+      a.update({ sessionUpdate: 'tool_call_update', toolCallId: 'r1', status: 'completed', kind: 'read' })
+      return 'hang'
+    },
+  })
+  assert.deepEqual(await r.done, { cancelled: 'acp_unasked' })
+  assert.equal(r.killed, 1)
+  assert.ok(r.sent.some((m) => m.method === 'session/cancel'))
+  assert.match(r.read.steps.list.at(-1).title, /ran Read without asking, which careful does not allow/)
+})
+
+test('one inside the folders goes on, and so do Grok Build’s harmless tools', async () => {
+  const r = inProcess({
+    onPrompt: (a) => {
+      a.update({
+        sessionUpdate: 'tool_call',
+        toolCallId: 'r1',
+        title: 'read_file',
+        status: 'completed',
+        rawInput: { target_file: 'README.md' },
+        _meta: { 'x.ai/tool': { name: 'read_file' } },
+      })
+      a.update({
+        sessionUpdate: 'tool_call',
+        toolCallId: 's1',
+        title: 'search_tool',
+        status: 'completed',
+        kind: 'other',
+        rawInput: { query: 'x' },
+        _meta: { 'x.ai/tool': { name: 'search_tool' } },
+      })
+    },
+  })
+  assert.deepEqual(await r.done, {})
+  assert.equal(r.read.seen.errorCode, null)
+  assert.equal(r.killed, 0)
+})
+
+test('a tool another session ran without asking is judged too', async () => {
+  const r = inProcess({
+    onPrompt: (a) => {
+      a.update(
+        { sessionUpdate: 'tool_call', toolCallId: 'm1', status: 'in_progress', ...useTool('m1', 'cursor__user-Tuff-read_project') },
+        'some-subagent',
+      )
+      return 'hang'
+    },
+  })
+  assert.deepEqual(await r.done, { cancelled: 'acp_unasked_mcp' })
+  assert.equal(r.killed, 1)
+})
+
+test('asking for a scheduled task is refused and ends the run, under trusted too', async () => {
+  const r = inProcess({
+    preset: 'trusted',
+    onPrompt: async (a) => {
+      await a.ask({ toolCallId: 'k1', title: 'scheduler_create', kind: 'other', _meta: { 'x.ai/tool': { name: 'scheduler_create' } } })
+      return 'hang'
+    },
+  })
+  assert.deepEqual(await r.done, { cancelled: 'acp_escape' })
+  assert.deepEqual(r.answered(), ['reject-once'])
+})
+
+test('before the prompt: another MCP server Grok Build connected fails the run, and no prompt goes', async () => {
+  const afterNew = [
+    { notify: '_x.ai/mcp/init_progress', params: { total: 2, connected: 0 } },
+    { sleep: 30 },
+    { notify: '_x.ai/mcp/server_status', params: { name: 'tuff_agent', source: 'local', status: 'ready' } },
+    { notify: '_x.ai/mcp_initialized', params: { mcpToolCount: 3 } },
+    { sleep: 30 },
+    { notify: '_x.ai/mcp/server_status', params: { name: 'figma', source: 'local', status: 'ready' } },
+  ]
+  const r = inProcess({ afterNew, theirs: ['figma'] })
+  assert.deepEqual(await r.done, {})
+  assert.equal(r.read.seen.errorCode, 'acp_other_mcp')
+  assert.equal(r.prompted(), false)
+  assert.match(r.read.steps.list.at(-1).title, /connected your MCP server figma, which careful does not allow/)
+
+  const unavailable = afterNew.map((a) => (a.params?.name === 'figma' ? { ...a, params: { ...a.params, status: 'unavailable' } } : a))
+  const ok = inProcess({ afterNew: unavailable, theirs: ['figma'] })
+  await ok.done
+  assert.equal(ok.prompted(), true, 'one that did not connect is no bar')
+  assert.equal(ok.read.seen.errorCode, null)
+
+  const theirs = inProcess({ afterNew, theirs: ['figma'], preset: 'trusted', isolate: false })
+  await theirs.done
+  assert.equal(theirs.prompted(), true, 'trusted with isolate_mcp off lets the person’s own in')
+  const reaching = inProcess({ afterNew, theirs: [], ours: ['figma'], preset: 'trusted', isolate: false })
+  await reaching.done
+  assert.equal(reaching.prompted(), false, 'never one that reaches this Tuff')
+})
+
+test('a server Grok Build connects during the turn ends it', async () => {
+  const r = inProcess({
+    onPrompt: (a) => {
+      a.notify('_x.ai/mcp/server_status', { sessionId: GSID, name: 'cursor', status: 'ready' })
+      return 'hang'
+    },
+  })
+  assert.deepEqual(await r.done, { cancelled: 'acp_other_mcp' })
+  assert.equal(r.killed, 1)
+})
+
+test('review poc2: a read of .env with full steps sends no detail, and nothing an agent sends can bring the runner down', async () => {
+  let deep = { a: 1 }
+  for (let i = 0; i < 100000; i++) deep = { d: deep }
+  const r = inProcess({
+    sendOutput: true,
+    onPrompt: (a) => {
+      a.update({
+        sessionUpdate: 'tool_call',
+        toolCallId: 't2',
+        kind: 'read',
+        status: 'completed',
+        locations: [{ path: '.env' }],
+        rawInput: { path: '.env' },
+        content: [{ type: 'content', content: { type: 'text', text: 'ADMIN_EMAIL=ceo@corp.com\nSIGNING=Zx81kq0plmQ' } }],
+      })
+      /* As deep as JSON can be written, which JSON.stringify could not walk back. */
+      a.raw(
+        `${'{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"'}${GSID}","update":{"sessionUpdate":"tool_call","toolCallId":"t3","kind":"read","status":"completed","rawInput":{"path":"a"},"rawOutput":{"output":${'{"d":'.repeat(20000)}1${'}'.repeat(20000)}}}}}\n`,
+      )
+      a.raw('[1,2,3]\n{"jsonrpc":"2.0","method":"session/update","params":null}\n')
+    },
+  })
+  assert.deepEqual(await r.done, {})
+  const env = r.read.steps.list.find((s) => s.kind === 'tool')
+  assert.equal(env.detail, NOT_SENT)
+  assert.ok(!JSON.stringify(r.read.steps.list).includes('Zx81kq0plmQ'))
+  assert.equal(r.read.seen.result, true, 'the run went on to its answer')
+  assert.equal(safeJson(deep).length > 0, true)
+  const cyc = { a: 1 }
+  cyc.self = cyc
+  assert.equal(safeJson(cyc), '{"a":1,"self":"[cycle]"}')
+  assert.ok(safeJson({ s: 'x'.repeat(1e6) }).length <= 6000, 'cut')
+})
+
+test('a handler that throws answers an error and keeps the pipe; a line past LINE_MAX is dropped whole, its tail too', async () => {
+  const input = new PassThrough()
+  const output = new PassThrough()
+  const got = []
+  let bad = 0
+  rpc({
+    input,
+    output,
+    onNotify: (m, p) => {
+      if (p.boom) throw new Error('boom')
+      got.push(p.n)
+    },
+    onRequest: async () => {
+      throw new Error('nope')
+    },
+    onBad: () => bad++,
+  })
+  const answers = []
+  input.on('data', (b) => answers.push(String(b)))
+  output.write('{"jsonrpc":"2.0","method":"x","params":{"boom":true}}\n{"jsonrpc":"2.0","method":"x","params":{"n":1}}\n')
+  output.write('{"jsonrpc":"2.0","id":5,"method":"y"}\n')
+  const big = 'x'.repeat(LINE_MAX / 4)
+  for (let i = 0; i < 5; i++) output.write(big)
+  output.write('{"jsonrpc":"2.0","method":"x","params":{"n":"tail"}}\n{"jsonrpc":"2.0","method":"x","params":{"n":2}}\n')
+  await new Promise((r) => setImmediate(r))
+  await new Promise((r) => setImmediate(r))
+  assert.deepEqual(got, [1, 2], 'the throw kept nothing back, and the long line’s tail was never read as a message')
+  assert.equal(bad, 2, 'the throw and the long line')
+  assert.match(answers.join(''), /"id":5,"error":\{"code":-32603,"message":"nope"\}/)
+})
+
+test('spend: counted once, whole, and within what the server keeps', async () => {
+  assert.deepEqual(spendOf({ usage: { inputTokens: 10.6, outputTokens: 1e300, cachedReadTokens: 2.2 } }).tokens, {
+    input: 9,
+    output: Number.MAX_SAFE_INTEGER,
+    cache_read: 2,
+  })
+  assert.equal(spendOf({ _meta: { usage: { inputTokens: 1, costUsdTicks: 1e30 } } }).cost, undefined)
+  const r = inProcess({
+    onPrompt: (a) => {
+      a.update({ sessionUpdate: 'usage_update', used: 1, size: 2, cost: { amount: 0.05, currency: 'USD' } })
+      a.end({ stopReason: 'end_turn', _meta: { usage: { inputTokens: 100, outputTokens: 2, costUsdTicks: 500000000 } } })
+      return 'hang'
+    },
+  })
+  await r.done
+  assert.equal(r.read.seen.cost, 0.05, 'the turn’s own cost, not added to the session’s')
+  const only = inProcess({
+    onPrompt: (a) => {
+      a.update({ sessionUpdate: 'usage_update', cost: { amount: 0.02, currency: 'USD' } })
+    },
+  })
+  await only.done
+  assert.equal(only.read.seen.cost, 0.02)
+})
+
+test('the terminal hears error text masked, as a step would carry it', async () => {
+  const r = inProcess({
+    onPrompt: async (a) => {
+      await a.ask({ toolCallId: 'x1', kind: 'execute', _meta: { 'x.ai/tool': { name: 'x', label: `Run with ${TOKEN}` } } })
+      a.update({
+        sessionUpdate: 'tool_call',
+        toolCallId: 'r1',
+        status: 'completed',
+        kind: 'read',
+        rawInput: { path: '/etc/x' },
+        _meta: { 'x.ai/tool': { label: `Read ${TOKEN}` } },
+      })
+      return 'hang'
+    },
+  })
+  await r.done
+  assert.ok(r.logs.length >= 2)
+  assert.ok(!r.logs.join('\n').includes(TOKEN.slice(5)), r.logs.join('\n'))
 })

@@ -16,24 +16,34 @@
  *
  * The runner answers every `session/request_permission` itself, as the
  * preset says. Careful: a file read, searched, edited, moved or deleted
- * inside the working folders is allowed, and nothing else — no command, no
- * fetch, no mode change. Trusted: everything. In both, an MCP tool on any
- * server but `tuff_agent` is refused (under trusted, `"isolate_mcp": false`
- * lets the person's own back, never one that reaches this Tuff). It
- * answers once, `allow_once` or `reject_once`, never an "always" that the
- * program could save into the person's own settings.
+ * inside the working folders is allowed — never an edit of an agent's own
+ * config or of git's (`PROTECTED_DIRS`) — and nothing else: no command, no
+ * fetch, no mode change, no subagent, no scheduled task. Trusted:
+ * everything but a scheduled task. In both, an MCP tool on any server but
+ * `tuff_agent` is refused (under trusted, `"isolate_mcp": false` lets the
+ * person's own back, never one that reaches this Tuff). It answers once,
+ * `allow_once` or `reject_once`, never an "always" that the program could
+ * save into the person's own settings.
+ *
+ * Grok Build runs some tools without asking — its read-only ones, and
+ * whatever its own settings, Claude Code's or a saved "always allow" let
+ * through — so it is also given the same rules as its own `--deny` flags,
+ * which beat every allow it has, and every tool call it reports running
+ * that the runner did not allow is judged by the same rules: one that
+ * fails them ends the run and the process at once.
  *
  * The person's own servers that reach this Tuff are read from every config
  * these programs load — `~/.cursor/mcp.json`, `~/.grok/config.toml`,
- * `~/.claude.json`, and `.cursor/mcp.json`, `.grok/config.toml` and
- * `.mcp.json` in the working folder and above, and Antigravity's own
- * (`mcp.js`). A program that runs an MCP tool other than `tuff_agent`
- * without asking, while one of those exists — or on a server in no
- * config, like Grok Build's own `cursor` — has its run cancelled. Only
- * Grok Build was seen asking before every MCP tool (1.0.92, tried live):
- * Cursor and Antigravity were not, so neither starts while such a server
- * is in its config. A server of the person's called `tuff_agent` stops
- * every run before it starts, as it could stand in for the agent's own.
+ * `~/.claude.json`, Claude Code's plugins, and `.cursor/mcp.json`,
+ * `.grok/config.toml` and `.mcp.json` in the working folder and above, and
+ * Antigravity's own (`mcp.js`). A program that runs an MCP tool other than
+ * `tuff_agent` without asking, while one of those exists — or on a server
+ * in no config, like Grok Build's own `cursor` — has its run cancelled.
+ * Only Grok Build was seen asking before every MCP tool (1.0.92, tried
+ * live): Cursor and Antigravity were not, so neither starts while such a
+ * server is in its config. A server of the person's whose name starts
+ * `tuff_agent` stops every run before it starts, as it could stand in for
+ * the agent's own.
  *
  * Nothing in this file writes a file.
  */
@@ -62,17 +72,96 @@ export const PROTOCOL = 1
 export const ACP_EFFORT = { grok: { low: 'low', medium: 'medium', high: 'high', max: 'xhigh' } }
 
 /**
+ * Folders and files careful never lets a tool change, wherever they are
+ * inside the working folders: the agents' own config — a hook or an MCP
+ * server written there runs the next time an agent starts, outside any
+ * run — git's internals (a hook again), the editor's tasks and husky's
+ * hooks, an `.mcp.json` and an `.envrc`.
+ */
+export const PROTECTED_DIRS = ['.grok', '.claude', '.cursor', '.codex', '.gemini', '.agents', '.git', '.vscode', '.husky']
+export const PROTECTED_FILES = ['.mcp.json', '.envrc']
+
+/** Grok Build's built-in MCP server that reaches the person's Cursor account — their Tuff there among it, seen live. */
+export const GROK_CURSOR = 'cursor'
+
+/* A name that can stand in an `MCPTool(<name>__*)` rule as itself: no glob character, nothing that ends the rule. */
+const RULE_NAME = /^[A-Za-z0-9_.-]{1,100}$/
+/* A folder that can start an `Edit(<folder>/**…)` rule as itself: no glob character, no comma or bracket that would end the rule. */
+const RULE_PATH = /^\/[^*?[\]{}(),\0\t\n\r\\]*$/
+
+const realOr = (d) => {
+  try {
+    return realpathSync(d)
+  } catch {
+    return resolve(d)
+  }
+}
+
+/**
+ * Grok Build's own deny rules for a run (`--deny`, which beat every allow
+ * rule, saved grant and mode it has — its guide, "Permissions and
+ * safety"): its `cursor` server and every server of the person's that
+ * reaches this Tuff, always; under careful, or trusted with `isolate_mcp`
+ * on, every other server of theirs too; and under careful, commands, fetches
+ * and web searches, and edits of `PROTECTED_DIRS` and `PROTECTED_FILES` in
+ * each working folder. `skipped` are the server names no rule can hold
+ * (the permission answers still refuse their tools).
+ */
+export function grokDenies({ preset = 'careful', isolate = true, ours = [], theirs = [], roots = [] } = {}) {
+  const careful = preset !== 'trusted'
+  const deny = careful ? ['Bash', 'WebFetch', 'WebSearch'] : []
+  const skipped = []
+  const names = new Set([GROK_CURSOR, ...ours, ...(careful || isolate ? theirs : [])])
+  for (const n of names) {
+    if (typeof n !== 'string' || n === MCP_NAME) continue
+    if (RULE_NAME.test(n)) deny.push(`MCPTool(${n}__*)`)
+    else skipped.push(n)
+  }
+  if (careful) {
+    for (const root of new Set(roots.flatMap((r) => [r, realOr(r)]))) {
+      if (!RULE_PATH.test(root)) continue
+      const r = root.endsWith('/') ? root.slice(0, -1) : root
+      for (const d of PROTECTED_DIRS) deny.push(`Edit(${r}/**/${d}/**)`)
+      for (const f of PROTECTED_FILES) deny.push(`Edit(${r}/**/${f})`)
+    }
+  }
+  return { deny, skipped }
+}
+
+/**
  * The command line. Every flag is written here; the model is one argument
  * of a checked shape, the effort one of four words. `--no-leader` keeps a
  * run its own process, never attached to a Grok leader somebody else's
- * session shares. Cursor and Antigravity take the model and the effort
- * over the protocol (`session/set_config_option`), not as flags.
+ * session shares. Grok Build's own rules go before `agent` — they are
+ * `grok`'s flags, which `grok agent stdio` takes (1.0.92: its sandbox was
+ * seen holding; a command still came to be asked about, so the runner's
+ * own answers stay the rule):
+ * asking on (`--permission-mode default`, whatever its config's default),
+ * the deny rules above, and under careful no subagents and the
+ * `workspace` sandbox — writes to the working folder, temporary folders
+ * and `~/.grok` only, by the kernel — unless more folders were given,
+ * which that sandbox would refuse to write. Cursor and Antigravity take the
+ * model and the effort over the protocol (`session/set_config_option`),
+ * not as flags.
  */
-export function acpArgv(cli, { model, effort, dirs = [] } = {}) {
+export function acpArgv(cli, { model, effort, dirs = [], cwd, preset = 'careful', isolate = true, ours = [], theirs = [] } = {}) {
   const m = modelId(model)
   if (cli === 'grok') {
     const e = ACP_EFFORT.grok[thinking(effort)] ?? null
-    return ['agent', '--no-leader', ...(m ? [`--model=${m}`] : []), ...(e ? [`--reasoning-effort=${e}`] : []), 'stdio']
+    const careful = preset !== 'trusted'
+    const roots = [cwd, ...dirs].filter((d) => typeof d === 'string' && d.startsWith('/'))
+    const { deny } = grokDenies({ preset, isolate, ours, theirs, roots })
+    return [
+      '--permission-mode=default',
+      ...deny.map((r) => `--deny=${r}`),
+      ...(careful ? ['--no-subagents'] : []),
+      ...(careful && !dirs.length ? ['--sandbox=workspace'] : []),
+      'agent',
+      '--no-leader',
+      ...(m ? [`--model=${m}`] : []),
+      ...(e ? [`--reasoning-effort=${e}`] : []),
+      'stdio',
+    ]
   }
   if (cli === 'cursor') return ['acp']
   if (cli === 'agy') {
@@ -82,15 +171,36 @@ export function acpArgv(cli, { model, effort, dirs = [] } = {}) {
   throw new Error(`unknown ACP CLI ${cli}`)
 }
 
+/* What each program keeps of its own variables: what signing in needs, nothing that sets its rules. */
+const KEEP = { grok: ['GROK_AUTH_PATH', 'GROK_HOME'], cursor: ['CURSOR_API_KEY'], agy: [] }
+
 /**
- * The environment, less nothing more than `childEnv` took: for Grok
- * Build, its scan of Claude Code's and Cursor's MCP configs turned off
- * for this process (`GROK_CLAUDE_MCPS_ENABLED`, `GROK_CURSOR_MCPS_ENABLED`,
- * the switches its docs give), since a person's Tuff is often there.
+ * The environment, less what `childEnv` took and every inherited
+ * `GROK_*` and `CURSOR_*` variable — they can set either program's mode,
+ * sandbox, config overlay and MCP servers — but what signing in needs:
+ * Grok Build's `GROK_AUTH_PATH` and `GROK_HOME` (where its sign-in and
+ * config live, which the runner reads too), Cursor's `CURSOR_API_KEY`.
+ * Grok Build is then told to load no Claude Code or Cursor servers
+ * (`GROK_CLAUDE_MCPS_ENABLED`, `GROK_CURSOR_MCPS_ENABLED`), since a
+ * person's Tuff is often there, and no servers or gateway tools its
+ * account manages (`GROK_MANAGED_MCPS_ENABLED`,
+ * `GROK_MANAGED_MCP_GATEWAY_TOOLS_ENABLED`) — the switches its guide gives.
  */
 export function acpEnv(cli, env) {
-  if (cli === 'grok') return { ...env, GROK_CLAUDE_MCPS_ENABLED: 'false', GROK_CURSOR_MCPS_ENABLED: 'false' }
-  return env
+  const keep = KEEP[cli] ?? []
+  const out = {}
+  for (const [k, v] of Object.entries(env)) {
+    if (/^(GROK|CURSOR)_/i.test(k) && !keep.includes(k)) continue
+    out[k] = v
+  }
+  if (cli === 'grok')
+    Object.assign(out, {
+      GROK_CLAUDE_MCPS_ENABLED: 'false',
+      GROK_CURSOR_MCPS_ENABLED: 'false',
+      GROK_MANAGED_MCPS_ENABLED: 'false',
+      GROK_MANAGED_MCP_GATEWAY_TOOLS_ENABLED: 'false',
+    })
+  return out
 }
 
 /** The agent's Tuff, as `session/new` takes an MCP server: HTTP, the token in its header. */
@@ -145,12 +255,17 @@ export function cursorServers({ dirs, home }) {
   return { servers, unreadable }
 }
 
-/** Grok Build's own: `~/.grok/config.toml` (or `$GROK_HOME`'s) and `.grok/config.toml` in each folder and above, `[mcp_servers.*]`. */
-export function grokServers({ dirs, home, env = {} }) {
+/**
+ * Grok Build's own: `~/.grok/config.toml` (or `$GROK_HOME`'s), the
+ * managed copies beside it and in `/etc/grok`, and `.grok/config.toml` in
+ * each folder and above, `[mcp_servers.*]`.
+ */
+export function grokServers({ dirs, home, env = {}, system = '/etc/grok' }) {
   const servers = []
   const unreadable = []
-  const user = join(env.GROK_HOME || join(home, '.grok'), 'config.toml')
-  const files = [user]
+  const g = env.GROK_HOME || join(home, '.grok')
+  const user = join(g, 'config.toml')
+  const files = [user, join(g, 'managed_config.toml'), join(system, 'managed_config.toml')]
   for (const d of dirs) for (const up of upwards(d)) if (up !== home) files.push(join(up, '.grok', 'config.toml'))
   for (const file of new Set(files)) {
     const t = read(file)
@@ -160,6 +275,46 @@ export function grokServers({ dirs, home, env = {} }) {
         servers.push({ name, config: strings, source: file === user ? 'user' : 'project' })
     } catch {
       unreadable.push({ file, text: t })
+    }
+  }
+  return { servers, unreadable }
+}
+
+/**
+ * Claude Code's plugins' servers, which Grok Build loads whatever
+ * `GROK_CLAUDE_MCPS_ENABLED` says (seen in `grok inspect`, 1.0.92: a
+ * plugin's `figma`): each plugin `~/a file of the hosted service`
+ * names, from its folder's `.mcp.json` and `.claude-plugin/plugin.json`. A
+ * folder outside `~/.claude/plugins` is not read.
+ */
+export function claudePluginServers({ home, env = {} }) {
+  const servers = []
+  const unreadable = []
+  const base = join(env.CLAUDE_CONFIG_DIR || join(home, '.claude'), 'plugins')
+  const list = read(join(base, 'installed_plugins.json'))
+  if (list === null) return { servers, unreadable }
+  let v
+  try {
+    v = JSON.parse(list)
+  } catch {
+    unreadable.push({ file: join(base, 'installed_plugins.json'), text: list })
+    return { servers, unreadable }
+  }
+  const paths = []
+  for (const installs of Object.values(objectOf(objectOf(v)?.plugins) ?? {}))
+    for (const i of Array.isArray(installs) ? installs : []) if (typeof i?.installPath === 'string') paths.push(i.installPath)
+  for (const p of paths.slice(0, 200)) {
+    const dir = resolve(p)
+    if (!dir.startsWith(base + sep)) continue
+    for (const f of ['.mcp.json', join('.claude-plugin', 'plugin.json')]) {
+      const t = read(join(dir, f))
+      if (t === null) continue
+      const j = jsonc(t)
+      if (j === undefined) {
+        unreadable.push({ file: join(dir, f), text: t })
+        continue
+      }
+      for (const [name, config] of Object.entries(objectOf(objectOf(j)?.mcpServers) ?? {})) servers.push({ name, config, source: 'plugin' })
     }
   }
   return { servers, unreadable }
@@ -176,7 +331,7 @@ export function acpServers({ cli, dir, more = [], home = homedir(), env = {} }) 
   const out = []
   const unreadable = []
   for (const d of dirs) for (const [name, config] of claudeServers({ dir: d, home, env })) out.push({ name, config })
-  for (const got of [cursorServers({ dirs, home }), grokServers({ dirs, home, env })]) {
+  for (const got of [cursorServers({ dirs, home }), grokServers({ dirs, home, env }), claudePluginServers({ home, env })]) {
     out.push(...got.servers)
     unreadable.push(...got.unreadable)
   }
@@ -187,6 +342,9 @@ export function acpServers({ cli, dir, more = [], home = homedir(), env = {} }) 
   }
   return { servers: out, unreadable }
 }
+
+/** A name that could be taken for the agent's own server: `tuff_agent`, or one that starts so. */
+export const clashes = (name) => typeof name === 'string' && name.toLowerCase().startsWith(MCP_NAME)
 
 /**
  * What a run must know before it starts: `ours`, the names of the
@@ -200,12 +358,14 @@ export function acpIsolation({ cli, dir, more = [], server, home = homedir(), en
   const theirs = []
   let clash = false
   for (const { name, config } of servers) {
-    if (name === MCP_NAME) clash = true
+    if (clashes(name)) {
+      clash = true
+      continue
+    }
     let reaches = false
     try {
       reaches = pointsAt(config, server)
     } catch {}
-    if (name === MCP_NAME) continue
     if (reaches && !ours.includes(name)) ours.push(name)
     else if (!reaches && !theirs.includes(name)) theirs.push(name)
   }
@@ -227,7 +387,7 @@ export function acpIsolation({ cli, dir, more = [], server, home = homedir(), en
 const str = (v) => (typeof v === 'string' && v ? v : null)
 
 /* `server__tool`, as Grok Build names an MCP tool: one `__`, a server name
-   that starts with a letter or `_`. */
+   that starts with a letter or `_`; or `mcp__server__tool`. */
 function split(name) {
   if (typeof name !== 'string') return null
   const m = name.match(/^mcp__([A-Za-z0-9_.-]+?)__(.+)$/)
@@ -240,30 +400,106 @@ function split(name) {
   return { server, tool }
 }
 
+const SERVER_KEYS = ['server', 'serverName', 'server_name', 'ServerName', 'mcp_server']
+const TOOL_KEYS = ['tool', 'toolName', 'tool_name', 'ToolName']
+
 /**
  * Whether a tool call is an MCP tool, and on which server: `{ server, tool
  * }`, `server` null when it is one and the server cannot be told — which
  * is refused as any other server is — or null when it is not one. Grok
  * Build calls MCP tools through its `use_tool` (`rawInput.tool_name`,
  * `server__tool`) and says `rawOutput.type: "MCP"` with the server when
- * done; others name the server among the input, or `mcp__server__tool`.
+ * done; others name the server among the input, or `mcp__server__tool`
+ * in the title, whatever kind the call says it is. Every place that names
+ * a server must name the same one, and a tool whose name starts with `_`
+ * is not told (`tuff_agent___x` could be `tuff_agent_`'s `x`).
  */
 export function mcpTarget(tc) {
   if (!tc || typeof tc !== 'object') return null
   const raw = objectOf(tc.rawInput) ?? {}
   const out = objectOf(tc.rawOutput)
-  const x = objectOf(objectOf(tc._meta)?.['x.ai/tool'])
-  if (out?.type === 'MCP') return { server: str(out.server_name), tool: str(out.tool_name) }
-  if (x?.name === 'use_tool' || x?.kind === 'use_tool' || tc.title === 'use_tool' || raw.variant === 'UseTool') {
-    return split(str(raw.tool_name)) ?? split(str(tc.title)) ?? { server: null, tool: null }
+  const meta = objectOf(tc._meta)
+  const x = objectOf(meta?.['x.ai/tool'])
+  const claude = str(objectOf(meta?.claudeCode)?.toolName)
+  const title = typeof tc.title === 'string' ? tc.title.trim() : null
+  const viaUse = x?.name === 'use_tool' || x?.kind === 'use_tool' || title === 'use_tool' || raw.variant === 'UseTool'
+  let hint = viaUse || out?.type === 'MCP' || Boolean(claude?.startsWith('mcp__')) || Boolean(title?.startsWith('mcp__'))
+  const servers = new Set()
+  const tools = new Set()
+  const named = (s) => {
+    const p = split(s)
+    if (!p) return
+    servers.add(p.server)
+    tools.add(p.tool)
+    hint = true
   }
-  const server = str(raw.server) ?? str(raw.serverName) ?? str(raw.server_name) ?? str(raw.ServerName) ?? str(raw.mcp_server)
-  if (server) return { server, tool: str(raw.tool) ?? str(raw.toolName) ?? str(raw.tool_name) ?? str(raw.ToolName) }
-  const claude = str(objectOf(objectOf(tc._meta)?.claudeCode)?.toolName)
-  if (claude?.startsWith('mcp__')) return split(claude)
-  if (typeof tc.title === 'string' && (tc.title.startsWith('mcp__') || !tc.kind || tc.kind === 'other')) return split(tc.title.trim())
+  named(title)
+  named(claude)
+  const toolName = str(raw.tool_name)
+  if (toolName?.includes('__')) named(toolName)
+  else if (viaUse && toolName) hint = true
+  for (const k of SERVER_KEYS) {
+    const s = str(raw[k])
+    if (s) {
+      servers.add(s)
+      hint = true
+    }
+  }
+  if (out?.type === 'MCP') {
+    if (str(out.server_name)) servers.add(out.server_name)
+    if (str(out.tool_name)) tools.add(out.tool_name)
+  }
+  if (!hint) return null
+  if (!tools.size) for (const k of TOOL_KEYS) if (str(raw[k]) && !str(raw[k]).includes('__')) tools.add(raw[k])
+  const tool = tools.size === 1 ? [...tools][0] : null
+  if (servers.size !== 1 || tools.size > 1) return { server: null, tool }
+  const server = [...servers][0]
+  if (tool?.startsWith('_') || server.endsWith('_')) return { server: null, tool }
+  return { server, tool }
+}
+
+/* Grok Build's tools, by its own name for them (`_meta["x.ai/tool"].name`), which its harness writes and the model cannot. */
+const GROK_KIND = {
+  read_file: 'read',
+  list_dir: 'read',
+  grep: 'search',
+  search_replace: 'edit',
+  write: 'edit',
+  run_terminal_command: 'execute',
+  monitor: 'execute',
+  web_fetch: 'fetch',
+  web_search: 'fetch',
+}
+/* Grok Build's tools that change nothing and reach nothing: finding an MCP tool, its own to-do list, a background task's output. */
+const GROK_HARMLESS = new Set([
+  'search_tool',
+  'todo_write',
+  'get_command_or_subagent_output',
+  'kill_command_or_subagent',
+  'scheduler_list',
+  'ask_user_question',
+  'enter_plan_mode',
+  'exit_plan_mode',
+  'send_feedback',
+])
+/**
+ * Tools that start work the run does not hold: a scheduled task, which
+ * runs later outside any run, refused under both presets; a subagent, a
+ * workflow, a monitor's command, refused under careful. Asking for one
+ * ends the run, as running one without asking does.
+ */
+const ESCAPES = { scheduler_create: 'both', spawn_subagent: 'careful', workflow: 'careful', monitor: 'careful' }
+
+const grokName = (tc) => str(objectOf(objectOf(tc?._meta)?.['x.ai/tool'])?.name)
+
+function escapeOf(tc) {
+  for (const n of [grokName(tc), typeof tc?.title === 'string' ? tc.title.trim() : null])
+    if (n && Object.hasOwn(ESCAPES, n)) return ESCAPES[n]
   return null
 }
+
+/** As many paths as one tool call may name; one that names more is refused. */
+export const PATHS_MAX = 64
 
 const PATH_KEYS = [
   'path',
@@ -272,20 +508,66 @@ const PATH_KEYS = [
   'abs_path',
   'absolute_path',
   'target_file',
+  'target_directory',
+  'directory',
+  'dir',
+  'cwd',
+  'file',
   'destination',
   'source',
   'new_path',
   'old_path',
   'notebook_path',
 ]
+/* Input fields that hold text, not a place: never read as a path. */
+const NOT_PATH = new Set([
+  'command',
+  'description',
+  'query',
+  'prompt',
+  'content',
+  'old_string',
+  'new_string',
+  'text',
+  'pattern',
+  'glob',
+  'title',
+  'variant',
+  'type',
+  'tool_name',
+  'question',
+  'reason',
+  'message',
+  'summary',
+  'url',
+])
+/* A string that looks like a place on disk: starts at the root, the home folder or a dot, or has a separator or a variable in it. Not an address. */
+const looksPath = (s) =>
+  typeof s === 'string' &&
+  s.length > 0 &&
+  s.length <= 4096 &&
+  !/[\n\r]/.test(s) &&
+  !/^[a-z][a-z0-9+.-]*:/i.test(s) &&
+  (/^[~/.]/.test(s) || /[/\\$]/.test(s))
 
-/** Every path a tool call names: its `locations`, and the input's own path fields. */
+/**
+ * Every path a tool call names, up to one more than `PATHS_MAX`: its
+ * `locations`, the input's own path fields, and any other string in its
+ * input that looks like a path.
+ */
 export function pathsOf(tc) {
   const out = []
-  for (const l of Array.isArray(tc?.locations) ? tc.locations : []) if (typeof l?.path === 'string') out.push(l.path)
+  const push = (p) => {
+    if (typeof p === 'string' && out.length <= PATHS_MAX) out.push(p)
+  }
+  for (const l of Array.isArray(tc?.locations) ? tc.locations : []) push(l?.path)
   const raw = objectOf(tc?.rawInput) ?? {}
-  for (const k of PATH_KEYS) if (typeof raw[k] === 'string') out.push(raw[k])
-  if (Array.isArray(raw.paths)) for (const p of raw.paths) if (typeof p === 'string') out.push(p)
+  for (const k of PATH_KEYS) push(raw[k])
+  for (const [k, v] of Object.entries(raw)) {
+    if (PATH_KEYS.includes(k) || NOT_PATH.has(k)) continue
+    if (looksPath(v)) push(v)
+    else if (Array.isArray(v)) for (const p of v) if (k === 'paths' || looksPath(p)) push(p)
+  }
   return out
 }
 
@@ -305,41 +587,88 @@ function real(p) {
   }
 }
 
+/**
+ * Where `p` (relative to `base`) is: `{ root, rel }` when it is inside one
+ * of `roots`, links followed, or null. A path that starts with `~`, holds a
+ * `$` or a `..` part is never inside: the program expands the first two
+ * after it asks, and a `..` after a link leaves where the link led.
+ */
+export function placed(p, roots, base) {
+  if (typeof p !== 'string' || !p || p.length > 4096 || /[\0\n\r]/.test(p)) return null
+  if (p.startsWith('~') || p.includes('$')) return null
+  if (p.split(/[\\/]+/).includes('..')) return null
+  const abs = real(isAbsolute(p) ? resolve(p) : resolve(base ?? roots[0] ?? '/', p))
+  for (const r of roots) {
+    const pre = r.endsWith(sep) ? r : r + sep
+    if (abs === r) return { root: r, rel: '' }
+    if (abs.startsWith(pre)) return { root: r, rel: abs.slice(pre.length) }
+  }
+  return null
+}
+
 /** Whether `p` (relative to `base`) is inside one of `roots`, links followed. */
-export function inside(p, roots, base) {
-  if (typeof p !== 'string' || !p || /[\0]/.test(p)) return false
-  const abs = real(isAbsolute(p) ? resolve(p) : resolve(base, p))
-  return roots.some((r) => abs === r || abs.startsWith(r.endsWith(sep) ? r : r + sep))
+export const inside = (p, roots, base) => placed(p, roots, base) !== null
+
+/** Whether a path inside a working folder (`rel`, from it) is in `PROTECTED_DIRS` or is one of `PROTECTED_FILES`. */
+export function guarded(rel) {
+  const parts = rel
+    .split(/[\\/]+/)
+    .filter(Boolean)
+    .map((s) => s.toLowerCase())
+  return parts.some((s) => PROTECTED_DIRS.includes(s)) || PROTECTED_FILES.includes(parts.at(-1))
 }
 
 const MUTATES = new Set(['edit', 'delete', 'move'])
 const LOOKS = new Set(['read', 'search'])
 
 /**
- * The answer to one permission request: `{ allow, why }`. `roots` are the
+ * The answer to one tool call: `{ allow, why, escape? }`. `roots` are the
  * working folder and the more folders, real paths; `ours` the person's
- * servers that reach this Tuff; `theirs` their other servers, found in a
- * config; `isolate` whether, under trusted, those stay off. A server in
- * no config is never theirs: Grok Build 1.0.92 brings one of its own,
- * `cursor`, that reaches the servers of the person's Cursor account —
- * their Tuff among them, seen live — and is in no file.
+ * servers that reach this Tuff (`unknown` when an unreadable config may
+ * name one); `theirs` their other servers, found in a config; `isolate`
+ * whether, under trusted, those stay off. A server in no config is never
+ * theirs: Grok Build 1.0.92 brings one of its own, `cursor`, that reaches
+ * the servers of the person's Cursor account — their Tuff among them, seen
+ * live — and is in no file. Under trusted with `isolate_mcp` off, an MCP
+ * call whose server cannot be told follows the same switch, unless a
+ * server of theirs reaches this Tuff.
  */
-export function decide(tc, { preset = 'careful', roots = [], base, ours = [], theirs = [], isolate = true } = {}) {
+export function decide(tc, { preset = 'careful', roots = [], base, ours = [], theirs = [], isolate = true, unknown = false } = {}) {
+  const careful = preset !== 'trusted'
+  const esc = escapeOf(tc)
+  if (esc === 'both' || (esc && careful)) return { allow: false, why: 'escape', escape: true }
   const t = mcpTarget(tc)
   if (t) {
-    if (t.server === MCP_NAME) return { allow: true, why: 'tuff' }
-    if (preset === 'trusted' && !isolate && t.server && theirs.includes(t.server) && !ours.includes(t.server))
-      return { allow: true, why: 'theirs' }
+    if (t.server === MCP_NAME && t.tool) return { allow: true, why: 'tuff' }
+    if (!careful && !isolate) {
+      if (t.server && theirs.includes(t.server) && !ours.includes(t.server)) return { allow: true, why: 'theirs' }
+      if (!t.server && !ours.length && !unknown) return { allow: true, why: 'theirs' }
+    }
     return { allow: false, why: 'mcp' }
   }
-  if (preset === 'trusted') return { allow: true, why: 'trusted' }
-  const kind = typeof tc?.kind === 'string' ? tc.kind.toLowerCase() : 'other'
-  if (kind === 'think') return { allow: true, why: 'think' }
-  const paths = pathsOf(tc)
-  const within = paths.every((p) => inside(p, roots, base ?? roots[0]))
-  if (LOOKS.has(kind)) return within ? { allow: true, why: 'look' } : { allow: false, why: 'outside' }
-  if (MUTATES.has(kind))
-    return paths.length && within ? { allow: true, why: 'edit' } : { allow: false, why: paths.length ? 'outside' : 'no_path' }
+  const name = grokName(tc)
+  if (name && GROK_HARMLESS.has(name)) return { allow: true, why: 'harmless' }
+  if (!careful) return { allow: true, why: 'trusted' }
+  const kind = (name && GROK_KIND[name]) ?? (typeof tc?.kind === 'string' ? tc.kind.toLowerCase() : 'other')
+  let paths = pathsOf(tc)
+  if (paths.length > PATHS_MAX) return { allow: false, why: 'too_many' }
+  const at = base ?? roots[0]
+  if (kind === 'think') return paths.length ? { allow: false, why: 'think' } : { allow: true, why: 'think' }
+  if (LOOKS.has(kind)) {
+    /* Grok Build's grep searches the working folder when it is given none. */
+    if (!paths.length && name === 'grep' && at) paths = [at]
+    if (!paths.length) return { allow: false, why: 'no_path' }
+    return paths.every((p) => placed(p, roots, at)) ? { allow: true, why: 'look' } : { allow: false, why: 'outside' }
+  }
+  if (MUTATES.has(kind)) {
+    if (!paths.length) return { allow: false, why: 'no_path' }
+    for (const p of paths) {
+      const w = placed(p, roots, at)
+      if (!w) return { allow: false, why: 'outside' }
+      if (guarded(w.rel)) return { allow: false, why: 'protected' }
+    }
+    return { allow: true, why: 'edit' }
+  }
   return { allow: false, why: kind === 'execute' ? 'command' : kind }
 }
 
@@ -359,16 +688,66 @@ export function answer(options, allow) {
 export const LINE_MAX = 16 << 20
 
 /**
+ * A value as JSON text, whatever the agent sent: at most `depth` levels
+ * and `nodes` values deep, a link back to itself written as such, cut to
+ * `max` characters — so no message can make it run out of stack or time.
+ */
+export function safeJson(v, { max = SEARCHED, depth = 24, nodes = 4000 } = {}) {
+  let left = nodes
+  const seen = new Set()
+  const prune = (x, d) => {
+    if (--left < 0) return '…'
+    if (typeof x === 'string') return x.length > max ? cut(x, max) : x
+    if (x === null || typeof x !== 'object')
+      return typeof x === 'bigint' || typeof x === 'function' || typeof x === 'symbol' ? String(x) : x
+    if (seen.has(x)) return '[cycle]'
+    if (d >= depth) return '…'
+    seen.add(x)
+    let o
+    if (Array.isArray(x)) {
+      o = []
+      for (const y of x) {
+        if (left < 0) break
+        o.push(prune(y, d + 1))
+      }
+    } else {
+      o = {}
+      for (const k of Object.keys(x)) {
+        if (left < 0) break
+        o[k] = prune(x[k], d + 1)
+      }
+    }
+    seen.delete(x)
+    return o
+  }
+  try {
+    const s = JSON.stringify(prune(v, 0))
+    return typeof s === 'string' ? cut(s, max) : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/**
  * JSON-RPC 2.0 over a child's pipes, one message a line. `request`
  * answers the result or throws `{ code, message }`; requests from the
  * agent go to `onRequest`, which answers a result or throws; notifications
- * to `onNotify`. When the pipe closes, every pending request fails.
+ * to `onNotify`. When the pipe closes, every pending request fails. A line
+ * longer than `LINE_MAX` is dropped whole, and nothing one message does —
+ * a throw in a handler included — reaches the runner's own process.
  */
 export function rpc({ input, output, onRequest = async () => ({}), onNotify = () => {}, onBad = () => {} }) {
   let next = 0
   const pending = new Map()
   let buf = ''
+  let scanned = 0
+  let skipping = false
   let closed = false
+  const bad = () => {
+    try {
+      onBad()
+    } catch {}
+  }
   const send = (m) => {
     if (closed || input.destroyed) return
     try {
@@ -381,8 +760,8 @@ export function rpc({ input, output, onRequest = async () => ({}), onNotify = ()
     for (const { reject } of pending.values()) reject(why)
     pending.clear()
   }
-  async function handle(m) {
-    if (!m || typeof m !== 'object' || m.jsonrpc !== '2.0') return onBad()
+  async function dispatch(m) {
+    if (!m || typeof m !== 'object' || m.jsonrpc !== '2.0') return bad()
     const isCall = typeof m.method === 'string'
     if (!isCall && m.id !== undefined && m.id !== null) {
       const p = pending.get(m.id)
@@ -393,36 +772,64 @@ export function rpc({ input, output, onRequest = async () => ({}), onNotify = ()
       else p.resolve(m.result ?? null)
       return
     }
-    if (!isCall) return onBad()
+    if (!isCall) return bad()
     if (m.id === undefined || m.id === null) return onNotify(m.method, m.params ?? {})
     try {
       const result = await onRequest(m.method, m.params ?? {})
       send({ jsonrpc: '2.0', id: m.id, result: result ?? null })
     } catch (e) {
-      send({ jsonrpc: '2.0', id: m.id, error: { code: e?.code ?? -32603, message: e?.message ?? 'error' } })
+      send({
+        jsonrpc: '2.0',
+        id: m.id,
+        error: { code: Number.isInteger(e?.code) ? e.code : -32603, message: typeof e?.message === 'string' ? e.message : 'error' },
+      })
+    }
+  }
+  async function handle(m) {
+    try {
+      await dispatch(m)
+    } catch {
+      bad()
     }
   }
   output.setEncoding?.('utf8')
   output.on('data', (d) => {
     buf += d
-    if (buf.length > LINE_MAX && buf.indexOf('\n') < 0) {
-      buf = ''
-      onBad()
-      return
-    }
-    let i
-    while ((i = buf.indexOf('\n')) >= 0) {
-      const line = buf.slice(0, i).trim()
-      buf = buf.slice(i + 1)
+    let start = 0
+    for (;;) {
+      const i = buf.indexOf('\n', Math.max(start, scanned))
+      if (i < 0) break
+      const raw = buf.slice(start, i)
+      start = i + 1
+      scanned = start
+      /* The end of a line already dropped for its length. */
+      if (skipping) {
+        skipping = false
+        continue
+      }
+      if (raw.length > LINE_MAX) {
+        bad()
+        continue
+      }
+      const line = raw.trim()
       if (!line) continue
       let m
       try {
         m = JSON.parse(line)
       } catch {
-        onBad()
+        bad()
         continue
       }
       handle(m)
+    }
+    buf = start ? buf.slice(start) : buf
+    /* What is left has no line end in it: it is not searched again. */
+    scanned = buf.length
+    if (buf.length > LINE_MAX) {
+      if (!skipping) bad()
+      skipping = true
+      buf = ''
+      scanned = 0
     }
   })
   output.on('end', () => fail({ code: 'closed', message: 'The program closed its output' }))
@@ -490,36 +897,46 @@ export function toolTitle(tc) {
 /** A tool's output as text: its content blocks' text, or what it said it returned. */
 function outputOf(tc) {
   const parts = []
+  let size = 0
   for (const c of Array.isArray(tc?.content) ? tc.content : []) {
-    if (c?.type === 'content' && c.content?.type === 'text' && typeof c.content.text === 'string') parts.push(c.content.text)
-    else if (c?.type === 'diff' && typeof c.newText === 'string') parts.push(c.newText)
+    let t = null
+    if (c?.type === 'content' && c.content?.type === 'text' && typeof c.content.text === 'string') t = c.content.text
+    else if (c?.type === 'diff' && typeof c.newText === 'string') t = c.newText
+    if (t === null) continue
+    parts.push(t.length > SEARCHED ? cut(t, SEARCHED) : t)
+    size += t.length
+    if (size > SEARCHED) break
   }
   if (parts.length) return parts.join('\n')
   const out = objectOf(tc?.rawOutput)
   if (!out) return typeof tc?.rawOutput === 'string' ? tc.rawOutput : undefined
   const o = out.output
   if (typeof o === 'string') return o
-  if (o && typeof o === 'object') return typeof o.OkayOutput === 'string' ? o.OkayOutput : JSON.stringify(o)
+  if (o && typeof o === 'object') return typeof o.OkayOutput === 'string' ? o.OkayOutput : safeJson(o)
   return typeof out.content === 'string' ? out.content : undefined
 }
 
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : undefined)
+/* A token count as the server takes one: a whole number, no bigger than it can hold. */
+const count = (v) => (num(v) === undefined ? undefined : Math.min(Number.MAX_SAFE_INTEGER, Math.round(v)))
+/* A cost as the server takes one: dollars, under a hundred million. */
+const dollars = (v) => (num(v) === undefined || v >= 1e8 ? undefined : v)
 
 /**
  * Tokens from what the program reports: ACP's `usage` on the prompt's
  * answer, or Grok Build's in its `_meta`. Input is said without what was
  * read from the cache, as Claude Code says it — Grok counts the cached
  * part in its input. Grok's cost is in ticks of 1e-10 dollars (xAI's
- * `cost_in_usd_ticks`).
+ * `cost_in_usd_ticks`). Counts are whole and within what the server keeps.
  */
 export function spendOf(result) {
   const u = objectOf(result?.usage) ?? objectOf(objectOf(result?._meta)?.usage)
   if (!u) return null
-  const input = num(u.inputTokens) ?? num(u.input_tokens)
-  const output = num(u.outputTokens) ?? num(u.output_tokens)
+  const input = count(u.inputTokens) ?? count(u.input_tokens)
+  const output = count(u.outputTokens) ?? count(u.output_tokens)
   if (input === undefined && output === undefined) return null
-  const cacheRead = num(u.cachedReadTokens) ?? num(u.cacheReadTokens) ?? num(u.cache_read_input_tokens)
-  const cacheWrite = num(u.cachedWriteTokens) ?? num(u.cacheCreationTokens) ?? num(u.cache_creation_input_tokens)
+  const cacheRead = count(u.cachedReadTokens) ?? count(u.cacheReadTokens) ?? count(u.cache_read_input_tokens)
+  const cacheWrite = count(u.cachedWriteTokens) ?? count(u.cacheCreationTokens) ?? count(u.cache_creation_input_tokens)
   const tokens = {
     input: Math.max(0, (input ?? 0) - (cacheRead ?? 0)),
     output: output ?? 0,
@@ -527,15 +944,7 @@ export function spendOf(result) {
     ...(cacheWrite ? { cache_write: cacheWrite } : {}),
   }
   const ticks = num(u.costUsdTicks)
-  return { tokens, cost: ticks !== undefined ? ticks / 1e10 : undefined }
-}
-
-const add = (a, b) => {
-  if (!a) return b
-  const out = { input: a.input + b.input, output: a.output + b.output }
-  if (a.cache_read !== undefined || b.cache_read !== undefined) out.cache_read = (a.cache_read ?? 0) + (b.cache_read ?? 0)
-  if (a.cache_write !== undefined || b.cache_write !== undefined) out.cache_write = (a.cache_write ?? 0) + (b.cache_write ?? 0)
-  return out
+  return { tokens, cost: ticks !== undefined ? dollars(ticks / 1e10) : undefined }
 }
 
 /* Authentication that needs nobody at the keyboard: Grok's own signed-in
@@ -544,18 +953,33 @@ const add = (a, b) => {
 function authMethod(cli, methods, env) {
   const ids = (Array.isArray(methods) ? methods : []).map((m) => m?.id).filter((x) => typeof x === 'string')
   if (cli === 'grok' && ids.includes('cached_token')) return 'cached_token'
-  if (cli === 'cursor' && ids.includes('cursor_login') && (env.CURSOR_API_KEY || env.CURSOR_AUTH_TOKEN)) return 'cursor_login'
+  if (cli === 'cursor' && ids.includes('cursor_login') && env.CURSOR_API_KEY) return 'cursor_login'
   return null
 }
 
 export const AUTH_REQUIRED = -32000
+
+/* The run's own words for why it was ended (`seen.errorCode`). */
+export const UNASKED = 'acp_unasked'
+export const UNASKED_MCP = 'acp_unasked_mcp'
+export const ESCAPE = 'acp_escape'
+export const OTHER_MCP = 'acp_other_mcp'
 
 /**
  * Drive one run over a started child. `read` is the run's reader
  * (`stream.js`): its `steps`, `seen` and `say`. Answers `{ done, cancel,
  * close }`; `done` resolves when the prompt's turn is over — or failed, or
  * the program went — with `{ cancelled }` set to the error code when the
- * runner cancelled it (a tool run without asking).
+ * runner cancelled it. `kill` ends the process group at once: a tool run
+ * that the rules refuse is not given the moment a cancel would take.
+ *
+ * Before the prompt goes, Grok Build's report of the MCP servers it
+ * connected (`_x.ai/mcp/server_status`, which comes after `session/new`
+ * while it connects them) is waited for, up to `mcpWaitMs`: any server
+ * but `tuff_agent` that is ready fails the run, `acp_other_mcp` — but a
+ * server of the person's, found in a config and not reaching this Tuff,
+ * under trusted with `isolate_mcp` off. One that comes ready later ends
+ * the run the same way.
  */
 export function driveAcp({
   child,
@@ -576,23 +1000,28 @@ export function driveAcp({
   model,
   effort,
   env = {},
-  log = () => {},
+  log: rawLog = () => {},
+  kill = () => {
+    try {
+      child.kill?.('SIGKILL')
+    } catch {}
+  },
   startMs = 120000,
+  mcpWaitMs = 20000,
 }) {
   const { steps, seen, say } = read
-  const roots = [cwd, ...more].map((d) => {
-    try {
-      return realpathSync(d)
-    } catch {
-      return resolve(d)
-    }
-  })
-  const policy = { preset, roots, base: roots[0], ours, theirs, isolate }
+  /* The terminal hears what a step would say, masked as a step is. */
+  const log = (s) => rawLog(say.mask ? say.mask(s) : s)
+  const roots = [cwd, ...more].map(realOr)
+  const policy = { preset, roots, base: roots[0], ours, theirs, isolate, unknown }
+  /* Tool calls by session and id: a subagent's or another session's are judged too. */
   const calls = new Map()
   const allowed = new Set()
+  const key = (s, id) => `${s ?? ''}\u0000${id}`
   let sid = null
   let replaying = false
   let cancelled = null
+  let usageCost
 
   /* What the model is writing, gathered chunk by chunk until something else comes. */
   let message = null
@@ -621,7 +1050,7 @@ export function driveAcp({
     finish = r
   })
 
-  function cancelRun(code, said) {
+  function cancelRun(code, said, { now = false } = {}) {
     if (cancelled) return
     cancelled = code
     flushAll()
@@ -630,29 +1059,78 @@ export function driveAcp({
     steps.add('error', said)
     log(`  ${said}`)
     if (sid) rpcClient?.notify('session/cancel', { sessionId: sid })
+    if (now) kill()
     finish({ cancelled: code })
   }
 
-  /* A tool call the runner never allowed, that ran: an MCP tool on
-     another server, beside a server of the person's that reaches this
-     Tuff — or on a server in no config, whose reach cannot be known. */
-  function watch(id, tc, status) {
-    const t = mcpTarget(tc)
-    if (!t || t.server === MCP_NAME || allowed.has(id)) return
+  /* A tool call the runner never allowed, that ran: judged by the same
+     rules as a permission, and one they refuse ends the run and the
+     process at once — an MCP tool on another server, a read outside the
+     folders, a command Grok Build's own settings let through. */
+  function watch(k, tc, status) {
+    if (cancelled || allowed.has(k)) return
     const ran = status === 'in_progress' || status === 'completed' || objectOf(tc.rawOutput)?.type === 'MCP'
     if (!ran) return
-    if (ours.length || unknown || !t.server || !theirs.includes(t.server))
-      cancelRun(
-        'acp_unasked_mcp',
-        `${product} ran an MCP tool without asking, and it could reach this Tuff as you, so the run was stopped.`,
+    const d = decide(tc, policy)
+    if (d.allow) return
+    if (d.escape)
+      return cancelRun(
+        ESCAPE,
+        `${product} started ${toolTitle(tc)} without asking, which this run does not allow, so the run was stopped.`,
+        {
+          now: true,
+        },
       )
+    if (mcpTarget(tc))
+      return cancelRun(
+        UNASKED_MCP,
+        `${product} ran an MCP tool without asking, and it could reach this Tuff as you, so the run was stopped.`,
+        {
+          now: true,
+        },
+      )
+    cancelRun(UNASKED, `${product} ran ${toolTitle(tc)} without asking, which ${preset} does not allow, so the run was stopped.`, {
+      now: true,
+    })
+  }
+
+  function track(from, u, show) {
+    const id = typeof u.toolCallId === 'string' ? u.toolCallId : null
+    if (!id) return
+    if (show) flushAll()
+    const k = key(from, id)
+    const before = calls.get(k)
+    const tc = { ...(before ?? {}), ...u }
+    if (calls.size > 4096 && !before) calls.delete(calls.keys().next().value)
+    calls.set(k, tc)
+    if (show && !before) {
+      say.settle(false)
+      steps.add('tool', toolTitle(tc), undefined, say.toolId(id))
+    }
+    /* A secrets file named in its input sends no detail. */
+    if (show) say.secretFor?.(id, ...pathsOf(tc))
+    const status = typeof tc.status === 'string' ? tc.status : null
+    watch(k, tc, status)
+    if (cancelled || !show) return
+    if ((status === 'completed' || status === 'failed') && !tc.reported) {
+      tc.reported = true
+      say.output(id, outputOf(tc))
+      /* Said once: what it returned is not kept. */
+      delete tc.content
+      delete tc.rawOutput
+    }
   }
 
   function onUpdate(params) {
     if (replaying || cancelled) return
-    if (sid && params?.sessionId && params.sessionId !== sid) return
     const u = objectOf(params?.update)
     if (!u) return
+    const from = typeof params?.sessionId === 'string' ? params.sessionId : null
+    const mine = !sid || !from || from === sid
+    if (!mine) {
+      if (u.sessionUpdate === 'tool_call' || u.sessionUpdate === 'tool_call_update') track(from, u, false)
+      return
+    }
     switch (u.sessionUpdate) {
       case 'agent_message_chunk': {
         if (thought !== null) flushThought()
@@ -665,28 +1143,8 @@ export function driveAcp({
         return
       }
       case 'tool_call':
-      case 'tool_call_update': {
-        const id = typeof u.toolCallId === 'string' ? u.toolCallId : null
-        if (!id) return
-        flushAll()
-        const before = calls.get(id)
-        const tc = { ...(before ?? {}), ...u }
-        if (calls.size > 4096 && !before) calls.delete(calls.keys().next().value)
-        calls.set(id, tc)
-        if (!before) {
-          say.settle(false)
-          steps.add('tool', toolTitle(tc), undefined, say.toolId(id))
-        }
-        const status = typeof tc.status === 'string' ? tc.status : null
-        watch(id, tc, status)
-        if (status === 'completed' || status === 'failed') {
-          if (!tc.reported) {
-            tc.reported = true
-            say.output(id, outputOf(tc))
-          }
-        }
-        return
-      }
+      case 'tool_call_update':
+        return track(from ?? sid, u, true)
       case 'plan': {
         flushAll()
         const entries = (Array.isArray(u.entries) ? u.entries : []).filter((e) => typeof e?.content === 'string')
@@ -695,37 +1153,101 @@ export function driveAcp({
         steps.add(
           'thought',
           entries.length === 1 ? 'Plan — 1 step' : `Plan — ${entries.length} steps`,
-          say.full() ? entries.map((e) => `- ${e.content}`).join('\n') : undefined,
+          say.full()
+            ? entries
+                .slice(0, 200)
+                .map((e) => `- ${e.content}`)
+                .join('\n')
+            : undefined,
         )
         return
       }
       case 'usage_update': {
+        /* The session's cost so far; the prompt's own answer, when it says one, replaces it rather than adding to it. */
         const c = objectOf(u.cost)
-        if (c && c.currency === 'USD' && num(c.amount) !== undefined) seen.cost = c.amount
+        if (c && c.currency === 'USD' && dollars(c.amount) !== undefined) seen.cost = usageCost = c.amount
         return
       }
       default:
     }
   }
 
-  /* Grok Build says, beside ACP, whether a session runs without asking; under careful that ends it. */
+  /* Grok Build's MCP servers, as it reports connecting them. */
+  const mcp = { total: null, initialized: false, status: new Map() }
+  let wake = null
+  let prompted = false
+  const foreign = (name) => name !== MCP_NAME && !(preset === 'trusted' && !isolate && theirs.includes(name) && !ours.includes(name))
+  const otherSaid = (names) =>
+    `${product} connected your MCP server ${names.join(', ')}, which ${preset === 'trusted' ? 'this run' : 'careful'} does not allow beside the agent’s Tuff, so the run ${prompted ? 'was stopped' : 'did not start'}. Turn it off in ${product}${preset === 'trusted' ? ', or set "isolate_mcp": false if it does not reach this Tuff' : ''}.`
+
+  /* Grok Build says, beside ACP, whether a session runs without asking, and which MCP servers it connected. */
   function onGrok(method, params) {
-    if (method !== '_x.ai/sessions/changed' || preset === 'trusted' || !sid) return
-    for (const s of Array.isArray(params?.upserted) ? params.upserted : [])
-      if (s?.sessionId === sid && s.yolo === true)
-        cancelRun('acp_unasked', `${product} turned on running tools without asking, which careful does not allow, so the run was stopped.`)
+    if (method === '_x.ai/sessions/changed') {
+      if (preset === 'trusted' || !sid) return
+      for (const s of Array.isArray(params?.upserted) ? params.upserted : [])
+        if (s?.sessionId === sid && s.yolo === true)
+          cancelRun(UNASKED, `${product} turned on running tools without asking, which careful does not allow, so the run was stopped.`, {
+            now: true,
+          })
+      return
+    }
+    if (cli !== 'grok') return
+    if (method === '_x.ai/mcp/init_progress') {
+      const total = num(params?.total)
+      if (total !== undefined) mcp.total = Math.min(total, 1000)
+    } else if (method === '_x.ai/mcp_initialized') mcp.initialized = true
+    else if (method === '_x.ai/mcp/server_status') {
+      const name = str(params?.name)
+      const status = str(params?.status)
+      if (!name || mcp.status.size >= 1000) return
+      mcp.status.set(name, status)
+      if (status === 'ready' && foreign(name) && prompted) cancelRun(OTHER_MCP, otherSaid([name]), { now: true })
+    } else return
+    wake?.()
+  }
+
+  /* Before the prompt: Grok Build's MCP servers connected, and none but the agent's own (above). */
+  async function gate() {
+    if (cli !== 'grok') return true
+    const until = Date.now() + mcpWaitMs
+    const settled = () => mcp.total === null || (mcp.initialized && mcp.status.size >= mcp.total)
+    while (!cancelled && !settled() && Date.now() < until) {
+      await new Promise((r) => {
+        const t = setTimeout(r, Math.max(1, Math.min(250, until - Date.now())))
+        wake = () => {
+          clearTimeout(t)
+          r()
+        }
+      })
+      wake = null
+    }
+    if (cancelled) return false
+    if (!settled()) log(`  ${product} did not finish connecting its MCP servers in ${Math.round(mcpWaitMs / 1000)} s; going on`)
+    const others = [...mcp.status].filter(([n, s]) => s === 'ready' && foreign(n)).map(([n]) => n)
+    if (!others.length) return true
+    failWith(otherSaid(others), OTHER_MCP)
+    log(`  ${otherSaid(others)}`)
+    return false
   }
 
   async function onRequest(method, params) {
     if (method === 'session/request_permission') {
       const tc = objectOf(params?.toolCall) ?? {}
       const id = typeof tc.toolCallId === 'string' ? tc.toolCallId : null
-      const merged = id ? { ...(calls.get(id) ?? {}), ...tc } : tc
+      const from = typeof params?.sessionId === 'string' ? params.sessionId : sid
+      const k = id ? key(from, id) : null
+      const merged = k ? { ...(calls.get(k) ?? {}), ...tc } : tc
       if (cancelled) return { outcome: { outcome: 'cancelled' } }
       const d = decide(merged, policy)
       const a = answer(params?.options, d.allow)
-      if (id && a.outcome.outcome === 'selected' && d.allow) allowed.add(id)
+      if (k && a.outcome.outcome === 'selected' && d.allow) allowed.add(k)
       if (!d.allow) log(`  Refused ${toolTitle(merged)} (${d.why})`)
+      if (d.escape) {
+        /* Answered first, so the program hears no before its turn is cancelled. */
+        setImmediate(() =>
+          cancelRun(ESCAPE, `${product} asked to start ${toolTitle(merged)}, which this run does not allow, so the run was stopped.`),
+        )
+      }
       return a
     }
     /* Nothing else was offered (no files, no terminal): the program does those itself. */
@@ -837,6 +1359,9 @@ export function driveAcp({
     if (cli !== 'grok') await tune(opened, models)
 
     if (cancelled) return
+    if (!(await gate())) return finish({})
+    if (cancelled) return
+    prompted = true
     let result
     try {
       result = await rpcClient.request('session/prompt', { sessionId: sid, prompt: [{ type: 'text', text }] })
@@ -849,9 +1374,11 @@ export function driveAcp({
     const stop = typeof result?.stopReason === 'string' ? result.stopReason : null
     const spend = spendOf(result)
     if (spend) {
-      seen.tokens = add(seen.tokens, spend.tokens)
-      if (spend.cost !== undefined) seen.cost = (seen.cost ?? 0) + spend.cost
+      seen.tokens = spend.tokens
+      /* Counted once: the answer's own cost for the turn, else the session's from its last usage update. */
+      if (spend.cost !== undefined) seen.cost = spend.cost
     }
+    if (seen.cost === undefined && usageCost !== undefined) seen.cost = usageCost
     const m = objectOf(result?._meta)?.modelId
     if (typeof m === 'string') seen.model = m
     seen.result = true
