@@ -142,11 +142,11 @@ test('Antigravity is found where its installer puts it, ~/.gemini/bin, held to 1
   const home = tmp()
   mkdirSync(join(home, '.gemini', 'bin'), { recursive: true })
   const path = stub(join(home, '.gemini', 'bin'), 'agy', { version: '1.5.18' })
-  const found = await findCli('agy', { env: { PATH: tmp(), HOME: home }, shell: async () => null })
+  const found = await findCli('agy', { env: { PATH: tmp(), HOME: home, TUFF_RUNNER_NO_SYSTEM_DIRS: '1' }, shell: async () => null })
   assert.deepEqual([found.path, found.version, found.outdated], [path, '1.5.18', false])
   assert.equal(AGY_MIN, '1.5.18')
   assert.ok(isOutdated('agy', '1.5.17') && !isOutdated('agy', '1.6.0'))
-  const all = await probe({ env: { PATH: tmp(), HOME: home }, shell: async () => null })
+  const all = await probe({ env: { PATH: tmp(), HOME: home, TUFF_RUNNER_NO_SYSTEM_DIRS: '1' }, shell: async () => null })
   assert.deepEqual(
     forHello(all).map((c) => c.name),
     ['agy'],
@@ -154,7 +154,7 @@ test('Antigravity is found where its installer puts it, ~/.gemini/bin, held to 1
 })
 
 test('nowhere at all: nothing found', async () => {
-  const found = await findCli('codex', { env: { PATH: tmp(), HOME: tmp() }, shell: async () => null })
+  const found = await findCli('codex', { env: { PATH: tmp(), HOME: tmp(), TUFF_RUNNER_NO_SYSTEM_DIRS: '1' }, shell: async () => null })
   assert.equal(found, null)
 })
 

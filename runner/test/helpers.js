@@ -179,7 +179,16 @@ export function runnerFor(tuff, { cli = 'claude', cliPath, dir = tmp(), settings
     log: (l) => log.push(l),
     /* A home of its own, so the person's real Claude Code and Codex
        configs are never what a test reads. */
-    env: { ...process.env, HOME: tmp(), CLAUDE_CONFIG_DIR: '', CODEX_HOME: '', TUFF_TOKEN: TOKEN, ...env },
+    env: {
+      ...process.env,
+      HOME: tmp(),
+      CLAUDE_CONFIG_DIR: '',
+      CODEX_HOME: '',
+      TUFF_TOKEN: TOKEN,
+      TUFF_RUNNER_NO_SYSTEM_DIRS: '1',
+      SHELL: '',
+      ...env,
+    },
     timings: { ...FAST, ...timings },
     shell: async () => null,
     tmpRoot: tmp(),

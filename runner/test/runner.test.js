@@ -469,7 +469,8 @@ test('trusted loads none of the person’s servers, unless the settings file say
 
 test('an outdated CLI takes no work and says so in the hello', async (t) => {
   const tuff = await fakeTuff({ runs: [aRun()] })
-  const { runner, log } = runnerFor(tuff, { cliPath: stub(tmp(), 'claude', { version: '2.1.74 (Claude Code)' }) })
+  /* A PATH of its own: a Codex on the machine running the tests would be a CLI that is not outdated. */
+  const { runner, log } = runnerFor(tuff, { cliPath: stub(tmp(), 'claude', { version: '2.1.74 (Claude Code)' }), env: { PATH: tmp() } })
   runner.start()
   t.after(async () => {
     await runner.shutdown()

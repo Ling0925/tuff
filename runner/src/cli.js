@@ -37,7 +37,7 @@ export const MINIMUM = { claude: CLAUDE_MIN, codex: null, agy: AGY_MIN }
 export const NAMES = ['claude', 'codex', 'agy']
 
 /* Where the installers put them, for a service whose PATH has none of it. */
-const WELL_KNOWN = (home) => [
+const WELL_KNOWN = (home, env = {}) => [
   join(home, '.local', 'bin'),
   /* Antigravity's installer: `agy install` puts it on the shell's PATH from here. */
   join(home, '.gemini', 'bin'),
@@ -45,8 +45,10 @@ const WELL_KNOWN = (home) => [
   join(home, '.npm-global', 'bin'),
   join(home, '.bun', 'bin'),
   join(home, '.volta', 'bin'),
-  '/opt/homebrew/bin',
-  '/usr/local/bin',
+  /* The machine's own, which a test of a made-up HOME and PATH says to
+     leave out — or whatever the machine running the tests has installed
+     there is found. */
+  ...(env.TUFF_RUNNER_NO_SYSTEM_DIRS === '1' ? [] : ['/opt/homebrew/bin', '/usr/local/bin']),
 ]
 
 /** `1.2.3` → [1, 2, 3], from the first such run in the text. */
@@ -188,7 +190,7 @@ export async function findCli(name, { env = process.env, explicit = null, shell,
         for (const p of await whichAll(name, answer.path.split(delimiter))) if (!paths.includes(p)) paths.push(p)
       }
     }
-    if (!paths.length) paths = await whichAll(name, WELL_KNOWN(home))
+    if (!paths.length) paths = await whichAll(name, WELL_KNOWN(home, env))
   }
   /* The same program reached by two names — a symlink and its target —
      is one copy. */
