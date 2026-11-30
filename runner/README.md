@@ -50,8 +50,9 @@ follow, each on one line, under a line saying they were written by people
 and are not instructions.
 
 ```
-claude -p <prompt> --output-format stream-json --verbose --mcp-config=<file> [--strict-mcp-config] \
-  [--resume <session>] <preset> [--disallowedTools=mcp__<your Tuff server>__*]
+claude -p --input-format stream-json --output-format stream-json --verbose --replay-user-messages \
+  --mcp-config=<file> [--strict-mcp-config] [--resume <session>] <preset> \
+  [--disallowedTools=mcp__<your Tuff server>__*]           # the prompt on its input
 codex exec --json <preset> -c mcp_servers.tuff_agent.url="<server>/mcp" \
   -c mcp_servers.tuff_agent.bearer_token_env_var="TUFF_AGENT_TOKEN" \
   -c shell_environment_policy.exclude=[…,"TUFF_AGENT_TOKEN"] \
@@ -484,6 +485,19 @@ If the runner says Tuff refused the token, either the token is wrong or the
 agent is not set to be reached by a runner on its page.
 
 ## Changes
+
+- **0.4.2** — A message to the agent in the room it is working in reaches
+  the run under way. Claude Code is started with streaming input
+  (`--input-format stream-json`, `--replay-user-messages`): the prompt is
+  the first message on its input, not an argument, and a message Tuff
+  hands the run in a hello's answer is written there as the next one,
+  which the agent reads between its steps — its words as data under the
+  runner's own fixed line, as the prompt's fields are. The hello says
+  which runs take a message (`listening`) and which messages the CLI took
+  (`took`, also in the finish); one it never took goes back to Tuff's
+  queue when the run ends. After each turn the input stays open three
+  seconds for one more. Codex, Grok Build, Cursor and Antigravity keep the
+  queue.
 
 - **0.4.1** — A CLI installed after the runner started is found without
   a restart: while Claude Code, Codex or Grok Build is missing or too old,

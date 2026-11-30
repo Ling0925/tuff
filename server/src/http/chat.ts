@@ -1599,6 +1599,10 @@ export async function writeMessage(
      whoever has answered — named or not. `docs/specs/notifications.md`. */
   const thread = m.parentId ? (await tx<{ actor_id: string }[]>`select * from thread_people(${m.parentId})`).map((r) => r.actor_id) : []
   const who = thread.length ? await doer(tx, ctx.actorId) : null
+  /* The message its notes are about, for an agent at work in this room:
+     a mention of it is handed to the run under way when its CLI takes one
+     (`agent_hears`, migration 355). Said for these notes only, and unsaid after. */
+  await tx`select set_config('app.said_message', ${m.id}, true)`
   await notify(tx, ctx, {
     objectType: 'conversation',
     objectId: conversationId,
@@ -1612,6 +1616,7 @@ export async function writeMessage(
         }
       : {}),
   })
+  await tx`select set_config('app.said_message', '', true)`
   // What was sent with it says it was sent here — docs/specs/docs.md.
   await claimFiles(tx, { type: 'message', id: m.id }, m.body)
   return { project_id: conv.project_id, channel: conv.channel }

@@ -349,3 +349,103 @@ test('a runner’s run on a direct message is said under the line: soon, then wo
   expect((await slot.boundingBox())?.height).toBe(tall)
   expect(await composer.boundingBox()).toEqual(before)
 })
+
+/*
+ * A message while it works. Written to
+ * while it works, an agent whose CLI takes a message between steps has it
+ * handed to the run under way, and the line says so; one whose CLI takes
+ * none reads it when it is done, and the line says that instead of "will
+ * start soon".
+ */
+test('a message while the agent works: the line says it will read it between steps, or when it is done for a CLI that takes none', async ({
+  page,
+}) => {
+  await login(page)
+  const made = await page.evaluate(async (n) => {
+    const s = JSON.parse(localStorage.getItem('session') ?? '{}') as { access_token?: string }
+    const h = { authorization: `Bearer ${s.access_token}`, 'x-api-version': '1', 'content-type': 'application/json' }
+    const projects = (await (await fetch('/api/projects', { headers: h })).json()) as { projects: { id: string; name: string }[] }
+    const p = projects.projects.find((x) => x.name === 'Website')!
+    const name = `Busy ${String(n).slice(-5)}`
+    const agent = await fetch('/api/agents', {
+      method: 'POST',
+      headers: h,
+      body: JSON.stringify({ name, project_ids: [p.id], reach: 'runner' }),
+    })
+    if (!agent.ok) return { error: `agents ${agent.status}` }
+    const { agent_id, token } = (await agent.json()) as { agent_id: string; token: string }
+    const dm = await fetch('/api/conversations/direct', { method: 'POST', headers: h, body: JSON.stringify({ actor_ids: [agent_id] }) })
+    if (!dm.ok) return { error: `direct ${dm.status}` }
+    const { id } = (await dm.json()) as { id: string }
+    return { name, token, room: id, ws: location.pathname.split('/')[1] ?? '' }
+  }, Date.now())
+  if ('error' in made) throw new Error(made.error)
+  const { name, token, room, ws } = made
+
+  await page.goto(`/${ws}/chat/${room}`)
+  const composer = page.locator('[data-chat-composer]').first()
+  await expect(composer).toBeVisible({ timeout: 30_000 })
+  const slot = page.locator('[data-typing-line]').first()
+  const said = slot.locator('[data-run-said]')
+
+  /* At work on the first message, its runner saying the CLI takes more. */
+  expect(await sayIn(page, room, 'Run the full check')).toBe(201)
+  await expect(said).toHaveText(`${name} will start soon`, { timeout: 15_000 })
+  expect((await asRunner(page, token, '/runner/hello', HELLO)).status).toBe(200)
+  const run = (
+    (await asRunner(page, token, '/runner/claim', { machine: 'MacBook-Pro', cli: 'claude', cli_version: '2.1.332' })).body.run as {
+      id: string
+    }
+  ).id
+  await asRunner(page, token, `/runner/runs/${run}/steps`, { steps: [{ seq: 0, kind: 'tool', title: 'Bash — Run the check' }] })
+  await expect(said).toHaveText(`${name} is working…`, { timeout: 15_000 })
+  expect((await asRunner(page, token, '/runner/hello', { ...HELLO, running: [run], listening: [run] })).status).toBe(200)
+  const before = await composer.boundingBox()
+
+  /* Written to again: handed to the run, said in place, nothing moves. */
+  const heights = await drawnWhole(
+    page,
+    '[data-typing-line]',
+    async () => {
+      expect(await sayIn(page, room, 'Which model are you on?')).toBe(201)
+      await expect(said).toHaveText(`${name} will read the message between steps`, { timeout: 15_000 })
+    },
+    600,
+  )
+  expect(heights, `the line changed height: ${heights.join(' → ')}`).toEqual([20])
+  await expect(slot.locator('[data-room-run]')).toHaveAttribute('data-run-line', 'handed')
+  expect(await composer.boundingBox()).toEqual(before)
+  /* Its runner hears it and gives it to the CLI; the line says the same. */
+  const handed = (await asRunner(page, token, '/runner/hello', { ...HELLO, running: [run], listening: [run] })).body.messages as {
+    id: string
+  }[]
+  expect(handed).toHaveLength(1)
+  await asRunner(page, token, '/runner/hello', { ...HELLO, running: [run], listening: [run], took: [handed[0]!.id] })
+
+  /* Its answer in the room: back to working. */
+  const answered = await page.evaluate(
+    async ([t, r]) =>
+      (
+        await fetch(`/api/conversations/${r}/messages`, {
+          method: 'POST',
+          headers: { authorization: `Bearer ${t}`, 'x-api-version': '1', 'content-type': 'application/json' },
+          body: JSON.stringify({ body: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Opus.' }] }] } }),
+        })
+      ).status,
+    [token, room] as const,
+  )
+  expect(answered).toBe(201)
+  await asRunner(page, token, `/runner/runs/${run}/steps`, { steps: [{ seq: 1, kind: 'tool', title: 'Bash — Run the check again' }] })
+  await expect(said).toHaveText(`${name} is working…`, { timeout: 15_000 })
+
+  /* A CLI that takes none: the next message waits, and the line says when it will be read. */
+  await asRunner(page, token, '/runner/hello', { ...HELLO, running: [run], listening: [] })
+  expect(await sayIn(page, room, 'And the tests?')).toBe(201)
+  await expect(said).toHaveText(`${name} will read the message when it’s done`, { timeout: 15_000 })
+  await expect(slot.locator('[data-room-run]')).toHaveAttribute('data-run-line', 'behind')
+  expect((await slot.boundingBox())?.height).toBe(20)
+
+  /* Done: the one behind it starts, and the line is the ordinary one. */
+  expect((await asRunner(page, token, `/runner/runs/${run}/finish`, { outcome: 'done' })).status).toBe(200)
+  await expect(said).toHaveText(`${name} will start soon`, { timeout: 15_000 })
+})

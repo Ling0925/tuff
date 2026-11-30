@@ -18,6 +18,9 @@ export const TIMINGS = {
   helloBusy: 5000,
   flush: 1000,
   killAfter: 5000,
+  /* After a turn of Claude Code's ends, how long its input stays open for
+     a message handed to it before the process is let end. */
+  inputIdle: 3000,
   backoffBase: 1000,
   backoffMax: 60000,
   claimTimeout: 40000,
@@ -239,7 +242,23 @@ export function createRunner(settings, deps = {}) {
             Object.entries(v).map(([k, x]) => [k, Object.fromEntries(Object.entries(x).filter(([c]) => OLDER_CLIS.includes(c)))]),
           )
         : v
-    const body = () => ({ machine, version, clis: known(forHello(found, offers)), running: [...runs.keys()], ...(knownLists(has) ?? {}) })
+    /* Which runs take a message now, and the messages their CLIs took
+       since the last hello Tuff answered — "A message while it works". A
+       server from before them is said hello to without (`older`). */
+    const took = [...runs.values()].flatMap((r) => r.took?.() ?? []).slice(0, 50)
+    const body = () => ({
+      machine,
+      version,
+      clis: known(forHello(found, offers)),
+      running: [...runs.keys()],
+      ...(older
+        ? {}
+        : {
+            listening: [...runs.values()].filter((r) => r.listening).map((r) => r.id),
+            took,
+          }),
+      ...(knownLists(has) ?? {}),
+    })
     let asking = call('/api/runner/hello', body())
     helloing.add(asking)
     asking.catch(() => {}).finally(() => helloing.delete(asking))
@@ -259,12 +278,20 @@ export function createRunner(settings, deps = {}) {
         onAir = true
         log(usable() ? 'On air. Waiting for work.' : 'On air, but not taking work until Claude Code, Codex, Grok Build or Cursor is ready.')
       }
+      if (!older) for (const r of runs.values()) r.told?.(took)
       for (const id of Array.isArray(res.body?.stop) ? res.body.stop : []) {
         const r = runs.get(id)
         if (r) {
           log('Asked to stop a run')
           r.stop('stopped')
         }
+      }
+      /* Messages handed to a run that takes them: each written to its CLI
+         once (`give`), as data; one for a run not here, or one it can no
+         longer take, is left — Tuff queues it when the run finishes. */
+      for (const m of Array.isArray(res.body?.messages) ? res.body.messages.slice(0, 20) : []) {
+        if (!m || typeof m !== 'object' || !isUuid(m.run_id)) continue
+        runs.get(m.run_id)?.give?.(m)
       }
     } catch (e) {
       if (e instanceof AuthError) return fatal(e)

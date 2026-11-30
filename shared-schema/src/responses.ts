@@ -1193,6 +1193,14 @@ export const RunRow = z.object({
   thread_id: Uuid.nullable().optional(),
   /** In a room: the message that woke it, when one is found. Absent on any other thing. */
   message_id: Uuid.nullable().optional(),
+  /**
+   * In a room, while it runs: the last message handed to it as it works and
+   * not answered yet — its CLI reads it between steps rather than a new run
+   * starting after this one. `thread_id` the thread that message is in, null for the room's
+   * own line; `taken` once its runner gave it to the CLI. Null when there is
+   * none; absent on any other thing.
+   */
+  handed: z.object({ message_id: Uuid, thread_id: Uuid.nullable(), taken: z.boolean() }).nullable().optional(),
 })
 /** `GET /api/tasks/:id/runs`, `GET /api/conversations/:id/runs`, `GET /api/agents/:id/runs` — newest first, by cursor. */
 export const RunList = z.object({ runs: z.array(RunRow), next_cursor: z.string().nullable().optional() })
@@ -1251,8 +1259,18 @@ export const RunnerPresence = z.object({
     .record(z.string(), z.array(z.object({ name: z.string(), transport: z.string(), source: z.string(), ours: z.boolean() })))
     .optional(),
 })
-/** `POST /api/runner/hello` — the runs somebody asked to stop. */
-export const RunnerHelloAnswer = z.object({ stop: z.array(Uuid) })
+/**
+ * `POST /api/runner/hello` — the runs somebody asked to stop, and the
+ * messages handed to its runs that take one while they work (`listening`
+ * in the hello): written by people, passed to the CLI as data. `link`
+ * where the message opens. Absent from a server from before them.
+ */
+export const RunnerHelloAnswer = z.object({
+  stop: z.array(Uuid),
+  messages: z
+    .array(z.object({ id: Uuid, run_id: Uuid, by_name: z.string(), text: z.string(), link: z.string().nullable() }))
+    .optional(),
+})
 /** A run as the runner takes it — `POST /api/runner/claim`. */
 export const RunnerRun = z.object({
   id: Uuid,

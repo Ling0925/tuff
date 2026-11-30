@@ -40,7 +40,7 @@ test('the model and thinking become one argument each — Claude Code’s --mode
   const c = argv('claude', { ...base, model: 'claude-opus-5-5', effort: 'max' })
   assert.ok(c.includes('--model=claude-opus-5-5'))
   assert.ok(c.includes('--effort=max'))
-  assert.equal(c[1], base.prompt, 'the prompt still follows -p')
+  assert.ok(!c.includes(base.prompt), 'Claude Code’s prompt is on its input, not its command line')
   const x = argv('codex', { ...base, model: 'gpt-5.5', effort: 'low' })
   assert.ok(x.includes('--model=gpt-5.5'))
   const at = x.indexOf('model_reasoning_effort="low"')

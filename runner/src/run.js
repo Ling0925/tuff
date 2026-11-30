@@ -5,6 +5,7 @@
  * after five seconds.
  */
 import { execFileSync, spawn } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -22,7 +23,21 @@ import {
   NEEDS_TRUSTED_SAID,
   needsTrusted,
 } from './acp.js'
-import { agentOf, argv, flat, label, MCP_NAME, mcpUrl, prompt, RUNS_CLIS, sessionId, TOKEN_ENV } from './fields.js'
+import {
+  agentOf,
+  argv,
+  flat,
+  followUp,
+  isUuid,
+  label,
+  MCP_NAME,
+  mcpUrl,
+  prompt,
+  RUNS_CLIS,
+  sessionId,
+  TOKEN_ENV,
+  userLine,
+} from './fields.js'
 import { agyIsolation, agySettings, isolation } from './mcp.js'
 import { checkDirs } from './settings.js'
 import { reader, TOO_OLD } from './stream.js'
@@ -297,6 +312,20 @@ export function chooseCli(run, settings, found = {}) {
 }
 
 /**
+ * The CLIs that take a message while they work: started with streaming
+ * input, so the runner writes a new user message to the running process
+ * and the agent reads it between steps.
+ * Claude Code alone, for now: `codex exec` reads
+ * its standard input only as the prompt, at the start (its `--help`); ACP
+ * has no second `session/prompt` while a turn runs, and Grok Build's
+ * guide documents its queue and steering for its own terminal only;
+ * Antigravity's `--input-format stream-json` runs a turn for each message
+ * after the one going, and it is behind `experimental_agy` and was not
+ * tried. Each of those keeps the queue.
+ */
+export const TAKES_MESSAGES = ['claude']
+
+/**
  * Start a run. `cli` is what discovery took (`{ path, version }`), or null
  * with `missing` saying why it cannot start; `agent` is the claim's
  * checked runtime settings; `call` is the API client. Answers `{ id, stop,
@@ -331,7 +360,80 @@ export function startRun({
      runner goes (`runner-entry.js`) — read at each step, so turning them
      off holds back what follows. Nothing of the claim's is read for it.
      The agent's own token is masked wherever a step would carry it. */
-  const read = reader(settings.cli, { sendOutput: () => base.send_output === true, secrets: [settings.token] })
+  /* Streaming input: the prompt and every message handed to the run are
+     written to its standard input (`TAKES_MESSAGES`). */
+  const input = TAKES_MESSAGES.includes(settings.cli) && !acp && Boolean(cli) && !missing
+  /* The messages written and not echoed yet, the prompt first; whether the
+     CLI echoes them at all, which its echo of the prompt says; and the
+     messages it took, to tell Tuff in the next hello or the finish. */
+  const awaiting = []
+  let echoes = false
+  const written = new Set()
+  const tookIds = new Set()
+  let listening = false
+  let idleTimer = null
+  let idleRounds = 0
+  /* An echo is the runner's message by its id, or else by its words as
+     `flat` writes them — whitespace and quotes are not what tells two
+     messages apart, and an echo may keep neither the id nor every space. */
+  const same = (a, b) => typeof a === 'string' && typeof b === 'string' && flat(a, 100000) === flat(b, 100000)
+  const onUser = ({ uuid, text }) => {
+    let i = uuid ? awaiting.findIndex((a) => a.uuid === uuid) : -1
+    if (i < 0) i = awaiting.findIndex((a) => same(a.text, text))
+    if (i < 0) return
+    const [a] = awaiting.splice(i, 1)
+    echoes = true
+    if (a.id) {
+      tookIds.add(a.id)
+      /* A message of Tuff's taken in after a turn ended: the turn for it is starting. */
+      clearTimeout(idleTimer)
+      idleTimer = null
+    }
+  }
+  /* A turn ended. Claude Code reads the next message on its input as a
+     turn of its own, so the input stays open a moment for one: closed when
+     that moment passes with no turn started — whatever else the CLI prints
+     meanwhile, a status line or a blank one, which neither starts a turn
+     nor holds the input open. A message written, or a turn under way,
+     stops the clock; the next result starts it again. */
+  let sinceResult = 0
+  const onResult = () => {
+    if (!input || !listening) return
+    sinceResult = 0
+    clearTimeout(idleTimer)
+    idleRounds = 0
+    idleTimer = setTimeout(quiet, timings.inputIdle ?? 3000)
+  }
+  /* Only a turn for something the runner wrote holds the input open: one
+     it did not ask for — work the CLI picks up by itself after a turn —
+     goes on as it would after the input closes, which it does on time. */
+  function turnStarts() {
+    if (!idleTimer || (sinceResult === 0 && !awaiting.some((a) => a.id))) return
+    clearTimeout(idleTimer)
+    idleTimer = null
+  }
+  function quiet() {
+    idleTimer = null
+    if (!listening || exited) return
+    /* A message written and not taken in yet: a little longer, a few times
+       — at most four of these moments after a turn, then the input closes
+       whatever is pending. */
+    if (echoes && awaiting.some((a) => a.id) && idleRounds++ < 3) {
+      idleTimer = setTimeout(quiet, timings.inputIdle ?? 3000)
+      return
+    }
+    listening = false
+    try {
+      child?.stdin?.end()
+    } catch {}
+  }
+  const read = reader(settings.cli, {
+    sendOutput: () => base.send_output === true,
+    secrets: [settings.token],
+    onUser,
+    onResult,
+    onTurn: () => turnStarts(),
+  })
   const started = Date.now()
   let stopped = false
   let closed = false
@@ -481,12 +583,68 @@ export function startRun({
       child = spawn(cli.path, args, {
         cwd: settings.dir,
         env: childEnv(env, settings.cli, settings.token, { preset: settings.preset, more: acpMore }),
-        stdio: [acp ? 'pipe' : 'ignore', 'pipe', 'pipe'],
+        stdio: [acp || input ? 'pipe' : 'ignore', 'pipe', 'pipe'],
         detached: process.platform !== 'win32',
         shell: false,
       })
   } catch (e) {
     spawnError = e
+  }
+
+  /* The prompt, the first message on its input; from here it takes more. */
+  function write(text, id = null) {
+    const uuid = randomUUID()
+    awaiting.push({ uuid, text, id })
+    child.stdin.write(userLine(text, uuid))
+  }
+  if (input && child && !spawnError) {
+    child.stdin.on('error', () => {})
+    try {
+      write(prompt(run, settings.server))
+      listening = true
+    } catch (e) {
+      spawnError = e
+    }
+  }
+
+  /**
+   * A message somebody wrote to the agent in the room, handed to this run
+   * by Tuff: written to the CLI's input as the next user message, once.
+   * Answers whether it was. Only while the input is open; a message that
+   * comes after goes back to Tuff's queue when the run finishes.
+   */
+  function give(m) {
+    if (!listening || exited || stopped || closed || !m || !isUuid(m.id) || written.has(m.id)) return false
+    written.add(m.id)
+    try {
+      write(followUp(m, settings.server), m.id)
+    } catch {
+      return false
+    }
+    sinceResult++
+    /* Written while the input waits after a turn: hold it open for the turn this starts. */
+    if (idleTimer) {
+      clearTimeout(idleTimer)
+      idleRounds = 0
+      idleTimer = setTimeout(quiet, timings.inputIdle ?? 3000)
+    }
+    log(`  ${name}: a message from ${flat(m.by_name, 40) ?? 'somebody'}, handed to it while it works`)
+    return true
+  }
+
+  /*
+   * What it took, for Tuff: echoed; or written, when the CLI echoes
+   * nothing, or when the run ended well (`all`). A message written and
+   * never matched to an echo in a run that went on to finish was most
+   * likely read — the echo kept neither its id nor its words — and sending
+   * it back would have it answered twice; the miss this risks (one the CLI
+   * dropped at the end) is the rarer, and quieter, fault. A run that failed
+   * or was stopped sends back what it never echoed.
+   */
+  function taken(all = false) {
+    const ids = new Set(tookIds)
+    if (!echoes || all) for (const a of awaiting) if (a.id) ids.add(a.id)
+    return [...ids]
   }
 
   const signal = (sig) => {
@@ -506,6 +664,7 @@ export function startRun({
 
   function stop(why = 'stopped') {
     if (exited || stopped || closed) return
+    listening = false
     if (why === 'closed') closed = true
     else stopped = true
     if (drive) {
@@ -617,6 +776,8 @@ export function startRun({
       })
     }
     exited = true
+    listening = false
+    clearTimeout(idleTimer)
     clearTimeout(endTimer)
     if (drive) {
       drive.close()
@@ -687,7 +848,9 @@ export function startRun({
 
     for (let tries = 0; tries < 4; tries++) {
       try {
-        const res = await call(`/api/runner/runs/${id}/finish`, body)
+        /* What the CLI took and no hello has said yet: what it never had goes back to Tuff's queue. */
+        const ids = taken(outcome === 'done')
+        const res = await call(`/api/runner/runs/${id}/finish`, ids.length ? { ...body, took: ids.slice(0, 50) } : body)
         if (res.status < 500) break
       } catch (e) {
         if (e?.name === 'AuthError') {
@@ -715,8 +878,22 @@ export function startRun({
     stop,
     kill,
     done,
+    give,
+    took: taken,
+    /** Tuff heard these: they are not said again. */
+    told(ids) {
+      for (const i of ids) {
+        tookIds.delete(i)
+        const a = awaiting.find((x) => x.id === i)
+        if (a && !echoes) a.id = null
+      }
+    },
     get running() {
       return !exited
+    },
+    /** Whether a message handed to it now would reach the CLI. */
+    get listening() {
+      return listening
     },
   }
 }

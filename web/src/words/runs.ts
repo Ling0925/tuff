@@ -78,6 +78,16 @@ export const RUNS = say({
   onTask: [(handle: string) => `on ${handle}`, (handle: string) => `sur ${handle}`],
   /* Under a room's line, while it works on a message there — `ui/chat/roomRuns.tsx`. */
   roomQueued: [(name: string) => `${name} will start soon`, (name: string) => `${name} va bientôt commencer`],
+  /* A message handed to the run under way: its CLI reads it between steps. */
+  roomHanded: [
+    (name: string) => `${name} will read the message between steps`,
+    (name: string) => `${name} lira le message entre deux étapes`,
+  ],
+  /* A message waiting behind the run under way, for a CLI that takes none while it works. */
+  roomBehind: [
+    (name: string) => `${name} will read the message when it’s done`,
+    (name: string) => `${name} lira le message une fois qu’il aura terminé`,
+  ],
   roomWorking: [
     (name: string, time: string | null) => (time ? `${name} is working… · ${time}` : `${name} is working…`),
     (name: string, time: string | null) => (time ? `${name} travaille… · ${time}` : `${name} travaille…`),

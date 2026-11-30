@@ -4312,6 +4312,7 @@ data class RunRow (
     @SerialName("finished_at")
     val finishedAt: String? = null,
 
+    val handed: Handed? = null,
     val handle: String? = null,
     val id: String,
     val machine: String? = null,
@@ -4355,6 +4356,17 @@ data class RunRow (
 
     val title: String? = null,
     val tokens: Tokens? = null
+)
+
+@Serializable
+data class Handed (
+    @SerialName("message_id")
+    val messageID: String,
+
+    val taken: Boolean,
+
+    @SerialName("thread_id")
+    val threadID: String? = null
 )
 
 @Serializable
@@ -4464,7 +4476,22 @@ data class Agent (
 
 @Serializable
 data class RunnerHelloAnswer (
+    val messages: List<MessageElement>? = null,
     val stop: List<String>
+)
+
+@Serializable
+data class MessageElement (
+    @SerialName("by_name")
+    val byName: String,
+
+    val id: String,
+    val link: String? = null,
+
+    @SerialName("run_id")
+    val runID: String,
+
+    val text: String
 )
 
 @Serializable

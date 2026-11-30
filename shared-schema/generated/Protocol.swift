@@ -5995,7 +5995,9 @@ public enum API {
         public let canStop: Bool?
         public let cli, cliVersion: String?
         public let costUsd: Double?
-        public let errorCode, finishedAt, handle: String?
+        public let errorCode, finishedAt: String?
+        public let handed: Handed?
+        public let handle: String?
         public let id: String
         public let machine: String?
         public let messageID: String?
@@ -6026,7 +6028,7 @@ public enum API {
             case costUsd = "cost_usd"
             case errorCode = "error_code"
             case finishedAt = "finished_at"
-            case handle, id, machine
+            case handed, handle, id, machine
             case messageID = "message_id"
             case model
             case objectID = "object_id"
@@ -6043,7 +6045,7 @@ public enum API {
             case title, tokens
         }
 
-        public init(agentAvatarURL: String?, agentID: String, agentName: String, byName: String?, canStop: Bool?, cli: String?, cliVersion: String?, costUsd: Double?, errorCode: String?, finishedAt: String?, handle: String?, id: String, machine: String?, messageID: String?, model: String?, objectID: String, objectType: ObjectType, projectID: String?, queuedAt: String, reason: RunRowReason, startedAt: String?, state: RunRowState, step: RunStep?, stepsCount: Count?, stopAsked: Bool?, stoppedByName: String?, threadID: String?, title: String?, tokens: Tokens?) {
+        public init(agentAvatarURL: String?, agentID: String, agentName: String, byName: String?, canStop: Bool?, cli: String?, cliVersion: String?, costUsd: Double?, errorCode: String?, finishedAt: String?, handed: Handed?, handle: String?, id: String, machine: String?, messageID: String?, model: String?, objectID: String, objectType: ObjectType, projectID: String?, queuedAt: String, reason: RunRowReason, startedAt: String?, state: RunRowState, step: RunStep?, stepsCount: Count?, stopAsked: Bool?, stoppedByName: String?, threadID: String?, title: String?, tokens: Tokens?) {
             self.agentAvatarURL = agentAvatarURL
             self.agentID = agentID
             self.agentName = agentName
@@ -6054,6 +6056,7 @@ public enum API {
             self.costUsd = costUsd
             self.errorCode = errorCode
             self.finishedAt = finishedAt
+            self.handed = handed
             self.handle = handle
             self.id = id
             self.machine = machine
@@ -6073,6 +6076,25 @@ public enum API {
             self.threadID = threadID
             self.title = title
             self.tokens = tokens
+        }
+    }
+
+    // MARK: - Handed
+    public struct Handed: Codable, Sendable {
+        public let messageID: String
+        public let taken: Bool
+        public let threadID: String?
+
+        public enum CodingKeys: String, CodingKey {
+            case messageID = "message_id"
+            case taken
+            case threadID = "thread_id"
+        }
+
+        public init(messageID: String, taken: Bool, threadID: String?) {
+            self.messageID = messageID
+            self.taken = taken
+            self.threadID = threadID
         }
     }
 
@@ -6230,10 +6252,36 @@ public enum API {
 
     // MARK: - RunnerHelloAnswer
     public struct RunnerHelloAnswer: Codable, Sendable {
+        public let messages: [MessageElement]?
         public let stop: [String]
 
-        public init(stop: [String]) {
+        public init(messages: [MessageElement]?, stop: [String]) {
+            self.messages = messages
             self.stop = stop
+        }
+    }
+
+    // MARK: - MessageElement
+    public struct MessageElement: Codable, Sendable {
+        public let byName: String
+        public let id: String
+        public let link: String?
+        public let runID: String
+        public let text: String
+
+        public enum CodingKeys: String, CodingKey {
+            case byName = "by_name"
+            case id, link
+            case runID = "run_id"
+            case text
+        }
+
+        public init(byName: String, id: String, link: String?, runID: String, text: String) {
+            self.byName = byName
+            self.id = id
+            self.link = link
+            self.runID = runID
+            self.text = text
         }
     }
 

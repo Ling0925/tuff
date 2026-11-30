@@ -23,15 +23,35 @@ export const FAST = {
   probeEvery: 60000,
   acpStart: 3000,
   acpGrace: 50,
+  inputIdle: 60,
 }
 
 /**
  * A stub CLI: answers `--version`, writes what it was started with to
  * `record`, prints `lines` and exits with `exit` — or, with `sleep`, waits
  * until it is killed.
+ *
+ * Started with `--input-format stream-json` (Claude Code's streaming
+ * input), it reads its input as Claude Code does: each line a user
+ * message, recorded as `{ stdin }`, echoed back with `--replay-user-messages`
+ * (unless `echo` is false), and — when `after[n]` is given — answered with
+ * those lines once the n-th message is read. It ends when its input closes,
+ * or as above when nothing it prints is a result (a CLI that fails exits
+ * by itself).
  */
 export function stub(dir, name, cfg = {}) {
-  const c = { version: '2.1.332 (Claude Code)', lines: [], exit: 0, sleep: false, ignoreTerm: false, stderr: '', record: null, ...cfg }
+  const c = {
+    version: '2.1.332 (Claude Code)',
+    lines: [],
+    exit: 0,
+    sleep: false,
+    ignoreTerm: false,
+    stderr: '',
+    record: null,
+    after: {},
+    echo: true,
+    ...cfg,
+  }
   const p = join(dir, name)
   writeFileSync(
     p,
@@ -53,10 +73,45 @@ const settingsFile = after('--settings=')
 const agy = room ? { workspace: room, mode: fs.statSync(room + '/.agents/mcp_config.json').mode & 0o777, dirMode: fs.statSync(require('path').dirname(room)).mode & 0o777, config: JSON.parse(fs.readFileSync(room + '/.agents/mcp_config.json', 'utf8')), settings: settingsFile ? JSON.parse(fs.readFileSync(settingsFile, 'utf8')) : null, settingsMode: settingsFile ? fs.statSync(settingsFile).mode & 0o777 : null } : null
 if (cfg.record) fs.appendFileSync(cfg.record, JSON.stringify({ argv: process.argv.slice(2), cwd: process.cwd(), token: process.env.TUFF_TOKEN ?? null, agentToken: process.env.TUFF_AGENT_TOKEN ?? null, claudeAi: process.env.ENABLE_CLAUDEAI_MCP_SERVERS ?? null, mcp, agy, pid: process.pid }) + '\\n')
 if (cfg.ignoreTerm) process.on('SIGTERM', () => {})
-for (const l of cfg.lines) process.stdout.write((typeof l === 'string' ? l : JSON.stringify(l)) + '\\n')
+const say = (l) => process.stdout.write((typeof l === 'string' ? l : JSON.stringify(l)) + '\\n')
+const streaming = process.argv.includes('--input-format') && process.argv[process.argv.indexOf('--input-format') + 1] === 'stream-json'
+const answers = [...cfg.lines, ...Object.values(cfg.after).flat()].some((l) => l && l.type === 'result')
+if (streaming) {
+  let n = 0
+  let buf = ''
+  process.stdin.setEncoding('utf8')
+  process.stdin.on('data', (d) => {
+    buf += d
+    let i
+    while ((i = buf.indexOf('\\n')) >= 0) {
+      const line = buf.slice(0, i)
+      buf = buf.slice(i + 1)
+      if (!line.trim()) continue
+      n++
+      const o = JSON.parse(line)
+      if (cfg.record) fs.appendFileSync(cfg.record, JSON.stringify({ stdin: o, n }) + '\\n')
+      /* \`echoAs[n]\`: 'none' echoes nothing; 'loose' drops the id and spaces the words otherwise; 'garbled' says something else. */
+      const how = (cfg.echoAs ?? {})[n]
+      if (cfg.echo && how !== 'none' && process.argv.includes('--replay-user-messages')) {
+        if (how === 'loose') say({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: '  ' + o.message.content.replace(/\\n/g, '\\n\\n') + ' ' }] }, isReplay: true })
+        else if (how === 'garbled') say({ type: 'user', message: { role: 'user', content: '[a message]' }, isReplay: true })
+        else say({ type: 'user', message: o.message, uuid: o.uuid, isReplay: true })
+      }
+      if (n === 1 && answers) for (const l of cfg.lines) say(l)
+      for (const l of cfg.after[n] ?? []) say(l)
+    }
+  })
+  /* One that answers reads until its input closes; one that does not says what it says and ends, as a CLI that fails does. */
+  if (!answers) for (const l of cfg.lines) say(l)
+  if (answers && !cfg.sleep) process.stdin.on('end', () => { process.exitCode = cfg.exit })
+  else if (cfg.sleep) setInterval(() => {}, 1000)
+  else { process.stdin.unref(); process.exitCode = cfg.exit }
+} else {
+  for (const l of cfg.lines) say(l)
+}
 if (cfg.stderr) process.stderr.write(cfg.stderr)
-if (cfg.sleep) setInterval(() => {}, 1000)
-else process.exitCode = cfg.exit
+if (!streaming && cfg.sleep) setInterval(() => {}, 1000)
+else if (!streaming) process.exitCode = cfg.exit
 `,
   )
   chmodSync(p, 0o755)

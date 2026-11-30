@@ -216,7 +216,7 @@ function patchText(r) {
  * `stderr` its standard error; `outcome` says what the run came to, read
  * from what was seen.
  */
-export function reader(cli, { sendOutput = false, secrets = [], now } = {}) {
+export function reader(cli, { sendOutput = false, secrets = [], now, onUser = () => {}, onResult = () => {}, onTurn = () => {} } = {}) {
   const steps = new Steps({ now, secrets })
   const seen = { session: null, model: null, tokens: null, cost: undefined, result: false, isError: false, errorCode: null, failed: false }
   /* Full steps, asked again at each step: the Mac app's switch can be
@@ -279,7 +279,13 @@ export function reader(cli, { sendOutput = false, secrets = [], now } = {}) {
       if (typeof o.model === 'string') seen.model = o.model
       return
     }
+    /* A sub-agent's own messages carry the tool call they belong to
+       (`parent_tool_use_id`): they are inside a turn, never the start of one,
+       and never a message of the runner's. */
+    const main = o.parent_tool_use_id === undefined || o.parent_tool_use_id === null
     if (o.type === 'assistant' && o.message) {
+      /* The model saying something: a turn is under way. */
+      if (main) onTurn()
       if (!seen.model && typeof o.message.model === 'string') seen.model = o.message.model
       seen.session = sessionId(o.session_id) ?? seen.session
       for (const b of Array.isArray(o.message.content) ? o.message.content : []) {
@@ -304,6 +310,20 @@ export function reader(cli, { sendOutput = false, secrets = [], now } = {}) {
       /* Every waiting step goes on its result, whatever the switch says
          now; an edit's result is its diff, when Claude Code says it. */
       const results = (Array.isArray(o.message.content) ? o.message.content : []).filter((b) => b?.type === 'tool_result')
+      /* A message of the runner's own, echoed (`--replay-user-messages`):
+         Claude Code took it in. Never a step — its words are people's. */
+      if (!results.length) {
+        if (!main) return
+        const c = o.message.content
+        const said =
+          typeof c === 'string'
+            ? c
+            : Array.isArray(c) && c.length && c.every((b) => b?.type === 'text' && typeof b.text === 'string')
+              ? c.map((b) => b.text).join('\n')
+              : null
+        onUser({ uuid: typeof o.uuid === 'string' ? o.uuid : null, text: said })
+        return
+      }
       const diff = results.length === 1 ? patchText(o.tool_use_result) : undefined
       for (const b of results) output(b.tool_use_id, diff ?? resultText(b.content))
       return
@@ -314,19 +334,28 @@ export function reader(cli, { sendOutput = false, secrets = [], now } = {}) {
       if (seen.isError) tooOld(o.result, o.error, o.errors)
       settle(!seen.isError)
       seen.session = sessionId(o.session_id) ?? seen.session
-      seen.cost = num(o.total_cost_usd)
+      /* One result a turn, and a message read after the last turn ended is
+         a turn of its own. Each turn's `usage` is that turn's, so they add
+         up; `total_cost_usd` is the process's so far (Claude Code's docs,
+         "Cost tracking", streaming input), so the latest stands. */
+      seen.cost = num(o.total_cost_usd) ?? seen.cost
       const u = o.usage ?? {}
+      const t = seen.tokens ?? { input: 0, output: 0 }
+      const add = (k, v) => (num(v) !== undefined ? { [k]: (t[k] ?? 0) + v } : {})
       seen.tokens = {
-        input: num(u.input_tokens) ?? 0,
-        output: num(u.output_tokens) ?? 0,
-        ...(num(u.cache_read_input_tokens) !== undefined ? { cache_read: u.cache_read_input_tokens } : {}),
-        ...(num(u.cache_creation_input_tokens) !== undefined ? { cache_write: u.cache_creation_input_tokens } : {}),
+        input: t.input + (num(u.input_tokens) ?? 0),
+        output: t.output + (num(u.output_tokens) ?? 0),
+        ...(t.cache_read !== undefined ? { cache_read: t.cache_read } : {}),
+        ...(t.cache_write !== undefined ? { cache_write: t.cache_write } : {}),
+        ...add('cache_read', u.cache_read_input_tokens),
+        ...add('cache_write', u.cache_creation_input_tokens),
       }
       if (o.modelUsage && typeof o.modelUsage === 'object') {
         const names = Object.keys(o.modelUsage)
         if (names.length && !seen.model) seen.model = names[0]
       }
       if (seen.isError) steps.add('error', firstLine(typeof o.result === 'string' ? o.result : '') ?? o.subtype ?? 'error')
+      onResult()
       return
     }
     if (o.type === 'error') {
