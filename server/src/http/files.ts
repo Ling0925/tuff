@@ -28,7 +28,9 @@ import {
   subscribe,
 } from './objects.js'
 import { todayFor } from '../day.js'
-import { anchorReady, anchorThread, mergeBody, Refused, storePatched, topicOf, type Anchor } from '../coedit.js'
+import { EDITS_MOST, WORDS_MOST } from '../mcp/edits.js'
+import { EditIdReused, editHash } from '../editIds.js'
+import { anchorReady, anchorThread, editBody, mergeBody, NotEdited, Refused, storePatched, topicOf, type Anchor } from '../coedit.js'
 import { carryRich, threadsIn } from '../yjson.js'
 import { publish } from '../realtime.js'
 import { seenOf } from './seen.js'
@@ -848,6 +850,15 @@ files.patch('/files/:id', async (c) => {
     .extend({
       base_rev: z.int().nonnegative().optional(),
       from: z.enum(['markdown']).optional(),
+      /* Some words changed in place, on the live body. */
+      edits: z
+        .array(z.object({ old: z.string().min(1).max(WORDS_MOST), new: z.string().max(WORDS_MOST), all: z.boolean().optional() }).strict())
+        .min(1)
+        .max(EDITS_MOST)
+        .optional(),
+      /* The caller's name for these edits: sent again within ten minutes,
+         they are answered as the first time and not made twice. */
+      edit_id: z.string().min(1).max(100).optional(),
       /* What a document wears — `docs/specs/docs.md`, "A document's mark".
          Null puts it back to a document's own look. */
       mark_icon: MarkIcon.nullish(),
@@ -855,6 +866,8 @@ files.patch('/files/:id', async (c) => {
     })
     .safeParse(sent)
   if (!body.success) return c.json({ error: { code: 'invalid' } }, 400)
+  if (body.data.edits && body.data.body !== undefined)
+    return c.json({ error: { code: 'invalid', message: 'Send a body or edits, not both.' } }, 400)
   /* Sent as null is a change; not sent is none — the two are told apart. */
   const setsIcon = typeof sent === 'object' && sent !== null && 'mark_icon' in sent
   const setsTint = typeof sent === 'object' && sent !== null && 'mark_tint' in sent
@@ -862,6 +875,7 @@ files.patch('/files/:id', async (c) => {
     (setsIcon || setsTint) &&
     body.data.name === undefined &&
     body.data.body === undefined &&
+    body.data.edits === undefined &&
     body.data.url === undefined &&
     body.data.folder_id === undefined
 
@@ -870,6 +884,7 @@ files.patch('/files/:id', async (c) => {
     body.data.folder_id !== undefined &&
     body.data.name === undefined &&
     body.data.body === undefined &&
+    body.data.edits === undefined &&
     body.data.url === undefined &&
     !setsIcon &&
     !setsTint
@@ -895,6 +910,8 @@ files.patch('/files/:id', async (c) => {
     /* A folder is a name: no words, no address. */
     const dir = row.body === null && row.url === null && !row.upload
     if (dir && body.data.body) return 'folder_body' as const
+    /* Words are edited only in a written document. */
+    if (body.data.edits && (row.body === null || row.url !== null || row.upload)) return 'not_words' as const
     /* Moved into a folder of this project that the asker can see; the
        database asks whether that makes a loop or a fifth level. */
     const to = body.data.folder_id === undefined ? undefined : (body.data.folder_id ?? null)
@@ -928,7 +945,15 @@ files.patch('/files/:id', async (c) => {
     /* With no state, what Markdown cannot say — a thread's mark, a task
        named in a line — is carried onto the caller's blocks from the body
        it replaces, where their words still hold it (`carryRich`). */
-    const written = body.data.body ? (merged?.body ?? carryRich(row.body, body.data.body)) : null
+    /* Some words changed in place, on the live body, merged against that
+       same body — `editBody`. */
+    const edited = body.data.edits
+      ? await editBody(tx, ctx, id, body.data.edits, { baseRev: body.data.base_rev, editId: body.data.edit_id })
+      : null
+    /* Edits sent again were made the first time: nothing else in the
+       request is done either — no rename, no move — and no second line. */
+    if (edited?.again) return { version: row.version, rev: edited.again.rev, replaced: edited.replaced, conflicts: 0 } as const
+    const written = body.data.body ? (merged?.body ?? carryRich(row.body, body.data.body)) : (edited?.body ?? null)
     /* Stored as an API write: its revision moves, and the body is kept under it. */
     const rev = written ? await storePatched(tx, id, written) : null
 
@@ -943,7 +968,7 @@ files.patch('/files/:id', async (c) => {
         folder_id = ${body.data.folder_id === undefined ? tx`folder_id` : (body.data.folder_id ?? null)},
         mark_icon = ${setsIcon ? (body.data.mark_icon ?? null) : tx`mark_icon`},
         mark_tint = ${setsTint ? (body.data.mark_tint ?? null) : tx`mark_tint`},
-        version = version + case when ${body.data.body ? 1 : 0} = 1 then 1 else 0 end
+        version = version + case when ${written ? 1 : 0} = 1 then 1 else 0 end
       where id = ${id}
       returning version`
     /* The pages in the document show the version it moved to. */
@@ -963,18 +988,27 @@ files.patch('/files/:id', async (c) => {
     const remarked =
       (setsIcon && (body.data.mark_icon ?? null) !== row.mark_icon) || (setsTint && (body.data.mark_tint ?? null) !== row.mark_tint)
     /* A move to where it already was is no change and writes no line. */
+    /* Edits sent again were done the first time: no second line. Their
+       line names them, which is how a retry is known (`editBody`). */
     if ((!onlyMark || remarked) && (!onlyMove || moved))
       await record(tx, ctx, 'file.update', {
         projectId: row.project_id,
         objectType: 'file',
         objectId: id,
-        ...(url !== null && url !== row.url
-          ? { meta: { relinked: true } }
-          : remarked
-            ? { meta: { remarked: true } }
-            : moved
-              ? { meta: { moved: true, folder_id: to } }
-              : {}),
+        ...(edited
+          ? {
+              meta: {
+                replaced: edited.replaced,
+                ...(body.data.edit_id && body.data.edits ? { edit_id: body.data.edit_id, edit_hash: editHash(body.data.edits) } : {}),
+              },
+            }
+          : url !== null && url !== row.url
+            ? { meta: { relinked: true } }
+            : remarked
+              ? { meta: { remarked: true } }
+              : moved
+                ? { meta: { moved: true, folder_id: to } }
+                : {}),
       })
     // The new version is returned, not just an acknowledgement: it is the
     // receipt the editor shows, and without it "saved" is a word the
@@ -985,9 +1019,10 @@ files.patch('/files/:id', async (c) => {
       version: saved?.version ?? null,
       ...(rev !== null ? { rev } : {}),
       ...(merged ? { conflicts: merged.conflicts } : {}),
+      ...(edited ? { replaced: edited.replaced, conflicts: edited.conflicts } : {}),
     } as const
   }).catch((e: unknown) => {
-    if (e instanceof Refused) return e
+    if (e instanceof Refused || e instanceof NotEdited || e instanceof EditIdReused) return e
     const refused = folderRefusal(e)
     if (refused) return refused
     throw e
@@ -995,6 +1030,20 @@ files.patch('/files/:id', async (c) => {
   if (result && typeof result === 'object' && 'status' in result && 'body' in result) return c.json(result.body, result.status)
   if (result === 'not_folder') return c.json({ error: { code: 'not_a_folder', message: 'That isn’t a folder.' } }, 400)
   if (result === 'folder_body') return c.json({ error: { code: 'invalid', message: 'A folder holds files, not words.' } }, 400)
+  /* An edit whose words are not there once, said as such; stale when the
+     document moved past the revision the caller read. */
+  if (result instanceof EditIdReused) return c.json({ error: { code: 'edit_id_used', message: result.message } }, 409)
+  if (result instanceof NotEdited)
+    return result.stale
+      ? c.json(
+          {
+            error: { code: 'stale', message: `${result.message} The document changed since it was read: read it again.` },
+            rev: result.now.rev,
+            body: result.now.body,
+          },
+          409,
+        )
+      : c.json({ error: { code: 'not_edited', message: result.message } }, 400)
   if (result instanceof Refused && result.code === 'stale')
     return c.json(
       {
@@ -1011,6 +1060,8 @@ files.patch('/files/:id', async (c) => {
   if (result === 'not_link') return c.json({ error: { code: 'invalid', message: 'Only a link has an address to change.' } }, 400)
   if (result === 'not_document')
     return c.json({ error: { code: 'not_document', message: 'Only a written document has a colour and an icon.' } }, 409)
+  if (result === 'not_words')
+    return c.json({ error: { code: 'not_document', message: 'Only a written document’s words can be edited.' } }, 409)
   if (result === 'folder_icon') return c.json({ error: { code: 'not_document', message: 'A folder takes a colour, not an icon.' } }, 409)
   return c.json({ ok: true, ...result })
 })

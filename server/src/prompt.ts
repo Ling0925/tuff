@@ -7,7 +7,7 @@
  * because that is what a coding agent reads best, in a terminal or a chat.
  */
 
-import { cleanLine, lineSays } from '@tracker/shared-schema'
+import { cleanLine, formulas, lineSays } from '@tracker/shared-schema'
 import { ALERTS } from './mcp/markdown.js'
 import { safeHref } from './docHtml.js'
 
@@ -53,6 +53,68 @@ export function fenced(text: string): string {
 const hrefOut = (href: string) => href.replace(/[()\s]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')}`)
 
 /*
+ * Words written so they read back as the same words.
+ *
+ * A `[` somebody typed is held as `OPEN` while the line is written, told
+ * apart from the brackets a link's mark writes; once the whole body is out,
+ * each one that starts link-shaped words — `[a](b)` typed as words, or
+ * `![x](file:<id>)` alone on a line, which would come back a picture — is
+ * written `\[`, which the reader takes as a bracket and the words after it
+ * as words. Asked of the whole output rather than of one run of words: a
+ * comment's mark or a mention in the middle cut the shape in two runs, and
+ * each run alone looked harmless. A backslash before what the reader
+ * escapes — `[`, `]`, `|` — is doubled: the reader takes the first as
+ * itself and the second as the escape. A formula is left as it is.
+ */
+const OPEN = '￿'
+function wordsFor(t: string): string {
+  const said = formulas(t)
+  let f = 0
+  let out = ''
+  for (let i = 0; i < t.length; i++) {
+    if (said[f]?.index === i) {
+      out += said[f]!.text
+      i += said[f]!.text.length - 1
+      f++
+      continue
+    }
+    const c = t[i]!
+    if (c === OPEN) continue
+    if (c === '[') out += OPEN
+    else if (c === '\\' && t[i + 1] === '[') {
+      /* A backslash, then its bracket escaped: never a bracket that starts a link. */
+      out += '\\\\['
+      i++
+    } else if (c === '\\' && (t[i + 1] === ']' || t[i + 1] === '|')) out += '\\\\'
+    else out += c
+  }
+  return out
+}
+function opened(md: string): string {
+  if (!md.includes(OPEN)) return md
+  const n = md.length
+  const close = new Int32Array(n + 2).fill(n)
+  const paren = new Int32Array(n + 2).fill(n)
+  for (let i = n - 1; i >= 0; i--) {
+    const c = md[i]!
+    close[i] = c === ']' || c === '\n' ? i : close[i + 1]!
+    paren[i] = c === ')' || /\s/.test(c) ? i : paren[i + 1]!
+  }
+  let out = ''
+  for (let i = 0; i < n; i++) {
+    if (md[i] !== OPEN) {
+      out += md[i]
+      continue
+    }
+    const end = close[i + 1]!
+    const shut = end < n && md[end] === ']' && md[end + 1] === '(' ? paren[end + 2]! : n
+    const linkish = end - i - 1 >= 1 && end - i - 1 <= 300 && shut < n && md[shut] === ')' && shut - end - 2 >= 1 && shut - end - 2 <= 2000
+    out += linkish ? '\\[' : '['
+  }
+  return out
+}
+
+/*
  * `safe`: a link that is not `http`, `https` or `mailto` is its words
  * alone — for a file somebody downloads and opens in whatever reads
  * Markdown, where `javascript:` is a link that runs (the review of
@@ -61,28 +123,38 @@ const hrefOut = (href: string) => href.replace(/[()\s]/g, (c) => `%${c.charCodeA
  * `<pre>` — and never drawn as a link in our origin; a GitHub issue is
  * drawn by GitHub, which drops a `javascript:` link itself.
  */
-function inline(n: Node, safe = false): string {
+function inline(n: Node, safe = false, agent = false): string {
   if (n.type === 'hardBreak') return '  \n'
   /* A task named in a body — a line made into one, a `#` — as its handle
      and title: what a person reads on the chip. */
   if (n.type === 'taskref') {
     const key = typeof n.attrs?.key === 'string' && n.attrs.key ? `${n.attrs.key}-` : '#'
     const number = typeof n.attrs?.number === 'number' ? n.attrs.number : null
+    /* For an agent, the handle alone: what its tools read back as this
+       chip (`tools.ts`, "write the handle alone"). */
+    if (agent && number !== null && key !== '#') return `${key}${number}`
+    /* Names and titles somebody chose are words like any other: for an
+       agent, through the same escaping, so `[Pay](https://…)` as a title or
+       a label never reads back as a link, nor a title alone on a line as a
+       picture (`wordsFor`). */
+    const as = (w: string) => (agent ? wordsFor(w) : w)
     const title = typeof n.attrs?.title === 'string' ? n.attrs.title : ''
     /* The line it was made from, links and all, while it still says the title. */
     const line = cleanLine(n.attrs?.line)
     /* A mention in it as the words the title has it as, `@Sam`. */
     const said = lineSays(line, title)
-      ? line.map((k) => (k.type === 'mention' ? `@${k.attrs.label}` : inline(k as Node, safe))).join('')
-      : title
+      ? line.map((k) => (k.type === 'mention' ? `@${as(String(k.attrs.label ?? ''))}` : inline(k as Node, safe, agent))).join('')
+      : as(title)
     return number === null ? said : `${key}${number} ${said}`.trim()
   }
-  if (n.type === 'docref') return typeof n.attrs?.title === 'string' ? n.attrs.title : ''
+  if (n.type === 'docref') return typeof n.attrs?.title === 'string' ? (agent ? wordsFor(n.attrs.title) : n.attrs.title) : ''
   /* Somebody named in it, as they are read on the screen: it was nothing,
      and "ask about this" lost who to ask. */
-  if (n.type === 'mention') return typeof n.attrs?.label === 'string' && n.attrs.label ? `@${n.attrs.label}` : ''
-  if (n.type !== 'text') return (n.content ?? []).map((k) => inline(k, safe)).join('')
+  if (n.type === 'mention')
+    return typeof n.attrs?.label === 'string' && n.attrs.label ? `@${agent ? wordsFor(n.attrs.label) : n.attrs.label}` : ''
+  if (n.type !== 'text') return (n.content ?? []).map((k) => inline(k, safe, agent)).join('')
   let t = n.text ?? ''
+  if (agent && !n.marks?.some((m) => m.type === 'code')) t = wordsFor(t)
   for (const m of n.marks ?? []) {
     if (m.type === 'code') t = `\`${t}\``
     else if (m.type === 'bold') t = `**${t}**`
@@ -107,13 +179,20 @@ export type Shape = {
   picturesAsLinks?: boolean
   /** A link only to the web or mail; any other address is its words alone (`inline`). */
   safeLinks?: boolean
+  /**
+   * The dialect MCP's tools write in, for an agent that may write it back:
+   * a file as `![name](file:<id>)`, which the
+   * tools read as that file again, and a task's chip as its handle alone.
+   */
+  forAgents?: boolean
 }
 
 /** A body, as Markdown; attachments as links, gathered for the list below. */
 export function markdown(body: unknown, link: (fileId: string) => string | null, files: Linked[], shape: Shape = {}): string {
   const top = shape.top ?? 3
   const safe = shape.safeLinks === true
-  const line = (k: Node) => inline(k, safe)
+  const agent = shape.forAgents === true
+  const line = (k: Node) => inline(k, safe, agent)
   const block = (n: Node, depth = 0): string => {
     const kids = n.content ?? []
     switch (n.type) {
@@ -181,7 +260,8 @@ export function markdown(body: unknown, link: (fileId: string) => string | null,
               .map((k) => block(k, depth))
               .join(' ')
               .replace(/\s*\n\s*/g, ' ')
-              .replace(/\|/g, '\\|')
+              /* For an agent, a pipe its words already escaped is not escaped twice (`wordsFor`). */
+              .replace(agent ? /(?<!\\)\|/g : /\|/g, '\\|')
               .trim(),
           ),
         )
@@ -203,6 +283,9 @@ export function markdown(body: unknown, link: (fileId: string) => string | null,
         const id = String(n.attrs?.fileId ?? '')
         const name = String(n.attrs?.name ?? 'file')
         const kind = String(n.attrs?.kind ?? 'file')
+        /* By its id, which is what a write takes back; the link to open
+           it is beside the body, in the read's attachments. */
+        if (agent && id) return `![${name.replace(/[\]\n\r]/g, ' ')}](file:${id})`
         const url = id ? link(id) : null
         if (!url) return `[${name} — not available]`
         files.push({ name, kind, url })
@@ -212,5 +295,6 @@ export function markdown(body: unknown, link: (fileId: string) => string | null,
         return kids.map((k) => block(k, depth)).join('\n')
     }
   }
-  return block((body ?? { type: 'doc' }) as Node).trim()
+  const said = block((body ?? { type: 'doc' }) as Node).trim()
+  return agent ? opened(said) : said
 }

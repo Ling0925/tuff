@@ -33,6 +33,13 @@ type Node = {
 const safe = (href: string) => /^(https?:|mailto:)/i.test(href)
 
 const LINK = /^\[([^\]\n]{1,300})\]\(([^)\s]{1,2000})\)/
+
+/* What a backslash escapes: a bracket either way, and a table's pipe —
+   CommonMark's, for those three. Not a backslash itself: `\\server\share`
+   is a path people write, and stays as they wrote it. */
+const ESCAPED = new Set(['[', ']', '|'])
+/** Escaped characters as themselves. */
+export const unbackslashed = (s: string) => s.replace(/\\([[\]|])/g, '$1')
 /* The next character a link's words or its address cannot run past. */
 const LABEL_END = /[\]\n]/g
 const HREF_END = /[)\s]/g
@@ -114,6 +121,18 @@ export function inline(text: string, marks: Mark[] = [], limit = Infinity, meter
       rest = rest.slice(said[f]!.text.length)
       continue
     }
+    /* A backslash before `[`, `]` or `|` is that character and nothing
+       more, as CommonMark has it. `\[` is a bracket that starts
+       nothing: what MCP's reads write for words that would otherwise come
+       back a link — or, alone on a line, a picture — and the link-shaped
+       words after it are words too, their address included, which is not
+       made a link. */
+    if (rest[0] === '\\' && ESCAPED.has(rest[1] ?? '')) {
+      const m = rest[1] === '[' && canLink(at + 1) ? LINK.exec(rest.slice(1)) : null
+      push(m ? unbackslashed(m[0]) : rest[1]!, marks)
+      rest = rest.slice(1 + (m ? m[0].length : 1))
+      continue
+    }
     if (linking) {
       const found = addressAt(rest)
       if (found) {
@@ -135,7 +154,7 @@ export function inline(text: string, marks: Mark[] = [], limit = Infinity, meter
        plain text. The address is looked for in what is left, from its
        second character, so the word it would be stuck to is still there to
        tell `xhttps://` from ` https://`. */
-    const mark = rest.slice(1).search(/[`[*_~]/)
+    const mark = rest.slice(1).search(/[`[*_~]|\\[[\]|]/)
     const next = f < said.length ? said[f]!.index - at : rest.length
     const near = Math.min(mark === -1 ? rest.length : mark + 1, next)
     const address = linking ? nextAddress(rest, 1, near) : -1
@@ -280,6 +299,34 @@ const unescaped = (s: string) =>
    same pattern written so the run and the words cannot share a character. */
 const LIST = /^(\s*)([-*+]|\d+[.)])\s+(\S[^\n\r\u2028\u2029]*|)$/
 const FILE = /^!?\[[^\]]*\]\(file:([0-9a-f-]{36})\)$/i
+
+/*
+ * A table row's cells, split on its pipes in one pass: a pipe after a
+ * backslash is one in the cell's words (`\|`, as GitHub writes it, and the
+ * escape is read with the words), and the row's first and last pipe are
+ * its edges. Splitting on every pipe cut `x \| y` in two and pushed the
+ * next cell off the row.
+ */
+function cells(l: string): string[] {
+  const s = l.trim()
+  const out: string[] = []
+  let cell = ''
+  let closed = false
+  for (let i = s[0] === '|' ? 1 : 0; i < s.length; i++) {
+    const c = s[i]!
+    closed = false
+    if (c === '\\' && ESCAPED.has(s[i + 1] ?? '')) {
+      cell += c + s[i + 1]
+      i++
+    } else if (c === '|') {
+      out.push(cell.trim())
+      cell = ''
+      closed = true
+    } else cell += c
+  }
+  if (!closed || out.length === 0) out.push(cell.trim())
+  return out
+}
 
 /* The lines left over, as one run of words. */
 const rest = (lines: string[]) =>
@@ -427,12 +474,6 @@ export function fromMarkdown(source: string, depth = 0, budget: Budget = fresh(s
     /* `^\s*\|?\s*` was two runs of spaces with nothing certain between
        them: a line of spaces after a table's first row took minutes. */
     if (/^\s*\|.*\|\s*$/.test(line) && i + 1 < lines.length && /^\s*(?:\|\s*)?:?-{2,}/.test(lines[i + 1]!)) {
-      const cells = (l: string) =>
-        l
-          .trim()
-          .replace(/^\||\|$/g, '')
-          .split('|')
-          .map((c) => c.trim())
       const head = cells(line)
       /* A row is a node, and a cell and a paragraph for every column of
          the header, before any words: one that cannot be paid for whole

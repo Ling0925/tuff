@@ -9,7 +9,9 @@ import { record } from './http/activity.js'
 import { publish, subscribe, type Event } from './realtime.js'
 import { edition } from './edition.js'
 import { keepVersion } from './versions.js'
-import { bodyOf, carryRich, isEmpty, key, markThread, mergeInto, stateFrom, stretchAt, stretchOf, wordsOf } from './yjson.js'
+import { applyEdits, type Edit, EditRefused } from './mcp/edits.js'
+import { doneBefore } from './editIds.js'
+import { bodyOf, carryRich, isEmpty, key, markThread, mergeInto, replaceLines, stateFrom, stretchAt, stretchOf, wordsOf } from './yjson.js'
 
 /*
  * Writing a document together.
@@ -426,6 +428,91 @@ export async function mergeBody(
   const body = bodyOf(doc)
   doc.destroy()
   return { body, conflicts: merged.conflicts }
+}
+
+/** Edits that could not be made, said to the caller; nothing was written. `stale` when the document moved past what they read. */
+export class NotEdited extends Error {
+  constructor(
+    message: string,
+    readonly stale: boolean,
+    readonly now: { rev: number; body: unknown },
+  ) {
+    super(message)
+  }
+}
+
+/** The most a document's body may come to once edited: what a request may carry. */
+const EDITED_MOST = 5 * 1024 * 1024
+
+/**
+ * Some words of a document changed in place — `PATCH /api/files/:id` with
+ * `edits`. Inside the caller's transaction,
+ * after it has asked `mayEdit`, under the document's lock: the edits are
+ * made on the body as it is in the live state at this moment — what the
+ * people have typed, saved or not — and merged against that same body, so
+ * the change is the edit and nothing else. A body read earlier and edited
+ * outside was merged against the body its revision began with, and
+ * whatever was typed since looked like the caller's: a line a person had
+ * typed and deleted came back (the review of).
+ *
+ * `baseRev` is what the caller read: one the document never had is stale,
+ * and so is an edit whose words are no longer there once it has moved on.
+ * With no state, the stored body is the live one and the caller writes
+ * what this answers. Throws `NotEdited` or `Refused`.
+ */
+export async function editBody(
+  tx: Tx,
+  ctx: AuthContext,
+  fileId: string,
+  edits: Edit[],
+  opts: { baseRev?: number | undefined; editId?: string | undefined } = {},
+): Promise<{ body: unknown; replaced: number; conflicts: number; again?: { rev: number } }> {
+  const baseRev = opts.baseRev
+  await lock(tx, fileId)
+  await proved(tx, fileId)
+  const [f] = await tx<{ body: unknown; rev: number }[]>`select body, rev from file where id = ${fileId}`
+  if (!f) throw new Refused('stale')
+  const now = { rev: f.rev, body: f.body }
+  /* The same edits sent again — a retry after an answer that never came —
+     are answered as they were the first time, not made twice: "Friday" →
+     "Friday morning" twice was "Friday morning morning". Remembered for
+     ten minutes by the line the first one wrote in the feed, as its
+     caller's, under the document's lock. */
+  if (opts.editId) {
+    const done = await doneBefore(tx, ctx, { objectId: fileId, action: 'file.update' }, opts.editId, edits)
+    if (done) return { body: f.body, replaced: done.replaced, conflicts: 0, again: { rev: f.rev } }
+  }
+  if (baseRev !== undefined && baseRev > f.rev) throw new Refused('stale', now)
+  const rows = await rowsOf(tx, fileId)
+  const doc = rows.length ? docOf(rows) : null
+  try {
+    const live = doc ? bodyOf(doc) : f.body
+    let applied: ReturnType<typeof applyEdits>
+    try {
+      applied = applyEdits(live, edits, EDITED_MOST)
+    } catch (e) {
+      if (e instanceof EditRefused) throw new NotEdited(e.message, baseRev !== undefined && baseRev !== f.rev, now)
+      throw e
+    }
+    if (!doc) return { body: applied.body, replaced: applied.replaced, conflicts: 0 }
+    const before = Y.encodeStateVector(doc)
+    /* Only the lines the edits changed, each in its place: what anybody is
+       typing in any other line is not touched, and the update is the size
+       of what changed. Merged whole only when the state cannot be read one
+       block for one. */
+    const changed = applied.touched.length === 0 ? false : replaceLines(doc, applied.body, applied.touched)
+    const merged = changed || applied.touched.length === 0 ? { changed, conflicts: 0 } : mergeInto(doc, live, applied.body)
+    if (merged.changed) {
+      if (Y.encodeStateAsUpdate(doc).length > STATE_MOST) throw new Refused('too_large')
+      const u = Y.encodeStateAsUpdate(doc, before)
+      await tx`insert into file_yjs (id, workspace_id, file_id, bytes, actor_id)
+               values (${uuidv7()}, ${ctx.workspaceId}, ${fileId}, ${Buffer.from(u)}, ${ctx.actorId})`
+      await publish(topicOf(fileId), 'yjs', word(u, 'api'), tx)
+    }
+    return { body: bodyOf(doc), replaced: applied.replaced, conflicts: merged.conflicts }
+  } finally {
+    doc?.destroy()
+  }
 }
 
 /**

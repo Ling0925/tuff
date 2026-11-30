@@ -1520,12 +1520,12 @@ oldest first, the same bounds; `400 invalid` for a cursor that is not one,
 | --- | --- | --- |
 | GET POST | `/api/projects/:id/posts` | `content.create` to write; GET answers each post whole — its `body` — with `reply_count` and not the replies; newest first, then by id, `next_cursor` `<moment in UTC>_<id>` (a bare moment from before reads to the end of its millisecond; anything else `400 invalid`). Each carries `audience`. **Drafts** (migration 320): `posts` are published ones only, the asker's own included; asked with `drafts=1`, a first page (no `cursor`) also carries `drafts` — the asker's own drafts in the project, newest first, at most fifty, each `audience: "author"` — and a client that does not ask is never given one (`PostPage`). POST with `audience: "author"` (or `publish: false`, which means the same; `publish: false` beside `audience: "project"` is `400`) keeps it its author's draft: no note, mention, push, email, feed line, socket, webhook or Slack until it is published, and `published_at` null. Left out, it is the project's and posted at once, as always. A draft asked for through a token of any kind, by an agent, an import or GitHub is `403` (`post.publish`), and the insert policy refuses one from a tool's request too (`via_tool()`, the server's `app.via_tool`); a draft with `schedule` is `400`, and `POST /api/checkins/run` copies only published check-ins |
 | PUT | `/api/posts/:id/audience` | `post.publish` — its author, while they may post on the project (`content.create`); never through a token, never an agent, GitHub or an import (`403`); `404` for one the asker cannot see — every draft but their own. Body exactly `{ audience: "project" }` (anything else `400 invalid`) → `PostPublished` — `{ ok, audience: "project", published_at }`. Publishing sets `published_at` and `created_at` to the moment — its place in the list — and does what posting does, once: the `posted` notes to the project and the notes for whoever its words name now (and so the push, the email, an agent's webhook), the `post.create` line, socket, webhook and Slack — and links what its words point at now (added, never removed). Again, for one already published, `200` with nothing done. Never back to a draft: the row's trigger refuses `audience` going back to `author`, or changed by anybody but its author or through a tool (`post_audience_is_the_authors`). The post drafts spec |
-| GET PATCH DELETE | `/api/posts/:id` | PATCH and DELETE: author, or `content.edit.said` (owner, `edit.any`, `manage` — not the workspace's edit switch), or — on a post an agent wrote — whoever connected that agent (`agent.created_by`) while on the post's project, the agent live in this workspace (not disconnected, `agent.deleted_at`; not stopped, `agent.stopped_at`); PATCH of somebody else's post never through a token, DELETE never through a token at all (`403`). GET's `post` carries `author_agent` (an agent wrote it), `may_edit` (what PATCH would answer), `may_delete` (what DELETE would answer), `my_reminder` (yours, or null — "Remind me") and `seen` ("Seen by", null on a draft) — the web offers Edit on somebody else's only where `author_agent` and `may_edit` are both true. The posts spec. And `audience`: a draft (`author`) is read, changed and deleted by its author alone — the owner and agents included, everybody else is answered `404` (`o_read`, `o_update` on `post`, migration 320); its changes, its delete and its restore write no feed line and send nothing (`record()` keeps any line about a draft its actor's, `post_apart()`). PATCH never changes `audience` |
+| GET PATCH DELETE | `/api/posts/:id` | PATCH and DELETE: author, or `content.edit.said` (owner, `edit.any`, `manage` — not the workspace's edit switch), or — on a post an agent wrote — whoever connected that agent (`agent.created_by`) while on the post's project, the agent live in this workspace (not disconnected, `agent.deleted_at`; not stopped, `agent.stopped_at`); PATCH of somebody else's post never through a token, DELETE never through a token at all (`403`). GET's `post` carries `author_agent` (an agent wrote it), `may_edit` (what PATCH would answer), `may_delete` (what DELETE would answer), `my_reminder` (yours, or null — "Remind me") and `seen` ("Seen by", null on a draft) — the web offers Edit on somebody else's only where `author_agent` and `may_edit` are both true. The posts spec. And `audience`: a draft (`author`) is read, changed and deleted by its author alone — the owner and agents included, everybody else is answered `404` (`o_read`, `o_update` on `post`, migration 320); its changes, its delete and its restore write no feed line and send nothing (`record()` keeps any line about a draft its actor's, `post_apart()`). PATCH never changes `audience`. PATCH with `edits` — up to 50 `{ old, new, all? }`, never with `body` (`400 invalid`) — changes some of its words in place, on the body as it is under the row's lock, after the right is asked: a refused edit is `400 not_edited` with the reason — a body past 1 MB once edited among them, unless it got no larger — and the answer adds `replaced`. No `edit_id`: a draft's changes write no line to remember them by |
 | POST | `/api/posts/:id/restore` | → `{ ok }`; puts a deleted announcement back with its replies — the toast's **Undo**. Whoever deleted it (`post.deleted_by`, migration 263) or whoever holds `content.edit.said` — not its author as such (`403` otherwise, and through a token); `404` when it is not deleted, already cleared out, its project deleted, or not the asker's to see. Logs `post.restore` with `meta.title`. DELETE records `deleted_by`. The undo spec |
 | POST | `/api/posts/:id/comments` | `content.create`; on a draft `409 not_published`, and the row's policy refuses it (`cmt_write`, migration 320) |
 | GET | `/api/{tasks,posts,files}/:id/comments?before=` | the comments a read did not carry, before `comments_earlier`; `CommentsPage` |
 | GET POST | `/api/projects/:id/tasks` | open tasks first, then finished ones (`completed_at`), each in `sort_key` order; cursor paged by `o:` or `d:` and `sort_key|id` (a cursor with neither is read as among the open — older clients); a first page of up to 500 (`?limit=`); `?order=created` is newest first (`&dir=asc` oldest first), paged by `created_at|id`; `?pictures=1` adds `picture` — `{ file_id, thumb_url, width, height }`, the first picture in the description or else in its comments that the reader may open, the copy for showing signed for them, its size or nulls — to a task that has one; every task carries `excerpt`, the start of its description as plain words — its text, `@Name` for a person named, a chip's handle and title, spaces folded, at most 160 characters with `…` when cut, null when it says nothing — kept by the database beside the body (`task.excerpt`, migration 332); `?by=list` reads by list instead: every list's first `?limit=` (50, at most 200) tasks that are not parts, each list in `sort_key|id` order, then the parts of those tasks, answered as `{ tasks, lists: [{ id, total, next_cursor }] }` — `total` how many tasks the list holds, parts left out; `?list=<id>&cursor=<sort_key|id>` reads the next page of one list the same way, `{ tasks, next_cursor, total }`, `404` for a list that is not this project's or not in sight; neither takes `order=created` (`400`); index `task_top_by_list`, migration 260; POST needs `task.create` and answers `{ id, number }` |
-| GET PATCH DELETE | `/api/tasks/:id` | DELETE: your own, or `task.delete`; answers `TaskDeleted` — `{ ok, next?, next_parts? }`, the next one of a series it skipped and its parts as rows of the project's list. PATCH takes `repeat` and answers `TaskChanged` — `{ ok, sort_key, next, next_parts, withdrawn, repeat, rewaits, task, parts? }`: `task` is the task after the change as a row of `GET /projects/:id/tasks?pictures=1` (`TaskInProject`), and `parts` its parts likewise when it moved to another list and took them along, so the screen that edited it puts the rows in place rather than reading the project again; see "Recurring tasks" below |
+| GET PATCH DELETE | `/api/tasks/:id` | DELETE: your own, or `task.delete`; answers `TaskDeleted` — `{ ok, next?, next_parts? }`, the next one of a series it skipped and its parts as rows of the project's list. PATCH takes `repeat` and answers `TaskChanged` — `{ ok, sort_key, next, next_parts, withdrawn, repeat, rewaits, task, parts? }`: `task` is the task after the change as a row of `GET /projects/:id/tasks?pictures=1` (`TaskInProject`), and `parts` its parts likewise when it moved to another list and took them along, so the screen that edited it puts the rows in place rather than reading the project again; see "Recurring tasks" below. PATCH with `edits` — up to 50 `{ old, new, all? }`, never with `body` (`400 invalid`) — changes some words of its description in place, on the body as it is under the row's lock, after the right is asked: a refused edit is `400 not_edited` with the reason — a description past 1 MB once edited among them, unless it got no larger — and `TaskChanged` adds `replaced`. `edit_id` names the edits as on a document's: the same one and the same edits again within ten minutes answer `{ ok, again: true, replaced }` and do nothing, with other edits `409 edit_id_used`; remembered by the `task.update` line's `meta.edit_id`, `meta.edit_hash` and `meta.replaced` |
 | GET | `/api/task-handles?project=&handles=` or `?conversation=&handles=` | exactly one of a project id or a conversation id (`400 invalid` for both or neither), and 1–50 handles like `ACM-41`, comma-separated; answers `{ tasks: [{ handle, id, project_id, number, key, title }] }` for the tasks among them the reader can see that every reader of the destination may read too: with `project`, the tasks of that project; with `conversation`, the tasks of its project for a project's room, and for a room outside every project the tasks every joined person in it may read (`task_visible_to_all`, migration 272). A conversation the reader cannot see is `404 not_found`. A handle of no task, or of one out of sight, is left out. What a body written as Markdown through MCP makes its chips from |
 | POST | `/api/tasks/:id/comments` | |
 | POST | `/api/tasks/:id/steps` | a part of that task — a task with `parent_id`, made the short way; answers `StepMade` — `{ id, task }`, the part as a row of the project's list. Giving it to an agent that does not take work from the caller is `403 agent_takes_work_from_connector`, as below |
@@ -2100,6 +2100,34 @@ is then written from the result, `version` moves as it always did, and the
 pages in the document receive the change and the new version. A document
 nobody has opened since this shipped has no state, and is written as
 before.
+
+**`PATCH /api/files/:id` with `edits`** — up to 50 `{ old, new, all? }`,
+`old` and `new` at most 20 000 characters, never with `body` (`400
+invalid`) — changes some words of a written document in place
+(`409 not_document` for an upload, a link or a
+folder). Under the document's lock the edits are made on the body the live
+state holds at that moment, typed and not yet saved included, and each
+line they changed is put in the state in its own place, alone — no other
+block is written, and the update is the size of those lines; a document
+with no state is edited on its stored body. `edit_id` (1–100 characters)
+names the change: sent again with the same one and the same edits within
+ten minutes by the same caller, the request is answered as the first time
+(`replaced`, the `rev` now) and nothing in it is done, a `name` or
+`folder_id` beside the edits included; the same `edit_id` with other edits
+is `409 edit_id_used`. Remembered by the `file.update` line the first one
+wrote, which carries `meta.edit_id`, `meta.edit_hash` (a hash of the
+edits) and `meta.replaced` (`server/src/editIds.ts`). The edited body is
+measured before it is written and refused past 5 MB of UTF-8 unless it got no
+larger. Each `old` is the
+words as they read and must be found exactly once, or every place with
+`all`; within one block; at most 1 000 places a request and a body of at
+most 5 MB once edited. One refused is `400 not_edited` with the reason, and
+nothing is written; `base_rev`, when sent, is what the caller read — a rev
+the document never had is `409 stale`, and so is an `old` not found once
+the document has moved past it, with the current `rev` and `body`. The
+answer is `{ ok, version, rev, replaced, conflicts }`, `version` and `rev`
+moving as for a body. Asked after `mayEdit`, so one who may not change it
+is `403` whatever the words. MCP's `edit_doc` sends it.
 
 `version` no longer moves on every save from the web: it moves on the
 first write of a session, then at most every five minutes while people
@@ -3408,6 +3436,36 @@ documents the token's person or agent may read;
 `create_task` and `update_task` take a `description` that is the task's
 body, which replaces the old one.
 
+Bodies are read in the same Markdown.
+`read_task`, `read_doc`, `read_post` and the comments in them, and a
+room's message in `my_mentions`, give every `body` as Markdown: a file as
+`![name](file:<id>)`, a task's chip as its handle, a mention as `@Name`,
+callouts, toggles, formulas, tables and code as the tools take them.
+`read_doc` keeps `rev`; `read_task` gives its project's lists as
+`{ id, name }`. A whole body written back — `update_doc`'s `body`,
+`update_task`'s `description`, `update_post`'s `body` — keeps every block
+whose Markdown it did not change exactly as it is, so a body read and
+written back unchanged is the body it was. To change some words, a point
+edit: `edit_doc { doc_id, base_rev?, edits }`, and `edits` on
+`update_task` and `update_post` — up to fifty `{ old, new, all? }`, each
+`old` the words as they read (not Markdown), found exactly once unless
+`all`, within one block; `new` plain text in the marks of the words it
+replaces; at most 20 000 characters each and 1 000 places a call; in
+order, all or none, refused with what was wrong and nothing written. A
+document's are `PATCH /api/files/:id` with `edits` (above), made by the
+server on the live body; a task's and an announcement's are made by the
+tool on the body read through REST a moment before, and saved with the
+same `PATCH` and rights as a whole body, at most 1 MB once edited. The
+agent's own `base_rev` past which an `old` is no longer found, or one the
+document never had, is refused as `stale`. A file in a body is read as
+`![name](file:<id>)`, and words that would read back as a link or a
+picture are written with `\[`, which the Markdown reader takes as a
+bracket and the link-shaped words after it as words. The reader takes a
+backslash before `[`, `]` or `|` as that character, as CommonMark does,
+and a table row is not split on `\|`; `\\` stays two backslashes. `edit_doc` answers
+`{ ok, id, replaced, version, rev, conflicts? }`; `update_task` and
+`update_post` with `edits` add `replaced` to their receipt.
+
 Pictures and files go into any body a tool writes: `upload_file` answers
 with an id, and either `![caption](file:<id>)` on a line of its own in the
 Markdown or the id in `attachments` (on `create_task`, `update_task`,
@@ -3433,7 +3491,8 @@ The files in what a tool reads come with links: `read_messages` writes a
 picture as `![name](url)` and lists each message's `attachments`
 (`{ id, name, kind, size, url }`), and `read_task`, `read_post`,
 `read_doc` and a room's mention in `my_mentions` carry `attachments` for
-every file their bodies and comments show. The links are `GET
+every file their bodies and comments show, which name each file as
+`file:<id>`. The links are `GET
 /api/file-links`'s — they open without signing in for up to an hour, and only a
 file the person may read is linked; any other stays `[name — not
 available]`. `read_file { file_id }` is `GET /api/files/:id/content`: a
@@ -3450,8 +3509,9 @@ has no window to read them in first.
 ones unless `include_done`, each with its handle and `list_name`.
 `read_task` takes an id or a handle (`ACM-41`, found through search and
 taken only when the number matches) and answers the task with its parts,
-comments and labels and the lists of its project — what an agent needs to
-do it and to move it, without the signed links to its pictures.
+comments and labels and the lists of its project by id and name — what an
+agent needs to do it and to move it, without the signed links to its
+pictures.
 
 A project's instructions for agents (`file.for_agents`) are pointed at by `read_project`, `read_task`
 and `my_tasks`: `instructions_for_agents: { doc_id, name, url }` in the
@@ -3523,7 +3583,7 @@ answered, oldest first, a room's with its `conversation_id`, `thread_id`,
 who said it and what, for an agent that works from where it works and has
 no bell.
 
-The tools are `list_projects`, `my_tasks`, `read_task`, `create_doc`, `read_doc`, `update_doc`, `create_project`, `read_project`, `search`,
+The tools are `list_projects`, `my_tasks`, `read_task`, `create_doc`, `read_doc`, `update_doc`, `edit_doc`, `create_project`, `read_project`, `search`,
 `create_task`, `update_task`, `create_post`, `comment` and `send_message`.
 Making a project is among them and archiving or deleting one is not: the
 matrix refuses that through a token whatever the person may do. `create_project`

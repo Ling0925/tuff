@@ -448,6 +448,11 @@ export const ERRORS_FR: Record<string, string> = {
     'Ce document a changé depuis sa lecture. Relisez-le, puis faites la modification.',
   'This document is too large to add more. Remove something first.':
     'Ce document est trop volumineux pour en ajouter davantage. Supprimez d’abord du contenu.',
+  /* Some words changed in place. */
+  'Send a body or edits, not both.': 'Envoyez un contenu ou des modifications, pas les deux.',
+  'Only a written document’s words can be edited.': 'Seuls les mots d’un document rédigé peuvent être modifiés.',
+  'This edit_id was used for different edits in the last ten minutes. Give these edits a new edit_id.':
+    'Cet edit_id a servi pour d’autres modifications ces dix dernières minutes. Donnez un nouvel edit_id à ces modifications.',
   'Couldn’t move it there. Try again.': 'Impossible de le déplacer à cet endroit. Réessayez.',
   'No preview for that link.': 'Aucun aperçu pour ce lien.',
   /* A client older than the server. */
@@ -512,6 +517,44 @@ export const ERRORS_FR: Record<string, string> = {
 }
 
 /** Messages with something in them — a number, a name — matched whole. */
+/* Each refusal of `applyEdits`, with its `Edit N: ` when it has one. */
+const edit = (m: RegExpExecArray) => (m[1] ? `Modification ${m[1]} : ` : '')
+const EDIT_REFUSALS: [RegExp, (m: RegExpExecArray) => string][] = [
+  [/^(?:Edit (\d+): )?old is empty: give the words to replace\.$/, (m) => `${edit(m)}old est vide : donnez les mots à remplacer.`],
+  [
+    /^(?:Edit (\d+): )?old and new are at most (\d+) characters each\. For more, write the whole body\.$/,
+    (m) => `${edit(m)}old et new font au plus ${m[2]} caractères chacun. Pour davantage, écrivez le contenu entier.`,
+  ],
+  [
+    /^(?:Edit (\d+): )?(".*") runs across more than one paragraph, heading, list item or cell\. Change one block at a time: an edit for each, or the whole body\.$/s,
+    (m) =>
+      `${edit(m)}${m[2]} s’étend sur plus d’un paragraphe, titre, élément de liste ou cellule. Modifiez un bloc à la fois : une modification pour chacun, ou le contenu entier.`,
+  ],
+  [
+    /^(?:Edit (\d+): )?(".*") is not in the body\. old is matched against the words as they read, exactly — spaces and capitals included, without Markdown \(no \*\*, backticks, # or link addresses\)\. Read it again and copy the words\.$/s,
+    (m) =>
+      `${edit(m)}${m[2]} ne figure pas dans le contenu. old est comparé aux mots tels qu’ils se lisent, exactement — espaces et majuscules compris, sans Markdown (ni **, ni accents graves, ni #, ni adresses de liens). Relisez-le et copiez les mots.`,
+  ],
+  [
+    /^(?:Edit (\d+): )?(".*") is in the body (\d+) times\. Give more of the words around it so it is found once, or pass all: true to replace every one\.$/s,
+    (m) =>
+      `${edit(m)}${m[2]} figure ${m[3]} fois dans le contenu. Donnez davantage de mots autour pour qu’il soit trouvé une seule fois, ou passez all: true pour tous les remplacer.`,
+  ],
+  [
+    /^(?:Edit (\d+): )?This would replace (\d+) places; one call replaces at most (\d+)\.$/,
+    (m) => `${edit(m)}Cela remplacerait ${m[2]} endroits ; un appel en remplace au plus ${m[3]}.`,
+  ],
+  [
+    /^This would make the body too large to save\. Change fewer places, or with fewer words\.$/,
+    () => 'Le contenu deviendrait trop volumineux pour être enregistré. Modifiez moins d’endroits, ou avec moins de mots.',
+  ],
+  [
+    /^Two of the places cut into the same mention or task\. Give the words around each so they are found apart\.$/,
+    () => 'Deux des endroits coupent la même mention ou tâche. Donnez les mots autour de chacun pour qu’ils soient trouvés séparément.',
+  ],
+  [/^At most (\d+) edits at once\.$/, (m) => `Au plus ${m[1]} modifications à la fois.`],
+]
+
 export const ERRORS_FR_LIKE: [RegExp, (m: RegExpExecArray) => string][] = [
   /* `files.ts`: the ceiling on one file, in megabytes. */
   [
@@ -546,6 +589,13 @@ export const ERRORS_FR_LIKE: [RegExp, (m: RegExpExecArray) => string][] = [
   ],
   /* `intake.ts`: an agent that takes work from its connector alone, by its connector's name. */
   [/^This agent takes work only from (.+)\.$/, (m) => `Cet agent n’accepte du travail que de ${m[1]}.`],
+  /* `mcp/edits.ts`: an edit refused, its words quoted as the caller sent them, after `Edit N: ` when there are several. */
+  ...EDIT_REFUSALS,
+  /* `files.ts`: an edit refused once the document moved past the revision read. */
+  [
+    /^(.*) The document changed since it was read: read it again\.$/s,
+    (m) => `${frenchError(m[1]!)} Le document a changé depuis sa lecture : relisez-le.`,
+  ],
 ]
 
 /* And the edition's own routes' (`edition.errorsFr`); on your own server,

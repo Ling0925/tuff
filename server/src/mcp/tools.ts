@@ -10,6 +10,7 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import { McpServer, type RegisteredTool } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { lineForTask, ListColor, ListIcon, MarkIcon, MarkTint, Priority, ProjectTemplate, Repeat } from '@tracker/shared-schema'
 import { z } from 'zod'
+import { EDITS_MOST, keepSaid, type Node as Block, WORDS_MOST } from './edits.js'
 import { readMarkdown } from './markdownPool.js'
 import { lineAt, nameTask, splitLines, titleOf } from './taskLines.js'
 import { PARITY_ABOUT, parityTools } from './parity.js'
@@ -52,7 +53,9 @@ Where things go: a brief, a spec or notes are documents in Docs (create_doc). Wh
 
 Bodies are Markdown, drawn as Tuff's own blocks: headings (#, ##, ###), bulleted and numbered lists (nested by indent), > quotes, fenced code with a language, --- dividers, tables, **bold**, *italic*, ~~strike~~, \`code\`, [text](url) links, and ![caption](file:<id>) on its own line for an uploaded file. A bare https:// or www. address becomes a link. A task's handle, like ACM-41, in a body in that task's own project shows as the task with its title and status: write the handle alone, not its title after it. Elsewhere it stays text. Use headings, lists and tables to give a long body shape. A callout is GitHub's alert, \`> [!NOTE]\` (or TIP, IMPORTANT, WARNING, CAUTION) with its words on the quoted lines after it; a toggle is \`<details><summary>Its line</summary>\` with what it folds after it and \`</details>\` to close. There are no checkboxes: \`- [ ] x\` is a plain list item. A formula is LaTeX: \`$E = mc^2$\` inside a line, and \`$$\` on lines of their own, or a \`\`\`math\` fence, round a block.
 
-Documents can be open in Tuff while you change them, with people typing in them. To change one, read it with read_doc and pass the rev it gives as base_rev to update_doc: your change is merged with what people wrote since. update_doc answers with the new rev, for your next change, and with conflicts: the number of places where people changed the same text, which were left as they wrote it — read the document again to see them. If it is refused as stale, read it again and make the change on what is there now.
+Reads give bodies in that same Markdown — a file as ![name](file:<id>), a task as its handle, a person as @Name — so what you read you can write back. To change some words of a document, a task's description or an announcement, use a point edit: edit_doc, or edits on update_task and update_post. Each edit's old is the words as they read (no Markdown), found exactly once — add words around it, or all: true for every place — and new replaces them as plain text; everything else stays exactly as it is, people's changes since your read included. Write the whole body (update_doc's body, update_task's description, update_post's body) only to rewrite it; blocks you leave as you read them stay as they are.
+
+Documents can be open in Tuff while you change them, with people typing in them. To change one, read it with read_doc and pass the rev it gives as base_rev to edit_doc or update_doc: your change is merged with what people wrote since. update_doc answers with the new rev, for your next change, and with conflicts: the number of places where people changed the same text, which were left as they wrote it — read the document again to see them. If it is refused as stale, read it again and make the change on what is there now.
 
 Files in what you read come as links that open without signing in for up to an hour, with their ids; read_file shows a picture, a short text file, a PDF's words or a spreadsheet's cells itself.
 
@@ -365,7 +368,10 @@ export function tuffServer(given: Call, site: string, reader?: Reader): McpServe
     swap(doc, 0)
   }
 
-  const text = async (t: string, attachments: string[] = [], where?: Where): Promise<Doc> => {
+  /* `known`: files the body being replaced already shows. One the reader
+     cannot open is kept as it was, rather than refusing the whole body an
+     agent read and wrote back. */
+  const text = async (t: string, attachments: string[] = [], where?: Where, known?: Set<string>): Promise<Doc> => {
     /* A bound on what is read: only the request's five megabytes held a
        body, and five megabytes of `[a` were hours of the server's one
        thread. A brief of two hundred thousand characters is a long one. */
@@ -387,7 +393,13 @@ export function tuffServer(given: Call, site: string, reader?: Reader): McpServe
           upload: boolean
         }
       } | null
-      if (!read?.file.upload) throw new Error(`No uploaded file ${id} that you can see. Upload it with upload_file first.`)
+      if (!read?.file.upload) {
+        if (known?.has(id)) {
+          n.attrs = { fileId: id }
+          continue
+        }
+        throw new Error(`No uploaded file ${id} that you can see. Upload it with upload_file first.`)
+      }
       const f = read.file
       n.attrs = {
         fileId: id,
@@ -408,6 +420,47 @@ export function tuffServer(given: Call, site: string, reader?: Reader): McpServe
     const kept = (was.content ?? []).filter((n) => !(n.type === 'paragraph' && !n.content?.length))
     return { type: 'doc', content: [...kept, ...(more.content ?? []).filter((n) => n.type === 'attachment')] }
   }
+
+  /*
+   * Bodies as the Markdown the tools take back.
+   * A read answered with the editor's own nested JSON: a one-page document
+   * was a hundred thousand characters of braces, and an agent converted it
+   * to Markdown itself before changing a word. A file is `![name](file:<id>)`,
+   * a task's chip its handle, a mention `@Name`; the links to open the files
+   * are beside the body, in the read's attachments.
+   */
+  const asMarkdown = (body: unknown) => markdown(body, () => null, [], { top: 1, forAgents: true })
+  const sayBlock = (n: Block) => asMarkdown({ type: 'doc', content: [n] })
+  const isDoc = (v: unknown) => !!v && typeof v === 'object' && (v as { type?: unknown }).type === 'doc'
+  /* Every `body` in an answer — the thing's own, each comment's, each part's. */
+  const inMarkdown = (value: unknown, depth = 0): unknown => {
+    if (depth > 20 || !value || typeof value !== 'object') return value
+    if (Array.isArray(value)) return value.map((v) => inMarkdown(v, depth + 1))
+    return Object.fromEntries(
+      Object.entries(value).map(([k, v]) => [k, k === 'body' && isDoc(v) ? asMarkdown(v) : inMarkdown(v, depth + 1)]),
+    )
+  }
+  /*
+   * A whole body written back from Markdown, each block it did not change
+   * kept as it is now — mentions, chips, a picture's size, a comment's mark
+   * and all (`keepSaid`). Read through REST as the person, as everything is.
+   */
+  const rewritten = async (now: unknown, written: string, attachments: string[] | undefined, where: Where): Promise<Doc> => {
+    const incoming = await text(written, attachments, where, new Set(fileIdsIn(now)))
+    return keepSaid(now, incoming as Block, sayBlock) as Doc
+  }
+  /* A change of a few words, on the body as it is now — `edits.ts`. */
+  const EDITS = z
+    .array(
+      z.object({
+        old: z.string().min(1).max(WORDS_MOST).describe('The words to replace, exactly as they read, found once in the body.'),
+        new: z.string().max(WORDS_MOST).describe('What replaces them: plain text, in the marks of the words it replaces.'),
+        all: z.boolean().optional().describe('Replace every place old is found, not only one.'),
+      }),
+    )
+    .min(1)
+    .max(EDITS_MOST)
+    .describe('Up to 50 edits, applied in order, all or none; old and new at most 20 000 characters each, at most 1 000 places in all.')
 
   made.list_projects = server.tool('list_projects', 'The projects you are on, each with its url.', {}, async () => {
     const said = (await call('/api/projects?limit=200')) as { projects: { id: string; slug: string }[] }
@@ -690,7 +743,13 @@ export function tuffServer(given: Call, site: string, reader?: Reader): McpServe
       } = (await call(`/api/tasks/${id}`)) as {
         task: { project_id: string; number: number }
       } & Record<string, unknown>
-      const [lists, pointer] = await Promise.all([call(`/api/projects/${read.task.project_id}/lists`), forAgentsOf(read.task.project_id)])
+      const [listed, pointer] = await Promise.all([
+        call(`/api/projects/${read.task.project_id}/lists`) as Promise<{ lists: { id: string; name: string }[] }>,
+        forAgentsOf(read.task.project_id),
+      ])
+      /* Its project's lists by id and name, which is all moving it takes:
+         every setting of every list was much of the answer. */
+      const lists = listed.lists.map((l) => ({ id: l.id, name: l.name }))
       const opened = { ...read.task, url: await url(read.task.project_id, 'tasks', read.task.number) }
       /* Links of its own that open for up to an hour, which a model can hand on. */
       const shown = await attachmentsOf(read)
@@ -698,7 +757,7 @@ export function tuffServer(given: Call, site: string, reader?: Reader): McpServe
       return {
         content: [
           ...readFirst(pointer ? [pointer] : []),
-          { type: 'text' as const, text: asData('task', { ...read, task: opened, lists, ...shown, ...told }) },
+          { type: 'text' as const, text: asData('task', inMarkdown({ ...read, task: opened, lists, ...shown, ...told })) },
         ],
       }
     },
@@ -759,12 +818,24 @@ export function tuffServer(given: Call, site: string, reader?: Reader): McpServe
 
   made.update_task = server.tool(
     'update_task',
-    'Change a task or a subtask: its title, its description (Markdown, replaces the old one), its list and its place in it (after), who has it, its due date and its start and end, priority, labels, sprint, how it repeats, whether it is done, and what it is blocked by. Finishing a task that repeats makes the next one.',
+    'Change a task or a subtask: its title, its description (Markdown, replaces the old one — to change some of its words, give edits instead), its list and its place in it (after), who has it, its due date and its start and end, priority, labels, sprint, how it repeats, whether it is done, and what it is blocked by. Finishing a task that repeats makes the next one.',
     {
       task_id: z.uuid(),
       title: z.string().optional(),
       /** Its body, whole, in Markdown — what it says, not a comment on it. */
       description: z.string().optional(),
+      /* A few words of it changed in place. */
+      edits: EDITS.optional().describe(
+        "Change words of the description in place instead of rewriting it: each old is found once in the description's text, as it reads (no Markdown), and replaced by new, plain text. Everything else stays exactly as it is. Not with description.",
+      ),
+      edit_id: z
+        .string()
+        .min(1)
+        .max(100)
+        .optional()
+        .describe(
+          'With edits: your own name for this change. Sent again with the same edit_id within ten minutes, it is answered as the first time and nothing is done; the same edit_id with different edits is refused.',
+        ),
       due_on: z.string().optional(),
       /*
        * Where it is, which is the whole of its status.
@@ -799,23 +870,40 @@ export function tuffServer(given: Call, site: string, reader?: Reader): McpServe
       ends_at: z.string().optional().describe('When it ends, an ISO time with its offset.'),
       after: z.uuid().nullable().optional().describe('Put it after this task in its list, or first with null.'),
     },
-    async ({ task_id, description, label_ids, attachments, blocked_by_add, blocked_by_remove, ...patch }) => {
-      /* Not the sort key the endpoint answers with: that is for a screen
-         placing a card, and noise to a model. */
+    async ({ task_id, description, edits, edit_id, label_ids, attachments, blocked_by_add, blocked_by_remove, ...patch }) => {
+      if (edits && description !== undefined) throw new Error('Give description, the whole of it, or edits — not both.')
+      /* What it says now, read as it is about to be changed rather than
+         when the agent read it: a person's words since are kept. */
+      const now = async () => ((await call(`/api/tasks/${task_id}`)) as { task: { body: unknown } }).task.body
+      /* Edits go to the endpoint as they are: it asks the right first and
+         makes them on the description under the task's own lock. */
       const changed = {
         ...patch,
         ...(label_ids !== undefined ? { labels: label_ids } : {}),
-        ...(description !== undefined
-          ? { body: await text(description, attachments, ofTask(task_id)) }
-          : attachments?.length
-            ? { body: await appended(((await call(`/api/tasks/${task_id}`)) as { task: { body: unknown } }).task.body, attachments) }
-            : {}),
+        ...(edits
+          ? { edits, ...(edit_id ? { edit_id } : {}) }
+          : description !== undefined
+            ? { body: await rewritten(await now(), description, attachments, ofTask(task_id)) }
+            : attachments?.length
+              ? { body: await appended(await now(), attachments) }
+              : {}),
       }
-      type Changed = { next?: { id: string; number: number } | null }
+      type Changed = { next?: { id: string; number: number } | null; replaced?: number }
       const said: Changed | null =
         Object.keys(changed).length > 0 || (!blocked_by_add?.length && !blocked_by_remove?.length)
           ? ((await call(`/api/tasks/${task_id}`, { method: 'PATCH', body: JSON.stringify(changed) })) as Changed)
           : null
+      const replaced = said?.replaced
+      /* Files beside edits, put at its end once the edits are in — those it
+         does not show yet, so a retry whose first try stopped between the
+         two requests puts them there, and one that did not adds none twice. */
+      if (edits && attachments?.length) {
+        const was = await now()
+        const shown = new Set(fileIdsIn(was))
+        const missing = [...new Set(attachments)].filter((id) => !shown.has(id))
+        if (missing.length)
+          await call(`/api/tasks/${task_id}`, { method: 'PATCH', body: JSON.stringify({ body: await appended(was, missing) }) })
+      }
       /* One relation, one request, through the endpoints the task's screen
          presses: a list in one call would be a second path in. */
       for (const named of blocked_by_add ?? []) {
@@ -828,7 +916,12 @@ export function tuffServer(given: Call, site: string, reader?: Reader): McpServe
       }
       /* Finishing one that repeats made the next: said, so the agent does
          not go looking for it or make it again. */
-      return brief({ ok: true, id: task_id, ...(said?.next ? { next: { id: said.next.id, number: said.next.number } } : {}) })
+      return brief({
+        ok: true,
+        id: task_id,
+        ...(replaced !== undefined ? { replaced } : {}),
+        ...(said?.next ? { next: { id: said.next.id, number: said.next.number } } : {}),
+      })
     },
   )
 
@@ -971,13 +1064,13 @@ export function tuffServer(given: Call, site: string, reader?: Reader): McpServe
 
   made.read_doc = server.tool(
     'read_doc',
-    'One document from Docs, with its body and comments. Its id comes from read_project or search.',
+    'One document from Docs: its body and comments in Markdown, and its rev — the base_rev for edit_doc and update_doc. Its id comes from read_project or search.',
     { doc_id: z.uuid() },
     async ({ doc_id }) => {
       const read = (await docAt(doc_id)) as { file: { upload?: boolean } }
       /* An uploaded file read here is linked itself, beside what its comments show. */
       const shown = await attachmentsOf(read, read.file.upload ? [doc_id] : [])
-      return { content: [{ type: 'text' as const, text: asData('doc', { ...read, ...shown }) }] }
+      return { content: [{ type: 'text' as const, text: asData('doc', inMarkdown({ ...read, ...shown })) }] }
     },
   )
 
@@ -1050,14 +1143,23 @@ export function tuffServer(given: Call, site: string, reader?: Reader): McpServe
 
   made.update_doc = server.tool(
     'update_doc',
-    'Rename a document or replace its body (Markdown, the whole of it). Pass base_rev, the rev read_doc gave, so the change merges with what people wrote since. Answers the new version and rev (the base_rev for a next change) and conflicts, the places people changed too and kept; refused as stale when that rev is too old, and then read the document again.',
+    'Rename a document or replace its body (Markdown, the whole of it) — for a rewrite; to change some of its words, use edit_doc. Pass base_rev, the rev read_doc gave, so the change merges with what people wrote since. Blocks whose Markdown you leave as you read it stay exactly as they are. Answers the new version and rev (the base_rev for a next change) and conflicts, the places people changed too and kept; refused as stale when that rev is too old, and then read the document again.',
     { doc_id: z.uuid(), title: z.string().optional(), body: z.string().optional(), base_rev: z.number().int().nonnegative().optional() },
     async ({ doc_id, title, body, base_rev }) => {
       const { version, rev, conflicts } = (await call(`/api/files/${doc_id}`, {
         method: 'PATCH',
         body: JSON.stringify({
           ...(title !== undefined ? { name: title } : {}),
-          ...(body !== undefined ? { body: await text(body, [], ofFile(doc_id)) } : {}),
+          ...(body !== undefined
+            ? {
+                body: await rewritten(
+                  ((await call(`/api/files/${doc_id}`)) as { file: { body: unknown } }).file.body,
+                  body,
+                  [],
+                  ofFile(doc_id),
+                ),
+              }
+            : {}),
           /* What it read, so its edit is merged against that. */
           ...(body !== undefined && base_rev !== undefined ? { base_rev } : {}),
           /* Written from Markdown: what Markdown cannot say is not taken as changed. */
@@ -1065,6 +1167,48 @@ export function tuffServer(given: Call, site: string, reader?: Reader): McpServe
         }),
       })) as { version: number | null; rev?: number; conflicts?: number }
       return brief({ ok: true, id: doc_id, version, ...(rev !== undefined ? { rev } : {}), ...(conflicts ? { conflicts } : {}) })
+    },
+  )
+
+  /*
+   * Some words of a document changed in place.
+   * The edits go to `PATCH /api/files/:id` as they are, and the server
+   * makes them under the document's lock on what the people have in it at
+   * that moment, typed and not yet saved included. Made here, on a body
+   * read a moment before, they were merged against the body the revision
+   * began with, and a line a person had typed and deleted since came back.
+   * `base_rev` is what the agent read: words it names that a person has
+   * changed since are not found, and it is told to read again.
+   */
+  made.edit_doc = server.tool(
+    'edit_doc',
+    "Change some words of a document in place, without rewriting it. Each edit's old is found in the document's text — as it reads, without Markdown — and replaced by new: plain text, in the marks (bold, link…) of the words it replaces. old must be found exactly once (give more of the words around it), or pass all: true to replace every place. One edit stays within one paragraph, heading, list item, cell or code block; one that runs across blocks is refused. Edits apply in order, all or none. Everything else — pictures, mentions, task chips, comments' marks — stays exactly as it is. Pass base_rev, the rev read_doc gave. Answers how many places were replaced and the new rev. For a rewrite, use update_doc.",
+    {
+      doc_id: z.uuid(),
+      base_rev: z.number().int().nonnegative().optional(),
+      edits: EDITS,
+      edit_id: z
+        .string()
+        .min(1)
+        .max(100)
+        .optional()
+        .describe(
+          'Your own name for this change, any words. If the answer is lost and you send the same call again with the same edit_id within ten minutes, it is answered as the first time and not made twice; the same edit_id with different edits is refused.',
+        ),
+    },
+    async ({ doc_id, base_rev, edits, edit_id }) => {
+      const saved = (await call(`/api/files/${doc_id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ edits, ...(base_rev !== undefined ? { base_rev } : {}), ...(edit_id ? { edit_id } : {}) }),
+      })) as { version: number | null; rev?: number; conflicts?: number; replaced?: number }
+      return brief({
+        ok: true,
+        id: doc_id,
+        replaced: saved.replaced ?? 0,
+        version: saved.version,
+        ...(saved.rev !== undefined ? { rev: saved.rev } : {}),
+        ...(saved.conflicts ? { conflicts: saved.conflicts } : {}),
+      })
     },
   )
 
@@ -1259,10 +1403,32 @@ export function tuffServer(given: Call, site: string, reader?: Reader): McpServe
           room_name: string | null
           said_by: string | null
           said: string | null
+          said_id?: string | null
           said_thread: string | null
           said_files?: string[] | null
         }[]
       }
+      /*
+       * What was said in a room, as the Markdown the tools write — the
+       * inbox carries its words alone, a mention's name and a link's
+       * address gone. Read from the room as the person, around the moment
+       * they were told; when it is not found there, its words as before.
+       */
+      const spoken = new Map<string, string>()
+      const asked = said.notifications.filter(
+        (n) => n.object_type === 'conversation' && n.said_id && (n.reason === 'mentioned' || n.reason === 'replied'),
+      )
+      await Promise.all(
+        asked.slice(0, 20).map(async (n) => {
+          const q = new URLSearchParams({ limit: '30', cursor: new Date(Date.parse(n.created_at) + 6000).toISOString() })
+          if (n.said_thread && n.said_thread !== n.said_id) q.set('thread', n.said_thread)
+          const page = (await call(`/api/conversations/${n.object_id}/messages?${q}`).catch(() => null)) as {
+            messages: { id: string; body: unknown; deleted_at: string | null }[]
+          } | null
+          const m = page?.messages.find((x) => x.id === n.said_id)
+          if (m && !m.deleted_at && isDoc(m.body)) spoken.set(n.id, asMarkdown(m.body))
+        }),
+      )
       const ws = await workspace()
       const roomName = roomNames()
       const links = await linksFor(said.notifications.flatMap((n) => n.said_files ?? []))
@@ -1283,7 +1449,7 @@ export function tuffServer(given: Call, site: string, reader?: Reader): McpServe
                   conversation_id: n.object_id,
                   thread_id: n.said_thread,
                   by: n.said_by,
-                  said: n.said,
+                  said: spoken.get(n.id) ?? n.said,
                   ...filesOf(n),
                   at: n.created_at,
                   url: `${site}/${ws}/chat/${n.object_id}${n.said_thread ? `/${n.said_thread}` : ''}`,
@@ -1480,22 +1646,42 @@ export function tuffServer(given: Call, site: string, reader?: Reader): McpServe
   made.read_post = server.tool('read_post', 'One announcement with its body and comments.', { post_id: z.uuid() }, async ({ post_id }) => {
     const read = (await call(`/api/posts/${post_id}`)) as { post: { project_id: string; number: number } }
     const post = { ...read.post, url: await url(read.post.project_id, 'posts', read.post.number) }
-    return { content: [{ type: 'text' as const, text: asData('post', { ...read, post, ...(await attachmentsOf(read)) }) }] }
+    return { content: [{ type: 'text' as const, text: asData('post', inMarkdown({ ...read, post, ...(await attachmentsOf(read)) })) }] }
   })
 
   made.update_post = server.tool(
     'update_post',
-    "Change the title of an announcement you wrote, or replace its body (Markdown). Somebody else's is not changed through a tool.",
-    { post_id: z.uuid(), title: z.string().optional(), body: z.string().optional() },
-    async ({ post_id, title, body }) => {
-      await call(`/api/posts/${post_id}`, {
+    "Change the title of an announcement you wrote, replace its body (Markdown, the whole of it), or change some of its words in place with edits. Somebody else's is not changed through a tool.",
+    {
+      post_id: z.uuid(),
+      title: z.string().optional(),
+      body: z.string().optional(),
+      edits: EDITS.optional().describe(
+        "Change words of the body in place instead of rewriting it: each old is found once in the body's text, as it reads (no Markdown), and replaced by new, plain text. Everything else stays exactly as it is. Not with body.",
+      ),
+    },
+    async ({ post_id, title, body, edits }) => {
+      if (edits && body !== undefined) throw new Error('Give body, the whole of it, or edits — not both.')
+      /* What it says now, read as it is about to be changed. */
+      const now = async () => {
+        const { post } = (await call(`/api/posts/${post_id}`)) as { post: { body: unknown; may_edit?: boolean } }
+        /* Whether it may be changed at all, asked before its words are
+           looked for: one it may not change is refused as that, not as
+           words not found. The PATCH still decides. */
+        if (post.may_edit === false) throw new Error('forbidden: You cannot change this announcement.')
+        return post.body
+      }
+      /* Edits go to the endpoint as they are: it asks the right first and
+         makes them on the body under the announcement's own lock. */
+      const said = (await call(`/api/posts/${post_id}`, {
         method: 'PATCH',
         body: JSON.stringify({
           ...(title !== undefined ? { title } : {}),
-          ...(body !== undefined ? { body: await text(body, [], ofPost(post_id)) } : {}),
+          ...(body !== undefined ? { body: await rewritten(await now(), body, [], ofPost(post_id)) } : {}),
+          ...(edits ? { edits } : {}),
         }),
-      })
-      return brief({ ok: true, id: post_id })
+      })) as { replaced?: number }
+      return brief({ ok: true, id: post_id, ...(said.replaced !== undefined ? { replaced: said.replaced } : {}) })
     },
   )
 
@@ -1719,6 +1905,8 @@ export const ABOUT: Record<string, { title: string; readOnlyHint: boolean; destr
   create_doc: { title: 'Write a document', ...adds },
   read_doc: { title: 'Read a document', ...reads },
   update_doc: { title: 'Change a document', readOnlyHint: false, destructiveHint: true, idempotentHint: true },
+  /* The same edit again finds its words gone: not idempotent. */
+  edit_doc: { title: 'Change words of a document', readOnlyHint: false, destructiveHint: true, idempotentHint: false },
   /* Each call makes tasks: not idempotent, and it rewrites the lines it names. */
   tasks_from_doc: { title: 'Make tasks from a document', readOnlyHint: false, destructiveHint: false, idempotentHint: false },
   list_people: { title: 'List people', ...reads },

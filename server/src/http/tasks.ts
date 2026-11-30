@@ -1,6 +1,8 @@
 import { Hono, type Context } from 'hono'
 import { z } from 'zod'
-import { RichBody } from './body.js'
+import { BODY_MOST, RichBody } from './body.js'
+import { applyEdits, EDITS_MOST, EditRefused, WORDS_MOST } from '../mcp/edits.js'
+import { doneBefore, EditIdReused, editHash } from '../editIds.js'
 import { ListColor, ListIcon, Priority, Repeat } from '@tracker/shared-schema'
 import { v7 as uuidv7 } from 'uuid'
 import { generateKeyBetween, generateNKeysBetween } from 'fractional-indexing'
@@ -1248,35 +1250,50 @@ tasks.get('/tasks/:id/prompt', async (c) => {
   return c.json({ text: out.join('\n\n') })
 })
 
-const Patch = Body.partial().omit({ parent_id: true }).extend({
-  /*
-   * Put under another task of the same project, or `null` to stand on its
-   * own. It was refused here
-   * while nothing asked for it; GitHub's sub-issues do, and what
-   * GitHub may do through this endpoint a person may too. Alone in its
-   * request: it decides the list and the place, so a `list_id`, `after`
-   * or `completed` beside it would be two answers to one question.
-   */
-  parent_id: z.uuid().nullable().optional(),
-  completed: z.boolean().optional(),
-  /**
-   * Where it lands when dragged, as the task it should sit behind.
-   *
-   * The id of a task, or `null` for the top of the column. The key between
-   * the neighbours is computed here, not sent: ordering is one rule, and
-   * three clients each generating their own keys is three clients that
-   * disagree about order the first time two people drag at once.
-   */
-  after: z.string().nullish(),
-})
+const Patch = Body.partial()
+  .omit({ parent_id: true })
+  .extend({
+    /*
+     * Put under another task of the same project, or `null` to stand on its
+     * own. It was refused here
+     * while nothing asked for it; GitHub's sub-issues do, and what
+     * GitHub may do through this endpoint a person may too. Alone in its
+     * request: it decides the list and the place, so a `list_id`, `after`
+     * or `completed` beside it would be two answers to one question.
+     */
+    parent_id: z.uuid().nullable().optional(),
+    completed: z.boolean().optional(),
+    /**
+     * Where it lands when dragged, as the task it should sit behind.
+     *
+     * The id of a task, or `null` for the top of the column. The key between
+     * the neighbours is computed here, not sent: ordering is one rule, and
+     * three clients each generating their own keys is three clients that
+     * disagree about order the first time two people drag at once.
+     */
+    after: z.string().nullish(),
+    /* Some words of its description changed in place, on the body as it is
+     under this request's lock. Never with `body`. */
+    edits: z
+      .array(z.object({ old: z.string().min(1).max(WORDS_MOST), new: z.string().max(WORDS_MOST), all: z.boolean().optional() }).strict())
+      .min(1)
+      .max(EDITS_MOST)
+      .optional(),
+    /* The caller's name for these edits: sent again within ten minutes,
+       they are answered as the first time and nothing is done (`editIds.ts`). */
+    edit_id: z.string().min(1).max(100).optional(),
+  })
 
 tasks.patch('/tasks/:id', async (c) => {
   const ctx = c.get('ctx')
   const id = c.req.param('id')
   const body = Patch.safeParse(await c.req.json().catch(() => ({})))
   if (!body.success) return c.json({ error: { code: 'invalid' } }, 400)
+  if (body.data.edits && body.data.body !== undefined)
+    return c.json({ error: { code: 'invalid', message: 'Send a body or edits, not both.' } }, 400)
   /* What the change was, for the operators' counts. */
   const d = body.data
+  let replaced: number | undefined
   used(
     c,
     d.after !== undefined || d.list_id !== undefined
@@ -1324,6 +1341,27 @@ tasks.patch('/tasks/:id', async (c) => {
       if (!row) return 'missing' as const
       if (!mayEdit(ctx, row.author_id, row.project_id)) return 'forbidden' as const
       if (body.data.repeat && row.parent_id) return 'part_repeat' as const
+      /* Its words changed in place, asked after the right: on the body this
+         row holds now, which nobody can change until this is written. */
+      if (body.data.edits) {
+        if (body.data.edit_id) {
+          try {
+            const done = await doneBefore(tx, ctx, { objectId: id, action: 'task.update' }, body.data.edit_id, body.data.edits)
+            if (done) return { ok: true as const, again: true as const, replaced: done.replaced }
+          } catch (e) {
+            if (e instanceof EditIdReused) return { edit_id_used: e.message }
+            throw e
+          }
+        }
+        try {
+          const point = applyEdits(row.body, body.data.edits, BODY_MOST.page)
+          body.data.body = point.body as never
+          replaced = point.replaced
+        } catch (e) {
+          if (e instanceof EditRefused) return { not_edited: e.message }
+          throw e
+        }
+      }
       /* Before anything is written: a refusal half-way through is a save that
        half happened. */
       if (body.data.labels !== undefined && !(await labelsBelong(tx, row.project_id, body.data.labels))) {
@@ -1614,6 +1652,8 @@ tasks.patch('/tasks/:id', async (c) => {
        every time somebody opens a task and leaves it the log says they wrote
        on it. */
       if (d.body !== undefined && JSON.stringify(d.body) !== JSON.stringify(row.body)) meta.wrote = true
+      /* Edits under a name: the line remembers them for a retry (`editIds.ts`). */
+      if (d.edits && d.edit_id) Object.assign(meta, { edit_id: d.edit_id, edit_hash: editHash(d.edits), replaced })
       if (d.completed !== undefined && d.completed !== (row.completed_at !== null)) {
         if (d.completed) meta.finished = true
         else meta.reopened = true
@@ -1869,9 +1909,14 @@ tasks.patch('/tasks/:id', async (c) => {
         rewaits,
         ...(changed ? { task: changed } : {}),
         ...(parts ? { parts } : {}),
+        ...(replaced !== undefined ? { replaced } : {}),
       }
     }),
   )
+  if (typeof result === 'object' && 'edit_id_used' in result)
+    return c.json({ error: { code: 'edit_id_used', message: result.edit_id_used } }, 409)
+  if (typeof result === 'object' && 'not_edited' in result)
+    return c.json({ error: { code: 'not_edited', message: result.not_edited } }, 400)
   if (result === 'missing') return c.json(missing, 404)
   if (result === 'forbidden') return c.json(forbidden, 403)
   if (result === 'part_repeat') return c.json(partRepeats, 400)
