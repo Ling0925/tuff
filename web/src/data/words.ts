@@ -967,6 +967,10 @@ export function say<T extends Record<string, unknown>>(words: { [K in keyof T]: 
  */
 export const one = (n: number): boolean => (now === 'fr' ? Math.abs(n) < 2 : n === 1)
 
+/** Names in a line as either tongue writes a choice: *Claude Code, Codex or Grok Build* — `or` is the tongue's own word. */
+export const orList = (names: readonly string[], or: string): string =>
+  names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} ${or} ${names[names.length - 1]}`
+
 export const BAR = BARS[now]
 export const PLACES = PLACESES[now]
 export const MAKE = MAKES[now]

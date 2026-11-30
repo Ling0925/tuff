@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { existsSync, lutimesSync, mkdirSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { versionOf as realVersionOf } from '../src/cli.js'
 import { sweepStale } from '../src/run.js'
 import { aRun, alive, FAST, fakeTuff, RUN_ID, records, runnerFor, SESSION, stub, TOKEN, tmp, until } from './helpers.js'
 
@@ -835,4 +836,102 @@ test('at start, run folders a hard exit left are swept: this user’s, older tha
   assert.ok(existsSync(join(target, 'mcp.json')), 'a link is not followed')
   mk('tuff-runner-theirs')
   assert.equal(sweepStale({ root, uid: process.getuid() + 1 }), 0, 'another user’s folders are left alone')
+})
+
+/* ------------------------------------------------- looking for the CLIs again */
+
+/*
+ * A runner on a PATH of one folder holding only Claude Code; a CLI is
+ * installed by writing its stub there. `versionOf` counts every
+ * `--version` asked, which is what a search for the CLIs costs.
+ */
+async function lookingAgain(t, { timings = {}, shell } = {}) {
+  const bin = tmp()
+  stub(bin, 'claude')
+  const tuff = await fakeTuff()
+  let asked = 0
+  const versionOf = (p, o) => {
+    asked++
+    return realVersionOf(p, o)
+  }
+  const probes = []
+  const { runner, log } = runnerFor(tuff, {
+    settings: { claude_path: null },
+    env: { PATH: bin },
+    timings: { helloIdle: 60000, recheckEvery: 60000, recheckGap: 0, ...timings },
+    deps: { versionOf, onProbe: (found) => probes.push(Object.keys(found).filter((n) => found[n])), ...(shell ? { shell } : {}) },
+  })
+  const ended = runner.start()
+  t.after(async () => {
+    await runner.shutdown()
+    await ended
+    await tuff.close()
+  })
+  await until(() => tuff.of('/api/runner/hello').length === 1, 5000, 'the first hello')
+  const hellos = () => tuff.of('/api/runner/hello').map((c) => c.body.clis.map((x) => x.name))
+  return { bin, tuff, runner, log, probes, hellos, asked: () => asked }
+}
+
+test('before the first search the runner says nothing was looked for yet, and after it what was found', async (t) => {
+  const bin = tmp()
+  stub(bin, 'claude')
+  const tuff = await fakeTuff()
+  const seen = []
+  const { runner } = runnerFor(tuff, {
+    settings: { claude_path: null },
+    env: { PATH: bin },
+    deps: { onProbe: (found) => seen.push(Boolean(found.claude)) },
+  })
+  assert.equal(runner.probed, false)
+  const ended = runner.start()
+  t.after(async () => {
+    await runner.shutdown()
+    await ended
+    await tuff.close()
+  })
+  await until(() => runner.probed, 5000, 'the first search')
+  assert.deepEqual(seen.slice(0, 1), [true])
+})
+
+test('a search asked for finds a CLI installed after the start and says hello again with it; one that finds nothing new sends no hello', async (t) => {
+  let cleared = 0
+  const shell = Object.assign(async () => null, {
+    clear: () => {
+      cleared++
+    },
+  })
+  const { bin, runner, log, hellos } = await lookingAgain(t, { shell })
+  assert.deepEqual(hellos(), [['claude']])
+  assert.equal(await runner.recheck(), false)
+  assert.equal(cleared, 1, 'the login shell is asked again, so a fresh install’s PATH is seen')
+  assert.deepEqual(hellos(), [['claude']], 'nothing changed, so no hello')
+
+  stub(bin, 'codex', { version: 'codex-cli 0.52.0' })
+  assert.equal(await runner.recheck(), true)
+  assert.deepEqual(hellos(), [['claude'], ['claude', 'codex']])
+  assert.ok(log.some((l) => l.startsWith('Codex 0.52.0 at ')))
+})
+
+test('a search asked for again within the gap does nothing', async (t) => {
+  const { runner, asked } = await lookingAgain(t, { timings: { recheckGap: 60000 } })
+  await runner.recheck()
+  const after = asked()
+  assert.equal(await runner.recheck(), false)
+  assert.equal(asked(), after)
+})
+
+test('while a CLI the page offers is missing, it is looked for every minute; once all are here, no more', async (t) => {
+  const { bin, hellos, asked, probes } = await lookingAgain(t, { timings: { recheckEvery: 40 } })
+  const first = asked()
+  await until(() => asked() >= first + 3, 5000, 'searches while Codex and Grok Build are missing')
+  assert.deepEqual(hellos(), [['claude']], 'the same found, so no hello')
+
+  stub(bin, 'codex', { version: 'codex-cli 0.52.0' })
+  stub(bin, 'grok', { version: 'grok 1.0.95' })
+  await until(() => hellos().some((h) => h.includes('grok') && h.includes('codex')), 5000, 'a hello with all three')
+  assert.ok(probes.at(-1).includes('grok'))
+  const settled = asked()
+  await new Promise((r) => setTimeout(r, 300))
+  assert.equal(asked(), settled, 'all three here: no search every minute')
+  assert.equal(hellos().length, 2)
 })

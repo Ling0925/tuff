@@ -882,6 +882,7 @@ export function App() {
                     start={adding}
                     onClose={() => setAdding(null)}
                     onInvited={() => void loadInvites()}
+                    onAgentChanged={() => void loadAgents()}
                     onConnected={(agentId) => {
                       void load()
                       /* Onto its Settings, where how it is reached and the

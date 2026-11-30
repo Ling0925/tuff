@@ -1,4 +1,4 @@
-import { one, say } from '../data/words.js'
+import { one, orList, say } from '../data/words.js'
 
 /** Agents — `ui/Agents.tsx`. */
 export const AGENTS = say({
@@ -172,10 +172,12 @@ export const AGENTS = say({
     'What it starts for each task. Its runner hasn’t said yet what’s on its computer.',
     'Ce qu’il lance pour chaque tâche. Son runner n’a pas encore indiqué ce qu’il y a sur son ordinateur.',
   ],
+  /* No restart: the runner looks again every minute while one is missing (`runner.js`, `recheck`). */
   cliInstall: [
-    (name: string, how: string) => `${name} isn’t on its computer yet. Install it with ${how}, then restart the runner.`,
-    (name: string, how: string) => `${name} n’est pas encore sur son ordinateur. Installez-le avec ${how}, puis redémarrez le runner.`,
+    (name: string, how: string) => `${name} isn’t on its computer yet. Install it with ${how}.`,
+    (name: string, how: string) => `${name} n’est pas encore sur son ordinateur. Installez-le avec ${how}.`,
   ],
+  cliInstallHelp: ['How to install', 'Comment l’installer'],
   cliNotThere: [(machine: string) => `Not on ${machine}`, (machine: string) => `Absent de ${machine}`],
   /* Grok Build runs only with the Mac's “Run commands without asking” on, for now. */
   cliNeedsTrusted: ['Grok Build needs “Run commands without asking”.', 'Grok Build a besoin de « Exécuter des commandes sans demander ».'],
@@ -303,10 +305,12 @@ export const AGENTS = say({
     (cli: string) => `${cli} is too old to run tasks. Update it:`,
     (cli: string) => `${cli} est trop ancien pour exécuter des tâches. Mettez-le à jour :`,
   ],
+  /* The CLIs a person is offered, named — `offeredNames` in `ui/agentCli.ts`. */
   runnerNoCli: [
-    'It found none of Claude Code, Codex, Grok Build or Cursor on that computer.',
-    'Il n’a trouvé ni Claude Code, ni Codex, ni Grok Build, ni Cursor sur cet ordinateur.',
+    (names: string[]) => `No AI to run agents is on that computer yet. Install ${orList(names, 'or')}.`,
+    (names: string[]) => `Aucune IA pour exécuter les agents sur cet ordinateur pour l’instant. Installez ${orList(names, 'ou')}.`,
   ],
+  runnerNoCliHelp: ['How to install one', 'Comment en installer une'],
   reachToRunner: [
     'Tuff stops calling it. Its work waits for the runner on your computer.',
     'Tuff cesse de l’appeler. Son travail attend le runner de votre ordinateur.',

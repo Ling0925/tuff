@@ -37,6 +37,7 @@ export function AddMembers({
   onClose,
   onInvited,
   onConnected,
+  onAgentChanged,
 }: {
   projects: Project[]
   owner: boolean
@@ -50,6 +51,8 @@ export function AddMembers({
   onClose: () => void
   onInvited: () => void
   onConnected: (agentId: string) => void
+  /** The agent just connected changed from the window — its CLI, picked on this Mac. */
+  onAgentChanged?: () => void
 }) {
   const [tab, setTab] = useState<Tab>(mayInvite && start !== 'agents' ? 'people' : 'agents')
   const invite = useInvite({ projects, owner, onClose, onMade: onInvited, autoFocus: tab === 'people' })
@@ -57,6 +60,7 @@ export function AddMembers({
     projects: projects.filter((p) => !p.archived_at),
     onClose,
     onMade: onConnected,
+    onChanged: onAgentChanged,
   })
   const upsell = locked && edition.agentsLocked ? lockedFrame(locked, edition.agentsLocked.Body, onClose) : null
   const agents = upsell ?? connect

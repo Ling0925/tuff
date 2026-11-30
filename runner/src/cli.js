@@ -44,6 +44,15 @@ export const MINIMUM = { claude: CLAUDE_MIN, codex: null, agy: AGY_MIN, grok: GR
 export const NAMES = ['claude', 'codex', 'agy', 'grok', 'cursor']
 
 /**
+ * The CLIs a person is offered on the agent's page (`RUNNER_CLIS_OFFERED`
+ * in the shared schema): while one of these is not here, or too old, the
+ * runner looks again every minute, so one installed meanwhile is offered
+ * without a restart. Antigravity and Cursor are opted into in the
+ * settings file, and are not waited for.
+ */
+export const LOOKED_FOR = ['claude', 'codex', 'grok']
+
+/**
  * The file names each CLI goes by, when not its own name. Cursor's CLI is
  * `cursor-agent`, with `agent` beside it — and Grok Build installs a link
  * called `agent` to itself, so an `agent` is Cursor only when it proves it
@@ -185,16 +194,26 @@ export function parseShell(out) {
   return { path: pathLine ? pathLine.slice(5) : '', found }
 }
 
-/** The login shell's answer, kept half an hour, and asked again when PATH, SHELL or HOME change. */
+/**
+ * The login shell's answer, kept half an hour, and asked again when PATH,
+ * SHELL or HOME change — or after `clear()`, which a search the person
+ * asked for makes (the Mac app's window coming back, `runner.recheck`):
+ * an installer that just put a folder on the shell's PATH is seen at
+ * once rather than in half an hour.
+ */
 export function shellCache({ ask = askLoginShell, ttlMs = 30 * 60 * 1000, now = () => Date.now() } = {}) {
   let kept = null
-  return async (env = process.env) => {
+  const cached = async (env = process.env) => {
     const key = `${env.PATH}\n${env.SHELL}\n${env.HOME}`
     if (kept && kept.key === key && now() - kept.at < ttlMs) return kept.answer
     const answer = await ask({ env })
     kept = { key, at: now(), answer }
     return answer
   }
+  cached.clear = () => {
+    kept = null
+  }
+  return cached
 }
 
 /**

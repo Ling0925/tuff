@@ -131,7 +131,15 @@ export type WebEdition = {
     /** `/signin?app_client=desktop` in a browser: the way back to the app beside the code to compare, never a trade. */
     BackToApp: ComponentType<{ handoff: string; code: string | null }>
     /** Run on this Mac, beside a runner agent's token. */
-    RunHere: ComponentType<{ agentId: string; name: string; token: string }>
+    RunHere: ComponentType<{
+      agentId: string
+      name: string
+      token: string
+      /** The CLI the agent is set to run, which the card picks again once it runs here. */
+      cli?: string | null | undefined
+      /** The agent's CLI was changed from the card. */
+      onCliChanged?: (() => void) | undefined
+    }>
     /**
      * Running on this Mac, and the press that stops it. Given the server's
      * line (`status`) and what it is about (`runner`), it draws the line

@@ -426,6 +426,11 @@ installers put them (`~/.gemini/bin` for Antigravity, `~/.grok/bin` for
 Grok Build). A path in the
 settings wins over all of it.
 
+While Claude Code, Codex or Grok Build is not found, or too old, it looks
+again every minute, so one you install while it runs is offered on the
+agent's page within a minute, with no restart. Once all three are there,
+it stops looking that often.
+
 With several copies installed the one your shell would run — the first on
 `PATH` — is taken, unless it is too old; then the newest that is not.
 Every copy is reported. A relative `PATH` entry (`.`, or an empty one) is
@@ -479,6 +484,16 @@ If the runner says Tuff refused the token, either the token is wrong or the
 agent is not set to be reached by a runner on its page.
 
 ## Changes
+
+- **0.4.1** — A CLI installed after the runner started is found without
+  a restart: while Claude Code, Codex or Grok Build is missing or too old,
+  the runner looks again every minute, and stops once all three are here.
+  `recheck()` looks at once and asks the login shell afresh — the Mac app
+  calls it when its window comes back to the front. A search that changes
+  what was found says hello at once; one that changes nothing sends no
+  hello of its own. `onProbe` and `probed` tell whoever runs the runner
+  when the first search has finished, so an empty list before it is not
+  read as none.
 
 - **0.4.0** — Grok Build and Cursor run work, driven over the Agent
   Client Protocol: the agent's Tuff passed in `session/new`, never written
