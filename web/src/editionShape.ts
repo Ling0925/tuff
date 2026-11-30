@@ -146,6 +146,12 @@ export type WebEdition = {
     }>
     /** A runner agent's folders on this Mac, under Runtime. Kept by the app, never sent to the server. */
     Folders: ComponentType<{ agentId: string }>
+    /**
+     * Whether this agent runs commands without asking on this Mac, as the
+     * app says (`runners.trusted`): null in a browser, for an agent with no
+     * runner here, or before the app has said. A hook.
+     */
+    useTrusted(agentId: string): boolean | null
     /** Account → Notifications in the app, in place of the browser's push. */
     ThisMac: ComponentType<{ unread: () => Promise<number> }>
     /** Account in the app: the see-through frame, on this Mac. */

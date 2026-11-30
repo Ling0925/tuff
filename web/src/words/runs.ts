@@ -42,6 +42,11 @@ export const RUNS = say({
     'Its CLI connected another MCP server, so the run was stopped',
     'Sa CLI a connecté un autre serveur MCP, l’exécution a donc été arrêtée',
   ],
+  /* Grok Build under careful: it runs only with “Run commands without asking” on, for now. */
+  needsTrusted: [
+    'Grok Build runs only with “Run commands without asking” on. Turn it on for this agent on this Mac.',
+    'Grok Build ne s’exécute qu’avec « Exécuter des commandes sans demander » activé. Activez-le pour cet agent sur ce Mac.',
+  ],
   /* Careful, and a setting of the person's lets the CLI run tools without asking. */
   autoAllowed: [
     'Its CLI is set to use tools without asking, so the run didn’t start',

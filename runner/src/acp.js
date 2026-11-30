@@ -25,6 +25,11 @@
  * `allow_once` or `reject_once`, never an "always" that the program could
  * save into the person's own settings.
  *
+ * Grok Build runs only under trusted for now (`needsTrusted`): its web
+ * search and its read-only commands run without asking, which careful
+ * cannot hold. What follows about careful and Grok Build is kept for the
+ * follow-up that lets careful run it.
+ *
  * Grok Build runs some tools without asking — its read-only ones, and
  * whatever its own settings, Claude Code's or a saved "always allow" let
  * through. Its `--deny` and `--disallowed-tools` were seen doing nothing
@@ -60,6 +65,21 @@ import { cut, SEARCHED } from './stream.js'
 /** The CLIs driven over ACP. Antigravity only when the settings file says `"experimental_agy": "acp"`. */
 export const ACP_CLIS = ['grok', 'cursor', 'agy']
 export const isAcp = (cli, settings = {}) => ACP_CLIS.includes(cli) && (cli !== 'agy' || settings.experimental_agy === 'acp')
+
+/**
+ * Why a run does not start: Grok Build runs only under trusted for now, by decision. Its web search runs on xAI's side
+ * without asking, and it runs read-only commands without asking, so
+ * careful cannot hold it to what careful promises. The careful rules for
+ * it — the preflight, the watch, the tools known by name — are kept for
+ * the follow-up that lets careful run it, and nothing starts it under
+ * careful meanwhile: `startRun` refuses before anything is read or
+ * spawned, and `driveAcp` refuses again unless `carefulGrok` is passed,
+ * which only the tests of those rules do.
+ */
+export const NEEDS_TRUSTED = 'acp_needs_trusted'
+export const needsTrusted = (cli, preset) => cli === 'grok' && preset !== 'trusted'
+/** What the run's step says when it does not start for it. */
+export const NEEDS_TRUSTED_SAID = 'Grok Build runs only with “Run commands without asking” on. Turn it on for this agent on this Mac.'
 
 /** Seen asking before every MCP tool it runs, live: the others do not start beside a server of the person's that reaches this Tuff. */
 export const ASKS_BEFORE_MCP = new Set(['grok'])
@@ -177,8 +197,11 @@ const KEEP = { grok: ['GROK_AUTH_PATH', 'GROK_HOME'], cursor: ['CURSOR_API_KEY']
  * manages (a person's Tuff is often there); in both presets no memory
  * across sessions, no cloud agents, no language-server tools, no feedback
  * tool (it sends the transcript), no Auto mode, no saved "always allow"
- * and none borrowed from a worktree's main checkout, and no bash run
- * without asking because a sandbox is on; and under careful no subagents,
+ * and none borrowed from a worktree's main checkout, no bash run without
+ * asking because a sandbox is on, no search of the person's other sessions
+ * (`session_search`, what other runs and their own work said), no Claude
+ * Code or Cursor hooks (a hook of theirs is a command run at every tool
+ * call), and no update of itself in the middle of a run; and under careful no subagents,
  * no workflows, no web fetch, and the `workspace` sandbox — writes to the
  * working folder, temporary folders and `~/.grok` only, by the kernel —
  * unless more folders were given, which that sandbox would refuse to write.
@@ -205,6 +228,10 @@ export function acpEnv(cli, env, { preset = 'careful', more = [] } = {}) {
       GROK_REMEMBER_TOOL_APPROVALS: 'false',
       GROK_WORKTREE_INHERITS_MAIN_APPROVALS: 'false',
       GROK_SANDBOX_AUTO_ALLOW_BASH: 'false',
+      GROK_SESSION_SEARCH: 'false',
+      GROK_CLAUDE_HOOKS_ENABLED: 'false',
+      GROK_CURSOR_HOOKS_ENABLED: 'false',
+      GROK_DISABLE_AUTOUPDATER: '1',
     })
     if (preset !== 'trusted') {
       Object.assign(out, { GROK_SUBAGENTS: '0', GROK_WORKFLOWS: '0', GROK_WEB_FETCH: '0' })
@@ -575,13 +602,14 @@ const str = (v) => (typeof v === 'string' && v ? v : null)
    that starts with a letter or `_`; or `mcp__server__tool`. */
 function split(name) {
   if (typeof name !== 'string') return null
-  const m = name.match(/^mcp__([A-Za-z0-9_.-]+?)__(.+)$/)
+  const m = name.match(/^mcp__([A-Za-z0-9_.-]+?)__([A-Za-z0-9_-]+)$/)
   if (m) return { server: m[1], tool: m[2] }
   const at = name.indexOf('__')
   if (at <= 0) return null
   const server = name.slice(0, at)
   const tool = name.slice(at + 2)
-  if (!/^[A-Za-z_][A-Za-z0-9_-]*$/.test(server) || !/^[A-Za-z0-9_-]+$/.test(tool)) return null
+  /* Grok Build skips a name with a second `__` in it: it is no tool's. */
+  if (!/^[A-Za-z_][A-Za-z0-9_-]*$/.test(server) || !/^[A-Za-z0-9_-]+$/.test(tool) || tool.includes('__')) return null
   return { server, tool }
 }
 
@@ -596,31 +624,71 @@ const TOOL_KEYS = ['tool', 'toolName', 'tool_name', 'ToolName']
  */
 const MCP_WRAPPERS = new Set(['use_tool', 'CallMcpTool', 'FetchMcpResource', 'Execute'])
 
+/* Whether a `use_tool` names a file: its invocation file (`file`) or its arguments file (`tool_input_file`) — a target the runner cannot read before it runs — or any other place. Its one form the runner takes is the inline one, `tool_name` and `tool_input`. */
+const namesFile = (raw) => Object.keys(raw).some((k) => PATH_KEYS.includes(k) || /file|path|dir/i.test(k))
+
 /**
  * Whether a tool call is an MCP tool, and on which server: `{ server, tool
  * }`, `server` null when it is one and the server cannot be told — which
- * is refused under every preset — or null when it is not one. Grok Build
- * calls MCP tools through its `use_tool` (`rawInput.tool_name`,
- * `server__tool`) and says `rawOutput.type: "MCP"` with the server when
- * done; others name the server among the input, or `mcp__server__tool`
- * in the title, whatever kind the call says it is. Every place that names
- * a server must name the same one, and a tool whose name starts with `_`
- * is not told (`tuff_agent___x` could be `tuff_agent_`'s `x`).
+ * is refused under every preset — or null when it is not one.
+ *
+ * What the model writes cannot make a tool the agent's Tuff. A Grok Build
+ * tool is first what its own name says (`_meta["x.ai/tool"].name`, which
+ * its harness writes and the model cannot):
+ *
+ * - a name that is itself `server__tool` (or `mcp__server__tool`) is that
+ *   MCP tool, on that server and no other;
+ * - one of its MCP wrappers — `use_tool`, and on its daemon route
+ *   `CallMcpTool`, `FetchMcpResource` and `Execute` — is an MCP call on the
+ *   server its input names (below), and a `use_tool` that names a file is
+ *   one whose server cannot be told;
+ * - a tool it knows by any other name (`read_file`, `run_terminal_command`…)
+ *   is never an MCP call, whatever its title or input say; one whose output
+ *   says it was is not told;
+ * - a name it does not know is judged by its own kind and name when what
+ *   the model wrote points at `tuff_agent`, and refused when it points at
+ *   any other server or cannot be told.
+ *
+ * Without a Grok name (Cursor, Antigravity): Grok Build's `use_tool` shape
+ * (`rawInput.tool_name`, `server__tool`), `rawOutput.type: "MCP"` with the
+ * server when done, the server among the input, or `mcp__server__tool` in
+ * the title, whatever kind the call says it is. Every place that names a
+ * server must name the same one, and a tool whose name starts with `_` is
+ * not told (`tuff_agent___x` could be `tuff_agent_`'s `x`).
  */
 export function mcpTarget(tc) {
   if (!tc || typeof tc !== 'object') return null
   const raw = objectOf(tc.rawInput) ?? {}
   const out = objectOf(tc.rawOutput)
+  const name = grokName(tc)
+  if (name) {
+    const direct = split(name)
+    if (direct) {
+      if (out?.type === 'MCP' && (out.server_name !== undefined || out.tool_name !== undefined)) {
+        if (out.server_name !== direct.server || (out.tool_name !== undefined && out.tool_name !== direct.tool))
+          return { server: null, tool: direct.tool }
+      }
+      if (direct.tool.startsWith('_') || direct.server.endsWith('_')) return { server: null, tool: direct.tool }
+      return { server: direct.server, tool: direct.tool }
+    }
+    if (!MCP_WRAPPERS.has(name)) {
+      if (knownGrok(name)) return out?.type === 'MCP' ? { server: null, tool: null } : null
+      const t = fromFields(tc, raw, out, false)
+      return t && t.server === MCP_NAME && t.tool ? null : t
+    }
+    if (name === 'use_tool' && namesFile(raw)) return { server: null, tool: null }
+    return fromFields(tc, raw, out, true) ?? { server: null, tool: null }
+  }
+  return fromFields(tc, raw, out, false)
+}
+
+/* The server and tool as the call's fields name them; `wrapped` when Grok Build's harness said it is one of its MCP wrappers. */
+function fromFields(tc, raw, out, wrapped) {
   const meta = objectOf(tc._meta)
   const x = objectOf(meta?.['x.ai/tool'])
   const claude = str(objectOf(meta?.claudeCode)?.toolName)
   const title = typeof tc.title === 'string' ? tc.title.trim() : null
-  const viaUse =
-    MCP_WRAPPERS.has(x?.name) ||
-    x?.kind === 'use_tool' ||
-    title === 'use_tool' ||
-    raw.variant === 'UseTool' ||
-    raw.variant === 'CallMcpTool'
+  const viaUse = wrapped || x?.kind === 'use_tool' || title === 'use_tool' || raw.variant === 'UseTool' || raw.variant === 'CallMcpTool'
   let hint = viaUse || out?.type === 'MCP' || Boolean(claude?.startsWith('mcp__')) || Boolean(title?.startsWith('mcp__'))
   const servers = new Set()
   const tools = new Set()
@@ -910,12 +978,17 @@ const LOOKS = new Set(['read', 'search'])
  * theirs: Grok Build 1.0.92 brings one of its own, `cursor`, that reaches
  * the servers of the person's Cursor account — their Tuff among them, seen
  * live — and is in no file. An MCP call whose server cannot be told is
- * refused under every preset.
+ * refused under every preset, and so, under trusted with isolation on, is
+ * the daemon route's `Execute`, whose code cell can call any server it was
+ * handed. What makes a call the agent's Tuff is `mcpTarget`'s: never what
+ * the model wrote alone.
  */
 export function decide(tc, { preset = 'careful', roots = [], base, ours = [], theirs = [], isolate = true, unknown = false } = {}) {
   const careful = preset !== 'trusted'
   const esc = escapeOf(tc)
   if (esc === 'both' || (esc && careful)) return { allow: false, why: 'escape', escape: true }
+  /* The daemon route's code cell can call any server it was handed, whichever one its input names: under trusted with isolation on it is refused. */
+  if (!careful && isolate && grokName(tc) === 'Execute') return { allow: false, why: 'mcp' }
   const t = mcpTarget(tc)
   if (t) {
     if (t.server === MCP_NAME && t.tool) return { allow: true, why: 'tuff' }
@@ -1341,6 +1414,8 @@ export function driveAcp({
   },
   startMs = 120000,
   mcpWaitMs = 20000,
+  /* The careful rules for Grok Build, which only their own tests drive (`needsTrusted`). */
+  carefulGrok = false,
 }) {
   const { steps, seen, say } = read
   /* The terminal hears what a step would say, masked as a step is. */
@@ -1695,6 +1770,12 @@ export function driveAcp({
   const why = (e) => flat(typeof e?.message === 'string' ? e.message.split('\n')[0] : '', 160) ?? 'no reason given'
 
   ;(async () => {
+    /* Grok Build under careful never gets as far as a session (`needsTrusted`). */
+    if (needsTrusted(cli, preset) && !carefulGrok) {
+      failWith(NEEDS_TRUSTED_SAID, NEEDS_TRUSTED)
+      kill()
+      return finish({})
+    }
     const t = { timeoutMs: startMs }
     let init
     try {

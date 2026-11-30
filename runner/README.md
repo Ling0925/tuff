@@ -58,7 +58,7 @@ codex exec --json <preset> -c mcp_servers.tuff_agent.url="<server>/mcp" \
   [-c mcp_servers.<your Tuff server>.enabled=false] [resume <session>] <prompt>
 agy -p <prompt> --output-format stream-json --add-dir=<run folder>/workspace \
   --settings=<run folder>/settings.json [--conversation <session>] <preset>
-grok [--sandbox=workspace] agent --no-leader [--model=<id>] [--reasoning-effort=<level>] stdio   # over ACP
+grok agent --no-leader [--model=<id>] [--reasoning-effort=<level>] stdio   # over ACP, trusted only
 agent acp                                                                 # Cursor, over ACP
 ```
 
@@ -126,9 +126,11 @@ Flags, or `~/.config/tuff/runner.json`. Flags win.
   `--allowedTools=mcp__tuff_agent__*`; Codex with
   `--sandbox workspace-write`; Antigravity with `--mode accept-edits` and
   `mcp(tuff_agent/*)` allowed. Your other MCP servers are loaded, less any
-  that reach this Tuff. Grok Build and Cursor ask the runner before each
-  tool, and it allows reading and editing files inside the working
-  folders and the `tuff_agent` server's tools, and refuses the rest.
+  that reach this Tuff. Cursor asks the runner before each tool, and it
+  allows reading and editing files inside the working folders and the
+  `tuff_agent` server's tools, and refuses the rest. **Grok Build does not
+  run under careful** for now (below): its run ends `acp_needs_trusted`
+  before anything starts.
 - **trusted**: no questions at all. Claude Code runs with
   `--dangerously-skip-permissions`; Codex with
   `--dangerously-bypass-approvals-and-sandbox`; Antigravity with
@@ -322,38 +324,48 @@ permission asks, and the runner answers once, as the preset says:
   folders, links followed — never an agent's or git's own config, an
   editor's settings, or a file that makes the next commit or install run
   a program (`.pre-commit-config.yaml`, `.npmrc`, `.tool-versions`…) —
-  and the `tuff_agent` server's tools. Commands, fetches, subagents, every
-  other server's tools and every Grok Build tool the runner does not know
-  by name are refused.
+  and the `tuff_agent` server's tools. Commands, fetches, subagents and
+  every other server's tools are refused. Cursor only, for now.
 - **trusted**: everything but another server's MCP tools
   (`"isolate_mcp": false` lets yours back, never one that reaches this
   Tuff).
 
-Grok Build also runs some tools without asking — its read-only ones, and
-whatever an allow rule, a `defaultMode` or a saved "Always allow" lets
-through. Its `--deny` and `--disallowed-tools` were seen doing nothing in
-`grok agent stdio`, so the runner holds it another way:
+**Grok Build runs only under trusted**, for now: *Run commands without
+asking* on for the agent in the Mac app, or `"preset": "trusted"` in the
+settings file. Under careful its run does not start — `acp_needs_trusted`,
+*Grok Build runs only with Run commands without asking on* on the task —
+and nothing of the machine's is read. The reason is that Grok Build runs
+some tools without asking anybody, whatever it is told: its web search,
+which runs on xAI's side, so nothing on the machine can stop it before it
+has gone out with what the model put in it, and a fixed list of
+read-only shell commands. Careful promises that nothing runs that it did
+not allow, and for Grok Build it could only end the run after the fact.
+Careful for Grok Build is a later task; the rules it would use — a check
+of the person's settings before the run, every tool known by its name,
+every call judged as it is reported — stay in the code for it.
 
-- its environment turns off, by the switches its guide gives, memory
-  across sessions, cloud agents, the feedback tool, Auto mode, saved
-  "Always allow" answers, and bash run without asking under a sandbox; and
-  under careful subagents, workflows, web fetch, with the `workspace`
-  sandbox on (writes to the working folder, temporary folders and
-  `~/.grok` only) unless more folders were given;
-- a careful run does not start (`acp_auto_allowed`, with the file and the
-  rule on the task) while a setting would let a tool run without asking:
-  in `~/.claude/settings(.local).json`, a project's `.claude/` up to its
-  repository's root, Claude Code's managed settings, `~/.grok/` and
-  `/etc/grok/`'s `config.toml`, `managed_config.toml` and
-  `requirements.toml`, or a project's `.grok/config.toml` — a
-  `defaultMode` other than `default` or `plan`, an allow rule for `Bash`,
-  `Edit`, `Write`, `WebFetch`, an MCP tool or `*`, `[ui] permission_mode`
-  other than asking, `[ui] yolo`, `[sandbox] auto_allow_bash`, an
-  `[agent]` of its own — or Grok Build's saved answers for the folder;
-- every tool call it reports is judged by the same rules, and one that
-  ran and fails them ends the run and its whole process tree at once. A
-  web search runs without asking and cannot be turned off: it ends a
-  careful run, after it ran.
+Under trusted, what still holds is that the agent reaches no MCP server
+but its own Tuff:
+
+- an MCP tool is the agent's Tuff only when Grok Build's own name for the
+  call (which its harness writes and the model cannot) says it is one —
+  its `use_tool`, or a name that is itself `tuff_agent__…` — and what the
+  model wrote names `tuff_agent` too. A shell, a read or a fetch is what it
+  is, whatever server its title or input name. A `use_tool` that names a
+  file, a tool name outside the names' characters, or a call whose server
+  cannot be told is refused, and so is any call that names another server
+  anywhere (Grok Build's own `cursor` included);
+- the daemon route's `Execute`, a code cell that can call any server it
+  was handed, is refused while the isolation is on;
+- its environment turns off, by the switches its guide gives, its scan of
+  Claude Code's and Cursor's MCP configs and hooks, the servers its
+  account manages, memory across sessions, the search of its other
+  sessions, cloud agents, the feedback tool, Auto mode, saved "Always
+  allow" answers, bash run without asking under a sandbox, and its own
+  update in the middle of a run;
+- every tool call it reports is judged by the same rules, and an MCP call
+  that ran on another server ends the run and its whole process tree at
+  once.
 
 Before a run the runner reads `~/.cursor/mcp.json`, `~/.grok/config.toml`,
 `~/.claude.json`, and `.cursor/mcp.json`, `.grok/config.toml` and
@@ -374,8 +386,8 @@ its scan of Claude Code's and Cursor's configs off. Then:
   run.
 - before the prompt the runner waits for Grok Build to report every MCP
   server it connected; any but `tuff_agent` that was ever connected stops
-  the run (`acp_other_mcp`), and so, under careful, does a report that
-  does not come in 20 seconds.
+  the run (`acp_other_mcp`), and so, unless `"isolate_mcp": false`, does a
+  report that does not come in 20 seconds.
 
 **Cursor** is started only with `"experimental_cursor": true` in the
 settings file: it was not seen in a live run. Otherwise a run the server
@@ -481,12 +493,14 @@ agent is not set to be reached by a runner on its page.
   Build's `agent` link is never taken for Cursor. Antigravity over ACP
   with `"experimental_agy": "acp"`, Cursor with `"experimental_cursor":
   true`. A server too old to know the new CLIs is said hello to with the
-  ones it knows. After two security reviews, Grok Build under careful is
-  held by its own switches in its environment, refuses to start beside a
-  setting that would let it run a tool without asking
-  (`acp_auto_allowed`), runs only the tools the runner knows by name,
-  and has every tool call it reports judged at every update; a refused one
-  that ran ends the run and kills its whole process tree.
+  ones it knows. After three security reviews, Grok Build runs only under
+  trusted (`acp_needs_trusted` under careful), since its web search and
+  its read-only commands run without asking; it is held by its own
+  switches in its environment, an MCP call is the agent's Tuff only when
+  Grok Build's own name for it says so, whatever the model wrote, and
+  every tool call it reports is judged at every update, an MCP call on
+  another server that ran ending the run and killing its whole process
+  tree.
 
 - **0.3.3** — A CLI runs with its own folder and the login shell's
   `PATH` before the runner's. Codex is a Node script, and the Mac app,

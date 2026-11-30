@@ -276,6 +276,10 @@ const THINKING_SAID: Record<Thinking, string> = {
  * runner last said it found, each with its version, and the one chosen
  * even when the runner did not find it, said so.
  */
+/* Whether the agent runs commands without asking on this Mac; null where nobody can say (a browser, your own server). */
+const noTrust = (_agentId: string): boolean | null => null
+const useTrusted = edition.desktop?.useTrusted ?? noTrust
+
 export function Runtime({ agent, onChanged }: { agent: AgentSettingsRow; onChanged: () => Promise<void> }) {
   const said = {
     cli: agent.cli ?? 'claude',
@@ -330,6 +334,10 @@ export function Runtime({ agent, onChanged }: { agent: AgentSettingsRow; onChang
   })
   const missing = heard && !found.has(cli)
   const Folders = edition.desktop?.here() ? edition.desktop.Folders : null
+  /* Grok Build runs only with “Run commands without asking” on: said under the CLI
+     while it is chosen — in the Mac app only while this Mac's switch is off, in a browser always, since it cannot know. */
+  const trustedHere = useTrusted(agent.actor_id)
+  const needsTrusted = cli === 'grok' && trustedHere !== true
 
   /*
    * The models the chosen CLI offers on its machine, as its runner read
@@ -437,7 +445,20 @@ export function Runtime({ agent, onChanged }: { agent: AgentSettingsRow; onChang
     <div className="flex flex-col gap-2">
       <Panel>
         <div data-agent-runtime className="flex flex-col">
-          <Line label={W.cliLabel} hint={missing ? W.cliInstall(cliName(cli), INSTALL[cli] ?? '') : heard ? W.cliHint : W.cliNotHeard}>
+          <Line
+            label={W.cliLabel}
+            hint={
+              missing ? (
+                W.cliInstall(cliName(cli), INSTALL[cli] ?? '')
+              ) : needsTrusted ? (
+                <span data-agent-cli-needs-trusted>{W.cliNeedsTrusted}</span>
+              ) : heard ? (
+                W.cliHint
+              ) : (
+                W.cliNotHeard
+              )
+            }
+          >
             <Select
               label={W.cliLabel}
               testId="agent-cli"

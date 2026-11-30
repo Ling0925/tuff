@@ -9,7 +9,19 @@ import { lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, w
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
-import { ACP_CLIS, acpArgv, acpEnv, acpIsolation, AUTO_ALLOWED, driveAcp, grokPreflight, isAcp } from './acp.js'
+import {
+  ACP_CLIS,
+  acpArgv,
+  acpEnv,
+  acpIsolation,
+  AUTO_ALLOWED,
+  driveAcp,
+  grokPreflight,
+  isAcp,
+  NEEDS_TRUSTED,
+  NEEDS_TRUSTED_SAID,
+  needsTrusted,
+} from './acp.js'
 import { agentOf, argv, flat, label, MCP_NAME, mcpUrl, prompt, RUNS_CLIS, sessionId, TOKEN_ENV } from './fields.js'
 import { agyIsolation, agySettings, isolation } from './mcp.js'
 import { checkDirs } from './settings.js'
@@ -417,6 +429,15 @@ export function startRun({
      tool of theirs run without asking stops the run; where the program
      was not seen asking, or one is called `tuff_agent`, it does not start. */
   function prepareAcp(more) {
+    /* Grok Build runs only under trusted for now (`needsTrusted`): under
+       careful nothing of the machine's is read and nothing is spawned. */
+    if (needsTrusted(settings.cli, settings.preset)) {
+      log(
+        '  Grok Build runs only under trusted for now: "Run commands without asking" in the Mac app, or "preset": "trusted" in the settings file.',
+      )
+      missing = { why: NEEDS_TRUSTED, said: NEEDS_TRUSTED_SAID }
+      return null
+    }
     try {
       iso = acpIsolation({ cli: settings.cli, dir: settings.dir, more, server: settings.server, home: env.HOME || homedir(), env })
     } catch {
@@ -427,7 +448,9 @@ export function startRun({
       missing = { why: ACP_TUFF_SERVER, said }
       return null
     }
-    /* Careful: Grok Build does not start while a setting of the person's would let it run a tool without asking. */
+    /* Careful: Grok Build does not start while a setting of the person's
+       would let it run a tool without asking. Kept for the follow-up that
+       lets careful run it; `needsTrusted` stops it above meanwhile. */
     if (settings.cli === 'grok' && settings.preset !== 'trusted') {
       let found
       try {

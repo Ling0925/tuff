@@ -170,9 +170,19 @@ test('Runtime: the CLI, model, thinking and how many at once are saved, read bac
   await expect(cli.locator('option[value="codex"]')).toBeEnabled()
   await expect(cli.locator('option[value="grok"]')).toBeEnabled()
   await expect(cli.locator('option[value="cursor"]')).toHaveCount(0)
+
+  // Grok Build runs only with “Run commands without asking”: a browser cannot see this Mac's switch, so it says so while Grok is chosen.
+  const needsTrusted = runtime.locator('[data-agent-cli-needs-trusted]')
+  await expect(needsTrusted).toHaveCount(0)
   let saved = patched()
+  await cli.selectOption('grok')
+  expect((await saved).status()).toBe(200)
+  await expect(needsTrusted).toHaveText('Grok Build needs “Run commands without asking”.')
+
+  saved = patched()
   await cli.selectOption('codex')
   expect((await saved).status()).toBe(200)
+  await expect(needsTrusted).toHaveCount(0)
 
   const model = runtime.getByTestId('agent-model')
   await expect(model).toHaveAttribute('placeholder', 'Codex default')

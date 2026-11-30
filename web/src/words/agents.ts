@@ -177,6 +177,8 @@ export const AGENTS = say({
     (name: string, how: string) => `${name} n’est pas encore sur son ordinateur. Installez-le avec ${how}, puis redémarrez le runner.`,
   ],
   cliNotThere: [(machine: string) => `Not on ${machine}`, (machine: string) => `Absent de ${machine}`],
+  /* Grok Build runs only with the Mac's “Run commands without asking” on, for now. */
+  cliNeedsTrusted: ['Grok Build needs “Run commands without asking”.', 'Grok Build a besoin de « Exécuter des commandes sans demander ».'],
   cliNotSeen: ['Not found yet', 'Pas encore trouvé'],
   modelLabel: ['Model', 'Modèle'],
   modelHint: ['Leave empty for its default', 'Laissez vide pour le modèle par défaut'],
