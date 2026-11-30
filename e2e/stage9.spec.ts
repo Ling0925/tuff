@@ -11586,7 +11586,7 @@ test('a message can be formatted, carry a link and an emoji, and call somebody i
     chosen.addRange(range)
   })
   await expect.poll(() => page.evaluate(() => getSelection()?.toString())).toBe('the docs')
-  await page.getByLabel('Link').click()
+  await page.getByLabel('Link', { exact: true }).click()
   await page.getByPlaceholder('Paste or type a link').fill('example.com/docs')
   await page.keyboard.press('Enter')
   await page.keyboard.press('End')

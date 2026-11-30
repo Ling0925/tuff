@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { BAR, SAYS } from '../data/words.js'
 import { CHAT as W } from '../words/chat.js'
 import { Icon } from './glyphs.jsx'
@@ -228,6 +228,23 @@ export function Chat({
    * thread opened closes it, and it opened closes the thread.
    */
   const shared = sharedAsked && onShared && room && roomId && !ends ? sharedAsked : undefined
+  /*
+   * The panel on its way shut, beside the room: kept on the screen for the
+   * fifth of a second it takes to fold away, as a thread is, while the room
+   * widens into its place — gone in a frame, the room jumped wide.
+   */
+  const wasShared = useRef<{ kind: NonNullable<typeof shared>; room: string } | null>(null)
+  const [sharedLeaving, setSharedLeaving] = useState<{ kind: NonNullable<typeof shared>; room: string } | null>(null)
+  useEffect(() => {
+    const was = wasShared.current
+    wasShared.current = shared && roomId ? { kind: shared, room: roomId } : null
+    if (shared || !was || was.room !== roomId || paneHead) return
+    if (!matchMedia('(prefers-reduced-motion: no-preference)').matches) return
+    setSharedLeaving(was)
+    const t = setTimeout(() => setSharedLeaving(null), 200)
+    return () => clearTimeout(t)
+  }, [shared, roomId, paneHead])
+  const sharedShown = shared ?? (sharedLeaving && sharedLeaving.room === roomId ? sharedLeaving.kind : undefined)
   // biome-ignore lint/correctness/useExhaustiveDependencies: a thread opening is what closes it, nothing else
   useEffect(() => {
     if (thread && shared && roomId) onShared?.(null, roomId)
@@ -484,13 +501,13 @@ export function Chat({
           sayTyping,
         })}
       </div>
-      {shared && !paneHead && room && roomId && (
-        <Beside on={beside} shutting={false} frame={frame}>
+      {sharedShown && !paneHead && room && roomId && (
+        <Beside on={beside} shutting={!shared} frame={frame}>
           <SharedPane
             key={roomId}
             roomId={roomId}
             roomName={(room.channel ?? Boolean(room.project_id)) ? `#${roomName(room)}` : roomName(room)}
-            kind={shared}
+            kind={sharedShown}
             beside={beside}
             onKind={(k) => onShared?.(k, roomId)}
             onClose={() => onShared?.(null, roomId)}
