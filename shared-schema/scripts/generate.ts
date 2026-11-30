@@ -110,6 +110,9 @@ const RESPONSES: Record<string, z.ZodType> = {
   ConversationInList: S.ConversationInList,
   ConversationList: S.ConversationList,
   MessagePage: S.MessagePage,
+  // What was shared in a room.
+  SharedInRoom: S.SharedInRoom,
+  SharedInRoomPage: S.SharedInRoomPage,
   RealtimeEvent: S.RealtimeEvent,
   // What the Mac app is told instead of a push.
   DesktopPush: S.DesktopPush,

@@ -340,7 +340,7 @@ files.get('/projects/:projectId/files', async (c) => {
    each, as a 48-pixel tile; Safari on a phone ran out of memory on the list
    and reloaded it over and over. Past the line the row shows the picture's
    mark. */
-function thumbFor(
+export function thumbFor(
   f: { storage_key: unknown; display_key: unknown; content_type: unknown; size_bytes: unknown },
   actorId: string,
 ): string | null {

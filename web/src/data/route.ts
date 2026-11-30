@@ -63,7 +63,14 @@ export type Route =
    * A room, and in it a message to open at — a reply under the message its
    * thread started from.
    */
-  | { view: 'chat'; roomId?: string; messageId?: string; threadId?: string }
+  | {
+      view: 'chat'
+      roomId?: string
+      messageId?: string
+      threadId?: string
+      /** What was shared in the room, beside it — `/chat/:room/shared?kind=`, */
+      shared?: SharedKind
+    }
   | {
       view: 'projects'
       projectId?: string
@@ -89,6 +96,9 @@ export type Route =
        * remembered kind.
        */
       kind?: string
+      /** What was shared in the Chat tab's room, beside it —
+          `/messages/:room/shared?kind=`. */
+      shared?: SharedKind
       /** List, board or calendar — a way of looking, so it lives in the query. */
       mode?: string
       /*
@@ -131,6 +141,19 @@ export type Route =
  * Words, so `/files/7` is still a file.
  */
 export const FILE_PLACES = ['docs', 'images', 'uploads', 'links', 'deleted'] as const
+
+/**
+ * What was shared in a room, by kind. A place
+ * after the room's own address, `/shared`, and which kind in `?kind=`:
+ * Media, the first, says nothing.
+ */
+export const SHARED_KINDS = ['media', 'files', 'links'] as const
+export type SharedKind = (typeof SHARED_KINDS)[number]
+const sharedOf = (q: URLSearchParams): SharedKind => {
+  const k = q.get('kind')
+  return (SHARED_KINDS as readonly string[]).includes(k ?? '') ? (k as SharedKind) : 'media'
+}
+const sharedSaid = (k: SharedKind) => `/shared${k === 'media' ? '' : `?kind=${k}`}`
 
 const SCREENS = ['notifications', 'members', 'chat', 'settings', 'search', 'projects', 'more', 'admin', 'account', 'instance']
 
@@ -302,6 +325,7 @@ export function parse(url: string): Route {
     const id = (s?: string) => (s && /^[0-9a-f-]{36}$/i.test(s) ? s : undefined)
     const room = id(b)
     if (!room) return { view: 'chat' }
+    if (c === 'shared') return { view: 'chat', roomId: room, shared: sharedOf(q) }
     /* `/chat/:room/:message`, or `/chat/:room/:thread/:message` for a reply. */
     const [first, second] = [id(c), id(d)]
     if (first && second) return { view: 'chat', roomId: room, threadId: first, messageId: second }
@@ -316,6 +340,7 @@ export function parse(url: string): Route {
       ...(id ? { projectId: id } : { unknown: a }),
       ...(b ? { tool: b } : {}),
       ...(place ? { kind: place } : number ? { at: number } : c ? { objectId: c } : {}),
+      ...(b === 'messages' && c && d === 'shared' ? { shared: sharedOf(q) } : {}),
       ...(q.get('view') ? { mode: q.get('view')! } : {}),
       ...(q.get('group') ? { group: q.get('group')! } : {}),
       ...(q.get('sort') ? { sort: q.get('sort')! } : {}),
@@ -435,6 +460,7 @@ export function format(r: Route): string {
       return `${here}/projects`
     case 'chat':
       if (!r.roomId) return `${here}/chat`
+      if (r.shared) return `${here}/chat/${r.roomId}${sharedSaid(r.shared)}`
       return [`${here}/chat/${r.roomId}`, r.messageId && r.threadId, r.messageId].filter(Boolean).join('/')
     case 'projects': {
       const project = r.projectId ? slugOf.get(r.projectId) : r.unknown
@@ -443,6 +469,7 @@ export function format(r: Route): string {
          and back returns to `/files/images`. */
       const object = r.at ?? (r.objectId ? (numberOf.get(r.objectId) ?? r.objectId) : r.tool === 'files' && r.kind ? r.kind : undefined)
       const path = [here, project, r.tool, object].filter(Boolean).join('/')
+      if (r.tool === 'messages' && r.objectId && r.shared) return `${path}${sharedSaid(r.shared)}`
       /*
        * How the list is being looked at belongs to the tasks tab and to
        * nothing else. Carrying `?view=board` into Docs is a parameter that

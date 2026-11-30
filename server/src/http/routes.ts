@@ -60,6 +60,7 @@ import { search } from './search.js'
 import { authLimit, clientOf, fromOurEdge, guess, metaOf, onThisMachine, rateLimit, reask, spendOn } from './limits.js'
 import { workspaces } from './workspaces.js'
 import { chat } from './chat.js'
+import { shared } from './shared.js'
 import { inbox } from './inbox.js'
 import { overview } from './overview.js'
 import { webhooks } from './webhooks.js'
@@ -1290,6 +1291,8 @@ app.route('/api', files)
 app.route('/api', versions)
 app.route('/api', search)
 app.route('/api', chat)
+/* What was shared in a room. */
+app.route('/api', shared)
 app.route('/api', roomHooks)
 app.route('/api', inbox)
 app.route('/api', overview)

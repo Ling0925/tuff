@@ -1,5 +1,5 @@
 import type { ProjectInList } from '@tracker/shared-schema'
-import { numbered, type Numbered } from '../data/route.js'
+import { numbered, type Numbered, type SharedKind } from '../data/route.js'
 import { Tasks } from './Tasks.jsx'
 import { ProjectSettings } from './ProjectSettings.jsx'
 import { Activity } from './Activity.jsx'
@@ -89,6 +89,8 @@ export type ProjectProps = {
   /** Which of Files' places the address names — a kind or `deleted` — or
       null for a bare `/files`. */
   kind: string | null
+  /** What was shared in the Chat tab's room, open beside it. */
+  shared?: SharedKind | undefined
   onNavigate: (
     to: {
       tool?: string | undefined
@@ -103,6 +105,8 @@ export type ProjectProps = {
       list?: string | null | undefined
       /** Files' place; `null` leaves it for a bare `/files`. */
       kind?: string | null | undefined
+      /** The Chat tab's room's shared things; absent closes them. */
+      shared?: SharedKind | undefined
     },
     how?: 'settle',
   ) => void
@@ -134,6 +138,7 @@ export function Project({
   labels,
   list,
   kind,
+  shared,
   onNavigate: navigate,
   meId,
   inviteAway = null,
@@ -558,6 +563,8 @@ export function Project({
                lights the same room. */
                 {...(objectId ? { open: objectId } : {})}
                 onRoom={(id, how) => onNavigate({ objectId: id }, how)}
+                shared={shared}
+                onShared={(k, id) => onNavigate({ objectId: id, ...(k ? { shared: k } : {}) })}
               />
             )}
 

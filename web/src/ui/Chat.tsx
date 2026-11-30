@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { BAR, SAYS } from '../data/words.js'
 import { CHAT as W } from '../words/chat.js'
 import { Icon } from './glyphs.jsx'
@@ -12,6 +13,10 @@ import { FirstAndMore, Round } from './chat/roomPeople.jsx'
 import { roomView } from './chat/roomView.jsx'
 import { useRoomTools } from './chat/useRoomTools.jsx'
 import { useRoomHistory } from './chat/useRoomHistory.js'
+import { SharedPane, readShared, sharedReady } from './chat/sharedPane.jsx'
+import { type SharedKind } from '../data/route.js'
+import type { SharedInRoom } from '@tracker/shared-schema'
+import { type Message } from './chat/lines.jsx'
 import { ROOM_KEEPS, THREAD_MAX, THREAD_MIN, THREAD_W, setThreadWidth, threadDragging, useThreadWidth } from './chat/threadWidth.js'
 
 /**
@@ -75,6 +80,12 @@ export type ChatProps = {
   /** Beside the work: what ends the room's
       head in place of its own controls — Open in Chat and Close. */
   ends?: React.ReactNode
+  /** What was shared in the room, open beside it at this tab — from the
+      address. */
+  shared?: SharedKind | undefined
+  /** Opened at a tab, or closed with null: a step in the address. Absent,
+      the room has no way to it. */
+  onShared?: ((kind: SharedKind | null, roomId: string) => void) | undefined
 }
 
 export function Chat({
@@ -94,6 +105,8 @@ export function Chat({
   onBack,
   at,
   ends,
+  shared: sharedAsked,
+  onShared,
 }: ChatProps) {
   const {
     setFetched,
@@ -170,6 +183,7 @@ export function Chat({
     projectId,
     conversationId,
     meId,
+    sharedOpen: Boolean(sharedAsked && onShared && !ends),
     onRoomsChanged,
     onRoomGone,
     onWide,
@@ -208,6 +222,53 @@ export function Chat({
     setBeat,
   })
 
+  /*
+   * What was shared in the room, where a thread would stand — beside the
+   * room, or over it where there is no beside. One of the two at a time: a
+   * thread opened closes it, and it opened closes the thread.
+   */
+  const shared = sharedAsked && onShared && room && roomId && !ends ? sharedAsked : undefined
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a thread opening is what closes it, nothing else
+  useEffect(() => {
+    if (thread && shared && roomId) onShared?.(null, roomId)
+  }, [thread])
+  // biome-ignore lint/correctness/useExhaustiveDependencies: it opening is what closes the thread, nothing else
+  useEffect(() => {
+    if (shared) setThread(null)
+  }, [shared])
+  /* A row pressed: the room opened at its message. Beside the room the
+     list stays, to press the next one; over it, or for a reply, whose
+     thread takes the place, it goes. */
+  const fromShared = (it: SharedInRoom) => {
+    if (!roomId) return
+    if (!beside || it.parent_id) onShared?.(null, roomId)
+    void reach({ id: it.message_id, parent_id: it.parent_id } as Message)
+  }
+  /* The way to it, among the room's controls — read ahead under the
+     pointer, and the press waits for the first page, up to 400 ms, so it
+     opens with its list. */
+  const sharedButton = (round: boolean) =>
+    onShared &&
+    roomId &&
+    !ends && (
+      <button
+        type="button"
+        data-testid="open-shared"
+        aria-label={W.shared}
+        title={W.shared}
+        aria-pressed={Boolean(shared)}
+        onPointerEnter={() => void readShared(roomId, shared ?? 'media').catch(() => {})}
+        onClick={() => (shared ? onShared(null, roomId) : void sharedReady(roomId, 'media').then(() => onShared('media', roomId)))}
+        className={`flex shrink-0 items-center justify-center rounded-full ${round ? 'size-9' : 'size-8 mouse:hover:bg-[var(--hover)]'}`}
+        style={{
+          color: shared ? 'var(--accent)' : 'var(--ink-2)',
+          ...(round ? { background: 'var(--track)' } : {}),
+        }}
+      >
+        <Icon name="image" size={16} />
+      </button>
+    )
+
   return (
     /*
      * A reading column down the middle of the screen.
@@ -220,11 +281,11 @@ export function Chat({
      */
     <div
       ref={frame}
-      className={`thread-ease mx-auto flex h-full w-full ${head && beside ? 'max-w-[calc(824px+var(--thread-w,360px))]' : 'max-w-[800px]'}`}
+      className={`thread-ease mx-auto flex h-full w-full ${(head || shared) && beside ? 'max-w-[calc(824px+var(--thread-w,360px))]' : 'max-w-[800px]'}`}
     >
       {/* The room. Kept, not unmounted, while a thread is over it on a narrow
         screen — coming back is to where it was read to. */}
-      <div className={`min-w-px flex-1 flex-col ${head && !beside ? 'hidden' : 'flex'}`}>
+      <div className={`min-w-px flex-1 flex-col ${(head || shared) && !beside ? 'hidden' : 'flex'}`}>
         {/*
         Which room, on the project's own bar beside the tabs.
         
@@ -286,6 +347,7 @@ export function Chat({
               {ends ?? (
                 <>
                   <Find value={words} onChange={setWords} label={W.findInConversation} testId="find-room" />
+                  {sharedButton(true)}
                   <RoomNotify round room={room} onChanged={refreshRooms} />
                   {!alone && settings}
                 </>
@@ -374,6 +436,7 @@ export function Chat({
             {/* Its name, its people, and throwing it away — for whoever the
               server says may. */}
             <span className="ml-auto flex shrink-0 items-center gap-1">
+              {!conversationId && sharedButton(false)}
               {!conversationId && <RoomNotify room={room} onChanged={refreshRooms} />}
               {!conversationId && settings}
             </span>
@@ -421,6 +484,20 @@ export function Chat({
           sayTyping,
         })}
       </div>
+      {shared && !paneHead && room && roomId && (
+        <Beside on={beside} shutting={false} frame={frame}>
+          <SharedPane
+            key={roomId}
+            roomId={roomId}
+            roomName={(room.channel ?? Boolean(room.project_id)) ? `#${roomName(room)}` : roomName(room)}
+            kind={shared}
+            beside={beside}
+            onKind={(k) => onShared?.(k, roomId)}
+            onClose={() => onShared?.(null, roomId)}
+            onReach={fromShared}
+          />
+        </Beside>
+      )}
       {paneHead && room && roomId && (
         <Beside on={beside} shutting={!head} frame={frame}>
           <ThreadPane

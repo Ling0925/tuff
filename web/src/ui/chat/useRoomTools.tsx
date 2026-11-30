@@ -24,6 +24,7 @@ export function useRoomTools({
   projectId,
   conversationId,
   meId,
+  sharedOpen = false,
   onRoomsChanged,
   onRoomGone,
   onWide,
@@ -64,6 +65,8 @@ export function useRoomTools({
   projectId: ChatProps['projectId']
   conversationId: ChatProps['conversationId']
   meId: ChatProps['meId']
+  /** What was shared in the room is open beside it. */
+  sharedOpen?: boolean
   onRoomsChanged: ChatProps['onRoomsChanged']
   onRoomGone: ChatProps['onRoomGone']
   onWide: ChatProps['onWide']
@@ -301,7 +304,7 @@ export function useRoomTools({
     return () => watch.disconnect()
   }, [threadW])
   /* The bar over the room widens with it while a thread is beside it. */
-  const wideNow = Boolean(head && beside)
+  const wideNow = Boolean((head || sharedOpen) && beside)
   useEffect(() => {
     onWide?.(wideNow)
   }, [wideNow, onWide])

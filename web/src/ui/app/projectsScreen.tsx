@@ -190,6 +190,7 @@ export function projectsScreen({
             /* Files' place; `''` while the address names a thing inside
                  the tool instead, so nothing settles a kind over it. */
             kind={beneath.view === 'projects' ? (beneath.kind ?? (beneath.at || beneath.objectId ? '' : null)) : null}
+            shared={beneath.view === 'projects' ? beneath.shared : undefined}
             onNavigate={(to, how) => {
               /* From the screen underneath, which is this one: a
                    navigation made while the palette is open is a
@@ -233,6 +234,9 @@ export function projectsScreen({
                 ...(mode ? { mode } : {}),
                 ...(list ? { list } : {}),
                 ...(kind && tool === 'files' ? { kind } : {}),
+                /* What was shared in the room, only when asked for: any
+                   other step in the project closes it. */
+                ...(to.shared && tool === 'messages' ? { shared: to.shared } : {}),
                 ...kept,
               })
             }}

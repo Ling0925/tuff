@@ -788,6 +788,9 @@ export function App() {
                             ? { id: beneath.messageId, thread: beneath.threadId ?? null }
                             : undefined
                         }
+                        /* What was shared in it, beside it. */
+                        shared={beneath.view === 'chat' ? beneath.shared : undefined}
+                        onShared={(k) => navigate(k ? { view: 'chat', roomId: room, shared: k } : { view: 'chat', roomId: room })}
                       />
                     </RoomBar>
                   ) : (

@@ -35,6 +35,21 @@ export const CHAT = say({
     (day: string, time: string, inThread: boolean) => `${day}, ${time}${inThread ? ' · dans un fil de discussion' : ''}`,
   ],
   showMore: ['Show more', 'Afficher plus'],
+  /** What was shared in a room. */
+  shared: ['Media, files and links', 'Médias, fichiers et liens'],
+  closeShared: ['Close media, files and links', 'Fermer les médias, fichiers et liens'],
+  sharedMedia: ['Media', 'Médias'],
+  sharedFiles: ['Files', 'Fichiers'],
+  sharedLinks: ['Links', 'Liens'],
+  noMedia: ['No photos or videos yet', 'Aucune photo ni vidéo pour l’instant'],
+  noFiles: ['No files yet', 'Aucun fichier pour l’instant'],
+  noLinks: ['No links yet', 'Aucun lien pour l’instant'],
+  /** Under the empty tab: where they come from. */
+  sharedHint: ['What people send here shows up in this list.', 'Ce que les personnes envoient ici apparaît dans cette liste.'],
+  /** On a row: who sent it and when. */
+  sharedBy: [(name: string, when: string) => `${name} · ${when}`, (name: string, when: string) => `${name} · ${when}`],
+  showInChat: ['Show in chat', 'Afficher dans la discussion'],
+  openLink: ['Open link', 'Ouvrir le lien'],
   placeholder: [
     (name: string) => `Message ${name}`.trim(),
     (name: string) => (name ? `Envoyer un message à ${name}` : 'Envoyer un message'),

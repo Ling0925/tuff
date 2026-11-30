@@ -915,6 +915,46 @@ export const MessagePage = z.object({
 })
 
 /**
+ * `GET /api/conversations/:id/shared?kind=media|files|links` — what was
+ * shared in a room, newest first: its pictures and videos, its other
+ * files, or the addresses said in it. Each
+ * item says the message it came in, so a client can open the room there.
+ */
+export const SharedInRoom = z.object({
+  /** The file's id, or for a link the message's and where in it: `<message>:<n>`. */
+  id: z.string(),
+  message_id: Uuid,
+  /** The message a reply hangs from, when it was said in a thread. */
+  parent_id: Uuid.nullable(),
+  /** When the message was said. */
+  created_at: z.string(),
+  /** Null for somebody brought across from Slack by name — `said_as`. */
+  author_id: Uuid.nullable(),
+  author_name: z.string(),
+  author_avatar_url: SignedLink.nullable().optional(),
+  /** Media and Files: the file. */
+  file: z
+    .object({
+      id: Uuid,
+      name: z.string(),
+      content_type: z.string().nullable(),
+      size_bytes: z.number().nullable(),
+      pixel_width: z.number().nullable(),
+      pixel_height: z.number().nullable(),
+      /** A picture's copy for showing, signed for this reader; null for a video or another file. */
+      thumb_url: SignedLink.nullable(),
+    })
+    .optional(),
+  /** Links: the address, and its card's title or the words it was put on. */
+  link: z.object({ url: z.string(), title: z.string().nullable() }).optional(),
+})
+export const SharedInRoomPage = z.object({
+  items: z.array(SharedInRoom),
+  next_cursor: z.string().nullable(),
+})
+export type SharedInRoom = z.infer<typeof SharedInRoom>
+
+/**
  * What a socket says — `{ topic, kind, payload }`, the fact and the ids,
  * never the row: whoever hears it reads again through the endpoint they
  * would have used anyway. `tick` frames are not JSON and not this.

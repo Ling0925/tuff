@@ -600,6 +600,12 @@ data class Contract (
     @SerialName("SetupState")
     val setupState: SetupState? = null,
 
+    @SerialName("SharedInRoom")
+    val sharedInRoom: SharedInRoom? = null,
+
+    @SerialName("SharedInRoomPage")
+    val sharedInRoomPage: SharedInRoomPage? = null,
+
     @SerialName("SharedProject")
     val sharedProject: SharedProject? = null,
 
@@ -4611,6 +4617,66 @@ data class SetupState (
 
     @SerialName("owner_email")
     val ownerEmail: String? = null
+)
+
+@Serializable
+data class SharedInRoom (
+    @SerialName("author_avatar_url")
+    val authorAvatarURL: String? = null,
+
+    @SerialName("author_id")
+    val authorID: String? = null,
+
+    @SerialName("author_name")
+    val authorName: String,
+
+    @SerialName("created_at")
+    val createdAt: String,
+
+    val file: FileClass? = null,
+    val id: String,
+    val link: Link? = null,
+
+    @SerialName("message_id")
+    val messageID: String,
+
+    @SerialName("parent_id")
+    val parentID: String? = null
+)
+
+@Serializable
+data class FileClass (
+    @SerialName("content_type")
+    val contentType: String? = null,
+
+    val id: String,
+    val name: String,
+
+    @SerialName("pixel_height")
+    val pixelHeight: Double? = null,
+
+    @SerialName("pixel_width")
+    val pixelWidth: Double? = null,
+
+    @SerialName("size_bytes")
+    val sizeBytes: Double? = null,
+
+    @SerialName("thumb_url")
+    val thumbURL: String? = null
+)
+
+@Serializable
+data class Link (
+    val title: String? = null,
+    val url: String
+)
+
+@Serializable
+data class SharedInRoomPage (
+    val items: List<SharedInRoom>,
+
+    @SerialName("next_cursor")
+    val nextCursor: String? = null
 )
 
 @Serializable
