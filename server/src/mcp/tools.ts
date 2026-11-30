@@ -685,7 +685,7 @@ export function tuffServer(given: Call, site: string, reader?: Reader): McpServe
       title: z.string(),
       /** The task's own body, in Markdown — comments are for talking about it. */
       description: z.string().optional(),
-      /** Absent puts it in the project's Triage when it has one, else its first list. */
+      /** Absent puts it in the project's Triage when one takes outside work, else its first open list. */
       list_id: z.string().nullish(),
       due_on: z.string().optional(),
       /** urgent, high, medium or low — absent means no priority. */
@@ -936,7 +936,7 @@ export function tuffServer(given: Call, site: string, reader?: Reader): McpServe
      each task made, then the body written once with the lines as chips. */
   made.tasks_from_doc = server.tool(
     'tasks_from_doc',
-    "Make a task of each of these lines of a document, as the Make a task button does: each line is the exact words of one line in it (a paragraph, a heading, a list item, or one line of several joined by line breaks), or a part of one, a mention in it written @Name. A line with a line break in it is that many lines and that many tasks. The whole line is the task's title and becomes the task in the document; only a line longer than 300 characters has its title cut, with the whole line in the task's description. Each task goes in the document's project, in its first list, and points back at the document; the line in the document becomes the task, shown with its status. Answers each task's id, handle and url.",
+    "Make a task of each of these lines of a document, as the Make a task button does: each line is the exact words of one line in it (a paragraph, a heading, a list item, or one line of several joined by line breaks), or a part of one, a mention in it written @Name. A line with a line break in it is that many lines and that many tasks. The whole line is the task's title and becomes the task in the document; only a line longer than 300 characters has its title cut, with the whole line in the task's description. Each task goes in the document's project, in its first open list, and points back at the document; the line in the document becomes the task, shown with its status. Answers each task's id, handle and url.",
     { doc_id: z.uuid(), lines: z.array(z.string().min(1).max(2000)).min(1).max(50) },
     async ({ doc_id, lines: asked }) => {
       /* A task's title is one line: a line sent with breaks in it is that many lines. */

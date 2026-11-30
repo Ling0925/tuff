@@ -1,3 +1,4 @@
+import { defaultTaskList } from '@tracker/shared-schema'
 import { useState, useCallback, useEffect, useRef, useLayoutEffect, useMemo } from 'react'
 import { api, unlessOffline } from '../../data/api.js'
 import { onABoard } from '../../data/boardApi.js'
@@ -771,13 +772,13 @@ export function useTaskData({
    * made while a list is open belongs to it, and asking again is asking
    * somebody to repeat what the screen already knows.
    */
-  /* Into the list being looked at, or the first one — a task made with no
-     list is a task with nowhere to be. */
+  /* Into the list being looked at, or the open one work starts in — a task
+     made with no list is a task with nowhere to be. */
   const taskWhat = (into?: string, forWhom?: string): What => ({
     kind: 'task',
     projectId,
     /* Never Triage by hand: that is for what did not come from the team. */
-    list: into ?? list ?? (lists.find((l) => !l.intake) ?? lists[0])?.id ?? null,
+    list: into ?? list ?? defaultTaskList(lists)?.id ?? null,
     ...(forWhom ? { who: forWhom } : {}),
   })
 

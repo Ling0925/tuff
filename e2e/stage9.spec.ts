@@ -84,6 +84,38 @@ test('every tool says how to make a thing before anything exists', async ({ page
   await expect(page.getByTestId('docs-add')).toBeVisible()
 })
 
+test('a new task starts in Todo, and a Backlog column still makes one in Backlog', async ({ page }) => {
+  await login(page)
+  const stamp = Date.now()
+  await openProject(page, 'Onboarding')
+  await page.getByTestId('tool-tasks').click()
+
+  const ordinary = `Ordinary ${stamp}`
+  await page.getByTestId('create-new-task').click()
+  await expect(page.getByTestId('new-task').locator('[data-status]')).toHaveAttribute('data-status', 'Todo', {
+    timeout: 15_000,
+  })
+  await page.getByTestId('new-title').fill(ordinary)
+  await page.getByTestId('new-title').press('Enter')
+  await expect(page.getByTestId('new-title')).toHaveCount(0, { timeout: 15_000 })
+  await backFromMade(page)
+  await expect(statusOf(page, ordinary)).toHaveAttribute('data-status', 'Todo', { timeout: 15_000 })
+
+  await shownAs(page, 'board')
+  await viewAnswers(page, false)
+  const backlog = page.locator('[data-column="Backlog"]')
+  const explicit = `Explicit backlog ${stamp}`
+  await backlog.getByRole('button', { name: 'Add Task' }).click()
+  await expect(page.getByTestId('new-task').locator('[data-status]')).toHaveAttribute('data-status', 'Backlog', {
+    timeout: 15_000,
+  })
+  await page.getByTestId('new-title').fill(explicit)
+  await page.getByTestId('new-title').press('Enter')
+  await expect(page.getByTestId('new-title')).toHaveCount(0, { timeout: 15_000 })
+  await backFromMade(page)
+  await expect(backlog.getByText(explicit)).toBeVisible({ timeout: 15_000 })
+})
+
 test('a board column makes a task in that column, not in Backlog', async ({ page }) => {
   await login(page)
   await openProject(page, 'Onboarding')
@@ -2964,6 +2996,10 @@ test('a list is not taken away without saying where its tasks go', async ({ page
   await openProject(page, `Tidying ${stamp}`)
   await page.getByTestId('tool-tasks').click()
   await make(page, page.getByTestId('create-new-task'), `Stray ${stamp}`)
+  await expect(statusOf(page, `Stray ${stamp}`)).toHaveAttribute('data-status', 'Todo', {
+    timeout: 15_000,
+  })
+  await setStatus(page, `Stray ${stamp}`, 'Backlog')
   await expect(statusOf(page, `Stray ${stamp}`)).toHaveAttribute('data-status', 'Backlog', {
     timeout: 15_000,
   })
@@ -5482,8 +5518,8 @@ test("the bands stand in the lists' order, not in the order the work touched the
 
   /*
    * The oldest task is finished and the newer one is not, so reading the
-   * rows in order meets Done before Backlog. The bands used to be built in
-   * exactly that order — a project like this one drew Backlog under Done,
+   * rows in order meets Done before Todo. The bands used to be built in
+   * exactly that order — a project like this one drew Todo under Done,
    * or Done, Doing, In review in whatever order somebody had worked.
    */
   await setStatus(page, `One ${stamp}`, 'Done')
@@ -5493,7 +5529,7 @@ test("the bands stand in the lists' order, not in the order the work touched the
 
   const bands = page.locator('[data-band]')
   await expect(bands).toHaveCount(2, { timeout: 15_000 })
-  await expect(bands.nth(0)).toContainText('Backlog')
+  await expect(bands.nth(0)).toContainText('Todo')
   await expect(bands.nth(1)).toContainText('Done')
 
   /* And they are parted by their blocks' own ground, not by a rule: each
@@ -5781,7 +5817,7 @@ test('a made task clears the field and lands where it can be seen', async ({ pag
   await expect(page.locator('[data-task]').first()).toContainText(`Newer ${stamp}`)
   await shownAs(page, 'board')
   await viewAnswers(page, false)
-  const column = page.locator('[data-column="Backlog"]')
+  const column = page.locator('[data-column="Todo"]')
   await expect(column.locator('[data-card]').first()).toContainText(`Newer ${stamp}`)
 
   // Opened again, it is empty rather than holding the last thing made.
@@ -7263,7 +7299,7 @@ test('the log says what was changed and to what', async ({ page }) => {
   await expect(feed.first()).toBeVisible({ timeout: 15_000 })
 
   // Where it went, and where it came from.
-  await expect(feed.filter({ hasText: 'moved' }).first()).toContainText('to In Progress, from Backlog')
+  await expect(feed.filter({ hasText: 'moved' }).first()).toContainText('to In Progress, from Todo')
   // Who it was given to.
   await expect(feed.filter({ hasText: /\bassigned\b/ }).first()).toContainText('to Dev')
   // The date it was given, said the way a person says a date.
@@ -7948,16 +7984,16 @@ test('cards are taken on the board, and a drag carries all of them', async ({ pa
   await shownAs(page, 'board')
   await viewAnswers(page, false)
 
-  const backlog = page.locator('[data-column="Backlog"] [data-card]')
-  await expect(backlog).toHaveCount(3, { timeout: 15_000 })
+  const cards = page.locator('[data-column="Todo"] [data-card]')
+  await expect(cards).toHaveCount(3, { timeout: 15_000 })
 
   /*
    * The spec said this screen did not need a selection, because a card is
    * dragged. A drag moves one card, so that was never a bulk gesture — and
    * the list a card is in is one of four questions a run of cards gets asked.
    */
-  await backlog.nth(0).click({ modifiers: ['Meta'] })
-  await backlog.nth(2).click({ modifiers: ['Shift'] })
+  await cards.nth(0).click({ modifiers: ['Meta'] })
+  await cards.nth(2).click({ modifiers: ['Shift'] })
   await expect(page.locator('[data-taken-bar]')).toContainText('3 selected')
   await expect(page.locator('[data-card][data-taken]')).toHaveCount(3)
   // A modifier never opens the task it was pressed on.
@@ -7965,7 +8001,7 @@ test('cards are taken on the board, and a drag carries all of them', async ({ pa
 
   /* And the drag carries the rest: one of four taken dragged alone, with
      three left behind, is the gesture half-done. */
-  const from = (await backlog.nth(1).boundingBox())!
+  const from = (await cards.nth(1).boundingBox())!
   const doing = (await page.locator('[data-column="In Progress"]').boundingBox())!
   await page.mouse.move(from.x + 60, from.y + 40)
   await page.mouse.down()
@@ -7982,7 +8018,7 @@ test('cards are taken on the board, and a drag carries all of them', async ({ pa
    * moving.
    */
   await expect(page.locator('[data-carrying]')).toHaveText('3')
-  await expect(backlog).toHaveCount(0)
+  await expect(cards).toHaveCount(0)
   let writes = 0
   page.on('requestfinished', (r) => {
     if (r.method() === 'PATCH' && r.url().includes('/api/tasks/')) writes++
@@ -7990,7 +8026,7 @@ test('cards are taken on the board, and a drag carries all of them', async ({ pa
   await page.mouse.up()
 
   await expect(page.locator('[data-column="In Progress"] [data-card]')).toHaveCount(3, { timeout: 15_000 })
-  await expect(backlog).toHaveCount(0)
+  await expect(cards).toHaveCount(0)
 
   /* It survives the server, not only the screen — once all three have been
      written. They go one after another, each after the one before it, so

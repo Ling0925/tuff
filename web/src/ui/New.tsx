@@ -1,4 +1,4 @@
-import type { Repeat } from '@tracker/shared-schema'
+import { defaultTaskList, type Repeat } from '@tracker/shared-schema'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { PersonInWorkspace } from '@tracker/shared-schema'
@@ -819,9 +819,9 @@ function TaskMaker({ what, d, setD, onClose, onMade, onMore }: MakerProps<Extrac
     setD((was) => (was.project ? was : { ...was, ...OF_THE_PROJECT, project: top }))
   }, [top, setD])
 
-  /* Where it will land when nobody says: the first list, which is where the
-     server puts it — said, rather than an empty status the task never has. */
-  const status = d.list || (lists.find((l) => !l.intake) ?? lists[0])?.id || null
+  /* Where it will land when nobody says — said, rather than an empty status
+     the task never has. */
+  const status = d.list || defaultTaskList(lists)?.id || null
   const named = W.theNewTask
   /* Nobody chosen, in a list an agent takes: the agent is who it goes to,
      said in the quiet ink. */

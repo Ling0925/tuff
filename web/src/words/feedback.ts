@@ -75,9 +75,9 @@ export const FEEDBACK = say({
     '开启后会添加一个接收请求的「分诊」列表。',
   ],
   noTriage: [
-    'Requests go to your first list. Turn on Triage to review them first.',
-    'Les demandes vont dans votre première liste. Activez Triage pour les examiner d’abord.',
-    '请求会进入你的第一个列表。开启分诊可先审核它们。',
+    'Requests go to your first open list. Turn on Triage to review them first.',
+    'Les demandes vont dans votre première liste ouverte. Activez Triage pour les examiner d’abord.',
+    '请求会进入你的第一个待办列表。开启分诊可先审核它们。',
   ],
   managersOnly: [
     'Only people who manage this project can change this.',

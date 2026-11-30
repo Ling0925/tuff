@@ -25,7 +25,7 @@ test('a task is the same row in all three views', async ({ page }) => {
   // The board is a view, not a second tool: the task that was just typed into
   // the list is already a card, with no import or sync step in between.
   await shownAs(page, 'board')
-  await expect(page.locator('[data-column="Backlog"]').getByText(title)).toBeVisible()
+  await expect(page.locator('[data-column="Todo"]').getByText(title)).toBeVisible()
 
   // Moving it is a decision, and the card's age counts from that rather than
   // from when it was created.
@@ -42,7 +42,7 @@ test('a task is the same row in all three views', async ({ page }) => {
    * of them written across the one they had just pressed. A pointer drags a
    * card; a keyboard uses these.
    */
-  const card = page.locator('[data-column="Backlog"] [data-card]').filter({ hasText: title })
+  const card = page.locator('[data-column="Todo"] [data-card]').filter({ hasText: title })
   /* Faded out and taking no pointer, which is not the same as gone: it is
      drawn either way, and what changes is whether anybody can see or press
      it. Asked of the strip it lives in, because that is what carries both. */
@@ -54,9 +54,9 @@ test('a task is the same row in all three views', async ({ page }) => {
   // of them, so this is also the way somebody actually arrives.
   await page.keyboard.press('Tab')
   await expect(moves).toHaveCSS('opacity', '1')
-  // The next list along, which a project starts with as Todo.
-  await card.getByRole('button', { name: '→ Todo' }).click()
-  await expect(page.locator('[data-column="Todo"]').getByText(title)).toBeVisible({
+  // The next list along, which a project starts with as In Progress.
+  await card.getByRole('button', { name: '→ In Progress' }).click()
+  await expect(page.locator('[data-column="In Progress"]').getByText(title)).toBeVisible({
     timeout: 15_000,
   })
 

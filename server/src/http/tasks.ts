@@ -1,7 +1,7 @@
 import { Hono, type Context } from 'hono'
 import { z } from 'zod'
 import { RichBody } from './body.js'
-import { ListColor, ListIcon, Priority, Repeat } from '@tracker/shared-schema'
+import { defaultTaskList, ListColor, ListIcon, Priority, Repeat } from '@tracker/shared-schema'
 import { v7 as uuidv7 } from 'uuid'
 import { generateKeyBetween, generateNKeysBetween } from 'fractional-indexing'
 import { withActor, type Tx } from '../db.js'
@@ -643,20 +643,20 @@ tasks.post('/projects/:projectId/tasks', async (c) => {
        *
        * The list is the only placement now, so a task without one is a task
        * that is in no column of the board and under no heading in the list —
-       * it exists and is nowhere. Whoever asks names a list or gets the first
-       * one, and the rule lives here rather than in each of the three clients.
+       * it exists and is nowhere. Whoever asks names a list or gets the open
+       * one work starts in, and the rule lives here rather than in each of
+       * the three clients.
        */
       /* And with Triage on, what a token makes — an agent, GitHub — waits
-       there to be accepted; what a person makes by hand does not, and goes
-       to the first list after it. */
-      const lists = await tx<{ id: string; intake: boolean }[]>`
-      select id, intake from task_list
+       there to be accepted; what a person makes by hand does not. */
+      const lists = await tx<{ id: string; intake: boolean; finishes: boolean; icon: string }[]>`
+      select id, intake, finishes, icon from task_list
       where project_id = ${projectId} and deleted_at is null
       order by sort_key`
       const intake = lists.find((l) => l.intake)
       /* And what a feedback page files. */
       const fromOutside = ctx.viaMcp || Boolean(ctx.viaGithub) || ctx.feedbackPage === true
-      const firstList = (fromOutside && intake) || lists.find((l) => !l.intake) || lists[0]
+      const firstList = (fromOutside && intake) || defaultTaskList(lists)
       const into_list = into ? into.list_id : (body.data.list_id ?? firstList?.id ?? null)
       /* Made with nobody on it in a list an agent takes: given to that
          agent, as the person's own assignment.

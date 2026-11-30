@@ -13,8 +13,8 @@ list or a mention the title came out empty, the request was refused, and
 nothing said so.
 
 Now the task goes where `POST /projects/:id/tasks` would put it — the
-project's first list, at the head of its column — and the title is read from
-every word in the message, mentions included. The button is only there for
+project's first open list, at the head of its column — and the title is read
+from every word in the message, mentions included. The button is only there for
 somebody who may make tasks in the project, and only in a project's room — a
 direct conversation has no project to hold one.
 

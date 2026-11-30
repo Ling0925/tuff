@@ -1,7 +1,7 @@
 import { useState, useRef } from 'react'
 import { MORE } from '../../data/words.js'
 import { PROJECT_SETTINGS as W } from '../../words/projectSettings.js'
-import { type Field, parseCsv, guess, dayFirstIn, dayOf, priorityOf, labelsOf } from '@tracker/shared-schema'
+import { defaultTaskList, type Field, parseCsv, guess, dayFirstIn, dayOf, priorityOf, labelsOf } from '@tracker/shared-schema'
 import { api, Refused } from '../../data/api.js'
 import { sendHalving } from '../../data/halving.js'
 import { known, ahead } from '../../data/ahead.js'
@@ -35,7 +35,7 @@ export function ImportTasks({ projectId, may, onChanged }: { projectId: string; 
       .join(',')
   }
   const statuses = sheet && cols && cols.status >= 0 ? [...new Set(sheet.rows.map((r) => cell(r, 'status')).filter(Boolean))] : []
-  const firstList = (lists.find((l) => !l.intake) ?? lists[0])?.id ?? ''
+  const firstList = defaultTaskList(lists)?.id ?? ''
   const doneList = lists.find((l) => l.finishes && l.icon === 'done')?.id ?? ''
 
   async function read(file: File) {
@@ -50,7 +50,7 @@ export function ImportTasks({ projectId, may, onChanged }: { projectId: string; 
     setLists(ls)
     /* Each status to the list of its name, case aside, or the first. */
     const named = new Map(ls.map((l) => [l.name.toLowerCase(), l.id]))
-    const first = (ls.find((l) => !l.intake) ?? ls[0])?.id ?? ''
+    const first = defaultTaskList(ls)?.id ?? ''
     const next: Record<string, string> = {}
     for (const s of new Set(body.map((r) => (g.status >= 0 ? (r[g.status] ?? '').trim() : '')).filter(Boolean))) {
       next[s] = named.get(s.toLowerCase()) ?? first

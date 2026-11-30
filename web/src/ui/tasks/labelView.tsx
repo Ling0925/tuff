@@ -1,3 +1,4 @@
+import { defaultTaskList } from '@tracker/shared-schema'
 import { MAKE } from '../../data/words.js'
 import { TASKS as W } from '../../words/tasks.js'
 import { Fluid, LabelChip, type Label } from '../kit.jsx'
@@ -157,8 +158,8 @@ export function labelView({
     fns: React.RefObject<CardFns>
   }): React.ReactNode {
   if (view !== 'labels') return null
-  /* The list the board's own + would use: the first open one, never Triage. */
-  const into = (lists.find((l) => !l.intake && !l.finishes) ?? lists.find((l) => !l.intake) ?? lists[0])?.id ?? null
+  /* The list the board's own + would use. */
+  const into = defaultTaskList(lists)?.id ?? null
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4">
       {/* Down into the tool body's foot, as the board does: its columns are the floor. */}
