@@ -4521,3 +4521,56 @@ aside[data-moving] > [data-fluid] {
     --ink-3: #85858c;
   }
 }
+
+/* Dragging in Files.
+   A target (a folder's row, a step of the path) is outlined, dashed, while
+   anything it could take is held, and filled while the pointer is on it.
+   The outline is a layer of its own that comes in on opacity, behind the
+   row's words (`isolate`, `z-index: -1`), so nothing the row holds moves. */
+.drop-target {
+  position: relative;
+  isolation: isolate;
+}
+.drop-target::after {
+  content: '';
+  position: absolute;
+  inset: 4px;
+  z-index: -1;
+  border-radius: var(--r-row);
+  border: 2px dashed var(--accent);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 150ms var(--ease-out);
+}
+.drop-target[data-drop='ready']::after {
+  opacity: 0.48;
+}
+.drop-target[data-drop='over']::after {
+  opacity: 1;
+  border-style: solid;
+  background: var(--accent-soft);
+}
+/* The row picked up stays where it was, dimmed, until it is let go. */
+[data-dragging] {
+  opacity: 0.4;
+  transition: opacity 150ms var(--ease-out);
+}
+/* The card in the hand comes in a little small and faded. */
+.drag-card {
+  transition:
+    opacity 150ms var(--ease-out),
+    transform 150ms var(--ease-out);
+}
+@starting-style {
+  .drag-card {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .drop-target::after,
+  [data-dragging],
+  .drag-card {
+    transition: none;
+  }
+}

@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Icon, type IconName } from './glyphs.jsx'
 import { type Brand, BrandIcon } from './brandIcons.jsx'
-import { DocMark, Dialog, Hairline, Panel, Popover, Segments, notALogin, linkField } from './kit.jsx'
+import { DocMark, Dialog, Hairline, Panel, Popover, notALogin, linkField, usePhone } from './kit.jsx'
 import { ago } from './chat/messageRow.jsx'
 import { Edge, Lightbox } from './Doc.jsx'
 import { fileLinks } from '../data/files.js'
@@ -12,6 +12,7 @@ import { DOCS as W } from '../words/docs.js'
 import { BYTES } from '../words/bytes.js'
 import { DOC_TEMPLATE } from '../words/docTemplates.js'
 import { FILE_DETAIL } from '../words/fileDetail.js'
+import { type DragKit, DRAGGED_FILE, Grip } from './filesDrag.jsx'
 
 /**
  * A project's Docs, as a list somebody works from — `docs/specs/docs.md`.
@@ -82,10 +83,8 @@ export function originOf(f: DocRow): string | null {
 }
 
 /**
- * The four kinds Files narrows to, Docs first — `docs/specs/docs.md`,
- * "Four kinds and whose". There is no All: the list always shows one kind.
- * A folder, where one is left from before, would be a Docs row; none is
- * drawn.
+ * The four types Files' Type filter narrows to, Docs first.
+ * A folder is of none of them.
  */
 export type DocsFilter = 'docs' | 'images' | 'uploads' | 'links'
 /** Whose rows: everybody's, the reader's own, or everybody else's. */
@@ -95,15 +94,16 @@ export const isImage = (f: DocRow) => f.kind === 'upload' && (f.content_type ?? 
 export const isPdf = (f: DocRow) => f.kind === 'upload' && f.content_type === 'application/pdf'
 
 export function fits(f: DocRow, filter: DocsFilter): boolean {
-  if (filter === 'docs') return f.kind === 'document' || f.kind === 'folder'
+  if (filter === 'docs') return f.kind === 'document'
   if (filter === 'images') return isImage(f)
   if (filter === 'uploads') return f.kind === 'upload' && !isImage(f)
   return f.kind === 'link'
 }
 
 /**
- * Files' place from the address — a kind, or `deleted` for Recently
- * Deleted — or null for anything else, which a bare `/files` settles.
+ * Files' place from the address — `deleted` for Recently Deleted, or one
+ * of the kinds' old addresses, which the screen settles on `?type=` — or
+ * null for anything else.
  */
 export function placeOf(kind: string | null | undefined): DocsFilter | 'deleted' | null {
   return kind === 'docs' || kind === 'images' || kind === 'uploads' || kind === 'links' || kind === 'deleted' ? kind : null
@@ -115,8 +115,7 @@ export function folderAt(kind: string | null | undefined): number | null {
   return m ? Number(m[1]) : null
 }
 
-/** A row being dragged onto a folder carries its id under this type. */
-export const DRAGGED_FILE = 'application/x-tuff-file'
+export { DRAGGED_FILE }
 
 /** Whether a row is one this reader's choice of whose keeps. */
 export function whoseFits(f: DocRow, whose: DocsWhose, meId: string): boolean {
@@ -149,31 +148,25 @@ export function byRecent(a: DocRow, b: DocRow): number {
 }
 
 /*
- * The kind and whose, kept on this machine as the last ones chosen — a view
- * of the list, like a board's narrowed columns (`tasks/view.tsx`), not a
- * thing a team has one answer to. Under the reader's id, so two people on
- * one browser keep their own. A value from before — `all`, `files` — reads
- * as what it became.
+ * Whose, kept on this machine as the last one chosen — a view of the list,
+ * like a board's narrowed columns (`tasks/view.tsx`), not a thing a team
+ * has one answer to. Under the reader's id, so two people on one browser
+ * keep their own. The type is the address's (`?type=`) and is not kept:
+ * `/files` is the top level, a place rather than a default.
  */
-const KIND_KEY = (me: string) => `docs-kind:${me}`
 const WHOSE_KEY = (me: string) => `docs-whose:${me}`
-export function readDocsView(me: string): { kind: DocsFilter; whose: DocsWhose } {
-  let kind: DocsFilter = 'docs'
+export function readDocsView(me: string): { whose: DocsWhose } {
   let whose: DocsWhose = 'recent'
   try {
-    const k = localStorage.getItem(KIND_KEY(me))
-    if (k === 'images' || k === 'links' || k === 'uploads') kind = k
-    else if (k === 'files') kind = 'uploads'
     const w = localStorage.getItem(WHOSE_KEY(me))
     if (w === 'mine' || w === 'shared') whose = w
   } catch {
-    // Private window, blocked storage: Docs and everybody's.
+    // Private window, blocked storage: everybody's.
   }
-  return { kind, whose }
+  return { whose }
 }
-export function keepDocsView(me: string, view: { kind?: DocsFilter; whose?: DocsWhose }): void {
+export function keepDocsView(me: string, view: { whose?: DocsWhose }): void {
   try {
-    if (view.kind) localStorage.setItem(KIND_KEY(me), view.kind)
     if (view.whose) localStorage.setItem(WHOSE_KEY(me), view.whose)
   } catch {
     // Kept for this visit only.
@@ -191,157 +184,308 @@ export function says(f: DocRow, words: string): boolean {
   return [f.name, f.url, f.author_name, originOf(f)].some((s) => (s ?? '').toLowerCase().includes(w))
 }
 
-/** The kinds a list can be narrowed to, and whose rows it shows. */
-export function DocsFilters({
-  value,
+/** Each type's word and glyph, in the order the menu lists them. */
+const TYPES: { key: DocsFilter; label: string; icon: IconName }[] = [
+  { key: 'docs', label: W.docs, icon: 'doc' },
+  { key: 'images', label: W.images, icon: 'image' },
+  { key: 'uploads', label: W.uploads, icon: 'clip' },
+  { key: 'links', label: W.links, icon: 'link' },
+]
+const OWNERS: { key: DocsWhose; label: string; icon: IconName }[] = [
+  { key: 'recent', label: W.recent, icon: 'clock' },
+  { key: 'mine', label: W.mine, icon: 'person' },
+  { key: 'shared', label: W.sharedWithMe, icon: 'people' },
+]
+
+/** One row of a filter's menu: its glyph, its word, a check when it is the one chosen. */
+function Pick({
+  icon,
+  label,
+  on,
+  attrs,
   onPick,
+}: {
+  icon: IconName
+  label: string
+  on: boolean
+  attrs: Record<string, string>
+  onPick: () => void
+}) {
+  return (
+    <button
+      role="menuitemradio"
+      aria-checked={on}
+      data-row
+      {...attrs}
+      onClick={onPick}
+      className="flex w-full items-center gap-3 px-3 text-left text-base text-ink"
+      style={{ height: 'var(--row-h)' }}
+    >
+      <Icon name={icon} size={16} className="text-ink-2" />
+      <span className="min-w-px flex-1 truncate">{label}</span>
+      <span className="flex w-4 shrink-0 justify-center text-accent">{on && <Icon name="check" size={14} />}</span>
+    </button>
+  )
+}
+
+/**
+ * A filter as a chip — Drive's and Dropbox's. Unset, it says what it is and
+ * opens its menu; set, it is filled with the accent and says the choice, and
+ * the × at its end clears it. Every word it can say is in one cell with only
+ * the one in use seen, and the chevron and the × share one slot, so the chip
+ * is the same width whatever is chosen and the row never moves.
+ */
+function Chip({
+  testId,
+  said,
+  words,
+  now,
+  set,
+  onClear,
+  clearSaid,
+  attrs,
+  children,
+}: {
+  testId: string
+  said: string
+  /** Every word the face can say, so it is as wide as the widest. */
+  words: string[]
+  now: string
+  set: boolean
+  onClear: () => void
+  clearSaid: string
+  attrs: Record<string, string>
+  children: (close: () => void) => React.ReactNode
+}) {
+  return (
+    <span className="relative flex shrink-0">
+      <Popover
+        shape="bare"
+        width={232}
+        sheet={false}
+        testId={testId}
+        said={said}
+        label={
+          <span
+            data-control
+            data-chip-set={set || undefined}
+            {...attrs}
+            className={`flex h-8 items-center gap-2 rounded-full pr-2 pl-3 text-base ${set ? 'bg-accent-soft text-accent' : 'bg-track text-ink'}`}
+          >
+            <span className="grid text-left">
+              {words.map((w) => (
+                <span key={w} aria-hidden={w !== now} className={`[grid-area:1/1] whitespace-nowrap ${w === now ? '' : 'invisible'}`}>
+                  {w}
+                </span>
+              ))}
+            </span>
+            {/* The chevron's slot, which the × takes when the chip is set. */}
+            <span className="flex size-4 items-center justify-center">
+              {!set && <Icon name="chevron" size={10} className="text-ink-3" />}
+            </span>
+          </span>
+        }
+      >
+        {children}
+      </Popover>
+      {set && (
+        <button
+          type="button"
+          data-testid={`${testId}-clear`}
+          aria-label={clearSaid}
+          title={clearSaid}
+          onClick={onClear}
+          className="absolute top-0 right-0 flex size-8 items-center justify-center rounded-full text-accent"
+        >
+          <Icon name="close" size={12} />
+        </button>
+      )}
+    </span>
+  )
+}
+
+/**
+ * Files' filters, in one row under its bar.
+ * Type and whose as chips at the start, and Recently Deleted as a quiet
+ * button at the far end: a place, not a way of looking, so not in either
+ * menu. On a phone the chips fold into one Filter button and a sheet.
+ */
+export function FilesFilters({
+  type,
+  onType,
   whose,
   onWhose,
-  inBin = false,
-  inFolder = false,
   onBin,
   nearBin,
 }: {
-  value: DocsFilter
-  onPick: (f: DocsFilter) => void
+  type: DocsFilter | null
+  onType: (t: DocsFilter | null) => void
   whose: DocsWhose
   onWhose: (w: DocsWhose) => void
-  /** Recently Deleted is open: no kind is chosen and the menu says so. */
-  inBin?: boolean
-  /** A folder is open: it holds every kind, so none is chosen, and a press
-      on one leaves it for that kind. */
-  inFolder?: boolean
   /** Opening Recently Deleted; absent for somebody who can delete nothing. */
   onBin?: (() => void) | undefined
   /** The hand is on its door: read it ahead, so it opens whole. */
   nearBin?: (() => void) | undefined
 }) {
-  /* All four, always: a filter that appears only once there is something
-     to filter was a control nobody found. An empty kind says so when
-     picked. */
-  const kinds: { key: DocsFilter; label: string; icon: IconName }[] = [
-    { key: 'docs', label: W.docs, icon: 'doc' },
-    { key: 'images', label: W.images, icon: 'image' },
-    { key: 'uploads', label: W.uploads, icon: 'clip' },
-    { key: 'links', label: W.links, icon: 'link' },
-  ]
-  const owners: { key: DocsWhose; label: string; icon: IconName }[] = [
-    { key: 'recent', label: W.recent, icon: 'clock' },
-    { key: 'mine', label: W.mine, icon: 'person' },
-    { key: 'shared', label: W.sharedWithMe, icon: 'people' },
-  ]
-  const bin = { key: 'deleted' as const, label: W.recentlyDeleted, icon: 'trash' as IconName }
-  const now = inBin ? bin : (owners.find((o) => o.key === whose) ?? owners[0]!)
-  const labels = onBin ? [...owners, bin] : owners
-  return (
-    /*
-     * One row: the kinds at the start, whose at the end, as a menu — a
-     * second segmented control beside the first was two questions shouting
-     * at the same volume, and whose is changed far less often than the
-     * kind. Below 640 the kinds keep the open one's word and drop the
-     * others' (`glyphsWhenNarrow`), which leaves
-     * room for the menu on the same line. `docs/specs/docs.md`.
-     *
-     * `shrink-0`: in a column that scrolls, a row that may shrink gives
-     * its height up to the list under it — the filters were there, and
-     * zero pixels tall, which is why nobody found them.
-     */
-    <div data-testid="docs-filter" className="flex shrink-0 items-center gap-2">
-      <div role="group" aria-label={W.kinds} className="flex min-w-px overflow-x-auto [scrollbar-width:none]">
-        <Segments
-          items={kinds.map((k) => ({ key: k.key, label: k.label, icon: k.icon, attrs: { 'data-docs-kind': k.key } }))}
-          /* In the bin no kind is chosen — it holds every kind — and a
-             press on one leaves it for that kind. */
-          value={inBin || inFolder ? ('' as DocsFilter) : value}
-          onPick={onPick}
-          glyphsWhenNarrow
+  const phone = usePhone()
+  const typeNow = TYPES.find((t) => t.key === type) ?? null
+  const ownerNow = OWNERS.find((o) => o.key === whose) ?? OWNERS[0]!
+  const typeMenu = (close: () => void) => (
+    <>
+      <Pick
+        icon="sliders"
+        label={W.allTypes}
+        on={type === null}
+        attrs={{ 'data-files-type': 'all' }}
+        onPick={() => {
+          close()
+          onType(null)
+        }}
+      />
+      {TYPES.map((t) => (
+        <Pick
+          key={t.key}
+          icon={t.icon}
+          label={t.label}
+          on={type === t.key}
+          attrs={{ 'data-files-type': t.key }}
+          onPick={() => {
+            close()
+            onType(t.key)
+          }}
         />
-      </div>
-      <span className="ml-auto flex shrink-0" onPointerEnter={nearBin}>
+      ))}
+    </>
+  )
+  const whoseMenu = (close: () => void) =>
+    OWNERS.map((o) => (
+      <Pick
+        key={o.key}
+        icon={o.icon}
+        label={o.label}
+        on={o.key === whose}
+        attrs={{ 'data-docs-whose': o.key }}
+        onPick={() => {
+          close()
+          onWhose(o.key)
+        }}
+      />
+    ))
+
+  if (phone) {
+    /* One button, the sheet holding both questions and the bin: two chips
+       with their words and the bin's door do not fit 343 points. */
+    const count = (type ? 1 : 0) + (whose !== 'recent' ? 1 : 0)
+    return (
+      <div data-testid="docs-filter" className="flex shrink-0 items-center gap-2">
         <Popover
           shape="bare"
-          width={232}
-          align="right"
-          sheet={false}
-          testId="docs-whose"
-          said={W.whose}
+          fit
+          testId="files-filter"
+          said={W.filters}
           label={
-            /* Filled, as the other menus' buttons are — the view's
-               "Assigned to" — not bare words standing on the page. */
             <span
               data-control
-              data-whose={inBin ? 'deleted' : whose}
-              className="flex h-8 items-center gap-2 rounded-full px-3 text-base bg-track text-ink"
+              data-chip-set={count > 0 || undefined}
+              className={`flex h-8 items-center gap-2 rounded-full px-3 text-base ${count ? 'bg-accent-soft text-accent' : 'bg-track text-ink'}`}
             >
-              <Icon name={now.icon} size={16} />
-              {/* Every label in one cell and only the chosen one seen, so
-                  the button is as wide as the widest whatever is chosen,
-                  and the row does not move when it changes. */}
-              {/* Below 640 the glyph alone, which leaves the kinds the
-                  row; the menu says the words. */}
-              <span className="grid text-left max-[639px]:hidden">
-                {labels.map((o) => (
-                  <span key={o.key} aria-hidden={o.key !== now.key} className={`[grid-area:1/1] ${o.key === now.key ? '' : 'invisible'}`}>
-                    {o.label}
-                  </span>
-                ))}
-              </span>
-              <Icon name="chevron" size={10} className="text-ink-3" />
+              <Icon name="sliders" size={16} />
+              {W.filter}
+              {count > 0 && <span className="tabular-nums">{`· ${count}`}</span>}
             </span>
           }
         >
           {(close) => (
-            <div role="menu" data-menu className="py-1">
-              {owners.map((o) => (
-                <button
-                  key={o.key}
-                  role="menuitemradio"
-                  aria-checked={!inBin && o.key === whose}
-                  data-row
-                  data-docs-whose={o.key}
-                  onClick={() => {
-                    close()
-                    onWhose(o.key)
-                  }}
-                  className="flex w-full items-center gap-3 px-3 text-left text-base text-ink"
-                  style={{ height: 'var(--row-h)' }}
-                >
-                  <Icon name={o.icon} size={16} className="text-ink-2" />
-                  <span className="min-w-px flex-1 truncate">{o.label}</span>
-                  <span className="flex w-4 shrink-0 justify-center text-accent">
-                    {!inBin && o.key === whose && <Icon name="check" size={14} />}
-                  </span>
-                </button>
-              ))}
-              {/* A place, not a way of looking at the list: under a line,
-                  where the question changes. */}
+            <div data-testid="files-filter-sheet" className="flex flex-col pb-4">
+              <span className="px-4 pt-2 pb-1 text-sm text-ink-3">{W.type}</span>
+              <div role="menu" data-menu>
+                {typeMenu(close)}
+              </div>
+              <span aria-hidden className="mx-4 my-2 block h-px bg-line" />
+              <span className="px-4 pt-2 pb-1 text-sm text-ink-3">{W.whose}</span>
+              <div role="menu" data-menu>
+                {whoseMenu(close)}
+              </div>
               {onBin && (
                 <>
-                  <span aria-hidden className="my-1 block h-px bg-line" />
-                  <button
-                    role="menuitemradio"
-                    aria-checked={inBin}
-                    data-row
-                    data-docs-whose="deleted"
-                    onPointerEnter={nearBin}
-                    onFocus={nearBin}
-                    onClick={() => {
-                      close()
-                      onBin()
-                    }}
-                    className="flex w-full items-center gap-3 px-3 text-left text-base text-ink"
-                    style={{ height: 'var(--row-h)' }}
-                  >
-                    <Icon name="trash" size={16} className="text-ink-2" />
-                    <span className="min-w-px flex-1 truncate">{W.recentlyDeleted}</span>
-                    <span className="flex w-4 shrink-0 justify-center text-accent">{inBin && <Icon name="check" size={14} />}</span>
-                  </button>
+                  <span aria-hidden className="mx-4 my-2 block h-px bg-line" />
+                  <div role="menu" data-menu>
+                    <button
+                      role="menuitem"
+                      data-row
+                      data-testid="open-bin"
+                      onClick={() => {
+                        close()
+                        onBin()
+                      }}
+                      className="flex w-full items-center gap-3 px-3 text-left text-base text-ink"
+                      style={{ height: 'var(--row-h)' }}
+                    >
+                      <Icon name="trash" size={16} className="text-ink-2" />
+                      {W.recentlyDeleted}
+                    </button>
+                  </div>
                 </>
               )}
             </div>
           )}
         </Popover>
-      </span>
+      </div>
+    )
+  }
+
+  return (
+    /*
+     * One row: the chips at the start, the bin at the end. `shrink-0`: in a
+     * column that scrolls, a row that may shrink gives its height up to the
+     * list under it.
+     */
+    <div data-testid="docs-filter" className="flex shrink-0 items-center gap-2">
+      <Chip
+        testId="files-type"
+        said={typeNow ? `${W.type}: ${typeNow.label}` : W.type}
+        words={[W.type, ...TYPES.map((t) => t.label)]}
+        now={typeNow?.label ?? W.type}
+        set={type !== null}
+        onClear={() => onType(null)}
+        clearSaid={W.clearType}
+        attrs={{ 'data-type': type ?? 'all' }}
+      >
+        {(close) => (
+          <div role="menu" data-menu className="py-1">
+            {typeMenu(close)}
+          </div>
+        )}
+      </Chip>
+      <Chip
+        testId="docs-whose"
+        said={`${W.whose}: ${ownerNow.label}`}
+        words={OWNERS.map((o) => o.label)}
+        now={ownerNow.label}
+        set={whose !== 'recent'}
+        onClear={() => onWhose('recent')}
+        clearSaid={W.clearWhose}
+        attrs={{ 'data-whose': whose }}
+      >
+        {(close) => (
+          <div role="menu" data-menu className="py-1">
+            {whoseMenu(close)}
+          </div>
+        )}
+      </Chip>
+      {onBin && (
+        <button
+          type="button"
+          data-testid="open-bin"
+          onClick={onBin}
+          onPointerEnter={nearBin}
+          onFocus={nearBin}
+          className="ml-auto flex h-8 shrink-0 items-center gap-2 rounded-full px-3 text-base text-ink-3 mouse:hover:bg-[var(--hover)] mouse:hover:text-ink-2"
+        >
+          <Icon name="trash" size={16} />
+          {W.recentlyDeleted}
+        </button>
+      )}
     </div>
   )
 }
@@ -464,9 +608,21 @@ export function DocsRows({
   onMove,
   mayMove,
   folderName,
+  folderRows = [],
+  drag,
 }: {
   rows: DocRow[]
-  /** Pictures drawn large, three to a row — the Images kind. */
+  /** The place's folders, drawn as the list's first rows. */
+  folderRows?: React.ReactNode[]
+  /** Picking a row up, for whoever may move it. */
+  drag?:
+    | {
+        kit: DragKit
+        begin: (f: DocRow, e: React.DragEvent) => void
+        end: () => void
+      }
+    | undefined
+  /** Pictures drawn large, three to a row — the Images type. */
   grid?: boolean
   /** Every listed picture's signed copy for showing, by id: what a pinned
       document's page draws its first picture from. */
@@ -525,11 +681,19 @@ export function DocsRows({
   const rest = [...rows.filter((f) => f.pinned_at && f.kind !== 'document'), ...rows.filter((f) => !f.pinned_at)]
   const panel = (items: DocRow[]) => (
     <Panel className="shrink-0">
+      {/* The place's folders first, by name — one list, as Drive's. */}
+      {folderRows.map((row, i) => (
+        <div key={i} className="contents">
+          {i > 0 && <Hairline inset={68} />}
+          {row}
+        </div>
+      ))}
       {items.map((f, i) => {
         const where = f.kind === 'link' && f.url ? linkInfo(f.url) : null
+        const movable = Boolean(onMove && (mayMove?.(f) ?? true)) && !f.id.startsWith('pending:')
         return (
           <div key={f.id} className="contents">
-            {i > 0 && <Hairline inset={68} />}
+            {(i > 0 || folderRows.length > 0) && <Hairline inset={68} />}
             {/* The whole row opens it, as a task's row does: it lights end
                   to end under the pointer, and a lit row that answered only
                   a press on its name was a row that "often did not open".
@@ -540,20 +704,21 @@ export function DocsRows({
               data-file-id={f.id}
               data-kind={f.kind}
               data-row
-              /* Carried onto a folder's tile, for whoever may move it. */
-              draggable={Boolean(onMove && (mayMove?.(f) ?? true)) && !f.id.startsWith('pending:')}
-              onDragStart={(e) => {
-                e.dataTransfer.setData(DRAGGED_FILE, f.id)
-                e.dataTransfer.effectAllowed = 'move'
-              }}
+              /* Carried onto a folder's row or a step of the path, for
+                 whoever may move it. */
+              draggable={movable && Boolean(drag)}
+              data-dragging={drag?.kit.held?.row?.id === f.id || undefined}
+              onDragStart={(e) => drag?.begin(f, e)}
+              onDragEnd={() => drag?.end()}
               onPointerEnter={() => f.kind === 'document' && nearFile(f.id)}
               onPointerDown={() => f.kind === 'document' && nearFile(f.id)}
               onClick={(e) => {
                 if ((e.target as Element).closest('button,a,input,select')) return
                 void press(f)
               }}
-              className="group flex cursor-pointer items-center gap-3 px-3 py-2"
+              className="group relative flex cursor-pointer items-center gap-3 px-3 py-2"
             >
+              {movable && drag && <Grip />}
               {/* The picture itself where there is one; the place's mark
                     for a link; the kind's mark for the rest. */}
               {isImage(f) && f.thumb_url ? (
@@ -817,7 +982,7 @@ export function DocsRows({
               <PinnedCards rows={pinned} thumbs={thumbs} onPress={(f) => void press(f)} onPin={onPin} />
             </div>
           )}
-          {rest.length > 0 && panel(rest)}
+          {(rest.length > 0 || folderRows.length > 0) && panel(rest)}
         </>
       )}
       {looking && pictures[looking.at] && (

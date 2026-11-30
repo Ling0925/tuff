@@ -190,6 +190,8 @@ export function projectsScreen({
             /* Files' place; `''` while the address names a thing inside
                  the tool instead, so nothing settles a kind over it. */
             kind={beneath.view === 'projects' ? (beneath.kind ?? (beneath.at || beneath.objectId ? '' : null)) : null}
+            /* Files' Type filter. */
+            type={beneath.view === 'projects' ? (beneath.type ?? null) : null}
             shared={beneath.view === 'projects' ? beneath.shared : undefined}
             onNavigate={(to, how) => {
               /* From the screen underneath, which is this one: a
@@ -223,6 +225,14 @@ export function projectsScreen({
                 to.kind === null
                   ? undefined
                   : (to.kind ?? (tool === onProject?.tool && to.objectId === undefined ? onProject?.kind : undefined))
+              /* Files' Type filter, kept while the same place stays open —
+                   a file opened drops it from the address and back brings
+                   it back; another place (a folder, the bin) drops it. */
+              const type =
+                to.type === null
+                  ? undefined
+                  : (to.type ??
+                    (tool === onProject?.tool && to.objectId === undefined && to.kind === undefined ? onProject?.type : undefined))
               /* A default the screen settled on — which room the Chat tab
                    opened on — is the same place said more precisely, not a
                    step for back to walk through. */
@@ -234,6 +244,7 @@ export function projectsScreen({
                 ...(mode ? { mode } : {}),
                 ...(list ? { list } : {}),
                 ...(kind && tool === 'files' ? { kind } : {}),
+                ...(type && tool === 'files' ? { type } : {}),
                 /* What was shared in the room, only when asked for: any
                    other step in the project closes it. */
                 ...(to.shared && tool === 'messages' ? { shared: to.shared } : {}),

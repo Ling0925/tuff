@@ -2,7 +2,10 @@ import { useCallback, useEffect, useState, useContext, useRef } from 'react'
 import { PROJECT_SAID as W } from '../../words/project.js'
 import { MAX_FILE_BYTES } from '@tracker/shared-schema'
 import { api, TAB, Refused } from '../../data/api.js'
-import { carrying } from '../../data/route.js'
+import { carrying, FILE_TYPES } from '../../data/route.js'
+import { offerUndo } from '../../data/undo.js'
+import { DOCS } from '../../words/docs.js'
+import { LABEL } from '../../data/tools.js'
 import { taskChanged } from '../TaskCard.jsx'
 import { fileGone } from '../FileDetail.jsx'
 import {
@@ -19,6 +22,7 @@ import {
   readDocsView,
 } from '../Docs.jsx'
 import { upload } from '../../data/upload.js'
+import { type Dragging } from '../filesDrag.jsx'
 import { PersonDoorsContext } from '../PersonCard.jsx'
 import { keepOpen } from '../../data/socket.js'
 import { holdPictures } from '../../data/warm.js'
@@ -43,18 +47,34 @@ type FilesPage = { files: FileRow[]; next_cursor?: string | null; kinds?: string
    saying which it is. */
 type PostsPage = { posts: Post[]; drafts?: Post[] }
 const withDrafts = (r: PostsPage): Post[] => [...(r.drafts ?? []).map((p) => ({ ...p, audience: 'author' })), ...r.posts]
-/** One of Files' lists, a kind and whose or a folder: the rows read so far, and the cursor for the rest. A folder's says where it is, or that it is gone. */
+/** One of Files' lists, a place, a type and whose: the rows read so far, and the cursor for the rest. A folder's says where it is, or that it is gone. */
 type FilesView = { rows: FileRow[]; next: string | null; place?: FolderPlace | null; gone?: boolean }
-/** Every list a project's Files has read, by `kind:whose`, and which kinds hold anything at all. */
+/** Every list a project's Files has read, by `where|type|whose`, and which types hold anything at all. */
 type FilesHeld = { views: Record<string, FilesView>; kinds: DocsFilter[] | null }
-const KINDS: readonly DocsFilter[] = ['docs', 'images', 'uploads', 'links']
-const WHOSE_ASKED: Record<DocsWhose, string> = { recent: '', mine: '&whose=mine', shared: '&whose=others' }
+const KINDS: readonly DocsFilter[] = FILE_TYPES
+const WHOSE_ASKED: Record<DocsWhose, string> = { recent: '', mine: 'whose=mine', shared: 'whose=others' }
 /** A page, and the deepest a list is read again in one answer. */
 const PAGE = 100
 const DEEPEST = 500
-const filesAt = (projectId: string, kind: DocsFilter, whose: DocsWhose, rest: string) =>
-  `/projects/${projectId}/files?kind=${kind}${WHOSE_ASKED[whose]}${rest}`
-const viewOf = (kind: DocsFilter, whose: DocsWhose) => `${kind}:${whose}`
+/**
+ * Which list: the top level (`top`, its
+ * folders first, then the files filed nowhere), the whole project flat
+ * (`all`, for a type or words set at the top), or one folder (`folder:<id>`).
+ */
+type Where = 'top' | 'all' | `folder:${string}`
+const filesAt = (projectId: string, where: Where, type: DocsFilter | null, whose: DocsWhose, rest: string) => {
+  const asked = [
+    where === 'top' ? 'folder=top' : where === 'all' ? '' : `folder=${where.slice('folder:'.length)}`,
+    type ? `kind=${type}` : '',
+    WHOSE_ASKED[whose],
+    rest.replace(/^&/, ''),
+  ]
+  return `/projects/${projectId}/files?${asked.filter(Boolean).join('&')}`
+}
+const viewOf = (where: Where, type: DocsFilter | null, whose: DocsWhose) => `${where}|${type ?? '*'}|${whose}`
+/* Where each project's Files list was last, for a file closed to go back
+   to: its own address names only the file. */
+const lastList = new Map<string, { kind: string | null; type: DocsFilter | null }>()
 /* What memory held, if it is this shape: a build before pages kept the
    whole list as an array under another key, and that is not read. */
 function heldFrom(had: unknown): FilesHeld {
@@ -97,31 +117,36 @@ export function useProjectContent({
   shown,
   asked,
   kind,
-}: Pick<ProjectProps, 'project' | 'canWrite' | 'revision' | 'objectId' | 'meId' | 'kind'> &
+  type,
+}: Pick<ProjectProps, 'project' | 'canWrite' | 'revision' | 'objectId' | 'meId' | 'kind' | 'type'> &
   Pick<ProjectFrame, 'resolving' | 'onNavigate' | 'setPosts' | 'beat' | 'setBeat' | 'shown' | 'asked'>) {
   /*
-   * Which kind is open is the address's — `/files/images` — and the kind
-   * last chosen on this machine only fills in a bare `/files`, settled with
-   * `replace` so back does not walk through it. Whose stays a remembered
-   * view of the list. Recently Deleted is a place of its own,
-   * `/files/deleted`, and never remembered: Files opening on the bin would
-   * surprise whoever left it there. `docs/specs/docs.md`, "Four kinds and
-   * whose"; the deleting docs spec.
+   * One list. The place is the address's
+   * (the top level, a folder, Recently Deleted) and so is the Type filter
+   * (`?type=images`); whose is a remembered way of looking. One of the
+   * kinds' old addresses, `/files/images`, is read as that type and settled
+   * on `?type=images` with `replace`, below.
    */
   const [docsView, setDocsView] = useState(() => readDocsView(meId))
   const place = placeOf(kind)
   const inBin = place === 'deleted'
-  const docsFilter: DocsFilter = place && place !== 'deleted' ? place : docsView.kind
+  const oldKind = place && place !== 'deleted' ? place : null
+  const asType = (t: string | null | undefined): DocsFilter | null =>
+    (FILE_TYPES as readonly string[]).includes(t ?? '') ? (t as DocsFilter) : null
+  const docsType: DocsFilter | null = inBin ? null : (oldKind ?? asType(type))
   const docsWhose = docsView.whose
-  const setDocsFilter = (next: DocsFilter) => onNavigate({ kind: next })
+  const setDocsType = (next: DocsFilter | null) => onNavigate(inBin ? { kind: null, type: next } : { type: next })
   const setDocsWhose = (whose: DocsWhose) => {
     setDocsView((v) => ({ ...v, whose }))
     keepDocsView(meId, { whose })
-    /* A choice of whose from the bin's menu leaves the bin for the kind
-       last open, as a kind's tab does. */
-    if (inBin) onNavigate({ kind: docsView.kind })
+    /* A choice of whose from the bin leaves it for the top level. */
+    if (inBin) onNavigate({ kind: null })
   }
   const openBin = () => onNavigate({ kind: 'deleted' })
+  /* The kinds' old addresses, said as what they are now. */
+  useEffect(() => {
+    if (shown === 'files' && !objectId && oldKind) onNavigate({ kind: null, type: oldKind }, 'settle')
+  }, [shown, objectId, oldKind, onNavigate])
 
   /*
    * Folders. Every folder of the project, held
@@ -172,7 +197,7 @@ export function useProjectContent({
    * a page at a time and kept per project, so a tab opens on what it held
    * last and the server's answer replaces it in place.
    */
-  const heldKey = `files-pages:${project.id}`
+  const heldKey = `files-list:${project.id}`
   const [held, setHeld] = useState<FilesHeld>(() => heldFrom(recall(heldKey)))
   const heldNow = useRef(held)
   heldNow.current = held
@@ -184,27 +209,39 @@ export function useProjectContent({
       }),
     [heldKey],
   )
-  /* A folder's rows are one more list, under its id. */
-  const viewKey = inFolder ? `folder:${folderId ?? `#${folderNumber}`}` : viewOf(docsFilter, docsWhose)
+  /* Which list is on the screen: a folder's, the top level's, or — a type
+     set at the top — the whole project's of that type. */
+  const where: Where = inFolder ? `folder:${folderId ?? `#${folderNumber}`}` : docsType ? 'all' : 'top'
+  const viewKey = viewOf(where, docsType, docsWhose)
   const listAt = useCallback(
-    (rest: string) =>
-      folderId && inFolder ? `/projects/${project.id}/files?folder=${folderId}${rest}` : filesAt(project.id, docsFilter, docsWhose, rest),
-    [folderId, inFolder, project.id, docsFilter, docsWhose],
+    (rest: string) => filesAt(project.id, where, docsType, docsWhose, rest),
+    [project.id, where, docsType, docsWhose],
+  )
+  /* Words at the top level find files in every folder — the whole project,
+     as Drive's search box does; in a folder, that folder. */
+  const findAt = useCallback(
+    (rest: string) => filesAt(project.id, where === 'top' ? 'all' : where, docsType, docsWhose, rest),
+    [project.id, where, docsType, docsWhose],
   )
   const view = held.views[viewKey]
-  /* A list not read yet draws what another list of its kind holds — the
-     screen narrows it to this one on the device — until its own answer
-     comes: rows that are true, never an empty claim. */
-  const standIn =
-    view || inFolder
-      ? null
-      : (['recent', 'mine', 'shared'] as const).map((w) => held.views[viewOf(docsFilter, w)]).find((v) => v !== undefined)
+  /* A list not read yet draws what the same place and type held for
+     another whose — the screen narrows it to this one on the device —
+     until its own answer comes: rows that are true, never an empty claim. */
+  const standIn = view
+    ? null
+    : (['recent', 'mine', 'shared'] as const).map((w) => held.views[viewOf(where, docsType, w)]).find((v) => v !== undefined)
   /* Rows drawn before the server has them — a link just added — in no
      list until it is read again with them, and on top of whichever is open:
      the screen's narrowing puts each under its own kind. */
   const [pending, setPending] = useState<FileRow[]>([])
   const listRows = view?.rows ?? standIn?.rows ?? null
   const files = pending.length ? [...pending, ...(listRows ?? [])] : listRows
+  /* The list somebody is on, for a file opened from it to close back to. */
+  if (shown === 'files' && !objectId && !oldKind) lastList.set(project.id, { kind: kind || null, type: docsType })
+  const backToList = useCallback(() => {
+    const last = lastList.get(project.id)
+    onNavigate({ objectId: null, kind: last?.kind ?? null, type: last?.type ?? null })
+  }, [project.id, onNavigate])
   /**
    * A change to rows already held, made to every list that holds them — a
    * row deleted, pinned, or drawn before the server has it. Each list's own
@@ -271,10 +308,10 @@ export function useProjectContent({
 
   /** A list's first page, kept, unless it is held already. */
   const readFirst = useCallback(
-    async (kind: DocsFilter, whose: DocsWhose): Promise<FilesPage | null> => {
-      const key = viewOf(kind, whose)
+    async (at: Where, type: DocsFilter | null, whose: DocsWhose): Promise<FilesPage | null> => {
+      const key = viewOf(at, type, whose)
       if (heldNow.current.views[key]) return null
-      const got = await api<FilesPage>(filesAt(project.id, kind, whose, `&limit=${PAGE}`))
+      const got = await api<FilesPage>(filesAt(project.id, at, type, whose, `&limit=${PAGE}`))
       keep(got.files, project.id, 'file')
       keepHeld((h) =>
         h.views[key]
@@ -285,17 +322,17 @@ export function useProjectContent({
     },
     [project.id, keepHeld],
   )
-  /* Once the open list is in, the other three kinds' first pages, so a tab
-     pressed is drawn at once — four pages of a hundred, where the whole
-     project used to be read for the same purpose. */
+  /* Once the open list is in, the project's first page of each type, so a
+     type picked is drawn at once — and the top level's, from a type. */
   const viewHeld = Boolean(view)
   useEffect(() => {
-    if (shown !== 'files' || !viewHeld || inFolder) return
+    if (shown !== 'files' || !viewHeld || inFolder || inBin) return
     const soon = setTimeout(() => {
-      for (const k of KINDS) if (k !== docsFilter) void readFirst(k, docsWhose).catch(() => {})
+      for (const k of KINDS) if (k !== docsType) void readFirst('all', k, docsWhose).catch(() => {})
+      if (docsType) void readFirst('top', null, docsWhose).catch(() => {})
     }, 250)
     return () => clearTimeout(soon)
-  }, [shown, viewHeld, docsFilter, docsWhose, readFirst, inFolder])
+  }, [shown, viewHeld, docsType, docsWhose, readFirst, inFolder, inBin])
 
   /*
    * Find — `docs/specs/find.md`. The words narrow what is held at once, on
@@ -306,12 +343,14 @@ export function useProjectContent({
   const [docsWords, setDocsWords] = useState('')
   const [found, setFound] = useState<{ key: string; words: string; rows: FileRow[]; next: string | null } | null>(null)
   const words = docsWords.trim()
-  const whole = Boolean(view && !view.next)
+  /* Every row held, so words need not ask — never at the top level, whose
+     words reach into the folders it does not hold. */
+  const whole = Boolean(view && !view.next) && where !== 'top'
   useEffect(() => {
     if (!words || shown !== 'files' || whole) return
     let alive = true
     const soon = setTimeout(() => {
-      void api<FilesPage>(listAt(`&limit=${PAGE}&q=${encodeURIComponent(words)}`))
+      void api<FilesPage>(findAt(`&limit=${PAGE}&q=${encodeURIComponent(words)}`))
         .then((got) => {
           if (!alive) return
           keep(got.files, project.id, 'file')
@@ -323,7 +362,7 @@ export function useProjectContent({
       alive = false
       clearTimeout(soon)
     }
-  }, [words, shown, whole, project.id, viewKey, listAt])
+  }, [words, shown, whole, project.id, viewKey, findAt])
   const foundHere = found && found.key === viewKey && found.words === words ? found : null
   /** Whether the words have had their whole answer: every row is held, or the server's has come. */
   const findSettled = !words || whole || foundHere !== null
@@ -341,7 +380,7 @@ export function useProjectContent({
     try {
       const key = viewKey
       if (words && !whole) {
-        const got = await api<FilesPage>(listAt(`&limit=${PAGE}&q=${encodeURIComponent(words)}&cursor=${encodeURIComponent(more)}`))
+        const got = await api<FilesPage>(findAt(`&limit=${PAGE}&q=${encodeURIComponent(words)}&cursor=${encodeURIComponent(more)}`))
         keep(got.files, project.id, 'file')
         setFound((f) =>
           f && f.key === key && f.words === words && f.next === more ? { ...f, ...addPage({ rows: f.rows, next: f.next }, got) } : f,
@@ -359,7 +398,7 @@ export function useProjectContent({
     } finally {
       reading.current = false
     }
-  }, [more, viewKey, words, whole, project.id, keepHeld, listAt])
+  }, [more, viewKey, words, whole, project.id, keepHeld, listAt, findAt])
 
   /*
    * The other tools, fetched when the project opens rather than when they
@@ -405,9 +444,9 @@ export function useProjectContent({
         )
       }
       if (project.tools.includes('files') && shown !== 'files') {
-        /* The list Files opens on: the kind and whose last chosen here. */
+        /* The list Files opens on: the top level, by whose last chosen here. */
         jobs.push(
-          readFirst(docsView.kind, docsView.whose)
+          readFirst('top', null, docsView.whose)
             .then((r) => {
               /* Its pictures decoded before Files is opened — `holdPictures`. */
               if (alive && r) holdPictures(r.files.map((f) => f.thumb_url))
@@ -616,27 +655,11 @@ export function useProjectContent({
   }
   /* The shell's doors, for a file's room, which is not this project's tab. */
   const doors = useContext(PersonDoorsContext)
-  /* A bare `/files` settles on the kind last open. `kind` is `''`, not
-     null, while the address names a file whose id is still being looked up
-     — `/files/7` must not be replaced by a kind before it opens. */
-  useEffect(() => {
-    if (shown === 'files' && !objectId && kind === null) onNavigate({ kind: docsView.kind }, 'settle')
-  }, [shown, objectId, kind, docsView.kind, onNavigate])
-  /* The kind on the screen is the one remembered, however it was reached —
-     a tab, back, or a link — so a bare `/files` later opens on it. */
-  useEffect(() => {
-    if (place && place !== 'deleted' && place !== docsView.kind) {
-      setDocsView((v) => ({ ...v, kind: place }))
-      keepDocsView(meId, { kind: place })
-    }
-  }, [place, docsView.kind, meId])
-  /* Something just added is shown where it lands: its own kind, and not
-     behind "Shared with me", which it can never be. Without it, a link
-     added on Docs went into a list nobody was looking at. */
+  /* Something just added is shown where it lands: not behind a type it is
+     not, nor behind "Shared with me", which it can never be. Without it, a
+     link added under Docs went into a list nobody was looking at. */
   const showAdded = (next: DocsFilter) => {
-    /* Inside a folder, it lands in the folder, which is on the screen. */
-    if (inFolder) return
-    if (docsFilter !== next || inBin) setDocsFilter(next)
+    if (inBin || (docsType && docsType !== next)) setDocsType(null)
     if (docsWhose === 'shared') setDocsWhose('recent')
   }
   /* The window a link is added in — `docs/specs/docs.md`. */
@@ -648,7 +671,7 @@ export function useProjectContent({
    * `docs/specs/docs.md`. From the button, dropped on the page, or pasted.
    */
   const [going, setGoing] = useState<Going[]>([])
-  const goingFiles = useRef(new Map<string, { file: File; abort?: () => void }>())
+  const goingFiles = useRef(new Map<string, { file: File; folder: string | null; abort?: () => void }>())
   const [dropping, setDropping] = useState(false)
   const amend = (key: string, to: Partial<Going>) => setGoing((g) => g.map((x) => (x.key === key ? { ...x, ...to } : x)))
   async function sendUp(key: string) {
@@ -658,7 +681,7 @@ export function useProjectContent({
       return amend(key, { failed: W.tooLarge(Math.round(MAX_FILE_BYTES / 1024 / 1024)) })
     }
     amend(key, { fraction: 0, failed: null })
-    const made = await upload(folderId ? `folder:${project.id}:${folderId}` : project.id, held.file, {
+    const made = await upload(held.folder ? `folder:${project.id}:${held.folder}` : project.id, held.file, {
       onProgress: (fraction) => amend(key, { fraction }),
       onAbortable: (abort) => (held.abort = abort),
     })
@@ -671,15 +694,20 @@ export function useProjectContent({
     goingFiles.current.delete(key)
     setGoing((g) => g.filter((x) => x.key !== key))
   }
-  function putUp(files: FileList | File[] | null | undefined) {
+  /* Into the place on the screen — or, dropped on a folder's row, into
+     that folder, which is not the list being looked at. */
+  function putUpInto(files: FileList | File[] | null | undefined, into: string | null) {
     const given = Array.from(files ?? [])
-    if (given[0]) showAdded(kindOf({ kind: 'upload', content_type: given[0].type }))
+    if (given[0] && into === folderId) showAdded(kindOf({ kind: 'upload', content_type: given[0].type }))
     for (const file of given) {
       const key = crypto.randomUUID()
-      goingFiles.current.set(key, { file })
+      goingFiles.current.set(key, { file, folder: into })
       setGoing((g) => [{ key, name: file.name, size: file.size, fraction: 0, failed: null }, ...g])
       void sendUp(key)
     }
+  }
+  function putUp(files: FileList | File[] | null | undefined) {
+    putUpInto(files, folderId)
   }
   function stopUp(key: string) {
     goingFiles.current.get(key)?.abort?.()
@@ -763,24 +791,45 @@ export function useProjectContent({
     await api(`/files/${f.id}`, { method: 'PATCH', body: JSON.stringify({ name }) }).catch(() => null)
     void load()
   }
-  async function moveTo(f: DocRow, to: string | null) {
-    if ((f.folder_id ?? null) === to) return
+  async function moveTo(f: DocRow, to: string | null): Promise<boolean> {
+    if ((f.folder_id ?? null) === to) return false
     if (f.kind === 'folder') setFolders((had) => had && had.map((x) => (x.id === f.id ? { ...x, folder_id: to } : x)))
     /* Filed where it went in every list held, at once: a folder's page
        draws only what is filed in it, so it leaves the one on the screen. */
     setFiles((had) => had && had.map((x) => (x.id === f.id ? { ...x, folder_id: to } : x)))
-    await api(`/files/${f.id}`, { method: 'PATCH', body: JSON.stringify({ folder_id: to }) }).catch(() => null)
+    const done = await api(`/files/${f.id}`, { method: 'PATCH', body: JSON.stringify({ folder_id: to }) })
+      .then(() => true)
+      .catch(() => false)
     void load()
+    return done
   }
-  /* A folder's first page, read while the hand is on its tile, so it opens
+  /*
+   * A move said, and offered back — dragged or from Move to…: "Moved to
+   * Brand · Undo", the toast deletes use, ⌘Z with it. Undo is the move the
+   * other way, to where it was.
+   */
+  function moveWithUndo(f: DocRow, to: string | null) {
+    const from = f.folder_id ?? null
+    if (from === to) return
+    const name = to ? (folders?.find((x) => x.id === to)?.name ?? DOCS.folder) : (LABEL.files ?? DOCS.folder)
+    const moving = moveTo(f, to)
+    offerUndo(DOCS.movedTo(name), moving, () => moveTo({ ...f, folder_id: to }, from))
+  }
+  /* What is in the hand while something is dragged over Files, and where it
+     would land. */
+  const [dragging, setDragging] = useState<Dragging | null>(null)
+  /* The list as it was when a row was picked up, drawn until it is let go. */
+  const dragFrozen = useRef<{ rows: DocRow[]; folders: DocRow[] } | null>(null)
+  /* A folder's first page, read while the hand is on its row, so it opens
      whole — "Nothing jerks". Once: a folder held is opened on what it held,
-     and read again when it opens. */
+     and read again when it opens. As it opens: no type — opening a folder
+     drops it — and whose as it is. */
   const nearFolder = useCallback(
     (id: string) => {
-      const key = `folder:${id}`
+      const key = viewOf(`folder:${id}`, null, docsWhose)
       if (id.startsWith('pending:') || heldNow.current.views[key] || readingAhead.current.has(key)) return
       readingAhead.current.add(key)
-      void api<FilesPage>(`/projects/${project.id}/files?folder=${id}&limit=${PAGE}`)
+      void api<FilesPage>(filesAt(project.id, `folder:${id}`, null, docsWhose, `&limit=${PAGE}`))
         .finally(() => readingAhead.current.delete(key))
         .then((got) => {
           keep(got.files, project.id, 'file')
@@ -793,9 +842,9 @@ export function useProjectContent({
         })
         .catch(() => {})
     },
-    [project.id, keepHeld],
+    [project.id, keepHeld, docsWhose],
   )
-  /* A folder deleted leaves the tiles at once; its Undo is the list's. */
+  /* A folder deleted leaves the list at once; its Undo is the list's. */
   const dropFolder = (id: string) => setFolders((had) => had && had.filter((f) => f.id !== id))
 
   return {
@@ -817,6 +866,12 @@ export function useProjectContent({
     setNaming,
     moving,
     setMoving,
+    moveWithUndo,
+    dragging,
+    setDragging,
+    dragFrozen,
+    putUpInto,
+    backToList,
     setFiles,
     kinds: held.kinds,
     answered: Boolean(view),
@@ -826,8 +881,8 @@ export function useProjectContent({
     readMore,
     newDocument,
     doors,
-    docsFilter,
-    setDocsFilter,
+    docsType,
+    setDocsType,
     docsWhose,
     setDocsWhose,
     inBin,

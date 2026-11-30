@@ -89,13 +89,14 @@ export type Route =
       /** Its number, while the id behind it is still being looked up. */
       at?: number
       /**
-       * Which of Files' places is open — a kind, or Recently Deleted
-       * (`FILE_PLACES`). In the path, `/files/images`, because each is a
-       * place somebody can be sent to; a word never collides with a file's
-       * number. Absent is a bare `/files`, which the screen settles on the
-       * remembered kind.
+       * Which of Files' places is open — a folder (`folder:12`, from
+       * `/files/folder/12`) or Recently Deleted — or absent for the top
+       * level. One of the kinds' old addresses (`/files/images`) is read as
+       * its kind, which the screen settles on `?type=` with `replace`.
        */
       kind?: string
+      /** Files' Type filter — `?type=images` — over the place that is open. */
+      type?: string
       /** What was shared in the Chat tab's room, beside it —
           `/messages/:room/shared?kind=`. */
       shared?: SharedKind
@@ -137,10 +138,13 @@ export type Route =
  * through an endpoint. Neither list is allowed to grow alone.
  */
 /**
- * Files' places after `/files/`: its four kinds and Recently Deleted.
+ * Files' places after `/files/`: Recently Deleted, and the four kinds'
+ * old addresses, still read so a link sent before one list still lands.
  * Words, so `/files/7` is still a file.
  */
 export const FILE_PLACES = ['docs', 'images', 'uploads', 'links', 'deleted'] as const
+/** Files' Type filter, in `?type=`. */
+export const FILE_TYPES = ['docs', 'images', 'uploads', 'links'] as const
 
 /**
  * What was shared in a room, by kind. A place
@@ -348,6 +352,9 @@ export function parse(url: string): Route {
       ...(b ? { tool: b } : {}),
       ...(place ? { kind: place } : number ? { at: number } : c ? { objectId: c } : {}),
       ...(b === 'messages' && c && d === 'shared' ? { shared: sharedOf(q) } : {}),
+      ...(b === 'files' && (FILE_TYPES as readonly string[]).includes(q.get('type') ?? '') && (!place || place.startsWith('folder:'))
+        ? { type: q.get('type')! }
+        : {}),
       ...(q.get('view') ? { mode: q.get('view')! } : {}),
       ...(q.get('group') ? { group: q.get('group')! } : {}),
       ...(q.get('sort') ? { sort: q.get('sort')! } : {}),
@@ -473,7 +480,7 @@ export function format(r: Route): string {
       const project = r.projectId ? slugOf.get(r.projectId) : r.unknown
       if (!project) return here || '/'
       /* A file open wins over the place it was opened from: `/files/7`,
-         and back returns to `/files/images`. */
+         and back returns to `/files?type=images`. */
       const object =
         r.at ??
         (r.objectId
@@ -483,6 +490,13 @@ export function format(r: Route): string {
             : undefined)
       const path = [here, project, r.tool, object].filter(Boolean).join('/')
       if (r.tool === 'messages' && r.objectId && r.shared) return `${path}${sharedSaid(r.shared)}`
+      /* Files' Type filter, over the top level or a folder — not over a
+         file open, which wins, nor over the bin, which holds every type. */
+      if (r.tool === 'files') {
+        const typed =
+          r.type && !r.at && !r.objectId && (!r.kind || r.kind.startsWith('folder:')) && (FILE_TYPES as readonly string[]).includes(r.type)
+        return typed ? `${path}?type=${r.type}` : path
+      }
       /*
        * How the list is being looked at belongs to the tasks tab and to
        * nothing else. Carrying `?view=board` into Docs is a parameter that

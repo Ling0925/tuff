@@ -26,7 +26,7 @@ things kept elsewhere, and folders. What changed, and why:
   name now, in a frame of a fixed height so the screen does not grow when
   the bytes land, fitted inside it; pressed, it opens full size. A video
   plays there. Anything else keeps **Open the file**.
-- **The list narrows by kind** — now Docs, Images, Uploads, Links ("Four kinds and whose", below) — shown
+- **The list narrows by kind** — now a Type filter over one list — shown
   once there is anything to narrow; a kind with nothing in it says so when
   it is picked. It was shown only once there were two kinds to tell apart,
   and was not found; then always, and over an empty Docs it was five tabs
@@ -71,9 +71,8 @@ things kept elsewhere, and folders. What changed, and why:
   as the first rows — the latest pin first (`PUT /files/:id/pin`,
   `file.pinned_at`). Folders were gone from the screen: nobody could make
   one, and what was put in one showed in the one list. **They came back**
-  for larger projects: the kinds stay this flat,
-  newest-first list, wherever a row is filed, and folders are tiles over
-  it and places of their own.
+  for larger projects, and Files became one list
+  of the place you are in, folders first.
 
 A document named in a task's own description, in another document or in
 an announcement is `#` in the editor, or the block menu's **Link to a doc
@@ -166,6 +165,13 @@ names (`Docs.tsx`, `DocsRows`) stay, because renaming them buys nothing a
 person sees.
 
 ## Four kinds and whose
+
+> **Since the kinds are a Type filter over one list, not tabs and
+> not places**. What follows is how they came to be
+> the four they are; their addresses are now `?type=`, a bare `/files` is
+> the top level rather than the kind last chosen, and Recently Deleted is a
+> quiet button at the end of the filters rather than the whose menu's last
+> entry.
 
 The list narrows by kind — **Docs, Images, Uploads, Links**, in that order —
 and there is no All: Docs is where it opens. A list of everything at once

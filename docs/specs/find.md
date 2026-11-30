@@ -43,7 +43,9 @@ moment; a reply opens its thread.
 
 The words narrow the rows on the screen at once — the name, the address of
 a link, who put it there, and where it was sent from — together with the
-kind and whose. Files is read in pages, so when the list
+Type filter and whose. At the top level they reach the whole project, every
+folder's files and folders by name; inside a folder, that folder.
+Files is read in pages, so when the list
 holds fewer rows than it has, the same words go to the server as well
 (`GET /projects/:id/files?q=`, a beat after the last key) and its matches
 join the ones already drawn; scrolling reads further into them. With every

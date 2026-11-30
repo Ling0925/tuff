@@ -19,6 +19,21 @@ export const DOCS = say({
   whose: ['Whose', 'Propriétaire'],
   kinds: ['Kind', 'Type'],
 
+  /* The filters over one list. Drive's
+     Type chip and its "All types", and the phone's one Filter button. */
+  type: ['Type', 'Type'],
+  allTypes: ['All types', 'Tous les types'],
+  filter: ['Filter', 'Filtrer'],
+  filters: ['Filters', 'Filtres'],
+  clearType: ['Clear type', 'Effacer le type'],
+  clearWhose: ['Show everyone’s', 'Afficher ceux de tout le monde'],
+
+  /* Dragging a row into a folder, and the toast after — Drive's words. */
+  moveToName: [(name: string) => `Move to ${name}`, (name: string) => `Déplacer vers ${name}`],
+  uploadToName: [(name: string) => `Upload to ${name}`, (name: string) => `Importer dans ${name}`],
+  movedTo: [(name: string) => `Moved to ${name}`, (name: string) => `Déplacé vers ${name}`],
+  dragToMove: ['Drag to move', 'Faites glisser pour déplacer'],
+
   /* The bin. Apple's
      words for it (Files, Photos, Notes), and its French. */
   recentlyDeleted: ['Recently Deleted', 'Suppressions récentes'],

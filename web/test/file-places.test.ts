@@ -2,9 +2,11 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
 /*
- * Each of Files' places has an address:
- * `/files/docs`, `/files/images`, `/files/uploads`, `/files/links` and
- * Recently Deleted at `/files/deleted`, while `/files/7` is still a file.
+ * Files' places and its Type filter:
+ * the top level at `/files`, a type in
+ * `?type=`, Recently Deleted at `/files/deleted`, while `/files/7` is still a
+ * file. The kinds' old addresses are still read, as their kind,
+ * for the screen to settle on `?type=`.
  */
 ;(globalThis as { location?: unknown }).location = new URL('https://usetuff.test/')
 const { format, known, parse } = await import('../src/data/route.js')
@@ -12,11 +14,40 @@ const { format, known, parse } = await import('../src/data/route.js')
 const P = '0190a000-0000-7000-8000-000000000001'
 known({ workspace: 'acme', projects: [{ id: P, slug: 'site' }] })
 
-test('a place in Files is read from its address and written back to it', () => {
-  for (const kind of ['docs', 'images', 'uploads', 'links', 'deleted']) {
-    const r = parse(`/acme/site/files/${kind}`)
-    assert.deepEqual(r, { view: 'projects', projectId: P, tool: 'files', kind }, kind)
-    assert.equal(format(r), `/acme/site/files/${kind}`)
+test('Recently Deleted is read from its address and written back to it', () => {
+  const r = parse('/acme/site/files/deleted')
+  assert.deepEqual(r, { view: 'projects', projectId: P, tool: 'files', kind: 'deleted' })
+  assert.equal(format(r), '/acme/site/files/deleted')
+})
+
+test('the type is read from ?type= and written back to it', () => {
+  for (const type of ['docs', 'images', 'uploads', 'links']) {
+    const r = parse(`/acme/site/files?type=${type}`)
+    assert.deepEqual(r, { view: 'projects', projectId: P, tool: 'files', type }, type)
+    assert.equal(format(r), `/acme/site/files?type=${type}`)
+  }
+  /* A word that is no type is no filter. */
+  assert.deepEqual(parse('/acme/site/files?type=videos'), { view: 'projects', projectId: P, tool: 'files' })
+  assert.equal(format({ view: 'projects', projectId: P, tool: 'files', type: 'videos' }), '/acme/site/files')
+})
+
+test('a type narrows a folder too, and never the bin or a file open', () => {
+  const r = parse('/acme/site/files/folder/12?type=images')
+  assert.deepEqual(r, { view: 'projects', projectId: P, tool: 'files', kind: 'folder:12', type: 'images' })
+  assert.equal(format(r), '/acme/site/files/folder/12?type=images')
+  assert.deepEqual(parse('/acme/site/files/deleted?type=images'), { view: 'projects', projectId: P, tool: 'files', kind: 'deleted' })
+  assert.equal(format({ view: 'projects', projectId: P, tool: 'files', kind: 'deleted', type: 'images' }), '/acme/site/files/deleted')
+  assert.equal(format({ view: 'projects', projectId: P, tool: 'files', type: 'images', at: 7 }), '/acme/site/files/7')
+  /* Only under files. */
+  assert.equal(format({ view: 'projects', projectId: P, tool: 'posts', type: 'images' }), '/acme/site/posts')
+  assert.deepEqual(parse('/acme/site/posts?type=images'), { view: 'projects', projectId: P, tool: 'posts' })
+})
+
+test('the kinds’ old addresses are still read, as their kind, for the screen to settle', () => {
+  for (const kind of ['docs', 'images', 'uploads', 'links']) {
+    assert.deepEqual(parse(`/acme/site/files/${kind}`), { view: 'projects', projectId: P, tool: 'files', kind }, kind)
+    /* What the screen settles on: the type, the old place dropped. */
+    assert.equal(format({ view: 'projects', projectId: P, tool: 'files', type: kind }), `/acme/site/files?type=${kind}`)
   }
 })
 
@@ -27,7 +58,7 @@ test('a number after files is still a file, and a bare /files names no place', (
 })
 
 test('a file open wins over the place it was opened from', () => {
-  assert.equal(format({ view: 'projects', projectId: P, tool: 'files', kind: 'images', at: 7 }), '/acme/site/files/7')
+  assert.equal(format({ view: 'projects', projectId: P, tool: 'files', kind: 'deleted', at: 7 }), '/acme/site/files/7')
 })
 
 test('the words mean a place only under files', () => {

@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import {
+  pickType,
   add,
   close,
   login,
@@ -393,10 +394,10 @@ test('a link says where it goes, a picture shows in the list, and the list narro
   await expect(pic.locator('[data-file-thumb]')).toBeVisible({ timeout: 15_000 })
   await expect(pic.getByTestId('file-save')).toBeVisible()
 
-  await page.locator('[data-docs-kind="images"]').click()
+  await pickType(page, 'images')
   await expect(page.locator('[data-file][data-kind="link"]')).toHaveCount(0)
   await expect(pic).toBeVisible()
-  await page.locator('[data-docs-kind="links"]').click()
+  await pickType(page, 'links')
   await expect(link).toBeVisible()
   await expect(pic).toHaveCount(0)
 })
@@ -1220,8 +1221,8 @@ test('the tabs, the views and the screens are all addresses', async ({ page }) =
   await expect(page.locator('[data-column="In Progress"]')).toBeVisible({ timeout: 15_000 })
 
   await page.getByTestId('tool-files').click()
-  /* Settled on its kind, which is a place of its own. */
-  await expect(page).toHaveURL(/\/files\/(docs|images|uploads|links)$/)
+  /* The top level, a place of its own. */
+  await expect(page).toHaveURL(/\/files$/)
 
   /* What is addressed to you is an address like any other, and still a
      sendable one — it is simply drawn as a panel over the screen rather
@@ -4926,8 +4927,8 @@ test('a body is written as a document, and keeps what was written', async ({ pag
   // And the picture is a file of the project, findable where files are.
   await page.getByTestId('close-task').click()
   await page.getByTestId('tool-files').click()
-  /* A picture, so under Images — Files opens on Docs. */
-  await page.locator('[data-docs-kind="images"]').click()
+  /* A picture, so under Images, wherever it is filed. */
+  await pickType(page, 'images')
   await expect(page.getByText(`shot-${stamp}.png`)).toBeVisible({ timeout: 15_000 })
 })
 
@@ -5978,8 +5979,8 @@ test('a comment and a message carry a file, and it is a file of the project', as
    * file with its own lifetime. `docs/specs/rich-text.md`.
    */
   await page.getByTestId('tool-files').click()
-  /* Pictures, so under Images — Files opens on Docs. */
-  await page.locator('[data-docs-kind="images"]').click()
+  /* Pictures, so under Images, wherever they are filed. */
+  await pickType(page, 'images')
   await expect(page.getByText(`shot-${stamp}.png`)).toBeVisible({ timeout: 15_000 })
   await expect(page.getByText(`room-${stamp}.png`)).toBeVisible()
 })
@@ -13077,7 +13078,7 @@ test('a picture in Docs is shown on its own screen, not linked to', async ({ pag
   await expect(row).toBeVisible({ timeout: 15_000 })
   // Its own screen, by its address: pressed in the list, a picture opens
   // the lightbox instead.
-  // The list is at its kind's address (`/files/images`); a file is `/files/<id>`.
+  // The list is at `/files`, its type in the query; a file is `/files/<id>`.
   const list = page
     .url()
     .split('?')[0]!

@@ -241,8 +241,8 @@ test.describe('wide', () => {
     await page.getByTestId('close-task').click()
     await expect(page).toHaveURL(new RegExp(`/${s.slug}/tasks\\?beside=${s.channel}$`))
     await page.getByTestId('tool-files').click()
-    /* Files settles on its kind — `/files/docs` — and keeps the panel. */
-    await expect(page).toHaveURL(new RegExp(`/${s.slug}/files/(docs|images|uploads|links)\\?beside=${s.channel}$`))
+    /* Files opens on its top level — `/files` — and keeps the panel. */
+    await expect(page).toHaveURL(new RegExp(`/${s.slug}/files\\?beside=${s.channel}$`))
     await expect(panel.locator('[data-room-title]')).toBeVisible()
 
     /* The project's own Chat tab on the same room: not twice on one window. */
@@ -258,7 +258,7 @@ test.describe('wide', () => {
     await page.getByTestId('room-beside').click()
     await expect(panel.locator('[data-dm-head]')).toBeVisible()
     expect(new URL(page.url()).searchParams.get('beside')).toBe(s.human)
-    expect(new URL(page.url()).pathname).toMatch(new RegExp(`^/${s.ws}/${s.slug}/files/(docs|images|uploads|links)$`))
+    expect(new URL(page.url()).pathname).toMatch(new RegExp(`^/${s.ws}/${s.slug}/files$`))
 
     /* Open in Chat: the room as a screen, and no panel beside it. */
     await panel.getByTestId('beside-full').click()

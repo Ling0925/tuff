@@ -86,9 +86,11 @@ export type ProjectProps = {
   labels: string
   /** Which one list is on the screen, or null for all of them. */
   list: string | null
-  /** Which of Files' places the address names — a kind or `deleted` — or
-      null for a bare `/files`. */
+  /** Which of Files' places the address names — a folder or `deleted`, or
+      a kind's old address to settle — or null for the top level. */
   kind: string | null
+  /** Files' Type filter, from `?type=`. */
+  type?: string | null | undefined
   /** What was shared in the Chat tab's room, open beside it. */
   shared?: SharedKind | undefined
   onNavigate: (
@@ -103,8 +105,10 @@ export type ProjectProps = {
       who?: string | undefined
       labels?: string | undefined
       list?: string | null | undefined
-      /** Files' place; `null` leaves it for a bare `/files`. */
+      /** Files' place; `null` leaves it for the top level. */
       kind?: string | null | undefined
+      /** Files' Type filter; `null` clears it, absent keeps it on the same place. */
+      type?: string | null | undefined
       /** The Chat tab's room's shared things; absent closes them. */
       shared?: SharedKind | undefined
     },
@@ -138,6 +142,7 @@ export function Project({
   labels,
   list,
   kind,
+  type = null,
   shared,
   onNavigate: navigate,
   meId,
@@ -185,7 +190,6 @@ export function Project({
     load,
     files,
     setFiles,
-    kinds,
     answered,
     found,
     findSettled,
@@ -193,8 +197,8 @@ export function Project({
     readMore,
     newDocument,
     doors,
-    docsFilter,
-    setDocsFilter,
+    docsType,
+    setDocsType,
     docsWhose,
     setDocsWhose,
     inBin,
@@ -219,13 +223,18 @@ export function Project({
     folderGone,
     newFolder,
     renameFolder,
-    moveTo,
     dropFolder,
     nearFolder,
     naming,
     setNaming,
     moving,
     setMoving,
+    dragging,
+    setDragging,
+    dragFrozen,
+    putUpInto,
+    moveWithUndo,
+    backToList,
   } = useProjectContent({
     project,
     canWrite,
@@ -240,6 +249,7 @@ export function Project({
     shown,
     asked,
     kind,
+    type,
   })
 
   /* A row in Docs deleted, and offered back.
@@ -509,10 +519,12 @@ export function Project({
                 onDelete={(f) => {
                   /* Back to the list it was in, which no longer has it,
                      with the way to take it back at the foot. */
-                  onNavigate({ objectId: null })
+                  backToList()
                   docDeletes.remove(f)
                 }}
-                onClose={() => onNavigate({ objectId: null })}
+                /* Back to the place it was opened from — a folder, a type
+                   — which its own address does not name. */
+                onClose={backToList}
                 onChanged={load}
               />
             )}
@@ -524,7 +536,6 @@ export function Project({
               onNavigate,
               files,
               setFiles,
-              kinds,
               answered,
               found,
               findSettled,
@@ -534,8 +545,8 @@ export function Project({
               load,
               newDocument,
               doors,
-              docsFilter,
-              setDocsFilter,
+              docsType,
+              setDocsType,
               docsWhose,
               setDocsWhose,
               inBin,
@@ -567,13 +578,17 @@ export function Project({
               folderGone,
               newFolder,
               renameFolder,
-              moveTo,
               dropFolder,
               nearFolder,
               naming,
               setNaming,
               moving,
               setMoving,
+              dragging,
+              setDragging,
+              dragFrozen,
+              putUpInto,
+              moveWithUndo,
             })}
 
             {shown === 'messages' && (
