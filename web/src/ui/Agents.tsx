@@ -980,7 +980,7 @@ export function AgentPage({
             {agent.can_manage ? (
               <ReachEditor agent={agent} onChanged={onChanged} onNewToken={() => setRekeying(true)} />
             ) : (
-              <ReachShown r={reachOfRow(agent)} runner={agent.runner} />
+              <ReachShown r={reachOfRow(agent)} runner={agent.runner} cli={agent.cli ?? 'claude'} />
             )}
           </div>
         </div>

@@ -140,6 +140,8 @@ export type WebEdition = {
      */
     RunningHere: ComponentType<{
       agentId: string
+      /** The CLI the agent is set to run, which the card names. */
+      cli?: string | null | undefined
       onStopped?: () => void
       runner?: RunnerPresence | null | undefined
       status?: ReactNode
