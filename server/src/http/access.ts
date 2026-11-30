@@ -1268,24 +1268,22 @@ access.post('/oauth/exchange', async (c) => {
  * The page asks for it
  * before it offers the way back, and never shows it: a sign-in somebody
  * else started and sent as a link ends on that page too, and the person
- * in front of it has no code of that sign-in's to type, so it goes no
- * further.
+ * in front of it has no code of that sign-in's on their Mac — only the one
+ * the sender may have written into the lure, which the page warns about.
  *
  * Checked here, against the code of the challenge this ticket was made
  * for, in constant time. Never trades the ticket nor says what the code
- * is. Ten wrong in a quarter of an hour from one address, as passwords
- * are; five checks of one ticket, the fifth wrong spending it. A ticket
- * that is not a live Mac app's is `401` whatever was typed.
+ * is. Five checks of one ticket, the fifth wrong spending it; ten wrong
+ * codes on live Mac tickets in a quarter of an hour from one address, as
+ * passwords are. A ticket that is not a live Mac app's is `401` whatever
+ * was typed, and costs the address nothing: a made-up handoff from
+ * somebody sharing the address must not shut the Mac's sign-in there.
  */
 const DESKTOP_TRIES = 5
 
 access.post('/oauth/desktop-code', async (c) => {
   const body = z.object({ handoff: z.string().min(10).max(200), code: z.string().max(32) }).safeParse(await c.req.json().catch(() => ({})))
   if (!body.success) return c.json({ error: { code: 'invalid' } }, 400)
-  const tried = await attempt(`fail:desktop-code:${clientOf(c)}`, 10, 900)
-  if (!tried.ok) {
-    return c.json({ error: { code: 'rate_limited', message: 'Too many attempts. Try again in a few minutes.' } }, 429)
-  }
   const hash = hashToken(body.data.handoff)
   const [row] = await asAuth((tx) => tx<{ binding: string | null }[]>`select auth_ticket_binding(${hash}, 'handoff') as binding`)
   const challenge = row?.binding?.startsWith('app:') ? row.binding.slice(4) : null
@@ -1293,14 +1291,24 @@ access.post('/oauth/desktop-code', async (c) => {
     ? await asAuth((tx) => tx<{ client: string | null }[]>`select auth_app_start_client(${challenge}) as client`)
     : []
   if (!challenge || start?.client !== 'desktop') return c.json({ error: { code: 'unauthorized' } }, 401)
-  /* Every check of this ticket counted before it is made, so a burst sent
-     at once is five checks, not however many arrived together. The window
-     outlives the ticket's two minutes. */
+  /* Counted for the address only from here, on a live Mac ticket, and
+     given back unless a code was checked and was wrong. */
+  const tried = await attempt(`fail:desktop-code:${clientOf(c)}`, 10, 900)
+  if (!tried.ok) {
+    return c.json({ error: { code: 'rate_limited', message: 'Too many attempts. Try again in a few minutes.' } }, 429)
+  }
   const gone = async () => {
     await asAuth((tx) => tx`select auth_ticket_spend(${hash}, 'handoff')`)
     return c.json({ error: { code: 'unauthorized' } }, 401)
   }
-  if (!(await spendOn(`desktop-code:${hash}`, DESKTOP_TRIES, 3600))) return gone()
+  /* Every check of this ticket counted before it is made, so a burst sent
+     at once is five checks, not however many arrived together. The window
+     outlives the ticket's two minutes. One past five is spent unchecked,
+     and is no wrong code of the address's. */
+  if (!(await spendOn(`desktop-code:${hash}`, DESKTOP_TRIES, 3600))) {
+    await tried.right()
+    return gone()
+  }
   const typed = asDesktopCode(body.data.code)
   const want = desktopCode(challenge)
   const right = typed !== null && timingSafeEqual(Buffer.from(typed), Buffer.from(want))

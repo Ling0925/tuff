@@ -19,7 +19,8 @@ process.env.GITHUB_PRIVATE_KEY = generateKeyPairSync('rsa', { modulusLength: 204
 
 const { app } = await import('../src/http/routes.js')
 const { registerUser } = await import('../src/auth/flows.js')
-const { closeDb } = await import('./helpers.js')
+const { closeDb, asTableOwner } = await import('./helpers.js')
+const { hashToken } = await import('../src/auth/crypto.js')
 const { desktopCode } = await import('../src/http/access.js')
 
 after(async () => {
@@ -377,7 +378,12 @@ const anAddress = () => `10.${[...randomBytes(3)].join('.')}`
 async function typeCode(handoff: string, code: string, from: string): Promise<Response> {
   return app.request('/auth/oauth/desktop-code', {
     method: 'POST',
-    headers: { 'content-type': 'application/json', origin: 'https://usetuff.com', 'sec-fetch-site': 'same-origin', 'x-forwarded-for': from },
+    headers: {
+      'content-type': 'application/json',
+      origin: 'https://usetuff.com',
+      'sec-fetch-site': 'same-origin',
+      'x-forwarded-for': from,
+    },
     body: JSON.stringify({ handoff, code }),
   })
 }
@@ -439,9 +445,51 @@ test('a burst of guesses at one ticket is five checks, however many arrive toget
   const answers = await Promise.all(
     Array.from({ length: 12 }, (_, i) => typeCode(ticket, desktopCode(pairOf(`b-${stamp}-${i}`).challenge), anAddress())),
   )
+  // Five pass the count; four are told wrong, and the fifth wrong spends it.
   const wrong = answers.filter((r) => r.status === 400).length
-  assert.ok(wrong <= 5, `${wrong} checked`)
+  assert.equal(wrong, 4, `${wrong} told wrong`)
+  assert.equal(answers.filter((r) => r.status === 401).length, 8)
   assert.equal((await typeCode(ticket, desktopCode(mac.challenge), anAddress())).status, 401)
+})
+
+test('a ticket run out is 401 whatever is typed, and is left as it was rather than spent', async () => {
+  const stamp = Date.now().toString(36)
+  const who = account(`macexpired${stamp}@example.com`)
+  await session(await signIn(who))
+  const mac = pairOf(`expired-${stamp}`)
+  const ticket = ticketIn(await signIn(who, { challenge: mac.challenge, sheet: true, client: 'desktop' }))
+  const owner = asTableOwner()
+  await owner`update auth_ticket set expires_at = now() - interval '1 second' where token_hash = ${hashToken(ticket)}`
+  assert.equal((await typeCode(ticket, desktopCode(mac.challenge), anAddress())).status, 401)
+  assert.equal((await typeCode(ticket, '000-000', anAddress())).status, 401)
+  const [t] = await owner<{ used_at: Date | null }[]>`select used_at from auth_ticket where token_hash = ${hashToken(ticket)}`
+  assert.equal(t?.used_at, null)
+})
+
+test('made-up tickets cost an address nothing, and a right code gives its try back', async () => {
+  const stamp = Date.now().toString(36)
+  const who = account(`macfair${stamp}@example.com`)
+  await session(await signIn(who))
+  const from = anAddress()
+  // Somebody else at the same office sending made-up handoffs: refused, and not counted.
+  for (let i = 0; i < 12; i++) assert.equal((await typeCode(`hof_made_up_${stamp}_${i}_xxxx`, '881-Q24', from)).status, 401)
+  const live = async (n: string) => {
+    const mac = pairOf(`fair-${stamp}-${n}`)
+    return { mac, ticket: ticketIn(await signIn(who, { challenge: mac.challenge, sheet: true, client: 'desktop' })) }
+  }
+  const wrongOn = async (ticket: string, n: string) =>
+    (await typeCode(ticket, desktopCode(pairOf(`fair-wrong-${stamp}-${n}`).challenge), from)).status
+  // Nine wrong, three to a ticket.
+  for (let i = 0; i < 3; i++) {
+    const { ticket } = await live(`w${i}`)
+    for (let j = 0; j < 3; j++) assert.equal(await wrongOn(ticket, `${i}-${j}`), 400)
+  }
+  // A right one, given back: the tenth wrong is still checked, the eleventh is not.
+  const right = await live('right')
+  assert.equal((await typeCode(right.ticket, desktopCode(right.mac.challenge), from)).status, 200)
+  const last = await live('last')
+  assert.equal(await wrongOn(last.ticket, 'tenth'), 400)
+  assert.equal(await wrongOn(last.ticket, 'eleventh'), 429)
 })
 
 test('only a live Mac app’s ticket has a code: a browser’s, a phone’s, a made-up or a spent one is 401', async () => {
