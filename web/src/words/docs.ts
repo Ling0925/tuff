@@ -91,6 +91,13 @@ export const DOCS = say({
   pinToTop: ['Pin to the top', 'Épingler en haut'],
   downloadName: [(name: string) => `Download ${name}`, (name: string) => `Télécharger ${name}`],
   download: ['Download', 'Télécharger'],
+  /* A written document downloaded. Formats
+     by name and extension, as Google Docs' File › Download lists them. */
+  downloadAs: ['Download as', 'Télécharger au format'],
+  asMarkdown: ['Markdown (.md)', 'Markdown (.md)'],
+  asPdf: ['PDF (.pdf)', 'PDF (.pdf)'],
+  asHtml: ['HTML (.html)', 'HTML (.html)'],
+  couldNotDownload: ['Couldn’t download it. Try again.', 'Impossible de le télécharger. Réessayez.'],
   moreFor: [(name: string) => `More for ${name}`, (name: string) => `Plus d’options pour ${name}`],
 
   /* Deleting one, and Undo. */

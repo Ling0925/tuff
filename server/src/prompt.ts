@@ -66,6 +66,9 @@ function inline(n: Node): string {
     return number === null ? said : `${key}${number} ${said}`.trim()
   }
   if (n.type === 'docref') return typeof n.attrs?.title === 'string' ? n.attrs.title : ''
+  /* Somebody named in it, as they are read on the screen: it was nothing,
+     and "ask about this" lost who to ask. */
+  if (n.type === 'mention') return typeof n.attrs?.label === 'string' && n.attrs.label ? `@${n.attrs.label}` : ''
   if (n.type !== 'text') return (n.content ?? []).map(inline).join('')
   let t = n.text ?? ''
   for (const m of n.marks ?? []) {
@@ -78,8 +81,20 @@ function inline(n: Node): string {
   return t
 }
 
+/**
+ * How a body is written out where it is the whole of something rather than
+ * a part of a brief — a document downloaded.
+ */
+export type Shape = {
+  /** What a heading of level 1 is written as: `###` under a brief's `##`, `##` under a document's title. */
+  top?: number
+  /** A picture as a link rather than an image: its address is a page, which a Markdown reader draws as a broken picture. */
+  picturesAsLinks?: boolean
+}
+
 /** A body, as Markdown; attachments as links, gathered for the list below. */
-export function markdown(body: unknown, link: (fileId: string) => string | null, files: Linked[]): string {
+export function markdown(body: unknown, link: (fileId: string) => string | null, files: Linked[], shape: Shape = {}): string {
+  const top = shape.top ?? 3
   const block = (n: Node, depth = 0): string => {
     const kids = n.content ?? []
     switch (n.type) {
@@ -91,7 +106,7 @@ export function markdown(body: unknown, link: (fileId: string) => string | null,
       case 'paragraph':
         return kids.map(inline).join('')
       case 'heading':
-        return `${'#'.repeat(Math.min(6, Number(n.attrs?.level ?? 2) + 2))} ${kids.map(inline).join('')}`
+        return `${'#'.repeat(Math.min(6, Number(n.attrs?.level ?? 2) + top - 1))} ${kids.map(inline).join('')}`
       case 'blockquote':
         return kids
           .map((k) => block(k, depth))
@@ -166,7 +181,7 @@ export function markdown(body: unknown, link: (fileId: string) => string | null,
         const url = id ? link(id) : null
         if (!url) return `[${name} — not available]`
         files.push({ name, kind, url })
-        return kind === 'image' ? `![${name}](${url})` : `[${name}](${url})`
+        return kind === 'image' && !shape.picturesAsLinks ? `![${name}](${url})` : `[${name}](${url})`
       }
       default:
         return kids.map((k) => block(k, depth)).join('\n')

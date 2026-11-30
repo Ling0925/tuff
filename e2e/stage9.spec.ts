@@ -12415,9 +12415,11 @@ test('a document and a task export as a printable page with their words', async 
   await page.context().addInitScript(() => {
     window.print = () => {}
   })
-  /* In the document's menu, as in a task's — `docs/specs/docs.md`. */
+  /* In the document's menu, as in a task's — `docs/specs/docs.md` — under
+     Download, beside Markdown and HTML. */
   await page.getByTestId('file-menu').click()
-  const [doc] = await Promise.all([page.waitForEvent('popup'), page.getByTestId('export-pdf').click()])
+  await page.getByTestId('download-file').click()
+  const [doc] = await Promise.all([page.waitForEvent('popup'), page.getByTestId('download-pdf').click()])
   await expect(doc.locator('h1.title')).toHaveText(name)
   await expect(doc.locator('article')).toContainText('The words that go to paper')
   await doc.close()

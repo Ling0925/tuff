@@ -132,7 +132,8 @@ carries it is saved; a file uploaded straight into Docs says nothing.
 - **A document's head is a task's.** On the project's bar, across the whole
   width with a line under it and eight all round, as a task's: a round way
   back to Docs, its version beside it, and at the other end a ⋯ menu with
-  Copy link and Export PDF — where a task keeps its rarer actions. Its name
+  Copy link and Download (Markdown, PDF, HTML) —
+  where a task keeps its rarer actions. Its name
   starts at the height a task's title does. It was a grey
   "← back" and an "Export PDF" at the far edge of the window, on a row of
   its own under an empty bar.

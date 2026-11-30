@@ -94,9 +94,13 @@ section.after h2 { font-size: 12pt; }
 .done { color: #888; text-decoration: line-through; }
 `
 
-/** Opened from the press, so the browser lets the window open. */
-export function printAsPdf(p: Printed): void {
-  const w = window.open('', '_blank')
+/**
+ * Opened from the press, so the browser lets the window open — or handed
+ * one opened on the press, when what is printed has to be asked for first:
+ * a document's row, where nothing is drawn.
+ */
+export function printAsPdf(p: Printed, opened?: Window | null): void {
+  const w = opened === undefined ? window.open('', '_blank') : opened
   if (!w) return
   const after = (p.after ?? [])
     .filter((s) => s.items.length > 0)

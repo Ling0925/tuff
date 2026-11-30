@@ -3,6 +3,7 @@ import { HEADS, MAKE, MORE } from '../data/words.js'
 import { api, untilAnswered } from '../data/api.js'
 import { recall, remember } from '../data/memory.js'
 import { printAsPdf } from '../data/print.js'
+import { downloadDoc } from '../data/download.js'
 import { shareOrigin } from '../data/host.js'
 import { DocMark, MarkRails, MentionedIn, Popover, Toolbar, readLinks, urlField } from './kit.jsx'
 import { Round, RoundFace } from './TaskDetail.jsx'
@@ -23,6 +24,7 @@ import { Lightbox } from './Doc.jsx'
 import { fileLinks, knownLinks, type Links } from '../data/files.js'
 import { FILE_DETAIL as W } from '../words/fileDetail.js'
 import { DOCS } from '../words/docs.js'
+import { DownloadChoices } from './DownloadChoices.jsx'
 import { DOC_TEMPLATE as TEMPLATE } from '../words/docTemplates.js'
 import { readTemplates } from '../data/docTemplates.js'
 import { useCoedit } from '../data/coedit.js'
@@ -626,6 +628,8 @@ export function FileDetail({
      (a project's written document, published) and it is not theirs. */
   /* The ⋯ showing who has seen it, in the menu's place. */
   const [seenOpen, setSeenOpen] = useState(false)
+  /* And the three it downloads as, in the same place. */
+  const [downloadOpen, setDownloadOpen] = useState(false)
   const seen = useSeen({
     kind: 'file',
     id: fileId,
@@ -774,6 +778,7 @@ export function FileDetail({
                 /* What Version history opens on, read while the menu is open. */
                 onOpenChange={(open) => {
                   setSeenOpen(false)
+                  setDownloadOpen(false)
                   if (open && !file.url && !file.upload) nearVersions(file.id)
                 }}
                 label={<RoundFace icon="ellipsis" on={false} />}
@@ -781,6 +786,27 @@ export function FileDetail({
                 {(close) =>
                   seenOpen && seen ? (
                     <SeenPanel kind="file" seen={seen} meId={meId} />
+                  ) : downloadOpen ? (
+                    <DownloadChoices
+                      onPick={(format) => {
+                        close()
+                        /* A PDF from the body as it is drawn — what the screen
+                           says, pictures and all (`docs/specs/export.md`);
+                           Markdown and HTML from the server. */
+                        if (format === 'pdf') {
+                          printAsPdf({
+                            title: file.name,
+                            facts: [file.author_name, W.versionFact(saved ?? file.version)],
+                            body: written.current?.querySelector('.ProseMirror') ?? written.current,
+                          })
+                          return
+                        }
+                        void downloadDoc({ id: file.id, name: file.name }, format).catch(() => {
+                          setCopied(DOCS.couldNotDownload)
+                          setTimeout(() => setCopied(null), 1800)
+                        })
+                      }}
+                    />
                   ) : (
                     <div data-menu className="py-1">
                       {/* Who has seen it, first. */}
@@ -918,26 +944,21 @@ export function FileDetail({
                           {VERSION_HISTORY.title}
                         </button>
                       )}
-                      {/* A written document as a PDF, through the browser's own
-                      printing — `docs/specs/export.md`. An upload already is
-                      a file, and a link lives somewhere else. */}
+                      {/* A written document as Markdown, a PDF or a page;
+                      the three in the menu's
+                      place, as Seen by's list is. An upload already is a
+                      file, and a link lives somewhere else. */}
                       {!file.url && !file.upload && (
                         <button
                           data-row
-                          data-testid="export-pdf"
-                          onClick={() => {
-                            close()
-                            printAsPdf({
-                              title: file.name,
-                              facts: [file.author_name, W.versionFact(saved ?? file.version)],
-                              body: written.current?.querySelector('.ProseMirror') ?? written.current,
-                            })
-                          }}
+                          data-testid="download-file"
+                          onClick={() => setDownloadOpen(true)}
                           className="flex w-full items-center gap-3 px-3 text-left text-base text-ink"
                           style={{ height: 'var(--row-h)' }}
                         >
                           <Icon name="download" size={16} className="text-ink-2" />
-                          {W.exportPdf}
+                          <span className="min-w-px flex-1">{DOCS.download}</span>
+                          <Icon name="chevR" size={16} className="text-ink-3" />
                         </button>
                       )}
                       {/* Last, and red: gone at once, with Undo on the list it

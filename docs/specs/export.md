@@ -1,6 +1,8 @@
 # A document or a task as a PDF
 
-**Export PDF** — on a written document's head, and in a task's ⋯ menu.
+**Export PDF** — in a task's ⋯ menu; and for a written document, **PDF** in
+its **Download** menu, beside Markdown and HTML, on its head and on its row
+in Files.
 
 It opens a clean page beside the app and asks the browser to print it, and
 the print dialog is where *Save as PDF* is, on every browser and system this

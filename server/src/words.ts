@@ -469,6 +469,12 @@ export const ERRORS_FR: Record<string, string> = {
     'Un dossier ne peut pas être placé dans lui-même ni dans un dossier qu’il contient.',
   'Folders go four levels deep at most.': 'Les dossiers vont jusqu’à quatre niveaux au plus.',
   'That isn’t a folder.': 'Ce n’est pas un dossier.',
+  /* A document downloaded. */
+  'Ask for format=md or format=html.': 'Demandez format=md ou format=html.',
+  'This is an uploaded file. Download it as it is.': 'C’est un fichier importé. Téléchargez-le tel quel.',
+  'A link has nothing to download.': 'Un lien n’a rien à télécharger.',
+  'A folder can’t be downloaded.': 'Un dossier ne peut pas être téléchargé.',
+  'You’ve downloaded a lot just now. Try again in an hour.': 'Vous avez beaucoup téléchargé à l’instant. Réessayez dans une heure.',
   'A folder holds files, not words.': 'Un dossier contient des fichiers, pas du texte.',
   'a message from another room': 'Ce message appartient à une autre conversation.',
   'a comment on something else': 'Ce commentaire porte sur autre chose.',

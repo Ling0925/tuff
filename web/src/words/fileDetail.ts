@@ -43,7 +43,6 @@ export const FILE_DETAIL = say({
   couldntChangeLink: ['Couldn’t change the address. Try again.', 'Impossible de modifier l’adresse. Réessayez.'],
   shareToWeb: ['Share to web', 'Partager sur le web'],
   copyPublicLink: ['Copy public link', 'Copier le lien public'],
-  exportPdf: ['Export PDF', 'Exporter en PDF'],
   /* Who a document is for. As Notion and
      Google Docs say it: Publish, Share, Only you. */
   publish: ['Publish', 'Publier'],

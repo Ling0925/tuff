@@ -5,6 +5,8 @@ import { DocMark, Dialog, FOLDER_TINT, Hairline, Panel, Popover, notALogin, link
 import { ago } from './chat/messageRow.jsx'
 import { Edge, Lightbox } from './Doc.jsx'
 import { fileLinks } from '../data/files.js'
+import { downloadDoc } from '../data/download.js'
+import { DownloadChoices } from './DownloadChoices.jsx'
 import { useFileView } from './FileView.jsx'
 import { nearFile } from './FileDetail.jsx'
 import { LOCALE } from '../data/words.js'
@@ -595,6 +597,54 @@ async function save(f: DocRow) {
   a.remove()
 }
 
+/**
+ * One of the three places at a row's end — the pin, the download, the ⋯ —
+ * held whether or not the row has what goes in it, so every pin stands
+ * over every other: A press on what is in it is not a press on the row — its
+ * menu is drawn elsewhere in the page and still bubbles here in React's
+ * tree; a press on an empty one is, and on a mark that is only a mark.
+ */
+export function Slot({ children, mark = false }: { children?: React.ReactNode; mark?: boolean }) {
+  return (
+    <span
+      data-slot
+      className="flex size-8 shrink-0 items-center justify-center"
+      onClick={children && !mark ? (e) => e.stopPropagation() : undefined}
+    >
+      {children}
+    </span>
+  )
+}
+
+/** A written document's download, in the slot an upload's is: the three, in a small menu. */
+function DocDownload({ f }: { f: DocRow }) {
+  return (
+    <Popover
+      shape="bare"
+      width={200}
+      align="right"
+      sheet={false}
+      testId="file-download"
+      said={W.downloadName(f.name)}
+      label={
+        <span className="flex size-8 items-center justify-center rounded-full text-ink-2 opacity-0 transition-opacity duration-150 ease-out mouse:hover:bg-[var(--hover)] on-group-hover:opacity-100 group-focus-within:opacity-100 in-[[aria-expanded=true]]:opacity-100 max-[1023px]:opacity-100">
+          <Icon name="download" size={16} />
+        </span>
+      }
+    >
+      {(close) => (
+        <DownloadChoices
+          onPick={(format) => {
+            close()
+            /* As an upload's download: a refusal leaves nothing saved. */
+            void downloadDoc({ id: f.id, name: f.name }, format).catch(() => {})
+          }}
+        />
+      )}
+    </Popover>
+  )
+}
+
 export function DocsRows({
   rows,
   grid = false,
@@ -835,45 +885,54 @@ export function DocsRows({
                   )}
                 </span>
               </span>
-              {onPin && (
-                <button
-                  data-testid="file-pin"
-                  aria-pressed={Boolean(f.pinned_at)}
-                  aria-label={f.pinned_at ? W.unpinName(f.name) : W.pinName(f.name)}
-                  title={f.pinned_at ? W.unpin : W.pinToTop}
-                  onClick={() => onPin(f.id, !f.pinned_at)}
-                  className={`flex size-8 shrink-0 items-center justify-center rounded-full mouse:hover:bg-[var(--hover)] ${
-                    f.pinned_at ? '' : 'opacity-0 on-group-hover:opacity-100 focus-visible:opacity-100 max-[1023px]:opacity-100'
-                  }`}
-                  style={{ color: 'var(--ink-3)' }}
-                >
-                  <Icon name="pin" size={16} />
-                </button>
-              )}
-              {f.kind === 'upload' && (
-                <button
-                  data-testid="file-save"
-                  aria-label={W.downloadName(f.name)}
-                  title={W.download}
-                  onClick={() => void save(f)}
-                  className="flex size-8 shrink-0 items-center justify-center rounded-full opacity-0 transition-opacity duration-150 ease-out on-group-hover:opacity-100 focus-visible:opacity-100 max-[1023px]:opacity-100 mouse:hover:bg-[var(--hover)] text-ink-2"
-                >
-                  <Icon name="download" size={16} />
-                </button>
-              )}
-              {/* What else can be done to it, in a menu at the end: one
-                  thing now, deleting, and its place kept for the row's
-                  next. A row that is not the reader's to delete has none
-                  — the slot is still held so the rows line up. */}
-              {onDelete && (
-                /* The menu and the layer that shuts it are drawn elsewhere
-                   in the page and still bubble here in React's tree: a
-                   press on either is not a press on the row. */
-                <span className="flex size-8 shrink-0 items-center justify-center" onClick={(e) => e.stopPropagation()}>
-                  {/* Not on a row still on its way: it is drawn again under
+              {/* Three slots, the same on every row, each held whether or
+                  not the row has what goes in it: the pin, the download,
+                  the menu. */}
+              <Slot>
+                {onPin && !f.id.startsWith('pending:') && (
+                  <button
+                    data-testid="file-pin"
+                    aria-pressed={Boolean(f.pinned_at)}
+                    aria-label={f.pinned_at ? W.unpinName(f.name) : W.pinName(f.name)}
+                    title={f.pinned_at ? W.unpin : W.pinToTop}
+                    onClick={() => onPin(f.id, !f.pinned_at)}
+                    className={`flex size-8 shrink-0 items-center justify-center rounded-full mouse:hover:bg-[var(--hover)] ${
+                      f.pinned_at ? '' : 'opacity-0 on-group-hover:opacity-100 focus-visible:opacity-100 max-[1023px]:opacity-100'
+                    }`}
+                    style={{ color: 'var(--ink-3)' }}
+                  >
+                    <Icon name="pin" size={16} />
+                  </button>
+                )}
+              </Slot>
+              <Slot mark={f.kind === 'link'}>
+                {f.kind === 'upload' ? (
+                  <button
+                    data-testid="file-save"
+                    aria-label={W.downloadName(f.name)}
+                    title={W.download}
+                    onClick={() => void save(f)}
+                    className="flex size-8 shrink-0 items-center justify-center rounded-full opacity-0 transition-opacity duration-150 ease-out on-group-hover:opacity-100 focus-visible:opacity-100 max-[1023px]:opacity-100 mouse:hover:bg-[var(--hover)] text-ink-2"
+                  >
+                    <Icon name="download" size={16} />
+                  </button>
+                ) : f.kind === 'document' && !f.id.startsWith('pending:') ? (
+                  <DocDownload f={f} />
+                ) : f.kind === 'link' ? (
+                  /* A link has nothing to save: its mark, that it leaves, stands here. */
+                  <Icon name="link" size={14} className="text-ink-3" />
+                ) : null}
+              </Slot>
+              {/* What else can be done to it, in a menu at the end. A row
+                  that is not the reader's to change has none — the slot is
+                  still held so the rows line up. */}
+              <Slot>
+                {/* Not on a row still on its way: it is drawn again under
                       its real id when the server answers, and a menu opened
                       on it in between shut under the pointer. */}
-                  {!f.id.startsWith('pending:') && (mayDelete?.(f) || f.kind === 'link' || (onMove && (mayMove?.(f) ?? true))) && (
+                {onDelete &&
+                  !f.id.startsWith('pending:') &&
+                  (mayDelete?.(f) || f.kind === 'link' || (onMove && (mayMove?.(f) ?? true))) && (
                     <Popover
                       shape="bare"
                       width={232}
@@ -945,12 +1004,11 @@ export function DocsRows({
                       )}
                     </Popover>
                   )}
-                </span>
-              )}
+              </Slot>
               {/* No arrow at the end: the whole row is the door, and a
                     chevron on every one of forty rows is forty marks saying
-                    the same nothing. A link keeps its mark — it leaves. */}
-              {f.kind === 'link' && <Icon name="link" size={14} className="text-ink-3" />}
+                    the same nothing. A link's mark, that it leaves, is in
+                    its download's slot. */}
             </div>
           </div>
         )

@@ -4,7 +4,7 @@ import { Dialog, Popover, TintRail, folderColor, notALogin } from '../kit.jsx'
 import { LOCALE } from '../../data/words.js'
 import { LABEL } from '../../data/tools.js'
 import { DOCS as W } from '../../words/docs.js'
-import { type DocRow } from '../Docs.jsx'
+import { type DocRow, Slot } from '../Docs.jsx'
 import { type DragKit, Grip, dropTarget } from '../filesDrag.jsx'
 
 /**
@@ -161,24 +161,31 @@ export function FolderRow({
         </span>
       </span>
       {/* The pin, as a file row's: under the pointer on a computer, always
-          on a phone or a tablet, and standing, in the accent, once pinned. */}
-      {onPin && !pending && (
-        <button
-          data-testid="folder-pin"
-          aria-pressed={Boolean(f.pinned_at)}
-          aria-label={f.pinned_at ? W.unpinName(f.name) : W.pinName(f.name)}
-          title={f.pinned_at ? W.unpin : W.pinToTop}
-          onClick={() => onPin(f, !f.pinned_at)}
-          className={`flex size-8 shrink-0 items-center justify-center rounded-full mouse:hover:bg-[var(--hover)] ${
-            f.pinned_at ? '' : 'opacity-0 on-group-hover:opacity-100 focus-visible:opacity-100 max-[1023px]:opacity-100'
-          }`}
-          style={{ color: f.pinned_at ? 'var(--accent)' : 'var(--ink-3)' }}
-        >
-          <Icon name="pin" size={16} />
-        </button>
-      )}
+          on a phone or a tablet, and standing, in the accent, once pinned.
+          In the first of a file row's three slots, the second held empty —
+          a folder has nothing to download — so every pin and every menu
+          stands in one column: */}
+      <Slot>
+        {onPin && !pending && (
+          <button
+            data-testid="folder-pin"
+            aria-pressed={Boolean(f.pinned_at)}
+            aria-label={f.pinned_at ? W.unpinName(f.name) : W.pinName(f.name)}
+            title={f.pinned_at ? W.unpin : W.pinToTop}
+            onClick={() => onPin(f, !f.pinned_at)}
+            className={`flex size-8 shrink-0 items-center justify-center rounded-full mouse:hover:bg-[var(--hover)] ${
+              f.pinned_at ? '' : 'opacity-0 on-group-hover:opacity-100 focus-visible:opacity-100 max-[1023px]:opacity-100'
+            }`}
+            style={{ color: f.pinned_at ? 'var(--accent)' : 'var(--ink-3)' }}
+          >
+            <Icon name="pin" size={16} />
+          </button>
+        )}
+      </Slot>
+      <Slot />
+      {!(editable || deletable) && <Slot />}
       {(editable || deletable) && (
-        <span className="relative flex size-8 shrink-0 items-center justify-center" onClick={(e) => e.stopPropagation()}>
+        <span data-slot className="relative flex size-8 shrink-0 items-center justify-center" onClick={(e) => e.stopPropagation()}>
           {/* The swatches: a small panel of their own, hung where the menu
               hung, drawn whole. A press is the change, and closes it. */}
           {tintable && (
