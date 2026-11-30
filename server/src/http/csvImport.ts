@@ -2,6 +2,7 @@ import { Hono } from 'hono'
 import { z } from 'zod'
 import { v7 as uuidv7 } from 'uuid'
 import { generateNKeysBetween } from 'fractional-indexing'
+import { defaultTaskList } from '@tracker/shared-schema'
 import { withActor, type Tx } from '../db.js'
 import { allowIn, type AuthContext } from '../auth/context.js'
 import { importTally, TooLong, tooLong } from '../mcp/markdown.js'
@@ -147,11 +148,11 @@ csvImport.post('/projects/:projectId/import/tasks', async (c) => {
        the last task's place is read under it, so two pages at once do not
        both start after the same card. */
     await tx`select id from project where id = ${projectId} for update`
-    const lists = await tx<{ id: string; finishes: boolean; intake: boolean }[]>`
-      select id, finishes, intake from task_list where project_id = ${projectId} and deleted_at is null order by sort_key`
+    const lists = await tx<{ id: string; finishes: boolean; intake: boolean; icon: string }[]>`
+      select id, finishes, intake, icon from task_list where project_id = ${projectId} and deleted_at is null order by sort_key`
     const known = new Map(lists.map((l) => [l.id, l]))
     /* What a row names no list for lands where a task made by hand does. */
-    const fallback = lists.find((l) => !l.intake) ?? lists[0]
+    const fallback = defaultTaskList(lists)
     /* Asked again under the lock: somebody taken off the project while the
        bodies were read is given nothing. */
     const still = new Set((await peopleIn(tx)).filter((p) => p.may).map((p) => p.actor_id))

@@ -1,5 +1,5 @@
 import { useCallback, useLayoutEffect, useRef } from 'react'
-import type { PersonInWorkspace } from '@tracker/shared-schema'
+import { defaultTaskList, type PersonInWorkspace } from '@tracker/shared-schema'
 import { MAKE } from '../../data/words.js'
 import { TASKS as W } from '../../words/tasks.js'
 import { useWorkingOf } from '../../data/working.js'
@@ -438,8 +438,8 @@ export function peopleView({
   }): React.ReactNode {
   if (view !== 'people') return null
   const { drag, board, layer, handlers } = moves
-  /* The list the board's own + would use: the first open one, never Triage. */
-  const into = (lists.find((l) => !l.intake && !l.finishes) ?? lists.find((l) => !l.intake) ?? lists[0])?.id ?? null
+  /* The list the board's own + would use. */
+  const into = defaultTaskList(lists)?.id ?? null
   const from = drag ? partsOf(drag.id).column : null
   const dragged = drag ? partsOf(drag.id).task : null
   const held = dragged ? (columns.flatMap((c) => c.open).find((t) => t.id === dragged) ?? null) : null

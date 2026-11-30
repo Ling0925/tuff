@@ -593,4 +593,4 @@ export function ListRow({
     </div>
   )
 }
-export type ListRow = { id: string; name: string; intake?: boolean; finishes?: boolean; icon?: string }
+export type ListRow = { id: string; name: string; intake?: boolean; finishes: boolean; icon: string }

@@ -12,7 +12,7 @@ import { publish, publishMany } from '../realtime.js'
 import { owesCount } from '../push.js'
 import { LINES, claimFiles, doer, notify, veilDocrefs } from '../notify.js'
 import { env } from '../env.js'
-import { MAX_FILE_BYTES } from '@tracker/shared-schema'
+import { defaultTaskList, MAX_FILE_BYTES } from '@tracker/shared-schema'
 import { put, remove } from '../storage.js'
 import { fits, roomFor } from '../ceilings.js'
 import { pageSize, timeCursor } from './limits.js'
@@ -1867,18 +1867,18 @@ chat.post('/messages/:id/promote', async (c) => {
     if (body.data.to === 'task') {
       /*
        * Where `POST /projects/:id/tasks` would put it: the project's first
-       * list, at the head of its column.
+       * open list, at the head of its column.
        *
        * It went in with no list, and a task in no list is under no heading
        * and in no column — it existed and was nowhere, which is what "Make
        * a task does not work" was. `docs/specs/chat-threads.md`.
        */
       /* Or its Triage, when it has one: said in chat is not yet agreed to. */
-      const [first] = await tx<{ id: string }[]>`
-        select id from task_list
+      const placed = await tx<{ id: string; intake: boolean; finishes: boolean; icon: string }[]>`
+        select id, intake, finishes, icon from task_list
         where project_id = ${projectId} and deleted_at is null
-        order by intake desc, sort_key limit 1`
-      const listId = first?.id ?? null
+        order by sort_key`
+      const listId = (placed.find((l) => l.intake) ?? defaultTaskList(placed))?.id ?? null
       const [edge] = await tx<{ sort_key: string }[]>`
         select sort_key from task
         where project_id = ${projectId} and deleted_at is null
