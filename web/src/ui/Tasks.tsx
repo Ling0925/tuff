@@ -10,7 +10,6 @@ import { View } from './tasks/view.jsx'
 import { boardView } from './tasks/boardView.jsx'
 import { listView } from './tasks/listView.jsx'
 import { peopleView, personColumns, labelColumns, peopleWalk, usePeopleMoves } from './tasks/peopleView.jsx'
-import { labelView, labelWalk, labelByColumn } from './tasks/labelView.jsx'
 import { takenBar } from './tasks/takenBar.jsx'
 import { taskMenu } from './tasks/taskMenu.jsx'
 import { useColumnPanes } from './tasks/useColumnPanes.js'
@@ -295,13 +294,7 @@ export function Tasks({
           : [],
     [view, lists, byColumn, people, who, meId, sort, dir, allLabels, labels],
   )
-  /* Each label's open work as a column, from the same already-filtered
-     board rows — only while the labels view is on the screen. */
-  const labelCols = useMemo(
-    () => (view === 'labels' ? labelColumns({ lists, byColumn, allLabels, labels, sort, dir }) : []),
-    [view, lists, byColumn, allLabels, labels, sort, dir],
-  )
-  const walk = useMemo(() => (view === 'labels' ? labelWalk(labelCols) : peopleWalk(columns)), [view, labelCols, columns])
+  const walk = useMemo(() => peopleWalk(columns), [columns])
   /* The board's drag with a drop of its own: carried to a column, a card
      is given to that person, or that label. */
   const peopleMoves = usePeopleMoves({
@@ -323,11 +316,7 @@ export function Tasks({
   const [dropped, setDropped] = useState<Dropped | null>(null)
   const listDrop = useListDrop(canMake, setDropped)
   const peopleFns = useRef<CardFns>(null as unknown as CardFns)
-  peopleFns.current = { ...cardFns.current, card: columnCard }
-  /* Range selection runs down the label column it began in; the ordinary
-     status board's columns would mean nothing here. */
-  const labelFns = useRef<CardFns>(null as unknown as CardFns)
-  labelFns.current = { ...cardFns.current, byColumn: labelByColumn(labelCols), card: columnCard }
+  peopleFns.current = { ...cardFns.current, byColumn: new Map(columns.map((c) => [c.key, c.open])), card: columnCard }
   const { columnPane, paneNode, paneReady, pane, before, after, pageTo } = useColumnPanes({
     projectId,
     mode,
@@ -634,36 +623,6 @@ export function Tasks({
           card: columnCard,
           fns: peopleFns,
           moves: peopleMoves,
-        })}
-
-        {labelView({
-          projectId,
-          canMake,
-          view,
-          wide,
-          panel,
-          shows,
-          setShows,
-          people,
-          lists,
-          load,
-          group,
-          sort,
-          dir,
-          who,
-          list,
-          labels,
-          meId,
-          onNavigate,
-          allLabels,
-          columns: labelCols,
-          columnPane,
-          taken,
-          look,
-          partsSaid,
-          card,
-          fns: labelFns,
-          board,
         })}
 
         {boardView({

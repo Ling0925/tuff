@@ -20,6 +20,11 @@ test('labels is the labels board at any width', () => {
   assert.equal(viewOf('labels', 'who', false), 'labels')
 })
 
+test('board grouped by label is the labels board on a desk, the board narrower', () => {
+  assert.equal(viewOf('board', 'label', true), 'labels')
+  assert.equal(viewOf('board', 'label', false), 'board')
+})
+
 test('board by members is a desk drawing; narrower windows draw the board', () => {
   assert.equal(viewOf('board', 'who', true), 'people')
   assert.equal(viewOf('board', 'who', false), 'board')

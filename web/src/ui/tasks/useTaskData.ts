@@ -28,7 +28,7 @@ import { type TasksProps } from '../Tasks.jsx'
  * screen under it stayed the list, and the switch read as broken.
  */
 export function viewOf(mode: string, group: string, wide: boolean): 'list' | 'board' | 'people' | 'labels' {
-  if (mode === 'labels') return 'labels'
+  if (mode === 'labels' || (mode === 'board' && group === 'label' && wide)) return 'labels'
   if (mode === 'board') return group === 'who' && wide ? 'people' : 'board'
   return 'list'
 }
@@ -63,14 +63,7 @@ export function useTaskData({
   /* The fork's explicit label board, and upstream's board grouped by label,
      are the same drawing. The grouping URL is desk-only upstream; the
      explicit mode stays available on a phone. */
-  const view: 'list' | 'board' | 'people' | 'labels' =
-    mode === 'labels' || (mode === 'board' && group === 'label' && wide)
-      ? 'labels'
-      : mode === 'board'
-        ? group === 'who' && wide
-          ? 'people'
-          : 'board'
-        : 'list'
+  const view = viewOf(mode, group, wide)
   /* What a row or a card shows is kept for the list and the board; the
      people view draws the board's cards, so it shares the board's answers. */
   const drawing = view === 'list' ? 'list' : 'board'

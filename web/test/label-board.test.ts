@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { labelColumns, labelWalk, labelByColumn, UNLABELED } from '../src/ui/tasks/labelView.jsx'
+import { labelColumns, peopleWalk, NOBODY } from '../src/ui/tasks/peopleView.jsx'
 import type { Task, List } from '../src/ui/tasks/model.jsx'
 import type { Label } from '../src/ui/kit.jsx'
 
@@ -38,12 +38,13 @@ test('label columns duplicate multi-label tasks, keep unlabeled work, and count 
       ['done', [finished]],
     ]),
     allLabels: [bug, ui],
+    labels: '',
     sort: 'manual',
     dir: 'asc',
   })
   assert.deepEqual(
     columns.map((c) => c.key),
-    [UNLABELED, 'bug', 'ui'],
+    [NOBODY, 'bug', 'ui'],
   )
   assert.deepEqual(
     columns[1]!.open.map((t) => t.id),
@@ -71,23 +72,21 @@ test('label walk and range-selection columns deduplicate tasks but keep column m
       ['done', []],
     ]),
     allLabels: [bug, ui],
+    labels: '',
     sort: 'manual',
     dir: 'asc',
   })
   assert.deepEqual(
-    labelWalk(columns).map((t) => t.id),
+    peopleWalk(columns).map((t) => t.id),
     ['plain', 'both'],
   )
+  const byColumn = new Map(columns.map((c) => [c.key, c.open]))
   assert.deepEqual(
-    labelByColumn(columns)
-      .get('bug')!
-      .map((t) => t.id),
+    byColumn.get('bug')!.map((t) => t.id),
     ['both'],
   )
   assert.deepEqual(
-    labelByColumn(columns)
-      .get(UNLABELED)!
-      .map((t) => t.id),
+    byColumn.get(NOBODY)!.map((t) => t.id),
     ['plain'],
   )
 })
