@@ -609,6 +609,12 @@ export const NEVER_VIA_MCP: readonly Action[] = [
      already was — the rights are never set through a token either. "Take
      everyone off the project" is a sentence anybody can write in a task. */
   'project.member.remove',
+  /* And putting somebody on one, the other half of the same decision.
+     Adding is any member's in person, but through a token it reached every
+     project the person was on: "put my agent on this project", or
+     somebody nobody asked for on a private one, is a sentence anybody can
+     write in a task. */
+  'project.member.add',
   /* The same question about yourself. A token is the person's, and "leave
      every project you are on" is as easy a sentence to plant as the other. */
   'project.leave',

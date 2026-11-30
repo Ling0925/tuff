@@ -7,6 +7,7 @@ import { todayFor } from '../day.js'
 import { allow, type AuthContext, allowIn } from '../auth/context.js'
 import { record } from './activity.js'
 import { forbidden, missing } from './objects.js'
+import { COPIES_A_TOKEN_AN_HOUR, spendOn } from './limits.js'
 
 type Vars = { ctx: AuthContext }
 export const overview = new Hono<{ Variables: Vars }>()
@@ -257,6 +258,9 @@ overview.patch('/time/:id', async (c) => {
  */
 overview.delete('/time/:id', async (c) => {
   const ctx = c.get('ctx')
+  /* Never through a token, as no other deletion is: a line of hours taken
+     back is somebody's record gone. */
+  if (ctx.viaMcp) return c.json(forbidden, 403)
   const id = c.req.param('id')
 
   const gone = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
@@ -366,6 +370,8 @@ overview.get('/spend', async (c) => {
 /** Taking one back: your own, or anybody's with `time.any` — like an hour. */
 overview.delete('/spend/:id', async (c) => {
   const ctx = c.get('ctx')
+  /* Never through a token, like an hour's line. */
+  if (ctx.viaMcp) return c.json(forbidden, 403)
   const id = c.req.param('id')
   if (!z.uuid().safeParse(id).success) return c.json(missing, 404)
 
@@ -399,6 +405,19 @@ overview.post('/projects/:id/copy', async (c) => {
     .object({ name: z.string().min(1).max(200), starts_on: z.iso.date().optional() })
     .safeParse(await c.req.json().catch(() => ({})))
   if (!body.success) return c.json({ error: { code: 'invalid' } }, 400)
+  /* A token copies a handful an hour: each copy is a whole project made in
+     one request, and a loop through `copy_project` would otherwise fill the
+     workspace's list of projects long before the per-minute ceiling noticed.
+     A person in the app is not counted. */
+  if (ctx.viaMcp && !(await spendOn(`copy:${ctx.tokenId ?? ctx.actorId}`, COPIES_A_TOKEN_AN_HOUR, 3600))) {
+    c.header('retry-after', '3600')
+    return c.json(
+      {
+        error: { code: 'rate_limited', message: `A connected tool can copy ${COPIES_A_TOKEN_AN_HOUR} projects an hour. Try again later.` },
+      },
+      429,
+    )
+  }
 
   const sourceId = c.req.param('id')
   const newId = uuidv7()

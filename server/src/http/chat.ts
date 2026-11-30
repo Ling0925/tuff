@@ -505,7 +505,7 @@ chat.put('/conversations/:id/members', async (c) => {
   const ids = body.data.member_ids
   if (ids === null && !room.project_id) return c.json({ error: { code: 'invalid' } }, 400)
 
-  await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
+  const done = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
     if (ids === null) {
       /* Only here does a room go back to the project: its people leaving
          never does -- migration 240. First, while the room is still the
@@ -538,6 +538,21 @@ chat.put('/conversations/:id/members', async (c) => {
             and actor_id = ${ctx.actorId} and deleted_at is null and joined_at is not null) as in`
     const keep = [...new Set([...allowed.map((r) => r.actor_id), ...(self?.in ? [ctx.actorId] : [])])]
     if (keep.length === 0) return
+    /*
+     * Through a token, a list that adds and never one that takes anybody
+     * out. The endpoint takes the whole list, so "everyone but me" is one
+     * request, and taking people out of a room is a person's press —
+     * "clear the channel" is a sentence anybody can write in a task. A list
+     * read and sent back with one more name, after somebody else was added
+     * between the two, is refused rather than taking them out again.
+     */
+    if (ctx.viaMcp) {
+      const [out] = await tx<{ n: number }[]>`
+        select count(*)::int as n from conversation_member
+        where conversation_id = ${id} and deleted_at is null and joined_at is not null
+          and not (actor_id = any(${keep}::uuid[]))`
+      if ((out?.n ?? 0) > 0) return 'removes' as const
+    }
     await tx`
       update conversation_member set joined_at = coalesce(joined_at, now()), updated_at = now()
       where conversation_id = ${id} and deleted_at is null and actor_id = any(${keep}::uuid[])`
@@ -555,6 +570,9 @@ chat.put('/conversations/:id/members', async (c) => {
       where conversation_id = ${id} and deleted_at is null and joined_at is not null
         and not (actor_id = any(${keep}::uuid[]))`
   })
+  if (done === 'removes') {
+    return c.json({ error: { code: 'forbidden', message: 'Connected tools can add people to a channel but not take anyone out.' } }, 403)
+  }
   await withActor(ctx.actorId, ctx.workspaceId, (tx) =>
     record(tx, ctx, 'conversation.members', { projectId: room.project_id, objectType: 'conversation', objectId: id }),
   ).catch(() => {})

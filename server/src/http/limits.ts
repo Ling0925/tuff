@@ -37,6 +37,19 @@ export const PER_WORKSPACE = 6000
  * than in front of it; until it is known the floor stands.
  */
 export const PER_SEAT = 60
+
+/*
+ * How much a project may be given of the things that shape it — its lists
+ * and its labels — whoever is asking. A board of fifty columns or a picker
+ * of two hundred words is past anything a team arranges by hand, and a loop
+ * through a tool would otherwise make them until the rate limit stopped it,
+ * every one drawn on every screen of the project.
+ */
+export const LISTS_A_PROJECT = 50
+export const LABELS_A_PROJECT = 200
+/* Copies of a project a token may make in an hour: each is a project with
+   all the source's lists, labels and tasks, made in one request. */
+export const COPIES_A_TOKEN_AN_HOUR = 5
 const sizes = new Map<string, { n: number; at: number }>()
 export function workspaceAllowance(workspaceId: string): number {
   const had = sizes.get(workspaceId)

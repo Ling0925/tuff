@@ -247,6 +247,9 @@ export const ERRORS_FR: Record<string, string> = {
     'Vous êtes propriétaire de cet espace de travail, vous ne pouvez donc pas le quitter. Rejoignez-le pour le transférer.',
   'Connected tools can’t turn on notifications.': 'Les outils connectés ne peuvent pas activer les notifications.',
   'Connected tools can’t send notifications.': 'Les outils connectés ne peuvent pas envoyer de notifications.',
+  'Connected tools can’t turn off notifications.': 'Les outils connectés ne peuvent pas désactiver les notifications.',
+  'Connected tools can add people to a channel but not take anyone out.':
+    'Les outils connectés peuvent ajouter des personnes à un canal, mais pas en retirer.',
   'Sign in again to turn on notifications on this device.': 'Reconnectez-vous pour activer les notifications sur cet appareil.',
   /* The workspace, its people and its owner. */
   'Too many new workspaces today. Try again tomorrow.': 'Trop de nouveaux espaces de travail aujourd’hui. Réessayez demain.',
@@ -510,6 +513,20 @@ export const ERRORS_FR_LIKE: [RegExp, (m: RegExpExecArray) => string][] = [
   [
     /^You can have (\d+) tokens at a time\. Revoke one you don’t use to make another\.$/,
     (m) => `Vous pouvez avoir ${m[1]} jetons à la fois. Révoquez-en un que vous n’utilisez pas pour en créer un autre.`,
+  ],
+  /* `tasks.ts` and `labels.ts`: how many lists and labels a project may hold (`LISTS_A_PROJECT`, `LABELS_A_PROJECT`). */
+  [
+    /^A project can have up to (\d+) lists\. Remove one you don’t use to add another\.$/,
+    (m) => `Un projet peut avoir jusqu’à ${m[1]} listes. Supprimez-en une que vous n’utilisez pas pour en ajouter une autre.`,
+  ],
+  [
+    /^A project can have up to (\d+) labels\. Remove one you don’t use to add another\.$/,
+    (m) => `Un projet peut avoir jusqu’à ${m[1]} étiquettes. Supprimez-en une que vous n’utilisez pas pour en ajouter une autre.`,
+  ],
+  /* `overview.ts`: how many copies of a project a token may make in an hour (`COPIES_A_TOKEN_AN_HOUR`). */
+  [
+    /^A connected tool can copy (\d+) projects an hour\. Try again later\.$/,
+    (m) => `Un outil connecté peut copier ${m[1]} projets par heure. Réessayez plus tard.`,
   ],
   /* `waysIn.ts`: a server's own provider that could not be read, by its name (`OIDC_NAME`). */
   [/^Couldn’t reach (.+)\. Try again later\.$/, (m) => `Impossible de joindre ${m[1]}. Réessayez plus tard.`],

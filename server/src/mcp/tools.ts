@@ -8,10 +8,11 @@
  */
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { McpServer, type RegisteredTool } from '@modelcontextprotocol/sdk/server/mcp.js'
-import { lineForTask, Priority, Repeat } from '@tracker/shared-schema'
+import { lineForTask, ListColor, ListIcon, MarkIcon, MarkTint, Priority, ProjectTemplate, Repeat } from '@tracker/shared-schema'
 import { z } from 'zod'
 import { readMarkdown } from './markdownPool.js'
 import { lineAt, nameTask, splitLines, titleOf } from './taskLines.js'
+import { PARITY_ABOUT, parityTools } from './parity.js'
 import { markdown } from '../prompt.js'
 import { VERSION } from '../version.js'
 
@@ -430,21 +431,84 @@ export function tuffServer(given: Call, site: string, reader?: Reader): McpServe
    * key in every sentence, and neither is in that answer: an agent that has
    * just made one could not say where it is.
    */
+  /*
+   * And set up in the same call: its
+   * own lists and labels after the ones every project starts with, its mark,
+   * or a template's first tasks. Each through the endpoint the settings
+   * screen uses, one request each, after the project is made; one refused
+   * is said in the answer rather than losing the project it was made for.
+   * The starting six lists and three labels stay: taking one away is a
+   * deletion, which no tool does. `update_list` and `update_label` rename them.
+   */
   made.create_project = server.tool(
     'create_project',
-    'Start a project. Answers with its id, name, key (the start of its task handles) and url.',
+    'Start a project. It starts with six lists (Backlog, Todo, In Progress, In Review, Done, Canceled), three labels and a channel called main; lists and labels given here are added after those, which stay — rename them with update_list and update_label. tools are the parts it has (all four unless said). mark_icon and mark_tint (0–9) draw its mark. template (launch, client or sprint) gives it a template’s first tasks and document. Answers with its id, name, key (the start of its task handles), url, and the ids of the lists and labels it made.',
     {
       name: z.string(),
       description: z.string().nullish(),
       tools: z.array(z.enum(['posts', 'tasks', 'files', 'messages'])).optional(),
+      template: ProjectTemplate.optional(),
+      mark_icon: MarkIcon.optional(),
+      mark_tint: MarkTint.optional(),
+      lists: z
+        .array(
+          z.object({
+            name: z.string().min(1).max(200),
+            icon: ListIcon.optional().describe('backlog, open, started, doing, review, done or stopped'),
+            color: ListColor.optional(),
+            finishes: z.boolean().optional().describe('Work in this list is done.'),
+          }),
+        )
+        .max(20)
+        .optional(),
+      labels: z
+        .array(
+          z.object({
+            name: z.string().min(1).max(40),
+            color: z.enum(['red', 'orange', 'yellow', 'green', 'teal', 'blue', 'indigo', 'purple', 'pink', 'grey']).optional(),
+          }),
+        )
+        .max(30)
+        .optional(),
     },
-    async (project) => {
+    async ({ lists, labels, ...project }) => {
       const { id } = (await call('/api/projects', {
         method: 'POST',
         body: JSON.stringify(project),
       })) as { id: string }
       const read = await projectOf(id)
-      return brief({ id, name: read.name, key: read.key ?? null, slug: read.slug, url: await url(id) })
+      const madeLists: { id: string; name: string }[] = []
+      const madeLabels: { id: string; name: string }[] = []
+      const refused: string[] = []
+      for (const list of lists ?? []) {
+        try {
+          const { id: listId } = (await call(`/api/projects/${id}/lists`, { method: 'POST', body: JSON.stringify(list) })) as { id: string }
+          madeLists.push({ id: listId, name: list.name })
+        } catch (e) {
+          refused.push(`list "${list.name}": ${(e as Error).message}`)
+        }
+      }
+      for (const label of labels ?? []) {
+        try {
+          const l = (await call(`/api/projects/${id}/labels`, { method: 'POST', body: JSON.stringify(label) })) as {
+            id: string
+            name: string
+          }
+          madeLabels.push({ id: l.id, name: l.name })
+        } catch (e) {
+          refused.push(`label "${label.name}": ${(e as Error).message}`)
+        }
+      }
+      return brief({
+        id,
+        name: read.name,
+        key: read.key ?? null,
+        slug: read.slug,
+        url: await url(id),
+        ...(lists?.length ? { lists: madeLists } : {}),
+        ...(labels?.length ? { labels: madeLabels } : {}),
+        ...(refused.length ? { refused } : {}),
+      })
     },
   )
 
@@ -674,6 +738,9 @@ export function tuffServer(given: Call, site: string, reader?: Reader): McpServe
       /** Files from upload_file, put at the end of it — or write `![caption](file:<id>)` on a line of its own. */
       attachments: z.array(z.uuid()).optional(),
       repeat: REPEAT,
+      /* When it is on the calendar. */
+      starts_at: z.string().optional().describe('When it starts, an ISO time with its offset, for the calendar.'),
+      ends_at: z.string().optional().describe('When it ends, an ISO time with its offset.'),
     },
     async ({ project_id, description, label_ids, attachments, ...task }) => {
       const made = (await call(`/api/projects/${project_id}/tasks`, {
@@ -692,7 +759,7 @@ export function tuffServer(given: Call, site: string, reader?: Reader): McpServe
 
   made.update_task = server.tool(
     'update_task',
-    'Change a task or a subtask: its title, its description (Markdown, replaces the old one), its list, who has it, its date, priority, labels, sprint, how it repeats, whether it is done, and what it is blocked by. Finishing a task that repeats makes the next one.',
+    'Change a task or a subtask: its title, its description (Markdown, replaces the old one), its list and its place in it (after), who has it, its due date and its start and end, priority, labels, sprint, how it repeats, whether it is done, and what it is blocked by. Finishing a task that repeats makes the next one.',
     {
       task_id: z.uuid(),
       title: z.string().optional(),
@@ -725,6 +792,12 @@ export function tuffServer(given: Call, site: string, reader?: Reader): McpServe
       /** Tasks it no longer waits on, by id or handle. */
       blocked_by_remove: z.array(z.string()).max(50).optional(),
       repeat: REPEAT,
+      /* When it is on the calendar, and where it sits in its list as a
+         board's drag puts it. */
+      /* Set, not taken off: the endpoint keeps what is there for a null. */
+      starts_at: z.string().optional().describe('When it starts, an ISO time with its offset, for the calendar.'),
+      ends_at: z.string().optional().describe('When it ends, an ISO time with its offset.'),
+      after: z.uuid().nullable().optional().describe('Put it after this task in its list, or first with null.'),
     },
     async ({ task_id, description, label_ids, attachments, blocked_by_add, blocked_by_remove, ...patch }) => {
       /* Not the sort key the endpoint answers with: that is for a screen
@@ -1514,6 +1587,21 @@ export function tuffServer(given: Call, site: string, reader?: Reader): McpServe
     },
   )
 
+  /* What a person configures in the app. */
+  parityTools({
+    server,
+    made,
+    call,
+    site,
+    workspace,
+    url,
+    forget: (id) => projects.delete(id),
+    projectOf,
+    taskNamed,
+    brief,
+    asData,
+  })
+
   /* ------------------------------------------------------------ folders
    *
    * A project's Files in folders.
@@ -1656,6 +1744,8 @@ export const ABOUT: Record<string, { title: string; readOnlyHint: boolean; destr
   /* Said again, it replaces what was there: the same call twice is one status. */
   set_status: { title: 'Say what you are doing', readOnlyHint: false, destructiveHint: false, idempotentHint: true },
   send_message: { title: 'Send a message', ...adds },
+  /* Part 2. */
+  ...PARITY_ABOUT,
   /* Folders. Moved again to the same place is
      the same place: idempotent. */
   create_folder: { title: 'Make a folder', ...adds },

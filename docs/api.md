@@ -1016,10 +1016,10 @@ and null at `0.0.0`. Null once an owner dismisses it
 | POST | `/api/projects/sample` | `project.create`, never through a token; a sample to look around in — `201` made, its maker holding every right on it, or `200` and the workspace's existing one with the asker put on it holding the ordinary two (`join_sample`, migration 322). One per workspace. Nothing in it is on anybody, it is left out of `/api/my/tasks`, and making it writes no feed lines, notifications or subscriptions |
 | DELETE | `/api/projects/:id/sample` | on the project, never through a token; the sample out for good at once, through `purge_project_rows` like Delete for good (`drop_sample`) — `404` for a project that is not one. A sample never has a repository to take with it: `PUT /api/projects/:id/github` refuses one |
 | GET | `/api/projects/:id` | membership; returns `can` — what the caller may do **in this project**, which `/api/me` cannot answer — and `for_agents`, the project's instructions for agents: `{ id, number, name }` of the one written document marked so, or `null` (absent from a server before migration 310) |
-| PATCH | `/api/projects/:id` | membership; `project.tools` to change the tools |
+| PATCH | `/api/projects/:id` | `project.tools` — the settings right (`manage`), or the owner — for every field: the name, the description, the tools and the mark; never an agent (`403`). A person's token may, when its person holds the right. It asked only membership for all but the tools, so anybody on the project, an agent included, could rename it from a token |
 | POST | `/api/projects/:id/archive` | `project.archive` |
 | GET | `/api/projects/:id/members` | membership; `{ members: PersonInProject[] }`, people first, agents after; an agent carries `agent: true`, `active_at`, `status` and `connected_by_name` — whose agent it is, the name of whoever connected it (null when not known), which the panel choosing a document's people says under its name — and `takes_work_from`, `chosen_others` and `may_give_work`, as in `/api/people` |
-| POST | `/api/projects/:id/members` | `project.member.add`, from people already in the workspace; `rights` defaults to what joining grants |
+| POST | `/api/projects/:id/members` | `project.member.add`, from people already in the workspace; `rights` defaults to what joining grants; never through a token (`403`) — who is on a project is a person's decision, as taking them off is (`NEVER_VIA_MCP`) |
 | PATCH | `/api/projects/:id/members/:actorId` | whoever runs it; `{ rights }` — never on yourself or an owner |
 | DELETE | `/api/projects/:id/members/:actorId` | `project.member.remove` — the owner (on the project or not) and whoever runs it; never through a token or by an agent. `403 forbidden` without it; `404` when nobody was taken off — somebody not on the project, or a project that is not there. A member who may add and does not run the project is refused, not answered `200` with nobody removed. **With your own id it is leaving**: `project.leave`, anybody on the project's list of people, holding nothing there; never through a token or by an agent; the feed says `project.leave`. The row's policy says the same (`pm_leave`, and `pm_leave_only`, which lets the leaver change nothing but when their row ended — migration 182) |
 | GET | `/api/projects/:id/at/:number` | membership; what that number is in this project: `{ id, kind }`; `?kind=` picks the counter |
@@ -1530,10 +1530,10 @@ oldest first, the same bounds; `400 invalid` for a cursor that is not one,
 | POST | `/api/tasks/:id/duplicate` | `task.create`; a copy of the plan, under the original; answers `TaskDuplicated` — `{ id, tasks }`, the copy and its parts as rows of the project's list |
 | POST | `/api/tasks/:id/copy` | into a project of this workspace, this one included — `{ project_id, list_id?, dry? }` → `201 TaskCopied` (`200`, `id` and `number` null, for `dry`). The original readable (row-level security: 404 otherwise, a limited token's projects included) and `task.create` where it goes. See "Copying a task" below |
 | PATCH | `/api/steps/:id` | `{ done }`, the boolean shape the checklist had; answers `StepChanged` — `{ ok, task, rewaits }`, the part as a row of the project's list and, when it changed state, the tasks it blocks as `TaskChanged` gives them |
-| GET POST | `/api/projects/:id/lists` | POST needs `task.create`; GET carries `tasks`, how many are in each, `intake`, whether it is the project's triage, and `agent_id` and `agent_gone` — the agent that takes its new tasks, and whether it has since left the project or been disconnected (see "A list an agent takes") |
+| GET POST | `/api/projects/:id/lists` | POST needs `task.create`; at most fifty lists a project, for every caller — past it `409 too_many_lists`; GET carries `tasks`, how many are in each, `intake`, whether it is the project's triage, and `agent_id` and `agent_gone` — the agent that takes its new tasks, and whether it has since left the project or been disconnected (see "A list an agent takes") |
 | POST | `/api/projects/:id/import/tasks` | `task.create` there, never through a token; `{ tasks: [{ title, body?, list_id?, assignee?, due_on?, priority?, labels?, key? }] }` (two hundred at most, sixteen megabytes) → `{ written }`; `413 too_large`, nothing written, when its bodies as documents come to more than ten times the words sent and a megabyte, or twenty megabytes; `422 too_complex`, nothing written, when a body is one the server could not read in half a second, and `503 busy` (with `Retry-After`), nothing read or written, when too much is waiting to be read already; the web app sends a page refused `413` again in halves. A list not this project's goes to the first list after Triage; `assignee` is a person on the project or the owner, by email or a name only one has, else said in the body, and nobody is added; a hundred new labels a page; one `task.import` line in the feed. 120 pages an hour a person. The csv import spec |
 | PUT | `/api/projects/:id/triage` | `project.tools` there, never through a token; `{ on }` → `{ list_id }`. On, a list named Triage at the head of the project, marked `intake` (one a project, migration 161); off, its tasks go to the first list after it and it goes. With one, `POST /projects/:id/tasks` with no list puts a task made through a token — an agent's, GitHub's — in it, and anybody else's in the first list after it; a message made a task goes to it. The triage spec |
-| PATCH | `/api/lists/:id` | `task.create`, including the progress position; `after` (a list id, or `null` for first) moves it in the project's order; `agent_id` (an agent on the project, or `null` for nobody; absent leaves it) needs `list.agent` — in person, never an agent or a token (`403`); an id that is not an agent on the project, or a list that finishes work, is `400 invalid`. `finishes: true` lets the agent go in the same write. Logs `list.agent` with `{ list_id, agent_id }` |
+| PATCH | `/api/lists/:id` | `task.create`, including the progress position; `after` (a list id, or `null` for first) moves it in the project's order; `agent_id` (an agent on the project, or `null` for nobody; absent leaves it) needs `list.agent` — in person, never an agent or a token (`403`); an id that is not an agent on the project, or a list that finishes work, is `400 invalid`. `finishes: true` lets the agent go in the same write. A change of `finishes` is never through a token (`403`): it finishes or reopens every task in the list and lets its agent go; sent as it already is, it is no change and is let through. Logs `list.agent` with `{ list_id, agent_id }` |
 | DELETE | `/api/lists/:id?into=` | `task.delete`; `into` is a list id or `nowhere`, and is required while it holds tasks |
 | GET POST | `/api/projects/:id/files` | GET answers `FilesInProject` — `{ files, next_cursor, kinds }`. Asked with `limit` (1–500, default 100) or `cursor`, a page: pinned first (the latest pin at the top), then the latest change (`updated_at`), then `id`, cursor paged by the last row's pin, change and id (opaque; `400 invalid` for anything else), only the page's pictures signed, index `file_listed` (migration 303); `kinds`, on a first page only, names which of `docs`, `images`, `uploads`, `links` hold anything the reader may see, whoever's. Asked with neither, every row, pinned first and then the newest added, with `next_cursor: null` — the whole list the apps installed before pages read, outside the response budget, kept until they page. Both take `kind=docs\|images\|uploads\|links` (a written document; an upload that is a picture; any other upload; a link — a folder is in none), `whose=mine\|others` (what the reader added, or somebody else did) and `q=` (the name, a link's address, who put it there, or the room, task or announcement it was first put in, as the row names it); a kind or whose outside those is `400 invalid`. **Folders** (migration 353): every row carries `folder_id` (null at the top level); `folder=<id>` lists one folder's own rows and `folder=top` the top level's — paged, its folders first, then pinned, then the latest change (the cursor says which side of that line it stopped on; a cursor from another list is `400 invalid`), index `file_in_folder` — and a page of a folder carries `folder: FolderPlace` — `{ id, number, name, folder_id, path: [{ id, number, name }] }`, the folders above it from the top down — and no `kinds`; a folder not there, not a folder, deleted, of another project or not the asker's to see is `404`. `kind=folders` narrows any list to folders. POST with `is_folder: true` and a `name` makes a folder (`content.create`; with a `url` or a `template` `400`, as a draft `400`; logged `file.create` with `meta.folder`); `folder_id` on any POST makes the row in that folder — `404` for one not there as above, `400 not_a_folder` for a row that is not one, `409 too_deep` past the fourth level. POST with `audience: "author"` makes a written document a draft only its author sees — what the web sends for every document it makes; left out (or `"project"`), it is the project's, as before. A draft asked for through a token or by an agent, an import, GitHub, a board or a feedback page is `403` (`file.share`), and for a link or a folder `400`; uploads, links and folders are always the project's. GET lists only the rows the reader may read (`o_read`) and carries each one's `audience`. POST may start from a template — `template`: `brief`, `meeting`, `spec` or `report` (`DocTemplate`), or the id of a document saved as one that the asker can read (`404 not_found` otherwise, as for none). With one, `name` may be left out and the template's is taken; a `body` sent beside it is written after the template's blocks; `{date}` and `{project}` in its words and name are filled in — the day where its maker is, in their language, and this project's name. A built-in one is written in its maker's language. The doc templates spec |
 | GET | `/api/doc-templates` | `SavedTemplates` — `{ templates: [{ id, name, project_id, project_name, template_at }] }`: the documents saved as templates in projects the asker can read (the file's own policy), newest first, a hundred at most |
@@ -1736,11 +1736,12 @@ on the next read.
 **`task.labels`**, the words on it. A label belongs to a **project** —
 `GET /api/projects/:id/labels` lists the project's, each with `used` (how
 many of its tasks carry it); `POST /api/projects/:id/labels { name, color? }`
-makes one in that project and answers with the existing one if that name is
+makes one in that project — at most two hundred a project, for every caller,
+past which a new name is `409 too_many_labels` — and answers with the existing one if that name is
 already taken there, so two people typing "bug" a minute apart end with one
 label rather than two — and the second of them does not repaint the first
 one's label; `DELETE /api/labels/:id` takes one away (soft, so the rows that
-carried it stay). `GET /api/labels` still lists every label the caller can
+carried it stay), never through a token (`403`). `GET /api/labels` still lists every label the caller can
 see, each with its `project_id`. A new project starts with Bug, Feature and
 Improvement. A task may carry only its own project's labels: an id from
 another project is **400 `invalid`** on create, on a step and on a patch —
@@ -1928,7 +1929,7 @@ every client says the same word.
 | GET | `/api/projects/:id/cycles` | membership; newest first, with a count |
 | POST | `/api/projects/:id/cycles` | `task.create`; a name and two dates |
 | PATCH | `/api/cycles/:id` | `task.create`; any of the name and two dates; 400 if it would end before it starts |
-| DELETE | `/api/cycles/:id` | `task.create`; soft; its tasks stay, out of any sprint |
+| DELETE | `/api/cycles/:id` | `task.create`; never through a token (`403`); soft; its tasks stay, out of any sprint |
 
 A cycle is a named stretch of dates — "Sprint 14", 6–20 October — that a task
 can be put into, and `task.cycle_id` is how it says so. Null is the ordinary
@@ -2286,7 +2287,7 @@ project channel follows the project, a direct one follows its members.
 | POST | `/api/projects/:id/conversations` | extra channels, made inside a project; `channel.create`; `member_ids` of whom nobody is on the project is `400 invalid`, nothing made |
 | POST | `/api/conversations/channels` | a channel outside every project; `channel.create.workspace`; `{ name, member_ids? }` — left out, everybody in the workspace now |
 | PATCH | `/api/conversations/:id` | `{ name }`, a channel's; `can` includes `edit` |
-| PUT | `/api/conversations/:id/members` | `{ member_ids: uuid[] \| null }`, the whole list; null hands a project's channel back to everyone on the project; `can` includes `edit`. A chosen room nobody is in any more (nobody joined who could still see it — on the project, or an owner or admin of the workspace: `on_project`, the rule `in_project` asks too, migration 247) takes null from the owner or whoever holds `channel.delete` there, though they cannot read it; anything else about it is `404` |
+| PUT | `/api/conversations/:id/members` | `{ member_ids: uuid[] \| null }`, the whole list; null hands a project's channel back to everyone on the project; `can` includes `edit`. Through a token, a list that takes out anybody in the room now is `403 forbidden` and nothing changes — a token may add people and hand a channel back, never take anyone out. A chosen room nobody is in any more (nobody joined who could still see it — on the project, or an owner or admin of the workspace: `on_project`, the rule `in_project` asks too, migration 247) takes null from the owner or whoever holds `channel.delete` there, though they cannot read it; anything else about it is `404` |
 | GET | `/api/projects/:id/empty-channels` | the project's chosen rooms nobody is in, `{ channels: [{ id, name, created_at }] }` — names only, never messages; to the owner and whoever holds `channel.delete` on the project, else an empty list. `DELETE /api/conversations/:id` deletes one, `PUT …/members` with null opens it (`empty_rooms`, `empty_room_end`, migration 245) |
 | DELETE | `/api/conversations/:id` | a channel; `can` includes `delete` — a direct conversation is left, not deleted. Records `deleted_by` (migration 263) |
 | POST | `/api/conversations/:id/restore` | → `{ ok }`; puts a deleted channel back with its people and messages — the toast's **Undo**. Whoever may delete it as `can` says (`channel.delete`, `manage`, the owner; a workspace channel's maker), never through a token (`403`); `404` when it is not deleted, not a channel, its project deleted, or it was not the asker's to see while it stood — a room of chosen people stays its people's (`deleted_room`, `room_back`, migration 263). Logs `conversation.restore` (no name: the feed names a room to who may see it, and a chosen room is sent to no webhook) and says `conversation` on the project's socket. The undo spec |
@@ -2584,8 +2585,8 @@ person could not open.
 | GET | `/api/activity` | `activity.read`; `?actor=`, `?project=` or `?object=`, cursor — newest first, then by id, `next_cursor` `<moment in UTC>_<id>` (a bare moment from before reads to the end of its millisecond; anything else `400 invalid`); `?q=` the lines whose thing or person says those words. Somebody else's `?actor=` with no `?project=` is their page's history and needs `members.read` (`403`). The workspace's own lines — no project and no room: switches, rights, removals, the hand-over, agents, integrations, webhooks — are the audit log's: served to whoever reads it (`audit.read`, in a session of their own), otherwise only one's own and only in a session, never to a token; policy `ae_read`, migration 241 |
 | GET | `/api/links/:type/:id` | what this points at |
 | GET POST | `/api/push` | the key, whether the Apple apps (`apns`) and the Android app (`fcm`) can be pushed to, and this person's devices, each with its `kind` (`web`, `apns`, `fcm`, `desktop` — a word, not an enum); POST registers one — a browser's subscription, an Apple app's `{ apns: { token, sandbox } }`, the Android app's `{ fcm: { token } }` (migration 141), or the Mac app's `{ desktop: true }` (migration 346: no keys, its endpoint `desktop:<actor>:<device>`, so one row per person on a Mac, registered again as the same row and never taking another person's); an app's from a session with no `x-device` is `400 no_device`. A `desktop` device is never posted to: what the worker would have pushed to the person is said as `push` on `/ws/me` (`DesktopPush`, below), once per notification however many Macs, and `/api/push/test` says it the same way |
-| DELETE | `/api/push/:id` | take one device off |
-| POST | `/api/push/off` | the same, by endpoint, for a browser switching itself off |
+| DELETE | `/api/push/:id` | take one device off; never through a token (`403`) — how a person is reached is theirs to say, and every app does this with a session |
+| POST | `/api/push/off` | the same, by endpoint, for a browser switching itself off; never through a token (`403`) |
 | POST | `/api/push/test` | a notification to this person's own devices here, now, and what each service answered: `{ devices: [{ id, kind, said, status, reason }] }` (`PushTried`); not queued, not in the inbox |
 
 One inbox, split by **why** it arrived — mentioned, assigned, subscribed —
@@ -3059,11 +3060,11 @@ no query behind them, and an index nobody reads is a write nobody asked for.
 | GET | `/api/overview?view=` | deadlines, overdue, unassigned, by_person, progress |
 | GET POST | `/api/time` | own hours, or anybody's with `time.any`. `GET` without `?project=` answers everybody's hours in every visible project only with `members.read`, and otherwise the asker's own |
 | PATCH | `/api/time/:id` | your own, or anybody's with `time.any` (`403`); `404` for one removed or not the asker's to see. `{ minutes?, spent_on?, note? }` — minutes 1–1440, a `YYYY-MM-DD` day, a note up to 1000 (empty or `null` takes it off) → `{ ok }`. Logs `time.edit` on what it was spent on, `meta: { minutes, was_minutes?, spent_on?, was_spent_on?, noted? }` — only what changed beside `minutes`, and nothing when nothing did. The time spec |
-| DELETE | `/api/time/:id` | your own, or anybody's with `time.any` |
+| DELETE | `/api/time/:id` | your own, or anybody's with `time.any`; never through a token (`403`) |
 | POST | `/api/tasks/:id/spend` | `time.own` on the task's project; `{ client, tokens, cost_usd?, model?, session? }` — the caller's own AI spend on the task; `201 { id }`. With `session`, replaces the caller's line for the same client and session on that task |
 | GET | `/api/spend` | `{ spend: [{ project_id, project_name, actor_id, actor_name, client, tokens, cost_usd }] }` summed by project, person and client; `?project=` for one, and without it only the asker's own unless `members.read` — as `/api/time` |
-| DELETE | `/api/spend/:id` | your own, or anybody's with `time.any` |
-| POST | `/api/projects/:id/copy` | a template is a snapshot of a project |
+| DELETE | `/api/spend/:id` | your own, or anybody's with `time.any`; never through a token (`403`) |
+| POST | `/api/projects/:id/copy` | a template is a snapshot of a project; `project.create`. Through a token, five copies an hour a token, then `429 rate_limited` with `Retry-After` |
 | POST | `/api/checkins/run` | what a timer calls; idempotent per day |
 
 **One endpoint, one screen.** Five questions of the same rows rather than four
@@ -3441,8 +3442,10 @@ says is data, wrapped as every body is, and grants nothing. The server's
 instructions say so once, when an agent connects.
 
 Each carries a `title` and annotations (`readOnlyHint`, `destructiveHint`,
-`idempotentHint`, `openWorldHint: false`); only `update_task` is marked
-destructive, since it changes fields in place.
+`idempotentHint`, `openWorldHint: false`); a tool that changes fields in
+place — `update_task`, `update_doc`, `update_project`, `update_list` and
+the like — is marked destructive, though nothing it does is beyond doing
+again the other way.
 
 The tools cover what a person does except what a token may never do —
 the list in `NEVER_VIA_MCP` and the endpoints that refuse a token outright:
@@ -3504,6 +3507,38 @@ matrix refuses that through a token whatever the person may do. `create_project`
 answers with more than the id the endpoint returns — its name, key, slug and
 `url` — because a project is named by its slug in every address and by its key
 in every sentence, so an agent that had just made one could not say where it is.
+
+What a person configures in the app is a tool too, by the audit in
+the mcp parity spec, each one request to the endpoint
+named: `create_project` also takes `template`, `mark_icon`, `mark_tint`,
+`lists` (`{ name, icon?, color?, finishes? }`, each a `POST
+/api/projects/:id/lists` after the six it starts with) and `labels` (`{
+name, color? }`, each a `POST …/labels`), answering their ids and, for one
+the endpoint refused, `refused` — the project is kept; `update_project {
+project_id, name?, description?, tools?, mark_icon?, mark_tint? }` — `PATCH
+/api/projects/:id`; `copy_project { project_id, name, starts_on? }` —
+`POST /api/projects/:id/copy`, five an hour a token; `list_project_members` —
+`GET /api/projects/:id/members`; `create_list`
+and `update_list { list_id, name?, icon?, color?, progress?,
+after? }` — never `agent_id` nor `finishes`; `update_label` — `PATCH /api/labels/:id`;
+`update_cycle` — `PATCH /api/cycles/:id`; `create_channel { project_id?,
+name, member_ids? }` — `POST /api/projects/:id/conversations` or `POST
+/api/conversations/channels`; `rename_channel`; `list_conversation_members`;
+`start_conversation { person_ids, name? }` — `POST
+/api/conversations/direct`; `react { message_id, emoji, remove? }`;
+`message_to_task { message_id, title, to? }` — `POST
+/api/messages/:id/promote`; `watch { object_type, object_id, watching? }`
+— the object's `subscription`; `add_link { project_id, name, link }` — a
+row in Docs with a `url`; `pin_doc`; `log_time { task? | project_id,
+minutes, spent_on, note? }` — `POST /api/time`, never with `actor_id`; and
+`read_time { project_id? }`. `create_task` and `update_task` take
+`starts_at` and `ends_at`, and `update_task` takes `after`. Who is on a
+project and what they may do there, a list's agent and whether it finishes
+work, taking anybody out of a channel, and every deletion stay out; the
+spec says why for each. `update_project` answers its `name` only when the
+call gave one, and `update_label` its `name` and `color` only when the call
+set them: another person's words come back wrapped as data, never in a
+receipt.
 
 Every write answers with a receipt, shaped in the tool rather than in the
 endpoint: `{id, number, url}` from `create_task`, `create_subtask`,

@@ -13628,6 +13628,7 @@
     "file.share",
     "post.publish",
     "project.member.remove",
+    "project.member.add",
     "project.leave",
     "channel.leave",
     "operator",

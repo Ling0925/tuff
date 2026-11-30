@@ -13,7 +13,7 @@ import { allowIn, type AuthContext } from '../auth/context.js'
 import { record } from './activity.js'
 import { LINES, doer, linkMentionedObjects, mentionedIds, notify, shortDay, veilDocrefs, type Kind, type Line } from '../notify.js'
 import { addComment, commentCursor, commentsIn, forbidden, isInProject, mayEdit, mayTakeBack, missing, subscribe } from './objects.js'
-import { pageSize } from './limits.js'
+import { LISTS_A_PROJECT, pageSize } from './limits.js'
 import { roomFor, storageRefusal } from '../ceilings.js'
 import { relationsOf, tellUnblocked, waitingOnNow, type Waiting } from './blocks.js'
 import { makeNext, ruleToStore, takeNextBack, type Finished } from '../repeat.js'
@@ -2800,6 +2800,8 @@ tasks.patch('/cycles/:id', async (c) => {
  */
 tasks.delete('/cycles/:id', async (c) => {
   const ctx = c.get('ctx')
+  /* Never through a token, as no other deletion is. */
+  if (ctx.viaMcp) return c.json(forbidden, 403)
   const id = c.req.param('id')
   const result = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
     const [y] = await tx<{ project_id: string }[]>`
@@ -2879,6 +2881,12 @@ tasks.post('/projects/:projectId/lists', async (c) => {
   const id = uuidv7()
   const made = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
     if (!(await isInProject(tx, projectId))) return 'missing' as const
+    /* At most `LISTS_A_PROJECT`, counted under a lock so two at once cannot
+       both be the last. */
+    await tx`select pg_advisory_xact_lock(hashtextextended(${`lists:${projectId}`}, 0))`
+    const [count] = await tx<{ n: number }[]>`
+      select count(*)::int as n from task_list where project_id = ${projectId} and deleted_at is null`
+    if ((count?.n ?? 0) >= LISTS_A_PROJECT) return 'full' as const
     const [last] = await tx<{ sort_key: string }[]>`
       select sort_key from task_list where project_id = ${projectId} and deleted_at is null
       order by sort_key desc limit 1`
@@ -2890,7 +2898,18 @@ tasks.post('/projects/:projectId/lists', async (c) => {
               ${body.data.icon}, ${body.data.color ?? null}, ${body.data.finishes})`
     return true
   })
-  return made ? c.json({ id }, 201) : c.json(missing, 404)
+  if (made === 'full') {
+    return c.json(
+      {
+        error: {
+          code: 'too_many_lists',
+          message: `A project can have up to ${LISTS_A_PROJECT} lists. Remove one you don’t use to add another.`,
+        },
+      },
+      409,
+    )
+  }
+  return made === true ? c.json({ id }, 201) : c.json(missing, 404)
 })
 
 /**
@@ -2999,6 +3018,15 @@ tasks.patch('/lists/:id', async (c) => {
       select project_id, finishes, agent_id from task_list where id = ${id} and deleted_at is null`
     if (!list) return 'missing' as const
     if (!allowIn(ctx, 'task.create', list.project_id)) return 'forbidden' as const
+    /*
+     * Whether it finishes work, never through a token. Changed, it finishes
+     * or reopens every task in the list at once and lets the list's agent
+     * go — which `list.agent` keeps for a person's press — so "mark Doing
+     * as a list that finishes" is a way to close a board's work, and its
+     * agent, in one sentence planted in a task. Sent as it already is, it
+     * changes nothing and is let through.
+     */
+    if (ctx.viaMcp && body.data.finishes !== undefined && body.data.finishes !== list.finishes) return 'forbidden' as const
     /*
      * Who takes its new tasks: a person's press, by whoever may arrange
      * the lists (`list.agent`), and only an agent on this project now, on

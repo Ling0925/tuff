@@ -719,7 +719,15 @@ projects.patch('/projects/:id', async (c) => {
     .safeParse(sent)
   if (!body.success) return c.json({ error: { code: 'invalid' } }, 400)
 
-  if (body.data.tools && !allowIn(ctx, 'project.tools', id)) {
+  /*
+   * Every field here is the project's Settings, and Settings is a right.
+   * Only the tools asked it, so anybody on the
+   * project, an agent among them, could rename it, empty its description
+   * or change its mark from a token, which the screen had never offered
+   * them. The same question for all five; it refuses an agent too, which
+   * never runs a project.
+   */
+  if (!allowIn(ctx, 'project.tools', id)) {
     return c.json({ error: { code: 'forbidden' } }, 403)
   }
 
