@@ -69,8 +69,11 @@ things kept elsewhere, and folders. What changed, and why:
   row, for anybody who may add to the project — and stands above the rest
   with no heading over it — a written document as a page, anything else
   as the first rows — the latest pin first (`PUT /files/:id/pin`,
-  `file.pinned_at`). Folders are gone from the screen: nobody can make one,
-  and what was put in one shows in the one list.
+  `file.pinned_at`). Folders were gone from the screen: nobody could make
+  one, and what was put in one showed in the one list. **They came back**
+  for larger projects: the kinds stay this flat,
+  newest-first list, wherever a row is filed, and folders are tiles over
+  it and places of their own.
 
 A document named in a task's own description, in another document or in
 an announcement is `#` in the editor, or the block menu's **Link to a doc
@@ -169,7 +172,7 @@ and there is no All: Docs is where it opens. A list of everything at once
 put the handful of documents somebody writes from among forty screenshots
 sent in chat. The kind of non-picture uploads was "Files", which is the
 tool's own name now; it is **Uploads**, as Slack's and Dropbox's "uploads"
-are. A folder, where one is left from before, counts as Docs; none is drawn.
+are. A folder is in none of the four: folders are tiles over every kind.
 Images has a picture for its glyph, where it had the upload arrow.
 
 At the other end of the same row, a menu: **Recent · My documents ·

@@ -149,7 +149,6 @@ export function Project({
     onNavigate,
     posts,
     setPosts,
-    folder,
     beat,
     setBeat,
     slot,
@@ -212,6 +211,21 @@ export function Project({
     putUp,
     stopUp,
     addLink,
+    folders,
+    openedFolder,
+    inFolder,
+    folderId,
+    place,
+    folderGone,
+    newFolder,
+    renameFolder,
+    moveTo,
+    dropFolder,
+    nearFolder,
+    naming,
+    setNaming,
+    moving,
+    setMoving,
   } = useProjectContent({
     project,
     canWrite,
@@ -221,7 +235,6 @@ export function Project({
     resolving,
     onNavigate,
     setPosts,
-    folder,
     beat,
     setBeat,
     shown,
@@ -233,6 +246,9 @@ export function Project({
      Your own always; somebody else's with `file.delete`. */
   const docDeletes = useDocDeletes({ setFiles, load, active: shown === 'files' })
   const mayDeleteFile = (authorId: string | undefined) => authorId === meId || can.includes('file.delete')
+  /* Renaming and moving a row is changing it: one's own, or anybody's for
+     whoever may edit what others made. */
+  const mayEditFile = (authorId: string | undefined) => authorId === meId || can.includes('content.edit.any')
 
   /**
    * Opening something to the client is a deliberate act on that object.
@@ -477,7 +493,7 @@ export function Project({
 
             {postsList({ project, canWrite, objectId, onNavigate, posts, setPosts, shown, load })}
 
-            {shown === 'files' && objectId && (
+            {shown === 'files' && objectId && !openedFolder && (
               <FileDetail
                 /* One document's draft is not the next one's — and the screen
                opens on what was read ahead for it. */
@@ -543,6 +559,21 @@ export function Project({
               addLink,
               mayDelete: mayDeleteFile,
               onDelete: docDeletes.remove,
+              mayEdit: mayEditFile,
+              folders,
+              inFolder,
+              folderId,
+              place,
+              folderGone,
+              newFolder,
+              renameFolder,
+              moveTo,
+              dropFolder,
+              nearFolder,
+              naming,
+              setNaming,
+              moving,
+              setMoving,
             })}
 
             {shown === 'messages' && (

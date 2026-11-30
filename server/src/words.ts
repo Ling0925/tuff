@@ -456,6 +456,16 @@ export const ERRORS_FR: Record<string, string> = {
   'a sprint from another project': 'Ce sprint appartient à un autre projet.',
   'a task from another project': 'Cette tâche appartient à un autre projet.',
   'a folder from another project': 'Ce dossier appartient à un autre projet.',
+  /* A tree that would not be one — migration 352. */
+  'not a folder': 'Ce n’est pas un dossier.',
+  'a deleted folder': 'Ce dossier a été supprimé.',
+  'a folder inside itself': 'Un dossier ne peut pas être placé dans lui-même.',
+  'folders nested too deep': 'Les dossiers vont jusqu’à quatre niveaux au plus.',
+  'A folder can’t go inside itself or a folder in it.':
+    'Un dossier ne peut pas être placé dans lui-même ni dans un dossier qu’il contient.',
+  'Folders go four levels deep at most.': 'Les dossiers vont jusqu’à quatre niveaux au plus.',
+  'That isn’t a folder.': 'Ce n’est pas un dossier.',
+  'A folder holds files, not words.': 'Un dossier contient des fichiers, pas du texte.',
   'a message from another room': 'Ce message appartient à une autre conversation.',
   'a comment on something else': 'Ce commentaire porte sur autre chose.',
   'not said yet': 'Un message ne peut pas être daté dans le futur.',

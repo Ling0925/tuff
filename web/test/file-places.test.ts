@@ -35,3 +35,15 @@ test('the words mean a place only under files', () => {
   assert.equal(format({ view: 'projects', projectId: P, tool: 'posts', kind: 'images' }), '/acme/site/posts')
   assert.deepEqual(parse('/acme/site/files/whatever'), { view: 'projects', projectId: P, tool: 'files', objectId: 'whatever' })
 })
+
+/* A folder is a place too. */
+test('a folder is read from /files/folder/:number and written back to it', () => {
+  const r = parse('/acme/site/files/folder/12')
+  assert.deepEqual(r, { view: 'projects', projectId: P, tool: 'files', kind: 'folder:12' })
+  assert.equal(format(r), '/acme/site/files/folder/12')
+  /* A file opened from a folder wins over it, as over a kind. */
+  assert.equal(format({ view: 'projects', projectId: P, tool: 'files', kind: 'folder:12', at: 7 }), '/acme/site/files/7')
+  /* `folder` without a number is no place. */
+  assert.deepEqual(parse('/acme/site/files/folder'), { view: 'projects', projectId: P, tool: 'files', objectId: 'folder' })
+  assert.deepEqual(parse('/acme/site/files/folder/x'), { view: 'projects', projectId: P, tool: 'files', objectId: 'folder' })
+})

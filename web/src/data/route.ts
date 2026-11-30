@@ -334,7 +334,14 @@ export function parse(url: string): Route {
   if (a) {
     const id = idOf.get(a)
     const number = c && /^\d+$/.test(c) ? Number(c) : undefined
-    const place = b === 'files' && (FILE_PLACES as readonly string[]).includes(c ?? '') ? c : undefined
+    /* A folder is a place too — `/files/folder/12`, the folders spec —
+       said to the app as `folder:12`, so it travels as a kind does. */
+    const place =
+      b === 'files' && c === 'folder' && d && /^\d+$/.test(d)
+        ? `folder:${Number(d)}`
+        : b === 'files' && (FILE_PLACES as readonly string[]).includes(c ?? '')
+          ? c
+          : undefined
     return {
       view: 'projects',
       ...(id ? { projectId: id } : { unknown: a }),
@@ -467,7 +474,13 @@ export function format(r: Route): string {
       if (!project) return here || '/'
       /* A file open wins over the place it was opened from: `/files/7`,
          and back returns to `/files/images`. */
-      const object = r.at ?? (r.objectId ? (numberOf.get(r.objectId) ?? r.objectId) : r.tool === 'files' && r.kind ? r.kind : undefined)
+      const object =
+        r.at ??
+        (r.objectId
+          ? (numberOf.get(r.objectId) ?? r.objectId)
+          : r.tool === 'files' && r.kind
+            ? r.kind.replace(/^folder:(\d+)$/, 'folder/$1')
+            : undefined)
       const path = [here, project, r.tool, object].filter(Boolean).join('/')
       if (r.tool === 'messages' && r.objectId && r.shared) return `${path}${sharedSaid(r.shared)}`
       /*

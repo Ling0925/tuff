@@ -11,6 +11,9 @@ import { type ProjectFrame } from './useProjectFrame.js'
 import { type ProjectContent } from './useProjectContent.js'
 import { TemplateRows } from './templateRows.jsx'
 import { RecentlyDeleted, readBin } from './recentlyDeleted.jsx'
+import { FolderNameDialog, FolderPath, FolderTiles, MoveDialog, pathTo } from './folders.jsx'
+import { DOCS } from '../../words/docs.js'
+import { type DocRow } from '../Docs.jsx'
 
 /**
  * Docs: documents, uploads and links.
@@ -54,7 +57,24 @@ export function filesList({
   addLink,
   mayDelete,
   onDelete,
+  mayEdit,
+  folders,
+  inFolder,
+  folderId,
+  place,
+  folderGone,
+  newFolder,
+  renameFolder,
+  moveTo,
+  dropFolder,
+  nearFolder,
+  naming,
+  setNaming,
+  moving,
+  setMoving,
 }: {
+  /** Whether a row by this author is the reader's to change — rename, move. */
+  mayEdit: (authorId: string | undefined) => boolean
   /** Whether a row by this author is the reader's to delete. */
   mayDelete: (authorId: string | undefined) => boolean
   onDelete: (f: { id: string; name: string }) => void
@@ -96,19 +116,56 @@ export function filesList({
     | 'putUp'
     | 'stopUp'
     | 'addLink'
+    | 'folders'
+    | 'inFolder'
+    | 'folderId'
+    | 'place'
+    | 'folderGone'
+    | 'newFolder'
+    | 'renameFolder'
+    | 'moveTo'
+    | 'dropFolder'
+    | 'nearFolder'
+    | 'naming'
+    | 'setNaming'
+    | 'moving'
+    | 'setMoving'
   >): React.ReactNode {
   if (shown !== 'files' || objectId) return false
-  /* Every file, wherever a folder once put it — the folders are gone and
-     what was in them is not. Pins first, then what moved last. The rows
+  /* Every file of the kind, wherever it is filed — a folder is a tile, not
+     a row. Pins first, then what moved last. The rows
      held for this kind and whose, and what the server found for the words
      beyond them; narrowed here too, so a row drawn before the server has
      it lands under its own kind. */
   const held = files ?? []
   const pool = found ? [...held, ...found.filter((f) => !held.some((h) => h.id === f.id))] : held
   const listed = pool.filter((f) => f.kind !== 'folder')
-  const ofKind = listed.filter((f) => fits(f, docsFilter))
-  const theirs = ofKind.filter((f) => whoseFits(f, docsWhose, meId))
+  /* Inside a folder, every kind and everybody's, and only what is in it;
+     a kind's list is the whole project's, wherever a row is filed. */
+  const ofKind = inFolder ? listed.filter((f) => f.folder_id === folderId) : listed.filter((f) => fits(f, docsFilter))
+  const theirs = inFolder ? ofKind : ofKind.filter((f) => whoseFits(f, docsWhose, meId))
   const rows = theirs.filter((f) => says(f, docsWords)).sort(byRecent)
+  /* The project's folders: the ones here as tiles, by name — the top
+     level's over a kind, a folder's own inside it — narrowed by the words
+     as the rows are. */
+  const allFolders = folders ?? []
+  const byId = new Map(allFolders.map((f) => [f.id, f]))
+  const words = docsWords.trim().toLowerCase()
+  const tiles = allFolders.filter(
+    (f) => (f.folder_id ?? null) === (inFolder ? folderId : null) && (!words || f.name.toLowerCase().includes(words)),
+  )
+  /* The path at the head of a folder: from the folders held, or from what
+     its page said while they are still on their way. */
+  const path = folderId && byId.has(folderId) ? pathTo(folderId, byId) : place ? [...place.path, place] : []
+  const openFolder = (id: string) => {
+    const f = byId.get(id)
+    if (f?.number) onNavigate({ kind: `folder:${f.number}`, objectId: null })
+  }
+  const mayChange = (f: DocRow) => canWrite && mayEdit(f.author_id)
+  const dropRow = (rowId: string, to: string | null) => {
+    const row = byId.get(rowId) ?? pool.find((f) => f.id === rowId)
+    if (row && mayChange(row)) void moveTo(row, to)
+  }
   /* Whether the project, and this kind, hold anything at all, whoever's —
      the server's answer, or what is on the screen when that is more. */
   const anything = listed.length > 0 || (kinds?.length ?? 0) > 0
@@ -173,6 +230,8 @@ export function filesList({
                         ['create-new-document', 'doc', MAKE.newDocument, () => void newDocument()],
                         ['upload-file', 'upload', W.uploadFile, () => picker.current?.click()],
                         ['create-add-link', 'link', MAKE.addLink, () => setLinking(true)],
+                        /* Made where the screen is: in the open folder, or at the top. */
+                        ['create-new-folder', 'folder', DOCS.newFolder, () => setNaming({ folder: null })],
                       ] as const
                     ).map(([testId, icon, said, act]) => (
                       <button
@@ -220,10 +279,25 @@ export function filesList({
             />
           )}
           {linking && <LinkDialog onClose={() => setLinking(false)} onAdd={(url, name) => addLink(url, name)} />}
+          {naming && (
+            <FolderNameDialog
+              title={naming.folder ? DOCS.renameFolder : DOCS.newFolder}
+              initial={naming.folder?.name ?? ''}
+              action={naming.folder ? DOCS.save : DOCS.create}
+              onClose={() => setNaming(null)}
+              onDone={(name) => {
+                const was = naming.folder
+                void (was ? renameFolder(was, name) : newFolder(name))
+              }}
+            />
+          )}
+          {moving && (
+            <MoveDialog row={moving} folders={allFolders} onClose={() => setMoving(null)} onMove={(to) => void moveTo(moving, to)} />
+          )}
         </Toolbar>
 
         <GoingRows going={going} onCancel={stopUp} onRetry={(key) => void sendUp(key)} />
-        {answered && !inBin && going.length === 0 && !anything && (
+        {answered && !inBin && !inFolder && going.length === 0 && !anything && tiles.length === 0 && (
           <EmptyState art="holder" title={SAYS.nothingHereYet}>
             {canWrite ? W.docsHint : W.docsWait}
           </EmptyState>
@@ -231,18 +305,49 @@ export function filesList({
 
         {/* Not over an empty list: tabs that narrow nothing sat at the
                 foot of an empty screen as the only thing on it. */}
-        {(anything || inBin) && (
+        {(anything || inBin || inFolder || tiles.length > 0) && (
           <DocsFilters
             value={docsFilter}
             onPick={setDocsFilter}
             whose={docsWhose}
             onWhose={setDocsWhose}
             inBin={inBin}
+            inFolder={inFolder}
             onBin={mayBin ? openBin : undefined}
             nearBin={mayBin ? () => void readBin(projectId).catch(() => {}) : undefined}
           />
         )}
         {inBin && <RecentlyDeleted projectId={projectId} meId={meId} words={docsWords} onChanged={() => void load()} />}
+        {inFolder && path.length > 0 && (
+          <FolderPath
+            path={path}
+            onTop={() => onNavigate({ kind: docsFilter, objectId: null })}
+            onOpen={openFolder}
+            onDropRow={canWrite ? dropRow : undefined}
+          />
+        )}
+        {inFolder && folderGone && <p className="text-base text-ink-3">{DOCS.folderGone}</p>}
+        {!inBin && !folderGone && (
+          <FolderTiles
+            folders={tiles}
+            onOpen={(f) => openFolder(f.id)}
+            onRename={(f) => setNaming({ folder: f })}
+            onMove={setMoving}
+            onDelete={(f) => {
+              dropFolder(f.id)
+              onDelete(f)
+            }}
+            mayEdit={mayChange}
+            mayDelete={(f) => mayDelete(f.author_id)}
+            onDropRow={canWrite ? dropRow : undefined}
+            onNear={nearFolder}
+          />
+        )}
+        {inFolder && answered && !folderGone && tiles.length === 0 && rows.length === 0 && going.length === 0 && !docsWords.trim() && (
+          <p data-testid="folder-empty" className="text-base text-ink-3">
+            {DOCS.emptyFolder}
+          </p>
+        )}
         {!inBin && docsWords.trim() !== '' && theirs.length > 0 && rows.length === 0 && findSettled && (
           <p data-testid="found-nothing" className="text-base text-ink-3">
             {W.noResults(docsWords.trim())}
@@ -250,24 +355,29 @@ export function filesList({
         )}
         {/* Said once the list has answered: a kind not read yet is not
             a kind with nothing in it. */}
-        {!inBin && answered && anything && !kindHas && (
+        {!inBin && !inFolder && answered && anything && !kindHas && (
           <p className="text-base text-ink-3">
             {docsFilter === 'docs' ? W.noDocuments : docsFilter === 'images' ? W.noImages : docsFilter === 'links' ? W.noLinks : W.noFiles}
           </p>
         )}
-        {!inBin && answered && kindHas && docsWhose !== 'recent' && theirs.length === 0 && (
+        {!inBin && !inFolder && answered && kindHas && docsWhose !== 'recent' && theirs.length === 0 && (
           <p data-testid="none-whose" className="text-base text-ink-3">
             {docsWhose === 'mine' ? W.noneMine : W.noneShared}
           </p>
         )}
         <DocsRows
-          rows={inBin ? [] : rows}
-          grid={docsFilter === 'images'}
+          rows={inBin || folderGone ? [] : rows}
+          grid={docsFilter === 'images' && !inFolder}
           thumbs={thumbs}
           onOpen={(id) => onNavigate({ objectId: id })}
-          onFolder={() => {}}
+          onFolder={openFolder}
           mayDelete={(f) => !f.id.startsWith('pending:') && mayDelete(f.author_id)}
           onDelete={onDelete}
+          onMove={canWrite ? setMoving : undefined}
+          mayMove={mayChange}
+          /* Where a row is filed, said in a kind's list; inside a folder,
+             it is the folder on the screen. */
+          folderName={(id) => (inFolder || !id ? null : (byId.get(id)?.name ?? null))}
           onOrigin={(f) => {
             if (f.origin_type === 'message' && f.origin_room) return doors?.openRoom?.(f.origin_room)
             if (f.origin_type === 'task' && f.origin_id) return onNavigate({ tool: 'tasks', objectId: f.origin_id })

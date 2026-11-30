@@ -286,6 +286,9 @@ const RESPONSES: Record<string, z.ZodType> = {
   MessageSeen: S.MessageSeen,
   CommentsPage: S.CommentsPage,
   FileInList: S.FileInList,
+  // Folders in Files.
+  FolderStep: S.FolderStep,
+  FolderPlace: S.FolderPlace,
   FilesInProject: S.FilesInProject,
   DeletedFile: S.DeletedFile,
   DeletedFilesPage: S.DeletedFilesPage,

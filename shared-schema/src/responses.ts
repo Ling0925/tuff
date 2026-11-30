@@ -1500,6 +1500,8 @@ export const FileInList = z.object({
   name: z.string(),
   /** `document`, `upload`, `link` or `folder`. */
   kind: z.string(),
+  /** The folder it is filed in, or null at the top level. */
+  folder_id: Uuid.nullable().optional(),
   content_type: z.string().nullable().optional(),
   size_bytes: CountOrNone.optional(),
   version: z.number().int().optional(),
@@ -1545,10 +1547,28 @@ export const FileInList = z.object({
     })
     .optional(),
 })
+/** A folder of Files, as a step of the path above another. */
+export const FolderStep = z.object({
+  id: Uuid,
+  number: z.number().int().nullable().optional(),
+  name: z.string(),
+})
+/**
+ * The folder a page of `GET /api/projects/:id/files?folder=<id>` is of: its
+ * name, the folder it is in (null at the top level), and `path`, the
+ * folders above it from the top down, for the path at the head of its
+ * page.
+ */
+export const FolderPlace = FolderStep.extend({
+  folder_id: Uuid.nullable(),
+  path: z.array(FolderStep),
+})
 /**
  * A project's Files — `GET /api/projects/:id/files`. Asked with `limit` or
  * `cursor`, a page (`next_cursor` for the rest, `kinds` on the first);
  * asked with neither, every row, for the apps installed before pages.
+ * With `folder=<id>`, that folder's rows,
+ * its folders first, and `folder` beside them.
  */
 export const FilesInProject = z.object({
   files: z.array(FileInList),
@@ -1556,6 +1576,8 @@ export const FilesInProject = z.object({
   next_cursor: z.string().nullable().optional(),
   /** On a first page only: which of `docs`, `images`, `uploads`, `links` hold anything this reader may see, whoever's. */
   kinds: z.array(z.string()).optional(),
+  /** Asked with `folder=<id>`: the folder these rows are in. Absent otherwise. */
+  folder: FolderPlace.optional(),
 })
 
 /**
@@ -1583,6 +1605,8 @@ export const DeletedFile = z.object({
   purge_at: z.string(),
   /** The files a document kept from the project holds, which Delete forever takes with it. */
   held_files: z.number().int().optional(),
+  /** For a folder, how many rows went with it — restored with it, and taken with it by Delete forever; null for anything else. */
+  inside: z.number().int().nullable().optional(),
   thumb_url: SignedLink.nullable().optional(),
 })
 export const DeletedFilesPage = z.object({

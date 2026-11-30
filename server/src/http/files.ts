@@ -109,30 +109,70 @@ const Body = z.object({
  * list.
  */
 const STAMP = String.raw`\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z`
-const listCursor = (pinned: string | null, updated: string, id: string) =>
-  Buffer.from(`${pinned ?? '-'}|${updated}|${id}`).toString('base64url')
-function readListCursor(raw: string): { pinned: string | null; updated: string; id: string } | null {
-  const m = new RegExp(`^(-|${STAMP})\\|(${STAMP})\\|([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$`, 'i').exec(
-    Buffer.from(raw, 'base64url').toString(),
-  )
-  if (!m || !isMoment(m[2]!) || (m[1] !== '-' && !isMoment(m[1]!))) return null
-  return { pinned: m[1] === '-' ? null : m[1]!, updated: m[2]!, id: m[3]! }
+/* Inside a folder, whether the last row was a folder too (`d`) or not
+   (`f`): a folder's own folders come first. */
+const listCursor = (pinned: string | null, updated: string, id: string, dir?: boolean) =>
+  Buffer.from(`${dir === undefined ? '' : dir ? 'd|' : 'f|'}${pinned ?? '-'}|${updated}|${id}`).toString('base64url')
+function readListCursor(raw: string): { dir: boolean | null; pinned: string | null; updated: string; id: string } | null {
+  const m = new RegExp(
+    `^(?:([df])\\|)?(-|${STAMP})\\|(${STAMP})\\|([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$`,
+    'i',
+  ).exec(Buffer.from(raw, 'base64url').toString())
+  if (!m || !isMoment(m[3]!) || (m[2] !== '-' && !isMoment(m[2]!))) return null
+  return { dir: m[1] === undefined ? null : m[1] === 'd', pinned: m[2] === '-' ? null : m[2]!, updated: m[3]!, id: m[4]! }
 }
 
 /* The four kinds the screen's tabs are — `docs/specs/docs.md`, "Four kinds
    and whose". Written with what the read policy lets go first (a null
    test, `^@`, `=`), so each narrows the rows before the policy is asked
-   about them. A folder left from before is in none. */
+   about them. A folder is in none of the four; `folders` narrows a list to
+   folders alone. */
 const LIST_KINDS = ['docs', 'images', 'uploads', 'links'] as const
 type ListKind = (typeof LIST_KINDS)[number]
-const kindIs = (tx: Tx, kind: ListKind) =>
+const ASKED_KINDS = [...LIST_KINDS, 'folders'] as const
+type AskedKind = (typeof ASKED_KINDS)[number]
+const kindIs = (tx: Tx, kind: AskedKind) =>
   kind === 'docs'
     ? tx`f.url is null and f.storage_key is null and f.body is not null`
     : kind === 'images'
       ? tx`f.url is null and f.storage_key is not null and f.content_type ^@ 'image/'`
       : kind === 'uploads'
         ? tx`f.url is null and f.storage_key is not null and (f.content_type is null or not f.content_type ^@ 'image/')`
-        : tx`f.url is not null`
+        : kind === 'folders'
+          ? tx`f.url is null and f.storage_key is null and f.body is null`
+          : tx`f.url is not null`
+
+/* Whether a row of `file f` is a folder: nothing to read from. */
+const dirOf = (tx: Tx) => tx`(f.body is null and f.url is null and f.storage_key is null)`
+
+/**
+ * Whether a folder id names a standing folder of this project the asker can
+ * see. Read under the asker's own policies, so a
+ * folder of another project or workspace is not there.
+ */
+async function folderHere(tx: Tx, projectId: string, folderId: string): Promise<'ok' | 'missing' | 'not_folder'> {
+  const [f] = await tx<{ dir: boolean }[]>`
+    select (body is null and url is null and storage_key is null) as dir
+    from file where id = ${folderId} and project_id = ${projectId} and deleted_at is null`
+  return !f ? 'missing' : f.dir ? 'ok' : 'not_folder'
+}
+
+/*
+ * The database's refusals of a tree that would not be one — migration 352:
+ * a folder put inside itself, a fifth level, a folder deleted or not a
+ * folder at all. Said as the caller's mistake, each with its code.
+ */
+export function folderRefusal(e: unknown): { status: 400 | 404 | 409; body: { error: { code: string; message?: string } } } | null {
+  if ((e as { code?: string }).code !== '23514') return null
+  const said = (e as Error).message
+  if (said === 'a folder inside itself')
+    return { status: 409, body: { error: { code: 'folder_cycle', message: 'A folder can’t go inside itself or a folder in it.' } } }
+  if (said === 'folders nested too deep')
+    return { status: 409, body: { error: { code: 'too_deep', message: 'Folders go four levels deep at most.' } } }
+  if (said === 'not a folder') return { status: 400, body: { error: { code: 'not_a_folder', message: 'That isn’t a folder.' } } }
+  if (said === 'a deleted folder' || said === 'a folder from another project') return { status: 404, body: missing }
+  return null
+}
 
 /*
  * A project's Files. Asked with `limit` or
@@ -150,20 +190,51 @@ files.get('/projects/:projectId/files', async (c) => {
   const paged = rawCursor !== undefined || c.req.query('limit') !== undefined
   const limit = paged ? pageSize(c.req.query('limit'), 100, 500) : null
   const rawKind = c.req.query('kind')
-  const kind = rawKind === undefined ? null : (LIST_KINDS as readonly string[]).includes(rawKind) ? (rawKind as ListKind) : undefined
+  const kind = rawKind === undefined ? null : (ASKED_KINDS as readonly string[]).includes(rawKind) ? (rawKind as AskedKind) : undefined
   const rawWhose = c.req.query('whose')
   const whose = rawWhose === undefined ? null : rawWhose === 'mine' || rawWhose === 'others' ? rawWhose : undefined
   const words = (c.req.query('q') ?? '').trim().slice(0, 200)
-  if (kind === undefined || whose === undefined) return c.json({ error: { code: 'invalid' } }, 400)
+  /* One folder's rows, or the top level's. */
+  const rawFolder = c.req.query('folder')
+  const folder = rawFolder === undefined ? null : rawFolder === 'top' ? ('top' as const) : isId(rawFolder) ? rawFolder : undefined
+  if (kind === undefined || whose === undefined || folder === undefined) return c.json({ error: { code: 'invalid' } }, 400)
+  /* A page of one folder, or of the top level, has the folders first. */
+  const foldersFirst = folder !== null && limit !== null
+  if (cursor && foldersFirst && cursor.dir === null) return c.json({ error: { code: 'invalid' } }, 400)
   const like = `%${words.replace(/[\\%_]/g, (x) => `\\${x}`)}%`
 
-  const { rows, kinds, pictures } = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
+  const listed = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
+    /* The folder asked about, and the folders above it, top first — for
+       the path at the head of its page. Not there, not a folder, deleted,
+       or not the asker's to see: not found. */
+    let place: {
+      id: string
+      number: number
+      name: string
+      folder_id: string | null
+      path: { id: string; number: number; name: string }[]
+    } | null = null
+    if (folder && folder !== 'top') {
+      const up = await tx<{ id: string; number: number; name: string; folder_id: string | null }[]>`
+        with recursive up(id, number, name, folder_id, n) as (
+          select f.id, f.number, f.name, f.folder_id, 0 from file f
+          where f.id = ${folder} and f.project_id = ${projectId} and f.deleted_at is null and ${dirOf(tx)}
+          union all
+          select f.id, f.number, f.name, f.folder_id, up.n + 1 from file f join up on f.id = up.folder_id
+          where up.n < 8
+        )
+        select id, number, name, folder_id from up order by n desc`
+      const here = up[up.length - 1]
+      if (!here) return null
+      place = { ...here, path: up.slice(0, -1).map(({ id, number, name }) => ({ id, number, name })) }
+    }
     /* The rows this page is, in the list's order and nothing joined but
        what narrows them: read from the head of `file_listed` and stopped
        once there is a page. Where each was first put is joined below, for
        the page alone. */
     const narrowed = tx`
       f.project_id = ${projectId} and f.deleted_at is null
+      ${folder === 'top' ? tx`and f.folder_id is null` : folder ? tx`and f.folder_id = ${folder}` : tx``}
       ${kind ? tx`and ${kindIs(tx, kind)}` : tx``}
       ${whose === 'mine' ? tx`and f.author_id = ${ctx.actorId}` : whose === 'others' ? tx`and f.author_id <> ${ctx.actorId}` : tx``}
       ${
@@ -191,12 +262,20 @@ files.get('/projects/:projectId/files', async (c) => {
     /* `::text` first: a parameter the driver knows is a timestamp goes
        through a JavaScript Date, which keeps milliseconds — and rows of one
        moment past the first page were skipped. */
+    const past = (at: NonNullable<typeof cursor>) =>
+      at.pinned
+        ? tx`(f.pinned_at is null
+              or (f.pinned_at, f.updated_at, f.id) < (${at.pinned}::text::timestamptz, ${at.updated}::text::timestamptz, ${at.id}::uuid))`
+        : tx`(f.pinned_at is null and (f.updated_at, f.id) < (${at.updated}::text::timestamptz, ${at.id}::uuid))`
+    /* Inside a folder: past a folder is the folders after it and then every
+       row that is not one; past a row, the rows after it. */
     const after = !cursor
       ? tx``
-      : cursor.pinned
-        ? tx`and (f.pinned_at is null
-                  or (f.pinned_at, f.updated_at, f.id) < (${cursor.pinned}::text::timestamptz, ${cursor.updated}::text::timestamptz, ${cursor.id}::uuid))`
-        : tx`and f.pinned_at is null and (f.updated_at, f.id) < (${cursor.updated}::text::timestamptz, ${cursor.id}::uuid)`
+      : !foldersFirst
+        ? tx`and ${past(cursor)}`
+        : cursor.dir
+          ? tx`and ((${dirOf(tx)} and ${past(cursor)}) or not ${dirOf(tx)})`
+          : tx`and not ${dirOf(tx)} and ${past(cursor)}`
     const rows = await tx<Record<string, unknown>[]>`
       select f.id, f.number, f.name, f.folder_id, f.content_type, f.size_bytes, f.version,
              f.author_id, a.name as author_name, f.updated_at,
@@ -213,7 +292,7 @@ files.get('/projects/:projectId/files', async (c) => {
              f.mark_icon, f.mark_tint,
              f.head_blocks,
              f.storage_key, f.display_key, f.pinned_at, f.created_at,
-             f.pinned_key, f.updated_key,
+             f.pinned_key, f.updated_key, f.dir,
              f.origin_type,
              /* Never the id of a document the reader cannot open. */
              case when f.origin_type = 'file' and not exists (select 1 from file od where od.id = f.origin_id)
@@ -243,6 +322,7 @@ files.get('/projects/:projectId/files', async (c) => {
                f.storage_key, f.display_key, f.pinned_at, f.created_at, f.origin_type, f.origin_id,
                to_char(f.pinned_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as pinned_key,
                to_char(f.updated_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as updated_key,
+               ${dirOf(tx)} as dir,
                case when f.url is not null then 'link'
                     when f.storage_key is not null then 'upload'
                     when f.body is null then 'folder'
@@ -255,8 +335,9 @@ files.get('/projects/:projectId/files', async (c) => {
                  first -- the order the installed apps were given. */
               tx`order by f.pinned_at desc nulls last, f.created_at desc`
             : /* The screen's order, which is the index's -- and the id, so
-                 rows written in one moment keep one order across pages. */
-              tx`order by f.pinned_at desc nulls last, f.updated_at desc, f.id desc limit ${limit + 1}`
+                 rows written in one moment keep one order across pages.
+                 Inside a folder, its folders first (file_in_folder). */
+              tx`order by ${foldersFirst ? tx`${dirOf(tx)} desc,` : tx``} f.pinned_at desc nulls last, f.updated_at desc, f.id desc limit ${limit + 1}`
         }
       ) f
       join actor a on a.id = f.author_id
@@ -275,14 +356,14 @@ files.get('/projects/:projectId/files', async (c) => {
       ${
         limit === null
           ? tx`order by f.pinned_at desc nulls last, f.created_at desc`
-          : tx`order by f.pinned_at desc nulls last, f.updated_at desc, f.id desc`
+          : tx`order by ${foldersFirst ? tx`f.dir desc,` : tx``} f.pinned_at desc nulls last, f.updated_at desc, f.id desc`
       }`
     /* Which kinds hold anything this reader may see, whoever's — on the
        first page, for the screen to tell an empty project from an empty
        kind from an empty choice of whose. One row each, stopped at the
        first. */
     const kinds =
-      paged && !cursor
+      paged && !cursor && !folder
         ? await tx<Record<ListKind, boolean>[]>`
             select exists (select 1 from file f where f.project_id = ${projectId} and f.deleted_at is null and ${kindIs(tx, 'docs')}) as docs,
                    exists (select 1 from file f where f.project_id = ${projectId} and f.deleted_at is null and ${kindIs(tx, 'images')}) as images,
@@ -310,8 +391,10 @@ files.get('/projects/:projectId/files', async (c) => {
           select id, storage_key, display_key, content_type, size_bytes from file
           where id = any(${wanted}::uuid[]) and deleted_at is null`
       : []
-    return { rows, kinds, pictures }
+    return { rows, kinds, pictures, place }
   })
+  if (!listed) return c.json(missing, 404)
+  const { rows, kinds, pictures, place } = listed
 
   const more = limit !== null && rows.length > limit
   const page = more ? rows.slice(0, limit) : rows
@@ -321,7 +404,7 @@ files.get('/projects/:projectId/files', async (c) => {
      showing, signed for this reader, beside the row. The keys themselves do
      not leave. `docs/specs/docs.md`. Only the page's. */
   return c.json({
-    files: page.map(({ storage_key, display_key, head_blocks, pinned_key: _p, updated_key: _u, ...r }) => {
+    files: page.map(({ storage_key, display_key, head_blocks, pinned_key: _p, updated_key: _u, dir: _d, ...r }) => {
       const preview = head_blocks ? previewOf(head_blocks) : null
       return {
         ...r,
@@ -329,8 +412,17 @@ files.get('/projects/:projectId/files', async (c) => {
         thumb_url: thumbFor({ storage_key, display_key, content_type: r.content_type, size_bytes: r.size_bytes }, ctx.actorId),
       }
     }),
-    next_cursor: more && last ? listCursor((last.pinned_key as string | null) ?? null, String(last.updated_key), String(last.id)) : null,
+    next_cursor:
+      more && last
+        ? listCursor(
+            (last.pinned_key as string | null) ?? null,
+            String(last.updated_key),
+            String(last.id),
+            foldersFirst ? Boolean(last.dir) : undefined,
+          )
+        : null,
     ...(kinds ? { kinds } : {}),
+    ...(place ? { folder: place } : {}),
   })
 })
 
@@ -372,6 +464,8 @@ files.post('/projects/:projectId/files', async (c) => {
   if (!body.success) return c.json({ error: { code: 'invalid' } }, 400)
   const template = body.data.template
   if (template && (body.data.is_folder || body.data.url)) return c.json({ error: { code: 'invalid' } }, 400)
+  /* A folder is a name and nothing to read from. */
+  if (body.data.is_folder && body.data.url) return c.json({ error: { code: 'invalid' } }, 400)
   /* Only a written document is a draft, and only one somebody may then
      publish: a token, an agent, an import or a board asking for one is
      refused rather than handed a document nobody could ever see. */
@@ -383,6 +477,13 @@ files.post('/projects/:projectId/files', async (c) => {
   const id = uuidv7()
   const made = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
     if (!(await isInProject(tx, projectId))) return 'missing' as const
+    /* Made in a folder: one of this project's, standing, that the asker
+       can see. The database asks the rest. */
+    const into = body.data.folder_id ?? null
+    if (into) {
+      const here = await folderHere(tx, projectId, into)
+      if (here !== 'ok') return here
+    }
     let name = body.data.name ?? ''
     let written: unknown = body.data.is_folder ? null : (body.data.body ?? {})
     if (template) {
@@ -433,10 +534,17 @@ files.post('/projects/:projectId/files', async (c) => {
               ${body.data.folder_id ?? null},
               ${draft ? 'author' : 'project'})`
     await subscribe(tx, ctx, 'file', id)
-    await record(tx, ctx, 'file.create', { projectId, objectType: 'file', objectId: id })
+    await record(tx, ctx, 'file.create', {
+      projectId,
+      objectType: 'file',
+      objectId: id,
+      ...(body.data.is_folder ? { meta: { folder: true } } : {}),
+    })
     return 'made' as const
-  })
+  }).catch((e: unknown) => folderRefusal(e) ?? Promise.reject(e))
+  if (typeof made === 'object') return c.json(made.body, made.status)
   if (made === 'missing') return c.json(missing, 404)
+  if (made === 'not_folder') return c.json({ error: { code: 'not_a_folder', message: 'That isn’t a folder.' } }, 400)
   if (made === 'no_template') return c.json({ error: { code: 'not_found', message: 'No such template.' } }, 404)
   return c.json({ id }, 201)
 })
@@ -751,11 +859,21 @@ files.patch('/files/:id', async (c) => {
     body.data.url === undefined &&
     body.data.folder_id === undefined
 
+  /* Moved, and nothing else: where it stands, not a change to it. */
+  const onlyMove =
+    body.data.folder_id !== undefined &&
+    body.data.name === undefined &&
+    body.data.body === undefined &&
+    body.data.url === undefined &&
+    !setsIcon &&
+    !setsTint
+
   const result = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
     const [row] = await tx<
       {
         author_id: string
         project_id: string
+        folder_id: string | null
         body: unknown
         url: string | null
         mark_icon: string | null
@@ -764,10 +882,22 @@ files.patch('/files/:id', async (c) => {
         upload: boolean
       }[]
     >`
-      select author_id, project_id, body, url, mark_icon, mark_tint, version, storage_key is not null as upload
+      select author_id, project_id, folder_id, body, url, mark_icon, mark_tint, version, storage_key is not null as upload
         from file where id = ${id} and deleted_at is null`
     if (!row) return 'missing' as const
     if (!mayEdit(ctx, row.author_id, row.project_id)) return 'forbidden' as const
+    /* A folder is a name: no words, no address. */
+    const dir = row.body === null && row.url === null && !row.upload
+    if (dir && body.data.body) return 'folder_body' as const
+    /* Moved into a folder of this project that the asker can see; the
+       database asks whether that makes a loop or a fifth level. */
+    const to = body.data.folder_id === undefined ? undefined : (body.data.folder_id ?? null)
+    if (to) {
+      const here = await folderHere(tx, row.project_id, to)
+      if (here !== 'ok') return here
+    }
+    const moved = to !== undefined && to !== row.folder_id
+    if (onlyMove) await tx`select set_config('tracker.keep_clock', 'on', true)`
     /* Only a written document wears a mark: an upload has its picture or
        its type, a link its place's own icon. */
     if ((setsIcon || setsTint) && (row.body === null || row.url !== null)) return 'not_document' as const
@@ -824,12 +954,19 @@ files.patch('/files/:id', async (c) => {
        line, as a project's. */
     const remarked =
       (setsIcon && (body.data.mark_icon ?? null) !== row.mark_icon) || (setsTint && (body.data.mark_tint ?? null) !== row.mark_tint)
-    if (!onlyMark || remarked)
+    /* A move to where it already was is no change and writes no line. */
+    if ((!onlyMark || remarked) && (!onlyMove || moved))
       await record(tx, ctx, 'file.update', {
         projectId: row.project_id,
         objectType: 'file',
         objectId: id,
-        ...(url !== null && url !== row.url ? { meta: { relinked: true } } : remarked ? { meta: { remarked: true } } : {}),
+        ...(url !== null && url !== row.url
+          ? { meta: { relinked: true } }
+          : remarked
+            ? { meta: { remarked: true } }
+            : moved
+              ? { meta: { moved: true, folder_id: to } }
+              : {}),
       })
     // The new version is returned, not just an acknowledgement: it is the
     // receipt the editor shows, and without it "saved" is a word the
@@ -843,8 +980,13 @@ files.patch('/files/:id', async (c) => {
     } as const
   }).catch((e: unknown) => {
     if (e instanceof Refused) return e
+    const refused = folderRefusal(e)
+    if (refused) return refused
     throw e
   })
+  if (result && typeof result === 'object' && 'status' in result && 'body' in result) return c.json(result.body, result.status)
+  if (result === 'not_folder') return c.json({ error: { code: 'not_a_folder', message: 'That isn’t a folder.' } }, 400)
+  if (result === 'folder_body') return c.json({ error: { code: 'invalid', message: 'A folder holds files, not words.' } }, 400)
   if (result instanceof Refused && result.code === 'stale')
     return c.json(
       {
@@ -900,8 +1042,8 @@ files.delete('/files/:id', async (c) => {
   const ctx = c.get('ctx')
   const id = c.req.param('id')
   const result = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
-    const [row] = await tx<{ author_id: string; project_id: string | null; name: string; chosen: boolean }[]>`
-      select f.author_id, f.project_id, f.name, ${apart(tx)} as chosen from file f
+    const [row] = await tx<{ author_id: string; project_id: string | null; name: string; chosen: boolean; dir: boolean }[]>`
+      select f.author_id, f.project_id, f.name, ${apart(tx)} as chosen, ${dirOf(tx)} as dir from file f
       where f.id = ${id} and f.workspace_id = ${ctx.workspaceId} and f.deleted_at is null
       for update of f`
     if (!row?.project_id) return 'missing' as const
@@ -910,6 +1052,31 @@ files.delete('/files/:id', async (c) => {
        back: an author undoing a manager's delete a week later would bring
        back a link the manager took down. */
     await tx`update file set deleted_at = now(), deleted_by = ${ctx.actorId} where id = ${id}`
+    /*
+     * A folder takes with it what its deleter could delete themselves, at
+     * the same moment and by the same hand, all the way down — their own,
+     * or everything when they hold `file.delete`. Read under their own
+     * policies, so a document kept from them is not reached; it, and
+     * anything else not theirs to delete, is left standing and climbs out
+     * at the commit (`file_leaves_a_deleted_folder`, migration 352).
+     */
+    let inside = 0
+    if (row.dir) {
+      const own = allowIn(ctx, 'content.edit.own', row.project_id, { isAuthor: true })
+      const any = allowIn(ctx, 'file.delete', row.project_id)
+      const went = await tx<{ id: string }[]>`
+        with recursive tree(id, n) as (
+          select ${id}::uuid, 0
+          union all
+          select c.id, tree.n + 1 from file c join tree on c.folder_id = tree.id
+          where c.project_id = ${row.project_id} and c.deleted_at is null and tree.n < 8
+            and (${any} or (${own} and c.author_id = ${ctx.actorId}))
+        )
+        update file set deleted_at = now(), deleted_by = ${ctx.actorId}
+        where id in (select id from tree where n > 0) and deleted_at is null
+        returning id`
+      inside = went.length
+    }
     /* Named as it was: once it is gone the feed has nothing else to read
        its name from. Not for a file sent in a room with chosen people,
        which the project's feed and webhooks never named — as its upload
@@ -919,14 +1086,31 @@ files.delete('/files/:id', async (c) => {
         projectId: row.project_id,
         objectType: 'file',
         objectId: id,
-        meta: { title: row.name },
+        meta: { title: row.name, ...(row.dir ? { folder: true, inside } : {}) },
       })
-    return 'ok' as const
+    return row.dir ? { inside } : ('ok' as const)
   })
   if (result === 'missing') return c.json(missing, 404)
   if (result === 'forbidden') return c.json(forbidden, 403)
-  return c.json({ ok: true })
+  return c.json({ ok: true, ...(typeof result === 'object' ? result : {}) })
 })
+
+/*
+ * The rows that went with a deleted folder: deleted at its moment, all the
+ * way down — what its Restore brings back and its Delete forever takes.
+ * Deepest first, so each goes before the folder that held it.
+ */
+async function wentWith(tx: Tx, folderId: string, projectId: string): Promise<string[]> {
+  const rows = await tx<{ id: string }[]>`
+    with recursive tree(id, at, n) as (
+      select f.id, f.deleted_at, 0 from file f where f.id = ${folderId}
+      union all
+      select c.id, tree.at, tree.n + 1 from file c join tree on c.folder_id = tree.id
+      where c.project_id = ${projectId} and c.deleted_at = tree.at and tree.n < 8
+    )
+    select id from tree where n > 0 order by n desc`
+  return rows.map((r) => r.id)
+}
 
 /*
  * Whether this actor may put a deleted row back, or take it out for good.
@@ -951,13 +1135,18 @@ files.post('/files/:id/restore', async (c) => {
   const ctx = c.get('ctx')
   const id = c.req.param('id')
   const result = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
-    const [row] = await tx<{ deleted_by: string | null; project_id: string | null; name: string; chosen: boolean }[]>`
-      select f.deleted_by, f.project_id, f.name, ${apart(tx)} as chosen from file f
+    const [row] = await tx<{ deleted_by: string | null; project_id: string | null; name: string; chosen: boolean; dir: boolean }[]>`
+      select f.deleted_by, f.project_id, f.name, ${apart(tx)} as chosen, ${dirOf(tx)} as dir from file f
       join project p on p.id = f.project_id and p.deleted_at is null
       where f.id = ${id} and f.workspace_id = ${ctx.workspaceId} and f.deleted_at is not null
       for update of f`
     if (!row?.project_id) return 'missing' as const
     if (!mayRestore(ctx, row.deleted_by, row.project_id)) return 'forbidden' as const
+    /* A folder comes back with what went with it.
+       Its own folder gone meanwhile, it lands at the nearest standing one
+       above (migration 352). */
+    const along = row.dir ? await wentWith(tx, id, row.project_id) : []
+    if (along.length) await tx`update file set deleted_at = null, deleted_by = null where id = any(${along}::uuid[])`
     await tx`update file set deleted_at = null, deleted_by = null where id = ${id}`
     if (!row.chosen)
       await record(tx, ctx, 'file.restore', {
@@ -1024,6 +1213,14 @@ files.get('/projects/:projectId/files/deleted', async (c) => {
              case when f.audience <> 'project'
                   then (select count(*)::int from file h where h.held_by = f.id and h.workspace_id = f.workspace_id)
                   else 0 end as held_files,
+             /* What went with a folder, all the way down. */
+             case when f.body is null and f.url is null and f.storage_key is null then (
+               with recursive t(id, n) as (
+                 select f.id, 0
+                 union all
+                 select c.id, t.n + 1 from file c join t on c.folder_id = t.id
+                 where c.project_id = f.project_id and c.deleted_at = f.deleted_at and t.n < 8
+               ) select count(*)::int - 1 from t) end as inside,
              to_char(f.deleted_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as deleted_key,
              case when f.url is not null then 'link'
                   when f.storage_key is not null then 'upload'
@@ -1038,6 +1235,8 @@ files.get('/projects/:projectId/files/deleted', async (c) => {
         and f.deleted_at is not null
         and f.deleted_at > now() - make_interval(days => ${days})
         ${anybodys ? tx`` : tx`and f.deleted_by = ${ctx.actorId}`}
+        /* Not a row that went with its folder: it comes back with it. */
+        and not exists (select 1 from file pf where pf.id = f.folder_id and pf.deleted_at = f.deleted_at)
         /* As text first: as a timestamp the driver sent it through a Date,
            to the millisecond, and the rows of one delete past the page's end
            were skipped. */
@@ -1088,13 +1287,16 @@ files.delete('/files/:id/forever', async (c) => {
   const result = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
     /* Read through the file's own policy, so whoever could not see it
        standing is told it is not there. */
-    const [row] = await tx<{ deleted_by: string | null; project_id: string | null; name: string; chosen: boolean }[]>`
-      select f.deleted_by, f.project_id, f.name, ${apart(tx)} as chosen from file f
+    const [row] = await tx<{ deleted_by: string | null; project_id: string | null; name: string; chosen: boolean; dir: boolean }[]>`
+      select f.deleted_by, f.project_id, f.name, ${apart(tx)} as chosen, ${dirOf(tx)} as dir from file f
       join project p on p.id = f.project_id and p.deleted_at is null
       where f.id = ${id} and f.workspace_id = ${ctx.workspaceId} and f.deleted_at is not null
       for update of f`
     if (!row?.project_id) return 'missing' as const
     if (!mayRestore(ctx, row.deleted_by, row.project_id)) return 'forbidden' as const
+    /* A folder takes for good what went with it, each the way any file
+       goes, the deepest first. */
+    if (row.dir) for (const along of await wentWith(tx, id, row.project_id)) await tx`select purge_file(${along})`
     const [gone] = await tx<{ ok: boolean }[]>`select purge_file(${id}) as ok`
     if (!gone?.ok) return 'missing' as const
     /* Named as it was, as its delete was — and not for a file the
@@ -1373,9 +1575,13 @@ files.post('/files/:id/comments', async (c) => {
  */
 async function takeUpload(
   c: Context<{ Variables: { ctx: AuthContext } }>,
-  home: { projectId: string; into?: string | null } | { conversationId: string },
+  home: { projectId: string; into?: string | null; folder?: string | null } | { conversationId: string },
 ) {
   const ctx = c.get('ctx')
+  /* Into a folder of the project — `?folder=<its id>`. */
+  const folder = 'projectId' in home ? (home.folder ?? null) : null
+  if (folder !== null && !isId(folder)) return c.json({ error: { code: 'invalid' } }, 400)
+  if (folder !== null && 'projectId' in home && home.into) return c.json({ error: { code: 'invalid' } }, 400)
   /* Put into a document from the start — `?into=<its id>`: the file is
      the document's, seen by whoever sees it, and told to the project only
      when the document is the project's. */
@@ -1422,6 +1628,10 @@ async function takeUpload(
       told = !room.chosen
     }
     if (projectId && !(await isInProject(tx, projectId))) return 'missing' as const
+    if (folder && projectId) {
+      const here = await folderHere(tx, projectId, folder)
+      if (here !== 'ok') return here === 'missing' ? ('missing' as const) : ('not_folder' as const)
+    }
     if (into) {
       /* A written document of this project the uploader may read — whoever
          may comment on it may put a picture in a comment, and the picture
@@ -1449,11 +1659,12 @@ async function takeUpload(
       .savepoint(
         (sp) => sp`
       insert into file (id, workspace_id, project_id, conversation_id, author_id, name, storage_key,
-                        content_type, size_bytes, uploaded_at, pixel_width, pixel_height, origin_type, origin_id, held_by)
+                        content_type, size_bytes, uploaded_at, pixel_width, pixel_height, origin_type, origin_id, held_by,
+                        folder_id)
       values (${id}, ${ctx.workspaceId}, ${projectId}, ${conversationId}, ${ctx.actorId}, ${upload.name},
               ${stored.key}, ${stored.contentType}, ${stored.size}, now(),
               ${pixels?.width ?? null}, ${pixels?.height ?? null},
-              ${into ? 'file' : null}, ${into}, ${into})`,
+              ${into ? 'file' : null}, ${into}, ${into}, ${folder})`,
       )
       .then(() => true)
       .catch((e: unknown) => {
@@ -1473,13 +1684,16 @@ async function takeUpload(
   })
 
   if (result === 'missing') return c.json(missing, 404)
+  if (result === 'not_folder') return c.json({ error: { code: 'not_a_folder', message: 'That isn’t a folder.' } }, 400)
   if (result === 'not_document')
     return c.json({ error: { code: 'invalid', message: 'Only a written document holds pictures and files.' } }, 400)
   if (result === 'full') return c.json(storageRefusal(), 413)
   return c.json({ id }, 201)
 }
 
-files.post('/projects/:projectId/uploads', (c) => takeUpload(c, { projectId: c.req.param('projectId'), into: c.req.query('into') ?? null }))
+files.post('/projects/:projectId/uploads', (c) =>
+  takeUpload(c, { projectId: c.req.param('projectId'), into: c.req.query('into') ?? null, folder: c.req.query('folder') ?? null }),
+)
 files.post('/conversations/:id/uploads', (c) => takeUpload(c, { conversationId: c.req.param('id') }))
 
 /**

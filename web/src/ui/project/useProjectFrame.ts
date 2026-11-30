@@ -52,8 +52,6 @@ export function useProjectFrame({
   /* Files' rows are read a page at a time, one list per kind and whose —
      `useProjectContent`. */
 
-  /** Which folder is being looked into; null is the top level. */
-  const [folder] = useState<string | null>(null)
   /** Bumped by the socket, so the tools below refetch too. */
   const [beat, setBeat] = useState(0)
   /* State and not a ref: the portal has to render again once the node is
@@ -229,7 +227,6 @@ export function useProjectFrame({
     onNavigate,
     posts,
     setPosts,
-    folder,
     beat,
     setBeat,
     slot,

@@ -130,6 +130,8 @@ export const VERBS = say({
   clearedProjectBody: ['cleared the project description', 'a effacé la description du projet'],
   /* An earlier version put back. */
   restoredVersion: ['restored an earlier version of', 'a restauré une version antérieure de'],
+  /* A folder made in Files. */
+  madeFolder: ['made the folder', 'a créé le dossier'],
 })
 
 /**
@@ -153,6 +155,7 @@ export const ALONE = say<Record<string, readonly [string, string]>>({
   'file.restore': [both('restored it'), ['l’a restauré', 'l’a restaurée']],
   'file.purge': [both('deleted it forever'), ['l’a supprimé définitivement', 'l’a supprimée définitivement']],
   restoredVersion: [both('restored an earlier version'), both('a restauré une version antérieure')],
+  madeFolder: [both('made it'), ['l’a créé', 'l’a créée']],
   moved: [both('moved it'), ['l’a déplacé', 'l’a déplacée']],
   assigned: [both('assigned it'), ['l’a attribué', 'l’a attribuée']],
   unassigned: [both('unassigned it'), both('a retiré l’attribution')],

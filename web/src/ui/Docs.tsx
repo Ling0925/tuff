@@ -25,6 +25,8 @@ import { FILE_DETAIL } from '../words/fileDetail.js'
 
 export type DocRow = {
   id: string
+  /** Its number off the project's counter — a folder's is in its address. */
+  number?: number | null
   name: string
   kind: 'document' | 'upload' | 'link' | 'folder'
   url: string | null
@@ -107,6 +109,15 @@ export function placeOf(kind: string | null | undefined): DocsFilter | 'deleted'
   return kind === 'docs' || kind === 'images' || kind === 'uploads' || kind === 'links' || kind === 'deleted' ? kind : null
 }
 
+/** The folder the address names — `/files/folder/12`, said as `folder:12` — or null. */
+export function folderAt(kind: string | null | undefined): number | null {
+  const m = /^folder:(\d+)$/.exec(kind ?? '')
+  return m ? Number(m[1]) : null
+}
+
+/** A row being dragged onto a folder carries its id under this type. */
+export const DRAGGED_FILE = 'application/x-tuff-file'
+
 /** Whether a row is one this reader's choice of whose keeps. */
 export function whoseFits(f: DocRow, whose: DocsWhose, meId: string): boolean {
   if (whose === 'recent') return true
@@ -187,6 +198,7 @@ export function DocsFilters({
   whose,
   onWhose,
   inBin = false,
+  inFolder = false,
   onBin,
   nearBin,
 }: {
@@ -196,6 +208,9 @@ export function DocsFilters({
   onWhose: (w: DocsWhose) => void
   /** Recently Deleted is open: no kind is chosen and the menu says so. */
   inBin?: boolean
+  /** A folder is open: it holds every kind, so none is chosen, and a press
+      on one leaves it for that kind. */
+  inFolder?: boolean
   /** Opening Recently Deleted; absent for somebody who can delete nothing. */
   onBin?: (() => void) | undefined
   /** The hand is on its door: read it ahead, so it opens whole. */
@@ -237,7 +252,7 @@ export function DocsFilters({
           items={kinds.map((k) => ({ key: k.key, label: k.label, icon: k.icon, attrs: { 'data-docs-kind': k.key } }))}
           /* In the bin no kind is chosen — it holds every kind — and a
              press on one leaves it for that kind. */
-          value={inBin ? ('' as DocsFilter) : value}
+          value={inBin || inFolder ? ('' as DocsFilter) : value}
           onPick={onPick}
           glyphsWhenNarrow
         />
@@ -446,6 +461,9 @@ export function DocsRows({
   onOrigin,
   mayDelete,
   onDelete,
+  onMove,
+  mayMove,
+  folderName,
 }: {
   rows: DocRow[]
   /** Pictures drawn large, three to a row — the Images kind. */
@@ -464,6 +482,14 @@ export function DocsRows({
       A row with neither has no menu. */
   mayDelete?: ((f: DocRow) => boolean) | undefined
   onDelete?: ((f: DocRow) => void) | undefined
+  /** Moving it into a folder, for whoever may. The
+      row is dragged onto a folder's tile as well. */
+  onMove?: ((f: DocRow) => void) | undefined
+  /** Whether this row is the reader's to move: theirs, or anybody's when they may edit it. */
+  mayMove?: ((f: DocRow) => boolean) | undefined
+  /** The name of the folder a row is filed in, said under its own; null at
+      the top level, or inside the folder the list is. */
+  folderName?: ((id: string | null) => string | null) | undefined
 }) {
   const pictures = useMemo(() => rows.filter(isImage), [rows])
   const [looking, setLooking] = useState<{ at: number; url: string; quick: string | null } | null>(null)
@@ -514,6 +540,12 @@ export function DocsRows({
               data-file-id={f.id}
               data-kind={f.kind}
               data-row
+              /* Carried onto a folder's tile, for whoever may move it. */
+              draggable={Boolean(onMove && (mayMove?.(f) ?? true)) && !f.id.startsWith('pending:')}
+              onDragStart={(e) => {
+                e.dataTransfer.setData(DRAGGED_FILE, f.id)
+                e.dataTransfer.effectAllowed = 'move'
+              }}
               onPointerEnter={() => f.kind === 'document' && nearFile(f.id)}
               onPointerDown={() => f.kind === 'document' && nearFile(f.id)}
               onClick={(e) => {
@@ -607,6 +639,20 @@ export function DocsRows({
                   </span>
                   {/* Where it was sent or put, and the way back there — a
                         screenshot is about the conversation it was in. */}
+                  {/* Where it is filed, and the way there. */}
+                  {folderName?.(f.folder_id) && (
+                    <>
+                      <span className="shrink-0">{W.in}</span>
+                      <button
+                        data-file-folder
+                        onClick={() => f.folder_id && onFolder(f.folder_id)}
+                        className="flex min-w-0 shrink items-center gap-1 truncate text-left underline-offset-2 hover:underline"
+                      >
+                        <Icon name="folder" size={12} className="shrink-0" />
+                        <span className="truncate">{folderName(f.folder_id)}</span>
+                      </button>
+                    </>
+                  )}
                   {originOf(f) && (
                     <>
                       <span className="shrink-0">{W.in}</span>
@@ -659,7 +705,7 @@ export function DocsRows({
                   {/* Not on a row still on its way: it is drawn again under
                       its real id when the server answers, and a menu opened
                       on it in between shut under the pointer. */}
-                  {!f.id.startsWith('pending:') && (mayDelete?.(f) || f.kind === 'link') && (
+                  {!f.id.startsWith('pending:') && (mayDelete?.(f) || f.kind === 'link' || (onMove && (mayMove?.(f) ?? true))) && (
                     <Popover
                       shape="bare"
                       width={232}
@@ -693,6 +739,22 @@ export function DocsRows({
                             >
                               <Icon name="link" size={16} />
                               {W.editLink}
+                            </button>
+                          )}
+                          {onMove && (mayMove?.(f) ?? true) && (
+                            <button
+                              role="menuitem"
+                              data-row
+                              data-testid="move-file-row"
+                              onClick={() => {
+                                close()
+                                onMove(f)
+                              }}
+                              className="flex w-full items-center gap-3 px-3 text-left text-base text-ink"
+                              style={{ height: 'var(--row-h)' }}
+                            >
+                              <Icon name="folder" size={16} />
+                              {W.moveTo}
                             </button>
                           )}
                           {mayDelete?.(f) && (

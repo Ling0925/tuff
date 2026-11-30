@@ -195,6 +195,12 @@ data class Contract (
     @SerialName("FilesInProject")
     val filesInProject: FilesInProject? = null,
 
+    @SerialName("FolderPlace")
+    val folderPlace: FolderPlace? = null,
+
+    @SerialName("FolderStep")
+    val folderStep: FolderStep? = null,
+
     @SerialName("ForAgentsChanged")
     val forAgentsChanged: ForAgentsChanged? = null,
 
@@ -1671,6 +1677,7 @@ data class DeletedFile (
     val heldFiles: Long? = null,
 
     val id: String,
+    val inside: Long? = null,
     val kind: String,
 
     @SerialName("mark_icon")
@@ -2058,6 +2065,9 @@ data class FileInList (
     @SerialName("created_at")
     val createdAt: String? = null,
 
+    @SerialName("folder_id")
+    val folderID: String? = null,
+
     @SerialName("for_agents")
     val forAgents: Boolean? = null,
 
@@ -2172,10 +2182,29 @@ data class FileRead (
 @Serializable
 data class FilesInProject (
     val files: List<FileInList>,
+    val folder: FolderPlace? = null,
     val kinds: List<String>? = null,
 
     @SerialName("next_cursor")
     val nextCursor: String? = null
+)
+
+@Serializable
+data class FolderPlace (
+    @SerialName("folder_id")
+    val folderID: String? = null,
+
+    val id: String,
+    val name: String,
+    val number: Long? = null,
+    val path: List<FolderStep>
+)
+
+@Serializable
+data class FolderStep (
+    val id: String,
+    val name: String,
+    val number: Long? = null
 )
 
 @Serializable

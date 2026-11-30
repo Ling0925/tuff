@@ -1514,6 +1514,85 @@ export function tuffServer(given: Call, site: string, reader?: Reader): McpServe
     },
   )
 
+  /* ------------------------------------------------------------ folders
+   *
+   * A project's Files in folders.
+   * Agents organise too, through the endpoints the screen uses: a folder is
+   * made as a file is, listed a page at a time, and anything is moved with
+   * the PATCH that renames it. Nothing here deletes a folder.
+   */
+  /* Where a folder opens: its own place, not a file's page. */
+  const folderUrl = async (projectId: string, number: number | null | undefined) =>
+    `${await url(projectId, 'files')}${number ? `/folder/${number}` : ''}`
+  type FolderRow = { id: string; number?: number | null; kind?: string }
+  const filedUrls = async (projectId: string, rows: FolderRow[]) =>
+    Promise.all(
+      rows.map(async (r) => ({
+        ...r,
+        url: r.kind === 'folder' ? await folderUrl(projectId, r.number) : await url(projectId, 'files', r.number),
+      })),
+    )
+
+  made.create_folder = server.tool(
+    'create_folder',
+    "Make a folder in a project's Files, at the top level or inside folder_id. Folders hold documents, uploads, links and other folders, four levels deep at most. Answers with its id, number and url.",
+    { project_id: z.uuid(), name: z.string().min(1).max(300), folder_id: z.uuid().optional() },
+    async ({ project_id, name, folder_id }) => {
+      const { id } = (await call(`/api/projects/${project_id}/files`, {
+        method: 'POST',
+        body: JSON.stringify({ name, is_folder: true, ...(folder_id ? { folder_id } : {}) }),
+      })) as { id: string }
+      const { file } = (await call(`/api/files/${id}`)) as { file: { number: number; name: string } }
+      return brief({ id, number: file.number, name: file.name, url: await folderUrl(project_id, file.number) })
+    },
+  )
+
+  made.list_folder = server.tool(
+    'list_folder',
+    "What is in one folder of a project's Files, or at its top level when folder_id is left out: its folders first, then pinned, then what changed last, a hundred at a time. Answers with the folder and the path above it, the rows with their urls, and next_cursor to pass back for more.",
+    { project_id: z.uuid(), folder_id: z.uuid().optional(), cursor: z.string().max(400).optional() },
+    async ({ project_id, folder_id, cursor }) => {
+      const said = (await call(
+        `/api/projects/${project_id}/files?folder=${folder_id ?? 'top'}&limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`,
+      )) as { files: FolderRow[]; next_cursor?: string | null; folder?: { number?: number | null } }
+      const answer = {
+        ...(said.folder ? { folder: { ...said.folder, url: await folderUrl(project_id, said.folder.number) } } : {}),
+        files: await filedUrls(project_id, said.files),
+        next_cursor: said.next_cursor ?? null,
+      }
+      return { content: [{ type: 'text' as const, text: asData('folder', answer) }] }
+    },
+  )
+
+  made.move_file = server.tool(
+    'move_file',
+    "Move a document, upload, link or folder into a folder of its project's Files, or to the top level with folder_id null. A folder cannot go inside itself, nor past four levels.",
+    { file_id: z.uuid(), folder_id: z.uuid().nullable() },
+    async ({ file_id, folder_id }) => {
+      await call(`/api/files/${file_id}`, { method: 'PATCH', body: JSON.stringify({ folder_id }) })
+      const { file } = (await call(`/api/files/${file_id}`)) as {
+        file: {
+          project_id: string
+          number: number
+          name: string
+          folder_id: string | null
+          body: unknown
+          url: string | null
+          upload: boolean
+        }
+      }
+      const dir = file.body === null && file.url === null && !file.upload
+      return brief({
+        id: file_id,
+        number: file.number,
+        name: file.name,
+        folder_id: file.folder_id,
+        url: dir ? await folderUrl(file.project_id, file.number) : await url(file.project_id, 'files', file.number),
+      })
+    },
+  )
+  /* ------------------------------------------------------- end of folders */
+
   /* Said of each tool, for the agent and for whoever reviews a listing of
      it: a title a person reads, and whether it only reads, adds, or changes
      what is there. Nothing here deletes — a token cannot — and nothing
@@ -1577,4 +1656,9 @@ export const ABOUT: Record<string, { title: string; readOnlyHint: boolean; destr
   /* Said again, it replaces what was there: the same call twice is one status. */
   set_status: { title: 'Say what you are doing', readOnlyHint: false, destructiveHint: false, idempotentHint: true },
   send_message: { title: 'Send a message', ...adds },
+  /* Folders. Moved again to the same place is
+     the same place: idempotent. */
+  create_folder: { title: 'Make a folder', ...adds },
+  list_folder: { title: 'List a folder', ...reads },
+  move_file: { title: 'Move a file', ...changes },
 }

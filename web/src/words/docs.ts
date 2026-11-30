@@ -92,6 +92,31 @@ export const DOCS = say({
   name: ['Name', 'Nom'],
   optional: ['Optional', 'Facultatif'],
 
+  /* Folders. Drive's and Finder's words. */
+  newFolder: ['New folder', 'Nouveau dossier'],
+  folderName: ['Folder name', 'Nom du dossier'],
+  untitledFolder: ['Untitled folder', 'Dossier sans titre'],
+  create: ['Create', 'Créer'],
+  save: ['Save', 'Enregistrer'],
+  rename: ['Rename', 'Renommer'],
+  renameFolder: ['Rename folder', 'Renommer le dossier'],
+  deleteFolder: ['Delete folder', 'Supprimer le dossier'],
+  moveTo: ['Move to…', 'Déplacer vers…'],
+  moveName: [(name: string) => `Move “${name}”`, (name: string) => `Déplacer « ${name} »`],
+  topLevel: ['Top level', 'Niveau supérieur'],
+  findFolder: ['Find a folder', 'Rechercher un dossier'],
+  noFolderMatches: ['No folders match.', 'Aucun dossier ne correspond.'],
+  emptyFolder: ['This folder is empty.', 'Ce dossier est vide.'],
+  folderGone: ['This folder isn’t available.', 'Ce dossier n’est pas disponible.'],
+  folders: ['Folders', 'Dossiers'],
+  whereItIs: ['Where it is', 'Emplacement'],
+  items: [(n: number) => (n === 1 ? '1 item' : `${n} items`), (n: number) => (n === 1 ? '1 élément' : `${n} éléments`)],
+  andWhatIsInIt: [
+    (n: number) => (n === 1 ? 'The item in it goes too.' : `The ${n} items in it go too.`),
+    (n: number) => (n === 1 ? 'L’élément qu’il contient sera aussi supprimé.' : `Les ${n} éléments qu’il contient seront aussi supprimés.`),
+  ],
+  couldNotMove: ['Couldn’t move it there.', 'Impossible de le déplacer à cet endroit.'],
+
   /* A file on its way up. */
   tryAgain: ['Try again', 'Réessayer'],
   finishing: ['Finishing…', 'Finalisation…'],

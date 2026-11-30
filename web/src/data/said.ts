@@ -108,6 +108,9 @@ function which(e: Event): string {
   }
   /* An earlier version put back. */
   if (e.action === 'file.update' && typeof m.restored_version === 'number') return 'restoredVersion'
+  /* Filed in a folder, or a folder made. */
+  if (e.action === 'file.update' && m.moved) return 'moved'
+  if (e.action === 'file.create' && m.folder) return 'madeFolder'
   /* Hours on a task name the task: "logged time on Fix the login 2h". */
   if (e.action === 'time.log' && e.object_id) return 'loggedTimeOn'
   if (e.action === 'time.remove' && e.object_id) return 'removedTimeFrom'
