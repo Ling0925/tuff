@@ -25,7 +25,7 @@ import { approveLink, confirmLink, masked, peekLink, tellWayIn } from '../auth/a
 import { tellInviter } from '../notify.js'
 import { letter, mailOn, send } from '../mail.js'
 import { heard, languageFor, say } from '../words.js'
-import { clientOf, guess, metaOf, onThisMachine, spendOn } from './limits.js'
+import { attempt, clientOf, guess, metaOf, onThisMachine, spendOn } from './limits.js'
 import { isClosed, orClosed, serverClaimed, SignUpClosed, signUpOpen } from '../instance.js'
 import { checkIdToken, oidcName, oidcOn, provider as ownProvider, tradeCode, whoTheTokenSays } from '../auth/oidc.js'
 import { hostOf } from '../host.js'
@@ -540,17 +540,14 @@ async function callback(c: Context, p: Provider, params: { code?: string; state?
      back rather than signed in. Read from the
      challenge's row, which only a start that counted wrote. */
   let desktop = false
-  let appCode = ''
   if (bound.bind?.startsWith('app:')) {
     binding = bound.bind
     const challenge = bound.bind.slice(4)
     const [row] = await asAuth((tx) => tx<{ client: string | null }[]>`select auth_app_start_client(${challenge}) as client`)
     desktop = row?.client === 'desktop'
-    /* What the browser shows beside the way back, and the app beside its
-       waiting: six characters from the one challenge, so a sign-in
-       somebody else started — with their own challenge — shows a code the
-       Mac in front of the person does not. */
-    if (desktop) appCode = `&app_code=${desktopCode(challenge)}`
+    /* Never with the code: the page asks the person to type what their
+       Mac shows, and `/auth/oauth/desktop-code` checks it — a sign-in
+       somebody else started has no code on this person's Mac. */
   } else {
     const browser = generateToken('hob')
     binding = `web:${hashToken(browser)}`
@@ -571,7 +568,7 @@ async function callback(c: Context, p: Provider, params: { code?: string; state?
   /* Somebody known, signed in and not joined: the invitation goes back with
      the ticket, and the page opens it once signed in, to be pressed. */
   const waiting = invite && 'press' in who && who.press ? `&invite=${encodeURIComponent(invite)}` : ''
-  return c.redirect(`/signin?handoff=${encodeURIComponent(ticket)}${waiting}${desktop ? `&app_client=desktop${appCode}` : ''}`)
+  return c.redirect(`/signin?handoff=${encodeURIComponent(ticket)}${waiting}${desktop ? '&app_client=desktop' : ''}`)
 }
 
 /* Crockford's base32: no I, L, O or U, so no character on the screen reads
@@ -579,13 +576,15 @@ async function callback(c: Context, p: Provider, params: { code?: string; state?
 const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
 
 /**
- * The code the Mac app's sign-in shows on both sides:
+ * The code the Mac app's sign-in shows and the browser asks for:
  * the first six characters of
  * `sha256('tuff-desktop-code:' + challenge)` in Crockford's base32 — its
  * first thirty bits — written `XXX-XXX`. The app works it out from its own
- * challenge (`codeOf` in `desktop/src/signin.js`), so the two agree only
- * when the sign-in in the browser is the one this Mac began. Not a secret,
- * and it proves nothing to the server: it is for the person to compare.
+ * challenge (`codeOf` in `desktop/src/signin.js`) and shows it while it
+ * waits; the browser's page asks for it and `/auth/oauth/desktop-code`
+ * checks it here, so the way back opens only when the sign-in in the
+ * browser is the one the Mac in front of the person began. Never sent to
+ * the page.
  */
 export function desktopCode(challenge: string): string {
   const n = createHash('sha256').update(`tuff-desktop-code:${challenge}`).digest().readUInt32BE(0) >>> 2
@@ -1263,6 +1262,66 @@ access.post('/oauth/exchange', async (c) => {
   }
   return c.json(await startSession(t.actor_id, workspaceId, metaOf(c), 'provider'))
 })
+
+/**
+ * The code Tuff on the Mac shows, typed on the page its sign-in ended on.
+ * The page asks for it
+ * before it offers the way back, and never shows it: a sign-in somebody
+ * else started and sent as a link ends on that page too, and the person
+ * in front of it has no code of that sign-in's to type, so it goes no
+ * further.
+ *
+ * Checked here, against the code of the challenge this ticket was made
+ * for, in constant time. Never trades the ticket nor says what the code
+ * is. Ten wrong in a quarter of an hour from one address, as passwords
+ * are; five checks of one ticket, the fifth wrong spending it. A ticket
+ * that is not a live Mac app's is `401` whatever was typed.
+ */
+const DESKTOP_TRIES = 5
+
+access.post('/oauth/desktop-code', async (c) => {
+  const body = z.object({ handoff: z.string().min(10).max(200), code: z.string().max(32) }).safeParse(await c.req.json().catch(() => ({})))
+  if (!body.success) return c.json({ error: { code: 'invalid' } }, 400)
+  const tried = await attempt(`fail:desktop-code:${clientOf(c)}`, 10, 900)
+  if (!tried.ok) {
+    return c.json({ error: { code: 'rate_limited', message: 'Too many attempts. Try again in a few minutes.' } }, 429)
+  }
+  const hash = hashToken(body.data.handoff)
+  const [row] = await asAuth((tx) => tx<{ binding: string | null }[]>`select auth_ticket_binding(${hash}, 'handoff') as binding`)
+  const challenge = row?.binding?.startsWith('app:') ? row.binding.slice(4) : null
+  const [start] = challenge
+    ? await asAuth((tx) => tx<{ client: string | null }[]>`select auth_app_start_client(${challenge}) as client`)
+    : []
+  if (!challenge || start?.client !== 'desktop') return c.json({ error: { code: 'unauthorized' } }, 401)
+  /* Every check of this ticket counted before it is made, so a burst sent
+     at once is five checks, not however many arrived together. The window
+     outlives the ticket's two minutes. */
+  const gone = async () => {
+    await asAuth((tx) => tx`select auth_ticket_spend(${hash}, 'handoff')`)
+    return c.json({ error: { code: 'unauthorized' } }, 401)
+  }
+  if (!(await spendOn(`desktop-code:${hash}`, DESKTOP_TRIES, 3600))) return gone()
+  const typed = asDesktopCode(body.data.code)
+  const want = desktopCode(challenge)
+  const right = typed !== null && timingSafeEqual(Buffer.from(typed), Buffer.from(want))
+  if (!right) {
+    if (!(await spendOn(`desktop-code-wrong:${hash}`, DESKTOP_TRIES - 1, 3600))) return gone()
+    return c.json({ error: { code: 'wrong_code' } }, 400)
+  }
+  await tried.right()
+  return c.json({ ok: true })
+})
+
+/**
+ * What somebody typed for the Mac app's code, written as the code is:
+ * `XXX-XXX` in capitals, with Crockford's reading of O as 0 and I or L as
+ * 1, spaces and dashes anywhere. Null when it cannot be a code.
+ */
+function asDesktopCode(typed: string): string | null {
+  const s = typed.toUpperCase().replace(/[\s-]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1')
+  if (!/^[0-9A-HJKMNP-TV-Z]{6}$/.test(s)) return null
+  return `${s.slice(0, 3)}-${s.slice(3)}`
+}
 
 /**
  * Whether this request is where the ticket's sign-in began: the browser

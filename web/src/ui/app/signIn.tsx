@@ -37,9 +37,6 @@ export function SignIn({ onDone }: { onDone: () => void }) {
      ticket is the app's, good only with its secret, and a page that brings
      it burns it. So this page never trades it and offers the way back. */
   const [forTheApp] = useState(() => edition.desktop !== null && new URLSearchParams(location.search).get('app_client') === 'desktop')
-  /* The code the app shows while it waits, for the person to compare — a
-     sign-in somebody else started shows another. Not a secret. */
-  const [appCode] = useState(() => new URLSearchParams(location.search).get('app_code'))
   const [trading, setTrading] = useState(Boolean(handoff) && !forTheApp)
   /* Inside the Mac app, a provider's sign-in happens in the person's own
      browser: the app holds it, and this screen waits, then asks for the
@@ -175,7 +172,7 @@ export function SignIn({ onDone }: { onDone: () => void }) {
      and then the app. */
   if (trading) return <div data-signing-in className="min-h-dvh bg-canvas" />
   /* Never traded here: the way back to the app. */
-  if (handoff && forTheApp && edition.desktop) return <edition.desktop.BackToApp handoff={handoff} code={appCode} />
+  if (handoff && forTheApp && edition.desktop) return <edition.desktop.BackToApp handoff={handoff} />
   if (waiting && app) return <app.Waiting onCancel={giveUp} />
   if (unconfirmed && noMail)
     return (
