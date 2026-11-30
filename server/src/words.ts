@@ -456,7 +456,7 @@ export const ERRORS_FR: Record<string, string> = {
   'a sprint from another project': 'Ce sprint appartient à un autre projet.',
   'a task from another project': 'Cette tâche appartient à un autre projet.',
   'a folder from another project': 'Ce dossier appartient à un autre projet.',
-  /* A tree that would not be one — migration 352. */
+  /* A tree that would not be one — migration 353. */
   'not a folder': 'Ce n’est pas un dossier.',
   'a deleted folder': 'Ce dossier a été supprimé.',
   'a folder inside itself': 'Un dossier ne peut pas être placé dans lui-même.',

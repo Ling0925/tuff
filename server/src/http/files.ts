@@ -158,7 +158,7 @@ async function folderHere(tx: Tx, projectId: string, folderId: string): Promise<
 }
 
 /*
- * The database's refusals of a tree that would not be one — migration 352:
+ * The database's refusals of a tree that would not be one — migration 353:
  * a folder put inside itself, a fifth level, a folder deleted or not a
  * folder at all. Said as the caller's mistake, each with its code.
  */
@@ -1058,7 +1058,7 @@ files.delete('/files/:id', async (c) => {
      * or everything when they hold `file.delete`. Read under their own
      * policies, so a document kept from them is not reached; it, and
      * anything else not theirs to delete, is left standing and climbs out
-     * at the commit (`file_leaves_a_deleted_folder`, migration 352).
+     * at the commit (`file_leaves_a_deleted_folder`, migration 353).
      */
     let inside = 0
     if (row.dir) {
@@ -1144,7 +1144,7 @@ files.post('/files/:id/restore', async (c) => {
     if (!mayRestore(ctx, row.deleted_by, row.project_id)) return 'forbidden' as const
     /* A folder comes back with what went with it.
        Its own folder gone meanwhile, it lands at the nearest standing one
-       above (migration 352). */
+       above (migration 353). */
     const along = row.dir ? await wentWith(tx, id, row.project_id) : []
     if (along.length) await tx`update file set deleted_at = null, deleted_by = null where id = any(${along}::uuid[])`
     await tx`update file set deleted_at = null, deleted_by = null where id = ${id}`
