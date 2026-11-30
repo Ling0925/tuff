@@ -50,6 +50,59 @@ export const LABELS_A_PROJECT = 200
 /* Copies of a project a token may make in an hour: each is a project with
    all the source's lists, labels and tasks, made in one request. */
 export const COPIES_A_TOKEN_AN_HOUR = 5
+
+/*
+ * A written document downloaded as a page.
+ *
+ * The page carries its pictures' bytes, so one export holds them in this
+ * process while it is made and sent: a document of six large pictures was
+ * thirty-five megabytes going out and nearly ninety held, and nothing
+ * stopped one person asking for it ten times at once (the review of
+ *). So, per process, because memory is:
+ *
+ * - `picture`: one picture's bytes, past which it is its link alone;
+ * - `pictures`: all of a page's together, counting what was read and
+ *   turned out not to be a picture;
+ * - `most`: pages being made or sent at once; past it the next is refused
+ *   with a `Retry-After`, not queued;
+ * - `perCaller`: of those, how many one person may hold;
+ * - `holdMs`: how long a page may take to be taken, after which it is
+ *   dropped and its place given back — a reader who never reads is not a
+ *   place held for ever.
+ *
+ * Kept in one object so a test can shorten them; nothing else writes it.
+ */
+export const exporting = {
+  picture: 5 * 1024 * 1024,
+  pictures: 10 * 1024 * 1024,
+  most: 3,
+  perCaller: 1,
+  holdMs: 5 * 60_000,
+}
+
+let exportsOpen = 0
+const exportsHeld = new Map<string, number>()
+
+/** A place for one page, or null when the process or this person has none left; the function gives it back, once. */
+export function takeExport(caller: string): (() => void) | null {
+  const mine = exportsHeld.get(caller) ?? 0
+  if (exportsOpen >= exporting.most || mine >= exporting.perCaller) return null
+  exportsOpen++
+  exportsHeld.set(caller, mine + 1)
+  let given = false
+  return () => {
+    if (given) return
+    given = true
+    exportsOpen--
+    const left = (exportsHeld.get(caller) ?? 1) - 1
+    if (left > 0) exportsHeld.set(caller, left)
+    else exportsHeld.delete(caller)
+  }
+}
+
+/** How many pages are being made or sent, for the tests. */
+export const openExports = () => exportsOpen
+
 const sizes = new Map<string, { n: number; at: number }>()
 export function workspaceAllowance(workspaceId: string): number {
   const had = sizes.get(workspaceId)

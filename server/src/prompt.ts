@@ -9,6 +9,7 @@
 
 import { cleanLine, lineSays } from '@tracker/shared-schema'
 import { ALERTS } from './mcp/markdown.js'
+import { safeHref } from './docHtml.js'
 
 type Node = {
   type?: string
@@ -51,7 +52,16 @@ export function fenced(text: string): string {
  */
 const hrefOut = (href: string) => href.replace(/[()\s]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')}`)
 
-function inline(n: Node): string {
+/*
+ * `safe`: a link that is not `http`, `https` or `mailto` is its words
+ * alone — for a file somebody downloads and opens in whatever reads
+ * Markdown, where `javascript:` is a link that runs (the review of
+ *). For an agent, "View as prompt" and an agent's board the
+ * address is kept as written: each is text read — a tool's answer, a
+ * `<pre>` — and never drawn as a link in our origin; a GitHub issue is
+ * drawn by GitHub, which drops a `javascript:` link itself.
+ */
+function inline(n: Node, safe = false): string {
   if (n.type === 'hardBreak') return '  \n'
   /* A task named in a body — a line made into one, a `#` — as its handle
      and title: what a person reads on the chip. */
@@ -62,21 +72,26 @@ function inline(n: Node): string {
     /* The line it was made from, links and all, while it still says the title. */
     const line = cleanLine(n.attrs?.line)
     /* A mention in it as the words the title has it as, `@Sam`. */
-    const said = lineSays(line, title) ? line.map((k) => (k.type === 'mention' ? `@${k.attrs.label}` : inline(k as Node))).join('') : title
+    const said = lineSays(line, title)
+      ? line.map((k) => (k.type === 'mention' ? `@${k.attrs.label}` : inline(k as Node, safe))).join('')
+      : title
     return number === null ? said : `${key}${number} ${said}`.trim()
   }
   if (n.type === 'docref') return typeof n.attrs?.title === 'string' ? n.attrs.title : ''
   /* Somebody named in it, as they are read on the screen: it was nothing,
      and "ask about this" lost who to ask. */
   if (n.type === 'mention') return typeof n.attrs?.label === 'string' && n.attrs.label ? `@${n.attrs.label}` : ''
-  if (n.type !== 'text') return (n.content ?? []).map(inline).join('')
+  if (n.type !== 'text') return (n.content ?? []).map((k) => inline(k, safe)).join('')
   let t = n.text ?? ''
   for (const m of n.marks ?? []) {
     if (m.type === 'code') t = `\`${t}\``
     else if (m.type === 'bold') t = `**${t}**`
     else if (m.type === 'italic') t = `*${t}*`
     else if (m.type === 'strike') t = `~~${t}~~`
-    else if (m.type === 'link' && typeof m.attrs?.href === 'string') t = `[${t}](${hrefOut(m.attrs.href)})`
+    else if (m.type === 'link' && typeof m.attrs?.href === 'string') {
+      const href = safe ? safeHref(m.attrs.href) : m.attrs.href
+      if (href) t = `[${t}](${hrefOut(href)})`
+    }
   }
   return t
 }
@@ -90,11 +105,15 @@ export type Shape = {
   top?: number
   /** A picture as a link rather than an image: its address is a page, which a Markdown reader draws as a broken picture. */
   picturesAsLinks?: boolean
+  /** A link only to the web or mail; any other address is its words alone (`inline`). */
+  safeLinks?: boolean
 }
 
 /** A body, as Markdown; attachments as links, gathered for the list below. */
 export function markdown(body: unknown, link: (fileId: string) => string | null, files: Linked[], shape: Shape = {}): string {
   const top = shape.top ?? 3
+  const safe = shape.safeLinks === true
+  const line = (k: Node) => inline(k, safe)
   const block = (n: Node, depth = 0): string => {
     const kids = n.content ?? []
     switch (n.type) {
@@ -104,9 +123,15 @@ export function markdown(body: unknown, link: (fileId: string) => string | null,
           .filter(Boolean)
           .join('\n\n')
       case 'paragraph':
-        return kids.map(inline).join('')
-      case 'heading':
-        return `${'#'.repeat(Math.min(6, Number(n.attrs?.level ?? 2) + top - 1))} ${kids.map(inline).join('')}`
+        return kids.map(line).join('')
+      /* The level as the editor has it, one to six, whatever a body says:
+         a level below one asked for a negative count of hashes and the
+         download was a 500. */
+      case 'heading': {
+        const asked = Math.trunc(Number(n.attrs?.level ?? 2))
+        const level = Number.isFinite(asked) ? Math.max(1, Math.min(6, asked)) : 2
+        return `${'#'.repeat(Math.max(1, Math.min(6, level + top - 1)))} ${kids.map(line).join('')}`
+      }
       case 'blockquote':
         return kids
           .map((k) => block(k, depth))
@@ -132,7 +157,7 @@ export function markdown(body: unknown, link: (fileId: string) => string | null,
         const inside = kids.find((k) => k.type === 'detailsContent')
         /* Inside an HTML element, so its own angle brackets are words. */
         const said = (summary?.content ?? [])
-          .map(inline)
+          .map(line)
           .join('')
           .replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]!)
         const under = (inside?.content ?? [])

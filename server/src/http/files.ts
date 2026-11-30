@@ -12,7 +12,7 @@ import { FILE_COOKIE, linkFor, linkForReader, open, put, readFileCookie, remove,
 import { authenticate } from '../auth/context.js'
 import { origin as originOf } from './access.js'
 import { fits, roomFor, storageRefusal } from '../ceilings.js'
-import { isMoment, pageSize, spendOn } from './limits.js'
+import { exporting, isMoment, pageSize, spendOn, takeExport } from './limits.js'
 import { purgeAfterDays } from '../env.js'
 import {
   addComment,
@@ -1799,9 +1799,93 @@ files.get('/files/:id/url', async (c) => {
  * page carries its pictures' bytes as well, so it is whole on its own.
  */
 const EXPORT_TYPES = { md: 'text/markdown; charset=utf-8', html: 'text/html; charset=utf-8' } as const
-/** A page's pictures, read into it: each, and all together, past which a picture is its link alone. */
-const EXPORT_PICTURE_BYTES = 5 * 1024 * 1024
-const EXPORT_PICTURES_BYTES = 25 * 1024 * 1024
+/* What a page is sent in, at most: a picture's letters are encoded a slice at a time as they are taken, not all at once. */
+const EXPORT_SLICE = 1024 * 1024
+
+/**
+ * The page, as a stream that gives its place back once it is taken, or
+ * dropped, or not taken in `exporting.holdMs`.
+ *
+ * Each picture once, till the page holds `exporting.pictures`: every byte
+ * read counts against that, a file that turns out not to be a picture as
+ * much as one that is, or a body of files claiming to be pictures had them
+ * all read in full for nothing. The page is written with a mark where each
+ * picture's letters go — with a nonce of this request's, which no body can
+ * guess — and sent piece by piece, so the letters are never copied into
+ * one string with the rest, nor encoded all at once.
+ */
+async function pageOf(
+  f: { name: string; body: unknown; version: number; author_name: string },
+  shownRows: { id: string; content_type: string | null; storage_key: string | null; display_key: string | null }[],
+  rows: Map<string, unknown>,
+  address: (fileId: string) => string | null,
+  lang: string,
+  release: () => void,
+): Promise<ReadableStream<Uint8Array>> {
+  const nonce = randomBytes(12).toString('hex')
+  const letters: string[] = []
+  const srcs = new Map<string, string>()
+  let room = exporting.pictures
+  for (const r of shownRows) {
+    const key = r.display_key ?? r.storage_key
+    if (!key || !r.content_type?.startsWith('image/') || room <= 0 || srcs.has(r.id)) continue
+    const bytes = await bytesOf(key, Math.min(exporting.picture, room)).catch(() => null)
+    if (!bytes) continue
+    room -= bytes.byteLength
+    /* The bytes' own type, and only the four every browser draws: an SVG
+       is a page, and a page can carry a script. */
+    const type = sniff(bytes)
+    if (!/^image\/(png|jpeg|gif|webp)$/.test(type)) continue
+    srcs.set(r.id, `data:${type};base64,tuff-picture-${nonce}-${letters.length}`)
+    letters.push(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('base64'))
+  }
+  const shown = (fileId: string): Shown | null => (rows.has(fileId) ? { href: address(fileId), src: srcs.get(fileId) ?? null } : null)
+  const page = docHtml({ title: f.name, facts: [f.author_name, `version ${f.version}`], body: f.body, shown, lang })
+  /* Words and pictures' letters in turn: split on the mark, every odd piece is a picture's number. */
+  const pieces = page.split(new RegExp(`tuff-picture-${nonce}-(\\d+)`)).map((p, i) => (i % 2 ? letters[Number(p)]! : p))
+  letters.length = 0
+  const encoder = new TextEncoder()
+  let at = 0
+  let from = 0
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const done = () => {
+    clearTimeout(timer)
+    pieces.length = 0
+    release()
+  }
+  return new ReadableStream<Uint8Array>({
+    start(controller) {
+      timer = setTimeout(() => {
+        done()
+        try {
+          controller.error(new Error('The page was not taken in time.'))
+        } catch {}
+      }, exporting.holdMs)
+      timer.unref?.()
+    },
+    pull(controller) {
+      while (at < pieces.length && from >= pieces[at]!.length) {
+        pieces[at] = ''
+        at++
+        from = 0
+      }
+      if (at >= pieces.length) {
+        done()
+        controller.close()
+        return
+      }
+      const piece = pieces[at]!
+      let to = Math.min(piece.length, from + EXPORT_SLICE)
+      /* Never between the halves of a character written as two. */
+      if (to < piece.length && /[\ud800-\udbff]/.test(piece[to - 1]!)) to--
+      controller.enqueue(encoder.encode(piece.slice(from, to)))
+      from = to
+    },
+    cancel() {
+      done()
+    },
+  })
+}
 
 files.get('/files/:id/export', async (c) => {
   const ctx = c.get('ctx')
@@ -1818,12 +1902,13 @@ files.get('/files/:id/export', async (c) => {
       from file f
       join actor a on a.id = f.author_id
       join workspace w on w.id = f.workspace_id
-      where f.id = ${id} and f.deleted_at is null`
+      where f.id = ${id} and f.workspace_id = ${ctx.workspaceId} and f.deleted_at is null`
     if (!f) return null
     if (f.body === null || f.upload || f.url !== null) return { f, shown: [] }
     /* What its body shows, among what the reader may see: an id written
        into a body by somebody who could see it is nothing to somebody who
-       cannot. */
+       cannot. In the order the body names them, so a page full before its
+       end keeps its first pictures, not whichever the database gave. */
     const shown = await tx<
       {
         id: string
@@ -1835,9 +1920,16 @@ files.get('/files/:id/export', async (c) => {
       }[]
     >`
       select x.id, x.number, x.content_type, x.storage_key, x.display_key, p.slug as project_slug
-      from file x left join project p on p.id = x.project_id
+      from file x
+      left join project p on p.id = x.project_id
+      join (
+        select q.v #>> '{}' as file_id, min(q.n) as at
+        from file d, jsonb_path_query(d.body, 'strict $.**.fileId') with ordinality as q(v, n)
+        where d.id = ${id} and d.workspace_id = ${ctx.workspaceId}
+        group by 1
+      ) named on named.file_id = x.id::text
       where x.workspace_id = ${ctx.workspaceId} and x.deleted_at is null
-        and x.id::text in (select jsonb_path_query(d.body, 'strict $.**.fileId') #>> '{}' from file d where d.id = ${id})`
+      order by named.at`
     return { f, shown }
   })
   if (!read) return c.json(missing, 404)
@@ -1845,9 +1937,21 @@ files.get('/files/:id/export', async (c) => {
   if (f.upload) return c.json({ error: { code: 'not_document', message: 'This is an uploaded file. Download it as it is.' } }, 409)
   if (f.url !== null) return c.json({ error: { code: 'not_document', message: 'A link has nothing to download.' } }, 409)
   if (f.body === null) return c.json({ error: { code: 'not_document', message: 'A folder can’t be downloaded.' } }, 409)
+  /* A page holds its pictures in this process while it is made and sent:
+     one at a time for a person, a few for everybody (`exporting`). */
+  const release = format === 'html' ? takeExport(ctx.actorId) : () => {}
+  if (!release) {
+    c.header('retry-after', '10')
+    return c.json({ error: { code: 'rate_limited', message: 'Another download is still being made. Try again in a moment.' } }, 429)
+  }
   /* A page reads every picture in it from storage: a few a minute is what
      anybody saving documents needs, and a loop is not. */
-  if (!(await spendOn(`doc-export:${ctx.actorId}`, 120, 3600))) {
+  const allowed = await spendOn(`doc-export:${ctx.actorId}`, 120, 3600).catch((e: unknown) => {
+    release()
+    throw e
+  })
+  if (!allowed) {
+    release()
     return c.json({ error: { code: 'rate_limited', message: 'You’ve downloaded a lot just now. Try again in an hour.' } }, 429)
   }
   const origin = originOf(c)
@@ -1856,28 +1960,17 @@ files.get('/files/:id/export', async (c) => {
     const r = rows.get(fileId)
     return r?.project_slug && r.number !== null ? `${origin}/${f.workspace_slug}/${r.project_slug}/files/${r.number}` : null
   }
-  let text: string
+  let text: string | ReadableStream<Uint8Array>
   if (format === 'md') {
-    const body = markdown(f.body, address, [], { top: 2, picturesAsLinks: true })
+    const body = markdown(f.body, address, [], { top: 2, picturesAsLinks: true, safeLinks: true })
     text = `# ${f.name.replace(/\s+/g, ' ').trim()}\n\n${body}\n`
   } else {
-    /* Each picture once, till the page holds enough. */
-    const pictures = new Map<string, string>()
-    let room = EXPORT_PICTURES_BYTES
-    for (const r of read.shown) {
-      const key = r.display_key ?? r.storage_key
-      if (!key || !r.content_type?.startsWith('image/') || room <= 0) continue
-      const bytes = await bytesOf(key, Math.min(EXPORT_PICTURE_BYTES, room)).catch(() => null)
-      if (!bytes) continue
-      /* The bytes' own type, and only the four every browser draws: an SVG
-         is a page, and a page can carry a script. */
-      const type = sniff(bytes)
-      if (!/^image\/(png|jpeg|gif|webp)$/.test(type)) continue
-      room -= bytes.byteLength
-      pictures.set(r.id, `data:${type};base64,${Buffer.from(bytes).toString('base64')}`)
+    try {
+      text = await pageOf(f, read.shown, rows, address, heard(c), release)
+    } catch (e) {
+      release()
+      throw e
     }
-    const shown = (fileId: string): Shown | null => (rows.has(fileId) ? { href: address(fileId), src: pictures.get(fileId) ?? null } : null)
-    text = docHtml({ title: f.name, facts: [f.author_name, `version ${f.version}`], body: f.body, shown, lang: heard(c) })
   }
   const file = `${fileNameOf(f.name, 'Untitled')}.${format}`
   /* Twice, as a blob's name is: an ASCII fallback, and the name itself

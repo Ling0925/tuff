@@ -4,6 +4,8 @@ import { closeDb, makeOwner, addPerson, makeProject, bearerFor } from './helpers
 import { app } from '../src/http/routes.js'
 import { closeRealtime } from '../src/realtime.js'
 import { bodyHtml, fileNameOf } from '../src/docHtml.js'
+import { exporting, openExports, takeExport } from '../src/http/limits.js'
+import { markdown } from '../src/prompt.js'
 
 /* A written document downloaded as Markdown or a page. */
 after(async () => {
@@ -226,7 +228,10 @@ test('only a written document downloads, and only for whoever may read it', asyn
   const theirs = as(await bearerFor(sam.actorId, workspaceId))
   assert.equal((await theirs('GET', `/api/files/${draft}/export?format=md`)).status, 404)
   const shared = await make({ name: 'Ours', body: { type: 'doc', content: [p(t('hello'))] } })
-  assert.equal((await theirs('GET', `/api/files/${shared}/export?format=html`)).status, 200)
+  const theirPage = await theirs('GET', `/api/files/${shared}/export?format=html`)
+  assert.equal(theirPage.status, 200)
+  /* Taken, so its place is given back for the tests after. */
+  await theirPage.text()
 
   /* Not on the project: not there. */
   const away = await addPerson(ctx, workspaceId, 'member', [])
@@ -256,4 +261,195 @@ test('a file name keeps what a file system takes', () => {
   assert.equal(fileNameOf('  \u0000 ', 'Untitled'), 'Untitled')
   assert.equal(fileNameOf('Сводка за неделю', 'Untitled'), 'Сводка за неделю')
   assert.equal(fileNameOf('x'.repeat(300), 'Untitled').length, 120)
+})
+
+/* The review of: a page holds its pictures in memory while it is made and sent. */
+const html = async (me: ReturnType<typeof as>, id: string) => me('GET', `/api/files/${id}/export?format=html`)
+async function docWith(token: string, project: string, name: string, pictures: { name: string; bytes: Buffer; type: string }[]) {
+  const me = as(token)
+  const { id } = (await (await me('POST', `/api/projects/${project}/files`, { name, body: { type: 'doc', content: [] } })).json()) as {
+    id: string
+  }
+  const attachments = []
+  for (const pic of pictures) {
+    const form = new FormData()
+    form.append('file', new File([new Uint8Array(pic.bytes)], pic.name, { type: pic.type }))
+    const r = await app.request(`/api/projects/${project}/uploads?into=${id}`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}` },
+      body: form,
+    })
+    assert.equal(r.status, 201, await r.clone().text())
+    const fid = ((await r.json()) as { id: string }).id
+    attachments.push({ type: 'attachment', attrs: { fileId: fid, name: pic.name, kind: 'image' } })
+  }
+  assert.equal((await me('PATCH', `/api/files/${id}`, { body: { type: 'doc', content: [p(t('Look:')), ...attachments] } })).status, 200)
+  return id
+}
+const embedded = (page: string) => [...page.matchAll(/<img src="data:image\/png;base64,/g)].length
+
+test('one page at a time for a person and a few for everybody, refused with a wait', async () => {
+  const { ctx, workspaceId, token } = await makeOwner()
+  const project = await makeProject(ctx, workspaceId, 'Held')
+  const me = as(token)
+  const id = await docWith(token, project, 'Held page', [{ name: 'a.png', bytes: png, type: 'image/png' }])
+  const was = { ...exporting }
+  try {
+    /* This person has a page on its way: the next is refused, and says when to ask again. */
+    const mine = takeExport(ctx.actorId)
+    assert.ok(mine)
+    const refused = await html(me, id)
+    assert.equal(refused.status, 429)
+    assert.ok(Number(refused.headers.get('retry-after')) > 0)
+    const said = (await refused.json()) as { error: { code: string; message: string } }
+    assert.equal(said.error.code, 'rate_limited')
+    assert.match(said.error.message, /Try again/)
+    /* Markdown holds no picture, and is not held back. */
+    assert.equal((await me('GET', `/api/files/${id}/export?format=md`)).status, 200)
+    mine()
+    mine()
+    assert.equal(openExports(), 0, 'given back once, however often it is called')
+
+    /* Taken, the place is given back. */
+    const ok = await html(me, id)
+    assert.equal(ok.status, 200)
+    assert.equal(openExports(), 1, 'held while the page is on its way')
+    assert.equal(embedded(await ok.text()), 1)
+    assert.equal(openExports(), 0)
+
+    /* Dropped by the reader, given back too. */
+    const dropped = await html(me, id)
+    assert.equal(dropped.status, 200)
+    assert.equal((await html(me, id)).status, 429)
+    await dropped.body!.cancel()
+    assert.equal(openExports(), 0)
+
+    /* The server's own count, shortened: full with others' pages, this person is refused as well. */
+    exporting.most = 2
+    const a = takeExport('somebody')
+    const b = takeExport('somebody else')
+    assert.ok(a && b)
+    assert.equal(takeExport('a third'), null)
+    assert.equal((await html(me, id)).status, 429)
+    a()
+    const room = await html(me, id)
+    assert.equal(room.status, 200)
+    await room.text()
+    b()
+
+    /* Never taken: dropped after `holdMs`, and the place given back. */
+    exporting.holdMs = 1
+    const untaken = await html(me, id)
+    assert.equal(untaken.status, 200)
+    for (let i = 0; i < 500 && openExports() > 0; i++) await new Promise((done) => setTimeout(done, 10))
+    assert.equal(openExports(), 0)
+    exporting.holdMs = was.holdMs
+    const later = await html(me, id)
+    assert.equal(later.status, 200)
+    await later.text()
+  } finally {
+    Object.assign(exporting, was)
+  }
+})
+
+test('a page carries pictures till it holds enough, counting every byte read, a picture or not', async () => {
+  const { ctx, workspaceId, token } = await makeOwner()
+  const project = await makeProject(ctx, workspaceId, 'Capped')
+  const me = as(token)
+  const was = { ...exporting }
+  try {
+    assert.equal(exporting.pictures, 10 * 1024 * 1024)
+    /* Room for one: the first the body names is in the page, the second its link alone. */
+    exporting.pictures = png.length
+    const two = await docWith(token, project, 'Two pictures', [
+      { name: 'one.png', bytes: png, type: 'image/png' },
+      { name: 'two.png', bytes: png, type: 'image/png' },
+    ])
+    const page = await (await html(me, two)).text()
+    assert.equal(embedded(page), 1)
+    assert.match(page, /<img src="data:image\/png;base64,[^"]+" alt="one\.png">/)
+    assert.match(page, /<p><a href="http[^"]*\/files\/\d+">two\.png<\/a><\/p>/)
+
+    /* A file sent as a picture that is not one is read, and what was read counts. */
+    const svg = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"><!--${'x'.repeat(200)}--></svg>`)
+    exporting.pictures = svg.length + png.length - 1
+    const mixed = await docWith(token, project, 'Not a picture first', [
+      { name: 'drawing.svg', bytes: svg, type: 'image/svg+xml' },
+      { name: 'after.png', bytes: png, type: 'image/png' },
+    ])
+    const second = await (await html(me, mixed)).text()
+    assert.doesNotMatch(second, /<img/)
+    assert.doesNotMatch(second, /svg\+xml/)
+    /* With room for both, the picture is in. */
+    exporting.pictures = svg.length + png.length
+    assert.equal(embedded(await (await html(me, mixed)).text()), 1)
+  } finally {
+    Object.assign(exporting, was)
+  }
+})
+
+test('a heading of any level downloads, and a link that runs is its words alone in the Markdown', async () => {
+  const { ctx, workspaceId, token } = await makeOwner()
+  const project = await makeProject(ctx, workspaceId, 'Odd bodies')
+  const me = as(token)
+  const body = {
+    type: 'doc',
+    content: [
+      { type: 'heading', attrs: { level: -5 }, content: [t('Low')] },
+      { type: 'heading', attrs: { level: 40 }, content: [t('High')] },
+      p(
+        t('run', [{ type: 'link', attrs: { href: 'javascript:alert(1)' } }]),
+        t(' '),
+        t('spaced', [{ type: 'link', attrs: { href: '  JavaScript:alert(2)' } }]),
+        t(' '),
+        t('data', [{ type: 'link', attrs: { href: 'data:text/html,<script>alert(3)</script>' } }]),
+        t(' '),
+        t('web', [{ type: 'link', attrs: { href: 'https://example.com/x' } }]),
+        t(' '),
+        t('mail', [{ type: 'link', attrs: { href: 'mailto:sam@example.com' } }]),
+      ),
+    ],
+  }
+  const made = await me('POST', `/api/projects/${project}/files`, { name: 'Odd', body })
+  assert.equal(made.status, 201, await made.clone().text())
+  const { id } = (await made.json()) as { id: string }
+  const md = await me('GET', `/api/files/${id}/export?format=md`)
+  assert.equal(md.status, 200)
+  const said = await md.text()
+  assert.match(
+    said,
+    /^# Odd\n\n## Low\n\n###### High\n\nrun spaced data \[web\]\(https:\/\/example\.com\/x\) \[mail\]\(mailto:sam@example\.com\)\n$/,
+  )
+  assert.doesNotMatch(said, /javascript:|data:/i)
+  assert.equal((await me('GET', `/api/files/${id}/export?format=html`)).status, 200)
+
+  /* What an agent reads keeps the address as written: text, never a link in the app. */
+  assert.match(
+    markdown(body, () => null, []),
+    /\[run\]\(javascript:alert%281%29\)/,
+  )
+  /* And the converter on its own never asks for fewer than one hash. */
+  assert.equal(
+    markdown({ type: 'doc', content: [{ type: 'heading', attrs: { level: -5 }, content: [t('x')] }] }, () => null, []),
+    '### x',
+  )
+})
+
+test('a document is downloaded only from a session of its own workspace', async () => {
+  const { ctx, workspaceId, token } = await makeOwner()
+  const project = await makeProject(ctx, workspaceId, 'Bounded')
+  const me = as(token)
+  const { id } = (await (
+    await me('POST', `/api/projects/${project}/files`, { name: 'Ours alone', body: { type: 'doc', content: [p(t('here'))] } })
+  ).json()) as { id: string }
+  assert.equal((await me('GET', `/api/files/${id}/export?format=md`)).status, 200)
+  /* The same person, in a second workspace of theirs: the first one's document is not there. */
+  const made = await app.request('/api/workspaces', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${token}`, 'x-api-version': '1' },
+    body: JSON.stringify({ name: `Second ${Date.now()}` }),
+  })
+  assert.equal(made.status, 201, await made.clone().text())
+  const second = as(((await made.json()) as { access_token: string }).access_token)
+  for (const format of ['md', 'html']) assert.equal((await second('GET', `/api/files/${id}/export?format=${format}`)).status, 404, format)
 })

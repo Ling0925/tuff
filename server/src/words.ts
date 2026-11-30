@@ -475,6 +475,8 @@ export const ERRORS_FR: Record<string, string> = {
   'A link has nothing to download.': 'Un lien n’a rien à télécharger.',
   'A folder can’t be downloaded.': 'Un dossier ne peut pas être téléchargé.',
   'You’ve downloaded a lot just now. Try again in an hour.': 'Vous avez beaucoup téléchargé à l’instant. Réessayez dans une heure.',
+  'Another download is still being made. Try again in a moment.':
+    'Un autre téléchargement est encore en préparation. Réessayez dans un instant.',
   'A folder holds files, not words.': 'Un dossier contient des fichiers, pas du texte.',
   'a message from another room': 'Ce message appartient à une autre conversation.',
   'a comment on something else': 'Ce commentaire porte sur autre chose.',

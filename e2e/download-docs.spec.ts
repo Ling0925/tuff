@@ -164,3 +164,86 @@ test('a document row prints its page as a PDF, made by the server', async ({ pag
   await expect(printed.locator('p.facts')).toContainText('version')
   await printed.close()
 })
+
+/*
+ * The review of: the print window is the app's own origin, and the
+ * page's CSP stays behind in the file. Were the server ever to miss an
+ * escape, what it sent must still run nothing there — so the server's page
+ * is replaced here by one that tries everything.
+ */
+test('a row printed from a hostile page runs nothing and keeps only what a page is made of', async ({ page }) => {
+  await openFiles(page)
+  const doc = `Hostile print ${Date.now()}`
+  await add(page, 'new-document', doc)
+  await page.context().addInitScript(() => {
+    window.print = () => {}
+  })
+  const hostile = [
+    '<!doctype html><html><head><title>x</title></head><body><main>',
+    '<h1 class="title">x</h1><p class="facts">Sam · version 1</p>',
+    '<article>',
+    '<p onclick="window.parent.__ran=1" style="position:fixed;inset:0">Words <img src="x" onerror="window.__ran=1"></p>',
+    '<script>window.__ran = 1</script>',
+    '<iframe src="javascript:parent.__ran=1"></iframe><object data="x"></object><embed src="x">',
+    '<svg onload="window.__ran=1"><a href="javascript:alert(1)">svg</a></svg>',
+    '<p><a href="javascript:window.__ran=1" onmouseover="window.__ran=1">bad link</a>',
+    ' <a href="https://example.com/ok" target="_self">good link</a>',
+    ' <a href="mailto:sam@example.com">mail</a></p>',
+    '<form action="https://example.com"><input name="q"><button formaction="javascript:x">go</button></form>',
+    '<base href="https://evil.example/">',
+    '<figure><img src="data:image/svg+xml;base64,PHN2Zy8+" alt="svg"><img src="data:image/png;base64,iVBORw0KGgo=" alt="png" onload="window.__ran=1"></figure>',
+    '<details open ontoggle="window.__ran=1"><summary>More</summary><div class="toggle-inside"><p>Folded</p></div></details>',
+    '<custom-thing data-x="1" onclick="x"><em>kept words</em></custom-thing>',
+    '</article></main></body></html>',
+  ].join('')
+  await page.route('**/api/files/*/export?format=html', (route) =>
+    route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: hostile }),
+  )
+  const row = page.locator('[data-file][data-row]').filter({ hasText: doc })
+  await row.hover()
+  await row.getByTestId('file-download').click()
+  const [printed] = await Promise.all([page.waitForEvent('popup'), page.getByTestId('download-pdf').click()])
+  await expect(printed.locator('article')).toContainText('Words')
+
+  /* The window forbids itself scripts, first thing in its head, sends no referrer, and cannot reach the app. */
+  const head = await printed.evaluate(() => [...document.head.children].map((n) => n.outerHTML))
+  expect(head[0]).toBe(`<meta http-equiv="Content-Security-Policy" content="script-src 'none'; object-src 'none'; base-uri 'none'">`)
+  expect(head).toContain('<meta name="referrer" content="no-referrer">')
+  expect(await printed.evaluate(() => window.opener)).toBeNull()
+
+  /* Nothing that runs or loads, no handler, no style. */
+  const left = await printed.evaluate(() => {
+    const all = [...document.querySelectorAll('article *')]
+    return {
+      handlers: all.flatMap((n) => [...n.attributes].filter((a) => a.name.startsWith('on')).map((a) => `${n.localName} ${a.name}`)),
+      styled: all.filter((n) => n.hasAttribute('style')).length,
+      dangerous: document.querySelectorAll('script, iframe, object, embed, svg, form, input, button, base').length,
+      links: [...document.querySelectorAll('article a')].map((a) => [
+        a.textContent,
+        a.getAttribute('href'),
+        a.getAttribute('rel'),
+        a.getAttribute('target'),
+      ]),
+      pictures: [...document.querySelectorAll('article img')].map((i) => i.getAttribute('alt')),
+      text: document.querySelector('article')?.textContent ?? '',
+    }
+  })
+  expect(left.handlers).toEqual([])
+  expect(left.styled).toBe(0)
+  expect(left.dangerous).toBe(0)
+  /* A link only to the web or mail, opening apart; a picture only a raster's bytes. */
+  expect(left.links).toEqual([
+    ['bad link', null, null, null],
+    ['good link', 'https://example.com/ok', 'noopener noreferrer', '_blank'],
+    ['mail', 'mailto:sam@example.com', 'noopener noreferrer', '_blank'],
+  ])
+  expect(left.pictures).toEqual(['png'])
+  /* An element nobody named is its words. */
+  expect(left.text).toContain('kept words')
+  await expect(printed.locator('article details[open] summary')).toHaveText('More')
+
+  /* And nothing ran, there or here. */
+  expect(await printed.evaluate(() => (window as unknown as { __ran?: number }).__ran)).toBeUndefined()
+  expect(await page.evaluate(() => (window as unknown as { __ran?: number }).__ran)).toBeUndefined()
+  await printed.close()
+})
