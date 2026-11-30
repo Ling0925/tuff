@@ -501,6 +501,8 @@ agent is not set to be reached by a runner on its page.
   every tool call it reports is judged at every update, an MCP call on
   another server that ran ending the run and killing its whole process
   tree.
+  Models are listed with the CLI's own folder on the `PATH`, so Codex's
+  catalog is read from the Mac app opened from the Dock too.
 
 - **0.3.3** — A CLI runs with its own folder and the login shell's
   `PATH` before the runner's. Codex is a Node script, and the Mac app,

@@ -21,6 +21,7 @@ import { execFile } from 'node:child_process'
 import { readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { pathFor } from './cli.js'
 import { flat } from './fields.js'
 
 export const MAX_MODELS = 40
@@ -127,9 +128,14 @@ export async function codexModels({
   if (path) {
     const live = await new Promise((resolve) => {
       try {
-        run(path, ['debug', 'models'], { timeout: timeoutMs, maxBuffer: 4 << 20, env, windowsHide: true }, (err, stdout) => {
-          resolve(err ? null : parseCodexCache(String(stdout ?? '')))
-        })
+        run(
+          path,
+          ['debug', 'models'],
+          { timeout: timeoutMs, maxBuffer: 4 << 20, env: { ...env, PATH: pathFor(path, env) }, windowsHide: true },
+          (err, stdout) => {
+            resolve(err ? null : parseCodexCache(String(stdout ?? '')))
+          },
+        )
       } catch {
         resolve(null)
       }
@@ -162,9 +168,14 @@ function listed(path, parse, { env = process.env, timeoutMs = AGY_TIMEOUT_MS, ru
   const { TUFF_TOKEN, TUFF_AGENT_TOKEN, ...rest } = env
   return new Promise((resolve) => {
     try {
-      run(path, ['models'], { timeout: timeoutMs, maxBuffer: AGY_OUTPUT_MAX, env: rest, windowsHide: true }, (err, stdout) => {
-        resolve(err ? null : parse(String(stdout ?? '')))
-      })
+      run(
+        path,
+        ['models'],
+        { timeout: timeoutMs, maxBuffer: AGY_OUTPUT_MAX, env: { ...rest, PATH: pathFor(path, rest) }, windowsHide: true },
+        (err, stdout) => {
+          resolve(err ? null : parse(String(stdout ?? '')))
+        },
+      )
     } catch {
       resolve(null)
     }

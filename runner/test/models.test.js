@@ -262,3 +262,13 @@ test('Grok Build’s models are the ids `grok models` lists, its own words aroun
   ])
   assert.deepEqual(parseGrokModels('Default model: grok-4.7\n'), [])
 })
+
+test('a CLI asked for its models runs with its own folder on the PATH, so a Node script finds node from the Dock', async () => {
+  const seen = []
+  const run = (_p, _a, opts, cb) => {
+    seen.push(opts.env.PATH)
+    cb(null, '{"models":[]}')
+  }
+  await codexModels({ env: { HOME: '/nowhere', PATH: '/usr/bin:/bin' }, path: '/usr/local/bin/codex', run })
+  assert.equal(seen[0], '/usr/local/bin:/usr/bin:/bin')
+})
