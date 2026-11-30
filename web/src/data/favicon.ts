@@ -9,33 +9,44 @@
  * Drawn on a canvas from the icon the tab wears, once per change, and put
  * back exactly as it was when the dot goes.
  *
- * The icon worn is Tuff's, or a branded workspace's mark while that
- * workspace is open (`faviconWorn`, `data/brand.ts`): the dot is drawn over whichever it is.
+ * The icon worn is the place's mark — the open project's, or the
+ * workspace's (`faviconPlace`, `data/tabMark.ts`,
+ * `docs/specs/window-title.md`) — or, where there is no place, a branded
+ * workspace's mark (`faviconWorn`, `data/brand.ts`), or Tuff's: the dot is drawn over whichever
+ * it is.
  */
 let base: HTMLImageElement | null = null
 let baseFor: string | null = null
 let plain: string | null = null
 let worn: string | null = null
+let place: string | null = null
 let shown = false
 
 function link(): HTMLLinkElement | null {
   return document.querySelector<HTMLLinkElement>('link[rel="icon"]')
 }
 
-/** The icon under the dot: the workspace's when one is worn, else the page's own. */
+/** The icon under the dot: the place's, else the brand's when one is worn, else the page's own. */
 function under(el: HTMLLinkElement): string {
   plain ??= el.href
-  return worn ?? plain
+  return place ?? worn ?? plain
+}
+
+/* The link said what kind of picture it holds, a PNG, and an SVG mark is
+   not one: the kind goes with the picture, or a browser may pass it over. */
+function wear(el: HTMLLinkElement, href: string): void {
+  if (el.href === href) return
+  el.href = href
+  if (href.startsWith('data:image/svg+xml')) el.type = 'image/svg+xml'
+  else if (href.startsWith('data:image/png') || href === plain) el.type = 'image/png'
+  else el.removeAttribute('type')
 }
 
 function paint(): void {
   const el = link()
   if (!el) return
   const icon = under(el)
-  if (!shown) {
-    if (el.href !== icon) el.href = icon
-    return
-  }
+  if (!shown) return wear(el, icon)
   const draw = () => {
     if (!shown || !base || baseFor !== under(el)) return
     const size = 64
@@ -60,11 +71,11 @@ function paint(): void {
     g.arc(x, y, r, 0, Math.PI * 2)
     g.fill()
     try {
-      el.href = c.toDataURL('image/png')
+      wear(el, c.toDataURL('image/png'))
     } catch {
       /* A picture from another origin that would not be read back: the
          icon without its dot, rather than no icon. */
-      el.href = under(el)
+      wear(el, under(el))
     }
   }
   if (base && baseFor === icon && base.complete) return draw()
@@ -75,7 +86,7 @@ function paint(): void {
   /* A picture that will not load, or not across origins: the icon as it
      is, without the dot, rather than whatever was there before. */
   base.onerror = () => {
-    if (baseFor === icon) el.href = icon
+    if (baseFor === icon) wear(el, icon)
   }
   base.src = icon
 }
@@ -95,5 +106,17 @@ export function faviconWorn(href: string | null): void {
   const el = link()
   if (el) plain ??= el.href
   worn = href
+  paint()
+}
+
+/**
+ * The place's mark, drawn as an image's address, or null where there is no
+ * place to mark — `data/tabMark.ts`. Changes the link only when it differs.
+ */
+export function faviconPlace(href: string | null): void {
+  if (typeof document === 'undefined' || href === place) return
+  const el = link()
+  if (el) plain ??= el.href
+  place = href
   paint()
 }

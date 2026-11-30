@@ -12,6 +12,7 @@ import { holdPictures } from '../../data/warm.js'
 import { recall, remember } from '../../data/memory.js'
 import { readTemplates } from '../../data/docTemplates.js'
 import { anyWorking, readWorking } from '../../data/working.js'
+import { runHeard } from '../../data/runs.js'
 import { type Post, keep, type FileRow, type ProjectProps } from '../Project.jsx'
 import { type ProjectFrame } from './useProjectFrame.js'
 
@@ -383,7 +384,21 @@ export function useProjectContent({
       try {
         const e = JSON.parse(String(ev.data)) as {
           kind?: string
-          payload?: { actor_id?: string; tab?: string | null; object_type?: string | null; object_id?: string | null }
+          payload?: {
+            actor_id?: string
+            tab?: string | null
+            object_type?: string | null
+            object_id?: string | null
+            task_id?: string
+            run_id?: string
+          }
+        }
+        /* A run on a task changed or said a step: that task's run block
+           reads its runs again, and nothing else does — a runner says a
+           step every few seconds. */
+        if (e.kind === 'agent.run') {
+          if (e.payload?.task_id && e.payload.run_id) runHeard(e.payload.task_id, e.payload.run_id)
+          return
         }
         /* What an agent says it is doing changed: that short list is read
            again, and nothing else — the board's columns are not read for

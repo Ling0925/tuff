@@ -9,8 +9,8 @@ import { UndoBar } from './UndoToast.jsx'
 import { View } from './tasks/view.jsx'
 import { boardView } from './tasks/boardView.jsx'
 import { listView } from './tasks/listView.jsx'
-import { peopleView, personColumns, peopleWalk, usePeopleMoves } from './tasks/peopleView.jsx'
-import { labelView, labelColumns, labelWalk, labelByColumn } from './tasks/labelView.jsx'
+import { peopleView, personColumns, labelColumns, peopleWalk, usePeopleMoves } from './tasks/peopleView.jsx'
+import { labelView, labelWalk, labelByColumn } from './tasks/labelView.jsx'
 import { takenBar } from './tasks/takenBar.jsx'
 import { taskMenu } from './tasks/taskMenu.jsx'
 import { useColumnPanes } from './tasks/useColumnPanes.js'
@@ -18,6 +18,9 @@ import { useTaskKeys } from './tasks/useTaskKeys.js'
 import { rowRenderer } from './tasks/rowRenderer.jsx'
 import { cardRenderer } from './tasks/cardRenderer.jsx'
 import { type CardFns } from './tasks/board.jsx'
+import { type Task } from './tasks/model.jsx'
+import { FromList, useListDrop, type Dropped } from './tasks/fromList.jsx'
+import { DropHere } from './DropFiles.jsx'
 import { useListShape } from './tasks/useListShape.js'
 import { useTaskActions } from './tasks/useTaskActions.js'
 import { useUndoOffer } from '../data/undo.js'
@@ -25,6 +28,7 @@ import { useBoardLayout } from './tasks/useBoardLayout.js'
 import { useBoardMoves } from './tasks/useBoardMoves.js'
 import { useTaskData } from './tasks/useTaskData.js'
 import { MoveTasksDialog } from './MoveTasks.jsx'
+import { useProjectRuns } from '../data/taskRuns.js'
 export { given } from './tasks/model.jsx'
 export type { Task } from './tasks/model.jsx'
 export { readShut, readPanel, readFolds, readShows } from './tasks/view.jsx'
@@ -175,6 +179,9 @@ export function Tasks({
     drag,
     board,
   })
+  /* The runs under way on its tasks, read once for the screen while the
+     line under a task is shown. */
+  useProjectRuns(projectId, shows.agentRun)
   /* A newer delete elsewhere — a comment's — holds the foot until it goes. */
   const elsewhere = useUndoOffer()
   const { today, anyLabels, onTask, setOnTask, triageStart, setTriageStart, duplicate, remove, removeAll, putBack } = useTaskActions({
@@ -278,28 +285,49 @@ export function Tasks({
   })
   /* Each assignee's open work as a column, from the board's own columns —
      only while the people view is on the screen. */
+  /* Or each label's, the same way. */
   const columns = useMemo(
-    () => (view === 'people' ? personColumns({ lists, byColumn, people, who, meId, sort, dir }) : []),
-    [view, lists, byColumn, people, who, meId, sort, dir],
+    () =>
+      view === 'people'
+        ? personColumns({ lists, byColumn, people, who, meId, sort, dir })
+        : view === 'labels'
+          ? labelColumns({ lists, byColumn, allLabels, labels, sort, dir })
+          : [],
+    [view, lists, byColumn, people, who, meId, sort, dir, allLabels, labels],
   )
   /* Each label's open work as a column, from the same already-filtered
      board rows — only while the labels view is on the screen. */
   const labelCols = useMemo(
-    () => (view === 'labels' ? labelColumns({ lists, byColumn, allLabels, sort, dir }) : []),
-    [view, lists, byColumn, allLabels, sort, dir],
+    () => (view === 'labels' ? labelColumns({ lists, byColumn, allLabels, labels, sort, dir }) : []),
+    [view, lists, byColumn, allLabels, labels, sort, dir],
   )
   const walk = useMemo(() => (view === 'labels' ? labelWalk(labelCols) : peopleWalk(columns)), [view, labelCols, columns])
   /* The board's drag with a drop of its own: carried to a column, a card
-     is given to that person. */
-  const peopleMoves = usePeopleMoves({ canWrite, sort, tasks, patch, undone, people, lists, columns, EDGE })
+     is given to that person, or that label. */
+  const peopleMoves = usePeopleMoves({
+    canWrite,
+    sort,
+    tasks,
+    patch,
+    undone,
+    people,
+    lists,
+    columns,
+    EDGE,
+    by: view === 'labels' ? 'label' : 'who',
+  })
   /* The board card's handlers, drawing each card for the column it is in,
      with its status where the board draws the face. */
+  const columnCard = (t: Task, col: string) => (view === 'labels' ? card(t, col, undefined, col) : card(t, col, col))
+  /* A list dropped on the tasks, waiting to be asked about. */
+  const [dropped, setDropped] = useState<Dropped | null>(null)
+  const listDrop = useListDrop(canMake, setDropped)
   const peopleFns = useRef<CardFns>(null as unknown as CardFns)
-  peopleFns.current = { ...cardFns.current, card: (t, col) => card(t, col, col) }
+  peopleFns.current = { ...cardFns.current, card: columnCard }
   /* Range selection runs down the label column it began in; the ordinary
      status board's columns would mean nothing here. */
   const labelFns = useRef<CardFns>(null as unknown as CardFns)
-  labelFns.current = { ...cardFns.current, byColumn: labelByColumn(labelCols), card: (t, col) => card(t, col, col) }
+  labelFns.current = { ...cardFns.current, byColumn: labelByColumn(labelCols), card: columnCard }
   const { columnPane, paneNode, paneReady, pane, before, after, pageTo } = useColumnPanes({
     projectId,
     mode,
@@ -524,142 +552,160 @@ export function Tasks({
         startMove: (ids) => setMoving(ids),
       })}
 
-      {listView({
-        canWrite,
-        canMake,
-        group,
-        sort,
-        dir,
-        who,
-        list,
-        onNavigate,
-        meId,
-        labels,
-        tasks,
-        view,
-        wide,
-        panel,
-        shows,
-        setShows,
-        people,
-        lists,
-        load,
-        more,
-        unread,
-        taskWhat,
-        partsShown,
-        allLabels,
-        shut,
-        bands,
-        indexOf,
-        at,
-        setAt,
-        row,
-        fold,
-        paneNode,
-        paneReady,
-        pane,
-      })}
+      {/*
+        A list file dropped anywhere on the work, list or board, becomes
+        tasks — once the window it opens is answered.
+      */}
+      <div data-list-drop className="relative flex min-h-0 flex-1 flex-col" {...listDrop.handlers}>
+        {listDrop.held && <DropHere solid said={W.dropAList} />}
+        {dropped && (
+          <FromList
+            read={dropped.read}
+            tooLarge={dropped.tooLarge}
+            projectId={projectId}
+            lists={lists}
+            into={null}
+            onClose={() => setDropped(null)}
+            onMade={() => void load()}
+          />
+        )}
+        {listView({
+          canWrite,
+          canMake,
+          group,
+          sort,
+          dir,
+          who,
+          list,
+          onNavigate,
+          meId,
+          labels,
+          tasks,
+          view,
+          wide,
+          panel,
+          shows,
+          setShows,
+          people,
+          lists,
+          load,
+          more,
+          unread,
+          taskWhat,
+          partsShown,
+          allLabels,
+          shut,
+          bands,
+          indexOf,
+          at,
+          setAt,
+          row,
+          fold,
+          paneNode,
+          paneReady,
+          pane,
+        })}
 
-      {peopleView({
-        projectId,
-        canMake,
-        view,
-        wide,
-        panel,
-        shows,
-        setShows,
-        people,
-        lists,
-        load,
-        group,
-        sort,
-        dir,
-        who,
-        list,
-        labels,
-        meId,
-        onNavigate,
-        allLabels,
-        columns,
-        columnPane,
-        taken,
-        look,
-        partsSaid,
-        card,
-        fns: peopleFns,
-        moves: peopleMoves,
-      })}
+        {peopleView({
+          projectId,
+          canMake,
+          view,
+          wide,
+          panel,
+          shows,
+          setShows,
+          people,
+          lists,
+          load,
+          group,
+          sort,
+          dir,
+          who,
+          list,
+          labels,
+          meId,
+          onNavigate,
+          allLabels,
+          columns,
+          columnPane,
+          taken,
+          look,
+          partsSaid,
+          card: columnCard,
+          fns: peopleFns,
+          moves: peopleMoves,
+        })}
 
-      {labelView({
-        projectId,
-        canMake,
-        view,
-        wide,
-        panel,
-        shows,
-        setShows,
-        people,
-        lists,
-        load,
-        group,
-        sort,
-        dir,
-        who,
-        list,
-        labels,
-        meId,
-        onNavigate,
-        allLabels,
-        columns: labelCols,
-        columnPane,
-        taken,
-        look,
-        partsSaid,
-        card,
-        fns: labelFns,
-        board,
-      })}
+        {labelView({
+          projectId,
+          canMake,
+          view,
+          wide,
+          panel,
+          shows,
+          setShows,
+          people,
+          lists,
+          load,
+          group,
+          sort,
+          dir,
+          who,
+          list,
+          labels,
+          meId,
+          onNavigate,
+          allLabels,
+          columns: labelCols,
+          columnPane,
+          taken,
+          look,
+          partsSaid,
+          card,
+          fns: labelFns,
+          board,
+        })}
 
-      {boardView({
-        canMake,
-        group,
-        sort,
-        dir,
-        who,
-        list,
-        onNavigate,
-        meId,
-        labels,
-        view,
-        wide,
-        panel,
-        shows,
-        setShows,
-        isShut,
-        narrow,
-        people,
-        lists,
-        load,
-        more,
-        unread,
-        taskWhat,
-        byColumn,
-        taken,
-        drag,
-        board,
-        layer,
-        handlers,
-        arranged,
-        held,
-        stack,
-        allLabels,
-        card,
-        cardFns,
-        look,
-        partsSaid,
-        columnPane,
-      })}
+        {boardView({
+          canMake,
+          group,
+          sort,
+          dir,
+          who,
+          list,
+          onNavigate,
+          meId,
+          labels,
+          view,
+          wide,
+          panel,
+          shows,
+          setShows,
+          isShut,
+          narrow,
+          people,
+          lists,
+          load,
+          more,
+          unread,
+          taskWhat,
+          byColumn,
+          taken,
+          drag,
+          board,
+          layer,
+          handlers,
+          arranged,
+          held,
+          stack,
+          allLabels,
+          card,
+          cardFns,
+          look,
+          partsSaid,
+          columnPane,
+        })}
+      </div>
     </div>
   )
 }

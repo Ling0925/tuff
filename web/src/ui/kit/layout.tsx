@@ -196,28 +196,38 @@ export function useColumn(key: string, initial: number, min: number, max: number
    * without releasing the button, which is a worse answer to a smaller
    * problem. `docs/specs/collapsed-sidebar.md`.
    */
+  /* Opened, at the width it had — not the one under the hand: the hand is
+     at 190 and the column was 248. */
+  const open = useCallback(
+    (typed: boolean) => {
+      if (was.current !== null) set(was.current)
+      close(false, typed)
+    },
+    [close, set],
+  )
+  /* Shut, with the width remembered before the collapse, because `set`
+     would clamp it to the minimum and the number worth keeping is the one
+     somebody chose. */
+  const shutNow = useCallback(
+    (typed: boolean) => {
+      was.current = width
+      close(true, typed)
+    },
+    [close, width],
+  )
   const drag = useCallback(
     (next: number, typed = false) => {
       if (shut) {
-        if (next > 190) {
-          /* The width it had, not the one under the hand: the hand is at
-             190 and the column was 248. */
-          if (was.current !== null) set(was.current)
-          close(false, typed)
-        }
+        if (next > 190) open(typed)
         return
       }
       if (next < 150) {
-        /* Remembered before the collapse, because `set` would clamp it to
-           the minimum and the number worth keeping is the one somebody
-           chose. */
-        was.current = width
-        close(true, typed)
+        shutNow(typed)
         return
       }
       set(next)
     },
-    [shut, close, set, width],
+    [shut, open, shutNow, set],
   )
 
   return {
@@ -230,6 +240,8 @@ export function useColumn(key: string, initial: number, min: number, max: number
     done: () => setHeld(false),
     grab: () => setHeld(true),
     reset: (typed = false) => (close(false, typed), set(start)),
+    /** Shut to the glyphs, or opened to the width it had: what the drag across either threshold does, as one press — the Mac app's sidebar button. */
+    toggle: (typed = false) => (shut ? open(typed) : shutNow(typed)),
   }
 }
 

@@ -19,7 +19,7 @@ import { type TaskKeys } from './useTaskKeys.js'
 export type LabelColumn = {
   /** The label's id; `~` for the work with no label. */
   key: string
-  label: Label | null
+  label?: Label | null
   /** Its open tasks, in the board's order: list by list, then as each list orders them. */
   open: Task[]
   /** How many of its tasks are in a list that finishes them. */
@@ -157,7 +157,7 @@ export function labelView({
     /** The board card's handlers, drawing each card for its column. */
     fns: React.RefObject<CardFns>
   }): React.ReactNode {
-  if (view !== 'labels') return null
+  if (view !== 'labels' || wide) return null
   /* The list the board's own + would use. */
   const into = defaultTaskList(lists)?.id ?? null
   return (

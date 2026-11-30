@@ -27,10 +27,16 @@ export type Me = {
     icon_url?: string | null
     /** Its own name and mark, worn in Tuff's place. */
     brand?: Brand | null
+    /** Its own domain stopped and is not yet connected again or removed —
+        to whoever may fix it; the dot on the way to Settings. */
+    domain_stopped?: boolean
   }
   role: 'owner' | 'member'
   settings: Record<string, string>
   can: string[]
+  /** On a workspace's own domain, what the role allows at usetuff.com and
+      the host refuses — the server's answer, for links there. */
+  can_off_host?: string[]
   /** Your own server's version, to its owners only. */
   server?: ServerVersion
 }
@@ -44,6 +50,9 @@ export type Invitation = {
   expires_at: string
   used_at: string | null
   deleted_at: string | null
+  /** Mailed to the workspace's own domain, which no longer opens it: taken
+      nowhere, to be sent again — the server's answer (`custom-domain.md`). */
+  send_again?: boolean
 }
 /** The three places an agency and a large internal team genuinely differ. */
 
@@ -53,6 +62,22 @@ export type Unread = { mentioned: string; assigned: string; subscribed: string }
 
 /** Everything the inbox holds unread, whatever the reason. */
 export const inboxCount = (u: Unread) => Object.values(u).reduce((n, v) => n + Number(v ?? 0), 0)
+
+/** What the bell still counts once the panel is open: the notes put back
+    to unread by hand, which opening it passes over — `docs/specs/inbox.md`. */
+export function keptCount(notes: readonly { reason: string; read_at: string | null; kept_unread?: boolean }[] | null): Unread {
+  const out: Unread = { mentioned: '0', assigned: '0', subscribed: '0' }
+  for (const n of notes ?? []) {
+    if (n.read_at || !n.kept_unread) continue
+    out[n.reason] = String(Number(out[n.reason] ?? 0) + 1)
+  }
+  return out
+}
+
+/** The count moved by one note read (`-1`) or put back to unread (`+1`). */
+export function bumped(u: Unread, reason: string, by: 1 | -1): Unread {
+  return { ...u, [reason]: String(Math.max(0, Number(u[reason] ?? 0) + by)) }
+}
 
 /**
  * The list as it stands after a row was dropped behind another.

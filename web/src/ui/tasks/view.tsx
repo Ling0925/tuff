@@ -64,6 +64,10 @@ export type Shows = {
   labels: boolean
   /** The task's first picture at the head of its card — the board only. */
   pictures: boolean
+  /** The start of its description, under the title. */
+  excerpt: boolean
+  /** A line under the title while an agent's runner works on the task. */
+  agentRun: boolean
 }
 /* The handle is on by default: it is the row's name in a sentence, and a
    name nobody can see is one nobody learns to use. It can be turned off
@@ -103,6 +107,13 @@ const SHOWS_DEFAULT: Shows = {
   /* Off until somebody asks, and on the board alone: a board of pictures
      is a board of fewer cards, and a row has no room for one. */
   pictures: false,
+  /* Off until somebody asks: a line of grey under every title is a
+     list half as long on the screen. */
+  excerpt: false,
+  /* On, on both: a line only while an agent works on the task, which is
+     the moment somebody wants to know what it is doing, and nothing the
+     rest of the time. */
+  agentRun: true,
 }
 /**
  * And what a board starts with, which is not what a list starts with.
@@ -282,6 +293,8 @@ function ViewAnswers({ on, group, sort, dir, who, labels, people, meId, allLabel
   /* The board's columns can be its members on a desk only. */
   const desk = useWide()
   const byMembers = on !== 'labels' && group === 'who'
+  /* Or its labels. The explicit Labels drawing owns its panel itself. */
+  const byLabels = on !== 'labels' && group === 'label'
   const bare = phone && arranging
   /*
    * Reset is only there when there is something to undo.
@@ -300,7 +313,7 @@ function ViewAnswers({ on, group, sort, dir, who, labels, people, meId, allLabel
   const untouched =
     who === 'all' &&
     !labels &&
-    (arranging || !byMembers) &&
+    (arranging || (!byMembers && !byLabels)) &&
     (Object.keys(base) as (keyof Shows)[]).every((k) => shows[k] === base[k]) &&
     (!arranging || (list === null && group === 'list' && sort === 'manual' && dir === 'asc'))
   return (
@@ -409,11 +422,12 @@ function ViewAnswers({ on, group, sort, dir, who, labels, people, meId, allLabel
             <Choice
               said={W.columns}
               testId="view-columns"
-              value={byMembers ? 'who' : 'list'}
+              value={byMembers ? 'who' : byLabels ? 'label' : 'list'}
               onPick={(v) => onPick({ group: v })}
               options={[
-                { id: 'list', label: W.columnsLists, testId: 'view-columns-list' },
-                { id: 'who', label: W.columnsMembers, testId: 'view-columns-members' },
+                { id: 'list', label: W.columnsLists },
+                { id: 'who', label: W.columnsMembers },
+                { id: 'label', label: W.columnsLabels },
               ]}
             />
           )}
@@ -496,7 +510,11 @@ function ViewAnswers({ on, group, sort, dir, who, labels, people, meId, allLabel
         {(
           [
             ...((bare ? [] : [['priority', FACTS.priority]]) as ['priority', string][]),
-            ...((bare ? [] : [['labels', FACTS.labels]]) as ['labels', string][]),
+            /* Not on the board of labels, for the same reason as the
+               Assignee switch on the board of members: the column is the
+               label it would hide, and a card there shows its other
+               labels whatever this says. */
+            ...((bare || (!arranging && desk && byLabels) ? [] : [['labels', FACTS.labels]]) as ['labels', string][]),
             ...((bare ? [] : [['id', W.number]]) as ['id', string][]),
             ...((bare ? [] : [['due', W.dueDate]]) as ['due', string][]),
             /* Not on the board of members: its columns are the assignees,
@@ -524,6 +542,12 @@ function ViewAnswers({ on, group, sort, dir, who, labels, people, meId, allLabel
             /* Board-only for the same reason: a row has no room for a
                picture. */
             ...(arranging ? [] : [['pictures', W.images] as const]),
+            /* On both: a card has room under its title for two lines of
+               it, and a row for one. */
+            ['excerpt', W.description] as const,
+            /* On both: a card and a row each have room for one line under
+               the title. */
+            ['agentRun', W.agentAtWork] as const,
           ] as const
         ).map(([key, said]) => (
           <Toggle key={key} testId={`shows-${key}`} on={shows[key]} onChange={(on) => onShows({ ...shows, [key]: on })} wide>
@@ -561,7 +585,7 @@ function ViewAnswers({ on, group, sort, dir, who, labels, people, meId, allLabel
                 ? { list: null, group: 'list', sort: 'manual', dir: 'asc', who: 'all', labels: '' }
                 : /* The members back to lists, and only that: a grouping the
                      board does not draw belongs to the list and stays. */
-                  { who: 'all', labels: '', ...(byMembers ? { group: 'list' } : {}) },
+                  { who: 'all', labels: '', ...(byMembers || byLabels ? { group: 'list' } : {}) },
             )
             /* The defaults of the surface being reset, not the list's: a
              board put back to the list's answer would lose its due date
@@ -639,7 +663,7 @@ export function View(
     who === 'all' &&
     !props.labels &&
     drawnPlain &&
-    (arranging || !desk || group !== 'who') &&
+    (arranging || !desk || (group !== 'who' && group !== 'label')) &&
     (!arranging || (list === null && group === 'list' && sort === 'manual' && dir === 'asc'))
 
   /*

@@ -3,6 +3,7 @@ import { CodeBlockLowlight } from '@tiptap/extension-code-block-lowlight'
 import { getExtensionField, type Editor } from '@tiptap/react'
 import type { Plugin } from '@tiptap/pm/state'
 import { languageOf } from './code.js'
+import { looksLikeMermaid } from './mermaidText.js'
 
 /**
  * The highlighter, in a chunk of its own.
@@ -70,13 +71,17 @@ function remember(key: string, make: () => Tree): Tree {
 /** The grammar a written language means: a fence's `shell` is Bash, not a terminal's transcript. */
 function grammarOf(written: string): string | null {
   const known = languageOf(written)
+  /* A diagram's words and a formula's are not coloured by a guess: they are drawn. */
+  if (known?.id === 'mermaid' || known?.id === 'math') return 'plaintext'
   if (known) return known.id
   return lowlight.registered(written) ? written : null
 }
 
 /** A block's words as lowlight's tree: in its language when it names one lowlight knows, guessed when not. */
 export function tree(code: string, written: unknown): Tree {
-  const grammar = typeof written === 'string' && written ? grammarOf(written) : null
+  /* Auto detect on words that read as Mermaid: a diagram, uncoloured, and
+     not guessed among grammars it is none of. */
+  const grammar = typeof written === 'string' && written ? grammarOf(written) : looksLikeMermaid(code) ? 'plaintext' : null
   return grammar
     ? remember(`${grammar}\u0000${code}`, () => lowlight.highlight(grammar, code))
     : remember(`\u0000${code}`, () => lowlight.highlightAuto(code, { subset: GUESSED }))

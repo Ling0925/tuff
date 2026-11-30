@@ -17,6 +17,10 @@ import { type Message, gutterClock, clock } from './lines.jsx'
 import { readThread } from './threadRead.js'
 import { MessageEditor, MessageMenu } from './messageMenu.jsx'
 import { isKey } from '../../data/keys.js'
+import { api } from '../../data/api.js'
+import { RemindMenu, ahead } from '../RemindMe.jsx'
+import { knownMessageSeen, readMessageSeen } from './messageSeen.jsx'
+import type { MessageSeen } from '@tracker/shared-schema'
 
 /** The words of a body, every one of them — mentions as their names. */
 export function wordsOf(body: unknown): string {
@@ -178,12 +182,64 @@ export function MessageRow({
       letGo()
     }
   }, [mayEdit])
+  /*
+   * Your own reminder on it.
+   * The menu's row says it at once and goes back if the
+   * server says no; nobody else's answer carries it.
+   */
+  const [reminder, setReminder] = useState<string | null>(m.reminder_at ?? null)
+  useEffect(() => setReminder(m.reminder_at ?? null), [m.reminder_at])
+  const [remindFrom, setRemindFrom] = useState<{ x: number; y: number; r: number } | null>(null)
+  /*
+   * Seen by, on your own message. Read
+   * ahead while the ⋯ is under the pointer or has the focus, and again as
+   * the menu opens or a phone's sheet stands up, so the row's words are
+   * there and then current.
+   */
+  const asksSeen = mine && Boolean(roomId)
+  const [seen, setSeen] = useState<MessageSeen | null>(() => (asksSeen ? knownMessageSeen(m.id) : null))
+  /** `ahead`: the pointer or the focus on the ⋯, not the menu opening — a fresh answer is kept. */
+  const askSeen = (ahead = false) => {
+    if (!asksSeen) return
+    void readMessageSeen(m.id, ahead)
+      .then(setSeen)
+      .catch(() => {})
+  }
+  const askSeenAhead = () => askSeen(true)
+  const openRemind = () => {
+    /* Where the ⋯ was, or the message itself from a phone's sheet. */
+    const el = row.current
+    const anchor = (el?.querySelector('[data-testid="message-menu"]') as HTMLElement | null) ?? el
+    const b = anchor?.getBoundingClientRect()
+    if (b) setRemindFrom({ x: b.left, y: b.bottom, r: b.right })
+  }
+  const remindAt = async (to: Date | null) => {
+    const had = reminder
+    setReminder(to ? to.toISOString() : null)
+    try {
+      if (to) {
+        const r = await api<{ reminder: { at: string } }>(`/messages/${m.id}/reminder`, {
+          method: 'PUT',
+          body: JSON.stringify({ at: to.toISOString() }),
+        })
+        setReminder(r.reminder.at)
+      } else {
+        await api(`/messages/${m.id}/reminder`, { method: 'DELETE' })
+      }
+    } catch {
+      setReminder(had)
+    }
+  }
   const doneEditing = () => {
     setEditing(false)
     const to = back.current
     back.current = undefined
     to?.()
   }
+  // biome-ignore lint/correctness/useExhaustiveDependencies: asked once as the sheet stands up
+  useEffect(() => {
+    if (acting) askSeen()
+  }, [acting])
   /* How far it is lifted to stand above its sheet, in pixels (negative). */
   const [lift, setLift] = useState(0)
   useEffect(() => {
@@ -330,6 +386,18 @@ export function MessageRow({
           },
         }
       : {}),
+    /* In a room, for whoever reads it: the server asks `message.remind`
+       and the message's own policies. */
+    ...(roomId
+      ? {
+          onRemind: () => {
+            openRemind()
+            close()
+          },
+          reminderAt: reminder && ahead({ at: reminder }) ? reminder : null,
+        }
+      : {}),
+    ...(asksSeen ? { seen } : {}),
     canEdit: mine && Boolean(onEdit),
     canDelete,
     ...(onPromote && !made
@@ -631,24 +699,29 @@ export function MessageRow({
             </span>
           )}
           {hasMenu ? (
-            <Popover
-              shape="bare"
-              width={240}
-              sheet={false}
-              align="right"
-              testId="message-menu"
-              said={W.moreActions}
-              label={
-                <span
-                  data-control
-                  className="flex size-7 items-center justify-center rounded-[var(--r-row)] transition-colors mouse:hover:bg-[var(--hover)] text-ink-2"
-                >
-                  <Icon name="ellipsis" size={16} />
-                </span>
-              }
-            >
-              {(close) => <MessageMenu {...actions(close)} />}
-            </Popover>
+            /* Seen by read ahead from here — the ⋯ under the pointer, or
+               reached with Tab. */
+            <span className="flex" onPointerEnter={askSeenAhead} onFocus={askSeenAhead}>
+              <Popover
+                shape="bare"
+                width={240}
+                sheet={false}
+                align="right"
+                testId="message-menu"
+                said={W.moreActions}
+                onOpenChange={(open) => open && askSeen()}
+                label={
+                  <span
+                    data-control
+                    className="flex size-7 items-center justify-center rounded-[var(--r-row)] transition-colors mouse:hover:bg-[var(--hover)] text-ink-2"
+                  >
+                    <Icon name="ellipsis" size={16} />
+                  </span>
+                }
+              >
+                {(close) => <MessageMenu {...actions(close)} />}
+              </Popover>
+            </span>
           ) : null}
         </div>
       )}
@@ -690,6 +763,18 @@ export function MessageRow({
         </span>
       )}
       {phone && <Note words={copied} />}
+      {/* Over the page rather than inside the row: a row lifted above its
+          sheet is transformed, and a fixed menu inside it would ride along. */}
+      {remindFrom &&
+        createPortal(
+          <RemindMenu
+            at={remindFrom}
+            value={reminder && ahead({ at: reminder }) ? reminder : null}
+            onTake={(to) => void remindAt(to)}
+            onClose={() => setRemindFrom(null)}
+          />,
+          document.body,
+        )}
     </div>
   )
 }

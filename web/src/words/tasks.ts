@@ -61,6 +61,9 @@ export const TASKS = say({
   columnsMembers: ['Members', 'Membres', '成员'],
   /* The ring before a card's title on the board of members, for whoever
      cannot see it: the list the task is in. */
+  columnsLabels: ['Labels', 'Étiquettes'],
+  /* The ring before a card's title on the board of members, for whoever
+     cannot see it: the list the task is in. */
   statusIs: [(list: string) => `Status: ${list}`, (list: string) => `Statut : ${list}`, (list: string) => `状态：${list}`],
 
   /* A column in the people view. */
@@ -112,6 +115,11 @@ export const TASKS = say({
   images: ['Images', 'Images', '图片'],
 
   /* Whose work, in the View panel. */
+  description: ['Description', 'Description'],
+  /* A line under the title while an agent's runner works on the task. */
+  agentAtWork: ['Agent at work', 'Agent au travail'],
+
+  /* Whose work, in the View panel. */
   assignedTo: ['Assigned to', 'Attribuées à', '指派给'],
   everyone: ['Everyone', 'Tout le monde', '所有人'],
   mine: ['Mine', 'Les miennes', '我的'],
@@ -129,4 +137,34 @@ export const TASKS = say({
     (handle: string, more: number) => `En attente de ${handle} +${more}`,
     (handle: string, more: number) => `等待 ${handle} +${more}`,
   ],
+  dropAList: ['Drop a list to make tasks', 'Déposez une liste pour créer des tâches'],
+  makeTasksAsk: [
+    (n: number) => (n === 1 ? 'Make 1 task?' : `Make ${n} tasks?`),
+    (n: number) => (one(n) ? `Créer ${n} tâche ?` : `Créer ${n} tâches ?`),
+  ],
+  makeTasks: [
+    (n: number) => (n === 1 ? 'Make 1 task' : `Make ${n} tasks`),
+    (n: number) => (one(n) ? `Créer ${n} tâche` : `Créer ${n} tâches`),
+  ],
+  listSays: [
+    (tasks: number, parts: number, list: string) =>
+      `${tasks === 1 ? '1 task' : `${tasks} tasks`}${parts ? ` and ${parts === 1 ? '1 subtask' : `${parts} subtasks`}` : ''}, in ${list}.`,
+    (tasks: number, parts: number, list: string) =>
+      `${one(tasks) ? `${tasks} tâche` : `${tasks} tâches`}${parts ? ` et ${one(parts) ? `${parts} sous-tâche` : `${parts} sous-tâches`}` : ''}, dans ${list}.`,
+  ],
+  tickedGo: [(list: string) => `Ticked items go in ${list}.`, (list: string) => `Les éléments cochés vont dans ${list}.`],
+  listTooLong: [
+    (n: number, most: number) => `This list has ${n} items. Up to ${most} can be made at once.`,
+    (n: number, most: number) => `Cette liste contient ${n} éléments. ${most} au maximum en une fois.`,
+  ],
+  listTooLarge: ['This file is too large to read as a list.', 'Ce fichier est trop volumineux pour être lu comme une liste.'],
+  listEmpty: ['There are no items in this file.', 'Ce fichier ne contient aucun élément.'],
+  fromAList: ['Tasks from a list', 'Tâches à partir d’une liste'],
+  makingTasks: [(made: number, n: number) => `Making ${made} of ${n}…`, (made: number, n: number) => `Création ${made} sur ${n}…`],
+  listStopped: [
+    (made: number, n: number) => `Stopped after ${made} of ${n}. The rest were not made.`,
+    (made: number, n: number) => `Arrêté après ${made} sur ${n}. Le reste n’a pas été créé.`,
+  ],
+  pasteAsOne: ['Paste as one task', 'Coller comme une seule tâche'],
+  cancel: ['Cancel', 'Annuler'],
 })

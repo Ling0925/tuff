@@ -1,4 +1,4 @@
-import { withActor } from './db.js'
+import { withActor, type Tx } from './db.js'
 
 /**
  * Somebody is looking — `docs/specs/presence.md`.
@@ -51,6 +51,20 @@ export async function agentHere(actorId: string, workspaceId: string): Promise<v
   } catch {
     last.delete(key)
   }
+}
+
+/**
+ * An agent's runner said goodbye, `POST
+ * /api/runner/bye`. Its `seen_at` is put back past the five minutes inside
+ * the bye's own transaction (`tx`), so it reads away at once rather than
+ * five minutes after its last call; and the minute this process keeps is
+ * forgotten, so the next call it makes — the runner started again — stamps
+ * it here straight away.
+ */
+export async function agentGone(tx: Tx, actorId: string): Promise<void> {
+  last.delete(`agent:${actorId}`)
+  await tx`update actor set seen_at = now() - interval '5 minutes'
+           where id = ${actorId} and seen_at > now() - interval '5 minutes'`
 }
 
 /**

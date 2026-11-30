@@ -73,6 +73,11 @@ step "Build"
 [ "$(pnpm typecheck 2>&1 | grep -cE 'error TS')" = 0 ] && ok "types" || bad "types"
 # The web's own few, about what it writes rather than how it looks.
 pnpm --filter @tracker/web test 2>&1 | grep -q "^ℹ fail 0" && ok "web: what a body is written as" || bad "web unit tests"
+# The runner on a person's machine (`runner/`), against a fake Tuff and stub
+# CLIs on localhost: no database, no model, about ten seconds. It is not in
+# the pnpm workspace — it has no dependencies and nothing to build — so it is
+# run with node directly.
+(cd runner && node --test test/*.test.js 2>&1) | grep -q "^ℹ fail 0" && ok "runner: what it starts, sends and stops" || bad "runner tests"
 pnpm generate >/dev/null 2>&1
 generated=(shared-schema/generated)
 [ -z "$(git status --porcelain -- "${generated[@]}")" ] \

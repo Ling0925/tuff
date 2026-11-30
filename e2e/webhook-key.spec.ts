@@ -88,24 +88,24 @@ test('an agent is connected as a Claude Code routine with its URL and token, whi
 test('the connect window keeps its height while the way it is reached is chosen', async ({ page }) => {
   await login(page)
   const asked = await openConnect(page)
-  await expect(asked.locator('[data-agent-reach-picker] [role="radio"]')).toHaveCount(3)
-  // Side by side, one height, each its own glyph.
+  await expect(asked.locator('[data-agent-reach-picker] [role="radio"]')).toHaveCount(4)
+  // Two by two since the runner, one height, each its own glyph.
   const boxes = await asked.locator('[data-agent-reach]').evaluateAll((els) =>
     els.map((el) => {
       const r = el.getBoundingClientRect()
       return { top: Math.round(r.top), height: Math.round(r.height), glyph: el.querySelector('svg')?.innerHTML ?? '' }
     }),
   )
-  expect(new Set(boxes.map((b) => b.top)).size).toBe(1)
+  expect(new Set(boxes.map((b) => b.top)).size).toBe(2)
   expect(new Set(boxes.map((b) => b.height)).size).toBe(1)
-  expect(new Set(boxes.map((b) => b.glyph)).size).toBe(3)
+  expect(new Set(boxes.map((b) => b.glyph)).size).toBe(4)
   // A name and one line each, none cut short.
   const cut = await asked
     .locator('[data-reach-name], [data-reach-line]')
     .evaluateAll((els) => els.filter((el) => el.scrollWidth > el.clientWidth).map((el) => el.textContent))
   expect(cut, `cut short: ${cut.join(', ')}`).toEqual([])
   const heights = await drawnWhole(page, '[data-dialog-panel]', async () => {
-    for (const r of ['webhook', 'routine', 'mcp', 'routine', 'webhook']) {
+    for (const r of ['webhook', 'routine', 'mcp', 'runner', 'routine', 'webhook']) {
       await asked.locator(`[data-agent-reach="${r}"]`).click()
       await page.waitForTimeout(120)
     }

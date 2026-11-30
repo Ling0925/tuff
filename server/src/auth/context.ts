@@ -231,10 +231,19 @@ async function feedbackProjectOf(actorId: string): Promise<string | null> {
  */
 export async function contextIn(ctx: AuthContext, workspaceId: string): Promise<AuthContext | null> {
   if (ctx.viaMcp || ctx.tokenProjectIds.length > 0) return null
+  /* Nor a session made on a workspace's own domain: it is that workspace's
+     and no other's, never the same person somewhere else — and a context
+     made fresh would drop its host, and `NEVER_ON_A_HOST` with it (the
+     eighth audit). Its own workspace it already is. */
+  if (ctx.host) return null
   return load(ctx.actorId, workspaceId, false, [])
 }
 
-export async function authenticate(header: string | undefined): Promise<AuthContext | null> {
+/**
+ * `here: false` for a call that must not count as its agent being here —
+ * the runner's goodbye, which says the opposite (`POST /api/runner/bye`).
+ */
+export async function authenticate(header: string | undefined, { here = true }: { here?: boolean } = {}): Promise<AuthContext | null> {
   const token = header?.startsWith('Bearer ') ? header.slice(7) : null
   if (!token) return null
 
@@ -250,7 +259,7 @@ export async function authenticate(header: string | undefined): Promise<AuthCont
     /* An agent calling with its token is an agent at work: its dot is green
        while it is — `presence.ts`, `agentHere`. Not awaited: a dot is never
        a reason for a request to wait. */
-    if (ctx?.agent) void agentHere(row.actor_id, row.workspace_id)
+    if (ctx?.agent && here) void agentHere(row.actor_id, row.workspace_id)
     return ctx ? { ...ctx, tokenId: row.token_id } : null
   }
 
@@ -443,4 +452,17 @@ export function allowIn(
 /** Everything this actor may do, for a client that wants to hide buttons. */
 export function allowedActions(ctx: AuthContext, about: Partial<PermissionInput> = {}): z.infer<typeof Action>[] {
   return Action.options.filter((a) => allow(ctx, a, about))
+}
+
+/**
+ * On a session made on a workspace's own domain, what the same person may
+ * do at usetuff.com and this session may not — `NEVER_ON_A_HOST` and
+ * nothing else, since `can()` is asked twice with every other input the
+ * same. Empty off a host. For the app to point to usetuff.com where it
+ * would otherwise hide a door; every endpoint still decides.
+ */
+export function offHostActions(ctx: AuthContext, about: Partial<PermissionInput> = {}): z.infer<typeof Action>[] {
+  if (!ctx.host) return []
+  const { host: _onIt, ...off } = ctx
+  return Action.options.filter((a) => !allow(ctx, a, about) && allow(off, a, about))
 }

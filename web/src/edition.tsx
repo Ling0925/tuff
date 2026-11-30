@@ -10,8 +10,6 @@ import type { WebEdition } from './editionShape.js'
  * owner of this server.
  */
 export const edition: WebEdition = {
-  page: () => null,
-  boot: () => {},
   beforeApp: async () => false,
   returnTo: () => null,
   newWorkspaceCeiling: null,
@@ -30,6 +28,8 @@ export const edition: WebEdition = {
   admin: null,
   settingsReads: () => [],
   vendor: null,
+  /* The Mac app speaks to usetuff.com alone. */
+  desktop: null,
   help: false,
   legal: false,
 }

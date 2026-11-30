@@ -1,0 +1,365 @@
+/**
+ * The runner: say hello every 30 seconds (every 5 while a run is going),
+ * take work with a long poll, and start a run for each piece, up to `max`
+ * at once. It does nothing the server asks but start the configured CLI,
+ * in the configured folder, on a run.
+ */
+import { hostname } from 'node:os'
+import { AuthError, client } from './api.js'
+import { capabilities } from './capabilities.js'
+import { forHello, NAMES, pathFor, probe, shellCache } from './cli.js'
+import { isUuid } from './fields.js'
+import { modelLists } from './models.js'
+import { chooseCli, startRun, sweepStale } from './run.js'
+import { TOO_OLD } from './stream.js'
+
+export const TIMINGS = {
+  helloIdle: 30000,
+  helloBusy: 5000,
+  flush: 1000,
+  killAfter: 5000,
+  backoffBase: 1000,
+  backoffMax: 60000,
+  claimTimeout: 40000,
+  /* A server that answers "nothing" at once rather than holding the poll
+     is not asked again more than once a second. */
+  claimGap: 1000,
+  probeEvery: 10 * 60 * 1000,
+  /* What the CLIs have on the machine — skills and MCP servers, by name —
+     is read again at most this often, and never while a hello waits. */
+  capabilitiesEvery: 5 * 60 * 1000,
+  /* The models each CLI offers — Antigravity's asked of the network — are
+     read again at most this often, in the background too. The first hello
+     waits for the first read at most `modelsWait`, and goes without
+     whatever has not landed by then; the next hello carries it. */
+  modelsEvery: 10 * 60 * 1000,
+  modelsWait: 2000,
+  /* The goodbye on the way out is best effort: never more than this
+     between the last run settling and the exit. */
+  byeTimeout: 3000,
+}
+
+export const PRODUCT = { claude: 'Claude Code', codex: 'Codex', agy: 'Antigravity' }
+const UPDATE = { claude: 'claude update', codex: 'npm install -g @openai/codex@latest', agy: 'agy update' }
+
+export const machineName = () => hostname().split('.')[0] || 'this machine'
+
+/**
+ * Build a runner on checked settings. `start()` resolves with the exit code
+ * when it ends — 0 after `shutdown()`, 78 when Tuff refuses the token.
+ */
+export function createRunner(settings, deps = {}) {
+  const {
+    version = '0.0.0',
+    log = (line) => console.log(line),
+    env = process.env,
+    fetch = globalThis.fetch,
+    timings: t = {},
+    shell = shellCache(),
+    versionOf,
+    tmpRoot,
+    home,
+  } = deps
+  const timings = { ...TIMINGS, ...t }
+  const call = client({ server: settings.server, token: settings.token, version, fetch })
+  const machine = deps.machine ?? machineName()
+  const runs = new Map()
+  const claims = new Set()
+  const timers = new Set()
+  let found = {}
+  let closing = false
+  let exitCode = 0
+  let finish
+  const ended = new Promise((r) => {
+    finish = r
+  })
+  let wake = () => {}
+
+  const later = (ms, fn) => {
+    const h = setTimeout(() => {
+      timers.delete(h)
+      fn()
+    }, ms)
+    timers.add(h)
+    return h
+  }
+  const sleep = (ms) => new Promise((r) => later(ms, r))
+
+  const taken = () => found[settings.cli]
+  const ready = (c) => Boolean(c && !c.missing && !c.outdated)
+  /* Work is taken once any CLI here can start: which one a run uses is the
+     agent's setting, sent with the claim, and the settings file's `cli`
+     only when the server sends none. */
+  const usable = () => NAMES.some((n) => ready(found[n]))
+  const lists = capabilities({ dir: settings.dir, server: settings.server, env, home, everyMs: timings.capabilitiesEvery })
+  const models = modelLists({ env, home, agy: settings.experimental_agy === true, everyMs: timings.modelsEvery })
+
+  function describe(c, name) {
+    if (!c) {
+      log(`${PRODUCT[name]} is not on this machine. Install it, or set ${name}_path in ${settings.file}.`)
+      return
+    }
+    if (c.missing) {
+      log(`${PRODUCT[name]} is not at ${c.path}, the path in the settings.`)
+      return
+    }
+    log(`${PRODUCT[name]} ${c.version ?? '(version unknown)'} at ${c.path}`)
+    for (const o of c.copies?.filter((x) => x.path !== c.path) ?? []) {
+      log(`  also found ${o.path} (${o.version ?? 'version unknown'}${o.outdated ? ', too old' : ''}) — not used`)
+    }
+    if (c.outdated) log(`  It is older than the oldest that works. Update it: ${UPDATE[name]}`)
+  }
+
+  async function reprobe(say = false) {
+    const before = taken()
+    found = await probe({ env, settings, shell, version: versionOf })
+    const now = taken()
+    if (say || before?.path !== now?.path || before?.version !== now?.version || before?.outdated !== now?.outdated) {
+      describe(now, settings.cli)
+    }
+    /* The other CLI too, once, when it is here: an agent's setting may
+       choose it for a run. */
+    if (say) for (const n of NAMES) if (n !== settings.cli && found[n]) describe(found[n], n)
+    if (usable()) {
+      const w = wake
+      wake = () => {}
+      w()
+    }
+  }
+
+  function fatal(e) {
+    if (closing) return
+    log(e.message)
+    exitCode = 78
+    shutdown()
+  }
+
+  let helloFailing = false
+  let onAir = false
+  /* The hellos on their way, so the goodbye is sent after them: a hello
+     landing after it would put the agent back on air. */
+  const helloing = new Set()
+  async function hello() {
+    if (closing) return
+    if (!usable()) await reprobe().catch(() => {})
+    if (closing) return
+    const has = lists.get(NAMES.filter((n) => found[n] && !found[n].missing))
+    if (!models.read) await models.settled(timings.modelsWait)
+    if (closing) return
+    const offers = models.get(found)
+    const asking = call('/api/runner/hello', { machine, version, clis: forHello(found, offers), running: [...runs.keys()], ...(has ?? {}) })
+    helloing.add(asking)
+    asking.catch(() => {}).finally(() => helloing.delete(asking))
+    try {
+      const res = await asking
+      if (res.status >= 400) throw new Error(`Tuff answered ${res.status}`)
+      if (helloFailing) log('Back on air.')
+      helloFailing = false
+      if (!onAir) {
+        onAir = true
+        log(usable() ? 'On air. Waiting for work.' : 'On air, but not taking work until Claude Code, Codex or Antigravity is ready.')
+      }
+      for (const id of Array.isArray(res.body?.stop) ? res.body.stop : []) {
+        const r = runs.get(id)
+        if (r) {
+          log('Asked to stop a run')
+          r.stop('stopped')
+        }
+      }
+    } catch (e) {
+      if (e instanceof AuthError) return fatal(e)
+      if (!helloFailing) log(`Cannot reach ${settings.server} (${e.message ?? e}). Trying again.`)
+      helloFailing = true
+    }
+  }
+
+  function helloLoop() {
+    if (closing) return
+    later(runs.size ? timings.helloBusy : timings.helloIdle, async () => {
+      await hello()
+      helloLoop()
+    })
+  }
+
+  function probeLoop() {
+    if (closing) return
+    later(timings.probeEvery, async () => {
+      await reprobe().catch(() => {})
+      probeLoop()
+    })
+  }
+
+  const backoff = (n) => {
+    const d = Math.min(timings.backoffMax, timings.backoffBase * 2 ** n)
+    return Math.round(d / 2 + (Math.random() * d) / 2)
+  }
+
+  let crowded = false
+  async function claimLoop() {
+    let failures = 0
+    while (!closing) {
+      if (!usable()) {
+        await new Promise((r) => {
+          const prev = wake
+          wake = () => {
+            prev()
+            r()
+          }
+          later(timings.helloIdle, r)
+        })
+        continue
+      }
+      const asked = Date.now()
+      const c = new AbortController()
+      claims.add(c)
+      let res
+      try {
+        const cli = taken()
+        res = await call(
+          '/api/runner/claim',
+          { machine, cli: settings.cli, cli_version: cli?.version ?? null },
+          { signal: c.signal, timeoutMs: timings.claimTimeout },
+        )
+      } catch (e) {
+        claims.delete(c)
+        if (closing) return
+        if (e instanceof AuthError) return fatal(e)
+        const wait = backoff(failures++)
+        log(`Cannot reach ${settings.server} (${e.message ?? e}). Trying again in ${Math.ceil(wait / 1000)} s.`)
+        await sleep(wait)
+        continue
+      }
+      claims.delete(c)
+      if (closing) return
+      // Tuff holds at most eight claims open for one agent: a ninth is
+      // told to wait. That is another runner on the same token, not a
+      // fault — said once, and waited out at Tuff's pace.
+      if (res.status === 429) {
+        if (!crowded) log("Another runner is already taking this agent's work. Run one runner per agent.")
+        crowded = true
+        const wait = Math.max((res.retryAfter ?? 5) * 1000, backoff(0))
+        await sleep(wait)
+        continue
+      }
+      crowded = false
+      if (res.status !== 200 && res.status !== 204) {
+        const wait = backoff(failures++)
+        log(`Tuff answered ${res.status}. Trying again in ${Math.ceil(wait / 1000)} s.`)
+        await sleep(wait)
+        continue
+      }
+      failures = 0
+      const run = res.status === 200 ? res.body?.run : null
+      if (!run) {
+        const quick = timings.claimGap - (Date.now() - asked)
+        if (quick > 0) await sleep(quick)
+        continue
+      }
+      if (!isUuid(run.id)) {
+        log('Tuff sent a run without a proper id; it was left alone.')
+        continue
+      }
+      if (runs.has(run.id)) continue
+      const pick = chooseCli(run, settings, found)
+      /* The CLI's own folder and the login shell's PATH on the PATH it runs with (`pathFor`). */
+      const shellPath = pick.cli && typeof shell === 'function' ? ((await Promise.resolve(shell(env)).catch(() => null))?.path ?? '') : ''
+      const runEnv = pick.cli ? { ...env, PATH: pathFor(pick.cli.path ?? pick.cli, env, shellPath) } : env
+      const r = startRun({
+        run,
+        settings,
+        cli: pick.cli,
+        cliName: pick.name,
+        agent: pick.agent,
+        missing: pick.cli ? null : { why: pick.why, said: pick.said },
+        call,
+        log,
+        timings,
+        env: runEnv,
+        onAuth: fatal,
+      })
+      runs.set(run.id, r)
+      /* Say hello now, so the stop list is read every five seconds from
+         the first. */
+      hello()
+      const body = await r.done
+      runs.delete(run.id)
+      if (body?.error_code === TOO_OLD) {
+        /* Claude Code said it is too old. Its version is asked again and
+           held to CLAUDE_MIN, rather than the copy being marked too old
+           for good: a flag nothing but a probe clears is a runner that one
+           odd answer stops until somebody restarts it. */
+        log(`${PRODUCT[pick.name] ?? pick.name} said it is too old for the current models. Checking its version again.`)
+        await reprobe(true).catch(() => {})
+        hello()
+      }
+    }
+  }
+
+  /** A second Ctrl-C: every run's processes killed now, synchronously, before the runner exits. */
+  function kill() {
+    for (const r of runs.values()) r.kill()
+  }
+
+  /*
+   * Tuff told the runner is gone, so the agent's page reads Not connected
+   * and its dot goes grey now rather than in ninety seconds and five
+   * minutes. Once, after the hellos on their way, and never holding the
+   * exit longer than `byeTimeout`; nothing it answers matters. Not for a
+   * token Tuff refused — it would be refused again.
+   */
+  async function bye() {
+    if (exitCode !== 0) return
+    let timer
+    const limit = new Promise((r) => {
+      timer = setTimeout(r, timings.byeTimeout)
+    })
+    const said = (async () => {
+      await Promise.allSettled([...helloing])
+      await call('/api/runner/bye', {}, { timeoutMs: timings.byeTimeout }).catch(() => {})
+    })()
+    await Promise.race([said, limit])
+    clearTimeout(timer)
+  }
+
+  function shutdown() {
+    if (closing) return ended
+    closing = true
+    for (const c of claims) c.abort(new Error('shutting down'))
+    for (const r of runs.values()) r.stop('stopped')
+    Promise.allSettled([...runs.values()].map((r) => r.done)).then(async () => {
+      for (const h of timers) clearTimeout(h)
+      timers.clear()
+      await bye()
+      finish(exitCode)
+    })
+    return ended
+  }
+
+  async function start() {
+    log(`Tuff runner ${version} · ${machine} · ${settings.server}`)
+    log(
+      `Working in ${settings.dir} · ${settings.preset}${settings.send_output ? ' · sending tool output' : ''}${settings.max > 1 ? ` · up to ${settings.max} at once` : ''}`,
+    )
+    sweepStale(tmpRoot ? { root: tmpRoot } : {})
+    lists.refresh()
+    await reprobe(true)
+    models.refresh(found)
+    await hello()
+    if (!closing) {
+      helloLoop()
+      probeLoop()
+      for (let i = 0; i < settings.max; i++) claimLoop()
+    }
+    return ended
+  }
+
+  return {
+    start,
+    shutdown,
+    kill,
+    runs,
+    get found() {
+      return found
+    },
+  }
+}

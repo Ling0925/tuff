@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { fromMarkdown } from '../src/mcp/markdown.js'
+import { markdown } from '../src/prompt.js'
 
 /**
  * Markdown from an agent or from a GitHub issue, as the editor's document.
@@ -152,4 +153,47 @@ test('a fold that never closes, or folds a thousand deep, is read', () => {
   assert.equal(doc.content?.[0]?.type, 'details')
   const unclosed = fromMarkdown('<details><summary>Open</summary>\nwords')
   assert.equal(unclosed.content?.[0]?.content?.[1]?.content?.[0]?.content?.[0]?.text, 'words')
+})
+
+/* A formula: `$…$` in a line is its words as
+   written, an underscore or a star in it no mark; `$$` on lines of their
+   own and a ```math fence are a block in math; and both come back out as
+   they went in. */
+const words = (md: string) => (fromMarkdown(md).content?.[0]?.content ?? []).map((n) => [n.text, (n.marks ?? []).map((m) => m.type).join()])
+
+test('a formula in a line keeps its underscores and stars as words', () => {
+  assert.deepEqual(words('Sum $a_{1} + b_{2}$ and $x*y*z$ is _it_'), [
+    ['Sum $a_{1} + b_{2}$ and $x*y*z$ is ', ''],
+    ['it', 'italic'],
+  ])
+  assert.deepEqual(words('**bold $a_{1} b_{2}$**'), [['bold $a_{1} b_{2}$', 'bold']])
+  /* Money is still money, and its marks still marks. */
+  assert.deepEqual(words('From $5 to _$10_'), [
+    ['From $5 to ', ''],
+    ['$10', 'italic'],
+  ])
+})
+
+test('a $$ block and a ```math fence are one block in math, and go out as ```math', () => {
+  const blocks = (md: string) =>
+    (fromMarkdown(md).content ?? []).map((b) => [b.type, b.attrs?.language ?? null, b.content?.[0]?.text ?? ''])
+  assert.deepEqual(blocks('Before\n\n$$\n\\int_0^1 x\\,dx\n= \\frac12\n$$\n\nAfter'), [
+    ['paragraph', null, 'Before'],
+    ['codeBlock', 'math', '\\int_0^1 x\\,dx\n= \\frac12'],
+    ['paragraph', null, 'After'],
+  ])
+  assert.deepEqual(blocks('$$ e^{i\\pi} + 1 = 0 $$'), [['codeBlock', 'math', 'e^{i\\pi} + 1 = 0']])
+  assert.deepEqual(blocks('```math\na^2+b^2=c^2\n```'), [['codeBlock', 'math', 'a^2+b^2=c^2']])
+  /* Prose that opens with two dollars stays prose. */
+  assert.deepEqual(blocks('$$ is what it cost'), [['paragraph', null, '$$ is what it cost']])
+
+  const md = 'Where $a_{1}$ is *small*:\n\n```math\n\\sum_{i=1}^n i\n```'
+  assert.equal(
+    markdown(fromMarkdown(md), () => null, []),
+    md,
+  )
+  assert.equal(
+    markdown(fromMarkdown('$$\nx_1\n$$'), () => null, []),
+    '```math\nx_1\n```',
+  )
 })

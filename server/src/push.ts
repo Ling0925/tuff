@@ -20,6 +20,7 @@ import { apnsConfigured, countToPhone, phones, sendToPhone, type Post } from './
 import { fcmConfigured, sendToAndroid, type Send } from './fcm.js'
 import { languageFor, say, type Language } from './words.js'
 import { freshPushKey, keptSubject, vapidPair, type VapidPair } from './pushKey.js'
+import { publish } from './realtime.js'
 
 /**
  * How a push service reaches whoever runs this: `VAPID_SUBJECT`, else the
@@ -44,11 +45,35 @@ export const vapidPublicKey = (): string | null => (webPushConfigured() ? (vapid
 export const pushConfigured = (): boolean => webPushConfigured() || apnsConfigured() || fcmConfigured()
 
 /** A device's kind, as `push_subscription.kind` says it. */
-export type DeviceKind = 'web' | 'apns' | 'fcm'
+export type DeviceKind = 'web' | 'apns' | 'fcm' | 'desktop'
 
-/** Whether this deployment has the keys to reach a device of [kind]. */
+/** Whether this deployment has the keys to reach a device of [kind]. The Mac app needs none: it is told on its own socket. */
 export const reachable = (kind: DeviceKind): boolean =>
-  kind === 'apns' ? apnsConfigured() : kind === 'fcm' ? fcmConfigured() : webPushConfigured()
+  kind === 'desktop' ? true : kind === 'apns' ? apnsConfigured() : kind === 'fcm' ? fcmConfigured() : webPushConfigured()
+
+/**
+ * What the Mac app is told instead of a push.
+ * Web Push does not reach Electron, so the push the
+ * worker decided on — after quiet hours, the ten seconds a direct message
+ * waits, what was read meanwhile, and whether its reader can still see
+ * it — is said as `push` on the person's own socket, and the app draws it
+ * through the system. The same words a push carries, the title and the
+ * address and never what anybody wrote; to sessions only, since a word
+ * with no room in it is one no token hears (`listening.ts`). Said once per
+ * notification however many of the person's Macs are registered: every
+ * one of their sockets hears it.
+ */
+export async function sayToDesktop(d: Pick<Due, 'workspace_id' | 'actor_id'>, told: Told): Promise<void> {
+  await publish(`actor:${d.actor_id}`, 'push', {
+    workspace_id: d.workspace_id,
+    title: told.title,
+    body: told.body ?? '',
+    url: told.url,
+    tag: told.tag ?? null,
+    reason: told.reason ?? null,
+    unread: told.unread ?? null,
+  })
+}
 
 /* -------------------------------------------------------------- the crypto */
 
@@ -210,6 +235,7 @@ export type Due = {
     | 'reminder'
     | 'unblocked'
     | 'asked'
+    | 'unsent'
   object_type: 'post' | 'task' | 'file' | 'message' | 'conversation' | 'actor' | 'project'
   object_id: string
   /** What happened, in the product's words — `docs/specs/notifications.md`. */
@@ -232,6 +258,7 @@ const WHY_SAID = {
   reminder: ['Reminder', 'Rappel'],
   unblocked: ['Ready to start', 'Prête à commencer'],
   asked: ['Asked you a question', 'Vous pose une question'],
+  unsent: ['Message not sent', 'Message non envoyé'],
   /* What stands in for a title there is none of. */
   aMessage: ['A message', 'Un message'],
   something: ['Something', 'Sans titre'],
@@ -254,7 +281,15 @@ const why = (language: Language) => say<Record<keyof typeof WHY_SAID, string>>(W
  */
 async function stillSees(d: Due): Promise<boolean> {
   return withActor(d.actor_id, d.workspace_id, async (tx) => {
-    if (d.object_type === 'message' || d.object_type === 'conversation') {
+    /* A message — a reminder on one, the remind me spec — is its own
+       row, in a room they may still open; its id is not the room's. */
+    if (d.object_type === 'message') {
+      const [r] = await tx<{ ok: boolean }[]>`
+        select can_see_conversation(m.conversation_id) as ok from message m
+        where m.id = ${d.object_id} and m.deleted_at is null`
+      return r?.ok === true
+    }
+    if (d.object_type === 'conversation') {
       const [r] = await tx<{ ok: boolean }[]>`select can_see_conversation(${d.object_id}) as ok`
       return r?.ok === true
     }
@@ -274,6 +309,18 @@ export async function about(d: Due, language?: Language): Promise<Told | null> {
   /* Somebody who followed your invitation: their name, and their page —
      read as the person told, so somebody gone from the workspace since
      is told nothing. */
+  /* A message you scheduled that could not go.
+     About you, so it opens the Chat page, where it waits with its words;
+     it says no room and nothing written. */
+  if (d.object_type === 'actor' && d.reason === 'unsent') {
+    const [row] = await withActor(
+      d.actor_id,
+      d.workspace_id,
+      (tx) => tx<{ slug: string }[]>`select slug::text from workspace where id = ${d.workspace_id}`,
+    ).catch(() => [])
+    if (!row) return null
+    return { title: WHY.unsent, body: d.what ?? WHY.unsent, reason: d.reason, url: `/${row.slug}/chat`, tag: `unsent:${d.workspace_id}` }
+  }
   if (d.object_type === 'actor') {
     const [row] = await withActor(
       d.actor_id,
@@ -353,14 +400,26 @@ export async function about(d: Due, language?: Language): Promise<Told | null> {
         tag: row.conversation,
       }
     }
+    /* A note about one message opens the room at it — in its thread, for
+       a reply: `/chat/:room/:thread/:message`. Read as its reader. */
+    let at = ''
+    if (d.object_type === 'message') {
+      const [m] = await withActor(
+        d.actor_id,
+        d.workspace_id,
+        (tx) => tx<{ parent_id: string | null }[]>`select parent_id from message where id = ${d.object_id} and deleted_at is null`,
+      ).catch(() => [])
+      if (!m) return null
+      at = m.parent_id ? `/${m.parent_id}/${d.object_id}` : `/${d.object_id}`
+    }
     return {
       /* `push_about` answers a room with no name in English, as the
          stand-in it is; it is said here in the reader's. */
       title: row.title && row.title !== 'A message' ? `#${row.title}` : WHY.aMessage,
       body: d.what ?? WHY[d.reason],
       reason: d.reason,
-      url: `/${row.workspace_slug}/chat/${row.conversation}`,
-      tag: row.conversation,
+      url: `/${row.workspace_slug}/chat/${row.conversation}${at}`,
+      tag: d.object_type === 'message' ? d.object_id : row.conversation,
     }
   }
 
@@ -416,12 +475,26 @@ async function drain(limit: number, fetchImpl: typeof timed, toPhone: Post, toAn
           tx<{ id: string; kind: DeviceKind; endpoint: string; p256dh: string | null; auth: string | null }[]>`
           select * from push_targets(${d.workspace_id}, ${d.actor_id})`,
       )
+      let desktop: Promise<void> | null = null
       for (const to of targets) {
         /* An iPhone by Apple's service, an Android phone by Google's, a
            browser by its own; each only when this deployment has the keys
            for it. */
         const phone = to.kind === 'apns'
         if (!reachable(to.kind)) continue
+        /* The Mac app, on the person's socket: once, whatever the number of Macs. */
+        if (to.kind === 'desktop') {
+          desktop ??= sayToDesktop(d, told)
+          const said = await desktop.then(
+            () => true,
+            () => false,
+          )
+          if (said) {
+            await asWorker((tx) => tx`select push_used(${to.id})`)
+            sent += 1
+          }
+          continue
+        }
         /* Only a push service is posted to — rows saved before that was
            asked are passed over rather than followed. `outbound.ts`. */
         if (to.kind === 'web' && !pushService(to.endpoint)) continue

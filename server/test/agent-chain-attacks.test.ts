@@ -120,15 +120,16 @@ test('a room hook posting between hand-offs does not start the chain again', asy
 })
 
 test('past sixty agent-to-agent hand-offs an hour, none is sent, and the connector is told once', async () => {
-  const { boss, p, bId, aT } = await pair('Backstop')
-  // Sixty hand-offs already this hour, between agents of this workspace.
+  const { boss, p, aId, bId, aT } = await pair('Backstop')
+  // Sixty hand-offs already this hour, between agents of this workspace —
+  // from A, which B takes work from.
   await owner.begin(async (tx) => {
     /* The count as an agent's hand-off would set it — the trigger writes it. */
     await tx`select set_config('app.agent_chain', '1', true)`
     for (let i = 0; i < 60; i++) {
       await tx`
-        insert into notification (id, workspace_id, actor_id, reason, object_type, object_id)
-        values (${uuidv7()}, ${boss.workspaceId}, ${bId}, 'mentioned', 'project', ${p})`
+        insert into notification (id, workspace_id, actor_id, reason, object_type, object_id, by_id)
+        values (${uuidv7()}, ${boss.workspaceId}, ${bId}, 'mentioned', 'project', ${p}, ${aId})`
     }
   })
   const t1 = await send('POST', `/api/projects/${p}/tasks`, aT, { title: 'One more', assignee_ids: [bId] })
@@ -235,8 +236,8 @@ test('a person’s own token handing work to agents is counted by the backstop; 
     await tx`select set_config('app.agent_chain', '1', true)`
     for (let i = 0; i < 60; i++) {
       await tx`
-        insert into notification (id, workspace_id, actor_id, reason, object_type, object_id)
-        values (${uuidv7()}, ${boss.workspaceId}, ${bId}, 'replied', 'project', ${p})`
+        insert into notification (id, workspace_id, actor_id, reason, object_type, object_id, by_id)
+        values (${uuidv7()}, ${boss.workspaceId}, ${bId}, 'replied', 'project', ${p}, ${boss.ctx.actorId})`
     }
   })
   const first = await send('POST', `/api/projects/${p}/tasks`, personal, { title: 'From a script', assignee_ids: [bId] })
@@ -250,8 +251,8 @@ test('a person’s own token handing work to agents is counted by the backstop; 
     await tx`select set_config('app.agent_chain', '0t', true)`
     for (let i = 0; i < 59; i++) {
       await tx`
-        insert into notification (id, workspace_id, actor_id, reason, object_type, object_id)
-        values (${uuidv7()}, ${boss.workspaceId}, ${bId}, 'assigned', 'project', ${p})`
+        insert into notification (id, workspace_id, actor_id, reason, object_type, object_id, by_id)
+        values (${uuidv7()}, ${boss.workspaceId}, ${bId}, 'assigned', 'project', ${p}, ${boss.ctx.actorId})`
     }
   })
   await send('POST', `/api/projects/${p}/tasks`, personal, { title: 'One too many', assignee_ids: [bId] })

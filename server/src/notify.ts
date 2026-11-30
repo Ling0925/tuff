@@ -2,6 +2,7 @@ import { v7 as uuidv7 } from 'uuid'
 import { publish, publishTo } from './realtime.js'
 import { withActor, type Tx } from './db.js'
 import type { AuthContext } from './auth/context.js'
+import { notTaking } from './intake.js'
 import { asLanguage, languageOf, say, type Language } from './words.js'
 
 /**
@@ -29,6 +30,8 @@ export type Reason =
   | 'unblocked'
   /* A question with choices, addressed to you. */
   | 'asked'
+  /* A message you scheduled could not be sent. */
+  | 'unsent'
 
 /* A reason addressed to the person outranks one about something they watch,
    when one thing earns somebody two. */
@@ -43,6 +46,7 @@ const RANK: Record<Reason, number> = {
   due: 3,
   reminder: 3,
   unblocked: 3,
+  unsent: 3,
   messaged: 2,
   joined: 2,
   subscribed: 1,
@@ -128,6 +132,9 @@ export const LINES = (language: Language) =>
         (day: string) => `自 ${day} 起已逾期`,
       ],
       reminder: ['Reminder', 'Rappel', '提醒'],
+      /* No room and no words — the room
+         may be one the person can no longer read the name of. */
+      unsent: ['A scheduled message wasn’t sent', 'Un message programmé n’a pas été envoyé', '定时消息未能发送'],
       /* The handles, never a title, so a lock
          screen says no more than the inbox's subject does. */
       unblocked: [
@@ -199,6 +206,7 @@ export type Kind =
   | 'answered'
   | 'handoff'
   | 'handoff_cap'
+  | 'unsent'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
@@ -349,6 +357,9 @@ export async function notify(
     /** Others it is addressed to, for a reason of their own: an announcement's
         project, a thread's people. */
     also?: { ids: string[]; reason: Reason }
+    /** The answer to a question an agent asked: choices it wrote, pressed
+        by somebody it asked, which reach it whoever pressed. */
+    answers?: boolean
   },
 ): Promise<void> {
   const targets = new Map<string, Reason>()
@@ -415,6 +426,26 @@ export async function notify(
   }
 
   targets.delete(ctx.actorId)
+
+  /*
+   * An agent hears what is handed to it only from whom it takes work.
+   * One that takes work from its connector
+   * alone is not told of an assignment, a mention, a reply or a direct
+   * message from anybody else: no note, so neither its webhook nor
+   * `my_mentions`. The mention stays in what was written. The database
+   * drops the same note again (migration 341).
+   */
+  if (!about.answers) {
+    const handing = [...targets].filter(([, r]) => r === 'assigned' || r === 'mentioned' || r === 'replied' || r === 'messaged')
+    if (handing.length) {
+      for (const n of await notTaking(
+        tx,
+        ctx,
+        handing.map(([id]) => id),
+      ))
+        targets.delete(n.agent_id)
+    }
+  }
 
   /*
    * A document is told only to who may read it now.
@@ -496,11 +527,14 @@ export async function notify(
   /*
    * How loud the room is for each of them.
    * Nothing is nothing, named or not; mentions only lets a name through, and
-   * a reply in a thread they are in, which is addressed to them.
+   * a reply in a thread they are in, which is addressed to them. A level
+   * set for a while is that level until its moment and all new messages
+   * after (`room_notify`, "For a while"): asked now, at the send, so a mute
+   * that ended an hour ago holds nothing back.
    */
   if (about.objectType === 'conversation') {
     const levels = await tx<{ actor_id: string; notify: string }[]>`
-      select actor_id, notify from conversation_member
+      select actor_id, room_notify(notify, muted_until) as notify from conversation_member
       where conversation_id = ${about.objectId} and deleted_at is null
         and actor_id = any(${[...targets.keys()]}::uuid[])`
     for (const l of levels) {
@@ -716,20 +750,43 @@ export async function remind(
  * Not held by quiet hours: this is the one note whose moment the person
  * chose. Never merged either — it is addressed to them, like `due`.
  */
-export async function remindChosen(workspaceId: string, actorId: string, taskId: string): Promise<boolean> {
+export async function remindChosen(
+  workspaceId: string,
+  actorId: string,
+  objectId: string,
+  kind: 'task' | 'message' | 'post' = 'task',
+): Promise<boolean> {
   return withActor(actorId, workspaceId, async (tx) => {
-    const [open] = await tx<{ id: string }[]>`
-      select t.id from task t join project p on p.id = t.project_id and p.deleted_at is null
-      where t.id = ${taskId} and t.deleted_at is null and t.completed_at is null`
+    /*
+     * Still there, and still theirs to read — each asked of the thing's own
+     * policies, as the person: a message in a room they are still in, its
+     * room not gone; an announcement still published, its project not
+     * gone; a task open. Anything else is told of nothing, and nothing
+     * about it is said.
+     */
+    const [open] =
+      kind === 'message'
+        ? await tx<{ id: string }[]>`
+          select m.id from message m join conversation c on c.id = m.conversation_id and c.deleted_at is null
+          left join project p on p.id = c.project_id
+          where m.id = ${objectId} and m.deleted_at is null and (c.project_id is null or p.deleted_at is null)
+            and m.conversation_id in (select visible_conversations())`
+        : kind === 'post'
+          ? await tx<{ id: string }[]>`
+          select x.id from post x join project p on p.id = x.project_id and p.deleted_at is null
+          where x.id = ${objectId} and x.deleted_at is null and x.audience = 'project'`
+          : await tx<{ id: string }[]>`
+          select t.id from task t join project p on p.id = t.project_id and p.deleted_at is null
+          where t.id = ${objectId} and t.deleted_at is null and t.completed_at is null`
     if (!open) return false
     const what = LINES(await languageOf(tx, actorId)).reminder
     await tx`
       select notify_once(${uuidv7()}, ${workspaceId}, ${actorId}, 'reminder'::notify_reason,
-                         'task'::object_kind, ${taskId}, ${what}, now(), false, 'reminder', false)`
+                         ${kind}::object_kind, ${objectId}, ${what}, now(), false, 'reminder', false)`
     await publish(
       `actor:${actorId}`,
       'notification',
-      { reason: 'reminder', object_type: 'task', object_id: taskId, workspace_id: workspaceId },
+      { reason: 'reminder', object_type: kind, object_id: objectId, workspace_id: workspaceId },
       tx,
     )
     return true

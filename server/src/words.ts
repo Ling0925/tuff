@@ -114,6 +114,11 @@ export const ERRORS_FR: Record<string, string> = {
   'Linear didn’t accept that key.': 'Linear n’a pas accepté cette clé.',
   'Linear asked us to wait. Try again in a minute.': 'Linear nous demande de patienter. Réessayez dans une minute.',
   'Couldn’t reach Linear. Try again.': 'Impossible de joindre Linear. Réessayez.',
+  /* An agent's run. */
+  'This run is not running.': 'Cette exécution n’est pas en cours.',
+  'This run has finished.': 'Cette exécution est terminée.',
+  'This agent’s runner is already waiting for work. Try again in a moment.':
+    'Le runner de cet agent attend déjà du travail. Réessayez dans un instant.',
   'Enter your Jira site, like acme.atlassian.net.': 'Indiquez votre site Jira, par exemple acme.atlassian.net.',
   'Enter the email and API token you use for Jira.': 'Indiquez l’e-mail et le jeton d’API que vous utilisez pour Jira.',
   'Jira didn’t accept that email and token.': 'Jira n’a pas accepté cet e-mail et ce jeton.',
@@ -133,7 +138,14 @@ export const ERRORS_FR: Record<string, string> = {
   'Choose a time for the reminder.': 'Choisissez une heure pour le rappel.',
   'That isn’t a valid time.': 'Cette heure n’est pas valide.',
   'That time has passed.': 'Cette heure est déjà passée.',
+  'Only a muted room can come back on by itself.': 'Seule une conversation en sourdine peut se réactiver toute seule.',
   'You have too many reminders set. Remove some first.': 'Vous avez trop de rappels. Supprimez-en d’abord quelques-uns.',
+  /* Scheduled messages. */
+  'Choose a time to send it.': 'Choisissez quand l’envoyer.',
+  'You have too many scheduled messages. Send or delete some first.':
+    'Vous avez trop de messages programmés. Envoyez-en ou supprimez-en d’abord quelques-uns.',
+  'You can’t send messages in that room.': 'Vous ne pouvez pas envoyer de messages dans cette discussion.',
+  'The message it replies to was deleted.': 'Le message auquel il répond a été supprimé.',
   'This project is still being imported. Try again when it’s done.':
     'Ce projet est encore en cours d’importation. Réessayez quand ce sera fini.',
   'Some rows could not be read.': 'Certaines lignes n’ont pas pu être lues.',
@@ -158,6 +170,8 @@ export const ERRORS_FR: Record<string, string> = {
   'This invitation is no longer valid.': 'Cette invitation n’est plus valide.',
   'This link is no longer valid.': 'Ce lien n’est plus valide.',
   'This invitation is for a different email address.': 'Cette invitation est destinée à une autre adresse e-mail.',
+  /* An invitation mailed to a workspace's own domain, taken only there. */
+  'Accept this invitation from the link in its email.': 'Acceptez cette invitation depuis le lien de son e-mail.',
   'That email already has an account. Use its password to join.':
     'Un compte existe déjà avec cette adresse e-mail. Utilisez son mot de passe pour rejoindre l’espace de travail.',
   'Your password needs at least 12 characters.': 'Votre mot de passe doit comporter au moins 12 caractères.',
@@ -390,6 +404,9 @@ export const ERRORS_FR: Record<string, string> = {
   /* An announcement kept as a draft. */
   'A draft has no schedule.': 'Un brouillon ne peut pas être programmé.',
   'Publish it before anyone can reply.': 'Publiez-la avant que quiconque puisse y répondre.',
+  /* Seen by. */
+  'Only a written document says who saw it.': 'Seul un document rédigé indique qui l’a vu.',
+  'A draft isn’t seen by anyone yet.': 'Personne d’autre ne voit encore un brouillon.',
   /* Who a document is for. */
   'Publish this document to everyone on the project before sharing it to the web.':
     'Publiez ce document pour toutes les personnes du projet avant de le partager sur le Web.',
@@ -397,6 +414,18 @@ export const ERRORS_FR: Record<string, string> = {
   'Choose people who are on this project.': 'Choisissez des personnes qui font partie de ce projet.',
   // A list an agent takes.
   'Choose an agent on this project.': 'Choisissez un agent de ce projet.',
+  /* Whom an agent takes work from. */
+  'Choose who can give it work.': 'Choisissez qui peut lui confier du travail.',
+  /* An agent's settings. */
+  'Choose up to 100 people.': 'Choisissez jusqu’à 100 personnes.',
+  'Choose a CLI from the list.': 'Choisissez une CLI dans la liste.',
+  'A model’s ID can only have letters, digits, dots, dashes, colons, slashes and underscores.':
+    'L’identifiant d’un modèle ne peut contenir que des lettres, des chiffres, des points, des tirets, des deux-points, des barres obliques et des tirets bas.',
+  'Choose how hard it thinks.': 'Choisissez avec quelle intensité il réfléchit.',
+  'Choose from 1 to 8 at once.': 'Choisissez de 1 à 8 en parallèle.',
+  'Keep the description under 255 characters.': 'Limitez la description à 255 caractères.',
+  'This agent is running as many tasks as it takes at once. Try again in a moment.':
+    'Cet agent traite déjà autant de tâches qu’il en accepte à la fois. Réessayez dans un instant.',
   'A list that finishes tasks can’t have an agent.': 'Une liste qui termine les tâches ne peut pas avoir d’agent.',
   'This link is for another account. Sign in to the account that asked for the change, then confirm.':
     'Ce lien est destiné à un autre compte. Connectez-vous au compte qui a demandé le changement, puis confirmez.',
@@ -755,6 +784,20 @@ export const ERRORS_ZH: Record<string, string> = {
     '请先将此文档发布给项目中的所有成员。代理只能阅读整个项目可见的内容。',
   'Not yours to say what agents read here.': '你无权决定代理在此阅读什么。',
   'Only a written document has a colour and an icon.': '只有撰写的文档才有颜色和图标。',
+  /* Upstream agent runs, invitations, scheduled messages and seen-by. */
+  'Choose who can give it work.': '请选择谁可以向它分配工作。',
+  'Only a muted room can come back on by itself.': '只有已静音的聊天室才能自行恢复通知。',
+  'Accept this invitation from the link in its email.': '请通过电子邮件中的链接接受此邀请。',
+  'This agent’s runner is already waiting for work. Try again in a moment.': '此代理的运行器已在等待工作。请稍后再试。',
+  'This agent is running as many tasks as it takes at once. Try again in a moment.': '此代理正在同时处理其可接取的最大任务数。请稍后再试。',
+  'This run is not running.': '此运行未在进行中。',
+  'This run has finished.': '此运行已结束。',
+  'Choose a time to send it.': '请选择发送时间。',
+  'You have too many scheduled messages. Send or delete some first.': '定时消息过多。请先发送或删除一些。',
+  'You can’t send messages in that room.': '你不能在该聊天室发送消息。',
+  'The message it replies to was deleted.': '它回复的消息已被删除。',
+  'Only a written document says who saw it.': '只有撰写的文档会显示谁看过它。',
+  'A draft isn’t seen by anyone yet.': '草稿尚未被任何人看到。',
   'Say which file is to go for good.': '请指明要永久删除的文件。',
   'No such template.': '该模板不存在。',
   'This document isn’t shared.': '此文档未共享。',
@@ -809,6 +852,13 @@ export const ERRORS_FR_LIKE: [RegExp, (m: RegExpExecArray) => string][] = [
   ],
   /* `waysIn.ts`: a server's own provider that could not be read, by its name (`OIDC_NAME`). */
   [/^Couldn’t reach (.+)\. Try again later\.$/, (m) => `Impossible de joindre ${m[1]}. Réessayez plus tard.`],
+  /* `intake.ts`: an agent that takes work from chosen people, by its connector's name and how many more. */
+  [
+    /^This agent takes work only from (.+) and (\d+) others?\.$/,
+    (m) => `Cet agent n’accepte du travail que de ${m[1]} et ${m[2] === '1' ? 'd’une autre personne' : `de ${m[2]} autres personnes`}.`,
+  ],
+  /* `intake.ts`: an agent that takes work from its connector alone, by its connector's name. */
+  [/^This agent takes work only from (.+)\.$/, (m) => `Cet agent n’accepte du travail que de ${m[1]}.`],
 ]
 
 /* And the edition's own routes' (`edition.errorsFr`); on your own server,
@@ -832,6 +882,8 @@ export const ERRORS_ZH_LIKE: [RegExp, (m: RegExpExecArray) => string][] = [
     (m) => `最多同时拥有 ${m[1]} 个令牌。请撤销一个不再使用的令牌以创建新的。`,
   ],
   [/^Couldn’t reach (.+)\. Try again later\.$/, (m) => `无法连接 ${m[1]}。请稍后再试。`],
+  [/^This agent takes work only from (.+) and (\d+) others?\.$/, (m) => `此代理只接受来自 ${m[1]} 和另外 ${m[2]} 人的工作。`],
+  [/^This agent takes work only from (.+)\.$/, (m) => `此代理只接受来自 ${m[1]} 的工作。`],
 ]
 
 /** The same, in Simplified Chinese: `frenchError`, and this file's and

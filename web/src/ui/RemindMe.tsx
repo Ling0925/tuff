@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { CLOCK, LOCALE, dayMonth } from '../data/words.js'
 import { REMIND as W } from '../words/remind.js'
+import { SCHEDULED as WS } from '../words/scheduled.js'
 import { atClock, clockIn, dayOf, daysFromToday, myZone, presets } from '../data/zone.js'
 import { DateButton, Fluid, Hairline, Over, inWindow } from './kit.jsx'
 import { Icon } from './glyphs.jsx'
@@ -21,9 +22,11 @@ import { Icon } from './glyphs.jsx'
 
 const MENU_W = 288
 const MENU_H = 348
+/* Two moments and no row to take one off. */
+const SCHEDULE_H = 260
 
 /** The time of day on the account's clock: `9:00`, `17:00`, or `9:00 AM` where the machine says so. */
-function timeOf(at: Date): string {
+export function timeOf(at: Date): string {
   return at.toLocaleTimeString(CLOCK, { hour: 'numeric', minute: '2-digit', timeZone: myZone() })
 }
 
@@ -131,7 +134,63 @@ export function RemindMe({
   )
 }
 
-function Menu({ at, value, onTake }: { at: { x: number; y: number; r: number }; value: string | null; onTake: (to: Date | null) => void }) {
+/**
+ * The same menu, opened from somewhere that is not its own button — a
+ * message's ⋯ menu, the remind me spec: at the point given, over the screen, shut by Escape or a
+ * press outside, and by a pick.
+ */
+export function RemindMenu({
+  at,
+  value,
+  onTake,
+  onClose,
+  schedule = false,
+}: {
+  at: { x: number; y: number; r: number }
+  value: string | null
+  onTake: (to: Date | null) => void
+  onClose: () => void
+  /** The same menu for when a message goes:
+      Tomorrow and Monday at nine, a custom time, and nothing to take off. */
+  schedule?: boolean
+}) {
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation()
+        onClose()
+      }
+    }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  }, [onClose])
+  return (
+    <>
+      <Over onClose={onClose} />
+      <Menu
+        at={at}
+        value={value}
+        schedule={schedule}
+        onTake={(to) => {
+          onClose()
+          onTake(to)
+        }}
+      />
+    </>
+  )
+}
+
+function Menu({
+  at,
+  value,
+  onTake,
+  schedule = false,
+}: {
+  at: { x: number; y: number; r: number }
+  value: string | null
+  onTake: (to: Date | null) => void
+  schedule?: boolean
+}) {
   /* Worked out once, when it opens: a menu whose times move while it is
      open is a menu changing under the pointer. */
   const [offer] = useState(() => presets())
@@ -145,17 +204,25 @@ function Menu({ at, value, onTake }: { at: { x: number; y: number; r: number }; 
   const chosen = Number.isFinite(h) && Number.isFinite(mi) ? atClock(y, m, d, h, mi) : null
   const passed = !chosen || chosen.getTime() <= Date.now()
 
-  const rows: { key: string; said: string; when: Date }[] = [
-    ...(offer.later ? [{ key: 'later', said: W.laterToday, when: offer.later }] : []),
-    { key: 'tomorrow', said: W.tomorrow, when: offer.tomorrow },
-    { key: 'next-week', said: W.nextWeek, when: offer.nextWeek },
-  ]
-  const below = at.y + 8 + MENU_H <= window.innerHeight
+  /* A message's are said whole — *Tomorrow at 9:00*, *Monday at 9:00* —
+     as Slack says them, with nothing beside. */
+  const rows: { key: string; said: string; when: Date; beside: boolean }[] = schedule
+    ? [
+        { key: 'tomorrow', said: WS.tomorrowAt(timeOf(offer.tomorrow)), when: offer.tomorrow, beside: false },
+        { key: 'monday', said: WS.mondayAt(timeOf(offer.nextWeek)), when: offer.nextWeek, beside: false },
+      ]
+    : [
+        ...(offer.later ? [{ key: 'later', said: W.laterToday, when: offer.later, beside: true }] : []),
+        { key: 'tomorrow', said: W.tomorrow, when: offer.tomorrow, beside: true },
+        { key: 'next-week', said: W.nextWeek, when: offer.nextWeek, beside: true },
+      ]
+  const below = at.y + 8 + (schedule ? SCHEDULE_H : MENU_H) <= window.innerHeight
 
   return (
     <div
       data-over
       data-remind-menu
+      {...(schedule ? { 'data-schedule-menu': true } : {})}
       role="menu"
       className="fixed z-40"
       style={{
@@ -188,8 +255,10 @@ function Menu({ at, value, onTake }: { at: { x: number; y: number; r: number }; 
           className="flex items-center gap-2 px-3 text-sm tabular-nums"
           style={{ height: 'var(--row-h)', color: value ? 'var(--ink)' : 'var(--ink-3)' }}
         >
-          <Icon name="bell" size={14} {...(value ? { style: { color: 'var(--accent)' } } : {})} />
-          <span className="min-w-px flex-1 truncate">{value ? W.reminderSet(writtenMoment(value)) : W.noReminder}</span>
+          <Icon name={schedule ? 'clock' : 'bell'} size={14} {...(value ? { style: { color: 'var(--accent)' } } : {})} />
+          <span className="min-w-px flex-1 truncate">
+            {schedule ? (value ? WS.sends(writtenMoment(value)) : WS.schedule) : value ? W.reminderSet(writtenMoment(value)) : W.noReminder}
+          </span>
         </div>
         <Hairline inset={12} />
         {rows.map((r) => (
@@ -203,14 +272,14 @@ function Menu({ at, value, onTake }: { at: { x: number; y: number; r: number }; 
             style={{ height: 'var(--row-h)' }}
           >
             <span className="min-w-px flex-1 truncate">{r.said}</span>
-            <span className="shrink-0 text-sm tabular-nums text-ink-3">{writtenMoment(r.when.toISOString())}</span>
+            {r.beside && <span className="shrink-0 text-sm tabular-nums text-ink-3">{writtenMoment(r.when.toISOString())}</span>}
           </button>
         ))}
         <Hairline inset={12} />
         {/* A day and a time of your own — the calendar the due date opens,
             and the time beside it. */}
         <div className="flex flex-col gap-2 px-3 pt-2 pb-2">
-          <span className="text-sm text-ink-3">{W.pick}</span>
+          <span className="text-sm text-ink-3">{schedule ? WS.custom : W.pick}</span>
           <div className="flex items-center gap-2">
             <DateButton
               testId="remind-day"
@@ -236,14 +305,14 @@ function Menu({ at, value, onTake }: { at: { x: number; y: number; r: number }; 
             onClick={() => chosen && !passed && onTake(chosen)}
             className="flex h-8 items-center justify-center rounded-[var(--r-row)] text-base font-medium transition-opacity disabled:opacity-40 bg-accent text-on-accent"
           >
-            {W.set}
+            {schedule ? WS.set : W.set}
           </button>
         </div>
         {/* Only when there is one to take off. It was drawn greyed out
             with none, to keep the menu one height; the author read a dead
             row as clutter. Taking one off closes the menu, so its height
             never changes while it is open. */}
-        {value && (
+        {value && !schedule && (
           <>
             <Hairline inset={12} />
             <button

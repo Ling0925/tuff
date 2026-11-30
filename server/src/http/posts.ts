@@ -24,6 +24,8 @@ import {
 } from './objects.js'
 import { pageSize, timeCursor } from './limits.js'
 import { used } from './used.js'
+import { myReminder } from './reminders.js'
+import { seenOf } from './seen.js'
 
 type Vars = { ctx: AuthContext }
 export const posts = new Hono<{ Variables: Vars }>()
@@ -270,7 +272,15 @@ posts.get('/posts/:id', async (c) => {
       from post p join actor a on a.id = p.author_id
       where p.id = ${id} and p.deleted_at is null`
     if (!p) return null
-    return { ...p, connector: await agentsConnector(tx, ctx, p.author_id) }
+    return {
+      ...p,
+      connector: await agentsConnector(tx, ctx, p.author_id),
+      /* Your own reminder on it, and only yours. */
+      my_reminder: await myReminder(tx, 'post', id, ctx.actorId),
+      /* Who has seen it and who has not, drawn with it — null on a draft.
+         Read here, never marked: */
+      seen: await seenOf(tx, ctx, 'post', id, { project_id: p.project_id, author_id: p.author_id, audience: p.audience, written: true }),
+    }
   })
   if (!row) return c.json(missing, 404)
   // `said` is the search index's, not the contract's — the body is here.

@@ -9,6 +9,7 @@ import { allow, planSaid, type AuthContext } from '../auth/context.js'
 import { record } from './activity.js'
 import { startNowhereSession, startSession } from '../auth/flows.js'
 import { metaOf } from './limits.js'
+import { connectorOf, mayGive, othersSaid, workFromSaid, type WorkFrom } from '../intake.js'
 
 type Vars = { ctx: AuthContext }
 export const people = new Hono<{ Variables: Vars }>()
@@ -28,7 +29,7 @@ people.get('/people', async (c) => {
 
   /* With what each agent says it is doing now, sent beside the roster on
      the same connection rather than after it. */
-  const [rows, doing] = await withActor(ctx.actorId, ctx.workspaceId, (tx) =>
+  const [rows, doing, mine] = await withActor(ctx.actorId, ctx.workspaceId, (tx) =>
     Promise.all([
       /* A member waiting for their own Join since their address was proved
          (no `joined_at`) is shown by name and face, which every line the
@@ -46,10 +47,23 @@ people.get('/people', async (c) => {
               -- answers it so no screen invents its own threshold.
               case when m.joined_at is not null then presence_of(a.seen_at, a.presence) end as presence,
               -- An agent's last visit, which a task it is working on shows.
-              h.active_at
+              h.active_at,
+              -- Whom an agent takes work from, and whose it is.
+              g.takes_work_from, g.created_by as connected_by, c.name as connected_by_name,
+              -- For Chosen people, how many besides its connector, which a
+              -- picker says beside the connector's name.
+              case when g.takes_work_from = 'people' then (
+               select count(*) from agent_work_giver w
+               where w.workspace_id = g.workspace_id and w.agent_id = g.actor_id and w.actor_id <> g.created_by
+                 and agent_picked(w.agent_id, w.workspace_id, w.actor_id))
+             end::int as chosen_others,
+              -- What it is for, as its manager wrote it.
+              g.description as agent_description
        from membership m
        join actor a on a.id = m.actor_id
        left join agents_last_here() h on h.actor_id = m.actor_id
+       left join agent g on g.actor_id = m.actor_id and g.deleted_at is null
+       left join actor c on c.id = g.created_by
        where m.workspace_id = ${ctx.workspaceId} and m.deleted_at is null
          /* Not a feedback page's actor, which files requests and is nobody
             to pick, invite or count. */
@@ -57,15 +71,28 @@ people.get('/people', async (c) => {
        /* People first, the agents under them. */
        order by exists (select 1 from agent g where g.actor_id = m.actor_id and g.deleted_at is null), a.name`,
       statusByAgent(tx),
+      connectorOf(tx, ctx),
     ]),
   )
   /* What each of them may start, said once here rather than worked out by
      every client from a switch and a flag — `docs/specs/member-rights.md`. */
   return c.json({
-    people: rows.map(({ active_at, ...r }) => ({
+    people: rows.map(({ active_at, takes_work_from, connected_by, connected_by_name, agent_description, chosen_others, ...r }) => ({
       ...faced(r),
       ...(r.agent
-        ? { active_at: active_at ? (active_at as Date).toISOString() : null, status: doing.get(String(r.actor_id)) ?? null }
+        ? {
+            active_at: active_at ? (active_at as Date).toISOString() : null,
+            status: doing.get(String(r.actor_id)) ?? null,
+            connected_by_name: (connected_by_name as string | null) ?? null,
+            description: (agent_description as string | null) ?? null,
+            takes_work_from: workFromSaid(takes_work_from as WorkFrom),
+            ...othersSaid(takes_work_from as WorkFrom, chosen_others),
+            may_give_work: mayGive(
+              ctx,
+              { actor_id: String(r.actor_id), takes_work_from: takes_work_from as WorkFrom, created_by: String(connected_by) },
+              mine,
+            ),
+          }
         : {}),
       creates_projects: can('project.create', {
         role: r.role,

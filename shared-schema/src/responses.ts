@@ -138,6 +138,31 @@ export const PersonInWorkspace = z.object({
    * that chooses a document's people says it under the agent's name.
    */
   connected_by_name: z.string().nullable().optional(),
+  /**
+   * Whom an agent takes work from, for agents only:
+   * `connector`, its connector alone (and their other agents), or
+   * `project`, anybody on its projects. Absent on a person. An agent that
+   * takes work from chosen people is said
+   * as `connector` — the narrower of the two the apps' decoders know —
+   * and `may_give_work` is the answer for the reader.
+   */
+  takes_work_from: z.enum(['connector', 'project']).optional(),
+  /**
+   * For an agent that takes work from chosen people alone: how many it
+   * takes work from besides its connector, counted as its refusal counts
+   * them, so a picker says *Takes work only from Yuri and 2 others*. A
+   * count, never who; absent for any other.
+   */
+  chosen_others: z.number().int().optional(),
+  /**
+   * Whether the reader may give this agent work — assign it, wake it with a
+   * mention, name it on a list (`agent.give`). For agents only; a picker
+   * shows one the reader may not give work to, and says whose it is.
+   */
+  may_give_work: z.boolean().optional(),
+  /** What an agent is for, as its manager wrote it, up to 255 characters.
+      For agents only. */
+  description: z.string().nullable().optional(),
 })
 
 /** The same person, as a project's member list answers: with their rights. */
@@ -226,6 +251,9 @@ export const MessageInRoom = Message.partial({
   /** The room's incoming webhook it came through, named by `said_as` —
       drawn with App beside it. Null for everything else. */
   hook_id: z.string().nullable().optional(),
+  /** When **you** asked to be reminded of it, or null — nobody else's is
+      ever said. */
+  reminder_at: z.string().nullable().optional(),
 })
 
 /** One answer a question offers. */
@@ -412,7 +440,17 @@ export const NowhereMe = z.object({
   nowhere: z.literal(true),
 })
 /** `GET /api/me/invitations` — to a session in no workspace. */
-export const WaitingInvitations = z.object({ invitations: z.array(z.object({ id: Uuid, workspace_name: z.string() })) })
+export const WaitingInvitations = z.object({
+  invitations: z.array(
+    z.object({
+      id: Uuid,
+      workspace_name: z.string(),
+      /** Mailed to that workspace's own domain, and taken there from its
+          letter rather than here. */
+      host: z.string().optional(),
+    }),
+  ),
+})
 
 /**
  * `GET /api/me/unconfirmed` — the workspaces the account was in before its
@@ -678,6 +716,10 @@ export const MeWorkspace = z.object({
   /** Where the workspace's own links point: its connected domain on a
       branded plan, else null for this server's own address. */
   origin: z.string().nullable().optional(),
+  /** To whoever may set the workspace's own domain, and only while it holds:
+      the domain stopped — paused, dropped or taken — and was neither
+      connected again nor removed. The dot on the way to Settings. */
+  domain_stopped: z.boolean().optional(),
 })
 export const Me = z.object({
   actor: MeActor,
@@ -693,6 +735,20 @@ export const Me = z.object({
   /** The workspace's own domain this session was made on, when it was.
       Such a session sees this workspace only. */
   host: z.string().nullable().optional(),
+  /** On such a session, what the person's role allows at usetuff.com that
+      the host refuses (`NEVER_ON_A_HOST`), so a client can point there
+      instead of hiding it. Strings, as `can` is. */
+  can_off_host: z.array(z.string()).optional(),
+  /** To a runner's own token alone: whom its agent takes work from, and
+      for Chosen people how many of those chosen count now — what the Mac
+      app's warning says before it runs without asking.
+      Absent for everybody else. */
+  works_for: z
+    .object({
+      takes_from: z.enum(['connector', 'project', 'people']),
+      people: z.number().int(),
+    })
+    .optional(),
 })
 
 /** `GET /api/projects`. */
@@ -716,6 +772,9 @@ export const ListInProject = z.object({
   agent_id: Uuid.nullable().optional(),
   /** That agent is off the project or disconnected, so the list gives nothing. */
   agent_gone: z.boolean().optional(),
+  /** That agent does not take work from the reader, so what they make or
+      move here stays with nobody on it. */
+  agent_refuses: z.boolean().optional(),
   /** How many tasks are in it. */
   tasks: Count.optional(),
 })
@@ -759,12 +818,14 @@ export const TaskInProject = z.object({
   /** When anything about it last changed, which says an agent at it is
    *  still there. */
   updated_at: z.string().nullable().optional(),
-  /** What its description says, flattened and shortened for a row or a card;
-   *  null when it has none. */
-  excerpt: z.string().nullable().optional(),
   /** Its first picture, for a card — only when asked with `?pictures=1`,
    *  and only one the reader may open. */
   picture: TaskPicture.optional(),
+  /** The start of its description as plain words — text, `@Name` for a
+   *  person named, a chip's handle and title — spaces folded, at most 160
+   *  characters with an ellipsis when cut; null when it has none.
+   *  */
+  excerpt: z.string().nullable().optional(),
   /** The handles of what it waits on that is still open and the reader can
    *  see, oldest relation first. */
   waiting_on: z.array(z.string()).optional(),
@@ -822,7 +883,10 @@ export const ConversationInList = z.object({
   project_slug: z.string().nullable().optional(),
   project_archived: z.boolean().optional(),
   hidden: z.boolean().optional(),
+  /** How loud the room is for this reader now: `all`, `mentions` or `none`. */
   notify: z.string().optional(),
+  /** When this reader's mute ends and the room is `all` again; null for good, or when no mute is running — "For a while". */
+  muted_until: z.string().nullable().optional(),
   /** Unread, counted to 100 — a client draws 99+ past it. */
   unread: Count.optional(),
   /** Unread times this person was named. */
@@ -876,6 +940,26 @@ export const RealtimeEvent = z.object({
     .optional(),
 })
 
+/**
+ * `push` on `/ws/me`: what the worker would have pushed to this person,
+ * said to the Mac app, which has no push service.
+ * The same words a push carries: the title, a line, the
+ * address it opens, the tag several about one thing share, why it arrived,
+ * and the unread count for the icon. Never what anybody wrote. Its own
+ * shape rather than more of `RealtimeEvent`'s payload, which a client
+ * builds by hand in its tests.
+ */
+export const DesktopPush = z.object({
+  workspace_id: Uuid,
+  title: z.string(),
+  body: z.string(),
+  url: z.string(),
+  tag: z.string().nullable(),
+  reason: z.string().nullable(),
+  unread: z.number().int().nullable(),
+})
+export type DesktopPush = z.infer<typeof DesktopPush>
+
 /* ------------------------------------------------------------------------
  * The task read whole, the inbox, the search and the people,
  * the second step.
@@ -906,6 +990,40 @@ export const TaskReminder = z.object({
   at: z.string(),
 })
 export const TaskReminderSet = z.object({ reminder: TaskReminder })
+
+/**
+ * A message written now that goes out later.
+ * Its author's alone until it is sent, when it becomes a `Message` with a
+ * new id and this row is gone.
+ */
+export const ScheduledMessage = z.object({
+  id: Uuid,
+  conversation_id: Uuid,
+  /** The message it answers, for a reply in a thread; null in the room. */
+  parent_id: Uuid.nullable(),
+  /** A reply said in the room as well, as `POST …/messages` takes it. */
+  also_in_room: z.boolean(),
+  body: RichText,
+  /** When it goes, as an ISO instant. */
+  send_at: z.string(),
+  /**
+   * Null while it waits. Otherwise why it was not sent, and it waits no
+   * more: `room` — the room is not one its author may write in now;
+   * `thread` — the message it answers is gone; `error` — it failed five
+   * times. Its words are kept until it is deleted or given a new time.
+   */
+  unsent: z.enum(['room', 'thread', 'error']).nullable(),
+  created_at: z.string(),
+  updated_at: z.string(),
+})
+export const ScheduledMessagePage = z.object({
+  scheduled_messages: z.array(ScheduledMessage),
+  next_cursor: z.string().nullable(),
+})
+export const ScheduledMessageSaved = z.object({ scheduled_message: ScheduledMessage })
+/** Sent now: the id of the message it became. */
+export const ScheduledMessageSent = z.object({ id: Uuid })
+export type ScheduledMessage = z.infer<typeof ScheduledMessage>
 
 /**
  * One end of "blocked by", as the task's screen draws it.
@@ -976,6 +1094,156 @@ export const SpendOnTask = z.object({
   updated_at: z.string().optional(),
 })
 
+/* ------------------------------------------------------------ the runner */
+
+/** What a run did, one line of it. A title of at
+    most 200 characters, a detail of at most 4 096. */
+export const RunStep = z.object({
+  seq: z.number().int(),
+  kind: z.enum(['thought', 'tool', 'text', 'error']),
+  title: z.string(),
+  detail: z.string().nullable().optional(),
+  at: z.string(),
+})
+
+/**
+ * A run — a wake of an agent reached by runner, taken by its runner and run
+ * on its connector's machine. A service record of
+ * the task, room, announcement or document it is about; read as that thing.
+ */
+export const RunRow = z.object({
+  id: Uuid,
+  agent_id: Uuid,
+  agent_name: z.string(),
+  agent_avatar_url: z.string().nullable().optional(),
+  object_type: z.enum(['task', 'conversation', 'post', 'file']),
+  object_id: Uuid,
+  project_id: Uuid.nullable(),
+  /**` for a task. */
+  handle: z.string().nullable().optional(),
+  title: z.string().nullable().optional(),
+  reason: z.enum(['assigned', 'mentioned', 'answered']),
+  by_name: z.string().nullable().optional(),
+  state: z.enum(['queued', 'running', 'done', 'failed', 'stopped']),
+  queued_at: z.string(),
+  started_at: z.string().nullable().optional(),
+  finished_at: z.string().nullable().optional(),
+  machine: z.string().nullable().optional(),
+  /** `claude` or `codex`. */
+  cli: z.string().nullable().optional(),
+  cli_version: z.string().nullable().optional(),
+  model: z.string().nullable().optional(),
+  tokens: z
+    .object({ input: z.number(), output: z.number(), cache_read: z.number().optional(), cache_write: z.number().optional() })
+    .nullable()
+    .optional(),
+  cost_usd: z.number().nullable().optional(),
+  /** Why it failed: `runner_lost`, `reach_changed`, `disconnected`, or what the runner said. */
+  error_code: z.string().nullable().optional(),
+  /** Who pressed Stop, once somebody did. */
+  stopped_by_name: z.string().nullable().optional(),
+  /** Stop was pressed and the runner has not finished it yet. */
+  stop_asked: z.boolean().optional(),
+  /** The step it is on, or ended on. */
+  step: RunStep.nullable().optional(),
+  steps_count: Count.optional(),
+  /** Whether the reader may stop it: `agent.give` on its thing, while it is queued or running. */
+  can_stop: z.boolean().optional(),
+  /** In a room: the thread the message that woke it is in, null for the room's own line. Absent on any other thing. */
+  thread_id: Uuid.nullable().optional(),
+  /** In a room: the message that woke it, when one is found. Absent on any other thing. */
+  message_id: Uuid.nullable().optional(),
+})
+/** `GET /api/tasks/:id/runs`, `GET /api/conversations/:id/runs`, `GET /api/agents/:id/runs` — newest first, by cursor. */
+export const RunList = z.object({ runs: z.array(RunRow), next_cursor: z.string().nullable().optional() })
+/**
+ * A run under way on a task, as the project's board and list draw it under
+ * the task — `GET /api/projects/:id/runs?state=open`. The agent, the state, the step it is on and since when.
+ */
+export const OpenRun = z.object({
+  run_id: Uuid,
+  task_id: Uuid,
+  agent_id: Uuid,
+  agent_name: z.string(),
+  state: z.enum(['queued', 'running']),
+  /** The latest step's title, as the runner said it (Markdown marks and all); null before the first. */
+  step_title: z.string().nullable(),
+  /** Null while it is queued. */
+  started_at: z.string().nullable(),
+  queued_at: z.string(),
+})
+/** `GET /api/projects/:id/runs?state=open` — newest first, by cursor. */
+export const OpenRunList = z.object({ runs: z.array(OpenRun), next_cursor: z.string().nullable().optional() })
+/** `GET /api/runs/:id` — the run and its steps in order (after `?after=` when given). */
+export const RunDetail = z.object({ run: RunRow, steps: z.array(RunStep) })
+/** `POST /api/runs/:id/stop` — the run's state after: `stopped` for one that was queued, `running` until its runner hears. */
+export const RunStopped = z.object({ ok: z.literal(true), state: RunRow.shape.state })
+
+/** A CLI the runner found on its machine, as its hello said. `path` and `others` to whoever manages the agent. */
+export const RunnerCli = z.object({
+  name: z.string(),
+  version: z.string().nullable().optional(),
+  path: z.string().optional(),
+  outdated: z.boolean(),
+  others: z.array(z.string()).optional(),
+  /**
+   * The models the CLI offers on that machine, as the runner read them —
+   * an id its `--model` takes and a name to show, in the CLI's own order, at
+   * most 40. Absent from a runner from before them and for a CLI that offers
+   * no list.
+   */
+  models: z.array(z.object({ id: z.string(), name: z.string() })).optional(),
+})
+/** An agent's runner, as its last hello said — on air within 90 seconds of it, unless it said goodbye since (`POST /api/runner/bye`). */
+export const RunnerPresence = z.object({
+  on_air: z.boolean(),
+  machine: z.string(),
+  version: z.string(),
+  last_seen: z.string(),
+  clis: z.array(RunnerCli),
+  /**
+   * To whoever manages it: the skills each CLI has on the machine, keyed by
+   * the CLI — names and where they come from, never their configuration.
+   */
+  skills: z.record(z.string(), z.array(z.object({ name: z.string(), source: z.string() }))).optional(),
+  /** To whoever manages it: the MCP servers each CLI has, keyed by the CLI; `ours` for one that reaches this Tuff, which a run turns off. */
+  mcp: z
+    .record(z.string(), z.array(z.object({ name: z.string(), transport: z.string(), source: z.string(), ours: z.boolean() })))
+    .optional(),
+})
+/** `POST /api/runner/hello` — the runs somebody asked to stop. */
+export const RunnerHelloAnswer = z.object({ stop: z.array(Uuid) })
+/** A run as the runner takes it — `POST /api/runner/claim`. */
+export const RunnerRun = z.object({
+  id: Uuid,
+  reason: z.enum(['assigned', 'mentioned', 'answered']),
+  object_type: z.enum(['task', 'conversation', 'post', 'file']),
+  object_id: Uuid,
+  handle: z.string().nullable(),
+  title: z.string(),
+  by_name: z.string(),
+  /** Where it opens, whole: `https://usetuff.com/acme/site/tasks/41`. */
+  link: z.string(),
+  path: z.string(),
+  /** The last finished run's session on the same thing, to continue it. */
+  session_id: z.string().nullable(),
+  /**
+   * How to run it, as the agent's manager set it.
+   * Values, never flags: `cli` one of the server's list (a runner without it
+   * fails the run with `cli_missing`), `model` a model's id or null for the
+   * CLI's own, `thinking` `low` to `max` or null for the CLI's own.
+   */
+  agent: z.object({ cli: z.string(), model: z.string().nullable(), thinking: z.string().nullable() }),
+})
+export const RunnerClaimed = z.object({ run: RunnerRun })
+/** `POST /api/runner/runs/:id/steps` — and whether somebody asked to stop it. */
+export const RunnerStepsAnswer = z.object({ ok: z.literal(true), stop: z.boolean() })
+export type RunStep = z.infer<typeof RunStep>
+export type RunRow = z.infer<typeof RunRow>
+export type OpenRun = z.infer<typeof OpenRun>
+export type RunnerPresence = z.infer<typeof RunnerPresence>
+export type RunnerCli = z.infer<typeof RunnerCli>
+
 /** `GET /api/tasks/:id`: the task, its parts, its hours and what was said on it. */
 export const TaskRead = z.object({
   task: TaskInDetail,
@@ -985,6 +1253,8 @@ export const TaskRead = z.object({
   spend: z.array(SpendOnTask).optional(),
   /** The agents saying they are at it now. */
   working: z.array(AgentStatus).optional(),
+  /** Its latest runs, newest first, up to five. */
+  runs: z.array(RunRow).optional(),
   comments: z.array(CommentOnObject).optional(),
   /** Where the comments this answer did not carry start: the newest 200, and no more than 4 MB of them, are here; `GET …/comments?before=` with this answers the ones before. Null when all are here. */
   comments_earlier: z.string().nullable().optional(),
@@ -1036,7 +1306,7 @@ export type PullOnTask = z.infer<typeof PullOnTask>
  */
 export const NotificationInInbox = z.object({
   id: Uuid,
-  /** Why it is here: `mentioned`, `assigned`, `subscribed`, `due`, `replied`, `posted`, `joined`, `added`, `reminder`, `unblocked`, `asked`. */
+  /** Why it is here: `mentioned`, `assigned`, `subscribed`, `due`, `replied`, `posted`, `joined`, `added`, `shared`, `reminder`, `unblocked`, `asked`, `unsent`. */
   reason: z.string(),
   object_type: z.string(),
   object_id: Uuid,
@@ -1073,6 +1343,19 @@ export const NotificationInInbox = z.object({
   by_avatar_url: z.string().nullable().optional(),
   /** What a comment said, for a note about one. */
   excerpt: z.string().nullable().optional(),
+  /**
+   * Put back to unread by hand (`POST /api/inbox/unread`): the panel's
+   * opening (`POST /api/inbox/read` with `{}`) passes over it, and only
+   * reading it by its id, or `{ all: true }`, reads it. `docs/specs/inbox.md`.
+   */
+  kept_unread: z.boolean().optional(),
+  /**
+   * The room, for a note about a room or about one message in it. A
+   * reminder on a message (`object_type` `message`)
+   * opens at `/chat/:conversation_id/:said_id`, or in its thread —
+   * `/chat/:conversation_id/:said_thread/:said_id` — when the two differ.
+   */
+  conversation_id: Uuid.nullable().optional(),
 })
 export const Inbox = z.object({
   notifications: z.array(NotificationInInbox),
@@ -1148,6 +1431,13 @@ export const RoomPerson = z.object({
   presence: z.string().nullable().optional(),
   role: z.string().nullable().optional(),
   avatar_url: SignedLink.nullable().optional(),
+  /** For an agent: whose it is, whom it takes work from, and whether the
+      reader may give it work. */
+  connected_by_name: z.string().nullable().optional(),
+  takes_work_from: z.enum(['connector', 'project']).optional(),
+  /** For Chosen people, how many besides its connector, as in `PersonInWorkspace`. */
+  chosen_others: z.number().int().optional(),
+  may_give_work: z.boolean().optional(),
 })
 export const RoomPeople = z.object({
   members: z.array(RoomPerson),
@@ -1288,6 +1578,52 @@ export const TemplateChanged = z.object({ ok: z.boolean(), template_at: z.string
 /** What marking a document as the project's instructions for agents, or taking the mark off, answers. `replaced` is the document that held the mark before, when marking this one took it off that one. */
 export const ForAgentsChanged = z.object({ ok: z.boolean(), for_agents: z.boolean(), replaced: Uuid.nullable().optional() })
 
+/**
+ * Who has been shown an announcement or a published document, and who of
+ * the people who can see it has not. People only,
+ * never an agent, never its author; each asked whether they may read it.
+ * `by` in the order the marks were made, `not_yet` by name.
+ */
+export const SeenPerson = z.object({
+  actor_id: Uuid,
+  name: z.string(),
+  avatar_url: SignedLink.nullable().optional(),
+  /** The first time they were shown it. Not on `not_yet`. */
+  seen_at: z.string().optional(),
+})
+export const Seen = z.object({
+  by: z.array(SeenPerson),
+  not_yet: z.array(SeenPerson),
+})
+/** `GET /api/{posts,files}/:id/seen`: the same as the read carries; null where nothing is marked (a draft, an upload). */
+export const SeenRead = z.object({ seen: Seen.nullable() })
+/** `POST /api/{posts,files}/:id/seen`: marked, or marked already, and the lists now. */
+export const SeenMarked = z.object({ ok: z.boolean(), seen: Seen.nullable() })
+
+/**
+ * Who of the people who can see a room has read past a message, and who
+ * has not. Its author's question alone.
+ * People and agents, never its author; no moments, since a read mark says
+ * how far, not when. Both lists by name, the first 100 of each, with the
+ * counts exact.
+ */
+export const MessageReader = z.object({
+  actor_id: Uuid,
+  name: z.string(),
+  avatar_url: SignedLink.nullable().optional(),
+  /** An agent rather than a person. */
+  agent: z.boolean(),
+})
+/** `GET /api/messages/:id/seen`. */
+export const MessageSeen = z.object({
+  seen: z.array(MessageReader),
+  seen_count: z.number().int(),
+  not_yet: z.array(MessageReader),
+  not_yet_count: z.number().int(),
+})
+export type MessageSeen = z.infer<typeof MessageSeen>
+export type MessageReader = z.infer<typeof MessageReader>
+
 /** A file read whole — `GET /api/files/:id`: a document's body, or what an
     upload or a link is, and what was said on it. */
 export const FileInDetail = z.object({
@@ -1335,6 +1671,8 @@ export const FileInDetail = z.object({
   /** What a written document wears, or null for its own look: one of `MarkIcon`, and an index into the ten tints — `docs/specs/docs.md`, "A document's mark" (migration 276). */
   mark_icon: z.string().nullable().optional(),
   mark_tint: z.number().int().nullable().optional(),
+  /** Seen by, for a project's written document once published, or null. */
+  seen: Seen.nullable().optional(),
 })
 export const FileRead = z.object({
   file: FileInDetail,
@@ -1453,6 +1791,11 @@ export const PostRead = z.object({
     /** Whether the reader may take it away, as `DELETE` asks: the same
         people, and never through a token at all. */
     may_delete: z.boolean().optional(),
+    /** The reader's own reminder on it, or null — nobody else's is ever
+        said. */
+    my_reminder: TaskReminder.nullable().optional(),
+    /** Seen by, once published; null on a draft. */
+    seen: Seen.nullable().optional(),
   }),
   comments: z.array(CommentOnObject).optional(),
   /** Where the comments this answer did not carry start: the newest 200, and no more than 4 MB of them, are here; `GET …/comments?before=` with this answers the ones before. Null when all are here. */
@@ -1614,6 +1957,9 @@ export const InviteRow = z.object({
   used_at: z.string().nullable().optional(),
   used_by: Uuid.nullable().optional(),
   deleted_at: z.string().nullable().optional(),
+  /** Mailed to the workspace's own domain, which no longer opens it: it can
+      be taken nowhere, and must be sent again. */
+  send_again: z.boolean().optional(),
 })
 export const InviteList = z.object({ invites: z.array(InviteRow) })
 /**
@@ -1745,7 +2091,7 @@ export const FileImported = z.object({ id: Uuid, name: z.string(), content_type:
 
 /**
  * An agent in the workspace — `GET /api/agents`, the agents spec and
- * `agent-page.md`: how it is reached (`mcp` or `webhook`), who connected it,
+ * `agent-page.md`: how it is reached (`mcp`, `webhook` or `runner`), who connected it,
  * where it works, where the reader could put it, its last visit, and whether
  * the reader manages it (`can_manage`, `agent.manage`: whoever connected it)
  * and may take it away (`can_disconnect`, `agent.remove`: the owner too).
@@ -1763,6 +2109,12 @@ export const AgentRow = z.object({
   active_at: z.string().nullable(),
   can_disconnect: z.boolean(),
   can_manage: z.boolean(),
+  /** Whom it takes work from — `connector` or `project`; changed by whoever
+      manages it with `PATCH /api/agents/:id`.
+      Optional, so an answer from before it still decodes. */
+  takes_work_from: z.enum(['connector', 'project']).optional(),
+  /** Whether the reader may give it work (`agent.give`). */
+  may_give_work: z.boolean().optional(),
   /** To whoever manages an agent reached by webhook: whether its webhook
       sends the receiver's own key as `Authorization` — never the key. */
   authorization_set: z.boolean().optional(),
@@ -1787,6 +2139,25 @@ export const AgentRow = z.object({
       tokens revoked, its webhook off, until its connector gives it a new
       token. */
   stopped: z.boolean().optional(),
+  /** Reached by runner: what its runner said in its last hello, or null
+      when it never said one. */
+  runner: RunnerPresence.nullable().optional(),
+  /**
+   * Present when it takes work from chosen people, and then the people
+   * picked, still in the workspace (`takes_work_from` says `connector` for
+   * it, so a decoder that knows two values still reads it).
+   */
+  chosen_people: z.array(z.object({ actor_id: Uuid, name: z.string() })).optional(),
+  /** What it is for, up to 255 characters, or null. */
+  description: z.string().nullable().optional(),
+  /** The CLI its runner starts — one of `claude`, `codex`, `agy`, `gemini`. */
+  cli: z.string().optional(),
+  /** The model its CLI is told, or null for the CLI's own. */
+  model: z.string().nullable().optional(),
+  /** How hard it thinks — `low`, `medium`, `high`, `max` — or null for the CLI's own. */
+  thinking: z.string().nullable().optional(),
+  /** How many runs it takes at once, 1 to 8. */
+  concurrency: z.int().optional(),
 })
 export const AgentList = z.object({ agents: z.array(AgentRow) })
 /** A new token for an agent, the old one ended — `POST /api/agents/:id/token`. Said once. */
@@ -2000,12 +2371,12 @@ export const LinkPreview = z.object({
  * The devices notifications go to, and what this deployment can push to.
  * `key` is the VAPID public key a browser subscribes
  * with, null without one; `apns` is whether the Apple apps can be, `fcm`
- * the Android app. `kind` is a word rather than an enum to a client, so a
+ * the Android app; `desktop` is the Mac app, told on its socket. `kind` is a word rather than an enum to a client, so a
  * kind of device it has not heard of does not stop it reading the list.
  */
 export const PushDevice = z.object({
   id: Uuid,
-  kind: z.enum(['web', 'apns', 'fcm']).or(z.string()),
+  kind: z.enum(['web', 'apns', 'fcm', 'desktop']).or(z.string()),
   said: z.string().nullable(),
   created_at: z.string(),
   last_used_at: z.string().nullable(),
@@ -2026,7 +2397,7 @@ export const PushDevices = z.object({
  */
 export const PushTriedDevice = z.object({
   id: Uuid,
-  kind: z.enum(['web', 'apns', 'fcm']).or(z.string()),
+  kind: z.enum(['web', 'apns', 'fcm', 'desktop']).or(z.string()),
   said: z.string().nullable(),
   status: z.number().int(),
   reason: z.string().nullable(),
@@ -2080,6 +2451,9 @@ export const InvitePreview = z.object({
   /** The workspace's mark above "Join", where its plan wears one and the
       invitation is still `open`. */
   brand: Brand.nullable().optional(),
+  /** The workspace's own domain this invitation was mailed to and is taken
+      on, read anywhere else: go there. */
+  host: z.string().optional(),
 })
 export type InvitePreview = z.infer<typeof InvitePreview>
 /** The same invitation, seen while signed in — `GET /api/invite/:token`. */

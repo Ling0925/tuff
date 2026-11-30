@@ -4,6 +4,7 @@ import { near } from '../TaskDetail.jsx'
 import { type Task, short, given } from './model.jsx'
 import { soon } from './view.jsx'
 import { Waiting, waitingSaid } from './waiting.jsx'
+import { RunLine } from './runLine.jsx'
 import { type TasksProps } from '../Tasks.jsx'
 import { type TaskData } from './useTaskData.js'
 import { type BoardMoves } from './useBoardMoves.js'
@@ -138,7 +139,11 @@ export function rowRenderer({
         {/* The ring shows where it is and sets it. The list is the status,
             so the thing that draws it is the thing that changes it. */}
         <Status lists={lists} value={t.list_id} said={t.title} disabled={!canWrite} onPick={(into) => move(t, into)} />
-        <span className="flex min-w-px flex-1 flex-col justify-center">
+        {/* The title's line, and under it the start of the description
+            when that is asked for and there is one — one line, cut with an
+            ellipsis. Nothing at all when there is none, so a row without a
+            description is the row it always was. */}
+        <span className="flex min-w-px flex-1 flex-col">
           <span className="flex min-w-px items-center gap-2">
             <button
               data-open-task
@@ -196,17 +201,19 @@ export function rowRenderer({
               height with it and without it. */}
             <AgentDoing taskId={t.id} people={people} className="shrink-[4]" />
           </span>
-          {t.excerpt && (
+          {drawn.excerpt && t.excerpt && (
             <span
+              data-excerpt
               data-task-excerpt
               data-text
-              title={t.excerpt}
-              className="mt-0.5 line-clamp-2 text-sm leading-5 [overflow-wrap:anywhere]"
-              style={{ color: t.completed_at ? 'var(--ink-3)' : 'var(--ink-2)', letterSpacing: 'var(--track-body)' }}
+              className="mt-0.5 line-clamp-2 min-w-px text-sm leading-5 text-ink-3 [overflow-wrap:anywhere]"
+              style={{ letterSpacing: 'var(--track-body)' }}
             >
               {t.excerpt}
             </span>
           )}
+          {/* What an agent's runner is doing on it now — `RunLine`, */}
+          <RunLine taskId={t.id} on={drawn.agentRun} />
         </span>
 
         {/*

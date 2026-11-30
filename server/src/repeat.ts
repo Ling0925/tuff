@@ -153,6 +153,11 @@ export async function makeNext(tx: Tx, ctx: AuthContext, t: Finished): Promise<s
               ${extra.repeat ? tx.json(extra.repeat as never) : null})`
     if (w.body) await linkMentionedObjects(tx, ctx, { type: 'task', id: newId }, w.body)
   }
+  /* The next keeps whoever was on the one finished, an agent that takes
+     work from its connector alone included: the series was given to it
+     before. The row's trigger lets exactly those through, read from this
+     task (migration 341); whether the agent is woken is `notify`'s, below. */
+  await tx`select set_config('app.series_of', ${t.id}, true)`
   await write(id, null, key, { ...t, due_on: due }, { starts_at: shift(t.starts_at), ends_at: shift(t.ends_at), repeat: rule })
   let at: string | null = null
   const made = new Map<string, string>([[t.id, id]])
@@ -167,6 +172,7 @@ export async function makeNext(tx: Tx, ctx: AuthContext, t: Finished): Promise<s
         : p.due_on
     await write(partId, id, at, { ...p, due_on: partDue }, {})
   }
+  await tx`select set_config('app.series_of', '', true)`
   /* Written as the finisher, as the policies ask, and then the series'
      author put back on: finishing somebody's weekly task does not make the
      rest of it the finisher's own. */
@@ -207,7 +213,8 @@ export async function makeNext(tx: Tx, ctx: AuthContext, t: Finished): Promise<s
      finished its own is not woken by it (nobody is told of their own act,
      and an agent that finished and was woken at once would run through a
      daily series in a minute); one agent finishing another's is counted as
-     any hand-off between agents. */
+     any hand-off between agents. An agent that takes work from its
+     connector alone is woken only by its connector's own finish. */
   const agentsOn = keep(t.assignee_ids)
   if (agentsOn.length) {
     const agents = await tx<{ actor_id: string }[]>`

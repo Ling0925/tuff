@@ -48,3 +48,9 @@ added, though the browser may call it one.
   up, and the miss is still refused.
 - **Not an animation.** The ground appears and goes with the file held
   over it, as the window's does.
+
+## On a project's tasks
+
+The list and the board take one kind of file: a `.md` or `.txt` list,
+which becomes tasks once the window it opens is answered.
+Anything else held over them is refused, as a miss.

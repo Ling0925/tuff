@@ -13,8 +13,6 @@ export type Task = {
   /** What the address calls it in its project. */
   number: number
   title: string
-  /** What its description says, flattened and shortened; null for none. */
-  excerpt?: string | null
   list_id: string | null
   /** Everybody it is given to, in order; empty for nobody yet.
       Read through `whoOf`. */
@@ -41,6 +39,8 @@ export type Task = {
   parent_id: string | null
   /** Its first picture, for a card. */
   picture?: TaskPicture
+  /** The start of its description as plain words, or nothing. */
+  excerpt?: string | null
   /** The handles of what it waits on that is still open.
       Empty or absent for nothing. */
   waiting_on?: string[]
@@ -220,6 +220,8 @@ export type List = {
       project. */
   agent_id?: string | null
   agent_gone?: boolean
+  /** That agent does not take work from the reader. */
+  agent_refuses?: boolean
 }
 
 /**
@@ -232,7 +234,7 @@ export function takenBy(
   into: List | undefined,
   t: { list_id: string | null; assignee_ids?: string[]; parent_id?: string | null },
 ): Partial<Task> {
-  if (!into?.agent_id || into.agent_gone || into.finishes) return {}
+  if (!into?.agent_id || into.agent_gone || into.agent_refuses || into.finishes) return {}
   if (t.list_id === into.id || t.parent_id || (t.assignee_ids ?? []).length > 0) return {}
   return given([into.agent_id])
 }

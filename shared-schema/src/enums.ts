@@ -138,3 +138,40 @@ export const WEBHOOK_EVENTS = [
 ] as const
 export const WebhookEvent = z.enum(WEBHOOK_EVENTS)
 export type WebhookEvent = z.infer<typeof WebhookEvent>
+
+/**
+ * The CLIs an agent reached by a runner may be set to run.
+ * The one list: the server takes a setting
+ * only from it, a runner's hello names only these, and the agent's page
+ * offers only these. A runner that does not have the one the server sends
+ * fails the run with `cli_missing`. A word, never a path or a flag.
+ */
+export const RUNNER_CLIS = ['claude', 'codex', 'agy', 'gemini'] as const
+export const RunnerCliName = z.enum(RUNNER_CLIS)
+export type RunnerCliName = z.infer<typeof RunnerCliName>
+/**
+ * The ones a person is offered on the agent's page today. The runner ends a
+ * run of `agy` or `gemini` with `cli_missing`: neither takes an MCP server
+ * for one run yet, which is how a run reaches Tuff as the agent. Added here
+ * when the runner can start them.
+ */
+export const RUNNER_CLIS_OFFERED: readonly RunnerCliName[] = ['claude', 'codex']
+
+/** How hard an agent's CLI thinks — each CLI's own effort setting, mapped by the runner. None is the CLI's own. */
+export const AGENT_THINKING = ['low', 'medium', 'high', 'max'] as const
+export const AgentThinking = z.enum(AGENT_THINKING)
+export type AgentThinking = z.infer<typeof AgentThinking>
+
+/**
+ * A model's id as an agent's setting takes it, sent as one argument. The
+ * contract with the runner is `^[A-Za-z0-9._:/-]{1,100}$`; the server takes
+ * only those that start with a letter or a digit, so none reads as a flag.
+ */
+export const AGENT_MODEL = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$/
+
+/** How many runs an agent takes at once: 1 to 8, 8 unless its manager says fewer. */
+export const AGENT_CONCURRENCY_MOST = 8
+
+/** Whom an agent takes work from. */
+export const WORK_FROM = ['connector', 'project', 'people'] as const
+export type WorkFrom = (typeof WORK_FROM)[number]

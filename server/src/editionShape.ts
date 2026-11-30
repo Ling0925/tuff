@@ -1,7 +1,8 @@
-import type { Hono } from 'hono'
+import type { Context, Hono } from 'hono'
 import type { UpgradeWebSocket, WSContext } from 'hono/ws'
 import type postgres from 'postgres'
 import type { Tx } from './db.js'
+import type { Host } from './host.js'
 
 /*
  * What an edition says.
@@ -92,12 +93,23 @@ export type Hosts = {
       for none. Read under the policies in a request, by the worker's own
       function in the worker. */
   originOf(tx: Tx, workspaceId: string): Promise<string | null>
+  /** The same domain with its id, read under the policies — what an
+      invitation's letter links to and is bound to. */
+  domainOf(tx: Tx, workspaceId: string): Promise<{ id: string; hostname: string } | null>
+  /** `POST /auth/invite/:token/accept` through a host: never a password —
+      always the host's code, never the token. */
+  acceptInvite(c: Context, host: Host, token: string): Promise<Response>
   /** A connected, branded domain by the id the server sealed into a
       provider's start: where its ticket may go. */
   byId(domainId: string): Promise<{ hostname: string; workspaceId: string } | null>
   /** Whether a name still opens this workspace: a session made on it is
       nobody anywhere once it does not. */
   answers(hostname: string, workspaceId: string): Promise<boolean>
+  /** Whether the workspace's own domain stopped without its owner pressing
+      anything — paused, dropped or taken — and is not yet connected again
+      or removed: the dot on the way to Settings. Read under the
+      policies. */
+  stopped(tx: Tx, workspaceId: string): Promise<boolean>
 }
 
 /** A loop the worker runs, waiting `every` milliseconds between runs. */

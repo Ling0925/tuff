@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { BAR, HEADS, MAKE, MORE } from '../data/words.js'
 import { TOP_BAR as W } from '../words/topBar.js'
 import { INSTANCE } from '../words/instance.js'
-import { workspaceDoor } from '../data/doors.js'
+import { doorsAway, workspaceDoor } from '../data/doors.js'
 import { api, setSession, type Session } from '../data/api.js'
 import { knownWorkspaces, refreshWorkspaces, useWorkspaces, waitingElsewhere, type Workspace } from '../data/workspaces.js'
 import { accountReads, instanceReads, warm, workspaceSettingsReads } from '../data/ahead.js'
@@ -115,6 +115,8 @@ export function TopBar({
     workspace: { id: string; name: string; slug: string } & Omit<WorkspaceLook, 'id' | 'name'>
     role: string
     can?: string[]
+    /** On a workspace's own domain, what usetuff.com would allow — `doorsAway`. */
+    can_off_host?: string[]
     /** Your own server's version, to its owners only. */
     server?: ServerVersion
   }
@@ -276,14 +278,19 @@ export function TopBar({
             look={me.workspace}
             shut={column === SHUT}
             onSettings={workspaceDoor(me.can ?? []) ? () => onView('settings') : undefined}
+            settingsAway={doorsAway({ ...me, can: me.can ?? [] }).settings}
             onWarmSettings={() => warm(workspaceSettingsReads(me.can ?? []))}
             mayMake={(me.can ?? []).includes('workspace.create')}
           />
-          {/* The project's column folded into the sidebar and back, over
-              the edge where the column begins. */}
-          <span className="ml-auto flex shrink-0 pr-1">
-            <FoldToggle />
-          </span>
+          {/* The project's column folded into the sidebar and back. Its
+              press is on the open project's row in the sidebar; here only
+              while the sidebar is shut to its glyphs and that row has no
+              room for it. */}
+          {column === SHUT && (
+            <span className="ml-auto flex shrink-0 pr-1">
+              <FoldToggle />
+            </span>
+          )}
         </div>
       ) : (
         <div
@@ -593,6 +600,7 @@ export function WorkspaceMenu({
   shut,
   look,
   onSettings,
+  settingsAway = null,
   onWarmSettings,
   ground = 'var(--canvas)',
   mayMake = true,
@@ -602,13 +610,18 @@ export function WorkspaceMenu({
   /** Whether this person may make a workspace — `workspace.create`, which a
       server of one's own with sign-up closed keeps to its owners. */
   mayMake?: boolean
-  /** Its mark. */
-  look?: Omit<WorkspaceLook, 'id' | 'name'> | undefined
+  /** Its mark. And, from `/api/me` as it
+      came, whether its own domain stopped: a red dot on the mark and on the
+      settings row, to whoever may fix it. */
+  look?: (Omit<WorkspaceLook, 'id' | 'name'> & { domain_stopped?: boolean | undefined }) | undefined
   /** Whether the column below is narrowed to its glyphs, which moves what
       this has to line up with — `docs/specs/collapsed-sidebar.md`. */
   shut: boolean
   /** The way to this workspace's settings. */
   onSettings?: (() => void) | undefined
+  /** Or, on a workspace's own domain that keeps them shut, their address at
+      usetuff.com — `doorsAway`. */
+  settingsAway?: string | null | undefined
   /** Asks what the settings will read, while the pointer is on their door. */
   onWarmSettings?: () => void
   /** What the switcher stands on, for the ring round the dot on its mark. */
@@ -625,9 +638,24 @@ export function WorkspaceMenu({
   const refresh = refreshWorkspaces
   /* What this machine kept may have come back after the bar was drawn. */
   const shown = all.length ? all : knownWorkspaces()
+  /* Every workspace's picture fetched and decoded as soon as the list is
+     known, so the menu opens with its marks drawn rather than each one
+     arriving a moment after the press. A list read again carries
+     the pictures' addresses again, and they are fetched again then. */
+  const pictures = shown.map((w) => w.icon_url ?? '').join(' ')
+  useEffect(() => {
+    for (const src of pictures.split(' ')) {
+      if (!src) continue
+      const img = new Image()
+      img.src = src
+      void img.decode().catch(() => {})
+    }
+  }, [pictures])
   /* Something waiting for this person in another workspace: the dot on
      the mark. */
   const elsewhere = waitingElsewhere(all, id)
+  /* Its own domain stopped, and the settings that fix it are a door here. */
+  const stopped = Boolean(look?.domain_stopped && onSettings)
   /*
    * Opened whole.
    *
@@ -737,8 +765,8 @@ export function WorkspaceMenu({
         {/* With a dot when another workspace has something for this
             person. Over the mark's corner, so
             the name beside it never moves for it. */}
-        <MarkWithDot look={{ id, name, ...look }} size={18} waiting={elsewhere} ground={ground} />
-        {elsewhere && <span className="sr-only">{W.newElsewhere}</span>}
+        <MarkWithDot look={{ id, name, ...look }} size={18} waiting={elsewhere} alarm={stopped} ground={ground} />
+        {stopped ? <span className="sr-only">{W.domainStopped}</span> : elsewhere && <span className="sr-only">{W.newElsewhere}</span>}
         {/* The chevron belongs to the name — four from it, where the mark
             keeps twelve. Twelve on both sides left it adrift between the
             name and nothing. */}
@@ -829,12 +857,34 @@ export function WorkspaceMenu({
                   <Icon name="gear" size={14} />
                 </span>
                 <span className="truncate">{W.workspaceSettings}</span>
+                {stopped && (
+                  <span
+                    data-testid="domain-stopped-dot"
+                    role="img"
+                    aria-label={W.domainStopped}
+                    className="inline-block size-2 shrink-0 rounded-full bg-danger"
+                  />
+                )}
                 {(() => {
                   const here = all.find((w) => w.id === id)
                   const said = here && edition.planOf?.(here)
                   return said ? <span className="ml-auto shrink-0 text-badge text-ink-3">{said}</span> : null
                 })()}
               </button>
+            </>
+          )}
+          {/* The same door on a workspace's own domain, which keeps it shut:
+              a link to it at usetuff.com, saying it leaves. */}
+          {!onSettings && settingsAway && (
+            <>
+              <div className="my-1 bg-line" style={{ height: 1 }} />
+              <AwayRow
+                href={settingsAway}
+                label={W.workspaceSettings}
+                icon="gear"
+                testId="workspace-settings-away"
+                onGo={() => setOpen(false)}
+              />
             </>
           )}
           {/* Below the ones there are, past a line: these are places to go,
@@ -863,5 +913,48 @@ export function WorkspaceMenu({
       )}
       {making && <NewWorkspace onClose={() => setMaking(false)} />}
     </div>
+  )
+}
+
+/**
+ * A menu row that leaves for usetuff.com: a door a workspace's own domain
+ * keeps shut, opened there in a new tab.
+ * The arrow says it leaves.
+ */
+export function AwayRow({
+  href,
+  label,
+  icon,
+  testId,
+  onGo,
+}: {
+  href: string
+  label: string
+  icon: IconName
+  testId: string
+  onGo?: () => void
+}) {
+  const where = new URL(href).host
+  return (
+    <a
+      data-row
+      data-testid={testId}
+      href={href}
+      target="_blank"
+      rel="noreferrer"
+      title={W.opensAt(where)}
+      onClick={onGo}
+      className="flex w-full items-center gap-2 px-2 text-left text-sm text-ink"
+      style={{ height: 'var(--row-h)' }}
+    >
+      <span className="flex size-4 shrink-0 items-center justify-center text-ink-3">
+        <Icon name={icon} size={14} />
+      </span>
+      <span className="truncate">{label}</span>
+      <span className="sr-only">{W.opensAt(where)}</span>
+      <span className="ml-auto flex shrink-0 items-center text-ink-3">
+        <Icon name="away" size={12} />
+      </span>
+    </a>
   )
 }

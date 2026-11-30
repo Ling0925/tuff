@@ -10,12 +10,15 @@
  * row: the answer is the same refetch the screen would do anyway, so there is
  * one path into the data rather than two that can drift apart.
  */
-type Listener = (kind: string) => void
+/* And what the word carried, for a screen that needs to know which thing
+   it is about — `seen` names the announcement or the document.
+   Ids, never rows. */
+type Listener = (kind: string, payload?: Record<string, unknown>) => void
 
 const listeners = new Set<Listener>()
 
-export function heard(kind: string): void {
-  for (const said of listeners) said(kind)
+export function heard(kind: string, payload?: Record<string, unknown>): void {
+  for (const said of listeners) said(kind, payload)
 }
 
 export function onHeard(said: Listener): () => void {

@@ -7,6 +7,7 @@ import type { PersonInWorkspace } from '@tracker/shared-schema'
 import { Icon } from '../glyphs.jsx'
 import { type Task, type TaskPicture, given, days, short } from './model.jsx'
 import { Waiting, waitingSaid } from './waiting.jsx'
+import { RunLine } from './runLine.jsx'
 import { type TasksProps } from '../Tasks.jsx'
 import { type TaskData } from './useTaskData.js'
 import { type TaskActions } from './useTaskActions.js'
@@ -91,8 +92,17 @@ export function cardRenderer({
    * `whose` is the people view's column — an actor's id, or `~` / `?` —
    * and turns the head's face into the task's status: the column already
    * says whose it is.
+   *
+   * `label` is the board of labels' column — a label's id, or `~` — and
+   * draws the same ring before the title, keeps the face at the head, and
+   * shows the task's other labels whatever the Labels switch says.
    */
-  function card(t: Task, col: string, whose?: string) {
+  function card(t: Task, col: string, whose?: string, label?: string) {
+    /* On the boards of members and labels the title stands after the
+       status ring (20) and its gap (8), so what follows it starts where the
+       title's words do rather than under the ring. */
+    const ringed = whose !== undefined || label !== undefined
+    const under = ringed ? 'pl-7' : ''
     return (
       <>
         {/*
@@ -142,7 +152,7 @@ export function cardRenderer({
           )}
         </div>
 
-        {whose === undefined ? (
+        {!ringed ? (
           <button
             data-open-task
             /* A modifier means the card is being taken, not opened — and the
@@ -196,20 +206,26 @@ export function cardRenderer({
           </div>
         )}
 
-        {t.excerpt && (
-          /* In full, as supporting text: the row read already bounds it at
-             two hundred and forty characters, and two lines cut most of the
-             words the card is there to say. */
-          <span
+        {/* What the work is, in its own words: the start of the
+            description, two lines at most and cut with an ellipsis. It
+            comes with the row, so the card is this tall from its first
+            frame; a task with no description draws nothing here and takes
+            no room. */}
+        {shows.excerpt && t.excerpt && (
+          <p
+            data-excerpt
             data-task-excerpt
             data-text
-            title={t.excerpt}
-            className="mt-1.5 block text-sm leading-5 [overflow-wrap:anywhere]"
-            style={{ color: t.completed_at ? 'var(--ink-3)' : 'var(--ink-2)', letterSpacing: 'var(--track-body)' }}
+            className={`mt-1 line-clamp-2 ${under} text-sm [overflow-wrap:anywhere] text-ink-3`}
+            style={{ letterSpacing: 'var(--track-body)' }}
           >
             {t.excerpt}
-          </span>
+          </p>
         )}
+
+        {/* What an agent's runner is doing on it now, a line that opens
+            while it works and closes when it is done — `RunLine`, */}
+        <RunLine taskId={t.id} on={shows.agentRun} card className={under} />
 
         {/*
           What is true about it, as chips.
@@ -323,14 +339,20 @@ export function cardRenderer({
               ),
             })
           }
-          if (shows.labels) {
+          if (label !== undefined) {
+            /* On the board of labels, the ones the column is not — always,
+               as the board of members draws the other faces. */
+            for (const l of t.labels ?? []) {
+              if (l.id !== label) chips.push({ node: <LabelChip key={l.id} label={l} size={13} tight />, bare: true })
+            }
+          } else if (shows.labels) {
             for (const l of t.labels ?? []) {
               chips.push({ node: <LabelChip key={l.id} label={l} size={13} tight />, bare: true })
             }
           }
           if (chips.length === 0) return null
           return (
-            <div className="mt-2 flex flex-wrap items-center gap-1">
+            <div className={`mt-2 flex flex-wrap items-center gap-1 ${under}`}>
               {chips.map((chip, at) => (
                 <span
                   key={at}
@@ -377,7 +399,10 @@ export function cardRenderer({
             forty cards is four lines of grey nobody is reading on a board
             somebody is scanning for titles. */}
         {shows.dates && (
-          <div className="mt-2 flex flex-wrap items-center gap-3 text-sm text-ink-3" style={{ letterSpacing: 'var(--track-body)' }}>
+          <div
+            className={`mt-2 flex flex-wrap items-center gap-3 text-sm text-ink-3 ${under}`}
+            style={{ letterSpacing: 'var(--track-body)' }}
+          >
             {t.created_at && <span className="whitespace-nowrap">{W.created(short(t.created_at))}</span>}
             <span className="whitespace-nowrap">{W.updated(short(t.decided_at))}</span>
           </div>

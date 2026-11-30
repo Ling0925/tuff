@@ -28,6 +28,8 @@ export const EDITOR = say({
   numberedList: ['Numbered list', 'Liste numérotée', '编号列表'],
   quote: ['Quote', 'Citation', '引用'],
   codeBlock: ['Code block', 'Bloc de code', '代码块'],
+  formula: ['Formula', 'Formule'],
+  formulaFind: ['math equation LaTeX', 'maths équation LaTeX'],
   divider: ['Divider', 'Séparateur', '分隔线'],
   table: ['Table', 'Tableau', '表格'],
   link: ['Link', 'Lien', '链接'],

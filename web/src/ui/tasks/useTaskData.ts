@@ -60,7 +60,17 @@ export function useTaskData({
      see `data/memory.ts`. */
   const [tasks, setTasks] = useState<Task[] | null>(() => recall(`tasks:${projectId}`))
   const wide = useWide()
-  const view = viewOf(mode, group, wide)
+  /* The fork's explicit label board, and upstream's board grouped by label,
+     are the same drawing. The grouping URL is desk-only upstream; the
+     explicit mode stays available on a phone. */
+  const view: 'list' | 'board' | 'people' | 'labels' =
+    mode === 'labels' || (mode === 'board' && group === 'label' && wide)
+      ? 'labels'
+      : mode === 'board'
+        ? group === 'who' && wide
+          ? 'people'
+          : 'board'
+        : 'list'
   /* What a row or a card shows is kept for the list and the board; the
      people view draws the board's cards, so it shares the board's answers. */
   const drawing = view === 'list' ? 'list' : 'board'

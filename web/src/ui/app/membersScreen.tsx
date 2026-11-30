@@ -1,4 +1,5 @@
-import { membersDoor } from '../../data/doors.js'
+import { doorsAway, membersDoor } from '../../data/doors.js'
+import { TOP_BAR } from '../../words/topBar.js'
 import { PLACES, HEADS, LOCALE } from '../../data/words.js'
 import { APP as W } from '../../words/app.js'
 import { api } from '../../data/api.js'
@@ -8,7 +9,7 @@ import { type Invitation, type Project } from './model.js'
 import { reachOf, NoAgents, AgentPage } from '../Agents.jsx'
 import { readAgentWork } from '../AgentWeek.jsx'
 import { AGENTS } from '../../words/agents.js'
-import { readPerson } from '../Stats.jsx'
+import { readPerson, warmPerson } from '../Stats.jsx'
 import { PageTitle, Fluid, Avatar, Empty, GroupLabel, findField } from '../kit.jsx'
 import { Icon } from '../glyphs.jsx'
 import { Person } from './person.jsx'
@@ -105,6 +106,31 @@ export function membersScreen({
                 <Icon name="plusThin" size={15} />
               </button>
             )}
+            {/* On a workspace's own domain, which keeps inviting shut: the
+                same "+" as a link to this screen at usetuff.com, with the
+                arrow that says it leaves. */}
+            {!mayInvite &&
+              !mayConnect &&
+              (() => {
+                const at = doorsAway(me).invite
+                if (!at) return null
+                const said = `${W.invitePeople} — ${TOP_BAR.opensAt(new URL(at).host)}`
+                return (
+                  <a
+                    data-control
+                    data-testid="members-add-away"
+                    href={at}
+                    target="_blank"
+                    rel="noreferrer"
+                    aria-label={said}
+                    title={said}
+                    className="flex h-9 shrink-0 items-center justify-center gap-1 rounded-full bg-track px-3 text-ink-2"
+                  >
+                    <Icon name="plusThin" size={15} />
+                    <Icon name="away" size={12} />
+                  </a>
+                )
+              })()}
           </div>
           {/* Found by name — a workspace is not a short list. */}
           <div className="shrink-0 px-3 pb-2">
@@ -139,7 +165,11 @@ export function membersScreen({
                      is linking to them rather than to the list they are in. */
                   data-selected={(beneath.view === 'members' && beneath.actorId === p.actor_id) || undefined}
                   onClick={() => navigate({ view: 'members', actorId: p.actor_id })}
-                  /* Read ahead under the pointer, so the page opens whole. */
+                  /* Read ahead under the pointer, so the page opens whole —
+                     and the first few before anybody points (`warmPerson`). */
+                  ref={(el) => {
+                    if (el) warmPerson(p.actor_id)
+                  }}
                   onPointerEnter={() => void readPerson(p.actor_id).catch(() => {})}
                   className="flex w-full shrink-0 items-center gap-3 rounded-[var(--r-row)] px-2 text-left"
                   style={{
@@ -286,10 +316,15 @@ export function membersScreen({
                   onChanged={async () => {
                     await Promise.all([loadAgents(), load()])
                   }}
+                  onAgain={loadAgents}
                   onProject={(projectId) => navigate({ view: 'projects', projectId, tool: 'tasks' })}
                   onOpen={(projectId, taskId) => navigate({ view: 'projects', projectId, tool: 'tasks', objectId: taskId })}
                   onOpenIn={(projectId, tool, objectId) => navigate({ view: 'projects', projectId, tool, objectId })}
                   onMessage={(actorId) => void startDirect(actorId, true)}
+                  /* Its tab is in the address: a press is a new entry,
+                     so back returns to the tab before. */
+                  tab={beneath.view === 'members' ? beneath.tab : undefined}
+                  onTab={(tab) => navigate({ view: 'members', actorId: agentOpen.actor_id, ...(tab === 'overview' ? {} : { tab }) })}
                 />
               )
             ) : (
@@ -368,14 +403,17 @@ function OutInvite({
             holds has the whole width under it. */}
         <span className="flex items-center gap-2">
           <span className="min-w-px flex-1 truncate text-base text-ink">{i.email ?? W.anyoneWithTheLink}</span>
+          {/* Its link went with the workspace's own domain: the press it
+              needs is in sight, not behind the pointer. */}
           <button
             data-testid="resend-invite"
+            data-send-again={i.send_again ? '' : undefined}
             title={i.email ? undefined : W.copyNewLinkHint}
             disabled={busy}
-            className={quiet}
+            className={i.send_again ? 'shrink-0 text-xs text-accent' : quiet}
             onClick={() => void again()}
           >
-            {i.email ? W.resend : W.copyNewLink}
+            {i.send_again ? W.sendAgain : i.email ? W.resend : W.copyNewLink}
           </button>
           <button data-testid="revoke-invite" className={quiet} onClick={() => void onRevoke()}>
             {W.revoke}
@@ -383,6 +421,7 @@ function OutInvite({
         </span>
         <span data-invite-said={said ? '' : undefined} className="truncate text-badge text-ink-3">
           {said ??
+            (i.send_again ? W.linkStopped : null) ??
             [
               i.role === 'owner' ? W.owner : W.member,
               i.project_ids.length

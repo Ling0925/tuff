@@ -19,7 +19,9 @@ import { record } from './activity.js'
 import { LINES, doer, notify } from '../notify.js'
 import { subscribe } from './objects.js'
 import { faced, linkFor, put } from '../storage.js'
+import { rasterOf } from './files.js'
 import { statusByAgent } from '../doing.js'
+import { connectorOf, mayGive, othersSaid, workFromSaid, type WorkFrom } from '../intake.js'
 import { isMoment, pageSize, spendOn } from './limits.js'
 import { LABELS_FR, LABELS_ZH, SAMPLE, SAMPLE_FR, SAMPLE_ZH, TEMPLATES_FR, TEMPLATES_ZH, doc, listName, type Label } from '../templates.js'
 import { languageOf, type Language } from '../words.js'
@@ -534,20 +536,19 @@ projects.post('/projects/:id/icon', async (c) => {
   const form = await c.req.formData().catch(() => null)
   const picked = form?.get('file')
   if (!(picked instanceof File)) return c.json({ error: { code: 'invalid' } }, 400)
-  /* What a browser can draw, and nothing else: an SVG was taken and then
-     could not be shown — served as bytes nobody could name, and from this
-     origin it would be a document that runs script if opened. The web turns
-     one into a PNG before sending it. `data/picture.ts`. */
-  if (!['image/png', 'image/jpeg', 'image/gif', 'image/webp'].includes(picked.type)) {
-    return c.json({ error: { code: 'invalid', message: 'Use a PNG, JPEG, GIF or WebP image.' } }, 400)
-  }
   if (picked.size > 2 * 1024 * 1024) {
     return c.json({ error: { code: 'too_large', message: 'Images can be up to 2 MB.' } }, 413)
   }
-
+  /* What a browser can draw, and nothing else, by its bytes — never the
+     type the form says: an SVG was taken and then could not be shown, and
+     from this origin it would be a document that runs script if opened.
+     The web turns one into a PNG before sending it. `data/picture.ts`,
+     `rasterOf`. */
   const bytes = new Uint8Array(await picked.arrayBuffer())
+  const type = rasterOf(bytes)
+  if (!type) return c.json({ error: { code: 'invalid', message: 'Use a PNG, JPEG, GIF or WebP image.' } }, 400)
   const done = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
-    const stored = await put(ctx.workspaceId, bytes, picked.type)
+    const stored = await put(ctx.workspaceId, bytes, type)
     const rows = await tx<{ id: string }[]>`
       update project set icon_key = ${stored.key}
       where id = ${id} and deleted_at is null returning id`
@@ -871,17 +872,26 @@ const mayRun = (ctx: AuthContext, projectId: string): boolean =>
 projects.get('/projects/:id/members', async (c) => {
   const ctx = c.get('ctx')
   /* With what each agent says it is doing now. */
-  const [rows, doing] = await withActor(ctx.actorId, ctx.workspaceId, (tx) =>
+  const [rows, doing, mine] = await withActor(ctx.actorId, ctx.workspaceId, (tx) =>
     Promise.all([
       tx`select pm.actor_id, a.name, a.avatar_key, m.role, pm.rights,
               exists (select 1 from agent g where g.actor_id = pm.actor_id and g.deleted_at is null) as agent,
               /* Whose agent it is: who connected it — the panel that chooses
                  a document's people says it under the agent's name. */
-              (select c.name from agent g join actor c on c.id = g.created_by
-                where g.actor_id = pm.actor_id and g.deleted_at is null) as connected_by_name,
-              h.active_at
+              c.name as connected_by_name,
+              h.active_at,
+              /* Whom it takes work from —
+                 and for Chosen people how many besides its connector. */
+              g.takes_work_from, g.created_by as connected_by,
+              case when g.takes_work_from = 'people' then (
+               select count(*) from agent_work_giver w
+               where w.workspace_id = g.workspace_id and w.agent_id = g.actor_id and w.actor_id <> g.created_by
+                 and agent_picked(w.agent_id, w.workspace_id, w.actor_id))
+             end::int as chosen_others
        from project_member pm
        join actor a on a.id = pm.actor_id
+       left join agent g on g.actor_id = pm.actor_id and g.deleted_at is null
+       left join actor c on c.id = g.created_by
        left join membership m on m.actor_id = pm.actor_id
          and m.workspace_id = ${ctx.workspaceId} and m.deleted_at is null
        left join agents_last_here() h on h.actor_id = pm.actor_id
@@ -892,17 +902,25 @@ projects.get('/projects/:id/members', async (c) => {
        /* People first, the agents under them. */
        order by 6, a.name`,
       statusByAgent(tx),
+      connectorOf(tx, ctx),
     ]),
   )
   /* An agent's last visit, which a task it is working on shows. */
   return c.json({
-    members: rows.map(({ active_at, connected_by_name, ...r }) => ({
+    members: rows.map(({ active_at, connected_by_name, takes_work_from, connected_by, chosen_others, ...r }) => ({
       ...faced(r),
       ...(r.agent
         ? {
             active_at: active_at ? (active_at as Date).toISOString() : null,
             status: doing.get(String(r.actor_id)) ?? null,
             connected_by_name: connected_by_name ?? null,
+            takes_work_from: workFromSaid(takes_work_from as WorkFrom),
+            ...othersSaid(takes_work_from as WorkFrom, chosen_others),
+            may_give_work: mayGive(
+              ctx,
+              { actor_id: String(r.actor_id), takes_work_from: takes_work_from as WorkFrom, created_by: String(connected_by) },
+              mine,
+            ),
           }
         : {}),
     })),

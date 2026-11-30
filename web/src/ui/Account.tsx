@@ -7,6 +7,7 @@ import { chimeOn, setChime } from '../data/chime.js'
 import { Hairline, Panel, SectionHead, Select, Switch } from './kit.jsx'
 import { Line } from './account/line.jsx'
 import { zones, OnThisDevice } from './account/sessions.jsx'
+import { edition } from '../edition.jsx'
 export { Face } from './account/face.jsx'
 export { Tokens, SecondFactor } from './account/security.jsx'
 export { deviceOf, Sessions, warmPush, pushKnown } from './account/sessions.jsx'
@@ -197,6 +198,10 @@ export function Notifications() {
         </Line>
         <Hairline inset={16} />
         <OnThisDevice />
+        {/* In a browser on a Mac: whether Tuff's links open in the app.
+            The edition's;
+            the open edition has no Mac app and draws nothing. */}
+        {edition.desktop && <edition.desktop.OpenLinks />}
       </Panel>
     </section>
   )

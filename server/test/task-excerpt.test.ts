@@ -4,7 +4,7 @@ import { app } from '../src/http/routes.js'
 import { closeDb, makeOwner, makeProject } from './helpers.js'
 
 /* The row and the card carry what the description says, but not its
-   document: one flat line of at most two hundred and forty characters. */
+   document: one flat line of at most 160 characters, stored with the task. */
 after(closeDb)
 
 type Row = { id: string; title: string; excerpt: string | null }
@@ -53,7 +53,7 @@ test('a task row carries its description flattened and shortened', async () => {
   const byId = new Map(page.tasks.map((t) => [t.id, t]))
   assert.equal(byId.get(said)?.excerpt, 'First line with space Second line', 'flattened in order, whitespace collapsed')
   assert.equal(byId.get(empty)?.excerpt, null, 'no words is null, not an empty string')
-  assert.equal(byId.get(long)?.excerpt, 'x'.repeat(240), 'shortened before the row')
+  assert.equal(byId.get(long)?.excerpt, `${'x'.repeat(159)}…`, 'shortened before the row')
 
   const columns = await get<{ tasks: Row[] }>(`/api/projects/${project}/tasks?by=list`, me.token)
   assert.equal(columns.tasks.find((t) => t.id === said)?.excerpt, 'First line with space Second line', 'the board read carries it too')

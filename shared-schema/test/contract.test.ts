@@ -51,6 +51,11 @@ const MATRIX: [Action, Record<Who, boolean>][] = [
   ['token.revoke.any', { owner: true, member: false }],
   ['audit.read', { owner: true, member: false }],
   ['task.remind', { owner: true, member: true }],
+  ['message.remind', { owner: true, member: true }],
+  ['post.remind', { owner: true, member: true }],
+  ['post.seen', { owner: true, member: true }],
+  ['file.seen', { owner: true, member: true }],
+  ['message.schedule', { owner: true, member: true }],
 ]
 
 for (const [action, expected] of MATRIX) {
@@ -369,7 +374,9 @@ test('every action is reachable by somebody', () => {
         can(action, base(role, { instanceOwner: true })) ||
         /* `workspace.domain` only where a plan is said at all. */
         can(action, base(role, { plan: 'company' })) ||
-        can(action, base(role, { agent: true, viaMcp: true, plan: 'team' })),
+        can(action, base(role, { agent: true, viaMcp: true, plan: 'team' })) ||
+        /* `agent.run` by an agent reached by runner alone. */
+        can(action, base(role, { agent: true, viaMcp: true, plan: 'team', runner: true })),
     )
     assert.ok(anyone, `${action} is granted to no role at all`)
   }
@@ -414,6 +421,46 @@ test('an agent is managed by whoever connected it alone, and taken away by the o
   assert.equal(can('agent.remove', base('member', { connectedIt: true, plan: 'solo' })), true)
   assert.equal(can('agent.remove', base('owner', { viaMcp: true, plan: 'team' })), false)
   assert.equal(can('agent.remove', base('member', { connectedIt: true, agent: true })), false)
+})
+
+test('an agent takes work from whom its connector says, the owner not exempt', () => {
+  const fromConnector = { takesWorkFrom: 'connector' as const }
+  for (const role of Role.options) {
+    // Only me: its connector's side alone — whatever the role, the plan, the rights or the token.
+    assert.equal(can('agent.give', base(role, fromConnector)), false, `${role}, not its connector's`)
+    assert.equal(can('agent.give', base(role, { ...fromConnector, rights: ['manage'], plan: 'unlimited' })), false)
+    assert.equal(can('agent.give', base(role, { ...fromConnector, itsConnectorsOwn: true })), true)
+    assert.equal(can('agent.give', base(role, { ...fromConnector, itsConnectorsOwn: true, viaMcp: true, plan: 'team' })), true)
+    // Its connector's other agent hands it work; anybody else's agent does not.
+    assert.equal(can('agent.give', base(role, { ...fromConnector, itsConnectorsOwn: true, agent: true, viaMcp: true })), true)
+    assert.equal(can('agent.give', base(role, { ...fromConnector, agent: true, viaMcp: true })), false)
+    // Everyone on its projects, and unsaid: as every agent did before.
+    assert.equal(can('agent.give', base(role, { takesWorkFrom: 'project' })), true)
+    assert.equal(can('agent.give', base(role, { takesWorkFrom: 'project', agent: true, viaMcp: true, plan: 'team' })), true)
+    assert.equal(can('agent.give', base(role)), true)
+  }
+  // An owner unproved, or on a host, is asked the same question and no other.
+  assert.equal(can('agent.give', base('owner', { ...fromConnector, unproved: true })), false)
+  assert.equal(can('agent.give', base('owner', { ...fromConnector, itsConnectorsOwn: true, onAHost: true })), true)
+})
+
+test('an agent that takes work from chosen people takes it from its connector and whoever is picked', () => {
+  const chosen = { takesWorkFrom: 'people' as const }
+  for (const role of Role.options) {
+    assert.equal(can('agent.give', base(role, chosen)), false, `${role}, not picked`)
+    assert.equal(can('agent.give', base(role, { ...chosen, rights: ['manage'], plan: 'unlimited' })), false)
+    assert.equal(can('agent.give', base(role, { ...chosen, itsConnectorsOwn: true })), true)
+    assert.equal(can('agent.give', base(role, { ...chosen, onItsList: true })), true)
+    assert.equal(can('agent.give', base(role, { ...chosen, onItsList: true, viaMcp: true, plan: 'team' })), true)
+    // An agent picked counts only while it takes work from its connector alone, and that connector is picked.
+    assert.equal(can('agent.give', base(role, { ...chosen, onItsList: true, agent: true, viaMcp: true })), false)
+    assert.equal(
+      can('agent.give', base(role, { ...chosen, onItsList: true, itsConnectorOnItsList: true, agent: true, viaMcp: true })),
+      true,
+    )
+    // Its connector picked says nothing for an agent that is not.
+    assert.equal(can('agent.give', base(role, { ...chosen, itsConnectorOnItsList: true, agent: true, viaMcp: true })), false)
+  }
 })
 
 test('an agent’s week is read where the Members screen is open, or by whoever connected it', () => {
@@ -527,15 +574,61 @@ test('a feedback page is set up by whoever runs the project, on a paid plan, by 
   assert.equal(can('content.edit.any', page), false)
 })
 
+test('seen is said by a person in person: never an agent, a token or a link', () => {
+  // Anybody who can read it, which the database
+  // decides; a tool reading for somebody is not somebody seeing it.
+  for (const action of ['post.seen', 'file.seen'] as const) {
+    for (const role of Role.options) {
+      assert.equal(can(action, base(role, { inProject: false })), true, `${role} on ${action}`)
+      assert.equal(can(action, base(role, { viaMcp: true, plan: 'team' })), false, `${role} through MCP on ${action}`)
+      assert.equal(can(action, base(role, { agent: true })), false, `${role} as an agent on ${action}`)
+      assert.equal(can(action, base(role, { board: true })), false, `${role} on a board on ${action}`)
+      assert.equal(can(action, base(role, { feedbackPage: true, onItsPage: true })), false, `${role} on a feedback page on ${action}`)
+    }
+  }
+})
+
+test('who read past a message is its author’s question: in person, through a token or as an agent, never anybody else’s', () => {
+  // Reading it changes nothing, so a token
+  // and an agent asking about their own message are answered; the owner
+  // asking about somebody else's is not.
+  for (const role of Role.options) {
+    assert.equal(can('message.seen', base(role, { isAuthor: true, inProject: false })), true, `${role}, its author`)
+    assert.equal(can('message.seen', base(role, { isAuthor: true, viaMcp: true, plan: 'team' })), true, `${role} through a token`)
+    assert.equal(can('message.seen', base(role, { isAuthor: true, agent: true, viaMcp: true, plan: 'team' })), true, `${role} as an agent`)
+    assert.equal(can('message.seen', base(role, { isAuthor: false })), false, `${role}, not its author`)
+    assert.equal(can('message.seen', base(role, { isAuthor: false, rights: ['manage', 'edit.any'] })), false, `${role} running the project`)
+    assert.equal(can('message.seen', base(role, { isAuthor: true, board: true })), false, `${role} on a board`)
+    assert.equal(
+      can('message.seen', base(role, { isAuthor: true, feedbackPage: true, onItsPage: true })),
+      false,
+      `${role} on a feedback page`,
+    )
+  }
+})
+
 test('a reminder is for a person, through a token too, and never an agent’s or a link’s', () => {
   // Anybody who can see the task, which the
   // database decides — so a project they are not on is not asked here.
+  // A message's and an announcement's are the same rule.
+  for (const action of ['task.remind', 'message.remind', 'post.remind'] as const) {
+    for (const role of Role.options) {
+      assert.equal(can(action, base(role, { inProject: false })), true, `${role} on ${action}`)
+      assert.equal(can(action, base(role, { viaMcp: true, plan: 'team' })), true, `${role} through MCP on ${action}`)
+      assert.equal(can(action, base(role, { agent: true })), false, `${role} as an agent on ${action}`)
+      assert.equal(can(action, base(role, { board: true })), false, `${role} on a board on ${action}`)
+      assert.equal(can(action, base(role, { feedbackPage: true, onItsPage: true })), false, `${role} on a feedback page on ${action}`)
+    }
+  }
+})
+
+test('a scheduled message is a person’s own press: never a token’s, an agent’s, a link’s or an unproved address’s', () => {
   for (const role of Role.options) {
-    assert.equal(can('task.remind', base(role, { inProject: false })), true)
-    assert.equal(can('task.remind', base(role, { viaMcp: true, plan: 'team' })), true, `${role} through MCP`)
-    assert.equal(can('task.remind', base(role, { agent: true })), false, `${role} as an agent`)
-    assert.equal(can('task.remind', base(role, { board: true })), false, `${role} on a board`)
-    assert.equal(can('task.remind', base(role, { feedbackPage: true, onItsPage: true })), false, `${role} on a feedback page`)
+    assert.equal(can('message.schedule', base(role, { inProject: false })), true, `${role}`)
+    assert.equal(can('message.schedule', base(role, { viaMcp: true, plan: 'team' })), false, `${role} through a token`)
+    assert.equal(can('message.schedule', base(role, { agent: true })), false, `${role} as an agent`)
+    assert.equal(can('message.schedule', base(role, { board: true })), false, `${role} on a board`)
+    assert.equal(can('message.schedule', base(role, { feedbackPage: true, onItsPage: true })), false, `${role} on a feedback page`)
   }
 })
 
@@ -602,6 +695,17 @@ test('only an agent asks with choices, and only a person answers', () => {
   }
   assert.equal(can('question.ask', base('member', { agent: true, viaMcp: true, plan: 'team', inProject: false })), false)
   assert.equal(can('question.answer', base('member', { inProject: false })), false)
+})
+
+/* Only an agent reached by runner, through its own token, works as one. */
+test('only an agent reached by runner works as a runner', () => {
+  for (const role of Role.options) {
+    assert.equal(can('agent.run', base(role)), false, `${role} in person`)
+    assert.equal(can('agent.run', base(role, { runner: true })), false, `${role} in person, saying runner`)
+    assert.equal(can('agent.run', base(role, { viaMcp: true, plan: 'team', runner: true })), false, `${role}'s own token`)
+    assert.equal(can('agent.run', base(role, { agent: true, viaMcp: true, plan: 'team' })), false, `${role} agent by another way`)
+    assert.equal(can('agent.run', base(role, { agent: true, viaMcp: true, plan: 'team', runner: true })), true, `${role} runner agent`)
+  }
 })
 
 /* Only an agent says what it is doing. */

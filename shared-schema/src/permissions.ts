@@ -172,6 +172,34 @@ export const Action = z.enum([
    */
   'task.remind',
   /*
+   * The same on a message and on an announcement.
+   * Anybody who can read it, which the
+   * database decides again when the moment comes; never an agent.
+   */
+  'message.remind',
+  'post.remind',
+  /*
+   * Saying you were shown an announcement or a document, for its Seen by.
+   * Anybody who can read it, which the database
+   * decides; never an agent, and never through a token: a tool reading on
+   * somebody's behalf is not somebody it reached.
+   */
+  'post.seen',
+  'file.seen',
+  /*
+   * Asking who has read past a message.
+   * Its author's alone, in person, through their token, or an agent about
+   * its own: reading it changes nothing. Which room is the database's to
+   * say; who wrote it is the handler's (`isAuthor`).
+   */
+  'message.seen',
+  /*
+   * A message written now that goes out later.
+   * Writing, moving, editing, sending at once and deleting one of your own.
+   * Which room is the database's to say, again when it goes; never an agent.
+   */
+  'message.schedule',
+  /*
    * A question with choices on a task, and the press that answers it.
    * Asking is an agent's alone, where it
    * may comment: the buttons are for somebody waiting elsewhere. Answering
@@ -213,12 +241,28 @@ export const Action = z.enum([
    */
   'agent.remove',
   /*
+   * Giving an agent work — assigning it a task, waking it with a mention or
+   * a reply, naming it on a list, putting it on a copy. An agent says whom
+   * it takes work from (`takesWorkFrom`): its connector, everybody on its
+   * projects, or its connector and the people its manager chose. Asked of
+   * the agent's setting and of who is giving, not of the giver's right to
+   * assign at all, which is asked as before. The agent work from spec,
+   */
+  'agent.give',
+  /*
    * Reading what one agent did this week or month — the tasks it took and
    * finished, the questions it asked, what it spent. Whoever the Members
    * screen is open to, and whoever connected it, since it works for them;
    * the rows stay the reader's own.
    */
   'agent.work.read',
+  /*
+   * Working as a runner — saying hello, taking a run, saying its steps and
+   * how it ended. An agent's own, through its own
+   * token, and only while it is reached by runner: a person, a person's
+   * token or session, and an agent reached any other way are refused.
+   */
+  'agent.run',
   /*
    * Setting up a project's public feedback page.
    * Whoever runs the project, on a paid plan, and never through a token:
@@ -294,6 +338,12 @@ const FIXED: Partial<Record<Action, Grant>> = {
   'content.edit.own': ['owner', 'member'],
   'activity.read': ['owner', 'member'],
   'task.remind': ['owner', 'member'],
+  'message.remind': ['owner', 'member'],
+  'post.remind': ['owner', 'member'],
+  'post.seen': ['owner', 'member'],
+  'file.seen': ['owner', 'member'],
+  'message.seen': ['owner', 'member'],
+  'message.schedule': ['owner', 'member'],
   'question.ask': ['owner', 'member'],
   'question.answer': ['owner', 'member'],
   'agent.status': ['owner', 'member'],
@@ -421,6 +471,35 @@ export type PermissionInput = {
   /** Whether the one asking connected the agent in question — `agent.manage`;
       for `content.edit.said`, the live agent that wrote the words. */
   connectedIt?: boolean
+  /**
+   * Whom the agent in question takes work from — `agent.give`,
+   * `connector`, `project` (anybody on
+   * its projects), or `people` (its connector and the people its manager
+   * chose). Unsaid is `project`, what
+   * every agent did before.
+   */
+  takesWorkFrom?: 'connector' | 'project' | 'people'
+  /**
+   * Whether the one giving is that agent's own side: whoever connected it
+   * (in person or through their own token), another live agent the same
+   * person connected, or the agent itself.
+   */
+  itsConnectorsOwn?: boolean
+  /**
+   * Whether the one giving is on the agent's list of chosen people, and
+   * still in the workspace — `agent.give` for an agent that takes work
+   * from chosen people.
+   */
+  onItsList?: boolean
+  /**
+   * For an agent giving: whether it takes work only from its own connector,
+   * and that connector is on the list too. An agent on the list that takes
+   * work from anybody wider is no gate: whoever reaches it would reach this
+   * agent through it (the rule Only me has).
+   */
+  itsConnectorOnItsList?: boolean
+  /** Whether the agent asking is reached by runner — `agent.run`, */
+  runner?: boolean
   /** Whether the deployment trusts this person to run the product. */
   operator?: boolean
   /** Whether this person owns the server it runs on. */
@@ -486,6 +565,10 @@ export type PermissionInput = {
  * relies on somebody reading it, and people click OK without reading.
  */
 export const NEVER_VIA_MCP: readonly Action[] = [
+  /* A message that goes out later as a person is that person pressing
+     Send, not a tool on their behalf: what went out would read as typed in
+     person, without the mark a tool's message carries. */
+  'message.schedule',
   /* A session's to open, never a token's: a narrow key turned wide. */
   'workspace.create',
   'workspace.enter',
@@ -545,6 +628,10 @@ export const NEVER_VIA_MCP: readonly Action[] = [
   'question.answer',
   /* Who takes a list's new tasks. */
   'list.agent',
+  /* A tool reading an announcement or a document for somebody is not
+     somebody seeing it. */
+  'post.seen',
+  'file.seen',
   /* What every agent on a project is told to read first. */
   'file.for_agents',
 ]
@@ -570,7 +657,7 @@ const NEVER_AN_AGENT: readonly Action[] = [
   'project.create', 'project.member.add', 'project.member.remove', 'project.leave', 'project.archive', 'project.tools',
   'people.invite', 'people.role', 'members.read', 'agent.connect', 'agent.manage', 'agent.remove', 'agent.work.read', 'token.issue.own',
   'channel.create', 'channel.create.workspace', 'channel.delete', 'task.delete', 'file.delete', 'file.share', 'post.publish', 'time.any', 'feedback.manage',
-  'instance', 'task.remind', 'hook.manage', 'question.answer', 'workspace.leave', 'channel.leave', 'list.agent',
+  'instance', 'task.remind', 'message.remind', 'post.remind', 'post.seen', 'file.seen', 'message.schedule', 'hook.manage', 'question.answer', 'workspace.leave', 'channel.leave', 'list.agent',
   'file.for_agents',
 ]
 
@@ -619,6 +706,9 @@ export const NEVER_UNPROVED: readonly Action[] = [
   'workspace.create', 'workspace.enter', 'workspace.confirm', 'workspace.billing', 'workspace.transfer', 'workspace.delete',
   'workspace.domain', 'people.invite', 'people.role', 'token.issue.own', 'token.revoke.any', 'audit.read',
   'agent.connect', 'agent.manage', 'agent.remove', 'feedback.manage', 'operator', 'instance', 'hook.manage',
+  /* Something left running as the account, which the real owner would send
+     after proving the address. */
+  'message.schedule',
 ]
 
 /*
@@ -632,6 +722,9 @@ export const NEVER_ON_A_HOST: readonly Action[] = [
   'workspace.create', 'workspace.enter', 'workspace.confirm', 'workspace.leave',
   'workspace.billing', 'workspace.transfer', 'workspace.delete', 'workspace.domain',
   'token.issue.own', 'token.revoke.any', 'agent.connect', 'agent.manage',
+  /* And an agent disconnected, or a connection made as it ended: as
+     lasting as connecting one, and somebody else's work stopped. */
+  'agent.remove',
   /* People let in or given a role, and what sends the workspace's work out
      of it — webhooks, Slack, GitHub (behind `audit.read`), a room's
      incoming hooks, a public feedback page: each outlives the session. A
@@ -646,6 +739,23 @@ export function can(action: Action, input: PermissionInput): boolean {
 
   if (input.board) return ON_A_BOARD.includes(action)
   if (input.feedbackPage) return input.onItsPage === true && ON_A_FEEDBACK_PAGE.includes(action)
+
+  /*
+   * Whom an agent takes work from. Its own
+   * setting, and nothing about the giver but whether they are its
+   * connector's side: not the owner's role, not a plan, not a right. An
+   * owner giving work to somebody's personal agent, which runs on that
+   * person's machine, is the case this is for. Whether the giver may
+   * assign at all is the endpoint's other question.
+   */
+  if (action === 'agent.give') {
+    if (input.itsConnectorsOwn === true) return true
+    /* Chosen people: somebody picked, still in the workspace; an agent
+       picked only while it, too, takes work from its connector alone, and
+       that connector is picked. */
+    if (input.takesWorkFrom === 'people') return input.onItsList === true && (input.agent !== true || input.itsConnectorOnItsList === true)
+    return input.takesWorkFrom !== 'connector'
+  }
 
   /* A member's rights in the workspace it joined, and no more: an owner's
      role held by an unproved account counts as a member's. */
@@ -667,6 +777,9 @@ export function can(action: Action, input: PermissionInput): boolean {
   if (input.tokenLimited && (input.outsideToken || NEVER_A_LIMITED_TOKEN.includes(action))) return false
 
   if (action === 'agent.use') return true
+  /* Only an agent, through its own token, reached by runner — never a
+     person in a session, never a person's token. */
+  if (action === 'agent.run') return input.agent === true && input.viaMcp === true && input.runner === true
   /* Only where a plan is said at all: the community edition never says
      one, and has no domains to set. An agent is never an owner. */
   if (action === 'workspace.domain') return role === 'owner' && input.plan !== undefined && input.agent !== true
@@ -844,6 +957,10 @@ export function can(action: Action, input: PermissionInput): boolean {
     if (input.maySeeMembers != null) return input.maySeeMembers && role === 'member'
     return role === 'member' && settings.who_sees_members === 'members'
   }
+
+  /* Seen by on a message is its author's question, and nobody else's —
+     the owner's neither. */
+  if (action === 'message.seen' && input.isAuthor !== true) return false
 
   const grant = FIXED[action]
   if (!grant) return false

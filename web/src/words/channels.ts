@@ -49,12 +49,18 @@ export const CHANNELS = say({
     'Notification uniquement quand quelqu’un vous mentionne. Les autres messages affichent un nombre en gris.',
     '仅当有人提及你时通知。其他消息显示为灰色计数。',
   ],
-  nothing: ['Nothing', 'Rien', '无'],
-  nothingSaid: [
-    'Muted. A grey count, no notifications.',
-    'En sourdine. Un nombre en gris, aucune notification.',
-    '已静音。显示灰色计数，不发送通知。',
-  ],
+  mute: ['Mute', 'Mettre en sourdine'],
+  muteSaid: ['A grey count, no notifications.', 'Un nombre en gris, aucune notification.'],
+  forAnHour: ['For 1 hour', 'Pendant 1 heure'],
+  untilTomorrow: ['Until tomorrow', 'Jusqu’à demain'],
+  untilMonday: ['Until Monday', 'Jusqu’à lundi'],
+  untilBackOn: ['Until I turn it back on', 'Jusqu’à ce que je la réactive'],
+  muted: ['Muted', 'En sourdine'],
+  /* "Muted until 9:00", "Muted until tomorrow at 9:00", "Muted until Mon at 9:00". */
+  mutedUntil: [(when: string) => `Muted until ${when}`, (when: string) => `En sourdine jusqu’à ${when}`],
+  tomorrowAt: [(time: string) => `tomorrow at ${time}`, (time: string) => `demain, ${time}`],
+  dayAt: [(day: string, time: string) => `${day} at ${time}`, (day: string, time: string) => `${day}, ${time}`],
+  turnBackOn: ['Turn back on', 'Réactiver'],
   notificationsFor: [
     (room: string) => `Notifications for ${room}`,
     (room: string) => `Notifications pour ${room}`,
@@ -98,4 +104,10 @@ export const CHANNELS = say({
   remove: ['Remove', 'Supprimer', '移除'],
   removeSure: ['Remove this webhook?', 'Supprimer ce webhook ?', '移除此 Webhook？'],
   done: ['Done', 'Terminé', '完成'],
+  nothing: ['Nothing', 'Rien', '无'],
+  nothingSaid: [
+    'Muted. A grey count, no notifications.',
+    'En sourdine. Un nombre en gris, aucune notification.',
+    '已静音。显示灰色计数，不发送通知。',
+  ],
 })

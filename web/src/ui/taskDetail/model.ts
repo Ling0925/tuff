@@ -8,6 +8,7 @@ import { recall, remember } from '../../data/memory.js'
 import { type Comment } from '../Comments.jsx'
 import { type Event } from '../../data/said.js'
 import { SHOWN } from './time.jsx'
+import type { Run } from '../../data/runs.js'
 import { readAside } from './triage.jsx'
 import { type Related } from './blockers.jsx'
 
@@ -283,6 +284,8 @@ export type Read = {
   time: Spent[]
   /** What AI tools reported spending on it. */
   spend?: AiSpent[]
+  /** Its latest runs of an agent reached by runner. */
+  runs?: Run[]
   /** Signed links for the files its body and comments hold. */
   files?: Record<string, string>
   /** The copies to draw, for the pictures that have one. */

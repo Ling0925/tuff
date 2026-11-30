@@ -57,6 +57,11 @@ minute (`agentHere` in `presence.ts`, from `authenticate`). Five minutes
 after its last call it is away, as a person is five minutes after the tab
 went to the back.
 
+A runner's goodbye (`POST /api/runner/bye`) is the one call
+that is not: it says the agent has stopped working, so it stamps nothing
+and puts `seen_at` back past the five minutes, and the agent reads away at
+once rather than five minutes after its runner was stopped.
+
 Only an agent's token. A person's own token is their tool at work — Claude
 Code on their laptop at three in the morning — and is not them looking, so
 it stamps nothing.

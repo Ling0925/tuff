@@ -82,8 +82,9 @@ test('an agent is renamed on its page and given a new token there, shown once', 
   await open.getByTestId('agent-name').press('Escape')
   await expect(open.getByTestId('agent-name')).toHaveValue(renamed)
 
-  // A new token: asked first, then shown once with its setup.
-  await open.getByTestId('agent-new-token').click()
+  // A new token, behind ⋯ as a person's removal is: asked first, then shown once with its setup.
+  await open.getByTestId('agent-menu').click()
+  await page.getByTestId('agent-new-token').click()
   const dialog = page.getByTestId('agent-new-token-dialog')
   await expect(dialog).toContainText('The old token stops working now')
   await dialog.getByTestId('agent-new-token-go').click()

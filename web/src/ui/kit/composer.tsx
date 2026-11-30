@@ -6,7 +6,7 @@ import { api } from '../../data/api.js'
 import { type Attached } from '../../data/upload.js'
 import { useLinkCard } from '../../data/linkCard.js'
 import { type Card, LinkCard } from '../LinkCard.jsx'
-import { Avatar } from './avatar.jsx'
+import { Avatar, NotTold } from './avatar.jsx'
 import { useAttach } from './attach.jsx'
 import { notALogin } from './fields.jsx'
 
@@ -27,7 +27,15 @@ type Nameable = {
 }
 
 /** Somebody @ can name on a line: who they are and the face to show. */
-type Nameable2 = { actor_id: string; name: string; avatar_url?: string | null | undefined }
+type Nameable2 = {
+  actor_id: string
+  name: string
+  avatar_url?: string | null | undefined
+  /* An agent, and whether it will be told. */
+  agent?: boolean | undefined
+  may_give_work?: boolean | undefined
+  connected_by_name?: string | null | undefined
+}
 
 /**
  * @ on a line of plain words: who it could be, over the line, and what was
@@ -86,7 +94,8 @@ export function useNaming(value: string, onChange: (v: string) => void, people: 
           style={{ height: 'var(--row-h)', background: i === called ? 'var(--hover)' : undefined }}
         >
           <Avatar id={p.actor_id} name={p.name} url={p.avatar_url ?? null} size={20} />
-          <span className="truncate">{p.name}</span>
+          <span className="min-w-px flex-1 truncate">{p.name}</span>
+          <NotTold p={p} />
         </button>
       ))}
     </div>

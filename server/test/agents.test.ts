@@ -254,9 +254,10 @@ test('an agent’s face is set and taken off by whoever connected it, nobody els
   const carol = await addPerson(boss.ctx, boss.workspaceId, 'member', [p])
   const carolToken = await signedIn(carol.actorId, boss.workspaceId)
 
-  const upload = async (as: string, type = 'image/png') => {
+  const PNG = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])
+  const upload = async (as: string, type = 'image/png', bytes: Uint8Array<ArrayBuffer> = PNG) => {
     const form = new FormData()
-    form.append('file', new Blob([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])], { type }), 'face.png')
+    form.append('file', new Blob([bytes], { type }), 'face.png')
     const res = await app.request(`/api/agents/${agent}/avatar`, { method: 'POST', headers: { authorization: `Bearer ${as}` }, body: form })
     return res.status
   }
@@ -273,7 +274,10 @@ test('an agent’s face is set and taken off by whoever connected it, nobody els
 
   assert.equal(await upload(carolToken), 403)
   assert.equal(await face(), null)
-  assert.equal(await upload(bobToken, 'image/svg+xml'), 400)
+  const svg = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>')
+  assert.equal(await upload(bobToken, 'image/svg+xml', svg), 400)
+  // Its bytes, not the type the form says (the eighth audit).
+  assert.equal(await upload(bobToken, 'image/png', svg), 400)
   assert.equal(await upload(bobToken), 200)
   assert.ok(await face())
   // The same face wherever the people are listed.
@@ -591,7 +595,7 @@ test('an agent’s webhook carries the receiver’s own key: set, replaced and r
   assert.equal(await keyed(carolToken), undefined)
 
   // Sent beside the signature, which still holds.
-  const task = await send('POST', `/api/projects/${p}/tasks`, boss.token, { title: 'Wake up', assignee_ids: [agent] })
+  const task = await send('POST', `/api/projects/${p}/tasks`, bobToken, { title: 'Wake up', assignee_ids: [agent] })
   assert.equal(task.status, 201)
   const seen: { headers: Record<string, string>; body: string }[] = []
   const catcher = async (_url: string, init: { headers: Record<string, string>; body: string }) => {
@@ -636,7 +640,7 @@ test('an agent’s webhook carries the receiver’s own key: set, replaced and r
   assert.equal(logged!.n, 0)
 
   // Removed: the next delivery carries none.
-  await send('POST', `/api/projects/${p}/tasks`, boss.token, { title: 'Again', assignee_ids: [agent] })
+  await send('POST', `/api/projects/${p}/tasks`, bobToken, { title: 'Again', assignee_ids: [agent] })
   seen.length = 0
   await deliverDue(50, catcher, boss.workspaceId)
   assert.equal(seen.length, 1)
@@ -836,7 +840,7 @@ test('an agent’s reach is changed on its page: by whoever manages it, checked 
   assert.equal(same.body.secret, undefined)
   assert.equal((await row()).authorization_set, true)
   // Queued for the first receiver and not yet sent: not sent to the next.
-  await send('POST', `/api/projects/${p}/tasks`, boss.token, { title: 'For the first', assignee_ids: [agent] })
+  await send('POST', `/api/projects/${p}/tasks`, bobToken, { title: 'For the first', assignee_ids: [agent] })
   assert.equal(await pending(), 1)
   const moved = await reach(bobToken, { reach: 'webhook', url: OTHER })
   assert.equal(moved.body.authorization_cleared, true)
@@ -847,7 +851,7 @@ test('an agent’s reach is changed on its page: by whoever manages it, checked 
   assert.match(next, /^whs_/)
   assert.notEqual(next, toHook.body.secret)
   // Delivered to the new address without the old key, signed with the new secret alone.
-  await send('POST', `/api/projects/${p}/tasks`, boss.token, { title: 'Moved', assignee_ids: [agent] })
+  await send('POST', `/api/projects/${p}/tasks`, bobToken, { title: 'Moved', assignee_ids: [agent] })
   await deliverDue(50, catcher, boss.workspaceId)
   assert.equal(seen.length, 1)
   assert.equal(seen[0]!.url, OTHER)
@@ -886,7 +890,7 @@ test('an agent’s reach is changed on its page: by whoever manages it, checked 
 
   // To MCP: deliveries stop, the address and the key go.
   await reach(bobToken, { reach: 'webhook', url: HOOK, authorization: KEY })
-  await send('POST', `/api/projects/${p}/tasks`, boss.token, { title: 'Before MCP', assignee_ids: [agent] })
+  await send('POST', `/api/projects/${p}/tasks`, bobToken, { title: 'Before MCP', assignee_ids: [agent] })
   assert.equal(await pending(), 1)
   const toMcp = await reach(bobToken, { reach: 'mcp' })
   assert.equal(toMcp.status, 200)
@@ -901,7 +905,7 @@ test('an agent’s reach is changed on its page: by whoever manages it, checked 
   assert.equal(gone!.n, 0)
   r = await row()
   assert.deepEqual([r.reach, r.webhook_url, r.authorization_set], ['mcp', undefined, undefined])
-  await send('POST', `/api/projects/${p}/tasks`, boss.token, { title: 'Nobody hears', assignee_ids: [agent] })
+  await send('POST', `/api/projects/${p}/tasks`, bobToken, { title: 'Nobody hears', assignee_ids: [agent] })
   seen.length = 0
   await deliverDue(50, catcher, boss.workspaceId)
   assert.equal(seen.length, 0)

@@ -67,8 +67,16 @@ export const KIT = say({
     (when: string) => `代理 · ${when} 起离开`,
   ],
   agentNotYet: ['Agent · not connected yet', 'Agent · pas encore connecté', '代理 · 尚未连接'],
+  takesOnlyFrom: [
+    (name: string, others = 0) =>
+      others > 0 ? `Takes work only from ${name} and ${others} ${others === 1 ? 'other' : 'others'}` : `Takes work only from ${name}`,
+    (name: string, others = 0) =>
+      others > 0
+        ? `N’accepte du travail que de ${name} et ${others === 1 ? 'd’une autre personne' : `de ${others} autres personnes`}`
+        : `N’accepte du travail que de ${name}`,
+  ],
+  notTold: ['Won’t be told', 'Ne sera pas prévenu'],
   projectIs: [(name: string) => `Project: ${name}`, (name: string) => `Projet : ${name}`, (name: string) => `项目：${name}`],
-  statusIs: [(name: string) => `Status: ${name}`, (name: string) => `Statut : ${name}`, (name: string) => `状态：${name}`],
   chooseAProject: ['Choose a project', 'Choisir un projet', '选择项目'],
   findAProject: ['Find a project', 'Trouver un projet', '查找项目'],
   noMatchingProjects: ['No matching projects.', 'Aucun projet correspondant.', '没有匹配的项目。'],
@@ -116,4 +124,5 @@ export const KIT = say({
     'Nous vous enverrons un code par e-mail pour confirmer votre identité.',
     '我们会通过邮件发送验证码，以确认是你本人。',
   ],
+  statusIs: [(name: string) => `Status: ${name}`, (name: string) => `Statut : ${name}`, (name: string) => `状态：${name}`],
 })

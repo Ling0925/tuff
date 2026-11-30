@@ -12,6 +12,8 @@ export const AUTH_DEFINERS = [
   'accept_invite',
   'agent_end_tokens',
   'agent_oauth_end',
+  /* 345: which app began a start, for the Mac app's way back. */
+  'auth_app_start_client',
   'auth_app_start_once',
   'auth_change_password',
   'auth_claim_email',
@@ -30,6 +32,8 @@ export const AUTH_DEFINERS = [
   'auth_identity_forget',
   'auth_identity_link',
   'auth_identity_remove',
+  /* 328: an invitation bound to the workspace's own domain before its letter goes. */
+  'auth_invite_bind',
   'auth_invite_delivered',
   'auth_lookup_user',
   /* 315: Join or Leave a workspace joined before the proof. */
@@ -64,7 +68,10 @@ export const AUTH_DEFINERS = [
   'digest_off',
   'github_person_retoken',
   'github_person_token',
+  /* 328: a code asked beside an invitation on a host. */
+  'host_code_ask',
   'host_code_live',
+  'host_code_live_for',
   'host_code_make',
   'host_code_spend',
   'host_code_try',

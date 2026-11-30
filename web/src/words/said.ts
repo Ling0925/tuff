@@ -93,6 +93,7 @@ export const DONE = say<Record<string, string>>({
     'a modifié l’agent qui prend les nouvelles tâches d’une liste',
     '更改了负责列表新任务的代理',
   ],
+  'agent.run_stopped': ['stopped an agent working on', 'a arrêté un agent qui travaillait sur', '停止了正在处理任务的代理'],
   'task.import': ['imported tasks from a spreadsheet', 'a importé des tâches depuis un tableur', '从表格导入了任务'],
   'time.log': ['logged time', 'a saisi du temps', '记录了工时'],
   'time.remove': ['removed logged time', 'a supprimé du temps saisi', '移除了记录的工时'],

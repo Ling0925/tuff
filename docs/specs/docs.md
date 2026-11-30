@@ -16,6 +16,10 @@ things kept elsewhere, and folders. What changed, and why:
   **Download** beside it. It is served as `application/pdf`, known by its
   first bytes as a picture is (`sniff`): served as a byte stream, as it was,
   the viewer drew a white sheet and the browser saved the file instead. Anything uploaded can be saved from its row.
+- **So do a CSV, a Markdown file, a workbook and a Word file**, in the same
+  window — a table with its sheets as tabs, the Markdown drawn as a body,
+  the Word file as its words and pictures. A presentation
+  is saved, not shown.
 - **A picture or a video is shown on its own screen**, not linked to. An
   upload opened from the list was its name and "Open the file", so a picture
   had to be opened in another tab to be seen at all. It is drawn under its
@@ -74,6 +78,15 @@ or task**.
 
 Not done: previews of a link's page (title and image fetched from it) —
 the name comes from the address alone.
+
+## What a row says under its name
+
+A written document's row says **who wrote it and when it last changed** —
+"Yuri Gokoryan · Updated 2m ago". It used to open with "Document", which
+every row in Docs is: the word took the place of the one thing a reader
+scans the list for. An upload keeps what it is and its size, then who put
+it there ("PDF · 2 MB · Yuri"), since that is what tells one file from the
+next. A card in the grid says the same under it: the author, then when.
 
 ## A link's address
 

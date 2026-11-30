@@ -4,7 +4,7 @@ import { HostSecurity, HostSignIn } from './app/hostSignIn.jsx'
 import { UndoToast } from './UndoToast.jsx'
 import { MorePage, PhoneTabs } from './PhoneTabs.jsx'
 import { Chats } from './chat/Chats.jsx'
-import { membersDoor, workspaceDoor } from '../data/doors.js'
+import { doorsAway, membersDoor, workspaceDoor } from '../data/doors.js'
 import { PLACES } from '../data/words.js'
 import { APP as W } from '../words/app.js'
 import { api, AFTER_SIGN_IN, signOut, stored } from '../data/api.js'
@@ -32,7 +32,7 @@ import { Chat } from './Chat.jsx'
 import { PersonDoorsContext, PersonWindow } from './PersonCard.jsx'
 import { AgentIdsContext } from './Origin.jsx'
 import { TopBar } from './TopBar.jsx'
-import { inboxCount } from './app/model.js'
+import { inboxCount, bumped, type Unread } from './app/model.js'
 import { NotesPanel } from './app/notes.jsx'
 import { SignIn } from './app/signIn.jsx'
 import { RoomBar } from './app/shell.jsx'
@@ -45,6 +45,19 @@ import { useAppPlace } from './app/useAppPlace.js'
 import { useAppEvents } from './app/useAppEvents.js'
 import { useAppLoad } from './app/useAppLoad.js'
 import { useAppState } from './app/useAppState.js'
+
+/*
+ * Back in the browser after a sign-in the Mac app began: the page that
+ * hands the ticket to the app, whoever this browser is already signed in
+ * as — a browser signed in to Tuff is the usual case, and the app would
+ * otherwise draw its own screens over the way back. Read once, as the page
+ * loads: the page takes the ticket out of the address at once.
+ */
+const BACK_TO_MAC = (() => {
+  if (edition.desktop === null || typeof location === 'undefined' || location.pathname !== '/signin') return false
+  const q = new URLSearchParams(location.search)
+  return q.get('app_client') === 'desktop' && q.has('handoff')
+})()
 
 export function App() {
   const {
@@ -90,6 +103,7 @@ export function App() {
     loadAgents,
     membersWhole,
     column,
+    toggleSidebar,
     making,
     setMaking,
     notes,
@@ -125,6 +139,7 @@ export function App() {
     projects,
     route,
     replace,
+    rooms,
     setRooms,
     roomsNow,
     setRevision,
@@ -154,6 +169,7 @@ export function App() {
       found,
       setFound,
       setMaking,
+      toggleSidebar,
       unread,
       signedIn,
       loadInvites,
@@ -208,6 +224,7 @@ export function App() {
 
   /* On a workspace's own domain: a code or a provider, never a password. */
   const host = onHost()
+  if (BACK_TO_MAC && !host) return <SignIn onDone={() => setSignedIn(true)} />
   if (!signedIn && host) return <HostSignIn host={host} onDone={() => setSignedIn(true)} />
   if (!signedIn)
     return (
@@ -276,6 +293,7 @@ export function App() {
     tabTitle,
     open_,
     reachable,
+    away,
     findable,
     waitingIn,
     go,
@@ -434,6 +452,7 @@ export function App() {
                 rooms={findable}
                 counts={waitingIn}
                 views={reachable}
+                away={away}
                 inProject={beneath.view === 'projects' ? project : null}
                 openTask={beneath.view === 'projects' && beneath.tool === 'tasks' ? (beneath.objectId ?? null) : null}
                 canWrite={me.can.includes('content.create')}
@@ -478,10 +497,55 @@ export function App() {
                   /* Asked for, so it goes now rather than when the panel shuts. */
                   setNewHere(new Set())
                   /* Read on the screen first; the shell is read again behind it. */
-                  setNotes((had) => (had ?? []).map((n) => ({ ...n, read_at: n.read_at ?? new Date().toISOString() })))
+                  setNotes((had) => (had ?? []).map((n) => ({ ...n, read_at: n.read_at ?? new Date().toISOString(), kept_unread: false })))
                   setUnread({ mentioned: '0', assigned: '0', subscribed: '0' })
-                  await api('/inbox/read', { method: 'POST', body: '{}' }).catch(() => null)
+                  /* `all`: what was put back to unread by hand too — the
+                     panel's own opening passes over those. */
+                  await api('/inbox/read', { method: 'POST', body: JSON.stringify({ all: true }) }).catch(() => null)
                   void load()
+                }}
+                onToggleRead={(n) => {
+                  /*
+                   * One note read, or put back to unread — `docs/specs/inbox.md`,
+                   * "Unread again". The row and the bell move at once; the
+                   * server's count replaces the bell's, and a refusal puts
+                   * both back. Taken out of what was new here, so the tint
+                   * says what the press did.
+                   */
+                  const unreadNow = !n.read_at
+                  const before = unread
+                  setNewHere((had) => {
+                    if (!had.has(n.id)) return had
+                    const next = new Set(had)
+                    next.delete(n.id)
+                    return next
+                  })
+                  setNotes(
+                    (had) =>
+                      had &&
+                      had.map((x) =>
+                        x.id !== n.id
+                          ? x
+                          : unreadNow
+                            ? { ...x, read_at: new Date().toISOString(), kept_unread: false }
+                            : { ...x, read_at: null, kept_unread: true },
+                      ),
+                  )
+                  setUnread((u) => bumped(u, n.reason, unreadNow ? -1 : 1))
+                  void api<{ unread?: Unread }>(unreadNow ? '/inbox/read' : '/inbox/unread', {
+                    method: 'POST',
+                    body: JSON.stringify({ id: n.id }),
+                  })
+                    .then((r) => {
+                      if (r?.unread) setUnread(r.unread)
+                    })
+                    .catch(() => {
+                      setNotes(
+                        (had) =>
+                          had && had.map((x) => (x.id === n.id ? { ...x, read_at: n.read_at, kept_unread: n.kept_unread ?? false } : x)),
+                      )
+                      setUnread(before)
+                    })
                 }}
                 onGo={(n) => {
                   /* Where it is about, as the address would say it; the panel goes
@@ -491,8 +555,33 @@ export function App() {
              from the task walked into the inbox again and opened the panel
              over the screen it had been left from. The inbox is a box over
              a screen, not a step anybody wants to go back through. */
-                  setNotes((had) => had && had.map((x) => (x.id === n.id ? { ...x, read_at: x.read_at ?? new Date().toISOString() } : x)))
+                  setNotes(
+                    (had) =>
+                      had &&
+                      had.map((x) => (x.id === n.id ? { ...x, read_at: x.read_at ?? new Date().toISOString(), kept_unread: false } : x)),
+                  )
+                  /* One still unread here was put back by hand: opening the
+                     panel passed over it, and opening it reads it. */
+                  if (!n.read_at && n.kept_unread) {
+                    setUnread((u) => bumped(u, n.reason, -1))
+                    void api('/inbox/read', { method: 'POST', body: JSON.stringify({ id: n.id }) }).catch(() => null)
+                  }
                   if (n.object_type === 'conversation') return replace({ view: 'chat', roomId: n.object_id })
+                  /* A reminder on a message opens the room at it, in its
+                     thread when it is a reply. */
+                  if (n.object_type === 'message') {
+                    if (!n.conversation_id) return replace(under.current)
+                    const thread = n.said_thread && n.said_thread !== n.object_id ? n.said_thread : null
+                    return replace({
+                      view: 'chat',
+                      roomId: n.conversation_id,
+                      messageId: n.object_id,
+                      ...(thread ? { threadId: thread } : {}),
+                    })
+                  }
+                  /* A scheduled message that did not go waits on the Chat
+                     page. */
+                  if (n.reason === 'unsent') return replace({ view: 'chat' })
                   if (n.object_type === 'actor') {
                     if (canMembers) return replace({ view: 'members', actorId: n.object_id })
                     replace(under.current)
@@ -605,6 +694,7 @@ export function App() {
                     workspace={me.workspace}
                     canPeople={membersDoor(me.can)}
                     canWorkspace={workspaceDoor(me.can)}
+                    settingsAway={doorsAway(me).settings}
                     canMakeWorkspace={me.can.includes('workspace.create')}
                     runsIt={edition.admin?.may(me.can) === true}
                     instance={me.can.includes('instance')}
@@ -624,6 +714,7 @@ export function App() {
                     rooms={findable}
                     counts={waitingIn}
                     views={reachable}
+                    away={away}
                     inProject={null}
                     canWrite={me.can.includes('content.create')}
                     onGo={(to) => void go(to)}
@@ -790,7 +881,10 @@ export function App() {
                     onInvited={() => void loadInvites()}
                     onConnected={(agentId) => {
                       void load()
-                      void loadAgents().then(() => navigate({ view: 'members', actorId: agentId }))
+                      /* Onto its Settings, where how it is reached and the
+                         steps to set it up are — what comes next after
+                         connecting one. */
+                      void loadAgents().then(() => navigate({ view: 'members', actorId: agentId, tab: 'settings' }))
                     }}
                   />
                 )}
@@ -844,6 +938,7 @@ export function App() {
                 here to change. */}
                             <Face me={me} onChanged={load} />
                             <Tongue />
+                            {edition.desktop?.here() && <edition.desktop.MacLook />}
                             {/* This device's notifications are push, which a workspace's
                 own domain does not offer. */}
                             {!host && <Notifications />}

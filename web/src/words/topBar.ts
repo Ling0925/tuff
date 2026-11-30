@@ -25,6 +25,7 @@ export const TOP_BAR = say({
   /* The dot on a workspace's mark. */
   newElsewhere: ['New notifications in another workspace', 'Nouvelles notifications dans un autre espace de travail', '其他工作区有新通知'],
   newThere: ['New notifications', 'Nouvelles notifications', '新通知'],
+  domainStopped: ['Your domain stopped working', 'Votre domaine ne fonctionne plus'],
   yourAccount: ['Your account', 'Votre compte', '你的账户'],
   active: ['Active', 'Actif', '活跃'],
   away: ['Away', 'Absent', '离开'],
@@ -32,6 +33,7 @@ export const TOP_BAR = say({
   accountSettings: ['Account settings', 'Paramètres du compte', '账户设置'],
   help: ['Help', 'Aide', '帮助'],
   workspaceSettings: ['Workspace settings', 'Paramètres de l’espace de travail', '工作区设置'],
+  opensAt: [(where: string) => `Opens ${where} in a new tab`, (where: string) => `Ouvre ${where} dans un nouvel onglet`],
   role: [
     (r: string | null | undefined) => r,
     (r: string | null | undefined) => (r ? (ROLES[r] ?? r) : r),

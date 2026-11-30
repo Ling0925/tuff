@@ -77,7 +77,8 @@ export function Select<T extends string>({
 }: {
   value: T
   onPick: (v: T) => void
-  options: readonly { id: T; label: string }[]
+  /** A disabled one is shown and cannot be picked. */
+  options: readonly { id: T; label: string; disabled?: boolean }[]
   /** What it answers, for the people who cannot see the line it is on. */
   label: string
   testId?: string
@@ -94,7 +95,7 @@ export function Select<T extends string>({
         className="h-8 cursor-pointer rounded-full bg-transparent pl-4 text-sm font-medium outline-none text-ink"
       >
         {options.map((o) => (
-          <option key={o.id} value={o.id}>
+          <option key={o.id} value={o.id} disabled={o.disabled}>
             {o.label}
           </option>
         ))}

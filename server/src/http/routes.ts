@@ -4,6 +4,7 @@ import { address } from './address.js'
 import { waysIn } from './waysIn.js'
 import { agents } from './agents.js'
 import { agentWork } from './agentWork.js'
+import { reachedByRunner, runner } from './runner.js'
 import { password } from './password.js'
 import { ownership } from './ownership.js'
 import { Hono, type Context } from 'hono'
@@ -20,7 +21,7 @@ import { COMMIT, VERSION } from '../version.js'
 import { chose } from '../presence.js'
 import { cookieHeaders, faced, linkFor, FILE_COOKIE, fileCookie, put, readFileCookie, whereBytesGo, whereLinksGo } from '../storage.js'
 import { brandHere } from '../brand.js'
-import { UNPROVED, authenticate, allow, allowedActions, planSaid, type AuthContext } from '../auth/context.js'
+import { UNPROVED, authenticate, allow, allowedActions, offHostActions, planSaid, type AuthContext } from '../auth/context.js'
 import { agentsHeld } from '../ceilings.js'
 import {
   signUp,
@@ -49,8 +50,11 @@ import { confirming } from './confirming.js'
 import { tokens } from './tokens.js'
 import { posts } from './posts.js'
 import { tasks } from './tasks.js'
+import { reminders } from './reminders.js'
+import { seen } from './seen.js'
+import { scheduled } from './scheduled.js'
 import { blocks } from './blocks.js'
-import { files } from './files.js'
+import { files, rasterOf } from './files.js'
 import { versions } from './versions.js'
 import { search } from './search.js'
 import { authLimit, clientOf, fromOurEdge, guess, metaOf, onThisMachine, rateLimit, reask, spendOn } from './limits.js'
@@ -191,6 +195,8 @@ app.use('*', async (c, next) => {
   await next()
   const path = c.req.path
   if (path === '/signin' || path === '/setup' || path.startsWith('/auth/')) c.header('referrer-policy', 'no-referrer')
+  /* An invitation's page, whose address is its token. */
+  if (path.startsWith('/invite/')) c.header('referrer-policy', 'no-referrer')
   /* (The edition's own such addresses are said by the edition, just
      below: `edition.headers`.) */
   /* And a feedback page's confirmation, whose address carries the link's
@@ -650,7 +656,9 @@ app.use('/api/*', async (c, next) => {
   if (c.req.path.startsWith('/api/f/')) return next()
   /* What the edition answered above before anybody signs in; never past here. */
   if (edition.openApi(c.req.path)) return next()
-  const ctx = await authenticate(c.req.header('authorization'))
+  /* A runner's goodbye is not its agent being here — it says the
+     opposite (`runner.ts`, `/runner/bye`). */
+  const ctx = await authenticate(c.req.header('authorization'), { here: !(c.req.method === 'POST' && c.req.path === '/api/runner/bye') })
   if (!ctx) return c.json({ error: { code: 'unauthorized' } }, 401)
   /* On a workspace's own domain, a session made there for its workspace
      and nothing else: any other token is as one that has ended. */
@@ -659,7 +667,7 @@ app.use('/api/*', async (c, next) => {
      account rather than the workspace: the password, the address, the
      second factor, the devices signed in, the ways in, an agent's
      connection, the account's data and its deletion — wherever it is used. */
-  if (ctx.host && (ACCOUNT_ONLY.test(c.req.path) || (c.req.method !== 'GET' && SENT_OUT.test(c.req.path))))
+  if (ctx.host && !inviteOnItsHost(c) && (ACCOUNT_ONLY.test(c.req.path) || (c.req.method !== 'GET' && SENT_OUT.test(c.req.path))))
     return c.json(NOT_ON_A_HOST, 403)
   /* A token held back by the edition does nothing, and says why, to the
      agent holding it — which says it to the person. On your own server,
@@ -674,12 +682,22 @@ app.use('/api/*', async (c, next) => {
   await bounded(ctx, next)
 })
 
-/* What belongs to the account, never to a session made on a host. */
+/* What belongs to the account, never to a session made on a host — the
+   person's GitHub repositories, read with their own token, and an AppSumo
+   code, which moves money, among it (the eighth audit). */
 const ACCOUNT_ONLY =
-  /^\/api\/(me\/(password|email|inbox-code|ways-in|delete|export|invitations|unconfirmed)|github\/me|2fa|sessions|oauth\/authorize|invite|push)(\/|$)/
+  /^\/api\/(me\/(password|email|inbox-code|ways-in|delete|export|invitations|unconfirmed)|github\/(me|repos)|2fa|sessions|oauth\/authorize|invite|push|appsumo)(\/|$)/
 /* And, from a project, a link that sends its work out of the workspace — a
    Slack channel, a GitHub repository — made or taken away. */
 const SENT_OUT = /^\/api\/projects\/[^/]+\/(slack|github)$/
+/*
+ * But one invitation's preview, read on the host itself: the host's
+ * allow-list has already matched it to the host's workspace, and found it
+ * open (`cloud/domains/hosts.ts`). Only reading — so a member who follows
+ * their own link is shown the way in; joining as oneself stays the
+ * account's, refused here.
+ */
+const inviteOnItsHost = (c: Context) => c.req.method === 'GET' && hostOf(c) !== null && /^\/api\/invite\/[^/]+$/.test(c.req.path)
 const NOT_ON_A_HOST = {
   error: { code: 'not_on_a_host', message: 'Open Tuff at usetuff.com to change this.' },
 } as const
@@ -765,6 +783,7 @@ app.use('/api/*', async (c, next) => {
  */
 app.get('/api/me', async (c) => {
   const ctx = c.get('ctx')
+  const runner = await reachedByRunner(ctx)
   const me = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
     const [actor] = await tx<
       {
@@ -809,9 +828,31 @@ app.get('/api/me', async (c) => {
           /* Where its own links point: its domain, when it has one on a
              branded plan. */
           origin: edition.hosts ? await edition.hosts.originOf(tx, ws.id) : null,
+          /* Its domain stopped — paused, dropped or taken — and nobody has
+             connected it again or removed it: a dot on the way to Settings,
+             for whoever may fix it and nobody else. */
+          ...(edition.hosts && allow(ctx, 'workspace.domain') && (await edition.hosts.stopped(tx, ws.id)) ? { domain_stopped: true } : {}),
         }
       : ws
-    return { actor: actor ? faced(actor) : actor, workspace }
+    /* Whom a runner's agent takes work from, to its own token alone: the
+       Mac app's warning before it runs without asking says it, read with
+       the token it would run on. A count of the
+       people chosen who count now, never who. */
+    const takes = runner
+      ? (
+          await tx<{ takes_work_from: 'connector' | 'project' | 'people'; people: number }[]>`
+            select g.takes_work_from,
+                   (select count(*) from agent_work_giver w
+                    where w.workspace_id = g.workspace_id and w.agent_id = g.actor_id
+                      and agent_picked(w.agent_id, w.workspace_id, w.actor_id))::int as people
+            from agent g where g.actor_id = ${ctx.actorId} and g.workspace_id = ${ctx.workspaceId}`
+        )[0]
+      : undefined
+    return {
+      actor: actor ? faced(actor) : actor,
+      workspace,
+      ...(takes ? { works_for: { takes_from: takes.takes_work_from, people: takes.takes_work_from === 'people' ? takes.people : 0 } } : {}),
+    }
   })
   return c.json({
     ...me,
@@ -820,7 +861,15 @@ app.get('/api/me', async (c) => {
     ...planSaid(ctx),
     settings: ctx.settings,
     via_mcp: ctx.viaMcp,
-    can: allowedActions(ctx, { inProject: true, isAuthor: true }),
+    /* With `agent.run` for a runner's own token, which the Mac app reads
+       to know a token is the agent's it was offered before keeping it.
+       Nobody else's answer asks the database. */
+    can: allowedActions(ctx, { inProject: true, isAuthor: true, runner }),
+    /* On a host's session, what the person's role allows at usetuff.com and
+       this session may not do — so the app can point there rather than
+       hide it. Worked out here,
+       never by the page. */
+    ...(ctx.host ? { can_off_host: offHostActions(ctx, { inProject: true, isAuthor: true }) } : {}),
     /* The server's version and a newer release, for its owners alone, so
        the bar can mark a security release on their face — `updates.ts`.
        Absent for everybody else, and always on the service, where
@@ -916,21 +965,18 @@ app.post('/api/me/avatar', async (c) => {
   const form = await c.req.formData().catch(() => null)
   const picked = form?.get('file')
   if (!(picked instanceof File)) return c.json({ error: { code: 'invalid' } }, 400)
-  /* What a browser can draw, and nothing else: an SVG was taken and then
-     could not be shown — served as bytes nobody could name, and from this
-     origin it would be a document that runs script if opened. The web turns
-     one into a PNG before sending it. `data/picture.ts`. */
-  if (!['image/png', 'image/jpeg', 'image/gif', 'image/webp'].includes(picked.type)) {
-    return c.json({ error: { code: 'invalid', message: 'Use a PNG, JPEG, GIF or WebP image.' } }, 400)
-  }
   // The project icon's limit, so there is one answer to how big a picture is.
   if (picked.size > 2 * 1024 * 1024) {
     return c.json({ error: { code: 'too_large', message: 'Images can be up to 2 MB.' } }, 413)
   }
-
+  /* What a browser can draw, and nothing else, by its bytes — never the
+     type the form says (`rasterOf`). The web turns an SVG into a PNG
+     before sending it. `data/picture.ts`. */
   const bytes = new Uint8Array(await picked.arrayBuffer())
+  const type = rasterOf(bytes)
+  if (!type) return c.json({ error: { code: 'invalid', message: 'Use a PNG, JPEG, GIF or WebP image.' } }, 400)
   await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
-    const stored = await put(ctx.workspaceId, bytes, picked.type)
+    const stored = await put(ctx.workspaceId, bytes, type)
     await tx`update actor set avatar_key = ${stored.key} where id = ${ctx.actorId}`
   })
   /* Nothing recorded. A project's icon is logged because a project is shared
@@ -1237,6 +1283,12 @@ app.route('/api', people)
 app.route('/api', tokens)
 app.route('/api', posts)
 app.route('/api', tasks)
+/* Remind me, on a task, a message or an announcement. */
+app.route('/api', reminders)
+/* Seen by, on an announcement and a document. */
+app.route('/api', seen)
+/* Messages written now that go out later. */
+app.route('/api', scheduled)
 app.route('/api', blocks)
 app.route('/api', files)
 app.route('/api', versions)
@@ -1264,6 +1316,8 @@ app.route('/api', waysIn)
 app.route('/api', agents)
 /* What an agent did this week. */
 app.route('/api', agentWork)
+/* The runner, and the runs it reads and stops. */
+app.route('/api', runner)
 app.route('/api', password)
 app.route('/api', ownership)
 app.route('/api', oauthApi)

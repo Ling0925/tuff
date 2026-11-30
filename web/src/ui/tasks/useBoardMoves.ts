@@ -5,6 +5,7 @@ import { type Spot, columnAt, slid, useBoardDrag } from '../useDrag.js'
 import { type Task, chainKeys, takenBy, given } from './model.jsx'
 import { type TasksProps } from '../Tasks.jsx'
 import { type TaskData } from './useTaskData.js'
+import { type Label } from '../kit.jsx'
 
 /**
  * Carrying cards: where a drop lands, the run that moves with it, the
@@ -256,7 +257,17 @@ export function useBoardMoves({
   type Step =
     | { kind: 'move'; back: Back[] }
     | { kind: 'delete'; ids: string[] }
-    | { kind: 'assign'; id: string; before: string[]; after?: string | null; key?: string; list?: string | null }
+    | {
+        kind: 'assign'
+        id: string
+        /** Who had it — on the board of members. */
+        before?: string[]
+        /** The labels it had — on the board of labels. */
+        labels?: Label[]
+        after?: string | null
+        key?: string
+        list?: string | null
+      }
   const undone = useRef<Step[]>([])
   /** The last delete, while the toast still offers it back. */
   const [undo, setUndo] = useState<{ ids: string[]; said: string } | null>(null)
@@ -410,10 +421,22 @@ export function useBoardMoves({
     if (step.kind === 'assign') {
       const placed = step.after !== undefined
       const listed = step.list !== undefined
+      /* Whoever had it, or the labels it had — whichever the drop changed. */
+      const who = step.before ? given(step.before) : {}
       void patch(
         step.id,
-        { ...given(step.before), ...(placed && step.key ? { sort_key: step.key } : {}), ...(listed ? { list_id: step.list ?? null } : {}) },
-        { ...given(step.before), ...(placed ? { after: step.after } : {}), ...(listed && step.list ? { list_id: step.list } : {}) },
+        {
+          ...who,
+          ...(step.labels ? { labels: step.labels } : {}),
+          ...(placed && step.key ? { sort_key: step.key } : {}),
+          ...(listed ? { list_id: step.list ?? null } : {}),
+        },
+        {
+          ...who,
+          ...(step.labels ? { labels: step.labels.map((l) => l.id) } : {}),
+          ...(placed ? { after: step.after } : {}),
+          ...(listed && step.list ? { list_id: step.list } : {}),
+        },
       )
       return true
     }

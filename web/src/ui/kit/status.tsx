@@ -171,6 +171,8 @@ export type Placed = {
   /** The agent that takes its new tasks. */
   agent_id?: string | null
   agent_gone?: boolean
+  /** That agent does not take work from the reader. */
+  agent_refuses?: boolean
 }
 
 export function Status({

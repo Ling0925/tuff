@@ -15,6 +15,8 @@ import { githubOut } from './githubIssues.js'
 import { importWork } from './importWork.js'
 import { slackOut, slackUnfurl } from './slackWork.js'
 import { begin, startWatchdog } from './watchdog.js'
+import { sendScheduledDue } from './http/scheduled.js'
+import { publish } from './realtime.js'
 
 /**
  * The part of the product that runs when nobody is looking.
@@ -132,6 +134,17 @@ async function purge(): Promise<void> {
     if (cleared > 0) console.log(`worker: cleared ${cleared} old notifications and deliveries`)
   } catch (e) {
     console.error('worker: clearing the queues failed', e)
+  }
+  /* A run's steps after thirty days; the run stays, with its outcome,
+     times and spend. */
+  try {
+    const gone = await asWorker(async (tx) => {
+      const [r] = await tx<{ n: number }[]>`select agent_run_steps_clear() as n`
+      return r?.n ?? 0
+    })
+    if (gone > 0) console.log(`worker: cleared ${gone} steps of agents' runs`)
+  } catch (e) {
+    console.error('worker: clearing runs’ steps failed', e)
   }
   /* OAuth clients registered a week ago that nothing names — no code, no
      token, no agent's grant. Rows nobody owns, so nobody is asked
@@ -293,6 +306,42 @@ async function chosen(): Promise<void> {
   }
 }
 
+/*
+ * Messages people wrote to go out later.
+ * Every five seconds: the moment is a minute somebody picked, and the
+ * message is the thing they are waiting on, not a note about it.
+ */
+async function scheduledLoop(): Promise<void> {
+  try {
+    const sent = await sendScheduledDue()
+    if (sent > 0) console.log(`worker: sent ${sent} scheduled messages`)
+  } catch (e) {
+    console.error('worker: scheduled messages failed', e)
+  }
+}
+
+/*
+ * A run taken and never heard of again — no hello from its agent's runner
+ * for five minutes — closed as failed, `runner_lost`, and said on its
+ * task's socket. Once a minute.
+ */
+async function lostRuns(): Promise<void> {
+  try {
+    const lost = await asWorker(async (tx) => {
+      const rows = await tx<{ id: string; agent_id: string; project_id: string | null; object_type: string; object_id: string }[]>`
+        select * from agent_runs_lost()`
+      for (const r of rows) {
+        if (r.object_type === 'task' && r.project_id)
+          await publish(`project:${r.project_id}`, 'agent.run', { run_id: r.id, task_id: r.object_id, agent_id: r.agent_id }, tx)
+      }
+      return rows.length
+    })
+    if (lost > 0) console.log(`worker: closed ${lost} runs whose runner went quiet`)
+  } catch (e) {
+    console.error('worker: closing lost runs failed', e)
+  }
+}
+
 /**
  * A loop that waits *between* runs rather than on a fixed schedule.
  *
@@ -376,6 +425,8 @@ await Promise.all([
   every(PURGE_EVERY_MS, purge),
   every(5 * 60_000, clock),
   every(20_000, chosen),
+  every(5_000, scheduledLoop),
+  every(60_000, lostRuns),
   /* And the edition's own loops, if it has any. `edition.ts`. */
   ...edition.jobs({ turned: () => turned }).map((j) => every(j.every, j.run)),
 ])

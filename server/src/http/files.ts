@@ -32,8 +32,11 @@ import { todayFor } from '../day.js'
 import { anchorReady, anchorThread, mergeBody, Refused, storePatched, topicOf, type Anchor } from '../coedit.js'
 import { carryRich, threadsIn } from '../yjson.js'
 import { publish } from '../realtime.js'
+import { seenOf } from './seen.js'
 import { LINES, doer, notify } from '../notify.js'
 import { keepVersion } from '../versions.js'
+import { READ_DOC_BYTES, readFileText } from '../fileReading.js'
+import { TooComplex } from '../mcp/markdownPool.js'
 
 type Vars = { ctx: AuthContext }
 export const files = new Hono<{ Variables: Vars }>()
@@ -632,7 +635,14 @@ files.get('/files/:id', async (c) => {
              ) end as loose_files
       from file f join actor a on a.id = f.author_id
       where f.id = ${id} and f.deleted_at is null`
-    return f
+    if (!f) return f
+    /* Who has seen it and who has not, for a project's written document
+       once published; null otherwise. Read here, never marked: */
+    const written = f.project_id != null && f.conversation_id == null && f.storage_key == null && f.url == null && f.body != null
+    return {
+      ...f,
+      seen: await seenOf(tx, ctx, 'file', id, { project_id: f.project_id, author_id: f.author_id, audience: f.audience, written }),
+    }
   })
   if (!row) return c.json(missing, 404)
   /* `said` is the search index's, not the contract's — the body is here.
@@ -1637,6 +1647,33 @@ const absolute = (at: string, url: string) => (url.startsWith('/') ? `${at}${url
 export const READ_IMAGE_BYTES = 5 * 1024 * 1024
 export const READ_TEXT_BYTES = 200 * 1024
 const TEXTUAL = /\.(txt|md|markdown|csv|tsv|json|log|ya?ml)$/i
+/* A table in text: past the size above, its first rows rather than nothing. */
+const TABLE_TEXT = /\.(csv|tsv)$/i
+const PDF = /\.pdf$/i
+const SHEET = /\.(xlsx|xlsm|xls|ods)$/i
+const SHEET_TYPES = new Set([
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'application/vnd.ms-excel.sheet.macroenabled.12',
+  'application/vnd.ms-excel',
+  'application/vnd.oasis.opendocument.spreadsheet',
+])
+
+/* The first `most` bytes of a stored object, however long it is. */
+async function headOf(key: string, most: number): Promise<Uint8Array | null> {
+  const opened = await open(key)
+  if (!opened) return null
+  const reader = opened.body.getReader()
+  const parts: Uint8Array[] = []
+  let read = 0
+  while (read < most) {
+    const next = await reader.read()
+    if (next.done) break
+    parts.push(next.value)
+    read += next.value.byteLength
+  }
+  await reader.cancel().catch(() => {})
+  return Buffer.concat(parts).subarray(0, most)
+}
 
 /* At most `most` bytes of a stored object, or null when it is longer. */
 async function bytesOf(key: string, most: number): Promise<Uint8Array | null> {
@@ -1717,7 +1754,62 @@ files.get('/files/:id/content', async (c) => {
     }
     return c.json(said)
   }
+  /*
+   * A PDF's words and a workbook's first sheets, read by a worker of their
+   * own and cut to a size a model can take — `fileReading.ts`. Past ten
+   * megabytes, or when the file will not open, the link and why.
+   */
+  const pdf = f.content_type === 'application/pdf' || PDF.test(f.name)
+  const sheet = SHEET_TYPES.has(f.content_type ?? '') || SHEET.test(f.name)
+  if (pdf || sheet) {
+    const what = pdf ? 'PDF' : 'spreadsheet'
+    if ((size ?? 0) > READ_DOC_BYTES) return c.json({ ...said, note: `This ${what} is over 10 MB, too big to read here. Open the link.` })
+    const bytes = await bytesOf(f.storage_key, READ_DOC_BYTES)
+    if (!bytes) return c.json({ ...said, note: `This ${what} is over 10 MB, too big to read here. Open the link.` })
+    /* A PDF by its bytes, whatever it is called: the first kilobyte says so. */
+    if (pdf && !Buffer.from(bytes.subarray(0, 1024)).includes('%PDF-'))
+      return c.json({ ...said, note: 'This is not a PDF that can be read. Open the link.' })
+    let got: Awaited<ReturnType<typeof readFileText>>
+    try {
+      got = await readFileText({ kind: pdf ? 'pdf' : 'sheet', bytes }, ctx.actorId)
+    } catch (e) {
+      /* Too slow or too big inside: the file's, said as a note. Busy and
+         our own faults go on to `answerError` — a 503 and a 500. */
+      if (e instanceof TooComplex) return c.json({ ...said, note: `This ${what} is too complex to read here. Open the link.` })
+      throw e
+    }
+    if ('error' in got) {
+      return c.json({
+        ...said,
+        note:
+          got.error === 'locked'
+            ? `This ${what} is locked with a password. Open the link.`
+            : `This ${what} could not be read. Open the link.`,
+      })
+    }
+    return c.json({ ...said, kind: 'text', ...got })
+  }
   const textual = f.content_type?.startsWith('text/') || f.content_type === 'application/json' || TEXTUAL.test(f.name)
+  /* A table longer than a model is handed whole: its first rows, cut at
+     the end of a line, and said to be cut. */
+  if (textual && TABLE_TEXT.test(f.name) && (size ?? 0) > READ_TEXT_BYTES) {
+    const head = await headOf(f.storage_key, READ_TEXT_BYTES)
+    const end = head ? head.lastIndexOf(0x0a) : -1
+    if (head && end > 0 && !head.includes(0)) {
+      try {
+        const words = new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(head.subarray(0, end))
+        const rows = words.split('\n').length
+        return c.json({
+          ...said,
+          kind: 'text',
+          text: `${words}\n\n[Truncated: the first ${rows.toLocaleString('en')} lines, ${Math.round(READ_TEXT_BYTES / 1024)} KB of ${Math.round((size ?? 0) / 1024).toLocaleString('en')} KB.]`,
+          truncated: true,
+        })
+      } catch {
+        /* Not UTF-8: the link alone. */
+      }
+    }
+  }
   if (textual && (size ?? 0) <= READ_TEXT_BYTES) {
     const bytes = await bytesOf(f.storage_key, READ_TEXT_BYTES)
     /* Words, or it is not a text file whatever it is called. */
@@ -1732,7 +1824,13 @@ files.get('/files/:id/content', async (c) => {
 })
 
 files.get('/blob/:key{.+}', async (c) => {
-  const key = decodeURIComponent(c.req.param('key'))
+  /* A key that does not decode is nobody's file — not a thrown 500. */
+  let key: string
+  try {
+    key = decodeURIComponent(c.req.param('key'))
+  } catch {
+    return c.json({ error: { code: 'not_found' } }, 404)
+  }
   const token = c.req.query('token') ?? ''
   // The signature is the whole authorisation here: this route is reached with
   // a link, and a link that outlives its check is the same as a public URL.
@@ -1964,6 +2062,23 @@ export function sniff(bytes: Uint8Array): string {
   if (at(0) === 0x25 && at(1) === 0x50 && at(2) === 0x44 && at(3) === 0x46) return 'application/pdf'
   if (svgish(bytes)) return 'image/svg+xml'
   return 'application/octet-stream'
+}
+
+/** The pictures a browser paints and runs nothing in. */
+export type Raster = 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp'
+const RASTER: readonly string[] = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
+
+/**
+ * Which of those these bytes are, or null — for a face, a project's or a
+ * workspace's picture, and what a workspace's own domain serves as its
+ * icon. By the bytes alone: the type the sender wrote on the form was
+ * all that was asked, so an SVG sent as `image/png` was kept, and sniffed
+ * as what it is where it was served — a document that runs script on a
+ * workspace's own domain (the eighth audit).
+ */
+export function rasterOf(bytes: Uint8Array): Raster | null {
+  const type = sniff(bytes)
+  return RASTER.includes(type) ? (type as Raster) : null
 }
 
 /**

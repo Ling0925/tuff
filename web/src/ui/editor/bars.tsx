@@ -42,6 +42,14 @@ export const BLOCKS: Block[] = [
   { id: 'callout', said: W.callout, icon: 'spark', run: (e) => e.chain().focus().wrapIn('callout').run() },
   { id: 'toggle', said: W.toggle, icon: 'toggle', run: insertToggle },
   { id: 'code', said: W.codeBlock, icon: 'code', run: (e) => e.chain().focus().toggleCodeBlock().run() },
+  /* A block in LaTeX, drawn by KaTeX; the caret in it, to write. */
+  {
+    id: 'formula',
+    said: W.formula,
+    icon: 'Σ',
+    find: W.formulaFind,
+    run: (e) => e.chain().focus().setCodeBlock({ language: 'math' }).run(),
+  },
   { id: 'rule', said: W.divider, icon: 'rule', run: (e) => e.chain().focus().setHorizontalRule().run() },
   /* Three by three with a header, the caret in the first cell: the size a
      table starts at and then grows from. */

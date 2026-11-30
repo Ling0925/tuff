@@ -289,6 +289,14 @@ access.get('/oauth/:provider/start', async (c) => {
   if (challenge !== undefined && !/^[\w-]{43}$/.test(challenge)) return c.redirect('/signin?oauth=failed')
   const sheet = c.req.header('sec-fetch-site') === 'none'
   const bind = forHost ?? (sheet && challenge ? `app:${challenge}` : 'web')
+  /* Which app began it: the Mac app's start
+     leaves the browser on `/signin` afterwards, which must hand the ticket
+     back to the app rather than trade it. A word nobody knows is refused
+     as a bad challenge is; `desktop` counts only beside a challenge that
+     does, and is kept in that challenge's row, so a page's link sets
+     nothing. */
+  const client = c.req.query('app_client')
+  if (client !== undefined && client !== 'desktop') return c.redirect('/signin?oauth=failed')
   /* Adding a way to sign in rather than signing in: the ticket only from
      the cookie Account settings left, sealed into the state this browser
      carries. */
@@ -343,7 +351,7 @@ access.get('/oauth/:provider/start', async (c) => {
     if (!onThisMachine(from) && !(await spendOn(`appstart:${networkOf(from)}`, 120, 600))) {
       return c.redirect('/signin?oauth=failed')
     }
-    const [once] = await asAuth((tx) => tx<{ ok: boolean }[]>`select auth_app_start_once(${challenge}) as ok`)
+    const [once] = await asAuth((tx) => tx<{ ok: boolean }[]>`select auth_app_start_once(${challenge}, ${client ?? null}::text) as ok`)
     if (!once?.ok) return c.redirect('/signin?oauth=failed')
   }
   const sealed = await new SignJWT({
@@ -528,8 +536,22 @@ async function callback(c: Context, p: Provider, params: { code?: string; state?
 
   const ticket = generateToken('hof')
   let binding: string
-  if (bound.bind?.startsWith('app:')) binding = bound.bind
-  else {
+  /* The Mac app's start: the browser it was opened in is shown the way
+     back rather than signed in. Read from the
+     challenge's row, which only a start that counted wrote. */
+  let desktop = false
+  let appCode = ''
+  if (bound.bind?.startsWith('app:')) {
+    binding = bound.bind
+    const challenge = bound.bind.slice(4)
+    const [row] = await asAuth((tx) => tx<{ client: string | null }[]>`select auth_app_start_client(${challenge}) as client`)
+    desktop = row?.client === 'desktop'
+    /* What the browser shows beside the way back, and the app beside its
+       waiting: six characters from the one challenge, so a sign-in
+       somebody else started — with their own challenge — shows a code the
+       Mac in front of the person does not. */
+    if (desktop) appCode = `&app_code=${desktopCode(challenge)}`
+  } else {
     const browser = generateToken('hob')
     binding = `web:${hashToken(browser)}`
     c.header('set-cookie', `${HANDOFF}=${browser}; Path=/; Max-Age=120; HttpOnly; Secure; SameSite=Lax`, { append: true })
@@ -549,7 +571,27 @@ async function callback(c: Context, p: Provider, params: { code?: string; state?
   /* Somebody known, signed in and not joined: the invitation goes back with
      the ticket, and the page opens it once signed in, to be pressed. */
   const waiting = invite && 'press' in who && who.press ? `&invite=${encodeURIComponent(invite)}` : ''
-  return c.redirect(`/signin?handoff=${encodeURIComponent(ticket)}${waiting}`)
+  return c.redirect(`/signin?handoff=${encodeURIComponent(ticket)}${waiting}${desktop ? `&app_client=desktop${appCode}` : ''}`)
+}
+
+/* Crockford's base32: no I, L, O or U, so no character on the screen reads
+   as another. */
+const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
+
+/**
+ * The code the Mac app's sign-in shows on both sides:
+ * the first six characters of
+ * `sha256('tuff-desktop-code:' + challenge)` in Crockford's base32 — its
+ * first thirty bits — written `XXX-XXX`. The app works it out from its own
+ * challenge (`codeOf` in `desktop/src/signin.js`), so the two agree only
+ * when the sign-in in the browser is the one this Mac began. Not a secret,
+ * and it proves nothing to the server: it is for the person to compare.
+ */
+export function desktopCode(challenge: string): string {
+  const n = createHash('sha256').update(`tuff-desktop-code:${challenge}`).digest().readUInt32BE(0) >>> 2
+  let out = ''
+  for (let i = 5; i >= 0; i--) out += CROCKFORD[(n >>> (i * 5)) & 31]
+  return `${out.slice(0, 3)}-${out.slice(3)}`
 }
 
 /**
@@ -1084,6 +1126,9 @@ export async function joinByProvider(
       /* A link handed over by hand, and the provider's address is not the
          one it names (migration 210). */
       if ((e as { message?: string }).message?.includes('invite_for_another_address')) return 'elsewhere'
+      /* Mailed to a workspace's own domain: taken there, by its code, never
+         here (migration 328). Left unspent. */
+      if ((e as { message?: string }).message?.includes('invite_on_host')) return 'gone'
       throw e
     }
   }

@@ -4,14 +4,15 @@ import type { Tx } from './db.js'
  * The messages waiting in rooms that count every message, for the number on
  * the icon. A mention is a notification and is counted
  * there, so each room counts what arrived beyond its mentions; a room set to
- * mentions or nothing counts nothing here. The same "since you last looked"
+ * mentions or nothing counts nothing here — while it is set, for one set for
+ * a while. The same "since you last looked"
  * the sidebar's counts use, run as the reader so the rooms are theirs.
  */
 export async function chatWaiting(tx: Tx): Promise<number> {
   const [r] = await tx<{ n: number }[]>`
     select coalesce(sum(greatest(x.unread - x.mentions, 0)), 0)::int as n from (
       select
-        coalesce((select cm.notify from conversation_member cm
+        coalesce((select room_notify(cm.notify, cm.muted_until) from conversation_member cm
                   where cm.conversation_id = c.id and cm.actor_id = current_actor()
                     and cm.deleted_at is null), 'all') as notify,
         (select count(*) from notification n

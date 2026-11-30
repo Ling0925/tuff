@@ -18,6 +18,8 @@ import { fits, roomFor } from '../ceilings.js'
 import { pageSize, timeCursor } from './limits.js'
 import { used } from './used.js'
 import { listTaker } from './tasks.js'
+import { momentFor, readAsked } from './reminders.js'
+import { connectorOf, mayGive, othersSaid, workFromSaid, type WorkFrom } from '../intake.js'
 
 type Vars = { ctx: AuthContext }
 export const chat = new Hono<{ Variables: Vars }>()
@@ -104,9 +106,15 @@ chat.get('/conversations', async (c) => {
               exists (select 1 from conversation_member cm9
                       where cm9.conversation_id = c.id and cm9.actor_id = current_actor()
                         and cm9.deleted_at is null and cm9.left_at is not null) as "left",
-              coalesce((select cm6.notify from conversation_member cm6
+              /* The level as it is now: one set for a while is all again
+                 once its moment has passed, and the moment is said only
+                 while it is still to come -- chat-notify.md, For a while. */
+              coalesce((select room_notify(cm6.notify, cm6.muted_until) from conversation_member cm6
                         where cm6.conversation_id = c.id and cm6.actor_id = current_actor()
                           and cm6.deleted_at is null), 'all') as notify,
+              (select cm10.muted_until from conversation_member cm10
+               where cm10.conversation_id = c.id and cm10.actor_id = current_actor()
+                 and cm10.deleted_at is null and cm10.muted_until > now()) as muted_until,
               (select count(*) from notification n
                where n.actor_id = current_actor() and n.object_type = 'conversation'
                  and n.object_id = c.id and n.reason = 'mentioned'
@@ -574,26 +582,61 @@ function readFrom(tx: Parameters<Parameters<typeof withActor>[2]>[0], ctx: { act
  *
  * Kept on their own row in it, made here if reading never made one: with no
  * `joined_at`, which is a place to keep a setting and not a way in.
+ *
+ * Turned down for a while — "For a while": `until` an instant, or a preset
+ * read on the clock of the zone the account keeps, as a reminder's is. Every
+ * reader asks `room_notify`, so the room is loud again at that moment with
+ * nothing run. Setting a level with neither is for good, and ends a while.
  */
+const NotifyBody = z
+  .object({
+    notify: z.enum(['all', 'mentions', 'none']),
+    until: z.string().max(40).nullable().optional(),
+    preset: z.enum(['hour', 'tomorrow', 'monday']).optional(),
+  })
+  .strict()
 chat.put('/conversations/:id/notify', async (c) => {
   const ctx = c.get('ctx')
   const id = c.req.param('id')
-  const body = z.object({ notify: z.enum(['all', 'mentions', 'none']) }).safeParse(await c.req.json().catch(() => ({})))
+  const body = NotifyBody.safeParse(await c.req.json().catch(() => ({})))
   if (!body.success) return c.json({ error: { code: 'invalid' } }, 400)
+  const { notify: level, until, preset } = body.data
+  const at = until ?? null
+  if ((at !== null || preset !== undefined) && level === 'all') {
+    return c.json({ error: { code: 'invalid', message: 'Only a muted room can come back on by itself.' } }, 400)
+  }
+  if (at !== null && preset !== undefined) return c.json({ error: { code: 'invalid' } }, 400)
+  /* An instant read as a reminder's is; a preset handed to `momentFor` as
+     it stands — the reminder's own list does not have an hour. */
+  const read = at === null ? null : readAsked({ at })
+  if (read === 'invalid' || read === 'unreadable') {
+    return c.json({ error: { code: 'invalid', message: 'That isn’t a valid time.' } }, 400)
+  }
+  const asked = read ?? (preset !== undefined ? { wall: null, instant: null, preset } : null)
   const room = await roomOf(ctx, id)
   if (!room) return c.json(missing, 404)
-  await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
+  const done = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
+    let ends: Date | null = null
+    if (asked) {
+      const when = await momentFor(tx, ctx.actorId, asked, '1 year')
+      if (when === 'past') return 'past' as const
+      if (when === 'invalid') return 'invalid' as const
+      ends = when.at
+    }
     const [had] = await tx`
-      update conversation_member set notify = ${body.data.notify}, updated_at = now()
+      update conversation_member set notify = ${level}, muted_until = ${ends}, updated_at = now()
       where conversation_id = ${id} and actor_id = ${ctx.actorId} and deleted_at is null
       returning id`
     if (!had) {
       await tx`
-        insert into conversation_member (id, workspace_id, conversation_id, actor_id, notify, last_read_at)
-        values (${uuidv7()}, ${ctx.workspaceId}, ${id}, ${ctx.actorId}, ${body.data.notify}, ${readFrom(tx, ctx, id)})`
+        insert into conversation_member (id, workspace_id, conversation_id, actor_id, notify, muted_until, last_read_at)
+        values (${uuidv7()}, ${ctx.workspaceId}, ${id}, ${ctx.actorId}, ${level}, ${ends}, ${readFrom(tx, ctx, id)})`
     }
+    return { ends }
   })
-  return c.json({ ok: true })
+  if (done === 'past') return c.json({ error: { code: 'invalid', message: 'That time has passed.' } }, 400)
+  if (done === 'invalid') return c.json({ error: { code: 'invalid', message: 'That isn’t a valid time.' } }, 400)
+  return c.json({ ok: true, notify: level, muted_until: done.ends ? done.ends.toISOString() : null })
 })
 
 /**
@@ -614,6 +657,7 @@ chat.put('/conversations/:id/hidden', async (c) => {
     const [had] = await tx`
       update conversation_member set hidden_at = ${at}, surfaced_at = null, updated_at = now(),
         notify = case when ${at === null} and left_at is not null then 'all' else notify end,
+        muted_until = case when ${at === null} and left_at is not null then null else muted_until end,
         left_at = case when ${at === null} then null else left_at end
       where conversation_id = ${id} and actor_id = ${ctx.actorId} and deleted_at is null
       returning id`
@@ -671,7 +715,7 @@ chat.post('/conversations/:id/leave', async (c) => {
     }
     const [had] = await tx`
       update conversation_member set hidden_at = now(), surfaced_at = null, left_at = now(),
-        notify = 'mentions', updated_at = now()
+        notify = 'mentions', muted_until = null, updated_at = now()
       where conversation_id = ${id} and actor_id = ${ctx.actorId} and deleted_at is null
       returning id`
     if (!had) {
@@ -828,7 +872,7 @@ chat.post('/conversations/:id/read', async (c) => {
 chat.get('/conversations/:id/members', async (c) => {
   const ctx = c.get('ctx')
   const id = c.req.param('id')
-  const { rows, chosen } = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
+  const { rows, chosen, mine } = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
     /* With what the list of them shows when opened — what each does and
        whether they are here — `docs/specs/room-people.md`. */
     const rows = await tx`
@@ -836,11 +880,21 @@ chat.get('/conversations/:id/members', async (c) => {
              /* Nothing a member waiting for their own Join keeps for the
                 workspaces they are in — password-after-proof.md. */
              case when m.joined_at is not null or m.actor_id is null then a.title end as title,
-             case when m.joined_at is not null then presence_of(a.seen_at, a.presence) end as presence, m.role
+             case when m.joined_at is not null then presence_of(a.seen_at, a.presence) end as presence, m.role,
+             /* Whom an agent takes work from, so the @ menu can say it
+                will not be told. */
+             g.takes_work_from, g.created_by as connected_by, b.name as connected_by_name,
+             case when g.takes_work_from = 'people' then (
+               select count(*) from agent_work_giver w
+               where w.workspace_id = g.workspace_id and w.agent_id = g.actor_id and w.actor_id <> g.created_by
+                 and agent_picked(w.agent_id, w.workspace_id, w.actor_id))
+             end::int as chosen_others
       from channel_members(${id}) cm
       join actor a on a.id = cm.actor_id
       left join membership m on m.actor_id = cm.actor_id
         and m.workspace_id = ${ctx.workspaceId} and m.deleted_at is null
+      left join agent g on g.actor_id = cm.actor_id and g.deleted_at is null
+      left join actor b on b.id = g.created_by
       /* Not a feedback page's actor, which is on the project only to file
          requests: nobody to mention or count. */
       where not page_actor(cm.actor_id)
@@ -850,10 +904,24 @@ chat.get('/conversations/:id/members', async (c) => {
        everyone looks the same — and the difference is what it has to say. */
     const [c2] = await tx<{ chosen: boolean }[]>`
       select chosen or project_id is null as chosen from conversation where id = ${id}`
-    return { rows, chosen: c2?.chosen === true }
+    return { rows, chosen: c2?.chosen === true, mine: await connectorOf(tx, ctx) }
   })
   return c.json({
-    members: rows.map((r) => faced(r as { avatar_key?: string | null })),
+    members: rows.map(({ takes_work_from, connected_by, connected_by_name, chosen_others, ...r }) => ({
+      ...faced(r as { avatar_key?: string | null }),
+      ...(takes_work_from
+        ? {
+            connected_by_name: connected_by_name as string,
+            takes_work_from: workFromSaid(takes_work_from as WorkFrom),
+            ...othersSaid(takes_work_from as WorkFrom, chosen_others),
+            may_give_work: mayGive(
+              ctx,
+              { actor_id: String(r.actor_id), takes_work_from: takes_work_from as WorkFrom, created_by: String(connected_by) },
+              mine,
+            ),
+          }
+        : {}),
+    })),
     chosen,
   })
 })
@@ -1321,7 +1389,11 @@ chat.get('/conversations/:id/messages', async (c) => {
               join task t on t.id = l.from_id and t.deleted_at is null
               where l.to_id = m.id and l.to_type = 'message' and l.from_type = 'task'
                 and l.deleted_at is null
-              order by l.created_at limit 1) as promoted_task_id
+              order by l.created_at limit 1) as promoted_task_id,
+             -- Your own reminder on it, by the key the table is kept by:
+             -- Nobody else's is said.
+             (select r.at from message_reminder r
+              where r.message_id = m.id and r.actor_id = ${ctx.actorId}) as reminder_at
       from kept k
       join message m on m.id = k.id
       join actor a on a.id = m.author_id
@@ -1330,6 +1402,17 @@ chat.get('/conversations/:id/messages', async (c) => {
   )
   /* Cut short by weight, the rest are the next page's; else as before. */
   const more = rows.length > 0 && (rows.length < rows[0]!.total || rows.length === limit)
+  /*
+   * An agent reading the room's newest messages as itself has read the room
+   * to its last word — it reads through its token, never through a screen
+   * that says so. Its own mark only, which Seen by on a message counts.
+   * A thread, an older page or a search
+   * saw part of the room, and a person's token reads for a tool, not for
+   * the person: neither marks anything.
+   */
+  if (ctx.agent && !from && parent === null) {
+    await withActor(ctx.actorId, ctx.workspaceId, (tx) => tx`select mark_read(${c.req.param('id')}, ${ctx.actorId}, ${ctx.workspaceId})`)
+  }
   return c.json({
     messages: rows
       .map(({ total: _total, at_key: _at, ...r }) => r)
@@ -1405,69 +1488,18 @@ chat.post('/conversations/:id/messages', async (c) => {
   if (!body.success || !onlyKlipy(body.data.body)) return c.json({ error: { code: 'invalid' } }, 400)
 
   const id = body.data.id ?? uuidv7()
-  const alsoInRoom = Boolean(body.data.parent_id && body.data.also_in_room)
-  let made: { project_id: string | null } | 'gone' | null
+  let made: { project_id: string | null; channel: boolean } | 'gone' | null
   try {
-    made = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
-      const [conv] = await tx<{ project_id: string | null; channel: boolean; gone: boolean | null }[]>`
-        select project_id, channel,
-               /* A direct conversation whose everybody else was removed:
-                  what is written there reaches nobody. */
-               (select bool_and(not exists (select 1 from membership mg
-                                            where mg.workspace_id = c.workspace_id
-                                              and mg.actor_id = cm.actor_id
-                                              and mg.deleted_at is null))
-                from conversation_member cm
-                where cm.conversation_id = c.id and cm.deleted_at is null
-                  and cm.actor_id <> ${ctx.actorId} and not c.channel) as gone
-        from conversation c
-        where id = ${conversationId} and deleted_at is null`
-      if (!conv) return null
-      if (conv.gone) return 'gone' as const
-      /* Said in a channel or directly. */
-      if (!conv.channel) used(c, 'dm.send')
-      await tx`
-        insert into message (id, workspace_id, conversation_id, author_id, parent_id, body, origin, also_in_room)
-        values (${id}, ${ctx.workspaceId}, ${conversationId}, ${ctx.actorId},
-                ${body.data.parent_id ?? null}, ${tx.json((await veilDocrefs(tx, body.data.body)) as never)},
-                ${ctx.viaMcp ? 'mcp' : 'web'}::origin_kind, ${alsoInRoom})`
-      /* A room somebody put away comes back out when something is said in
-         it, and stands at the head of their list — sidebar-hide.md. Not
-         for whoever said it: their own words are not news to them, though
-         speaking in a room is reason enough to have it back. */
-      await tx`
-        update conversation_member
-        set hidden_at = null,
-            surfaced_at = case when actor_id = ${ctx.actorId} then surfaced_at else now() end,
-            updated_at = now()
-        where conversation_id = ${conversationId} and deleted_at is null and hidden_at is not null
-          /* Not a room somebody left: it stays put away -- leaving.md. */
-          and left_at is null`
-      // Chat is the one thing separable from the rest of the inbox: a busy
-      // channel otherwise drowns the assignments and nobody reads either.
-      /* A reply reaches the thread's people — whoever started it and
-         whoever has answered — named or not. `docs/specs/notifications.md`. */
-      const thread = body.data.parent_id
-        ? (await tx<{ actor_id: string }[]>`select * from thread_people(${body.data.parent_id})`).map((r) => r.actor_id)
-        : []
-      const who = thread.length ? await doer(tx, ctx.actorId) : null
-      await notify(tx, ctx, {
-        objectType: 'conversation',
-        objectId: conversationId,
+    made = await withActor(ctx.actorId, ctx.workspaceId, (tx) =>
+      writeMessage(tx, ctx, conversationId, {
+        id,
         body: body.data.body,
-        isChat: true,
-        ...(who
-          ? {
-              also: { ids: thread, reason: 'replied' as const },
-              kind: 'replied' as const,
-              whatFor: { replied: (l) => LINES(l).replied(who(l)) },
-            }
-          : {}),
-      })
-      // What was sent with it says it was sent here — docs/specs/docs.md.
-      await claimFiles(tx, { type: 'message', id }, body.data.body)
-      return conv
-    })
+        parentId: body.data.parent_id ?? null,
+        alsoInRoom: Boolean(body.data.also_in_room),
+      }),
+    )
+    /* Said in a channel or directly. */
+    if (made && made !== 'gone' && !made.channel) used(c, 'dm.send')
   } catch (e) {
     /*
      * An id already used, which is the one way a sender-chosen id can fail.
@@ -1494,6 +1526,78 @@ chat.post('/conversations/:id/messages', async (c) => {
   await told(ctx.actorId, ctx.workspaceId, conversationId, id, ctx.tab ?? null)
   return c.json({ id }, 201)
 })
+
+/**
+ * One message written into a room, as `ctx` — the one way a message is
+ * sent, whether the person pressed Enter or the worker is sending one they
+ * scheduled: the row, the room coming
+ * back out, the thread's people, the notes and push, and the files it
+ * carries. The room is asked of the reader's own policies, so one they may
+ * not write in is `null`; a direct conversation with nobody left in it is
+ * `'gone'`. The caller says it round the socket after the commit (`told`).
+ */
+export async function writeMessage(
+  tx: Tx,
+  ctx: AuthContext,
+  conversationId: string,
+  m: { id: string; body: Record<string, unknown>; parentId: string | null; alsoInRoom: boolean },
+): Promise<{ project_id: string | null; channel: boolean } | 'gone' | null> {
+  const alsoInRoom = Boolean(m.parentId && m.alsoInRoom)
+  const [conv] = await tx<{ project_id: string | null; channel: boolean; gone: boolean | null }[]>`
+    select project_id, channel,
+           /* A direct conversation whose everybody else was removed:
+              what is written there reaches nobody. */
+           (select bool_and(not exists (select 1 from membership mg
+                                        where mg.workspace_id = c.workspace_id
+                                          and mg.actor_id = cm.actor_id
+                                          and mg.deleted_at is null))
+            from conversation_member cm
+            where cm.conversation_id = c.id and cm.deleted_at is null
+              and cm.actor_id <> ${ctx.actorId} and not c.channel) as gone
+    from conversation c
+    where id = ${conversationId} and deleted_at is null`
+  if (!conv) return null
+  if (conv.gone) return 'gone' as const
+  await tx`
+    insert into message (id, workspace_id, conversation_id, author_id, parent_id, body, origin, also_in_room)
+    values (${m.id}, ${ctx.workspaceId}, ${conversationId}, ${ctx.actorId},
+            ${m.parentId}, ${tx.json((await veilDocrefs(tx, m.body)) as never)},
+            ${ctx.viaMcp ? 'mcp' : 'web'}::origin_kind, ${alsoInRoom})`
+  /* A room somebody put away comes back out when something is said in
+     it, and stands at the head of their list — sidebar-hide.md. Not
+     for whoever said it: their own words are not news to them, though
+     speaking in a room is reason enough to have it back. */
+  await tx`
+    update conversation_member
+    set hidden_at = null,
+        surfaced_at = case when actor_id = ${ctx.actorId} then surfaced_at else now() end,
+        updated_at = now()
+    where conversation_id = ${conversationId} and deleted_at is null and hidden_at is not null
+      /* Not a room somebody left: it stays put away -- leaving.md. */
+      and left_at is null`
+  // Chat is the one thing separable from the rest of the inbox: a busy
+  // channel otherwise drowns the assignments and nobody reads either.
+  /* A reply reaches the thread's people — whoever started it and
+     whoever has answered — named or not. `docs/specs/notifications.md`. */
+  const thread = m.parentId ? (await tx<{ actor_id: string }[]>`select * from thread_people(${m.parentId})`).map((r) => r.actor_id) : []
+  const who = thread.length ? await doer(tx, ctx.actorId) : null
+  await notify(tx, ctx, {
+    objectType: 'conversation',
+    objectId: conversationId,
+    body: m.body,
+    isChat: true,
+    ...(who
+      ? {
+          also: { ids: thread, reason: 'replied' as const },
+          kind: 'replied' as const,
+          whatFor: { replied: (l) => LINES(l).replied(who(l)) },
+        }
+      : {}),
+  })
+  // What was sent with it says it was sent here — docs/specs/docs.md.
+  await claimFiles(tx, { type: 'message', id: m.id }, m.body)
+  return { project_id: conv.project_id, channel: conv.channel }
+}
 
 /**
  * A message is in the room: said round the room's socket, and to everybody

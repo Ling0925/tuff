@@ -1,4 +1,5 @@
 import type { ComponentType, ReactNode } from 'react'
+import type { RunnerPresence } from '@tracker/shared-schema'
 import type { Route } from './data/route.js'
 
 /*
@@ -20,7 +21,16 @@ export type AskedMe = {
   workspace?: { slug: string }
 }
 
-export type WebEdition = {
+/**
+ * The edition's front door — what `main.tsx` asks before anything else:
+ * whether an address is one of the site's pages, and what the site keeps
+ * as the page loads. Its own file (`edition.front.tsx`), apart from
+ * `edition.tsx`, because `edition.tsx` carries the plans and the
+ * operators' screen into whatever imports it, and the landing — read on
+ * phones by people who have no account — was downloading all of that, and
+ * the app with it, before it could answer a tap.
+ */
+export type WebFront = {
   /**
    * The page at an address before the app, or null for the app. `path` is
    * the address without its `/fr`; `signedIn` whether this browser holds a
@@ -29,6 +39,17 @@ export type WebEdition = {
   page(path: string, signedIn: boolean): ReactNode | null
   /** Once, as the page loads: what the site keeps or counts before the app. */
   boot(path: string, signedIn: boolean): void
+  /**
+   * Once, before the app is drawn at a screen's address: when this browser
+   * chose to open Tuff's links in the Mac app, the address handed to it and
+   * the page that says so, holding the app for a press that stays here.
+   * Null to draw the app.
+   * `warm` fetches the app's files ahead of that press.
+   */
+  away(at: Location, app: ReactNode, warm: () => void): ReactNode | null
+}
+
+export type WebEdition = {
   /** Once signed in, before the app is drawn: true when the browser is leaving (to pay). */
   beforeApp(can: readonly string[]): Promise<boolean>
   /** Where to go after signing in, when the edition kept somewhere: a board to save, a code to apply. */
@@ -54,7 +75,12 @@ export type WebEdition = {
   /** The workspace's plan, in its settings. */
   Plan: ComponentType | null
   /** The workspace's own domain, in its settings, for its owner. */
-  Domain: ComponentType<{ look: { id: string; brand?: import('@tracker/shared-schema').Brand | null | undefined } }> | null
+  Domain: ComponentType<{
+    look: { id: string; brand?: import('@tracker/shared-schema').Brand | null | undefined }
+    /** What it shows changed what `/api/me` says — a domain that stopped,
+        connected again or removed — so the dot on Settings is asked again. */
+    onChanged?: () => void
+  }> | null
   /** The settings' lines that say more where there are plans: what a new owner takes on, and that deleting cancels what is paid for. */
   settingsSays: { newOwnerTakes: string; paidCancelled: string } | null
   /** What a provider's sign-in came back saying that only the service says, or null. */
@@ -82,6 +108,53 @@ export type WebEdition = {
    * without looking for the service's letters.
    */
   vendor: { support: string; mailDomain: string } | null
+  /**
+   * The Mac app, which speaks to usetuff.com
+   * alone. Its pieces of the page: each does nothing, and draws nothing,
+   * where the page is not inside the app. Null on your own server.
+   */
+  desktop: {
+    /** Whether this page is inside the Mac app. */
+    here(): boolean
+    /** Once the app is drawn: its doors wired — a notification pressed, the new-task key, the sidebar button — and this Mac a device. Answers how to undo it. */
+    start(app: { open(path: string): void; newTask(): void; toggleSidebar(typed: boolean): void }): () => void
+    /** The number on the Dock icon. */
+    badge(count: number): void
+    /** A provider's sign-in, done in the person's own browser; the session the app traded, or why not. */
+    signIn(provider: 'google' | 'apple' | 'github'): Promise<{ ok: true; session: unknown } | { ok: false; reason: string }>
+    /** The second factor for the sign-in the app is holding. */
+    signInCode(code: string): Promise<{ ok: true; session: unknown } | { ok: false; reason: string }>
+    /** Waiting for the browser given up. */
+    cancelSignIn(): void
+    /** The sign-in screen while the browser has it. */
+    Waiting: ComponentType<{ onCancel: () => void }>
+    /** `/signin?app_client=desktop` in a browser: the way back to the app beside the code to compare, never a trade. */
+    BackToApp: ComponentType<{ handoff: string; code: string | null }>
+    /** Run on this Mac, beside a runner agent's token. */
+    RunHere: ComponentType<{ agentId: string; name: string; token: string }>
+    /**
+     * Running on this Mac, and the press that stops it. Given the server's
+     * line (`status`) and what it is about (`runner`), it draws the line
+     * too — above the card only when the two disagree, alone when the
+     * agent is not on this Mac.
+     */
+    RunningHere: ComponentType<{
+      agentId: string
+      onStopped?: () => void
+      runner?: RunnerPresence | null | undefined
+      status?: ReactNode
+    }>
+    /** A runner agent's folders on this Mac, under Runtime. Kept by the app, never sent to the server. */
+    Folders: ComponentType<{ agentId: string }>
+    /** Account → Notifications in the app, in place of the browser's push. */
+    ThisMac: ComponentType<{ unread: () => Promise<number> }>
+    /** Account in the app: the see-through frame, on this Mac. */
+    MacLook: ComponentType
+    /** Account, in a browser on a Mac: whether links to Tuff open in the app. Draws nothing anywhere else. */
+    OpenLinks: ComponentType
+    /** What the sign-in says only in the app. */
+    say: { busy: string; cancel: string }
+  } | null
   /** Whether help (`/help`) and the legal pages (`/terms`, `/privacy`) are here to link to. */
   help: boolean
   legal: boolean

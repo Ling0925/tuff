@@ -2782,6 +2782,38 @@ test("a person's numbers fold to one line and stay folded", async ({ page }) => 
   await expect(page.locator('[data-stats-body]')).not.toHaveAttribute('aria-hidden', 'true')
 })
 
+test('My Tasks opens with its numbers from last time, before the server answers', async ({ page }) => {
+  await login(page)
+  /* Something on this person to count: a task of their own. */
+  await page.evaluate(async () => {
+    const s = JSON.parse(localStorage.getItem('session') ?? '{}') as { access_token?: string }
+    const h = { authorization: `Bearer ${s.access_token}`, 'x-api-version': '1', 'content-type': 'application/json' }
+    const { actor } = (await (await fetch('/api/me', { headers: h })).json()) as { actor: { id: string } }
+    const { projects } = (await (await fetch('/api/projects', { headers: h })).json()) as { projects: { id: string }[] }
+    await fetch(`/api/projects/${projects[0]!.id}/tasks`, {
+      method: 'POST',
+      headers: h,
+      body: JSON.stringify({ title: 'Count me', assignee_ids: [actor.id] }),
+    })
+  })
+  /* Signing in lands on My Tasks, read before the task was made: read again. */
+  await page.getByTestId('nav-my').click()
+  await page.reload()
+  const stats = page.locator('[data-person-stats]')
+  await expect(stats).toBeVisible({ timeout: 15_000 })
+  /* Kept on the disk — written a second after the answer (`memory.ts`) —
+     then start again with the person's numbers held back: they come from
+     last time, with the list. */
+  await page.waitForTimeout(1500)
+  await page.route('**/api/people/**', async (route) => {
+    await new Promise((r) => setTimeout(r, 4000))
+    await route.continue().catch(() => {})
+  })
+  await page.reload()
+  await expect(stats).toBeVisible({ timeout: 2000 })
+  await expect(page.locator('[data-mine]').first()).toBeVisible()
+})
+
 test('somebody is put on a project from their own page', async ({ page }) => {
   await login(page)
   await page.getByTestId('nav-members').click()
@@ -5448,6 +5480,25 @@ test('a task can be copied as a prompt, from its menu or by ⌘⌥P', async ({ p
   await page.evaluate(() => navigator.clipboard.writeText(''))
   await page.keyboard.press('Meta+Alt+KeyP')
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText()), { timeout: 10_000 }).toContain(title)
+})
+
+test('a task’s link is copied from its menu: its own address, by number, whatever is around it', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await login(page)
+  await openProject(page, 'Website')
+  const title = `Linked ${Date.now()}`
+  await add(page, 'new-task', title)
+  await page.locator('[data-open-task]').filter({ hasText: title }).click()
+  await expect(page.getByTestId('task-title')).toHaveValue(title, { timeout: 15_000 })
+
+  await page.getByTestId('task-menu').click()
+  await page.getByTestId('copy-task-link').click()
+  await expect(page.locator('[data-copied]')).toContainText('Link copied', { timeout: 10_000 })
+  const link = await page.evaluate(() => navigator.clipboard.readText())
+  expect(link).toMatch(new RegExp(`^${new URL(page.url()).origin}/[^/]+/[^/]+/tasks/\\d+$`))
+  // It opens the task.
+  await page.goto(link)
+  await expect(page.getByTestId('task-title')).toHaveValue(title, { timeout: 15_000 })
 })
 
 test('a list carries the mark it is given', async ({ page }) => {
@@ -8234,6 +8285,41 @@ test('a label is made where it is needed, offered before it is remade, and shown
    * nothing leaves the label the colour its id works out.
    */
   await expect(page.getByTestId('label-colours')).toBeVisible()
+
+  /*
+   * The ten in one row, and the button that makes it after them, drawn as
+   * the menu's primary. It was a grey row with a dot above the colours, and
+   * the tenth colour wrapped under the first.
+   */
+  const laid = await page.evaluate(() => {
+    const swatches = [...document.querySelectorAll('[data-label-colour]')].map((e) => e.getBoundingClientRect())
+    const make = document.querySelector('[data-testid="label-make"]')
+    const menu = document.querySelector('[data-label-menu]')
+    if (!make || !menu) return null
+    const box = make.getBoundingClientRect()
+    return {
+      rows: new Set(swatches.map((r) => Math.round(r.top))).size,
+      count: swatches.length,
+      below: box.top >= Math.max(...swatches.map((r) => r.bottom)),
+      wide: Math.round(box.width) >= Math.round(menu.getBoundingClientRect().width) - 24 - 1,
+      ground: getComputedStyle(make).backgroundColor,
+      accent: (() => {
+        const probe = document.createElement('div')
+        probe.style.background = 'var(--accent)'
+        document.body.append(probe)
+        const c = getComputedStyle(probe).backgroundColor
+        probe.remove()
+        return c
+      })(),
+    }
+  })
+  expect(laid).not.toBeNull()
+  expect(laid!.count).toBe(10)
+  expect(laid!.rows).toBe(1)
+  expect(laid!.below).toBe(true)
+  expect(laid!.wide).toBe(true)
+  expect(laid!.ground).toBe(laid!.accent)
+
   await page.locator('[data-label-colour="teal"]').click()
   await page.getByTestId('label-make').click()
   await expect(page.locator('[data-labels]')).toContainText(`bug${stamp}`)
@@ -11821,6 +11907,51 @@ test('a title typed and left by Escape, without leaving the field, is kept', asy
   await expect(page.locator('[data-task]').filter({ hasText: after })).toBeVisible({ timeout: 15_000 })
 })
 
+/* A title still waiting when the screen moves to another task goes to its own task. */
+test('a title typed and left by Back within half a second is kept on its own task, not the one gone back to', async ({ page }) => {
+  await login(page)
+  await openProject(page, 'Website')
+  await page.getByTestId('tool-tasks').click()
+  const stamp = Date.now()
+  const alpha = `Alpha ${stamp}`
+  const bravo = `Bravo ${stamp}`
+  await make(page, page.getByTestId('create-new-task'), alpha, bravo)
+  await close(page)
+  const title = page.getByTestId('task-title')
+  await page.locator('[data-task]').filter({ hasText: bravo }).click()
+  await expect(title).toHaveValue(bravo, { timeout: 15_000 })
+  const bravoAt = new URL(page.url()).pathname
+  await page.goBack()
+  await page.locator('[data-task]').filter({ hasText: alpha }).click()
+  await expect(title).toHaveValue(alpha, { timeout: 15_000 })
+  // Alpha, then Bravo by its address — the way the arrows move between tasks.
+  await page.evaluate((to) => {
+    history.pushState(null, '', to)
+    dispatchEvent(new PopStateEvent('popstate'))
+  }, bravoAt)
+  await expect(title).toHaveValue(bravo, { timeout: 15_000 })
+  const patches: string[] = []
+  page.on('request', (r) => {
+    if (r.method() === 'PATCH' && r.url().includes('/api/tasks/')) patches.push(`${r.url()} ${r.postData()}`)
+  })
+  const saved = page.waitForResponse((r) => r.url().includes('/api/tasks/') && r.request().method() === 'PATCH')
+  await title.click()
+  await page.keyboard.press('End')
+  await page.keyboard.type(' EDITED')
+  // Back to Alpha before the half second is up.
+  await page.goBack()
+  await saved
+  await expect(title).toHaveValue(alpha, { timeout: 15_000 })
+  expect(patches).toHaveLength(1)
+  expect(patches[0]).toContain(`${bravo} EDITED`)
+  await page.goBack()
+  await page.reload()
+  await expect(page.locator('[data-task]').filter({ hasText: `${bravo} EDITED` })).toBeVisible({ timeout: 15_000 })
+  await expect(page.locator('[data-task]').filter({ hasText: alpha })).toHaveCount(1)
+  await expect(page.locator('[data-task]').filter({ hasText: `${alpha} EDITED` })).toHaveCount(0)
+  await expect(page.locator('[data-task]').filter({ hasText: `${bravo} EDITED` })).toHaveCount(1)
+})
+
 test('the people under a room open into who they are, each a door', async ({ page }) => {
   await login(page)
   await openProject(page, 'Acme rebrand')
@@ -12282,8 +12413,11 @@ test('a document row opens from anywhere on it', async ({ page }) => {
   await add(page, 'new-document', name)
   const row = page.locator('[data-file]').filter({ hasText: name }).first()
   await expect(row).toBeVisible({ timeout: 15_000 })
-  /* The line under the name, not the name. */
-  await row.getByText('Document').first().click()
+  /* The line under the name, not the name — who wrote it and when. */
+  await row
+    .getByText(/Updated /)
+    .first()
+    .click()
   await expect(page.getByTestId('file-name')).toHaveValue(name, { timeout: 15_000 })
 })
 
@@ -13549,7 +13683,8 @@ test('an agent is connected from the plus in Members, opened beside the list, of
   /* Its name is a field for whoever manages it. */
   await expect(open.getByTestId('agent-name')).toHaveValue(name, { timeout: 15_000 })
   await expect(open.locator('[data-agent-projects]')).toContainText('Website')
-  await expect(page).toHaveURL(/\/members\/[0-9a-f-]{36}$/)
+  /* On its Settings, where how it is reached is. */
+  await expect(page).toHaveURL(/\/members\/[0-9a-f-]{36}\?tab=settings$/)
   await expect(row).toHaveAttribute('data-selected', /.*/)
   // In the agents' group, not among the people.
   await expect(page.locator('[data-person]').filter({ hasText: name })).toHaveCount(0)
@@ -13590,7 +13725,8 @@ test('an agent is connected from the plus in Members, opened beside the list, of
   // Disconnected after asking, from its page.
   await page.getByTestId('nav-members').click()
   await row.click()
-  await page.locator('[data-agent-open]').getByTestId('agent-disconnect').click()
+  await page.locator('[data-agent-open]').getByTestId('agent-menu').click()
+  await page.getByTestId('agent-disconnect').click()
   await page.getByTestId('agent-disconnect-go').click()
   await expect(row).toHaveCount(0, { timeout: 15_000 })
 })
@@ -13647,8 +13783,11 @@ test('an agent’s page reads as a person’s, puts it on a project and takes it
   })
   expect(heights.length, `the page grew under the reader: ${heights.join(' → ')}`).toBe(1)
   await expect(open.locator('[data-person-stats]')).toBeVisible()
-  await expect(open.locator('[data-agent-reach-card]')).toContainText('MCP')
   await expect(open.locator('[data-their-task]').filter({ hasText: title })).toBeVisible()
+  // Its settings, a tab of their own.
+  await open.getByTestId('agent-tab-settings').click()
+  await expect(page).toHaveURL(/\?tab=settings$/)
+  await expect(open.locator('[data-agent-reach-card]')).toContainText('MCP')
   await expect(open.locator('[data-agent-project-card]').filter({ hasText: 'Website' })).toContainText('1 open')
   await expect(open.locator('[data-agent-setup]')).toBeVisible()
 

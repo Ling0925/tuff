@@ -146,9 +146,13 @@ test('who may name a list’s agent, and what may be named', async () => {
   // Nor the agent itself, through its token.
   assert.equal((await send('PATCH', `/api/lists/${bugs}`, agentToken, { agent_id: agent })).status, 403)
 
-  // A member who can arrange them may.
+  // A member who can arrange them may, for an agent that takes work from
+  // everyone on its projects; one that takes it from its connector alone is
+  // its connector's to name.
   const maker = await addPerson(boss.ctx, boss.workspaceId, 'member', [project])
   const makerToken = await bearerFor(maker.actorId, boss.workspaceId)
+  assert.equal((await send('PATCH', `/api/lists/${bugs}`, makerToken, { agent_id: agent })).status, 403)
+  assert.equal((await send('PATCH', `/api/agents/${agent}`, boss.token, { takes_work_from: 'project' })).status, 200)
   assert.equal((await send('PATCH', `/api/lists/${bugs}`, makerToken, { agent_id: agent })).status, 200)
 
   // A person is not an agent; a list that finishes work takes none.

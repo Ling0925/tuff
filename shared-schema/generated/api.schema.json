@@ -2173,6 +2173,27 @@
             "string",
             "null"
           ]
+        },
+        "takes_work_from": {
+          "type": "string",
+          "enum": [
+            "connector",
+            "project"
+          ]
+        },
+        "chosen_others": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "may_give_work": {
+          "type": "boolean"
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
@@ -2302,6 +2323,27 @@
           ]
         },
         "connected_by_name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "takes_work_from": {
+          "type": "string",
+          "enum": [
+            "connector",
+            "project"
+          ]
+        },
+        "chosen_others": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "may_give_work": {
+          "type": "boolean"
+        },
+        "description": {
           "type": [
             "string",
             "null"
@@ -2473,6 +2515,12 @@
                   "channel.leave",
                   "hook.manage",
                   "task.remind",
+                  "message.remind",
+                  "post.remind",
+                  "post.seen",
+                  "file.seen",
+                  "message.seen",
+                  "message.schedule",
                   "question.ask",
                   "question.answer",
                   "agent.status",
@@ -2483,7 +2531,9 @@
                   "agent.connect",
                   "agent.manage",
                   "agent.remove",
+                  "agent.give",
                   "agent.work.read",
+                  "agent.run",
                   "feedback.manage",
                   "token.issue.own",
                   "token.revoke.any",
@@ -2969,6 +3019,12 @@
           ]
         },
         "hook_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reminder_at": {
           "type": [
             "string",
             "null"
@@ -3619,6 +3675,9 @@
                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
               },
               "workspace_name": {
+                "type": "string"
+              },
+              "host": {
                 "type": "string"
               }
             },
@@ -4465,6 +4524,9 @@
             "string",
             "null"
           ]
+        },
+        "domain_stopped": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -4554,6 +4616,34 @@
             "string",
             "null"
           ]
+        },
+        "can_off_host": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "works_for": {
+          "type": "object",
+          "properties": {
+            "takes_from": {
+              "type": "string",
+              "enum": [
+                "connector",
+                "project",
+                "people"
+              ]
+            },
+            "people": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "takes_from",
+            "people"
+          ]
         }
       },
       "required": [
@@ -4636,6 +4726,9 @@
           ]
         },
         "agent_gone": {
+          "type": "boolean"
+        },
+        "agent_refuses": {
           "type": "boolean"
         },
         "tasks": {
@@ -4846,14 +4939,14 @@
             "null"
           ]
         },
+        "picture": {
+          "$ref": "#/$defs/TaskPicture"
+        },
         "excerpt": {
           "type": [
             "string",
             "null"
           ]
-        },
-        "picture": {
-          "$ref": "#/$defs/TaskPicture"
         },
         "waiting_on": {
           "type": "array",
@@ -5088,6 +5181,12 @@
         "notify": {
           "type": "string"
         },
+        "muted_until": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "unread": {
           "$ref": "#/$defs/Count"
         },
@@ -5256,6 +5355,59 @@
       "required": [
         "topic",
         "kind"
+      ]
+    },
+    "DesktopPush": {
+      "title": "DesktopPush",
+      "type": "object",
+      "properties": {
+        "workspace_id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "title": {
+          "type": "string"
+        },
+        "body": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        },
+        "tag": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "unread": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "workspace_id",
+        "title",
+        "body",
+        "url",
+        "tag",
+        "reason",
+        "unread"
       ]
     },
     "LabelOnTask": {
@@ -5744,6 +5896,12 @@
             "$ref": "#/$defs/AgentStatus"
           }
         },
+        "runs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RunRow"
+          }
+        },
         "comments": {
           "type": "array",
           "items": {
@@ -6023,6 +6181,21 @@
           "type": [
             "string",
             "null"
+          ]
+        },
+        "kept_unread": {
+          "type": "boolean"
+        },
+        "conversation_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            {
+              "type": "null"
+            }
           ]
         }
       },
@@ -7384,6 +7557,127 @@
         "reminder"
       ]
     },
+    "ScheduledMessage": {
+      "title": "ScheduledMessage",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "conversation_id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "parent_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "also_in_room": {
+          "type": "boolean"
+        },
+        "body": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {}
+        },
+        "send_at": {
+          "type": "string"
+        },
+        "unsent": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "room",
+                "thread",
+                "error"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "created_at": {
+          "type": "string"
+        },
+        "updated_at": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "conversation_id",
+        "parent_id",
+        "also_in_room",
+        "body",
+        "send_at",
+        "unsent",
+        "created_at",
+        "updated_at"
+      ]
+    },
+    "ScheduledMessagePage": {
+      "title": "ScheduledMessagePage",
+      "type": "object",
+      "properties": {
+        "scheduled_messages": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ScheduledMessage"
+          }
+        },
+        "next_cursor": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "scheduled_messages",
+        "next_cursor"
+      ]
+    },
+    "ScheduledMessageSaved": {
+      "title": "ScheduledMessageSaved",
+      "type": "object",
+      "properties": {
+        "scheduled_message": {
+          "$ref": "#/$defs/ScheduledMessage"
+        }
+      },
+      "required": [
+        "scheduled_message"
+      ]
+    },
+    "ScheduledMessageSent": {
+      "title": "ScheduledMessageSent",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
     "TaskRelated": {
       "title": "TaskRelated",
       "type": "object",
@@ -7552,6 +7846,27 @@
             "string",
             "null"
           ]
+        },
+        "connected_by_name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "takes_work_from": {
+          "type": "string",
+          "enum": [
+            "connector",
+            "project"
+          ]
+        },
+        "chosen_others": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "may_give_work": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -7703,6 +8018,9 @@
               "type": "null"
             }
           ]
+        },
+        "host": {
+          "type": "string"
         }
       },
       "required": [
@@ -7743,6 +8061,9 @@
               "type": "null"
             }
           ]
+        },
+        "host": {
+          "type": "string"
         },
         "you": {
           "type": "object",
@@ -8384,7 +8705,8 @@
               "enum": [
                 "web",
                 "apns",
-                "fcm"
+                "fcm",
+                "desktop"
               ]
             },
             {
@@ -8461,7 +8783,8 @@
               "enum": [
                 "web",
                 "apns",
-                "fcm"
+                "fcm",
+                "desktop"
               ]
             },
             {
@@ -9492,6 +9815,16 @@
         "can_manage": {
           "type": "boolean"
         },
+        "takes_work_from": {
+          "type": "string",
+          "enum": [
+            "connector",
+            "project"
+          ]
+        },
+        "may_give_work": {
+          "type": "boolean"
+        },
         "authorization_set": {
           "type": "boolean"
         },
@@ -9544,6 +9877,62 @@
         },
         "stopped": {
           "type": "boolean"
+        },
+        "runner": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RunnerPresence"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "chosen_people": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "actor_id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "actor_id",
+              "name"
+            ]
+          }
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "cli": {
+          "type": "string"
+        },
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "thinking": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "concurrency": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
         }
       },
       "required": [
@@ -9658,6 +10047,688 @@
       },
       "required": [
         "preset"
+      ]
+    },
+    "RunStep": {
+      "title": "RunStep",
+      "type": "object",
+      "properties": {
+        "seq": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "thought",
+            "tool",
+            "text",
+            "error"
+          ]
+        },
+        "title": {
+          "type": "string"
+        },
+        "detail": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "at": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "seq",
+        "kind",
+        "title",
+        "at"
+      ]
+    },
+    "RunRow": {
+      "title": "RunRow",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "agent_id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "agent_name": {
+          "type": "string"
+        },
+        "agent_avatar_url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "object_type": {
+          "type": "string",
+          "enum": [
+            "task",
+            "conversation",
+            "post",
+            "file"
+          ]
+        },
+        "object_id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "project_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "handle": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "enum": [
+            "assigned",
+            "mentioned",
+            "answered"
+          ]
+        },
+        "by_name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "queued",
+            "running",
+            "done",
+            "failed",
+            "stopped"
+          ]
+        },
+        "queued_at": {
+          "type": "string"
+        },
+        "started_at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "finished_at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "machine": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "cli": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "cli_version": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tokens": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "input": {
+                  "type": "number"
+                },
+                "output": {
+                  "type": "number"
+                },
+                "cache_read": {
+                  "type": "number"
+                },
+                "cache_write": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "input",
+                "output"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "cost_usd": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "error_code": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "stopped_by_name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "stop_asked": {
+          "type": "boolean"
+        },
+        "step": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RunStep"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "steps_count": {
+          "$ref": "#/$defs/Count"
+        },
+        "can_stop": {
+          "type": "boolean"
+        },
+        "thread_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "message_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "agent_id",
+        "agent_name",
+        "object_type",
+        "object_id",
+        "project_id",
+        "reason",
+        "state",
+        "queued_at"
+      ]
+    },
+    "RunList": {
+      "title": "RunList",
+      "type": "object",
+      "properties": {
+        "runs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RunRow"
+          }
+        },
+        "next_cursor": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "runs"
+      ]
+    },
+    "RunDetail": {
+      "title": "RunDetail",
+      "type": "object",
+      "properties": {
+        "run": {
+          "$ref": "#/$defs/RunRow"
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RunStep"
+          }
+        }
+      },
+      "required": [
+        "run",
+        "steps"
+      ]
+    },
+    "OpenRun": {
+      "title": "OpenRun",
+      "type": "object",
+      "properties": {
+        "run_id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "task_id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "agent_id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "agent_name": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "queued",
+            "running"
+          ]
+        },
+        "step_title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "started_at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "queued_at": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "run_id",
+        "task_id",
+        "agent_id",
+        "agent_name",
+        "state",
+        "step_title",
+        "started_at",
+        "queued_at"
+      ]
+    },
+    "OpenRunList": {
+      "title": "OpenRunList",
+      "type": "object",
+      "properties": {
+        "runs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/OpenRun"
+          }
+        },
+        "next_cursor": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "runs"
+      ]
+    },
+    "RunStopped": {
+      "title": "RunStopped",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean",
+          "const": true
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "queued",
+            "running",
+            "done",
+            "failed",
+            "stopped"
+          ]
+        }
+      },
+      "required": [
+        "ok",
+        "state"
+      ]
+    },
+    "RunnerCli": {
+      "title": "RunnerCli",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "path": {
+          "type": "string"
+        },
+        "outdated": {
+          "type": "boolean"
+        },
+        "others": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "models": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name"
+            ]
+          }
+        }
+      },
+      "required": [
+        "name",
+        "outdated"
+      ]
+    },
+    "RunnerPresence": {
+      "title": "RunnerPresence",
+      "type": "object",
+      "properties": {
+        "on_air": {
+          "type": "boolean"
+        },
+        "machine": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        },
+        "last_seen": {
+          "type": "string"
+        },
+        "clis": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RunnerCli"
+          }
+        },
+        "skills": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "source": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name",
+                "source"
+              ]
+            }
+          }
+        },
+        "mcp": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "transport": {
+                  "type": "string"
+                },
+                "source": {
+                  "type": "string"
+                },
+                "ours": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "name",
+                "transport",
+                "source",
+                "ours"
+              ]
+            }
+          }
+        }
+      },
+      "required": [
+        "on_air",
+        "machine",
+        "version",
+        "last_seen",
+        "clis"
+      ]
+    },
+    "RunnerHelloAnswer": {
+      "title": "RunnerHelloAnswer",
+      "type": "object",
+      "properties": {
+        "stop": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          }
+        }
+      },
+      "required": [
+        "stop"
+      ]
+    },
+    "RunnerRun": {
+      "title": "RunnerRun",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "reason": {
+          "type": "string",
+          "enum": [
+            "assigned",
+            "mentioned",
+            "answered"
+          ]
+        },
+        "object_type": {
+          "type": "string",
+          "enum": [
+            "task",
+            "conversation",
+            "post",
+            "file"
+          ]
+        },
+        "object_id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "handle": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "type": "string"
+        },
+        "by_name": {
+          "type": "string"
+        },
+        "link": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "session_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "agent": {
+          "type": "object",
+          "properties": {
+            "cli": {
+              "type": "string"
+            },
+            "model": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "thinking": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "cli",
+            "model",
+            "thinking"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "reason",
+        "object_type",
+        "object_id",
+        "handle",
+        "title",
+        "by_name",
+        "link",
+        "path",
+        "session_id",
+        "agent"
+      ]
+    },
+    "RunnerClaimed": {
+      "title": "RunnerClaimed",
+      "type": "object",
+      "properties": {
+        "run": {
+          "$ref": "#/$defs/RunnerRun"
+        }
+      },
+      "required": [
+        "run"
+      ]
+    },
+    "RunnerStepsAnswer": {
+      "title": "RunnerStepsAnswer",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean",
+          "const": true
+        },
+        "stop": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "ok",
+        "stop"
       ]
     },
     "WorkspaceErasing": {
@@ -10551,6 +11622,9 @@
             "string",
             "null"
           ]
+        },
+        "send_again": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -11014,6 +12088,26 @@
             },
             "may_delete": {
               "type": "boolean"
+            },
+            "my_reminder": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/TaskReminder"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "seen": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Seen"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             }
           },
           "required": [
@@ -11060,6 +12154,159 @@
         "ok",
         "audience",
         "published_at"
+      ]
+    },
+    "SeenPerson": {
+      "title": "SeenPerson",
+      "type": "object",
+      "properties": {
+        "actor_id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "name": {
+          "type": "string"
+        },
+        "avatar_url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "seen_at": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "actor_id",
+        "name"
+      ]
+    },
+    "Seen": {
+      "title": "Seen",
+      "type": "object",
+      "properties": {
+        "by": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SeenPerson"
+          }
+        },
+        "not_yet": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SeenPerson"
+          }
+        }
+      },
+      "required": [
+        "by",
+        "not_yet"
+      ]
+    },
+    "SeenRead": {
+      "title": "SeenRead",
+      "type": "object",
+      "properties": {
+        "seen": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Seen"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "seen"
+      ]
+    },
+    "SeenMarked": {
+      "title": "SeenMarked",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "seen": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Seen"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "ok",
+        "seen"
+      ]
+    },
+    "MessageReader": {
+      "title": "MessageReader",
+      "type": "object",
+      "properties": {
+        "actor_id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "name": {
+          "type": "string"
+        },
+        "avatar_url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "agent": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "actor_id",
+        "name",
+        "agent"
+      ]
+    },
+    "MessageSeen": {
+      "title": "MessageSeen",
+      "type": "object",
+      "properties": {
+        "seen": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MessageReader"
+          }
+        },
+        "seen_count": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "not_yet": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MessageReader"
+          }
+        },
+        "not_yet_count": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "seen",
+        "seen_count",
+        "not_yet",
+        "not_yet_count"
       ]
     },
     "CommentsPage": {
@@ -11743,6 +12990,16 @@
               "type": "null"
             }
           ]
+        },
+        "seen": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Seen"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -12225,6 +13482,12 @@
     "channel.leave",
     "hook.manage",
     "task.remind",
+    "message.remind",
+    "post.remind",
+    "post.seen",
+    "file.seen",
+    "message.seen",
+    "message.schedule",
     "question.ask",
     "question.answer",
     "agent.status",
@@ -12235,7 +13498,9 @@
     "agent.connect",
     "agent.manage",
     "agent.remove",
+    "agent.give",
     "agent.work.read",
+    "agent.run",
     "feedback.manage",
     "token.issue.own",
     "token.revoke.any",
@@ -12244,6 +13509,7 @@
     "instance"
   ],
   "x-never-via-mcp": [
+    "message.schedule",
     "workspace.create",
     "workspace.enter",
     "workspace.confirm",
@@ -12271,6 +13537,8 @@
     "hook.manage",
     "question.answer",
     "list.agent",
+    "post.seen",
+    "file.seen",
     "file.for_agents"
   ],
   "x-default-settings": {

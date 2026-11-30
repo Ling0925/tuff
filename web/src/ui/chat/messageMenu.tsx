@@ -8,6 +8,11 @@ import { Doc } from '../Doc.jsx'
 import { asDoc } from '../../data/doc.js'
 import { ChatComposer } from '../ChatComposer.jsx'
 import { type Message } from './lines.jsx'
+import { REMIND } from '../../words/remind.js'
+import { writtenMoment } from '../RemindMe.jsx'
+import type { MessageSeen } from '@tracker/shared-schema'
+import { MessageSeenList, seenSaid } from './messageSeen.jsx'
+import { Faces } from '../SeenBy.jsx'
 
 /**
  * Its link, Edit, and Delete behind one more press — it cannot be taken back.
@@ -27,8 +32,21 @@ export function MessageMenu({
   onCopyText,
   onSelectText,
   onQuote,
+  onRemind,
+  reminderAt = null,
+  seen,
   tall = false,
 }: {
+  /**
+   * Seen by, on your own message. Left
+   * out on anybody else's; null while the answer is still on its way, the
+   * row drawn at its height with its words to come.
+   */
+  seen?: MessageSeen | null
+  /** A reminder for yourself on it. */
+  onRemind?: () => void
+  /** The one you set, still to come, said on its row. */
+  reminderAt?: string | null
   /** The address that opens the room at it. */
   onCopyLink?: () => void
   canEdit: boolean
@@ -45,6 +63,10 @@ export function MessageMenu({
   tall?: boolean
 }) {
   const [sure, setSure] = useState(false)
+  /* The row pressed: the list in the menu's place, and a press asked
+     before the answer came opens it when it does. */
+  const [list, setList] = useState(false)
+  if (list && seen) return <MessageSeenList seen={seen} tall={tall} />
   if (sure) {
     return (
       <div className="flex flex-col gap-3 p-3">
@@ -70,7 +92,7 @@ export function MessageMenu({
       </div>
     )
   }
-  const row = (testId: string, icon: IconName, words: string, press: () => void, danger = false) => (
+  const row = (testId: string, icon: IconName, words: string, press: () => void, danger = false, trail?: React.ReactNode) => (
     <button
       data-row
       data-testid={testId}
@@ -80,16 +102,32 @@ export function MessageMenu({
       style={{ height: tall ? 44 : 'var(--row-h)', color: danger ? 'var(--danger)' : 'var(--ink)' }}
     >
       <Icon name={icon} size={tall ? 20 : 16} style={{ color: danger ? undefined : 'var(--ink-2)' }} />
-      {words}
+      <span data-row-words className="min-w-0 flex-1 truncate">
+        {words}
+      </span>
+      {trail}
     </button>
   )
+  /* Who has seen it, as faces at the row's end — the first three, the way
+     the count reads them; the list behind the row has every name. Their
+     room is kept while the answer is on its way, so the words never move. */
+  const seenFaces =
+    seen && seen.seen_count > 0 ? (
+      <span data-message-seen-faces className="flex shrink-0">
+        <Faces people={seen.seen} size={20} max={3} ground={tall ? 'var(--glass-tint)' : 'var(--surface)'} />
+      </span>
+    ) : null
   return (
     <div data-menu className="py-1">
       {onReply && row('sheet-reply', 'reply', W.replyInThread, onReply)}
       {onCopyText && row('copy-message-text', 'copy', W.copyText, onCopyText)}
       {onSelectText && row('select-message-text', 'type', W.selectText, onSelectText)}
+      {seen !== undefined &&
+        (seen === null || seen.seen_count + seen.not_yet_count > 0) &&
+        row('message-seen', 'eye', seenSaid(seen), () => setList(true), false, seenFaces)}
       {onQuote && row('quote-message', 'quote', W.quote, onQuote)}
       {onCopyLink && row('copy-message-link', 'link', W.copyMessageLink, onCopyLink)}
+      {onRemind && row('remind-message', 'bell', reminderAt ? REMIND.reminderSet(writtenMoment(reminderAt)) : REMIND.remindMe, onRemind)}
       {onPromote && row('make-task-from-message', 'tasks', MORE.makeATask, onPromote)}
       {canEdit && row('edit-message', 'compose', W.editMessage, onEdit)}
       {canDelete && row('delete-message', 'trash', W.deleteMessage, () => setSure(true), true)}

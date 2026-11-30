@@ -12,6 +12,7 @@ export const NOWHERE = say({
   ],
   invited: ['Invitations', 'Invitations', '邀请'],
   join: ['Join', 'Rejoindre', '加入'],
+  fromEmail: [(host: string) => `Use the email’s link · ${host}`, (host: string) => `Utilisez le lien de l’e-mail · ${host}`],
   joining: ['Joining…', 'Connexion…', '正在加入…'],
   couldntJoin: ['Couldn’t join. Try again.', 'Impossible de rejoindre. Réessayez.', '无法加入，请重试。'],
   signedInAs: [

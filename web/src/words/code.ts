@@ -13,6 +13,31 @@ export const CODE = say({
   copy: ['Copy', 'Copier', '复制'],
   copied: ['Copied', 'Copié', '已复制'],
   remove: ['Remove code block', 'Retirer le bloc de code', '移除代码块'],
+  show: ['Show as', 'Afficher en tant que'],
+  diagram: ['Diagram', 'Diagramme'],
+  source: ['Code', 'Code'],
+  /* Under a diagram that can't be drawn, before what Mermaid said. */
+  broken: ["Couldn't draw this diagram.", 'Impossible d’afficher ce diagramme.'],
+  /* A diagram's bar, as icons: each one's tooltip and what a screen
+     reader hears. Show code is one button that stays down while the code
+     is shown. */
+  showCode: ['Show code', 'Afficher le code'],
+  expand: ['Expand', 'Agrandir'],
+  comment: ['Comment', 'Commenter'],
+  removeDiagram: ['Remove diagram', 'Retirer le diagramme'],
+  /* The preview over the window: zoom, the code beside it, and how it is. */
+  zoomIn: ['Zoom in', 'Zoom avant'],
+  zoomOut: ['Zoom out', 'Zoom arrière'],
+  fit: ['Fit to window', 'Ajuster à la fenêtre'],
+  zoom: ['Zoom', 'Zoom'],
+  close: ['Close', 'Fermer'],
+  diagramCode: ['Diagram code', 'Code du diagramme'],
+  noErrors: ['No errors', 'Aucune erreur'],
+  /* A formula block: its bar, and the line under
+     one KaTeX can't read, before what KaTeX said. */
+  formula: ['Formula', 'Formule'],
+  removeFormula: ['Remove formula', 'Retirer la formule'],
+  formulaBroken: ["Couldn't show this formula.", 'Impossible d’afficher cette formule.'],
 })
 
 /*
@@ -38,6 +63,8 @@ export const LANGUAGE_NAMES = say({
   lua: ['Lua', 'Lua'],
   makefile: ['Makefile', 'Makefile'],
   markdown: ['Markdown', 'Markdown'],
+  mermaid: ['Mermaid', 'Mermaid'],
+  math: ['Formula', 'Formule'],
   objectivec: ['Objective-C', 'Objective-C'],
   perl: ['Perl', 'Perl'],
   php: ['PHP', 'PHP'],

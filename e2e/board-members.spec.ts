@@ -133,9 +133,9 @@ test('on a desk, the board’s Columns choice draws a column per member, and its
   /* The board's View menu asks what the columns are, first. */
   await viewAnswers(page, true)
   await expect(page.getByTestId('view-columns')).toBeVisible()
-  await expect(page.getByTestId('view-columns-list')).toHaveAttribute('aria-checked', 'true')
-  await expect(page.getByTestId('view-columns-list')).toHaveText('Status')
-  await expect(page.getByTestId('view-columns-members')).toHaveText('Members')
+  await expect(page.getByTestId('view-columns')).toHaveValue('list')
+  /* Three answers, so a menu — `Choice`: Status, Members, Labels (`label-board.md`). */
+  expect(await page.getByTestId('view-columns').locator('option').allTextContents()).toEqual(['Status', 'Members', 'Labels'])
   /* The board of lists offers the Assignee switch; the board of members does not. */
   await expect(page.getByTestId('shows-who')).toBeVisible()
   if (SHOTS) {
@@ -148,7 +148,10 @@ test('on a desk, the board’s Columns choice draws a column per member, and its
   const column = (key: string) => page.locator(`[data-person-column="${key}"]`)
   const cards = (key: string) => column(key).locator('[data-card]')
   const heights = await drawnWhole(page, `[data-person-column="${s.me}"] [data-card]`, () =>
-    page.getByTestId('view-columns-members').click(),
+    page
+      .getByTestId('view-columns')
+      .selectOption('who')
+      .then(() => {}),
   )
   expect(heights.length, `a card's heights: ${heights.join(', ')}`).toBe(1)
   await expect(page).toHaveURL(/[?&]view=board/)
@@ -392,7 +395,7 @@ test('one answer to grouped by what: a list grouped by assignee opens the board 
   await page.getByTestId('view-reset').click()
   await expect(page.locator('[data-person-column]')).toHaveCount(0)
   await expect(page.locator('[data-card]').filter({ hasText: s.tasks.mine.title })).toBeVisible()
-  await expect(page.getByTestId('view-columns-list')).toHaveAttribute('aria-checked', 'true')
+  await expect(page.getByTestId('view-columns')).toHaveValue('list')
   await expect(page).not.toHaveURL(/group=who/)
 
   /* A grouping the board does not draw is the list's, and the board draws lists for it. */

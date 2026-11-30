@@ -2,13 +2,17 @@ import { Fragment, useLayoutEffect, useRef, useState } from 'react'
 import { membersDoor } from '../data/doors.js'
 import { warm, membersReads } from '../data/ahead.js'
 import { readPutAway } from './Projects.jsx'
-import { BAR, HEADS, MAKE, PLACES, SAYS } from '../data/words.js'
+import { BAR, HEADS, LOCALE, MAKE, PLACES, SAYS, dayMonth } from '../data/words.js'
+import { CHANNELS as CH } from '../words/channels.js'
+import { clockIn, daysFromToday } from '../data/zone.js'
+import { timeOf } from './RemindMe.jsx'
 import { SIDEBAR as W } from '../words/sidebar.js'
 import { CHAT } from '../words/chat.js'
 import { Glass } from './Glass.jsx'
 import { NewButton } from './New.jsx'
 import { Avatar, Badge, COLUMN_MS, Fluid, GroupLabel, Over, Resizer, Row } from './kit.jsx'
 import { foldSlot } from './project/fold.js'
+import { FoldToggle } from './project/foldToggle.jsx'
 import { ThemeButton, WorkspaceMenu } from './TopBar.jsx'
 import { useReorder } from './useReorder.js'
 import { cappedRows, landing } from './capped.js'
@@ -67,6 +71,8 @@ export type Room = {
   left?: boolean
   /** How loud it is for this reader. */
   notify?: 'all' | 'mentions' | 'none'
+  /** When a mute set for a while ends, and the room is loud again — "For a while". */
+  muted_until?: string | null
   /** Times they were named in it and have not looked. */
   mentions?: string | number
   /** Put away under "More chats" — `docs/specs/sidebar-hide.md`. */
@@ -88,6 +94,40 @@ export function leftRoom(r: Pick<Room, 'channel' | 'project_id' | 'others_gone' 
 }
 
 /**
+ * How loud a room is now.
+ *
+ * The server says the level as it was when the list was read; a mute set
+ * for a while has ended since if its moment has passed, and the room is
+ * all new messages again. Asked of the clock here too, so a list read
+ * before the moment is not believed after it.
+ */
+export function levelOf(r: Pick<Room, 'notify' | 'muted_until'>, now = Date.now()): 'all' | 'mentions' | 'none' {
+  if (r.muted_until && Date.parse(r.muted_until) <= now) return 'all'
+  return r.notify ?? 'all'
+}
+
+/** When a mute still running ends, or null — for good, or none running. */
+export function mutedUntil(r: Pick<Room, 'notify' | 'muted_until'>, now = Date.now()): string | null {
+  return r.muted_until && levelOf(r, now) !== 'all' ? r.muted_until : null
+}
+
+/**
+ * Until when, as a person says it, on the account's clock: *Muted until
+ * 10:45* today, *Muted until tomorrow at 9:00*, *Muted until Mon at 9:00*.
+ */
+export function mutedWords(iso: string): string {
+  const at = new Date(iso)
+  const n = daysFromToday(at)
+  const time = timeOf(at)
+  if (n <= 0) return CH.mutedUntil(time)
+  if (n === 1) return CH.mutedUntil(CH.tomorrowAt(time))
+  const c = clockIn(at)
+  const noon = new Date(c.y, c.m - 1, c.d, 12)
+  const day = n < 7 ? noon.toLocaleDateString(LOCALE, { weekday: 'short' }) : dayMonth(noon, c.y !== clockIn(new Date()).y)
+  return CH.mutedUntil(CH.dayAt(day, time))
+}
+
+/**
  * What a room's badge says.
  *
  * Every new message, counted, unless the room was turned down: to mentions
@@ -95,7 +135,7 @@ export function leftRoom(r: Pick<Room, 'channel' | 'project_id' | 'others_gone' 
  * nothing. What is unread there all the same is `quiet`, drawn grey on the
  * row and summed nowhere. A name is red whatever the count beside it is.
  */
-export function roomCount(r: Pick<Room, 'unread' | 'mentions' | 'notify'>): {
+export function roomCount(r: Pick<Room, 'unread' | 'mentions' | 'notify' | 'muted_until'>): {
   count: number
   urgent: boolean
   /** New words in it, whether or not they are counted. */
@@ -109,7 +149,7 @@ export function roomCount(r: Pick<Room, 'unread' | 'mentions' | 'notify'>): {
 } {
   const unread = Number(r.unread ?? 0)
   const named = Number(r.mentions ?? 0)
-  const level = r.notify ?? 'all'
+  const level = levelOf(r)
   if (level === 'none') return { count: 0, urgent: false, fresh: false, quiet: unread }
   if (level === 'mentions') return { count: named, urgent: named > 0, fresh: unread > 0, quiet: named > 0 ? 0 : unread }
   return { count: Math.max(unread, named), urgent: named > 0, fresh: unread > 0, quiet: 0 }
@@ -171,6 +211,7 @@ export function Sidebar({
   workspace,
   onMake,
   onWorkspaceSettings,
+  workspaceSettingsAway = null,
 }: {
   view: View
   project: string | null
@@ -202,6 +243,9 @@ export function Sidebar({
   onMake?: () => void
   /** This workspace's settings, for whoever may change something there. */
   onWorkspaceSettings?: (() => void) | undefined
+  /** Or their address at usetuff.com, where a workspace's own domain keeps
+      them shut — `doorsAway`. */
+  workspaceSettingsAway?: string | null | undefined
   onView: (v: View) => void
   onProject: (id: string) => void
   /**
@@ -327,6 +371,7 @@ export function Sidebar({
   return (
     <aside
       data-panel
+      data-side-column
       className="group/sidebar relative flex shrink-0 flex-col"
       /* No border down the right of its own: the sidebar and the page are
          different greys, and a line between two different greys is a third
@@ -448,6 +493,7 @@ export function Sidebar({
                       }
                     : undefined
                 }
+                settingsAway={workspaceSettingsAway}
               />
             </div>
             {onMake && (
@@ -551,16 +597,31 @@ export function Sidebar({
           onPlace={onPlaceProject}
           render={(p, drag) => (
             <Fragment key={p.id}>
-              <Item
-                id={p.id}
-                kind="project"
-                drag={drag}
-                glyph={<ProjectMark {...markOf(p)} size={glyphSize} />}
-                label={p.name}
-                on={view === 'projects' && project === p.id}
-                onClick={() => leaving(onProject)(p.id)}
-                onNear={() => onProjectNear(p.id)}
-              />
+              {/* The open project's row carries the press that folds its
+                column in and out, drawn while the pointer is on the row or
+                the press has the keyboard — the project it belongs to,
+                rather than the bar. */}
+              <div className="group/fold relative">
+                <Item
+                  id={p.id}
+                  kind="project"
+                  drag={drag}
+                  glyph={<ProjectMark {...markOf(p)} size={glyphSize} />}
+                  label={p.name}
+                  on={view === 'projects' && project === p.id}
+                  onClick={() => leaving(onProject)(p.id)}
+                  onNear={() => onProjectNear(p.id)}
+                />
+                {wide && !shut && view === 'projects' && project === p.id && (
+                  <span
+                    data-fold-press
+                    className="absolute top-1/2 right-1 flex -translate-y-1/2 opacity-0 transition-opacity duration-150 focus-within:opacity-100 group-hover/fold:opacity-100"
+                    style={{ background: 'var(--hover)', borderRadius: 'var(--r-row)' }}
+                  >
+                    <FoldToggle />
+                  </span>
+                )}
+              </div>
               {/*
                 Where the open project's tools go when its column is folded
                 away — under its own row, as Linear keeps a team's views
@@ -684,7 +745,10 @@ export function Sidebar({
                 urgent={roomCount(r).urgent}
                 quiet={roomCount(r).count === 0 && roomCount(r).quiet > 0}
                 fresh={roomCount(r).fresh}
-                muted={r.notify === 'none'}
+                muted={levelOf(r) === 'none'}
+                /* Until when, in the row's tooltip: the column has no room
+                   for a second line on every muted channel. */
+                tip={mutedUntil(r) ? `${roomName(r)} · ${mutedWords(mutedUntil(r)!)}` : undefined}
                 /* The room being read, from the column or from its project's
                Chat tab: the caller says which from the address. */
                 on={room === r.id}
@@ -1011,6 +1075,7 @@ const Empty = ({ children }: { children: React.ReactNode }) => <div className="p
 
 function Item({
   label,
+  tip,
   hint,
   badge = 0,
   urgent = false,
@@ -1027,6 +1092,8 @@ function Item({
   drag,
 }: {
   label: string
+  /** The row's tooltip, when it says more than the name. */
+  tip?: string | undefined
   hint?: string | undefined
   badge?: number
   /** The count is for somebody naming you — red. */
@@ -1062,7 +1129,7 @@ function Item({
       /* The name, for when the label is not drawn. Always set rather than
          only when shut: a row whose title appears and disappears is a
          tooltip that behaves differently depending on a width. */
-      title={label}
+      title={tip ?? label}
       /*
        * Shut, the row is a square around its tile rather than a strip the
        * width of what is in it.

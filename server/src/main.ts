@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto'
 import { inlineScripts, pageHeaders } from '@tracker/shared-schema'
 import { join, relative, resolve } from 'node:path'
 import { serve } from '@hono/node-server'
-import { serveStatic } from '@hono/node-server/serve-static'
+import { serveFiles } from './http/statics.js'
 import { createNodeWebSocket } from '@hono/node-ws'
 import type { WSContext } from 'hono/ws'
 import type { Context } from 'hono'
@@ -20,7 +20,7 @@ import { subscribe } from './realtime.js'
 import { authSql, sql } from './db.js'
 import { guardRls } from './rlsGuard.js'
 import { needSiteUrl } from './publicUrl.js'
-import { mayListen, mayWatch, tokenHears } from './listening.js'
+import { hostHears, mayListen, mayWatch, tokenHears } from './listening.js'
 import { here } from './presence.js'
 import { typed } from './typing.js'
 import * as coedit from './coedit.js'
@@ -305,8 +305,15 @@ app.get(
            it — it is the person, in whichever workspace they switch to.
            A token hears only the words about its own workspace, and its
            own projects when it has some: the person's other workspaces
-           are not what it was made for (`listening.ts`, `tokenHears`). */
-        void held.on(ws, `actor:${ctx.actorId}`, ctx.actorId, () => alive(ctx), ctx.tokenId ? (e) => tokenHears(ctx, e) : undefined)
+           are not what it was made for (`listening.ts`, `tokenHears`).
+           Nor are they a session's made on a workspace's own domain,
+           which hears only its workspace's words (`hostHears`). */
+        const hears = ctx.tokenId
+          ? (e: { kind: string; payload: unknown }) => tokenHears(ctx, e)
+          : ctx.host
+            ? async (e: { kind: string; payload: unknown }) => hostHears(ctx, e)
+            : undefined
+        void held.on(ws, `actor:${ctx.actorId}`, ctx.actorId, () => alive(ctx), hears)
         void here(ctx.actorId, ctx.workspaceId)
       },
       /*
@@ -540,7 +547,9 @@ if (existsSync(join(client, 'index.html'))) {
      own provider's name goes beside them — `providersMeta`. */
   const waysOf = providersMeta
   const ways = waysOf(offeredProviders())
-  const withWays = (html: string, said = ways) => html.replace('</head>', `${said}</head>`)
+  /* By a function: a replacement string reads `$&`, `` $` `` and `$'`, and a
+     provider's name (`OIDC_NAME`) is the server's owner's to write. */
+  const withWays = (html: string, said = ways) => html.replace('</head>', () => `${said}</head>`)
   /* The app's page as a workspace's own domain writes it — `cloud/domains/hosts.ts`. */
   /* Read once, as the page's hashes above were: a deploy is a new process. */
   const hostHtml = withWays(page)
@@ -550,7 +559,9 @@ if (existsSync(join(client, 'index.html'))) {
      answers it — the landing on the service, the app's own sign-in on your
      own server. `edition.ts`. */
   edition.site({ app, client, withWays })
-  app.use('/*', serveStatic({ root: relative(process.cwd(), client) }))
+  /* The built files: an encoded dot or slash is not found, and a file found
+     carries the guard rails whatever its address — `statics.ts`. */
+  serveFiles(app, relative(process.cwd(), client), (c) => (hostOf(c) ? hostGuarded : guarded))
   /*
    * And anything the files do not answer is the app itself.
    *
@@ -580,7 +591,7 @@ if (existsSync(join(client, 'index.html'))) {
       const said: string[] = []
       if (!(await mailOn().catch(() => true))) said.push('<meta name="tuff-mail" content="off" />')
       if (env.setupToken && !(await serverClaimed().catch(() => true))) said.push('<meta name="tuff-setup" content="open" />')
-      if (said.length) page = page.replace('</head>', `${said.join('')}</head>`)
+      if (said.length) page = page.replace('</head>', () => `${said.join('')}</head>`)
     }
     /* Your own server with sign-up closed says so in the page, so the
        sign-up screen opens on the sentence rather than on a form it would

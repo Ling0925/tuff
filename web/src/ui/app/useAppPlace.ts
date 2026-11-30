@@ -1,6 +1,7 @@
 import { useRef, useEffect, useCallback, useLayoutEffect, useMemo } from 'react'
 import { untilAnswered, api, readsInFlight } from '../../data/api.js'
-import { type Route, type Numbered, carrying, numbered } from '../../data/route.js'
+import { type Route, type Numbered, carrying, numbered, parse } from '../../data/route.js'
+import { edition } from '../../edition.jsx'
 import { isKey } from '../../data/keys.js'
 import { faviconDot } from '../../data/favicon.js'
 import { warmRoom } from '../../data/warm.js'
@@ -8,7 +9,7 @@ import { remember } from '../../data/memory.js'
 import { badge } from '../../data/push.js'
 import { lastLook, rememberLook } from '../../data/look.js'
 import { letGo, ARRIVAL_CAP, inboxCount } from './model.js'
-import { leftRoom } from '../Sidebar.jsx'
+import { leftRoom, levelOf } from '../Sidebar.jsx'
 import { type AppState } from './useAppState.js'
 import { type AppLoad } from './useAppLoad.js'
 
@@ -32,6 +33,7 @@ export function useAppPlace({
   found,
   setFound,
   setMaking,
+  toggleSidebar,
   unread,
   signedIn,
   loadInvites,
@@ -54,6 +56,7 @@ export function useAppPlace({
   | 'found'
   | 'setFound'
   | 'setMaking'
+  | 'toggleSidebar'
   | 'unread'
   | 'signedIn'
   | 'loadInvites'
@@ -315,6 +318,29 @@ export function useAppPlace({
   }, [setMaking])
 
   /*
+   * The Mac app's doors, once: its new-task key
+   * opens the composer `c` opens, its sidebar button presses the side
+   * column's own toggle, and a notification pressed or a `tuff://open/`
+   * link goes to its address as a step in the history, as a link pressed
+   * does. While somebody is signed in, and nothing in a browser.
+   */
+  const goRef = useRef(navigate)
+  goRef.current = navigate
+  const sideRef = useRef(toggleSidebar)
+  sideRef.current = toggleSidebar
+  useEffect(
+    () =>
+      signedIn && edition.desktop?.here()
+        ? edition.desktop.start({
+            open: (path) => goRef.current(parse(new URL(path, location.origin).href)),
+            newTask: () => setMaking(true),
+            toggleSidebar: (typed) => sideRef.current(typed),
+          })
+        : undefined,
+    [setMaking, signedIn],
+  )
+
+  /*
    * A project asked for while the pointer is still on its way to it.
    *
    * A cold project opens on its chrome and fills a frame later — the data
@@ -445,7 +471,7 @@ export function useAppPlace({
     const inbox = inboxCount(unread)
     const waiting = rooms.reduce(
       (n, r) =>
-        r.id === openRoom || r.project_archived || leftRoom(r) || (r.notify ?? 'all') !== 'all'
+        r.id === openRoom || r.project_archived || leftRoom(r) || levelOf(r) !== 'all'
           ? n
           : n + Math.max(0, Number(r.unread ?? 0) - Number(r.mentions ?? 0)),
       0,

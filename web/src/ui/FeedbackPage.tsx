@@ -114,6 +114,25 @@ function Check({ siteKey, round, onToken }: { siteKey: string; round: number; on
   return <div ref={el} data-turnstile className="h-[68px]" />
 }
 
+/*
+ * Inside the Mac app the check is not loaded at all: the app's window runs
+ * no script from anywhere but this site, and a page for people outside the workspace is the browser's
+ * anyway. In the check's own slot, so nothing under it moves; the link
+ * opens in the browser, where the app sends any feedback page.
+ */
+const inTheMacApp = () => typeof window !== 'undefined' && 'tuffDesktop' in window
+
+function InBrowser() {
+  return (
+    <div data-feedback-in-browser className="flex h-[68px] items-center justify-between gap-4">
+      <p className="text-sm text-ink-2">{W.inBrowser}</p>
+      <a href={location.href} target="_blank" rel="noopener noreferrer" className="shrink-0 text-sm font-medium text-accent">
+        {W.openInBrowser}
+      </a>
+    </div>
+  )
+}
+
 /* ---------------------------------------------------------------- shell */
 
 const field = 'w-full rounded-[var(--r-tile)] px-3 text-md outline-none placeholder:text-[var(--ink-3)]'
@@ -345,7 +364,8 @@ export function FeedbackPage({ slug }: { slug: string }) {
               <p className="px-1 text-sm text-ink-3">{W.emailUse}</p>
             </div>
           )}
-          {page.turnstile_site_key && <Check siteKey={page.turnstile_site_key} round={round} onToken={setToken} />}
+          {page.turnstile_site_key &&
+            (inTheMacApp() ? <InBrowser /> : <Check siteKey={page.turnstile_site_key} round={round} onToken={setToken} />)}
           {/* Its line is kept whether or not anything is wrong, so a
               refusal does not push the button down under the pointer. */}
           <p role="status" className="min-h-[20px] text-sm text-danger">

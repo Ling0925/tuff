@@ -1,5 +1,6 @@
 import { useState, useCallback, useEffect } from 'react'
 import { onHost } from '../../data/host.js'
+import { edition } from '../../edition.jsx'
 import { dayMonth, HEADS, MORE, SAYS } from '../../data/words.js'
 import { ACCOUNT as W } from '../../words/account.jsx'
 import { api } from '../../data/api.js'
@@ -210,6 +211,17 @@ export function warmPush(): Promise<void> {
 export const pushKnown = () => recall<PushState>('push:state') !== null
 
 export function OnThisDevice() {
+  /* In the Mac app the Mac is the device, told through the app rather
+     than the browser's push, which cannot reach it. */
+  const Mac = edition.desktop?.here() ? edition.desktop.ThisMac : null
+  if (Mac) return <Mac unread={unreadCount} />
+  return <OnThisBrowser />
+}
+
+const unreadCount = () =>
+  api<{ unread: Record<string, string> }>('/inbox?unread=1').then((inbox) => Object.values(inbox.unread).reduce((n, v) => n + Number(v), 0))
+
+function OnThisBrowser() {
   const [key, setKey] = useState<string | null>(() => known<{ key: string | null }>('/push')?.key ?? null)
   const [devices, setDevices] = useState<{ id: string; said: string | null }[]>([])
   const [state, setState] = useState<PushState | null>(() => recall<PushState>('push:state'))

@@ -147,6 +147,9 @@ data class Contract (
     @SerialName("DeletionPlan")
     val deletionPlan: DeletionPlan? = null,
 
+    @SerialName("DesktopPush")
+    val desktopPush: DesktopPush? = null,
+
     @SerialName("DirectMade")
     val directMade: DirectMade? = null,
 
@@ -315,6 +318,12 @@ data class Contract (
     @SerialName("MessagePage")
     val messagePage: MessagePage? = null,
 
+    @SerialName("MessageReader")
+    val messageReader: MessageReader? = null,
+
+    @SerialName("MessageSeen")
+    val messageSeen: MessageSeen? = null,
+
     @SerialName("MessagesImported")
     val messagesImported: MessagesImported? = null,
 
@@ -350,6 +359,12 @@ data class Contract (
 
     @SerialName("OpenOnPerson")
     val openOnPerson: OpenOnPerson? = null,
+
+    @SerialName("OpenRun")
+    val openRun: OpenRun? = null,
+
+    @SerialName("OpenRunList")
+    val openRunList: OpenRunList? = null,
 
     @SerialName("PasswordChanged")
     val passwordChanged: PasswordChanged? = null,
@@ -492,17 +507,74 @@ data class Contract (
     @SerialName("RoomPerson")
     val roomPerson: RoomPerson? = null,
 
+    @SerialName("RunDetail")
+    val runDetail: RunDetail? = null,
+
+    @SerialName("RunList")
+    val runList: RunList? = null,
+
+    @SerialName("RunnerClaimed")
+    val runnerClaimed: RunnerClaimed? = null,
+
+    @SerialName("RunnerCli")
+    val runnerCLI: RunnerCLI? = null,
+
+    @SerialName("RunnerHelloAnswer")
+    val runnerHelloAnswer: RunnerHelloAnswer? = null,
+
+    @SerialName("RunnerPresence")
+    val runnerPresence: RunnerPresence? = null,
+
+    @SerialName("RunnerRun")
+    val runnerRun: RunnerRun? = null,
+
+    @SerialName("RunnerStepsAnswer")
+    val runnerStepsAnswer: RunnerStepsAnswer? = null,
+
+    @SerialName("RunRow")
+    val runRow: RunRow? = null,
+
+    @SerialName("RunStep")
+    val runStep: RunStep? = null,
+
+    @SerialName("RunStopped")
+    val runStopped: RunStopped? = null,
+
     @SerialName("SavedTemplate")
     val savedTemplate: SavedTemplate? = null,
 
     @SerialName("SavedTemplates")
     val savedTemplates: SavedTemplates? = null,
 
+    @SerialName("ScheduledMessage")
+    val scheduledMessage: ScheduledMessage? = null,
+
+    @SerialName("ScheduledMessagePage")
+    val scheduledMessagePage: ScheduledMessagePage? = null,
+
+    @SerialName("ScheduledMessageSaved")
+    val scheduledMessageSaved: ScheduledMessageSaved? = null,
+
+    @SerialName("ScheduledMessageSent")
+    val scheduledMessageSent: ScheduledMessageSent? = null,
+
     @SerialName("SearchResult")
     val searchResult: SearchResult? = null,
 
     @SerialName("SearchResults")
     val searchResults: SearchResults? = null,
+
+    @SerialName("Seen")
+    val seen: Seen? = null,
+
+    @SerialName("SeenMarked")
+    val seenMarked: SeenMarked? = null,
+
+    @SerialName("SeenPerson")
+    val seenPerson: SeenPerson? = null,
+
+    @SerialName("SeenRead")
+    val seenRead: SeenRead? = null,
 
     @SerialName("ServerRelease")
     val serverRelease: ServerRelease? = null,
@@ -637,7 +709,7 @@ data class Contract (
     val tokenRow: TokenRow? = null,
 
     @SerialName("Tokens")
-    val tokens: Tokens? = null,
+    val tokens: TokensClass? = null,
 
     @SerialName("TwoFactor")
     val twoFactor: TwoFactor? = null,
@@ -922,6 +994,11 @@ data class AgentRow (
     @SerialName("can_manage")
     val canManage: Boolean,
 
+    @SerialName("chosen_people")
+    val chosenPeople: List<ChosenPerson>? = null,
+
+    val cli: String? = null,
+    val concurrency: Long? = null,
     val connections: List<ConnectionElement>? = null,
 
     @SerialName("created_at")
@@ -933,6 +1010,12 @@ data class AgentRow (
     @SerialName("created_by_name")
     val createdByName: String,
 
+    val description: String? = null,
+
+    @SerialName("may_give_work")
+    val mayGiveWork: Boolean? = null,
+
+    val model: String? = null,
     val name: String,
 
     @SerialName("offered_project_ids")
@@ -942,8 +1025,14 @@ data class AgentRow (
     val projectIDS: List<String>,
 
     val reach: String,
+    val runner: RunnerPresence? = null,
     val status: AgentStatus? = null,
     val stopped: Boolean? = null,
+
+    @SerialName("takes_work_from")
+    val takesWorkFrom: TakesWorkFrom? = null,
+
+    val thinking: String? = null,
 
     @SerialName("webhook_shape")
     val webhookShape: String? = null,
@@ -953,6 +1042,14 @@ data class AgentRow (
 
     @SerialName("webhook_url")
     val webhookURL: String? = null
+)
+
+@Serializable
+data class ChosenPerson (
+    @SerialName("actor_id")
+    val actorID: String,
+
+    val name: String
 )
 
 @Serializable
@@ -966,6 +1063,53 @@ data class ConnectionElement (
 
     @SerialName("linked_by_name")
     val linkedByName: String
+)
+
+@Serializable
+data class RunnerPresence (
+    val clis: List<RunnerCLI>,
+
+    @SerialName("last_seen")
+    val lastSeen: String,
+
+    val machine: String,
+    val mcp: Map<String, List<MCP>>? = null,
+
+    @SerialName("on_air")
+    val onAir: Boolean,
+
+    val skills: Map<String, List<Skill>>? = null,
+    val version: String
+)
+
+@Serializable
+data class RunnerCLI (
+    val models: List<Model>? = null,
+    val name: String,
+    val others: List<String>? = null,
+    val outdated: Boolean,
+    val path: String? = null,
+    val version: String? = null
+)
+
+@Serializable
+data class Model (
+    val id: String,
+    val name: String
+)
+
+@Serializable
+data class MCP (
+    val name: String,
+    val ours: Boolean,
+    val source: String,
+    val transport: String
+)
+
+@Serializable
+data class Skill (
+    val name: String,
+    val source: String
 )
 
 @Serializable
@@ -996,6 +1140,12 @@ data class AgentStatus (
 
     val until: String
 )
+
+@Serializable
+enum class TakesWorkFrom(val value: String) {
+    @SerialName("connector") Connector("connector"),
+    @SerialName("project") Project("project");
+}
 
 @Serializable
 data class AgentMade (
@@ -1428,6 +1578,10 @@ data class ConversationInList (
     val id: String,
     val left: Boolean? = null,
     val mentions: Count? = null,
+
+    @SerialName("muted_until")
+    val mutedUntil: String? = null,
+
     val name: String? = null,
     val notify: String? = null,
 
@@ -1572,6 +1726,19 @@ data class Blocked (
 @Serializable
 data class Leaf (
     val name: String
+)
+
+@Serializable
+data class DesktopPush (
+    val body: String,
+    val reason: String? = null,
+    val tag: String? = null,
+    val title: String,
+    val unread: Long? = null,
+    val url: String,
+
+    @SerialName("workspace_id")
+    val workspaceID: String
 )
 
 @Serializable
@@ -1832,6 +1999,8 @@ data class FileInDetail (
     @SerialName("reader_ids")
     val readerIDS: List<String>? = null,
 
+    val seen: Seen? = null,
+
     @SerialName("size_bytes")
     val sizeBytes: CountOrNone? = null,
 
@@ -1846,6 +2015,28 @@ data class FileInDetail (
     val upload: Boolean? = null,
     val url: String? = null,
     val version: Long? = null
+)
+
+@Serializable
+data class Seen (
+    val by: List<SeenPerson>,
+
+    @SerialName("not_yet")
+    val notYet: List<SeenPerson>
+)
+
+@Serializable
+data class SeenPerson (
+    @SerialName("actor_id")
+    val actorID: String,
+
+    @SerialName("avatar_url")
+    val avatarURL: String? = null,
+
+    val name: String,
+
+    @SerialName("seen_at")
+    val seenAt: String? = null
 )
 
 @Serializable
@@ -2120,11 +2311,18 @@ data class NotificationInInbox (
     @SerialName("by_name")
     val byName: String? = null,
 
+    @SerialName("conversation_id")
+    val conversationID: String? = null,
+
     @SerialName("created_at")
     val createdAt: String,
 
     val excerpt: String? = null,
     val id: String,
+
+    @SerialName("kept_unread")
+    val keptUnread: Boolean? = null,
+
     val kind: String? = null,
 
     @SerialName("object_id")
@@ -2399,6 +2597,7 @@ enum class Role(val value: String) {
 data class InviteForMe (
     val brand: Brand? = null,
     val email: String? = null,
+    val host: String? = null,
     val member: Boolean? = null,
     val role: String? = null,
     val state: String,
@@ -2444,6 +2643,9 @@ data class InviteRow (
     val rights: List<String>,
     val role: String,
 
+    @SerialName("send_again")
+    val sendAgain: Boolean? = null,
+
     @SerialName("used_at")
     val usedAt: String? = null,
 
@@ -2462,6 +2664,7 @@ data class InviteMade (
 data class InvitePreview (
     val brand: Brand? = null,
     val email: String? = null,
+    val host: String? = null,
     val role: String? = null,
     val state: String,
 
@@ -2560,6 +2763,9 @@ data class ListInProject (
     @SerialName("agent_id")
     val agentID: String? = null,
 
+    @SerialName("agent_refuses")
+    val agentRefuses: Boolean? = null,
+
     val color: String? = null,
     val finishes: Boolean? = null,
     val icon: String? = null,
@@ -2593,6 +2799,10 @@ data class ListsInProject (
 data class Me (
     val actor: MeActor,
     val can: List<String>,
+
+    @SerialName("can_off_host")
+    val canOffHost: List<String>? = null,
+
     val host: String? = null,
     val plan: String? = null,
     val role: String,
@@ -2601,6 +2811,9 @@ data class Me (
 
     @SerialName("via_mcp")
     val viaMCP: Boolean? = null,
+
+    @SerialName("works_for")
+    val worksFor: WorksFor? = null,
 
     val workspace: MeWorkspace
 )
@@ -2647,8 +2860,26 @@ enum class Who(val value: String) {
 }
 
 @Serializable
+data class WorksFor (
+    val people: Long,
+
+    @SerialName("takes_from")
+    val takesFrom: TakesFrom
+)
+
+@Serializable
+enum class TakesFrom(val value: String) {
+    @SerialName("connector") Connector("connector"),
+    @SerialName("people") People("people"),
+    @SerialName("project") Project("project");
+}
+
+@Serializable
 data class MeWorkspace (
     val brand: Brand? = null,
+
+    @SerialName("domain_stopped")
+    val domainStopped: Boolean? = null,
 
     @SerialName("icon_url")
     val iconURL: String? = null,
@@ -2793,6 +3024,10 @@ data class MessageInRoom (
     val promotedTaskID: String? = null,
 
     val reactions: List<Reaction>? = null,
+
+    @SerialName("reminder_at")
+    val reminderAt: String? = null,
+
     val repliers: List<Replier>? = null,
     val replies: Count? = null,
 
@@ -2830,6 +3065,33 @@ data class MessagePage (
 
     @SerialName("next_cursor")
     val nextCursor: String? = null
+)
+
+@Serializable
+data class MessageReader (
+    @SerialName("actor_id")
+    val actorID: String,
+
+    val agent: Boolean,
+
+    @SerialName("avatar_url")
+    val avatarURL: String? = null,
+
+    val name: String
+)
+
+@Serializable
+data class MessageSeen (
+    @SerialName("not_yet")
+    val notYet: List<MessageReader>,
+
+    @SerialName("not_yet_count")
+    val notYetCount: Long,
+
+    val seen: List<MessageReader>,
+
+    @SerialName("seen_count")
+    val seenCount: Long
 )
 
 @Serializable
@@ -2948,7 +3210,7 @@ data class Notification (
     @SerialName("read_at")
     val readAt: String? = null,
 
-    val reason: Reason,
+    val reason: NotificationReason,
 
     @SerialName("updated_at")
     val updatedAt: String,
@@ -2958,7 +3220,7 @@ data class Notification (
 )
 
 @Serializable
-enum class Reason(val value: String) {
+enum class NotificationReason(val value: String) {
     @SerialName("assigned") Assigned("assigned"),
     @SerialName("joined") Joined("joined"),
     @SerialName("mentioned") Mentioned("mentioned"),
@@ -3065,6 +3327,46 @@ data class OpenOnPerson (
 )
 
 @Serializable
+data class OpenRun (
+    @SerialName("agent_id")
+    val agentID: String,
+
+    @SerialName("agent_name")
+    val agentName: String,
+
+    @SerialName("queued_at")
+    val queuedAt: String,
+
+    @SerialName("run_id")
+    val runID: String,
+
+    @SerialName("started_at")
+    val startedAt: String? = null,
+
+    val state: OpenRunState,
+
+    @SerialName("step_title")
+    val stepTitle: String? = null,
+
+    @SerialName("task_id")
+    val taskID: String
+)
+
+@Serializable
+enum class OpenRunState(val value: String) {
+    @SerialName("queued") Queued("queued"),
+    @SerialName("running") Running("running");
+}
+
+@Serializable
+data class OpenRunList (
+    @SerialName("next_cursor")
+    val nextCursor: String? = null,
+
+    val runs: List<OpenRun>
+)
+
+@Serializable
 data class PasswordChanged (
     val ok: Boolean,
 
@@ -3120,6 +3422,9 @@ data class PersonInWorkspace (
     @SerialName("avatar_url")
     val avatarURL: String? = null,
 
+    @SerialName("chosen_others")
+    val chosenOthers: Long? = null,
+
     @SerialName("connected_by_name")
     val connectedByName: String? = null,
 
@@ -3128,6 +3433,8 @@ data class PersonInWorkspace (
 
     @SerialName("creates_projects")
     val createsProjects: Boolean? = null,
+
+    val description: String? = null,
 
     @SerialName("invites_people")
     val invitesPeople: Boolean? = null,
@@ -3144,6 +3451,9 @@ data class PersonInWorkspace (
     @SerialName("may_create_projects")
     val mayCreateProjects: Boolean? = null,
 
+    @SerialName("may_give_work")
+    val mayGiveWork: Boolean? = null,
+
     @SerialName("may_invite_people")
     val mayInvitePeople: Boolean? = null,
 
@@ -3158,6 +3468,10 @@ data class PersonInWorkspace (
     val seesMembers: Boolean? = null,
 
     val status: AgentStatus? = null,
+
+    @SerialName("takes_work_from")
+    val takesWorkFrom: TakesWorkFrom? = null,
+
     val title: String? = null
 )
 
@@ -3204,6 +3518,9 @@ data class PersonInProject (
     @SerialName("avatar_url")
     val avatarURL: String? = null,
 
+    @SerialName("chosen_others")
+    val chosenOthers: Long? = null,
+
     @SerialName("connected_by_name")
     val connectedByName: String? = null,
 
@@ -3212,6 +3529,8 @@ data class PersonInProject (
 
     @SerialName("creates_projects")
     val createsProjects: Boolean? = null,
+
+    val description: String? = null,
 
     @SerialName("invites_people")
     val invitesPeople: Boolean? = null,
@@ -3228,6 +3547,9 @@ data class PersonInProject (
     @SerialName("may_create_projects")
     val mayCreateProjects: Boolean? = null,
 
+    @SerialName("may_give_work")
+    val mayGiveWork: Boolean? = null,
+
     @SerialName("may_invite_people")
     val mayInvitePeople: Boolean? = null,
 
@@ -3243,6 +3565,10 @@ data class PersonInProject (
     val seesMembers: Boolean? = null,
 
     val status: AgentStatus? = null,
+
+    @SerialName("takes_work_from")
+    val takesWorkFrom: TakesWorkFrom? = null,
+
     val title: String? = null
 )
 
@@ -3475,6 +3801,9 @@ data class PostClass (
     @SerialName("may_edit")
     val mayEdit: Boolean? = null,
 
+    @SerialName("my_reminder")
+    val myReminder: TaskReminder? = null,
+
     val number: Long? = null,
 
     @SerialName("project_id")
@@ -3487,11 +3816,17 @@ data class PostClass (
     val replyCount: Count? = null,
 
     val schedule: String? = null,
+    val seen: Seen? = null,
     val subscribed: Boolean? = null,
     val title: String,
 
     @SerialName("updated_at")
     val updatedAt: String? = null
+)
+
+@Serializable
+data class TaskReminder (
+    val at: String
 )
 
 @Serializable
@@ -3881,10 +4216,221 @@ data class RoomPerson (
     @SerialName("avatar_url")
     val avatarURL: String? = null,
 
+    @SerialName("chosen_others")
+    val chosenOthers: Long? = null,
+
+    @SerialName("connected_by_name")
+    val connectedByName: String? = null,
+
+    @SerialName("may_give_work")
+    val mayGiveWork: Boolean? = null,
+
     val name: String,
     val presence: String? = null,
     val role: String? = null,
+
+    @SerialName("takes_work_from")
+    val takesWorkFrom: TakesWorkFrom? = null,
+
     val title: String? = null
+)
+
+@Serializable
+data class RunDetail (
+    val run: RunRow,
+    val steps: List<RunStep>
+)
+
+@Serializable
+data class RunRow (
+    @SerialName("agent_avatar_url")
+    val agentAvatarURL: String? = null,
+
+    @SerialName("agent_id")
+    val agentID: String,
+
+    @SerialName("agent_name")
+    val agentName: String,
+
+    @SerialName("by_name")
+    val byName: String? = null,
+
+    @SerialName("can_stop")
+    val canStop: Boolean? = null,
+
+    val cli: String? = null,
+
+    @SerialName("cli_version")
+    val cliVersion: String? = null,
+
+    @SerialName("cost_usd")
+    val costUsd: Double? = null,
+
+    @SerialName("error_code")
+    val errorCode: String? = null,
+
+    @SerialName("finished_at")
+    val finishedAt: String? = null,
+
+    val handle: String? = null,
+    val id: String,
+    val machine: String? = null,
+
+    @SerialName("message_id")
+    val messageID: String? = null,
+
+    val model: String? = null,
+
+    @SerialName("object_id")
+    val objectID: String,
+
+    @SerialName("object_type")
+    val objectType: ObjectType,
+
+    @SerialName("project_id")
+    val projectID: String? = null,
+
+    @SerialName("queued_at")
+    val queuedAt: String,
+
+    val reason: RunRowReason,
+
+    @SerialName("started_at")
+    val startedAt: String? = null,
+
+    val state: RunRowState,
+    val step: RunStep? = null,
+
+    @SerialName("steps_count")
+    val stepsCount: Count? = null,
+
+    @SerialName("stop_asked")
+    val stopAsked: Boolean? = null,
+
+    @SerialName("stopped_by_name")
+    val stoppedByName: String? = null,
+
+    @SerialName("thread_id")
+    val threadID: String? = null,
+
+    val title: String? = null,
+    val tokens: Tokens? = null
+)
+
+@Serializable
+enum class ObjectType(val value: String) {
+    @SerialName("conversation") Conversation("conversation"),
+    @SerialName("file") File("file"),
+    @SerialName("post") Post("post"),
+    @SerialName("task") Task("task");
+}
+
+@Serializable
+enum class RunRowReason(val value: String) {
+    @SerialName("answered") Answered("answered"),
+    @SerialName("assigned") Assigned("assigned"),
+    @SerialName("mentioned") Mentioned("mentioned");
+}
+
+@Serializable
+enum class RunRowState(val value: String) {
+    @SerialName("done") Done("done"),
+    @SerialName("failed") Failed("failed"),
+    @SerialName("queued") Queued("queued"),
+    @SerialName("running") Running("running"),
+    @SerialName("stopped") Stopped("stopped");
+}
+
+@Serializable
+data class RunStep (
+    val at: String,
+    val detail: String? = null,
+    val kind: Kind,
+    val seq: Long,
+    val title: String
+)
+
+@Serializable
+enum class Kind(val value: String) {
+    @SerialName("error") Error("error"),
+    @SerialName("text") Text("text"),
+    @SerialName("thought") Thought("thought"),
+    @SerialName("tool") Tool("tool");
+}
+
+@Serializable
+data class Tokens (
+    @SerialName("cache_read")
+    val cacheRead: Double? = null,
+
+    @SerialName("cache_write")
+    val cacheWrite: Double? = null,
+
+    val input: Double,
+    val output: Double
+)
+
+@Serializable
+data class RunList (
+    @SerialName("next_cursor")
+    val nextCursor: String? = null,
+
+    val runs: List<RunRow>
+)
+
+@Serializable
+data class RunStopped (
+    val ok: Boolean,
+    val state: RunRowState
+)
+
+@Serializable
+data class RunnerClaimed (
+    val run: RunnerRun
+)
+
+@Serializable
+data class RunnerRun (
+    val agent: Agent,
+
+    @SerialName("by_name")
+    val byName: String,
+
+    val handle: String? = null,
+    val id: String,
+    val link: String,
+
+    @SerialName("object_id")
+    val objectID: String,
+
+    @SerialName("object_type")
+    val objectType: ObjectType,
+
+    val path: String,
+    val reason: RunRowReason,
+
+    @SerialName("session_id")
+    val sessionID: String? = null,
+
+    val title: String
+)
+
+@Serializable
+data class Agent (
+    val cli: String,
+    val model: String? = null,
+    val thinking: String? = null
+)
+
+@Serializable
+data class RunnerHelloAnswer (
+    val stop: List<String>
+)
+
+@Serializable
+data class RunnerStepsAnswer (
+    val ok: Boolean,
+    val stop: Boolean
 )
 
 @Serializable
@@ -3905,6 +4451,60 @@ data class SavedTemplate (
 @Serializable
 data class SavedTemplates (
     val templates: List<SavedTemplate>
+)
+
+@Serializable
+data class ScheduledMessage (
+    @SerialName("also_in_room")
+    val alsoInRoom: Boolean,
+
+    val body: JsonObject,
+
+    @SerialName("conversation_id")
+    val conversationID: String,
+
+    @SerialName("created_at")
+    val createdAt: String,
+
+    val id: String,
+
+    @SerialName("parent_id")
+    val parentID: String? = null,
+
+    @SerialName("send_at")
+    val sendAt: String,
+
+    val unsent: Unsent? = null,
+
+    @SerialName("updated_at")
+    val updatedAt: String
+)
+
+@Serializable
+enum class Unsent(val value: String) {
+    @SerialName("error") Error("error"),
+    @SerialName("room") Room("room"),
+    @SerialName("thread") Thread("thread");
+}
+
+@Serializable
+data class ScheduledMessagePage (
+    @SerialName("next_cursor")
+    val nextCursor: String? = null,
+
+    @SerialName("scheduled_messages")
+    val scheduledMessages: List<ScheduledMessage>
+)
+
+@Serializable
+data class ScheduledMessageSaved (
+    @SerialName("scheduled_message")
+    val scheduledMessage: ScheduledMessage
+)
+
+@Serializable
+data class ScheduledMessageSent (
+    val id: String
 )
 
 @Serializable
@@ -3942,6 +4542,17 @@ data class SearchResult (
 @Serializable
 data class SearchResults (
     val results: List<SearchResult>
+)
+
+@Serializable
+data class SeenMarked (
+    val ok: Boolean,
+    val seen: Seen? = null
+)
+
+@Serializable
+data class SeenRead (
+    val seen: Seen? = null
 )
 
 @Serializable
@@ -4227,14 +4838,6 @@ data class Subscription (
     @SerialName("workspace_id")
     val workspaceID: String
 )
-
-@Serializable
-enum class ObjectType(val value: String) {
-    @SerialName("conversation") Conversation("conversation"),
-    @SerialName("file") File("file"),
-    @SerialName("post") Post("post"),
-    @SerialName("task") Task("task");
-}
 
 @Serializable
 data class Task (
@@ -4561,11 +5164,6 @@ data class Ancestor (
 )
 
 @Serializable
-data class TaskReminder (
-    val at: String
-)
-
-@Serializable
 data class TaskInList (
     @SerialName("assignee_id")
     val assigneeID: String? = null,
@@ -4784,6 +5382,7 @@ data class TaskRead (
     val feedback: Feedback? = null,
     val files: Map<String, String>? = null,
     val github: Github? = null,
+    val runs: List<RunRow>? = null,
     val sizes: Map<String, Double>? = null,
     val spend: List<SpendOnTask>? = null,
     val steps: List<Step>? = null,
@@ -4875,7 +5474,7 @@ data class TokenRow (
 )
 
 @Serializable
-data class Tokens (
+data class TokensClass (
     val tokens: List<TokenRow>
 )
 
@@ -4994,6 +5593,7 @@ data class WaitingInvitations (
 
 @Serializable
 data class Invitation (
+    val host: String? = null,
     val id: String,
 
     @SerialName("workspace_name")
@@ -5156,7 +5756,7 @@ data class WorkspaceImport (
     val id: String,
     val progress: Map<String, ImportProgress>,
     val source: WorkspaceImportSource,
-    val state: State,
+    val state: WorkspaceImportState,
     val teams: List<ImportTeam>
 )
 
@@ -5168,7 +5768,7 @@ enum class WorkspaceImportSource(val value: String) {
 }
 
 @Serializable
-enum class State(val value: String) {
+enum class WorkspaceImportState(val value: String) {
     @SerialName("done") Done("done"),
     @SerialName("failed") Failed("failed"),
     @SerialName("running") Running("running");

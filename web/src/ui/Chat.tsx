@@ -131,6 +131,7 @@ export function Chat({
     setBeat,
     typists,
     working,
+    runs,
     sayTyping,
   } = useRoomHistory({ projectId, conversationId, all, meId, open, onRoom })
   const {
@@ -416,6 +417,7 @@ export function Chat({
           mayDeleteSaid,
           typists,
           working,
+          runs,
           sayTyping,
         })}
       </div>
@@ -440,6 +442,7 @@ export function Chat({
             onDelete={remove}
             typists={typists}
             working={working}
+            runs={runs}
             onTyping={() => sayTyping(paneHead.id)}
             alsoTo={(room.channel ?? Boolean(room.project_id)) ? `#${roomName(room)}` : roomName(room)}
             onAlso={{

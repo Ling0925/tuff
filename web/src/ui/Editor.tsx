@@ -16,12 +16,13 @@ import { upload, kindOf, measure, UploadInto } from '../data/upload.js'
 import { api } from '../data/api.js'
 import { recall, remember } from '../data/memory.js'
 import { Icon, type IconName } from './glyphs.jsx'
-import { Avatar, usePhone } from './kit.jsx'
+import { Avatar, NotTold, usePhone } from './kit.jsx'
 import { DocRef, Mention } from './refs.js'
 import { TaskChip } from './editor/taskChip.jsx'
 import { cleanLine } from '@tracker/shared-schema'
 import { PersonDoorsContext } from './PersonCard.jsx'
 import { Autolink } from './autolink.js'
+import { Formulas } from './editor/formulas.js'
 import * as sending from '../data/sending.js'
 import { EDITOR as W } from '../words/editor.js'
 import { type Block, offered, PhoneDock, TextBar, Mark } from './editor/bars.jsx'
@@ -280,6 +281,8 @@ export function Editor({
       DocRef,
       /* An address stored as words, drawn as the link it is. */
       Autolink,
+      /* `$…$` drawn as its formula, stored as its words. */
+      Formulas,
       /* Not resizable: a column is as wide as the table divides it, and a
          table wider than the body scrolls inside its own frame — the
          wrapper — rather than pushing the page. */
@@ -523,6 +526,11 @@ export function Editor({
       onSettle?.(settled(e.getJSON()))
     },
   })
+  /* A diagram's bar offers Comment where words are commented on here.
+     Handed over before its node
+     views are drawn, and read through the ref, as the bar over words is. */
+  const blockStore = (editor?.storage as unknown as { codeBlock?: { words: typeof words | null } } | undefined)?.codeBlock
+  if (blockStore) blockStore.words = words
 
   /* ⌘ or Ctrl held marks the page, so links in a body look followable for
      as long as it is — the press that follows one is `handleClick`. */
@@ -1428,6 +1436,7 @@ export function Editor({
                 >
                   <Avatar id={p.actor_id} name={p.name} url={p.avatar_url ?? null} size={20} />
                   <span className="min-w-px flex-1 truncate">{p.name}</span>
+                  <NotTold p={p} />
                 </button>
               ))}
             </div>
@@ -1530,7 +1539,15 @@ function warmLinkable(project: string) {
 }
 
 /** Somebody `@` can name: who they are and the face to show. */
-export type Callable = { actor_id: string; name: string; avatar_url?: string | null | undefined }
+export type Callable = {
+  actor_id: string
+  name: string
+  avatar_url?: string | null | undefined
+  /* An agent, and whether it will be told. */
+  agent?: boolean | undefined
+  may_give_work?: boolean | undefined
+  connected_by_name?: string | null | undefined
+}
 
 /**
  * The caret where the browser has already put it.

@@ -9,6 +9,7 @@
 import { api } from './api.js'
 import { onHost } from './host.js'
 import { PUSH } from '../words/push.js'
+import { edition } from '../edition.jsx'
 
 export type PushState =
   | 'unsupported' // no service worker or no Push API: an old browser, or iOS in a tab
@@ -213,8 +214,11 @@ export async function pushOff(): Promise<PushState> {
  * Set from the app whenever the inbox is read, and again from the service
  * worker when a push lands — the app is usually not running at that moment,
  * which is the whole point of the icon carrying it.
+ * And in the Mac app, through its bridge as well, where Electron does not
+ * carry the Badging API to the Dock.
  */
 export function badge(count: number): void {
+  edition.desktop?.badge(count)
   const nav = navigator as Navigator & {
     setAppBadge?: (n?: number) => Promise<void>
     clearAppBadge?: () => Promise<void>

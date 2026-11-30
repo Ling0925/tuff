@@ -2164,7 +2164,8 @@ html[data-follow] .prose-body .ProseMirror a {
   transition: opacity 150ms var(--ease-out);
 }
 .code-block:hover > .code-bar,
-.code-block[data-active] > .code-bar {
+.code-block[data-active] > .code-bar,
+.code-block > .code-bar:focus-within {
   opacity: 1;
   pointer-events: auto;
 }
@@ -2211,6 +2212,269 @@ html[data-follow] .prose-body .ProseMirror a {
   width: 1px;
   height: 16px;
   background: var(--line-strong);
+}
+/*
+ * A Mermaid block. Its bar is a
+ * size up, for its icons: 28 on 36. Code is one button that stays down
+ * while the code is shown. The picture on the code's own ground, centred,
+ * never wider than the block, and the size it was drawn at given before it
+ * decodes, so its room is there from the first frame.
+ */
+.code-bar[data-diagram-bar] {
+  height: 36px;
+}
+.code-bar[data-diagram-bar] .code-tool {
+  height: 28px;
+  min-width: 28px;
+}
+.code-tool[aria-pressed='true'] {
+  background: var(--hover);
+  color: var(--ink);
+}
+.code-tool:disabled {
+  opacity: 0.4;
+}
+.code-tool:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.code-diagram {
+  display: flex;
+  justify-content: center;
+  background: var(--sunken);
+  border-radius: var(--r-row);
+  padding: 16px;
+  user-select: none;
+}
+.code-diagram > img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+.prose-body .ProseMirror-focused .ProseMirror-selectednode > .code-block > .code-diagram {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+/* A thread on a diagram's code: its line along the picture's foot, the
+   ground kept — the edge words' patches are the ground's colour. */
+.code-diagram[data-comment] {
+  background: var(--sunken) !important;
+}
+/*
+ * A formula. In the body's ink, light and dark:
+ * KaTeX draws in the colour round it, its roots and rules included. A
+ * block on the body's own ground — it is part of the writing, not a box of
+ * code — centred, as tall as the bar over it at the least so the bar never
+ * stands over the edge, and scrolled sideways inside itself when wider
+ * than the column. In a line, a little larger than the words round it,
+ * as KaTeX sets it, though not by the fifth KaTeX gives it.
+ */
+.code-formula {
+  min-height: 56px;
+  padding: 16px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  border-radius: var(--r-row);
+  color: var(--ink);
+  user-select: none;
+  transition: background-color 150ms var(--ease-out);
+}
+.code-formula .katex-display {
+  margin: 0;
+}
+.code-formula .katex,
+.formula-inline .katex {
+  font-size: 1.1em;
+}
+.code-block[data-formula-block]:hover > .code-formula {
+  background: var(--hover);
+}
+.prose-body .ProseMirror-focused .ProseMirror-selectednode > .code-block > .code-formula {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.formula-inline {
+  position: relative;
+  color: inherit;
+}
+.prose-body .ProseMirror[contenteditable='true'] .formula-inline {
+  cursor: text;
+}
+/* The words a typeset formula stands for: hidden in the editor while it
+   stands; read, out of sight but copied, while the drawing is not. */
+.formula-hidden {
+  display: none;
+}
+.formula-source {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: pre;
+}
+.formula-drawn {
+  user-select: none;
+}
+/* The caret in a formula: its words, on a patch of the code's ground that
+   takes no room. */
+.formula-words {
+  background: var(--sunken);
+  box-shadow: 0 0 0 2px var(--sunken);
+  border-radius: 2px;
+}
+/* A formula KaTeX can't read: its words, underlined in dots, the reason as a tooltip. */
+.formula-broken {
+  text-decoration: underline dotted var(--ink-3);
+  text-underline-offset: 4px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .code-formula {
+    transition: none;
+  }
+}
+/* Under the code of a diagram that can't be drawn: one line, quiet. */
+.code-diagram-error {
+  padding-top: 8px;
+  color: var(--ink-3);
+  font-size: 13px;
+  line-height: 16px;
+  user-select: text;
+}
+/*
+ * A diagram's preview over the window.
+ * Content, so no glass: the page's own grounds, the picture on
+ * the one it was drawn for. The picture is placed by its transform alone,
+ * from the stage's corner; nothing composites it ahead, so it is drawn
+ * again sharp at each zoom.
+ */
+.diagram-preview {
+  background: var(--surface);
+  color: var(--ink);
+}
+.diagram-preview-stage {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--sunken);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.diagram-preview-stage:active {
+  cursor: grabbing;
+}
+.diagram-preview-stage > img {
+  position: absolute;
+  left: 0;
+  top: 0;
+  max-width: none;
+  transform-origin: 0 0;
+  pointer-events: none;
+}
+.diagram-preview-none {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 32px;
+  color: var(--ink-3);
+  font-size: 13px;
+  line-height: 16px;
+  text-align: center;
+}
+.diagram-preview-zoom {
+  position: absolute;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 36px;
+  padding: 0 4px;
+  border-radius: var(--r-pill);
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--line);
+  color: var(--ink-2);
+  cursor: default;
+}
+.diagram-preview-zoom .code-tool {
+  height: 28px;
+  min-width: 28px;
+}
+.diagram-preview-scale {
+  min-width: 48px;
+  text-align: center;
+  font-size: 13px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-2);
+}
+.diagram-preview-code {
+  display: flex;
+  flex-direction: column;
+  width: 400px;
+  flex-shrink: 0;
+  min-height: 0;
+  border-left: 1px solid var(--line);
+  background: var(--surface);
+}
+.diagram-preview-code-below {
+  width: auto;
+  height: 40%;
+  border-left: 0;
+  border-top: 1px solid var(--line);
+}
+.diagram-preview-code-head .code-tool {
+  height: 28px;
+  min-width: 28px;
+}
+.diagram-preview-code-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 48px;
+  padding: 0 8px 0 16px;
+  flex-shrink: 0;
+  color: var(--ink-3);
+  font-size: 13px;
+  line-height: 16px;
+}
+.diagram-preview-field {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 4px 16px 16px;
+  overflow: auto;
+  resize: none;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 20px;
+  white-space: pre;
+  tab-size: 2;
+  user-select: text;
+}
+.diagram-preview-status {
+  display: flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 8px 16px;
+  flex-shrink: 0;
+  border-top: 1px solid var(--line);
+  color: var(--ink-3);
+  font-size: 13px;
+  line-height: 16px;
+}
+.diagram-preview-status[data-broken] {
+  color: var(--ink-2);
 }
 /* The highlighter's classes, onto the tokens. Colour and a ground only —
    never a weight or a slant, so the colours arriving move nothing. */
@@ -3058,12 +3322,19 @@ aside[data-moving] > [data-fluid] {
  * Inter for a computer that has it, never downloads this. Latin only; the
  * licences are beside the files.
  */
+/*
+ * Inter waits to be drawn (`block`) rather than swapping in: the page
+ * preloads it, so it is there by the first paint, and a first paint in the
+ * fallback face drew the hero's line smaller than the same line drawn
+ * again when the script took over the page — which the browser counted as
+ * a second, later "largest paint" (2.4 s instead of 1.5 on a slow phone).
+ */
 @font-face {
   font-family: 'Tuff Inter';
   src: url('/landing/fonts/inter-latin.woff2') format('woff2');
   font-weight: 100 900;
   font-style: normal;
-  font-display: swap;
+  font-display: block;
 }
 @font-face {
   font-family: 'Geist Mono';
@@ -3186,6 +3457,239 @@ aside[data-moving] > [data-fluid] {
   --lp-lift-small: 0 0 0 1px rgba(255, 255, 255, 0.08);
   --lp-code: #0e0e10;
   --lp-hatch: rgba(255, 255, 255, 0.04);
+}
+/*
+ * The hero's sky. A dark planet under
+ * the board with orbits drawn across it, and one glow wrapped round the
+ * board's top and shoulders, running orange and pink through violet and
+ * blue to green, as if the product were lit from inside. All of it
+ * behind the board, which is opaque, so it shows at the board's
+ * shoulders and above it.
+ *
+ * It moves, slowly: the glow is pools of colour drifting and stretching
+ * on their own clocks, fifteen to twenty-five seconds a loop. The planet
+ * and its orbits hold still: an SVG's parts fading repaint all of it every
+ * frame. Transform and opacity only.
+ * Reduced motion holds it still.
+ */
+/* The glow's box: it fades out on every side, so it has no edge
+   anywhere, and the pools inside it mix where they overlap. */
+.lp-halo {
+  -webkit-mask-image:
+    radial-gradient(50% 100% at 50% 100%, #000 45%, transparent 100%),
+    linear-gradient(to top, transparent, #000 240px);
+  -webkit-mask-composite: source-in;
+  mask-image:
+    radial-gradient(50% 100% at 50% 100%, #000 45%, transparent 100%),
+    linear-gradient(to top, transparent, #000 240px);
+  mask-composite: intersect;
+  transform: translateX(-50%);
+}
+.lp-blob {
+  position: absolute;
+  border-radius: 50%;
+  will-change: transform;
+}
+/* Off screen, a band's motion stops — `useReveal` in `Site.tsx` says
+   when. */
+[data-lp-still]::before,
+[data-lp-still]::after,
+[data-lp-still] *,
+[data-lp-still] *::before,
+[data-lp-still] *::after {
+  animation-play-state: paused !important;
+}
+/* The brighter dots, on the ground's own grid (`DOTS` in `Site.tsx`). */
+.lp-twinkle {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.85) 1px, transparent 1px);
+  background-size: 16px 16px;
+  opacity: 0;
+  animation: lp-twinkle ease-in-out infinite alternate;
+}
+@keyframes lp-twinkle {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+/*
+ * A beam round the raised plan: a short run of the hero's colours that
+ * travels the cell's edge. A conic gradient turning behind a ring-shaped
+ * mask — only the turn moves. The soft copy is wider and blurred, the
+ * light the beam throws on the card.
+ */
+.lp-beam {
+  position: absolute;
+  inset: 0;
+  padding: 1px;
+  overflow: hidden;
+  pointer-events: none;
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+}
+.lp-beam-soft {
+  padding: 8px;
+  filter: blur(8px);
+  opacity: 0.55;
+}
+.lp-beam > span {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: max(300%, 900px);
+  aspect-ratio: 1;
+  background: conic-gradient(
+    from 0deg,
+    transparent 0deg 240deg,
+    #ff7a45 270deg,
+    #ec4899 295deg,
+    #a855f7 318deg,
+    #3b82f6 338deg,
+    #22d3ee 354deg,
+    transparent 360deg
+  );
+  transform: translate(-50%, -50%) rotate(0deg);
+  animation: lp-beam 7s linear infinite;
+}
+@keyframes lp-beam {
+  to {
+    transform: translate(-50%, -50%) rotate(360deg);
+  }
+}
+/* A spark: a white speck that rises a little way and goes out. */
+.lp-spark {
+  position: absolute;
+  z-index: 1;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 8px 2px rgba(255, 255, 255, 0.6);
+  opacity: 0;
+  animation: lp-spark ease-out infinite;
+}
+@keyframes lp-spark {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0);
+  }
+  20% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(16px, -140px);
+  }
+}
+/*
+ * The landing's other dark bands keep a little of the hero's light: a
+ * soft wash along the top and the foot, violet and blue and teal, that
+ * breathes slowly. Under the band's content (`isolation` makes -1 the
+ * layer just over its ground) and inside its edges, so nothing spills.
+ */
+.lp-band-glow {
+  position: relative;
+  isolation: isolate;
+}
+.lp-band-glow::before,
+.lp-band-glow::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: -1;
+  height: min(320px, 50%);
+  pointer-events: none;
+  animation: lp-band-breathe 12s ease-in-out infinite alternate;
+}
+.lp-band-glow::before {
+  top: 0;
+  background:
+    radial-gradient(30% 100% at 22% 0%, rgba(168, 85, 247, 0.24), transparent 70%),
+    radial-gradient(30% 100% at 50% 0%, rgba(59, 130, 246, 0.22), transparent 70%),
+    radial-gradient(30% 100% at 78% 0%, rgba(34, 211, 238, 0.18), transparent 70%);
+}
+.lp-band-glow::after {
+  bottom: 0;
+  background:
+    radial-gradient(30% 100% at 24% 100%, rgba(236, 72, 153, 0.18), transparent 70%),
+    radial-gradient(30% 100% at 52% 100%, rgba(99, 102, 241, 0.18), transparent 70%),
+    radial-gradient(30% 100% at 80% 100%, rgba(52, 211, 153, 0.16), transparent 70%);
+  animation-delay: -6s;
+}
+@keyframes lp-band-breathe {
+  from {
+    opacity: 0.6;
+  }
+  to {
+    opacity: 1;
+  }
+}
+/* The frame round the board: a thin lit edge all the way round, brighter
+   along the top where the light comes from, and a faint pane of glass in
+   the eight pixels between it and the board. */
+.lp-aurora-edge {
+  background: rgba(255, 255, 255, 0.05);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.16),
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.3);
+}
+@keyframes lp-liquid-a {
+  0%,
+  100% {
+    transform: translate(0, 0) scale(1, 1) rotate(0deg);
+  }
+  25% {
+    transform: translate(14%, -10%) scale(1.25, 0.85) rotate(18deg);
+  }
+  50% {
+    transform: translate(-6%, -18%) scale(0.85, 1.2) rotate(-10deg);
+  }
+  75% {
+    transform: translate(-14%, 6%) scale(1.15, 1) rotate(8deg);
+  }
+}
+@keyframes lp-liquid-b {
+  0%,
+  100% {
+    transform: translate(0, 0) scale(1, 1) rotate(0deg);
+  }
+  33% {
+    transform: translate(-16%, -8%) scale(0.8, 1.15) rotate(-20deg);
+  }
+  66% {
+    transform: translate(10%, -14%) scale(1.3, 0.9) rotate(14deg);
+  }
+}
+@keyframes lp-liquid-c {
+  0%,
+  100% {
+    transform: translate(0, 0) scale(1, 1) rotate(0deg);
+  }
+  20% {
+    transform: translate(8%, 10%) scale(1.15, 0.8) rotate(12deg);
+  }
+  55% {
+    transform: translate(18%, -12%) scale(0.9, 1.25) rotate(-16deg);
+  }
+  80% {
+    transform: translate(-10%, -6%) scale(1.2, 1.05) rotate(6deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lp-blob,
+  .lp-beam > span,
+  .lp-band-glow::before,
+  .lp-band-glow::after,
+  .lp-spark,
+  .lp-twinkle {
+    animation: none;
+  }
 }
 [data-lp-tone='light'] {
   --lp-bg: #ffffff;
@@ -3958,5 +4462,47 @@ aside[data-moving] > [data-fluid] {
 @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
   .group:hover .paper-sheet {
     transform: translateY(-2px);
+  }
+}
+
+/*
+ * The Mac app's frame.
+ *
+ * In the Mac app the window has the Mac's own sidebar material under it
+ * and every view of it is see-through, so the page's ground is what lets
+ * the material show: the root, the body, and the bar across the top, which
+ * paints the canvas itself. The sidebar has no ground of its own on a wide
+ * window, so it shows the material too, and the sheets of the work stand on
+ * it solid. `data-mac-glass` is set only when the app's bridge is there
+ * and the person has turned the see-through frame on in Account (off by
+ * default, by decision)
+ * (`main.tsx`, `cloud/data/desktop.ts` `macGlass`).
+ *
+ * Only where the page and the Mac agree about the theme: the material
+ * follows the Mac, and the page's light ink on the Mac's light material is
+ * unreadable. Only on a wide window, where the sidebar is a column on the
+ * ground rather than a drawer over the work. And never for somebody who
+ * asked the Mac for less transparency — the Mac makes its material solid
+ * then, and the page's own grey is the better solid.
+ */
+@media (min-width: 1024px) and (prefers-reduced-transparency: no-preference) and (prefers-color-scheme: light) {
+  html[data-mac-glass][data-theme='light'],
+  html[data-mac-glass][data-theme='light'] body,
+  html[data-mac-glass][data-theme='light'] [data-top-bar] {
+    background: transparent;
+  }
+}
+@media (min-width: 1024px) and (prefers-reduced-transparency: no-preference) and (prefers-color-scheme: dark) {
+  html[data-mac-glass][data-theme='dark'],
+  html[data-mac-glass][data-theme='dark'] body,
+  html[data-mac-glass][data-theme='dark'] [data-top-bar] {
+    background: transparent;
+  }
+  /* The quietest grey was made for #090909, and on the Mac's dark
+     material, which is lighter, it sank: the column's headings and the
+     bar's hints are a step up there, still under the rows' own grey. */
+  html[data-mac-glass][data-theme='dark'] [data-top-bar],
+  html[data-mac-glass][data-theme='dark'] [data-side-column] {
+    --ink-3: #85858c;
   }
 }

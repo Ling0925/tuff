@@ -90,6 +90,11 @@ export const APP = say({
   revoke: ['Revoke', 'Révoquer', '撤销'],
   /* Sending an invitation again. */
   resend: ['Resend', 'Renvoyer', '重新发送'],
+  sendAgain: ['Send again', 'Envoyer à nouveau'],
+  linkStopped: [
+    'Its link stopped working with your domain. Send it again.',
+    'Son lien ne fonctionne plus avec votre domaine. Envoyez-la à nouveau.',
+  ],
   copyNewLink: ['Copy new link', 'Copier un nouveau lien', '复制新链接'],
   copyNewLinkHint: [
     'Makes a new link. The old one stops working.',
@@ -121,6 +126,13 @@ export const APP = say({
     'Seul le propriétaire peut modifier les paramètres de cet espace de travail.',
     '只有所有者可以修改此工作区的设置。',
   ],
+
+  /* One person. */
+  settingsElsewhere: [
+    (where: string) => `This workspace’s settings are changed on ${where}.`,
+    (where: string) => `Les paramètres de cet espace de travail se modifient sur ${where}.`,
+  ],
+  openSettingsThere: [(where: string) => `Open on ${where}`, (where: string) => `Ouvrir sur ${where}`],
 
   /* One person. */
   role: [
@@ -226,6 +238,13 @@ export const APP = say({
   unblocked: ['ready to start', 'prête à commencer', '可以开始了'],
   asked: ['asked you a question', 'vous pose une question', '向你提问'],
   /* The inbox's two views. */
+  unsent: ['message not sent', 'message non envoyé'],
+  scheduledMessages: ['Scheduled messages', 'Messages programmés'],
+  /* The inbox's two views. */
+  /* One note read, or put back to unread — docs/specs/inbox.md, "Unread again". */
+  markRead: ['Mark as read', 'Marquer comme lu'],
+  markUnread: ['Mark as unread', 'Marquer comme non lu'],
+  keepUnread: ['Keep as unread', 'Garder comme non lu'],
   allNotes: ['All', 'Toutes', '全部'],
   needsYou: ['Needs you', 'En attente de vous', '需要你'],
   nothingNeedsYou: ['Nothing needs you', 'Rien ne vous attend', '没有需要你处理的事项'],

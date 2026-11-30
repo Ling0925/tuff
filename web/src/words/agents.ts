@@ -147,6 +147,106 @@ export const AGENTS = say({
   done: ['Done', 'Terminé', '完成'],
   reachWebhook: ['Webhook', 'Webhook', 'Webhook'],
   reachedHead: ['How it’s reached', 'Comment il est joint', '连接方式'],
+  givesHead: ['Who can give it work', 'Qui peut lui confier du travail'],
+  givesMe: ['Only me', 'Moi seulement'],
+  givesMeLine: ['Others can’t assign or mention it', 'Les autres ne peuvent ni l’attribuer ni le mentionner'],
+  givesOnly: [(name: string) => `Only ${name}`, (name: string) => `Seulement ${name}`],
+  givesOnlyLine: [
+    (name: string) => `Only ${name} can assign or mention it`,
+    (name: string) => `Seul ${name} peut l’attribuer ou le mentionner`,
+  ],
+  givesProject: ['Everyone on its projects', 'Tout le monde sur ses projets'],
+  givesProjectLine: ['Anyone who can assign tasks there', 'Toute personne pouvant y attribuer des tâches'],
+  givesHint: [
+    'It runs where you run it, with your access there. Tasks it already has stay on it.',
+    'Il s’exécute là où vous le lancez, avec vos accès. Les tâches qu’il a déjà lui restent attribuées.',
+  ],
+  couldntChangeGives: [
+    'Couldn’t change who can give it work. Try again.',
+    'Impossible de modifier qui peut lui confier du travail. Réessayez.',
+  ],
+  /* Chosen people. */
+  givesChosen: ['Chosen people', 'Personnes choisies'],
+  givesChosenLine: ['You and the people you pick', 'Vous et les personnes que vous choisissez'],
+  /** Who it takes work from, its connector first: *Yuri, Sam and Ana*, or *Yuri and 4 others* past three. */
+  chosenSummary: [
+    (names: string[]) =>
+      names.length > 3
+        ? `${names[0]} and ${names.length - 1} others`
+        : names.length > 1
+          ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
+          : (names[0] ?? ''),
+    (names: string[]) =>
+      names.length > 3
+        ? `${names[0]} et ${names.length - 1} autres personnes`
+        : names.length > 1
+          ? `${names.slice(0, -1).join(', ')} et ${names.at(-1)}`
+          : (names[0] ?? ''),
+  ],
+  givesChosenOfLine: ['They can assign or mention it', 'Ces personnes peuvent l’attribuer ou le mentionner'],
+  chosenFind: ['Find a person', 'Trouver une personne'],
+  chosenNoneFound: ['Nobody on its projects by that name.', 'Personne de ce nom sur ses projets.'],
+  /** Beside its connector in the picker, ticked and not to be unticked. */
+  chosenAlways: ['Always', 'Toujours'],
+  chosenTick: [(name: string) => `Can give it work: ${name}`, (name: string) => `Peut lui confier du travail : ${name}`],
+  couldntChangePeople: ['Couldn’t change the people. Try again.', 'Impossible de modifier les personnes. Réessayez.'],
+  /* Its page in tabs. */
+  tabs: ['Agent', 'Agent'],
+  tabOverview: ['Overview', 'Aperçu'],
+  tabSettings: ['Settings', 'Paramètres'],
+  tabCapabilities: ['Capabilities', 'Capacités'],
+  descriptionLabel: ['Description', 'Description'],
+  descriptionPlaceholder: ['What it’s for', 'À quoi il sert'],
+  couldntSaveDescription: ['Couldn’t save the description. Try again.', 'Impossible d’enregistrer la description. Réessayez.'],
+  /* How it runs, for an agent reached by a runner. */
+  runtimeHead: ['Runtime', 'Exécution'],
+  cliLabel: ['CLI', 'CLI'],
+  cliHint: ['What it starts for each task', 'Ce qu’il lance pour chaque tâche'],
+  cliNotHeard: [
+    'What it starts for each task. Its runner hasn’t said yet what’s on its computer.',
+    'Ce qu’il lance pour chaque tâche. Son runner n’a pas encore indiqué ce qu’il y a sur son ordinateur.',
+  ],
+  cliInstall: [
+    (name: string, how: string) => `${name} isn’t on its computer yet. Install it with ${how}, then restart the runner.`,
+    (name: string, how: string) => `${name} n’est pas encore sur son ordinateur. Installez-le avec ${how}, puis redémarrez le runner.`,
+  ],
+  cliNotThere: [(machine: string) => `Not on ${machine}`, (machine: string) => `Absent de ${machine}`],
+  cliNotSeen: ['Not found yet', 'Pas encore trouvé'],
+  modelLabel: ['Model', 'Modèle'],
+  modelHint: ['Leave empty for its default', 'Laissez vide pour le modèle par défaut'],
+  modelDefault: [(cli: string) => `${cli} default`, (cli: string) => `Par défaut de ${cli}`],
+  modelBad: ['Letters, digits and . _ : / - only', 'Lettres, chiffres et . _ : / - uniquement'],
+  modelFromList: [
+    (cli: string, machine: string) => `The models ${cli} offers on ${machine}`,
+    (cli: string, machine: string) => `Les modèles que propose ${cli} sur ${machine}`,
+  ],
+  modelNotInList: [(cli: string) => `Not in ${cli}’s list`, (cli: string) => `Absent de la liste de ${cli}`],
+  modelOther: ['Other…', 'Autre…'],
+  modelOtherHint: ['Type the model’s ID', 'Saisissez l’ID du modèle'],
+  modelIdPlaceholder: ['Model ID', 'ID du modèle'],
+  thinkingLabel: ['Thinking', 'Réflexion'],
+  thinkingHint: ['How hard it thinks', 'Avec quelle intensité il réfléchit'],
+  thinkingDefault: ['Default', 'Par défaut'],
+  thinkingLow: ['Low', 'Faible'],
+  thinkingMedium: ['Medium', 'Moyenne'],
+  thinkingHigh: ['High', 'Élevée'],
+  thinkingMax: ['Max', 'Max'],
+  atOnceLabel: ['At once', 'En parallèle'],
+  atOnceHint: ['How many tasks it works on at the same time', 'Combien de tâches il traite en même temps'],
+  atOnceFewer: ['Fewer', 'Moins'],
+  atOnceMore: ['More', 'Plus'],
+  couldntSaveRuntime: ['Couldn’t save it. Try again.', 'Impossible d’enregistrer. Réessayez.'],
+  onThisMac: ['On this Mac', 'Sur ce Mac'],
+  /* What its CLI has on the machine — Capabilities. */
+  capsHint: [
+    'What its runner last said it found. Names only.',
+    'Ce que son runner a trouvé lors de son dernier signalement. Les noms seulement.',
+  ],
+  capsNotYet: ['Its runner hasn’t said yet.', 'Son runner ne l’a pas encore indiqué.'],
+  skillsHead: ['Skills', 'Compétences'],
+  mcpHead: ['MCP servers', 'Serveurs MCP'],
+  capsNone: ['None', 'Aucun'],
+  mcpOurs: ['Turned off for runs: it is this Tuff', 'Désactivé pour les exécutions : c’est ce Tuff'],
   people: ['People', 'Personnes', '成员'],
   copy: ['Copy', 'Copier', '复制'],
   copied: ['Copied', 'Copié', '已复制'],
@@ -155,6 +255,13 @@ export const AGENTS = say({
   nameLabel: ['Agent name', 'Nom de l’agent', '代理名称'],
   couldntRename: ['Couldn’t rename it. Try again.', 'Impossible de le renommer. Réessayez.', '无法重命名，请重试。'],
   newToken: ['New token', 'Nouveau jeton', '新令牌'],
+  stopped: ['Stopped', 'Arrêté', '已停止'],
+  /** Its webhook, turned off when its account changed hands. */
+  reachStopped: [
+    'Nothing is sent to this agent. Its address was set before your account changed hands. Enter the address again to start sending, with a new secret.',
+    'Rien n’est envoyé à cet agent. Son adresse a été définie avant que votre compte change de main. Saisissez de nouveau l’adresse pour reprendre les envois, avec un nouveau secret.',
+    '不会向此代理发送任何内容。它的地址是在你的账户易主之前设置的。重新输入地址即可恢复发送，并使用新密钥。',
+  ],
   newTokenAsk: [
     (name: string) => `Make a new token for ${name}?`,
     (name: string) => `Créer un nouveau jeton pour ${name} ?`,
@@ -166,13 +273,6 @@ export const AGENTS = say({
     (name: string) => `为 ${name} 创建新令牌`,
   ],
   /** Its tokens ended and its webhook off: a new token starts it again. */
-  stopped: ['Stopped', 'Arrêté', '已停止'],
-  /** Its webhook, turned off when its account changed hands. */
-  reachStopped: [
-    'Nothing is sent to this agent. Its address was set before your account changed hands. Enter the address again to start sending, with a new secret.',
-    'Rien n’est envoyé à cet agent. Son adresse a été définie avant que votre compte change de main. Saisissez de nouveau l’adresse pour reprendre les envois, avec un nouveau secret.',
-    '不会向此代理发送任何内容。它的地址是在你的账户易主之前设置的。重新输入地址即可恢复发送，并使用新密钥。',
-  ],
   newTokenSays: [
     'The old token stops working now. The agent keeps its projects and tasks, and works again once you give it the new token.',
     'L’ancien jeton cesse de fonctionner tout de suite. L’agent garde ses projets et ses tâches, et fonctionne à nouveau dès que vous lui donnez le nouveau jeton.',
@@ -222,4 +322,51 @@ export const AGENTS = say({
     (client: string) => `断开 ${client}`,
   ],
   couldntEndConnection: ['Couldn’t disconnect it. Try again.', 'Impossible de le déconnecter. Réessayez.', '无法断开连接，请重试。'],
+  reachRunner: ['Runner', 'Runner'],
+  reachRunnerLine: ['Runs on your computer', 'Tourne sur votre ordinateur'],
+  runnerHow: ['How it runs', 'Comment il tourne'],
+  runnerStepConnect: ['Connect', 'Connectez-le'],
+  runnerStepToken: [
+    'You get its token, shown once, and the command to run.',
+    'Vous recevez son jeton, affiché une seule fois, et la commande à lancer.',
+  ],
+  runnerStepRunHead: ['Run the command on your computer', 'Lancez la commande sur votre ordinateur'],
+  runnerStepRun: [
+    'It waits for work. Claude Code or Codex needs to be installed.',
+    'Il attend du travail. Claude Code ou Codex doit être installé.',
+  ],
+  runnerStepGiveHead: ['Give it a task', 'Attribuez-lui une tâche'],
+  runnerStepGive: [
+    'It starts Claude Code or Codex for each one, and you see the steps on the task.',
+    'Il lance Claude Code ou Codex pour chacune, et vous voyez les étapes sur la tâche.',
+  ],
+  runnerCommand: ['Run this on your computer', 'Lancez ceci sur votre ordinateur'],
+  /** Beside New token in the runner's section, where the command has no token in it. */
+  runnerTokenOnce: [
+    'The command needs the agent’s token. Tuff shows a token only once. If you don’t have it, make a new one. The old one stops working.',
+    'La commande a besoin du jeton de l’agent. Tuff n’affiche un jeton qu’une seule fois. Si vous ne l’avez plus, créez-en un nouveau. L’ancien cesse de fonctionner.',
+  ],
+  runnerCopyToken: [
+    'Copy the token now — it won’t be shown again. It’s already in the command below.',
+    'Copiez le jeton maintenant : il ne sera plus affiché. Il figure déjà dans la commande ci-dessous.',
+  ],
+  runnerService: [
+    'Or, to start it whenever you sign in to your computer, run this once',
+    'Ou, pour le lancer à chaque connexion à votre ordinateur, lancez ceci une fois',
+  ],
+  runnerOnAir: [
+    (machine: string, cli: string | null) => `Connected · ${machine}${cli ? ` · ${cli}` : ''}`,
+    (machine: string, cli: string | null) => `Connecté · ${machine}${cli ? ` · ${cli}` : ''}`,
+  ],
+  runnerOff: [(when: string) => `Not connected · last seen ${when}`, (when: string) => `Non connecté · vu pour la dernière fois ${when}`],
+  runnerNever: ['Not connected yet', 'Pas encore connecté'],
+  runnerOutdated: [
+    (cli: string) => `${cli} is too old to run tasks. Update it:`,
+    (cli: string) => `${cli} est trop ancien pour exécuter des tâches. Mettez-le à jour :`,
+  ],
+  runnerNoCli: ['It found neither Claude Code nor Codex on that computer.', 'Il n’a trouvé ni Claude Code ni Codex sur cet ordinateur.'],
+  reachToRunner: [
+    'Tuff stops calling it. Its work waits for the runner on your computer.',
+    'Tuff cesse de l’appeler. Son travail attend le runner de votre ordinateur.',
+  ],
 })

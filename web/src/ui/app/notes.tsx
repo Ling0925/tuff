@@ -5,6 +5,7 @@ import { dropQuestions, useQuestions, type Question } from '../../data/needsYou.
 import { useShown, SLIDING, EmptyState, Panel, Hairline, Avatar, Segments } from '../kit.jsx'
 import { Icon, type IconName } from '../glyphs.jsx'
 import { Choices } from '../Choices.jsx'
+import { isKey } from '../../data/keys.js'
 
 export type Note = {
   id: string
@@ -21,6 +22,7 @@ export type Note = {
     | 'reminder'
     | 'unblocked'
     | 'asked'
+    | 'unsent'
   object_type: string
   /** What happened, in the product's words — `docs/specs/notifications.md`. */
   what?: string | null
@@ -40,6 +42,11 @@ export type Note = {
   room_others?: string | null
   said_by?: string | null
   said?: string | null
+  /* For a note about one message — a reminder on it — the room, the
+     message and the thread it is in, to open it where it was said. */
+  said_id?: string | null
+  said_thread?: string | null
+  conversation_id?: string | null
   /* Who did it and what kind of thing — `docs/specs/inbox.md`, "Who, and
      what kind". */
   kind?: string | null
@@ -47,6 +54,9 @@ export type Note = {
   by_name?: string | null
   by_avatar_url?: string | null
   excerpt?: string | null
+  /** Put back to unread by hand: opening the panel passes over it —
+      `docs/specs/inbox.md`, "Unread again". */
+  kept_unread?: boolean
 }
 
 /**
@@ -75,6 +85,7 @@ export function NotesPanel({
   onClose,
   onReadAll,
   onGo,
+  onToggleRead,
 }: {
   open: boolean
   notes: Note[] | null
@@ -84,6 +95,8 @@ export function NotesPanel({
   onReadAll: () => void | Promise<void>
   /** Where a note is about, opened — and it read. */
   onGo: (n: Note) => void
+  /** One note read, or put back to unread — `docs/specs/inbox.md`, "Unread again". */
+  onToggleRead: (n: Note) => void
 }) {
   const { there, shown, ref } = useShown(open, SLIDING)
   /*
@@ -104,11 +117,25 @@ export function NotesPanel({
   }, [open])
   const waiting = (questions ?? []).filter((q) => !answered.current.has(q.id)).length
 
-  /* Escape shuts it, like every other thing that is over the screen. */
+  /* Escape shuts it, like every other thing that is over the screen. U
+     over a note — the one the keyboard is on, or under the pointer — reads
+     it or puts it back, as its own button does (`docs/specs/keyboard.md`). */
+  const latest = useRef({ notes, onToggleRead })
+  latest.current = { notes, onToggleRead }
   useEffect(() => {
     if (!open) return
     const key = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
+      if (e.key === 'Escape') return onClose()
+      if (!isKey(e, 'u') || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.repeat || e.defaultPrevented) return
+      const el = e.target as HTMLElement | null
+      if (el?.isContentEditable || (el && ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName))) return
+      const row =
+        document.activeElement?.closest('[data-note-id]') ?? Array.from(document.querySelectorAll('[data-note-id]:hover')).pop() ?? null
+      const id = row?.getAttribute('data-note-id')
+      const n = id ? latest.current.notes?.find((x) => x.id === id) : undefined
+      if (!n) return
+      e.preventDefault()
+      latest.current.onToggleRead(n)
     }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
@@ -259,7 +286,7 @@ export function NotesPanel({
               {notes.map((n, i) => (
                 <div key={n.id} className="contents">
                   {i > 0 && <Hairline inset={60} />}
-                  <NoteRow n={n} fresh={!n.read_at || newHere.has(n.id)} onGo={() => onGo(n)} />
+                  <NoteRow n={n} fresh={!n.read_at || newHere.has(n.id)} onGo={() => onGo(n)} onToggleRead={() => onToggleRead(n)} />
                 </div>
               ))}
             </Panel>
@@ -284,6 +311,7 @@ const REASON: Record<Note['reason'], { icon: IconName; said: string }> = {
   reminder: { icon: 'bell', said: W.reminder },
   unblocked: { icon: 'wait', said: W.unblocked },
   asked: { icon: 'flag', said: W.asked },
+  unsent: { icon: 'clock', said: W.unsent },
 }
 
 /* What somebody did, after their name, for a note with no line of its own. */
@@ -343,6 +371,8 @@ const BY_REASON: Record<Note['reason'], { icon: IconName; tone: string }> = {
   /* What it waited on is done: green, the colour of finished. */
   unblocked: { icon: 'wait', tone: 'var(--tint-3)' },
   asked: { icon: 'flag', tone: 'var(--accent)' },
+  /* A message you scheduled did not go: it waits on you. */
+  unsent: { icon: 'clock', tone: 'var(--danger)' },
 }
 function glyphOf(n: Note): { icon: IconName; tone: string } {
   if (n.reason === 'due') return n.kind === 'overdue' ? { icon: 'clock', tone: 'var(--due)' } : BY_REASON.due
@@ -359,8 +389,11 @@ const NEW_GROUND = 'color-mix(in srgb, var(--accent) 8%, var(--panel))'
 
 /** What a note is about, in words: the task's handle and title, the room. */
 function noteSubject(n: Note): string {
+  /* About you, and naming no room: where the message waits. */
+  if (n.reason === 'unsent') return W.scheduledMessages
   if (n.object_type === 'task' && n.project_key && n.task_number) return `${n.project_key}-${n.task_number} ${n.title ?? ''}`.trim()
-  if (n.object_type === 'conversation') {
+  /* A room, or one message in it — a reminder on a message says its room. */
+  if (n.object_type === 'conversation' || n.object_type === 'message') {
     if (n.room_channel) {
       const own = (n.room_name ?? 'main').toLowerCase().replace(/\s+/g, '-')
       return `# ${n.project_slug ? `${n.project_slug}-${own}` : own}`
@@ -383,14 +416,45 @@ function noteSubject(n: Note): string {
  * the panel is open — `newHere` in `App` — and the panel opened again has
  * none: what was new is still worth seeing as new while you look at it.
  */
-function NoteRow({ n, fresh, onGo }: { n: Note; fresh: boolean; onGo: () => void }) {
+function NoteRow({ n, fresh, onGo, onToggleRead }: { n: Note; fresh: boolean; onGo: () => void; onToggleRead: () => void }) {
+  /*
+   * Read, or back to unread — `docs/specs/inbox.md`, "Unread again". Where
+   * Linear and GitHub put it: on the row, at its end, shown while the
+   * pointer or the keyboard is on it, and always on a touch screen. Its
+   * slot is kept in the row whether it shows or not, so nothing moves when
+   * it does. Unread on the server, it reads; read, it puts it back — and a
+   * row that is only new to this look of the panel says it keeps it.
+   */
+  const toggle = !n.read_at ? W.markRead : fresh ? W.keepUnread : W.markUnread
+  return (
+    <div data-note-id={n.id} className="group relative">
+      <NoteFace n={n} fresh={fresh} onGo={onGo} />
+      <button
+        type="button"
+        data-testid="note-toggle-read"
+        data-read={n.read_at ? 'read' : 'unread'}
+        aria-label={toggle}
+        title={`${toggle} (U)`}
+        onClick={onToggleRead}
+        className="absolute top-3 right-4 flex size-5 items-center justify-center rounded-full text-ink-3 opacity-0 transition-opacity on-group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 mouse:hover:bg-[var(--hover)]"
+      >
+        {n.read_at ? <span aria-hidden className="size-2 rounded-full bg-current" /> : <Icon name="check" size={12} />}
+      </button>
+    </div>
+  )
+}
+
+function NoteFace({ n, fresh, onGo }: { n: Note; fresh: boolean; onGo: () => void }) {
   const why = REASON[n.reason] ?? REASON.subscribed
   const glyph = glyphOf(n)
-  const where = n.object_type === 'conversation' ? null : n.project_name
+  const where = n.object_type === 'conversation' || n.object_type === 'message' ? null : n.project_name
   /* Who, from the note — or, for a mention written before notes knew,
      from the message that named you. */
-  const who = n.by_name ?? (n.said ? n.said_by : null) ?? null
-  const said = n.excerpt ?? n.said ?? null
+  /* A reminder has nobody behind it: on a message, who wrote it is said
+     with its words, not as the one who did something. */
+  const reminded = n.reason === 'reminder'
+  const who = n.by_name ?? (n.said && !reminded ? n.said_by : null) ?? null
+  const said = n.excerpt ?? (n.said && reminded && n.said_by ? `${W.saidBy(n.said_by)}${n.said}` : n.said) ?? null
   /* The line already starts with the name, in the reader's language —
      "Emily Brooks moved it to Done" — so the name is set in weight and
      the rest follows it; a line that does not ("Due tomorrow") is said
@@ -442,6 +506,8 @@ function NoteRow({ n, fresh, onGo }: { n: Note; fresh: boolean; onGo: () => void
           <span className="flex h-5 shrink-0 items-center gap-2 text-xs tabular-nums text-ink-3">
             {ago(n.created_at)}
             {fresh && <span aria-hidden className="size-2 rounded-full bg-accent" />}
+            {/* The slot the read-or-unread button stands in, beside the row. */}
+            <span aria-hidden className="w-5" />
           </span>
         </span>
         <span className="text-base leading-[1.4] break-words text-ink" style={{ fontWeight: fresh ? 500 : 400 }}>

@@ -33,6 +33,8 @@ export const FEEDBACK = say({
   sent: ['Request sent', 'Demande envoyée', '请求已发送'],
   sentBody: ['Thanks. The team will see it.', 'Merci. L’équipe la verra.', '谢谢，团队会看到。'],
   another: ['Send another request', 'Envoyer une autre demande', '再发送一个请求'],
+  inBrowser: ['Open this page in your browser to send a request.', 'Ouvrez cette page dans votre navigateur pour envoyer une demande.'],
+  openInBrowser: ['Open in browser', 'Ouvrir dans le navigateur'],
   failed: ['Couldn’t send your request. Try again.', 'Impossible d’envoyer votre demande. Réessayez.', '无法发送请求，请重试。'],
   missing: ['This page doesn’t exist.', 'Cette page n’existe pas.', '此页面不存在。'],
   missingBody: ['Check the address and try again.', 'Vérifiez l’adresse et réessayez.', '请检查地址后重试。'],

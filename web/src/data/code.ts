@@ -18,7 +18,9 @@ export type Language = {
 }
 
 /* lowlight's common grammars, the ones a team pastes into a task. The ids
-   are names lowlight knows, so what is stored is what it highlights. */
+   are names lowlight knows, so what is stored is what it highlights — but
+   for Mermaid, which lowlight has no grammar for and `lit.ts` reads as
+   plain text. */
 const ALL: readonly Language[] = [
   { id: 'bash', also: ['zsh'] },
   { id: 'c', also: ['h'] },
@@ -38,6 +40,12 @@ const ALL: readonly Language[] = [
   { id: 'lua', also: [] },
   { id: 'makefile', also: ['make', 'mk', 'mak'] },
   { id: 'markdown', also: ['md', 'mkdown', 'mkd'] },
+  /* Not a grammar but a diagram: drawn as a picture, its code uncoloured —
+     `diagrams.ts`. */
+  { id: 'mermaid', also: ['mmd'] },
+  /* Not a grammar either but a formula, LaTeX drawn by KaTeX, written
+     ```math as GitHub has it — `formulas.ts`. */
+  { id: 'math', also: ['katex'] },
   { id: 'objectivec', also: ['objc', 'objective-c', 'obj-c', 'mm'] },
   { id: 'perl', also: ['pl', 'pm'] },
   { id: 'php', also: [] },
@@ -77,7 +85,7 @@ export function languageOf(written: unknown): Language | null {
 /**
  * What a block's language is called on its bar: the list's name for it, or
  * the word it was written with when the list has none — a fence that says
- * `mermaid` still says so. Null for none.
+ * `nix` still says so. Null for none.
  */
 export function languageName(written: unknown): string | null {
   const known = languageOf(written)

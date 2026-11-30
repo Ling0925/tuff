@@ -7,7 +7,7 @@ import { FACTS, HEADS, LOCALE, MAKE, MORE, SAYS, dayMonthLong } from '../data/wo
 import { TASK_DETAIL as W } from '../words/taskDetail.js'
 import type { Changed, TaskData } from './tasks/useTaskData.js'
 import type { Task as Row } from './tasks/model.jsx'
-import type { PullOnTask } from '@tracker/shared-schema'
+import { type PullOnTask, excerptOf } from '@tracker/shared-schema'
 import { GITHUB } from '../words/github.js'
 import { PullsOnTask } from './Github.jsx'
 import { api, isGone, untilAnswered } from '../data/api.js'
@@ -49,7 +49,7 @@ import { DropHere, useDropFiles } from './DropFiles.jsx'
 import { EDITOR } from '../words/editor.js'
 import { Discussion, type Comment } from './Comments.jsx'
 import { setDetail } from '../data/title.js'
-import { goTo } from '../data/route.js'
+import { format, goTo, numbered } from '../data/route.js'
 import { CopyTaskDialog } from './CopyTask.jsx'
 import { RemindMe, ahead } from './RemindMe.jsx'
 import {
@@ -73,6 +73,8 @@ import { HistoryPanel } from './taskDetail/history.jsx'
 import { Time } from './taskDetail/time.jsx'
 import { NewSubtask } from './taskDetail/newSubtask.jsx'
 import { Blockers } from './taskDetail/blockers.jsx'
+import { RunBlock } from './taskDetail/runs.jsx'
+import type { Run } from '../data/runs.js'
 export { seen, near, taskReady } from './taskDetail/model.js'
 export { RoundFace, Round, Fact } from './taskDetail/aside.jsx'
 
@@ -87,6 +89,9 @@ export type Behind = Pick<TaskData, 'write' | 'lay' | 'takeOff' | 'settle'>
 function asRow(change: Partial<Full>): Partial<Row> {
   const { body: _body, ...rest } = change
   const out = { ...rest } as unknown as Partial<Row>
+  /* The row says the start of it, worked out here by the server's own
+     rule so the card under the panel says what was just written. */
+  if (change.body !== undefined) out.excerpt = excerptOf(change.body)
   if (change.assignee_ids) out.assignee_id = change.assignee_ids[0] ?? null
   if (change.list_id !== undefined) out.decided_at = new Date().toISOString()
   return out
@@ -210,6 +215,8 @@ export function TaskDetail({
   const [comments, setComments] = useState<Comment[]>(() => recall<Read>(`task:${taskId}`)?.comments ?? [])
   const [spent, setSpent] = useState<Spent[]>(() => recall<Read>(`task:${taskId}`)?.time ?? [])
   const [ai, setAi] = useState<AiSpent[]>(() => recall<Read>(`task:${taskId}`)?.spend ?? [])
+  /* Its runs, from its own read. */
+  const [runs, setRuns] = useState<Run[]>(() => recall<Read>(`task:${taskId}`)?.runs ?? [])
   /* The project's cycles, for the picker below. Loaded here rather than
      passed down: this is the only screen that sets one, and a project with
      no cycles pays a request that returns an empty list once. */
@@ -522,6 +529,7 @@ export function TaskDetail({
     setComments(r.comments)
     setSpent(r.time ?? [])
     setAi(r.spend ?? [])
+    setRuns(r.runs ?? [])
     if (!touched.current) setBody(r.task.body ?? null)
   }
   // biome-ignore lint/correctness/useExhaustiveDependencies: show and setBody are new on every render and close over taskId, which is listed
@@ -563,8 +571,9 @@ export function TaskDetail({
       comments,
       time: spent,
       spend: ai,
+      runs,
     })
-  }, [task, body, steps, comments, spent, ai, taskId])
+  }, [task, body, steps, comments, spent, ai, runs, taskId])
 
   /* And it is read from its head. The screen stays mounted from one task to
      the next — a part opened from its parent, the next task paged to — so
@@ -638,6 +647,7 @@ export function TaskDetail({
     setComments(had?.comments ?? [])
     setSpent(had?.time ?? [])
     setAi(had?.spend ?? [])
+    setRuns(had?.runs ?? [])
     setBody(had?.task.body ?? null)
     /* Gone only when the server says so — a 404 or a 403. Anything else (a
        restart, a 500, a dropped connection) is asked again: it said "this
@@ -679,19 +689,26 @@ export function TaskDetail({
   const titleSent = useRef<string | null>(null)
   const titleTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const titleWanted = useRef<string | null>(null)
+  /* Which task the waiting title was typed into. The screen is not made
+     again between tasks, so by the time leaving one sends what was still
+     waiting, this render already belongs to the next: sent to "the task
+     on screen", Bravo's new title landed on Alpha. */
+  const titleFor = useRef<string | null>(null)
   const sendTitle = () => {
     if (titleTimer.current) clearTimeout(titleTimer.current)
     titleTimer.current = null
     const title = titleWanted.current?.trim()
+    const id = titleFor.current ?? taskId
     if (!title || title === titleSent.current) return
     titleSent.current = title
-    void patch({ title }, { title })
+    void patch({ title }, { title }, id)
   }
   const keepTitle = (value: string, after: number) => {
     /* Typing is a change: a read that set off before it answers with the
        title before it, and must not put that back under the caret. */
     if (value.trim() !== titleSent.current) editedAt.set(taskId, Date.now())
     titleWanted.current = value
+    titleFor.current = taskId
     if (titleTimer.current) clearTimeout(titleTimer.current)
     if (after === 0) sendTitle()
     else titleTimer.current = setTimeout(sendTitle, after)
@@ -707,6 +724,7 @@ export function TaskDetail({
   useEffect(() => {
     titleSent.current = null
     titleWanted.current = null
+    titleFor.current = null
     const away = () => sendTitleRef.current()
     window.addEventListener('pagehide', away)
     return () => {
@@ -729,19 +747,22 @@ export function TaskDetail({
           },
         }
 
-  async function patch(change: Partial<Full>, sent: Record<string, unknown>) {
-    editedAt.set(taskId, Date.now())
+  async function patch(change: Partial<Full>, sent: Record<string, unknown>, id: string = taskId) {
+    /* Written to the task it was made on, which is not always the one on
+       the screen by the time it goes — a title left waiting (above). */
+    const here = id === taskId
+    editedAt.set(id, Date.now())
     /* What it was, for putting back. */
     const had: Partial<Full> = {}
-    if (task) for (const k of Object.keys(change) as (keyof Full)[]) (had as Record<string, unknown>)[k] = task[k]
+    if (task && here) for (const k of Object.keys(change) as (keyof Full)[]) (had as Record<string, unknown>)[k] = task[k]
     // The screen moves first and the server catches up, the same as the list.
-    setTask((t) => (t ? { ...t, ...change } : t))
+    setTask((t) => (t && t.id === id ? { ...t, ...change } : t))
     /* And the row behind it, through the list's own write: the answer
        settles that one row in place. */
     let said: Changed
     try {
-      said = await behind.write(taskId, asRow(change), () =>
-        api<Changed>(`/tasks/${taskId}`, {
+      said = await behind.write(id, asRow(change), () =>
+        api<Changed>(`/tasks/${id}`, {
           method: 'PATCH',
           body: JSON.stringify(sent),
         }),
@@ -754,7 +775,7 @@ export function TaskDetail({
        * back out of it is the one thing that cannot be undone here.
        */
       setTask((t) => {
-        if (!t || t.id !== taskId) return t
+        if (!t || t.id !== id) return t
         const out = { ...t } as Record<string, unknown>
         for (const k of Object.keys(had))
           if (k !== 'body' && out[k] === (change as Record<string, unknown>)[k]) out[k] = (had as Record<string, unknown>)[k]
@@ -762,23 +783,23 @@ export function TaskDetail({
       })
       /* A refused title is one that was not sent, so the next keystroke
          sends it again. */
-      if (change.title !== undefined && had.title !== undefined) titleSent.current = had.title.trim()
+      if (here && change.title !== undefined && had.title !== undefined) titleSent.current = had.title.trim()
       return
     }
     /* Finished, it handed its rule to the next one; reopened, it may have
        had it back. The server's word on it. */
     if (said?.next || said?.withdrawn) {
       const rule = said.repeat !== undefined ? said.repeat : said.next ? null : undefined
-      if (rule !== undefined) setTask((t) => (t ? { ...t, repeat: rule } : t))
+      if (rule !== undefined) setTask((t) => (t && t.id === id ? { ...t, repeat: rule } : t))
     }
     /* Again once the server has it: a read that set off while the change
        was on its way answers with the task before it. */
-    editedAt.set(taskId, Date.now())
+    editedAt.set(id, Date.now())
     /* And the history beside it, which has just gained a line about this.
        Not a reread of the task — the screen already holds what it sent, and
        the only thing the server knows that it does not is what it wrote in
        the log. */
-    setBeat((n) => n + 1)
+    if (here) setBeat((n) => n + 1)
   }
 
   /*
@@ -1065,6 +1086,28 @@ export function TaskDetail({
                                 <span className="text-xs text-ink-3">⌘⌥P</span>
                               </button>
                             )}
+                            {/* The task's own address, whatever screen it is
+                            open over — in the Mac app there is no address bar
+                            to copy it from. */}
+                            <button
+                              data-row
+                              data-testid="copy-task-link"
+                              onClick={() => {
+                                close()
+                                numbered([{ id: taskId, number: task.number, project_id: projectId }], projectId, 'task')
+                                const link = `${location.origin}${format({ view: 'projects', projectId, tool: 'tasks', objectId: taskId })}`
+                                void navigator.clipboard
+                                  .writeText(link)
+                                  .then(() => setCopied(W.linkCopied))
+                                  .catch(() => setCopied(W.couldNotCopy))
+                                  .finally(() => setTimeout(() => setCopied(null), 1800))
+                              }}
+                              className="flex w-full items-center gap-3 px-3 text-left text-base text-ink"
+                              style={{ height: 'var(--row-h)' }}
+                            >
+                              <Icon name="link" size={16} className="text-ink-2" />
+                              {W.copyLink}
+                            </button>
                             {/* The branch it is worked on, named so GitHub finds
                             the task by it. */}
                             <button
@@ -1492,6 +1535,10 @@ export function TaskDetail({
                 />
               </div>
             </div>
+
+            {/* What an agent reached by runner is doing on it, and its runs.
+                Only on a task that has had one. */}
+            {runs.length > 0 && <RunBlock taskId={taskId} runs={runs} onRuns={setRuns} />}
 
             {/*
           Sub-tasks, and the word the spec has always used.

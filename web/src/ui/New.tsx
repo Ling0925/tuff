@@ -12,6 +12,9 @@ import { openOnBoard } from '../data/boardApi.js'
 import { CreateButton, type Variant } from './Create.jsx'
 import { Editor, type Callable, type EditorHandle } from './Editor.jsx'
 import { DropHere, useDropFiles } from './DropFiles.jsx'
+import { FromList } from './tasks/fromList.jsx'
+import { readList, isAList, type ReadList } from '../data/taskList.js'
+import { TASKS } from '../words/tasks.js'
 import { EDITOR } from '../words/editor.js'
 import { Fact } from './TaskDetail.jsx'
 import { Icon } from './glyphs.jsx'
@@ -72,7 +75,8 @@ export type What =
        * would be the interface inventing one.
        */
       who?: string
-      /** The labels the screen has already decided, when it is grouped by one. */
+      /** Its labels, when the screen already knows: the board of labels'
+          column it was made from. */
       labels?: Label[]
     }
   | { kind: 'project' }
@@ -203,7 +207,8 @@ export function NewDialog({
         /* Empty is said too: the people view's No assignee column asks for
            nobody, not for whoever the last task was given to. */
         assignees: what.who !== undefined ? (what.who ? [what.who] : []) : project === was.project ? was.assignees : [],
-        labels: what.labels !== undefined ? what.labels : project === was.project ? was.labels : [],
+        /* The same for a label column, No labels asking for none. */
+        ...(what.labels !== undefined ? { labels: what.labels } : {}),
       }
     })
   }, [open])
@@ -604,6 +609,7 @@ function Writing({
   more,
   again = 0,
   people,
+  onPasteList,
 }: {
   what: What
   testId: string
@@ -625,6 +631,9 @@ function Writing({
   again?: number
   /** Who `@` offers in the words — `docs/specs/task-mentions.md`. */
   people?: readonly Callable[]
+  /** Lines pasted into the title, offered to whoever makes tasks of a
+      list; true when it took them. */
+  onPasteList?: (text: string) => boolean
 }) {
   const title = useRef<HTMLTextAreaElement>(null)
   const into = useRef<EditorHandle | null>(null)
@@ -721,6 +730,12 @@ function Writing({
           /* Read from the field, never from state — the handler closing
              over `d` sees the render before the keystroke. */
           onChange={(e) => set({ title: e.target.value.replace(/\s*\n\s*/g, ' ') })}
+          /* Several lines are a list, and a list is asked about before it
+             is squashed into one title. */
+          onPaste={(e) => {
+            const text = e.clipboardData.getData('text/plain')
+            if (text.includes('\n') && onPasteList?.(text)) e.preventDefault()
+          }}
           onKeyDown={(e) => {
             if (e.nativeEvent.isComposing) return
             if (e.key === 'Enter' && !e.metaKey && !e.ctrlKey) {
@@ -826,13 +841,56 @@ function TaskMaker({ what, d, setD, onClose, onMade, onMore }: MakerProps<Extrac
   /* Nobody chosen, in a list an agent takes: the agent is who it goes to,
      said in the quiet ink. */
   const into = lists.find((l) => l.id === status)
+  /* Not an agent that does not take work from the reader: the server leaves
+     the task with nobody on it then. */
   const takes =
-    d.assignees.length === 0 && into?.agent_id && !into.agent_gone && !into.finishes
-      ? people.find((p) => p.actor_id === into.agent_id)
+    d.assignees.length === 0 && into?.agent_id && !into.agent_gone && !into.agent_refuses && !into.finishes
+      ? people.find((p) => p.actor_id === into.agent_id && p.may_give_work !== false)
       : undefined
+
+  /*
+   * Lines pasted into the title, as a list: asked about in a window of
+   * their own before anything is made.
+   * Closed, it is the task being written again with nothing pasted; Paste
+   * as one puts the lines in the title the way a paste always did.
+   */
+  const [pasted, setPasted] = useState<{ text: string; read: ReadList } | null>(null)
+  if (pasted && d.project) {
+    return (
+      <FromList
+        read={pasted.read}
+        projectId={d.project}
+        lists={lists}
+        into={status}
+        quiet={{
+          said: TASKS.pasteAsOne,
+          testId: 'from-list-as-one',
+          onPress: () => {
+            set({ title: `${d.title ? `${d.title} ` : ''}${pasted.text.replace(/\s*\n\s*/g, ' ').trim()}` })
+            setPasted(null)
+          },
+        }}
+        onClose={() => setPasted(null)}
+        onMade={(first) => {
+          onClose()
+          /* On the project's tasks, where they all are — not one of them opened. */
+          const here = parse(location.href)
+          if (!(here.view === 'projects' && here.projectId === d.project && here.tool === 'tasks'))
+            goTo({ view: 'projects', projectId: d.project, tool: 'tasks' })
+          if (first) void Promise.resolve(onMade({ id: first, projectId: d.project })).catch(() => {})
+        }}
+      />
+    )
+  }
 
   return (
     <Writing
+      onPasteList={(text) => {
+        const read = readList(text)
+        if (!d.project || !isAList(read)) return false
+        setPasted({ text, read })
+        return true
+      }}
       what={what}
       testId="new-task"
       head={
