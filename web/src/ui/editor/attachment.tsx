@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useLayoutEffect } from 'react'
 import { createPortal } from 'react-dom'
 import { Node, mergeAttributes, ReactNodeViewRenderer, type NodeViewProps, NodeViewWrapper } from '@tiptap/react'
 import { Icon } from '../glyphs.jsx'
-import { glanceable, Glance, Lightbox, PrivatePicture } from '../Doc.jsx'
+import { Edge, glanceable, Glance, Lightbox, PrivatePicture } from '../Doc.jsx'
 import { isGone } from '../../data/api.js'
 import { knownLinks, type Links, fileLinks, sizeOf } from '../../data/files.js'
 import * as sending from '../../data/sending.js'
@@ -420,6 +420,11 @@ function AttachmentView({ node, selected: picked, getPos, editor }: NodeViewProp
             style={{ borderRadius: 'inherit', boxShadow: 'inset 0 0 0 2px var(--accent)' }}
           />
         )}
+
+        {/* Its edge, as in Files and a message: a dark screenshot in a dark
+            body had none and ran into the page. The ring stands in for it
+            while the picture is held. */}
+        {kind === 'image' && !selected && <Edge />}
 
         {/* On its way: the picture is already there, quieted, with how far
             the send has got along its foot. A bar rather than a ring in the

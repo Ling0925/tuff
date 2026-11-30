@@ -5014,6 +5014,13 @@ test('what is put into a body can be selected and taken out again', async ({ pag
   await page.keyboard.type('After')
   await expect(body.locator('[data-attachment]')).toHaveCount(1)
   await expect(body).toContainText('After')
+  /* A hairline round it, as in Files: a dark screenshot in a dark body
+     had no edge and ran into the page. */
+  await expect(body.locator('[data-attachment-box] [data-edge]')).toHaveCount(1)
+  // Over the picture exactly, so it takes nothing from it and moves nothing.
+  const pic = (await body.locator('[data-attachment] img').boundingBox())!
+  const edge = (await body.locator('[data-attachment-box] [data-edge]').boundingBox())!
+  expect([edge.x, edge.y, edge.width, edge.height].map(Math.round)).toEqual([pic.x, pic.y, pic.width, pic.height].map(Math.round))
 
   /* Pressed, it says it is held — and the bar of text marks, which has
      nothing to offer a picture, stays away. */
@@ -5023,6 +5030,8 @@ test('what is put into a body can be selected and taken out again', async ({ pag
      by the picture but for the corners, and a file showed it and a
      picture did not. */
   await expect(body.locator('[data-attachment-box][data-selected] img + [data-ring]')).toBeVisible()
+  // The ring stands in for the edge while it is held.
+  await expect(body.locator('[data-attachment-box] [data-edge]')).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Bold' })).toHaveCount(0)
 
   /* Made smaller by its handle, and kept that way: the width goes into the

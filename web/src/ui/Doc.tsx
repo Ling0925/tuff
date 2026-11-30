@@ -553,6 +553,12 @@ export function Lightbox({
  * A hairline round a picture, over it — so a screenshot whose edge is the
  * colour of the room behind it still has an edge. Drawn on top rather than
  * as a border, which would take a pixel off every side of the picture.
+ *
+ * One edge for every picture: Files, a message, and a task's, a document's
+ * or an announcement's body. A neutral grey rather than the ink, which in
+ * the dark theme is light and vanished against a light picture's rim; and
+ * the body's pictures had none at all, so a dark screenshot ran into the
+ * dark page.
  */
 export function Edge() {
   return (
@@ -560,7 +566,7 @@ export function Edge() {
       aria-hidden
       data-edge
       className="pointer-events-none absolute inset-0 rounded-[var(--r-row)]"
-      style={{ boxShadow: 'inset 0 0 0 1px color-mix(in oklch, var(--ink) 10%, transparent)' }}
+      style={{ boxShadow: 'inset 0 0 0 1px rgb(128 128 128 / 0.24)' }}
     />
   )
 }

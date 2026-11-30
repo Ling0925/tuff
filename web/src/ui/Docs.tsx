@@ -3,7 +3,7 @@ import { Icon, type IconName } from './glyphs.jsx'
 import { type Brand, BrandIcon } from './brandIcons.jsx'
 import { DocMark, Dialog, Hairline, Panel, Popover, Segments, notALogin, linkField } from './kit.jsx'
 import { ago } from './chat/messageRow.jsx'
-import { Lightbox } from './Doc.jsx'
+import { Edge, Lightbox } from './Doc.jsx'
 import { fileLinks } from '../data/files.js'
 import { useFileView } from './FileView.jsx'
 import { nearFile } from './FileDetail.jsx'
@@ -843,11 +843,7 @@ function PictureGrid({
           </button>
           {/* A hairline drawn over the picture, inside its corners: a dark
               screenshot on the dark page had no edge and ran into the next. */}
-          <span
-            aria-hidden
-            className="pointer-events-none absolute inset-0"
-            style={{ borderRadius: 'inherit', boxShadow: 'inset 0 0 0 1px rgb(128 128 128 / 0.24)' }}
-          />
+          <Edge />
           <span className="absolute top-2 right-2 flex items-center gap-1">
             {onPin && (
               <button
