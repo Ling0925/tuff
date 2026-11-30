@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { Icon, type IconName } from './glyphs.jsx'
+import { folderColor } from './kit/marks.jsx'
 import { DOCS as W } from '../words/docs.js'
 
 /**
@@ -19,9 +20,10 @@ export const DRAGGED_FILE = 'application/x-tuff-file'
 /** What is in the hand, and where it would land. */
 export type Dragging = {
   /** The row picked up — or null for files dragged in from the desktop. */
-  row: { id: string; name: string; kind: string; folder_id: string | null; icon: IconName } | null
-  /** The folder under the pointer that would take it (`id` null for the top level), or none. */
-  over: { id: string | null; name: string } | null
+  /** A folder carries its colour, which its glyph is drawn in. */
+  row: { id: string; name: string; kind: string; folder_id: string | null; icon: IconName; tint?: number | null } | null
+  /** The folder under the pointer that would take it (`id` null for the top level), or none, and its colour. */
+  over: { id: string | null; name: string; tint?: number | null } | null
   /** Where the pointer was when the drag began, so the card is drawn there first. */
   at: { x: number; y: number }
 }
@@ -32,7 +34,7 @@ export type DragKit = {
   /** Whether what is held may land in this folder (`null`: the top level). */
   takes: (target: string | null) => boolean
   /** The pointer came onto a target, or left them all. */
-  hover: (target: { id: string | null; name: string } | null) => void
+  hover: (target: { id: string | null; name: string; tint?: number | null } | null) => void
   /** Let go over a target: a row moved, or files uploaded into it. */
   drop: (target: string | null, files: FileList | null) => void
 }
@@ -66,7 +68,7 @@ export const carries = (e: React.DragEvent) => e.dataTransfer.types.includes(DRA
  * take is held, filled while the pointer is on it. Nothing is drawn, and
  * nothing is taken, where the kit says no.
  */
-export function dropTarget(kit: DragKit | undefined, id: string | null, name: string) {
+export function dropTarget(kit: DragKit | undefined, id: string | null, name: string, tint: number | null = null) {
   const may = Boolean(kit?.held && kit.takes(id))
   const over = may && kit?.held?.over?.id === id && kit.held.over !== null
   return {
@@ -75,7 +77,7 @@ export function dropTarget(kit: DragKit | undefined, id: string | null, name: st
       if (!kit || !carries(e) || !(kit.held ? kit.takes(id) : true)) return
       e.preventDefault()
       e.dataTransfer.dropEffect = e.dataTransfer.types.includes('Files') ? 'copy' : 'move'
-      if (kit.held?.over?.id !== id || kit.held.over === null) kit.hover({ id, name })
+      if (kit.held?.over?.id !== id || kit.held.over === null) kit.hover({ id, name, tint })
     },
     onDragLeave: (e: React.DragEvent) => {
       if (e.currentTarget.contains(e.relatedTarget as Node | null)) return
@@ -165,10 +167,22 @@ export function DragCard({ held }: { held: Dragging }) {
         className="drag-card flex h-10 max-w-[288px] items-center gap-2 px-3 text-base text-ink"
         style={{ background: 'var(--panel)', borderRadius: 12, boxShadow: 'var(--float-shadow)' }}
       >
+        {/* Over a folder, its glyph in the folder's colour — the accent for
+            one nobody coloured, and for Files itself; a folder in the hand
+            in its own. */}
         <Icon
           name={held.over ? 'folder' : (held.row?.icon ?? 'upload')}
           size={16}
-          style={{ color: held.over ? 'var(--accent)' : 'var(--ink-2)' }}
+          style={{
+            color:
+              held.over && held.over.tint != null
+                ? folderColor(held.over.tint)
+                : held.over
+                  ? 'var(--accent)'
+                  : held.row?.kind === 'folder'
+                    ? folderColor(held.row.tint)
+                    : 'var(--ink-2)',
+          }}
         />
         <span data-drag-said className="truncate">
           {said}

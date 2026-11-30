@@ -212,21 +212,24 @@ files.get('/projects/:projectId/files', async (c) => {
       number: number
       name: string
       folder_id: string | null
-      path: { id: string; number: number; name: string }[]
+      mark_tint: number | null
+      path: { id: string; number: number; name: string; mark_tint: number | null }[]
     } | null = null
     if (folder && folder !== 'top') {
-      const up = await tx<{ id: string; number: number; name: string; folder_id: string | null }[]>`
-        with recursive up(id, number, name, folder_id, n) as (
-          select f.id, f.number, f.name, f.folder_id, 0 from file f
+      /* And each one's colour, so the path is drawn in it from the first
+         frame. */
+      const up = await tx<{ id: string; number: number; name: string; folder_id: string | null; mark_tint: number | null }[]>`
+        with recursive up(id, number, name, folder_id, mark_tint, n) as (
+          select f.id, f.number, f.name, f.folder_id, f.mark_tint, 0 from file f
           where f.id = ${folder} and f.project_id = ${projectId} and f.deleted_at is null and ${dirOf(tx)}
           union all
-          select f.id, f.number, f.name, f.folder_id, up.n + 1 from file f join up on f.id = up.folder_id
+          select f.id, f.number, f.name, f.folder_id, f.mark_tint, up.n + 1 from file f join up on f.id = up.folder_id
           where up.n < 8
         )
-        select id, number, name, folder_id from up order by n desc`
+        select id, number, name, folder_id, mark_tint from up order by n desc`
       const here = up[up.length - 1]
       if (!here) return null
-      place = { ...here, path: up.slice(0, -1).map(({ id, number, name }) => ({ id, number, name })) }
+      place = { ...here, path: up.slice(0, -1).map(({ id, number, name, mark_tint }) => ({ id, number, name, mark_tint })) }
     }
     /* The rows this page is, in the list's order and nothing joined but
        what narrows them: read from the head of `file_listed` and stopped
@@ -899,8 +902,10 @@ files.patch('/files/:id', async (c) => {
     const moved = to !== undefined && to !== row.folder_id
     if (onlyMove) await tx`select set_config('tracker.keep_clock', 'on', true)`
     /* Only a written document wears a mark: an upload has its picture or
-       its type, a link its place's own icon. */
-    if ((setsIcon || setsTint) && (row.body === null || row.url !== null)) return 'not_document' as const
+       its type, a link its place's own icon. A folder takes a colour and
+       keeps its glyph, which is what says it is a folder. */
+    if (dir && setsIcon) return 'folder_icon' as const
+    if (!dir && (setsIcon || setsTint) && (row.body === null || row.url !== null)) return 'not_document' as const
     /* A link's address is changed, and only a link's: an address given to
        a document or an upload would make it a link — `docs/specs/docs.md`,
        "A link's address". */
@@ -1003,6 +1008,7 @@ files.patch('/files/:id', async (c) => {
   if (result === 'not_link') return c.json({ error: { code: 'invalid', message: 'Only a link has an address to change.' } }, 400)
   if (result === 'not_document')
     return c.json({ error: { code: 'not_document', message: 'Only a written document has a colour and an icon.' } }, 409)
+  if (result === 'folder_icon') return c.json({ error: { code: 'not_document', message: 'A folder takes a colour, not an icon.' } }, 409)
   return c.json({ ok: true, ...result })
 })
 

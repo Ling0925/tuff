@@ -2919,18 +2919,22 @@ public enum API {
     public struct FolderPlace: Codable, Sendable {
         public let folderID: String?
         public let id: String
+        public let markTint: Int?
         public let name: String
         public let number: Int?
         public let path: [FolderStep]
 
         public enum CodingKeys: String, CodingKey {
             case folderID = "folder_id"
-            case id, name, number, path
+            case id
+            case markTint = "mark_tint"
+            case name, number, path
         }
 
-        public init(folderID: String?, id: String, name: String, number: Int?, path: [FolderStep]) {
+        public init(folderID: String?, id: String, markTint: Int?, name: String, number: Int?, path: [FolderStep]) {
             self.folderID = folderID
             self.id = id
+            self.markTint = markTint
             self.name = name
             self.number = number
             self.path = path
@@ -2940,11 +2944,19 @@ public enum API {
     // MARK: - FolderStep
     public struct FolderStep: Codable, Sendable {
         public let id: String
+        public let markTint: Int?
         public let name: String
         public let number: Int?
 
-        public init(id: String, name: String, number: Int?) {
+        public enum CodingKeys: String, CodingKey {
+            case id
+            case markTint = "mark_tint"
+            case name, number
+        }
+
+        public init(id: String, markTint: Int?, name: String, number: Int?) {
             self.id = id
+            self.markTint = markTint
             self.name = name
             self.number = number
         }
@@ -6354,6 +6366,7 @@ public enum API {
         public let conversationID: String?
         public let createdAt: String?
         public let id: String
+        public let isFolder: Bool?
         public let markIcon: String?
         public let markTint, number: Int?
         public let parentID, projectID: String?
@@ -6365,6 +6378,7 @@ public enum API {
             case conversationID = "conversation_id"
             case createdAt = "created_at"
             case id
+            case isFolder = "is_folder"
             case markIcon = "mark_icon"
             case markTint = "mark_tint"
             case number
@@ -6373,11 +6387,12 @@ public enum API {
             case snippet, title, type
         }
 
-        public init(authorName: String?, conversationID: String?, createdAt: String?, id: String, markIcon: String?, markTint: Int?, number: Int?, parentID: String?, projectID: String?, snippet: String?, title: String?, type: String) {
+        public init(authorName: String?, conversationID: String?, createdAt: String?, id: String, isFolder: Bool?, markIcon: String?, markTint: Int?, number: Int?, parentID: String?, projectID: String?, snippet: String?, title: String?, type: String) {
             self.authorName = authorName
             self.conversationID = conversationID
             self.createdAt = createdAt
             self.id = id
+            self.isFolder = isFolder
             self.markIcon = markIcon
             self.markTint = markTint
             self.number = number

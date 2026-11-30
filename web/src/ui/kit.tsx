@@ -29,7 +29,10 @@ export {
   Dot,
   AgentFaceMark,
   MarkRails,
+  TintRail,
   DocMark,
+  FOLDER_TINT,
+  folderColor,
 } from './kit/marks.jsx'
 export { Avatar, agentLabel, NotTold } from './kit/avatar.jsx'
 export { AgentDoing, AgentDoingOf, doingSaid, howLong } from './kit/doing.jsx'

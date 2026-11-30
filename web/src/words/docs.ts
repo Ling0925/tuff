@@ -131,6 +131,11 @@ export const DOCS = say({
     (n: number) => (n === 1 ? 'L’élément qu’il contient sera aussi supprimé.' : `Les ${n} éléments qu’il contient seront aussi supprimés.`),
   ],
   couldNotMove: ['Couldn’t move it there.', 'Impossible de le déplacer à cet endroit.'],
+  /* A folder's colour and its pin. Drive's words. */
+  colour: ['Colour', 'Couleur'],
+  folderColour: ['Folder colour', 'Couleur du dossier'],
+  colourFor: [(name: string) => `Colour of ${name}`, (name: string) => `Couleur de ${name}`],
+  defaultColour: ['Default', 'Par défaut'],
 
   /* A file on its way up. */
   tryAgain: ['Try again', 'Réessayer'],

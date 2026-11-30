@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Icon, type IconName } from './glyphs.jsx'
 import { type Brand, BrandIcon } from './brandIcons.jsx'
-import { DocMark, Dialog, Hairline, Panel, Popover, notALogin, linkField, usePhone } from './kit.jsx'
+import { DocMark, Dialog, FOLDER_TINT, Hairline, Panel, Popover, notALogin, linkField, usePhone } from './kit.jsx'
 import { ago } from './chat/messageRow.jsx'
 import { Edge, Lightbox } from './Doc.jsx'
 import { fileLinks } from '../data/files.js'
@@ -564,7 +564,7 @@ export function linkInfo(raw: string): Where {
 export const KIND_TINT: Record<string, string> = {
   document: 'var(--accent)',
   upload: 'var(--n-6)',
-  folder: '#ff9f0a',
+  folder: FOLDER_TINT,
 }
 export const KIND_ICON: Record<string, IconName> = { document: 'doc', upload: 'clip', folder: 'folder' }
 
@@ -609,11 +609,14 @@ export function DocsRows({
   mayMove,
   folderName,
   folderRows = [],
+  folders = [],
   drag,
 }: {
   rows: DocRow[]
   /** The place's folders, drawn as the list's first rows. */
   folderRows?: React.ReactNode[]
+  /** The folders those rows draw, in their order: a pin on one moves it, as a file's does. */
+  folders?: DocRow[]
   /** Picking a row up, for whoever may move it. */
   drag?:
     | {
@@ -956,17 +959,13 @@ export function DocsRows({
   )
 
   const moving = useRef<HTMLDivElement>(null)
-  /* When a pin was last pressed here: only a change of pins that follows
-     a press moves anything. A kept copy that was a pin behind the
-     server's answer redrew the head with a slide on opening the screen. */
-  const pressed = useRef(Number.NEGATIVE_INFINITY)
   const onPin = pinIt
     ? (id: string, to: boolean) => {
-        pressed.current = performance.now()
+        pinPressed()
         pinIt(id, to)
       }
     : undefined
-  usePinMotion(moving, rows, pressed)
+  usePinMotion(moving, rows, folders)
 
   return (
     <div ref={moving} className="contents">
@@ -1116,15 +1115,28 @@ function PictureGrid({
  * change: switching a kind or a choice of whose is a press that redraws,
  * and nothing a press like that does is animated.
  */
-function usePinMotion(box: React.RefObject<HTMLDivElement | null>, rows: DocRow[], pressed: React.RefObject<number>) {
+/* When a pin was last pressed: only a change of pins that follows a press
+   moves anything. A kept copy that was a pin behind the server's answer
+   redrew the head with a slide on opening the screen. One clock for the
+   screen, so a folder's pin, pressed on a row drawn outside the list's
+   rows, is a press too. */
+const pinPress = { at: Number.NEGATIVE_INFINITY }
+export const pinPressed = () => {
+  pinPress.at = performance.now()
+}
+
+function usePinMotion(box: React.RefObject<HTMLDivElement | null>, rows: DocRow[], folders: DocRow[]) {
   const last = useRef<Map<string, { x: number; y: number }>>(new Map())
   const lastPins = useRef<string | null>(null)
   const lastIds = useRef<string>('')
-  const pins = rows
+  /* A folder's pin moves it among the folders as a file's moves it among
+     the files. */
+  const all = [...folders, ...rows]
+  const pins = all
     .filter((f) => f.pinned_at)
     .map((f) => f.id)
     .join(',')
-  const ids = rows
+  const ids = all
     .map((f) => f.id)
     .sort()
     .join(',')
@@ -1134,9 +1146,9 @@ function usePinMotion(box: React.RefObject<HTMLDivElement | null>, rows: DocRow[
     if (!root || !box.current) return
     const origin = root.getBoundingClientRect()
     const now = new Map<string, { el: HTMLElement; x: number; y: number }>()
-    for (const el of box.current.querySelectorAll<HTMLElement>('[data-file-id]')) {
+    for (const el of box.current.querySelectorAll<HTMLElement>('[data-file-id], [data-folder][data-folder-id]')) {
       const r = el.getBoundingClientRect()
-      now.set(`${el.dataset.fileId}:${el.hasAttribute('data-pinned-card') ? 'page' : 'row'}`, {
+      now.set(`${el.dataset.fileId ?? el.dataset.folderId}:${el.hasAttribute('data-pinned-card') ? 'page' : 'row'}`, {
         el,
         x: r.left - origin.left,
         y: r.top - origin.top,
@@ -1144,7 +1156,7 @@ function usePinMotion(box: React.RefObject<HTMLDivElement | null>, rows: DocRow[
     }
     /* Pins changed over the same rows: the press on a pin, or its answer. */
     const moved =
-      lastPins.current !== null && lastPins.current !== pins && lastIds.current === ids && performance.now() - pressed.current < 1000
+      lastPins.current !== null && lastPins.current !== pins && lastIds.current === ids && performance.now() - pinPress.at < 1000
     const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
     if (moved && !still) {
       const going: Animation[] = []

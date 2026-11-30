@@ -2195,6 +2195,10 @@ data class FolderPlace (
     val folderID: String? = null,
 
     val id: String,
+
+    @SerialName("mark_tint")
+    val markTint: Long? = null,
+
     val name: String,
     val number: Long? = null,
     val path: List<FolderStep>
@@ -2203,6 +2207,10 @@ data class FolderPlace (
 @Serializable
 data class FolderStep (
     val id: String,
+
+    @SerialName("mark_tint")
+    val markTint: Long? = null,
+
     val name: String,
     val number: Long? = null
 )
@@ -4551,6 +4559,9 @@ data class SearchResult (
     val createdAt: String? = null,
 
     val id: String,
+
+    @SerialName("is_folder")
+    val isFolder: Boolean? = null,
 
     @SerialName("mark_icon")
     val markIcon: String? = null,

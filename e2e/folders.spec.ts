@@ -190,3 +190,160 @@ test('a row dragged onto a folder is moved there, said in a toast, and Undo puts
   await page.getByTestId('delete-folder').click()
   await expect(target).toHaveCount(0)
 })
+
+/** A folder made from the plus, at the top level; its row. */
+async function newFolder(page: Page, name: string) {
+  await page.getByTestId('docs-add').click()
+  await page.getByTestId('create-new-folder').click()
+  await page.getByTestId('folder-name-field').fill(name)
+  const made = page.waitForResponse((r) => /\/api\/projects\/[^/]+\/files$/.test(r.url()) && r.request().method() === 'POST')
+  await page.getByTestId('folder-name-done').click()
+  expect((await made).status()).toBe(201)
+  const row = page.locator('[data-folder]').filter({ hasText: name })
+  await expect(row).toBeVisible()
+  /* Under its real id, so its menu and its pin are there. */
+  await expect(row).not.toHaveAttribute('data-folder-id', /^pending:/, { timeout: 15_000 })
+  return row
+}
+
+/** What a colour token computes to in this theme. */
+const computed = (page: Page, token: string) =>
+  page.evaluate((t) => {
+    const probe = document.createElement('span')
+    probe.style.color = `var(${t})`
+    document.body.appendChild(probe)
+    const c = getComputedStyle(probe).color
+    probe.remove()
+    return c
+  }, token)
+
+test('a folder takes a colour from its menu, on its row and its path, and keeps it over a reload', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await openFiles(page)
+  const folder = `Contracts ${Date.now()}`
+  const row = await newFolder(page, folder)
+  await expect(row.locator('[data-folder-tint]')).toHaveAttribute('data-folder-tint', 'own')
+
+  /* Colour, from the row's menu: the swatches open whole, Default first. */
+  await row.hover()
+  await row.getByTestId('folder-menu').click()
+  const opening = await drawnWhole(page, '[data-testid="folder-colours"]', () => page.getByTestId('colour-folder').click())
+  expect(opening).toHaveLength(1)
+  const swatches = page.getByTestId('folder-colours')
+  await expect(swatches.locator('[data-tint-pick]')).toHaveCount(11)
+  await expect(swatches.locator('[data-tint-pick]').first()).toHaveAttribute('data-tint-pick', 'hashed')
+  await expect(swatches.locator('[data-tint-pick="hashed"]')).toHaveAttribute('aria-checked', 'true')
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/colour-picker.png` })
+
+  /* A press is the change: on the row at once, the panel shut. */
+  const saved = page.waitForResponse((r) => /\/api\/files\/[^/]+$/.test(r.url()) && r.request().method() === 'PATCH')
+  await swatches.locator('[data-tint-pick="5"]').click()
+  await expect(row.locator('[data-folder-tint]')).toHaveAttribute('data-folder-tint', '5')
+  await expect(swatches).toHaveCount(0)
+  const answer = await saved
+  expect(answer.status()).toBe(200)
+  expect(answer.request().postDataJSON()).toEqual({ mark_tint: 5 })
+  /* Drawn in the theme's blue, not the folder's own orange. */
+  expect(await row.locator('[data-folder-tint] svg').evaluate((el) => getComputedStyle(el).color)).toBe(await computed(page, '--tint-5'))
+
+  /* After a reload, on the row and on the path inside it. */
+  await page.reload()
+  const again = page.locator('[data-folder]').filter({ hasText: folder })
+  await expect(again.locator('[data-folder-tint]')).toHaveAttribute('data-folder-tint', '5', { timeout: 15_000 })
+  await again.locator('[data-open-folder]').click()
+  await expect(page).toHaveURL(/\/files\/folder\/\d+$/)
+  const here = page.getByTestId('folder-path').locator('[data-crumb-here]')
+  await expect(here).toHaveText(folder)
+  await expect(here).toHaveAttribute('data-folder-tint', '5')
+  await page.reload()
+  await expect(page.getByTestId('folder-path').locator('[data-crumb-here]')).toHaveAttribute('data-folder-tint', '5', {
+    timeout: 15_000,
+  })
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/inside-coloured-folder.png` })
+
+  /* Default gives it its own back; then gone, for the next run. */
+  await page.getByTestId('folder-path').locator('[data-crumb="top"]').click()
+  const back = page.locator('[data-folder]').filter({ hasText: folder })
+  await back.hover()
+  await back.getByTestId('folder-menu').click()
+  await page.getByTestId('colour-folder').click()
+  const reset = page.waitForResponse((r) => /\/api\/files\/[^/]+$/.test(r.url()) && r.request().method() === 'PATCH')
+  await page.getByTestId('folder-colours').locator('[data-tint-pick="hashed"]').click()
+  expect((await reset).request().postDataJSON()).toEqual({ mark_tint: null })
+  await expect(back.locator('[data-folder-tint]')).toHaveAttribute('data-folder-tint', 'own')
+  await back.hover()
+  await back.getByTestId('folder-menu').click()
+  await page.getByTestId('delete-folder').click()
+  await expect(back).toHaveCount(0)
+})
+
+test('a folder pinned moves to the head of the folders, and its pin stays drawn', async ({ page }) => {
+  /* Pinned first, then by name;
+     the row slides there on a transform. */
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await openFiles(page)
+  const stamp = Date.now()
+  const first = await newFolder(page, `Aardvark ${stamp}`)
+  const last = await newFolder(page, `Zebra ${stamp}`)
+  expect((await first.boundingBox())!.y).toBeLessThan((await last.boundingBox())!.y)
+
+  /* The pin is under the pointer on a computer, and not otherwise. */
+  const pin = last.getByTestId('folder-pin')
+  await page.mouse.move(0, 0)
+  await expect(pin).toHaveCSS('opacity', '0')
+  await last.hover()
+  const pinned = page.waitForResponse((r) => /\/api\/files\/[^/]+\/pin$/.test(r.url()) && r.request().method() === 'PUT')
+  await pin.click()
+  /* Moving the moment it is pressed: an animation on transform alone. */
+  const moving = await last.evaluate((el) =>
+    el
+      .getAnimations()
+      .filter((a) => !(a instanceof CSSTransition))
+      .map((a) => {
+        const k = (a.effect as KeyframeEffect).getKeyframes()[0] ?? {}
+        return Object.keys(k).filter((p) => !['offset', 'easing', 'composite', 'computedOffset'].includes(p))
+      }),
+  )
+  expect(moving.length).toBeGreaterThan(0)
+  expect(moving.flat().every((p) => p === 'transform' || p === 'opacity')).toBe(true)
+  const answer = await pinned
+  expect(answer.status()).toBe(200)
+  expect(answer.request().postDataJSON()).toEqual({ pinned: true })
+  /* At the head of the folders, above the one before it by name. */
+  await expect.poll(async () => (await last.boundingBox())!.y < (await first.boundingBox())!.y).toBe(true)
+  await expect(page.locator('[data-folder]').first()).toContainText(`Zebra ${stamp}`)
+  /* Pinned, its pin stands without the pointer, in the accent. */
+  await page.mouse.move(0, 0)
+  await expect(pin).toHaveAttribute('aria-pressed', 'true')
+  await expect(pin).toHaveCSS('opacity', '1')
+  expect(await pin.evaluate((el) => getComputedStyle(el).color)).toBe(await computed(page, '--accent'))
+  if (SHOTS) {
+    await first.hover()
+    await first.getByTestId('folder-menu').click()
+    await page.getByTestId('colour-folder').click()
+    await page.getByTestId('folder-colours').locator('[data-tint-pick="3"]').click()
+    await page.mouse.move(0, 0)
+    await page.waitForTimeout(400)
+    const theme = await page.evaluate(() => (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'))
+    await page.screenshot({ path: `${SHOTS}/coloured-and-pinned-${theme}.png` })
+  }
+
+  /* After a reload, still first, and drawn still. */
+  await page.reload()
+  const head = page.locator('[data-folder]').first()
+  await expect(head).toContainText(`Zebra ${stamp}`, { timeout: 15_000 })
+  expect(await head.evaluate((el) => el.getAnimations().filter((a) => !(a instanceof CSSTransition)).length)).toBe(0)
+
+  /* Let go, and gone, for the next run. */
+  const zebra = page.locator('[data-folder]').filter({ hasText: `Zebra ${stamp}` })
+  const unpinned = page.waitForResponse((r) => /\/api\/files\/[^/]+\/pin$/.test(r.url()) && r.request().method() === 'PUT')
+  await zebra.getByTestId('folder-pin').click()
+  expect((await unpinned).request().postDataJSON()).toEqual({ pinned: false })
+  for (const name of [`Zebra ${stamp}`, `Aardvark ${stamp}`]) {
+    const row = page.locator('[data-folder]').filter({ hasText: name })
+    await row.hover()
+    await row.getByTestId('folder-menu').click()
+    await page.getByTestId('delete-folder').click()
+    await expect(row).toHaveCount(0)
+  }
+})

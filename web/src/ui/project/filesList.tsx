@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react'
 import { MAKE, SAYS } from '../../data/words.js'
 import { PROJECT_SAID as W } from '../../words/project.js'
 import { api } from '../../data/api.js'
-import { LinkDialog, GoingRows, FilesFilters, byRecent, fits, says, whoseFits, DocsRows, isImage } from '../Docs.jsx'
+import { LinkDialog, GoingRows, FilesFilters, byRecent, fits, says, whoseFits, DocsRows, isImage, pinPressed } from '../Docs.jsx'
 import { Toolbar, PageTitle, Popover, Find, EmptyState } from '../kit.jsx'
 import { Icon, type IconName } from '../glyphs.jsx'
 import { LABEL } from '../../data/tools.js'
@@ -11,7 +11,7 @@ import { type ProjectFrame } from './useProjectFrame.js'
 import { type ProjectContent } from './useProjectContent.js'
 import { TemplateRows } from './templateRows.jsx'
 import { RecentlyDeleted, readBin } from './recentlyDeleted.jsx'
-import { DEEPEST_FOLDER, FolderNameDialog, FolderPath, FolderRow, MoveDialog, byName, levelsIn, pathTo, within } from './folders.jsx'
+import { DEEPEST_FOLDER, FolderNameDialog, FolderPath, FolderRow, MoveDialog, byPinThenName, levelsIn, pathTo, within } from './folders.jsx'
 import { DOCS } from '../../words/docs.js'
 import { type DocRow } from '../Docs.jsx'
 import { type DragKit, DragCard, pickUp } from '../filesDrag.jsx'
@@ -74,6 +74,8 @@ export function filesList({
   folderGone,
   newFolder,
   renameFolder,
+  pinFolder,
+  tintFolder,
   moveWithUndo,
   dropFolder,
   nearFolder,
@@ -135,6 +137,8 @@ export function filesList({
     | 'folderGone'
     | 'newFolder'
     | 'renameFolder'
+    | 'pinFolder'
+    | 'tintFolder'
     | 'moveWithUndo'
     | 'dropFolder'
     | 'nearFolder'
@@ -161,8 +165,9 @@ export function filesList({
   const ofType = docsType ? inPlace.filter((f) => fits(f, docsType)) : inPlace
   const theirs = ofType.filter((f) => whoseFits(f, docsWhose, meId))
   const live = theirs.filter((f) => says(f, docsWords)).sort(byRecent)
-  /* The project's folders: the ones here as the list's first rows, by name
-     — a type set hides them; words at the top find them at any depth. */
+  /* The project's folders: the ones here as the list's first rows, pinned
+     first and then by name — a type set hides them; words at the top find
+     them at any depth. */
   const allFolders = folders ?? []
   const byId = new Map(allFolders.map((f) => [f.id, f]))
   const liveFolders = docsType
@@ -173,7 +178,7 @@ export function filesList({
             (flat ? true : (f.folder_id ?? null) === (inFolder ? folderId : null)) &&
             (!wordsLow || f.name.toLowerCase().includes(wordsLow)),
         )
-        .sort(byName)
+        .sort(byPinThenName)
   /* Nothing moves under the hand: while a row is held, the list is the one
      it was when the drag began. */
   if (dragging?.row) dragFrozen.current ??= { rows: live, folders: liveFolders }
@@ -224,7 +229,7 @@ export function filesList({
         begin: (f: DocRow, e: React.DragEvent) => {
           pickUp(e, f.id)
           const at = { x: e.clientX, y: e.clientY }
-          const row = { id: f.id, name: f.name, kind: f.kind, folder_id: f.folder_id ?? null, icon: iconOf(f) }
+          const row = { id: f.id, name: f.name, kind: f.kind, folder_id: f.folder_id ?? null, icon: iconOf(f), tint: f.mark_tint ?? null }
           /* A frame later: a page changed under the row in the same task
              as its dragstart is a drag Chrome gives up on. */
           requestAnimationFrame(() => setDragging({ row, over: null, at }))
@@ -268,6 +273,17 @@ export function filesList({
       mayDelete={(x) => mayDelete(x.author_id)}
       onNear={nearFolder}
       drag={drag}
+      /* Pinned by anybody who may add to the project, as a file is;
+         coloured by whoever may rename it. */
+      onPin={
+        canWrite
+          ? (x, pinned) => {
+              pinPressed()
+              void pinFolder(x, pinned)
+            }
+          : undefined
+      }
+      onTint={(x, tint) => void tintFolder(x, tint)}
     />
   ))
   return (
@@ -447,6 +463,7 @@ export function filesList({
       <DocsRows
         rows={inBin || folderGone ? [] : rows}
         folderRows={inBin || folderGone ? [] : folderRows}
+        folders={inBin || folderGone ? [] : folderList}
         grid={docsType === 'images'}
         thumbs={thumbs}
         drag={drag}

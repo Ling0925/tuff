@@ -1419,9 +1419,11 @@ export const SearchResult = z.object({
   conversation_id: Uuid.optional(),
   parent_id: Uuid.nullable().optional(),
   author_name: z.string().nullable().optional(),
-  /** A document's mark, as its row carries it — `docs/specs/docs.md`, "A document's mark". */
+  /** A document's mark, as its row carries it — `docs/specs/docs.md`, "A document's mark". A folder's colour is `mark_tint` too. */
   mark_icon: z.string().nullable().optional(),
   mark_tint: z.number().int().nullable().optional(),
+  /** True for a found file that is a folder, drawn with the folder's glyph in its colour; absent otherwise. */
+  is_folder: z.boolean().optional(),
 })
 export const SearchResults = z.object({ results: z.array(SearchResult) })
 
@@ -1532,7 +1534,7 @@ export const FileInList = z.object({
   audience: z.string().optional(),
   /** Whether it is the project's instructions for agents. Absent from a server before it. */
   for_agents: z.boolean().optional(),
-  /** What a written document wears, or null for its own look: one of `MarkIcon`, and an index into the ten tints — `docs/specs/docs.md`, "A document's mark" (migration 276). */
+  /** What a written document wears, or null for its own look: one of `MarkIcon`, and an index into the ten tints — `docs/specs/docs.md`, "A document's mark" (migration 276). A folder wears a tint only. */
   mark_icon: z.string().nullable().optional(),
   mark_tint: z.number().int().nullable().optional(),
   /** A pinned written document's first lines and first picture, for the page its card draws — at most six lines and 600 characters; absent on any other row. `docs/specs/docs.md`, "A pinned document is a page". */
@@ -1552,6 +1554,8 @@ export const FolderStep = z.object({
   id: Uuid,
   number: z.number().int().nullable().optional(),
   name: z.string(),
+  /** Its colour, an index into the ten tints, or null for a folder's own. Absent from a server before it. */
+  mark_tint: z.number().int().nullable().optional(),
 })
 /**
  * The folder a page of `GET /api/projects/:id/files?folder=<id>` is of: its
@@ -1732,7 +1736,7 @@ export const FileInDetail = z.object({
   may_for_agents: z.boolean().optional(),
   /** How many pictures and files its body shows that it does not hold — put in before it was private, they stay the project's. A written document only. */
   loose_files: z.number().int().nullable().optional(),
-  /** What a written document wears, or null for its own look: one of `MarkIcon`, and an index into the ten tints — `docs/specs/docs.md`, "A document's mark" (migration 276). */
+  /** What a written document wears, or null for its own look: one of `MarkIcon`, and an index into the ten tints — `docs/specs/docs.md`, "A document's mark" (migration 276). A folder wears a tint only. */
   mark_icon: z.string().nullable().optional(),
   mark_tint: z.number().int().nullable().optional(),
   /** Seen by, for a project's written document once published, or null. */

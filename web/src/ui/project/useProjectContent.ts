@@ -39,7 +39,9 @@ export type FolderPlace = {
   number: number
   name: string
   folder_id: string | null
-  path: { id: string; number: number; name: string }[]
+  /** Its colour, and each folder's above it. */
+  mark_tint?: number | null
+  path: { id: string; number: number; name: string; mark_tint?: number | null }[]
 }
 /** A page of a project's Files. */
 type FilesPage = { files: FileRow[]; next_cursor?: string | null; kinds?: string[]; folder?: FolderPlace }
@@ -791,6 +793,24 @@ export function useProjectContent({
     await api(`/files/${f.id}`, { method: 'PATCH', body: JSON.stringify({ name }) }).catch(() => null)
     void load()
   }
+  /*
+   * A folder pinned at the head of the folders, or let go, and a folder
+   * given a colour. On the screen at once; the
+   * folders are read again after, which puts back whatever the server
+   * refused.
+   */
+  async function pinFolder(f: FileRow, pinned: boolean) {
+    if (Boolean(f.pinned_at) === pinned) return
+    setFolders((had) => had && had.map((x) => (x.id === f.id ? { ...x, pinned_at: pinned ? new Date().toISOString() : null } : x)))
+    await api(`/files/${f.id}/pin`, { method: 'PUT', body: JSON.stringify({ pinned }) }).catch(() => null)
+    void load()
+  }
+  async function tintFolder(f: FileRow, tint: number | null) {
+    if ((f.mark_tint ?? null) === tint) return
+    setFolders((had) => had && had.map((x) => (x.id === f.id ? { ...x, mark_tint: tint } : x)))
+    await api(`/files/${f.id}`, { method: 'PATCH', body: JSON.stringify({ mark_tint: tint }) }).catch(() => null)
+    void load()
+  }
   async function moveTo(f: DocRow, to: string | null): Promise<boolean> {
     if ((f.folder_id ?? null) === to) return false
     if (f.kind === 'folder') setFolders((had) => had && had.map((x) => (x.id === f.id ? { ...x, folder_id: to } : x)))
@@ -859,6 +879,8 @@ export function useProjectContent({
     folderGone: Boolean(view?.gone),
     newFolder,
     renameFolder,
+    pinFolder,
+    tintFolder,
     moveTo,
     dropFolder,
     nearFolder,

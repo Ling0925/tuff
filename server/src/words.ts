@@ -435,6 +435,7 @@ export const ERRORS_FR: Record<string, string> = {
     'Publiez d’abord ce document pour toutes les personnes du projet. Les agents ne lisent que ce que tout le projet peut lire.',
   'Not yours to say what agents read here.': 'Ce n’est pas à vous de choisir ce que les agents lisent ici.',
   'Only a written document has a colour and an icon.': 'Seul un document rédigé a une couleur et une icône.',
+  'A folder takes a colour, not an icon.': 'Un dossier prend une couleur, pas une icône.',
   'Say which file is to go for good.': 'Indiquez quel fichier supprimer définitivement.',
   'No such template.': 'Ce modèle n’existe pas.',
   'This document isn’t shared.': 'Ce document n’est pas partagé.',

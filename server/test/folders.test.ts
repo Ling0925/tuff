@@ -382,4 +382,136 @@ test('an agent makes a folder, lists it and moves a file, through the same endpo
   /* A loop is refused, as for anybody. */
   const loop = await tool('move_file', { file_id: f.id, folder_id: f.id })
   assert.equal(loop.isError, true)
+
+  /* And pins a folder, through the same pin. */
+  const pinned = await tool('pin_doc', { doc_id: f.id, pinned: true })
+  assert.notEqual(pinned.isError, true, text(pinned))
+  assert.ok((await call(`/api/files/${f.id}`, as.writer)).body.file.pinned_at)
+})
+
+/* A folder's colour and its pin
+   and "Pinned folders". */
+test('a folder takes a colour from whoever may rename it, and no glyph', async () => {
+  const { p, as, folder, inside } = await world()
+  const design = await folder('writer', 'Design')
+  const logos = await folder('writer', 'Logos', design)
+
+  /* Set, and read back from the folder itself, the lists and its page. */
+  assert.equal((await call(`/api/files/${design}`, as.writer, 'PATCH', { mark_tint: 3 })).status, 200)
+  assert.equal((await call(`/api/files/${design}`, as.writer)).body.file.mark_tint, 3)
+  const top = (await inside('writer', 'top')).body.files as { id: string; mark_tint: number | null }[]
+  assert.equal(top.find((f) => f.id === design)!.mark_tint, 3)
+  const all = (await call(`/api/projects/${p}/files?kind=folders&limit=100`, as.writer)).body.files as {
+    id: string
+    mark_tint: number | null
+  }[]
+  assert.equal(all.find((f) => f.id === design)!.mark_tint, 3)
+  /* The path at the head of a folder's page carries each step's colour. */
+  assert.equal((await call(`/api/files/${logos}`, as.writer, 'PATCH', { mark_tint: 7 })).status, 200)
+  const page = (await inside('writer', logos)).body.folder as { mark_tint: number | null; path: { id: string; mark_tint: number | null }[] }
+  assert.equal(page.mark_tint, 7)
+  assert.equal(page.path.length, 1)
+  assert.equal(page.path[0]!.id, design)
+  assert.equal(page.path[0]!.mark_tint, 3)
+  /* Search says a found folder is one, with its colour. */
+  const found = (await call('/api/search?q=Design&type=file', as.writer)).body.results as {
+    id: string
+    is_folder?: boolean
+    mark_tint: number | null
+  }[]
+  const hit = found.find((r) => r.id === design)
+  assert.ok(hit, 'the folder is found')
+  assert.equal(hit.is_folder, true)
+  assert.equal(hit.mark_tint, 3)
+
+  /* Logged as a document's remark; the colour it already wears, nothing. */
+  const remarks = async () => {
+    const r = await call(`/api/activity?project=${p}&limit=100`, as.writer)
+    assert.equal(r.status, 200)
+    return ((r.body.events ?? r.body.activity ?? []) as { action: string; object_id: string; meta?: Record<string, unknown> }[]).filter(
+      (e) => e.action === 'file.update' && e.object_id === design && e.meta?.remarked,
+    ).length
+  }
+  assert.equal(await remarks(), 1)
+  assert.equal((await call(`/api/files/${design}`, as.writer, 'PATCH', { mark_tint: 3 })).status, 200)
+  assert.equal(await remarks(), 1, 'the colour it already wears writes no line')
+
+  /* Null gives it a folder's own back; past the ten is refused. */
+  assert.equal((await call(`/api/files/${design}`, as.writer, 'PATCH', { mark_tint: null })).status, 200)
+  assert.equal((await call(`/api/files/${design}`, as.writer)).body.file.mark_tint, null)
+  assert.equal((await call(`/api/files/${design}`, as.writer, 'PATCH', { mark_tint: 10 })).status, 400)
+
+  /* No glyph: the folder's own is what says it is a folder. */
+  const glyph = await call(`/api/files/${design}`, as.writer, 'PATCH', { mark_icon: 'star', mark_tint: 2 })
+  assert.equal(glyph.status, 409)
+  assert.equal(glyph.body.error.code, 'not_document')
+  assert.equal((await call(`/api/files/${design}`, as.writer, 'PATCH', { mark_icon: null })).status, 409)
+  assert.equal((await call(`/api/files/${design}`, as.writer)).body.file.mark_tint, null, 'nothing of a refused change was kept')
+
+  /* Who may rename it may colour it: with own only, somebody else's is not theirs. */
+  assert.equal((await call('/api/workspace', as.owner, 'PATCH', { edit_others_content: 'own_only' })).status, 200)
+  assert.equal((await call(`/api/files/${design}`, as.plain, 'PATCH', { name: 'Renamed' })).status, 403)
+  assert.equal((await call(`/api/files/${design}`, as.plain, 'PATCH', { mark_tint: 1 })).status, 403)
+  assert.equal((await call(`/api/files/${design}`, as.offProject, 'PATCH', { mark_tint: 1 })).status, 404)
+  assert.equal((await call(`/api/files/${design}`, as.stranger, 'PATCH', { mark_tint: 1 })).status, 404)
+  assert.equal((await call(`/api/files/${design}`, as.writer)).body.file.mark_tint, null)
+  const own = await folder('plain', 'Plain’s')
+  assert.equal((await call(`/api/files/${own}`, as.plain, 'PATCH', { mark_tint: 4 })).status, 200)
+})
+
+test('a folder is pinned and let go; pinned folders head the folders, the latest pin first, and paging holds', async () => {
+  const { p, as, make, folder, ids } = await world()
+  const box = await folder('writer', 'Box')
+  const subs: string[] = []
+  for (const n of [1, 2, 3, 4, 5]) subs.push(await folder('writer', `Sub ${n}`, box))
+  const docs: string[] = []
+  for (const n of [1, 2, 3]) docs.push(await make('writer', { name: `Doc ${n}`, body: doc(String(n)), folder_id: box }))
+  const pin = (who: 'writer' | 'plain' | 'offProject', id: string, pinned: boolean) =>
+    call(`/api/files/${id}/pin`, as[who], 'PUT', { pinned })
+
+  /* Pinned by anybody who may add to the project; the clock stays. */
+  const before = (await call(`/api/files/${subs[3]!}`, as.writer)).body.file.updated_at
+  assert.equal((await pin('plain', subs[3]!, true)).status, 200)
+  assert.equal((await pin('writer', subs[1]!, true)).status, 200)
+  assert.equal((await call(`/api/files/${subs[3]!}`, as.writer)).body.file.updated_at, before, 'a pin keeps the clock')
+  assert.equal((await pin('offProject', subs[0]!, true)).status, 404)
+
+  /* Paged two at a time: the latest pin first, then the older, then the
+     other folders, then the files — every row once. */
+  const seen: { id: string; kind: string; pinned_at: string | null }[] = []
+  let cursor: string | null = null
+  for (let i = 0; i < 20; i++) {
+    const page = await call(
+      `/api/projects/${p}/files?folder=${box}&limit=2${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`,
+      as.writer,
+    )
+    assert.equal(page.status, 200)
+    seen.push(...(page.body.files as { id: string; kind: string; pinned_at: string | null }[]))
+    cursor = page.body.next_cursor
+    if (!cursor) break
+  }
+  assert.equal(seen.length, 8)
+  assert.equal(new Set(seen.map((f) => f.id)).size, 8, 'nothing twice')
+  assert.deepEqual(
+    seen.slice(0, 2).map((f) => f.id),
+    [subs[1], subs[3]],
+  )
+  assert.ok(seen[0]!.pinned_at && seen[1]!.pinned_at)
+  assert.deepEqual(new Set(seen.slice(2, 5).map((f) => f.id)), new Set([subs[0], subs[2], subs[4]]))
+  assert.deepEqual(
+    seen.map((f) => f.kind),
+    ['folder', 'folder', 'folder', 'folder', 'folder', 'document', 'document', 'document'],
+  )
+  assert.deepEqual(new Set(seen.slice(5).map((f) => f.id)), new Set(docs))
+
+  /* The top level the same way. */
+  const other = await folder('writer', 'Another')
+  assert.equal((await pin('writer', other, true)).status, 200)
+  assert.equal((await ids('writer', 'top'))[0], other)
+
+  /* Let go: back among the others. */
+  assert.equal((await pin('writer', subs[1]!, false)).status, 200)
+  assert.equal((await call(`/api/files/${subs[1]!}`, as.writer)).body.file.pinned_at, null)
+  const now = (await call(`/api/projects/${p}/files?folder=${box}&limit=100`, as.writer)).body.files as { id: string }[]
+  assert.equal(now[0]!.id, subs[3])
 })

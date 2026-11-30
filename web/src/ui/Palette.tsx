@@ -10,7 +10,7 @@ import { api } from '../data/api.js'
 import { numbered } from '../data/route.js'
 import { isKey } from '../data/keys.js'
 import { recall, remember } from '../data/memory.js'
-import { Avatar, DocMark, Hairline, Kbd, Panel, Scrim, notALogin } from './kit.jsx'
+import { Avatar, DocMark, Hairline, Kbd, Panel, Scrim, folderColor, notALogin } from './kit.jsx'
 import { Icon, type IconName } from './glyphs.jsx'
 import { ProjectMark, markOf } from './icons.jsx'
 
@@ -42,6 +42,8 @@ type Hit =
       /** What a document wears — `docs/specs/docs.md`, "A document's mark". */
       mark_icon?: string | null
       mark_tint?: number | null
+      /** A folder, drawn as one in its colour. */
+      is_folder?: boolean
     }
   | {
       /** Said in chat: the room, the thread it
@@ -131,8 +133,9 @@ type Row = {
   mark?: Project
   /** A document's chosen mark — `docs/specs/docs.md`, "A document's mark". */
   doc?: { icon: string | null; tint: number | null }
-  /** Or a glyph. */
+  /** Or a glyph, and the colour it is drawn in when it has one — a folder's. */
   icon?: IconName
+  tint?: string
   /** What sort of thing it is, said where it is not obvious — recent rows. */
   badge?: string
   /** How many are waiting behind it — the notifications. */
@@ -176,7 +179,7 @@ function Lead({ row, size }: { row: Row; size: number }) {
   if (row.mark) return <ProjectMark {...markOf(row.mark)} size={size} />
   if (row.doc) return <DocMark icon={row.doc.icon} tint={row.doc.tint} size={size} />
   return (
-    <span className="flex shrink-0 items-center justify-center text-ink-3" style={{ width: size, height: size }}>
+    <span className="flex shrink-0 items-center justify-center text-ink-3" style={{ width: size, height: size, color: row.tint }}>
       <Icon name={row.icon ?? 'search'} size={16} />
     </span>
   )
@@ -578,10 +581,12 @@ export function Palette({
           label: h.title,
           hint: h.snippet ? `…${h.snippet.trim()}…` : (named.get(h.project_id) ?? h.type),
           group: 'Results',
-          icon: KIND_ICON[h.type] ?? 'doc',
-          ...(h.type === 'file' && (h.mark_icon != null || h.mark_tint != null)
-            ? { doc: { icon: h.mark_icon ?? null, tint: h.mark_tint ?? null } }
-            : {}),
+          icon: h.type === 'file' && h.is_folder ? 'folder' : (KIND_ICON[h.type] ?? 'doc'),
+          ...(h.type === 'file' && h.is_folder
+            ? { tint: folderColor(h.mark_tint) }
+            : h.type === 'file' && (h.mark_icon != null || h.mark_tint != null)
+              ? { doc: { icon: h.mark_icon ?? null, tint: h.mark_tint ?? null } }
+              : {}),
           ...(h.type === 'task' && key ? { code: `${key}-${h.number}` } : {}),
           go: { kind: 'object', projectId: h.project_id, type: h.type, id: h.id },
         }

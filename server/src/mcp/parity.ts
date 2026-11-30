@@ -308,7 +308,7 @@ export function parityTools(k: Kit): void {
 
   made.pin_doc = server.tool(
     'pin_doc',
-    "Pin a document, upload or link at the head of its project's Docs, or let it go with pinned: false.",
+    "Pin a document, upload, link or folder at the head of its list in its project's Files (a pinned folder leads the folders), or let it go with pinned: false.",
     { doc_id: z.uuid(), pinned: z.boolean().default(true) },
     async ({ doc_id, pinned }) => {
       await call(`/api/files/${doc_id}/pin`, { method: 'PUT', body: JSON.stringify({ pinned }) })

@@ -269,6 +269,9 @@ wears its place's icon and a picture is itself. A change is a
 `file.update` line with `meta.remarked`; putting back what was there
 writes nothing.
 
+A folder takes the colour and not the glyph
+— from the same rail (`TintRail`, the colour half of `MarkRails`).
+
 The mark is drawn by one component, `DocMark`, everywhere the document is:
 its row in Files, its pinned card, its own head, and the palette's results
 (`GET /api/search` carries both for a file).

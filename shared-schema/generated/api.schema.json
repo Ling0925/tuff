@@ -6660,6 +6660,9 @@
               "type": "null"
             }
           ]
+        },
+        "is_folder": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -12611,6 +12614,18 @@
         },
         "name": {
           "type": "string"
+        },
+        "mark_tint": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -12641,6 +12656,18 @@
         },
         "name": {
           "type": "string"
+        },
+        "mark_tint": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "folder_id": {
           "anyOf": [
