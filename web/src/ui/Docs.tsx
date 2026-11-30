@@ -1328,8 +1328,11 @@ function PinnedCard({
           )}
         </div>
       </div>
-      <span data-file-card-meta className="truncate px-1 text-sm text-ink-3">
-        {[f.kind !== 'folder' ? f.author_name : null, f.updated_at ? W.updated(ago(f.updated_at)) : what(f)].filter(Boolean).join(' · ')}
+      {/* Two lines, who and when: on one, the when — what tells two pages
+          apart — was the part cut off. */}
+      <span data-file-card-meta className="flex flex-col px-1 text-sm leading-5 text-ink-3">
+        {f.kind !== 'folder' && f.author_name && <span className="truncate">{f.author_name}</span>}
+        <span className="truncate">{f.updated_at ? W.updated(ago(f.updated_at)) : what(f)}</span>
       </span>
     </div>
   )

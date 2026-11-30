@@ -276,8 +276,10 @@ test('a pinned document is a page, drawn whole', async ({ page }) => {
   expect(Math.abs(edges.left)).toBeLessThan(1)
   expect(Math.abs(edges.right)).toBeLessThan(1)
 
-  /* Under the page, who wrote it and when it changed. */
-  await expect(card.locator('[data-file-card-meta]')).toHaveText(/ · Updated /)
+  /* Under the page, who wrote it and, on a line of its own, when it changed. */
+  const meta = card.locator('[data-file-card-meta] > span')
+  await expect(meta).toHaveCount(2)
+  await expect(meta.nth(1)).toHaveText(/^Updated /)
   /* Let go, for the next run. */
   await card.getByTestId('file-pin').click()
   await expect(card).toHaveCount(0, { timeout: 15_000 })
