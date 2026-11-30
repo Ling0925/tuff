@@ -51,6 +51,7 @@ export function ThreadPane({
   onTyping,
   onAlso,
   alsoTo,
+  atButton = true,
 }: {
   roomId: string
   head: Message
@@ -81,6 +82,8 @@ export function ThreadPane({
   onAlso?: { put: (m: Message) => void; drop: (id: string) => void }
   /** What the box under the line names: the room as the column writes it. */
   alsoTo?: string
+  /** The @ button: not in a conversation with one other person or agent. */
+  atButton?: boolean
 }) {
   /* Opened on the last answer — read ahead under the pointer, or last time. */
   const [replies, setReplies] = useState<Message[]>(() => knownThread(head.id) ?? [])
@@ -259,6 +262,7 @@ export function ThreadPane({
           roomId={roomId}
           onEdit={onEdit}
           onDelete={onDelete}
+          atButton={atButton}
           onQuote={(q) => field.current?.quote(quoteOf(q, roomId))}
         />
         {/* How many, on a line across: what is above it is what they
@@ -286,6 +290,7 @@ export function ThreadPane({
               roomId={roomId}
               onEdit={editHere}
               onDelete={deleteHere}
+              atButton={atButton}
               onQuote={(q) => field.current?.quote(quoteOf(q, roomId))}
             />
           )
@@ -326,6 +331,7 @@ export function ThreadPane({
           {...(onTyping ? { onTyping } : {})}
           onEditLast={() => editLastIn(bottom.current?.parentElement, () => field.current?.focus())}
           onSchedule={scheduleFrom({ roomId, parentId: head.id, attach, field, also: alsoNow })}
+          atButton={atButton}
         />
         <TypingLine typists={typists} thread={head.id} people={people} meId={meId} working={working} runs={runs} />
       </div>

@@ -445,6 +445,7 @@ export function Chat({
             runs={runs}
             onTyping={() => sayTyping(paneHead.id)}
             alsoTo={(room.channel ?? Boolean(room.project_id)) ? `#${roomName(room)}` : roomName(room)}
+            atButton={!alone}
             onAlso={{
               put: (m) => setMessages((had) => [...had, m].sort((a, b) => a.created_at.localeCompare(b.created_at))),
               drop: (id) => setMessages((had) => had.filter((m) => m.id !== id)),

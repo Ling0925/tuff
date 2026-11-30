@@ -3,7 +3,7 @@ import { CHAT as W } from '../../words/chat.js'
 import { api, writingNow } from '../../data/api.js'
 import { useAttach } from '../kit.jsx'
 import { RoomSettings } from '../Channels.jsx'
-import { type Room as Conversation } from '../Sidebar.jsx'
+import { oneOther, type Room as Conversation } from '../Sidebar.jsx'
 import { looking } from '../../data/chime.js'
 import { used } from '../../data/frequent.js'
 import { type Message } from './lines.jsx'
@@ -108,7 +108,7 @@ export function useRoomTools({
   }, [roomId])
   /* A conversation with one other person, which is that person rather than
      a room: its head is their face and name, and it lists nobody. */
-  const alone = Boolean(room && !(room.channel ?? Boolean(room.project_id)) && room.other_id)
+  const alone = Boolean(room && oneOther(room))
   /* A direct conversation with more than one other person. */
   const group = Boolean(room && !(room.channel ?? Boolean(room.project_id)) && !room.other_id && (room.others ?? '').includes(', '))
   /* The list asked for again after something about a room changed here. */

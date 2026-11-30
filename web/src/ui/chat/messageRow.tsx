@@ -112,6 +112,7 @@ export function MessageRow({
   onEdit,
   onDelete,
   onQuote,
+  atButton = true,
 }: {
   m: Message
   sameHand: boolean
@@ -142,6 +143,8 @@ export function MessageRow({
   onDelete?: (m: Message) => void
   /** Into the line it is answered in, as a quote — `docs/specs/chat-composer.md`. */
   onQuote?: (m: Message) => void
+  /** The @ button in the line it is edited in: not with one other person. */
+  atButton?: boolean
 }) {
   /* The room's answer is everybody's and survives a reload; the one here is
      only the press that has just been made. */
@@ -514,6 +517,7 @@ export function MessageRow({
             roomId={roomId}
             people={people}
             meId={meId}
+            atButton={atButton}
             onCancel={doneEditing}
             onSave={(body) => {
               doneEditing()

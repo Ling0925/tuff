@@ -82,6 +82,15 @@ export type Room = {
 }
 
 /**
+ * A conversation with one other person or agent, which is that person
+ * rather than a room: everything said in it is said to them, so there is
+ * nobody to call in with @ — `docs/specs/chat-composer.md`.
+ */
+export function oneOther(r: Pick<Room, 'channel' | 'project_id' | 'other_id'>): boolean {
+  return !(r.channel ?? Boolean(r.project_id)) && Boolean(r.other_id)
+}
+
+/**
  * A direct conversation whose everybody else has gone — removed from the
  * workspace, or their account deleted. Kept to be read, in a section of its
  * own at the foot of the Chats page, and not a place in the list:
