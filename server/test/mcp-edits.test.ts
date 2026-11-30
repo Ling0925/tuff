@@ -1051,7 +1051,7 @@ The export writes every row twice when a project has more than one list, and the
 
 ## What to change
 
-- Read the rows once, in \`server/src/http/csv.ts\`, grouped by list rather than joined against it.
+- Read the rows once, in the export, grouped by list rather than joined against it.
 - Write the dates as the person's own time zone, not UTC: the report is read by people, not machines.
 - Keep the header row as it is — two customers parse it by position.
 - Add a test with three lists and a task that moved between them.
