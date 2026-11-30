@@ -32,27 +32,28 @@ export const reachOfRow = (a: { reach: string; webhook_shape?: string | undefine
   a.reach === 'runner' ? 'runner' : a.reach !== 'webhook' ? 'mcp' : a.webhook_shape === 'claude_routine' ? 'routine' : 'webhook'
 
 /**
- * Its glyph on the left of its name, and one short line under both — the
- * full width of a third of the window, so neither wraps. The glyph takes
- * the accent when it is the one chosen.
+ * Its glyph in a column of its own, and its name with one short line under
+ * it, the two starting at one edge (the author, 30 November: the line under
+ * the glyph read as loose). The glyph takes the accent when it is the one
+ * chosen.
  */
 function Face({ r, on }: { r: Reach; on: boolean }) {
   return (
-    <span className="flex min-w-px flex-col gap-1">
-      <span className="flex min-w-px items-center gap-2">
-        <span
-          aria-hidden
-          className="flex size-5 shrink-0 items-center justify-center transition-colors duration-150 ease-[var(--ease-out)]"
-          style={{ color: on ? 'var(--accent)' : 'var(--ink-2)' }}
-        >
-          <Icon name={GLYPH[r]} size={r === 'routine' ? 12 : 16} />
-        </span>
+    <span className="flex min-w-px items-start gap-2">
+      <span
+        aria-hidden
+        className="flex size-5 shrink-0 items-center justify-center transition-colors duration-150 ease-[var(--ease-out)]"
+        style={{ color: on ? 'var(--accent)' : 'var(--ink-2)' }}
+      >
+        <Icon name={GLYPH[r]} size={r === 'routine' ? 12 : 16} />
+      </span>
+      <span className="flex min-w-px flex-col gap-1">
         <span className="truncate text-base leading-5 font-medium text-ink" data-reach-name>
           {pickName(r)}
         </span>
-      </span>
-      <span className="truncate text-sm leading-5 text-ink-3" data-reach-line>
-        {reachLine(r)}
+        <span className="truncate text-sm leading-5 text-ink-3" data-reach-line>
+          {reachLine(r)}
+        </span>
       </span>
     </span>
   )
