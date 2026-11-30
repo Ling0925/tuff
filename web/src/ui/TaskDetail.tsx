@@ -74,6 +74,7 @@ import { Time } from './taskDetail/time.jsx'
 import { NewSubtask } from './taskDetail/newSubtask.jsx'
 import { Blockers } from './taskDetail/blockers.jsx'
 import { RunBlock } from './taskDetail/runs.jsx'
+import { PromptDialog, promptReady, readPrompt } from './taskDetail/prompt.jsx'
 import type { Run } from '../data/runs.js'
 export { seen, near, taskReady } from './taskDetail/model.js'
 export { RoundFace, Round, Fact } from './taskDetail/aside.jsx'
@@ -242,8 +243,11 @@ export function TaskDetail({
    *
    * Three things are nearer than this one and each answers first:
    *
-   * — anything laid over the page, which says so with `[data-over]`:
-   *   the sheet behind a menu, the scrim behind a modal;
+   * — anything laid over the page, which says so with `[data-over]`
+   *   (the sheet behind a menu) or `[data-scrim]` (the one behind a
+   *   window). The scrim was missed until a window opened over the task
+   *   with a button focused rather than a field — View as prompt's
+   *   Copy — and Escape shut the window and the task together;
    * — the palette, which lays no sheet at all. That is the fact five
    *   earlier attempts missed — `[data-over]` was the test and the
    *   palette was invisible to it, so Escape over a task shut the
@@ -271,7 +275,7 @@ export function TaskDetail({
        * open. The answer is then deferred a frame, so that whatever was
        * open gets its own press and this one does nothing.
        */
-      const covered = !!document.querySelector('[data-over],[data-testid="palette-input"]')
+      const covered = !!document.querySelector('[data-over],[data-scrim],[data-testid="palette-input"]')
       if (covered) return
       requestAnimationFrame(() => onClose())
     }
@@ -345,38 +349,31 @@ export function TaskDetail({
    */
   /* Remembered on this device, like the column widths: whether one person
      likes the history open is not a question a team has an answer to. */
-  /*
-   * The task as a prompt, on the clipboard.
-   *
-   * Written with the clipboard's promise form, so the write is begun inside
-   * the press and the text arrives after: Safari refuses a write that starts
-   * once a request has come back, the gesture being over by then.
-   */
   const [copied, setCopied] = useState<string | null>(null)
-  const copyPrompt = useCallback(async () => {
-    const text = api<{ text: string }>(`/tasks/${taskId}/prompt`).then((r) => r.text)
-    try {
-      if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
-        await navigator.clipboard.write([new ClipboardItem({ 'text/plain': text.then((t) => new Blob([t], { type: 'text/plain' })) })])
-      } else {
-        await navigator.clipboard.writeText(await text)
-      }
-      setCopied(W.copiedAsPrompt)
-    } catch {
-      setCopied(W.couldNotCopy)
-    }
-    setTimeout(() => setCopied(null), 1800)
+  /*
+   * The task as a prompt, in a window to read and copy it from.
+   * Opened once its words are read, or at its full
+   * height after 400 ms; the task it was opened for, so moving to the next
+   * task does not carry it along.
+   */
+  const [prompting, setPrompting] = useState<string | null>(null)
+  const viewPrompt = useCallback(() => {
+    if (onABoard()) return
+    const of = taskId
+    void promptReady(of).then(() => {
+      if (showing.current === of) setPrompting(of)
+    })
   }, [taskId])
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.altKey && e.code === 'KeyP') {
         e.preventDefault()
-        void copyPrompt()
+        viewPrompt()
       }
     }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
-  }, [copyPrompt])
+  }, [viewPrompt])
 
   /* The form for a new part, when the plus beside the heading opened it. */
   const [adding, setAdding] = useState(false)
@@ -1073,16 +1070,22 @@ export function TaskDetail({
                             {!onABoard() && (
                               <button
                                 data-row
-                                data-testid="copy-prompt"
+                                data-testid="view-prompt"
+                                /* Read ahead while the pointer is on the
+                                   row, or the finger is on it, so the
+                                   window opens with its words. */
+                                onPointerEnter={() => readPrompt(taskId)}
+                                onPointerDown={() => readPrompt(taskId)}
+                                onFocus={() => readPrompt(taskId)}
                                 onClick={() => {
                                   close()
-                                  void copyPrompt()
+                                  viewPrompt()
                                 }}
                                 className="flex w-full items-center gap-3 px-3 text-left text-base text-ink"
                                 style={{ height: 'var(--row-h)' }}
                               >
                                 <Icon name="prompt" size={16} className="text-ink-2" />
-                                <span className="flex-1">{W.copyAsPrompt}</span>
+                                <span className="flex-1">{W.viewAsPrompt}</span>
                                 <span className="text-xs text-ink-3">⌘⌥P</span>
                               </button>
                             )}
@@ -1740,6 +1743,7 @@ export function TaskDetail({
           )}
         </div>
       </div>
+      {prompting === taskId && <PromptDialog taskId={taskId} handle={`${projectKey}-${task.number}`} onClose={() => setPrompting(null)} />}
       {copying && (
         <CopyTaskDialog
           taskId={taskId}

@@ -22,6 +22,7 @@
 import { readdir, readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
+import { cursorServers, grokServers } from './acp.js'
 import { flat, MCP_NAME } from './fields.js'
 import { agyServers, geminiHome, parseCodexToml, pointsAt } from './mcp.js'
 
@@ -239,7 +240,32 @@ async function agy({ dir, home, server }) {
   return { skills: capped(skills, MAX_SKILLS), mcp: capped(mcp, MAX_MCP) }
 }
 
-const READERS = { claude, codex, agy }
+/* Grok Build: skills in `~/.grok/skills` and `.grok/skills` in the working
+   folder and above; MCP servers in `~/.grok/config.toml` and
+   `.grok/config.toml` there. Cursor: skills in `~/.cursor/skills` and
+   `.cursor/skills`; MCP servers in `~/.cursor/mcp.json` and
+   `.cursor/mcp.json`. Each reads more besides — Grok Build reads Claude
+   Code's and Cursor's too — which those CLIs' own lists show. */
+function acpReader(own, servers) {
+  return async ({ dir, home, env, server }) => {
+    const ups = upwards(dir)
+    const skills = [...(await skillsIn(join(home, own, 'skills'), 'user'))]
+    for (const d of ups) {
+      if (d === home) continue
+      skills.push(...(await skillsIn(join(d, own, 'skills'), 'project')))
+    }
+    const mcp = []
+    for (const { name, config, source } of servers({ dirs: [dir], home, env }).servers) {
+      const n = nameOf(name)
+      if (!n || n === MCP_NAME) continue
+      const transport = Array.isArray(config) ? (config.some((x) => /^https?:/i.test(x)) ? 'http' : 'stdio') : transportOf(config)
+      mcp.push({ name: n, transport, source, ours: ourOf(config, server) })
+    }
+    return { skills: capped(skills, MAX_SKILLS), mcp: capped(mcp, MAX_MCP) }
+  }
+}
+
+const READERS = { claude, codex, agy, grok: acpReader('.grok', grokServers), cursor: acpReader('.cursor', cursorServers) }
 
 /**
  * Every CLI's lists, read now: `{ skills: { claude, codex, agy }, mcp: {

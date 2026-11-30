@@ -503,6 +503,20 @@ export function reader(cli, { sendOutput = false, secrets = [], now } = {}) {
   return {
     steps,
     seen,
+    /* The way in for a program driven over ACP (`acp.js`), whose updates
+       are not lines: the same steps, masking and full-steps rule. */
+    say: {
+      text,
+      thought,
+      settle,
+      toolId,
+      output,
+      full,
+      firstLine,
+      secretFor,
+      /* A line for the terminal, masked as a step's title is. */
+      mask: (s) => (typeof s === 'string' ? steps.hide(s).text : s),
+    },
     line(l) {
       let o
       try {

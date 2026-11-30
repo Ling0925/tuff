@@ -10,7 +10,7 @@ import { execFile } from 'node:child_process'
 import { constants } from 'node:fs'
 import { access, realpath, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { delimiter, dirname, isAbsolute, join } from 'node:path'
+import { basename, delimiter, dirname, isAbsolute, join } from 'node:path'
 
 /**
  * The oldest Claude Code that works with the current models. Older ones
@@ -31,16 +31,49 @@ export const CLAUDE_MIN = '2.1.300'
  */
 export const AGY_MIN = '1.5.18'
 
-/** Codex states no oldest that works, so there is none to hold it to. */
-export const MINIMUM = { claude: CLAUDE_MIN, codex: null, agy: AGY_MIN }
+/**
+ * The oldest Grok Build a run is given to: the one its ACP was tried
+ * against live — `mcpServers` in `session/new` honoured, and a permission
+ * asked before every MCP tool (`acp.js`).
+ */
+export const GROK_MIN = '1.0.92'
 
-export const NAMES = ['claude', 'codex', 'agy']
+/** Codex and Cursor state no oldest that works, so there is none to hold them to. */
+export const MINIMUM = { claude: CLAUDE_MIN, codex: null, agy: AGY_MIN, grok: GROK_MIN, cursor: null }
+
+export const NAMES = ['claude', 'codex', 'agy', 'grok', 'cursor']
+
+/**
+ * The file names each CLI goes by, when not its own name. Cursor's CLI is
+ * `cursor-agent`, with `agent` beside it — and Grok Build installs a link
+ * called `agent` to itself, so an `agent` is Cursor only when it proves it
+ * (`isCursor`).
+ */
+export const BINARIES = { cursor: ['cursor-agent', 'agent'] }
+const binaries = (name) => BINARIES[name] ?? [name]
+
+/**
+ * Whether a program found as Cursor's is Cursor, from where it really is
+ * and what `--version` printed: never one that says grok or lives in Grok
+ * Build's folder; one that is really `cursor-agent`, or says a version the
+ * way Cursor's does (`2026.11.20-1a2b3c4`), is.
+ */
+export function isCursor(real, text) {
+  const t = typeof text === 'string' ? text : ''
+  if (/grok/i.test(t)) return false
+  if (typeof real !== 'string') return false
+  if (basename(real) === 'grok' || /[/\\]\.grok[/\\]/.test(real)) return false
+  if (basename(real) === 'cursor-agent' || /[/\\]cursor-agent[/\\]/.test(real)) return true
+  return /^\s*\d{4}\.\d{1,2}\.\d{1,2}-[0-9a-f]{6,}/m.test(t)
+}
 
 /* Where the installers put them, for a service whose PATH has none of it. */
 const WELL_KNOWN = (home, env = {}) => [
   join(home, '.local', 'bin'),
   /* Antigravity's installer: `agy install` puts it on the shell's PATH from here. */
   join(home, '.gemini', 'bin'),
+  /* Grok Build's installer. */
+  join(home, '.grok', 'bin'),
   join(home, '.claude', 'local'),
   join(home, '.npm-global', 'bin'),
   join(home, '.bun', 'bin'),
@@ -120,7 +153,9 @@ export async function whichAll(name, dirs) {
 export function askLoginShell({ env = process.env, timeoutMs = 8000 } = {}) {
   const shell = env.SHELL
   if (!shell || !shell.startsWith('/')) return Promise.resolve(null)
-  const script = `echo __TUFF_ENV__; env; echo __TUFF_CMD__; ${NAMES.map((n) => `command -v ${n}`).join('; ')}; echo __TUFF_END__`
+  const script = `echo __TUFF_ENV__; env; echo __TUFF_CMD__; ${NAMES.flatMap(binaries)
+    .map((n) => `command -v ${n}`)
+    .join('; ')}; echo __TUFF_END__`
   return new Promise((resolve) => {
     execFile(shell, ['-l', '-i', '-c', script], { timeout: timeoutMs, env, maxBuffer: 1 << 20 }, (_err, stdout) => {
       resolve(parseShell(String(stdout ?? '')))
@@ -177,9 +212,14 @@ export function pathFor(cliPath, env = process.env, shellPath = '') {
 }
 
 export function versionOf(path, { timeoutMs = 10000, env } = {}) {
+  return versionText(path, { timeoutMs, env }).then((t) => (t === null ? null : parseVersion(t)))
+}
+
+/** What `--version` printed, whole, or null. */
+export function versionText(path, { timeoutMs = 10000, env } = {}) {
   return new Promise((resolve) => {
     execFile(path, ['--version'], { timeout: timeoutMs, ...(env ? { env } : {}) }, (err, stdout, stderr) => {
-      resolve(err && !stdout ? null : parseVersion(`${stdout}\n${stderr}`))
+      resolve(err && !stdout ? null : `${stdout}\n${stderr}`)
     })
   })
 }
@@ -191,22 +231,29 @@ export function versionOf(path, { timeoutMs = 10000, env } = {}) {
  * and then the newest that is not. Taking the newest outright let any copy
  * that printed 99.0.0 win over the one the person's shell runs.
  */
-export async function findCli(name, { env = process.env, explicit = null, shell, version = versionOf } = {}) {
+export async function findCli(name, { env = process.env, explicit = null, shell, version = versionOf, text = versionText } = {}) {
   const home = env.HOME || homedir()
   let paths = []
+  const files = binaries(name)
+  const lookIn = async (dirs) => {
+    const out = []
+    for (const f of files) for (const p of await whichAll(f, dirs)) if (!out.includes(p)) out.push(p)
+    return out
+  }
   let shellPath = ''
   if (explicit) paths.push(explicit)
   else {
-    paths = await whichAll(name, (env.PATH ?? '').split(delimiter))
+    paths = await lookIn((env.PATH ?? '').split(delimiter))
     if (!paths.length && shell) {
       const answer = await shell(env)
       shellPath = answer?.path ?? ''
       if (answer) {
-        for (const p of answer.found) if (p.endsWith(`/${name}`) && !paths.includes(p) && (await executable(p))) paths.push(p)
-        for (const p of await whichAll(name, answer.path.split(delimiter))) if (!paths.includes(p)) paths.push(p)
+        for (const p of answer.found)
+          if (files.some((f) => p.endsWith(`/${f}`)) && !paths.includes(p) && (await executable(p))) paths.push(p)
+        for (const p of await lookIn(answer.path.split(delimiter))) if (!paths.includes(p)) paths.push(p)
       }
     }
-    if (!paths.length) paths = await whichAll(name, WELL_KNOWN(home, env))
+    if (!paths.length) paths = await lookIn(WELL_KNOWN(home, env))
   }
   /* The same program reached by two names — a symlink and its target —
      is one copy. */
@@ -222,7 +269,17 @@ export async function findCli(name, { env = process.env, explicit = null, shell,
     }
     if (real.has(r)) continue
     real.add(r)
-    const v = await version(p, { env: { ...env, PATH: pathFor(p, env, shellPath) } })
+    const runEnv = { env: { ...env, PATH: pathFor(p, env, shellPath) } }
+    let v
+    if (name === 'cursor') {
+      /* Grok Build's `agent` is never taken for Cursor, a path in the settings included. */
+      const said = await text(p, runEnv)
+      if (!isCursor(r, said)) {
+        if (explicit) return { name, path: p, version: null, outdated: false, others: [], missing: true, notCursor: true }
+        continue
+      }
+      v = parseVersion(said)
+    } else v = await version(p, runEnv)
     copies.push({ path: p, version: v, outdated: isOutdated(name, v) })
   }
   if (!copies.length) return null
@@ -239,10 +296,10 @@ export async function findCli(name, { env = process.env, explicit = null, shell,
 }
 
 /** Every CLI the runner knows, as found here. */
-export async function probe({ env = process.env, settings = {}, shell, version } = {}) {
+export async function probe({ env = process.env, settings = {}, shell, version, text } = {}) {
   const out = {}
   for (const name of NAMES) {
-    out[name] = await findCli(name, { env, explicit: settings[`${name}_path`] ?? null, shell, version })
+    out[name] = await findCli(name, { env, explicit: settings[`${name}_path`] ?? null, shell, version, text })
   }
   return out
 }

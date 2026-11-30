@@ -211,6 +211,8 @@ export const AGENTS = say({
     (name: string, how: string) => `${name} n’est pas encore sur son ordinateur. Installez-le avec ${how}, puis redémarrez le runner.`,
   ],
   cliNotThere: [(machine: string) => `Not on ${machine}`, (machine: string) => `Absent de ${machine}`],
+  /* Grok Build runs only with the Mac's “Run commands without asking” on, for now. */
+  cliNeedsTrusted: ['Grok Build needs “Run commands without asking”.', 'Grok Build a besoin de « Exécuter des commandes sans demander ».'],
   cliNotSeen: ['Not found yet', 'Pas encore trouvé'],
   modelLabel: ['Model', 'Modèle'],
   modelHint: ['Leave empty for its default', 'Laissez vide pour le modèle par défaut'],
@@ -332,13 +334,13 @@ export const AGENTS = say({
   ],
   runnerStepRunHead: ['Run the command on your computer', 'Lancez la commande sur votre ordinateur'],
   runnerStepRun: [
-    'It waits for work. Claude Code or Codex needs to be installed.',
-    'Il attend du travail. Claude Code ou Codex doit être installé.',
+    'It waits for work. Claude Code, Codex, Grok Build or Cursor needs to be installed.',
+    'Il attend du travail. Claude Code, Codex, Grok Build ou Cursor doit être installé.',
   ],
   runnerStepGiveHead: ['Give it a task', 'Attribuez-lui une tâche'],
   runnerStepGive: [
-    'It starts Claude Code or Codex for each one, and you see the steps on the task.',
-    'Il lance Claude Code ou Codex pour chacune, et vous voyez les étapes sur la tâche.',
+    'It starts its CLI for each one, and you see the steps on the task.',
+    'Il lance sa CLI pour chacune, et vous voyez les étapes sur la tâche.',
   ],
   runnerCommand: ['Run this on your computer', 'Lancez ceci sur votre ordinateur'],
   /** Beside New token in the runner's section, where the command has no token in it. */
@@ -364,7 +366,10 @@ export const AGENTS = say({
     (cli: string) => `${cli} is too old to run tasks. Update it:`,
     (cli: string) => `${cli} est trop ancien pour exécuter des tâches. Mettez-le à jour :`,
   ],
-  runnerNoCli: ['It found neither Claude Code nor Codex on that computer.', 'Il n’a trouvé ni Claude Code ni Codex sur cet ordinateur.'],
+  runnerNoCli: [
+    'It found none of Claude Code, Codex, Grok Build or Cursor on that computer.',
+    'Il n’a trouvé ni Claude Code, ni Codex, ni Grok Build, ni Cursor sur cet ordinateur.',
+  ],
   reachToRunner: [
     'Tuff stops calling it. Its work waits for the runner on your computer.',
     'Tuff cesse de l’appeler. Son travail attend le runner de votre ordinateur.',

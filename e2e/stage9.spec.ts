@@ -5050,6 +5050,13 @@ test('what is put into a body can be selected and taken out again', async ({ pag
   await page.keyboard.type('After')
   await expect(body.locator('[data-attachment]')).toHaveCount(1)
   await expect(body).toContainText('After')
+  /* A hairline round it, as in Files: a dark screenshot in a dark body
+     had no edge and ran into the page. */
+  await expect(body.locator('[data-attachment-box] [data-edge]')).toHaveCount(1)
+  // Over the picture exactly, so it takes nothing from it and moves nothing.
+  const pic = (await body.locator('[data-attachment] img').boundingBox())!
+  const edge = (await body.locator('[data-attachment-box] [data-edge]').boundingBox())!
+  expect([edge.x, edge.y, edge.width, edge.height].map(Math.round)).toEqual([pic.x, pic.y, pic.width, pic.height].map(Math.round))
 
   /* Pressed, it says it is held — and the bar of text marks, which has
      nothing to offer a picture, stays away. */
@@ -5059,6 +5066,8 @@ test('what is put into a body can be selected and taken out again', async ({ pag
      by the picture but for the corners, and a file showed it and a
      picture did not. */
   await expect(body.locator('[data-attachment-box][data-selected] img + [data-ring]')).toBeVisible()
+  // The ring stands in for the edge while it is held.
+  await expect(body.locator('[data-attachment-box] [data-edge]')).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Bold' })).toHaveCount(0)
 
   /* Made smaller by its handle, and kept that way: the width goes into the
@@ -5460,7 +5469,7 @@ test('a comment can be answered, and the answer stands under it', async ({ page 
   await expect(page.locator('[data-thread]')).toHaveCount(1)
 })
 
-test('a task can be copied as a prompt, from its menu or by ⌘⌥P', async ({ page, context }) => {
+test('a task is viewed as a prompt in a window and copied from it, from its menu or by ⌘⌥P', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   await login(page)
   await openProject(page, 'Website')
@@ -5469,17 +5478,70 @@ test('a task can be copied as a prompt, from its menu or by ⌘⌥P', async ({ p
   await page.locator('[data-open-task]').filter({ hasText: title }).click()
   await expect(page.getByTestId('task-title')).toHaveValue(title, { timeout: 15_000 })
 
+  // The menu opens a window with the prompt in it, drawn whole — and
+  // nothing goes to the clipboard until Copy is pressed.
+  await page.evaluate(() => navigator.clipboard.writeText(''))
   await page.getByTestId('task-menu').click()
-  await page.getByTestId('copy-prompt').click()
-  await expect(page.locator('[data-copied]')).toContainText('Copied', { timeout: 10_000 })
+  await expect(page.getByTestId('view-prompt')).toHaveText(/View as prompt/)
+  await page.getByTestId('view-prompt').hover()
+  // Read ahead on the hover, so the first frame the window is drawn in
+  // already has the words in it — not a frame filled in later.
+  await page.evaluate(() => {
+    const w = window as unknown as { firstWords: number | null }
+    w.firstWords = null
+    const look = () => {
+      const panel = document.querySelector('[data-dialog-panel]')
+      if (panel) w.firstWords = panel.querySelector('[data-testid="prompt-text"]')?.textContent?.length ?? 0
+      else requestAnimationFrame(look)
+    }
+    requestAnimationFrame(look)
+  })
+  const heights = await drawnWhole(page, '[data-dialog-panel]', () => page.getByTestId('view-prompt').click())
+  expect(heights).toHaveLength(1)
+  expect(await page.evaluate(() => (window as unknown as { firstWords: number | null }).firstWords)).toBeGreaterThan(0)
+  const dialog = page.getByTestId('prompt-dialog')
+  await expect(dialog.getByTestId('prompt-text')).toContainText(`: ${title}`, { timeout: 10_000 })
+  await expect(dialog.getByTestId('prompt-text')).toContainText('/tasks/')
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('')
+
+  const copy = dialog.getByTestId('prompt-copy')
+  const wide = (await copy.boundingBox())?.width
+  await copy.click()
+  await expect(copy).toHaveText('Copied', { useInnerText: true })
+  expect((await copy.boundingBox())?.width).toBe(wide)
   const text = await page.evaluate(() => navigator.clipboard.readText())
   expect(text).toMatch(new RegExp(`^# [A-Z0-9]+-\\d+: ${title}`))
-  expect(text).toContain('/tasks/')
+  expect(text.trim()).toBe((await dialog.getByTestId('prompt-text').innerText()).trim())
+  // Escape shuts the window and only the window: the task stays open.
+  await page.keyboard.press('Escape')
+  await expect(dialog).toBeHidden()
+  await expect(page.getByTestId('task-title')).toHaveValue(title)
 
-  // And by the keys, from anywhere on the task.
+  // And by the keys, from anywhere on the task: Copy has the focus, so
+  // Return copies.
   await page.evaluate(() => navigator.clipboard.writeText(''))
   await page.keyboard.press('Meta+Alt+KeyP')
+  await expect(dialog.getByTestId('prompt-text')).toContainText(title, { timeout: 10_000 })
+  await expect(dialog.getByTestId('prompt-copy')).toBeFocused()
+  await page.keyboard.press('Enter')
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText()), { timeout: 10_000 }).toContain(title)
+  await page.keyboard.press('Escape')
+  await expect(dialog).toBeHidden()
+
+  // At a phone's width the window fits the screen, its words scroll inside
+  // their box, and Copy is in reach.
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.getByTestId('task-menu').click()
+  await page.getByTestId('view-prompt').click()
+  await expect(dialog.getByTestId('prompt-text')).toContainText(title, { timeout: 10_000 })
+  const panel = (await page.locator('[data-dialog-panel]').boundingBox())!
+  expect(panel.x).toBeGreaterThanOrEqual(0)
+  expect(panel.x + panel.width).toBeLessThanOrEqual(390)
+  expect(panel.y + panel.height).toBeLessThanOrEqual(844)
+  await expect(dialog.getByTestId('prompt-copy')).toBeInViewport()
+  expect(await dialog.getByTestId('prompt-text').evaluate((el) => getComputedStyle(el).overflowY)).toBe('auto')
+  await page.keyboard.press('Escape')
+  await expect(dialog).toBeHidden()
 })
 
 test('a task’s link is copied from its menu: its own address, by number, whatever is around it', async ({ page, context }) => {
@@ -12765,9 +12827,26 @@ test('the workspace’s settings and a person’s own are two screens, each behi
   // Nothing of the company's on the person's own.
   await expect(page.getByLabel('who_creates_projects')).toHaveCount(0)
 
+  /* Its scrollbar at the window's edge, not a gutter in from it, and the
+     title still over the same left edge as what is under it. */
+  const edges = (whole: string) =>
+    page.evaluate((sel) => {
+      const content = document.querySelector(sel)!
+      const scroller = content.closest('[data-steady]')!
+      const column = scroller.parentElement!
+      const title = column.querySelector('h1')!
+      return {
+        right: Math.round(column.getBoundingClientRect().right - scroller.getBoundingClientRect().right),
+        left: Math.round(title.getBoundingClientRect().left - content.getBoundingClientRect().left),
+      }
+    }, whole)
+  await expect(page.locator('[data-whole="account"]')).toBeVisible()
+  expect(await edges('[data-whole="account"]')).toEqual({ right: 0, left: 0 })
+
   await openSettings(page)
   await expect.poll(() => new URL(page.url()).pathname).toMatch(/\/settings$/)
   await expect(page.getByLabel('who_creates_projects')).toBeVisible()
+  expect(await edges('[data-whole="settings"]')).toEqual({ right: 0, left: 0 })
   // And nothing of the person's on the company's.
   await expect(page.getByTestId('my-title')).toHaveCount(0)
 })

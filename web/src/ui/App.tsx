@@ -677,11 +677,11 @@ export function App() {
                   (me.can.includes('instance') ? (
                     /* Your own server's. Drawn when its
                answer is in, so it opens whole. */
-                    <div className="flex h-full flex-col px-[var(--gutter)] pt-7 max-sm:pt-3">
-                      <div className="mx-auto w-full max-w-[800px]">
+                    <div className="flex h-full flex-col pt-7 max-sm:pt-3">
+                      <div className="mx-auto w-full max-w-[calc(800px+2*var(--gutter))] px-[var(--gutter)]">
                         <PageTitle>{INSTANCE.title}</PageTitle>
                       </div>
-                      <div data-steady data-foot className="min-h-0 flex-1 overflow-y-auto pt-5 pb-16">
+                      <div data-steady data-foot className="min-h-0 flex-1 overflow-y-auto px-[var(--gutter)] pt-5 pb-16">
                         <div className="mx-auto w-full max-w-[800px]">{instanceWhole && <Instance meId={me.actor.id} />}</div>
                       </div>
                     </div>
@@ -893,11 +893,11 @@ export function App() {
                   /* The audit log, a page under the settings at the same measure.
              Its filters are in the address and
              replace it: back leaves the log rather than undoing a filter. */
-                  <div className="flex h-full flex-col px-[var(--gutter)] pt-7 max-sm:pt-3">
-                    <div className="mx-auto w-full max-w-[800px]">
+                  <div className="flex h-full flex-col pt-7 max-sm:pt-3">
+                    <div className="mx-auto w-full max-w-[calc(800px+2*var(--gutter))] px-[var(--gutter)]">
                       <AuditTitle onBack={() => navigate({ view: 'settings' })} />
                     </div>
-                    <div data-steady data-foot className="min-h-0 flex-1 overflow-y-auto pt-5 pb-16">
+                    <div data-steady data-foot className="min-h-0 flex-1 overflow-y-auto px-[var(--gutter)] pt-5 pb-16">
                       <div className="mx-auto w-full max-w-[800px]">
                         {auditWhole && (
                           <div data-whole="audit">
@@ -926,11 +926,11 @@ export function App() {
                 {view === 'account' && (
                   /* The person's own. Theirs in every
              workspace they are in, and everybody has it. */
-                  <div className="flex h-full flex-col px-[var(--gutter)] pt-7 max-sm:pt-3">
-                    <div className="mx-auto w-full max-w-[800px]">
+                  <div className="flex h-full flex-col pt-7 max-sm:pt-3">
+                    <div className="mx-auto w-full max-w-[calc(800px+2*var(--gutter))] px-[var(--gutter)]">
                       <PageTitle>{W.account}</PageTitle>
                     </div>
-                    <div data-steady data-foot className="min-h-0 flex-1 overflow-y-auto pt-5 pb-16">
+                    <div data-steady data-foot className="min-h-0 flex-1 overflow-y-auto px-[var(--gutter)] pt-5 pb-16">
                       <div className="mx-auto w-full max-w-[800px]">
                         {accountWhole && (
                           <div data-whole="account">
