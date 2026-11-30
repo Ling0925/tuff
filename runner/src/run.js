@@ -4,12 +4,12 @@
  * Stop is SIGTERM to the process and everything it started, then SIGKILL
  * after five seconds.
  */
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
-import { ACP_CLIS, acpArgv, acpEnv, acpIsolation, driveAcp, grokDenies, isAcp } from './acp.js'
+import { ACP_CLIS, acpArgv, acpEnv, acpIsolation, AUTO_ALLOWED, driveAcp, grokPreflight, isAcp } from './acp.js'
 import { agentOf, argv, flat, label, MCP_NAME, mcpUrl, prompt, RUNS_CLIS, sessionId, TOKEN_ENV } from './fields.js'
 import { agyIsolation, agySettings, isolation } from './mcp.js'
 import { checkDirs } from './settings.js'
@@ -46,12 +46,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
  * written), so its token is in the run's own config file, and nothing of
  * Tuff's is in its environment.
  */
-export function childEnv(env, cli, token) {
+export function childEnv(env, cli, token, { preset = 'careful', more = [] } = {}) {
   const { TUFF_TOKEN, [TOKEN_ENV]: inherited, ...rest } = env
   if (cli === 'codex') return { ...rest, [TOKEN_ENV]: token }
   if (cli === 'agy') return rest
   /* Over ACP the agent's token goes down the pipe in `session/new`. */
-  if (ACP_CLIS.includes(cli)) return acpEnv(cli, rest)
+  if (ACP_CLIS.includes(cli)) return acpEnv(cli, rest, { preset, more })
   return { ...rest, ENABLE_CLAUDEAI_MCP_SERVERS: 'false' }
 }
 
@@ -65,6 +65,70 @@ process.on('exit', () => {
 })
 
 export const PREFIX = 'tuff-runner-'
+
+/** As many of a run's processes as are looked for and ended. */
+export const TREE_MOST = 1024
+
+/**
+ * Every process started from `pid`, children first found first, from
+ * `ps -A -o pid=,ppid=` (`table`), at most `TREE_MOST`. A tool's process
+ * that put itself in a session or group of its own is in no process group
+ * of the run's, but is still a descendant.
+ */
+export function descendants(pid, table) {
+  const kids = new Map()
+  for (const line of String(table).split('\n')) {
+    const m = line.trim().match(/^(\d+)\s+(\d+)$/)
+    if (!m) continue
+    const [c, p] = [Number(m[1]), Number(m[2])]
+    if (!kids.has(p)) kids.set(p, [])
+    kids.get(p).push(c)
+  }
+  const out = []
+  const seen = new Set([pid])
+  const queue = [pid]
+  while (queue.length && out.length < TREE_MOST) {
+    for (const c of kids.get(queue.shift()) ?? []) {
+      if (seen.has(c) || out.length >= TREE_MOST) continue
+      seen.add(c)
+      out.push(c)
+      queue.push(c)
+    }
+  }
+  return out
+}
+
+/* The process table, as `descendants` reads it, or nothing when `ps` cannot be run. */
+function processTable() {
+  try {
+    return execFileSync('ps', ['-A', '-o', 'pid=,ppid='], { encoding: 'utf8', timeout: 2000, maxBuffer: 8 << 20 })
+  } catch {
+    return ''
+  }
+}
+
+/**
+ * SIGKILL to `pid`'s process group and to every process started from it,
+ * found before any is ended: once the parent is gone, its children are
+ * nobody's and can no longer be told apart. The group and what was found
+ * are stopped (SIGSTOP) while the tree is read, then read again for what
+ * was started in between.
+ */
+export function killTree(pid, { table = processTable, kill = process.kill.bind(process) } = {}) {
+  if (!pid || process.platform === 'win32') return
+  const send = (p, sig) => {
+    try {
+      kill(p, sig)
+    } catch {}
+  }
+  /* Frozen first, so nothing writes, starts a process or is orphaned while the tree is read. */
+  send(-pid, 'SIGSTOP')
+  const all = new Set(descendants(pid, table()))
+  for (const p of all) send(p, 'SIGSTOP')
+  if (all.size) for (const p of descendants(pid, table())) all.add(p)
+  send(-pid, 'SIGKILL')
+  for (const p of all) send(p, 'SIGKILL')
+}
 const DAY = 24 * 60 * 60 * 1000
 
 /**
@@ -181,7 +245,8 @@ const AGY_REFUSED = {
 /* Why a run over ACP does not start (`acpIsolation`). */
 export const ACP_TUFF_SERVER = 'acp_tuff_server'
 const ACP_REFUSED = {
-  clash: () => `You have an MCP server called ${MCP_NAME}, the name the agent's own Tuff takes for a run. Rename it.`,
+  clash: () =>
+    `You have an MCP server called ${MCP_NAME}, or a name a CLI would make ${MCP_NAME}, the name the agent's own Tuff takes for a run. Rename it.`,
   unasked: (product, r) =>
     `${product} was not seen asking before it runs an MCP tool, and your MCP server ${r.names.length ? r.names.join(', ') : 'in a config that cannot be read'} reaches this Tuff as you. Remove it, or point it elsewhere.`,
   unread: () => 'The MCP configs on this machine could not be read, so a server of yours that reaches this Tuff could not be ruled out.',
@@ -203,6 +268,9 @@ export function chooseCli(run, settings, found = {}) {
     return { name, agent, cli: null, why: 'cli_missing', said: `${PRODUCT[name] ?? name} is not supported by this runner` }
   if (name === 'agy' && !settings.experimental_agy)
     return { name, agent, cli: null, why: 'cli_missing', said: 'Antigravity support is not finished yet' }
+  /* Cursor was not seen in a live run: only for somebody who said so in the settings file, never because the server asked. */
+  if (name === 'cursor' && settings.experimental_cursor !== true)
+    return { name, agent, cli: null, why: 'cli_missing', said: 'Cursor support is not finished yet' }
   const c = found[name]
   if (!c || c.missing) return { name, agent, cli: null, why: 'cli_missing', said: `${PRODUCT[name]} is not on this machine` }
   if (c.outdated)
@@ -359,19 +427,27 @@ export function startRun({
       missing = { why: ACP_TUFF_SERVER, said }
       return null
     }
+    /* Careful: Grok Build does not start while a setting of the person's would let it run a tool without asking. */
+    if (settings.cli === 'grok' && settings.preset !== 'trusted') {
+      let found
+      try {
+        found = grokPreflight({ dir: settings.dir, home: env.HOME || homedir(), env })
+      } catch {
+        found = [{ file: 'Grok Build’s and Claude Code’s settings', rule: 'a file that cannot be read' }]
+      }
+      if (found.length) {
+        for (const f of found) log(`  ${f.file}: ${f.rule}`)
+        const f = found[0]
+        missing = {
+          why: AUTO_ALLOWED,
+          said: `${f.file} has ${f.rule}, which lets Grok Build run tools without asking or as an agent of its own, and careful does not allow that. Remove it, then try again.${found.length > 1 ? ` (${found.length - 1} more on the runner’s terminal.)` : ''}`,
+        }
+        return null
+      }
+    }
     if (iso.ours.length) log(`  Refused for this run: any tool of ${iso.ours.join(', ')} — it reaches Tuff as you`)
     acpMore = more
-    const rules = {
-      preset: settings.preset,
-      isolate: settings.isolate_mcp !== false,
-      ours: iso.ours,
-      theirs: iso.theirs ?? [],
-    }
-    if (settings.cli === 'grok') {
-      const { skipped } = grokDenies(rules)
-      if (skipped.length) log(`  No Grok Build rule can name ${skipped.join(', ')}; its tools are still refused when asked`)
-    }
-    return acpArgv(settings.cli, { model: agent?.model, effort: agent?.thinking, dirs: more, cwd: settings.dir, ...rules })
+    return acpArgv(settings.cli, { model: agent?.model, effort: agent?.thinking, dirs: more, preset: settings.preset })
   }
 
   if (missing) log(`  ${missing.said}`)
@@ -381,7 +457,7 @@ export function startRun({
     if (!spawnError && !missing)
       child = spawn(cli.path, args, {
         cwd: settings.dir,
-        env: childEnv(env, settings.cli, settings.token),
+        env: childEnv(env, settings.cli, settings.token, { preset: settings.preset, more: acpMore }),
         stdio: [acp ? 'pipe' : 'ignore', 'pipe', 'pipe'],
         detached: process.platform !== 'win32',
         shell: false,
@@ -392,6 +468,8 @@ export function startRun({
 
   const signal = (sig) => {
     if (!child || exited) return
+    /* SIGKILL: the process group and every process started from it (`killTree`). */
+    if (sig === 'SIGKILL' && process.platform !== 'win32' && child.pid) return killTree(child.pid)
     try {
       /* The process group: a Bash tool's own children go with it. */
       if (process.platform !== 'win32' && child.pid) process.kill(-child.pid, sig)

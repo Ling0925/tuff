@@ -14,6 +14,10 @@
  *   newError  `session/new` answers this error
  *   session   the session id it gives
  *   open      more of `session/new`'s answer (configOptions, models)
+ *   mcp       the MCP report sent once `session/new` is answered, before
+ *             afterNew (default: as Grok Build reports the agent's own
+ *             server alone — init_progress, server_status ready,
+ *             mcp_initialized); false sends none
  *   afterNew  notifications sent once `session/new` is answered, in order:
  *             { notify, params }, or { sleep } ms between them
  *   turn      what it does on `session/prompt`, in order:
@@ -60,6 +64,13 @@ const ask = (method, params) =>
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const update = (u) => send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: sid, update: u } })
 
+/* As Grok Build reports connecting the agent's own server alone. */
+const MCP_OK = [
+  { notify: '_x.ai/mcp/init_progress', params: { total: 1, connected: 0 } },
+  { notify: '_x.ai/mcp/server_status', params: { name: 'tuff_agent', status: 'ready' } },
+  { notify: '_x.ai/mcp_initialized', params: { mcpToolCount: 1 } },
+]
+
 const GROK_OPTIONS = [
   { optionId: 'always-allow', name: 'always allow', kind: 'allow_always' },
   { optionId: 'allow-once', name: 'allow once', kind: 'allow_once' },
@@ -84,6 +95,11 @@ async function turn(id) {
   if (prompt === null) return
   prompt = null
   send({ jsonrpc: '2.0', id, result: { stopReason: 'end_turn' } })
+}
+
+function mcpReport() {
+  for (const a of cfg.mcp === false ? [] : (cfg.mcp ?? MCP_OK))
+    send({ jsonrpc: '2.0', method: a.notify, params: { sessionId: sid, ...(a.params ?? {}) } })
 }
 
 async function onRequest(m) {
@@ -111,6 +127,7 @@ async function onRequest(m) {
       if (cfg.newError) return error(cfg.newError.code, cfg.newError.message)
       if (cfg.auth && !authed) return error(-32000, 'Authentication required')
       reply({ sessionId: sid, ...(cfg.open ?? {}) })
+      mcpReport()
       for (const a of cfg.afterNew ?? []) {
         if (a.sleep) await sleep(a.sleep)
         else send({ jsonrpc: '2.0', method: a.notify, params: { sessionId: sid, ...(a.params ?? {}) } })
@@ -118,11 +135,13 @@ async function onRequest(m) {
       return
     case 'session/resume':
       sid = m.params.sessionId
-      return reply({})
+      reply({})
+      return mcpReport()
     case 'session/load':
       sid = m.params.sessionId
       for (const u of cfg.replay ?? []) update(u)
-      return reply({})
+      reply({})
+      return mcpReport()
     case 'session/set_config_option':
     case 'session/set_model':
       return reply({ configOptions: [] })

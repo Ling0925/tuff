@@ -143,6 +143,58 @@ function tomlKey(text) {
 }
 
 /**
+ * Every key of a TOML file, as `{ path, value, group }`: `path` the table's
+ * keys and the key's own, `value` the text after `=` (an array or inline
+ * table followed to its close across lines), `group` a number shared by the
+ * keys of one `[[array]]` table and none of another. Enough to read a
+ * setting, never a whole parser: a line it cannot read is passed over.
+ */
+export function tomlEntries(text) {
+  const out = []
+  let table = []
+  let group = 0
+  const lines = String(text).split(/\r?\n/)
+  for (let i = 0; i < lines.length && out.length < 10000; i++) {
+    let line = lines[i].trim()
+    if (!line || line.startsWith('#')) continue
+    const many = line.match(/^\[\[\s*([^[\]]+?)\s*\]\]\s*(?:#.*)?$/)
+    if (many) {
+      table = tomlKey(many[1]) ?? ['?']
+      group++
+      continue
+    }
+    const header = line.match(/^\[\s*([^[\]]+?)\s*\]\s*(?:#.*)?$/)
+    if (header) {
+      table = tomlKey(header[1]) ?? ['?']
+      group++
+      continue
+    }
+    const eq = line.indexOf('=')
+    if (eq < 0) continue
+    let depth = 0
+    const count = (s) => {
+      for (const ch of s.replace(/"(?:[^"\\]|\\.)*"|'[^']*'/g, '').replace(/#.*$/, '')) {
+        if (ch === '[' || ch === '{') depth++
+        else if (ch === ']' || ch === '}') depth--
+      }
+    }
+    count(line.slice(eq + 1))
+    while (depth > 0 && i + 1 < lines.length) {
+      const next = lines[++i]
+      line += `\n${next}`
+      count(next)
+    }
+    const key = tomlKey(line.slice(0, eq).trim())
+    if (!key) continue
+    out.push({ path: [...table, ...key], value: line.slice(eq + 1).trim(), group })
+  }
+  return out
+}
+
+/** A TOML value's strings, quoted either way. */
+export const tomlStringsOf = (text) => tomlStrings(text)
+
+/**
  * What the runner needs from a Codex `config.toml`: each MCP server, as the
  * strings written in its table (its url, its command's arguments, its
  * headers); and the shell environment policy's `exclude` list, and whether

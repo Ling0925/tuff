@@ -200,6 +200,7 @@ export function runnerFor(tuff, { cli = 'claude', cliPath, dir = tmp(), settings
     grok_path: cli === 'grok' ? cliPath : null,
     cursor_path: cli === 'cursor' ? cliPath : null,
     experimental_agy: cli === 'agy',
+    experimental_cursor: cli === 'cursor',
     ...settings,
   }
   const runner = createRunner(s, {

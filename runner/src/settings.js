@@ -110,6 +110,9 @@ export function load({ values = {}, env = process.env, home = env.HOME || homedi
        settings file, to test it, never because the server asked — `true`
        for its direct launch, `"acp"` for it over ACP (`acp.js`). */
     experimental_agy: f.experimental_agy === true || f.experimental_agy === 'acp' ? f.experimental_agy : false,
+    /* Cursor was not seen in a live run ('s second review, L8): the
+       runner starts it only for somebody who said so in the settings file. */
+    experimental_cursor: f.experimental_cursor === true,
   }
 
   let url

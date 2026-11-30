@@ -42,6 +42,11 @@ export const RUNS = say({
     'Its CLI connected another MCP server, so the run was stopped',
     'Sa CLI a connecté un autre serveur MCP, l’exécution a donc été arrêtée',
   ],
+  /* Careful, and a setting of the person's lets the CLI run tools without asking. */
+  autoAllowed: [
+    'Its CLI is set to use tools without asking, so the run didn’t start',
+    'Sa CLI est réglée pour utiliser des outils sans demander, l’exécution n’a donc pas démarré',
+  ],
   escapedRun: [
     'Its CLI tried to start work outside the run, so the run was stopped',
     'Sa CLI a voulu lancer un travail hors de l’exécution, l’exécution a donc été arrêtée',
