@@ -33,30 +33,36 @@ export const RUNS = say({
   yourTuffServer: [
     'Its CLI has another Tuff connection the run couldn’t keep out',
     'Sa CLI a une autre connexion Tuff que l’exécution ne pouvait pas écarter',
+    '它的 CLI 中有一个此次运行无法排除的其他 Tuff 连接',
   ],
   unaskedTool: [
     'Its CLI used a tool without asking, so the run was stopped',
     'Sa CLI a utilisé un outil sans demander, l’exécution a donc été arrêtée',
+    '它的 CLI 未经询问使用了工具，因此此次运行已停止',
   ],
   otherMcp: [
     'Its CLI connected another MCP server, so the run was stopped',
     'Sa CLI a connecté un autre serveur MCP, l’exécution a donc été arrêtée',
+    '它的 CLI 连接了另一个 MCP 服务器，因此此次运行已停止',
   ],
   /* Grok Build under careful: it runs only with “Run commands without asking” on, for now. */
   needsTrusted: [
     'Grok Build runs only with “Run commands without asking” on. Turn it on for this agent on this Mac.',
     'Grok Build ne s’exécute qu’avec « Exécuter des commandes sans demander » activé. Activez-le pour cet agent sur ce Mac.',
+    'Grok Build 仅在开启“Run commands without asking”时运行。请在这台 Mac 上为此代理开启。',
   ],
   /* Careful, and a setting of the person's lets the CLI run tools without asking. */
   autoAllowed: [
     'Its CLI is set to use tools without asking, so the run didn’t start',
     'Sa CLI est réglée pour utiliser des outils sans demander, l’exécution n’a donc pas démarré',
+    '它的 CLI 被设置为未经询问使用工具，因此此次运行未开始',
   ],
   escapedRun: [
     'Its CLI tried to start work outside the run, so the run was stopped',
     'Sa CLI a voulu lancer un travail hors de l’exécution, l’exécution a donc été arrêtée',
+    '它的 CLI 试图在此次运行之外启动工作，因此此次运行已停止',
   ],
-  notSignedIn: ['Its CLI isn’t signed in on that computer', 'Sa CLI n’est pas connectée sur cet ordinateur'],
+  notSignedIn: ['Its CLI isn’t signed in on that computer', 'Sa CLI n’est pas connectée sur cet ordinateur', '它的 CLI 未在该电脑上登录'],
   /* The CLI its manager chose is not on the machine that took the run. */
   cliMissing: [
     (cli: string, machine: string | null) => (machine ? `${cli} isn’t installed on ${machine}` : `${cli} isn’t installed`),

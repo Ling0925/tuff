@@ -212,7 +212,11 @@ export const AGENTS = say({
   ],
   cliNotThere: [(machine: string) => `Not on ${machine}`, (machine: string) => `Absent de ${machine}`],
   /* Grok Build runs only with the Mac's “Run commands without asking” on, for now. */
-  cliNeedsTrusted: ['Grok Build needs “Run commands without asking”.', 'Grok Build a besoin de « Exécuter des commandes sans demander ».'],
+  cliNeedsTrusted: [
+    'Grok Build needs “Run commands without asking”.',
+    'Grok Build a besoin de « Exécuter des commandes sans demander ».',
+    'Grok Build 需要开启“Run commands without asking”。',
+  ],
   cliNotSeen: ['Not found yet', 'Pas encore trouvé'],
   modelLabel: ['Model', 'Modèle'],
   modelHint: ['Leave empty for its default', 'Laissez vide pour le modèle par défaut'],
@@ -336,11 +340,13 @@ export const AGENTS = say({
   runnerStepRun: [
     'It waits for work. Claude Code, Codex, Grok Build or Cursor needs to be installed.',
     'Il attend du travail. Claude Code, Codex, Grok Build ou Cursor doit être installé.',
+    '它会等待任务。需要安装 Claude Code、Codex、Grok Build 或 Cursor。',
   ],
   runnerStepGiveHead: ['Give it a task', 'Attribuez-lui une tâche'],
   runnerStepGive: [
     'It starts its CLI for each one, and you see the steps on the task.',
     'Il lance sa CLI pour chacune, et vous voyez les étapes sur la tâche.',
+    '它会为每个任务启动其 CLI，你可以在任务中看到步骤。',
   ],
   runnerCommand: ['Run this on your computer', 'Lancez ceci sur votre ordinateur'],
   /** Beside New token in the runner's section, where the command has no token in it. */
@@ -369,6 +375,7 @@ export const AGENTS = say({
   runnerNoCli: [
     'It found none of Claude Code, Codex, Grok Build or Cursor on that computer.',
     'Il n’a trouvé ni Claude Code, ni Codex, ni Grok Build, ni Cursor sur cet ordinateur.',
+    '它在该电脑上未找到 Claude Code、Codex、Grok Build 或 Cursor。',
   ],
   reachToRunner: [
     'Tuff stops calling it. Its work waits for the runner on your computer.',
