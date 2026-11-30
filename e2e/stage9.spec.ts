@@ -12729,9 +12729,26 @@ test('the workspace’s settings and a person’s own are two screens, each behi
   // Nothing of the company's on the person's own.
   await expect(page.getByLabel('who_creates_projects')).toHaveCount(0)
 
+  /* Its scrollbar at the window's edge, not a gutter in from it, and the
+     title still over the same left edge as what is under it. */
+  const edges = (whole: string) =>
+    page.evaluate((sel) => {
+      const content = document.querySelector(sel)!
+      const scroller = content.closest('[data-steady]')!
+      const column = scroller.parentElement!
+      const title = column.querySelector('h1')!
+      return {
+        right: Math.round(column.getBoundingClientRect().right - scroller.getBoundingClientRect().right),
+        left: Math.round(title.getBoundingClientRect().left - content.getBoundingClientRect().left),
+      }
+    }, whole)
+  await expect(page.locator('[data-whole="account"]')).toBeVisible()
+  expect(await edges('[data-whole="account"]')).toEqual({ right: 0, left: 0 })
+
   await openSettings(page)
   await expect.poll(() => new URL(page.url()).pathname).toMatch(/\/settings$/)
   await expect(page.getByLabel('who_creates_projects')).toBeVisible()
+  expect(await edges('[data-whole="settings"]')).toEqual({ right: 0, left: 0 })
   // And nothing of the person's on the company's.
   await expect(page.getByTestId('my-title')).toHaveCount(0)
 })
