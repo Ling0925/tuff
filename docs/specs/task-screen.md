@@ -1,9 +1,34 @@
 # A task's own screen
 
-One column, 800 wide, in the middle of the pane. It was two: the words on
-the left and a column of facts down the right with the history and the
-hours under it, so the eye crossed the screen and back for every answer and
-the thing read once a week stood beside the thing read every time.
+One column, at the reading measure, in the middle of the pane. It was two:
+the words on the left and a column of facts down the right with the history
+and the hours under it, so the eye crossed the screen and back for every
+answer and the thing read once a week stood beside the thing read every
+time.
+
+## The column is the measure
+
+660 wide — `--measure` in `theme.css`, the one place the number lives — and
+everything in it takes the whole of it: the title, the facts, the
+description and every block in it, the sub-tasks and blockers, the GitHub
+card, the runs, the comments and their composer, the attachments, the
+hours. A document's page and an announcement's stand in the same column.
+
+660 is seventy characters of the 15-pixel body in the system face (661),
+on the grid. The column was 800 and only the words were held to seventy
+characters, by a `max-width: 70ch` on each paragraph, heading and list —
+so a callout, a picture, a table or the GitHub card ran a hundred and forty
+pixels further right than the text over it, and the page had two right
+edges. We asked for one, as Notion has it: the page is as wide as
+a line should be, and a block is as wide as the page.
+
+What is not words still fits: a wide table scrolls inside its own block, a
+picture is drawn at its own pixel width up to the column's, and a
+document's outline has more room beside a narrower column, not less. On a
+phone the column is the screen less its gutter, as before. The panels
+beside a task (history, hours) stand in the margin past the column's right
+edge where the window has room for them, and take their room from the
+column where it has not.
 
 ## The title
 

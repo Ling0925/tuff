@@ -658,6 +658,20 @@
   --gutter: 24px;
 
   /*
+   * The reading measure: how wide a task's column and a document's are.
+   *
+   * Seventy characters of the 15-pixel body is 661 pixels in the system
+   * face, and this is that on the grid. It was the text alone that was held
+   * to it, by a `max-width: 70ch` on each paragraph, while pictures, tables,
+   * callouts, the GitHub card and the comments ran on to a column of 800 —
+   * so the page had two right edges, and everything that was not a line of
+   * words stood out past the words. Now the column is the measure and every
+   * block in it takes the whole of it, as Notion's page does: one edge for
+   * everything. `docs/specs/task-screen.md`.
+   */
+  --measure: 660px;
+
+  /*
    * The gap between the ground and what floats on it, and the corner they
    * all share.
    *
@@ -2009,14 +2023,12 @@
   margin-top: 0.8em;
 }
 /*
- * The measure. Words wider than about seventy characters make the eye lose
- * its place on the way back, and a task's description or a document at 800
- * wide was a hundred and ten. Tables, code and pictures keep the whole
- * width — they are not lines to be read back along.
+ * No measure of its own. Words wider than about seventy characters make
+ * the eye lose its place on the way back, and that is held by the column a
+ * body stands in — `--measure` — not by each paragraph: held here, the
+ * words stopped at seventy while the pictures, tables and callouts under
+ * them ran to the column's edge, and the page had two right edges.
  */
-.prose-body .ProseMirror > :is(p, h1, h2, h3, ul, ol, blockquote) {
-  max-width: 70ch;
-}
 .prose-body .ProseMirror h1,
 .prose-body .ProseMirror h2,
 .prose-body .ProseMirror h3 {
@@ -2503,7 +2515,7 @@ html[data-follow] .prose-body .ProseMirror a {
   font-weight: 500;
 }
 /* The chat's line: a message, not a page — its own density, not a
-   document's: tighter lines, tighter blocks, no measure. */
+   document's: tighter lines, tighter blocks. */
 .chat-field .ProseMirror {
   line-height: 1.43;
 }
@@ -2513,9 +2525,6 @@ html[data-follow] .prose-body .ProseMirror a {
 .chat-field .ProseMirror li + li,
 .chat-field .ProseMirror li > * + * {
   margin-top: 0;
-}
-.chat-field .ProseMirror > :is(p, h1, h2, h3, ul, ol, blockquote) {
-  max-width: none;
 }
 .prose-body .ProseMirror a {
   color: var(--accent);
@@ -2975,7 +2984,13 @@ html[data-follow] .prose-body .ProseMirror a {
    than a gutter in from it; the words keep their column. */
 .reads {
   margin-inline: calc(-1 * var(--gutter));
-  padding-inline: max(var(--gutter), calc((100% - 800px) / 2 + var(--gutter)));
+  padding-inline: max(var(--gutter), calc((100% - var(--reads, 800px)) / 2 + var(--gutter)));
+}
+/* A document's or an announcement's column: the reading measure, the width
+   an open task's column is held to, so the three things a project opens
+   stand in one column with one right edge. */
+.reads.at-measure {
+  --reads: var(--measure);
 }
 
 /* A message opened from what was found in its room: lit for a moment, so the

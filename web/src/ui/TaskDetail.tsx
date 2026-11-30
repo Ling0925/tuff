@@ -403,7 +403,7 @@ export function TaskDetail({
    * Whether the panel fits beside the task without moving it.
    *
    * Opening the history slid the whole task sideways to make room, on a
-   * screen that had room to spare either side of an 800-wide column. Where
+   * screen that had room to spare either side of the task's column. Where
    * the margin takes the panel, the panel stands in the margin and the task
    * stays where it is being read; only where it does not does the task make
    * way.
@@ -452,7 +452,10 @@ export function TaskDetail({
     const measure = () => {
       const css = getComputedStyle(el)
       const inner = el.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight)
-      setRoomy((inner - 800) / 2 >= 292 + 16)
+      /* The column's width is the reading measure, read from the one token
+         that says it rather than written here a second time. */
+      const words = parseFloat(css.getPropertyValue('--measure')) || 660
+      setRoomy((inner - words) / 2 >= 292 + 16)
       /* A resize moves the column too; it is not a movement to animate. */
       if (column.current) was.current = column.current.getBoundingClientRect().left
     }
@@ -883,15 +886,16 @@ export function TaskDetail({
 
   return (
     /*
-     * The words at 800, their facts beside them, and the two stood in the
-     * middle together.
+     * The words at the reading measure, a panel beside them when one is
+     * open, and the two stood in the middle together.
      *
-     * A task is a column of words with its facts beside it, and across a
-     * wide screen the first became a line forty words long while the second
-     * sat out at the far edge; reading one meant losing the other. It was
-     * held to 1200 for the pair, which let the words run to 850; 640 was
-     * tried and was narrow beside the pictures a description carries. 800
-     * for the words, 320 for the facts and the 32 between them is 1152.
+     * A task is a column of words, and across a wide screen it became a
+     * line forty words long. It was held to 1200, then to 800 with the
+     * words alone held to seventy characters inside it — which left the
+     * pictures, callouts, the GitHub card and the comments a hundred pixels
+     * further out than the text. The column is the measure now (`--measure`,
+     * 660) and everything in it takes its whole width, so the page has one
+     * right edge; the panel's 292 beside it is the rest of the width.
      *
      * Here and not on the pane. The pane holds every tool that is a column
      * of words to this measure, and lets the tasks screen take the width —
@@ -923,12 +927,12 @@ export function TaskDetail({
         data-foot
         className="min-h-0 flex-1 overflow-y-auto pt-4 -mx-[var(--gutter)] px-[var(--gutter)]"
       >
-        <div data-task-body className="relative mx-auto flex w-full max-w-[1092px] justify-center">
+        <div data-task-body className="relative mx-auto flex w-full max-w-[calc(var(--measure)+292px)] justify-center">
           {/* The task on the left and its facts on the right. They were one
           column, with the properties as a row of chips under the title —
           which put the least-read thing on the screen directly in the path of
           the most-read one. */}
-          <div ref={column} className="flex max-w-[800px] min-w-px flex-1 flex-col gap-6">
+          <div ref={column} data-task-column className="flex max-w-[var(--measure)] min-w-px flex-1 flex-col gap-6">
             {/*
           The way back and the task's handle, on the project's own bar.
 

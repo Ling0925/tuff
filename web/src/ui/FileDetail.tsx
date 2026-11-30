@@ -989,12 +989,12 @@ export function FileDetail({
         {/* Files held anywhere over it go into the body — `docs/specs/drop-files.md`. */}
         <div className="relative flex min-h-0 flex-1 flex-col" {...drop.handlers}>
           {drop.held && <DropHere bleed said={EDITOR.dropIntoDocument} />}
-          <div data-foot className="reads min-h-0 flex-1 overflow-y-auto pt-4">
-            {/* As wide as a task's column, and its words held to the same
-              measure, so a document and a task opened one after the other
-              stand in one column. It was 640, and read as the
-              narrower of the two. */}
-            <div ref={column} data-document className="relative max-w-[800px]">
+          <div data-foot className="reads at-measure min-h-0 flex-1 overflow-y-auto pt-4">
+            {/* As wide as a task's column, so a document and a task opened
+              one after the other stand in one column — and that
+              width is the reading measure, so the words, the pictures, the
+              callouts and the comments under them share one right edge. */}
+            <div ref={column} data-document className="relative max-w-[var(--measure)]">
               {/* The open threads' words tinted, the one whose card is open
                 more. Ids are uuids. */}
               {openIds.length > 0 && (

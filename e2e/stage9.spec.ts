@@ -7773,9 +7773,10 @@ test('an open task is held to a width and stood in the middle', async ({ page })
       '   left: Math.round(box.left - room.left),' +
       '   right: Math.round(room.right - box.right) } })()',
   )) as { width: number; room: number; left: number; right: number }
-  // 800 for the words and room for a 292 panel beside them.
-  expect(said.room).toBeGreaterThan(1092)
-  expect(said.width).toBe(1092)
+  // The reading measure for the words (660) and room for a 292 panel beside
+  // them — `docs/specs/task-screen.md`, "The column is the measure".
+  expect(said.room).toBeGreaterThan(952)
+  expect(said.width).toBe(952)
   // Stood in the middle, not pinned to the left with the rest of the room
   // spare — which is what a max width alone would have done.
   expect(Math.abs(said.left - said.right)).toBeLessThanOrEqual(1)
@@ -14177,17 +14178,24 @@ test('a description is set for reading and the chat composer keeps its density',
    * 24-pixel lines on 15-pixel type, and no line longer than seventy
    * characters — the reading setting the best documentation uses.
    * It was 1.43, a chat message's density, on a page.
+   *
+   * The seventy are the column's, not the paragraph's: the column is the
+   * reading measure and every block in it takes its whole width, so the
+   * words and the pictures under them share one right edge
+   * (`docs/specs/task-screen.md`, "The column is the measure").
    */
   const body = await page
     .locator('.prose-body .ProseMirror p')
     .first()
     .evaluate((p) => {
       const s = getComputedStyle(p)
-      return { size: s.fontSize, line: s.lineHeight, measure: s.maxWidth }
+      const column = p.closest('[data-task-column]')!
+      return { size: s.fontSize, line: s.lineHeight, own: s.maxWidth, measure: getComputedStyle(column).maxWidth }
     })
   expect(body.size).toBe('15px')
   expect(body.line).toBe('24px')
-  expect(body.measure).not.toBe('none')
+  expect(body.own).toBe('none')
+  expect(body.measure).toBe('660px')
 
   /* A message is not a page: the composer stays as tight as it was. */
   await page.getByTestId('tool-messages').click()
