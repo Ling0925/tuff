@@ -853,7 +853,7 @@ export function DocsRows({
                   aria-label={W.downloadName(f.name)}
                   title={W.download}
                   onClick={() => void save(f)}
-                  className="flex size-8 shrink-0 items-center justify-center rounded-full mouse:hover:bg-[var(--hover)] text-ink-2"
+                  className="flex size-8 shrink-0 items-center justify-center rounded-full opacity-0 transition-opacity duration-150 ease-out on-group-hover:opacity-100 focus-visible:opacity-100 max-[1023px]:opacity-100 mouse:hover:bg-[var(--hover)] text-ink-2"
                 >
                   <Icon name="download" size={16} />
                 </button>
