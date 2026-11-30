@@ -1,7 +1,7 @@
 /**
  * A task written out for an agent to read.
  *
- * What "Copy as prompt" puts on the clipboard: the task's handle, title and
+ * What "View as prompt" shows and copies: the task's handle, title and
  * address, the facts it is triaged by, its description as Markdown, its
  * parts, its comments, and every picture and file in it as a link. Markdown
  * because that is what a coding agent reads best, in a terminal or a chat.

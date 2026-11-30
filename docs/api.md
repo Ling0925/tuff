@@ -1640,7 +1640,7 @@ it. Whether it is open is not stored — every reader draws it folded.
 Markdown written through a token or from GitHub makes them from GitHub's
 alerts (`> [!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, `[!CAUTION]`)
 and from `<details><summary>…</summary> … </details>`; Markdown written out
-(Copy as prompt, GitHub) writes them back the same way, and a callout that
+(View as prompt, GitHub) writes them back the same way, and a callout that
 is not one of the five alerts as a quote with its emoji first.
 
 **An attachment is a node holding a file id, never a URL.**

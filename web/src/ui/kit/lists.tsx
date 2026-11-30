@@ -35,6 +35,11 @@ export function useListKeys<T>(items: T[], onOpen: (item: T) => void): { at: num
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null
       if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return
+      /* Not while a window is open over the list: its keys are the
+         window's. Return on a window's focused button opened the row the
+         pointer had last been on, and its preventDefault took the press
+         from the button — View as prompt's Copy did nothing. */
+      if (document.querySelector('[data-scrim]')) return
       const { items: list, onOpen: open } = ref.current
       if (list.length === 0) return
 
