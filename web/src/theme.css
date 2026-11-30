@@ -15,6 +15,18 @@
 }
 
 /*
+ * `touch:` — a phone's or a tablet's screen, told apart from the first
+ * frame by the stylesheet rather than by a script that runs later: what is
+ * not for a phone (the landing's Mac download) is never drawn there, so
+ * nothing moves when the script would have found out.
+ */
+@custom-variant touch {
+  @media (hover: none) and (pointer: coarse) {
+    @slot;
+  }
+}
+
+/*
  * Something shown while the pointer is over the thing it belongs to.
  *
  * Tailwind's `group-hover:` writes "under a hovered `:where(.group)`", and

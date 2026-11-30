@@ -37,6 +37,7 @@ export const site = [
   '/welcome',
   '/pricing',
   '/about',
+  '/download',
   '/changelog',
   '/changelog/*',
   '/help',

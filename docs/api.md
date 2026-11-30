@@ -462,8 +462,9 @@ app's own pages stand at (`workspace_slug_allowed`) — `privacy`, `terms`
 and `legal` among them since the privacy policy took `/privacy`,
 `verify` since the confirmation link took `/verify/…`, and `compare`,
 `for`, `refunds` and `alternatives` since the site's pages stand there,
-and `changelog` since what changed came back at `/changelog` (migration
-226).
+`changelog` since what changed came back at `/changelog` (migration
+226), and `download` since the Mac app's page took `/download` (migration
+354).
 
 **A workspace may wear its own brand** — `brand`, `{ name, icon_url,
 mark_icon, mark_tint }` or null — on what it shows to people: a shared

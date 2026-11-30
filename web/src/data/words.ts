@@ -98,8 +98,8 @@ export function fromSystem(): Tongue {
 const SPOKEN: readonly Tongue[] = ['en', 'fr']
 const HEARD: readonly Tongue[] = ['en', 'fr']
 
-/** The public site's pages in English: the landing, Help, the comparisons, the legal pages, what changed. */
-const SITE_PAGE = /^\/(welcome|pricing|about|compare|alternatives|for|help|privacy|terms|refunds|changelog)(\/|$)/
+/** The public site's pages in English: the landing, Help, the comparisons, the legal pages, what changed, the download. */
+const SITE_PAGE = /^\/(welcome|pricing|about|download|compare|alternatives|for|help|privacy|terms|refunds|changelog)(\/|$)/
 
 /**
  * The language a page of the public site is in, which is its address's —
