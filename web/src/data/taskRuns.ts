@@ -29,7 +29,7 @@ const ENDED_STAYS = 5000
 export type EndedRun = { agent_name: string; state: 'failed' | 'stopped'; until: number }
 
 let project: string | null = null
-let going = new Map<string, OpenRun>()
+let going = new Map<string, TaskRun>()
 const ended = new Map<string, EndedRun>()
 const heard = new Map<string, Set<() => void>>()
 let clock = Date.now()
@@ -75,13 +75,23 @@ function sweepSoon(): void {
   }, Math.max(0, next) + 50)
 }
 
-/* The one run a task's line says: the one at work before one waiting, the newest of each. */
-function byTask(runs: OpenRun[]): Map<string, OpenRun> {
-  const out = new Map<string, OpenRun>()
+/** The run a task's line says, and the other agents going on the same task. */
+export type TaskRun = OpenRun & { also: string[] }
+
+/* The one run a task's line says: the one at work before one waiting, the
+   newest of each — and, beside it, every other agent going on that task,
+   so two agents on one task are both named. */
+function byTask(runs: OpenRun[]): Map<string, TaskRun> {
+  const out = new Map<string, TaskRun>()
+  const agents = new Map<string, Map<string, string>>()
   for (const r of runs) {
     const had = out.get(r.task_id)
-    if (!had || (had.state === 'queued' && r.state === 'running')) out.set(r.task_id, r)
+    if (!had || (had.state === 'queued' && r.state === 'running')) out.set(r.task_id, { ...r, also: [] })
+    let a = agents.get(r.task_id)
+    if (!a) agents.set(r.task_id, (a = new Map()))
+    if (!a.has(r.agent_id)) a.set(r.agent_id, r.agent_name)
   }
+  for (const [t, r] of out) r.also = [...(agents.get(t) ?? [])].filter(([id]) => id !== r.agent_id).map(([, name]) => name)
   return out
 }
 
@@ -104,7 +114,8 @@ function keep(of: string, runs: OpenRun[], settleGone: boolean): void {
   const changed = new Set<string>()
   for (const [t, r] of going) {
     const had = was.get(t)
-    if (!had || had.run_id !== r.run_id || had.state !== r.state || had.step_title !== r.step_title) changed.add(t)
+    if (!had || had.run_id !== r.run_id || had.state !== r.state || had.step_title !== r.step_title || had.also.join() !== r.also.join())
+      changed.add(t)
     /* Going again: the ended line gives way. */
     if (ended.delete(t)) changed.add(t)
   }
@@ -199,13 +210,13 @@ const minutes = (r: OpenRun, now: number) => (r.started_at ? Math.floor((now - D
 /* What a drawing shows, as a string: equal strings draw the same, so nothing else is drawn again. */
 function snapshot(task: string): string {
   const r = going.get(task)
-  if (r) return `${r.run_id}|${r.state}|${r.step_title ?? ''}|${minutes(r, clock)}`
+  if (r) return `${r.run_id}|${r.state}|${r.step_title ?? ''}|${minutes(r, clock)}|${r.also.join()}`
   const e = ended.get(task)
   return e ? `ended|${e.state}|${e.agent_name}` : ''
 }
 
 /** The run under way on one task, or one that just ended badly; nothing when `taskId` is null. */
-export function useRunOn(taskId: string | null): { run: OpenRun | null; ended: EndedRun | null; now: number } {
+export function useRunOn(taskId: string | null): { run: TaskRun | null; ended: EndedRun | null; now: number } {
   const sub = subOf(taskId)
   useSyncExternalStore(sub, () => (taskId ? snapshot(taskId) : ''))
   if (!taskId) return { run: null, ended: null, now: clock }

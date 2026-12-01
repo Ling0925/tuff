@@ -1,6 +1,6 @@
 import { type CSSProperties, useEffect, useRef, useState } from 'react'
 import { asLine } from '../../data/runs.js'
-import { type EndedRun, type OpenRun, useRunOn } from '../../data/taskRuns.js'
+import { type EndedRun, type TaskRun, useRunOn } from '../../data/taskRuns.js'
 import { RUNS as R } from '../../words/runs.js'
 import { took } from '../taskDetail/runs.jsx'
 
@@ -112,13 +112,17 @@ function whenClear(el: HTMLElement | null, go: () => void): () => void {
 
 type Said = { text: string; state: 'queued' | 'running' | 'failed' | 'stopped' }
 
-function goingSaid(r: OpenRun, now: number): Said {
-  if (r.state === 'queued') return { text: `${r.agent_name} · ${R.lineQueued}`, state: 'queued' }
-  const step = r.step_title ? asLine(r.step_title) : ''
+function goingSaid(r: TaskRun, now: number): Said {
+  /* Several agents on it: all named, and no step — one step under two
+     names says one of them is doing it. */
+  const who =
+    r.also.length === 0 ? r.agent_name : r.also.length === 1 ? `${r.agent_name} + ${r.also[0]}` : `${r.agent_name} + ${r.also.length}`
+  if (r.state === 'queued') return { text: `${who} · ${R.lineQueued}`, state: 'queued' }
+  const step = r.step_title && r.also.length === 0 ? asLine(r.step_title) : ''
   const ms = r.started_at ? now - Date.parse(r.started_at) : 0
   /* Minutes, past the first: a number turning over every second under a
      title is a thing to look at, and this is not. */
-  const parts = [r.agent_name, step || R.lineWorking, ...(ms >= 60_000 ? [took(ms)] : [])]
+  const parts = [who, step || R.lineWorking, ...(ms >= 60_000 ? [took(ms)] : [])]
   return { text: parts.join(' · '), state: 'running' }
 }
 

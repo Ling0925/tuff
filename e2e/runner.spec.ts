@@ -142,6 +142,95 @@ test('a runner’s run is drawn on the task whole: its steps open to their detai
   })
 })
 
+/*
+ * Two agents given one task each get a run and work at once, neither seeing
+ * the other's — so each has its own block on the task, the card names both,
+ * and the assignee menu says so before the second is picked.
+ */
+test('two agents at work on one task: a block each with its own Stop, both named on the card, and the menu says so', async ({ page }) => {
+  await login(page)
+  await openProject(page, 'Website')
+  const stamp = Date.now()
+  const made = await page.evaluate(async (n) => {
+    const s = JSON.parse(localStorage.getItem('session') ?? '{}') as { access_token?: string }
+    const h = { authorization: `Bearer ${s.access_token}`, 'x-api-version': '1', 'content-type': 'application/json' }
+    const projects = (await (await fetch('/api/projects', { headers: h })).json()) as { projects: { id: string; name: string }[] }
+    const p = projects.projects.find((x) => x.name === 'Website')!
+    const agents: { id: string; token: string; name: string }[] = []
+    for (const k of ['A', 'B']) {
+      const name = `Pair${k} ${String(n).slice(-5)}`
+      const r = await fetch('/api/agents', {
+        method: 'POST',
+        headers: h,
+        body: JSON.stringify({ name, project_ids: [p.id], reach: 'runner' }),
+      })
+      if (!r.ok) return { error: `agents ${r.status}` }
+      const { agent_id, token } = (await r.json()) as { agent_id: string; token: string }
+      agents.push({ id: agent_id, token, name })
+    }
+    const t = await fetch(`/api/projects/${p.id}/tasks`, {
+      method: 'POST',
+      headers: h,
+      body: JSON.stringify({ title: `Pair me ${n}`, assignee_ids: agents.map((a) => a.id) }),
+    })
+    if (!t.ok) return { error: `task ${t.status}` }
+    return { agents }
+  }, stamp)
+  if ('error' in made) throw new Error(made.error)
+  const [a, b] = made.agents as [{ id: string; token: string; name: string }, { id: string; token: string; name: string }]
+
+  /* Both runners take their run; each says a step. */
+  const runs: string[] = []
+  for (const x of [a, b]) {
+    expect((await asRunner(page, x.token, '/runner/hello', HELLO)).status).toBe(200)
+    const claimed = await asRunner(page, x.token, '/runner/claim', { machine: 'MacBook-Pro', cli: 'claude', cli_version: '2.1.332' })
+    expect(claimed.status).toBe(200)
+    const id = (claimed.body.run as { id: string }).id
+    runs.push(id)
+    await asRunner(page, x.token, `/runner/runs/${id}/steps`, { steps: [{ seq: 0, kind: 'thought', title: `${x.name} thinking` }] })
+  }
+
+  /* The row names both, with no one step under two names. */
+  await page.reload()
+  await expect(page.getByTestId('tool-tasks')).toBeVisible({ timeout: 30_000 })
+  const row = page
+    .locator('[data-task]')
+    .filter({ hasText: `Pair me ${stamp}` })
+    .first()
+  await expect(row.locator('[data-run-line-said]')).toHaveText(new RegExp(`^(${a.name} \\+ ${b.name}|${b.name} \\+ ${a.name}) · `), {
+    timeout: 15_000,
+  })
+  await expect(row.locator('[data-run-line-said]')).not.toContainText('thinking')
+
+  /* The menu: each agent's row says the other is on it too. */
+  await row.locator(`[data-who="${a.id},${b.id}"]`).click()
+  await expect(page.locator(`[data-who-menu] [data-who-pick="${a.id}"] [data-who-also]`)).toHaveText(`${b.name} is on it too`)
+  await expect(page.locator(`[data-who-menu] [data-who-pick="${b.id}"] [data-who-also]`)).toHaveText(`${a.name} is on it too`)
+  await page.keyboard.press('Escape')
+
+  /* The task: a block each, each with its step and Stop. */
+  await row.locator('[data-open-task]').first().click()
+  const blocks = page.locator('[data-task-runs] [data-run-block]')
+  await expect(blocks).toHaveCount(2, { timeout: 15_000 })
+  await expect(page.locator('[data-task-runs] [data-run-step]')).toContainText([`thinking`, `thinking`])
+  const first = page.locator(`[data-run-block="${runs[0]}"]`)
+  const second = page.locator(`[data-run-block="${runs[1]}"]`)
+  await expect(first.getByTestId('run-stop')).toHaveCount(1)
+  await expect(second.getByTestId('run-stop')).toHaveCount(1)
+  const order = await blocks.evaluateAll((els) => els.map((e) => e.getAttribute('data-run-block')))
+
+  /* Stopping one leaves the other at work, and both blocks where they were. */
+  await first.getByTestId('run-stop').click()
+  await expect(first.locator('[data-run-said]')).toHaveText('Stopping…')
+  await expect(second.locator('[data-run-said]')).toHaveText(/^Working · /)
+  expect((await asRunner(page, a.token, `/runner/runs/${runs[0]}/finish`, { outcome: 'stopped' })).status).toBe(200)
+  await expect(first.locator('[data-run-said]')).toHaveText(/^Stopped by /, { timeout: 15_000 })
+  expect(await blocks.evaluateAll((els) => els.map((e) => e.getAttribute('data-run-block')))).toEqual(order)
+  await expect(first.getByTestId('run-stop')).toHaveCount(0)
+  await expect(second.getByTestId('run-stop')).toHaveCount(1)
+  expect((await asRunner(page, b.token, `/runner/runs/${runs[1]}/finish`, { outcome: 'done' })).status).toBe(200)
+})
+
 test('the connect window offers a runner, and hands over the command with its token', async ({ page }) => {
   await login(page)
   await page.getByTestId('nav-members').click()

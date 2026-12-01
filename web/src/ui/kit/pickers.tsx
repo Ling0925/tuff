@@ -93,6 +93,19 @@ export function WhoPick({
      already: shown, greyed, saying whose it is.
      One on it can still be taken off. */
   const closed = (p: PersonInWorkspace | null) => Boolean(p?.agent && p.may_give_work === false && !on.includes(p.actor_id))
+  /* The other agents that have the task: two at once each work on their
+     own, so an agent's row says so before it is picked — in its second
+     line, so no row changes height. Not for several tasks at
+     once, where a pick is the whole answer. */
+  const besides = (p: PersonInWorkspace | null): string[] =>
+    p?.agent && !one
+      ? on
+          .filter((id) => id !== p.actor_id)
+          .flatMap((id) => {
+            const o = people.find((x) => x.actor_id === id)
+            return o?.agent ? [o.name] : []
+          })
+      : []
   const pick = (id: string | null) => {
     if (id !== null && closed(people.find((p) => p.actor_id === id) ?? null)) return
     if (id === null) {
@@ -123,6 +136,10 @@ export function WhoPick({
      search is for finding somebody, and the row that means "no-one" is
      not something anybody searches for. */
   const rows = typed.trim() ? found : [null, ...people]
+  /* Wider where there are agents, so *Claude Code is on it too* fits under
+     a name — and by whether there are any, never by what is picked, so the
+     menu does not change size under the pointer. */
+  const wide = people.some((p) => p.agent) ? 260 : 220
 
   useEffect(() => {
     if (!at) return
@@ -234,10 +251,10 @@ export function WhoPick({
           role="menu"
           className="fixed z-40"
           style={{
-            left: inWindow(at.x, 220, at.r),
+            left: inWindow(at.x, wide, at.r),
             top: at.y + 6 + rows.length * 36 > window.innerHeight ? undefined : at.y + 6,
             bottom: at.y + 6 + rows.length * 36 > window.innerHeight ? window.innerHeight - at.y + 26 : undefined,
-            width: 220,
+            width: wide,
           }}
         >
           {/* Glass, like the calendar and for the same reason: `glass.md`
@@ -294,12 +311,17 @@ export function WhoPick({
                   since…" took the row's width and left the name none. */}
                   <span className="flex min-w-px flex-1 flex-col">
                     <span className="truncate">{p?.name ?? W.noOne}</span>
-                    {p?.agent && (
-                      /* Whose it is wraps rather than being cut: the name is the point. */
-                      <span data-who-agent className={`text-badge text-ink-3 ${closed(p) ? '' : 'truncate'}`}>
-                        {closed(p) ? W.takesOnlyFrom(p.connected_by_name ?? W.agent, p.chosen_others ?? 0) : agentLabel(p)}
-                      </span>
-                    )}
+                    {p?.agent &&
+                      (closed(p) || besides(p).length === 0 ? (
+                        /* Whose it is wraps rather than being cut: the name is the point. */
+                        <span data-who-agent className={`text-badge text-ink-3 ${closed(p) ? '' : 'truncate'}`}>
+                          {closed(p) ? W.takesOnlyFrom(p.connected_by_name ?? W.agent, p.chosen_others ?? 0) : agentLabel(p)}
+                        </span>
+                      ) : (
+                        <span data-who-agent data-who-also className="truncate text-badge text-ink-2" title={W.alsoOnItWhy}>
+                          {W.alsoOnIt(besides(p))}
+                        </span>
+                      ))}
                   </span>
                   {(p ? on.includes(p.actor_id) : !one && on.length === 0) && <Icon name="tasks" size={14} className="text-ink-2" />}
                   {/* The digits are the shortcut for the list as it stands, so

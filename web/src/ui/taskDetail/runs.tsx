@@ -12,10 +12,10 @@ import { cliName } from '../../data/clis.js'
 /**
  * An agent's runs on a task.
  *
- * Under the description: the run block — the agent, what it is doing and
- * for how long, the step it is on, its steps each opening to its detail,
- * and Stop while it runs — and below it the task's runs, each pressed to
- * put it in the block. Drawn from the task's own read, so it opens whole
+ * Under the description: a block for each run going — the agent, what it
+ * is doing and for how long, the step it is on, its steps each opening to
+ * its detail, and Stop while it runs — and below them the task's runs, a
+ * finished one pressed to put it in a block of its own. Drawn from the task's own read, so it opens whole
  * with the task; read again when the project's socket says `agent.run`
  * about this task, and the steps open only on a press.
  */
@@ -113,63 +113,67 @@ export function useNow(going: boolean): number {
   return now
 }
 
+/**
+ * Which runs have a block: every one that is going, in the order they were
+ * woken, so a second agent at work on the task is drawn as the first is;
+ * one that had a block keeps it once it ends, while the task is
+ * open, so a block does not go from under the reader — until a newer run of
+ * the same agent takes its place; and a finished one pressed in the list,
+ * last. With nothing going and nothing pressed, the newest.
+ */
+export function blocksOf(runs: Run[], kept: ReadonlySet<string>, chosen: string | null): Run[] {
+  const newer = new Map<string, string>()
+  for (const r of runs) if (!newer.has(r.agent_id)) newer.set(r.agent_id, r.id)
+  const going = runs
+    .filter((r) => isLive(r) || (kept.has(r.id) && newer.get(r.agent_id) === r.id))
+    .filter((r) => r.id !== chosen || isLive(r))
+    .reverse()
+  const picked = chosen ? runs.find((r) => r.id === chosen && !going.includes(r)) : undefined
+  const out = picked ? [...going, picked] : going
+  return out.length ? out : runs.slice(0, 1)
+}
+
 export function RunBlock({ taskId, runs, onRuns }: { taskId: string; runs: Run[]; onRuns: (next: Run[]) => void }) {
   const [chosen, setChosen] = useState<string | null>(null)
-  const run = runs.find((r) => r.id === chosen) ?? runs[0] ?? null
-  const [open, setOpen] = useState(false)
-  const [steps, setSteps] = useState<Step[] | null>(null)
-  const [said, setSaid] = useState<string | null>(null)
+  /* The runs that have had a block while this task is open. */
+  const [kept, setKept] = useState<ReadonlySet<string>>(() => new Set())
   /* Whether there are older runs than the ones here: unknown until a page
      says, and a full first page says there may be. */
   const [more, setMore] = useState<boolean | null>(null)
   const older = more ?? runs.length >= 5
-  const now = useNow(Boolean(run && run.state === 'running'))
+  const now = useNow(runs.some((r) => r.state === 'running'))
   const runsRef = useRef(runs)
   runsRef.current = runs
-  const openRef = useRef({ open, run: run?.id ?? null, last: -1 })
-  openRef.current = { open, run: run?.id ?? null, last: steps?.length ? steps[steps.length - 1]!.seq : -1 }
+  const blocks = blocksOf(runs, kept, chosen)
+  const fresh = blocks.filter((r) => isLive(r) && !kept.has(r.id))
+  if (fresh.length) setKept(new Set([...kept, ...fresh.map((r) => r.id)]))
 
-  /* Another task, another block: nothing chosen, nothing open. */
+  /* Another task, another block: nothing chosen, nothing kept. */
   // biome-ignore lint/correctness/useExhaustiveDependencies: a different task starts the block again
   useEffect(() => {
     setChosen(null)
-    setOpen(false)
-    setSteps(null)
-    setSaid(null)
+    setKept(new Set())
     setMore(null)
   }, [taskId])
 
-  /* The steps of the run in the block, read when they are opened — or, read
-     ahead on the pointer, already there. */
-  const readSteps = async (id: string, after?: number) => {
-    const key = `run-steps:${id}`
-    const r = await readRun(id, after)
-    const had = after !== undefined ? (recall<Step[]>(key) ?? []) : []
-    const all = [...had.filter((s) => !r.steps.some((n) => n.seq === s.seq)), ...r.steps].sort((a, b) => a.seq - b.seq)
-    remember(key, all)
-    if (openRef.current.run === id) setSteps(all)
-    return r.run
-  }
-
   /* What the project's socket says about this task's runs: the first page
-     read again, the older ones kept; the open steps read from where they
-     were. A clock reads again too while a run is going and nothing is
-     heard — a task opened where no project's socket listens. */
-  // biome-ignore lint/correctness/useExhaustiveDependencies: readSteps closes over refs, read when heard
+     read again, the older ones kept. Each block reads its own open steps
+     when its run's count of them moves. A clock reads again too while a
+     run is going and nothing is heard — a task opened where no project's
+     socket listens. */
+  // biome-ignore lint/correctness/useExhaustiveDependencies: onRuns is the screen's setter
   useEffect(() => {
     let alive = true
-    const again = async (runId?: string) => {
+    const again = async () => {
       const page = await readRuns(taskId).catch(() => null)
       if (!alive || !page) return
       const fresh = new Set(page.runs.map((r) => r.id))
       const last = page.runs[page.runs.length - 1]
       const older = runsRef.current.filter((r) => !fresh.has(r.id) && (!last || r.queued_at < last.queued_at))
       onRuns([...page.runs, ...older])
-      const o = openRef.current
-      if (o.open && o.run && (!runId || runId === o.run)) await readSteps(o.run, o.last).catch(() => {})
     }
-    const off = onRunHeard((t, runId) => {
-      if (t === taskId) void again(runId)
+    const off = onRunHeard((t) => {
+      if (t === taskId) void again()
     })
     const tick = setInterval(() => {
       if (runsRef.current.some(isLive)) void again()
@@ -181,10 +185,10 @@ export function RunBlock({ taskId, runs, onRuns }: { taskId: string; runs: Run[]
     }
   }, [taskId])
 
-  if (!run) return null
+  if (blocks.length === 0) return null
 
-  async function stop(r: Run) {
-    setSaid(null)
+  /** Stops one; false if the server would not. */
+  async function stop(r: Run): Promise<boolean> {
     const was = runsRef.current
     /* At once: a queued run ends here, a running one says it is stopping. */
     onRuns(
@@ -194,88 +198,25 @@ export function RunBlock({ taskId, runs, onRuns }: { taskId: string; runs: Run[]
     )
     try {
       await api(`/runs/${r.id}/stop`, { method: 'POST' })
+      return true
     } catch {
       onRuns(was)
-      setSaid(R.couldntStop)
+      return false
     }
   }
 
-  const toggle = () => {
-    const next = !open
-    setOpen(next)
-    if (next) {
-      setSteps(recall<Step[]>(`run-steps:${run.id}`) ?? null)
-      void readSteps(run.id).catch(() => {})
-    }
-  }
-
-  const count = Number(run.steps_count ?? 0)
+  const shown = new Set(blocks.map((r) => r.id))
   return (
     <section data-task-runs className="flex shrink-0 flex-col gap-2">
-      <Panel>
-        <div data-run-block={run.id} data-run-state={run.state} className="flex items-center gap-3 px-4 py-3">
-          <Avatar id={run.agent_id} name={run.agent_name} url={run.agent_avatar_url} size={24} on="var(--panel)" />
-          <div className="flex min-w-px flex-1 flex-col">
-            <span className="truncate text-base font-medium text-ink">{run.agent_name}</span>
-            <span data-run-said className="truncate text-sm text-ink-3 tabular-nums" title={reasonSaid(run)}>
-              {stateSaid(run, now)}
-            </span>
-          </div>
-          {run.can_stop && (
-            <Button data-testid="run-stop" aria-label={R.stopOf(run.agent_name)} onClick={() => void stop(run)}>
-              {R.stop}
-            </Button>
-          )}
-        </div>
-        {run.step && (
-          <>
-            <Hairline inset={16} />
-            <div className="flex items-center gap-3 px-4 py-3" title={asLine(run.step.title)}>
-              <span className="flex size-5 shrink-0 items-center justify-center text-ink-3" aria-hidden>
-                <Icon name={GLYPH[run.step.kind]} size={14} />
-              </span>
-              <span data-run-step className="min-w-px flex-1 truncate text-base text-ink-2">
-                {asLine(run.step.title)}
-              </span>
-            </div>
-          </>
-        )}
-        <Hairline inset={16} />
-        <button
-          type="button"
-          data-row
-          data-testid="run-steps-toggle"
-          aria-expanded={open}
-          onPointerEnter={() => {
-            if (!open && recall(`run-steps:${run.id}`) === null) void readSteps(run.id).catch(() => {})
-          }}
-          onClick={toggle}
-          className="flex h-10 shrink-0 items-center justify-between gap-3 px-4 text-left text-sm text-ink-2"
-        >
-          <span className="flex items-center gap-2">
-            <span
-              className="transition-transform duration-150 ease-[var(--ease-out)]"
-              style={{ transform: open ? 'rotate(90deg)' : 'none' }}
-            >
-              <Icon name="chevR" size={12} />
-            </span>
-            {open ? R.hideSteps : R.showSteps}
-          </span>
-          <span className="tabular-nums text-ink-3">{R.steps(count)}</span>
-        </button>
-        {open && <StepList key={run.id} steps={steps} />}
-      </Panel>
-      {said && (
-        <p role="alert" className="px-1 text-sm text-danger">
-          {said}
-        </p>
-      )}
+      {blocks.map((r) => (
+        <RunPanel key={r.id} run={r} onStop={stop} />
+      ))}
       {runs.length > 1 && (
         <Panel>
           {runs.map((r, i) => (
             <div key={r.id} className="contents">
               {i > 0 && <Hairline inset={16} />}
-              <RunLine run={r} now={now} on={r.id === run.id} onPress={() => setChosen(r.id)} />
+              <RunLine run={r} now={now} on={shown.has(r.id)} onPress={() => setChosen(isLive(r) ? null : r.id)} />
             </div>
           ))}
           {older && (
@@ -302,6 +243,119 @@ export function RunBlock({ taskId, runs, onRuns }: { taskId: string; runs: Run[]
         </Panel>
       )}
     </section>
+  )
+}
+
+/**
+ * One run's block: the agent, what it is doing and for how long, the step
+ * it is on, its steps opening on a press, and Stop while it runs. Its own
+ * steps, read when they are opened — or, read ahead on the pointer, already
+ * there — and read on from the last one whenever the run says it has more.
+ */
+function RunPanel({ run, onStop }: { run: Run; onStop: (r: Run) => Promise<boolean> }) {
+  const [open, setOpen] = useState(false)
+  const [steps, setSteps] = useState<Step[] | null>(null)
+  const [said, setSaid] = useState<string | null>(null)
+  const now = useNow(run.state === 'running')
+  const openRef = useRef({ open, last: -1 })
+  openRef.current = { open, last: steps?.length ? steps[steps.length - 1]!.seq : -1 }
+
+  const readSteps = async (after?: number) => {
+    const key = `run-steps:${run.id}`
+    const r = await readRun(run.id, after)
+    const had = after !== undefined ? (recall<Step[]>(key) ?? []) : []
+    const all = [...had.filter((s) => !r.steps.some((n) => n.seq === s.seq)), ...r.steps].sort((a, b) => a.seq - b.seq)
+    remember(key, all)
+    if (openRef.current.open) setSteps(all)
+    return r.run
+  }
+
+  const count = Number(run.steps_count ?? 0)
+  /* More steps than were read, or the run changed state: read on from the last one. */
+  // biome-ignore lint/correctness/useExhaustiveDependencies: readSteps closes over refs
+  useEffect(() => {
+    const o = openRef.current
+    if (o.open) void readSteps(o.last).catch(() => {})
+  }, [count, run.state])
+
+  const toggle = () => {
+    const next = !open
+    setOpen(next)
+    openRef.current.open = next
+    if (next) {
+      setSteps(recall<Step[]>(`run-steps:${run.id}`) ?? null)
+      void readSteps().catch(() => {})
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-2">
+      <Panel>
+        <div data-run-block={run.id} data-run-state={run.state} className="flex items-center gap-3 px-4 py-3">
+          <Avatar id={run.agent_id} name={run.agent_name} url={run.agent_avatar_url} size={24} on="var(--panel)" />
+          <div className="flex min-w-px flex-1 flex-col">
+            <span className="truncate text-base font-medium text-ink">{run.agent_name}</span>
+            <span data-run-said className="truncate text-sm text-ink-3 tabular-nums" title={reasonSaid(run)}>
+              {stateSaid(run, now)}
+            </span>
+          </div>
+          {run.can_stop && (
+            <Button
+              data-testid="run-stop"
+              aria-label={R.stopOf(run.agent_name)}
+              onClick={async () => {
+                setSaid(null)
+                if (!(await onStop(run))) setSaid(R.couldntStop)
+              }}
+            >
+              {R.stop}
+            </Button>
+          )}
+        </div>
+        {run.step && (
+          <>
+            <Hairline inset={16} />
+            <div className="flex items-center gap-3 px-4 py-3" title={asLine(run.step.title)}>
+              <span className="flex size-5 shrink-0 items-center justify-center text-ink-3" aria-hidden>
+                <Icon name={GLYPH[run.step.kind]} size={14} />
+              </span>
+              <span data-run-step className="min-w-px flex-1 truncate text-base text-ink-2">
+                {asLine(run.step.title)}
+              </span>
+            </div>
+          </>
+        )}
+        <Hairline inset={16} />
+        <button
+          type="button"
+          data-row
+          data-testid="run-steps-toggle"
+          aria-expanded={open}
+          onPointerEnter={() => {
+            if (!open && recall(`run-steps:${run.id}`) === null) void readSteps().catch(() => {})
+          }}
+          onClick={toggle}
+          className="flex h-10 shrink-0 items-center justify-between gap-3 px-4 text-left text-sm text-ink-2"
+        >
+          <span className="flex items-center gap-2">
+            <span
+              className="transition-transform duration-150 ease-[var(--ease-out)]"
+              style={{ transform: open ? 'rotate(90deg)' : 'none' }}
+            >
+              <Icon name="chevR" size={12} />
+            </span>
+            {open ? R.hideSteps : R.showSteps}
+          </span>
+          <span className="tabular-nums text-ink-3">{R.steps(count)}</span>
+        </button>
+        {open && <StepList key={run.id} steps={steps} />}
+      </Panel>
+      {said && (
+        <p role="alert" className="px-1 text-sm text-danger">
+          {said}
+        </p>
+      )}
+    </div>
   )
 }
 

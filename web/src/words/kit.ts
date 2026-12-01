@@ -71,6 +71,16 @@ export const KIT = say({
         : `N’accepte du travail que de ${name}`,
   ],
   notTold: ['Won’t be told', 'Ne sera pas prévenu'],
+  /* Under an agent in the assignee menu while another agent has the task:
+     both work at once, each on its own. */
+  alsoOnIt: [
+    (names: string[]) => (names.length === 1 ? `${names[0]} is on it too` : `${names.length} other agents are on it`),
+    (names: string[]) => (names.length === 1 ? `${names[0]} y est aussi` : `${names.length} autres agents y travaillent`),
+  ],
+  alsoOnItWhy: [
+    'They work at the same time, each on its own, and don’t see each other’s work.',
+    'Ils travaillent en même temps, chacun de son côté, sans voir le travail de l’autre.',
+  ],
   projectIs: [(name: string) => `Project: ${name}`, (name: string) => `Projet : ${name}`],
   chooseAProject: ['Choose a project', 'Choisir un projet'],
   findAProject: ['Find a project', 'Trouver un projet'],
