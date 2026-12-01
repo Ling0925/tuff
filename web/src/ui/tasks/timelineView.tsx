@@ -6,6 +6,7 @@ import { TIMELINE as W } from '../../words/timeline.js'
 import { Resizer, WhoPick, useWidth, whoOf, writtenDay } from '../kit.jsx'
 import { underWay, workingAgent } from '../../data/agentWorking.js'
 import { NewDialog } from '../New.jsx'
+import { CreateButton } from '../Create.jsx'
 import { Dot, markColor } from '../kit/marks.jsx'
 import { Icon } from '../glyphs.jsx'
 import { HOLD_MS, THRESHOLD, useCarrying } from '../useDrag.js'
@@ -99,9 +100,7 @@ type Row =
   | { kind: 'band'; list: List; count: number; top: number }
   /* Every task of the list, dated or not: one with no dates is an empty
      row on the scale, to draw its bar on. */
-  | { kind: 'task'; task: Task; mark: Mark | null; list: List; top: number; first: boolean }
-  /* The band's last row: a task made here is made in this list. */
-  | { kind: 'add'; list: List; top: number; first: boolean }
+  | { kind: 'task'; task: Task; mark: Mark | null; list: List; top: number; first: boolean; last: boolean }
 
 /** A band's block: where it starts and ends, and its panel of rows. */
 type Block = { id: string; top: number; bottom: number; panel: { top: number; bottom: number } | null }
@@ -223,8 +222,7 @@ export function TimelineView({
        so the View menu's whose, labels and order are the board's answers,
        and a task they leave out is not a row. */
     /* Each band the List view's block: its head on the block's ground, its
-       rows and + Add task on a lighter panel inset under it, a gap before
-       the next. */
+       rows on a lighter panel inset under it, a gap before the next. */
     const blocks: Block[] = []
     for (const l of lists) {
       const mine = byColumn.get(l.id) ?? []
@@ -235,12 +233,12 @@ export function TimelineView({
       if (folded[lists.indexOf(l)] !== '1') {
         const from = top
         mine.forEach((t, i) => {
-          out.push({ kind: 'task', task: t, mark: markOf(t), list: l, top, first: i === 0 })
+          out.push({ kind: 'task', task: t, mark: markOf(t), list: l, top, first: i === 0, last: i === mine.length - 1 })
           top += ROW
         })
-        out.push({ kind: 'add', list: l, top, first: mine.length === 0 })
-        top += ROW
-        block.panel = { top: from, bottom: top }
+        /* Making a task is the + at the right of the band's head, as the
+           List's; an empty band is its head alone. */
+        if (mine.length) block.panel = { top: from, bottom: top }
       }
       top += INSET
       block.bottom = top
@@ -736,9 +734,8 @@ export function TimelineView({
   /* A list's next page, as its band's end comes near — the board's own
      read by list. The rows arrive at the end of their band, under the
      pointer rather than above it. */
-  const ends = rows.rows.filter((r): r is Extract<Row, { kind: 'add' }> => r.kind === 'add')
   useEffect(() => {
-    for (const r of ends) if (r.top <= view.top + 2 * view.height && unread(r.list.id) > 0) void more(r.list.id)
+    for (const b of rows.blocks) if (b.bottom <= view.top + 2 * view.height && unread(b.id) > 0) void more(b.id)
   })
 
   /* ------------------------------------------------- moving a row, up or down */
@@ -1268,38 +1265,18 @@ export function TimelineView({
                           onFold={() => narrow(r.list.id, !isShut(r.list.id))}
                           onHover={(on) => setLitBand((was) => (on ? r.list.id : was === r.list.id ? null : was))}
                           width={names + scaleWidth}
-                        />
-                      )
-                    if (r.kind === 'add')
-                      return (
-                        /* The band's last row: a task made from here is made
-                         in this list, and its dates are drawn on its row. */
-                        <div
-                          key={`a${r.list.id}`}
-                          data-timeline-add={r.list.id}
-                          className="absolute left-0"
-                          style={{ top: r.top, height: ROW, width: names + scaleWidth }}
-                        >
-                          {grid(r.top, r.first)}
-                          <div
-                            data-timeline-add-cell
-                            className="sticky left-0 z-[2] flex h-full items-center pl-2"
-                            style={cell(r.first, true)}
-                          >
-                            {!r.first && <Rule />}
-                            {canMake && (
-                              <button
-                                type="button"
-                                data-testid={`timeline-add-${r.list.id}`}
+                          shows={view.width}
+                          plus={
+                            canMake ? (
+                              <CreateButton
+                                label={MAKE.addTask}
+                                variant="bare"
+                                testId={`timeline-add-${r.list.id}`}
                                 onClick={() => setAdding(r.list.id)}
-                                className="flex h-8 items-center gap-2 pr-3 pl-2 text-base text-ink-3 transition-colors"
-                              >
-                                <Icon name="plusThin" size={16} />
-                                {MAKE.addTask}
-                              </button>
-                            )}
-                          </div>
-                        </div>
+                              />
+                            ) : null
+                          }
+                        />
                       )
                     const colour = markColor(r.list.icon, r.list.color)
                     const ghost = ghostAt?.id === r.task.id && draft === null ? ghostAt.day : null
@@ -1338,7 +1315,7 @@ export function TimelineView({
                             setOpen(r.task.id)
                           }}
                           className="sticky left-0 z-[2] flex h-full cursor-default items-center gap-2 pr-4 pl-4 text-left"
-                          style={{ ...cell(r.first, false), touchAction: 'pan-x' }}
+                          style={{ ...cell(r.first, r.last), touchAction: 'pan-x' }}
                           {...nameHandlers(r.task, r.list)}
                         >
                           {!r.first && <Rule />}
@@ -1523,6 +1500,8 @@ function Band({
   onFold,
   onHover,
   width,
+  shows,
+  plus,
 }: {
   names: number
   id: string
@@ -1535,6 +1514,10 @@ function Band({
   /** The pointer on the head or off it — a mouse's only, as the List's. */
   onHover: (on: boolean) => void
   width: number
+  /** How wide the scale's window is: the + stands at its right edge. */
+  shows: number
+  /** Making a task in this list: the List's + at the right of its head. */
+  plus: React.ReactNode
 }) {
   return (
     <div data-band={id} className="absolute left-0" style={{ top, height: BAND, width }}>
@@ -1560,6 +1543,16 @@ function Band({
         <span className="min-w-0 truncate text-base font-medium text-ink">{name}</span>
         <span className="shrink-0 text-base tabular-nums text-ink-3">{count}</span>
       </button>
+      {/* The +, at the right of the block as the window shows it — the
+          List's own, where its head's ends. Held to the window, as the
+          block's corners are, so it stays at the edge as the scale scrolls. */}
+      {plus && (
+        <div className="pointer-events-none sticky left-0 z-[2] h-0" style={{ width: shows, marginTop: -(INSET + HEAD_H) }}>
+          <div className="pointer-events-auto absolute flex items-center" style={{ right: SIDE + INSET + 12, top: INSET, height: HEAD_H }}>
+            {plus}
+          </div>
+        </div>
+      )}
     </div>
   )
 }

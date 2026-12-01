@@ -10,8 +10,8 @@ import { login, drawnWhole, make, viewAnswers } from './helpers.js'
  * blocker and the task it blocks are joined by an arrow. Every list is a
  * band, an empty one too, and every task a row in it: on a row with no
  * dates a drag draws a bar, both dates in one request, a click gives the
- * day as its due date alone, ⌘Z takes it back, and + Add task at a band's
- * foot makes a task in that list.
+ * day as its due date alone, ⌘Z takes it back, and the + on a band's
+ * head makes a task in that list.
  * `TIMELINE_SHOTS` names a folder to keep pictures in.
  */
 const SHOTS = process.env.TIMELINE_SHOTS
@@ -215,7 +215,7 @@ async function dayX(page: Page, from: number): Promise<number> {
   return line.x + line.width / 2 + from * 32
 }
 
-test('every list is a band, empty ones too; on a row with no dates a drag draws a bar and a click a diamond, ⌘Z takes it back, and + Add task makes a task in its band', async ({
+test('every list is a band, empty ones too; on a row with no dates a drag draws a bar and a click a diamond, ⌘Z takes it back, and a band’s + makes a task in it', async ({
   page,
 }) => {
   await login(page)
@@ -327,9 +327,15 @@ test('every list is a band, empty ones too; on a row with no dates a drag draws 
   await page.mouse.up()
   await expect.poll(() => datesOf(page, loose.id)).toEqual({ starts_on: plus(s.today, 1), due_on: plus(s.today, 3) })
 
-  /* + Add task at the foot of a band makes a task in that list, a row of
-     its band with no dates yet. */
+  /* The + at the right of a band's head makes a task in that list, a row
+     of its band with no dates yet; there is no Add task row any more. */
+  await expect(page.locator('[data-timeline-add]')).toHaveCount(0)
   const title = `Write the invite ${Date.now()}`
+  /* At the window's right edge, in the band's head. */
+  const plusBox = (await page.getByTestId(`timeline-add-${empty.id}`).boundingBox())!
+  const headBox = (await page.locator(`[data-band="${empty.id}"]`).boundingBox())!
+  expect(plusBox.y).toBeGreaterThan(headBox.y)
+  expect(plusBox.y + plusBox.height).toBeLessThan(headBox.y + 56)
   await make(page, page.getByTestId(`timeline-add-${empty.id}`), title)
   if (!/view=timeline/.test(page.url())) await page.goto(`/${s.ws}/${s.slug}/tasks?view=timeline`)
   await expect(page.locator('[data-dateless]', { hasText: title })).toBeVisible()
