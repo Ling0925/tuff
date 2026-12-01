@@ -3,8 +3,8 @@ import { api, unlessOffline } from '../../data/api.js'
 import { recall, remember } from '../../data/memory.js'
 import { LOCALE, MAKE } from '../../data/words.js'
 import { TIMELINE as W } from '../../words/timeline.js'
-import { Over, Resizer, WhoPick, inWindow, useWidth, whoOf, writtenDay } from '../kit.jsx'
-import { Glass } from '../Glass.jsx'
+import { Resizer, WhoPick, useWidth, whoOf, writtenDay } from '../kit.jsx'
+import { DatesMenu } from './datesMenu.jsx'
 import { underWay, workingAgent } from '../../data/agentWorking.js'
 import { NewDialog } from '../New.jsx'
 import { CreateButton } from '../Create.jsx'
@@ -406,12 +406,7 @@ export function TimelineView({
     undone.current.push({ kind: 'dates', id: t.id, ...before })
     void patch(t.id, none, none)
   }
-  useEffect(() => {
-    if (!menu) return
-    const key = (e: KeyboardEvent) => e.key === 'Escape' && setMenu(null)
-    window.addEventListener('keydown', key)
-    return () => window.removeEventListener('keydown', key)
-  }, [menu])
+  const closeMenu = useCallback(() => setMenu(null), [])
   /* The band whose head the pointer is on: its whole block answers. */
   const [litBand, setLitBand] = useState<string | null>(null)
   /** A band block's ground, lit under its head or not. */
@@ -1078,35 +1073,13 @@ export function TimelineView({
       {/* The new-task window, with the band's list chosen. */}
       <NewDialog open={adding !== null} what={taskWhat(adding ?? undefined)} onClose={() => setAdding(null)} onMade={load} />
       {/* A bar's right-click: its dates taken off, the board's menu's look. */}
-      {menu && <Over onClose={() => setMenu(null)} />}
-      {menu && (
-        <div
-          data-over
-          data-timeline-menu
-          role="menu"
-          className="fixed z-40"
-          style={{ left: inWindow(menu.x, 200), top: menu.y, width: 200 }}
-        >
-          <Glass data-menu radius={16} className="overflow-hidden py-1">
-            <button
-              type="button"
-              role="menuitem"
-              data-row
-              data-testid="timeline-clear-dates"
-              onClick={() => {
-                const t = menu.task
-                setMenu(null)
-                clearDates(t)
-              }}
-              className="flex w-full items-center gap-3 px-3 text-left text-base text-ink"
-              style={{ height: 'var(--row-h)' }}
-            >
-              <Icon name="close" size={16} className="text-ink-2" />
-              {W.clearDates}
-            </button>
-          </Glass>
-        </div>
-      )}
+      <DatesMenu
+        at={menu}
+        onClose={closeMenu}
+        onClear={() => {
+          if (menu) clearDates(menu.task)
+        }}
+      />
       <div className="flex min-h-0 flex-1">
         <div className="relative flex min-h-0 min-w-px flex-1 flex-col">
           <div

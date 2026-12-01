@@ -4720,3 +4720,48 @@ aside[data-moving] > [data-fluid] {
     transition: none;
   }
 }
+
+/*
+ * The calendar — `ui/tasks/calendarView.tsx`.
+ * A block under the pointer on its head is a step darker, as a list's band
+ * is; a row of the tray lit lets go of the lines beside it, as the list's
+ * rows do; and a day's + comes in under the pointer, over 150 ms. A finger
+ * has no pointer to bring it, and makes a task from the bar instead.
+ */
+[data-cal-block] {
+  transition: background-color 150ms var(--ease-out);
+}
+[data-cal-add] {
+  opacity: 0;
+  transition:
+    opacity 150ms var(--ease-out),
+    color 150ms var(--ease-out);
+}
+[data-cal-add]:focus-visible {
+  opacity: 1;
+}
+@media (hover: hover) {
+  [data-cal-block]:has(> [data-cal-head]:hover) {
+    background: color-mix(in srgb, var(--ink) 9%, var(--lane)) !important;
+  }
+  [data-cal-day]:hover [data-cal-add] {
+    opacity: 1;
+  }
+}
+@media (hover: none) {
+  [data-cal-add] {
+    display: none;
+  }
+}
+@media (hover: hover) and (pointer: fine) {
+  [data-cal-tray-task]:hover [data-row-rule],
+  [data-cal-tray-task]:hover + [data-cal-tray-task] [data-row-rule] {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-cal-block],
+  [data-cal-add] {
+    transition: none;
+  }
+}

@@ -1,0 +1,1236 @@
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import type { Repeat } from '@tracker/shared-schema'
+import { LOCALE } from '../../data/words.js'
+import { CALENDAR as W } from '../../words/calendar.js'
+import { TIMELINE } from '../../words/timeline.js'
+import { Over, inWindow, writtenDay } from '../kit.jsx'
+import { Glass } from '../Glass.jsx'
+import { Dot, markColor } from '../kit/marks.jsx'
+import { Icon } from '../glyphs.jsx'
+import { HOLD_MS, THRESHOLD, useCarrying } from '../useDrag.js'
+import { near } from '../TaskDetail.jsx'
+import type { Week } from '../../data/week.js'
+import { DatesMenu } from './datesMenu.jsx'
+import type { Calendar } from './calendarBar.jsx'
+import { dateOf, dayOf, isoOf, monthStart, nextMonth, todayDay, weekdayOf } from './timeline/scale.js'
+import { fit, laneWeek, repeatsOf, spanOf, type Item, type Placed } from './calendar/month.js'
+
+/**
+ * The tasks on the days they are on.
+ *
+ * A month of six weeks, or one week, on a desk; a list by day on a phone.
+ * Drawn for a project's tasks and for My Tasks alike: the screen hands it
+ * the tasks it holds, how to write a task's dates, and how to open one,
+ * and this draws them and carries them. Nothing is read here.
+ */
+
+/** A task as the calendar draws it, whichever screen it came from. */
+export type CalTask = {
+  id: string
+  number: number
+  title: string
+  starts_on?: string | null | undefined
+  due_on: string | null
+  completed_at: string | null
+  repeat?: Repeat | null | undefined
+  /** The mark and colour of its list. */
+  icon: string | null
+  color?: string | null | undefined
+  /** Whether its list finishes work. */
+  finishes?: boolean
+  /** What a sentence calls its project: `STU`, for `STU-41`. */
+  key: string
+  /** Its place in its list, for the tray's order. */
+  sort_key?: string
+}
+
+export type Dates = { starts_on: string | null; due_on: string | null }
+
+/** The board column's ground, the List's band a step darker on it, and the
+    panel its rows are on — `timelineView.tsx`, `listView.tsx`. */
+const BODY = 'var(--lane)'
+/* Mixed in sRGB: in oklch two greys this close to neutral carry hues that
+   are noise, and the mix took a pink one on the light theme. */
+const HEAD = 'color-mix(in srgb, var(--ink) 4%, var(--lane))'
+const PANEL = 'var(--card)'
+/** The blocks inside the ground, on every side; the ground's corner is
+    theirs and this, so the two are concentric. */
+const SIDE = 16
+const INSET = 4
+/** The panel's corner: the block's sixteen less the four. */
+const CORNER = 12
+const HEAD_H = 44
+const WEEKDAYS_H = 28
+/** A day's head: its number, and the + under the pointer. */
+const DAY_HEAD = 32
+/** A task on a day, and the lane it stands in. */
+const ITEM = 24
+const LANE = 28
+/** A month's row is never shorter than a day's head and two tasks. */
+const MIN_ROW = 96
+const TRAY = 264
+/** How wide a task is before the face beside its title is drawn: a day of a
+    month on a laptop is eighty, and the face took the title's room. */
+const FACED = 160
+const DIAMOND = 8
+/** A phone's day shows this many before *+N more*: a month of three
+    thousand drawn as rows is a page a phone ends. */
+const PHONE_DAY = 12
+/** Saturday and Sunday — the project's weekend — at half the lines' strength. */
+const HATCH = 'repeating-linear-gradient(135deg, color-mix(in srgb, var(--line) 50%, transparent) 0 1px, transparent 1px 8px)'
+/** Today, in the ink: white on dark, near-black on light. */
+const TODAY = 'var(--ink)'
+/** The days a carried task would land on. */
+const LANDING = 'color-mix(in srgb, var(--ink) 8%, transparent)'
+
+/** The ink that reads on a list's colour: dark on yellow and orange, white on the rest. */
+const inkOn = (color: string | null | undefined) => (color === 'yellow' || color === 'orange' ? 'rgb(0 0 0 / 0.84)' : '#ffffff')
+
+/** A day with its weekday, as the label says it: *Mon 30 Nov*. */
+export function dayWithWeekday(day: number): string {
+  const on = isoOf(day)
+  const weekday = new Date(`${on}T12:00:00`).toLocaleDateString(LOCALE, { weekday: 'short' })
+  return `${weekday} ${writtenDay(on)}`
+}
+const spanSaid = (from: number, to: number) => (from === to ? dayWithWeekday(from) : `${dayWithWeekday(from)} → ${dayWithWeekday(to)}`)
+
+/** The days a task would be on, moved by so many. */
+function shifted(t: CalTask, by: number): Dates {
+  const move = (on: string | null | undefined) => (on ? isoOf(dayOf(on) + by) : null)
+  return { starts_on: move(t.starts_on), due_on: move(t.due_on) }
+}
+
+const finishedOf = (t: CalTask) => !!t.completed_at || !!t.finishes
+/** A name as a head says it: `lun.` is `Lun.`, `décembre` is `Décembre`. */
+const capital = (s: string) => s.charAt(0).toLocaleUpperCase(LOCALE) + s.slice(1)
+
+export function CalendarView({
+  tasks,
+  ready,
+  cal,
+  week,
+  canWrite,
+  shows,
+  phone,
+  onOpen,
+  onDates,
+  onMake,
+  who,
+  trayMore,
+  panel,
+  todayInHead,
+}: {
+  /** Every task the screen holds: the dated are drawn on their days, the
+      open undated in the tray. */
+  tasks: readonly CalTask[]
+  /** Whether the weeks shown are in — remembered or read. */
+  ready: boolean
+  cal: Calendar
+  week: Week
+  canWrite: boolean
+  shows: { id: boolean; who: boolean }
+  phone: boolean
+  onOpen: (t: CalTask) => void
+  /** A task's dates changed here: written at once, and kept for ⌘Z. */
+  onDates: (t: CalTask, next: Dates, sent: Partial<Dates>) => void
+  /** The + on a day: the new-task window with that day due. */
+  onMake?: ((day: string) => void) | undefined
+  /** Who has it, the List row's picker — drawn at the right of a task. */
+  who?: ((t: CalTask, size: number) => React.ReactNode) | undefined
+  /** The tray's next page, as its end comes near. */
+  trayMore?: (() => void) | undefined
+  /** The View panel, beside the grid. */
+  panel?: React.ReactNode
+  /** Today in the month's head, where there is no View panel to hold it. */
+  todayInHead?: boolean
+}) {
+  const { grid, today, scale } = cal
+  /* A cold start waits for the weeks, and draws what it has after 400 ms. */
+  const [late, setLate] = useState(false)
+  useEffect(() => {
+    const t = setTimeout(() => setLate(true), 400)
+    return () => clearTimeout(t)
+  }, [])
+  const shown = ready || late
+
+  /* ------------------------------------------------------------ the tasks */
+
+  const byId = useMemo(() => new Map(tasks.map((t) => [t.id, t])), [tasks])
+  const { items, tray } = useMemo(() => {
+    const items: Item[] = []
+    const tray: CalTask[] = []
+    for (const t of tasks) {
+      const s = spanOf(t)
+      if (!s) {
+        if (!finishedOf(t)) tray.push(t)
+        continue
+      }
+      if (s.to >= grid.from && s.from <= grid.to) items.push({ id: t.id, ...s })
+      for (const r of repeatsOf(t, grid.from, grid.to, today)) items.push(r)
+    }
+    tray.sort((a, b) => (a.sort_key && b.sort_key ? (a.sort_key < b.sort_key ? -1 : a.sort_key > b.sort_key ? 1 : 0) : 0))
+    return { items, tray }
+  }, [tasks, grid.from, grid.to, today])
+  const rows = useMemo(() => grid.weeks.map((w) => ({ week: w, placed: laneWeek(items, w) })), [items, grid.weeks])
+  /** A repeat's task: the id before its day. */
+  const taskOf = (id: string) => byId.get(id.split('~')[0]!)
+
+  /* ------------------------------------------------------- the panel's size */
+
+  const panelRef = useRef<HTMLDivElement | null>(null)
+  const rowEls = useRef<(HTMLDivElement | null)[]>([])
+  const groundRef = useRef<HTMLDivElement | null>(null)
+  const [panelH, setPanelH] = useState(0)
+  const [panelW, setPanelW] = useState(0)
+  const [groundW, setGroundW] = useState(0)
+  /* Measured before the paint, so the first frame is drawn at its size. */
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the panel is there once the weeks are drawn, and not on a phone
+  useLayoutEffect(() => {
+    const el = panelRef.current
+    const ground = groundRef.current
+    if (!ground) return
+    const read = () => {
+      setGroundW(ground.clientWidth)
+      if (el) {
+        setPanelH(el.clientHeight)
+        setPanelW(el.clientWidth)
+      }
+    }
+    read()
+    const watch = new ResizeObserver(read)
+    watch.observe(ground)
+    if (el) watch.observe(el)
+    return () => watch.disconnect()
+  }, [shown, phone])
+  /* The tray beside the month while the month keeps room for a week of
+     readable days; narrower — the View panel open on a laptop — the month
+     has the width. */
+  const withTray = groundW === 0 || groundW - 2 * SIDE - 12 - TRAY >= 448
+  /* A day's width: who has a task is drawn where its title keeps room. */
+  const dayW = panelW / 7
+  const rowH = scale === 'month' ? Math.max(MIN_ROW, Math.floor(panelH / grid.weeks.length)) : panelH
+  /* How many tasks a month's day has room for; a week's has room for all. */
+  const cap = scale === 'month' ? Math.max(1, Math.floor((rowH - DAY_HEAD - INSET) / LANE)) : Number.POSITIVE_INFINITY
+
+  /* ------------------------------------------------------------ carrying */
+
+  /** Where a carried task would land, and where the hand is. */
+  const [live, setLive] = useState<{ id: string; from: number; to: number; x: number; y: number; said: string } | null>(null)
+  const carry = useRef<{
+    task: CalTask
+    from: number | null
+    to: number | null
+    day0: number | null
+    x0: number
+    y0: number
+    pointer: number
+    ready: boolean
+    started: boolean
+    timer: number | null
+    by: number
+    on: number | null
+  } | null>(null)
+  useCarrying(live !== null, 'grabbing')
+  /** The day under a point of the screen, or null off the grid. */
+  const dayAt = useCallback(
+    (x: number, y: number): number | null => {
+      const box = panelRef.current?.getBoundingClientRect()
+      if (!box || x < box.left || x >= box.right || y < box.top || y >= box.bottom) return null
+      for (let i = 0; i < grid.weeks.length; i++) {
+        const r = rowEls.current[i]?.getBoundingClientRect()
+        if (!r || y < r.top || y >= r.bottom) continue
+        const col = Math.min(6, Math.max(0, Math.floor(((x - r.left) / r.width) * 7)))
+        return grid.weeks[i]! + col
+      }
+      return null
+    },
+    [grid.weeks],
+  )
+  const press = (e: React.PointerEvent<HTMLElement>, t: CalTask, fromTray: boolean) => {
+    if (e.button !== 0 || carry.current) return
+    const mouse = e.pointerType === 'mouse'
+    const s = spanOf(t)
+    e.currentTarget.setPointerCapture(e.pointerId)
+    carry.current = {
+      task: t,
+      from: fromTray ? null : (s?.from ?? null),
+      to: fromTray ? null : (s?.to ?? null),
+      day0: fromTray ? null : dayAt(e.clientX, e.clientY),
+      x0: e.clientX,
+      y0: e.clientY,
+      pointer: e.pointerId,
+      ready: mouse && canWrite,
+      started: false,
+      timer:
+        !mouse && canWrite
+          ? window.setTimeout(() => {
+              const c = carry.current
+              if (!c) return
+              c.ready = true
+              c.timer = null
+              if (navigator.vibrate) navigator.vibrate(8)
+            }, HOLD_MS)
+          : null,
+      by: 0,
+      on: null,
+    }
+  }
+  const drag = (e: React.PointerEvent<HTMLElement>) => {
+    const c = carry.current
+    if (!c || e.pointerId !== c.pointer) return
+    if (!c.started) {
+      if (Math.hypot(e.clientX - c.x0, e.clientY - c.y0) < THRESHOLD) return
+      if (!c.ready) {
+        if (c.timer !== null) clearTimeout(c.timer)
+        carry.current = null
+        return
+      }
+      c.started = true
+    }
+    const day = dayAt(e.clientX, e.clientY)
+    if (c.from !== null && c.to !== null && c.day0 !== null) {
+      /* A task on the grid moves by the days the hand has; off the grid it
+         stays where the hand last had it. */
+      if (day !== null) c.by = day - c.day0
+      const from = c.from + c.by
+      const to = c.to + c.by
+      setLive({ id: c.task.id, from, to, x: e.clientX, y: e.clientY, said: spanSaid(from, to) })
+    } else {
+      /* From the tray: the day under the hand, or nothing off the grid. */
+      c.on = day
+      setLive({
+        id: c.task.id,
+        from: day ?? Number.NaN,
+        to: day ?? Number.NaN,
+        x: e.clientX,
+        y: e.clientY,
+        said: day === null ? c.task.title : dayWithWeekday(day),
+      })
+    }
+  }
+  const letGo = (commit: boolean) => {
+    const c = carry.current
+    carry.current = null
+    if (!c) return
+    if (c.timer !== null) clearTimeout(c.timer)
+    setLive(null)
+    if (!commit || !c.started) return
+    const t = c.task
+    if (c.from !== null) {
+      if (c.by === 0) return
+      const next = shifted(t, c.by)
+      onDates(t, next, next)
+      return
+    }
+    if (c.on === null) return
+    onDates(t, { starts_on: null, due_on: isoOf(c.on) }, { due_on: isoOf(c.on) })
+  }
+  const release = (e: React.PointerEvent<HTMLElement>, t: CalTask) => {
+    const c = carry.current
+    if (!c || e.pointerId !== c.pointer) return
+    if (!c.started) {
+      const answered = e.pointerType !== 'mouse' && c.ready && c.timer === null
+      letGo(false)
+      if (!answered) onOpen(t)
+      return
+    }
+    letGo(true)
+  }
+  /* Escape puts it back. */
+  useEffect(() => {
+    if (!live) return
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      e.preventDefault()
+      letGo(false)
+    }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  })
+  /* A finger that held is carrying: its moves are not a scroll. */
+  useEffect(() => {
+    const touch = (e: TouchEvent) => {
+      if (carry.current?.ready && carry.current.started && e.cancelable) e.preventDefault()
+    }
+    window.addEventListener('touchmove', touch, { passive: false })
+    return () => window.removeEventListener('touchmove', touch)
+  }, [])
+  const handlers = (t: CalTask, fromTray = false) => ({
+    onPointerDown: (e: React.PointerEvent<HTMLElement>) => press(e, t, fromTray),
+    onPointerMove: drag,
+    onPointerUp: (e: React.PointerEvent<HTMLElement>) => release(e, t),
+    onPointerCancel: () => letGo(false),
+    onPointerEnter: () => near(t.id),
+    onContextMenu: (e: React.MouseEvent<HTMLElement>) => {
+      if (!canWrite || !spanOf(t)) return
+      e.preventDefault()
+      setMenu({ task: t, x: e.clientX, y: e.clientY })
+    },
+  })
+
+  /* The right-click's one answer: the dates off, the task to the tray. */
+  const [menu, setMenu] = useState<{ task: CalTask; x: number; y: number } | null>(null)
+  const closeMenu = useCallback(() => setMenu(null), [])
+
+  /* -------------------------------------------------------- the day's list */
+
+  const [dayList, setDayList] = useState<{ day: number; x: number; y: number; w: number; at: number } | null>(null)
+  /** A day's tasks, in the order its cell draws them. */
+  const tasksOn = useCallback(
+    (day: number): CalTask[] => {
+      const row = rows.find((r) => day >= r.week && day <= r.week + 6)
+      if (!row) return []
+      const col = day - row.week
+      return row.placed
+        .filter((p) => !p.ghost && p.col0 <= col && p.col1 >= col)
+        .sort((a, b) => a.lane - b.lane)
+        .map((p) => byId.get(p.id))
+        .filter((t): t is CalTask => !!t)
+    },
+    [rows, byId],
+  )
+  const openDay = (day: number, at = -1) => {
+    const cell = panelRef.current?.querySelector<HTMLElement>(`[data-cal-day="${isoOf(day)}"]`)
+    const box = cell?.getBoundingClientRect()
+    if (!box) return
+    const w = Math.max(240, Math.round(box.width) + 16)
+    setDayList({ day, x: inWindow(box.left - 8, w), y: Math.max(8, box.top - 8), w, at })
+  }
+
+  /* ------------------------------------------------------------- the keys */
+
+  const [cursor, setCursor] = useState<number | null>(null)
+  const [focused, setFocused] = useState(false)
+  const onKey = (e: React.KeyboardEvent<HTMLElement>) => {
+    if (e.target !== e.currentTarget) return
+    const at = cursor ?? (today >= grid.from && today <= grid.to ? today : monthStart(cal.anchor))
+    const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[e.key]
+    /* Handled here and nowhere else: the list's own keys listen on the
+       window, and its Enter would open the row its cursor was left on. */
+    if (step !== undefined) {
+      e.preventDefault()
+      e.stopPropagation()
+      const next = at + step
+      setCursor(next)
+      /* Past the grid's edge, the month or the week goes with it. */
+      if (next < grid.from || next > grid.to) cal.setAnchor(next)
+      return
+    }
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault()
+      e.stopPropagation()
+      const on = tasksOn(at)
+      if (on.length === 1) onOpen(on[0]!)
+      else if (on.length > 1) openDay(at, 0)
+    }
+  }
+  /* The keys' day stays in the grid when the month is moved by ‹ ›. */
+  useEffect(() => {
+    if (cursor !== null && (cursor < grid.from || cursor > grid.to)) setCursor(null)
+  }, [grid.from, grid.to, cursor])
+
+  /* -------------------------------------------------------------- drawing */
+
+  const off = (d: number) => week.weekend.includes(weekdayOf(d))
+  const inMonth = (d: number) => scale === 'week' || monthStart(d) === monthStart(cal.anchor)
+  const year = new Date().getFullYear()
+  const title = (() => {
+    const first = scale === 'month' ? monthStart(cal.anchor) : grid.from
+    const d = new Date(first * 86_400_000)
+    const name = d.toLocaleDateString(LOCALE, {
+      month: 'long',
+      timeZone: 'UTC',
+      ...(d.getUTCFullYear() === year ? {} : { year: 'numeric' }),
+    })
+    if (scale === 'month') return capital(name)
+    /* A week across two months names both. */
+    const last = new Date(grid.to * 86_400_000)
+    if (last.getUTCMonth() === d.getUTCMonth()) return capital(name)
+    return `${capital(d.toLocaleDateString(LOCALE, { month: 'short', timeZone: 'UTC' }))} – ${last.toLocaleDateString(LOCALE, {
+      month: 'short',
+      timeZone: 'UTC',
+      ...(last.getUTCFullYear() === year ? {} : { year: 'numeric' }),
+    })}`
+  })()
+  const weekdays = Array.from({ length: 7 }, (_, i) => grid.from + i)
+
+  if (phone) {
+    return <PhoneDays tasks={tasks} cal={cal} title={title} shows={shows} onOpen={onOpen} who={who} />
+  }
+
+  const head = (
+    <div data-cal-head className="flex shrink-0 items-center gap-2 pr-2 pl-4" style={{ height: HEAD_H }}>
+      <span data-cal-title className="min-w-0 flex-1 truncate text-base font-medium text-ink">
+        {title}
+      </span>
+      {todayInHead && (
+        <button
+          type="button"
+          data-testid="calendar-today"
+          onClick={cal.toToday}
+          className="flex h-6 shrink-0 items-center rounded-full px-3 text-sm text-ink-2 transition-[background-color,color,transform] bg-track active:scale-[0.97] mouse:hover:text-ink"
+        >
+          {TIMELINE.today}
+        </button>
+      )}
+      <Step side="back" label={scale === 'month' ? W.previousMonth : W.previousWeek} onPress={() => cal.go(-1)} />
+      <Step side="on" label={scale === 'month' ? W.nextMonth : W.nextWeek} onPress={() => cal.go(1)} />
+    </div>
+  )
+
+  return (
+    <div data-calendar data-scale={scale} className="-mb-6 flex min-h-0 flex-1 flex-col">
+      <DatesMenu
+        at={menu}
+        onClose={closeMenu}
+        onClear={() => {
+          if (menu) onDates(menu.task, { starts_on: null, due_on: null }, { starts_on: null, due_on: null })
+        }}
+      />
+      <div className="flex min-h-0 flex-1">
+        <div
+          ref={groundRef}
+          data-calendar-ground
+          className="flex min-h-0 min-w-px flex-1 gap-3"
+          style={{ background: BODY, borderRadius: `calc(var(--r-card) + ${SIDE}px)`, padding: SIDE }}
+        >
+          {shown && (
+            <>
+              <div
+                data-cal-block
+                className="flex min-h-0 min-w-px flex-1 flex-col"
+                style={{ background: HEAD, borderRadius: 'var(--r-card)', padding: INSET }}
+              >
+                {head}
+                {/* The days of the week, in the project's order. */}
+                <div className="grid shrink-0 grid-cols-7" style={{ height: WEEKDAYS_H }}>
+                  {weekdays.map((d) => (
+                    <span
+                      key={d}
+                      className="flex items-center justify-center text-xs"
+                      style={{ color: off(d) ? 'var(--ink-3)' : 'var(--ink-2)' }}
+                    >
+                      {capital(new Date(`${isoOf(d)}T12:00:00`).toLocaleDateString(LOCALE, { weekday: 'short' }))}
+                    </span>
+                  ))}
+                </div>
+                <div
+                  ref={panelRef}
+                  data-calendar-grid
+                  role="grid"
+                  aria-label={title}
+                  tabIndex={0}
+                  onKeyDown={onKey}
+                  onFocus={(e) => {
+                    if (e.target !== e.currentTarget) return
+                    setFocused(true)
+                    /* Arrived at by Tab, the keys' day is lit at once: today, or the month's first. */
+                    if (cursor === null && e.currentTarget.matches(':focus-visible'))
+                      setCursor(today >= grid.from && today <= grid.to ? today : monthStart(cal.anchor))
+                  }}
+                  onBlur={() => setFocused(false)}
+                  className="relative flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto focus-visible:outline-none"
+                  style={{ background: PANEL, borderRadius: CORNER }}
+                >
+                  {rows.map((r, i) => {
+                    const { drawn, more } = scale === 'month' ? fit(r.placed, cap) : { drawn: null, more: null }
+                    const lanes = r.placed.reduce((m, p) => Math.max(m, p.lane + 1), 0)
+                    const height = scale === 'month' ? undefined : Math.max(rowH, DAY_HEAD + lanes * LANE + 8)
+                    return (
+                      <div
+                        key={r.week}
+                        ref={(el) => {
+                          rowEls.current[i] = el
+                        }}
+                        data-cal-week={isoOf(r.week)}
+                        className="relative shrink-0"
+                        style={{
+                          ...(scale === 'month' ? { flex: '1 0 auto', minHeight: MIN_ROW, height: rowH } : { height }),
+                          borderTop: i > 0 ? '1px solid var(--line)' : undefined,
+                        }}
+                      >
+                        <div className="absolute inset-0 grid grid-cols-7">
+                          {Array.from({ length: 7 }, (_, c) => {
+                            const d = r.week + c
+                            const lit = live && !Number.isNaN(live.from) && d >= live.from && d <= live.to
+                            return (
+                              <DayCell
+                                key={d}
+                                day={d}
+                                first={c === 0}
+                                today={d === today}
+                                off={off(d)}
+                                dim={!inMonth(d)}
+                                landing={!!lit}
+                                cursor={focused && cursor === d}
+                                onMake={canWrite && onMake ? () => onMake(isoOf(d)) : undefined}
+                              />
+                            )
+                          })}
+                        </div>
+                        {r.placed.map((p) => {
+                          if (drawn && !drawn.has(p.id)) return null
+                          const t = taskOf(p.id)
+                          if (!t) return null
+                          return (
+                            <Task
+                              key={p.id}
+                              t={t}
+                              p={p}
+                              shows={shows}
+                              carried={live?.id === t.id && !p.ghost}
+                              canWrite={canWrite}
+                              who={who}
+                              faced={(p.col1 - p.col0 + 1) * dayW >= FACED}
+                              handlers={p.ghost ? undefined : handlers(t)}
+                            />
+                          )
+                        })}
+                        {more?.map((n, c) =>
+                          n > 0 ? (
+                            <button
+                              key={`m${c}`}
+                              type="button"
+                              data-cal-more={isoOf(r.week + c)}
+                              onClick={() => openDay(r.week + c)}
+                              className="absolute flex items-center rounded-lg px-2 text-sm text-ink-2 transition-colors duration-150 mouse:hover:bg-[var(--hover)] mouse:hover:text-ink"
+                              style={{
+                                left: `calc(${c} * 100% / 7 + ${INSET}px)`,
+                                width: `calc(100% / 7 - ${2 * INSET}px)`,
+                                top: DAY_HEAD + (cap - 1) * LANE,
+                                height: ITEM,
+                              }}
+                            >
+                              {W.more(n)}
+                            </button>
+                          ) : null,
+                        )}
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
+              {withTray && (
+                <Tray
+                  rows={tray}
+                  shows={shows}
+                  who={who}
+                  handlers={(t) => handlers(t, true)}
+                  carried={live?.id ?? null}
+                  onMore={trayMore}
+                />
+              )}
+            </>
+          )}
+        </div>
+        {panel}
+      </div>
+      {/* The days a carried task would land on, under the hand. */}
+      {live && (
+        <span
+          data-testid="calendar-said"
+          className="pointer-events-none fixed z-50 flex h-6 items-center whitespace-nowrap rounded-[var(--r-row)] px-2 text-sm font-medium tabular-nums"
+          style={{ left: live.x + 12, top: live.y + 16, background: 'var(--ink)', color: 'var(--surface)' }}
+        >
+          {live.said}
+        </span>
+      )}
+      {dayList && (
+        <DayList
+          at={dayList}
+          tasks={tasksOn(dayList.day)}
+          shows={shows}
+          who={who}
+          onOpen={(t) => {
+            setDayList(null)
+            onOpen(t)
+          }}
+          onMove={(at) => setDayList((was) => (was ? { ...was, at } : was))}
+          onClose={() => {
+            setDayList(null)
+            panelRef.current?.focus()
+          }}
+        />
+      )}
+    </div>
+  )
+}
+
+/** ‹ or ›, a month or a week back or on. */
+function Step({ side, label, onPress }: { side: 'back' | 'on'; label: string; onPress: () => void }) {
+  return (
+    <button
+      type="button"
+      data-testid={side === 'back' ? 'calendar-prev' : 'calendar-next'}
+      aria-label={label}
+      title={label}
+      onClick={onPress}
+      className="flex size-8 shrink-0 items-center justify-center rounded-full text-ink-2 transition-colors duration-150 mouse:hover:bg-[var(--hover)] mouse:hover:text-ink active:scale-[0.97]"
+    >
+      <Icon name={side === 'back' ? 'chevL' : 'chevR'} size={16} />
+    </button>
+  )
+}
+
+/** One day of the grid: its number, today's dot, the weekend's hatch, and
+    the + under the pointer. */
+function DayCell({
+  day,
+  first,
+  today,
+  off,
+  dim,
+  landing,
+  cursor,
+  onMake,
+}: {
+  day: number
+  first: boolean
+  today: boolean
+  off: boolean
+  dim: boolean
+  landing: boolean
+  cursor: boolean
+  onMake: (() => void) | undefined
+}) {
+  const n = dateOf(day)
+  /* The first of a month says which month, so the weeks either side of it
+     read without counting. */
+  const said =
+    n === 1 ? new Date(day * 86_400_000).toLocaleDateString(LOCALE, { day: 'numeric', month: 'short', timeZone: 'UTC' }) : String(n)
+  return (
+    <div
+      data-cal-day={isoOf(day)}
+      data-today={today || undefined}
+      data-off={off || undefined}
+      data-dim={dim || undefined}
+      data-cursor={cursor || undefined}
+      data-landing={landing || undefined}
+      className="relative h-full transition-[background-color] duration-150"
+      style={{
+        borderLeft: first ? undefined : '1px solid var(--line)',
+        backgroundColor: landing ? LANDING : cursor ? 'var(--hover)' : undefined,
+        backgroundImage: off ? HATCH : undefined,
+      }}
+    >
+      <div className="relative flex items-center justify-center" style={{ height: DAY_HEAD }}>
+        <span
+          className="relative flex h-6 items-center text-sm tabular-nums"
+          style={{
+            color: today ? TODAY : dim || off ? 'var(--ink-3)' : 'var(--ink-2)',
+            fontWeight: today ? 600 : undefined,
+            opacity: dim && !today ? 0.72 : undefined,
+          }}
+        >
+          {said}
+          {today && (
+            <span
+              aria-hidden
+              data-today-dot
+              className="absolute size-1 rounded-full"
+              style={{ background: TODAY, bottom: -2, left: '50%', transform: 'translateX(-50%)' }}
+            />
+          )}
+        </span>
+        {onMake && (
+          <button
+            type="button"
+            data-cal-add={isoOf(day)}
+            aria-label={W.addOn(writtenDay(isoOf(day)))}
+            title={W.addOn(writtenDay(isoOf(day)))}
+            onClick={onMake}
+            className="absolute top-1 right-1 flex size-6 items-center justify-center text-ink-3 mouse:hover:text-ink"
+            style={{ borderRadius: 'var(--r-field)' }}
+          >
+            <Icon name="plusThin" size={16} />
+          </button>
+        )}
+      </div>
+    </div>
+  )
+}
+
+type Handlers = {
+  onPointerDown: (e: React.PointerEvent<HTMLElement>) => void
+  onPointerMove: (e: React.PointerEvent<HTMLElement>) => void
+  onPointerUp: (e: React.PointerEvent<HTMLElement>) => void
+  onPointerCancel: () => void
+  onPointerEnter: () => void
+  onContextMenu: (e: React.MouseEvent<HTMLElement>) => void
+}
+
+/** The face's slot at the right of a task, whose presses are its own. */
+function Face({ t, who, size }: { t: CalTask; who: ((t: CalTask, size: number) => React.ReactNode) | undefined; size: number }) {
+  if (!who) return null
+  return (
+    <span
+      data-no-drag
+      data-cal-who
+      className="relative flex shrink-0 items-center justify-end"
+      onPointerDown={(e) => e.stopPropagation()}
+      onPointerUp={(e) => e.stopPropagation()}
+      onClick={(e) => e.stopPropagation()}
+      onKeyDown={(e) => e.stopPropagation()}
+    >
+      {who(t, size)}
+    </span>
+  )
+}
+
+/** The words a task is called by, for whoever cannot see it. */
+function said(t: CalTask): string {
+  if (t.starts_on && t.due_on && t.starts_on !== t.due_on) return TIMELINE.span(t.title, writtenDay(t.starts_on), writtenDay(t.due_on))
+  if (t.due_on) return TIMELINE.dueOnly(t.title, writtenDay(t.due_on))
+  return TIMELINE.startOnly(t.title, writtenDay(t.starts_on ?? ''))
+}
+
+/** A task on its days in one week: a bar from its first day to its last, or a diamond on the day it is due. */
+function Task({
+  t,
+  p,
+  shows,
+  carried,
+  canWrite,
+  who,
+  faced,
+  handlers,
+}: {
+  t: CalTask
+  p: Placed
+  shows: { id: boolean; who: boolean }
+  carried: boolean
+  canWrite: boolean
+  who: ((t: CalTask, size: number) => React.ReactNode) | undefined
+  /** Wide enough for the face beside the title. */
+  faced: boolean
+  handlers: Handlers | undefined
+}) {
+  const finished = finishedOf(t)
+  const colour = markColor(t.icon, t.color)
+  const s = spanOf(t)!
+  /* A deadline is a diamond: a due date alone, or a start and a due date on one day. */
+  const diamond = s.from === s.to && !!t.due_on
+  const ghost = p.ghost
+  const left = `calc(${p.col0} * 100% / 7 + ${p.cutStart ? 0 : INSET}px)`
+  const width = `calc(${p.col1 - p.col0 + 1} * 100% / 7 - ${(p.cutStart ? 0 : INSET) + (p.cutEnd ? 0 : INSET)}px)`
+  const top = DAY_HEAD + p.lane * LANE
+  const name = (
+    <>
+      {shows.id && <span className="shrink-0 tabular-nums" style={{ opacity: 0.72 }}>{`${t.key}-${t.number}`}</span>}
+      <span className="min-w-0 flex-1 truncate">{t.title}</span>
+    </>
+  )
+  const common = {
+    'data-cal-task': ghost ? undefined : t.id,
+    'data-cal-repeat': ghost ? p.id : undefined,
+    'data-from': ghost ? undefined : isoOf(s.from),
+    'data-to': ghost ? undefined : isoOf(s.to),
+    'data-kind': diamond ? 'diamond' : 'bar',
+    'data-carried': carried || undefined,
+    role: ghost ? undefined : 'button',
+    'aria-label': ghost ? undefined : said(t),
+    'aria-hidden': ghost || undefined,
+  }
+  if (diamond) {
+    return (
+      <div
+        {...common}
+        {...(handlers ?? {})}
+        className={`absolute flex items-center gap-2 rounded-lg px-2 text-sm transition-[background-color,opacity] duration-150 ${ghost ? 'pointer-events-none' : 'mouse:hover:bg-[var(--hover)]'}`}
+        style={{
+          left,
+          width,
+          top,
+          height: ITEM,
+          color: finished || ghost ? 'var(--ink-3)' : 'var(--ink-2)',
+          opacity: carried ? 0.4 : ghost ? 0.72 : 1,
+          touchAction: ghost ? undefined : 'none',
+          cursor: ghost ? undefined : canWrite ? 'grab' : 'pointer',
+        }}
+      >
+        <span
+          aria-hidden
+          className="block shrink-0"
+          style={{
+            width: DIAMOND,
+            height: DIAMOND,
+            borderRadius: 2,
+            transform: 'rotate(45deg)',
+            background: ghost ? 'transparent' : colour,
+            boxShadow: ghost ? `inset 0 0 0 1px ${colour}` : undefined,
+            opacity: finished ? 0.64 : 1,
+          }}
+        />
+        {name}
+        {!ghost && shows.who && faced && <Face t={t} who={who} size={20} />}
+      </div>
+    )
+  }
+  const ink = inkOn(t.color)
+  return (
+    <div
+      {...common}
+      {...(handlers ?? {})}
+      className={`absolute flex items-center gap-1 overflow-hidden px-2 text-sm font-medium transition-opacity duration-150 ${ghost ? 'pointer-events-none' : ''}`}
+      style={{
+        left,
+        width,
+        top,
+        height: ITEM,
+        borderTopLeftRadius: p.cutStart ? 0 : 8,
+        borderBottomLeftRadius: p.cutStart ? 0 : 8,
+        borderTopRightRadius: p.cutEnd ? 0 : 8,
+        borderBottomRightRadius: p.cutEnd ? 0 : 8,
+        background: ghost ? `color-mix(in srgb, ${colour} 20%, transparent)` : colour,
+        color: ghost ? 'var(--ink-3)' : ink,
+        opacity: carried ? 0.4 : 1,
+        touchAction: ghost ? undefined : 'none',
+        cursor: ghost ? undefined : canWrite ? 'grab' : 'pointer',
+      }}
+    >
+      {finished && !ghost && <Icon name="check" size={12} />}
+      {name}
+      {!ghost && shows.who && faced && <Face t={t} who={who} size={20} />}
+    </div>
+  )
+}
+
+/** The tasks with no date, beside the month: carried onto a day to give them one. */
+function Tray({
+  rows,
+  shows,
+  who,
+  handlers,
+  carried,
+  onMore,
+}: {
+  rows: CalTask[]
+  shows: { id: boolean; who: boolean }
+  who: ((t: CalTask, size: number) => React.ReactNode) | undefined
+  handlers: (t: CalTask) => Handlers
+  carried: string | null
+  onMore: (() => void) | undefined
+}) {
+  return (
+    <div
+      data-cal-block
+      data-cal-tray
+      className="flex min-h-0 shrink-0 flex-col"
+      style={{ width: TRAY, background: HEAD, borderRadius: 'var(--r-card)', padding: INSET }}
+    >
+      <div data-cal-head className="flex shrink-0 items-center gap-2 pr-4 pl-4" style={{ height: HEAD_H }}>
+        <span className="min-w-0 flex-1 truncate text-base font-medium text-ink">{W.noDate}</span>
+      </div>
+      <div
+        data-cal-tray-rows
+        className="min-h-0 overflow-y-auto"
+        style={{ background: rows.length ? PANEL : undefined, borderRadius: CORNER }}
+        onScroll={(e) => {
+          const el = e.currentTarget
+          if (onMore && el.scrollTop + el.clientHeight > el.scrollHeight - 200) onMore()
+        }}
+      >
+        {rows.length === 0 && <div className="px-4 py-2 text-sm text-ink-3">{W.noneWithoutDate}</div>}
+        {rows.map((t, i) => (
+          <div
+            key={t.id}
+            data-cal-tray-task={t.id}
+            role="button"
+            tabIndex={-1}
+            aria-label={t.title}
+            {...handlers(t)}
+            className="relative flex items-center gap-2 pr-2 pl-3 text-base text-ink transition-[background-color,opacity] duration-150 mouse:hover:bg-[var(--hover)]"
+            style={{
+              height: 40,
+              touchAction: 'none',
+              cursor: 'grab',
+              opacity: carried === t.id ? 0.4 : 1,
+              borderRadius:
+                i === 0 && i === rows.length - 1
+                  ? CORNER
+                  : i === 0
+                    ? `${CORNER}px ${CORNER}px 0 0`
+                    : i === rows.length - 1
+                      ? `0 0 ${CORNER}px ${CORNER}px`
+                      : 0,
+            }}
+          >
+            {i > 0 && (
+              <span aria-hidden data-row-rule className="pointer-events-none absolute top-0 right-0 h-px bg-line" style={{ left: 12 }} />
+            )}
+            <span className="flex size-5 shrink-0 items-center justify-center">
+              <Dot icon={t.icon} color={t.color} />
+            </span>
+            {shows.id && <span className="shrink-0 text-sm tabular-nums text-ink-3">{`${t.key}-${t.number}`}</span>}
+            <span className="min-w-0 flex-1 truncate">{t.title}</span>
+            {shows.who && <Face t={t} who={who} size={24} />}
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+/** A day's whole list, over its cell: what *+N more* opens, and Enter on a busy day. */
+function DayList({
+  at,
+  tasks,
+  shows,
+  who,
+  onOpen,
+  onMove,
+  onClose,
+}: {
+  at: { day: number; x: number; y: number; w: number; at: number }
+  tasks: CalTask[]
+  shows: { id: boolean; who: boolean }
+  who: ((t: CalTask, size: number) => React.ReactNode) | undefined
+  onOpen: (t: CalTask) => void
+  onMove: (at: number) => void
+  onClose: () => void
+}) {
+  const box = useRef<HTMLDivElement | null>(null)
+  useEffect(() => {
+    box.current?.focus()
+  }, [])
+  const heading = capital(
+    new Date(`${isoOf(at.day)}T12:00:00`).toLocaleDateString(LOCALE, { weekday: 'long', day: 'numeric', month: 'long' }),
+  )
+  return (
+    <>
+      <Over onClose={onClose} />
+      <div
+        ref={box}
+        data-over
+        data-cal-day-list={isoOf(at.day)}
+        role="dialog"
+        aria-label={heading}
+        tabIndex={-1}
+        onKeyDown={(e) => {
+          /* Its keys are its own: the list's listen on the window. */
+          if (['Escape', 'ArrowDown', 'ArrowUp', 'Enter'].includes(e.key)) e.stopPropagation()
+          if (e.key === 'Escape') {
+            e.preventDefault()
+            onClose()
+          } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            e.preventDefault()
+            const by = e.key === 'ArrowDown' ? 1 : -1
+            onMove(Math.max(0, Math.min(tasks.length - 1, at.at + by)))
+          } else if (e.key === 'Enter' && at.at >= 0 && tasks[at.at]) {
+            e.preventDefault()
+            onOpen(tasks[at.at]!)
+          }
+        }}
+        className="fixed z-40 focus-visible:outline-none"
+        style={{ left: at.x, top: at.y, width: at.w, maxHeight: `calc(100vh - ${at.y + 16}px)` }}
+      >
+        <Glass data-menu radius={16} className="flex max-h-[inherit] flex-col overflow-hidden py-1">
+          <div className="shrink-0 px-3 pt-2 pb-1 text-sm font-medium text-ink-2">{heading}</div>
+          <div className="min-h-0 overflow-y-auto">
+            {tasks.map((t, i) => {
+              const s = spanOf(t)!
+              const diamond = s.from === s.to && !!t.due_on
+              return (
+                <div
+                  key={t.id}
+                  role="button"
+                  tabIndex={-1}
+                  data-row
+                  data-cal-list-task={t.id}
+                  data-lit={i === at.at ? '' : undefined}
+                  onPointerEnter={() => {
+                    onMove(i)
+                    near(t.id)
+                  }}
+                  onClick={() => onOpen(t)}
+                  className="flex items-center gap-2 px-3 text-left text-base text-ink"
+                  style={{ height: 'var(--row-h)', background: i === at.at ? 'var(--hover)' : undefined }}
+                >
+                  <span className="flex size-4 shrink-0 items-center justify-center">
+                    <span
+                      aria-hidden
+                      className="block"
+                      style={
+                        diamond
+                          ? {
+                              width: DIAMOND,
+                              height: DIAMOND,
+                              borderRadius: 2,
+                              transform: 'rotate(45deg)',
+                              background: markColor(t.icon, t.color),
+                            }
+                          : { width: 12, height: 8, borderRadius: 4, background: markColor(t.icon, t.color) }
+                      }
+                    />
+                  </span>
+                  {shows.id && <span className="shrink-0 text-sm tabular-nums text-ink-3">{`${t.key}-${t.number}`}</span>}
+                  <span className="min-w-0 flex-1 truncate" style={{ color: finishedOf(t) ? 'var(--ink-3)' : undefined }}>
+                    {t.title}
+                  </span>
+                  {shows.who && <Face t={t} who={who} size={24} />}
+                </div>
+              )
+            })}
+          </div>
+        </Glass>
+      </div>
+    </>
+  )
+}
+
+/**
+ * The month on a phone: a list by day. The days
+ * that have something on them, each the List's band: its day for a head,
+ * its tasks rows on the band's panel. A task over several days is listed
+ * on its first day in the month, with its last day beside it.
+ */
+function PhoneDays({
+  tasks,
+  cal,
+  title,
+  shows,
+  onOpen,
+  who,
+}: {
+  tasks: readonly CalTask[]
+  cal: Calendar
+  title: string
+  shows: { id: boolean; who: boolean }
+  onOpen: (t: CalTask) => void
+  who: ((t: CalTask, size: number) => React.ReactNode) | undefined
+}) {
+  const first = monthStart(cal.anchor)
+  const last = nextMonth(first) - 1
+  const today = todayDay()
+  const days = useMemo(() => {
+    const on = new Map<number, { t: CalTask; ghost: boolean; to: number }[]>()
+    const put = (d: number, x: { t: CalTask; ghost: boolean; to: number }) => {
+      const list = on.get(d) ?? []
+      list.push(x)
+      on.set(d, list)
+    }
+    for (const t of tasks) {
+      const s = spanOf(t)
+      if (!s) continue
+      if (s.to >= first && s.from <= last) put(Math.max(first, s.from), { t, ghost: false, to: s.to })
+      for (const r of repeatsOf(t, first, last, today)) put(Math.max(first, r.from), { t, ghost: true, to: r.to })
+    }
+    return [...on.entries()].sort((a, b) => a[0] - b[0])
+  }, [tasks, first, last, today])
+  /* The crowded days opened whole. */
+  const [open, setOpen] = useState<Set<number>>(() => new Set())
+  const scroller = useRef<HTMLDivElement | null>(null)
+  /* Opened on today's day, or the first after it with something on it,
+     when the month has them; a month gone by opens at its top. */
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once a month, when it is shown
+  useLayoutEffect(() => {
+    const box = scroller.current
+    if (!box) return
+    const on = isoOf(today)
+    const el = [...box.querySelectorAll<HTMLElement>('[data-cal-phone-day]')].find((d) => (d.dataset.calPhoneDay ?? '') >= on)
+    box.scrollTop = el ? el.offsetTop : 0
+  }, [first])
+  return (
+    <div data-calendar data-cal-phone className="-mb-6 flex min-h-0 flex-1 flex-col">
+      <div className="flex shrink-0 items-center gap-2 pr-1 pl-1" style={{ height: HEAD_H }}>
+        <span data-cal-title className="min-w-0 flex-1 truncate text-base font-medium text-ink">
+          {title}
+        </span>
+        <button
+          type="button"
+          data-testid="calendar-today"
+          onClick={cal.toToday}
+          className="flex h-8 shrink-0 items-center rounded-full px-3 text-sm text-ink-2 bg-track active:scale-[0.97]"
+        >
+          {TIMELINE.today}
+        </button>
+        <Step side="back" label={W.previousMonth} onPress={() => cal.go(-1)} />
+        <Step side="on" label={W.nextMonth} onPress={() => cal.go(1)} />
+      </div>
+      <div ref={scroller} data-cal-phone-days className="relative flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pb-6">
+        {days.length === 0 && (
+          <div className="px-4 py-8 text-center">
+            <div className="text-base font-medium text-ink">{W.nothingThisMonth}</div>
+            <div className="pt-1 text-sm text-ink-3">{W.nothingThisMonthBody}</div>
+          </div>
+        )}
+        {days.map(([d, list]) => (
+          <div
+            key={d}
+            data-cal-phone-day={isoOf(d)}
+            data-today={d === today || undefined}
+            className="flex shrink-0 flex-col"
+            style={{ background: BODY, borderRadius: 'var(--r-card)', padding: INSET }}
+          >
+            <div
+              className="flex items-center gap-2 pr-4 pl-4 text-base font-medium"
+              style={{ height: HEAD_H, color: d === today ? TODAY : 'var(--ink)' }}
+            >
+              <span>
+                {capital(new Date(`${isoOf(d)}T12:00:00`).toLocaleDateString(LOCALE, { weekday: 'long', day: 'numeric', month: 'long' }))}
+              </span>
+              {d === today && <span className="text-sm font-normal text-ink-3">{TIMELINE.today}</span>}
+            </div>
+            <div style={{ background: PANEL, borderRadius: CORNER }}>
+              {(open.has(d) ? list : list.slice(0, PHONE_DAY)).map(({ t, ghost, to }, i) => {
+                const s = spanOf(t)!
+                const diamond = s.from === s.to && !!t.due_on
+                return (
+                  <div
+                    key={`${t.id}${ghost ? `~${to}` : ''}`}
+                    data-cal-phone-task={ghost ? undefined : t.id}
+                    data-cal-repeat={ghost ? t.id : undefined}
+                    role={ghost ? undefined : 'button'}
+                    tabIndex={ghost ? undefined : 0}
+                    onClick={ghost ? undefined : () => onOpen(t)}
+                    onKeyDown={(e) => {
+                      if (!ghost && e.key === 'Enter') onOpen(t)
+                    }}
+                    className="relative flex items-center gap-3 pr-4 pl-4 text-base"
+                    style={{ height: 44, color: ghost || finishedOf(t) ? 'var(--ink-3)' : 'var(--ink)', opacity: ghost ? 0.72 : 1 }}
+                  >
+                    {i > 0 && <span aria-hidden className="pointer-events-none absolute top-0 right-0 h-px bg-line" style={{ left: 16 }} />}
+                    <span className="flex size-5 shrink-0 items-center justify-center">
+                      <span
+                        aria-hidden
+                        className="block"
+                        style={
+                          diamond
+                            ? {
+                                width: DIAMOND,
+                                height: DIAMOND,
+                                borderRadius: 2,
+                                transform: 'rotate(45deg)',
+                                background: ghost ? 'transparent' : markColor(t.icon, t.color),
+                                boxShadow: ghost ? `inset 0 0 0 1px ${markColor(t.icon, t.color)}` : undefined,
+                              }
+                            : { width: 12, height: 8, borderRadius: 4, background: markColor(t.icon, t.color), opacity: ghost ? 0.4 : 1 }
+                        }
+                      />
+                    </span>
+                    <span className="min-w-0 flex-1 truncate">{t.title}</span>
+                    {!diamond && to > d && <span className="shrink-0 text-sm tabular-nums text-ink-3">→ {writtenDay(isoOf(to))}</span>}
+                    {!ghost && shows.who && <Face t={t} who={who} size={24} />}
+                  </div>
+                )
+              })}
+              {/* A crowded day shows its first dozen; the rest on a press. */}
+              {!open.has(d) && list.length > PHONE_DAY && (
+                <button
+                  type="button"
+                  data-cal-phone-more={isoOf(d)}
+                  onClick={() => setOpen((was) => new Set(was).add(d))}
+                  className="relative flex w-full items-center pr-4 pl-12 text-left text-base text-ink-2"
+                  style={{ height: 44 }}
+                >
+                  <span aria-hidden className="pointer-events-none absolute top-0 right-0 h-px bg-line" style={{ left: 16 }} />
+                  {W.more(list.length - PHONE_DAY)}
+                </button>
+              )}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}

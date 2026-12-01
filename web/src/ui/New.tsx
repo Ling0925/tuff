@@ -80,6 +80,10 @@ export type What =
       /** Its labels, when the screen already knows: the board of labels'
           column it was made from. */
       labels?: Label[]
+      /** The day it is due, when the screen already knows: the calendar's
+          day whose + was pressed. One day, not a range, so it is the day
+          pressed and nothing invented. */
+      due?: string
     }
   | { kind: 'project' }
   /** An announcement: a title and its words. */
@@ -214,6 +218,8 @@ export function NewDialog({
         assignees: what.who !== undefined ? (what.who ? [what.who] : []) : project === was.project ? was.assignees : [],
         /* The same for a label column, No labels asking for none. */
         ...(what.labels !== undefined ? { labels: what.labels } : {}),
+        /* And the calendar's day: due then, with no start. */
+        ...(what.due !== undefined ? { due: what.due, start: '' } : {}),
       }
     })
   }, [open])

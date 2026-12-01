@@ -7,6 +7,8 @@ import { seen } from '../TaskDetail.jsx'
 import { recall, remember } from '../../data/memory.js'
 import { numbered } from '../../data/route.js'
 import { type Task, type List, inOrder, takenBy } from './model.jsx'
+import { isoOf } from './timeline/scale.js'
+import { spanOf } from './calendar/month.js'
 import { readPanel, PANEL_KEY, readShows, type Shows, showsKey, readFolds, readShut, OPEN_KEY, SHUT_KEY } from './view.jsx'
 import { type TasksProps } from '../Tasks.jsx'
 
@@ -29,8 +31,13 @@ export function useTaskData({
   onNavigate,
   meId,
   labels,
+  calendar = null,
 }: Pick<TasksProps, 'projectId' | 'revision' | 'openId' | 'mode' | 'group' | 'sort' | 'dir' | 'who' | 'list' | 'onNavigate' | 'meId'> &
-  Required<Pick<TasksProps, 'labels'>>) {
+  Required<Pick<TasksProps, 'labels'>> & {
+    /** The weeks the calendar shows, and those read ahead — while it is
+        on the screen. */
+    calendar?: { weeks: number[]; ahead: number[] } | null
+  }) {
   /* `null` until the first answer: an empty list is a claim, and one made
      before the server has spoken is a claim that is usually false. Seeded
      from the last answer, so coming back to this tab is not a cold start —
@@ -48,19 +55,23 @@ export function useTaskData({
   /* And by label, `?group=label`, the same way. */
   /* And the timeline, `?view=timeline`, on a desk only: narrower, it is the
      list. */
-  const view: 'list' | 'board' | 'people' | 'labels' | 'timeline' =
-    mode === 'timeline' && wide
-      ? 'timeline'
-      : mode === 'board'
-        ? group === 'who' && wide
-          ? 'people'
-          : group === 'label' && wide
-            ? 'labels'
-            : 'board'
-        : 'list'
+  /* And the calendar, `?view=calendar`, at every width: a phone draws it
+     as a list by day. */
+  const view: 'list' | 'board' | 'people' | 'labels' | 'timeline' | 'calendar' =
+    mode === 'calendar'
+      ? 'calendar'
+      : mode === 'timeline' && wide
+        ? 'timeline'
+        : mode === 'board'
+          ? group === 'who' && wide
+            ? 'people'
+            : group === 'label' && wide
+              ? 'labels'
+              : 'board'
+          : 'list'
   /* What a row or a card shows is kept for the list and the board; the
      people view draws the board's cards, so it shares the board's answers. */
-  const drawing = view === 'list' ? 'list' : view === 'timeline' ? 'timeline' : 'board'
+  const drawing = view === 'list' ? 'list' : view === 'timeline' ? 'timeline' : view === 'calendar' ? 'calendar' : 'board'
   /* What a row carries beside its title. On this machine — see `View`. */
   /*
    * Whether the answers stand beside the work or wait behind the button.
@@ -378,6 +389,7 @@ export function useTaskData({
   const load = useCallback(async () => {
     const mine = ++reading.current
     type Page = { tasks: Task[]; next_cursor?: string | null }
+    if (view === 'calendar' && calendar) return readCalendar(mine, calendar)
     if (byList && (await readByList(mine))) return
     /* With each card's picture, whether or not the board is drawing them:
        turning Images on then draws them at once, rather than reading ten
@@ -430,7 +442,7 @@ export function useTaskData({
         })
       return [...kept, ...(now ?? []).filter((t) => !every.has(t.id))]
     })
-  }, [projectId, revision, byList])
+  }, [projectId, revision, byList, view === 'calendar' ? calendar?.weeks.join() : ''])
 
   /*
    * Every list's head in one read, and each list as deep as the screen
@@ -486,6 +498,134 @@ export function useTaskData({
     })
     return true
   }
+
+  /*
+   * The calendar's read: each week it shows by
+   * the days its tasks are on, the six at once, each cursor paged; and the
+   * first page of the tasks with no date, for the tray. A week is kept on
+   * the device as it lands, so the month opens on what it showed last; the
+   * weeks either side are read into the memory only, so ‹ › draw at once.
+   */
+  const weekKey = (w: number) => `calendar:${projectId}:${isoOf(w)}`
+  /** The weeks whose tasks are on the screen, remembered or read. */
+  const weeksIn = useRef(new Set<string>())
+  const [, setWeeksSeen] = useState(0)
+  const knowWeek = useCallback((key: string) => {
+    if (weeksIn.current.has(key)) return
+    weeksIn.current.add(key)
+    setWeeksSeen((n) => n + 1)
+  }, [])
+  async function readWeek(w: number): Promise<Task[] | null> {
+    let rows: Task[] = []
+    let cursor: string | null = null
+    do {
+      const page: { tasks: Task[]; next_cursor: string | null } = await api(
+        `/projects/${projectId}/tasks?from=${isoOf(w)}&to=${isoOf(w + 6)}&limit=500${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`,
+      )
+      rows = [...rows, ...page.tasks]
+      cursor = page.next_cursor
+    } while (cursor)
+    numbered(rows, projectId, 'task')
+    for (const t of rows) seen(t)
+    return remember(weekKey(w), rows)
+  }
+  /** Rows read laid over the screen's: a row read replaces its own unless
+      this screen is still writing it; one the read says is gone — `gone` —
+      leaves. */
+  const mergeIn = useCallback((rows: Task[], gone: (t: Task) => boolean) => {
+    setTasks((now) => {
+      const fresh = new Map(rows.map((r) => [r.id, r]))
+      const out: Task[] = []
+      for (const t of now ?? []) {
+        const f = fresh.get(t.id)
+        if (f) {
+          out.push(inAir.current.has(t.id) ? t : f)
+          fresh.delete(t.id)
+          continue
+        }
+        if (!inAir.current.has(t.id) && !t.parent_id && gone(t)) continue
+        out.push(t)
+      }
+      return [...out, ...fresh.values()]
+    })
+  }, [])
+  const onWeek = (w: number) => (t: Task) => {
+    const s = spanOf(t)
+    return !!s && s.to >= w && s.from <= w + 6
+  }
+  const trayCursor = useRef<string | null>(null)
+  async function readCalendar(mine: number, cal: { weeks: number[]; ahead: number[] }) {
+    const tray = api<{ tasks: Task[]; next_cursor?: string | null }>(`/projects/${projectId}/tasks?dated=0&limit=200`)
+      .then((page) => {
+        if (mine !== reading.current) return
+        numbered(page.tasks, projectId, 'task')
+        for (const t of page.tasks) seen(t)
+        /* Open work first: past the first finished one, nothing of the rest is the tray's. */
+        trayCursor.current = page.tasks.some((t) => t.completed_at) ? null : (page.next_cursor ?? null)
+        mergeIn(page.tasks, () => false)
+      })
+      .catch(unlessOffline(() => {}))
+    await Promise.all(
+      cal.weeks.map(async (w) => {
+        /* A week that cannot be read now keeps what the screen has of it. */
+        const rows = await readWeek(w).catch(() => null)
+        if (mine !== reading.current || !rows) return
+        mergeIn(rows, onWeek(w))
+        knowWeek(weekKey(w))
+      }),
+    )
+    await tray
+    if (mine !== reading.current) return
+    /* And the weeks either side, into the memory only. */
+    for (const w of cal.ahead) if (!recall(weekKey(w))) void readWeek(w).catch(() => {})
+  }
+  /** The tray's next page, as its end comes near. */
+  const trayAsking = useRef(false)
+  const trayMore = useCallback(async () => {
+    const cursor = trayCursor.current
+    if (!cursor || trayAsking.current) return
+    trayAsking.current = true
+    try {
+      const page = await api<{ tasks: Task[]; next_cursor?: string | null }>(
+        `/projects/${projectId}/tasks?dated=0&limit=200&cursor=${encodeURIComponent(cursor)}`,
+      )
+      numbered(page.tasks, projectId, 'task')
+      for (const t of page.tasks) seen(t)
+      trayCursor.current = page.tasks.some((t) => t.completed_at) ? null : (page.next_cursor ?? null)
+      mergeIn(page.tasks, () => false)
+    } catch {
+      // The next scroll asks again.
+    } finally {
+      trayAsking.current = false
+    }
+  }, [projectId, mergeIn])
+  /*
+   * A month opens on what it showed last: before the paint, each week it
+   * shows that was read before is laid over the screen from the memory,
+   * and the read replaces it in place. Leaving the calendar, the list's
+   * own last answer comes back, so the list does not open on a month.
+   */
+  const calendarWeeks = view === 'calendar' && calendar ? calendar.weeks.join() : ''
+  const wasCalendar = useRef(false)
+  // biome-ignore lint/correctness/useExhaustiveDependencies: on a change of the weeks shown, or of the drawing
+  useLayoutEffect(() => {
+    if (!calendarWeeks) {
+      if (wasCalendar.current) {
+        wasCalendar.current = false
+        const kept = recall<Task[]>(`tasks:${projectId}`)
+        if (kept) setTasks(kept)
+      }
+      return
+    }
+    wasCalendar.current = true
+    for (const w of calendar!.weeks) {
+      const kept = recall<Task[]>(weekKey(w))
+      if (!kept) continue
+      mergeIn(kept, onWeek(w))
+      knowWeek(weekKey(w))
+    }
+  }, [calendarWeeks])
+  const calendarReady = !!calendar && calendar.weeks.every((w) => weeksIn.current.has(weekKey(w)))
 
   /*
    * The next page of one list, as somebody nears the end of what is drawn
@@ -545,8 +685,10 @@ export function useTaskData({
    * the screen makes is kept as it is made, so it opens on what it showed.
    */
   useEffect(() => {
-    if (tasks) remember(`tasks:${projectId}`, tasks)
-  }, [tasks, projectId])
+    /* Not the calendar's, which are its weeks' and kept by week below: the
+       list opened after it would open on a month's tasks. */
+    if (tasks && view !== 'calendar') remember(`tasks:${projectId}`, tasks)
+  }, [tasks, projectId, view])
 
   /**
    * Rows the server handed back, put in place: a row already here is
@@ -938,6 +1080,8 @@ export function useTaskData({
     more,
     unread,
     byList,
+    calendarReady,
+    trayMore,
     patch,
     taskWhat,
     move,

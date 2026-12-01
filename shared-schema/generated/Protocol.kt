@@ -3196,6 +3196,10 @@ data class MyTask (
     val reminderAt: String? = null,
 
     val repeat: Repeat? = null,
+
+    @SerialName("starts_on")
+    val startsOn: String? = null,
+
     val title: String
 )
 
@@ -3225,6 +3229,9 @@ enum class From(val value: String) {
 
 @Serializable
 data class MyTaskList (
+    @SerialName("next_cursor")
+    val nextCursor: String? = null,
+
     val tasks: List<MyTask>
 )
 

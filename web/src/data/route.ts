@@ -24,6 +24,8 @@ export type Route =
       view: 'my'
       /** How the work is mine. Assigned when absent. */
       tab?: string
+      /** `calendar` for its calendar. The list when absent. */
+      mode?: string
     }
   | { view: 'search'; q?: string }
   | { view: 'notifications' }
@@ -366,7 +368,11 @@ export function parse(url: string): Route {
   }
   // `?tab=` means something only on the workspace's own root: an unknown
   // address falls back here and should not bring a stray parameter with it.
-  if (q.get('tab')) return { view: 'my', tab: q.get('tab')! }
+  /* And `?view=calendar`, My Tasks' calendar:
+     the same answer the tasks tab gives it, on the one other screen that
+     is a list of tasks. */
+  if (q.get('tab') || q.get('view') === 'calendar')
+    return { view: 'my', ...(q.get('tab') ? { tab: q.get('tab')! } : {}), ...(q.get('view') === 'calendar' ? { mode: 'calendar' } : {}) }
   return { view: 'my' }
 }
 
@@ -525,8 +531,13 @@ export function format(r: Route): string {
       const said = q.toString()
       return said ? `${path}?${said}` : path
     }
-    case 'my':
-      return r.tab && r.tab !== 'assigned' ? `${here}/?tab=${encodeURIComponent(r.tab)}` : here || '/'
+    case 'my': {
+      const q = new URLSearchParams()
+      if (r.tab && r.tab !== 'assigned') q.set('tab', r.tab)
+      if (r.mode === 'calendar') q.set('view', 'calendar')
+      const said = q.toString()
+      return said ? `${here}/?${said}` : here || '/'
+    }
     default:
       return here || '/'
   }

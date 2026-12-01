@@ -2,6 +2,7 @@ import { useState, useRef, useEffect } from 'react'
 import { ACTS, FACTS, MORE, PLACES } from '../../data/words.js'
 import { TASKS as W } from '../../words/tasks.js'
 import { TIMELINE } from '../../words/timeline.js'
+import { CALENDAR } from '../../words/calendar.js'
 import {
   type Label,
   type Placed,
@@ -137,9 +138,12 @@ const SHOWS_DEFAULT: Shows = {
 const SHOWS_BOARD: Shows = { ...SHOWS_DEFAULT, due: true, age: false }
 /* A timeline row: its number and who has it, both on. */
 const SHOWS_TIMELINE: Shows = { ...SHOWS_BOARD, id: true, who: true }
+/* A task on the calendar: who has it, and not its number — a day is a
+   seventh of the width. */
+export const SHOWS_CALENDAR: Shows = { ...SHOWS_BOARD, id: false, who: true }
 
 const SHOWS_KEY = 'tasks-shows'
-export const showsKey = (view: 'list' | 'board' | 'timeline') => `${SHOWS_KEY}:${view}`
+export const showsKey = (view: 'list' | 'board' | 'timeline' | 'calendar') => `${SHOWS_KEY}:${view}`
 export const PANEL_KEY = 'tasks-view-open'
 export const FOLDS_KEY = 'tasks-folds'
 export const SHUT_KEY = 'board-shut'
@@ -209,9 +213,9 @@ export function readFolds(): Set<string> {
  * address and a board and a list are two views of one set of rows. This is
  * not: it is kept on this machine, like how wide somebody's sidebar is.
  */
-export function readShows(view: 'list' | 'board' | 'timeline'): Shows {
-  const base = view === 'board' ? SHOWS_BOARD : view === 'timeline' ? SHOWS_TIMELINE : SHOWS_DEFAULT
-  if (view === 'timeline') {
+export function readShows(view: 'list' | 'board' | 'timeline' | 'calendar'): Shows {
+  const base = view === 'board' ? SHOWS_BOARD : view === 'timeline' ? SHOWS_TIMELINE : view === 'calendar' ? SHOWS_CALENDAR : SHOWS_DEFAULT
+  if (view === 'timeline' || view === 'calendar') {
     try {
       return { ...base, ...(JSON.parse(localStorage.getItem(showsKey(view)) ?? 'null') as Partial<Shows> | null) }
     } catch {
@@ -260,7 +264,7 @@ export function readShows(view: 'list' | 'board' | 'timeline'): Shows {
 export type ViewProps = {
   /** Which drawing is on the screen. The people view is the board with
       assignees for columns, so it is offered what the board is. */
-  on: 'list' | 'board' | 'people' | 'labels' | 'timeline'
+  on: 'list' | 'board' | 'people' | 'labels' | 'timeline' | 'calendar'
   group: string
   sort: string
   dir: string
@@ -284,6 +288,8 @@ export type ViewProps = {
   scale?: { value: 'weeks' | 'months'; onPick: (to: 'weeks' | 'months') => void }
   /** And the way back to today, in the panel's head. */
   onToday?: () => void
+  /** The calendar's Month or Week, at the top of its panel. */
+  calScale?: { value: 'month' | 'week'; onPick: (to: 'month' | 'week') => void }
 }
 
 /**
@@ -309,6 +315,7 @@ function ViewAnswers({
   onShows,
   onPick,
   scale,
+  calScale,
 }: ViewProps) {
   const picked = new Set(labels ? labels.split(',').filter(Boolean) : [])
   const arranging = on === 'list'
@@ -316,6 +323,9 @@ function ViewAnswers({
      bands — no columns and no switches for what a card shows: its rows are
      its lists and a bar is a bar. */
   const timeline = on === 'timeline'
+  /* The calendar: whose and which labels, and what a task shows — no
+     order, since a day's tasks stand in the order of their first day. */
+  const calendar = on === 'calendar'
   /*
    * A phone's list draws the tick, the title and the face, so that is
    * what it offers. Every other switch under "What a row shows" would
@@ -348,8 +358,12 @@ function ViewAnswers({
     who === 'all' &&
     !labels &&
     (timeline ? sort === 'manual' && dir === 'asc' : true) &&
-    (arranging || timeline || (!byMembers && !byLabels)) &&
-    (timeline ? shows.id && shows.who : (Object.keys(base) as (keyof Shows)[]).every((k) => shows[k] === base[k])) &&
+    (arranging || timeline || calendar || (!byMembers && !byLabels)) &&
+    (timeline
+      ? shows.id && shows.who
+      : calendar
+        ? !shows.id && shows.who
+        : (Object.keys(base) as (keyof Shows)[]).every((k) => shows[k] === base[k])) &&
     (!arranging || (list === null && group === 'list' && sort === 'manual' && dir === 'asc'))
   return (
     <>
@@ -444,6 +458,18 @@ function ViewAnswers({
         way — that is changing which list it is in, not where it sits in
         one.
       */}
+      {calendar && calScale && (
+        <Choice
+          said={TIMELINE.scale}
+          testId="view-scale"
+          value={calScale.value}
+          onPick={(v) => calScale.onPick(v)}
+          options={[
+            { id: 'month', label: CALENDAR.month, testId: 'calendar-month' },
+            { id: 'week', label: CALENDAR.week, testId: 'calendar-week' },
+          ]}
+        />
+      )}
       {timeline && scale && (
         <>
           <Choice
@@ -483,7 +509,7 @@ function ViewAnswers({
           />
         </>
       )}
-      {!arranging && !timeline && (
+      {!arranging && !timeline && !calendar && (
         <>
           {/*
             What the columns are, first, because it is the question the rest
@@ -574,7 +600,7 @@ function ViewAnswers({
           {/* On this machine, not in the address: which columns somebody
             likes is not a thing a team has an answer to, and a link
             should not rearrange the rows of whoever opens it. */}
-          {arranging || timeline ? W.showOnRow : W.showOnCard}
+          {calendar ? CALENDAR.showOnTask : arranging || timeline ? W.showOnRow : W.showOnCard}
         </div>
       }
       {/* Two by two, across the width like the answers above. Three fitted
@@ -583,7 +609,7 @@ function ViewAnswers({
           leaves a ragged second line under a column of controls that all
           end in the same place. */}
       <div className="grid grid-cols-2 gap-2 px-4 pt-1 pb-3">
-        {(timeline
+        {(timeline || calendar
           ? /* A timeline row's name: its number and who has it — the rest
                of a card has nowhere to go on a row of the scale. */
             ([
@@ -667,14 +693,16 @@ function ViewAnswers({
                 ? { list: null, group: 'list', sort: 'manual', dir: 'asc', who: 'all', labels: '' }
                 : timeline
                   ? { sort: 'manual', dir: 'asc', who: 'all', labels: '' }
-                  : /* The members back to lists, and only that: a grouping the
+                  : calendar
+                    ? { who: 'all', labels: '' }
+                    : /* The members back to lists, and only that: a grouping the
                      board does not draw belongs to the list and stays. */
-                    { who: 'all', labels: '', ...(byMembers || byLabels ? { group: 'list' } : {}) },
+                      { who: 'all', labels: '', ...(byMembers || byLabels ? { group: 'list' } : {}) },
             )
             /* The defaults of the surface being reset, not the list's: a
              board put back to the list's answer would lose its due date
              and grow an age nobody asked for. */
-            onShows(arranging ? SHOWS_DEFAULT : timeline ? SHOWS_TIMELINE : SHOWS_BOARD)
+            onShows(arranging ? SHOWS_DEFAULT : timeline ? SHOWS_TIMELINE : calendar ? SHOWS_CALENDAR : SHOWS_BOARD)
           }}
           className="w-full px-4 py-3 text-left text-base text-ink-2"
         >
@@ -746,7 +774,7 @@ export function View(
   const plain =
     who === 'all' &&
     !props.labels &&
-    (on === 'timeline' ? sort === 'manual' && dir === 'asc' : drawnPlain) &&
+    (on === 'timeline' ? sort === 'manual' && dir === 'asc' : on === 'calendar' ? !shows.id && shows.who : drawnPlain) &&
     (arranging || !desk || (group !== 'who' && group !== 'label')) &&
     (!arranging || (list === null && group === 'list' && sort === 'manual' && dir === 'asc'))
 

@@ -879,6 +879,8 @@ export const MyTask = z.object({
   number: z.number().int(),
   title: z.string(),
   due_on: z.string().nullable().optional(),
+  /** The day it starts, or null. */
+  starts_on: z.string().nullable().optional(),
   completed_at: z.string().nullable().optional(),
   project_id: Uuid,
   project_name: z.string(),
@@ -893,7 +895,12 @@ export const MyTask = z.object({
   /** How it repeats, or null. */
   repeat: Repeat.nullable().optional(),
 })
-export const MyTaskList = z.object({ tasks: z.array(MyTask) })
+export const MyTaskList = z.object({
+  tasks: z.array(MyTask),
+  /** With `?from=&to=`, the calendar's read: where the next page starts,
+   *  or null. */
+  next_cursor: z.string().nullable().optional(),
+})
 
 /** A room as the sidebar reads it — `GET /api/conversations`. */
 export const ConversationInList = z.object({

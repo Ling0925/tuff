@@ -605,3 +605,33 @@ export const rateLimit: MiddlewareHandler<{ Variables: { ctx: AuthContext } }> =
  * the tests do not need one: they spend against keys that are unique to the
  * run.
  */
+
+/* A day as a task's dates are written, and a real one: `2026-02-30` is not. */
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/
+export function realDay(s: string | undefined): s is string {
+  if (!s || !DAY_RE.test(s)) return false
+  const d = new Date(`${s}T00:00:00Z`)
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s
+}
+/** The most days one range read may ask about: a month's six weeks and room to spare. */
+export const RANGE_MOST = 100
+
+/**
+ * The days a range asks about, or why it cannot be read: both ends real
+ * days, in order, and no wider than `RANGE_MOST`.
+ * A cursor is the start of the last row and its id.
+ */
+export function rangeOf(
+  from: string | undefined,
+  to: string | undefined,
+  cursor: string | undefined,
+): { from: string; to: string; at: { day: string; id: string } | null } | null {
+  if (!realDay(from) || !realDay(to) || from > to) return null
+  if ((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000 >= RANGE_MOST) return null
+  if (!cursor) return { from, to, at: null }
+  const cut = cursor.indexOf('|')
+  const day = cursor.slice(0, cut)
+  const id = cursor.slice(cut + 1)
+  if (cut === -1 || !realDay(day) || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return null
+  return { from, to, at: { day, id } }
+}

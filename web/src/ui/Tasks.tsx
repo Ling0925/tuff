@@ -4,12 +4,19 @@ import { TASKS as W } from '../words/tasks.js'
 import { TIMELINE } from '../words/timeline.js'
 import { TimelineView } from './tasks/timelineView.jsx'
 import { useTimeline } from './tasks/timelineBar.jsx'
-import { NewButton } from './New.jsx'
+import { CalendarView, type CalTask, type Dates } from './tasks/calendarView.jsx'
+import { useCalendar } from './tasks/calendarBar.jsx'
+import { CALENDAR } from '../words/calendar.js'
+import { useWeek } from '../data/week.js'
+import { underWay, workingAgent } from '../data/agentWorking.js'
+import { WhoPick, usePhone, whoOf } from './kit.jsx'
+import { given } from './tasks/model.jsx'
+import { NewButton, NewDialog } from './New.jsx'
 import { PageTitle, Segments, Toolbar } from './kit.jsx'
 import { TaskDetail } from './TaskDetail.jsx'
 import { Over } from './kit.jsx'
 import { UndoBar } from './UndoToast.jsx'
-import { View } from './tasks/view.jsx'
+import { View, ViewPanel } from './tasks/view.jsx'
 import { boardView } from './tasks/boardView.jsx'
 import { listView } from './tasks/listView.jsx'
 import { peopleView, personColumns, labelColumns, peopleWalk, usePeopleMoves } from './tasks/peopleView.jsx'
@@ -112,6 +119,10 @@ export function Tasks({
   onNavigate,
   meId,
 }: TasksProps) {
+  /* The calendar's month or week, and the project's week it is laid out
+     by — made before the read, which reads the weeks it shows. */
+  const week = useWeek(projectId)
+  const cal = useCalendar(projectId, week.starts, usePhone())
   const {
     tasks,
     setTasks,
@@ -149,6 +160,8 @@ export function Tasks({
     write,
     lay,
     takeOff,
+    calendarReady,
+    trayMore,
   } = useTaskData({
     projectId,
     revision,
@@ -162,6 +175,7 @@ export function Tasks({
     onNavigate,
     meId,
     labels,
+    calendar: mode === 'calendar' ? { weeks: cal.grid.weeks, ahead: cal.ahead } : null,
   })
   const { moveTo, taken, setTaken, bar, anchor, carriedWith, undone, undo, setUndo, gone, back, drag, board, layer, handlers } =
     useBoardMoves({
@@ -323,6 +337,63 @@ export function Tasks({
   /* The timeline's scale, its panel and the way back to today, shared by
      its bar and its drawing. */
   const timeline = useTimeline(projectId)
+  /* The calendar's tasks: the board's, narrowed by whose and which labels,
+     each with its list's mark. */
+  const byListId = useMemo(() => new Map(lists.map((l) => [l.id, l])), [lists])
+  const byTaskId = useMemo(() => new Map((tasks ?? []).map((t) => [t.id, t])), [tasks])
+  const calTasks = useMemo((): CalTask[] => {
+    if (view !== 'calendar') return []
+    const out: CalTask[] = []
+    for (const t of tasks ?? []) {
+      if (t.parent_id || !fitsWho(t) || !fitsLabels(t)) continue
+      const l = t.list_id ? byListId.get(t.list_id) : undefined
+      out.push({
+        id: t.id,
+        number: t.number,
+        title: t.title,
+        starts_on: t.starts_on ?? null,
+        due_on: t.due_on,
+        completed_at: t.completed_at,
+        repeat: t.repeat ?? null,
+        icon: l?.icon ?? null,
+        color: l?.color ?? null,
+        finishes: !!l?.finishes,
+        key: projectKey,
+        sort_key: t.sort_key,
+      })
+    }
+    return out
+  }, [view, tasks, fitsWho, fitsLabels, byListId, projectKey])
+  /* A task's dates moved on the calendar: the screen first, one request,
+     and ⌘Z puts both back — the board's own history. */
+  const calDates = (c: CalTask, next: Dates, sent: Partial<Dates>) => {
+    const t = byTaskId.get(c.id)
+    if (!t) return
+    const before = { starts_on: t.starts_on ?? null, due_on: t.due_on ?? null }
+    if (before.starts_on === next.starts_on && before.due_on === next.due_on) return
+    undone.current.push({ kind: 'dates', id: t.id, ...before })
+    void patch(t.id, next, sent)
+  }
+  /* Who has it, the List row's own picker. */
+  const calWho = (c: CalTask, size: number) => {
+    const t = byTaskId.get(c.id)
+    if (!t) return null
+    return (
+      <WhoPick
+        people={people}
+        value={whoOf(t)}
+        said={t.title}
+        size={size}
+        disabled={!canWrite}
+        task={t.id}
+        project={projectId}
+        working={workingAgent(t, underWay(c.icon), people)?.name ?? null}
+        onPick={(to) => void patch(t.id, { assignee_ids: to }, given(to))}
+      />
+    )
+  }
+  /* The day whose + was pressed: the new-task window, that day due. */
+  const [makingOn, setMakingOn] = useState<string | null>(null)
   /* Narrower than a desk the timeline is not offered, and a link to it
      opens the list in its place, the address put right without a step
      back through it. */
@@ -464,9 +535,17 @@ export function Tasks({
             { key: 'board', label: W.board, icon: 'board' as const, testId: 'view-board' },
             /* A third drawing, on a desk only. */
             ...(wide ? [{ key: 'timeline', label: TIMELINE.timeline, icon: 'timeline' as const, testId: 'view-timeline' }] : []),
+            /* A fourth, at every width — a choice of place;
+               a phone draws it as a list by day. */
+            { key: 'calendar', label: CALENDAR.calendar, icon: 'calendar' as const, testId: 'view-calendar' },
           ]}
-          value={view === 'list' ? 'list' : view === 'timeline' ? 'timeline' : 'board'}
+          value={view === 'list' ? 'list' : view === 'timeline' ? 'timeline' : view === 'calendar' ? 'calendar' : 'board'}
           onPick={(k) => onNavigate({ mode: k })}
+          /* Four drawings beside the title, or three beside the tabs'
+             menu on a phone: narrower than 1280 the open one keeps its
+             word and the others their glyphs (`phone.md`,
+             `calendar.md`). */
+          glyphsWhenNarrow="xl"
         />
         {/* On the timeline too, with the answers that apply to its rows:
             whose, which labels, and an order inside a band. */}
@@ -486,6 +565,7 @@ export function Tasks({
           shows={shows}
           onShows={setShows}
           onPick={onNavigate}
+          {...(view === 'calendar' && !phone ? { calScale: { value: cal.chosen, onPick: cal.setScale } } : {})}
         />
       </Toolbar>
 
@@ -648,6 +728,55 @@ export function Tasks({
               onPick: onNavigate,
             }}
           />
+        )}
+
+        {view === 'calendar' && (
+          <>
+            <NewDialog
+              open={makingOn !== null}
+              what={{ ...taskWhat(), ...(makingOn ? { due: makingOn } : {}) }}
+              onClose={() => setMakingOn(null)}
+              onMade={load}
+            />
+            <CalendarView
+              tasks={calTasks}
+              ready={calendarReady}
+              cal={cal}
+              week={week}
+              canWrite={canWrite}
+              shows={{ id: shows.id, who: shows.who }}
+              phone={phone}
+              onOpen={(c) => setOpen(c.id)}
+              onDates={calDates}
+              onMake={canMake ? setMakingOn : undefined}
+              who={calWho}
+              trayMore={() => void trayMore()}
+              todayInHead={!wide}
+              panel={
+                wide ? (
+                  <ViewPanel
+                    open={panel}
+                    on="calendar"
+                    group={group}
+                    sort={sort}
+                    dir={dir}
+                    who={who}
+                    labels={labels}
+                    people={people}
+                    meId={meId}
+                    allLabels={allLabels}
+                    lists={lists}
+                    list={list}
+                    shows={shows}
+                    onShows={setShows}
+                    onPick={onNavigate}
+                    calScale={{ value: cal.chosen, onPick: cal.setScale }}
+                    onToday={cal.toToday}
+                  />
+                ) : null
+              }
+            />
+          </>
         )}
 
         {boardView({

@@ -1,0 +1,343 @@
+import { test, expect, type Page } from '@playwright/test'
+import { login, drawnWhole, viewAnswers } from './helpers.js'
+
+/**
+ * The calendar. A fourth drawing after the
+ * timeline: a project's tasks on the days they are on, six weeks of a
+ * month or one week, the undated in a tray beside it. A drag moves a
+ * task's dates in one request and ⌘Z puts them back; a task carried from
+ * the tray onto a day is due that day; a day with more than its cell holds
+ * says *+N more* and opens its list; the arrows walk the days and Enter
+ * opens a task. On a phone it is a list by day, and My Tasks has the same
+ * calendar across every project.
+ * `CALENDAR_SHOTS` names a folder to keep pictures in.
+ */
+const SHOTS = process.env.CALENDAR_SHOTS
+
+type T = { id: string; number: number; title: string }
+type Staged = {
+  ws: string
+  slug: string
+  project: string
+  me: string
+  today: string
+  tasks: Record<'brief' | 'launch' | 'loose' | 'solo' | 'weekly' | 'mine', T>
+  busy: string
+  crowd: T[]
+}
+
+/** A day so many days from today on this machine's calendar, as `YYYY-MM-DD`. */
+function plus(iso: string, n: number): string {
+  const d = new Date(`${iso}T00:00:00Z`)
+  d.setUTCDate(d.getUTCDate() + n)
+  return d.toISOString().slice(0, 10)
+}
+
+/** A project of its own with a month of work in it: spans, deadlines, a repeat, a crowded day, and two with no date. */
+async function stage(page: Page, n: number): Promise<Staged> {
+  const ws = new URL(page.url()).pathname.split('/')[1]!
+  const made = await page.evaluate(async (n) => {
+    const s = JSON.parse(localStorage.getItem('session') ?? '{}') as { access_token?: string }
+    const h = { authorization: `Bearer ${s.access_token}`, 'x-api-version': '1', 'content-type': 'application/json' }
+    const day = (by: number) => {
+      const d = new Date()
+      d.setDate(d.getDate() + by)
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+    }
+    const me = ((await (await fetch('/api/me', { headers: h })).json()) as { actor: { id: string } }).actor.id
+    const p = (await (
+      await fetch('/api/projects', { method: 'POST', headers: h, body: JSON.stringify({ name: `Calendar ${n}` }) })
+    ).json()) as {
+      id: string
+      slug: string
+    }
+    const { lists } = (await (await fetch(`/api/projects/${p.id}/lists`, { headers: h })).json()) as {
+      lists: { id: string; icon: string }[]
+    }
+    const doing = lists.find((l) => l.icon === 'doing')?.id
+    const done = lists.find((l) => l.icon === 'done')?.id
+    const review = lists.find((l) => l.icon === 'review')?.id
+    const make = async (title: string, more: Record<string, unknown>) => {
+      const r = await fetch(`/api/projects/${p.id}/tasks`, { method: 'POST', headers: h, body: JSON.stringify({ title, ...more }) })
+      const { id, number } = (await r.json()) as { id: string; number: number }
+      return { id, number, title }
+    }
+    /* A month of an agency's work: some of it spans days, some is due on one. */
+    const brief = await make(`Write the brief ${n}`, { starts_on: day(1), due_on: day(3), ...(doing ? { list_id: doing } : {}) })
+    const launch = await make(`Launch the site ${n}`, { due_on: day(2) })
+    await make('Kick-off with the client', { due_on: day(-6), ...(done ? { list_id: done } : {}) })
+    await make('Moodboard', { starts_on: day(-5), due_on: day(-2), ...(done ? { list_id: done } : {}) })
+    /* Some of it on the one signed in, for My Tasks. */
+    const onMe = { assignee_ids: [me] }
+    await make('Homepage design', { starts_on: day(4), due_on: day(9), ...onMe, ...(doing ? { list_id: doing } : {}) })
+    await make('Copy review', { starts_on: day(12), due_on: day(14), ...onMe, ...(review ? { list_id: review } : {}) })
+    await make('Send the invoice', { due_on: day(-1) })
+    await make('Photo shoot', { starts_on: day(15), due_on: day(16), ...onMe })
+    await make('Newsletter', { due_on: day(18), ...onMe })
+    await make('Analytics set-up', { starts_on: day(19), due_on: day(23), ...onMe, ...(doing ? { list_id: doing } : {}) })
+    await make('Quarterly report', { due_on: day(25) })
+    const solo = await make(`Call the printer ${n}`, { due_on: day(11) })
+    const weekly = await make(`Weekly status ${n}`, { due_on: day(1), repeat: { every: 'week' } })
+    const mine = await make(`Mine to do ${n}`, { due_on: day(10), assignee_ids: [me] })
+    /* A crowded day, more than its cell holds. */
+    const crowd = []
+    for (let i = 1; i <= 6; i++) crowd.push(await make(`Banner ${i} ${n}`, { due_on: day(8) }))
+    const loose = await make(`Pick a name ${n}`, {})
+    await make('Find a venue', {})
+    return { slug: p.slug, project: p.id, me, today: day(0), busy: day(8), crowd, tasks: { brief, launch, loose, solo, weekly, mine } }
+  }, n)
+  return { ws, ...made }
+}
+
+/** A task's two dates as the server has them. */
+async function datesOf(page: Page, id: string): Promise<{ starts_on: string | null; due_on: string | null }> {
+  return page.evaluate(async (id) => {
+    const s = JSON.parse(localStorage.getItem('session') ?? '{}') as { access_token?: string }
+    const r = await fetch(`/api/tasks/${id}`, { headers: { authorization: `Bearer ${s.access_token}`, 'x-api-version': '1' } })
+    const { task } = (await r.json()) as { task: { starts_on: string | null; due_on: string | null } }
+    return { starts_on: task.starts_on, due_on: task.due_on }
+  }, id)
+}
+
+/** The middle of a day's cell. */
+async function cellAt(page: Page, iso: string): Promise<{ x: number; y: number }> {
+  const cell = page.locator(`[data-cal-day="${iso}"]`)
+  await cell.scrollIntoViewIfNeeded()
+  const b = (await cell.boundingBox())!
+  return { x: b.x + b.width / 2, y: b.y + b.height - 12 }
+}
+
+/** Carry from one point to another by the pointer, in steps. */
+async function carry(page: Page, from: { x: number; y: number }, to: { x: number; y: number }, hold?: () => Promise<void>) {
+  await page.mouse.move(from.x, from.y)
+  await page.mouse.down()
+  await page.mouse.move(from.x + 10, from.y + 4, { steps: 2 })
+  await page.mouse.move(to.x, to.y, { steps: 12 })
+  if (hold) await hold()
+  await page.mouse.up()
+}
+
+test('the calendar opens whole on this month; a drag moves both dates in one request, ⌘Z puts them back, and the tray gives a day', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await login(page)
+  const s = await stage(page, Date.now())
+  const { brief, loose, weekly } = s.tasks
+
+  /* Opened by the fourth segment, whole: the grid's height never changes once drawn. */
+  await page.goto(`/${s.ws}/${s.slug}/tasks`)
+  await expect(page.getByTestId('view-calendar')).toBeVisible()
+  const heights = await drawnWhole(page, '[data-calendar-grid]', async () => {
+    await page.getByTestId('view-calendar').click()
+  })
+  expect(heights.length, `drawn in pieces: ${heights.join(' → ')}`).toBe(1)
+  await expect(page).toHaveURL(/view=calendar/)
+
+  /* Six weeks, today among them with its dot; a span is a bar, a due date alone a diamond. */
+  await expect(page.locator('[data-cal-week]')).toHaveCount(6)
+  await expect(page.locator(`[data-cal-day="${s.today}"][data-today]`)).toBeVisible()
+  await expect(page.locator(`[data-cal-day="${s.today}"] [data-today-dot]`)).toBeVisible()
+  await expect(page.locator(`[data-cal-task="${brief.id}"]`).first()).toHaveAttribute('data-kind', 'bar')
+  await expect(page.locator(`[data-cal-task="${s.tasks.launch.id}"]`)).toHaveAttribute('data-kind', 'diamond')
+  /* No late mark: a task left of today says it. */
+  await expect(page.locator('[data-overdue]')).toHaveCount(0)
+  /* A weekly task's next repeats are drawn faintly, and are not tasks. */
+  await expect(page.locator(`[data-cal-repeat^="${weekly.id}~"]`).first()).toBeVisible()
+  await expect(page.locator(`[data-cal-repeat^="${weekly.id}~"]`).first()).toHaveCSS('pointer-events', 'none')
+  /* The undated are in the tray. */
+  await expect(page.locator(`[data-cal-tray-task="${loose.id}"]`)).toBeVisible()
+
+  /* The bar carried two days on: both dates, one request. */
+  const sent: string[] = []
+  page.on('request', (r) => {
+    if (r.method() === 'PATCH' && r.url().includes('/api/tasks/')) sent.push(r.postData() ?? '')
+  })
+  const bar = page.locator(`[data-cal-task="${brief.id}"]`).first()
+  const b = (await bar.boundingBox())!
+  const start = { x: b.x + 12, y: b.y + b.height / 2 }
+  const target = await cellAt(page, plus(s.today, 3))
+  await carry(page, start, target, async () => {
+    await expect(page.getByTestId('calendar-said')).toContainText('→')
+    await expect(page.locator(`[data-cal-day="${plus(s.today, 3)}"][data-landing]`)).toBeVisible()
+  })
+  await expect.poll(() => datesOf(page, brief.id)).toEqual({ starts_on: plus(s.today, 3), due_on: plus(s.today, 5) })
+  expect(sent.length).toBe(1)
+  expect(JSON.parse(sent[0]!)).toEqual({ starts_on: plus(s.today, 3), due_on: plus(s.today, 5) })
+  await expect(page.locator(`[data-cal-task="${brief.id}"]`).first()).toHaveAttribute('data-from', plus(s.today, 3))
+
+  /* ⌘Z puts both back, with another request. */
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect.poll(() => datesOf(page, brief.id)).toEqual({ starts_on: plus(s.today, 1), due_on: plus(s.today, 3) })
+  await expect(page.locator(`[data-cal-task="${brief.id}"]`).first()).toHaveAttribute('data-from', plus(s.today, 1))
+
+  /* From the tray onto a day: due that day, alone; ⌘Z takes it back to the tray. */
+  const row = (await page.locator(`[data-cal-tray-task="${loose.id}"]`).boundingBox())!
+  const onto = await cellAt(page, plus(s.today, 5))
+  await carry(page, { x: row.x + 40, y: row.y + row.height / 2 }, onto)
+  await expect.poll(() => datesOf(page, loose.id)).toEqual({ starts_on: null, due_on: plus(s.today, 5) })
+  expect(JSON.parse(sent[sent.length - 1]!)).toEqual({ due_on: plus(s.today, 5) })
+  await expect(page.locator(`[data-cal-tray-task="${loose.id}"]`)).toHaveCount(0)
+  await expect(page.locator(`[data-cal-task="${loose.id}"]`)).toBeVisible()
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect.poll(() => datesOf(page, loose.id)).toEqual({ starts_on: null, due_on: null })
+  await expect(page.locator(`[data-cal-tray-task="${loose.id}"]`)).toBeVisible()
+
+  /* A right-click takes the dates off: the task goes to the tray. */
+  await page.locator(`[data-cal-task="${s.tasks.launch.id}"]`).click({ button: 'right' })
+  await page.getByTestId('timeline-clear-dates').click()
+  await expect.poll(() => datesOf(page, s.tasks.launch.id)).toEqual({ starts_on: null, due_on: null })
+  await expect(page.locator(`[data-cal-tray-task="${s.tasks.launch.id}"]`)).toBeVisible()
+})
+
+test('Month and Week; a crowded day says +N more and opens its list; the arrows walk the days and Enter opens a task', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await login(page)
+  const s = await stage(page, Date.now())
+  await page.goto(`/${s.ws}/${s.slug}/tasks?view=calendar`)
+  await expect(page.locator('[data-cal-week]')).toHaveCount(6)
+  if (SHOTS) {
+    await page.emulateMedia({ colorScheme: 'dark' })
+    await page.waitForTimeout(300)
+    await page.screenshot({ path: `${SHOTS}/calendar-month-dark.png` })
+    await page.emulateMedia({ colorScheme: 'light' })
+    await page.waitForTimeout(300)
+    await page.screenshot({ path: `${SHOTS}/calendar-month-light.png` })
+  }
+
+  /* The crowded day: some of its tasks, and +N more for the rest. */
+  const more = page.locator(`[data-cal-more="${s.busy}"]`)
+  await expect(more).toBeVisible()
+  const cell = page.locator(`[data-cal-day="${s.busy}"]`)
+  const before = (await cell.boundingBox())!
+  /* Seven tasks are on it: the six banners and the homepage's span. The
+     number is those of them its week does not draw. */
+  const drawn = await page.locator('[data-cal-week]').evaluateAll(
+    (weeks, day) =>
+      weeks
+        .filter((w) => w.querySelector(`[data-cal-day="${day}"]`))
+        .flatMap((w) => [...w.querySelectorAll('[data-cal-task]')])
+        .filter((e) => e.getAttribute('data-from')! <= day && e.getAttribute('data-to')! >= day).length,
+    s.busy,
+  )
+  await expect(more).toHaveText(`+${7 - drawn} more`)
+  /* Pressed, the day's list opens over the cell with every one of them, and the cell keeps its size. */
+  await more.click()
+  const list = page.locator(`[data-cal-day-list="${s.busy}"]`)
+  await expect(list).toBeVisible()
+  for (const t of s.crowd) await expect(list.locator(`[data-cal-list-task="${t.id}"]`)).toBeVisible()
+  const after = (await cell.boundingBox())!
+  expect(after.height).toBe(before.height)
+  expect(after.width).toBe(before.width)
+  await page.keyboard.press('Escape')
+  await expect(list).toHaveCount(0)
+
+  /* Week: one row of seven whole days, every task of it drawn. */
+  await viewAnswers(page, true)
+  await page.getByTestId('calendar-week').click()
+  await expect(page.locator('[data-calendar][data-scale="week"]')).toBeVisible()
+  await expect(page.locator('[data-cal-week]')).toHaveCount(1)
+  await expect(page.locator(`[data-cal-day="${s.today}"]`)).toBeVisible()
+  await expect(page.locator('[data-cal-more]')).toHaveCount(0)
+  if (SHOTS) {
+    await viewAnswers(page, false)
+    await page.getByTestId('calendar-next').click()
+    await page.mouse.move(0, 0)
+    await page.waitForTimeout(300)
+    await page.screenshot({ path: `${SHOTS}/calendar-week.png` })
+    await page.getByTestId('calendar-prev').click()
+    await viewAnswers(page, true)
+  }
+  await page.getByTestId('calendar-month').click()
+  await expect(page.locator('[data-cal-week]')).toHaveCount(6)
+  /* ‹ › move a month, and Today brings this one back. */
+  const title = await page.locator('[data-cal-title]').textContent()
+  await page.getByTestId('calendar-next').click()
+  await expect(page.locator('[data-cal-title]')).not.toHaveText(title!)
+  await page.getByTestId('timeline-today').click()
+  await expect(page.locator('[data-cal-title]')).toHaveText(title!)
+  await viewAnswers(page, false)
+
+  /* The keys: the grid takes the focus, the arrows walk the days — down a
+     week, on two days — and Enter opens the day's one task. */
+  await page.locator('[data-calendar-grid]').focus()
+  await page.keyboard.press('ArrowDown')
+  await expect(page.locator(`[data-cal-day="${plus(s.today, 7)}"][data-cursor]`)).toBeVisible()
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('ArrowLeft')
+  await page.keyboard.press('ArrowLeft')
+  await expect(page.locator(`[data-cal-day="${plus(s.today, 9)}"][data-cursor]`)).toBeVisible()
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('ArrowRight')
+  await expect(page.locator(`[data-cal-day="${plus(s.today, 11)}"][data-cursor]`)).toBeVisible()
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(new RegExp(`/tasks/${s.tasks.solo.number}`))
+  await page.goBack()
+  /* Back on the calendar, Enter on the crowded day opens its list, the arrows walk it, Enter opens one. */
+  await expect(page.locator('[data-calendar-grid]')).toBeVisible()
+  await page.locator('[data-calendar-grid]').focus()
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('ArrowRight')
+  await expect(page.locator(`[data-cal-day="${s.busy}"][data-cursor]`)).toBeVisible()
+  await page.keyboard.press('Enter')
+  await expect(page.locator(`[data-cal-day-list="${s.busy}"]`)).toBeVisible()
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(/\/tasks\/\d+/)
+})
+
+test('on a phone the calendar is a list by day, opened on today', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await login(page)
+  const s = await stage(page, Date.now())
+  await page.goto(`/${s.ws}/${s.slug}/tasks?view=calendar`)
+  await expect(page.locator('[data-cal-phone]')).toBeVisible()
+  /* No grid and no tray: days, each with its tasks. */
+  await expect(page.locator('[data-calendar-grid]')).toHaveCount(0)
+  await expect(page.locator('[data-cal-tray]')).toHaveCount(0)
+  const day = page.locator(`[data-cal-phone-day="${s.busy}"]`)
+  await expect(day).toBeVisible()
+  for (const t of s.crowd) await expect(day.locator(`[data-cal-phone-task="${t.id}"]`)).toBeVisible()
+  /* A span is listed once, on its first day, with its last beside it. */
+  await expect(page.locator(`[data-cal-phone-task="${s.tasks.brief.id}"]`)).toHaveCount(1)
+  await expect(page.locator(`[data-cal-phone-day="${plus(s.today, 1)}"] [data-cal-phone-task="${s.tasks.brief.id}"]`)).toContainText('→')
+  /* Opened on today's day. */
+  await expect(page.locator(`[data-cal-phone-day="${plus(s.today, 1)}"]`)).toBeInViewport()
+  if (SHOTS) {
+    await page.waitForTimeout(600)
+    await page.screenshot({ path: `${SHOTS}/calendar-phone.png` })
+  }
+  /* A row opens its task. */
+  await page.locator(`[data-cal-phone-task="${s.tasks.solo.id}"]`).click()
+  await expect(page).toHaveURL(new RegExp(`/tasks/${s.tasks.solo.number}`))
+})
+
+test('My Tasks has the same calendar, across every project', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await login(page)
+  const s = await stage(page, Date.now())
+  await page.goto(`/${s.ws}`)
+  await expect(page.getByTestId('my-view-calendar')).toBeVisible()
+  const heights = await drawnWhole(page, '[data-calendar-grid]', async () => {
+    await page.getByTestId('my-view-calendar').click()
+  })
+  expect(heights.length, `drawn in pieces: ${heights.join(' → ')}`).toBe(1)
+  await expect(page).toHaveURL(/view=calendar/)
+  /* What is on me, on its day; what is not, not. */
+  const mine = page.locator(`[data-cal-task="${s.tasks.mine.id}"]`)
+  await expect(mine).toBeVisible()
+  await expect(page.locator(`[data-cal-task="${s.tasks.solo.id}"]`)).toHaveCount(0)
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/calendar-mytasks.png` })
+  /* Carried a day on and back with ⌘Z, as in a project. */
+  const m = (await mine.boundingBox())!
+  await carry(page, { x: m.x + 12, y: m.y + m.height / 2 }, await cellAt(page, plus(s.today, 11)))
+  await expect.poll(() => datesOf(page, s.tasks.mine.id)).toEqual({ starts_on: null, due_on: plus(s.today, 11) })
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect.poll(() => datesOf(page, s.tasks.mine.id)).toEqual({ starts_on: null, due_on: plus(s.today, 10) })
+  /* Pressed, it opens in its project. */
+  await page.locator(`[data-cal-task="${s.tasks.mine.id}"]`).click()
+  await expect(page).toHaveURL(new RegExp(`/${s.slug}/tasks/${s.tasks.mine.number}`))
+})

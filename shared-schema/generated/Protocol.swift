@@ -4399,6 +4399,7 @@ public enum API {
         public let projectSlug: String?
         public let reminderAt: String?
         public let myTaskRepeat: Repeat?
+        public let startsOn: String?
         public let title: String
 
         public enum CodingKeys: String, CodingKey {
@@ -4414,10 +4415,11 @@ public enum API {
             case projectSlug = "project_slug"
             case reminderAt = "reminder_at"
             case myTaskRepeat = "repeat"
+            case startsOn = "starts_on"
             case title
         }
 
-        public init(color: String?, completedAt: String?, dueOn: String?, icon: String?, id: String, listName: String?, number: Int, projectID: String, projectKey: String, projectName: String, projectSlug: String?, reminderAt: String?, myTaskRepeat: Repeat?, title: String) {
+        public init(color: String?, completedAt: String?, dueOn: String?, icon: String?, id: String, listName: String?, number: Int, projectID: String, projectKey: String, projectName: String, projectSlug: String?, reminderAt: String?, myTaskRepeat: Repeat?, startsOn: String?, title: String) {
             self.color = color
             self.completedAt = completedAt
             self.dueOn = dueOn
@@ -4431,15 +4433,23 @@ public enum API {
             self.projectSlug = projectSlug
             self.reminderAt = reminderAt
             self.myTaskRepeat = myTaskRepeat
+            self.startsOn = startsOn
             self.title = title
         }
     }
 
     // MARK: - MyTaskList
     public struct MyTaskList: Codable, Sendable {
+        public let nextCursor: String?
         public let tasks: [MyTask]
 
-        public init(tasks: [MyTask]) {
+        public enum CodingKeys: String, CodingKey {
+            case nextCursor = "next_cursor"
+            case tasks
+        }
+
+        public init(nextCursor: String?, tasks: [MyTask]) {
+            self.nextCursor = nextCursor
             self.tasks = tasks
         }
     }

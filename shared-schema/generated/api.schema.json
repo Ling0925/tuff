@@ -5166,6 +5166,12 @@
             "null"
           ]
         },
+        "starts_on": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "completed_at": {
           "type": [
             "string",
@@ -5239,6 +5245,12 @@
           "items": {
             "$ref": "#/$defs/MyTask"
           }
+        },
+        "next_cursor": {
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [

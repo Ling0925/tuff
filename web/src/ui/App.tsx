@@ -754,8 +754,16 @@ export function App() {
                   <MyTasks
                     meId={me.actor.id}
                     tab={myTab(beneath.view === 'my' ? beneath.tab : undefined, me.can.includes('activity.read'))}
+                    mode={beneath.view === 'my' && beneath.mode === 'calendar' ? 'calendar' : 'list'}
                     canActivity={me.can.includes('activity.read')}
-                    onTab={(tab) => navigate({ view: 'my', tab })}
+                    onTab={(tab) => navigate({ view: 'my', tab, ...(beneath.view === 'my' && beneath.mode ? { mode: beneath.mode } : {}) })}
+                    onMode={(mode) =>
+                      navigate({
+                        view: 'my',
+                        ...(beneath.view === 'my' && beneath.tab ? { tab: beneath.tab } : {}),
+                        ...(mode === 'calendar' ? { mode } : {}),
+                      })
+                    }
                     onOpen={(projectId, taskId) => navigate({ view: 'projects', projectId, tool: 'tasks', objectId: taskId })}
                   />
                 )}

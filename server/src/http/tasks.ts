@@ -15,7 +15,7 @@ import { allowIn, type AuthContext } from '../auth/context.js'
 import { record } from './activity.js'
 import { LINES, doer, linkMentionedObjects, mentionedIds, notify, shortDay, veilDocrefs, type Kind, type Line } from '../notify.js'
 import { addComment, commentCursor, commentsIn, forbidden, isInProject, mayEdit, mayTakeBack, missing, subscribe } from './objects.js'
-import { LISTS_A_PROJECT, pageSize } from './limits.js'
+import { LISTS_A_PROJECT, pageSize, rangeOf } from './limits.js'
 import { roomFor, storageRefusal } from '../ceilings.js'
 import { relationsOf, tellUnblocked, waitingOnNow, type Waiting } from './blocks.js'
 import { makeNext, ruleToStore, takeNextBack, type Finished } from '../repeat.js'
@@ -460,7 +460,50 @@ async function byList(c: Context<{ Variables: Vars }>, listId: string | null) {
   return c.json({ tasks: drawn, lists: lists.map((l) => ({ id: l.id, total: l.total, next_cursor: next(l.id) })) })
 }
 
+/*
+ * The tasks on some days — the calendar's read.
+ *
+ * A task is on a day from its start to its due date; one with a date at
+ * one end only is on that day. Parts are left out, as the board leaves
+ * them out. In the order the days run — by the first day each is on, then
+ * by id — and cursor paged on the same two, so a month of three thousand
+ * is read a page at a time and a page never repeats or skips a row.
+ */
+async function byDates(c: Context<{ Variables: Vars }>) {
+  const ctx = c.get('ctx')
+  if (c.req.query('order') || c.req.query('dated') || c.req.query('by') || c.req.query('list'))
+    return c.json({ error: { code: 'invalid' } }, 400)
+  const range = rangeOf(c.req.query('from'), c.req.query('to'), c.req.query('cursor'))
+  if (!range) return c.json({ error: { code: 'invalid' } }, 400)
+  const limit = pageSize(c.req.query('limit'), 200, 500)
+  type Row = { id: string; first_day: string } & Record<string, unknown>
+  const projectId = c.req.param('projectId')!
+  const rows = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
+    const first = () => tx`coalesce(t.starts_on, t.due_on)`
+    return await tx<Row[]>`
+      select ${listColumns(tx)}, ${first()}::text as first_day
+      from (
+        select t.* from task t
+        where t.project_id = ${projectId} and t.deleted_at is null and t.parent_id is null
+          and ${first()} <= ${range.to}::date
+          and coalesce(t.due_on, t.starts_on) >= ${range.from}::date
+          ${range.at ? tx`and (${first()}, t.id) > (${range.at.day}::date, ${range.at.id}::uuid)` : tx``}
+        order by ${first()}, t.id
+        limit ${limit + 1}
+      ) t
+      order by ${first()}, t.id`
+  })
+  const page = rows.slice(0, limit)
+  const last = page[page.length - 1]
+  return c.json({
+    tasks: page.map(({ first_day: _first, ...t }) => t),
+    next_cursor: rows.length > limit && last ? `${last.first_day}|${last.id}` : null,
+  })
+}
+
 tasks.get('/projects/:projectId/tasks', async (c) => {
+  /* By days. */
+  if (c.req.query('from') !== undefined || c.req.query('to') !== undefined) return byDates(c)
   /* By list. Not with `order=created`,
      which is the project's own order across every list. */
   const oneList = c.req.query('list')

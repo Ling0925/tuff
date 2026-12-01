@@ -73,7 +73,9 @@ export function remember<T>(key: string, value: T): T {
  * project's tasks, its files, its lists, the shell — are one answer each
  * and stay; what is about one thing is many, and is what grew.
  */
-const ONE_THING = /^(task|file|post|person|history|activity|room-messages|room-members|candidates):/
+/* A calendar's weeks too, one answer each — a month is six of them and
+   the months either side twelve more. */
+const ONE_THING = /^(task|file|post|person|history|activity|room-messages|room-members|candidates|calendar|my-calendar):/
 const ONE_THING_IN_MEMORY = 60
 const ONE_THING_ON_DISK = 120
 function bound(): void {

@@ -538,7 +538,48 @@ const picturesCursor = encodeURIComponent(
   Buffer.from(`${picturesDeep!.pinned ?? '-'}|${picturesDeep!.updated}|${picturesDeep!.id}`).toString('base64url'),
 )
 
+/*
+ * The calendar: a month read a week at a time by
+ * the days its tasks are on, each week cursor paged five hundred at a time
+ * and the six at once. A third of the big project's tasks are due in the
+ * last thirty days, so the month that holds them is the heaviest one there
+ * is: three thousand tasks in it, five hundred in a week.
+ */
+const dayIso = (by: number) => {
+  const d = new Date()
+  d.setUTCDate(d.getUTCDate() + by)
+  return d.toISOString().slice(0, 10)
+}
+const busyWeek = { from: dayIso(-14), to: dayIso(-8) }
+const byDays = (from: string, to: string, more = '') => `/projects/${big}/tasks?from=${from}&to=${to}&limit=500${more}`
+const firstOfBusy = (await (await app.request(`/api${byDays(busyWeek.from, busyWeek.to)}`, { headers: { authorization: `Bearer ${session.access_token}` } })).json()) as {
+  next_cursor: string | null
+}
+const busyCursor = firstOfBusy.next_cursor ? `&cursor=${encodeURIComponent(firstOfBusy.next_cursor)}` : ''
+/* The whole month on the screen: its six weeks at once, every page of each. */
+const wholeMonth = async () => {
+  const weeks = Array.from({ length: 6 }, (_, i) => [dayIso(-35 + 7 * i), dayIso(-29 + 7 * i)] as const)
+  await Promise.all(
+    weeks.map(async ([from, to]) => {
+      let cursor: string | null = null
+      do {
+        const r = await app.request(`/api${byDays(from, to, cursor ? `&cursor=${encodeURIComponent(cursor)}` : '')}`, {
+          headers: { authorization: `Bearer ${session.access_token}` },
+        })
+        if (r.status !== 200) throw new Error(`a week by days answered ${r.status}`)
+        cursor = ((await r.json()) as { next_cursor: string | null }).next_cursor
+      } while (cursor)
+    }),
+  )
+}
+
 const budget: [string, number, () => Promise<unknown>][] = [
+  ['calendar: the busiest week, its first five hundred', 200, asked(byDays(busyWeek.from, busyWeek.to))],
+  ['calendar: the busiest week, its next page', 200, asked(byDays(busyWeek.from, busyWeek.to, busyCursor))],
+  ['calendar: the tray, the first page with no date', 200, asked(`/projects/${big}/tasks?dated=0&limit=200`)],
+  /* What a month waits on before it is drawn: the screen's second. */
+  ['calendar: the busiest month whole, six weeks at once, every page', 1000, wholeMonth],
+  ['My tasks: a month of mine by days', 200, asked(`/my/tasks?from=${dayIso(-35)}&to=${dayIso(6)}&limit=500`)],
   ['project screen: its first page of tasks', 200, asked(`/projects/${big}/tasks`)],
   ['project screen: its lists', 200, asked(`/projects/${big}/lists`)],
   /* The board reads every page with each card's picture, five hundred at a
