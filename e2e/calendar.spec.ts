@@ -676,3 +676,114 @@ test('Agenda lists the days with something on them from today, a span once with 
   await expect.poll(furthest).not.toBe(reached)
   expect(furthest() > reached).toBe(true)
 })
+
+/** What is wrong with the rows in the grid's view: they must tile it from
+    top to foot, each with its days' lines to its bottom. Empty when right. */
+async function untiled(page: Page): Promise<string> {
+  return page.locator('[data-calendar-grid]').evaluate((grid) => {
+    const box = grid.getBoundingClientRect()
+    const rows = [...grid.querySelectorAll<HTMLElement>('[data-cal-week]')]
+      .map((w) => ({ w, r: w.getBoundingClientRect() }))
+      .filter(({ r }) => r.bottom > box.top + 1 && r.top < box.bottom - 1)
+      .sort((a, b) => a.r.top - b.r.top)
+    if (rows.length === 0) return 'no rows in view'
+    const out: string[] = []
+    if (rows[0]!.r.top > box.top + 1) out.push(`a gap of ${Math.round(rows[0]!.r.top - box.top)} at the top`)
+    for (let i = 1; i < rows.length; i++) {
+      const gap = rows[i]!.r.top - rows[i - 1]!.r.bottom
+      if (Math.abs(gap) > 1) out.push(`a gap of ${Math.round(gap)} above ${rows[i]!.w.dataset.calWeek}`)
+    }
+    const last = rows[rows.length - 1]!.r
+    if (last.bottom < box.bottom - 1) out.push(`a band of ${Math.round(box.bottom - last.bottom)} under the last row`)
+    for (const { w, r } of rows)
+      for (const d of w.querySelectorAll<HTMLElement>('[data-cal-day]')) {
+        const h = d.getBoundingClientRect().height
+        if (Math.abs(h - r.height) > 1) out.push(`${d.dataset.calDay} drawn ${Math.round(h)} of ${Math.round(r.height)}`)
+      }
+    return out.join('; ')
+  })
+}
+
+test('the rows tile the grid to its foot after Agenda, in Month and Week, and all the way down a long scroll', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await login(page)
+  const s = await stage(page, Date.now())
+  await page.goto(`/${s.ws}/${s.slug}/tasks?view=calendar`)
+  await expect.poll(() => weeksInView(page)).toBe(6)
+  expect(await untiled(page)).toBe('')
+  const scaleTo = async (scale: 'month' | 'week' | 'agenda') => {
+    await viewAnswers(page, true)
+    await page.getByTestId(`calendar-${scale}`).click()
+    await viewAnswers(page, false)
+    await expect(page.locator(`[data-calendar][data-scale="${scale}"]`)).toBeVisible()
+    await page.waitForTimeout(300)
+  }
+  for (const scale of ['agenda', 'month', 'agenda', 'week', 'month'] as const) {
+    await scaleTo(scale)
+    if (scale !== 'agenda') await expect.poll(() => untiled(page), { message: scale }).toBe('')
+  }
+  /* A long way down, in steps, and back up: whole after each. */
+  const grid = (await page.locator('[data-calendar-grid]').boundingBox())!
+  await page.mouse.move(grid.x + grid.width / 2, grid.y + grid.height / 2)
+  for (const by of [900, 900, 2400, 2400, 2400, -3000, -3000]) {
+    await page.mouse.wheel(0, by)
+    await rested(page, '[data-calendar-grid]')
+    await expect.poll(() => untiled(page), { message: `after ${by}` }).toBe('')
+  }
+})
+
+test('days drawn on empty ground open the new-task window with them set, and saving makes a task across them', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await login(page)
+  const s = await stage(page, Date.now())
+  await page.goto(`/${s.ws}/${s.slug}/tasks?view=calendar`)
+  await expect.poll(() => weeksInView(page)).toBe(6)
+  /* Three days with nothing on them, pressed low in their cells. */
+  const from = plus(s.today, 26)
+  const to = plus(s.today, 28)
+  const a = await cellAt(page, from)
+  const b = await cellAt(page, to)
+  /* A press that does not move draws nothing. */
+  await page.mouse.click(a.x, a.y)
+  await page.waitForTimeout(200)
+  await expect(page.getByTestId('new-title')).toHaveCount(0)
+  await carry(page, a, b, async () => {
+    await expect(page.getByTestId('calendar-said')).toContainText('→')
+    await expect(page.locator('[data-cal-draft]').first()).toBeVisible()
+    await expect(page.locator(`[data-cal-day="${plus(s.today, 27)}"][data-landing]`)).toBeVisible()
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/calendar-draw.png` })
+  })
+  const title = page.getByTestId('new-title')
+  await expect(title).toBeVisible()
+  await expect(page.getByTestId('new-start')).toContainText(new Date(`${from}T12:00:00`).getDate().toString())
+  await expect(page.getByTestId('new-due')).toContainText(new Date(`${to}T12:00:00`).getDate().toString())
+  const name = `Drawn ${Date.now()}`
+  await title.fill(name)
+  await title.press('Enter')
+  await expect(title).toHaveCount(0, { timeout: 15_000 })
+  await expect
+    .poll(() =>
+      page.evaluate(
+        async ({ project, from, to, name }) => {
+          const t = JSON.parse(localStorage.getItem('session') ?? '{}') as { access_token?: string }
+          const r = await fetch(`/api/projects/${project}/tasks?from=${from}&to=${to}`, {
+            headers: { authorization: `Bearer ${t.access_token}`, 'x-api-version': '1' },
+          })
+          const { tasks } = (await r.json()) as { tasks: { title: string; starts_on: string | null; due_on: string | null }[] }
+          const one = tasks.find((x) => x.title === name)
+          return one ? { starts_on: one.starts_on, due_on: one.due_on } : null
+        },
+        { project: s.project, from, to, name },
+      ),
+    )
+    .toEqual({ starts_on: from, due_on: to })
+
+  /* Escape lets go of a drawing: no window. */
+  await page.goto(`/${s.ws}/${s.slug}/tasks?view=calendar`)
+  await expect.poll(() => weeksInView(page)).toBe(6)
+  await carry(page, await cellAt(page, from), await cellAt(page, to), async () => {
+    await page.keyboard.press('Escape')
+  })
+  await page.waitForTimeout(300)
+  await expect(page.getByTestId('new-title')).toHaveCount(0)
+})

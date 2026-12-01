@@ -84,6 +84,9 @@ export type What =
           day whose + was pressed. One day, not a range, so it is the day
           pressed and nothing invented. */
       due?: string
+      /** And the day it starts, when days were drawn across the calendar:
+          the first of them, the due date the last. */
+      starts?: string
     }
   | { kind: 'project' }
   /** An announcement: a title and its words. */
@@ -219,7 +222,7 @@ export function NewDialog({
         /* The same for a label column, No labels asking for none. */
         ...(what.labels !== undefined ? { labels: what.labels } : {}),
         /* And the calendar's day: due then, with no start. */
-        ...(what.due !== undefined ? { due: what.due, start: '' } : {}),
+        ...(what.due !== undefined ? { due: what.due, start: what.starts ?? '' } : {}),
       }
     })
   }, [open])

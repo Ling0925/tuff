@@ -36,6 +36,9 @@ import {
  * and this draws them and carries them. Nothing is read here.
  */
 
+/** The task being drawn on empty days: a bar with no task behind it yet. */
+const DRAFT_ID = '__draft'
+
 /** A task as the calendar draws it, whichever screen it came from. */
 export type CalTask = {
   id: string
@@ -120,6 +123,8 @@ function shifted(t: CalTask, by: number): Dates {
 }
 
 const finishedOf = (t: CalTask) => !!t.completed_at || !!t.finishes
+/** What the days being drawn are drawn as: a task of the first list's grey, with no title yet. */
+const DRAFT: CalTask = { id: DRAFT_ID, number: 0, title: '', due_on: null, completed_at: null, icon: null, key: '' }
 /** A name as a head says it: `lun.` is `Lun.`, `décembre` is `Décembre`. */
 const capital = (s: string) => s.charAt(0).toLocaleUpperCase(LOCALE) + s.slice(1)
 
@@ -134,6 +139,7 @@ export function CalendarView({
   onOpen,
   onDates,
   onMake,
+  onDraw,
   who,
   trayMore,
   panel,
@@ -154,6 +160,8 @@ export function CalendarView({
   onDates: (t: CalTask, next: Dates, sent: Partial<Dates>) => void
   /** The + on a day: the new-task window with that day due. */
   onMake?: ((day: string) => void) | undefined
+  /** Days drawn on empty ground: the new-task window with them set. */
+  onDraw?: ((from: string, to: string) => void) | undefined
   /** Who has it, the List row's picker — drawn at the right of a task. */
   who?: ((t: CalTask, size: number) => React.ReactNode) | undefined
   /** The tray's next page, as its end comes near. */
@@ -195,12 +203,14 @@ export function CalendarView({
       if (s.to >= grid.from && s.from <= grid.to) items.push({ id: t.id, from: s.from, to: s.to })
       if (own) for (const r of repeatsOf(t, grid.from, grid.to, today)) items.push(r)
     }
+    /* The days being drawn, laid out as a task would be. */
+    if (carriedSpan?.id === DRAFT_ID) items.push({ id: DRAFT_ID, from: carriedSpan.from, to: carriedSpan.to })
     tray.sort((a, b) => (a.sort_key && b.sort_key ? (a.sort_key < b.sort_key ? -1 : a.sort_key > b.sort_key ? 1 : 0) : 0))
     return { items, tray }
   }, [tasks, grid.from, grid.to, today, carriedSpan])
   const rows = useMemo(() => grid.weeks.map((w) => ({ week: w, placed: laneWeek(items, w) })), [items, grid.weeks])
   /** A repeat's task: the id before its day. */
-  const taskOf = (id: string) => byId.get(id.split('~')[0]!)
+  const taskOf = (id: string) => (id === DRAFT_ID ? DRAFT : byId.get(id.split('~')[0]!))
 
   /* ------------------------------------------------------- the panel's size */
 
@@ -210,8 +220,12 @@ export function CalendarView({
   const [panelH, setPanelH] = useState(0)
   const [panelW, setPanelW] = useState(0)
   const [groundW, setGroundW] = useState(0)
-  /* Measured before the paint, so the first frame is drawn at its size. */
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the panel is there once the weeks are drawn, and not on a phone
+  /* Measured before the paint, so the first frame is drawn at its size —
+     and again for the panel that is there after a change of scale: the
+     agenda has none, and the panel drawn on coming back from it is a new
+     one, which a watch on the old one never measured. Its height stayed the
+     one before, and the rows were drawn that tall. */
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the panel is there once the weeks are drawn, not on a phone, and anew after the agenda
   useLayoutEffect(() => {
     const el = panelRef.current
     const ground = groundRef.current
@@ -228,7 +242,7 @@ export function CalendarView({
     watch.observe(ground)
     if (el) watch.observe(el)
     return () => watch.disconnect()
-  }, [shown, phone])
+  }, [shown, phone, scale])
   /* The tray beside the month while the month keeps room for a week of
      readable days; narrower — the View panel open on a laptop — the month
      has the width. */
@@ -248,8 +262,8 @@ export function CalendarView({
   const [held, setHeld] = useState<string | null>(null)
   const carry = useRef<{
     task: CalTask
-    /** The whole task, or one of its ends — `resized`. */
-    grip: CalGrip
+    /** The whole task, or one of its ends — `resized` — or days being drawn. */
+    grip: CalGrip | 'draw'
     from: number | null
     to: number | null
     day0: number | null
@@ -268,7 +282,10 @@ export function CalendarView({
     lastY: number
   } | null>(null)
   const edgeLoop = useRef(0)
-  useCarrying(live !== null, carry.current && carry.current.grip !== 'body' ? 'ew-resize' : 'grabbing')
+  useCarrying(
+    live !== null,
+    carry.current && carry.current.grip !== 'body' ? (carry.current.grip === 'draw' ? 'crosshair' : 'ew-resize') : 'grabbing',
+  )
   /* The weeks drawn now, for a carry's listeners made a few renders ago:
      the window moves in steps as the run of weeks scrolls under the hand. */
   const weeksNow = useRef(grid.weeks)
@@ -336,6 +353,54 @@ export function CalendarView({
       window.removeEventListener('pointercancel', cancel)
     }
   }
+  /* A press on a day's empty ground, carried across days, draws a new
+     task's days — as the timeline draws a bar on an empty row. Not on a
+     task, its ends, *+N more* or the day's +; a press that does not move is
+     nothing. A finger holds first, so its moves stay a scroll. */
+  const drawFrom = (e: React.PointerEvent<HTMLElement>) => {
+    if (!onDraw || !canWrite || e.button !== 0 || carry.current) return
+    if ((e.target as HTMLElement).closest('[data-cal-task],[data-cal-more],button,[data-no-drag]')) return
+    const day = dayAt(e.clientX, e.clientY)
+    if (day === null) return
+    const mouse = e.pointerType === 'mouse'
+    carry.current = {
+      task: DRAFT,
+      grip: 'draw',
+      from: day,
+      to: day,
+      day0: day,
+      x0: e.clientX,
+      y0: e.clientY,
+      pointer: e.pointerId,
+      ready: mouse,
+      started: false,
+      timer: mouse
+        ? null
+        : window.setTimeout(() => {
+            const c = carry.current
+            if (!c) return
+            c.ready = true
+            c.timer = null
+            if (navigator.vibrate) navigator.vibrate(8)
+          }, HOLD_MS),
+      by: 0,
+      on: day,
+      off: () => {},
+      lastX: e.clientX,
+      lastY: e.clientY,
+    }
+    const move = (ev: PointerEvent) => drag(ev)
+    const up = (ev: PointerEvent) => release(ev)
+    const cancel = () => letGo(false)
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+    window.addEventListener('pointercancel', cancel)
+    carry.current.off = () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      window.removeEventListener('pointercancel', cancel)
+    }
+  }
   type Pointer = { clientX: number; clientY: number; pointerId: number; pointerType: string }
   const drag = (e: Pointer) => {
     const c = carry.current
@@ -355,7 +420,13 @@ export function CalendarView({
     c.lastX = e.clientX
     c.lastY = e.clientY
     const day = dayAt(e.clientX, e.clientY)
-    if (c.grip !== 'body' && c.from !== null && c.to !== null) {
+    if (c.grip === 'draw' && c.day0 !== null) {
+      /* From the day pressed to the day under the hand, either way. */
+      if (day !== null) c.on = day
+      const from = Math.min(c.day0, c.on ?? c.day0)
+      const to = Math.max(c.day0, c.on ?? c.day0)
+      setLive({ id: DRAFT_ID, from, to, x: e.clientX, y: e.clientY, said: spanSaid(from, to) })
+    } else if ((c.grip === 'start' || c.grip === 'end') && c.from !== null && c.to !== null) {
       /* An end goes to the day under the hand, across the weeks; off the
          grid it stays where the hand last had it. */
       if (day !== null) c.on = day
@@ -393,7 +464,12 @@ export function CalendarView({
     setHeld(null)
     if (!commit || !c.started) return
     const t = c.task
-    if (c.grip !== 'body' && c.from !== null && c.to !== null) {
+    if (c.grip === 'draw') {
+      if (c.day0 === null || c.on === null) return
+      onDraw?.(isoOf(Math.min(c.day0, c.on)), isoOf(Math.max(c.day0, c.on)))
+      return
+    }
+    if ((c.grip === 'start' || c.grip === 'end') && c.from !== null && c.to !== null) {
       if (c.on === null) return
       const span = resized({ from: c.from, to: c.to }, c.grip, c.on)
       /* The timeline's own answer: a span shortened to one day is due
@@ -436,7 +512,8 @@ export function CalendarView({
     if (!c.started) {
       const answered = e.pointerType !== 'mouse' && c.ready && c.timer === null
       letGo(false)
-      if (!answered) onOpen(t)
+      /* A press on empty ground that did not move draws nothing. */
+      if (!answered && c.grip !== 'draw') onOpen(t)
       return
     }
     letGo(true)
@@ -552,6 +629,9 @@ export function CalendarView({
     const at = topIndex.current ?? cal.monthIndex(cal.anchor)
     topIndex.current = at
     el.scrollTop = at * rowH
+    /* And the weeks drawn are the ones placed there, now: waiting for the
+       scroll to say so left the view empty below the window that was. */
+    cal.setBlock(Math.floor(at / WEEKS))
   }, [scrolls, rowH, shown])
   useEffect(() => {
     if (!scrolls) topIndex.current = null
@@ -752,6 +832,7 @@ export function CalendarView({
                           rowEls.current[i] = el
                         }}
                         data-cal-week={isoOf(r.week)}
+                        onPointerDown={drawFrom}
                         className={scrolls ? 'absolute inset-x-0' : 'relative shrink-0'}
                         style={
                           scrolls
@@ -798,7 +879,7 @@ export function CalendarView({
                               canWrite={canWrite}
                               who={who}
                               faced={(p.col1 - p.col0 + 1) * dayW >= FACED}
-                              handlers={p.ghost ? undefined : handlers(t)}
+                              handlers={p.ghost || t.id === DRAFT_ID ? undefined : handlers(t)}
                             />
                           )
                         })}
@@ -1035,7 +1116,8 @@ function Task({
     </>
   )
   const common = {
-    'data-cal-task': ghost ? undefined : t.id,
+    'data-cal-task': ghost || t.id === DRAFT_ID ? undefined : t.id,
+    'data-cal-draft': t.id === DRAFT_ID || undefined,
     'data-cal-repeat': ghost ? p.id : undefined,
     'data-from': ghost ? undefined : isoOf(s.from),
     'data-to': ghost ? undefined : isoOf(s.to),
@@ -1048,7 +1130,7 @@ function Task({
   }
   /* Ends to take: a bar's on its first and last day, a deadline's when it
      opens into its day's bar under the pointer — the timeline's own. */
-  const ends = canWrite && !ghost
+  const ends = canWrite && !ghost && t.id !== DRAFT_ID
   if (diamond) {
     return (
       <div
@@ -1507,7 +1589,9 @@ function Agenda({
       </div>
     )
   }
-  const panelStyle = { background: PANEL, borderRadius: PANEL_CORNER }
+  /* Clipped to its corners: a lit first or last row is the panel's shape,
+     not a square laid over its curve. */
+  const panelStyle = { background: PANEL, borderRadius: PANEL_CORNER, overflow: 'hidden' as const }
   return (
     <div data-cal-agenda className="flex min-h-0 min-w-px flex-1 flex-col">
       {head}
@@ -1647,7 +1731,7 @@ function PhoneDays({
               </span>
               {d === today && <span className="text-sm font-normal text-ink-3">{TIMELINE.today}</span>}
             </div>
-            <div style={{ background: PANEL, borderRadius: CORNER }}>
+            <div style={{ background: PANEL, borderRadius: CORNER, overflow: 'hidden' }}>
               {(open.has(d) ? list : list.slice(0, PHONE_DAY)).map(({ t, ghost, to }, i) => {
                 const s = spanOf(t)!
                 const diamond = s.from === s.to && !!t.due_on

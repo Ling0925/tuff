@@ -4748,7 +4748,9 @@ aside[data-moving] > [data-fluid] {
 }
 @media (hover: hover) and (pointer: fine) {
   [data-cal-tray-task]:hover [data-row-rule],
-  [data-cal-tray-task]:hover + [data-cal-tray-task] [data-row-rule] {
+  [data-cal-tray-task]:hover + [data-cal-tray-task] [data-row-rule],
+  [data-cal-agenda-task]:hover [data-row-rule],
+  [data-cal-agenda-task]:hover + [data-cal-agenda-task] [data-row-rule] {
     opacity: 0;
   }
 }

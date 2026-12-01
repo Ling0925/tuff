@@ -403,7 +403,9 @@ export function Tasks({
     )
   }
   /* The day whose + was pressed: the new-task window, that day due. */
-  const [makingOn, setMakingOn] = useState<string | null>(null)
+  /* Or the days drawn across the calendar: the first the start, the last
+     the due date; one day, the due date alone. */
+  const [makingOn, setMakingOn] = useState<{ due: string; starts?: string } | null>(null)
   /* Narrower than a desk the timeline is not offered, and a link to it
      opens the list in its place, the address put right without a step
      back through it. */
@@ -744,7 +746,7 @@ export function Tasks({
           <>
             <NewDialog
               open={makingOn !== null}
-              what={{ ...taskWhat(), ...(makingOn ? { due: makingOn } : {}) }}
+              what={{ ...taskWhat(), ...(makingOn ?? {}) }}
               onClose={() => setMakingOn(null)}
               onMade={load}
             />
@@ -758,7 +760,8 @@ export function Tasks({
               phone={phone}
               onOpen={(c) => setOpen(c.id)}
               onDates={calDates}
-              onMake={canMake ? setMakingOn : undefined}
+              onMake={canMake ? (day) => setMakingOn({ due: day }) : undefined}
+              onDraw={canMake ? (from, to) => setMakingOn(from === to ? { due: to } : { due: to, starts: from }) : undefined}
               who={calWho}
               trayMore={() => void trayMore()}
               todayInHead={!wide}
