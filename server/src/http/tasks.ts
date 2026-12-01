@@ -23,6 +23,7 @@ import { used } from './used.js'
 import { notTaking, notTakenAnswer, type NotTaken } from '../intake.js'
 import { liveStatuses } from '../doing.js'
 import { runsOfTask } from './runner.js'
+import { keptOf, oneAssignee, refusesSeveral, severalAllowed } from '../oneAssignee.js'
 
 type Vars = { ctx: AuthContext }
 export const tasks = new Hono<{ Variables: Vars }>()
@@ -646,6 +647,8 @@ tasks.post('/projects/:projectId/tasks', async (c) => {
       if (!(await assigneesBelong(tx, ctx, projectId, assignees))) return 'assignee' as const
       const refused = await refusedAgent(tx, ctx, assignees)
       if (refused) return refused
+      /* One person, unless the project says several. */
+      if (await refusesSeveral(tx, projectId, assignees, null)) return 'one_assignee' as const
       /* A sprint of this project, the way the labels are this project's: a
        task in another project's sprint is drawn in neither. */
       if (body.data.cycle_id) {
@@ -780,6 +783,7 @@ tasks.post('/projects/:projectId/tasks', async (c) => {
   }
   if (made === 'labels') return c.json({ error: { code: 'invalid', message: 'That label belongs to another project.' } }, 400)
   if (made === 'assignee') return c.json(notOnIt, 400)
+  if (made === 'one_assignee') return c.json(oneAssignee, 422)
   if (isNotTaken(made)) return c.json(notTakenAnswer(made.not_taken), 403)
   if (made === 'part_repeat') return c.json(partRepeats, 400)
   if (made === 'cycle') return c.json({ error: { code: 'invalid', message: 'That sprint belongs to another project.' } }, 400)
@@ -1390,6 +1394,10 @@ tasks.patch('/tasks/:id', async (c) => {
       }
       const refused = await refusedAgent(tx, ctx, added)
       if (refused) return refused
+      /* One person, unless the project says several; a list that only takes
+         people off the ones it has is always let through, so a task from
+         before the switch went off can be brought down to one. */
+      if (await refusesSeveral(tx, row.project_id, assignees, row.assignee_ids)) return 'one_assignee' as const
       /* Under another task, or out from under one — after every other
        refusal, since returning from here commits what was written: a
        refusal after the move was a move that half happened. */
@@ -1922,6 +1930,7 @@ tasks.patch('/tasks/:id', async (c) => {
   if (result === 'part_repeat') return c.json(partRepeats, 400)
   if (result === 'labels') return c.json({ error: { code: 'invalid', message: 'That label belongs to another project.' } }, 400)
   if (result === 'assignee') return c.json(notOnIt, 400)
+  if (result === 'one_assignee') return c.json(oneAssignee, 422)
   if (isNotTaken(result)) return c.json(notTakenAnswer(result.not_taken), 403)
   if (result === 'nested') return c.json(subtaskNested, 400)
   if (result === 'has_subtasks') return c.json(hasSubtasks, 400)
@@ -2186,7 +2195,16 @@ async function copyTask(
      Left off and named, as somebody not
      on the project is. */
   for (const n of await notTaking(tx, ctx, [...stays])) stays.delete(n.agent_id)
-  const notOn = everyone.filter((a) => !stays.has(a))
+  /* And one person on each, unless the project it goes to says several:
+     the first of them who stays, and the rest named with those not on it. */
+  const several = await severalAllowed(tx, target)
+  const keepOn = (ids: string[]) =>
+    keptOf(
+      ids.filter((a) => stays.has(a)),
+      several,
+    )
+  const onCopy = new Set([from, ...parts].flatMap((t) => keepOn(t.assignee_ids)))
+  const notOn = everyone.filter((a) => !onCopy.has(a))
   const notOnNames = notOn.length
     ? await tx<{ actor_id: string; name: string }[]>`
         select id as actor_id, name from actor where id = any(${notOn}::uuid[]) order by name`
@@ -2269,7 +2287,6 @@ async function copyTask(
   const madeId = uuidv7()
   const swap = new Map<string, string>()
   for (const f of files) swap.set(f.id as string, uuidv7())
-  const keepOn = (ids: string[]) => ids.filter((a) => stays.has(a))
   const write = async (newId: string, t: Row, parent: string | null, key: string) => {
     const words = t.body ? withFiles(t.body, swap) : null
     /* Its own list and sprint when duplicated beside itself; the list it
@@ -2638,6 +2655,7 @@ tasks.post('/tasks/:id/steps', async (c) => {
     if (!(await assigneesBelong(tx, ctx, t.project_id, assignees))) return 'assignee' as const
     const refused = await refusedAgent(tx, ctx, assignees)
     if (refused) return refused
+    if (await refusesSeveral(tx, t.project_id, assignees, null)) return 'one_assignee' as const
 
     const [last] = await tx<{ sort_key: string }[]>`
       select sort_key from task where parent_id = ${parentId} and deleted_at is null
@@ -2682,6 +2700,7 @@ tasks.post('/tasks/:id/steps', async (c) => {
   })
   if (made === 'labels') return c.json({ error: { code: 'invalid', message: 'That label belongs to another project.' } }, 400)
   if (made === 'assignee') return c.json(notOnIt, 400)
+  if (made === 'one_assignee') return c.json(oneAssignee, 422)
   if (isNotTaken(made)) return c.json(notTakenAnswer(made.not_taken), 403)
   if (made === 'forbidden') return c.json(forbidden, 403)
   return made === 'missing' ? c.json(missing, 404) : c.json({ id, ...(made.row ? { task: made.row } : {}) }, 201)

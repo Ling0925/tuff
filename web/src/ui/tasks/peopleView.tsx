@@ -3,6 +3,7 @@ import type { PersonInWorkspace } from '@tracker/shared-schema'
 import { MAKE } from '../../data/words.js'
 import { TASKS as W } from '../../words/tasks.js'
 import { useWorkingOf } from '../../data/working.js'
+import { severalIn } from '../../data/several.js'
 import { columnAt, useBoardDrag, slid, stopSlides, type Drag, type Spot } from '../useDrag.js'
 import { Avatar, Fluid, doingSaid, whoOf, TINT_AT, tintOf, type Label } from '../kit.jsx'
 import { Icon } from '../glyphs.jsx'
@@ -197,9 +198,12 @@ export function peopleWalk(columns: PersonColumn[]): Task[] {
  * another: the column it left is taken off, the one it landed in is put on,
  * and everybody else on it stays. Already on it, the one it landed in is
  * not added twice. Left from Not on this project, every one of those people
- * is taken off — that column is all of them.
+ * is taken off — that column is all of them. Where the project gives a task
+ * to one person (`one`), the one it landed on alone.
  */
-export function reassigned(was: string[], from: string, to: string, known: Set<string>): string[] {
+export function reassigned(was: string[], from: string, to: string, known: Set<string>, one = false): string[] {
+  /* In a project of one person a task (`one-assignee.md`): the one it landed on, alone. */
+  if (one && to !== NOBODY && to !== GONE) return [to]
   let next = from === GONE ? was.filter((id) => known.has(id)) : was.filter((id) => id !== from)
   if (to !== NOBODY && to !== GONE && !next.includes(to)) next = [...next, to]
   return next
@@ -228,6 +232,7 @@ export function reassigned(was: string[], from: string, to: string, known: Set<s
  * on ⌘Z's history, beside the board's moves, that takes back both.
  */
 export function usePeopleMoves({
+  projectId,
   canWrite,
   sort,
   tasks,
@@ -238,7 +243,7 @@ export function usePeopleMoves({
   columns,
   EDGE,
   by = 'who',
-}: Pick<TasksProps, 'canWrite' | 'sort'> &
+}: Pick<TasksProps, 'projectId' | 'canWrite' | 'sort'> &
   Pick<TaskData, 'tasks' | 'patch' | 'people' | 'lists' | 'EDGE'> &
   Pick<BoardMoves, 'undone'> & {
     columns: PersonColumn[]
@@ -293,7 +298,10 @@ export function usePeopleMoves({
       const t = tasks?.find((x) => x.id === task)
       if (!t) return
       const was = whoOf(t)
-      const next = by === 'label' || spot.column === from ? was : reassigned(was, from, spot.column, new Set(people.map((p) => p.actor_id)))
+      const next =
+        by === 'label' || spot.column === from
+          ? was
+          : reassigned(was, from, spot.column, new Set(people.map((p) => p.actor_id)), !severalIn(projectId))
       /* On the board of labels the drop answers which labels instead of whose. */
       const hadLabels = t.labels ?? []
       const toLabel = by === 'label' ? (columns.find((c) => c.key === spot.column)?.label ?? null) : null
@@ -345,7 +353,7 @@ export function usePeopleMoves({
         },
       )
     },
-    [tasks, patch, undone, people, columns, sort, lists, by],
+    [tasks, patch, undone, people, columns, sort, lists, by, projectId],
   )
   const { drag, board, layer, handlers } = useBoardDrag({ enabled: canWrite, resolve, onDrop: commit })
   useSlides(board, drag, sort)

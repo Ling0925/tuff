@@ -108,6 +108,10 @@ export const PROJECT_SETTINGS = say({
     'Tasks from GitHub, chat and agents wait in a Triage list until someone accepts, declines or marks them as duplicates.',
     'Les tâches venues de GitHub, du chat et des agents attendent dans une liste Triage qu’on les accepte, les refuse ou les marque comme doublons.',
   ],
+  /* Several people on a task, or one. */
+  severalHead: ['Assignees', 'Responsables'],
+  severalOn: ['Several people on a task', 'Plusieurs personnes sur une tâche'],
+  severalHint: ['Lets you assign a task to more than one person.', 'Permet d’attribuer une tâche à plusieurs personnes.'],
   makeACopy: ['Make a copy', 'Faire une copie'],
   copy: ['Copy', 'Copier'],
   copyOf: [(name: string) => `${name} copy`, (name: string) => `${name} (copie)`],

@@ -149,33 +149,45 @@ test('a runner’s run is drawn on the task whole: its steps open to their detai
  */
 test('two agents at work on one task: a block each with its own Stop, both named on the card, and the menu says so', async ({ page }) => {
   await login(page)
-  await openProject(page, 'Website')
   const stamp = Date.now()
-  const made = await page.evaluate(async (n) => {
-    const s = JSON.parse(localStorage.getItem('session') ?? '{}') as { access_token?: string }
-    const h = { authorization: `Bearer ${s.access_token}`, 'x-api-version': '1', 'content-type': 'application/json' }
-    const projects = (await (await fetch('/api/projects', { headers: h })).json()) as { projects: { id: string; name: string }[] }
-    const p = projects.projects.find((x) => x.name === 'Website')!
-    const agents: { id: string; token: string; name: string }[] = []
-    for (const k of ['A', 'B']) {
-      const name = `Pair${k} ${String(n).slice(-5)}`
-      const r = await fetch('/api/agents', {
+  const project = `Pairs ${stamp}`
+  /* A project of its own that lets a task have several people on it;
+     the seed's keep a task to one. */
+  const made = await page.evaluate(
+    async ({ n, project }) => {
+      const s = JSON.parse(localStorage.getItem('session') ?? '{}') as { access_token?: string }
+      const h = { authorization: `Bearer ${s.access_token}`, 'x-api-version': '1', 'content-type': 'application/json' }
+      const p = (await (await fetch('/api/projects', { method: 'POST', headers: h, body: JSON.stringify({ name: project }) })).json()) as {
+        id: string
+      }
+      const several = await fetch(`/api/projects/${p.id}`, {
+        method: 'PATCH',
+        headers: h,
+        body: JSON.stringify({ several_assignees: true }),
+      })
+      if (!several.ok) return { error: `several ${several.status}` }
+      const agents: { id: string; token: string; name: string }[] = []
+      for (const k of ['A', 'B']) {
+        const name = `Pair${k} ${String(n).slice(-5)}`
+        const r = await fetch('/api/agents', {
+          method: 'POST',
+          headers: h,
+          body: JSON.stringify({ name, project_ids: [p.id], reach: 'runner' }),
+        })
+        if (!r.ok) return { error: `agents ${r.status}` }
+        const { agent_id, token } = (await r.json()) as { agent_id: string; token: string }
+        agents.push({ id: agent_id, token, name })
+      }
+      const t = await fetch(`/api/projects/${p.id}/tasks`, {
         method: 'POST',
         headers: h,
-        body: JSON.stringify({ name, project_ids: [p.id], reach: 'runner' }),
+        body: JSON.stringify({ title: `Pair me ${n}`, assignee_ids: agents.map((a) => a.id) }),
       })
-      if (!r.ok) return { error: `agents ${r.status}` }
-      const { agent_id, token } = (await r.json()) as { agent_id: string; token: string }
-      agents.push({ id: agent_id, token, name })
-    }
-    const t = await fetch(`/api/projects/${p.id}/tasks`, {
-      method: 'POST',
-      headers: h,
-      body: JSON.stringify({ title: `Pair me ${n}`, assignee_ids: agents.map((a) => a.id) }),
-    })
-    if (!t.ok) return { error: `task ${t.status}` }
-    return { agents }
-  }, stamp)
+      if (!t.ok) return { error: `task ${t.status}` }
+      return { agents }
+    },
+    { n: stamp, project },
+  )
   if ('error' in made) throw new Error(made.error)
   const [a, b] = made.agents as [{ id: string; token: string; name: string }, { id: string; token: string; name: string }]
 
@@ -192,7 +204,7 @@ test('two agents at work on one task: a block each with its own Stop, both named
 
   /* The row names both, with no one step under two names. */
   await page.reload()
-  await expect(page.getByTestId('tool-tasks')).toBeVisible({ timeout: 30_000 })
+  await openProject(page, project)
   const row = page
     .locator('[data-task]')
     .filter({ hasText: `Pair me ${stamp}` })

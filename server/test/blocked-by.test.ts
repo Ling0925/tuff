@@ -1,7 +1,7 @@
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { app } from '../src/http/routes.js'
-import { closeDb, makeOwner, makeProject, addPerson, bearerFor } from './helpers.js'
+import { closeDb, makeOwner, makeProject, addPerson, bearerFor, severalOn } from './helpers.js'
 
 after(async () => {
   await closeDb()
@@ -170,6 +170,8 @@ test('nothing shows or is reachable across a project the reader cannot see', asy
 
 test('the assignees hear once, when the last blocker is done, if they may read both', async () => {
   const s = await scene()
+  /* Several people on a task here. */
+  await severalOn(s.web)
   const page = await task(s.web, s.token, 'Landing page', {
     list_id: s.webTodo,
     assignee_ids: [s.both.actorId, s.onlyWeb.actorId],

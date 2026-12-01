@@ -185,6 +185,9 @@ export const ProjectInList = Project.partial({
   updated_at: true,
   deleted_at: true,
   workspace_id: true,
+  /* Absent from an answer of a server before it, read as off — and kept
+     on a device from before it (`docs/specs/offline.md`). */
+  several_assignees: true,
 }).extend({
   icon_url: SignedLink.nullable().optional(),
   /** What its mark was chosen to be — a glyph's name and a tint, 0–9 — or

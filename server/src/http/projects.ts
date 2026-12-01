@@ -79,7 +79,7 @@ projects.get('/projects', async (c) => {
     (tx) =>
       tx<{ id: string; name: string; created_at: string; icon_key: string | null; cursor_at: string }[]>`
       select p.id, p.slug, p.key, p.name, p.description, p.tools, p.archived_at, p.sample,
-             p.created_at, p.icon_key, p.mark_icon, p.mark_tint, sp.sort_key,
+             p.several_assignees, p.created_at, p.icon_key, p.mark_icon, p.mark_tint, sp.sort_key,
              to_char(p.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as cursor_at
       from project p
       /* Where this person keeps it in their own sidebar, if they have ever
@@ -682,7 +682,7 @@ projects.get('/projects/:id', async (c) => {
   const id = c.req.param('id')
   const row = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
     const [p] = await tx`
-      select id, slug, key, name, description, tools, archived_at, sample, created_at,
+      select id, slug, key, name, description, tools, archived_at, sample, several_assignees, created_at,
              /* Its instructions for agents, read as the asker reads any
                 document of the project. */
              (select json_build_object('id', f.id, 'number', f.number, 'name', f.name) from file f
@@ -715,6 +715,8 @@ projects.patch('/projects/:id', async (c) => {
       /* What the mark looks like. */
       mark_icon: MarkIcon.nullish(),
       mark_tint: MarkTint.nullish(),
+      /* Several people on a task, or one. */
+      several_assignees: z.boolean().optional(),
     })
     .safeParse(sent)
   if (!body.success) return c.json({ error: { code: 'invalid' } }, 400)
@@ -724,7 +726,7 @@ projects.patch('/projects/:id', async (c) => {
    * Only the tools asked it, so anybody on the
    * project, an agent among them, could rename it, empty its description
    * or change its mark from a token, which the screen had never offered
-   * them. The same question for all five; it refuses an agent too, which
+   * them. The same question for all six; it refuses an agent too, which
    * never runs a project.
    */
   if (!allowIn(ctx, 'project.tools', id)) {
@@ -739,9 +741,10 @@ projects.patch('/projects/:id', async (c) => {
         tools: string[]
         mark_icon: string | null
         mark_tint: number | null
+        several_assignees: boolean
       }[]
     >`
-      select name, description, tools, mark_icon, mark_tint from project
+      select name, description, tools, mark_icon, mark_tint, several_assignees from project
       where id = ${id} and deleted_at is null`
     const rows = await tx<{ id: string }[]>`
       update project set
@@ -749,7 +752,8 @@ projects.patch('/projects/:id', async (c) => {
         description = coalesce(${body.data.description ?? null}, description),
         tools = coalesce(${body.data.tools ?? null}::tool_kind[], tools),
         mark_icon = ${setsIcon ? (body.data.mark_icon ?? null) : tx`mark_icon`},
-        mark_tint = ${setsTint ? (body.data.mark_tint ?? null) : tx`mark_tint`}
+        mark_tint = ${setsTint ? (body.data.mark_tint ?? null) : tx`mark_tint`},
+        several_assignees = coalesce(${body.data.several_assignees ?? null}::boolean, several_assignees)
       where id = ${id} and deleted_at is null
       returning id`
     /* Which of the three, and the new name if it is that one. "Dev changed
@@ -776,6 +780,11 @@ projects.patch('/projects/:id', async (c) => {
     }
     if (setsTint && was && (body.data.mark_tint ?? null) !== was.mark_tint) {
       meta.mark_tint = body.data.mark_tint ?? null
+    }
+    /* Turned on or off, and only if it moved. Off rewrites no task: the
+       ones with several keep them. */
+    if (body.data.several_assignees !== undefined && was && body.data.several_assignees !== was.several_assignees) {
+      meta.several_assignees = body.data.several_assignees
     }
     /*
      * And nothing is written when nothing changed.

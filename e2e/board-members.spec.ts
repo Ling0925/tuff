@@ -39,6 +39,10 @@ async function stage(page: Page, n: number): Promise<Staged> {
       id: string
       slug: string
     }
+    /* A task here is shared between two of us, so the project lets a task
+       have several people. */
+    const several = await fetch(`/api/projects/${p.id}`, { method: 'PATCH', headers: h, body: JSON.stringify({ several_assignees: true }) })
+    if (!several.ok) return { error: `several ${several.status}` }
     const agentName = `Helper ${String(n).slice(-5)}`
     const a = await fetch('/api/agents', {
       method: 'POST',

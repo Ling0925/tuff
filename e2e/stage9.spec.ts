@@ -660,13 +660,13 @@ test('a task can be given to somebody on the project', async ({ page }) => {
   // Only the people on it are shown until you go looking.
   await page.getByTestId('task-assignees').click()
   // The person signed in, by name: the second row is whoever sorts there.
-  // A press puts them on or takes them off, so only if they are not on it
-  // already — a new task can start as its maker's.
+  // One person on a task, the project's default: a pick is the answer and
+  // closes the menu, and picking whoever has it already keeps them on it.
   const dev = page.locator('[data-who-pick]').filter({ hasText: 'Dev' }).first()
-  if ((await dev.getAttribute('aria-checked')) !== 'true') await dev.click()
-  await expect(dev).toHaveAttribute('aria-checked', 'true')
-  // Several people can be on it, so the menu stays open for the next one.
-  await page.keyboard.press('Escape')
+  await expect(dev).toHaveAttribute('role', 'menuitemradio')
+  await dev.click()
+  await expect(page.locator('[data-who-menu]')).toHaveCount(0)
+  await expect(page.getByTestId('task-assignees')).toContainText('Dev')
 
   await page.getByTestId('nav-my').click()
   await expect(page.locator('[data-mine]').filter({ hasText: title })).toBeVisible({
@@ -1727,8 +1727,7 @@ test('a card is changed where it is read, not only where it is opened', async ({
   const pick = page.locator('[data-who-pick]').nth(1)
   await expect(pick).toBeVisible({ timeout: 10_000 })
   await pick.click()
-  // Several people can be on it, so the menu stays open for the next one.
-  await page.keyboard.press('Escape')
+  // One person on a task: a pick is the answer and closes the menu.
 
   /* It holds, rather than being a face on a screen. */
   await settleThenReload(page, '/tasks')
@@ -2085,8 +2084,7 @@ test('a task is made with everything it needs, not only a name', async ({ page }
   // Whoever made the project is the only person on it.
   await dialog.getByTestId('new-assignee').click()
   await page.locator('[data-who-pick]').nth(1).click()
-  // Several people can be on it, so the menu stays open for the next one.
-  await page.keyboard.press('Escape')
+  // One person on a task: a pick is the answer and closes the menu.
   await dialog.getByTestId('new-priority').click()
   await page.locator('[data-priority-pick="high"]').click()
   await pickDate(page, 'new-due', '2026-12-01')
@@ -3946,8 +3944,7 @@ test('a task on My tasks opens the task, not the project it lives in', async ({ 
   await page.getByTestId('new-title').fill(`Mine ${stamp}`)
   await page.getByTestId('new-assignee').click()
   await page.locator('[data-who-pick]').filter({ hasText: 'Dev' }).click()
-  // Several people can be on it, so the menu stays open for the next one.
-  await page.keyboard.press('Escape')
+  // One person on a task: a pick is the answer and closes the menu.
   await page.getByTestId('make').click()
   await close(page)
 
@@ -3993,7 +3990,6 @@ test('a row on My tasks draws the mark its project chose', async ({ page }) => {
     await page.getByTestId('new-title').fill(`Marked ${stamp}`)
     await page.getByTestId('new-assignee').click()
     await page.locator('[data-who-pick]').filter({ hasText: 'Dev' }).click()
-    await page.keyboard.press('Escape')
     await page.getByTestId('make').click()
     await close(page)
 
@@ -5787,8 +5783,7 @@ test('a person says what is on them, and a late one is marked', async ({ page })
   await pickDate(page, 'task-due', late)
   await page.getByTestId('task-assignees').click()
   await page.locator('[data-who-pick]').nth(1).click()
-  // Several people can be on it, so the menu stays open for the next one.
-  await page.keyboard.press('Escape')
+  // One person on a task: a pick is the answer and closes the menu.
   await page.getByTestId('close-task').click()
 
   await page.getByTestId('nav-members').click()
@@ -6120,8 +6115,7 @@ test('what is on somebody can be opened from the keyboard', async ({ page }) => 
   await expect(page.getByTestId('task-title')).toBeVisible({ timeout: 15_000 })
   await page.getByTestId('task-assignees').click()
   await page.locator('[data-who-pick]').nth(1).click()
-  // Several people can be on it, so the menu stays open for the next one.
-  await page.keyboard.press('Escape')
+  // One person on a task: a pick is the answer and closes the menu.
   await page.getByTestId('close-task').click()
 
   await page.getByTestId('nav-members').click()
@@ -7364,8 +7358,7 @@ test('the log says what was changed and to what', async ({ page }) => {
   await pickDate(page, 'task-due', '2026-10-05')
   await page.getByTestId('task-assignees').click()
   await page.locator('[data-who-pick]').nth(1).click()
-  // Several people can be on it, so the menu stays open for the next one.
-  await page.keyboard.press('Escape')
+  // One person on a task: a pick is the answer and closes the menu.
   await page.getByTestId('close-task').click()
 
   await page.getByTestId('tool-settings').click()
@@ -7545,8 +7538,7 @@ test('a task opened from My tasks arrives rather than appearing twice', async ({
   await expect(page.getByTestId('task-title')).toHaveValue(title, { timeout: 15_000 })
   await page.getByTestId('task-assignees').click()
   await page.locator('[data-who-pick]').nth(1).click()
-  // Several people can be on it, so the menu stays open for the next one.
-  await page.keyboard.press('Escape')
+  // One person on a task: a pick is the answer and closes the menu.
   // Words on it, so "the body arrived late" is a thing that can be seen.
   await page.locator('.prose-body .ProseMirror').first().click()
   await page.keyboard.type('What this one is actually about.')
@@ -7684,8 +7676,7 @@ test('a task reads the same on every list that draws one', async ({ page }) => {
   await expect(page.getByTestId('task-assignees')).toBeVisible({ timeout: 15_000 })
   await page.getByTestId('task-assignees').click()
   await page.locator('[data-who-pick]').nth(1).click()
-  // Several people can be on it, so the menu stays open for the next one.
-  await page.keyboard.press('Escape')
+  // One person on a task: a pick is the answer and closes the menu.
   await page.goBack()
   await expect(row).toBeVisible({ timeout: 15_000 })
 
@@ -13429,12 +13420,18 @@ test('a room offers notifications once, and Not now puts the offer away for good
 /*
  * Several people on one task. The menu ticks each
  * and stays open; the task names them all; the row keeps one face's width
- * and says how many more on its corner.
+ * and says how many more on its corner. In a project that allows it, which
+ * is its settings' to say.
  */
 test('a task can be given to several people, and the row stays one face wide', async ({ page }) => {
   await login(page)
   const title = `Shared ${Date.now()}`
   await openProject(page, 'Acme rebrand')
+  await page.getByTestId('tool-settings').click()
+  const several = page.getByTestId('several-assignees')
+  await expect(several).toBeVisible({ timeout: 15_000 })
+  if (!(await several.isChecked())) await several.click()
+  await expect(several).toBeChecked()
   await page.getByTestId('tool-tasks').click()
   await make(page, page.getByTestId('create-new-task'), title)
   const row = page.locator('[data-task]').filter({ hasText: title }).first()
@@ -14043,7 +14040,6 @@ test('a task an agent has in progress shows it working, on its face and in words
   await card.click()
   await page.getByTestId('task-assignees').click()
   await page.locator('[data-who-pick]').filter({ hasText: name }).click()
-  await page.keyboard.press('Escape')
   const assigned = page.getByTestId('task-assignees')
   await expect(assigned.locator('[data-agent-working]')).toBeVisible({ timeout: 10_000 })
   await expect(assigned).toContainText(`${name} is working on it`)

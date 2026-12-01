@@ -6,6 +6,7 @@ import { FACTS, HEADS, MAKE, MORE } from '../data/words.js'
 import { NEW as W } from '../words/new.js'
 import { api, everyPage } from '../data/api.js'
 import { recall, remember } from '../data/memory.js'
+import { knowSeveral } from '../data/several.js'
 import { LABEL, ORDER } from '../data/tools.js'
 import { goTo, known, numbered, parse, type Route } from '../data/route.js'
 import { openOnBoard } from '../data/boardApi.js'
@@ -580,7 +581,11 @@ function useProjects(): Marked[] {
   const [projects, setProjects] = useState<Marked[]>(() => recall<Marked[]>(TOP) ?? [])
   useEffect(() => {
     void (everyPage<Marked>('/projects', 'projects') as Promise<{ projects: Marked[] }>)
-      .then((r) => setProjects(remember(TOP, r.projects)))
+      .then((r) => {
+        /* And whether each lets a task have several people — `data/several.ts`. */
+        knowSeveral(r.projects as { id: string; several_assignees?: boolean }[])
+        setProjects(remember(TOP, r.projects))
+      })
       .catch(() => {})
   }, [])
   return projects
@@ -932,7 +937,14 @@ function TaskMaker({ what, d, setD, onClose, onMade, onMore }: MakerProps<Extrac
           </span>
         </Fact>
         <Fact chip={chips} icon="person" label={MORE.assigned} testId="new-assignee">
-          <WhoPick people={people} value={d.assignees} said={named} size={20} onPick={(to) => set({ assignees: to })} />
+          <WhoPick
+            people={people}
+            value={d.assignees}
+            said={named}
+            size={20}
+            project={d.project || null}
+            onPick={(to) => set({ assignees: to })}
+          />
           <span className="truncate" style={{ color: d.assignees.length ? 'var(--ink)' : 'var(--ink-3)' }}>
             {namesOf(people, d.assignees) || takes?.name || (chips ? MORE.assigned : W.noOne)}
           </span>

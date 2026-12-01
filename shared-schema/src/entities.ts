@@ -95,6 +95,12 @@ export const Project = z.object({
    * Kept out of My tasks, and deleted for good rather than to the bin.
    */
   sample: z.boolean(),
+  /**
+   * Whether a task here may have several people on it.
+   * Off by default: a task has one assignee, and a write that would give it
+   * more is refused with `one_assignee`, unless it only takes people off.
+   */
+  several_assignees: z.boolean(),
 })
 
 /**

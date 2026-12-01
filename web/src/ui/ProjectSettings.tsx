@@ -32,7 +32,7 @@ import {
   type Label,
   notALogin,
 } from './kit.jsx'
-import { Switch, Said, TriageSwitch } from './projectSettings/rights.jsx'
+import { Switch, Said, TriageSwitch, SeveralSwitch } from './projectSettings/rights.jsx'
 import { useReorder, Grip, DropLine, LabelRow, ListRow } from './projectSettings/lists.jsx'
 import { ImportTasks } from './projectSettings/importTasks.jsx'
 import { CycleRow, NewCycle } from './projectSettings/cycles.jsx'
@@ -88,6 +88,7 @@ export function ProjectSettings({
     mark_icon?: string | null | undefined
     mark_tint?: number | null | undefined
     sample?: boolean | undefined
+    several_assignees?: boolean | undefined
   }
   can: string[]
   onChanged: () => Promise<void>
@@ -518,6 +519,11 @@ export function ProjectSettings({
               return onChanged()
             }}
           />
+        )}
+
+        {/* One person on a task, or several. */}
+        {tools.includes('tasks') && (
+          <SeveralSwitch projectId={project.id} on={project.several_assignees === true} may={mayTools} onChanged={onChanged} />
         )}
 
         {/* A public page where anybody asks for something. */}

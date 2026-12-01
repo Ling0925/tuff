@@ -94,6 +94,7 @@ import { onlyLocalhost } from '../tryLocalhost.js'
 import { usedAs } from './used.js'
 import { hostOf, usableHere } from '../host.js'
 import { verifyAccessToken } from '../auth/tokens.js'
+import { oneAssignee } from '../oneAssignee.js'
 
 type Vars = { ctx: AuthContext }
 
@@ -142,6 +143,9 @@ export const answerError = (e: Error, c: Context) => {
   if (code === 'P0001' && (e as Error).message === 'project_importing') {
     return c.json({ error: { code: 'conflict', message: 'This project is still being imported. Try again when it’s done.' } }, 409)
   }
+  /* Several people on a task of a project that keeps it to one, from a
+     path that did not ask first — migration 356. */
+  if (code === 'P0001' && (e as Error).message === 'one_assignee') return c.json(oneAssignee, 422)
   /* An account, or the confirmation of an address, refused on your own
      server with sign-up closed — migration 202.
      Wherever it came from: the database decides, not the route. */

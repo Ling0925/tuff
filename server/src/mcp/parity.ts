@@ -56,7 +56,7 @@ export function parityTools(k: Kit): void {
 
   made.update_project = server.tool(
     'update_project',
-    "Change a project's settings: its name, its description, which tools it has (posts, tasks, files, messages — at least one), and its mark (mark_icon, and mark_tint 0–9; null gives the project its own back). Only what is given changes. Only somebody who holds the project's settings right can.",
+    "Change a project's settings: its name, its description, which tools it has (posts, tasks, files, messages — at least one), its mark (mark_icon, and mark_tint 0–9; null gives the project its own back), and whether a task may have several assignees (several_assignees; off, a task has one). Only what is given changes. Only somebody who holds the project's settings right can.",
     {
       project_id: z.uuid(),
       name: z.string().min(1).max(200).optional(),
@@ -65,6 +65,7 @@ export function parityTools(k: Kit): void {
       tools: z.array(Tool).min(1).optional(),
       mark_icon: MarkIcon.nullable().optional(),
       mark_tint: MarkTint.nullable().optional(),
+      several_assignees: z.boolean().optional(),
     },
     async ({ project_id, ...change }) => {
       await call(`/api/projects/${project_id}`, { method: 'PATCH', body: body(change) })

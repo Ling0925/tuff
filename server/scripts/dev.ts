@@ -592,9 +592,11 @@ await as(dev, async (tx) => {
   }
 
   for (const [id, name, description, age] of PROJECTS) {
+    /* Acme's tasks have several people on some of them, so Acme lets a task
+       have several; the rest keep the default of one. */
     await tx`
-      insert into project (id, workspace_id, name, description, created_at)
-      values (${id}, ${ws}, ${name}, ${description}, ${ago(age)})`
+      insert into project (id, workspace_id, name, description, created_at, several_assignees)
+      values (${id}, ${ws}, ${name}, ${description}, ${ago(age)}, ${id === acme})`
     for (const actor of ON.get(id)!) {
       await tx`
         insert into project_member (id, workspace_id, project_id, actor_id, added_by, rights)

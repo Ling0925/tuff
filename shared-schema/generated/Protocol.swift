@@ -5357,7 +5357,7 @@ public enum API {
         public let id: String
         public let key: String
         public let name: String
-        public let sample: Bool
+        public let sample, severalAssignees: Bool
         public let slug: String
         public let tools: [Tool]
         public let updatedAt: String
@@ -5367,12 +5367,14 @@ public enum API {
             case archivedAt = "archived_at"
             case createdAt = "created_at"
             case deletedAt = "deleted_at"
-            case description, id, key, name, sample, slug, tools
+            case description, id, key, name, sample
+            case severalAssignees = "several_assignees"
+            case slug, tools
             case updatedAt = "updated_at"
             case workspaceID = "workspace_id"
         }
 
-        public init(archivedAt: String?, createdAt: String, deletedAt: String?, description: String?, id: String, key: String, name: String, sample: Bool, slug: String, tools: [Tool], updatedAt: String, workspaceID: String) {
+        public init(archivedAt: String?, createdAt: String, deletedAt: String?, description: String?, id: String, key: String, name: String, sample: Bool, severalAssignees: Bool, slug: String, tools: [Tool], updatedAt: String, workspaceID: String) {
             self.archivedAt = archivedAt
             self.createdAt = createdAt
             self.deletedAt = deletedAt
@@ -5381,6 +5383,7 @@ public enum API {
             self.key = key
             self.name = name
             self.sample = sample
+            self.severalAssignees = severalAssignees
             self.slug = slug
             self.tools = tools
             self.updatedAt = updatedAt
@@ -5448,6 +5451,7 @@ public enum API {
         public let markTint: Int?
         public let name: String
         public let sample: Bool
+        public let severalAssignees: Bool?
         public let slug: String
         public let tools: [Tool]
         public let updatedAt: String?
@@ -5464,12 +5468,14 @@ public enum API {
             case id, key
             case markIcon = "mark_icon"
             case markTint = "mark_tint"
-            case name, sample, slug, tools
+            case name, sample
+            case severalAssignees = "several_assignees"
+            case slug, tools
             case updatedAt = "updated_at"
             case workspaceID = "workspace_id"
         }
 
-        public init(archivedAt: String?, can: [String]?, createdAt: String?, deletedAt: String?, description: String?, forAgents: ForAgents?, iconURL: String?, id: String, key: String, markIcon: String?, markTint: Int?, name: String, sample: Bool, slug: String, tools: [Tool], updatedAt: String?, workspaceID: String?) {
+        public init(archivedAt: String?, can: [String]?, createdAt: String?, deletedAt: String?, description: String?, forAgents: ForAgents?, iconURL: String?, id: String, key: String, markIcon: String?, markTint: Int?, name: String, sample: Bool, severalAssignees: Bool?, slug: String, tools: [Tool], updatedAt: String?, workspaceID: String?) {
             self.archivedAt = archivedAt
             self.can = can
             self.createdAt = createdAt
@@ -5483,6 +5489,7 @@ public enum API {
             self.markTint = markTint
             self.name = name
             self.sample = sample
+            self.severalAssignees = severalAssignees
             self.slug = slug
             self.tools = tools
             self.updatedAt = updatedAt

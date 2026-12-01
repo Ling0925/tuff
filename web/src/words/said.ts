@@ -128,6 +128,9 @@ export const VERBS = say({
   changedTools: ['changed the project’s tools', 'a modifié les outils du projet'],
   wroteProjectBody: ['wrote the project description', 'a rédigé la description du projet'],
   clearedProjectBody: ['cleared the project description', 'a effacé la description du projet'],
+  /* Several people on a task, or one. */
+  severalOn: ['allowed several people on a task', 'a autorisé plusieurs personnes sur une tâche'],
+  severalOff: ['limited tasks to one assignee', 'a limité les tâches à un seul responsable'],
   /* An earlier version put back. */
   restoredVersion: ['restored an earlier version of', 'a restauré une version antérieure de'],
   /* A folder made in Files. */

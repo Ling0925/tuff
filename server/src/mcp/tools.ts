@@ -779,7 +779,7 @@ export function tuffServer(given: Call, site: string, reader?: Reader): McpServe
 
   made.create_task = server.tool(
     'create_task',
-    'Add a task to a project, in one of its lists. Put what it is for, what it needs and how to know it is done in description (Markdown: headings, lists, tables and code all draw), not in a comment.',
+    'Add a task to a project, in one of its lists. Put what it is for, what it needs and how to know it is done in description (Markdown: headings, lists, tables and code all draw), not in a comment. A task has one assignee unless its project allows several (several_assignees in read_project).',
     {
       project_id: z.uuid(),
       title: z.string(),
@@ -790,7 +790,8 @@ export function tuffServer(given: Call, site: string, reader?: Reader): McpServe
       due_on: z.string().optional(),
       /** urgent, high, medium or low — absent means no priority. */
       priority: Priority.nullish(),
-      /** Who it is given to — person ids from list_people. */
+      /** Who it is given to — person ids from list_people. One, unless
+          the project says several (`several_assignees` in read_project). */
       assignee_ids: z.array(z.uuid()).max(10).optional(),
       label_ids: z.array(z.uuid()).optional(),
       cycle_id: z.uuid().nullish(),
@@ -818,7 +819,7 @@ export function tuffServer(given: Call, site: string, reader?: Reader): McpServe
 
   made.update_task = server.tool(
     'update_task',
-    'Change a task or a subtask: its title, its description (Markdown, replaces the old one — to change some of its words, give edits instead), its list and its place in it (after), who has it, its due date and its start and end, priority, labels, sprint, how it repeats, whether it is done, and what it is blocked by. Finishing a task that repeats makes the next one.',
+    'Change a task or a subtask: its title, its description (Markdown, replaces the old one — to change some of its words, give edits instead), its list and its place in it (after), who has it, its due date and its start and end, priority, labels, sprint, how it repeats, whether it is done, and what it is blocked by. Finishing a task that repeats makes the next one. A task has one assignee unless its project allows several (several_assignees in read_project); taking people off is always allowed.',
     {
       task_id: z.uuid(),
       title: z.string().optional(),
@@ -847,7 +848,8 @@ export function tuffServer(given: Call, site: string, reader?: Reader): McpServe
        * lists of a project come back from `read_project` and `read_task`.
        */
       list_id: z.string().nullish(),
-      /** Everybody it is given to, the whole list — [] for nobody. */
+      /** Everybody it is given to, the whole list — [] for nobody. One person,
+          unless the project says several. */
       assignee_ids: z.array(z.uuid()).max(10).optional(),
       /** urgent, high, medium or low, or null to take it off. */
       priority: Priority.nullish(),

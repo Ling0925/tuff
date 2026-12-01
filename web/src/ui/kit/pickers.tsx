@@ -7,6 +7,7 @@ import { type Marked, ProjectMark as Mark, markOf, markRadius } from '../icons.j
 import { Glass } from '../Glass.jsx'
 import { Avatar, agentLabel } from './avatar.jsx'
 import { useWorkingOn } from '../../data/working.js'
+import { useSeveral } from '../../data/several.js'
 import { Over, Fluid } from './rows.jsx'
 import { inWindow } from './labels.jsx'
 import { Hairline } from './page.jsx'
@@ -42,6 +43,11 @@ export function namesOf(people: PersonInWorkspace[], ids: readonly string[]): st
  * one, and a stack of faces would have pushed the row's dates along under
  * the pointer. The menu ticks each person and stays open while they are
  * picked; Nobody takes everybody off and closes it.
+ *
+ * Unless the task's project keeps a task to one person — the default,
+ * Then a pick is the answer and closes the
+ * menu, as `single` does. Named by `project`; left out, the menu is the
+ * one that ticks.
  */
 export function WhoPick({
   people,
@@ -53,9 +59,14 @@ export function WhoPick({
   working: guessed = null,
   task,
   single = false,
+  project,
   label,
 }: {
   people: PersonInWorkspace[]
+  /** The project of the task this is the face of: one that keeps a task to
+      one person makes a pick the answer — `data/several.ts`. */
+  project?: string | null
+
   /** One at most: a pick is the whole answer and closes the menu — a
       list's agent. */
   single?: boolean
@@ -84,9 +95,11 @@ export function WhoPick({
   const here = people.find((p) => p.actor_id === on[0]) ?? null
   const { status } = useWorkingOn(task)
   const working = (status && on.includes(status.agent_id) ? people.find((p) => p.actor_id === status.agent_id)?.name : null) ?? guessed
-  /* Several tasks at once have no list to add to: a pick is the answer. */
+  /* Several tasks at once have no list to add to: a pick is the answer.
+     Nor a task of a project that keeps it to one person. */
   const one = value === undefined
-  const whole = one || single
+  const several = useSeveral(project)
+  const whole = one || single || !several
   /* A person pressed: on or off the list, which stays open to pick the
      next; Nobody, or anyone for several tasks, is the whole answer. */
   /* An agent that does not take work from the reader, and is not on it
@@ -295,7 +308,7 @@ export function WhoPick({
               {rows.map((p, i) => (
                 <button
                   key={p?.actor_id ?? 'nobody'}
-                  role={single ? 'menuitemradio' : 'menuitemcheckbox'}
+                  role={single || !several ? 'menuitemradio' : 'menuitemcheckbox'}
                   data-row
                   data-who-pick={p?.actor_id ?? 'nobody'}
                   aria-checked={p ? on.includes(p.actor_id) : !one && on.length === 0}

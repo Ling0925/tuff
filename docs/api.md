@@ -129,6 +129,7 @@ Errors are `{ "error": { "code": "...", "message": "..." } }`.
 | `conflict` | a unique constraint, told without saying which |
 | `api_too_new` | the client is ahead of the server |
 | `busy` | `503`, with `Retry-After` in seconds: too much is waiting to be read already — a CSV import's rows, a scratch board's text, an import's page; nothing was read or written; try again after it. An MCP tool that writes a body gets the same as its error. The parsing off thread spec |
+| `one_assignee` | `422`: a task given more than one person in a project that keeps a task to one (`project.several_assignees` off); nothing is written. A write that only takes people off is never refused. The one assignee spec |
 | `too_complex` | `422`: Markdown sent to be read — a CSV import's rows, a scratch board's task, description or comment — that a worker could not read in half a second, or in its memory; nothing is written. Background work (GitHub sync, the Linear, Jira and Asana imports) keeps such a text as plain paragraphs instead. The parsing off thread spec |
 
 **A comment can answer another.** `POST …/comments` takes an optional
@@ -1013,12 +1014,12 @@ and null at `0.0.0`. Null once an owner dismisses it
 
 | Method | Path | Action |
 | --- | --- | --- |
-| GET | `/api/projects` | membership; cursor paged; each row carries `can` for that project, and `sample` |
+| GET | `/api/projects` | membership; cursor paged; each row carries `can` for that project, `sample`, and `several_assignees` |
 | POST | `/api/projects` | `project.create`; `template?: launch \| client \| sprint` makes its first tasks too — on the maker, the first in Todo and the rest in Backlog, subscribed — its document, and its mark; one feed line, the project's. `mark_icon?`, `mark_tint?` set the mark it is made with, over the template's. The plans are `PROJECT_TEMPLATES` in `shared-schema` |
 | POST | `/api/projects/sample` | `project.create`, never through a token; a sample to look around in — `201` made, its maker holding every right on it, or `200` and the workspace's existing one with the asker put on it holding the ordinary two (`join_sample`, migration 322). One per workspace. Nothing in it is on anybody, it is left out of `/api/my/tasks`, and making it writes no feed lines, notifications or subscriptions |
 | DELETE | `/api/projects/:id/sample` | on the project, never through a token; the sample out for good at once, through `purge_project_rows` like Delete for good (`drop_sample`) — `404` for a project that is not one. A sample never has a repository to take with it: `PUT /api/projects/:id/github` refuses one |
-| GET | `/api/projects/:id` | membership; returns `can` — what the caller may do **in this project**, which `/api/me` cannot answer — and `for_agents`, the project's instructions for agents: `{ id, number, name }` of the one written document marked so, or `null` (absent from a server before migration 310) |
-| PATCH | `/api/projects/:id` | `project.tools` — the settings right (`manage`), or the owner — for every field: the name, the description, the tools and the mark; never an agent (`403`). A person's token may, when its person holds the right. It asked only membership for all but the tools, so anybody on the project, an agent included, could rename it from a token |
+| GET | `/api/projects/:id` | membership; returns `can` — what the caller may do **in this project**, which `/api/me` cannot answer — `several_assignees`, and `for_agents`, the project's instructions for agents: `{ id, number, name }` of the one written document marked so, or `null` (absent from a server before migration 310) |
+| PATCH | `/api/projects/:id` | `project.tools` — the settings right (`manage`), or the owner — for every field: the name, the description, the tools, the mark and `several_assignees`; never an agent (`403`). A person's token may, when its person holds the right. It asked only membership for all but the tools, so anybody on the project, an agent included, could rename it from a token |
 | POST | `/api/projects/:id/archive` | `project.archive` |
 | GET | `/api/projects/:id/members` | membership; `{ members: PersonInProject[] }`, people first, agents after; an agent carries `agent: true`, `active_at`, `status` and `connected_by_name` — whose agent it is, the name of whoever connected it (null when not known), which the panel choosing a document's people says under its name — and `takes_work_from`, `chosen_others` and `may_give_work`, as in `/api/people` |
 | POST | `/api/projects/:id/members` | `project.member.add`, from people already in the workspace; `rights` defaults to what joining grants; never through a token (`403`) — who is on a project is a person's decision, as taking them off is (`NEVER_VIA_MCP`) |
@@ -1465,6 +1466,36 @@ shape from a hash. It is derived from the id rather than the name so two
 projects that start with the same letters do not get the same picture, which
 is the failure initials have. It is the default, not a placeholder.
 
+### Several people on a task
+
+**`project.several_assignees`**, a boolean, `false` for a new project —
+whether a task here may have more than one person on it (migration 356). Set through `PATCH /api/projects/:id` with
+the rest of the project's settings; changing it is a `project.update` line
+with `meta.several_assignees`, the new value. Projects that had a task with
+two or more people on it when it arrived were turned on. Optional in
+`ProjectInList`, read as off when absent.
+
+Off:
+
+- `POST /api/projects/:id/tasks`, `PATCH /api/tasks/:id`,
+  `POST /api/tasks/:id/steps` and a board's `POST /api/board/app/tasks` and
+  `PATCH /api/board/app/task/:id` that would leave a task with more than
+  one person are `422` — `{ error: { code: "one_assignee", message } }` —
+  and write nothing. A `PATCH` whose list only takes people off the ones
+  the task has is never refused, so a task that already had several can be
+  brought down to one.
+- A copy or a duplicate (`POST /api/tasks/:id/copy`, `…/duplicate`) keeps
+  each task's first person who is on the project it lands in, and names the
+  rest in `assignees_dropped`, beside anybody not on that project.
+- The next of a repeating task keeps the first of the finished one's.
+- An issue's people, from GitHub, give the task the first of them who is
+  linked; written back, a task whose one person is still on the issue leaves
+  the issue's others on it.
+
+Turning it off rewrites no task. The database refuses the same writes
+(`task_one_assignee`, a trigger on `task.assignee_ids`), answered as the
+same `422` for a path that did not ask first.
+
 ### A project's mark
 
 `project.mark_icon` and `project.mark_tint` are what was chosen, and both are
@@ -1698,7 +1729,9 @@ lifetime, its own visibility question and its own clear-out: the fifth entity
 wearing a hat.
 
 **`task.assignee_ids`**, everybody it is given to, in the order they were put
-on it; `[]` for nobody; at most ten, nobody twice. Sent on create or `PATCH`,
+on it; `[]` for nobody; at most ten, nobody twice — and one, unless the
+project's `several_assignees` is on (`422 one_assignee`, "Several people on
+a task" above). Sent on create or `PATCH`,
 it is the whole list and replaces what was there; a person not on the project
 anywhere in it refuses the write (`400`), and only the people it adds are
 notified. **`task.assignee_id`** is the first of them, worked out by the
@@ -1906,6 +1939,8 @@ given nothing by anybody else (`agent.give`):
   on such a list (optional in `ListInProject`), so a screen does not put
   the agent's face on a task it moves there.
 - A copy or a duplicate leaves it off and names it in `assignees_dropped`.
+  So does a copy into a project that keeps a task to one person, for
+  everybody after the first — "Several people on a task", above.
 - A mention, a reply in a thread, a message in a direct conversation or an
   assignment from anybody else writes it no note: no `agent.assigned` or
   `agent.mentioned` delivery, nothing in `my_mentions`. The answer to its
@@ -3598,7 +3633,7 @@ named: `create_project` also takes `template`, `mark_icon`, `mark_tint`,
 /api/projects/:id/lists` after the six it starts with) and `labels` (`{
 name, color? }`, each a `POST …/labels`), answering their ids and, for one
 the endpoint refused, `refused` — the project is kept; `update_project {
-project_id, name?, description?, tools?, mark_icon?, mark_tint? }` — `PATCH
+project_id, name?, description?, tools?, mark_icon?, mark_tint?, several_assignees? }` — `PATCH
 /api/projects/:id`; `copy_project { project_id, name, starts_on? }` —
 `POST /api/projects/:id/copy`, five an hour a token; `list_project_members` —
 `GET /api/projects/:id/members`; `create_list`

@@ -3885,6 +3885,10 @@ data class ProjectClass (
     val key: String,
     val name: String,
     val sample: Boolean,
+
+    @SerialName("several_assignees")
+    val severalAssignees: Boolean,
+
     val slug: String,
     val tools: List<Tool>,
 
@@ -3955,6 +3959,10 @@ data class ProjectInList (
 
     val name: String,
     val sample: Boolean,
+
+    @SerialName("several_assignees")
+    val severalAssignees: Boolean? = null,
+
     val slug: String,
     val tools: List<Tool>,
 

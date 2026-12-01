@@ -6,6 +6,7 @@ import type { AuthContext } from './auth/context.js'
 import { todayFor } from './day.js'
 import { record } from './http/activity.js'
 import { LINES, doer, linkMentionedObjects, notify } from './notify.js'
+import { keptOf, severalAllowed } from './oneAssignee.js'
 
 /**
  * A task that repeats: the next one made when it is done, and taken back
@@ -132,7 +133,14 @@ export async function makeNext(tx: Tx, ctx: AuthContext, t: Finished): Promise<s
     return new Set(rows.map((r) => r.actor_id))
   }
   const stays = await onProject(everyone)
-  const keep = (ids: string[]) => ids.filter((a) => stays.has(a))
+  /* And the first of them only, unless the project says several: the one
+     finished may be from before the switch went off. */
+  const several = await severalAllowed(tx, t.project_id)
+  const keep = (ids: string[]) =>
+    keptOf(
+      ids.filter((a) => stays.has(a)),
+      several,
+    )
 
   const id = uuidv7()
   const listId = into?.id ?? null

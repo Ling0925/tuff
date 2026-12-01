@@ -5,7 +5,7 @@ import { app } from '../src/http/routes.js'
 import { closeRealtime } from '../src/realtime.js'
 import { startSession } from '../src/auth/flows.js'
 import { withActor } from '../src/db.js'
-import { addPerson, bearerFor, closeDb, makeOwner, makeProject } from './helpers.js'
+import { addPerson, bearerFor, closeDb, makeOwner, makeProject, severalOn } from './helpers.js'
 
 /*
  * Who can give an agent work.
@@ -62,6 +62,8 @@ type Person = { actor_id: string; agent?: boolean; takes_work_from?: string; may
 async function setUp() {
   const boss = await makeOwner()
   const project = await makeProject(boss.ctx, boss.workspaceId, 'Site')
+  /* Several people on a task here. */
+  await severalOn(project)
   const rights = ['task.create', 'channel.create', 'edit.any']
   const yuri = await addPerson(boss.ctx, boss.workspaceId, 'member', [project], rights)
   const bob = await addPerson(boss.ctx, boss.workspaceId, 'member', [project], rights)

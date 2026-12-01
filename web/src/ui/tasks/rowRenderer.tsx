@@ -15,6 +15,7 @@ import { type ListShape } from './useListShape.js'
  * One row of the list, drawn from the screen's state.
  */
 export function rowRenderer({
+  projectId,
   projectKey,
   canWrite,
   phone,
@@ -36,7 +37,7 @@ export function rowRenderer({
   at,
   setAt,
   take,
-}: Pick<TasksProps, 'projectKey' | 'canWrite'> &
+}: Pick<TasksProps, 'projectId' | 'projectKey' | 'canWrite'> &
   Pick<TaskData, 'phone' | 'drawn' | 'setOpen' | 'people' | 'lists' | 'cycles' | 'patch' | 'move' | 'setPriority'> &
   Pick<BoardMoves, 'taken' | 'setTaken'> &
   Pick<TaskActions, 'today' | 'anyLabels' | 'setOnTask'> &
@@ -503,6 +504,7 @@ export function rowRenderer({
                 said={t.title}
                 disabled={!canWrite}
                 task={t.id}
+                project={projectId}
                 working={workingAgent(t, underWay(lists.find((l) => l.id === t.list_id)?.icon), people)?.name ?? null}
                 onPick={(to) => patch(t.id, { assignee_ids: to }, given(to))}
               />

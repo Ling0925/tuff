@@ -55,7 +55,9 @@ const room = uuidv7()
 console.log('building…')
 
 await withActor(me, ws, async (tx) => {
-  await tx`insert into project (id, workspace_id, name) values (${big}, ${ws}, 'The big one')`
+  /* Several people on a task: the agent is put beside whoever has a quarter
+     of these below. */
+  await tx`insert into project (id, workspace_id, name, several_assignees) values (${big}, ${ws}, 'The big one', true)`
   await tx`
     insert into project_member (id, workspace_id, project_id, actor_id, added_by)
     values (${uuidv7()}, ${ws}, ${big}, ${me}, ${me})`

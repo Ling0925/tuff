@@ -214,6 +214,7 @@ export function Tasks({
     today,
   })
   const { card } = cardRenderer({
+    projectId,
     projectKey,
     canWrite,
     shows,
@@ -229,6 +230,7 @@ export function Tasks({
     parts,
   })
   const { row } = rowRenderer({
+    projectId,
     projectKey,
     canWrite,
     phone,
@@ -296,6 +298,7 @@ export function Tasks({
   /* The board's drag with a drop of its own: carried to a column, a card
      is given to that person, or that label. */
   const peopleMoves = usePeopleMoves({
+    projectId,
     canWrite,
     sort,
     tasks,

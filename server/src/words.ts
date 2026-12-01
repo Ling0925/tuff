@@ -455,6 +455,9 @@ export const ERRORS_FR: Record<string, string> = {
     'Cet edit_id a servi pour d’autres modifications ces dix dernières minutes. Donnez un nouvel edit_id à ces modifications.',
   'Couldn’t move it there. Try again.': 'Impossible de le déplacer à cet endroit. Réessayez.',
   'No preview for that link.': 'Aucun aperçu pour ce lien.',
+  /* One person on a task, unless the project says several. */
+  'A task in this project can have one assignee. To add more, turn on Several people on a task in the project’s settings.':
+    'Une tâche de ce projet ne peut avoir qu’un seul responsable. Pour en ajouter d’autres, activez Plusieurs personnes sur une tâche dans les paramètres du projet.',
   /* A client older than the server. */
   'Update the server': 'Mettez à jour le serveur.',
   /* The database's own refusals, which `onError` answers as `invalid`

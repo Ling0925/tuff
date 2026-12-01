@@ -358,6 +358,9 @@
         },
         "sample": {
           "type": "boolean"
+        },
+        "several_assignees": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -372,7 +375,8 @@
         "description",
         "tools",
         "archived_at",
-        "sample"
+        "sample",
+        "several_assignees"
       ]
     },
     "ProjectMember": {
@@ -2447,6 +2451,9 @@
           ]
         },
         "sample": {
+          "type": "boolean"
+        },
+        "several_assignees": {
           "type": "boolean"
         },
         "icon_url": {

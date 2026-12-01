@@ -1396,6 +1396,7 @@ export function TaskDetail({
                     size={20}
                     disabled={!canWrite}
                     task={task.id}
+                    project={projectId}
                     working={working?.name ?? null}
                     onPick={(to) => void patch({ assignee_ids: to }, { assignee_ids: to, assignee_id: to[0] ?? null })}
                   />
@@ -1668,6 +1669,7 @@ export function TaskDetail({
                     bare
                     lists={lists}
                     people={people}
+                    projectId={projectId}
                     allLabels={allLabels}
                     onMakeLabel={onMakeLabel}
                     onMake={async (made) => {
