@@ -356,8 +356,12 @@ every mode, trusted too. So:
   a step naming the file. Ending the run does not undo the file, so the
   folder is then held: no run of any CLI starts there until the file is as
   it was — put it back or remove it — or you run `tuff-runner release`
-  once you have checked it. A restart does not let it go. On a Mac the
-  short names are also denied in every letter case.
+  once you have checked it. A restart does not let it go, and a held list
+  that cannot be read holds every folder until `tuff-runner release`.
+  Claude Code's settings are compared whole, the tools they allow
+  included. Careful also keeps the file tools out of `~/.config/tuff/`,
+  where the runner keeps its token. On a Mac the short names are also
+  denied in every letter case.
 
 All of this was tried against agy 1.5.21 with a stub MCP server and a
 fake token, never a real one (the runner spec says what was seen).

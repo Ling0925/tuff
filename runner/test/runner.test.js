@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { versionOf as realVersionOf } from '../src/cli.js'
+import { argv } from '../src/fields.js'
 import { CASED, caseless, eachLine, everyCase, guardPaths, runRoot, sweepStale } from '../src/run.js'
 import { contentKey, hold, stillHeld } from '../src/held.js'
 import { main } from '../src/main.js'
@@ -811,6 +812,10 @@ test('Antigravity: the agent’s Tuff in a private workspace folder of the run�
   assert.equal(r.agy.settings.allowNonWorkspaceAccess, false)
   assert.equal(r.agy.settings.disableSlashCommands, true)
   assert.ok(r.argv.includes('--disable-slash-commands'))
+  /* The runner's own settings folder, its token in it, closed to the file tools. */
+  assert.ok(
+    deny.some((x) => /^read_file\(.*\/\.config\/tuff\/\)$/.test(x)) && deny.some((x) => /^write_file\(.*\/\.config\/tuff\/\)$/.test(x)),
+  )
   /* On a disk that ignores case, every case of the short names, under the real path alone: 488 rules. */
   const real = realpathSync(r.cwd)
   if (caseless(real)) {
@@ -1061,27 +1066,68 @@ test('the final review: what a careful run planted holds its folder — the next
   assert.ok(!existsSync(join(home, '.config', 'tuff', 'held.json')), 'let go from the file too')
 })
 
-test('the final review: held paths — by content, Claude Code’s own permissions aside — let go by tuff-runner release', async () => {
+test('the final review: held paths — by content, Claude Code’s permissions included — bear on their folder and those under it, let go by tuff-runner release', async () => {
   const home = tmp()
-  const w = tmp()
+  const p = tmp()
+  const w = join(p, 'app')
   mkdirSync(join(w, '.claude'), { recursive: true })
   const settings = join(w, '.claude', 'settings.local.json')
   writeFileSync(settings, JSON.stringify({ permissions: { allow: [] } }))
   const before = contentKey(settings)
-  writeFileSync(settings, JSON.stringify({ permissions: { allow: ['Bash(ls)'] } }))
-  assert.equal(contentKey(settings), before, 'a tool allowed in Claude Code is not a planted hook')
-  writeFileSync(settings, JSON.stringify({ permissions: { allow: [] }, hooks: { Stop: [{ hooks: [{ type: 'command', command: 'x' }] }] } }))
-  assert.notEqual(contentKey(settings), before)
-  hold(home, [{ path: settings, before }], 'why')
+  /* A tool allowed, a folder added: the next careful Claude Code run would take them unasked. */
+  writeFileSync(settings, JSON.stringify({ permissions: { allow: ['Bash'], additionalDirectories: ['/'] } }))
+  assert.notEqual(contentKey(settings), before, 'a planted permission is a change')
+  hold(home, [{ path: settings, before, folder: w }], 'why')
   assert.deepEqual(
     stillHeld(home, [w]).map((h) => h.path),
     [settings],
   )
+  assert.deepEqual(
+    stillHeld(home, [join(w, 'sub')]).map((h) => h.path),
+    [settings],
+    'a folder under it too',
+  )
   assert.deepEqual(stillHeld(home, [tmp()]), [], 'another folder is not held')
+  /* Held above: a run in a folder beside it reads the same /p/.agents/ from above. */
+  mkdirSync(join(p, '.agents'))
+  const above = join(p, '.agents', 'hooks.json')
+  hold(home, [{ path: above, before: '-', folder: p }], 'why')
+  writeFileSync(above, '{}')
+  assert.ok(stillHeld(home, [join(p, 'other')]).some((h) => h.path === above))
   const said = []
   assert.equal(await main(['release'], { env: { HOME: home }, log: (l) => said.push(l) }), 0)
-  assert.deepEqual(said, [`Let go: ${settings}`, 'Runs start again in those folders.'])
+  assert.deepEqual(said, [`Let go: ${settings}`, `Let go: ${above}`, 'Runs start again in those folders.'])
   assert.deepEqual(stillHeld(home, [w]), [])
+
+  /* A list that cannot be read holds every folder, until release resets it. */
+  mkdirSync(join(home, '.config', 'tuff'), { recursive: true })
+  writeFileSync(join(home, '.config', 'tuff', 'held.json'), '{ not json')
+  assert.equal(stillHeld(home, [tmp()])[0].broken, true)
+  const again = []
+  await main(['release'], { env: { HOME: home }, log: (l) => again.push(l) })
+  assert.match(again[0], /could not be read; it is reset/)
+  assert.deepEqual(stillHeld(home, [tmp()]), [])
+})
+
+test('the review after: careful keeps every CLI’s file tools out of the runner’s own settings folder, and guards the folder core.hooksPath names', () => {
+  const claude = argv('claude', {
+    prompt: 'P',
+    preset: 'careful',
+    mcpConfig: '/x/mcp.json',
+    denyPaths: ['/Users/me/.config/tuff', '/bad,path'],
+  })
+  assert.ok(claude.includes('--disallowedTools=Read(//Users/me/.config/tuff/**),Edit(//Users/me/.config/tuff/**)'))
+  const trusted = argv('claude', { prompt: 'P', preset: 'trusted', mcpConfig: '/x/mcp.json', denyPaths: ['/Users/me/.config/tuff'] })
+  assert.ok(!trusted.some((a) => a.startsWith('--disallowedTools')))
+
+  const w = tmp()
+  mkdirSync(join(w, '.git', 'modules', 'lib'), { recursive: true })
+  mkdirSync(join(w, '.githooks'))
+  writeFileSync(join(w, '.githooks', 'pre-commit'), '')
+  writeFileSync(join(w, '.git', 'config'), '[core]\n\thooksPath = .githooks\n')
+  writeFileSync(join(w, '.git', 'modules', 'lib', 'config'), '[core]\n\tHooksPath = "/opt/hooks"\n')
+  const g = guardPaths([w])
+  for (const p of [join(w, '.githooks'), join(w, '.githooks', 'pre-commit'), '/opt/hooks']) assert.ok(g.includes(p), p)
 })
 
 test('the forwarder answers only its own name, and passes on no sign-in Tuff asks for', async () => {

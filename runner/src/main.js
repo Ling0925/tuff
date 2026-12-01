@@ -77,8 +77,9 @@ export async function main(args, { env = process.env, log = (l) => console.log(l
   if (cmd === 'uninstall') return uninstall({ home, log, ...deps.service })
   /* What an earlier careful run changed, let go (`held.js`): said, so it is let go knowingly. */
   if (cmd === 'release') {
-    const held = release(home)
-    if (!held.length) log('Nothing is held.')
+    const { held, broken } = release(home)
+    if (broken) log('The list of held folders could not be read; it is reset, and runs start again.')
+    else if (!held.length) log('Nothing is held.')
     else {
       for (const h of held) log(`Let go: ${h.path}`)
       log('Runs start again in those folders.')

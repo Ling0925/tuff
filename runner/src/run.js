@@ -6,7 +6,19 @@
  */
 import { execFileSync, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync, watch, writeFileSync } from 'node:fs'
+import {
+  chmodSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  watch,
+  writeFileSync,
+} from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import {
@@ -161,6 +173,15 @@ export function killTree(pid, { table = processTable, kill = process.kill.bind(p
   for (const p of all) send(p, 'SIGKILL')
 }
 const DAY = 24 * 60 * 60 * 1000
+
+/** A folder and every folder above it. */
+const upwardsOf = (d) => {
+  const out = []
+  for (let p = d; ; p = dirname(p)) {
+    out.push(p)
+    if (dirname(p) === p) return out
+  }
+}
 
 /**
  * The run folders a runner killed outright left behind: `tuff-runner-*`
@@ -389,14 +410,26 @@ export function guardPaths(folders) {
       for (const e of readdirSync(d).slice(0, 200)) out.push(join(d, e))
     } catch {}
   }
-  const git = (g) => {
+  /* git's config and hooks — and the folder `core.hooksPath` points at, a
+     tracked `.githooks/` say, which git runs in place of `hooks/`; a path
+     not from `/` or `~` is from the working tree (`top`). */
+  const git = (g, top) => {
     out.push(join(g, 'config'))
     within(join(g, 'hooks'))
+    let text = ''
+    try {
+      text = readFileSync(join(g, 'config'), 'utf8')
+    } catch {}
+    for (const m of text.matchAll(/^\s*hookspath\s*=\s*"?([^"\n]+?)"?\s*$/gim)) {
+      const p = m[1].trim()
+      const home = process.env.HOME || homedir()
+      within(p.startsWith('/') ? p : p === '~' || p.startsWith('~/') ? join(home, p.slice(1)) : join(top, p))
+    }
   }
   for (const d of folders) {
-    git(join(d, '.git'))
+    git(join(d, '.git'), d)
     try {
-      for (const m of readdirSync(join(d, '.git', 'modules')).slice(0, 50)) git(join(d, '.git', 'modules', m))
+      for (const m of readdirSync(join(d, '.git', 'modules')).slice(0, 50)) git(join(d, '.git', 'modules', m), d)
     } catch {}
     within(join(d, '.husky'))
     for (const a of ['.agents', '_agents']) {
@@ -447,6 +480,8 @@ const AGY_REFUSED = {
     `The run changed ${file}, which git or an AI reads to run things by itself, and careful does not allow that. The run was ended, and no run starts in this folder until that file is as it was. Check it, then put it back or remove it, or run tuff-runner release.`,
   held: (files) =>
     `An earlier run changed ${files}, which git or an AI reads to run things by itself, so no run starts in this folder until it is as it was. Check it, then put it back or remove it, or run tuff-runner release on that computer.`,
+  heldUnread: () =>
+    'The list of folders an earlier run changed cannot be read on that computer, so no run starts until it is checked. Run tuff-runner release there once you have.',
 }
 /* Why a run does not start at all, whatever its CLI: an earlier careful run planted something in its folder (`held.js`). */
 export const FOLDER_HELD = 'folder_held'
@@ -699,8 +734,13 @@ export function startRun({
         const f = folders.find((x) => p.startsWith(`${x}/`))
         return f ? p.slice(f.length + 1) : basename(p)
       }
-      for (const h of held) log(`  Held since an earlier run changed it: ${h.path}`)
-      missing = { why: FOLDER_HELD, said: AGY_REFUSED.held([...new Set(held.map((h) => rel(h.path)))].slice(0, 3).join(', ')) }
+      if (held[0].broken) {
+        log(`  ${held[0].path} cannot be read, so every folder is held. Check it, then run tuff-runner release.`)
+        missing = { why: FOLDER_HELD, said: AGY_REFUSED.heldUnread() }
+      } else {
+        for (const h of held) log(`  Held since an earlier run changed it: ${h.path}`)
+        missing = { why: FOLDER_HELD, said: AGY_REFUSED.held([...new Set(held.map((h) => rel(h.path)))].slice(0, 3).join(', ')) }
+      }
     }
   }
   const args = missing ? null : prepare()
@@ -733,6 +773,8 @@ export function startRun({
       model: agent?.model,
       effort: agent?.thinking,
       dirs: dirs.ok,
+      /* The runner's own settings folder, its token in it and what it holds (`held.js`): not the agent's to read or change. */
+      denyPaths: realAndGiven([join(home, '.config', 'tuff')]),
     })
   }
 
@@ -817,6 +859,10 @@ export function startRun({
           rules.permissions.deny.push(
             ...CASED.flatMap(({ name, dir }) => everyCase(name).map((v) => `write_file(${d}/${v}${dir ? '/' : ''})`)),
           )
+    /* The runner's own settings folder — its token, what it holds (`held.js`) — closed to the file tools in careful. */
+    if (careful)
+      for (const d of realAndGiven([join(home, '.config', 'tuff')]).flatMap(bothSpellings))
+        rules.permissions.deny.push(`read_file(${d}/)`, `write_file(${d}/)`)
     /* What an agent or git starts from next time, as it was before the run — careful's guard (`guardPaths`). */
     const guard = careful ? guardPaths(folders) : []
     const guardPrints = new Map(guard.map((p) => [p, agyFingerprint([p])]))
@@ -1100,10 +1146,19 @@ export function startRun({
       let held = []
       if (agyWatch.careful) {
         const differs = (keys) => [...keys].filter(([p, before]) => contentKey(p) !== before).map(([path, before]) => ({ path, before }))
-        /* Only what is in a working folder: a change to the person's own config elsewhere is theirs, and holds no folder. */
-        const inside = (h) => agyWatch.folders.some((f) => h.path.startsWith(`${f}/`))
+        /* Each bears on the folder holding the dot-folder it is in: a
+           working folder, or one above it that Antigravity and git read
+           from too — the nearest of them that holds it. The person's own
+           config in their home (Antigravity's, the runner's) is theirs, and
+           holds no folder. */
+        const anchors = [...new Set(agyWatch.folders.flatMap((f) => upwardsOf(f)))].sort((a, b) => b.length - a.length)
+        const theirs = [join(home, '.gemini'), join(home, '.config')]
+        const folderOf = (p) =>
+          theirs.some((t) => p === t || p.startsWith(`${t}/`)) ? null : (anchors.find((a) => p.startsWith(`${a}/`)) ?? null)
         const seen = new Set()
-        held = [...differs(agyWatch.guardKeys), ...differs(agyWatch.keys)].filter((h) => inside(h) && !seen.has(h.path) && seen.add(h.path))
+        held = [...differs(agyWatch.guardKeys), ...differs(agyWatch.keys)]
+          .map((h) => ({ ...h, folder: folderOf(h.path) }))
+          .filter((h) => h.folder && !seen.has(h.path) && seen.add(h.path))
         if (held.length) {
           try {
             hold(home, held, said)

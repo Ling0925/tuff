@@ -251,7 +251,22 @@ export function envPolicy(policy = {}) {
  */
 export function argv(
   cli,
-  { prompt: text, session, preset, mcpConfig, server, cut = [], strict = false, policy, model, effort, dirs = [], workspace, settings },
+  {
+    prompt: text,
+    session,
+    preset,
+    mcpConfig,
+    server,
+    cut = [],
+    strict = false,
+    policy,
+    model,
+    effort,
+    dirs = [],
+    workspace,
+    settings,
+    denyPaths = [],
+  },
 ) {
   const resume = sessionId(session)
   /* The agent's model and thinking, checked again here where they become
@@ -271,7 +286,13 @@ export function argv(
        documents for that, and the same rule denies a whole server of the
        person's that reaches this Tuff as them. */
     const isolate = mcpConfig && strict
-    const deny = !isolate && cut.length ? [`--disallowedTools=${cut.map((p) => `mcp__${p}__*`).join(',')}`] : []
+    /* Folders its file tools may not read or edit in careful — the runner's own settings, its token in them (`run.js`) — as Claude Code writes an absolute path in a rule, `//path`. One with a comma, a bracket or a space is left out: it would not stay one rule. */
+    const paths =
+      preset === 'trusted'
+        ? []
+        : denyPaths.filter((p) => typeof p === 'string' && /^\/[^,()\s]*$/.test(p)).flatMap((p) => [`Read(/${p}/**)`, `Edit(/${p}/**)`])
+    const tools = [...(!isolate && cut.length ? cut.map((p) => `mcp__${p}__*`) : []), ...paths]
+    const deny = tools.length ? [`--disallowedTools=${tools.join(',')}`] : []
     /* Streaming input (2.1.332's `--help`: `--input-format stream-json`,
        `--replay-user-messages`): the prompt is the first message on its
        standard input, not an argument, and a message written there later is
