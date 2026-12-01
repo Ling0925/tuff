@@ -536,3 +536,21 @@ test('the board’s View answers hide rows, a row carried to another band change
   await expect(page.locator(`[data-timeline-name="${brief.number}"]`)).toBeVisible()
   expect(await namesWidth(page)).toBe(440)
 })
+
+test('a right-click on a bar removes its dates, and ⌘Z puts them back', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await login(page)
+  const s = await stage(page, Date.now())
+  const { review } = s.tasks
+  await page.goto(`/${s.ws}/${s.slug}/tasks?view=timeline`)
+  await expect(bar(page, review.id)).toBeVisible({ timeout: 15_000 })
+  const before = await datesOf(page, review.id)
+  await bar(page, review.id).click({ button: 'right' })
+  await page.getByTestId('timeline-clear-dates').click()
+  await expect(page.locator('[data-timeline-menu]')).toHaveCount(0)
+  await expect.poll(() => datesOf(page, review.id)).toEqual({ starts_on: null, due_on: null })
+  await expect(bar(page, review.id)).toHaveCount(0)
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect.poll(() => datesOf(page, review.id)).toEqual(before)
+  await expect(bar(page, review.id)).toBeVisible()
+})

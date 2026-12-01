@@ -3,7 +3,8 @@ import { api, unlessOffline } from '../../data/api.js'
 import { recall, remember } from '../../data/memory.js'
 import { LOCALE, MAKE } from '../../data/words.js'
 import { TIMELINE as W } from '../../words/timeline.js'
-import { Resizer, WhoPick, useWidth, whoOf, writtenDay } from '../kit.jsx'
+import { Over, Resizer, WhoPick, inWindow, useWidth, whoOf, writtenDay } from '../kit.jsx'
+import { Glass } from '../Glass.jsx'
 import { underWay, workingAgent } from '../../data/agentWorking.js'
 import { NewDialog } from '../New.jsx'
 import { CreateButton } from '../Create.jsx'
@@ -394,6 +395,23 @@ export function TimelineView({
   const [live, setLive] = useState<{ id: string; mark: Mark; grip: Grip } | null>(null)
   const [held, setHeld] = useState<string | null>(null)
   const [hovered, setHovered] = useState<string | null>(null)
+  /* The menu a right-click on a bar opens, where the hand is. */
+  const [menu, setMenu] = useState<{ task: Task; x: number; y: number } | null>(null)
+  /* Its one answer: the dates off, the task back to an empty row — the
+     screen first, and ⌘Z puts them back as it does after a drag. */
+  const clearDates = (t: Task) => {
+    const before = { starts_on: t.starts_on ?? null, due_on: t.due_on ?? null }
+    if (!before.starts_on && !before.due_on) return
+    const none = { starts_on: null, due_on: null }
+    undone.current.push({ kind: 'dates', id: t.id, ...before })
+    void patch(t.id, none, none)
+  }
+  useEffect(() => {
+    if (!menu) return
+    const key = (e: KeyboardEvent) => e.key === 'Escape' && setMenu(null)
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  }, [menu])
   /* The band whose head the pointer is on: its whole block answers. */
   const [litBand, setLitBand] = useState<string | null>(null)
   /** A band block's ground, lit under its head or not. */
@@ -1059,6 +1077,36 @@ export function TimelineView({
     <div data-timeline className="-mb-6 flex min-h-0 flex-1 flex-col">
       {/* The new-task window, with the band's list chosen. */}
       <NewDialog open={adding !== null} what={taskWhat(adding ?? undefined)} onClose={() => setAdding(null)} onMade={load} />
+      {/* A bar's right-click: its dates taken off, the board's menu's look. */}
+      {menu && <Over onClose={() => setMenu(null)} />}
+      {menu && (
+        <div
+          data-over
+          data-timeline-menu
+          role="menu"
+          className="fixed z-40"
+          style={{ left: inWindow(menu.x, 200), top: menu.y, width: 200 }}
+        >
+          <Glass data-menu radius={16} className="overflow-hidden py-1">
+            <button
+              type="button"
+              role="menuitem"
+              data-row
+              data-testid="timeline-clear-dates"
+              onClick={() => {
+                const t = menu.task
+                setMenu(null)
+                clearDates(t)
+              }}
+              className="flex w-full items-center gap-3 px-3 text-left text-base text-ink"
+              style={{ height: 'var(--row-h)' }}
+            >
+              <Icon name="close" size={16} className="text-ink-2" />
+              {W.clearDates}
+            </button>
+          </Glass>
+        </div>
+      )}
       <div className="flex min-h-0 flex-1">
         <div className="relative flex min-h-0 min-w-px flex-1 flex-col">
           <div
@@ -1459,6 +1507,7 @@ export function TimelineView({
                             onPointerUp={(e) => release(e, r.task)}
                             onPointerCancel={() => letGo(false)}
                             onHover={(on) => setHovered(on ? r.task.id : null)}
+                            onMenu={canWrite ? (e) => setMenu({ task: r.task, x: e.clientX, y: e.clientY }) : undefined}
                           />
                         )}
                         {live?.id === r.task.id && <Said mark={live.mark} x={(d) => names + xOf(d)} px={px} below={r.top < ROW} />}
@@ -1635,6 +1684,7 @@ function Bar({
   onPointerUp,
   onPointerCancel,
   onHover,
+  onMenu,
 }: {
   task: Task
   list: List
@@ -1650,6 +1700,8 @@ function Bar({
   onPointerUp: (e: React.PointerEvent<HTMLElement>) => void
   onPointerCancel: () => void
   onHover: (on: boolean) => void
+  /** A right-click on it: the menu with its dates' one answer. */
+  onMenu?: ((e: React.MouseEvent<HTMLElement>) => void) | undefined
 }) {
   const finished = !!task.completed_at || list.finishes
   const late = isLate(task.due_on, today, finished)
@@ -1664,6 +1716,11 @@ function Bar({
     onPointerCancel,
     onPointerEnter: () => onHover(true),
     onPointerLeave: () => onHover(false),
+    onContextMenu: (e: React.MouseEvent<HTMLElement>) => {
+      if (!onMenu) return
+      e.preventDefault()
+      onMenu(e)
+    },
   }
   const said =
     mark.kind === 'diamond'

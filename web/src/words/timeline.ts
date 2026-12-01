@@ -23,6 +23,8 @@ export const TIMELINE = say({
     (title: string, from: string, to: string) => `${title}, ${from} to ${to}`,
     (title: string, from: string, to: string) => `${title}, du ${from} au ${to}`,
   ],
+  /* A bar's right-click: its dates taken off. */
+  clearDates: ['Remove dates', 'Supprimer les dates'],
   /* A bar off the window's edge, pressed to bring it into view. */
   showDates: [(day: string) => `Show dates · ${day}`, (day: string) => `Afficher les dates · ${day}`],
   dueOnly: [(title: string, day: string) => `${title}, due ${day}`, (title: string, day: string) => `${title}, échéance le ${day}`],
