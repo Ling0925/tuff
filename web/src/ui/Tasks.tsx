@@ -460,7 +460,7 @@ export function Tasks({
         */}
         <Segments
           items={[
-            { key: 'list', label: ACTS.list, icon: 'list' as const, testId: 'view-list-mode' },
+            { key: 'list', label: ACTS.list, icon: 'listView' as const, testId: 'view-list-mode' },
             { key: 'board', label: W.board, icon: 'board' as const, testId: 'view-board' },
             /* A third drawing, on a desk only. */
             ...(wide ? [{ key: 'timeline', label: TIMELINE.timeline, icon: 'timeline' as const, testId: 'view-timeline' }] : []),
