@@ -4760,12 +4760,12 @@ aside[data-moving] > [data-fluid] {
   opacity: 0;
   transition: opacity 150ms var(--ease-out);
 }
+/* Faded in and never scaled: the day's bar is the item's own width the
+   whole time, a short pill in the row's middle while it grew was what the
+   author caught. */
 [data-cal-task][data-opens] [data-diamond-day] {
   opacity: 0;
-  transform: scaleX(0.4);
-  transition:
-    opacity 150ms var(--ease-out),
-    transform 150ms var(--ease-out);
+  transition: opacity 150ms var(--ease-out);
 }
 [data-cal-task][data-opens] [data-diamond-mark] {
   transition: opacity 150ms var(--ease-out);
@@ -4777,7 +4777,6 @@ aside[data-moving] > [data-fluid] {
 [data-cal-task][data-opens][data-held] [data-diamond-day],
 [data-cal-task][data-opens][data-carried] [data-diamond-day] {
   opacity: 1;
-  transform: none;
 }
 [data-cal-task][data-opens][data-held],
 [data-cal-task][data-opens][data-carried] {
@@ -4793,7 +4792,6 @@ aside[data-moving] > [data-fluid] {
   }
   [data-cal-task][data-opens]:hover [data-diamond-day] {
     opacity: 1;
-    transform: none;
   }
   [data-cal-task][data-opens]:hover {
     color: var(--cal-on) !important;

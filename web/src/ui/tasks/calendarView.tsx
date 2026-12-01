@@ -81,6 +81,8 @@ const PHONE_DAY = 12
 const HATCH = 'repeating-linear-gradient(135deg, color-mix(in srgb, var(--line) 50%, transparent) 0 1px, transparent 1px 8px)'
 /** Today, in the ink: white on dark, near-black on light. */
 const TODAY = 'var(--ink)'
+/** A carried task's shadow, the timeline's carried bar's. */
+const LIFTED = '0 4px 12px rgb(0 0 0 / 0.16)'
 /** The days a carried task would land on. */
 const LANDING = 'color-mix(in srgb, var(--ink) 8%, transparent)'
 
@@ -157,21 +159,29 @@ export function CalendarView({
   /* ------------------------------------------------------------ the tasks */
 
   const byId = useMemo(() => new Map(tasks.map((t) => [t.id, t])), [tasks])
+  /** Where a carried task would land, and where the hand is. */
+  const [live, setLive] = useState<{ id: string; from: number; to: number; x: number; y: number; said: string } | null>(null)
+  /* The carried task on the days it would land on, laid out as every task
+     is — so what is drawn while it moves is what lands, as on the
+     timeline. Worked out again only when its days change, not as the
+     pointer moves inside one. */
+  const litKey = live && !Number.isNaN(live.from) ? `${live.id}|${live.from}|${live.to}` : ''
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the key is the carried task's days, which is all that is read of it
+  const carriedSpan = useMemo(() => (live && litKey ? { id: live.id, from: live.from, to: live.to } : null), [litKey])
   const { items, tray } = useMemo(() => {
     const items: Item[] = []
     const tray: CalTask[] = []
     for (const t of tasks) {
-      const s = spanOf(t)
-      if (!s) {
-        if (!finishedOf(t)) tray.push(t)
-        continue
-      }
-      if (s.to >= grid.from && s.from <= grid.to) items.push({ id: t.id, ...s })
-      for (const r of repeatsOf(t, grid.from, grid.to, today)) items.push(r)
+      const own = spanOf(t)
+      if (!own && !finishedOf(t)) tray.push(t)
+      const s = carriedSpan?.id === t.id ? carriedSpan : own
+      if (!s) continue
+      if (s.to >= grid.from && s.from <= grid.to) items.push({ id: t.id, from: s.from, to: s.to })
+      if (own) for (const r of repeatsOf(t, grid.from, grid.to, today)) items.push(r)
     }
     tray.sort((a, b) => (a.sort_key && b.sort_key ? (a.sort_key < b.sort_key ? -1 : a.sort_key > b.sort_key ? 1 : 0) : 0))
     return { items, tray }
-  }, [tasks, grid.from, grid.to, today])
+  }, [tasks, grid.from, grid.to, today, carriedSpan])
   const rows = useMemo(() => grid.weeks.map((w) => ({ week: w, placed: laneWeek(items, w) })), [items, grid.weeks])
   /** A repeat's task: the id before its day. */
   const taskOf = (id: string) => byId.get(id.split('~')[0]!)
@@ -215,8 +225,6 @@ export function CalendarView({
 
   /* ------------------------------------------------------------ carrying */
 
-  /** Where a carried task would land, and where the hand is. */
-  const [live, setLive] = useState<{ id: string; from: number; to: number; x: number; y: number; said: string } | null>(null)
   /* A task whose ends a finger's hold has shown. */
   const [held, setHeld] = useState<string | null>(null)
   const carry = useRef<{
@@ -234,6 +242,8 @@ export function CalendarView({
     timer: number | null
     by: number
     on: number | null
+    /** The window's listeners for the carry, taken off when it ends. */
+    off: () => void
   } | null>(null)
   useCarrying(live !== null, carry.current && carry.current.grip !== 'body' ? 'ew-resize' : 'grabbing')
   /** The day under a point of the screen, or null off the grid. */
@@ -282,9 +292,25 @@ export function CalendarView({
           : null,
       by: 0,
       on: null,
+      off: () => {},
+    }
+    /* Heard on the window, not the task: as the task is laid out again on
+       its new days, the element pressed can go — to another week's row, or
+       out of one — and its pointer capture with it. */
+    const move = (ev: PointerEvent) => drag(ev)
+    const up = (ev: PointerEvent) => release(ev)
+    const cancel = () => letGo(false)
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+    window.addEventListener('pointercancel', cancel)
+    carry.current.off = () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      window.removeEventListener('pointercancel', cancel)
     }
   }
-  const drag = (e: React.PointerEvent<HTMLElement>) => {
+  type Pointer = { clientX: number; clientY: number; pointerId: number; pointerType: string }
+  const drag = (e: Pointer) => {
     const c = carry.current
     if (!c || e.pointerId !== c.pointer) return
     if (!c.started) {
@@ -327,6 +353,7 @@ export function CalendarView({
     const c = carry.current
     carry.current = null
     if (!c) return
+    c.off()
     if (c.timer !== null) clearTimeout(c.timer)
     setLive(null)
     setHeld(null)
@@ -350,9 +377,10 @@ export function CalendarView({
     if (c.on === null) return
     onDates(t, { starts_on: null, due_on: isoOf(c.on) }, { due_on: isoOf(c.on) })
   }
-  const release = (e: React.PointerEvent<HTMLElement>, t: CalTask) => {
+  const release = (e: Pointer) => {
     const c = carry.current
     if (!c || e.pointerId !== c.pointer) return
+    const t = c.task
     if (!c.started) {
       const answered = e.pointerType !== 'mouse' && c.ready && c.timer === null
       letGo(false)
@@ -382,9 +410,6 @@ export function CalendarView({
   }, [])
   const handlers = (t: CalTask, fromTray = false) => ({
     onPointerDown: (e: React.PointerEvent<HTMLElement>) => press(e, t, fromTray),
-    onPointerMove: drag,
-    onPointerUp: (e: React.PointerEvent<HTMLElement>) => release(e, t),
-    onPointerCancel: () => letGo(false),
     onPointerEnter: () => near(t.id),
     onContextMenu: (e: React.MouseEvent<HTMLElement>) => {
       if (!canWrite || !spanOf(t)) return
@@ -615,6 +640,7 @@ export function CalendarView({
                               p={p}
                               shows={shows}
                               carried={live?.id === t.id && !p.ghost}
+                              span={carriedSpan?.id === t.id && !p.ghost ? carriedSpan : undefined}
                               held={held === t.id && !p.ghost}
                               canWrite={canWrite}
                               who={who}
@@ -779,9 +805,6 @@ function DayCell({
 
 type Handlers = {
   onPointerDown: (e: React.PointerEvent<HTMLElement>) => void
-  onPointerMove: (e: React.PointerEvent<HTMLElement>) => void
-  onPointerUp: (e: React.PointerEvent<HTMLElement>) => void
-  onPointerCancel: () => void
   onPointerEnter: () => void
   onContextMenu: (e: React.MouseEvent<HTMLElement>) => void
 }
@@ -817,6 +840,7 @@ function Task({
   p,
   shows,
   carried,
+  span,
   held,
   canWrite,
   who,
@@ -827,6 +851,8 @@ function Task({
   p: Placed
   shows: { id: boolean; who: boolean }
   carried: boolean
+  /** The days it is drawn on while it is carried, in place of its own. */
+  span?: { from: number; to: number } | undefined
   /** A finger's hold answered: its ends show. */
   held: boolean
   canWrite: boolean
@@ -837,9 +863,11 @@ function Task({
 }) {
   const finished = finishedOf(t)
   const colour = markColor(t.icon, t.color)
-  const s = spanOf(t)!
-  /* A deadline is a diamond: a due date alone, or a start and a due date on one day. */
-  const diamond = s.from === s.to && !!t.due_on
+  const s = span ?? spanOf(t)!
+  /* A deadline is a diamond: a due date alone, or a start and a due date on
+     one day — and one carried from the tray, which lands as one. A start
+     alone is a bar of a day. */
+  const diamond = s.from === s.to && !(t.starts_on && !t.due_on)
   const ghost = p.ghost
   /* Four in from its days on both sides, a piece cut at the week's edge
      too: flush with the edge it was the one square corner standing out of
@@ -882,7 +910,11 @@ function Task({
           height: ITEM,
           ['--cal-on' as string]: inkOn(t.color),
           color: finished || ghost ? 'var(--ink-3)' : 'var(--ink-2)',
-          opacity: carried ? 0.4 : ghost ? 0.72 : 1,
+          /* Carried, it is drawn where it would land, lifted as the
+             timeline's carried bar is. */
+          opacity: ghost ? 0.72 : 1,
+          boxShadow: carried ? LIFTED : undefined,
+          zIndex: carried ? 2 : undefined,
           touchAction: ghost ? undefined : 'none',
           cursor: ghost ? undefined : canWrite ? 'grab' : 'pointer',
         }}
@@ -934,7 +966,8 @@ function Task({
         borderBottomRightRadius: p.cutEnd ? 0 : 8,
         background: ghost ? `color-mix(in srgb, ${colour} 20%, transparent)` : colour,
         color: ghost ? 'var(--ink-3)' : ink,
-        opacity: carried ? 0.4 : 1,
+        boxShadow: carried ? LIFTED : undefined,
+        zIndex: carried ? 2 : undefined,
         touchAction: ghost ? undefined : 'none',
         cursor: ghost ? undefined : canWrite ? 'grab' : 'pointer',
       }}

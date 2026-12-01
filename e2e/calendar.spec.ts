@@ -386,7 +386,15 @@ test('a span’s end grip, carried back two days across the week, moves its due 
   const sent = patchesOf(page, homepage.id)
   /* Its last day is in the week after its first: the end is on that week's segment. */
   const end = await gripOf(page, homepage.id, 'end')
+  const lastPiece = page.locator(`[data-cal-task="${homepage.id}"]`).last()
+  const before = (await lastPiece.boundingBox())!.width
   await carry(page, end, await cellAt(page, plus(s.today, 7)), async () => {
+    /* Live, before the hand lets go: the bar itself is two days shorter,
+       laid out on the days it would land on. */
+    await expect(lastPiece).toHaveAttribute('data-to', plus(s.today, 7))
+    const during = (await lastPiece.boundingBox())!.width
+    expect(during).toBeLessThan(before - 40)
+    expect(sent.length).toBe(0)
     await expect(page.getByTestId('calendar-said')).toContainText('→')
     await expect(page.locator(`[data-cal-day="${plus(s.today, 7)}"][data-landing]`)).toBeVisible()
     await expect(page.locator(`[data-cal-day="${plus(s.today, 8)}"][data-landing]`)).toHaveCount(0)
@@ -441,4 +449,53 @@ test('⌘Z takes back a resize with another request, and Escape lets go of one w
   await page.waitForTimeout(300)
   expect(sent.length).toBe(2)
   await expect.poll(() => datesOf(page, homepage.id)).toEqual({ starts_on: plus(s.today, 4), due_on: plus(s.today, 9) })
+})
+
+test('a deadline opens into its day’s bar the whole width of its item, and the grid sits sixteen inside the ground', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await login(page)
+  const s = await stage(page, Date.now())
+  await page.goto(`/${s.ws}/${s.slug}/tasks?view=calendar`)
+  /* A deadline in a month's cell, and in the week. */
+  for (const scale of ['month', 'week'] as const) {
+    if (scale === 'week') {
+      await viewAnswers(page, true)
+      await page.getByTestId('calendar-week').click()
+      await viewAnswers(page, false)
+      await expect(page.locator('[data-calendar][data-scale="week"]')).toBeVisible()
+    }
+    const item = page.locator(`[data-cal-task="${s.tasks.launch.id}"]`)
+    await item.hover()
+    const day = item.locator('[data-diamond-day]')
+    await expect.poll(() => day.evaluate((el) => getComputedStyle(el).opacity)).toBe('1')
+    const outer = (await item.boundingBox())!
+    const bar = (await day.boundingBox())!
+    expect(bar.width, scale).toBeGreaterThanOrEqual(outer.width * 0.9)
+    await page.mouse.move(0, 0)
+  }
+  /* The ground's padding under the grid and the tray is its sides': sixteen,
+     in the month and the week, on a large window and a short one. */
+  for (const [scale, w, h] of [
+    ['week', 1440, 900],
+    ['month', 1440, 900],
+    ['month', 1280, 640],
+  ] as const) {
+    await page.setViewportSize({ width: w, height: h })
+    await viewAnswers(page, true)
+    await page.getByTestId(`calendar-${scale}`).click()
+    await viewAnswers(page, false)
+    await expect(page.locator(`[data-calendar][data-scale="${scale}"]`)).toBeVisible()
+    await page.waitForTimeout(300)
+    const ground = (await page.locator('[data-calendar-ground]').boundingBox())!
+    const grid = (await page.locator('[data-calendar-grid]').boundingBox())!
+    const said = `${scale} at ${w}×${h}`
+    expect(Math.round(ground.y + ground.height - (grid.y + grid.height)), said).toBe(16)
+    expect(Math.round(ground.x + ground.width - (grid.x + grid.width)), said).toBe(16)
+    const tray = page.locator('[data-cal-tray]')
+    if (await tray.count()) {
+      const t = (await tray.boundingBox())!
+      expect(Math.round(ground.y + ground.height - (t.y + t.height)), said).toBe(16)
+      expect(Math.round(t.x - ground.x), said).toBe(16)
+    }
+  }
 })
