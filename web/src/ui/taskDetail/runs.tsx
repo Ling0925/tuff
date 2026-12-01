@@ -54,6 +54,7 @@ export function failedSaid(r: Run): string | null {
   if (code === 'acp_auto_allowed') return R.autoAllowed
   if (code === 'acp_escape' || code === 'agy_config_changed') return R.escapedRun
   if (code === 'cli_not_signed_in') return R.notSignedIn
+  if (code === 'folder_held') return R.folderHeld
   return code
 }
 

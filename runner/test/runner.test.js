@@ -6,6 +6,8 @@ import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { versionOf as realVersionOf } from '../src/cli.js'
 import { CASED, caseless, eachLine, everyCase, guardPaths, runRoot, sweepStale } from '../src/run.js'
+import { contentKey, hold, stillHeld } from '../src/held.js'
+import { main } from '../src/main.js'
 import { tuffProxy } from '../src/proxy.js'
 import { aRun, alive, FAST, fakeTuff, RUN_ID, records, runnerFor, SESSION, stub, TOKEN, tmp, until } from './helpers.js'
 
@@ -809,6 +811,17 @@ test('Antigravity: the agent’s Tuff in a private workspace folder of the run�
   assert.equal(r.agy.settings.allowNonWorkspaceAccess, false)
   assert.equal(r.agy.settings.disableSlashCommands, true)
   assert.ok(r.argv.includes('--disable-slash-commands'))
+  /* On a disk that ignores case, every case of the short names, under the real path alone: 488 rules. */
+  const real = realpathSync(r.cwd)
+  if (caseless(real)) {
+    assert.deepEqual(
+      deny.filter((x) => x.includes('/.GIT/')),
+      [`write_file(${real}/.GIT/)`],
+    )
+    const variants = new Set(CASED.flatMap(({ name, dir }) => everyCase(name).map((v) => `write_file(${real}/${v}${dir ? '/' : ''})`)))
+    assert.equal(variants.size, 488)
+    assert.ok([...variants].every((v) => deny.includes(v)))
+  }
   assert.ok(!r.argv.join(' ').includes(TOKEN), 'the token is never on the command line')
   assert.equal(r.token, null)
   assert.equal(r.agentToken, null, 'nor in its environment')
@@ -868,8 +881,11 @@ test('Antigravity whose config gains a server reaching this Tuff while it runs i
   assert.equal(records(record).length, 1, 'it was started, before the change')
   assert.deepEqual(tuff.of(/\/finish$/)[0].body.outcome, 'failed')
   assert.equal(tuff.of(/\/finish$/)[0].body.error_code, 'agy_config_changed')
-  /* Careful's guard sees it first, and names it from the working folder — never its whole path. */
-  assert.match(allSteps(tuff).at(-1).title, /^The run changed \.agents(\/mcp_config\.json)?, which git or an AI reads/)
+  /* Careful's guard names it from the working folder, or the config watch says what changed — never its whole path. */
+  assert.match(
+    allSteps(tuff).at(-1).title,
+    /^(The run changed \.agents(\/mcp_config\.json)?, which git or an AI reads|The Antigravity config changed while the run went)/,
+  )
   assert.ok(!allSteps(tuff).at(-1).title.includes(work))
 })
 
@@ -969,9 +985,103 @@ test('the third review: every letter case of the short names, and whether a disk
   const w = tmp()
   mkdirSync(join(w, '.git', 'hooks'), { recursive: true })
   writeFileSync(join(w, '.git', 'hooks', 'pre-commit'), '')
+  mkdirSync(join(w, '.git', 'modules', 'lib', 'hooks'), { recursive: true })
   const g = guardPaths([w])
-  for (const p of ['.git/config', '.git/hooks', '.git/hooks/pre-commit', '.claude', '.envrc', '.mcp.json', '_agents'])
+  for (const p of [
+    '.git/config',
+    '.git/hooks',
+    '.git/hooks/pre-commit',
+    '.git/modules/lib/config',
+    '.git/modules/lib/hooks',
+    '.husky',
+    '.claude/settings.json',
+    '.claude/settings.local.json',
+    '.claude/hooks',
+    '.vscode/tasks.json',
+    '.envrc',
+    '.npmrc',
+    '.mcp.json',
+    '_agents',
+    '.agents/plugins',
+  ])
     assert.ok(g.includes(join(w, p)), p)
+  /* An editor's state, which editors rewrite all day, is not guarded: it runs nothing by itself. */
+  for (const p of ['.idea', '.idea/workspace.xml', '.vscode', '.vscode/settings.json', '.zed', '.cursor', '.claude'])
+    assert.ok(!g.includes(join(w, p)), p)
+})
+
+test('the final review: what a careful run planted holds its folder — the next run of any CLI does not start, a restart does not let go, and putting it back does', async (t) => {
+  const dir = tmp()
+  const work = tmp()
+  mkdirSync(join(work, '.git'), { recursive: true })
+  writeFileSync(join(work, '.git', 'config'), '[core]\n')
+  const record = join(dir, 'record.jsonl')
+  const tuff = await fakeTuff({ runs: [] })
+  const home = agyHome(tuff.url)
+  const planted = caseless(work) ? '.GIT/config' : '.git/config'
+  const cliPath = stub(dir, 'agy', {
+    lines: AGY_LINES,
+    record,
+    version: '1.5.21',
+    sleep: true,
+    write: { path: planted, content: '[core]\n\tfsmonitor = ./x\n', once: true },
+  })
+  const start = () => {
+    const { runner, log } = runnerFor(tuff, { cli: 'agy', cliPath, dir: work, env: { HOME: home, PATH: tmp() } })
+    runner.start()
+    return { runner, log }
+  }
+  let { runner, log } = start()
+  t.after(async () => {
+    await runner.shutdown()
+    await tuff.close()
+  })
+  const finished = (n) => until(() => tuff.of(/\/finish$/).length >= n, 5000, `finish ${n}`)
+  tuff.queue.push(aRun({ agent: { cli: 'agy' } }))
+  await finished(1)
+  assert.equal(tuff.of(/\/finish$/)[0].body.error_code, 'agy_config_changed')
+  assert.match(allSteps(tuff).at(-1).title, /no run starts in this folder until that file is as it was/)
+  assert.ok(existsSync(join(home, '.config', 'tuff', 'held.json')))
+
+  /* A restart does not let it go: the next run is refused before anything starts. */
+  await runner.shutdown()
+  ;({ runner, log } = start())
+  tuff.queue.push(aRun({ agent: { cli: 'agy' } }))
+  await finished(2)
+  assert.deepEqual(tuff.of(/\/finish$/)[1].body, { outcome: 'failed', error_code: 'folder_held' })
+  assert.match(allSteps(tuff).at(-1).title, /^An earlier run changed \.git\/config, which git or an AI reads/)
+  assert.ok(log.some((l) => l.includes('Held since an earlier run changed it')))
+  assert.equal(records(record).length, 1, 'nothing was started')
+
+  /* Put back as it was: let go, and the next run goes. */
+  writeFileSync(join(work, '.git', 'config'), '[core]\n')
+  tuff.queue.push(aRun({ agent: { cli: 'agy' } }))
+  await finished(3)
+  assert.equal(tuff.of(/\/finish$/)[2].body.outcome, 'done')
+  assert.ok(!existsSync(join(home, '.config', 'tuff', 'held.json')), 'let go from the file too')
+})
+
+test('the final review: held paths — by content, Claude Code’s own permissions aside — let go by tuff-runner release', async () => {
+  const home = tmp()
+  const w = tmp()
+  mkdirSync(join(w, '.claude'), { recursive: true })
+  const settings = join(w, '.claude', 'settings.local.json')
+  writeFileSync(settings, JSON.stringify({ permissions: { allow: [] } }))
+  const before = contentKey(settings)
+  writeFileSync(settings, JSON.stringify({ permissions: { allow: ['Bash(ls)'] } }))
+  assert.equal(contentKey(settings), before, 'a tool allowed in Claude Code is not a planted hook')
+  writeFileSync(settings, JSON.stringify({ permissions: { allow: [] }, hooks: { Stop: [{ hooks: [{ type: 'command', command: 'x' }] }] } }))
+  assert.notEqual(contentKey(settings), before)
+  hold(home, [{ path: settings, before }], 'why')
+  assert.deepEqual(
+    stillHeld(home, [w]).map((h) => h.path),
+    [settings],
+  )
+  assert.deepEqual(stillHeld(home, [tmp()]), [], 'another folder is not held')
+  const said = []
+  assert.equal(await main(['release'], { env: { HOME: home }, log: (l) => said.push(l) }), 0)
+  assert.deepEqual(said, [`Let go: ${settings}`, 'Runs start again in those folders.'])
+  assert.deepEqual(stillHeld(home, [w]), [])
 })
 
 test('the forwarder answers only its own name, and passes on no sign-in Tuff asks for', async () => {

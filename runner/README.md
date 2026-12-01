@@ -353,8 +353,11 @@ every mode, trusted too. So:
 - under careful, what git or an agent starts from next time — `.git/config`
   and its hooks, `.claude/`, `.envrc`, `.mcp.json` and the like — is
   fingerprinted before the run: a change, in any letter case, ends it with
-  a step naming the file, so you can look at it before you run `git`
-  there. On a Mac the short names are also denied in every letter case.
+  a step naming the file. Ending the run does not undo the file, so the
+  folder is then held: no run of any CLI starts there until the file is as
+  it was — put it back or remove it — or you run `tuff-runner release`
+  once you have checked it. A restart does not let it go. On a Mac the
+  short names are also denied in every letter case.
 
 All of this was tried against agy 1.5.21 with a stub MCP server and a
 fake token, never a real one (the runner spec says what was seen).
@@ -554,7 +557,9 @@ agent is not set to be reached by a runner on its page.
   or git starts from; slash commands off and an `@` in people's words not
   a file; a config that changes during a run ending it under careful, and
   a new server ending it under trusted; the agent's token never on disk,
-  only an address of the runner's own on this machine for the run.
+  only an address of the runner's own on this machine for the run; under
+  careful, a file that runs things by itself changed by a run ends it and
+  holds the folder until it is as it was, or `tuff-runner release`.
   A run that needed what nobody could allow fails saying so. On Linux the
   run folders are in `$XDG_RUNTIME_DIR` or `~/.cache/tuff-runner`, not
   `/tmp`. A closed terminal (`SIGHUP`) stops the runs as Ctrl-C does. A

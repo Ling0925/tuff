@@ -57,6 +57,11 @@ export const RUNS = say({
     'Sa CLI a voulu lancer un travail hors de l’exécution, l’exécution a donc été arrêtée',
   ],
   notSignedIn: ['Its CLI isn’t signed in on that computer', 'Sa CLI n’est pas connectée sur cet ordinateur'],
+  /* An earlier careful run changed a file that runs things by itself in its folder, and the runner holds it. */
+  folderHeld: [
+    'An earlier run changed a file in its folder that runs things by itself. Check it on that computer',
+    'Une exécution précédente a modifié dans son dossier un fichier qui lance des choses tout seul. Vérifiez-le sur cet ordinateur',
+  ],
   /* The CLI its manager chose is not on the machine that took the run. */
   cliMissing: [
     (cli: string, machine: string | null) => (machine ? `${cli} isn’t installed on ${machine}` : `${cli} isn’t installed`),

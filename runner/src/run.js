@@ -41,6 +41,7 @@ import {
   userLine,
 } from './fields.js'
 import { agyFingerprint, agyIsolation, agySettings, bothSpellings, DOT_DIRS, isolation, realAndGiven } from './mcp.js'
+import { contentKey, hold, stillHeld } from './held.js'
 import { tuffProxy } from './proxy.js'
 import { checkDirs } from './settings.js'
 import { reader, TOO_OLD } from './stream.js'
@@ -355,13 +356,30 @@ export function caseless(dir, platform = process.platform) {
 const ROOM_FILES = ['mcp_config.json', 'hooks.json', 'plugins', 'plugins.json', 'agents', 'settings.json', 'skills', 'rules']
 
 /**
- * Careful's guard: what git, an agent or a shell starts from next time, in
- * each working folder — `.git/config` and `.git/hooks/` and what is in it,
- * every other folder of `PROTECTED_DIRS` and what is in it one level down,
- * each of `PROTECTED_FILES` — fingerprinted before a run of Antigravity and
- * looked at as it goes and after. Written in any letter case on a disk that
- * ignores it, it is the same file, so a write the rules did not hold is
- * seen here. A folder holds at most 200 looked at.
+ * Careful's guard: what runs things by itself, in each working folder —
+ * fingerprinted before a run of Antigravity, looked at as it goes and
+ * after. Written in any letter case on a disk that ignores it, it is the
+ * same file, so a write the rules did not hold is seen here. Only what
+ * starts something with nobody asking (the final review, M-final-1), not
+ * an editor's state, which editors rewrite all day:
+ *
+ * - git's: `.git/config` (`core.fsmonitor`, `core.hooksPath` run on the
+ *   next `git status`), `.git/hooks/` and each hook, and the same for each
+ *   submodule under `.git/modules/`; husky's `.husky/`;
+ * - the agents': `.agents/` and `_agents/` whole (a server, a hook or a
+ *   plugin there runs at once); Claude Code's a file of the hosted service and
+ *   `settings.local.json` (hooks, a status line, a key helper — the local
+ *   one too, which can hold hooks; its `permissions`, which Claude Code
+ *   rewrites itself, are not compared, `contentKey`) and `.claude/hooks/`;
+ *   Gemini CLI's `.gemini/settings.json` and `.gemini/extensions/`; Codex's
+ *   `.codex/config.toml`; Cursor's `.cursor/mcp.json` and `hooks.json`;
+ *   Grok Build's `.grok/config.toml` and `settings.json`;
+ * - the next install's, commit's or shell's: `.envrc`, `.npmrc`, `.yarnrc`,
+ *   `.yarnrc.yml`, `.pnpmfile.cjs`, `.mcp.json`, `.pre-commit-config.yaml`,
+ *   lefthook's files, mise's; VS Code's `.vscode/tasks.json` (a task can run
+ *   when the folder opens) and a dev container's `devcontainer.json`.
+ *
+ * A folder holds at most 200 looked at.
  */
 export function guardPaths(folders) {
   const out = []
@@ -371,10 +389,34 @@ export function guardPaths(folders) {
       for (const e of readdirSync(d).slice(0, 200)) out.push(join(d, e))
     } catch {}
   }
+  const git = (g) => {
+    out.push(join(g, 'config'))
+    within(join(g, 'hooks'))
+  }
   for (const d of folders) {
-    out.push(join(d, '.git', 'config'))
-    within(join(d, '.git', 'hooks'))
-    for (const p of PROTECTED_DIRS) if (p !== '.git') within(join(d, p))
+    git(join(d, '.git'))
+    try {
+      for (const m of readdirSync(join(d, '.git', 'modules')).slice(0, 50)) git(join(d, '.git', 'modules', m))
+    } catch {}
+    within(join(d, '.husky'))
+    for (const a of ['.agents', '_agents']) {
+      within(join(d, a))
+      within(join(d, a, 'plugins'))
+    }
+    out.push(join(d, '.claude', 'settings.json'), join(d, '.claude', 'settings.local.json'))
+    within(join(d, '.claude', 'hooks'))
+    out.push(join(d, '.gemini', 'settings.json'))
+    within(join(d, '.gemini', 'extensions'))
+    out.push(
+      join(d, '.codex', 'config.toml'),
+      join(d, '.cursor', 'mcp.json'),
+      join(d, '.cursor', 'hooks.json'),
+      join(d, '.grok', 'config.toml'),
+      join(d, '.grok', 'settings.json'),
+      join(d, '.vscode', 'tasks.json'),
+      join(d, '.devcontainer', 'devcontainer.json'),
+      join(d, '.devcontainer.json'),
+    )
     for (const f of PROTECTED_FILES) out.push(join(d, f))
   }
   return [...new Set(out)]
@@ -402,8 +444,12 @@ const AGY_REFUSED = {
     'The Antigravity config changed while the run went, so the run was ended before Antigravity could start anything new from it.',
   room: () => 'The config folder of the run itself changed while it went, which only the runner writes. The run was ended.',
   guarded: (file) =>
-    `The run changed ${file}, which git or an AI reads to run things by itself, and careful does not allow that. The run was ended. Check that file before you use the folder.`,
+    `The run changed ${file}, which git or an AI reads to run things by itself, and careful does not allow that. The run was ended, and no run starts in this folder until that file is as it was. Check it, then put it back or remove it, or run tuff-runner release.`,
+  held: (files) =>
+    `An earlier run changed ${files}, which git or an AI reads to run things by itself, so no run starts in this folder until it is as it was. Check it, then put it back or remove it, or run tuff-runner release on that computer.`,
 }
+/* Why a run does not start at all, whatever its CLI: an earlier careful run planted something in its folder (`held.js`). */
+export const FOLDER_HELD = 'folder_held'
 /* Why a run over ACP does not start (`acpIsolation`). */
 export const ACP_TUFF_SERVER = 'acp_tuff_server'
 const ACP_REFUSED = {
@@ -639,6 +685,24 @@ export function startRun({
   )
   /* A run whose CLI cannot start reads nothing of the machine's config
      and builds no command: it ends at once, saying why. */
+  /* An earlier careful run planted something in this folder (`held.js`):
+     no run of any CLI starts here until it is as it was, or is let go. */
+  const home = env.HOME || homedir()
+  if (!missing) {
+    const folders = realAndGiven([settings.dir, ...(Array.isArray(settings.add_dirs) ? settings.add_dirs : [])])
+    let held = []
+    try {
+      held = stillHeld(home, folders)
+    } catch {}
+    if (held.length) {
+      const rel = (p) => {
+        const f = folders.find((x) => p.startsWith(`${x}/`))
+        return f ? p.slice(f.length + 1) : basename(p)
+      }
+      for (const h of held) log(`  Held since an earlier run changed it: ${h.path}`)
+      missing = { why: FOLDER_HELD, said: AGY_REFUSED.held([...new Set(held.map((h) => rel(h.path)))].slice(0, 3).join(', ')) }
+    }
+  }
   const args = missing ? null : prepare()
   function prepare() {
     /* The more folders the Mac app gave, checked again now. */
@@ -683,7 +747,6 @@ export function startRun({
      at again while the run goes (`watchAgy`). Answers a promise of the
      command line, or null. */
   function prepareAgy(more, all) {
-    const home = env.HOME || homedir()
     const careful = settings.preset !== 'trusted'
     let root
     try {
@@ -700,7 +763,14 @@ export function startRun({
     let base = null
     try {
       const first = look()
-      base = { paths: first.watch, print: agyFingerprint(first.watch), soft: first.soft, softPrint: agyFingerprint(first.soft) }
+      base = {
+        paths: first.watch,
+        print: agyFingerprint(first.watch),
+        /* What each held before the run, for what a careful trip leaves held (`held.js`). */
+        keys: new Map(first.watch.map((p) => [p, contentKey(p)])),
+        soft: first.soft,
+        softPrint: agyFingerprint(first.soft),
+      }
       iso = look()
     } catch {
       iso = { deny: [], refuse: [{ why: 'unread' }], skipped: [], names: [], watch: [], soft: [] }
@@ -719,24 +789,38 @@ export function startRun({
        from next time — the same folders and files a careful run over ACP
        refuses — in each working folder, as given, as its real path, and
        with `/var` spelled both ways. On a disk that ignores letter case the
-       short names are denied in every case too (`CASED`, about 490 rules a
-       spelling of the folder; 1 200 were tried and held, the first step in
-       under three seconds) — a change of case higher up the path still
-       passes, which the watch below and the guard at the end are for. */
+       short names are denied in every case too, under the folder's real
+       path alone — the one Antigravity matches, after following links
+       (`CASED`, 488 rules a folder; 1 200 were tried and held, the first
+       step in under three seconds). A change of case higher up the path
+       still passes: careful's guard, the watch and the hold are for that. */
     const folders = realAndGiven([settings.dir, ...more])
     if (careful)
       for (const d of folders) {
-        const anyCase = caseless(d)
-        for (const s of bothSpellings(d))
-          rules.permissions.deny.push(
+        rules.permissions.deny.push(
+          ...bothSpellings(d).flatMap((s) => [
             ...PROTECTED_DIRS.map((p) => `write_file(${s}/${p}/)`),
             ...PROTECTED_FILES.map((p) => `write_file(${s}/${p})`),
-            ...(anyCase ? CASED.flatMap(({ name, dir }) => everyCase(name).map((v) => `write_file(${s}/${v}${dir ? '/' : ''})`)) : []),
-          )
+          ]),
+        )
       }
+    const real = (x) => {
+      try {
+        return realpathSync(x)
+      } catch {
+        return null
+      }
+    }
+    if (careful)
+      for (const d of new Set([settings.dir, ...more].map(real).filter(Boolean)))
+        if (caseless(d))
+          rules.permissions.deny.push(
+            ...CASED.flatMap(({ name, dir }) => everyCase(name).map((v) => `write_file(${d}/${v}${dir ? '/' : ''})`)),
+          )
     /* What an agent or git starts from next time, as it was before the run — careful's guard (`guardPaths`). */
     const guard = careful ? guardPaths(folders) : []
     const guardPrints = new Map(guard.map((p) => [p, agyFingerprint([p])]))
+    const guardKeys = new Map(guard.map((p) => [p, contentKey(p)]))
     const proxy = tuffProxy(mcpUrl(settings.server), settings.token)
     return proxy.ready.then(
       (url) => {
@@ -769,6 +853,7 @@ export function startRun({
           roomPrint: agyFingerprint(room),
           guard,
           guardPrints,
+          guardKeys,
           folders,
           dirs: [...new Set([...folders, ...folders.flatMap((d) => DOT_DIRS.map((s) => join(d, s))), ownDot])],
         }
@@ -1003,20 +1088,48 @@ export function startRun({
    */
   function watchAgy(after = false) {
     if (!agyWatch || broke || (exited && !after)) return
+    /*
+     * Ended: under careful, what it changed of the guard's and of
+     * Antigravity's config, with what each held before, is held
+     * (`held.js`) — no run of any CLI starts in the folder until it is as
+     * it was, or somebody lets it go — since ending the run undoes nothing
+     * it planted. Only what differs in content is held: a file written
+     * back as it was is not.
+     */
     const end = (said, also = '') => {
+      let held = []
+      if (agyWatch.careful) {
+        const differs = (keys) => [...keys].filter(([p, before]) => contentKey(p) !== before).map(([path, before]) => ({ path, before }))
+        /* Only what is in a working folder: a change to the person's own config elsewhere is theirs, and holds no folder. */
+        const inside = (h) => agyWatch.folders.some((f) => h.path.startsWith(`${f}/`))
+        const seen = new Set()
+        held = [...differs(agyWatch.guardKeys), ...differs(agyWatch.keys)].filter((h) => inside(h) && !seen.has(h.path) && seen.add(h.path))
+        if (held.length) {
+          try {
+            hold(home, held, said)
+          } catch {}
+        }
+      }
       broke = { why: AGY_CHANGED, said }
       log(`  ${name}: ${said}${also}`)
+      for (const h of held) log(`    held until it is as it was: ${h.path}`)
       listening = false
       if (!after) signal('SIGKILL')
     }
     /* The run's own folder: nothing but the runner writes it, under either preset. */
     if (agyFingerprint(agyWatch.room) !== agyWatch.roomPrint) return end(AGY_REFUSED.room())
-    /* Careful's guard: the first of what changed, named. */
-    const touched = agyWatch.guard.find((p) => agyFingerprint([p]) !== agyWatch.guardPrints.get(p))
-    if (touched) {
+    /* Careful's guard: the first of what changed in content, named. A file
+       only touched, or written back the same, is the new starting point. */
+    for (const p of agyWatch.guard) {
+      const print = agyFingerprint([p])
+      if (print === agyWatch.guardPrints.get(p)) continue
+      if (contentKey(p) === agyWatch.guardKeys.get(p)) {
+        agyWatch.guardPrints.set(p, print)
+        continue
+      }
       /* Named from its working folder on the task; whole on this terminal, where the paths stay. */
-      const from = agyWatch.folders.find((f) => touched.startsWith(`${f}/`))
-      return end(AGY_REFUSED.guarded(from ? touched.slice(from.length + 1) : basename(touched)), ` (${touched})`)
+      const from = agyWatch.folders.find((f) => p.startsWith(`${f}/`))
+      return end(AGY_REFUSED.guarded(from ? p.slice(from.length + 1) : basename(p)), ` (${p})`)
     }
     let now
     let soft
@@ -1049,10 +1162,12 @@ export function startRun({
    * mid-run fired on the next tool, about twenty seconds later), and the
    * tick is a second. So each folder that matters — every working folder,
    * its `.agents/` and `_agents/`, the folders of careful's guard, the run's
-   * own `.agents/` — is watched (`fs.watch`), and any event there looks
-   * again straight away. The tick stays, for what an event misses.
+   * own `.agents/` — is watched (`fs.watch`), and an event there looks again
+   * fifty milliseconds later, the events of one write taken together. The
+   * tick stays, for what an event misses.
    */
   const watchers = []
+  let soon = null
   function watchFolders() {
     if (!agyWatch) return
     const isDir = (p) => {
@@ -1063,15 +1178,29 @@ export function startRun({
       }
     }
     const dirs = new Set([...agyWatch.dirs, ...agyWatch.guard].filter(isDir))
+    const look = () => {
+      if (soon) return
+      soon = setTimeout(() => {
+        soon = null
+        watchAgy()
+      }, 50)
+    }
+    let failed = 0
     for (const d of dirs) {
       try {
-        const w = watch(d, { persistent: false }, () => watchAgy())
+        const w = watch(d, { persistent: false }, look)
         w.on('error', () => {})
         watchers.push(w)
-      } catch {}
+      } catch {
+        failed++
+      }
     }
+    if (failed)
+      log(`  ${name}: ${failed} folder${failed === 1 ? '' : 's'} could not be watched for changes; looked at every second instead`)
   }
   const unwatch = () => {
+    clearTimeout(soon)
+    soon = null
     for (const w of watchers.splice(0)) {
       try {
         w.close()

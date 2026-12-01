@@ -1,6 +1,7 @@
-/** The command: run, install, uninstall, --help, --version. */
+/** The command: run, install, uninstall, release, --help, --version. */
 import { readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
+import { release } from './held.js'
 import { createRunner } from './runner.js'
 import { install, uninstall } from './service.js'
 import { configPath, load, parseFlags, SettingsError } from './settings.js'
@@ -17,6 +18,8 @@ machine for each piece.
   tuff-runner [settings]            run in this terminal
   tuff-runner install [settings]    run at every sign-in (macOS, Linux)
   tuff-runner uninstall             stop running at sign-in
+  tuff-runner release               let runs start again in a folder an earlier
+                                    careful run changed, once you have checked it
 
 Settings (flags win over ${configPath('~').replace(homedir(), '~')}):
   --token <token>       the agent's token — better in TUFF_TOKEN, off the command line
@@ -67,11 +70,21 @@ export async function main(args, { env = process.env, log = (l) => console.log(l
   }
   const home = env.HOME || homedir()
   const cmd = positionals[0] ?? 'run'
-  if (positionals.length > 1 || !['run', 'install', 'uninstall'].includes(cmd)) {
+  if (positionals.length > 1 || !['run', 'install', 'uninstall', 'release'].includes(cmd)) {
     log(`Unknown command: ${positionals.join(' ')}. See tuff-runner --help.`)
     return 2
   }
   if (cmd === 'uninstall') return uninstall({ home, log, ...deps.service })
+  /* What an earlier careful run changed, let go (`held.js`): said, so it is let go knowingly. */
+  if (cmd === 'release') {
+    const held = release(home)
+    if (!held.length) log('Nothing is held.')
+    else {
+      for (const h of held) log(`Let go: ${h.path}`)
+      log('Runs start again in those folders.')
+    }
+    return 0
+  }
 
   let settings
   try {

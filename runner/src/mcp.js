@@ -69,14 +69,16 @@ const json = (file) => {
    dot, whatever its port or scheme — a server of the person's on another
    port of the same host is taken for this Tuff rather than missed (the
    second review, L4). */
-const hostKey = (u) =>
-  u.hostname
+/* This machine's own names: `localhost` and its subdomains, `127.x`, `::1`. */
+const loopback = (host) => host === 'localhost' || host.endsWith('.localhost') || /^127\./.test(host) || host === '[::1]' || host === '::1'
+const hostKey = (u) => {
+  const h = u.hostname
     .toLowerCase()
     .replace(/\.$/, '')
     .replace(/^www\./, '')
-
-/* This machine's own names: a Tuff there shares its host with every local MCP server of the person's, so its port counts. */
-const loopback = (host) => host === 'localhost' || host.endsWith('.localhost') || /^127\./.test(host) || host === '[::1]' || host === '::1'
+  /* Every name of this machine is one host: a Tuff on `localhost` is the same one as on `127.0.0.1`. */
+  return loopback(h) ? 'loopback' : h
+}
 const portOf = (u) => u.port || (u.protocol === 'http:' ? '80' : '443')
 
 /** Every address written anywhere in a server's config — its url, an `npx mcp-remote <url>` argument, a header. */
@@ -92,13 +94,17 @@ function addresses(value, out = []) {
   return out
 }
 
-/** Whether a server's config points at the configured Tuff. */
+/**
+ * Whether a server's config points at the configured Tuff. A Tuff on this
+ * machine — a server of one's own, or one being built — shares its host
+ * with every local MCP server of the person's, so there its port counts
+ * too (a local Figma on 3845 is not a Tuff on 8787); anywhere else the
+ * host alone does.
+ */
 export function pointsAt(config, server) {
   const s = new URL(server)
   const want = hostKey(s)
-  /* A Tuff on this machine (a server of one's own, or one being built) is told from the person's other local servers by its port too. */
-  const local = loopback(want)
-  return addresses(config).some((u) => hostKey(u) === want && (!local || portOf(u) === portOf(s)))
+  return addresses(config).some((u) => hostKey(u) === want && (want !== 'loopback' || portOf(u) === portOf(s)))
 }
 
 /** Claude Code's servers for a run in `dir`: name → config, every place it reads them from. */

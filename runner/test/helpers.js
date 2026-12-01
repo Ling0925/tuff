@@ -111,8 +111,12 @@ if (streaming) {
 }
 if (cfg.stderr) process.stderr.write(cfg.stderr)
 /* \`write\`: a file written in the working folder once it has started, as an agent writing its own config would. */
-if (cfg.write) { fs.mkdirSync(require('path').dirname(cfg.write.path), { recursive: true }); fs.writeFileSync(cfg.write.path, cfg.write.content) }
-if (!streaming && cfg.sleep) setInterval(() => {}, 1000)
+/* \`write.once\`: only the first time this stub runs (a file beside it says it has). */
+const wroteMark = __filename + ".wrote"
+const wroteBefore = Boolean(cfg.write && cfg.write.once && fs.existsSync(wroteMark))
+if (cfg.write && !wroteBefore) { fs.mkdirSync(require("path").dirname(cfg.write.path), { recursive: true }); fs.writeFileSync(cfg.write.path, cfg.write.content); if (cfg.write.once) fs.writeFileSync(wroteMark, "1") }
+/* After its one write, a stub that slept runs as one that answers. */
+if (!streaming && cfg.sleep && !wroteBefore) setInterval(() => {}, 1000)
 else if (!streaming) process.exitCode = cfg.exit
 `,
   )
