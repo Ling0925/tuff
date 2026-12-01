@@ -138,6 +138,10 @@ export function TimelineView({
     }
     for (const l of lists) {
       const mine = (byList.get(l.id) ?? []).sort((a, b) => inKeyOrder(a.task, b.task))
+      /* A list with nothing dated has no band: a column of empty headings
+         under the work was most of the screen on a project that dates a
+         few things. A task given a date there brings its band. */
+      if (mine.length === 0) continue
       out.push({ kind: 'band', list: l, count: mine.length, top })
       top += BAND
       if (folded[lists.indexOf(l)] === '1') continue
