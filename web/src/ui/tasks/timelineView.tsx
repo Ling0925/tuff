@@ -127,10 +127,17 @@ function textWidth(text: string): number {
   return pen.measureText(text).width
 }
 
-/** The words for a span of days while it is carried: *3 Dec → 9 Dec*. */
+/** A day with its weekday, as the label says it: *Mon 30 Nov*. */
+function dayWithWeekday(on: string): string {
+  const weekday = new Date(`${on}T12:00:00`).toLocaleDateString(LOCALE, { weekday: 'short' })
+  return `${weekday} ${writtenDay(on)}`
+}
+
+/** The words for a span of days while it is carried: *Mon 30 Nov → Wed 2 Dec*, the weekdays
+    said too, since which days of the week a span covers is what a plan is checked against. */
 function spanSaid(m: Mark): string {
-  if (m.kind === 'diamond') return writtenDay(isoOf(m.on))
-  return m.from === m.to ? writtenDay(isoOf(m.from)) : `${writtenDay(isoOf(m.from))} → ${writtenDay(isoOf(m.to))}`
+  if (m.kind === 'diamond') return dayWithWeekday(isoOf(m.on))
+  return m.from === m.to ? dayWithWeekday(isoOf(m.from)) : `${dayWithWeekday(isoOf(m.from))} → ${dayWithWeekday(isoOf(m.to))}`
 }
 
 export function TimelineView({
@@ -955,9 +962,6 @@ export function TimelineView({
     scale === 'weeks'
       ? `repeating-linear-gradient(90deg, var(--line) 0 1px, transparent 1px ${px}px)`
       : weekOf((w) => w === week.starts, 1).replaceAll('#000', 'var(--line)')
-  /* In Weeks the line before the week's first day a step stronger: where
-     the project's week begins. */
-  const weekLines = weekOf((w) => w === week.starts, 1).replaceAll('#000', 'var(--line-strong)')
   const weekends = weekOf((w) => week.weekend.includes(w), 0)
   const grid = (top: number, first: boolean) => (
     <>
@@ -969,7 +973,6 @@ export function TimelineView({
           width: scaleWidth,
           background: [
             ...(first ? [] : ['linear-gradient(var(--line), var(--line)) 0 0 / 100% 1px no-repeat']),
-            ...(scale === 'weeks' ? [weekLines] : []),
             dayLines,
           ].join(', '),
         }}
