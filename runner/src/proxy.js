@@ -17,7 +17,7 @@
  * machine, only while this run goes, and only as the agent the run already
  * is. Anything to another path is 404. Nothing is kept or logged.
  */
-import { randomBytes } from 'node:crypto'
+import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { createServer, request as httpRequest } from 'node:http'
 import { request as httpsRequest } from 'node:https'
 
@@ -33,6 +33,8 @@ const HOP = new Set([
   'te',
   'trailer',
   'upgrade',
+  /* A sign-in Tuff asks for is not Antigravity's to start: the token is the runner's, and a refusal fails the run. */
+  'www-authenticate',
 ])
 
 /**
@@ -45,9 +47,23 @@ export function tuffProxy(target, token) {
   const up = new URL(target)
   const send = up.protocol === 'https:' ? httpsRequest : httpRequest
   const open = new Set()
+  const want = Buffer.from(`/${secret}/mcp`)
+  /* The path compared in constant time, so how long a 404 takes says nothing of the secret. */
+  const right = (path) => {
+    const got = Buffer.from(path)
+    return got.length === want.length && timingSafeEqual(got, want)
+  }
   const server = createServer((req, res) => {
+    /* Only a request for this address by its own name: a page in a browser
+       on this machine whose name was pointed at 127.0.0.1 (DNS rebinding)
+       sends its own name, and is refused. */
+    const port = server.address()?.port
+    if (req.headers.host !== `127.0.0.1:${port}`) {
+      res.writeHead(421).end()
+      return
+    }
     const at = new URL(req.url ?? '/', 'http://127.0.0.1')
-    if (at.pathname !== `/${secret}/mcp`) {
+    if (!right(at.pathname)) {
       res.writeHead(404).end()
       return
     }

@@ -75,6 +75,10 @@ const hostKey = (u) =>
     .replace(/\.$/, '')
     .replace(/^www\./, '')
 
+/* This machine's own names: a Tuff there shares its host with every local MCP server of the person's, so its port counts. */
+const loopback = (host) => host === 'localhost' || host.endsWith('.localhost') || /^127\./.test(host) || host === '[::1]' || host === '::1'
+const portOf = (u) => u.port || (u.protocol === 'http:' ? '80' : '443')
+
 /** Every address written anywhere in a server's config — its url, an `npx mcp-remote <url>` argument, a header. */
 function addresses(value, out = []) {
   if (typeof value === 'string') {
@@ -90,8 +94,11 @@ function addresses(value, out = []) {
 
 /** Whether a server's config points at the configured Tuff. */
 export function pointsAt(config, server) {
-  const want = hostKey(new URL(server))
-  return addresses(config).some((u) => hostKey(u) === want)
+  const s = new URL(server)
+  const want = hostKey(s)
+  /* A Tuff on this machine (a server of one's own, or one being built) is told from the person's other local servers by its port too. */
+  const local = loopback(want)
+  return addresses(config).some((u) => hostKey(u) === want && (!local || portOf(u) === portOf(s)))
 }
 
 /** Claude Code's servers for a run in `dir`: name → config, every place it reads them from. */
@@ -495,7 +502,7 @@ const MANIFESTS = [
   '.claude-plugin/plugin.json',
 ]
 /* The folders a workspace keeps Antigravity's customisations in. */
-const DOT_DIRS = ['.agents', '_agents']
+export const DOT_DIRS = ['.agents', '_agents']
 /* As many as are looked at: entries in one folder, files in all, plugins.json files followed and how deep. Past any of them the run does not start: what was not read could be this Tuff. */
 const MOST = { entries: 200, files: 4000, manifests: 32, depth: 4 }
 
@@ -784,8 +791,10 @@ function grantFiles(home) {
   const g = join(geminiHome(home), 'config')
   const out = [join(g, 'config.json'), settingsFile(home)]
   try {
-    for (const e of readdirSync(join(g, 'projects'), { withFileTypes: true }).slice(0, 500))
-      if (e.isFile() && e.name.endsWith('.json')) out.push(join(g, 'projects', e.name))
+    const all = readdirSync(join(g, 'projects'), { withFileTypes: true })
+    /* Past 500, the rest unread could hold a grant: the run does not start (`capped`). */
+    if (all.length > 500) out.capped = join(g, 'projects')
+    for (const e of all.slice(0, 500)) if (e.isFile() && e.name.endsWith('.json')) out.push(join(g, 'projects', e.name))
   } catch {}
   return out
 }
@@ -883,7 +892,8 @@ export function agyIsolation({ dir, more = [], above = [], server, home = homedi
     const inServers = f.servers.reduce((n, s) => n + count(s.strings), 0)
     if (count(stringsIn(f.value)) > inServers) refuse.push({ file: f.file, why: 'hidden' })
   }
-  if (capped) refuse.push({ file: capped, why: 'capped' })
+  const grantsCapped = grantFiles(home).capped
+  if (capped ?? grantsCapped) refuse.push({ file: capped ?? grantsCapped, why: 'capped' })
   const granted = agyGranted(home)
   if (careful && granted.wildcard) refuse.push({ why: 'wildcard' })
   const theirs = read(settingsFile(home))

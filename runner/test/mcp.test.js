@@ -32,7 +32,11 @@ test('a server points at this Tuff by any address in its config: its url, an mcp
   assert.ok(!pointsAt({ url: 'https://usetuff.com.evil.example/mcp' }, SERVER))
   assert.ok(!pointsAt({ url: 'https://example.com/?next=usetuff.com' }, SERVER))
   /* The same host on another port or scheme, or with a trailing dot, is taken for this Tuff: missing one is worse than turning one off. */
-  assert.ok(pointsAt({ url: 'http://localhost:4000/mcp' }, 'http://localhost:3000'), 'another port of the same host')
+  assert.ok(pointsAt({ url: 'https://usetuff.com:8443/mcp' }, SERVER), 'another port of the same host')
+  /* A Tuff on this machine keeps its port: every local MCP server of the person's shares its host. */
+  assert.ok(!pointsAt({ url: 'http://localhost:4000/mcp' }, 'http://localhost:3000'), 'another local port is another server')
+  assert.ok(!pointsAt({ url: 'http://127.0.0.1:3845/mcp' }, 'http://127.0.0.1:8787'), 'a local Figma is not a local Tuff')
+  assert.ok(pointsAt({ url: 'http://localhost.:3000/mcp' }, 'http://localhost:3000'), 'its own port, a trailing dot')
   assert.ok(pointsAt({ url: 'http://usetuff.com.:8443/mcp' }, SERVER), 'a trailing dot, another port and scheme')
   assert.ok(!pointsAt({ url: 'http://127.0.0.2:3000/mcp' }, 'http://127.0.0.1:3000'), 'another host is another server')
   assert.ok(pointsAt({ url: 'http://localhost:3000/mcp' }, 'http://localhost:3000'))

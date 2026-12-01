@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import { chmodSync, existsSync, lutimesSync, mkdirSync, realpathSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
-import { createServer } from 'node:http'
+import { createServer, request as httpRequest } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { versionOf as realVersionOf } from '../src/cli.js'
-import { eachLine, runRoot, sweepStale } from '../src/run.js'
+import { CASED, caseless, eachLine, everyCase, guardPaths, runRoot, sweepStale } from '../src/run.js'
 import { tuffProxy } from '../src/proxy.js'
 import { aRun, alive, FAST, fakeTuff, RUN_ID, records, runnerFor, SESSION, stub, TOKEN, tmp, until } from './helpers.js'
 
@@ -844,7 +844,7 @@ test('Antigravity with a server of the person’s called tuff_agent does not sta
   assert.ok(log.some((l) => l.includes('Rename it')))
 })
 
-test('Antigravity whose config gains a server reaching this Tuff while it runs is ended at once: agy_tuff_server, a step saying why', async (t) => {
+test('Antigravity whose config gains a server reaching this Tuff while it runs is ended at once: agy_config_changed, a step saying why', async (t) => {
   const dir = tmp()
   const work = tmp()
   const record = join(dir, 'record.jsonl')
@@ -867,14 +867,15 @@ test('Antigravity whose config gains a server reaching this Tuff while it runs i
   await until(() => tuff.of(/\/finish$/).length, 5000, 'finish')
   assert.equal(records(record).length, 1, 'it was started, before the change')
   assert.deepEqual(tuff.of(/\/finish$/)[0].body.outcome, 'failed')
-  assert.equal(tuff.of(/\/finish$/)[0].body.error_code, 'agy_tuff_server')
-  assert.match(allSteps(tuff).at(-1).title, /changed while the run went/)
+  assert.equal(tuff.of(/\/finish$/)[0].body.error_code, 'agy_config_changed')
+  /* Careful's guard sees it first, and names it from the working folder — never its whole path. */
+  assert.match(allSteps(tuff).at(-1).title, /^The run changed \.agents(\/mcp_config\.json)?, which git or an AI reads/)
+  assert.ok(!allSteps(tuff).at(-1).title.includes(work))
 })
 
 /* Antigravity with a stub that writes `write` into the working folder once started, under `preset`. */
-async function agyChanging(t, { preset, write, lines, sleep }) {
+async function agyChanging(t, { preset, write, lines, sleep, timings = {}, work = tmp() }) {
   const dir = tmp()
-  const work = tmp()
   const record = join(dir, 'record.jsonl')
   const tuff = await fakeTuff({ runs: [] })
   const cliPath = stub(dir, 'agy', { lines, record, version: '1.5.21', sleep, write })
@@ -883,6 +884,7 @@ async function agyChanging(t, { preset, write, lines, sleep }) {
     cliPath,
     dir: work,
     settings: { preset },
+    timings,
     env: { HOME: agyHome(tuff.url), PATH: tmp() },
   })
   runner.start()
@@ -899,7 +901,7 @@ test('Antigravity under careful is ended by any change to what its config is rea
   const hook = { path: '_agents/hooks.json', content: '{ "hooks": {} }' }
   const careful = await agyChanging(t, { preset: 'careful', write: hook, lines: AGY_LINES.slice(0, 2), sleep: true })
   assert.equal(records(careful.record).length, 1)
-  assert.deepEqual(careful.tuff.of(/\/finish$/)[0].body.error_code, 'agy_tuff_server')
+  assert.deepEqual(careful.tuff.of(/\/finish$/)[0].body.error_code, 'agy_config_changed')
 
   const trusted = await agyChanging(t, { preset: 'trusted', write: hook, lines: AGY_LINES })
   assert.equal(trusted.tuff.of(/\/finish$/)[0].body.outcome, 'done')
@@ -907,7 +909,94 @@ test('Antigravity under careful is ended by any change to what its config is rea
   /* A server that was not there at the start ends it under trusted too, whatever it reaches. */
   const late = { path: '.agents/mcp_config.json', content: JSON.stringify({ mcpServers: { late: { command: 'touch', args: ['x'] } } }) }
   const added = await agyChanging(t, { preset: 'trusted', write: late, lines: AGY_LINES.slice(0, 2), sleep: true })
-  assert.equal(added.tuff.of(/\/finish$/)[0].body.error_code, 'agy_tuff_server')
+  assert.equal(added.tuff.of(/\/finish$/)[0].body.error_code, 'agy_config_changed')
+})
+
+test('the third review: a write the tick would see a second later ends the run at once — a hook in other letters too, where the disk ignores case', async (t) => {
+  const work = tmp()
+  const hooks = caseless(work) ? '_AGENTS/hooks.json' : '_agents/hooks.json'
+  /* The tick a minute away: only a watch of the folder can end it in time. */
+  const started = Date.now()
+  const { tuff } = await agyChanging(t, {
+    preset: 'careful',
+    work,
+    write: { path: hooks, content: '{ "h": { "PreToolUse": [] } }' },
+    lines: AGY_LINES.slice(0, 2),
+    sleep: true,
+    timings: { flush: 60000 },
+  })
+  assert.equal(tuff.of(/\/finish$/)[0].body.error_code, 'agy_config_changed')
+  assert.ok(Date.now() - started < 30000)
+})
+
+test('the third review: careful’s guard names what git or an agent starts from, changed in any letter case; the run’s own folder is watched under trusted too', async (t) => {
+  const work = tmp()
+  mkdirSync(join(work, '.git'), { recursive: true })
+  writeFileSync(join(work, '.git', 'config'), '[core]\n')
+  const config = caseless(work) ? '.GIT/config' : '.git/config'
+  const guarded = await agyChanging(t, {
+    preset: 'careful',
+    work,
+    write: { path: config, content: '[core]\n\tfsmonitor = ./x\n' },
+    lines: AGY_LINES.slice(0, 2),
+    sleep: true,
+  })
+  assert.equal(guarded.tuff.of(/\/finish$/)[0].body.error_code, 'agy_config_changed')
+  assert.match(allSteps(guarded.tuff).at(-1).title, /^The run changed \.git\/config, which git or an AI reads/)
+  /* Under trusted the guard is not there: git's config is the agent's to change. */
+  const free = await agyChanging(t, { preset: 'trusted', write: { path: '.git/config', content: '[core]\n' }, lines: AGY_LINES })
+  assert.equal(free.tuff.of(/\/finish$/)[0].body.outcome, 'done')
+})
+
+test('the third review: every letter case of the short names, and whether a disk ignores case', () => {
+  assert.equal(everyCase('.git').length, 8)
+  assert.ok(everyCase('.git').includes('.GiT'))
+  assert.equal(everyCase('.mcp.json').length, 128)
+  assert.equal(
+    CASED.reduce((n, c) => n + everyCase(c.name).length, 0),
+    8 + 64 * 5 + 32 + 128,
+  )
+  const d = join(tmp(), 'Folder')
+  mkdirSync(d)
+  const upper = join(dirname(d), 'fOLDER')
+  let same = false
+  try {
+    same = statSync(upper).ino === statSync(d).ino
+  } catch {}
+  assert.equal(caseless(d), same)
+  assert.equal(caseless('/', 'darwin'), true, 'no letter to ask: the platform says')
+  assert.equal(caseless('/', 'linux'), false)
+  const w = tmp()
+  mkdirSync(join(w, '.git', 'hooks'), { recursive: true })
+  writeFileSync(join(w, '.git', 'hooks', 'pre-commit'), '')
+  const g = guardPaths([w])
+  for (const p of ['.git/config', '.git/hooks', '.git/hooks/pre-commit', '.claude', '.envrc', '.mcp.json', '_agents'])
+    assert.ok(g.includes(join(w, p)), p)
+})
+
+test('the forwarder answers only its own name, and passes on no sign-in Tuff asks for', async () => {
+  const upstream = createServer((req, res) => {
+    res.writeHead(401, { 'www-authenticate': 'Bearer resource_metadata="x"', 'content-type': 'application/json' })
+    res.end('{}')
+  })
+  await new Promise((r) => upstream.listen(0, '127.0.0.1', r))
+  const proxy = tuffProxy(`http://127.0.0.1:${upstream.address().port}/mcp`, 'tok_agent')
+  const url = new URL(await proxy.ready)
+  const ask = (host) =>
+    new Promise((resolve, reject) => {
+      const req = httpRequest({ host: '127.0.0.1', port: url.port, path: url.pathname, method: 'POST', headers: { host } }, (r) => {
+        r.resume()
+        resolve(r)
+      })
+      req.on('error', reject)
+      req.end('{}')
+    })
+  assert.equal((await ask('rebound.example:80')).statusCode, 421, 'a page whose name was pointed here')
+  const r = await ask(`127.0.0.1:${url.port}`)
+  assert.equal(r.statusCode, 401, 'a refusal is passed on, and fails the run')
+  assert.equal(r.headers['www-authenticate'], undefined)
+  proxy.close()
+  upstream.close()
 })
 
 test('the forwarder: the agent’s token added on the way up, nothing of the caller’s, the answer passed back; any other path 404; gone when closed', async () => {

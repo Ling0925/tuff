@@ -344,10 +344,17 @@ every mode, trusted too. So:
   (`mcp(*)`) stops it too — careful runs no server nobody allowed — and so
   does a settings file of yours that cannot be read, or more config than
   the runner reads;
-- while it runs, what was read is looked at again every second.
-  Antigravity starts a stdio server from a config that changes, with no
-  tool call (seen live), so under careful any change to it ends the run at
-  once, and under trusted any server that was not there at the start does.
+- while it runs, what was read is looked at again every second, and at
+  once on any change in the folders that matter. Antigravity starts a
+  stdio server or a hook from a config that changes, with no tool call
+  (seen live), so under careful any change to it ends the run at once, and
+  under trusted any server that was not there at the start does; the run
+  folder's own config is watched under both;
+- under careful, what git or an agent starts from next time — `.git/config`
+  and its hooks, `.claude/`, `.envrc`, `.mcp.json` and the like — is
+  fingerprinted before the run: a change, in any letter case, ends it with
+  a step naming the file, so you can look at it before you run `git`
+  there. On a Mac the short names are also denied in every letter case.
 
 All of this was tried against agy 1.5.21 with a stub MCP server and a
 fake token, never a real one (the runner spec says what was seen).

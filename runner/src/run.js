@@ -6,9 +6,9 @@
  */
 import { execFileSync, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync, watch, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import {
   ACP_CLIS,
   acpArgv,
@@ -40,7 +40,7 @@ import {
   TOKEN_ENV,
   userLine,
 } from './fields.js'
-import { agyFingerprint, agyIsolation, agySettings, bothSpellings, isolation, realAndGiven } from './mcp.js'
+import { agyFingerprint, agyIsolation, agySettings, bothSpellings, DOT_DIRS, isolation, realAndGiven } from './mcp.js'
 import { tuffProxy } from './proxy.js'
 import { checkDirs } from './settings.js'
 import { reader, TOO_OLD } from './stream.js'
@@ -305,9 +305,86 @@ export function writeAgyRoom(url, settings, { root = runRoot() } = {}) {
   }
 }
 
+/**
+ * The short names a careful run of Antigravity may not write in any letter
+ * case, on a disk that ignores case: what git, an agent or a shell starts
+ * from next time. Every case of each is a rule — `.git` 8, `.mcp.json` 128,
+ * about 490 in all for one spelling of a folder.
+ */
+export const CASED = [
+  { name: '.git', dir: true },
+  { name: '.claude', dir: true },
+  { name: '.agents', dir: true },
+  { name: '_agents', dir: true },
+  { name: '.gemini', dir: true },
+  { name: '.vscode', dir: true },
+  { name: '.envrc', dir: false },
+  { name: '.mcp.json', dir: false },
+]
+
+/** Every letter case of a name: `.git` → `.git`, `.giT`, … `.GIT`. */
+export function everyCase(name) {
+  let out = ['']
+  for (const ch of name) {
+    const lo = ch.toLowerCase()
+    const up = ch.toUpperCase()
+    out = lo === up ? out.map((s) => s + ch) : out.flatMap((s) => [s + lo, s + up])
+  }
+  return out
+}
+
+/**
+ * Whether a folder's disk ignores letter case: its own name in other
+ * letters is the same folder. A name with no letter in it is asked of the
+ * platform — macOS's and Windows's disks ignore case unless made otherwise.
+ */
+export function caseless(dir, platform = process.platform) {
+  const name = basename(dir)
+  const other = name.replace(/[a-zA-Z]/g, (c) => (c === c.toLowerCase() ? c.toUpperCase() : c.toLowerCase()))
+  if (other === name) return platform === 'darwin' || platform === 'win32'
+  try {
+    const a = statSync(dir)
+    const b = statSync(join(dirname(dir), other))
+    return a.ino === b.ino && a.dev === b.dev
+  } catch {
+    return false
+  }
+}
+
+/* What the run's own customisation folder may hold, watched while it goes: the runner writes its config once and nothing else. */
+const ROOM_FILES = ['mcp_config.json', 'hooks.json', 'plugins', 'plugins.json', 'agents', 'settings.json', 'skills', 'rules']
+
+/**
+ * Careful's guard: what git, an agent or a shell starts from next time, in
+ * each working folder — `.git/config` and `.git/hooks/` and what is in it,
+ * every other folder of `PROTECTED_DIRS` and what is in it one level down,
+ * each of `PROTECTED_FILES` — fingerprinted before a run of Antigravity and
+ * looked at as it goes and after. Written in any letter case on a disk that
+ * ignores it, it is the same file, so a write the rules did not hold is
+ * seen here. A folder holds at most 200 looked at.
+ */
+export function guardPaths(folders) {
+  const out = []
+  const within = (d) => {
+    out.push(d)
+    try {
+      for (const e of readdirSync(d).slice(0, 200)) out.push(join(d, e))
+    } catch {}
+  }
+  for (const d of folders) {
+    out.push(join(d, '.git', 'config'))
+    within(join(d, '.git', 'hooks'))
+    for (const p of PROTECTED_DIRS) if (p !== '.git') within(join(d, p))
+    for (const f of PROTECTED_FILES) out.push(join(d, f))
+  }
+  return [...new Set(out)]
+}
+
 /* Why a run of Antigravity does not start, on the terminal (with the
    file, which stays here) and in the step Tuff shows. */
 export const AGY_TUFF_SERVER = 'agy_tuff_server'
+/* Why one was ended while it went: its config, or what an agent or git starts from, changed (`watchAgy`). */
+export const AGY_CHANGED = 'agy_config_changed'
 const AGY_REFUSED = {
   clash: (r) =>
     `Antigravity has an MCP server of yours called ${r.name ?? MCP_NAME}, which it would take for ${MCP_NAME}, the name the agent's own Tuff takes for a run. Rename it.`,
@@ -323,6 +400,9 @@ const AGY_REFUSED = {
   settings: (r) => `${r.file} cannot be read, so your own Antigravity rules would be lost for the run. Fix it.`,
   changed: () =>
     'The Antigravity config changed while the run went, so the run was ended before Antigravity could start anything new from it.',
+  room: () => 'The config folder of the run itself changed while it went, which only the runner writes. The run was ended.',
+  guarded: (file) =>
+    `The run changed ${file}, which git or an AI reads to run things by itself, and careful does not allow that. The run was ended. Check that file before you use the folder.`,
 }
 /* Why a run over ACP does not start (`acpIsolation`). */
 export const ACP_TUFF_SERVER = 'acp_tuff_server'
@@ -527,9 +607,11 @@ export function startRun({
       child?.stdin?.end()
     } catch {}
   }
+  /* Masked wherever a step or the terminal would carry them: the token, and for Antigravity its forwarder's address and secret once it listens. */
+  const secrets = [settings.token]
   const read = reader(settings.cli, {
     sendOutput: () => base.send_output === true,
-    secrets: [settings.token],
+    secrets,
     onUser,
     onResult,
     onTurn: () => turnStarts(),
@@ -636,14 +718,25 @@ export function startRun({
     /* Careful: the agent's file tools write nothing an agent or git starts
        from next time — the same folders and files a careful run over ACP
        refuses — in each working folder, as given, as its real path, and
-       with `/var` spelled both ways. A spelling in other letters on a disk
-       that ignores case is not held by these; the watch below is. */
+       with `/var` spelled both ways. On a disk that ignores letter case the
+       short names are denied in every case too (`CASED`, about 490 rules a
+       spelling of the folder; 1 200 were tried and held, the first step in
+       under three seconds) — a change of case higher up the path still
+       passes, which the watch below and the guard at the end are for. */
+    const folders = realAndGiven([settings.dir, ...more])
     if (careful)
-      for (const d of realAndGiven([settings.dir, ...more]).flatMap(bothSpellings))
-        rules.permissions.deny.push(
-          ...PROTECTED_DIRS.map((p) => `write_file(${d}/${p}/)`),
-          ...PROTECTED_FILES.map((p) => `write_file(${d}/${p})`),
-        )
+      for (const d of folders) {
+        const anyCase = caseless(d)
+        for (const s of bothSpellings(d))
+          rules.permissions.deny.push(
+            ...PROTECTED_DIRS.map((p) => `write_file(${s}/${p}/)`),
+            ...PROTECTED_FILES.map((p) => `write_file(${s}/${p})`),
+            ...(anyCase ? CASED.flatMap(({ name, dir }) => everyCase(name).map((v) => `write_file(${s}/${v}${dir ? '/' : ''})`)) : []),
+          )
+      }
+    /* What an agent or git starts from next time, as it was before the run — careful's guard (`guardPaths`). */
+    const guard = careful ? guardPaths(folders) : []
+    const guardPrints = new Map(guard.map((p) => [p, agyFingerprint([p])]))
     const proxy = tuffProxy(mcpUrl(settings.server), settings.token)
     return proxy.ready.then(
       (url) => {
@@ -663,7 +756,22 @@ export function startRun({
           remove()
           proxy.close()
         }
-        agyWatch = { look, careful, ...base, known: new Set([...iso.names, ...iso.deny]) }
+        secrets.push(url, url.split('/').at(-2))
+        /* The run's own customisation folder: the runner writes it once, and nothing else may. */
+        const ownDot = join(mcp.workspace, '.agents')
+        const room = [mcp.workspace, ownDot, ...ROOM_FILES.map((f) => join(ownDot, f))]
+        agyWatch = {
+          look,
+          careful,
+          ...base,
+          known: new Set([...iso.names, ...iso.deny]),
+          room,
+          roomPrint: agyFingerprint(room),
+          guard,
+          guardPrints,
+          folders,
+          dirs: [...new Set([...folders, ...folders.flatMap((d) => DOT_DIRS.map((s) => join(d, s))), ownDot])],
+        }
         return argv('agy', {
           prompt: prompt(run, settings.server, { mentions: false }),
           session: run.session_id,
@@ -747,6 +855,7 @@ export function startRun({
     } catch (e) {
       spawnError = e
     }
+    if (child) watchFolders()
   }
   /* Antigravity's command line waits for its forwarder to listen; every other is here now. */
   const launched = args && typeof args.then === 'function' ? args.then(launch) : launch(args)
@@ -894,6 +1003,21 @@ export function startRun({
    */
   function watchAgy(after = false) {
     if (!agyWatch || broke || (exited && !after)) return
+    const end = (said, also = '') => {
+      broke = { why: AGY_CHANGED, said }
+      log(`  ${name}: ${said}${also}`)
+      listening = false
+      if (!after) signal('SIGKILL')
+    }
+    /* The run's own folder: nothing but the runner writes it, under either preset. */
+    if (agyFingerprint(agyWatch.room) !== agyWatch.roomPrint) return end(AGY_REFUSED.room())
+    /* Careful's guard: the first of what changed, named. */
+    const touched = agyWatch.guard.find((p) => agyFingerprint([p]) !== agyWatch.guardPrints.get(p))
+    if (touched) {
+      /* Named from its working folder on the task; whole on this terminal, where the paths stay. */
+      const from = agyWatch.folders.find((f) => touched.startsWith(`${f}/`))
+      return end(AGY_REFUSED.guarded(from ? touched.slice(from.length + 1) : basename(touched)), ` (${touched})`)
+    }
     let now
     let soft
     try {
@@ -911,17 +1035,48 @@ export function startRun({
       iso = { deny: [], names: [], refuse: [{ why: 'unread' }], watch: agyWatch.paths, soft: agyWatch.soft }
     }
     const fresh = [...new Set([...iso.names, ...iso.deny])].filter((n) => !agyWatch.known.has(n))
-    if (iso.refuse.length || fresh.length || (agyWatch.careful && changed)) {
-      broke = { why: AGY_TUFF_SERVER, said: AGY_REFUSED.changed() }
-      log(`  ${name}: ${broke.said}${fresh.length ? ` (${fresh.join(', ')})` : ''}`)
-      listening = false
-      if (!after) signal('SIGKILL')
-      return
-    }
+    if (iso.refuse.length || fresh.length || (agyWatch.careful && changed))
+      return end(AGY_REFUSED.changed(), fresh.length ? ` (${fresh.join(', ')})` : '')
     agyWatch.paths = iso.watch
     agyWatch.print = agyFingerprint(iso.watch)
     agyWatch.soft = iso.soft
     agyWatch.softPrint = agyFingerprint(iso.soft)
+  }
+
+  /*
+   * And at once, not only on the tick: Antigravity reloads a hook or a
+   * server some seconds after it is written (seen in 1.5.21: a hook written
+   * mid-run fired on the next tool, about twenty seconds later), and the
+   * tick is a second. So each folder that matters — every working folder,
+   * its `.agents/` and `_agents/`, the folders of careful's guard, the run's
+   * own `.agents/` — is watched (`fs.watch`), and any event there looks
+   * again straight away. The tick stays, for what an event misses.
+   */
+  const watchers = []
+  function watchFolders() {
+    if (!agyWatch) return
+    const isDir = (p) => {
+      try {
+        return statSync(p).isDirectory()
+      } catch {
+        return false
+      }
+    }
+    const dirs = new Set([...agyWatch.dirs, ...agyWatch.guard].filter(isDir))
+    for (const d of dirs) {
+      try {
+        const w = watch(d, { persistent: false }, () => watchAgy())
+        w.on('error', () => {})
+        watchers.push(w)
+      } catch {}
+    }
+  }
+  const unwatch = () => {
+    for (const w of watchers.splice(0)) {
+      try {
+        w.close()
+      } catch {}
+    }
   }
 
   const ticker = setInterval(() => {
@@ -990,6 +1145,7 @@ export function startRun({
     exited = true
     listening = false
     watchAgy(true)
+    unwatch()
     clearTimeout(idleTimer)
     clearTimeout(endTimer)
     if (drive) {

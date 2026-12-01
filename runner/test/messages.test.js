@@ -276,7 +276,8 @@ test('after its last turn the input closes on time, whatever else the CLI prints
       ],
     },
   })
-  await until(() => tuff.of(/\/finish$/).length, 3000, 'finish within moments of the last result')
+  /* A bound to give up at, not a budget (time budgets live in bench): an input that never closed would never finish at all. Ten seconds, so a busy machine is not taken for that. */
+  await until(() => tuff.of(/\/finish$/).length, 10000, 'finish once its input closes after the last result')
   assert.equal(tuff.of(/\/finish$/)[0].body.outcome, 'done')
   await until(() => runner.runs.size === 0, 2000, 'the run let go')
 })

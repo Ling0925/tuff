@@ -457,12 +457,13 @@ agents.patch('/agents/:id', async (c) => {
     if (now === 'people' && !listed && takes !== undefined) people = await counted()
     if (now === 'people' && people === 0) now = 'connector'
     /* Antigravity on its connector's own subscription: switched to it with
-       nothing said of whom it takes work from — an empty list of people
-       is nothing said — Everyone on its projects
+       nothing said of whom it takes work from — a list of people none of
+       whom can be chosen (none counted after the write) is nothing said —
+       Everyone on its projects
        becomes Only me — Google's terms do not allow one subscription shared
        between people. A
        default, not a permission: Everyone chosen again after is taken. */
-    if (takes === undefined && !s.people?.length && s.cli === 'agy' && was.cli !== 'agy' && now === 'project') now = 'connector'
+    if (takes === undefined && (!listed || people === 0) && s.cli === 'agy' && was.cli !== 'agy' && now === 'project') now = 'connector'
     if (now !== was.takes_work_from) {
       const [r] = await tx<{ ok: boolean }[]>`select agent_takes_work(${id}, ${now}) as ok`
       if (!r?.ok) return false

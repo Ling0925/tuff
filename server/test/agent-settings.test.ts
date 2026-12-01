@@ -145,6 +145,11 @@ test('Antigravity chosen makes Everyone on its projects Only me, in the same wri
   await patch({ cli: 'agy', people: [] })
   assert.deepEqual(await now(), ['agy', 'connector'])
   await patch({ takes_work_from: 'project' })
+  // So is a list of nobody who can be chosen: counted after the write, it is none.
+  await patch({ cli: 'codex' })
+  await patch({ cli: 'agy', people: ['00000000-0000-4000-8000-000000000000'] })
+  assert.deepEqual(await now(), ['agy', 'connector'])
+  await patch({ takes_work_from: 'project' })
   // Another CLI moves nothing, and Only me stays Only me.
   await patch({ cli: 'grok' })
   assert.deepEqual(await now(), ['grok', 'project'])
