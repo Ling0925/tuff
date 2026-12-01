@@ -339,6 +339,41 @@ test('Task and Event switch in one window, drawn whole; the people offered are t
   await expect.poll(async () => ((await ask(page, `/events/${made.id}`)).event as J).link).toBe('https://meet.example.com/kick-off-2')
 })
 
+test('in a narrow week column a short event keeps its time and a long one keeps its name, never the time cut into it', async ({ page }) => {
+  await page.setViewportSize({ width: 1360, height: 800 })
+  await login(page)
+  const s = await stage(page)
+  /* Nobody on them: My Tasks' calendar, run beside this, counts what is on
+     the one signed in, and a day it crowds hides another test's event. */
+  const day = plus(s.today, 2)
+  const short = await eventAt(page, s, 'Sync', day, '09:30', '09:45', { participant_ids: [] })
+  const long = await eventAt(page, s, 'Quarterly planning with the whole client team', day, '11:00', '12:00', { participant_ids: [] })
+  await scale(page, s.project, 'week')
+  await page.goto(`/${s.ws}/${s.slug}/calendar`)
+  const line = async (id: string) =>
+    page
+      .locator(`[data-cal-event="${id}"]`)
+      .first()
+      .evaluate((bar) => {
+        const box = bar.getBoundingClientRect()
+        const time = bar.querySelector<HTMLElement>('[data-cal-event-time]')!.getBoundingClientRect()
+        const name = bar.querySelector<HTMLElement>('[data-cal-title-text]')!
+        const n = name.getBoundingClientRect()
+        return {
+          width: Math.round(box.width),
+          timeShown: time.top >= box.top - 0.5 && time.bottom <= box.bottom + 0.5 && time.width > 0,
+          nameFirst: n.left <= time.left,
+          cut: name.scrollWidth > name.clientWidth,
+        }
+      })
+  await expect(page.locator(`[data-cal-event="${short.id}"]`).first()).toBeVisible()
+  const a = await line(short.id)
+  expect(a.width, 'a narrow week column').toBeLessThan(128)
+  expect(a).toMatchObject({ timeShown: true, nameFirst: true, cut: false })
+  const b = await line(long.id)
+  expect(b).toMatchObject({ timeShown: false, nameFirst: true, cut: true })
+})
+
 test('the View panel’s Show: Events by default, with the tasks’ parts of the panel away; tasks or both, kept on the device', async ({
   page,
 }) => {

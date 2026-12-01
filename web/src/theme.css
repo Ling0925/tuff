@@ -4877,16 +4877,6 @@ aside[data-moving] > [data-fluid] {
     padding-right: 24px;
   }
 }
-/* An event on the month's or the week's days: its time follows its name,
-   and a bar too narrow for both keeps the name. */
-[data-kind="event"] {
-  container-type: inline-size;
-}
-@container (max-width: 128px) {
-  [data-cal-event-time] {
-    display: none;
-  }
-}
 @media (prefers-reduced-motion: reduce) {
   [data-cal-task] [data-cal-who] [data-who=""] {
     transition: none;

@@ -600,6 +600,107 @@ async function rested(page: Page, selector: string): Promise<number> {
   return top
 }
 
+/**
+ * Every point of the grid's view on a day with its number, sampled in the
+ * frame: bare ground under any of them is a week a fling outran. Put on the
+ * page as `__bare()`, since the page's policy refuses a string evaluated.
+ */
+const installBare = (page: Page) =>
+  page.evaluate(() => {
+    ;(window as unknown as { __bare: () => number[] }).__bare = () => {
+      const grid = document.querySelector('[data-calendar-grid]')!
+      const box = grid.getBoundingClientRect()
+      const out: number[] = []
+      for (let y = box.top + 4; y < box.bottom - 4; y += 36)
+        for (const c of [0, 3, 6]) {
+          const x = box.left + (box.width * (c + 0.5)) / 7
+          /* Whatever is on top there — a day, a task on it, or the line
+             between two weeks — belongs to a week drawn with its days. */
+          const day = document.elementFromPoint(x, y)?.closest('[data-cal-week]')
+          if (!day || !/\d/.test(day.textContent ?? '')) out.push(Math.round(y - box.top))
+        }
+      return out
+    }
+  })
+
+test('a fling never outruns the weeks: every week in view has its days drawn in every frame, down a year and back', async ({ page }) => {
+  test.setTimeout(90_000)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await login(page)
+  /* A project of its own with nothing on the one signed in: the staged one
+     puts tasks on them, and My Tasks' calendar, run beside this, counts
+     every one of those on its days. */
+  const ws = new URL(page.url()).pathname.split('/')[1]!
+  const s = await page.evaluate(async () => {
+    const t = JSON.parse(localStorage.getItem('session') ?? '{}') as { access_token?: string }
+    const h = { authorization: `Bearer ${t.access_token}`, 'x-api-version': '1', 'content-type': 'application/json' }
+    const p = (await (
+      await fetch('/api/projects', { method: 'POST', headers: h, body: JSON.stringify({ name: `Fling ${Date.now() % 100000}` }) })
+    ).json()) as {
+      id: string
+      slug: string
+    }
+    const day = (by: number) => {
+      const d = new Date()
+      d.setDate(d.getDate() + by)
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+    }
+    for (let i = 0; i < 40; i++)
+      await fetch(`/api/projects/${p.id}/tasks`, {
+        method: 'POST',
+        headers: h,
+        body: JSON.stringify({ title: `Week ${i}`, due_on: day(i * 9 - 180) }),
+      })
+    localStorage.setItem(`calendar-show:${p.id}`, 'both')
+    return { slug: p.slug }
+  })
+  await page.goto(`/${ws}/${s.slug}/calendar`)
+  await expect.poll(() => weeksInView(page)).toBe(6)
+  await installBare(page)
+  /* Thousands of pixels in a few frames, set straight on the scroll and
+     looked at in the same frame, before anything has had a chance to
+     answer the scroll — then each frame after. */
+  const jumps = await page.evaluate(async () => {
+    const bare = (window as unknown as { __bare: () => number[] }).__bare
+    const grid = document.querySelector('[data-calendar-grid]') as HTMLElement
+    const misses: string[] = []
+    const frame = () => new Promise((r) => requestAnimationFrame(r))
+    for (const by of [2400, 3600, 4800, -6000, -4800, 3000]) {
+      grid.scrollTop += by
+      const now = bare()
+      if (now.length) misses.push(`at ${grid.scrollTop} at once: ${now.length} bare`)
+      await frame()
+      const next = bare()
+      if (next.length) misses.push(`at ${grid.scrollTop} a frame on: ${next.length} bare`)
+    }
+    return misses
+  })
+  expect(jumps).toEqual([])
+  /* And a real wheel's fling, every frame of it sampled while it runs. */
+  await page.evaluate(() => {
+    const w = window as unknown as { bare: string[]; sampling: boolean; __bare: () => number[] }
+    w.bare = []
+    w.sampling = true
+    const look = () => {
+      const now = w.__bare()
+      if (now.length) w.bare.push(`${now.length} bare at ${(document.querySelector('[data-calendar-grid]') as HTMLElement).scrollTop}`)
+      if (w.sampling) requestAnimationFrame(look)
+    }
+    requestAnimationFrame(look)
+  })
+  const g = (await page.locator('[data-calendar-grid]').boundingBox())!
+  await page.mouse.move(g.x + g.width / 2, g.y + g.height / 2)
+  for (let i = 0; i < 8; i++) await page.mouse.wheel(0, 3000)
+  for (let i = 0; i < 8; i++) await page.mouse.wheel(0, -3000)
+  await page.waitForTimeout(400)
+  const wheeled = await page.evaluate(() => {
+    const w = window as unknown as { bare: string[]; sampling: boolean }
+    w.sampling = false
+    return w.bare
+  })
+  expect(wheeled).toEqual([])
+})
+
 test('the month scrolls by whole weeks: the head names the month that fills the view, ‹ › go a month, and a drag lands after a scroll', async ({
   page,
 }) => {

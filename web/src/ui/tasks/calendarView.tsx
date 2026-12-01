@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { memo, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Repeat } from '@tracker/shared-schema'
 import { LOCALE } from '../../data/words.js'
 import { CALENDAR as W } from '../../words/calendar.js'
@@ -259,13 +259,34 @@ export function CalendarView({
     return { items, tray }
   }, [tasks, grid.from, grid.to, today, carriedSpan, shows.repeats])
   const rows = useMemo(() => grid.weeks.map((w) => ({ week: w, placed: laneWeek(items, w) })), [items, grid.weeks])
+  const placedBy = useMemo(() => new Map(rows.map((x) => [x.week, x.placed])), [rows])
+  /* The month's whole run of weeks, each drawn as its row of days — the
+     weeks around the view first, the rest a frame after, out of the way of
+     the screen's own first frame (a tab opened drew in 70 ms with the
+     eighteen and 170 with all of them at once). */
+  const [whole, setWhole] = useState(false)
+  useEffect(() => {
+    if (scale !== 'month' || whole) return
+    const id = requestAnimationFrame(() => startTransition(() => setWhole(true)))
+    return () => cancelAnimationFrame(id)
+  }, [scale, whole])
+  const allWeeks = useMemo(
+    () => (whole ? Array.from({ length: cal.count }, (_, i) => cal.range.first + 7 * i) : grid.weeks),
+    [whole, cal.count, cal.range.first, grid.weeks],
+  )
+  /* One + for every day, steady across renders, so a week out of the
+     carry's way is not drawn again for it. */
+  const makeNow = useRef(onMake)
+  makeNow.current = onMake
+  const makeOn = useCallback((day: number) => makeNow.current?.(isoOf(day)), [])
   /** A repeat's task: the id before its day. */
   const taskOf = (id: string) => (id === DRAFT_ID ? DRAFT : byId.get(id.split('~')[0]!))
 
   /* ------------------------------------------------------- the panel's size */
 
   const panelRef = useRef<HTMLDivElement | null>(null)
-  const rowEls = useRef<(HTMLDivElement | null)[]>([])
+  /* Each week's row by its first day — every week of the run is drawn. */
+  const rowEls = useRef(new Map<number, HTMLDivElement>())
   const groundRef = useRef<HTMLDivElement | null>(null)
   const [panelH, setPanelH] = useState(0)
   const [panelW, setPanelW] = useState(0)
@@ -345,8 +366,8 @@ export function CalendarView({
     const box = panelRef.current?.getBoundingClientRect()
     if (!box || x < box.left || x >= box.right || y < box.top || y >= box.bottom) return null
     const weeks = weeksNow.current
-    const rows = weeks.map((_, i) => {
-      const r = rowEls.current[i]?.getBoundingClientRect()
+    const rows = weeks.map((w) => {
+      const r = rowEls.current.get(w)?.getBoundingClientRect()
       return r ? { top: r.top, bottom: r.bottom, left: r.left, width: r.width } : { top: 0, bottom: 0, left: 0, width: 0 }
     })
     return dayAtPoint(x, y, rows, weeks)
@@ -734,7 +755,6 @@ export function CalendarView({
   /* -------------------------------------------------------------- drawing */
 
   const off = (d: number) => week.weekend.includes(weekdayOf(d))
-  const inMonth = (d: number) => scale === 'week' || monthStart(d) === monthStart(cal.anchor)
   const year = new Date().getFullYear()
   const title = (() => {
     const first = scale === 'week' ? grid.from : monthStart(cal.anchor)
@@ -893,7 +913,12 @@ export function CalendarView({
                       ))}
                     </div>
                   )}
-                  {rows.map((r, i) => {
+                  {(scrolls ? allWeeks : rows.map((x) => x.week)).map((wk, i) => {
+                    /* Every week of the run is a row with its days — the
+                       cheap part, so a fling never outruns what is drawn
+                       and shows bare ground; only the tasks on them are
+                       laid for the weeks around the view (`grid.weeks`). */
+                    const r = { week: wk, placed: placedBy.get(wk) ?? NONE }
                     const { drawn, more } = scale === 'month' ? fit(r.placed, cap) : { drawn: null, more: null }
                     const lanes = r.placed.reduce((m, p) => Math.max(m, p.lane + 1), 0)
                     const height = scale === 'month' ? undefined : Math.max(rowH, DAY_HEAD + lanes * LANE + 8)
@@ -901,7 +926,8 @@ export function CalendarView({
                       <div
                         key={r.week}
                         ref={(el) => {
-                          rowEls.current[i] = el
+                          if (el) rowEls.current.set(wk, el)
+                          else rowEls.current.delete(wk)
                         }}
                         data-cal-week={isoOf(r.week)}
                         onPointerDown={drawFrom}
@@ -916,26 +942,17 @@ export function CalendarView({
                             : { height, borderTop: i > 0 ? '1px solid var(--line)' : undefined }
                         }
                       >
-                        <div className="absolute inset-0 grid grid-cols-7">
-                          {Array.from({ length: 7 }, (_, c) => {
-                            const d = r.week + c
-                            const lit = live && !Number.isNaN(live.from) && d >= live.from && d <= live.to
-                            return (
-                              <DayCell
-                                key={d}
-                                day={d}
-                                first={c === 0}
-                                today={d === today}
-                                off={off(d)}
-                                dim={!inMonth(d)}
-                                landing={!!lit}
-                                cursor={focused && cursor === d}
-                                onMake={canWrite && onMake ? () => onMake(isoOf(d)) : undefined}
-                                makesEvent={makesEvent}
-                              />
-                            )
-                          })}
-                        </div>
+                        <WeekCells
+                          week={r.week}
+                          today={today}
+                          weekend={week.weekend.join(',')}
+                          month={scale === 'week' ? null : monthStart(cal.anchor)}
+                          litFrom={live && !Number.isNaN(live.from) && live.to >= r.week && live.from <= r.week + 6 ? live.from : null}
+                          litTo={live && !Number.isNaN(live.from) && live.to >= r.week && live.from <= r.week + 6 ? live.to : null}
+                          cursor={focused && cursor !== null && cursor >= r.week && cursor <= r.week + 6 ? cursor : null}
+                          make={canWrite && onMake ? makeOn : null}
+                          makesEvent={makesEvent}
+                        />
                         {r.placed.map((p) => {
                           if (drawn && !drawn.has(p.id)) return null
                           const t = taskOf(p.id)
@@ -1032,6 +1049,75 @@ function Step({ side, label, onPress }: { side: 'back' | 'on'; label: string; on
   )
 }
 
+const NONE: Placed[] = []
+
+/* A day as the + says it, worked out once a day: a date written through
+   `Intl` costs a formatter each time, and the run's seven hundred days
+   drawn again as the month in view changes spent most of a fling's frames
+   on it (measured: 648 ms of a two-second fling, on the load's project). */
+const writtenDays = new Map<number, string>()
+function dayWritten(day: number): string {
+  let w = writtenDays.get(day)
+  if (w === undefined) {
+    w = writtenDay(isoOf(day))
+    writtenDays.set(day, w)
+  }
+  return w
+}
+
+/**
+ * A week's seven days — numbers, hatch, lines, today's mark, the + — drawn
+ * for every week of the run whether or not its tasks are laid, and kept
+ * from being drawn again unless something of its own changed: a carry
+ * across one week leaves the hundred others alone.
+ */
+const WeekCells = memo(function WeekCells({
+  week,
+  today,
+  weekend,
+  month,
+  litFrom,
+  litTo,
+  cursor,
+  make,
+  makesEvent,
+}: {
+  week: number
+  today: number
+  /** The project's weekend as ISO days, `6,7` — a string, so it compares by value. */
+  weekend: string
+  /** The month in view, its other days dim; null for a week alone. */
+  month: number | null
+  litFrom: number | null
+  litTo: number | null
+  cursor: number | null
+  make: ((day: number) => void) | null
+  makesEvent: boolean
+}) {
+  const off = weekend.split(',').map(Number)
+  return (
+    <div className="absolute inset-0 grid grid-cols-7">
+      {Array.from({ length: 7 }, (_, c) => {
+        const d = week + c
+        return (
+          <DayCell
+            key={d}
+            day={d}
+            first={c === 0}
+            today={d === today}
+            off={off.includes(weekdayOf(d))}
+            dim={month !== null && monthStart(d) !== month}
+            landing={litFrom !== null && litTo !== null && d >= litFrom && d <= litTo}
+            cursor={cursor === d}
+            make={make}
+            makesEvent={makesEvent}
+          />
+        )
+      })}
+    </div>
+  )
+})
+
 /** Today's number on the red mark — a 24px circle, the number centred and
     tabular. */
 function TodayMark({ n }: { n: number }) {
@@ -1048,7 +1134,7 @@ function TodayMark({ n }: { n: number }) {
 
 /** One day of the grid: its number, today's red mark, the weekend's hatch,
     and the + under the pointer. */
-function DayCell({
+const DayCell = memo(function DayCell({
   day,
   first,
   today,
@@ -1056,7 +1142,7 @@ function DayCell({
   dim,
   landing,
   cursor,
-  onMake,
+  make,
   makesEvent,
 }: {
   day: number
@@ -1066,10 +1152,12 @@ function DayCell({
   dim: boolean
   landing: boolean
   cursor: boolean
-  onMake: (() => void) | undefined
+  /** The + on a day, given the day. */
+  make: ((day: number) => void) | null
   makesEvent: boolean
 }) {
   const adds = makesEvent ? W.addEventOn : W.addOn
+  const written = dayWritten(day)
   const n = dateOf(day)
   /* The first of a month says which month, so the weeks either side of it
      read without counting. */
@@ -1111,13 +1199,13 @@ function DayCell({
             {said}
           </span>
         )}
-        {onMake && (
+        {make && (
           <button
             type="button"
             data-cal-add={isoOf(day)}
-            aria-label={adds(writtenDay(isoOf(day)))}
-            title={adds(writtenDay(isoOf(day)))}
-            onClick={onMake}
+            aria-label={adds(written)}
+            title={adds(written)}
+            onClick={() => make(day)}
             className="absolute top-1 right-1 flex size-6 items-center justify-center text-ink-3 mouse:hover:text-ink"
             style={{ borderRadius: 'var(--r-field)' }}
           >
@@ -1127,7 +1215,7 @@ function DayCell({
       </div>
     </div>
   )
-}
+})
 
 type Handlers = {
   onPointerDown: (e: React.PointerEvent<HTMLElement>) => void
@@ -1247,15 +1335,24 @@ function Task({
   const name = (
     <>
       {shows.id && !t.event && <span className="shrink-0 tabular-nums" style={{ opacity: 0.72 }}>{`${t.key}-${t.number}`}</span>}
-      <span data-cal-title-text className="min-w-0 flex-1 truncate">
-        {t.title}
-      </span>
-      {/* An event's time after its name, as Apple's month has it: the name
-          is what is read, and a cell too narrow for both keeps the name
-          and lets the time go (theme.css) — never "09:30 S…". */}
-      {t.event?.time && (
-        <span data-cal-event-time className="shrink-0 tabular-nums" style={{ opacity: 0.72 }}>
-          {t.event.time}
+      {t.event?.time ? (
+        /* An event's time after its name, as Apple's month has it, whenever
+           the two fit on the line: one line that may wrap, the name
+           truncating at the whole width and the time never shrinking, so a
+           name too long for both pushes the time onto a second line that is
+           cut off — the name kept, never "09:30 S…". A short name keeps its
+           time in any column, however narrow the week's days. */
+        <span data-cal-event-line className="flex h-5 min-w-0 flex-1 flex-wrap items-center gap-x-2 overflow-hidden leading-5">
+          <span data-cal-title-text className="min-w-0 max-w-full flex-auto truncate">
+            {t.title}
+          </span>
+          <span data-cal-event-time className="flex-none tabular-nums" style={{ opacity: 0.72 }}>
+            {t.event.time}
+          </span>
+        </span>
+      ) : (
+        <span data-cal-title-text className="min-w-0 flex-1 truncate">
+          {t.title}
         </span>
       )}
     </>
