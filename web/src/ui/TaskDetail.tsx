@@ -1473,6 +1473,9 @@ export function TaskDetail({
                 <Fact chip={chips} lead icon="cal" label={FACTS.due}>
                   <DateButton
                     project={projectId}
+                    /* Shrinks inside its fact, so a long repeat rule is cut
+                       inside the hover's ground rather than past it. */
+                    className="flex min-w-0 max-w-full items-center gap-2 text-base tabular-nums"
                     testId="task-due"
                     said={W.dueDateOf(task.title)}
                     {...(chips ? { empty: FACTS.due } : {})}
