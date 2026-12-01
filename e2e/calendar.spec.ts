@@ -21,7 +21,7 @@ type Staged = {
   project: string
   me: string
   today: string
-  tasks: Record<'brief' | 'launch' | 'loose' | 'solo' | 'weekly' | 'mine' | 'homepage', T>
+  tasks: Record<'brief' | 'launch' | 'loose' | 'solo' | 'weekly' | 'mine' | 'homepage' | 'copy', T>
   busy: string
   crowd: T[]
 }
@@ -70,7 +70,7 @@ async function stage(page: Page, n: number): Promise<Staged> {
     /* Some of it on the one signed in, for My Tasks. */
     const onMe = { assignee_ids: [me] }
     const homepage = await make('Homepage design', { starts_on: day(4), due_on: day(9), ...onMe, ...(doing ? { list_id: doing } : {}) })
-    await make('Copy review', { starts_on: day(12), due_on: day(14), ...onMe, ...(review ? { list_id: review } : {}) })
+    const copy = await make('Copy review', { starts_on: day(12), due_on: day(14), ...onMe, ...(review ? { list_id: review } : {}) })
     await make('Send the invoice', { due_on: day(-1) })
     await make('Photo shoot', { starts_on: day(15), due_on: day(16), ...onMe })
     await make('Newsletter', { due_on: day(18), ...onMe })
@@ -92,7 +92,7 @@ async function stage(page: Page, n: number): Promise<Staged> {
       today: day(0),
       busy: day(8),
       crowd,
-      tasks: { brief, launch, loose, solo, weekly, mine, homepage },
+      tasks: { brief, launch, loose, solo, weekly, mine, homepage, copy },
     }
   }, n)
   return { ws, ...made }
@@ -144,7 +144,7 @@ test('the calendar opens whole on this month; a drag moves both dates in one req
   await expect(page).toHaveURL(/view=calendar/)
 
   /* Six weeks, today among them with its dot; a span is a bar, a due date alone a diamond. */
-  await expect(page.locator('[data-cal-week]')).toHaveCount(6)
+  await expect.poll(() => weeksInView(page)).toBe(6)
   await expect(page.locator(`[data-cal-day="${s.today}"][data-today]`)).toBeVisible()
   await expect(page.locator(`[data-cal-day="${s.today}"] [data-today-dot]`)).toBeVisible()
   await expect(page.locator(`[data-cal-task="${brief.id}"]`).first()).toHaveAttribute('data-kind', 'bar')
@@ -205,7 +205,7 @@ test('Month and Week; a crowded day says +N more and opens its list; the arrows 
   await login(page)
   const s = await stage(page, Date.now())
   await page.goto(`/${s.ws}/${s.slug}/tasks?view=calendar`)
-  await expect(page.locator('[data-cal-week]')).toHaveCount(6)
+  await expect.poll(() => weeksInView(page)).toBe(6)
   if (SHOTS) {
     await page.emulateMedia({ colorScheme: 'dark' })
     await page.waitForTimeout(300)
@@ -259,7 +259,7 @@ test('Month and Week; a crowded day says +N more and opens its list; the arrows 
     await viewAnswers(page, true)
   }
   await page.getByTestId('calendar-month').click()
-  await expect(page.locator('[data-cal-week]')).toHaveCount(6)
+  await expect.poll(() => weeksInView(page)).toBe(6)
   /* ‹ › move a month, and Today brings this one back. */
   const title = await page.locator('[data-cal-title]').textContent()
   await page.getByTestId('calendar-next').click()
@@ -508,4 +508,171 @@ test('a deadline opens into its day’s bar the whole width of its item, and the
       expect(Math.round(t.x - ground.x), said).toBe(16)
     }
   }
+})
+
+/** How many of the month's week rows stand whole in the grid's view. */
+async function weeksInView(page: Page): Promise<number> {
+  return page.locator('[data-calendar-grid]').evaluate((grid) => {
+    const box = grid.getBoundingClientRect()
+    return [...grid.querySelectorAll('[data-cal-week]')].filter((w) => {
+      const r = w.getBoundingClientRect()
+      return r.top >= box.top - 1 && r.bottom <= box.bottom + 1
+    }).length
+  })
+}
+
+/** The month grid's scroll, and the height of its rows. */
+async function scrollOf(page: Page): Promise<{ top: number; row: number }> {
+  return page.locator('[data-calendar-grid]').evaluate((grid) => ({
+    top: grid.scrollTop,
+    row: (grid.querySelector('[data-cal-week]') as HTMLElement).getBoundingClientRect().height,
+  }))
+}
+
+/** Waits for a scroll to come to rest. */
+async function rested(page: Page, selector: string): Promise<number> {
+  let was = -1
+  let top = -2
+  await expect
+    .poll(async () => {
+      top = await page.locator(selector).evaluate((el) => el.scrollTop)
+      const still = top === was
+      was = top
+      return still
+    })
+    .toBe(true)
+  return top
+}
+
+test('the month scrolls by whole weeks: the head names the month that fills the view, ‹ › go a month, and a drag lands after a scroll', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await login(page)
+  const s = await stage(page, Date.now())
+  await page.goto(`/${s.ws}/${s.slug}/tasks?view=calendar`)
+  await expect.poll(() => weeksInView(page)).toBe(6)
+  const title = page.locator('[data-cal-title]')
+  const december = (await title.textContent())!
+  const { row } = await scrollOf(page)
+
+  /* A wheel down four weeks: the next month fills the view, and the scroll
+     comes to rest on a week's top edge. */
+  const grid = (await page.locator('[data-calendar-grid]').boundingBox())!
+  await page.mouse.move(grid.x + grid.width / 2, grid.y + grid.height / 2)
+  await page.mouse.wheel(0, row * 4 + row / 3)
+  await expect(title).not.toHaveText(december)
+  const next = (await title.textContent())!
+  const top = await rested(page, '[data-calendar-grid]')
+  expect(top % row, `${top} on rows of ${row}`).toBe(0)
+  if (SHOTS) {
+    /* Mid-scroll, two months in view. */
+    await page.mouse.wheel(0, -row * 2)
+    await rested(page, '[data-calendar-grid]')
+    await page.screenshot({ path: `${SHOTS}/calendar-scroll.png` })
+    await page.mouse.wheel(0, row * 2)
+    await rested(page, '[data-calendar-grid]')
+  }
+
+  /* ‹ and › still go a month: back to December, on to the next. */
+  await page.getByTestId('calendar-prev').click()
+  await expect(title).toHaveText(december)
+  await page.getByTestId('calendar-next').click()
+  await expect(title).toHaveText(next)
+  await page.getByTestId('calendar-prev').click()
+  await expect(title).toHaveText(december)
+  await rested(page, '[data-calendar-grid]')
+
+  /* One week down by the wheel, and a drag a day on still lands where it is let go. */
+  await page.mouse.move(grid.x + grid.width / 2, grid.y + grid.height / 2)
+  await page.mouse.wheel(0, row)
+  await rested(page, '[data-calendar-grid]')
+  const { copy } = s.tasks
+  const sent = patchesOf(page, copy.id)
+  const bar = page.locator(`[data-cal-task="${copy.id}"]`).first()
+  const b = (await bar.boundingBox())!
+  await carry(page, { x: b.x + 24, y: b.y + b.height / 2 }, await cellAt(page, plus(s.today, 13)))
+  await expect.poll(() => datesOf(page, copy.id)).toEqual({ starts_on: plus(s.today, 13), due_on: plus(s.today, 15) })
+  expect(sent.length).toBe(1)
+
+  /* A task held at the grid's foot scrolls the weeks under it. */
+  const before = (await scrollOf(page)).top
+  const held = (await bar.boundingBox())!
+  await page.mouse.move(held.x + 24, held.y + held.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(held.x + 40, held.y + held.height / 2 + 8, { steps: 2 })
+  await page.mouse.move(grid.x + grid.width / 2, grid.y + grid.height - 12, { steps: 8 })
+  await expect.poll(async () => (await scrollOf(page)).top).toBeGreaterThan(before + row)
+  await page.keyboard.press('Escape')
+  await page.mouse.up()
+  expect(sent.length).toBe(1)
+})
+
+test('Agenda lists the days with something on them from today, a span once with its days, reads more as it scrolls, and ‹ › go a week', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await login(page)
+  const s = await stage(page, Date.now())
+  await page.goto(`/${s.ws}/${s.slug}/tasks?view=calendar`)
+  await expect.poll(() => weeksInView(page)).toBe(6)
+  const asked: string[] = []
+  page.on('request', (r) => {
+    const m = /tasks\?from=(\d{4}-\d{2}-\d{2})/.exec(r.url())
+    if (m) asked.push(m[1]!)
+  })
+  await viewAnswers(page, true)
+  const heights = await drawnWhole(page, '[data-cal-agenda-days]', async () => {
+    await page.getByTestId('calendar-agenda').click()
+  })
+  expect(heights.length, `drawn in pieces: ${heights.join(' → ')}`).toBe(1)
+  await viewAnswers(page, false)
+
+  /* Opened on today: the first day with something on it from today stands
+     at the top, and the days before it are above. */
+  const days = page.locator('[data-cal-agenda-days]')
+  const first = page.locator(`[data-cal-agenda-day="${plus(s.today, 1)}"]`)
+  await expect(first).toBeVisible()
+  const atTop = await first.evaluate((el) => Math.abs(el.getBoundingClientRect().top - el.parentElement!.getBoundingClientRect().top))
+  expect(atTop).toBeLessThanOrEqual(2)
+  await expect(page.locator(`[data-cal-agenda-day="${plus(s.today, -1)}"]`)).toHaveCount(1)
+  await expect(page.locator(`[data-cal-agenda-day="${plus(s.today, 1)}"]`)).toContainText('Tomorrow')
+
+  /* A span once, on its first day, with its days beside its title. */
+  const brief = page.locator(`[data-cal-agenda-task="${s.tasks.brief.id}"]`)
+  await expect(brief).toHaveCount(1)
+  await expect(brief.locator('[data-cal-agenda-span]')).toContainText('→')
+  await expect(first.locator(`[data-cal-agenda-task="${s.tasks.brief.id}"]`)).toHaveCount(1)
+  if (SHOTS) {
+    await page.emulateMedia({ colorScheme: 'dark' })
+    await page.waitForTimeout(300)
+    await page.screenshot({ path: `${SHOTS}/calendar-agenda-dark.png` })
+    await page.emulateMedia({ colorScheme: 'light' })
+  }
+
+  /* ‹ › a week from the first day in view. */
+  const topDay = async () =>
+    days.evaluate((box) => {
+      const top = box.getBoundingClientRect().top
+      const el = [...box.querySelectorAll<HTMLElement>('[data-cal-agenda-day]')].find((d) => d.getBoundingClientRect().bottom > top + 1)
+      return el?.dataset.calAgendaDay ?? ''
+    })
+  const was = await topDay()
+  await page.getByTestId('calendar-next').click()
+  await expect.poll(topDay).not.toBe(was)
+  expect((await topDay()) >= plus(was, 7)).toBe(true)
+  await page.getByTestId('calendar-prev').click()
+  await expect.poll(topDay).toBe(was)
+
+  /* Scrolled to its end, it reads the weeks after. */
+  const furthest = () => asked.reduce((m, d) => (d > m ? d : m), '')
+  const reached = furthest()
+  for (let i = 0; i < 4; i++) {
+    await days.evaluate((el) => {
+      el.scrollTop = el.scrollHeight
+    })
+    await page.waitForTimeout(300)
+  }
+  await expect.poll(furthest).not.toBe(reached)
+  expect(furthest() > reached).toBe(true)
 })

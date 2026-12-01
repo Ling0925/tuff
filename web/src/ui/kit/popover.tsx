@@ -500,6 +500,7 @@ export function Choice<T extends string>({
   onPick,
   options,
   testId,
+  segmented = false,
 }: {
   said: string
   value: T
@@ -507,8 +508,11 @@ export function Choice<T extends string>({
   /** A `testId` per option, for the ones a test reaches for by name. */
   options: { id: T; label: string; testId?: string }[]
   testId?: string
+  /** Segments for three short answers too, where the question is a scale
+      read at a glance: the calendar's Month · Week · Agenda (the author's). */
+  segmented?: boolean
 }) {
-  if (options.length === 2) {
+  if (options.length === 2 || segmented) {
     return (
       <div data-testid={testId} role="radiogroup" aria-label={said} className="flex flex-col gap-2 px-4 pt-3 pb-1">
         <span className="text-base text-ink-2">{said}</span>

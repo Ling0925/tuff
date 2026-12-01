@@ -11,6 +11,9 @@ export const CALENDAR = say({
   /* In the View panel: how much of it at once. */
   month: ['Month', 'Mois'],
   week: ['Week', 'Semaine'],
+  /* The days with something on them, as a list. */
+  agenda: ['Agenda', 'Agenda'],
+  tomorrow: ['Tomorrow', 'Demain'],
   /* The switches at the panel's foot. */
   showOnTask: ['Show on each task', 'Afficher sur chaque tâche'],
 

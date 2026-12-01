@@ -534,6 +534,8 @@ function MyCalendar({ tab, listed, onOpen }: { tab: MyTab; listed: Mine[] | null
     [tab, weekKey],
   )
   const weeks = cal.grid.weeks.join()
+  /** The weeks read from the server this visit, by tab. */
+  const read = useRef(new Set<string>())
   const know = (key: string) => {
     if (known.current.has(key)) return
     known.current.add(key)
@@ -552,13 +554,18 @@ function MyCalendar({ tab, listed, onOpen }: { tab: MyTab; listed: Mine[] | null
   // biome-ignore lint/correctness/useExhaustiveDependencies: on a change of the weeks shown or of the tab
   useEffect(() => {
     let live = true
+    /* A window moved by a screen as the month scrolls reads only the weeks
+       new to this visit; they are laid in whatever moved since. */
     void Promise.all(
-      cal.grid.weeks.map(async (w) => {
-        const got = await readWeek(w).catch(() => null)
-        if (!live || !got) return
-        mergeIn(got, onWeek(w))
-        know(weekKey(w))
-      }),
+      cal.grid.weeks
+        .filter((w) => !read.current.has(weekKey(w)))
+        .map(async (w) => {
+          const got = await readWeek(w).catch(() => null)
+          if (!got) return
+          read.current.add(weekKey(w))
+          mergeIn(got, onWeek(w))
+          know(weekKey(w))
+        }),
     ).then(() => {
       if (!live) return
       for (const w of cal.ahead) if (!recall(weekKey(w))) void readWeek(w).catch(() => {})

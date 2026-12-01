@@ -6,6 +6,7 @@ import {
   fit,
   gridOf,
   laneWeek,
+  monthNamed,
   repeatsOf,
   resized,
   spanOf,
@@ -229,4 +230,17 @@ test('an end taken to a day: never past the other end; one day is a deadline, as
     starts_on: '2026-12-03',
     due_on: '2026-12-06',
   })
+})
+
+test('a scrolled run of weeks names the month with the most of its days in view, the later on a tie', () => {
+  /* Six weeks from Monday 30 November: December's. */
+  assert.equal(iso(monthNamed(d('2026-11-30'), 6)), '2026-12-01')
+  /* From Monday 21 December: eleven of December's days and thirty-one of January's. */
+  assert.equal(iso(monthNamed(d('2026-12-21'), 6)), '2027-01-01')
+  /* From Monday 14 December: eighteen and twenty-four. */
+  assert.equal(iso(monthNamed(d('2026-12-14'), 6)), '2027-01-01')
+  /* From Monday 9 November: twenty-two of November's and twenty of December's. */
+  assert.equal(iso(monthNamed(d('2026-11-09'), 6)), '2026-11-01')
+  /* Fourteen days each, of two weeks: the later. */
+  assert.equal(iso(monthNamed(d('2026-12-18'), 2)), '2026-12-01')
 })

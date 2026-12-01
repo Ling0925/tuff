@@ -554,10 +554,24 @@ export function useTaskData({
     return !!s && s.to >= w && s.from <= w + 6
   }
   const trayCursor = useRef<string | null>(null)
+  /* The weeks read from the server since the window last stood where it
+     stands, and where that was: the month's run of weeks is scrolled, and
+     a window moved by a screen reads only the weeks new to it. Read again
+     where it stands — a change heard, a task made — it reads them all. */
+  const weeksRead = useRef(new Set<string>())
+  const lastWindow = useRef('')
   async function readCalendar(mine: number, cal: { weeks: number[]; ahead: number[] }) {
-    const tray = api<{ tasks: Task[]; next_cursor?: string | null }>(`/projects/${projectId}/tasks?dated=0&limit=200`)
+    const here = cal.weeks.join()
+    const again = here === lastWindow.current
+    lastWindow.current = here
+    if (again) weeksRead.current.clear()
+    const fresh = again || weeksRead.current.size === 0
+    const wanted = cal.weeks.filter((w) => !weeksRead.current.has(weekKey(w)))
+    const tray = (
+      fresh ? api<{ tasks: Task[]; next_cursor?: string | null }>(`/projects/${projectId}/tasks?dated=0&limit=200`) : Promise.resolve(null)
+    )
       .then((page) => {
-        if (mine !== reading.current) return
+        if (!page || mine !== reading.current) return
         numbered(page.tasks, projectId, 'task')
         for (const t of page.tasks) seen(t)
         /* Open work first: past the first finished one, nothing of the rest is the tray's. */
@@ -566,10 +580,13 @@ export function useTaskData({
       })
       .catch(unlessOffline(() => {}))
     await Promise.all(
-      cal.weeks.map(async (w) => {
+      wanted.map(async (w) => {
         /* A week that cannot be read now keeps what the screen has of it. */
         const rows = await readWeek(w).catch(() => null)
-        if (mine !== reading.current || !rows) return
+        if (!rows) return
+        /* Laid in even when a newer read has started: the window moved,
+           and this read is what it skips. */
+        weeksRead.current.add(weekKey(w))
         mergeIn(rows, onWeek(w))
         knowWeek(weekKey(w))
       }),

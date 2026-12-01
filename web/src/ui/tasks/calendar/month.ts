@@ -163,6 +163,27 @@ export function repeatsOf(
   return [{ id: `${t.id}~${isoOf(on)}`, from: on, to: on, ghost: true }]
 }
 
+/**
+ * The month a scrolled run of weeks names, from the first day in view and
+ * how many weeks show: the one with the most of their days — on a tie, the
+ * later, which is the one coming into view as the weeks go by.
+ */
+export function monthNamed(first: number, weeks: number): number {
+  const days = new Map<number, number>()
+  for (let d = first; d < first + 7 * weeks; d++) {
+    const m = monthStart(d)
+    days.set(m, (days.get(m) ?? 0) + 1)
+  }
+  let best = monthStart(first)
+  let most = -1
+  for (const [m, n] of days)
+    if (n > most || (n === most && m > best)) {
+      best = m
+      most = n
+    }
+  return best
+}
+
 /** Whether a day is one the grid shows. */
 export function inGrid(day: number, grid: { from: number; to: number }): boolean {
   return day >= grid.from && day <= grid.to

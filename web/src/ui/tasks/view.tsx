@@ -293,7 +293,7 @@ export type ViewProps = {
   /** And the way back to today, in the panel's head. */
   onToday?: () => void
   /** The calendar's Month or Week, at the top of its panel. */
-  calScale?: { value: 'month' | 'week'; onPick: (to: 'month' | 'week') => void }
+  calScale?: { value: 'month' | 'week' | 'agenda'; onPick: (to: 'month' | 'week' | 'agenda') => void }
 }
 
 /**
@@ -469,11 +469,13 @@ function ViewAnswers({
         <Choice
           said={TIMELINE.scale}
           testId="view-scale"
+          segmented
           value={calScale.value}
           onPick={(v) => calScale.onPick(v)}
           options={[
             { id: 'month', label: CALENDAR.month, testId: 'calendar-month' },
             { id: 'week', label: CALENDAR.week, testId: 'calendar-week' },
+            { id: 'agenda', label: CALENDAR.agenda, testId: 'calendar-agenda' },
           ]}
         />
       )}
