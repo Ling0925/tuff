@@ -58,7 +58,11 @@ export const ORDER = ['tasks', 'messages', 'files', 'posts'] as const
  */
 export function tabs(tools: string[], canReadActivity: boolean, canSettings = true): string[] {
   return [
-    ...ORDER.filter((t) => tools.includes(t)),
+    /* The Calendar second, after Tasks, wherever there are tasks: the work
+       seen by date, the project's events among it — a decision,
+       1 December 2026. Not a tool of its own, so not a switch in Settings:
+       it is the tasks and the events, and goes with Tasks. */
+    ...ORDER.filter((t) => tools.includes(t)).flatMap((t) => (t === 'tasks' ? ['tasks', 'calendar'] : [t])),
     ...(canReadActivity ? ['activity'] : []),
     /* Only to whoever holds Settings: a page of switches somebody may not
        touch is a page of greyed-out refusals. */
@@ -69,6 +73,7 @@ export function tabs(tools: string[], canReadActivity: boolean, canSettings = tr
 /** A tool's glyph, so the tabs say what they are before they are read. */
 export const TOOL_ICON: Record<string, IconName> = {
   tasks: 'tasks',
+  calendar: 'calendar',
   posts: 'megaphone',
   messages: 'bubble',
   files: 'doc',

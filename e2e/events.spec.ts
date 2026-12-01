@@ -99,7 +99,7 @@ test('days drawn on the calendar become an event by its tab; one day drawn, with
   await login(page)
   const s = await stage(page)
   await scale(page, s.project, 'month')
-  await page.goto(`/${s.ws}/${s.slug}/tasks?view=calendar`)
+  await page.goto(`/${s.ws}/${s.slug}/calendar`)
   await expect(page.locator(`[data-cal-day="${s.today}"]`)).toBeVisible()
 
   /* Three days drawn: the window opens on Task, with Event beside it. */
@@ -156,7 +156,7 @@ test('an event is in Month, Week and Agenda, and on My Tasks for its participant
 
   for (const view of ['month', 'week'] as const) {
     await scale(page, s.project, view)
-    await page.goto(`/${s.ws}/${s.slug}/tasks?view=calendar`)
+    await page.goto(`/${s.ws}/${s.slug}/calendar`)
     const bar = page.locator(`[data-cal-event="${made.id}"]`).first()
     await expect(bar).toBeVisible()
     await expect(bar).toHaveAttribute('data-kind', 'event')
@@ -164,7 +164,7 @@ test('an event is in Month, Week and Agenda, and on My Tasks for its participant
     await expect(bar).toHaveAttribute('data-from', plus(s.today, 1))
   }
   await scale(page, s.project, 'agenda')
-  await page.goto(`/${s.ws}/${s.slug}/tasks?view=calendar`)
+  await page.goto(`/${s.ws}/${s.slug}/calendar`)
   await expect(page.locator(`[data-cal-agenda-task][data-cal-event="${made.id}"]`)).toContainText('14:00 Design review')
 
   /* Pressed, its window opens at its address, with its times. */
@@ -174,7 +174,7 @@ test('an event is in Month, Week and Agenda, and on My Tasks for its participant
   await expect(page.getByTestId('event-start-time')).toHaveValue('14:00')
   await page.keyboard.press('Escape')
   await expect(page.getByTestId('new-event')).toHaveCount(0)
-  await expect(page).toHaveURL(/view=calendar/)
+  await expect(page).toHaveURL(new RegExp(`/${s.slug}/calendar$`))
 
   /* My Tasks' calendar, across every project. */
   await page.goto(`/${s.ws}/?view=calendar`)
@@ -187,7 +187,7 @@ test('carried to another day it keeps its time, ⌘Z carries it back; a right-cl
   const s = await stage(page)
   const made = await eventAt(page, s, 'Stand-up', plus(s.today, 1), '09:30', '09:45')
   await scale(page, s.project, 'month')
-  await page.goto(`/${s.ws}/${s.slug}/tasks?view=calendar`)
+  await page.goto(`/${s.ws}/${s.slug}/calendar`)
   const bar = page.locator(`[data-cal-event="${made.id}"]`).first()
   await expect(bar).toBeVisible()
   const b = (await bar.boundingBox())!
@@ -235,7 +235,7 @@ test('a move is kept: after a reload the calendar and the window say the new day
   })
   const weekly = await eventAt(page, s, 'Weekly', plus(s.today, 3), '09:00', '09:30', { repeat: { every: 'week' } })
   await scale(page, s.project, 'month')
-  await page.goto(`/${s.ws}/${s.slug}/tasks?view=calendar`)
+  await page.goto(`/${s.ws}/${s.slug}/calendar`)
   const drag = async (id: string, to: string) => {
     /* Read ahead under the pointer first, as a hand on its way to it does. */
     const bar = page.locator(`[data-cal-event="${id}"]`).first()
@@ -276,12 +276,14 @@ test('Task and Event switch in one window, drawn whole; the people offered are t
   await login(page)
   const s = await stage(page)
   await scale(page, s.project, 'month')
-  await page.goto(`/${s.ws}/${s.slug}/tasks?view=calendar`)
+  await page.goto(`/${s.ws}/${s.slug}/calendar`)
   const day = plus(s.today, 8)
   await page.locator(`[data-cal-day="${day}"]`).hover()
   await page.locator(`[data-cal-add="${day}"]`).click()
   await expect(page.getByTestId('make-as-task')).toBeVisible()
   await page.getByTestId('new-title').fill('Kick-off')
+  /* Arrived and still: its own opening is over before the switch is watched. */
+  await expect.poll(() => page.locator('[data-dialog-panel]').evaluate((el) => getComputedStyle(el).opacity)).toBe('1')
   /* The same window, its height never changing, no frame faded in again. */
   await page.evaluate(() => {
     const w = window as unknown as { panel: Element | null; faded: number[] }
@@ -343,7 +345,7 @@ test('the View panel’s Show: tasks, events or both, kept on the device', async
   const made = await eventAt(page, s, 'Sync', plus(s.today, 1), '10:00', '10:30')
   const task = await ask(page, `/projects/${s.project}/tasks`, { title: 'Ship it', due_on: plus(s.today, 1) })
   await scale(page, s.project, 'month')
-  await page.goto(`/${s.ws}/${s.slug}/tasks?view=calendar`)
+  await page.goto(`/${s.ws}/${s.slug}/calendar`)
   const ev = page.locator(`[data-cal-event="${made.id}"]`).first()
   const tk = page.locator(`[data-cal-task="${task.id as string}"]`).first()
   await expect(ev).toBeVisible()

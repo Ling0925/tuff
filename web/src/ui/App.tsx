@@ -594,7 +594,7 @@ export function App() {
                   if (n.object_type === 'event')
                     return replace(
                       n.kind === 'cancelled'
-                        ? { view: 'projects', projectId: n.project_id, tool: 'tasks', mode: 'calendar' }
+                        ? { view: 'projects', projectId: n.project_id, tool: 'calendar' }
                         : { view: 'projects', projectId: n.project_id, tool: 'events', objectId: n.object_id },
                     )
                   const tool = n.object_type === 'task' ? 'tasks' : n.object_type === 'post' ? 'posts' : 'files'

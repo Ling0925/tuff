@@ -438,7 +438,9 @@ export function Project({
            twenty-four under the line to write on read as a gap. */
             className={`mx-auto flex min-h-0 w-full flex-1 flex-col px-[var(--gutter)] pt-3 ${shown === 'messages' ? 'pb-1' : 'pb-6'} max-sm:pb-[var(--gutter)] ${held}`}
           >
-            {shown === 'tasks' && (
+            {/* Tasks and the Calendar are one screen drawn two ways, so going
+                from one tab to the other keeps what was read. */}
+            {(shown === 'tasks' || shown === 'calendar') && (
               <Tasks
                 /*
                  * A new project is a new screen, not the old one rewritten.
@@ -472,11 +474,12 @@ export function Project({
                 canReadActivity={canReadActivity}
                 list={list}
                 revision={revision + beat}
-                /* An event's address opens the calendar with its window
-                   over it, and no task. */
+                /* The Calendar tab; an event's address opens it with the
+                   event's window over it, and no task. */
+                asCalendar={shown === 'calendar'}
                 openId={tool === 'events' ? null : objectId}
                 eventId={tool === 'events' ? objectId : null}
-                mode={tool === 'events' ? 'calendar' : mode}
+                mode={shown === 'calendar' ? 'calendar' : mode}
                 group={group}
                 sort={sort}
                 dir={dir}

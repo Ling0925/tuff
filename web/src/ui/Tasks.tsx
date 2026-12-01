@@ -69,6 +69,9 @@ export type TasksProps = {
   openId: string | null
   /** The event open over the calendar, from the address — `/events/12`, */
   eventId?: string | null
+  /** The Calendar tab — the same screen, drawn as the calendar alone, with
+      no List, Board or Timeline beside it. */
+  asCalendar?: boolean
   /**
    * How the list is being looked at, all of it from the address.
    *
@@ -120,6 +123,7 @@ export function Tasks({
   revision,
   openId,
   eventId = null,
+  asCalendar = false,
   mode,
   group,
   sort,
@@ -400,7 +404,13 @@ export function Tasks({
   /* An event opened: its address, which the window over the calendar
      follows; closed, back to the calendar. */
   const openEvent = (id: string) => onNavigate({ tool: 'events', objectId: id })
-  const closeEvent = () => onNavigate({ tool: 'tasks', objectId: null, mode: 'calendar' })
+  const closeEvent = () => onNavigate({ tool: 'calendar', objectId: null })
+  /* The calendar is a tab of its own now: an old link to the tasks drawn
+     as one settles on it, with whatever it had open. */
+  // biome-ignore lint/correctness/useExhaustiveDependencies: when the address says so
+  useEffect(() => {
+    if (!asCalendar && mode === 'calendar') onNavigate({ tool: 'calendar' }, 'settle')
+  }, [asCalendar, mode])
   const [eventOpen, setEventOpen] = useState<EventInDetail | null>(null)
   // biome-ignore lint/correctness/useExhaustiveDependencies: the address says which; the row is read when it is known
   useEffect(() => {
@@ -587,7 +597,7 @@ export function Tasks({
           time a ring was pressed.
         */}
         <span className="mr-auto flex min-w-px items-center gap-3">
-          <PageTitle>{HEADS.tasks}</PageTitle>
+          <PageTitle>{asCalendar ? CALENDAR.calendar : HEADS.tasks}</PageTitle>
           {/*
             Making one, beside the name of the thing being made.
             
@@ -598,7 +608,17 @@ export function Tasks({
           */}
           {/* Not on a phone, where a task is made from the menu down the
               side and this bar holds the tabs and the view. */}
-          {canMake && wide && <NewButton label={MAKE.newTask} variant="round" what={taskWhat()} onMade={load} />}
+          {canMake && wide && (
+            <NewButton
+              label={MAKE.newTask}
+              variant="round"
+              /* On the Calendar, a task or an event. */
+              what={asCalendar ? { ...(taskWhat() as Extract<What, { kind: 'task' }>), orEvent: true, me: meId } : taskWhat()}
+              onMade={async () => {
+                await Promise.all([load(), asCalendar ? events.refresh() : Promise.resolve()])
+              }}
+            />
+          )}
         </span>
         {/*
           How this is drawn and how it is arranged, on the line with its
@@ -613,24 +633,23 @@ export function Tasks({
           Two drawings and no third: a board of members is a way of drawing
           the board, chosen in its View menu.
         */}
-        <Segments
-          items={[
-            { key: 'list', label: ACTS.list, icon: 'listView' as const, testId: 'view-list-mode' },
-            { key: 'board', label: W.board, icon: 'board' as const, testId: 'view-board' },
-            /* A third drawing, on a desk only. */
-            ...(wide ? [{ key: 'timeline', label: TIMELINE.timeline, icon: 'timeline' as const, testId: 'view-timeline' }] : []),
-            /* A fourth, at every width — a choice of place;
-               a phone draws it as a list by day. */
-            { key: 'calendar', label: CALENDAR.calendar, icon: 'calendar' as const, testId: 'view-calendar' },
-          ]}
-          value={view === 'list' ? 'list' : view === 'timeline' ? 'timeline' : view === 'calendar' ? 'calendar' : 'board'}
-          onPick={(k) => onNavigate({ mode: k })}
-          /* Four drawings beside the title, or three beside the tabs'
-             menu on a phone: narrower than 1280 the open one keeps its
-             word and the others their glyphs (`phone.md`,
-             `calendar.md`). */
-          glyphsWhenNarrow="xl"
-        />
+        {/* The drawings of the Tasks tab; the Calendar is a tab of its own. */}
+        {!asCalendar && (
+          <Segments
+            items={[
+              { key: 'list', label: ACTS.list, icon: 'listView' as const, testId: 'view-list-mode' },
+              { key: 'board', label: W.board, icon: 'board' as const, testId: 'view-board' },
+              /* A third drawing, on a desk only. */
+              ...(wide ? [{ key: 'timeline', label: TIMELINE.timeline, icon: 'timeline' as const, testId: 'view-timeline' }] : []),
+            ]}
+            value={view === 'list' ? 'list' : view === 'timeline' ? 'timeline' : 'board'}
+            onPick={(k) => onNavigate({ mode: k })}
+            /* Three drawings beside the title, or two beside the tabs' menu
+             on a phone: narrower than 1280 the open one keeps its word and
+             the others their glyphs (`phone.md`). */
+            glyphsWhenNarrow="xl"
+          />
+        )}
         {/* On the timeline too, with the answers that apply to its rows:
             whose, which labels, and an order inside a band. */}
         <View

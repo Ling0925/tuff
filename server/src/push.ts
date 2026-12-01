@@ -375,7 +375,7 @@ export async function about(d: Due, language?: Language): Promise<Told | null> {
       title: row.title,
       body: d.what ?? WHY[d.reason],
       reason: d.reason,
-      url: row.gone ? `/${row.ws}/${row.slug}/tasks?view=calendar` : `/${row.ws}/${row.slug}/events/${row.number}`,
+      url: row.gone ? `/${row.ws}/${row.slug}/calendar` : `/${row.ws}/${row.slug}/events/${row.number}`,
       tag: d.object_id,
     }
   }

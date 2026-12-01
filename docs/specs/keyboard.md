@@ -28,7 +28,7 @@ it, the way a hand would.
 
 ## The digits are two things, and they do not collide
 
-**1…6 open the tabs** while a project is on the screen, in the order the
+**1…7 open the tabs** while a project is on the screen, in the order the
 tabs are drawn: `1` Tasks, `2` Chat, `3` Files, `4` Announcements, `5`
 Activity, `6` Settings. Positions and not names — `2` is whatever is second
 in *this* project, so a project without a chat has no hole in its keyboard

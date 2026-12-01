@@ -201,7 +201,8 @@ test('a project has four tabs, work first', async ({ page }) => {
    * exactly what happened to the old version of this.
    */
   const order = await page.locator('[data-tool]').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.tool ?? ''))
-  expect(order).toEqual(['tasks', 'messages', 'files', 'posts', 'activity', 'settings'])
+  /* The Calendar second, wherever there are tasks. */
+  expect(order).toEqual(['tasks', 'calendar', 'messages', 'files', 'posts', 'activity', 'settings'])
 
   /*
    * And they answer the pointer the way the sidebar's rows do. They were
@@ -11603,7 +11604,8 @@ test('a room focuses its field, and Escape gives the digits back to the tabs', a
   await openProject(page, 'Website')
   await page.getByTestId('tool-tasks').click()
   await page.locator('main').click({ position: { x: 5, y: 5 } })
-  await page.keyboard.press('2')
+  /* Chat is third: Tasks, Calendar, Chat — `docs/specs/keyboard.md`. */
+  await page.keyboard.press('3')
   const field = page.locator('[data-message-field]')
   await expect(field).toBeFocused({ timeout: 15_000 })
   /* The digit that switched to the room was not typed into it. */

@@ -189,7 +189,9 @@ const listeners = new Set<() => void>()
  * the bare tab is the default, a task opened
  * into it takes the one last chosen.
  */
-const MODES = new Set(['list', 'board', 'calendar', 'timeline'])
+/* Not the calendar, a tab of its own since 1 December 2026: one kept from
+   before would open a task over a drawing the Tasks tab no longer has. */
+const MODES = new Set(['list', 'board', 'timeline'])
 const modeKey = (projectId: string) => `tasks-mode:${projectId}`
 type ProjectRoute = Extract<Route, { view: 'projects' }>
 function noteMode(r: Route): void {
@@ -518,10 +520,12 @@ export function format(r: Route): string {
        * whether or not it was chosen is one nobody can read, and one that
        * changes the day a default does.
        */
-      if (r.tool !== 'tasks') return path
+      /* The Calendar tab narrows by whose, which labels and which lists as
+         the tasks do — but it is a drawing of its own, so no `?view=`. */
+      if (r.tool !== 'tasks' && r.tool !== 'calendar') return path
       const q = new URLSearchParams()
       for (const [key, value, fallback] of [
-        ['view', r.mode, 'list'],
+        ['view', r.tool === 'calendar' ? undefined : r.mode, 'list'],
         ['group', r.group, 'list'],
         ['sort', r.sort, 'manual'],
         ['dir', r.dir, 'asc'],

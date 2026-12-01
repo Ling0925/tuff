@@ -134,14 +134,14 @@ test('the calendar opens whole on this month; a drag moves both dates in one req
   const s = await stage(page, Date.now())
   const { brief, loose, weekly } = s.tasks
 
-  /* Opened by the fourth segment, whole: the grid's height never changes once drawn. */
+  /* Opened by its tab, second after Tasks, whole: the grid's height never changes once drawn. */
   await page.goto(`/${s.ws}/${s.slug}/tasks`)
-  await expect(page.getByTestId('view-calendar')).toBeVisible()
+  await expect(page.getByTestId('tool-calendar')).toBeVisible()
   const heights = await drawnWhole(page, '[data-calendar-grid]', async () => {
-    await page.getByTestId('view-calendar').click()
+    await page.getByTestId('tool-calendar').click()
   })
   expect(heights.length, `drawn in pieces: ${heights.join(' → ')}`).toBe(1)
-  await expect(page).toHaveURL(/view=calendar/)
+  await expect(page).toHaveURL(new RegExp(`/${s.slug}/calendar$`))
 
   /* Six weeks, today among them with its dot; a span is a bar, a due date alone a diamond. */
   await expect.poll(() => weeksInView(page)).toBe(6)
@@ -207,11 +207,37 @@ test('the calendar opens whole on this month; a drag moves both dates in one req
   await expect(page.locator(`[data-cal-tray-task="${s.tasks.launch.id}"]`)).toBeVisible()
 })
 
+test('the Calendar is a tab, second after Tasks: its key is 2, and an old ?view=calendar settles on it', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await login(page)
+  const s = await stage(page, Date.now())
+  await page.goto(`/${s.ws}/${s.slug}/tasks`)
+  await expect(page.getByTestId('tool-calendar')).toBeVisible()
+  /* Its place: Tasks, Calendar, Chat, Files, Announcements, then Activity and Settings. */
+  const order = await page.locator('[data-tools-column] [data-tool]').evaluateAll((els) => els.map((e) => e.getAttribute('data-tool')))
+  expect(order.slice(0, 5)).toEqual(['tasks', 'calendar', 'messages', 'files', 'posts'])
+  /* The Tasks tab draws List, Board and Timeline, and no calendar. */
+  await expect(page.getByTestId('view-list-mode')).toBeVisible()
+  await expect(page.getByTestId('view-calendar')).toHaveCount(0)
+  /* 2 opens it, 1 goes back to Tasks. */
+  await page.locator('body').click({ position: { x: 5, y: 500 } })
+  await page.keyboard.press('2')
+  await expect(page).toHaveURL(new RegExp(`/${s.slug}/calendar$`))
+  await expect(page.locator('[data-calendar-grid]')).toBeVisible()
+  await page.keyboard.press('1')
+  await expect(page).toHaveURL(new RegExp(`/${s.slug}/tasks`))
+  /* A link from before settles on the tab, in place. */
+  await page.goto(`/${s.ws}/${s.slug}/tasks?view=calendar`)
+  await expect(page).toHaveURL(new RegExp(`/${s.slug}/calendar$`))
+  await expect(page.locator('[data-calendar-grid]')).toBeVisible()
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/calendar-tab.png` })
+})
+
 test('Month and Week; a crowded day says +N more and opens its list; the arrows walk the days and Enter opens a task', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await login(page)
   const s = await stage(page, Date.now())
-  await page.goto(`/${s.ws}/${s.slug}/tasks?view=calendar`)
+  await page.goto(`/${s.ws}/${s.slug}/calendar`)
   await expect.poll(() => weeksInView(page)).toBe(6)
   if (SHOTS) {
     await page.emulateMedia({ colorScheme: 'dark' })
@@ -301,7 +327,8 @@ test('Month and Week; a crowded day says +N more and opens its list; the arrows 
   await page.keyboard.press('ArrowRight')
   await expect(page.locator(`[data-cal-day="${plus(s.today, 11)}"][data-cursor]`)).toBeVisible()
   await page.keyboard.press('Enter')
-  await expect(page).toHaveURL(new RegExp(`/tasks/${s.tasks.solo.number}`))
+  /* Over the Calendar, at its number there: closed, the calendar again. */
+  await expect(page).toHaveURL(new RegExp(`/calendar/${s.tasks.solo.number}$`))
   await page.goBack()
   /* Back on the calendar, Enter on the crowded day opens its list, the arrows walk it, Enter opens one. */
   await expect(page.locator('[data-calendar-grid]')).toBeVisible()
@@ -313,14 +340,14 @@ test('Month and Week; a crowded day says +N more and opens its list; the arrows 
   await expect(page.locator(`[data-cal-day-list="${s.busy}"]`)).toBeVisible()
   await page.keyboard.press('ArrowDown')
   await page.keyboard.press('Enter')
-  await expect(page).toHaveURL(/\/tasks\/\d+/)
+  await expect(page).toHaveURL(/\/calendar\/\d+$/)
 })
 
 test('on a phone the calendar is a list by day, opened on today', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await login(page)
   const s = await stage(page, Date.now())
-  await page.goto(`/${s.ws}/${s.slug}/tasks?view=calendar`)
+  await page.goto(`/${s.ws}/${s.slug}/calendar`)
   await expect(page.locator('[data-cal-phone]')).toBeVisible()
   /* No grid and no tray: days, each with its tasks. */
   await expect(page.locator('[data-calendar-grid]')).toHaveCount(0)
@@ -339,7 +366,7 @@ test('on a phone the calendar is a list by day, opened on today', async ({ page 
   }
   /* A row opens its task. */
   await page.locator(`[data-cal-phone-task="${s.tasks.solo.id}"]`).click()
-  await expect(page).toHaveURL(new RegExp(`/tasks/${s.tasks.solo.number}`))
+  await expect(page).toHaveURL(new RegExp(`/calendar/${s.tasks.solo.number}$`))
 })
 
 test('My Tasks has the same calendar, across every project', async ({ page }) => {
@@ -398,7 +425,7 @@ test('a span’s end grip, carried back two days across the week, moves its due 
   await login(page)
   const s = await stage(page, Date.now())
   const { homepage } = s.tasks
-  await page.goto(`/${s.ws}/${s.slug}/tasks?view=calendar`)
+  await page.goto(`/${s.ws}/${s.slug}/calendar`)
   await expect(page.locator(`[data-cal-task="${homepage.id}"]`).first()).toBeVisible()
   const sent = patchesOf(page, homepage.id)
   /* Its last day is in the week after its first: the end is on that week's segment. */
@@ -428,7 +455,7 @@ test('a span’s start grip moves its start alone, never past its due date, wher
   await login(page)
   const s = await stage(page, Date.now())
   const { brief } = s.tasks
-  await page.goto(`/${s.ws}/${s.slug}/tasks?view=calendar`)
+  await page.goto(`/${s.ws}/${s.slug}/calendar`)
   await expect(page.locator(`[data-cal-task="${brief.id}"]`).first()).toBeVisible()
   const sent = patchesOf(page, brief.id)
   /* Back a day: the start alone. */
@@ -450,7 +477,7 @@ test('⌘Z takes back a resize with another request, and Escape lets go of one w
   await login(page)
   const s = await stage(page, Date.now())
   const { homepage } = s.tasks
-  await page.goto(`/${s.ws}/${s.slug}/tasks?view=calendar`)
+  await page.goto(`/${s.ws}/${s.slug}/calendar`)
   await expect(page.locator(`[data-cal-task="${homepage.id}"]`).first()).toBeVisible()
   const sent = patchesOf(page, homepage.id)
   await carry(page, await gripOf(page, homepage.id, 'end'), await cellAt(page, plus(s.today, 11)))
@@ -472,7 +499,7 @@ test('a deadline opens into its day’s bar the whole width of its item, and the
   await page.setViewportSize({ width: 1440, height: 900 })
   await login(page)
   const s = await stage(page, Date.now())
-  await page.goto(`/${s.ws}/${s.slug}/tasks?view=calendar`)
+  await page.goto(`/${s.ws}/${s.slug}/calendar`)
   /* A deadline in a month's cell, and in the week. */
   for (const scale of ['month', 'week'] as const) {
     if (scale === 'week') {
@@ -557,7 +584,7 @@ test('the month scrolls by whole weeks: the head names the month that fills the 
   await page.setViewportSize({ width: 1440, height: 900 })
   await login(page)
   const s = await stage(page, Date.now())
-  await page.goto(`/${s.ws}/${s.slug}/tasks?view=calendar`)
+  await page.goto(`/${s.ws}/${s.slug}/calendar`)
   await expect.poll(() => weeksInView(page)).toBe(6)
   const title = page.locator('[data-cal-title]')
   const december = (await title.textContent())!
@@ -621,7 +648,7 @@ test('Agenda lists the days with something on them from today, a span once with 
   await page.setViewportSize({ width: 1440, height: 900 })
   await login(page)
   const s = await stage(page, Date.now())
-  await page.goto(`/${s.ws}/${s.slug}/tasks?view=calendar`)
+  await page.goto(`/${s.ws}/${s.slug}/calendar`)
   await expect.poll(() => weeksInView(page)).toBe(6)
   const asked: string[] = []
   page.on('request', (r) => {
@@ -715,7 +742,7 @@ test('the rows tile the grid to its foot after Agenda, in Month and Week, and al
   await page.setViewportSize({ width: 1440, height: 900 })
   await login(page)
   const s = await stage(page, Date.now())
-  await page.goto(`/${s.ws}/${s.slug}/tasks?view=calendar`)
+  await page.goto(`/${s.ws}/${s.slug}/calendar`)
   await expect.poll(() => weeksInView(page)).toBe(6)
   expect(await untiled(page)).toBe('')
   const scaleTo = async (scale: 'month' | 'week' | 'agenda') => {
@@ -743,7 +770,7 @@ test('days drawn on empty ground open the new-task window with them set, and sav
   await page.setViewportSize({ width: 1440, height: 900 })
   await login(page)
   const s = await stage(page, Date.now())
-  await page.goto(`/${s.ws}/${s.slug}/tasks?view=calendar`)
+  await page.goto(`/${s.ws}/${s.slug}/calendar`)
   await expect.poll(() => weeksInView(page)).toBe(6)
   /* Three days with nothing on them, pressed low in their cells. */
   const from = plus(s.today, 26)
@@ -786,7 +813,7 @@ test('days drawn on empty ground open the new-task window with them set, and sav
     .toEqual({ starts_on: from, due_on: to })
 
   /* Escape lets go of a drawing: no window. */
-  await page.goto(`/${s.ws}/${s.slug}/tasks?view=calendar`)
+  await page.goto(`/${s.ws}/${s.slug}/calendar`)
   await expect.poll(() => weeksInView(page)).toBe(6)
   await carry(page, await cellAt(page, from), await cellAt(page, to), async () => {
     await page.keyboard.press('Escape')

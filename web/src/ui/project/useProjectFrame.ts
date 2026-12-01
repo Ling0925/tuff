@@ -85,17 +85,18 @@ export function useProjectFrame({
      rather than loosening the type, because the question here is "is this
      one of them" and the answer for anything else is no. */
   const has = (t: string) => (project.tools as readonly string[]).includes(t)
-  /* An event's address opens the Tasks tab's calendar under its window:
-     `events` is a word in the address, not a tab. */
+  /* The Calendar is a tab of a project with tasks — the work seen by date,
+     its events among it — and an event's address opens it with the event's
+     window over it: `events` is a word in the address, not a tab. */
   const shown =
-    tool === 'events' && has('tasks')
-      ? 'tasks'
+    (tool === 'events' || tool === 'calendar') && has('tasks')
+      ? 'calendar'
       : tool && ((tool === 'settings' && canSettings) || tool === 'activity' || has(tool))
         ? tool
         : firstTool(project.tools)
 
   /*
-   * 1…6 open the tabs, in the order they are drawn.
+   * 1…7 open the tabs, in the order they are drawn.
    *
    * The numbers are positions and not names: `2` is whatever is second in
    * this project, which for a project with every tool is Chat and for one
@@ -167,9 +168,10 @@ export function useProjectFrame({
   /* A task or a document open: its head runs the width, padded the same
      on every side, with a line under it — one head for the two things a
      project opens. `docs/specs/docs.md`. */
-  const objectHead = (shown === 'tasks' || shown === 'files' || shown === 'posts') && Boolean(objectId)
+  const objectHead =
+    (shown === 'tasks' || shown === 'calendar' || shown === 'files' || shown === 'posts') && Boolean(objectId) && tool !== 'events'
   const barHeld =
-    shown === 'tasks' || objectHead
+    shown === 'tasks' || shown === 'calendar' || objectHead
       ? ''
       : shown === 'messages'
         ? `thread-ease ${threadWide ? 'max-w-[calc(824px+var(--thread-w,360px)+2*var(--gutter))]' : measure}`
@@ -213,7 +215,14 @@ export function useProjectFrame({
   const available = [...project.tools].sort().join(',')
   // biome-ignore lint/correctness/useExhaustiveDependencies: a project opened without a tab, or on one it no longer has, goes to its first: asked when the project, its tools or the tab change
   useEffect(() => {
-    if (tool && ((tool === 'settings' && canSettings) || tool === 'activity' || has(tool) || (tool === 'events' && has('tasks')))) return
+    if (
+      tool &&
+      ((tool === 'settings' && canSettings) ||
+        tool === 'activity' ||
+        has(tool) ||
+        ((tool === 'events' || tool === 'calendar') && has('tasks')))
+    )
+      return
     onNavigate({ tool: firstTool(project.tools) })
   }, [project.id, available, tool])
 

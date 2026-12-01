@@ -42,7 +42,15 @@ const all = (): Record<string, Look> => {
 }
 
 export function lastLook(projectId: string): Look | null {
-  return all()[projectId] ?? null
+  const look = all()[projectId]
+  if (!look) return null
+  /* The calendar is a tab of its own now — and a
+     look kept from before it was one would send the Tasks tab there. */
+  if (look.mode === 'calendar') {
+    const { mode: _calendar, ...rest } = look
+    return Object.keys(rest).length ? rest : null
+  }
+  return look
 }
 
 /**
