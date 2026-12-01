@@ -805,6 +805,8 @@ export const TaskInProject = z.object({
   /** The first of them, for a client that draws one face. */
   assignee_id: Uuid.nullable().optional(),
   due_on: z.string().nullable().optional(),
+  /** The day it starts. */
+  starts_on: z.string().nullable().optional(),
   priority: z.string().nullable().optional(),
   sort_key: z.string().nullable().optional(),
   parent_id: Uuid.nullable().optional(),
@@ -835,6 +837,18 @@ export const TaskInProject = z.object({
   /** How it repeats, or null. */
   repeat: Repeat.nullable().optional(),
 })
+/** One *blocked by* between two tasks of a project: `task_id` waits on
+ *  `blocked_by`. */
+export const BlockPair = z.object({
+  task_id: Uuid,
+  blocked_by: Uuid,
+})
+/** `GET /api/projects/:id/blocks` — the project's pairs, for the
+ *  timeline's arrows, both tasks the project's and readable. */
+export const BlockPairs = z.object({
+  pairs: z.array(BlockPair),
+  next_cursor: z.string().nullable(),
+})
 /** Where one list stands in a read by list — `?by=list`,
  *  */
 export const ListPage = z.object({
@@ -851,6 +865,9 @@ export const TaskPage = z.object({
   total: z.number().int().optional(),
   /** With `?by=list`: every list, in order, and where each stopped. */
   lists: z.array(ListPage).optional(),
+  /** With `?dated=1`, on the first page: how many of the project's tasks
+   *  have neither a start nor a due date, parts left out. */
+  undated: z.number().int().optional(),
 })
 
 /** A row of My tasks — `GET /api/my/tasks?tab=`. */

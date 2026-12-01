@@ -1344,6 +1344,7 @@ takes them.
 | --- | --- | --- |
 | POST | `/api/tasks/:id/blocked-by` | edit `:id`; `{ task_id }` — `:id` now waits on `task_id` |
 | DELETE | `/api/tasks/:id/blocked-by/:blockerId` | edit `:id`; it no longer waits on it |
+| GET | `/api/projects/:id/blocks` | read the project; `?limit=` (500, at most 1000), `?cursor=` → `BlockPairs` — `{ pairs: [{ task_id, blocked_by }], next_cursor }`, every pair whose two tasks are both this project's and not deleted, by `task_id` then `blocked_by`; `404` for a project the reader cannot see, `400` for a cursor it did not give |
 
 A task can wait on another; the other **blocks** it. A field on Task kept in
 `task_block` (migration 224): workspace, `task_id` (the one that waits),
@@ -1370,7 +1371,10 @@ no such row. `403` for both when the caller may not edit `:id`.
 project_slug, completed_at, list_icon, list_color }` — readable ones only,
 oldest relation first. `GET /api/projects/:id/tasks` answers `waiting_on` on
 each row: the handles (`RED-12`) of its blockers that are open, not deleted
-and readable. A deleted task keeps its rows, holds nothing up while deleted,
+and readable. `GET /api/projects/:id/blocks` answers the project's pairs
+for the timeline's arrows, each row under the
+same policy, so a pair with a task the reader cannot see is not in it.
+A deleted task keeps its rows, holds nothing up while deleted,
 and has them back on restore; the clear-out removes them with it. Copying
 and duplicating carry none.
 
@@ -1555,7 +1559,7 @@ oldest first, the same bounds; `400 invalid` for a cursor that is not one,
 | POST | `/api/posts/:id/restore` | → `{ ok }`; puts a deleted announcement back with its replies — the toast's **Undo**. Whoever deleted it (`post.deleted_by`, migration 263) or whoever holds `content.edit.said` — not its author as such (`403` otherwise, and through a token); `404` when it is not deleted, already cleared out, its project deleted, or not the asker's to see. Logs `post.restore` with `meta.title`. DELETE records `deleted_by`. The undo spec |
 | POST | `/api/posts/:id/comments` | `content.create`; on a draft `409 not_published`, and the row's policy refuses it (`cmt_write`, migration 320) |
 | GET | `/api/{tasks,posts,files}/:id/comments?before=` | the comments a read did not carry, before `comments_earlier`; `CommentsPage` |
-| GET POST | `/api/projects/:id/tasks` | open tasks first, then finished ones (`completed_at`), each in `sort_key` order; cursor paged by `o:` or `d:` and `sort_key|id` (a cursor with neither is read as among the open — older clients); a first page of up to 500 (`?limit=`); `?order=created` is newest first (`&dir=asc` oldest first), paged by `created_at|id`; `?pictures=1` adds `picture` — `{ file_id, thumb_url, width, height }`, the first picture in the description or else in its comments that the reader may open, the copy for showing signed for them, its size or nulls — to a task that has one; every task carries `excerpt`, the start of its description as plain words — its text, `@Name` for a person named, a chip's handle and title, spaces folded, at most 160 characters with `…` when cut, null when it says nothing — kept by the database beside the body (`task.excerpt`, migration 332); `?by=list` reads by list instead: every list's first `?limit=` (50, at most 200) tasks that are not parts, each list in `sort_key|id` order, then the parts of those tasks, answered as `{ tasks, lists: [{ id, total, next_cursor }] }` — `total` how many tasks the list holds, parts left out; `?list=<id>&cursor=<sort_key|id>` reads the next page of one list the same way, `{ tasks, next_cursor, total }`, `404` for a list that is not this project's or not in sight; neither takes `order=created` (`400`); index `task_top_by_list`, migration 260; POST needs `task.create` and answers `{ id, number }` |
+| GET POST | `/api/projects/:id/tasks` | open tasks first, then finished ones (`completed_at`), each in `sort_key` order; cursor paged by `o:` or `d:` and `sort_key|id` (a cursor with neither is read as among the open — older clients); a first page of up to 500 (`?limit=`); `?order=created` is newest first (`&dir=asc` oldest first), paged by `created_at|id`; `?pictures=1` adds `picture` — `{ file_id, thumb_url, width, height }`, the first picture in the description or else in its comments that the reader may open, the copy for showing signed for them, its size or nulls — to a task that has one; every task carries `excerpt`, the start of its description as plain words — its text, `@Name` for a person named, a chip's handle and title, spaces folded, at most 160 characters with `…` when cut, null when it says nothing — kept by the database beside the body (`task.excerpt`, migration 332); `?by=list` reads by list instead: every list's first `?limit=` (50, at most 200) tasks that are not parts, each list in `sort_key|id` order, then the parts of those tasks, answered as `{ tasks, lists: [{ id, total, next_cursor }] }` — `total` how many tasks the list holds, parts left out; `?list=<id>&cursor=<sort_key|id>` reads the next page of one list the same way, `{ tasks, next_cursor, total }`, `404` for a list that is not this project's or not in sight; neither takes `order=created` (`400`); index `task_top_by_list`, migration 260; `?dated=1` reads only the tasks that are not parts and have a `starts_on` or a `due_on`, `?dated=0` only those that are not parts and have neither, in the same order and paging, and the first page of `?dated=1` also answers `undated`, how many have neither — the timeline's reads, not with `order=created` (`400`); POST needs `task.create` and answers `{ id, number }` |
 | GET PATCH DELETE | `/api/tasks/:id` | DELETE: your own, or `task.delete`; answers `TaskDeleted` — `{ ok, next?, next_parts? }`, the next one of a series it skipped and its parts as rows of the project's list. PATCH takes `repeat` and answers `TaskChanged` — `{ ok, sort_key, next, next_parts, withdrawn, repeat, rewaits, task, parts? }`: `task` is the task after the change as a row of `GET /projects/:id/tasks?pictures=1` (`TaskInProject`), and `parts` its parts likewise when it moved to another list and took them along, so the screen that edited it puts the rows in place rather than reading the project again; see "Recurring tasks" below. PATCH with `edits` — up to 50 `{ old, new, all? }`, never with `body` (`400 invalid`) — changes some words of its description in place, on the body as it is under the row's lock, after the right is asked: a refused edit is `400 not_edited` with the reason — a description past 1 MB once edited among them, unless it got no larger — and `TaskChanged` adds `replaced`. `edit_id` names the edits as on a document's: the same one and the same edits again within ten minutes answer `{ ok, again: true, replaced }` and do nothing, with other edits `409 edit_id_used`; remembered by the `task.update` line's `meta.edit_id`, `meta.edit_hash` and `meta.replaced` |
 | GET | `/api/task-handles?project=&handles=` or `?conversation=&handles=` | exactly one of a project id or a conversation id (`400 invalid` for both or neither), and 1–50 handles like `ACM-41`, comma-separated; answers `{ tasks: [{ handle, id, project_id, number, key, title }] }` for the tasks among them the reader can see that every reader of the destination may read too: with `project`, the tasks of that project; with `conversation`, the tasks of its project for a project's room, and for a room outside every project the tasks every joined person in it may read (`task_visible_to_all`, migration 272). A conversation the reader cannot see is `404 not_found`. A handle of no task, or of one out of sight, is left out. What a body written as Markdown through MCP makes its chips from |
 | POST | `/api/tasks/:id/comments` | |
@@ -1767,6 +1771,18 @@ patch, the same as the assignee.
 again: absent leaves it, `null` clears it. It was the one nullable field
 still written with `coalesce`, and a date cleared on any client came back
 on the next read.
+
+**`task.starts_on`**, the day it starts, a date or `null` (migration 357),
+set and cleared as `due_on` is, on create and on the patch, and carried by
+`GET /api/projects/:id/tasks`, `GET /api/tasks/:id`, a copy, a duplicate and
+the next of a series (moved by the same number of days as the due date).
+**The start is never after the due date**: a change that would leave it after
+moves the other one to the same day — a due date set earlier than the start
+takes the start with it, a start set later than the due date takes the due
+date — and the answer's `task` carries both. Both sent and out of order, the
+due date holds. A trigger keeps the same rule for anything that writes a task
+another way. A start with no due date is allowed. It is not `starts_at`, a
+time with a zone for a calendar.
 
 **`task.labels`**, the words on it. A label belongs to a **project** —
 `GET /api/projects/:id/labels` lists the project's, each with `used` (how
@@ -3650,7 +3666,8 @@ name, member_ids? }` — `POST /api/projects/:id/conversations` or `POST
 row in Docs with a `url`; `pin_doc` — a document, upload, link or folder (a folder's colour is the web's and the apps' alone: no tool sets a mark); `log_time { task? | project_id,
 minutes, spent_on, note? }` — `POST /api/time`, never with `actor_id`; and
 `read_time { project_id? }`. `create_task` and `update_task` take
-`starts_at` and `ends_at`, and `update_task` takes `after`. Who is on a
+`starts_on` (the day it starts, `null` on `update_task` to take it off
+), `starts_at` and `ends_at`, and `update_task` takes `after`. Who is on a
 project and what they may do there, a list's agent and whether it finishes
 work, taking anybody out of a channel, and every deletion stay out; the
 spec says why for each. `update_project` answers its `name` only when the

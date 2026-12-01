@@ -256,6 +256,8 @@ export function useBoardMoves({
      the drop sent. */
   type Step =
     | { kind: 'move'; back: Back[] }
+    /* A bar moved on the timeline: the two dates it had. */
+    | { kind: 'dates'; id: string; starts_on: string | null; due_on: string | null; then?: () => void }
     | { kind: 'delete'; ids: string[] }
     | {
         kind: 'assign'
@@ -416,6 +418,13 @@ export function useBoardMoves({
     if (step.kind === 'delete') {
       setUndo((u) => (u && u.ids.join() === step.ids.join() ? null : u))
       void Promise.all(step.ids.map(back)).then(() => load())
+      return true
+    }
+    /* Another `PATCH` putting both dates back, as a move is put back by
+       another move. */
+    if (step.kind === 'dates') {
+      const was = { starts_on: step.starts_on, due_on: step.due_on }
+      void patch(step.id, was, was).then((ok) => ok && step.then?.())
       return true
     }
     if (step.kind === 'assign') {

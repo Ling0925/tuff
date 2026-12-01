@@ -1,6 +1,9 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { ACTS, HEADS, MAKE } from '../data/words.js'
 import { TASKS as W } from '../words/tasks.js'
+import { TIMELINE } from '../words/timeline.js'
+import { TimelineView } from './tasks/timelineView.jsx'
+import { useTimeline } from './tasks/timelineBar.jsx'
 import { NewButton } from './New.jsx'
 import { PageTitle, Segments, Toolbar } from './kit.jsx'
 import { TaskDetail } from './TaskDetail.jsx'
@@ -70,17 +73,20 @@ export type TasksProps = {
   labels?: string
   /** Which one list is on the screen, or null for all of them. */
   list: string | null
-  onNavigate: (to: {
-    tool?: string | undefined
-    objectId?: string | null | undefined
-    mode?: string | undefined
-    group?: string | undefined
-    sort?: string | undefined
-    dir?: string | undefined
-    who?: string | undefined
-    labels?: string | undefined
-    list?: string | null | undefined
-  }) => void
+  onNavigate: (
+    to: {
+      tool?: string | undefined
+      objectId?: string | null | undefined
+      mode?: string | undefined
+      group?: string | undefined
+      sort?: string | undefined
+      dir?: string | undefined
+      who?: string | undefined
+      labels?: string | undefined
+      list?: string | null | undefined
+    },
+    how?: 'settle',
+  ) => void
   /** Whose work "mine" means. */
   meId: string
 }
@@ -143,6 +149,8 @@ export function Tasks({
     write,
     lay,
     takeOff,
+    undated,
+    setUndated,
   } = useTaskData({
     projectId,
     revision,
@@ -313,6 +321,16 @@ export function Tasks({
   /* The board card's handlers, drawing each card for the column it is in,
      with its status where the board draws the face. */
   const columnCard = (t: Task, col: string) => (view === 'labels' ? card(t, col, undefined, col) : card(t, col, col))
+  /* The timeline's scale, its panel and the way back to today, shared by
+     its bar and its drawing. */
+  const timeline = useTimeline(projectId)
+  /* Narrower than a desk the timeline is not offered, and a link to it
+     opens the list in its place, the address put right without a step
+     back through it. */
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only when the address or the width says so
+  useEffect(() => {
+    if (mode === 'timeline' && !wide && !open) onNavigate({ mode: 'list' }, 'settle')
+  }, [mode, wide, open])
   /* A list dropped on the tasks, waiting to be asked about. */
   const [dropped, setDropped] = useState<Dropped | null>(null)
   const listDrop = useListDrop(canMake, setDropped)
@@ -445,27 +463,31 @@ export function Tasks({
           items={[
             { key: 'list', label: ACTS.list, icon: 'list' as const, testId: 'view-list-mode' },
             { key: 'board', label: W.board, icon: 'board' as const, testId: 'view-board' },
+            /* A third drawing, on a desk only. */
+            ...(wide ? [{ key: 'timeline', label: TIMELINE.timeline, icon: 'timeline' as const, testId: 'view-timeline' }] : []),
           ]}
-          value={view === 'list' ? 'list' : 'board'}
+          value={view === 'list' ? 'list' : view === 'timeline' ? 'timeline' : 'board'}
           onPick={(k) => onNavigate({ mode: k })}
         />
-        <View
-          on={view}
-          {...(wide ? { open: panel, onOpen: setPanel } : {})}
-          group={group}
-          sort={sort}
-          dir={dir}
-          who={who}
-          labels={labels}
-          people={people}
-          meId={meId}
-          allLabels={allLabels}
-          lists={lists}
-          list={list}
-          shows={shows}
-          onShows={setShows}
-          onPick={onNavigate}
-        />
+        {view !== 'timeline' && (
+          <View
+            on={view}
+            {...(wide ? { open: panel, onOpen: setPanel } : {})}
+            group={group}
+            sort={sort}
+            dir={dir}
+            who={who}
+            labels={labels}
+            people={people}
+            meId={meId}
+            allLabels={allLabels}
+            lists={lists}
+            list={list}
+            shows={shows}
+            onShows={setShows}
+            onPick={onNavigate}
+          />
+        )}
       </Toolbar>
 
       {/*
@@ -586,6 +608,27 @@ export function Tasks({
           fns: peopleFns,
           moves: peopleMoves,
         })}
+
+        {view === 'timeline' && (
+          <TimelineView
+            projectId={projectId}
+            projectKey={projectKey}
+            canWrite={canWrite}
+            revision={revision}
+            timeline={timeline}
+            tasks={tasks}
+            setTasks={setTasks}
+            lists={lists}
+            people={people}
+            isShut={isShut}
+            narrow={narrow}
+            patch={patch}
+            undone={undone}
+            setOpen={setOpen}
+            undated={undated}
+            setUndated={setUndated}
+          />
+        )}
 
         {boardView({
           canMake,

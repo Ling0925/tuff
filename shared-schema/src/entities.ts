@@ -183,6 +183,14 @@ export const Task = z.object({
   assignee_id: Uuid.nullable(),
   due_on: DateOnly.nullable(),
   /**
+   * The day it starts, or nothing. Never after
+   * `due_on`: a change that would leave it after moves the other to the
+   * same day. A day, not a time, as `due_on` is. Optional as well as
+   * nullable, so the apps' generated decoders read answers from before it
+   * existed.
+   */
+  starts_on: DateOnly.nullable().optional(),
+  /**
    * How urgent it is, or nothing.
    *
    * A word rather than a number, because three clients read this field and

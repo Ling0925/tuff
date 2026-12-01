@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { BODY_MOST, RichBody } from './body.js'
 import { applyEdits, EDITS_MOST, EditRefused, WORDS_MOST } from '../mcp/edits.js'
 import { doneBefore, EditIdReused, editHash } from '../editIds.js'
-import { ListColor, ListIcon, Priority, Repeat } from '@tracker/shared-schema'
+import { ListColor, ListIcon, Priority, Repeat, datesInOrder } from '@tracker/shared-schema'
 import { v7 as uuidv7 } from 'uuid'
 import { generateKeyBetween, generateNKeysBetween } from 'fractional-indexing'
 import { withActor, type Tx } from '../db.js'
@@ -179,6 +179,9 @@ const Body = z.object({
   assignee_ids: z.array(z.uuid()).max(10).nullish(),
   assignee_id: z.uuid().nullish(),
   due_on: z.iso.date().nullish(),
+  /* The day it starts, never after the day it is due: the other one moves
+     to meet it. */
+  starts_on: z.iso.date().nullish(),
   /* A word, not a number. */
   priority: Priority.nullish(),
   /*
@@ -229,7 +232,7 @@ type Said = { fileId?: unknown; pixelWidth?: unknown; pixelHeight?: unknown }
  * draws it without reading the project again. One set of columns for both.
  */
 const listColumns = (tx: Tx) => tx`
-      t.id, t.number, t.title, t.list_id, t.assignee_ids, t.assignee_id, t.due_on,
+      t.id, t.number, t.title, t.list_id, t.assignee_ids, t.assignee_id, t.due_on, t.starts_on,
              t.priority, t.starts_at, t.ends_at, t.sort_key, t.cycle_id,
              t.completed_at, t.decided_at, t.author_id, t.parent_id, t.updated_at,
              t.created_at, t.repeat,
@@ -479,6 +482,18 @@ tasks.get('/projects/:projectId/tasks', async (c) => {
      does not pay for finding it. */
   const pictures = c.req.query('pictures') === '1'
   /*
+   * Only the tasks with a date, or only those without — the timeline's two
+   * reads. It draws the tasks with a start or a
+   * due date and keeps the rest behind *No dates*, so a project of ten
+   * thousand, most of them undated, is not read whole to draw a thousand
+   * bars. Parts are left out of both: the timeline draws tasks, as the
+   * board draws cards. With `dated=1`, the first page also says how many
+   * have no date.
+   */
+  const datedAsked = c.req.query('dated')
+  const dated = datedAsked === '1' ? true : datedAsked === '0' ? false : null
+  if (dated !== null && c.req.query('order') === 'created') return c.json({ error: { code: 'invalid' } }, 400)
+  /*
    * `key|id`, and a bare key from an older client still works.
    *
    * A cursor written before this change carries only the key. Paired with
@@ -521,7 +536,7 @@ tasks.get('/projects/:projectId/tasks', async (c) => {
     return c.json({ error: { code: 'invalid' } }, 400)
   }
   type Row = { id: string; sort_key: string; created_mark?: string } & Pictured & Record<string, unknown>
-  const [rows, readable] = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
+  const [rows, readable, undated] = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
     const order = () =>
       !created
         ? tx`order by (t.completed_at is not null), t.sort_key, t.id`
@@ -544,6 +559,13 @@ tasks.get('/projects/:projectId/tasks', async (c) => {
         select t.* from task t
         where t.project_id = ${c.req.param('projectId')} and t.deleted_at is null
           ${
+            dated === null
+              ? tx``
+              : dated
+                ? tx`and t.parent_id is null and (t.starts_on is not null or t.due_on is not null)`
+                : tx`and t.parent_id is null and t.starts_on is null and t.due_on is null`
+          }
+          ${
             !at
               ? tx``
               : !created
@@ -556,12 +578,20 @@ tasks.get('/projects/:projectId/tasks', async (c) => {
         limit ${limit}
       ) t
       ${order()}`
-    if (!pictures) return [page, new Map<string, Readable>()] as const
-    return [page, await readableFiles(tx, page)] as const
+    const [none] =
+      dated === true && !at
+        ? await tx<{ n: number }[]>`
+            select count(*)::int as n from task t
+            where t.project_id = ${c.req.param('projectId')} and t.deleted_at is null and t.parent_id is null
+              and t.starts_on is null and t.due_on is null`
+        : []
+    if (!pictures) return [page, new Map<string, Readable>(), none?.n] as const
+    return [page, await readableFiles(tx, page), none?.n] as const
   })
   const last = rows[rows.length - 1]
   return c.json({
     tasks: rows.map(({ created_mark: _mark, ...t }) => (pictures ? withPicture(t, readable, ctx.actorId) : t)),
+    ...(undated !== undefined ? { undated } : {}),
     /*
      * The key and the id, because the key alone is no longer unique here.
      *
@@ -714,17 +744,22 @@ tasks.post('/projects/:projectId/tasks', async (c) => {
       // the table.
       const sortKey = parent ? generateKeyBetween(edge?.sort_key ?? null, null) : generateKeyBetween(null, edge?.sort_key ?? null)
 
-      const rule = await ruleToStore(tx, ctx, body.data.repeat ?? null, body.data.due_on ?? null)
+      /* The start never after the due date. */
+      const dates = datesInOrder(
+        { starts_on: null, due_on: null },
+        { starts_on: body.data.starts_on ?? null, due_on: body.data.due_on ?? null },
+      )
+      const rule = await ruleToStore(tx, ctx, body.data.repeat ?? null, dates.due_on)
       /* A draft it names is named without its title. */
       if (body.data.body) body.data.body = await veilDocrefs(tx, body.data.body)
       await tx`
       insert into task (id, workspace_id, project_id, author_id, parent_id, list_id,
-                        title, body, assignee_ids, due_on, priority, starts_at, ends_at,
+                        title, body, assignee_ids, due_on, starts_on, priority, starts_at, ends_at,
                         cycle_id, sort_key, repeat)
       values (${id}, ${ctx.workspaceId}, ${projectId}, ${ctx.actorId}, ${parent},
               ${into_list},
               ${body.data.title}, ${body.data.body ? tx.json(body.data.body as never) : null},
-              ${assignees}::uuid[], ${body.data.due_on ?? null},
+              ${assignees}::uuid[], ${dates.due_on}, ${dates.starts_on},
               ${body.data.priority ?? null}::task_priority,
               ${body.data.starts_at ?? null}, ${body.data.ends_at ?? null},
               /* Validated and then dropped, as the labels once were: the
@@ -1150,6 +1185,7 @@ tasks.get('/tasks/:id/prompt', async (c) => {
         title: string
         body: unknown
         due_on: string | null
+        starts_on: string | null
         priority: string | null
         completed_at: string | null
         list: string | null
@@ -1161,7 +1197,7 @@ tasks.get('/tasks/:id/prompt', async (c) => {
         labels: string[]
       }[]
     >`
-      select t.number, t.title, t.body, t.due_on, t.priority, t.completed_at,
+      select t.number, t.title, t.body, t.due_on, t.starts_on, t.priority, t.completed_at,
              l.name as list, y.name as cycle,
              coalesce((select array_agg(pa.name order by x.at)
                        from unnest(t.assignee_ids) with ordinality as x(id, at)
@@ -1215,6 +1251,7 @@ tasks.get('/tasks/:id/prompt', async (c) => {
   const facts = [
     `Status: ${t.list ?? (t.completed_at ? 'Done' : 'Open')}`,
     t.priority ? `Priority: ${t.priority}` : null,
+    t.starts_on ? `Start: ${t.starts_on}` : null,
     t.due_on ? `Due: ${t.due_on}` : null,
     t.assignees.length ? `${t.assignees.length > 1 ? 'Assignees' : 'Assignee'}: ${t.assignees.join(', ')}` : null,
     t.labels.length ? `Labels: ${t.labels.join(', ')}` : null,
@@ -1324,6 +1361,7 @@ tasks.patch('/tasks/:id', async (c) => {
           list_id: string | null
           assignee_ids: string[]
           due_on: string | null
+          starts_on: string | null
           priority: string | null
           title: string
           body: unknown
@@ -1336,7 +1374,8 @@ tasks.patch('/tasks/:id', async (c) => {
           repeat_next_id: string | null
         }[]
       >`
-      select author_id, project_id, list_id, assignee_ids, due_on, priority, title, body,
+      select author_id, project_id, list_id, assignee_ids, due_on::text as due_on, starts_on::text as starts_on,
+             priority, title, body,
              completed_at, starts_at, ends_at, sort_key, parent_id, repeat, repeat_next_id
       from task where id = ${id} and deleted_at is null
       /* Held until this is written: two presses of done at once make one
@@ -1485,6 +1524,24 @@ tasks.patch('/tasks/:id', async (c) => {
             : (lists.find((l) => !l.finishes && !l.intake && l.icon === 'open') ?? lists.find((l) => !l.finishes && !l.intake))
         if (to) d.list_id = to.id
       }
+      /*
+       * The start never after the due date: the one not changed moves to
+       * the one that was, and both are written.
+       * Worked out here rather than left to the trigger, so the line in the
+       * feed says what the row now holds.
+       */
+      const datesSent = d.due_on !== undefined || d.starts_on !== undefined
+      if (datesSent) {
+        const dates = datesInOrder(
+          { starts_on: row.starts_on, due_on: row.due_on },
+          {
+            ...(d.starts_on !== undefined ? { starts_on: d.starts_on } : {}),
+            ...(d.due_on !== undefined ? { due_on: d.due_on } : {}),
+          },
+        )
+        d.starts_on = dates.starts_on
+        d.due_on = dates.due_on
+      }
       /* Whole, read off the date it is saved beside. */
       const rule =
         d.repeat !== undefined ? await ruleToStore(tx, ctx, d.repeat, (d.due_on !== undefined ? d.due_on : row.due_on) ?? null) : undefined
@@ -1575,6 +1632,8 @@ tasks.patch('/tasks/:id', async (c) => {
         -- read, on the web and on the phone alike.
         due_on = case when ${d.due_on !== undefined} then ${d.due_on ?? null}::date
                       else due_on end,
+        starts_on = case when ${d.starts_on !== undefined} then ${d.starts_on ?? null}::date
+                         else starts_on end,
         -- Nullable and optional again: absent leaves the cycle alone, null
         -- takes the task out of it.
         cycle_id = case when ${d.cycle_id !== undefined} then ${d.cycle_id ?? null}
@@ -1648,6 +1707,7 @@ tasks.patch('/tasks/:id', async (c) => {
         meta.given_ids = added
       } else if (removed.length) meta.taken_off = (await names(removed)) || null
       if (d.due_on !== undefined && d.due_on !== row.due_on) meta.due = d.due_on ?? null
+      if (d.starts_on !== undefined && d.starts_on !== row.starts_on) meta.start = d.starts_on ?? null
       if (d.priority !== undefined && d.priority !== row.priority) meta.priority = d.priority ?? null
       if (d.title !== undefined && d.title !== row.title) {
         meta.renamed = d.title
@@ -1699,11 +1759,12 @@ tasks.patch('/tasks/:id', async (c) => {
           assignee_ids: string[]
           priority: string | null
           due_on: string | null
+          starts_on: string | null
           starts_at: string | null
           ends_at: string | null
         }[]
-      >`select completed_at, list_id, repeat, number, title, body, assignee_ids, priority, due_on,
-             starts_at, ends_at
+      >`select completed_at, list_id, repeat, number, title, body, assignee_ids, priority, due_on::text as due_on,
+             starts_on::text as starts_on, starts_at, ends_at
       from task where id = ${id}`
       let nextId: string | null = null
       let withdrawn: string | null = null
@@ -1718,6 +1779,7 @@ tasks.patch('/tasks/:id', async (c) => {
           assignee_ids: now.assignee_ids,
           priority: now.priority,
           due_on: now.due_on,
+          starts_on: now.starts_on,
           starts_at: now.starts_at,
           ends_at: now.ends_at,
           repeat: now.repeat,
@@ -2119,6 +2181,7 @@ async function copyTask(
     number: number
     assignee_ids: string[]
     due_on: string | null
+    starts_on: string | null
     priority: string | null
     cycle_id: string | null
     completed_at: string | null
@@ -2126,7 +2189,7 @@ async function copyTask(
     ends_at: string | null
     sort_key: string
   }
-  const columns = tx`id, project_id, parent_id, list_id, title, body, number, assignee_ids, due_on, priority,
+  const columns = tx`id, project_id, parent_id, list_id, title, body, number, assignee_ids, due_on, starts_on, priority,
                      cycle_id, completed_at, starts_at, ends_at, sort_key`
   /* Read as the person, so what they cannot see is not there. */
   const [from] = await tx<Row[]>`select ${columns} from task where id = ${id} and deleted_at is null`
@@ -2295,10 +2358,10 @@ async function copyTask(
     const sprint = o.duplicate ? t.cycle_id : null
     await tx`
       insert into task (id, workspace_id, project_id, author_id, parent_id, list_id, cycle_id,
-                        title, body, assignee_ids, due_on, priority, starts_at, ends_at, sort_key)
+                        title, body, assignee_ids, due_on, starts_on, priority, starts_at, ends_at, sort_key)
       values (${newId}, ${ctx.workspaceId}, ${target}, ${ctx.actorId}, ${parent}, ${list}, ${sprint},
               ${t.title}, ${words ? tx.json(words as never) : null},
-              ${keepOn(t.assignee_ids)}::uuid[], ${t.due_on}, ${t.priority}::task_priority,
+              ${keepOn(t.assignee_ids)}::uuid[], ${t.due_on}, ${t.starts_on}, ${t.priority}::task_priority,
               ${t.starts_at}, ${t.ends_at}, ${key})`
     if (words) await linkMentionedObjects(tx, ctx, { type: 'task', id: newId }, words)
   }
@@ -2428,6 +2491,7 @@ tasks.delete('/tasks/:id', async (c) => {
         assignee_ids: string[]
         priority: string | null
         due_on: string | null
+        starts_on: string | null
         starts_at: string | null
         ends_at: string | null
         repeat: unknown
@@ -2437,7 +2501,7 @@ tasks.delete('/tasks/:id', async (c) => {
         completed_at: string | null
       }[]
     >`
-      select author_id, project_id, title, body, number, assignee_ids, priority, due_on, starts_at, ends_at,
+      select author_id, project_id, title, body, number, assignee_ids, priority, due_on, starts_on, starts_at, ends_at,
              repeat, list_id, sort_key, parent_id, completed_at
       from task where id = ${id} and deleted_at is null for update`
     if (!row) return 'missing' as const

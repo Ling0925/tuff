@@ -103,6 +103,9 @@ const RESPONSES: Record<string, z.ZodType> = {
   TaskPicture: S.TaskPicture,
   TaskInProject: S.TaskInProject,
   TaskPage: S.TaskPage,
+  // The timeline's arrows.
+  BlockPair: S.BlockPair,
+  BlockPairs: S.BlockPairs,
   // Where one list stands in a read by list.
   ListPage: S.ListPage,
   MyTask: S.MyTask,

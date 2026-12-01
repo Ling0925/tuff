@@ -22,6 +22,8 @@ export type Task = {
   /** When it last changed — with its list, what says an agent is at it. */
   updated_at?: string | null
   due_on: string | null
+  /** The day it starts, never after `due_on`. */
+  starts_on?: string | null
   /** How urgent, or nothing. */
   priority: Priority | null
   /** The words on it. */

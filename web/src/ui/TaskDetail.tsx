@@ -7,7 +7,7 @@ import { FACTS, HEADS, LOCALE, MAKE, MORE, SAYS, dayMonthLong } from '../data/wo
 import { TASK_DETAIL as W } from '../words/taskDetail.js'
 import type { Changed, TaskData } from './tasks/useTaskData.js'
 import type { Task as Row } from './tasks/model.jsx'
-import { type PullOnTask, excerptOf } from '@tracker/shared-schema'
+import { type PullOnTask, datesInOrder, excerptOf } from '@tracker/shared-schema'
 import { GITHUB } from '../words/github.js'
 import { PullsOnTask } from './Github.jsx'
 import { api, isGone, untilAnswered } from '../data/api.js'
@@ -1453,6 +1453,22 @@ export function TaskDetail({
                     {task.priority ? PRIORITY_SAID[task.priority] : chips ? FACTS.priority : W.noPriority}
                   </span>
                 </Fact>
+                {/* The day it starts, above the day it is due, and never after
+                    it: the other one moves to meet it, here as on the server. */}
+                <Fact chip={chips} lead icon="cal" label={FACTS.start}>
+                  <DateButton
+                    testId="task-start"
+                    said={W.startDateOf(task.title)}
+                    {...(chips ? { empty: FACTS.start } : {})}
+                    value={task.starts_on ?? null}
+                    disabled={!canWrite}
+                    onPick={(to) =>
+                      void patch(datesInOrder({ starts_on: task.starts_on ?? null, due_on: task.due_on ?? null }, { starts_on: to }), {
+                        starts_on: to,
+                      })
+                    }
+                  />
+                </Fact>
                 <Fact chip={chips} lead icon="cal" label={FACTS.due}>
                   <DateButton
                     testId="task-due"
@@ -1460,7 +1476,11 @@ export function TaskDetail({
                     {...(chips ? { empty: FACTS.due } : {})}
                     value={task.due_on ?? null}
                     disabled={!canWrite}
-                    onPick={(to) => void patch({ due_on: to }, { due_on: to })}
+                    onPick={(to) =>
+                      void patch(datesInOrder({ starts_on: task.starts_on ?? null, due_on: task.due_on ?? null }, { due_on: to }), {
+                        due_on: to,
+                      })
+                    }
                     {...(repeatFieldFor(task) ? { repeat: repeatFieldFor(task)! } : {})}
                   >
                     {/* How it repeats, beside the date it repeats from, in one

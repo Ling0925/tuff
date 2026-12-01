@@ -1,4 +1,4 @@
-import type { Repeat } from '@tracker/shared-schema'
+import { type Repeat, datesInOrder } from '@tracker/shared-schema'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { PersonInWorkspace } from '@tracker/shared-schema'
@@ -134,6 +134,8 @@ type Draft = {
   list: string
   /** Who it is for, in order. */
   assignees: string[]
+  /** The day it starts. */
+  start: string
   due: string
   /** How it repeats, set in the due date's calendar. */
   repeat: Repeat | null
@@ -148,6 +150,7 @@ const EMPTY: Draft = {
   project: '',
   list: '',
   assignees: [],
+  start: '',
   due: '',
   repeat: null,
   priority: null,
@@ -979,13 +982,30 @@ function TaskMaker({ what, d, setD, onClose, onMade, onMore }: MakerProps<Extrac
             {d.priority ? PRIORITY_SAID[d.priority] : chips ? FACTS.priority : HEADS.none}
           </span>
         </Fact>
+        {/* The day it starts, above the day it is due, never after it —
+            the other one moves to meet it, as the server would. */}
+        <Fact chip={chips} lead icon="cal" label={FACTS.start}>
+          <DateButton
+            testId="new-start"
+            said={W.startOfNewTask}
+            {...(chips ? { empty: FACTS.start } : {})}
+            value={d.start || null}
+            onPick={(to) => {
+              const both = datesInOrder({ starts_on: d.start || null, due_on: d.due || null }, { starts_on: to })
+              set({ start: both.starts_on ?? '', due: both.due_on ?? '' })
+            }}
+          />
+        </Fact>
         <Fact chip={chips} lead icon="cal" label={FACTS.due}>
           <DateButton
             testId="new-due"
             said={W.dueOfNewTask}
             {...(chips ? { empty: FACTS.due } : {})}
             value={d.due || null}
-            onPick={(to) => set({ due: to ?? '' })}
+            onPick={(to) => {
+              const both = datesInOrder({ starts_on: d.start || null, due_on: d.due || null }, { due_on: to })
+              set({ start: both.starts_on ?? '', due: both.due_on ?? '' })
+            }}
             repeat={{ value: d.repeat, onPick: (rule, due) => set({ repeat: rule, ...(due ? { due } : {}) }) }}
           >
             {d.due ? (
@@ -1105,6 +1125,7 @@ async function make(what: What, d: Draft, title: string, kept = false): Promise<
       list_id: d.list || null,
       assignee_ids: d.assignees,
       due_on: d.due || null,
+      starts_on: d.start || null,
       ...(d.repeat ? { repeat: d.repeat } : {}),
       priority: d.priority,
       labels: d.labels.map((l) => l.id),

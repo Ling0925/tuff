@@ -184,7 +184,7 @@ const listeners = new Set<() => void>()
  * the bare tab is the default, a task opened
  * into it takes the one last chosen.
  */
-const MODES = new Set(['list', 'board', 'calendar'])
+const MODES = new Set(['list', 'board', 'calendar', 'timeline'])
 const modeKey = (projectId: string) => `tasks-mode:${projectId}`
 type ProjectRoute = Extract<Route, { view: 'projects' }>
 function noteMode(r: Route): void {

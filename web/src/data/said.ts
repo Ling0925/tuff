@@ -86,7 +86,10 @@ function which(e: Event): string {
     if (m.nested_under !== undefined || m.nested_from !== undefined) return 'moved'
     if (m.given_to) return 'assigned'
     if (m.taken_off) return 'unassigned'
+    /* Both at once is a bar moved on the timeline. */
+    if (m.due !== undefined && m.start !== undefined) return m.due || m.start ? 'setDates' : 'clearedDue'
     if (m.due !== undefined) return m.due ? 'setDue' : 'clearedDue'
+    if (m.start !== undefined) return m.start ? 'setStart' : 'clearedStart'
     if (m.priority !== undefined) return m.priority ? 'prioritised' : 'unprioritised'
     if (m.renamed) return 'renamed'
     if (m.finished) return 'finished'
@@ -167,7 +170,9 @@ export function alsoSaid(e: Event): string | null {
   if (said(m.given_to)) parts.push(DETAIL.givenTo(said(m.given_to)!))
   if (said(m.taken_off)) parts.push(DETAIL.takenOff(said(m.taken_off)!))
   /* The verb already said what happened to the date; this is the date. */
-  if (said(m.due)) parts.push(DETAIL.dueOn(date(said(m.due)!)))
+  if (said(m.due) && said(m.start)) parts.push(DETAIL.between(date(said(m.start)!), date(said(m.due)!)))
+  else if (said(m.due)) parts.push(DETAIL.dueOn(date(said(m.due)!)))
+  else if (said(m.start)) parts.push(DETAIL.dueOn(date(said(m.start)!)))
   /* The word as the screen says it, not as the column stores it — the
      picker's own, so the line and the menu agree in every language. */
   if (said(m.priority)) {

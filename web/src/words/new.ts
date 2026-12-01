@@ -12,6 +12,7 @@ export const NEW = say({
   noOne: ['No one', 'Personne'],
   labels: [(n: number) => (n === 1 ? `${n} label` : `${n} labels`), (n: number) => (one(n) ? `${n} étiquette` : `${n} étiquettes`)],
   dueOfNewTask: ['Due date of the new task', 'Échéance de la nouvelle tâche'],
+  startOfNewTask: ['Start date of the new task', 'Date de début de la nouvelle tâche'],
   postTitle: ['Announcement title', 'Titre de l’annonce'],
   writePost: ['Write your announcement…', 'Rédigez votre annonce…'],
   /* The announcement's two ways out. Basecamp's

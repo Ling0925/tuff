@@ -788,6 +788,11 @@ export function tuffServer(given: Call, site: string, reader?: Reader): McpServe
       /** Absent puts it in the project's Triage when it has one, else its first list. */
       list_id: z.string().nullish(),
       due_on: z.string().optional(),
+      /* The day it starts, for the timeline. */
+      starts_on: z
+        .string()
+        .optional()
+        .describe('The day it starts, YYYY-MM-DD. Never after the due date: a later start moves the due date to it.'),
       /** urgent, high, medium or low — absent means no priority. */
       priority: Priority.nullish(),
       /** Who it is given to — person ids from list_people. One, unless
@@ -819,7 +824,7 @@ export function tuffServer(given: Call, site: string, reader?: Reader): McpServe
 
   made.update_task = server.tool(
     'update_task',
-    'Change a task or a subtask: its title, its description (Markdown, replaces the old one — to change some of its words, give edits instead), its list and its place in it (after), who has it, its due date and its start and end, priority, labels, sprint, how it repeats, whether it is done, and what it is blocked by. Finishing a task that repeats makes the next one. A task has one assignee unless its project allows several (several_assignees in read_project); taking people off is always allowed.',
+    'Change a task or a subtask: its title, its description (Markdown, replaces the old one — to change some of its words, give edits instead), its list and its place in it (after), who has it, its start and due dates and its start and end times, priority, labels, sprint, how it repeats, whether it is done, and what it is blocked by. Finishing a task that repeats makes the next one. A task has one assignee unless its project allows several (several_assignees in read_project); taking people off is always allowed.',
     {
       task_id: z.uuid(),
       title: z.string().optional(),
@@ -838,6 +843,13 @@ export function tuffServer(given: Call, site: string, reader?: Reader): McpServe
           'With edits: your own name for this change. Sent again with the same edit_id within ten minutes, it is answered as the first time and nothing is done; the same edit_id with different edits is refused.',
         ),
       due_on: z.string().optional(),
+      /* The day it starts, or null to take it off. */
+      starts_on: z
+        .string()
+        .nullish()
+        .describe(
+          'The day it starts, YYYY-MM-DD, or null to take it off. The start is never after the due date: moving one past the other moves the other to the same day.',
+        ),
       /*
        * Where it is, which is the whole of its status.
        *

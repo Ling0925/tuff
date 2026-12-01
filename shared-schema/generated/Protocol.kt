@@ -102,6 +102,12 @@ data class Contract (
     @SerialName("BlockerAdded")
     val blockerAdded: BlockerAdded? = null,
 
+    @SerialName("BlockPair")
+    val blockPair: BlockPair? = null,
+
+    @SerialName("BlockPairs")
+    val blockPairs: BlockPairs? = null,
+
     @SerialName("Brand")
     val brand: Brand? = null,
 
@@ -1383,6 +1389,23 @@ data class Person (
 
     val here: Boolean,
     val name: String
+)
+
+@Serializable
+data class BlockPair (
+    @SerialName("blocked_by")
+    val blockedBy: String,
+
+    @SerialName("task_id")
+    val taskID: String
+)
+
+@Serializable
+data class BlockPairs (
+    @SerialName("next_cursor")
+    val nextCursor: String? = null,
+
+    val pairs: List<BlockPair>
 )
 
 @Serializable
@@ -4923,6 +4946,9 @@ data class TaskInProject (
     @SerialName("starts_at")
     val startsAt: String? = null,
 
+    @SerialName("starts_on")
+    val startsOn: String? = null,
+
     val title: String,
 
     @SerialName("updated_at")
@@ -5033,6 +5059,9 @@ data class Task (
 
     @SerialName("starts_at")
     val startsAt: String? = null,
+
+    @SerialName("starts_on")
+    val startsOn: LocalDate? = null,
 
     val title: String,
 
@@ -5284,6 +5313,9 @@ data class TaskInDetail (
     @SerialName("starts_at")
     val startsAt: String? = null,
 
+    @SerialName("starts_on")
+    val startsOn: LocalDate? = null,
+
     val subscribed: Boolean? = null,
     val title: String,
 
@@ -5364,6 +5396,9 @@ data class TaskInList (
     @SerialName("starts_at")
     val startsAt: String? = null,
 
+    @SerialName("starts_on")
+    val startsOn: LocalDate? = null,
+
     val title: String,
 
     @SerialName("updated_at")
@@ -5443,7 +5478,8 @@ data class TaskPage (
     val nextCursor: String? = null,
 
     val tasks: List<TaskInProject>,
-    val total: Long? = null
+    val total: Long? = null,
+    val undated: Long? = null
 )
 
 @Serializable

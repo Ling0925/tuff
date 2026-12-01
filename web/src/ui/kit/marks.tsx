@@ -361,15 +361,14 @@ export const TINT_AT = new Map(LIST_TINTS.map(([name], i) => [name, i]))
  */
 export function Dot({ icon, color }: { icon: string | null; color?: string | null | undefined }) {
   const mark = MARKS[icon ?? 'open'] ?? MARKS.open!
-  return (
-    <Icon
-      name={mark.glyph}
-      size={18}
-      style={{
-        color: (color ? TINT.get(color) : undefined) ?? (mark.lit ? 'var(--accent)' : 'var(--n-6)'),
-      }}
-    />
-  )
+  return <Icon name={mark.glyph} size={18} style={{ color: markColor(icon, color) }} />
+}
+
+/** The colour a list's mark is drawn in — what the timeline draws its bars
+    in, so a bar and its band's mark are one colour. */
+export function markColor(icon: string | null, color?: string | null | undefined): string {
+  const mark = MARKS[icon ?? 'open'] ?? MARKS.open!
+  return (color ? TINT.get(color) : undefined) ?? (mark.lit ? 'var(--accent)' : 'var(--n-6)')
 }
 
 /**

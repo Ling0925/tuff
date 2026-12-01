@@ -46,8 +46,18 @@ export function useTaskData({
    */
   const wide = useWide()
   /* And by label, `?group=label`, the same way. */
-  const view: 'list' | 'board' | 'people' | 'labels' =
-    mode === 'board' ? (group === 'who' && wide ? 'people' : group === 'label' && wide ? 'labels' : 'board') : 'list'
+  /* And the timeline, `?view=timeline`, on a desk only: narrower, it is the
+     list. */
+  const view: 'list' | 'board' | 'people' | 'labels' | 'timeline' =
+    mode === 'timeline' && wide
+      ? 'timeline'
+      : mode === 'board'
+        ? group === 'who' && wide
+          ? 'people'
+          : group === 'label' && wide
+            ? 'labels'
+            : 'board'
+        : 'list'
   /* What a row or a card shows is kept for the list and the board; the
      people view draws the board's cards, so it shares the board's answers. */
   const drawing = view === 'list' ? 'list' : 'board'
@@ -333,6 +343,10 @@ export function useTaskData({
      knows no `by=list`. */
   /* Not the people view, which puts every open task under its assignees
      and needs them all — the same as the list grouped by assignee. */
+  const timeline = view === 'timeline'
+  /* How many of the project's tasks have no date, for the timeline's
+   *No dates* — the last answer, until the next. */
+  const [undated, setUndated] = useState<number | null>(() => recall(`undated:${projectId}`))
   const byList =
     !onABoard() &&
     (view === 'board' || (view === 'list' && group === 'list')) &&
@@ -365,6 +379,7 @@ export function useTaskData({
   const load = useCallback(async () => {
     const mine = ++reading.current
     type Page = { tasks: Task[]; next_cursor?: string | null }
+    if (timeline) return readDated(mine)
     if (byList && (await readByList(mine))) return
     /* With each card's picture, whether or not the board is drawing them:
        turning Images on then draws them at once, rather than reading ten
@@ -417,7 +432,45 @@ export function useTaskData({
         })
       return [...kept, ...(now ?? []).filter((t) => !every.has(t.id))]
     })
-  }, [projectId, revision, byList])
+  }, [projectId, revision, byList, timeline])
+
+  /*
+   * The timeline's read: only the tasks with a date, all of them, and how
+   * many have none. A project of ten thousand
+   * with a thousand dated is two pages, not twenty-one. Drawn once, when
+   * it is all in, so the bars do not arrive in pieces; a row this screen
+   * is still writing keeps what the screen drew.
+   */
+  async function readDated(mine: number): Promise<void> {
+    type Page = { tasks: Task[]; next_cursor?: string | null; undated?: number }
+    const first = await api<Page>(`/projects/${projectId}/tasks?dated=1&limit=500`)
+    if (mine !== reading.current) return
+    let rows = first.tasks
+    let cursor = first.next_cursor ?? null
+    while (cursor) {
+      const page: Page = await api<Page>(`/projects/${projectId}/tasks?dated=1&limit=500&cursor=${encodeURIComponent(cursor)}`)
+      if (mine !== reading.current) return
+      rows = [...rows, ...page.tasks]
+      cursor = page.next_cursor ?? null
+    }
+    numbered(rows, projectId, 'task')
+    for (const t of rows) seen(t)
+    if (first.undated !== undefined) setUndated(remember(`undated:${projectId}`, first.undated))
+    setStands({})
+    setTasks((now) => {
+      const shown = new Map((now ?? []).map((t) => [t.id, t]))
+      const fresh = new Set(rows.map((t) => t.id))
+      const out = rows.map((t) => (inAir.current.has(t.id) ? (shown.get(t.id) ?? t) : t))
+      /* And the undated rows a whole read left, kept: going back to the
+         list draws them at once rather than adding them under the reader.
+         A part is not the timeline’s to answer; a dated task the server no
+         longer answers has gone. */
+      return [
+        ...out,
+        ...(now ?? []).filter((t) => !fresh.has(t.id) && (inAir.current.has(t.id) || !!t.parent_id || (!t.due_on && !t.starts_on))),
+      ]
+    })
+  }
 
   /*
    * Every list's head in one read, and each list as deep as the screen
@@ -925,6 +978,8 @@ export function useTaskData({
     more,
     unread,
     byList,
+    undated,
+    setUndated,
     patch,
     taskWhat,
     move,

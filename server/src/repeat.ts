@@ -1,6 +1,6 @@
 import { v7 as uuidv7 } from 'uuid'
 import { generateKeyBetween } from 'fractional-indexing'
-import { Repeat, daysBetween, filled, nextDue } from '@tracker/shared-schema'
+import { Repeat, addDays, daysBetween, filled, nextDue } from '@tracker/shared-schema'
 import type { Tx } from './db.js'
 import type { AuthContext } from './auth/context.js'
 import { todayFor } from './day.js'
@@ -42,6 +42,8 @@ export type Finished = {
   assignee_ids: string[]
   priority: string | null
   due_on: string | null
+  /** The day it starts. */
+  starts_on: string | null
   starts_at: string | null
   ends_at: string | null
   repeat: unknown
@@ -71,6 +73,10 @@ export async function makeNext(tx: Tx, ctx: AuthContext, t: Finished): Promise<s
     if (!at || !t.due_on) return null
     return new Date(new Date(at).getTime() + daysBetween(t.due_on, due) * 86_400_000).toISOString()
   }
+  /* The start moves by the same number of days as the due date, counted
+     from the day the rule counted from — today, for a task with no due
+     date. */
+  const startsOn = t.starts_on ? addDays(t.starts_on, daysBetween(t.due_on ?? today, due)) : null
 
   /* The list it was in before it was finished, unless that one finishes
      too; then the first open one. */
@@ -149,14 +155,14 @@ export async function makeNext(tx: Tx, ctx: AuthContext, t: Finished): Promise<s
     parent: string | null,
     sortKey: string,
     w: { title: string; body: unknown; assignee_ids: string[]; priority: string | null; due_on: string | null },
-    extra: { starts_at?: string | null; ends_at?: string | null; repeat?: Repeat | null },
+    extra: { starts_on?: string | null; starts_at?: string | null; ends_at?: string | null; repeat?: Repeat | null },
   ) => {
     await tx`
       insert into task (id, workspace_id, project_id, author_id, parent_id, list_id,
-                        title, body, assignee_ids, due_on, priority, starts_at, ends_at, sort_key, repeat)
+                        title, body, assignee_ids, due_on, starts_on, priority, starts_at, ends_at, sort_key, repeat)
       values (${newId}, ${ctx.workspaceId}, ${t.project_id}, ${ctx.actorId}, ${parent}, ${listId},
               ${w.title}, ${w.body ? tx.json(w.body as never) : null},
-              ${keep(w.assignee_ids)}::uuid[], ${w.due_on}, ${w.priority}::task_priority,
+              ${keep(w.assignee_ids)}::uuid[], ${w.due_on}, ${extra.starts_on ?? null}, ${w.priority}::task_priority,
               ${extra.starts_at ?? null}, ${extra.ends_at ?? null}, ${sortKey},
               ${extra.repeat ? tx.json(extra.repeat as never) : null})`
     if (w.body) await linkMentionedObjects(tx, ctx, { type: 'task', id: newId }, w.body)
@@ -166,7 +172,18 @@ export async function makeNext(tx: Tx, ctx: AuthContext, t: Finished): Promise<s
      before. The row's trigger lets exactly those through, read from this
      task (migration 341); whether the agent is woken is `notify`'s, below. */
   await tx`select set_config('app.series_of', ${t.id}, true)`
-  await write(id, null, key, { ...t, due_on: due }, { starts_at: shift(t.starts_at), ends_at: shift(t.ends_at), repeat: rule })
+  await write(
+    id,
+    null,
+    key,
+    { ...t, due_on: due },
+    {
+      starts_on: startsOn,
+      starts_at: shift(t.starts_at),
+      ends_at: shift(t.ends_at),
+      repeat: rule,
+    },
+  )
   let at: string | null = null
   const made = new Map<string, string>([[t.id, id]])
   for (const p of parts) {

@@ -4593,3 +4593,32 @@ aside[data-moving] > [data-fluid] {
     transition: none;
   }
 }
+
+/*
+ * The timeline's bars. A bar under the pointer
+ * shows its two ends as handles; a finger gets them on a hold, and a bar
+ * being carried keeps them. Hovering a bar lights its own arrows and fades
+ * the others, in the arrows' own opacity.
+ */
+[data-bar] [data-grip-mark] {
+  opacity: 0;
+  transition: opacity 150ms var(--ease-out);
+}
+@media (hover: hover) and (pointer: fine) {
+  [data-bar]:hover [data-grip-mark] {
+    opacity: 1;
+  }
+}
+[data-bar][data-held] [data-grip-mark],
+[data-bar][data-carried] [data-grip-mark] {
+  opacity: 1;
+}
+[data-arrows] path {
+  transition: opacity 150ms var(--ease-out);
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-bar] [data-grip-mark],
+  [data-arrows] path {
+    transition: none;
+  }
+}

@@ -68,6 +68,7 @@ export const TASK_DETAIL = say({
   /* No priority — a priority is feminine. */
   noPriority: ['None', 'Aucune'],
   dueDateOf: [(title: string) => `Due date of ${title}`, (title: string) => `Échéance de ${title}`],
+  startDateOf: [(title: string) => `Start date of ${title}`, (title: string) => `Date de début de ${title}`],
   noHistory: ['No history yet', 'Aucun historique pour l’instant'],
   seeMoreInActivity: ['See more in Activity', 'Voir plus dans Activité'],
   /* No time logged — a time is masculine. */
