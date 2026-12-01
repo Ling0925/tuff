@@ -249,9 +249,15 @@ test('on a desk, the board’s Columns choice draws a column per member, and its
   await expect.poll(() => assignees(page, s.tasks.shared.id), { timeout: 10_000 }).toEqual([s.agent])
   await expect(cards(s.agent).filter({ hasText: s.tasks.shared.title })).toHaveCount(1)
 
-  /* Carried to No assignee: given to nobody. */
+  /* Carried to No assignee: given to nobody — and, with something selected
+     first, as a press that began on a description would have, the carry
+     lets it go rather than selecting on the way. */
+  const selected = () => page.evaluate(() => Boolean(window.getSelection() && !window.getSelection()!.isCollapsed))
+  await page.evaluate(() => window.getSelection()?.selectAllChildren(document.querySelector('[data-card]')!.parentElement!))
+  expect(await selected()).toBe(true)
   await carry(page, cards(s.agent).filter({ hasText: s.tasks.agents.title }), column('~'))
   await expect(cards('~').filter({ hasText: s.tasks.agents.title })).toHaveCount(1, { timeout: 10_000 })
+  expect(await selected()).toBe(false)
   await expect.poll(() => assignees(page, s.tasks.agents.id), { timeout: 10_000 }).toEqual([])
 
   await page.waitForLoadState('networkidle')

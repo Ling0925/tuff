@@ -1040,6 +1040,13 @@
     user-select: none;
   }
 
+  /* While a card is carried, nothing selects — the description it crosses
+     included, which is a `p` and asks for selection above (`useDrag`). */
+  html[data-carrying] * {
+    user-select: none !important;
+    -webkit-user-select: none !important;
+  }
+
   /*
    * Every pressable thing answers the press itself, on pointer-down rather
    * than on release. Without it the interface takes the click and shows

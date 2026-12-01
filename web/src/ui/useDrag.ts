@@ -935,9 +935,16 @@ export function useBoardDrag({
     const select = b.style.userSelect
     b.style.cursor = 'grabbing'
     b.style.userSelect = 'none'
+    /* The body's rule does not reach what asks to be selectable itself — a
+       card's description is a `p` — and the press that began the carry may
+       already have started a selection in it, before the carry did. So
+       what was selected goes, and nothing is selectable until it lands. */
+    window.getSelection()?.removeAllRanges()
+    document.documentElement.dataset.carrying = ''
     return () => {
       b.style.cursor = cursor
       b.style.userSelect = select
+      delete document.documentElement.dataset.carrying
     }
   }, [dragging])
 
