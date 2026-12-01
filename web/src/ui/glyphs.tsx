@@ -135,11 +135,13 @@ const SHAPES = {
     vb: '0 0 16 16',
     body: `<rect x="2" y="2.8" width="6.4" height="2.8" rx="1.12" fill="currentColor"/><rect x="5.6" y="6.6" width="6.4" height="2.8" rx="1.12" fill="currentColor"/><rect x="9.2" y="10.4" width="4.8" height="2.8" rx="1.12" fill="currentColor"/>`,
   },
-  /* The calendar's segment: a head over six days, at the weight of the
-     List's, the Board's and the Timeline's. */
+  /* The Calendar tab, and My Tasks' Calendar: a page of a calendar — two
+     rings at its head, a band, and the days as holes — filled, on the
+     16-grid of the Files page and the Announcements megaphone. It was a
+     head over a grid of six squares, which read as a grid of apps. */
   calendar: {
     vb: '0 0 16 16',
-    body: `<rect x="2" y="2.8" width="12" height="2.8" rx="1.12" fill="currentColor"/><rect x="2" y="6.8" width="2.8" height="2.8" rx="0.96" fill="currentColor"/><rect x="6.6" y="6.8" width="2.8" height="2.8" rx="0.96" fill="currentColor"/><rect x="11.2" y="6.8" width="2.8" height="2.8" rx="0.96" fill="currentColor"/><rect x="2" y="10.4" width="2.8" height="2.8" rx="0.96" fill="currentColor"/><rect x="6.6" y="10.4" width="2.8" height="2.8" rx="0.96" fill="currentColor"/><rect x="11.2" y="10.4" width="2.8" height="2.8" rx="0.96" fill="currentColor"/>`,
+    body: `<path fill-rule="evenodd" clip-rule="evenodd" d="M4.4 3.8H11.6A2.2 2.2 0 0 1 13.8 6V12A2.2 2.2 0 0 1 11.6 14.2H4.4A2.2 2.2 0 0 1 2.2 12V6A2.2 2.2 0 0 1 4.4 3.8ZM2.2 6.6H13.8V7.4H2.2ZM4.7 8.8H5.3A0.5 0.5 0 0 1 5.8 9.3V9.9A0.5 0.5 0 0 1 5.3 10.4H4.7A0.5 0.5 0 0 1 4.2 9.9V9.3A0.5 0.5 0 0 1 4.7 8.8ZM7.7 8.8H8.3A0.5 0.5 0 0 1 8.8 9.3V9.9A0.5 0.5 0 0 1 8.3 10.4H7.7A0.5 0.5 0 0 1 7.2 9.9V9.3A0.5 0.5 0 0 1 7.7 8.8ZM10.7 8.8H11.3A0.5 0.5 0 0 1 11.8 9.3V9.9A0.5 0.5 0 0 1 11.3 10.4H10.7A0.5 0.5 0 0 1 10.2 9.9V9.3A0.5 0.5 0 0 1 10.7 8.8ZM4.7 11.2H5.3A0.5 0.5 0 0 1 5.8 11.7V12.3A0.5 0.5 0 0 1 5.3 12.8H4.7A0.5 0.5 0 0 1 4.2 12.3V11.7A0.5 0.5 0 0 1 4.7 11.2ZM7.7 11.2H8.3A0.5 0.5 0 0 1 8.8 11.7V12.3A0.5 0.5 0 0 1 8.3 12.8H7.7A0.5 0.5 0 0 1 7.2 12.3V11.7A0.5 0.5 0 0 1 7.7 11.2ZM10.7 11.2H11.3A0.5 0.5 0 0 1 11.8 11.7V12.3A0.5 0.5 0 0 1 11.3 12.8H10.7A0.5 0.5 0 0 1 10.2 12.3V11.7A0.5 0.5 0 0 1 10.7 11.2Z" fill="currentColor"/><path d="M5.3 1.6H5.3A0.7 0.7 0 0 1 6 2.3V3.5A0.7 0.7 0 0 1 5.3 4.2H5.3A0.7 0.7 0 0 1 4.6 3.5V2.3A0.7 0.7 0 0 1 5.3 1.6ZM10.7 1.6H10.7A0.7 0.7 0 0 1 11.4 2.3V3.5A0.7 0.7 0 0 1 10.7 4.2H10.7A0.7 0.7 0 0 1 10 3.5V2.3A0.7 0.7 0 0 1 10.7 1.6Z" fill="currentColor"/>`,
   },
   cal: {
     vb: '0 0 14 14',

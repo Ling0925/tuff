@@ -39,7 +39,7 @@ const AGENDA_BEFORE = 4
 const AGENDA_AFTER = 8
 const AGENDA_MORE = 6
 
-export function useCalendar(key: string, starts: number, phone = false) {
+export function useCalendar(key: string, starts: number, phone = false, firstShow: CalShow = 'both') {
   const kept = `calendar-scale:${key}`
   /* Kept on the device, per project: how somebody likes to read a plan is
      not a thing a link should change. */
@@ -68,9 +68,11 @@ export function useCalendar(key: string, starts: number, phone = false) {
   const [show, setShowState] = useState<CalShow>(() => {
     try {
       const was = localStorage.getItem(keptShow)
-      return was === 'tasks' || was === 'events' ? was : 'both'
+      /* What somebody chose stays chosen; nothing chosen is the calendar's
+         own first answer — Events on a project's Calendar, both on My Tasks. */
+      return was === 'tasks' || was === 'events' || was === 'both' ? was : firstShow
     } catch {
-      return 'both'
+      return firstShow
     }
   })
   const setShow = useCallback(

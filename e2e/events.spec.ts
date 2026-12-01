@@ -102,13 +102,14 @@ test('days drawn on the calendar become an event by its tab; one day drawn, with
   await page.goto(`/${s.ws}/${s.slug}/calendar`)
   await expect(page.locator(`[data-cal-day="${s.today}"]`)).toBeVisible()
 
-  /* Three days drawn: the window opens on Task, with Event beside it. */
+  /* Three days drawn: on the Calendar tab the window opens on Event, with
+     Task beside it. */
   const from = plus(s.today, 2)
   const to = plus(s.today, 4)
   await carry(page, await cellAt(page, from), await cellAt(page, to))
+  await expect(page.getByTestId('new-event')).toBeVisible()
   await expect(page.getByTestId('make-as-task')).toBeVisible()
   await page.getByTestId('new-title').fill('Offsite in Lyon')
-  await page.getByTestId('make-as-event').click()
   /* The name typed goes with it; days drawn are all day. */
   await expect(page.getByTestId('new-event')).toBeVisible()
   await expect(page.getByTestId('new-title')).toHaveValue('Offsite in Lyon')
@@ -338,22 +339,38 @@ test('Task and Event switch in one window, drawn whole; the people offered are t
   await expect.poll(async () => ((await ask(page, `/events/${made.id}`)).event as J).link).toBe('https://meet.example.com/kick-off-2')
 })
 
-test('the View panel’s Show: tasks, events or both, kept on the device', async ({ page }) => {
+test('the View panel’s Show: Events by default, with the tasks’ parts of the panel away; tasks or both, kept on the device', async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await login(page)
   const s = await stage(page)
   const made = await eventAt(page, s, 'Sync', plus(s.today, 1), '10:00', '10:30')
   const task = await ask(page, `/projects/${s.project}/tasks`, { title: 'Ship it', due_on: plus(s.today, 1) })
+  await ask(page, `/projects/${s.project}/labels`, { name: 'Urgent' })
   await scale(page, s.project, 'month')
   await page.goto(`/${s.ws}/${s.slug}/calendar`)
   const ev = page.locator(`[data-cal-event="${made.id}"]`).first()
   const tk = page.locator(`[data-cal-task="${task.id as string}"]`).first()
+  /* Events alone until somebody picks otherwise. */
   await expect(ev).toBeVisible()
-  await expect(tk).toBeVisible()
-  await viewAnswers(page, true)
-  await page.getByTestId('calendar-show-events').click()
   await expect(tk).toHaveCount(0)
+  await viewAnswers(page, true)
+  await expect(page.getByTestId('calendar-show-events')).toHaveAttribute('aria-checked', 'true')
+  /* What applies to tasks is not offered: no Status, Labels or Show on each task;
+     the person filter is People. */
+  await expect(page.getByTestId('view-status')).toHaveCount(0)
+  await expect(page.getByTestId('view-labels')).toHaveCount(0)
+  await expect(page.getByTestId('shows-id')).toBeHidden()
+  await expect(page.getByTestId('view-panel')).toContainText('People')
+  await expect(page.getByTestId('view-panel')).not.toContainText('Assigned to')
+  /* Both: the task comes, and so do the panel's parts for it. */
+  await page.getByTestId('calendar-show-both').click()
+  await expect(tk).toBeVisible()
   await expect(ev).toBeVisible()
+  await expect(page.getByTestId('view-status')).toBeVisible()
+  await expect(page.getByTestId('view-labels')).toBeVisible()
+  await expect(page.getByTestId('shows-id')).toBeVisible()
   await page.getByTestId('calendar-show-tasks').click()
   await expect(ev).toHaveCount(0)
   await expect(tk).toBeVisible()

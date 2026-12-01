@@ -51,6 +51,9 @@ async function stage(page: Page, n: number): Promise<Staged> {
       id: string
       slug: string
     }
+    /* These are about the tasks on days: Show is Both here, as somebody who
+       chose it keeps it — Events is the tab's first answer (`calendar.md`, "Show"). */
+    localStorage.setItem(`calendar-show:${p.id}`, 'both')
     const { lists } = (await (await fetch(`/api/projects/${p.id}/lists`, { headers: h })).json()) as {
       lists: { id: string; icon: string }[]
     }
@@ -143,10 +146,29 @@ test('the calendar opens whole on this month; a drag moves both dates in one req
   expect(heights.length, `drawn in pieces: ${heights.join(' → ')}`).toBe(1)
   await expect(page).toHaveURL(new RegExp(`/${s.slug}/calendar$`))
 
-  /* Six weeks, today among them with its dot; a span is a bar, a due date alone a diamond. */
+  /* Six weeks, today among them on Apple's red mark — its number, white on
+     the system red, round, 24 across; a span is a bar, a due date alone a diamond. */
   await expect.poll(() => weeksInView(page)).toBe(6)
   await expect(page.locator(`[data-cal-day="${s.today}"][data-today]`)).toBeVisible()
-  await expect(page.locator(`[data-cal-day="${s.today}"] [data-today-dot]`)).toBeVisible()
+  const mark = page.locator(`[data-cal-day="${s.today}"] [data-today-mark]`)
+  await expect(mark).toHaveText(String(Number(s.today.slice(8))))
+  const looks = await mark.evaluate((el) => {
+    const cs = getComputedStyle(el)
+    const red = getComputedStyle(document.documentElement).getPropertyValue('--today').trim()
+    const probe = document.createElement('span')
+    probe.style.color = red
+    document.body.append(probe)
+    const want = getComputedStyle(probe).color
+    probe.remove()
+    const r = el.getBoundingClientRect()
+    return { bg: cs.backgroundColor, want, fg: cs.color, w: r.width, h: r.height, radius: cs.borderRadius }
+  })
+  expect(looks.bg).toBe(looks.want)
+  expect(['rgb(255, 59, 48)', 'rgb(255, 69, 58)']).toContain(looks.bg)
+  expect(looks.fg).toBe('rgb(255, 255, 255)')
+  expect([looks.w, looks.h]).toEqual([24, 24])
+  /* Only today wears it. */
+  await expect(page.locator('[data-today-mark]')).toHaveCount(1)
   await expect(page.locator(`[data-cal-task="${brief.id}"]`).first()).toHaveAttribute('data-kind', 'bar')
   await expect(page.locator(`[data-cal-task="${s.tasks.launch.id}"]`)).toHaveAttribute('data-kind', 'diamond')
   /* No late mark: a task left of today says it. */
@@ -207,21 +229,21 @@ test('the calendar opens whole on this month; a drag moves both dates in one req
   await expect(page.locator(`[data-cal-tray-task="${s.tasks.launch.id}"]`)).toBeVisible()
 })
 
-test('the Calendar is a tab, second after Tasks: its key is 2, and an old ?view=calendar settles on it', async ({ page }) => {
+test('the Calendar is a tab, third after Tasks and Chat: its key is 3, and an old ?view=calendar settles on it', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await login(page)
   const s = await stage(page, Date.now())
   await page.goto(`/${s.ws}/${s.slug}/tasks`)
   await expect(page.getByTestId('tool-calendar')).toBeVisible()
-  /* Its place: Tasks, Calendar, Chat, Files, Announcements, then Activity and Settings. */
+  /* Its place: Tasks, Chat, Calendar, Files, Announcements, then Activity and Settings. */
   const order = await page.locator('[data-tools-column] [data-tool]').evaluateAll((els) => els.map((e) => e.getAttribute('data-tool')))
-  expect(order.slice(0, 5)).toEqual(['tasks', 'calendar', 'messages', 'files', 'posts'])
+  expect(order.slice(0, 5)).toEqual(['tasks', 'messages', 'calendar', 'files', 'posts'])
   /* The Tasks tab draws List, Board and Timeline, and no calendar. */
   await expect(page.getByTestId('view-list-mode')).toBeVisible()
   await expect(page.getByTestId('view-calendar')).toHaveCount(0)
-  /* 2 opens it, 1 goes back to Tasks. */
+  /* 3 opens it, 1 goes back to Tasks. */
   await page.locator('body').click({ position: { x: 5, y: 500 } })
-  await page.keyboard.press('2')
+  await page.keyboard.press('3')
   await expect(page).toHaveURL(new RegExp(`/${s.slug}/calendar$`))
   await expect(page.locator('[data-calendar-grid]')).toBeVisible()
   await page.keyboard.press('1')
@@ -766,7 +788,9 @@ test('the rows tile the grid to its foot after Agenda, in Month and Week, and al
   }
 })
 
-test('days drawn on empty ground open the new-task window with them set, and saving makes a task across them', async ({ page }) => {
+test('days drawn on empty ground open the new-task window with them set, on Event, and saving it as a task makes one across them', async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await login(page)
   const s = await stage(page, Date.now())
@@ -789,6 +813,9 @@ test('days drawn on empty ground open the new-task window with them set, and sav
   })
   const title = page.getByTestId('new-title')
   await expect(title).toBeVisible()
+  /* On the Calendar tab the window opens on Event; Task is a press away. */
+  await expect(page.getByTestId('new-event')).toBeVisible()
+  await page.getByTestId('make-as-task').click()
   await expect(page.getByTestId('new-start')).toContainText(new Date(`${from}T12:00:00`).getDate().toString())
   await expect(page.getByTestId('new-due')).toContainText(new Date(`${to}T12:00:00`).getDate().toString())
   const name = `Drawn ${Date.now()}`

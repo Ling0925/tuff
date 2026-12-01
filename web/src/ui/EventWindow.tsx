@@ -50,6 +50,8 @@ function nextHour(): string {
   const h = (new Date().getHours() + 1) % 24
   return `${String(h).padStart(2, '0')}:00`
 }
+/** The day after a `YYYY-MM-DD`, as one. */
+const dayAfter = (iso: string) => new Date(Date.parse(`${iso}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10)
 const plusHour = (time: string) => `${String((Number(time.slice(0, 2)) + 1) % 24).padStart(2, '0')}${time.slice(2)}`
 
 /** A draft from what was asked: the event opened, or the days drawn. */
@@ -76,13 +78,18 @@ function draftOf(asked: Asked, title: string, me: string | null): EventDraft {
   const first = asked.starts ?? today()
   const last = asked.due ?? first
   const start = nextHour()
+  const end = plusHour(start)
+  /* An hour from eleven at night ends after midnight, on the next day:
+     23:00 to 00:00 on one day ended before it began, and the window would
+     not make it. */
+  const past = last === first && end <= start
   return {
     title,
     allDay: last > first,
     startDay: first,
     startTime: start,
-    endDay: last,
-    endTime: plusHour(start),
+    endDay: past ? dayAfter(last) : last,
+    endTime: end,
     zone: myZone(),
     people: me ? [me] : [],
     link: '',

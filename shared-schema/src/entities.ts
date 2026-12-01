@@ -89,6 +89,19 @@ export const Project = z.object({
   description: z.string().max(2000).nullable(),
   /** Which of the four this project has switched on. */
   tools: z.array(Tool),
+  /**
+   * The Calendar tool, on unless turned off.
+   * Beside `tools` rather than in it, so a decoder of the four kinds is
+   * never handed a fifth. Optional, for answers from before it.
+   */
+  calendar: z.boolean().optional(),
+  /**
+   * The order of its five tools — `tasks`, `messages`, `calendar`, `files`,
+   * `posts`, all five — in its column, its tab menu and its keys, the same
+   * for everybody on it; null is the product's own order. A tool turned off
+   * keeps its place. Optional, for answers from before it.
+   */
+  tool_order: z.array(z.string()).nullable().optional(),
   archived_at: Timestamp.nullable(),
   /**
    * A sample to look around in, not anybody's work.

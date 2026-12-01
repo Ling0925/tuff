@@ -344,6 +344,22 @@
             ]
           }
         },
+        "calendar": {
+          "type": "boolean"
+        },
+        "tool_order": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "archived_at": {
           "anyOf": [
             {
@@ -2638,6 +2654,22 @@
               "messages"
             ]
           }
+        },
+        "calendar": {
+          "type": "boolean"
+        },
+        "tool_order": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "archived_at": {
           "anyOf": [

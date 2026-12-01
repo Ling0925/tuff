@@ -11,7 +11,7 @@ import { api, everyPage } from '../data/api.js'
 import { recall, remember } from '../data/memory.js'
 import { knowSeveral } from '../data/several.js'
 import { knowWeeks } from '../data/week.js'
-import { LABEL, ORDER } from '../data/tools.js'
+import { LABEL, TOOL_ORDER, savedTools } from '../data/tools.js'
 import { goTo, known, numbered, parse, type Route } from '../data/route.js'
 import { openOnBoard } from '../data/boardApi.js'
 import { CreateButton, type Variant } from './Create.jsx'
@@ -96,6 +96,8 @@ export type What =
       orEvent?: boolean
       /** Who is making it — on an event's people from the start. */
       me?: string
+      /** Opened on the Event tab — the Calendar's own +, its days. */
+      eventFirst?: boolean
     }
   /** An event: a new one on the days drawn, or
       one opened from the calendar to read and change. */
@@ -187,7 +189,7 @@ const EMPTY: Draft = {
   priority: null,
   labels: [],
   cycle: '',
-  tools: [...ORDER],
+  tools: [...TOOL_ORDER],
 }
 
 /** What follows the project when it changes: each belonged to the one it
@@ -263,8 +265,9 @@ export function NewDialog({
   /* Task or Event, for days drawn on a project's calendar: the span can be
      either, and the words typed so far go with the choice. */
   const [asEvent, setAsEvent] = useState(false)
+  // biome-ignore lint/correctness/useExhaustiveDependencies: as it opens
   useLayoutEffect(() => {
-    if (open) setAsEvent(false)
+    if (open) setAsEvent(what.kind === 'task' && Boolean(what.eventFirst))
   }, [open])
   const toast = told && <MadeToast told={told} onOpen={() => (setTold(null), onClose(), opened(told.made))} />
   if (!open) return toast || null
@@ -272,10 +275,19 @@ export function NewDialog({
   const choosing = what.kind === 'task' && what.orEvent && what.projectId
   const tabs = choosing ? (
     <Segments
-      items={[
-        { key: 'task' as const, label: EVENTS.task, testId: 'make-as-task' },
-        { key: 'event' as const, label: EVENTS.event, testId: 'make-as-event' },
-      ]}
+      /* The default first: Event | Task from the Calendar, Task | Event
+         anywhere else. */
+      items={
+        what.eventFirst
+          ? [
+              { key: 'event' as const, label: EVENTS.event, testId: 'make-as-event' },
+              { key: 'task' as const, label: EVENTS.task, testId: 'make-as-task' },
+            ]
+          : [
+              { key: 'task' as const, label: EVENTS.task, testId: 'make-as-task' },
+              { key: 'event' as const, label: EVENTS.event, testId: 'make-as-event' },
+            ]
+      }
       value={asEvent ? 'event' : 'task'}
       onPick={(k) => setAsEvent(k === 'event')}
     />
@@ -570,7 +582,7 @@ function Maker({ what, d, setD, onClose, onMade }: MakerProps) {
 
         <div className="flex flex-wrap items-center gap-2 pt-3">
           {what.kind === 'project' &&
-            ORDER.map((t) => (
+            TOOL_ORDER.map((t) => (
               <Toggle
                 key={t}
                 testId={`new-tool-${t}`}
@@ -1222,9 +1234,10 @@ async function make(what: What, d: Draft, title: string, kept = false): Promise<
       method: 'POST',
       body: JSON.stringify({
         name: title,
-        // Never an empty array: the endpoint refuses one, and a project with
-        // no tools is a project with nothing in it.
-        tools: d.tools.length ? ORDER.filter((t) => d.tools.includes(t)) : undefined,
+        // Never none of the five: the endpoint refuses that, and a project
+        // with no tools is a project with nothing in it. The Calendar is its
+        // own flag beside the four.
+        ...(d.tools.length ? savedTools(d.tools) : {}),
       }),
     })
     /*

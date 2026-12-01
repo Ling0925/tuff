@@ -1016,12 +1016,12 @@ and null at `0.0.0`. Null once an owner dismisses it
 
 | Method | Path | Action |
 | --- | --- | --- |
-| GET | `/api/projects` | membership; cursor paged; each row carries `can` for that project, `sample`, `several_assignees`, `week_starts` and `weekend` |
-| POST | `/api/projects` | `project.create`; `template?: launch \| client \| sprint` makes its first tasks too — on the maker, the first in Todo and the rest in Backlog, subscribed — its document, and its mark; one feed line, the project's. `mark_icon?`, `mark_tint?` set the mark it is made with, over the template's. The plans are `PROJECT_TEMPLATES` in `shared-schema` |
+| GET | `/api/projects` | membership; cursor paged; each row carries `can` for that project, `sample`, `several_assignees`, `week_starts`, `weekend`, `calendar` and `tool_order` |
+| POST | `/api/projects` | `project.create`; `template?: launch \| client \| sprint` makes its first tasks too — on the maker, the first in Todo and the rest in Backlog, subscribed — its document, and its mark; one feed line, the project's. `mark_icon?`, `mark_tint?` set the mark it is made with, over the template's. The plans are `PROJECT_TEMPLATES` in `shared-schema`. `tools?` (the four kinds) and `calendar?` (on when absent) say which tools it starts with; `400` when they leave it none of the five |
 | POST | `/api/projects/sample` | `project.create`, never through a token; a sample to look around in — `201` made, its maker holding every right on it, or `200` and the workspace's existing one with the asker put on it holding the ordinary two (`join_sample`, migration 322). One per workspace. Nothing in it is on anybody, it is left out of `/api/my/tasks`, and making it writes no feed lines, notifications or subscriptions |
 | DELETE | `/api/projects/:id/sample` | on the project, never through a token; the sample out for good at once, through `purge_project_rows` like Delete for good (`drop_sample`) — `404` for a project that is not one. A sample never has a repository to take with it: `PUT /api/projects/:id/github` refuses one |
-| GET | `/api/projects/:id` | membership; returns `can` — what the caller may do **in this project**, which `/api/me` cannot answer — `several_assignees`, `week_starts`, `weekend`, and `for_agents`, the project's instructions for agents: `{ id, number, name }` of the one written document marked so, or `null` (absent from a server before migration 310) |
-| PATCH | `/api/projects/:id` | `project.tools` — the settings right (`manage`), or the owner — for every field: the name, the description, the tools, the mark, `several_assignees`, `week_starts` and `weekend` (`400` for a day out of 1–7, a weekend day twice, or seven of them); never an agent (`403`). A person's token may, when its person holds the right. It asked only membership for all but the tools, so anybody on the project, an agent included, could rename it from a token |
+| GET | `/api/projects/:id` | membership; returns `can` — what the caller may do **in this project**, which `/api/me` cannot answer — `several_assignees`, `week_starts`, `weekend`, `calendar`, `tool_order`, and `for_agents`, the project's instructions for agents: `{ id, number, name }` of the one written document marked so, or `null` (absent from a server before migration 310) |
+| PATCH | `/api/projects/:id` | `project.tools` — the settings right (`manage`), or the owner — for every field: the name, the description, the tools (`tools`, possibly empty, and `calendar`; `400` when they would leave none of the five), the mark, `several_assignees`, `week_starts`, `weekend` (`400` for a day out of 1–7, a weekend day twice, or seven of them) and `tool_order` (all five, each once; `400` otherwise); never an agent (`403`). `tool_order` is never taken through a token, an import or GitHub (`403`), even a person's. `404` for a project the caller cannot see, before any right is asked. A person's token may, when its person holds the right. It asked only membership for all but the tools, so anybody on the project, an agent included, could rename it from a token |
 | POST | `/api/projects/:id/archive` | `project.archive` |
 | GET | `/api/projects/:id/members` | membership; `{ members: PersonInProject[] }`, people first, agents after; each with `joined` — whether they are in the workspace and have joined it (`membership.joined_at`), which is whom a task may be given to and an event may name: somebody put on the project who never joined, or has left, is listed with `false` and refused by both (`assigneesBelong`); an agent carries `agent: true`, `active_at`, `status` and `connected_by_name` — whose agent it is, the name of whoever connected it (null when not known), which the panel choosing a document's people says under its name — and `takes_work_from`, `chosen_others` and `may_give_work`, as in `/api/people` |
 | POST | `/api/projects/:id/members` | `project.member.add`, from people already in the workspace; `rights` defaults to what joining grants; never through a token (`403`) — who is on a project is a person's decision, as taking them off is (`NEVER_VIA_MCP`) |
@@ -1484,6 +1484,26 @@ of the project's settings; changing either is a `project.update` line with
 project keeps them. Optional in `ProjectInList`, read as Monday and
 Saturday–Sunday when absent. The web's date picker and timeline draw by
 them; the apps do not read them yet.
+
+### The Calendar and the order of the tools
+
+**`project.calendar`**, a boolean, `true` for every project, those made
+before it included — whether the project has the Calendar, the fifth tool
+(migration 362). A flag
+beside `tools` rather than a fifth value in it: the apps decode `tools` as
+the four kinds. A project keeps at least one of the five — `tools` may be
+empty while `calendar` is on, and the other way round. Optional in
+`ProjectInList`, read as on when absent. Changing it is a `project.update`
+line whose `meta.tools` lists the tools now on, `calendar` among them.
+
+**`project.tool_order`**, an array of the five words `tasks`, `messages`,
+`calendar`, `files`, `posts`, each once, or `null` — the order of the
+project's tools in its column, its tab menu and its keys. `null` is the product's own: Tasks, Chat,
+Calendar, Files, Announcements. All five or none, so a tool turned off
+keeps its place (a check in the database). The project's, the same for
+everybody; set by whoever holds `project.tools`, never through a token.
+Changing it is a `project.update` line with `meta.tool_order`, the new
+order. Copied with the project. The apps do not follow it yet.
 
 ### Several people on a task
 
@@ -2946,7 +2966,8 @@ withheld by a screen; it is not there.
 
 It also carries `meta`, which is what the change was: `moved_to` and
 `moved_from` for a task that went somewhere, `given_to` or `taken_off`, `due`,
-`renamed` and `was`, the `tools` a project now has. **Names as they were at
+`renamed` and `was`, the `tools` a project now has (the Calendar among
+them as `calendar`), its new `tool_order`. **Names as they were at
 the time**, written where the change is made — the log is immutable and read
 months later, and a list renamed since would turn an entry into a blank.
 
@@ -3713,7 +3734,7 @@ named: `create_project` also takes `template`, `mark_icon`, `mark_tint`,
 /api/projects/:id/lists` after the six it starts with) and `labels` (`{
 name, color? }`, each a `POST …/labels`), answering their ids and, for one
 the endpoint refused, `refused` — the project is kept; `update_project {
-project_id, name?, description?, tools?, mark_icon?, mark_tint?, several_assignees?, week_starts?, weekend? }` — `PATCH
+project_id, name?, description?, tools?, calendar?, mark_icon?, mark_tint?, several_assignees?, week_starts?, weekend? }` — `PATCH
 /api/projects/:id`; `copy_project { project_id, name, starts_on? }` —
 `POST /api/projects/:id/copy`, five an hour a token; `list_project_members` —
 `GET /api/projects/:id/members`; `create_list`

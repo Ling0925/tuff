@@ -22,8 +22,8 @@ export const PROJECT_SETTINGS = say({
   default: ['Default', 'Par défaut'],
 
   toolsHint: [
-    'Turn off any tools this project doesn’t need. All four are on by default.',
-    'Désactivez les outils dont ce projet n’a pas besoin. Les quatre sont activés par défaut.',
+    'Turn off any tools this project doesn’t need. All five are on by default.',
+    'Désactivez les outils dont ce projet n’a pas besoin. Les cinq sont activés par défaut.',
   ],
   listsHint: [
     'The stages a task moves through. A task moved into the list with the Finished icon is marked done.',

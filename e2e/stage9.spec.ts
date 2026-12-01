@@ -201,8 +201,8 @@ test('a project has four tabs, work first', async ({ page }) => {
    * exactly what happened to the old version of this.
    */
   const order = await page.locator('[data-tool]').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.tool ?? ''))
-  /* The Calendar second, wherever there are tasks. */
-  expect(order).toEqual(['tasks', 'calendar', 'messages', 'files', 'posts', 'activity', 'settings'])
+  /* The work, the talking about it, then the work by date. */
+  expect(order).toEqual(['tasks', 'messages', 'calendar', 'files', 'posts', 'activity', 'settings'])
 
   /*
    * And they answer the pointer the way the sidebar's rows do. They were
@@ -514,16 +514,16 @@ test('a project has settings of its own, beside its tools', async ({ page }) => 
   await openProject(page, name)
   await page.getByTestId('tool-settings').click()
 
-  // Four tools and the people on it, in the one place the project is about
+  // Five tools and the people on it, in the one place the project is about
   // itself rather than about what it holds.
-  await expect(page.locator('[data-tool-switch]')).toHaveCount(4)
+  await expect(page.locator('[data-tool-switch]')).toHaveCount(5)
   await expect(page.locator('[data-member]').first()).toBeVisible()
 
   // Named as the tabs name them, in the tabs' order — never the stored kind,
   // `posts` or `files`, which is what nobody reads.
-  const said = ['Tasks', 'Chat', 'Files', 'Announcements']
+  const said = ['Tasks', 'Chat', 'Calendar', 'Files', 'Announcements']
   await expect(page.locator('[data-tool-switch]')).toHaveText(said)
-  for (const [i, kind] of ['tasks', 'messages', 'files', 'posts'].entries()) {
+  for (const [i, kind] of ['tasks', 'messages', 'calendar', 'files', 'posts'].entries()) {
     await expect(page.getByTestId(`tool-${kind}`).first()).toContainText(said[i]!)
   }
 
@@ -11604,8 +11604,8 @@ test('a room focuses its field, and Escape gives the digits back to the tabs', a
   await openProject(page, 'Website')
   await page.getByTestId('tool-tasks').click()
   await page.locator('main').click({ position: { x: 5, y: 5 } })
-  /* Chat is third: Tasks, Calendar, Chat — `docs/specs/keyboard.md`. */
-  await page.keyboard.press('3')
+  /* Chat is second: Tasks, Chat — `docs/specs/keyboard.md`. */
+  await page.keyboard.press('2')
   const field = page.locator('[data-message-field]')
   await expect(field).toBeFocused({ timeout: 15_000 })
   /* The digit that switched to the room was not typed into it. */

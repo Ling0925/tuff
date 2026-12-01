@@ -60,9 +60,9 @@ test('a project’s settings name its tools as its tabs do, in French too', asyn
 
     // One place names a tool — `web/src/words/tools.ts` — and the switch
     // that turns it off says what its tab says.
-    const said = ['Tâches', 'Discussion', 'Fichiers', 'Annonces']
+    const said = ['Tâches', 'Discussion', 'Calendrier', 'Fichiers', 'Annonces']
     await expect(page.locator('[data-tool-switch]')).toHaveText(said)
-    for (const [i, kind] of ['tasks', 'messages', 'files', 'posts'].entries()) {
+    for (const [i, kind] of ['tasks', 'messages', 'calendar', 'files', 'posts'].entries()) {
       await expect(page.getByTestId(`tool-${kind}`).first()).toContainText(said[i]!)
     }
     await expect(page.getByTestId('tool-settings').first()).toContainText('Paramètres')

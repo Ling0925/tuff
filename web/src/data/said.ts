@@ -121,6 +121,8 @@ function which(e: Event): string {
   if (e.action === 'project.update') {
     if (m.renamed) return 'renamedProject'
     if (Array.isArray(m.tools)) return 'changedTools'
+    /* Carried into another order. */
+    if (Array.isArray(m.tool_order)) return 'reorderedTools'
     if (typeof m.several_assignees === 'boolean') return m.several_assignees ? 'severalOn' : 'severalOff'
     /* Its week. */
     if (typeof m.week_starts === 'number') return 'changedWeek'
@@ -213,10 +215,10 @@ export function alsoSaid(e: Event): string | null {
      schema; nobody reading this has seen them — and the names live in one
      place, `web/src/data/tools.ts`, rather than in each screen that says
      them. */
-  if (Array.isArray(m.tools)) {
+  if (Array.isArray(m.tools) || Array.isArray(m.tool_order)) {
     parts.push(
       DETAIL.toolsTo(
-        (m.tools as string[])
+        ((Array.isArray(m.tools) ? m.tools : m.tool_order) as string[])
           .map((t) => LABEL[t])
           .filter(Boolean)
           .join(', '),

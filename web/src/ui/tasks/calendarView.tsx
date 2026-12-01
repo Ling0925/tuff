@@ -134,8 +134,6 @@ const DIAMOND = 8
 const PHONE_DAY = 12
 /** Saturday and Sunday — the project's weekend — at half the lines' strength. */
 const HATCH = 'repeating-linear-gradient(135deg, color-mix(in srgb, var(--line) 50%, transparent) 0 1px, transparent 1px 8px)'
-/** Today, in the ink: white on dark, near-black on light. */
-const TODAY = 'var(--ink)'
 /** How near the grid's top or foot a carried task scrolls the weeks, and how fast. */
 const EDGE = 48
 const EDGE_SPEED = 12
@@ -187,6 +185,7 @@ export function CalendarView({
   onDeleteEvent,
   onNear,
   showing,
+  makesEvent = false,
 }: {
   /** Every task the screen holds: the dated are drawn on their days, the
       open undated in the tray. */
@@ -203,6 +202,8 @@ export function CalendarView({
   onDates: (t: CalTask, next: Dates, sent: Partial<Dates>) => void
   /** The + on a day: the new-task window with that day due. */
   onMake?: ((day: string) => void) | undefined
+  /** The + and days drawn open the window on Event — the Calendar tab's. */
+  makesEvent?: boolean
   /** Days drawn on empty ground: the new-task window with them set. */
   onDraw?: ((from: string, to: string) => void) | undefined
   /** Who has it, the List row's picker — drawn at the right of a task. */
@@ -930,6 +931,7 @@ export function CalendarView({
                                 landing={!!lit}
                                 cursor={focused && cursor === d}
                                 onMake={canWrite && onMake ? () => onMake(isoOf(d)) : undefined}
+                                makesEvent={makesEvent}
                               />
                             )
                           })}
@@ -1030,8 +1032,22 @@ function Step({ side, label, onPress }: { side: 'back' | 'on'; label: string; on
   )
 }
 
-/** One day of the grid: its number, today's dot, the weekend's hatch, and
-    the + under the pointer. */
+/** Today's number on the red mark — a 24px circle, the number centred and
+    tabular. */
+function TodayMark({ n }: { n: number }) {
+  return (
+    <span
+      data-today-mark
+      className="inline-flex size-6 shrink-0 items-center justify-center rounded-full text-sm font-semibold tabular-nums"
+      style={{ background: 'var(--today)', color: 'var(--on-today)' }}
+    >
+      {n}
+    </span>
+  )
+}
+
+/** One day of the grid: its number, today's red mark, the weekend's hatch,
+    and the + under the pointer. */
 function DayCell({
   day,
   first,
@@ -1041,6 +1057,7 @@ function DayCell({
   landing,
   cursor,
   onMake,
+  makesEvent,
 }: {
   day: number
   first: boolean
@@ -1050,12 +1067,15 @@ function DayCell({
   landing: boolean
   cursor: boolean
   onMake: (() => void) | undefined
+  makesEvent: boolean
 }) {
+  const adds = makesEvent ? W.addEventOn : W.addOn
   const n = dateOf(day)
   /* The first of a month says which month, so the weeks either side of it
      read without counting. */
   const said =
     n === 1 ? new Date(day * 86_400_000).toLocaleDateString(LOCALE, { day: 'numeric', month: 'short', timeZone: 'UTC' }) : String(n)
+  const month = n === 1 ? new Date(day * 86_400_000).toLocaleDateString(LOCALE, { month: 'short', timeZone: 'UTC' }) : null
   return (
     <div
       data-cal-day={isoOf(day)}
@@ -1072,30 +1092,31 @@ function DayCell({
       }}
     >
       <div className="relative flex items-center justify-center" style={{ height: DAY_HEAD }}>
-        <span
-          className="relative flex h-6 items-center text-sm tabular-nums"
-          style={{
-            color: today ? TODAY : dim || off ? 'var(--ink-3)' : 'var(--ink-2)',
-            fontWeight: today ? 600 : undefined,
-            opacity: dim && !today ? 0.72 : undefined,
-          }}
-        >
-          {said}
-          {today && (
-            <span
-              aria-hidden
-              data-today-dot
-              className="absolute size-1 rounded-full"
-              style={{ background: TODAY, bottom: -2, left: '50%', transform: 'translateX(-50%)' }}
-            />
-          )}
-        </span>
+        {today ? (
+          /* Today as Apple Calendar marks it: the number in white on the
+             system red, round, and a month's first day keeps its month
+             beside the mark as plain words — `calendar.md`, "Today". */
+          <span className="relative flex h-6 items-center gap-1 text-sm tabular-nums" style={{ color: 'var(--ink-2)' }}>
+            <TodayMark n={n} />
+            {month}
+          </span>
+        ) : (
+          <span
+            className="relative flex h-6 items-center text-sm tabular-nums"
+            style={{
+              color: dim || off ? 'var(--ink-3)' : 'var(--ink-2)',
+              opacity: dim ? 0.72 : undefined,
+            }}
+          >
+            {said}
+          </span>
+        )}
         {onMake && (
           <button
             type="button"
             data-cal-add={isoOf(day)}
-            aria-label={W.addOn(writtenDay(isoOf(day)))}
-            title={W.addOn(writtenDay(isoOf(day)))}
+            aria-label={adds(writtenDay(isoOf(day)))}
+            title={adds(writtenDay(isoOf(day)))}
             onClick={onMake}
             className="absolute top-1 right-1 flex size-6 items-center justify-center text-ink-3 mouse:hover:text-ink"
             style={{ borderRadius: 'var(--r-field)' }}
@@ -1225,7 +1246,7 @@ function Task({
   const top = DAY_HEAD + p.lane * LANE
   const name = (
     <>
-      {shows.id && <span className="shrink-0 tabular-nums" style={{ opacity: 0.72 }}>{`${t.key}-${t.number}`}</span>}
+      {shows.id && !t.event && <span className="shrink-0 tabular-nums" style={{ opacity: 0.72 }}>{`${t.key}-${t.number}`}</span>}
       <span data-cal-title-text className="min-w-0 flex-1 truncate">
         {t.title}
       </span>
@@ -1425,7 +1446,7 @@ function Tray({
             <span className="flex size-5 shrink-0 items-center justify-center">
               <Dot icon={t.icon} color={t.color} />
             </span>
-            {shows.id && <span className="shrink-0 text-sm tabular-nums text-ink-3">{`${t.key}-${t.number}`}</span>}
+            {shows.id && !t.event && <span className="shrink-0 text-sm tabular-nums text-ink-3">{`${t.key}-${t.number}`}</span>}
             <span className="min-w-0 flex-1 truncate">{t.title}</span>
             {shows.who && <Face t={t} who={who} size={24} />}
           </div>
@@ -1717,8 +1738,16 @@ function Agenda({
               <span>
                 {capital(new Date(`${isoOf(d)}T12:00:00`).toLocaleDateString(LOCALE, { weekday: 'long', day: 'numeric', month: 'long' }))}
               </span>
+              {/* Today's word in the mark's red, as Apple Calendar's list says
+                  it; tomorrow's quiet. */}
               {(d === today || d === today + 1) && (
-                <span className="text-sm font-normal text-ink-3">{d === today ? TIMELINE.today : W.tomorrow}</span>
+                <span
+                  data-today-word={d === today || undefined}
+                  className="text-sm"
+                  style={{ color: d === today ? 'var(--today)' : 'var(--ink-3)', fontWeight: d === today ? 500 : 400 }}
+                >
+                  {d === today ? TIMELINE.today : W.tomorrow}
+                </span>
               )}
             </div>
             <div style={panelStyle}>{list.map(({ t, ghost, from, to }, i) => row(t, ghost, from, to, i))}</div>
@@ -1823,14 +1852,15 @@ function PhoneDays({
             className="flex shrink-0 flex-col"
             style={{ background: BODY, borderRadius: 'var(--r-card)', padding: INSET }}
           >
-            <div
-              className="flex items-center gap-2 pr-4 pl-4 text-base font-medium"
-              style={{ height: HEAD_H, color: d === today ? TODAY : 'var(--ink)' }}
-            >
+            <div className="flex items-center gap-2 pr-4 pl-4 text-base font-medium" style={{ height: HEAD_H, color: 'var(--ink)' }}>
               <span>
                 {capital(new Date(`${isoOf(d)}T12:00:00`).toLocaleDateString(LOCALE, { weekday: 'long', day: 'numeric', month: 'long' }))}
               </span>
-              {d === today && <span className="text-sm font-normal text-ink-3">{TIMELINE.today}</span>}
+              {d === today && (
+                <span data-today-word className="text-sm font-medium" style={{ color: 'var(--today)' }}>
+                  {TIMELINE.today}
+                </span>
+              )}
             </div>
             <div style={{ background: PANEL, borderRadius: CORNER, overflow: 'hidden' }}>
               {(open.has(d) ? list : list.slice(0, PHONE_DAY)).map(({ t, ghost, to }, i) => {

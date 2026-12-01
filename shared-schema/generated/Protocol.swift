@@ -5669,6 +5669,7 @@ public enum API {
     // MARK: - ProjectClass
     public struct ProjectClass: Codable, Sendable {
         public let archivedAt: String?
+        public let calendar: Bool?
         public let createdAt: String
         public let deletedAt: String?
         public let description: String?
@@ -5677,6 +5678,7 @@ public enum API {
         public let name: String
         public let sample, severalAssignees: Bool
         public let slug: String
+        public let toolOrder: [String]?
         public let tools: [Tool]
         public let updatedAt: String
         public let weekStarts: Int
@@ -5685,19 +5687,23 @@ public enum API {
 
         public enum CodingKeys: String, CodingKey {
             case archivedAt = "archived_at"
+            case calendar
             case createdAt = "created_at"
             case deletedAt = "deleted_at"
             case description, id, key, name, sample
             case severalAssignees = "several_assignees"
-            case slug, tools
+            case slug
+            case toolOrder = "tool_order"
+            case tools
             case updatedAt = "updated_at"
             case weekStarts = "week_starts"
             case weekend
             case workspaceID = "workspace_id"
         }
 
-        public init(archivedAt: String?, createdAt: String, deletedAt: String?, description: String?, id: String, key: String, name: String, sample: Bool, severalAssignees: Bool, slug: String, tools: [Tool], updatedAt: String, weekStarts: Int, weekend: [Int], workspaceID: String) {
+        public init(archivedAt: String?, calendar: Bool?, createdAt: String, deletedAt: String?, description: String?, id: String, key: String, name: String, sample: Bool, severalAssignees: Bool, slug: String, toolOrder: [String]?, tools: [Tool], updatedAt: String, weekStarts: Int, weekend: [Int], workspaceID: String) {
             self.archivedAt = archivedAt
+            self.calendar = calendar
             self.createdAt = createdAt
             self.deletedAt = deletedAt
             self.description = description
@@ -5707,6 +5713,7 @@ public enum API {
             self.sample = sample
             self.severalAssignees = severalAssignees
             self.slug = slug
+            self.toolOrder = toolOrder
             self.tools = tools
             self.updatedAt = updatedAt
             self.weekStarts = weekStarts
@@ -5763,6 +5770,7 @@ public enum API {
     // MARK: - ProjectInList
     public struct ProjectInList: Codable, Sendable {
         public let archivedAt: String?
+        public let calendar: Bool?
         public let can: [String]?
         public let createdAt: String?
         public let deletedAt: String?
@@ -5777,6 +5785,7 @@ public enum API {
         public let sample: Bool
         public let severalAssignees: Bool?
         public let slug: String
+        public let toolOrder: [String]?
         public let tools: [Tool]
         public let updatedAt: String?
         public let weekStarts: Int?
@@ -5785,7 +5794,7 @@ public enum API {
 
         public enum CodingKeys: String, CodingKey {
             case archivedAt = "archived_at"
-            case can
+            case calendar, can
             case createdAt = "created_at"
             case deletedAt = "deleted_at"
             case description
@@ -5796,15 +5805,18 @@ public enum API {
             case markTint = "mark_tint"
             case name, sample
             case severalAssignees = "several_assignees"
-            case slug, tools
+            case slug
+            case toolOrder = "tool_order"
+            case tools
             case updatedAt = "updated_at"
             case weekStarts = "week_starts"
             case weekend
             case workspaceID = "workspace_id"
         }
 
-        public init(archivedAt: String?, can: [String]?, createdAt: String?, deletedAt: String?, description: String?, forAgents: ForAgents?, iconURL: String?, id: String, key: String, markIcon: String?, markTint: Int?, name: String, sample: Bool, severalAssignees: Bool?, slug: String, tools: [Tool], updatedAt: String?, weekStarts: Int?, weekend: [Int]?, workspaceID: String?) {
+        public init(archivedAt: String?, calendar: Bool?, can: [String]?, createdAt: String?, deletedAt: String?, description: String?, forAgents: ForAgents?, iconURL: String?, id: String, key: String, markIcon: String?, markTint: Int?, name: String, sample: Bool, severalAssignees: Bool?, slug: String, toolOrder: [String]?, tools: [Tool], updatedAt: String?, weekStarts: Int?, weekend: [Int]?, workspaceID: String?) {
             self.archivedAt = archivedAt
+            self.calendar = calendar
             self.can = can
             self.createdAt = createdAt
             self.deletedAt = deletedAt
@@ -5819,6 +5831,7 @@ public enum API {
             self.sample = sample
             self.severalAssignees = severalAssignees
             self.slug = slug
+            self.toolOrder = toolOrder
             self.tools = tools
             self.updatedAt = updatedAt
             self.weekStarts = weekStarts

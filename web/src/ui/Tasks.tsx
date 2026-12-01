@@ -72,6 +72,9 @@ export type TasksProps = {
   /** The Calendar tab — the same screen, drawn as the calendar alone, with
       no List, Board or Timeline beside it. */
   asCalendar?: boolean
+  /** Whether the project has its Tasks tool: without it the Calendar is its
+      events alone, with no task anywhere on it. */
+  hasTasks?: boolean
   /**
    * How the list is being looked at, all of it from the address.
    *
@@ -124,6 +127,7 @@ export function Tasks({
   openId,
   eventId = null,
   asCalendar = false,
+  hasTasks = true,
   mode,
   group,
   sort,
@@ -138,7 +142,10 @@ export function Tasks({
   /* The calendar's month or week, and the project's week it is laid out
      by — made before the read, which reads the weeks it shows. */
   const week = useWeek(projectId)
-  const cal = useCalendar(projectId, week.starts, usePhone())
+  /* A project's Calendar shows its events first — a call. */
+  const cal = useCalendar(projectId, week.starts, usePhone(), 'events')
+  /* Tasks, events or both; events alone where the project has no Tasks. */
+  const show = hasTasks ? cal.show : 'events'
   const {
     tasks,
     setTasks,
@@ -398,8 +405,8 @@ export function Tasks({
   }, [view, labels, status, who, meId, events.drawn])
   /* Tasks, events or both, as the View panel's Show says. */
   const shownOnCalendar = useMemo(
-    () => [...(cal.show === 'tasks' ? [] : eventItems), ...(cal.show === 'events' ? [] : calTasks)],
-    [eventItems, calTasks, cal.show],
+    () => [...(show === 'tasks' ? [] : eventItems), ...(show === 'events' ? [] : calTasks)],
+    [eventItems, calTasks, show],
   )
   /* An event opened: its address, which the window over the calendar
      follows; closed, back to the calendar. */
@@ -610,10 +617,18 @@ export function Tasks({
               side and this bar holds the tabs and the view. */}
           {canMake && wide && (
             <NewButton
-              label={MAKE.newTask}
+              /* On the Calendar it opens on an event, and says so. */
+              label={asCalendar ? EVENTS.newEvent : MAKE.newTask}
+              {...(asCalendar ? { testId: 'create-new-event' } : {})}
               variant="round"
               /* On the Calendar, a task or an event. */
-              what={asCalendar ? { ...(taskWhat() as Extract<What, { kind: 'task' }>), orEvent: true, me: meId } : taskWhat()}
+              what={
+                !asCalendar
+                  ? taskWhat()
+                  : hasTasks
+                    ? { ...(taskWhat() as Extract<What, { kind: 'task' }>), orEvent: true, eventFirst: true, me: meId }
+                    : { kind: 'event', projectId, me: meId }
+              }
               onMade={async () => {
                 await Promise.all([load(), asCalendar ? events.refresh() : Promise.resolve()])
               }}
@@ -669,7 +684,11 @@ export function Tasks({
           onShows={setShows}
           onPick={onNavigate}
           {...(view === 'calendar' && !phone
-            ? { calScale: { value: cal.chosen, onPick: cal.setScale }, calShow: { value: cal.show, onPick: cal.setShow } }
+            ? {
+                calScale: { value: cal.chosen, onPick: cal.setScale },
+                ...(hasTasks ? { calShow: { value: cal.show, onPick: cal.setShow } } : {}),
+                eventsOnly: show === 'events',
+              }
             : {})}
         />
       </Toolbar>
@@ -840,7 +859,22 @@ export function Tasks({
             <NewDialog
               open={makingOn !== null}
               /* Task or Event at its head: days drawn can be either. */
-              what={{ ...(taskWhat() as Extract<What, { kind: 'task' }>), ...(makingOn ?? {}), orEvent: canMake, me: meId }}
+              what={
+                hasTasks
+                  ? {
+                      ...(taskWhat() as Extract<What, { kind: 'task' }>),
+                      ...(makingOn ?? {}),
+                      orEvent: canMake,
+                      eventFirst: asCalendar,
+                      me: meId,
+                    }
+                  : {
+                      kind: 'event',
+                      projectId,
+                      ...(makingOn ? { starts: makingOn.starts ?? makingOn.due, due: makingOn.due } : {}),
+                      me: meId,
+                    }
+              }
               onClose={() => setMakingOn(null)}
               onMade={async () => {
                 await Promise.all([load(), events.refresh()])
@@ -854,6 +888,7 @@ export function Tasks({
               onMade={() => events.refresh()}
             />
             <CalendarView
+              makesEvent={asCalendar}
               tasks={shownOnCalendar}
               ready={calendarReady && events.ready}
               cal={cal}
@@ -865,7 +900,7 @@ export function Tasks({
               onDates={calDates}
               onDeleteEvent={deleteEvent}
               onNear={(c) => c.event && ahead(c.event.id)}
-              showing={{ value: cal.show, onPick: cal.setShow }}
+              {...(hasTasks ? { showing: { value: cal.show, onPick: cal.setShow } } : {})}
               onMake={canMake ? (day) => setMakingOn({ due: day }) : undefined}
               onDraw={canMake ? (from, to) => setMakingOn(from === to ? { due: to } : { due: to, starts: from }) : undefined}
               who={calWho}
@@ -891,7 +926,8 @@ export function Tasks({
                     onShows={setShows}
                     onPick={onNavigate}
                     calScale={{ value: cal.chosen, onPick: cal.setScale }}
-                    calShow={{ value: cal.show, onPick: cal.setShow }}
+                    {...(hasTasks ? { calShow: { value: cal.show, onPick: cal.setShow } } : {})}
+                    eventsOnly={show === 'events'}
                     onToday={cal.toToday}
                   />
                 ) : null

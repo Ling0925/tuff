@@ -2,7 +2,7 @@ import { PROJECT_SAID as W } from '../../words/project.js'
 import { type IconName, ProjectMark, markOf } from '../icons.jsx'
 import { Popover } from '../kit.jsx'
 import { Icon } from '../glyphs.jsx'
-import { TOOL_ICON, LABEL, tabs } from '../../data/tools.js'
+import { TOOL_ICON, LABEL, tabs, toolsOf } from '../../data/tools.js'
 import { type ProjectProps } from '../Project.jsx'
 import { type ProjectFrame } from './useProjectFrame.js'
 
@@ -70,7 +70,7 @@ export function projectHead({
                       a mouse's row. */}
               {phone ? (
                 <div className="grid grid-cols-2 gap-2 px-3 pt-1 pb-3">
-                  {tabs(project.tools, canReadActivity, canSettings).map((t) => (
+                  {tabs(toolsOf(project), canReadActivity, canSettings).map((t) => (
                     <button
                       key={t}
                       data-tool={t}
@@ -96,7 +96,7 @@ export function projectHead({
                   ))}
                 </div>
               ) : (
-                tabs(project.tools, canReadActivity, canSettings).map((t) => (
+                tabs(toolsOf(project), canReadActivity, canSettings).map((t) => (
                   <button
                     key={t}
                     data-row

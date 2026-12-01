@@ -470,6 +470,12 @@
    */
   --due: #c93400;
   --danger: #ff3b30;
+  /* Today on a calendar: Apple Calendar's mark, the system red filled
+     round the day's number. The same
+     red as danger, named apart: it says where you are, not that anything
+     is wrong, and the two may part. */
+  --today: #ff3b30;
+  --on-today: #ffffff;
   /* The ground under a red row a pointer is on — a menu's Delete. The
      danger itself at a tenth, so the row reads as the same red thing lit
      rather than as a grey highlight on red words. */
@@ -902,6 +908,24 @@
      highlight arriving at something already lit. */
   [data-fluid] [data-row]:hover:not([data-selected]) {
     background: transparent;
+  }
+
+  /* While rows are carried, and until the hand moves after: only the
+     carried one answers the pointer. The others slide under it with their
+     own grounds — the selected one's going with its row — and none of them
+     lights for a pointer passing over it on the way. `useLift`. */
+  [data-dragging] [data-lift]:not([data-lifted]) {
+    pointer-events: none;
+  }
+  /* After the drop the rows still take a press — a tap that does not move
+     is a press — and only stay unlit until the hand moves. */
+  [data-dragging] [data-row]:hover:not([data-selected]),
+  [data-lift-settling] [data-row]:hover:not([data-selected]) {
+    background: transparent;
+  }
+  [data-dragging] [data-control]:hover::after,
+  [data-lift-settling] [data-control]:hover::after {
+    opacity: 0;
   }
 
   /* Numbers in a column line up; a date that jitters as it changes reads as
@@ -1597,6 +1621,8 @@
   --on-accent: #ffffff;
   --due: #ff9f0a;
   --danger: #ff453a;
+  --today: #ff453a;
+  --on-today: #ffffff;
   --gh-open: #3fb950;
   --gh-merged: #ab7df8;
   --gh-closed: #f85149;

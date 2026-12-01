@@ -56,13 +56,14 @@ export function parityTools(k: Kit): void {
 
   made.update_project = server.tool(
     'update_project',
-    "Change a project's settings: its name, its description, which tools it has (posts, tasks, files, messages — at least one), its mark (mark_icon, and mark_tint 0–9; null gives the project its own back), whether a task may have several assignees (several_assignees; off, a task has one), and its week: the day it starts on (week_starts, 1 Monday … 7 Sunday) and its weekend days (weekend, ISO days, at most six). Only what is given changes. Only somebody who holds the project's settings right can.",
+    "Change a project's settings: its name, its description, which tools it has (posts, tasks, files, messages, and calendar on or off — at least one of the five), its mark (mark_icon, and mark_tint 0–9; null gives the project its own back), whether a task may have several assignees (several_assignees; off, a task has one), and its week: the day it starts on (week_starts, 1 Monday … 7 Sunday) and its weekend days (weekend, ISO days, at most six). Only what is given changes. Only somebody who holds the project's settings right can.",
     {
       project_id: z.uuid(),
       name: z.string().min(1).max(200).optional(),
       /** '' clears it. */
       description: z.string().max(2000).optional(),
-      tools: z.array(Tool).min(1).optional(),
+      tools: z.array(Tool).optional(),
+      calendar: z.boolean().optional().describe('The Calendar tool: its tasks and events by date.'),
       mark_icon: MarkIcon.nullable().optional(),
       mark_tint: MarkTint.nullable().optional(),
       several_assignees: z.boolean().optional(),

@@ -78,7 +78,7 @@ projects.get('/projects', async (c) => {
     ctx.workspaceId,
     (tx) =>
       tx<{ id: string; name: string; created_at: string; icon_key: string | null; cursor_at: string }[]>`
-      select p.id, p.slug, p.key, p.name, p.description, p.tools, p.archived_at, p.sample,
+      select p.id, p.slug, p.key, p.name, p.description, p.tools, p.calendar, p.tool_order, p.archived_at, p.sample,
              p.several_assignees, p.week_starts, p.weekend, p.created_at, p.icon_key, p.mark_icon, p.mark_tint, sp.sort_key,
              to_char(p.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as cursor_at
       from project p
@@ -148,7 +148,10 @@ projects.post('/projects', async (c) => {
     .object({
       name: z.string().min(1).max(200),
       description: z.string().max(2000).nullish(),
-      tools: z.array(Tool).nonempty().optional(),
+      tools: z.array(Tool).optional(),
+      /* The Calendar tool. Its own flag beside
+         `tools`, so an app that decodes the four is never handed a fifth. */
+      calendar: z.boolean().optional(),
       /* First tasks to start from. */
       template: ProjectTemplate.optional(),
       /* Its mark, when the screen that made it drew one: what was shown
@@ -161,6 +164,9 @@ projects.post('/projects', async (c) => {
 
   const id = uuidv7()
   const tools = body.data.tools ?? ['posts', 'tasks', 'files', 'messages']
+  const calendar = body.data.calendar ?? true
+  /* At least one of the five. */
+  if (tools.length === 0 && !calendar) return c.json({ error: { code: 'invalid', message: 'A project needs at least one tool.' } }, 400)
   /* Filled inside the transaction below. An object rather than a `let`,
      because the compiler cannot see that the closure ran. */
   const made: { slug: string | undefined; key: string | undefined } = {
@@ -176,6 +182,7 @@ projects.post('/projects', async (c) => {
       name: body.data.name,
       description: body.data.description ?? null,
       tools,
+      calendar,
       /* A template's mark comes with it: the first-project screen draws the
          project with it before it is made. */
       markIcon: body.data.mark_icon ?? plan?.icon ?? null,
@@ -213,7 +220,7 @@ projects.post('/projects', async (c) => {
     }
     await record(tx, ctx, 'project.create', { projectId: id, objectType: 'project', objectId: id })
   })
-  return c.json({ id, name: body.data.name, tools, slug: made.slug, key: made.key }, 201)
+  return c.json({ id, name: body.data.name, tools, calendar, slug: made.slug, key: made.key }, 201)
 })
 
 /**
@@ -231,6 +238,8 @@ export async function projectWithItsPlaces(
     name: string
     description: string | null
     tools: readonly string[]
+    /** The Calendar tool; on when unsaid. */
+    calendar?: boolean
     markIcon: string | null
     markTint: number | null
     language: Language
@@ -238,9 +247,9 @@ export async function projectWithItsPlaces(
 ): Promise<{ slug: string | undefined; key: string | undefined; lists: Map<string, string> }> {
   const { id } = p
   await tx`
-    insert into project (id, workspace_id, name, description, tools, mark_icon, mark_tint)
+    insert into project (id, workspace_id, name, description, tools, calendar, mark_icon, mark_tint)
     values (${id}, ${ctx.workspaceId}, ${p.name},
-            ${p.description}, ${p.tools as string[]}::tool_kind[],
+            ${p.description}, ${p.tools as string[]}::tool_kind[], ${p.calendar ?? true},
             ${p.markIcon}, ${p.markTint})`
   // Whoever made it is on it. A project its creator cannot see is not a safer
   // default, it is a broken one.
@@ -687,7 +696,7 @@ projects.get('/projects/:id', async (c) => {
   const id = c.req.param('id')
   const row = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
     const [p] = await tx`
-      select id, slug, key, name, description, tools, archived_at, sample, several_assignees, week_starts, weekend, created_at,
+      select id, slug, key, name, description, tools, calendar, tool_order, archived_at, sample, several_assignees, week_starts, weekend, created_at,
              /* Its instructions for agents, read as the asker reads any
                 document of the project. */
              (select json_build_object('id', f.id, 'number', f.number, 'name', f.name) from file f
@@ -716,7 +725,15 @@ projects.patch('/projects/:id', async (c) => {
     .object({
       name: z.string().min(1).max(200).optional(),
       description: z.string().max(2000).nullish(),
-      tools: z.array(Tool).nonempty().optional(),
+      tools: z.array(Tool).optional(),
+      /* The Calendar tool, on or off. */
+      calendar: z.boolean().optional(),
+      /* The order of the five tools, all five. */
+      tool_order: z
+        .array(z.enum(['tasks', 'messages', 'calendar', 'files', 'posts']))
+        .length(5)
+        .refine((t) => new Set(t).size === 5)
+        .optional(),
       /* What the mark looks like. */
       mark_icon: MarkIcon.nullish(),
       mark_tint: MarkTint.nullish(),
@@ -743,9 +760,16 @@ projects.patch('/projects/:id', async (c) => {
    * them. The same question for all six; it refuses an agent too, which
    * never runs a project.
    */
+  /* One the asker cannot see is not there — whatever they would have
+     been refused. */
+  const seen = await withActor(ctx.actorId, ctx.workspaceId, (tx) => tx`select 1 from project where id = ${id} and deleted_at is null`)
+  if (!seen.length) return c.json(missing, 404)
   if (!allowIn(ctx, 'project.tools', id)) {
     return c.json({ error: { code: 'forbidden' } }, 403)
   }
+  /* The order of the tools is a person's arranging, at the screen — never
+     through a token, as the order of a sidebar is not. */
+  if (body.data.tool_order && (ctx.viaMcp || ctx.viaGithub || ctx.viaImport)) return c.json({ error: { code: 'forbidden' } }, 403)
 
   const updated = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
     const [was] = await tx<
@@ -753,6 +777,8 @@ projects.patch('/projects/:id', async (c) => {
         name: string
         description: string | null
         tools: string[]
+        calendar: boolean
+        tool_order: string[] | null
         mark_icon: string | null
         mark_tint: number | null
         several_assignees: boolean
@@ -760,13 +786,17 @@ projects.patch('/projects/:id', async (c) => {
         weekend: number[]
       }[]
     >`
-      select name, description, tools, mark_icon, mark_tint, several_assignees, week_starts, weekend from project
+      select name, description, tools, calendar, tool_order, mark_icon, mark_tint, several_assignees, week_starts, weekend from project
       where id = ${id} and deleted_at is null`
+    /* At least one of the five, as it will be. */
+    if (was && (body.data.tools ?? was.tools).length === 0 && !(body.data.calendar ?? was.calendar)) return 'no_tools' as const
     const rows = await tx<{ id: string }[]>`
       update project set
         name = coalesce(${body.data.name ?? null}, name),
         description = coalesce(${body.data.description ?? null}, description),
         tools = coalesce(${body.data.tools ?? null}::tool_kind[], tools),
+        calendar = coalesce(${body.data.calendar ?? null}::boolean, calendar),
+        tool_order = coalesce(${body.data.tool_order ?? null}::text[], tool_order),
         mark_icon = ${setsIcon ? (body.data.mark_icon ?? null) : tx`mark_icon`},
         mark_tint = ${setsTint ? (body.data.mark_tint ?? null) : tx`mark_tint`},
         several_assignees = coalesce(${body.data.several_assignees ?? null}::boolean, several_assignees),
@@ -788,8 +818,16 @@ projects.patch('/projects/:id', async (c) => {
     if (body.data.description !== undefined && text !== (was?.description ?? '')) {
       meta.described = text.length > 0
     }
-    if (body.data.tools && was && body.data.tools.join() !== was.tools.join()) {
-      meta.tools = body.data.tools
+    /* The tools as they are now, the Calendar among them where it is on —
+       one list, as the switches show them. */
+    const calendarMoved = body.data.calendar !== undefined && was && body.data.calendar !== was.calendar
+    if (was && ((body.data.tools && body.data.tools.join() !== was.tools.join()) || calendarMoved)) {
+      const now = body.data.tools ?? was.tools
+      meta.tools = (body.data.calendar ?? was.calendar) ? [...now, 'calendar'] : now
+    }
+    /* The tools' new order, when it moved. */
+    if (body.data.tool_order && was && body.data.tool_order.join() !== (was.tool_order ?? []).join()) {
+      meta.tool_order = body.data.tool_order
     }
     /* Which half of the mark moved, and only if it did: picking the colour
        it already was is not a change. */
@@ -829,6 +867,7 @@ projects.patch('/projects/:id', async (c) => {
     }
     return rows.length > 0
   })
+  if (updated === 'no_tools') return c.json({ error: { code: 'invalid', message: 'A project needs at least one tool.' } }, 400)
   return updated ? c.json({ ok: true }) : c.json(missing, 404)
 })
 

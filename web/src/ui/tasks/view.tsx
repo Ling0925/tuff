@@ -299,6 +299,8 @@ export type ViewProps = {
   calScale?: { value: 'month' | 'week' | 'agenda'; onPick: (to: 'month' | 'week' | 'agenda') => void }
   /** Tasks, events or both. */
   calShow?: { value: 'both' | 'tasks' | 'events'; onPick: (to: 'both' | 'tasks' | 'events') => void }
+  /** The calendar shows events alone: what narrows or draws a task is not offered. */
+  eventsOnly?: boolean
 }
 
 /**
@@ -327,6 +329,7 @@ function ViewAnswers({
   scale,
   calScale,
   calShow,
+  eventsOnly = false,
 }: ViewProps) {
   const statusPicked = new Set(status.split(',').filter(Boolean))
   const picked = new Set(labels ? labels.split(',').filter(Boolean) : [])
@@ -589,11 +592,18 @@ function ViewAnswers({
       )}
       {/* Whose, by name. It was everyone or mine,
           which narrows a list to one person only if that person is you. */}
-      <WhoFilter value={who} people={people} meId={meId} onPick={(v) => onPick({ who: v })} />
+      <WhoFilter
+        value={who}
+        people={people}
+        meId={meId}
+        onPick={(v) => onPick({ who: v })}
+        /* For events, whose is who is on it. */
+        {...(calendar && eventsOnly ? { label: CALENDAR.people } : {})}
+      />
       {/* The calendar's statuses: which lists' tasks it shows, any of
           those picked; none picked is every list — the labels' own
           chips, each with its list's mark. */}
-      {calendar && lists.length > 0 && (
+      {calendar && !eventsOnly && lists.length > 0 && (
         <div className="flex flex-col gap-2 px-4 pt-3 pb-1">
           <span className="text-base text-ink-2">{CALENDAR.status}</span>
           <div className="flex flex-wrap gap-2" data-testid="view-status">
@@ -628,7 +638,7 @@ function ViewAnswers({
           </div>
         </div>
       )}
-      {allLabels.length > 0 && (
+      {allLabels.length > 0 && !(calendar && eventsOnly) && (
         <div className="flex flex-col gap-2 px-4 pt-3 pb-1">
           <span className="text-base text-ink-2">{FACTS.labels}</span>
           {/* Any of those picked; none picked is every task. */}
@@ -662,20 +672,28 @@ function ViewAnswers({
           </div>
         </div>
       )}
-      {
+      {!(calendar && eventsOnly) && (
         <div className="px-4 pt-3 pb-1 text-base text-ink-3">
           {/* On this machine, not in the address: which columns somebody
             likes is not a thing a team has an answer to, and a link
             should not rearrange the rows of whoever opens it. */}
           {calendar ? CALENDAR.showOnTask : arranging || timeline ? W.showOnRow : W.showOnCard}
         </div>
-      }
+      )}
       {/* Two by two, across the width like the answers above. Three fitted
           on one line and four do not — "Due date" folds in half at a
           quarter of 280 pixels — and a row of switches at their own sizes
           leaves a ragged second line under a column of controls that all
           end in the same place. */}
-      <div className="grid grid-cols-2 gap-2 px-4 pt-1 pb-3">
+      {/* Events alone end on the person filter: the eight it lacks, so the
+          panel closes as far under its last control as it does under the
+          switches — the inset it opens with. */}
+      {calendar && eventsOnly && <div aria-hidden data-panel-foot className="h-2 shrink-0" />}
+      <div
+        className="grid grid-cols-2 gap-2 px-4 pt-1 pb-3"
+        data-shows-grid
+        style={calendar && eventsOnly ? { display: 'none' } : undefined}
+      >
         {(timeline || calendar
           ? /* A timeline row's name: its number and who has it — the rest
                of a card has nowhere to go on a row of the scale. */
@@ -1054,11 +1072,14 @@ function WhoFilter({
   people,
   meId,
   onPick,
+  label = W.assignedTo,
 }: {
   value: string
   people: { actor_id: string; name: string; avatar_url?: string | null | undefined }[]
   meId?: string | undefined
   onPick: (v: string) => void
+  /** What it is called where it is not whom a task is assigned to. */
+  label?: string
 }) {
   const [at, setAt] = useState<{ x: number; y: number; r: number } | null>(null)
   const [typed, setTyped] = useState('')
@@ -1113,7 +1134,7 @@ function WhoFilter({
 
   return (
     <div className="flex flex-col gap-2 px-4 pt-3 pb-1">
-      <span className="text-base text-ink-2">{W.assignedTo}</span>
+      <span className="text-base text-ink-2">{label}</span>
       <button
         ref={box}
         data-testid="view-who"

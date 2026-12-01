@@ -495,11 +495,12 @@ export function tuffServer(given: Call, site: string, reader?: Reader): McpServe
    */
   made.create_project = server.tool(
     'create_project',
-    'Start a project. It starts with six lists (Backlog, Todo, In Progress, In Review, Done, Canceled), three labels and a channel called main; lists and labels given here are added after those, which stay — rename them with update_list and update_label. tools are the parts it has (all four unless said). mark_icon and mark_tint (0–9) draw its mark. template (launch, client or sprint) gives it a template’s first tasks and document. Answers with its id, name, key (the start of its task handles), url, and the ids of the lists and labels it made.',
+    'Start a project. It starts with six lists (Backlog, Todo, In Progress, In Review, Done, Canceled), three labels and a channel called main; lists and labels given here are added after those, which stay — rename them with update_list and update_label. tools are the parts it has (all four unless said), and calendar whether it has the Calendar (on unless false). mark_icon and mark_tint (0–9) draw its mark. template (launch, client or sprint) gives it a template’s first tasks and document. Answers with its id, name, key (the start of its task handles), url, and the ids of the lists and labels it made.',
     {
       name: z.string(),
       description: z.string().nullish(),
       tools: z.array(z.enum(['posts', 'tasks', 'files', 'messages'])).optional(),
+      calendar: z.boolean().optional(),
       template: ProjectTemplate.optional(),
       mark_icon: MarkIcon.optional(),
       mark_tint: MarkTint.optional(),

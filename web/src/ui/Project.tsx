@@ -8,7 +8,6 @@ import { FileDetail } from './FileDetail.jsx'
 import { PostDetail } from './PostDetail.jsx'
 import { Chat } from './Chat.jsx'
 import { ToolbarSlot } from './kit.jsx'
-import { ORDER } from '../data/tools.js'
 import { type Room } from './Sidebar.jsx'
 import { filesList } from './project/filesList.jsx'
 import { postsList } from './project/postsList.jsx'
@@ -55,7 +54,9 @@ export type FileRow = DocRow & {
   author_avatar_url?: string | null
 }
 
-export const firstTool = (tools: string[]): string => ORDER.find((t) => tools.includes(t)) ?? tools[0] ?? 'tasks'
+/* The first of the project's tools in its own order (`toolsOf`) — a project
+   that put Chat first opens on Chat. */
+export const firstTool = (tools: string[]): string => tools[0] ?? 'tasks'
 
 export type ProjectProps = {
   project: Project
@@ -175,6 +176,7 @@ export function Project({
     waiting,
     warmRooms,
     asked,
+    liftTool,
   } = useProjectFrame({
     project,
     canReadActivity,
@@ -184,6 +186,7 @@ export function Project({
     tool,
     objectId,
     navigate,
+    onChanged,
   })
   /* Folded into the sidebar only where the sidebar has a place for it:
      below the breakpoint, or before the sidebar has drawn the project's
@@ -319,6 +322,7 @@ export function Project({
         folded,
         moving: foldMoving,
         slot: foldPlace,
+        liftTool,
       })}
 
       {/* The work, the third sheet. The two columns beside it are chrome and
@@ -477,6 +481,7 @@ export function Project({
                 /* The Calendar tab; an event's address opens it with the
                    event's window over it, and no task. */
                 asCalendar={shown === 'calendar'}
+                hasTasks={project.tools.includes('tasks')}
                 openId={tool === 'events' ? null : objectId}
                 eventId={tool === 'events' ? objectId : null}
                 mode={shown === 'calendar' ? 'calendar' : mode}

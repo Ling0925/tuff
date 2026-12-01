@@ -135,6 +135,7 @@ export const VERBS = say({
   changedTimeOn: ['changed time on', 'a modifié le temps sur'],
   renamedProject: ['renamed the project', 'a renommé le projet'],
   changedTools: ['changed the project’s tools', 'a modifié les outils du projet'],
+  reorderedTools: ['reordered the project’s tools', 'a réorganisé les outils du projet'],
   wroteProjectBody: ['wrote the project description', 'a rédigé la description du projet'],
   clearedProjectBody: ['cleared the project description', 'a effacé la description du projet'],
   /* Several people on a task, or one. */

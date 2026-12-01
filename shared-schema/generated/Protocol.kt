@@ -4127,6 +4127,8 @@ data class ProjectClass (
     @SerialName("archived_at")
     val archivedAt: String? = null,
 
+    val calendar: Boolean? = null,
+
     @SerialName("created_at")
     val createdAt: String,
 
@@ -4143,6 +4145,10 @@ data class ProjectClass (
     val severalAssignees: Boolean,
 
     val slug: String,
+
+    @SerialName("tool_order")
+    val toolOrder: List<String>? = null,
+
     val tools: List<Tool>,
 
     @SerialName("updated_at")
@@ -4190,6 +4196,7 @@ data class ProjectInList (
     @SerialName("archived_at")
     val archivedAt: String? = null,
 
+    val calendar: Boolean? = null,
     val can: List<String>? = null,
 
     @SerialName("created_at")
@@ -4222,6 +4229,10 @@ data class ProjectInList (
     val severalAssignees: Boolean? = null,
 
     val slug: String,
+
+    @SerialName("tool_order")
+    val toolOrder: List<String>? = null,
+
     val tools: List<Tool>,
 
     @SerialName("updated_at")

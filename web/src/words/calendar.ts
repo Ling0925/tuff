@@ -19,6 +19,8 @@ export const CALENDAR = say({
   showBoth: ['Both', 'Les deux'],
   showTasks: ['Tasks', 'Tâches'],
   showEvents: ['Events', 'Événements'],
+  /* Whose, when the calendar shows events alone: who is on them. */
+  people: ['People', 'Personnes'],
   /* The switches at the panel's foot. */
   showOnTask: ['Show on each task', 'Afficher sur chaque tâche'],
   /* The switch for a repeating task's faint next repeat. */
@@ -38,6 +40,7 @@ export const CALENDAR = say({
   more: [(n: number) => `+${n} more`, (n: number) => `+${n} autres`],
   /* A day's + under the pointer. */
   addOn: [(day: string) => `Add task on ${day}`, (day: string) => `Ajouter une tâche le ${day}`],
+  addEventOn: [(day: string) => `Add event on ${day}`, (day: string) => `Ajouter un événement le ${day}`],
 
   /* On a phone: a month with nothing on it. */
   nothingThisMonth: ['Nothing this month', 'Rien ce mois-ci'],
