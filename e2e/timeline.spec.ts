@@ -155,6 +155,35 @@ test('the timeline opens whole with today in the middle; bars move by days, ⌘Z
   expect(held.length).toBeGreaterThan(20)
   expect(Math.max(...held) - Math.min(...held)).toBeLessThanOrEqual(0.5)
 
+  /* The block's foot is round only at the end of the rows: above it the
+     block goes on past the window's edge. */
+  const foot = () =>
+    page.locator('[data-timeline-scroll]').evaluate((el) => ({
+      more: Math.ceil(el.scrollTop + el.clientHeight) < el.scrollHeight - 2,
+      radius: getComputedStyle(el).borderBottomLeftRadius,
+    }))
+  await page.locator('[data-timeline-scroll]').evaluate((el) => {
+    el.scrollTop = 0
+  })
+  await expect
+    .poll(async () => {
+      const f = await foot()
+      return f.more ? f.radius === '0px' : f.radius !== '0px'
+    })
+    .toBe(true)
+  /* At the end — scrolled there again each time, since rows a band reads
+     on as its end comes near make the end further. */
+  await expect
+    .poll(async () => {
+      await page.locator('[data-timeline-scroll]').evaluate((el) => {
+        el.scrollTop = el.scrollHeight
+      })
+      await page.waitForTimeout(100)
+      const f = await foot()
+      return !f.more && f.radius !== '0px'
+    })
+    .toBe(true)
+
   /* A task dated off the window has a mark at that edge, with its day; pressed,
      it brings the bar into view. */
   const away = page.locator(`[data-timeline-row="${s.tasks.far.id}"] [data-away="right"]`)

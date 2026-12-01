@@ -259,9 +259,14 @@ export function TimelineView({
      cut the scroll short to the narrower scale. */
   const middleDay = useRef<number | null>(null)
   const scaleOf = useRef(px)
+  /* Whether the rows are scrolled to their end: the block's foot is round
+     only there. Above it the block goes on past the window's edge, and a
+     round foot drawn at the edge said the work ended where it does not. */
+  const [atFoot, setAtFoot] = useState(true)
   const read = useCallback(() => {
     const el = scroller.current
     if (!el) return
+    setAtFoot(Math.ceil(el.scrollTop + el.clientHeight) >= el.scrollHeight - 2)
     if (el.clientWidth > names) middleDay.current = origin + (el.scrollLeft + (el.clientWidth - names) / 2) / scaleOf.current
     /* What is drawn moves in steps of a whole window, not a pixel: the
        scroll is the compositor's, and the screen is drawn again only when
@@ -285,6 +290,7 @@ export function TimelineView({
   const settle = useCallback(() => {
     const el = scroller.current
     if (!el) return
+    setAtFoot(Math.ceil(el.scrollTop + el.clientHeight) >= el.scrollHeight - 2)
     const from = origin + Math.ceil(el.scrollLeft / px)
     const to = origin + Math.floor((el.scrollLeft + el.clientWidth - names) / px) - 1
     setSeen((v) => (v && v.from === from && v.to === to ? v : { from, to }))
@@ -1087,7 +1093,16 @@ export function TimelineView({
             data-timeline-scroll
             onScroll={onScroll}
             className="relative min-h-0 flex-1 overflow-auto"
-            style={{ overscrollBehaviorX: 'contain', background: BODY, borderRadius: `calc(var(--r-card) + ${SIDE}px)` }}
+            style={{
+              overscrollBehaviorX: 'contain',
+              background: BODY,
+              /* Four corners named, never a shorthand with a corner over it:
+                 React clearing the corner took the shorthand's with it. */
+              borderTopLeftRadius: `calc(var(--r-card) + ${SIDE}px)`,
+              borderTopRightRadius: `calc(var(--r-card) + ${SIDE}px)`,
+              borderBottomLeftRadius: atFoot ? `calc(var(--r-card) + ${SIDE}px)` : 0,
+              borderBottomRightRadius: atFoot ? `calc(var(--r-card) + ${SIDE}px)` : 0,
+            }}
           >
             {ready && (
               /* Clipped, not scrolled: a bar dated past the reach is cut at
