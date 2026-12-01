@@ -448,3 +448,11 @@ test('the second review: the person’s permissions read in any letter case and 
   writeFileSync(join(d, 'real.json'), '{ "mcpServers": {} }')
   assert.notEqual(agyFingerprint([join(d, 'link.json')]), before)
 })
+
+test('the third review: more than 500 project files that may hold grants stop a run, as the other caps do', () => {
+  const w = agyWorld()
+  const projects = join(w.home, '.gemini', 'config', 'projects')
+  mkdirSync(projects, { recursive: true })
+  for (let i = 0; i < 501; i++) writeFileSync(join(projects, `p${i}.json`), '{}')
+  assert.deepEqual(agyIsolation({ dir: w.dir, server: SERVER, home: w.home }).refuse, [{ file: projects, why: 'capped' }])
+})
