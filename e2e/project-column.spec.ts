@@ -51,6 +51,8 @@ test('the project column folds into the sidebar, is navigated from there, is kep
   const toggle = page.getByTestId('tools-fold')
   const before = (await toggle.boundingBox())!
   await expect(toggle).toHaveAttribute('aria-pressed', 'false')
+  /* The open project's row, lit while its tools have a column of their own. */
+  const openId = (await page.locator('aside [data-project][data-selected]').getAttribute('data-order'))!
 
   // Folded with the pointer, it travels: many frames, one direction, no step back.
   const fold = await edges(page, () => toggle.click())
@@ -70,7 +72,9 @@ test('the project column folds into the sidebar, is navigated from there, is kep
   const nested = page.locator('aside [data-fold-tools] [data-side-tool]')
   await expect(nested.first()).toBeVisible()
   await expect(page.locator('aside [data-fold-tools] [data-selected]')).toHaveAttribute('data-side-tool', 'tasks')
-  const projectRow = page.locator('aside [data-project][data-selected]')
+  /* Its row is not lit any more: the lit tool under it says where you are. */
+  const projectRow = page.locator(`aside [data-project][data-order="${openId}"]`)
+  await expect(projectRow).not.toHaveAttribute('data-selected', /.*/)
   const rowBox = (await projectRow.boundingBox())!
   const firstTool = (await nested.first().boundingBox())!
   expect(firstTool.y).toBeGreaterThan(rowBox.y + rowBox.height - 1)
@@ -79,7 +83,7 @@ test('the project column folds into the sidebar, is navigated from there, is kep
       .locator(sel)
       .first()
       .evaluate((el) => Math.round(el.querySelector('svg, span')!.getBoundingClientRect().left))
-  expect(await icon('aside [data-fold-tools] [data-side-tool]')).toBeGreaterThan(await icon('aside [data-project][data-selected]'))
+  expect(await icon('aside [data-fold-tools] [data-side-tool]')).toBeGreaterThan(await icon(`aside [data-project][data-order="${openId}"]`))
 
   // And they go where the column's went.
   const second = nested.nth(1)
