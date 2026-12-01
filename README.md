@@ -47,6 +47,19 @@ blockers. **My Tasks** shows what's assigned to you across every project.
 <br>
 
 <picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/timeline-dark.webp">
+  <img alt="Timeline: a project's tasks as bars on a scale of days, grouped by list, with today's line in the middle and two deadlines drawn as diamonds." src="docs/readme/timeline-light.webp">
+</picture>
+
+### Timeline
+
+Tasks with a start and a due date are bars on a scale of days, grouped by
+list. Drag a bar to move it, pull an end to change one date, or draw dates
+on an empty row. Arrows show what blocks what.
+
+<br>
+
+<picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/readme/chat-dark.webp">
   <img alt="Chat: the board with the project's channel open beside it. An AI agent has answered a question in the channel." src="docs/readme/chat-light.webp">
 </picture>
