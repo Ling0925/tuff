@@ -392,7 +392,11 @@ export function Tasks({
       who === 'all' || (who === 'mine' ? ids.includes(meId) : who === 'none' ? ids.length === 0 : ids.includes(who))
     return events.drawn.filter((d) => fits(d.event.participant_ids)).map(eventOnCalendar)
   }, [view, labels, status, who, meId, events.drawn])
-  const shownOnCalendar = useMemo(() => [...eventItems, ...calTasks], [eventItems, calTasks])
+  /* Tasks, events or both, as the View panel's Show says. */
+  const shownOnCalendar = useMemo(
+    () => [...(cal.show === 'tasks' ? [] : eventItems), ...(cal.show === 'events' ? [] : calTasks)],
+    [eventItems, calTasks, cal.show],
+  )
   /* An event opened: its address, which the window over the calendar
      follows; closed, back to the calendar. */
   const openEvent = (id: string) => onNavigate({ tool: 'events', objectId: id })
@@ -645,7 +649,9 @@ export function Tasks({
           shows={shows}
           onShows={setShows}
           onPick={onNavigate}
-          {...(view === 'calendar' && !phone ? { calScale: { value: cal.chosen, onPick: cal.setScale } } : {})}
+          {...(view === 'calendar' && !phone
+            ? { calScale: { value: cal.chosen, onPick: cal.setScale }, calShow: { value: cal.show, onPick: cal.setShow } }
+            : {})}
         />
       </Toolbar>
 
@@ -840,6 +846,7 @@ export function Tasks({
               onDates={calDates}
               onDeleteEvent={deleteEvent}
               onNear={(c) => c.event && ahead(c.event.id)}
+              showing={{ value: cal.show, onPick: cal.setShow }}
               onMake={canMake ? (day) => setMakingOn({ due: day }) : undefined}
               onDraw={canMake ? (from, to) => setMakingOn(from === to ? { due: to } : { due: to, starts: from }) : undefined}
               who={calWho}
@@ -865,6 +872,7 @@ export function Tasks({
                     onShows={setShows}
                     onPick={onNavigate}
                     calScale={{ value: cal.chosen, onPick: cal.setScale }}
+                    calShow={{ value: cal.show, onPick: cal.setShow }}
                     onToday={cal.toToday}
                   />
                 ) : null

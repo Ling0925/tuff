@@ -13,7 +13,8 @@ import { HOLD_MS, THRESHOLD, useCarrying } from '../useDrag.js'
 import { near } from '../TaskDetail.jsx'
 import type { Week } from '../../data/week.js'
 import { DatesMenu } from './datesMenu.jsx'
-import type { Calendar } from './calendarBar.jsx'
+import type { CalShow, Calendar } from './calendarBar.jsx'
+import { Segments } from '../kit/lists.jsx'
 import { dateOf, datesFor, dayOf, isoOf, monthStart, nextMonth, todayDay, weekdayOf } from './timeline/scale.js'
 import {
   WEEKS,
@@ -185,6 +186,7 @@ export function CalendarView({
   todayInHead,
   onDeleteEvent,
   onNear,
+  showing,
 }: {
   /** Every task the screen holds: the dated are drawn on their days, the
       open undated in the tray. */
@@ -215,6 +217,8 @@ export function CalendarView({
   onDeleteEvent?: ((t: CalTask) => void) | undefined
   /** An event under the pointer, to read ahead of the press. */
   onNear?: ((t: CalTask) => void) | undefined
+  /** Tasks, events or both — in the head where there is no View panel to hold it. */
+  showing?: { value: CalShow; onPick: (to: CalShow) => void } | undefined
 }) {
   const { grid, today, scale } = cal
   /* A cold start waits for the weeks, and draws what it has after 400 ms. */
@@ -760,6 +764,17 @@ export function CalendarView({
       <span data-cal-title className="min-w-0 flex-1 truncate text-base font-medium text-ink">
         {title}
       </span>
+      {todayInHead && showing && (
+        <Segments
+          items={[
+            { key: 'both' as const, label: W.showBoth, testId: 'calendar-show-both' },
+            { key: 'tasks' as const, label: W.showTasks, testId: 'calendar-show-tasks' },
+            { key: 'events' as const, label: W.showEvents, testId: 'calendar-show-events' },
+          ]}
+          value={showing.value}
+          onPick={showing.onPick}
+        />
+      )}
       {todayInHead && (
         <button
           type="button"
@@ -813,7 +828,7 @@ export function CalendarView({
           {shown && scale !== 'agenda' && (
             <>
               {/* The tasks with no date, on the left of the month — a call. */}
-              {withTray && (
+              {withTray && showing?.value !== 'events' && (
                 <Tray
                   rows={tray}
                   shows={shows}

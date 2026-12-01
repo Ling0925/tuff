@@ -30,6 +30,9 @@ export const CAL_REACH = 371
     days with something on them as a list. */
 export type CalView = CalScale | 'agenda'
 
+/** What the calendar shows: its tasks, its events, or both. */
+export type CalShow = 'both' | 'tasks' | 'events'
+
 /** How many weeks the agenda reads at first, before today and from it, and
     how many more each time a scroll nears an end. */
 const AGENDA_BEFORE = 4
@@ -58,6 +61,28 @@ export function useCalendar(key: string, starts: number, phone = false) {
       }
     },
     [kept],
+  )
+  /* Tasks, events or both, kept on the device beside the scale — a way of
+     looking, as the scale is. */
+  const keptShow = `calendar-show:${key}`
+  const [show, setShowState] = useState<CalShow>(() => {
+    try {
+      const was = localStorage.getItem(keptShow)
+      return was === 'tasks' || was === 'events' ? was : 'both'
+    } catch {
+      return 'both'
+    }
+  })
+  const setShow = useCallback(
+    (next: CalShow) => {
+      setShowState(next)
+      try {
+        localStorage.setItem(keptShow, next)
+      } catch {
+        /* Kept for this visit only. */
+      }
+    },
+    [keptShow],
   )
   /* A phone reads the month as a list by day of its own: it has no week
      and no agenda. */
@@ -170,6 +195,8 @@ export function useCalendar(key: string, starts: number, phone = false) {
     scale,
     chosen,
     setScale,
+    show,
+    setShow,
     today,
     anchor,
     setAnchor,

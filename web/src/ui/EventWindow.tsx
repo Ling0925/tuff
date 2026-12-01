@@ -3,16 +3,16 @@ import { type Repeat, eventLinkOk, momentAt, wallClock } from '@tracker/shared-s
 import { api } from '../data/api.js'
 import { daysAfter, today } from '../data/calendar.js'
 import { keptEvent, readEvent, type EventInDetail } from '../data/events.js'
+import { remember } from '../data/memory.js'
 import { offerUndo } from '../data/undo.js'
 import { MORE } from '../data/words.js'
 import { myZone } from '../data/zone.js'
 import { EVENTS } from '../words/events.js'
 import { zones } from './account/sessions.jsx'
-import { Icon } from './glyphs.jsx'
-import { Avatar, Button, DateButton, RepeatMark, Switch, WhoPick, usePhone, writtenDay } from './kit.jsx'
-import { type Made, type What, Where, Writing, useOffered, useProjects } from './New.jsx'
+import { Icon, type IconName } from './glyphs.jsx'
+import { Avatar, Button, DateButton, RepeatMark, Switch, WhoPick, writtenDay } from './kit.jsx'
+import { type Made, type What, Where, Writing, type WritingProps, useOffered, useProjects } from './New.jsx'
 import { ProjectMark, markOf } from './icons.jsx'
-import { Fact } from './TaskDetail.jsx'
 
 /**
  * An event's window.
@@ -116,14 +116,7 @@ function sendable(d: EventDraft): { body: Record<string, unknown> } | { refused:
 /** Days apart, `b - a`. */
 const between = (a: string, b: string) => Math.round((Date.parse(`${b}T12:00:00Z`) - Date.parse(`${a}T12:00:00Z`)) / 86_400_000)
 
-export function EventMaker({
-  what,
-  title,
-  onTitle,
-  tabs,
-  onClose,
-  onMade,
-}: {
+type Making = {
   what: Asked
   /** The name typed so far under the Task tab, carried over. */
   title: string
@@ -131,39 +124,105 @@ export function EventMaker({
   tabs: React.ReactNode
   onClose: () => void
   onMade: (made: Made) => Promise<void> | void
+}
+
+/** The window on its own: an event opened, or one made with no Task beside it. */
+export function EventMaker(p: Making) {
+  return <Writing<EventDraft> {...useEventMaking(p)} />
+}
+
+/*
+ * A fact of the event, in the task window's own shape (`taskDetail/aside.tsx`,
+ * `Fact`): its glyph and name in a column of their own, then what answers
+ * it. One column, so every row's controls start on one line and none stands
+ * past another's edge.
+ */
+function Line({
+  icon,
+  label,
+  testId,
+  wraps = false,
+  children,
+}: {
+  icon: IconName
+  label: string
+  testId?: string
+  /** Its answers may take more than one line: people. */
+  wraps?: boolean
+  children: React.ReactNode
 }) {
+  return (
+    <div data-testid={testId} data-event-line className={`flex min-w-0 gap-3 ${wraps ? 'items-start' : 'h-9 items-center'}`}>
+      <span className="flex h-9 w-[96px] shrink-0 items-center gap-2 text-base text-ink-3">
+        <Icon name={icon} size={16} />
+        <span className="truncate">{label}</span>
+      </span>
+      <div className={`flex min-w-0 flex-1 items-center gap-1 ${wraps ? 'min-h-9 flex-wrap content-center' : ''}`}>{children}</div>
+    </div>
+  )
+}
+
+/** One control's ground — the task window's fact's: as tall, as inset, the same corner and hover. */
+const PLAIN =
+  'flex h-8 min-w-px items-center gap-2 rounded-[var(--r-row)] px-2 text-base tabular-nums transition-colors duration-150 mouse:hover:bg-[var(--hover)] disabled:pointer-events-none'
+const GROUND = `${PLAIN} text-ink`
+/** The same ground, still: for who may not change it. */
+const STILL = 'flex h-8 min-w-px items-center gap-2 px-2 text-base text-ink tabular-nums'
+
+/**
+ * Everything the window says and does for an event, for `Writing` to draw —
+ * a hook, so the window that offers Task and Event draws one frame and
+ * changes only what is in it (`New.tsx`, `TaskOrEvent`).
+ */
+export function useEventMaking({ what, title, onTitle, tabs, onClose, onMade }: Making): WritingProps<EventDraft> {
   const projectId = what.projectId
-  const chips = usePhone()
   const projects = useProjects()
-  const { people } = useOffered(projectId)
+  /* Only who may be on it: somebody on the project and still in the
+     workspace (a member's role says so), as the server asks. */
+  const { people: everyone } = useOffered(projectId)
+  const people = useMemo(() => everyone.filter((p) => Boolean(p.role)), [everyone])
   const me = what.me ?? null
   const existing = what.event
   const [d, setD] = useState<EventDraft>(() => draftOf(what, title, me))
-  /* The notes, read whole when the event was opened from the calendar with
-     what its row carried: the window was drawn at once, and its words land
-     in place. */
+  const touched = useRef(false)
+  /* Read whole as it opens — its notes, and its times as the server has
+     them now: a copy kept from before a move put the old days back. Laid
+     in place while nothing has been changed here. */
   const [notesAt, setNotesAt] = useState(existing?.body !== undefined ? 'read' : 'waiting')
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once for the event opened
   useEffect(() => {
-    if (!existing || existing.body !== undefined) return
+    if (!existing) return
     let live = true
     void readEvent(existing.id)
       .then((e) => {
         if (!live) return
-        setD((was) => ({ ...was, doc: e.body ?? undefined }))
+        setD((was) => (touched.current ? { ...was, doc: was.doc ?? e.body ?? undefined } : draftOf({ ...what, event: e }, '', me)))
         setNotesAt('read')
       })
       .catch(() => {})
     return () => {
       live = false
     }
-  }, [existing])
+  }, [existing?.id])
+  /* Beside the Task tab, one name for both: typed under either, it is the other's too. */
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the name from the task's side, when there is one
+  useEffect(() => {
+    if (onTitle) setD((was) => (was.title === title ? was : { ...was, title }))
+  }, [title])
   const set = (part: Partial<EventDraft>) => {
+    touched.current = true
     setD((was) => ({ ...was, ...part }))
     if (part.title !== undefined) onTitle?.(part.title)
   }
   const mayEdit = !existing || existing.may_edit
   const [busy, setBusy] = useState(false)
   const [said, setSaid] = useState<string | null>(null)
+  /* The link as a link once it is saved; written in a field while it is
+     being changed, or before there is one. */
+  const [linking, setLinking] = useState(false)
+  const linkField = useRef<HTMLInputElement>(null)
+  const savedLink = existing?.link && eventLinkOk(existing.link) && d.link.trim() === existing.link ? existing.link : null
+  const asLink = Boolean(savedLink) && !linking
   const sent = sendable(d)
   const ready = Boolean(d.title.trim()) && !('refused' in sent) && !d.sending && mayEdit
 
@@ -175,7 +234,8 @@ export function EventMaker({
     setSaid(null)
     try {
       if (existing) {
-        await api(`/events/${existing.id}`, { method: 'PATCH', body: JSON.stringify(out.body) })
+        const { event } = await api<{ event: EventInDetail }>(`/events/${existing.id}`, { method: 'PATCH', body: JSON.stringify(out.body) })
+        remember(`event:${existing.id}`, event)
         onClose()
         void Promise.resolve(onMade({ id: existing.id, projectId })).catch(() => {})
       } else {
@@ -219,7 +279,7 @@ export function EventMaker({
     else set({ startTime: to })
   }
 
-  const project = projects.find((p) => p.id === projectId)
+  const project = projects.find((x) => x.id === projectId)
   const place = project ? (
     <span className="flex min-w-px items-center gap-2">
       <ProjectMark {...markOf(project)} size={16} />
@@ -227,113 +287,60 @@ export function EventMaker({
     </span>
   ) : null
   const zoneList = useMemo(() => zones(d.zone), [d.zone])
-  const field = 'h-8 shrink-0 rounded-[var(--r-row)] px-2 text-base tabular-nums bg-track text-ink disabled:opacity-60'
   const named = d.title || EVENTS.event
+  const ground = mayEdit ? GROUND : STILL
+  const time = `${ground} w-[96px] shrink-0 bg-transparent outline-none [&::-webkit-calendar-picker-indicator]:hidden`
 
-  return (
-    <Writing<EventDraft>
-      what={what}
-      testId="new-event"
-      head={
-        <>
-          {tabs}
-          <Where making={existing ? EVENTS.event : EVENTS.newEvent} place={place} />
-        </>
-      }
-      d={d}
-      set={set}
-      submit={submit}
-      busy={busy}
-      onClose={onClose}
-      projectId={projectId}
-      titleSaid={EVENTS.name}
-      bodySaid={EVENTS.notes}
-      bodyTestId="new-event-body"
-      bodyKey={notesAt}
-      people={people}
-      footer={
-        <>
-          <span className="min-w-0 truncate text-sm text-ink-3 max-sm:hidden" data-testid="event-said">
-            {said ??
-              ('refused' in sent
-                ? sent.refused
-                : !mayEdit
-                  ? EVENTS.readOnly
-                  : d.repeat && existing
-                    ? EVENTS.series
-                    : existing
-                      ? EVENTS.toSave
-                      : EVENTS.toAdd)}
-          </span>
-          <div className="flex-1" />
-          {existing?.may_delete && (
-            <span className="mr-2 inline-flex">
-              <Button data-testid="event-delete" onClick={remove}>
-                {EVENTS.delete}
-              </Button>
-            </span>
-          )}
-          <span className="mr-2 inline-flex max-sm:hidden">
-            <Button data-testid="event-cancel" onClick={onClose}>
-              {MORE.cancel}
-            </Button>
-          </span>
-          <Button tone="primary" data-testid="make" disabled={!ready || busy} onClick={() => void submit(d)}>
-            {existing ? EVENTS.save : EVENTS.add}
-          </Button>
-        </>
-      }
-    >
-      <div
-        data-event-facts
-        data-chips={chips || undefined}
-        className={`shrink-0 ${chips ? 'flex flex-wrap gap-2 py-1' : 'grid grid-cols-1 gap-x-8 py-1 sm:grid-cols-2'}`}
-      >
-        <Fact chip={chips} icon="cal" label={EVENTS.starts} testId="event-starts">
-          <DateButton
-            project={projectId}
-            testId="event-start-day"
-            said={EVENTS.startDate}
-            clearable={false}
+  const facts = (
+    <div data-event-facts className="flex shrink-0 flex-col py-1">
+      <Line icon="cal" label={EVENTS.starts} testId="event-starts">
+        <DateButton
+          project={projectId}
+          testId="event-start-day"
+          said={EVENTS.startDate}
+          clearable={false}
+          disabled={!mayEdit}
+          value={d.startDay}
+          onPick={setStartDay}
+          className={ground}
+        />
+        {!d.allDay && (
+          <input
+            data-testid="event-start-time"
+            type="time"
+            aria-label={EVENTS.startTime}
             disabled={!mayEdit}
-            value={d.startDay}
-            onPick={setStartDay}
+            value={d.startTime}
+            onChange={(e) => setStartTime(e.target.value)}
+            className={time}
           />
-          {!d.allDay && (
-            <input
-              data-testid="event-start-time"
-              type="time"
-              aria-label={EVENTS.startTime}
-              disabled={!mayEdit}
-              value={d.startTime}
-              onChange={(e) => setStartTime(e.target.value)}
-              className={`${field} w-[96px]`}
-            />
-          )}
-        </Fact>
-        <Fact chip={chips} icon="cal" label={EVENTS.ends} testId="event-ends">
-          <DateButton
-            project={projectId}
-            testId="event-end-day"
-            said={EVENTS.endDate}
-            clearable={false}
+        )}
+      </Line>
+      <Line icon="cal" label={EVENTS.ends} testId="event-ends">
+        <DateButton
+          project={projectId}
+          testId="event-end-day"
+          said={EVENTS.endDate}
+          clearable={false}
+          disabled={!mayEdit}
+          value={d.endDay}
+          onPick={(to) => to && set({ endDay: to })}
+          className={ground}
+        />
+        {!d.allDay && (
+          <input
+            data-testid="event-end-time"
+            type="time"
+            aria-label={EVENTS.endTime}
             disabled={!mayEdit}
-            value={d.endDay}
-            onPick={(to) => to && set({ endDay: to })}
+            value={d.endTime}
+            onChange={(e) => e.target.value && set({ endTime: e.target.value })}
+            className={time}
           />
-          {!d.allDay && (
-            <input
-              data-testid="event-end-time"
-              type="time"
-              aria-label={EVENTS.endTime}
-              disabled={!mayEdit}
-              value={d.endTime}
-              onChange={(e) => e.target.value && set({ endTime: e.target.value })}
-              className={`${field} w-[96px]`}
-            />
-          )}
-        </Fact>
-        <Fact chip={chips} icon="clock" label={EVENTS.allDay} testId="event-all-day">
+        )}
+      </Line>
+      <Line icon="clock" label={EVENTS.allDay} testId="event-all-day">
+        <span className="flex h-8 items-center px-2">
           <Switch
             on={d.allDay}
             onChange={(on) => mayEdit && set({ allDay: on })}
@@ -341,15 +348,21 @@ export function EventMaker({
             said={EVENTS.allDay}
             disabled={!mayEdit}
           />
-        </Fact>
-        <Fact chip={chips} icon="globe" label={EVENTS.timeZone} testId="event-zone">
+        </span>
+      </Line>
+      <Line icon="globe" label={EVENTS.timeZone} testId="event-zone">
+        {/* The zone said in the ground's own type, the platform's list
+            over it unseen: a select sizes itself to its longest zone. */}
+        <label className={`${ground} relative max-w-full cursor-pointer`}>
+          <span className="min-w-0 truncate">{zoneList.find((z) => z.id === d.zone)?.label ?? d.zone}</span>
+          {mayEdit && <Icon name="chevron" size={12} className="shrink-0 text-ink-3" />}
           <select
             data-testid="event-zone-pick"
             aria-label={EVENTS.timeZone}
             disabled={!mayEdit}
             value={d.zone}
             onChange={(e) => set({ zone: e.target.value })}
-            className={`${field} w-full min-w-0 max-w-[240px] cursor-pointer`}
+            className="absolute inset-0 h-full w-full cursor-pointer opacity-0 disabled:cursor-default"
           >
             {zoneList.map((z) => (
               <option key={z.id} value={z.id}>
@@ -357,75 +370,50 @@ export function EventMaker({
               </option>
             ))}
           </select>
-        </Fact>
-        <Fact chip={chips} icon="repeat" label={EVENTS.repeat} testId="event-repeat">
-          <DateButton
-            project={projectId}
-            testId="event-repeat-pick"
-            said={EVENTS.repeat}
-            clearable={false}
-            disabled={!mayEdit}
-            value={d.startDay}
-            onPick={setStartDay}
-            repeat={{ value: d.repeat, onPick: (rule) => set({ repeat: rule }) }}
-          >
-            <span className="flex min-w-0 items-center gap-2" style={{ color: d.repeat ? 'var(--ink)' : 'var(--ink-3)' }}>
-              {d.repeat ? <RepeatMark rule={d.repeat} glyph={false} /> : EVENTS.dontRepeat}
-            </span>
-          </DateButton>
-        </Fact>
-        <Fact chip={chips} icon="link" label={EVENTS.link} testId="event-link">
-          <input
-            data-testid="event-link-field"
-            type="url"
-            inputMode="url"
-            aria-label={EVENTS.link}
-            placeholder={EVENTS.linkHint}
-            disabled={!mayEdit}
-            value={d.link}
-            onChange={(e) => set({ link: e.target.value })}
-            className="h-8 min-w-0 flex-1 bg-transparent text-base text-ink outline-none placeholder:text-[var(--ink-3)]"
-          />
-          {existing?.link && eventLinkOk(existing.link) && (
-            <a
-              data-testid="event-join"
-              href={existing.link}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex h-6 shrink-0 items-center rounded-full px-3 text-sm font-medium bg-accent text-on-accent"
-            >
-              {EVENTS.join}
-            </a>
-          )}
-        </Fact>
-      </div>
+        </label>
+      </Line>
+      <Line icon="repeat" label={EVENTS.repeat} testId="event-repeat">
+        <DateButton
+          project={projectId}
+          testId="event-repeat-pick"
+          said={EVENTS.repeat}
+          clearable={false}
+          disabled={!mayEdit}
+          value={d.startDay}
+          onPick={setStartDay}
+          repeat={{ value: d.repeat, onPick: (rule) => set({ repeat: rule }) }}
+          className={ground}
+        >
+          <span className="flex min-w-0 items-center gap-2" style={{ color: d.repeat ? 'var(--ink)' : 'var(--ink-3)' }}>
+            {d.repeat ? <RepeatMark rule={d.repeat} glyph={false} /> : EVENTS.dontRepeat}
+          </span>
+        </DateButton>
+      </Line>
       {/* Who it is for: chips with ×, and a way to add somebody. */}
-      <div data-event-people className="flex min-h-9 shrink-0 flex-wrap items-center gap-2">
-        <span className="flex w-[96px] shrink-0 items-center gap-2 text-base text-ink-3 max-sm:hidden">
-          <Icon name="people" size={16} />
-          {EVENTS.participants}
-        </span>
+      <Line icon="people" label={EVENTS.participants} testId="event-people" wraps>
         {d.people.map((id) => {
-          const p = people.find((x) => x.actor_id === id)
+          const p = everyone.find((x) => x.actor_id === id)
           if (!p) return null
           return (
             <span
               key={id}
               data-event-person={id}
-              className="flex h-8 items-center gap-2 rounded-full pr-1 pl-1 text-base text-ink bg-track"
+              className="flex h-8 max-w-full items-center gap-2 rounded-full pr-1 pl-1 text-base text-ink bg-track"
             >
               <Avatar id={p.actor_id} name={p.name} url={p.avatar_url} size={24} />
-              <span className="max-w-[160px] truncate">{p.name}</span>
-              {mayEdit && (
+              <span className="min-w-0 max-w-[160px] truncate">{p.name}</span>
+              {mayEdit ? (
                 <button
                   type="button"
                   data-testid={`event-person-remove-${id}`}
                   aria-label={EVENTS.removeParticipant(p.name)}
                   onClick={() => set({ people: d.people.filter((x) => x !== id) })}
-                  className="flex size-6 items-center justify-center rounded-full text-ink-3 mouse:hover:text-ink"
+                  className="flex size-6 shrink-0 items-center justify-center rounded-full text-ink-3 transition-colors duration-150 mouse:hover:text-ink"
                 >
                   <Icon name="plus" size={12} style={{ transform: 'rotate(45deg)' }} />
                 </button>
+              ) : (
+                <span className="w-1" />
               )}
             </span>
           )
@@ -438,33 +426,155 @@ export function EventMaker({
             label={EVENTS.addParticipant}
             onPick={(to) => set({ people: to })}
             face={
-              <span
-                data-testid="event-person-add"
-                className="flex h-8 items-center gap-2 rounded-full px-3 text-base text-ink-2 bg-track mouse:hover:text-ink"
-              >
+              <span data-testid="event-person-add" className={`${GROUND} text-ink-2`}>
                 <Icon name="plus" size={14} />
                 {d.people.length ? null : EVENTS.addParticipant}
               </span>
             }
           />
         )}
-      </div>
-      {existing && !mayEdit && (
-        <span className="shrink-0 text-sm text-ink-3">
-          {writtenDay(d.startDay)}
-          {d.endDay !== d.startDay ? ` → ${writtenDay(d.endDay)}` : ''}
-        </span>
-      )}
-    </Writing>
+      </Line>
+      {/* Where to join: a link once saved — pressed, it opens; the pencil
+          writes it again — and a field before there is one. The whole row's
+          width, as an address is long. */}
+      <Line icon="link" label={EVENTS.link} testId="event-link">
+        {asLink && savedLink ? (
+          <>
+            <a
+              data-testid="event-link-open"
+              href={savedLink}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={`${PLAIN} min-w-0 flex-1 text-accent`}
+            >
+              <span className="min-w-0 truncate">{savedLink.replace(/^https?:\/\//, '')}</span>
+            </a>
+            {mayEdit && (
+              <button
+                type="button"
+                data-testid="event-link-edit"
+                aria-label={EVENTS.editLink}
+                title={EVENTS.editLink}
+                onClick={() => {
+                  setLinking(true)
+                  requestAnimationFrame(() => linkField.current?.focus())
+                }}
+                className={`${GROUND} w-8 shrink-0 justify-center px-0 text-ink-3 mouse:hover:text-ink`}
+              >
+                <Icon name="compose" size={14} />
+              </button>
+            )}
+            <a
+              data-testid="event-join"
+              href={savedLink}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="ml-1 flex h-6 shrink-0 items-center rounded-full px-3 text-sm font-medium bg-accent text-on-accent transition-transform duration-150 active:scale-[0.97]"
+            >
+              {EVENTS.join}
+            </a>
+          </>
+        ) : (
+          <input
+            ref={linkField}
+            data-testid="event-link-field"
+            type="url"
+            inputMode="url"
+            aria-label={EVENTS.link}
+            placeholder={EVENTS.linkHint}
+            disabled={!mayEdit}
+            value={d.link}
+            onChange={(e) => set({ link: e.target.value })}
+            onBlur={() => setLinking(false)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape' && linking) {
+                e.stopPropagation()
+                set({ link: existing?.link ?? '' })
+                setLinking(false)
+              }
+            }}
+            className={`${ground} min-w-0 flex-1 bg-transparent outline-none placeholder:text-[var(--ink-3)] focus:bg-[var(--hover)]`}
+          />
+        )}
+      </Line>
+    </div>
   )
+
+  return {
+    what,
+    testId: 'new-event',
+    head: (
+      <>
+        {tabs}
+        <Where making={existing ? EVENTS.event : EVENTS.newEvent} place={place} />
+      </>
+    ),
+    d,
+    set,
+    submit,
+    busy,
+    onClose,
+    projectId,
+    titleSaid: EVENTS.name,
+    bodySaid: EVENTS.notes,
+    bodyTestId: 'new-event-body',
+    bodyKey: `event:${notesAt}`,
+    people,
+    footer: (
+      <>
+        <span className="min-w-0 truncate text-sm text-ink-3 max-sm:hidden" data-testid="event-said">
+          {said ??
+            ('refused' in sent
+              ? sent.refused
+              : !mayEdit
+                ? EVENTS.readOnly
+                : d.repeat && existing
+                  ? EVENTS.series
+                  : existing
+                    ? EVENTS.toSave
+                    : EVENTS.toAdd)}
+        </span>
+        <div className="flex-1" />
+        {existing?.may_delete && (
+          <span className="mr-2 inline-flex">
+            <Button data-testid="event-delete" onClick={remove}>
+              {EVENTS.delete}
+            </Button>
+          </span>
+        )}
+        <span className="mr-2 inline-flex max-sm:hidden">
+          <Button data-testid="event-cancel" onClick={onClose}>
+            {MORE.cancel}
+          </Button>
+        </span>
+        <Button tone="primary" data-testid="make" disabled={!ready || busy} onClick={() => void submit(d)}>
+          {existing ? EVENTS.save : EVENTS.add}
+        </Button>
+      </>
+    ),
+    children: (
+      <>
+        {facts}
+        {existing && !mayEdit && (
+          <span className="shrink-0 text-sm text-ink-3">
+            {writtenDay(d.startDay)}
+            {d.endDay !== d.startDay ? ` → ${writtenDay(d.endDay)}` : ''}
+          </span>
+        )}
+      </>
+    ),
+  }
 }
 
 /** Opened from the calendar: what its row carried at once, the rest as it lands. */
 export function eventToOpen(row: Omit<EventInDetail, 'body' | 'created_at' | 'updated_at'> & Partial<EventInDetail>): EventInDetail {
+  /* The row the calendar holds is as fresh as the calendar; what was kept
+     of the event whole is laid under it for its notes, never over it. */
+  const { occurrences: _o, ...fresh } = row as typeof row & { occurrences?: unknown }
   const kept = keptEvent(row.id)
-  if (kept) return kept
+  if (kept) return { ...kept, ...fresh, body: kept.body }
   return {
-    ...row,
+    ...fresh,
     created_at: row.created_at ?? '',
     updated_at: row.updated_at ?? '',
     author_name: row.author_name ?? null,
@@ -476,7 +586,7 @@ export function eventToOpen(row: Omit<EventInDetail, 'body' | 'created_at' | 'up
 export function useEventAhead(): (id: string) => void {
   const asked = useRef(new Set<string>())
   return (id: string) => {
-    if (asked.current.has(id) || keptEvent(id)) return
+    if (asked.current.has(id)) return
     asked.current.add(id)
     void readEvent(id).catch(() => asked.current.delete(id))
   }

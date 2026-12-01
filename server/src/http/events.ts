@@ -239,7 +239,12 @@ async function zoneOf(tx: Tx, ctx: AuthContext): Promise<string> {
 function rowRefused(e: unknown): string | null {
   const code = (e as { code?: string }).code
   if (code === '22023') return 'Not a time zone.'
-  if (code === '23514') return 'Somebody you chose isn’t on this project.'
+  /* A constraint of the row's own — its times, its length, its link — is
+     not somebody missing from the project, which only `event_people` says. */
+  if (code === '23514')
+    return (e as { constraint_name?: string }).constraint_name
+      ? 'This event can’t be saved as it is.'
+      : 'Somebody you chose isn’t on this project.'
   return null
 }
 

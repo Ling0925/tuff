@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
-import { login } from './helpers.js'
+import { drawnWhole, login, viewAnswers } from './helpers.js'
 
 /**
  * Events. Made from days drawn on a project's
@@ -219,6 +219,149 @@ test('carried to another day it keeps its time, ⌘Z carries it back; a right-cl
   await page.keyboard.press('ControlOrMeta+z')
   await expect.poll(async () => (await ask(page, `/events/${made.id}`)).status).toBe(200)
   await expect(page.locator(`[data-cal-event="${made.id}"]`).first()).toBeVisible()
+})
+
+test('a move is kept: after a reload the calendar and the window say the new days — timed, all day, and a repeat', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await login(page)
+  const s = await stage(page)
+  const timed = await eventAt(page, s, 'Review', plus(s.today, 1), '10:00', '11:00')
+  const allDay = await eventAt(page, s, 'Offsite', plus(s.today, 2), '00:00', '00:00', {
+    all_day: true,
+    starts_at: null,
+    ends_at: null,
+    starts_on: plus(s.today, 2),
+    ends_on: plus(s.today, 2),
+  })
+  const weekly = await eventAt(page, s, 'Weekly', plus(s.today, 3), '09:00', '09:30', { repeat: { every: 'week' } })
+  await scale(page, s.project, 'month')
+  await page.goto(`/${s.ws}/${s.slug}/tasks?view=calendar`)
+  const drag = async (id: string, to: string) => {
+    /* Read ahead under the pointer first, as a hand on its way to it does. */
+    const bar = page.locator(`[data-cal-event="${id}"]`).first()
+    await bar.hover()
+    await page.waitForTimeout(300)
+    const b = (await bar.boundingBox())!
+    await carry(page, { x: b.x + 12, y: b.y + b.height / 2 }, await cellAt(page, to))
+  }
+  await drag(timed.id, plus(s.today, 4))
+  await drag(allDay.id, plus(s.today, 5))
+  await drag(weekly.id, plus(s.today, 6))
+  const stored = async () => {
+    const one = async (id: string) => (await ask(page, `/events/${id}`)).event as J
+    const local = (iso: string) => {
+      const d = new Date(iso)
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${d.getHours()}`
+    }
+    const [a, b, c] = [await one(timed.id), await one(allDay.id), await one(weekly.id)]
+    return [local(a.starts_at as string), b.starts_on, local(c.starts_at as string)]
+  }
+  await expect.poll(stored).toEqual([`${plus(s.today, 4)} 10`, plus(s.today, 5), `${plus(s.today, 6)} 9`])
+  /* Reloaded, the calendar draws them where they went. */
+  await page.reload()
+  await expect(page.locator(`[data-cal-event="${timed.id}"]`).first()).toHaveAttribute('data-from', plus(s.today, 4))
+  await expect(page.locator(`[data-cal-event="${allDay.id}"]`).first()).toHaveAttribute('data-from', plus(s.today, 5))
+  await expect(page.locator(`[data-cal-event="${weekly.id}"]`).first()).toHaveAttribute('data-from', plus(s.today, 6))
+  /* And its window says the new day — not a copy read before the move, which put the old one back on Save. */
+  await page.locator(`[data-cal-event="${timed.id}"]`).first().click()
+  await expect(page.getByTestId('new-event')).toBeVisible()
+  await expect(page.getByTestId('event-start-day')).toHaveAttribute('data-date', plus(s.today, 4))
+  await page.getByTestId('make').click()
+  await expect(page.getByTestId('new-event')).toHaveCount(0)
+  await expect.poll(stored).toEqual([`${plus(s.today, 4)} 10`, plus(s.today, 5), `${plus(s.today, 6)} 9`])
+})
+
+test('Task and Event switch in one window, drawn whole; the people offered are the project’s; a saved link opens', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await login(page)
+  const s = await stage(page)
+  await scale(page, s.project, 'month')
+  await page.goto(`/${s.ws}/${s.slug}/tasks?view=calendar`)
+  const day = plus(s.today, 8)
+  await page.locator(`[data-cal-day="${day}"]`).hover()
+  await page.locator(`[data-cal-add="${day}"]`).click()
+  await expect(page.getByTestId('make-as-task')).toBeVisible()
+  await page.getByTestId('new-title').fill('Kick-off')
+  /* The same window, its height never changing, no frame faded in again. */
+  await page.evaluate(() => {
+    const w = window as unknown as { panel: Element | null; faded: number[] }
+    w.panel = document.querySelector('[data-dialog-panel]')
+    w.faded = []
+    const look = () => {
+      const el = document.querySelector('[data-dialog-panel]')
+      if (el) w.faded.push(Number(getComputedStyle(el).opacity))
+      if (w.faded.length < 90) requestAnimationFrame(look)
+    }
+    requestAnimationFrame(look)
+  })
+  const heights = await drawnWhole(page, '[data-dialog-panel]', async () => {
+    await page.getByTestId('make-as-event').click()
+    await expect(page.getByTestId('new-event')).toBeVisible()
+    await page.getByTestId('make-as-task').click()
+    await page.getByTestId('make-as-event').click()
+  })
+  expect(heights.length, `drawn in pieces: ${heights.join(' → ')}`).toBe(1)
+  const same = await page.evaluate(() => {
+    const w = window as unknown as { panel: Element | null; faded: number[] }
+    return { same: w.panel === document.querySelector('[data-dialog-panel]'), least: Math.min(...w.faded) }
+  })
+  expect(same.same).toBe(true)
+  expect(same.least).toBe(1)
+  await expect(page.getByTestId('new-title')).toHaveValue('Kick-off')
+
+  /* Only who is on the project is offered: here, the one who made it. */
+  const workspace = (await ask(page, '/people')).people as { actor_id: string }[]
+  expect(workspace.length).toBeGreaterThan(1)
+  await page.getByTestId('event-person-add').click()
+  const offered = await page.locator('[data-who-pick]').evaluateAll((rows) => rows.map((r) => r.getAttribute('data-who-pick')))
+  expect(offered.filter((x) => x !== 'nobody')).toEqual([s.me])
+  await page.keyboard.press('Escape')
+
+  await page.getByTestId('event-link-field').fill('https://meet.example.com/kick-off')
+  await page.getByTestId('make').click()
+  await expect(page.getByTestId('new-event')).toHaveCount(0)
+  const list = await ask(page, `/projects/${s.project}/events?from=${day}&to=${day}`)
+  const made = (list.events as J[]).find((e) => e.title === 'Kick-off')!
+
+  /* Opened, the link is a link — a new tab — with a pencil to change it. */
+  await page.locator(`[data-cal-event="${made.id}"]`).first().click()
+  const link = page.getByTestId('event-link-open')
+  await expect(link).toHaveAttribute('href', 'https://meet.example.com/kick-off')
+  await expect(link).toHaveAttribute('target', '_blank')
+  await expect(page.getByTestId('event-join')).toBeVisible()
+  await page.getByTestId('event-link-edit').click()
+  await expect(page.getByTestId('event-link-field')).toBeFocused()
+  await page.getByTestId('event-link-field').fill('https://meet.example.com/kick-off-2')
+  await page.getByTestId('make').click()
+  await expect.poll(async () => ((await ask(page, `/events/${made.id}`)).event as J).link).toBe('https://meet.example.com/kick-off-2')
+})
+
+test('the View panel’s Show: tasks, events or both, kept on the device', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await login(page)
+  const s = await stage(page)
+  const made = await eventAt(page, s, 'Sync', plus(s.today, 1), '10:00', '10:30')
+  const task = await ask(page, `/projects/${s.project}/tasks`, { title: 'Ship it', due_on: plus(s.today, 1) })
+  await scale(page, s.project, 'month')
+  await page.goto(`/${s.ws}/${s.slug}/tasks?view=calendar`)
+  const ev = page.locator(`[data-cal-event="${made.id}"]`).first()
+  const tk = page.locator(`[data-cal-task="${task.id as string}"]`).first()
+  await expect(ev).toBeVisible()
+  await expect(tk).toBeVisible()
+  await viewAnswers(page, true)
+  await page.getByTestId('calendar-show-events').click()
+  await expect(tk).toHaveCount(0)
+  await expect(ev).toBeVisible()
+  await page.getByTestId('calendar-show-tasks').click()
+  await expect(ev).toHaveCount(0)
+  await expect(tk).toBeVisible()
+  /* Kept: a reload shows tasks alone still. */
+  await page.reload()
+  await expect(tk).toBeVisible()
+  await expect(page.locator(`[data-cal-event="${made.id}"]`)).toHaveCount(0)
+  await viewAnswers(page, true)
+  await page.getByTestId('calendar-show-both').click()
+  await expect(ev).toBeVisible()
 })
 
 test('a participant is told they were added to an event', async ({ page, browser }) => {

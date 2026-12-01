@@ -213,7 +213,10 @@ export function useCalendarEvents(source: Source | null, weeks: readonly number[
       const shift = (o: EventOccurrence): EventOccurrence => ({ ...o, ...(movedBy({ all_day: e.all_day, ...o }, days) as EventOccurrence) })
       lay(id, { ...e, ...sent, occurrences: e.occurrences.map(shift) })
       try {
-        await api(`/events/${id}`, { method: 'PATCH', body: JSON.stringify(sent) })
+        const { event } = await api<{ event: EventInDetail }>(`/events/${id}`, { method: 'PATCH', body: JSON.stringify(sent) })
+        /* Kept as it is now: its window opened after the move reads this,
+           and a copy from before it put the old days back on Save. */
+        remember(`event:${id}`, event)
         await refresh()
         return true
       } catch {

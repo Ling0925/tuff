@@ -660,8 +660,8 @@ function MyCalendar({ tab, listed, onOpen }: { tab: MyTab; listed: Mine[] | null
   const eventItems = useMemo(() => events.drawn.map(eventOnCalendar), [events.drawn])
   const tasks = useMemo(
     (): CalTask[] => [
-      ...eventItems,
-      ...[...rows.values()].map((t) => ({
+      ...(cal.show === 'tasks' ? [] : eventItems),
+      ...[...(cal.show === 'events' ? [] : rows.values())].map((t) => ({
         id: t.id,
         number: t.number,
         title: t.title,
@@ -674,7 +674,7 @@ function MyCalendar({ tab, listed, onOpen }: { tab: MyTab; listed: Mine[] | null
         key: t.project_key,
       })),
     ],
-    [rows, eventItems],
+    [rows, eventItems, cal.show],
   )
   return (
     <CalendarView
@@ -703,6 +703,7 @@ function MyCalendar({ tab, listed, onOpen }: { tab: MyTab; listed: Mine[] | null
         undone.current.push({ back: () => void events.restore(id) })
       }}
       onNear={(c) => c.event && ahead(c.event.id)}
+      showing={{ value: cal.show, onPick: cal.setShow }}
       todayInHead
     />
   )

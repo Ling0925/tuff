@@ -6,7 +6,7 @@ import { FACTS, HEADS, MAKE, MORE } from '../data/words.js'
 import { NEW as W } from '../words/new.js'
 import { EVENTS } from '../words/events.js'
 import type { EventInDetail } from '../data/events.js'
-import { EventMaker } from './EventWindow.jsx'
+import { EventMaker, useEventMaking } from './EventWindow.jsx'
 import { api, everyPage } from '../data/api.js'
 import { recall, remember } from '../data/memory.js'
 import { knowSeveral } from '../data/several.js'
@@ -280,27 +280,18 @@ export function NewDialog({
       onPick={(k) => setAsEvent(k === 'event')}
     />
   ) : null
-  if (what.kind === 'event' || (choosing && asEvent)) {
-    const asked: Extract<What, { kind: 'event' }> =
-      what.kind === 'event'
-        ? what
-        : {
-            kind: 'event',
-            projectId: what.projectId!,
-            ...(what.starts || what.due ? { starts: what.starts ?? what.due!, due: what.due ?? what.starts! } : {}),
-            ...(what.me ? { me: what.me } : {}),
-          }
+  if (what.kind === 'event') {
     return (
       <>
-        <EventMaker
-          key={what.kind === 'event' ? (what.event?.id ?? 'new') : 'drawn'}
-          what={asked}
-          title={choosing ? d.title : ''}
-          onTitle={choosing ? (t) => setD((was) => ({ ...was, title: t })) : undefined}
-          tabs={tabs}
-          onClose={onClose}
-          onMade={onMade}
-        />
+        <EventMaker key={what.event?.id ?? 'new'} what={what} title="" tabs={null} onClose={onClose} onMade={onMade} />
+        {toast}
+      </>
+    )
+  }
+  if (choosing && what.kind === 'task') {
+    return (
+      <>
+        <TaskOrEvent what={what} {...props} tabs={tabs} asEvent={asEvent} />
         {toast}
       </>
     )
@@ -317,6 +308,34 @@ export function NewDialog({
       {toast}
     </>
   )
+}
+
+/**
+ * Days drawn on a project's calendar: a task or an event, by the tabs at
+ * the window's head. Both are worked out and one
+ * window draws whichever is chosen, so a change of tab changes what is in
+ * the window and not the window: no frame arrives again, nothing flashes.
+ * The name typed goes with the choice.
+ */
+function TaskOrEvent({ asEvent, ...p }: TaskMaking & { asEvent: boolean }) {
+  const task = useTaskMaking(p)
+  const what = p.what
+  const event = useEventMaking({
+    what: {
+      kind: 'event',
+      projectId: what.projectId!,
+      ...(what.starts || what.due ? { starts: what.starts ?? what.due!, due: what.due ?? what.starts! } : {}),
+      ...(what.me ? { me: what.me } : {}),
+    },
+    title: p.d.title,
+    onTitle: (t) => p.setD((was) => ({ ...was, title: t })),
+    tabs: p.tabs,
+    onClose: p.onClose,
+    onMade: p.onMade,
+  })
+  if (task.alone) return task.alone
+  const chosen = (asEvent ? event : task.writing) as unknown as WritingProps<Written>
+  return <Writing<Written> {...chosen} />
 }
 
 /** A task made with "Create more" on: its title, for the toast to say. */
@@ -678,27 +697,7 @@ export function useProjects(): Marked[] {
  */
 export type Written = { title: string; doc?: unknown; sending?: boolean }
 
-export function Writing<D extends Written>({
-  what,
-  testId,
-  head,
-  d,
-  set,
-  submit,
-  busy,
-  onClose,
-  projectId,
-  titleSaid,
-  bodySaid,
-  bodyTestId,
-  children,
-  more,
-  again = 0,
-  people,
-  onPasteList,
-  footer,
-  bodyKey,
-}: {
+export type WritingProps<D extends Written> = {
   what: What
   testId: string
   head: React.ReactNode
@@ -727,7 +726,29 @@ export function Writing<D extends Written>({
   /** Changes when the words are replaced from outside — an event's notes
       read after its window opened. */
   bodyKey?: string
-}) {
+}
+
+export function Writing<D extends Written>({
+  what,
+  testId,
+  head,
+  d,
+  set,
+  submit,
+  busy,
+  onClose,
+  projectId,
+  titleSaid,
+  bodySaid,
+  bodyTestId,
+  children,
+  more,
+  again = 0,
+  people,
+  onPasteList,
+  footer,
+  bodyKey,
+}: WritingProps<D>) {
   const title = useRef<HTMLTextAreaElement>(null)
   const into = useRef<EditorHandle | null>(null)
   /* Into the title when it opens, and again when it is cleared for the next
@@ -914,15 +935,21 @@ export function Where({ place, making }: { place: React.ReactNode; making: strin
  * started looked nothing like the place it lived, and nothing in its
  * description could be more than a line of text until it was opened again.
  */
-function TaskMaker({
-  what,
-  d,
-  setD,
-  onClose,
-  onMade,
-  onMore,
-  tabs,
-}: MakerProps<Extract<What, { kind: 'task' }>> & { tabs?: React.ReactNode }) {
+type TaskMaking = MakerProps<Extract<What, { kind: 'task' }>> & { tabs?: React.ReactNode }
+
+function TaskMaker(p: TaskMaking) {
+  const m = useTaskMaking(p)
+  return m.alone ?? <Writing<Draft> {...m.writing} />
+}
+
+/**
+ * What the task's window says and does, for `Writing` to draw — or, for
+ * lines pasted as a list, the window that asks about them instead.
+ */
+function useTaskMaking({ what, d, setD, onClose, onMade, onMore, tabs }: TaskMaking): {
+  alone: React.ReactNode | null
+  writing: WritingProps<Draft>
+} {
   const set = (part: Partial<Draft>) => setD((was) => ({ ...was, ...part }))
   const [more, setMore] = useCreateMore()
   const { submit, busy, again } = useMake({ what, d, setD, onClose, onMade, ...(onMore ? { onMore } : {}) }, more)
@@ -962,8 +989,8 @@ function TaskMaker({
    * as one puts the lines in the title the way a paste always did.
    */
   const [pasted, setPasted] = useState<{ text: string; read: ReadList } | null>(null)
-  if (pasted && d.project) {
-    return (
+  const alone =
+    pasted && d.project ? (
       <FromList
         read={pasted.read}
         projectId={d.project}
@@ -987,49 +1014,48 @@ function TaskMaker({
           if (first) void Promise.resolve(onMade({ id: first, projectId: d.project })).catch(() => {})
         }}
       />
-    )
-  }
+    ) : null
 
-  return (
-    <Writing
-      onPasteList={(text) => {
-        const read = readList(text)
-        if (!d.project || !isAList(read)) return false
-        setPasted({ text, read })
-        return true
-      }}
-      what={what}
-      testId="new-task"
-      head={
-        <>
-          {tabs}
-          <Where
-            making={MAKE.newTask}
-            place={
-              <ProjectPick
-                projects={projects}
-                value={d.project}
-                testId="new-project-pick"
-                onPick={(id) => id !== d.project && set({ project: id, ...OF_THE_PROJECT })}
-              />
-            }
-          />
-        </>
-      }
-      d={d}
-      set={set}
-      submit={submit}
-      busy={busy}
-      onClose={onClose}
-      projectId={d.project}
-      titleSaid={W.taskTitle}
-      bodySaid={MAKE.whatIsThisAbout}
-      bodyTestId="new-task-body"
-      more={{ on: more, set: setMore }}
-      again={again}
-      people={people}
-    >
-      {/* The open task's facts, in its order and with its controls. */}
+  const writing: WritingProps<Draft> = {
+    onPasteList: (text) => {
+      const read = readList(text)
+      if (!d.project || !isAList(read)) return false
+      setPasted({ text, read })
+      return true
+    },
+    what,
+    testId: 'new-task',
+    head: (
+      <>
+        {tabs}
+        <Where
+          making={MAKE.newTask}
+          place={
+            <ProjectPick
+              projects={projects}
+              value={d.project}
+              testId="new-project-pick"
+              onPick={(id) => id !== d.project && set({ project: id, ...OF_THE_PROJECT })}
+            />
+          }
+        />
+      </>
+    ),
+    d,
+    set,
+    submit,
+    busy,
+    onClose,
+    projectId: d.project,
+    titleSaid: W.taskTitle,
+    bodySaid: MAKE.whatIsThisAbout,
+    bodyTestId: 'new-task-body',
+    bodyKey: 'task',
+    more: { on: more, set: setMore },
+    again,
+    people,
+    children: (
+      /* The open task's facts, in its order and with its controls. */
       <div
         data-task-facts
         data-chips={chips || undefined}
@@ -1141,8 +1167,9 @@ function TaskMaker({
           </Fact>
         )}
       </div>
-    </Writing>
-  )
+    ),
+  }
+  return { alone, writing }
 }
 
 /**

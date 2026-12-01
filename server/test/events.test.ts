@@ -259,6 +259,22 @@ test('no zone sent is the maker’s account zone; a change of only its days keep
   assert.equal(day.body.event.starts_at, null)
 })
 
+test('a member names anybody on the project — a person, an agent-less colleague, the owner who is not on it — and nobody else', async () => {
+  const s = await scene()
+  const made = await post(`/api/projects/${s.project}/events`, s.ada.token, {
+    ...CALL,
+    participant_ids: [s.ada.actorId, s.runs.actorId, s.ctx.actorId],
+  })
+  assert.equal(made.status, 201, JSON.stringify(made.body))
+  const refused = await post(`/api/projects/${s.project}/events`, s.ada.token, { ...CALL, participant_ids: [s.outside.actorId] })
+  assert.equal(refused.status, 400)
+  assert.match(refused.body.error.message, /isn’t on this project/)
+  /* A refusal for something else says what it is, not that somebody is not on the project. */
+  const wide = await post(`/api/projects/${s.project}/events`, s.ada.token, { ...CALL, ends_at: '2028-12-03T20:30:00+01:00' })
+  assert.equal(wide.status, 400)
+  assert.doesNotMatch(wide.body.error.message, /isn’t on this project/)
+})
+
 /* ----------------------------------------------------------------- repeats */
 
 test('a repeat is drawn as occurrences inside the days asked for, at the same clock time across a change of clock', async () => {

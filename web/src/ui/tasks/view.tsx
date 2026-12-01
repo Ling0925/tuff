@@ -297,6 +297,8 @@ export type ViewProps = {
   onToday?: () => void
   /** The calendar's Month or Week, at the top of its panel. */
   calScale?: { value: 'month' | 'week' | 'agenda'; onPick: (to: 'month' | 'week' | 'agenda') => void }
+  /** Tasks, events or both. */
+  calShow?: { value: 'both' | 'tasks' | 'events'; onPick: (to: 'both' | 'tasks' | 'events') => void }
 }
 
 /**
@@ -324,6 +326,7 @@ function ViewAnswers({
   onPick,
   scale,
   calScale,
+  calShow,
 }: ViewProps) {
   const statusPicked = new Set(status.split(',').filter(Boolean))
   const picked = new Set(labels ? labels.split(',').filter(Boolean) : [])
@@ -479,6 +482,20 @@ function ViewAnswers({
             { id: 'month', label: CALENDAR.month, testId: 'calendar-month' },
             { id: 'week', label: CALENDAR.week, testId: 'calendar-week' },
             { id: 'agenda', label: CALENDAR.agenda, testId: 'calendar-agenda' },
+          ]}
+        />
+      )}
+      {calendar && calShow && (
+        <Choice
+          said={CALENDAR.show}
+          testId="view-show"
+          segmented
+          value={calShow.value}
+          onPick={(v) => calShow.onPick(v)}
+          options={[
+            { id: 'both', label: CALENDAR.showBoth, testId: 'calendar-show-both' },
+            { id: 'tasks', label: CALENDAR.showTasks, testId: 'calendar-show-tasks' },
+            { id: 'events', label: CALENDAR.showEvents, testId: 'calendar-show-events' },
           ]}
         />
       )}

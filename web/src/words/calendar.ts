@@ -14,6 +14,11 @@ export const CALENDAR = say({
   /* The days with something on them, as a list. */
   agenda: ['Agenda', 'Agenda'],
   tomorrow: ['Tomorrow', 'Demain'],
+  /* What the calendar shows: its tasks, its events, or both. */
+  show: ['Show', 'Afficher'],
+  showBoth: ['Both', 'Les deux'],
+  showTasks: ['Tasks', 'Tâches'],
+  showEvents: ['Events', 'Événements'],
   /* The switches at the panel's foot. */
   showOnTask: ['Show on each task', 'Afficher sur chaque tâche'],
   /* The switch for a repeating task's faint next repeat. */
