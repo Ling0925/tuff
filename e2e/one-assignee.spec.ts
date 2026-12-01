@@ -66,8 +66,11 @@ test('in a new project the person menu picks one and closes; turned on in Settin
   const several = page.getByTestId('several-assignees')
   await expect(several).toBeVisible({ timeout: 15_000 })
   await expect(several).not.toBeChecked()
+  /* Waited for: the next pick must find the switch already on the server. */
+  const saved = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().includes(`/api/projects/${made.id}`) && r.ok())
   await several.click()
   await expect(several).toBeChecked()
+  await saved
   await page.getByTestId('tool-tasks').click()
 
   /* On: the menu ticks each person and stays open for the next. */
@@ -82,15 +85,18 @@ test('in a new project the person menu picks one and closes; turned on in Settin
   await expect(face).toHaveAttribute('data-who', `${second},${first}`, { timeout: 15_000 })
   await expect(row.locator('[data-who-more]')).toHaveText('+1')
 
-  /* And it holds: the server has both. */
-  const held = await page.evaluate(async (title) => {
-    const s = JSON.parse(localStorage.getItem('session') ?? '{}') as { access_token?: string }
-    const r = await fetch(`/api/search?q=${encodeURIComponent(title)}&type=task`, {
-      headers: { authorization: `Bearer ${s.access_token}`, 'x-api-version': '1' },
-    })
-    const { results } = (await r.json()) as { results: { id: string }[] }
-    const t = await fetch(`/api/tasks/${results[0]?.id}`, { headers: { authorization: `Bearer ${s.access_token}`, 'x-api-version': '1' } })
-    return ((await t.json()) as { task: { assignee_ids: string[] } }).task.assignee_ids
-  }, title)
-  expect(held).toEqual([second, first])
+  /* And it holds: the server has both — once the write the face showed at once has landed. */
+  const held = () =>
+    page.evaluate(async (title) => {
+      const s = JSON.parse(localStorage.getItem('session') ?? '{}') as { access_token?: string }
+      const r = await fetch(`/api/search?q=${encodeURIComponent(title)}&type=task`, {
+        headers: { authorization: `Bearer ${s.access_token}`, 'x-api-version': '1' },
+      })
+      const { results } = (await r.json()) as { results: { id: string }[] }
+      const t = await fetch(`/api/tasks/${results[0]?.id}`, {
+        headers: { authorization: `Bearer ${s.access_token}`, 'x-api-version': '1' },
+      })
+      return ((await t.json()) as { task: { assignee_ids: string[] } }).task.assignee_ids
+    }, title)
+  await expect.poll(held, { timeout: 10_000 }).toEqual([second, first])
 })

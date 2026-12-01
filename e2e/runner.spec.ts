@@ -235,6 +235,10 @@ test('two agents at work on one task: a block each with its own Stop, both named
   await first.getByTestId('run-stop').click()
   await expect(first.locator('[data-run-said]')).toHaveText('Stopping…')
   await expect(second.locator('[data-run-said]')).toHaveText(/^Working · /)
+  /* The runner hears the stop before it finishes the run as stopped, as it would. */
+  await expect
+    .poll(async () => (await asRunner(page, a.token, '/runner/hello', { ...HELLO, running: [runs[0]] })).body.stop, { timeout: 10_000 })
+    .toEqual([runs[0]])
   expect((await asRunner(page, a.token, `/runner/runs/${runs[0]}/finish`, { outcome: 'stopped' })).status).toBe(200)
   await expect(first.locator('[data-run-said]')).toHaveText(/^Stopped by /, { timeout: 15_000 })
   expect(await blocks.evaluateAll((els) => els.map((e) => e.getAttribute('data-run-block')))).toEqual(order)

@@ -1042,7 +1042,7 @@
 
   /* While a card is carried, nothing selects — the description it crosses
      included, which is a `p` and asks for selection above (`useDrag`). */
-  html[data-carrying] * {
+  html[data-no-select] * {
     user-select: none !important;
     -webkit-user-select: none !important;
   }

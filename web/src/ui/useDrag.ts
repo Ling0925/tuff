@@ -940,11 +940,11 @@ export function useBoardDrag({
        already have started a selection in it, before the carry did. So
        what was selected goes, and nothing is selectable until it lands. */
     window.getSelection()?.removeAllRanges()
-    document.documentElement.dataset.carrying = ''
+    document.documentElement.dataset.noSelect = ''
     return () => {
       b.style.cursor = cursor
       b.style.userSelect = select
-      delete document.documentElement.dataset.carrying
+      delete document.documentElement.dataset.noSelect
     }
   }, [dragging])
 
