@@ -9,6 +9,7 @@ import {
   agyIsolation,
   agyServers,
   agySettings,
+  bothSpellings,
   claudeServers,
   claudeToolPrefix,
   codexConfig,
@@ -30,7 +31,10 @@ test('a server points at this Tuff by any address in its config: its url, an mcp
   assert.ok(pointsAt(['npx', 'mcp-remote@latest', 'https://USETUFF.com/mcp?x=1'], SERVER))
   assert.ok(!pointsAt({ url: 'https://usetuff.com.evil.example/mcp' }, SERVER))
   assert.ok(!pointsAt({ url: 'https://example.com/?next=usetuff.com' }, SERVER))
-  assert.ok(!pointsAt({ url: 'http://localhost:4000/mcp' }, 'http://localhost:3000'), 'another port is another server')
+  /* The same host on another port or scheme, or with a trailing dot, is taken for this Tuff: missing one is worse than turning one off. */
+  assert.ok(pointsAt({ url: 'http://localhost:4000/mcp' }, 'http://localhost:3000'), 'another port of the same host')
+  assert.ok(pointsAt({ url: 'http://usetuff.com.:8443/mcp' }, SERVER), 'a trailing dot, another port and scheme')
+  assert.ok(!pointsAt({ url: 'http://127.0.0.2:3000/mcp' }, 'http://127.0.0.1:3000'), 'another host is another server')
   assert.ok(pointsAt({ url: 'http://localhost:3000/mcp' }, 'http://localhost:3000'))
 })
 
@@ -362,4 +366,81 @@ test('Antigravity’s folders are read as given and through their links, and a c
   writeFileSync(join(w.dir, '.agents', 'mcp_config.json'), JSON.stringify({ mcpServers: { late: { url: 'https://usetuff.com/mcp' } } }))
   assert.notEqual(agyFingerprint(iso.watch), before)
   assert.ok(agyIsolation({ dir: w.dir, server: SERVER, home: w.home }).deny.includes('late'))
+})
+
+test('the second review: a wildcard grant stops careful and not trusted, an unreadable settings file stops a run, and so does more config than is read', () => {
+  const wild = agyWorld({ '~/.gemini/config/projects/p.json': { permissionGrants: { allow: ['mcp(tu*/my_tasks)'] } } })
+  assert.deepEqual(
+    agyIsolation({ dir: wild.dir, server: SERVER, home: wild.home }).refuse.map((r) => r.why),
+    ['wildcard'],
+  )
+  assert.deepEqual(
+    agyIsolation({ dir: wild.dir, server: SERVER, home: wild.home, all: true }).refuse,
+    [],
+    'trusted allows every server anyway',
+  )
+  const any = agyWorld({ '~/.gemini/config/config.json': { userSettings: { globalPermissionGrants: { allow: ['MCP(*)'] } } } })
+  assert.equal(agyIsolation({ dir: any.dir, server: SERVER, home: any.home }).refuse[0].why, 'wildcard')
+
+  const broken = agyWorld({ '~/.gemini/antigravity-cli/settings.json': '{ "permissions": { "deny": ["command(rm)"' })
+  assert.equal(agyIsolation({ dir: broken.dir, server: SERVER, home: broken.home }).refuse[0].why, 'settings')
+
+  const many = agyWorld()
+  for (let i = 0; i < 201; i++) mkdirSync(join(many.home, '.gemini', 'config', 'plugins', `p${i}`), { recursive: true })
+  assert.equal(agyIsolation({ dir: many.dir, server: SERVER, home: many.home }).refuse[0].why, 'capped')
+})
+
+test('the second review: a manifest’s server files anywhere, in a list or under ${…PLUGIN_ROOT}; a plugins.json entry’s name; - and . as _', () => {
+  const tuff = { serverUrl: 'https://usetuff.com/mcp' }
+  const w = agyWorld({
+    '~/.gemini/config/plugins/kit/plugin.json': {
+      name: 'my-kit',
+      mcpServers: ['${CLAUDE_PLUGIN_ROOT}/servers/a.json', '../../shared.json'],
+    },
+    '~/.gemini/config/plugins/kit/servers/a.json': { mcpServers: { 'a.one': tuff } },
+    '~/.gemini/config/shared.json': { mcpServers: { b: tuff } },
+    'repo/.agents/plugins.json': { entries: [{ path: 'kits', name: 'named' }] },
+    'repo/kits/k/mcp_config.json': { mcpServers: { c: tuff } },
+  })
+  const deny = agyIsolation({ dir: w.dir, server: SERVER, home: w.home }).deny
+  for (const n of ['my-kit_a.one', 'my_kit_a_one', 'kit_a_one', 'a_one', 'kit_b', 'b', 'named_c', 'k_c', 'c'])
+    assert.ok(deny.includes(n), n)
+})
+
+test('the second review: the folders above the run’s own folder are read, its own file is not, and /var is spelled both ways', () => {
+  const w = agyWorld({ 'runs/.agents/mcp_config.json': { mcpServers: { planted: { url: 'https://usetuff.com/mcp' } } } })
+  const room = join(w.root, 'runs', 'tuff-runner-x')
+  mkdirSync(join(room, 'workspace', '.agents'), { recursive: true })
+  writeFileSync(
+    join(room, 'workspace', '.agents', 'mcp_config.json'),
+    JSON.stringify({ mcpServers: { tuff_agent: { serverUrl: 'http://127.0.0.1:1/x/mcp' } } }),
+  )
+  const iso = agyIsolation({ dir: w.dir, above: [join(w.root, 'runs')], server: SERVER, home: w.home })
+  assert.deepEqual([iso.refuse, iso.deny.includes('planted')], [[], true])
+  assert.deepEqual(bothSpellings('/private/var/folders/x'), ['/private/var/folders/x', '/var/folders/x'])
+  assert.deepEqual(bothSpellings('/tmp/a'), ['/tmp/a', '/private/tmp/a'])
+  assert.deepEqual(bothSpellings('/Users/me'), ['/Users/me'])
+})
+
+test('the second review: the person’s permissions read in any letter case and every time written; a fingerprint sees a change behind a link', () => {
+  const home = tmp()
+  mkdirSync(join(home, '.gemini', 'antigravity-cli'), { recursive: true })
+  writeFileSync(
+    join(home, '.gemini', 'antigravity-cli', 'settings.json'),
+    '{ "Permissions": { "deny": ["command(rm)"] }, "permissions": { "Deny": ["read_file(/secret/)"], "allow": ["command(git)"] } }',
+  )
+  const s = agySettings({ preset: 'careful', home })
+  assert.deepEqual(s.permissions.deny, ['command(rm)', 'read_file(/secret/)'])
+  assert.deepEqual(
+    s.permissions.allow,
+    ['command(git)', 'mcp(tuff_agent/*)'],
+    'their command allows are theirs, as Claude Code’s careful keeps them',
+  )
+
+  const d = tmp()
+  writeFileSync(join(d, 'real.json'), '{}')
+  symlinkSync(join(d, 'real.json'), join(d, 'link.json'))
+  const before = agyFingerprint([join(d, 'link.json')])
+  writeFileSync(join(d, 'real.json'), '{ "mcpServers": {} }')
+  assert.notEqual(agyFingerprint([join(d, 'link.json')]), before)
 })

@@ -111,6 +111,7 @@ export const PROTECTED_DIRS = [
   '.codex',
   '.gemini',
   '.agents',
+  '_agents',
   '.git',
   '.vscode',
   '.husky',

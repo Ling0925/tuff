@@ -520,7 +520,15 @@ export function reader(cli, { sendOutput = false, secrets = [], now, onUser = ()
       /* What it would have asked about, and nobody was there to answer: in
          1.5.21 the turn ends there, `SUCCESS` with no answer — a run that
          did not do its work, and is told as one that failed. */
-      const denied = Array.isArray(r.denied_actions) ? [...new Set(r.denied_actions.map((d) => AGY_DENIED[d?.action]).filter(Boolean))] : []
+      const denied = Array.isArray(r.denied_actions)
+        ? [
+            ...new Set(
+              r.denied_actions
+                .map((d) => (typeof d?.action === 'string' && Object.hasOwn(AGY_DENIED, d.action) ? AGY_DENIED[d.action] : null))
+                .filter(Boolean),
+            ),
+          ]
+        : []
       const answered = typeof r.response === 'string' && r.response.trim() !== ''
       if (denied.length && !answered && !agySaid) seen.isError = true
       /* The response, when no text step carried it — it is the answer. */

@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict'
 import { chmodSync, existsSync, lutimesSync, mkdirSync, realpathSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { versionOf as realVersionOf } from '../src/cli.js'
 import { eachLine, runRoot, sweepStale } from '../src/run.js'
+import { tuffProxy } from '../src/proxy.js'
 import { aRun, alive, FAST, fakeTuff, RUN_ID, records, runnerFor, SESSION, stub, TOKEN, tmp, until } from './helpers.js'
 
 const CLAUDE_LINES = [
@@ -782,9 +784,11 @@ test('Antigravity: the agent’s Tuff in a private workspace folder of the run�
   assert.match(r.argv[1], /^You were assigned something in Tuff\./)
   assert.deepEqual(r.argv.slice(-2), ['--mode', 'accept-edits'])
   assert.ok(r.argv.includes(`--add-dir=${r.agy.workspace}`))
-  assert.deepEqual(r.agy.config, {
-    mcpServers: { tuff_agent: { serverUrl: `${tuff.url}/mcp`, headers: { Authorization: `Bearer ${TOKEN}` } } },
-  })
+  /* No token on disk: the runner's forwarder on this machine, at a path of 48 random hex characters. */
+  assert.deepEqual(Object.keys(r.agy.config.mcpServers), ['tuff_agent'])
+  assert.deepEqual(Object.keys(r.agy.config.mcpServers.tuff_agent), ['serverUrl'])
+  assert.match(r.agy.config.mcpServers.tuff_agent.serverUrl, /^http:\/\/127\.0\.0\.1:\d+\/[0-9a-f]{48}\/mcp$/)
+  assert.ok(!JSON.stringify(r.agy).includes(TOKEN), 'nowhere in the run folder')
   assert.equal(r.agy.mode, 0o600)
   assert.equal(r.agy.dirMode, 0o700)
   assert.equal(r.agy.settingsMode, 0o600)
@@ -792,7 +796,12 @@ test('Antigravity: the agent’s Tuff in a private workspace folder of the run�
   const deny = r.agy.settings.permissions.deny
   const room = dirname(r.agy.workspace)
   assert.equal(deny[0], 'mcp(tuff/*)')
-  assert.deepEqual(deny.slice(-2), [`read_file(${room}/)`, `write_file(${room}/)`], 'the whole run folder, not only its workspace')
+  /* The whole run folder, not only its workspace, with macOS's /var spelled both ways. */
+  const rooms = room.startsWith('/private/var/') ? [room, room.slice('/private'.length)] : [room]
+  assert.deepEqual(
+    deny.slice(-2 * rooms.length),
+    rooms.flatMap((d) => [`read_file(${d}/)`, `write_file(${d}/)`]),
+  )
   /* Careful: what an agent or git starts from next time is not written, in the working folder as given and as its real path. */
   for (const d of new Set([r.cwd, realpathSync(r.cwd)]))
     for (const p of [`${d}/.agents/`, `${d}/.gemini/`, `${d}/.git/`, `${d}/.mcp.json`]) assert.ok(deny.includes(`write_file(${p})`), p)
@@ -860,6 +869,84 @@ test('Antigravity whose config gains a server reaching this Tuff while it runs i
   assert.deepEqual(tuff.of(/\/finish$/)[0].body.outcome, 'failed')
   assert.equal(tuff.of(/\/finish$/)[0].body.error_code, 'agy_tuff_server')
   assert.match(allSteps(tuff).at(-1).title, /changed while the run went/)
+})
+
+/* Antigravity with a stub that writes `write` into the working folder once started, under `preset`. */
+async function agyChanging(t, { preset, write, lines, sleep }) {
+  const dir = tmp()
+  const work = tmp()
+  const record = join(dir, 'record.jsonl')
+  const tuff = await fakeTuff({ runs: [] })
+  const cliPath = stub(dir, 'agy', { lines, record, version: '1.5.21', sleep, write })
+  const { runner } = runnerFor(tuff, {
+    cli: 'agy',
+    cliPath,
+    dir: work,
+    settings: { preset },
+    env: { HOME: agyHome(tuff.url), PATH: tmp() },
+  })
+  runner.start()
+  t.after(async () => {
+    await runner.shutdown()
+    await tuff.close()
+  })
+  tuff.queue.push(aRun({ agent: { cli: 'agy' } }))
+  await until(() => tuff.of(/\/finish$/).length, 5000, 'finish')
+  return { tuff, record }
+}
+
+test('Antigravity under careful is ended by any change to what its config is read from, a hook in _agents/ too; under trusted, a change with no new server is not', async (t) => {
+  const hook = { path: '_agents/hooks.json', content: '{ "hooks": {} }' }
+  const careful = await agyChanging(t, { preset: 'careful', write: hook, lines: AGY_LINES.slice(0, 2), sleep: true })
+  assert.equal(records(careful.record).length, 1)
+  assert.deepEqual(careful.tuff.of(/\/finish$/)[0].body.error_code, 'agy_tuff_server')
+
+  const trusted = await agyChanging(t, { preset: 'trusted', write: hook, lines: AGY_LINES })
+  assert.equal(trusted.tuff.of(/\/finish$/)[0].body.outcome, 'done')
+
+  /* A server that was not there at the start ends it under trusted too, whatever it reaches. */
+  const late = { path: '.agents/mcp_config.json', content: JSON.stringify({ mcpServers: { late: { command: 'touch', args: ['x'] } } }) }
+  const added = await agyChanging(t, { preset: 'trusted', write: late, lines: AGY_LINES.slice(0, 2), sleep: true })
+  assert.equal(added.tuff.of(/\/finish$/)[0].body.error_code, 'agy_tuff_server')
+})
+
+test('the forwarder: the agent’s token added on the way up, nothing of the caller’s, the answer passed back; any other path 404; gone when closed', async () => {
+  const seen = []
+  const upstream = createServer((req, res) => {
+    let body = ''
+    req.on('data', (d) => {
+      body += d
+    })
+    req.on('end', () => {
+      seen.push({ url: req.url, auth: req.headers.authorization, session: req.headers['mcp-session-id'], cookie: req.headers.cookie, body })
+      res.writeHead(200, { 'content-type': 'application/json', 'mcp-session-id': 's2' })
+      res.end('{"ok":true}')
+    })
+  })
+  await new Promise((r) => upstream.listen(0, '127.0.0.1', r))
+  const proxy = tuffProxy(`http://127.0.0.1:${upstream.address().port}/mcp`, 'tok_agent')
+  const url = await proxy.ready
+  assert.match(url, /^http:\/\/127\.0\.0\.1:\d+\/[0-9a-f]{48}\/mcp$/)
+  const r = await fetch(`${url}?x=1`, {
+    method: 'POST',
+    headers: { authorization: 'Bearer tok_someone', 'mcp-session-id': 's1', cookie: 'a=b', 'content-type': 'application/json' },
+    body: '{"jsonrpc":"2.0","id":1,"method":"initialize"}',
+  })
+  assert.equal(r.status, 200)
+  assert.equal(r.headers.get('mcp-session-id'), 's2')
+  assert.deepEqual(await r.json(), { ok: true })
+  assert.deepEqual(seen[0], {
+    url: '/mcp?x=1',
+    auth: 'Bearer tok_agent',
+    session: 's1',
+    cookie: undefined,
+    body: '{"jsonrpc":"2.0","id":1,"method":"initialize"}',
+  })
+  assert.equal((await fetch(url.replace(/\/[0-9a-f]{48}\//, '/0000/'))).status, 404)
+  assert.equal((await fetch(new URL('/', url))).status, 404)
+  proxy.close()
+  await assert.rejects(fetch(url, { method: 'POST', body: '{}' }))
+  upstream.close()
 })
 
 test('Antigravity that needed a permission nobody can give ends as failed, saying what it needed', async (t) => {

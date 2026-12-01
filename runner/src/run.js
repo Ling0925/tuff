@@ -40,7 +40,8 @@ import {
   TOKEN_ENV,
   userLine,
 } from './fields.js'
-import { agyFingerprint, agyIsolation, agySettings, isolation, realAndGiven } from './mcp.js'
+import { agyFingerprint, agyIsolation, agySettings, bothSpellings, isolation, realAndGiven } from './mcp.js'
+import { tuffProxy } from './proxy.js'
 import { checkDirs } from './settings.js'
 import { reader, TOO_OLD } from './stream.js'
 
@@ -72,7 +73,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
  *
  * Antigravity is given neither: its MCP config cannot read a header from
  * the environment (tried in 1.5.18: `${VAR}` reaches the server as
- * written), so its token is in the run's own config file, and nothing of
+ * written), so its token stays in the runner, which forwards (`proxy.js`), and nothing of
  * Tuff's is in its environment.
  */
 export function childEnv(env, cli, token, { preset = 'careful', more = [] } = {}) {
@@ -253,38 +254,39 @@ export function writeMcpConfig(server, token, { root = runRoot() } = {}) {
 }
 
 /**
- * Antigravity's folder for one run, private to this user, the token's
- * file sitting in it the same way Claude Code's does:
+ * Antigravity's folder for one run, private to this user:
  *
  *   tuff-runner-XXXXXX/                 0700
- *     workspace/.agents/mcp_config.json 0600  the agent's Tuff, with its token
+ *     workspace/.agents/mcp_config.json 0600  the agent's Tuff: an address on this machine
  *     settings.json                     0600  the run's permission rules
  *
  * `workspace` is given to the run as one more folder (`--add-dir`), and
  * Antigravity reads the MCP config of every workspace folder it has —
- * tried in 1.5.18, with a header that reached a stub server. A header
- * cannot name an environment variable there (it went out as `${VAR}`),
- * so the token is written into the file, which is removed when the run
- * ends — done, failed or stopped — as the runner exits, and at the next
- * start if a hard exit left it (`sweepStale`). The agent's file tools may
- * not read or write anything in the folder — the token's file, the rules
- * beside it — by two more deny rules on the whole folder (tried in
- * 1.5.21); a shell command run under trusted still could, as it could
- * read Claude Code's file. The path is the real one, not through `/var`'s
- * link, so the rules match the folder as Antigravity sees it.
+ * tried in 1.5.18, with a header that reached a stub server. The config
+ * holds no token: `url` is the runner's own forwarder for this run
+ * (`proxy.js`), which adds it. The folder is removed when the run ends —
+ * done, failed or stopped — as the runner exits, and at the next start if
+ * a hard exit left it (`sweepStale`). The agent's file tools may not read
+ * or write anything in it, by deny rules on the whole folder, its path
+ * spelled both ways on macOS (`/private/var`, `/var`; tried in 1.5.21). On
+ * a disk that ignores letter case a path in other letters passes those
+ * rules, which is why there is no token here to find.
  */
-export function writeAgyRoom(server, token, settings, { root = runRoot() } = {}) {
+export function writeAgyRoom(url, settings, { root = runRoot() } = {}) {
   const dir = realpathSync(mkdtempSync(join(root, PREFIX)))
   configs.add(dir)
   try {
     const workspace = join(dir, 'workspace')
     mkdirSync(join(workspace, '.agents'), { recursive: true, mode: 0o700 })
-    const config = { mcpServers: { [MCP_NAME]: { serverUrl: mcpUrl(server), headers: { Authorization: `Bearer ${token}` } } } }
+    const config = { mcpServers: { [MCP_NAME]: { serverUrl: url } } }
     writeFileSync(join(workspace, '.agents', 'mcp_config.json'), `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600, flag: 'wx' })
     const rules = settings?.permissions ?? { allow: [], ask: [], deny: [] }
     const own = {
       ...settings,
-      permissions: { ...rules, deny: [...(rules.deny ?? []), `read_file(${dir}/)`, `write_file(${dir}/)`] },
+      permissions: {
+        ...rules,
+        deny: [...(rules.deny ?? []), ...bothSpellings(dir).flatMap((d) => [`read_file(${d}/)`, `write_file(${d}/)`])],
+      },
     }
     const file = join(dir, 'settings.json')
     writeFileSync(file, `${JSON.stringify(own, null, 2)}\n`, { mode: 0o600, flag: 'wx' })
@@ -313,8 +315,14 @@ const AGY_REFUSED = {
   unreadable: (r) => `${r.file} names this Tuff and cannot be read. Fix it, or remove that server.`,
   hidden: (r) => `${r.file} names this Tuff somewhere other than a server the runner can turn off. Remove it, or point it elsewhere.`,
   agent: (r) => `${r.file} gives an Antigravity subagent a server that reaches this Tuff. Remove it, or point it elsewhere.`,
-  unread: () => 'Antigravity’s MCP config could not be read, so a server of yours that reaches this Tuff could not be turned off.',
-  changed: () => 'An Antigravity MCP config changed while the run went, and now reaches this Tuff where it did not. The run was ended.',
+  unread: () => 'The Antigravity MCP config could not be read, so a server of yours that reaches this Tuff could not be turned off.',
+  capped: (r) =>
+    `There is more Antigravity config than the runner reads (${r.file}), so a server of yours that reaches this Tuff could not be ruled out.`,
+  wildcard: () =>
+    'Antigravity is set to allow MCP servers by a wildcard without asking (mcp(*) in a saved grant), so one that reaches this Tuff could not be ruled out. Remove that grant, or turn on Run commands without asking for the agent.',
+  settings: (r) => `${r.file} cannot be read, so your own Antigravity rules would be lost for the run. Fix it.`,
+  changed: () =>
+    'The Antigravity config changed while the run went, so the run was ended before Antigravity could start anything new from it.',
 }
 /* Why a run over ACP does not start (`acpIsolation`). */
 export const ACP_TUFF_SERVER = 'acp_tuff_server'
@@ -331,6 +339,9 @@ const AGY_SAID = {
   hidden: () =>
     'An Antigravity config on this machine names this Tuff somewhere the runner cannot turn off. Remove it, or point it elsewhere.',
   agent: () => 'An Antigravity subagent on this machine has a server that reaches this Tuff. Remove it, or point it elsewhere.',
+  capped: () =>
+    'There is more Antigravity config on this machine than the runner reads, so a server that reaches this Tuff could not be ruled out.',
+  settings: () => 'The Antigravity settings file on this machine cannot be read, so its own rules would be lost for the run. Fix it.',
 }
 
 /**
@@ -581,19 +592,36 @@ export function startRun({
 
   /* Antigravity: the person's servers that reach this Tuff denied by
      name for the run (`agyIsolation`), and the agent's own in a workspace
-     folder of the run's. Where one cannot be denied — a server of theirs
-     called `tuff_agent`, a name no rule can hold, a config that names this
-     Tuff and cannot be read, or the config not read at all — the run does
-     not start: nothing is written and nothing is spawned. What was read is
-     fingerprinted, and looked at again while the run goes (`watchAgy`). */
+     folder of the run's, through the runner's forwarder (`proxy.js`). Where
+     one cannot be denied — a server of theirs called `tuff_agent`, a name
+     no rule can hold, a config that names this Tuff and cannot be read,
+     more config than the runner reads, the config not read at all — the
+     run does not start: nothing is written and nothing is spawned. What
+     was read is fingerprinted before it is read the last time, and looked
+     at again while the run goes (`watchAgy`). Answers a promise of the
+     command line, or null. */
   function prepareAgy(more, all) {
     const home = env.HOME || homedir()
-    const look = () => agyIsolation({ dir: settings.dir, more, server: settings.server, home, all, env })
-    let iso
+    const careful = settings.preset !== 'trusted'
+    let root
     try {
+      root = runRoot()
+    } catch (e) {
+      spawnError = e
+      return null
+    }
+    /* The run's own folder is a workspace folder too: the folders above it
+       are read as the working folder's are (not the folder itself, which
+       holds only the runner's own file). */
+    const look = () => agyIsolation({ dir: settings.dir, more, above: [root], server: settings.server, home, all, careful, env })
+    let iso
+    let base = null
+    try {
+      const first = look()
+      base = { paths: first.watch, print: agyFingerprint(first.watch), soft: first.soft, softPrint: agyFingerprint(first.soft) }
       iso = look()
     } catch {
-      iso = { deny: [], refuse: [{ why: 'unread' }], skipped: [], watch: [] }
+      iso = { deny: [], refuse: [{ why: 'unread' }], skipped: [], names: [], watch: [], soft: [] }
     }
     if (iso.refuse.length) {
       for (const r of iso.refuse) log(`  ${AGY_REFUSED[r.why](r)}`)
@@ -607,30 +635,52 @@ export function startRun({
     const rules = agySettings({ deny: iso.deny, preset: settings.preset, home })
     /* Careful: the agent's file tools write nothing an agent or git starts
        from next time — the same folders and files a careful run over ACP
-       refuses — in each working folder, as given and as its real path. */
-    if (settings.preset !== 'trusted')
-      for (const d of realAndGiven([settings.dir, ...more]))
+       refuses — in each working folder, as given, as its real path, and
+       with `/var` spelled both ways. A spelling in other letters on a disk
+       that ignores case is not held by these; the watch below is. */
+    if (careful)
+      for (const d of realAndGiven([settings.dir, ...more]).flatMap(bothSpellings))
         rules.permissions.deny.push(
           ...PROTECTED_DIRS.map((p) => `write_file(${d}/${p}/)`),
           ...PROTECTED_FILES.map((p) => `write_file(${d}/${p})`),
         )
-    try {
-      mcp = writeAgyRoom(settings.server, settings.token, rules)
-    } catch (e) {
-      spawnError = e
-      return null
-    }
-    agyWatch = { look, paths: iso.watch, print: agyFingerprint(iso.watch), deny: new Set(iso.deny) }
-    return argv('agy', {
-      prompt: prompt(run, settings.server, { mentions: false }),
-      session: run.session_id,
-      preset: settings.preset,
-      model: agent?.model,
-      effort: agent?.thinking,
-      dirs: more,
-      workspace: mcp.workspace,
-      settings: mcp.settings,
-    })
+    const proxy = tuffProxy(mcpUrl(settings.server), settings.token)
+    return proxy.ready.then(
+      (url) => {
+        if (stopped || closed) {
+          proxy.close()
+          return null
+        }
+        try {
+          mcp = writeAgyRoom(url, rules, { root })
+        } catch (e) {
+          proxy.close()
+          spawnError = e
+          return null
+        }
+        const remove = mcp.remove
+        mcp.remove = () => {
+          remove()
+          proxy.close()
+        }
+        agyWatch = { look, careful, ...base, known: new Set([...iso.names, ...iso.deny]) }
+        return argv('agy', {
+          prompt: prompt(run, settings.server, { mentions: false }),
+          session: run.session_id,
+          preset: settings.preset,
+          model: agent?.model,
+          effort: agent?.thinking,
+          dirs: more,
+          workspace: mcp.workspace,
+          settings: mcp.settings,
+        })
+      },
+      (e) => {
+        proxy.close()
+        spawnError = e
+        return null
+      },
+    )
   }
 
   /* Over ACP: the person's servers that reach this Tuff, read now, so a
@@ -684,18 +734,22 @@ export function startRun({
   if (missing) log(`  ${missing.said}`)
 
   let child
-  try {
-    if (!spawnError && !missing)
-      child = spawn(cli.path, args, {
-        cwd: settings.dir,
-        env: childEnv(env, settings.cli, settings.token, { preset: settings.preset, more: acpMore }),
-        stdio: [acp || input ? 'pipe' : 'ignore', 'pipe', 'pipe'],
-        detached: process.platform !== 'win32',
-        shell: false,
-      })
-  } catch (e) {
-    spawnError = e
+  function launch(a) {
+    try {
+      if (!spawnError && !missing && a && !stopped && !closed)
+        child = spawn(cli.path, a, {
+          cwd: settings.dir,
+          env: childEnv(env, settings.cli, settings.token, { preset: settings.preset, more: acpMore }),
+          stdio: [acp || input ? 'pipe' : 'ignore', 'pipe', 'pipe'],
+          detached: process.platform !== 'win32',
+          shell: false,
+        })
+    } catch (e) {
+      spawnError = e
+    }
   }
+  /* Antigravity's command line waits for its forwarder to listen; every other is here now. */
+  const launched = args && typeof args.then === 'function' ? args.then(launch) : launch(args)
 
   /* The prompt, the first message on its input; from here it takes more. */
   function write(text, id = null) {
@@ -822,28 +876,42 @@ export function startRun({
   /*
    * Antigravity's config, looked at again each tick and once after the
    * run: the rules were given at the start and are not read again, and
-   * Antigravity reloads a config that changes. A change that leaves a
-   * server the rules do not deny reaching this Tuff — or, under trusted,
-   * any server not denied — ends the run at once and fails it. A change
-   * that does not is taken as the new starting point.
+   * Antigravity reloads a config that changes — and starts a stdio server
+   * from it, a command that needs no tool call (seen in 1.5.21: a server
+   * written into `.agents/mcp_config.json` mid-run was started some
+   * eighteen seconds later). So the run is ended at once (`SIGKILL` to its
+   * tree) and failed, `agy_tuff_server`, when:
+   *
+   * - under careful, anything the person's config is read from changed at
+   *   all — careful writes none of it, and a disk that ignores case lets
+   *   a write past the rules that would have kept it out;
+   * - any server appeared that was not there at the start, under trusted
+   *   too, or something now stops a run (`refuse`).
+   *
+   * Antigravity's own cache and the saved grants (`soft`) change by
+   * themselves: a change there is read again and judged by the second rule
+   * alone. A change that passes is the new starting point.
    */
   function watchAgy(after = false) {
     if (!agyWatch || broke || (exited && !after)) return
     let now
+    let soft
     try {
       now = agyFingerprint(agyWatch.paths)
+      soft = agyFingerprint(agyWatch.soft)
     } catch {
       return
     }
-    if (now === agyWatch.print) return
+    if (now === agyWatch.print && soft === agyWatch.softPrint) return
+    const changed = now !== agyWatch.print
     let iso
     try {
       iso = agyWatch.look()
     } catch {
-      iso = { deny: [], refuse: [{ why: 'unread' }], watch: agyWatch.paths }
+      iso = { deny: [], names: [], refuse: [{ why: 'unread' }], watch: agyWatch.paths, soft: agyWatch.soft }
     }
-    const fresh = iso.deny.filter((n) => !agyWatch.deny.has(n))
-    if (iso.refuse.length || fresh.length) {
+    const fresh = [...new Set([...iso.names, ...iso.deny])].filter((n) => !agyWatch.known.has(n))
+    if (iso.refuse.length || fresh.length || (agyWatch.careful && changed)) {
       broke = { why: AGY_TUFF_SERVER, said: AGY_REFUSED.changed() }
       log(`  ${name}: ${broke.said}${fresh.length ? ` (${fresh.join(', ')})` : ''}`)
       listening = false
@@ -852,6 +920,8 @@ export function startRun({
     }
     agyWatch.paths = iso.watch
     agyWatch.print = agyFingerprint(iso.watch)
+    agyWatch.soft = iso.soft
+    agyWatch.softPrint = agyFingerprint(iso.soft)
   }
 
   const ticker = setInterval(() => {
@@ -862,7 +932,8 @@ export function startRun({
   const done = (async () => {
     let code = null
     let endTimer = null
-    if (!spawnError && !missing && acp) {
+    await launched
+    if (!spawnError && !missing && acp && child) {
       child.stdin.on('error', () => {})
       drive = driveAcp({
         child,
@@ -901,7 +972,7 @@ export function startRun({
         }, timings.acpGrace ?? 1000)
       })
     }
-    if (!spawnError && !missing) {
+    if (!spawnError && !missing && child) {
       if (!acp) eachLine(child.stdout, (l) => read.line(l))
       child.stderr.setEncoding('utf8')
       child.stderr.on('data', (d) => {

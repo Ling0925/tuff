@@ -830,6 +830,8 @@ test('review poc1: careful’s path and MCP checks cannot be stepped around', ()
     '.codex/x',
     '.gemini/x',
     '.agents/x',
+    '_agents/mcp_config.json',
+    '_AGENTS/plugins/p/mcp_config.json',
   ])
     refused(`edit ${f}`, { kind: 'edit', rawInput: { file_path: f } })
   refused('a move into .git', { kind: 'move', rawInput: { source: 'a.js', destination: '.git/hooks/post-checkout' } })

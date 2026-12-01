@@ -77,10 +77,14 @@ and deleted when the run ends (a runner killed outright clears what it left
 at its next start). For Codex it is in the process's environment as
 `TUFF_AGENT_TOKEN`, set on that process only, and kept out of the
 commands Codex runs; your own `exclude` patterns are kept beside it. For
-Antigravity it is in `workspace/.agents/mcp_config.json` inside such a
-private folder, which the run is given as one more workspace folder:
-Antigravity reads the MCP config of every workspace folder, and its config
-cannot read a header from the environment. The same folder holds the
+Antigravity it is nowhere on disk: `workspace/.agents/mcp_config.json`
+inside such a private folder, which the run is given as one more
+workspace folder, names the runner's own forwarder for the run — an
+address on `127.0.0.1` with a random path — which adds the token on the
+way to Tuff and closes with the run. Antigravity reads the MCP config of
+every workspace folder, its config cannot read a header from the
+environment, and a Mac's disk ignores letter case, which lets a path in
+other letters past a rule that keeps the folder closed. The same folder holds the
 run's `settings.json` — your own permission rules, `mcp(tuff_agent/*)`
 allowed in careful, and `mcp(<your Tuff server>/*)` denied — and the
 agent's file tools may not read or write anything in the folder. Both go
@@ -336,8 +340,14 @@ every mode, trusted too. So:
   under a name a rule cannot hold; a config that names this Tuff and
   cannot be read, or names it outside a server; a subagent of yours with
   a server that reaches it. Rename or remove it, or point it elsewhere;
-- while it runs, what was read is looked at again every second: a change
-  that brings in a server reaching this Tuff ends the run at once.
+- in careful, a saved grant that allows MCP servers by a wildcard
+  (`mcp(*)`) stops it too — careful runs no server nobody allowed — and so
+  does a settings file of yours that cannot be read, or more config than
+  the runner reads;
+- while it runs, what was read is looked at again every second.
+  Antigravity starts a stdio server from a config that changes, with no
+  tool call (seen live), so under careful any change to it ends the run at
+  once, and under trusted any server that was not there at the start does.
 
 All of this was tried against agy 1.5.21 with a stub MCP server and a
 fake token, never a real one (the runner spec says what was seen).
@@ -535,7 +545,9 @@ agent is not set to be reached by a runner on its page.
   outside a server stopping the run; the whole run folder closed to its
   file tools; careful held to asking and kept from writing what an agent
   or git starts from; slash commands off and an `@` in people's words not
-  a file; a config that changes during a run to reach your Tuff ending it.
+  a file; a config that changes during a run ending it under careful, and
+  a new server ending it under trusted; the agent's token never on disk,
+  only an address of the runner's own on this machine for the run.
   A run that needed what nobody could allow fails saying so. On Linux the
   run folders are in `$XDG_RUNTIME_DIR` or `~/.cache/tuff-runner`, not
   `/tmp`. A closed terminal (`SIGHUP`) stops the runs as Ctrl-C does. A
