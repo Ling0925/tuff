@@ -77,7 +77,8 @@ async function stage(page: Page, n: number): Promise<Staged> {
     await make('Analytics set-up', { starts_on: day(19), due_on: day(23), ...onMe, ...(doing ? { list_id: doing } : {}) })
     await make('Quarterly report', { due_on: day(25) })
     const solo = await make(`Call the printer ${n}`, { due_on: day(11) })
-    const weekly = await make(`Weekly status ${n}`, { due_on: day(1), repeat: { every: 'week' } })
+    /* Due on a day whose next repeat falls clear of the crowded day. */
+    const weekly = await make(`Weekly status ${n}`, { due_on: day(6), repeat: { every: 'week' } })
     const mine = await make(`Mine to do ${n}`, { due_on: day(10), assignee_ids: [me] })
     /* A crowded day, more than its cell holds. */
     const crowd = []
@@ -142,7 +143,8 @@ test('the calendar opens whole on this month; a drag moves both dates in one req
   await expect(page.locator(`[data-cal-task="${s.tasks.launch.id}"]`)).toHaveAttribute('data-kind', 'diamond')
   /* No late mark: a task left of today says it. */
   await expect(page.locator('[data-overdue]')).toHaveCount(0)
-  /* A weekly task's next repeats are drawn faintly, and are not tasks. */
+  /* A weekly task's next repeat is drawn faintly, once, and is not a task. */
+  await expect(page.locator(`[data-cal-repeat^="${weekly.id}~"]`)).toHaveCount(1)
   await expect(page.locator(`[data-cal-repeat^="${weekly.id}~"]`).first()).toBeVisible()
   await expect(page.locator(`[data-cal-repeat^="${weekly.id}~"]`).first()).toHaveCSS('pointer-events', 'none')
   /* The undated are in the tray. */

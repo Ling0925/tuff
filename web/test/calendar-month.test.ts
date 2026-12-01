@@ -143,7 +143,7 @@ test('what a cell has room for: the last lane says +N more where a day has more,
   assert.equal(one.more[4], 0)
 })
 
-test('the next repeats of a task: from its due date by its rule, as long as it is, never before today', () => {
+test('the next repeat of a task: its one next due day, from its due date by its rule, never before today', () => {
   const today = d('2026-12-01')
   const weekly = {
     id: 't',
@@ -152,29 +152,29 @@ test('the next repeats of a task: from its due date by its rule, as long as it i
     completed_at: null,
     repeat: { every: 'week' as const, weekdays: [5] },
   }
+  /* One, on its day alone — not a copy of the span, and not every repeat in the month. */
   const r = repeatsOf(weekly, d('2026-11-30'), d('2027-01-10'), today)
   assert.deepEqual(
     r.map((x) => [iso(x.from), iso(x.to)]),
-    [
-      ['2026-12-10', '2026-12-11'],
-      ['2026-12-17', '2026-12-18'],
-      ['2026-12-24', '2026-12-25'],
-      ['2026-12-31', '2027-01-01'],
-      ['2027-01-07', '2027-01-08'],
-    ],
+    [['2026-12-11', '2026-12-11']],
   )
   assert.ok(r.every((x) => x.ghost))
-  /* Late: the first is today's or after, as the server makes it. */
+  /* Every weekday over six days: still one. */
+  const weekdays = {
+    id: 'w',
+    due_on: '2026-11-22',
+    starts_on: '2026-11-17',
+    completed_at: null,
+    repeat: { every: 'week' as const, weekdays: [1, 2, 3, 4, 5] },
+  }
+  assert.equal(repeatsOf(weekdays, d('2026-11-30'), d('2027-01-10'), today).length, 1)
+  /* Late: the next is today's or after, as the server makes it. */
   const daily = { id: 'd', due_on: '2026-11-20', completed_at: null, repeat: { every: 'day' as const } }
   assert.equal(iso(repeatsOf(daily, d('2026-11-30'), d('2026-12-06'), today)[0]!.to), '2026-12-01')
   /* Counted from when it is done, finished, or with no due date: none. */
   assert.deepEqual(repeatsOf({ ...weekly, repeat: { every: 'week', from: 'done' } }, d('2026-11-30'), d('2027-01-10'), today), [])
   assert.deepEqual(repeatsOf({ ...weekly, completed_at: '2026-12-01T10:00:00Z' }, d('2026-11-30'), d('2027-01-10'), today), [])
   assert.deepEqual(repeatsOf({ ...weekly, due_on: null }, d('2026-11-30'), d('2027-01-10'), today), [])
-  /* A month: the 31st, the last day of a shorter month. */
-  const monthly = { id: 'm', due_on: '2026-12-31', completed_at: null, repeat: { every: 'month' as const, day: 31 } }
-  assert.deepEqual(
-    repeatsOf(monthly, d('2027-01-01'), d('2027-03-31'), today).map((x) => iso(x.to)),
-    ['2027-01-31', '2027-02-28', '2027-03-31'],
-  )
+  /* Outside the days shown: none. */
+  assert.deepEqual(repeatsOf(weekly, d('2027-02-01'), d('2027-02-28'), today), [])
 })

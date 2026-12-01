@@ -132,12 +132,16 @@ export function fit(placed: readonly Placed[], cap: number): { drawn: Set<string
 }
 
 /**
- * Where an open repeating task falls next, on the days from `from` to
- * `to`: each repeat as long as the task is, ending on the day the rule
- * names, the server's own `nextDue`. The first
- * is never before today, as the server never makes one already late. A
- * rule that counts from the day it is done has no day yet, and none is
- * drawn; nor for a finished task, whose next is already a task.
+ * Where an open repeating task falls next: its one next due day, drawn as
+ * that day alone, the server's own `nextDue`.
+ * Never before today, as the server never makes one already late. A rule
+ * that counts from the day it is done has no day yet, and none is drawn;
+ * nor for a finished task, whose next is already a task.
+ *
+ * It was every repeat on the screen, each as long as the task: a task
+ * repeating every weekday over six days laid a faint copy of itself on
+ * every cell of the month, over the real work (the author's find). One,
+ * on its day, says the same thing and takes one slot.
  */
 export function repeatsOf(
   t: {
@@ -150,21 +154,13 @@ export function repeatsOf(
   from: number,
   to: number,
   today: number,
-  most = 60,
 ): Item[] {
   const rule = t.repeat
   if (!rule || rule.from === 'done' || t.completed_at || !t.due_on) return []
-  const span = spanOf(t)
-  if (!span) return []
-  const length = span.to - span.from
-  const out: Item[] = []
   const due = dayOf(t.due_on)
-  let on = dayOf(nextDue(rule, t.due_on, isoOf(Math.max(today, due + 1))))
-  for (let i = 0; i < 400 && on - length <= to && out.length < most; i++) {
-    if (on >= from) out.push({ id: `${t.id}~${isoOf(on)}`, from: on - length, to: on, ghost: true })
-    on = dayOf(nextDue(rule, isoOf(on), isoOf(on + 1)))
-  }
-  return out
+  const on = dayOf(nextDue(rule, t.due_on, isoOf(Math.max(today, due + 1))))
+  if (on < from || on > to) return []
+  return [{ id: `${t.id}~${isoOf(on)}`, from: on, to: on, ghost: true }]
 }
 
 /** Whether a day is one the grid shows. */
