@@ -71,6 +71,10 @@ const BODY = 'var(--lane)'
 const HEAD = 'color-mix(in srgb, var(--ink) 4%, var(--lane))'
 /** The block under the pointer on its head, a step darker, as the List's
     block darkens under its own (`[data-band-block]` in `theme.css`). */
+/** Today: the line, its dot and its number in the ink — white on the dark
+    theme, near-black on the light. It was the accent, and a blue line ran
+    into the blue of every In Progress bar it crossed. */
+const TODAY = 'var(--ink)'
 const HEAD_LIT = 'color-mix(in srgb, var(--ink) 9%, var(--lane))'
 const PANEL = 'var(--card)'
 const INSET = 4
@@ -201,6 +205,16 @@ export function TimelineView({
      every render, and the rows are worked out again only when a fold, a
      list or a task changes — not on every frame of a scroll. */
   const folded = lists.map((l) => (isShut(l.id) ? '1' : '0')).join('')
+  /* The handles' column, as wide as the longest one at three digits or
+     more: TRA-99 under TRA-102 started its title four pixels further left,
+     and the titles' edge was a broken line. Three digits at the least, so
+     the width does not change as a project passes its hundredth task. */
+  const handleWidth = useMemo(() => {
+    let most = 0
+    for (const list of byColumn.values()) for (const t of list) if (t.number > most) most = t.number
+    const digits = Math.max(3, String(most).length)
+    return Math.ceil(textWidth(`${projectKey}-${'8'.repeat(digits)}`) / 4) * 4
+  }, [byColumn, projectKey])
   const rows = useMemo(() => {
     const out: Row[] = []
     let top = SIDE
@@ -464,7 +478,9 @@ export function TimelineView({
     if (e.button !== 0 || carry.current) return
     const el = e.currentTarget
     const said = (e.target as HTMLElement).closest<HTMLElement>('[data-grip]')?.dataset.grip as Grip | undefined
-    const grip: Grip = mark.kind === 'diamond' ? 'diamond' : (said ?? 'body')
+    /* A diamond's own ends, the day's bar it shows under the pointer,
+       stretch it; anywhere else on it moves its day. */
+    const grip: Grip = said ?? (mark.kind === 'diamond' ? 'diamond' : 'body')
     const mouse = e.pointerType === 'mouse'
     /* Held from the press: an end is pressed four pixels from the bar's
        edge, and the first move past it would otherwise go to whatever is
@@ -1090,7 +1106,7 @@ export function TimelineView({
                         height: 20,
                         justifyContent: scale === 'weeks' ? 'center' : 'flex-start',
                         paddingLeft: scale === 'weeks' ? 0 : 4,
-                        color: d === today ? 'var(--accent)' : off(d) ? 'var(--ink-3)' : 'var(--ink-2)',
+                        color: d === today ? TODAY : off(d) ? 'var(--ink-3)' : 'var(--ink-2)',
                         fontWeight: d === today ? 600 : undefined,
                       }}
                     >
@@ -1099,7 +1115,7 @@ export function TimelineView({
                         <span
                           aria-hidden
                           className="absolute bottom-0 size-1 rounded-full"
-                          style={{ background: 'var(--accent)', left: px / 2 - 2 }}
+                          style={{ background: TODAY, left: px / 2 - 2 }}
                         />
                       )}
                     </span>
@@ -1110,7 +1126,7 @@ export function TimelineView({
                     <span
                       aria-hidden
                       className="absolute size-1 rounded-full"
-                      style={{ background: 'var(--accent)', left: names + xOf(today) + px / 2 - 2, top: 40 }}
+                      style={{ background: TODAY, left: names + xOf(today) + px / 2 - 2, top: 40 }}
                     />
                   )}
                 </div>
@@ -1194,7 +1210,7 @@ export function TimelineView({
                   <div
                     data-testid="timeline-today-line"
                     className="pointer-events-none absolute inset-y-0"
-                    style={{ left: names + xOf(today) + px / 2 - 1, width: 2, background: 'var(--accent)' }}
+                    style={{ left: names + xOf(today) + px / 2, width: 1, background: TODAY }}
                   />
                   {/* The arrows, one drawing over what is drawn. */}
                   {shownArrows.length > 0 && (
@@ -1327,11 +1343,12 @@ export function TimelineView({
                         >
                           {!r.first && <Rule />}
                           {answers.shows.id && (
-                            <span className="shrink-0 text-sm tabular-nums text-ink-3">
+                            <span className="shrink-0 text-sm tabular-nums text-ink-3" style={{ width: handleWidth }}>
                               {projectKey}-{r.task.number}
                             </span>
                           )}
                           <span
+                            data-timeline-title
                             className="min-w-0 flex-1 truncate text-base"
                             style={{ color: r.task.completed_at ? 'var(--ink-3)' : 'var(--ink)' }}
                           >
@@ -1602,29 +1619,51 @@ function Bar({
         : W.startOnly(task.title, writtenDay(isoOf(mark.from)))
   if (mark.kind === 'diamond') {
     const mid = x(mark.on) + px / 2
+    /* In Weeks a day is wide enough to be a bar with two ends: under the
+       pointer the diamond opens into its day's bar, and its ends stretch it
+       into a span (`timeline.md`, "Moving a bar"). In Months a day is eight
+       pixels, and the diamond only moves. */
+    const opens = canWrite && px >= 32
+    const box = opens ? { left: x(mark.on), width: px } : { left: mid - 12, width: 24 }
+    const after = box.left + box.width
     return (
       <>
+        {/* The same element as a bar's, in the same place, so a diamond
+            stretched into a bar mid-carry keeps the pointer it holds. */}
         <div
           data-bar={task.id}
           data-kind="diamond"
+          data-opens={opens || undefined}
           data-carried={carried || undefined}
+          data-held={held || undefined}
           data-late={late || undefined}
           role="button"
           aria-label={said}
           {...handlers}
           className="absolute flex items-center justify-center"
           style={{
-            left: mid - 12,
-            top: (ROW - 24) / 2,
-            width: 24,
-            height: 24,
+            ...box,
+            top: (ROW - BAR) / 2,
+            height: BAR,
             touchAction: 'none',
             cursor: canWrite ? (carried ? 'grabbing' : 'grab') : 'pointer',
             zIndex: carried ? 1 : undefined,
           }}
         >
+          {opens && (
+            <span
+              data-diamond-day
+              aria-hidden
+              className="absolute inset-0"
+              style={{ borderRadius: radiusOf(px), background: colour, opacity: finished ? 0.64 : undefined }}
+            >
+              <Grip side="start" colour={inkOn(colour)} />
+              <Grip side="end" colour={inkOn(colour)} />
+            </span>
+          )}
           <span
-            className="block"
+            data-diamond-mark
+            className="pointer-events-none block"
             style={{
               width: DIAMOND,
               height: DIAMOND,
@@ -1636,8 +1675,8 @@ function Bar({
             }}
           />
         </div>
-        {late && <Overdue left={mid + 12} days={today - mark.on} />}
-        <Beside left={mid + 12 + (late ? OVERDUE : 0)} finished={finished}>
+        {late && <Overdue left={after + 4} days={today - mark.on} />}
+        <Beside left={after + 8 + (late ? OVERDUE : 0)} finished={finished}>
           {task.title}
         </Beside>
       </>
@@ -1647,7 +1686,7 @@ function Bar({
   const width = (mark.to - mark.from + 1) * px
   const inside = textWidth(task.title) + 24 <= width
   const ends = width >= 32 ? 'both' : width >= 16 ? 'end' : 'none'
-  const radius = px >= 32 ? 8 : 4
+  const radius = radiusOf(px)
   return (
     <>
       <div
@@ -1702,6 +1741,9 @@ function Bar({
 function Rule() {
   return <span aria-hidden data-row-rule className="pointer-events-none absolute top-0 right-0 h-px bg-line" style={{ left: 16 }} />
 }
+
+/** A bar's corner: eight on a day of thirty-two, four on a narrower one. */
+const radiusOf = (px: number) => (px >= 32 ? 8 : 4)
 
 /** How much room the overdue mark takes beside a bar or a diamond. */
 const OVERDUE = 20

@@ -284,6 +284,24 @@ test('every list is a band, empty ones too; on a row with no dates a drag draws 
   await expect(page.locator(`[data-dateless="${other.number}"]`)).toBeVisible()
   await expect(page.locator(`[data-bar="${other.id}"]`)).toHaveCount(0)
 
+  /* A diamond under the pointer opens into its day's bar, and its start
+     stretches it back: the day stays the due date, the start is new.
+     Leftwards, since a drag to the right at this width meets the edge
+     where the scale scrolls under the hand. */
+  await page.mouse.click(await dayX(page, 2), second.y + second.height / 2)
+  await expect.poll(() => datesOf(page, other.id)).toEqual({ starts_on: null, due_on: plus(s.today, 2) })
+  const gem = page.locator(`[data-bar="${other.id}"][data-kind="diamond"]`)
+  await gem.hover()
+  await expect.poll(() => gem.locator('[data-diamond-day]').evaluate((el) => getComputedStyle(el).opacity)).toBe('1')
+  const start = (await gem.locator('[data-grip="start"]').boundingBox())!
+  await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2)
+  await page.mouse.down()
+  /* Two days of thirty-two to the left, from where the start was taken. */
+  await page.mouse.move(start.x + start.width / 2 - 64, start.y + start.height / 2, { steps: 8 })
+  await page.mouse.up()
+  await expect.poll(() => datesOf(page, other.id)).toEqual({ starts_on: plus(s.today, 0), due_on: plus(s.today, 2) })
+  await expect(page.locator(`[data-bar="${other.id}"][data-kind="bar"]`)).toBeVisible()
+
   /* On a diamond's row, a drag toward the diamond from its left draws a
      start; away from it, nothing. */
   const d = (await page.locator(`[data-timeline-row="${launch.id}"]`).boundingBox())!
@@ -355,6 +373,12 @@ test('the board’s View answers hide rows, a row carried to another band change
   /* Names start at 360, where the column's edge stands. */
   expect(await namesWidth(page)).toBe(360)
 
+  /* The titles start on one line, whatever the handles' digits. */
+  const lefts = await page
+    .locator('[data-timeline-title]')
+    .evaluateAll((els) => [...new Set(els.map((e) => Math.round(e.getBoundingClientRect().left)))])
+  expect(lefts, 'titles start at different places').toHaveLength(1)
+
   /* A row lights under the pointer, its name with it, in the board's hover. */
   /* How lit it is, 0 to 1, moving over 150 ms rather than at once; and the
      lines over it and under it gone while it is lit, as the list's. */
@@ -376,7 +400,11 @@ test('the board’s View answers hide rows, a row carried to another band change
   await expect.poll(async () => (await rules()).every((o) => o === '0')).toBe(true)
 
   /* A band's head under the pointer darkens its whole block, as the List's does. */
-  const ground = async () => page.locator('[data-band-ground]').first().evaluate((el) => getComputedStyle(el).backgroundColor)
+  const ground = async () =>
+    page
+      .locator('[data-band-ground]')
+      .first()
+      .evaluate((el) => getComputedStyle(el).backgroundColor)
   const quiet = await ground()
   await page.locator('[data-band] button').first().hover()
   await expect.poll(ground).not.toBe(quiet)

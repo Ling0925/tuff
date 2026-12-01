@@ -4611,6 +4611,37 @@ aside[data-moving] > [data-fluid] {
   opacity: 0;
   transition: opacity 150ms var(--ease-out);
 }
+/* A diamond opens into its day's bar under the pointer, so its ends can be
+   taken: the bar grows out from the diamond's middle, and the diamond goes
+   as it comes. Held and carried, it stays open. */
+[data-bar][data-opens] [data-diamond-day] {
+  opacity: 0;
+  transform: scaleX(0.4);
+  transition:
+    opacity 150ms var(--ease-out),
+    transform 150ms var(--ease-out);
+}
+[data-bar][data-opens] [data-diamond-mark] {
+  transition: opacity 150ms var(--ease-out);
+}
+[data-bar][data-opens][data-held] [data-diamond-day],
+[data-bar][data-opens][data-carried] [data-diamond-day] {
+  opacity: 1;
+  transform: none;
+}
+[data-bar][data-opens][data-held] [data-diamond-mark],
+[data-bar][data-opens][data-carried] [data-diamond-mark] {
+  opacity: 0;
+}
+@media (hover: hover) and (pointer: fine) {
+  [data-bar][data-opens]:hover [data-diamond-day] {
+    opacity: 1;
+    transform: none;
+  }
+  [data-bar][data-opens]:hover [data-diamond-mark] {
+    opacity: 0;
+  }
+}
 @media (hover: hover) and (pointer: fine) {
   [data-bar]:hover [data-grip-mark] {
     opacity: 1;
@@ -4678,6 +4709,8 @@ aside[data-moving] > [data-fluid] {
   }
 }
 @media (prefers-reduced-motion: reduce) {
+  [data-bar][data-opens] [data-diamond-day],
+  [data-bar][data-opens] [data-diamond-mark],
   [data-bar] [data-grip-mark],
   [data-arrows] path,
   [data-timeline-row],

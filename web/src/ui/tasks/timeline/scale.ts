@@ -130,6 +130,11 @@ export const startOf = (m: Mark): number => (m.kind === 'bar' ? m.from : m.on)
 export type Grip = 'body' | 'start' | 'end' | 'diamond'
 
 export function moved(m: Mark, grip: Grip, by: number): Mark {
+  /* A diamond's ends, shown as a day's bar under the pointer, stretch it
+     into a span: its day stays where the other end is. Not stretched, it
+     stays a diamond. */
+  if (m.kind === 'diamond' && grip === 'start') return by < 0 ? { kind: 'bar', from: m.on + by, to: m.on } : m
+  if (m.kind === 'diamond' && grip === 'end') return by > 0 ? { kind: 'bar', from: m.on, to: m.on + by } : m
   if (m.kind === 'diamond') return { kind: 'diamond', on: m.on + by }
   if (grip === 'start') return { kind: 'bar', from: Math.min(m.from + by, m.to), to: m.to }
   if (grip === 'end') return { kind: 'bar', from: m.from, to: Math.max(m.to + by, m.from) }

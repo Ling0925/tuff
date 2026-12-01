@@ -104,6 +104,16 @@ test('dragging: the body moves both, an end moves alone and never past the other
     due_on: '2026-12-09',
   })
   const diamond = markOf({ starts_on: null, due_on: '2026-12-09' })!
+  /* A diamond's ends, opened under the pointer, stretch it into a span from its day. */
+  assert.deepEqual(datesFor({ starts_on: null, due_on: '2026-12-09' }, moved(diamond, 'end', 2)), {
+    starts_on: '2026-12-09',
+    due_on: '2026-12-11',
+  })
+  assert.deepEqual(datesFor({ starts_on: null, due_on: '2026-12-09' }, moved(diamond, 'start', -3)), {
+    starts_on: '2026-12-06',
+    due_on: '2026-12-09',
+  })
+  assert.deepEqual(moved(diamond, 'end', -2), diamond)
   assert.deepEqual(datesFor({ starts_on: null, due_on: '2026-12-09' }, moved(diamond, 'diamond', -1)), {
     starts_on: null,
     due_on: '2026-12-08',
