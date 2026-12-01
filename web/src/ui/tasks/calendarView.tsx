@@ -529,7 +529,10 @@ export function CalendarView({
   )
 
   return (
-    <div data-calendar data-scale={scale} className="-mb-6 flex min-h-0 flex-1 flex-col">
+    /* Clear of the page's foot by the page's own padding: the month does not
+       scroll on past the window, so its block ends where it ends, with room
+       under it (a call). The timeline's runs to the foot. */
+    <div data-calendar data-scale={scale} className="flex min-h-0 flex-1 flex-col">
       <DatesMenu
         at={menu}
         onClose={closeMenu}
