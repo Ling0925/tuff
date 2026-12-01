@@ -12,8 +12,8 @@ import { near } from '../TaskDetail.jsx'
 import type { Week } from '../../data/week.js'
 import { DatesMenu } from './datesMenu.jsx'
 import type { Calendar } from './calendarBar.jsx'
-import { dateOf, dayOf, isoOf, monthStart, nextMonth, todayDay, weekdayOf } from './timeline/scale.js'
-import { fit, laneWeek, repeatsOf, spanOf, type Item, type Placed } from './calendar/month.js'
+import { dateOf, datesFor, dayOf, isoOf, monthStart, nextMonth, todayDay, weekdayOf } from './timeline/scale.js'
+import { dayAtPoint, fit, laneWeek, repeatsOf, resized, spanOf, type CalGrip, type Item, type Placed } from './calendar/month.js'
 
 /**
  * The tasks on the days they are on.
@@ -46,18 +46,19 @@ export type CalTask = {
 
 export type Dates = { starts_on: string | null; due_on: string | null }
 
-/** The board column's ground, the List's band a step darker on it, and the
-    panel its rows are on — `timelineView.tsx`, `listView.tsx`. */
+/** The board column's ground, and the panels on it — the month's days
+    and the tray — on the list's own row ground. Two layers: the heads
+    stand on the ground itself (`timelineView.tsx`, `listView.tsx`). */
 const BODY = 'var(--lane)'
-/* Mixed in sRGB: in oklch two greys this close to neutral carry hues that
-   are noise, and the mix took a pink one on the light theme. */
-const HEAD = 'color-mix(in srgb, var(--ink) 4%, var(--lane))'
 const PANEL = 'var(--card)'
-/** The blocks inside the ground, on every side; the ground's corner is
+/** The panels inside the ground, on every side; the ground's corner is
     theirs and this, so the two are concentric. */
 const SIDE = 16
 const INSET = 4
-/** The panel's corner: the block's sixteen less the four. */
+/** The panels' corner on a desk: the ground's thirty-two less its sixteen. */
+const PANEL_CORNER = 16
+/** On a phone a day is the List's band: its panel's corner is the band's
+    sixteen less the four it is inset. */
 const CORNER = 12
 const HEAD_H = 44
 const WEEKDAYS_H = 28
@@ -216,8 +217,12 @@ export function CalendarView({
 
   /** Where a carried task would land, and where the hand is. */
   const [live, setLive] = useState<{ id: string; from: number; to: number; x: number; y: number; said: string } | null>(null)
+  /* A task whose ends a finger's hold has shown. */
+  const [held, setHeld] = useState<string | null>(null)
   const carry = useRef<{
     task: CalTask
+    /** The whole task, or one of its ends — `resized`. */
+    grip: CalGrip
     from: number | null
     to: number | null
     day0: number | null
@@ -230,19 +235,17 @@ export function CalendarView({
     by: number
     on: number | null
   } | null>(null)
-  useCarrying(live !== null, 'grabbing')
+  useCarrying(live !== null, carry.current && carry.current.grip !== 'body' ? 'ew-resize' : 'grabbing')
   /** The day under a point of the screen, or null off the grid. */
   const dayAt = useCallback(
     (x: number, y: number): number | null => {
       const box = panelRef.current?.getBoundingClientRect()
       if (!box || x < box.left || x >= box.right || y < box.top || y >= box.bottom) return null
-      for (let i = 0; i < grid.weeks.length; i++) {
+      const rows = grid.weeks.map((_, i) => {
         const r = rowEls.current[i]?.getBoundingClientRect()
-        if (!r || y < r.top || y >= r.bottom) continue
-        const col = Math.min(6, Math.max(0, Math.floor(((x - r.left) / r.width) * 7)))
-        return grid.weeks[i]! + col
-      }
-      return null
+        return r ? { top: r.top, bottom: r.bottom, left: r.left, width: r.width } : { top: 0, bottom: 0, left: 0, width: 0 }
+      })
+      return dayAtPoint(x, y, rows, grid.weeks)
     },
     [grid.weeks],
   )
@@ -250,9 +253,13 @@ export function CalendarView({
     if (e.button !== 0 || carry.current) return
     const mouse = e.pointerType === 'mouse'
     const s = spanOf(t)
+    /* An end pressed takes that end; anywhere else on it, the whole task. */
+    const end = (e.target as HTMLElement).closest<HTMLElement>('[data-grip]')?.dataset.grip
+    const grip: CalGrip = !fromTray && (end === 'start' || end === 'end') ? end : 'body'
     e.currentTarget.setPointerCapture(e.pointerId)
     carry.current = {
       task: t,
+      grip,
       from: fromTray ? null : (s?.from ?? null),
       to: fromTray ? null : (s?.to ?? null),
       day0: fromTray ? null : dayAt(e.clientX, e.clientY),
@@ -268,6 +275,8 @@ export function CalendarView({
               if (!c) return
               c.ready = true
               c.timer = null
+              /* The hold answered: its ends show, to be taken. */
+              setHeld(t.id)
               if (navigator.vibrate) navigator.vibrate(8)
             }, HOLD_MS)
           : null,
@@ -288,7 +297,13 @@ export function CalendarView({
       c.started = true
     }
     const day = dayAt(e.clientX, e.clientY)
-    if (c.from !== null && c.to !== null && c.day0 !== null) {
+    if (c.grip !== 'body' && c.from !== null && c.to !== null) {
+      /* An end goes to the day under the hand, across the weeks; off the
+         grid it stays where the hand last had it. */
+      if (day !== null) c.on = day
+      const span = resized({ from: c.from, to: c.to }, c.grip, c.on ?? (c.grip === 'end' ? c.to : c.from))
+      setLive({ id: c.task.id, from: span.from, to: span.to, x: e.clientX, y: e.clientY, said: spanSaid(span.from, span.to) })
+    } else if (c.from !== null && c.to !== null && c.day0 !== null) {
       /* A task on the grid moves by the days the hand has; off the grid it
          stays where the hand last had it. */
       if (day !== null) c.by = day - c.day0
@@ -314,8 +329,18 @@ export function CalendarView({
     if (!c) return
     if (c.timer !== null) clearTimeout(c.timer)
     setLive(null)
+    setHeld(null)
     if (!commit || !c.started) return
     const t = c.task
+    if (c.grip !== 'body' && c.from !== null && c.to !== null) {
+      if (c.on === null) return
+      const span = resized({ from: c.from, to: c.to }, c.grip, c.on)
+      /* The timeline's own answer: a span shortened to one day is due
+         that day with no start, a start alone stays one. */
+      const next = datesFor(t, { kind: 'bar', from: span.from, to: span.to })
+      onDates(t, next, next)
+      return
+    }
     if (c.from !== null) {
       if (c.by === 0) return
       const next = shifted(t, c.by)
@@ -496,11 +521,22 @@ export function CalendarView({
         >
           {shown && (
             <>
-              <div
-                data-cal-block
-                className="flex min-h-0 min-w-px flex-1 flex-col"
-                style={{ background: HEAD, borderRadius: 'var(--r-card)', padding: INSET }}
-              >
+              {/* The tasks with no date, on the left of the month — a call. */}
+              {withTray && (
+                <Tray
+                  rows={tray}
+                  shows={shows}
+                  who={who}
+                  handlers={(t) => handlers(t, true)}
+                  carried={live?.id ?? null}
+                  onMore={trayMore}
+                />
+              )}
+              {/* The month's head and its days of the week on the ground
+                  itself, and the days on one panel under them — two
+                  layers, a call: a block of its own between
+                  them was one ground too many. */}
+              <div data-cal-month className="flex min-h-0 min-w-px flex-1 flex-col">
                 {head}
                 {/* The days of the week, in the project's order. */}
                 <div className="grid shrink-0 grid-cols-7" style={{ height: WEEKDAYS_H }}>
@@ -530,7 +566,7 @@ export function CalendarView({
                   }}
                   onBlur={() => setFocused(false)}
                   className="relative flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto focus-visible:outline-none"
-                  style={{ background: PANEL, borderRadius: CORNER }}
+                  style={{ background: PANEL, borderRadius: PANEL_CORNER }}
                 >
                   {rows.map((r, i) => {
                     const { drawn, more } = scale === 'month' ? fit(r.placed, cap) : { drawn: null, more: null }
@@ -579,6 +615,7 @@ export function CalendarView({
                               p={p}
                               shows={shows}
                               carried={live?.id === t.id && !p.ghost}
+                              held={held === t.id && !p.ghost}
                               canWrite={canWrite}
                               who={who}
                               faced={(p.col1 - p.col0 + 1) * dayW >= FACED}
@@ -610,16 +647,6 @@ export function CalendarView({
                   })}
                 </div>
               </div>
-              {withTray && (
-                <Tray
-                  rows={tray}
-                  shows={shows}
-                  who={who}
-                  handlers={(t) => handlers(t, true)}
-                  carried={live?.id ?? null}
-                  onMore={trayMore}
-                />
-              )}
             </>
           )}
         </div>
@@ -790,6 +817,7 @@ function Task({
   p,
   shows,
   carried,
+  held,
   canWrite,
   who,
   faced,
@@ -799,6 +827,8 @@ function Task({
   p: Placed
   shows: { id: boolean; who: boolean }
   carried: boolean
+  /** A finger's hold answered: its ends show. */
+  held: boolean
   canWrite: boolean
   who: ((t: CalTask, size: number) => React.ReactNode) | undefined
   /** Wide enough for the face beside the title. */
@@ -811,8 +841,11 @@ function Task({
   /* A deadline is a diamond: a due date alone, or a start and a due date on one day. */
   const diamond = s.from === s.to && !!t.due_on
   const ghost = p.ghost
-  const left = `calc(${p.col0} * 100% / 7 + ${p.cutStart ? 0 : INSET}px)`
-  const width = `calc(${p.col1 - p.col0 + 1} * 100% / 7 - ${(p.cutStart ? 0 : INSET) + (p.cutEnd ? 0 : INSET)}px)`
+  /* Four in from its days on both sides, a piece cut at the week's edge
+     too: flush with the edge it was the one square corner standing out of
+     the panel's round one. */
+  const left = `calc(${p.col0} * 100% / 7 + ${INSET}px)`
+  const width = `calc(${p.col1 - p.col0 + 1} * 100% / 7 - ${2 * INSET}px)`
   const top = DAY_HEAD + p.lane * LANE
   const name = (
     <>
@@ -827,30 +860,48 @@ function Task({
     'data-to': ghost ? undefined : isoOf(s.to),
     'data-kind': diamond ? 'diamond' : 'bar',
     'data-carried': carried || undefined,
+    'data-held': held || undefined,
     role: ghost ? undefined : 'button',
     'aria-label': ghost ? undefined : said(t),
     'aria-hidden': ghost || undefined,
   }
+  /* Ends to take: a bar's on its first and last day, a deadline's when it
+     opens into its day's bar under the pointer — the timeline's own. */
+  const ends = canWrite && !ghost
   if (diamond) {
     return (
       <div
         {...common}
+        data-opens={ends || undefined}
         {...(handlers ?? {})}
-        className={`absolute flex items-center gap-2 rounded-lg px-2 text-sm transition-[background-color,opacity] duration-150 ${ghost ? 'pointer-events-none' : 'mouse:hover:bg-[var(--hover)]'}`}
+        className={`absolute flex items-center gap-2 rounded-lg px-2 text-sm transition-[background-color,opacity,color] duration-150 ${ghost ? 'pointer-events-none' : 'mouse:hover:bg-[var(--hover)]'}`}
         style={{
           left,
           width,
           top,
           height: ITEM,
+          ['--cal-on' as string]: inkOn(t.color),
           color: finished || ghost ? 'var(--ink-3)' : 'var(--ink-2)',
           opacity: carried ? 0.4 : ghost ? 0.72 : 1,
           touchAction: ghost ? undefined : 'none',
           cursor: ghost ? undefined : canWrite ? 'grab' : 'pointer',
         }}
       >
+        {ends && (
+          <span
+            data-diamond-day
+            aria-hidden
+            className="absolute inset-0 rounded-lg"
+            style={{ background: colour, opacity: finished ? 0.64 : undefined }}
+          >
+            <EndGrip side="start" colour={inkOn(t.color)} />
+            <EndGrip side="end" colour={inkOn(t.color)} />
+          </span>
+        )}
         <span
           aria-hidden
-          className="block shrink-0"
+          data-diamond-mark
+          className="relative block shrink-0"
           style={{
             width: DIAMOND,
             height: DIAMOND,
@@ -861,7 +912,7 @@ function Task({
             opacity: finished ? 0.64 : 1,
           }}
         />
-        {name}
+        <span className="relative flex min-w-0 flex-1 items-center gap-2">{name}</span>
         {!ghost && shows.who && faced && <Face t={t} who={who} size={20} />}
       </div>
     )
@@ -891,11 +942,31 @@ function Task({
       {finished && !ghost && <Icon name="check" size={12} />}
       {name}
       {!ghost && shows.who && faced && <Face t={t} who={who} size={20} />}
+      {ends && !p.cutStart && <EndGrip side="start" colour={ink} />}
+      {ends && !p.cutEnd && <EndGrip side="end" colour={ink} />}
     </div>
   )
 }
 
-/** The tasks with no date, beside the month: carried onto a day to give them one. */
+/** An end of a task, a handle under the pointer — the timeline's `Grip`,
+    shown by `theme.css` on hover, on a finger's hold and while carried. */
+function EndGrip({ side, colour }: { side: 'start' | 'end'; colour: string }) {
+  return (
+    <span
+      data-grip={side}
+      className="absolute inset-y-0 z-[1] flex w-2 items-center justify-center"
+      style={{ [side === 'start' ? 'left' : 'right']: 0, cursor: 'ew-resize' }}
+    >
+      <span
+        data-grip-mark
+        className="block h-3 w-1 rounded-full"
+        style={{ background: `color-mix(in srgb, ${colour} 72%, transparent)` }}
+      />
+    </span>
+  )
+}
+
+/** The tasks with no date, on the left of the month: carried onto a day to give them one. */
 function Tray({
   rows,
   shows,
@@ -912,19 +983,18 @@ function Tray({
   onMore: (() => void) | undefined
 }) {
   return (
-    <div
-      data-cal-block
-      data-cal-tray
-      className="flex min-h-0 shrink-0 flex-col"
-      style={{ width: TRAY, background: HEAD, borderRadius: 'var(--r-card)', padding: INSET }}
-    >
-      <div data-cal-head className="flex shrink-0 items-center gap-2 pr-4 pl-4" style={{ height: HEAD_H }}>
-        <span className="min-w-0 flex-1 truncate text-base font-medium text-ink">{W.noDate}</span>
+    <div data-cal-tray className="flex min-h-0 shrink-0 flex-col" style={{ width: TRAY }}>
+      {/* As tall as the month's head and its days of the week, so the two
+          panels start on one line. */}
+      <div className="shrink-0" style={{ height: HEAD_H + WEEKDAYS_H }}>
+        <div data-cal-head className="flex items-center gap-2 pr-4 pl-4" style={{ height: HEAD_H }}>
+          <span className="min-w-0 flex-1 truncate text-base font-medium text-ink">{W.noDate}</span>
+        </div>
       </div>
       <div
         data-cal-tray-rows
         className="min-h-0 overflow-y-auto"
-        style={{ background: rows.length ? PANEL : undefined, borderRadius: CORNER }}
+        style={{ background: PANEL, borderRadius: PANEL_CORNER }}
         onScroll={(e) => {
           const el = e.currentTarget
           if (onMore && el.scrollTop + el.clientHeight > el.scrollHeight - 200) onMore()
@@ -947,11 +1017,11 @@ function Tray({
               opacity: carried === t.id ? 0.4 : 1,
               borderRadius:
                 i === 0 && i === rows.length - 1
-                  ? CORNER
+                  ? PANEL_CORNER
                   : i === 0
-                    ? `${CORNER}px ${CORNER}px 0 0`
+                    ? `${PANEL_CORNER}px ${PANEL_CORNER}px 0 0`
                     : i === rows.length - 1
-                      ? `0 0 ${CORNER}px ${CORNER}px`
+                      ? `0 0 ${PANEL_CORNER}px ${PANEL_CORNER}px`
                       : 0,
             }}
           >

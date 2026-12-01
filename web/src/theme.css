@@ -4723,14 +4723,10 @@ aside[data-moving] > [data-fluid] {
 
 /*
  * The calendar — `ui/tasks/calendarView.tsx`.
- * A block under the pointer on its head is a step darker, as a list's band
- * is; a row of the tray lit lets go of the lines beside it, as the list's
+ * A row of the tray lit lets go of the lines beside it, as the list's
  * rows do; and a day's + comes in under the pointer, over 150 ms. A finger
  * has no pointer to bring it, and makes a task from the bar instead.
  */
-[data-cal-block] {
-  transition: background-color 150ms var(--ease-out);
-}
 [data-cal-add] {
   opacity: 0;
   transition:
@@ -4741,9 +4737,6 @@ aside[data-moving] > [data-fluid] {
   opacity: 1;
 }
 @media (hover: hover) {
-  [data-cal-block]:has(> [data-cal-head]:hover) {
-    background: color-mix(in srgb, var(--ink) 9%, var(--lane)) !important;
-  }
   [data-cal-day]:hover [data-cal-add] {
     opacity: 1;
   }
@@ -4759,9 +4752,61 @@ aside[data-moving] > [data-fluid] {
     opacity: 0;
   }
 }
+/* A task's ends on the calendar, as the timeline's bars show theirs: under
+   the pointer, on a finger's hold, and while one is carried. A deadline
+   opens into its day's bar to show them, its title in the ink that reads
+   on the bar. */
+[data-cal-task] [data-grip-mark] {
+  opacity: 0;
+  transition: opacity 150ms var(--ease-out);
+}
+[data-cal-task][data-opens] [data-diamond-day] {
+  opacity: 0;
+  transform: scaleX(0.4);
+  transition:
+    opacity 150ms var(--ease-out),
+    transform 150ms var(--ease-out);
+}
+[data-cal-task][data-opens] [data-diamond-mark] {
+  transition: opacity 150ms var(--ease-out);
+}
+[data-cal-task][data-held] [data-grip-mark],
+[data-cal-task][data-carried] [data-grip-mark] {
+  opacity: 1;
+}
+[data-cal-task][data-opens][data-held] [data-diamond-day],
+[data-cal-task][data-opens][data-carried] [data-diamond-day] {
+  opacity: 1;
+  transform: none;
+}
+[data-cal-task][data-opens][data-held],
+[data-cal-task][data-opens][data-carried] {
+  color: var(--cal-on) !important;
+}
+[data-cal-task][data-opens][data-held] [data-diamond-mark],
+[data-cal-task][data-opens][data-carried] [data-diamond-mark] {
+  opacity: 0;
+}
+@media (hover: hover) and (pointer: fine) {
+  [data-cal-task]:hover [data-grip-mark] {
+    opacity: 1;
+  }
+  [data-cal-task][data-opens]:hover [data-diamond-day] {
+    opacity: 1;
+    transform: none;
+  }
+  [data-cal-task][data-opens]:hover {
+    color: var(--cal-on) !important;
+  }
+  [data-cal-task][data-opens]:hover [data-diamond-mark] {
+    opacity: 0;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
-  [data-cal-block],
-  [data-cal-add] {
+  [data-cal-add],
+  [data-cal-task] [data-grip-mark],
+  [data-cal-task][data-opens] [data-diamond-day],
+  [data-cal-task][data-opens] [data-diamond-mark] {
     transition: none;
   }
 }

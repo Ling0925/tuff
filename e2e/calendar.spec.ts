@@ -21,7 +21,7 @@ type Staged = {
   project: string
   me: string
   today: string
-  tasks: Record<'brief' | 'launch' | 'loose' | 'solo' | 'weekly' | 'mine', T>
+  tasks: Record<'brief' | 'launch' | 'loose' | 'solo' | 'weekly' | 'mine' | 'homepage', T>
   busy: string
   crowd: T[]
 }
@@ -69,7 +69,7 @@ async function stage(page: Page, n: number): Promise<Staged> {
     await make('Moodboard', { starts_on: day(-5), due_on: day(-2), ...(done ? { list_id: done } : {}) })
     /* Some of it on the one signed in, for My Tasks. */
     const onMe = { assignee_ids: [me] }
-    await make('Homepage design', { starts_on: day(4), due_on: day(9), ...onMe, ...(doing ? { list_id: doing } : {}) })
+    const homepage = await make('Homepage design', { starts_on: day(4), due_on: day(9), ...onMe, ...(doing ? { list_id: doing } : {}) })
     await make('Copy review', { starts_on: day(12), due_on: day(14), ...onMe, ...(review ? { list_id: review } : {}) })
     await make('Send the invoice', { due_on: day(-1) })
     await make('Photo shoot', { starts_on: day(15), due_on: day(16), ...onMe })
@@ -85,7 +85,15 @@ async function stage(page: Page, n: number): Promise<Staged> {
     for (let i = 1; i <= 6; i++) crowd.push(await make(`Banner ${i} ${n}`, { due_on: day(8) }))
     const loose = await make(`Pick a name ${n}`, {})
     await make('Find a venue', {})
-    return { slug: p.slug, project: p.id, me, today: day(0), busy: day(8), crowd, tasks: { brief, launch, loose, solo, weekly, mine } }
+    return {
+      slug: p.slug,
+      project: p.id,
+      me,
+      today: day(0),
+      busy: day(8),
+      crowd,
+      tasks: { brief, launch, loose, solo, weekly, mine, homepage },
+    }
   }, n)
   return { ws, ...made }
 }
@@ -342,4 +350,95 @@ test('My Tasks has the same calendar, across every project', async ({ page }) =>
   /* Pressed, it opens in its project. */
   await page.locator(`[data-cal-task="${s.tasks.mine.id}"]`).click()
   await expect(page).toHaveURL(new RegExp(`/${s.slug}/tasks/${s.tasks.mine.number}`))
+})
+
+/** The PATCHes sent for one task, as their bodies. */
+function patchesOf(page: Page, id: string): string[] {
+  const sent: string[] = []
+  page.on('request', (r) => {
+    if (r.method() === 'PATCH' && r.url().includes(`/api/tasks/${id}`)) sent.push(r.postData() ?? '')
+  })
+  return sent
+}
+
+/** The middle of a task's end, on the segment of it that has that end. */
+async function gripOf(page: Page, id: string, side: 'start' | 'end'): Promise<{ x: number; y: number }> {
+  const bars = page.locator(`[data-cal-task="${id}"]`)
+  const bar = side === 'start' ? bars.first() : bars.last()
+  await bar.hover()
+  /* Shown, and a deadline opened into its day's bar, before it is measured:
+     both come in over 150 ms. */
+  const mark = bar.locator(`[data-grip="${side}"] [data-grip-mark]`)
+  await expect.poll(() => mark.evaluate((el) => getComputedStyle(el).opacity)).toBe('1')
+  const day = bar.locator('[data-diamond-day]')
+  if (await day.count()) await expect.poll(() => day.evaluate((el) => getComputedStyle(el).transform)).toBe('none')
+  const g = (await bar.locator(`[data-grip="${side}"]`).boundingBox())!
+  return { x: g.x + g.width / 2, y: g.y + g.height / 2 }
+}
+
+test('a span’s end grip, carried back two days across the week, moves its due date alone in one request', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await login(page)
+  const s = await stage(page, Date.now())
+  const { homepage } = s.tasks
+  await page.goto(`/${s.ws}/${s.slug}/tasks?view=calendar`)
+  await expect(page.locator(`[data-cal-task="${homepage.id}"]`).first()).toBeVisible()
+  const sent = patchesOf(page, homepage.id)
+  /* Its last day is in the week after its first: the end is on that week's segment. */
+  const end = await gripOf(page, homepage.id, 'end')
+  await carry(page, end, await cellAt(page, plus(s.today, 7)), async () => {
+    await expect(page.getByTestId('calendar-said')).toContainText('→')
+    await expect(page.locator(`[data-cal-day="${plus(s.today, 7)}"][data-landing]`)).toBeVisible()
+    await expect(page.locator(`[data-cal-day="${plus(s.today, 8)}"][data-landing]`)).toHaveCount(0)
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/calendar-resize.png` })
+  })
+  await expect.poll(() => datesOf(page, homepage.id)).toEqual({ starts_on: plus(s.today, 4), due_on: plus(s.today, 7) })
+  expect(sent.length).toBe(1)
+  expect(JSON.parse(sent[0]!)).toEqual({ starts_on: plus(s.today, 4), due_on: plus(s.today, 7) })
+  await expect(page.locator(`[data-cal-task="${homepage.id}"]`).last()).toHaveAttribute('data-to', plus(s.today, 7))
+})
+
+test('a span’s start grip moves its start alone, never past its due date, where a single day is a deadline', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await login(page)
+  const s = await stage(page, Date.now())
+  const { brief } = s.tasks
+  await page.goto(`/${s.ws}/${s.slug}/tasks?view=calendar`)
+  await expect(page.locator(`[data-cal-task="${brief.id}"]`).first()).toBeVisible()
+  const sent = patchesOf(page, brief.id)
+  /* Back a day: the start alone. */
+  await carry(page, await gripOf(page, brief.id, 'start'), await cellAt(page, s.today))
+  await expect.poll(() => datesOf(page, brief.id)).toEqual({ starts_on: s.today, due_on: plus(s.today, 3) })
+  expect(JSON.parse(sent[0]!)).toEqual({ starts_on: s.today, due_on: plus(s.today, 3) })
+  /* Past its due date: held there, one day, which is that day's deadline. */
+  await carry(page, await gripOf(page, brief.id, 'start'), await cellAt(page, plus(s.today, 6)))
+  await expect.poll(() => datesOf(page, brief.id)).toEqual({ starts_on: null, due_on: plus(s.today, 3) })
+  expect(sent.length).toBe(2)
+  await expect(page.locator(`[data-cal-task="${brief.id}"]`)).toHaveAttribute('data-kind', 'diamond')
+  /* And a deadline opens into its day's bar: its end stretches it into a span from its day. */
+  await carry(page, await gripOf(page, brief.id, 'end'), await cellAt(page, plus(s.today, 5)))
+  await expect.poll(() => datesOf(page, brief.id)).toEqual({ starts_on: plus(s.today, 3), due_on: plus(s.today, 5) })
+})
+
+test('⌘Z takes back a resize with another request, and Escape lets go of one writing nothing', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await login(page)
+  const s = await stage(page, Date.now())
+  const { homepage } = s.tasks
+  await page.goto(`/${s.ws}/${s.slug}/tasks?view=calendar`)
+  await expect(page.locator(`[data-cal-task="${homepage.id}"]`).first()).toBeVisible()
+  const sent = patchesOf(page, homepage.id)
+  await carry(page, await gripOf(page, homepage.id, 'end'), await cellAt(page, plus(s.today, 11)))
+  await expect.poll(() => datesOf(page, homepage.id)).toEqual({ starts_on: plus(s.today, 4), due_on: plus(s.today, 11) })
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect.poll(() => datesOf(page, homepage.id)).toEqual({ starts_on: plus(s.today, 4), due_on: plus(s.today, 9) })
+  expect(sent.length).toBe(2)
+  await expect(page.locator(`[data-cal-task="${homepage.id}"]`).last()).toHaveAttribute('data-to', plus(s.today, 9))
+  /* Escape mid-resize: nothing lands. */
+  await carry(page, await gripOf(page, homepage.id, 'start'), await cellAt(page, plus(s.today, 2)), async () => {
+    await page.keyboard.press('Escape')
+  })
+  await page.waitForTimeout(300)
+  expect(sent.length).toBe(2)
+  await expect.poll(() => datesOf(page, homepage.id)).toEqual({ starts_on: plus(s.today, 4), due_on: plus(s.today, 9) })
 })

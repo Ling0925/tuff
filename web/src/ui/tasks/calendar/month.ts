@@ -167,3 +167,37 @@ export function repeatsOf(
 export function inGrid(day: number, grid: { from: number; to: number }): boolean {
   return day >= grid.from && day <= grid.to
 }
+
+/**
+ * The day under a point of the grid, from where its weeks' rows are drawn:
+ * the row the point is in, and the seventh of it — or null off every row.
+ * One week's last column and the next week's first are a day apart, not a
+ * row apart, so a drag down to the next row's first day is the next day.
+ */
+export function dayAtPoint(
+  x: number,
+  y: number,
+  rows: readonly { top: number; bottom: number; left: number; width: number }[],
+  weeks: readonly number[],
+): number | null {
+  for (let i = 0; i < rows.length && i < weeks.length; i++) {
+    const r = rows[i]!
+    if (y < r.top || y >= r.bottom || x < r.left || x >= r.left + r.width) continue
+    const col = Math.min(6, Math.max(0, Math.floor(((x - r.left) / r.width) * 7)))
+    return weeks[i]! + col
+  }
+  return null
+}
+
+/** Which part of a task is carried: the whole of it, its start, or its end. */
+export type CalGrip = 'body' | 'start' | 'end'
+
+/**
+ * A task's days with one end taken to the day under the pointer, as the
+ * timeline's ends are: the end never before the start, the start never
+ * after the end. A deadline's ends stretch it out from its own day.
+ */
+export function resized(span: { from: number; to: number }, grip: 'start' | 'end', day: number): { from: number; to: number } {
+  if (grip === 'end') return { from: span.from, to: Math.max(day, span.from) }
+  return { from: Math.min(day, span.to), to: span.to }
+}

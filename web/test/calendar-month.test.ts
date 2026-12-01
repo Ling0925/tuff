@@ -1,7 +1,19 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { dayOf, isoOf, weekdayOf } from '../src/ui/tasks/timeline/scale.js'
-import { fit, gridOf, laneWeek, repeatsOf, spanOf, stepped, weekStartOf, type Item } from '../src/ui/tasks/calendar/month.js'
+import {
+  dayAtPoint,
+  fit,
+  gridOf,
+  laneWeek,
+  repeatsOf,
+  resized,
+  spanOf,
+  stepped,
+  weekStartOf,
+  type Item,
+} from '../src/ui/tasks/calendar/month.js'
+import { datesFor } from '../src/ui/tasks/timeline/scale.js'
 
 /**
  * The calendar's arithmetic: the six weeks of a
@@ -177,4 +189,44 @@ test('the next repeat of a task: its one next due day, from its due date by its 
   assert.deepEqual(repeatsOf({ ...weekly, due_on: null }, d('2026-11-30'), d('2027-01-10'), today), [])
   /* Outside the days shown: none. */
   assert.deepEqual(repeatsOf(weekly, d('2027-02-01'), d('2027-02-28'), today), [])
+})
+
+test('the day under the pointer: its row and its seventh, the next row the next week, across the boundary', () => {
+  /* Six rows of a hundred, seven days of a hundred each, from 30 November (a Monday). */
+  const g = gridOf(d('2026-12-17'), 'month', 1)
+  const rows = g.weeks.map((_, i) => ({ top: 100 * i, bottom: 100 * (i + 1), left: 0, width: 700 }))
+  /* Sunday 6 December, the first week's last day; Monday 7, the next row's first. */
+  assert.equal(iso(dayAtPoint(690, 50, rows, g.weeks)!), '2026-12-06')
+  assert.equal(iso(dayAtPoint(10, 150, rows, g.weeks)!), '2026-12-07')
+  /* A day's edges: its first pixel is it, the last pixel of the one before is not. */
+  assert.equal(iso(dayAtPoint(100, 150, rows, g.weeks)!), '2026-12-08')
+  assert.equal(iso(dayAtPoint(99, 150, rows, g.weeks)!), '2026-12-07')
+  /* The bottom row's last day, and nothing off the grid. */
+  assert.equal(iso(dayAtPoint(699, 599, rows, g.weeks)!), '2027-01-10')
+  assert.equal(dayAtPoint(10, 600, rows, g.weeks), null)
+  assert.equal(dayAtPoint(-1, 50, rows, g.weeks), null)
+  assert.equal(dayAtPoint(700, 50, rows, g.weeks), null)
+})
+
+test('an end taken to a day: never past the other end; one day is a deadline, as the timeline has it', () => {
+  const span = { from: d('2026-12-03'), to: d('2026-12-08') }
+  /* The end across the week boundary, back to Friday the 4th, and on. */
+  assert.deepEqual(resized(span, 'end', d('2026-12-04')), { from: d('2026-12-03'), to: d('2026-12-04') })
+  assert.deepEqual(resized(span, 'end', d('2026-12-15')), { from: d('2026-12-03'), to: d('2026-12-15') })
+  /* Before the start: held at the start. */
+  assert.deepEqual(resized(span, 'end', d('2026-11-30')), { from: d('2026-12-03'), to: d('2026-12-03') })
+  assert.deepEqual(resized(span, 'start', d('2026-12-01')), { from: d('2026-12-01'), to: d('2026-12-08') })
+  assert.deepEqual(resized(span, 'start', d('2026-12-20')), { from: d('2026-12-08'), to: d('2026-12-08') })
+  /* A deadline stretched from its day, either way. */
+  const due = { from: d('2026-12-05'), to: d('2026-12-05') }
+  assert.deepEqual(resized(due, 'end', d('2026-12-09')), { from: d('2026-12-05'), to: d('2026-12-09') })
+  assert.deepEqual(resized(due, 'start', d('2026-12-02')), { from: d('2026-12-02'), to: d('2026-12-05') })
+  /* Shortened to one day: due then, with no start. */
+  const was = { starts_on: '2026-12-03', due_on: '2026-12-08' }
+  const one = resized(span, 'end', d('2026-12-01'))
+  assert.deepEqual(datesFor(was, { kind: 'bar', ...one }), { starts_on: null, due_on: '2026-12-03' })
+  assert.deepEqual(datesFor(was, { kind: 'bar', ...resized(span, 'end', d('2026-12-06')) }), {
+    starts_on: '2026-12-03',
+    due_on: '2026-12-06',
+  })
 })
