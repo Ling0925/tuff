@@ -107,6 +107,10 @@ export function markOf(t: { starts_on?: string | null | undefined; due_on?: stri
   if (t.starts_on && t.due_on) {
     const from = dayOf(t.starts_on)
     const to = dayOf(t.due_on)
+    /* Starting and due on one day is that day's deadline: a diamond, as a
+       task given the day by a click is — a call, after a span
+       shortened to one day stayed a square. */
+    if (from === to) return { kind: 'diamond', on: to }
     return { kind: 'bar', from: Math.min(from, to), to: Math.max(from, to) }
   }
   if (t.due_on) return { kind: 'diamond', on: dayOf(t.due_on) }
@@ -152,6 +156,8 @@ export function datesFor(
 ): { starts_on: string | null; due_on: string | null } {
   if (m.kind === 'diamond') return { starts_on: null, due_on: isoOf(m.on) }
   if (!was.due_on && m.from === m.to) return { starts_on: isoOf(m.from), due_on: null }
+  /* A span shortened to one day is that day, due: a diamond, with no start. */
+  if (m.from === m.to) return { starts_on: null, due_on: isoOf(m.to) }
   return { starts_on: isoOf(m.from), due_on: isoOf(m.to) }
 }
 

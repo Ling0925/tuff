@@ -396,6 +396,8 @@ export function TimelineView({
   const [hovered, setHovered] = useState<string | null>(null)
   /* The band whose head the pointer is on: its whole block answers. */
   const [litBand, setLitBand] = useState<string | null>(null)
+  /** A band block's ground, lit under its head or not. */
+  const ground = (id: string) => (litBand === id ? HEAD_LIT : HEAD)
   const carry = useRef<{
     task: Task
     mark: Mark
@@ -1075,7 +1077,9 @@ export function TimelineView({
                   month's name over its first day, every day's number under
                   it — dimmer at the weekend — and today's with a dot. */}
                 <div className="sticky top-0 z-[3]" style={{ height: HEADER, background: BODY, borderBottom: '1px solid var(--line)' }}>
-                  <div className="sticky left-0 z-[1]" style={{ width: names, height: HEADER, background: BODY }} />
+                  {/* The names' corner of the head, a pixel short of it so the
+                      head's line runs on under it to the left edge. */}
+                  <div className="sticky left-0 z-[1]" style={{ width: names, height: HEADER - 1, background: BODY }} />
                   {scale === 'weeks' &&
                     dayList
                       .filter(off)
@@ -1100,8 +1104,16 @@ export function TimelineView({
                     >
                       <span
                         data-month-name
-                        className="sticky inline-block whitespace-nowrap pl-1 text-sm font-medium text-ink"
-                        style={{ left: names, lineHeight: '20px' }}
+                        className="sticky inline-block whitespace-nowrap text-sm font-medium text-ink"
+                        /* Its first letter over its first day's number: a
+                           number is centred in its day, one digit about eight
+                           wide, so twelve in at thirty-two — and four in Months,
+                           where the numbers start at their week's edge. */
+                        style={{
+                          left: names,
+                          lineHeight: '20px',
+                          paddingLeft: scale === 'weeks' ? Math.max(4, Math.round((px - 8) / 8) * 4) : 4,
+                        }}
                       >
                         {monthName(d)}
                       </span>
@@ -1169,7 +1181,7 @@ export function TimelineView({
                             left: SIDE,
                             width: Math.max(0, view.width - 2 * SIDE),
                             borderRadius: 'var(--r-card)',
-                            background: litBand === b.id ? HEAD_LIT : HEAD,
+                            background: ground(b.id),
                           }}
                         >
                           {b.panel && (
@@ -1199,7 +1211,7 @@ export function TimelineView({
                             width: names - SIDE,
                             borderTopLeftRadius: 'var(--r-card)',
                             borderBottomLeftRadius: 'var(--r-card)',
-                            background: litBand === b.id ? HEAD_LIT : HEAD,
+                            background: ground(b.id),
                           }}
                           data-band-ground
                         >
@@ -1225,7 +1237,10 @@ export function TimelineView({
                   <div
                     data-testid="timeline-today-line"
                     className="pointer-events-none absolute inset-y-0"
-                    style={{ left: names + xOf(today) + px / 2, width: 1, background: TODAY }}
+                    /* Centred on the day's middle, as the dot over it is: a pixel wide, so
+                       half of it either side — whole device pixels on a
+                       Retina screen. */
+                    style={{ left: names + xOf(today) + px / 2 - 0.5, width: 1, background: TODAY }}
                   />
                   {/* The arrows, one drawing over what is drawn. */}
                   {shownArrows.length > 0 && (
@@ -1465,23 +1480,31 @@ export function TimelineView({
                       >
                         <div className="sticky right-0 h-full" style={{ width: SIDE + INSET + CORNER }}>
                           <div className="absolute inset-y-0 right-0" style={{ width: SIDE, background: BODY }} />
-                          <div className="absolute inset-y-0" style={{ right: SIDE, width: INSET, background: HEAD }} />
+                          {/* The block's ground beside the panel, down to where the
+                              block's own corner begins. */}
+                          <div className="absolute top-0" style={{ right: SIDE, width: INSET, bottom: CORNER, background: ground(b.id) }} />
                           <div
                             className="absolute top-0"
                             style={{
                               right: SIDE + INSET,
                               width: CORNER,
                               height: CORNER,
-                              background: `radial-gradient(circle at 0 100%, transparent ${CORNER - 0.5}px, ${HEAD} ${CORNER}px)`,
+                              background: `radial-gradient(circle at 0 100%, transparent ${CORNER - 0.5}px, ${ground(b.id)} ${CORNER}px)`,
                             }}
                           />
+                          {/* The bottom corner, panel's and block's in one: the two
+                              radii are concentric, so inside the panel's the rows
+                              show, between the two the block's ground, and outside
+                              the block's the timeline's — the block's corner was a
+                              square of its ground here, over its own curve. */}
                           <div
-                            className="absolute bottom-0"
+                            className="absolute"
                             style={{
-                              right: SIDE + INSET,
-                              width: CORNER,
-                              height: CORNER,
-                              background: `radial-gradient(circle at 0 0, transparent ${CORNER - 0.5}px, ${HEAD} ${CORNER}px)`,
+                              bottom: -INSET,
+                              right: SIDE,
+                              width: INSET + CORNER,
+                              height: INSET + CORNER,
+                              background: `radial-gradient(circle at 0 0, transparent ${CORNER - 0.5}px, ${ground(b.id)} ${CORNER}px, ${ground(b.id)} ${CORNER + INSET - 0.5}px, ${BODY} ${CORNER + INSET}px)`,
                             }}
                           />
                         </div>
