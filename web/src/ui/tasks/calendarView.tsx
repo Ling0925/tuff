@@ -1211,14 +1211,17 @@ function Task({
   const name = (
     <>
       {shows.id && <span className="shrink-0 tabular-nums" style={{ opacity: 0.72 }}>{`${t.key}-${t.number}`}</span>}
+      <span data-cal-title-text className="min-w-0 flex-1 truncate">
+        {t.title}
+      </span>
+      {/* An event's time after its name, as Apple's month has it: the name
+          is what is read, and a cell too narrow for both keeps the name
+          and lets the time go (theme.css) — never "09:30 S…". */}
       {t.event?.time && (
         <span data-cal-event-time className="shrink-0 tabular-nums" style={{ opacity: 0.72 }}>
           {t.event.time}
         </span>
       )}
-      <span data-cal-title-text className="min-w-0 flex-1 truncate">
-        {t.title}
-      </span>
     </>
   )
   const common = {
