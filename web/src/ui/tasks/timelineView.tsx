@@ -275,13 +275,31 @@ export function TimelineView({
         : { left, top, width: el.clientWidth, height: el.clientHeight },
     )
   }, [origin, names])
+  /* The days the window shows whole, exactly — for the marks of bars off its
+     edge. Read when a scroll comes to rest, not on every frame of it: the
+     screen is not drawn again as it moves for a mark that is only wanted
+     once it stops. */
+  const [seen, setSeen] = useState<{ from: number; to: number } | null>(null)
+  const rest = useRef(0)
+  const settle = useCallback(() => {
+    const el = scroller.current
+    if (!el) return
+    const from = origin + Math.ceil(el.scrollLeft / px)
+    const to = origin + Math.floor((el.scrollLeft + el.clientWidth - names) / px) - 1
+    setSeen((v) => (v && v.from === from && v.to === to ? v : { from, to }))
+  }, [origin, px, names])
+  useEffect(() => {
+    settle()
+  })
   const onScroll = useCallback(() => {
+    window.clearTimeout(rest.current)
+    rest.current = window.setTimeout(settle, 120)
     if (frame.current) return
     frame.current = requestAnimationFrame(() => {
       frame.current = 0
       read()
     })
-  }, [read])
+  }, [read, settle])
   useEffect(() => {
     const el = scroller.current
     if (!el) return
@@ -340,6 +358,9 @@ export function TimelineView({
   const bodyHeight = Math.max(rows.height + 16, view.height - HEADER)
   const scaleView = Math.max(0, view.width - names)
   const days = daysDrawn(origin, view.left, scaleView, px)
+  /* The days the window shows whole: a bar outside them has a mark at the edge. */
+  const seenFrom = seen?.from ?? Number.NEGATIVE_INFINITY
+  const seenTo = seen?.to ?? Number.POSITIVE_INFINITY
   const yFrom = view.top - view.height
   const yTo = view.top + 2 * view.height
   const drawn = rows.rows.filter((r) => r.top + (r.kind === 'band' ? BAND : ROW) >= yFrom && r.top <= yTo)
@@ -1054,10 +1075,7 @@ export function TimelineView({
                   month's name over its first day, every day's number under
                   it — dimmer at the weekend — and today's with a dot. */}
                 <div className="sticky top-0 z-[3]" style={{ height: HEADER, background: BODY, borderBottom: '1px solid var(--line)' }}>
-                  <div
-                    className="sticky left-0 z-[1]"
-                    style={{ width: names, height: HEADER, background: BODY, borderRight: '1px solid var(--line)' }}
-                  />
+                  <div className="sticky left-0 z-[1]" style={{ width: names, height: HEADER, background: BODY }} />
                   {scale === 'weeks' &&
                     dayList
                       .filter(off)
@@ -1357,6 +1375,26 @@ export function TimelineView({
                             </span>
                           )}
                         </div>
+                        {/* Its dates, when they are off the window: a mark at that
+                            edge, saying which way and on what day, that brings
+                            the bar into view — the row would otherwise look
+                            empty and refuse to be drawn on (it has its bar). */}
+                        {r.mark && (endOf(r.mark) < seenFrom || startOf(r.mark) > seenTo) && (
+                          <div
+                            className="pointer-events-none sticky z-[1] h-full"
+                            style={{ left: names, width: scaleView, marginTop: -ROW }}
+                          >
+                            <Away
+                              side={endOf(r.mark) < seenFrom ? 'left' : 'right'}
+                              day={endOf(r.mark) < seenFrom ? endOf(r.mark) : startOf(r.mark)}
+                              colour={colour}
+                              onPress={() => {
+                                const m = r.mark!
+                                centre(Math.round((startOf(m) + endOf(m)) / 2), true)
+                              }}
+                            />
+                          </div>
+                        )}
                         {/* The empty day a press would draw on, under the pointer. */}
                         {ghost !== null && (
                           <span
@@ -1668,8 +1706,7 @@ function Bar({
             }}
           />
         </div>
-        {late && <Overdue left={after + 4} days={today - mark.on} />}
-        <Beside left={after + 8 + (late ? OVERDUE : 0)} finished={finished}>
+        <Beside left={after + 8} finished={finished}>
           {task.title}
         </Beside>
       </>
@@ -1720,9 +1757,8 @@ function Bar({
       </div>
       {/* Due and not done: the calendar a card's due chip turns to, just
           after the bar's end, before a title drawn beside it. */}
-      {late && <Overdue left={left + width + 4} days={today - mark.to} />}
       {!inside && (
-        <Beside left={left + width + 8 + (late ? OVERDUE : 0)} finished={finished}>
+        <Beside left={left + width + 8} finished={finished}>
           {task.title}
         </Beside>
       )}
@@ -1738,23 +1774,33 @@ function Rule() {
 /** A bar's corner: eight on a day of thirty-two, four on a narrower one. */
 const radiusOf = (px: number) => (px >= 32 ? 8 : 4)
 
-/** How much room the overdue mark takes beside a bar or a diamond. */
-const OVERDUE = 20
-
-/** Overdue: the board card's due-date calendar, in its arrived colour, with
-    how late it is under the pointer and for whoever cannot see it. */
-function Overdue({ left, days }: { left: number; days: number }) {
+/** A task's dates off the window's edge: which way, and the day nearest,
+    pressed to bring the bar into the middle. A quiet pill in the list's
+    colour, so it reads as that bar's and not as a control of the row. */
+function Away({ side, day, colour, onPress }: { side: 'left' | 'right'; day: number; colour: string; onPress: () => void }) {
+  const said = writtenDay(isoOf(day))
   return (
-    <span
-      data-overdue
-      role="img"
-      aria-label={W.overdue(days)}
-      title={W.overdue(days)}
-      className="absolute flex items-center"
-      style={{ left, top: 0, height: ROW, color: 'var(--due)' }}
+    <button
+      type="button"
+      data-away={side}
+      aria-label={W.showDates(said)}
+      title={W.showDates(said)}
+      onPointerDown={(e) => e.stopPropagation()}
+      onClick={(e) => {
+        e.stopPropagation()
+        onPress()
+      }}
+      className="pointer-events-auto absolute flex h-6 items-center gap-1 rounded-full px-2 text-sm tabular-nums text-ink-2 transition-[filter] mouse:hover:brightness-95"
+      style={{
+        top: (ROW - 24) / 2,
+        [side]: 8,
+        background: `color-mix(in srgb, ${colour} 20%, var(--tl-ground))`,
+      }}
     >
-      <Icon name="cal" size={14} />
-    </span>
+      {side === 'left' && <Icon name="chevL" size={12} />}
+      {said}
+      {side === 'right' && <Icon name="chevR" size={12} />}
+    </button>
   )
 }
 

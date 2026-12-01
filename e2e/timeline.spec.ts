@@ -21,7 +21,7 @@ type Staged = {
   slug: string
   project: string
   today: string
-  tasks: Record<'brief' | 'launch' | 'review' | 'loose' | 'other', { id: string; number: number; title: string }>
+  tasks: Record<'brief' | 'launch' | 'review' | 'loose' | 'other' | 'far', { id: string; number: number; title: string }>
 }
 
 /** A project of its own, three dated tasks, one waiting on another, and one with no dates. */
@@ -60,13 +60,15 @@ async function stage(page: Page, n: number): Promise<Staged> {
     const other = await make(`Book the venue ${n}`, {})
     /* Due three days ago and not done: late. */
     await make(`Send the invoice ${n}`, { due_on: day(-3) })
+    /* Dated well past the window's right edge. */
+    const far = await make(`Plan the spring ${n}`, { starts_on: day(80), due_on: day(82) })
     const blocked = await fetch(`/api/tasks/${launch.id}/blocked-by`, {
       method: 'POST',
       headers: h,
       body: JSON.stringify({ task_id: brief.id }),
     })
     if (!blocked.ok) return { error: `blocked-by ${blocked.status}` }
-    return { slug: p.slug, project: p.id, today: day(0), tasks: { brief, launch, review, loose, other } }
+    return { slug: p.slug, project: p.id, today: day(0), tasks: { brief, launch, review, loose, other, far } }
   }, n)
   if ('error' in made) throw new Error(String(made.error))
   return { ws, ...made }
@@ -153,6 +155,29 @@ test('the timeline opens whole with today in the middle; bars move by days, ⌘Z
   expect(held.length).toBeGreaterThan(20)
   expect(Math.max(...held) - Math.min(...held)).toBeLessThanOrEqual(0.5)
 
+  /* A task dated off the window has a mark at that edge, with its day; pressed,
+     it brings the bar into view. */
+  const away = page.locator(`[data-timeline-row="${s.tasks.far.id}"] [data-away="right"]`)
+  await expect(away).toBeVisible()
+  await expect(away).toContainText(new Date(`${plus(s.today, 80)}T12:00:00`).getDate().toString())
+  await away.click()
+  await expect(page.locator(`[data-bar="${s.tasks.far.id}"]`)).toBeInViewport({ timeout: 5_000 })
+  await expect(away).toHaveCount(0)
+  /* And back to today for what follows: the Today in the View panel,
+     waited on until the scroll has come to rest. */
+  await viewAnswers(page, true)
+  await page.getByTestId('timeline-today').click()
+  await viewAnswers(page, false)
+  let at = -1
+  await expect
+    .poll(async () => {
+      const x = (await page.getByTestId('timeline-today-line').boundingBox())?.x ?? -2
+      const still = x === at
+      at = x
+      return still
+    })
+    .toBe(true)
+
   /* A due date only is a diamond; a start and a due date are a bar. */
   await expect(page.locator(`[data-bar="${launch.id}"][data-kind="diamond"]`)).toBeVisible()
   await expect(page.locator(`[data-bar="${brief.id}"][data-kind="bar"]`)).toBeVisible()
@@ -180,14 +205,23 @@ test('the timeline opens whole with today in the middle; bars move by days, ⌘Z
   /* Its right end moves the due date alone — a day earlier, here, away
      from the scale's edge, which scrolls under a bar carried to it. */
   await bar(page, review.id).scrollIntoViewIfNeeded()
-  /* Its end away from the scale's right edge, which scrolls under a bar
-     carried to it. */
-  await page.locator('[data-timeline-scroll]').evaluate((el) => {
-    el.scrollLeft += 160
-  })
+  /* Its bar in the middle of the days that show — clear of the names
+     column on its left and of the edge that scrolls under a carried bar
+     on its right. */
+  const nameCol = await namesWidth(page)
+  await page.locator('[data-timeline-scroll]').evaluate(
+    (el, [id, names]) => {
+      const b = el.querySelector(`[data-bar="${id}"]`)!.getBoundingClientRect()
+      const box = el.getBoundingClientRect()
+      el.scrollLeft += b.left + b.width / 2 - (box.left + names + (el.clientWidth - names) / 2)
+    },
+    [review.id, nameCol] as const,
+  )
+  await page.waitForTimeout(200)
   const r = (await bar(page, review.id).boundingBox())!
   await page.mouse.move(r.x + r.width / 2, r.y + r.height / 2)
-  await pull(page, r.x + r.width - 3, r.y + r.height / 2, -32)
+  await pull(page, r.x + r.width - 3, r.y + r.height / 2, -32, async () => {})
+  await page.waitForTimeout(500)
   await expect.poll(() => datesOf(page, review.id)).toEqual({ starts_on: plus(s.today, 1), due_on: plus(s.today, 3) })
   await expect(bar(page, review.id)).toHaveAttribute('data-to', plus(s.today, 3))
 
@@ -238,9 +272,8 @@ test('every list is a band, empty ones too; on a row with no dates a drag draws 
   const empty = lists.find((l) => l.tasks === 0)!
   await expect(page.locator(`[data-band="${empty.id}"]`)).toContainText('0')
 
-  /* Late is the card's calendar in its arrived colour, after the mark,
-     saying how late. */
-  await expect(page.locator('[data-overdue][title="Overdue · 3 days"]')).toHaveCount(1)
+  /* Late has no mark of its own: the bar ending left of today says it. */
+  await expect(page.locator('[data-overdue]')).toHaveCount(0)
 
   /* An undated task is a row in its band, empty on the scale. */
   const row = page.locator(`[data-dateless="${loose.number}"]`)
