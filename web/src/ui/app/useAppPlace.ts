@@ -250,8 +250,11 @@ export function useAppPlace({
     beneath.view === 'projects' && beneath.tool === 'posts'
       ? 'post'
       : beneath.view === 'projects' && beneath.tool === 'files'
-        ? 'file'
-        : 'task'
+        ? 'file':
+        /* An event, off the counter posts and files share. */
+          beneath.view === 'projects' && beneath.tool === 'events'
+          ? 'event'
+          : 'task'
   const key = beneath.view === 'projects' && beneath.projectId && at !== null ? `${beneath.projectId}:${atKind}:${at}` : ''
   const carriedAt = (k: string): string | null => {
     const [p, kind, n] = k.split(':') as [string, Numbered, string]

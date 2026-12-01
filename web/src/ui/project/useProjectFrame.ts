@@ -85,7 +85,14 @@ export function useProjectFrame({
      rather than loosening the type, because the question here is "is this
      one of them" and the answer for anything else is no. */
   const has = (t: string) => (project.tools as readonly string[]).includes(t)
-  const shown = tool && ((tool === 'settings' && canSettings) || tool === 'activity' || has(tool)) ? tool : firstTool(project.tools)
+  /* An event's address opens the Tasks tab's calendar under its window:
+     `events` is a word in the address, not a tab. */
+  const shown =
+    tool === 'events' && has('tasks')
+      ? 'tasks'
+      : tool && ((tool === 'settings' && canSettings) || tool === 'activity' || has(tool))
+        ? tool
+        : firstTool(project.tools)
 
   /*
    * 1…6 open the tabs, in the order they are drawn.
@@ -206,7 +213,7 @@ export function useProjectFrame({
   const available = [...project.tools].sort().join(',')
   // biome-ignore lint/correctness/useExhaustiveDependencies: a project opened without a tab, or on one it no longer has, goes to its first: asked when the project, its tools or the tab change
   useEffect(() => {
-    if (tool && ((tool === 'settings' && canSettings) || tool === 'activity' || has(tool))) return
+    if (tool && ((tool === 'settings' && canSettings) || tool === 'activity' || has(tool) || (tool === 'events' && has('tasks')))) return
     onNavigate({ tool: firstTool(project.tools) })
   }, [project.id, available, tool])
 

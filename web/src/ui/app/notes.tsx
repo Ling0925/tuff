@@ -375,6 +375,8 @@ const BY_REASON: Record<Note['reason'], { icon: IconName; tone: string }> = {
   unsent: { icon: 'clock', tone: 'var(--danger)' },
 }
 function glyphOf(n: Note): { icon: IconName; tone: string } {
+  /* An event: put on it, moved, cancelled. */
+  if (n.object_type === 'event') return { icon: 'cal', tone: n.kind === 'cancelled' ? 'var(--ink-3)' : 'var(--tint-1)' }
   if (n.reason === 'due') return n.kind === 'overdue' ? { icon: 'clock', tone: 'var(--due)' } : BY_REASON.due
   if (n.reason === 'subscribed' && n.kind && KIND[n.kind]) return KIND[n.kind]!
   return BY_REASON[n.reason] ?? BY_REASON.subscribed

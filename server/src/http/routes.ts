@@ -50,6 +50,7 @@ import { confirming } from './confirming.js'
 import { tokens } from './tokens.js'
 import { posts } from './posts.js'
 import { tasks } from './tasks.js'
+import { events } from './events.js'
 import { reminders } from './reminders.js'
 import { seen } from './seen.js'
 import { scheduled } from './scheduled.js'
@@ -258,8 +259,8 @@ const BODIES: readonly { method: string; path: RegExp; max: number; said: boolea
   { method: 'POST', path: /^\/api\/conversations\/[^/]+\/messages$/, max: BODY_MOST.said, said: true },
   { method: 'PATCH', path: /^\/api\/messages\/[^/]+$/, max: BODY_MOST.said, said: true },
   { method: 'POST', path: /^\/api\/board\/(app\/task|tasks)\/[^/]+\/comments$/, max: BODY_MOST.said, said: true },
-  { method: 'POST', path: /^\/api\/projects\/[^/]+\/(tasks|posts)$/, max: BODY_MOST.page, said: false },
-  { method: 'PATCH', path: /^\/api\/(tasks|posts|steps)\/[^/]+$/, max: BODY_MOST.page, said: false },
+  { method: 'POST', path: /^\/api\/projects\/[^/]+\/(tasks|posts|events)$/, max: BODY_MOST.page, said: false },
+  { method: 'PATCH', path: /^\/api\/(tasks|posts|steps|events)\/[^/]+$/, max: BODY_MOST.page, said: false },
   { method: 'POST', path: /^\/api\/tasks\/[^/]+\/steps$/, max: BODY_MOST.page, said: false },
   { method: 'POST', path: /^\/api\/board\/(tasks|app\/tasks)$/, max: BODY_MOST.page, said: false },
   { method: 'PATCH', path: /^\/api\/board\/(tasks\/[^/]+|app\/task\/[^/]+)$/, max: BODY_MOST.page, said: false },
@@ -1284,6 +1285,8 @@ app.route('/api', people)
 app.route('/api', tokens)
 app.route('/api', posts)
 app.route('/api', tasks)
+/* The fifth entity. */
+app.route('/api', events)
 /* Remind me, on a task, a message or an announcement. */
 app.route('/api', reminders)
 /* Seen by, on an announcement and a document. */

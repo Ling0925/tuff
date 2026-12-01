@@ -162,3 +162,41 @@ export function nextDue(rule: Repeat, due: string | null, today: string): string
 export function daysBetween(a: string, b: string): number {
   return Math.round((utc(b) - utc(a)) / DAY)
 }
+
+/**
+ * The days a repeating event falls on from `from` to `to`, both included.
+ * Computed, never stored: the event is one
+ * row, and these are worked out from its first day and its rule with the
+ * same arithmetic as a task's next date.
+ *
+ * Its first day is the first of them whatever the rule says, as a task's due
+ * date is where its rule starts; each after it is the rule's next date. A
+ * rule counted from the day something is done has no next date for a thing
+ * that is never done, and names the first day alone.
+ *
+ * Bounded twice: at most `most` days, and a jump near `from` for a daily or
+ * weekly rule, so a daily event begun years ago is a few steps and not one a
+ * day since.
+ */
+export function occurrencesOf(rule: Repeat, first: string, from: string, to: string, most = 400): string[] {
+  const out: string[] = []
+  if (first > to) return out
+  if (rule.from === 'done') return first >= from ? [first] : []
+  let on = first
+  const n = rule.interval ?? 1
+  /* A day before `from`, a whole number of the rule's periods after the first
+     day, from which the rule's next dates are the same as from the first. It
+     is not taken itself: on a weekly rule it is the first day's weekday,
+     which the rule may not name. */
+  const period = rule.every === 'day' ? n : rule.every === 'week' ? 7 * n : 0
+  const behind = daysBetween(first, from)
+  if (period && behind > 2 * period) {
+    const back = addDays(first, (Math.floor(behind / period) - 1) * period)
+    on = following(rule, back)
+  }
+  for (let i = 0; i < 20_000 && on <= to && out.length < most; i++) {
+    if (on >= from) out.push(on)
+    on = following(rule, on)
+  }
+  return out
+}

@@ -130,6 +130,12 @@ search.get('/search', async (c) => {
     if (types.includes('message')) {
       add(await tx`select 'message' as type, * from search_messages(${q}, ${project}::uuid)`)
     }
+    /* Events, by name and by their notes. Only
+       when asked for by name, as messages are: an app from before has no
+       screen to open one on. */
+    if (types.includes('event')) {
+      add(await tx`select 'event' as type, * from search_events(${q}, ${project}::uuid)`)
+    }
     return out
   })
   return c.json({ results })

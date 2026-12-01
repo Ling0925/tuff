@@ -25,7 +25,7 @@ note nobody needed is how people learn to ignore the ones they did.
 | `posted` | an announcement is published | everybody on its project, which is who may read it |
 | `replied` | a reply in a thread | whoever started the thread and whoever has replied in it, but the one replying |
 | `due` | a task is due tomorrow, or was due yesterday and is still open | the person it is on |
-| `added` | somebody puts you on a project | you |
+| `added` | somebody puts you on a project — or on an event, moves one you are on, or cancels it (kind `added`, `dated`, `cancelled`) | you |
 | `reminder` | a moment you chose on a task, a message or an announcement has come | you; not held by quiet hours |
 | `unblocked` | the last open task a task waited on is finished | the waiting task's assignees who may read both |
 | `unsent` | a message you scheduled could not be sent when its moment came | you; about you, naming no room; not held by quiet hours |

@@ -4,14 +4,19 @@ import { TASKS as W } from '../words/tasks.js'
 import { TIMELINE } from '../words/timeline.js'
 import { TimelineView } from './tasks/timelineView.jsx'
 import { useTimeline } from './tasks/timelineBar.jsx'
-import { CalendarView, type CalTask, type Dates } from './tasks/calendarView.jsx'
+import { CalendarView, eventOnCalendar, type CalTask, type Dates } from './tasks/calendarView.jsx'
+import { readEvent, useCalendarEvents, type EventInDetail } from '../data/events.js'
+import { eventToOpen, useEventAhead } from './EventWindow.jsx'
+import { offerUndo } from '../data/undo.js'
+import { EVENTS } from '../words/events.js'
+import { dayOf as dayOfIso } from './tasks/timeline/scale.js'
 import { useCalendar } from './tasks/calendarBar.jsx'
 import { CALENDAR } from '../words/calendar.js'
 import { useWeek } from '../data/week.js'
 import { underWay, workingAgent } from '../data/agentWorking.js'
 import { WhoPick, usePhone, whoOf } from './kit.jsx'
 import { given } from './tasks/model.jsx'
-import { NewButton, NewDialog } from './New.jsx'
+import { NewButton, NewDialog, type What } from './New.jsx'
 import { PageTitle, Segments, Toolbar } from './kit.jsx'
 import { TaskDetail } from './TaskDetail.jsx'
 import { Over } from './kit.jsx'
@@ -62,6 +67,8 @@ export type TasksProps = {
   revision: number
   /** The task open on top of the list, from the address bar. */
   openId: string | null
+  /** The event open over the calendar, from the address — `/events/12`, */
+  eventId?: string | null
   /**
    * How the list is being looked at, all of it from the address.
    *
@@ -112,6 +119,7 @@ export function Tasks({
   canReadActivity,
   revision,
   openId,
+  eventId = null,
   mode,
   group,
   sort,
@@ -374,9 +382,69 @@ export function Tasks({
     }
     return out
   }, [view, tasks, fitsWho, fitsLabels, fitsStatus, byListId, projectKey])
+  /* The project's events on the weeks the calendar shows, among its tasks:
+     whose they are by who is on them, and none while the calendar is
+     narrowed by labels or lists, which an event has neither of. */
+  const events = useCalendarEvents(view === 'calendar' ? { projectId } : null, cal.grid.weeks, revision)
+  const eventItems = useMemo((): CalTask[] => {
+    if (view !== 'calendar' || labels || status) return []
+    const fits = (ids: readonly string[]) =>
+      who === 'all' || (who === 'mine' ? ids.includes(meId) : who === 'none' ? ids.length === 0 : ids.includes(who))
+    return events.drawn.filter((d) => fits(d.event.participant_ids)).map(eventOnCalendar)
+  }, [view, labels, status, who, meId, events.drawn])
+  const shownOnCalendar = useMemo(() => [...eventItems, ...calTasks], [eventItems, calTasks])
+  /* An event opened: its address, which the window over the calendar
+     follows; closed, back to the calendar. */
+  const openEvent = (id: string) => onNavigate({ tool: 'events', objectId: id })
+  const closeEvent = () => onNavigate({ tool: 'tasks', objectId: null, mode: 'calendar' })
+  const [eventOpen, setEventOpen] = useState<EventInDetail | null>(null)
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the address says which; the row is read when it is known
+  useEffect(() => {
+    if (!eventId) return setEventOpen(null)
+    const row = events.events.get(eventId)
+    if (row) return setEventOpen((was) => (was?.id === eventId ? was : eventToOpen(row)))
+    let live = true
+    void readEvent(eventId)
+      .then((e) => {
+        if (!live) return
+        setEventOpen(e)
+        /* An address with its id is settled on its number. */
+        if (e.id === eventId) onNavigate({ tool: 'events', objectId: e.id }, 'settle')
+      })
+      .catch(() => live && closeEvent())
+    return () => {
+      live = false
+    }
+  }, [eventId])
+  const ahead = useEventAhead()
+  /* Carried to another day: moved by the days carried, its times kept, at
+     once; ⌘Z carries it back. Deleted from a right-click: gone at once,
+     Undo in the toast and on ⌘Z. */
+  const moveEvent = (c: CalTask, next: Dates) => {
+    if (!c.event || !c.starts_on) return
+    const to = next.starts_on ?? next.due_on
+    if (!to) return
+    const by = dayOfIso(to) - dayOfIso(c.starts_on)
+    const id = c.event.id
+    /* On the stack at once, as the move is on the screen at once; taken
+       off again if the server refuses it. */
+    const step = { kind: 'run' as const, back: () => void events.move(id, -by) }
+    undone.current.push(step)
+    void events.move(id, by).then((ok) => {
+      if (!ok) undone.current = undone.current.filter((x) => x !== step)
+    })
+  }
+  const deleteEvent = (c: CalTask) => {
+    if (!c.event) return
+    const id = c.event.id
+    const deleting = events.remove(id)
+    offerUndo(EVENTS.deleted, deleting, () => events.restore(id))
+    undone.current.push({ kind: 'run', back: () => void events.restore(id) })
+  }
   /* A task's dates moved on the calendar: the screen first, one request,
      and ⌘Z puts both back — the board's own history. */
   const calDates = (c: CalTask, next: Dates, sent: Partial<Dates>) => {
+    if (c.event) return moveEvent(c, next)
     const t = byTaskId.get(c.id)
     if (!t) return
     const before = { starts_on: t.starts_on ?? null, due_on: t.due_on ?? null }
@@ -746,20 +814,32 @@ export function Tasks({
           <>
             <NewDialog
               open={makingOn !== null}
-              what={{ ...taskWhat(), ...(makingOn ?? {}) }}
+              /* Task or Event at its head: days drawn can be either. */
+              what={{ ...(taskWhat() as Extract<What, { kind: 'task' }>), ...(makingOn ?? {}), orEvent: canMake, me: meId }}
               onClose={() => setMakingOn(null)}
-              onMade={load}
+              onMade={async () => {
+                await Promise.all([load(), events.refresh()])
+              }}
+            />
+            {/* The event open over the calendar, from its address. */}
+            <NewDialog
+              open={eventOpen !== null}
+              what={{ kind: 'event', projectId, ...(eventOpen ? { event: eventOpen } : {}), me: meId }}
+              onClose={closeEvent}
+              onMade={() => events.refresh()}
             />
             <CalendarView
-              tasks={calTasks}
-              ready={calendarReady}
+              tasks={shownOnCalendar}
+              ready={calendarReady && events.ready}
               cal={cal}
               week={week}
               canWrite={canWrite}
               shows={{ id: shows.id, who: shows.who, repeats: shows.repeats }}
               phone={phone}
-              onOpen={(c) => setOpen(c.id)}
+              onOpen={(c) => (c.event ? openEvent(c.event.id) : setOpen(c.id))}
               onDates={calDates}
+              onDeleteEvent={deleteEvent}
+              onNear={(c) => c.event && ahead(c.event.id)}
               onMake={canMake ? (day) => setMakingOn({ due: day }) : undefined}
               onDraw={canMake ? (from, to) => setMakingOn(from === to ? { due: to } : { due: to, starts: from }) : undefined}
               who={calWho}

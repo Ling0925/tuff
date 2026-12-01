@@ -1,0 +1,159 @@
+import { addDays, daysBetween, occurrencesOf, type Repeat } from './repeat.js'
+
+/**
+ * An event's times.
+ *
+ * Here rather than in the server because two sides read them: the server
+ * works out a repeating event's occurrences in the days asked for, and the
+ * web turns the window's day and time, in the event's own zone, into the
+ * moment it sends. No library: the platform's `Intl` knows the zones, and a
+ * wall clock in a zone becomes an instant by asking what the zone's clock
+ * reads at a guess and correcting by the difference — twice, for the hour a
+ * clock changes.
+ */
+
+/** The longest an event may last, in days, its first and last included. */
+export const EVENT_DAYS_MOST = 366
+
+/** Whether this is a zone the platform knows by its IANA name. */
+export function isZone(zone: unknown): zone is string {
+  if (typeof zone !== 'string' || zone.length === 0 || zone.length > 64) return false
+  if (!/^[A-Za-z][A-Za-z0-9_+\-/]*$/.test(zone)) return false
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: zone })
+    return true
+  } catch {
+    return false
+  }
+}
+
+const readers = new Map<string, Intl.DateTimeFormat>()
+function reader(zone: string): Intl.DateTimeFormat {
+  let f = readers.get(zone)
+  if (!f) {
+    f = new Intl.DateTimeFormat('en-US', {
+      timeZone: zone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    })
+    readers.set(zone, f)
+  }
+  return f
+}
+
+/** What a clock in this zone reads at this moment: its day and its time, `HH:MM`. */
+export function wallClock(at: Date | string, zone: string): { day: string; time: string } {
+  const p = Object.fromEntries(
+    reader(zone)
+      .formatToParts(typeof at === 'string' ? new Date(at) : at)
+      .map((x) => [x.type, x.value]),
+  )
+  return { day: `${p.year}-${p.month}-${p.day}`, time: `${String(Number(p.hour) % 24).padStart(2, '0')}:${p.minute}` }
+}
+
+/** The moment this zone's clock reads `day` at `time`. */
+export function momentAt(day: string, time: string, zone: string): Date {
+  const [y, m, d] = day.split('-').map(Number)
+  const [h, mi] = time.split(':').map(Number)
+  const wall = Date.UTC(y!, m! - 1, d!, h!, mi!)
+  const ahead = (t: number) => {
+    const c = wallClock(new Date(t), zone)
+    const [cy, cm, cd] = c.day.split('-').map(Number)
+    const [ch, cmi] = c.time.split(':').map(Number)
+    return Date.UTC(cy!, cm! - 1, cd!, ch!, cmi!) - t
+  }
+  let t = wall - ahead(wall)
+  t = wall - ahead(t)
+  return new Date(t)
+}
+
+/**
+ * Whether a link is one an event may carry: an absolute `http` or `https`
+ * address with a host, no name or password in it, at most 2 000 characters.
+ * A `javascript:` or `data:` address pressed from the window would run in
+ * the page; a name and password in one is how a link pretends to be another.
+ */
+export function eventLinkOk(link: unknown): link is string {
+  if (typeof link !== 'string' || link.length === 0 || link.length > 2000) return false
+  if (/\s/.test(link)) return false
+  let u: URL
+  try {
+    u = new URL(link)
+  } catch {
+    return false
+  }
+  return (u.protocol === 'http:' || u.protocol === 'https:') && u.hostname.length > 0 && !u.username && !u.password
+}
+
+/** What an event's times are, as a row and the answers carry them. */
+export type EventTimes = {
+  all_day: boolean
+  starts_at?: string | null | undefined
+  ends_at?: string | null | undefined
+  starts_on?: string | null | undefined
+  ends_on?: string | null | undefined
+  time_zone: string
+  repeat?: Repeat | null | undefined
+}
+
+/** One time an event happens: its moments, or its days for an all-day one. */
+export type Occurrence = {
+  starts_at: string | null
+  ends_at: string | null
+  starts_on: string | null
+  ends_on: string | null
+}
+
+/** Its first and last day in its own zone, and the times on its clock. */
+export function daysOfEvent(e: EventTimes): { first: string; last: string; from?: string; until?: string } | null {
+  if (e.all_day) {
+    if (!e.starts_on || !e.ends_on) return null
+    return { first: e.starts_on, last: e.ends_on }
+  }
+  if (!e.starts_at || !e.ends_at) return null
+  const a = wallClock(e.starts_at, e.time_zone)
+  const b = wallClock(e.ends_at, e.time_zone)
+  return { first: a.day, last: b.day < a.day ? a.day : b.day, from: a.time, until: b.time }
+}
+
+/**
+ * The times it happens that touch `from` … `to`, both included, in order — a
+ * timed one's days read in its own zone, a day either side, since whoever
+ * reads it may be a day ahead or behind. One without a repeat is itself, if
+ * it touches them. Each repeat keeps the wall-clock times and the length.
+ */
+export function occurrencesIn(e: EventTimes, from: string, to: string, most = 400): Occurrence[] {
+  const days = daysOfEvent(e)
+  if (!days) return []
+  const pad = e.all_day ? 0 : 1
+  const lo = addDays(from, -pad)
+  const hi = addDays(to, pad)
+  const length = daysBetween(days.first, days.last)
+  const starts = e.repeat ? occurrencesOf(e.repeat, days.first, addDays(lo, -length), hi, most) : [days.first]
+  const out: Occurrence[] = []
+  for (const d of starts) {
+    const end = addDays(d, length)
+    if (end < lo || d > hi) continue
+    if (e.all_day) {
+      out.push({ starts_at: null, ends_at: null, starts_on: d, ends_on: end })
+      continue
+    }
+    if (!e.repeat) {
+      out.push({ starts_at: e.starts_at ?? null, ends_at: e.ends_at ?? null, starts_on: null, ends_on: null })
+      continue
+    }
+    const a = momentAt(d, days.from!, e.time_zone)
+    const b = momentAt(end, days.until!, e.time_zone)
+    out.push({
+      starts_at: a.toISOString(),
+      ends_at: (b < a ? a : b).toISOString(),
+      starts_on: null,
+      ends_on: null,
+    })
+  }
+  return out
+}

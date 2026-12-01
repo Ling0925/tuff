@@ -38,6 +38,8 @@ const ENTITIES: Record<string, z.ZodType> = {
   File: S.File,
   Conversation: S.Conversation,
   Message: S.Message,
+  // The fifth entity.
+  Event: S.Event,
   Comment: S.Comment,
   Subscription: S.Subscription,
   TimeOnObject: S.TimeOnObject,
@@ -156,6 +158,13 @@ const RESPONSES: Record<string, z.ZodType> = {
   StepMade: S.StepMade,
   StepChanged: S.StepChanged,
   TaskDeleted: S.TaskDeleted,
+  // An event as the calendar and its window read it.
+  EventOccurrence: S.EventOccurrence,
+  EventInList: S.EventInList,
+  EventPage: S.EventPage,
+  EventInDetail: S.EventInDetail,
+  EventRead: S.EventRead,
+  EventChanged: S.EventChanged,
   TimeOnObject: S.TimeOnObject,
   SpendOnTask: S.SpendOnTask,
   TaskReminder: S.TaskReminder,

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Art } from './illustrations/Art.jsx'
 import { BAR, HEADS, MORE, PLACES, SAYS } from '../data/words.js'
 import { TOOLS } from '../words/tools.js'
+import { EVENTS } from '../words/events.js'
 import { PALETTE as W } from '../words/palette.js'
 import { INSTANCE } from '../words/instance.js'
 import { AGENTS } from '../words/agents.js'
@@ -24,13 +25,15 @@ type Project = {
   mark_tint?: number | null | undefined
 }
 const KINDS = ['task', 'post', 'file', 'message'] as const
+/* And events, asked for with them though not a filter of their own. */
+const ASKED_KINDS = [...KINDS, 'event'] as const
 /* Each kind by the name of the tool it lives in, and that tool's glyph. */
 const KIND_SAID: Record<string, string> = { task: TOOLS.tasks, post: TOOLS.posts, file: TOOLS.files, message: W.chat }
-const KIND_ICON: Record<string, IconName> = { task: 'tasks', post: 'megaphone', file: 'doc', message: 'bubble' }
+const KIND_ICON: Record<string, IconName> = { task: 'tasks', post: 'megaphone', file: 'doc', message: 'bubble', event: 'cal' }
 
 type Hit =
   | {
-      type: 'post' | 'task' | 'file'
+      type: 'post' | 'task' | 'file' | 'event'
       id: string
       /** What the address calls it in its project. */
       number: number
@@ -160,7 +163,7 @@ function badgeOf(go: Destination): string {
   if (go.kind === 'person') return W.person
   if (go.kind === 'room') return W.room
   if (go.kind === 'view') return W.screen
-  if (go.kind === 'object') return go.type === 'task' ? W.task : go.type === 'post' ? W.post : W.doc
+  if (go.kind === 'object') return go.type === 'task' ? W.task : go.type === 'post' ? W.post : go.type === 'event' ? EVENTS.event : W.doc
   return ''
 }
 
@@ -388,7 +391,7 @@ export function Palette({
     const params = new URLSearchParams({ q: term })
     /* All four named: without a type the server answers the three an app
        from before can open. */
-    params.set('type', (kinds.length ? kinds : KINDS).join(','))
+    params.set('type', (kinds.length ? kinds : ASKED_KINDS).join(','))
     if (scope) params.set('project', scope)
     if (chatOnly) {
       if (from) params.set('from', from)

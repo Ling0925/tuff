@@ -259,6 +259,9 @@ export function useBoardMoves({
     /* A bar moved on the timeline: the two dates it had. */
     | { kind: 'dates'; id: string; starts_on: string | null; due_on: string | null; then?: () => void }
     | { kind: 'delete'; ids: string[] }
+    /* Something done to an event on the calendar — a move, a delete —
+       taken back by what puts it back. */
+    | { kind: 'run'; back: () => void }
     | {
         kind: 'assign'
         id: string
@@ -415,6 +418,10 @@ export function useBoardMoves({
   const takeBack = useCallback((): boolean => {
     const step = undone.current.pop()
     if (!step) return false
+    if (step.kind === 'run') {
+      step.back()
+      return true
+    }
     if (step.kind === 'delete') {
       setUndo((u) => (u && u.ids.join() === step.ids.join() ? null : u))
       void Promise.all(step.ids.map(back)).then(() => load())

@@ -1,0 +1,290 @@
+import { test, expect, type Page } from '@playwright/test'
+import { login } from './helpers.js'
+
+/**
+ * Events. Made from days drawn on a project's
+ * calendar, as an event rather than a task, and from its window with its
+ * times; drawn in Month, Week and Agenda and on My Tasks' calendar for a
+ * participant, its time leading its name; carried to another day keeping
+ * its time, with ⌘Z; deleted from a right-click; and a participant told.
+ */
+
+type Staged = { ws: string; slug: string; project: string; me: string; today: string }
+type J = Record<string, unknown>
+
+/** A day so many days from today on this machine's calendar, as `YYYY-MM-DD`. */
+function plus(iso: string, n: number): string {
+  const d = new Date(`${iso}T12:00:00`)
+  d.setDate(d.getDate() + n)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+/** A project of its own, in the signed-in person's studio. */
+async function stage(page: Page): Promise<Staged> {
+  const ws = new URL(page.url()).pathname.split('/')[1]!
+  const made = await page.evaluate(async () => {
+    const s = JSON.parse(localStorage.getItem('session') ?? '{}') as { access_token?: string }
+    const h = { authorization: `Bearer ${s.access_token}`, 'x-api-version': '1', 'content-type': 'application/json' }
+    const me = ((await (await fetch('/api/me', { headers: h })).json()) as { actor: { id: string } }).actor.id
+    const p = (await (
+      await fetch('/api/projects', { method: 'POST', headers: h, body: JSON.stringify({ name: `Events ${Date.now() % 100000}` }) })
+    ).json()) as { id: string; slug: string }
+    const d = new Date()
+    const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+    return { slug: p.slug, project: p.id, me, today }
+  })
+  return { ws, ...made }
+}
+
+async function ask(page: Page, path: string, body?: unknown, method?: string): Promise<J & { status: number }> {
+  return page.evaluate(
+    async ({ path, body, method }) => {
+      const s = JSON.parse(localStorage.getItem('session') ?? '{}') as { access_token?: string }
+      const r = await fetch(`/api${path}`, {
+        method: method ?? (body === undefined ? 'GET' : 'POST'),
+        headers: { authorization: `Bearer ${s.access_token}`, 'x-api-version': '1', 'content-type': 'application/json' },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      })
+      return { status: r.status, ...((await r.json().catch(() => ({}))) as Record<string, unknown>) }
+    },
+    { path, body, method },
+  )
+}
+
+/** An event made through the API, at a local clock time, the signed-in person on it. */
+async function eventAt(page: Page, s: Staged, title: string, day: string, from: string, to: string, more: J = {}) {
+  return page.evaluate(
+    async ({ s, title, day, from, to, more }) => {
+      const at = (d: string, t: string) => new Date(`${d}T${t}:00`).toISOString()
+      const tok = JSON.parse(localStorage.getItem('session') ?? '{}') as { access_token?: string }
+      const r = await fetch(`/api/projects/${s.project}/events`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${tok.access_token}`, 'x-api-version': '1', 'content-type': 'application/json' },
+        body: JSON.stringify({
+          title,
+          all_day: false,
+          starts_at: at(day, from),
+          ends_at: at(day, to),
+          time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+          participant_ids: [s.me],
+          ...more,
+        }),
+      })
+      return (await r.json()) as { id: string; number: number }
+    },
+    { s, title, day, from, to, more },
+  )
+}
+
+async function cellAt(page: Page, iso: string): Promise<{ x: number; y: number }> {
+  const cell = page.locator(`[data-cal-day="${iso}"]`)
+  await cell.scrollIntoViewIfNeeded()
+  const b = (await cell.boundingBox())!
+  return { x: b.x + b.width / 2, y: b.y + b.height - 12 }
+}
+
+async function carry(page: Page, from: { x: number; y: number }, to: { x: number; y: number }) {
+  await page.mouse.move(from.x, from.y)
+  await page.mouse.down()
+  await page.mouse.move(from.x + 10, from.y + 4, { steps: 2 })
+  await page.mouse.move(to.x, to.y, { steps: 12 })
+  await page.mouse.up()
+}
+
+const scale = (page: Page, project: string, s: 'month' | 'week' | 'agenda') =>
+  page.evaluate(({ project, s }) => localStorage.setItem(`calendar-scale:${project}`, s), { project, s })
+
+test('days drawn on the calendar become an event by its tab; one day drawn, with its times, from the window', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await login(page)
+  const s = await stage(page)
+  await scale(page, s.project, 'month')
+  await page.goto(`/${s.ws}/${s.slug}/tasks?view=calendar`)
+  await expect(page.locator(`[data-cal-day="${s.today}"]`)).toBeVisible()
+
+  /* Three days drawn: the window opens on Task, with Event beside it. */
+  const from = plus(s.today, 2)
+  const to = plus(s.today, 4)
+  await carry(page, await cellAt(page, from), await cellAt(page, to))
+  await expect(page.getByTestId('make-as-task')).toBeVisible()
+  await page.getByTestId('new-title').fill('Offsite in Lyon')
+  await page.getByTestId('make-as-event').click()
+  /* The name typed goes with it; days drawn are all day. */
+  await expect(page.getByTestId('new-event')).toBeVisible()
+  await expect(page.getByTestId('new-title')).toHaveValue('Offsite in Lyon')
+  await expect(page.getByTestId('event-all-day-switch')).toBeChecked()
+  await page.getByTestId('event-link-field').fill('javascript:alert(1)')
+  await expect(page.getByTestId('make')).toBeDisabled()
+  await page.getByTestId('event-link-field').fill('https://meet.example.com/lyon')
+  await page.getByTestId('make').click()
+  await expect(page.getByTestId('new-event')).toHaveCount(0)
+  const drawn = await ask(page, `/projects/${s.project}/events?from=${from}&to=${to}`)
+  const offsite = (drawn.events as J[]).find((e) => e.title === 'Offsite in Lyon')!
+  expect({ all_day: offsite.all_day, starts_on: offsite.starts_on, ends_on: offsite.ends_on, link: offsite.link }).toEqual({
+    all_day: true,
+    starts_on: from,
+    ends_on: to,
+    link: 'https://meet.example.com/lyon',
+  })
+  await expect(page.locator(`[data-cal-event="${offsite.id}"]`).first()).toBeVisible()
+
+  /* One day, from its + : made an event with its times in the window. */
+  const day = plus(s.today, 6)
+  await page.locator(`[data-cal-day="${day}"]`).hover()
+  await page.locator(`[data-cal-add="${day}"]`).click()
+  await page.getByTestId('make-as-event').click()
+  await expect(page.getByTestId('event-all-day-switch')).not.toBeChecked()
+  await page.getByTestId('new-title').fill('Call with Acme')
+  await page.getByTestId('event-start-time').fill('19:30')
+  await page.getByTestId('event-end-time').fill('20:15')
+  await page.getByTestId('make').click()
+  await expect(page.getByTestId('new-event')).toHaveCount(0)
+  const one = await ask(page, `/projects/${s.project}/events?from=${day}&to=${day}`)
+  const call = (one.events as J[]).find((e) => e.title === 'Call with Acme')!
+  expect(new Date(call.starts_at as string).getHours()).toBe(19)
+  expect(new Date(call.starts_at as string).getMinutes()).toBe(30)
+  expect(new Date(call.ends_at as string).getMinutes()).toBe(15)
+  /* Drawn with its time leading its name. */
+  await expect(page.locator(`[data-cal-event="${call.id}"]`).first()).toContainText('19:30')
+})
+
+test('an event is in Month, Week and Agenda, and on My Tasks for its participant', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await login(page)
+  const s = await stage(page)
+  const made = await eventAt(page, s, 'Design review', plus(s.today, 1), '14:00', '15:00')
+
+  for (const view of ['month', 'week'] as const) {
+    await scale(page, s.project, view)
+    await page.goto(`/${s.ws}/${s.slug}/tasks?view=calendar`)
+    const bar = page.locator(`[data-cal-event="${made.id}"]`).first()
+    await expect(bar).toBeVisible()
+    await expect(bar).toHaveAttribute('data-kind', 'event')
+    await expect(bar).toContainText('14:00')
+    await expect(bar).toHaveAttribute('data-from', plus(s.today, 1))
+  }
+  await scale(page, s.project, 'agenda')
+  await page.goto(`/${s.ws}/${s.slug}/tasks?view=calendar`)
+  await expect(page.locator(`[data-cal-agenda-task][data-cal-event="${made.id}"]`)).toContainText('14:00 Design review')
+
+  /* Pressed, its window opens at its address, with its times. */
+  await page.locator(`[data-cal-agenda-task][data-cal-event="${made.id}"]`).click()
+  await expect(page.getByTestId('new-event')).toBeVisible()
+  await expect(page).toHaveURL(new RegExp(`/events/${made.number}$`))
+  await expect(page.getByTestId('event-start-time')).toHaveValue('14:00')
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('new-event')).toHaveCount(0)
+  await expect(page).toHaveURL(/view=calendar/)
+
+  /* My Tasks' calendar, across every project. */
+  await page.goto(`/${s.ws}/?view=calendar`)
+  await expect(page.locator(`[data-cal-event="${made.id}"]`).first()).toBeVisible()
+})
+
+test('carried to another day it keeps its time, ⌘Z carries it back; a right-click deletes it', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await login(page)
+  const s = await stage(page)
+  const made = await eventAt(page, s, 'Stand-up', plus(s.today, 1), '09:30', '09:45')
+  await scale(page, s.project, 'month')
+  await page.goto(`/${s.ws}/${s.slug}/tasks?view=calendar`)
+  const bar = page.locator(`[data-cal-event="${made.id}"]`).first()
+  await expect(bar).toBeVisible()
+  const b = (await bar.boundingBox())!
+  const sent: string[] = []
+  page.on('request', (r) => {
+    if (r.method() === 'PATCH' && r.url().includes('/api/events/')) sent.push(r.postData() ?? '')
+  })
+  await carry(page, { x: b.x + 12, y: b.y + b.height / 2 }, await cellAt(page, plus(s.today, 3)))
+  /* Its start on this machine's clock: the day, and the time kept. */
+  const at = async () => {
+    const r = await ask(page, `/events/${made.id}`)
+    const d = new Date((r.event as { starts_at: string }).starts_at)
+    const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+    return `${day} ${d.getHours()}:${d.getMinutes()}`
+  }
+  await expect.poll(at).toBe(`${plus(s.today, 3)} 9:30`)
+  expect(sent.length).toBe(1)
+  await expect(page.locator(`[data-cal-event="${made.id}"]`).first()).toHaveAttribute('data-from', plus(s.today, 3))
+
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect.poll(at).toBe(`${plus(s.today, 1)} 9:30`)
+
+  /* A right-click offers Delete: gone at once, and from the server. */
+  await page.locator(`[data-cal-event="${made.id}"]`).first().click({ button: 'right' })
+  await page.getByTestId('calendar-delete-event').click()
+  await expect(page.locator(`[data-cal-event="${made.id}"]`)).toHaveCount(0)
+  await expect.poll(async () => (await ask(page, `/events/${made.id}`)).status).toBe(404)
+  /* Undo puts it back. */
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect.poll(async () => (await ask(page, `/events/${made.id}`)).status).toBe(200)
+  await expect(page.locator(`[data-cal-event="${made.id}"]`).first()).toBeVisible()
+})
+
+test('a participant is told they were added to an event', async ({ page, browser }) => {
+  test.setTimeout(120_000)
+  await login(page)
+  await page.goto('/')
+  const stamp = Date.now()
+  /* A workspace of its own, so nobody else's studio gains a person. */
+  const made = await page.evaluate(async (n) => {
+    const s = JSON.parse(localStorage.getItem('session') ?? 'null') as { access_token: string }
+    const ask = (path: string, token: string, body?: unknown) =>
+      fetch(path, {
+        method: body === undefined ? 'GET' : 'POST',
+        headers: { authorization: `Bearer ${token}`, 'x-api-version': '1', 'content-type': 'application/json' },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      }).then((r) => r.json())
+    const ws = await ask('/api/workspaces', s.access_token, { name: `Meetings ${n}` })
+    const me = await ask('/api/me', ws.access_token)
+    const project = await ask('/api/projects', ws.access_token, { name: `Launch ${n}` })
+    const into = (await ask('/api/invites', ws.access_token, { project_ids: [project.id] })).token as string
+    return { session: ws, slug: me.workspace.slug as string, projectId: project.id as string, into }
+  }, stamp)
+
+  const them = await (await browser.newContext()).newPage()
+  await them.goto(`/invite/${made.into}`)
+  await them.getByTestId('join-name').fill(`Ana ${stamp}`)
+  await them.getByTestId('join-email').fill(`ana${stamp}@example.com`)
+  await them.getByTestId('join-password').fill('correct-horse-battery-staple')
+  await them.getByTestId('join').click()
+  await expect(them.getByTestId('nav-my')).toBeVisible({ timeout: 20_000 })
+  const themId = await them.evaluate(async () => {
+    const s = JSON.parse(localStorage.getItem('session') ?? 'null') as { access_token: string }
+    const r = await fetch('/api/me', { headers: { authorization: `Bearer ${s.access_token}`, 'x-api-version': '1' } })
+    return ((await r.json()) as { actor: { id: string } }).actor.id
+  })
+
+  const tomorrow = new Date(Date.now() + 86_400_000)
+  tomorrow.setHours(10, 0, 0, 0)
+  const event = await page.evaluate(
+    async ({ m, who, at }) => {
+      const r = await fetch(`/api/projects/${m.projectId}/events`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${m.session.access_token}`, 'x-api-version': '1', 'content-type': 'application/json' },
+        body: JSON.stringify({
+          title: 'Kick-off call',
+          all_day: false,
+          starts_at: at,
+          ends_at: new Date(new Date(at).getTime() + 3_600_000).toISOString(),
+          time_zone: 'UTC',
+          participant_ids: [who],
+        }),
+      })
+      return (await r.json()) as { id: string; number: number }
+    },
+    { m: made, who: themId, at: tomorrow.toISOString() },
+  )
+  expect(event.id).toBeTruthy()
+
+  /* In their inbox: who did it and what, the event by its name. */
+  await them.goto(`/${made.slug}/notifications`)
+  const note = them.locator('[data-note-id]').filter({ hasText: 'Kick-off call' })
+  await expect(note).toBeVisible({ timeout: 15_000 })
+  await expect(note).toContainText('added you to an event')
+  /* Pressed, it opens the event over its project's calendar. */
+  await note.click()
+  await expect(them.getByTestId('new-event')).toBeVisible()
+  await expect(them).toHaveURL(new RegExp(`/events/${event.number}$`))
+  await them.close()
+})

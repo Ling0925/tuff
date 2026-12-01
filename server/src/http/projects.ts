@@ -672,6 +672,11 @@ projects.get('/projects/:id/at/:number', async (c) => {
         union all
         select id, 'file', 2 from file
         where ${wants('file')} and project_id = ${projectId} and number = ${number} and deleted_at is null
+        union all
+        /* An event only when asked for by name: an app from before opens
+           whatever this answers, and has no event to open. */
+        select id, 'event', 3 from event
+        where ${kind === 'event'} and project_id = ${projectId} and number = ${number} and deleted_at is null
       ) found order by rank limit 1`,
   )
   return row ? c.json(row) : c.json(missing, 404)

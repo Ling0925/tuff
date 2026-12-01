@@ -171,6 +171,27 @@ data class Contract (
     @SerialName("DocVersionRestored")
     val docVersionRestored: DocVersionRestored? = null,
 
+    @SerialName("Event")
+    val event: Event? = null,
+
+    @SerialName("EventChanged")
+    val eventChanged: EventChanged? = null,
+
+    @SerialName("EventInDetail")
+    val eventInDetail: EventInDetail? = null,
+
+    @SerialName("EventInList")
+    val eventInList: EventInList? = null,
+
+    @SerialName("EventOccurrence")
+    val eventOccurrence: EventOccurrence? = null,
+
+    @SerialName("EventPage")
+    val eventPage: EventPage? = null,
+
+    @SerialName("EventRead")
+    val eventRead: EventRead? = null,
+
     @SerialName("FeedbackPublic")
     val feedbackPublic: FeedbackPublic? = null,
 
@@ -1841,6 +1862,230 @@ data class DocVersionRestored (
 )
 
 @Serializable
+data class Event (
+    @SerialName("all_day")
+    val allDay: Boolean,
+
+    @SerialName("author_id")
+    val authorID: String,
+
+    val body: JsonObject? = null,
+
+    @SerialName("created_at")
+    val createdAt: String,
+
+    @SerialName("deleted_at")
+    val deletedAt: String? = null,
+
+    @SerialName("ends_at")
+    val endsAt: String? = null,
+
+    @SerialName("ends_on")
+    val endsOn: LocalDate? = null,
+
+    val id: String,
+    val link: String? = null,
+    val number: Long,
+
+    @SerialName("participant_ids")
+    val participantIDS: List<String>,
+
+    @SerialName("project_id")
+    val projectID: String,
+
+    val repeat: Repeat? = null,
+
+    @SerialName("starts_at")
+    val startsAt: String? = null,
+
+    @SerialName("starts_on")
+    val startsOn: LocalDate? = null,
+
+    @SerialName("time_zone")
+    val timeZone: String,
+
+    val title: String,
+
+    @SerialName("updated_at")
+    val updatedAt: String,
+
+    @SerialName("workspace_id")
+    val workspaceID: String
+)
+
+@Serializable
+data class Repeat (
+    val day: Long? = null,
+    val every: Every,
+    val from: From? = null,
+    val interval: Long? = null,
+    val month: Long? = null,
+    val weekdays: List<Long>? = null
+)
+
+@Serializable
+enum class Every(val value: String) {
+    @SerialName("day") Day("day"),
+    @SerialName("month") Month("month"),
+    @SerialName("week") Week("week"),
+    @SerialName("year") Year("year");
+}
+
+@Serializable
+enum class From(val value: String) {
+    @SerialName("done") Done("done"),
+    @SerialName("due") Due("due");
+}
+
+@Serializable
+data class EventChanged (
+    val event: EventInDetail,
+    val ok: Boolean
+)
+
+@Serializable
+data class EventInDetail (
+    @SerialName("all_day")
+    val allDay: Boolean,
+
+    @SerialName("author_id")
+    val authorID: String,
+
+    @SerialName("author_name")
+    val authorName: String? = null,
+
+    val body: JsonObject? = null,
+
+    @SerialName("created_at")
+    val createdAt: String,
+
+    @SerialName("ends_at")
+    val endsAt: String? = null,
+
+    @SerialName("ends_on")
+    val endsOn: String? = null,
+
+    val id: String,
+    val link: String? = null,
+
+    @SerialName("may_delete")
+    val mayDelete: Boolean,
+
+    @SerialName("may_edit")
+    val mayEdit: Boolean,
+
+    val number: Long,
+
+    @SerialName("participant_ids")
+    val participantIDS: List<String>,
+
+    @SerialName("project_id")
+    val projectID: String,
+
+    @SerialName("project_name")
+    val projectName: String? = null,
+
+    @SerialName("project_slug")
+    val projectSlug: String? = null,
+
+    val repeat: Repeat? = null,
+
+    @SerialName("starts_at")
+    val startsAt: String? = null,
+
+    @SerialName("starts_on")
+    val startsOn: String? = null,
+
+    @SerialName("time_zone")
+    val timeZone: String,
+
+    val title: String,
+
+    @SerialName("updated_at")
+    val updatedAt: String
+)
+
+@Serializable
+data class EventInList (
+    @SerialName("all_day")
+    val allDay: Boolean,
+
+    @SerialName("author_id")
+    val authorID: String,
+
+    @SerialName("ends_at")
+    val endsAt: String? = null,
+
+    @SerialName("ends_on")
+    val endsOn: String? = null,
+
+    val id: String,
+    val link: String? = null,
+
+    @SerialName("may_delete")
+    val mayDelete: Boolean,
+
+    @SerialName("may_edit")
+    val mayEdit: Boolean,
+
+    val number: Long,
+    val occurrences: List<EventOccurrence>,
+
+    @SerialName("participant_ids")
+    val participantIDS: List<String>,
+
+    @SerialName("project_id")
+    val projectID: String,
+
+    @SerialName("project_name")
+    val projectName: String? = null,
+
+    @SerialName("project_slug")
+    val projectSlug: String? = null,
+
+    val repeat: Repeat? = null,
+
+    @SerialName("starts_at")
+    val startsAt: String? = null,
+
+    @SerialName("starts_on")
+    val startsOn: String? = null,
+
+    @SerialName("time_zone")
+    val timeZone: String,
+
+    val title: String
+)
+
+@Serializable
+data class EventOccurrence (
+    @SerialName("ends_at")
+    val endsAt: String? = null,
+
+    @SerialName("ends_on")
+    val endsOn: String? = null,
+
+    @SerialName("starts_at")
+    val startsAt: String? = null,
+
+    @SerialName("starts_on")
+    val startsOn: String? = null
+)
+
+@Serializable
+data class EventPage (
+    val events: List<EventInList>,
+
+    @SerialName("next_cursor")
+    val nextCursor: String? = null
+)
+
+@Serializable
+data class EventRead (
+    val event: EventInDetail
+)
+
+@Serializable
 data class FeedbackPublic (
     val available: Boolean,
     val brand: Brand? = null,
@@ -3202,30 +3447,6 @@ data class MyTask (
 
     val title: String
 )
-
-@Serializable
-data class Repeat (
-    val day: Long? = null,
-    val every: Every,
-    val from: From? = null,
-    val interval: Long? = null,
-    val month: Long? = null,
-    val weekdays: List<Long>? = null
-)
-
-@Serializable
-enum class Every(val value: String) {
-    @SerialName("day") Day("day"),
-    @SerialName("month") Month("month"),
-    @SerialName("week") Week("week"),
-    @SerialName("year") Year("year");
-}
-
-@Serializable
-enum class From(val value: String) {
-    @SerialName("done") Done("done"),
-    @SerialName("due") Due("due");
-}
 
 @Serializable
 data class MyTaskList (

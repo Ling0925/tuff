@@ -589,6 +589,14 @@ export function App() {
                   }
                   if (n.object_type === 'project') return replace(keepLook({ view: 'projects', projectId: n.object_id, tool: 'tasks' }))
                   if (!n.project_id) return replace(under.current)
+                  /* An event opens over its project's calendar; a cancelled
+                     one, the calendar it was on. */
+                  if (n.object_type === 'event')
+                    return replace(
+                      n.kind === 'cancelled'
+                        ? { view: 'projects', projectId: n.project_id, tool: 'tasks', mode: 'calendar' }
+                        : { view: 'projects', projectId: n.project_id, tool: 'events', objectId: n.object_id },
+                    )
                   const tool = n.object_type === 'task' ? 'tasks' : n.object_type === 'post' ? 'posts' : 'files'
                   replace(keepLook({ view: 'projects', projectId: n.project_id, tool, objectId: n.object_id }))
                 }}

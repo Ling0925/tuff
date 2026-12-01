@@ -433,6 +433,36 @@ export const Message = z.object({
   edited_at: Timestamp.nullable(),
 })
 
+/**
+ * An event — the fifth entity, by decision of 1 December 2026:
+ * a meeting has a time, people and a place to join, and none of the four
+ * held that without bending.
+ *
+ * Timed, with two moments and the zone they were set in; or all day, with
+ * two dates, both included. A repeat is the task's rule, and its
+ * occurrences are worked out when it is read, never stored.
+ */
+export const Event = z.object({
+  ...objectColumns,
+  /** Off the project's counter that posts and files share — `/events/12`. */
+  number: z.int().positive(),
+  title: z.string().min(1).max(300),
+  /** The notes, a document like a task's description. */
+  body: RichText.nullable(),
+  all_day: z.boolean(),
+  starts_at: Timestamp.nullable(),
+  ends_at: Timestamp.nullable(),
+  starts_on: DateOnly.nullable(),
+  ends_on: DateOnly.nullable(),
+  /** An IANA name: `Europe/Paris`. */
+  time_zone: z.string(),
+  /** Where to join: an `http` or `https` address, or nothing. */
+  link: z.string().nullable(),
+  /** The people and agents it is for, each on its project. */
+  participant_ids: z.array(Uuid),
+  repeat: Repeat.nullable(),
+})
+
 /* --------------------------------------------------------- service records */
 
 export const Comment = z.object({

@@ -65,7 +65,7 @@ Some agents take work only from the person who connected them. list_people says 
 
 Nothing can be deleted through Tuff's tools; say so if asked to delete, and the person can do it in Tuff.`
 
-type Tool = 'tasks' | 'posts' | 'files'
+type Tool = 'tasks' | 'posts' | 'files' | 'events'
 
 /* What a file is, from its name, for the upload's type: the server keeps
    what it is told, so a name it cannot read is plain bytes. */
@@ -197,7 +197,7 @@ export function tuffServer(given: Call, site: string, reader?: Reader): McpServe
     }
     return o
   }
-  const SEARCHED: Record<string, Tool> = { task: 'tasks', post: 'posts', file: 'files' }
+  const SEARCHED: Record<string, Tool> = { task: 'tasks', post: 'posts', file: 'files', event: 'events' }
 
   /*
    * What a write answers: what was made or changed, by its id, its number
@@ -576,10 +576,13 @@ export function tuffServer(given: Call, site: string, reader?: Reader): McpServe
    */
   made.read_project = server.tool(
     'read_project',
-    'One project with its lists, posts, tasks and files, and its instructions for agents when it has them.',
+    'One project with its lists, posts, tasks, files and the next four weeks of events, and its instructions for agents when it has them.',
     { project_id: z.uuid() },
     async ({ project_id }) => {
-      const [project, lists, posts, tasks, files] = await Promise.all([
+      /* The next four weeks' events. */
+      const today = new Date().toISOString().slice(0, 10)
+      const later = new Date(Date.now() + 27 * 86_400_000).toISOString().slice(0, 10)
+      const [project, lists, posts, tasks, files, events] = await Promise.all([
         call(`/api/projects/${project_id}`),
         call(`/api/projects/${project_id}/lists`),
         call(`/api/projects/${project_id}/posts`),
@@ -588,6 +591,9 @@ export function tuffServer(given: Call, site: string, reader?: Reader): McpServe
            project of four thousand files was all of them in the agent's
            context. `search` finds the rest. */
         call(`/api/projects/${project_id}/files?limit=100`),
+        call(`/api/projects/${project_id}/events?from=${today}&to=${later}&limit=100`) as Promise<{
+          events: ({ number: number } & Record<string, unknown>)[]
+        }>,
       ])
       const pointer = await pointerOf(project_id, project as { key?: string; for_agents?: ForAgents })
       const answer = {
@@ -597,6 +603,9 @@ export function tuffServer(given: Call, site: string, reader?: Reader): McpServe
         posts: await addressed(project_id, 'posts', posts),
         tasks: await addressed(project_id, 'tasks', tasks),
         files: await addressed(project_id, 'files', files),
+        events_next_four_weeks: await Promise.all(
+          events.events.map(async ({ may_edit: _e, may_delete: _d, ...e }) => ({ ...e, url: await eventUrl(project_id, e.number) })),
+        ),
       }
       return { content: [...readFirst(pointer ? [pointer] : []), { type: 'text' as const, text: asData('project', answer) }] }
     },
@@ -604,7 +613,7 @@ export function tuffServer(given: Call, site: string, reader?: Reader): McpServe
 
   made.search = server.tool(
     'search',
-    'Find tasks, posts, files and chat messages by text. type narrows it: task, post, file or message, several with commas. A message comes with its room (a channel of a project as "Project · channel", a direct conversation by the people in it), who said it, and thread_id when it is a reply: read_messages with the conversation and thread reads around it.',
+    'Find tasks, posts, files, chat messages and events by text. type narrows it: task, post, file, message or event, several with commas. A message comes with its room (a channel of a project as "Project · channel", a direct conversation by the people in it), who said it, and thread_id when it is a reply: read_messages with the conversation and thread reads around it.',
     {
       q: z.string(),
       type: z.string().optional(),
@@ -614,7 +623,7 @@ export function tuffServer(given: Call, site: string, reader?: Reader): McpServe
       const params = new URLSearchParams({ q })
       /* All four unless narrowed: without a type the server answers the
          three an app from before can open. */
-      params.set('type', type || 'task,post,file,message')
+      params.set('type', type || 'task,post,file,message,event')
       if (project) params.set('project', project)
       const said = (await call(`/api/search?${params}`)) as {
         results: {
@@ -936,6 +945,99 @@ export function tuffServer(given: Call, site: string, reader?: Reader): McpServe
         ...(replaced !== undefined ? { replaced } : {}),
         ...(said?.next ? { next: { id: said.next.id, number: said.next.number } } : {}),
       })
+    },
+  )
+
+  /*
+   * Events — the fifth entity. Through the same
+   * endpoints the calendar's window presses, under the same rights: made by
+   * whoever may make a task, changed by whoever may change it. No tool
+   * deletes one.
+   */
+  const EVENT_TIMES = {
+    all_day: z
+      .boolean()
+      .optional()
+      .describe('Dates only, no times. With it, give starts_on and ends_on; without it, starts_at and ends_at.'),
+    starts_at: z.string().optional().describe('When it starts, an ISO time with its offset, like 2026-12-03T19:30:00+01:00.'),
+    ends_at: z.string().optional().describe('When it ends, the same way; never before the start.'),
+    starts_on: z.string().optional().describe('An all-day event’s first day, YYYY-MM-DD.'),
+    ends_on: z.string().optional().describe('An all-day event’s last day, YYYY-MM-DD, itself included.'),
+    time_zone: z
+      .string()
+      .optional()
+      .describe('The IANA zone its times are in, like Europe/Paris; your account’s when left out. A repeat keeps its clock times in it.'),
+  }
+  const eventUrl = async (projectId: string, number: number) => `${await url(projectId)}/events/${number}`
+
+  made.create_event = server.tool(
+    'create_event',
+    'Add an event to a project — a meeting, a call, a moment rather than a piece of work: its name, when it starts and ends (or all day), who it is for, where to join, how it repeats and notes. The people named are told. It shows on the project’s calendar and on theirs.',
+    {
+      project_id: z.uuid(),
+      title: z.string(),
+      ...EVENT_TIMES,
+      participant_ids: z
+        .array(z.uuid())
+        .max(100)
+        .optional()
+        .describe('Who it is for — person and agent ids from list_project_members, each on the project.'),
+      link: z.string().optional().describe('Where to join, an http or https address.'),
+      repeat: Repeat.nullish().describe(
+        'How it repeats; absent does not. The task’s rule from its first day: every Monday {"every":"week","weekdays":[1]}; monthly on the 1st {"every":"month","day":1}. Never "from":"done".',
+      ),
+      notes: z.string().optional().describe('Notes, in Markdown.'),
+    },
+    async ({ project_id, notes, ...event }) => {
+      const made = (await call(`/api/projects/${project_id}/events`, {
+        method: 'POST',
+        body: JSON.stringify({
+          ...event,
+          all_day: event.all_day ?? false,
+          ...(notes !== undefined ? { body: await text(notes, [], inProject(project_id)) } : {}),
+        }),
+      })) as { id: string; number: number }
+      return brief({ id: made.id, number: made.number, url: await eventUrl(project_id, made.number) })
+    },
+  )
+
+  made.read_event = server.tool(
+    'read_event',
+    'One event: its name, times and zone, who it is for, its link, how it repeats and its notes.',
+    { event_id: z.uuid() },
+    async ({ event_id }) => {
+      const { event } = (await call(`/api/events/${event_id}`)) as {
+        event: { project_id: string; number: number } & Record<string, unknown>
+      }
+      return {
+        content: [
+          { type: 'text' as const, text: asData('event', inMarkdown({ ...event, url: await eventUrl(event.project_id, event.number) })) },
+        ],
+      }
+    },
+  )
+
+  made.update_event = server.tool(
+    'update_event',
+    'Change an event: its name, its times (or all day), its zone, who it is for, its link, how it repeats (null stops it) and its notes (Markdown, replaces them). Only what is given changes. People newly named are told, and so is everybody on it when its time changes.',
+    {
+      event_id: z.uuid(),
+      title: z.string().optional(),
+      ...EVENT_TIMES,
+      participant_ids: z.array(z.uuid()).max(100).optional().describe('Everybody it is for, the whole list.'),
+      link: z.string().nullable().optional().describe('Where to join, or null for nowhere.'),
+      repeat: Repeat.nullish().describe('How it repeats, or null to stop.'),
+      notes: z.string().optional(),
+    },
+    async ({ event_id, notes, ...patch }) => {
+      const now = async () => ((await call(`/api/events/${event_id}`)) as { event: { body: unknown; project_id: string } }).event
+      const was = notes !== undefined ? await now() : null
+      const body = was ? { body: await rewritten(was.body, notes!, [], inProject(was.project_id)) } : {}
+      const changed = Object.fromEntries(Object.entries({ ...patch, ...body }).filter(([, v]) => v !== undefined))
+      const said = (await call(`/api/events/${event_id}`, { method: 'PATCH', body: JSON.stringify(changed) })) as {
+        event: { project_id: string; number: number }
+      }
+      return brief({ ok: true, id: event_id, url: await eventUrl(said.event.project_id, said.event.number) })
     },
   )
 
@@ -1907,6 +2009,9 @@ export const ABOUT: Record<string, { title: string; readOnlyHint: boolean; destr
   search: { title: 'Search', ...reads },
   create_project: { title: 'Start a project', ...adds },
   create_task: { title: 'Add a task', ...adds },
+  create_event: { title: 'Add an event', ...adds },
+  read_event: { title: 'Read an event', ...reads },
+  update_event: { title: 'Change an event', ...changes },
   /* It changes what is there — a title, a list, a date — so it is not
      additive, though nothing it does is beyond doing again the other way. */
   update_task: { title: 'Change a task', readOnlyHint: false, destructiveHint: true, idempotentHint: true },

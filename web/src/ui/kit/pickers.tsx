@@ -62,8 +62,12 @@ export function WhoPick({
   single = false,
   project,
   label,
+  face: drawn,
 }: {
   people: PersonInWorkspace[]
+  /** What the button shows in place of the first face — an event's *Add
+      someone*, beside the chips of who is on it. */
+  face?: React.ReactNode
   /** The project of the task this is the face of: one that keeps a task to
       one person makes a pick the answer — `data/several.ts`. */
   project?: string | null
@@ -193,12 +197,13 @@ export function WhoPick({
         onPointerEnter={(e) => e.pointerType === 'mouse' && setWarm(true)}
         onPointerLeave={() => setWarm(false)}
         className="relative flex shrink-0 items-center justify-center"
-        style={{ width: size, height: size }}
+        style={drawn ? undefined : { width: size, height: size }}
       >
+        {drawn}
         {/* A ring that turns while its agent works: the one thing on the
             row that moves, and only while something is happening. */}
         {working && <span data-agent-working aria-hidden className="agent-working pointer-events-none absolute -inset-1 rounded-full" />}
-        {here ? (
+        {drawn ? null : here ? (
           <>
             <Avatar id={here.actor_id} name={here.name} url={here.avatar_url} size={size} live={Boolean(working)} />
             {on.length > 1 && (

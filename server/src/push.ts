@@ -236,7 +236,7 @@ export type Due = {
     | 'unblocked'
     | 'asked'
     | 'unsent'
-  object_type: 'post' | 'task' | 'file' | 'message' | 'conversation' | 'actor' | 'project'
+  object_type: 'post' | 'task' | 'file' | 'message' | 'conversation' | 'actor' | 'project' | 'event'
   object_id: string
   /** What happened, in the product's words — `docs/specs/notifications.md`. */
   what?: string | null
@@ -352,6 +352,32 @@ export async function about(d: Due, language?: Language): Promise<Told | null> {
     ).catch(() => [])
     if (!row) return null
     return { title: row.name, body: d.what ?? WHY.added, reason: d.reason, url: `/${row.ws}/${row.slug}`, tag: d.object_id }
+  }
+  /* An event: its name, and its window over its project's calendar — read
+     as the person told, so somebody off the project since is told
+     nothing. A cancelled one says so for a day after, and opens the
+     calendar it was on. */
+  if (d.object_type === 'event') {
+    const [row] = await withActor(
+      d.actor_id,
+      d.workspace_id,
+      (tx) =>
+        tx<{ title: string; number: number; gone: boolean; recent: boolean; slug: string; ws: string }[]>`
+        select e.title, e.number, e.deleted_at is not null as gone,
+               coalesce(e.deleted_at > now() - interval '1 day', true) as recent,
+               p.slug::text, w.slug::text as ws
+        from event e join project p on p.id = e.project_id and p.deleted_at is null
+        join workspace w on w.id = e.workspace_id
+        where e.id = ${d.object_id}`,
+    ).catch(() => [])
+    if (!row || (row.gone && !row.recent)) return null
+    return {
+      title: row.title,
+      body: d.what ?? WHY[d.reason],
+      reason: d.reason,
+      url: row.gone ? `/${row.ws}/${row.slug}/tasks?view=calendar` : `/${row.ws}/${row.slug}/events/${row.number}`,
+      tag: d.object_id,
+    }
   }
   if (!(await stillSees(d))) return null
   /*

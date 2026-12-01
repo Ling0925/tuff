@@ -8,7 +8,7 @@ import { Icon } from './glyphs.jsx'
 import { near, seen, taskReady } from './TaskDetail.jsx'
 import { recall, remember } from '../data/memory.js'
 import { onHeard } from '../data/live.js'
-import { numbered } from '../data/route.js'
+import { goTo, numbered } from '../data/route.js'
 import { PLACES, dayMonth } from '../data/words.js'
 import { MY_TASKS as W } from '../words/myTasks.js'
 import { REMIND } from '../words/remind.js'
@@ -18,8 +18,12 @@ import { CALENDAR } from '../words/calendar.js'
 import { isKey } from '../data/keys.js'
 import { PLAIN_WEEK } from '../data/week.js'
 import { useCalendar } from './tasks/calendarBar.jsx'
-import { CalendarView, type CalTask, type Dates } from './tasks/calendarView.jsx'
-import { isoOf } from './tasks/timeline/scale.js'
+import { CalendarView, eventOnCalendar, type CalTask, type Dates } from './tasks/calendarView.jsx'
+import { useCalendarEvents } from '../data/events.js'
+import { useEventAhead } from './EventWindow.jsx'
+import { offerUndo } from '../data/undo.js'
+import { EVENTS } from '../words/events.js'
+import { dayOf, isoOf } from './tasks/timeline/scale.js'
 import { spanOf } from './tasks/calendar/month.js'
 
 type Mine = {
@@ -491,6 +495,8 @@ export function MyTasks({
 function MyCalendar({ tab, listed, onOpen }: { tab: MyTab; listed: Mine[] | null; onOpen: (t: Mine) => void }) {
   const phone = usePhone()
   const cal = useCalendar('my', PLAIN_WEEK.starts, phone)
+  /* The events you are on, across every project. */
+  const events = useCalendarEvents({ mine: true }, cal.grid.weeks)
   const weekKey = useCallback((w: number) => `my-calendar:${tab}:${isoOf(w)}`, [tab])
   const [rows, setRows] = useState<Map<string, Mine>>(() => new Map())
   const known = useRef(new Set<string>())
@@ -582,7 +588,8 @@ function MyCalendar({ tab, listed, onOpen }: { tab: MyTab; listed: Mine[] | null
         () => false,
       )
   }, [listed, mergeIn])
-  const ready = cal.grid.weeks.every((w) => known.current.has(weekKey(w)))
+  const ready = cal.grid.weeks.every((w) => known.current.has(weekKey(w))) && events.ready
+  const ahead = useEventAhead()
 
   /* One write, the screen first; refused, the dates go back. */
   const write = useCallback(async (id: string, next: Dates, sent: Partial<Dates>) => {
@@ -609,8 +616,9 @@ function MyCalendar({ tab, listed, onOpen }: { tab: MyTab; listed: Mine[] | null
       return false
     }
   }, [])
-  /* ⌘Z: the last move taken back by another — as on a project's board. */
-  const undone = useRef<{ id: string; starts_on: string | null; due_on: string | null }[]>([])
+  /* ⌘Z: the last move taken back by another — as on a project's board —
+     or what puts an event back. */
+  const undone = useRef<({ id: string; starts_on: string | null; due_on: string | null } | { back: () => void })[]>([])
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!isKey(e, 'z') || !(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey) return
@@ -620,6 +628,7 @@ function MyCalendar({ tab, listed, onOpen }: { tab: MyTab; listed: Mine[] | null
       const step = undone.current.pop()
       if (!step) return
       e.preventDefault()
+      if ('back' in step) return step.back()
       const back = { starts_on: step.starts_on, due_on: step.due_on }
       void write(step.id, back, back)
     }
@@ -627,6 +636,19 @@ function MyCalendar({ tab, listed, onOpen }: { tab: MyTab; listed: Mine[] | null
     return () => window.removeEventListener('keydown', onKey)
   }, [write])
   const onDates = (c: CalTask, next: Dates, sent: Partial<Dates>) => {
+    /* An event carried by whole days, its times kept. */
+    if (c.event) {
+      const to = next.starts_on ?? next.due_on
+      if (!to || !c.starts_on) return
+      const by = dayOf(to) - dayOf(c.starts_on)
+      const id = c.event.id
+      const step = { back: () => void events.move(id, -by) }
+      undone.current.push(step)
+      void events.move(id, by).then((ok) => {
+        if (!ok) undone.current = undone.current.filter((x) => x !== step)
+      })
+      return
+    }
     const t = rows.get(c.id)
     if (!t) return
     const before = { starts_on: t.starts_on ?? null, due_on: t.due_on ?? null }
@@ -635,9 +657,11 @@ function MyCalendar({ tab, listed, onOpen }: { tab: MyTab; listed: Mine[] | null
     void write(c.id, next, sent)
   }
 
+  const eventItems = useMemo(() => events.drawn.map(eventOnCalendar), [events.drawn])
   const tasks = useMemo(
-    (): CalTask[] =>
-      [...rows.values()].map((t) => ({
+    (): CalTask[] => [
+      ...eventItems,
+      ...[...rows.values()].map((t) => ({
         id: t.id,
         number: t.number,
         title: t.title,
@@ -649,7 +673,8 @@ function MyCalendar({ tab, listed, onOpen }: { tab: MyTab; listed: Mine[] | null
         color: t.color ?? null,
         key: t.project_key,
       })),
-    [rows],
+    ],
+    [rows, eventItems],
   )
   return (
     <CalendarView
@@ -661,10 +686,23 @@ function MyCalendar({ tab, listed, onOpen }: { tab: MyTab; listed: Mine[] | null
       shows={{ id: false, who: false }}
       phone={phone}
       onOpen={(c) => {
+        /* An event opens over its project's calendar, at its address. */
+        if (c.event) {
+          const e = events.events.get(c.event.id)
+          if (e) goTo({ view: 'projects', projectId: e.project_id, tool: 'events', objectId: e.id })
+          return
+        }
         const t = rows.get(c.id)
         if (t) onOpen(t)
       }}
       onDates={onDates}
+      onDeleteEvent={(c) => {
+        if (!c.event) return
+        const id = c.event.id
+        offerUndo(EVENTS.deleted, events.remove(id), () => events.restore(id))
+        undone.current.push({ back: () => void events.restore(id) })
+      }}
+      onNear={(c) => c.event && ahead(c.event.id)}
       todayInHead
     />
   )

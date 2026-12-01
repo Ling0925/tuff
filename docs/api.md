@@ -26,8 +26,8 @@ whoever runs that project.
 
 | Right | What it allows |
 | --- | --- |
-| `task.create` | make tasks and lists here |
-| `task.delete` | delete a task, not only their own — and somebody else's document, upload or link in Docs (`file.delete`) |
+| `task.create` | make tasks and lists here — and events (`event.create`) |
+| `task.delete` | delete a task, not only their own — and somebody else's document, upload or link in Docs (`file.delete`), and somebody else's event (`event.delete`) |
 | `channel.create` | make a channel in this project's chat |
 | `channel.delete` | delete a channel |
 | `edit.any` | change what somebody else wrote here |
@@ -1538,10 +1538,13 @@ The order a client draws them in is **picture, then chosen, then hashed** —
 so dropping the picture reveals the chosen mark underneath rather than
 resetting it.
 
-## The four entities
+## The five entities
 
-Post, Task, File, Message. A new feature does not introduce a fifth; if it
-seems to, it is a property of an existing one that has not been recognised yet.
+Post, Task, File, Message — and Event, the fifth, by decision of
+1 December 2026: a meeting has a time, people and a
+place to join, and none of the four holds that without bending. A new feature
+does not introduce a sixth; if it seems to, it is a property of an existing
+one that has not been recognised yet.
 
 Every one of them answers the same shape, which is why the endpoints are
 boring: create in a project, read by id with its comments, patch, soft delete,
@@ -1609,6 +1612,46 @@ oldest first, the same bounds; `400 invalid` for a cursor that is not one,
 | GET | `/api/comments/:id/answer` | the same shape without `ok`, plus `id` and `object_id`; `answer` null until somebody answers — what `get_answer` asks |
 | PUT | `/api/comments/:id/resolved` | `{ resolved: true \| false }` → `{ ok, resolved }`; an anchored thread's first comment only (`409 not_anchored`); whoever may comment on it (`content.create`), through a token too; again is no change. Logs `file.comment.resolve` / `file.comment.reopen`. Through `resolve_thread` (migration 231) |
 | GET | `/api/search?q=&type=&project=` | `results: [{ type, id, number, project_id, title, created_at, snippet }]` — a document's with `mark_icon` and `mark_tint` too, and a folder's with `is_folder: true` and its `mark_tint` — and for `type=message` — asked for by name, never by leaving `type` out, so an app from before is not handed a row it cannot open — `{ type: 'message', id, conversation_id, parent_id, author_name, created_at, snippet }`: what was said in the rooms the asker may read, from three letters, newest first, through `search_messages` (migration 170). Narrowed, with `from=<actor id>`, `has=link,file`, `in=thread` and `sort=oldest` — any of them asks for messages alone, through `search_messages_by` (migration 218); words may then be left out, and `from` or `project` that is not an id is 400. The rest: a task by its handle first (`TRA-111`, `tra111`, `TRA-11` on the way to it, or the number alone), then titles, then the words inside a description, an announcement or a document, with `snippet` the piece of sentence around them (null where the title matched); the words inside from three letters — `docs/specs/palette.md`. Read through `search_tasks`, `search_posts` and `search_files`, definer functions that say in the query what the policies say — the session's workspace, `visible_projects()`, `visible_conversations()`, an announcement's draft to its author alone (migration 320) — because `ilike` is not leakproof and under row-level security no trigram index was ever used; a room's `?q=` the same way, `search_room`, which reads the room's newest twenty thousand first and older ones by their words (migration 171, `docs/specs/find.md`) and pages on the moment and the id (migration 304) |
+
+### Events
+
+The fifth entity, migrations 359 and 360. An
+event belongs to a project, as a task does, and is numbered off the
+project's counter that posts and files share (`/:ws/:project/events/:n`).
+It is **timed** — `starts_at` and `ends_at`, ISO moments with an offset,
+the end not before the start — or **all day** (`all_day: true`) —
+`starts_on` and `ends_on`, dates, both included; never both pairs. It
+lasts less than 366 days. `time_zone` is an IANA name both `Intl` and the
+database know (`400` otherwise); left out, the maker's account zone, else
+UTC. `participant_ids` (at most 100, duplicates dropped) are people and
+agents on the project or the workspace's owner — a name that is not is
+`400`, checked by the server and again by the row (`event_people`).
+`link` is an absolute `http` or `https` address, no name or password in
+it, at most 2 000 characters, or null. `repeat` is the task's `Repeat`
+(`from: "done"` refused), stored whole from the first day; `body`, the
+notes, a document like a task's description, at most 1 MB a request.
+Unknown fields are `400`.
+
+| Method | Path | Action |
+| --- | --- | --- |
+| GET | `/api/projects/:id/events?from=&to=` | `EventPage` — `{ events: [EventInList], next_cursor }`: every event of the project on one of those days, in order of its first day in its own zone and then `id`, cursor paged by `first-day\|id` (`?limit=`, 200 and at most 500); each without its notes and with `occurrences` — `[{ starts_at, ends_at, starts_on, ends_on }]`, the times it happens on those days, a timed one's read a day either side since a reader may be a day ahead or behind it; worked out from its rule for one that repeats, never stored (`occurrencesIn`, shared-schema), the same clock time in its zone each time, its length kept — and `may_edit`, `may_delete`. `from` and `to` real days, in order, fewer than 100 between them, both required (`400`). Read as the reader under row-level security (`ev_read`: the session's workspace and a project the reader can see) |
+| GET | `/api/my/events?from=&to=` | the same, of the events the reader is on (`participant_ids`), across every project they can see but an archived one, each with `project_slug` and `project_name` — My Tasks' calendar |
+| POST | `/api/projects/:id/events` | `event.create` (the `task.create` right, `manage`, the owner; an agent with the right) → `201 Created` — `{ id, number }`. Logs `event.create`; tells each participant but the maker, *added you to an event* (reason `added`, kind `added`) |
+| GET | `/api/events/:id` | `EventRead` — `{ event: EventInDetail }`, the event with `body`, `author_name`, `created_at`, `updated_at`, `may_edit` and `may_delete`; `404` for one the reader cannot see — another project's, another workspace's, one in the bin |
+| PATCH | `/api/events/:id` | its author (`content.edit.own`), or `content.edit.any` — the owner, `edit.any`, `manage`, or every member while `edit_others_content` is `documents_too`, as a task. Only what is sent changes; turning `all_day` on or off sends the new pair (`400` otherwise). A change of its days alone carries its rule with it: a weekly event moved from Monday to Tuesday is on Tuesdays. → `EventChanged` — `{ ok, event }`. Logs `event.update` (`meta.moved` when its times, zone or repeat changed); tells each newly named participant *added you to an event*, and the others, when it moved, *moved an event to 3 Dec* (kind `dated`) |
+| DELETE | `/api/events/:id` | `event.delete`: your own; somebody else's with `task.delete`, `manage` or as the owner; never through a token, your own included, never an agent (`403`) → `{ ok }`. Soft (`deleted_at`, `deleted_by`); tells each participant who can still see it *cancelled an event* (kind `cancelled`) before it goes. Logs `event.delete` with `meta.title` |
+| POST | `/api/events/:id/restore` | → `{ ok }`; the toast's **Undo**. Whoever deleted it, or whoever holds `event.delete` over somebody else's; never through a token, GitHub or an import (`403`); `404` when it is not deleted, cleared out, its project gone or out of sight. Logs `event.restore` |
+| GET | `/api/projects/:id/at/:n?kind=event` | `{ id, kind: "event" }` — an event by its number, only when asked for by name: an app from before opens whatever this answers |
+
+The project's `can` list carries `event.create` and `event.delete` (asked
+as the author). A row cannot be moved to another project, nor change its
+author or number (`event_stays`, `42501`); its days are kept by
+`event_days` for the read by days (`first_day`, `last_day`, its zone's).
+Search finds one by name and notes with `type=event`, asked for by name
+(`search_events`). A note about one is `object_type: "event"`; one that
+says it was cancelled stays in the inbox while its row waits for the
+clear-out. MCP: `create_event`, `read_event`, `update_event`, and
+`read_project`'s `events_next_four_weeks`; no tool deletes one.
 
 ### A link's card
 
@@ -4033,7 +4076,8 @@ change to the four switches.
 
 ## Search
 
-`GET /api/search` across posts, tasks and files, filtered by type and project.
+`GET /api/search` across posts, tasks and files, filtered by type and project —
+and messages and events when `type` names them.
 It reads the tables directly today; the design calls for a separate index at
 scale, and this endpoint's shape is what that index will have to answer, so the
 contract can stay while the implementation moves.
@@ -4181,6 +4225,10 @@ An event is written only when something actually changed. `PATCH
 was, so a save that sets a field to the value it already held writes no line.
 Each kind of change has its own action: a project icon is `project.icon`,
 removing it is `project.icon.remove`, and neither is `project.update`.
+
+An event's lines are `event.create`, `event.update` (`meta.title`, and
+`meta.moved` when its time changed), `event.delete` and `event.restore`
+(`meta.title`), `object_type: "event"`.
 
 ### Duplicating a task
 

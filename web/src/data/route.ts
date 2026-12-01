@@ -393,7 +393,8 @@ export function parse(url: string): Route {
  * share the project's — so 41 can be a task and a
  * document both, and the way back from a number has to know which.
  */
-export type Numbered = 'task' | 'post' | 'file'
+/* An event is off the counter posts and files share. */
+export type Numbered = 'task' | 'post' | 'file' | 'event'
 const counter = (kind: Numbered) => (kind === 'task' ? 'task' : 'other')
 
 export function numbered(

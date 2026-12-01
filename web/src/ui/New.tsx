@@ -4,6 +4,9 @@ import { createPortal } from 'react-dom'
 import type { PersonInWorkspace } from '@tracker/shared-schema'
 import { FACTS, HEADS, MAKE, MORE } from '../data/words.js'
 import { NEW as W } from '../words/new.js'
+import { EVENTS } from '../words/events.js'
+import type { EventInDetail } from '../data/events.js'
+import { EventMaker } from './EventWindow.jsx'
 import { api, everyPage } from '../data/api.js'
 import { recall, remember } from '../data/memory.js'
 import { knowSeveral } from '../data/several.js'
@@ -24,6 +27,7 @@ import { Glass } from './Glass.jsx'
 import { ProjectMark, markOf, markRadius, type Marked } from './icons.jsx'
 import {
   Button,
+  Segments,
   CyclePick,
   DateButton,
   Dialog,
@@ -87,6 +91,24 @@ export type What =
       /** And the day it starts, when days were drawn across the calendar:
           the first of them, the due date the last. */
       starts?: string
+      /** Days drawn on a project's calendar: the window's head offers Task
+          and Event, so the span can be either. */
+      orEvent?: boolean
+      /** Who is making it — on an event's people from the start. */
+      me?: string
+    }
+  /** An event: a new one on the days drawn, or
+      one opened from the calendar to read and change. */
+  | {
+      kind: 'event'
+      projectId: string
+      /** Its first and last day, when days were drawn. */
+      starts?: string
+      due?: string
+      /** The event opened, whole. */
+      event?: EventInDetail
+      /** Who is making it — on a new event's people from the start. */
+      me?: string
     }
   | { kind: 'project' }
   /** An announcement: a title and its words. */
@@ -96,6 +118,7 @@ export type Made = { id: string; projectId: string | null }
 
 const TITLE: Record<What['kind'], string> = {
   task: MAKE.newTask,
+  event: EVENTS.newEvent,
   project: MAKE.newProject,
   post: MAKE.newPost,
 }
@@ -237,13 +260,55 @@ export function NewDialog({
     return () => clearTimeout(gone)
   }, [told])
 
+  /* Task or Event, for days drawn on a project's calendar: the span can be
+     either, and the words typed so far go with the choice. */
+  const [asEvent, setAsEvent] = useState(false)
+  useLayoutEffect(() => {
+    if (open) setAsEvent(false)
+  }, [open])
   const toast = told && <MadeToast told={told} onOpen={() => (setTold(null), onClose(), opened(told.made))} />
   if (!open) return toast || null
   const props = { d, setD, onClose, onMade, onMore: setTold }
+  const choosing = what.kind === 'task' && what.orEvent && what.projectId
+  const tabs = choosing ? (
+    <Segments
+      items={[
+        { key: 'task' as const, label: EVENTS.task, testId: 'make-as-task' },
+        { key: 'event' as const, label: EVENTS.event, testId: 'make-as-event' },
+      ]}
+      value={asEvent ? 'event' : 'task'}
+      onPick={(k) => setAsEvent(k === 'event')}
+    />
+  ) : null
+  if (what.kind === 'event' || (choosing && asEvent)) {
+    const asked: Extract<What, { kind: 'event' }> =
+      what.kind === 'event'
+        ? what
+        : {
+            kind: 'event',
+            projectId: what.projectId!,
+            ...(what.starts || what.due ? { starts: what.starts ?? what.due!, due: what.due ?? what.starts! } : {}),
+            ...(what.me ? { me: what.me } : {}),
+          }
+    return (
+      <>
+        <EventMaker
+          key={what.kind === 'event' ? (what.event?.id ?? 'new') : 'drawn'}
+          what={asked}
+          title={choosing ? d.title : ''}
+          onTitle={choosing ? (t) => setD((was) => ({ ...was, title: t })) : undefined}
+          tabs={tabs}
+          onClose={onClose}
+          onMade={onMade}
+        />
+        {toast}
+      </>
+    )
+  }
   return (
     <>
       {what.kind === 'task' ? (
-        <TaskMaker what={what} {...props} />
+        <TaskMaker what={what} {...props} tabs={tabs} />
       ) : what.kind === 'post' ? (
         <PostMaker what={what} {...props} />
       ) : (
@@ -541,7 +606,7 @@ function written(doc: unknown): boolean {
  * the server's answer replaces them in place. The keys are the ones the
  * tasks screen keeps, so having looked at a project is enough.
  */
-function useOffered(projectId: string) {
+export function useOffered(projectId: string) {
   const kept = <T,>(key: string): T[] => (projectId ? (recall<T[]>(`${key}:${projectId}`) ?? []) : [])
   const [lists, setLists] = useState<Placed[]>(() => kept('lists'))
   const [people, setPeople] = useState<PersonInWorkspace[]>(() => kept('members'))
@@ -590,7 +655,7 @@ const TOP = 'projects:pick'
 
 /** Every project this person is on, for the head — remembered, so the head
     is drawn named. */
-function useProjects(): Marked[] {
+export function useProjects(): Marked[] {
   const [projects, setProjects] = useState<Marked[]>(() => recall<Marked[]>(TOP) ?? [])
   useEffect(() => {
     void (everyPage<Marked>('/projects', 'projects') as Promise<{ projects: Marked[] }>)
@@ -611,7 +676,9 @@ function useProjects(): Marked[] {
  * say about itself, and the open task's editor whole, taking files dropped
  * anywhere on it.
  */
-function Writing({
+export type Written = { title: string; doc?: unknown; sending?: boolean }
+
+export function Writing<D extends Written>({
   what,
   testId,
   head,
@@ -629,13 +696,15 @@ function Writing({
   again = 0,
   people,
   onPasteList,
+  footer,
+  bodyKey,
 }: {
   what: What
   testId: string
   head: React.ReactNode
-  d: Draft
-  set: (part: Partial<Draft>) => void
-  submit: (draft: Draft, kept?: boolean) => Promise<void>
+  d: D
+  set: (part: Partial<D>) => void
+  submit: (draft: D, kept?: boolean) => Promise<void>
   busy: boolean
   onClose: () => void
   /** Where a file put into the words becomes a row; none yet, none taken. */
@@ -653,6 +722,11 @@ function Writing({
   /** Lines pasted into the title, offered to whoever makes tasks of a
       list; true when it took them. */
   onPasteList?: (text: string) => boolean
+  /** The window's own buttons, in place of Create — an event's. */
+  footer?: React.ReactNode
+  /** Changes when the words are replaced from outside — an event's notes
+      read after its window opened. */
+  bodyKey?: string
 }) {
   const title = useRef<HTMLTextAreaElement>(null)
   const into = useRef<EditorHandle | null>(null)
@@ -697,35 +771,41 @@ function Writing({
       testId={testId}
       head={head}
       footer={
-        <>
-          <span className="text-sm max-sm:hidden text-ink-3">
-            {d.sending || sending(d.doc) ? W.waitingForUpload : what.kind === 'post' ? W.toPost : W.toCreate}
-          </span>
-          <div className="flex-1" />
-          {/* A switch, said as one, off until turned on: on, Create makes
+        footer ?? (
+          <>
+            <span className="text-sm max-sm:hidden text-ink-3">
+              {d.sending || sending(d.doc) ? W.waitingForUpload : what.kind === 'post' ? W.toPost : W.toCreate}
+            </span>
+            <div className="flex-1" />
+            {/* A switch, said as one, off until turned on: on, Create makes
               the task and clears the window for the next. */}
-          {more && (
-            <label className="mr-2 flex min-w-0 cursor-pointer items-center gap-2 text-sm text-ink-2">
-              <Switch on={more.on} onChange={more.set} testId="create-more" said={W.createMore} />
-              <span aria-hidden className="truncate">
-                {W.createMore}
-              </span>
-            </label>
-          )}
-          {/* An announcement can wait: kept its author's until they press
+            {more && (
+              <label className="mr-2 flex min-w-0 cursor-pointer items-center gap-2 text-sm text-ink-2">
+                <Switch on={more.on} onChange={more.set} testId="create-more" said={W.createMore} />
+                <span aria-hidden className="truncate">
+                  {W.createMore}
+                </span>
+              </label>
+            )}
+            {/* An announcement can wait: kept its author's until they press
               Publish on it. Quiet, beside the
               one action, which says what it does now that there are two. */}
-          {what.kind === 'post' && (
-            <span className="mr-2 inline-flex">
-              <Button data-testid="save-draft" disabled={!ready(what, d) || busy} onClick={() => void submit(d, true)}>
-                {W.saveDraft}
-              </Button>
-            </span>
-          )}
-          <Button tone="primary" data-testid="make" disabled={!ready(what, d) || busy} onClick={() => void submit(d)}>
-            {what.kind === 'post' ? W.post : MORE.create}
-          </Button>
-        </>
+            {what.kind === 'post' && (
+              <span className="mr-2 inline-flex">
+                <Button
+                  data-testid="save-draft"
+                  disabled={!ready(what, d as unknown as Draft) || busy}
+                  onClick={() => void submit(d, true)}
+                >
+                  {W.saveDraft}
+                </Button>
+              </span>
+            )}
+            <Button tone="primary" data-testid="make" disabled={!ready(what, d as unknown as Draft) || busy} onClick={() => void submit(d)}>
+              {what.kind === 'post' ? W.post : MORE.create}
+            </Button>
+          </>
+        )
       }
     >
       <div
@@ -748,7 +828,7 @@ function Writing({
           value={d.title}
           /* Read from the field, never from state — the handler closing
              over `d` sees the render before the keystroke. */
-          onChange={(e) => set({ title: e.target.value.replace(/\s*\n\s*/g, ' ') })}
+          onChange={(e) => set({ title: e.target.value.replace(/\s*\n\s*/g, ' ') } as Partial<D>)}
           /* Several lines are a list, and a list is asked about before it
              is squashed into one title. */
           onPaste={(e) => {
@@ -788,7 +868,7 @@ function Writing({
           }}
         >
           <Editor
-            key={projectId}
+            key={`${projectId}:${bodyKey ?? ''}`}
             testId={bodyTestId}
             handle={into}
             onUp={() => {
@@ -803,8 +883,8 @@ function Writing({
             projectId={projectId}
             {...(people ? { people } : {})}
             placeholder={bodySaid}
-            onChange={(doc) => set({ doc })}
-            onSending={(sending) => set({ sending })}
+            onChange={(doc) => set({ doc } as Partial<D>)}
+            onSending={(sending) => set({ sending } as Partial<D>)}
           />
         </div>
       </div>
@@ -813,7 +893,7 @@ function Writing({
 }
 
 /** The head's place and what is being made: "▣ Website › New task". */
-function Where({ place, making }: { place: React.ReactNode; making: string }) {
+export function Where({ place, making }: { place: React.ReactNode; making: string }) {
   return (
     <span className="flex min-w-px items-center gap-2">
       {place}
@@ -834,7 +914,15 @@ function Where({ place, making }: { place: React.ReactNode; making: string }) {
  * started looked nothing like the place it lived, and nothing in its
  * description could be more than a line of text until it was opened again.
  */
-function TaskMaker({ what, d, setD, onClose, onMade, onMore }: MakerProps<Extract<What, { kind: 'task' }>>) {
+function TaskMaker({
+  what,
+  d,
+  setD,
+  onClose,
+  onMade,
+  onMore,
+  tabs,
+}: MakerProps<Extract<What, { kind: 'task' }>> & { tabs?: React.ReactNode }) {
   const set = (part: Partial<Draft>) => setD((was) => ({ ...was, ...part }))
   const [more, setMore] = useCreateMore()
   const { submit, busy, again } = useMake({ what, d, setD, onClose, onMade, ...(onMore ? { onMore } : {}) }, more)
@@ -913,17 +1001,20 @@ function TaskMaker({ what, d, setD, onClose, onMade, onMore }: MakerProps<Extrac
       what={what}
       testId="new-task"
       head={
-        <Where
-          making={MAKE.newTask}
-          place={
-            <ProjectPick
-              projects={projects}
-              value={d.project}
-              testId="new-project-pick"
-              onPick={(id) => id !== d.project && set({ project: id, ...OF_THE_PROJECT })}
-            />
-          }
-        />
+        <>
+          {tabs}
+          <Where
+            making={MAKE.newTask}
+            place={
+              <ProjectPick
+                projects={projects}
+                value={d.project}
+                testId="new-project-pick"
+                onPick={(id) => id !== d.project && set({ project: id, ...OF_THE_PROJECT })}
+              />
+            }
+          />
+        </>
       }
       d={d}
       set={set}

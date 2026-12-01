@@ -2829,3 +2829,65 @@ export type RoomHooks = z.infer<typeof RoomHooks>
 /** Made or turned over: the address, once, with the secret in it. */
 export const RoomHookAddress = z.object({ id: Uuid, name: z.string(), url: z.string() })
 export type RoomHookAddress = z.infer<typeof RoomHookAddress>
+
+/* ---------------------------------------------------------------- events
+ * The fifth entity. */
+
+/** One time an event happens: its moments, or its days when it is all day. */
+export const EventOccurrence = z.object({
+  starts_at: z.string().nullable(),
+  ends_at: z.string().nullable(),
+  starts_on: z.string().nullable(),
+  ends_on: z.string().nullable(),
+})
+export type EventOccurrence = z.infer<typeof EventOccurrence>
+
+/**
+ * An event as the calendar reads it — `GET /api/projects/:id/events?from=&to=`
+ * and `GET /api/my/events?from=&to=`: without its notes, with the times it
+ * happens in the days asked for (`occurrences`, worked out from its rule,
+ * one for an event that does not repeat), and its project's names for My
+ * Tasks.
+ */
+export const EventInList = z.object({
+  id: Uuid,
+  number: z.number().int(),
+  project_id: Uuid,
+  author_id: Uuid,
+  title: z.string(),
+  all_day: z.boolean(),
+  starts_at: z.string().nullable(),
+  ends_at: z.string().nullable(),
+  starts_on: z.string().nullable(),
+  ends_on: z.string().nullable(),
+  time_zone: z.string(),
+  link: z.string().nullable(),
+  participant_ids: z.array(Uuid),
+  repeat: Repeat.nullable(),
+  occurrences: z.array(EventOccurrence),
+  /** Whether the reader may change it and delete it, asked of `can()`. */
+  may_edit: z.boolean(),
+  may_delete: z.boolean(),
+  project_slug: z.string().nullable().optional(),
+  project_name: z.string().nullable().optional(),
+})
+export type EventInList = z.infer<typeof EventInList>
+
+/** A page of them, in the order of their first day and then id. */
+export const EventPage = z.object({ events: z.array(EventInList), next_cursor: z.string().nullable() })
+export type EventPage = z.infer<typeof EventPage>
+
+/** One event whole — `GET /api/events/:id`: its notes and who made it. */
+export const EventInDetail = EventInList.omit({ occurrences: true }).extend({
+  body: RichText.nullable(),
+  author_name: z.string().nullable().optional(),
+  created_at: z.string(),
+  updated_at: z.string(),
+})
+export type EventInDetail = z.infer<typeof EventInDetail>
+export const EventRead = z.object({ event: EventInDetail })
+export type EventRead = z.infer<typeof EventRead>
+
+/** A change written — `PATCH /api/events/:id`: the event after it. */
+export const EventChanged = z.object({ ok: z.boolean(), event: EventInDetail })
+export type EventChanged = z.infer<typeof EventChanged>

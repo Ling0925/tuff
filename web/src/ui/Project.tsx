@@ -472,8 +472,11 @@ export function Project({
                 canReadActivity={canReadActivity}
                 list={list}
                 revision={revision + beat}
-                openId={objectId}
-                mode={mode}
+                /* An event's address opens the calendar with its window
+                   over it, and no task. */
+                openId={tool === 'events' ? null : objectId}
+                eventId={tool === 'events' ? objectId : null}
+                mode={tool === 'events' ? 'calendar' : mode}
                 group={group}
                 sort={sort}
                 dir={dir}

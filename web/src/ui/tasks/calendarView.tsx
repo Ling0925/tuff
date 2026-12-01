@@ -2,6 +2,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { Repeat } from '@tracker/shared-schema'
 import { LOCALE } from '../../data/words.js'
 import { CALENDAR as W } from '../../words/calendar.js'
+import { EVENTS } from '../../words/events.js'
+import type { Drawn } from '../../data/events.js'
 import { TIMELINE } from '../../words/timeline.js'
 import { Over, inWindow, writtenDay } from '../kit.jsx'
 import { Glass } from '../Glass.jsx'
@@ -57,7 +59,44 @@ export type CalTask = {
   key: string
   /** Its place in its list, for the tray's order. */
   sort_key?: string
+  /** An event's time on its days, in place of a task. */
+  event?: CalEvent
 }
+
+/**
+ * An event drawn among the tasks: one of the times it happens, on the
+ * reader's days. Its own id is the event's and that time's, so a repeat
+ * is a piece of its own; `id` here is the event's.
+ */
+export type CalEvent = {
+  id: string
+  /** Its start on the reader's clock, `19:30`; null all day. */
+  time: string | null
+  mayEdit: boolean
+  mayDelete: boolean
+}
+
+/** One time an event happens, as the calendar draws it among the tasks. */
+export function eventOnCalendar(d: Drawn): CalTask {
+  return {
+    id: d.key,
+    number: d.event.number,
+    title: d.event.title,
+    starts_on: d.first,
+    due_on: d.last,
+    completed_at: null,
+    icon: null,
+    color: null,
+    key: '',
+    event: { id: d.event.id, time: d.time, mayEdit: d.event.may_edit, mayDelete: d.event.may_delete },
+  }
+}
+
+/** An event's quiet neutral: it has no list, so no list's colour. */
+const EVENT_GROUND = 'var(--track)'
+const EVENT_INK = 'var(--ink)'
+/** Its name as the calendar says it: its time leading, *19:30 Call with Acme*. */
+const nameOf = (t: CalTask) => (t.event?.time ? `${t.event.time} ${t.title}` : t.title)
 
 export type Dates = { starts_on: string | null; due_on: string | null }
 
@@ -144,6 +183,8 @@ export function CalendarView({
   trayMore,
   panel,
   todayInHead,
+  onDeleteEvent,
+  onNear,
 }: {
   /** Every task the screen holds: the dated are drawn on their days, the
       open undated in the tray. */
@@ -170,6 +211,10 @@ export function CalendarView({
   panel?: React.ReactNode
   /** Today in the month's head, where there is no View panel to hold it. */
   todayInHead?: boolean
+  /** An event's right-click: Delete. */
+  onDeleteEvent?: ((t: CalTask) => void) | undefined
+  /** An event under the pointer, to read ahead of the press. */
+  onNear?: ((t: CalTask) => void) | undefined
 }) {
   const { grid, today, scale } = cal
   /* A cold start waits for the weeks, and draws what it has after 400 ms. */
@@ -305,9 +350,11 @@ export function CalendarView({
     if (e.button !== 0 || carry.current) return
     const mouse = e.pointerType === 'mouse'
     const s = spanOf(t)
+    /* An event is carried by whoever may change it, never by its ends. */
+    const canWrite = writes(t)
     /* An end pressed takes that end; anywhere else on it, the whole task. */
     const end = (e.target as HTMLElement).closest<HTMLElement>('[data-grip]')?.dataset.grip
-    const grip: CalGrip = !fromTray && (end === 'start' || end === 'end') ? end : 'body'
+    const grip: CalGrip = !fromTray && !t.event && (end === 'start' || end === 'end') ? end : 'body'
     e.currentTarget.setPointerCapture(e.pointerId)
     carry.current = {
       task: t,
@@ -539,15 +586,19 @@ export function CalendarView({
   }, [])
   const handlers = (t: CalTask, fromTray = false) => ({
     onPointerDown: (e: React.PointerEvent<HTMLElement>) => press(e, t, fromTray),
-    onPointerEnter: () => near(t.id),
+    onPointerEnter: () => (t.event ? onNear?.(t) : near(t.id)),
     onContextMenu: (e: React.MouseEvent<HTMLElement>) => {
-      if (!canWrite || !spanOf(t)) return
+      if (t.event ? !t.event.mayDelete || !onDeleteEvent : !canWrite || !spanOf(t)) return
       e.preventDefault()
       setMenu({ task: t, x: e.clientX, y: e.clientY })
     },
   })
 
-  /* The right-click's one answer: the dates off, the task to the tray. */
+  /* Whether this one may be carried: a task by the screen's right, an
+     event by its own. */
+  const writes = (t: CalTask) => (t.event ? t.event.mayEdit : canWrite)
+  /* The right-click's one answer: the dates off, the task to the tray —
+     or, for an event, Delete. */
   const [menu, setMenu] = useState<{ task: CalTask; x: number; y: number } | null>(null)
   const closeMenu = useCallback(() => setMenu(null), [])
 
@@ -732,8 +783,11 @@ export function CalendarView({
       <DatesMenu
         at={menu}
         onClose={closeMenu}
+        {...(menu?.task.event ? { label: EVENTS.delete, testId: 'calendar-delete-event', icon: 'trash' as const } : {})}
         onClear={() => {
-          if (menu) onDates(menu.task, { starts_on: null, due_on: null }, { starts_on: null, due_on: null })
+          if (!menu) return
+          if (menu.task.event) onDeleteEvent?.(menu.task)
+          else onDates(menu.task, { starts_on: null, due_on: null }, { starts_on: null, due_on: null })
         }}
       />
       <div className="flex min-h-0 flex-1">
@@ -751,7 +805,9 @@ export function CalendarView({
               shows={shows}
               who={who}
               onOpen={onOpen}
-              onMenu={canWrite ? (t, x, y) => setMenu({ task: t, x, y }) : undefined}
+              onMenu={(t, x, y) => {
+                if (t.event ? t.event.mayDelete && onDeleteEvent : canWrite) setMenu({ task: t, x, y })
+              }}
             />
           )}
           {shown && scale !== 'agenda' && (
@@ -876,7 +932,7 @@ export function CalendarView({
                               carried={live?.id === t.id && !p.ghost}
                               span={carriedSpan?.id === t.id && !p.ghost ? carriedSpan : undefined}
                               held={held === t.id && !p.ghost}
-                              canWrite={canWrite}
+                              canWrite={writes(t)}
                               who={who}
                               faced={(p.col1 - p.col0 + 1) * dayW >= FACED}
                               handlers={p.ghost || t.id === DRAFT_ID ? undefined : handlers(t)}
@@ -1061,8 +1117,50 @@ function Face({ t, who, size }: { t: CalTask; who: ((t: CalTask, size: number) =
   )
 }
 
+/**
+ * The mark at the head of a row in the day's list, the agenda and a phone's
+ * days: a task's list's colour as a bar or a diamond, an event's outline.
+ */
+function RowMark({ t, diamond, ghost = false }: { t: CalTask; diamond: boolean; ghost?: boolean }) {
+  if (t.event) {
+    return (
+      <span
+        aria-hidden
+        data-cal-event-mark
+        className="block"
+        style={{ width: 12, height: 8, borderRadius: 4, boxShadow: 'inset 0 0 0 1.5px var(--ink-3)', opacity: ghost ? 0.4 : 1 }}
+      />
+    )
+  }
+  return (
+    <span
+      aria-hidden
+      className="block"
+      style={
+        diamond
+          ? {
+              width: DIAMOND,
+              height: DIAMOND,
+              borderRadius: 2,
+              transform: 'rotate(45deg)',
+              background: ghost ? 'transparent' : markColor(t.icon, t.color),
+              boxShadow: ghost ? `inset 0 0 0 1px ${markColor(t.icon, t.color)}` : undefined,
+            }
+          : { width: 12, height: 8, borderRadius: 4, background: markColor(t.icon, t.color), opacity: ghost ? 0.4 : 1 }
+      }
+    />
+  )
+}
+
 /** The words a task is called by, for whoever cannot see it. */
 function said(t: CalTask): string {
+  if (t.event) {
+    const days =
+      t.starts_on && t.due_on && t.starts_on !== t.due_on
+        ? `${writtenDay(t.starts_on)} → ${writtenDay(t.due_on)}`
+        : writtenDay(t.starts_on ?? t.due_on ?? '')
+    return EVENTS.on(t.title, t.event.time ? `${days} ${t.event.time}` : days)
+  }
   if (t.starts_on && t.due_on && t.starts_on !== t.due_on) return TIMELINE.span(t.title, writtenDay(t.starts_on), writtenDay(t.due_on))
   if (t.due_on) return TIMELINE.dueOnly(t.title, writtenDay(t.due_on))
   return TIMELINE.startOnly(t.title, writtenDay(t.starts_on ?? ''))
@@ -1101,7 +1199,8 @@ function Task({
   /* A deadline is a diamond: a due date alone, or a start and a due date on
      one day — and one carried from the tray, which lands as one. A start
      alone is a bar of a day. */
-  const diamond = s.from === s.to && !(t.starts_on && !t.due_on)
+  /* An event is a bar on its days, never a deadline's diamond. */
+  const diamond = !t.event && s.from === s.to && !(t.starts_on && !t.due_on)
   const ghost = p.ghost
   /* Four in from its days on both sides, a piece cut at the week's edge
      too: flush with the edge it was the one square corner standing out of
@@ -1112,7 +1211,14 @@ function Task({
   const name = (
     <>
       {shows.id && <span className="shrink-0 tabular-nums" style={{ opacity: 0.72 }}>{`${t.key}-${t.number}`}</span>}
-      <span data-cal-title-text className="min-w-0 flex-1 truncate">{t.title}</span>
+      {t.event?.time && (
+        <span data-cal-event-time className="shrink-0 tabular-nums" style={{ opacity: 0.72 }}>
+          {t.event.time}
+        </span>
+      )}
+      <span data-cal-title-text className="min-w-0 flex-1 truncate">
+        {t.title}
+      </span>
     </>
   )
   const common = {
@@ -1121,7 +1227,8 @@ function Task({
     'data-cal-repeat': ghost ? p.id : undefined,
     'data-from': ghost ? undefined : isoOf(s.from),
     'data-to': ghost ? undefined : isoOf(s.to),
-    'data-kind': diamond ? 'diamond' : 'bar',
+    'data-kind': t.event ? 'event' : diamond ? 'diamond' : 'bar',
+    'data-cal-event': t.event?.id,
     'data-carried': carried || undefined,
     'data-held': held || undefined,
     role: ghost ? undefined : 'button',
@@ -1130,7 +1237,7 @@ function Task({
   }
   /* Ends to take: a bar's on its first and last day, a deadline's when it
      opens into its day's bar under the pointer — the timeline's own. */
-  const ends = canWrite && !ghost && t.id !== DRAFT_ID
+  const ends = canWrite && !ghost && t.id !== DRAFT_ID && !t.event
   if (diamond) {
     return (
       <div
@@ -1184,7 +1291,8 @@ function Task({
       </div>
     )
   }
-  const ink = inkOn(t.color)
+  const ink = t.event ? EVENT_INK : inkOn(t.color)
+  const ground = t.event ? EVENT_GROUND : colour
   return (
     <div
       {...common}
@@ -1199,7 +1307,7 @@ function Task({
         borderBottomLeftRadius: p.cutStart ? 0 : 8,
         borderTopRightRadius: p.cutEnd ? 0 : 8,
         borderBottomRightRadius: p.cutEnd ? 0 : 8,
-        background: ghost ? `color-mix(in srgb, ${colour} 20%, transparent)` : colour,
+        background: ghost ? `color-mix(in srgb, ${colour} 20%, transparent)` : ground,
         color: ghost ? 'var(--ink-3)' : ink,
         boxShadow: carried ? LIFTED : undefined,
         zIndex: carried ? 2 : undefined,
@@ -1367,7 +1475,7 @@ function DayList({
           <div className="min-h-0 overflow-y-auto">
             {tasks.map((t, i) => {
               const s = spanOf(t)!
-              const diamond = s.from === s.to && !!t.due_on
+              const diamond = !t.event && s.from === s.to && !!t.due_on
               return (
                 <div
                   key={t.id}
@@ -1375,6 +1483,7 @@ function DayList({
                   tabIndex={-1}
                   data-row
                   data-cal-list-task={t.id}
+                  data-cal-event={t.event?.id}
                   data-lit={i === at.at ? '' : undefined}
                   onPointerEnter={() => {
                     onMove(i)
@@ -1385,25 +1494,11 @@ function DayList({
                   style={{ height: 'var(--row-h)', background: i === at.at ? 'var(--hover)' : undefined }}
                 >
                   <span className="flex size-4 shrink-0 items-center justify-center">
-                    <span
-                      aria-hidden
-                      className="block"
-                      style={
-                        diamond
-                          ? {
-                              width: DIAMOND,
-                              height: DIAMOND,
-                              borderRadius: 2,
-                              transform: 'rotate(45deg)',
-                              background: markColor(t.icon, t.color),
-                            }
-                          : { width: 12, height: 8, borderRadius: 4, background: markColor(t.icon, t.color) }
-                      }
-                    />
+                    <RowMark t={t} diamond={diamond} />
                   </span>
-                  {shows.id && <span className="shrink-0 text-sm tabular-nums text-ink-3">{`${t.key}-${t.number}`}</span>}
+                  {shows.id && !t.event && <span className="shrink-0 text-sm tabular-nums text-ink-3">{`${t.key}-${t.number}`}</span>}
                   <span className="min-w-0 flex-1 truncate" style={{ color: finishedOf(t) ? 'var(--ink-3)' : undefined }}>
-                    {t.title}
+                    {nameOf(t)}
                   </span>
                   {shows.who && <Face t={t} who={who} size={24} />}
                 </div>
@@ -1537,15 +1632,16 @@ function Agenda({
   })
 
   const row = (t: CalTask, ghost: boolean, from: number, to: number, i: number) => {
-    const diamond = from === to && !(t.starts_on && !t.due_on)
+    const diamond = !t.event && from === to && !(t.starts_on && !t.due_on)
     return (
       <div
         key={`${t.id}${ghost ? `~${to}` : ''}`}
         data-cal-agenda-task={ghost ? undefined : t.id}
+        data-cal-event={t.event?.id}
         data-cal-repeat={ghost ? t.id : undefined}
         role={ghost ? undefined : 'button'}
         tabIndex={ghost ? undefined : 0}
-        onPointerEnter={ghost ? undefined : () => near(t.id)}
+        onPointerEnter={ghost || t.event ? undefined : () => near(t.id)}
         onClick={ghost ? undefined : () => onOpen(t)}
         onKeyDown={(e) => {
           if (!ghost && e.key === 'Enter') onOpen(t)
@@ -1562,25 +1658,10 @@ function Agenda({
           <span aria-hidden data-row-rule className="pointer-events-none absolute top-0 right-0 h-px bg-line" style={{ left: 16 }} />
         )}
         <span className="flex size-5 shrink-0 items-center justify-center">
-          <span
-            aria-hidden
-            className="block"
-            style={
-              diamond
-                ? {
-                    width: DIAMOND,
-                    height: DIAMOND,
-                    borderRadius: 2,
-                    transform: 'rotate(45deg)',
-                    background: ghost ? 'transparent' : markColor(t.icon, t.color),
-                    boxShadow: ghost ? `inset 0 0 0 1px ${markColor(t.icon, t.color)}` : undefined,
-                  }
-                : { width: 12, height: 8, borderRadius: 4, background: markColor(t.icon, t.color), opacity: ghost ? 0.4 : 1 }
-            }
-          />
+          <RowMark t={t} diamond={diamond} ghost={ghost} />
         </span>
-        {shows.id && <span className="shrink-0 text-sm tabular-nums text-ink-3">{`${t.key}-${t.number}`}</span>}
-        <span className="min-w-0 flex-1 truncate">{t.title}</span>
+        {shows.id && !t.event && <span className="shrink-0 text-sm tabular-nums text-ink-3">{`${t.key}-${t.number}`}</span>}
+        <span className="min-w-0 flex-1 truncate">{nameOf(t)}</span>
         {Number.isFinite(from) && from !== to && (
           <span data-cal-agenda-span className="shrink-0 text-sm tabular-nums text-ink-3">
             {spanSaid(from, to)}
@@ -1736,11 +1817,12 @@ function PhoneDays({
             <div style={{ background: PANEL, borderRadius: CORNER, overflow: 'hidden' }}>
               {(open.has(d) ? list : list.slice(0, PHONE_DAY)).map(({ t, ghost, to }, i) => {
                 const s = spanOf(t)!
-                const diamond = s.from === s.to && !!t.due_on
+                const diamond = !t.event && s.from === s.to && !!t.due_on
                 return (
                   <div
                     key={`${t.id}${ghost ? `~${to}` : ''}`}
                     data-cal-phone-task={ghost ? undefined : t.id}
+                    data-cal-event={t.event?.id}
                     data-cal-repeat={ghost ? t.id : undefined}
                     role={ghost ? undefined : 'button'}
                     tabIndex={ghost ? undefined : 0}
@@ -1753,24 +1835,9 @@ function PhoneDays({
                   >
                     {i > 0 && <span aria-hidden className="pointer-events-none absolute top-0 right-0 h-px bg-line" style={{ left: 16 }} />}
                     <span className="flex size-5 shrink-0 items-center justify-center">
-                      <span
-                        aria-hidden
-                        className="block"
-                        style={
-                          diamond
-                            ? {
-                                width: DIAMOND,
-                                height: DIAMOND,
-                                borderRadius: 2,
-                                transform: 'rotate(45deg)',
-                                background: ghost ? 'transparent' : markColor(t.icon, t.color),
-                                boxShadow: ghost ? `inset 0 0 0 1px ${markColor(t.icon, t.color)}` : undefined,
-                              }
-                            : { width: 12, height: 8, borderRadius: 4, background: markColor(t.icon, t.color), opacity: ghost ? 0.4 : 1 }
-                        }
-                      />
+                      <RowMark t={t} diamond={diamond} ghost={ghost} />
                     </span>
-                    <span className="min-w-0 flex-1 truncate">{t.title}</span>
+                    <span className="min-w-0 flex-1 truncate">{nameOf(t)}</span>
                     {!diamond && to > d && <span className="shrink-0 text-sm tabular-nums text-ink-3">→ {writtenDay(isoOf(to))}</span>}
                     {!ghost && shows.who && <Face t={t} who={who} size={24} />}
                   </div>

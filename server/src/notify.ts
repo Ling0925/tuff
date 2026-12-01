@@ -119,6 +119,14 @@ export const LINES = (language: Language) =>
         'Agents handed this back and forth 3 times. Take a look.',
         'Des agents se sont passé ceci 3 fois de suite. Jetez-y un œil.',
       ],
+      /* An event's participants. Never its name:
+         a push puts the line on a lock screen, and the title says it. */
+      addedToEvent: [(who: string) => `${who} added you to an event`, (who: string) => `${who} vous a ajouté à un événement`],
+      movedEvent: [
+        (who: string, day: string) => (day ? `${who} moved an event to ${day}` : `${who} moved an event`),
+        (who: string, day: string) => (day ? `${who} a déplacé un événement au ${day}` : `${who} a déplacé un événement`),
+      ],
+      cancelledEvent: [(who: string) => `${who} cancelled an event`, (who: string) => `${who} a annulé un événement`],
       handoffCap: [
         'Agents handed work to each other 60 times in the last hour, so they were paused. Take a look.',
         'Des agents se sont passé du travail 60 fois en une heure, ils ont donc été mis en pause. Jetez-y un œil.',
@@ -158,6 +166,8 @@ export type Kind =
   | 'handoff'
   | 'handoff_cap'
   | 'unsent'
+  /* An event deleted, told to its participants. */
+  | 'cancelled'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
@@ -263,7 +273,7 @@ async function readers(tx: Tx, type: string, objectId: string, ids: string[]): P
   const people = ids.filter((id) => id !== 'everyone')
   const rest = ids.filter((id) => id === 'everyone')
   if (people.length === 0) return rest
-  if (!['task', 'post', 'file'].includes(type)) return ids
+  if (!['task', 'post', 'file', 'event'].includes(type)) return ids
   const rows = await tx<{ id: string }[]>`
     select x as id from unnest(${people}::uuid[]) x
     where may_read(x, ${type}::object_kind, ${objectId})
@@ -282,7 +292,7 @@ export async function notify(
   tx: Tx,
   ctx: AuthContext,
   about: {
-    objectType: 'post' | 'task' | 'file' | 'message' | 'conversation' | 'project'
+    objectType: 'post' | 'task' | 'file' | 'message' | 'conversation' | 'project' | 'event'
     objectId: string
     body?: unknown
     /** Somebody just put on the task; they hear about it whatever else is true. */
@@ -404,10 +414,12 @@ export async function notify(
    * whoever follows it must not go on hearing about it, nor learn it is
    * still there. Asked as each of them, as a mention is (`may_read`).
    */
-  if (about.objectType === 'file' && targets.size) {
+  /* And an event only to who may see its project now: being named on one
+     grants nothing. */
+  if ((about.objectType === 'file' || about.objectType === 'event') && targets.size) {
     const ids = [...targets.keys()]
     const may = await tx<{ id: string }[]>`
-      select x as id from unnest(${ids}::uuid[]) x where may_read(x, 'file'::object_kind, ${about.objectId})`
+      select x as id from unnest(${ids}::uuid[]) x where may_read(x, ${about.objectType}::object_kind, ${about.objectId})`
     const keep = new Set(may.map((r) => r.id))
     for (const id of ids) if (!keep.has(id)) targets.delete(id)
   }
@@ -611,7 +623,7 @@ export const HANDOFF_ALARMS_PER_HOUR = 5
 async function chainStopped(
   tx: Tx,
   ctx: AuthContext,
-  objectType: 'post' | 'task' | 'file' | 'message' | 'conversation' | 'project',
+  objectType: 'post' | 'task' | 'file' | 'message' | 'conversation' | 'project' | 'event',
   objectId: string,
   agents: { actor_id: string; created_by: string }[],
   why: 'chain' | 'cap',

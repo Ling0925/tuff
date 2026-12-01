@@ -46,6 +46,11 @@ export const DONE = say<Record<string, string>>({
   'task.comment.delete': ['deleted a comment on', 'a supprimé un commentaire sur'],
   /* Undo, after a delete. */
   'task.comment.restore': ['restored a comment on', 'a restauré un commentaire sur'],
+  /* An event. */
+  'event.create': ['added the event', 'a ajouté l’événement'],
+  'event.update': ['changed the event', 'a modifié l’événement'],
+  'event.delete': ['deleted the event', 'a supprimé l’événement'],
+  'event.restore': ['restored the event', 'a restauré l’événement'],
   'post.create': ['announced', 'a publié'],
   'post.update': ['edited', 'a modifié'],
   'post.delete': ['deleted', 'a supprimé'],
