@@ -332,6 +332,8 @@ function WorkFromPicker({ agent, onChanged }: { agent: Agent; onChanged: () => P
     await onChanged()
   }
   for (const p of agent.chosen_people ?? []) names.current.set(p.actor_id, p.name)
+  /* One person's Antigravity subscription working for others: said where the hint is, so nothing moves. */
+  const shared = agent.reach === 'runner' && agent.cli === 'agy' && from !== 'connector'
   const summary = ids.length
     ? W.chosenSummary(
         chosenNames(
@@ -377,6 +379,10 @@ function WorkFromPicker({ agent, onChanged }: { agent: Agent; onChanged: () => P
       {failed ? (
         <p role="alert" className="text-sm leading-5 text-danger">
           {W.couldntChangeGives}
+        </p>
+      ) : shared ? (
+        <p data-agent-work-from-agy className="text-sm leading-5 text-ink-3">
+          {W.givesAgyShared}
         </p>
       ) : (
         <p className="text-sm leading-5 text-ink-3">{W.givesHint}</p>

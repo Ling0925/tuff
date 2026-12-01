@@ -16,6 +16,14 @@ before the update: the app takes one before it migrates, and
 
 ## [Unreleased]
 
+### Added
+
+- Antigravity is offered as the AI an agent run by the runner uses, with
+  runner 0.5.0. Choosing it makes an agent that took work from everyone on
+  its projects take it from its connector alone, since Google's terms do
+  not allow one Antigravity subscription shared between people; its
+  manager can choose again.
+
 ## [1.3.0] - 2026-11-28
 
 ### Security

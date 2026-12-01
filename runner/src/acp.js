@@ -375,8 +375,9 @@ export function acpServers({ cli, dir, more = [], home = homedir(), env = {} }) 
   }
   if (cli === 'agy') {
     const got = agyServers({ dir, more, home })
-    for (const s of got.servers) for (const name of s.names) out.push({ name, config: s.config })
-    unreadable.push(...got.unreadable)
+    for (const s of got.servers) for (const name of s.names) out.push({ name, config: s.strings })
+    /* A subagent's definition is text, not JSON: read as text like a file that cannot be parsed. */
+    for (const f of got.files) if (f.value === undefined) unreadable.push({ file: f.file, text: f.text })
   }
   return { servers: out, unreadable }
 }

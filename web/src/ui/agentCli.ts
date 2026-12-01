@@ -16,6 +16,7 @@ export const INSTALL: Record<string, string> = {
   claude: 'npm install -g @anthropic-ai/claude-code',
   codex: 'npm install -g @openai/codex',
   grok: 'curl -fsSL https://x.ai/cli/install.sh | bash',
+  agy: 'curl -fsSL https://antigravity.google/cli/install.sh | bash',
   cursor: 'curl https://cursor.com/install -fsS | bash',
 }
 

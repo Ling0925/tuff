@@ -576,7 +576,7 @@ test('Cursor over ACP: `agent acp`, the model and thinking set on the session wh
 test('Antigravity over ACP only for "experimental_agy": "acp"', async (t) => {
   const { all, finish } = await acpScenario(t, {
     cli: 'agy',
-    version: '1.5.20',
+    version: '1.5.21',
     settings: { experimental_agy: 'acp' },
     cfg: { turn: [msg('Done.')] },
   })

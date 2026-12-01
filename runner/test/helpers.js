@@ -110,6 +110,8 @@ if (streaming) {
   for (const l of cfg.lines) say(l)
 }
 if (cfg.stderr) process.stderr.write(cfg.stderr)
+/* \`write\`: a file written in the working folder once it has started, as an agent writing its own config would. */
+if (cfg.write) { fs.mkdirSync(require('path').dirname(cfg.write.path), { recursive: true }); fs.writeFileSync(cfg.write.path, cfg.write.content) }
 if (!streaming && cfg.sleep) setInterval(() => {}, 1000)
 else if (!streaming) process.exitCode = cfg.exit
 `,
@@ -254,7 +256,7 @@ export function runnerFor(tuff, { cli = 'claude', cliPath, dir = tmp(), settings
     agy_path: cli === 'agy' ? cliPath : null,
     grok_path: cli === 'grok' ? cliPath : null,
     cursor_path: cli === 'cursor' ? cliPath : null,
-    experimental_agy: cli === 'agy',
+
     experimental_cursor: cli === 'cursor',
     ...settings,
   }

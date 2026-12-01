@@ -120,7 +120,7 @@ export function createRunner(settings, deps = {}) {
      only when the server sends none. */
   const usable = () => NAMES.some((n) => ready(found[n]))
   const lists = capabilities({ dir: settings.dir, server: settings.server, env, home, everyMs: timings.capabilitiesEvery })
-  const models = modelLists({ env, home, agy: Boolean(settings.experimental_agy), everyMs: timings.modelsEvery })
+  const models = modelLists({ env, home, everyMs: timings.modelsEvery })
 
   function describe(c, name) {
     if (!c) {

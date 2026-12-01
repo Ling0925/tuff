@@ -453,6 +453,16 @@ export function reader(cli, { sendOutput = false, secrets = [], now, onUser = ()
      `call_mcp_tool` with its server and tool among the parameters, which
      the step is named by, as Codex's are; every other parameter — a
      command, a path — stays here. */
+  /* `denied_actions` in its words, by the action's name; one it does not name is left out. */
+  const AGY_DENIED = {
+    command: 'a command',
+    unsandboxed: 'a command',
+    mcp: 'an MCP tool',
+    read_file: 'reading a file',
+    write_file: 'writing a file',
+    read_url: 'the web',
+    execute_url: 'the web',
+  }
   let agyText = null
   /* Whether the last thing seen was a text the model wrote: if not, the result's response is the answer. */
   let agySaid = false
@@ -507,16 +517,23 @@ export function reader(cli, { sendOutput = false, secrets = [], now, onUser = ()
       seen.result = true
       seen.session = sessionId(r.conversation_id) ?? seen.session
       seen.isError = r.status !== 'SUCCESS' || (typeof r.finished_reason === 'string' && r.finished_reason !== '')
+      /* What it would have asked about, and nobody was there to answer: in
+         1.5.21 the turn ends there, `SUCCESS` with no answer — a run that
+         did not do its work, and is told as one that failed. */
+      const denied = Array.isArray(r.denied_actions) ? [...new Set(r.denied_actions.map((d) => AGY_DENIED[d?.action]).filter(Boolean))] : []
+      const answered = typeof r.response === 'string' && r.response.trim() !== ''
+      if (denied.length && !answered && !agySaid) seen.isError = true
       /* The response, when no text step carried it — it is the answer. */
-      if (!agySaid && typeof r.response === 'string' && r.response.trim() && !seen.isError) text(r.response)
+      if (!agySaid && answered && !seen.isError) text(r.response)
       settle(!seen.isError)
+      if (denied.length) steps.add(seen.isError ? 'error' : 'text', `Refused, since nobody can answer during a run: ${denied.join(', ')}`)
       const u = r.usage ?? {}
       seen.tokens = {
         input: num(u.input_tokens) ?? 0,
         output: num(u.output_tokens) ?? 0,
         ...(num(u.cache_read_tokens) !== undefined ? { cache_read: u.cache_read_tokens } : {}),
       }
-      if (seen.isError) {
+      if (seen.isError && !denied.length) {
         const why = typeof r.error === 'string' ? r.error : r.error?.message
         steps.add('error', firstLine(why ?? '') ?? (flat(r.finished_reason, 40) ? `Ended: ${flat(r.finished_reason, 40)}` : 'error'))
       }

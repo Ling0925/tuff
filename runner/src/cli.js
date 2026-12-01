@@ -24,12 +24,14 @@ export const CLAUDE_MIN = '2.1.300'
 
 /**
  * The oldest Antigravity a run is given to: the one its way of keeping
- * the person's Tuff out was tried against — a deny rule in `--settings`
- * holding under `--dangerously-skip-permissions`, a workspace folder's
- * `.agents/mcp_config.json` read from an `--add-dir` folder. Deny rules
- * were ignored for some MCP tools before 1.5.8.
+ * the person's Tuff out was tried against live — a deny rule in
+ * `--settings` holding under `--dangerously-skip-permissions`, over a
+ * saved "always allow" and in a subagent; a workspace folder's
+ * `.agents/mcp_config.json` read from an `--add-dir` folder; the run's
+ * folder closed to its file tools. Deny rules were ignored for some MCP
+ * tools before 1.5.8, and 1.5.18 was tried on less.
  */
-export const AGY_MIN = '1.5.18'
+export const AGY_MIN = '1.5.21'
 
 /**
  * The oldest Grok Build a run is given to: the one its ACP was tried
@@ -47,10 +49,10 @@ export const NAMES = ['claude', 'codex', 'agy', 'grok', 'cursor']
  * The CLIs a person is offered on the agent's page (`RUNNER_CLIS_OFFERED`
  * in the shared schema): while one of these is not here, or too old, the
  * runner looks again every minute, so one installed meanwhile is offered
- * without a restart. Antigravity and Cursor are opted into in the
- * settings file, and are not waited for.
+ * without a restart. Cursor is opted into in the settings file, and is
+ * not waited for.
  */
-export const LOOKED_FOR = ['claude', 'codex', 'grok']
+export const LOOKED_FOR = ['claude', 'codex', 'grok', 'agy']
 
 /**
  * The file names each CLI goes by, when not its own name. Cursor's CLI is
@@ -106,7 +108,15 @@ export function compareVersions(a, b) {
   return 0
 }
 
-export const isOutdated = (name, version) => Boolean(version && MINIMUM[name] && compareVersions(version, MINIMUM[name]) < 0)
+/**
+ * The CLIs whose isolation hangs on the version: one that says no version
+ * it can be held to is taken for too old, since which it is cannot be
+ * known. Claude Code's oldest is about the models, not keeping Tuff out,
+ * and a `--version` that timed out is not a reason to stop its runs.
+ */
+const NEEDS_VERSION = ['agy']
+export const isOutdated = (name, version) =>
+  Boolean(MINIMUM[name] && (version ? compareVersions(version, MINIMUM[name]) < 0 : NEEDS_VERSION.includes(name)))
 
 /* Writable by anybody: a file anyone could have replaced, in a folder
    anyone could have put it in. */

@@ -72,6 +72,7 @@ test('Antigravity: -p and stream-json, its folder and settings as one argument e
     base.prompt,
     '--output-format',
     'stream-json',
+    '--disable-slash-commands',
     '--model=gemini-4-pro',
     '--effort=max',
     '--add-dir=/tmp/tuff-runner-x/workspace',
@@ -156,17 +157,13 @@ test('which CLI: the claim’s, or the settings’ when the server sends none; o
     why: 'cli_missing',
     said: 'Codex is not on this machine',
   })
-  /* Antigravity only for somebody who opted in, in the settings file. */
-  assert.equal(chooseCli(aRun({ agent: { cli: 'agy' } }), s, found).said, 'Antigravity support is not finished yet')
-  assert.equal(
-    chooseCli(aRun({ agent: { cli: 'agy' } }), { ...s, experimental_agy: true }, found).said,
-    'Antigravity is not on this machine',
-  )
+  /* Antigravity for everybody, from 0.5.0: no setting needed. */
+  assert.equal(chooseCli(aRun({ agent: { cli: 'agy' } }), s, found).said, 'Antigravity is not on this machine')
   assert.equal(chooseCli(aRun({ agent: { cli: 'gemini' } }), s, found).said, 'Gemini CLI is not supported by this runner')
   const old = chooseCli(aRun(), s, { claude: { name: 'claude', path: '/c', version: '2.1.2', outdated: true } })
   assert.equal(old.why, 'claude_code_version_too_old')
-  const agy = { name: 'agy', path: '/a', version: '1.5.18' }
-  const on = { ...s, experimental_agy: true }
+  const agy = { name: 'agy', path: '/a', version: '1.5.21' }
+  const on = s
   assert.equal(chooseCli(aRun({ agent: { cli: 'agy' } }), on, { agy }).cli.path, '/a')
   const agyOld = chooseCli(aRun({ agent: { cli: 'agy' } }), on, { agy: { ...agy, version: '1.5.7', outdated: true } })
   assert.deepEqual([agyOld.why, agyOld.said], ['cli_too_old', 'Antigravity 1.5.7 on this machine is too old'])

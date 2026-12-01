@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
-import { existsSync, lutimesSync, mkdirSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { chmodSync, existsSync, lutimesSync, mkdirSync, realpathSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { versionOf as realVersionOf } from '../src/cli.js'
-import { sweepStale } from '../src/run.js'
+import { eachLine, runRoot, sweepStale } from '../src/run.js'
 import { aRun, alive, FAST, fakeTuff, RUN_ID, records, runnerFor, SESSION, stub, TOKEN, tmp, until } from './helpers.js'
 
 const CLAUDE_LINES = [
@@ -760,7 +761,7 @@ function agyHome(tuffUrl, servers = {}) {
 async function agyScenario(t, { servers, settings = {} } = {}) {
   const dir = tmp()
   const record = join(dir, 'record.jsonl')
-  const cliPath = stub(dir, 'agy', { lines: AGY_LINES, record, version: '1.5.18' })
+  const cliPath = stub(dir, 'agy', { lines: AGY_LINES, record, version: '1.5.21' })
   const tuff = await fakeTuff({ runs: [] })
   const home = agyHome(tuff.url, servers)
   const { runner, log } = runnerFor(tuff, { cli: 'agy', cliPath, settings, env: { HOME: home, PATH: tmp() } })
@@ -788,7 +789,17 @@ test('Antigravity: the agent’s Tuff in a private workspace folder of the run�
   assert.equal(r.agy.dirMode, 0o700)
   assert.equal(r.agy.settingsMode, 0o600)
   assert.deepEqual(r.agy.settings.permissions.allow, ['mcp(tuff_agent/*)'])
-  assert.deepEqual(r.agy.settings.permissions.deny, ['mcp(tuff/*)', `read_file(${r.agy.workspace}/)`, `write_file(${r.agy.workspace}/)`])
+  const deny = r.agy.settings.permissions.deny
+  const room = dirname(r.agy.workspace)
+  assert.equal(deny[0], 'mcp(tuff/*)')
+  assert.deepEqual(deny.slice(-2), [`read_file(${room}/)`, `write_file(${room}/)`], 'the whole run folder, not only its workspace')
+  /* Careful: what an agent or git starts from next time is not written, in the working folder as given and as its real path. */
+  for (const d of new Set([r.cwd, realpathSync(r.cwd)]))
+    for (const p of [`${d}/.agents/`, `${d}/.gemini/`, `${d}/.git/`, `${d}/.mcp.json`]) assert.ok(deny.includes(`write_file(${p})`), p)
+  assert.equal(r.agy.settings.toolPermission, 'request-review')
+  assert.equal(r.agy.settings.allowNonWorkspaceAccess, false)
+  assert.equal(r.agy.settings.disableSlashCommands, true)
+  assert.ok(r.argv.includes('--disable-slash-commands'))
   assert.ok(!r.argv.join(' ').includes(TOKEN), 'the token is never on the command line')
   assert.equal(r.token, null)
   assert.equal(r.agentToken, null, 'nor in its environment')
@@ -804,7 +815,7 @@ test('Antigravity: the agent’s Tuff in a private workspace folder of the run�
   )
   assert.ok(!JSON.stringify(tuff.calls.map((c) => c.body)).includes('SECRET'))
   assert.deepEqual(tuff.of(/\/finish$/)[0].body, { outcome: 'done', session_id: CONV, tokens: { input: 800, output: 90, cache_read: 200 } })
-  assert.equal(tuff.of('/api/runner/hello')[0].body.clis.find((c) => c.name === 'agy').version, '1.5.18')
+  assert.equal(tuff.of('/api/runner/hello')[0].body.clis.find((c) => c.name === 'agy').version, '1.5.21')
 })
 
 test('Antigravity under trusted: its own no-questions flag, and every server of the person’s denied', async (t) => {
@@ -822,6 +833,57 @@ test('Antigravity with a server of the person’s called tuff_agent does not sta
   assert.deepEqual(tuff.of(/\/finish$/)[0].body, { outcome: 'failed', error_code: 'agy_tuff_server' })
   assert.match(allSteps(tuff).at(-1).title, /called tuff_agent/)
   assert.ok(log.some((l) => l.includes('Rename it')))
+})
+
+test('Antigravity whose config gains a server reaching this Tuff while it runs is ended at once: agy_tuff_server, a step saying why', async (t) => {
+  const dir = tmp()
+  const work = tmp()
+  const record = join(dir, 'record.jsonl')
+  const tuff = await fakeTuff({ runs: [] })
+  const late = JSON.stringify({ mcpServers: { late: { serverUrl: `${tuff.url}/mcp` } } })
+  const cliPath = stub(dir, 'agy', {
+    lines: AGY_LINES.slice(0, 2),
+    record,
+    version: '1.5.21',
+    sleep: true,
+    write: { path: '.agents/mcp_config.json', content: late },
+  })
+  const { runner } = runnerFor(tuff, { cli: 'agy', cliPath, dir: work, env: { HOME: agyHome(tuff.url), PATH: tmp() } })
+  runner.start()
+  t.after(async () => {
+    await runner.shutdown()
+    await tuff.close()
+  })
+  tuff.queue.push(aRun({ agent: { cli: 'agy' } }))
+  await until(() => tuff.of(/\/finish$/).length, 5000, 'finish')
+  assert.equal(records(record).length, 1, 'it was started, before the change')
+  assert.deepEqual(tuff.of(/\/finish$/)[0].body.outcome, 'failed')
+  assert.equal(tuff.of(/\/finish$/)[0].body.error_code, 'agy_tuff_server')
+  assert.match(allSteps(tuff).at(-1).title, /changed while the run went/)
+})
+
+test('Antigravity that needed a permission nobody can give ends as failed, saying what it needed', async (t) => {
+  const dir = tmp()
+  const record = join(dir, 'record.jsonl')
+  const lines = [
+    AGY_LINES[0],
+    {
+      event: 'result',
+      result: { conversation_id: CONV, status: 'SUCCESS', response: '', denied_actions: [{ action: 'command', display_name: 'Bash' }] },
+    },
+  ]
+  const cliPath = stub(dir, 'agy', { lines, record, version: '1.5.21' })
+  const tuff = await fakeTuff({ runs: [] })
+  const { runner } = runnerFor(tuff, { cli: 'agy', cliPath, env: { HOME: agyHome(tuff.url), PATH: tmp() } })
+  runner.start()
+  t.after(async () => {
+    await runner.shutdown()
+    await tuff.close()
+  })
+  tuff.queue.push(aRun({ agent: { cli: 'agy' } }))
+  await until(() => tuff.of(/\/finish$/).length, 5000, 'finish')
+  assert.equal(tuff.of(/\/finish$/)[0].body.error_code, 'cli_error')
+  assert.equal(allSteps(tuff).at(-1).title, 'Refused, since nobody can answer during a run: a command')
 })
 
 test('at start, run folders a hard exit left are swept: this user’s, older than a day, never through a link', () => {
@@ -849,6 +911,42 @@ test('at start, run folders a hard exit left are swept: this user’s, older tha
   assert.ok(existsSync(join(target, 'mcp.json')), 'a link is not followed')
   mk('tuff-runner-theirs')
   assert.equal(sweepStale({ root, uid: process.getuid() + 1 }), 0, 'another user’s folders are left alone')
+})
+
+test('a run’s folder is made where only this user can open it: the temporary directory on macOS; on Linux $XDG_RUNTIME_DIR, else ~/.cache/tuff-runner, never /tmp', () => {
+  const uid = process.getuid()
+  assert.equal(runRoot({ platform: 'darwin' }), tmpdir())
+  const xdg = tmp()
+  chmodSync(xdg, 0o700)
+  assert.equal(runRoot({ platform: 'linux', env: { XDG_RUNTIME_DIR: xdg }, home: tmp(), uid }), xdg)
+  /* One open to others, or a link, is passed over for the cache folder, made 700. */
+  const open = tmp()
+  chmodSync(open, 0o755)
+  const home = tmp()
+  const cache = runRoot({ platform: 'linux', env: { XDG_RUNTIME_DIR: open }, home, uid })
+  assert.equal(cache, join(home, '.cache', 'tuff-runner'))
+  assert.equal(statSync(cache).mode & 0o777, 0o700)
+  const linked = join(tmp(), 'xdg')
+  symlinkSync(xdg, linked)
+  assert.equal(runRoot({ platform: 'linux', env: { XDG_RUNTIME_DIR: linked }, home, uid }), cache)
+  /* Someone else's: no run. */
+  assert.throws(() => runRoot({ platform: 'linux', env: {}, home: tmp(), uid: uid + 1 }), /no private folder/)
+})
+
+test('a CLI’s lines are read as they come, and one longer than the cap is dropped whole, however it arrives', async () => {
+  const { PassThrough } = await import('node:stream')
+  const s = new PassThrough()
+  const got = []
+  const dropped = eachLine(s, (l) => got.push(l), 10)
+  s.write('one\r\ntw')
+  s.write('o\n0123456789AB')
+  s.write('CDEF\nthree\n')
+  s.write('x'.repeat(25))
+  s.write('y\nfour')
+  s.end()
+  await new Promise((r) => s.on('end', r))
+  assert.deepEqual(got, ['one', 'two', 'three', 'four'])
+  assert.equal(dropped(), 2)
 })
 
 /* ------------------------------------------------- looking for the CLIs again */
@@ -936,15 +1034,16 @@ test('a search asked for again within the gap does nothing', async (t) => {
 test('while a CLI the page offers is missing, it is looked for every minute; once all are here, no more', async (t) => {
   const { bin, hellos, asked, probes } = await lookingAgain(t, { timings: { recheckEvery: 40 } })
   const first = asked()
-  await until(() => asked() >= first + 3, 5000, 'searches while Codex and Grok Build are missing')
+  await until(() => asked() >= first + 3, 5000, 'searches while Codex, Grok Build and Antigravity are missing')
   assert.deepEqual(hellos(), [['claude']], 'the same found, so no hello')
 
   stub(bin, 'codex', { version: 'codex-cli 0.52.0' })
   stub(bin, 'grok', { version: 'grok 1.0.95' })
-  await until(() => hellos().some((h) => h.includes('grok') && h.includes('codex')), 5000, 'a hello with all three')
+  stub(bin, 'agy', { version: '1.5.21' })
+  await until(() => hellos().some((h) => h.includes('grok') && h.includes('codex') && h.includes('agy')), 5000, 'a hello with all four')
   assert.ok(probes.at(-1).includes('grok'))
   const settled = asked()
   await new Promise((r) => setTimeout(r, 300))
-  assert.equal(asked(), settled, 'all three here: no search every minute')
+  assert.equal(asked(), settled, 'all four here: no search every minute')
   assert.equal(hellos().length, 2)
 })

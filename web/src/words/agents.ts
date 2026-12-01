@@ -127,6 +127,11 @@ export const AGENTS = say({
     'It runs where you run it, with your access there. Tasks it already has stay on it.',
     'Il s’exécute là où vous le lancez, avec vos accès. Les tâches qu’il a déjà lui restent attribuées.',
   ],
+  /* Under the choice while it runs Antigravity and anybody but its connector may give it work. */
+  givesAgyShared: [
+    'Google’s terms don’t allow one Antigravity subscription to be shared between people.',
+    'Les conditions de Google n’autorisent pas le partage d’un abonnement Antigravity entre plusieurs personnes.',
+  ],
   couldntChangeGives: [
     'Couldn’t change who can give it work. Try again.',
     'Impossible de modifier qui peut lui confier du travail. Réessayez.',
@@ -273,8 +278,8 @@ export const AGENTS = say({
   ],
   runnerStepRunHead: ['Run the command on your computer', 'Lancez la commande sur votre ordinateur'],
   runnerStepRun: [
-    'It waits for work. Claude Code, Codex, Grok Build or Cursor needs to be installed.',
-    'Il attend du travail. Claude Code, Codex, Grok Build ou Cursor doit être installé.',
+    'It waits for work. Claude Code, Codex, Grok Build or Antigravity needs to be installed.',
+    'Il attend du travail. Claude Code, Codex, Grok Build ou Antigravity doit être installé.',
   ],
   runnerStepGiveHead: ['Give it a task', 'Attribuez-lui une tâche'],
   runnerStepGive: [
