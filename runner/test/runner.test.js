@@ -108,7 +108,10 @@ test('a run: claimed, started in the folder, its steps sent, finished with the s
     '--replay-user-messages',
   ])
   assert.match(r.argv[7], /^--mcp-config=\/.+\/mcp\.json$/)
-  assert.deepEqual(r.argv.slice(8), ['--permission-mode', 'acceptEdits', '--allowedTools=mcp__tuff_agent__*'])
+  assert.deepEqual(r.argv.slice(8, 11), ['--permission-mode', 'acceptEdits', '--allowedTools=mcp__tuff_agent__*'])
+  /* Careful: its file tools kept out of the runner's own settings folder, the token in it. */
+  assert.match(r.argv[11], /^--disallowedTools=Read\(\/\/.+\/\.config\/tuff\/\*\*\),Edit\(\/\/.+\/\.config\/tuff\/\*\*\)$/)
+  assert.equal(r.argv.length, 12)
   assert.ok(!r.argv.join(' ').includes(TOKEN), 'the token is never on the command line')
   assert.equal(r.mcp.mode, 0o600)
   assert.deepEqual(r.mcp.body, {
@@ -164,7 +167,7 @@ test('nothing the server sends reaches the command line, and the prompt is flatt
   const { tuff, record } = await scenario(t, { runs: [run] })
   await until(() => tuff.of(/\/finish$/).length)
   const [r] = records(record)
-  assert.equal(r.argv.length, 11)
+  assert.equal(r.argv.length, 12)
   assert.ok(!r.argv.includes('--dangerously-skip-permissions'))
   assert.ok(!r.argv.includes('--resume'))
   assert.ok(!r.argv.includes('--print'))
@@ -522,7 +525,7 @@ test('the person’s own Tuff in their Claude Code config is denied for the run'
   tuff.queue.push(aRun())
   await until(() => tuff.of(/\/finish$/).length)
   const a = records(record)[0].argv
-  assert.equal(a.at(-1), '--disallowedTools=mcp__tuff__*,mcp__tuff_me__*')
+  assert.match(a.at(-1), /^--disallowedTools=mcp__tuff__\*,mcp__tuff_me__\*,Read\(/)
   assert.ok(!a.includes('--strict-mcp-config'), 'careful keeps the person’s other servers')
 })
 
