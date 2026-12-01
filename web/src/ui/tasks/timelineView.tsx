@@ -66,7 +66,12 @@ const BODY = 'var(--lane)'
 /** A band's block, a step darker on it, as the List view's band is on its
     page; and the panel its rows sit on, the list's own row ground, inset by
     four under the head — `listView.tsx`. */
-const HEAD = 'color-mix(in oklch, var(--ink) 4%, var(--lane))'
+/* Mixed in sRGB: in oklch two greys this close to neutral carry hues that
+   are noise, and the mix took a pink one on the light theme. */
+const HEAD = 'color-mix(in srgb, var(--ink) 4%, var(--lane))'
+/** The block under the pointer on its head, a step darker, as the List's
+    block darkens under its own (`[data-band-block]` in `theme.css`). */
+const HEAD_LIT = 'color-mix(in srgb, var(--ink) 9%, var(--lane))'
 const PANEL = 'var(--card)'
 const INSET = 4
 /** Between two bands, as between two of the List view's. */
@@ -356,6 +361,8 @@ export function TimelineView({
   const [live, setLive] = useState<{ id: string; mark: Mark; grip: Grip } | null>(null)
   const [held, setHeld] = useState<string | null>(null)
   const [hovered, setHovered] = useState<string | null>(null)
+  /* The band whose head the pointer is on: its whole block answers. */
+  const [litBand, setLitBand] = useState<string | null>(null)
   const carry = useRef<{
     task: Task
     mark: Mark
@@ -979,7 +986,12 @@ export function TimelineView({
       {/* The line over the row on the days, its own element so a lit row can
           let it go — with the name's `Rule`, one boundary across both halves. */}
       {!first && (
-        <span aria-hidden data-row-rule className="pointer-events-none absolute top-0 h-px bg-line" style={{ left: names, width: scaleWidth }} />
+        <span
+          aria-hidden
+          data-row-rule
+          className="pointer-events-none absolute top-0 h-px bg-line"
+          style={{ left: names, width: scaleWidth }}
+        />
       )}
       {scale === 'weeks' && (
         <div
@@ -1120,8 +1132,14 @@ export function TimelineView({
                         style={{ top: b.top, height: b.bottom - b.top, width: names + scaleWidth }}
                       >
                         <div
+                          data-band-ground
                           className="sticky h-full"
-                          style={{ left: SIDE, width: Math.max(0, view.width - 2 * SIDE), borderRadius: 'var(--r-card)', background: HEAD }}
+                          style={{
+                            left: SIDE,
+                            width: Math.max(0, view.width - 2 * SIDE),
+                            borderRadius: 'var(--r-card)',
+                            background: litBand === b.id ? HEAD_LIT : HEAD,
+                          }}
                         >
                           {b.panel && (
                             <div
@@ -1150,8 +1168,9 @@ export function TimelineView({
                             width: names - SIDE,
                             borderTopLeftRadius: 'var(--r-card)',
                             borderBottomLeftRadius: 'var(--r-card)',
-                            background: HEAD,
+                            background: litBand === b.id ? HEAD_LIT : HEAD,
                           }}
+                          data-band-ground
                         >
                           {b.panel && (
                             <div
@@ -1231,6 +1250,7 @@ export function TimelineView({
                           top={r.top}
                           shut={isShut(r.list.id)}
                           onFold={() => narrow(r.list.id, !isShut(r.list.id))}
+                          onHover={(on) => setLitBand((was) => (on ? r.list.id : was === r.list.id ? null : was))}
                           width={names + scaleWidth}
                         />
                       )
@@ -1484,6 +1504,7 @@ function Band({
   top,
   shut,
   onFold,
+  onHover,
   width,
 }: {
   names: number
@@ -1494,6 +1515,8 @@ function Band({
   top: number
   shut: boolean
   onFold: () => void
+  /** The pointer on the head or off it — a mouse's only, as the List's. */
+  onHover: (on: boolean) => void
   width: number
 }) {
   return (
@@ -1503,6 +1526,8 @@ function Band({
         aria-expanded={!shut}
         aria-label={shut ? W.unfold(name) : W.fold(name)}
         onClick={onFold}
+        onPointerEnter={(e) => e.pointerType === 'mouse' && onHover(true)}
+        onPointerLeave={() => onHover(false)}
         /* The List's head: four into the block, forty-four tall, sixteen
            to the chevron — over the block's ground drawn behind the names. */
         className="sticky z-[2] flex items-center gap-2 pr-4 pl-4 text-left"

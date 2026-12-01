@@ -4387,7 +4387,8 @@ aside[data-moving] > [data-fluid] {
  * block rather than the block answering.
  */
 [data-band-block],
-[data-fold-block] {
+[data-fold-block],
+[data-band-ground] {
   transition: background-color 120ms var(--ease-out);
 }
 @media (hover: hover) {
@@ -4398,7 +4399,8 @@ aside[data-moving] > [data-fluid] {
 }
 @media (prefers-reduced-motion: reduce) {
   [data-band-block],
-  [data-fold-block] {
+  [data-fold-block],
+  [data-band-ground] {
     transition: none;
   }
 }

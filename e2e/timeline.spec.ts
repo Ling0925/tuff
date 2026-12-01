@@ -375,6 +375,12 @@ test('the board’s View answers hide rows, a row carried to another band change
   await expect.poll(lit).toBe(1)
   await expect.poll(async () => (await rules()).every((o) => o === '0')).toBe(true)
 
+  /* A band's head under the pointer darkens its whole block, as the List's does. */
+  const ground = async () => page.locator('[data-band-ground]').first().evaluate((el) => getComputedStyle(el).backgroundColor)
+  const quiet = await ground()
+  await page.locator('[data-band] button').first().hover()
+  await expect.poll(ground).not.toBe(quiet)
+
   /* The View menu's labels: a task without the label is not a row. The
      panel opens with focus left on the button that opened it, not on a
      control inside it. */
