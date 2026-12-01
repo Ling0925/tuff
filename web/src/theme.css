@@ -4624,27 +4624,64 @@ aside[data-moving] > [data-fluid] {
 /* A row lights under the pointer, its name and its days together, in the
    board's own hover over the band's ground; + Add task too, its plus and
    words stepping up from quiet to the row's ink. */
+/*
+ * Lit as the other lists light, over 150 ms rather than at once: how lit a
+ * row is is one number, `--tl-lit`, registered so it can move, and the
+ * hover's tint and the ground the titles' outline is cut from are both
+ * mixed from it — so they arrive together and leave together.
+ */
+@property --tl-lit {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
 [data-timeline-row],
 [data-timeline-add] {
-  --tl-ground: var(--card);
+  --tl-lit: 0;
+  --tl-ground: color-mix(in srgb, var(--card-lit) calc(var(--tl-lit) * 100%), var(--card));
+  transition: --tl-lit 150ms var(--ease-out);
+}
+[data-timeline-row],
+[data-timeline-row] [data-timeline-name],
+[data-timeline-add],
+[data-timeline-add] [data-timeline-add-cell] {
+  background-image: linear-gradient(
+    color-mix(in srgb, var(--hover) calc(var(--tl-lit) * 100%), transparent),
+    color-mix(in srgb, var(--hover) calc(var(--tl-lit) * 100%), transparent)
+  );
+}
+[data-timeline-add] button {
+  transition: color 150ms var(--ease-out);
+}
+/* The lines over and under a lit row go while it is lit: a lit row is its
+   own shape, and the boundaries it has with the rows beside it are not
+   there while it is — as the list's rows. */
+[data-row-rule] {
+  transition: opacity 150ms var(--ease-out);
 }
 @media (hover: hover) and (pointer: fine) {
-  [data-timeline-row]:hover {
-    --tl-ground: var(--card-lit);
-  }
   [data-timeline-row]:hover,
-  [data-timeline-row]:hover [data-timeline-name],
-  [data-timeline-add]:hover,
-  [data-timeline-add]:hover [data-timeline-add-cell] {
-    background-image: linear-gradient(var(--hover), var(--hover));
+  [data-timeline-add]:hover {
+    --tl-lit: 1;
   }
   [data-timeline-add]:hover button {
     color: var(--ink);
   }
+  [data-timeline-row]:hover [data-row-rule],
+  [data-timeline-add]:hover [data-row-rule],
+  [data-timeline-row]:hover + [data-timeline-row] [data-row-rule],
+  [data-timeline-row]:hover + [data-timeline-add] [data-row-rule],
+  [data-timeline-add]:hover + [data-timeline-row] [data-row-rule] {
+    opacity: 0;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   [data-bar] [data-grip-mark],
-  [data-arrows] path {
+  [data-arrows] path,
+  [data-timeline-row],
+  [data-timeline-add],
+  [data-timeline-add] button,
+  [data-row-rule] {
     transition: none;
   }
 }

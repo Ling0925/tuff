@@ -356,10 +356,24 @@ test('the board’s View answers hide rows, a row carried to another band change
   expect(await namesWidth(page)).toBe(360)
 
   /* A row lights under the pointer, its name with it, in the board's hover. */
-  const lit = async () => page.locator(`[data-timeline-name="${loose.number}"]`).evaluate((el) => getComputedStyle(el).backgroundImage)
-  expect(await lit()).toBe('none')
+  /* How lit it is, 0 to 1, moving over 150 ms rather than at once; and the
+     lines over it and under it gone while it is lit, as the list's. */
+  const row = page.locator(`[data-timeline-row="${loose.id}"]`)
+  const lit = async () => Number(await row.evaluate((el) => getComputedStyle(el).getPropertyValue('--tl-lit')))
+  const rules = async () =>
+    row.evaluate((el) => {
+      const own = [...el.querySelectorAll('[data-row-rule]')].map((r) => getComputedStyle(r).opacity)
+      const next = el.nextElementSibling?.matches('[data-timeline-row],[data-timeline-add]')
+        ? [...el.nextElementSibling.querySelectorAll('[data-row-rule]')].map((r) => getComputedStyle(r).opacity)
+        : []
+      return [...own, ...next]
+    })
+  expect(await lit()).toBe(0)
   await page.locator(`[data-timeline-name="${loose.number}"]`).hover()
-  await expect.poll(lit).toContain('linear-gradient')
+  const early = await lit()
+  expect(early, 'lit at once rather than over 150 ms').toBeLessThan(1)
+  await expect.poll(lit).toBe(1)
+  await expect.poll(async () => (await rules()).every((o) => o === '0')).toBe(true)
 
   /* The View menu's labels: a task without the label is not a row. The
      panel opens with focus left on the button that opened it, not on a

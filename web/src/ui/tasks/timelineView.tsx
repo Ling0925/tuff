@@ -973,9 +973,14 @@ export function TimelineView({
         style={{
           left: names,
           width: scaleWidth,
-          background: [...(first ? [] : ['linear-gradient(var(--line), var(--line)) 0 0 / 100% 1px no-repeat']), dayLines].join(', '),
+          background: dayLines,
         }}
       />
+      {/* The line over the row on the days, its own element so a lit row can
+          let it go — with the name's `Rule`, one boundary across both halves. */}
+      {!first && (
+        <span aria-hidden data-row-rule className="pointer-events-none absolute top-0 h-px bg-line" style={{ left: names, width: scaleWidth }} />
+      )}
       {scale === 'weeks' && (
         <div
           aria-hidden
@@ -1670,7 +1675,7 @@ function Bar({
 
 /** The List view's hairline between two rows, after the row's padding. */
 function Rule() {
-  return <span aria-hidden className="pointer-events-none absolute top-0 right-0 h-px bg-line" style={{ left: 16 }} />
+  return <span aria-hidden data-row-rule className="pointer-events-none absolute top-0 right-0 h-px bg-line" style={{ left: 16 }} />
 }
 
 /** How much room the overdue mark takes beside a bar or a diamond. */
