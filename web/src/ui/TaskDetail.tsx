@@ -1490,8 +1490,11 @@ export function TaskDetail({
                         under a loop that looked like the sprint's. */}
                     {task.repeat && task.due_on ? (
                       <span data-testid="task-repeat" className="flex min-w-0 items-center gap-2">
-                        <span>{writtenDay(task.due_on)}</span>
-                        <span className="flex min-w-0 text-ink-3">
+                        {/* The date never folds: "12 Dec" on two lines beside
+                            a long rule read as a broken chip. The rule is the
+                            part that gives way. */}
+                        <span className="shrink-0 whitespace-nowrap">{writtenDay(task.due_on)}</span>
+                        <span className="flex min-w-0 truncate text-ink-3">
                           <RepeatMark rule={task.repeat} />
                         </span>
                       </span>

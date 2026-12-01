@@ -756,7 +756,7 @@ export function Tasks({
               cal={cal}
               week={week}
               canWrite={canWrite}
-              shows={{ id: shows.id, who: shows.who }}
+              shows={{ id: shows.id, who: shows.who, repeats: shows.repeats }}
               phone={phone}
               onOpen={(c) => setOpen(c.id)}
               onDates={calDates}

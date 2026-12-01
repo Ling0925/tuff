@@ -71,6 +71,8 @@ export type Shows = {
   excerpt: boolean
   /** A line under the title while an agent's runner works on the task. */
   agentRun: boolean
+  /** The calendar's faint next repeat of a repeating task. */
+  repeats: boolean
 }
 /* The handle is on by default: it is the row's name in a sentence, and a
    name nobody can see is one nobody learns to use. It can be turned off
@@ -117,6 +119,7 @@ const SHOWS_DEFAULT: Shows = {
      the moment somebody wants to know what it is doing, and nothing the
      rest of the time. */
   agentRun: true,
+  repeats: true,
 }
 /**
  * And what a board starts with, which is not what a list starts with.
@@ -662,6 +665,9 @@ function ViewAnswers({
             ([
               ['id', W.taskNumber],
               ['who', FACTS.assignee],
+              /* The calendar's faint next repeats, off for whoever finds
+                 them noise — the author's ask. */
+              ...(calendar ? ([['repeats', CALENDAR.repeats]] as const) : []),
             ] as const)
           : ([
               ...((bare ? [] : [['priority', FACTS.priority]]) as ['priority', string][]),

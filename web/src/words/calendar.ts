@@ -16,6 +16,8 @@ export const CALENDAR = say({
   tomorrow: ['Tomorrow', 'Demain'],
   /* The switches at the panel's foot. */
   showOnTask: ['Show on each task', 'Afficher sur chaque tâche'],
+  /* The switch for a repeating task's faint next repeat. */
+  repeats: ['Repeats', 'Répétitions'],
 
   /* The month's head. */
   previousMonth: ['Previous month', 'Mois précédent'],

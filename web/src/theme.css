@@ -4810,3 +4810,35 @@ aside[data-moving] > [data-fluid] {
     transition: none;
   }
 }
+
+/*
+ * Nobody on a task, on a bar of its list's colour: the empty face is not
+ * drawn until the bar is under the pointer — a grey disc on purple or on
+ * grey read as a smudge — and then in the bar's own ink, a quarter strong,
+ * so it reads as part of the bar.
+ */
+[data-cal-task] [data-cal-who] [data-who=""] {
+  opacity: 0;
+  transition: opacity 150ms var(--ease-out);
+}
+[data-cal-task] [data-cal-who] [data-who=""] > span {
+  background: color-mix(in srgb, currentColor 24%, transparent) !important;
+  color: inherit !important;
+  opacity: 1 !important;
+}
+@media (hover: hover) and (pointer: fine) {
+  [data-cal-task]:hover [data-cal-who] [data-who=""],
+  [data-cal-task] [data-cal-who] [data-who=""][aria-expanded="true"] {
+    opacity: 1;
+  }
+}
+@media (hover: none) {
+  [data-cal-task] [data-cal-who] [data-who=""] {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-cal-task] [data-cal-who] [data-who=""] {
+    transition: none;
+  }
+}

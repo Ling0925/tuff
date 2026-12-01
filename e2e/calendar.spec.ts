@@ -155,6 +155,13 @@ test('the calendar opens whole on this month; a drag moves both dates in one req
   await expect(page.locator(`[data-cal-repeat^="${weekly.id}~"]`)).toHaveCount(1)
   await expect(page.locator(`[data-cal-repeat^="${weekly.id}~"]`).first()).toBeVisible()
   await expect(page.locator(`[data-cal-repeat^="${weekly.id}~"]`).first()).toHaveCSS('pointer-events', 'none')
+  /* Repeats off in the View panel: no faint repeat; on again, back. */
+  await viewAnswers(page, true)
+  await page.getByTestId('shows-repeats').click()
+  await expect(page.locator(`[data-cal-repeat^="${weekly.id}~"]`)).toHaveCount(0)
+  await page.getByTestId('shows-repeats').click()
+  await expect(page.locator(`[data-cal-repeat^="${weekly.id}~"]`)).toHaveCount(1)
+  await viewAnswers(page, false)
   /* The undated are in the tray. */
   await expect(page.locator(`[data-cal-tray-task="${loose.id}"]`)).toBeVisible()
 

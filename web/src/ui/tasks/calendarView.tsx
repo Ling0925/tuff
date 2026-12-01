@@ -153,7 +153,7 @@ export function CalendarView({
   cal: Calendar
   week: Week
   canWrite: boolean
-  shows: { id: boolean; who: boolean }
+  shows: { id: boolean; who: boolean; repeats?: boolean | undefined }
   phone: boolean
   onOpen: (t: CalTask) => void
   /** A task's dates changed here: written at once, and kept for ⌘Z. */
@@ -201,13 +201,13 @@ export function CalendarView({
       const s = carriedSpan?.id === t.id ? carriedSpan : own
       if (!s) continue
       if (s.to >= grid.from && s.from <= grid.to) items.push({ id: t.id, from: s.from, to: s.to })
-      if (own) for (const r of repeatsOf(t, grid.from, grid.to, today)) items.push(r)
+      if (own && shows.repeats !== false) for (const r of repeatsOf(t, grid.from, grid.to, today)) items.push(r)
     }
     /* The days being drawn, laid out as a task would be. */
     if (carriedSpan?.id === DRAFT_ID) items.push({ id: DRAFT_ID, from: carriedSpan.from, to: carriedSpan.to })
     tray.sort((a, b) => (a.sort_key && b.sort_key ? (a.sort_key < b.sort_key ? -1 : a.sort_key > b.sort_key ? 1 : 0) : 0))
     return { items, tray }
-  }, [tasks, grid.from, grid.to, today, carriedSpan])
+  }, [tasks, grid.from, grid.to, today, carriedSpan, shows.repeats])
   const rows = useMemo(() => grid.weeks.map((w) => ({ week: w, placed: laneWeek(items, w) })), [items, grid.weeks])
   /** A repeat's task: the id before its day. */
   const taskOf = (id: string) => (id === DRAFT_ID ? DRAFT : byId.get(id.split('~')[0]!))
@@ -1083,7 +1083,7 @@ function Task({
 }: {
   t: CalTask
   p: Placed
-  shows: { id: boolean; who: boolean }
+  shows: { id: boolean; who: boolean; repeats?: boolean | undefined }
   carried: boolean
   /** The days it is drawn on while it is carried, in place of its own. */
   span?: { from: number; to: number } | undefined
@@ -1244,7 +1244,7 @@ function Tray({
   onMore,
 }: {
   rows: CalTask[]
-  shows: { id: boolean; who: boolean }
+  shows: { id: boolean; who: boolean; repeats?: boolean | undefined }
   who: ((t: CalTask, size: number) => React.ReactNode) | undefined
   handlers: (t: CalTask) => Handlers
   carried: string | null
@@ -1321,7 +1321,7 @@ function DayList({
 }: {
   at: { day: number; x: number; y: number; w: number; at: number }
   tasks: CalTask[]
-  shows: { id: boolean; who: boolean }
+  shows: { id: boolean; who: boolean; repeats?: boolean | undefined }
   who: ((t: CalTask, size: number) => React.ReactNode) | undefined
   onOpen: (t: CalTask) => void
   onMove: (at: number) => void
@@ -1436,7 +1436,7 @@ function Agenda({
   tasks: readonly CalTask[]
   cal: Calendar
   head: React.ReactNode
-  shows: { id: boolean; who: boolean }
+  shows: { id: boolean; who: boolean; repeats?: boolean | undefined }
   who: ((t: CalTask, size: number) => React.ReactNode) | undefined
   onOpen: (t: CalTask) => void
   onMenu: ((t: CalTask, x: number, y: number) => void) | undefined
@@ -1457,12 +1457,13 @@ function Agenda({
         continue
       }
       if (s.to >= grid.from && s.from <= grid.to) put(Math.max(grid.from, s.from), { t, ghost: false, ...s })
-      for (const r of repeatsOf(t, grid.from, grid.to, today)) put(r.from, { t, ghost: true, from: r.from, to: r.to })
+      if (shows.repeats !== false)
+        for (const r of repeatsOf(t, grid.from, grid.to, today)) put(r.from, { t, ghost: true, from: r.from, to: r.to })
     }
     for (const list of on.values()) list.sort((a, b) => Number(a.ghost) - Number(b.ghost) || a.from - b.from || b.to - a.to)
     undated.sort((a, b) => (a.sort_key && b.sort_key ? (a.sort_key < b.sort_key ? -1 : a.sort_key > b.sort_key ? 1 : 0) : 0))
     return { dated: [...on.entries()].sort((a, b) => a[0] - b[0]), undated }
-  }, [tasks, grid.from, grid.to, today])
+  }, [tasks, grid.from, grid.to, today, shows.repeats])
 
   const scroller = useRef<HTMLDivElement | null>(null)
   /** The first day in view, and how far its block stands from the top: kept
@@ -1655,7 +1656,7 @@ function PhoneDays({
   tasks: readonly CalTask[]
   cal: Calendar
   title: string
-  shows: { id: boolean; who: boolean }
+  shows: { id: boolean; who: boolean; repeats?: boolean | undefined }
   onOpen: (t: CalTask) => void
   who: ((t: CalTask, size: number) => React.ReactNode) | undefined
 }) {
@@ -1673,10 +1674,11 @@ function PhoneDays({
       const s = spanOf(t)
       if (!s) continue
       if (s.to >= first && s.from <= last) put(Math.max(first, s.from), { t, ghost: false, to: s.to })
-      for (const r of repeatsOf(t, first, last, today)) put(Math.max(first, r.from), { t, ghost: true, to: r.to })
+      if (shows.repeats !== false)
+        for (const r of repeatsOf(t, first, last, today)) put(Math.max(first, r.from), { t, ghost: true, to: r.to })
     }
     return [...on.entries()].sort((a, b) => a[0] - b[0])
-  }, [tasks, first, last, today])
+  }, [tasks, first, last, today, shows.repeats])
   /* The crowded days opened whole. */
   const [open, setOpen] = useState<Set<number>>(() => new Set())
   const scroller = useRef<HTMLDivElement | null>(null)
