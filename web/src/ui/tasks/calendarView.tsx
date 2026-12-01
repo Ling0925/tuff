@@ -1112,7 +1112,7 @@ function Task({
   const name = (
     <>
       {shows.id && <span className="shrink-0 tabular-nums" style={{ opacity: 0.72 }}>{`${t.key}-${t.number}`}</span>}
-      <span className="min-w-0 flex-1 truncate">{t.title}</span>
+      <span data-cal-title-text className="min-w-0 flex-1 truncate">{t.title}</span>
     </>
   )
   const common = {

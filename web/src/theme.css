@@ -4837,6 +4837,20 @@ aside[data-moving] > [data-fluid] {
     opacity: 1;
   }
 }
+/* And it takes no room while it is not drawn: the title runs on to the
+   task's end, and gives the face its slot only under the pointer — the
+   ellipsis moving, nothing else. */
+@media (hover: hover) and (pointer: fine) {
+  [data-cal-task] [data-cal-who]:has([data-who=""]) {
+    position: absolute;
+    right: 4px;
+    top: 50%;
+    transform: translateY(-50%);
+  }
+  [data-cal-task]:hover:has([data-cal-who] [data-who=""]) [data-cal-title-text] {
+    padding-right: 24px;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   [data-cal-task] [data-cal-who] [data-who=""] {
     transition: none;
