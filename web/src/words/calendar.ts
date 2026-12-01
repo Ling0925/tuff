@@ -6,6 +6,8 @@ export const CALENDAR = say({
   /* The fourth drawing, after Timeline; and My Tasks' switch. */
   calendar: ['Calendar', 'Calendrier'],
 
+  /* In the View panel: which lists' tasks it shows. */
+  status: ['Status', 'Statut'],
   /* In the View panel: how much of it at once. */
   month: ['Month', 'Mois'],
   week: ['Week', 'Semaine'],

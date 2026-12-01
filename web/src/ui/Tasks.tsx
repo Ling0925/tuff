@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ACTS, HEADS, MAKE } from '../data/words.js'
 import { TASKS as W } from '../words/tasks.js'
 import { TIMELINE } from '../words/timeline.js'
@@ -78,6 +78,8 @@ export type TasksProps = {
   who: string
   /** Which labels, by id, comma-separated; empty is any. */
   labels?: string
+  /** The calendar's statuses, by list id, comma-separated; empty is every list. */
+  status?: string
   /** Which one list is on the screen, or null for all of them. */
   list: string | null
   onNavigate: (
@@ -90,6 +92,7 @@ export type TasksProps = {
       dir?: string | undefined
       who?: string | undefined
       labels?: string | undefined
+      status?: string | undefined
       list?: string | null | undefined
     },
     how?: 'settle',
@@ -115,6 +118,7 @@ export function Tasks({
   dir,
   who,
   labels = '',
+  status = '',
   list,
   onNavigate,
   meId,
@@ -341,11 +345,17 @@ export function Tasks({
      each with its list's mark. */
   const byListId = useMemo(() => new Map(lists.map((l) => [l.id, l])), [lists])
   const byTaskId = useMemo(() => new Map((tasks ?? []).map((t) => [t.id, t])), [tasks])
+  /* The calendar's statuses: the lists whose tasks it shows; none picked is every list. */
+  const statusPicked = useMemo(() => new Set(status.split(',').filter(Boolean)), [status])
+  const fitsStatus = useCallback(
+    (t: { list_id?: string | null }) => statusPicked.size === 0 || (!!t.list_id && statusPicked.has(t.list_id)),
+    [statusPicked],
+  )
   const calTasks = useMemo((): CalTask[] => {
     if (view !== 'calendar') return []
     const out: CalTask[] = []
     for (const t of tasks ?? []) {
-      if (t.parent_id || !fitsWho(t) || !fitsLabels(t)) continue
+      if (t.parent_id || !fitsWho(t) || !fitsLabels(t) || !fitsStatus(t)) continue
       const l = t.list_id ? byListId.get(t.list_id) : undefined
       out.push({
         id: t.id,
@@ -363,7 +373,7 @@ export function Tasks({
       })
     }
     return out
-  }, [view, tasks, fitsWho, fitsLabels, byListId, projectKey])
+  }, [view, tasks, fitsWho, fitsLabels, fitsStatus, byListId, projectKey])
   /* A task's dates moved on the calendar: the screen first, one request,
      and ⌘Z puts both back — the board's own history. */
   const calDates = (c: CalTask, next: Dates, sent: Partial<Dates>) => {
@@ -762,6 +772,7 @@ export function Tasks({
                     dir={dir}
                     who={who}
                     labels={labels}
+                    status={status}
                     people={people}
                     meId={meId}
                     allLabels={allLabels}

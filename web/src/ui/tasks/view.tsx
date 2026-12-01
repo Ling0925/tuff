@@ -20,6 +20,7 @@ import {
   Fluid,
   findField,
 } from '../kit.jsx'
+import { Dot } from '../kit/marks.jsx'
 import { Icon } from '../glyphs.jsx'
 import { Glass } from '../Glass.jsx'
 import { daysAfter } from '../../data/calendar.js'
@@ -271,6 +272,9 @@ export type ViewProps = {
   who: string
   /** Which labels narrow it, by id, comma-separated; empty is any. */
   labels: string
+  /** The calendar's statuses — which lists' tasks it shows, by id,
+      comma-separated; empty is every list. */
+  status?: string
   /** The project's people, for "whose" beyond mine. */
   people: { actor_id: string; name: string; avatar_url?: string | null | undefined }[]
   /** Whose "mine" is. */
@@ -306,6 +310,7 @@ function ViewAnswers({
   dir,
   who,
   labels,
+  status = '',
   people,
   meId,
   allLabels,
@@ -317,6 +322,7 @@ function ViewAnswers({
   scale,
   calScale,
 }: ViewProps) {
+  const statusPicked = new Set(status.split(',').filter(Boolean))
   const picked = new Set(labels ? labels.split(',').filter(Boolean) : [])
   const arranging = on === 'list'
   /* The timeline is offered whose, which labels and an order inside its
@@ -357,6 +363,7 @@ function ViewAnswers({
   const untouched =
     who === 'all' &&
     !labels &&
+    (calendar ? !status : true) &&
     (timeline ? sort === 'manual' && dir === 'asc' : true) &&
     (arranging || timeline || calendar || (!byMembers && !byLabels)) &&
     (timeline
@@ -561,6 +568,44 @@ function ViewAnswers({
       {/* Whose, by name. It was everyone or mine,
           which narrows a list to one person only if that person is you. */}
       <WhoFilter value={who} people={people} meId={meId} onPick={(v) => onPick({ who: v })} />
+      {/* The calendar's statuses: which lists' tasks it shows, any of
+          those picked; none picked is every list — the labels' own
+          chips, each with its list's mark. */}
+      {calendar && lists.length > 0 && (
+        <div className="flex flex-col gap-2 px-4 pt-3 pb-1">
+          <span className="text-base text-ink-2">{CALENDAR.status}</span>
+          <div className="flex flex-wrap gap-2" data-testid="view-status">
+            {lists.map((l) => {
+              const on = statusPicked.has(l.id)
+              return (
+                <button
+                  key={l.id}
+                  type="button"
+                  aria-pressed={on}
+                  data-view-status={l.name}
+                  onClick={() => {
+                    const next = new Set(statusPicked)
+                    if (on) next.delete(l.id)
+                    else next.add(l.id)
+                    onPick({ status: [...next].join(',') })
+                  }}
+                  className="flex h-7 items-center gap-2 rounded-full pr-3 pl-2 text-sm font-medium"
+                  style={{
+                    background: on ? 'var(--track-on)' : 'transparent',
+                    boxShadow: on ? 'var(--control-shadow)' : 'inset 0 0 0 1px var(--line)',
+                    color: on ? 'var(--ink)' : 'var(--ink-2)',
+                  }}
+                >
+                  <span className="flex size-4 items-center justify-center [&_svg]:size-4">
+                    <Dot icon={l.icon} color={l.color} />
+                  </span>
+                  {l.name}
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      )}
       {allLabels.length > 0 && (
         <div className="flex flex-col gap-2 px-4 pt-3 pb-1">
           <span className="text-base text-ink-2">{FACTS.labels}</span>
@@ -694,7 +739,7 @@ function ViewAnswers({
                 : timeline
                   ? { sort: 'manual', dir: 'asc', who: 'all', labels: '' }
                   : calendar
-                    ? { who: 'all', labels: '' }
+                    ? { who: 'all', labels: '', status: '' }
                     : /* The members back to lists, and only that: a grouping the
                      board does not draw belongs to the list and stays. */
                       { who: 'all', labels: '', ...(byMembers || byLabels ? { group: 'list' } : {}) },

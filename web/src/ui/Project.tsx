@@ -84,6 +84,8 @@ export type ProjectProps = {
   who: string
   /** Which labels narrow the list, by id, comma-separated; empty is any. */
   labels: string
+  /** The calendar's statuses, by list id, comma-separated; empty is every list. */
+  status?: string
   /** Which one list is on the screen, or null for all of them. */
   list: string | null
   /** Which of Files' places the address names — a folder or `deleted`, or
@@ -104,6 +106,7 @@ export type ProjectProps = {
       dir?: string | undefined
       who?: string | undefined
       labels?: string | undefined
+      status?: string | undefined
       list?: string | null | undefined
       /** Files' place; `null` leaves it for the top level. */
       kind?: string | null | undefined
@@ -140,6 +143,7 @@ export function Project({
   dir,
   who,
   labels,
+  status = '',
   list,
   kind,
   type = null,
@@ -475,6 +479,7 @@ export function Project({
                 dir={dir}
                 who={who}
                 labels={labels}
+                status={status}
                 onNavigate={onNavigate}
                 meId={meId}
               />

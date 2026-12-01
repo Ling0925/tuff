@@ -120,6 +120,9 @@ export type Route =
       who?: string
       /** Which labels, by id, comma-separated; absent is any. */
       labels?: string
+      /** The calendar's statuses — which lists' tasks it shows, by id,
+          comma-separated; absent is every list. */
+      status?: string
       /**
        * Which one list is on the screen, or absent for all of them.
        *
@@ -363,6 +366,7 @@ export function parse(url: string): Route {
       ...(q.get('dir') ? { dir: q.get('dir')! } : {}),
       ...(q.get('who') ? { who: q.get('who')! } : {}),
       ...(q.get('labels') ? { labels: q.get('labels')! } : {}),
+      ...(q.get('status') ? { status: q.get('status')! } : {}),
       ...(q.get('list') ? { list: q.get('list')! } : {}),
     }
   }
@@ -522,6 +526,7 @@ export function format(r: Route): string {
         ['dir', r.dir, 'asc'],
         ['who', r.who, 'all'],
         ['labels', r.labels, ''],
+        ['status', r.status, ''],
         // No fallback it is ever equal to: absent is "all of them", and the
         // id of a list is never the word.
         ['list', r.list, ''],
