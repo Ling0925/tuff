@@ -122,6 +122,8 @@ function which(e: Event): string {
     if (m.renamed) return 'renamedProject'
     if (Array.isArray(m.tools)) return 'changedTools'
     if (typeof m.several_assignees === 'boolean') return m.several_assignees ? 'severalOn' : 'severalOff'
+    /* Its week. */
+    if (typeof m.week_starts === 'number') return 'changedWeek'
     if (m.described !== undefined) {
       return m.described ? 'wroteProjectBody' : 'clearedProjectBody'
     }

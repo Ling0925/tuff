@@ -10,6 +10,7 @@ export const TASKS = say({
   sortTitle: ['title', 'titre'],
   sortCycle: ['sprint', 'sprint'],
   sortCreated: ['created date', 'date de création'],
+  sortStart: ['start date', 'date de début'],
 
   /* The card. */
   age: [(n: number) => `${n}d`, (n: number) => `${n} j`],
@@ -73,6 +74,7 @@ export const TASKS = say({
   grouping: ['Grouping', 'Regroupement'],
   label: ['Label', 'Étiquette'],
   dueDate: ['Due date', 'Échéance'],
+  startDate: ['Start date', 'Date de début'],
   ordering: ['Ordering', 'Tri'],
   manual: ['Manual', 'Manuel'],
   title: ['Title', 'Titre'],
@@ -85,6 +87,7 @@ export const TASKS = say({
   showOnRow: ['Show on each row', 'Afficher sur chaque ligne'],
   showOnCard: ['Show on each card', 'Afficher sur chaque carte'],
   number: ['Number', 'Numéro'],
+  taskNumber: ['Task number', 'Numéro de tâche'],
   dates: ['Dates', 'Dates'],
   ageSwitch: ['Age', 'Ancienneté'],
   /* The task's first picture at the head of its card. */

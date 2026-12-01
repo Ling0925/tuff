@@ -423,16 +423,19 @@ overview.post('/projects/:id/copy', async (c) => {
   const newId = uuidv7()
 
   const made = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
-    const [source] = await tx<{ description: string | null; tools: string[]; several_assignees: boolean }[]>`
-      select description, tools, several_assignees from project where id = ${sourceId} and deleted_at is null`
+    const [source] = await tx<
+      { description: string | null; tools: string[]; several_assignees: boolean; week_starts: number; weekend: number[] }[]
+    >`
+      select description, tools, several_assignees, week_starts, weekend from project where id = ${sourceId} and deleted_at is null`
     if (!source) return false
 
     /* Its switch for several people on a task comes with it: it is how the
        work is shaped, not a fact about the tasks. */
     await tx`
-      insert into project (id, workspace_id, name, description, tools, several_assignees)
+      insert into project (id, workspace_id, name, description, tools, several_assignees, week_starts, weekend)
       values (${newId}, ${ctx.workspaceId}, ${body.data.name}, ${source.description},
-              ${source.tools}::tool_kind[], ${source.several_assignees})`
+              ${source.tools}::tool_kind[], ${source.several_assignees},
+              ${source.week_starts}, ${source.weekend}::smallint[])`
     await tx`
       insert into project_member (id, workspace_id, project_id, actor_id, added_by, rights)
       values (${uuidv7()}, ${ctx.workspaceId}, ${newId}, ${ctx.actorId}, ${ctx.actorId}, ${rightsOfItsMaker(ctx.role)})`

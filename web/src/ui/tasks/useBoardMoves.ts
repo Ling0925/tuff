@@ -496,6 +496,9 @@ export function useBoardMoves({
     onDrop: commit,
   })
   return {
+    /* The board's own move, for the timeline's rows: the same splice, keys,
+       request and ⌘Z. */
+    moveTo: commit,
     taken,
     setTaken,
     bar,

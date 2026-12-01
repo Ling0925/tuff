@@ -3918,6 +3918,11 @@ data class ProjectClass (
     @SerialName("updated_at")
     val updatedAt: String,
 
+    @SerialName("week_starts")
+    val weekStarts: Long,
+
+    val weekend: List<Long>,
+
     @SerialName("workspace_id")
     val workspaceID: String
 )
@@ -3991,6 +3996,11 @@ data class ProjectInList (
 
     @SerialName("updated_at")
     val updatedAt: String? = null,
+
+    @SerialName("week_starts")
+    val weekStarts: Long? = null,
+
+    val weekend: List<Long>? = null,
 
     @SerialName("workspace_id")
     val workspaceID: String? = null

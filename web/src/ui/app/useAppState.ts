@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect, useCallback } from 'react'
 import { membersDoor } from '../../data/doors.js'
 import { knowSeveral } from '../../data/several.js'
+import { knowWeeks } from '../../data/week.js'
 import { api, stored } from '../../data/api.js'
 import { useRoute, type Route } from '../../data/route.js'
 import { type Room } from '../Sidebar.jsx'
@@ -27,6 +28,8 @@ export function useAppState() {
   /* Which of them let a task have several people, for the person picker
      wherever it is drawn — `data/several.ts`. */
   useEffect(() => knowSeveral([...projects, ...archivedProjects]), [projects, archivedProjects])
+  /* And each one's week. */
+  useEffect(() => knowWeeks([...projects, ...archivedProjects] as Parameters<typeof knowWeeks>[0]), [projects, archivedProjects])
   const [people, setPeople] = useState<Person[]>([])
   /* Whose window is open over the screen — `docs/specs/person-card.md`. */
   const [shownPerson, setShownPerson] = useState<string | null>(null)

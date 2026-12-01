@@ -1457,6 +1457,7 @@ export function TaskDetail({
                     it: the other one moves to meet it, here as on the server. */}
                 <Fact chip={chips} lead icon="cal" label={FACTS.start}>
                   <DateButton
+                    project={projectId}
                     testId="task-start"
                     said={W.startDateOf(task.title)}
                     {...(chips ? { empty: FACTS.start } : {})}
@@ -1471,6 +1472,7 @@ export function TaskDetail({
                 </Fact>
                 <Fact chip={chips} lead icon="cal" label={FACTS.due}>
                   <DateButton
+                    project={projectId}
                     testId="task-due"
                     said={W.dueDateOf(task.title)}
                     {...(chips ? { empty: FACTS.due } : {})}

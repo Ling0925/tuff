@@ -110,6 +110,14 @@ export const PROJECT_SETTINGS = say({
   ],
   /* Several people on a task, or one. */
   severalHead: ['Assignees', 'Responsables'],
+  /* The project's week. */
+  weekHead: ['Calendar', 'Calendrier'],
+  weekStarts: ['Week starts on', 'La semaine commence le'],
+  weekend: ['Weekend', 'Week-end'],
+  weekendHint: [
+    'Days shown as days off in calendars and on the timeline.',
+    'Jours affichés comme non travaillés dans les calendriers et la chronologie.',
+  ],
   severalOn: ['Several people on a task', 'Plusieurs personnes sur une tâche'],
   severalHint: ['Lets you assign a task to more than one person.', 'Permet d’attribuer une tâche à plusieurs personnes.'],
   makeACopy: ['Make a copy', 'Faire une copie'],

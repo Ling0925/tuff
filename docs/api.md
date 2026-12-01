@@ -1014,12 +1014,12 @@ and null at `0.0.0`. Null once an owner dismisses it
 
 | Method | Path | Action |
 | --- | --- | --- |
-| GET | `/api/projects` | membership; cursor paged; each row carries `can` for that project, `sample`, and `several_assignees` |
+| GET | `/api/projects` | membership; cursor paged; each row carries `can` for that project, `sample`, `several_assignees`, `week_starts` and `weekend` |
 | POST | `/api/projects` | `project.create`; `template?: launch \| client \| sprint` makes its first tasks too — on the maker, the first in Todo and the rest in Backlog, subscribed — its document, and its mark; one feed line, the project's. `mark_icon?`, `mark_tint?` set the mark it is made with, over the template's. The plans are `PROJECT_TEMPLATES` in `shared-schema` |
 | POST | `/api/projects/sample` | `project.create`, never through a token; a sample to look around in — `201` made, its maker holding every right on it, or `200` and the workspace's existing one with the asker put on it holding the ordinary two (`join_sample`, migration 322). One per workspace. Nothing in it is on anybody, it is left out of `/api/my/tasks`, and making it writes no feed lines, notifications or subscriptions |
 | DELETE | `/api/projects/:id/sample` | on the project, never through a token; the sample out for good at once, through `purge_project_rows` like Delete for good (`drop_sample`) — `404` for a project that is not one. A sample never has a repository to take with it: `PUT /api/projects/:id/github` refuses one |
-| GET | `/api/projects/:id` | membership; returns `can` — what the caller may do **in this project**, which `/api/me` cannot answer — `several_assignees`, and `for_agents`, the project's instructions for agents: `{ id, number, name }` of the one written document marked so, or `null` (absent from a server before migration 310) |
-| PATCH | `/api/projects/:id` | `project.tools` — the settings right (`manage`), or the owner — for every field: the name, the description, the tools, the mark and `several_assignees`; never an agent (`403`). A person's token may, when its person holds the right. It asked only membership for all but the tools, so anybody on the project, an agent included, could rename it from a token |
+| GET | `/api/projects/:id` | membership; returns `can` — what the caller may do **in this project**, which `/api/me` cannot answer — `several_assignees`, `week_starts`, `weekend`, and `for_agents`, the project's instructions for agents: `{ id, number, name }` of the one written document marked so, or `null` (absent from a server before migration 310) |
+| PATCH | `/api/projects/:id` | `project.tools` — the settings right (`manage`), or the owner — for every field: the name, the description, the tools, the mark, `several_assignees`, `week_starts` and `weekend` (`400` for a day out of 1–7, a weekend day twice, or seven of them); never an agent (`403`). A person's token may, when its person holds the right. It asked only membership for all but the tools, so anybody on the project, an agent included, could rename it from a token |
 | POST | `/api/projects/:id/archive` | `project.archive` |
 | GET | `/api/projects/:id/members` | membership; `{ members: PersonInProject[] }`, people first, agents after; an agent carries `agent: true`, `active_at`, `status` and `connected_by_name` — whose agent it is, the name of whoever connected it (null when not known), which the panel choosing a document's people says under its name — and `takes_work_from`, `chosen_others` and `may_give_work`, as in `/api/people` |
 | POST | `/api/projects/:id/members` | `project.member.add`, from people already in the workspace; `rights` defaults to what joining grants; never through a token (`403`) — who is on a project is a person's decision, as taking them off is (`NEVER_VIA_MCP`) |
@@ -1469,6 +1469,19 @@ With no key the client draws a mark derived from the project id — a hue and a
 shape from a hash. It is derived from the id rather than the name so two
 projects that start with the same letters do not get the same picture, which
 is the failure initials have. It is the default, not a placeholder.
+
+### A project's week
+
+**`project.week_starts`**, the ISO day its week starts on — 1 Monday … 7
+Sunday, Monday for a new project — and **`project.weekend`**, the ISO days
+that are its weekend: distinct, at most six, possibly none; Saturday and
+Sunday for a new project (migration 358). Both held
+by the database as well. Set through `PATCH /api/projects/:id` with the rest
+of the project's settings; changing either is a `project.update` line with
+`meta.week_starts` and `meta.weekend`, the week as it is now. A copy of the
+project keeps them. Optional in `ProjectInList`, read as Monday and
+Saturday–Sunday when absent. The web's date picker and timeline draw by
+them; the apps do not read them yet.
 
 ### Several people on a task
 
@@ -3649,7 +3662,7 @@ named: `create_project` also takes `template`, `mark_icon`, `mark_tint`,
 /api/projects/:id/lists` after the six it starts with) and `labels` (`{
 name, color? }`, each a `POST …/labels`), answering their ids and, for one
 the endpoint refused, `refused` — the project is kept; `update_project {
-project_id, name?, description?, tools?, mark_icon?, mark_tint?, several_assignees? }` — `PATCH
+project_id, name?, description?, tools?, mark_icon?, mark_tint?, several_assignees?, week_starts?, weekend? }` — `PATCH
 /api/projects/:id`; `copy_project { project_id, name, starts_on? }` —
 `POST /api/projects/:id/copy`, five an hour a token; `list_project_members` —
 `GET /api/projects/:id/members`; `create_list`

@@ -79,7 +79,7 @@ projects.get('/projects', async (c) => {
     (tx) =>
       tx<{ id: string; name: string; created_at: string; icon_key: string | null; cursor_at: string }[]>`
       select p.id, p.slug, p.key, p.name, p.description, p.tools, p.archived_at, p.sample,
-             p.several_assignees, p.created_at, p.icon_key, p.mark_icon, p.mark_tint, sp.sort_key,
+             p.several_assignees, p.week_starts, p.weekend, p.created_at, p.icon_key, p.mark_icon, p.mark_tint, sp.sort_key,
              to_char(p.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as cursor_at
       from project p
       /* Where this person keeps it in their own sidebar, if they have ever
@@ -682,7 +682,7 @@ projects.get('/projects/:id', async (c) => {
   const id = c.req.param('id')
   const row = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
     const [p] = await tx`
-      select id, slug, key, name, description, tools, archived_at, sample, several_assignees, created_at,
+      select id, slug, key, name, description, tools, archived_at, sample, several_assignees, week_starts, weekend, created_at,
              /* Its instructions for agents, read as the asker reads any
                 document of the project. */
              (select json_build_object('id', f.id, 'number', f.number, 'name', f.name) from file f
@@ -717,6 +717,15 @@ projects.patch('/projects/:id', async (c) => {
       mark_tint: MarkTint.nullish(),
       /* Several people on a task, or one. */
       several_assignees: z.boolean().optional(),
+      /* Its week: the day it starts on, and the days that are its weekend.
+         ISO days, Monday 1 … Sunday 7; a weekend of
+         distinct days, six at most, none allowed. */
+      week_starts: z.int().min(1).max(7).optional(),
+      weekend: z
+        .array(z.int().min(1).max(7))
+        .max(6)
+        .refine((d) => new Set(d).size === d.length)
+        .optional(),
     })
     .safeParse(sent)
   if (!body.success) return c.json({ error: { code: 'invalid' } }, 400)
@@ -742,9 +751,11 @@ projects.patch('/projects/:id', async (c) => {
         mark_icon: string | null
         mark_tint: number | null
         several_assignees: boolean
+        week_starts: number
+        weekend: number[]
       }[]
     >`
-      select name, description, tools, mark_icon, mark_tint, several_assignees from project
+      select name, description, tools, mark_icon, mark_tint, several_assignees, week_starts, weekend from project
       where id = ${id} and deleted_at is null`
     const rows = await tx<{ id: string }[]>`
       update project set
@@ -753,7 +764,9 @@ projects.patch('/projects/:id', async (c) => {
         tools = coalesce(${body.data.tools ?? null}::tool_kind[], tools),
         mark_icon = ${setsIcon ? (body.data.mark_icon ?? null) : tx`mark_icon`},
         mark_tint = ${setsTint ? (body.data.mark_tint ?? null) : tx`mark_tint`},
-        several_assignees = coalesce(${body.data.several_assignees ?? null}::boolean, several_assignees)
+        several_assignees = coalesce(${body.data.several_assignees ?? null}::boolean, several_assignees),
+        week_starts = coalesce(${body.data.week_starts ?? null}::smallint, week_starts),
+        weekend = case when ${body.data.weekend !== undefined} then ${body.data.weekend ?? []}::smallint[] else weekend end
       where id = ${id} and deleted_at is null
       returning id`
     /* Which of the three, and the new name if it is that one. "Dev changed
@@ -785,6 +798,16 @@ projects.patch('/projects/:id', async (c) => {
        ones with several keep them. */
     if (body.data.several_assignees !== undefined && was && body.data.several_assignees !== was.several_assignees) {
       meta.several_assignees = body.data.several_assignees
+    }
+    /* Its week, as it is now, when either half moved. */
+    const sameDays = (a: number[], b: number[]) => [...a].sort().join() === [...b].sort().join()
+    if (
+      was &&
+      ((body.data.week_starts !== undefined && body.data.week_starts !== was.week_starts) ||
+        (body.data.weekend !== undefined && !sameDays(body.data.weekend, was.weekend)))
+    ) {
+      meta.week_starts = body.data.week_starts ?? was.week_starts
+      meta.weekend = body.data.weekend ?? was.weekend
     }
     /*
      * And nothing is written when nothing changed.

@@ -101,6 +101,14 @@ export const Project = z.object({
    * more is refused with `one_assignee`, unless it only takes people off.
    */
   several_assignees: z.boolean(),
+  /**
+   * Its week: the ISO day it starts on (1 Monday …
+   * 7 Sunday) and the ISO days that are its weekend, distinct, at most six.
+   * Monday and Saturday–Sunday by default. The date picker and the timeline
+   * draw by them.
+   */
+  week_starts: z.int().min(1).max(7),
+  weekend: z.array(z.int().min(1).max(7)),
 })
 
 /**

@@ -195,6 +195,7 @@ export function Time({
                             />
                             <NoteField note={e.note} onSave={(note) => void change(e, { note })} />
                             <DateButton
+                              project={projectId}
                               testId="change-time-day"
                               said={W.dayOfTheTime}
                               value={e.spent_on.slice(0, 10)}
@@ -248,6 +249,7 @@ export function Time({
           {/* The day it went into, today unless said otherwise — always
               one, so the calendar offers no Clear. */}
           <DateButton
+            project={projectId}
             testId="log-time-day"
             said={W.dayOfTheTime}
             value={when}

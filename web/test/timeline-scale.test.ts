@@ -4,6 +4,7 @@ import {
   DAY_PX,
   REACH,
   arrowPath,
+  clampMark,
   dateOf,
   datesFor,
   dayOf,
@@ -128,4 +129,14 @@ test('an arrow goes straight in when there is room, and round when there is not'
   assert.equal(arrowPath(100, 16, 200, 48, 16), 'M100 16H108V48H200')
   assert.equal(arrowPath(100, 16, 90, 48, 16), 'M100 16H108V32H82V48H90')
   assert.equal(arrowPath(100, 48, 90, 16, 16), 'M100 48H108V32H82V16H90')
+})
+
+test('a drag stops at the scale’s reach: a body whole, an end or a diamond at the edge', () => {
+  const bar = { kind: 'bar' as const, from: 10, to: 14 }
+  assert.deepEqual(clampMark({ kind: 'bar', from: -3, to: 1 }, 'body', 0, 100), { kind: 'bar', from: 0, to: 4 })
+  assert.deepEqual(clampMark({ kind: 'bar', from: 98, to: 103 }, 'body', 0, 100), { kind: 'bar', from: 95, to: 100 })
+  assert.deepEqual(clampMark({ kind: 'bar', from: 10, to: 120 }, 'end', 0, 100), { kind: 'bar', from: 10, to: 100 })
+  assert.deepEqual(clampMark({ kind: 'diamond', on: -5 }, 'diamond', 0, 100), { kind: 'diamond', on: 0 })
+  assert.deepEqual(clampMark(bar, 'body', 0, 100), bar)
+  assert.equal(REACH, 183, 'about six months either way')
 })

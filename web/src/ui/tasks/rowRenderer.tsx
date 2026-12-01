@@ -431,6 +431,7 @@ export function rowRenderer({
               className="relative flex h-5 shrink-0 items-center justify-end sm:w-[72px]"
             >
               <DuePick
+                project={projectId}
                 value={t.due_on}
                 said={t.title}
                 disabled={!canWrite}

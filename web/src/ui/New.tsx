@@ -7,6 +7,7 @@ import { NEW as W } from '../words/new.js'
 import { api, everyPage } from '../data/api.js'
 import { recall, remember } from '../data/memory.js'
 import { knowSeveral } from '../data/several.js'
+import { knowWeeks } from '../data/week.js'
 import { LABEL, ORDER } from '../data/tools.js'
 import { goTo, known, numbered, parse, type Route } from '../data/route.js'
 import { openOnBoard } from '../data/boardApi.js'
@@ -587,6 +588,7 @@ function useProjects(): Marked[] {
       .then((r) => {
         /* And whether each lets a task have several people — `data/several.ts`. */
         knowSeveral(r.projects as { id: string; several_assignees?: boolean }[])
+        knowWeeks(r.projects as { id: string; week_starts?: number; weekend?: number[] }[])
         setProjects(remember(TOP, r.projects))
       })
       .catch(() => {})
@@ -986,6 +988,7 @@ function TaskMaker({ what, d, setD, onClose, onMade, onMore }: MakerProps<Extrac
             the other one moves to meet it, as the server would. */}
         <Fact chip={chips} lead icon="cal" label={FACTS.start}>
           <DateButton
+            project={d.project || null}
             testId="new-start"
             said={W.startOfNewTask}
             {...(chips ? { empty: FACTS.start } : {})}
@@ -998,6 +1001,7 @@ function TaskMaker({ what, d, setD, onClose, onMade, onMore }: MakerProps<Extrac
         </Fact>
         <Fact chip={chips} lead icon="cal" label={FACTS.due}>
           <DateButton
+            project={d.project || null}
             testId="new-due"
             said={W.dueOfNewTask}
             {...(chips ? { empty: FACTS.due } : {})}

@@ -5398,6 +5398,8 @@ public enum API {
         public let slug: String
         public let tools: [Tool]
         public let updatedAt: String
+        public let weekStarts: Int
+        public let weekend: [Int]
         public let workspaceID: String
 
         public enum CodingKeys: String, CodingKey {
@@ -5408,10 +5410,12 @@ public enum API {
             case severalAssignees = "several_assignees"
             case slug, tools
             case updatedAt = "updated_at"
+            case weekStarts = "week_starts"
+            case weekend
             case workspaceID = "workspace_id"
         }
 
-        public init(archivedAt: String?, createdAt: String, deletedAt: String?, description: String?, id: String, key: String, name: String, sample: Bool, severalAssignees: Bool, slug: String, tools: [Tool], updatedAt: String, workspaceID: String) {
+        public init(archivedAt: String?, createdAt: String, deletedAt: String?, description: String?, id: String, key: String, name: String, sample: Bool, severalAssignees: Bool, slug: String, tools: [Tool], updatedAt: String, weekStarts: Int, weekend: [Int], workspaceID: String) {
             self.archivedAt = archivedAt
             self.createdAt = createdAt
             self.deletedAt = deletedAt
@@ -5424,6 +5428,8 @@ public enum API {
             self.slug = slug
             self.tools = tools
             self.updatedAt = updatedAt
+            self.weekStarts = weekStarts
+            self.weekend = weekend
             self.workspaceID = workspaceID
         }
     }
@@ -5492,6 +5498,8 @@ public enum API {
         public let slug: String
         public let tools: [Tool]
         public let updatedAt: String?
+        public let weekStarts: Int?
+        public let weekend: [Int]?
         public let workspaceID: String?
 
         public enum CodingKeys: String, CodingKey {
@@ -5509,10 +5517,12 @@ public enum API {
             case severalAssignees = "several_assignees"
             case slug, tools
             case updatedAt = "updated_at"
+            case weekStarts = "week_starts"
+            case weekend
             case workspaceID = "workspace_id"
         }
 
-        public init(archivedAt: String?, can: [String]?, createdAt: String?, deletedAt: String?, description: String?, forAgents: ForAgents?, iconURL: String?, id: String, key: String, markIcon: String?, markTint: Int?, name: String, sample: Bool, severalAssignees: Bool?, slug: String, tools: [Tool], updatedAt: String?, workspaceID: String?) {
+        public init(archivedAt: String?, can: [String]?, createdAt: String?, deletedAt: String?, description: String?, forAgents: ForAgents?, iconURL: String?, id: String, key: String, markIcon: String?, markTint: Int?, name: String, sample: Bool, severalAssignees: Bool?, slug: String, tools: [Tool], updatedAt: String?, weekStarts: Int?, weekend: [Int]?, workspaceID: String?) {
             self.archivedAt = archivedAt
             self.can = can
             self.createdAt = createdAt
@@ -5530,6 +5540,8 @@ public enum API {
             self.slug = slug
             self.tools = tools
             self.updatedAt = updatedAt
+            self.weekStarts = weekStarts
+            self.weekend = weekend
             self.workspaceID = workspaceID
         }
     }

@@ -1,27 +1,31 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { api, unlessOffline } from '../../data/api.js'
 import { recall, remember } from '../../data/memory.js'
-import { LOCALE } from '../../data/words.js'
-import { numbered } from '../../data/route.js'
+import { LOCALE, MAKE } from '../../data/words.js'
 import { TIMELINE as W } from '../../words/timeline.js'
-import { Avatar, writtenDay } from '../kit.jsx'
+import { Resizer, WhoPick, useWidth, whoOf, writtenDay } from '../kit.jsx'
+import { underWay, workingAgent } from '../../data/agentWorking.js'
+import { NewDialog } from '../New.jsx'
 import { Dot, markColor } from '../kit/marks.jsx'
 import { Icon } from '../glyphs.jsx'
 import { HOLD_MS, THRESHOLD, useCarrying } from '../useDrag.js'
-import { inKeyOrder, type List, type Task } from './model.jsx'
-import { TimelineBar, type Timeline } from './timelineBar.jsx'
+import { datesInOrder } from '@tracker/shared-schema'
+import { useWeek } from '../../data/week.js'
+import { given, type List, type Task } from './model.jsx'
+import { ViewPanel, type ViewProps } from './view.jsx'
+import type { Timeline } from './timelineBar.jsx'
 import type { TaskData } from './useTaskData.js'
 import type { BoardMoves } from './useBoardMoves.js'
 import {
   DAY_PX,
   REACH,
   arrowPath,
+  clampMark,
   dateOf,
   datesFor,
   daysDrawn,
   endOf,
   isLate,
-  isWeekend,
   isoOf,
   markOf,
   mondays,
@@ -30,6 +34,7 @@ import {
   nextMonth,
   startOf,
   todayDay,
+  weekdayOf,
   type Grip,
   type Mark,
 } from './timeline/scale.js'
@@ -46,17 +51,60 @@ import {
 
 /** The heights and widths everything is laid out on. */
 const HEADER = 48
-const BAND = 40
+/** A band's head: the List view's 44, under the block's four. */
+const HEAD_H = 44
+const BAND = 48
 const ROW = 32
 const BAR = 24
-const NAMES = 280
-const PANEL = 288
+/** The names column, as it starts and as far as it goes either way. */
+const NAMES = 360
+const NAMES_LEAST = 200
+const NAMES_MOST = 560
+/** The timeline's ground: one block on the board column's ground, as one
+    big column. */
+const BODY = 'var(--lane)'
+/** A band's block, a step darker on it, as the List view's band is on its
+    page; and the panel its rows sit on, the list's own row ground, inset by
+    four under the head — `listView.tsx`. */
+const HEAD = 'color-mix(in oklch, var(--ink) 4%, var(--lane))'
+const PANEL = 'var(--card)'
+const INSET = 4
+/** Between two bands, as between two of the List view's. */
+const GAP = 12
+/** The panel's corner, `--r-card` less the inset. */
+const CORNER = 12
+/** The bands inside the timeline's block, on every side; the block's
+    corner is the bands' sixteen and this, so the two are concentric. */
+const SIDE = 16
+/** Saturday and Sunday: thin stripes at 45°, a pixel every eight, in the
+    page's own hairline, so they read as quietly in the dark as the light. */
+const HATCH = 'repeating-linear-gradient(135deg, var(--line) 0 1px, transparent 1px 8px)'
 const DIAMOND = 12
 /** How near an edge of the scale a carried bar starts it scrolling, and how fast. */
 const EDGE = 48
 const EDGE_SPEED = 12
 
-type Row = { kind: 'band'; list: List; count: number; top: number } | { kind: 'task'; task: Task; mark: Mark; list: List; top: number }
+type Row =
+  | { kind: 'band'; list: List; count: number; top: number }
+  /* Every task of the list, dated or not: one with no dates is an empty
+     row on the scale, to draw its bar on. */
+  | { kind: 'task'; task: Task; mark: Mark | null; list: List; top: number; first: boolean }
+  /* The band's last row: a task made here is made in this list. */
+  | { kind: 'add'; list: List; top: number; first: boolean }
+
+/** A band's block: where it starts and ends, and its panel of rows. */
+type Block = { id: string; top: number; bottom: number; panel: { top: number; bottom: number } | null }
+
+/** How a press on a row's empty days draws: a span (a row with no bar, or a
+    start alone), a start up to the diamond, or nothing (a row with a bar). */
+type Pen = 'span' | 'start'
+function penOf(t: Task, day: number): Pen | null {
+  const m = markOf(t)
+  if (!m) return 'span'
+  if (m.kind === 'diamond') return day < m.on ? 'start' : null
+  if (t.starts_on && !t.due_on) return 'span'
+  return null
+}
 
 /** Where the screen stood, per project, for coming back to it: the day in
     the middle and how far down. For this visit only. */
@@ -90,7 +138,6 @@ export function TimelineView({
   projectKey,
   canWrite,
   tasks,
-  setTasks,
   lists,
   people,
   isShut,
@@ -98,20 +145,36 @@ export function TimelineView({
   patch,
   undone,
   setOpen,
-  undated,
-  setUndated,
   revision,
+  load,
+  more,
+  unread,
+  taskWhat,
+  canMake,
   timeline,
+  byColumn,
+  moveTo,
+  answers,
 }: {
   projectId: string
   projectKey: string
   canWrite: boolean
+  canMake: boolean
   revision: number
   timeline: Timeline
-} & Pick<TaskData, 'tasks' | 'setTasks' | 'lists' | 'people' | 'isShut' | 'narrow' | 'patch' | 'setOpen' | 'undated' | 'setUndated'> &
-  Pick<BoardMoves, 'undone'>) {
-  const { scale, panel, setPanel, toToday } = timeline
+  /** The View panel's answers, beside the scale — `ViewPanel`. */
+  answers: ViewProps & { open: boolean }
+} & Pick<
+  TaskData,
+  'tasks' | 'lists' | 'people' | 'isShut' | 'narrow' | 'patch' | 'setOpen' | 'load' | 'more' | 'unread' | 'taskWhat' | 'byColumn'
+> &
+  Pick<BoardMoves, 'undone' | 'moveTo'>) {
+  const { scale, setScale, toToday } = timeline
   const px = DAY_PX[scale]
+  /* How wide the names are, kept on the device per project and taken back
+     to its first width by a double-click on its edge. */
+  const { width: names, set: setNamesWidth } = useWidth(`timeline-names:${projectId}`, NAMES, NAMES_LEAST, NAMES_MOST)
+  const setNames = (n: number) => setNamesWidth(Math.round(n / 4) * 4)
   const today = useMemo(() => todayDay(), [])
   /* The first day of the scale. Fixed for the life of the screen, so a day
      is always at the same place on it. */
@@ -126,33 +189,37 @@ export function TimelineView({
   const folded = lists.map((l) => (isShut(l.id) ? '1' : '0')).join('')
   const rows = useMemo(() => {
     const out: Row[] = []
-    let top = 0
-    const byList = new Map<string, { task: Task; mark: Mark }[]>()
-    for (const t of tasks ?? []) {
-      if (t.parent_id || !t.list_id) continue
-      const mark = markOf(t)
-      if (!mark) continue
-      const at = byList.get(t.list_id) ?? []
-      at.push({ task: t, mark })
-      byList.set(t.list_id, at)
-    }
+    let top = SIDE
+    /* Every list a band, an empty one too, as the author's reference draws
+       them; every task of it a row, dated or not — the board's own columns,
+       so the View menu's whose, labels and order are the board's answers,
+       and a task they leave out is not a row. */
+    /* Each band the List view's block: its head on the block's ground, its
+       rows and + Add task on a lighter panel inset under it, a gap before
+       the next. */
+    const blocks: Block[] = []
     for (const l of lists) {
-      const mine = (byList.get(l.id) ?? []).sort((a, b) => inKeyOrder(a.task, b.task))
-      /* A list with nothing dated has no band: a column of empty headings
-         under the work was most of the screen on a project that dates a
-         few things. A task given a date there brings its band. */
-      if (mine.length === 0) continue
+      const mine = byColumn.get(l.id) ?? []
+      if (blocks.length) top += GAP
+      const block: Block = { id: l.id, top, bottom: top + BAND, panel: null }
       out.push({ kind: 'band', list: l, count: mine.length, top })
       top += BAND
-      if (folded[lists.indexOf(l)] === '1') continue
-      for (const r of mine) {
-        out.push({ kind: 'task', task: r.task, mark: r.mark, list: l, top })
+      if (folded[lists.indexOf(l)] !== '1') {
+        const from = top
+        mine.forEach((t, i) => {
+          out.push({ kind: 'task', task: t, mark: markOf(t), list: l, top, first: i === 0 })
+          top += ROW
+        })
+        out.push({ kind: 'add', list: l, top, first: mine.length === 0 })
         top += ROW
+        block.panel = { top: from, bottom: top }
       }
+      top += INSET
+      block.bottom = top
+      blocks.push(block)
     }
-    return { rows: out, height: top }
-  }, [tasks, lists, folded])
-  const dated = rows.rows.some((r) => r.kind === 'task')
+    return { rows: out, height: top + SIDE, blocks }
+  }, [byColumn, lists, folded])
 
   /* ------------------------------------------------- the window onto it */
 
@@ -168,13 +235,20 @@ export function TimelineView({
   const read = useCallback(() => {
     const el = scroller.current
     if (!el) return
-    if (el.clientWidth > NAMES) middleDay.current = origin + (el.scrollLeft + (el.clientWidth - NAMES) / 2) / scaleOf.current
+    if (el.clientWidth > names) middleDay.current = origin + (el.scrollLeft + (el.clientWidth - names) / 2) / scaleOf.current
+    /* What is drawn moves in steps of a whole window, not a pixel: the
+       scroll is the compositor's, and the screen is drawn again only when
+       the drawn buffer — a window either side — would run out. */
+    const stepX = Math.max(256, el.clientWidth - names)
+    const stepY = Math.max(256, el.clientHeight)
+    const left = Math.floor(el.scrollLeft / stepX) * stepX
+    const top = Math.floor(el.scrollTop / stepY) * stepY
     setView((v) =>
-      v.left === el.scrollLeft && v.top === el.scrollTop && v.width === el.clientWidth && v.height === el.clientHeight
+      v.left === left && v.top === top && v.width === el.clientWidth && v.height === el.clientHeight
         ? v
-        : { left: el.scrollLeft, top: el.scrollTop, width: el.clientWidth, height: el.clientHeight },
+        : { left, top, width: el.clientWidth, height: el.clientHeight },
     )
-  }, [origin])
+  }, [origin, names])
   const onScroll = useCallback(() => {
     if (frame.current) return
     frame.current = requestAnimationFrame(() => {
@@ -199,11 +273,11 @@ export function TimelineView({
     (day: number, smooth = false) => {
       const el = scroller.current
       if (!el) return
-      const left = (day - origin) * px + px / 2 - (el.clientWidth - NAMES) / 2
+      const left = (day - origin) * px + px / 2 - (el.clientWidth - names) / 2
       const far = Math.abs(left - el.scrollLeft) > 3 * el.clientWidth
       el.scrollTo({ left, behavior: smooth && !far && !reduced() ? 'smooth' : 'auto' })
     },
-    [origin, px],
+    [origin, px, names],
   )
   useLayoutEffect(() => {
     const el = scroller.current
@@ -238,7 +312,7 @@ export function TimelineView({
   /* The rows, and at least the window's height, so the weekends and
      today's line reach the foot of the screen under a short project. */
   const bodyHeight = Math.max(rows.height + 16, view.height - HEADER)
-  const scaleView = Math.max(0, view.width - NAMES)
+  const scaleView = Math.max(0, view.width - names)
   const days = daysDrawn(origin, view.left, scaleView, px)
   const yFrom = view.top - view.height
   const yTo = view.top + 2 * view.height
@@ -308,31 +382,36 @@ export function TimelineView({
       c.el.style.transform = whole ? `translateX(${travel - by * px}px)` : ''
       if (by !== c.by) {
         c.by = by
-        setLive({ id: c.task.id, mark: moved(c.mark, c.grip, by), grip: c.grip })
+        /* Held inside the scale's reach. */
+        setLive({ id: c.task.id, mark: clampMark(moved(c.mark, c.grip, by), c.grip, origin, origin + 2 * REACH), grip: c.grip })
       }
     },
-    [px],
+    [px, origin],
   )
 
-  /* The scale moves under a bar carried to its edge. */
+  /* The scale moves under a bar carried, or drawn, to its edge. */
+  // biome-ignore lint/correctness/useExhaustiveDependencies: drawTo reads refs and px, which follow already names
   const edge = useCallback(() => {
-    const c = carry.current
+    const c = carry.current?.started ? carry.current : null
+    const d = pen.current?.started ? pen.current : null
     const el = scroller.current
-    if (!c?.started || !el) {
+    if ((!c && !d) || !el) {
       edgeLoop.current = 0
       return
     }
+    const x = c ? c.lastX : d!.lastX
     const box = el.getBoundingClientRect()
-    const left = box.left + NAMES
-    /* The scale's own edge: inside the scrollbar, and the panel when it is open. */
-    const right = box.left + el.clientWidth - (panel ? PANEL : 0)
-    const step = c.lastX < left + EDGE ? -EDGE_SPEED : c.lastX > right - EDGE ? EDGE_SPEED : 0
+    const left = box.left + names
+    /* The scale's own edge, inside the scrollbar. */
+    const right = box.left + el.clientWidth
+    const step = x < left + EDGE ? -EDGE_SPEED : x > right - EDGE ? EDGE_SPEED : 0
     if (step) {
       el.scrollLeft += step
-      follow(c.lastX)
+      if (c) follow(x)
+      else drawTo(x)
     }
     edgeLoop.current = requestAnimationFrame(edge)
-  }, [follow, panel])
+  }, [follow])
 
   const letGo = useCallback(
     (commit: boolean) => {
@@ -346,7 +425,7 @@ export function TimelineView({
       if (!c.started) return
       const was = c.el.style.transform
       c.el.style.transform = ''
-      const landed = moved(c.mark, c.grip, c.by)
+      const landed = clampMark(moved(c.mark, c.grip, c.by), c.grip, origin, origin + 2 * REACH)
       setLive(null)
       if (!commit) return
       /* What was left of the hand's travel, settled into the day in a
@@ -362,7 +441,7 @@ export function TimelineView({
       undone.current.push({ kind: 'dates', id: c.task.id, ...before })
       void patch(c.task.id, next, next)
     },
-    [patch, undone],
+    [patch, undone, origin],
   )
 
   const press = (e: React.PointerEvent<HTMLElement>, task: Task, mark: Mark) => {
@@ -435,6 +514,354 @@ export function TimelineView({
     letGo(true)
   }
 
+  /* ------------------------------------------------------------ drawing */
+
+  /** The band whose + Add task is open, by its list. */
+  const [adding, setAdding] = useState<string | null>(null)
+
+  /** The day under a point of the screen, or null over the names. */
+  const dayAt = (x: number): number | null => {
+    const el = scroller.current
+    if (!el) return null
+    const box = el.getBoundingClientRect()
+    if (x < box.left + names) return null
+    /* Held inside the scale's reach, as a carried bar is. */
+    return Math.min(origin + 2 * REACH, Math.max(origin, origin + Math.floor((x - box.left - names + el.scrollLeft) / px)))
+  }
+  /** The empty day under the pointer, where a press would draw. */
+  const [ghostAt, setGhostAt] = useState<{ id: string; day: number } | null>(null)
+  /** The bar being drawn, as it would land now. */
+  const [draft, setDraft] = useState<{ id: string; mark: Mark } | null>(null)
+  const pen = useRef<{
+    task: Task
+    how: Pen
+    from: number
+    to: number
+    x0: number
+    y0: number
+    lastX: number
+    pointer: number
+    el: HTMLElement
+    touch: boolean
+    ready: boolean
+    started: boolean
+    timer: number | null
+  } | null>(null)
+  useCarrying(draft !== null, 'ew-resize')
+
+  /* What a drawing would make: a span from the day pressed to the day
+     under the hand, or a start up to the diamond — nothing while the hand
+     is on the far side of where it began. */
+  const drafted = (p: NonNullable<typeof pen.current>): Mark | null => {
+    if (p.how === 'span') return { kind: 'bar', from: Math.min(p.from, p.to), to: Math.max(p.from, p.to) }
+    const due = markOf(p.task)
+    if (due?.kind !== 'diamond' || p.to < p.from) return null
+    return { kind: 'bar', from: p.from, to: due.on }
+  }
+  function drawTo(x: number) {
+    const p = pen.current
+    if (!p) return
+    p.lastX = x
+    const day = dayAt(x)
+    if (day === null || day === p.to) return
+    p.to = day
+    const m = drafted(p)
+    setDraft(m ? { id: p.task.id, mark: m } : null)
+  }
+  const stopDrawing = () => {
+    const p = pen.current
+    pen.current = null
+    if (p?.timer != null) clearTimeout(p.timer)
+    if (edgeLoop.current && !carry.current) {
+      cancelAnimationFrame(edgeLoop.current)
+      edgeLoop.current = 0
+    }
+    setDraft(null)
+    return p
+  }
+  /* What a row's empty days answer to: a press there draws, when the row
+     has room for it — never on a row whose bar is already whole. */
+  const onRow = (e: React.PointerEvent<HTMLElement>, task: Task): boolean =>
+    canWrite && !(e.target as HTMLElement).closest('[data-bar], [data-timeline-name]')
+  const rowHandlers = (task: Task) => ({
+    onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
+      if (e.button !== 0 || carry.current || pen.current || !onRow(e, task)) return
+      const day = dayAt(e.clientX)
+      if (day === null) return
+      const how = penOf(task, day)
+      if (!how) return
+      const touch = e.pointerType !== 'mouse'
+      e.currentTarget.setPointerCapture(e.pointerId)
+      pen.current = {
+        task,
+        how,
+        from: day,
+        to: day,
+        x0: e.clientX,
+        y0: e.clientY,
+        lastX: e.clientX,
+        pointer: e.pointerId,
+        el: e.currentTarget,
+        touch,
+        ready: !touch,
+        started: false,
+        /* A finger holds before it draws, as it does before it carries. */
+        timer: touch
+          ? window.setTimeout(() => {
+              const p = pen.current
+              if (!p) return
+              p.ready = true
+              p.timer = null
+              setGhostAt({ id: task.id, day })
+              if (navigator.vibrate) navigator.vibrate(8)
+            }, HOLD_MS)
+          : null,
+      }
+    },
+    onPointerMove: (e: React.PointerEvent<HTMLElement>) => {
+      const p = pen.current
+      if (!p) {
+        /* Under a mouse, the day a press would draw on, quietly. */
+        if (e.pointerType !== 'mouse' || carry.current || !onRow(e, task)) {
+          if (ghostAt) setGhostAt(null)
+          return
+        }
+        const day = dayAt(e.clientX)
+        const at = day !== null && penOf(task, day) ? { id: task.id, day } : null
+        if (at?.id !== ghostAt?.id || at?.day !== ghostAt?.day) setGhostAt(at)
+        return
+      }
+      if (e.pointerId !== p.pointer) return
+      if (!p.started) {
+        if (Math.hypot(e.clientX - p.x0, e.clientY - p.y0) < THRESHOLD) return
+        /* Moved before the hold answered: it was a scroll, not a drawing. */
+        if (!p.ready) {
+          stopDrawing()
+          return
+        }
+        p.started = true
+        setGhostAt(null)
+        const m = drafted(p)
+        setDraft(m ? { id: task.id, mark: m } : null)
+        if (!edgeLoop.current) edgeLoop.current = requestAnimationFrame(edge)
+      }
+      drawTo(e.clientX)
+    },
+    onPointerUp: (e: React.PointerEvent<HTMLElement>) => {
+      const p = pen.current
+      if (!p || e.pointerId !== p.pointer) return
+      const m = p.started ? drafted(p) : null
+      stopDrawing()
+      setGhostAt(null)
+      const t = p.task
+      const before = { starts_on: t.starts_on ?? null, due_on: t.due_on ?? null }
+      let local: Partial<Task>
+      let sent: Record<string, string | null>
+      if (p.started) {
+        if (!m || m.kind !== 'bar') return
+        /* Drawn: both dates, one request. */
+        sent = { starts_on: isoOf(m.from), due_on: isoOf(m.to) }
+        local = sent
+      } else {
+        /* A press without a drag — a click, or a hold let go — is the day
+           it is due, alone: a diamond. Not on a diamond's row, where only
+           a drag toward it draws. A finger that never held drew nothing. */
+        if (!p.ready || p.how !== 'span') return
+        sent = { due_on: isoOf(p.from) }
+        local = datesInOrder(before, { due_on: isoOf(p.from) })
+      }
+      undone.current.push({ kind: 'dates', id: t.id, ...before })
+      void patch(t.id, local, sent)
+    },
+    onPointerCancel: () => {
+      stopDrawing()
+      setGhostAt(null)
+    },
+    onPointerLeave: (e: React.PointerEvent<HTMLElement>) => {
+      if (e.pointerType === 'mouse' && !pen.current && ghostAt?.id === task.id) setGhostAt(null)
+    },
+  })
+  /* Escape lets go of a drawing, and nothing is written. */
+  useEffect(() => {
+    if (!draft) return
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      e.preventDefault()
+      stopDrawing()
+    }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  })
+  /* A finger that held is drawing: its moves are not a scroll. */
+  useEffect(() => {
+    const touch = (e: TouchEvent) => {
+      if (pen.current?.ready && pen.current.touch && e.cancelable) e.preventDefault()
+    }
+    window.addEventListener('touchmove', touch, { passive: false })
+    return () => window.removeEventListener('touchmove', touch)
+  }, [])
+
+  /* A list's next page, as its band's end comes near — the board's own
+     read by list. The rows arrive at the end of their band, under the
+     pointer rather than above it. */
+  const ends = rows.rows.filter((r): r is Extract<Row, { kind: 'add' }> => r.kind === 'add')
+  useEffect(() => {
+    for (const r of ends) if (r.top <= view.top + 2 * view.height && unread(r.list.id) > 0) void more(r.list.id)
+  })
+
+  /* ------------------------------------------------- moving a row, up or down */
+
+  /*
+   * A row carried by its name, up and down, as a card is carried on the
+   * board: to another place in its band, or to another band — another list.
+   * Let go, it is the board's own move (`moveTo`): the same splice, the same
+   * `PATCH` with `list_id` and `after`, and ⌘Z the same way back. Only on the
+   * names, and only up and down: the scale's drags are sideways, so the two
+   * never meet. Where it would land is a line across the band.
+   */
+  const [lifted, setLifted] = useState<{ id: string; dy: number; spot: { column: string; index: number; y: number } | null } | null>(null)
+  const lift = useRef<{
+    task: Task
+    x0: number
+    y0: number
+    top0: number
+    pointer: number
+    el: HTMLElement
+    ready: boolean
+    started: boolean
+    timer: number | null
+    lastY: number
+  } | null>(null)
+  /** A press that carried a row is not also a press that opens it. */
+  const carried = useRef(false)
+  const liftLoop = useRef(0)
+  useCarrying(lifted !== null)
+  /** Where a row let go of at this height would land: which list, and how
+      far down the rows that stay. */
+  const spotAt = (clientY: number, id: string): { column: string; index: number; y: number } | null => {
+    const el = scroller.current
+    if (!el) return null
+    const y = clientY - el.getBoundingClientRect().top + el.scrollTop - HEADER
+    let band: Extract<Row, { kind: 'band' }> | null = null
+    let index = 0
+    for (const r of rows.rows) {
+      if (r.kind === 'band') {
+        if (r.top > y && band) break
+        band = r
+        index = 0
+        continue
+      }
+      if (!band || r.top + ROW / 2 < y) {
+        if (r.kind === 'task' && r.task.id !== id) index++
+        continue
+      }
+      /* The first row of this band whose middle is under the pointer. */
+      if (r.kind === 'task' && r.task.id === id) continue
+      return { column: band.list.id, index, y: r.top }
+    }
+    if (!band) return null
+    /* Past a band's last row, or on a folded band: its end, or its top. */
+    if (isShut(band.list.id)) return { column: band.list.id, index: 0, y: band.top + BAND }
+    return { column: band.list.id, index, y: band.top + BAND + index * ROW }
+  }
+  const liftTo = (clientY: number) => {
+    const l = lift.current
+    const el = scroller.current
+    if (!l || !el) return
+    l.lastY = clientY
+    setLifted({ id: l.task.id, dy: clientY - l.y0 + (el.scrollTop - l.top0), spot: spotAt(clientY, l.task.id) })
+  }
+  const liftEdge = () => {
+    const l = lift.current
+    const el = scroller.current
+    if (!l?.started || !el) {
+      liftLoop.current = 0
+      return
+    }
+    const box = el.getBoundingClientRect()
+    const step = l.lastY < box.top + HEADER + EDGE ? -EDGE_SPEED : l.lastY > box.bottom - EDGE ? EDGE_SPEED : 0
+    if (step) {
+      el.scrollTop += step
+      liftTo(l.lastY)
+    }
+    liftLoop.current = requestAnimationFrame(liftEdge)
+  }
+  const putDown = (commit: boolean) => {
+    const l = lift.current
+    lift.current = null
+    if (l?.timer != null) clearTimeout(l.timer)
+    if (liftLoop.current) cancelAnimationFrame(liftLoop.current)
+    liftLoop.current = 0
+    const spot = lifted?.spot ?? null
+    setLifted(null)
+    if (!l?.started) return
+    carried.current = true
+    if (commit && spot) moveTo(l.task.id, { column: spot.column, index: spot.index })
+  }
+  const nameHandlers = (task: Task, _list: List) => ({
+    onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
+      carried.current = false
+      if (e.button !== 0 || !canWrite || lift.current) return
+      const touch = e.pointerType !== 'mouse'
+      lift.current = {
+        task,
+        x0: e.clientX,
+        y0: e.clientY,
+        top0: scroller.current?.scrollTop ?? 0,
+        pointer: e.pointerId,
+        el: e.currentTarget,
+        ready: !touch,
+        started: false,
+        lastY: e.clientY,
+        /* A finger holds first, as on the board. */
+        timer: touch
+          ? window.setTimeout(() => {
+              const l = lift.current
+              if (!l) return
+              l.ready = true
+              l.timer = null
+              if (navigator.vibrate) navigator.vibrate(8)
+            }, HOLD_MS)
+          : null,
+      }
+    },
+    onPointerMove: (e: React.PointerEvent<HTMLElement>) => {
+      const l = lift.current
+      if (!l || e.pointerId !== l.pointer) return
+      if (!l.started) {
+        const dx = Math.abs(e.clientX - l.x0)
+        const dy = Math.abs(e.clientY - l.y0)
+        if (Math.hypot(dx, dy) < THRESHOLD) return
+        /* Sideways, or before a finger's hold: not a carry. */
+        if (dx > dy || !l.ready) {
+          putDown(false)
+          return
+        }
+        l.started = true
+        /* Held once it is a carry, not on the press: a press on the name
+           still opens the task. */
+        l.el.setPointerCapture(l.pointer)
+        liftLoop.current = requestAnimationFrame(liftEdge)
+      }
+      liftTo(e.clientY)
+    },
+    onPointerUp: (e: React.PointerEvent<HTMLElement>) => {
+      if (lift.current && e.pointerId === lift.current.pointer) putDown(true)
+    },
+    onPointerCancel: () => putDown(false),
+  })
+  /* Escape puts a carried row back where it was. */
+  useEffect(() => {
+    if (!lifted) return
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      e.preventDefault()
+      putDown(false)
+    }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  })
+
   /* Escape puts it back. */
   useEffect(() => {
     if (!live) return
@@ -447,114 +874,11 @@ export function TimelineView({
     return () => window.removeEventListener('keydown', key)
   }, [live, letGo])
 
-  /* ------------------------------------------------ No dates, and its drag */
-
-  const [loose, setLoose] = useState<Task[]>(() => recall(`loose:${projectId}`) ?? [])
-  const looseCursor = useRef<string | null>(null)
-  const looseAsking = useRef(false)
-  const readLoose = useCallback(
-    async (more: boolean) => {
-      if (looseAsking.current || (more && !looseCursor.current)) return
-      looseAsking.current = true
-      try {
-        type Page = { tasks: Task[]; next_cursor?: string | null }
-        const r = await api<Page>(
-          `/projects/${projectId}/tasks?dated=0&limit=200${more && looseCursor.current ? `&cursor=${encodeURIComponent(looseCursor.current)}` : ''}`,
-        )
-        numbered(r.tasks, projectId, 'task')
-        looseCursor.current = r.next_cursor ?? null
-        setLoose((was) => {
-          const next = more ? [...was, ...r.tasks.filter((t) => !was.some((w) => w.id === t.id))] : r.tasks
-          return more ? next : remember(`loose:${projectId}`, next)
-        })
-      } catch {
-        /* Nothing said: the panel keeps what it had. */
-      } finally {
-        looseAsking.current = false
-      }
-    },
-    [projectId],
-  )
-  /* Read ahead, so the panel opens whole the first time it is pressed. */
-  // biome-ignore lint/correctness/useExhaustiveDependencies: revision is the trigger: read again when the project says something changed
-  useEffect(() => void readLoose(false), [readLoose, revision])
-  /* What the panel lists: the server's undated tasks, less any given a date
-     here since, and any whose dates were taken off here — ⌘Z after a drop. */
-  const byId = useMemo(() => new Map((tasks ?? []).map((t) => [t.id, t])), [tasks])
-  const looseShown = useMemo(() => {
-    const out: Task[] = []
-    const seen = new Set<string>()
-    for (const t of tasks ?? []) {
-      if (!t.parent_id && !t.due_on && !t.starts_on) {
-        out.push(t)
-        seen.add(t.id)
-      }
-    }
-    for (const t of loose) {
-      if (seen.has(t.id)) continue
-      const now = byId.get(t.id)
-      if (now && (now.due_on || now.starts_on)) continue
-      out.push(now ?? t)
-    }
-    return out
-  }, [tasks, loose, byId])
-
-  const ghost = useRef<HTMLDivElement | null>(null)
-  const [taking, setTaking] = useState<{ task: Task; day: number | null } | null>(null)
-  const take = useRef<{ task: Task; x0: number; y0: number; pointer: number; started: boolean; day: number | null } | null>(null)
-  useCarrying(taking !== null)
-  const dayUnder = (x: number, y: number): number | null => {
-    const el = scroller.current
-    if (!el) return null
-    const box = el.getBoundingClientRect()
-    const right = box.right - (panel ? PANEL : 0)
-    if (x < box.left + NAMES || x > right || y < box.top || y > box.bottom) return null
-    return origin + Math.floor((x - box.left - NAMES + el.scrollLeft) / px)
-  }
-  const pickUp = (e: React.PointerEvent<HTMLElement>, task: Task) => {
-    if (e.button !== 0 || !canWrite || e.pointerType !== 'mouse') return
-    take.current = { task, x0: e.clientX, y0: e.clientY, pointer: e.pointerId, started: false, day: null }
-  }
-  const carryLoose = (e: React.PointerEvent<HTMLElement>) => {
-    const t = take.current
-    if (!t || e.pointerId !== t.pointer) return
-    if (!t.started) {
-      if (Math.hypot(e.clientX - t.x0, e.clientY - t.y0) < THRESHOLD) return
-      t.started = true
-      e.currentTarget.setPointerCapture(t.pointer)
-      setTaking({ task: t.task, day: null })
-    }
-    if (ghost.current) ghost.current.style.transform = `translate(${e.clientX + 12}px, ${e.clientY + 12}px)`
-    const day = dayUnder(e.clientX, e.clientY)
-    if (day !== t.day) {
-      t.day = day
-      setTaking({ task: t.task, day })
-    }
-  }
-  const dropLoose = (e: React.PointerEvent<HTMLElement>, task: Task) => {
-    const t = take.current
-    take.current = null
-    if (!t || e.pointerId !== t.pointer) return
-    setTaking(null)
-    if (!t.started) {
-      setOpen(task.id)
-      return
-    }
-    if (t.day === null) return
-    /* Given that day as its due date, into its list's band; ⌘Z takes the
-       date off again and it comes back here. */
-    const due = isoOf(t.day)
-    setTasks((now) => ((now ?? []).some((x) => x.id === task.id) ? now : [...(now ?? []), { ...task, due_on: null, starts_on: null }]))
-    undone.current.push({ kind: 'dates', id: task.id, starts_on: null, due_on: null, then: () => setUndated((n) => (n ?? 0) + 1) })
-    setUndated((n) => Math.max(0, (n ?? 1) - 1))
-    void patch(task.id, { due_on: due }, { due_on: due })
-  }
-
   /* ---------------------------------------------------------------- draw */
 
   const rowOf = useMemo(() => {
-    const m = new Map<string, Extract<Row, { kind: 'task' }>>()
-    for (const r of rows.rows) if (r.kind === 'task') m.set(r.task.id, r)
+    const m = new Map<string, { task: Task; mark: Mark; top: number }>()
+    for (const r of rows.rows) if (r.kind === 'task' && r.mark) m.set(r.task.id, { task: r.task, mark: r.mark, top: r.top })
     return m
   }, [rows])
 
@@ -605,283 +929,560 @@ export function TimelineView({
       ...(d.getUTCFullYear() === year ? {} : { year: 'numeric' }),
     })
   }
-  /* A week's or a month's name stays at the scale's left edge while any of
-     it shows, and gives way to the next one's: "ember" was a November
-     whose first day had scrolled out of sight. */
-  const heldIn = (x: number, next: number, wide: number) => Math.max(x, Math.min(view.left, next - wide))
-  const weekStarts = mondays(days.from, days.to)
+
+  /* The project's week: its first day and its weekend. */
+  const week = useWeek(projectId)
+  const off = (d: number) => week.weekend.includes(weekdayOf(d))
+  const weekStarts = mondays(days.from, days.to, week.starts)
   const monthsDrawn = monthStarts(days.from, days.to)
   const dayList: number[] = []
   for (let d = days.from; d <= days.to; d++) dayList.push(d)
 
-  const face = (t: Task) => {
-    const id = t.assignee_ids?.[0] ?? t.assignee_id
-    const p = id ? people.find((x) => x.actor_id === id) : undefined
-    return p ? <Avatar id={p.actor_id} name={p.name} url={p.avatar_url ?? null} size={20} on="var(--surface)" /> : null
+  /* The rows' own grid, drawn on each row so it scrolls with it and stays
+     inside the panel: a hairline down every day (every Monday in Months),
+     Saturday and Sunday hatched in Weeks, and a hairline over every row of
+     a band but its first. Patterns, not an element a day. */
+  const weekOf = (want: (weekday: number) => boolean, width: number) => {
+    const stops: string[] = []
+    for (let i = 0; i < 7; i++) {
+      const on = want(weekdayOf(origin + i))
+      stops.push(`${on ? '#000' : 'transparent'} ${i * px}px ${i * px + (width || px)}px`)
+      if (width && width < px) stops.push(`transparent ${i * px + width}px ${(i + 1) * px}px`)
+    }
+    return `repeating-linear-gradient(90deg, ${stops.join(', ')})`
   }
-
-  const takingDay = taking?.day ?? null
+  const dayLines =
+    scale === 'weeks'
+      ? `repeating-linear-gradient(90deg, var(--line) 0 1px, transparent 1px ${px}px)`
+      : weekOf((w) => w === week.starts, 1).replaceAll('#000', 'var(--line)')
+  /* In Weeks the line before the week's first day a step stronger: where
+     the project's week begins. */
+  const weekLines = weekOf((w) => w === week.starts, 1).replaceAll('#000', 'var(--line-strong)')
+  const weekends = weekOf((w) => week.weekend.includes(w), 0)
+  const grid = (top: number, first: boolean) => (
+    <>
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-y-0"
+        style={{
+          left: names,
+          width: scaleWidth,
+          background: [
+            ...(first ? [] : ['linear-gradient(var(--line), var(--line)) 0 0 / 100% 1px no-repeat']),
+            ...(scale === 'weeks' ? [weekLines] : []),
+            dayLines,
+          ].join(', '),
+        }}
+      />
+      {scale === 'weeks' && (
+        <div
+          aria-hidden
+          data-weekend={week.weekend.join(',')}
+          className="pointer-events-none absolute inset-y-0"
+          style={{
+            left: names,
+            width: scaleWidth,
+            background: HATCH,
+            backgroundPosition: `0 ${-top}px`,
+            maskImage: weekends,
+            WebkitMaskImage: weekends,
+          }}
+        />
+      )}
+    </>
+  )
+  /* A row's name on the panel, inside the block's four: the band's first
+     and last rows round the panel's corners on the names' side. */
+  const cell = (first: boolean, last: boolean): React.CSSProperties => ({
+    left: SIDE + INSET,
+    width: names - SIDE - INSET - 1,
+    ...(first ? { borderTopLeftRadius: CORNER } : {}),
+    ...(last ? { borderBottomLeftRadius: CORNER } : {}),
+  })
 
   return (
     <div data-timeline className="-mb-6 flex min-h-0 flex-1 flex-col">
-      <TimelineBar timeline={timeline} undated={undated} />
-      <div className="relative flex min-h-0 flex-1 flex-col">
-        <div
-          ref={scroller}
-          data-timeline-scroll
-          onScroll={onScroll}
-          className="relative min-h-0 flex-1 overflow-auto"
-          style={{ overscrollBehaviorX: 'contain', background: 'var(--surface)', borderTop: '1px solid var(--line)' }}
-        >
-          {ready && (
-            <div className="relative" style={{ width: NAMES + scaleWidth, height: HEADER + bodyHeight }}>
-              {/* The scale's head: the larger unit above, the smaller under it. */}
-              <div
-                className="sticky top-0 z-[3]"
-                style={{ height: HEADER, background: 'var(--surface)', borderBottom: '1px solid var(--line)' }}
-              >
-                <div
-                  className="sticky left-0 z-[1]"
-                  style={{ width: NAMES, height: HEADER, background: 'var(--surface)', borderRight: '1px solid var(--line)' }}
-                />
-                {scale === 'weeks'
-                  ? weekStarts.map((d) => (
+      {/* The new-task window, with the band's list chosen. */}
+      <NewDialog open={adding !== null} what={taskWhat(adding ?? undefined)} onClose={() => setAdding(null)} onMade={load} />
+      <div className="flex min-h-0 flex-1">
+        <div className="relative flex min-h-0 min-w-px flex-1 flex-col">
+          <div
+            ref={scroller}
+            data-timeline-scroll
+            onScroll={onScroll}
+            className="relative min-h-0 flex-1 overflow-auto"
+            style={{ overscrollBehaviorX: 'contain', background: BODY, borderRadius: `calc(var(--r-card) + ${SIDE}px)` }}
+          >
+            {ready && (
+              /* Clipped, not scrolled: a bar dated past the reach is cut at
+               its edge rather than widening the scale. `clip` keeps the
+               names and the head sticky, where `hidden` would not. */
+              <div className="relative" style={{ width: names + scaleWidth, height: HEADER + bodyHeight, overflowX: 'clip' }}>
+                {/* The scale's head, as the author's reference draws it: the
+                  month's name over its first day, every day's number under
+                  it — dimmer at the weekend — and today's with a dot. */}
+                <div className="sticky top-0 z-[3]" style={{ height: HEADER, background: BODY, borderBottom: '1px solid var(--line)' }}>
+                  <div
+                    className="sticky left-0 z-[1]"
+                    style={{ width: names, height: HEADER, background: BODY, borderRight: '1px solid var(--line)' }}
+                  />
+                  {scale === 'weeks' &&
+                    dayList
+                      .filter(off)
+                      .map((d) => (
+                        <span
+                          key={`h${d}`}
+                          aria-hidden
+                          className="absolute bottom-0"
+                          style={{ left: names + xOf(d), width: px, height: 24, background: HATCH }}
+                        />
+                      ))}
+                  {/* Each month a box as wide as its days, its name sticky inside
+                    it: held at the scale's left edge by the compositor while
+                    the month goes by, and pushed out by the next one's, as a
+                    sticky header is — nothing computed per frame. */}
+                  {monthsDrawn.map((d) => (
+                    <div
+                      key={`m${d}`}
+                      data-month={isoOf(d)}
+                      className="pointer-events-none absolute top-1"
+                      style={{ left: names + xOf(d), width: (nextMonth(d) - d) * px, height: 20 }}
+                    >
                       <span
-                        key={`w${d}`}
-                        className="absolute top-1 whitespace-nowrap pl-2 text-sm font-medium text-ink-2"
-                        style={{ left: NAMES + heldIn(xOf(d), xOf(d + 7), 72), lineHeight: '20px' }}
-                      >
-                        {writtenDay(isoOf(d))}
-                      </span>
-                    ))
-                  : monthsDrawn.map((d) => (
-                      <span
-                        key={`m${d}`}
-                        className="absolute top-1 whitespace-nowrap pl-2 text-sm font-medium text-ink-2"
-                        style={{ left: NAMES + heldIn(xOf(d), xOf(nextMonth(d)), 128), lineHeight: '20px' }}
+                        data-month-name
+                        className="sticky inline-block whitespace-nowrap pl-1 text-sm font-medium text-ink"
+                        style={{ left: names, lineHeight: '20px' }}
                       >
                         {monthName(d)}
                       </span>
-                    ))}
-                {scale === 'weeks'
-                  ? dayList.map((d) => (
-                      <span
-                        key={`d${d}`}
-                        className="absolute flex items-center justify-center text-xs tabular-nums"
-                        style={{
-                          left: NAMES + xOf(d),
-                          top: 24,
-                          width: px,
-                          height: 20,
-                          color: d === today ? 'var(--on-accent)' : isWeekend(d) ? 'var(--ink-3)' : 'var(--ink-2)',
-                        }}
-                      >
-                        {d === today && (
-                          <span className="absolute inset-x-1 inset-y-0 rounded-full" style={{ background: 'var(--accent)' }} />
-                        )}
-                        <span className="relative">{dateOf(d)}</span>
-                      </span>
-                    ))
-                  : weekStarts.map((d) => (
-                      <span
-                        key={`n${d}`}
-                        className="absolute text-xs tabular-nums text-ink-3"
-                        style={{ left: NAMES + xOf(d) + 4, top: 24, lineHeight: '20px' }}
-                      >
-                        {dateOf(d)}
-                      </span>
-                    ))}
-              </div>
-
-              <div className="relative" style={{ height: bodyHeight }}>
-                {/* Behind the names, down the whole height: what scrolls under
-                  them goes out of sight there, rows or not. */}
-                <div
-                  aria-hidden
-                  className="sticky left-0 z-[2]"
-                  style={{ width: NAMES, height: bodyHeight, background: 'var(--surface)', borderRight: '1px solid var(--line)' }}
-                />
-                {/* The ground: weekends shaded, a line at each week or month,
-                  today in the accent, and the day a task is carried to. */}
-                <div className="pointer-events-none absolute inset-y-0" style={{ left: NAMES, width: scaleWidth }}>
-                  {dayList.filter(isWeekend).map((d) => (
-                    <div key={`s${d}`} className="absolute inset-y-0" style={{ left: xOf(d), width: px, background: 'var(--band)' }} />
+                    </div>
                   ))}
-                  {(scale === 'weeks' ? weekStarts : monthsDrawn).map((d) => (
-                    <div key={`l${d}`} className="absolute inset-y-0" style={{ left: xOf(d), width: 1, background: 'var(--line)' }} />
+                  {(scale === 'weeks' ? dayList : weekStarts).map((d) => (
+                    <span
+                      key={`d${d}`}
+                      data-today={d === today || undefined}
+                      data-day-head={isoOf(d)}
+                      data-off={off(d) || undefined}
+                      className="absolute flex justify-center text-xs tabular-nums"
+                      style={{
+                        left: names + xOf(d),
+                        top: 24,
+                        width: scale === 'weeks' ? px : 7 * px,
+                        height: 20,
+                        justifyContent: scale === 'weeks' ? 'center' : 'flex-start',
+                        paddingLeft: scale === 'weeks' ? 0 : 4,
+                        color: d === today ? 'var(--accent)' : off(d) ? 'var(--ink-3)' : 'var(--ink-2)',
+                        fontWeight: d === today ? 600 : undefined,
+                      }}
+                    >
+                      {dateOf(d)}
+                      {d === today && (
+                        <span
+                          aria-hidden
+                          className="absolute bottom-0 size-1 rounded-full"
+                          style={{ background: 'var(--accent)', left: px / 2 - 2 }}
+                        />
+                      )}
+                    </span>
                   ))}
-                  {takingDay !== null && (
-                    <div className="absolute inset-y-0" style={{ left: xOf(takingDay), width: px, background: 'var(--accent-soft)' }} />
+                  {/* Today's dot, under its number in Months too, where the
+                    numbers are the Mondays'. */}
+                  {scale === 'months' && (
+                    <span
+                      aria-hidden
+                      className="absolute size-1 rounded-full"
+                      style={{ background: 'var(--accent)', left: names + xOf(today) + px / 2 - 2, top: 40 }}
+                    />
                   )}
-                  <div
-                    data-testid="timeline-today-line"
-                    className="absolute inset-y-0"
-                    style={{ left: xOf(today) + px / 2 - 1, width: 2, background: 'var(--accent)' }}
-                  />
                 </div>
 
-                {/* The arrows, one drawing over what is drawn. */}
-                {shownArrows.length > 0 && (
-                  <svg
-                    data-arrows
-                    aria-hidden
-                    className="pointer-events-none absolute top-0 overflow-visible"
-                    style={{ left: NAMES, width: 1, height: 1 }}
-                  >
-                    <defs>
-                      {(['quiet', 'late', 'lit'] as const).map((k) => (
-                        <marker
-                          key={k}
-                          id={`tl-head-${k}`}
-                          viewBox="0 0 8 8"
-                          refX="7"
-                          refY="4"
-                          markerWidth="8"
-                          markerHeight="8"
-                          markerUnits="userSpaceOnUse"
-                          orient="auto"
-                        >
-                          <path d="M0 0L8 4L0 8Z" fill={k === 'late' ? 'var(--danger)' : k === 'lit' ? 'var(--ink-2)' : 'var(--ink-3)'} />
-                        </marker>
-                      ))}
-                    </defs>
-                    {shownArrows.map((a) => (
-                      <path
-                        key={a.key}
-                        data-arrow={a.key}
-                        data-late={a.late || undefined}
-                        d={a.d}
-                        fill="none"
-                        strokeWidth={1.5}
-                        stroke={a.late ? 'var(--danger)' : a.lit ? 'var(--ink-2)' : 'var(--ink-3)'}
-                        markerEnd={`url(#tl-head-${a.late ? 'late' : a.lit ? 'lit' : 'quiet'})`}
-                        style={{ opacity: hovered && !a.lit ? 0.24 : 1 }}
-                      />
-                    ))}
-                  </svg>
-                )}
-
-                {drawn.map((r) =>
-                  r.kind === 'band' ? (
-                    <Band
-                      key={`b${r.list.id}`}
-                      list={r.list}
-                      count={r.count}
-                      top={r.top}
-                      shut={isShut(r.list.id)}
-                      onFold={() => narrow(r.list.id, !isShut(r.list.id))}
-                      width={NAMES + scaleWidth}
-                    />
-                  ) : (
-                    <div
-                      key={r.task.id}
-                      data-timeline-row={r.task.id}
-                      className="absolute left-0"
-                      style={{ top: r.top, height: ROW, width: NAMES + scaleWidth }}
-                    >
-                      <button
-                        type="button"
-                        data-timeline-name={r.task.number}
-                        onClick={() => setOpen(r.task.id)}
-                        className="sticky left-0 z-[2] flex h-full items-center gap-2 pr-4 pl-4 text-left mouse:hover:bg-[var(--hover)]"
-                        style={{ width: NAMES, background: 'var(--surface)', borderRight: '1px solid var(--line)' }}
+                <div className="relative" style={{ height: bodyHeight }}>
+                  {/* Behind the names, down the whole height: what scrolls under
+                  them goes out of sight there, rows or not. */}
+                  <div aria-hidden className="sticky left-0 z-[2]" style={{ width: names, height: bodyHeight, background: BODY }} />
+                  {/* Each band the List view's block: its ground, and the
+                      panel its rows sit on, inset under its head — held to the
+                      window's width so their corners show at both ends. */}
+                  {rows.blocks
+                    .filter((b) => b.bottom >= yFrom && b.top <= yTo)
+                    .map((b) => (
+                      <div
+                        key={`g${b.id}`}
+                        aria-hidden
+                        className="pointer-events-none absolute left-0"
+                        style={{ top: b.top, height: b.bottom - b.top, width: names + scaleWidth }}
                       >
-                        <span className="shrink-0 text-sm tabular-nums text-ink-3">
-                          {projectKey}-{r.task.number}
-                        </span>
-                        <span
-                          className="min-w-0 flex-1 truncate text-base"
-                          style={{ color: r.task.completed_at ? 'var(--ink-3)' : 'var(--ink)' }}
+                        <div
+                          className="sticky h-full"
+                          style={{ left: SIDE, width: Math.max(0, view.width - 2 * SIDE), borderRadius: 'var(--r-card)', background: HEAD }}
                         >
-                          {r.task.title}
-                        </span>
-                        {face(r.task)}
-                      </button>
-                      <Bar
-                        task={r.task}
-                        list={r.list}
-                        mark={markAt(r.task.id, r.mark)}
-                        x={(d) => NAMES + xOf(d)}
-                        px={px}
-                        today={today}
-                        carried={live?.id === r.task.id}
-                        held={held === r.task.id}
-                        canWrite={canWrite}
-                        onPointerDown={(e) => press(e, r.task, r.mark)}
-                        onPointerMove={drag}
-                        onPointerUp={(e) => release(e, r.task)}
-                        onPointerCancel={() => letGo(false)}
-                        onHover={(on) => setHovered(on ? r.task.id : null)}
-                      />
-                      {live?.id === r.task.id && <Said mark={live.mark} x={(d) => NAMES + xOf(d)} px={px} below={r.top < ROW} />}
+                          {b.panel && (
+                            <div
+                              className="absolute"
+                              style={{
+                                left: INSET,
+                                right: INSET,
+                                top: b.panel.top - b.top,
+                                height: b.panel.bottom - b.panel.top,
+                                borderRadius: CORNER,
+                                background: PANEL,
+                              }}
+                            />
+                          )}
+                        </div>
+                        {/* And its names' half again, over what scrolls under
+                            the names: the same block and panel, concentric —
+                            the block's corner sixteen, the panel inset four
+                            and its corner twelve — open to the right, where
+                            the scale goes on. */}
+                        <div
+                          className="sticky z-[2] h-full"
+                          style={{
+                            marginTop: -(b.bottom - b.top),
+                            left: SIDE,
+                            width: names - SIDE,
+                            borderTopLeftRadius: 'var(--r-card)',
+                            borderBottomLeftRadius: 'var(--r-card)',
+                            background: HEAD,
+                          }}
+                        >
+                          {b.panel && (
+                            <div
+                              className="absolute right-0"
+                              style={{
+                                left: INSET,
+                                top: b.panel.top - b.top,
+                                height: b.panel.bottom - b.panel.top,
+                                borderTopLeftRadius: CORNER,
+                                borderBottomLeftRadius: CORNER,
+                                background: PANEL,
+                                borderRight: '1px solid var(--line)',
+                              }}
+                            />
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  {/* Today, one line from the head's dot to the foot, over the
+                    bands' heads as over the rows. */}
+                  <div
+                    data-testid="timeline-today-line"
+                    className="pointer-events-none absolute inset-y-0"
+                    style={{ left: names + xOf(today) + px / 2 - 1, width: 2, background: 'var(--accent)' }}
+                  />
+                  {/* The arrows, one drawing over what is drawn. */}
+                  {shownArrows.length > 0 && (
+                    <svg
+                      data-arrows
+                      aria-hidden
+                      className="pointer-events-none absolute top-0 overflow-visible"
+                      style={{ left: names, width: 1, height: 1 }}
+                    >
+                      <defs>
+                        {(['quiet', 'late', 'lit'] as const).map((k) => (
+                          <marker
+                            key={k}
+                            id={`tl-head-${k}`}
+                            viewBox="0 0 8 8"
+                            refX="7"
+                            refY="4"
+                            markerWidth="8"
+                            markerHeight="8"
+                            markerUnits="userSpaceOnUse"
+                            orient="auto"
+                          >
+                            <path d="M0 0L8 4L0 8Z" fill={k === 'late' ? 'var(--danger)' : k === 'lit' ? 'var(--ink-2)' : 'var(--ink-3)'} />
+                          </marker>
+                        ))}
+                      </defs>
+                      {shownArrows.map((a) => (
+                        <path
+                          key={a.key}
+                          data-arrow={a.key}
+                          data-late={a.late || undefined}
+                          d={a.d}
+                          fill="none"
+                          strokeWidth={1.5}
+                          stroke={a.late ? 'var(--danger)' : a.lit ? 'var(--ink-2)' : 'var(--ink-3)'}
+                          markerEnd={`url(#tl-head-${a.late ? 'late' : a.lit ? 'lit' : 'quiet'})`}
+                          style={{ opacity: hovered && !a.lit ? 0.24 : 1 }}
+                        />
+                      ))}
+                    </svg>
+                  )}
+
+                  {drawn.map((r) => {
+                    if (r.kind === 'band')
+                      return (
+                        <Band
+                          names={names}
+                          key={`b${r.list.id}`}
+                          id={r.list.id}
+                          mark={<Dot icon={r.list.icon} color={r.list.color} />}
+                          name={r.list.name}
+                          count={r.count + unread(r.list.id)}
+                          top={r.top}
+                          shut={isShut(r.list.id)}
+                          onFold={() => narrow(r.list.id, !isShut(r.list.id))}
+                          width={names + scaleWidth}
+                        />
+                      )
+                    if (r.kind === 'add')
+                      return (
+                        /* The band's last row: a task made from here is made
+                         in this list, and its dates are drawn on its row. */
+                        <div
+                          key={`a${r.list.id}`}
+                          data-timeline-add={r.list.id}
+                          className="absolute left-0"
+                          style={{ top: r.top, height: ROW, width: names + scaleWidth }}
+                        >
+                          {grid(r.top, r.first)}
+                          <div
+                            data-timeline-add-cell
+                            className="sticky left-0 z-[2] flex h-full items-center pl-2"
+                            style={cell(r.first, true)}
+                          >
+                            {!r.first && <Rule />}
+                            {canMake && (
+                              <button
+                                type="button"
+                                data-testid={`timeline-add-${r.list.id}`}
+                                onClick={() => setAdding(r.list.id)}
+                                className="flex h-8 items-center gap-2 pr-3 pl-2 text-base text-ink-3 transition-colors"
+                              >
+                                <Icon name="plusThin" size={16} />
+                                {MAKE.addTask}
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      )
+                    const colour = markColor(r.list.icon, r.list.color)
+                    const ghost = ghostAt?.id === r.task.id && draft === null ? ghostAt.day : null
+                    const drawing = draft?.id === r.task.id ? draft.mark : null
+                    return (
+                      <div
+                        key={r.task.id}
+                        data-timeline-row={r.task.id}
+                        data-dateless={r.mark ? undefined : r.task.number}
+                        data-lifted={lifted?.id === r.task.id || undefined}
+                        {...rowHandlers(r.task)}
+                        className="absolute left-0"
+                        style={{
+                          top: r.top,
+                          height: ROW,
+                          width: names + scaleWidth,
+                          ...(lifted?.id === r.task.id
+                            ? { transform: `translateY(${lifted.dy}px)`, zIndex: 4, opacity: 0.92, boxShadow: 'var(--card-shadow)' }
+                            : {}),
+                        }}
+                      >
+                        {grid(r.top, r.first)}
+                        {/* A press opens the task, as a card's; not a button,
+                            since the face inside it is one. */}
+                        <div
+                          role="button"
+                          tabIndex={0}
+                          data-timeline-name={r.task.number}
+                          onClick={() => {
+                            if (carried.current) carried.current = false
+                            else setOpen(r.task.id)
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return
+                            e.preventDefault()
+                            setOpen(r.task.id)
+                          }}
+                          className="sticky left-0 z-[2] flex h-full cursor-default items-center gap-2 pr-4 pl-4 text-left"
+                          style={{ ...cell(r.first, false), touchAction: 'pan-x' }}
+                          {...nameHandlers(r.task, r.list)}
+                        >
+                          {!r.first && <Rule />}
+                          {answers.shows.id && (
+                            <span className="shrink-0 text-sm tabular-nums text-ink-3">
+                              {projectKey}-{r.task.number}
+                            </span>
+                          )}
+                          <span
+                            className="min-w-0 flex-1 truncate text-base"
+                            style={{ color: r.task.completed_at ? 'var(--ink-3)' : 'var(--ink)' }}
+                          >
+                            {r.task.title}
+                          </span>
+                          {/* Who has it: the List row's own picker, in a slot
+                              of its own so a title never moves when somebody
+                              is picked. Its presses are its own — not a carry
+                              of the row, not the task opening. */}
+                          {answers.shows.who && (
+                            <span
+                              data-no-drag
+                              data-timeline-who
+                              className="relative flex h-5 w-8 shrink-0 items-center justify-end"
+                              onPointerDown={(e) => e.stopPropagation()}
+                              onClick={(e) => e.stopPropagation()}
+                              onKeyDown={(e) => e.stopPropagation()}
+                            >
+                              <WhoPick
+                                people={people}
+                                value={whoOf(r.task)}
+                                said={r.task.title}
+                                disabled={!canWrite}
+                                task={r.task.id}
+                                project={projectId}
+                                working={workingAgent(r.task, underWay(r.list.icon), people)?.name ?? null}
+                                onPick={(to) => void patch(r.task.id, { assignee_ids: to }, given(to))}
+                              />
+                            </span>
+                          )}
+                        </div>
+                        {/* The empty day a press would draw on, under the pointer. */}
+                        {ghost !== null && (
+                          <span
+                            aria-hidden
+                            data-testid="timeline-ghost"
+                            className="pointer-events-none absolute"
+                            style={{
+                              left: names + xOf(ghost),
+                              top: (ROW - BAR) / 2,
+                              width: px,
+                              height: BAR,
+                              borderRadius: px >= 32 ? 8 : 4,
+                              background: 'var(--hover)',
+                            }}
+                          />
+                        )}
+                        {/* The bar being drawn, in its list's colour. */}
+                        {drawing && drawing.kind === 'bar' && (
+                          <span
+                            aria-hidden
+                            data-testid="timeline-draft"
+                            className="pointer-events-none absolute"
+                            style={{
+                              left: names + xOf(drawing.from),
+                              top: (ROW - BAR) / 2,
+                              width: (drawing.to - drawing.from + 1) * px,
+                              height: BAR,
+                              borderRadius: px >= 32 ? 8 : 4,
+                              background: colour,
+                              opacity: 0.64,
+                            }}
+                          />
+                        )}
+                        {r.mark && (
+                          <Bar
+                            task={r.task}
+                            list={r.list}
+                            mark={markAt(r.task.id, r.mark)}
+                            x={(d) => names + xOf(d)}
+                            px={px}
+                            today={today}
+                            carried={live?.id === r.task.id}
+                            held={held === r.task.id}
+                            canWrite={canWrite}
+                            onPointerDown={(e) => press(e, r.task, r.mark!)}
+                            onPointerMove={drag}
+                            onPointerUp={(e) => release(e, r.task)}
+                            onPointerCancel={() => letGo(false)}
+                            onHover={(on) => setHovered(on ? r.task.id : null)}
+                          />
+                        )}
+                        {live?.id === r.task.id && <Said mark={live.mark} x={(d) => names + xOf(d)} px={px} below={r.top < ROW} />}
+                        {drawing && <Said mark={drawing} x={(d) => names + xOf(d)} px={px} below={r.top < ROW} />}
+                      </div>
+                    )
+                  })}
+                  {/* The panels' right ends, held to the window's edge: the
+                      block's ground and the panel's corners over the rows'
+                      lines and bars, so they end inside the panel's radius. */}
+                  {rows.blocks
+                    .filter((b) => b.panel && b.bottom >= yFrom && b.top <= yTo)
+                    .map((b) => (
+                      <div
+                        key={`c${b.id}`}
+                        aria-hidden
+                        className="pointer-events-none absolute left-0 z-[1] flex justify-end"
+                        style={{ top: b.panel!.top, height: b.panel!.bottom - b.panel!.top, width: names + scaleWidth }}
+                      >
+                        <div className="sticky right-0 h-full" style={{ width: SIDE + INSET + CORNER }}>
+                          <div className="absolute inset-y-0 right-0" style={{ width: SIDE, background: BODY }} />
+                          <div className="absolute inset-y-0" style={{ right: SIDE, width: INSET, background: HEAD }} />
+                          <div
+                            className="absolute top-0"
+                            style={{
+                              right: SIDE + INSET,
+                              width: CORNER,
+                              height: CORNER,
+                              background: `radial-gradient(circle at 0 100%, transparent ${CORNER - 0.5}px, ${HEAD} ${CORNER}px)`,
+                            }}
+                          />
+                          <div
+                            className="absolute bottom-0"
+                            style={{
+                              right: SIDE + INSET,
+                              width: CORNER,
+                              height: CORNER,
+                              background: `radial-gradient(circle at 0 0, transparent ${CORNER - 0.5}px, ${HEAD} ${CORNER}px)`,
+                            }}
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  {/* Where a carried row would land. */}
+                  {lifted?.spot && (
+                    <div
+                      aria-hidden
+                      data-testid="timeline-drop-line"
+                      className="pointer-events-none absolute left-0 z-[5]"
+                      style={{ top: lifted.spot.y - 1, height: 2, width: names + scaleWidth }}
+                    >
+                      <div className="sticky left-0 h-full" style={{ width: view.width, background: 'var(--accent)' }} />
                     </div>
-                  ),
-                )}
+                  )}
+                </div>
               </div>
-            </div>
-          )}
-        </div>
-
-        {/* Nothing dated yet: said once, over the scale, and nothing else. */}
-        {ready && !dated && (
-          <div
-            className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-1"
-            style={{ paddingLeft: NAMES }}
-          >
-            <p className="text-base font-medium text-ink">{W.nothingDated}</p>
-            <p className="text-base text-ink-3">{W.giveADate}</p>
+            )}
           </div>
-        )}
-
-        {panel && (
-          <NoDates
-            tasks={looseShown}
-            projectKey={projectKey}
-            canWrite={canWrite}
-            onClose={() => setPanel(false)}
-            onMore={() => void readLoose(true)}
-            onPointerDown={pickUp}
-            onPointerMove={carryLoose}
-            onPointerUp={dropLoose}
-            onPointerCancel={() => {
-              take.current = null
-              setTaking(null)
-            }}
-            takingId={taking?.task.id ?? null}
-          />
-        )}
-      </div>
-
-      {taking && (
-        <div
-          ref={ghost}
-          aria-hidden
-          className="pointer-events-none fixed top-0 left-0 z-50 flex max-w-80 items-center gap-2 rounded-[var(--r-row)] px-3 py-2"
-          style={{
-            transform: `translate(${(take.current?.x0 ?? 0) + 12}px, ${(take.current?.y0 ?? 0) + 12}px)`,
-            background: 'var(--card)',
-            boxShadow: 'var(--card-shadow), 0 8px 24px rgb(0 0 0 / 0.12)',
-          }}
-        >
-          <span className="truncate text-base text-ink">{taking.task.title}</span>
-          {takingDay !== null && <span className="shrink-0 text-sm tabular-nums text-ink-2">{writtenDay(isoOf(takingDay))}</span>}
+          {/* The names column's edge: dragged to widen or narrow it, a
+            double-click to put it back. Over the scroller, not in it, so it
+            does not travel with the scale. */}
+          <div aria-hidden={false} className="pointer-events-none absolute top-0 bottom-0 left-0" style={{ width: names }}>
+            <div className="pointer-events-auto absolute inset-y-0 right-0 w-0">
+              <Resizer
+                width={names}
+                onChange={setNames}
+                onReset={() => setNamesWidth(NAMES)}
+                min={NAMES_LEAST}
+                max={NAMES_MOST}
+                label={W.namesWidth}
+              />
+            </div>
+          </div>
         </div>
-      )}
+        {/* The board's View panel, beside the scale as beside the board. */}
+        <ViewPanel {...answers} scale={{ value: scale, onPick: setScale }} onToday={() => toToday.current()} />
+      </div>
     </div>
   )
 }
 
-/** A list's band: its mark, its name, how many dated tasks it holds, and
+/** A band's head: the list's mark, its name, how many tasks it holds, and
     the fold — the same fold as the board's narrowed column. */
 function Band({
-  list,
+  names,
+  id,
+  mark,
+  name,
   count,
   top,
   shut,
   onFold,
   width,
 }: {
-  list: List
+  names: number
+  id: string
+  mark?: React.ReactNode
+  name: string
   count: number
   top: number
   shut: boolean
@@ -889,14 +1490,16 @@ function Band({
   width: number
 }) {
   return (
-    <div data-band={list.id} className="absolute left-0" style={{ top, height: BAND, width, borderTop: '1px solid var(--line)' }}>
+    <div data-band={id} className="absolute left-0" style={{ top, height: BAND, width }}>
       <button
         type="button"
         aria-expanded={!shut}
-        aria-label={shut ? W.unfold(list.name) : W.fold(list.name)}
+        aria-label={shut ? W.unfold(name) : W.fold(name)}
         onClick={onFold}
-        className="sticky left-0 z-[2] flex h-full items-center gap-2 pr-4 pl-4 text-left mouse:hover:bg-[var(--hover)]"
-        style={{ width: NAMES, background: 'var(--surface)', borderRight: '1px solid var(--line)' }}
+        /* The List's head: four into the block, forty-four tall, sixteen
+           to the chevron — over the block's ground drawn behind the names. */
+        className="sticky z-[2] flex items-center gap-2 pr-4 pl-4 text-left"
+        style={{ left: SIDE + INSET, marginTop: INSET, height: HEAD_H, width: names - SIDE - INSET }}
       >
         <span
           className="flex shrink-0 text-ink-3 transition-transform duration-150"
@@ -904,8 +1507,8 @@ function Band({
         >
           <Icon name="chevR" size={16} />
         </span>
-        <Dot icon={list.icon} color={list.color} />
-        <span className="min-w-0 truncate text-base font-medium text-ink">{list.name}</span>
+        {mark}
+        <span className="min-w-0 truncate text-base font-medium text-ink">{name}</span>
         <span className="shrink-0 text-base tabular-nums text-ink-3">{count}</span>
       </button>
     </div>
@@ -947,7 +1550,10 @@ function Bar({
 }) {
   const finished = !!task.completed_at || list.finishes
   const late = isLate(task.due_on, today, finished)
-  const colour = finished ? 'var(--ink-3)' : markColor(list.icon, list.color)
+  /* A solid bar in the list's own colour, finished work too — Done is its
+     green — with the title in the ink that reads on it. */
+  const colour = markColor(list.icon, list.color)
+  const ink = inkOn(list.color)
   const handlers = {
     onPointerDown,
     onPointerMove,
@@ -992,17 +1598,16 @@ function Bar({
               height: DIAMOND,
               borderRadius: 2,
               transform: 'rotate(45deg)',
-              background: late ? 'var(--danger)' : colour,
+              background: colour,
+              opacity: finished ? 0.64 : 1,
               boxShadow: carried ? '0 4px 12px rgb(0 0 0 / 0.16)' : undefined,
             }}
           />
         </div>
-        <span
-          className="pointer-events-none absolute truncate text-sm"
-          style={{ left: mid + 12, top: 0, lineHeight: `${ROW}px`, maxWidth: 320, color: finished ? 'var(--ink-3)' : 'var(--ink-2)' }}
-        >
+        {late && <Overdue left={mid + 12} days={today - mark.on} />}
+        <Beside left={mid + 12 + (late ? OVERDUE : 0)} finished={finished}>
           {task.title}
-        </span>
+        </Beside>
       </>
     )
   }
@@ -1031,46 +1636,91 @@ function Bar({
           width,
           height: BAR,
           borderRadius: radius,
-          background: `color-mix(in oklch, ${colour} ${finished ? 12 : 22}%, var(--surface))`,
-          boxShadow: carried
-            ? `inset 0 0 0 1px color-mix(in oklch, ${colour} 48%, transparent), 0 4px 12px rgb(0 0 0 / 0.12)`
-            : `inset 0 0 0 1px color-mix(in oklch, ${colour} 32%, transparent)`,
+          background: colour,
+          boxShadow: carried ? '0 4px 12px rgb(0 0 0 / 0.16)' : undefined,
           touchAction: 'none',
           cursor: canWrite ? (carried ? 'grabbing' : 'grab') : 'pointer',
           zIndex: carried ? 1 : undefined,
         }}
       >
         {inside && (
-          <span
-            className="pointer-events-none min-w-0 truncate px-3 text-sm font-medium"
-            style={{ color: finished ? 'var(--ink-3)' : 'var(--ink)' }}
-          >
-            {task.title}
+          <span className="pointer-events-none flex min-w-0 items-center gap-1 px-3 text-sm font-medium" style={{ color: ink }}>
+            {/* Finished: a tick before the title, the bar still its colour. */}
+            {finished && <Icon name="check" size={12} />}
+            <span className="min-w-0 truncate">{task.title}</span>
           </span>
         )}
-        {/* Due and not done: its end in red. */}
-        {late && (
-          <span aria-hidden className="pointer-events-none absolute inset-y-0 right-0" style={{ width: 4, background: 'var(--danger)' }} />
-        )}
-        {canWrite && ends === 'both' && <Grip side="start" colour={colour} />}
-        {canWrite && ends !== 'none' && <Grip side="end" colour={colour} />}
+
+        {canWrite && ends === 'both' && <Grip side="start" colour={ink} />}
+        {canWrite && ends !== 'none' && <Grip side="end" colour={ink} />}
       </div>
+      {/* Due and not done: the calendar a card's due chip turns to, just
+          after the bar's end, before a title drawn beside it. */}
+      {late && <Overdue left={left + width + 4} days={today - mark.to} />}
       {!inside && (
-        <span
-          className="pointer-events-none absolute truncate text-sm"
-          style={{
-            left: left + width + 8,
-            top: 0,
-            lineHeight: `${ROW}px`,
-            maxWidth: 320,
-            color: finished ? 'var(--ink-3)' : 'var(--ink-2)',
-          }}
-        >
+        <Beside left={left + width + 8 + (late ? OVERDUE : 0)} finished={finished}>
           {task.title}
-        </span>
+        </Beside>
       )}
     </>
   )
+}
+
+/** The List view's hairline between two rows, after the row's padding. */
+function Rule() {
+  return <span aria-hidden className="pointer-events-none absolute top-0 right-0 h-px bg-line" style={{ left: 16 }} />
+}
+
+/** How much room the overdue mark takes beside a bar or a diamond. */
+const OVERDUE = 20
+
+/** Overdue: the board card's due-date calendar, in its arrived colour, with
+    how late it is under the pointer and for whoever cannot see it. */
+function Overdue({ left, days }: { left: number; days: number }) {
+  return (
+    <span
+      data-overdue
+      role="img"
+      aria-label={W.overdue(days)}
+      title={W.overdue(days)}
+      className="absolute flex items-center"
+      style={{ left, top: 0, height: ROW, color: 'var(--due)' }}
+    >
+      <Icon name="cal" size={14} />
+    </span>
+  )
+}
+
+/**
+ * A title drawn beside its bar, outlined in its row's own ground so that a
+ * day's line or today's, running under it, does not cut through the
+ * letters. The ground is `--tl-ground`, which the row's hover changes
+ * (`theme.css`).
+ */
+function Beside({ left, finished, children }: { left: number; finished: boolean; children: React.ReactNode }) {
+  return (
+    <span
+      data-beside
+      className="pointer-events-none absolute truncate text-sm"
+      style={{
+        left,
+        top: 0,
+        lineHeight: `${ROW}px`,
+        maxWidth: 320,
+        color: finished ? 'var(--ink-3)' : 'var(--ink-2)',
+        WebkitTextStroke: '3px var(--tl-ground)',
+        paintOrder: 'stroke fill',
+      }}
+    >
+      {children}
+    </span>
+  )
+}
+
+/** The ink that reads on a list's colour: dark on yellow and orange, white
+    on the rest — in both themes, since a tint is as bright in either. */
+function inkOn(color: string | null | undefined): string {
+  return color === 'yellow' || color === 'orange' ? 'rgb(0 0 0 / 0.84)' : '#ffffff'
 }
 
 /** An end of a bar, shown as a handle under the pointer (`theme.css`). */
@@ -1081,7 +1731,11 @@ function Grip({ side, colour }: { side: 'start' | 'end'; colour: string }) {
       className="absolute inset-y-0 flex w-2 items-center justify-center"
       style={{ [side === 'start' ? 'left' : 'right']: 0, cursor: 'ew-resize' }}
     >
-      <span data-grip-mark className="block h-3 w-1 rounded-full" style={{ background: colour }} />
+      <span
+        data-grip-mark
+        className="block h-3 w-1 rounded-full"
+        style={{ background: `color-mix(in srgb, ${colour} 72%, transparent)` }}
+      />
     </span>
   )
 }
@@ -1105,99 +1759,5 @@ function Said({ mark, x, px, below }: { mark: Mark; x: (day: number) => number; 
     >
       {spanSaid(mark)}
     </span>
-  )
-}
-
-/** The tasks with no date, at the right of the scale, to be dragged onto a day. */
-function NoDates({
-  tasks,
-  projectKey,
-  canWrite,
-  onClose,
-  onMore,
-  onPointerDown,
-  onPointerMove,
-  onPointerUp,
-  onPointerCancel,
-  takingId,
-}: {
-  tasks: Task[]
-  projectKey: string
-  canWrite: boolean
-  onClose: () => void
-  onMore: () => void
-  onPointerDown: (e: React.PointerEvent<HTMLElement>, t: Task) => void
-  onPointerMove: (e: React.PointerEvent<HTMLElement>) => void
-  onPointerUp: (e: React.PointerEvent<HTMLElement>, t: Task) => void
-  onPointerCancel: () => void
-  takingId: string | null
-}) {
-  const list = useRef<HTMLDivElement | null>(null)
-  /* It arrives from the side it lives on and leaves the same way. */
-  const self = useRef<HTMLDivElement | null>(null)
-  useLayoutEffect(() => {
-    if (reduced()) return
-    self.current?.animate(
-      [
-        { transform: 'translateX(16px)', opacity: 0 },
-        { transform: 'translateX(0)', opacity: 1 },
-      ],
-      { duration: 200, easing: EASE },
-    )
-  }, [])
-  return (
-    <div
-      ref={self}
-      data-testid="timeline-no-dates-panel"
-      className="absolute top-0 right-0 bottom-0 z-[6] flex flex-col"
-      style={{
-        width: PANEL,
-        background: 'var(--surface)',
-        borderLeft: '1px solid var(--line)',
-        boxShadow: '-8px 0 24px rgb(0 0 0 / 0.06)',
-      }}
-    >
-      <div className="flex h-12 shrink-0 items-center gap-2 pr-2 pl-4" style={{ borderBottom: '1px solid var(--line)' }}>
-        <span className="min-w-0 flex-1 text-base font-medium text-ink">{W.noDatesTitle}</span>
-        <button
-          type="button"
-          aria-label={W.closePanel}
-          onClick={onClose}
-          className="flex size-8 items-center justify-center rounded-full text-ink-3 active:scale-[0.94] mouse:hover:bg-[var(--hover)] mouse:hover:text-ink"
-        >
-          <Icon name="close" size={16} />
-        </button>
-      </div>
-      {canWrite && tasks.length > 0 && <p className="shrink-0 px-4 pt-3 pb-2 text-sm text-ink-3">{W.dragOntoADay}</p>}
-      <div
-        ref={list}
-        className="min-h-0 flex-1 overflow-y-auto pb-4"
-        onScroll={(e) => {
-          const el = e.currentTarget
-          if (el.scrollTop + el.clientHeight > el.scrollHeight - 200) onMore()
-        }}
-      >
-        {tasks.length === 0 && <p className="px-4 pt-4 text-base text-ink-3">{W.everyTaskDated}</p>}
-        {tasks.map((t) => (
-          <div
-            key={t.id}
-            data-loose={t.number}
-            role="button"
-            tabIndex={-1}
-            onPointerDown={(e) => onPointerDown(e, t)}
-            onPointerMove={onPointerMove}
-            onPointerUp={(e) => onPointerUp(e, t)}
-            onPointerCancel={onPointerCancel}
-            className="mx-2 flex h-8 cursor-grab items-center gap-2 rounded-[var(--r-row)] px-2 mouse:hover:bg-[var(--hover)]"
-            style={{ opacity: takingId === t.id ? 0.4 : 1 }}
-          >
-            <span className="shrink-0 text-sm tabular-nums text-ink-3">
-              {projectKey}-{t.number}
-            </span>
-            <span className="min-w-0 flex-1 truncate text-base text-ink">{t.title}</span>
-          </div>
-        ))}
-      </div>
-    </div>
   )
 }

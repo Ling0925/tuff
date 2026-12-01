@@ -419,6 +419,9 @@
    * it is over.
    */
   --hover: rgb(38 38 88 / 0.06);
+  /* A card's ground with the hover over it, as one colour: what a title
+     drawn on a lit timeline row is outlined in (`timeline.md`). */
+  --card-lit: color-mix(in srgb, var(--card) 94%, rgb(38 38 88));
   --track: rgb(0 0 0 / 0.05);
   --track-on: #ffffff;
   /* The ground of a quiet control — a button beside the one action, a
@@ -1454,6 +1457,7 @@
     --art-mid: #aeaeb2;
     --art-lo: #c7c7cc;
     --hover: rgb(38 38 88 / 0.1);
+    --card-lit: color-mix(in srgb, var(--card) 90%, rgb(38 38 88));
     --line: rgb(0 0 0 / 0.22);
     --ink-2: var(--n-8);
     --ink-3: var(--n-7);
@@ -1557,6 +1561,7 @@
   --side-ink: #8f8f97;
 
   --hover: rgb(255 255 255 / 0.06);
+  --card-lit: color-mix(in srgb, var(--card) 94%, #ffffff);
   --track: rgb(255 255 255 / 0.05);
   --track-on: var(--n-5);
   /*
@@ -4615,6 +4620,27 @@ aside[data-moving] > [data-fluid] {
 }
 [data-arrows] path {
   transition: opacity 150ms var(--ease-out);
+}
+/* A row lights under the pointer, its name and its days together, in the
+   board's own hover over the band's ground; + Add task too, its plus and
+   words stepping up from quiet to the row's ink. */
+[data-timeline-row],
+[data-timeline-add] {
+  --tl-ground: var(--card);
+}
+@media (hover: hover) and (pointer: fine) {
+  [data-timeline-row]:hover {
+    --tl-ground: var(--card-lit);
+  }
+  [data-timeline-row]:hover,
+  [data-timeline-row]:hover [data-timeline-name],
+  [data-timeline-add]:hover,
+  [data-timeline-add]:hover [data-timeline-add-cell] {
+    background-image: linear-gradient(var(--hover), var(--hover));
+  }
+  [data-timeline-add]:hover button {
+    color: var(--ink);
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   [data-bar] [data-grip-mark],

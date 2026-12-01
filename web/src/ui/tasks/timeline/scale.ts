@@ -13,9 +13,10 @@ export type Scale = 'weeks' | 'months'
 /** How wide a day is drawn, in pixels. */
 export const DAY_PX: Record<Scale, number> = { weeks: 32, months: 8 }
 
-/** How far either way of today the scale reaches: far enough to be without
-    end for anybody planning work, and a width every browser can lay out. */
-export const REACH = 5000
+/** How far either way of today the scale reaches, in days: about six
+    months. Scrolling stops there; a task dated past it is drawn clipped at
+    the edge, and a drag or a drawing stops at it. */
+export const REACH = 183
 
 const MS = 86_400_000
 
@@ -76,10 +77,11 @@ export function daysDrawn(origin: number, left: number, width: number, px: numbe
   return { from: origin + Math.max(0, first), to: origin + Math.min(2 * REACH, last) }
 }
 
-/** The Mondays in a range of days, for the week's lines and names. */
-export function mondays(from: number, to: number): number[] {
+/** The first days of the weeks in a range — Mondays, or the ISO day the
+    project's week starts on. */
+export function mondays(from: number, to: number, starts = 1): number[] {
   const out: number[] = []
-  let d = from + ((8 - weekdayOf(from)) % 7)
+  let d = from + ((starts - weekdayOf(from) + 7) % 7)
   for (; d <= to; d += 7) out.push(d)
   return out
 }
@@ -165,4 +167,18 @@ export function arrowPath(x1: number, y1: number, x2: number, y2: number, gap: n
   if (x2 - 8 >= out) return `M${x1} ${y1}H${out}V${y2}H${x2}`
   const mid = y2 > y1 ? y2 - gap : y2 + gap
   return `M${x1} ${y1}H${out}V${mid}H${x2 - 8}V${y2}H${x2}`
+}
+
+/**
+ * A mark held inside the scale's reach, from `lo` to `hi`: a carried body
+ * stops with its length whole, an end or a diamond stops at the edge.
+ */
+export function clampMark(m: Mark, grip: Grip, lo: number, hi: number): Mark {
+  const held = (d: number) => Math.min(hi, Math.max(lo, d))
+  if (m.kind === 'diamond') return { kind: 'diamond', on: held(m.on) }
+  if (grip === 'body') {
+    const shift = m.from < lo ? lo - m.from : m.to > hi ? hi - m.to : 0
+    return { kind: 'bar', from: m.from + shift, to: m.to + shift }
+  }
+  return { kind: 'bar', from: held(m.from), to: held(m.to) }
 }

@@ -361,6 +361,19 @@
         },
         "several_assignees": {
           "type": "boolean"
+        },
+        "week_starts": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 7
+        },
+        "weekend": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 7
+          }
         }
       },
       "required": [
@@ -376,7 +389,9 @@
         "tools",
         "archived_at",
         "sample",
-        "several_assignees"
+        "several_assignees",
+        "week_starts",
+        "weekend"
       ]
     },
     "ProjectMember": {
@@ -2467,6 +2482,19 @@
         },
         "several_assignees": {
           "type": "boolean"
+        },
+        "week_starts": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 7
+        },
+        "weekend": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 7
+          }
         },
         "icon_url": {
           "type": [

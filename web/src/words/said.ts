@@ -135,6 +135,8 @@ export const VERBS = say({
   /* Several people on a task, or one. */
   severalOn: ['allowed several people on a task', 'a autorisé plusieurs personnes sur une tâche'],
   severalOff: ['limited tasks to one assignee', 'a limité les tâches à un seul responsable'],
+  /* The day the project's week starts on, or its weekend. */
+  changedWeek: ['changed the project’s week', 'a modifié la semaine du projet'],
   /* An earlier version put back. */
   restoredVersion: ['restored an earlier version of', 'a restauré une version antérieure de'],
   /* A folder made in Files. */

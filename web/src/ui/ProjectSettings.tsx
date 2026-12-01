@@ -1,4 +1,5 @@
 import { ProjectGithub } from './Github.jsx'
+import { WeekSettings } from './projectSettings/week.jsx'
 import { ProjectSlack } from './Slack.jsx'
 import { FeedbackSettings } from './FeedbackSettings.jsx'
 import { Fragment, useCallback, useEffect, useState } from 'react'
@@ -41,6 +42,9 @@ import { CopyProject } from './projectSettings/copyProject.jsx'
 import { EmptyChannels } from './projectSettings/emptyChannels.jsx'
 
 /* From the contract — `shared-schema/src/responses.ts`. */
+/* A project's weekend when its answer has not arrived: Saturday and Sunday. */
+const WEEKEND = [6, 7]
+
 export type Member = PersonInProject
 /* From the contract — `shared-schema/src/responses.ts`. */
 export type Person = PersonInWorkspace
@@ -89,6 +93,8 @@ export function ProjectSettings({
     mark_tint?: number | null | undefined
     sample?: boolean | undefined
     several_assignees?: boolean | undefined
+    week_starts?: number | undefined
+    weekend?: number[] | undefined
   }
   can: string[]
   onChanged: () => Promise<void>
@@ -524,6 +530,17 @@ export function ProjectSettings({
         {/* One person on a task, or several. */}
         {tools.includes('tasks') && (
           <SeveralSwitch projectId={project.id} on={project.several_assignees === true} may={mayTools} onChanged={onChanged} />
+        )}
+
+        {/* Its week: the day it starts on and its weekend. */}
+        {tools.includes('tasks') && (
+          <WeekSettings
+            projectId={project.id}
+            starts={project.week_starts ?? 1}
+            weekend={project.weekend ?? WEEKEND}
+            may={mayTools}
+            onChanged={onChanged}
+          />
         )}
 
         {/* A public page where anybody asks for something. */}

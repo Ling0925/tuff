@@ -398,30 +398,6 @@ const [deepRow] = await owner<{ key: string; made: string }[]>`
   select sort_key || '|' || id as key, created_at::text || '|' || id as made
   from task where project_id = ${big} and deleted_at is null order by sort_key, id offset 6000 limit 1`
 const deepKey = deepRow!.key
-/* Where the timeline's second page starts: open dated work first, as the
-   list orders it. */
-const [datedRow] = await owner<{ key: string }[]>`
-  select (case when completed_at is null then 'o:' else 'd:' end) || sort_key || '|' || id as key
-  from task where project_id = ${big} and deleted_at is null and parent_id is null
-    and (starts_on is not null or due_on is not null)
-  order by (completed_at is not null), sort_key, id offset 499 limit 1`
-const datedCursor = datedRow!.key
-/* Every dated task, page by page, as the timeline reads them on a cold start. */
-const readDated = async () => {
-  let cursor: string | null = null
-  let n = 0
-  do {
-    const r = await app.request(
-      `/api/projects/${big}/tasks?dated=1&limit=500${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`,
-      { headers: { authorization: `Bearer ${session.access_token}` } },
-    )
-    if (r.status !== 200) throw new Error(`the dated read answered ${r.status}`)
-    const page = (await r.json()) as { tasks: unknown[]; next_cursor: string | null }
-    n += page.tasks.length
-    cursor = page.next_cursor
-  } while (cursor)
-  if (n < 3000) throw new Error(`the dated read found ${n}`)
-}
 const deepMade = deepRow!.made
 
 /* A write that tells everybody: the press of Publish waits for the notes. */
@@ -570,12 +546,11 @@ const budget: [string, number, () => Promise<unknown>][] = [
   ['board: five hundred tasks with their pictures', 200, asked(`/projects/${big}/tasks?pictures=1&limit=500`)],
   ['board: pictures, a page deep', 200, asked(`/projects/${big}/tasks?pictures=1&limit=500&cursor=${encodeURIComponent(deepKey)}`)],
   ['board: every column’s first fifty, with its count and pictures', 200, asked(`/projects/${big}/tasks?by=list&pictures=1`)],
-  /* The timeline: every dated task, a thousand with a start, and the
-     pairs for its arrows. */
-  ['timeline: its dated tasks, the first page and the count of the rest', 200, asked(`/projects/${big}/tasks?dated=1&limit=500`)],
-  ['timeline: its dated tasks, a page deep', 200, asked(`/projects/${big}/tasks?dated=1&limit=500&cursor=${encodeURIComponent(datedCursor)}`)],
-  ['timeline: every dated task, read whole', 1000, readDated],
-  ['timeline: the first page of No dates', 200, asked(`/projects/${big}/tasks?dated=0`)],
+  /* The timeline: every list a band and every task a row, read as the
+     board reads them — each list's head, then a list a page at a time as
+     its band's end comes near — and the pairs for its arrows. */
+  ['timeline: every band’s first fifty rows, with its count', 200, asked(`/projects/${big}/tasks?by=list&pictures=1`)],
+  ['timeline: a band’s next page, a thousand rows down', 200, asked(`/projects/${big}/tasks?list=${doneList!.id}&pictures=1&cursor=${doneCursor}`)],
   ['timeline: the blocked-by pairs for its arrows', 200, asked(`/projects/${big}/blocks`)],
   ['board: Done, a thousand cards down', 200, asked(`/projects/${big}/tasks?list=${doneList!.id}&pictures=1&cursor=${doneCursor}`)],
   ['board and list: the runs under way, among twenty thousand finished', 200, asked(`/projects/${big}/runs?state=open`)],

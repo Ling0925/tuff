@@ -149,8 +149,6 @@ export function Tasks({
     write,
     lay,
     takeOff,
-    undated,
-    setUndated,
   } = useTaskData({
     projectId,
     revision,
@@ -165,17 +163,18 @@ export function Tasks({
     meId,
     labels,
   })
-  const { taken, setTaken, bar, anchor, carriedWith, undone, undo, setUndo, gone, back, drag, board, layer, handlers } = useBoardMoves({
-    canWrite,
-    sort,
-    tasks,
-    setTasks,
-    lists,
-    load,
-    patch,
-    byColumn,
-    EDGE,
-  })
+  const { moveTo, taken, setTaken, bar, anchor, carriedWith, undone, undo, setUndo, gone, back, drag, board, layer, handlers } =
+    useBoardMoves({
+      canWrite,
+      sort,
+      tasks,
+      setTasks,
+      lists,
+      load,
+      patch,
+      byColumn,
+      EDGE,
+    })
   const { arranged, held, stack } = useBoardLayout({
     tasks,
     lists,
@@ -469,25 +468,25 @@ export function Tasks({
           value={view === 'list' ? 'list' : view === 'timeline' ? 'timeline' : 'board'}
           onPick={(k) => onNavigate({ mode: k })}
         />
-        {view !== 'timeline' && (
-          <View
-            on={view}
-            {...(wide ? { open: panel, onOpen: setPanel } : {})}
-            group={group}
-            sort={sort}
-            dir={dir}
-            who={who}
-            labels={labels}
-            people={people}
-            meId={meId}
-            allLabels={allLabels}
-            lists={lists}
-            list={list}
-            shows={shows}
-            onShows={setShows}
-            onPick={onNavigate}
-          />
-        )}
+        {/* On the timeline too, with the answers that apply to its rows:
+            whose, which labels, and an order inside a band. */}
+        <View
+          on={view}
+          {...(wide ? { open: panel, onOpen: setPanel } : {})}
+          group={group}
+          sort={sort}
+          dir={dir}
+          who={who}
+          labels={labels}
+          people={people}
+          meId={meId}
+          allLabels={allLabels}
+          lists={lists}
+          list={list}
+          shows={shows}
+          onShows={setShows}
+          onPick={onNavigate}
+        />
       </Toolbar>
 
       {/*
@@ -617,7 +616,6 @@ export function Tasks({
             revision={revision}
             timeline={timeline}
             tasks={tasks}
-            setTasks={setTasks}
             lists={lists}
             people={people}
             isShut={isShut}
@@ -625,8 +623,30 @@ export function Tasks({
             patch={patch}
             undone={undone}
             setOpen={setOpen}
-            undated={undated}
-            setUndated={setUndated}
+            canMake={canMake}
+            load={load}
+            more={more}
+            unread={unread}
+            taskWhat={taskWhat}
+            byColumn={byColumn}
+            moveTo={moveTo}
+            answers={{
+              open: panel,
+              on: 'timeline',
+              group,
+              sort,
+              dir,
+              who,
+              labels,
+              people,
+              meId,
+              allLabels,
+              lists,
+              list,
+              shows,
+              onShows: setShows,
+              onPick: onNavigate,
+            }}
           />
         )}
 
