@@ -78,7 +78,9 @@ const CORNER = 12
 const SIDE = 16
 /** Saturday and Sunday: thin stripes at 45°, a pixel every eight, in the
     page's own hairline, so they read as quietly in the dark as the light. */
-const HATCH = 'repeating-linear-gradient(135deg, var(--line) 0 1px, transparent 1px 8px)'
+/* At half the day lines' strength: drawn as strong as them, the weekend
+   read as a block of its own rather than days that are quieter. */
+const HATCH = 'repeating-linear-gradient(135deg, color-mix(in srgb, var(--line) 50%, transparent) 0 1px, transparent 1px 8px)'
 const DIAMOND = 12
 /** How near an edge of the scale a carried bar starts it scrolling, and how fast. */
 const EDGE = 48
@@ -971,10 +973,7 @@ export function TimelineView({
         style={{
           left: names,
           width: scaleWidth,
-          background: [
-            ...(first ? [] : ['linear-gradient(var(--line), var(--line)) 0 0 / 100% 1px no-repeat']),
-            dayLines,
-          ].join(', '),
+          background: [...(first ? [] : ['linear-gradient(var(--line), var(--line)) 0 0 / 100% 1px no-repeat']), dayLines].join(', '),
         }}
       />
       {scale === 'weeks' && (
