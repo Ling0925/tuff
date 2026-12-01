@@ -919,6 +919,11 @@ projects.get('/projects/:id/members', async (c) => {
   const [rows, doing, mine] = await withActor(ctx.actorId, ctx.workspaceId, (tx) =>
     Promise.all([
       tx`select pm.actor_id, a.name, a.avatar_key, m.role, pm.rights,
+              /* In the workspace and joined — whom a task can be given to
+                 and an event can name (assigneesBelong): somebody invited
+                 who never joined, or gone since, is on the list and is not
+                 to be picked. */
+              (m.joined_at is not null) as joined,
               exists (select 1 from agent g where g.actor_id = pm.actor_id and g.deleted_at is null) as agent,
               /* Whose agent it is: who connected it — the panel that chooses
                  a document's people says it under the agent's name. */

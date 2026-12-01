@@ -3826,6 +3826,8 @@ data class PersonInProject (
     @SerialName("invites_people")
     val invitesPeople: Boolean? = null,
 
+    val joined: Boolean? = null,
+
     @SerialName("joined_at")
     val joinedAt: String? = null,
 

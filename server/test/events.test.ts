@@ -275,6 +275,37 @@ test('a member names anybody on the project — a person, an agent-less colleagu
   assert.doesNotMatch(wide.body.error.message, /isn’t on this project/)
 })
 
+test('an agent is never on an event, and the project’s people say who has joined', async () => {
+  const s = await scene()
+  const made = await post('/api/agents', s.token, {
+    name: 'Fixer',
+    project_ids: [s.project],
+    reach: 'webhook',
+    url: 'https://93.184.215.14/tuff',
+  })
+  assert.equal(made.status, 201, JSON.stringify(made.body))
+  const agent = made.body.agent_id as string
+  const refused = await post(`/api/projects/${s.project}/events`, s.token, { ...CALL, participant_ids: [agent] })
+  assert.equal(refused.status, 400)
+  assert.match(refused.body.error.message, /agent/)
+  const ok = await make(s, s.token)
+  assert.equal((await patch(`/api/events/${ok.id}`, s.token, { participant_ids: [agent] })).status, 400)
+  /* And the rows refuse one for whoever writes next. */
+  await assert.rejects(
+    asTableOwner()`update event set participant_ids = array[${agent}]::uuid[] where id = ${ok.id}`,
+    (e: { code?: string }) => e.code === '23514',
+  )
+
+  /* Somebody put on the project who never joined the workspace: listed, said not joined, and refused. */
+  const waiting = await addPerson(s.ctx, s.workspaceId, 'member', [s.project])
+  await asTableOwner()`update membership set joined_at = null where actor_id = ${waiting.actorId} and workspace_id = ${s.workspaceId}`
+  const members = (await get(`/api/projects/${s.project}/members`, s.token)).body.members as J[]
+  const said = Object.fromEntries(members.map((m) => [m.actor_id, m.joined]))
+  assert.equal(said[waiting.actorId], false)
+  assert.equal(said[s.ada.actorId], true)
+  assert.equal((await post(`/api/projects/${s.project}/events`, s.token, { ...CALL, participant_ids: [waiting.actorId] })).status, 400)
+})
+
 /* ----------------------------------------------------------------- repeats */
 
 test('a repeat is drawn as occurrences inside the days asked for, at the same clock time across a change of clock', async () => {

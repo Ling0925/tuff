@@ -1023,7 +1023,7 @@ and null at `0.0.0`. Null once an owner dismisses it
 | GET | `/api/projects/:id` | membership; returns `can` — what the caller may do **in this project**, which `/api/me` cannot answer — `several_assignees`, `week_starts`, `weekend`, and `for_agents`, the project's instructions for agents: `{ id, number, name }` of the one written document marked so, or `null` (absent from a server before migration 310) |
 | PATCH | `/api/projects/:id` | `project.tools` — the settings right (`manage`), or the owner — for every field: the name, the description, the tools, the mark, `several_assignees`, `week_starts` and `weekend` (`400` for a day out of 1–7, a weekend day twice, or seven of them); never an agent (`403`). A person's token may, when its person holds the right. It asked only membership for all but the tools, so anybody on the project, an agent included, could rename it from a token |
 | POST | `/api/projects/:id/archive` | `project.archive` |
-| GET | `/api/projects/:id/members` | membership; `{ members: PersonInProject[] }`, people first, agents after; an agent carries `agent: true`, `active_at`, `status` and `connected_by_name` — whose agent it is, the name of whoever connected it (null when not known), which the panel choosing a document's people says under its name — and `takes_work_from`, `chosen_others` and `may_give_work`, as in `/api/people` |
+| GET | `/api/projects/:id/members` | membership; `{ members: PersonInProject[] }`, people first, agents after; each with `joined` — whether they are in the workspace and have joined it (`membership.joined_at`), which is whom a task may be given to and an event may name: somebody put on the project who never joined, or has left, is listed with `false` and refused by both (`assigneesBelong`); an agent carries `agent: true`, `active_at`, `status` and `connected_by_name` — whose agent it is, the name of whoever connected it (null when not known), which the panel choosing a document's people says under its name — and `takes_work_from`, `chosen_others` and `may_give_work`, as in `/api/people` |
 | POST | `/api/projects/:id/members` | `project.member.add`, from people already in the workspace; `rights` defaults to what joining grants; never through a token (`403`) — who is on a project is a person's decision, as taking them off is (`NEVER_VIA_MCP`) |
 | PATCH | `/api/projects/:id/members/:actorId` | whoever runs it; `{ rights }` — never on yourself or an owner |
 | DELETE | `/api/projects/:id/members/:actorId` | `project.member.remove` — the owner (on the project or not) and whoever runs it; never through a token or by an agent. `403 forbidden` without it; `404` when nobody was taken off — somebody not on the project, or a project that is not there. A member who may add and does not run the project is refused, not answered `200` with nobody removed. **With your own id it is leaving**: `project.leave`, anybody on the project's list of people, holding nothing there; never through a token or by an agent; the feed says `project.leave`. The row's policy says the same (`pm_leave`, and `pm_leave_only`, which lets the leaver change nothing but when their row ended — migration 182) |
@@ -1617,15 +1617,18 @@ oldest first, the same bounds; `400 invalid` for a cursor that is not one,
 
 The fifth entity, migrations 359 and 360. An
 event belongs to a project, as a task does, and is numbered off the
-project's counter that posts and files share (`/:ws/:project/events/:n`).
+project's counter that posts and files share (`/:ws/:project/events/:n`, over the project's Calendar tab at
+`/:ws/:project/calendar`).
 It is **timed** — `starts_at` and `ends_at`, ISO moments with an offset,
 the end not before the start — or **all day** (`all_day: true`) —
 `starts_on` and `ends_on`, dates, both included; never both pairs. It
 lasts less than 366 days. `time_zone` is an IANA name both `Intl` and the
 database know (`400` otherwise); left out, the maker's account zone, else
-UTC. `participant_ids` (at most 100, duplicates dropped) are people and
-agents on the project or the workspace's owner — a name that is not is
-`400`, checked by the server and again by the row (`event_people`).
+UTC. `participant_ids` (at most 100, duplicates dropped) are people on the
+project, or the workspace's owner, who have joined the workspace — never an
+agent (`400` *An agent can't be on an event.*), and a name that is not is
+`400`, checked by the server and again by the row (`event_people`,
+migration 361; only names added are asked).
 `link` is an absolute `http` or `https` address, no name or password in
 it, at most 2 000 characters, or null. `repeat` is the task's `Repeat`
 (`from: "done"` refused), stored whole from the first day; `body`, the

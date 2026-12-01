@@ -177,10 +177,14 @@ const STILL = 'flex h-8 min-w-px items-center gap-2 px-2 text-base text-ink tabu
 export function useEventMaking({ what, title, onTitle, tabs, onClose, onMade }: Making): WritingProps<EventDraft> {
   const projectId = what.projectId
   const projects = useProjects()
-  /* Only who may be on it: somebody on the project and still in the
-     workspace (a member's role says so), as the server asks. */
+  /* Only who may be on it, as the server asks: a person on the project who
+     has joined the workspace — never an agent, and nobody invited who never
+     joined (`joined` on `/projects/:id/members`). */
   const { people: everyone } = useOffered(projectId)
-  const people = useMemo(() => everyone.filter((p) => Boolean(p.role)), [everyone])
+  const people = useMemo(
+    () => everyone.filter((p) => !p.agent && (p as { joined?: boolean }).joined !== false && Boolean(p.role)),
+    [everyone],
+  )
   const me = what.me ?? null
   const existing = what.event
   const [d, setD] = useState<EventDraft>(() => draftOf(what, title, me))

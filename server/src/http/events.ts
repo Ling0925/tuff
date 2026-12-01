@@ -225,6 +225,16 @@ const linkFrom = (link: string | null | undefined): string | null | Refusal => {
   return eventLinkOk(link.trim()) ? link.trim() : { refused: 'A link starts with http:// or https://.' }
 }
 
+/* Who may be on an event: people, never an agent — an event is a meeting,
+   and an agent named on one is woken by nothing and attends nothing. */
+async function agentsAmong(tx: Tx, ids: readonly string[]): Promise<boolean> {
+  if (!ids.length) return false
+  const [r] = await tx<{ any: boolean }[]>`
+    select exists (select 1 from agent g where g.actor_id = any(${ids as string[]}::uuid[])) as any`
+  return r?.any === true
+}
+const NO_AGENTS = 'An agent can’t be on an event.'
+
 const isRefusal = (x: unknown): x is Refusal => typeof x === 'object' && x !== null && 'refused' in x
 const invalid = (c: Context, message: string) => c.json({ error: { code: 'invalid', message } }, 400)
 
@@ -350,6 +360,7 @@ events.post('/projects/:projectId/events', async (c) => {
       if (isRefusal(t)) return t
       const repeat = ruleFor(sent.data.repeat, t)
       if (isRefusal(repeat)) return repeat
+      if (await agentsAmong(tx, people)) return { refused: NO_AGENTS }
       if (!(await assigneesBelong(tx, ctx, projectId, people))) return { refused: 'Somebody you chose isn’t on this project.' }
       const body = sent.data.body ? await veilDocrefs(tx, sent.data.body) : null
       const [row] = await tx<{ number: number }[]>`
@@ -410,6 +421,7 @@ events.patch('/events/:id', async (c) => {
       if (isRefusal(repeat)) return repeat
       const people = sent.data.participant_ids ? [...new Set(sent.data.participant_ids)] : was.participant_ids
       const added = people.filter((p) => !was.participant_ids.includes(p))
+      if (await agentsAmong(tx, added)) return { refused: NO_AGENTS }
       if (!(await assigneesBelong(tx, ctx, was.project_id, added))) return { refused: 'Somebody you chose isn’t on this project.' }
       const body = sent.data.body === undefined ? undefined : sent.data.body ? await veilDocrefs(tx, sent.data.body) : null
       await tx`

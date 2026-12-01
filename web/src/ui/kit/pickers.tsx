@@ -148,12 +148,17 @@ export function WhoPick({
   useEffect(() => {
     if (!at) setTyped('')
   }, [at])
-  const found = typed.trim() ? people.filter((x) => x.name.toLowerCase().includes(typed.trim().toLowerCase())) : people
+  /* Only who can be given it: somebody on the project who never joined the
+     workspace, or has left it, is on the project's list and is refused by
+     the server — `joined` on `/projects/:id/members`. Their face still
+     shows on what they already have. */
+  const pickable = people.filter((x) => (x as { joined?: boolean }).joined !== false)
+  const found = typed.trim() ? pickable.filter((x) => x.name.toLowerCase().includes(typed.trim().toLowerCase())) : pickable
   /* Nobody first, so the digit that takes somebody off is always 1 and does
      not move when a person joins the workspace. Gone while narrowing: a
      search is for finding somebody, and the row that means "no-one" is
      not something anybody searches for. */
-  const rows = typed.trim() ? found : [null, ...people]
+  const rows = typed.trim() ? found : [null, ...pickable]
   /* Wider where there are agents, so *Claude Code is on it too* fits under
      a name — and by whether there are any, never by what is picked, so the
      menu does not change size under the pointer. */

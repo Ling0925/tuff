@@ -5201,7 +5201,7 @@ public enum API {
         public let connectedByName: String?
         public let connectsAgents, createsProjects: Bool?
         public let description: String?
-        public let invitesPeople: Bool?
+        public let invitesPeople, joined: Bool?
         public let joinedAt: String?
         public let mayConnectAgents, mayCreateChannels: Bool?
         public let mayCreateProjects: Bool?
@@ -5227,6 +5227,7 @@ public enum API {
             case createsProjects = "creates_projects"
             case description
             case invitesPeople = "invites_people"
+            case joined
             case joinedAt = "joined_at"
             case mayConnectAgents = "may_connect_agents"
             case mayCreateChannels = "may_create_channels"
@@ -5241,7 +5242,7 @@ public enum API {
             case title
         }
 
-        public init(activeAt: String?, actorID: String, agent: Bool?, avatarURL: String?, chosenOthers: Int?, connectedByName: String?, connectsAgents: Bool?, createsProjects: Bool?, description: String?, invitesPeople: Bool?, joinedAt: String?, mayConnectAgents: Bool?, mayCreateChannels: Bool?, mayCreateProjects: Bool?, mayGiveWork: Bool?, mayInvitePeople: Bool?, maySeeMembers: Bool?, name: String, presence: Presence?, rights: [String], role: String?, seesMembers: Bool?, status: AgentStatus?, takesWorkFrom: TakesWorkFrom?, title: String?) {
+        public init(activeAt: String?, actorID: String, agent: Bool?, avatarURL: String?, chosenOthers: Int?, connectedByName: String?, connectsAgents: Bool?, createsProjects: Bool?, description: String?, invitesPeople: Bool?, joined: Bool?, joinedAt: String?, mayConnectAgents: Bool?, mayCreateChannels: Bool?, mayCreateProjects: Bool?, mayGiveWork: Bool?, mayInvitePeople: Bool?, maySeeMembers: Bool?, name: String, presence: Presence?, rights: [String], role: String?, seesMembers: Bool?, status: AgentStatus?, takesWorkFrom: TakesWorkFrom?, title: String?) {
             self.activeAt = activeAt
             self.actorID = actorID
             self.agent = agent
@@ -5252,6 +5253,7 @@ public enum API {
             self.createsProjects = createsProjects
             self.description = description
             self.invitesPeople = invitesPeople
+            self.joined = joined
             self.joinedAt = joinedAt
             self.mayConnectAgents = mayConnectAgents
             self.mayCreateChannels = mayCreateChannels

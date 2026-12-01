@@ -170,6 +170,9 @@ export const PersonInProject = PersonInWorkspace.extend({
   /* Always sent by `/projects/:id/members` — the whole reason that list is
      separate from `/people` is that it answers what somebody may do here. */
   rights: z.array(z.string()),
+  /** In the workspace and joined: whom a task may be given to and an event
+      may name. False for somebody invited who never joined, or gone since. */
+  joined: z.boolean().optional(),
 })
 
 /**

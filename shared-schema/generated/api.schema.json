@@ -2556,6 +2556,9 @@
           "items": {
             "type": "string"
           }
+        },
+        "joined": {
+          "type": "boolean"
         }
       },
       "required": [
