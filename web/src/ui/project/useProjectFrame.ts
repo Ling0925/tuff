@@ -187,8 +187,12 @@ export function useProjectFrame({
      project opens. `docs/specs/docs.md`. */
   const objectHead =
     (shown === 'tasks' || shown === 'calendar' || shown === 'files' || shown === 'posts') && Boolean(objectId) && tool !== 'events'
+  /* The Chat tab on anything wider than a phone: its head is the room's
+     bar, as the room has from the sidebar — across the sheet, padded eight
+     on every side, with the line under it. `docs/specs/room-people.md`. */
+  const roomBar = shown === 'messages' && !phone
   const barHeld =
-    shown === 'tasks' || shown === 'calendar' || objectHead
+    shown === 'tasks' || shown === 'calendar' || objectHead || roomBar
       ? ''
       : shown === 'messages'
         ? `thread-ease ${threadWide ? 'max-w-[calc(824px+var(--thread-w,360px)+2*var(--gutter))]' : measure}`
@@ -273,6 +277,7 @@ export function useProjectFrame({
     held,
     setThreadWide,
     objectHead,
+    roomBar,
     barHeld,
     waiting,
     warmRooms,

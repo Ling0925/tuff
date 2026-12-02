@@ -14,27 +14,45 @@ column starts below. It was two lines inside the column, the name over the
 people, and the second was a line of chrome for three faces. On a phone the
 bar has room for the name alone, so the people keep their line under it.
 
-**Inside a project it is the same head.** The tool's bar stays what every
-tool's is — "Chat" and its round plus on the left, the channels on the
-right — and the row under it is the head the room has from the sidebar:
-the `#` and the name, the faces and the names, then find, what was shared,
-how loud it is and its settings, four round grey buttons of 36 in that
-order. It was a line of faces and "4 people" with three bare marks at its
-end and the magnifier up on the tool's bar, so one room had two heads
-depending on the door it was opened by (2 December 2026). The row is 36
-high, held to the room's column and widening with it when a thread opens,
-twelve above it and twelve under it; it is drawn before the room arrives
-and a channel picked on the switcher changes it in place — the name and
-the people give way, the buttons keep their place. Two things differ, on
-purpose. The name is the channel's alone, `# launch`, as the switcher says
-it, since the project is the screen it is on; the sidebar says
-`# acme-rebrand-launch` because there nothing else does. And the `#`
-stands level with "Chat" above it and the messages below, where the
-sidebar's bar starts it eight in from its own edge; it has no rule under
-it either — the sidebar's rule is the edge of a bar across the sheet, and
-here the tool's bar is that edge. On a phone the switcher right above
-already names the channel, so the row is the people and the four buttons;
-past three people it says how many, which is what fits beside them.
+**Inside a project it is the same bar.** On the Chat tab, wider than a
+phone, the project's head — where every tool has its bar — is the room's
+bar: across the sheet edge to edge, eight on every side, the sheet's rule
+under it, as the room has it from the sidebar and an open task has it. It
+carries the room's head — the `#` and the name, the faces and the names,
+then find, what was shared, how loud it is and its settings, four round
+grey buttons of 36 in that order — and what only a project's room needs:
+"Chat" with its round plus, and the switcher between its channels. It was
+a line of faces and "4 people" with three bare marks at its end under the
+tool's bar, the magnifier up on that bar, so one room had two heads
+depending on the door it was opened by (the author, 2 December 2026).
+
+**One row where it fits.** "Chat" and its plus, `# main` and its people,
+then the switcher and the four buttons at the end: 8 + 36 + 8 and the
+rule, the sidebar's bar exactly. Where that will not fit, two rows in the
+same bar — "Chat" and its plus over the channel's name and people, the
+switcher at the end of the first and the buttons at the end of the
+second, eight between them. Which one is measured, not a breakpoint: the
+row must hold the tool's name, the widest the switcher has been for these
+channels, the four buttons shut, and a fixed 320 for the channel's name
+and its people, which give way inside it. It is never the open channel's
+own name that decides, so picking another channel changes the bar in
+place and never moves it between one row and two; and going back to one
+row asks for thirty-two more than staying in it, so a window on the line
+does not flicker. At 1440 with the project's column open, a project of two
+channels is one row; at 1200, two. In the drawer's width the tab menu
+stands where "Chat" would, level with the first row.
+
+Two things differ from the sidebar's bar, on purpose. The name is the
+channel's alone, `# launch`, as the switcher says it, since the project is
+the screen it is on; the sidebar says `# acme-rebrand-launch` because
+there nothing else does. And the room under the bar starts at the rule, as
+it does from the sidebar, rather than twelve under a tool's bar.
+
+On a phone the tool's bar stays the tab menu, the switcher and the plus,
+and the room's people and its four buttons are a row under it: the
+switcher already names the channel, and the row has the width for the
+people or the name, not both; past three people it says how many, which
+is what fits beside them.
 
 ## The list
 

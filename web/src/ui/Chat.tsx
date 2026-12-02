@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { BAR, SAYS } from '../data/words.js'
 import { CHAT as W } from '../words/chat.js'
 import { Icon } from './glyphs.jsx'
@@ -18,6 +18,12 @@ import { type SharedKind } from '../data/route.js'
 import type { SharedInRoom } from '@tracker/shared-schema'
 import { type Message } from './chat/lines.jsx'
 import { ROOM_KEEPS, THREAD_MAX, THREAD_MIN, THREAD_W, setThreadWidth, threadDragging, useThreadWidth } from './chat/threadWidth.js'
+
+/* What a project's room's one-row bar keeps for the four round buttons
+   shut — 36 each and 8 between — and for the channel's name and its
+   people, which give way inside it. `docs/specs/room-people.md`. */
+const SHUT_CONTROLS = 4 * 36 + 3 * 8
+const NAME_KEEPS = 320
 
 /**
  * Chat around the work.
@@ -286,40 +292,38 @@ export function Chat({
   /*
    * The room's head, one for both ways in — `docs/specs/room-people.md`.
    *
-   * Opened from the sidebar it is the bar across the sheet; inside a
-   * project it is the row under the tool's bar, which keeps the tool's name,
-   * its plus and the channels. It was two different heads for one room: a
-   * line of names and three bare marks under the project's tabs, with the
+   * Opened from the sidebar it is the bar across the sheet. Inside a
+   * project, wider than a phone, it is that bar too, laid where the tool's
+   * bar is — the project's head, across the sheet with the line under it —
+   * and it carries what only a project's room needs as well: "Chat", its
+   * plus and the channels. It was two different heads for one room: a line
+   * of names and three bare marks under the project's tabs, with the
    * magnifier up on the tabs' bar, against a name, its people and four
-   * round buttons from the sidebar. Now the same parts, in the same order,
-   * at the same size, wherever the room is opened.
+   * round buttons from the sidebar.
    */
   const inProject = !conversationId
+  const bar = inProject && !phone
   /* A channel's `#` and name; a group's name is all of its people, and on a
      phone that is the first of them and how many more. Inside a
-     project the name is the channel's alone, as the switcher above says
-     it: the project is the screen it is on. `display` gives the second
-     heading the first's tracking and leading, so the two read alike.
-     Level there with "Chat" above it and the messages below, where the
-     sidebar's bar starts it eight in from its own edge. */
+     project the name is the channel's alone, as the switcher says it: the
+     project is the screen it is on. `display` gives the second heading the
+     first's tracking and leading, so the two read alike. */
   const Title = inProject ? 'h2' : 'h1'
-  const title = room && (
-    <Title
-      data-room-title
-      className={`display min-w-px ${inProject ? '' : 'pl-2'} text-lg font-medium ${group && phone ? 'flex' : 'truncate'} text-ink`}
-    >
-      {(room.channel ?? Boolean(room.project_id)) && (
-        <Icon name="hash" size={16} className="text-ink-3" style={{ display: 'inline', marginRight: 4, verticalAlign: -2 }} />
-      )}
-      {group && phone ? (
-        <FirstAndMore names={(room.others ?? '').split(', ')} />
-      ) : inProject ? (
-        asChannelName(room.name ?? 'main')
-      ) : (
-        roomName(room)
-      )}
-    </Title>
-  )
+  const titled = (pad: string) =>
+    room && (
+      <Title data-room-title className={`display min-w-px ${pad} text-lg font-medium ${group && phone ? 'flex' : 'truncate'} text-ink`}>
+        {(room.channel ?? Boolean(room.project_id)) && (
+          <Icon name="hash" size={16} className="text-ink-3" style={{ display: 'inline', marginRight: 4, verticalAlign: -2 }} />
+        )}
+        {group && phone ? (
+          <FirstAndMore names={(room.others ?? '').split(', ')} />
+        ) : inProject ? (
+          asChannelName(room.name ?? 'main')
+        ) : (
+          roomName(room)
+        )}
+      </Title>
+    )
   /* Its controls, round, at the end of the head: find, what was shared,
      how loud it is, and its settings — the gear too on a phone, where it
      sat on the row of names and the names ran under it. */
@@ -335,37 +339,160 @@ export function Chat({
       )}
     </span>
   )
-  /* The room and what stands beside it; the project's head row is held to
-     the same width, so it widens with them when a thread opens. */
+  /* The room and what stands beside it. */
   const held = (head || shared) && beside ? 'max-w-[calc(824px+var(--thread-w,360px))]' : 'max-w-[800px]'
   /* A thread or what was shared over the room on a narrow window: the
      room's head goes with the room. */
   const covered = Boolean(head || shared) && !beside
 
+  /* The bar the tasks have: the name and a round plus beside it — TRA-98.
+     On a phone, and in the drawer's width, the name is the tab menu's;
+     on a phone the plus goes to the end of the row, where what it opens
+     has room to open into.
+
+     An extra room is made inside the project and does not live apart from
+     it. A room for a few people is a different room on the same project
+     rather than the same room with a filter. */
+  const toolName = useRef<HTMLSpanElement>(null)
+  const tool = (
+    <span ref={toolName} className={`flex shrink-0 items-center gap-3 ${bar && broad ? 'pl-2' : ''}`}>
+      <PageTitle>{LABEL.messages}</PageTitle>
+      {(broad || bar) && newChannel}
+    </span>
+  )
+  /*
+   * Tabs and not a menu.
+   *
+   * A project has two or three rooms and they are read against each other —
+   * which one has something in it, which one you are in. A menu shows one
+   * at a time and hides that comparison behind a click.
+   */
+  const strip = useRef<HTMLDivElement>(null)
+  const switcher = rooms.length > 0 && (
+    /* Shrinks and scrolls rather than spilling over the tab menu on a
+       phone, where a third room is wider than the bar. */
+    <div ref={strip} className="flex min-w-px overflow-x-auto [scrollbar-width:none]">
+      <Segments
+        /*
+         * Each room says what is waiting in it.
+         *
+         * The Chat tab counts every room of the project, so reading one of
+         * two rooms leaves a 1 on the tab with nothing under it saying where
+         * — which reads as a badge that did not clear. The strip is the only
+         * place that can answer it: the tab says there is something in Chat,
+         * and this says which room.
+         *
+         * The room being read is zero whatever the last fetch said, the same
+         * rule the sidebar goes by: nothing to undo if the server is slow and
+         * nothing to go stale if it never answers.
+         */
+        items={rooms.map((r) => ({
+          key: r.id,
+          label: asChannelName(r.name ?? 'main'),
+          attrs: { 'data-room': asChannelName(r.name ?? 'main') },
+          count: r.id === roomId ? 0 : roomCount(r).count,
+        }))}
+        value={roomId ?? ''}
+        onPick={(id) => {
+          setRoomId(id)
+          setThread(null)
+        }}
+      />
+    </div>
+  )
+
+  /*
+   * One row where it fits, two where it does not.
+   *
+   * One row is the tool's name and plus, the channel's name and people, the
+   * switcher and the four buttons. Whether that fits is measured, not a
+   * breakpoint: what the row must hold whichever channel is open — the
+   * tool's name, the widest the switcher has been for these channels (a
+   * count arriving widens it), the four buttons shut — and a fixed share
+   * for the channel's name and people, which give way inside it. Never the
+   * open channel's own name, so picking another one never moves the bar
+   * between one row and two. Going back to one row asks for thirty-two
+   * more than staying there does, so a width on the line does not flicker.
+   */
+  const [barBox, setBarBox] = useState<HTMLDivElement | null>(null)
+  const [oneRow, setOneRow] = useState(true)
+  /* In the drawer's width the project's tab menu stands on the bar's left,
+     beside the first row; the second runs under it to the sheet's edge,
+     by as much as the menu takes. */
+  const [under, setUnder] = useState(0)
+  const widest = useRef({ rooms: '', strip: 0 })
+  const roomIds = rooms.map((r) => r.id).join()
+  const counts = rooms.map((r) => (r.id === roomId ? 0 : roomCount(r).count)).join()
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the rooms and their counts are what widen the strip; read through refs
+  useLayoutEffect(() => {
+    if (!barBox) return
+    const decide = () => {
+      if (widest.current.rooms !== roomIds) widest.current = { rooms: roomIds, strip: 0 }
+      widest.current.strip = Math.max(widest.current.strip, strip.current?.scrollWidth ?? 0)
+      const need = (toolName.current?.offsetWidth ?? 0) + widest.current.strip + SHUT_CONTROLS + NAME_KEEPS + 3 * 16
+      const width = barBox.clientWidth
+      setOneRow((was) => (was ? width >= need : width >= need + 32))
+      const head = barBox.closest('[data-project-head]')
+      setUnder(head ? Math.max(0, Math.round(barBox.getBoundingClientRect().left - head.getBoundingClientRect().left - 8)) : 0)
+    }
+    decide()
+    const seen = new ResizeObserver(decide)
+    seen.observe(barBox)
+    return () => seen.disconnect()
+  }, [barBox, roomIds, counts, broad])
+
   return (
     <>
       {/*
-        The room's head inside a project: under the tool's bar, which says
-        "Chat", makes a channel and switches between them.
+        The room's head inside a project, across the sheet on the project's
+        own head, where the tool's bar is — one row, or two when one will
+        not hold it: the tool's name, its plus and the channels over the
+        channel's name, its people and its buttons.
 
-        Drawn as soon as the screen is, at the height of its round buttons,
-        filled when the room and its names arrive. A row that exists only
-        once its contents do moves everything below it, and the eye is
-        already reading by then — "the chat jumps when it opens". And a
-        channel picked on the switcher changes it in place: the name and the
-        people give way, the buttons keep their place at the end.
-
-        On a phone the switcher just above already names the channel, and
-        the row has the width for the people or the name, not both: the
-        people, as the room's own head keeps them on a phone.
+        Drawn whole: the name and the people are filled in when they arrive,
+        in a row of the buttons' height. A channel picked on the switcher
+        changes it in place — the name and the people give way, the buttons
+        keep their place at the end.
       */}
-      {inProject && (
-        <div
-          data-room-head
-          className={`thread-ease mx-auto mb-3 flex h-9 w-full shrink-0 items-center gap-2 ${held} ${covered ? 'hidden' : ''}`}
-        >
-          {!phone && title}
-          {people && <span className={`flex min-w-px items-center ${phone ? '' : 'ml-2'}`}>{people}</span>}
+      {bar && (
+        <Toolbar>
+          <div ref={setBarBox} data-room-head data-rows={oneRow ? 1 : 2} className="flex w-full min-w-px flex-col gap-2">
+            {oneRow ? (
+              <div className="flex h-9 min-w-px items-center">
+                {tool}
+                {titled('ml-4')}
+                {people && <span className="ml-2 flex min-w-px items-center">{people}</span>}
+                <span className="ml-auto flex shrink-0 items-center gap-4 pl-4">
+                  {switcher}
+                  {controls}
+                </span>
+              </div>
+            ) : (
+              <>
+                <div className="flex h-9 min-w-px items-center">
+                  {tool}
+                  <span className="ml-auto flex min-w-px pl-4">{switcher}</span>
+                </div>
+                <div className="flex h-9 min-w-px items-center" style={under ? { marginLeft: -under } : undefined}>
+                  {titled('pl-2')}
+                  {people && <span className="ml-2 flex min-w-px items-center">{people}</span>}
+                  {controls}
+                </div>
+              </>
+            )}
+          </div>
+        </Toolbar>
+      )}
+      {/*
+        On a phone the tool's bar is the tab menu, the switcher and the
+        plus, and the room's people and its four buttons are a row under it:
+        the switcher just above already names the channel, and the row has
+        the width for the people or the name, not both. Drawn as soon as the
+        screen is, at the buttons' height, filled when the names arrive.
+      */}
+      {inProject && phone && (
+        <div data-room-head className={`mb-3 flex h-9 w-full shrink-0 items-center gap-2 ${covered ? 'hidden' : ''}`}>
+          {people && <span className="flex min-w-px items-center">{people}</span>}
           {controls}
         </div>
       )}
@@ -413,68 +540,17 @@ export function Chat({
                   </span>
                 </PersonFace>
               ) : (
-                title
+                titled('pl-2')
               )}
               {people && !phone && <span className="ml-2 flex min-w-px items-center">{people}</span>}
               {controls}
             </Toolbar>
           )}
 
-          {inProject && (
+          {inProject && phone && (
             <Toolbar>
-              {/* The bar the tasks have: the name and a round plus beside it
-                on the left, the rooms on the right — TRA-98. On a phone the
-                name is the tab menu's, and the plus goes to the end of the
-                row, where what it opens has room to open into.
-
-                An extra room is made inside the project and does not live
-                apart from it. A room for a few people is a different room on
-                the same project rather than the same room with a filter. */}
-              <span className="mr-auto flex shrink-0 items-center gap-3">
-                <PageTitle>{LABEL.messages}</PageTitle>
-                {broad && newChannel}
-              </span>
-              {/*
-              Tabs and not a menu.
-
-              A project has two or three rooms and they are read against each
-              other — which one has something in it, which one you are in. A
-              menu shows one at a time and hides that comparison behind a
-              click.
-            */}
-              {rooms.length > 0 && (
-                /* Shrinks and scrolls rather than spilling over the tab menu
-                 on a phone, where a third room is wider than the bar. */
-                <div className="flex min-w-px overflow-x-auto [scrollbar-width:none]">
-                  <Segments
-                    /*
-                     * Each room says what is waiting in it.
-                     *
-                     * The Chat tab counts every room of the project, so reading
-                     * one of two rooms leaves a 1 on the tab with nothing under
-                     * it saying where — which reads as a badge that did not
-                     * clear. The strip is the only place that can answer it:
-                     * the tab says there is something in Chat, and this says
-                     * which room.
-                     *
-                     * The room being read is zero whatever the last fetch said,
-                     * the same rule the sidebar goes by: nothing to undo if the
-                     * server is slow and nothing to go stale if it never answers.
-                     */
-                    items={rooms.map((r) => ({
-                      key: r.id,
-                      label: asChannelName(r.name ?? 'main'),
-                      attrs: { 'data-room': asChannelName(r.name ?? 'main') },
-                      count: r.id === roomId ? 0 : roomCount(r).count,
-                    }))}
-                    value={roomId ?? ''}
-                    onPick={(id) => {
-                      setRoomId(id)
-                      setThread(null)
-                    }}
-                  />
-                </div>
-              )}
+              <span className="mr-auto flex shrink-0">{tool}</span>
+              {switcher}
               {!broad && newChannel}
             </Toolbar>
           )}

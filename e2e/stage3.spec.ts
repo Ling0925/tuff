@@ -18,16 +18,20 @@ test('a project can hold more than one room, and both are offered', async ({ pag
   await expect(page.locator('[data-room="launch"]')).toBeVisible()
 })
 
-test("a project's room has the head the room has from the sidebar, and keeps it still when the channel changes", async ({ page }) => {
+test("a project's room has the bar the room has from the sidebar — one row where it fits, two where not — and keeps it still when the channel changes", async ({
+  page,
+}) => {
   /*
    * One room, one head — `docs/specs/room-people.md`. Inside a project it
    * was a line of names with three bare marks under the tool's bar and the
-   * magnifier up on the bar; from the sidebar, the name, its people and four
-   * round buttons. Now the row under the tool's bar is the sidebar's head:
-   * the same parts in the same order, at the same size.
+   * magnifier up on the bar; from the sidebar, a bar across the sheet with
+   * the name, its people and four round buttons, and a rule under it. Now
+   * the project's head on the Chat tab is that bar, carrying "Chat", its
+   * plus and the switcher too: one row where they fit, two where not.
    */
   await page.setViewportSize({ width: 1440, height: 900 })
   await openChat(page)
+  const bar = page.locator('[data-project-head]')
   const head = page.locator('[data-room-head]')
   const order = ['find-room', 'open-shared', 'room-notify', 'room-settings']
   const controls = async (scope: Locator) => {
@@ -39,23 +43,36 @@ test("a project's room has the head the room has from the sidebar, and keeps it 
     }
     return boxes
   }
+  /* Across the sheet, edge to edge, with the line under it. */
+  const acrossTheSheet = async () => {
+    const [b, sheet] = [(await bar.boundingBox())!, (await bar.locator('xpath=..').boundingBox())!]
+    expect(Math.round(b.x)).toBe(Math.round(sheet.x))
+    expect(Math.round(b.width)).toBe(Math.round(sheet.width))
+    expect(await bar.evaluate((e) => getComputedStyle(e).borderBottomWidth)).toBe('1px')
+    return b
+  }
   await page.locator('main').locator('[data-room="launch"]').click()
   await expect(head.locator('[data-room-title]')).toHaveText('launch', { timeout: 15_000 })
   await expect(head.locator('[data-members]')).toBeVisible()
-  // The magnifier is the room's, with the room's other controls — not on the tool's bar.
-  await expect(page.locator('[data-tool-bar] [data-testid="find-room"]')).toHaveCount(0)
+
+  // Wide enough: one row — Chat and its plus, the channel and its people, the switcher, the four buttons.
+  await expect(head).toHaveAttribute('data-rows', '1')
+  const one = await acrossTheSheet()
+  expect(Math.round(one.height)).toBe(53)
   const inProject = await controls(head)
   for (const [i, b] of inProject.entries()) {
     expect([b.width, b.height]).toEqual([36, 36])
+    expect(Math.round(b.y)).toBe(Math.round(one.y) + 8)
     if (i > 0) expect(b.x).toBeGreaterThan(inProject[i - 1]!.x)
   }
-  const row = (await head.boundingBox())!
-  expect(row.height).toBe(36)
+  const strip = (await head.locator('[data-room="main"]').boundingBox())!
+  expect(Math.round(strip.y + strip.height / 2)).toBe(Math.round(inProject[0]!.y + 18))
+  expect(strip.x).toBeLessThan(inProject[0]!.x)
   const titleSize = await head.locator('[data-room-title]').evaluate((e) => getComputedStyle(e).fontSize)
 
-  /* Another channel, picked on the switcher: the row changes in place —
-     never another height, and the gear at the end does not move while the
-     name and the people beside it change. */
+  /* Another channel, picked on the switcher: the bar changes in place —
+     never another height, never two rows, and the gear at the end does not
+     move while the name and the people beside it change. */
   const gearX: number[] = []
   await page.exposeFunction('gearAt', (x: number) => gearX.push(x))
   await page.evaluate(() => {
@@ -67,25 +84,37 @@ test("a project's room has the head the room has from the sidebar, and keeps it 
     }
     requestAnimationFrame(look)
   })
-  const heights = await drawnWhole(page, '[data-room-head]', () => page.locator('main').locator('[data-room="main"]').click())
-  expect(heights).toEqual([36])
+  const heights = await drawnWhole(page, '[data-project-head]', () => page.locator('main').locator('[data-room="main"]').click())
+  expect(heights).toEqual([53])
   await expect(head.locator('[data-room-title]')).toHaveText('main')
+  await expect(head).toHaveAttribute('data-rows', '1')
   expect(new Set(gearX).size).toBe(1)
 
-  // The same room opened from the sidebar: the same four, the same size, the same type.
+  // Narrower, where one row will not hold it: two, still across the sheet with the line under them.
+  await page.setViewportSize({ width: 1100, height: 900 })
+  await expect(head).toHaveAttribute('data-rows', '2')
+  const two = await acrossTheSheet()
+  expect(Math.round(two.height)).toBe(8 + 36 + 8 + 36 + 8 + 1)
+  const under = await controls(head)
+  for (const b of under) expect(Math.round(b.y)).toBe(Math.round(two.y) + 8 + 36 + 8)
+  const twice = await drawnWhole(page, '[data-project-head]', () => page.locator('main').locator('[data-room="launch"]').click())
+  expect(twice).toEqual([97])
+  await expect(head.locator('[data-room-title]')).toHaveText('launch')
+  await expect(head).toHaveAttribute('data-rows', '2')
+
+  // The same room opened from the sidebar: the same bar's height, the same four, the same size, the same type.
+  await page.setViewportSize({ width: 1440, height: 900 })
   const id = /\/messages\/([^/?]+)/.exec(page.url())![1]!
   const ws = new URL(page.url()).pathname.split('/')[1]!
   await page.goto(`/${ws}/chat/${id}`)
-  const bar = page.locator('[data-room-bar]')
-  await expect(bar.locator('[data-room-title]')).toHaveText(/-main$/, { timeout: 15_000 })
-  const fromSidebar = await controls(bar)
+  const roomBar = page.locator('[data-room-bar]')
+  await expect(roomBar.locator('[data-room-title]')).toHaveText(/-launch$/, { timeout: 15_000 })
+  expect(Math.round((await roomBar.boundingBox())!.height)).toBe(53)
+  const fromSidebar = await controls(roomBar)
   expect(fromSidebar.map((b) => [b.width, b.height])).toEqual(inProject.map((b) => [b.width, b.height]))
-  // The gaps between them, too.
   const gaps = (bs: { x: number; width: number }[]) => bs.slice(1).map((b, i) => Math.round(b.x - bs[i]!.x - bs[i]!.width))
   expect(gaps(fromSidebar)).toEqual(gaps(inProject))
-  expect(await bar.locator('[data-room-title]').evaluate((e) => getComputedStyle(e).fontSize)).toBe(titleSize)
-  // The sidebar's bar is that row of thirty-six with eight above and below it, and its rule.
-  expect(await bar.evaluate((e) => e.clientHeight - 16)).toBe(36)
+  expect(await roomBar.locator('[data-room-title]').evaluate((e) => getComputedStyle(e).fontSize)).toBe(titleSize)
 })
 
 test('a message arrives and can become a task', async ({ page }) => {
