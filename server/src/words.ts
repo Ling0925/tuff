@@ -329,7 +329,7 @@ export const ERRORS_FR: Record<string, string> = {
   'An event is never done: it repeats from its first day.':
     'Un événement n’est jamais terminé : il se répète à partir de son premier jour.',
   'An event lasts a year at most.': 'Un événement dure un an au plus.',
-  'Choose dates between 1970 and 2199.': 'Choisissez des dates entre 1970 et 2199.',
+  'Choose dates within 25 years of today.': 'Choisissez des dates à moins de 25\u00a0ans d’aujourd’hui.',
   'A repeating event has to end before it starts again.': 'Un événement qui se répète doit se terminer avant de recommencer.',
   'An event needs its start and its end.': 'Un événement a besoin d’un début et d’une fin.',
   'An event with times has no days of its own.': 'Un événement avec des heures n’a pas de jours à lui.',

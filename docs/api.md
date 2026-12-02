@@ -1642,9 +1642,10 @@ project's counter that posts and files share (`/:ws/:project/events/:n`, over th
 It is **timed** — `starts_at` and `ends_at`, ISO moments with an offset,
 the end not before the start — or **all day** (`all_day: true`) —
 `starts_on` and `ends_on`, dates, both included; never both pairs. It
-lasts less than 366 days, and its days, read in its zone, are between
-`1970-01-01` and `2199-12-31` — `400` *Choose dates between 1970 and
-2199.* otherwise, and the row refuses the rest (`event_years`, migration
+lasts less than 366 days, and its days, read in its zone, are within 25
+years of today either way whenever its times are set or changed — `400`
+*Choose dates within 25 years of today.* otherwise — and the row refuses
+anything outside `1970-01-01`–`2199-12-31` (`event_years`, migration
 364). `time_zone` is an IANA name both `Intl` and the
 database know (`400` otherwise), stored as the platform spells it
 (`europe/PARIS` is kept `Europe/Paris`); left out, the maker's account

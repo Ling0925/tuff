@@ -232,6 +232,21 @@ export function eventYearsOk(e: EventTimes): boolean {
   return Boolean(days) && days!.first >= EVENT_EARLIEST && days!.last <= EVENT_LATEST
 }
 
+/** How far from today an event's days may be set, either way — fifty years
+    in all, a decision of 2 December 2026. */
+export const EVENT_YEARS_AROUND = 25
+
+/** Whether an event's days lie within `EVENT_YEARS_AROUND` years of `today`
+    (an ISO day), both ways. */
+export function eventNearToday(e: EventTimes, today: string): boolean {
+  const days = daysOfEvent(e)
+  if (!days) return false
+  const y = Number(today.slice(0, 4))
+  const rest = today.slice(4)
+  const pad = (n: number) => String(n).padStart(4, '0')
+  return days.first >= `${pad(y - EVENT_YEARS_AROUND)}${rest}` && days.last <= `${pad(y + EVENT_YEARS_AROUND)}${rest}`
+}
+
 /**
  * The times it happens that touch `from` … `to`, both included, in order — a
  * timed one's days read in its own zone, a day either side, since whoever

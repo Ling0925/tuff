@@ -10,6 +10,7 @@ import {
   daysOfEvent,
   eventLinkOk,
   eventYearsOk,
+  eventNearToday,
   filled,
   occurrencesIn,
   repeatFits,
@@ -175,7 +176,18 @@ function timesFrom(sent: z.infer<typeof Change>, was: Times | null, zone: string
   if (isRefusal(whole)) return whole
   /* Between 1970 and 2199, its days in its own zone — the security review
      of 2 December 2026; `event_years` (migration 364) is the floor. */
-  if (!eventYearsOk(whole)) return { refused: 'Choose dates between 1970 and 2199.' }
+  if (!eventYearsOk(whole)) return { refused: 'Choose dates within 25 years of today.' }
+  /* And within twenty-five years of today either way, when its times are
+     set or changed — the author's: fifty years is every meeting anybody
+     plans. An event already further back keeps its other fields editable. */
+  const changed =
+    was === null ||
+    whole.all_day !== was.all_day ||
+    whole.starts_at !== was.starts_at ||
+    whole.ends_at !== was.ends_at ||
+    whole.starts_on !== was.starts_on ||
+    whole.ends_on !== was.ends_on
+  if (changed && !eventNearToday(whole, new Date().toISOString().slice(0, 10))) return { refused: 'Choose dates within 25 years of today.' }
   return whole
 }
 

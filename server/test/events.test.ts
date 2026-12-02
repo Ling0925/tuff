@@ -837,27 +837,34 @@ test('MCP: an event’s reminder is chosen and read through the tools', async ()
 
 /* ---------------------------------- the security review of 2 December 2026 */
 
-test('an event’s days are between 1970 and 2199, said in French too, and the row refuses the rest', async () => {
+test('an event’s days are within 25 years of today, said in French too, and the row refuses 1970–2199’s outside', async () => {
   const s = await scene()
   const at = `/api/projects/${s.project}/events`
   const day = (on: string, off = on) => ({ all_day: true, starts_on: on, ends_on: off, starts_at: null, ends_at: null })
+  const today = new Date().toISOString().slice(0, 10)
+  const y = Number(today.slice(0, 4))
+  const yearsOff = (n: number) => `${y + n}${today.slice(4)}`
   for (const body of [
     day('1969-12-31'),
     day('2199-12-31', '2200-01-01'),
     day('0100-01-31'),
+    day(yearsOff(-26)),
+    day(yearsOff(26)),
     { starts_at: '0100-01-31T10:00:00Z', ends_at: '0100-01-31T11:00:00Z', time_zone: 'UTC' },
     { starts_at: '9999-01-31T10:00:00Z', ends_at: '9999-01-31T11:00:00Z', time_zone: 'UTC' },
   ]) {
     const r = await post(at, s.token, { ...CALL, ...body })
     assert.equal(r.status, 400, JSON.stringify(body))
-    assert.equal(r.body.error.message, 'Choose dates between 1970 and 2199.')
+    assert.equal(r.body.error.message, 'Choose dates within 25 years of today.')
     assert.notEqual(frenchError(r.body.error.message), r.body.error.message)
   }
+  /* Twenty-five years either way is in. */
+  assert.equal((await post(at, s.token, { ...CALL, ...day(yearsOff(-24)) })).status, 201)
+  assert.equal((await post(at, s.token, { ...CALL, ...day(yearsOff(24)) })).status, 201)
   /* Nor changed into. */
-  const made = await make(s, s.token, { ...day('1970-01-01'), repeat: { every: 'month' } })
-  assert.equal((await patch(`/api/events/${made.id}`, s.token, day('1969-01-01'))).status, 400)
-  assert.equal((await post(at, s.token, { ...CALL, ...day('2199-12-31') })).status, 201)
-  /* The rows hold it for whoever writes next. */
+  const made = await make(s, s.token, { ...day(today), repeat: { every: 'month' } })
+  assert.equal((await patch(`/api/events/${made.id}`, s.token, day(yearsOff(-30)))).status, 400)
+  /* The rows hold 1970–2199 for whoever writes next. */
   await assert.rejects(
     asTableOwner()`update event set starts_on = '0100-01-31', ends_on = '0100-01-31' where id = ${made.id}`,
     /event_years/,
