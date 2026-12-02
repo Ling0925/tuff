@@ -1,7 +1,7 @@
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { app } from '../src/http/routes.js'
-import { closeDb, withActor, uuidv7, makeOwner, addPerson, makeProject, bearerFor } from './helpers.js'
+import { closeDb, withActor, uuidv7, makeOwner, addPerson, makeProject, bearerFor, asTableOwner } from './helpers.js'
 import { remindChosenDue } from '../src/digest.js'
 import { about } from '../src/push.js'
 import { closeRealtime } from '../src/realtime.js'
@@ -57,11 +57,12 @@ const set = (kind: 'messages' | 'posts', id: string, token: string, body: unknow
   call(`/api/${kind}/${id}/reminder`, token, { method: 'PUT', body })
 
 /* Brought to now, as the worker's clock would find it — the API refuses a past moment. */
-const due = (actorId: string, table: 'message_reminder' | 'post_reminder', key: 'message_id' | 'post_id', id: string) =>
-  withActor(
-    actorId,
-    (tx) => tx`update ${tx(table)} set at = now() - interval '1 second' where ${tx(key)} = ${id} and actor_id = ${actorId}`,
-  )
+/* As the tables' owner: a reminder is made due after its person may have
+   lost the room, which their own session can no longer touch. */
+const due = (actorId: string, table: 'message_reminder' | 'post_reminder', key: 'message_id' | 'post_id', id: string) => {
+  const sql = asTableOwner()
+  return sql`update ${sql(table)} set at = now() - interval '1 second' where ${sql(key)} = ${id} and actor_id = ${actorId}`
+}
 
 const notesAbout = async (actorId: string, id: string) => [
   ...(await withActor(
@@ -224,11 +225,13 @@ test('lost access, or the message gone, before the moment: nothing is sent, noth
 
   assert.equal((await set('messages', kept, samToken)).status, 200)
   assert.equal((await set('messages', deleted, token)).status, 200)
-  await due(sam.actorId, 'message_reminder', 'message_id', kept)
-  await due(ctx.actorId, 'message_reminder', 'message_id', deleted)
   // Taken off the project before the moment; the other message deleted.
   assert.equal((await call(`/api/projects/${p}/members/${sam.actorId}`, token, { method: 'DELETE' })).status, 200)
   assert.equal((await call(`/api/messages/${deleted}`, token, { method: 'DELETE' })).status < 300, true)
+  /* Due only now, after the changes: a pass another test file runs on the
+     shared database meanwhile would otherwise send them between the two. */
+  await due(sam.actorId, 'message_reminder', 'message_id', kept)
+  await due(ctx.actorId, 'message_reminder', 'message_id', deleted)
 
   await remindChosenDue()
   assert.deepEqual(await notesAbout(sam.actorId, kept), [])
