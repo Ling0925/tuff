@@ -136,6 +136,10 @@ before the update: the app takes one before it migrates, and
 - Dragging a card no longer selects text.
 - With a project's tools in the sidebar, only the open tool is lit.
 - A task's due date and its repeat rule stay inside their field.
+- A picture that does not load shows its name in its place.
+- Closing a panel beside a room no longer makes its pictures jump.
+- With Reduce motion on, the calendar opens on this month.
+- My Tasks' calendar keeps a tab's tasks when you switch away and back.
 
 ## [1.3.0] - 2026-11-28
 
