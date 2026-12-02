@@ -490,6 +490,57 @@ test('My Tasks has the same calendar, across every project', async ({ page }) =>
   await expect(mine).toBeVisible()
   await expect(page.locator(`[data-cal-task="${s.tasks.solo.id}"]`)).toHaveCount(0)
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/calendar-mytasks.png` })
+  /* Each tab its own: Created brings what I made and nobody gave me, and
+     Assigned pressed again draws Assigned alone in every frame — one
+     drawing, the one it settles on, never Created's rows laid in under it
+     (the author's find: Created's long bars stayed under Assigned). What
+     a day draws and what its *+N more* counts, so a task of Created's on a
+     crowded day counts too. */
+  await page.evaluate(() => {
+    const w = window as unknown as { seen: string[]; watching: boolean }
+    w.seen = []
+    w.watching = true
+    const look = () => {
+      const grid = document.querySelector('[data-calendar-grid]')
+      if (grid && document.querySelector('[data-pick="assigned"][data-on]')) {
+        const drawn = [...grid.querySelectorAll<HTMLElement>('[data-cal-task]')].map((el) => el.dataset.calTask).sort()
+        const more = [...grid.querySelectorAll<HTMLElement>('[data-cal-more]')]
+          .map((el) => `${el.dataset.calMore}=${el.textContent}`)
+          .sort()
+        const now = `${drawn.join(' ')} | ${more.join(' ')}`
+        if (w.seen[w.seen.length - 1] !== now) w.seen.push(now)
+      }
+      if (w.watching) requestAnimationFrame(look)
+    }
+    requestAnimationFrame(look)
+  })
+  const assignedWas = await page.locator('[data-calendar-grid]').evaluate((grid) => {
+    const drawn = [...grid.querySelectorAll<HTMLElement>('[data-cal-task]')].map((el) => el.dataset.calTask).sort()
+    const more = [...grid.querySelectorAll<HTMLElement>('[data-cal-more]')].map((el) => `${el.dataset.calMore}=${el.textContent}`).sort()
+    return `${drawn.join(' ')} | ${more.join(' ')}`
+  })
+  /* Back at once, Created's reads still in the air — held, as a server
+     under load holds them — then after them. */
+  await page.route(/\/api\/my\/tasks\?tab=created&from=/, async (r) => {
+    await new Promise((done) => setTimeout(done, 600))
+    await r.continue()
+  })
+  await page.locator('[data-pick="created"]').click()
+  await page.locator('[data-pick="assigned"]').click()
+  await page.waitForTimeout(1500)
+  await page.unroute(/\/api\/my\/tasks\?tab=created&from=/)
+  await page.locator('[data-pick="created"]').click()
+  await expect(page.locator(`[data-cal-task="${s.tasks.launch.id}"], [data-cal-more="${plus(s.today, 2)}"]`).first()).toBeVisible()
+  await page.locator('[data-pick="assigned"]').click()
+  await expect(page.locator('[data-pick="assigned"][data-on]')).toHaveCount(1)
+  await page.waitForTimeout(1500)
+  const seen = await page.evaluate(() => {
+    const w = window as unknown as { seen: string[]; watching: boolean }
+    w.watching = false
+    return w.seen
+  })
+  expect(seen, 'Assigned drawn otherwise than it was').toEqual([assignedWas])
+  await expect(mine).toBeVisible()
   /* Carried a day on and back with ⌘Z, as in a project. */
   const m = (await mine.boundingBox())!
   await carry(page, { x: m.x + 12, y: m.y + m.height / 2 }, await cellAt(page, plus(s.today, 11)))
@@ -850,6 +901,28 @@ async function sitIdle(page: Page, project: { id: string; me: string }) {
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.waitForTimeout(400)
   const back = await scrollOf(page)
+  /* The column's height changing a few pixels at a time, over and over,
+     each time while a scroll's frame is pending — what a toast, a banner or
+     a line of the head coming and going does to a screen left open. The
+     week on top stays the week on top, on a week's edge, and the head keeps
+     its month. */
+  const topWeek = () =>
+    page.locator('[data-calendar-grid]').evaluate((g) => {
+      const box = g.getBoundingClientRect()
+      const at = document.elementFromPoint(box.left + box.width / 2, box.top + 4)?.closest<HTMLElement>('[data-cal-week]')
+      return at?.dataset.calWeek ?? 'none'
+    })
+  const before = { week: await topWeek(), title: await page.locator('[data-cal-title]').textContent() }
+  for (let i = 0; i < 24; i++) {
+    await page.locator('[data-calendar-grid]').evaluate((g) => g.dispatchEvent(new Event('scroll')))
+    await page.setViewportSize({ width: 1440, height: 900 - ((i * 13) % 61) })
+    await page.waitForTimeout(i % 3 === 0 ? 0 : 30)
+  }
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.waitForTimeout(600)
+  const after = await scrollOf(page)
+  expect({ week: await topWeek(), title: await page.locator('[data-cal-title]').textContent() }).toEqual(before)
+  expect(after.top % after.row, `between two weeks: ${after.top} by rows of ${after.row}`).toBe(0)
   const bare = await page.evaluate(() => {
     const w = window as unknown as { bare: string[]; sampling: boolean }
     w.sampling = false
@@ -860,7 +933,7 @@ async function sitIdle(page: Page, project: { id: string; me: string }) {
 }
 
 test('left open, a calendar keeps every week in view drawn — My Tasks’ and a project’s', async ({ page }) => {
-  test.setTimeout(60_000)
+  test.setTimeout(120_000)
   await page.setViewportSize({ width: 1440, height: 900 })
   await login(page)
   const s = await stage(page, Date.now())

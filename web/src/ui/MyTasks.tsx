@@ -414,7 +414,7 @@ export function MyTasks({
           <Segments items={tabs.filter((t) => t.key !== 'activity')} value={tab} onPick={onTab} />
           <span className="ml-auto flex shrink-0">{drawings}</span>
         </div>
-        <MyCalendar tab={tab === 'activity' ? 'assigned' : tab} listed={mine} onOpen={openTask} />
+        <MyCalendar tab={tab === 'activity' ? 'assigned' : tab} onOpen={openTask} />
       </div>
     )
   }
@@ -597,12 +597,12 @@ export function MyTasks({
 /**
  * My Tasks on the days they are on: the tab's
  * tasks across every project, read by the days each week shows on
- * `/api/my/tasks`, the tab's undated open ones in the tray. A week is kept
- * as it lands, so a month opens on what it showed last. Monday first with
+ * `/api/my/tasks` — no tray: the undated are the list's. Each tab's rows
+ * are its own. A week is kept as it lands, so a month opens on what it showed last. Monday first with
  * Saturday and Sunday off: its tasks come from projects with weeks of
  * their own. A drag writes the task's dates at once, and ⌘Z puts them back.
  */
-function MyCalendar({ tab, listed, onOpen }: { tab: MyTab; listed: Mine[] | null; onOpen: (t: Mine) => void }) {
+function MyCalendar({ tab, onOpen }: { tab: MyTab; onOpen: (t: Mine) => void }) {
   const phone = usePhone()
   const cal = useCalendar('my', PLAIN_WEEK.starts, phone)
   /* The events you are on, across every project. */
@@ -641,9 +641,20 @@ function MyCalendar({ tab, listed, onOpen }: { tab: MyTab; listed: Mine[] | null
     known.current.add(key)
     setKnown((n) => n + 1)
   }
-  /* What each week showed last, before the paint; then the read. */
+  /* The tab the rows are of. Pressed from Created back to Assigned, the
+     rows were Created's with Assigned's laid over them week by week: a week
+     Assigned had no answer for yet kept Created's, and Created's reads
+     still in the air landed in Assigned afterwards and stayed, the weeks
+     being read already that visit (the author's find). */
+  const rowsOf = useRef(tab)
+  /* What each week showed last, before the paint; then the read. A tab
+     pressed starts from nothing but its own. */
   // biome-ignore lint/correctness/useExhaustiveDependencies: on a change of the weeks shown or of the tab
   useLayoutEffect(() => {
+    if (rowsOf.current !== tab) {
+      rowsOf.current = tab
+      setRows(new Map())
+    }
     for (const w of cal.grid.weeks) {
       const kept = recall<Mine[]>(weekKey(w))
       if (!kept) continue
@@ -665,7 +676,9 @@ function MyCalendar({ tab, listed, onOpen }: { tab: MyTab; listed: Mine[] | null
              that read is the one waited for. */
           const just = Date.now() - (weekLanded.get(weekKey(w)) ?? 0) < FRESH_MS
           const got = just ? recall<Mine[]>(weekKey(w)) : await readWeek(w, true).catch(() => null)
-          if (!got) return
+          /* A read of the tab left is that tab's, kept in its memory, never
+             laid in this one's. */
+          if (!got || rowsOf.current !== tab) return
           read.current.add(weekKey(w))
           mergeIn(got, onWeek(w))
           know(weekKey(w))
@@ -678,14 +691,6 @@ function MyCalendar({ tab, listed, onOpen }: { tab: MyTab; listed: Mine[] | null
       live = false
     }
   }, [weeks, weekKey])
-  /* The tray: the tab's list, its undated and open ones. */
-  useEffect(() => {
-    if (listed)
-      mergeIn(
-        listed.filter((t) => !t.due_on && !t.starts_on),
-        () => false,
-      )
-  }, [listed, mergeIn])
   /* Drawn once the weeks it opens on are in, tasks and events: the rest of
      the window is out of view, and lands where nobody is looking. */
   const opening = cal.opening ?? cal.grid.weeks

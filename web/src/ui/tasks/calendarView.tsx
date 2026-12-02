@@ -767,19 +767,50 @@ export function CalendarView({
      changes: which six weeks are on top — the window drawn moves in whole
      steps of them — and which month fills most of the view, for the head. */
   const frame = useRef(0)
+  /* The rows' height and the month named as they are when the frame comes,
+     not when the scroll that asked for it came: a frame asked for before
+     the rows changed height read the new scroll by the old height, and put
+     the week on top — and the next placing of the weeks — rows away from
+     where the view was, the head naming a month the view was not on. */
+  const rowHNow = useRef(rowH)
+  rowHNow.current = rowH
+  const anchorNow = useRef(cal.anchor)
+  anchorNow.current = cal.anchor
+  /* And a view left between two weeks — a scroll the snap did not finish,
+     a layout changed under it — goes to the nearer, once the scroll is
+     still: half a week drawn at the top read as a blank band over the
+     month. */
+  const still = useRef(0)
   const onScroll = () => {
+    window.clearTimeout(still.current)
+    still.current = window.setTimeout(() => {
+      const el = panelRef.current
+      const h = rowHNow.current
+      if (!el || !h || carry.current) return
+      const to = Math.round(el.scrollTop / h) * h
+      if (Math.abs(el.scrollTop - to) > 1) el.scrollTop = to
+    }, 200)
     if (frame.current) return
     frame.current = requestAnimationFrame(() => {
       frame.current = 0
       const el = panelRef.current
-      if (!el || !rowH) return
-      const top = Math.min(cal.count - 1, Math.max(0, Math.round(el.scrollTop / rowH)))
+      const h = rowHNow.current
+      if (!el || !h) return
+      const top = Math.min(cal.count - 1, Math.max(0, Math.round(el.scrollTop / h)))
       topIndex.current = top
       cal.setBlock(Math.floor(top / WEEKS))
-      const month = monthNamed(cal.range.first + 7 * top, Math.max(1, Math.round(el.clientHeight / rowH)))
-      if (month !== monthStart(cal.anchor)) cal.named(month)
+      const month = monthNamed(cal.range.first + 7 * top, Math.max(1, Math.round(el.clientHeight / h)))
+      if (month !== monthStart(anchorNow.current)) cal.named(month)
     })
   }
+  useEffect(
+    () => () => {
+      window.clearTimeout(still.current)
+      cancelAnimationFrame(frame.current)
+      frame.current = 0
+    },
+    [],
+  )
 
   /* -------------------------------------------------------------- drawing */
 
@@ -923,6 +954,10 @@ export function CalendarView({
                     background: PANEL,
                     borderRadius: PANEL_CORNER,
                     overscrollBehaviorY: 'contain',
+                    /* The weeks are put in place here and nowhere else: the
+                       browser's own anchoring moved the scroll again as the
+                       rows changed height, after they had been placed. */
+                    overflowAnchor: 'none',
                     /* To a week's top edge, never half a row — except while a
                        task is carried, when the edge's scroll goes a few
                        pixels at a time and snapping would hold it still. */
