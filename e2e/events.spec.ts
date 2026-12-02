@@ -317,7 +317,8 @@ test('Task and Event switch in one window, drawn whole; the people offered are t
   expect(workspace.length).toBeGreaterThan(1)
   await page.getByTestId('event-person-add').click()
   const offered = await page.locator('[data-who-pick]').evaluateAll((rows) => rows.map((r) => r.getAttribute('data-who-pick')))
-  expect(offered.filter((x) => x !== 'nobody')).toEqual([s.me])
+  /* No "No one" row on an event: a chip's × takes a person off. */
+  expect(offered).toEqual([s.me])
   await page.keyboard.press('Escape')
 
   await page.getByTestId('event-link-field').fill('https://meet.example.com/kick-off')

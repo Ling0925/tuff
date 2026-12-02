@@ -495,6 +495,7 @@ export function useEventMaking({ what, title, onTitle, tabs, onClose, onMade }: 
             value={d.people}
             said={named}
             label={EVENTS.addParticipant}
+            nobody={false}
             onPick={(to) => set({ people: to })}
             face={
               <span data-testid="event-person-add" className={`${GROUND} text-ink-2`}>

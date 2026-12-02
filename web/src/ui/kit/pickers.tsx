@@ -63,8 +63,13 @@ export function WhoPick({
   project,
   label,
   face: drawn,
+  nobody = true,
 }: {
   people: PersonInWorkspace[]
+  /** The *No one* row at the head. Not on an event, whose people are taken
+      off one by one by their chips' × and where nobody at all is not an
+      answer anybody picks — the author's, 2 December 2026. */
+  nobody?: boolean
   /** What the button shows in place of the first face — an event's *Add
       someone*, beside the chips of who is on it. */
   face?: React.ReactNode
@@ -158,7 +163,7 @@ export function WhoPick({
      not move when a person joins the workspace. Gone while narrowing: a
      search is for finding somebody, and the row that means "no-one" is
      not something anybody searches for. */
-  const rows = typed.trim() ? found : [null, ...pickable]
+  const rows = typed.trim() ? found : nobody ? [null, ...pickable] : pickable
   /* Wider where there are agents, so *Claude Code is on it too* fits under
      a name — and by whether there are any, never by what is picked, so the
      menu does not change size under the pointer. */
