@@ -2189,18 +2189,47 @@ export const ImportProgress = z.object({
   reading: z.number().int().optional(),
   done: z.boolean().optional(),
 })
-/** One of the person's imports — `GET /api/import/linear`, never the key. */
+/** Where an import comes from — all eight. */
+export const ImportSource = z.enum(['linear', 'jira', 'asana', 'plane', 'clickup', 'trello', 'notion', 'confluence'])
+/**
+ * What came and what stayed behind, each a count — `more-imports.md`,
+ * "The report". A key not counted yet is absent.
+ */
+export const ImportReport = z.record(z.string(), z.number().int())
+/**
+ * One of the person's imports — `GET /api/import/linear`, never the key.
+ * Closed as the apps in people's hands decode it: the three sources it
+ * always had, and only those fields. Every source is `ImportRun`'s.
+ */
+/* Named, so the apps' generated type keeps the name it shipped with. */
+export const WorkspaceImportState = z.enum(['running', 'done', 'failed'])
 export const WorkspaceImport = z.object({
   id: Uuid,
   source: z.enum(['linear', 'jira', 'asana']),
   teams: z.array(ImportTeam),
   progress: z.record(z.string(), ImportProgress),
-  state: z.enum(['running', 'done', 'failed']),
+  state: WorkspaceImportState,
   error: z.string().nullable(),
   created_at: z.string(),
   finished_at: z.string().nullable(),
 })
 export const WorkspaceImports = z.object({ imports: z.array(WorkspaceImport) })
+/** An import from any source — `GET /api/import`, never the key. */
+export const ImportRun = WorkspaceImport.extend({
+  source: ImportSource,
+  report: ImportReport,
+  /** *Bring attachments*, *Bring archived cards*, as chosen on the start. */
+  options: z.object({ attachments: z.boolean().optional(), archived: z.boolean().optional() }),
+  /** A file import with no page for ten minutes: its owner presses Go on with the same file. */
+  paused: z.boolean(),
+  /** Numbers the source's tasks had that a task here already had, so they stayed behind. */
+  taken: z.array(z.number().int()),
+  /** Who's who, the source's key → an actor here; the person's own imports only. */
+  people: z.record(z.string(), Uuid),
+  /** Started by the person asking; an owner sees another's running one, to stop it. */
+  mine: z.boolean(),
+})
+export const ImportRuns = z.object({ imports: z.array(ImportRun) })
 
 /**
  * A room's history brought from Slack — `POST /api/conversations/:id/import`,
@@ -2342,6 +2371,7 @@ export const AUDIT_TYPES = {
     'slack.connect', 'slack.disconnect', 'github.install', 'github.remove',
     'agent.connect', 'agent.disconnect', 'webhook.create', 'webhook.remove', 'webhook.update', 'agent.reach',
     'agent_linked', 'agent_unlinked',
+    'import.start', 'import.stop', 'import.end',
   ],
 } as const satisfies Record<string, readonly string[]>
 export type AuditType = keyof typeof AUDIT_TYPES

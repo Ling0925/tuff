@@ -92,6 +92,17 @@ export const AUDIT = say({
     (who: string, client: string, agent: string) => `${who} disconnected ${client} from ${agent}`,
     (who: string, client: string, agent: string) => `${who} a déconnecté ${client} de ${agent}`,
   ],
+  /* Work brought across from another product. */
+  importStarted: [
+    (who: string, from: string) => `${who} started an import from ${from}`,
+    (who: string, from: string) => `${who} a lancé une importation depuis ${from}`,
+  ],
+  importStopped: [
+    (who: string, from: string) => `${who} stopped an import from ${from}`,
+    (who: string, from: string) => `${who} a arrêté une importation depuis ${from}`,
+  ],
+  importEnded: [(from: string) => `An import from ${from} finished`, (from: string) => `Une importation depuis ${from} est terminée`],
+  importFailed: [(from: string) => `An import from ${from} stopped`, (from: string) => `Une importation depuis ${from} s’est arrêtée`],
   webhookAdded: [
     (who: string, host: string) => `${who} added a webhook to ${host}`,
     (who: string, host: string) => `${who} a ajouté un webhook vers ${host}`,

@@ -6,6 +6,7 @@ import { AUDIT as W } from '../words/audit.js'
 import { api } from '../data/api.js'
 import { edition } from '../edition.jsx'
 import { ahead, known } from '../data/ahead.js'
+import { NAME as IMPORT_NAME, type Source } from '../data/imports.js'
 import { Avatar, Empty, Hairline, PageTitle, Panel, SectionHead, Select, quietLook } from './kit.jsx'
 import { SWITCHED } from './WorkspaceSettings.jsx'
 
@@ -136,6 +137,12 @@ export function sentence(e: AuditEvent): string {
       return W.linkedAs(who, said('client') || W.anAgent, e.subject_name || W.anAgent)
     case 'agent_unlinked':
       return W.unlinkedFrom(who, said('client') || W.anAgent, e.subject_name || W.anAgent)
+    case 'import.start':
+      return W.importStarted(who, IMPORT_NAME[said('source') as Source] ?? said('source'))
+    case 'import.stop':
+      return W.importStopped(who, IMPORT_NAME[said('source') as Source] ?? said('source'))
+    case 'import.end':
+      return (e.meta?.error ? W.importFailed : W.importEnded)(IMPORT_NAME[said('source') as Source] ?? said('source'))
     case 'webhook.create':
       return W.webhookAdded(who, said('host') || W.aWebhook)
     case 'webhook.remove':

@@ -35,6 +35,8 @@ const SENT: Record<string, string> = {
   'api.klipy.com': 'the GIF button, from the browser, with KLIPY_API_KEY',
   'api.linear.app': 'importing from Linear, with the token somebody pastes',
   'app.asana.com': 'importing from Asana, with the token somebody pastes',
+  'api.plane.so': 'importing from Plane Cloud, with the key somebody pastes',
+  'planefs-uploads.s3.amazonaws.com': "Plane Cloud's files, at the signed addresses Plane's API answers, with no key",
   'api.anthropic.com': "a Claude Code routine's URL, which somebody pastes; the code names it to check one",
 }
 

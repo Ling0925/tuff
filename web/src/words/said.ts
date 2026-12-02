@@ -29,6 +29,10 @@ export const DONE = say<Record<string, string>>({
   'project.slack.stop': ['stopped posting the project to Slack', 'a arrêté la publication du projet dans Slack'],
   'slack.connect': ['connected Slack', 'a connecté Slack'],
   'slack.disconnect': ['disconnected Slack', 'a déconnecté Slack'],
+  /* Work brought across from another product. */
+  'import.start': ['started an import', 'a lancé une importation'],
+  'import.stop': ['stopped an import', 'a arrêté une importation'],
+  'import.end': ['finished an import', 'a terminé une importation'],
   'project.member.add': ['added someone to the project', 'a ajouté quelqu’un au projet'],
   'project.member.remove': ['removed someone from the project', 'a retiré quelqu’un du projet'],
   'project.leave': ['left the project', 'a quitté le projet'],

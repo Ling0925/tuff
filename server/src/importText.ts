@@ -317,3 +317,268 @@ export function asanaHtmlToMarkdown(html: string): string {
   }
   return joined.join('\n\n')
 }
+
+/** A picture in Plane's words, by the asset it names — the caller fetches it, or names it. */
+export const ASSET = (n: number) => `\u0000asset:${n}\u0000`
+
+/**
+ * Plane's rich text — a work item's `description_html`, a comment's
+ * `comment_html` — as Markdown.
+ *
+ * Read are exactly the tags Plane's editor writes: paragraphs, headings,
+ * lists and task lists, quotes, code, tables, links, pictures and mentions.
+ * Any other tag gives up its words. Links keep only web and mail
+ * addresses. A picture is never drawn from where it points: one Plane keeps
+ * (`<image-component src="<asset id>">`) is said as `ASSET(n)`, its id in
+ * `assets`, for the caller to bring as a file of the project or to name;
+ * any other is a link to it. A mention is the person's name, by `mention`.
+ * One pass, bounded by its length.
+ */
+export function planeHtmlToMarkdown(
+  html: string,
+  mention: (id: string) => string | null = () => null,
+): { markdown: string; assets: string[] } {
+  /* NUL is the asset marker's: from Plane's words it is nothing. */
+  const text = html.slice(0, 400_000).replace(/\u0000/g, '')
+  const assets: string[] = []
+  const out: string[] = []
+  type List = { kind: 'ul' | 'ol' | 'task'; n: number }
+  const lists: List[] = []
+  let line = ''
+  /* What a line starts with that is not its words: a list's mark, a heading's. */
+  let lead = ''
+  let pre = false
+  let link: string | null = null
+  let quote = 0
+  let table: string[][] | null = null
+  let cell: string | null = null
+  let budget = 200_000
+
+  const indent = () => '  '.repeat(lists.length)
+  const end = () => {
+    if (line.trim()) out.push(`${'> '.repeat(quote)}${lead}${line.trim()}`)
+    line = ''
+    /* A list item's next paragraph is its continuation, under its mark. */
+    lead = lists.length ? indent() : ''
+  }
+  const put = (s: string) => {
+    if (cell !== null) cell += s
+    else line += s
+  }
+  const words = (s: string) => {
+    const t = decode(s)
+    if (pre) {
+      line += t.replace(/```/g, "'''")
+      return
+    }
+    put(t.replace(/\s*\n\s*/g, ' '))
+  }
+  const attr = (tag: string, name: string) => {
+    const m = new RegExp(`\\s${name}="([^"]{0,2000})"`, 'i').exec(tag)
+    return m ? decode(m[1]!) : null
+  }
+
+  let i = 0
+  while (i < text.length && --budget > 0) {
+    const lt = text.indexOf('<', i)
+    if (lt === -1) {
+      words(text.slice(i))
+      break
+    }
+    if (lt > i) words(text.slice(i, lt))
+    const gt = text.indexOf('>', lt)
+    if (gt === -1) {
+      words(text.slice(lt))
+      break
+    }
+    const tag = text.slice(lt + 1, gt)
+    i = gt + 1
+    const closing = tag.startsWith('/')
+    const name = (closing ? tag.slice(1) : tag).split(/[\s/]/, 1)[0]!.toLowerCase()
+    /* In code, every tag but its end is nothing. */
+    if (pre && !(name === 'pre' && closing)) continue
+    switch (name) {
+      case 'strong':
+      case 'b':
+        put('**')
+        break
+      case 'em':
+      case 'i':
+        put('*')
+        break
+      case 's':
+      case 'strike':
+      case 'del':
+        put('~~')
+        break
+      case 'code':
+        put('`')
+        break
+      case 'br':
+        if (cell !== null) cell += ' '
+        else end()
+        break
+      case 'a':
+        if (closing) {
+          if (link) put(`](${escapeHref(link)})`)
+          link = null
+        } else {
+          const h = attr(tag, 'href')
+          link = safe(h) ? h : null
+          if (link) put('[')
+        }
+        break
+      case 'h1':
+      case 'h2':
+      case 'h3':
+      case 'h4':
+      case 'h5':
+      case 'h6':
+        if (cell !== null) break
+        end()
+        if (!closing) lead = `${'#'.repeat(Number(name[1]))} `
+        break
+      case 'p':
+      case 'div':
+        if (cell !== null) {
+          if (closing && cell.trim()) cell += ' '
+          break
+        }
+        /* The first paragraph of a list item is on its mark's line. */
+        if (!closing && !line.trim()) break
+        end()
+        break
+      case 'ul':
+      case 'ol':
+        if (cell !== null) break
+        end()
+        if (closing) {
+          lists.pop()
+          /* A list ended is not the next list's start. */
+          if (!lists.length) out.push('')
+        } else if (lists.length < 10) lists.push({ kind: /data-type="taskList"/i.test(tag) ? 'task' : name, n: 0 })
+        lead = lists.length ? indent() : ''
+        break
+      case 'li': {
+        if (cell !== null) break
+        end()
+        const l = lists.at(-1)
+        if (!closing && l) {
+          l.n += 1
+          const mark = l.kind === 'ol' ? `${l.n}.` : '-'
+          /* There are no checkboxes here: what was ticked says so. */
+          const done = l.kind === 'task' && /data-checked="true"/i.test(tag) ? '✓ ' : ''
+          lead = `${'  '.repeat(lists.length - 1)}${mark} ${done}`
+        }
+        break
+      }
+      case 'blockquote':
+        if (cell !== null) break
+        end()
+        quote = closing ? Math.max(0, quote - 1) : Math.min(quote + 1, 5)
+        lead = ''
+        break
+      case 'pre':
+        if (cell !== null) break
+        if (closing) {
+          if (line) out.push(line)
+          line = ''
+          out.push('```')
+          pre = false
+        } else {
+          end()
+          const lang = /language-([a-z0-9+#-]{1,20})/i.exec(text.slice(gt + 1, gt + 200))?.[1] ?? ''
+          out.push(`\`\`\`${lang}`)
+          pre = true
+        }
+        break
+      case 'hr':
+        if (cell !== null) break
+        end()
+        out.push('---')
+        break
+      case 'table':
+        if (closing) {
+          const rows = (table ?? []).filter((r) => r.length).slice(0, 1000)
+          table = null
+          cell = null
+          if (rows.length) {
+            const width = Math.min(
+              rows.reduce((w, r) => Math.max(w, r.length), 1),
+              50,
+            )
+            const row = (r: string[]) =>
+              `| ${Array.from({ length: width }, (_, k) => (r[k] ?? '').replace(/\|/g, '/').trim()).join(' | ')} |`
+            out.push([row(rows[0]!), `|${' --- |'.repeat(width)}`, ...rows.slice(1).map(row)].join('\n'))
+          }
+        } else if (!table) {
+          end()
+          table = []
+        }
+        break
+      case 'tr':
+        if (table && !closing && table.length < 1000) table.push([])
+        break
+      case 'td':
+      case 'th':
+        if (!table) break
+        if (closing) {
+          const r = table.at(-1)
+          if (r && cell !== null && r.length < 50) r.push(cell)
+          cell = null
+        } else cell = ''
+        break
+      case 'image-component':
+      case 'img': {
+        if (closing) break
+        const src = attr(tag, 'src')
+        if (src && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(src)) {
+          if (cell !== null || assets.length >= 20) break
+          end()
+          assets.push(src.toLowerCase())
+          out.push(ASSET(assets.length - 1))
+        } else if (safe(src) && /^https?:/i.test(src)) {
+          const alt = (attr(tag, 'alt') ?? '').replace(/[[\]]/g, '').slice(0, 200)
+          put(`[${alt || 'Picture'}](${escapeHref(src)})`)
+        }
+        break
+      }
+      case 'mention-component': {
+        if (closing) break
+        const who = attr(tag, 'entity_identifier')
+        if (attr(tag, 'entity_name') === 'user_mention' && who) {
+          const n = mention(who.toLowerCase())
+          put(n ? `@${n.replace(/[[\]*_`]/g, '')}` : '@someone')
+        }
+        break
+      }
+      default:
+        break
+    }
+  }
+  if (pre) {
+    if (line) out.push(line)
+    line = ''
+    out.push('```')
+    pre = false
+  }
+  end()
+  /* A list's lines and a block of code stay together; anything else is a
+     paragraph of its own. */
+  const joined: string[] = []
+  let inCode = false
+  let wasList = false
+  for (const l of out) {
+    if (l === '' && !inCode) {
+      wasList = false
+      continue
+    }
+    const list: boolean = !inCode && /^(> )*\s*(-|\d+\.) /.test(l)
+    const under: boolean = !inCode && wasList && /^\s+\S/.test(l)
+    if (joined.length && (inCode || (list && wasList) || under)) joined[joined.length - 1] += `\n${l}`
+    else joined.push(l)
+    if (l.startsWith('```')) inCode = !inCode
+    wasList = list || under
+  }
+  return { markdown: joined.join('\n\n'), assets }
+}

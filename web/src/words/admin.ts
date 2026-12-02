@@ -119,17 +119,4 @@ export const ADMIN = say({
     { owner: 'propriétaire', admin: 'administrateur', member: 'membre', guest: 'invité', client: 'client' } as Record<string, string>,
   ],
   logOn: [(browser: string, system: string) => `${browser} on ${system}`, (browser: string, system: string) => `${browser} sur ${system}`],
-
-  importFrom: ['From Basecamp, Asana or Trello', 'Depuis Basecamp, Asana ou Trello'],
-  importHint: [
-    'Paste the export. If any part of it can’t be read, nothing is imported.',
-    'Collez l’export. Si une partie ne peut pas être lue, rien n’est importé.',
-  ],
-  imported: [
-    (projects: number, tasks: number) => `Imported ${projects} projects and ${tasks} tasks.`,
-    (projects: number, tasks: number) =>
-      `${projects} ${one(projects) ? 'projet' : 'projets'} et ${tasks} ${one(tasks) ? 'tâche' : 'tâches'} importés.`,
-  ],
-  importing: ['Importing…', 'Importation…'],
-  import: ['Import', 'Importer'],
 })

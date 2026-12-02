@@ -65,10 +65,11 @@ import { shared } from './shared.js'
 import { inbox } from './inbox.js'
 import { overview } from './overview.js'
 import { webhooks } from './webhooks.js'
-import { importer } from './import.js'
 import { audit } from './audit.js'
 import { linearImport } from './linearImport.js'
 import { otherImport } from './otherImport.js'
+import { planeImport } from './planeImport.js'
+import { fileImport } from './fileImport.js'
 import { csvImport } from './csvImport.js'
 import { comments } from './objects.js'
 import { push } from './push.js'
@@ -1304,12 +1305,13 @@ app.route('/api', roomHooks)
 app.route('/api', inbox)
 app.route('/api', overview)
 app.route('/api', webhooks)
-/* Before the closed general import, whose `/import/:kind` would answer
-   Linear's door with its 410. */
+/* Every import's doors. */
 app.route('/api', linearImport)
 app.route('/api', otherImport)
+app.route('/api', planeImport)
+/* What every import shares: a file's, read in the browser, and the report. */
+app.route('/api', fileImport)
 app.route('/api', csvImport)
-app.route('/api', importer)
 app.route('/api', audit)
 app.route('/api', comments)
 app.route('/api', push)

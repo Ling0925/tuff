@@ -10169,6 +10169,15 @@
         }
       }
     },
+    "WorkspaceImportState": {
+      "title": "WorkspaceImportState",
+      "type": "string",
+      "enum": [
+        "running",
+        "done",
+        "failed"
+      ]
+    },
     "WorkspaceImport": {
       "title": "WorkspaceImport",
       "type": "object",
@@ -10202,12 +10211,7 @@
           }
         },
         "state": {
-          "type": "string",
-          "enum": [
-            "running",
-            "done",
-            "failed"
-          ]
+          "$ref": "#/$defs/WorkspaceImportState"
         },
         "error": {
           "type": [
@@ -10244,6 +10248,149 @@
           "type": "array",
           "items": {
             "$ref": "#/$defs/WorkspaceImport"
+          }
+        }
+      },
+      "required": [
+        "imports"
+      ]
+    },
+    "ImportSource": {
+      "title": "ImportSource",
+      "type": "string",
+      "enum": [
+        "linear",
+        "jira",
+        "asana",
+        "plane",
+        "clickup",
+        "trello",
+        "notion",
+        "confluence"
+      ]
+    },
+    "ImportReport": {
+      "title": "ImportReport",
+      "type": "object",
+      "propertyNames": {
+        "type": "string"
+      },
+      "additionalProperties": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      }
+    },
+    "ImportRun": {
+      "title": "ImportRun",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "source": {
+          "$ref": "#/$defs/ImportSource"
+        },
+        "teams": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ImportTeam"
+          }
+        },
+        "progress": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/ImportProgress"
+          }
+        },
+        "state": {
+          "$ref": "#/$defs/WorkspaceImportState"
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "created_at": {
+          "type": "string"
+        },
+        "finished_at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "report": {
+          "$ref": "#/$defs/ImportReport"
+        },
+        "options": {
+          "type": "object",
+          "properties": {
+            "attachments": {
+              "type": "boolean"
+            },
+            "archived": {
+              "type": "boolean"
+            }
+          }
+        },
+        "paused": {
+          "type": "boolean"
+        },
+        "taken": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "people": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          }
+        },
+        "mine": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "source",
+        "teams",
+        "progress",
+        "state",
+        "error",
+        "created_at",
+        "finished_at",
+        "report",
+        "options",
+        "paused",
+        "taken",
+        "people",
+        "mine"
+      ]
+    },
+    "ImportRuns": {
+      "title": "ImportRuns",
+      "type": "object",
+      "properties": {
+        "imports": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ImportRun"
           }
         }
       },

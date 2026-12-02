@@ -228,8 +228,13 @@ const RESPONSES: Record<string, z.ZodType> = {
   ImportTeam: S.ImportTeam,
   ImportTeams: S.ImportTeams,
   ImportProgress: S.ImportProgress,
+  WorkspaceImportState: S.WorkspaceImportState,
   WorkspaceImport: S.WorkspaceImport,
   WorkspaceImports: S.WorkspaceImports,
+  ImportSource: S.ImportSource,
+  ImportReport: S.ImportReport,
+  ImportRun: S.ImportRun,
+  ImportRuns: S.ImportRuns,
   MessagesImported: S.MessagesImported,
   FileImported: S.FileImported,
   // What an agent is doing now.

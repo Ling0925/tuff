@@ -6,6 +6,7 @@ import { projectsOf as jiraProjects, siteOf, type JiraKey } from '../jira.js'
 import { projectsOf as asanaProjects } from '../asana.js'
 import { spendOn } from './limits.js'
 import { begin } from './linearImport.js'
+import { Options } from '../importBase.js'
 
 /**
  * A project brought across from Jira or Asana.
@@ -66,7 +67,7 @@ function asanaSays(e: unknown): string {
 
 async function readJira(c: {
   req: { json: () => Promise<unknown> }
-}): Promise<(JiraKey & { teams?: string[] | undefined }) | 'site' | null> {
+}): Promise<(JiraKey & { teams?: string[] | undefined; options?: Options | undefined }) | 'site' | null> {
   const raw = await c.req.json().catch(() => ({}))
   const body = JiraBody.extend({
     teams: z
@@ -74,6 +75,7 @@ async function readJira(c: {
       .min(1)
       .max(20)
       .optional(),
+    options: Options.optional(),
   }).safeParse(raw)
   if (!body.success) return null
   /* The site is Atlassian's or nothing: this field is where our server goes. */
@@ -112,7 +114,9 @@ otherImport.post('/import/jira', async (c) => {
     return c.json({ error: { code: 'invalid', message: jiraSays(e) } }, statusOf(e))
   }
   if (!teams.length) return c.json({ error: { code: 'invalid', message: 'Choose at least one project.' } }, 400)
-  const id = await begin(ctx, 'jira', JSON.stringify({ site: k.site, email: k.email, token: k.token }), teams)
+  const id = await begin(ctx, 'jira', JSON.stringify({ site: k.site, email: k.email, token: k.token }), teams, {
+    options: k.options ?? {},
+  })
   if (!id) return c.json({ error: { code: 'conflict', message: 'An import is already running.' } }, 409)
   return c.json({ id }, 202)
 })
@@ -143,6 +147,7 @@ otherImport.post('/import/asana', async (c) => {
         .array(z.string().regex(/^\d{1,30}$/))
         .min(1)
         .max(20),
+      options: Options.optional(),
     })
     .safeParse(await c.req.json().catch(() => ({})))
   if (!body.success) return c.json({ error: { code: 'invalid' } }, 400)
@@ -153,7 +158,7 @@ otherImport.post('/import/asana', async (c) => {
     return c.json({ error: { code: 'invalid', message: asanaSays(e) } }, statusOf(e))
   }
   if (!teams.length) return c.json({ error: { code: 'invalid', message: 'Choose at least one project.' } }, 400)
-  const id = await begin(ctx, 'asana', body.data.token, teams)
+  const id = await begin(ctx, 'asana', body.data.token, teams, { options: body.data.options ?? {} })
   if (!id) return c.json({ error: { code: 'conflict', message: 'An import is already running.' } }, 409)
   return c.json({ id }, 202)
 })

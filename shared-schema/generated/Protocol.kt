@@ -255,6 +255,18 @@ data class Contract (
     @SerialName("ImportProgress")
     val importProgress: ImportProgress? = null,
 
+    @SerialName("ImportReport")
+    val importReport: Map<String, Long>? = null,
+
+    @SerialName("ImportRun")
+    val importRun: ImportRun? = null,
+
+    @SerialName("ImportRuns")
+    val importRuns: ImportRuns? = null,
+
+    @SerialName("ImportSource")
+    val importSource: ImportSource? = null,
+
     @SerialName("ImportTeam")
     val importTeam: ImportTeam? = null,
 
@@ -809,6 +821,9 @@ data class Contract (
 
     @SerialName("WorkspaceImports")
     val workspaceImports: WorkspaceImports? = null,
+
+    @SerialName("WorkspaceImportState")
+    val workspaceImportState: WorkspaceImportState? = null,
 
     @SerialName("WorkspaceInList")
     val workspaceInList: WorkspaceInList? = null,
@@ -2596,11 +2611,64 @@ data class ImportProgress (
 )
 
 @Serializable
+data class ImportRun (
+    @SerialName("created_at")
+    val createdAt: String,
+
+    val error: String? = null,
+
+    @SerialName("finished_at")
+    val finishedAt: String? = null,
+
+    val id: String,
+    val mine: Boolean,
+    val options: Options,
+    val paused: Boolean,
+    val people: Map<String, String>,
+    val progress: Map<String, ImportProgress>,
+    val report: Map<String, Long>,
+    val source: ImportSource,
+    val state: WorkspaceImportState,
+    val taken: List<Long>,
+    val teams: List<ImportTeam>
+)
+
+@Serializable
+data class Options (
+    val archived: Boolean? = null,
+    val attachments: Boolean? = null
+)
+
+@Serializable
+enum class ImportSource(val value: String) {
+    @SerialName("asana") Asana("asana"),
+    @SerialName("clickup") Clickup("clickup"),
+    @SerialName("confluence") Confluence("confluence"),
+    @SerialName("jira") Jira("jira"),
+    @SerialName("linear") Linear("linear"),
+    @SerialName("notion") Notion("notion"),
+    @SerialName("plane") Plane("plane"),
+    @SerialName("trello") Trello("trello");
+}
+
+@Serializable
+enum class WorkspaceImportState(val value: String) {
+    @SerialName("done") Done("done"),
+    @SerialName("failed") Failed("failed"),
+    @SerialName("running") Running("running");
+}
+
+@Serializable
 data class ImportTeam (
     val id: String,
     val issues: Long,
     val key: String,
     val name: String
+)
+
+@Serializable
+data class ImportRuns (
+    val imports: List<ImportRun>
 )
 
 @Serializable
@@ -6142,13 +6210,6 @@ enum class WorkspaceImportSource(val value: String) {
     @SerialName("asana") Asana("asana"),
     @SerialName("jira") Jira("jira"),
     @SerialName("linear") Linear("linear");
-}
-
-@Serializable
-enum class WorkspaceImportState(val value: String) {
-    @SerialName("done") Done("done"),
-    @SerialName("failed") Failed("failed"),
-    @SerialName("running") Running("running");
 }
 
 @Serializable

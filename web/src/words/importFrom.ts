@@ -1,4 +1,10 @@
-import { say } from '../data/words.js'
+import { LOCALE, one, say } from '../data/words.js'
+
+/* A count as the reader writes numbers: 1,204 here, 1 204 in French. */
+const count = (n: number) => n.toLocaleString(LOCALE)
+/* "a, b and c" — "a, b et c". */
+const andList = (parts: string[], and: string) =>
+  parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} ${and} ${parts.at(-1)}`
 
 /** Bringing work across from Linear, Jira or Asana, in the workspace's settings — `ui/ImportFrom.tsx`. */
 export const IMPORT_FROM = say({
@@ -43,4 +49,85 @@ export const IMPORT_FROM = say({
   done: ['Done', 'Terminé'],
   failed: ['Stopped', 'Arrêté'],
   stop: ['Stop import', 'Arrêter l’importation'],
+
+  /* What every import shares. */
+  source: ['Import from', 'Importer depuis'],
+  attachments: ['Bring attachments', 'Importer les pièces jointes'],
+  attachmentsHint: ['Off is faster. Files are named instead.', 'Plus rapide sans. Les fichiers sont seulement nommés.'],
+  goOn: ['Go on', 'Reprendre'],
+  goOnHint: ['Enter the key again to go on where it stopped.', 'Saisissez à nouveau la clé pour reprendre là où elle s’est arrêtée.'],
+  paused: ['Paused — choose the same file to go on.', 'En pause — choisissez le même fichier pour reprendre.'],
+
+  /* Who's who: the source's people and who they are here. */
+  whosWho: ['Who’s who', 'Qui est qui'],
+  whosWhoHint: [
+    'Choose who each person is here. Their tasks are assigned to them. Nobody is added to the workspace.',
+    'Choisissez qui est chaque personne ici. Ses tâches lui sont attribuées. Personne n’est ajouté à l’espace de travail.',
+  ],
+  nobody: ['Nobody — keep the name', 'Personne — garder le nom'],
+  whoIs: [(name: string) => `Who ${name} is here`, (name: string) => `Qui est ${name} ici`],
+
+  /* The report under a finished import. */
+  broughtAll: [(parts: string[]) => `Brought ${andList(parts, 'and')}.`, (parts: string[]) => `${andList(parts, 'et')} importés.`],
+  nTasks: [(n: number) => `${count(n)} ${n === 1 ? 'task' : 'tasks'}`, (n: number) => `${count(n)} ${one(n) ? 'tâche' : 'tâches'}`],
+  nComments: [
+    (n: number) => `${count(n)} ${n === 1 ? 'comment' : 'comments'}`,
+    (n: number) => `${count(n)} ${one(n) ? 'commentaire' : 'commentaires'}`,
+  ],
+  nFiles: [(n: number) => `${count(n)} ${n === 1 ? 'file' : 'files'}`, (n: number) => `${count(n)} ${one(n) ? 'fichier' : 'fichiers'}`],
+  nDocuments: [
+    (n: number) => `${count(n)} ${n === 1 ? 'document' : 'documents'}`,
+    (n: number) => `${count(n)} ${one(n) ? 'document' : 'documents'}`,
+  ],
+  nFolders: [
+    (n: number) => `${count(n)} ${n === 1 ? 'folder' : 'folders'}`,
+    (n: number) => `${count(n)} ${one(n) ? 'dossier' : 'dossiers'}`,
+  ],
+  leftBehind: ['Left behind:', 'Non importé :'],
+  filesBig: [
+    (n: number) => `${count(n)} ${n === 1 ? 'file' : 'files'} over 10 MB`,
+    (n: number) => `${count(n)} ${one(n) ? 'fichier' : 'fichiers'} de plus de 10 Mo`,
+  ],
+  filesWithheld: [
+    (n: number, from: string) => `${count(n)} ${n === 1 ? 'file' : 'files'} ${from} didn’t give`,
+    (n: number, from: string) => `${count(n)} ${one(n) ? 'fichier' : 'fichiers'} que ${from} n’a pas fournis`,
+  ],
+  filesNamed: [
+    (n: number) => `${count(n)} ${n === 1 ? 'file' : 'files'} named, not brought`,
+    (n: number) => `${count(n)} ${one(n) ? 'fichier nommé' : 'fichiers nommés'}, non importés`,
+  ],
+  commentsCapped: [
+    (n: number) => `${count(n)} ${n === 1 ? 'comment' : 'comments'} past what a task holds`,
+    (n: number) => `${count(n)} ${one(n) ? 'commentaire' : 'commentaires'} au-delà de ce qu’une tâche contient`,
+  ],
+  commentsOlder: [
+    (from: string) => `older comments ${from}’s export doesn’t hold`,
+    (from: string) => `les commentaires plus anciens, absents de l’export de ${from}`,
+  ],
+  flattened: [
+    (n: number) => `${count(n)} ${n === 1 ? 'page' : 'pages'} deeper than four folders, in the fourth`,
+    (n: number) => `${count(n)} ${one(n) ? 'page' : 'pages'} à plus de quatre dossiers de profondeur, dans le quatrième`,
+  ],
+  named: [
+    (n: number) => `${count(n)} ${n === 1 ? 'task' : 'tasks'} with people kept as names`,
+    (n: number) => `${count(n)} ${one(n) ? 'tâche' : 'tâches'} où des personnes restent des noms`,
+  ],
+  numbersTaken: [
+    (numbers: string) => `tasks whose numbers a task here already had (${numbers})`,
+    (numbers: string) => `les tâches dont le numéro était déjà pris ici (${numbers})`,
+  ],
+  partsLeft: [
+    (n: number) => `${count(n)} ${n === 1 ? 'subtask' : 'subtasks'} whose task didn’t come`,
+    (n: number) => `${count(n)} ${one(n) ? 'sous-tâche dont la tâche n’est pas venue' : 'sous-tâches dont la tâche n’est pas venue'}`,
+  ],
+  itemsPartial: [
+    (n: number, from: string) => `${count(n)} ${n === 1 ? 'task' : 'tasks'} whose comments or files ${from} didn’t give`,
+    (n: number, from: string) => `${count(n)} ${one(n) ? 'tâche' : 'tâches'} dont ${from} n’a pas fourni les commentaires ou les fichiers`,
+  ],
+  someoneElses: ['Started by someone else', 'Lancée par quelqu’un d’autre'],
+  goOnFile: ['Choose the same file to go on.', 'Choisissez le même fichier pour reprendre.'],
+  several: [
+    (from: string) => `Several people can be on one task, as in ${from}.`,
+    (from: string) => `Plusieurs personnes peuvent être sur une même tâche, comme dans ${from}.`,
+  ],
 })

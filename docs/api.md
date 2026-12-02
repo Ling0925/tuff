@@ -3893,7 +3893,7 @@ Tables `linear_import` (the key sealed in `key_enc`, a column the application ro
 | POST | `/api/import/linear/teams` | `project.create`, never through a token; `{ key }` (a personal key, `lin_api_…`) → `{ teams: [{ id, key, name, issues }] }`; the key is not kept. `400` for a key Linear refuses; twenty an hour per person |
 | POST | `/api/import/linear` | the same; `{ key, teams: [teamId] }` → `202 { id }`. The teams are asked again with the key — one it cannot see is not brought. `409` while one is running in the workspace |
 | GET | `/api/import/linear` | the person's last five imports: `{ imports: [{ id, teams, progress, state: running\|done\|failed, error }] }`, never the key |
-| POST | `/api/import/linear/:id/stop` | the person who started it, never a token → `{ ok }`; the key goes at once and the worker's next write is refused; `404` for anybody else's or one already ended |
+| POST | `/api/import/linear/:id/stop` | the person who started it, or the workspace's owner, never a token → `{ ok }`; the key goes at once and the worker's next write is refused; `404` for anybody else's or one already ended |
 | POST | `/api/import/linear/project` | the import's token only; `{ team, states, cycles }` → `{ project_id }` — made once: the team's key if free, its states as lists, its cycles as sprints |
 | POST | `/api/import/linear/issues` | the import's token only, into a project it made; `{ project_id, issues: [...] }` (a hundred at most) → `{ written }`; a body past what a page may write, or one the workers cannot read in half a second or the parser fails on (logged), is kept as its plain words rather than refusing the page, since the import ends on a refusal. Bodies are read before the page's transaction. `503 busy` with `Retry-After` when too much is waiting to be read, which the import waits out; any other fault is a `500`. Each keeps its number; one already there by number is left alone. People by email within the workspace, else their name on comments (`said_as`) |
 | POST | `/api/import/linear/parents` | the import's token only; `{ project_id }` → `{ linked }` — parts find their parents once both are in; a part of a part is a part of the top of its chain, since a part here is one level deep |
@@ -3914,6 +3914,125 @@ no `number` and an `origin` (Asana's id) instead, numbered by the project
 as it is written, and `parentOrigin` puts it under a task already
 brought; `/have` takes `origins` too and answers `{ have, origins }`. What
 was brought is remembered in `import_task (project_id, origin, task_id)`.
+
+### What every import shares
+
+Migrations 370 and 372.
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/api/import` | never through a token; every import of the person's, from any source, newest first, five at most: `{ imports: [ImportRun] }` — `WorkspaceImport`'s fields with `source` any of the eight, `report`, `taken` (numbers that stayed behind, below), `options`, `paused`, `people` (their Who's who; `{}` for anybody else's) and `mine`. An owner also sees one running in the workspace that somebody else started (`mine: false`), to stop it. A file import half an hour without a page is ended first. **`GET /api/import/linear` keeps answering only `linear`, `jira` and `asana`, with only the fields it always had**: the apps in people's hands decode its `source` as those three, and one more would cost them the screen |
+| POST | `/api/import/file` | the owner, **in their own session** — never a token of any kind, an agent, GitHub or an import (`403`); `{ source: trello, teams: [{ id, key?, name, issues }], people?, options?, fingerprint }` → `202 { id }`. `teams[].id` letters, digits, `_` and `-`; `fingerprint` 64 hex characters; nothing else is taken (`400`). `people` is Who's who, `{ [sourceKey]: actorId }`: each actor somebody who has joined this workspace, is in it and is not an agent, else `400` *Choose people who are in this workspace.* `409` while one is running in the workspace. Ten an hour a person. `source` is a file source whose reader is built — `notion` joins when its reader does (`400` until then) |
+| POST | `/api/import/linear/progress` | a file import's starter, in their session; `{ progress: { [teamId]: { project_id?, issues?, reading?, done? } } }` → `{ ok }` |
+| POST | `/api/import/linear/end` | the same; the last page is in → `{ ok }`; the import is `done` and `import.end` is logged |
+| POST | `/api/import/linear/:id/resume` | **Go on**: the same, for their own running file import; `{ fingerprint }` → `{ ok }`, or `409` *That isn’t the file this import started with.*; `404` for anybody else's or one ended. A paused import's doors take no page until this is pressed |
+| POST | `/api/import/linear/report` | the import's token, or a file import's session; `{ add: { [key]: n } }` → `{ ok }` — what only the reader of the source knows; keys below, anything else `400` |
+
+- **An import read from a file** (`source` `trello` or `notion`) has no
+  key: the starter's browser reads the file and writes through the doors
+  above — `project`, `issues`, `have`, `parents` — **with their own
+  session** in place of the import's token. A door takes a session only
+  for that person's own running import of a file source, while they are
+  still the owner, into a project that import made; never a token, and
+  never an import of an API source (whose doors take only its token). The
+  worker never claims a file import (`linear_import_claim` asks for a
+  key). Each page through a session door marks when the import last moved
+  (`last_turn_at`). Ten minutes without one it is `paused`: its doors
+  refuse pages (`403`) until its owner presses Go on (`:id/resume`) with
+  the same file, and it **holds its project no longer** —
+  `project_importing` holds a file import's project only while its pages
+  come, the numbers they need being reserved above the counter already.
+  Half an hour without one it has ended (*Paused for half an hour, so it
+  ended. Choose the same file to go on.*), by `import_files_lapse()` before
+  `GET /api/import` and by the worker's clear-out, so the workspace may
+  start another; the same file chosen again is a new import that takes up
+  the board's project and brings only what is missing. The project door
+  takes only a board chosen on the start (`403` for another's id). An email
+  in a file import's page is never matched — its pages are written by its
+  browser — so only Who's who gives anybody work there.
+- **Stop**, `POST /api/import/linear/:id/stop`, is its starter's or the
+  workspace owner's: a starter handed the workspace over, or gone, leaves
+  the owner able to end it (`404` for anybody else).
+- **`/project`** takes `several: true` — the source had tasks with several
+  people on them, and the project it makes lets a task have several
+  (`project.several_assignees`) — and `reserve: n`, the highest number the
+  source's tasks keep, so a task numbered here (a checklist's item made a
+  part) comes after every one.
+- **`/issues`**: a person (`assignee`, `creator`, a comment's `user`) may
+  carry `key`, the source's own id for them; an issue may carry
+  `assignees: [person]` (fifty at most) beside `assignee`, and `startDate`.
+  Who it goes to: the import's Who's who by `key` first, then — for an
+  import the worker reads — email within the workspace, never an agent's,
+  never a name; each pairing checked again against the
+  members as the page is written. On a project that lets several, all of
+  them; otherwise the first, and the rest named in the first line (*Also
+  assigned in Trello to …*). Somebody paired is put on the project with
+  the two rights of joining. A part (`parentOrigin`) with a
+  `completedAt` keeps its tick in its parent's open list; a part whose
+  task this import did not bring stays behind, counted (`parts_left`),
+  never made a task of its own. An issue with an `origin` and a `number`
+  a task here already has — somebody's own, in a project taken up again —
+  stays behind too, its number kept in `taken` and counted
+  (`numbers_taken`); without an origin (Linear, Jira) a number already
+  here is that issue brought before, and is passed over as ever.
+- **`/parents`** puts a task brought with an `origin` only under a task
+  also brought with one: a number held by a task made by hand is never a
+  part's parent (Plane, which sends both numbers and origins).
+- **Trello** ("Trello") is read from the
+  board's JSON export in the browser: one project a board
+  (`imported_from` `trello:<boardId>`), cards with their `idShort` as
+  numbers and their Trello ids as origins, a checklist's items as parts
+  numbered after the board's highest (`reserve`). No endpoint of its own.
+- **Options**, on every start (`/import/linear`, `/import/jira`,
+  `/import/asana`, `/import/file`): `{ attachments?, archived? }`.
+  `attachments: false` is *Bring attachments* off: the worker fetches no
+  file and names each instead.
+- **The report**, `report` on each import in `GET /api/import`, a
+  count per key, counted where it is written: `projects`, `tasks`,
+  `comments`, `files`, `documents`, `folders` came; `files_big` (over ten
+  megabytes), `files_withheld` (the source would not give them),
+  `files_named` (*Bring attachments* off), `comments_capped` (past what a
+  task holds), `comments_older` (past the source's own cap — Trello's
+  thousand actions), `flattened` (pages past four folders), `named` (tasks
+  with somebody kept as a name), `numbers_taken` and `parts_left` (above),
+  `items_partial` (tasks whose comments or attachments the source no
+  longer gave — the item gone there part-way) stayed behind; `several` is 1 when the project lets several people on a
+  task.
+- `linear_import` gains `people`, `options`, `report`, `fingerprint` and
+  (372) `taken`; `source` takes `linear`, `jira`, `asana`, `plane`,
+  `clickup`, `trello`, `notion`, `confluence`. Definers
+  `import_report_add`, `import_file_touch`, `import_file_end`,
+  `import_logged`, and (372) `import_taken_add`, `import_files_lapse`,
+  `imports_here`; `import_from_file(source)`, `import_paused(…)`.
+
+### Plane
+
+Plane Cloud only (`api.plane.so`);
+a self-hosted Plane is a later release. No table or column of its own: a
+`linear_import` row of `source: plane`, its key and workspace sealed
+together in `key_enc`, written by the worker through the doors above.
+
+| Method | Path | Notes |
+|---|---|---|
+| POST | `/api/import/plane/projects` | the owner, **in their own session** — never a token of any kind, an agent, GitHub or an import (`403`); `{ key, workspace }` — `key` is `plane_api_…`, `workspace` a slug (`[a-z0-9_-]`, 48 at most) or an `https://app.plane.so/<slug>/…` address, nothing else (`400`) → `{ teams: [{ id, key, name, issues }] }`, `issues` counted for the first twenty. The key is not kept. `400` for a key Plane refuses or a workspace it does not have; twenty an hour a person, shared with `/people` |
+| POST | `/api/import/plane/people` | the same; `{ key, workspace, teams: [projectId] }` (Plane's UUIDs, twenty at most) → `{ people: [{ key, name, email, tasks }], matched: { [key]: actorId }, several }` — who is on the chosen projects' work items (counted from the first thirty pages of them), `key` Plane's id for the person; `matched` those already here by email, held as Who's who is; `several` whether a work item had more than one person |
+| POST | `/api/import/plane` | the same; `{ key, workspace, teams, people?, options? }` → `202 { id }`. The projects are asked again with the key — one it cannot see is not brought. `people` as `/import/file`'s, else `400` *Choose people who are in this workspace.* `409` while one is running. Ten an hour a person |
+
+Each project is a project keyed by its identifier when free; its states
+lists in Plane's order by group (triage and backlog → backlog, unstarted,
+started, completed, cancelled → canceled); each work item task
+`sequence_id`, so `WEB-41` is 41, with Plane's id as its `origin`: what
+came is known by that, and a number a task here already holds is
+`numbers_taken`. Labels by name, a child as
+`Parent: child`; a module a label `Module: name`; a cycle a sprint by its
+dates; `estimate_point` *Estimate: n* in the first line;
+`description_html` and `comment_html` read as Markdown
+(`planeHtmlToMarkdown`). Attachments, and pictures in the words, are
+fetched by the redirect or `asset_url` Plane answers only on
+`planefs-uploads.s3.amazonaws.com`, without the key; any other is named
+in the task (`files_withheld`). One work item whose comments or
+attachments answer `404` or `403` comes without them (`items_partial`);
+a list that is not a page, or gives a page already read, stops the import.
 
 ## GitHub
 
@@ -4114,11 +4233,10 @@ no grants: `slack_unfurl_put` writes it, the worker's `slack_unfurl_claim`,
 `slack_preview` and `slack_unfurl_done` read it; it goes with its
 connection. Migrations 164 and 165.
 
-## Import and the audit log
+## The audit log
 
 | Method | Path | Action |
 | --- | --- | --- |
-| POST | `/api/import/:source` | `project.create` + `people.invite`; never through a token |
 | GET | `/api/audit` | `audit.read`, never through a token; `?type=sign_ins\|people\|rights\|settings\|deletions\|integrations`, `?who=<actorId>`, `?cursor=`, `?limit=` (50, at most 200). `{ events: [{ id, kind, at, ip, user_agent, meta, origin, actor_id, actor_name, subject_id, subject_name, to_name, project_id, project_name }], next_cursor }` — newest first; `400` for an unknown type, person or cursor |
 | GET | `/api/audit/people` | `audit.read`, never through a token; `{ people: [{ actor_id, name, here }] }` — everybody who is or was a member, here first |
 
@@ -4128,7 +4246,7 @@ actions in `activity_event` (`people.remove`, `people.leave`, `people.rights`,
 `project.member.add|remove|rights`, `project.leave`, `workspace.settings`,
 `project.delete|restore`, `slack.connect|disconnect`,
 `github.install|remove`, `agent.connect|disconnect|reach`,
-`webhook.create|remove|update`), read as one list by `audit_page`, a definer that
+`webhook.create|remove|update`, `import.start|stop|end`), read as one list by `audit_page`, a definer that
 answers only the owner of the session's workspace, bounded by it in the
 query. `kind` is the event's code — a security kind or the action;
 `AUDIT_TYPES` in the schema says which kinds each `type` holds. `integrations` also holds the security kinds `agent_linked` and
@@ -4158,25 +4276,19 @@ Migration 183: `audit_page`, and the indexes `security_by_workspace` and
 webhook by its host alone; `project.member.remove` and `project.leave` now
 carry `meta.actor_id`.
 
-`:source` is `trello`, `asana`, `basecamp` or `normalised`. Three exports, one
-shape: they disagree about almost everything except that a project holds lists
-which hold cards with comments, so the adapters normalise to that and one
-importer does the writing. Three importers would be three places for the
-authorship rule to be got wrong.
+Migration 370: `integrations` holds `import.start` (`meta`: `import_id`,
+`source`, what was chosen by `{ id, name }`, the `options`, how many
+people were `paired` — never a key or a file's words), `import.stop` and
+`import.end` (`meta`: `import_id`, `source`, the `report`, and `error`
+when it ended without finishing). The first written by the door that
+starts an import; the other two by the database as the import ends —
+stopped, finished, or ended by the clear-out — so none is missed by a
+path that forgets.
 
-**Authorship is preserved.** An imported card keeps the name of whoever wrote
-it, as an actor with no account of their own; inviting the same person later
-gives that name a login. Rewriting history so the person who ran the import
-wrote everything is what makes a team distrust an import and go back to check
-the old tool.
-
-An archived Trello list is not brought across. It is not work somebody still
-has, and importing it hands a team a backlog of things they had already put
-away.
-
-Importing is never available through a token: it creates a project and people,
-so through a tool it is somebody else's data landing in your workspace with
-nobody having looked.
+The old paste import, `POST /api/import/:source`, closed since the audit
+of 23 October, is gone (`404`): it wrote tasks under made-up actors by
+name, which every import since refuses. Trello's board comes in by its
+export.
 
 The audit log is separate from the activity feed because it answers a
 different question — not what happened to the work but who was given what, and
