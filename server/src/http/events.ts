@@ -5,12 +5,14 @@ import {
   EVENT_DAYS_MOST,
   Repeat,
   addDays,
+  canonicalZone,
   daysBetween,
   daysOfEvent,
   eventLinkOk,
+  eventYearsOk,
   filled,
-  isZone,
   occurrencesIn,
+  repeatFits,
   reminderDefault,
   reminderOf,
   reminderOk,
@@ -169,9 +171,19 @@ type Refusal = { refused: string }
  * question, and refused rather than guessed.
  */
 function timesFrom(sent: z.infer<typeof Change>, was: Times | null, zone: string): Times | Refusal {
+  const whole = timesWhole(sent, was, zone)
+  if (isRefusal(whole)) return whole
+  /* Between 1970 and 2199, its days in its own zone — the security review
+     of 2 December 2026; `event_years` (migration 364) is the floor. */
+  if (!eventYearsOk(whole)) return { refused: 'Choose dates between 1970 and 2199.' }
+  return whole
+}
+
+function timesWhole(sent: z.infer<typeof Change>, was: Times | null, zone: string): Times | Refusal {
   const allDay = sent.all_day ?? was?.all_day ?? false
-  const time_zone = sent.time_zone ?? was?.time_zone ?? zone
-  if (!isZone(time_zone)) return { refused: 'Not a time zone.' }
+  /* Kept as the platform spells it, whatever case it was sent in. */
+  const time_zone = canonicalZone(sent.time_zone ?? was?.time_zone ?? zone)
+  if (!time_zone) return { refused: 'Not a time zone.' }
   const flipped = was !== null && allDay !== was.all_day
   if (allDay) {
     const starts_on = sent.starts_on ?? (flipped ? null : (was?.starts_on ?? null))
@@ -202,6 +214,12 @@ function ruleFor(rule: Repeat | null | undefined, t: Times): Repeat | null | Ref
   const first = daysOfEvent(t)?.first
   return first ? filled(rule, first) : null
 }
+
+/* One time it happens ends before the next begins: a daily event lasts less
+   than a day, a weekly one less than a week — the security review of 2
+   December 2026, as Google Calendar refuses it. */
+const NO_OVERLAP = 'A repeating event has to end before it starts again.'
+const overlaps = (t: Times, rule: Repeat | null): boolean => rule !== null && !repeatFits(t, rule)
 
 /**
  * A whole rule carried with its first day: the weekdays it names moved by
@@ -264,7 +282,7 @@ const invalid = (c: Context, message: string) => c.json({ error: { code: 'invali
 /** The zone a new event is in when none is sent: its maker's account's, or UTC. */
 async function zoneOf(tx: Tx, ctx: AuthContext): Promise<string> {
   const [p] = await tx<{ timezone: string | null }[]>`select timezone from notify_prefs(${ctx.actorId})`
-  return p?.timezone && isZone(p.timezone) ? p.timezone : 'UTC'
+  return canonicalZone(p?.timezone) ?? 'UTC'
 }
 
 /* A refusal the rows make — an unknown zone, someone not on the project —
@@ -286,10 +304,10 @@ function rowRefused(e: unknown): string | null {
 /** The first day as a line says it: `3 Dec`, `3 déc.`. */
 const firstDayOf = (t: Times) => daysOfEvent(t)?.first ?? null
 
-async function tell(tx: Tx, ctx: AuthContext, id: string, ids: readonly string[], kind: Kind, what: Line): Promise<void> {
+async function tell(tx: Tx, ctx: AuthContext, id: string, ids: readonly string[], kind: Kind, what: Line, replaces = false): Promise<void> {
   const to = [...new Set(ids)].filter((x) => x !== ctx.actorId)
   if (!to.length) return
-  await notify(tx, ctx, { objectType: 'event', objectId: id, also: { ids: to, reason: 'added' }, watchers: false, kind, what })
+  await notify(tx, ctx, { objectType: 'event', objectId: id, also: { ids: to, reason: 'added' }, watchers: false, kind, what, replaces })
 }
 
 /* ------------------------------------------------------------------- reads */
@@ -383,6 +401,7 @@ events.post('/projects/:projectId/events', async (c) => {
       if (isRefusal(t)) return t
       const repeat = ruleFor(sent.data.repeat, t)
       if (isRefusal(repeat)) return repeat
+      if (overlaps(t, repeat)) return { refused: NO_OVERLAP }
       const reminder = sent.data.reminder_minutes === undefined ? reminderDefault(t.all_day) : sent.data.reminder_minutes
       if (!reminderOk(t.all_day, reminder)) return { refused: NO_SUCH_REMINDER }
       if (await agentsAmong(tx, people)) return { refused: NO_AGENTS }
@@ -390,11 +409,13 @@ events.post('/projects/:projectId/events', async (c) => {
       const body = sent.data.body ? await veilDocrefs(tx, sent.data.body) : null
       const [row] = await tx<{ number: number }[]>`
         insert into event (id, workspace_id, project_id, author_id, title, body, all_day, starts_at, ends_at,
-                           starts_on, ends_on, time_zone, link, participant_ids, repeat, reminder_minutes, origin)
+                           starts_on, ends_on, time_zone, link, participant_ids, repeat, reminder_minutes, origin,
+                           link_origin)
         values (${id}, ${ctx.workspaceId}, ${projectId}, ${ctx.actorId}, ${sent.data.title},
                 ${body ? tx.json(body as never) : null}, ${t.all_day}, ${t.starts_at}, ${t.ends_at},
                 ${t.starts_on}, ${t.ends_on}, ${t.time_zone}, ${link}, ${people}::uuid[],
-                ${repeat ? tx.json(repeat as never) : null}, ${reminder}, ${ctx.viaMcp ? 'mcp' : 'web'}::origin_kind)
+                ${repeat ? tx.json(repeat as never) : null}, ${reminder}, ${ctx.viaMcp ? 'mcp' : 'web'}::origin_kind,
+                ${link ? (ctx.viaMcp ? 'mcp' : 'web') : null}::origin_kind)
         returning number`
       await record(tx, ctx, 'event.create', { projectId, objectType: 'event', objectId: id, meta: { title: sent.data.title } })
       const who = await doer(tx, ctx.actorId)
@@ -444,6 +465,7 @@ events.patch('/events/:id', async (c) => {
             : null
           : ruleFor(sent.data.repeat, t)
       if (isRefusal(repeat)) return repeat
+      if (overlaps(t, repeat)) return { refused: NO_OVERLAP }
       const reminder = reminderAfter(sent.data.reminder_minutes, was, t.all_day)
       if (!reminderOk(t.all_day, reminder)) return { refused: NO_SUCH_REMINDER }
       const people = sent.data.participant_ids ? [...new Set(sent.data.participant_ids)] : was.participant_ids
@@ -451,13 +473,19 @@ events.patch('/events/:id', async (c) => {
       if (await agentsAmong(tx, added)) return { refused: NO_AGENTS }
       if (!(await assigneesBelong(tx, ctx, was.project_id, added))) return { refused: 'Somebody you chose isn’t on this project.' }
       const body = sent.data.body === undefined ? undefined : sent.data.body ? await veilDocrefs(tx, sent.data.body) : null
+      /* A new link is said to everybody on it, and where it was set from is
+         kept: one set through a token is not offered as *Join* on a
+         reminder's push — the security review of 2 December 2026. */
+      const newLink = link === undefined ? was.link : link
+      const linked = newLink !== was.link
       await tx`
         update event set
           title = ${sent.data.title ?? was.title},
           ${body === undefined ? tx`` : tx`body = ${body ? tx.json(body as never) : null},`}
           all_day = ${t.all_day}, starts_at = ${t.starts_at}, ends_at = ${t.ends_at},
           starts_on = ${t.starts_on}, ends_on = ${t.ends_on}, time_zone = ${t.time_zone},
-          link = ${link === undefined ? was.link : link},
+          link = ${newLink},
+          ${linked ? tx`link_origin = ${newLink ? (ctx.viaMcp ? 'mcp' : 'web') : null}::origin_kind,` : tx``}
           participant_ids = ${people}::uuid[],
           repeat = ${repeat ? tx.json(repeat as never) : null},
           reminder_minutes = ${reminder}
@@ -475,15 +503,19 @@ events.patch('/events/:id', async (c) => {
         projectId: was.project_id,
         objectType: 'event',
         objectId: id,
-        meta: { title: sent.data.title ?? was.title, ...(moved ? { moved: true } : {}) },
+        meta: { title: sent.data.title ?? was.title, ...(moved ? { moved: true } : {}), ...(linked ? { link_changed: true } : {}) },
       })
       const who = await doer(tx, ctx.actorId)
       await tell(tx, ctx, id, added, 'added', (l) => LINES(l).addedToEvent(who(l)))
+      /* Who was on it already hears of a move and a new link — each in place
+         of the last unread one of its kind, so moving an event over and over
+         is one note and not a pile of them. */
+      const stayed = people.filter((p) => was.participant_ids.includes(p))
       if (moved) {
         const day = firstDayOf(t)
-        const stayed = people.filter((p) => was.participant_ids.includes(p))
-        await tell(tx, ctx, id, stayed, 'dated', (l) => LINES(l).movedEvent(who(l), day ? shortDay(day, l) : ''))
+        await tell(tx, ctx, id, stayed, 'dated', (l) => LINES(l).movedEvent(who(l), day ? shortDay(day, l) : ''), true)
       }
+      if (linked) await tell(tx, ctx, id, stayed, 'linked', (l) => LINES(l).linkedEvent(who(l)), true)
       const after = await readOne(tx, id)
       return { ok: true as const, event: after ? whole(ctx, after) : null }
     })

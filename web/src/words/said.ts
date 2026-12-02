@@ -133,6 +133,8 @@ export const VERBS = say({
   loggedTimeOn: ['logged time on', 'a saisi du temps sur'],
   removedTimeFrom: ['removed time from', 'a retiré du temps de'],
   changedTimeOn: ['changed time on', 'a modifié le temps sur'],
+  changedEventLink: ['changed the link of the event', 'a modifié le lien de l’événement'],
+  movedEvent: ['moved the event', 'a déplacé l’événement'],
   renamedProject: ['renamed the project', 'a renommé le projet'],
   changedTools: ['changed the project’s tools', 'a modifié les outils du projet'],
   reorderedTools: ['reordered the project’s tools', 'a réorganisé les outils du projet'],

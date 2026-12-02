@@ -22,6 +22,7 @@ import { fcmConfigured, sendToAndroid, type Send } from './fcm.js'
 import { languageFor, say, type Language } from './words.js'
 import { freshPushKey, keptSubject, vapidPair, type VapidPair } from './pushKey.js'
 import { publish } from './realtime.js'
+import { fitted, jsonBytes } from './pushSize.js'
 
 /**
  * How a push service reaches whoever runs this: `VAPID_SUBJECT`, else the
@@ -187,6 +188,9 @@ export type Told = {
    * The event's own
    * link, one it may hold (`eventLinkOk`), beside `url`, which stays the
    * event's window: a button that says *Join* opens it, on a press.
+   * Sent to a browser and the Mac only — never through Apple's or
+   * Google's service, which would read it, and whose apps do not use it
+   * yet (the security review of 2 December 2026).
    */
   join?: string
 }
@@ -206,7 +210,8 @@ export async function sendTo(
   /* No pair, nothing signed: not reached, as a service that never answered. */
   const pair = vapidPair()
   if (!pair) return 0
-  const sealed = encrypt(JSON.stringify(told), to.p256dh, to.auth)
+  /* Within what the service takes, `join` kept where it fits — `pushSize.ts`. */
+  const sealed = encrypt(JSON.stringify(fitted(told, jsonBytes)), to.p256dh, to.auth)
   const res = await fetchImpl(to.endpoint, {
     method: 'POST',
     headers: {
@@ -371,8 +376,20 @@ export async function about(d: Due, language?: Language): Promise<Told | null> {
       d.actor_id,
       d.workspace_id,
       (tx) =>
-        tx<{ title: string; number: number; gone: boolean; recent: boolean; slug: string; ws: string; link: string | null }[]>`
+        tx<
+          {
+            title: string
+            number: number
+            gone: boolean
+            recent: boolean
+            slug: string
+            ws: string
+            link: string | null
+            by_token: boolean
+          }[]
+        >`
         select e.title, e.number, e.deleted_at is not null as gone, e.link,
+               coalesce(e.link_origin = 'mcp', false) as by_token,
                coalesce(e.deleted_at > now() - interval '1 day', true) as recent,
                p.slug::text, w.slug::text as ws
         from event e join project p on p.id = e.project_id and p.deleted_at is null
@@ -386,8 +403,12 @@ export async function about(d: Due, language?: Language): Promise<Told | null> {
       reason: d.reason,
       url: row.gone ? `/${row.ws}/${row.slug}/calendar` : `/${row.ws}/${row.slug}/events/${row.number}`,
       tag: d.object_id,
-      /* A reminder that it starts carries where to join. */
-      ...(d.reason === 'due' && !row.gone && eventLinkOk(row.link) ? { join: row.link } : {}),
+      /* A reminder that it starts carries where to join — unless the link
+         was last set through a token: an address an agent chose is not put
+         behind a *Join* button on everybody's lock screen, and the
+         notification opens the event, where the link is shown for what it
+         is (the security review of 2 December 2026). */
+      ...(d.reason === 'due' && !row.gone && !row.by_token && eventLinkOk(row.link) ? { join: row.link } : {}),
     }
   }
   if (!(await stillSees(d))) return null

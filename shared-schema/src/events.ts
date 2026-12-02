@@ -1,4 +1,4 @@
-import { addDays, daysBetween, occurrencesOf, type Repeat } from './repeat.js'
+import { addDays, daysBetween, occurrencesOf, periodDays, type Repeat } from './repeat.js'
 
 /**
  * An event's times.
@@ -46,35 +46,81 @@ export function reminderOk(allDay: boolean, minutes: unknown): minutes is number
   return ((allDay ? ALL_DAY_REMINDERS : EVENT_REMINDERS) as readonly unknown[]).includes(minutes)
 }
 
-/** Whether this is a zone the platform knows by its IANA name. */
-export function isZone(zone: unknown): zone is string {
-  if (typeof zone !== 'string' || zone.length === 0 || zone.length > 64) return false
-  if (!/^[A-Za-z][A-Za-z0-9_+\-/]*$/.test(zone)) return false
+/**
+ * The days an event may be on, its first and its last.
+ * The security review of 2 December 2026: a date the
+ * database takes reaches back to the year 1, and a repeat begun then was
+ * worked out from then on every read. Asked by the server and again by the
+ * row (`event_years`, migration 364).
+ */
+export const EVENT_EARLIEST = '1970-01-01'
+export const EVENT_LATEST = '2199-12-31'
+
+/**
+ * The most times one event is drawn in the days asked for — two months of a
+ * daily one. The rest are left out: a read is never a walk of every day
+ * somebody can make an event repeat on.
+ */
+export const OCCURRENCES_MOST = 62
+
+/**
+ * A zone's own name, as the platform spells it — `Europe/Paris` for
+ * `europe/PARIS` — or null for a zone it does not know. What is stored is
+ * this, so an event's zone is one spelling whoever typed it.
+ */
+export function canonicalZone(zone: unknown): string | null {
+  if (typeof zone !== 'string' || zone.length === 0 || zone.length > 64) return null
+  if (!/^[A-Za-z][A-Za-z0-9_+\-/]*$/.test(zone)) return null
   try {
-    new Intl.DateTimeFormat('en-US', { timeZone: zone })
-    return true
+    return new Intl.DateTimeFormat('en-US', { timeZone: zone }).resolvedOptions().timeZone
   } catch {
-    return false
+    return null
   }
 }
 
+/** Whether this is a zone the platform knows by its IANA name. */
+export function isZone(zone: unknown): zone is string {
+  return canonicalZone(zone) !== null
+}
+
+/*
+ * A clock for each zone read, kept: making one is most of what reading a
+ * time costs. Keyed by the zone's own name and never by the spelling it
+ * came in — the security review of 2 December 2026 grew a server by 658 MB
+ * with twenty thousand casings of one zone — and the fewest used go past
+ * `READERS_MOST`.
+ */
+const READERS_MOST = 256
 const readers = new Map<string, Intl.DateTimeFormat>()
 function reader(zone: string): Intl.DateTimeFormat {
   let f = readers.get(zone)
+  let key = zone
   if (!f) {
-    f = new Intl.DateTimeFormat('en-US', {
-      timeZone: zone,
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-      hourCycle: 'h23',
-    })
-    readers.set(zone, f)
+    key = canonicalZone(zone) ?? zone
+    f = readers.get(key)
   }
+  if (f) {
+    /* Used: last to go. */
+    readers.delete(key)
+    readers.set(key, f)
+    return f
+  }
+  f = new Intl.DateTimeFormat('en-US', {
+    timeZone: key,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  })
+  readers.set(key, f)
+  if (readers.size > READERS_MOST) readers.delete(readers.keys().next().value!)
   return f
 }
+
+/** How many clocks are kept, and for which zones — for the test that holds them to it. */
+export const readersKept = (): string[] => [...readers.keys()]
 
 /** What a clock in this zone reads at this moment: its day and its time, `HH:MM`. */
 export function wallClock(at: Date | string, zone: string): { day: string; time: string } {
@@ -120,6 +166,21 @@ export function eventLinkOk(link: unknown): link is string {
   return (u.protocol === 'http:' || u.protocol === 'https:') && u.hostname.length > 0 && !u.username && !u.password
 }
 
+/**
+ * A link's host, as the platform spells it — `xn--pple-43d.com` for one
+ * written in look-alike letters — which is what a window draws of an
+ * event's link, the whole address being the link's own. The security
+ * review of 2 December 2026: the address drawn whole let a homograph pass
+ * for the real host.
+ */
+export function linkHost(link: string): string {
+  try {
+    return new URL(link).hostname || link
+  } catch {
+    return link
+  }
+}
+
 /** What an event's times are, as a row and the answers carry them. */
 export type EventTimes = {
   all_day: boolean
@@ -152,12 +213,33 @@ export function daysOfEvent(e: EventTimes): { first: string; last: string; from?
 }
 
 /**
+ * Whether one time a repeating event happens ends before the next begins:
+ * a timed one shorter than its rule's period (`periodDays`), an all-day one
+ * on fewer days than it — a daily all-day event is one day. As Google
+ * Calendar refuses; the security review of 2 December 2026 found a daily
+ * event a year long, four hundred times over in every read.
+ */
+export function repeatFits(e: EventTimes, rule: Repeat): boolean {
+  const period = periodDays(rule)
+  if (e.all_day) return Boolean(e.starts_on && e.ends_on) && daysBetween(e.starts_on!, e.ends_on!) < period
+  if (!e.starts_at || !e.ends_at) return false
+  return Date.parse(e.ends_at) - Date.parse(e.starts_at) < period * 86_400_000
+}
+
+/** Whether an event's days lie between `EVENT_EARLIEST` and `EVENT_LATEST`. */
+export function eventYearsOk(e: EventTimes): boolean {
+  const days = daysOfEvent(e)
+  return Boolean(days) && days!.first >= EVENT_EARLIEST && days!.last <= EVENT_LATEST
+}
+
+/**
  * The times it happens that touch `from` … `to`, both included, in order — a
  * timed one's days read in its own zone, a day either side, since whoever
  * reads it may be a day ahead or behind. One without a repeat is itself, if
  * it touches them. Each repeat keeps the wall-clock times and the length.
+ * At most `most` of them, the first ones (`OCCURRENCES_MOST`).
  */
-export function occurrencesIn(e: EventTimes, from: string, to: string, most = 400): Occurrence[] {
+export function occurrencesIn(e: EventTimes, from: string, to: string, most = OCCURRENCES_MOST): Occurrence[] {
   const days = daysOfEvent(e)
   if (!days) return []
   const pad = e.all_day ? 0 : 1
@@ -167,6 +249,7 @@ export function occurrencesIn(e: EventTimes, from: string, to: string, most = 40
   const starts = e.repeat ? occurrencesOf(e.repeat, days.first, addDays(lo, -length), hi, most) : [days.first]
   const out: Occurrence[] = []
   for (const d of starts) {
+    if (out.length >= most) break
     const end = addDays(d, length)
     if (end < lo || d > hi) continue
     if (e.all_day) {

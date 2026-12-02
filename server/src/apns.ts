@@ -14,6 +14,7 @@ import { SignJWT } from 'jose'
 import { env } from './env.js'
 import { edition } from './edition.js'
 import type { Told } from './push.js'
+import { fitted } from './pushSize.js'
 
 /** The bundle the notifications are for: `APNS_TOPIC`, else the service's apps'. None on your own server unless it is set. */
 export const apnsTopic = (): string => env.apnsTopic || edition.vendor?.apnsTopic || ''
@@ -191,17 +192,22 @@ function heard(answer: Answer): number {
 
 /** What Apple answered for one phone, as it said it — the worker's sending and a trial's. */
 export async function askPhone(endpoint: string, told: Told, post: Post): Promise<Answer> {
-  const body = JSON.stringify({
-    aps: {
-      alert: { title: told.title, ...(told.body ? { body: told.body } : {}) },
-      ...(told.unread === undefined ? {} : { badge: told.unread }),
-      sound: 'default',
-      ...(told.tag ? { 'thread-id': told.tag } : {}),
-    },
-    url: told.url,
-    ...(told.reason ? { reason: told.reason } : {}),
-    ...(told.join ? { join: told.join } : {}),
-  })
+  /* Never `join`: an event's link would cross Apple's service in plain
+     text for an app that does not use it yet — the security review of 2
+     December 2026. And within Apple's 4 096 bytes (`pushSize.ts`). */
+  const { join: _join, ...bare } = told
+  const payload = (t: Told) =>
+    JSON.stringify({
+      aps: {
+        alert: { title: t.title, ...(t.body ? { body: t.body } : {}) },
+        ...(t.unread === undefined ? {} : { badge: t.unread }),
+        sound: 'default',
+        ...(t.tag ? { 'thread-id': t.tag } : {}),
+      },
+      url: t.url,
+      ...(t.reason ? { reason: t.reason } : {}),
+    })
+  const body = payload(fitted(bare, (t) => Buffer.byteLength(payload(t), 'utf8')))
   return post(
     endpoint,
     {

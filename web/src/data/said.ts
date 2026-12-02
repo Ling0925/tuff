@@ -109,6 +109,12 @@ function which(e: Event): string {
       return (m.labelled as string[]).length ? 'labelled' : 'unlabelled'
     }
   }
+  /* An event's link, or its time. The link first:
+     where everybody joins changing is the one to read. */
+  if (e.action === 'event.update') {
+    if (m.link_changed) return 'changedEventLink'
+    if (m.moved) return 'movedEvent'
+  }
   /* An earlier version put back. */
   if (e.action === 'file.update' && typeof m.restored_version === 'number') return 'restoredVersion'
   /* Filed in a folder, or a folder made. */

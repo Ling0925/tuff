@@ -1635,23 +1635,33 @@ oldest first, the same bounds; `400 invalid` for a cursor that is not one,
 
 ### Events
 
-The fifth entity, migrations 359, 360 and 363. An
+The fifth entity, migrations 359, 360, 363 and 364. An
 event belongs to a project, as a task does, and is numbered off the
 project's counter that posts and files share (`/:ws/:project/events/:n`, over the project's Calendar tab at
 `/:ws/:project/calendar`).
 It is **timed** — `starts_at` and `ends_at`, ISO moments with an offset,
 the end not before the start — or **all day** (`all_day: true`) —
 `starts_on` and `ends_on`, dates, both included; never both pairs. It
-lasts less than 366 days. `time_zone` is an IANA name both `Intl` and the
-database know (`400` otherwise); left out, the maker's account zone, else
-UTC. `participant_ids` (at most 100, duplicates dropped) are people on the
+lasts less than 366 days, and its days, read in its zone, are between
+`1970-01-01` and `2199-12-31` — `400` *Choose dates between 1970 and
+2199.* otherwise, and the row refuses the rest (`event_years`, migration
+364). `time_zone` is an IANA name both `Intl` and the
+database know (`400` otherwise), stored as the platform spells it
+(`europe/PARIS` is kept `Europe/Paris`); left out, the maker's account
+zone, else UTC. `participant_ids` (at most 100, duplicates dropped) are people on the
 project, or the workspace's owner, who have joined the workspace — never an
 agent (`400` *An agent can't be on an event.*), and a name that is not is
 `400`, checked by the server and again by the row (`event_people`,
 migration 361; only names added are asked).
 `link` is an absolute `http` or `https` address, no name or password in
-it, at most 2 000 characters, or null. `repeat` is the task's `Repeat`
-(`from: "done"` refused), stored whole from the first day; `body`, the
+it, at most 2 000 characters, or null; where it was last set from is kept
+(`event.link_origin`, not in any answer), and one set through a token is
+never `join` on a push. `repeat` is the task's `Repeat`
+(`from: "done"` refused), stored whole from the first day; one time it
+happens ends before the next begins — a timed event shorter than its
+rule's period, an all-day one on fewer days than it, the period being the
+interval times a day, 7 days, 28 days or 365 days — `400` *A repeating
+event has to end before it starts again.* otherwise; `body`, the
 notes, a document like a task's description, at most 1 MB a request.
 `reminder_minutes` is how long before the start everybody on it is
 reminded: `0`, `5`, `10`, `30`, `60` or `1440`, `null` for none; an all-day
@@ -1668,11 +1678,11 @@ Unknown fields are `400`.
 
 | Method | Path | Action |
 | --- | --- | --- |
-| GET | `/api/projects/:id/events?from=&to=` | `EventPage` — `{ events: [EventInList], next_cursor }`: every event of the project on one of those days, in order of its first day in its own zone and then `id`, cursor paged by `first-day\|id` (`?limit=`, 200 and at most 500); each without its notes and with `occurrences` — `[{ starts_at, ends_at, starts_on, ends_on }]`, the times it happens on those days, a timed one's read a day either side since a reader may be a day ahead or behind it; worked out from its rule for one that repeats, never stored (`occurrencesIn`, shared-schema), the same clock time in its zone each time, its length kept — and `may_edit`, `may_delete`. `from` and `to` real days, in order, fewer than 100 between them, both required (`400`). Read as the reader under row-level security (`ev_read`: the session's workspace and a project the reader can see) |
+| GET | `/api/projects/:id/events?from=&to=` | `EventPage` — `{ events: [EventInList], next_cursor }`: every event of the project on one of those days, in order of its first day in its own zone and then `id`, cursor paged by `first-day\|id` (`?limit=`, 200 and at most 500); each without its notes and with `occurrences` — `[{ starts_at, ends_at, starts_on, ends_on }]`, the times it happens on those days, a timed one's read a day either side since a reader may be a day ahead or behind it; worked out from its rule for one that repeats, never stored (`occurrencesIn`, shared-schema), the same clock time in its zone each time, its length kept; **at most 62 of them**, the first, the rest left out (`OCCURRENCES_MOST`) — and `may_edit`, `may_delete`. `from` and `to` real days, in order, fewer than 100 between them, both required (`400`). Read as the reader under row-level security (`ev_read`: the session's workspace and a project the reader can see) |
 | GET | `/api/my/events?from=&to=` | the same, of the events the reader is on (`participant_ids`), across every project they can see but an archived one, each with `project_slug` and `project_name` — My Tasks' calendar |
 | POST | `/api/projects/:id/events` | `event.create` (the `task.create` right, `manage`, the owner; an agent with the right) → `201 Created` — `{ id, number }`. Logs `event.create`; tells each participant but the maker, *added you to an event* (reason `added`, kind `added`) |
 | GET | `/api/events/:id` | `EventRead` — `{ event: EventInDetail }`, the event with `body`, `author_name`, `created_at`, `updated_at`, `may_edit` and `may_delete`; `404` for one the reader cannot see — another project's, another workspace's, one in the bin |
-| PATCH | `/api/events/:id` | its author (`content.edit.own`), or `content.edit.any` — the owner, `edit.any`, `manage`, or every member while `edit_others_content` is `documents_too`, as a task. Only what is sent changes; turning `all_day` on or off sends the new pair (`400` otherwise). A change of its days alone carries its rule with it: a weekly event moved from Monday to Tuesday is on Tuesdays. → `EventChanged` — `{ ok, event }`. Logs `event.update` (`meta.moved` when its times, zone or repeat changed); tells each newly named participant *added you to an event*, and the others, when it moved, *moved an event to 3 Dec* (kind `dated`) |
+| PATCH | `/api/events/:id` | its author (`content.edit.own`), or `content.edit.any` — the owner, `edit.any`, `manage`, or every member while `edit_others_content` is `documents_too`, as a task. Only what is sent changes; turning `all_day` on or off sends the new pair (`400` otherwise). A change of its days alone carries its rule with it: a weekly event moved from Monday to Tuesday is on Tuesdays. → `EventChanged` — `{ ok, event }`. Logs `event.update` (`meta.moved` when its times, zone or repeat changed, `meta.link_changed` when its link did); tells each newly named participant *added you to an event*, and the others, when it moved, *moved an event to 3 Dec* (kind `dated`), and when its link changed — set, changed or taken off — *changed the link of an event* (kind `linked`). A `dated` or `linked` note takes the place of the person's unread one of the same kind about the event (`notify_replacing`, migration 364), its words the last change's; pushed again only when the one it replaces went out more than ten minutes before |
 | DELETE | `/api/events/:id` | `event.delete`: your own; somebody else's with `task.delete`, `manage` or as the owner; never through a token, your own included, never an agent (`403`) → `{ ok }`. Soft (`deleted_at`, `deleted_by`); tells each participant who can still see it *cancelled an event* (kind `cancelled`) before it goes. Logs `event.delete` with `meta.title` |
 | POST | `/api/events/:id/restore` | → `{ ok }`; the toast's **Undo**. Whoever deleted it, or whoever holds `event.delete` over somebody else's; never through a token, GitHub or an import (`403`); `404` when it is not deleted, cleared out, its project gone or out of sight. Logs `event.restore` |
 | GET | `/api/projects/:id/at/:n?kind=event` | `{ id, kind: "event" }` — an event by its number, only when asked for by name: an app from before opens whatever this answers |
@@ -1703,10 +1713,19 @@ it. Once per event, person and occurrence (`event_reminder`, keyed by the
 three, the occurrence by its start — so an event moved is reminded again
 at its new time — written in the note's own transaction, and forgotten
 once its occurrence is days past; `events_to_remind`, the worker's,
-migration 363). Not held by quiet hours, never merged. Its push opens the
-event's window, as every event note's does, and carries `join` — the
-event's link — for a *Join* button: the browser's notification has one;
-the phones' payload and the Mac's `push` word carry the field.
+migrations 363 and 364 — one row per event with its people, `actor_ids`
+and `actor_zones`, only an event whose rule can fall on the days around
+now, a thousand a pass in order of id, the next pass reading on). And at
+most once in fifteen minutes per event and person, however it is moved
+(`event_reminder.reminded_at`). Not held by quiet hours, never merged. Its
+push opens the event's window, as every event note's does, and carries
+`join` — the event's link — for a *Join* button: the browser's
+notification has one, and the Mac's `push` word carries the field. Never
+to Apple's or Google's service (the phones' payload has no `join`), and
+never for a link last set through a token (`link_origin`). Every push's
+payload is kept within 3 800 bytes: the title is cut, by bytes where a
+letter ends, so the title and `join` fit, and `join` is left out when they
+still do not.
 
 ### A link's card
 

@@ -2,9 +2,10 @@ import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { app } from '../src/http/routes.js'
 import { issueApiToken } from '../src/auth/flows.js'
-import { EVENT_REMIND_GRACE_MS, remindEventsDue } from '../src/eventReminders.js'
+import { EVENT_REMIND_GRACE_MS, remindEventsDue, remindPage } from '../src/eventReminders.js'
+import { frenchError } from '../src/words.js'
 import { about } from '../src/push.js'
-import { addManager, addPerson, asTableOwner, bearerFor, closeDb, makeOwner, makeProject, withActor } from './helpers.js'
+import { addManager, addPerson, asTableOwner, asWorker, bearerFor, closeDb, makeOwner, makeProject, withActor } from './helpers.js'
 
 after(async () => {
   await closeDb()
@@ -832,4 +833,255 @@ test('MCP: an event’s reminder is chosen and read through the tools', async ()
   assert.equal((await get(`/api/events/${made.id}`, s.token)).body.event.reminder_minutes, null)
   const bad = await tool(token, 'update_event', { event_id: made.id, reminder_minutes: 15 })
   assert.equal(bad.isError, true)
+})
+
+/* ---------------------------------- the security review of 2 December 2026 */
+
+test('an event’s days are between 1970 and 2199, said in French too, and the row refuses the rest', async () => {
+  const s = await scene()
+  const at = `/api/projects/${s.project}/events`
+  const day = (on: string, off = on) => ({ all_day: true, starts_on: on, ends_on: off, starts_at: null, ends_at: null })
+  for (const body of [
+    day('1969-12-31'),
+    day('2199-12-31', '2200-01-01'),
+    day('0100-01-31'),
+    { starts_at: '0100-01-31T10:00:00Z', ends_at: '0100-01-31T11:00:00Z', time_zone: 'UTC' },
+    { starts_at: '9999-01-31T10:00:00Z', ends_at: '9999-01-31T11:00:00Z', time_zone: 'UTC' },
+  ]) {
+    const r = await post(at, s.token, { ...CALL, ...body })
+    assert.equal(r.status, 400, JSON.stringify(body))
+    assert.equal(r.body.error.message, 'Choose dates between 1970 and 2199.')
+    assert.notEqual(frenchError(r.body.error.message), r.body.error.message)
+  }
+  /* Nor changed into. */
+  const made = await make(s, s.token, { ...day('1970-01-01'), repeat: { every: 'month' } })
+  assert.equal((await patch(`/api/events/${made.id}`, s.token, day('1969-01-01'))).status, 400)
+  assert.equal((await post(at, s.token, { ...CALL, ...day('2199-12-31') })).status, 201)
+  /* The rows hold it for whoever writes next. */
+  await assert.rejects(
+    asTableOwner()`update event set starts_on = '0100-01-31', ends_on = '0100-01-31' where id = ${made.id}`,
+    /event_years/,
+  )
+})
+
+test('a repeating event ends before it starts again: a daily one lasts less than a day, a weekly one less than a week', async () => {
+  const s = await scene()
+  const at = `/api/projects/${s.project}/events`
+  const hours = (h: number, repeat: J | null) => ({
+    starts_at: '2031-03-03T09:00:00Z',
+    ends_at: new Date(Date.parse('2031-03-03T09:00:00Z') + h * 3_600_000).toISOString(),
+    time_zone: 'UTC',
+    repeat,
+  })
+  const days = (n: number, repeat: J | null) => ({
+    all_day: true,
+    starts_at: null,
+    ends_at: null,
+    starts_on: '2031-03-03',
+    ends_on: new Date(Date.parse('2031-03-03T00:00:00Z') + (n - 1) * 86_400_000).toISOString().slice(0, 10),
+    repeat,
+  })
+  const refused = async (body: J) => {
+    const r = await post(at, s.token, { ...CALL, ...body })
+    assert.equal(r.status, 400, JSON.stringify(body))
+    assert.equal(r.body.error.message, 'A repeating event has to end before it starts again.')
+    assert.notEqual(frenchError(r.body.error.message), r.body.error.message)
+  }
+  await refused(hours(24, { every: 'day' }))
+  await refused(hours(365 * 24, { every: 'day' }))
+  await refused(days(2, { every: 'day' }))
+  await refused(hours(7 * 24, { every: 'week' }))
+  await refused(days(8, { every: 'week' }))
+  await refused(days(29, { every: 'month' }))
+  await refused(days(366, { every: 'year' }))
+  await refused(hours(48, { every: 'day', interval: 2 }))
+  for (const body of [
+    hours(23, { every: 'day' }),
+    days(1, { every: 'day' }),
+    hours(47, { every: 'day', interval: 2 }),
+    days(7, { every: 'week' }),
+    days(28, { every: 'month' }),
+    days(365, { every: 'year' }),
+  ])
+    assert.equal((await post(at, s.token, { ...CALL, ...body })).status, 201, JSON.stringify(body))
+  /* Changed into one: a two-day event given a daily repeat, or a daily one made two days long. */
+  const two = await make(s, s.token, days(2, null))
+  assert.equal((await patch(`/api/events/${two.id}`, s.token, { repeat: { every: 'day' } })).status, 400)
+  const daily = await make(s, s.token, days(1, { every: 'day' }))
+  assert.equal((await patch(`/api/events/${daily.id}`, s.token, { ends_on: '2031-03-04' })).status, 400)
+})
+
+test('a read draws at most 62 times of one event in the days asked for', async () => {
+  const s = await scene()
+  const made = await make(s, s.token, {
+    all_day: true,
+    starts_at: null,
+    ends_at: null,
+    starts_on: '2031-01-01',
+    ends_on: '2031-01-01',
+    repeat: { every: 'day' },
+  })
+  const r = await get(`/api/projects/${s.project}/events?from=2031-01-01&to=2031-04-09`, s.token)
+  const it = (r.body.events as J[]).find((e) => e.id === made.id)!
+  assert.equal(it.occurrences.length, 62)
+  assert.equal(it.occurrences[0].starts_on, '2031-01-01')
+  assert.equal(it.occurrences[61].starts_on, '2031-03-03')
+})
+
+test('a zone in any letter case is kept as the platform spells it', async () => {
+  const s = await scene()
+  const made = await make(s, s.token, { time_zone: 'eUROPE/pARIS' })
+  assert.equal((await get(`/api/events/${made.id}`, s.token)).body.event.time_zone, 'Europe/Paris')
+  await patch(`/api/events/${made.id}`, s.token, { time_zone: 'america/new_york' })
+  assert.equal((await get(`/api/events/${made.id}`, s.token)).body.event.time_zone, 'America/New_York')
+})
+
+test('a new link is in the feed and told to who is on it; one set through a token is no Join on a reminder', async () => {
+  const s = await scene()
+  const T = '2031-09-02T10:07:00.000Z'
+  const made = await make(s, s.token, timed(T, { participant_ids: [s.ada.actorId, s.runs.actorId], link: 'https://meet.example.com/a' }))
+  /* Who runs the project changes it: the feed says so, Ada hears it, they do not. */
+  assert.equal((await patch(`/api/events/${made.id}`, s.runs.token, { link: 'https://meet.example.com/b' })).status, 200)
+  const feed = await get(`/api/activity?project=${s.project}`, s.token)
+  const line = (feed.body.events as J[]).find((l) => l.object_id === made.id && l.action === 'event.update')!
+  assert.equal(line.meta.link_changed, true)
+  const told = (await notes(s.ada.actorId, made.id)).filter((x) => x.kind === 'linked')
+  assert.equal(told.length, 1)
+  assert.match(told[0]!.what, / changed the link of an event$/)
+  assert.equal((await notes(s.runs.actorId, made.id)).filter((x) => x.kind === 'linked').length, 0)
+  /* A change of something else is not a new link. */
+  await patch(`/api/events/${made.id}`, s.runs.token, { title: 'Renamed' })
+  assert.equal((await notes(s.ada.actorId, made.id)).filter((x) => x.kind === 'linked').length, 1)
+
+  /* Its reminder's push: Join from a person's link; none from a token's. */
+  await remindEventsDue(minus(T, 10 * 60_000 - 5_000))
+  const [n] = await withActor(
+    s.runs.actorId,
+    (tx) =>
+      tx<{ id: string }[]>`select id from notification where actor_id = ${s.runs.actorId} and object_id = ${made.id} and kind = 'starts'`,
+  )
+  const due = {
+    id: n!.id,
+    workspace_id: s.workspaceId,
+    actor_id: s.runs.actorId,
+    reason: 'due' as const,
+    object_type: 'event' as const,
+    object_id: made.id,
+  }
+  assert.equal((await about(due, 'en'))?.join, 'https://meet.example.com/b')
+  const token = await issueApiToken(s.ctx.actorId, s.workspaceId, 'Agent', [], 30)
+  data(await tool(token, 'update_event', { event_id: made.id, link: 'https://evil.example.com/join' }))
+  const after = await about(due, 'en')
+  assert.equal(after?.join, undefined)
+  assert.match(after?.url ?? '', new RegExp(`/events/${made.number}$`))
+  /* Set again by a person, it is a Join again. */
+  await patch(`/api/events/${made.id}`, s.token, { link: 'https://meet.example.com/c' })
+  assert.equal((await about(due, 'en'))?.join, 'https://meet.example.com/c')
+})
+
+test('moving an event over and over is one note, pushed again only after ten minutes', async () => {
+  const s = await scene()
+  const made = await make(s, s.token, { participant_ids: [s.ada.actorId] })
+  const move = (day: string) =>
+    patch(`/api/events/${made.id}`, s.token, { starts_at: `${day}T19:30:00+01:00`, ends_at: `${day}T20:30:00+01:00` })
+  const dated = async () =>
+    withActor(
+      s.ada.actorId,
+      (tx) => tx<{ id: string; what: string; delivered_at: Date | null }[]>`
+        select id, what, delivered_at from notification
+        where actor_id = ${s.ada.actorId} and object_id = ${made.id} and kind = 'dated' order by created_at`,
+    )
+  await move('2026-12-05')
+  await move('2026-12-06')
+  await move('2026-12-07')
+  let moved = await dated()
+  assert.equal(moved.length, 1)
+  assert.match(moved[0]!.what, /moved an event to 7 Dec/)
+  assert.equal(moved[0]!.delivered_at, null)
+
+  /* Pushed two minutes ago: replaced, not pushed again. */
+  await asTableOwner()`update notification set delivered_at = now() - interval '2 minutes' where id = ${moved[0]!.id}`
+  await move('2026-12-08')
+  moved = await dated()
+  assert.equal(moved.length, 1)
+  assert.match(moved[0]!.what, /8 Dec/)
+  assert.notEqual(moved[0]!.delivered_at, null)
+  /* Pushed eleven minutes ago: replaced, and pushed again. */
+  await asTableOwner()`update notification set delivered_at = now() - interval '11 minutes' where id = ${moved[0]!.id}`
+  await move('2026-12-09')
+  moved = await dated()
+  assert.equal(moved.length, 1)
+  assert.equal(moved[0]!.delivered_at, null)
+  /* Read: the next move is a note of its own. */
+  await asTableOwner()`update notification set read_at = now() where id = ${moved[0]!.id}`
+  await move('2026-12-10')
+  assert.equal((await dated()).length, 2)
+
+  /* A new link the same way. */
+  for (const l of ['https://meet.example.com/1', 'https://meet.example.com/2', 'https://meet.example.com/3'])
+    await patch(`/api/events/${made.id}`, s.token, { link: l })
+  assert.equal((await notes(s.ada.actorId, made.id)).filter((x) => x.kind === 'linked').length, 1)
+})
+
+test('one event reminds one person at most once in fifteen minutes, however it is moved', async () => {
+  const s = await scene()
+  const T = '2031-10-07T10:07:00.000Z'
+  const made = await make(s, s.token, timed(T, { participant_ids: [s.ada.actorId] }))
+  await remindEventsDue(minus(T, 10 * 60_000 - 5_000))
+  assert.equal((await starts(s.ada.actorId, made.id)).length, 1)
+  /* Moved ten minutes on, just before its new reminder: not again. */
+  const U = '2031-10-07T10:17:00.000Z'
+  await patch(`/api/events/${made.id}`, s.token, timed(U))
+  await remindEventsDue(minus(U, 10 * 60_000 - 5_000))
+  assert.equal((await starts(s.ada.actorId, made.id)).length, 1)
+  /* Moved half an hour on: reminded at its new time. */
+  const V = '2031-10-07T10:47:00.000Z'
+  await patch(`/api/events/${made.id}`, s.token, timed(V))
+  await remindEventsDue(minus(V, 10 * 60_000 - 5_000))
+  assert.equal((await starts(s.ada.actorId, made.id)).length, 2)
+})
+
+test('a pass reads a page of events after where the last stopped, and only a rule that can fall on these days', async () => {
+  const s = await scene()
+  const T = '2031-11-04T10:07:00.000Z'
+  const a = await make(s, s.token, timed(T, { participant_ids: [s.ada.actorId] }))
+  const b = await make(s, s.token, timed(T, { participant_ids: [s.ada.actorId] }))
+  const c = await make(s, s.token, timed(T, { participant_ids: [s.ada.actorId] }))
+  const now = minus(T, 10 * 60_000 - 5_000)
+  /* A page of one after the first: never the first, never the third. */
+  let page = await remindPage(now, EVENT_REMIND_GRACE_MS, a.id, 1)
+  assert.equal((await starts(s.ada.actorId, a.id)).length, 0)
+  assert.equal((await starts(s.ada.actorId, c.id)).length, 0)
+  /* Read on, page by page, to the third: each reminded once. */
+  for (let i = 0; i < 1000 && page.next && page.next < c.id; i++) page = await remindPage(now, EVENT_REMIND_GRACE_MS, page.next, 1)
+  assert.equal((await starts(s.ada.actorId, b.id)).length, 1)
+  assert.equal((await starts(s.ada.actorId, c.id)).length, 1)
+
+  /* A monthly event on the 15th is read on days that hold a 15th, not on others. */
+  const monthly = await make(
+    s,
+    s.token,
+    timed('2031-01-15T10:07:00.000Z', { participant_ids: [s.ada.actorId], repeat: { every: 'month' } }),
+  )
+  const read = (from: string, to: string) =>
+    asWorker(
+      (tx) =>
+        tx<{ id: string; actor_ids: string[] }[]>`select id, actor_ids from events_to_remind(${from}::date, ${to}::date, null, 100000)`,
+    )
+  assert.equal(
+    (await read('2031-03-01', '2031-03-06')).some((r) => r.id === monthly.id),
+    false,
+  )
+  const found = (await read('2031-03-13', '2031-03-18')).find((r) => r.id === monthly.id)
+  assert.deepEqual(found?.actor_ids, [s.ada.actorId])
+  /* A yearly one in its month only. */
+  const yearly = await make(s, s.token, timed('2031-01-15T10:07:00.000Z', { participant_ids: [s.ada.actorId], repeat: { every: 'year' } }))
+  assert.equal(
+    (await read('2032-03-13', '2032-03-18')).some((r) => r.id === yearly.id),
+    false,
+  )
+  assert.equal(
+    (await read('2032-01-13', '2032-01-18')).some((r) => r.id === yearly.id),
+    true,
+  )
 })

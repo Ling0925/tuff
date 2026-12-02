@@ -961,7 +961,12 @@ export function tuffServer(given: Call, site: string, reader?: Reader): McpServe
       .optional()
       .describe('Dates only, no times. With it, give starts_on and ends_on; without it, starts_at and ends_at.'),
     starts_at: z.string().optional().describe('When it starts, an ISO time with its offset, like 2026-12-03T19:30:00+01:00.'),
-    ends_at: z.string().optional().describe('When it ends, the same way; never before the start.'),
+    ends_at: z
+      .string()
+      .optional()
+      .describe(
+        'When it ends, the same way; never before the start. Dates between 1970 and 2199; one that repeats ends before it starts again.',
+      ),
     starts_on: z.string().optional().describe('An all-day event’s first day, YYYY-MM-DD.'),
     ends_on: z.string().optional().describe('An all-day event’s last day, YYYY-MM-DD, itself included.'),
     time_zone: z
@@ -989,7 +994,7 @@ export function tuffServer(given: Call, site: string, reader?: Reader): McpServe
         .array(z.uuid())
         .max(100)
         .optional()
-        .describe('Who it is for — person and agent ids from list_project_members, each on the project.'),
+        .describe('Who it is for — the ids of people from list_project_members, each on the project. Never an agent: one is refused.'),
       link: z.string().optional().describe('Where to join, an http or https address.'),
       repeat: Repeat.nullish().describe(
         'How it repeats; absent does not. The task’s rule from its first day: every Monday {"every":"week","weekdays":[1]}; monthly on the 1st {"every":"month","day":1}. Never "from":"done".',
@@ -1027,12 +1032,12 @@ export function tuffServer(given: Call, site: string, reader?: Reader): McpServe
 
   made.update_event = server.tool(
     'update_event',
-    'Change an event: its name, its times (or all day), its zone, who it is for, its link, how it repeats (null stops it), its reminder (null for none) and its notes (Markdown, replaces them). Only what is given changes. People newly named are told, and so is everybody on it when its time changes.',
+    'Change an event: its name, its times (or all day), its zone, who it is for, its link, how it repeats (null stops it), its reminder (null for none) and its notes (Markdown, replaces them). Only what is given changes. People newly named are told, and so is everybody on it when its time or its link changes.',
     {
       event_id: z.uuid(),
       title: z.string().optional(),
       ...EVENT_TIMES,
-      participant_ids: z.array(z.uuid()).max(100).optional().describe('Everybody it is for, the whole list.'),
+      participant_ids: z.array(z.uuid()).max(100).optional().describe('Everybody it is for, the whole list — people, never an agent.'),
       link: z.string().nullable().optional().describe('Where to join, or null for nowhere.'),
       repeat: Repeat.nullish().describe('How it repeats, or null to stop.'),
       notes: z.string().optional(),

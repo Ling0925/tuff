@@ -174,29 +174,84 @@ export function daysBetween(a: string, b: string): number {
  * rule counted from the day something is done has no next date for a thing
  * that is never done, and names the first day alone.
  *
- * Bounded twice: at most `most` days, and a jump near `from` for a daily or
- * weekly rule, so a daily event begun years ago is a few steps and not one a
- * day since.
+ * Bounded twice: at most `most` days, and a jump to near `from` for every
+ * rule, so the cost is the days in the window and never the event's age. A
+ * monthly event begun in the year 100 was twenty thousand steps a read until
+ * the security review of 2 December 2026 found it. The rule is read whole
+ * off the first day (`filled`), as every event's is stored.
  */
 export function occurrencesOf(rule: Repeat, first: string, from: string, to: string, most = 400): string[] {
   const out: string[] = []
-  if (first > to) return out
+  if (first > to || most <= 0) return out
   if (rule.from === 'done') return first >= from ? [first] : []
+  const whole = filled(rule, first)
+  const n = whole.interval ?? 1
+  if (whole.every === 'month' || whole.every === 'year') {
+    /* After the first day, a monthly rule's dates are its day in every n-th
+       month counted from the first day's month — that month's own too, when
+       it falls later in it — and a yearly one's its month and day in every
+       n-th year. So the walk starts on the step of that grid just before
+       `from`. */
+    if (first >= from) out.push(first)
+    const f = parse(first)
+    const step = whole.every === 'month' ? n : 12 * n
+    const at0 = f.y * 12 + (whole.every === 'year' ? (whole.month ?? f.m) : f.m) - 1
+    const w = parse(from)
+    let j = Math.max(0, Math.floor((w.y * 12 + w.m - 1 - at0) / step) - 1)
+    for (; out.length < most; j++) {
+      const at = at0 + j * step
+      const on = dayOf(Math.floor(at / 12), (at % 12) + 1, whole.day ?? f.d)
+      if (on > to) break
+      if (on > first && on >= from) out.push(on)
+    }
+    return out
+  }
   let on = first
-  const n = rule.interval ?? 1
   /* A day before `from`, a whole number of the rule's periods after the first
      day, from which the rule's next dates are the same as from the first. It
      is not taken itself: on a weekly rule it is the first day's weekday,
      which the rule may not name. */
-  const period = rule.every === 'day' ? n : rule.every === 'week' ? 7 * n : 0
+  const period = whole.every === 'day' ? n : 7 * n
   const behind = daysBetween(first, from)
-  if (period && behind > 2 * period) {
+  if (behind > 2 * period) {
     const back = addDays(first, (Math.floor(behind / period) - 1) * period)
-    on = following(rule, back)
+    on = following(whole, back)
   }
   for (let i = 0; i < 20_000 && on <= to && out.length < most; i++) {
     if (on >= from) out.push(on)
-    on = following(rule, on)
+    on = following(whole, on)
   }
   return out
+}
+
+/**
+ * The same, walked one date at a time from the first day — what
+ * `occurrencesOf` was before its jumps, kept for the test that holds the
+ * jumps to it. Never for a read: its cost is the event's age.
+ */
+export function occurrencesWalked(rule: Repeat, first: string, from: string, to: string, most = 400): string[] {
+  const out: string[] = []
+  if (first > to || most <= 0) return out
+  if (rule.from === 'done') return first >= from ? [first] : []
+  const whole = filled(rule, first)
+  let on = first
+  for (let i = 0; i < 10_000_000 && on <= to && out.length < most; i++) {
+    if (on >= from) out.push(on)
+    on = following(whole, on)
+  }
+  return out
+}
+
+/**
+ * How long one period of a rule is at its shortest, in days: a day's
+ * interval, a week's seven, a month's twenty-eight — February's — and a
+ * year's 365. A repeating event lasts less than one, as Google Calendar
+ * asks, so its occurrences never overlap.
+ */
+export function periodDays(rule: Repeat): number {
+  const n = rule.interval ?? 1
+  if (rule.every === 'day') return n
+  if (rule.every === 'week') return 7 * n
+  if (rule.every === 'month') return 28 * n
+  return 365 * n
 }

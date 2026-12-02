@@ -2,14 +2,24 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   DEFAULT_SETTINGS,
+  EVENT_EARLIEST,
+  EVENT_LATEST,
+  OCCURRENCES_MOST,
   can,
+  canonicalZone,
   eventLinkOk,
+  eventYearsOk,
   isZone,
+  linkHost,
   momentAt,
   occurrencesIn,
   occurrencesOf,
+  occurrencesWalked,
+  readersKept,
+  repeatFits,
   wallClock,
   type PermissionInput,
+  type Repeat,
 } from '../src/index.js'
 
 /**
@@ -126,4 +136,153 @@ test('occurrences: computed in the days asked for, the first day first, bounded'
     occurrencesIn({ all_day: true, starts_on: '2026-11-28', ends_on: '2026-12-02', time_zone: 'UTC' }, '2026-12-01', '2026-12-07'),
     [{ starts_at: null, ends_at: null, starts_on: '2026-11-28', ends_on: '2026-12-02' }],
   )
+})
+
+/* ---------------------------------- the security review of 2 December 2026 */
+
+/** A small generator with a seed, so a failure is the same failure again. */
+function seeded(seed: number) {
+  let s = seed >>> 0
+  const next = () => {
+    s = (s + 0x6d2b79f5) >>> 0
+    let t = s
+    t = Math.imul(t ^ (t >>> 15), t | 1)
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+  return {
+    int: (lo: number, hi: number) => lo + Math.floor(next() * (hi - lo + 1)),
+    pick: <T>(xs: readonly T[]) => xs[Math.floor(next() * xs.length)]!,
+  }
+}
+const DAY_MS = 86_400_000
+const dayAt = (ms: number) => new Date(ms).toISOString().slice(0, 10)
+const msOf = (on: string) => Date.parse(`${on}T00:00:00Z`)
+const EPOCH = msOf('1970-01-01')
+const LAST = msOf('2199-12-31')
+
+test('the jump to the days asked for finds what walking every date from the first finds, for every kind of rule', () => {
+  const r = seeded(20261202)
+  for (let i = 0; i < 1500; i++) {
+    const every = r.pick(['day', 'week', 'month', 'year'] as const)
+    const rule: Repeat = { every }
+    if (r.int(0, 2) === 0) rule.interval = r.int(2, 12)
+    if (every === 'week' && r.int(0, 1)) rule.weekdays = [...new Set([r.int(1, 7), r.int(1, 7), r.int(1, 7)])]
+    if ((every === 'month' || every === 'year') && r.int(0, 1)) rule.day = r.pick([-1, 1, 15, 28, 29, 30, 31, r.int(1, 31)])
+    if (every === 'year' && r.int(0, 1)) rule.month = r.int(1, 12)
+    const first = dayAt(r.int(EPOCH, LAST - 400 * DAY_MS))
+    /* The days asked for: before the first, around it, or up to twenty years on — the walk it is held to is a step a day. */
+    const from = dayAt(
+      r.pick([
+        msOf(first) - r.int(0, 60) * DAY_MS,
+        msOf(first) + r.int(0, 400) * DAY_MS,
+        r.int(msOf(first), Math.min(LAST, msOf(first) + 20 * 365 * DAY_MS)),
+      ]),
+    )
+    const to = dayAt(msOf(from) + r.int(0, 99) * DAY_MS)
+    const most = r.pick([1, 5, 62, 400])
+    assert.deepEqual(
+      occurrencesOf(rule, first, from, to, most),
+      occurrencesWalked(rule, first, from, to, most),
+      JSON.stringify({ rule, first, from, to, most }),
+    )
+  }
+})
+
+test('a monthly event begun long ago is worked out near the days asked for, not walked to them', () => {
+  /* Walked, twenty thousand steps ran out before 2026 and it had no days at all. */
+  assert.deepEqual(occurrencesOf({ every: 'month', day: 31 }, '0100-01-31', '2026-02-01', '2026-04-30'), [
+    '2026-02-28',
+    '2026-03-31',
+    '2026-04-30',
+  ])
+  assert.deepEqual(occurrencesOf({ every: 'year', month: 2, day: 29 }, '0104-02-29', '2027-01-01', '2028-12-31'), [
+    '2027-02-28',
+    '2028-02-29',
+  ])
+})
+
+test('a read draws at most 62 times of one event', () => {
+  assert.equal(OCCURRENCES_MOST, 62)
+  const daily = { all_day: true, starts_on: '2031-01-01', ends_on: '2031-01-01', time_zone: 'UTC', repeat: { every: 'day' as const } }
+  assert.equal(occurrencesIn(daily, '2031-01-01', '2031-04-09').length, 62)
+  const timed = {
+    all_day: false,
+    starts_at: '2031-01-01T09:00:00Z',
+    ends_at: '2031-01-01T09:30:00Z',
+    time_zone: 'UTC',
+    repeat: { every: 'day' as const },
+  }
+  assert.equal(occurrencesIn(timed, '2031-01-01', '2031-04-09').length, 62)
+})
+
+test('one time a repeat happens ends before the next: shorter than its period', () => {
+  const timed = (h: number) => ({
+    all_day: false,
+    starts_at: '2031-01-01T09:00:00Z',
+    ends_at: new Date(Date.parse('2031-01-01T09:00:00Z') + h * 3_600_000).toISOString(),
+    time_zone: 'UTC',
+  })
+  const days = (n: number) => ({
+    all_day: true,
+    starts_on: '2031-01-01',
+    ends_on: dayAt(msOf('2031-01-01') + (n - 1) * DAY_MS),
+    time_zone: 'UTC',
+  })
+  assert.equal(repeatFits(timed(23), { every: 'day' }), true)
+  assert.equal(repeatFits(timed(24), { every: 'day' }), false)
+  assert.equal(repeatFits(days(1), { every: 'day' }), true)
+  assert.equal(repeatFits(days(2), { every: 'day' }), false)
+  assert.equal(repeatFits(days(7), { every: 'week' }), true)
+  assert.equal(repeatFits(days(8), { every: 'week' }), false)
+  assert.equal(repeatFits(timed(13 * 24), { every: 'week', interval: 2 }), true)
+  assert.equal(repeatFits(days(28), { every: 'month' }), true)
+  assert.equal(repeatFits(days(29), { every: 'month' }), false)
+  assert.equal(repeatFits(days(365), { every: 'year' }), true)
+  assert.equal(repeatFits(days(366), { every: 'year' }), false)
+})
+
+test('an event’s days are between 1970 and 2199', () => {
+  assert.equal(EVENT_EARLIEST, '1970-01-01')
+  assert.equal(EVENT_LATEST, '2199-12-31')
+  const day = (a: string, b = a) => ({ all_day: true, starts_on: a, ends_on: b, time_zone: 'UTC' })
+  assert.equal(eventYearsOk(day('1970-01-01', '2199-12-31')), true)
+  assert.equal(eventYearsOk(day('1969-12-31')), false)
+  assert.equal(eventYearsOk(day('2199-12-31', '2200-01-01')), false)
+  assert.equal(
+    eventYearsOk({ all_day: false, starts_at: '0100-01-01T00:00:00Z', ends_at: '0100-01-01T01:00:00Z', time_zone: 'UTC' }),
+    false,
+  )
+  /* Its days in its own zone: half an hour before 1970 in UTC is 1970 in Paris. */
+  assert.equal(
+    eventYearsOk({ all_day: false, starts_at: '1969-12-31T23:30:00Z', ends_at: '1970-01-01T00:30:00Z', time_zone: 'Europe/Paris' }),
+    true,
+  )
+})
+
+test('a zone is kept as the platform spells it, and every casing of it is one clock', () => {
+  assert.equal(canonicalZone('europe/PARIS'), 'Europe/Paris')
+  assert.equal(canonicalZone('Europe/Paris'), 'Europe/Paris')
+  assert.equal(canonicalZone('Mars/Olympus_Mons'), null)
+  assert.equal(canonicalZone(42), null)
+  /* Two thousand casings of one zone read through: one clock kept, under its own name. */
+  const zone = 'Europe/Paris'
+  for (let i = 0; i < 2000; i++) {
+    const cased = [...zone].map((ch, k) => ((i >> (k % 12)) & 1 ? ch.toUpperCase() : ch.toLowerCase())).join('')
+    assert.equal(wallClock('2026-12-03T18:30:00Z', cased).time, '19:30')
+  }
+  assert.deepEqual(
+    readersKept().filter((z) => z.toLowerCase() === zone.toLowerCase()),
+    [zone],
+  )
+  /* And however many zones are read, a few hundred clocks at most. */
+  for (const z of Intl.supportedValuesOf('timeZone')) wallClock('2026-12-03T18:30:00Z', z)
+  assert.ok(readersKept().length <= 256, String(readersKept().length))
+})
+
+test('a link is drawn as its host, a look-alike one in punycode', () => {
+  assert.equal(linkHost('https://meet.example.com/abc?x=1'), 'meet.example.com')
+  /* A Cyrillic а in place of the Latin a. */
+  assert.equal(linkHost('https://аpple.com/join'), 'xn--pple-43d.com')
+  assert.equal(linkHost('not a link'), 'not a link')
 })

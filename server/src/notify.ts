@@ -127,6 +127,9 @@ export const LINES = (language: Language) =>
         (who: string, day: string) => (day ? `${who} a déplacé un événement au ${day}` : `${who} a déplacé un événement`),
       ],
       cancelledEvent: [(who: string) => `${who} cancelled an event`, (who: string) => `${who} a annulé un événement`],
+      /* Its link changed — the security review of 2 December 2026: where
+         everybody joins is not changed without a word to them. */
+      linkedEvent: [(who: string) => `${who} changed the link of an event`, (who: string) => `${who} a modifié le lien d’un événement`],
       /* Before it starts.
          Never its name either: the title says it. French from
          Google Agenda's and Apple's. */
@@ -185,6 +188,8 @@ export type Kind =
   | 'cancelled'
   /* An event about to start, reminded to its participants — the same spec. */
   | 'starts'
+  /* An event's link changed, told to its participants — the same spec. */
+  | 'linked'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
@@ -338,6 +343,10 @@ export async function notify(
     /** The answer to a question an agent asked: choices it wrote, pressed
         by somebody it asked, which reach it whoever pressed. */
     answers?: boolean
+    /** Each note in place of the person's unread one of the same kind about
+        the same thing, rather than beside it — an event moved over and over
+        is one note (`notify_replacing`, migration 364). */
+    replaces?: boolean
   },
 ): Promise<void> {
   const targets = new Map<string, Reason>()
@@ -601,7 +610,15 @@ export async function notify(
     }
     told.set(reason, [...(told.get(reason) ?? []), h.actor_id])
   }
-  if (plain.length) {
+  if (plain.length && about.replaces && kind) {
+    /* Pushed again only when the one it replaces went more than ten minutes
+       ago. */
+    await tx`
+      select notify_replacing(${ctx.workspaceId}, ${plain.map((p) => p.id)}::uuid[], ${plain.map((p) => p.actor)}::uuid[],
+                              ${plain.map((p) => p.reason)}::notify_reason[], ${about.objectType}::object_kind,
+                              ${about.objectId}, ${plain.map((p) => p.what)}::text[],
+                              ${plain.map((p) => p.at.toISOString())}::timestamptz[], ${kind})`
+  } else if (plain.length) {
     await tx`
       select notify_many(${ctx.workspaceId}, ${plain.map((p) => p.id)}::uuid[], ${plain.map((p) => p.actor)}::uuid[],
                          ${plain.map((p) => p.reason)}::notify_reason[], ${about.objectType}::object_kind,

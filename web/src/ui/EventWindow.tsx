@@ -4,6 +4,7 @@ import {
   EVENT_REMINDERS,
   type Repeat,
   eventLinkOk,
+  linkHost,
   momentAt,
   reminderDefault,
   reminderOf,
@@ -519,7 +520,13 @@ export function useEventMaking({ what, title, onTitle, tabs, onClose, onMade }: 
               rel="noopener noreferrer"
               className={`${PLAIN} min-w-0 flex-1 text-accent`}
             >
-              <span className="min-w-0 truncate">{savedLink.replace(/^https?:\/\//, '')}</span>
+              {/* Its host as the browser reads it — punycode, so a name made
+                  of look-alike letters shows as what it is; the whole
+                  address is the link's own (the security review of 2
+                  December 2026). */}
+              <span className="min-w-0 truncate" title={savedLink}>
+                {linkHost(savedLink)}
+              </span>
             </a>
             {mayEdit && (
               <button

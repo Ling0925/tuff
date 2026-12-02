@@ -12,6 +12,7 @@
 import { createPrivateKey } from 'node:crypto'
 import { SignJWT } from 'jose'
 import type { Told } from './push.js'
+import { fitted } from './pushSize.js'
 
 type Account = { project_id: string; client_email: string; private_key: string; token_uri?: string }
 
@@ -76,29 +77,34 @@ async function bearer(a: Account, send: Send): Promise<string> {
 export async function askAndroid(token: string, told: Told, send: Send = viaFetch): Promise<Answer> {
   const a = account()
   if (!a) return { status: 0, reason: 'Unconfigured' }
-  const answer = await send(`https://fcm.googleapis.com/v1/projects/${a.project_id}/messages:send`, {
-    headers: { authorization: `Bearer ${await bearer(a, send)}`, 'content-type': 'application/json' },
-    body: JSON.stringify({
+  /* Never `join`: an event's link would cross Google's service in plain
+     text for an app that does not use it yet — the security review of 2
+     December 2026. And within Google's 4 096 bytes (`pushSize.ts`). */
+  const { join: _join, ...bare } = told
+  const message = (t: Told) =>
+    JSON.stringify({
       message: {
         token,
-        notification: { title: told.title, ...(told.body ? { body: told.body } : {}) },
+        notification: { title: t.title, ...(t.body ? { body: t.body } : {}) },
         data: {
-          url: told.url,
-          ...(told.tag ? { tag: told.tag } : {}),
-          ...(told.reason ? { reason: told.reason } : {}),
-          ...(told.join ? { join: told.join } : {}),
-          ...(told.unread === undefined ? {} : { unread: String(told.unread) }),
+          url: t.url,
+          ...(t.tag ? { tag: t.tag } : {}),
+          ...(t.reason ? { reason: t.reason } : {}),
+          ...(t.unread === undefined ? {} : { unread: String(t.unread) }),
         },
         android: {
           priority: 'high',
           notification: {
             channel_id: 'tuff',
-            ...(told.tag ? { tag: told.tag } : {}),
-            ...(told.unread === undefined ? {} : { notification_count: told.unread }),
+            ...(t.tag ? { tag: t.tag } : {}),
+            ...(t.unread === undefined ? {} : { notification_count: t.unread }),
           },
         },
       },
-    }),
+    })
+  const answer = await send(`https://fcm.googleapis.com/v1/projects/${a.project_id}/messages:send`, {
+    headers: { authorization: `Bearer ${await bearer(a, send)}`, 'content-type': 'application/json' },
+    body: message(fitted(bare, (t) => Buffer.byteLength(message(t), 'utf8'))),
   })
   const error = (answer.json as { error?: { status?: string; details?: { errorCode?: string }[] } } | null)?.error
   return { status: answer.status, reason: error?.details?.find((d) => d.errorCode)?.errorCode ?? error?.status }

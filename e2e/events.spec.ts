@@ -332,6 +332,8 @@ test('Task and Event switch in one window, drawn whole; the people offered are t
   const link = page.getByTestId('event-link-open')
   await expect(link).toHaveAttribute('href', 'https://meet.example.com/kick-off')
   await expect(link).toHaveAttribute('target', '_blank')
+  /* Drawn as its host, the whole address in its href. */
+  await expect(link).toHaveText('meet.example.com')
   await expect(page.getByTestId('event-join')).toBeVisible()
   await page.getByTestId('event-link-edit').click()
   await expect(page.getByTestId('event-link-field')).toBeFocused()
