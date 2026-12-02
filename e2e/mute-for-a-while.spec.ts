@@ -46,20 +46,20 @@ test('a room is muted for an hour from its bell, says until when, and is turned 
 
   // Said at once beside the bell, and in the column's tooltip when the room is listed there.
   await expect(face).toHaveAttribute('data-level', 'none')
-  await expect(page.locator('[data-muted-until]').first()).toHaveText(/^Muted until \d/)
+  await expect(page.locator('[data-muted-until]').first()).toHaveText(/^Muted until (tomorrow at )?\d/)
   const id = /conversations\/([^/]+)\/notify/.exec(answer.url())![1]!
   const row = page.locator(`aside [data-room][data-order="${id}"]`)
   const listed = (await row.count()) > 0
-  if (listed) await expect(row).toHaveAttribute('title', /Muted until \d/)
+  if (listed) await expect(row).toHaveAttribute('title', /Muted until (tomorrow at )?\d/)
 
   // The server has it: read again, still muted, until the same moment.
   await page.reload()
   await expect(page.getByLabel('Message').first()).toBeVisible({ timeout: 30_000 })
-  await expect(page.locator('[data-muted-until]').first()).toHaveText(/^Muted until \d/)
+  await expect(page.locator('[data-muted-until]').first()).toHaveText(/^Muted until (tomorrow at )?\d/)
 
   // Turned back on from the menu, whose head says until when.
   await page.getByTestId('room-notify').first().click()
-  await expect(menu.locator('[data-mute-head]')).toContainText(/Muted until \d/)
+  await expect(menu.locator('[data-mute-head]')).toContainText(/Muted until (tomorrow at )?\d/)
   const off = page.waitForResponse((r) => /\/api\/conversations\/[^/]+\/notify$/.test(r.url()) && r.request().method() === 'PUT')
   await menu.locator('[data-mute="off"]').click()
   await expect(menu).toHaveCount(0)
