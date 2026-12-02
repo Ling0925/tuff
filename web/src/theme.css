@@ -268,6 +268,7 @@
   --color-bd-seg-on: var(--bd-seg-on);
   --color-bd-seg-on-fg: var(--bd-seg-on-fg);
   --color-bd-sel: var(--bd-sel);
+  --color-bd-hover: var(--bd-hover);
 }
 
 /*
@@ -3794,6 +3795,8 @@ aside[data-moving] > [data-fluid] {
   --bd-panel: #111111;
   --bd-col: #0d0d0d;
   --bd-sel: #1f1f1f;
+  /* A place in the demo's column under the pointer, a step short of lit. */
+  --bd-hover: #161616;
   --bd-search: #151515;
   --bd-seg: #1e1e20;
   --bd-seg-on: #48484c;
@@ -3812,6 +3815,7 @@ aside[data-moving] > [data-fluid] {
   --bd-panel: #ffffff;
   --bd-col: #f4f4f6;
   --bd-sel: #ececef;
+  --bd-hover: #f0f0f2;
   --bd-search: #e9e9ec;
   --bd-seg: #ececef;
   --bd-seg-on: #ffffff;
@@ -3892,6 +3896,26 @@ aside[data-moving] > [data-fluid] {
     transform 240ms var(--ease-out),
     opacity 240ms var(--ease-out);
 }
+/* A place the visitor opens in the hero's product comes up over the one it
+   replaces — opacity alone, so what both draw (the bar, a sheet's head)
+   does not move by a pixel; 200 ms, the strong ease-out. A place opened
+   by them is drawn still: what the story plays on arrival does not play
+   there. A key's press, at once. */
+.lp-screen {
+  animation: lp-screen 200ms var(--ease-out) both;
+}
+@keyframes lp-screen {
+  from {
+    opacity: 0;
+  }
+}
+[data-still] .lp-swap,
+[data-still] .lp-arrive {
+  animation: none;
+}
+[data-instant] .lp-push {
+  transition: none;
+}
 .lp-line {
   opacity: 0;
   transition: opacity 200ms var(--ease-out);
@@ -3952,7 +3976,8 @@ aside[data-moving] > [data-fluid] {
   transform: none;
 }
 @media (prefers-reduced-motion: reduce) {
-  .lp-arrive {
+  .lp-arrive,
+  .lp-screen {
     animation: none;
   }
   .lp-push,
