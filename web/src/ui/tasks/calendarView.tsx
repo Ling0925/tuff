@@ -895,7 +895,7 @@ export function CalendarView({
               cal={cal}
               head={head}
               emptySaid={
-                showing?.value === 'events' ? W.agendaEmptyEvents : showing?.value === 'tasks' ? W.agendaEmptyTasks : W.agendaEmptyBoth
+                showing?.value === 'tasks' ? W.agendaEmptyTasks : showing?.value === 'both' ? W.agendaEmptyBoth : W.agendaEmptyEvents
               }
               {...(onMake && makesEvent ? { onFirst: () => onMake(isoOf(today)) } : {})}
               shows={shows}
