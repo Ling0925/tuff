@@ -4003,7 +4003,9 @@ Migrations 370 and 372.
   `clickup`, `trello`, `notion`, `confluence`. Definers
   `import_report_add`, `import_file_touch`, `import_file_end`,
   `import_logged`, and (372) `import_taken_add`, `import_files_lapse`,
-  `imports_here`; `import_from_file(source)`, `import_paused(…)`.
+  `imports_here`; `import_from_file(source)`, `import_paused(…)`. Every one
+  of them, and the `linear_import_*` and `project_importing` they made again,
+  reads `public, pg_temp` — pg_temp last (373).
 
 ### Plane
 
