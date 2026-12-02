@@ -307,7 +307,7 @@ function Chip({
 }
 
 /**
- * Files' filters, in one row under its bar.
+ * Files' filters, on its bar left of the magnifier.
  * Type and whose as chips, and Recently Deleted at the foot of the whose
  * menu under a hairline — a place, kept apart from the ways of looking by
  * the line (the author's, 2 December 2026). On a phone the chips fold into

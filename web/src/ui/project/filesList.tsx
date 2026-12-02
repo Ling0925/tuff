@@ -371,6 +371,21 @@ export function filesList({
             </Popover>
           )}
         </span>
+        {/* Type and whose on the bar, left of the magnifier — the author's,
+            2 December 2026: a row of their own under the bar was a second
+            band of chrome for two chips. Not over an empty project, where
+            they would narrow nothing, nor in the bin, which holds every type
+            and everybody's. */}
+        {!inBin && !emptyProject && (
+          <FilesFilters
+            type={docsType}
+            onType={setDocsType}
+            whose={docsWhose}
+            onWhose={setDocsWhose}
+            onBin={mayBin ? openBin : undefined}
+            nearBin={mayBin ? () => void readBin(projectId).catch(() => {}) : undefined}
+          />
+        )}
         <Find value={docsWords} onChange={setDocsWords} label={W.findInDocs} testId="find-docs" />
         {/* Outside the menu, so it is there to be pressed when the menu
             has already gone. */}
@@ -415,19 +430,6 @@ export function filesList({
       {/* Where the list is: a folder's path, or the bin's. */}
       {inFolder && path.length > 0 && <FolderPath path={path} onTop={toTop} onOpen={openFolder} drag={canWrite ? kit : undefined} />}
       {inBin && <FolderPath path={[]} onTop={toTop} onOpen={openFolder} here={{ icon: 'trash', name: DOCS.recentlyDeleted }} />}
-      {/* Not over an empty project: filters that narrow nothing stood at the
-          foot of an empty screen as the only thing on it. Not in the bin,
-          which holds every type and everybody's. */}
-      {!inBin && !emptyProject && (
-        <FilesFilters
-          type={docsType}
-          onType={setDocsType}
-          whose={docsWhose}
-          onWhose={setDocsWhose}
-          onBin={mayBin ? openBin : undefined}
-          nearBin={mayBin ? () => void readBin(projectId).catch(() => {}) : undefined}
-        />
-      )}
       {inBin && <RecentlyDeleted projectId={projectId} meId={meId} words={docsWords} onChanged={() => void load()} />}
       {inFolder && folderGone && <p className="text-base text-ink-3">{DOCS.folderGone}</p>}
       {inFolder &&
