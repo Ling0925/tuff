@@ -308,9 +308,10 @@ function Chip({
 
 /**
  * Files' filters, in one row under its bar.
- * Type and whose as chips at the start, and Recently Deleted as a quiet
- * button at the far end: a place, not a way of looking, so not in either
- * menu. On a phone the chips fold into one Filter button and a sheet.
+ * Type and whose as chips, and Recently Deleted at the foot of the whose
+ * menu under a hairline — a place, kept apart from the ways of looking by
+ * the line (the author's, 2 December 2026). On a phone the chips fold into
+ * one Filter button and a sheet that ends the same way.
  */
 export function FilesFilters({
   type,
@@ -374,6 +375,33 @@ export function FilesFilters({
       />
     ))
 
+  /* The bin's door, under a hairline at the foot of a menu: read ahead
+     while the hand is on it, so it opens whole. */
+  const binEntry = (close: () => void) =>
+    onBin && (
+      <>
+        <span aria-hidden className="mx-4 my-2 block h-px bg-line" />
+        <div role="menu" data-menu>
+          <button
+            role="menuitem"
+            data-row
+            data-testid="open-bin"
+            onClick={() => {
+              close()
+              onBin()
+            }}
+            onPointerEnter={nearBin}
+            onFocus={nearBin}
+            className="flex w-full items-center gap-3 px-3 text-left text-base text-ink"
+            style={{ height: 'var(--row-h)' }}
+          >
+            <Icon name="trash" size={16} className="text-ink-2" />
+            {W.recentlyDeleted}
+          </button>
+        </div>
+      </>
+    )
+
   if (phone) {
     /* One button, the sheet holding both questions and the bin: two chips
        with their words and the bin's door do not fit 343 points. */
@@ -408,27 +436,7 @@ export function FilesFilters({
               <div role="menu" data-menu>
                 {whoseMenu(close)}
               </div>
-              {onBin && (
-                <>
-                  <span aria-hidden className="mx-4 my-2 block h-px bg-line" />
-                  <div role="menu" data-menu>
-                    <button
-                      role="menuitem"
-                      data-row
-                      data-testid="open-bin"
-                      onClick={() => {
-                        close()
-                        onBin()
-                      }}
-                      className="flex w-full items-center gap-3 px-3 text-left text-base text-ink"
-                      style={{ height: 'var(--row-h)' }}
-                    >
-                      <Icon name="trash" size={16} className="text-ink-2" />
-                      {W.recentlyDeleted}
-                    </button>
-                  </div>
-                </>
-              )}
+              {binEntry(close)}
             </div>
           )}
         </Popover>
@@ -438,7 +446,7 @@ export function FilesFilters({
 
   return (
     /*
-     * One row: the chips at the start, the bin at the end. `shrink-0`: in a
+     * One row: the two chips. `shrink-0`: in a
      * column that scrolls, a row that may shrink gives its height up to the
      * list under it.
      */
@@ -470,24 +478,14 @@ export function FilesFilters({
         attrs={{ 'data-whose': whose }}
       >
         {(close) => (
-          <div role="menu" data-menu className="py-1">
-            {whoseMenu(close)}
+          <div className="py-1">
+            <div role="menu" data-menu>
+              {whoseMenu(close)}
+            </div>
+            {binEntry(close)}
           </div>
         )}
       </Chip>
-      {onBin && (
-        <button
-          type="button"
-          data-testid="open-bin"
-          onClick={onBin}
-          onPointerEnter={nearBin}
-          onFocus={nearBin}
-          className="ml-auto flex h-8 shrink-0 items-center gap-2 rounded-full px-3 text-base text-ink-3 mouse:hover:bg-[var(--hover)] mouse:hover:text-ink-2"
-        >
-          <Icon name="trash" size={16} />
-          {W.recentlyDeleted}
-        </button>
-      )}
     </div>
   )
 }

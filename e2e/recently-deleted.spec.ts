@@ -46,7 +46,8 @@ test('a deleted document waits in Recently Deleted, comes back, and another goes
   await everybodys(page)
   await deleteRow(page, keep)
 
-  /* A quiet door at the end of the filters. */
+  /* At the foot of the whose menu, under a hairline. */
+  await page.getByTestId('docs-whose').click()
   const door = page.getByTestId('open-bin')
   await expect(door).toHaveText('Recently Deleted')
   await shot(page, 'menu-dark', page.locator('main'))
