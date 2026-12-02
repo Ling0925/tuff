@@ -84,8 +84,10 @@ export type Candidate = {
 
 /** What a pass reads: a candidate, and what moves it on. */
 type Due = Candidate & {
-  /** `event_next.remind_at` as the database wrote it, sent back to say "as I read it". */
+  /** `event_next.remind_at` as the database wrote it — the cursor of the page. */
   remind_at: string
+  /** `event_next.generation`, sent back to say "as I read it": a change since has it worked out again. */
+  generation: string
   /** Deleted, or with no reminder: none until it is changed. */
   gone: boolean
   /** In a project that stands, is not archived and has its Calendar on. */
@@ -123,35 +125,63 @@ function timesOf(r: Candidate): EventTimes {
 /** The day whose morning an all-day occurrence is reminded on, nine o'clock in UTC. */
 const morningOf = (on: string, minutes: number) => Date.parse(`${minutes >= 1440 ? addDays(on, -1) : on}T${REMINDER_MORNING}:00Z`)
 
+/** A zone as the platform spells it, kept for the pass: spelling one out is a clock made. */
+export function zoneSpeller(zones = new Map<string, string>()): (raw: string | undefined) => string {
+  return (raw) => {
+    const key = raw ?? 'UTC'
+    let z = zones.get(key)
+    if (z === undefined) {
+      z = canonicalZone(key) ?? 'UTC'
+      zones.set(key, z)
+    }
+    return z
+  }
+}
+
 /**
- * The earliest moment the next reminder of this event may be due, at `now`:
- * that of the first occurrence whose reminder could still go — its moment,
- * or for an all-day one its morning in the zone furthest behind, not yet
- * more than the grace past. Null when there is none: no reminder, or a
- * series past its last day.
+ * The moment of this event's next reminder after `now` — strictly after:
+ * the pass that reads it has sent everything due at `now`, so the moment it
+ * writes is always ahead of it, and the event is not read again until then
+ * (the third review of 2 December 2026: an all-day event's was the zone
+ * furthest ahead's morning while the furthest behind's was not yet past, a
+ * window longer than a day, so a daily one was due at every pass). A timed
+ * one's is the next occurrence's moment; an all-day one's the earliest nine
+ * in the morning still ahead in the zones of the people on it. Null when
+ * there is none: no reminder, nobody on it, or a series past its last day.
  */
-export function nextReminder(r: Candidate, now: Date, grace = EVENT_REMIND_GRACE_MS): Date | null {
+export function nextReminder(r: Candidate, now: Date, zoneOf = zoneSpeller()): Date | null {
   const minutes = reminderOf(r.all_day, r.reminder_minutes)
-  if (minutes === null) return null
+  if (minutes === null || !r.actor_ids.length) return null
   const times = timesOf(r)
   const days = daysOfEvent(times)
   if (!days) return null
   const t = now.getTime()
   if (!r.repeat && !r.all_day) {
     const at = Date.parse(times.starts_at!) - minutes * 60_000
-    return at + grace > t ? new Date(at) : null
+    return at > t ? new Date(at) : null
   }
   const starts = r.repeat ? occurrencesOf(r.repeat, days.first, addDays(dayOf(now), -3), EVENT_LATEST, 16) : [days.first]
-  for (const d of starts) {
-    if (r.all_day) {
-      const nine = morningOf(d, minutes)
-      if (nine + BEHIND_MS + grace > t) return new Date(nine - AHEAD_MS)
-      continue
+  if (!r.all_day) {
+    for (const d of starts) {
+      const at = momentAt(d, days.from!, r.time_zone).getTime() - minutes * 60_000
+      if (at > t) return new Date(at)
     }
-    const at = momentAt(d, days.from!, r.time_zone).getTime() - minutes * 60_000
-    if (at + grace > t) return new Date(at)
+    return null
   }
-  return null
+  const zones = [...new Set(r.actor_zones.map(zoneOf))]
+  let best = Number.POSITIVE_INFINITY
+  for (const d of starts) {
+    const nine = morningOf(d, minutes)
+    /* In order: once a day's earliest nine is past the best, so is every later day's. */
+    if (nine - AHEAD_MS > best) break
+    if (nine + BEHIND_MS <= t) continue
+    const on = minutes >= 1440 ? addDays(d, -1) : d
+    for (const z of zones) {
+      const at = momentAt(on, REMINDER_MORNING, z).getTime()
+      if (at > t && at < best) best = at
+    }
+  }
+  return Number.isFinite(best) ? new Date(best) : null
 }
 
 /**
@@ -161,24 +191,10 @@ export function nextReminder(r: Candidate, now: Date, grace = EVENT_REMIND_GRACE
  * whose moment is near is read for each person; a zone is spelt out once a
  * pass (`zones`), not once a person.
  */
-export function dueReminders(
-  rows: readonly Candidate[],
-  now: Date,
-  grace = EVENT_REMIND_GRACE_MS,
-  zones = new Map<string, string>(),
-): DueReminder[] {
+export function dueReminders(rows: readonly Candidate[], now: Date, grace = EVENT_REMIND_GRACE_MS, zoneOf = zoneSpeller()): DueReminder[] {
   const out: DueReminder[] = []
   const today = dayOf(now)
   const t = now.getTime()
-  const zoneOf = (raw: string | undefined) => {
-    const key = raw ?? 'UTC'
-    let z = zones.get(key)
-    if (z === undefined) {
-      z = canonicalZone(key) ?? 'UTC'
-      zones.set(key, z)
-    }
-    return z
-  }
   for (const r of rows) {
     const minutes = reminderOf(r.all_day, r.reminder_minutes)
     if (minutes === null || !r.actor_ids.length) continue
@@ -230,14 +246,15 @@ export function dueReminders(
 }
 
 /**
- * Written as the person: `true` when the note was, `false` when the event
+ * Written as the person: `'sent'` when the note was; `'not'` when the event
  * is not theirs to be reminded of now — gone, moved since the pass read it,
  * they are off it, its project out of their sight or archived or without
  * its Calendar — when this occurrence was already reminded, or when this
- * event reminded them less than `EVENT_REMIND_APART_MS` before. Never held
- * by quiet hours, never merged.
+ * event reminded them less than `EVENT_REMIND_APART_MS` before; `'failed'`
+ * when the writing failed, and the next pass tries again within the grace.
+ * Never held by quiet hours, never merged.
  */
-export async function remindOfEvent(d: DueReminder): Promise<boolean> {
+export async function remindOfEvent(d: DueReminder): Promise<'sent' | 'not' | 'failed'> {
   return withActor(d.actorId, d.workspaceId, async (tx) => {
     const [still] = await tx<{ id: string }[]>`
       select e.id from event e
@@ -245,7 +262,7 @@ export async function remindOfEvent(d: DueReminder): Promise<boolean> {
       where e.id = ${d.eventId} and e.deleted_at is null
         and e.updated_at = ${d.stamp}::text::timestamptz
         and ${d.actorId}::uuid = any(e.participant_ids)`
-    if (!still) return false
+    if (!still) return 'not' as const
     /* By the pass's clock, which a test sets: the same as the database's
        in the worker, to the second. */
     const at = d.now.toISOString()
@@ -256,13 +273,13 @@ export async function remindOfEvent(d: DueReminder): Promise<boolean> {
         and reminded_at > ${at}::timestamptz - ${apart}::interval
         and reminded_at < ${at}::timestamptz + ${apart}::interval
       limit 1`
-    if (lately) return false
+    if (lately) return 'not' as const
     const [claimed] = await tx<{ event_id: string }[]>`
       insert into event_reminder (workspace_id, event_id, actor_id, occurs_at, reminded_at)
       values (${d.workspaceId}, ${d.eventId}, ${d.actorId}, ${d.occursAt.toISOString()}::timestamptz, ${at}::timestamptz)
       on conflict do nothing
       returning event_id`
-    if (!claimed) return false
+    if (!claimed) return 'not' as const
     const what = d.line(await languageOf(tx, d.actorId))
     await tx`
       select notify_once(${uuidv7()}, ${d.workspaceId}, ${d.actorId}, 'due'::notify_reason,
@@ -273,15 +290,16 @@ export async function remindOfEvent(d: DueReminder): Promise<boolean> {
       { reason: 'due', object_type: 'event', object_id: d.eventId, workspace_id: d.workspaceId },
       tx,
     )
-    return true
+    return 'sent' as const
   }).catch((e) => {
     console.error('worker: an event reminder failed', e)
-    return false
+    return 'failed' as const
   })
 }
 
 /** Where a pass is: the moment and id of the last event it read. */
 export type RemindCursor = { at: string; id: string }
+const FIRST: RemindCursor = { at: '-infinity', id: '00000000-0000-0000-0000-000000000000' }
 
 /**
  * A page of a pass: at most `most` events whose moment has come by `now`,
@@ -294,32 +312,39 @@ export async function remindPage(
   grace: number,
   after: RemindCursor | null,
   most: number,
-  zones = new Map<string, string>(),
+  zoneOf = zoneSpeller(),
 ): Promise<{ sent: number; next: RemindCursor | null }> {
+  /* The first page from the start of the index, so every page is read by it. */
+  const from = after ?? FIRST
   const rows = await asWorker(
     (tx) => tx<Due[]>`
       select id, workspace_id, all_day, starts_at, ends_at, starts_on::text as starts_on, ends_on::text as ends_on,
              time_zone, repeat, reminder_minutes, updated_at::text as stamp, remind_at::text as remind_at,
-             gone, live, actor_ids, actor_zones
-      from events_due_reminding(${now.toISOString()}::timestamptz, ${after?.at ?? null}::text::timestamptz,
-                                ${after?.id ?? null}::uuid, ${most})`,
+             generation::text as generation, gone, live, actor_ids, actor_zones
+      from events_due_reminding(${now.toISOString()}::timestamptz, ${from.at}::text::timestamptz, ${from.id}::uuid, ${most})`,
   )
   let sent = 0
+  const failed = new Set<string>()
   for (const d of dueReminders(
     rows.filter((r) => !r.gone && r.live),
     now,
     grace,
-    zones,
-  ))
-    if (await remindOfEvent(d)) sent += 1
-  /* Each moved on: one gone to never, until it is changed; one in a project
-     out of use to its next moment all the same, so it is there when the
-     project is back. */
-  if (rows.length) {
-    const next = rows.map((r) => (r.gone ? 'infinity' : (nextReminder(r, now, grace)?.toISOString() ?? 'infinity')))
+    zoneOf,
+  )) {
+    const said = await remindOfEvent(d)
+    if (said === 'sent') sent += 1
+    if (said === 'failed') failed.add(d.eventId)
+  }
+  /* Each moved on to its next moment, after now: one gone, or in a project
+     out of use, to never — its change, or the project's coming back, has it
+     worked out again. One whose reminder failed to be written stays, and is
+     read again next pass, within the grace. */
+  const moved = rows.filter((r) => !failed.has(r.id))
+  if (moved.length) {
+    const next = moved.map((r) => (r.gone || !r.live ? 'infinity' : (nextReminder(r, now, zoneOf)?.toISOString() ?? 'infinity')))
     await asWorker(
       (tx) => tx`
-        select event_reminders_next(${rows.map((r) => r.id)}::uuid[], ${rows.map((r) => r.remind_at)}::text[]::timestamptz[],
+        select event_reminders_next(${moved.map((r) => r.id)}::uuid[], ${moved.map((r) => r.generation)}::text[]::bigint[],
                                     ${next}::text[]::timestamptz[])`,
     )
   }
@@ -339,11 +364,11 @@ export async function remindEventsDue(
   budget = EVENT_REMIND_BUDGET_MS,
 ): Promise<number> {
   const began = performance.now()
-  const zones = new Map<string, string>()
+  const zoneOf = zoneSpeller()
   let sent = 0
   let after: RemindCursor | null = null
   do {
-    const page = await remindPage(now, grace, after, most, zones)
+    const page = await remindPage(now, grace, after, most, zoneOf)
     sent += page.sent
     after = page.next
   } while (after && performance.now() - began < budget)

@@ -1635,7 +1635,7 @@ oldest first, the same bounds; `400 invalid` for a cursor that is not one,
 
 ### Events
 
-The fifth entity, migrations 359, 360, 363, 364 and 365. An
+The fifth entity, migrations 359, 360, 363, 364, 365 and 366. An
 event belongs to a project, as a task does, and is numbered off the
 project's counter that posts and files share (`/:ws/:project/events/:n`, over the project's Calendar tab at
 `/:ws/:project/calendar`).
@@ -1682,7 +1682,7 @@ Unknown fields are `400`.
 
 | Method | Path | Action |
 | --- | --- | --- |
-| GET | `/api/projects/:id/events?from=&to=` | `EventPage` — `{ events: [EventInList], next_cursor }`: every event of the project on one of those days, in order of its first day in its own zone and then `id`, cursor paged by `first-day\|id` (`?limit=`, 200 and at most 500); each without its notes and with `occurrences` — `[{ starts_at, ends_at, starts_on, ends_on }]`, the times it happens on those days, a timed one's read a day either side since a reader may be a day ahead or behind it; worked out from its rule for one that repeats, never stored (`occurrencesIn`, shared-schema), the same clock time in its zone each time, its length kept; **at most 62 of them**, the first, the rest left out (`OCCURRENCES_MOST`) — and `may_edit`, `may_delete`. At most 2 000 occurrences in one answer across its events: the page stops at the event that reaches them and `next_cursor` reads on from it. `from` and `to` real days between `1970-01-01` and `2199-12-31`, in order, fewer than 100 between them, both required (`400`) — the same for every read by days, tasks' too (`rangeOf`). Read as the reader under row-level security (`ev_read`: the session's workspace and a project the reader can see) |
+| GET | `/api/projects/:id/events?from=&to=` | `EventPage` — `{ events: [EventInList], next_cursor }`: every event of the project on one of those days, in order of its first day in its own zone and then `id`, cursor paged by `first-day\|id` (`?limit=`, 200 and at most 500); each without its notes and with `occurrences` — `[{ starts_at, ends_at, starts_on, ends_on }]`, the times it happens on those days, a timed one's read a day either side since a reader may be a day ahead or behind it; worked out from its rule for one that repeats, never stored (`occurrencesIn`, shared-schema), the same clock time in its zone each time, its length kept; **at most 62 of them**, the first, the rest left out (`OCCURRENCES_MOST`) — and `may_edit`, `may_delete`. At most 2 000 occurrences in one answer across its events: the page stops at the event that reaches them and `next_cursor` reads on from it. `from` and `to` real days of four-digit years, in order, fewer than 100 between them, both required (`400`, `rangeOf`); held to `1970-01-01` … `2199-12-31`, the days an event may be on, rather than refused — a range wholly outside them answers no events (`eventDays`). A task's read by days is not held to them. Read as the reader under row-level security (`ev_read`: the session's workspace and a project the reader can see) |
 | GET | `/api/my/events?from=&to=` | the same, of the events the reader is on (`participant_ids`), across every project they can see but an archived one, each with `project_slug` and `project_name` — My Tasks' calendar |
 | POST | `/api/projects/:id/events` | `event.create` (the `task.create` right, `manage`, the owner; an agent with the right) → `201 Created` — `{ id, number }`. Logs `event.create`; tells each participant but the maker, *added you to an event* (reason `added`, kind `added`) |
 | GET | `/api/events/:id` | `EventRead` — `{ event: EventInDetail }`, the event with `body`, `author_name`, `created_at`, `updated_at`, `may_edit` and `may_delete`; `404` for one the reader cannot see — another project's, another workspace's, one in the bin |
@@ -1716,14 +1716,21 @@ not when its moment passed more than ten minutes before the worker came to
 it. Once per event, person and occurrence (`event_reminder`, keyed by the
 three, the occurrence by its start — so an event moved is reminded again
 at its new time — written in the note's own transaction, and forgotten
-once its occurrence is days past). Each event keeps the earliest moment
-its next reminder may be due (`event_next.remind_at`, migration 365, not
-in any answer; set to be worked out again by a trigger whenever its
-times, zone, repeat, reminder or deletion change), and a pass reads only
-those whose moment has come, by an index, oldest first, pages of a
-thousand for at most five seconds (`events_due_reminding`, the worker's —
-one row per event with its people, `actor_ids` and `actor_zones`), then
-moves each on to its next (`event_reminders_next`). And at
+once its occurrence is days past). Each event keeps the moment of its
+next reminder, always after the pass that wrote it (`event_next.remind_at`
+and `generation`, migrations 365 and 366, not in any answer): a timed
+one's next occurrence's, an all-day one's earliest nine in the morning
+still ahead in its people's zones. Triggers have it worked out again when
+the event is made or its times, zone, repeat, reminder, people or
+deletion change, when a person's account zone changes (for each event
+they are on), and when its project is archived or back, deleted, or has
+its Calendar turned off or on. A pass reads only those whose moment has
+come, by an index, oldest first, pages of a thousand by the moment and
+the id for at most five seconds (`events_due_reminding`, the worker's —
+one row per event with its people, `actor_ids` and `actor_zones`, and its
+`generation`), then moves each on (`event_reminders_next`, only where the
+generation is still the one read; one whose note failed to be written is
+left to be read again). And at
 most once in fifteen minutes per event and person, however it is moved
 (`event_reminder.reminded_at`). Not held by quiet hours, never merged. Its
 push opens the event's window, as every event note's does, and carries

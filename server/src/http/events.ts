@@ -25,7 +25,7 @@ import { allowIn, type AuthContext } from '../auth/context.js'
 import { record } from './activity.js'
 import { LINES, doer, notify, shortDay, veilDocrefs, type Kind, type Line } from '../notify.js'
 import { forbidden, isInProject, mayEdit, mayTakeBack, missing } from './objects.js'
-import { pageSize, rangeOf } from './limits.js'
+import { eventDays, pageSize, rangeOf } from './limits.js'
 import { assigneesBelong } from './tasks.js'
 
 type Vars = { ctx: AuthContext }
@@ -337,13 +337,17 @@ async function byDays(c: Context<{ Variables: Vars }>, which: { projectId: strin
   const ctx = c.get('ctx')
   const range = rangeOf(c.req.query('from'), c.req.query('to'), c.req.query('cursor'))
   if (!range) return c.json({ error: { code: 'invalid' } }, 400)
+  /* Only the days an event may be on: the week of 1 January 1970 from its
+     first, a range past 2199 none at all. */
+  const span = eventDays(range)
+  if (!span) return c.json({ events: [], next_cursor: null })
   const limit = pageSize(c.req.query('limit'), 200, 500)
   /* A day either side of the days asked for, read in the events' own
      zones: whoever reads may be a day ahead or behind them. And a span is
      shorter than a year, so an event that does not repeat and is on these
      days began less than a year before them. */
-  const lo = addDays(range.from, -1)
-  const hi = addDays(range.to, 1)
+  const lo = addDays(span.from, -1)
+  const hi = addDays(span.to, 1)
   const earliest = addDays(lo, -EVENT_DAYS_MOST)
   const rows = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
     const where = (repeating: boolean) => tx`
@@ -379,7 +383,7 @@ async function byDays(c: Context<{ Variables: Vars }>, which: { projectId: strin
       stopped = true
       break
     }
-    const e = listed(ctx, r, range.from, range.to)
+    const e = listed(ctx, r, span.from, span.to)
     drawn += e.occurrences.length
     last = r
     /* An event is on these days when one of its times is; a repeating one

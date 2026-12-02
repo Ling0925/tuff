@@ -619,12 +619,11 @@ export const RANGE_MOST = 100
 
 /**
  * The days a range asks about, or why it cannot be read: both ends real
- * days, in order, no wider than `RANGE_MOST` —
- * and between 1970 and 2199, the days an event may be on: a year past 9999
- * is written `+010000-…`, which sorts before `9999-…` as text, and a
- * repeat asked about there ran to the end of what a date can be (the
- * second security review of 2 December 2026).
- * A cursor is the start of the last row and its id.
+ * days of four-digit years, in order, no wider than `RANGE_MOST`.
+ * A year past 9999 is written `+010000-…`, which
+ * sorts before `9999-…` as text, and is never a range (the second review of
+ * 2 December 2026); the events' reads hold theirs to the days an event may
+ * be on (`eventDays`). A cursor is the start of the last row and its id.
  */
 export function rangeOf(
   from: string | undefined,
@@ -632,7 +631,6 @@ export function rangeOf(
   cursor: string | undefined,
 ): { from: string; to: string; at: { day: string; id: string } | null } | null {
   if (!realDay(from) || !realDay(to) || from > to) return null
-  if (from < EVENT_EARLIEST || to > EVENT_LATEST) return null
   if ((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000 >= RANGE_MOST) return null
   if (!cursor) return { from, to, at: null }
   const cut = cursor.indexOf('|')
@@ -640,4 +638,17 @@ export function rangeOf(
   const id = cursor.slice(cut + 1)
   if (cut === -1 || !realDay(day) || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return null
   return { from, to, at: { day, id } }
+}
+
+/**
+ * A range's days held to those an event may be on, 1970 to 2199, or null
+ * when none of them is — the week of 1 January 1970 is its days from the
+ * first, and a range past 2199 has no events. Clamped rather than refused
+ * (the third review of 2 December 2026): a calendar's week across either
+ * end is a week like another.
+ */
+export function eventDays(range: { from: string; to: string }): { from: string; to: string } | null {
+  const from = range.from < EVENT_EARLIEST ? EVENT_EARLIEST : range.from
+  const to = range.to > EVENT_LATEST ? EVENT_LATEST : range.to
+  return from > to ? null : { from, to }
 }

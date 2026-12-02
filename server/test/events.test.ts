@@ -2,7 +2,7 @@ import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { app } from '../src/http/routes.js'
 import { issueApiToken } from '../src/auth/flows.js'
-import { EVENT_REMIND_GRACE_MS, remindEventsDue, remindPage } from '../src/eventReminders.js'
+import { type Candidate, EVENT_REMIND_GRACE_MS, dueReminders, nextReminder, remindEventsDue, remindPage } from '../src/eventReminders.js'
 import { frenchError } from '../src/words.js'
 import { about } from '../src/push.js'
 import { addManager, addPerson, asTableOwner, asWorker, bearerFor, closeDb, makeOwner, makeProject, withActor } from './helpers.js'
@@ -1078,7 +1078,9 @@ test('a pass reads a page of events after where the last stopped, and only a rul
   const read = (when: string) =>
     asWorker(
       (tx) =>
-        tx<{ id: string; actor_ids: string[] }[]>`select id, actor_ids from events_due_reminding(${when}::timestamptz, null, null, 100000)`,
+        tx<
+          { id: string; actor_ids: string[] }[]
+        >`select id, actor_ids from events_due_reminding(${when}::timestamptz, '-infinity', '00000000-0000-0000-0000-000000000000', 100000)`,
     )
   assert.equal(
     (await read('2031-03-10T00:00:00Z')).some((r) => r.id === monthly.id),
@@ -1103,21 +1105,42 @@ test('a pass reads a page of events after where the last stopped, and only a rul
 
 /* ---------------------------------- the second review of 2 December 2026 */
 
-test('a read asks only about days between 1970 and 2199', async () => {
+test('a read asks about days between 1970 and 2199 only: a week across either end is read, one beyond is empty', async () => {
   const s = await scene()
-  await make(s, s.token, {
+  const made = await make(s, s.token, {
     all_day: true,
     starts_at: null,
     ends_at: null,
     starts_on: '2026-12-15',
     ends_on: '2026-12-15',
+    participant_ids: [s.ctx.actorId],
     repeat: { every: 'month' },
   })
-  for (const q of ['from=9999-09-25&to=9999-12-30', 'from=2199-12-01&to=2200-01-05', 'from=1969-12-20&to=1970-01-05']) {
-    assert.equal((await get(`/api/projects/${s.project}/events?${q}`, s.token)).status, 400, q)
-    assert.equal((await get(`/api/my/events?${q}`, s.token)).status, 400, q)
+  /* Past 2199, nothing at all — and at once, a monthly rule never walked there. */
+  for (const q of ['from=9999-09-25&to=9999-12-30', 'from=2200-01-01&to=2200-01-31', 'from=1969-12-01&to=1969-12-28']) {
+    for (const path of [`/api/projects/${s.project}/events`, '/api/my/events']) {
+      const r = await get(`${path}?${q}`, s.token)
+      assert.equal(r.status, 200, q)
+      assert.deepEqual(r.body, { events: [], next_cursor: null }, q)
+    }
   }
-  assert.equal((await get(`/api/projects/${s.project}/events?from=2199-12-01&to=2199-12-31`, s.token)).status, 200)
+  /* The week of 1 January 1970 and the last of 2199 are weeks like any. */
+  assert.equal((await get(`/api/projects/${s.project}/events?from=1969-12-29&to=1970-01-04`, s.token)).status, 200)
+  const last = await get(`/api/projects/${s.project}/events?from=2199-12-30&to=2200-01-05`, s.token)
+  assert.equal(last.status, 200)
+  assert.equal(
+    (last.body.events as J[]).some((e) => e.id === made.id),
+    false,
+  )
+  const far = await get(`/api/projects/${s.project}/events?from=2199-12-14&to=2199-12-20`, s.token)
+  assert.deepEqual(
+    (far.body.events as J[]).find((e) => e.id === made.id)?.occurrences.map((o: J) => o.starts_on),
+    ['2199-12-15'],
+  )
+  /* And a task calendar's week is not bounded by an event's years. */
+  assert.equal((await get(`/api/projects/${s.project}/tasks?from=1969-12-29&to=1970-01-04`, s.token)).status, 200)
+  /* A year of five digits is no day. */
+  assert.equal((await get(`/api/projects/${s.project}/events?from=+10000-01-01&to=+10000-01-07`, s.token)).status, 400)
 })
 
 test('one read answers at most two thousand times across its events, and the cursor reads on', async () => {
@@ -1201,4 +1224,151 @@ test('taken off an event and put back over and over is one note; a link GitHub o
     await asTableOwner()`update event set link_origin = ${origin}::origin_kind where id = ${made.id}`
     assert.equal((await about(due, 'en'))?.join, undefined, origin)
   }
+})
+
+/* ----------------------------------- the third review of 2 December 2026 */
+
+/** A row as the worker reads it, for the arithmetic alone. */
+const row = (over: J): Candidate => ({
+  id: 'e',
+  workspace_id: 'w',
+  all_day: true,
+  starts_at: null,
+  ends_at: null,
+  starts_on: '2031-03-03',
+  ends_on: '2031-03-03',
+  time_zone: 'UTC',
+  repeat: { every: 'day' },
+  reminder_minutes: 0,
+  stamp: 's',
+  actor_ids: ['a', 'b', 'c'],
+  actor_zones: ['Asia/Kathmandu', 'UTC', 'America/Los_Angeles'],
+  ...over,
+})
+
+test('the next reminder is always after the pass that works it out, and four weeks of passes at it send each one once', () => {
+  for (const [name, r, each] of [
+    ['daily, all day, three zones', row({}), 3],
+    ['weekdays, all day, a day before', row({ repeat: { every: 'week', weekdays: [1, 2, 3, 4, 5] }, reminder_minutes: 1440 }), 3],
+    ['weekly, all day', row({ repeat: { every: 'week' } }), 3],
+    [
+      'daily at 10:07 in Paris',
+      row({
+        all_day: false,
+        starts_on: null,
+        ends_on: null,
+        starts_at: '2031-03-03T09:07:00Z',
+        ends_at: '2031-03-03T09:37:00Z',
+        time_zone: 'Europe/Paris',
+        reminder_minutes: 10,
+      }),
+      3,
+    ],
+  ] as const) {
+    let now = new Date('2031-03-01T00:00:00Z')
+    const end = Date.parse('2031-03-29T00:00:00Z')
+    let passes = 0
+    let sent = 0
+    while (now.getTime() < end) {
+      const next = nextReminder(r, now)
+      assert.ok(next && next.getTime() > now.getTime(), `${name}: ${next?.toISOString()} after ${now.toISOString()}`)
+      /* The pass that reads it, twenty seconds late at most. */
+      now = new Date(next.getTime() + 15_000)
+      sent += dueReminders([r], now).length
+      passes += 1
+      assert.ok(passes < 400, name)
+    }
+    /* Read only when something is due: every pass sends — one person's
+       morning for an all-day one, everybody for a timed one — and none is
+       a pass for nothing. */
+    assert.equal(sent, passes * (r.all_day ? 1 : r.actor_ids.length), `${name}: ${sent} sent in ${passes} passes`)
+    assert.ok(passes >= each, `${name}: ${passes} passes`)
+  }
+})
+
+test('a pass with thousands of daily all-day events reads them once a morning and still reaches a timed event due now', async () => {
+  const s = await scene()
+  const ids = await asTableOwner()<{ id: string }[]>`
+    insert into event (id, workspace_id, project_id, author_id, title, all_day, starts_on, ends_on, time_zone,
+                       participant_ids, repeat, reminder_minutes)
+    select gen_random_uuid(), ${s.workspaceId}, ${s.project}, ${s.ctx.actorId}, 'Standup ' || g, true,
+           '2032-02-01', '2032-02-01', 'UTC', array[${s.ada.actorId}]::uuid[], '{"every":"day"}'::jsonb, 0
+    from generate_series(1, 3000) g
+    returning id`
+  const daily = ids.map((r) => r.id)
+  try {
+    const noon = at('2032-02-10T12:00:00Z')
+    for (let i = 0; i < 5; i++) await remindEventsDue(noon)
+    const [left] = await asTableOwner()<{ n: number }[]>`
+      select count(*)::int as n from event_next where event_id = any(${daily}::uuid[]) and remind_at <= ${noon.toISOString()}::timestamptz`
+    assert.equal(left!.n, 0)
+    const [next] = await asTableOwner()<{ at: string }[]>`
+      select min(remind_at)::text as at from event_next where event_id = any(${daily}::uuid[])`
+    assert.equal(new Date(next!.at).toISOString(), '2032-02-11T09:00:00.000Z')
+    /* A meeting at one: its pass reads it alone, and it goes. */
+    const T = '2032-02-10T13:07:00.000Z'
+    const made = await make(s, s.token, timed(T, { participant_ids: [s.ada.actorId] }))
+    const read = await asWorker(
+      (tx) =>
+        tx<{ id: string }[]>`select id from events_due_reminding(${minus(T, 10 * 60_000 - 5_000).toISOString()}::timestamptz,
+                                                             '-infinity', '00000000-0000-0000-0000-000000000000', 100000)`,
+    )
+    assert.equal(
+      read.some((r) => daily.includes(r.id)),
+      false,
+    )
+    await remindEventsDue(minus(T, 10 * 60_000 - 5_000))
+    assert.equal((await starts(s.ada.actorId, made.id)).length, 1)
+  } finally {
+    await asTableOwner()`delete from event where id = any(${daily}::uuid[])`
+  }
+})
+
+test('a change between a pass’s read and its write is worked out again; people, a zone and a project back have it worked out again', async () => {
+  const s = await scene()
+  const T = '2032-03-09T10:07:00.000Z'
+  const made = await make(s, s.token, timed(T, { participant_ids: [s.ada.actorId, s.ctx.actorId] }))
+  const next = async () =>
+    (
+      await asTableOwner()<{ at: string; generation: string }[]>`
+      select remind_at::text as at, generation::text from event_next where event_id = ${made.id}`
+    )[0]!
+  /* A pass reads it… */
+  const [seen] = await asWorker(
+    (tx) => tx<{ generation: string }[]>`
+      select generation::text from events_due_reminding('2032-03-01T00:00:00Z', '-infinity', '00000000-0000-0000-0000-000000000000', 100000)
+      where id = ${made.id}`,
+  )
+  assert.equal((await next()).at, '-infinity')
+  /* …it is moved before the pass writes… */
+  await patch(`/api/events/${made.id}`, s.token, timed('2032-03-08T10:07:00.000Z'))
+  /* …and the pass's moment, worked out from the old times, is not kept. */
+  await asWorker(
+    (tx) =>
+      tx`select event_reminders_next(array[${made.id}]::uuid[], array[${seen!.generation}]::bigint[], array['2032-03-09T09:57:00Z']::timestamptz[])`,
+  )
+  assert.equal((await next()).at, '-infinity')
+  await remindEventsDue(at('2032-03-01T00:00:00Z'))
+  assert.equal(new Date((await next()).at).toISOString(), '2032-03-08T09:57:00.000Z')
+
+  /* Its people changed, a person's zone changed, its project archived and back: worked out again each time. */
+  for (const change of [
+    () => patch(`/api/events/${made.id}`, s.token, { participant_ids: [s.ada.actorId] }),
+    () => asTableOwner()`update app_user set timezone = 'Asia/Tokyo' where actor_id = ${s.ctx.actorId}`,
+    () => asTableOwner()`update project set archived_at = now() where id = ${s.project}`,
+    () => asTableOwner()`update project set archived_at = null where id = ${s.project}`,
+  ]) {
+    await patch(`/api/events/${made.id}`, s.token, { participant_ids: [s.ada.actorId, s.ctx.actorId] })
+    await remindEventsDue(at('2032-03-01T00:00:00Z'))
+    assert.notEqual((await next()).at, '-infinity')
+    await change()
+    assert.equal((await next()).at, '-infinity')
+  }
+  /* In a project out of use it waits for never, until the project is back. */
+  await asTableOwner()`update project set archived_at = now() where id = ${s.project}`
+  await remindEventsDue(at('2032-03-01T00:00:00Z'))
+  assert.equal((await next()).at, 'infinity')
+  await asTableOwner()`update project set archived_at = null where id = ${s.project}`
+  await remindEventsDue(at('2032-03-01T00:00:00Z'))
+  assert.equal(new Date((await next()).at).toISOString(), '2032-03-08T09:57:00.000Z')
 })
