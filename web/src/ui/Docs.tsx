@@ -15,6 +15,7 @@ import { BYTES } from '../words/bytes.js'
 import { DOC_TEMPLATE } from '../words/docTemplates.js'
 import { FILE_DETAIL } from '../words/fileDetail.js'
 import { type DragKit, DRAGGED_FILE, Grip } from './filesDrag.jsx'
+import { Picture } from './pictureMark.jsx'
 
 /**
  * A project's Docs, as a list somebody works from — `docs/specs/docs.md`.
@@ -782,21 +783,18 @@ export function DocsRows({
                   <span className="absolute inset-0 flex items-center justify-center text-ink-3">
                     <Icon name="upload" size={18} />
                   </span>
-                  <img
+                  {/* Bytes that are not there — a disk a rebuilt
+                      environment wiped — draw the picture's mark rather
+                      than the browser's broken frame; a link that ran out
+                      is tried again with the next one — `Picture`. */}
+                  <Picture
                     data-file-thumb
                     src={f.thumb_url}
-                    alt=""
                     /* Only the rows on the screen: a long list of pictures
                        decoded at once is what a phone runs out of memory on. */
                     loading="lazy"
                     decoding="async"
                     className="relative size-full object-cover"
-                    /* Bytes that are not there — a disk a rebuilt
-                         environment wiped — draw the picture's mark rather
-                         than the browser's broken frame. */
-                    onError={(e) => {
-                      e.currentTarget.style.display = 'none'
-                    }}
                   />
                 </button>
               ) : where?.brand ? (
@@ -1100,16 +1098,12 @@ function PictureGrid({
               <Icon name="image" size={24} />
             </span>
             {f.thumb_url && (
-              <img
+              <Picture
                 data-file-thumb
                 src={f.thumb_url}
-                alt=""
                 loading="lazy"
                 decoding="async"
                 className="absolute inset-0 size-full object-cover"
-                onError={(e) => {
-                  e.currentTarget.style.display = 'none'
-                }}
               />
             )}
             {/* Its name over a shade at the foot, so it reads on any picture. */}
@@ -1365,12 +1359,12 @@ function PinnedCard({
             {f.name}
           </button>
           {picture ? (
-            <img
+            <Picture
               src={picture}
-              alt=""
               decoding="async"
               className="min-h-px w-full flex-1 bg-sunken object-cover"
               style={{ borderRadius: 4 }}
+              lost={<span className="min-h-px w-full flex-1 bg-sunken" style={{ borderRadius: 4 }} />}
             />
           ) : lines.length > 0 ? (
             /* Whole lines, cut only at the page's foot and faded there, as a

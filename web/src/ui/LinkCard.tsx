@@ -1,3 +1,4 @@
+import { Picture } from './pictureMark.jsx'
 import { LINK_CARD as W } from '../words/linkCard.js'
 
 /** A link's card. */
@@ -17,14 +18,12 @@ export function LinkCard({ card, onRemove }: { card: Card; onRemove?: () => void
         style={{ borderRadius: 12, boxShadow: 'inset 0 0 0 1px var(--line)' }}
       >
         {card.image?.startsWith('/api/preview/image?') && (
-          <img
+          /* A picture behind the site's own sign-in — a private file's
+             thumbnail — is a broken one here: the card goes without it. */
+          <Picture
             src={card.image}
-            alt=""
             loading="lazy"
             referrerPolicy="no-referrer"
-            /* A picture behind the site's own sign-in — a private file's
-               thumbnail — is a broken one here: the card goes without it. */
-            onError={(e) => (e.currentTarget.style.display = 'none')}
             className="block aspect-[1200/630] w-full object-cover bg-sunken"
           />
         )}

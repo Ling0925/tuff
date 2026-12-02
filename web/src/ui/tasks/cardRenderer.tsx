@@ -5,6 +5,7 @@ import { WhoPick, whoOf, PriorityPick, LabelChip, RepeatMark, AgentDoing, Avatar
 import { useWorkingOn } from '../../data/working.js'
 import type { PersonInWorkspace } from '@tracker/shared-schema'
 import { Icon } from '../glyphs.jsx'
+import { Picture } from '../pictureMark.jsx'
 import { type Task, type TaskPicture, given, days, short } from './model.jsx'
 import { Waiting, waitingSaid } from './waiting.jsx'
 import { RunLine } from './runLine.jsx'
@@ -492,18 +493,15 @@ function CardPicture({ picture }: { picture: TaskPicture }) {
         borderTopRightRadius: 'var(--r-card)',
       }}
     >
-      <img
+      {/* A link that ran out is tried again with the next — `Picture`. */}
+      <Picture
         src={picture.thumb_url}
-        alt=""
         loading="lazy"
         decoding="async"
         /* A card is carried by the pointer, and a picture the browser
            lets you drag would carry a ghost of itself instead. */
         draggable={false}
         className="pointer-events-none absolute inset-0 size-full object-contain"
-        onError={(e) => {
-          e.currentTarget.style.visibility = 'hidden'
-        }}
       />
     </div>
   )

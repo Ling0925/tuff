@@ -1,5 +1,5 @@
 import { agentAway, awaySince } from '../../data/agentWorking.js'
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useLayoutEffect, useRef } from 'react'
 import { KIT as W } from '../../words/kit.js'
 import { type PersonInWorkspace } from '@tracker/shared-schema'
 import { agentFaceOf } from '../../data/agentFaces.js'
@@ -75,6 +75,53 @@ function useSteadyPicture(url: string | null | undefined): string | null {
   }, [url, picture])
   if (!url || !picture) return null
   return pictureOnScreen.get(picture) ?? url
+}
+
+/*
+ * A face put on the screen only once all of it is here and decoded.
+ *
+ * A face was an `<img>` from its first frame, on the argument that it is a
+ * few hundred bytes. It is what somebody uploaded: our own is a
+ * photograph of 1024 pixels a side, 1.7 MB of PNG, drawn at 24 in the top
+ * bar — and on a first visit, the bytes not in this browser yet, it was
+ * painted a band at a time as they came, top to bottom, for as long as
+ * they took (ten seconds on a slow line). Now it is read and
+ * decoded beside the page while its disc holds its place, and drawn once,
+ * whole. A picture this page has decoded before is drawn at once, and one
+ * the browser holds in memory is found in the layout effect, before the
+ * paint — so a card landing on a board still has its face on the frame
+ * it lands.
+ */
+const decodedFaces = new Set<string>()
+function useWholePicture(src: string | null, onLost: () => void): boolean {
+  const [, redraw] = useState(0)
+  const lostNow = useRef(onLost)
+  lostNow.current = onLost
+  useLayoutEffect(() => {
+    if (!src || decodedFaces.has(src)) return
+    let gone = false
+    const img = new Image()
+    img.decoding = 'async'
+    img.src = src
+    const done = () => {
+      if (decodedFaces.size > 400) decodedFaces.clear()
+      decodedFaces.add(src)
+      if (!gone) redraw((n) => n + 1)
+    }
+    /* In this browser's memory already: drawn before the paint. */
+    if (img.complete && img.naturalWidth > 0) done()
+    else
+      img
+        .decode()
+        .then(done)
+        .catch(() => {
+          if (!gone) lostNow.current()
+        })
+    return () => {
+      gone = true
+    }
+  }, [src])
+  return !!src && decodedFaces.has(src)
 }
 
 export function Avatar({
@@ -154,8 +201,18 @@ export function Avatar({
   /* A premade face is drawn, not loaded: the same art the still at its
      address was made from, with the parts that move. */
   const preset = agentFaceOf(url)
+  const whole = useWholePicture(preset ? null : src, () => setLost(true))
   const shown = preset ? (
     <AgentFaceMark id={preset} size={size} live={live} title={name} />
+  ) : url && src && !lost && !whole ? (
+    /* Its place, held while the picture comes: the bar does not move and
+       nothing is drawn in pieces — `useWholePicture`. */
+    <span
+      data-face-coming
+      className="inline-block shrink-0 bg-sunken"
+      style={{ width: size, height: size, borderRadius: '50%' }}
+      title={name}
+    />
   ) : url && src && !lost ? (
     <img
       src={src}
@@ -171,8 +228,9 @@ export function Avatar({
        * the frame the copy goes, and its face has to be there on that
        * frame. Chrome may decode an image it has not painted yet off the
        * main thread, during an animation especially, and draw the frame
-       * without it. A face is a few hundred bytes of picture; decoding it
-       * at once costs nothing, and the first frame is a whole one.
+       * without it. Only a face already in, and decoded, is put here
+       * (`useWholePicture`), so decoding it at once costs nothing, and the
+       * first frame is a whole one.
        */
       decoding="sync"
       onError={() => setLost(true)}

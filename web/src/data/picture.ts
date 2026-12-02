@@ -8,9 +8,14 @@
  * was over the limit or in HEIC, and the button did nothing either way.
  *
  * So, here, before anything is sent:
- * - an SVG is drawn onto a canvas and sent as a PNG;
+ * - an SVG is drawn onto a canvas and sent as a picture of its own;
  * - anything larger than a mark needs is scaled down to 512 pixels on its
  *   long side — a photograph of an office is not refused, it is made small;
+ *   and one that is that small already but heavy is written again, as WebP
+ *   where this browser writes it. A mark is drawn at eighteen pixels and a
+ *   face at twenty-four, and it was scaled only past 1024: a face of 1024
+ *   pixels a side went up as 1.7 MB of PNG, and every first visit read all
+ *   of it for a mark in the top bar;
  * - a GIF is sent as it is, so it keeps moving, if it is under the limit;
  * - what a browser cannot draw (HEIC, TIFF) is refused with a sentence.
  */
@@ -19,6 +24,9 @@ import { PICTURE as W } from '../words/picture.js'
 export const PICTURE_LIMIT = 2 * 1024 * 1024
 const DRAWN = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
 const SIDE = 512
+/** Sent as it is only under this — a 512-pixel WebP of a photograph is a
+    tenth of it. */
+const LIGHT = 192 * 1024
 
 export async function pictureFor(f: File): Promise<File | { refused: string }> {
   const svg = f.type === 'image/svg+xml' || /\.svg$/i.test(f.name)
@@ -28,10 +36,10 @@ export async function pictureFor(f: File): Promise<File | { refused: string }> {
   if (f.type === 'image/gif') {
     return f.size <= PICTURE_LIMIT ? f : { refused: W.gifTooBig }
   }
-  if (!svg && f.size <= PICTURE_LIMIT) {
-    /* Small enough already; scaled only when it is much larger than a mark. */
+  if (!svg && f.size <= LIGHT) {
+    /* Small enough already, in pixels and in bytes. */
     const size = await sizeOf(f).catch(() => null)
-    if (!size || Math.max(size.w, size.h) <= SIDE * 2) return f
+    if (!size || Math.max(size.w, size.h) <= SIDE) return f
   }
   const drawn = await redraw(f).catch(() => null)
   return drawn ?? { refused: W.cantRead }
@@ -58,8 +66,9 @@ function load(f: File): Promise<HTMLImageElement> {
   })
 }
 
-/** Drawn again at no more than 512 on its long side, as a PNG. An SVG with
-    no size of its own is drawn square. */
+/** Drawn again at no more than 512 on its long side, as WebP where this
+    browser writes it — transparency kept — and as PNG where it does not.
+    An SVG with no size of its own is drawn square. */
 async function redraw(f: File): Promise<File> {
   const img = await load(f)
   const w = img.naturalWidth || SIDE
@@ -76,7 +85,9 @@ async function redraw(f: File): Promise<File> {
   canvas.width = fit.w
   canvas.height = fit.h
   canvas.getContext('2d')!.drawImage(img, 0, 0, fit.w, fit.h)
-  const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/png'))
+  /* Asked for WebP, a browser that cannot write it answers a PNG. */
+  const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/webp', 0.9))
   if (!blob) throw new Error('unreadable')
-  return new File([blob], f.name.replace(/\.[^.]+$/, '') + '.png', { type: 'image/png' })
+  const ext = blob.type === 'image/webp' ? '.webp' : '.png'
+  return new File([blob], f.name.replace(/\.[^.]+$/, '') + ext, { type: blob.type })
 }

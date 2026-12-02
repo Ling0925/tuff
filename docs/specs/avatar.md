@@ -108,3 +108,26 @@ when all ten are worn does one come round again. The same deal on every
 screen and for everybody, and most people keep the colour they had.
 Somebody outside the workspace's list — a name with no id — is still the
 hash.
+
+## Small, and drawn whole
+
+A face is drawn at 24 pixels in the top bar and at 72 at the most, and it
+was sent as chosen up to 1024 pixels a side: the author's is 1024 square,
+1.7 MB of PNG. On a first visit, the bytes not in the browser yet, the bar
+painted it a band at a time, top to bottom, for as long as they took — ten
+seconds on a slow line. Two things now:
+
+- **Sent small.** A picture chosen for a face, or a project's or a
+  workspace's mark, is drawn again at 512 pixels on its long side and
+  written as WebP where the browser writes it, PNG where it does not,
+  unless it is that small already and under 192 KB (`data/picture.ts`). A
+  photograph goes up as a few tens of kilobytes.
+- **Drawn once it is all here.** The face is read and decoded beside the
+  page while a plain disc holds its place, and put on the screen whole;
+  one this page has decoded, or the browser holds in memory, is drawn on
+  the first frame as before (`kit/avatar.tsx`, `useWholePicture`). A face
+  whose bytes never come is the letter.
+
+A face uploaded before this keeps its weight until it is chosen again: the
+server cannot make a smaller copy of it without an image library, which the
+product does not have. It arrives late on a first visit, but whole.
