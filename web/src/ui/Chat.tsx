@@ -264,7 +264,7 @@ export function Chat({
   /* The way to it, among the room's controls — read ahead under the
      pointer, and the press waits for the first page, up to 400 ms, so it
      opens with its list. */
-  const sharedButton = (round: boolean) =>
+  const sharedButton = () =>
     onShared &&
     roomId &&
     !ends && (
@@ -276,278 +276,312 @@ export function Chat({
         aria-pressed={Boolean(shared)}
         onPointerEnter={() => void readShared(roomId, shared ?? 'media').catch(() => {})}
         onClick={() => (shared ? onShared(null, roomId) : void sharedReady(roomId, 'media').then(() => onShared('media', roomId)))}
-        className={`flex shrink-0 items-center justify-center rounded-full ${round ? 'size-9' : 'size-8 mouse:hover:bg-[var(--hover)]'}`}
-        style={{
-          color: shared ? 'var(--accent)' : 'var(--ink-2)',
-          ...(round ? { background: 'var(--track)' } : {}),
-        }}
+        className="flex size-9 shrink-0 items-center justify-center rounded-full"
+        style={{ color: shared ? 'var(--accent)' : 'var(--ink-2)', background: 'var(--track)' }}
       >
         <Icon name="image" size={16} />
       </button>
     )
 
-  return (
-    /*
-     * A reading column down the middle of the screen.
-     *
-     * A line of chat is one sentence, and at 1200px a sentence runs the width
-     * of the window and the eye loses the start of the next one. Centred
-     * rather than left-aligned: a room is the only tool here that is read
-     * rather than scanned, and a column of text with the whole window to one
-     * side of it reads as a thing that failed to fill its space.
-     */
-    <div
-      ref={frame}
-      className={`thread-ease mx-auto flex h-full w-full ${(head || shared) && beside ? 'max-w-[calc(824px+var(--thread-w,360px))]' : 'max-w-[800px]'}`}
+  /*
+   * The room's head, one for both ways in — `docs/specs/room-people.md`.
+   *
+   * Opened from the sidebar it is the bar across the sheet; inside a
+   * project it is the row under the tool's bar, which keeps the tool's name,
+   * its plus and the channels. It was two different heads for one room: a
+   * line of names and three bare marks under the project's tabs, with the
+   * magnifier up on the tabs' bar, against a name, its people and four
+   * round buttons from the sidebar. Now the same parts, in the same order,
+   * at the same size, wherever the room is opened.
+   */
+  const inProject = !conversationId
+  /* A channel's `#` and name; a group's name is all of its people, and on a
+     phone that is the first of them and how many more. Inside a
+     project the name is the channel's alone, as the switcher above says
+     it: the project is the screen it is on. `display` gives the second
+     heading the first's tracking and leading, so the two read alike.
+     Level there with "Chat" above it and the messages below, where the
+     sidebar's bar starts it eight in from its own edge. */
+  const Title = inProject ? 'h2' : 'h1'
+  const title = room && (
+    <Title
+      data-room-title
+      className={`display min-w-px ${inProject ? '' : 'pl-2'} text-lg font-medium ${group && phone ? 'flex' : 'truncate'} text-ink`}
     >
-      {/* The room. Kept, not unmounted, while a thread is over it on a narrow
+      {(room.channel ?? Boolean(room.project_id)) && (
+        <Icon name="hash" size={16} className="text-ink-3" style={{ display: 'inline', marginRight: 4, verticalAlign: -2 }} />
+      )}
+      {group && phone ? (
+        <FirstAndMore names={(room.others ?? '').split(', ')} />
+      ) : inProject ? (
+        asChannelName(room.name ?? 'main')
+      ) : (
+        roomName(room)
+      )}
+    </Title>
+  )
+  /* Its controls, round, at the end of the head: find, what was shared,
+     how loud it is, and its settings — the gear too on a phone, where it
+     sat on the row of names and the names ran under it. */
+  const controls = room && (
+    <span className="ml-auto flex shrink-0 items-center gap-2">
+      {ends ?? (
+        <>
+          <Find value={words} onChange={setWords} label={inProject ? W.findInChannel : W.findInConversation} testId="find-room" />
+          {sharedButton()}
+          <RoomNotify round room={room} onChanged={refreshRooms} />
+          {!alone && settings}
+        </>
+      )}
+    </span>
+  )
+  /* The room and what stands beside it; the project's head row is held to
+     the same width, so it widens with them when a thread opens. */
+  const held = (head || shared) && beside ? 'max-w-[calc(824px+var(--thread-w,360px))]' : 'max-w-[800px]'
+  /* A thread or what was shared over the room on a narrow window: the
+     room's head goes with the room. */
+  const covered = Boolean(head || shared) && !beside
+
+  return (
+    <>
+      {/*
+        The room's head inside a project: under the tool's bar, which says
+        "Chat", makes a channel and switches between them.
+
+        Drawn as soon as the screen is, at the height of its round buttons,
+        filled when the room and its names arrive. A row that exists only
+        once its contents do moves everything below it, and the eye is
+        already reading by then — "the chat jumps when it opens". And a
+        channel picked on the switcher changes it in place: the name and the
+        people give way, the buttons keep their place at the end.
+
+        On a phone the switcher just above already names the channel, and
+        the row has the width for the people or the name, not both: the
+        people, as the room's own head keeps them on a phone.
+      */}
+      {inProject && (
+        <div
+          data-room-head
+          className={`thread-ease mx-auto mb-3 flex h-9 w-full shrink-0 items-center gap-2 ${held} ${covered ? 'hidden' : ''}`}
+        >
+          {!phone && title}
+          {people && <span className={`flex min-w-px items-center ${phone ? '' : 'ml-2'}`}>{people}</span>}
+          {controls}
+        </div>
+      )}
+      {/*
+       * A reading column down the middle of the screen.
+       *
+       * A line of chat is one sentence, and at 1200px a sentence runs the width
+       * of the window and the eye loses the start of the next one. Centred
+       * rather than left-aligned: a room is the only tool here that is read
+       * rather than scanned, and a column of text with the whole window to one
+       * side of it reads as a thing that failed to fill its space.
+       */}
+      <div ref={frame} className={`thread-ease mx-auto flex w-full ${inProject ? 'min-h-0 flex-1' : 'h-full'} ${held}`}>
+        {/* The room. Kept, not unmounted, while a thread is over it on a narrow
         screen — coming back is to where it was read to. */}
-      <div className={`min-w-px flex-1 flex-col ${(head || shared) && !beside ? 'hidden' : 'flex'}`}>
-        {/*
-        Which room, on the project's own bar beside the tabs.
-        
-        It was a row of chips under them, which is a second bar of chrome for
-        a choice that is usually between two things. Up here it takes no
-        height at all, and the room fills the screen.
-      */}
-        {/*
-        The room's head, when it was opened from the sidebar: a channel's `#`
-        and name, or the person a direct conversation is with — their face
-        and their name, which open their card. And how loud the room is, at
-        the end of the line.
-      */}
-        {conversationId && room && (
-          /* One bar across the whole sheet, as an open task has: the room,
-           who is in it, and its controls as round buttons at the end — on
-           the bar `RoomBar` lays above the room (`App.tsx`), not in the
-           reading column. `docs/specs/room-people.md`. */
-          <Toolbar>
-            {onBack && (
-              <button
-                type="button"
-                aria-label={W.back}
-                data-testid="room-back"
-                onClick={onBack}
-                className="flex shrink-0 transition-transform active:scale-[0.94]"
-              >
-                <Round icon="chevL" />
-              </button>
-            )}
-            {alone ? (
-              <PersonFace actorId={room.other_id ?? ''} name={room.others ?? ''} meId={meId}>
-                <span data-dm-head className="flex min-w-px items-center gap-2 pl-2">
-                  <Avatar
-                    name={room.others ?? 'Direct'}
-                    id={room.other_id ?? ''}
-                    url={members.find((x) => x.actor_id === room.other_id)?.avatar_url ?? null}
-                    size={28}
-                    {...(room.other_presence ? { presence: room.other_presence } : {})}
-                  />
-                  <h1 className="truncate text-lg font-medium text-ink">{room.others}</h1>
-                </span>
-              </PersonFace>
-            ) : (
-              <h1 data-room-title className={`min-w-px pl-2 text-lg font-medium ${group && phone ? 'flex' : 'truncate'} text-ink`}>
-                {(room.channel ?? Boolean(room.project_id)) && (
-                  <Icon name="hash" size={16} className="text-ink-3" style={{ display: 'inline', marginRight: 4, verticalAlign: -2 }} />
-                )}
-                {/* A group's name is all of its people, and on a phone that
-                  is the first of them and how many more. */}
-                {group && phone ? <FirstAndMore names={(room.others ?? '').split(', ')} /> : roomName(room)}
-              </h1>
-            )}
-            {people && !phone && <span className="ml-2 flex min-w-px items-center">{people}</span>}
-            {/* The room's controls, round, at the end of its one head — the
-              gear too on a phone, where it sat on the row of names under
-              the head and the names ran under it. */}
-            <span className="ml-auto flex shrink-0 items-center gap-2">
-              {ends ?? (
-                <>
-                  <Find value={words} onChange={setWords} label={W.findInConversation} testId="find-room" />
-                  {sharedButton(true)}
-                  <RoomNotify round room={room} onChanged={refreshRooms} />
-                  {!alone && settings}
-                </>
+        <div className={`min-w-px flex-1 flex-col ${covered ? 'hidden' : 'flex'}`}>
+          {conversationId && room && (
+            /* One bar across the whole sheet, as an open task has: the room,
+             who is in it, and its controls as round buttons at the end — on
+             the bar `RoomBar` lays above the room (`App.tsx`), not in the
+             reading column. `docs/specs/room-people.md`. */
+            <Toolbar>
+              {onBack && (
+                <button
+                  type="button"
+                  aria-label={W.back}
+                  data-testid="room-back"
+                  onClick={onBack}
+                  className="flex shrink-0 transition-transform active:scale-[0.94]"
+                >
+                  <Round icon="chevL" />
+                </button>
               )}
-            </span>
-          </Toolbar>
-        )}
-
-        <Toolbar>
-          {/* The bar the tasks have: the name and a round plus beside it on
-            the left, the rooms on the right — TRA-98. On a phone the name is
-            the tab menu's, and the plus goes to the end of the row, where
-            what it opens has room to open into.
-
-            An extra room is made inside the project and does not live apart
-            from it. A room for a few people is a different room on the same
-            project rather than the same room with a filter. */}
-          {!conversationId && (
-            <span className="mr-auto flex shrink-0 items-center gap-3">
-              <PageTitle>{LABEL.messages}</PageTitle>
-              {broad && newChannel}
-            </span>
+              {alone ? (
+                <PersonFace actorId={room.other_id ?? ''} name={room.others ?? ''} meId={meId}>
+                  <span data-dm-head className="flex min-w-px items-center gap-2 pl-2">
+                    <Avatar
+                      name={room.others ?? 'Direct'}
+                      id={room.other_id ?? ''}
+                      url={members.find((x) => x.actor_id === room.other_id)?.avatar_url ?? null}
+                      size={28}
+                      {...(room.other_presence ? { presence: room.other_presence } : {})}
+                    />
+                    <h1 className="truncate text-lg font-medium text-ink">{room.others}</h1>
+                  </span>
+                </PersonFace>
+              ) : (
+                title
+              )}
+              {people && !phone && <span className="ml-2 flex min-w-px items-center">{people}</span>}
+              {controls}
+            </Toolbar>
           )}
+
+          {inProject && (
+            <Toolbar>
+              {/* The bar the tasks have: the name and a round plus beside it
+                on the left, the rooms on the right — TRA-98. On a phone the
+                name is the tab menu's, and the plus goes to the end of the
+                row, where what it opens has room to open into.
+
+                An extra room is made inside the project and does not live
+                apart from it. A room for a few people is a different room on
+                the same project rather than the same room with a filter. */}
+              <span className="mr-auto flex shrink-0 items-center gap-3">
+                <PageTitle>{LABEL.messages}</PageTitle>
+                {broad && newChannel}
+              </span>
+              {/*
+              Tabs and not a menu.
+
+              A project has two or three rooms and they are read against each
+              other — which one has something in it, which one you are in. A
+              menu shows one at a time and hides that comparison behind a
+              click.
+            */}
+              {rooms.length > 0 && (
+                /* Shrinks and scrolls rather than spilling over the tab menu
+                 on a phone, where a third room is wider than the bar. */
+                <div className="flex min-w-px overflow-x-auto [scrollbar-width:none]">
+                  <Segments
+                    /*
+                     * Each room says what is waiting in it.
+                     *
+                     * The Chat tab counts every room of the project, so reading
+                     * one of two rooms leaves a 1 on the tab with nothing under
+                     * it saying where — which reads as a badge that did not
+                     * clear. The strip is the only place that can answer it:
+                     * the tab says there is something in Chat, and this says
+                     * which room.
+                     *
+                     * The room being read is zero whatever the last fetch said,
+                     * the same rule the sidebar goes by: nothing to undo if the
+                     * server is slow and nothing to go stale if it never answers.
+                     */
+                    items={rooms.map((r) => ({
+                      key: r.id,
+                      label: asChannelName(r.name ?? 'main'),
+                      attrs: { 'data-room': asChannelName(r.name ?? 'main') },
+                      count: r.id === roomId ? 0 : roomCount(r).count,
+                    }))}
+                    value={roomId ?? ''}
+                    onPick={(id) => {
+                      setRoomId(id)
+                      setThread(null)
+                    }}
+                  />
+                </div>
+              )}
+              {!broad && newChannel}
+            </Toolbar>
+          )}
+
           {/*
-          Tabs and not a menu.
-          
-          A project has two or three rooms and they are read against each
-          other — which one has something in it, which one you are in. A menu
-          shows one at a time and hides that comparison behind a click.
+          Who is in the room, said out loud, on its own line under the head
+          when the room was opened from the sidebar on a phone: the head
+          there has the width for the name alone.
+
+          It was never said anywhere: a channel for four people out of nine
+          looked exactly like one for all nine, and the only way to find out
+          was to say something in it and see who answered. Its height is
+          reserved and filled when the names arrive.
         */}
-          {!conversationId && rooms.length > 0 && (
-            /* Shrinks and scrolls rather than spilling over the tab menu
-             on a phone, where a third room is wider than the bar. */
-            <div className="flex min-w-px overflow-x-auto [scrollbar-width:none]">
-              <Segments
-                /*
-                 * Each room says what is waiting in it.
-                 *
-                 * The Chat tab counts every room of the project, so reading one
-                 * of two rooms leaves a 1 on the tab with nothing under it
-                 * saying where — which reads as a badge that did not clear. The
-                 * strip is the only place that can answer it: the tab says
-                 * there is something in Chat, and this says which room.
-                 *
-                 * The room being read is zero whatever the last fetch said, the
-                 * same rule the sidebar goes by: nothing to undo if the server
-                 * is slow and nothing to go stale if it never answers.
-                 */
-                items={rooms.map((r) => ({
-                  key: r.id,
-                  label: asChannelName(r.name ?? 'main'),
-                  attrs: { 'data-room': asChannelName(r.name ?? 'main') },
-                  count: r.id === roomId ? 0 : roomCount(r).count,
-                }))}
-                value={roomId ?? ''}
-                onPick={(id) => {
-                  setRoomId(id)
-                  setThread(null)
-                }}
-              />
-            </div>
+          {conversationId && room && !alone && phone && (
+            <div className="flex h-6 shrink-0 items-center gap-2 pb-3 box-content max-md:px-2">{people}</div>
           )}
-          {!conversationId && room && <Find value={words} onChange={setWords} label={W.findInChannel} testId="find-room" />}
-          {!broad && !conversationId && newChannel}
-        </Toolbar>
 
-        {/*
-        Who is in the room, said out loud.
-        
-        It was never said anywhere: a channel for four people out of nine
-        looked exactly like one for all nine, and the only way to find out was
-        to say something in it and see who answered.
-      */}
-        {/*
-        Drawn as soon as there is a room, filled when the names arrive.
-        
-        Behind `members.length > 0` it appeared a moment after the room did
-        and pushed the whole conversation down thirty-six pixels — which is
-        what "the chat jumps when it opens" was. A row that exists only once
-        its contents do is a row that moves everything below it, and the eye
-        is already reading by then. So it reserves its height and fills in.
-      */}
-        {room && !alone && (!conversationId || phone) && (
-          <div className="flex h-6 shrink-0 items-center gap-2 pb-3 box-content max-md:px-2">
-            {people}
-            {/* Its name, its people, and throwing it away — for whoever the
-              server says may. */}
-            <span className="ml-auto flex shrink-0 items-center gap-1">
-              {!conversationId && sharedButton(false)}
-              {!conversationId && <RoomNotify room={room} onChanged={refreshRooms} />}
-              {!conversationId && settings}
-            </span>
-          </div>
+          {(all ? true : listedSelf) && !room && <p className="text-base text-ink-2">{SAYS.noChannelHere}</p>}
+
+          {roomView({
+            meId,
+            messages,
+            ready,
+            thread,
+            field,
+            members,
+            bottom,
+            sheet,
+            atBottom,
+            column,
+            pinning,
+            roomId,
+            load,
+            older,
+            room,
+            newCount,
+            firstNew,
+            attach,
+            send,
+            openThread,
+            asked,
+            hits,
+            hitsNext,
+            moreHits,
+            reach,
+            react,
+            made,
+            canPromote,
+            promote,
+            edit,
+            remove,
+            mayDeleteSaid,
+            typists,
+            working,
+            runs,
+            sayTyping,
+          })}
+        </div>
+        {sharedShown && !paneHead && room && roomId && (
+          <Beside on={beside} shutting={!shared} frame={frame}>
+            <SharedPane
+              key={roomId}
+              roomId={roomId}
+              roomName={(room.channel ?? Boolean(room.project_id)) ? `#${roomName(room)}` : roomName(room)}
+              kind={sharedShown}
+              beside={beside}
+              onKind={(k) => onShared?.(k, roomId)}
+              onClose={() => onShared?.(null, roomId)}
+              onReach={fromShared}
+            />
+          </Beside>
         )}
-
-        {(all ? true : listedSelf) && !room && <p className="text-base text-ink-2">{SAYS.noChannelHere}</p>}
-
-        {roomView({
-          meId,
-          messages,
-          ready,
-          thread,
-          field,
-          members,
-          bottom,
-          sheet,
-          atBottom,
-          column,
-          pinning,
-          roomId,
-          load,
-          older,
-          room,
-          newCount,
-          firstNew,
-          attach,
-          send,
-          openThread,
-          asked,
-          hits,
-          hitsNext,
-          moreHits,
-          reach,
-          react,
-          made,
-          canPromote,
-          promote,
-          edit,
-          remove,
-          mayDeleteSaid,
-          typists,
-          working,
-          runs,
-          sayTyping,
-        })}
+        {paneHead && room && roomId && (
+          <Beside on={beside} shutting={!head} frame={frame}>
+            <ThreadPane
+              roomId={roomId}
+              head={paneHead}
+              roomName={room.name ?? room.others ?? ''}
+              meId={meId}
+              people={members}
+              projectId={room.project_id ?? null}
+              beat={beat}
+              beside={beside}
+              onClose={shutThread}
+              onSent={() => void load()}
+              onReact={react}
+              onPromote={canPromote ? promote : undefined}
+              made={made}
+              mayDelete={mayDeleteSaid}
+              onEdit={edit}
+              onDelete={remove}
+              typists={typists}
+              working={working}
+              runs={runs}
+              onTyping={() => sayTyping(paneHead.id)}
+              alsoTo={(room.channel ?? Boolean(room.project_id)) ? `#${roomName(room)}` : roomName(room)}
+              atButton={!alone}
+              onAlso={{
+                put: (m) => setMessages((had) => [...had, m].sort((a, b) => a.created_at.localeCompare(b.created_at))),
+                drop: (id) => setMessages((had) => had.filter((m) => m.id !== id)),
+              }}
+            />
+          </Beside>
+        )}
       </div>
-      {sharedShown && !paneHead && room && roomId && (
-        <Beside on={beside} shutting={!shared} frame={frame}>
-          <SharedPane
-            key={roomId}
-            roomId={roomId}
-            roomName={(room.channel ?? Boolean(room.project_id)) ? `#${roomName(room)}` : roomName(room)}
-            kind={sharedShown}
-            beside={beside}
-            onKind={(k) => onShared?.(k, roomId)}
-            onClose={() => onShared?.(null, roomId)}
-            onReach={fromShared}
-          />
-        </Beside>
-      )}
-      {paneHead && room && roomId && (
-        <Beside on={beside} shutting={!head} frame={frame}>
-          <ThreadPane
-            roomId={roomId}
-            head={paneHead}
-            roomName={room.name ?? room.others ?? ''}
-            meId={meId}
-            people={members}
-            projectId={room.project_id ?? null}
-            beat={beat}
-            beside={beside}
-            onClose={shutThread}
-            onSent={() => void load()}
-            onReact={react}
-            onPromote={canPromote ? promote : undefined}
-            made={made}
-            mayDelete={mayDeleteSaid}
-            onEdit={edit}
-            onDelete={remove}
-            typists={typists}
-            working={working}
-            runs={runs}
-            onTyping={() => sayTyping(paneHead.id)}
-            alsoTo={(room.channel ?? Boolean(room.project_id)) ? `#${roomName(room)}` : roomName(room)}
-            atButton={!alone}
-            onAlso={{
-              put: (m) => setMessages((had) => [...had, m].sort((a, b) => a.created_at.localeCompare(b.created_at))),
-              drop: (id) => setMessages((had) => had.filter((m) => m.id !== id)),
-            }}
-          />
-        </Beside>
-      )}
-    </div>
+    </>
   )
 }
 

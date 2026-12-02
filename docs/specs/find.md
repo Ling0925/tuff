@@ -3,7 +3,8 @@
 The palette answers "take me to the thing I am thinking of" across the
 workspace. Three screens hold more than a person can scroll through and are
 asked a narrower question — *where in here was that said*: a room, a
-project's Docs, and its Activity. Each gets a magnifier in its bar that
+project's Docs, and its Activity. Each gets a magnifier in its bar — a
+room's in its head, first of its four round buttons — that
 narrows what that screen shows. It is not a second search: nothing it finds
 is outside the screen it is on, and the palette stays the one place to
 look across everything.

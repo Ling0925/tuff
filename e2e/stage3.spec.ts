@@ -18,6 +18,76 @@ test('a project can hold more than one room, and both are offered', async ({ pag
   await expect(page.locator('[data-room="launch"]')).toBeVisible()
 })
 
+test("a project's room has the head the room has from the sidebar, and keeps it still when the channel changes", async ({ page }) => {
+  /*
+   * One room, one head — `docs/specs/room-people.md`. Inside a project it
+   * was a line of names with three bare marks under the tool's bar and the
+   * magnifier up on the bar; from the sidebar, the name, its people and four
+   * round buttons. Now the row under the tool's bar is the sidebar's head:
+   * the same parts in the same order, at the same size.
+   */
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await openChat(page)
+  const head = page.locator('[data-room-head]')
+  const order = ['find-room', 'open-shared', 'room-notify', 'room-settings']
+  const controls = async (scope: Locator) => {
+    const boxes = []
+    for (const id of order) {
+      const b = await scope.getByTestId(id).boundingBox()
+      expect(b, id).not.toBeNull()
+      boxes.push(b!)
+    }
+    return boxes
+  }
+  await page.locator('main').locator('[data-room="launch"]').click()
+  await expect(head.locator('[data-room-title]')).toHaveText('launch', { timeout: 15_000 })
+  await expect(head.locator('[data-members]')).toBeVisible()
+  // The magnifier is the room's, with the room's other controls — not on the tool's bar.
+  await expect(page.locator('[data-tool-bar] [data-testid="find-room"]')).toHaveCount(0)
+  const inProject = await controls(head)
+  for (const [i, b] of inProject.entries()) {
+    expect([b.width, b.height]).toEqual([36, 36])
+    if (i > 0) expect(b.x).toBeGreaterThan(inProject[i - 1]!.x)
+  }
+  const row = (await head.boundingBox())!
+  expect(row.height).toBe(36)
+  const titleSize = await head.locator('[data-room-title]').evaluate((e) => getComputedStyle(e).fontSize)
+
+  /* Another channel, picked on the switcher: the row changes in place —
+     never another height, and the gear at the end does not move while the
+     name and the people beside it change. */
+  const gearX: number[] = []
+  await page.exposeFunction('gearAt', (x: number) => gearX.push(x))
+  await page.evaluate(() => {
+    const until = performance.now() + 1500
+    const look = () => {
+      const gear = document.querySelector('[data-room-head] [data-testid="room-settings"]')
+      if (gear) (window as unknown as { gearAt: (x: number) => void }).gearAt(Math.round(gear.getBoundingClientRect().right))
+      if (performance.now() < until) requestAnimationFrame(look)
+    }
+    requestAnimationFrame(look)
+  })
+  const heights = await drawnWhole(page, '[data-room-head]', () => page.locator('main').locator('[data-room="main"]').click())
+  expect(heights).toEqual([36])
+  await expect(head.locator('[data-room-title]')).toHaveText('main')
+  expect(new Set(gearX).size).toBe(1)
+
+  // The same room opened from the sidebar: the same four, the same size, the same type.
+  const id = /\/messages\/([^/?]+)/.exec(page.url())![1]!
+  const ws = new URL(page.url()).pathname.split('/')[1]!
+  await page.goto(`/${ws}/chat/${id}`)
+  const bar = page.locator('[data-room-bar]')
+  await expect(bar.locator('[data-room-title]')).toHaveText(/-main$/, { timeout: 15_000 })
+  const fromSidebar = await controls(bar)
+  expect(fromSidebar.map((b) => [b.width, b.height])).toEqual(inProject.map((b) => [b.width, b.height]))
+  // The gaps between them, too.
+  const gaps = (bs: { x: number; width: number }[]) => bs.slice(1).map((b, i) => Math.round(b.x - bs[i]!.x - bs[i]!.width))
+  expect(gaps(fromSidebar)).toEqual(gaps(inProject))
+  expect(await bar.locator('[data-room-title]').evaluate((e) => getComputedStyle(e).fontSize)).toBe(titleSize)
+  // The sidebar's bar is that row of thirty-six with eight above and below it, and its rule.
+  expect(await bar.evaluate((e) => e.clientHeight - 16)).toBe(36)
+})
+
 test('a message arrives and can become a task', async ({ page }) => {
   await openChat(page)
   const said = `Shall we move the launch ${Date.now()}`

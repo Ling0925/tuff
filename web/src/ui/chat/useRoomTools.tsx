@@ -432,9 +432,8 @@ export function useRoomTools({
     />
   )
 
-  /* Who is in the room, and the way to its settings — on the head's own line
-     when the room was opened from the sidebar, on a line under the tabs
-     inside a project. */
+  /* Who is in the room, and the way to its settings — on the room's head,
+     opened from the sidebar or under a project's tool bar. */
   const besides = room?.project_id && !few ? W.wholeProject : ''
   /* On a phone three names do not fit beside the faces, and they ran on
      under what came after them: the first of the others, and how many more. Somebody else first, since you know you are there. */
@@ -451,13 +450,18 @@ export function useRoomTools({
                  counting the others; the row under it counting you too
                  said "+2" beside it. So it says how many. */
               { face: group ? W.peopleCount(members.length) : <FirstAndMore names={named} after={besides} /> }
-            : {})}
+            : phone && !conversationId && members.length > 3
+              ? /* Beside a project room's four round buttons a phone has
+                   the width for how many and not for whose: "4 people ·
+                   every" was cut mid-word. The list says the rest. */
+                { face: W.peopleCount(members.length) }
+              : {})}
         />
       </span>
     ) : null
   const settings = room ? (
     <RoomSettings
-      round={Boolean(conversationId)}
+      round
       members={members}
       chosen={few}
       meId={meId}
