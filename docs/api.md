@@ -1727,18 +1727,25 @@ its times, zone, repeat, reminder, people or deletion change, when a
 person's account zone changes (for each all-day event they are on), when
 a person joins the workspace or comes back to it (for each event they
 are on there), and when its project is archived or back, deleted, or has
-its Calendar turned off or on; they lock the rows in the order of their
-ids (`event_next_queue`). A pass reads only those whose moment has come,
-by an index, oldest first, pages of a thousand by the moment and the id
-for at most five seconds, at most a thousand of one workspace's a round
-before it passes over the rest of them and reads on, starting a new
-round from the oldest at the end (`events_due_reminding`, the worker's,
-`p_full` the workspaces that have had their share — one row per event
-with its people, `actor_ids` and `actor_zones`, and its `generation`),
-then moves each on (`event_reminders_next`, only where the generation is
-still the one read, and only the rows it can lock at once; one whose
-note failed to be written, or that was changed since the pass read it,
-is left to be read again). And at
+its Calendar turned off or on; they run once a statement and lock the
+rows in the order of their ids, one transaction at a time
+(`event_next_queue`, its advisory lock, migration 368). A pass reads
+only those whose moment has come, by an index, oldest first, pages of a
+thousand by the moment and the id for at most five seconds — looked at
+after every note — at most a thousand of one workspace's events and
+notes a round (an event one, each note after its first one more) before
+it passes over the rest of them and reads on, starting a new round from
+the oldest at the end only if the round wrote something
+(`events_due_reminding`, the worker's, `p_full` the workspaces that have
+had their share — one row per event with its people, `actor_ids` and
+`actor_zones`, and its `generation`); asks once a page which of its
+reminders were sent already (`event_reminders_done`, the worker's,
+migration 368); then moves on each event all of whose reminders went
+(`event_reminders_next`, only where the generation is still the one
+read, and only the rows it can lock at once, answering the ids it
+wrote; one whose note failed to be written, that was changed since the
+pass read it, or whose share or time ran out part-way through its
+people, is left to be read again). And at
 most once in fifteen minutes per event and person, however it is moved
 (`event_reminder.reminded_at`). Not held by quiet hours, never merged. Its
 push opens the event's window, as every event note's does, and carries

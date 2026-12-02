@@ -1558,3 +1558,178 @@ test('everybody on an event gone from the workspace, it waits for never; one bac
   await remindEventsDue(minus(U, 10 * 60_000 - 25_000))
   assert.equal((await starts(s.ada.actorId, again.id)).length, 1)
 })
+
+/* ------------------------------------------------- the review of 8d0b318a */
+
+/** A clock that counts how often it is read: a budget in reads, not in milliseconds. */
+function counting() {
+  let n = 0
+  const clock = () => n++
+  return Object.assign(clock, { reads: () => n })
+}
+
+test('a workspace with many events of many people due at once leaves another’s reminder its turn in the same pass; one cut off part-way is finished later, nobody twice', async () => {
+  const s = await scene()
+  const o = await scene()
+  const people = [s.ada.actorId]
+  for (let i = 0; i < 4; i++) people.push((await addPerson(s.ctx, s.workspaceId, 'member', [s.project])).actorId)
+  /* Twelve events of five people each, at one moment — sixty notes. */
+  const T = '2033-03-08T10:07:00.000Z'
+  const ids = await asTableOwner()<{ id: string }[]>`
+    insert into event (id, workspace_id, project_id, author_id, title, all_day, starts_at, ends_at, time_zone,
+                       participant_ids, reminder_minutes)
+    select gen_random_uuid(), ${s.workspaceId}, ${s.project}, ${s.ctx.actorId}, 'Review ' || g, false,
+           ${T}::timestamptz, ${T}::timestamptz + interval '30 minutes', 'UTC', ${people}::uuid[], 10
+    from generate_series(1, 12) g
+    returning id`
+  const flood = ids.map((r) => r.id)
+  /* Each event: how many of its notes were written, and its next moment. */
+  const state = async () =>
+    asTableOwner()<{ id: string; notes: number; people: number; at: string }[]>`
+      select n.event_id as id, n.remind_at::text as at,
+             (select count(*)::int from notification x where x.object_id = n.event_id and x.kind = 'starts') as notes,
+             (select count(distinct x.actor_id)::int from notification x where x.object_id = n.event_id and x.kind = 'starts') as people
+      from event_next n where n.event_id = any(${flood}::uuid[])`
+  try {
+    /* Behind the flood in line: queued after it. */
+    const due = await make(o, o.token, timed(T, { participant_ids: [o.ada.actorId] }))
+    const now = minus(T, 10 * 60_000 - 5_000)
+    /* A share of eight: the first event's five notes and three of the
+       second's, then the other workspace's, in the first round. Counted in
+       events, the share was eight events — forty notes ahead of it, and the
+       budget gone first. */
+    await remindEventsDue(now, EVENT_REMIND_GRACE_MS, 1000, 25, 8, counting())
+    assert.equal((await starts(o.ada.actorId, due.id)).length, 1)
+    const first = (await state()).reduce((n, r) => n + r.notes, 0)
+    assert.ok(first > 0 && first < 60, `${first} of the flood's sixty sent in the first pass`)
+
+    /* Passes whose time is gone after a note each: an event is cut off
+       part-way through its people, again and again — left where it is,
+       never moved past them — and finished by the passes after. */
+    let cut = false
+    for (let pass = 0; pass < 200; pass++) {
+      const rows = await state()
+      for (const r of rows) {
+        assert.equal(r.notes, r.people, 'nobody reminded twice')
+        if (r.notes === people.length) assert.equal(r.at, 'infinity', 'an event with everybody reminded is moved on')
+        else {
+          assert.notEqual(r.at, 'infinity', 'an event with somebody left to remind is not moved on')
+          if (r.notes > 0) cut = true
+        }
+      }
+      if (rows.every((r) => r.at === 'infinity')) break
+      await remindEventsDue(now, EVENT_REMIND_GRACE_MS, 1000, 0, 8)
+    }
+    assert.ok(cut, 'an event was cut off part-way')
+    const end = await state()
+    assert.equal(end.length, 12)
+    for (const r of end) {
+      assert.equal(r.at, 'infinity')
+      assert.equal(r.notes, people.length)
+      assert.equal(r.people, people.length)
+    }
+    assert.equal((await starts(o.ada.actorId, due.id)).length, 1)
+  } finally {
+    await asTableOwner()`delete from event where id = any(${flood}::uuid[])`
+  }
+})
+
+test('a pass whose rows are locked by a request ends rather than reading them round after round', async () => {
+  const s = await scene()
+  const now = at('2033-09-06T00:00:00Z')
+  /* Everything else due by then moved on first, so the round is these alone. */
+  await remindEventsDue(now)
+  const ids = await asTableOwner()<{ id: string }[]>`
+    insert into event (id, workspace_id, project_id, author_id, title, all_day, starts_on, ends_on, time_zone,
+                       participant_ids, reminder_minutes)
+    select gen_random_uuid(), ${s.workspaceId}, ${s.project}, ${s.ctx.actorId}, 'Offsite ' || g, true,
+           '2034-06-01', '2034-06-01', 'UTC', array[${s.ada.actorId}]::uuid[], 0
+    from generate_series(1, 5) g
+    returning id`
+  const held = ids.map((r) => r.id)
+  const due = async () =>
+    (
+      await asTableOwner()<{ n: number }[]>`
+      select count(*)::int as n from event_next where event_id = any(${held}::uuid[]) and remind_at <= ${now.toISOString()}::timestamptz`
+    )[0]!.n
+  try {
+    const clock = counting()
+    await asTableOwner().begin(async (tx) => {
+      /* A request working them out again holds their rows. */
+      await tx`select event_id from event_next where event_id = any(${held}::uuid[]) for update`
+      /* Two a round, none of them written: the round wrote nothing, and the
+         pass ends — it counted them moved, and started the round again
+         until its whole budget was gone. */
+      await remindEventsDue(now, EVENT_REMIND_GRACE_MS, 1000, 100_000, 2, clock)
+    })
+    assert.ok(clock.reads() < 20, `the clock was read ${clock.reads()} times`)
+    assert.equal(await due(), 5)
+    /* Let go, the next pass moves them on. */
+    await remindEventsDue(now)
+    assert.equal(await due(), 0)
+  } finally {
+    await asTableOwner()`delete from event where id = any(${held}::uuid[])`
+  }
+})
+
+test('people brought back in one statement, beside a project archived and back, have every event they are on worked out again', async () => {
+  const s = await scene()
+  const people = [s.ada.actorId]
+  for (let i = 0; i < 5; i++) people.push((await addPerson(s.ctx, s.workspaceId, 'member', [s.project])).actorId)
+  const T = '2033-11-08T10:07:00.000Z'
+  const ids = await asTableOwner()<{ id: string }[]>`
+    insert into event (id, workspace_id, project_id, author_id, title, all_day, starts_at, ends_at, time_zone,
+                       participant_ids, reminder_minutes)
+    select gen_random_uuid(), ${s.workspaceId}, ${s.project}, ${s.ctx.actorId}, 'Sync ' || g, false,
+           ${T}::timestamptz, ${T}::timestamptz + interval '30 minutes', 'UTC',
+           array[(${people}::uuid[])[1 + g % 6], (${people}::uuid[])[1 + (g * 5 + 1) % 6]]::uuid[], 10
+    from generate_series(1, 60) g
+    returning id`
+  const evs = ids.map((r) => r.id)
+  const waiting = async () =>
+    (
+      await asTableOwner()<{ n: number }[]>`
+      select count(*)::int as n from event_next where event_id = any(${evs}::uuid[]) and remind_at <= now()`
+    )[0]!.n
+  const never = async () =>
+    (
+      await asTableOwner()<{ n: number }[]>`
+      select count(*)::int as n from event_next where event_id = any(${evs}::uuid[]) and remind_at = 'infinity'`
+    )[0]!.n
+  const owner = asTableOwner()
+  const flip = async () => {
+    await owner`update project set archived_at = now() where id = ${s.project}`
+    await owner`update project set archived_at = null where id = ${s.project}`
+  }
+  /* Everybody gone: worked out again, nobody to remind, it waits for never. */
+  const leave = async () => {
+    await owner`
+      update membership set deleted_at = now()
+      where workspace_id = ${s.workspaceId} and actor_id = any(${people}::uuid[])`
+    await flip()
+    await remindEventsDue(at('2033-11-01T00:00:00Z'))
+    assert.equal(await never(), 60)
+  }
+  const back = () => owner`
+    update membership set deleted_at = null
+    where workspace_id = ${s.workspaceId} and actor_id = any(${people}::uuid[])`
+  try {
+    await remindEventsDue(at('2033-11-01T00:00:00Z'))
+    assert.equal(await waiting(), 0)
+    /* All back in one statement, as a workspace restored brings them: every
+       event any of them is on, queued once. */
+    await leave()
+    await back()
+    assert.equal(await waiting(), 60)
+    /* And again while the project is archived and back beside it, the two
+       queueing the same rows: both finish. */
+    await leave()
+    const flips = (async () => {
+      for (let i = 0; i < 10; i++) await flip()
+    })()
+    await Promise.all([back(), flips])
+    assert.equal(await waiting(), 60)
+  } finally {
+    await asTableOwner()`delete from event where id = any(${evs}::uuid[])`
+  }
+})
