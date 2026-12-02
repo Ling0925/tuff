@@ -669,7 +669,9 @@ function MyCalendar({ tab, onOpen }: { tab: MyTab; onOpen: (t: Mine) => void }) 
        new to this visit; they are laid in whatever moved since. */
     void Promise.all(
       cal.grid.weeks
-        .filter((w) => !read.current.has(weekKey(w)))
+        /* Or read already, and let go of by the memory since: asked again,
+           or the week stays empty for the rest of the visit. */
+        .filter((w) => !read.current.has(weekKey(w)) || !recall(weekKey(w)))
         .map(async (w) => {
           /* Read ahead a moment ago, by the button's hover or press, and
              laid in before the paint: not asked again. Still in the air,

@@ -78,17 +78,32 @@ export function remember<T>(key: string, value: T): T {
 const ONE_THING = /^(task|file|post|person|history|activity|room-messages|room-members|candidates|calendar|my-calendar):/
 const ONE_THING_IN_MEMORY = 60
 const ONE_THING_ON_DISK = 120
+/* A calendar's weeks are counted apart from the things, and held to more of
+   them. Counted together, the tasks a month's weeks hand to `seen` pushed out
+   the weeks themselves: My Tasks pressed from Created back to Assigned found
+   Assigned's weeks gone, already read that visit, and drew its events alone
+   (caught by the browser test under load, 2 December 2026). A month is
+   eighteen weeks a tab; this keeps a few tabs' and projects' windows. */
+const WEEKS = /^(calendar|my-calendar):/
+const WEEKS_IN_MEMORY = 160
 function bound(): void {
   /* A board's keys carry its namespace in front: `board|task:…`. */
-  const isThing = (k: string) => ONE_THING.test(k) || ONE_THING.test(k.slice(k.indexOf('|') + 1))
-  let things = 0
-  for (const k of last.keys()) if (isThing(k)) things++
-  if (things <= ONE_THING_IN_MEMORY) return
-  for (const k of last.keys()) {
-    if (things <= ONE_THING_IN_MEMORY) break
-    if (isThing(k)) {
-      last.delete(k)
-      things--
+  const bare = (k: string) => k.slice(k.indexOf('|') + 1)
+  const isWeek = (k: string) => WEEKS.test(k) || WEEKS.test(bare(k))
+  const isThing = (k: string) => !isWeek(k) && (ONE_THING.test(k) || ONE_THING.test(bare(k)))
+  for (const [is, most] of [
+    [isThing, ONE_THING_IN_MEMORY],
+    [isWeek, WEEKS_IN_MEMORY],
+  ] as const) {
+    let held = 0
+    for (const k of last.keys()) if (is(k)) held++
+    if (held <= most) continue
+    for (const k of last.keys()) {
+      if (held <= most) break
+      if (is(k)) {
+        last.delete(k)
+        held--
+      }
     }
   }
 }
