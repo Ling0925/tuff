@@ -58,9 +58,32 @@ export function fitted(told: Told, size: (t: Told) => number, most = PUSH_BYTES_
   const { join: _join, ...bare } = told
   const short = cut(bare, size, most, 0)
   if (short) return short
-  const least: Told = { ...bare, title: cutBytes(bare.title, TITLE_LEAST), ...(bare.body ? { body: '' } : {}) }
-  const room = most - size(least)
-  return { ...least, ...(bare.body ? { body: cutBytes(bare.body, Math.max(0, room)) } : {}) }
+  /* The line cut too, measured again each time: a character JSON escapes
+     is longer sent than it is, so a cut by its own bytes is not trusted. */
+  let t: Told = { ...bare, title: cutBytes(bare.title, TITLE_LEAST) }
+  const body = t.body ?? ''
+  const base = size({ ...t, body: '' })
+  const room = most - base
+  if (body && size(t) > most) {
+    /* Scaled by what the line takes sent against the room it has, and
+       measured again, until it fits. */
+    let keep = bytes(body)
+    let fits = false
+    for (let i = 0; i < 16 && keep > 0; i++) {
+      const tried = { ...t, body: cutBytes(body, keep) }
+      const sent = size(tried)
+      if (sent <= most) {
+        t = tried
+        fits = true
+        break
+      }
+      keep = Math.floor((keep * room) / (sent - base)) - 1
+    }
+    if (!fits) t = { ...t, body: '' }
+  }
+  /* Nothing more to cut that is ours: the address and the tag are the
+     product's own, a few dozen bytes. */
+  return size(t) <= most ? t : { ...t, title: '', body: '' }
 }
 
 /** A payload's bytes as JSON. */

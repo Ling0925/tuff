@@ -39,6 +39,17 @@ export type Repeat = z.infer<typeof Repeat>
 
 const DAY = 86_400_000
 
+/**
+ * The days an event may be on, its first and its last.
+ * The security review of 2 December 2026: a date the
+ * database takes reaches back to the year 1, and a repeat begun then was
+ * worked out from then on every read. Asked by the server and again by the
+ * row (`event_years`, migration 364); and no read asks about days outside
+ * them (`rangeOf`, `occurrencesOf`).
+ */
+export const EVENT_EARLIEST = '1970-01-01'
+export const EVENT_LATEST = '2199-12-31'
+
 function parse(on: string): { y: number; m: number; d: number } {
   const [y, m, d] = on.split('-').map(Number)
   return { y: y!, m: m!, d: d! }
@@ -100,18 +111,24 @@ export function filled(rule: Repeat, anchor: string): Repeat {
 }
 
 /** The first date after `after` that a whole rule names. */
-function following(rule: Repeat, after: string): string {
+export function following(rule: Repeat, after: string): string {
   const n = rule.interval ?? 1
   if (rule.every === 'day') return addDays(after, n)
   if (rule.every === 'week') {
     const days = rule.weekdays?.length ? rule.weekdays : [weekdayOf(after)]
     /* Weeks counted from Monday to Monday; a day is on the rule when its
-       week is a whole number of intervals from the old date's week. */
-    for (let i = 1; i <= 7 * n + 7; i++) {
-      const on = addDays(after, i)
-      if ((weekOf(on) - weekOf(after)) % n === 0 && days.includes(weekdayOf(on))) return on
+       week is a whole number of intervals from the old date's week. So it
+       is a later day of this week, or the first of the week n on — worked
+       out, not walked: a day at a time was seven hundred steps for every
+       99 weeks (the second security review of 2 December 2026). */
+    const was = weekdayOf(after)
+    let later = 8
+    let soonest = 8
+    for (const d of days) {
+      if (d > was && d < later) later = d
+      if (d < soonest) soonest = d
     }
-    return addDays(after, 7 * n)
+    return later < 8 ? addDays(after, later - was) : addDays(after, 7 * n - was + soonest)
   }
   const { y, m } = parse(after)
   if (rule.every === 'month') {
@@ -182,9 +199,20 @@ export function daysBetween(a: string, b: string): number {
  */
 export function occurrencesOf(rule: Repeat, first: string, from: string, to: string, most = 400): string[] {
   const out: string[] = []
+  /* Only the days an event may have (`EVENT_EARLIEST` … `EVENT_LATEST`):
+     every date compared below is then four digits of year, and none is
+     ever written `+010000-…`, which sorts before `9999-…` as text and let
+     a monthly walk run on to the end of what a date can be — the second
+     security review of 2 December 2026. */
+  if (from > EVENT_LATEST || to < EVENT_EARLIEST || !/^\d{4}-/.test(from) || !/^\d{4}-/.test(to)) return out
+  if (from < EVENT_EARLIEST) from = EVENT_EARLIEST
+  if (to > EVENT_LATEST) to = EVENT_LATEST
   if (first > to || most <= 0) return out
   if (rule.from === 'done') return first >= from ? [first] : []
   const whole = filled(rule, first)
+  /* Every loop below takes a date it keeps from the first few steps on: a
+     few to come near `from`, then one a step. */
+  const steps = most + 16
   const n = whole.interval ?? 1
   if (whole.every === 'month' || whole.every === 'year') {
     /* After the first day, a monthly rule's dates are its day in every n-th
@@ -198,7 +226,7 @@ export function occurrencesOf(rule: Repeat, first: string, from: string, to: str
     const at0 = f.y * 12 + (whole.every === 'year' ? (whole.month ?? f.m) : f.m) - 1
     const w = parse(from)
     let j = Math.max(0, Math.floor((w.y * 12 + w.m - 1 - at0) / step) - 1)
-    for (; out.length < most; j++) {
+    for (let i = 0; i < steps && out.length < most; i++, j++) {
       const at = at0 + j * step
       const on = dayOf(Math.floor(at / 12), (at % 12) + 1, whole.day ?? f.d)
       if (on > to) break
@@ -217,11 +245,23 @@ export function occurrencesOf(rule: Repeat, first: string, from: string, to: str
     const back = addDays(first, (Math.floor(behind / period) - 1) * period)
     on = following(whole, back)
   }
-  for (let i = 0; i < 20_000 && on <= to && out.length < most; i++) {
+  for (let i = 0; i < steps && on <= to && out.length < most; i++) {
     if (on >= from) out.push(on)
     on = following(whole, on)
   }
   return out
+}
+
+/** The first date after `after` a whole rule names, found a day at a time for a week — what `following` was, for the test that holds it to it. */
+function followingByDays(rule: Repeat, after: string): string {
+  if (rule.every !== 'week') return following(rule, after)
+  const n = rule.interval ?? 1
+  const days = rule.weekdays?.length ? rule.weekdays : [weekdayOf(after)]
+  for (let i = 1; i <= 7 * n + 7; i++) {
+    const on = addDays(after, i)
+    if ((weekOf(on) - weekOf(after)) % n === 0 && days.includes(weekdayOf(on))) return on
+  }
+  return addDays(after, 7 * n)
 }
 
 /**
@@ -237,7 +277,7 @@ export function occurrencesWalked(rule: Repeat, first: string, from: string, to:
   let on = first
   for (let i = 0; i < 10_000_000 && on <= to && out.length < most; i++) {
     if (on >= from) out.push(on)
-    on = following(whole, on)
+    on = followingByDays(whole, on)
   }
   return out
 }
@@ -254,4 +294,25 @@ export function periodDays(rule: Repeat): number {
   if (rule.every === 'week') return 7 * n
   if (rule.every === 'month') return 28 * n
   return 365 * n
+}
+
+/**
+ * The fewest days between two dates a rule names from `first` on: its
+ * period's shortest, or for a week the smallest gap between the days it
+ * names, around the week and over the weeks it skips — and the gap from
+ * the first day, which is a date whatever the rule says, to the rule's next.
+ * A repeating event lasts less than this, so no two of its times overlap —
+ * the second security review of 2 December 2026: every day of the week, six
+ * days long, was thirteen copies a week.
+ */
+export function shortestGap(rule: Repeat, first: string): number {
+  const whole = filled(rule, first)
+  const n = whole.interval ?? 1
+  let gap = periodDays(whole)
+  if (whole.every === 'week' && whole.weekdays?.length) {
+    const days = [...new Set(whole.weekdays)].sort((a, b) => a - b)
+    for (let i = 1; i < days.length; i++) gap = Math.min(gap, days[i]! - days[i - 1]!)
+    gap = Math.min(gap, 7 * n - (days[days.length - 1]! - days[0]!))
+  }
+  return Math.min(gap, daysBetween(first, following(whole, first)))
 }

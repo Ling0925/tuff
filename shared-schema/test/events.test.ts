@@ -17,6 +17,7 @@ import {
   occurrencesWalked,
   readersKept,
   repeatFits,
+  shortestGap,
   wallClock,
   type PermissionInput,
   type Repeat,
@@ -166,7 +167,7 @@ test('the jump to the days asked for finds what walking every date from the firs
   for (let i = 0; i < 1500; i++) {
     const every = r.pick(['day', 'week', 'month', 'year'] as const)
     const rule: Repeat = { every }
-    if (r.int(0, 2) === 0) rule.interval = r.int(2, 12)
+    if (r.int(0, 2) === 0) rule.interval = r.pick([r.int(2, 12), r.int(13, 99)])
     if (every === 'week' && r.int(0, 1)) rule.weekdays = [...new Set([r.int(1, 7), r.int(1, 7), r.int(1, 7)])]
     if ((every === 'month' || every === 'year') && r.int(0, 1)) rule.day = r.pick([-1, 1, 15, 28, 29, 30, 31, r.int(1, 31)])
     if (every === 'year' && r.int(0, 1)) rule.month = r.int(1, 12)
@@ -285,4 +286,42 @@ test('a link is drawn as its host, a look-alike one in punycode', () => {
   /* A Cyrillic а in place of the Latin a. */
   assert.equal(linkHost('https://аpple.com/join'), 'xn--pple-43d.com')
   assert.equal(linkHost('not a link'), 'not a link')
+})
+
+/* ---------------------------------- the second review of 2 December 2026 */
+
+test('days outside 1970 to 2199 are asked about in vain, and never walked to', () => {
+  const monthly = { every: 'month' as const, day: 31 }
+  assert.deepEqual(occurrencesOf(monthly, '2026-01-31', '9999-09-25', '9999-12-30'), [])
+  assert.deepEqual(occurrencesOf({ every: 'year' as const }, '2026-01-31', '9999-01-01', '9999-12-31'), [])
+  assert.deepEqual(occurrencesOf({ every: 'day' as const }, '2026-01-31', '+010000-01-01', '+010000-02-01'), [])
+  assert.deepEqual(occurrencesOf(monthly, '2026-01-31', '1960-01-01', '1960-03-01'), [])
+  /* Asked across the last day, only up to it. */
+  assert.deepEqual(occurrencesOf(monthly, '2026-01-31', '2199-12-01', '2200-02-01'), ['2199-12-31'])
+  const daily = { all_day: true, starts_on: '2026-01-31', ends_on: '2026-01-31', time_zone: 'UTC', repeat: { every: 'day' as const } }
+  assert.deepEqual(occurrencesIn(daily, '9999-09-25', '9999-12-30'), [])
+})
+
+test('a weekly rule with a long interval finds its next week by arithmetic', () => {
+  /* Every 99 weeks on Monday, from a Wednesday: nothing in this window, at once. */
+  assert.deepEqual(occurrencesOf({ every: 'week', interval: 99, weekdays: [1] }, '2026-12-02', '2027-01-01', '2027-04-09'), [])
+  assert.deepEqual(occurrencesOf({ every: 'week', interval: 99, weekdays: [1] }, '2026-12-02', '2028-10-01', '2028-11-30'), ['2028-10-23'])
+})
+
+test('a repeat is shorter than the fewest days between two of its times', () => {
+  const days = (a: string, b: string) => ({ all_day: true, starts_on: a, ends_on: b, time_zone: 'UTC' })
+  /* Every day of the week: a day apart, whatever its period. */
+  assert.equal(shortestGap({ every: 'week', weekdays: [1, 2, 3, 4, 5, 6, 7] }, '2026-12-07'), 1)
+  assert.equal(repeatFits(days('2026-12-07', '2026-12-12'), { every: 'week', weekdays: [1, 2, 3, 4, 5, 6, 7] }), false)
+  assert.equal(repeatFits(days('2026-12-07', '2026-12-07'), { every: 'week', weekdays: [1, 2, 3, 4, 5, 6, 7] }), true)
+  /* Monday and Friday: four days apart in the week, three around it. */
+  assert.equal(shortestGap({ every: 'week', weekdays: [1, 5] }, '2026-12-07'), 3)
+  /* Every other week on Monday and Sunday: six days apart in its week, eight across the one skipped. */
+  assert.equal(shortestGap({ every: 'week', interval: 2, weekdays: [1, 7] }, '2026-12-07'), 6)
+  /* Monthly on the 6th from the 5th: the first day is a date, its next a day on. */
+  assert.equal(shortestGap({ every: 'month', day: 6 }, '2027-01-05'), 1)
+  assert.equal(repeatFits(days('2027-01-05', '2027-01-31'), { every: 'month', day: 6 }), false)
+  assert.equal(repeatFits(days('2027-01-06', '2027-01-31'), { every: 'month', day: 6 }), true)
+  assert.equal(shortestGap({ every: 'day', interval: 3 }, '2027-01-05'), 3)
+  assert.equal(shortestGap({ every: 'year' }, '2027-01-05'), 365)
 })

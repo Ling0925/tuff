@@ -389,7 +389,7 @@ export async function about(d: Due, language?: Language): Promise<Told | null> {
           }[]
         >`
         select e.title, e.number, e.deleted_at is not null as gone, e.link,
-               coalesce(e.link_origin = 'mcp', false) as by_token,
+               coalesce(e.link_origin in ('mcp', 'github', 'import'), false) as by_token,
                coalesce(e.deleted_at > now() - interval '1 day', true) as recent,
                p.slug::text, w.slug::text as ws
         from event e join project p on p.id = e.project_id and p.deleted_at is null

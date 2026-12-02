@@ -907,3 +907,12 @@ test('no push is bigger than its service takes: the title cut at a character, th
   const small = { title: 'Standup', url: '/x', join: 'https://meet.example.com/x' }
   assert.deepEqual(fitted(small, jsonBytes), small)
 })
+
+test('a line of characters JSON escapes is cut until the push fits, measured again each time', () => {
+  /* Each one six bytes sent, one byte as it is. */
+  const told = { title: '\u0001'.repeat(2000), body: '\u0001'.repeat(5000), url: '/ws/acme/events/3', join: 'https://meet.example.com/x' }
+  const fits = fitted(told, jsonBytes)
+  assert.ok(jsonBytes(fits) <= PUSH_BYTES_MOST, String(jsonBytes(fits)))
+  assert.equal(fits.join, undefined)
+  assert.ok((fits.body ?? '').length > 0)
+})

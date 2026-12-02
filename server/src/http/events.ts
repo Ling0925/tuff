@@ -258,6 +258,14 @@ function sameRule(a: Repeat | null, b: Repeat | null): boolean {
   return said(a) === said(b)
 }
 
+/**
+ * Where a link was set from, as `event.link_origin` keeps it: a token, GitHub
+ * or an import by name — none of them a person's press, and none of them
+ * a *Join* on a push — or the web.
+ */
+const setFrom = (ctx: AuthContext): 'mcp' | 'github' | 'import' | 'web' =>
+  ctx.viaMcp ? 'mcp' : ctx.viaGithub ? 'github' : ctx.viaImport ? 'import' : 'web'
+
 const linkFrom = (link: string | null | undefined): string | null | Refusal => {
   if (link === undefined || link === null || link.trim() === '') return null
   return eventLinkOk(link.trim()) ? link.trim() : { refused: 'A link starts with http:// or https://.' }
@@ -358,15 +366,34 @@ async function byDays(c: Context<{ Variables: Vars }>, which: { projectId: strin
       order by first_day, id
       limit ${limit + 1}`
   })
-  const page = rows.slice(0, limit)
-  const last = page[page.length - 1]
-  return c.json({
+  /* At most `OCCURRENCES_PAGE_MOST` times in one answer, across its rows:
+     the page stops at the row that reaches it, and the cursor reads on from
+     there — five hundred daily events were thirty thousand times worked out
+     in one read (the second security review of 2 December 2026). */
+  const out: ReturnType<typeof listed>[] = []
+  let drawn = 0
+  let last: Row | undefined
+  let stopped = false
+  for (const r of rows.slice(0, limit)) {
+    if (drawn >= OCCURRENCES_PAGE_MOST) {
+      stopped = true
+      break
+    }
+    const e = listed(ctx, r, range.from, range.to)
+    drawn += e.occurrences.length
+    last = r
     /* An event is on these days when one of its times is; a repeating one
        begun before them may have none here. */
-    events: page.map((r) => listed(ctx, r, range.from, range.to)).filter((e) => e.occurrences.length > 0),
-    next_cursor: rows.length > limit && last ? `${last.first_day}|${last.id}` : null,
+    if (e.occurrences.length > 0) out.push(e)
+  }
+  return c.json({
+    events: out,
+    next_cursor: (stopped || rows.length > limit) && last ? `${last.first_day}|${last.id}` : null,
   })
 }
+
+/** The most times of events one read answers with, across its rows. */
+export const OCCURRENCES_PAGE_MOST = 2000
 
 events.get('/projects/:projectId/events', async (c) => {
   if (c.req.query('from') === undefined && c.req.query('to') === undefined) return c.json({ error: { code: 'invalid' } }, 400)
@@ -427,7 +454,7 @@ events.post('/projects/:projectId/events', async (c) => {
                 ${body ? tx.json(body as never) : null}, ${t.all_day}, ${t.starts_at}, ${t.ends_at},
                 ${t.starts_on}, ${t.ends_on}, ${t.time_zone}, ${link}, ${people}::uuid[],
                 ${repeat ? tx.json(repeat as never) : null}, ${reminder}, ${ctx.viaMcp ? 'mcp' : 'web'}::origin_kind,
-                ${link ? (ctx.viaMcp ? 'mcp' : 'web') : null}::origin_kind)
+                ${link ? setFrom(ctx) : null}::origin_kind)
         returning number`
       await record(tx, ctx, 'event.create', { projectId, objectType: 'event', objectId: id, meta: { title: sent.data.title } })
       const who = await doer(tx, ctx.actorId)
@@ -497,7 +524,7 @@ events.patch('/events/:id', async (c) => {
           all_day = ${t.all_day}, starts_at = ${t.starts_at}, ends_at = ${t.ends_at},
           starts_on = ${t.starts_on}, ends_on = ${t.ends_on}, time_zone = ${t.time_zone},
           link = ${newLink},
-          ${linked ? tx`link_origin = ${newLink ? (ctx.viaMcp ? 'mcp' : 'web') : null}::origin_kind,` : tx``}
+          ${linked ? tx`link_origin = ${newLink ? setFrom(ctx) : null}::origin_kind,` : tx``}
           participant_ids = ${people}::uuid[],
           repeat = ${repeat ? tx.json(repeat as never) : null},
           reminder_minutes = ${reminder}
@@ -518,7 +545,8 @@ events.patch('/events/:id', async (c) => {
         meta: { title: sent.data.title ?? was.title, ...(moved ? { moved: true } : {}), ...(linked ? { link_changed: true } : {}) },
       })
       const who = await doer(tx, ctx.actorId)
-      await tell(tx, ctx, id, added, 'added', (l) => LINES(l).addedToEvent(who(l)))
+      /* Taken off and put back over and over is one note too. */
+      await tell(tx, ctx, id, added, 'added', (l) => LINES(l).addedToEvent(who(l)), true)
       /* Who was on it already hears of a move and a new link — each in place
          of the last unread one of its kind, so moving an event over and over
          is one note and not a pile of them. */

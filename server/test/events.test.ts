@@ -1055,40 +1055,150 @@ test('a pass reads a page of events after where the last stopped, and only a rul
   const b = await make(s, s.token, timed(T, { participant_ids: [s.ada.actorId] }))
   const c = await make(s, s.token, timed(T, { participant_ids: [s.ada.actorId] }))
   const now = minus(T, 10 * 60_000 - 5_000)
-  /* A page of one after the first: never the first, never the third. */
-  let page = await remindPage(now, EVENT_REMIND_GRACE_MS, a.id, 1)
-  assert.equal((await starts(s.ada.actorId, a.id)).length, 0)
-  assert.equal((await starts(s.ada.actorId, c.id)).length, 0)
-  /* Read on, page by page, to the third: each reminded once. */
-  for (let i = 0; i < 1000 && page.next && page.next < c.id; i++) page = await remindPage(now, EVENT_REMIND_GRACE_MS, page.next, 1)
-  assert.equal((await starts(s.ada.actorId, b.id)).length, 1)
-  assert.equal((await starts(s.ada.actorId, c.id)).length, 1)
+  /* Pages of one, read on to the end: each reminded once, by its own page. */
+  let page = await remindPage(now, EVENT_REMIND_GRACE_MS, null, 1)
+  let pages = 1
+  for (; pages < 10_000 && page.next; pages++) page = await remindPage(now, EVENT_REMIND_GRACE_MS, page.next, 1)
+  assert.ok(pages >= 3, String(pages))
+  for (const e of [a, b, c]) assert.equal((await starts(s.ada.actorId, e.id)).length, 1)
 
-  /* A monthly event on the 15th is read on days that hold a 15th, not on others. */
+  /* Each event keeps the moment of its next reminder, and a pass reads only
+     those whose moment has come: a monthly one on the 15th at 10:07 is not
+     read on the 10th, and is on the 15th at 09:57. */
+  const remindAt = async (id: string) =>
+    (await asTableOwner()<{ at: string }[]>`select remind_at::text as at from event_next where event_id = ${id}`)[0]?.at
   const monthly = await make(
     s,
     s.token,
     timed('2031-01-15T10:07:00.000Z', { participant_ids: [s.ada.actorId], repeat: { every: 'month' } }),
   )
-  const read = (from: string, to: string) =>
+  assert.equal(await remindAt(monthly.id), '-infinity')
+  await remindEventsDue(at('2031-03-01T00:00:00Z'))
+  assert.equal(new Date((await remindAt(monthly.id))!).toISOString(), '2031-03-15T09:57:00.000Z')
+  const read = (when: string) =>
     asWorker(
       (tx) =>
-        tx<{ id: string; actor_ids: string[] }[]>`select id, actor_ids from events_to_remind(${from}::date, ${to}::date, null, 100000)`,
+        tx<{ id: string; actor_ids: string[] }[]>`select id, actor_ids from events_due_reminding(${when}::timestamptz, null, null, 100000)`,
     )
   assert.equal(
-    (await read('2031-03-01', '2031-03-06')).some((r) => r.id === monthly.id),
+    (await read('2031-03-10T00:00:00Z')).some((r) => r.id === monthly.id),
     false,
   )
-  const found = (await read('2031-03-13', '2031-03-18')).find((r) => r.id === monthly.id)
+  const found = (await read('2031-03-15T09:58:00Z')).find((r) => r.id === monthly.id)
   assert.deepEqual(found?.actor_ids, [s.ada.actorId])
-  /* A yearly one in its month only. */
-  const yearly = await make(s, s.token, timed('2031-01-15T10:07:00.000Z', { participant_ids: [s.ada.actorId], repeat: { every: 'year' } }))
-  assert.equal(
-    (await read('2032-03-13', '2032-03-18')).some((r) => r.id === yearly.id),
-    false,
-  )
-  assert.equal(
-    (await read('2032-01-13', '2032-01-18')).some((r) => r.id === yearly.id),
-    true,
-  )
+  await remindEventsDue(at('2031-03-15T09:58:00Z'))
+  assert.equal((await starts(s.ada.actorId, monthly.id)).length, 1)
+  /* Past its grace, on to April's. */
+  await remindEventsDue(at('2031-03-15T10:20:00Z'))
+  assert.equal(new Date((await remindAt(monthly.id))!).toISOString(), '2031-04-15T09:57:00.000Z')
+  /* Changed, it is worked out again; deleted, it is never read. */
+  await patch(`/api/events/${monthly.id}`, s.token, { title: 'Renamed' })
+  assert.equal(new Date((await remindAt(monthly.id))!).toISOString(), '2031-04-15T09:57:00.000Z')
+  await patch(`/api/events/${monthly.id}`, s.token, { reminder_minutes: 30 })
+  assert.equal(await remindAt(monthly.id), '-infinity')
+  await del(`/api/events/${monthly.id}`, s.token)
+  await remindEventsDue(at('2031-03-15T10:20:00Z'))
+  assert.equal(await remindAt(monthly.id), 'infinity')
+})
+
+/* ---------------------------------- the second review of 2 December 2026 */
+
+test('a read asks only about days between 1970 and 2199', async () => {
+  const s = await scene()
+  await make(s, s.token, {
+    all_day: true,
+    starts_at: null,
+    ends_at: null,
+    starts_on: '2026-12-15',
+    ends_on: '2026-12-15',
+    repeat: { every: 'month' },
+  })
+  for (const q of ['from=9999-09-25&to=9999-12-30', 'from=2199-12-01&to=2200-01-05', 'from=1969-12-20&to=1970-01-05']) {
+    assert.equal((await get(`/api/projects/${s.project}/events?${q}`, s.token)).status, 400, q)
+    assert.equal((await get(`/api/my/events?${q}`, s.token)).status, 400, q)
+  }
+  assert.equal((await get(`/api/projects/${s.project}/events?from=2199-12-01&to=2199-12-31`, s.token)).status, 200)
+})
+
+test('one read answers at most two thousand times across its events, and the cursor reads on', async () => {
+  const s = await scene()
+  const made = new Set<string>()
+  for (let i = 0; i < 40; i++)
+    made.add(
+      (
+        await make(s, s.token, {
+          title: `Daily ${i}`,
+          all_day: true,
+          starts_at: null,
+          ends_at: null,
+          starts_on: '2031-01-01',
+          ends_on: '2031-01-01',
+          repeat: { every: 'day' },
+        })
+      ).id,
+    )
+  const seen = new Set<string>()
+  let cursor: string | null = null
+  let pages = 0
+  do {
+    const r = await get(
+      `/api/projects/${s.project}/events?from=2031-01-01&to=2031-04-09${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`,
+      s.token,
+    )
+    const times = (r.body.events as J[]).reduce((n, e) => n + e.occurrences.length, 0)
+    assert.ok(times <= 2000 + 62, String(times))
+    for (const e of r.body.events as J[]) seen.add(e.id)
+    cursor = r.body.next_cursor
+    pages += 1
+  } while (cursor && pages < 10)
+  assert.equal(pages, 2)
+  assert.deepEqual([...seen].sort(), [...made].sort())
+})
+
+test('a repeat is shorter than the fewest days between two of its times', async () => {
+  const s = await scene()
+  const at = `/api/projects/${s.project}/events`
+  const days = (on: string, off: string, repeat: J) => ({
+    all_day: true,
+    starts_at: null,
+    ends_at: null,
+    starts_on: on,
+    ends_on: off,
+    repeat,
+  })
+  /* Every day of the week, six days long: a day apart. */
+  const week = await post(at, s.token, { ...CALL, ...days('2026-12-07', '2026-12-12', { every: 'week', weekdays: [1, 2, 3, 4, 5, 6, 7] }) })
+  assert.equal(week.status, 400)
+  assert.equal(week.body.error.message, 'A repeating event has to end before it starts again.')
+  /* Monday and Wednesday: two days apart, so three days long is too long, two is not. */
+  assert.equal((await post(at, s.token, { ...CALL, ...days('2026-12-07', '2026-12-09', { every: 'week', weekdays: [1, 3] }) })).status, 400)
+  assert.equal((await post(at, s.token, { ...CALL, ...days('2026-12-07', '2026-12-08', { every: 'week', weekdays: [1, 3] }) })).status, 201)
+  /* Monthly on the 6th from the 5th of January: its next is a day on. */
+  assert.equal((await post(at, s.token, { ...CALL, ...days('2027-01-05', '2027-01-31', { every: 'month', day: 6 }) })).status, 400)
+  assert.equal((await post(at, s.token, { ...CALL, ...days('2027-01-06', '2027-01-31', { every: 'month', day: 6 }) })).status, 201)
+})
+
+test('taken off an event and put back over and over is one note; a link GitHub or an import set is no Join', async () => {
+  const s = await scene()
+  const made = await make(s, s.token, { participant_ids: [s.ada.actorId] })
+  for (let i = 0; i < 3; i++) {
+    await patch(`/api/events/${made.id}`, s.token, { participant_ids: [] })
+    await patch(`/api/events/${made.id}`, s.token, { participant_ids: [s.ada.actorId] })
+  }
+  assert.equal((await notes(s.ada.actorId, made.id)).filter((n) => n.kind === 'added').length, 1)
+
+  const due = {
+    id: made.id,
+    workspace_id: s.workspaceId,
+    actor_id: s.ada.actorId,
+    reason: 'due' as const,
+    object_type: 'event' as const,
+    object_id: made.id,
+  }
+  await patch(`/api/events/${made.id}`, s.token, { link: 'https://meet.example.com/x' })
+  assert.equal((await about(due, 'en'))?.join, 'https://meet.example.com/x')
+  for (const origin of ['github', 'import']) {
+    await asTableOwner()`update event set link_origin = ${origin}::origin_kind where id = ${made.id}`
+    assert.equal((await about(due, 'en'))?.join, undefined, origin)
+  }
 })

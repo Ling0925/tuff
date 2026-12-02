@@ -1,4 +1,4 @@
-import { addDays, daysBetween, occurrencesOf, periodDays, type Repeat } from './repeat.js'
+import { EVENT_EARLIEST, EVENT_LATEST, addDays, daysBetween, occurrencesOf, shortestGap, type Repeat } from './repeat.js'
 
 /**
  * An event's times.
@@ -46,15 +46,8 @@ export function reminderOk(allDay: boolean, minutes: unknown): minutes is number
   return ((allDay ? ALL_DAY_REMINDERS : EVENT_REMINDERS) as readonly unknown[]).includes(minutes)
 }
 
-/**
- * The days an event may be on, its first and its last.
- * The security review of 2 December 2026: a date the
- * database takes reaches back to the year 1, and a repeat begun then was
- * worked out from then on every read. Asked by the server and again by the
- * row (`event_years`, migration 364).
- */
-export const EVENT_EARLIEST = '1970-01-01'
-export const EVENT_LATEST = '2199-12-31'
+/* `EVENT_EARLIEST` and `EVENT_LATEST`, the days an event may be on, are
+   `repeat.ts`'s, which bounds its walks by them. */
 
 /**
  * The most times one event is drawn in the days asked for — two months of a
@@ -214,13 +207,18 @@ export function daysOfEvent(e: EventTimes): { first: string; last: string; from?
 
 /**
  * Whether one time a repeating event happens ends before the next begins:
- * a timed one shorter than its rule's period (`periodDays`), an all-day one
- * on fewer days than it — a daily all-day event is one day. As Google
+ * a timed one shorter than the fewest days between two of its times
+ * (`shortestGap`), an all-day one on fewer days than that — a daily all-day event is one day. As Google
  * Calendar refuses; the security review of 2 December 2026 found a daily
  * event a year long, four hundred times over in every read.
  */
 export function repeatFits(e: EventTimes, rule: Repeat): boolean {
-  const period = periodDays(rule)
+  const days = daysOfEvent(e)
+  if (!days) return false
+  /* The fewest days between two of its times, not the rule's whole period:
+     a week of seven named days is a day apart, and a first day the rule
+     does not name may be a day before its next (the second review). */
+  const period = shortestGap(rule, days.first)
   if (e.all_day) return Boolean(e.starts_on && e.ends_on) && daysBetween(e.starts_on!, e.ends_on!) < period
   if (!e.starts_at || !e.ends_at) return false
   return Date.parse(e.ends_at) - Date.parse(e.starts_at) < period * 86_400_000

@@ -25,6 +25,8 @@ for (const [name, e] of [
   ['a yearly event on the 29th of February', oldest({ every: 'year', month: 2, day: 29 })],
   ['a daily event', oldest({ every: 'day' })],
   ['a weekly event on five days', oldest({ every: 'week', weekdays: [1, 2, 3, 4, 5] })],
+  /* Its next week found by arithmetic, not seven hundred days walked (the second review). */
+  ['an event every 99 weeks', oldest({ every: 'week', interval: 99, weekdays: [1] })],
 ] as const) {
   test(`${name} begun in 1970 is read in 2199 in a moment`, () => {
     /* A hundred reads of a hundred days. The most a read draws is 62 times
