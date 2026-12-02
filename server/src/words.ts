@@ -321,6 +321,7 @@ export const ERRORS_FR: Record<string, string> = {
   'That repository is linked to another project.': 'Ce dépôt est lié à un autre projet.',
   'A sample project can’t be linked to a repository.': 'Un projet d’exemple ne peut pas être lié à un dépôt.',
   'Somebody you chose isn’t on this project.': 'Une des personnes choisies ne fait pas partie de ce projet.',
+  'A project needs at least one tool.': 'Un projet a besoin d’au moins un outil.',
   'That sprint belongs to another project.': 'Ce sprint appartient à un autre projet.',
   'A task can’t wait on itself.': 'Une tâche ne peut pas s’attendre elle-même.',
   'That would make a loop: it already waits on this task.': 'Cela créerait une boucle : elle attend déjà cette tâche.',

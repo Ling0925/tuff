@@ -52,6 +52,7 @@ const NAMED: Record<string, string> = {
   'www.icloud.com': 'a button that opens your inbox',
   'x.ai': "Grok Build's install command, shown on an agent's page when its runner did not find it",
   'cursor.com': "Cursor's install command, shown on an agent's page when its runner did not find it",
+  'antigravity.google': "Antigravity's install command, shown on an agent's page when its runner did not find it",
   'cloudflareinsights.com': "allowed by the page's policy only on usetuff.com's own pages, which this edition does not have",
   'static.cloudflareinsights.com': "allowed by the page's policy only on usetuff.com's own pages, which this edition does not have",
 }
