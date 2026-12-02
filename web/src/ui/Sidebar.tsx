@@ -626,10 +626,13 @@ export function Sidebar({
                   onClick={() => leaving(onProject)(p.id)}
                   onNear={() => onProjectNear(p.id)}
                 />
+                {/* Flush with the row's end, as it is with its top and foot:
+                    the press is the row's height, and four to its right
+                    alone read as a gap — the author's catch. */}
                 {wide && !shut && view === 'projects' && project === p.id && (
                   <span
                     data-fold-press
-                    className="absolute top-1/2 right-1 flex -translate-y-1/2 opacity-0 transition-opacity duration-150 focus-within:opacity-100 group-hover/fold:opacity-100"
+                    className="absolute top-1/2 right-0 flex -translate-y-1/2 opacity-0 transition-opacity duration-150 focus-within:opacity-100 group-hover/fold:opacity-100"
                     style={{ background: 'var(--hover)', borderRadius: 'var(--r-row)' }}
                   >
                     <FoldToggle />
