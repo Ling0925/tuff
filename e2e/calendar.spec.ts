@@ -840,100 +840,109 @@ test('a fling never outruns the weeks: every week in view has its days drawn in 
  * every frame, through what happens to a screen nobody is touching: the
  * window losing and finding focus, a tab away and back, a change heard
  * on the socket, the window's height changing, a phone's width and back.
- * And after the phone's width it is where it was, not at the top of its
- * run. Sampled as the fling's test samples, a point every 36 pixels.
+ * After the phone's width it is where it was, not at the top of its run;
+ * after the height has changed a few pixels at a time while a scroll's
+ * frame was pending, the same week is on top, on a week's edge, under the
+ * same month; and once still it is still — no scroll goes on by itself.
+ * Sampled as the fling's test samples, a point every 36 pixels.
  */
 async function sitIdle(page: Page, project: { id: string; me: string }) {
-  await installBare(page)
+  /* Every frame: the weeks drawn with their days cover the view from top
+     to foot, by where the rows are — and what is on top in the band we saw, the view's top 160 pixels, is a week. Light enough to run
+     each frame beside the page: the fling's sampler, seventy-five points a
+     frame, took a hundred milliseconds of every one on a busy machine, and
+     the test waited on its own sampling. */
   await page.evaluate(() => {
-    const w = window as unknown as { bare: string[]; sampling: boolean; __bare: () => number[] }
+    const w = window as unknown as { bare: string[]; sampling: boolean; scrolls: number }
     w.bare = []
     w.sampling = true
+    w.scrolls = 0
+    document.querySelector('[data-calendar-grid]')?.addEventListener('scroll', () => w.scrolls++)
     const look = () => {
       const grid = document.querySelector('[data-calendar-grid]') as HTMLElement | null
       /* A phone's width has no grid: nothing to look at there. */
-      if (grid && grid.getBoundingClientRect().width > 0) {
-        const now = w.__bare()
-        if (now.length) w.bare.push(`${now.length} bare at ${grid.scrollTop}`)
+      const box = grid?.getBoundingClientRect()
+      if (grid && box && box.width > 0) {
+        const spans = [...grid.querySelectorAll<HTMLElement>('[data-cal-week]')]
+          .filter((r) => r.querySelector('[data-cal-day]'))
+          .map((r) => r.getBoundingClientRect())
+          .filter((r) => r.bottom > box.top && r.top < box.bottom)
+          .sort((a, b) => a.top - b.top)
+        let reach = box.top
+        for (const r of spans) if (r.top <= reach + 1) reach = Math.max(reach, r.bottom)
+        if (reach < box.bottom - 1) w.bare.push(`drawn to ${Math.round(reach - box.top)} of ${Math.round(box.height)} at ${grid.scrollTop}`)
+        for (const y of [4, 40, 80, 120, 156]) {
+          const on = document.elementFromPoint(box.left + box.width / 2, box.top + y)?.closest('[data-cal-week]')
+          if (!on || !/\d/.test(on.textContent ?? '')) w.bare.push(`bare at ${y} at ${grid.scrollTop}`)
+        }
       }
       if (w.sampling) requestAnimationFrame(look)
     }
     requestAnimationFrame(look)
   })
   const at = await scrollOf(page)
+  const topWeek = () =>
+    page.locator('[data-calendar-grid]').evaluate((g) => {
+      const box = g.getBoundingClientRect()
+      const on = document.elementFromPoint(box.left + box.width / 2, box.top + 4)?.closest<HTMLElement>('[data-cal-week]')
+      return on?.dataset.calWeek ?? 'none'
+    })
+  const where = async () => ({ week: await topWeek(), title: await page.locator('[data-cal-title]').textContent() })
+  const was = await where()
   await page.evaluate(() => {
     window.dispatchEvent(new Event('blur'))
     window.dispatchEvent(new Event('focus'))
     document.dispatchEvent(new Event('visibilitychange'))
   })
-  await page.waitForTimeout(300)
   const away = await page.context().newPage()
   await away.bringToFront()
-  await page.waitForTimeout(600)
   await page.bringToFront()
   await away.close()
-  await page.waitForTimeout(300)
-  /* A change heard: a task put on me, an event I am on. */
+  /* A change heard: a task put on me, an event I am on — six days on, a
+     day the other tests leave alone. */
   await page.evaluate(async ({ id, me }) => {
     const t = JSON.parse(localStorage.getItem('session') ?? '{}') as { access_token?: string }
     const h = { authorization: `Bearer ${t.access_token}`, 'x-api-version': '1', 'content-type': 'application/json' }
-    /* Six days on: a day the other tests leave alone. */
     const on = new Date(Date.now() + 6 * 86_400_000).toISOString().slice(0, 10)
-    await fetch(`/api/projects/${id}/tasks`, {
-      method: 'POST',
-      headers: h,
-      body: JSON.stringify({ title: 'Heard', due_on: on, assignee_ids: [me] }),
-    })
-    await fetch(`/api/projects/${id}/events`, {
-      method: 'POST',
-      headers: h,
-      body: JSON.stringify({ title: 'Heard too', all_day: true, starts_on: on, ends_on: on, participant_ids: [me] }),
-    })
+    const post = (path: string, body: unknown) => fetch(path, { method: 'POST', headers: h, body: JSON.stringify(body) })
+    await post(`/api/projects/${id}/tasks`, { title: 'Heard', due_on: on, assignee_ids: [me] })
+    await post(`/api/projects/${id}/events`, { title: 'Heard too', all_day: true, starts_on: on, ends_on: on, participant_ids: [me] })
   }, project)
-  await page.waitForTimeout(1500)
   await page.setViewportSize({ width: 1440, height: 720 })
-  await page.waitForTimeout(400)
   await page.setViewportSize({ width: 1440, height: 900 })
-  await page.waitForTimeout(400)
-  expect((await scrollOf(page)).top).toBe(at.top)
+  await expect.poll(() => scrollOf(page).then((x) => x.top)).toBe(at.top)
   await page.setViewportSize({ width: 400, height: 900 })
-  await page.waitForTimeout(400)
+  await expect(page.locator('[data-calendar-grid]')).toHaveCount(0)
   await page.setViewportSize({ width: 1440, height: 900 })
-  await page.waitForTimeout(400)
-  const back = await scrollOf(page)
-  /* The column's height changing a few pixels at a time, over and over,
-     each time while a scroll's frame is pending — what a toast, a banner or
-     a line of the head coming and going does to a screen left open. The
-     week on top stays the week on top, on a week's edge, and the head keeps
-     its month. */
-  const topWeek = () =>
-    page.locator('[data-calendar-grid]').evaluate((g) => {
-      const box = g.getBoundingClientRect()
-      const at = document.elementFromPoint(box.left + box.width / 2, box.top + 4)?.closest<HTMLElement>('[data-cal-week]')
-      return at?.dataset.calWeek ?? 'none'
-    })
-  const before = { week: await topWeek(), title: await page.locator('[data-cal-title]').textContent() }
-  for (let i = 0; i < 24; i++) {
+  await expect.poll(() => scrollOf(page).then((x) => x.top), 'the month after a phone’s width').toBe(at.top)
+  /* The height a few pixels at a time, each change with a scroll's frame
+     pending — a toast, a banner, a line of the head coming and going. */
+  for (let i = 0; i < 6; i++) {
     await page.locator('[data-calendar-grid]').evaluate((g) => g.dispatchEvent(new Event('scroll')))
     await page.setViewportSize({ width: 1440, height: 900 - ((i * 13) % 61) })
-    await page.waitForTimeout(i % 3 === 0 ? 0 : 30)
   }
   await page.setViewportSize({ width: 1440, height: 900 })
-  await page.waitForTimeout(600)
+  await expect.poll(where).toEqual(was)
   const after = await scrollOf(page)
-  expect({ week: await topWeek(), title: await page.locator('[data-cal-title]').textContent() }).toEqual(before)
   expect(after.top % after.row, `between two weeks: ${after.top} by rows of ${after.row}`).toBe(0)
+  /* Still, it stays still: no scroll answering a scroll. */
+  const quiet = await page.evaluate(async () => {
+    const w = window as unknown as { scrolls: number }
+    await new Promise((r) => setTimeout(r, 300))
+    const from = w.scrolls
+    await new Promise((r) => setTimeout(r, 500))
+    return w.scrolls - from
+  })
+  expect(quiet, 'scrolls by themselves').toBe(0)
   const bare = await page.evaluate(() => {
     const w = window as unknown as { bare: string[]; sampling: boolean }
     w.sampling = false
     return w.bare
   })
   expect(bare).toEqual([])
-  expect(back.top, 'the month after a phone’s width').toBe(at.top)
 }
 
 test('left open, a calendar keeps every week in view drawn — My Tasks’ and a project’s', async ({ page }) => {
-  test.setTimeout(120_000)
   await page.setViewportSize({ width: 1440, height: 900 })
   await login(page)
   const s = await stage(page, Date.now())

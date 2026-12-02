@@ -787,7 +787,11 @@ export function CalendarView({
       const el = panelRef.current
       const h = rowHNow.current
       if (!el || !h || carry.current) return
-      const to = Math.round(el.scrollTop / h) * h
+      /* At the run's foot the last scroll is no week's edge, and the snap
+         and this would hand it back and forth. */
+      const end = el.scrollHeight - el.clientHeight
+      if (el.scrollTop >= end - 1) return
+      const to = Math.min(end, Math.round(el.scrollTop / h) * h)
       if (Math.abs(el.scrollTop - to) > 1) el.scrollTop = to
     }, 200)
     if (frame.current) return
