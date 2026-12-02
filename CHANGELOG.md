@@ -22,7 +22,7 @@ before the update: the app takes one before it migrates, and
   A project's name, description and mark need the right to change its
   settings, as its tools did. Deleting a label, a sprint, logged time or a
   push device is refused to every token, as every other deletion is.
-- An event's dates are kept between 1970 and 2199, a repeating event must
+- An event's dates are set within 25 years of today, a repeating event must
   be shorter than the time between its repeats, and its time zone is
   stored under its canonical name.
 - A change to an event's link is written to the project's Activity and
