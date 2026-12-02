@@ -198,7 +198,7 @@ export function Tasks({
     onNavigate,
     meId,
     labels,
-    calendar: mode === 'calendar' ? { weeks: cal.grid.weeks, ahead: cal.ahead } : null,
+    calendar: mode === 'calendar' ? { weeks: cal.grid.weeks, opening: cal.opening, ahead: cal.ahead } : null,
   })
   const { moveTo, taken, setTaken, bar, anchor, carriedWith, undone, undo, setUndo, gone, back, drag, board, layer, handlers } =
     useBoardMoves({
@@ -396,7 +396,7 @@ export function Tasks({
   /* The project's events on the weeks the calendar shows, among its tasks:
      whose they are by who is on them, and none while the calendar is
      narrowed by labels or lists, which an event has neither of. */
-  const events = useCalendarEvents(view === 'calendar' ? { projectId } : null, cal.grid.weeks, revision)
+  const events = useCalendarEvents(view === 'calendar' ? { projectId } : null, cal.grid.weeks, revision, cal.opening)
   const eventItems = useMemo((): CalTask[] => {
     if (view !== 'calendar' || labels || status) return []
     const fits = (ids: readonly string[]) =>
@@ -904,7 +904,7 @@ export function Tasks({
             <CalendarView
               makesEvent={asCalendar}
               tasks={shownOnCalendar}
-              ready={calendarReady && events.ready}
+              ready={calendarReady && (cal.opening ?? cal.grid.weeks).every(events.holds)}
               cal={cal}
               week={week}
               canWrite={canWrite}

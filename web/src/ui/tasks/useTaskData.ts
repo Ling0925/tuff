@@ -11,6 +11,69 @@ import { isoOf } from './timeline/scale.js'
 import { spanOf } from './calendar/month.js'
 import { readPanel, PANEL_KEY, readShows, type Shows, showsKey, readFolds, readShut, OPEN_KEY, SHUT_KEY } from './view.jsx'
 import { type TasksProps } from '../Tasks.jsx'
+import { firstWeeks } from './calendarBar.jsx'
+import { eventsAhead } from '../../data/events.js'
+import { weekIn } from '../../data/week.js'
+
+/* ------------------------------------------------ a project's calendar weeks */
+
+const weekKeyOf = (projectId: string, w: number) => `calendar:${projectId}:${isoOf(w)}`
+/* A week's read in the air, and when each last landed: the calendar opened
+   just after its weeks were read ahead takes that answer rather than
+   asking the same question again — as My Tasks' does. */
+const weeksInAir = new Map<string, Promise<Task[]>>()
+const weekLanded = new Map<string, number>()
+/** How long a week read ahead counts as just read. */
+const FRESH_MS = 10_000
+
+/** One week of a project's tasks by their days, every page, kept — or,
+    `sharing`, the read of it already going: never after a change, which a
+    read begun before it misses. `fresh` is a read the calendar about to
+    open takes as its own, not asking again. */
+function readProjectWeek(projectId: string, w: number, sharing = false, fresh = false): Promise<Task[]> {
+  const key = weekKeyOf(projectId, w)
+  const going = sharing ? weeksInAir.get(key) : undefined
+  if (going) return going
+  const read = (async () => {
+    let rows: Task[] = []
+    let cursor: string | null = null
+    do {
+      const page: { tasks: Task[]; next_cursor: string | null } = await api(
+        `/projects/${projectId}/tasks?from=${isoOf(w)}&to=${isoOf(w + 6)}&limit=500${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`,
+      )
+      rows = [...rows, ...page.tasks]
+      cursor = page.next_cursor
+    } while (cursor)
+    numbered(rows, projectId, 'task')
+    for (const t of rows) seen(t)
+    if (fresh) weekLanded.set(key, Date.now())
+    return remember(key, rows)
+  })()
+  weeksInAir.set(key, read)
+  void read
+    .finally(() => {
+      if (weeksInAir.get(key) === read) weeksInAir.delete(key)
+    })
+    .catch(() => {})
+  return read
+}
+
+/**
+ * The weeks a project's calendar opens on — its tasks and its events — read
+ * ahead into the memory while the pointer is on its tab, and again as it is
+ * pressed, so the month is drawn whole on its first frame.
+ * The weeks
+ * read in the last few seconds are not asked again.
+ */
+export function calendarAhead(projectId: string): Promise<unknown> {
+  const weeks = firstWeeks(projectId, weekIn(projectId).starts)
+  return Promise.all([
+    ...weeks
+      .filter((w) => Date.now() - (weekLanded.get(weekKeyOf(projectId, w)) ?? 0) >= FRESH_MS)
+      .map((w) => readProjectWeek(projectId, w, true, true).catch(() => null)),
+    eventsAhead({ projectId }, weeks),
+  ])
+}
 
 /**
  * What the screen reads and how it is being looked at: the tasks, people,
@@ -34,9 +97,10 @@ export function useTaskData({
   calendar = null,
 }: Pick<TasksProps, 'projectId' | 'revision' | 'openId' | 'mode' | 'group' | 'sort' | 'dir' | 'who' | 'list' | 'onNavigate' | 'meId'> &
   Required<Pick<TasksProps, 'labels'>> & {
-    /** The weeks the calendar shows, and those read ahead — while it is
-        on the screen. */
-    calendar?: { weeks: number[]; ahead: number[] } | null
+    /** The weeks the calendar shows, the six it opens on (a month's; null
+        for a week or the agenda), and those read ahead — while it is on
+        the screen. */
+    calendar?: { weeks: number[]; opening: number[] | null; ahead: number[] } | null
   }) {
   /* `null` until the first answer: an empty list is a claim, and one made
      before the server has spoken is a claim that is usually false. Seeded
@@ -506,7 +570,7 @@ export function useTaskData({
    * the device as it lands, so the month opens on what it showed last; the
    * weeks either side are read into the memory only, so ‹ › draw at once.
    */
-  const weekKey = (w: number) => `calendar:${projectId}:${isoOf(w)}`
+  const weekKey = (w: number) => weekKeyOf(projectId, w)
   /** The weeks whose tasks are on the screen, remembered or read. */
   const weeksIn = useRef(new Set<string>())
   const [, setWeeksSeen] = useState(0)
@@ -515,20 +579,7 @@ export function useTaskData({
     weeksIn.current.add(key)
     setWeeksSeen((n) => n + 1)
   }, [])
-  async function readWeek(w: number): Promise<Task[] | null> {
-    let rows: Task[] = []
-    let cursor: string | null = null
-    do {
-      const page: { tasks: Task[]; next_cursor: string | null } = await api(
-        `/projects/${projectId}/tasks?from=${isoOf(w)}&to=${isoOf(w + 6)}&limit=500${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`,
-      )
-      rows = [...rows, ...page.tasks]
-      cursor = page.next_cursor
-    } while (cursor)
-    numbered(rows, projectId, 'task')
-    for (const t of rows) seen(t)
-    return remember(weekKey(w), rows)
-  }
+  const readWeek = (w: number, sharing = false) => readProjectWeek(projectId, w, sharing)
   /** Rows read laid over the screen's: a row read replaces its own unless
       this screen is still writing it; one the read says is gone — `gone` —
       leaves. */
@@ -560,12 +611,17 @@ export function useTaskData({
      where it stands — a change heard, a task made — it reads them all. */
   const weeksRead = useRef(new Set<string>())
   const lastWindow = useRef('')
-  async function readCalendar(mine: number, cal: { weeks: number[]; ahead: number[] }) {
+  async function readCalendar(mine: number, cal: { weeks: number[]; opening: number[] | null; ahead: number[] }) {
     const here = cal.weeks.join()
     const again = here === lastWindow.current
     lastWindow.current = here
     if (again) weeksRead.current.clear()
     const fresh = again || weeksRead.current.size === 0
+    /* The six it opens on first, and the rest once they are in: the six
+       are what the grid waits for, and asked in the window's order they
+       went out behind the twelve weeks above and below the view — on a
+       connection that takes six at a time, last. */
+    const opening = new Set(cal.opening ?? [])
     const wanted = cal.weeks.filter((w) => !weeksRead.current.has(weekKey(w)))
     const tray = (
       fresh ? api<{ tasks: Task[]; next_cursor?: string | null }>(`/projects/${projectId}/tasks?dated=0&limit=200`) : Promise.resolve(null)
@@ -579,18 +635,23 @@ export function useTaskData({
         mergeIn(page.tasks, () => false)
       })
       .catch(unlessOffline(() => {}))
-    await Promise.all(
-      wanted.map(async (w) => {
-        /* A week that cannot be read now keeps what the screen has of it. */
-        const rows = await readWeek(w).catch(() => null)
-        if (!rows) return
-        /* Laid in even when a newer read has started: the window moved,
-           and this read is what it skips. */
-        weeksRead.current.add(weekKey(w))
-        mergeIn(rows, onWeek(w))
-        knowWeek(weekKey(w))
-      }),
-    )
+    const readIn = async (w: number) => {
+      /* Read ahead a moment ago, by the tab's hover or press, and laid in
+         before the paint: not asked again; still in the air, that read is
+         the one waited for. Never after a change heard, which a read begun
+         before it misses. */
+      const just = !again && Date.now() - (weekLanded.get(weekKey(w)) ?? 0) < FRESH_MS
+      /* A week that cannot be read now keeps what the screen has of it. */
+      const rows = just ? recall<Task[]>(weekKey(w)) : await readWeek(w, !again).catch(() => null)
+      if (!rows) return
+      /* Laid in even when a newer read has started: the window moved, and
+         this read is what it skips. */
+      weeksRead.current.add(weekKey(w))
+      mergeIn(rows, onWeek(w))
+      knowWeek(weekKey(w))
+    }
+    await Promise.all(wanted.filter((w) => opening.has(w)).map(readIn))
+    await Promise.all(wanted.filter((w) => !opening.has(w)).map(readIn))
     await tray
     if (mine !== reading.current) return
     /* And the weeks either side, into the memory only. */
@@ -642,7 +703,10 @@ export function useTaskData({
       knowWeek(weekKey(w))
     }
   }, [calendarWeeks])
-  const calendarReady = !!calendar && calendar.weeks.every((w) => weeksIn.current.has(weekKey(w)))
+  /* The weeks it opens on, not the whole window: the rest is out of view
+     and lands where nobody is looking. It waited for all eighteen, tasks
+     and events — thirty-six reads — and drew its ground alone meanwhile. */
+  const calendarReady = !!calendar && (calendar.opening ?? calendar.weeks).every((w) => weeksIn.current.has(weekKey(w)))
 
   /*
    * The next page of one list, as somebody nears the end of what is drawn

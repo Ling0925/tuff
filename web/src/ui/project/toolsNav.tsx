@@ -9,9 +9,13 @@ import { roomCount } from '../Sidebar.jsx'
 import { type ProjectProps } from '../Project.jsx'
 import { type ProjectFrame } from './useProjectFrame.js'
 import { fold } from './fold.js'
+import { calendarAhead } from '../tasks/useTaskData.js'
 
 /** One curve for everything that moves when the column folds. */
 const travel = (props: string[]) => props.map((p) => `${p} ${COLUMN_MS}ms var(--ease-out)`).join(', ')
+
+/** The projects whose Calendar press is waiting for its weeks: once each. */
+const calendarOpening = new Set<string>()
 
 /** `visibility` waits out the travel when going, and is immediate when coming. */
 const hide = (going: boolean) => `visibility 0s linear ${going ? COLUMN_MS : 0}ms`
@@ -50,6 +54,20 @@ export function toolsNav({
   >): React.ReactNode {
   const list = tabs(toolsOf(project), canReadActivity, canSettings)
   const urgent = rooms.some((r) => r.project_id === project.id && roomCount(r).urgent)
+  /* The Calendar's first weeks — tasks and events — read while the pointer
+     rests on its tab, and again as it is pressed; the press waits for them,
+     up to 400 ms and usually not at all, with the tab it leaves still on
+     the screen, as My Tasks' calendar button does. Opened at once, a first
+     visit drew the month's ground, then its weeks. */
+  const nearCalendar = () => void calendarAhead(project.id)
+  const openCalendar = () => {
+    if (calendarOpening.has(project.id)) return
+    calendarOpening.add(project.id)
+    void Promise.race([calendarAhead(project.id), new Promise((r) => setTimeout(r, 400))]).then(() => {
+      calendarOpening.delete(project.id)
+      onNavigate({ tool: 'calendar', objectId: null })
+    })
+  }
   return (
     wide && (
       <>
@@ -186,7 +204,7 @@ export function toolsNav({
                   <Row
                     key={t}
                     selected={on}
-                    onClick={() => onNavigate({ tool: t, objectId: null })}
+                    onClick={() => (t === 'calendar' && !on ? openCalendar() : onNavigate({ tool: t, objectId: null }))}
                     onPointerEnter={
                       t === 'messages'
                         ? warmRooms
@@ -194,7 +212,9 @@ export function toolsNav({
                        whole — `data/ahead.ts`. */
                           t === 'settings'
                           ? () => warm(projectSettingsReads(project.id, can))
-                          : undefined
+                          : t === 'calendar' && !on
+                            ? nearCalendar
+                            : undefined
                     }
                     data-testid={`tool-${t}`}
                     data-tool={t}
@@ -294,9 +314,15 @@ export function toolsNav({
                       <Row
                         key={t}
                         selected={on}
-                        onClick={() => onNavigate({ tool: t, objectId: null })}
+                        onClick={() => (t === 'calendar' && !on ? openCalendar() : onNavigate({ tool: t, objectId: null }))}
                         onPointerEnter={
-                          t === 'messages' ? warmRooms : t === 'settings' ? () => warm(projectSettingsReads(project.id, can)) : undefined
+                          t === 'messages'
+                            ? warmRooms
+                            : t === 'settings'
+                              ? () => warm(projectSettingsReads(project.id, can))
+                              : t === 'calendar' && !on
+                                ? nearCalendar
+                                : undefined
                         }
                         data-testid={`side-tool-${t}`}
                         data-side-tool={t}

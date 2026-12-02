@@ -552,6 +552,51 @@ test('My Tasks has the same calendar, across every project', async ({ page }) =>
   await expect(page).toHaveURL(new RegExp(`/${s.slug}/tasks/${s.tasks.mine.number}`))
 })
 
+test('a project’s Calendar, pressed the first time, opens whole: the month with its tasks on its first frame, the run’s far weeks a frame after', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await login(page)
+  const s = await stage(page, Date.now())
+  /* A page of its own, nothing of the calendar remembered: its first open
+     ("about a second the first time"). */
+  await page.goto(`/${s.ws}/${s.slug}/tasks`)
+  const tab = page.locator('[data-testid="tool-calendar"]:visible, [data-testid="side-tool-calendar"]:visible').first()
+  await expect(tab).toBeVisible()
+  await watchOpening(page)
+  /* How many days the grid's first frame draws: the weeks around the view,
+     eighteen of them — not the run's hundred-odd, which made that frame a
+     long one. */
+  await page.evaluate(() => {
+    const w = window as unknown as { firstDays: number }
+    w.firstDays = 0
+    const look = () => {
+      if (document.querySelector('[data-calendar-grid]')) w.firstDays = document.querySelectorAll('[data-cal-day]').length
+      else requestAnimationFrame(look)
+    }
+    requestAnimationFrame(look)
+  })
+  const heights = await drawnWhole(page, '[data-calendar-grid]', async () => {
+    await tab.click()
+  })
+  expect(heights.length, `drawn in pieces: ${heights.join(' → ')}`).toBe(1)
+  await page.waitForTimeout(800)
+  const opened = await page.evaluate(() =>
+    (window as unknown as { __opened: () => { bareGround: number; first: string | null; changes: string[] } }).__opened(),
+  )
+  /* The tab it left stays until the month can be drawn: never the ground
+     with nothing on it, then the month, then its tasks. */
+  expect(opened.bareGround, 'frames of the ground with no grid on it').toBe(0)
+  const three = `more:${plus(s.today, 3)}=`
+  expect(opened.first?.includes(s.tasks.brief.id) || opened.first?.includes(three), opened.first ?? '').toBe(true)
+  expect(opened.changes, `first ${opened.first}`).toEqual([])
+  const firstDays = await page.evaluate(() => (window as unknown as { firstDays: number }).firstDays)
+  expect(firstDays, 'days drawn in the first frame').toBeGreaterThan(0)
+  expect(firstDays, 'days drawn in the first frame').toBeLessThanOrEqual(18 * 7)
+  await expect(page.locator(`[data-cal-day="${s.today}"][data-today]`)).toBeInViewport()
+  await expect(page).toHaveURL(new RegExp(`/${s.slug}/calendar`))
+})
+
 /** The PATCHes sent for one task, as their bodies. */
 function patchesOf(page: Page, id: string): string[] {
   const sent: string[] = []
