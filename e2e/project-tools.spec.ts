@@ -182,8 +182,9 @@ test('on the Calendar tab the + opens on Event, with Task beside it; on the Task
   if (await page.getByTestId('make-as-event').count()) expect(await tabOrder(page)).toEqual(['make-as-task', 'make-as-event'])
 })
 
-/* What the View panel leaves under its switches — the bottom every Show state closes on. */
-const BOTTOM = 12
+/* What the View panel leaves under its last control in every Show state:
+   sixteen, the inset of its sides — the author's ask. */
+const BOTTOM = 16
 
 test('the View panel closes as far under its last control in every Show state as under the switches', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
@@ -191,9 +192,15 @@ test('the View panel closes as far under its last control in every Show state as
   const s = await stage(page)
   await page.goto(`/${s.ws}/${s.slug}/calendar`)
   await viewAnswers(page, true)
-  for (const show of ['events', 'both', 'tasks'] as const) {
-    await page.getByTestId(`calendar-show-${show}`).click()
-    await expect(page.getByTestId(`calendar-show-${show}`)).toHaveAttribute('aria-checked', 'true')
+  /* Events alone (the default), both, then tasks alone: Tasks on, Events off. */
+  for (const [show, press] of [
+    ['events', null],
+    ['both', 'calendar-show-tasks'],
+    ['tasks', 'calendar-show-events'],
+  ] as const) {
+    if (press) await page.getByTestId(press).click()
+    await expect(page.getByTestId('calendar-show-tasks')).toHaveAttribute('aria-pressed', String(show !== 'events'))
+    await expect(page.getByTestId('calendar-show-events')).toHaveAttribute('aria-pressed', String(show !== 'tasks'))
     expect(await panelInsets(page), show).toBe(BOTTOM)
     if (SHOTS) {
       for (const t of ['light', 'dark'] as const) {

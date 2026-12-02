@@ -23,6 +23,7 @@ import {
 import { Dot } from '../kit/marks.jsx'
 import { Icon } from '../glyphs.jsx'
 import { Glass } from '../Glass.jsx'
+import { ShowSwitches } from './calendarShow.jsx'
 import { daysAfter } from '../../data/calendar.js'
 
 /* ------------------------------------------------------------- the view */
@@ -295,8 +296,6 @@ export type ViewProps = {
   scale?: { value: 'weeks' | 'months'; onPick: (to: 'weeks' | 'months') => void }
   /** And the way back to today, in the panel's head. */
   onToday?: () => void
-  /** The calendar's Month or Week, at the top of its panel. */
-  calScale?: { value: 'month' | 'week' | 'agenda'; onPick: (to: 'month' | 'week' | 'agenda') => void }
   /** Tasks, events or both. */
   calShow?: { value: 'both' | 'tasks' | 'events'; onPick: (to: 'both' | 'tasks' | 'events') => void }
   /** The calendar shows events alone: what narrows or draws a task is not offered. */
@@ -327,7 +326,6 @@ function ViewAnswers({
   onShows,
   onPick,
   scale,
-  calScale,
   calShow,
   eventsOnly = false,
 }: ViewProps) {
@@ -474,33 +472,13 @@ function ViewAnswers({
         way — that is changing which list it is in, not where it sits in
         one.
       */}
-      {calendar && calScale && (
-        <Choice
-          said={TIMELINE.scale}
-          testId="view-scale"
-          segmented
-          value={calScale.value}
-          onPick={(v) => calScale.onPick(v)}
-          options={[
-            { id: 'month', label: CALENDAR.month, testId: 'calendar-month' },
-            { id: 'week', label: CALENDAR.week, testId: 'calendar-week' },
-            { id: 'agenda', label: CALENDAR.agenda, testId: 'calendar-agenda' },
-          ]}
-        />
-      )}
       {calendar && calShow && (
-        <Choice
-          said={CALENDAR.show}
-          testId="view-show"
-          segmented
-          value={calShow.value}
-          onPick={(v) => calShow.onPick(v)}
-          options={[
-            { id: 'both', label: CALENDAR.showBoth, testId: 'calendar-show-both' },
-            { id: 'tasks', label: CALENDAR.showTasks, testId: 'calendar-show-tasks' },
-            { id: 'events', label: CALENDAR.showEvents, testId: 'calendar-show-events' },
-          ]}
-        />
+        <div className="flex flex-col gap-2 px-4 pt-3 pb-1" data-testid="view-show">
+          <span className="text-base text-ink-2">{CALENDAR.show}</span>
+          <div className="grid grid-cols-2 gap-2">
+            <ShowSwitches value={calShow.value} onPick={calShow.onPick} wide />
+          </div>
+        </div>
       )}
       {timeline && scale && (
         <>
@@ -685,12 +663,12 @@ function ViewAnswers({
           quarter of 280 pixels — and a row of switches at their own sizes
           leaves a ragged second line under a column of controls that all
           end in the same place. */}
-      {/* Events alone end on the person filter: the eight it lacks, so the
-          panel closes as far under its last control as it does under the
-          switches — the inset it opens with. */}
-      {calendar && eventsOnly && <div aria-hidden data-panel-foot className="h-2 shrink-0" />}
+      {/* Events alone end on the person filter: the twelve it lacks, so the
+          panel closes sixteen under its last control, the inset of its
+          sides, as it does under the switches. */}
+      {calendar && eventsOnly && <div aria-hidden data-panel-foot className="h-3 shrink-0" />}
       <div
-        className="grid grid-cols-2 gap-2 px-4 pt-1 pb-3"
+        className="grid grid-cols-2 gap-2 px-4 pt-1 pb-4"
         data-shows-grid
         style={calendar && eventsOnly ? { display: 'none' } : undefined}
       >

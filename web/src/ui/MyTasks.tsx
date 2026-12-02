@@ -13,7 +13,6 @@ import { PLACES, dayMonth } from '../data/words.js'
 import { MY_TASKS as W } from '../words/myTasks.js'
 import { REMIND } from '../words/remind.js'
 import { today as todayHere } from '../data/calendar.js'
-import { ACTS } from '../data/words.js'
 import { CALENDAR } from '../words/calendar.js'
 import { isKey } from '../data/keys.js'
 import { PLAIN_WEEK } from '../data/week.js'
@@ -283,22 +282,40 @@ export function MyTasks({
     if (t) near(t.id)
   }, [at, open])
 
-  /* The list or the calendar, beside the tabs. */
+  /* The calendar, a round button beside the tabs that the list is the
+     other side of — a decision: a switch of two words for one
+     thing the list can turn into. */
+  const cal = mode === 'calendar'
   const drawings = (
-    <Segments
-      items={[
-        { key: 'list' as const, label: ACTS.list, icon: 'listView' as const, testId: 'my-view-list' },
-        { key: 'calendar' as const, label: CALENDAR.calendar, icon: 'calendar' as const, testId: 'my-view-calendar' },
-      ]}
-      value={mode}
-      onPick={onMode}
-      glyphsWhenNarrow
-    />
+    <button
+      type="button"
+      data-testid="my-view-calendar"
+      aria-label={CALENDAR.calendar}
+      title={CALENDAR.calendar}
+      aria-pressed={cal}
+      onClick={() => onMode?.(cal ? 'list' : 'calendar')}
+      className="flex shrink-0"
+    >
+      <span
+        data-control
+        className="flex size-9 items-center justify-center rounded-full"
+        style={{
+          background: cal ? 'var(--track-on)' : 'var(--track)',
+          boxShadow: cal ? 'var(--control-shadow)' : undefined,
+          color: cal ? 'var(--ink)' : 'var(--ink-2)',
+        }}
+      >
+        <Icon name="calendar" size={16} />
+      </span>
+    </button>
   )
 
   if (mode === 'calendar') {
     return (
-      <div className="flex h-full flex-col px-[var(--gutter)] pt-7 pb-6 max-sm:pt-3">
+      /* In the list's own column, 800 wide and centred, so the title, the
+         tabs and the button stay where they were when it opens — the
+         author's ask. The tray steps aside when the month needs the room. */
+      <div className="mx-auto flex h-full w-full max-w-[calc(800px+2*var(--gutter))] flex-col px-[var(--gutter)] pt-7 pb-6 max-sm:pt-3">
         <PageTitle>{PLACES.myTasks}</PageTitle>
         <div className="flex shrink-0 items-center gap-3 overflow-x-auto pt-5 pb-4 [scrollbar-width:none] max-sm:pt-0">
           <Segments items={tabs.filter((t) => t.key !== 'activity')} value={tab} onPick={onTab} />
@@ -705,6 +722,7 @@ function MyCalendar({ tab, listed, onOpen }: { tab: MyTab; listed: Mine[] | null
       onNear={(c) => c.event && ahead(c.event.id)}
       showing={{ value: cal.show, onPick: cal.setShow }}
       todayInHead
+      noTray
     />
   )
 }

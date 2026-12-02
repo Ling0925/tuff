@@ -665,6 +665,21 @@ export function Tasks({
             glyphsWhenNarrow="xl"
           />
         )}
+        {/* The calendar's Month, Week or Agenda, on the bar left of View —
+            a decision: the question asked most here, and it sat
+            one press deep in the panel. A phone draws a list by day and has
+            none. */}
+        {view === 'calendar' && !phone && (
+          <Segments
+            items={[
+              { key: 'month' as const, label: CALENDAR.month, testId: 'calendar-month' },
+              { key: 'week' as const, label: CALENDAR.week, testId: 'calendar-week' },
+              { key: 'agenda' as const, label: CALENDAR.agenda, testId: 'calendar-agenda' },
+            ]}
+            value={cal.chosen}
+            onPick={cal.setScale}
+          />
+        )}
         {/* On the timeline too, with the answers that apply to its rows:
             whose, which labels, and an order inside a band. */}
         <View
@@ -685,7 +700,6 @@ export function Tasks({
           onPick={onNavigate}
           {...(view === 'calendar' && !phone
             ? {
-                calScale: { value: cal.chosen, onPick: cal.setScale },
                 ...(hasTasks ? { calShow: { value: cal.show, onPick: cal.setShow } } : {}),
                 eventsOnly: show === 'events',
               }
@@ -925,7 +939,6 @@ export function Tasks({
                     shows={shows}
                     onShows={setShows}
                     onPick={onNavigate}
-                    calScale={{ value: cal.chosen, onPick: cal.setScale }}
                     {...(hasTasks ? { calShow: { value: cal.show, onPick: cal.setShow } } : {})}
                     eventsOnly={show === 'events'}
                     onToday={cal.toToday}

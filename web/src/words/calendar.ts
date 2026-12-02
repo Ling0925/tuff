@@ -16,7 +16,6 @@ export const CALENDAR = say({
   tomorrow: ['Tomorrow', 'Demain'],
   /* What the calendar shows: its tasks, its events, or both. */
   show: ['Show', 'Afficher'],
-  showBoth: ['Both', 'Les deux'],
   showTasks: ['Tasks', 'Tâches'],
   showEvents: ['Events', 'Événements'],
   /* Whose, when the calendar shows events alone: who is on them. */

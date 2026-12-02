@@ -402,6 +402,9 @@ test('My Tasks has the same calendar, across every project', async ({ page }) =>
   })
   expect(heights.length, `drawn in pieces: ${heights.join(' → ')}`).toBe(1)
   await expect(page).toHaveURL(/view=calendar/)
+  await expect(page.getByTestId('my-view-calendar')).toHaveAttribute('aria-pressed', 'true')
+  /* No tray: what has no date is the list's. */
+  await expect(page.locator('[data-cal-tray]')).toHaveCount(0)
   /* What is on me, on its day; what is not, not. */
   const mine = page.locator(`[data-cal-task="${s.tasks.mine.id}"]`)
   await expect(mine).toBeVisible()

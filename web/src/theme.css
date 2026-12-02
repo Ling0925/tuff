@@ -4828,7 +4828,31 @@ aside[data-moving] > [data-fluid] {
     opacity: 0;
   }
 }
+/* A bar under the pointer: a wash of its own ink over its colour, darker
+   on a light bar and lighter on a dark one, as a row's hover is — the
+   author's ask. Not while held or carried, which are lifted instead. */
+[data-cal-task]:is([data-kind="bar"], [data-kind="event"])::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: currentColor;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 150ms var(--ease-out);
+}
+@media (hover: hover) and (pointer: fine) {
+  :root:not([data-no-select]) [data-cal-task]:is([data-kind="bar"], [data-kind="event"]):not([data-carried], [data-held]):hover::after {
+    opacity: 0.12;
+  }
+}
+/* While one is carried the hand is the carry's — grabbing, or the arrows
+   of an end — over every bar it passes, the carried one too. */
+:root[data-no-select] :is([data-cal-task], [data-cal-tray-task]) {
+  cursor: inherit !important;
+}
 @media (prefers-reduced-motion: reduce) {
+  [data-cal-task]::after,
   [data-cal-add],
   [data-cal-task] [data-grip-mark],
   [data-cal-task][data-opens] [data-diamond-day],

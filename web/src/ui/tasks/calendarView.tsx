@@ -14,7 +14,7 @@ import { near } from '../TaskDetail.jsx'
 import type { Week } from '../../data/week.js'
 import { DatesMenu } from './datesMenu.jsx'
 import type { CalShow, Calendar } from './calendarBar.jsx'
-import { Segments } from '../kit/lists.jsx'
+import { ShowSwitches } from './calendarShow.jsx'
 import { dateOf, datesFor, dayOf, isoOf, monthStart, nextMonth, todayDay, weekdayOf } from './timeline/scale.js'
 import {
   WEEKS,
@@ -186,6 +186,7 @@ export function CalendarView({
   onNear,
   showing,
   makesEvent = false,
+  noTray = false,
 }: {
   /** Every task the screen holds: the dated are drawn on their days, the
       open undated in the tray. */
@@ -220,6 +221,9 @@ export function CalendarView({
   onNear?: ((t: CalTask) => void) | undefined
   /** Tasks, events or both — in the head where there is no View panel to hold it. */
   showing?: { value: CalShow; onPick: (to: CalShow) => void } | undefined
+  /** No tray of undated tasks: My Tasks' calendar is the dated ones alone,
+      the list a press away holding the rest — the author's ask. */
+  noTray?: boolean
 }) {
   const { grid, today, scale } = cal
   /* A cold start waits for the weeks, and draws what it has after 400 ms. */
@@ -785,17 +789,7 @@ export function CalendarView({
       <span data-cal-title className="min-w-0 flex-1 truncate text-base font-medium text-ink">
         {title}
       </span>
-      {todayInHead && showing && (
-        <Segments
-          items={[
-            { key: 'both' as const, label: W.showBoth, testId: 'calendar-show-both' },
-            { key: 'tasks' as const, label: W.showTasks, testId: 'calendar-show-tasks' },
-            { key: 'events' as const, label: W.showEvents, testId: 'calendar-show-events' },
-          ]}
-          value={showing.value}
-          onPick={showing.onPick}
-        />
-      )}
+      {todayInHead && showing && <ShowSwitches value={showing.value} onPick={showing.onPick} />}
       {todayInHead && (
         <button
           type="button"
@@ -849,7 +843,7 @@ export function CalendarView({
           {shown && scale !== 'agenda' && (
             <>
               {/* The tasks with no date, on the left of the month — a call. */}
-              {withTray && showing?.value !== 'events' && (
+              {withTray && !noTray && showing?.value !== 'events' && (
                 <Tray
                   rows={tray}
                   shows={shows}
@@ -1394,7 +1388,9 @@ function Task({
           boxShadow: carried ? LIFTED : undefined,
           zIndex: carried ? 2 : undefined,
           touchAction: ghost ? undefined : 'none',
-          cursor: ghost ? undefined : canWrite ? 'grab' : 'pointer',
+          /* The arrow, the author's ask: a bar is pressed to open far more
+             often than it is carried, and the hand is there while it is. */
+          cursor: ghost ? undefined : 'default',
         }}
       >
         {ends && (
@@ -1448,7 +1444,8 @@ function Task({
         boxShadow: carried ? LIFTED : undefined,
         zIndex: carried ? 2 : undefined,
         touchAction: ghost ? undefined : 'none',
-        cursor: ghost ? undefined : canWrite ? 'grab' : 'pointer',
+        /* The arrow, as on a deadline. */
+        cursor: ghost ? undefined : 'default',
       }}
     >
       {finished && !ghost && <Icon name="check" size={12} />}
@@ -1525,7 +1522,7 @@ function Tray({
             style={{
               height: 40,
               touchAction: 'none',
-              cursor: 'grab',
+              cursor: 'default',
               opacity: carried === t.id ? 0.4 : 1,
               borderRadius:
                 i === 0 && i === rows.length - 1

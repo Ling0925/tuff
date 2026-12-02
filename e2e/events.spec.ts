@@ -391,7 +391,8 @@ test('the View panel’s Show: Events by default, with the tasks’ parts of the
   await expect(ev).toBeVisible()
   await expect(tk).toHaveCount(0)
   await viewAnswers(page, true)
-  await expect(page.getByTestId('calendar-show-events')).toHaveAttribute('aria-checked', 'true')
+  await expect(page.getByTestId('calendar-show-events')).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByTestId('calendar-show-tasks')).toHaveAttribute('aria-pressed', 'false')
   /* What applies to tasks is not offered: no Status, Labels or Show on each task;
      the person filter is People. */
   await expect(page.getByTestId('view-status')).toHaveCount(0)
@@ -399,14 +400,24 @@ test('the View panel’s Show: Events by default, with the tasks’ parts of the
   await expect(page.getByTestId('shows-id')).toBeHidden()
   await expect(page.getByTestId('view-panel')).toContainText('People')
   await expect(page.getByTestId('view-panel')).not.toContainText('Assigned to')
-  /* Both: the task comes, and so do the panel's parts for it. */
-  await page.getByTestId('calendar-show-both').click()
+  /* Tasks switched on beside Events: the task comes, and so do the panel's parts for it. */
+  await page.getByTestId('calendar-show-tasks').click()
   await expect(tk).toBeVisible()
   await expect(ev).toBeVisible()
   await expect(page.getByTestId('view-status')).toBeVisible()
   await expect(page.getByTestId('view-labels')).toBeVisible()
   await expect(page.getByTestId('shows-id')).toBeVisible()
+  /* Events off: tasks alone. Then Tasks off too, the last one on: Events
+     comes back on in its place — never nothing. */
+  await page.getByTestId('calendar-show-events').click()
+  await expect(ev).toHaveCount(0)
+  await expect(tk).toBeVisible()
   await page.getByTestId('calendar-show-tasks').click()
+  await expect(page.getByTestId('calendar-show-events')).toHaveAttribute('aria-pressed', 'true')
+  await expect(tk).toHaveCount(0)
+  await expect(ev).toBeVisible()
+  await page.getByTestId('calendar-show-tasks').click()
+  await page.getByTestId('calendar-show-events').click()
   await expect(ev).toHaveCount(0)
   await expect(tk).toBeVisible()
   /* Kept: a reload shows tasks alone still. */
@@ -414,8 +425,9 @@ test('the View panel’s Show: Events by default, with the tasks’ parts of the
   await expect(tk).toBeVisible()
   await expect(page.locator(`[data-cal-event="${made.id}"]`)).toHaveCount(0)
   await viewAnswers(page, true)
-  await page.getByTestId('calendar-show-both').click()
+  await page.getByTestId('calendar-show-events').click()
   await expect(ev).toBeVisible()
+  await expect(tk).toBeVisible()
 })
 
 test('a participant is told they were added to an event', async ({ page, browser }) => {
