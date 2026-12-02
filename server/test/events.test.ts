@@ -1733,3 +1733,34 @@ test('people brought back in one statement, beside a project archived and back, 
     await asTableOwner()`delete from event where id = any(${evs}::uuid[])`
   }
 })
+
+test('working events out again in one workspace never waits on another workspace doing the same', async () => {
+  const a = await scene()
+  const b = await scene()
+  const make = (s: Awaited<ReturnType<typeof scene>>) => asTableOwner()<{ id: string }[]>`
+    insert into event (id, workspace_id, project_id, author_id, title, all_day, starts_on, ends_on, time_zone,
+                       participant_ids, reminder_minutes)
+    select gen_random_uuid(), ${s.workspaceId}, ${s.project}, ${s.ctx.actorId}, 'Review ' || g, true,
+           '2034-03-01', '2034-03-01', 'UTC', array[${s.ada.actorId}]::uuid[], 0
+    from generate_series(1, 3) g
+    returning id`
+  const ids = [...(await make(a)), ...(await make(b))].map((r) => r.id)
+  try {
+    /* Workspace A's project archived, its transaction still open: its
+       queueing holds A's lock. B's archive beside it goes through at once. */
+    await asTableOwner().begin(async (tx) => {
+      await tx`update project set archived_at = now() where id = ${a.project}`
+      const other = await asTableOwner()
+        .begin(async (tb) => {
+          await tb`set local lock_timeout = '2s'`
+          await tb`update project set archived_at = now() where id = ${b.project}`
+          return 'through'
+        })
+        .catch((e: Error) => e.message)
+      assert.equal(other, 'through')
+    })
+  } finally {
+    await asTableOwner()`update project set archived_at = null where id = any(${[a.project, b.project]}::uuid[])`
+    await asTableOwner()`delete from event where id = any(${ids}::uuid[])`
+  }
+})

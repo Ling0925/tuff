@@ -1729,7 +1729,7 @@ a person joins the workspace or comes back to it (for each event they
 are on there), and when its project is archived or back, deleted, or has
 its Calendar turned off or on; they run once a statement and lock the
 rows in the order of their ids, one transaction at a time
-(`event_next_queue`, its advisory lock, migration 368). A pass reads
+(`event_next_queue`, an advisory lock per workspace taken in the order of their ids, migrations 368 and 369). A pass reads
 only those whose moment has come, by an index, oldest first, pages of a
 thousand by the moment and the id for at most five seconds — looked at
 after every note — at most a thousand of one workspace's events and
