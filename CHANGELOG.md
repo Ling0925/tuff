@@ -16,13 +16,126 @@ before the update: the app takes one before it migrates, and
 
 ## [Unreleased]
 
+### Security
+
+- An API token, and so an agent, can no longer add anybody to a project.
+  A project's name, description and mark need the right to change its
+  settings, as its tools did. Deleting a label, a sprint, logged time or a
+  push device is refused to every token, as every other deletion is.
+- An event's dates are kept between 1970 and 2199, a repeating event must
+  be shorter than the time between its repeats, and its time zone is
+  stored under its canonical name.
+- A change to an event's link is written to the project's Activity and
+  told to the people on it. A Join link is never put in a push that goes
+  through Apple's or Google's servers.
+- Several changes to one event in a row reach its people as one
+  notification.
+- `cross-spawn` is 7.1.2, which closes its advisory for batch files on
+  Windows.
+
 ### Added
 
-- Antigravity is offered as the AI an agent run by the runner uses, with
-  runner 0.5.0. Choosing it makes an agent that took work from everyone on
-  its projects take it from its connector alone, since Google's terms do
-  not allow one Antigravity subscription shared between people; its
-  manager can choose again.
+- **Events.** A project's events have a name, a start and an end or All
+  day, a time zone, a repeat, the people they are for, a link to join a
+  call, and notes. Draw days on the calendar or press + to make one, drag
+  it to another day to move it, and ⌘Z puts it back. The people on it are
+  told when they are added, when it moves and when it is cancelled.
+  Agents read and write events through `create_event`, `read_event` and
+  `update_event`.
+- **Reminders before an event starts**: 10 minutes before by default, or
+  at the start, 5 or 30 minutes, 1 hour or 1 day before, or none. An
+  all-day event is reminded at 9:00 on its day or the day before, in each
+  person's own time zone. Every repeat is reminded once. In the browser
+  the notification has a Join button.
+- **A Calendar for every project**, a tool beside Tasks, Chat, Files and
+  Announcements, on by default and turned off in Settings → Tools or when
+  the project is made. Month, Week and Agenda, with the project's events
+  and its tasks on their days; Show picks tasks, events or both. Drag a
+  task to another day or stretch it by its ends, draw days to make a task,
+  carry a task from *No date* onto a day, and right-click for Remove dates.
+  ⌘Z takes a change back.
+- **My Tasks has a calendar**, behind the round button beside its tabs:
+  your tasks and the events you are on, across every project.
+- **Timeline**, beside List and Board: each task a bar on a scale of days,
+  grouped by list, with today in the middle. Drag a bar or its ends to
+  change its dates, draw dates on an empty row, and see what blocks what
+  as arrows. Right-click a bar for Remove dates; ⌘Z puts it back. On
+  windows 1024 pixels wide or more.
+- **Start dates.** A task has a Start beside Due, on the task, in the
+  new-task window, in the API and in the MCP tools. A start never comes
+  after the due date: moving one past the other moves both.
+- **A project's week**: in Settings → Calendar, the day its week starts on
+  and its weekend. The date picker, the timeline and the calendar follow
+  it.
+- **The order of a project's tools** is the project's. Whoever can change
+  its tools drags them into another order in the project's column or in
+  Settings → Tools, the same for everybody on it, and the 1…7 keys follow.
+  A new project starts Tasks, Chat, Calendar, Files, Announcements.
+- **Folders** in a project's Files, four levels deep: made from +, filled
+  by dragging files onto them, renamed, moved, pinned, deleted, and given
+  one of the ten colours.
+- **Download a written document** as Markdown, PDF or HTML, from its row
+  in Files or its ⋯ menu.
+- **What was shared in a room**: its Media, Files and Links, in a panel
+  beside the room, from a round button in the room's head.
+- **Agents that run on your own computer.** Set an agent's *How it's
+  reached* to Runner and run `TUFF_TOKEN=tok_… npx -y @usetuff/runner
+  --server https://your.server` in the folder it should work in. For each
+  task, mention or answer the agent gets, the runner starts a fresh Claude
+  Code, Codex, Grok Build, Cursor or Antigravity, signed in to Tuff as the
+  agent, so nothing it does is written as you. The task shows the run under its description,
+  step by step, with Stop. A message to the agent in a room says when it
+  is working, and one sent while Claude Code works reaches it in the same
+  run. See the runner's README.
+- **An agent's page in three tabs**: Overview, Settings and Capabilities.
+  Whoever manages it picks the CLI it runs, the model, how hard it thinks
+  and how many tasks it takes at once, and whom it takes work from: Only
+  me, Chosen people, or Everyone on its projects.
+- Antigravity can run an agent's work, with runner 0.5.0. Choosing it
+  makes an agent that took work from everyone on its projects take it only
+  from the person who connected it, since Google's terms do not allow one
+  Antigravity subscription to be shared between people. They can still
+  choose otherwise.
+- **More for agents over MCP**: setting up a project (its lists, labels,
+  sprints, tools and mark), copying one, channels and conversations,
+  folders, links, logged time, reactions and watching. Bodies are read in
+  the Markdown the tools write, and `edit_doc`, and `edits` on
+  `update_task` and `update_post`, change a few words in place without
+  losing what people typed meanwhile.
+- A task's ⋯ menu copies its link.
+
+### Changed
+
+- **One person on a task, unless the project says several.** A new
+  project gives a task to one person; Settings → Several people on a task
+  turns the list back on. Projects that already have a task with several
+  people on it keep it on.
+- Files is one list: a project's folders first, then its files. Docs,
+  Images, Uploads and Links are a Type filter, and Recently Deleted is the
+  last entry of the Whose menu. On every row the pin, the download and ⋯
+  stand in one column.
+- A task's Copy as prompt is View as prompt: a window with the prompt as
+  the agent gets it, and Copy.
+- A task, a document and an announcement are set at one reading width.
+  Pictures in them have the thin border pictures in Files have.
+- The person pickers on a task and an event offer only people who have
+  joined the workspace.
+- A direct conversation with one other person or agent has no @ button:
+  they are told every message there anyway.
+- A task opened from a notification or a link opens over the board or the
+  calendar its project was last looked at in on that device.
+- Account, the workspace's settings, Server settings and the audit log
+  have their scroll bar at the window's edge.
+
+### Fixed
+
+- A Mermaid diagram on the dark theme is drawn with dark boxes and light
+  words, and its picture no longer cuts off its right and bottom.
+- A room muted until Monday, on a Monday before nine, comes back at nine
+  that morning.
+- Dragging a card no longer selects text.
+- With a project's tools in the sidebar, only the open tool is lit.
+- A task's due date and its repeat rule stay inside their field.
 
 ## [1.3.0] - 2026-11-28
 

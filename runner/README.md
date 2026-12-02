@@ -569,7 +569,11 @@ agent is not set to be reached by a runner on its page.
   `/tmp`. A closed terminal (`SIGHUP`) stops the runs as Ctrl-C does. A
   line from a CLI longer than 16 MB is dropped rather than held.
   `"experimental_agy": true` means nothing now; `"acp"` still drives it
-  over ACP.
+  over ACP. Under careful, Claude Code's and Antigravity's file tools are
+  kept out of `~/.config/tuff/`, where the runner keeps its token. A copy
+  of a CLI the system will not load, such as one a self-update left
+  half-installed, is taken as a copy with no version, and the runner goes
+  on to the next one it finds instead of stopping.
 
 - **0.4.2** — A message to the agent in the room it is working in reaches
   the run under way. Claude Code is started with streaming input
