@@ -786,10 +786,11 @@ export function CalendarView({
 
   const head = (
     <div data-cal-head className="flex shrink-0 items-center gap-2 pr-2 pl-4" style={{ height: HEAD_H }}>
-      <span data-cal-title className="min-w-0 flex-1 truncate text-base font-medium text-ink">
+      <span data-cal-title className={`min-w-0 truncate text-base font-medium text-ink ${todayInHead ? '' : 'flex-1'}`}>
         {title}
       </span>
-      {todayInHead && showing && <ShowSwitches value={showing.value} onPick={showing.onPick} />}
+      {/* Today beside the month it brings back, as Apple's and Google's
+          have it — the author's ask; the switches keep the right. */}
       {todayInHead && (
         <button
           type="button"
@@ -800,6 +801,8 @@ export function CalendarView({
           {TIMELINE.today}
         </button>
       )}
+      {todayInHead && <span aria-hidden className="min-w-0 flex-1" />}
+      {todayInHead && showing && <ShowSwitches value={showing.value} onPick={showing.onPick} />}
       <Step side="back" label={scale === 'month' ? W.previousMonth : W.previousWeek} onPress={() => cal.go(-1)} />
       <Step side="on" label={scale === 'month' ? W.nextMonth : W.nextWeek} onPress={() => cal.go(1)} />
     </div>
