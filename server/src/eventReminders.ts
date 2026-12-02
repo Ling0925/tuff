@@ -23,9 +23,11 @@ import { languageOf, type Language } from './words.js'
  *
  * Nothing of the occurrences is stored ahead; only, per event, the earliest
  * moment its next reminder may be due (`event_next.remind_at`, migration
- * 365), which any change to the event sets back to "work it out again".
- * Every pass reads the events whose moment has come, by an index, oldest
- * first, page after page while `EVENT_REMIND_BUDGET_MS` lasts
+ * 365), which any change to the event sets back to "work it out again" —
+ * due from the moment of the change, behind whatever was due before it
+ * (migration 367). Every pass reads the events whose moment has come, by an
+ * index, oldest first, page after page while `EVENT_REMIND_BUDGET_MS` lasts,
+ * at most `EVENT_REMIND_SHARE` of one workspace's a round
  * (`events_due_reminding`, one row per event with its people and their
  * zones); works each one's occurrences out once from the rule as the
  * calendar does (`occurrencesIn`); sends those whose moment has come and is
@@ -57,6 +59,16 @@ export const EVENT_REMIND_MOST = 1000
  * behind a workspace with many events for longer than its turn.
  */
 export const EVENT_REMIND_BUDGET_MS = 5_000
+/**
+ * The most events of one workspace a pass reads before it reads everybody
+ * else's — the fourth review of 2 December 2026: a project archived and back
+ * has all its events worked out again at once, and a hundred thousand of
+ * them filled every pass while other workspaces' reminders went past their
+ * grace. A workspace that has had its share is passed over until the round
+ * reaches the end of what is due; then, while the budget lasts, the next
+ * round gives each its share again.
+ */
+export const EVENT_REMIND_SHARE = 1000
 
 /* The zones furthest ahead of UTC and behind it: nine in the morning
    somewhere is between these either side of nine in UTC. */
@@ -247,22 +259,29 @@ export function dueReminders(rows: readonly Candidate[], now: Date, grace = EVEN
 
 /**
  * Written as the person: `'sent'` when the note was; `'not'` when the event
- * is not theirs to be reminded of now — gone, moved since the pass read it,
- * they are off it, its project out of their sight or archived or without
- * its Calendar — when this occurrence was already reminded, or when this
- * event reminded them less than `EVENT_REMIND_APART_MS` before; `'failed'`
- * when the writing failed, and the next pass tries again within the grace.
+ * is not theirs to be reminded of now — gone, they are off it, its project
+ * out of their sight or archived or without its Calendar — when this
+ * occurrence was already reminded, or when this event reminded them less
+ * than `EVENT_REMIND_APART_MS` before; `'failed'` when the writing failed,
+ * or the event was changed since the pass read it, and the next pass tries
+ * again within the grace, from the event as it is then.
  * Never held by quiet hours, never merged.
  */
 export async function remindOfEvent(d: DueReminder): Promise<'sent' | 'not' | 'failed'> {
   return withActor(d.actorId, d.workspaceId, async (tx) => {
-    const [still] = await tx<{ id: string }[]>`
-      select e.id from event e
+    const [still] = await tx<{ same: boolean }[]>`
+      select e.updated_at = ${d.stamp}::text::timestamptz as same from event e
       join project p on p.id = e.project_id and p.deleted_at is null and p.archived_at is null and p.calendar
       where e.id = ${d.eventId} and e.deleted_at is null
-        and e.updated_at = ${d.stamp}::text::timestamptz
         and ${d.actorId}::uuid = any(e.participant_ids)`
     if (!still) return 'not' as const
+    /* Changed since the pass read it — the fourth review of 2 December 2026.
+       A change of its name, notes or link moves no generation (migration
+       366), so answering 'not' let the pass move it on past this occurrence,
+       and nobody after the change was reminded of it. Left where it is, it
+       is read again next pass as it is now; the claim keeps those already
+       reminded from a second note. */
+    if (!still.same) return 'failed' as const
     /* By the pass's clock, which a test sets: the same as the database's
        in the worker, to the second. */
     const at = d.now.toISOString()
@@ -302,10 +321,17 @@ export type RemindCursor = { at: string; id: string }
 const FIRST: RemindCursor = { at: '-infinity', id: '00000000-0000-0000-0000-000000000000' }
 
 /**
+ * How a pass shares itself out: how many events of each workspace this
+ * round has read, and how many one may have before it is passed over.
+ */
+export type RemindShare = { taken: Map<string, number>; most: number }
+
+/**
  * A page of a pass: at most `most` events whose moment has come by `now`,
- * after `after`; every reminder due of them sent; each moved on to its next
- * moment. Answers how many notes were written, and where to read on from —
- * null when this was the last page.
+ * after `after`, none of a workspace that has had its `share`; every
+ * reminder due of them sent; each moved on to its next moment. Answers how
+ * many notes were written, how many events were moved on, and where to read
+ * on from — null when this was the last page.
  */
 export async function remindPage(
   now: Date,
@@ -313,20 +339,32 @@ export async function remindPage(
   after: RemindCursor | null,
   most: number,
   zoneOf = zoneSpeller(),
-): Promise<{ sent: number; next: RemindCursor | null }> {
+  share: RemindShare = { taken: new Map(), most: Number.POSITIVE_INFINITY },
+): Promise<{ sent: number; moved: number; next: RemindCursor | null }> {
   /* The first page from the start of the index, so every page is read by it. */
   const from = after ?? FIRST
+  const full = [...share.taken].filter(([, n]) => n >= share.most).map(([ws]) => ws)
   const rows = await asWorker(
     (tx) => tx<Due[]>`
       select id, workspace_id, all_day, starts_at, ends_at, starts_on::text as starts_on, ends_on::text as ends_on,
              time_zone, repeat, reminder_minutes, updated_at::text as stamp, remind_at::text as remind_at,
              generation::text as generation, gone, live, actor_ids, actor_zones
-      from events_due_reminding(${now.toISOString()}::timestamptz, ${from.at}::text::timestamptz, ${from.id}::uuid, ${most})`,
+      from events_due_reminding(${now.toISOString()}::timestamptz, ${from.at}::text::timestamptz, ${from.id}::uuid, ${most},
+                                ${`{${full.join(',')}}`}::text::uuid[])`,
   )
+  /* In order, each workspace up to its share; the rest left where they are,
+     first in line for the next round. */
+  const mine: Due[] = []
+  for (const r of rows) {
+    const n = share.taken.get(r.workspace_id) ?? 0
+    if (n >= share.most) continue
+    share.taken.set(r.workspace_id, n + 1)
+    mine.push(r)
+  }
   let sent = 0
   const failed = new Set<string>()
   for (const d of dueReminders(
-    rows.filter((r) => !r.gone && r.live),
+    mine.filter((r) => !r.gone && r.live),
     now,
     grace,
     zoneOf,
@@ -337,9 +375,10 @@ export async function remindPage(
   }
   /* Each moved on to its next moment, after now: one gone, or in a project
      out of use, to never — its change, or the project's coming back, has it
-     worked out again. One whose reminder failed to be written stays, and is
-     read again next pass, within the grace. */
-  const moved = rows.filter((r) => !failed.has(r.id))
+     worked out again. One whose reminder failed to be written, or that was
+     changed under the pass, stays, and is read again next pass, within the
+     grace. */
+  const moved = mine.filter((r) => !failed.has(r.id))
   if (moved.length) {
     const next = moved.map((r) => (r.gone || !r.live ? 'infinity' : (nextReminder(r, now, zoneOf)?.toISOString() ?? 'infinity')))
     await asWorker(
@@ -349,28 +388,44 @@ export async function remindPage(
     )
   }
   const last = rows[rows.length - 1]
-  return { sent, next: rows.length >= most && last ? { at: last.remind_at, id: last.id } : null }
+  return { sent, moved: moved.length, next: rows.length >= most && last ? { at: last.remind_at, id: last.id } : null }
 }
 
 /**
  * One pass: every event whose moment has come by `now`, page after page
- * while `budget` lasts, and every reminder due of them sent; what is left
- * is the next pass's, oldest first. Answers how many notes were written.
+ * while `budget` lasts, and every reminder due of them sent — in rounds,
+ * each workspace up to `share` events a round, so one workspace's backlog is
+ * read between everybody else's rather than ahead of it. A round that
+ * reaches the end with a workspace that had its share starts again from the
+ * oldest, if it moved any on; what is left when the budget is spent is the
+ * next pass's, oldest first. Answers how many notes were written.
  */
 export async function remindEventsDue(
   now = new Date(),
   grace = EVENT_REMIND_GRACE_MS,
   most = EVENT_REMIND_MOST,
   budget = EVENT_REMIND_BUDGET_MS,
+  share = EVENT_REMIND_SHARE,
 ): Promise<number> {
   const began = performance.now()
   const zoneOf = zoneSpeller()
+  const round: RemindShare = { taken: new Map(), most: share }
   let sent = 0
+  let moved = 0
   let after: RemindCursor | null = null
   do {
-    const page = await remindPage(now, grace, after, most, zoneOf)
+    const page = await remindPage(now, grace, after, most, zoneOf, round)
     sent += page.sent
+    moved += page.moved
     after = page.next
+    /* The end of what is due, with a workspace that had its share and may
+       have more: another round from the oldest — only if this one moved
+       something, or it would read the same again. */
+    if (!after && moved > 0 && [...round.taken.values()].some((n) => n >= share)) {
+      round.taken.clear()
+      moved = 0
+      after = FIRST
+    }
   } while (after && performance.now() - began < budget)
   return sent
 }

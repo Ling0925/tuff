@@ -2,7 +2,16 @@ import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { app } from '../src/http/routes.js'
 import { issueApiToken } from '../src/auth/flows.js'
-import { type Candidate, EVENT_REMIND_GRACE_MS, dueReminders, nextReminder, remindEventsDue, remindPage } from '../src/eventReminders.js'
+import {
+  type Candidate,
+  EVENT_REMIND_GRACE_MS,
+  type RemindShare,
+  dueReminders,
+  nextReminder,
+  remindEventsDue,
+  remindPage,
+  zoneSpeller,
+} from '../src/eventReminders.js'
 import { frenchError } from '../src/words.js'
 import { about } from '../src/push.js'
 import { addManager, addPerson, asTableOwner, asWorker, bearerFor, closeDb, makeOwner, makeProject, withActor } from './helpers.js'
@@ -564,6 +573,13 @@ test('MCP: create_event, read_event, update_event, and the next weeks in read_pr
  */
 const at = (s: string) => new Date(s)
 const minus = (iso: string, ms: number) => new Date(Date.parse(iso) - ms)
+/* To be worked out again: due from the moment of the change, by the
+   database's clock (migration 367) — never ahead of what was due before. */
+async function queued(eventId: string): Promise<boolean> {
+  const [r] = await asTableOwner()<{ due: boolean }[]>`
+    select remind_at > '-infinity' and remind_at <= now() as due from event_next where event_id = ${eventId}`
+  return r?.due ?? false
+}
 async function starts(actorId: string, eventId: string) {
   return (await notes(actorId, eventId)).filter((n) => n.kind === 'starts')
 }
@@ -1072,7 +1088,7 @@ test('a pass reads a page of events after where the last stopped, and only a rul
     s.token,
     timed('2031-01-15T10:07:00.000Z', { participant_ids: [s.ada.actorId], repeat: { every: 'month' } }),
   )
-  assert.equal(await remindAt(monthly.id), '-infinity')
+  assert.equal(await queued(monthly.id), true)
   await remindEventsDue(at('2031-03-01T00:00:00Z'))
   assert.equal(new Date((await remindAt(monthly.id))!).toISOString(), '2031-03-15T09:57:00.000Z')
   const read = (when: string) =>
@@ -1097,7 +1113,7 @@ test('a pass reads a page of events after where the last stopped, and only a rul
   await patch(`/api/events/${monthly.id}`, s.token, { title: 'Renamed' })
   assert.equal(new Date((await remindAt(monthly.id))!).toISOString(), '2031-04-15T09:57:00.000Z')
   await patch(`/api/events/${monthly.id}`, s.token, { reminder_minutes: 30 })
-  assert.equal(await remindAt(monthly.id), '-infinity')
+  assert.equal(await queued(monthly.id), true)
   await del(`/api/events/${monthly.id}`, s.token)
   await remindEventsDue(at('2031-03-15T10:20:00Z'))
   assert.equal(await remindAt(monthly.id), 'infinity')
@@ -1339,7 +1355,7 @@ test('a change between a pass’s read and its write is worked out again; people
       select generation::text from events_due_reminding('2032-03-01T00:00:00Z', '-infinity', '00000000-0000-0000-0000-000000000000', 100000)
       where id = ${made.id}`,
   )
-  assert.equal((await next()).at, '-infinity')
+  assert.equal(await queued(made.id), true)
   /* …it is moved before the pass writes… */
   await patch(`/api/events/${made.id}`, s.token, timed('2032-03-08T10:07:00.000Z'))
   /* …and the pass's moment, worked out from the old times, is not kept. */
@@ -1347,23 +1363,40 @@ test('a change between a pass’s read and its write is worked out again; people
     (tx) =>
       tx`select event_reminders_next(array[${made.id}]::uuid[], array[${seen!.generation}]::bigint[], array['2032-03-09T09:57:00Z']::timestamptz[])`,
   )
-  assert.equal((await next()).at, '-infinity')
+  assert.equal(await queued(made.id), true)
   await remindEventsDue(at('2032-03-01T00:00:00Z'))
   assert.equal(new Date((await next()).at).toISOString(), '2032-03-08T09:57:00.000Z')
 
-  /* Its people changed, a person's zone changed, its project archived and back: worked out again each time. */
+  /* Its people changed, its project archived and back: worked out again each time. */
   for (const change of [
     () => patch(`/api/events/${made.id}`, s.token, { participant_ids: [s.ada.actorId] }),
-    () => asTableOwner()`update app_user set timezone = 'Asia/Tokyo' where actor_id = ${s.ctx.actorId}`,
     () => asTableOwner()`update project set archived_at = now() where id = ${s.project}`,
     () => asTableOwner()`update project set archived_at = null where id = ${s.project}`,
   ]) {
     await patch(`/api/events/${made.id}`, s.token, { participant_ids: [s.ada.actorId, s.ctx.actorId] })
     await remindEventsDue(at('2032-03-01T00:00:00Z'))
-    assert.notEqual((await next()).at, '-infinity')
+    assert.equal(await queued(made.id), false)
     await change()
-    assert.equal((await next()).at, '-infinity')
+    assert.equal(await queued(made.id), true)
   }
+  /* A person's zone: their all-day events, whose nine in the morning is
+     theirs — not a timed one, whose moment is its own zone's. */
+  const day = await make(s, s.token, {
+    title: 'Offsite',
+    starts_at: null,
+    ends_at: null,
+    all_day: true,
+    starts_on: '2032-03-10',
+    ends_on: '2032-03-10',
+    time_zone: 'UTC',
+    participant_ids: [s.ada.actorId, s.ctx.actorId],
+  })
+  await remindEventsDue(at('2032-03-01T00:00:00Z'))
+  assert.equal(await queued(day.id), false)
+  assert.equal(await queued(made.id), false)
+  await asTableOwner()`update app_user set timezone = 'Asia/Tokyo' where actor_id = ${s.ctx.actorId}`
+  assert.equal(await queued(day.id), true)
+  assert.equal(await queued(made.id), false)
   /* In a project out of use it waits for never, until the project is back. */
   await asTableOwner()`update project set archived_at = now() where id = ${s.project}`
   await remindEventsDue(at('2032-03-01T00:00:00Z'))
@@ -1371,4 +1404,157 @@ test('a change between a pass’s read and its write is worked out again; people
   await asTableOwner()`update project set archived_at = null where id = ${s.project}`
   await remindEventsDue(at('2032-03-01T00:00:00Z'))
   assert.equal(new Date((await next()).at).toISOString(), '2032-03-08T09:57:00.000Z')
+})
+
+/* ---------------------------------- the fourth review of 2 December 2026 */
+
+test('a flood worked out again in one workspace waits behind a reminder due in another, and has a share of a pass at a time', async () => {
+  const s = await scene()
+  const o = await scene()
+  /* Three hundred events in one workspace, whose reminders are a year off. */
+  const ids = await asTableOwner()<{ id: string }[]>`
+    insert into event (id, workspace_id, project_id, author_id, title, all_day, starts_on, ends_on, time_zone,
+                       participant_ids, reminder_minutes)
+    select gen_random_uuid(), ${s.workspaceId}, ${s.project}, ${s.ctx.actorId}, 'Offsite ' || g, true,
+           '2033-06-01', '2033-06-01', 'UTC', array[${s.ada.actorId}]::uuid[], 0
+    from generate_series(1, 300) g
+    returning id`
+  const flood = ids.map((r) => r.id)
+  const waiting = async () =>
+    (
+      await asTableOwner()<{ n: number }[]>`
+      select count(*)::int as n from event_next where event_id = any(${flood}::uuid[]) and remind_at <= now()`
+    )[0]!.n
+  const flip = async () => {
+    await asTableOwner()`update project set archived_at = now() where id = ${s.project}`
+    await asTableOwner()`update project set archived_at = null where id = ${s.project}`
+  }
+  try {
+    /* A meeting in another workspace is due; then the archive is flipped. */
+    const T = '2032-05-11T10:07:00.000Z'
+    const due = await make(o, o.token, timed(T, { participant_ids: [o.ada.actorId] }))
+    await flip()
+    assert.equal(await waiting(), 300)
+    /* Read in the order each came due: the meeting ahead of every one of
+       the flood — at `-infinity` the flood was ahead of it. */
+    const order = (
+      await asWorker(
+        (tx) =>
+          tx<{ id: string }[]>`select id from events_due_reminding(${minus(T, 10 * 60_000 - 5_000).toISOString()}::timestamptz,
+                                                               '-infinity', '00000000-0000-0000-0000-000000000000', 100000)`,
+      )
+    ).map((r) => r.id)
+    const meeting = order.indexOf(due.id)
+    assert.ok(meeting >= 0)
+    assert.ok(
+      flood.every((id) => order.indexOf(id) > meeting),
+      'the flood is read after the meeting',
+    )
+    await remindEventsDue(minus(T, 10 * 60_000 - 5_000))
+    assert.equal((await starts(o.ada.actorId, due.id)).length, 1)
+    assert.equal(await waiting(), 0)
+
+    /* Flipped again before the next meeting is made, the flood is ahead of
+       it — and a round of a pass takes fifty of it, reaches the meeting, and
+       leaves the rest to the rounds after. */
+    await flip()
+    const U = '2032-05-12T10:07:00.000Z'
+    const next = await make(o, o.token, timed(U, { participant_ids: [o.ada.actorId] }))
+    const now = minus(U, 10 * 60_000 - 5_000)
+    const round: RemindShare = { taken: new Map(), most: 50 }
+    const zoneOf = zoneSpeller()
+    let page = await remindPage(now, EVENT_REMIND_GRACE_MS, null, 50, zoneOf, round)
+    for (let pages = 1; pages < 10_000 && page.next; pages++) {
+      page = await remindPage(now, EVENT_REMIND_GRACE_MS, page.next, 50, zoneOf, round)
+    }
+    assert.equal((await starts(o.ada.actorId, next.id)).length, 1)
+    assert.ok((await waiting()) >= 250, 'the rest of the flood waits for its next share')
+    /* A whole pass gives it its shares in rounds, to the end. */
+    await remindEventsDue(now, EVENT_REMIND_GRACE_MS, 50, 60_000, 50)
+    assert.equal(await waiting(), 0)
+  } finally {
+    await asTableOwner()`delete from event where id = any(${flood}::uuid[])`
+  }
+})
+
+test('a change of its name between a pass’s read and its note leaves the occurrence to the next pass, which reminds who was left', async () => {
+  const s = await scene()
+  const T = '2032-06-08T10:07:00.000Z'
+  const made = await make(s, s.token, timed(T, { participant_ids: [s.ada.actorId, s.ctx.actorId] }))
+  await remindEventsDue(at('2032-06-01T00:00:00Z'))
+  const now = minus(T, 10 * 60_000 - 5_000)
+  /* The pass writes its notes in the order of the people's ids. A second
+     worker holds the first one's claim, so the pass waits there — after its
+     read, before the second one's note — and the event is renamed in the
+     same transaction; the claim and the name land together. */
+  const [first, second] = [s.ada.actorId, s.ctx.actorId].sort()
+  const owner = asTableOwner()
+  let pass: Promise<number> | undefined
+  await owner.begin(async (tx) => {
+    const [me] = await tx<{ pid: number }[]>`select pg_backend_pid() as pid`
+    await tx`
+      insert into event_reminder (workspace_id, event_id, actor_id, occurs_at, reminded_at)
+      values (${s.workspaceId}, ${made.id}, ${first!}, ${T}::timestamptz, ${now.toISOString()}::timestamptz)`
+    pass = remindEventsDue(now)
+    /* Until the pass waits on the claim held here. */
+    let waits = false
+    for (let i = 0; i < 1_000 && !waits; i++) {
+      const [w] = await owner<{ n: number }[]>`
+        select count(*)::int as n from pg_stat_activity where ${me!.pid}::int = any(pg_blocking_pids(pid))`
+      waits = w!.n > 0
+      if (!waits) await new Promise((r) => setTimeout(r, 20))
+    }
+    assert.ok(waits, 'the pass waits on the claim')
+    await tx`update event set title = 'Standup, renamed' where id = ${made.id}`
+  })
+  await pass
+  assert.equal((await starts(second!, made.id)).length, 0)
+  /* Left where it was, and read again next pass as it is now. */
+  assert.equal(
+    new Date(
+      (await asTableOwner()<{ at: Date }[]>`select remind_at as at from event_next where event_id = ${made.id}`)[0]!.at,
+    ).toISOString(),
+    '2032-06-08T09:57:00.000Z',
+  )
+  await remindEventsDue(new Date(now.getTime() + 20_000))
+  assert.equal((await starts(second!, made.id)).length, 1)
+  assert.equal((await starts(first!, made.id)).length, 0)
+})
+
+test('everybody on an event gone from the workspace, it waits for never; one back, it is on the schedule again', async () => {
+  const s = await scene()
+  const remindAt = async (id: string) =>
+    (await asTableOwner()<{ at: string }[]>`select remind_at::text as at from event_next where event_id = ${id}`)[0]?.at
+  const T = '2032-07-13T10:07:00.000Z'
+  const U = '2032-07-20T10:07:00.000Z'
+  const back = await make(s, s.token, timed(T, { participant_ids: [s.ada.actorId] }))
+  const again = await make(s, s.token, timed(U, { participant_ids: [s.ada.actorId] }))
+  await remindEventsDue(at('2032-07-01T00:00:00Z'))
+  /* Ada leaves: at its moment there is nobody to remind, and it waits for never. */
+  const leave = async (id: string, when: string) => {
+    await asTableOwner()`
+      update membership set deleted_at = now()
+      where workspace_id = ${s.workspaceId} and actor_id = ${s.ada.actorId} and deleted_at is null`
+    await remindEventsDue(minus(when, 10 * 60_000 - 5_000))
+    assert.equal((await starts(s.ada.actorId, id)).length, 0)
+    assert.equal(await remindAt(id), 'infinity')
+  }
+
+  /* Brought back: the same membership, no longer deleted — reminded within the grace. */
+  await leave(back.id, T)
+  const [gone] = await asTableOwner()<{ id: string }[]>`
+    select id from membership where workspace_id = ${s.workspaceId} and actor_id = ${s.ada.actorId}`
+  await asTableOwner()`update membership set deleted_at = null where id = ${gone!.id}`
+  assert.equal(await queued(back.id), true)
+  await remindEventsDue(minus(T, 10 * 60_000 - 25_000))
+  assert.equal((await starts(s.ada.actorId, back.id)).length, 1)
+
+  /* Invited again: a membership made anew. */
+  await leave(again.id, U)
+  await asTableOwner()`
+    insert into membership (id, workspace_id, actor_id, role, joined_at)
+    values (gen_random_uuid(), ${s.workspaceId}, ${s.ada.actorId}, 'member'::role_kind, now())`
+  assert.equal(await queued(again.id), true)
+  await remindEventsDue(minus(U, 10 * 60_000 - 25_000))
+  assert.equal((await starts(s.ada.actorId, again.id)).length, 1)
 })

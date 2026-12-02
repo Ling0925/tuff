@@ -1718,19 +1718,27 @@ three, the occurrence by its start — so an event moved is reminded again
 at its new time — written in the note's own transaction, and forgotten
 once its occurrence is days past). Each event keeps the moment of its
 next reminder, always after the pass that wrote it (`event_next.remind_at`
-and `generation`, migrations 365 and 366, not in any answer): a timed
+and `generation`, migrations 365, 366 and 367, not in any answer): a timed
 one's next occurrence's, an all-day one's earliest nine in the morning
-still ahead in its people's zones. Triggers have it worked out again when
-the event is made or its times, zone, repeat, reminder, people or
-deletion change, when a person's account zone changes (for each event
-they are on), and when its project is archived or back, deleted, or has
-its Calendar turned off or on. A pass reads only those whose moment has
-come, by an index, oldest first, pages of a thousand by the moment and
-the id for at most five seconds (`events_due_reminding`, the worker's —
-one row per event with its people, `actor_ids` and `actor_zones`, and its
-`generation`), then moves each on (`event_reminders_next`, only where the
-generation is still the one read; one whose note failed to be written is
-left to be read again). And at
+still ahead in its people's zones. Triggers have it worked out again —
+due from the moment of the change, behind whatever was due before it
+(`now()`, migration 367; it was `-infinity`) — when the event is made or
+its times, zone, repeat, reminder, people or deletion change, when a
+person's account zone changes (for each all-day event they are on), when
+a person joins the workspace or comes back to it (for each event they
+are on there), and when its project is archived or back, deleted, or has
+its Calendar turned off or on; they lock the rows in the order of their
+ids (`event_next_queue`). A pass reads only those whose moment has come,
+by an index, oldest first, pages of a thousand by the moment and the id
+for at most five seconds, at most a thousand of one workspace's a round
+before it passes over the rest of them and reads on, starting a new
+round from the oldest at the end (`events_due_reminding`, the worker's,
+`p_full` the workspaces that have had their share — one row per event
+with its people, `actor_ids` and `actor_zones`, and its `generation`),
+then moves each on (`event_reminders_next`, only where the generation is
+still the one read, and only the rows it can lock at once; one whose
+note failed to be written, or that was changed since the pass read it,
+is left to be read again). And at
 most once in fifteen minutes per event and person, however it is moved
 (`event_reminder.reminded_at`). Not held by quiet hours, never merged. Its
 push opens the event's window, as every event note's does, and carries
