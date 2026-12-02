@@ -44,8 +44,8 @@ export const RUNS = say({
   ],
   /* Grok Build under careful: it runs only with “Run commands without asking” on, for now. */
   needsTrusted: [
-    'Grok Build runs only with “Run commands without asking” on. Turn it on for this agent on this Mac.',
-    'Grok Build ne s’exécute qu’avec « Exécuter des commandes sans demander » activé. Activez-le pour cet agent sur ce Mac.',
+    'Grok Build runs only with “Run commands without asking” on. Turn it on for this agent on the computer it runs on.',
+    'Grok Build ne s’exécute qu’avec « Exécuter des commandes sans demander » activé. Activez-le pour cet agent sur l’ordinateur où il s’exécute.',
   ],
   /* Careful, and a setting of the person's lets the CLI run tools without asking. */
   autoAllowed: [
