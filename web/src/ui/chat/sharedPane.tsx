@@ -223,14 +223,7 @@ export function SharedPane({
                 className="relative aspect-square overflow-hidden bg-track"
                 style={{ borderRadius: 'var(--r-row)' }}
               >
-                {it.file?.thumb_url ? (
-                  <img src={it.file.thumb_url} alt="" loading="lazy" className="absolute inset-0 size-full object-cover" />
-                ) : (
-                  <span className="absolute inset-0 flex flex-col items-center justify-center gap-1 px-2 text-ink-2">
-                    <Icon name={it.file?.content_type?.startsWith('video/') ? 'camera' : 'image'} size={20} />
-                    <span className="w-full truncate text-xs">{it.file?.name}</span>
-                  </span>
-                )}
+                <MediaTile file={it.file} />
               </button>
             ))}
           </div>
@@ -295,5 +288,39 @@ export function SharedPane({
         />
       )}
     </div>
+  )
+}
+
+/*
+ * One tile's picture, or its mark where there is none to draw.
+ *
+ * A picture that will not load — a phone's HEIC this browser does not
+ * read, bytes a rebuilt disk lost — showed the browser's broken frame in
+ * the grid. It is the picture's mark on the tile's ground instead, as a
+ * video or a picture too big for a thumbnail already was: hidden the
+ * moment it fails, so the broken frame is never drawn, and tried again
+ * if the server hands it a new address.
+ */
+function MediaTile({ file }: { file: SharedInRoom['file'] }) {
+  const url = file?.thumb_url ?? null
+  const [lost, setLost] = useState<string | null>(null)
+  if (url && lost !== url)
+    return (
+      <img
+        src={url}
+        alt=""
+        loading="lazy"
+        className="absolute inset-0 size-full object-cover"
+        onError={(e) => {
+          e.currentTarget.style.visibility = 'hidden'
+          setLost(url)
+        }}
+      />
+    )
+  return (
+    <span data-tile-mark className="absolute inset-0 flex flex-col items-center justify-center gap-1 px-2 text-ink-2">
+      <Icon name={file?.content_type?.startsWith('video/') ? 'camera' : 'image'} size={20} />
+      <span className="w-full truncate text-xs">{file?.name}</span>
+    </span>
   )
 }

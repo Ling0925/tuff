@@ -3059,11 +3059,17 @@ html[data-follow] .prose-body .ProseMirror a {
 }
 
 /*
- * A thread opening beside the room: the frame and the bar over it widen by
- * the thread's width while the thread grows from nothing, on one curve over
- * one fifth of a second, so the room itself keeps its width the whole way.
- * And the same way shut: the pane is kept while it folds back to nothing
- * and the frame and the bar narrow with it. `docs/specs/chat-threads.md`.
+ * A thread, or what was shared, beside the room — `docs/specs/chat-threads.md`.
+ *
+ * It used to grow from nothing while the frame eased its width, and where
+ * the window had no room for both at full width the room's column changed
+ * width every frame: every picture in it was laid out again each frame and
+ * stepped through its sizes. Now the frame and the pane take their widths
+ * at once, and what moves is drawn with transform and opacity — the pane
+ * sliding sixteen in from the right and fading up, back out the same way
+ * when it shuts, while the room slides from where it stood (`Chat.tsx`).
+ * `.thread-ease` is the project's bar on a phone-width tool, which still
+ * follows a thread's width the old way.
  */
 .thread-ease {
   transition: max-width 200ms cubic-bezier(0.23, 1, 0.32, 1);
@@ -3071,25 +3077,31 @@ html[data-follow] .prose-body .ProseMirror a {
 .thread-beside {
   /* The thread at the reader's width (`chat/threadWidth.ts`) and the gap. */
   width: calc(var(--thread-w, 360px) + 24px);
-  transition: width 200ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.thread-pane {
+  transition:
+    opacity 200ms cubic-bezier(0.23, 1, 0.32, 1),
+    transform 200ms cubic-bezier(0.23, 1, 0.32, 1);
 }
 @starting-style {
-  .thread-beside {
-    width: 0;
+  .thread-pane {
+    opacity: 0;
+    transform: translateX(16px);
   }
 }
-.thread-beside[data-thread-shutting] {
-  width: 0;
+[data-thread-shutting] > .thread-pane {
+  opacity: 0;
+  transform: translateX(16px);
 }
 @media (prefers-reduced-motion: reduce) {
   .thread-ease,
-  .thread-beside {
+  .thread-pane {
     transition: none;
   }
 }
 /* Its handle held: the pane, its frame and the bar follow the pointer. */
 [data-thread-dragging] .thread-ease,
-[data-thread-dragging] .thread-beside {
+[data-thread-dragging] .thread-pane {
   transition: none;
 }
 

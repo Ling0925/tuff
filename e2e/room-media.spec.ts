@@ -107,6 +107,106 @@ test('a room’s media, files and links open beside it, each tab an address, and
   await expect(page).toHaveURL(new RegExp(`/chat/${r.room}$`))
 })
 
+/* Every picture in the room's history, its box each frame while `act` runs:
+   how many sizes each one passed through, by the file it shows. */
+async function sizesWhile(page: Page, act: () => Promise<unknown>, ms = 700): Promise<number[]> {
+  await page.evaluate((span) => {
+    const w = window as unknown as { boxes: Record<string, string>[] }
+    w.boxes = []
+    const until = performance.now() + span
+    const look = () => {
+      const now: Record<string, string> = {}
+      for (const e of document.querySelectorAll('[data-history] [data-attachment]')) {
+        const r = e.getBoundingClientRect()
+        now[e.getAttribute('data-attachment') ?? ''] = `${Math.round(r.width)}x${Math.round(r.height)}`
+      }
+      w.boxes.push(now)
+      if (performance.now() < until) requestAnimationFrame(look)
+    }
+    requestAnimationFrame(look)
+  }, ms)
+  await act()
+  await page.waitForTimeout(ms + 200)
+  const boxes = await page.evaluate(() => (window as unknown as { boxes: Record<string, string>[] }).boxes)
+  const ids = [...new Set(boxes.flatMap((b) => Object.keys(b)))]
+  return ids.map((id) => new Set(boxes.map((b) => b[id]).filter(Boolean)).size)
+}
+
+test('the pictures in a room are laid out once as what was shared or a thread opens and shuts beside it, and a picture that cannot be drawn is its mark', async ({
+  page,
+}) => {
+  /*
+   * The room's column eased its width while the panel beside it grew, and
+   * where the window had no room for both at full width every picture in
+   * it was laid out again on every frame — stepping through its sizes as
+   * the panel shut. Now the width changes once and what moves is drawn
+   * with transform. `docs/specs/chat-threads.md`, "Nothing jerks".
+   */
+  test.setTimeout(90_000)
+  /* Narrow enough that the room gives up width to what stands beside it. */
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await login(page)
+  const r = await roomWithThings(page)
+  const token = await page.evaluate(() => JSON.parse(localStorage.getItem('session')!).access_token as string)
+  const h = { authorization: `Bearer ${token}`, 'x-api-version': '1' }
+  const up = async (name: string, mimeType: string, buffer: Buffer) => {
+    const res = await page.request.post(`/api/conversations/${r.room}/uploads`, {
+      headers: h,
+      multipart: { file: { name, mimeType, buffer } },
+    })
+    expect(res.ok()).toBe(true)
+    return ((await res.json()) as { id: string }).id
+  }
+  /* A picture the browser cannot draw: a phone's HEIC. */
+  const heic = await up('IMG_2041.HEIC', 'image/heic', Buffer.from('not a picture this browser reads'.repeat(8)))
+  const four = []
+  for (let i = 0; i < 4; i++) four.push(await up(`four-${i}.png`, 'image/png', PNG))
+  const content = [
+    { type: 'paragraph', content: [{ type: 'text', text: 'Four of them' }] },
+    ...four.map((id, i) => ({
+      type: 'attachment',
+      attrs: { fileId: id, name: `four-${i}.png`, kind: 'image', pixelWidth: 80, pixelHeight: 40 },
+    })),
+    { type: 'attachment', attrs: { fileId: heic, name: 'IMG_2041.HEIC', kind: 'image' } },
+  ]
+  const said = await page.request.post(`/api/conversations/${r.room}/messages`, {
+    headers: { ...h, 'content-type': 'application/json' },
+    data: { body: { type: 'doc', content } },
+  })
+  expect(said.ok()).toBe(true)
+
+  await page.goto(`/${r.ws}/chat/${r.room}/shared`)
+  await expect(page.locator('[data-shared] [data-shared-item]').first()).toBeVisible({ timeout: 20_000 })
+  await expect(page.locator('[data-history] [data-attachment]').first()).toBeVisible({ timeout: 20_000 })
+  await page.waitForTimeout(800)
+
+  /* The tile whose picture will not draw shows the picture's mark, never
+     the browser's broken frame. */
+  const lost = page.locator(`[data-shared] [data-shared-item="${heic}"]`)
+  await expect(lost.locator('[data-tile-mark]')).toBeVisible({ timeout: 15_000 })
+  await expect(lost.locator('img')).toHaveCount(0)
+  const broken = await page
+    .locator('[data-shared] img')
+    .evaluateAll((all) => all.filter((i) => (i as HTMLImageElement).complete && (i as HTMLImageElement).naturalWidth === 0).length)
+  expect(broken).toBe(0)
+
+  // Shut, opened, a thread opened and shut: each picture changes size at most once.
+  const shut = await sizesWhile(page, () => page.getByTestId('close-shared').first().click())
+  expect(shut.length).toBeGreaterThan(0)
+  for (const n of shut) expect(n).toBeLessThanOrEqual(2)
+  for (const n of await sizesWhile(page, () => page.getByTestId('open-shared').click())) expect(n).toBeLessThanOrEqual(2)
+  await page.waitForTimeout(300)
+  await page.getByTestId('close-shared').first().click()
+  await expect(page.locator('[data-shared]')).toHaveCount(0)
+  const last = page.locator('[data-history] [data-message]').last()
+  await last.hover()
+  for (const n of await sizesWhile(page, () => last.getByRole('button', { name: 'Reply in thread' }).click()))
+    expect(n).toBeLessThanOrEqual(2)
+  await expect(page.locator('[data-thread]')).toBeVisible()
+  for (const n of await sizesWhile(page, () => page.getByTestId('close-thread').first().click())) expect(n).toBeLessThanOrEqual(2)
+  await expect(page.locator('[data-thread]')).toHaveCount(0)
+})
+
 test('a thread opened closes it, and it opened closes the thread', async ({ page }) => {
   test.setTimeout(60_000)
   await page.setViewportSize({ width: 1600, height: 900 })

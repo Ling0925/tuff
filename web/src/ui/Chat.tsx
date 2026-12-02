@@ -236,20 +236,28 @@ export function Chat({
   const shared = sharedAsked && onShared && room && roomId && !ends ? sharedAsked : undefined
   /*
    * The panel on its way shut, beside the room: kept on the screen for the
-   * fifth of a second it takes to fold away, as a thread is, while the room
-   * widens into its place — gone in a frame, the room jumped wide.
+   * fifth of a second it takes to slide away, as a thread is, and the room
+   * widens once it has gone.
+   *
+   * Worked out while drawing, not in an effect after it: from an effect
+   * there was one frame with neither the panel nor its leaving, the room
+   * drawn wide and then narrow again — every picture in it laid out twice.
    */
-  const wasShared = useRef<{ kind: NonNullable<typeof shared>; room: string } | null>(null)
-  const [sharedLeaving, setSharedLeaving] = useState<{ kind: NonNullable<typeof shared>; room: string } | null>(null)
+  type Open = { kind: NonNullable<typeof shared>; room: string }
+  const live: Open | null = shared && roomId ? { kind: shared, room: roomId } : null
+  const [seenShared, setSeenShared] = useState<Open | null>(live)
+  const [sharedLeaving, setSharedLeaving] = useState<Open | null>(null)
+  if (seenShared?.kind !== live?.kind || seenShared?.room !== live?.room) {
+    setSeenShared(live)
+    if (live) setSharedLeaving(null)
+    else if (seenShared && seenShared.room === roomId && !paneHead && matchMedia('(prefers-reduced-motion: no-preference)').matches)
+      setSharedLeaving(seenShared)
+  }
   useEffect(() => {
-    const was = wasShared.current
-    wasShared.current = shared && roomId ? { kind: shared, room: roomId } : null
-    if (shared || !was || was.room !== roomId || paneHead) return
-    if (!matchMedia('(prefers-reduced-motion: no-preference)').matches) return
-    setSharedLeaving(was)
+    if (!sharedLeaving) return
     const t = setTimeout(() => setSharedLeaving(null), 200)
     return () => clearTimeout(t)
-  }, [shared, roomId, paneHead])
+  }, [sharedLeaving])
   const sharedShown = shared ?? (sharedLeaving && sharedLeaving.room === roomId ? sharedLeaving.kind : undefined)
   // biome-ignore lint/correctness/useExhaustiveDependencies: a thread opening is what closes it, nothing else
   useEffect(() => {
@@ -339,8 +347,44 @@ export function Chat({
       )}
     </span>
   )
-  /* The room and what stands beside it. */
-  const held = (head || shared) && beside ? 'max-w-[calc(824px+var(--thread-w,360px))]' : 'max-w-[800px]'
+  /*
+   * The room and what stands beside it, widened at once rather than eased.
+   *
+   * The frame used to ease its width while the pane beside it grew from
+   * nothing, so the room kept its width — until the window was too narrow
+   * for both, and then the room's column changed width on every frame of
+   * the fifth of a second: each picture in it was laid out again each frame
+   * and stepped through its sizes as the panel shut. Now the frame takes
+   * its new width in one step and the room's pictures are laid out once;
+   * what moves is drawn with transform — the room sliding from where it
+   * stood to where it now stands, the pane sliding in or out beside it.
+   * And it stays wide until the pane has gone, so on the way shut the room
+   * is not squeezed under a pane still leaving. `docs/specs/chat-threads.md`.
+   */
+  const wideFrame = Boolean((paneHead || sharedShown) && beside)
+  const held = wideFrame ? 'max-w-[calc(824px+var(--thread-w,360px))]' : 'max-w-[800px]'
+  const roomColumn = useRef<HTMLDivElement>(null)
+  const wasWide = useRef(wideFrame)
+  const paneWidth = useThreadWidth()
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the frame changing width is what slides the room; the pane's width is read as it is then
+  useLayoutEffect(() => {
+    if (wasWide.current === wideFrame) return
+    wasWide.current = wideFrame
+    const column = roomColumn.current
+    const host = frame.current?.parentElement
+    if (!column || !host || !matchMedia('(prefers-reduced-motion: no-preference)').matches) return
+    /* Where it stood, worked out rather than remembered: the frame is
+       centred in its host, so its left edge moved by half of what its
+       width did. */
+    const pad = getComputedStyle(host)
+    const inner = host.clientWidth - parseFloat(pad.paddingLeft) - parseFloat(pad.paddingRight)
+    const half = (Math.min(inner, 824 + paneWidth) - Math.min(inner, 800)) / 2
+    if (half < 1) return
+    column.animate([{ transform: `translateX(${wideFrame ? half : -half}px)` }, { transform: 'translateX(0)' }], {
+      duration: 200,
+      easing: 'cubic-bezier(0.23, 1, 0.32, 1)',
+    })
+  }, [wideFrame])
   /* A thread or what was shared over the room on a narrow window: the
      room's head goes with the room. */
   const covered = Boolean(head || shared) && !beside
@@ -505,10 +549,10 @@ export function Chat({
        * rather than scanned, and a column of text with the whole window to one
        * side of it reads as a thing that failed to fill its space.
        */}
-      <div ref={frame} className={`thread-ease mx-auto flex w-full ${inProject ? 'min-h-0 flex-1' : 'h-full'} ${held}`}>
+      <div ref={frame} className={`mx-auto flex w-full ${inProject ? 'min-h-0 flex-1' : 'h-full'} ${held}`}>
         {/* The room. Kept, not unmounted, while a thread is over it on a narrow
         screen — coming back is to where it was read to. */}
-        <div className={`min-w-px flex-1 flex-col ${covered ? 'hidden' : 'flex'}`}>
+        <div ref={roomColumn} className={`min-w-px flex-1 flex-col ${covered ? 'hidden' : 'flex'}`}>
           {conversationId && room && (
             /* One bar across the whole sheet, as an open task has: the room,
              who is in it, and its controls as round buttons at the end — on
@@ -662,10 +706,11 @@ export function Chat({
 }
 
 /*
- * The thread's room beside the room, opening from nothing as the frame
- * widens by the same amount over the same time — so the room itself keeps
- * its width the whole way and only the edges move. Over the room on a
- * narrow window it is simply there. `docs/specs/chat-threads.md`.
+ * The thread, or what was shared, beside the room: laid out at its width
+ * at once, sliding a little in from the right and fading up as the room
+ * slides to make way, and back out the way it came — transform and
+ * opacity only, so nothing in the room is laid out more than once. Over
+ * the room on a narrow window it is simply there. `docs/specs/chat-threads.md`.
  */
 function Beside({
   on,
@@ -695,7 +740,7 @@ function Beside({
        nothing and the room jumped that much when it went. */
     <div data-thread-shutting={shutting || undefined} className="thread-beside flex shrink-0 overflow-hidden">
       <div aria-hidden className="w-6 shrink-0" />
-      <div className="relative flex shrink-0">
+      <div className="thread-pane relative flex shrink-0">
         {/* On the thread's left edge, half over the gap: the thread grows
             into the room, so a drag left widens it. Double-click puts it
             back to 360. */}
