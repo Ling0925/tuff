@@ -1,4 +1,4 @@
-import { one, orList, say } from '../data/words.js'
+import { one, onLinuxApp, orList, say } from '../data/words.js'
 
 /** Agents — `ui/Agents.tsx`. */
 export const AGENTS = say({
@@ -211,7 +211,8 @@ export const AGENTS = say({
   atOnceFewer: ['Fewer', 'Moins'],
   atOnceMore: ['More', 'Plus'],
   couldntSaveRuntime: ['Couldn’t save it. Try again.', 'Impossible d’enregistrer. Réessayez.'],
-  onThisMac: ['On this Mac', 'Sur ce Mac'],
+  /* The group of what the desktop app keeps for the agent: this Mac, or on Linux this computer. */
+  onThisMac: onLinuxApp() ? ['On this computer', 'Sur cet ordinateur'] : ['On this Mac', 'Sur ce Mac'],
   /* What its CLI has on the machine — Capabilities. */
   capsHint: [
     'What its runner last said it found. Names only.',

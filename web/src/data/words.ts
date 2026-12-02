@@ -965,6 +965,15 @@ export function say<T extends Record<string, unknown>>(words: { [K in keyof T]: 
 }
 
 /**
+ * Whether the page is Tuff's desktop app on Linux, as its bridge says:
+ * there the app's words say this computer where the Mac's say this Mac.
+ * Read once, as the words are; the
+ * bridge is in the window before the page's first script runs.
+ */
+export const onLinuxApp = (): boolean =>
+  typeof window !== 'undefined' && (window as Window & { tuffDesktop?: { platform?: unknown } }).tuffDesktop?.platform === 'linux'
+
+/**
  * One or many. French counts nothing and one as one — "0 tâche", "1 tâche",
  * "2 tâches" — and English counts only one as one.
  */
