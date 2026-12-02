@@ -106,12 +106,13 @@ export type Dates = { starts_on: string | null; due_on: string | null }
     stand on the ground itself (`timelineView.tsx`, `listView.tsx`). */
 const BODY = 'var(--lane)'
 const PANEL = 'var(--card)'
-/** The panels inside the ground, on every side; the ground's corner is
-    theirs and this, so the two are concentric. */
-const SIDE = 16
+/** The panels inside the ground, on every side and between them: four, as
+    the Stats block holds its cards — the author's ask, 2 December 2026. */
+const SIDE = 4
 const INSET = 4
-/** The panels' corner on a desk: the ground's thirty-two less its sixteen. */
-const PANEL_CORNER = 16
+/** The panels' corner on a desk: the ground's sixteen less its four, so
+    the two curves are concentric. */
+const PANEL_CORNER = 12
 /** The ground's corner. */
 const GROUND_CORNER = 'var(--r-card)'
 /** On a phone a day is the List's band: its panel's corner is the band's
@@ -335,7 +336,7 @@ export function CalendarView({
   /* The tray beside the month while the month keeps room for a week of
      readable days; narrower — the View panel open on a laptop — the month
      has the width. */
-  const withTray = groundW === 0 || groundW - 2 * SIDE - 12 - TRAY >= 448
+  const withTray = groundW === 0 || groundW - 2 * SIDE - 4 - TRAY >= 448
   /* A day's width: who has a task is drawn where its title keeps room. */
   const dayW = panelW / 7
   /* A week's row is a sixth of the panel: six of them fill the view, and
@@ -851,10 +852,10 @@ export function CalendarView({
         <div
           ref={groundRef}
           data-calendar-ground
-          className="flex min-h-0 min-w-px flex-1 gap-3"
+          className="flex min-h-0 min-w-px flex-1 gap-1"
           /* The card's own corner and not a step rounder: a ground of 32
              inside a sheet of 12 read as a bubble in a box — the author's
-             ask. The panels sixteen in keep theirs. */
+             ask. The panels four in, and four apart, as Stats' cards. */
           style={{ background: BODY, borderRadius: GROUND_CORNER, padding: SIDE }}
         >
           {shown && scale === 'agenda' && (

@@ -600,7 +600,7 @@ test('⌘Z takes back a resize with another request, and Escape lets go of one w
   await expect.poll(() => datesOf(page, homepage.id)).toEqual({ starts_on: plus(s.today, 4), due_on: plus(s.today, 9) })
 })
 
-test('a deadline opens into its day’s bar the whole width of its item, and the grid sits sixteen inside the ground', async ({ page }) => {
+test('a deadline opens into its day’s bar the whole width of its item, and the grid sits four inside the ground', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await login(page)
   const s = await stage(page, Date.now())
@@ -622,7 +622,7 @@ test('a deadline opens into its day’s bar the whole width of its item, and the
     expect(bar.width, scale).toBeGreaterThanOrEqual(outer.width * 0.9)
     await page.mouse.move(0, 0)
   }
-  /* The ground's padding under the grid and the tray is its sides': sixteen,
+  /* The ground's padding under the grid and the tray is its sides': four, as Stats',
      in the month and the week, on a large window and a short one. */
   for (const [scale, w, h] of [
     ['week', 1440, 900],
@@ -638,13 +638,13 @@ test('a deadline opens into its day’s bar the whole width of its item, and the
     const ground = (await page.locator('[data-calendar-ground]').boundingBox())!
     const grid = (await page.locator('[data-calendar-grid]').boundingBox())!
     const said = `${scale} at ${w}×${h}`
-    expect(Math.round(ground.y + ground.height - (grid.y + grid.height)), said).toBe(16)
-    expect(Math.round(ground.x + ground.width - (grid.x + grid.width)), said).toBe(16)
+    expect(Math.round(ground.y + ground.height - (grid.y + grid.height)), said).toBe(4)
+    expect(Math.round(ground.x + ground.width - (grid.x + grid.width)), said).toBe(4)
     const tray = page.locator('[data-cal-tray]')
     if (await tray.count()) {
       const t = (await tray.boundingBox())!
-      expect(Math.round(ground.y + ground.height - (t.y + t.height)), said).toBe(16)
-      expect(Math.round(t.x - ground.x), said).toBe(16)
+      expect(Math.round(ground.y + ground.height - (t.y + t.height)), said).toBe(4)
+      expect(Math.round(t.x - ground.x), said).toBe(4)
     }
   }
 })
