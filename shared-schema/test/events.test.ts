@@ -283,8 +283,8 @@ test('a zone is kept as the platform spells it, and every casing of it is one cl
 
 test('a link is drawn as its host, a look-alike one in punycode', () => {
   assert.equal(linkHost('https://meet.example.com/abc?x=1'), 'meet.example.com')
-  /* A Cyrillic а in place of the Latin a. */
-  assert.equal(linkHost('https://аpple.com/join'), 'xn--pple-43d.com')
+  /* A Cyrillic a (U+0430) in place of the Latin a. */
+  assert.equal(linkHost('https://\u0430pple.com/join'), 'xn--pple-43d.com')
   assert.equal(linkHost('not a link'), 'not a link')
 })
 
