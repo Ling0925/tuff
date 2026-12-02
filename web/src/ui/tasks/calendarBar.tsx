@@ -7,6 +7,17 @@ import { WEEKS, gridOf, stepped, weekStartOf, type CalScale } from './calendar/m
     only. */
 const stood = new Map<string, number>()
 
+/**
+ * The weeks a month calendar shows the moment it opens: the six from the
+ * week the month it stood on starts in — or this month's. What a screen
+ * reads ahead of the press that opens it, so the month is drawn whole on
+ * its first frame.
+ */
+export function firstWeeks(key: string, starts: number): number[] {
+  const first = weekStartOf(monthStart(stood.get(key) ?? todayDay()), starts)
+  return Array.from({ length: WEEKS }, (_, i) => first + 7 * i)
+}
+
 /** How far either way of today the month's run of weeks reaches, in days:
     about twelve months, the timeline's six doubled. Scrolling stops there. */
 export const CAL_REACH = 371
@@ -157,6 +168,13 @@ export function useCalendar(key: string, starts: number, phone = false, firstSho
     [indexOf, today],
   )
 
+  /* The six weeks the month opens on, which a cold start waits for: the rest
+     of the window is out of view and lands where nobody is looking. */
+  const opening = useMemo(() => {
+    if (scale !== 'month') return null
+    const at = monthIndex(anchor)
+    return Array.from({ length: Math.min(WEEKS, count - at) }, (_, i) => range.first + 7 * (at + i))
+  }, [scale, anchor, monthIndex, count, range.first])
   const grid = useMemo(() => {
     if (scale === 'week') return gridOf(anchor, 'week', starts)
     if (scale === 'agenda') {
@@ -204,6 +222,7 @@ export function useCalendar(key: string, starts: number, phone = false, firstSho
     setAnchor,
     named,
     grid,
+    opening,
     ahead,
     go,
     toToday,

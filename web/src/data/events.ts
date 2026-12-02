@@ -81,6 +81,60 @@ export function movedBy(
 type Source = { projectId: string } | { mine: true }
 const pathOf = (s: Source) => ('projectId' in s ? `/projects/${s.projectId}/events` : '/my/events')
 const keyOf = (s: Source) => ('projectId' in s ? s.projectId : 'mine')
+const weekKeyOf = (where: string, w: number) => `events:${where}:${isoOf(w)}`
+
+/* A week's read in the air, and when each last landed: a calendar opened
+   just after its weeks were read ahead takes that answer rather than
+   asking the same question again. */
+const inAir = new Map<string, Promise<EventInList[]>>()
+const landed = new Map<string, number>()
+/** How long a week read ahead counts as just read. */
+const FRESH_MS = 10_000
+
+/** One week's events, every page, kept — or, `sharing`, the read of it
+    already going: never after a change, which a read begun before it misses.
+    `fresh` is a read the calendar about to open takes as its own. */
+function readEventWeek(source: Source, w: number, sharing = false, fresh = false): Promise<EventInList[]> {
+  const key = weekKeyOf(keyOf(source), w)
+  const going = sharing ? inAir.get(key) : undefined
+  if (going) return going
+  const read = (async () => {
+    let all: EventInList[] = []
+    let cursor: string | null = null
+    do {
+      const page: { events: EventInList[]; next_cursor: string | null } = await api(
+        `${pathOf(source)}?from=${isoOf(w)}&to=${isoOf(w + 6)}&limit=500${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`,
+      )
+      all = [...all, ...page.events]
+      cursor = page.next_cursor
+    } while (cursor)
+    for (const e of all) numbered([{ id: e.id, number: e.number, project_id: e.project_id }], e.project_id, 'event')
+    if (fresh) landed.set(key, Date.now())
+    return remember(key, all)
+  })()
+  inAir.set(key, read)
+  void read
+    .finally(() => {
+      if (inAir.get(key) === read) inAir.delete(key)
+    })
+    .catch(() => {})
+  return read
+}
+
+/**
+ * The events of these weeks read ahead into the memory, for a calendar
+ * about to open on them — on its button's hover and press — so the month
+ * is drawn whole on its first frame. With `again`, every week not read in
+ * the last few seconds; without, only those the memory has never held.
+ */
+export function eventsAhead(source: Source, weeks: readonly number[], again = true): Promise<unknown> {
+  const where = keyOf(source)
+  return Promise.all(
+    weeks
+      .filter((w) => (again ? Date.now() - (landed.get(weekKeyOf(where, w)) ?? 0) >= FRESH_MS : !recall(weekKeyOf(where, w))))
+      .map((w) => readEventWeek(source, w, true, again).catch(() => null)),
+  )
+}
 
 /**
  * The events on the weeks shown, read a week at a time and kept; what was
@@ -88,7 +142,7 @@ const keyOf = (s: Source) => ('projectId' in s ? s.projectId : 'mine')
  */
 export function useCalendarEvents(source: Source | null, weeks: readonly number[], revision = 0) {
   const where = source ? keyOf(source) : ''
-  const weekKey = useCallback((w: number) => `events:${where}:${isoOf(w)}`, [where])
+  const weekKey = useCallback((w: number) => weekKeyOf(where, w), [where])
   const [byWeek, setByWeek] = useState<Map<number, EventInList[]>>(() => new Map())
   const [ready, setReady] = useState(false)
   /* What the screen changed and the server has not answered yet, by id —
@@ -98,21 +152,8 @@ export function useCalendarEvents(source: Source | null, weeks: readonly number[
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: the source is said by its key
   const readWeek = useCallback(
-    async (w: number): Promise<EventInList[]> => {
-      if (!source) return []
-      let all: EventInList[] = []
-      let cursor: string | null = null
-      do {
-        const page: { events: EventInList[]; next_cursor: string | null } = await api(
-          `${pathOf(source)}?from=${isoOf(w)}&to=${isoOf(w + 6)}&limit=500${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`,
-        )
-        all = [...all, ...page.events]
-        cursor = page.next_cursor
-      } while (cursor)
-      for (const e of all) numbered([{ id: e.id, number: e.number, project_id: e.project_id }], e.project_id, 'event')
-      return remember(weekKey(w), all)
-    },
-    [where, weekKey],
+    async (w: number, sharing = false): Promise<EventInList[]> => (source ? readEventWeek(source, w, sharing) : []),
+    [where],
   )
 
   /* What each week showed last, before the paint. */
@@ -129,13 +170,18 @@ export function useCalendarEvents(source: Source | null, weeks: readonly number[
   }, [shown, weekKey])
   /* Then the server's, in place; again whenever the project says something changed. */
   const read = useRef(new Set<string>())
+  const firstRevision = useRef(revision)
   // biome-ignore lint/correctness/useExhaustiveDependencies: on a change of the weeks shown, of the source, or of what the project heard
   useEffect(() => {
     if (!source) return
     let live = true
     void Promise.all(
       weeks.map(async (w) => {
-        const got = await readWeek(w).catch(() => null)
+        /* Read ahead a moment ago and laid in before the paint: not asked
+           again on the visit's first look. A change heard asks again. */
+        const just =
+          revision === firstRevision.current && !read.current.has(weekKey(w)) && Date.now() - (landed.get(weekKey(w)) ?? 0) < FRESH_MS
+        const got = just ? recall<EventInList[]>(weekKey(w)) : await readWeek(w, revision === firstRevision.current).catch(() => null)
         if (!got || !live) return
         read.current.add(weekKey(w))
         setByWeek((was) => new Map(was).set(w, got))
@@ -259,7 +305,10 @@ export function useCalendarEvents(source: Source | null, weeks: readonly number[
     [refresh],
   )
 
-  return { events, drawn, ready: ready || weeks.every((w) => byWeek.has(w)), refresh, move, remove, restore, lay }
+  /** Whether a week's events are in — remembered or read. */
+  const holds = useCallback((w: number) => byWeek.has(w), [byWeek])
+
+  return { events, drawn, ready: ready || weeks.every((w) => byWeek.has(w)), holds, refresh, move, remove, restore, lay }
 }
 export type CalendarEvents = ReturnType<typeof useCalendarEvents>
 

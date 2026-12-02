@@ -228,13 +228,18 @@ export function CalendarView({
   noTray?: boolean
 }) {
   const { grid, today, scale } = cal
-  /* A cold start waits for the weeks, and draws what it has after 400 ms. */
+  /* A cold start waits for the weeks, and draws what it has after 400 ms —
+     and once drawn it stays drawn: the weeks a scroll brings in are not in
+     yet either, and the grid went with them for whatever was left of the
+     400 ms. */
   const [late, setLate] = useState(false)
   useEffect(() => {
     const t = setTimeout(() => setLate(true), 400)
     return () => clearTimeout(t)
   }, [])
-  const shown = ready || late
+  const [drawnOnce, setDrawnOnce] = useState(false)
+  const shown = ready || late || drawnOnce
+  if (shown && !drawnOnce) setDrawnOnce(true)
 
   /* ------------------------------------------------------------ the tasks */
 
@@ -273,8 +278,15 @@ export function CalendarView({
   const [whole, setWhole] = useState(false)
   useEffect(() => {
     if (scale !== 'month' || whole) return
-    const id = requestAnimationFrame(() => startTransition(() => setWhole(true)))
-    return () => cancelAnimationFrame(id)
+    const all = () => startTransition(() => setWhole(true))
+    const id = requestAnimationFrame(all)
+    /* And by the clock: a window hidden or covered gets no frames, and the
+       far weeks waited for one. */
+    const t = setTimeout(all, 200)
+    return () => {
+      cancelAnimationFrame(id)
+      clearTimeout(t)
+    }
   }, [scale, whole])
   const allWeeks = useMemo(
     () => (whole ? Array.from({ length: cal.count }, (_, i) => cal.range.first + 7 * i) : grid.weeks),
@@ -703,19 +715,29 @@ export function CalendarView({
 
   /** The week on top of the view, as its place in the run. */
   const topIndex = useRef<number | null>(null)
+  /** The panel the weeks were last put in place in, and at what height. */
+  const placed = useRef<{ el: HTMLElement | null; rowH: number }>({ el: null, rowH: 0 })
   /* Put where it stood — the month the head names, its first week on top —
-     before the paint, and kept there when the rows change height. */
-  // biome-ignore lint/correctness/useExhaustiveDependencies: placed when the panel is there and when a row's height changes
+     before the paint, and kept there when the rows change height; and again
+     in a panel that is new, at whatever height. The panel drawn on coming
+     back from a phone's width is a new one at the top of the run, and with
+     the rows' height the same nothing put it back: a year ago was drawn
+     under the month's name. */
   useLayoutEffect(() => {
     const el = panelRef.current
-    if (!scrolls || !el || !shown) return
+    if (!scrolls || !el || !shown) {
+      placed.current = { el: null, rowH: 0 }
+      return
+    }
+    if (placed.current.el === el && placed.current.rowH === rowH) return
+    placed.current = { el, rowH }
     const at = topIndex.current ?? cal.monthIndex(cal.anchor)
     topIndex.current = at
     el.scrollTop = at * rowH
     /* And the weeks drawn are the ones placed there, now: waiting for the
        scroll to say so left the view empty below the window that was. */
     cal.setBlock(Math.floor(at / WEEKS))
-  }, [scrolls, rowH, shown])
+  })
   useEffect(() => {
     if (!scrolls) topIndex.current = null
   }, [scrolls])

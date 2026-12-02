@@ -391,16 +391,96 @@ test('on a phone the calendar is a list by day, opened on today', async ({ page 
   await expect(page).toHaveURL(new RegExp(`/calendar/${s.tasks.solo.number}$`))
 })
 
+/**
+ * Every frame from the press until two seconds after the grid first shows —
+ * past the server's answers to the weeks in view:
+ * whether the ground was drawn without its grid, and what the grid held in
+ * view the first frame it was there — its height, its scroll, the tasks
+ * and events in view — and each change of those after. Put on the page as
+ * `__opening`, read back by `__opened()`.
+ */
+async function watchOpening(page: Page) {
+  await page.evaluate(() => {
+    const w = window as unknown as { __opened: () => { bareGround: number; first: string | null; changes: string[] } }
+    let bareGround = 0
+    let first: string | null = null
+    let last: string | null = null
+    let since = 0
+    const changes: string[] = []
+    const look = (t: number) => {
+      const grid = document.querySelector('[data-calendar-grid]') as HTMLElement | null
+      if (!grid && document.querySelector('[data-calendar-ground]')) bareGround++
+      if (grid) {
+        const box = grid.getBoundingClientRect()
+        const inView = [...grid.querySelectorAll<HTMLElement>('[data-cal-task]')]
+          .filter((el) => {
+            const r = el.getBoundingClientRect()
+            return r.bottom > box.top && r.top < box.bottom
+          })
+          .map((el) => el.dataset.calTask)
+          .sort()
+        /* And what a crowded day says it holds beyond what it draws. */
+        const more = [...grid.querySelectorAll<HTMLElement>('[data-cal-more]')]
+          .filter((el) => {
+            const r = el.getBoundingClientRect()
+            return r.bottom > box.top && r.top < box.bottom
+          })
+          .map((el) => `more:${el.dataset.calMore}=${el.textContent}`)
+          .sort()
+        const now = `h ${Math.round(box.height)} top ${grid.scrollTop} | ${inView.join(' ')} | ${more.join(' ')}`
+        if (first === null) {
+          first = now
+          since = t
+        } else if (now !== last) changes.push(now)
+        last = now
+      }
+      if (!since || t - since < 2000) requestAnimationFrame(look)
+    }
+    requestAnimationFrame(look)
+    w.__opened = () => ({ bareGround, first, changes })
+  })
+}
+
 test('My Tasks has the same calendar, across every project', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await login(page)
   const s = await stage(page, Date.now())
+  /* An event I am on, on the first day of the staged Homepage design on
+     me: four days on, in the month's first view on any day of it. Not
+     tomorrow, which the events' tests crowd on the same account. */
+  const call = await page.evaluate(
+    async ({ project, me, on }) => {
+      const t = JSON.parse(localStorage.getItem('session') ?? '{}') as { access_token?: string }
+      const h = { authorization: `Bearer ${t.access_token}`, 'x-api-version': '1', 'content-type': 'application/json' }
+      const body = { title: 'Call the client', all_day: true, starts_on: on, ends_on: on, participant_ids: [me] }
+      const r = await fetch(`/api/projects/${project}/events`, { method: 'POST', headers: h, body: JSON.stringify(body) })
+      return ((await r.json()) as { id: string }).id
+    },
+    { project: s.project, me: s.me, on: plus(s.today, 4) },
+  )
+  /* A page of its own, nothing remembered: the first open of the calendar. */
   await page.goto(`/${s.ws}`)
   await expect(page.getByTestId('my-view-calendar')).toBeVisible()
+  await watchOpening(page)
   const heights = await drawnWhole(page, '[data-calendar-grid]', async () => {
     await page.getByTestId('my-view-calendar').click()
   })
   expect(heights.length, `drawn in pieces: ${heights.join(' → ')}`).toBe(1)
+  /* Opened whole, in place, on this month: the grid with its tasks and
+     events in view the first frame it is there, never the ground without
+     it, and nothing scrolled, laid in or moved after. */
+  await page.waitForTimeout(800)
+  const opened = await page.evaluate(() =>
+    (window as unknown as { __opened: () => { bareGround: number; first: string | null; changes: string[] } }).__opened(),
+  )
+  expect(opened.bareGround, 'frames of the ground with no grid on it').toBe(0)
+  /* The task and the event on their day — or, on a day crowded by the
+     runs before this one on the same account, counted in its *+N more*. */
+  const four = `more:${plus(s.today, 4)}=`
+  expect(opened.first?.includes(s.tasks.homepage.id) || opened.first?.includes(four), opened.first ?? '').toBe(true)
+  expect(opened.first?.includes(`ev:${call}:`) || opened.first?.includes(four), opened.first ?? '').toBe(true)
+  expect(opened.changes, `first ${opened.first}`).toEqual([])
+  await expect(page.locator(`[data-cal-day="${s.today}"][data-today]`)).toBeInViewport()
   await expect(page).toHaveURL(/view=calendar/)
   await expect(page.getByTestId('my-view-calendar')).toHaveAttribute('aria-pressed', 'true')
   /* No tray: what has no date is the list's. */
@@ -702,6 +782,99 @@ test('a fling never outruns the weeks: every week in view has its days drawn in 
     return w.bare
   })
   expect(wheeled).toEqual([])
+})
+
+/**
+ * Left open, a calendar keeps every week in view drawn with its days, in
+ * every frame, through what happens to a screen nobody is touching: the
+ * window losing and finding focus, a tab away and back, a change heard
+ * on the socket, the window's height changing, a phone's width and back.
+ * And after the phone's width it is where it was, not at the top of its
+ * run. Sampled as the fling's test samples, a point every 36 pixels.
+ */
+async function sitIdle(page: Page, project: { id: string; me: string }) {
+  await installBare(page)
+  await page.evaluate(() => {
+    const w = window as unknown as { bare: string[]; sampling: boolean; __bare: () => number[] }
+    w.bare = []
+    w.sampling = true
+    const look = () => {
+      const grid = document.querySelector('[data-calendar-grid]') as HTMLElement | null
+      /* A phone's width has no grid: nothing to look at there. */
+      if (grid && grid.getBoundingClientRect().width > 0) {
+        const now = w.__bare()
+        if (now.length) w.bare.push(`${now.length} bare at ${grid.scrollTop}`)
+      }
+      if (w.sampling) requestAnimationFrame(look)
+    }
+    requestAnimationFrame(look)
+  })
+  const at = await scrollOf(page)
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event('blur'))
+    window.dispatchEvent(new Event('focus'))
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  await page.waitForTimeout(300)
+  const away = await page.context().newPage()
+  await away.bringToFront()
+  await page.waitForTimeout(600)
+  await page.bringToFront()
+  await away.close()
+  await page.waitForTimeout(300)
+  /* A change heard: a task put on me, an event I am on. */
+  await page.evaluate(async ({ id, me }) => {
+    const t = JSON.parse(localStorage.getItem('session') ?? '{}') as { access_token?: string }
+    const h = { authorization: `Bearer ${t.access_token}`, 'x-api-version': '1', 'content-type': 'application/json' }
+    /* Six days on: a day the other tests leave alone. */
+    const on = new Date(Date.now() + 6 * 86_400_000).toISOString().slice(0, 10)
+    await fetch(`/api/projects/${id}/tasks`, {
+      method: 'POST',
+      headers: h,
+      body: JSON.stringify({ title: 'Heard', due_on: on, assignee_ids: [me] }),
+    })
+    await fetch(`/api/projects/${id}/events`, {
+      method: 'POST',
+      headers: h,
+      body: JSON.stringify({ title: 'Heard too', all_day: true, starts_on: on, ends_on: on, participant_ids: [me] }),
+    })
+  }, project)
+  await page.waitForTimeout(1500)
+  await page.setViewportSize({ width: 1440, height: 720 })
+  await page.waitForTimeout(400)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.waitForTimeout(400)
+  expect((await scrollOf(page)).top).toBe(at.top)
+  await page.setViewportSize({ width: 400, height: 900 })
+  await page.waitForTimeout(400)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.waitForTimeout(400)
+  const back = await scrollOf(page)
+  const bare = await page.evaluate(() => {
+    const w = window as unknown as { bare: string[]; sampling: boolean }
+    w.sampling = false
+    return w.bare
+  })
+  expect(bare).toEqual([])
+  expect(back.top, 'the month after a phone’s width').toBe(at.top)
+}
+
+test('left open, a calendar keeps every week in view drawn — My Tasks’ and a project’s', async ({ page }) => {
+  test.setTimeout(60_000)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await login(page)
+  const s = await stage(page, Date.now())
+  await page.goto(`/${s.ws}?view=calendar`)
+  await expect.poll(() => weeksInView(page)).toBe(6)
+  /* Two weeks up from the month, where the author's was. */
+  await page.locator('[data-calendar-grid]').evaluate((g) => {
+    g.scrollTop -= 2 * (g.querySelector('[data-cal-week]') as HTMLElement).getBoundingClientRect().height
+  })
+  await rested(page, '[data-calendar-grid]')
+  await sitIdle(page, { id: s.project, me: s.me })
+  await page.goto(`/${s.ws}/${s.slug}/calendar`)
+  await expect.poll(() => weeksInView(page)).toBe(6)
+  await sitIdle(page, { id: s.project, me: s.me })
 })
 
 test('the month scrolls by whole weeks: the head names the month that fills the view, ‹ › go a month, and a drag lands after a scroll', async ({
