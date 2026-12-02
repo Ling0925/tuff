@@ -141,6 +141,15 @@ const HATCH = 'repeating-linear-gradient(135deg, color-mix(in srgb, var(--line) 
 const EDGE = 48
 const EDGE_SPEED = 12
 const reduced = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
+/** On the run of weeks' height, its points to rest on and its rows: no
+    transition at all. Reduced motion gives every element a 1 ms transition
+    (`theme.css`), and an element with none of its own transitions every
+    property — so when the rows grew from the first frame's 96 to the
+    panel's sixth, the scroll put on the month's week was taken against the
+    old heights, came to rest on the old grid's nearest point nine weeks on,
+    and the browser kept it on that point as the heights arrived: the head
+    named February on 2 December. */
+const FIXED = 'none'
 /** A carried task's shadow, the timeline's carried bar's. */
 const LIFTED = '0 4px 12px rgb(0 0 0 / 0.16)'
 /** The days a carried task would land on. */
@@ -975,9 +984,17 @@ export function CalendarView({
                   {/* The whole run of weeks' height, and a point to come to
                       rest on at every week's top. */}
                   {scrolls && (
-                    <div aria-hidden className="pointer-events-none relative shrink-0" style={{ height: cal.count * rowH }}>
+                    <div
+                      aria-hidden
+                      className="pointer-events-none relative shrink-0"
+                      style={{ height: cal.count * rowH, transition: FIXED }}
+                    >
                       {Array.from({ length: cal.count }, (_, i) => (
-                        <span key={i} className="absolute left-0 w-px" style={{ top: i * rowH, height: rowH, scrollSnapAlign: 'start' }} />
+                        <span
+                          key={i}
+                          className="absolute left-0 w-px"
+                          style={{ top: i * rowH, height: rowH, scrollSnapAlign: 'start', transition: FIXED }}
+                        />
                       ))}
                     </div>
                   )}
@@ -1006,6 +1023,7 @@ export function CalendarView({
                                 top: cal.indexOf(r.week) * rowH,
                                 height: rowH,
                                 borderTop: cal.indexOf(r.week) > 0 ? '1px solid var(--line)' : undefined,
+                                transition: FIXED,
                               }
                             : { height, borderTop: i > 0 ? '1px solid var(--line)' : undefined }
                         }

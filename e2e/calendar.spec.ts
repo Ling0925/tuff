@@ -1207,3 +1207,47 @@ test('days drawn on empty ground open the new-task window with them set, on Even
   await page.waitForTimeout(300)
   await expect(page.getByTestId('new-title')).toHaveCount(0)
 })
+
+test('with reduced motion, Month opens on this month and stays there as its rows take their height — a project’s and My Tasks’', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await login(page)
+  const s = await stage(page, Date.now())
+  await page.evaluate((id) => {
+    localStorage.setItem(`calendar-scale:${id}`, 'month')
+    localStorage.setItem('calendar-scale:my', 'month')
+  }, s.project)
+  const month = new Date(`${s.today}T12:00:00`).toLocaleDateString('en-GB', { month: 'long' })
+  /* Every frame for a while once six weeks fill the view: the head names
+     this month throughout, and today's week is in view at the end. Reduced
+     motion made every change of size a 1 ms transition, and the first
+     frame's rows growing to the panel's sixth carried the view nine weeks
+     on — February, on 2 December. */
+  for (const at of [`/${s.ws}/${s.slug}/calendar`, `/${s.ws}?view=calendar`]) {
+    await page.goto(at)
+    await expect.poll(() => weeksInView(page), { message: at }).toBe(6)
+    const seen = await page.evaluate(
+      () =>
+        new Promise<string[]>((done) => {
+          const titles: string[] = []
+          const frame = () => {
+            titles.push(document.querySelector('[data-cal-title]')?.textContent ?? '')
+            if (titles.length < 45) requestAnimationFrame(frame)
+            else done(titles)
+          }
+          requestAnimationFrame(frame)
+        }),
+    )
+    expect([...new Set(seen)], at).toEqual([month])
+    await rested(page, '[data-calendar-grid]')
+    await expect(page.locator('[data-cal-title]')).toHaveText(month)
+    const inView = await page.locator('[data-calendar-grid]').evaluate((grid, today) => {
+      const box = grid.getBoundingClientRect()
+      const r = grid.querySelector(`[data-cal-day="${today}"]`)?.getBoundingClientRect()
+      return !!r && r.top >= box.top - 1 && r.bottom <= box.bottom + 1
+    }, s.today)
+    expect(inView, `today's week in view at ${at}`).toBe(true)
+  }
+})
