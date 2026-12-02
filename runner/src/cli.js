@@ -176,9 +176,15 @@ export function askLoginShell({ env = process.env, timeoutMs = 8000 } = {}) {
     .map((n) => `command -v ${n}`)
     .join('; ')}; echo __TUFF_END__`
   return new Promise((resolve) => {
-    execFile(shell, ['-l', '-i', '-c', script], { timeout: timeoutMs, env, maxBuffer: 1 << 20 }, (_err, stdout) => {
-      resolve(parseShell(String(stdout ?? '')))
-    })
+    /* A spawn can throw rather than call back — a binary the system will
+       not load does — and a throw here was the probe's unhandled end. */
+    try {
+      execFile(shell, ['-l', '-i', '-c', script], { timeout: timeoutMs, env, maxBuffer: 1 << 20 }, (_err, stdout) => {
+        resolve(parseShell(String(stdout ?? '')))
+      })
+    } catch {
+      resolve(null)
+    }
   })
 }
 
@@ -247,9 +253,17 @@ export function versionOf(path, { timeoutMs = 10000, env } = {}) {
 /** What `--version` printed, whole, or null. */
 export function versionText(path, { timeoutMs = 10000, env } = {}) {
   return new Promise((resolve) => {
-    execFile(path, ['--version'], { timeout: timeoutMs, ...(env ? { env } : {}) }, (err, stdout, stderr) => {
-      resolve(err && !stdout ? null : `${stdout}\n${stderr}`)
-    })
+    /* A copy the system will not load — a self-update left half-signed,
+       a Mach-O cut short — makes the spawn throw (`-88`) rather than call
+       back. It is a copy with no version, as one that answers nothing is;
+       uncaught, it ended the probe and every run with it. */
+    try {
+      execFile(path, ['--version'], { timeout: timeoutMs, ...(env ? { env } : {}) }, (err, stdout, stderr) => {
+        resolve(err && !stdout ? null : `${stdout}\n${stderr}`)
+      })
+    } catch {
+      resolve(null)
+    }
   })
 }
 
