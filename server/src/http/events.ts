@@ -11,6 +11,9 @@ import {
   filled,
   isZone,
   occurrencesIn,
+  reminderDefault,
+  reminderOf,
+  reminderOk,
   type EventTimes,
 } from '@tracker/shared-schema'
 import { RichBody } from './body.js'
@@ -50,6 +53,9 @@ const Fields = z.object({
   participant_ids: z.array(z.uuid()).max(100).nullish(),
   link: z.string().max(2000).nullish(),
   repeat: Repeat.nullish(),
+  /* Minutes before the start, or null for none; unsaid, the kind's default
+     at its making and what it was at a change. */
+  reminder_minutes: z.number().int().nullable().optional(),
   body: RichBody.nullish(),
 })
 const Make = Fields.partial({ all_day: true }).strict()
@@ -72,6 +78,7 @@ type Row = {
   link: string | null
   participant_ids: string[]
   repeat: Repeat | null
+  reminder_minutes: number | null
   created_at: Date | string
   updated_at: Date | string
   author_name?: string | null
@@ -85,7 +92,7 @@ const iso = (v: Date | string | null): string | null =>
 const COLUMNS = (tx: Tx) => tx`
   e.id, e.number, e.project_id, e.author_id, e.title, e.all_day, e.starts_at, e.ends_at,
   e.starts_on::text as starts_on, e.ends_on::text as ends_on, e.time_zone, e.first_day::text as first_day,
-  e.link, e.participant_ids, e.repeat, e.created_at, e.updated_at`
+  e.link, e.participant_ids, e.repeat, e.reminder_minutes, e.created_at, e.updated_at`
 
 /** What the reader may do to it, asked of `can()` — the screen hides the rest. */
 function rights(ctx: AuthContext, r: Pick<Row, 'author_id' | 'project_id'>) {
@@ -124,6 +131,7 @@ function listed(ctx: AuthContext, r: Row, from?: string, to?: string) {
     link: r.link,
     participant_ids: r.participant_ids,
     repeat: r.repeat,
+    reminder_minutes: reminderOf(r.all_day, r.reminder_minutes),
     occurrences: from && to ? occurrencesIn(t, from, to) : [],
     ...rights(ctx, r),
     ...(r.project_slug !== undefined ? { project_slug: r.project_slug, project_name: r.project_name ?? null } : {}),
@@ -234,6 +242,21 @@ async function agentsAmong(tx: Tx, ids: readonly string[]): Promise<boolean> {
   return r?.any === true
 }
 const NO_AGENTS = 'An agent can’t be on an event.'
+
+const NO_SUCH_REMINDER = 'Not a reminder this event can have.'
+
+/**
+ * The reminder a change leaves the event with: what was sent, or what it
+ * was — and, when *All day* was turned on or off with none sent, *None* and
+ * *1 day before* kept and anything else the new kind's default, since *30
+ * minutes before* means nothing to a day.
+ */
+function reminderAfter(sent: number | null | undefined, was: Pick<Row, 'all_day' | 'reminder_minutes'>, allDay: boolean): number | null {
+  if (sent !== undefined) return sent
+  const had = reminderOf(was.all_day, was.reminder_minutes)
+  if (allDay === was.all_day || had === null || had === 1440) return had
+  return reminderDefault(allDay)
+}
 
 const isRefusal = (x: unknown): x is Refusal => typeof x === 'object' && x !== null && 'refused' in x
 const invalid = (c: Context, message: string) => c.json({ error: { code: 'invalid', message } }, 400)
@@ -360,16 +383,18 @@ events.post('/projects/:projectId/events', async (c) => {
       if (isRefusal(t)) return t
       const repeat = ruleFor(sent.data.repeat, t)
       if (isRefusal(repeat)) return repeat
+      const reminder = sent.data.reminder_minutes === undefined ? reminderDefault(t.all_day) : sent.data.reminder_minutes
+      if (!reminderOk(t.all_day, reminder)) return { refused: NO_SUCH_REMINDER }
       if (await agentsAmong(tx, people)) return { refused: NO_AGENTS }
       if (!(await assigneesBelong(tx, ctx, projectId, people))) return { refused: 'Somebody you chose isn’t on this project.' }
       const body = sent.data.body ? await veilDocrefs(tx, sent.data.body) : null
       const [row] = await tx<{ number: number }[]>`
         insert into event (id, workspace_id, project_id, author_id, title, body, all_day, starts_at, ends_at,
-                           starts_on, ends_on, time_zone, link, participant_ids, repeat, origin)
+                           starts_on, ends_on, time_zone, link, participant_ids, repeat, reminder_minutes, origin)
         values (${id}, ${ctx.workspaceId}, ${projectId}, ${ctx.actorId}, ${sent.data.title},
                 ${body ? tx.json(body as never) : null}, ${t.all_day}, ${t.starts_at}, ${t.ends_at},
                 ${t.starts_on}, ${t.ends_on}, ${t.time_zone}, ${link}, ${people}::uuid[],
-                ${repeat ? tx.json(repeat as never) : null}, ${ctx.viaMcp ? 'mcp' : 'web'}::origin_kind)
+                ${repeat ? tx.json(repeat as never) : null}, ${reminder}, ${ctx.viaMcp ? 'mcp' : 'web'}::origin_kind)
         returning number`
       await record(tx, ctx, 'event.create', { projectId, objectType: 'event', objectId: id, meta: { title: sent.data.title } })
       const who = await doer(tx, ctx.actorId)
@@ -419,6 +444,8 @@ events.patch('/events/:id', async (c) => {
             : null
           : ruleFor(sent.data.repeat, t)
       if (isRefusal(repeat)) return repeat
+      const reminder = reminderAfter(sent.data.reminder_minutes, was, t.all_day)
+      if (!reminderOk(t.all_day, reminder)) return { refused: NO_SUCH_REMINDER }
       const people = sent.data.participant_ids ? [...new Set(sent.data.participant_ids)] : was.participant_ids
       const added = people.filter((p) => !was.participant_ids.includes(p))
       if (await agentsAmong(tx, added)) return { refused: NO_AGENTS }
@@ -432,7 +459,8 @@ events.patch('/events/:id', async (c) => {
           starts_on = ${t.starts_on}, ends_on = ${t.ends_on}, time_zone = ${t.time_zone},
           link = ${link === undefined ? was.link : link},
           participant_ids = ${people}::uuid[],
-          repeat = ${repeat ? tx.json(repeat as never) : null}
+          repeat = ${repeat ? tx.json(repeat as never) : null},
+          reminder_minutes = ${reminder}
         where id = ${id}`
       /* Moved: any of its times, its zone or its repeat changed. */
       const moved =

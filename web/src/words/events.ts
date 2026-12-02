@@ -28,6 +28,15 @@ export const EVENTS = say({
   editLink: ['Edit link', 'Modifier le lien'],
   repeat: ['Repeat', 'Répétition'],
   dontRepeat: ['Don’t repeat', 'Ne se répète pas'],
+  /* When its people are reminded — Apple Calendar's and Outlook's words. */
+  reminder: ['Reminder', 'Rappel'],
+  reminderNone: ['None', 'Aucun'],
+  reminderAtStart: ['At start', 'Au début'],
+  reminderMinutesBefore: [(n: number) => `${n} minutes before`, (n: number) => `${n} minutes avant`],
+  reminderHourBefore: ['1 hour before', '1 heure avant'],
+  reminderDayBefore: ['1 day before', '1 jour avant'],
+  reminderOnTheDay: ['On the day (9:00)', 'Le jour même (9:00)'],
+  reminderDayBeforeMorning: ['1 day before (9:00)', '1 jour avant (9:00)'],
   notes: ['Add notes', 'Ajouter des notes'],
   /* The buttons. */
   add: ['Add event', 'Ajouter l’événement'],

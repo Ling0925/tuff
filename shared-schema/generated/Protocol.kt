@@ -1785,6 +1785,7 @@ data class Leaf (
 @Serializable
 data class DesktopPush (
     val body: String,
+    val join: String? = null,
     val reason: String? = null,
     val tag: String? = null,
     val title: String,
@@ -1893,6 +1894,9 @@ data class Event (
     @SerialName("project_id")
     val projectID: String,
 
+    @SerialName("reminder_minutes")
+    val reminderMinutes: Long? = null,
+
     val repeat: Repeat? = null,
 
     @SerialName("starts_at")
@@ -1988,6 +1992,9 @@ data class EventInDetail (
     @SerialName("project_slug")
     val projectSlug: String? = null,
 
+    @SerialName("reminder_minutes")
+    val reminderMinutes: Long? = null,
+
     val repeat: Repeat? = null,
 
     @SerialName("starts_at")
@@ -2042,6 +2049,9 @@ data class EventInList (
 
     @SerialName("project_slug")
     val projectSlug: String? = null,
+
+    @SerialName("reminder_minutes")
+    val reminderMinutes: Long? = null,
 
     val repeat: Repeat? = null,
 

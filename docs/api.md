@@ -1635,7 +1635,7 @@ oldest first, the same bounds; `400 invalid` for a cursor that is not one,
 
 ### Events
 
-The fifth entity, migrations 359 and 360. An
+The fifth entity, migrations 359, 360 and 363. An
 event belongs to a project, as a task does, and is numbered off the
 project's counter that posts and files share (`/:ws/:project/events/:n`, over the project's Calendar tab at
 `/:ws/:project/calendar`).
@@ -1653,6 +1653,17 @@ migration 361; only names added are asked).
 it, at most 2 000 characters, or null. `repeat` is the task's `Repeat`
 (`from: "done"` refused), stored whole from the first day; `body`, the
 notes, a document like a task's description, at most 1 MB a request.
+`reminder_minutes` is how long before the start everybody on it is
+reminded: `0`, `5`, `10`, `30`, `60` or `1440`, `null` for none; an all-day
+event takes `0` (nine in the morning of its first day, in each person's
+zone) or `1440` (nine the morning before), anything else `400` *Not a
+reminder this event can have.* Left out at its making it is `10`, an
+all-day one's `0`; left out of a change it stays, except that turning
+`all_day` on or off keeps `null` and `1440` and takes the new kind's
+default for anything else. Every answer that carries an event carries it
+— optional in the schema, for an answer from before it was kept, where it
+reads as the default. One choice per event, the same for everybody on it
+(`event.reminder_minutes`, migration 363).
 Unknown fields are `400`.
 
 | Method | Path | Action |
@@ -1673,8 +1684,29 @@ author or number (`event_stays`, `42501`); its days are kept by
 Search finds one by name and notes with `type=event`, asked for by name
 (`search_events`). A note about one is `object_type: "event"`; one that
 says it was cancelled stays in the inbox while its row waits for the
-clear-out. MCP: `create_event`, `read_event`, `update_event`, and
-`read_project`'s `events_next_four_weeks`; no tool deletes one.
+clear-out. MCP: `create_event`, `read_event` (`reminder_minutes` among
+their fields), `update_event`, and `read_project`'s
+`events_next_four_weeks`; no tool deletes one.
+
+**The reminder before it starts** is written by the worker
+(`remindEventsDue`, every twenty seconds) to each participant — a person
+who has joined the workspace, never an agent — as a note with reason `due`,
+`object_type: "event"`, kind `starts`, no `by_id`, and `what` *Starts in 10
+minutes*, *Starts now*, *Starts in 1 hour*, *Tomorrow at 10:00*, or for an
+all-day one *Today* or *Tomorrow*, in the reader's language and clock. A
+repeating event reminds about each occurrence, worked out from its rule
+and never stored ahead. Each is written as its person, under the read
+policy: not for an event deleted, one they were taken off, or one in a
+project they cannot see, deleted, archived or with its Calendar off; and
+not when its moment passed more than ten minutes before the worker came to
+it. Once per event, person and occurrence (`event_reminder`, keyed by the
+three, the occurrence by its start — so an event moved is reminded again
+at its new time — written in the note's own transaction, and forgotten
+once its occurrence is days past; `events_to_remind`, the worker's,
+migration 363). Not held by quiet hours, never merged. Its push opens the
+event's window, as every event note's does, and carries `join` — the
+event's link — for a *Join* button: the browser's notification has one;
+the phones' payload and the Mac's `push` word carry the field.
 
 ### A link's card
 
@@ -2799,7 +2831,9 @@ Your own actions are never reported back to you.
 - `due` — the morning before a task's date (`Due tomorrow`) and the morning
   after it if still open (`Overdue since 31 Oct`), to the person it is on,
   at nine in their zone. Written by the worker, once per task, date and kind
-  (`due_reminder`).
+  (`due_reminder`). And an event about to start, to each person on it —
+  `object_type: "event"`, kind `starts`, *Starts in 10 minutes* (*Events*,
+  "The reminder before it starts").
 - `added` — put on a project; `object_type` is `project` and `title` its name.
 - `shared` — chosen for a document (`PUT /api/files/:id/audience`); `object_type` is `file`, `what` *Ann shared a document with you*, `kind` `added`. A client lists the reasons it knows; one from before `shared` shows the push and not the inbox row (migration 286).
 - `reminder` — a moment the person chose on a task came (`PUT
@@ -2926,7 +2960,8 @@ address it posts to from them; an app never sends one. Each device is
 Without `APNS_KEY`, `APNS_KEY_ID`, `APNS_TEAM_ID` and `APNS_TOPIC` the
 answer says `apns: false` and registering one is `503`. The payload is
 `aps.alert` (title and line), `aps.badge` (the same sum as a browser's),
-`aps.thread-id` (the thing it is about) and `url`, the web's address.
+`aps.thread-id` (the thing it is about) and `url`, the web's address —
+and `join`, an event's link, on the reminder that it starts.
 
 A read — `POST /api/conversations/:id/read`, `POST /api/inbox/read` —
 marks the reader's phones in that workspace (`push_subscription.recount_at`),
@@ -4139,7 +4174,8 @@ into the data rather than two that can drift apart.
   direct message's ten seconds, and only if it is still unread and its
   reader may still see it — with the words a push carries and never what
   anybody wrote: `{ workspace_id, title, body, url, tag, reason, unread }`
-  (`DesktopPush`). It names no room and no object, so no token hears it;
+  (`DesktopPush`), and `join`, an event's link, on the reminder that it
+  starts. It names no room and no object, so no token hears it;
   sessions only. The app draws it unless `url` is the screen in front of
   the person.
 

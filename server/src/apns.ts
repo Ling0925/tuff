@@ -200,6 +200,7 @@ export async function askPhone(endpoint: string, told: Told, post: Post): Promis
     },
     url: told.url,
     ...(told.reason ? { reason: told.reason } : {}),
+    ...(told.join ? { join: told.join } : {}),
   })
   return post(
     endpoint,

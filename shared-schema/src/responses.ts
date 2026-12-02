@@ -1030,6 +1030,8 @@ export const DesktopPush = z.object({
   tag: z.string().nullable(),
   reason: z.string().nullable(),
   unread: z.number().int().nullable(),
+  /** Where to join, on a reminder that an event starts. */
+  join: z.string().nullable().optional(),
 })
 export type DesktopPush = z.infer<typeof DesktopPush>
 
@@ -2867,6 +2869,13 @@ export const EventInList = z.object({
   link: z.string().nullable(),
   participant_ids: z.array(Uuid),
   repeat: Repeat.nullable(),
+  /**
+   * How long before the start its people are reminded, in minutes — 0, 5,
+   * 10, 30, 60 or 1440; null for none. An all-day event's is 0, the morning
+   * of its day, or 1440, the morning before. Optional, for an answer from
+   * before it was kept.
+   */
+  reminder_minutes: z.number().int().nullable().optional(),
   occurrences: z.array(EventOccurrence),
   /** Whether the reader may change it and delete it, asked of `can()`. */
   may_edit: z.boolean(),

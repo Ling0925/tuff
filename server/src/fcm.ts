@@ -86,6 +86,7 @@ export async function askAndroid(token: string, told: Told, send: Send = viaFetc
           url: told.url,
           ...(told.tag ? { tag: told.tag } : {}),
           ...(told.reason ? { reason: told.reason } : {}),
+          ...(told.join ? { join: told.join } : {}),
           ...(told.unread === undefined ? {} : { unread: String(told.unread) }),
         },
         android: {

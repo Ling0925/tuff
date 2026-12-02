@@ -15,6 +15,37 @@ import { addDays, daysBetween, occurrencesOf, type Repeat } from './repeat.js'
 /** The longest an event may last, in days, its first and last included. */
 export const EVENT_DAYS_MOST = 366
 
+/**
+ * How long before the start an event reminds its people, in minutes.
+ * None is null.
+ * An all-day event has no start to count back from: 0 is nine in the
+ * morning of its day, 1440 nine in the morning before, in each person's
+ * own zone.
+ */
+export const EVENT_REMINDERS = [0, 5, 10, 30, 60, 1440] as const
+export const ALL_DAY_REMINDERS = [0, 1440] as const
+/** Ten minutes before; an all-day event's own morning. */
+export const reminderDefault = (allDay: boolean): number => (allDay ? 0 : 10)
+/** The hour an all-day event's reminder is said, on the person's clock — a task's *Due tomorrow*'s. */
+export const REMINDER_MORNING = '09:00'
+
+/**
+ * The choice as its kind reads it: an all-day event's anything under a day
+ * is its morning. A row kept before the choice was is the default, ten.
+ */
+export function reminderOf(allDay: boolean, minutes: number | null | undefined): number | null {
+  if (minutes === null) return null
+  if (minutes === undefined) return reminderDefault(allDay)
+  if (allDay) return minutes >= 1440 ? 1440 : 0
+  return (EVENT_REMINDERS as readonly number[]).includes(minutes) ? minutes : reminderDefault(false)
+}
+
+/** Whether this is a choice an event of this kind may be given. */
+export function reminderOk(allDay: boolean, minutes: unknown): minutes is number | null {
+  if (minutes === null) return true
+  return ((allDay ? ALL_DAY_REMINDERS : EVENT_REMINDERS) as readonly unknown[]).includes(minutes)
+}
+
 /** Whether this is a zone the platform knows by its IANA name. */
 export function isZone(zone: unknown): zone is string {
   if (typeof zone !== 'string' || zone.length === 0 || zone.length > 64) return false

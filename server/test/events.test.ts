@@ -2,6 +2,8 @@ import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { app } from '../src/http/routes.js'
 import { issueApiToken } from '../src/auth/flows.js'
+import { EVENT_REMIND_GRACE_MS, remindEventsDue } from '../src/eventReminders.js'
+import { about } from '../src/push.js'
 import { addManager, addPerson, asTableOwner, bearerFor, closeDb, makeOwner, makeProject, withActor } from './helpers.js'
 
 after(async () => {
@@ -550,4 +552,284 @@ test('MCP: create_event, read_event, update_event, and the next weeks in read_pr
     names.some((x) => /delete.*event|event.*delete/.test(x)),
     false,
   )
+})
+
+/* ------------------------------------------------- the reminder before it */
+
+/*
+ * Each pass is given its moment, so nothing here waits for a clock. The
+ * moments are in 2031 and on odd minutes, and the people's zones odd ones,
+ * so a pass here never meets another test's event at its own reminder.
+ */
+const at = (s: string) => new Date(s)
+const minus = (iso: string, ms: number) => new Date(Date.parse(iso) - ms)
+async function starts(actorId: string, eventId: string) {
+  return (await notes(actorId, eventId)).filter((n) => n.kind === 'starts')
+}
+const timed = (start: string, more: J = {}) => ({
+  title: 'Standup',
+  starts_at: start,
+  ends_at: new Date(Date.parse(start) + 30 * 60_000).toISOString(),
+  time_zone: 'UTC',
+  ...more,
+})
+
+test('a reminder ten minutes before by default, to everybody on it, the maker too — once', async () => {
+  const s = await scene()
+  const T = '2031-04-08T10:07:00.000Z'
+  const made = await make(s, s.token, timed(T, { participant_ids: [s.ada.actorId, s.ctx.actorId] }))
+  assert.equal((await get(`/api/events/${made.id}`, s.token)).body.event.reminder_minutes, 10)
+
+  /* Eleven minutes before: not yet. */
+  await remindEventsDue(minus(T, 11 * 60_000))
+  assert.equal((await starts(s.ada.actorId, made.id)).length, 0)
+
+  /* Its moment: both, said in their words, as the person reminded wrote it. */
+  await remindEventsDue(minus(T, 10 * 60_000 - 5_000))
+  const ada = await starts(s.ada.actorId, made.id)
+  assert.deepEqual(
+    ada.map((n) => [n.reason, n.what]),
+    [['due', 'Starts in 10 minutes']],
+  )
+  assert.equal((await starts(s.ctx.actorId, made.id)).length, 1)
+  /* Not the one who is not on it. */
+  assert.equal((await starts(s.runs.actorId, made.id)).length, 0)
+
+  /* The passes after, and a second worker's beside one, write nothing more. */
+  await Promise.all([remindEventsDue(minus(T, 9 * 60_000)), remindEventsDue(minus(T, 9 * 60_000))])
+  await remindEventsDue(minus(T, 60_000))
+  assert.equal((await starts(s.ada.actorId, made.id)).length, 1)
+  assert.equal((await starts(s.ctx.actorId, made.id)).length, 1)
+
+  /* Its push opens the event, and carries where to join only when it has a link. */
+  const [n] = await withActor(
+    s.ada.actorId,
+    (tx) =>
+      tx<{ id: string }[]>`select id from notification where actor_id = ${s.ada.actorId} and object_id = ${made.id} and kind = 'starts'`,
+  )
+  const due = {
+    id: n!.id,
+    workspace_id: s.workspaceId,
+    actor_id: s.ada.actorId,
+    reason: 'due' as const,
+    object_type: 'event' as const,
+    object_id: made.id,
+  }
+  const told = await about(due, 'en')
+  assert.equal(told?.title, 'Standup')
+  assert.match(told?.url ?? '', new RegExp(`/events/${made.number}$`))
+  assert.equal(told?.join, undefined)
+  await patch(`/api/events/${made.id}`, s.token, { link: 'https://meet.example.com/standup' })
+  assert.equal((await about(due, 'en'))?.join, 'https://meet.example.com/standup')
+})
+
+test('each choice reminds at its moment and says the time left; None never; a choice the kind has not is 400', async () => {
+  const s = await scene()
+  const choices: [number, string][] = [
+    [0, 'Starts now'],
+    [5, 'Starts in 5 minutes'],
+    [30, 'Starts in 30 minutes'],
+    [60, 'Starts in 1 hour'],
+    [1440, 'Tomorrow at 10:07'],
+  ]
+  for (const [i, [minutes, line]] of choices.entries()) {
+    const T = `2031-04-1${i}T10:07:00.000Z`
+    const made = await make(s, s.token, timed(T, { participant_ids: [s.ada.actorId], reminder_minutes: minutes }))
+    assert.equal((await get(`/api/events/${made.id}`, s.token)).body.event.reminder_minutes, minutes)
+    await remindEventsDue(minus(T, minutes * 60_000 + 20_000))
+    assert.equal((await starts(s.ada.actorId, made.id)).length, 0, `${minutes}: not before`)
+    await remindEventsDue(minus(T, minutes * 60_000 - 5_000))
+    assert.deepEqual(
+      (await starts(s.ada.actorId, made.id)).map((n) => n.what),
+      [line],
+      `${minutes}`,
+    )
+  }
+  /* In French for who reads French — the owner, who has an account to say so. */
+  await asTableOwner()`update app_user set language = 'fr' where actor_id = ${s.ctx.actorId}`
+  const fr = await make(s, s.token, timed('2031-04-17T10:07:00.000Z', { participant_ids: [s.ctx.actorId] }))
+  await remindEventsDue(minus('2031-04-17T10:07:00.000Z', 10 * 60_000 - 5_000))
+  assert.deepEqual(
+    (await starts(s.ctx.actorId, fr.id)).map((n) => n.what),
+    ['Commence dans 10 minutes'],
+  )
+
+  /* None: nothing, at any moment. */
+  const none = await make(s, s.token, timed('2031-04-18T10:07:00.000Z', { participant_ids: [s.ada.actorId], reminder_minutes: null }))
+  assert.equal((await get(`/api/events/${none.id}`, s.token)).body.event.reminder_minutes, null)
+  for (const m of [1440, 60, 10, 0]) await remindEventsDue(minus('2031-04-18T10:07:00.000Z', m * 60_000 - 5_000))
+  assert.equal((await starts(s.ada.actorId, none.id)).length, 0)
+
+  /* What is not offered is refused, and an all-day event has only its morning and the one before. */
+  assert.equal((await post(`/api/projects/${s.project}/events`, s.token, { ...CALL, reminder_minutes: 15 })).status, 400)
+  const day = { title: 'Offsite', all_day: true, starts_on: '2031-04-20', ends_on: '2031-04-20' }
+  assert.equal((await post(`/api/projects/${s.project}/events`, s.token, { ...day, reminder_minutes: 10 })).status, 400)
+  assert.equal((await post(`/api/projects/${s.project}/events`, s.token, { ...day, reminder_minutes: 1440 })).status, 201)
+  assert.equal((await patch(`/api/events/${none.id}`, s.token, { reminder_minutes: 45 })).status, 400)
+})
+
+test('an all-day event reminds at nine on its day in each person’s own zone, or the morning before; All day turned off takes ten', async () => {
+  const s = await scene()
+  /* Kathmandu is five hours forty-five ahead: its nine is 03:15 UTC. The
+     owner's zone, who has an account to keep one; Ada, with none, is UTC's. */
+  await asTableOwner()`update app_user set timezone = 'Asia/Kathmandu' where actor_id = ${s.ctx.actorId}`
+  const offsite = await make(s, s.token, {
+    title: 'Offsite',
+    starts_at: null,
+    ends_at: null,
+    all_day: true,
+    starts_on: '2031-05-14',
+    ends_on: '2031-05-15',
+    participant_ids: [s.ctx.actorId, s.ada.actorId],
+  })
+  assert.equal((await get(`/api/events/${offsite.id}`, s.token)).body.event.reminder_minutes, 0)
+  await remindEventsDue(at('2031-05-14T03:14:00Z'))
+  assert.equal((await starts(s.ctx.actorId, offsite.id)).length, 0)
+  await remindEventsDue(at('2031-05-14T03:15:30Z'))
+  assert.deepEqual(
+    (await starts(s.ctx.actorId, offsite.id)).map((n) => n.what),
+    ['Today'],
+  )
+  /* Ada at nine in UTC, hers. */
+  assert.equal((await starts(s.ada.actorId, offsite.id)).length, 0)
+  await remindEventsDue(at('2031-05-14T09:00:30Z'))
+  assert.deepEqual(
+    (await starts(s.ada.actorId, offsite.id)).map((n) => n.what),
+    ['Today'],
+  )
+  /* Its second day is not another reminder. */
+  await remindEventsDue(at('2031-05-15T03:15:30Z'))
+  assert.equal((await starts(s.ctx.actorId, offsite.id)).length, 1)
+
+  const before = await make(s, s.token, {
+    title: 'Retreat',
+    starts_at: null,
+    ends_at: null,
+    all_day: true,
+    starts_on: '2031-05-20',
+    ends_on: '2031-05-20',
+    participant_ids: [s.ctx.actorId, s.ada.actorId],
+    reminder_minutes: 1440,
+  })
+  await remindEventsDue(at('2031-05-19T03:15:30Z'))
+  assert.deepEqual(
+    (await starts(s.ctx.actorId, before.id)).map((n) => n.what),
+    ['Tomorrow'],
+  )
+
+  /* All day turned off with no reminder sent: ten, since a morning means
+     nothing to a time; the morning before stays the day before. */
+  const off = await patch(`/api/events/${offsite.id}`, s.token, {
+    all_day: false,
+    starts_at: '2031-06-01T10:07:00Z',
+    ends_at: '2031-06-01T11:07:00Z',
+  })
+  assert.equal(off.body.event.reminder_minutes, 10)
+  const kept = await patch(`/api/events/${before.id}`, s.token, {
+    all_day: false,
+    starts_at: '2031-06-02T10:07:00Z',
+    ends_at: '2031-06-02T11:07:00Z',
+  })
+  assert.equal(kept.body.event.reminder_minutes, 1440)
+})
+
+test('a repeating event reminds about each occurrence, each once; a pass late beyond the grace sends nothing', async () => {
+  const s = await scene()
+  /* 2031-06-04 is a Wednesday: every Wednesday at 08:13 UTC. */
+  const weekly = await make(s, s.token, timed('2031-06-04T08:13:00.000Z', { participant_ids: [s.ada.actorId], repeat: { every: 'week' } }))
+  await remindEventsDue(at('2031-06-04T08:03:10Z'))
+  await remindEventsDue(at('2031-06-04T08:04:10Z'))
+  assert.equal((await starts(s.ada.actorId, weekly.id)).length, 1)
+  /* The next Wednesday's, its own. */
+  await remindEventsDue(at('2031-06-11T08:03:10Z'))
+  await remindEventsDue(at('2031-06-11T08:03:10Z'))
+  assert.equal((await starts(s.ada.actorId, weekly.id)).length, 2)
+  /* The one after, come to only after its moment and the grace: nothing, then or later. */
+  await remindEventsDue(new Date(Date.parse('2031-06-18T08:03:00Z') + EVENT_REMIND_GRACE_MS + 1_000))
+  await remindEventsDue(at('2031-06-18T08:20:00Z'))
+  assert.equal((await starts(s.ada.actorId, weekly.id)).length, 2)
+
+  /* Within the grace it goes, and says the time as it is then. */
+  const late = await make(s, s.token, timed('2031-06-05T08:13:00.000Z', { participant_ids: [s.ada.actorId] }))
+  await remindEventsDue(at('2031-06-05T08:08:00Z'))
+  assert.deepEqual(
+    (await starts(s.ada.actorId, late.id)).map((n) => n.what),
+    ['Starts in 5 minutes'],
+  )
+})
+
+test('never about an event deleted, to someone taken off it or off its project, or in an archived project; a move reminds again, a choice changed moves it', async () => {
+  const s = await scene()
+  const T = '2031-07-09T14:21:00.000Z'
+  const pass = (when = T, m = 10) => remindEventsDue(minus(when, m * 60_000 - 5_000))
+
+  const deleted = await make(s, s.token, timed(T, { participant_ids: [s.ada.actorId] }))
+  await del(`/api/events/${deleted.id}`, s.token)
+  const offIt = await make(s, s.token, timed(T, { participant_ids: [s.ada.actorId, s.runs.actorId] }))
+  await patch(`/api/events/${offIt.id}`, s.token, { participant_ids: [s.runs.actorId] })
+  const moved = await make(s, s.token, timed(T, { participant_ids: [s.ada.actorId] }))
+  const rechosen = await make(s, s.token, timed(T, { participant_ids: [s.ada.actorId] }))
+  await patch(`/api/events/${rechosen.id}`, s.token, { reminder_minutes: 30 })
+
+  await pass(T, 30)
+  assert.deepEqual(
+    (await starts(s.ada.actorId, rechosen.id)).map((n) => n.what),
+    ['Starts in 30 minutes'],
+  )
+  await pass()
+  assert.equal((await starts(s.ada.actorId, deleted.id)).length, 0, 'deleted')
+  assert.equal((await starts(s.ada.actorId, offIt.id)).length, 0, 'taken off it')
+  assert.equal((await starts(s.runs.actorId, offIt.id)).length, 1, 'who is still on it')
+  assert.equal((await starts(s.ada.actorId, moved.id)).length, 1)
+  /* Once per occurrence, whatever was chosen. */
+  assert.equal((await starts(s.ada.actorId, rechosen.id)).length, 1)
+
+  /* Moved five hours on: reminded at its new time, and not again at the old one. */
+  const later = '2031-07-09T19:21:00.000Z'
+  await patch(`/api/events/${moved.id}`, s.token, { starts_at: later, ends_at: '2031-07-09T19:51:00.000Z' })
+  await pass()
+  await pass(later)
+  assert.equal((await starts(s.ada.actorId, moved.id)).filter((n) => n.what === 'Starts in 10 minutes').length, 2)
+
+  /* Taken off the project: never, though still named on it. */
+  const U = '2031-07-10T14:21:00.000Z'
+  const project = await make(s, s.token, timed(U, { participant_ids: [s.ada.actorId, s.runs.actorId] }))
+  await asTableOwner()`update project_member set deleted_at = now() where project_id = ${s.project} and actor_id = ${s.ada.actorId}`
+  await pass(U)
+  assert.equal((await starts(s.ada.actorId, project.id)).length, 0, 'off the project')
+  assert.equal((await starts(s.runs.actorId, project.id)).length, 1)
+
+  /* An archived project's, and one whose Calendar is off: nobody. */
+  const V = '2031-07-11T14:21:00.000Z'
+  const shelved = await make(s, s.token, timed(V, { participant_ids: [s.runs.actorId] }))
+  await asTableOwner()`update project set archived_at = now() where id = ${s.project}`
+  await pass(V)
+  assert.equal((await starts(s.runs.actorId, shelved.id)).length, 0, 'archived')
+  await asTableOwner()`update project set archived_at = null, calendar = false where id = ${s.project}`
+  await pass(V)
+  assert.equal((await starts(s.runs.actorId, shelved.id)).length, 0, 'no calendar')
+  /* Its Calendar back within the grace, it goes. */
+  await asTableOwner()`update project set calendar = true where id = ${s.project}`
+  await pass(V)
+  assert.equal((await starts(s.runs.actorId, shelved.id)).length, 1)
+})
+
+test('MCP: an event’s reminder is chosen and read through the tools', async () => {
+  const s = await scene()
+  const token = await issueApiToken(s.ctx.actorId, s.workspaceId, 'Agent', [], 30)
+  const made = data(
+    await tool(token, 'create_event', {
+      project_id: s.project,
+      title: 'Planning',
+      starts_at: '2031-08-01T09:00:00Z',
+      ends_at: '2031-08-01T10:00:00Z',
+      time_zone: 'UTC',
+      reminder_minutes: 30,
+    }),
+  )
+  assert.equal(data(await tool(token, 'read_event', { event_id: made.id })).reminder_minutes, 30)
+  data(await tool(token, 'update_event', { event_id: made.id, reminder_minutes: null }))
+  assert.equal((await get(`/api/events/${made.id}`, s.token)).body.event.reminder_minutes, null)
+  const bad = await tool(token, 'update_event', { event_id: made.id, reminder_minutes: 15 })
+  assert.equal(bad.isError, true)
 })

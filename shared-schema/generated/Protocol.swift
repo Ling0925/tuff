@@ -2322,6 +2322,7 @@ public enum API {
     // MARK: - DesktopPush
     public struct DesktopPush: Codable, Sendable {
         public let body: String
+        public let join: String?
         public let reason, tag: String?
         public let title: String
         public let unread: Int?
@@ -2329,12 +2330,13 @@ public enum API {
         public let workspaceID: String
 
         public enum CodingKeys: String, CodingKey {
-            case body, reason, tag, title, unread, url
+            case body, join, reason, tag, title, unread, url
             case workspaceID = "workspace_id"
         }
 
-        public init(body: String, reason: String?, tag: String?, title: String, unread: Int?, url: String, workspaceID: String) {
+        public init(body: String, join: String?, reason: String?, tag: String?, title: String, unread: Int?, url: String, workspaceID: String) {
             self.body = body
+            self.join = join
             self.reason = reason
             self.tag = tag
             self.title = title
@@ -2473,6 +2475,7 @@ public enum API {
         public let number: Int
         public let participantIDS: [String]
         public let projectID: String
+        public let reminderMinutes: Int?
         public let eventRepeat: Repeat?
         public let startsAt: String?
         public let startsOn: String?
@@ -2492,6 +2495,7 @@ public enum API {
             case id, link, number
             case participantIDS = "participant_ids"
             case projectID = "project_id"
+            case reminderMinutes = "reminder_minutes"
             case eventRepeat = "repeat"
             case startsAt = "starts_at"
             case startsOn = "starts_on"
@@ -2501,7 +2505,7 @@ public enum API {
             case workspaceID = "workspace_id"
         }
 
-        public init(allDay: Bool, authorID: String, body: [String: JSONAny]?, createdAt: String, deletedAt: String?, endsAt: String?, endsOn: String?, id: String, link: String?, number: Int, participantIDS: [String], projectID: String, eventRepeat: Repeat?, startsAt: String?, startsOn: String?, timeZone: String, title: String, updatedAt: String, workspaceID: String) {
+        public init(allDay: Bool, authorID: String, body: [String: JSONAny]?, createdAt: String, deletedAt: String?, endsAt: String?, endsOn: String?, id: String, link: String?, number: Int, participantIDS: [String], projectID: String, reminderMinutes: Int?, eventRepeat: Repeat?, startsAt: String?, startsOn: String?, timeZone: String, title: String, updatedAt: String, workspaceID: String) {
             self.allDay = allDay
             self.authorID = authorID
             self.body = body
@@ -2514,6 +2518,7 @@ public enum API {
             self.number = number
             self.participantIDS = participantIDS
             self.projectID = projectID
+            self.reminderMinutes = reminderMinutes
             self.eventRepeat = eventRepeat
             self.startsAt = startsAt
             self.startsOn = startsOn
@@ -2550,6 +2555,7 @@ public enum API {
         public let participantIDS: [String]
         public let projectID: String
         public let projectName, projectSlug: String?
+        public let reminderMinutes: Int?
         public let eventInDetailRepeat: Repeat?
         public let startsAt, startsOn: String?
         public let timeZone, title, updatedAt: String
@@ -2570,6 +2576,7 @@ public enum API {
             case projectID = "project_id"
             case projectName = "project_name"
             case projectSlug = "project_slug"
+            case reminderMinutes = "reminder_minutes"
             case eventInDetailRepeat = "repeat"
             case startsAt = "starts_at"
             case startsOn = "starts_on"
@@ -2578,7 +2585,7 @@ public enum API {
             case updatedAt = "updated_at"
         }
 
-        public init(allDay: Bool, authorID: String, authorName: String?, body: [String: JSONAny]?, createdAt: String, endsAt: String?, endsOn: String?, id: String, link: String?, mayDelete: Bool, mayEdit: Bool, number: Int, participantIDS: [String], projectID: String, projectName: String?, projectSlug: String?, eventInDetailRepeat: Repeat?, startsAt: String?, startsOn: String?, timeZone: String, title: String, updatedAt: String) {
+        public init(allDay: Bool, authorID: String, authorName: String?, body: [String: JSONAny]?, createdAt: String, endsAt: String?, endsOn: String?, id: String, link: String?, mayDelete: Bool, mayEdit: Bool, number: Int, participantIDS: [String], projectID: String, projectName: String?, projectSlug: String?, reminderMinutes: Int?, eventInDetailRepeat: Repeat?, startsAt: String?, startsOn: String?, timeZone: String, title: String, updatedAt: String) {
             self.allDay = allDay
             self.authorID = authorID
             self.authorName = authorName
@@ -2595,6 +2602,7 @@ public enum API {
             self.projectID = projectID
             self.projectName = projectName
             self.projectSlug = projectSlug
+            self.reminderMinutes = reminderMinutes
             self.eventInDetailRepeat = eventInDetailRepeat
             self.startsAt = startsAt
             self.startsOn = startsOn
@@ -2617,6 +2625,7 @@ public enum API {
         public let participantIDS: [String]
         public let projectID: String
         public let projectName, projectSlug: String?
+        public let reminderMinutes: Int?
         public let eventInListRepeat: Repeat?
         public let startsAt, startsOn: String?
         public let timeZone, title: String
@@ -2634,6 +2643,7 @@ public enum API {
             case projectID = "project_id"
             case projectName = "project_name"
             case projectSlug = "project_slug"
+            case reminderMinutes = "reminder_minutes"
             case eventInListRepeat = "repeat"
             case startsAt = "starts_at"
             case startsOn = "starts_on"
@@ -2641,7 +2651,7 @@ public enum API {
             case title
         }
 
-        public init(allDay: Bool, authorID: String, endsAt: String?, endsOn: String?, id: String, link: String?, mayDelete: Bool, mayEdit: Bool, number: Int, occurrences: [EventOccurrence], participantIDS: [String], projectID: String, projectName: String?, projectSlug: String?, eventInListRepeat: Repeat?, startsAt: String?, startsOn: String?, timeZone: String, title: String) {
+        public init(allDay: Bool, authorID: String, endsAt: String?, endsOn: String?, id: String, link: String?, mayDelete: Bool, mayEdit: Bool, number: Int, occurrences: [EventOccurrence], participantIDS: [String], projectID: String, projectName: String?, projectSlug: String?, reminderMinutes: Int?, eventInListRepeat: Repeat?, startsAt: String?, startsOn: String?, timeZone: String, title: String) {
             self.allDay = allDay
             self.authorID = authorID
             self.endsAt = endsAt
@@ -2656,6 +2666,7 @@ public enum API {
             self.projectID = projectID
             self.projectName = projectName
             self.projectSlug = projectSlug
+            self.reminderMinutes = reminderMinutes
             self.eventInListRepeat = eventInListRepeat
             self.startsAt = startsAt
             self.startsOn = startsOn

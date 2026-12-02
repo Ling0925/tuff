@@ -474,6 +474,8 @@ export const Event = z.object({
   /** The people and agents it is for, each on its project. */
   participant_ids: z.array(Uuid),
   repeat: Repeat.nullable(),
+  /** Minutes before the start its people are reminded, or none — `0, 5, 10, 30, 60, 1440`. */
+  reminder_minutes: z.number().int().nullable().optional(),
 })
 
 /* --------------------------------------------------------- service records */

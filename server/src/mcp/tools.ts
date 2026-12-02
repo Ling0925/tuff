@@ -968,12 +968,19 @@ export function tuffServer(given: Call, site: string, reader?: Reader): McpServe
       .string()
       .optional()
       .describe('The IANA zone its times are in, like Europe/Paris; your account’s when left out. A repeat keeps its clock times in it.'),
+    reminder_minutes: z
+      .union([z.literal(0), z.literal(5), z.literal(10), z.literal(30), z.literal(60), z.literal(1440)])
+      .nullable()
+      .optional()
+      .describe(
+        'How many minutes before the start everybody on it is reminded: 0, 5, 10, 30, 60 or 1440, null for none; 10 when left out at its making. An all-day event takes 0 (at nine on its day) or 1440 (at nine the day before).',
+      ),
   }
   const eventUrl = async (projectId: string, number: number) => `${await url(projectId)}/events/${number}`
 
   made.create_event = server.tool(
     'create_event',
-    'Add an event to a project — a meeting, a call, a moment rather than a piece of work: its name, when it starts and ends (or all day), who it is for, where to join, how it repeats and notes. The people named are told. It shows on the project’s calendar and on theirs.',
+    'Add an event to a project — a meeting, a call, a moment rather than a piece of work: its name, when it starts and ends (or all day), who it is for, where to join, how it repeats, when they are reminded and notes. The people named are told, and reminded before it starts. It shows on the project’s calendar and on theirs.',
     {
       project_id: z.uuid(),
       title: z.string(),
@@ -1004,7 +1011,7 @@ export function tuffServer(given: Call, site: string, reader?: Reader): McpServe
 
   made.read_event = server.tool(
     'read_event',
-    'One event: its name, times and zone, who it is for, its link, how it repeats and its notes.',
+    'One event: its name, times and zone, who it is for, its link, how it repeats, how long before it they are reminded and its notes.',
     { event_id: z.uuid() },
     async ({ event_id }) => {
       const { event } = (await call(`/api/events/${event_id}`)) as {
@@ -1020,7 +1027,7 @@ export function tuffServer(given: Call, site: string, reader?: Reader): McpServe
 
   made.update_event = server.tool(
     'update_event',
-    'Change an event: its name, its times (or all day), its zone, who it is for, its link, how it repeats (null stops it) and its notes (Markdown, replaces them). Only what is given changes. People newly named are told, and so is everybody on it when its time changes.',
+    'Change an event: its name, its times (or all day), its zone, who it is for, its link, how it repeats (null stops it), its reminder (null for none) and its notes (Markdown, replaces them). Only what is given changes. People newly named are told, and so is everybody on it when its time changes.',
     {
       event_id: z.uuid(),
       title: z.string().optional(),

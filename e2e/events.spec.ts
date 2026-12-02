@@ -497,3 +497,83 @@ test('a participant is told they were added to an event', async ({ page, browser
   await expect(them).toHaveURL(new RegExp(`/events/${event.number}$`))
   await them.close()
 })
+
+/* Pictures for the task, light and dark, when asked for: `SHOTS_DIR=…`. */
+const shot = async (page: Page, name: string) => {
+  if (!process.env.SHOTS_DIR) return
+  for (const scheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: scheme })
+    await page.waitForTimeout(300)
+    await page.locator('[data-dialog-panel]').screenshot({ path: `${process.env.SHOTS_DIR}/${name}-${scheme}.png` })
+  }
+  await page.emulateMedia({ colorScheme: 'light' })
+}
+
+test('the reminder: ten minutes before unless chosen, chosen in the window and kept after a reload; an all-day one has its morning', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await login(page)
+  const s = await stage(page)
+  const made = await eventAt(page, s, 'Standup', plus(s.today, 2), '10:00', '10:30')
+  const offsite = await eventAt(page, s, 'Offsite', plus(s.today, 3), '00:00', '00:00', {
+    all_day: true,
+    starts_at: null,
+    ends_at: null,
+    starts_on: plus(s.today, 3),
+    ends_on: plus(s.today, 3),
+  })
+  await scale(page, s.project, 'month')
+  await page.goto(`/${s.ws}/${s.slug}/calendar`)
+
+  /* Opened whole, the reminder in it from the first frame. */
+  const bar = page.locator(`[data-cal-event="${made.id}"]`).first()
+  await bar.hover()
+  await page.waitForTimeout(300)
+  const heights = await drawnWhole(page, '[data-dialog-panel]', () => bar.click())
+  expect(heights.length, `drawn in pieces: ${heights.join(' → ')}`).toBe(1)
+  await expect(page.getByTestId('event-reminder-said')).toHaveText('10 minutes before')
+  /* The choices a timed event has. */
+  expect(await page.getByTestId('event-reminder-pick').locator('option').allTextContents()).toEqual([
+    'None',
+    'At start',
+    '5 minutes before',
+    '10 minutes before',
+    '30 minutes before',
+    '1 hour before',
+    '1 day before',
+  ])
+
+  /* Chosen, the window keeps its height: one line's answer changed. */
+  const chosen = await drawnWhole(page, '[data-dialog-panel]', () => page.getByTestId('event-reminder-pick').selectOption('30'))
+  expect(chosen.length, `moved: ${chosen.join(' → ')}`).toBe(1)
+  await expect(page.getByTestId('event-reminder-said')).toHaveText('30 minutes before')
+  await shot(page, 'event-reminder')
+  await page.getByTestId('make').click()
+  await expect(page.getByTestId('new-event')).toHaveCount(0)
+  await expect.poll(async () => ((await ask(page, `/events/${made.id}`)).event as J).reminder_minutes).toBe(30)
+
+  /* Reloaded and opened again, it says what was chosen. */
+  await page.reload()
+  await page.locator(`[data-cal-event="${made.id}"]`).first().click()
+  await expect(page.getByTestId('event-reminder-said')).toHaveText('30 minutes before')
+  /* None, kept as none. */
+  await page.getByTestId('event-reminder-pick').selectOption('none')
+  await expect(page.getByTestId('event-reminder-said')).toHaveText('None')
+  await page.getByTestId('make').click()
+  await expect(page.getByTestId('new-event')).toHaveCount(0)
+  await expect.poll(async () => ((await ask(page, `/events/${made.id}`)).event as J).reminder_minutes).toBe(null)
+
+  /* An all-day one: its morning by default, and only its own choices. */
+  await page.locator(`[data-cal-event="${offsite.id}"]`).first().click()
+  await expect(page.getByTestId('event-reminder-said')).toHaveText('On the day (9:00)')
+  expect(await page.getByTestId('event-reminder-pick').locator('option').allTextContents()).toEqual([
+    'None',
+    'On the day (9:00)',
+    '1 day before (9:00)',
+  ])
+  await shot(page, 'event-reminder-all-day')
+  /* All day turned off: ten minutes before, as the server would have it. */
+  await page.getByTestId('event-all-day-switch').click()
+  await expect(page.getByTestId('event-reminder-said')).toHaveText('10 minutes before')
+})

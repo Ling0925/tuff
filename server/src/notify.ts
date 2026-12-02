@@ -127,6 +127,21 @@ export const LINES = (language: Language) =>
         (who: string, day: string) => (day ? `${who} a déplacé un événement au ${day}` : `${who} a déplacé un événement`),
       ],
       cancelledEvent: [(who: string) => `${who} cancelled an event`, (who: string) => `${who} a annulé un événement`],
+      /* Before it starts.
+         Never its name either: the title says it. French from
+         Google Agenda's and Apple's. */
+      startsNow: ['Starts now', 'Commence maintenant'],
+      startsInMinutes: [
+        (n: number) => (n === 1 ? 'Starts in 1 minute' : `Starts in ${n} minutes`),
+        (n: number) => (n === 1 ? 'Commence dans 1 minute' : `Commence dans ${n} minutes`),
+      ],
+      startsInHours: [
+        (n: number) => (n === 1 ? 'Starts in 1 hour' : `Starts in ${n} hours`),
+        (n: number) => (n === 1 ? 'Commence dans 1 heure' : `Commence dans ${n} heures`),
+      ],
+      tomorrowAt: [(time: string) => `Tomorrow at ${time}`, (time: string) => `Demain à ${time}`],
+      today: ['Today', 'Aujourd’hui'],
+      tomorrow: ['Tomorrow', 'Demain'],
       handoffCap: [
         'Agents handed work to each other 60 times in the last hour, so they were paused. Take a look.',
         'Des agents se sont passé du travail 60 fois en une heure, ils ont donc été mis en pause. Jetez-y un œil.',
@@ -168,6 +183,8 @@ export type Kind =
   | 'unsent'
   /* An event deleted, told to its participants. */
   | 'cancelled'
+  /* An event about to start, reminded to its participants — the same spec. */
+  | 'starts'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 

@@ -1,5 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { type Repeat, eventLinkOk, momentAt, wallClock } from '@tracker/shared-schema'
+import {
+  ALL_DAY_REMINDERS,
+  EVENT_REMINDERS,
+  type Repeat,
+  eventLinkOk,
+  momentAt,
+  reminderDefault,
+  reminderOf,
+  wallClock,
+} from '@tracker/shared-schema'
 import { api } from '../data/api.js'
 import { daysAfter, today } from '../data/calendar.js'
 import { keptEvent, readEvent, type EventInDetail } from '../data/events.js'
@@ -41,6 +50,8 @@ export type EventDraft = {
   people: string[]
   link: string
   repeat: Repeat | null
+  /** Minutes before the start everybody on it is reminded, or null for none. */
+  reminder: number | null
 }
 
 type Asked = Extract<What, { kind: 'event' }>
@@ -73,6 +84,7 @@ function draftOf(asked: Asked, title: string, me: string | null): EventDraft {
       people: e.participant_ids,
       link: e.link ?? '',
       repeat: e.repeat ?? null,
+      reminder: reminderOf(e.all_day, e.reminder_minutes),
     }
   }
   const first = asked.starts ?? today()
@@ -85,6 +97,7 @@ function draftOf(asked: Asked, title: string, me: string | null): EventDraft {
   const past = last === first && end <= start
   return {
     title,
+    reminder: reminderDefault(last > first),
     allDay: last > first,
     startDay: first,
     startTime: start,
@@ -108,6 +121,7 @@ function sendable(d: EventDraft): { body: Record<string, unknown> } | { refused:
     participant_ids: d.people,
     link: link || null,
     repeat: d.repeat,
+    reminder_minutes: d.reminder,
     ...(d.doc ? { body: d.doc } : {}),
   }
   if (d.allDay) {
@@ -118,6 +132,23 @@ function sendable(d: EventDraft): { body: Record<string, unknown> } | { refused:
   const b = momentAt(d.endDay, d.endTime, d.zone)
   if (b < a) return { refused: EVENTS.endBeforeStart }
   return { body: { ...base, starts_at: a.toISOString(), ends_at: b.toISOString(), starts_on: null, ends_on: null } }
+}
+
+/**
+ * The reminder when *All day* is turned on or off: *None* and *1 day
+ * before* kept, anything else the new kind's default — as the server
+ * does when it is sent none.
+ */
+const reminderFlipped = (was: number | null, allDay: boolean) => (was === null || was === 1440 ? was : reminderDefault(allDay))
+
+/** A reminder's choice as the window's list says it. */
+function reminderSaid(minutes: number | null, allDay: boolean): string {
+  if (minutes === null) return EVENTS.reminderNone
+  if (allDay) return minutes >= 1440 ? EVENTS.reminderDayBeforeMorning : EVENTS.reminderOnTheDay
+  if (minutes === 0) return EVENTS.reminderAtStart
+  if (minutes === 1440) return EVENTS.reminderDayBefore
+  if (minutes === 60) return EVENTS.reminderHourBefore
+  return EVENTS.reminderMinutesBefore(minutes)
 }
 
 /** Days apart, `b - a`. */
@@ -354,7 +385,7 @@ export function useEventMaking({ what, title, onTitle, tabs, onClose, onMade }: 
         <span className="flex h-8 items-center px-2">
           <Switch
             on={d.allDay}
-            onChange={(on) => mayEdit && set({ allDay: on })}
+            onChange={(on) => mayEdit && set({ allDay: on, reminder: reminderFlipped(d.reminder, on) })}
             testId="event-all-day-switch"
             said={EVENTS.allDay}
             disabled={!mayEdit}
@@ -399,6 +430,35 @@ export function useEventMaking({ what, title, onTitle, tabs, onClose, onMade }: 
             {d.repeat ? <RepeatMark rule={d.repeat} glyph={false} /> : EVENTS.dontRepeat}
           </span>
         </DateButton>
+      </Line>
+      {/* When its people are reminded, one choice for all of them — the
+          zone's ground, the platform's list over it unseen. */}
+      <Line icon="bell" label={EVENTS.reminder} testId="event-reminder">
+        <label className={`${ground} relative max-w-full cursor-pointer`}>
+          <span
+            data-testid="event-reminder-said"
+            className="min-w-0 truncate"
+            style={{ color: d.reminder === null ? 'var(--ink-3)' : undefined }}
+          >
+            {reminderSaid(d.reminder, d.allDay)}
+          </span>
+          {mayEdit && <Icon name="chevron" size={12} className="shrink-0 text-ink-3" />}
+          <select
+            data-testid="event-reminder-pick"
+            aria-label={EVENTS.reminder}
+            disabled={!mayEdit}
+            value={d.reminder === null ? 'none' : String(d.reminder)}
+            onChange={(e) => set({ reminder: e.target.value === 'none' ? null : Number(e.target.value) })}
+            className="absolute inset-0 h-full w-full cursor-pointer opacity-0 disabled:cursor-default"
+          >
+            <option value="none">{EVENTS.reminderNone}</option>
+            {(d.allDay ? ALL_DAY_REMINDERS : EVENT_REMINDERS).map((m) => (
+              <option key={m} value={String(m)}>
+                {reminderSaid(m, d.allDay)}
+              </option>
+            ))}
+          </select>
+        </label>
       </Line>
       {/* Who it is for: chips with ×, and a way to add somebody. */}
       <Line icon="people" label={EVENTS.participants} testId="event-people" wraps>

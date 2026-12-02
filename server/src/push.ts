@@ -11,6 +11,7 @@
  */
 import { createECDH, createHmac, createCipheriv, randomBytes, createPrivateKey } from 'node:crypto'
 import { SignJWT } from 'jose'
+import { eventLinkOk } from '@tracker/shared-schema'
 import { asWorker, withActor, withoutActor, type Tx } from './db.js'
 import { chatWaiting } from './waiting.js'
 import { pushService } from './outbound.js'
@@ -72,6 +73,7 @@ export async function sayToDesktop(d: Pick<Due, 'workspace_id' | 'actor_id'>, to
     tag: told.tag ?? null,
     reason: told.reason ?? null,
     unread: told.unread ?? null,
+    ...(told.join ? { join: told.join } : {}),
   })
 }
 
@@ -180,6 +182,13 @@ export type Told = {
    * inbox answers with.
    */
   unread?: number
+  /**
+   * Where to join, for a reminder that an event is about to start.
+   * The event's own
+   * link, one it may hold (`eventLinkOk`), beside `url`, which stays the
+   * event's window: a button that says *Join* opens it, on a press.
+   */
+  join?: string
 }
 
 /**
@@ -362,8 +371,8 @@ export async function about(d: Due, language?: Language): Promise<Told | null> {
       d.actor_id,
       d.workspace_id,
       (tx) =>
-        tx<{ title: string; number: number; gone: boolean; recent: boolean; slug: string; ws: string }[]>`
-        select e.title, e.number, e.deleted_at is not null as gone,
+        tx<{ title: string; number: number; gone: boolean; recent: boolean; slug: string; ws: string; link: string | null }[]>`
+        select e.title, e.number, e.deleted_at is not null as gone, e.link,
                coalesce(e.deleted_at > now() - interval '1 day', true) as recent,
                p.slug::text, w.slug::text as ws
         from event e join project p on p.id = e.project_id and p.deleted_at is null
@@ -377,6 +386,8 @@ export async function about(d: Due, language?: Language): Promise<Told | null> {
       reason: d.reason,
       url: row.gone ? `/${row.ws}/${row.slug}/calendar` : `/${row.ws}/${row.slug}/events/${row.number}`,
       tag: d.object_id,
+      /* A reminder that it starts carries where to join. */
+      ...(d.reason === 'due' && !row.gone && eventLinkOk(row.link) ? { join: row.link } : {}),
     }
   }
   if (!(await stillSees(d))) return null

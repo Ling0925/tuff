@@ -1528,6 +1528,18 @@
               "type": "null"
             }
           ]
+        },
+        "reminder_minutes": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -5880,6 +5892,12 @@
               "type": "null"
             }
           ]
+        },
+        "join": {
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
@@ -7937,6 +7955,18 @@
             }
           ]
         },
+        "reminder_minutes": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "occurrences": {
           "type": "array",
           "items": {
@@ -8079,6 +8109,18 @@
           "anyOf": [
             {
               "$ref": "#/$defs/Repeat"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "reminder_minutes": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
             },
             {
               "type": "null"
