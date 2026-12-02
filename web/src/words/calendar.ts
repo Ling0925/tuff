@@ -44,4 +44,12 @@ export const CALENDAR = say({
   /* On a phone: a month with nothing on it. */
   nothingThisMonth: ['Nothing this month', 'Rien ce mois-ci'],
   nothingThisMonthBody: ['Tasks with a date show here.', 'Les tâches avec une date s’affichent ici.'],
+  /* The agenda with nothing in it. */
+  agendaEmpty: ['Nothing on the calendar', 'Rien dans le calendrier'],
+  agendaEmptyEvents: ['Events you add show here, day by day.', 'Les événements ajoutés s’affichent ici, jour par jour.'],
+  agendaEmptyBoth: [
+    'Events and tasks with a date show here, day by day.',
+    'Les événements et les tâches avec une date s’affichent ici, jour par jour.',
+  ],
+  agendaEmptyTasks: ['Tasks with a date show here, day by day.', 'Les tâches avec une date s’affichent ici, jour par jour.'],
 })

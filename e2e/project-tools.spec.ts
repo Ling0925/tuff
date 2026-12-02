@@ -148,6 +148,24 @@ test('a new project offers the five; made with the Calendar alone it opens on it
   await expect(page.getByTestId('make-as-task')).toHaveCount(0)
   await page.keyboard.press('Escape')
   await expect(page.getByTestId('new-event')).toHaveCount(0)
+  /* Its agenda, with nothing on it, says so with a drawing and offers the
+     first event — not a dark panel with no word on it. */
+  await page.getByTestId('calendar-agenda').click()
+  await expect(page.locator('[data-cal-agenda] [data-empty="desk"]')).toBeVisible()
+  await expect(page.locator('[data-cal-agenda]')).toContainText('Nothing on the calendar')
+  if (SHOTS) {
+    for (const t of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: t })
+      await page.evaluate((t) => document.documentElement.setAttribute('data-theme', t), t)
+      await page.locator('[data-cal-agenda]').screenshot({ path: `${SHOTS}/agenda-empty-${t}.png` })
+    }
+    await page.emulateMedia({ colorScheme: 'light' })
+    await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'light'))
+  }
+  await page.getByTestId('agenda-first').click()
+  await expect(page.getByTestId('new-event')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await page.getByTestId('calendar-month').click()
 
   /* And a project made with every tool but the Calendar has no Calendar tab. */
   const none = await ask(page, '/projects', { name: `No calendar ${Date.now() % 1_000_000}`, calendar: false })

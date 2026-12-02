@@ -5,7 +5,7 @@ import { CALENDAR as W } from '../../words/calendar.js'
 import { EVENTS } from '../../words/events.js'
 import type { Drawn } from '../../data/events.js'
 import { TIMELINE } from '../../words/timeline.js'
-import { Over, inWindow, writtenDay } from '../kit.jsx'
+import { Button, EmptyState, Over, inWindow, writtenDay } from '../kit.jsx'
 import { Glass } from '../Glass.jsx'
 import { Dot, markColor } from '../kit/marks.jsx'
 import { Icon } from '../glyphs.jsx'
@@ -894,6 +894,10 @@ export function CalendarView({
               tasks={tasks}
               cal={cal}
               head={head}
+              emptySaid={
+                showing?.value === 'events' ? W.agendaEmptyEvents : showing?.value === 'tasks' ? W.agendaEmptyTasks : W.agendaEmptyBoth
+              }
+              {...(onMake && makesEvent ? { onFirst: () => onMake(isoOf(today)) } : {})}
               shows={shows}
               who={who}
               onOpen={onOpen}
@@ -1722,6 +1726,8 @@ function Agenda({
   tasks,
   cal,
   head,
+  emptySaid,
+  onFirst,
   shows,
   who,
   onOpen,
@@ -1730,6 +1736,10 @@ function Agenda({
   tasks: readonly CalTask[]
   cal: Calendar
   head: React.ReactNode
+  /** What fills the list, said when nothing does. */
+  emptySaid: string
+  /** Making the first, from the empty list — the Calendar tab's New event. */
+  onFirst?: (() => void) | undefined
   shows: { id: boolean; who: boolean; repeats?: boolean | undefined }
   who: ((t: CalTask, size: number) => React.ReactNode) | undefined
   onOpen: (t: CalTask) => void
@@ -1913,6 +1923,25 @@ function Agenda({
             <div style={panelStyle}>{list.map(({ t, ghost, from, to }, i) => row(t, ghost, from, to, i))}</div>
           </div>
         ))}
+        {/* Nothing in the weeks it reads: a drawing and what fills it, not a
+            dark panel with no word on it — the author's catch. */}
+        {days.dated.length === 0 && days.undated.length === 0 && (
+          <EmptyState
+            art="desk"
+            title={W.agendaEmpty}
+            {...(onFirst
+              ? {
+                  action: (
+                    <Button tone="primary" data-testid="agenda-first" onClick={onFirst}>
+                      {EVENTS.newEvent}
+                    </Button>
+                  ),
+                }
+              : {})}
+          >
+            {emptySaid}
+          </EmptyState>
+        )}
         {/* The tasks with no date have no day: a last block, at the foot. */}
         {days.undated.length > 0 && (
           <div data-cal-agenda-undated className="flex shrink-0 flex-col">
