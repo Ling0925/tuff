@@ -157,23 +157,32 @@ test('the pictures in a room are laid out once as what was shared or a thread op
     expect(res.ok()).toBe(true)
     return ((await res.json()) as { id: string }).id
   }
-  /* A picture the browser cannot draw: a phone's HEIC. */
-  const heic = await up('IMG_2041.HEIC', 'image/heic', Buffer.from('not a picture this browser reads'.repeat(8)))
+  /* Pictures the browser cannot draw: a phone's HEIC, alone in a message
+     and first in a gallery of them. */
+  const HEIC = Buffer.from('not a picture this browser reads'.repeat(8))
+  const heic = await up('IMG_2041.HEIC', 'image/heic', HEIC)
+  const heicTile = await up('IMG_2042.HEIC', 'image/heic', HEIC)
   const four = []
-  for (let i = 0; i < 4; i++) four.push(await up(`four-${i}.png`, 'image/png', PNG))
-  const content = [
+  for (let i = 0; i < 3; i++) four.push(await up(`four-${i}.png`, 'image/png', PNG))
+  const say = async (content: unknown[]) => {
+    const said = await page.request.post(`/api/conversations/${r.room}/messages`, {
+      headers: { ...h, 'content-type': 'application/json' },
+      data: { body: { type: 'doc', content } },
+    })
+    expect(said.ok()).toBe(true)
+  }
+  await say([
+    { type: 'paragraph', content: [{ type: 'text', text: 'From a phone' }] },
+    { type: 'attachment', attrs: { fileId: heic, name: 'IMG_2041.HEIC', kind: 'image' } },
+  ])
+  await say([
     { type: 'paragraph', content: [{ type: 'text', text: 'Four of them' }] },
+    { type: 'attachment', attrs: { fileId: heicTile, name: 'IMG_2042.HEIC', kind: 'image', pixelWidth: 80, pixelHeight: 40 } },
     ...four.map((id, i) => ({
       type: 'attachment',
       attrs: { fileId: id, name: `four-${i}.png`, kind: 'image', pixelWidth: 80, pixelHeight: 40 },
     })),
-    { type: 'attachment', attrs: { fileId: heic, name: 'IMG_2041.HEIC', kind: 'image' } },
-  ]
-  const said = await page.request.post(`/api/conversations/${r.room}/messages`, {
-    headers: { ...h, 'content-type': 'application/json' },
-    data: { body: { type: 'doc', content } },
-  })
-  expect(said.ok()).toBe(true)
+  ])
 
   await page.goto(`/${r.ws}/chat/${r.room}/shared`)
   await expect(page.locator('[data-shared] [data-shared-item]').first()).toBeVisible({ timeout: 20_000 })
@@ -183,11 +192,31 @@ test('the pictures in a room are laid out once as what was shared or a thread op
   /* The tile whose picture will not draw shows the picture's mark, never
      the browser's broken frame. */
   const lost = page.locator(`[data-shared] [data-shared-item="${heic}"]`)
-  await expect(lost.locator('[data-tile-mark]')).toBeVisible({ timeout: 15_000 })
+  await expect(lost.locator('[data-picture-mark]')).toBeVisible({ timeout: 15_000 })
+  await expect(lost.locator('[data-picture-mark]')).toContainText('IMG_2041.HEIC')
   await expect(lost.locator('img')).toHaveCount(0)
-  const broken = await page
-    .locator('[data-shared] img')
-    .evaluateAll((all) => all.filter((i) => (i as HTMLImageElement).complete && (i as HTMLImageElement).naturalWidth === 0).length)
+  /* And in the room: alone in its message, and as a gallery's tile, the
+     mark and the name on the picture's ground, in the picture's place. */
+  /* At the newest, where they were said — read from further up, a picture
+     off the screen is not asked for yet. */
+  await page.locator('[data-history]').evaluate((el) => {
+    el.scrollTop = el.scrollHeight
+  })
+  const alone = page.locator(`[data-history] span:has(> [data-attachment="${heic}"])`)
+  await expect(alone.locator(':scope > [data-picture-mark]')).toContainText('IMG_2041.HEIC', { timeout: 15_000 })
+  const box = (await alone.boundingBox())!
+  expect([box.width, box.height]).toEqual([160, 120])
+  const tile = page.locator(`[data-history] [data-gallery-tile]:has([data-attachment="${heicTile}"])`)
+  await expect(tile.locator('[data-picture-mark]')).toContainText('IMG_2042.HEIC')
+  /* No picture anywhere on the screen drawn as the browser's broken frame. */
+  const broken = await page.locator('[data-shared] img, [data-history] img').evaluateAll(
+    (all) =>
+      all.filter((i) => {
+        const img = i as HTMLImageElement
+        const seen = getComputedStyle(img)
+        return img.complete && img.naturalWidth === 0 && seen.visibility !== 'hidden' && seen.opacity !== '0'
+      }).length,
+  )
   expect(broken).toBe(0)
 
   // Shut, opened, a thread opened and shut: each picture changes size at most once.
@@ -242,4 +271,54 @@ test.describe('on a phone', () => {
     await expect(page).toHaveURL(new RegExp(`/chat/${r.room}$`))
     await expect(page.locator(`[data-history] [data-message-id="${r.linked}"]`)).toBeInViewport()
   })
+})
+
+test("a document's picture that will not load is its mark and its name, in the picture's place", async ({ page }) => {
+  /* A task's description is written in the documents' editor: the same
+     picture, the same mark — `pictureMark.tsx`. */
+  await login(page)
+  const token = await page.evaluate(() => JSON.parse(localStorage.getItem('session')!).access_token as string)
+  const h = { authorization: `Bearer ${token}`, 'x-api-version': '1' }
+  const json = { ...h, 'content-type': 'application/json' }
+  const made = await page.request.post('/api/projects', { headers: json, data: { name: `Lost picture ${Date.now()}` } })
+  expect(made.ok()).toBe(true)
+  const { id } = (await made.json()) as { id: string }
+  const { projects } = (await (await page.request.get('/api/projects', { headers: h })).json()) as {
+    projects: { id: string; slug: string }[]
+  }
+  const slug = projects.find((p) => p.id === id)!.slug
+  const ws = new URL(page.url()).pathname.split('/')[1]!
+  const up = (await (
+    await page.request.post(`/api/projects/${id}/uploads`, {
+      headers: h,
+      multipart: {
+        file: { name: 'IMG_2043.HEIC', mimeType: 'image/heic', buffer: Buffer.from('not a picture this browser reads'.repeat(8)) },
+      },
+    })
+  ).json()) as { id: string }
+  const task = (await (
+    await page.request.post(`/api/projects/${id}/tasks`, { headers: json, data: { title: 'With a lost picture' } })
+  ).json()) as {
+    id: string
+    number: number
+  }
+  const put = await page.request.patch(`/api/tasks/${task.id}`, {
+    headers: json,
+    data: {
+      body: {
+        type: 'doc',
+        content: [
+          { type: 'attachment', attrs: { fileId: up.id, name: 'IMG_2043.HEIC', kind: 'image', pixelWidth: 320, pixelHeight: 240 } },
+        ],
+      },
+    },
+  })
+  expect(put.ok()).toBe(true)
+  await page.goto(`/${ws}/${slug}/tasks/${task.number}`)
+  const pic = page.locator(`[data-attachment="${up.id}"] [data-attachment-box]`)
+  await expect(pic.locator('[data-picture-mark]')).toContainText('IMG_2043.HEIC', { timeout: 20_000 })
+  /* In the place its size kept for it: 320 by 240, as it would have been. */
+  const box = (await pic.boundingBox())!
+  expect(Math.round(box.width)).toBe(320)
+  expect(Math.round(box.height)).toBe(240)
 })

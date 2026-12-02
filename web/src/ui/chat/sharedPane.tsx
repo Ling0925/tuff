@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { SharedInRoom } from '@tracker/shared-schema'
 import { CHAT as W } from '../../words/chat.js'
 import { MORE } from '../../data/words.js'
@@ -8,6 +8,7 @@ import { fileLinks } from '../../data/files.js'
 import { bytesSaid } from '../../data/bytes.js'
 import { SHARED_KINDS, type SharedKind } from '../../data/route.js'
 import { Icon } from '../glyphs.jsx'
+import { PictureMark, whenLost } from '../pictureMark.jsx'
 import { Segments } from '../kit.jsx'
 import { Lightbox } from '../Doc.jsx'
 import { clock, dayLabel } from './lines.jsx'
@@ -292,21 +293,24 @@ export function SharedPane({
 }
 
 /*
- * One tile's picture, or its mark where there is none to draw.
- *
- * A picture that will not load — a phone's HEIC this browser does not
- * read, bytes a rebuilt disk lost — showed the browser's broken frame in
- * the grid. It is the picture's mark on the tile's ground instead, as a
- * video or a picture too big for a thumbnail already was: hidden the
- * moment it fails, so the broken frame is never drawn, and tried again
- * if the server hands it a new address.
+ * One tile's picture, or its mark where there is none to draw — a video, a
+ * picture too big for a thumbnail, or one that will not load: a phone's
+ * HEIC this browser does not read, bytes a rebuilt disk lost. That showed
+ * the browser's broken frame; it is hidden the moment it fails, and a new
+ * address from the server is tried afresh. `pictureMark.tsx`.
  */
 function MediaTile({ file }: { file: SharedInRoom['file'] }) {
   const url = file?.thumb_url ?? null
   const [lost, setLost] = useState<string | null>(null)
+  const pic = useRef<HTMLImageElement>(null)
+  /* Drawn with an address that had already failed — `whenLost`. */
+  useLayoutEffect(() => {
+    if (url) whenLost(pic.current, () => setLost(url))
+  }, [url])
   if (url && lost !== url)
     return (
       <img
+        ref={pic}
         src={url}
         alt=""
         loading="lazy"
@@ -317,10 +321,5 @@ function MediaTile({ file }: { file: SharedInRoom['file'] }) {
         }}
       />
     )
-  return (
-    <span data-tile-mark className="absolute inset-0 flex flex-col items-center justify-center gap-1 px-2 text-ink-2">
-      <Icon name={file?.content_type?.startsWith('video/') ? 'camera' : 'image'} size={20} />
-      <span className="w-full truncate text-xs">{file?.name}</span>
-    </span>
-  )
+  return <PictureMark name={file?.name ?? ''} video={Boolean(file?.content_type?.startsWith('video/'))} />
 }

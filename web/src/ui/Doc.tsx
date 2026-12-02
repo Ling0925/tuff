@@ -15,6 +15,7 @@ import { addresses, formulas } from '@tracker/shared-schema'
 import { followHere } from '../data/route.js'
 import { emojiOf, toneOf } from '../data/callout.js'
 import { useFileView } from './FileView.jsx'
+import { PictureMark, whenLost } from './pictureMark.jsx'
 
 /**
  * A body, drawn and not edited.
@@ -443,6 +444,11 @@ export function Lightbox({
           src={src}
           alt={name}
           onClick={(e) => e.stopPropagation()}
+          /* A picture that will not load is not drawn as the browser's
+             broken frame — `pictureMark.tsx`. */
+          onError={(e) => {
+            e.currentTarget.style.visibility = 'hidden'
+          }}
           className="relative max-h-full max-w-full object-contain"
           style={{
             borderRadius: 'var(--r-tile)',
@@ -631,6 +637,9 @@ function Attachment({
   pixels?: { w: number; h: number } | null
 }) {
   const [loaded, setLoaded] = useState(false)
+  /* The address whose picture would not load: its mark is drawn in its
+     place, and a new address is tried. `pictureMark.tsx`. */
+  const [lost, setLost] = useState<string | null>(null)
   /* A video's frame, learned from its first bytes when the editor did not
      record it. */
   const [natural, setNatural] = useState<{ w: number; h: number } | null>(null)
@@ -657,13 +666,14 @@ function Attachment({
   const [settled, setSettled] = useState(false)
   /* Already in the browser — warmed ahead, or seen before: drawn as it is
      from the first frame, with no glance under it even for one. */
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a picture already in the cache is looked for again when what is shown changes
   useLayoutEffect(() => {
     const img = pic.current
     if (img?.complete && img.naturalWidth > 0) {
       setLoaded(true)
       setSettled(true)
     }
+    const asked = local ?? show
+    whenLost(img, () => setLost(asked))
   }, [show, local])
   useEffect(() => {
     let alive = true
@@ -760,7 +770,7 @@ function Attachment({
             background: loaded ? undefined : 'var(--sunken)',
           }}
         >
-          {!settled && !local && blur && <Glance src={blur} />}
+          {!settled && !local && blur && !gaveUp(lost, local ?? show) && <Glance src={blur} />}
           <img
             data-attachment={id}
             src={local ?? show ?? undefined}
@@ -770,7 +780,8 @@ function Attachment({
              a press on a grey box that is still loading opens an empty
              dialog. */
             ref={pic}
-            onClick={() => url && setOpen(true)}
+            onClick={() => url && !gaveUp(lost, local ?? show) && setOpen(true)}
+            onError={() => setLost(local ?? show)}
             onLoad={() => {
               /* Arrived at once — from the cache, or the sender's own copy —
                it is simply there. Arrived later, it comes up over its glance
@@ -794,9 +805,10 @@ function Attachment({
               /* The pointer says it does something. Nothing else changes: a
                picture that moves under the cursor is a picture arguing with
                what is drawn on it. */
-              cursor: url ? 'zoom-in' : undefined,
+              cursor: url && !gaveUp(lost, local ?? show) ? 'zoom-in' : undefined,
             }}
           />
+          {gaveUp(lost, local ?? show) && <PictureMark name={name} />}
           <Edge />
           {url && (
             <a
@@ -1212,8 +1224,18 @@ function Gallery({ nodes }: { nodes: Node[] }) {
   const tileH = Math.round(Math.min(320, Math.max(160, tileW * 0.9)))
   const more = nodes.length - fit
   const tiles = useRef<(HTMLImageElement | null)[]>([])
+  /* Each tile's address whose picture would not load — `pictureMark.tsx`. */
+  const [lost, setLost] = useState<Record<number, string>>({})
   const [open, setOpen] = useState<number | null>(null)
   const [links, setLinks] = useState<(Links | null)[]>(() => nodes.map((n) => knownLinks(String(n.attrs?.fileId))))
+  /* Each tile drawn with an address that had already failed — `whenLost`. */
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the tiles are looked at again when their addresses arrive
+  useLayoutEffect(() => {
+    tiles.current.forEach((img, i) => {
+      const asked = img?.getAttribute('src')
+      if (asked) whenLost(img, () => setLost((had) => ({ ...had, [i]: asked })))
+    })
+  }, [links])
   useEffect(() => {
     let alive = true
     nodes.forEach(
@@ -1262,16 +1284,17 @@ function Gallery({ nodes }: { nodes: Node[] }) {
           const show = previewOf(String(n.attrs?.fileId)) ?? l?.display ?? l?.url ?? null
           const blur = typeof n.attrs?.blur === 'string' ? n.attrs.blur : null
           const video = n.attrs?.kind === 'video'
+          const gone = !video && gaveUp(lost[i] ?? null, show)
           return (
             <button
               key={i}
               data-gallery-tile
-              onClick={() => setOpen(i)}
+              onClick={() => !gone && setOpen(i)}
               className="relative shrink-0 overflow-hidden rounded-[var(--r-row)] bg-sunken"
               style={{ width: tileW, height: tileH }}
               aria-label={String(n.attrs?.name ?? W.open)}
             >
-              {blur && <Glance src={blur} />}
+              {blur && !gone && <Glance src={blur} />}
               {video ? (
                 <video
                   src={l?.url ?? undefined}
@@ -1291,10 +1314,13 @@ function Gallery({ nodes }: { nodes: Node[] }) {
                     src={show}
                     alt={String(n.attrs?.name ?? '')}
                     decoding="async"
+                    onError={() => setLost((had) => ({ ...had, [i]: show }))}
                     className="relative size-full object-cover"
+                    style={gone ? { visibility: 'hidden' } : undefined}
                   />
                 )
               )}
+              {gone && <PictureMark name={String(n.attrs?.name ?? '')} />}
               <Edge />
               {video && (
                 <span aria-hidden className="pointer-events-none absolute inset-0 flex items-center justify-center">
@@ -1334,4 +1360,10 @@ function Gallery({ nodes }: { nodes: Node[] }) {
       )}
     </div>
   )
+}
+
+/* Whether the picture now asked for is the one that would not load: a new
+   address — signed again, or the sender's own copy — is tried afresh. */
+function gaveUp(lost: string | null, now: string | null | undefined): boolean {
+  return lost !== null && lost === (now ?? null)
 }
