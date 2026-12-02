@@ -34,6 +34,8 @@ before the update: the app takes one before it migrates, and
   notification.
 - `cross-spawn` is 7.1.2, which closes its advisory for batch files on
   Windows.
+- `ws` is 8.23.0, which closes its advisory for a flood of pings filling
+  the server's memory.
 
 ### Added
 
