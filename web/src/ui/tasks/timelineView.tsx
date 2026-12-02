@@ -84,8 +84,8 @@ const INSET = 4
 const GAP = 12
 /** The panel's corner, `--r-card` less the inset. */
 const CORNER = 12
-/** The bands inside the timeline's block, on every side; the block's
-    corner is the bands' sixteen and this, so the two are concentric. */
+/** The bands inside the timeline's block, on every side. The block's
+    corner is the bands' own sixteen, to sit with the sheet's twelve. */
 const SIDE = 16
 /** Saturday and Sunday: thin stripes at 45°, a pixel every eight, in the
     page's own hairline, so they read as quietly in the dark as the light. */
@@ -1098,10 +1098,10 @@ export function TimelineView({
               background: BODY,
               /* Four corners named, never a shorthand with a corner over it:
                  React clearing the corner took the shorthand's with it. */
-              borderTopLeftRadius: `calc(var(--r-card) + ${SIDE}px)`,
-              borderTopRightRadius: `calc(var(--r-card) + ${SIDE}px)`,
-              borderBottomLeftRadius: atFoot ? `calc(var(--r-card) + ${SIDE}px)` : 0,
-              borderBottomRightRadius: atFoot ? `calc(var(--r-card) + ${SIDE}px)` : 0,
+              borderTopLeftRadius: 'var(--r-card)',
+              borderTopRightRadius: 'var(--r-card)',
+              borderBottomLeftRadius: atFoot ? 'var(--r-card)' : 0,
+              borderBottomRightRadius: atFoot ? 'var(--r-card)' : 0,
             }}
           >
             {ready && (

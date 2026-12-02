@@ -112,6 +112,8 @@ const SIDE = 16
 const INSET = 4
 /** The panels' corner on a desk: the ground's thirty-two less its sixteen. */
 const PANEL_CORNER = 16
+/** The ground's corner. */
+const GROUND_CORNER = 'var(--r-card)'
 /** On a phone a day is the List's band: its panel's corner is the band's
     sixteen less the four it is inset. */
 const CORNER = 12
@@ -828,7 +830,10 @@ export function CalendarView({
           ref={groundRef}
           data-calendar-ground
           className="flex min-h-0 min-w-px flex-1 gap-3"
-          style={{ background: BODY, borderRadius: `calc(var(--r-card) + ${SIDE}px)`, padding: SIDE }}
+          /* The card's own corner and not a step rounder: a ground of 32
+             inside a sheet of 12 read as a bubble in a box — the author's
+             ask. The panels sixteen in keep theirs. */
+          style={{ background: BODY, borderRadius: GROUND_CORNER, padding: SIDE }}
         >
           {shown && scale === 'agenda' && (
             <Agenda
