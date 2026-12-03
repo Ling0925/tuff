@@ -116,6 +116,35 @@ test('the runtime settings start at their defaults, are changed by its connector
   assert.deepEqual([after.cli, after.model, after.thinking, after.concurrency], ['codex', null, null, 2])
 })
 
+test('Grok Build and Cursor are CLIs an agent may be set to run, claimed as such, and named in a hello with their skills and servers', async () => {
+  const { project, yuriT, agent } = await setUp()
+  for (const cli of ['grok', 'cursor'] as const) {
+    assert.equal((await send('PATCH', `/api/agents/${agent.id}`, yuriT, { cli, model: 'grok-4.6', thinking: 'max' })).status, 200)
+    assert.equal((await read(yuriT, agent.id)).cli, cli)
+  }
+  const hello = {
+    ...HELLO,
+    clis: [
+      ...HELLO.clis,
+      { name: 'grok', version: '1.0.92', path: '/Users/y/.grok/bin/grok', outdated: false, models: [{ id: 'grok-4.7', name: 'grok-4.7' }] },
+      { name: 'cursor', version: '2026.11.20', path: '/Users/y/.local/bin/cursor-agent', outdated: false },
+    ],
+    skills: { grok: [{ name: 'ship', source: 'user' }], cursor: [] },
+    mcp: { grok: [{ name: 'tuff', transport: 'http', source: 'user', ours: true }] },
+  }
+  const hi = await send('POST', '/api/runner/hello', agent.token, hello)
+  assert.equal(hi.status, 200, JSON.stringify(hi.body))
+  const r = await read(yuriT, agent.id)
+  assert.deepEqual(
+    r.runner!.clis.map((c) => c.name),
+    ['claude', 'codex', 'grok', 'cursor'],
+  )
+  assert.deepEqual(r.runner!.skills!.grok, [{ name: 'ship', source: 'user' }])
+  await task(yuriT, project, 'For Cursor', [agent.id])
+  const claimed = await send('POST', '/api/runner/claim', agent.token, { machine: 'iMac', cli: 'cursor', cli_version: '2026.11.20' })
+  assert.deepEqual((claimed.body.run as { agent: unknown }).agent, { cli: 'cursor', model: 'grok-4.6', thinking: 'max' })
+})
+
 test('a setting that could become a flag, a path or a shell word is refused, and nothing changes', async () => {
   const { yuriT, agent } = await setUp()
   for (const bad of [

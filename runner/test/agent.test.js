@@ -436,3 +436,24 @@ test('the lists never hold a hello up: read in the background, at most every few
   await new Promise((r) => setImmediate(r))
   assert.equal(reads, 2)
 })
+
+test('Grok Build’s and Cursor’s lists: their own skills and MCP servers, a server reaching this Tuff marked', async () => {
+  const home = tmp()
+  const work = tmp()
+  mkdirSync(join(home, '.grok', 'skills', 'ship'), { recursive: true })
+  writeFileSync(join(home, '.grok', 'skills', 'ship', 'SKILL.md'), '')
+  writeFileSync(
+    join(home, '.grok', 'config.toml'),
+    '[mcp_servers.tuff]\nurl = "https://usetuff.com/mcp"\nheaders = { Authorization = "Bearer tuff_secretsecret" }\n\n[mcp_servers.gh]\ncommand = "gh-mcp"\n',
+  )
+  mkdirSync(join(work, '.cursor'), { recursive: true })
+  writeFileSync(join(work, '.cursor', 'mcp.json'), JSON.stringify({ mcpServers: { linear: { url: 'https://mcp.linear.app/mcp' } } }))
+  const { skills, mcp } = await inventory({ dir: work, server: SERVER, home, env: {} })
+  assert.deepEqual(skills.grok, [{ name: 'ship', source: 'user' }])
+  assert.deepEqual(mcp.grok, [
+    { name: 'tuff', transport: 'http', source: 'user', ours: true },
+    { name: 'gh', transport: 'stdio', source: 'user', ours: false },
+  ])
+  assert.deepEqual(mcp.cursor, [{ name: 'linear', transport: 'http', source: 'project', ours: false }])
+  assert.ok(!JSON.stringify(mcp).includes('secret'))
+})

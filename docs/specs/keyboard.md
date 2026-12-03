@@ -198,10 +198,11 @@ makes an empty line above it and puts the caret there, because otherwise
 nothing could ever be written before it short of cutting it out and pasting
 it back. Up from that line is the title, as from any first line.
 
-## Copy as prompt
+## View as prompt
 
-⌘⌥P (Ctrl⌥P elsewhere) on a task's screen puts the task on the clipboard as
-a prompt for an agent. The code of the key, not its
+⌘⌥P (Ctrl⌥P elsewhere) on a task's screen opens the task as a prompt for an
+agent, with Copy focused, so Return puts it on the clipboard.
+The code of the key, not its
 letter, so it works in any layout.
 
 ## A note read, or unread again

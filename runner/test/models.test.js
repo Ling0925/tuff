@@ -12,6 +12,7 @@ import {
   modelLists,
   parseAgyModels,
   parseCodexCache,
+  parseGrokModels,
 } from '../src/models.js'
 import { fakeTuff, records, runnerFor, stub, tmp, until } from './helpers.js'
 
@@ -249,4 +250,25 @@ test('the runner’s hello says the models of the CLIs it found', async (t) => {
   assert.deepEqual(clis.find((c) => c.name === 'claude').models, CLAUDE_MODELS)
   assert.deepEqual(clis.find((c) => c.name === 'codex').models, [{ id: 'gpt-5.5', name: 'GPT-5.5' }])
   assert.deepEqual(records(record), [], 'reading Codex’s models starts no Codex')
+})
+
+test('Grok Build’s models are the ids `grok models` lists, its own words around them skipped', () => {
+  const out =
+    'You are logged in with grok.com.\n\nDefault model: grok-4.7\n\nAvailable models:\n  * grok-4.7 (default)\n  - grok-4.7-build-fast\n  - --always-approve\n  - grok-4.6\n'
+  assert.deepEqual(parseGrokModels(out), [
+    { id: 'grok-4.7', name: 'grok-4.7' },
+    { id: 'grok-4.7-build-fast', name: 'grok-4.7-build-fast' },
+    { id: 'grok-4.6', name: 'grok-4.6' },
+  ])
+  assert.deepEqual(parseGrokModels('Default model: grok-4.7\n'), [])
+})
+
+test('a CLI asked for its models runs with its own folder on the PATH, so a Node script finds node from the Dock', async () => {
+  const seen = []
+  const run = (_p, _a, opts, cb) => {
+    seen.push(opts.env.PATH)
+    cb(null, '{"models":[]}')
+  }
+  await codexModels({ env: { HOME: '/nowhere', PATH: '/usr/bin:/bin' }, path: '/usr/local/bin/codex', run })
+  assert.equal(seen[0], '/usr/local/bin:/usr/bin:/bin')
 })

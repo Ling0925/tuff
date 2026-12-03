@@ -79,7 +79,25 @@ export function runnerAgainMs(): number {
  * it says goodbye, *Not connected · last seen 3 hours ago* after, and under
  * it a CLI too old to run with the command that updates it.
  */
-export function RunnerStatus({ runner }: { runner: RunnerPresence | null | undefined }) {
+/**
+ * The CLI the line names: the one the agent is set to run, as its runner
+ * found it — not the first the runner found, which named Claude Code on an
+ * agent set to Grok Build. One the runner did not find is named without a
+ * version; the CLI picker says how to install it.
+ */
+export function runnerCli(
+  clis: readonly { name: string; version?: string | null | undefined; outdated?: boolean | undefined }[],
+  chosen?: string | null,
+): string | null {
+  if (chosen) {
+    const c = clis.find((x) => x.name === chosen)
+    return [cliName(chosen), c?.version].filter(Boolean).join(' ')
+  }
+  const usable = clis.find((c) => !c.outdated) ?? clis[0] ?? null
+  return usable ? [cliName(usable.name), usable.version].filter(Boolean).join(' ') : null
+}
+
+export function RunnerStatus({ runner, cli: chosen }: { runner: RunnerPresence | null | undefined; cli?: string | null | undefined }) {
   if (!runner) {
     return (
       <p data-runner-status="never" className="text-sm leading-5 text-ink-3">
@@ -87,8 +105,7 @@ export function RunnerStatus({ runner }: { runner: RunnerPresence | null | undef
       </p>
     )
   }
-  const usable = runner.clis.find((c) => !c.outdated) ?? runner.clis[0] ?? null
-  const cli = usable ? [cliName(usable.name), usable.version].filter(Boolean).join(' ') : null
+  const cli = runnerCli(runner.clis, chosen)
   const old = runner.clis.filter((c) => c.outdated)
   return (
     <div className="flex flex-col gap-2">
@@ -124,11 +141,14 @@ export function RunnerStatus({ runner }: { runner: RunnerPresence | null | undef
 export function RunnerSetup({
   runner,
   agentId,
+  cli,
   onNewToken,
   onStopped,
 }: {
   runner: RunnerPresence | null | undefined
   agentId: string
+  /** The CLI the agent is set to run, which the lines name. */
+  cli?: string | null | undefined
   /** Opens the New token dialog; absent, no button. */
   onNewToken?: (() => void) | undefined
   /** Stop running here went through: the page reads the agent again. */
@@ -138,9 +158,15 @@ export function RunnerSetup({
   return (
     <div data-runner-setup className="flex flex-col gap-4">
       {Here ? (
-        <Here agentId={agentId} runner={runner} status={<RunnerStatus runner={runner} />} {...(onStopped ? { onStopped } : {})} />
+        <Here
+          agentId={agentId}
+          cli={cli}
+          runner={runner}
+          status={<RunnerStatus runner={runner} cli={cli} />}
+          {...(onStopped ? { onStopped } : {})}
+        />
       ) : (
-        <RunnerStatus runner={runner} />
+        <RunnerStatus runner={runner} cli={cli} />
       )}
       <div className="flex items-center justify-between gap-4">
         <p data-runner-token-once className="text-sm leading-5 text-ink-3">

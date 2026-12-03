@@ -4,6 +4,7 @@ import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createRunner } from '../src/runner.js'
 
 export const TOKEN = 'tuff_test_token'
@@ -20,6 +21,8 @@ export const FAST = {
   claimTimeout: 3000,
   claimGap: 50,
   probeEvery: 60000,
+  acpStart: 3000,
+  acpGrace: 50,
 }
 
 /**
@@ -54,6 +57,26 @@ for (const l of cfg.lines) process.stdout.write((typeof l === 'string' ? l : JSO
 if (cfg.stderr) process.stderr.write(cfg.stderr)
 if (cfg.sleep) setInterval(() => {}, 1000)
 else process.exitCode = cfg.exit
+`,
+  )
+  chmodSync(p, 0o755)
+  return p
+}
+
+const FAKE_ACP = fileURLToPath(new URL('./fixtures/fake-acp.js', import.meta.url))
+
+/**
+ * A fake ACP agent (`fixtures/fake-acp.js`) at `dir/name`: a script that
+ * hands it `cfg` and starts it. What it was sent and said is appended to
+ * `cfg.record`, a line each.
+ */
+export function fakeAcp(dir, name, cfg = {}) {
+  const p = join(dir, name)
+  writeFileSync(
+    p,
+    `#!${process.execPath}
+process.env.FAKE_ACP_CFG = ${JSON.stringify(JSON.stringify(cfg))}
+import(${JSON.stringify(pathToFileURL(FAKE_ACP).href)})
 `,
   )
   chmodSync(p, 0o755)
@@ -174,7 +197,10 @@ export function runnerFor(tuff, { cli = 'claude', cliPath, dir = tmp(), settings
     claude_path: cli === 'claude' ? cliPath : null,
     codex_path: cli === 'codex' ? cliPath : null,
     agy_path: cli === 'agy' ? cliPath : null,
+    grok_path: cli === 'grok' ? cliPath : null,
+    cursor_path: cli === 'cursor' ? cliPath : null,
     experimental_agy: cli === 'agy',
+    experimental_cursor: cli === 'cursor',
     ...settings,
   }
   const runner = createRunner(s, {

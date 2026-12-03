@@ -64,6 +64,7 @@ const HELLO = {
   clis: [
     { name: 'claude', version: '2.1.332', path: '/usr/local/bin/claude', outdated: false, others: [] },
     { name: 'codex', version: '0.80.0', path: '/usr/local/bin/codex', outdated: false, others: [] },
+    { name: 'grok', version: '1.0.92', path: '/Users/yuri/.grok/bin/grok', outdated: false, others: [] },
   ],
   running: [] as string[],
   skills: { claude: [{ name: 'code-review', source: 'user' }], codex: [{ name: 'deploy', source: 'project' }] },
@@ -165,11 +166,23 @@ test('Runtime: the CLI, model, thinking and how many at once are saved, read bac
 
   // Every CLI a run can use, each with the version its runner found.
   const cli = runtime.getByTestId('agent-cli')
-  await expect(cli.locator('option')).toHaveText(['Claude Code 2.1.332', 'Codex 0.80.0'])
+  await expect(cli.locator('option')).toHaveText(['Claude Code 2.1.332', 'Codex 0.80.0', 'Grok Build 1.0.92'])
   await expect(cli.locator('option[value="codex"]')).toBeEnabled()
+  await expect(cli.locator('option[value="grok"]')).toBeEnabled()
+  await expect(cli.locator('option[value="cursor"]')).toHaveCount(0)
+
+  // Grok Build runs only with “Run commands without asking”: a browser cannot see this Mac's switch, so it says so while Grok is chosen.
+  const needsTrusted = runtime.locator('[data-agent-cli-needs-trusted]')
+  await expect(needsTrusted).toHaveCount(0)
   let saved = patched()
+  await cli.selectOption('grok')
+  expect((await saved).status()).toBe(200)
+  await expect(needsTrusted).toHaveText('Grok Build needs “Run commands without asking”.')
+
+  saved = patched()
   await cli.selectOption('codex')
   expect((await saved).status()).toBe(200)
+  await expect(needsTrusted).toHaveCount(0)
 
   const model = runtime.getByTestId('agent-model')
   await expect(model).toHaveAttribute('placeholder', 'Codex default')
@@ -324,6 +337,7 @@ test('the CLI picker shows a CLI its runner did not find, greyed, with how to in
   const runtime = page.locator('[data-agent-runtime]')
   await expect(runtime).toBeVisible({ timeout: 30_000 })
   const cli = runtime.getByTestId('agent-cli')
-  await expect(cli.locator('option')).toHaveText(['Claude Code 2.1.332', 'Codex — Not on iMac'])
+  await expect(cli.locator('option')).toHaveText(['Claude Code 2.1.332', 'Codex — Not on iMac', 'Grok Build — Not on iMac'])
   await expect(cli.locator('option[value="codex"]')).toBeDisabled()
+  await expect(cli.locator('option[value="grok"]')).toBeDisabled()
 })

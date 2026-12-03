@@ -33,12 +33,14 @@ export function settingsScreen({
     !audit && (
       /* The workspace's settings. In the
              middle, at the measure My Tasks and a project's Docs read at,
-             with its title over the same left edge as everything under it. */
-      <div className="flex h-full flex-col px-[var(--gutter)] pt-7 max-sm:pt-3">
-        <div className="mx-auto w-full max-w-[800px]">
+             with its title over the same left edge as everything under it.
+             The gutter is inside the scrolling box, not round it, so its bar
+             sits at the window's edge rather than a gutter in from it. */
+      <div className="flex h-full flex-col pt-7 max-sm:pt-3">
+        <div className="mx-auto w-full max-w-[calc(800px+2*var(--gutter))] px-[var(--gutter)]">
           <PageTitle>{W.workspaceSettings}</PageTitle>
         </div>
-        <div data-steady data-foot className="min-h-0 flex-1 overflow-y-auto pt-5 pb-16">
+        <div data-steady data-foot className="min-h-0 flex-1 overflow-y-auto px-[var(--gutter)] pt-5 pb-16">
           <div className="mx-auto w-full max-w-[800px]">
             {settingsWhole && (
               <div data-whole="settings">

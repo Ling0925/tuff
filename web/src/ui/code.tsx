@@ -70,7 +70,7 @@ export function CopyCode({ text }: { text: () => string }) {
 }
 
 /** Onto the clipboard, by the old way where the new one is refused — an `http` address, an old browser. */
-async function put(text: string): Promise<boolean> {
+export async function put(text: string): Promise<boolean> {
   try {
     await navigator.clipboard.writeText(text)
     return true

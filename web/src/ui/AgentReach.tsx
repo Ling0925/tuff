@@ -104,14 +104,14 @@ export function ReachPicker({ value, onChange }: { value: Reach; onChange: (r: R
 }
 
 /** How it is reached, to somebody who cannot change it: the same face, one of them. */
-export function ReachShown({ r, runner }: { r: Reach; runner?: RunnerPresence | null | undefined }) {
+export function ReachShown({ r, runner, cli }: { r: Reach; runner?: RunnerPresence | null | undefined; cli?: string | null | undefined }) {
   return (
     <div className="flex flex-col gap-4">
       <div className="flex">
         <Face r={r} on={false} />
       </div>
       {/* Whether its runner is there, to anybody who sees the agent. */}
-      {r === 'runner' && <RunnerStatus runner={runner} />}
+      {r === 'runner' && <RunnerStatus runner={runner} cli={cli} />}
     </div>
   )
 }
@@ -136,6 +136,7 @@ type Row = {
   name: string
   reach: string
   can_manage: boolean
+  cli?: string | null | undefined
   authorization_set?: boolean | undefined
   webhook_shape?: string | undefined
   webhook_url?: string | undefined
@@ -235,7 +236,13 @@ export function ReachEditor({
       <ReachPicker value={draft} onChange={pick} />
       {/* Reached by runner: whether it is there, and the command that starts it. */}
       {draft === 'runner' && now === 'runner' && (
-        <RunnerSetup runner={agent.runner} agentId={agent.actor_id} onNewToken={onNewToken} onStopped={() => void onChanged()} />
+        <RunnerSetup
+          runner={agent.runner}
+          agentId={agent.actor_id}
+          cli={agent.cli ?? 'claude'}
+          onNewToken={onNewToken}
+          onStopped={() => void onChanged()}
+        />
       )}
       {hooked(draft) && (
         <Field title={draft === 'routine' ? K.routineUrl : W.webhook} hint={draft === 'routine' ? K.routineUrlHint : W.webhookHint}>

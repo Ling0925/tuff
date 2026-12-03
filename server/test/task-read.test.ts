@@ -60,7 +60,7 @@ test('a part answers with the task it is inside', async () => {
 
 /** The task written out for an agent: Markdown, with its pictures as links
     that open without signing in. */
-test('a task copied as a prompt says what it is, with its pictures as open links', async () => {
+test('a task viewed as a prompt says what it is, with its pictures as open links', async () => {
   const { ctx, workspaceId, token } = await makeOwner()
   const project = await makeProject(ctx, workspaceId, 'Prompted')
   const fileId = uuidv7()

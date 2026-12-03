@@ -548,7 +548,14 @@ const Finish = z.object({
 })
 
 /** What a spend line calls the CLI. */
-const CLIENT = { claude: 'Claude Code', codex: 'Codex', agy: 'Antigravity', gemini: 'Gemini CLI' } as const
+const CLIENT: Record<RunnerCliName, string> = {
+  claude: 'Claude Code',
+  codex: 'Codex',
+  agy: 'Antigravity',
+  gemini: 'Gemini CLI',
+  grok: 'Grok Build',
+  cursor: 'Cursor',
+}
 
 /**
  * How a run ended — once: a finished run is `409`. Tokens and cost also
@@ -582,7 +589,7 @@ runner.post('/runner/runs/:id/finish', async (c) => {
        that writes it (`time.own`); an agent taken off the project since is
        written none. */
     if (run.object_type === 'task' && run.project_id && (tokens > 0 || (cost ?? 0) > 0) && allowIn(ctx, 'time.own', run.project_id)) {
-      const client = CLIENT[(run.cli ?? 'claude') as keyof typeof CLIENT] ?? CLIENT.claude
+      const client = CLIENT[(run.cli ?? 'claude') as RunnerCliName] ?? CLIENT.claude
       const line = `run:${run.id}`
       await tx
         .savepoint(

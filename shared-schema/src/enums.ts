@@ -146,16 +146,20 @@ export type WebhookEvent = z.infer<typeof WebhookEvent>
  * offers only these. A runner that does not have the one the server sends
  * fails the run with `cli_missing`. A word, never a path or a flag.
  */
-export const RUNNER_CLIS = ['claude', 'codex', 'agy', 'gemini'] as const
+export const RUNNER_CLIS = ['claude', 'codex', 'agy', 'gemini', 'grok', 'cursor'] as const
 export const RunnerCliName = z.enum(RUNNER_CLIS)
 export type RunnerCliName = z.infer<typeof RunnerCliName>
 /**
- * The ones a person is offered on the agent's page today. The runner ends a
- * run of `agy` or `gemini` with `cli_missing`: neither takes an MCP server
- * for one run yet, which is how a run reaches Tuff as the agent. Added here
- * when the runner can start them.
+ * The ones a person is offered on the agent's page today. Grok Build runs
+ * over ACP from runner 0.4.0, which hands each run the agent's Tuff in
+ * `session/new`. Cursor is driven the same way but waits for a live run,
+ * and its own Tuff connection lives in the Cursor app's storage, where the
+ * runner cannot see it. The runner ends a
+ * run of `gemini` with `cli_missing` — it takes no MCP server for one run —
+ * and starts `agy` only where its settings file opts in
+ * (`experimental_agy`), so none of the three is offered yet.
  */
-export const RUNNER_CLIS_OFFERED: readonly RunnerCliName[] = ['claude', 'codex']
+export const RUNNER_CLIS_OFFERED: readonly RunnerCliName[] = ['claude', 'codex', 'grok']
 
 /** How hard an agent's CLI thinks — each CLI's own effort setting, mapped by the runner. None is the CLI's own. */
 export const AGENT_THINKING = ['low', 'medium', 'high', 'max'] as const

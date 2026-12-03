@@ -4,17 +4,37 @@
  * Stop is SIGTERM to the process and everything it started, then SIGKILL
  * after five seconds.
  */
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
+import {
+  ACP_CLIS,
+  acpArgv,
+  acpEnv,
+  acpIsolation,
+  AUTO_ALLOWED,
+  driveAcp,
+  grokPreflight,
+  isAcp,
+  NEEDS_TRUSTED,
+  NEEDS_TRUSTED_SAID,
+  needsTrusted,
+} from './acp.js'
 import { agentOf, argv, flat, label, MCP_NAME, mcpUrl, prompt, RUNS_CLIS, sessionId, TOKEN_ENV } from './fields.js'
 import { agyIsolation, agySettings, isolation } from './mcp.js'
 import { checkDirs } from './settings.js'
 import { reader, TOO_OLD } from './stream.js'
 
-export const PRODUCT = { claude: 'Claude Code', codex: 'Codex', agy: 'Antigravity', gemini: 'Gemini CLI' }
+export const PRODUCT = {
+  claude: 'Claude Code',
+  codex: 'Codex',
+  agy: 'Antigravity',
+  gemini: 'Gemini CLI',
+  grok: 'Grok Build',
+  cursor: 'Cursor',
+}
 
 export const minutes = (ms) => (ms < 60000 ? `${Math.max(1, Math.round(ms / 1000))} s` : `${Math.round(ms / 60000)} min`)
 
@@ -38,10 +58,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
  * written), so its token is in the run's own config file, and nothing of
  * Tuff's is in its environment.
  */
-export function childEnv(env, cli, token) {
+export function childEnv(env, cli, token, { preset = 'careful', more = [] } = {}) {
   const { TUFF_TOKEN, [TOKEN_ENV]: inherited, ...rest } = env
   if (cli === 'codex') return { ...rest, [TOKEN_ENV]: token }
   if (cli === 'agy') return rest
+  /* Over ACP the agent's token goes down the pipe in `session/new`. */
+  if (ACP_CLIS.includes(cli)) return acpEnv(cli, rest, { preset, more })
   return { ...rest, ENABLE_CLAUDEAI_MCP_SERVERS: 'false' }
 }
 
@@ -55,6 +77,70 @@ process.on('exit', () => {
 })
 
 export const PREFIX = 'tuff-runner-'
+
+/** As many of a run's processes as are looked for and ended. */
+export const TREE_MOST = 1024
+
+/**
+ * Every process started from `pid`, children first found first, from
+ * `ps -A -o pid=,ppid=` (`table`), at most `TREE_MOST`. A tool's process
+ * that put itself in a session or group of its own is in no process group
+ * of the run's, but is still a descendant.
+ */
+export function descendants(pid, table) {
+  const kids = new Map()
+  for (const line of String(table).split('\n')) {
+    const m = line.trim().match(/^(\d+)\s+(\d+)$/)
+    if (!m) continue
+    const [c, p] = [Number(m[1]), Number(m[2])]
+    if (!kids.has(p)) kids.set(p, [])
+    kids.get(p).push(c)
+  }
+  const out = []
+  const seen = new Set([pid])
+  const queue = [pid]
+  while (queue.length && out.length < TREE_MOST) {
+    for (const c of kids.get(queue.shift()) ?? []) {
+      if (seen.has(c) || out.length >= TREE_MOST) continue
+      seen.add(c)
+      out.push(c)
+      queue.push(c)
+    }
+  }
+  return out
+}
+
+/* The process table, as `descendants` reads it, or nothing when `ps` cannot be run. */
+function processTable() {
+  try {
+    return execFileSync('ps', ['-A', '-o', 'pid=,ppid='], { encoding: 'utf8', timeout: 2000, maxBuffer: 8 << 20 })
+  } catch {
+    return ''
+  }
+}
+
+/**
+ * SIGKILL to `pid`'s process group and to every process started from it,
+ * found before any is ended: once the parent is gone, its children are
+ * nobody's and can no longer be told apart. The group and what was found
+ * are stopped (SIGSTOP) while the tree is read, then read again for what
+ * was started in between.
+ */
+export function killTree(pid, { table = processTable, kill = process.kill.bind(process) } = {}) {
+  if (!pid || process.platform === 'win32') return
+  const send = (p, sig) => {
+    try {
+      kill(p, sig)
+    } catch {}
+  }
+  /* Frozen first, so nothing writes, starts a process or is orphaned while the tree is read. */
+  send(-pid, 'SIGSTOP')
+  const all = new Set(descendants(pid, table()))
+  for (const p of all) send(p, 'SIGSTOP')
+  if (all.size) for (const p of descendants(pid, table())) all.add(p)
+  send(-pid, 'SIGKILL')
+  for (const p of all) send(p, 'SIGKILL')
+}
 const DAY = 24 * 60 * 60 * 1000
 
 /**
@@ -168,6 +254,15 @@ const AGY_REFUSED = {
   unreadable: (r) => `${r.file} names this Tuff and cannot be read. Fix it, or remove that server.`,
   unread: () => 'Antigravity’s MCP config could not be read, so a server of yours that reaches this Tuff could not be turned off.',
 }
+/* Why a run over ACP does not start (`acpIsolation`). */
+export const ACP_TUFF_SERVER = 'acp_tuff_server'
+const ACP_REFUSED = {
+  clash: () =>
+    `You have an MCP server called ${MCP_NAME}, or a name a CLI would make ${MCP_NAME}, the name the agent's own Tuff takes for a run. Rename it.`,
+  unasked: (product, r) =>
+    `${product} was not seen asking before it runs an MCP tool, and your MCP server ${r.names.length ? r.names.join(', ') : 'in a config that cannot be read'} reaches this Tuff as you. Remove it, or point it elsewhere.`,
+  unread: () => 'The MCP configs on this machine could not be read, so a server of yours that reaches this Tuff could not be ruled out.',
+}
 const AGY_SAID = {
   ...AGY_REFUSED,
   unreadable: () => 'An Antigravity MCP config on this machine names this Tuff and cannot be read. Fix it, or remove that server.',
@@ -183,8 +278,11 @@ export function chooseCli(run, settings, found = {}) {
   const name = agent?.cli ?? settings.cli
   if (!RUNS_CLIS.includes(name))
     return { name, agent, cli: null, why: 'cli_missing', said: `${PRODUCT[name] ?? name} is not supported by this runner` }
-  if (name === 'agy' && settings.experimental_agy !== true)
+  if (name === 'agy' && !settings.experimental_agy)
     return { name, agent, cli: null, why: 'cli_missing', said: 'Antigravity support is not finished yet' }
+  /* Cursor was not seen in a live run: only for somebody who said so in the settings file, never because the server asked. */
+  if (name === 'cursor' && settings.experimental_cursor !== true)
+    return { name, agent, cli: null, why: 'cli_missing', said: 'Cursor support is not finished yet' }
   const c = found[name]
   if (!c || c.missing) return { name, agent, cli: null, why: 'cli_missing', said: `${PRODUCT[name]} is not on this machine` }
   if (c.outdated)
@@ -223,6 +321,11 @@ export function startRun({
   /* The run's CLI, which the agent's settings may choose; everything else
      — the preset, the folder, what is sent — is the machine's. */
   const settings = { ...base, cli: cliName ?? base.cli }
+  /* Grok Build, Cursor, and Antigravity when the file says `"acp"`: driven over ACP (`acp.js`). */
+  const acp = isAcp(settings.cli, settings)
+  let iso = { ours: [], unknown: false }
+  let acpMore = []
+  let drive = null
   /* Full steps are the machine's — the settings file's `send_output`, or
      the Mac app's switch, which it sets on these same settings while the
      runner goes (`runner-entry.js`) — read at each step, so turning them
@@ -258,6 +361,7 @@ export function startRun({
        under trusted, unless the settings file says `"isolate_mcp": false`,
        every server of theirs, since nothing asks before a tool is used. */
     const all = settings.preset === 'trusted' && settings.isolate_mcp !== false
+    if (acp) return prepareAcp(dirs.ok)
     if (settings.cli === 'agy') return prepareAgy(dirs.ok, all)
     let cut = { cut: [], clash: false, policy: undefined }
     try {
@@ -321,6 +425,54 @@ export function startRun({
     })
   }
 
+  /* Over ACP: the person's servers that reach this Tuff, read now, so a
+     tool of theirs run without asking stops the run; where the program
+     was not seen asking, or one is called `tuff_agent`, it does not start. */
+  function prepareAcp(more) {
+    /* Grok Build runs only under trusted for now (`needsTrusted`): under
+       careful nothing of the machine's is read and nothing is spawned. */
+    if (needsTrusted(settings.cli, settings.preset)) {
+      log(
+        '  Grok Build runs only under trusted for now: "Run commands without asking" in the Mac app, or "preset": "trusted" in the settings file.',
+      )
+      missing = { why: NEEDS_TRUSTED, said: NEEDS_TRUSTED_SAID }
+      return null
+    }
+    try {
+      iso = acpIsolation({ cli: settings.cli, dir: settings.dir, more, server: settings.server, home: env.HOME || homedir(), env })
+    } catch {
+      iso = { ours: [], unknown: true, refuse: [{ why: 'unread' }] }
+    }
+    if (iso.refuse.length) {
+      const said = ACP_REFUSED[iso.refuse[0].why](PRODUCT[settings.cli], iso.refuse[0])
+      missing = { why: ACP_TUFF_SERVER, said }
+      return null
+    }
+    /* Careful: Grok Build does not start while a setting of the person's
+       would let it run a tool without asking. Kept for the follow-up that
+       lets careful run it; `needsTrusted` stops it above meanwhile. */
+    if (settings.cli === 'grok' && settings.preset !== 'trusted') {
+      let found
+      try {
+        found = grokPreflight({ dir: settings.dir, home: env.HOME || homedir(), env })
+      } catch {
+        found = [{ file: 'Grok Build’s and Claude Code’s settings', rule: 'a file that cannot be read' }]
+      }
+      if (found.length) {
+        for (const f of found) log(`  ${f.file}: ${f.rule}`)
+        const f = found[0]
+        missing = {
+          why: AUTO_ALLOWED,
+          said: `${f.file} has ${f.rule}, which lets Grok Build run tools without asking or as an agent of its own, and careful does not allow that. Remove it, then try again.${found.length > 1 ? ` (${found.length - 1} more on the runner’s terminal.)` : ''}`,
+        }
+        return null
+      }
+    }
+    if (iso.ours.length) log(`  Refused for this run: any tool of ${iso.ours.join(', ')} — it reaches Tuff as you`)
+    acpMore = more
+    return acpArgv(settings.cli, { model: agent?.model, effort: agent?.thinking, dirs: more, preset: settings.preset })
+  }
+
   if (missing) log(`  ${missing.said}`)
 
   let child
@@ -328,8 +480,8 @@ export function startRun({
     if (!spawnError && !missing)
       child = spawn(cli.path, args, {
         cwd: settings.dir,
-        env: childEnv(env, settings.cli, settings.token),
-        stdio: ['ignore', 'pipe', 'pipe'],
+        env: childEnv(env, settings.cli, settings.token, { preset: settings.preset, more: acpMore }),
+        stdio: [acp ? 'pipe' : 'ignore', 'pipe', 'pipe'],
         detached: process.platform !== 'win32',
         shell: false,
       })
@@ -339,6 +491,8 @@ export function startRun({
 
   const signal = (sig) => {
     if (!child || exited) return
+    /* SIGKILL: the process group and every process started from it (`killTree`). */
+    if (sig === 'SIGKILL' && process.platform !== 'win32' && child.pid) return killTree(child.pid)
     try {
       /* The process group: a Bash tool's own children go with it. */
       if (process.platform !== 'win32' && child.pid) process.kill(-child.pid, sig)
@@ -354,6 +508,15 @@ export function startRun({
     if (exited || stopped || closed) return
     if (why === 'closed') closed = true
     else stopped = true
+    if (drive) {
+      /* Over ACP the turn is cancelled first, so the program can put its session away; the process is ended after a moment either way. */
+      drive.cancel()
+      killTimer = setTimeout(() => {
+        signal('SIGTERM')
+        killTimer = setTimeout(() => signal('SIGKILL'), timings.killAfter)
+      }, timings.acpGrace ?? 1000)
+      return
+    }
     signal('SIGTERM')
     killTimer = setTimeout(() => signal('SIGKILL'), timings.killAfter)
   }
@@ -395,9 +558,51 @@ export function startRun({
 
   const done = (async () => {
     let code = null
+    let endTimer = null
+    if (!spawnError && !missing && acp) {
+      child.stdin.on('error', () => {})
+      drive = driveAcp({
+        child,
+        cli: settings.cli,
+        read,
+        product: PRODUCT[settings.cli],
+        prompt: prompt(run, settings.server),
+        session: run.session_id,
+        server: settings.server,
+        token: settings.token,
+        cwd: settings.dir,
+        more: acpMore,
+        preset: settings.preset,
+        isolate: settings.isolate_mcp !== false,
+        ours: iso.ours,
+        theirs: iso.theirs ?? [],
+        unknown: iso.unknown,
+        model: agent?.model,
+        effort: agent?.thinking,
+        env,
+        log,
+        /* A tool run that the rules refuse ends the process group at once. */
+        kill: () => signal('SIGKILL'),
+        startMs: timings.acpStart ?? 120000,
+        mcpWaitMs: timings.acpMcpWait ?? 20000,
+      })
+      /* The turn is over: the program is told by its input closing, then ended as a stop would end it. */
+      drive.done.then(() => {
+        if (exited) return
+        try {
+          child.stdin.end()
+        } catch {}
+        endTimer = setTimeout(() => {
+          signal('SIGTERM')
+          endTimer = setTimeout(() => signal('SIGKILL'), timings.killAfter)
+        }, timings.acpGrace ?? 1000)
+      })
+    }
     if (!spawnError && !missing) {
-      const out = createInterface({ input: child.stdout, crlfDelay: Number.POSITIVE_INFINITY })
-      out.on('line', (l) => read.line(l))
+      if (!acp) {
+        const out = createInterface({ input: child.stdout, crlfDelay: Number.POSITIVE_INFINITY })
+        out.on('line', (l) => read.line(l))
+      }
       child.stderr.setEncoding('utf8')
       child.stderr.on('data', (d) => {
         read.stderr(d)
@@ -412,6 +617,11 @@ export function startRun({
       })
     }
     exited = true
+    clearTimeout(endTimer)
+    if (drive) {
+      drive.close()
+      await drive.done
+    }
     /* The process is gone, and the file with the agent's token goes with
        it — done, failed or stopped alike. */
     mcp?.remove()
@@ -435,7 +645,12 @@ export function startRun({
       outcome = 'failed'
       errorCode = seen.errorCode
     } else {
-      const ok = settings.cli !== 'codex' ? seen.result && !seen.isError && code === 0 : code === 0 && !seen.failed
+      /* Over ACP the turn's answer says how it went; the process is ended after it, whatever its code. */
+      const ok = acp
+        ? seen.result && !seen.isError
+        : settings.cli !== 'codex'
+          ? seen.result && !seen.isError && code === 0
+          : code === 0 && !seen.failed
       if (!ok) {
         outcome = 'failed'
         errorCode = seen.isError || seen.failed ? 'cli_error' : 'cli_exit'
@@ -447,7 +662,7 @@ export function startRun({
             .split('\n')
             .reverse()
             .find((l) => flat(l))
-          if (last) log(`  ${settings.cli}: ${flat(last, 300)}`)
+          if (last) log(`  ${settings.cli}: ${flat(read.say.mask(last), 300)}`)
           read.steps.add('error', `${PRODUCT[settings.cli] ?? settings.cli} exited with code ${code}`)
         }
       }
