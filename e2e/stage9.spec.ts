@@ -957,10 +957,13 @@ test('the sessions this account has open can be seen and ended', async ({ page }
   await page.request.post('/auth/login', { data: { email: account(), password: PASSWORD } })
   await page.reload()
   await expect.poll(() => rows.count(), { timeout: 15_000 }).toBeGreaterThan(1)
-  const before = await rows.count()
+  /* That line goes, by its id: the count is the account's, and another
+     test signing the same account in beside this one moved it. */
+  const ended = await rows.nth(1).getAttribute('data-session')
   await rows.nth(1).hover()
   await rows.nth(1).getByTestId('end-session').click()
-  await expect(rows).toHaveCount(before - 1, { timeout: 15_000 })
+  await expect(page.locator(`[data-session="${ended}"]`)).toHaveCount(0, { timeout: 15_000 })
+  await expect(rows.first()).toHaveAttribute('data-current', 'true')
 })
 
 test('the open tab survives the project list being refetched', async ({ page }) => {

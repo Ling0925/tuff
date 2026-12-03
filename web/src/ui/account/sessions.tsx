@@ -151,7 +151,11 @@ export function Sessions() {
           {(rows ?? []).map((s, i) => (
             <div key={s.id} className="contents">
               {i > 0 && <Hairline inset={16} />}
-              <div data-session data-current={s.current || undefined} className="group flex min-h-[56px] items-center gap-3 px-4 py-3">
+              <div
+                data-session={s.id}
+                data-current={s.current || undefined}
+                className="group flex min-h-[56px] items-center gap-3 px-4 py-3"
+              >
                 <div className="flex min-w-px flex-1 flex-col gap-1">
                   <span className="truncate text-base text-ink">{deviceOf(s.user_agent)}</span>
                   <span className="truncate text-sm" style={{ color: s.current ? 'var(--accent)' : 'var(--ink-3)' }}>
