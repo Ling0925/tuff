@@ -1,5 +1,5 @@
 import type { ProjectInList } from '@tracker/shared-schema'
-import { numbered, type Numbered } from '../data/route.js'
+import { numbered, type Numbered, type SharedKind } from '../data/route.js'
 import { Tasks } from './Tasks.jsx'
 import { ProjectSettings } from './ProjectSettings.jsx'
 import { Activity } from './Activity.jsx'
@@ -8,7 +8,6 @@ import { FileDetail } from './FileDetail.jsx'
 import { PostDetail } from './PostDetail.jsx'
 import { Chat } from './Chat.jsx'
 import { ToolbarSlot } from './kit.jsx'
-import { ORDER } from '../data/tools.js'
 import { type Room } from './Sidebar.jsx'
 import { filesList } from './project/filesList.jsx'
 import { postsList } from './project/postsList.jsx'
@@ -55,7 +54,9 @@ export type FileRow = DocRow & {
   author_avatar_url?: string | null
 }
 
-export const firstTool = (tools: string[]): string => ORDER.find((t) => tools.includes(t)) ?? tools[0] ?? 'tasks'
+/* The first of the project's tools in its own order (`toolsOf`) — a project
+   that put Chat first opens on Chat. */
+export const firstTool = (tools: string[]): string => tools[0] ?? 'tasks'
 
 export type ProjectProps = {
   project: Project
@@ -84,11 +85,17 @@ export type ProjectProps = {
   who: string
   /** Which labels narrow the list, by id, comma-separated; empty is any. */
   labels: string
+  /** The calendar's statuses, by list id, comma-separated; empty is every list. */
+  status?: string
   /** Which one list is on the screen, or null for all of them. */
   list: string | null
-  /** Which of Files' places the address names — a kind or `deleted` — or
-      null for a bare `/files`. */
+  /** Which of Files' places the address names — a folder or `deleted`, or
+      a kind's old address to settle — or null for the top level. */
   kind: string | null
+  /** Files' Type filter, from `?type=`. */
+  type?: string | null | undefined
+  /** What was shared in the Chat tab's room, open beside it. */
+  shared?: SharedKind | undefined
   onNavigate: (
     to: {
       tool?: string | undefined
@@ -100,9 +107,14 @@ export type ProjectProps = {
       dir?: string | undefined
       who?: string | undefined
       labels?: string | undefined
+      status?: string | undefined
       list?: string | null | undefined
-      /** Files' place; `null` leaves it for a bare `/files`. */
+      /** Files' place; `null` leaves it for the top level. */
       kind?: string | null | undefined
+      /** Files' Type filter; `null` clears it, absent keeps it on the same place. */
+      type?: string | null | undefined
+      /** The Chat tab's room's shared things; absent closes them. */
+      shared?: SharedKind | undefined
     },
     how?: 'settle',
   ) => void
@@ -132,8 +144,11 @@ export function Project({
   dir,
   who,
   labels,
+  status = '',
   list,
   kind,
+  type = null,
+  shared,
   onNavigate: navigate,
   meId,
   inviteAway = null,
@@ -144,7 +159,6 @@ export function Project({
     onNavigate,
     posts,
     setPosts,
-    folder,
     beat,
     setBeat,
     slot,
@@ -158,10 +172,12 @@ export function Project({
     held,
     setThreadWide,
     objectHead,
+    roomBar,
     barHeld,
     waiting,
     warmRooms,
     asked,
+    liftTool,
   } = useProjectFrame({
     project,
     canReadActivity,
@@ -171,6 +187,7 @@ export function Project({
     tool,
     objectId,
     navigate,
+    onChanged,
   })
   /* Folded into the sidebar only where the sidebar has a place for it:
      below the breakpoint, or before the sidebar has drawn the project's
@@ -181,7 +198,6 @@ export function Project({
     load,
     files,
     setFiles,
-    kinds,
     answered,
     found,
     findSettled,
@@ -189,8 +205,8 @@ export function Project({
     readMore,
     newDocument,
     doors,
-    docsFilter,
-    setDocsFilter,
+    docsType,
+    setDocsType,
     docsWhose,
     setDocsWhose,
     inBin,
@@ -207,6 +223,28 @@ export function Project({
     putUp,
     stopUp,
     addLink,
+    folders,
+    openedFolder,
+    inFolder,
+    folderId,
+    place,
+    folderGone,
+    newFolder,
+    renameFolder,
+    pinFolder,
+    tintFolder,
+    dropFolder,
+    nearFolder,
+    naming,
+    setNaming,
+    moving,
+    setMoving,
+    dragging,
+    setDragging,
+    dragFrozen,
+    putUpInto,
+    moveWithUndo,
+    backToList,
   } = useProjectContent({
     project,
     canWrite,
@@ -216,18 +254,21 @@ export function Project({
     resolving,
     onNavigate,
     setPosts,
-    folder,
     beat,
     setBeat,
     shown,
     asked,
     kind,
+    type,
   })
 
   /* A row in Docs deleted, and offered back.
      Your own always; somebody else's with `file.delete`. */
   const docDeletes = useDocDeletes({ setFiles, load, active: shown === 'files' })
   const mayDeleteFile = (authorId: string | undefined) => authorId === meId || can.includes('file.delete')
+  /* Renaming and moving a row is changing it: one's own, or anybody's for
+     whoever may edit what others made. */
+  const mayEditFile = (authorId: string | undefined) => authorId === meId || can.includes('content.edit.any')
 
   /**
    * Opening something to the client is a deliberate act on that object.
@@ -282,6 +323,7 @@ export function Project({
         folded,
         moving: foldMoving,
         slot: foldPlace,
+        liftTool,
       })}
 
       {/* The work, the third sheet. The two columns beside it are chrome and
@@ -352,6 +394,7 @@ export function Project({
           phone,
           shown,
           objectHead,
+          roomBar,
           barHeld,
         })}
 
@@ -399,9 +442,11 @@ export function Project({
            sat under it and read as the list stopping short of the screen.
            The chat's foot is its typing slot's twenty and four more: the
            twenty-four under the line to write on read as a gap. */
-            className={`mx-auto flex min-h-0 w-full flex-1 flex-col px-[var(--gutter)] pt-3 ${shown === 'messages' ? 'pb-1' : 'pb-6'} max-sm:pb-[var(--gutter)] ${held}`}
+            className={`mx-auto flex min-h-0 w-full flex-1 flex-col px-[var(--gutter)] ${roomBar ? '' : 'pt-3'} ${shown === 'messages' ? 'pb-1' : 'pb-6'} max-sm:pb-[var(--gutter)] ${held}`}
           >
-            {shown === 'tasks' && (
+            {/* Tasks and the Calendar are one screen drawn two ways, so going
+                from one tab to the other keeps what was read. */}
+            {(shown === 'tasks' || shown === 'calendar') && (
               <Tasks
                 /*
                  * A new project is a new screen, not the old one rewritten.
@@ -435,13 +480,19 @@ export function Project({
                 canReadActivity={canReadActivity}
                 list={list}
                 revision={revision + beat}
-                openId={objectId}
-                mode={mode}
+                /* The Calendar tab; an event's address opens it with the
+                   event's window over it, and no task. */
+                asCalendar={shown === 'calendar'}
+                hasTasks={project.tools.includes('tasks')}
+                openId={tool === 'events' ? null : objectId}
+                eventId={tool === 'events' ? objectId : null}
+                mode={shown === 'calendar' ? 'calendar' : mode}
                 group={group}
                 sort={sort}
                 dir={dir}
                 who={who}
                 labels={labels}
+                status={status}
                 onNavigate={onNavigate}
                 meId={meId}
               />
@@ -472,7 +523,7 @@ export function Project({
 
             {postsList({ project, canWrite, objectId, onNavigate, posts, setPosts, shown, load })}
 
-            {shown === 'files' && objectId && (
+            {shown === 'files' && objectId && !openedFolder && (
               <FileDetail
                 /* One document's draft is not the next one's — and the screen
                opens on what was read ahead for it. */
@@ -488,10 +539,12 @@ export function Project({
                 onDelete={(f) => {
                   /* Back to the list it was in, which no longer has it,
                      with the way to take it back at the foot. */
-                  onNavigate({ objectId: null })
+                  backToList()
                   docDeletes.remove(f)
                 }}
-                onClose={() => onNavigate({ objectId: null })}
+                /* Back to the place it was opened from — a folder, a type
+                   — which its own address does not name. */
+                onClose={backToList}
                 onChanged={load}
               />
             )}
@@ -503,7 +556,6 @@ export function Project({
               onNavigate,
               files,
               setFiles,
-              kinds,
               answered,
               found,
               findSettled,
@@ -513,8 +565,8 @@ export function Project({
               load,
               newDocument,
               doors,
-              docsFilter,
-              setDocsFilter,
+              docsType,
+              setDocsType,
               docsWhose,
               setDocsWhose,
               inBin,
@@ -538,6 +590,27 @@ export function Project({
               addLink,
               mayDelete: mayDeleteFile,
               onDelete: docDeletes.remove,
+              mayEdit: mayEditFile,
+              folders,
+              inFolder,
+              folderId,
+              place,
+              folderGone,
+              newFolder,
+              renameFolder,
+              pinFolder,
+              tintFolder,
+              dropFolder,
+              nearFolder,
+              naming,
+              setNaming,
+              moving,
+              setMoving,
+              dragging,
+              setDragging,
+              dragFrozen,
+              putUpInto,
+              moveWithUndo,
             })}
 
             {shown === 'messages' && (
@@ -558,6 +631,8 @@ export function Project({
                lights the same room. */
                 {...(objectId ? { open: objectId } : {})}
                 onRoom={(id, how) => onNavigate({ objectId: id }, how)}
+                shared={shared}
+                onShared={(k, id) => onNavigate({ objectId: id, ...(k ? { shared: k } : {}) })}
               />
             )}
 

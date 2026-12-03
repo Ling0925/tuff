@@ -98,8 +98,8 @@ export function fromSystem(): Tongue {
 const SPOKEN: readonly Tongue[] = ['en', 'fr', 'zh']
 const HEARD: readonly Tongue[] = ['en', 'fr', 'zh']
 
-/** The public site's pages in English: the landing, Help, the comparisons, the legal pages, what changed. */
-const SITE_PAGE = /^\/(welcome|pricing|about|compare|alternatives|for|help|privacy|terms|refunds|changelog)(\/|$)/
+/** The public site's pages in English: the landing, Help, the comparisons, the legal pages, what changed, the download. */
+const SITE_PAGE = /^\/(welcome|pricing|about|download|compare|alternatives|for|help|privacy|terms|refunds|changelog)(\/|$)/
 
 /**
  * The language a page of the public site is in, which is its address's —
@@ -413,6 +413,7 @@ const FACTSES = {
     priority: 'Priority',
     labels: 'Labels',
     due: 'Due',
+    start: 'Start',
     starts: 'Starts',
     cycle: 'Sprint',
     role: 'Role',
@@ -424,6 +425,7 @@ const FACTSES = {
     priority: 'Prioridad',
     labels: 'Etiquetas',
     due: 'Vence',
+    start: 'Inicio',
     starts: 'Empieza',
     cycle: 'Sprint',
     role: 'Rol',
@@ -435,6 +437,7 @@ const FACTSES = {
     priority: 'Priorité',
     labels: 'Étiquettes',
     due: 'Échéance',
+    start: 'Début',
     starts: 'Début',
     cycle: 'Sprint',
     role: 'Rôle',
@@ -446,7 +449,8 @@ const FACTSES = {
     priority: '优先级',
     labels: '标签',
     due: '到期',
-    starts: '开始',
+    start: '开始',
+    starts: '开始于',
     cycle: '迭代',
     role: '角色',
     addADescription: '添加描述',
@@ -1212,6 +1216,10 @@ export function say<T extends Record<string, unknown>>(words: { [K in keyof T]: 
  * "2 tâches" — and English counts only one as one.
  */
 export const one = (n: number): boolean => (now === 'fr' ? Math.abs(n) < 2 : n === 1)
+
+/** Names in a line as either tongue writes a choice: *Claude Code, Codex or Grok Build* — `or` is the tongue's own word. */
+export const orList = (names: readonly string[], or: string): string =>
+  names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} ${or} ${names[names.length - 1]}`
 
 export const BAR = BARS[now]
 export const PLACES = PLACESES[now]

@@ -5,6 +5,7 @@ import type { AuthContext } from '../auth/context.js'
 import { publish } from '../realtime.js'
 import { LINES, notify } from '../notify.js'
 import { forbidden, mayEdit, missing } from './objects.js'
+import { pageSize } from './limits.js'
 
 /**
  * Blocked by.
@@ -201,4 +202,47 @@ blocks.delete('/tasks/:id/blocked-by/:blockerId', async (c) => {
   if (result === 'missing') return c.json(missing, 404)
   if (result === 'forbidden') return c.json(forbidden, 403)
   return c.json({ ok: true })
+})
+
+/*
+ * A project's *blocked by* pairs, for the timeline's arrows.
+ *
+ * Every pair whose two tasks are both this project's and both still there,
+ * as `{ task_id, blocked_by }`: the task that waits and what it waits on.
+ * Read as the project, so one the reader cannot see is a 404, as everywhere;
+ * and every row under `task_block`'s own policy, so a pair with a task the
+ * reader cannot see is not in it. Paged by the pair itself, which is the
+ * table's key: `task_id_blocker_id` after the last one given.
+ */
+const PAIR_CURSOR = /^([0-9a-f-]{36})_([0-9a-f-]{36})$/i
+
+blocks.get('/projects/:projectId/blocks', async (c) => {
+  const ctx = c.get('ctx')
+  const projectId = c.req.param('projectId')
+  if (!z.uuid().safeParse(projectId).success) return c.json(missing, 404)
+  const limit = pageSize(c.req.query('limit'), 500, 1000)
+  const cursor = c.req.query('cursor')
+  const at = cursor ? PAIR_CURSOR.exec(cursor) : null
+  if (cursor && (!at || !z.uuid().safeParse(at[1]).success || !z.uuid().safeParse(at[2]).success)) {
+    return c.json({ error: { code: 'invalid' } }, 400)
+  }
+  const rows = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
+    const [seen] = await tx`select 1 from project where id = ${projectId} and deleted_at is null`
+    if (!seen) return null
+    return tx<{ task_id: string; blocked_by: string }[]>`
+      select tb.task_id, tb.blocker_id as blocked_by
+      from task_block tb
+      join task t on t.id = tb.task_id
+      join task b on b.id = tb.blocker_id
+      where tb.workspace_id = ${ctx.workspaceId}
+        and t.project_id = ${projectId} and t.deleted_at is null
+        and b.project_id = ${projectId} and b.deleted_at is null
+        ${at ? tx`and (tb.task_id, tb.blocker_id) > (${at[1]!}::uuid, ${at[2]!}::uuid)` : tx``}
+      order by tb.task_id, tb.blocker_id
+      limit ${limit + 1}`
+  })
+  if (!rows) return c.json(missing, 404)
+  const page = rows.slice(0, limit)
+  const last = page[page.length - 1]
+  return c.json({ pairs: page, next_cursor: rows.length > limit && last ? `${last.task_id}_${last.blocked_by}` : null })
 })

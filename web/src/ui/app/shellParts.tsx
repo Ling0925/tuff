@@ -342,7 +342,7 @@ export function shellParts({
     // on, which the app does not have yet.
     // A hit opens the thing itself, which is what a stable URL is for.
     if (to.kind === 'object') {
-      const tool = to.type === 'task' ? 'tasks' : to.type === 'file' ? 'files' : 'posts'
+      const tool = to.type === 'task' ? 'tasks' : to.type === 'file' ? 'files' : to.type === 'event' ? 'events' : 'posts'
       navigate(keepLook({ view: 'projects', projectId: to.projectId, tool, objectId: to.id }))
     }
   }

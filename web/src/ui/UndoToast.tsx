@@ -47,7 +47,6 @@ export function UndoBar({
 
   const key = offer?.key ?? null
   const said = offer?.said ?? ''
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the offer is a new object each render; its key and words are what change
   useEffect(() => {
     if (key !== null) {
       setLast({ key, said })

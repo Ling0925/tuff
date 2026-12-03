@@ -261,6 +261,9 @@ function owner(row: Element): Element | null {
   return null
 }
 
+/** A list whose rows are being carried, or were a moment ago — `useLift`. */
+const CARRYING = '[data-dragging], [data-lift-settling]'
+
 export function Fluid({
   what = '[data-row]',
   also,
@@ -341,7 +344,12 @@ export function Fluid({
     /* `waiting` means the pointer's last known place is stale on purpose
        — something moved under it rather than it moving. */
     const top = host && !waiting && mouseX >= 0 ? underPointer(mouseX, mouseY) : null
-    const covered = !!host && overlaid(top, host)
+    /* Nothing lit while rows are carried in it, or just laid down under a
+       hand that has not moved since — `useLift`: a light measured under
+       rows that slide is a light left behind them. */
+    const hushed = !pinned && !!host && Boolean(host.closest(CARRYING) ?? host.querySelector(CARRYING))
+    if (hushed) on.current = null
+    const covered = !!host && (hushed || overlaid(top, host))
     let under = on.current
     if (!pinned && host && (!under || !host.contains(under)) && mouseX >= 0) {
       const found = (covered ? null : top?.closest(what)) as HTMLElement | null
@@ -642,7 +650,12 @@ export function Fluid({
       if (on.current && (!host.contains(on.current) || gone(on.current))) on.current = null
       put()
     })
-    rows.observe(host, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-open', 'inert', 'hidden'] })
+    rows.observe(host, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['data-open', 'inert', 'hidden', 'data-dragging', 'data-lift-settling'],
+    })
     return () => {
       rows.disconnect()
       host.removeEventListener('pointerover', over)

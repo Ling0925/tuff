@@ -277,6 +277,11 @@ push.post('/push/test', async (c) => {
  */
 push.delete('/push/:id', async (c) => {
   const ctx = c.get('ctx')
+  /* How a person is reached is theirs to say, from a signed-in screen: every
+     client that takes a device off — the web, the Mac, the phones — does it
+     with a session, and "turn off my notifications" is a sentence anybody can
+     write in a task. */
+  if (ctx.viaMcp) return c.json({ error: { code: 'forbidden', message: 'Connected tools can’t turn off notifications.' } }, 403)
   const id = c.req.param('id')
   await withActor(
     ctx.actorId,
@@ -290,6 +295,7 @@ push.delete('/push/:id', async (c) => {
 
 push.post('/push/off', async (c) => {
   const ctx = c.get('ctx')
+  if (ctx.viaMcp) return c.json({ error: { code: 'forbidden', message: 'Connected tools can’t turn off notifications.' } }, 403)
   const body = z.object({ endpoint: z.url() }).safeParse(await c.req.json().catch(() => ({})))
   if (!body.success) return c.json({ error: { code: 'invalid' } }, 400)
   await withActor(

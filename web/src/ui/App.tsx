@@ -589,6 +589,14 @@ export function App() {
                   }
                   if (n.object_type === 'project') return replace(keepLook({ view: 'projects', projectId: n.object_id, tool: 'tasks' }))
                   if (!n.project_id) return replace(under.current)
+                  /* An event opens over its project's calendar; a cancelled
+                     one, the calendar it was on. */
+                  if (n.object_type === 'event')
+                    return replace(
+                      n.kind === 'cancelled'
+                        ? { view: 'projects', projectId: n.project_id, tool: 'calendar' }
+                        : { view: 'projects', projectId: n.project_id, tool: 'events', objectId: n.object_id },
+                    )
                   const tool = n.object_type === 'task' ? 'tasks' : n.object_type === 'post' ? 'posts' : 'files'
                   replace(keepLook({ view: 'projects', projectId: n.project_id, tool, objectId: n.object_id }))
                 }}
@@ -754,8 +762,16 @@ export function App() {
                   <MyTasks
                     meId={me.actor.id}
                     tab={myTab(beneath.view === 'my' ? beneath.tab : undefined, me.can.includes('activity.read'))}
+                    mode={beneath.view === 'my' && beneath.mode === 'calendar' ? 'calendar' : 'list'}
                     canActivity={me.can.includes('activity.read')}
-                    onTab={(tab) => navigate({ view: 'my', tab })}
+                    onTab={(tab) => navigate({ view: 'my', tab, ...(beneath.view === 'my' && beneath.mode ? { mode: beneath.mode } : {}) })}
+                    onMode={(mode) =>
+                      navigate({
+                        view: 'my',
+                        ...(beneath.view === 'my' && beneath.tab ? { tab: beneath.tab } : {}),
+                        ...(mode === 'calendar' ? { mode } : {}),
+                      })
+                    }
                     onOpen={(projectId, taskId) => navigate({ view: 'projects', projectId, tool: 'tasks', objectId: taskId })}
                   />
                 )}
@@ -788,6 +804,9 @@ export function App() {
                             ? { id: beneath.messageId, thread: beneath.threadId ?? null }
                             : undefined
                         }
+                        /* What was shared in it, beside it. */
+                        shared={beneath.view === 'chat' ? beneath.shared : undefined}
+                        onShared={(k) => navigate(k ? { view: 'chat', roomId: room, shared: k } : { view: 'chat', roomId: room })}
                       />
                     </RoomBar>
                   ) : (
@@ -879,6 +898,7 @@ export function App() {
                     start={adding}
                     onClose={() => setAdding(null)}
                     onInvited={() => void loadInvites()}
+                    onAgentChanged={() => void loadAgents()}
                     onConnected={(agentId) => {
                       void load()
                       /* Onto its Settings, where how it is reached and the

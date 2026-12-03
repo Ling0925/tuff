@@ -1,12 +1,17 @@
-import { defaultTaskList, type Repeat } from '@tracker/shared-schema'
+import { defaultTaskList, type Repeat, datesInOrder } from '@tracker/shared-schema'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { PersonInWorkspace } from '@tracker/shared-schema'
 import { FACTS, HEADS, MAKE, MORE } from '../data/words.js'
 import { NEW as W } from '../words/new.js'
+import { EVENTS } from '../words/events.js'
+import type { EventInDetail } from '../data/events.js'
+import { EventMaker, useEventMaking } from './EventWindow.jsx'
 import { api, everyPage } from '../data/api.js'
 import { recall, remember } from '../data/memory.js'
-import { LABEL, ORDER } from '../data/tools.js'
+import { knowSeveral } from '../data/several.js'
+import { knowWeeks } from '../data/week.js'
+import { LABEL, TOOL_ORDER, savedTools } from '../data/tools.js'
 import { goTo, known, numbered, parse, type Route } from '../data/route.js'
 import { openOnBoard } from '../data/boardApi.js'
 import { CreateButton, type Variant } from './Create.jsx'
@@ -22,6 +27,7 @@ import { Glass } from './Glass.jsx'
 import { ProjectMark, markOf, markRadius, type Marked } from './icons.jsx'
 import {
   Button,
+  Segments,
   CyclePick,
   DateButton,
   Dialog,
@@ -78,6 +84,33 @@ export type What =
       /** Its labels, when the screen already knows: the board of labels'
           column it was made from. */
       labels?: Label[]
+      /** The day it is due, when the screen already knows: the calendar's
+          day whose + was pressed. One day, not a range, so it is the day
+          pressed and nothing invented. */
+      due?: string
+      /** And the day it starts, when days were drawn across the calendar:
+          the first of them, the due date the last. */
+      starts?: string
+      /** Days drawn on a project's calendar: the window's head offers Task
+          and Event, so the span can be either. */
+      orEvent?: boolean
+      /** Who is making it — on an event's people from the start. */
+      me?: string
+      /** Opened on the Event tab — the Calendar's own +, its days. */
+      eventFirst?: boolean
+    }
+  /** An event: a new one on the days drawn, or
+      one opened from the calendar to read and change. */
+  | {
+      kind: 'event'
+      projectId: string
+      /** Its first and last day, when days were drawn. */
+      starts?: string
+      due?: string
+      /** The event opened, whole. */
+      event?: EventInDetail
+      /** Who is making it — on a new event's people from the start. */
+      me?: string
     }
   | { kind: 'project' }
   /** An announcement: a title and its words. */
@@ -87,6 +120,7 @@ export type Made = { id: string; projectId: string | null }
 
 const TITLE: Record<What['kind'], string> = {
   task: MAKE.newTask,
+  event: EVENTS.newEvent,
   project: MAKE.newProject,
   post: MAKE.newPost,
 }
@@ -133,6 +167,8 @@ type Draft = {
   list: string
   /** Who it is for, in order. */
   assignees: string[]
+  /** The day it starts. */
+  start: string
   due: string
   /** How it repeats, set in the due date's calendar. */
   repeat: Repeat | null
@@ -147,12 +183,13 @@ const EMPTY: Draft = {
   project: '',
   list: '',
   assignees: [],
+  start: '',
   due: '',
   repeat: null,
   priority: null,
   labels: [],
   cycle: '',
-  tools: [...ORDER],
+  tools: [...TOOL_ORDER],
 }
 
 /** What follows the project when it changes: each belonged to the one it
@@ -209,6 +246,8 @@ export function NewDialog({
         assignees: what.who !== undefined ? (what.who ? [what.who] : []) : project === was.project ? was.assignees : [],
         /* The same for a label column, No labels asking for none. */
         ...(what.labels !== undefined ? { labels: what.labels } : {}),
+        /* And the calendar's day: due then, with no start. */
+        ...(what.due !== undefined ? { due: what.due, start: what.starts ?? '' } : {}),
       }
     })
   }, [open])
@@ -223,13 +262,56 @@ export function NewDialog({
     return () => clearTimeout(gone)
   }, [told])
 
+  /* Task or Event, for days drawn on a project's calendar: the span can be
+     either, and the words typed so far go with the choice. */
+  const [asEvent, setAsEvent] = useState(false)
+  // biome-ignore lint/correctness/useExhaustiveDependencies: as it opens
+  useLayoutEffect(() => {
+    if (open) setAsEvent(what.kind === 'task' && Boolean(what.eventFirst))
+  }, [open])
   const toast = told && <MadeToast told={told} onOpen={() => (setTold(null), onClose(), opened(told.made))} />
   if (!open) return toast || null
   const props = { d, setD, onClose, onMade, onMore: setTold }
+  const choosing = what.kind === 'task' && what.orEvent && what.projectId
+  const tabs = choosing ? (
+    <Segments
+      /* The default first: Event | Task from the Calendar, Task | Event
+         anywhere else. */
+      items={
+        what.eventFirst
+          ? [
+              { key: 'event' as const, label: EVENTS.event, testId: 'make-as-event' },
+              { key: 'task' as const, label: EVENTS.task, testId: 'make-as-task' },
+            ]
+          : [
+              { key: 'task' as const, label: EVENTS.task, testId: 'make-as-task' },
+              { key: 'event' as const, label: EVENTS.event, testId: 'make-as-event' },
+            ]
+      }
+      value={asEvent ? 'event' : 'task'}
+      onPick={(k) => setAsEvent(k === 'event')}
+    />
+  ) : null
+  if (what.kind === 'event') {
+    return (
+      <>
+        <EventMaker key={what.event?.id ?? 'new'} what={what} title="" tabs={null} onClose={onClose} onMade={onMade} />
+        {toast}
+      </>
+    )
+  }
+  if (choosing && what.kind === 'task') {
+    return (
+      <>
+        <TaskOrEvent what={what} {...props} tabs={tabs} asEvent={asEvent} />
+        {toast}
+      </>
+    )
+  }
   return (
     <>
       {what.kind === 'task' ? (
-        <TaskMaker what={what} {...props} />
+        <TaskMaker what={what} {...props} tabs={tabs} />
       ) : what.kind === 'post' ? (
         <PostMaker what={what} {...props} />
       ) : (
@@ -238,6 +320,34 @@ export function NewDialog({
       {toast}
     </>
   )
+}
+
+/**
+ * Days drawn on a project's calendar: a task or an event, by the tabs at
+ * the window's head. Both are worked out and one
+ * window draws whichever is chosen, so a change of tab changes what is in
+ * the window and not the window: no frame arrives again, nothing flashes.
+ * The name typed goes with the choice.
+ */
+function TaskOrEvent({ asEvent, ...p }: TaskMaking & { asEvent: boolean }) {
+  const task = useTaskMaking(p)
+  const what = p.what
+  const event = useEventMaking({
+    what: {
+      kind: 'event',
+      projectId: what.projectId!,
+      ...(what.starts || what.due ? { starts: what.starts ?? what.due!, due: what.due ?? what.starts! } : {}),
+      ...(what.me ? { me: what.me } : {}),
+    },
+    title: p.d.title,
+    onTitle: (t) => p.setD((was) => ({ ...was, title: t })),
+    tabs: p.tabs,
+    onClose: p.onClose,
+    onMade: p.onMade,
+  })
+  if (task.alone) return task.alone
+  const chosen = (asEvent ? event : task.writing) as unknown as WritingProps<Written>
+  return <Writing<Written> {...chosen} />
 }
 
 /** A task made with "Create more" on: its title, for the toast to say. */
@@ -472,7 +582,7 @@ function Maker({ what, d, setD, onClose, onMade }: MakerProps) {
 
         <div className="flex flex-wrap items-center gap-2 pt-3">
           {what.kind === 'project' &&
-            ORDER.map((t) => (
+            TOOL_ORDER.map((t) => (
               <Toggle
                 key={t}
                 testId={`new-tool-${t}`}
@@ -527,7 +637,7 @@ function written(doc: unknown): boolean {
  * the server's answer replaces them in place. The keys are the ones the
  * tasks screen keeps, so having looked at a project is enough.
  */
-function useOffered(projectId: string) {
+export function useOffered(projectId: string) {
   const kept = <T,>(key: string): T[] => (projectId ? (recall<T[]>(`${key}:${projectId}`) ?? []) : [])
   const [lists, setLists] = useState<Placed[]>(() => kept('lists'))
   const [people, setPeople] = useState<PersonInWorkspace[]>(() => kept('members'))
@@ -576,11 +686,16 @@ const TOP = 'projects:pick'
 
 /** Every project this person is on, for the head — remembered, so the head
     is drawn named. */
-function useProjects(): Marked[] {
+export function useProjects(): Marked[] {
   const [projects, setProjects] = useState<Marked[]>(() => recall<Marked[]>(TOP) ?? [])
   useEffect(() => {
     void (everyPage<Marked>('/projects', 'projects') as Promise<{ projects: Marked[] }>)
-      .then((r) => setProjects(remember(TOP, r.projects)))
+      .then((r) => {
+        /* And whether each lets a task have several people — `data/several.ts`. */
+        knowSeveral(r.projects as { id: string; several_assignees?: boolean }[])
+        knowWeeks(r.projects as { id: string; week_starts?: number; weekend?: number[] }[])
+        setProjects(remember(TOP, r.projects))
+      })
       .catch(() => {})
   }, [])
   return projects
@@ -592,31 +707,15 @@ function useProjects(): Marked[] {
  * say about itself, and the open task's editor whole, taking files dropped
  * anywhere on it.
  */
-function Writing({
-  what,
-  testId,
-  head,
-  d,
-  set,
-  submit,
-  busy,
-  onClose,
-  projectId,
-  titleSaid,
-  bodySaid,
-  bodyTestId,
-  children,
-  more,
-  again = 0,
-  people,
-  onPasteList,
-}: {
+export type Written = { title: string; doc?: unknown; sending?: boolean }
+
+export type WritingProps<D extends Written> = {
   what: What
   testId: string
   head: React.ReactNode
-  d: Draft
-  set: (part: Partial<Draft>) => void
-  submit: (draft: Draft, kept?: boolean) => Promise<void>
+  d: D
+  set: (part: Partial<D>) => void
+  submit: (draft: D, kept?: boolean) => Promise<void>
   busy: boolean
   onClose: () => void
   /** Where a file put into the words becomes a row; none yet, none taken. */
@@ -634,7 +733,34 @@ function Writing({
   /** Lines pasted into the title, offered to whoever makes tasks of a
       list; true when it took them. */
   onPasteList?: (text: string) => boolean
-}) {
+  /** The window's own buttons, in place of Create — an event's. */
+  footer?: React.ReactNode
+  /** Changes when the words are replaced from outside — an event's notes
+      read after its window opened. */
+  bodyKey?: string
+}
+
+export function Writing<D extends Written>({
+  what,
+  testId,
+  head,
+  d,
+  set,
+  submit,
+  busy,
+  onClose,
+  projectId,
+  titleSaid,
+  bodySaid,
+  bodyTestId,
+  children,
+  more,
+  again = 0,
+  people,
+  onPasteList,
+  footer,
+  bodyKey,
+}: WritingProps<D>) {
   const title = useRef<HTMLTextAreaElement>(null)
   const into = useRef<EditorHandle | null>(null)
   /* Into the title when it opens, and again when it is cleared for the next
@@ -678,35 +804,41 @@ function Writing({
       testId={testId}
       head={head}
       footer={
-        <>
-          <span className="text-sm max-sm:hidden text-ink-3">
-            {d.sending || sending(d.doc) ? W.waitingForUpload : what.kind === 'post' ? W.toPost : W.toCreate}
-          </span>
-          <div className="flex-1" />
-          {/* A switch, said as one, off until turned on: on, Create makes
+        footer ?? (
+          <>
+            <span className="text-sm max-sm:hidden text-ink-3">
+              {d.sending || sending(d.doc) ? W.waitingForUpload : what.kind === 'post' ? W.toPost : W.toCreate}
+            </span>
+            <div className="flex-1" />
+            {/* A switch, said as one, off until turned on: on, Create makes
               the task and clears the window for the next. */}
-          {more && (
-            <label className="mr-2 flex min-w-0 cursor-pointer items-center gap-2 text-sm text-ink-2">
-              <Switch on={more.on} onChange={more.set} testId="create-more" said={W.createMore} />
-              <span aria-hidden className="truncate">
-                {W.createMore}
-              </span>
-            </label>
-          )}
-          {/* An announcement can wait: kept its author's until they press
+            {more && (
+              <label className="mr-2 flex min-w-0 cursor-pointer items-center gap-2 text-sm text-ink-2">
+                <Switch on={more.on} onChange={more.set} testId="create-more" said={W.createMore} />
+                <span aria-hidden className="truncate">
+                  {W.createMore}
+                </span>
+              </label>
+            )}
+            {/* An announcement can wait: kept its author's until they press
               Publish on it. Quiet, beside the
               one action, which says what it does now that there are two. */}
-          {what.kind === 'post' && (
-            <span className="mr-2 inline-flex">
-              <Button data-testid="save-draft" disabled={!ready(what, d) || busy} onClick={() => void submit(d, true)}>
-                {W.saveDraft}
-              </Button>
-            </span>
-          )}
-          <Button tone="primary" data-testid="make" disabled={!ready(what, d) || busy} onClick={() => void submit(d)}>
-            {what.kind === 'post' ? W.post : MORE.create}
-          </Button>
-        </>
+            {what.kind === 'post' && (
+              <span className="mr-2 inline-flex">
+                <Button
+                  data-testid="save-draft"
+                  disabled={!ready(what, d as unknown as Draft) || busy}
+                  onClick={() => void submit(d, true)}
+                >
+                  {W.saveDraft}
+                </Button>
+              </span>
+            )}
+            <Button tone="primary" data-testid="make" disabled={!ready(what, d as unknown as Draft) || busy} onClick={() => void submit(d)}>
+              {what.kind === 'post' ? W.post : MORE.create}
+            </Button>
+          </>
+        )
       }
     >
       <div
@@ -729,7 +861,7 @@ function Writing({
           value={d.title}
           /* Read from the field, never from state — the handler closing
              over `d` sees the render before the keystroke. */
-          onChange={(e) => set({ title: e.target.value.replace(/\s*\n\s*/g, ' ') })}
+          onChange={(e) => set({ title: e.target.value.replace(/\s*\n\s*/g, ' ') } as Partial<D>)}
           /* Several lines are a list, and a list is asked about before it
              is squashed into one title. */
           onPaste={(e) => {
@@ -769,7 +901,7 @@ function Writing({
           }}
         >
           <Editor
-            key={projectId}
+            key={`${projectId}:${bodyKey ?? ''}`}
             testId={bodyTestId}
             handle={into}
             onUp={() => {
@@ -784,8 +916,8 @@ function Writing({
             projectId={projectId}
             {...(people ? { people } : {})}
             placeholder={bodySaid}
-            onChange={(doc) => set({ doc })}
-            onSending={(sending) => set({ sending })}
+            onChange={(doc) => set({ doc } as Partial<D>)}
+            onSending={(sending) => set({ sending } as Partial<D>)}
           />
         </div>
       </div>
@@ -794,7 +926,7 @@ function Writing({
 }
 
 /** The head's place and what is being made: "▣ Website › New task". */
-function Where({ place, making }: { place: React.ReactNode; making: string }) {
+export function Where({ place, making }: { place: React.ReactNode; making: string }) {
   return (
     <span className="flex min-w-px items-center gap-2">
       {place}
@@ -815,7 +947,21 @@ function Where({ place, making }: { place: React.ReactNode; making: string }) {
  * started looked nothing like the place it lived, and nothing in its
  * description could be more than a line of text until it was opened again.
  */
-function TaskMaker({ what, d, setD, onClose, onMade, onMore }: MakerProps<Extract<What, { kind: 'task' }>>) {
+type TaskMaking = MakerProps<Extract<What, { kind: 'task' }>> & { tabs?: React.ReactNode }
+
+function TaskMaker(p: TaskMaking) {
+  const m = useTaskMaking(p)
+  return m.alone ?? <Writing<Draft> {...m.writing} />
+}
+
+/**
+ * What the task's window says and does, for `Writing` to draw — or, for
+ * lines pasted as a list, the window that asks about them instead.
+ */
+function useTaskMaking({ what, d, setD, onClose, onMade, onMore, tabs }: TaskMaking): {
+  alone: React.ReactNode | null
+  writing: WritingProps<Draft>
+} {
   const set = (part: Partial<Draft>) => setD((was) => ({ ...was, ...part }))
   const [more, setMore] = useCreateMore()
   const { submit, busy, again } = useMake({ what, d, setD, onClose, onMade, ...(onMore ? { onMore } : {}) }, more)
@@ -855,8 +1001,8 @@ function TaskMaker({ what, d, setD, onClose, onMade, onMore }: MakerProps<Extrac
    * as one puts the lines in the title the way a paste always did.
    */
   const [pasted, setPasted] = useState<{ text: string; read: ReadList } | null>(null)
-  if (pasted && d.project) {
-    return (
+  const alone =
+    pasted && d.project ? (
       <FromList
         read={pasted.read}
         projectId={d.project}
@@ -880,20 +1026,20 @@ function TaskMaker({ what, d, setD, onClose, onMade, onMore }: MakerProps<Extrac
           if (first) void Promise.resolve(onMade({ id: first, projectId: d.project })).catch(() => {})
         }}
       />
-    )
-  }
+    ) : null
 
-  return (
-    <Writing
-      onPasteList={(text) => {
-        const read = readList(text)
-        if (!d.project || !isAList(read)) return false
-        setPasted({ text, read })
-        return true
-      }}
-      what={what}
-      testId="new-task"
-      head={
+  const writing: WritingProps<Draft> = {
+    onPasteList: (text) => {
+      const read = readList(text)
+      if (!d.project || !isAList(read)) return false
+      setPasted({ text, read })
+      return true
+    },
+    what,
+    testId: 'new-task',
+    head: (
+      <>
+        {tabs}
         <Where
           making={MAKE.newTask}
           place={
@@ -905,21 +1051,23 @@ function TaskMaker({ what, d, setD, onClose, onMade, onMore }: MakerProps<Extrac
             />
           }
         />
-      }
-      d={d}
-      set={set}
-      submit={submit}
-      busy={busy}
-      onClose={onClose}
-      projectId={d.project}
-      titleSaid={W.taskTitle}
-      bodySaid={MAKE.whatIsThisAbout}
-      bodyTestId="new-task-body"
-      more={{ on: more, set: setMore }}
-      again={again}
-      people={people}
-    >
-      {/* The open task's facts, in its order and with its controls. */}
+      </>
+    ),
+    d,
+    set,
+    submit,
+    busy,
+    onClose,
+    projectId: d.project,
+    titleSaid: W.taskTitle,
+    bodySaid: MAKE.whatIsThisAbout,
+    bodyTestId: 'new-task-body',
+    bodyKey: 'task',
+    more: { on: more, set: setMore },
+    again,
+    people,
+    children: (
+      /* The open task's facts, in its order and with its controls. */
       <div
         data-task-facts
         data-chips={chips || undefined}
@@ -932,7 +1080,14 @@ function TaskMaker({ what, d, setD, onClose, onMade, onMore }: MakerProps<Extrac
           </span>
         </Fact>
         <Fact chip={chips} icon="person" label={MORE.assigned} testId="new-assignee">
-          <WhoPick people={people} value={d.assignees} said={named} size={20} onPick={(to) => set({ assignees: to })} />
+          <WhoPick
+            people={people}
+            value={d.assignees}
+            said={named}
+            size={20}
+            project={d.project || null}
+            onPick={(to) => set({ assignees: to })}
+          />
           <span className="truncate" style={{ color: d.assignees.length ? 'var(--ink)' : 'var(--ink-3)' }}>
             {namesOf(people, d.assignees) || takes?.name || (chips ? MORE.assigned : W.noOne)}
           </span>
@@ -967,13 +1122,32 @@ function TaskMaker({ what, d, setD, onClose, onMade, onMore }: MakerProps<Extrac
             {d.priority ? PRIORITY_SAID[d.priority] : chips ? FACTS.priority : HEADS.none}
           </span>
         </Fact>
+        {/* The day it starts, above the day it is due, never after it —
+            the other one moves to meet it, as the server would. */}
+        <Fact chip={chips} lead icon="cal" label={FACTS.start}>
+          <DateButton
+            project={d.project || null}
+            testId="new-start"
+            said={W.startOfNewTask}
+            {...(chips ? { empty: FACTS.start } : {})}
+            value={d.start || null}
+            onPick={(to) => {
+              const both = datesInOrder({ starts_on: d.start || null, due_on: d.due || null }, { starts_on: to })
+              set({ start: both.starts_on ?? '', due: both.due_on ?? '' })
+            }}
+          />
+        </Fact>
         <Fact chip={chips} lead icon="cal" label={FACTS.due}>
           <DateButton
+            project={d.project || null}
             testId="new-due"
             said={W.dueOfNewTask}
             {...(chips ? { empty: FACTS.due } : {})}
             value={d.due || null}
-            onPick={(to) => set({ due: to ?? '' })}
+            onPick={(to) => {
+              const both = datesInOrder({ starts_on: d.start || null, due_on: d.due || null }, { due_on: to })
+              set({ start: both.starts_on ?? '', due: both.due_on ?? '' })
+            }}
             repeat={{ value: d.repeat, onPick: (rule, due) => set({ repeat: rule, ...(due ? { due } : {}) }) }}
           >
             {d.due ? (
@@ -1005,8 +1179,9 @@ function TaskMaker({ what, d, setD, onClose, onMade, onMore }: MakerProps<Extrac
           </Fact>
         )}
       </div>
-    </Writing>
-  )
+    ),
+  }
+  return { alone, writing }
 }
 
 /**
@@ -1059,9 +1234,10 @@ async function make(what: What, d: Draft, title: string, kept = false): Promise<
       method: 'POST',
       body: JSON.stringify({
         name: title,
-        // Never an empty array: the endpoint refuses one, and a project with
-        // no tools is a project with nothing in it.
-        tools: d.tools.length ? ORDER.filter((t) => d.tools.includes(t)) : undefined,
+        // Never none of the five: the endpoint refuses that, and a project
+        // with no tools is a project with nothing in it. The Calendar is its
+        // own flag beside the four.
+        ...(d.tools.length ? savedTools(d.tools) : {}),
       }),
     })
     /*
@@ -1093,6 +1269,7 @@ async function make(what: What, d: Draft, title: string, kept = false): Promise<
       list_id: d.list || null,
       assignee_ids: d.assignees,
       due_on: d.due || null,
+      starts_on: d.start || null,
       ...(d.repeat ? { repeat: d.repeat } : {}),
       priority: d.priority,
       labels: d.labels.map((l) => l.id),

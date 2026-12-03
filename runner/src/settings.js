@@ -105,11 +105,12 @@ export function load({ values = {}, env = process.env, home = env.HOME || homedi
     agy_path: values['agy-path'] ?? f.agy_path ?? null,
     grok_path: values['grok-path'] ?? f.grok_path ?? null,
     cursor_path: values['cursor-path'] ?? f.cursor_path ?? null,
-    /* Antigravity's isolation is not finished (H1 and
-       H2): the runner starts it only for somebody who has said so in the
-       settings file, to test it, never because the server asked — `true`
-       for its direct launch, `"acp"` for it over ACP (`acp.js`). */
-    experimental_agy: f.experimental_agy === true || f.experimental_agy === 'acp' ? f.experimental_agy : false,
+    /* Antigravity runs from its direct launch (`agy -p`) for everybody
+       from 0.5.0. Over ACP it is still only for somebody who has said
+       `"acp"` in the settings file, never because the server asked: its
+       isolation there was not tried live again.
+       `true`, which turned on the direct launch before, means nothing now. */
+    experimental_agy: f.experimental_agy === 'acp' ? 'acp' : false,
     /* Cursor was not seen in a live run ('s second review, L8): the
        runner starts it only for somebody who said so in the settings file. */
     experimental_cursor: f.experimental_cursor === true,

@@ -48,6 +48,11 @@ export const DONE = say<Record<string, string>>({
   'task.comment.delete': ['deleted a comment on', 'a supprimé un commentaire sur', '删除了评论：'],
   /* Undo, after a delete. */
   'task.comment.restore': ['restored a comment on', 'a restauré un commentaire sur', '恢复了评论：'],
+  /* An event. */
+  'event.create': ['added the event', 'a ajouté l’événement', '添加了事件'],
+  'event.update': ['changed the event', 'a modifié l’événement', '更改了事件'],
+  'event.delete': ['deleted the event', 'a supprimé l’événement', '删除了事件'],
+  'event.restore': ['restored the event', 'a restauré l’événement', '恢复了事件'],
   'post.create': ['announced', 'a publié', '发布了'],
   'post.update': ['edited', 'a modifié', '编辑了'],
   'post.delete': ['deleted', 'a supprimé', '删除了'],
@@ -60,8 +65,7 @@ export const DONE = say<Record<string, string>>({
   'file.upload': ['uploaded', 'a importé', '上传了'],
   'file.update': ['edited', 'a modifié', '编辑了'],
   'file.public': ['shared to the web', 'a rendu public', '共享到了网络'],
-  'file.private': ['stopped sharing to the web', 'a rendu privé', '取消了网络共享'],
-  /* Saved as a template, and taken back. */
+  'file.private': ['stopped sharing to the web', 'a rendu privé', '取消了网络共享'] /* Saved as a template, and taken back. */,
   'file.template': ['saved as a template', 'a enregistré comme modèle', '保存为模板'],
   'file.untemplate': ['stopped using as a template', 'a retiré des modèles', '取消作为模板'],
   /* The project's instructions for agents. */
@@ -114,6 +118,10 @@ export const VERBS = say({
   unassigned: ['unassigned', 'a retiré l’attribution de', '取消了指派：'],
   setDue: ['set the due date on', 'a fixé l’échéance de', '设置了截止日期：'],
   clearedDue: ['cleared the due date on', 'a retiré l’échéance de', '清除了截止日期：'],
+  /* The start, and both at once — a bar moved on the timeline. */
+  setStart: ['set the start date on', 'a fixé la date de début de', '设置了开始日期：'],
+  clearedStart: ['cleared the start date on', 'a retiré la date de début de', '清除了开始日期：'],
+  setDates: ['changed the dates of', 'a modifié les dates de', '更改了日期：'],
   prioritised: ['prioritised', 'a défini la priorité de', '设置了优先级：'],
   unprioritised: ['removed the priority from', 'a retiré la priorité de', '移除了优先级：'],
   renamed: ['renamed', 'a renommé', '重命名了'],
@@ -129,12 +137,25 @@ export const VERBS = say({
   loggedTimeOn: ['logged time on', 'a saisi du temps sur', '记录了工时：'],
   removedTimeFrom: ['removed time from', 'a retiré du temps de', '移除了工时：'],
   changedTimeOn: ['changed time on', 'a modifié le temps sur', '更改了工时：'],
+  changedEventLink: ['changed the link of the event', 'a modifié le lien de l’événement', '更改了事件链接'],
+  movedEvent: ['moved the event', 'a déplacé l’événement', '移动了事件'],
   renamedProject: ['renamed the project', 'a renommé le projet', '重命名了项目'],
   changedTools: ['changed the project’s tools', 'a modifié les outils du projet', '更改了项目工具'],
+  reorderedTools: ['reordered the project’s tools', 'a réorganisé les outils du projet', '重新排列了项目工具'],
   wroteProjectBody: ['wrote the project description', 'a rédigé la description du projet', '撰写了项目描述'],
   clearedProjectBody: ['cleared the project description', 'a effacé la description du projet', '清除了项目描述'],
+  /* Several people on a task, or one. */
+  severalOn: ['allowed several people on a task', 'a autorisé plusieurs personnes sur une tâche', '允许一个任务有多名负责人'],
+  severalOff: ['limited tasks to one assignee', 'a limité les tâches à un seul responsable', '将任务限制为一名负责人'],
+  /* The day the project's week starts on, or its weekend. */
+  changedWeek: ['changed the project’s week', 'a modifié la semaine du projet', '更改了项目的周设置'],
   /* An earlier version put back. */
-  restoredVersion: ['restored an earlier version of', 'a restauré une version antérieure de', '恢复了较早版本：'],
+  restoredVersion: [
+    'restored an earlier version of',
+    'a restauré une version antérieure de',
+    '恢复了较早版本：',
+  ] /* A folder made in Files. */,
+  madeFolder: ['made the folder', 'a créé le dossier', '创建了文件夹'],
 })
 
 /**
@@ -160,10 +181,14 @@ export const ALONE = say<Record<string, readonly [string, string]>>({
   'file.restore': [both('restored it'), ['l’a restauré', 'l’a restaurée'], both('恢复了它')],
   'file.purge': [both('deleted it forever'), ['l’a supprimé définitivement', 'l’a supprimée définitivement'], both('永久删除了它')],
   restoredVersion: [both('restored an earlier version'), both('a restauré une version antérieure'), both('恢复了较早版本')],
+  madeFolder: [both('made it'), ['l’a créé', 'l’a créée'], both('创建了它')],
   moved: [both('moved it'), ['l’a déplacé', 'l’a déplacée'], both('移动了它')],
   assigned: [both('assigned it'), ['l’a attribué', 'l’a attribuée'], both('指派了它')],
   unassigned: [both('unassigned it'), both('a retiré l’attribution'), both('取消了它的指派')],
   setDue: [both('set its due date'), both('a fixé l’échéance'), both('设置了它的截止日期')],
+  setStart: [both('set its start date'), both('a fixé la date de début'), both('设置了它的开始日期')],
+  clearedStart: [both('cleared its start date'), both('a retiré la date de début'), both('清除了它的开始日期')],
+  setDates: [both('changed its dates'), both('a modifié les dates'), both('更改了它的日期')],
   prioritised: [both('prioritised it'), both('a défini la priorité'), both('设置了它的优先级')],
   renamed: [both('renamed it'), ['l’a renommé', 'l’a renommée'], both('重命名了它')],
   finished: [both('finished it'), ['l’a terminé', 'l’a terminée'], both('完成了它')],

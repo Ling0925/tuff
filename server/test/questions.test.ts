@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import postgres from 'postgres'
 import { app } from '../src/http/routes.js'
 import { closeRealtime } from '../src/realtime.js'
-import { addPerson, bearerFor, closeDb, makeOwner, makeProject } from './helpers.js'
+import { addPerson, bearerFor, closeDb, makeOwner, makeProject, severalOn } from './helpers.js'
 
 /* As the tables' owner, for what only a fixture reads. */
 const owner = postgres(process.env.DATABASE_URL!, { max: 1, onnotice: () => {} })
@@ -43,6 +43,8 @@ type Q = { id: string; task_id: string; choices: { label: string; recommended: b
 test('an agent asks with choices, a person answers once, and the agent reads it', async () => {
   const boss = await makeOwner()
   const project = await makeProject(boss.ctx, boss.workspaceId, 'Asked')
+  /* Several people on a task here. */
+  await severalOn(project)
   const ada = await addPerson(boss.ctx, boss.workspaceId, 'member', [project])
   const adaToken = await bearerFor(ada.actorId, boss.workspaceId)
   const stranger = await addPerson(boss.ctx, boss.workspaceId, 'member', [])

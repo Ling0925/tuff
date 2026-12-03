@@ -3,7 +3,8 @@
 The palette answers "take me to the thing I am thinking of" across the
 workspace. Three screens hold more than a person can scroll through and are
 asked a narrower question — *where in here was that said*: a room, a
-project's Docs, and its Activity. Each gets a magnifier in its bar that
+project's Docs, and its Activity. Each gets a magnifier in its bar — a
+room's in its head, first of its four round buttons — that
 narrows what that screen shows. It is not a second search: nothing it finds
 is outside the screen it is on, and the palette stays the one place to
 look across everything.
@@ -43,7 +44,9 @@ moment; a reply opens its thread.
 
 The words narrow the rows on the screen at once — the name, the address of
 a link, who put it there, and where it was sent from — together with the
-kind and whose. Files is read in pages, so when the list
+Type filter and whose. At the top level they reach the whole project, every
+folder's files and folders by name; inside a folder, that folder.
+Files is read in pages, so when the list
 holds fewer rows than it has, the same words go to the server as well
 (`GET /projects/:id/files?q=`, a beat after the last key) and its matches
 join the ones already drawn; scrolling reads further into them. With every

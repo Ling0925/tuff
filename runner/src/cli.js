@@ -24,12 +24,14 @@ export const CLAUDE_MIN = '2.1.300'
 
 /**
  * The oldest Antigravity a run is given to: the one its way of keeping
- * the person's Tuff out was tried against — a deny rule in `--settings`
- * holding under `--dangerously-skip-permissions`, a workspace folder's
- * `.agents/mcp_config.json` read from an `--add-dir` folder. Deny rules
- * were ignored for some MCP tools before 1.5.8.
+ * the person's Tuff out was tried against live — a deny rule in
+ * `--settings` holding under `--dangerously-skip-permissions`, over a
+ * saved "always allow" and in a subagent; a workspace folder's
+ * `.agents/mcp_config.json` read from an `--add-dir` folder; the run's
+ * folder closed to its file tools. Deny rules were ignored for some MCP
+ * tools before 1.5.8, and 1.5.18 was tried on less.
  */
-export const AGY_MIN = '1.5.18'
+export const AGY_MIN = '1.5.21'
 
 /**
  * The oldest Grok Build a run is given to: the one its ACP was tried
@@ -42,6 +44,15 @@ export const GROK_MIN = '1.0.92'
 export const MINIMUM = { claude: CLAUDE_MIN, codex: null, agy: AGY_MIN, grok: GROK_MIN, cursor: null }
 
 export const NAMES = ['claude', 'codex', 'agy', 'grok', 'cursor']
+
+/**
+ * The CLIs a person is offered on the agent's page (`RUNNER_CLIS_OFFERED`
+ * in the shared schema): while one of these is not here, or too old, the
+ * runner looks again every minute, so one installed meanwhile is offered
+ * without a restart. Cursor is opted into in the settings file, and is
+ * not waited for.
+ */
+export const LOOKED_FOR = ['claude', 'codex', 'grok', 'agy']
 
 /**
  * The file names each CLI goes by, when not its own name. Cursor's CLI is
@@ -97,7 +108,15 @@ export function compareVersions(a, b) {
   return 0
 }
 
-export const isOutdated = (name, version) => Boolean(version && MINIMUM[name] && compareVersions(version, MINIMUM[name]) < 0)
+/**
+ * The CLIs whose isolation hangs on the version: one that says no version
+ * it can be held to is taken for too old, since which it is cannot be
+ * known. Claude Code's oldest is about the models, not keeping Tuff out,
+ * and a `--version` that timed out is not a reason to stop its runs.
+ */
+const NEEDS_VERSION = ['agy']
+export const isOutdated = (name, version) =>
+  Boolean(MINIMUM[name] && (version ? compareVersions(version, MINIMUM[name]) < 0 : NEEDS_VERSION.includes(name)))
 
 /* Writable by anybody: a file anyone could have replaced, in a folder
    anyone could have put it in. */
@@ -157,9 +176,15 @@ export function askLoginShell({ env = process.env, timeoutMs = 8000 } = {}) {
     .map((n) => `command -v ${n}`)
     .join('; ')}; echo __TUFF_END__`
   return new Promise((resolve) => {
-    execFile(shell, ['-l', '-i', '-c', script], { timeout: timeoutMs, env, maxBuffer: 1 << 20 }, (_err, stdout) => {
-      resolve(parseShell(String(stdout ?? '')))
-    })
+    /* A spawn can throw rather than call back — a binary the system will
+       not load does — and a throw here was the probe's unhandled end. */
+    try {
+      execFile(shell, ['-l', '-i', '-c', script], { timeout: timeoutMs, env, maxBuffer: 1 << 20 }, (_err, stdout) => {
+        resolve(parseShell(String(stdout ?? '')))
+      })
+    } catch {
+      resolve(null)
+    }
   })
 }
 
@@ -185,16 +210,26 @@ export function parseShell(out) {
   return { path: pathLine ? pathLine.slice(5) : '', found }
 }
 
-/** The login shell's answer, kept half an hour, and asked again when PATH, SHELL or HOME change. */
+/**
+ * The login shell's answer, kept half an hour, and asked again when PATH,
+ * SHELL or HOME change — or after `clear()`, which a search the person
+ * asked for makes (the Mac app's window coming back, `runner.recheck`):
+ * an installer that just put a folder on the shell's PATH is seen at
+ * once rather than in half an hour.
+ */
 export function shellCache({ ask = askLoginShell, ttlMs = 30 * 60 * 1000, now = () => Date.now() } = {}) {
   let kept = null
-  return async (env = process.env) => {
+  const cached = async (env = process.env) => {
     const key = `${env.PATH}\n${env.SHELL}\n${env.HOME}`
     if (kept && kept.key === key && now() - kept.at < ttlMs) return kept.answer
     const answer = await ask({ env })
     kept = { key, at: now(), answer }
     return answer
   }
+  cached.clear = () => {
+    kept = null
+  }
+  return cached
 }
 
 /**
@@ -218,9 +253,17 @@ export function versionOf(path, { timeoutMs = 10000, env } = {}) {
 /** What `--version` printed, whole, or null. */
 export function versionText(path, { timeoutMs = 10000, env } = {}) {
   return new Promise((resolve) => {
-    execFile(path, ['--version'], { timeout: timeoutMs, ...(env ? { env } : {}) }, (err, stdout, stderr) => {
-      resolve(err && !stdout ? null : `${stdout}\n${stderr}`)
-    })
+    /* A copy the system will not load — a self-update left half-signed,
+       a Mach-O cut short — makes the spawn throw (`-88`) rather than call
+       back. It is a copy with no version, as one that answers nothing is;
+       uncaught, it ended the probe and every run with it. */
+    try {
+      execFile(path, ['--version'], { timeout: timeoutMs, ...(env ? { env } : {}) }, (err, stdout, stderr) => {
+        resolve(err && !stdout ? null : `${stdout}\n${stderr}`)
+      })
+    } catch {
+      resolve(null)
+    }
   })
 }
 

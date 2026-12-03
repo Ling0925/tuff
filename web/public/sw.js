@@ -219,15 +219,37 @@ self.addEventListener('push', (event) => {
                about is a notification that arrived while they were looking
                away and then never existed. */
             renotify: true,
-            data: { url: keep.url || told.url, reason: keep.reason, title: keep.title },
+            /* A reminder that an event starts carries where to join, and a
+               button that opens it.
+               Its word is here, as the fallback's is: a
+               worker reaches no words of the page's. */
+            ...(joinable(keep.join) ? { actions: [{ action: 'join', title: fr ? 'Rejoindre' : 'Join' }] } : {}),
+            data: { url: keep.url || told.url, reason: keep.reason, title: keep.title, join: joinable(keep.join) ? keep.join : null },
           })
         }),
     ]),
   )
 })
 
+/* Only an http or https address with a host, as the event may hold (`eventLinkOk`). */
+function joinable(link) {
+  if (typeof link !== 'string' || link.length > 2000) return false
+  try {
+    const u = new URL(link)
+    return (u.protocol === 'http:' || u.protocol === 'https:') && Boolean(u.hostname) && !u.username && !u.password
+  } catch (e) {
+    return false
+  }
+}
+
 self.addEventListener('notificationclick', (event) => {
   event.notification.close()
+  /* Join, pressed: the event's own link, in a window of its own. */
+  const join = event.notification.data?.join
+  if (event.action === 'join' && joinable(join)) {
+    event.waitUntil(self.clients.openWindow(join))
+    return
+  }
   /* Only ever somewhere on this site: a link that resolves to another
      origin — `//elsewhere/…` — opens the app's root instead. */
   const asked = event.notification.data?.url || '/'

@@ -27,15 +27,17 @@ async function call(method: string, path: string, token: string, body?: unknown)
 }
 
 /*
- * A counter filled to the brim for the minute it is in, as the table's owner
- * — the same window `rate_spend` counts in. Filled again right before each
- * refusal it is meant to cause, so a minute turning over in between can
- * only make a request pass that was expected to pass anyway.
+ * A counter filled to the brim for the minute it is in and the one after, as
+ * the table's owner — the same windows `rate_spend` counts in. The next
+ * minute too because a minute turning over between the fill and the request
+ * let a request that was meant to be refused through: CI once read 200 for
+ * 429 (30 November, the run of 4ba36602), and nothing else had changed.
  */
 async function fill(key: string): Promise<void> {
   await asTableOwner()`
     insert into rate_window (key, window_start, hits)
-    values (${key}, to_timestamp(floor(extract(epoch from now()) / 60) * 60), 1000000)
+    select ${key}, to_timestamp(floor(extract(epoch from now()) / 60) * 60 + m * 60), 1000000
+      from (values (0), (1)) as next(m)
     on conflict (key, window_start) do update set hits = 1000000`
 }
 

@@ -45,6 +45,12 @@ function cleaned(body: Element): string {
     n.replaceWith(words)
   })
   copy.querySelectorAll('button:not(:has(img)), input, select, textarea, [data-print-skip]').forEach((n) => n.remove())
+  /* A link pressed on the page opens apart from it and is told nothing of
+     where it came from: the page shares the app's origin. */
+  copy.querySelectorAll('a[href]').forEach((a) => {
+    a.setAttribute('target', '_blank')
+    a.setAttribute('rel', 'noopener noreferrer')
+  })
   /* Pictures at their full address rather than their loading glance. */
   copy.querySelectorAll('img').forEach((img) => {
     img.removeAttribute('loading')
@@ -94,10 +100,27 @@ section.after h2 { font-size: 12pt; }
 .done { color: #888; text-decoration: line-through; }
 `
 
-/** Opened from the press, so the browser lets the window open. */
-export function printAsPdf(p: Printed): void {
-  const w = window.open('', '_blank')
+/*
+ * First in the page's head. The window is `about:blank`, which is the
+ * app's origin: whatever ran in it would run as the app. Nothing printed is
+ * meant to run, so nothing may — the handlers below are set from this
+ * window, as properties, which a policy on the page does not govern. And
+ * a link on it sends no referrer.
+ */
+const HEAD =
+  `<meta http-equiv="Content-Security-Policy" content="script-src 'none'; object-src 'none'; base-uri 'none'">` +
+  '<meta name="referrer" content="no-referrer"><meta charset="utf-8">'
+
+/**
+ * Opened from the press, so the browser lets the window open — or handed
+ * one opened on the press, when what is printed has to be asked for first:
+ * a document's row, where nothing is drawn.
+ */
+export function printAsPdf(p: Printed, opened?: Window | null): void {
+  const w = opened === undefined ? window.open('', '_blank') : opened
   if (!w) return
+  /* Nothing on the page can reach back and send the app elsewhere. */
+  w.opener = null
   const after = (p.after ?? [])
     .filter((s) => s.items.length > 0)
     .map(
@@ -114,7 +137,7 @@ export function printAsPdf(p: Printed): void {
     .join('')
   w.document.open()
   w.document.write(
-    `<!doctype html><html><head><meta charset="utf-8"><title>${esc(p.title || W.untitled)}</title><style>${STYLE}</style></head><body><main><h1 class="title">${esc(
+    `<!doctype html><html><head>${HEAD}<title>${esc(p.title || W.untitled)}</title><style>${STYLE}</style></head><body><main><h1 class="title">${esc(
       p.title || W.untitled,
     )}</h1>${p.facts.length ? `<p class="facts">${p.facts.map(esc).join(' · ')}</p>` : ''}<article>${
       p.body ? cleaned(p.body) : ''

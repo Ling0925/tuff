@@ -58,6 +58,29 @@ export const CHAT = say({
     (day: string, time: string, inThread: boolean) => `${day} ${time}${inThread ? ' · 在话题中' : ''}`,
   ],
   showMore: ['Show more', 'Afficher plus', '显示更多'],
+  /** What was shared in a room. */
+  shared: ['Media, files and links', 'Médias, fichiers et liens', '媒体、文件和链接'],
+  closeShared: ['Close media, files and links', 'Fermer les médias, fichiers et liens', '关闭媒体、文件和链接'],
+  sharedMedia: ['Media', 'Médias', '媒体'],
+  sharedFiles: ['Files', 'Fichiers', '文件'],
+  sharedLinks: ['Links', 'Liens', '链接'],
+  noMedia: ['No photos or videos yet', 'Aucune photo ni vidéo pour l’instant', '还没有照片或视频'],
+  noFiles: ['No files yet', 'Aucun fichier pour l’instant', '还没有文件'],
+  noLinks: ['No links yet', 'Aucun lien pour l’instant', '还没有链接'],
+  /** Under the empty tab: where they come from. */
+  sharedHint: [
+    'What people send here shows up in this list.',
+    'Ce que les personnes envoient ici apparaît dans cette liste.',
+    '人们在这里发送的内容会显示在此列表中。',
+  ],
+  /** On a row: who sent it and when. */
+  sharedBy: [
+    (name: string, when: string) => `${name} · ${when}`,
+    (name: string, when: string) => `${name} · ${when}`,
+    (name: string, when: string) => `${name} · ${when}`,
+  ],
+  showInChat: ['Show in chat', 'Afficher dans la discussion', '在聊天中显示'],
+  openLink: ['Open link', 'Ouvrir le lien', '打开链接'],
   placeholder: [
     (name: string) => `Message ${name}`.trim(),
     (name: string) => (name ? `Envoyer un message à ${name}` : 'Envoyer un message'),

@@ -196,8 +196,10 @@ test('a tool may make these and may not remove them', () => {
   assert.equal(can('channel.create', base('owner', viaMcp)), true)
   assert.equal(can('task.delete', base('owner', viaMcp)), false)
   assert.equal(can('channel.delete', base('owner', viaMcp)), false)
-  // A colleague may be put on a project through one; nobody is taken off.
-  assert.equal(can('project.member.add', base('owner', viaMcp)), true)
+  // Nobody is put on a project through one, nor taken off: who is there is
+  // a person's decision, the review's first finding.
+  assert.equal(can('project.member.add', base('owner', viaMcp)), false)
+  assert.equal(can('project.member.add', base('owner')), true)
   assert.equal(can('project.member.remove', base('owner', viaMcp)), false)
   // Nor by an agent, whatever it was given.
   assert.equal(can('project.member.remove', base('member', { agent: true, rights: ['manage'] })), false)

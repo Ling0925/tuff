@@ -38,6 +38,8 @@ const ENTITIES: Record<string, z.ZodType> = {
   File: S.File,
   Conversation: S.Conversation,
   Message: S.Message,
+  // The fifth entity.
+  Event: S.Event,
   Comment: S.Comment,
   Subscription: S.Subscription,
   TimeOnObject: S.TimeOnObject,
@@ -103,6 +105,9 @@ const RESPONSES: Record<string, z.ZodType> = {
   TaskPicture: S.TaskPicture,
   TaskInProject: S.TaskInProject,
   TaskPage: S.TaskPage,
+  // The timeline's arrows.
+  BlockPair: S.BlockPair,
+  BlockPairs: S.BlockPairs,
   // Where one list stands in a read by list.
   ListPage: S.ListPage,
   MyTask: S.MyTask,
@@ -110,6 +115,9 @@ const RESPONSES: Record<string, z.ZodType> = {
   ConversationInList: S.ConversationInList,
   ConversationList: S.ConversationList,
   MessagePage: S.MessagePage,
+  // What was shared in a room.
+  SharedInRoom: S.SharedInRoom,
+  SharedInRoomPage: S.SharedInRoomPage,
   RealtimeEvent: S.RealtimeEvent,
   // What the Mac app is told instead of a push.
   DesktopPush: S.DesktopPush,
@@ -151,6 +159,13 @@ const RESPONSES: Record<string, z.ZodType> = {
   StepMade: S.StepMade,
   StepChanged: S.StepChanged,
   TaskDeleted: S.TaskDeleted,
+  // An event as the calendar and its window read it.
+  EventOccurrence: S.EventOccurrence,
+  EventInList: S.EventInList,
+  EventPage: S.EventPage,
+  EventInDetail: S.EventInDetail,
+  EventRead: S.EventRead,
+  EventChanged: S.EventChanged,
   TimeOnObject: S.TimeOnObject,
   SpendOnTask: S.SpendOnTask,
   TaskReminder: S.TaskReminder,
@@ -284,6 +299,9 @@ const RESPONSES: Record<string, z.ZodType> = {
   MessageSeen: S.MessageSeen,
   CommentsPage: S.CommentsPage,
   FileInList: S.FileInList,
+  // Folders in Files.
+  FolderStep: S.FolderStep,
+  FolderPlace: S.FolderPlace,
   FilesInProject: S.FilesInProject,
   DeletedFile: S.DeletedFile,
   DeletedFilesPage: S.DeletedFilesPage,

@@ -1,12 +1,27 @@
-import { useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ACTS, FACTS, HEADS, MAKE } from '../data/words.js'
 import { TASKS as W } from '../words/tasks.js'
-import { NewButton } from './New.jsx'
+import { TIMELINE } from '../words/timeline.js'
+import { TimelineView } from './tasks/timelineView.jsx'
+import { useTimeline } from './tasks/timelineBar.jsx'
+import { CalendarView, eventOnCalendar, type CalTask, type Dates } from './tasks/calendarView.jsx'
+import { readEvent, useCalendarEvents, type EventInDetail } from '../data/events.js'
+import { eventToOpen, useEventAhead } from './EventWindow.jsx'
+import { offerUndo } from '../data/undo.js'
+import { EVENTS } from '../words/events.js'
+import { dayOf as dayOfIso } from './tasks/timeline/scale.js'
+import { useCalendar } from './tasks/calendarBar.jsx'
+import { CALENDAR } from '../words/calendar.js'
+import { useWeek } from '../data/week.js'
+import { underWay, workingAgent } from '../data/agentWorking.js'
+import { WhoPick, usePhone, whoOf } from './kit.jsx'
+import { given } from './tasks/model.jsx'
+import { NewButton, NewDialog, type What } from './New.jsx'
 import { PageTitle, Segments, Toolbar } from './kit.jsx'
 import { TaskDetail } from './TaskDetail.jsx'
 import { Over } from './kit.jsx'
 import { UndoBar } from './UndoToast.jsx'
-import { View } from './tasks/view.jsx'
+import { View, ViewPanel } from './tasks/view.jsx'
 import { boardView } from './tasks/boardView.jsx'
 import { listView } from './tasks/listView.jsx'
 import { peopleView, personColumns, labelColumns, peopleWalk, usePeopleMoves } from './tasks/peopleView.jsx'
@@ -53,6 +68,14 @@ export type TasksProps = {
   revision: number
   /** The task open on top of the list, from the address bar. */
   openId: string | null
+  /** The event open over the calendar, from the address — `/events/12`, */
+  eventId?: string | null
+  /** The Calendar tab — the same screen, drawn as the calendar alone, with
+      no List, Board or Timeline beside it. */
+  asCalendar?: boolean
+  /** Whether the project has its Tasks tool: without it the Calendar is its
+      events alone, with no task anywhere on it. */
+  hasTasks?: boolean
   /**
    * How the list is being looked at, all of it from the address.
    *
@@ -69,19 +92,25 @@ export type TasksProps = {
   who: string
   /** Which labels, by id, comma-separated; empty is any. */
   labels?: string
+  /** The calendar's statuses, by list id, comma-separated; empty is every list. */
+  status?: string
   /** Which one list is on the screen, or null for all of them. */
   list: string | null
-  onNavigate: (to: {
-    tool?: string | undefined
-    objectId?: string | null | undefined
-    mode?: string | undefined
-    group?: string | undefined
-    sort?: string | undefined
-    dir?: string | undefined
-    who?: string | undefined
-    labels?: string | undefined
-    list?: string | null | undefined
-  }) => void
+  onNavigate: (
+    to: {
+      tool?: string | undefined
+      objectId?: string | null | undefined
+      mode?: string | undefined
+      group?: string | undefined
+      sort?: string | undefined
+      dir?: string | undefined
+      who?: string | undefined
+      labels?: string | undefined
+      status?: string | undefined
+      list?: string | null | undefined
+    },
+    how?: 'settle',
+  ) => void
   /** Whose work "mine" means. */
   meId: string
 }
@@ -97,16 +126,27 @@ export function Tasks({
   canReadActivity,
   revision,
   openId,
+  eventId = null,
+  asCalendar = false,
+  hasTasks = true,
   mode,
   group,
   sort,
   dir,
   who,
   labels = '',
+  status = '',
   list,
   onNavigate,
   meId,
 }: TasksProps) {
+  /* The calendar's month or week, and the project's week it is laid out
+     by — made before the read, which reads the weeks it shows. */
+  const week = useWeek(projectId)
+  /* A project's Calendar shows its events first — a call. */
+  const cal = useCalendar(projectId, week.starts, usePhone(), 'events')
+  /* Tasks, events or both; events alone where the project has no Tasks. */
+  const show = hasTasks ? cal.show : 'events'
   const {
     tasks,
     setTasks,
@@ -144,6 +184,8 @@ export function Tasks({
     write,
     lay,
     takeOff,
+    calendarReady,
+    trayMore,
   } = useTaskData({
     projectId,
     revision,
@@ -157,18 +199,20 @@ export function Tasks({
     onNavigate,
     meId,
     labels,
+    calendar: mode === 'calendar' ? { weeks: cal.grid.weeks, ahead: cal.ahead } : null,
   })
-  const { taken, setTaken, bar, anchor, carriedWith, undone, undo, setUndo, gone, back, drag, board, layer, handlers } = useBoardMoves({
-    canWrite,
-    sort,
-    tasks,
-    setTasks,
-    lists,
-    load,
-    patch,
-    byColumn,
-    EDGE,
-  })
+  const { moveTo, taken, setTaken, bar, anchor, carriedWith, undone, undo, setUndo, gone, back, drag, board, layer, handlers } =
+    useBoardMoves({
+      canWrite,
+      sort,
+      tasks,
+      setTasks,
+      lists,
+      load,
+      patch,
+      byColumn,
+      EDGE,
+    })
   const { arranged, held, stack } = useBoardLayout({
     tasks,
     lists,
@@ -216,6 +260,7 @@ export function Tasks({
     today,
   })
   const { card } = cardRenderer({
+    projectId,
     projectKey,
     canWrite,
     shows,
@@ -231,6 +276,7 @@ export function Tasks({
     parts,
   })
   const { row } = rowRenderer({
+    projectId,
     projectKey,
     canWrite,
     phone,
@@ -298,6 +344,7 @@ export function Tasks({
   /* The board's drag with a drop of its own: carried to a column, a card
      is given to that person, or that label. */
   const peopleMoves = usePeopleMoves({
+    projectId,
     canWrite,
     sort,
     tasks,
@@ -312,6 +359,151 @@ export function Tasks({
   /* The board card's handlers, drawing each card for the column it is in,
      with its status where the board draws the face. */
   const columnCard = (t: Task, col: string) => (view === 'labels' ? card(t, col, undefined, col) : card(t, col, col))
+  /* The timeline's scale, its panel and the way back to today, shared by
+     its bar and its drawing. */
+  const timeline = useTimeline(projectId)
+  /* The calendar's tasks: the board's, narrowed by whose and which labels,
+     each with its list's mark. */
+  const byListId = useMemo(() => new Map(lists.map((l) => [l.id, l])), [lists])
+  const byTaskId = useMemo(() => new Map((tasks ?? []).map((t) => [t.id, t])), [tasks])
+  /* The calendar's statuses: the lists whose tasks it shows; none picked is every list. */
+  const statusPicked = useMemo(() => new Set(status.split(',').filter(Boolean)), [status])
+  const fitsStatus = useCallback(
+    (t: { list_id?: string | null }) => statusPicked.size === 0 || (!!t.list_id && statusPicked.has(t.list_id)),
+    [statusPicked],
+  )
+  const calTasks = useMemo((): CalTask[] => {
+    if (view !== 'calendar') return []
+    const out: CalTask[] = []
+    for (const t of tasks ?? []) {
+      if (t.parent_id || !fitsWho(t) || !fitsLabels(t) || !fitsStatus(t)) continue
+      const l = t.list_id ? byListId.get(t.list_id) : undefined
+      out.push({
+        id: t.id,
+        number: t.number,
+        title: t.title,
+        starts_on: t.starts_on ?? null,
+        due_on: t.due_on,
+        completed_at: t.completed_at,
+        repeat: t.repeat ?? null,
+        icon: l?.icon ?? null,
+        color: l?.color ?? null,
+        finishes: !!l?.finishes,
+        key: projectKey,
+        sort_key: t.sort_key,
+      })
+    }
+    return out
+  }, [view, tasks, fitsWho, fitsLabels, fitsStatus, byListId, projectKey])
+  /* The project's events on the weeks the calendar shows, among its tasks:
+     whose they are by who is on them, and none while the calendar is
+     narrowed by labels or lists, which an event has neither of. */
+  const events = useCalendarEvents(view === 'calendar' ? { projectId } : null, cal.grid.weeks, revision)
+  const eventItems = useMemo((): CalTask[] => {
+    if (view !== 'calendar' || labels || status) return []
+    const fits = (ids: readonly string[]) =>
+      who === 'all' || (who === 'mine' ? ids.includes(meId) : who === 'none' ? ids.length === 0 : ids.includes(who))
+    return events.drawn.filter((d) => fits(d.event.participant_ids)).map(eventOnCalendar)
+  }, [view, labels, status, who, meId, events.drawn])
+  /* Tasks, events or both, as the View panel's Show says. */
+  const shownOnCalendar = useMemo(
+    () => [...(show === 'tasks' ? [] : eventItems), ...(show === 'events' ? [] : calTasks)],
+    [eventItems, calTasks, show],
+  )
+  /* An event opened: its address, which the window over the calendar
+     follows; closed, back to the calendar. */
+  const openEvent = (id: string) => onNavigate({ tool: 'events', objectId: id })
+  const closeEvent = () => onNavigate({ tool: 'calendar', objectId: null })
+  /* The calendar is a tab of its own now: an old link to the tasks drawn
+     as one settles on it, with whatever it had open. */
+  // biome-ignore lint/correctness/useExhaustiveDependencies: when the address says so
+  useEffect(() => {
+    if (!asCalendar && mode === 'calendar') onNavigate({ tool: 'calendar' }, 'settle')
+  }, [asCalendar, mode])
+  const [eventOpen, setEventOpen] = useState<EventInDetail | null>(null)
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the address says which; the row is read when it is known
+  useEffect(() => {
+    if (!eventId) return setEventOpen(null)
+    const row = events.events.get(eventId)
+    if (row) return setEventOpen((was) => (was?.id === eventId ? was : eventToOpen(row)))
+    let live = true
+    void readEvent(eventId)
+      .then((e) => {
+        if (!live) return
+        setEventOpen(e)
+        /* An address with its id is settled on its number. */
+        if (e.id === eventId) onNavigate({ tool: 'events', objectId: e.id }, 'settle')
+      })
+      .catch(() => live && closeEvent())
+    return () => {
+      live = false
+    }
+  }, [eventId])
+  const ahead = useEventAhead()
+  /* Carried to another day: moved by the days carried, its times kept, at
+     once; ⌘Z carries it back. Deleted from a right-click: gone at once,
+     Undo in the toast and on ⌘Z. */
+  const moveEvent = (c: CalTask, next: Dates) => {
+    if (!c.event || !c.starts_on) return
+    const to = next.starts_on ?? next.due_on
+    if (!to) return
+    const by = dayOfIso(to) - dayOfIso(c.starts_on)
+    const id = c.event.id
+    /* On the stack at once, as the move is on the screen at once; taken
+       off again if the server refuses it. */
+    const step = { kind: 'run' as const, back: () => void events.move(id, -by) }
+    undone.current.push(step)
+    void events.move(id, by).then((ok) => {
+      if (!ok) undone.current = undone.current.filter((x) => x !== step)
+    })
+  }
+  const deleteEvent = (c: CalTask) => {
+    if (!c.event) return
+    const id = c.event.id
+    const deleting = events.remove(id)
+    offerUndo(EVENTS.deleted, deleting, () => events.restore(id))
+    undone.current.push({ kind: 'run', back: () => void events.restore(id) })
+  }
+  /* A task's dates moved on the calendar: the screen first, one request,
+     and ⌘Z puts both back — the board's own history. */
+  const calDates = (c: CalTask, next: Dates, sent: Partial<Dates>) => {
+    if (c.event) return moveEvent(c, next)
+    const t = byTaskId.get(c.id)
+    if (!t) return
+    const before = { starts_on: t.starts_on ?? null, due_on: t.due_on ?? null }
+    if (before.starts_on === next.starts_on && before.due_on === next.due_on) return
+    undone.current.push({ kind: 'dates', id: t.id, ...before })
+    void patch(t.id, next, sent)
+  }
+  /* Who has it, the List row's own picker. */
+  const calWho = (c: CalTask, size: number) => {
+    const t = byTaskId.get(c.id)
+    if (!t) return null
+    return (
+      <WhoPick
+        people={people}
+        value={whoOf(t)}
+        said={t.title}
+        size={size}
+        disabled={!canWrite}
+        task={t.id}
+        project={projectId}
+        working={workingAgent(t, underWay(c.icon), people)?.name ?? null}
+        onPick={(to) => void patch(t.id, { assignee_ids: to }, given(to))}
+      />
+    )
+  }
+  /* The day whose + was pressed: the new-task window, that day due. */
+  /* Or the days drawn across the calendar: the first the start, the last
+     the due date; one day, the due date alone. */
+  const [makingOn, setMakingOn] = useState<{ due: string; starts?: string } | null>(null)
+  /* Narrower than a desk the timeline is not offered, and a link to it
+     opens the list in its place, the address put right without a step
+     back through it. */
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only when the address or the width says so
+  useEffect(() => {
+    if (mode === 'timeline' && !wide && !open) onNavigate({ mode: 'list' }, 'settle')
+  }, [mode, wide, open])
   /* A list dropped on the tasks, waiting to be asked about. */
   const [dropped, setDropped] = useState<Dropped | null>(null)
   const listDrop = useListDrop(canMake, setDropped)
@@ -442,7 +634,7 @@ export function Tasks({
           time a ring was pressed.
         */}
         <span className="mr-auto flex min-w-px items-center gap-3">
-          <PageTitle>{HEADS.tasks}</PageTitle>
+          <PageTitle>{asCalendar ? CALENDAR.calendar : HEADS.tasks}</PageTitle>
           {/*
             Making one, beside the name of the thing being made.
             
@@ -453,7 +645,25 @@ export function Tasks({
           */}
           {/* Not on a phone, where a task is made from the menu down the
               side and this bar holds the tabs and the view. */}
-          {canMake && wide && <NewButton label={MAKE.newTask} variant="round" what={taskWhat()} onMade={load} />}
+          {canMake && wide && (
+            <NewButton
+              /* On the Calendar it opens on an event, and says so. */
+              label={asCalendar ? EVENTS.newEvent : MAKE.newTask}
+              {...(asCalendar ? { testId: 'create-new-event' } : {})}
+              variant="round"
+              /* On the Calendar, a task or an event. */
+              what={
+                !asCalendar
+                  ? taskWhat()
+                  : hasTasks
+                    ? { ...(taskWhat() as Extract<What, { kind: 'task' }>), orEvent: true, eventFirst: true, me: meId }
+                    : { kind: 'event', projectId, me: meId }
+              }
+              onMade={async () => {
+                await Promise.all([load(), asCalendar ? events.refresh() : Promise.resolve()])
+              }}
+            />
+          )}
         </span>
         {/*
           How this is drawn and how it is arranged, on the line with its
@@ -476,16 +686,42 @@ export function Tasks({
           and the bar's own rule is marks without words there
           (`docs/specs/tool-bar.md`), as the Docs filter already does.
         */}
-        <Segments
-          items={[
-            { key: 'list', label: ACTS.list, icon: 'list' as const, testId: 'view-list-mode' },
-            { key: 'board', label: W.board, icon: 'board' as const, testId: 'view-board' },
-            { key: 'labels', label: FACTS.labels, icon: 'tag' as const, testId: 'view-labels-mode' },
-          ]}
-          value={view === 'list' ? 'list' : view === 'labels' ? 'labels' : 'board'}
-          onPick={(k) => onNavigate({ mode: k })}
-          glyphsWhenNarrow
-        />
+        {/* The drawings of the Tasks tab; the Calendar is a tab of its own.
+            Labels stays a drawing of its own at every width — the phone's
+            sideways board — while the Timeline is a desk drawing. */}
+        {!asCalendar && (
+          <Segments
+            items={[
+              { key: 'list', label: ACTS.list, icon: 'listView' as const, testId: 'view-list-mode' },
+              { key: 'board', label: W.board, icon: 'board' as const, testId: 'view-board' },
+              { key: 'labels', label: FACTS.labels, icon: 'tag' as const, testId: 'view-labels-mode' },
+              ...(wide ? [{ key: 'timeline', label: TIMELINE.timeline, icon: 'timeline' as const, testId: 'view-timeline' }] : []),
+            ]}
+            value={view === 'list' ? 'list' : view === 'labels' ? 'labels' : view === 'timeline' ? 'timeline' : 'board'}
+            onPick={(k) => onNavigate({ mode: k })}
+            /* Three or four drawings beside the title, or fewer beside the
+               tabs' menu on a phone: narrower than 1280 the open one keeps
+               its word and the others their glyphs (`phone.md`). */
+            glyphsWhenNarrow="xl"
+          />
+        )}
+        {/* The calendar's Month, Week or Agenda, on the bar left of View —
+            a decision: the question asked most here, and it sat
+            one press deep in the panel. A phone draws a list by day and has
+            none. */}
+        {view === 'calendar' && !phone && (
+          <Segments
+            items={[
+              { key: 'month' as const, label: CALENDAR.month, testId: 'calendar-month' },
+              { key: 'week' as const, label: CALENDAR.week, testId: 'calendar-week' },
+              { key: 'agenda' as const, label: CALENDAR.agenda, testId: 'calendar-agenda' },
+            ]}
+            value={cal.chosen}
+            onPick={cal.setScale}
+          />
+        )}
+        {/* On the timeline too, with the answers that apply to its rows:
+            whose, which labels, and an order inside a band. */}
         <View
           on={view}
           {...(wide ? { open: panel, onOpen: setPanel } : {})}
@@ -502,6 +738,12 @@ export function Tasks({
           shows={shows}
           onShows={setShows}
           onPick={onNavigate}
+          {...(view === 'calendar' && !phone
+            ? {
+                ...(hasTasks ? { calShow: { value: cal.show, onPick: cal.setShow } } : {}),
+                eventsOnly: show === 'events',
+              }
+            : {})}
         />
       </Toolbar>
 
@@ -624,6 +866,129 @@ export function Tasks({
           fns: peopleFns,
           moves: peopleMoves,
         })}
+
+        {view === 'timeline' && (
+          <TimelineView
+            projectId={projectId}
+            projectKey={projectKey}
+            canWrite={canWrite}
+            revision={revision}
+            timeline={timeline}
+            tasks={tasks}
+            lists={lists}
+            people={people}
+            isShut={isShut}
+            narrow={narrow}
+            patch={patch}
+            undone={undone}
+            setOpen={setOpen}
+            canMake={canMake}
+            load={load}
+            more={more}
+            unread={unread}
+            taskWhat={taskWhat}
+            byColumn={byColumn}
+            moveTo={moveTo}
+            answers={{
+              open: panel,
+              on: 'timeline',
+              group,
+              sort,
+              dir,
+              who,
+              labels,
+              people,
+              meId,
+              allLabels,
+              lists,
+              list,
+              shows,
+              onShows: setShows,
+              onPick: onNavigate,
+            }}
+          />
+        )}
+
+        {view === 'calendar' && (
+          <>
+            <NewDialog
+              open={makingOn !== null}
+              /* Task or Event at its head: days drawn can be either. */
+              what={
+                hasTasks
+                  ? {
+                      ...(taskWhat() as Extract<What, { kind: 'task' }>),
+                      ...(makingOn ?? {}),
+                      orEvent: canMake,
+                      eventFirst: asCalendar,
+                      me: meId,
+                    }
+                  : {
+                      kind: 'event',
+                      projectId,
+                      ...(makingOn ? { starts: makingOn.starts ?? makingOn.due, due: makingOn.due } : {}),
+                      me: meId,
+                    }
+              }
+              onClose={() => setMakingOn(null)}
+              onMade={async () => {
+                await Promise.all([load(), events.refresh()])
+              }}
+            />
+            {/* The event open over the calendar, from its address. */}
+            <NewDialog
+              open={eventOpen !== null}
+              what={{ kind: 'event', projectId, ...(eventOpen ? { event: eventOpen } : {}), me: meId }}
+              onClose={closeEvent}
+              onMade={() => events.refresh()}
+            />
+            <CalendarView
+              makesEvent={asCalendar}
+              tasks={shownOnCalendar}
+              ready={calendarReady && events.ready}
+              cal={cal}
+              week={week}
+              canWrite={canWrite}
+              shows={{ id: shows.id, who: shows.who, repeats: shows.repeats }}
+              phone={phone}
+              onOpen={(c) => (c.event ? openEvent(c.event.id) : setOpen(c.id))}
+              onDates={calDates}
+              onDeleteEvent={deleteEvent}
+              onNear={(c) => c.event && ahead(c.event.id)}
+              {...(hasTasks ? { showing: { value: cal.show, onPick: cal.setShow } } : {})}
+              onMake={canMake ? (day) => setMakingOn({ due: day }) : undefined}
+              onDraw={canMake ? (from, to) => setMakingOn(from === to ? { due: to } : { due: to, starts: from }) : undefined}
+              who={calWho}
+              trayMore={() => void trayMore()}
+              todayInHead={!wide}
+              panel={
+                wide ? (
+                  <ViewPanel
+                    open={panel}
+                    on="calendar"
+                    group={group}
+                    sort={sort}
+                    dir={dir}
+                    who={who}
+                    labels={labels}
+                    status={status}
+                    people={people}
+                    meId={meId}
+                    allLabels={allLabels}
+                    lists={lists}
+                    list={list}
+                    shows={shows}
+                    onShows={setShows}
+                    onPick={onNavigate}
+                    {...(hasTasks ? { calShow: { value: cal.show, onPick: cal.setShow } } : {})}
+                    eventsOnly={show === 'events'}
+                    onToday={cal.toToday}
+                  />
+                ) : null
+              }
+            />
+          </>
+        )}
 
         {boardView({
           canMake,

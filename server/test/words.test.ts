@@ -8,6 +8,8 @@ import { app } from '../src/http/routes.js'
 import { outbox } from '../src/mail.js'
 import { issueApiToken, registerUser } from '../src/auth/flows.js'
 import { ERRORS_FR, ERRORS_FR_LIKE, frenchError, ERRORS_ZH, zhError } from '../src/words.js'
+import { applyEdits, type Edit, EDITS_MOST, EditRefused, WORDS_MOST } from '../src/mcp/edits.js'
+import { EditIdReused } from '../src/editIds.js'
 import { edition } from '../src/edition.js'
 import { LABELS_FR, LABELS_ZH, LISTS_FR, LISTS_ZH, SAMPLE, SAMPLE_FR, SAMPLE_ZH, TEMPLATES_FR, TEMPLATES_ZH } from '../src/templates.js'
 import { addPerson, bearerFor, closeDb, makeOwner, makeProject, stamp, uuidv7, withActor } from './helpers.js'
@@ -88,6 +90,13 @@ const NOT_WORDS = new Set([
   '',
 ])
 
+/**
+ * A point edit's refusal, said as `mcp/edits.ts` and `editIds.ts` word it
+ * with the caller's own words quoted — each one made and heard in French
+ * by the test after this one.
+ */
+const EDIT_REFUSALS = new Set(['result.message', 'result.not_edited', 'result.edit_id_used'])
+
 /** Everything `{ error: { message } }` can carry, as the code writes it. */
 function messages(): { where: string; message: string }[] {
   const all = sources()
@@ -103,7 +112,7 @@ function messages(): { where: string; message: string }[] {
     for (const m of text.matchAll(/\bmessage:\s*/g)) {
       const expr = expressionAt(text, m.index + m[0].length)
       const where = `${file}: message: ${expr.slice(0, 60)}`
-      if (NOT_WORDS.has(expr) || expr.startsWith('{')) continue
+      if (NOT_WORDS.has(expr) || EDIT_REFUSALS.has(expr) || expr.startsWith('{')) continue
       // Literals, and a choice between literals; a call's own arguments are not.
       const bare = expr.replace(/\.\w+\([^()]*\)/g, '')
       if (/^['`]/.test(bare) || /\?\s*['`]/.test(bare)) {
@@ -176,6 +185,50 @@ test('every message an error can carry has its Chinese', () => {
     const said = ERRORS_ZH[message]!
     assert.ok(said.trim() === said && said.length > 0, `${message}: no stray spaces, and never empty`)
   }
+})
+
+test('every refusal of a point edit has its French, made as the caller would meet it', () => {
+  const body = {
+    type: 'doc',
+    content: [
+      { type: 'paragraph', content: [{ type: 'text', text: 'Ship the build. Ship it.' }] },
+      { type: 'paragraph', content: [{ type: 'text', text: 'Then rest' }] },
+    ],
+  }
+  const said = (edits: Edit[], most?: number, of: unknown = body) => {
+    try {
+      applyEdits(of, edits, most)
+    } catch (e) {
+      assert.ok(e instanceof EditRefused, String(e))
+      return e.message
+    }
+    assert.fail('should be refused')
+  }
+  const refused = [
+    said([{ old: 'nowhere', new: 'x' }]),
+    said([{ old: 'Ship', new: 'Send' }]),
+    said([{ old: 'it.\n\nThen', new: 'x' }]),
+    said([{ old: 'x'.repeat(WORDS_MOST + 1), new: '' }]),
+    said([{ old: 'build', new: 'b'.repeat(500) }], 100),
+    said(Array.from({ length: EDITS_MOST + 1 }, () => ({ old: 'build', new: 'build' }))),
+    said([
+      { old: 'build', new: 'app' },
+      { old: 'gone', new: 'x' },
+    ]),
+    said([{ old: '', new: 'x' }]),
+    said([{ old: 'a', new: 'b', all: true }], undefined, {
+      type: 'doc',
+      content: [{ type: 'paragraph', content: [{ type: 'text', text: 'a '.repeat(1_001) }] }],
+    }),
+    said([{ old: 'x', new: 'y', all: true }], undefined, {
+      type: 'doc',
+      content: [{ type: 'paragraph', content: [{ type: 'mention', attrs: { id: 'm', label: 'xx' } }] }],
+    }),
+    new EditIdReused().message,
+    `${said([{ old: 'nowhere', new: 'x' }])} The document changed since it was read: read it again.`,
+  ]
+  for (const message of refused) assert.notEqual(frenchError(message), message, message)
+  assert.match(frenchError(refused[6]!), /^Modification 2 : "gone" ne figure pas dans le contenu\./)
 })
 
 test('the French is written to the rules of the web’s', () => {

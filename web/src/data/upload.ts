@@ -155,6 +155,11 @@ export function uploadsTo(home: string): string {
     const [, project, file] = home.split(':')
     return `/api/projects/${project}/uploads?into=${file}`
   }
+  /* Into a folder of Files — `folder:<project>:<folder>`. */
+  if (home.startsWith('folder:')) {
+    const [, project, folder] = home.split(':')
+    return `/api/projects/${project}/uploads?folder=${folder}`
+  }
   return `/api/projects/${home}/uploads`
 }
 

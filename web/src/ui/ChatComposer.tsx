@@ -115,6 +115,10 @@ type Props = {
       menu of moments. What was written
       leaves the line as a send does. */
   onSchedule?: (doc: { type: 'doc'; content: unknown[] }, text: string, at: Date) => void
+  /** The @ button on the bottom row. Off in a conversation with one other
+      person or agent, who is told every line anyway; `@` typed by hand
+      still names them — `docs/specs/chat-composer.md`. */
+  atButton?: boolean
 }
 
 export const ChatComposer = forwardRef<ChatComposerHandle, Props>(function ChatComposer(
@@ -135,6 +139,7 @@ export const ChatComposer = forwardRef<ChatComposerHandle, Props>(function ChatC
     onTyping,
     onEditLast,
     onSchedule,
+    atButton = true,
   },
   ref,
 ) {
@@ -761,7 +766,7 @@ export const ChatComposer = forwardRef<ChatComposerHandle, Props>(function ChatC
             )}
           </Popover>
         )}
-        {mark('at', W.mentionSomeone, calling?.kind === '@', () => begin('@'))}
+        {atButton && mark('at', W.mentionSomeone, calling?.kind === '@', () => begin('@'))}
         {mark('tasks', W.mentionTask, calling?.kind === '#' && only !== 'doc', () => begin('#', 'task'))}
         {mark('doc', W.mentionDoc, calling?.kind === '#' && only === 'doc', () => begin('#', 'doc'))}
         {editing ? (

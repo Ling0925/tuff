@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
+import { isWeekendIn, isoDayOf, leadOf, useWeek, weekOrder } from '../../data/week.js'
 import { createPortal } from 'react-dom'
 import { LOCALE, HEADS } from '../../data/words.js'
 import { KIT as W } from '../../words/kit.js'
@@ -36,8 +37,8 @@ export type RepeatField = {
  * calendar somebody can only click is worse than the native one it
  * replaced.
  */
-/* Monday first, in the language the screen reads in — `M T W` in English,
-   `L M M` in French. 1 January 2024 was a Monday. */
+/* Each ISO day's letter, in the language the screen reads in — `M T W` in
+   English, `L M M` in French. 1 January 2024 was a Monday. */
 const WEEKDAYS = Array.from({ length: 7 }, (_, i) => new Date(2024, 0, 1 + i, 12).toLocaleDateString(LOCALE, { weekday: 'narrow' }))
 /** `November 2026`, `novembre 2026`. */
 const monthAndYear = (d: Date) => d.toLocaleDateString(LOCALE, { month: 'long', year: 'numeric' })
@@ -62,10 +63,10 @@ function fromDay(on: string): Date {
  * wide and a month that starts on a Sunday would otherwise leave six blanks
  * at the top and a short last row.
  */
-function monthGrid(year: number, month: number): (Date | null)[] {
+function monthGrid(year: number, month: number, starts = 1): (Date | null)[] {
   const first = new Date(year, month, 1, 12)
-  /* `getDay` is Sunday-first, so Sunday's 0 becomes the seventh slot. */
-  const lead = (first.getDay() + 6) % 7
+  /* As many blanks as days between the week's first and the month's. */
+  const lead = leadOf(isoDayOf(first), starts)
   const days = new Date(year, month + 1, 0, 12).getDate()
   const out: (Date | null)[] = Array(lead).fill(null)
   for (let d = 1; d <= days; d++) out.push(new Date(year, month, d, 12))
@@ -88,12 +89,16 @@ function CalendarMenu({
   said,
   clearable = true,
   repeat,
+  project,
   onTake,
   onClose,
 }: {
   at: { x: number; y: number; r: number }
   value: string | null
   said: string
+  /** The project whose week it draws — its first day and its weekend,
+      the week spec; none is Monday and Saturday–Sunday. */
+  project?: string | null | undefined
   /** Whether "Clear" is offered — not for a date that must have one. */
   clearable?: boolean
   /** How a due date repeats, set at the calendar's foot. */
@@ -110,7 +115,8 @@ function CalendarMenu({
   const [shown, setShown] = useState(() => (value ? fromDay(value) : today))
   const [cursor, setCursor] = useState<string>(value ?? todayKey)
 
-  const grid = monthGrid(shown.getFullYear(), shown.getMonth())
+  const week = useWeek(project)
+  const grid = monthGrid(shown.getFullYear(), shown.getMonth(), week.starts)
   /* The second panel, beside the month. */
   const [repeating, setRepeating] = useState(false)
 
@@ -220,9 +226,9 @@ function CalendarMenu({
             </button>
           </div>
           <div className="grid grid-cols-7">
-            {WEEKDAYS.map((d, i) => (
-              <span key={i} className="flex h-8 items-center justify-center text-sm text-ink-3">
-                {d}
+            {weekOrder(week.starts).map((iso) => (
+              <span key={iso} data-weekday={iso} className="flex h-8 items-center justify-center text-sm text-ink-3">
+                {WEEKDAYS[iso - 1]}
               </span>
             ))}
             {grid.map((d, i) => {
@@ -248,7 +254,9 @@ function CalendarMenu({
                     /* The one chosen is filled, the way a toggle is: this
                        is the answer, and the rest are days it could be. */
                     background: on ? 'var(--accent)' : key === cursor ? 'var(--hover)' : undefined,
-                    color: on ? 'var(--on-accent)' : 'var(--ink)',
+                    /* The weekend's days quieter, as the timeline's
+                       weekend numbers are — the project's weekend. */
+                    color: on ? 'var(--on-accent)' : isWeekendIn(isoDayOf(d), week) ? 'var(--ink-3)' : 'var(--ink)',
                     /* Today is named by its weight rather than by a second
                        colour — the accent already means "this is the
                        answer", and two blues in one grid is two answers. */
@@ -341,7 +349,10 @@ export function DuePick({
   /** How it repeats — the loop in place of the calendar, the words in the
       label. */
   repeat,
+  project,
 }: {
+  /** The project whose week its calendar draws. */
+  project?: string | null | undefined
   value: string | null
   /** What this is the due date of, for whoever cannot see the cell. */
   said: string
@@ -424,6 +435,7 @@ export function DuePick({
           value={value}
           said={said}
           {...(repeat ? { repeat } : {})}
+          project={project}
           onTake={(on) => {
             setAt(null)
             onPick(on)
@@ -471,7 +483,10 @@ export function DateButton({
   style,
   children,
   repeat,
+  project,
 }: {
+  /** The project whose week its calendar draws. */
+  project?: string | null | undefined
   value: string | null
   onPick: (to: string | null) => void
   /** How it repeats, when this is a task's due date. */
@@ -518,6 +533,7 @@ export function DateButton({
           said={said}
           clearable={clearable}
           {...(repeat ? { repeat } : {})}
+          project={project}
           onTake={(on) => {
             setAt(null)
             onPick(on)

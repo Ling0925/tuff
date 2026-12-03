@@ -108,18 +108,33 @@ search.get('/search', async (c) => {
          known by — `docs/specs/docs.md`, "A document's mark". Read
          beside the function rather than in it: what it answers is a
          table type the policies' audit pinned down. */
+      /* And whether it is a folder, drawn as one in its colour. */
       const marks = found.length
-        ? await tx<{ id: string; mark_icon: string | null; mark_tint: number | null }[]>`
-            select id, mark_icon, mark_tint from file where id = any(${found.map((f) => f.id)}::uuid[])`
+        ? await tx<{ id: string; mark_icon: string | null; mark_tint: number | null; is_folder: boolean }[]>`
+            select id, mark_icon, mark_tint, (body is null and url is null and storage_key is null) as is_folder
+            from file where id = any(${found.map((f) => f.id)}::uuid[])`
         : []
       const markOf = new Map(marks.map((m) => [m.id, m]))
-      add(found.map((f) => ({ ...f, mark_icon: markOf.get(f.id)?.mark_icon ?? null, mark_tint: markOf.get(f.id)?.mark_tint ?? null })))
+      add(
+        found.map((f) => ({
+          ...f,
+          mark_icon: markOf.get(f.id)?.mark_icon ?? null,
+          mark_tint: markOf.get(f.id)?.mark_tint ?? null,
+          ...(markOf.get(f.id)?.is_folder ? { is_folder: true } : {}),
+        })),
+      )
     }
     /* What was said in chat, in the rooms this person may read, after the
        rest. Only when asked for by name: an
        app from before draws a found message as a row it cannot open. */
     if (types.includes('message')) {
       add(await tx`select 'message' as type, * from search_messages(${q}, ${project}::uuid)`)
+    }
+    /* Events, by name and by their notes. Only
+       when asked for by name, as messages are: an app from before has no
+       screen to open one on. */
+    if (types.includes('event')) {
+      add(await tx`select 'event' as type, * from search_events(${q}, ${project}::uuid)`)
     }
     return out
   })

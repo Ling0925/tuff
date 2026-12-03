@@ -22,6 +22,8 @@ export type Task = {
   /** When it last changed — with its list, what says an agent is at it. */
   updated_at?: string | null
   due_on: string | null
+  /** The day it starts, never after `due_on`. */
+  starts_on?: string | null
   /** How urgent, or nothing. */
   priority: Priority | null
   /** The words on it. */
@@ -166,6 +168,9 @@ export function chainKeys(rows: Task[], column: string, run: Task[], after: stri
 const ORDERS: Record<string, (a: Task, b: Task) => number> = {
   // Undated work sits after dated work rather than being hidden by it.
   due: (a, b) => (a.due_on ?? '9999').localeCompare(b.due_on ?? '9999'),
+  /* By the day it starts, for the timeline — a task with no start by its
+     due date, and undated work after both. */
+  start: (a, b) => (a.starts_on ?? a.due_on ?? '9999').localeCompare(b.starts_on ?? b.due_on ?? '9999'),
   recent: (a, b) => b.decided_at.localeCompare(a.decided_at),
   /* Newest first, and by id between two made in the same instant — ids
      are made in time order too, so the order is total and nothing a row
@@ -186,6 +191,7 @@ export const SORT_SAID: Record<string, string> = {
   title: W.sortTitle,
   cycle: W.sortCycle,
   created: W.sortCreated,
+  start: W.sortStart,
 }
 
 /** In the order asked for, and the other way up if that is what was asked. */

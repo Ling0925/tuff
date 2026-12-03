@@ -111,6 +111,11 @@ export const TASK_DETAIL = say({
     (title: string) => `Échéance de ${title}`,
     (title: string) => `${title} 的截止日期`,
   ],
+  startDateOf: [
+    (title: string) => `Start date of ${title}`,
+    (title: string) => `Date de début de ${title}`,
+    (title: string) => `${title} 的开始日期`,
+  ],
   noHistory: ['No history yet', 'Aucun historique pour l’instant', '还没有历史记录'],
   seeMoreInActivity: ['See more in Activity', 'Voir plus dans Activité', '在「动态」中查看更多'],
   /* No time logged — a time is masculine. */

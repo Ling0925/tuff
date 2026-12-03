@@ -15,6 +15,18 @@
 }
 
 /*
+ * `touch:` — a phone's or a tablet's screen, told apart from the first
+ * frame by the stylesheet rather than by a script that runs later: what is
+ * not for a phone (the landing's Mac download) is never drawn there, so
+ * nothing moves when the script would have found out.
+ */
+@custom-variant touch {
+  @media (hover: none) and (pointer: coarse) {
+    @slot;
+  }
+}
+
+/*
  * Something shown while the pointer is over the thing it belongs to.
  *
  * Tailwind's `group-hover:` writes "under a hovered `:where(.group)`", and
@@ -407,6 +419,9 @@
    * it is over.
    */
   --hover: rgb(38 38 88 / 0.06);
+  /* A card's ground with the hover over it, as one colour: what a title
+     drawn on a lit timeline row is outlined in (`timeline.md`). */
+  --card-lit: color-mix(in srgb, var(--card) 94%, rgb(38 38 88));
   --track: rgb(0 0 0 / 0.05);
   --track-on: #ffffff;
   /* The ground of a quiet control — a button beside the one action, a
@@ -455,6 +470,12 @@
    */
   --due: #c93400;
   --danger: #ff3b30;
+  /* Today on a calendar: Apple Calendar's mark, the system red filled
+     round the day's number. The same
+     red as danger, named apart: it says where you are, not that anything
+     is wrong, and the two may part. */
+  --today: #ff3b30;
+  --on-today: #ffffff;
   /* The ground under a red row a pointer is on — a menu's Delete. The
      danger itself at a tenth, so the row reads as the same red thing lit
      rather than as a grey highlight on red words. */
@@ -656,6 +677,20 @@
    * and the two together read as a screen indented twice.
    */
   --gutter: 24px;
+
+  /*
+   * The reading measure: how wide a task's column and a document's are.
+   *
+   * Seventy characters of the 15-pixel body is 661 pixels in the system
+   * face, and this is that on the grid. It was the text alone that was held
+   * to it, by a `max-width: 70ch` on each paragraph, while pictures, tables,
+   * callouts, the GitHub card and the comments ran on to a column of 800 —
+   * so the page had two right edges, and everything that was not a line of
+   * words stood out past the words. Now the column is the measure and every
+   * block in it takes the whole of it, as Notion's page does: one edge for
+   * everything. `docs/specs/task-screen.md`.
+   */
+  --measure: 660px;
 
   /*
    * The gap between the ground and what floats on it, and the corner they
@@ -875,6 +910,24 @@
     background: transparent;
   }
 
+  /* While rows are carried, and until the hand moves after: only the
+     carried one answers the pointer. The others slide under it with their
+     own grounds — the selected one's going with its row — and none of them
+     lights for a pointer passing over it on the way. `useLift`. */
+  [data-dragging] [data-lift]:not([data-lifted]) {
+    pointer-events: none;
+  }
+  /* After the drop the rows still take a press — a tap that does not move
+     is a press — and only stay unlit until the hand moves. */
+  [data-dragging] [data-row]:hover:not([data-selected]),
+  [data-lift-settling] [data-row]:hover:not([data-selected]) {
+    background: transparent;
+  }
+  [data-dragging] [data-control]:hover::after,
+  [data-lift-settling] [data-control]:hover::after {
+    opacity: 0;
+  }
+
   /* Numbers in a column line up; a date that jitters as it changes reads as
      the row moving. */
   .tabular-nums {
@@ -1012,6 +1065,13 @@
 
   .no-select {
     user-select: none;
+  }
+
+  /* While a card is carried, nothing selects — the description it crosses
+     included, which is a `p` and asks for selection above (`useDrag`). */
+  html[data-no-select] * {
+    user-select: none !important;
+    -webkit-user-select: none !important;
   }
 
   /*
@@ -1421,6 +1481,7 @@
     --art-mid: #aeaeb2;
     --art-lo: #c7c7cc;
     --hover: rgb(38 38 88 / 0.1);
+    --card-lit: color-mix(in srgb, var(--card) 90%, rgb(38 38 88));
     --line: rgb(0 0 0 / 0.22);
     --ink-2: var(--n-8);
     --ink-3: var(--n-7);
@@ -1524,6 +1585,7 @@
   --side-ink: #8f8f97;
 
   --hover: rgb(255 255 255 / 0.06);
+  --card-lit: color-mix(in srgb, var(--card) 94%, #ffffff);
   --track: rgb(255 255 255 / 0.05);
   --track-on: var(--n-5);
   /*
@@ -1559,6 +1621,8 @@
   --on-accent: #ffffff;
   --due: #ff9f0a;
   --danger: #ff453a;
+  --today: #ff453a;
+  --on-today: #ffffff;
   --gh-open: #3fb950;
   --gh-merged: #ab7df8;
   --gh-closed: #f85149;
@@ -2009,14 +2073,12 @@
   margin-top: 0.8em;
 }
 /*
- * The measure. Words wider than about seventy characters make the eye lose
- * its place on the way back, and a task's description or a document at 800
- * wide was a hundred and ten. Tables, code and pictures keep the whole
- * width — they are not lines to be read back along.
+ * No measure of its own. Words wider than about seventy characters make
+ * the eye lose its place on the way back, and that is held by the column a
+ * body stands in — `--measure` — not by each paragraph: held here, the
+ * words stopped at seventy while the pictures, tables and callouts under
+ * them ran to the column's edge, and the page had two right edges.
  */
-.prose-body .ProseMirror > :is(p, h1, h2, h3, ul, ol, blockquote) {
-  max-width: 70ch;
-}
 .prose-body .ProseMirror h1,
 .prose-body .ProseMirror h2,
 .prose-body .ProseMirror h3 {
@@ -2503,7 +2565,7 @@ html[data-follow] .prose-body .ProseMirror a {
   font-weight: 500;
 }
 /* The chat's line: a message, not a page — its own density, not a
-   document's: tighter lines, tighter blocks, no measure. */
+   document's: tighter lines, tighter blocks. */
 .chat-field .ProseMirror {
   line-height: 1.43;
 }
@@ -2513,9 +2575,6 @@ html[data-follow] .prose-body .ProseMirror a {
 .chat-field .ProseMirror li + li,
 .chat-field .ProseMirror li > * + * {
   margin-top: 0;
-}
-.chat-field .ProseMirror > :is(p, h1, h2, h3, ul, ol, blockquote) {
-  max-width: none;
 }
 .prose-body .ProseMirror a {
   color: var(--accent);
@@ -2975,7 +3034,13 @@ html[data-follow] .prose-body .ProseMirror a {
    than a gutter in from it; the words keep their column. */
 .reads {
   margin-inline: calc(-1 * var(--gutter));
-  padding-inline: max(var(--gutter), calc((100% - 800px) / 2 + var(--gutter)));
+  padding-inline: max(var(--gutter), calc((100% - var(--reads, 800px)) / 2 + var(--gutter)));
+}
+/* A document's or an announcement's column: the reading measure, the width
+   an open task's column is held to, so the three things a project opens
+   stand in one column with one right edge. */
+.reads.at-measure {
+  --reads: var(--measure);
 }
 
 /* A message opened from what was found in its room: lit for a moment, so the
@@ -2994,11 +3059,17 @@ html[data-follow] .prose-body .ProseMirror a {
 }
 
 /*
- * A thread opening beside the room: the frame and the bar over it widen by
- * the thread's width while the thread grows from nothing, on one curve over
- * one fifth of a second, so the room itself keeps its width the whole way.
- * And the same way shut: the pane is kept while it folds back to nothing
- * and the frame and the bar narrow with it. `docs/specs/chat-threads.md`.
+ * A thread, or what was shared, beside the room — `docs/specs/chat-threads.md`.
+ *
+ * It used to grow from nothing while the frame eased its width, and where
+ * the window had no room for both at full width the room's column changed
+ * width every frame: every picture in it was laid out again each frame and
+ * stepped through its sizes. Now the frame and the pane take their widths
+ * at once, and what moves is drawn with transform and opacity — the pane
+ * sliding sixteen in from the right and fading up, back out the same way
+ * when it shuts, while the room slides from where it stood (`Chat.tsx`).
+ * `.thread-ease` is the project's bar on a phone-width tool, which still
+ * follows a thread's width the old way.
  */
 .thread-ease {
   transition: max-width 200ms cubic-bezier(0.23, 1, 0.32, 1);
@@ -3006,25 +3077,31 @@ html[data-follow] .prose-body .ProseMirror a {
 .thread-beside {
   /* The thread at the reader's width (`chat/threadWidth.ts`) and the gap. */
   width: calc(var(--thread-w, 360px) + 24px);
-  transition: width 200ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.thread-pane {
+  transition:
+    opacity 200ms cubic-bezier(0.23, 1, 0.32, 1),
+    transform 200ms cubic-bezier(0.23, 1, 0.32, 1);
 }
 @starting-style {
-  .thread-beside {
-    width: 0;
+  .thread-pane {
+    opacity: 0;
+    transform: translateX(16px);
   }
 }
-.thread-beside[data-thread-shutting] {
-  width: 0;
+[data-thread-shutting] > .thread-pane {
+  opacity: 0;
+  transform: translateX(16px);
 }
 @media (prefers-reduced-motion: reduce) {
   .thread-ease,
-  .thread-beside {
+  .thread-pane {
     transition: none;
   }
 }
 /* Its handle held: the pane, its frame and the bar follow the pointer. */
 [data-thread-dragging] .thread-ease,
-[data-thread-dragging] .thread-beside {
+[data-thread-dragging] .thread-pane {
   transition: none;
 }
 
@@ -4348,7 +4425,8 @@ aside[data-moving] > [data-fluid] {
  * block rather than the block answering.
  */
 [data-band-block],
-[data-fold-block] {
+[data-fold-block],
+[data-band-ground] {
   transition: background-color 120ms var(--ease-out);
 }
 @media (hover: hover) {
@@ -4359,7 +4437,8 @@ aside[data-moving] > [data-fluid] {
 }
 @media (prefers-reduced-motion: reduce) {
   [data-band-block],
-  [data-fold-block] {
+  [data-fold-block],
+  [data-band-ground] {
     transition: none;
   }
 }
@@ -4504,5 +4583,338 @@ aside[data-moving] > [data-fluid] {
   html[data-mac-glass][data-theme='dark'] [data-top-bar],
   html[data-mac-glass][data-theme='dark'] [data-side-column] {
     --ink-3: #85858c;
+  }
+}
+
+/* Dragging in Files.
+   A target (a folder's row, a step of the path) is outlined, dashed, while
+   anything it could take is held, and filled while the pointer is on it.
+   The outline is a layer of its own that comes in on opacity, behind the
+   row's words (`isolate`, `z-index: -1`), so nothing the row holds moves. */
+.drop-target {
+  position: relative;
+  isolation: isolate;
+}
+.drop-target::after {
+  content: '';
+  position: absolute;
+  inset: 4px;
+  z-index: -1;
+  border-radius: var(--r-row);
+  border: 2px dashed var(--accent);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 150ms var(--ease-out);
+}
+.drop-target[data-drop='ready']::after {
+  opacity: 0.48;
+}
+.drop-target[data-drop='over']::after {
+  opacity: 1;
+  border-style: solid;
+  background: var(--accent-soft);
+}
+/* The row picked up stays where it was, dimmed, until it is let go. */
+[data-dragging] {
+  opacity: 0.4;
+  transition: opacity 150ms var(--ease-out);
+}
+/* The card in the hand comes in a little small and faded. */
+.drag-card {
+  transition:
+    opacity 150ms var(--ease-out),
+    transform 150ms var(--ease-out);
+}
+@starting-style {
+  .drag-card {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .drop-target::after,
+  [data-dragging],
+  .drag-card {
+    transition: none;
+  }
+}
+
+/*
+ * The timeline's bars. A bar under the pointer
+ * shows its two ends as handles; a finger gets them on a hold, and a bar
+ * being carried keeps them. Hovering a bar lights its own arrows and fades
+ * the others, in the arrows' own opacity.
+ */
+[data-bar] [data-grip-mark] {
+  opacity: 0;
+  transition: opacity 150ms var(--ease-out);
+}
+/* A diamond opens into its day's bar under the pointer, so its ends can be
+   taken: the bar grows out from the diamond's middle, and the diamond goes
+   as it comes. Held and carried, it stays open. */
+[data-bar][data-opens] [data-diamond-day] {
+  opacity: 0;
+  transform: scaleX(0.4);
+  transition:
+    opacity 150ms var(--ease-out),
+    transform 150ms var(--ease-out);
+}
+[data-bar][data-opens] [data-diamond-mark] {
+  transition: opacity 150ms var(--ease-out);
+}
+[data-bar][data-opens][data-held] [data-diamond-day],
+[data-bar][data-opens][data-carried] [data-diamond-day] {
+  opacity: 1;
+  transform: none;
+}
+[data-bar][data-opens][data-held] [data-diamond-mark],
+[data-bar][data-opens][data-carried] [data-diamond-mark] {
+  opacity: 0;
+}
+@media (hover: hover) and (pointer: fine) {
+  [data-bar][data-opens]:hover [data-diamond-day] {
+    opacity: 1;
+    transform: none;
+  }
+  [data-bar][data-opens]:hover [data-diamond-mark] {
+    opacity: 0;
+  }
+}
+@media (hover: hover) and (pointer: fine) {
+  [data-bar]:hover [data-grip-mark] {
+    opacity: 1;
+  }
+}
+[data-bar][data-held] [data-grip-mark],
+[data-bar][data-carried] [data-grip-mark] {
+  opacity: 1;
+}
+[data-arrows] path {
+  transition: opacity 150ms var(--ease-out);
+}
+/* A row lights under the pointer, its name and its days together, in the
+   board's own hover over the band's ground; + Add task too, its plus and
+   words stepping up from quiet to the row's ink. */
+/*
+ * Lit as the other lists light, over 150 ms rather than at once: how lit a
+ * row is is one number, `--tl-lit`, registered so it can move, and the
+ * hover's tint and the ground the titles' outline is cut from are both
+ * mixed from it — so they arrive together and leave together.
+ */
+@property --tl-lit {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+[data-timeline-row],
+[data-timeline-add] {
+  --tl-lit: 0;
+  --tl-ground: color-mix(in srgb, var(--card-lit) calc(var(--tl-lit) * 100%), var(--card));
+  transition: --tl-lit 150ms var(--ease-out);
+}
+[data-timeline-row],
+[data-timeline-row] [data-timeline-name],
+[data-timeline-add],
+[data-timeline-add] [data-timeline-add-cell] {
+  background-image: linear-gradient(
+    color-mix(in srgb, var(--hover) calc(var(--tl-lit) * 100%), transparent),
+    color-mix(in srgb, var(--hover) calc(var(--tl-lit) * 100%), transparent)
+  );
+}
+[data-timeline-add] button {
+  transition: color 150ms var(--ease-out);
+}
+/* The lines over and under a lit row go while it is lit: a lit row is its
+   own shape, and the boundaries it has with the rows beside it are not
+   there while it is — as the list's rows. */
+[data-row-rule] {
+  transition: opacity 150ms var(--ease-out);
+}
+@media (hover: hover) and (pointer: fine) {
+  [data-timeline-row]:hover,
+  [data-timeline-add]:hover {
+    --tl-lit: 1;
+  }
+  [data-timeline-add]:hover button {
+    color: var(--ink);
+  }
+  [data-timeline-row]:hover [data-row-rule],
+  [data-timeline-add]:hover [data-row-rule],
+  [data-timeline-row]:hover + [data-timeline-row] [data-row-rule],
+  [data-timeline-row]:hover + [data-timeline-add] [data-row-rule],
+  [data-timeline-add]:hover + [data-timeline-row] [data-row-rule] {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-bar][data-opens] [data-diamond-day],
+  [data-bar][data-opens] [data-diamond-mark],
+  [data-bar] [data-grip-mark],
+  [data-arrows] path,
+  [data-timeline-row],
+  [data-timeline-add],
+  [data-timeline-add] button,
+  [data-row-rule] {
+    transition: none;
+  }
+}
+
+/*
+ * The calendar — `ui/tasks/calendarView.tsx`.
+ * A row of the tray lit lets go of the lines beside it, as the list's
+ * rows do; and a day's + comes in under the pointer, over 150 ms. A finger
+ * has no pointer to bring it, and makes a task from the bar instead.
+ */
+[data-cal-add] {
+  opacity: 0;
+  transition:
+    opacity 150ms var(--ease-out),
+    color 150ms var(--ease-out);
+}
+[data-cal-add]:focus-visible {
+  opacity: 1;
+}
+@media (hover: hover) {
+  [data-cal-day]:hover [data-cal-add] {
+    opacity: 1;
+  }
+}
+@media (hover: none) {
+  [data-cal-add] {
+    display: none;
+  }
+}
+@media (hover: hover) and (pointer: fine) {
+  [data-cal-tray-task]:hover [data-row-rule],
+  [data-cal-tray-task]:hover + [data-cal-tray-task] [data-row-rule],
+  [data-cal-agenda-task]:hover [data-row-rule],
+  [data-cal-agenda-task]:hover + [data-cal-agenda-task] [data-row-rule] {
+    opacity: 0;
+  }
+}
+/* A task's ends on the calendar, as the timeline's bars show theirs: under
+   the pointer, on a finger's hold, and while one is carried. A deadline
+   opens into its day's bar to show them, its title in the ink that reads
+   on the bar. */
+[data-cal-task] [data-grip-mark] {
+  opacity: 0;
+  transition: opacity 150ms var(--ease-out);
+}
+/* Faded in and never scaled: the day's bar is the item's own width the
+   whole time, a short pill in the row's middle while it grew was what the
+   author caught. */
+[data-cal-task][data-opens] [data-diamond-day] {
+  opacity: 0;
+  transition: opacity 150ms var(--ease-out);
+}
+[data-cal-task][data-opens] [data-diamond-mark] {
+  transition: opacity 150ms var(--ease-out);
+}
+[data-cal-task][data-held] [data-grip-mark],
+[data-cal-task][data-carried] [data-grip-mark] {
+  opacity: 1;
+}
+[data-cal-task][data-opens][data-held] [data-diamond-day],
+[data-cal-task][data-opens][data-carried] [data-diamond-day] {
+  opacity: 1;
+}
+[data-cal-task][data-opens][data-held],
+[data-cal-task][data-opens][data-carried] {
+  color: var(--cal-on) !important;
+}
+[data-cal-task][data-opens][data-held] [data-diamond-mark],
+[data-cal-task][data-opens][data-carried] [data-diamond-mark] {
+  opacity: 0;
+}
+@media (hover: hover) and (pointer: fine) {
+  [data-cal-task]:hover [data-grip-mark] {
+    opacity: 1;
+  }
+  [data-cal-task][data-opens]:hover [data-diamond-day] {
+    opacity: 1;
+  }
+  [data-cal-task][data-opens]:hover {
+    color: var(--cal-on) !important;
+  }
+  [data-cal-task][data-opens]:hover [data-diamond-mark] {
+    opacity: 0;
+  }
+}
+/* A bar under the pointer: a wash of its own ink over its colour, darker
+   on a light bar and lighter on a dark one, as a row's hover is — the
+   author's ask. Not while held or carried, which are lifted instead. */
+[data-cal-task]:is([data-kind="bar"], [data-kind="event"])::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: currentColor;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 150ms var(--ease-out);
+}
+@media (hover: hover) and (pointer: fine) {
+  :root:not([data-no-select]) [data-cal-task]:is([data-kind="bar"], [data-kind="event"]):not([data-carried], [data-held]):hover::after {
+    opacity: 0.12;
+  }
+}
+/* While one is carried the hand is the carry's — grabbing, or the arrows
+   of an end — over every bar it passes, the carried one too. */
+:root[data-no-select] :is([data-cal-task], [data-cal-tray-task]) {
+  cursor: inherit !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-cal-task]::after,
+  [data-cal-add],
+  [data-cal-task] [data-grip-mark],
+  [data-cal-task][data-opens] [data-diamond-day],
+  [data-cal-task][data-opens] [data-diamond-mark] {
+    transition: none;
+  }
+}
+
+/*
+ * Nobody on a task, on a bar of its list's colour: the empty face is not
+ * drawn until the bar is under the pointer — a grey disc on purple or on
+ * grey read as a smudge — and then in the bar's own ink, a quarter strong,
+ * so it reads as part of the bar.
+ */
+[data-cal-task] [data-cal-who] [data-who=""] {
+  opacity: 0;
+  transition: opacity 150ms var(--ease-out);
+}
+[data-cal-task] [data-cal-who] [data-who=""] > span {
+  background: color-mix(in srgb, currentColor 24%, transparent) !important;
+  color: inherit !important;
+  opacity: 1 !important;
+}
+@media (hover: hover) and (pointer: fine) {
+  [data-cal-task]:hover [data-cal-who] [data-who=""],
+  [data-cal-task] [data-cal-who] [data-who=""][aria-expanded="true"] {
+    opacity: 1;
+  }
+}
+@media (hover: none) {
+  [data-cal-task] [data-cal-who] [data-who=""] {
+    opacity: 1;
+  }
+}
+/* And it takes no room while it is not drawn: the title runs on to the
+   task's end, and gives the face its slot only under the pointer — the
+   ellipsis moving, nothing else. */
+@media (hover: hover) and (pointer: fine) {
+  [data-cal-task] [data-cal-who]:has([data-who=""]) {
+    position: absolute;
+    right: 4px;
+    top: 50%;
+    transform: translateY(-50%);
+  }
+  [data-cal-task]:hover:has([data-cal-who] [data-who=""]) [data-cal-title-text] {
+    padding-right: 24px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-cal-task] [data-cal-who] [data-who=""] {
+    transition: none;
   }
 }

@@ -193,7 +193,7 @@ test('the lists land each on its own: a slow Antigravity holds neither the other
   assert.deepEqual(Object.keys(lists.get({ codex: { path: '/x' } })), ['codex'])
 })
 
-test('Antigravity is asked only of a runner that starts it', async () => {
+test('Antigravity is asked only on a machine that has it', async () => {
   const dir = tmp()
   const marker = join(dir, 'asked')
   const agy = join(dir, 'agy')
@@ -203,11 +203,10 @@ test('Antigravity is asked only of a runner that starts it', async () => {
     { mode: 0o755 },
   )
   const found = { agy: { path: agy } }
-  const off = modelLists({ env: { HOME: tmp() } })
-  await off.refresh(found)
-  assert.deepEqual(off.get(found), {})
+  const none = modelLists({ env: { HOME: tmp() } })
+  await none.refresh({ agy: { path: agy, missing: true } })
   assert.equal(existsSync(marker), false)
-  const on = modelLists({ env: { HOME: tmp() }, agy: true })
+  const on = modelLists({ env: { HOME: tmp() } })
   await on.refresh(found)
   assert.deepEqual(on.get(found), { agy: [{ id: 'gemini-4', name: 'Gemini 4' }] })
   assert.equal(existsSync(marker), true)

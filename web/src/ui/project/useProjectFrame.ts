@@ -1,6 +1,8 @@
 import { useState, useRef, useCallback, useEffect } from 'react'
 import { useWidth, useWide, usePhone } from '../kit.jsx'
-import { tabs } from '../../data/tools.js'
+import { carried, tabs, toolsOf, useToolOrder } from '../../data/tools.js'
+import { useLift } from '../useLift.js'
+import { saveOrder, useOrderUndo } from './toolOrder.js'
 import { warmRoom } from '../../data/warm.js'
 import { digit } from '../../data/keys.js'
 import { roomCount } from '../Sidebar.jsx'
@@ -20,9 +22,10 @@ export function useProjectFrame({
   tool,
   objectId,
   navigate,
+  onChanged,
 }: { navigate: ProjectProps['onNavigate'] } & Pick<
   ProjectProps,
-  'project' | 'canReadActivity' | 'rooms' | 'waitingPosts' | 'can' | 'tool' | 'objectId'
+  'project' | 'canReadActivity' | 'rooms' | 'waitingPosts' | 'can' | 'tool' | 'objectId' | 'onChanged'
 >) {
   /* Settings is the holder of `manage`'s — the owner, or whoever was given it. */
   const canSettings = can.includes('project.tools')
@@ -52,8 +55,6 @@ export function useProjectFrame({
   /* Files' rows are read a page at a time, one list per kind and whose —
      `useProjectContent`. */
 
-  /** Which folder is being looked into; null is the top level. */
-  const [folder] = useState<string | null>(null)
   /** Bumped by the socket, so the tools below refetch too. */
   const [beat, setBeat] = useState(0)
   /* State and not a ref: the portal has to render again once the node is
@@ -86,11 +87,30 @@ export function useProjectFrame({
      type; `tools` is the four the contract names. Widened at the comparison
      rather than loosening the type, because the question here is "is this
      one of them" and the answer for anything else is no. */
-  const has = (t: string) => (project.tools as readonly string[]).includes(t)
-  const shown = tool && ((tool === 'settings' && canSettings) || tool === 'activity' || has(tool)) ? tool : firstTool(project.tools)
+  /* The five, the Calendar among them where it is on, in the project's
+     order. */
+  const order = useToolOrder(project)
+  const five = toolsOf(project)
+  /* Carried into another order in the column, by whoever may change the
+     project's tools; ⌘Z takes the last move back. */
+  const arranged = five.filter((t) => t !== 'activity' && t !== 'settings')
+  const { lift: liftTool } = useLift(arranged, canSettings, (id, to) => {
+    void saveOrder(project.id, carried(order, arranged, id, to), order, onChanged)
+  })
+  useOrderUndo()
+  const has = (t: string) => five.includes(t)
+  /* The Calendar is a tab of a project with tasks — the work seen by date,
+     its events among it — and an event's address opens it with the event's
+     window over it: `events` is a word in the address, not a tab. */
+  const shown =
+    (tool === 'events' || tool === 'calendar') && has('calendar')
+      ? 'calendar'
+      : tool && ((tool === 'settings' && canSettings) || tool === 'activity' || has(tool))
+        ? tool
+        : firstTool(five)
 
   /*
-   * 1…6 open the tabs, in the order they are drawn.
+   * 1…7 open the tabs, in the order they are drawn.
    *
    * The numbers are positions and not names: `2` is whatever is second in
    * this project, which for a project with every tool is Chat and for one
@@ -104,6 +124,9 @@ export function useProjectFrame({
    * own digits are picking — a menu open over the list is one question, and
    * answering it with a tab switch is the wrong answer to it.
    */
+  /* The tabs in the project's order as drawn now, a drag's included. */
+  const keyed = useRef<string[]>([])
+  keyed.current = tabs(five, canReadActivity, canSettings)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return
@@ -114,14 +137,14 @@ export function useProjectFrame({
       if (el && ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName)) return
       if (document.querySelector('[role="dialog"], [data-testid="palette-input"]')) return
       if (document.querySelector('[data-status-menu],[data-priority-menu],[data-who-menu]')) return
-      const where = tabs(project.tools as string[], canReadActivity, canSettings)[n - 1]
+      const where = keyed.current[n - 1]
       if (!where) return
       e.preventDefault()
       onNavigate({ tool: where, objectId: null })
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [project.tools, canReadActivity, canSettings, onNavigate])
+  }, [onNavigate])
 
   /*
    * The measure the pane is held to, and the tool that is not.
@@ -162,9 +185,14 @@ export function useProjectFrame({
   /* A task or a document open: its head runs the width, padded the same
      on every side, with a line under it — one head for the two things a
      project opens. `docs/specs/docs.md`. */
-  const objectHead = (shown === 'tasks' || shown === 'files' || shown === 'posts') && Boolean(objectId)
+  const objectHead =
+    (shown === 'tasks' || shown === 'calendar' || shown === 'files' || shown === 'posts') && Boolean(objectId) && tool !== 'events'
+  /* The Chat tab on anything wider than a phone: its head is the room's
+     bar, as the room has from the sidebar — across the sheet, padded eight
+     on every side, with the line under it. `docs/specs/room-people.md`. */
+  const roomBar = shown === 'messages' && !phone
   const barHeld =
-    shown === 'tasks' || objectHead
+    shown === 'tasks' || shown === 'calendar' || objectHead || roomBar
       ? ''
       : shown === 'messages'
         ? `thread-ease ${threadWide ? 'max-w-[calc(824px+var(--thread-w,360px)+2*var(--gutter))]' : measure}`
@@ -205,11 +233,18 @@ export function useProjectFrame({
     idle(warmRooms)
   }, [warmRooms, shown])
 
-  const available = [...project.tools].sort().join(',')
+  const available = [...five].sort().join(',')
   // biome-ignore lint/correctness/useExhaustiveDependencies: a project opened without a tab, or on one it no longer has, goes to its first: asked when the project, its tools or the tab change
   useEffect(() => {
-    if (tool && ((tool === 'settings' && canSettings) || tool === 'activity' || has(tool))) return
-    onNavigate({ tool: firstTool(project.tools) })
+    if (
+      tool &&
+      ((tool === 'settings' && canSettings) ||
+        tool === 'activity' ||
+        has(tool) ||
+        ((tool === 'events' || tool === 'calendar') && has('calendar')))
+    )
+      return
+    onNavigate({ tool: firstTool(five) })
   }, [project.id, available, tool])
 
   /*
@@ -229,7 +264,6 @@ export function useProjectFrame({
     onNavigate,
     posts,
     setPosts,
-    folder,
     beat,
     setBeat,
     slot,
@@ -243,10 +277,12 @@ export function useProjectFrame({
     held,
     setThreadWide,
     objectHead,
+    roomBar,
     barHeld,
     waiting,
     warmRooms,
     asked,
+    liftTool,
   } as const
 }
 export type ProjectFrame = ReturnType<typeof useProjectFrame>

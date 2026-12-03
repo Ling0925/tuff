@@ -185,7 +185,7 @@ export function Activity({
   )
 }
 
-const TOOL: Record<string, string> = { task: 'tasks', post: 'posts', file: 'files' }
+const TOOL: Record<string, string> = { task: 'tasks', post: 'posts', file: 'files', event: 'events' }
 
 /**
  * One line of the feed — a project's Activity, and an agent's latest on its

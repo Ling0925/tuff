@@ -31,6 +31,19 @@ task body uses, so what it sends is drawn by `Doc` like every other body.
   pointer, filtered as one types; ↑↓ choose, Enter or Tab take, Escape
   leaves. The pick is a `mention` node `{ id, label }`, and the server tells
   that person (`mentionedIds` reads the node — `docs/api.md`, Inbox).
+- **No @ button with one other person or agent**. A direct
+  conversation of two is already addressed to the other one: a person is
+  told every message in it, and an agent takes every line said
+  to it there as a mention, with or without its name. A button to call in the one person who is already being spoken
+  to is a control that does nothing, so the line there has none — not in
+  the room, its threads, or a message being edited. `@` typed by hand still
+  opens the list and still names them: a person then finds it under
+  Mentions as well as in the room, and an agent is told once either way —
+  one note per person per message, the mention ranking above the message —
+  so nothing it does is wrong, only unnecessary. In a group conversation
+  of three or more the button stays: there everybody is told every
+  message, but an agent hears only its name, and naming one person is how
+  a question in a group is put to them.
 - **The clip** is where it was, first on the bottom row, and only in a
   project's room — a file is a row in a project's Docs.
 

@@ -479,7 +479,7 @@ async function reach(url: string, init: RequestInit): Promise<Response> {
   }
 }
 
-async function call<T>(path: string, init: RequestInit): Promise<T> {
+async function call<T>(path: string, init: RequestInit, raw = false): Promise<T> {
   /* On a board's page, the board's own routes — `data/boardApi.ts`. */
   const secret = boardSecret()
   if (secret) return callBoard<T>(path, init, secret)
@@ -533,7 +533,28 @@ async function call<T>(path: string, init: RequestInit): Promise<T> {
   /* Done, with nothing to say: an empty body read as JSON throws, and a
      disconnect that worked looked as if it had not. */
   if (res.status === 204) return undefined as T
+  if (raw) return res as T
   return (await res.json()) as T
+}
+
+/**
+ * A file the server makes — a document downloaded, the download docs spec —
+ * with the name it gives it (`content-disposition`, its UTF-8 spelling first).
+ * Through the same door as every other read: the session, its renewal, a
+ * refusal said in the reader's language.
+ */
+export async function apiFile(path: string): Promise<{ blob: Blob; name: string | null }> {
+  await afterWrites()
+  const res = await call<Response>(path, {}, true)
+  const said = res.headers.get('content-disposition') ?? ''
+  const utf8 = /filename\*=UTF-8''([^;]+)/i.exec(said)?.[1]
+  let name: string | null = null
+  try {
+    name = utf8 ? decodeURIComponent(utf8) : (/filename="([^"]*)"/i.exec(said)?.[1] ?? null)
+  } catch {
+    name = /filename="([^"]*)"/i.exec(said)?.[1] ?? null
+  }
+  return { blob: await res.blob(), name }
 }
 
 /**

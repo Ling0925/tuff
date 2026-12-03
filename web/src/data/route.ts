@@ -24,6 +24,8 @@ export type Route =
       view: 'my'
       /** How the work is mine. Assigned when absent. */
       tab?: string
+      /** `calendar` for its calendar. The list when absent. */
+      mode?: string
     }
   | { view: 'search'; q?: string }
   | { view: 'notifications' }
@@ -63,7 +65,14 @@ export type Route =
    * A room, and in it a message to open at — a reply under the message its
    * thread started from.
    */
-  | { view: 'chat'; roomId?: string; messageId?: string; threadId?: string }
+  | {
+      view: 'chat'
+      roomId?: string
+      messageId?: string
+      threadId?: string
+      /** What was shared in the room, beside it — `/chat/:room/shared?kind=`, */
+      shared?: SharedKind
+    }
   | {
       view: 'projects'
       projectId?: string
@@ -82,13 +91,17 @@ export type Route =
       /** Its number, while the id behind it is still being looked up. */
       at?: number
       /**
-       * Which of Files' places is open — a kind, or Recently Deleted
-       * (`FILE_PLACES`). In the path, `/files/images`, because each is a
-       * place somebody can be sent to; a word never collides with a file's
-       * number. Absent is a bare `/files`, which the screen settles on the
-       * remembered kind.
+       * Which of Files' places is open — a folder (`folder:12`, from
+       * `/files/folder/12`) or Recently Deleted — or absent for the top
+       * level. One of the kinds' old addresses (`/files/images`) is read as
+       * its kind, which the screen settles on `?type=` with `replace`.
        */
       kind?: string
+      /** Files' Type filter — `?type=images` — over the place that is open. */
+      type?: string
+      /** What was shared in the Chat tab's room, beside it —
+          `/messages/:room/shared?kind=`. */
+      shared?: SharedKind
       /** List, board or calendar — a way of looking, so it lives in the query. */
       mode?: string
       /*
@@ -107,6 +120,9 @@ export type Route =
       who?: string
       /** Which labels, by id, comma-separated; absent is any. */
       labels?: string
+      /** The calendar's statuses — which lists' tasks it shows, by id,
+          comma-separated; absent is every list. */
+      status?: string
       /**
        * Which one list is on the screen, or absent for all of them.
        *
@@ -127,10 +143,26 @@ export type Route =
  * through an endpoint. Neither list is allowed to grow alone.
  */
 /**
- * Files' places after `/files/`: its four kinds and Recently Deleted.
+ * Files' places after `/files/`: Recently Deleted, and the four kinds'
+ * old addresses, still read so a link sent before one list still lands.
  * Words, so `/files/7` is still a file.
  */
 export const FILE_PLACES = ['docs', 'images', 'uploads', 'links', 'deleted'] as const
+/** Files' Type filter, in `?type=`. */
+export const FILE_TYPES = ['docs', 'images', 'uploads', 'links'] as const
+
+/**
+ * What was shared in a room, by kind. A place
+ * after the room's own address, `/shared`, and which kind in `?kind=`:
+ * Media, the first, says nothing.
+ */
+export const SHARED_KINDS = ['media', 'files', 'links'] as const
+export type SharedKind = (typeof SHARED_KINDS)[number]
+const sharedOf = (q: URLSearchParams): SharedKind => {
+  const k = q.get('kind')
+  return (SHARED_KINDS as readonly string[]).includes(k ?? '') ? (k as SharedKind) : 'media'
+}
+const sharedSaid = (k: SharedKind) => `/shared${k === 'media' ? '' : `?kind=${k}`}`
 
 const SCREENS = ['notifications', 'members', 'chat', 'settings', 'search', 'projects', 'more', 'admin', 'account', 'instance']
 
@@ -157,7 +189,9 @@ const listeners = new Set<() => void>()
  * the bare tab is the default, a task opened
  * into it takes the one last chosen.
  */
-const MODES = new Set(['list', 'board', 'calendar'])
+/* Not the calendar, a tab of its own since 1 December 2026: one kept from
+   before would open a task over a drawing the Tasks tab no longer has. */
+const MODES = new Set(['list', 'board', 'timeline'])
 const modeKey = (projectId: string) => `tasks-mode:${projectId}`
 type ProjectRoute = Extract<Route, { view: 'projects' }>
 function noteMode(r: Route): void {
@@ -302,6 +336,7 @@ export function parse(url: string): Route {
     const id = (s?: string) => (s && /^[0-9a-f-]{36}$/i.test(s) ? s : undefined)
     const room = id(b)
     if (!room) return { view: 'chat' }
+    if (c === 'shared') return { view: 'chat', roomId: room, shared: sharedOf(q) }
     /* `/chat/:room/:message`, or `/chat/:room/:thread/:message` for a reply. */
     const [first, second] = [id(c), id(d)]
     if (first && second) return { view: 'chat', roomId: room, threadId: first, messageId: second }
@@ -310,24 +345,40 @@ export function parse(url: string): Route {
   if (a) {
     const id = idOf.get(a)
     const number = c && /^\d+$/.test(c) ? Number(c) : undefined
-    const place = b === 'files' && (FILE_PLACES as readonly string[]).includes(c ?? '') ? c : undefined
+    /* A folder is a place too — `/files/folder/12`, the folders spec —
+       said to the app as `folder:12`, so it travels as a kind does. */
+    const place =
+      b === 'files' && c === 'folder' && d && /^\d+$/.test(d)
+        ? `folder:${Number(d)}`
+        : b === 'files' && (FILE_PLACES as readonly string[]).includes(c ?? '')
+          ? c
+          : undefined
     return {
       view: 'projects',
       ...(id ? { projectId: id } : { unknown: a }),
       ...(b ? { tool: b } : {}),
       ...(place ? { kind: place } : number ? { at: number } : c ? { objectId: c } : {}),
+      ...(b === 'messages' && c && d === 'shared' ? { shared: sharedOf(q) } : {}),
+      ...(b === 'files' && (FILE_TYPES as readonly string[]).includes(q.get('type') ?? '') && (!place || place.startsWith('folder:'))
+        ? { type: q.get('type')! }
+        : {}),
       ...(q.get('view') ? { mode: q.get('view')! } : {}),
       ...(q.get('group') ? { group: q.get('group')! } : {}),
       ...(q.get('sort') ? { sort: q.get('sort')! } : {}),
       ...(q.get('dir') ? { dir: q.get('dir')! } : {}),
       ...(q.get('who') ? { who: q.get('who')! } : {}),
       ...(q.get('labels') ? { labels: q.get('labels')! } : {}),
+      ...(q.get('status') ? { status: q.get('status')! } : {}),
       ...(q.get('list') ? { list: q.get('list')! } : {}),
     }
   }
   // `?tab=` means something only on the workspace's own root: an unknown
   // address falls back here and should not bring a stray parameter with it.
-  if (q.get('tab')) return { view: 'my', tab: q.get('tab')! }
+  /* And `?view=calendar`, My Tasks' calendar:
+     the same answer the tasks tab gives it, on the one other screen that
+     is a list of tasks. */
+  if (q.get('tab') || q.get('view') === 'calendar')
+    return { view: 'my', ...(q.get('tab') ? { tab: q.get('tab')! } : {}), ...(q.get('view') === 'calendar' ? { mode: 'calendar' } : {}) }
   return { view: 'my' }
 }
 
@@ -344,7 +395,8 @@ export function parse(url: string): Route {
  * share the project's — so 41 can be a task and a
  * document both, and the way back from a number has to know which.
  */
-export type Numbered = 'task' | 'post' | 'file'
+/* An event is off the counter posts and files share. */
+export type Numbered = 'task' | 'post' | 'file' | 'event'
 const counter = (kind: Numbered) => (kind === 'task' ? 'task' : 'other')
 
 export function numbered(
@@ -435,14 +487,29 @@ export function format(r: Route): string {
       return `${here}/projects`
     case 'chat':
       if (!r.roomId) return `${here}/chat`
+      if (r.shared) return `${here}/chat/${r.roomId}${sharedSaid(r.shared)}`
       return [`${here}/chat/${r.roomId}`, r.messageId && r.threadId, r.messageId].filter(Boolean).join('/')
     case 'projects': {
       const project = r.projectId ? slugOf.get(r.projectId) : r.unknown
       if (!project) return here || '/'
       /* A file open wins over the place it was opened from: `/files/7`,
-         and back returns to `/files/images`. */
-      const object = r.at ?? (r.objectId ? (numberOf.get(r.objectId) ?? r.objectId) : r.tool === 'files' && r.kind ? r.kind : undefined)
+         and back returns to `/files?type=images`. */
+      const object =
+        r.at ??
+        (r.objectId
+          ? (numberOf.get(r.objectId) ?? r.objectId)
+          : r.tool === 'files' && r.kind
+            ? r.kind.replace(/^folder:(\d+)$/, 'folder/$1')
+            : undefined)
       const path = [here, project, r.tool, object].filter(Boolean).join('/')
+      if (r.tool === 'messages' && r.objectId && r.shared) return `${path}${sharedSaid(r.shared)}`
+      /* Files' Type filter, over the top level or a folder — not over a
+         file open, which wins, nor over the bin, which holds every type. */
+      if (r.tool === 'files') {
+        const typed =
+          r.type && !r.at && !r.objectId && (!r.kind || r.kind.startsWith('folder:')) && (FILE_TYPES as readonly string[]).includes(r.type)
+        return typed ? `${path}?type=${r.type}` : path
+      }
       /*
        * How the list is being looked at belongs to the tasks tab and to
        * nothing else. Carrying `?view=board` into Docs is a parameter that
@@ -453,15 +520,18 @@ export function format(r: Route): string {
        * whether or not it was chosen is one nobody can read, and one that
        * changes the day a default does.
        */
-      if (r.tool !== 'tasks') return path
+      /* The Calendar tab narrows by whose, which labels and which lists as
+         the tasks do — but it is a drawing of its own, so no `?view=`. */
+      if (r.tool !== 'tasks' && r.tool !== 'calendar') return path
       const q = new URLSearchParams()
       for (const [key, value, fallback] of [
-        ['view', r.mode, 'list'],
+        ['view', r.tool === 'calendar' ? undefined : r.mode, 'list'],
         ['group', r.group, 'list'],
         ['sort', r.sort, 'manual'],
         ['dir', r.dir, 'asc'],
         ['who', r.who, 'all'],
         ['labels', r.labels, ''],
+        ['status', r.status, ''],
         // No fallback it is ever equal to: absent is "all of them", and the
         // id of a list is never the word.
         ['list', r.list, ''],
@@ -471,8 +541,13 @@ export function format(r: Route): string {
       const said = q.toString()
       return said ? `${path}?${said}` : path
     }
-    case 'my':
-      return r.tab && r.tab !== 'assigned' ? `${here}/?tab=${encodeURIComponent(r.tab)}` : here || '/'
+    case 'my': {
+      const q = new URLSearchParams()
+      if (r.tab && r.tab !== 'assigned') q.set('tab', r.tab)
+      if (r.mode === 'calendar') q.set('view', 'calendar')
+      const said = q.toString()
+      return said ? `${here}/?${said}` : here || '/'
+    }
     default:
       return here || '/'
   }

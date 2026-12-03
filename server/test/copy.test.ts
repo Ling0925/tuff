@@ -2,7 +2,7 @@ import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { app } from '../src/http/routes.js'
 import { issueApiToken } from '../src/auth/flows.js'
-import { closeDb, withActor, uuidv7, makeOwner, makeProject, addPerson, bearerFor } from './helpers.js'
+import { closeDb, withActor, uuidv7, makeOwner, makeProject, addPerson, bearerFor, severalOn } from './helpers.js'
 
 after(async () => {
   await closeDb()
@@ -76,6 +76,9 @@ const doc = (...content: unknown[]) => ({ type: 'doc', content })
 
 test('a copy carries the plan — words, pictures, parts as finished as they were, labels by name — and the original is untouched', async () => {
   const s = await scene()
+  /* Two people on the original: its project lets a task have several, and
+     the one it goes to keeps the one on it either way. */
+  await severalOn(s.from)
   const bug = await labelId(s.from, s.token, 'Bug')
   const copy = await labelId(s.from, s.token, 'Copy')
   const cycle = await post(`/api/projects/${s.from}/cycles`, s.token, { name: 'Sprint 3', starts_on: '2026-11-01', ends_on: '2026-11-14' })

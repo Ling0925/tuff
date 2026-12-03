@@ -86,6 +86,9 @@ export function toElement(node: PmNode): Y.XmlElement {
   return el
 }
 
+/** Nodes that live inside a line, never on their own. */
+const INLINE = new Set(['text', 'taskref', 'mention', 'docref', 'hardBreak'])
+
 function blocksOf(body: unknown): PmNode[] {
   const b = body as PmNode | null
   return isObject(b) && Array.isArray(b.content) ? b.content.filter(isObject) : []
@@ -94,7 +97,23 @@ function blocksOf(body: unknown): PmNode[] {
 /** A fresh state holding `body`, as the update that makes it. */
 export function stateFrom(body: unknown): Uint8Array {
   const doc = new Y.Doc()
-  const blocks = blocksOf(body)
+  /* Words standing where blocks go — a chip or a run of text at the top,
+     which no editor writes but a body from outside can hold — as the
+     paragraph they read as. Kept as they were, one element read back as
+     several nodes, and a merge that changed one of them could neither take
+     the element away nor leave it right (the last review of). */
+  const blocks: PmNode[] = []
+  let words: PmNode[] | null = null
+  for (const n of blocksOf(body)) {
+    if (!INLINE.has(String(n.type))) {
+      blocks.push(n)
+      words = null
+    } else if (words) words.push(n)
+    else {
+      words = [n]
+      blocks.push({ type: 'paragraph', content: words })
+    }
+  }
   if (blocks.length) doc.getXmlFragment(FRAGMENT).insert(0, blocks.map(toElement))
   const out = Y.encodeStateAsUpdate(doc)
   doc.destroy()
@@ -301,13 +320,27 @@ export function mergeInto(doc: Y.Doc, base: unknown, theirs: unknown, markdown =
   const B = blocksOf(base).map(sign)
   const Tn = blocksOf(theirs)
   const T = Tn.map(sign)
-  const O = bodyOf(doc).content.map(sign)
+  /* The live blocks, and which element of the fragment each one is: the
+     body leaves some elements out (a picture still on its way up) and reads
+     others as several nodes, so a block's place in the body is not its
+     place in the fragment — and deleting by the one at the other's place
+     took a person's paragraph away (the last review of). */
+  const kids = frag.toArray()
+  const fragAt: number[] = []
+  const nodes: PmNode[] = []
+  kids.forEach((k, i) => {
+    for (const n of nodeOf(k)) {
+      nodes.push(n)
+      fragAt.push(i)
+    }
+  })
+  const O = nodes.map(sign)
 
   /* Where each base block stands in the live state, or -1 when the people changed or removed it. */
   const live = new Array<number>(B.length).fill(-1)
   for (const [i, j] of pairs(B.length, O.length, (i, j) => B[i]!.k === O[j]!.k)) live[i] = j
 
-  type Edit = { at: number; del: boolean; blocks?: PmNode[] }
+  type Edit = { at: number; del: boolean; blocks?: PmNode[]; seq?: number }
   const edits: Edit[] = []
   let conflicts = 0
   let pb = -1
@@ -347,16 +380,96 @@ export function mergeInto(doc: Y.Doc, base: unknown, theirs: unknown, markdown =
     pt = nt
   }
   if (edits.length === 0) return { changed: false, conflicts }
+  /* Each place in the body as its place in the fragment. An element is
+     taken away only when every node the body reads it as goes. */
+  const going = new Map<number, number>()
+  for (const e of edits) if (e.del) going.set(fragAt[e.at]!, (going.get(fragAt[e.at]!) ?? 0) + 1)
+  const reads = new Map<number, number>()
+  for (const i of fragAt) reads.set(i, (reads.get(i) ?? 0) + 1)
+  const whole = (i: number) => going.get(i) === reads.get(i)
+  const placed: Edit[] = []
+  for (const [i] of going) if (whole(i)) placed.push({ at: i, del: true })
+  edits.forEach((e, seq) => {
+    if (!e.del) placed.push({ ...e, seq, at: e.at < fragAt.length ? fragAt[e.at]! : kids.length })
+  })
+  edits.length = 0
+  edits.push(...placed)
   /* From the end, so every place still means what it meant; at one place
-     the block goes before what replaces it. */
-  edits.sort((x, y) => y.at - x.at || (x.del === y.del ? 0 : x.del ? -1 : 1))
+     the block goes before what replaces it, and of two stretches put at
+     one place the later goes in first, so the earlier stands before it —
+     put in the other way round, `a X b Y c` came out `a Y X …`. */
+  edits.sort((x, y) => y.at - x.at || (x.del === y.del ? (y.seq ?? 0) - (x.seq ?? 0) : x.del ? -1 : 1))
   doc.transact(() => {
-    for (const e of edits) {
-      if (e.del) frag.delete(e.at, 1)
-      else frag.insert(e.at, e.blocks!.map(toElement))
+    /* A run of blocks going together is one deletion: one at a time, two
+       thousand of them were two thousand deletions in the update. */
+    for (let i = 0; i < edits.length; i++) {
+      const e = edits[i]!
+      if (!e.del) {
+        frag.insert(e.at, e.blocks!.map(toElement))
+        continue
+      }
+      let from = e.at
+      while (i + 1 < edits.length && edits[i + 1]!.del && edits[i + 1]!.at === from - 1) from = edits[++i]!.at
+      frag.delete(from, e.at - from + 1)
     }
   })
   return { changed: true, conflicts }
+}
+
+/**
+ * The element a block of the body stands as, by its path — its index in
+ * each `content` from the body down — with its parent and its place there.
+ * Elements the body leaves out (a picture still on its way up) are passed
+ * over as `bodyOf` passes them; null when the way is not one `bodyOf` reads
+ * one for one, and the caller merges the whole body instead.
+ */
+function elementAt(doc: Y.Doc, path: readonly number[]): { parent: Y.XmlFragment | Y.XmlElement; at: number } | null {
+  let parent: Y.XmlFragment | Y.XmlElement = doc.getXmlFragment(FRAGMENT)
+  for (let d = 0; d < path.length; d++) {
+    const kids = parent.toArray()
+    let seen = 0
+    let at = -1
+    for (let i = 0; i < kids.length; i++) {
+      const k = kids[i]
+      if (!(k instanceof Y.XmlElement) || (k.nodeName === 'taskref' && !k.getAttribute('id'))) return null
+      if (k.nodeName === 'attachment' && !k.getAttribute('fileId')) continue
+      if (seen === path[d]) {
+        at = i
+        break
+      }
+      seen++
+    }
+    if (at < 0) return null
+    if (d === path.length - 1) return { parent, at }
+    parent = kids[at] as Y.XmlElement
+  }
+  return null
+}
+
+/**
+ * Lines of the body put in the state as `body` has them, each one in its
+ * place and nothing else — `PATCH /api/files/:id` with `edits`.
+ * Merging the whole edited body compared it
+ * block by block only up to two thousand blocks a side; past that, every
+ * block between two edits far apart was rewritten, and a person typing in
+ * one of them lost the keystroke. False, with nothing changed, when a path
+ * cannot be read one for one.
+ */
+export function replaceLines(doc: Y.Doc, body: unknown, paths: readonly (readonly number[])[]): boolean {
+  const nodeAt = (path: readonly number[]) => {
+    let n = body as PmNode | undefined
+    for (const i of path) n = Array.isArray(n?.content) ? n.content[i] : undefined
+    return n
+  }
+  const places = paths.map((path) => ({ where: elementAt(doc, path), node: nodeAt(path) }))
+  if (places.some((p) => !p.where || !isObject(p.node))) return false
+  doc.transact(() => {
+    for (const { where, node } of places) {
+      where!.parent.delete(where!.at, 1)
+      where!.parent.insert(where!.at, [toElement(node!)])
+    }
+  })
+  return true
 }
 
 /** Whether an update changes anything at all — an empty one is two zero bytes. */

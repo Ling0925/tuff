@@ -5,7 +5,8 @@ import { app } from '../src/http/routes.js'
 import { sendTo, pushDue, recountDue } from '../src/push.js'
 import { sendToPhone, type Post } from '../src/apns.js'
 import { trial } from '../src/http/push.js'
-import { forgetFcmToken, type Send } from '../src/fcm.js'
+import { forgetFcmToken, sendToAndroid, type Send } from '../src/fcm.js'
+import { PUSH_BYTES_MOST, fitted, jsonBytes } from '../src/pushSize.js'
 import { env } from '../src/env.js'
 import { closeRealtime, subscribe } from '../src/realtime.js'
 import { jwtVerify, decodeProtectedHeader } from 'jose'
@@ -829,4 +830,89 @@ test('a Mac registered by somebody on the same device id leaves the other person
     ((await call('/api/push', one.token)).body.devices as { kind: string }[]).map((d) => d.kind),
     ['desktop'],
   )
+})
+
+/* ---------------------------------- the security review of 2 December 2026 */
+
+test('where to join goes to a browser, never through Apple or Google', async () => {
+  const told = {
+    title: 'Standup',
+    body: 'Starts in 10 minutes',
+    url: '/ws/acme/events/3',
+    tag: 'e',
+    reason: 'due' as const,
+    join: 'https://meet.example.com/x',
+  }
+  const apple = aService()
+  await sendToPhone('https://api.sandbox.push.apple.com/3/device/abc', told, apple.post)
+  const phone = JSON.parse(apple.sent[0]!.body) as Record<string, unknown>
+  assert.equal(phone.url, '/ws/acme/events/3')
+  assert.equal('join' in phone, false)
+  assert.doesNotMatch(apple.sent[0]!.body, /meet\.example\.com/)
+
+  forgetFcmToken()
+  const g = aGoogle()
+  await sendToAndroid(anFcmToken(), told, g.send)
+  const [android] = g.messages()
+  assert.equal((JSON.parse(android!.body) as { message: { data: Record<string, string> } }).message.data.url, '/ws/acme/events/3')
+  assert.doesNotMatch(android!.body, /meet\.example\.com/)
+
+  const them = aBrowser()
+  let sealed: Buffer | null = null
+  await sendTo({ endpoint: 'https://push.example.com/abc', ...them.keys }, told, (async (_url: string, init: { body: Buffer }) => {
+    sealed = init.body
+    return new Response(null, { status: 201 })
+  }) as unknown as typeof fetch)
+  assert.equal((JSON.parse(them.open(sealed!)) as { join: string }).join, 'https://meet.example.com/x')
+})
+
+test('no push is bigger than its service takes: the title cut at a character, then where to join left out', async () => {
+  const bytes = (s: string) => Buffer.byteLength(s, 'utf8')
+  /* A long name of four-byte letters, and a link as long as one may be. */
+  const title = '𝒜'.repeat(300)
+  const join = `https://meet.example.com/${'é'.repeat(1970)}`
+  const told = { title, body: 'Starts in 10 minutes', url: '/ws/acme/events/3', tag: 'e', reason: 'due' as const, join }
+
+  const longish = `https://meet.example.com/${'é'.repeat(1300)}`
+  const fits = fitted({ ...told, join: longish }, jsonBytes)
+  assert.ok(jsonBytes(fits) <= PUSH_BYTES_MOST)
+  assert.equal(fits.join, longish)
+  /* Cut where a letter ends: nothing half of one. */
+  assert.ok(fits.title.endsWith('…'))
+  assert.ok([...fits.title.slice(0, -1)].every((ch) => ch === '𝒜'))
+  assert.ok(fits.title.length < title.length)
+
+  const without = fitted(told, jsonBytes)
+  assert.equal(without.join, undefined)
+  assert.ok(jsonBytes(without) <= PUSH_BYTES_MOST)
+  assert.ok(bytes(without.title) > 64)
+
+  /* And so to a browser, a phone and Android alike. */
+  const them = aBrowser()
+  let sealed: Buffer | null = null
+  await sendTo({ endpoint: 'https://push.example.com/abc', ...them.keys }, told, (async (_url: string, init: { body: Buffer }) => {
+    sealed = init.body
+    return new Response(null, { status: 201 })
+  }) as unknown as typeof fetch)
+  assert.ok(sealed!.length <= 4096, String(sealed!.length))
+  assert.ok(bytes(them.open(sealed!)) <= PUSH_BYTES_MOST)
+  const apple = aService()
+  await sendToPhone('https://api.sandbox.push.apple.com/3/device/abc', { ...told, title: '"'.repeat(5000) }, apple.post)
+  assert.ok(bytes(apple.sent[0]!.body) <= 4096, String(bytes(apple.sent[0]!.body)))
+  forgetFcmToken()
+  const g = aGoogle()
+  await sendToAndroid(anFcmToken(), told, g.send)
+  assert.ok(bytes(g.messages()[0]!.body) <= 4096)
+  /* A short one goes as it is. */
+  const small = { title: 'Standup', url: '/x', join: 'https://meet.example.com/x' }
+  assert.deepEqual(fitted(small, jsonBytes), small)
+})
+
+test('a line of characters JSON escapes is cut until the push fits, measured again each time', () => {
+  /* Each one six bytes sent, one byte as it is. */
+  const told = { title: '\u0001'.repeat(2000), body: '\u0001'.repeat(5000), url: '/ws/acme/events/3', join: 'https://meet.example.com/x' }
+  const fits = fitted(told, jsonBytes)
+  assert.ok(jsonBytes(fits) <= PUSH_BYTES_MOST, String(jsonBytes(fits)))
+  assert.equal(fits.join, undefined)
+  assert.ok((fits.body ?? '').length > 0)
 })

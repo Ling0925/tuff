@@ -1,6 +1,6 @@
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { createHash, generateKeyPairSync } from 'node:crypto'
+import { createHash, generateKeyPairSync, randomBytes } from 'node:crypto'
 
 /* The sign-in's OAuth App, and the GitHub App a person connects in
    Account settings — before anything reads the environment. */
@@ -19,7 +19,8 @@ process.env.GITHUB_PRIVATE_KEY = generateKeyPairSync('rsa', { modulusLength: 204
 
 const { app } = await import('../src/http/routes.js')
 const { registerUser } = await import('../src/auth/flows.js')
-const { closeDb } = await import('./helpers.js')
+const { closeDb, asTableOwner } = await import('./helpers.js')
+const { hashToken } = await import('../src/auth/crypto.js')
 const { desktopCode } = await import('../src/http/access.js')
 
 after(async () => {
@@ -349,9 +350,9 @@ test('the Mac app’s start sends the browser to the way back, and its ticket is
   const at = new URL(back, 'https://usetuff.com')
   assert.equal(at.pathname, '/signin')
   assert.equal(at.searchParams.get('app_client'), 'desktop')
-  // And the code the Mac shows beside its waiting, worked out from the same challenge.
-  assert.equal(at.searchParams.get('app_code'), desktopCode(mac.challenge))
-  assert.match(at.searchParams.get('app_code')!, /^[0-9A-HJKMNP-TV-Z]{3}-[0-9A-HJKMNP-TV-Z]{3}$/)
+  // Never the code the Mac shows: the page asks for it, and is never told it.
+  assert.equal(at.searchParams.get('app_code'), null)
+  assert.equal(back.includes(desktopCode(mac.challenge)), false)
   assert.equal(browser, '')
   // Nothing about the ticket changed: no secret, no session; the secret, one.
   assert.equal((await exchange(ticketIn(back), { native: true })).status, 401)
@@ -367,6 +368,170 @@ test('the Mac app’s start sends the browser to the way back, and its ticket is
 test('the Mac app’s code is its challenge’s, worked out as the app does', () => {
   assert.equal(desktopCode('Pa1NQwpeSjYoIJqLyfinxhCcEJk_v3T641mLcJH12u0'), '881-Q24')
   assert.notEqual(desktopCode(pairOf('another').challenge), '881-Q24')
+})
+
+/* The page asks for the code
+   the Mac shows, and the way back opens only when it is this ticket's. Each
+   test from an address of its own, new every run, so one's ceiling is not
+   another's nor the last run's. */
+const anAddress = () => `10.${[...randomBytes(3)].join('.')}`
+async function typeCode(handoff: string, code: string, from: string): Promise<Response> {
+  return app.request('/auth/oauth/desktop-code', {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      origin: 'https://usetuff.com',
+      'sec-fetch-site': 'same-origin',
+      'x-forwarded-for': from,
+    },
+    body: JSON.stringify({ handoff, code }),
+  })
+}
+
+test('the code the Mac shows opens the way back, typed any way it reads, and nothing else does', async () => {
+  const stamp = Date.now().toString(36)
+  const who = account(`maccode${stamp}@example.com`)
+  await session(await signIn(who))
+  const from = anAddress()
+  const mac = pairOf(`code-${stamp}`)
+  const ticket = ticketIn(await signIn(who, { challenge: mac.challenge, sheet: true, client: 'desktop' }))
+  const code = desktopCode(mac.challenge)
+  // Wrong: refused, and the answer never says what it should have been.
+  const wrong = await typeCode(ticket, code === '000-000' ? '000-001' : '000-000', from)
+  assert.equal(wrong.status, 400)
+  const said = await wrong.text()
+  assert.match(said, /wrong_code/)
+  assert.equal(said.includes(code), false)
+  assert.equal(said.includes(code.replace('-', '')), false)
+  // Not a code at all: wrong too.
+  assert.equal((await typeCode(ticket, 'not a code', from)).status, 400)
+  // Right, in small letters, without its dash, with O for 0 and I or L for 1: as the person may type it.
+  const loose = code.replace('-', ' ').toLowerCase().replace(/0/g, 'o').replace(/1/g, 'l')
+  const right = await typeCode(ticket, loose, from)
+  assert.equal(right.status, 200)
+  const body = await right.text()
+  assert.deepEqual(JSON.parse(body), { ok: true })
+  assert.equal(body.includes(code), false)
+  // Checking it traded nothing: the ticket is still the app's, with its secret.
+  assert.equal((await exchange(ticket, { native: true, verifier: mac.verifier })).status, 200)
+})
+
+test('another sign-in’s code is refused, and five wrong spend the ticket', async () => {
+  const stamp = Date.now().toString(36)
+  const who = account(`maccodes${stamp}@example.com`)
+  await session(await signIn(who))
+  const from = anAddress()
+  // The person's own Mac, and a start somebody else built and sent as a link.
+  const mine = pairOf(`mine-${stamp}`)
+  const theirs = pairOf(`theirs-${stamp}`)
+  ticketIn(await signIn(who, { challenge: mine.challenge, sheet: true, client: 'desktop' }))
+  const sent = ticketIn(await signIn(who, { challenge: theirs.challenge, sheet: true, client: 'desktop' }))
+  // What the person's own Mac shows is not that sign-in's code.
+  assert.equal((await typeCode(sent, desktopCode(mine.challenge), from)).status, 400)
+  for (let i = 0; i < 3; i++) assert.equal((await typeCode(sent, desktopCode(pairOf(`guess-${stamp}-${i}`).challenge), from)).status, 400)
+  // The fifth wrong spends it: refused as a ticket nobody knows, even with the right code after.
+  assert.equal((await typeCode(sent, desktopCode(pairOf(`guess-${stamp}-x`).challenge), from)).status, 401)
+  assert.equal((await typeCode(sent, desktopCode(theirs.challenge), anAddress())).status, 401)
+  // And good to nobody, the app that holds the secret included.
+  assert.equal((await exchange(sent, { native: true, verifier: theirs.verifier })).status, 401)
+})
+
+test('a burst of guesses at one ticket is five checks, however many arrive together', async () => {
+  const stamp = Date.now().toString(36)
+  const who = account(`macburst${stamp}@example.com`)
+  await session(await signIn(who))
+  const mac = pairOf(`burst-${stamp}`)
+  const ticket = ticketIn(await signIn(who, { challenge: mac.challenge, sheet: true, client: 'desktop' }))
+  const answers = await Promise.all(
+    Array.from({ length: 12 }, (_, i) => typeCode(ticket, desktopCode(pairOf(`b-${stamp}-${i}`).challenge), anAddress())),
+  )
+  // Five pass the count; four are told wrong, and the fifth wrong spends it.
+  const wrong = answers.filter((r) => r.status === 400).length
+  assert.equal(wrong, 4, `${wrong} told wrong`)
+  assert.equal(answers.filter((r) => r.status === 401).length, 8)
+  assert.equal((await typeCode(ticket, desktopCode(mac.challenge), anAddress())).status, 401)
+})
+
+test('a ticket run out is 401 whatever is typed, and is left as it was rather than spent', async () => {
+  const stamp = Date.now().toString(36)
+  const who = account(`macexpired${stamp}@example.com`)
+  await session(await signIn(who))
+  const mac = pairOf(`expired-${stamp}`)
+  const ticket = ticketIn(await signIn(who, { challenge: mac.challenge, sheet: true, client: 'desktop' }))
+  const owner = asTableOwner()
+  await owner`update auth_ticket set expires_at = now() - interval '1 second' where token_hash = ${hashToken(ticket)}`
+  assert.equal((await typeCode(ticket, desktopCode(mac.challenge), anAddress())).status, 401)
+  assert.equal((await typeCode(ticket, '000-000', anAddress())).status, 401)
+  const [t] = await owner<{ used_at: Date | null }[]>`select used_at from auth_ticket where token_hash = ${hashToken(ticket)}`
+  assert.equal(t?.used_at, null)
+})
+
+test('made-up tickets cost an address nothing, and a right code gives its try back', async () => {
+  const stamp = Date.now().toString(36)
+  const who = account(`macfair${stamp}@example.com`)
+  await session(await signIn(who))
+  const from = anAddress()
+  // Somebody else at the same office sending made-up handoffs: refused, and not counted.
+  for (let i = 0; i < 12; i++) assert.equal((await typeCode(`hof_made_up_${stamp}_${i}_xxxx`, '881-Q24', from)).status, 401)
+  const live = async (n: string) => {
+    const mac = pairOf(`fair-${stamp}-${n}`)
+    return { mac, ticket: ticketIn(await signIn(who, { challenge: mac.challenge, sheet: true, client: 'desktop' })) }
+  }
+  const wrongOn = async (ticket: string, n: string) =>
+    (await typeCode(ticket, desktopCode(pairOf(`fair-wrong-${stamp}-${n}`).challenge), from)).status
+  // Nine wrong, three to a ticket.
+  for (let i = 0; i < 3; i++) {
+    const { ticket } = await live(`w${i}`)
+    for (let j = 0; j < 3; j++) assert.equal(await wrongOn(ticket, `${i}-${j}`), 400)
+  }
+  // A right one, given back: the tenth wrong is still checked, the eleventh is not.
+  const right = await live('right')
+  assert.equal((await typeCode(right.ticket, desktopCode(right.mac.challenge), from)).status, 200)
+  const last = await live('last')
+  assert.equal(await wrongOn(last.ticket, 'tenth'), 400)
+  assert.equal(await wrongOn(last.ticket, 'eleventh'), 429)
+})
+
+test('only a live Mac app’s ticket has a code: a browser’s, a phone’s, a made-up or a spent one is 401', async () => {
+  const stamp = Date.now().toString(36)
+  const who = account(`macnone${stamp}@example.com`)
+  await session(await signIn(who))
+  const from = anAddress()
+  // A browser's own sign-in.
+  const web = ticketIn(await signIn(who))
+  assert.equal((await typeCode(web, '881-Q24', from)).status, 401)
+  // A phone's sheet: its challenge's code is no way back.
+  const phone = pairOf(`phone-code-${stamp}`)
+  const sheet = ticketIn(await signIn(who, { challenge: phone.challenge, sheet: true }))
+  assert.equal((await typeCode(sheet, desktopCode(phone.challenge), from)).status, 401)
+  // One nobody made.
+  assert.equal((await typeCode('hof_made_up_ticket_123456', '881-Q24', from)).status, 401)
+  // The Mac's own, once traded.
+  const mac = pairOf(`spent-${stamp}`)
+  const ticket = ticketIn(await signIn(who, { challenge: mac.challenge, sheet: true, client: 'desktop' }))
+  assert.equal((await exchange(ticket, { native: true, verifier: mac.verifier })).status, 200)
+  assert.equal((await typeCode(ticket, desktopCode(mac.challenge), from)).status, 401)
+  // A body that is not one.
+  assert.equal((await typeCode('short', '881-Q24', from)).status, 400)
+})
+
+test('ten wrong codes from one address in a quarter of an hour, then no more checked from there', async () => {
+  const stamp = Date.now().toString(36)
+  const who = account(`macceiling${stamp}@example.com`)
+  await session(await signIn(who))
+  const from = anAddress()
+  const answers: number[] = []
+  for (let i = 0; i < 4; i++) {
+    const t = ticketIn(await signIn(who, { challenge: pairOf(`ceil-${stamp}-${i}`).challenge, sheet: true, client: 'desktop' }))
+    for (let j = 0; j < 3; j++) answers.push((await typeCode(t, desktopCode(pairOf(`w-${stamp}-${i}-${j}`).challenge), from)).status)
+  }
+  assert.deepEqual(answers.slice(0, 10), Array(10).fill(400))
+  assert.deepEqual(answers.slice(10), [429, 429])
+  // The right code from there is refused too until the window passes; from elsewhere it is checked.
+  const mac = pairOf(`ceil-right-${stamp}`)
+  const t = ticketIn(await signIn(who, { challenge: mac.challenge, sheet: true, client: 'desktop' }))
+  assert.equal((await typeCode(t, desktopCode(mac.challenge), from)).status, 429)
+  assert.equal((await typeCode(t, desktopCode(mac.challenge), anAddress())).status, 200)
 })
 
 test('the Mac app’s word counts only beside a challenge that does, and no other word is taken', async () => {

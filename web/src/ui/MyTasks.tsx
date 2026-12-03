@@ -1,18 +1,29 @@
 import type { Repeat } from '@tracker/shared-schema'
 import { repeatSaid } from '../words/repeat.js'
 import { Stats, readPerson, type PersonRead } from './Stats.jsx'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../data/api.js'
-import { Dot, EmptyState, Hairline, PageTitle, Panel, ProjectChip, Segments, useListKeys } from './kit.jsx'
+import { Dot, EmptyState, Hairline, PageTitle, Panel, ProjectChip, Segments, useListKeys, usePhone } from './kit.jsx'
 import { Icon } from './glyphs.jsx'
 import { near, seen, taskReady } from './TaskDetail.jsx'
 import { recall, remember } from '../data/memory.js'
 import { onHeard } from '../data/live.js'
-import { numbered } from '../data/route.js'
+import { goTo, numbered } from '../data/route.js'
 import { PLACES, dayMonth } from '../data/words.js'
 import { MY_TASKS as W } from '../words/myTasks.js'
 import { REMIND } from '../words/remind.js'
 import { today as todayHere } from '../data/calendar.js'
+import { CALENDAR } from '../words/calendar.js'
+import { isKey } from '../data/keys.js'
+import { PLAIN_WEEK } from '../data/week.js'
+import { firstWeeks, useCalendar } from './tasks/calendarBar.jsx'
+import { CalendarView, eventOnCalendar, type CalTask, type Dates } from './tasks/calendarView.jsx'
+import { eventsAhead, useCalendarEvents } from '../data/events.js'
+import { useEventAhead } from './EventWindow.jsx'
+import { offerUndo } from '../data/undo.js'
+import { EVENTS } from '../words/events.js'
+import { dayOf, isoOf } from './tasks/timeline/scale.js'
+import { spanOf } from './tasks/calendar/month.js'
 
 type Mine = {
   id: string
@@ -20,6 +31,8 @@ type Mine = {
   number: number
   title: string
   due_on: string | null
+  /** The day it starts. */
+  starts_on?: string | null
   /** The mark of the list it is in. */
   icon: string | null
   /** The list's colour, or null for the mark's own. */
@@ -110,6 +123,66 @@ async function readTabNow(tab: MyTab): Promise<Mine[]> {
   return remember(`my:tasks:${tab}`, tasks)
 }
 
+/* ------------------------------------------------------------ the calendar */
+
+const calWeekKey = (tab: MyTab, w: number) => `my-calendar:${tab}:${isoOf(w)}`
+/* A week's read in the air, and when each last landed: the calendar opened
+   just after its weeks were read ahead takes that answer rather than
+   asking the same question again. */
+const weeksInAir = new Map<string, Promise<Mine[]>>()
+const weekLanded = new Map<string, number>()
+/** How long a week read ahead counts as just read. */
+const FRESH_MS = 10_000
+
+/** One week of a tab's tasks by their days, every page, kept — or, `sharing`,
+    the read of it already going: never after a change, which a read begun
+    before it misses. `fresh` is a read the calendar about to open takes as
+    its own, not asking again. */
+function readMyWeek(tab: MyTab, w: number, sharing = false, fresh = false): Promise<Mine[]> {
+  const key = calWeekKey(tab, w)
+  const going = sharing ? weeksInAir.get(key) : undefined
+  if (going) return going
+  const read = (async () => {
+    let all: Mine[] = []
+    let cursor: string | null = null
+    do {
+      const page: { tasks: Mine[]; next_cursor?: string | null } = await api(
+        `/my/tasks?tab=${tab}&from=${isoOf(w)}&to=${isoOf(w + 6)}&limit=500${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`,
+      )
+      all = [...all, ...page.tasks]
+      cursor = page.next_cursor ?? null
+    } while (cursor)
+    numbered(all, undefined, 'task')
+    for (const t of all) seen(t)
+    if (fresh) weekLanded.set(key, Date.now())
+    return remember(key, all)
+  })()
+  weeksInAir.set(key, read)
+  void read
+    .finally(() => {
+      if (weeksInAir.get(key) === read) weeksInAir.delete(key)
+    })
+    .catch(() => {})
+  return read
+}
+
+/**
+ * The weeks the calendar opens on — its tasks and the events you are on —
+ * read ahead into the memory, so a press on the button draws the month
+ * whole on its first frame. `again` reads weeks the memory already holds;
+ * without it only the ones it has never had, which is what opening the list
+ * asks for: once, not every visit.
+ */
+function calendarAhead(tab: MyTab, again: boolean): Promise<unknown> {
+  const weeks = firstWeeks('my', PLAIN_WEEK.starts)
+  return Promise.all([
+    ...weeks
+      .filter((w) => (again ? Date.now() - (weekLanded.get(calWeekKey(tab, w)) ?? 0) >= FRESH_MS : !recall(calWeekKey(tab, w))))
+      .map((w) => readMyWeek(tab, w, true, again).catch(() => null)),
+    eventsAhead({ mine: true }, weeks, again),
+  ])
+}
+
 /**
  * What is on me, across every project.
  *
@@ -130,12 +203,17 @@ async function readTabNow(tab: MyTab): Promise<Mine[]> {
  */
 export function MyTasks({
   tab,
+  mode = 'list',
   meId,
   canActivity,
   onTab,
+  onMode = () => {},
   onOpen,
 }: {
   tab: MyTab
+  /** The list, or the calendar. From the address. */
+  mode?: 'list' | 'calendar'
+  onMode?: (mode: 'list' | 'calendar') => void
   /** Whose numbers the head of Assigned shows. */
   meId: string
   /** The tab is built from the activity log, and asks what the log asks. */
@@ -194,6 +272,16 @@ export function MyTasks({
   useEffect(() => {
     for (const t of TABS) if (t.key !== tab) void readTab(t.key).catch(() => {})
   }, [])
+  /* And the calendar's first weeks, behind the list's own read, the ones
+     never read before only — so the first press on the calendar draws its
+     month whole, and a visit after that costs nothing. Its button's hover
+     and press read them again. */
+  const calTab: MyTab = tab === 'activity' ? 'assigned' : tab
+  useEffect(() => {
+    if (mode !== 'list') return
+    const t = setTimeout(() => void calendarAhead(calTab, false), 800)
+    return () => clearTimeout(t)
+  }, [mode, calTab])
 
   /*
    * And again when something addressed to this person happens.
@@ -257,12 +345,79 @@ export function MyTasks({
       onOpen(t.project_id, t.id)
     })
   }
-  const { at, setAt } = useListKeys(open, openTask)
+  const { at, setAt } = useListKeys(mode === 'calendar' ? [] : open, openTask)
   /* Read ahead on the row the keys are on, as on the one under the pointer. */
   useEffect(() => {
     const t = at >= 0 ? open[at] : undefined
     if (t) near(t.id)
   }, [at, open])
+
+  /* The calendar, a round button beside the tabs that the list is the
+     other side of — a decision: a switch of two words for one
+     thing the list can turn into. */
+  const cal = mode === 'calendar'
+  /* Opened when it can be drawn, as a task is: the press waits for the
+     month's weeks — up to 400 ms, and usually not at all, since the pointer
+     resting on the button asked for them — with the list still on the
+     screen. Navigated at once, the month drew its ground and then its
+     weeks, tasks and events in pieces. */
+  const opening = useRef(false)
+  const openCalendar = () => {
+    if (opening.current) return
+    opening.current = true
+    void Promise.race([calendarAhead(calTab, true), new Promise((r) => setTimeout(r, 400))]).then(() => {
+      if (!opening.current) return
+      opening.current = false
+      onMode?.('calendar')
+    })
+  }
+  useEffect(
+    () => () => {
+      opening.current = false
+    },
+    [],
+  )
+  const drawings = (
+    <button
+      type="button"
+      data-testid="my-view-calendar"
+      aria-label={CALENDAR.calendar}
+      title={CALENDAR.calendar}
+      aria-pressed={cal}
+      onPointerEnter={cal ? undefined : () => void calendarAhead(calTab, true)}
+      onFocus={cal ? undefined : () => void calendarAhead(calTab, true)}
+      onClick={() => (cal ? onMode?.('list') : openCalendar())}
+      className="flex shrink-0"
+    >
+      <span
+        data-control
+        className="flex size-9 items-center justify-center rounded-full"
+        style={{
+          background: cal ? 'var(--track-on)' : 'var(--track)',
+          boxShadow: cal ? 'var(--control-shadow)' : undefined,
+          color: cal ? 'var(--ink)' : 'var(--ink-2)',
+        }}
+      >
+        <Icon name="calendar" size={16} />
+      </span>
+    </button>
+  )
+
+  if (mode === 'calendar') {
+    return (
+      /* In the list's own column, 800 wide and centred, so the title, the
+         tabs and the button stay where they were when it opens — the
+         author's ask. The tray steps aside when the month needs the room. */
+      <div className="mx-auto flex h-full w-full max-w-[calc(800px+2*var(--gutter))] flex-col px-[var(--gutter)] pt-7 pb-6 max-sm:pt-3">
+        <PageTitle>{PLACES.myTasks}</PageTitle>
+        <div className="flex shrink-0 items-center gap-3 overflow-x-auto pt-5 pb-4 [scrollbar-width:none] max-sm:pt-0">
+          <Segments items={tabs.filter((t) => t.key !== 'activity')} value={tab} onPick={onTab} />
+          <span className="ml-auto flex shrink-0">{drawings}</span>
+        </div>
+        <MyCalendar tab={tab === 'activity' ? 'assigned' : tab} onOpen={openTask} />
+      </div>
+    )
+  }
 
   return (
     <div className="flex h-full flex-col">
@@ -293,8 +448,9 @@ export function MyTasks({
             person reading it. */}
           <PageTitle>{PLACES.myTasks}</PageTitle>
           {/* Scrolls sideways rather than running off a phone's edge. */}
-          <div className="flex overflow-x-auto pt-5 [scrollbar-width:none] max-sm:pt-0">
+          <div className="flex items-center gap-3 overflow-x-auto pt-5 [scrollbar-width:none] max-sm:pt-0">
             <Segments items={tabs} value={tab} onPick={onTab} />
+            <span className="ml-auto flex shrink-0">{drawings}</span>
           </div>
         </div>
 
@@ -435,5 +591,229 @@ export function MyTasks({
         </div>
       </div>
     </div>
+  )
+}
+
+/**
+ * My Tasks on the days they are on: the tab's
+ * tasks across every project, read by the days each week shows on
+ * `/api/my/tasks` — no tray: the undated are the list's. Each tab's rows
+ * are its own. A week is kept as it lands, so a month opens on what it showed last. Monday first with
+ * Saturday and Sunday off: its tasks come from projects with weeks of
+ * their own. A drag writes the task's dates at once, and ⌘Z puts them back.
+ */
+function MyCalendar({ tab, onOpen }: { tab: MyTab; onOpen: (t: Mine) => void }) {
+  const phone = usePhone()
+  const cal = useCalendar('my', PLAIN_WEEK.starts, phone)
+  /* The events you are on, across every project. */
+  const events = useCalendarEvents({ mine: true }, cal.grid.weeks)
+  const weekKey = useCallback((w: number) => calWeekKey(tab, w), [tab])
+  const [rows, setRows] = useState<Map<string, Mine>>(() => new Map())
+  const known = useRef(new Set<string>())
+  const [, setKnown] = useState(0)
+  const inAir = useRef(new Set<string>())
+  /** Rows read laid over the screen's; one the read says is gone leaves. */
+  const mergeIn = useCallback((fresh: Mine[], gone: (t: Mine) => boolean) => {
+    setRows((now) => {
+      const next = new Map<string, Mine>()
+      const by = new Map(fresh.map((t) => [t.id, t]))
+      for (const [id, t] of now) {
+        const f = by.get(id)
+        if (f) {
+          next.set(id, inAir.current.has(id) ? t : f)
+          by.delete(id)
+        } else if (inAir.current.has(id) || !gone(t)) next.set(id, t)
+      }
+      for (const [id, t] of by) next.set(id, t)
+      return next
+    })
+  }, [])
+  const onWeek = (w: number) => (t: Mine) => {
+    const s = spanOf(t)
+    return !!s && s.to >= w && s.from <= w + 6
+  }
+  const readWeek = useCallback((w: number, sharing = false) => readMyWeek(tab, w, sharing), [tab])
+  const weeks = cal.grid.weeks.join()
+  /** The weeks read from the server this visit, by tab. */
+  const read = useRef(new Set<string>())
+  const know = (key: string) => {
+    if (known.current.has(key)) return
+    known.current.add(key)
+    setKnown((n) => n + 1)
+  }
+  /* The tab the rows are of. Pressed from Created back to Assigned, the
+     rows were Created's with Assigned's laid over them week by week: a week
+     Assigned had no answer for yet kept Created's, and Created's reads
+     still in the air landed in Assigned afterwards and stayed, the weeks
+     being read already that visit (the author's find). */
+  const rowsOf = useRef(tab)
+  /* What each week showed last, before the paint; then the read. A tab
+     pressed starts from nothing but its own. */
+  // biome-ignore lint/correctness/useExhaustiveDependencies: on a change of the weeks shown or of the tab
+  useLayoutEffect(() => {
+    if (rowsOf.current !== tab) {
+      rowsOf.current = tab
+      setRows(new Map())
+    }
+    for (const w of cal.grid.weeks) {
+      const kept = recall<Mine[]>(weekKey(w))
+      if (!kept) continue
+      mergeIn(kept, onWeek(w))
+      know(weekKey(w))
+    }
+  }, [weeks, weekKey])
+  // biome-ignore lint/correctness/useExhaustiveDependencies: on a change of the weeks shown or of the tab
+  useEffect(() => {
+    let live = true
+    /* A window moved by a screen as the month scrolls reads only the weeks
+       new to this visit; they are laid in whatever moved since. */
+    void Promise.all(
+      cal.grid.weeks
+        /* Or read already, and let go of by the memory since: asked again,
+           or the week stays empty for the rest of the visit. */
+        .filter((w) => !read.current.has(weekKey(w)) || !recall(weekKey(w)))
+        .map(async (w) => {
+          /* Read ahead a moment ago, by the button's hover or press, and
+             laid in before the paint: not asked again. Still in the air,
+             that read is the one waited for. */
+          const just = Date.now() - (weekLanded.get(weekKey(w)) ?? 0) < FRESH_MS
+          const got = just ? recall<Mine[]>(weekKey(w)) : await readWeek(w, true).catch(() => null)
+          /* A read of the tab left is that tab's, kept in its memory, never
+             laid in this one's. */
+          if (!got || rowsOf.current !== tab) return
+          read.current.add(weekKey(w))
+          mergeIn(got, onWeek(w))
+          know(weekKey(w))
+        }),
+    ).then(() => {
+      if (!live) return
+      for (const w of cal.ahead) if (!recall(weekKey(w))) void readWeek(w).catch(() => {})
+    })
+    return () => {
+      live = false
+    }
+  }, [weeks, weekKey])
+  /* Drawn once the weeks it opens on are in, tasks and events: the rest of
+     the window is out of view, and lands where nobody is looking. */
+  const opening = cal.opening ?? cal.grid.weeks
+  const ready = opening.every((w) => known.current.has(weekKey(w)) && events.holds(w))
+  const ahead = useEventAhead()
+
+  /* One write, the screen first; refused, the dates go back. */
+  const write = useCallback(async (id: string, next: Dates, sent: Partial<Dates>) => {
+    let was: Mine | undefined
+    setRows((now) => {
+      was = now.get(id)
+      if (!was) return now
+      const out = new Map(now)
+      out.set(id, { ...was, ...next })
+      return out
+    })
+    inAir.current.add(id)
+    try {
+      await api(`/tasks/${id}`, { method: 'PATCH', body: JSON.stringify(sent) })
+      inAir.current.delete(id)
+      return true
+    } catch {
+      inAir.current.delete(id)
+      setRows((now) => {
+        const out = new Map(now)
+        if (was) out.set(id, was)
+        return out
+      })
+      return false
+    }
+  }, [])
+  /* ⌘Z: the last move taken back by another — as on a project's board —
+     or what puts an event back. */
+  const undone = useRef<({ id: string; starts_on: string | null; due_on: string | null } | { back: () => void })[]>([])
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!isKey(e, 'z') || !(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey) return
+      const el = e.target as HTMLElement | null
+      if (el?.isContentEditable || (el && ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName))) return
+      if (document.querySelector('[role="dialog"]')) return
+      const step = undone.current.pop()
+      if (!step) return
+      e.preventDefault()
+      if ('back' in step) return step.back()
+      const back = { starts_on: step.starts_on, due_on: step.due_on }
+      void write(step.id, back, back)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [write])
+  const onDates = (c: CalTask, next: Dates, sent: Partial<Dates>) => {
+    /* An event carried by whole days, its times kept. */
+    if (c.event) {
+      const to = next.starts_on ?? next.due_on
+      if (!to || !c.starts_on) return
+      const by = dayOf(to) - dayOf(c.starts_on)
+      const id = c.event.id
+      const step = { back: () => void events.move(id, -by) }
+      undone.current.push(step)
+      void events.move(id, by).then((ok) => {
+        if (!ok) undone.current = undone.current.filter((x) => x !== step)
+      })
+      return
+    }
+    const t = rows.get(c.id)
+    if (!t) return
+    const before = { starts_on: t.starts_on ?? null, due_on: t.due_on ?? null }
+    if (before.starts_on === next.starts_on && before.due_on === next.due_on) return
+    undone.current.push({ id: c.id, ...before })
+    void write(c.id, next, sent)
+  }
+
+  const eventItems = useMemo(() => events.drawn.map(eventOnCalendar), [events.drawn])
+  const tasks = useMemo(
+    (): CalTask[] => [
+      ...(cal.show === 'tasks' ? [] : eventItems),
+      ...[...(cal.show === 'events' ? [] : rows.values())].map((t) => ({
+        id: t.id,
+        number: t.number,
+        title: t.title,
+        starts_on: t.starts_on ?? null,
+        due_on: t.due_on,
+        completed_at: t.completed_at,
+        repeat: t.repeat ?? null,
+        icon: t.icon,
+        color: t.color ?? null,
+        key: t.project_key,
+      })),
+    ],
+    [rows, eventItems, cal.show],
+  )
+  return (
+    <CalendarView
+      tasks={tasks}
+      ready={ready}
+      cal={cal}
+      week={PLAIN_WEEK}
+      canWrite
+      shows={{ id: false, who: false }}
+      phone={phone}
+      onOpen={(c) => {
+        /* An event opens over its project's calendar, at its address. */
+        if (c.event) {
+          const e = events.events.get(c.event.id)
+          if (e) goTo({ view: 'projects', projectId: e.project_id, tool: 'events', objectId: e.id })
+          return
+        }
+        const t = rows.get(c.id)
+        if (t) onOpen(t)
+      }}
+      onDates={onDates}
+      onDeleteEvent={(c) => {
+        if (!c.event) return
+        const id = c.event.id
+        offerUndo(EVENTS.deleted, events.remove(id), () => events.restore(id))
+        undone.current.push({ back: () => void events.restore(id) })
+      }}
+      onNear={(c) => c.event && ahead(c.event.id)}
+      showing={{ value: cal.show, onPick: cal.setShow }}
+      todayInHead
+      noTray
+    />
   )
 }

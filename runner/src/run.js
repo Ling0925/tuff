@@ -5,10 +5,22 @@
  * after five seconds.
  */
 import { execFileSync, spawn } from 'node:child_process'
-import { lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import {
+  chmodSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  watch,
+  writeFileSync,
+} from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { createInterface } from 'node:readline'
+import { basename, dirname, join } from 'node:path'
 import {
   ACP_CLIS,
   acpArgv,
@@ -18,12 +30,31 @@ import {
   driveAcp,
   grokPreflight,
   isAcp,
+  LINE_MAX,
   NEEDS_TRUSTED,
   NEEDS_TRUSTED_SAID,
   needsTrusted,
+  PROTECTED_DIRS,
+  PROTECTED_FILES,
 } from './acp.js'
-import { agentOf, argv, flat, label, MCP_NAME, mcpUrl, prompt, RUNS_CLIS, sessionId, TOKEN_ENV } from './fields.js'
-import { agyIsolation, agySettings, isolation } from './mcp.js'
+import {
+  agentOf,
+  argv,
+  flat,
+  followUp,
+  isUuid,
+  label,
+  MCP_NAME,
+  mcpUrl,
+  prompt,
+  RUNS_CLIS,
+  sessionId,
+  TOKEN_ENV,
+  userLine,
+} from './fields.js'
+import { agyFingerprint, agyIsolation, agySettings, bothSpellings, DOT_DIRS, isolation, realAndGiven } from './mcp.js'
+import { contentKey, hold, stillHeld } from './held.js'
+import { tuffProxy } from './proxy.js'
 import { checkDirs } from './settings.js'
 import { reader, TOO_OLD } from './stream.js'
 
@@ -55,7 +86,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
  *
  * Antigravity is given neither: its MCP config cannot read a header from
  * the environment (tried in 1.5.18: `${VAR}` reaches the server as
- * written), so its token is in the run's own config file, and nothing of
+ * written), so its token stays in the runner, which forwards (`proxy.js`), and nothing of
  * Tuff's is in its environment.
  */
 export function childEnv(env, cli, token, { preset = 'careful', more = [] } = {}) {
@@ -143,6 +174,15 @@ export function killTree(pid, { table = processTable, kill = process.kill.bind(p
 }
 const DAY = 24 * 60 * 60 * 1000
 
+/** A folder and every folder above it. */
+const upwardsOf = (d) => {
+  const out = []
+  for (let p = d; ; p = dirname(p)) {
+    out.push(p)
+    if (dirname(p) === p) return out
+  }
+}
+
 /**
  * The run folders a runner killed outright left behind: `tuff-runner-*`
  * in the temporary directory, older than a day, that are folders (never a
@@ -150,7 +190,16 @@ const DAY = 24 * 60 * 60 * 1000
  * whatever a runner still going on this machine is using. Removing one
  * removes links inside it, never what they point at.
  */
-export function sweepStale({ root = tmpdir(), now = Date.now(), uid = process.getuid?.() } = {}) {
+export function sweepStale({ root, now = Date.now(), uid = process.getuid?.() } = {}) {
+  /* Where runs are made now, and the temporary directory, where a runner
+     before 0.5.0 made them on Linux too. */
+  if (root === undefined) {
+    let own = null
+    try {
+      own = runRoot()
+    } catch {}
+    return [...new Set([own, tmpdir()].filter(Boolean))].reduce((n, r) => n + sweepStale({ root: r, now, uid }), 0)
+  }
   let names
   try {
     names = readdirSync(root)
@@ -174,14 +223,45 @@ export function sweepStale({ root = tmpdir(), now = Date.now(), uid = process.ge
 }
 
 /**
+ * Where a run's folder is made: a folder only this user can open. On
+ * macOS the temporary directory is one already (`/var/folders/…/T`, per
+ * user). On Linux it is `/tmp`, shared by every user, so the folder is
+ * made in `$XDG_RUNTIME_DIR` — the user's own, mode 700, gone at sign-out
+ * — or else in `~/.cache/tuff-runner`, made mode 700. A folder that is a
+ * link, someone else's, or open to others is not used; with neither, the
+ * run does not start rather than put its token in a shared place.
+ */
+export function runRoot({ platform = process.platform, env = process.env, home = env.HOME || homedir(), uid = process.getuid?.() } = {}) {
+  if (platform !== 'linux') return tmpdir()
+  const own = (d) => {
+    try {
+      const st = lstatSync(d)
+      return st.isDirectory() && !st.isSymbolicLink() && (uid === undefined || st.uid === uid) && (st.mode & 0o077) === 0
+    } catch {
+      return false
+    }
+  }
+  const xdg = env.XDG_RUNTIME_DIR
+  if (typeof xdg === 'string' && xdg.startsWith('/') && own(xdg)) return xdg
+  const cache = join(home, '.cache', 'tuff-runner')
+  try {
+    mkdirSync(cache, { recursive: true, mode: 0o700 })
+    const st = lstatSync(cache)
+    if (st.isDirectory() && !st.isSymbolicLink() && (uid === undefined || st.uid === uid)) chmodSync(cache, 0o700)
+  } catch {}
+  if (own(cache)) return cache
+  throw new Error('no private folder for the run: $XDG_RUNTIME_DIR and ~/.cache/tuff-runner are not this user’s alone')
+}
+
+/**
  * Claude Code's MCP config for one run: the agent's Tuff, in a file only
  * this user can read, in a folder of its own. The token is written into
  * it: Claude Code documents `${VAR}` in `.mcp.json` and not in a file
  * given with `--mcp-config`, and a token that failed to expand would be a
  * run that cannot reach Tuff.
  */
-export function writeMcpConfig(server, token) {
-  const dir = mkdtempSync(join(tmpdir(), 'tuff-runner-'))
+export function writeMcpConfig(server, token, { root = runRoot() } = {}) {
+  const dir = mkdtempSync(join(root, PREFIX))
   configs.add(dir)
   const file = join(dir, 'mcp.json')
   const config = { mcpServers: { [MCP_NAME]: { type: 'http', url: mcpUrl(server), headers: { Authorization: `Bearer ${token}` } } } }
@@ -196,37 +276,39 @@ export function writeMcpConfig(server, token) {
 }
 
 /**
- * Antigravity's folder for one run, private to this user, the token's
- * file sitting in it the same way Claude Code's does:
+ * Antigravity's folder for one run, private to this user:
  *
  *   tuff-runner-XXXXXX/                 0700
- *     workspace/.agents/mcp_config.json 0600  the agent's Tuff, with its token
+ *     workspace/.agents/mcp_config.json 0600  the agent's Tuff: an address on this machine
  *     settings.json                     0600  the run's permission rules
  *
  * `workspace` is given to the run as one more folder (`--add-dir`), and
  * Antigravity reads the MCP config of every workspace folder it has —
- * tried in 1.5.18, with a header that reached a stub server. A header
- * cannot name an environment variable there (it went out as `${VAR}`),
- * so the token is written into the file, which is removed when the run
- * ends — done, failed or stopped — as the runner exits, and at the next
- * start if a hard exit left it (`sweepStale`). The agent's tools may not
- * read or write the folder (two more deny rules); a shell command run
- * under trusted still could, as it could read Claude Code's file. The
- * path is the real one, not through `/var`'s link, so the rules match the
- * folder as Antigravity sees it.
+ * tried in 1.5.18, with a header that reached a stub server. The config
+ * holds no token: `url` is the runner's own forwarder for this run
+ * (`proxy.js`), which adds it. The folder is removed when the run ends —
+ * done, failed or stopped — as the runner exits, and at the next start if
+ * a hard exit left it (`sweepStale`). The agent's file tools may not read
+ * or write anything in it, by deny rules on the whole folder, its path
+ * spelled both ways on macOS (`/private/var`, `/var`; tried in 1.5.21). On
+ * a disk that ignores letter case a path in other letters passes those
+ * rules, which is why there is no token here to find.
  */
-export function writeAgyRoom(server, token, settings) {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), PREFIX)))
+export function writeAgyRoom(url, settings, { root = runRoot() } = {}) {
+  const dir = realpathSync(mkdtempSync(join(root, PREFIX)))
   configs.add(dir)
   try {
     const workspace = join(dir, 'workspace')
     mkdirSync(join(workspace, '.agents'), { recursive: true, mode: 0o700 })
-    const config = { mcpServers: { [MCP_NAME]: { serverUrl: mcpUrl(server), headers: { Authorization: `Bearer ${token}` } } } }
+    const config = { mcpServers: { [MCP_NAME]: { serverUrl: url } } }
     writeFileSync(join(workspace, '.agents', 'mcp_config.json'), `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600, flag: 'wx' })
     const rules = settings?.permissions ?? { allow: [], ask: [], deny: [] }
     const own = {
       ...settings,
-      permissions: { ...rules, deny: [...(rules.deny ?? []), `read_file(${workspace}/)`, `write_file(${workspace}/)`] },
+      permissions: {
+        ...rules,
+        deny: [...(rules.deny ?? []), ...bothSpellings(dir).flatMap((d) => [`read_file(${d}/)`, `write_file(${d}/)`])],
+      },
     }
     const file = join(dir, 'settings.json')
     writeFileSync(file, `${JSON.stringify(own, null, 2)}\n`, { mode: 0o600, flag: 'wx' })
@@ -245,15 +327,164 @@ export function writeAgyRoom(server, token, settings) {
   }
 }
 
+/**
+ * The short names a careful run of Antigravity may not write in any letter
+ * case, on a disk that ignores case: what git, an agent or a shell starts
+ * from next time. Every case of each is a rule — `.git` 8, `.mcp.json` 128,
+ * about 490 in all for one spelling of a folder.
+ */
+export const CASED = [
+  { name: '.git', dir: true },
+  { name: '.claude', dir: true },
+  { name: '.agents', dir: true },
+  { name: '_agents', dir: true },
+  { name: '.gemini', dir: true },
+  { name: '.vscode', dir: true },
+  { name: '.envrc', dir: false },
+  { name: '.mcp.json', dir: false },
+]
+
+/** Every letter case of a name: `.git` → `.git`, `.giT`, … `.GIT`. */
+export function everyCase(name) {
+  let out = ['']
+  for (const ch of name) {
+    const lo = ch.toLowerCase()
+    const up = ch.toUpperCase()
+    out = lo === up ? out.map((s) => s + ch) : out.flatMap((s) => [s + lo, s + up])
+  }
+  return out
+}
+
+/**
+ * Whether a folder's disk ignores letter case: its own name in other
+ * letters is the same folder. A name with no letter in it is asked of the
+ * platform — macOS's and Windows's disks ignore case unless made otherwise.
+ */
+export function caseless(dir, platform = process.platform) {
+  const name = basename(dir)
+  const other = name.replace(/[a-zA-Z]/g, (c) => (c === c.toLowerCase() ? c.toUpperCase() : c.toLowerCase()))
+  if (other === name) return platform === 'darwin' || platform === 'win32'
+  try {
+    const a = statSync(dir)
+    const b = statSync(join(dirname(dir), other))
+    return a.ino === b.ino && a.dev === b.dev
+  } catch {
+    return false
+  }
+}
+
+/* What the run's own customisation folder may hold, watched while it goes: the runner writes its config once and nothing else. */
+const ROOM_FILES = ['mcp_config.json', 'hooks.json', 'plugins', 'plugins.json', 'agents', 'settings.json', 'skills', 'rules']
+
+/**
+ * Careful's guard: what runs things by itself, in each working folder —
+ * fingerprinted before a run of Antigravity, looked at as it goes and
+ * after. Written in any letter case on a disk that ignores it, it is the
+ * same file, so a write the rules did not hold is seen here. Only what
+ * starts something with nobody asking (the final review, M-final-1), not
+ * an editor's state, which editors rewrite all day:
+ *
+ * - git's: `.git/config` (`core.fsmonitor`, `core.hooksPath` run on the
+ *   next `git status`), `.git/hooks/` and each hook, and the same for each
+ *   submodule under `.git/modules/`; husky's `.husky/`;
+ * - the agents': `.agents/` and `_agents/` whole (a server, a hook or a
+ *   plugin there runs at once); Claude Code's a file of the hosted service and
+ *   `settings.local.json` (hooks, a status line, a key helper — the local
+ *   one too, which can hold hooks; its `permissions`, which Claude Code
+ *   rewrites itself, are not compared, `contentKey`) and `.claude/hooks/`;
+ *   Gemini CLI's `.gemini/settings.json` and `.gemini/extensions/`; Codex's
+ *   `.codex/config.toml`; Cursor's `.cursor/mcp.json` and `hooks.json`;
+ *   Grok Build's `.grok/config.toml` and `settings.json`;
+ * - the next install's, commit's or shell's: `.envrc`, `.npmrc`, `.yarnrc`,
+ *   `.yarnrc.yml`, `.pnpmfile.cjs`, `.mcp.json`, `.pre-commit-config.yaml`,
+ *   lefthook's files, mise's; VS Code's `.vscode/tasks.json` (a task can run
+ *   when the folder opens) and a dev container's `devcontainer.json`.
+ *
+ * A folder holds at most 200 looked at.
+ */
+export function guardPaths(folders) {
+  const out = []
+  const within = (d) => {
+    out.push(d)
+    try {
+      for (const e of readdirSync(d).slice(0, 200)) out.push(join(d, e))
+    } catch {}
+  }
+  /* git's config and hooks — and the folder `core.hooksPath` points at, a
+     tracked `.githooks/` say, which git runs in place of `hooks/`; a path
+     not from `/` or `~` is from the working tree (`top`). */
+  const git = (g, top) => {
+    out.push(join(g, 'config'))
+    within(join(g, 'hooks'))
+    let text = ''
+    try {
+      text = readFileSync(join(g, 'config'), 'utf8')
+    } catch {}
+    for (const m of text.matchAll(/^\s*hookspath\s*=\s*"?([^"\n]+?)"?\s*$/gim)) {
+      const p = m[1].trim()
+      const home = process.env.HOME || homedir()
+      within(p.startsWith('/') ? p : p === '~' || p.startsWith('~/') ? join(home, p.slice(1)) : join(top, p))
+    }
+  }
+  for (const d of folders) {
+    git(join(d, '.git'), d)
+    try {
+      for (const m of readdirSync(join(d, '.git', 'modules')).slice(0, 50)) git(join(d, '.git', 'modules', m), d)
+    } catch {}
+    within(join(d, '.husky'))
+    for (const a of ['.agents', '_agents']) {
+      within(join(d, a))
+      within(join(d, a, 'plugins'))
+    }
+    out.push(join(d, '.claude', 'settings.json'), join(d, '.claude', 'settings.local.json'))
+    within(join(d, '.claude', 'hooks'))
+    out.push(join(d, '.gemini', 'settings.json'))
+    within(join(d, '.gemini', 'extensions'))
+    out.push(
+      join(d, '.codex', 'config.toml'),
+      join(d, '.cursor', 'mcp.json'),
+      join(d, '.cursor', 'hooks.json'),
+      join(d, '.grok', 'config.toml'),
+      join(d, '.grok', 'settings.json'),
+      join(d, '.vscode', 'tasks.json'),
+      join(d, '.devcontainer', 'devcontainer.json'),
+      join(d, '.devcontainer.json'),
+    )
+    for (const f of PROTECTED_FILES) out.push(join(d, f))
+  }
+  return [...new Set(out)]
+}
+
 /* Why a run of Antigravity does not start, on the terminal (with the
    file, which stays here) and in the step Tuff shows. */
 export const AGY_TUFF_SERVER = 'agy_tuff_server'
+/* Why one was ended while it went: its config, or what an agent or git starts from, changed (`watchAgy`). */
+export const AGY_CHANGED = 'agy_config_changed'
 const AGY_REFUSED = {
-  clash: () => `Antigravity has an MCP server of yours called ${MCP_NAME}, the name the agent's own Tuff takes for a run. Rename it.`,
+  clash: (r) =>
+    `Antigravity has an MCP server of yours called ${r.name ?? MCP_NAME}, which it would take for ${MCP_NAME}, the name the agent's own Tuff takes for a run. Rename it.`,
   name: (r) => `Your Antigravity MCP server ${r.name} reaches this Tuff as you, and no rule can name it. Remove it, or point it elsewhere.`,
   unreadable: (r) => `${r.file} names this Tuff and cannot be read. Fix it, or remove that server.`,
-  unread: () => 'Antigravity’s MCP config could not be read, so a server of yours that reaches this Tuff could not be turned off.',
+  hidden: (r) => `${r.file} names this Tuff somewhere other than a server the runner can turn off. Remove it, or point it elsewhere.`,
+  agent: (r) => `${r.file} gives an Antigravity subagent a server that reaches this Tuff. Remove it, or point it elsewhere.`,
+  unread: () => 'The Antigravity MCP config could not be read, so a server of yours that reaches this Tuff could not be turned off.',
+  capped: (r) =>
+    `There is more Antigravity config than the runner reads (${r.file}), so a server of yours that reaches this Tuff could not be ruled out.`,
+  wildcard: () =>
+    'Antigravity is set to allow MCP servers by a wildcard without asking (mcp(*) in a saved grant), so one that reaches this Tuff could not be ruled out. Remove that grant, or turn on Run commands without asking for the agent.',
+  settings: (r) => `${r.file} cannot be read, so your own Antigravity rules would be lost for the run. Fix it.`,
+  changed: () =>
+    'The Antigravity config changed while the run went, so the run was ended before Antigravity could start anything new from it.',
+  room: () => 'The config folder of the run itself changed while it went, which only the runner writes. The run was ended.',
+  guarded: (file) =>
+    `The run changed ${file}, which git or an AI reads to run things by itself, and careful does not allow that. The run was ended, and no run starts in this folder until that file is as it was. Check it, then put it back or remove it, or run tuff-runner release.`,
+  held: (files) =>
+    `An earlier run changed ${files}, which git or an AI reads to run things by itself, so no run starts in this folder until it is as it was. Check it, then put it back or remove it, or run tuff-runner release on that computer.`,
+  heldUnread: () =>
+    'The list of folders an earlier run changed cannot be read on that computer, so no run starts until it is checked. Run tuff-runner release there once you have.',
 }
+/* Why a run does not start at all, whatever its CLI: an earlier careful run planted something in its folder (`held.js`). */
+export const FOLDER_HELD = 'folder_held'
 /* Why a run over ACP does not start (`acpIsolation`). */
 export const ACP_TUFF_SERVER = 'acp_tuff_server'
 const ACP_REFUSED = {
@@ -266,6 +497,54 @@ const ACP_REFUSED = {
 const AGY_SAID = {
   ...AGY_REFUSED,
   unreadable: () => 'An Antigravity MCP config on this machine names this Tuff and cannot be read. Fix it, or remove that server.',
+  hidden: () =>
+    'An Antigravity config on this machine names this Tuff somewhere the runner cannot turn off. Remove it, or point it elsewhere.',
+  agent: () => 'An Antigravity subagent on this machine has a server that reaches this Tuff. Remove it, or point it elsewhere.',
+  capped: () =>
+    'There is more Antigravity config on this machine than the runner reads, so a server that reaches this Tuff could not be ruled out.',
+  settings: () => 'The Antigravity settings file on this machine cannot be read, so its own rules would be lost for the run. Fix it.',
+}
+
+/**
+ * Each line a CLI writes, as it comes. A line longer than `LINE_MAX` is
+ * dropped whole, the rest of it too as it comes in, so one line with no
+ * end — a program gone wrong, or a tool's output written into it — never
+ * holds more than that much of the runner's memory. Answers how many were
+ * dropped, so far.
+ */
+export function eachLine(stream, fn, max = LINE_MAX) {
+  let buf = ''
+  /* What of `buf` has been searched for a line's end already. */
+  let scanned = 0
+  let skipping = false
+  let dropped = 0
+  stream.setEncoding?.('utf8')
+  stream.on('data', (d) => {
+    buf += d
+    let start = 0
+    for (;;) {
+      const i = buf.indexOf('\n', Math.max(start, scanned))
+      if (i < 0) break
+      const line = buf.slice(start, i).replace(/\r$/, '')
+      start = i + 1
+      if (skipping) skipping = false
+      else if (line.length > max) dropped++
+      else fn(line)
+    }
+    buf = buf.slice(start)
+    scanned = buf.length
+    if (buf.length > max) {
+      scanned = 0
+      if (!skipping) dropped++
+      skipping = true
+      buf = ''
+    }
+  })
+  stream.on('end', () => {
+    if (buf && !skipping && buf.length <= max) fn(buf.replace(/\r$/, ''))
+    buf = ''
+  })
+  return () => dropped
 }
 
 /**
@@ -278,8 +557,6 @@ export function chooseCli(run, settings, found = {}) {
   const name = agent?.cli ?? settings.cli
   if (!RUNS_CLIS.includes(name))
     return { name, agent, cli: null, why: 'cli_missing', said: `${PRODUCT[name] ?? name} is not supported by this runner` }
-  if (name === 'agy' && !settings.experimental_agy)
-    return { name, agent, cli: null, why: 'cli_missing', said: 'Antigravity support is not finished yet' }
   /* Cursor was not seen in a live run: only for somebody who said so in the settings file, never because the server asked. */
   if (name === 'cursor' && settings.experimental_cursor !== true)
     return { name, agent, cli: null, why: 'cli_missing', said: 'Cursor support is not finished yet' }
@@ -295,6 +572,19 @@ export function chooseCli(run, settings, found = {}) {
     }
   return { name, agent, cli: c, why: null, said: null }
 }
+
+/**
+ * The CLIs that take a message while they work: started with streaming
+ * input, so the runner writes a new user message to the running process
+ * and the agent reads it between steps.
+ * Claude Code alone, for now: `codex exec` reads
+ * its standard input only as the prompt, at the start (its `--help`); ACP
+ * has no second `session/prompt` while a turn runs, and Grok Build's
+ * guide documents its queue and steering for its own terminal only;
+ * Antigravity's `--input-format stream-json` runs a turn for each message
+ * after the one going, and was not tried. Each of those keeps the queue.
+ */
+export const TAKES_MESSAGES = ['claude']
 
 /**
  * Start a run. `cli` is what discovery took (`{ path, version }`), or null
@@ -331,7 +621,82 @@ export function startRun({
      runner goes (`runner-entry.js`) — read at each step, so turning them
      off holds back what follows. Nothing of the claim's is read for it.
      The agent's own token is masked wherever a step would carry it. */
-  const read = reader(settings.cli, { sendOutput: () => base.send_output === true, secrets: [settings.token] })
+  /* Streaming input: the prompt and every message handed to the run are
+     written to its standard input (`TAKES_MESSAGES`). */
+  const input = TAKES_MESSAGES.includes(settings.cli) && !acp && Boolean(cli) && !missing
+  /* The messages written and not echoed yet, the prompt first; whether the
+     CLI echoes them at all, which its echo of the prompt says; and the
+     messages it took, to tell Tuff in the next hello or the finish. */
+  const awaiting = []
+  let echoes = false
+  const written = new Set()
+  const tookIds = new Set()
+  let listening = false
+  let idleTimer = null
+  let idleRounds = 0
+  /* An echo is the runner's message by its id, or else by its words as
+     `flat` writes them — whitespace and quotes are not what tells two
+     messages apart, and an echo may keep neither the id nor every space. */
+  const same = (a, b) => typeof a === 'string' && typeof b === 'string' && flat(a, 100000) === flat(b, 100000)
+  const onUser = ({ uuid, text }) => {
+    let i = uuid ? awaiting.findIndex((a) => a.uuid === uuid) : -1
+    if (i < 0) i = awaiting.findIndex((a) => same(a.text, text))
+    if (i < 0) return
+    const [a] = awaiting.splice(i, 1)
+    echoes = true
+    if (a.id) {
+      tookIds.add(a.id)
+      /* A message of Tuff's taken in after a turn ended: the turn for it is starting. */
+      clearTimeout(idleTimer)
+      idleTimer = null
+    }
+  }
+  /* A turn ended. Claude Code reads the next message on its input as a
+     turn of its own, so the input stays open a moment for one: closed when
+     that moment passes with no turn started — whatever else the CLI prints
+     meanwhile, a status line or a blank one, which neither starts a turn
+     nor holds the input open. A message written, or a turn under way,
+     stops the clock; the next result starts it again. */
+  let sinceResult = 0
+  const onResult = () => {
+    if (!input || !listening) return
+    sinceResult = 0
+    clearTimeout(idleTimer)
+    idleRounds = 0
+    idleTimer = setTimeout(quiet, timings.inputIdle ?? 3000)
+  }
+  /* Only a turn for something the runner wrote holds the input open: one
+     it did not ask for — work the CLI picks up by itself after a turn —
+     goes on as it would after the input closes, which it does on time. */
+  function turnStarts() {
+    if (!idleTimer || (sinceResult === 0 && !awaiting.some((a) => a.id))) return
+    clearTimeout(idleTimer)
+    idleTimer = null
+  }
+  function quiet() {
+    idleTimer = null
+    if (!listening || exited) return
+    /* A message written and not taken in yet: a little longer, a few times
+       — at most four of these moments after a turn, then the input closes
+       whatever is pending. */
+    if (echoes && awaiting.some((a) => a.id) && idleRounds++ < 3) {
+      idleTimer = setTimeout(quiet, timings.inputIdle ?? 3000)
+      return
+    }
+    listening = false
+    try {
+      child?.stdin?.end()
+    } catch {}
+  }
+  /* Masked wherever a step or the terminal would carry them: the token, and for Antigravity its forwarder's address and secret once it listens. */
+  const secrets = [settings.token]
+  const read = reader(settings.cli, {
+    sendOutput: () => base.send_output === true,
+    secrets,
+    onUser,
+    onResult,
+    onTurn: () => turnStarts(),
+  })
   const started = Date.now()
   let stopped = false
   let closed = false
@@ -340,6 +705,9 @@ export function startRun({
   let stderrTail = ''
 
   let mcp = null
+  /* Antigravity's config as it was read for the run, looked at again as it goes (`watchAgy`); and why it was ended, when it was. */
+  let agyWatch = null
+  let broke = null
   let spawnError = null
   try {
     if (settings.cli === 'claude' && cli && !missing) mcp = writeMcpConfig(settings.server, settings.token)
@@ -352,6 +720,29 @@ export function startRun({
   )
   /* A run whose CLI cannot start reads nothing of the machine's config
      and builds no command: it ends at once, saying why. */
+  /* An earlier careful run planted something in this folder (`held.js`):
+     no run of any CLI starts here until it is as it was, or is let go. */
+  const home = env.HOME || homedir()
+  if (!missing) {
+    const folders = realAndGiven([settings.dir, ...(Array.isArray(settings.add_dirs) ? settings.add_dirs : [])])
+    let held = []
+    try {
+      held = stillHeld(home, folders)
+    } catch {}
+    if (held.length) {
+      const rel = (p) => {
+        const f = folders.find((x) => p.startsWith(`${x}/`))
+        return f ? p.slice(f.length + 1) : basename(p)
+      }
+      if (held[0].broken) {
+        log(`  ${held[0].path} cannot be read, so every folder is held. Check it, then run tuff-runner release.`)
+        missing = { why: FOLDER_HELD, said: AGY_REFUSED.heldUnread() }
+      } else {
+        for (const h of held) log(`  Held since an earlier run changed it: ${h.path}`)
+        missing = { why: FOLDER_HELD, said: AGY_REFUSED.held([...new Set(held.map((h) => rel(h.path)))].slice(0, 3).join(', ')) }
+      }
+    }
+  }
   const args = missing ? null : prepare()
   function prepare() {
     /* The more folders the Mac app gave, checked again now. */
@@ -382,22 +773,49 @@ export function startRun({
       model: agent?.model,
       effort: agent?.thinking,
       dirs: dirs.ok,
+      /* The runner's own settings folder, its token in it and what it holds (`held.js`): not the agent's to read or change. */
+      denyPaths: realAndGiven([join(home, '.config', 'tuff')]),
     })
   }
 
   /* Antigravity: the person's servers that reach this Tuff denied by
      name for the run (`agyIsolation`), and the agent's own in a workspace
-     folder of the run's. Where one cannot be denied — a server of theirs
-     called `tuff_agent`, a name no rule can hold, a config that names this
-     Tuff and cannot be read, or the config not read at all — the run does
-     not start: nothing is written and nothing is spawned. */
+     folder of the run's, through the runner's forwarder (`proxy.js`). Where
+     one cannot be denied — a server of theirs called `tuff_agent`, a name
+     no rule can hold, a config that names this Tuff and cannot be read,
+     more config than the runner reads, the config not read at all — the
+     run does not start: nothing is written and nothing is spawned. What
+     was read is fingerprinted before it is read the last time, and looked
+     at again while the run goes (`watchAgy`). Answers a promise of the
+     command line, or null. */
   function prepareAgy(more, all) {
-    const home = env.HOME || homedir()
-    let iso
+    const careful = settings.preset !== 'trusted'
+    let root
     try {
-      iso = agyIsolation({ dir: settings.dir, more, server: settings.server, home, all })
+      root = runRoot()
+    } catch (e) {
+      spawnError = e
+      return null
+    }
+    /* The run's own folder is a workspace folder too: the folders above it
+       are read as the working folder's are (not the folder itself, which
+       holds only the runner's own file). */
+    const look = () => agyIsolation({ dir: settings.dir, more, above: [root], server: settings.server, home, all, careful, env })
+    let iso
+    let base = null
+    try {
+      const first = look()
+      base = {
+        paths: first.watch,
+        print: agyFingerprint(first.watch),
+        /* What each held before the run, for what a careful trip leaves held (`held.js`). */
+        keys: new Map(first.watch.map((p) => [p, contentKey(p)])),
+        soft: first.soft,
+        softPrint: agyFingerprint(first.soft),
+      }
+      iso = look()
     } catch {
-      iso = { deny: [], refuse: [{ why: 'unread' }], skipped: [] }
+      iso = { deny: [], refuse: [{ why: 'unread' }], skipped: [], names: [], watch: [], soft: [] }
     }
     if (iso.refuse.length) {
       for (const r of iso.refuse) log(`  ${AGY_REFUSED[r.why](r)}`)
@@ -405,24 +823,103 @@ export function startRun({
       missing = { why: AGY_TUFF_SERVER, said: AGY_SAID[first.why](first) }
       return null
     }
-    if (iso.deny.length && !all) log(`  Not for this run: ${iso.deny.join(', ')} — it reaches Tuff as you`)
+    if (iso.deny.length && !all)
+      log(`  Not for this run: ${iso.deny.join(', ')} — it reaches Tuff as you, or it is set up where the runner cannot see`)
     if (iso.skipped.length) log(`  Could not turn off ${iso.skipped.join(', ')} for this run: no rule can name it`)
-    try {
-      mcp = writeAgyRoom(settings.server, settings.token, agySettings({ deny: iso.deny, preset: settings.preset, home }))
-    } catch (e) {
-      spawnError = e
-      return null
+    const rules = agySettings({ deny: iso.deny, preset: settings.preset, home })
+    /* Careful: the agent's file tools write nothing an agent or git starts
+       from next time — the same folders and files a careful run over ACP
+       refuses — in each working folder, as given, as its real path, and
+       with `/var` spelled both ways. On a disk that ignores letter case the
+       short names are denied in every case too, under the folder's real
+       path alone — the one Antigravity matches, after following links
+       (`CASED`, 488 rules a folder; 1 200 were tried and held, the first
+       step in under three seconds). A change of case higher up the path
+       still passes: careful's guard, the watch and the hold are for that. */
+    const folders = realAndGiven([settings.dir, ...more])
+    if (careful)
+      for (const d of folders) {
+        rules.permissions.deny.push(
+          ...bothSpellings(d).flatMap((s) => [
+            ...PROTECTED_DIRS.map((p) => `write_file(${s}/${p}/)`),
+            ...PROTECTED_FILES.map((p) => `write_file(${s}/${p})`),
+          ]),
+        )
+      }
+    const real = (x) => {
+      try {
+        return realpathSync(x)
+      } catch {
+        return null
+      }
     }
-    return argv('agy', {
-      prompt: prompt(run, settings.server),
-      session: run.session_id,
-      preset: settings.preset,
-      model: agent?.model,
-      effort: agent?.thinking,
-      dirs: more,
-      workspace: mcp.workspace,
-      settings: mcp.settings,
-    })
+    if (careful)
+      for (const d of new Set([settings.dir, ...more].map(real).filter(Boolean)))
+        if (caseless(d))
+          rules.permissions.deny.push(
+            ...CASED.flatMap(({ name, dir }) => everyCase(name).map((v) => `write_file(${d}/${v}${dir ? '/' : ''})`)),
+          )
+    /* The runner's own settings folder — its token, what it holds (`held.js`) — closed to the file tools in careful. */
+    if (careful)
+      for (const d of realAndGiven([join(home, '.config', 'tuff')]).flatMap(bothSpellings))
+        rules.permissions.deny.push(`read_file(${d}/)`, `write_file(${d}/)`)
+    /* What an agent or git starts from next time, as it was before the run — careful's guard (`guardPaths`). */
+    const guard = careful ? guardPaths(folders) : []
+    const guardPrints = new Map(guard.map((p) => [p, agyFingerprint([p])]))
+    const guardKeys = new Map(guard.map((p) => [p, contentKey(p)]))
+    const proxy = tuffProxy(mcpUrl(settings.server), settings.token)
+    return proxy.ready.then(
+      (url) => {
+        if (stopped || closed) {
+          proxy.close()
+          return null
+        }
+        try {
+          mcp = writeAgyRoom(url, rules, { root })
+        } catch (e) {
+          proxy.close()
+          spawnError = e
+          return null
+        }
+        const remove = mcp.remove
+        mcp.remove = () => {
+          remove()
+          proxy.close()
+        }
+        secrets.push(url, url.split('/').at(-2))
+        /* The run's own customisation folder: the runner writes it once, and nothing else may. */
+        const ownDot = join(mcp.workspace, '.agents')
+        const room = [mcp.workspace, ownDot, ...ROOM_FILES.map((f) => join(ownDot, f))]
+        agyWatch = {
+          look,
+          careful,
+          ...base,
+          known: new Set([...iso.names, ...iso.deny]),
+          room,
+          roomPrint: agyFingerprint(room),
+          guard,
+          guardPrints,
+          guardKeys,
+          folders,
+          dirs: [...new Set([...folders, ...folders.flatMap((d) => DOT_DIRS.map((s) => join(d, s))), ownDot])],
+        }
+        return argv('agy', {
+          prompt: prompt(run, settings.server, { mentions: false }),
+          session: run.session_id,
+          preset: settings.preset,
+          model: agent?.model,
+          effort: agent?.thinking,
+          dirs: more,
+          workspace: mcp.workspace,
+          settings: mcp.settings,
+        })
+      },
+      (e) => {
+        proxy.close()
+        spawnError = e
+        return null
+      },
+    )
   }
 
   /* Over ACP: the person's servers that reach this Tuff, read now, so a
@@ -476,17 +973,78 @@ export function startRun({
   if (missing) log(`  ${missing.said}`)
 
   let child
-  try {
-    if (!spawnError && !missing)
-      child = spawn(cli.path, args, {
-        cwd: settings.dir,
-        env: childEnv(env, settings.cli, settings.token, { preset: settings.preset, more: acpMore }),
-        stdio: [acp ? 'pipe' : 'ignore', 'pipe', 'pipe'],
-        detached: process.platform !== 'win32',
-        shell: false,
-      })
-  } catch (e) {
-    spawnError = e
+  function launch(a) {
+    try {
+      if (!spawnError && !missing && a && !stopped && !closed)
+        child = spawn(cli.path, a, {
+          cwd: settings.dir,
+          env: childEnv(env, settings.cli, settings.token, { preset: settings.preset, more: acpMore }),
+          stdio: [acp || input ? 'pipe' : 'ignore', 'pipe', 'pipe'],
+          detached: process.platform !== 'win32',
+          shell: false,
+        })
+    } catch (e) {
+      spawnError = e
+    }
+    if (child) watchFolders()
+  }
+  /* Antigravity's command line waits for its forwarder to listen; every other is here now. */
+  const launched = args && typeof args.then === 'function' ? args.then(launch) : launch(args)
+
+  /* The prompt, the first message on its input; from here it takes more. */
+  function write(text, id = null) {
+    const uuid = randomUUID()
+    awaiting.push({ uuid, text, id })
+    child.stdin.write(userLine(text, uuid))
+  }
+  if (input && child && !spawnError) {
+    child.stdin.on('error', () => {})
+    try {
+      write(prompt(run, settings.server))
+      listening = true
+    } catch (e) {
+      spawnError = e
+    }
+  }
+
+  /**
+   * A message somebody wrote to the agent in the room, handed to this run
+   * by Tuff: written to the CLI's input as the next user message, once.
+   * Answers whether it was. Only while the input is open; a message that
+   * comes after goes back to Tuff's queue when the run finishes.
+   */
+  function give(m) {
+    if (!listening || exited || stopped || closed || !m || !isUuid(m.id) || written.has(m.id)) return false
+    written.add(m.id)
+    try {
+      write(followUp(m, settings.server), m.id)
+    } catch {
+      return false
+    }
+    sinceResult++
+    /* Written while the input waits after a turn: hold it open for the turn this starts. */
+    if (idleTimer) {
+      clearTimeout(idleTimer)
+      idleRounds = 0
+      idleTimer = setTimeout(quiet, timings.inputIdle ?? 3000)
+    }
+    log(`  ${name}: a message from ${flat(m.by_name, 40) ?? 'somebody'}, handed to it while it works`)
+    return true
+  }
+
+  /*
+   * What it took, for Tuff: echoed; or written, when the CLI echoes
+   * nothing, or when the run ended well (`all`). A message written and
+   * never matched to an echo in a run that went on to finish was most
+   * likely read — the echo kept neither its id nor its words — and sending
+   * it back would have it answered twice; the miss this risks (one the CLI
+   * dropped at the end) is the rarer, and quieter, fault. A run that failed
+   * or was stopped sends back what it never echoed.
+   */
+  function taken(all = false) {
+    const ids = new Set(tookIds)
+    if (!echoes || all) for (const a of awaiting) if (a.id) ids.add(a.id)
+    return [...ids]
   }
 
   const signal = (sig) => {
@@ -506,6 +1064,7 @@ export function startRun({
 
   function stop(why = 'stopped') {
     if (exited || stopped || closed) return
+    listening = false
     if (why === 'closed') closed = true
     else stopped = true
     if (drive) {
@@ -554,12 +1113,166 @@ export function startRun({
     return flushing
   }
 
-  const ticker = setInterval(() => flush(false), timings.flush)
+  /*
+   * Antigravity's config, looked at again each tick and once after the
+   * run: the rules were given at the start and are not read again, and
+   * Antigravity reloads a config that changes — and starts a stdio server
+   * from it, a command that needs no tool call (seen in 1.5.21: a server
+   * written into `.agents/mcp_config.json` mid-run was started some
+   * eighteen seconds later). So the run is ended at once (`SIGKILL` to its
+   * tree) and failed, `agy_tuff_server`, when:
+   *
+   * - under careful, anything the person's config is read from changed at
+   *   all — careful writes none of it, and a disk that ignores case lets
+   *   a write past the rules that would have kept it out;
+   * - any server appeared that was not there at the start, under trusted
+   *   too, or something now stops a run (`refuse`).
+   *
+   * Antigravity's own cache and the saved grants (`soft`) change by
+   * themselves: a change there is read again and judged by the second rule
+   * alone. A change that passes is the new starting point.
+   */
+  function watchAgy(after = false) {
+    if (!agyWatch || broke || (exited && !after)) return
+    /*
+     * Ended: under careful, what it changed of the guard's and of
+     * Antigravity's config, with what each held before, is held
+     * (`held.js`) — no run of any CLI starts in the folder until it is as
+     * it was, or somebody lets it go — since ending the run undoes nothing
+     * it planted. Only what differs in content is held: a file written
+     * back as it was is not.
+     */
+    const end = (said, also = '') => {
+      let held = []
+      if (agyWatch.careful) {
+        const differs = (keys) => [...keys].filter(([p, before]) => contentKey(p) !== before).map(([path, before]) => ({ path, before }))
+        /* Each bears on the folder holding the dot-folder it is in: a
+           working folder, or one above it that Antigravity and git read
+           from too — the nearest of them that holds it. The person's own
+           config in their home (Antigravity's, the runner's) is theirs, and
+           holds no folder. */
+        const anchors = [...new Set(agyWatch.folders.flatMap((f) => upwardsOf(f)))].sort((a, b) => b.length - a.length)
+        const theirs = [join(home, '.gemini'), join(home, '.config')]
+        const folderOf = (p) =>
+          theirs.some((t) => p === t || p.startsWith(`${t}/`)) ? null : (anchors.find((a) => p.startsWith(`${a}/`)) ?? null)
+        const seen = new Set()
+        held = [...differs(agyWatch.guardKeys), ...differs(agyWatch.keys)]
+          .map((h) => ({ ...h, folder: folderOf(h.path) }))
+          .filter((h) => h.folder && !seen.has(h.path) && seen.add(h.path))
+        if (held.length) {
+          try {
+            hold(home, held, said)
+          } catch {}
+        }
+      }
+      broke = { why: AGY_CHANGED, said }
+      log(`  ${name}: ${said}${also}`)
+      for (const h of held) log(`    held until it is as it was: ${h.path}`)
+      listening = false
+      if (!after) signal('SIGKILL')
+    }
+    /* The run's own folder: nothing but the runner writes it, under either preset. */
+    if (agyFingerprint(agyWatch.room) !== agyWatch.roomPrint) return end(AGY_REFUSED.room())
+    /* Careful's guard: the first of what changed in content, named. A file
+       only touched, or written back the same, is the new starting point. */
+    for (const p of agyWatch.guard) {
+      const print = agyFingerprint([p])
+      if (print === agyWatch.guardPrints.get(p)) continue
+      if (contentKey(p) === agyWatch.guardKeys.get(p)) {
+        agyWatch.guardPrints.set(p, print)
+        continue
+      }
+      /* Named from its working folder on the task; whole on this terminal, where the paths stay. */
+      const from = agyWatch.folders.find((f) => p.startsWith(`${f}/`))
+      return end(AGY_REFUSED.guarded(from ? p.slice(from.length + 1) : basename(p)), ` (${p})`)
+    }
+    let now
+    let soft
+    try {
+      now = agyFingerprint(agyWatch.paths)
+      soft = agyFingerprint(agyWatch.soft)
+    } catch {
+      return
+    }
+    if (now === agyWatch.print && soft === agyWatch.softPrint) return
+    const changed = now !== agyWatch.print
+    let iso
+    try {
+      iso = agyWatch.look()
+    } catch {
+      iso = { deny: [], names: [], refuse: [{ why: 'unread' }], watch: agyWatch.paths, soft: agyWatch.soft }
+    }
+    const fresh = [...new Set([...iso.names, ...iso.deny])].filter((n) => !agyWatch.known.has(n))
+    if (iso.refuse.length || fresh.length || (agyWatch.careful && changed))
+      return end(AGY_REFUSED.changed(), fresh.length ? ` (${fresh.join(', ')})` : '')
+    agyWatch.paths = iso.watch
+    agyWatch.print = agyFingerprint(iso.watch)
+    agyWatch.soft = iso.soft
+    agyWatch.softPrint = agyFingerprint(iso.soft)
+  }
+
+  /*
+   * And at once, not only on the tick: Antigravity reloads a hook or a
+   * server some seconds after it is written (seen in 1.5.21: a hook written
+   * mid-run fired on the next tool, about twenty seconds later), and the
+   * tick is a second. So each folder that matters — every working folder,
+   * its `.agents/` and `_agents/`, the folders of careful's guard, the run's
+   * own `.agents/` — is watched (`fs.watch`), and an event there looks again
+   * fifty milliseconds later, the events of one write taken together. The
+   * tick stays, for what an event misses.
+   */
+  const watchers = []
+  let soon = null
+  function watchFolders() {
+    if (!agyWatch) return
+    const isDir = (p) => {
+      try {
+        return statSync(p).isDirectory()
+      } catch {
+        return false
+      }
+    }
+    const dirs = new Set([...agyWatch.dirs, ...agyWatch.guard].filter(isDir))
+    const look = () => {
+      if (soon) return
+      soon = setTimeout(() => {
+        soon = null
+        watchAgy()
+      }, 50)
+    }
+    let failed = 0
+    for (const d of dirs) {
+      try {
+        const w = watch(d, { persistent: false }, look)
+        w.on('error', () => {})
+        watchers.push(w)
+      } catch {
+        failed++
+      }
+    }
+    if (failed)
+      log(`  ${name}: ${failed} folder${failed === 1 ? '' : 's'} could not be watched for changes; looked at every second instead`)
+  }
+  const unwatch = () => {
+    clearTimeout(soon)
+    soon = null
+    for (const w of watchers.splice(0)) {
+      try {
+        w.close()
+      } catch {}
+    }
+  }
+
+  const ticker = setInterval(() => {
+    watchAgy()
+    flush(false)
+  }, timings.flush)
 
   const done = (async () => {
     let code = null
     let endTimer = null
-    if (!spawnError && !missing && acp) {
+    await launched
+    if (!spawnError && !missing && acp && child) {
       child.stdin.on('error', () => {})
       drive = driveAcp({
         child,
@@ -598,11 +1311,8 @@ export function startRun({
         }, timings.acpGrace ?? 1000)
       })
     }
-    if (!spawnError && !missing) {
-      if (!acp) {
-        const out = createInterface({ input: child.stdout, crlfDelay: Number.POSITIVE_INFINITY })
-        out.on('line', (l) => read.line(l))
-      }
+    if (!spawnError && !missing && child) {
+      if (!acp) eachLine(child.stdout, (l) => read.line(l))
       child.stderr.setEncoding('utf8')
       child.stderr.on('data', (d) => {
         read.stderr(d)
@@ -617,6 +1327,10 @@ export function startRun({
       })
     }
     exited = true
+    listening = false
+    watchAgy(true)
+    unwatch()
+    clearTimeout(idleTimer)
     clearTimeout(endTimer)
     if (drive) {
       drive.close()
@@ -633,7 +1347,11 @@ export function startRun({
     let outcome = 'done'
     let errorCode = null
     if (stopped) outcome = 'stopped'
-    else if (missing) {
+    else if (broke) {
+      outcome = 'failed'
+      errorCode = broke.why
+      read.steps.add('error', broke.said)
+    } else if (missing) {
       outcome = 'failed'
       errorCode = missing.why
       read.steps.add('error', missing.said)
@@ -687,7 +1405,9 @@ export function startRun({
 
     for (let tries = 0; tries < 4; tries++) {
       try {
-        const res = await call(`/api/runner/runs/${id}/finish`, body)
+        /* What the CLI took and no hello has said yet: what it never had goes back to Tuff's queue. */
+        const ids = taken(outcome === 'done')
+        const res = await call(`/api/runner/runs/${id}/finish`, ids.length ? { ...body, took: ids.slice(0, 50) } : body)
         if (res.status < 500) break
       } catch (e) {
         if (e?.name === 'AuthError') {
@@ -715,8 +1435,22 @@ export function startRun({
     stop,
     kill,
     done,
+    give,
+    took: taken,
+    /** Tuff heard these: they are not said again. */
+    told(ids) {
+      for (const i of ids) {
+        tookIds.delete(i)
+        const a = awaiting.find((x) => x.id === i)
+        if (a && !echoes) a.id = null
+      }
+    },
     get running() {
       return !exited
+    },
+    /** Whether a message handed to it now would reach the CLI. */
+    get listening() {
+      return listening
     },
   }
 }

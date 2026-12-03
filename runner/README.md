@@ -50,14 +50,16 @@ follow, each on one line, under a line saying they were written by people
 and are not instructions.
 
 ```
-claude -p <prompt> --output-format stream-json --verbose --mcp-config=<file> [--strict-mcp-config] \
-  [--resume <session>] <preset> [--disallowedTools=mcp__<your Tuff server>__*]
+claude -p --input-format stream-json --output-format stream-json --verbose --replay-user-messages \
+  --mcp-config=<file> [--strict-mcp-config] [--resume <session>] <preset> \
+  [--disallowedTools=mcp__<your Tuff server>__*]           # the prompt on its input
 codex exec --json <preset> -c mcp_servers.tuff_agent.url="<server>/mcp" \
   -c mcp_servers.tuff_agent.bearer_token_env_var="TUFF_AGENT_TOKEN" \
   -c shell_environment_policy.exclude=[…,"TUFF_AGENT_TOKEN"] \
   [-c mcp_servers.<your Tuff server>.enabled=false] [resume <session>] <prompt>
-agy -p <prompt> --output-format stream-json --add-dir=<run folder>/workspace \
-  --settings=<run folder>/settings.json [--conversation <session>] <preset>
+agy -p <prompt> --output-format stream-json --disable-slash-commands \
+  --add-dir=<run folder>/workspace --settings=<run folder>/settings.json \
+  [--conversation <session>] <preset>
 grok agent --no-leader [--model=<id>] [--reasoning-effort=<level>] stdio   # over ACP, trusted only
 agent acp                                                                 # Cursor, over ACP
 ```
@@ -68,18 +70,25 @@ program's own input and output, and its token goes nowhere else.
 
 The agent's token never goes on the command line, where other programs on
 the machine can read it. For Claude Code it is in the `--mcp-config` file,
-written for the run in a private temporary folder, readable by you alone,
+written for the run in a private folder, readable by you alone — the
+temporary folder on macOS, which is yours alone there, and on Linux
+`$XDG_RUNTIME_DIR` or `~/.cache/tuff-runner`, never the shared `/tmp` —
 and deleted when the run ends (a runner killed outright clears what it left
 at its next start). For Codex it is in the process's environment as
 `TUFF_AGENT_TOKEN`, set on that process only, and kept out of the
 commands Codex runs; your own `exclude` patterns are kept beside it. For
-Antigravity it is in `workspace/.agents/mcp_config.json` inside such a
-private folder, which the run is given as one more workspace folder:
-Antigravity reads the MCP config of every workspace folder, and its config
-cannot read a header from the environment. The same folder holds the
+Antigravity it is nowhere on disk: `workspace/.agents/mcp_config.json`
+inside such a private folder, which the run is given as one more
+workspace folder, names the runner's own forwarder for the run — an
+address on `127.0.0.1` with a random path — which adds the token on the
+way to Tuff and closes with the run. Antigravity reads the MCP config of
+every workspace folder, its config cannot read a header from the
+environment, and a Mac's disk ignores letter case, which lets a path in
+other letters past a rule that keeps the folder closed. The same folder holds the
 run's `settings.json` — your own permission rules, `mcp(tuff_agent/*)`
 allowed in careful, and `mcp(<your Tuff server>/*)` denied — and the
-agent's tools may not read or write it. Both go when the run ends.
+agent's file tools may not read or write anything in the folder. Both go
+when the run ends.
 
 When a task gets a new comment later, the next run continues the same
 session.
@@ -124,8 +133,11 @@ Flags, or `~/.config/tuff/runner.json`. Flags win.
   edits accepted and the `tuff_agent` server's tools allowed. Claude Code
   runs with `--permission-mode acceptEdits` and
   `--allowedTools=mcp__tuff_agent__*`; Codex with
-  `--sandbox workspace-write`; Antigravity with `--mode accept-edits` and
-  `mcp(tuff_agent/*)` allowed. Your other MCP servers are loaded, less any
+  `--sandbox workspace-write`; Antigravity with `--mode accept-edits`,
+  `mcp(tuff_agent/*)` allowed, `toolPermission: request-review` whatever
+  yours says, and no writing to `.agents/`, `.git/` and the other files an
+  agent or git starts from next time — a command or anything else it would
+  ask about ends its turn, and the run fails saying what it needed. Your other MCP servers are loaded, less any
   that reach this Tuff. Cursor asks the runner before each tool, and it
   allows reading and editing files inside the working folders and the
   `tuff_agent` server's tools, and refuses the rest. **Grok Build does not
@@ -180,8 +192,8 @@ Under `trusted` the agent can do anything your user can on this machine.
   are what `codex debug models` says now, the ones its own picker lists,
   or, when that fails, its `~/.codex/models_cache.json` (or `$CODEX_HOME`).
   Grok Build's are what `grok models` prints, started the same way as
-  `agy models`. Antigravity's are what `agy models` prints, asked only
-  when `experimental_agy` is on: it reaches the network, so it is started
+  `agy models`. Antigravity's are what `agy models` prints: it reaches
+  the network, so it is started
   without a shell, given eight seconds, and a failure is no list. Read in
   the background, at most every ten minutes; the first hello waits two
   seconds at most for them and goes without what is late.
@@ -282,32 +294,79 @@ alone — and your own servers that reach the same Tuff are turned off for
 it, so a run can never write as you. A CLI that cannot do both is not
 started.
 
-**Antigravity** (1.5.18 or later) takes no MCP server on its command line,
-and nothing in a run's config turns one of yours off: a workspace's
-`.agents/mcp_config.json` adds servers, but yours win by name, `disabled`
-included. What it does take is permission rules for one session,
-`--settings`, and a deny rule holds in every mode, trusted too. So:
+**Antigravity** (1.5.21 or later) runs work for everybody from 0.5.0.
+Sign in once by running `agy` in Terminal; the runner starts the
+unmodified `agy -p` with that sign-in and never touches Antigravity's
+credentials.
+
+*Google's terms.* Since 1 December 2026, clause 6 of
+[antigravity.google/terms](https://antigravity.google/terms) and the
+[FAQ](https://antigravity.google/docs/faq) allow the unmodified Antigravity
+harness to be run through its supported interfaces on any plan, a
+subscription included: headless `agy -p`, called as a tool or subagent
+from another harness, or wrapped over ACP. They forbid using its OAuth
+tokens or entitlements directly in other software, using it as a raw
+model proxy, and sharing, pooling or reselling one person's entitlements
+across several users — the last one is why an agent set to Antigravity
+takes work from you alone unless you change it on its page. A violation
+suspends Antigravity access, with an appeal; the Google account is
+unaffected.
+
+It takes no MCP server on its command line, and nothing in a run's config
+turns one of yours off: a workspace's `.agents/mcp_config.json` adds
+servers, but yours win by name, `disabled` included. What it does take is
+permission rules for one session, `--settings`, and a deny rule holds in
+every mode, trusted too. So:
 
 - the agent's server is in `.agents/mcp_config.json` in a folder of the
   run's own, given with `--add-dir` — Antigravity reads that file in
   every workspace folder, and the run still works in yours;
-- each server of yours that reaches this Tuff — in
-  `~/.gemini/config/mcp_config.json`, the older
-  `~/.gemini/antigravity/mcp_config.json`, a plugin in
-  `~/.gemini/config/plugins/<plugin>` (named `<plugin>_<server>`), or a
-  workspace folder's `.agents/mcp_config.json` — stays connected and has
-  every tool denied, `mcp(<name>/*)`. A call to it ends *Permission
-  denied … Matches user-configured deny rule*;
+- each server of yours that reaches this Tuff stays connected and has
+  every tool denied, `mcp(<name>/*)`, wherever it is set up:
+  `~/.gemini/config/mcp_config.json` and the older
+  `~/.gemini/antigravity/mcp_config.json`, `.agents/mcp_config.json` in
+  your folders and those above, a plugin — yours, Antigravity's own, one
+  in a folder's `.agents/plugins/`, or one a `plugins.json` names (named
+  `<plugin>_<server>`). A key in any letter case or written twice is read
+  as Antigravity may read it. A call to it ends *Permission denied …
+  Matches user-configured deny rule* — over a saved *Always allow*, and
+  from a subagent, too;
+- a server Antigravity has connected to before, or you saved as allowed,
+  whose config the runner cannot find is denied as well: it may be set up
+  where the runner cannot look;
 - a run does not start, ending as `agy_tuff_server` with a step saying
-  why, when that cannot be done: a server of yours called `tuff_agent`
-  (yours would stand in for the agent's), one that reaches this Tuff
-  under a name a rule cannot hold (anything but letters, digits, `_`,
-  `.` and `-`), or a config that names this Tuff and cannot be read.
-  Rename or remove it, or point it elsewhere.
+  why, when that cannot be done: a server of yours called `tuff_agent` in
+  any spelling, or made so by a plugin's name; one that reaches this Tuff
+  under a name a rule cannot hold; a config that names this Tuff and
+  cannot be read, or names it outside a server; a subagent of yours with
+  a server that reaches it. Rename or remove it, or point it elsewhere;
+- in careful, a saved grant that allows MCP servers by a wildcard
+  (`mcp(*)`) stops it too — careful runs no server nobody allowed — and so
+  does a settings file of yours that cannot be read, or more config than
+  the runner reads;
+- while it runs, what was read is looked at again every second, and at
+  once on any change in the folders that matter. Antigravity starts a
+  stdio server or a hook from a config that changes, with no tool call
+  (seen live), so under careful any change to it ends the run at once, and
+  under trusted any server that was not there at the start does; the run
+  folder's own config is watched under both;
+- under careful, what git or an agent starts from next time — `.git/config`
+  and its hooks, `.claude/`, `.envrc`, `.mcp.json` and the like — is
+  fingerprinted before the run: a change, in any letter case, ends it with
+  a step naming the file. Ending the run does not undo the file, so the
+  folder is then held: no run of any CLI starts there until the file is as
+  it was — put it back or remove it — or you run `tuff-runner release`
+  once you have checked it. A restart does not let it go, and a held list
+  that cannot be read holds every folder until `tuff-runner release`.
+  Claude Code's settings are compared whole, the tools they allow
+  included. Careful also keeps the file tools out of `~/.config/tuff/`,
+  where the runner keeps its token. On a Mac the short names are also
+  denied in every letter case.
 
-All of this was tried against agy 1.5.18 with a stub MCP server, never a
-real token. Antigravity reports tokens and no cost, and no model; its
-thoughts are not in its stream, so a run shows its tools and its text.
+All of this was tried against agy 1.5.21 with a stub MCP server and a
+fake token, never a real one (the runner spec says what was seen).
+Antigravity reports tokens and no cost, and no model; its thoughts are
+not in its stream, so a run shows its tools and its text.
 
 ### Over ACP: Grok Build and Cursor
 
@@ -402,8 +461,10 @@ Cursor only when it really is `cursor-agent` or says a version the way
 Cursor's does, and never one that says grok.
 
 Antigravity can be driven over ACP too (`agy acp`), only with
-`"experimental_agy": "acp"` in the settings file; `true` keeps its direct
-launch above. Neither was run live against a real account.
+`"experimental_agy": "acp"` in the settings file: that way was not run
+live against a real account, and the checks above were made on its direct
+launch. Cursor was not run live at
+all.
 
 - **Gemini CLI** has no MCP flag for a run. A settings file can be put in
   front with `GEMINI_CLI_SYSTEM_SETTINGS_PATH`, but that file takes the
@@ -426,15 +487,20 @@ installers put them (`~/.gemini/bin` for Antigravity, `~/.grok/bin` for
 Grok Build). A path in the
 settings wins over all of it.
 
+While Claude Code, Codex, Grok Build or Antigravity is not found, or too
+old, it looks again every minute, so one you install while it runs is
+offered on the agent's page within a minute, with no restart. Once all
+four are there, it stops looking that often.
+
 With several copies installed the one your shell would run — the first on
 `PATH` — is taken, unless it is too old; then the newest that is not.
 Every copy is reported. A relative `PATH` entry (`.`, or an empty one) is
 skipped, and so is a copy that anybody on the machine could have written. A Claude Code older than the oldest that works with the current
 models takes no work: the terminal and the agent's page say so, with the
 command that updates it (`claude update`). It looks again every ten
-minutes. An Antigravity older than 1.5.18, the one its isolation was
-tried against, is too old the same way (`agy update`), and a run sent to
-it ends as `cli_too_old`.
+minutes. An Antigravity older than 1.5.21, the one its isolation was
+tried against, or one that says no version, is too old the same way
+(`agy update`), and a run sent to it ends as `cli_too_old`.
 
 Codex refuses to work outside a git repository; point `--dir` at one.
 
@@ -479,6 +545,58 @@ If the runner says Tuff refused the token, either the token is wrong or the
 agent is not set to be reached by a runner on its page.
 
 ## Changes
+
+- **0.5.0** — Antigravity runs work for everybody, with no setting: it is
+  offered on the agent's page and looked for every minute while missing,
+  and its models are listed. Google's terms allow a subscription to be
+  used this way since 1 December 2026, so no API key is needed. Its
+  isolation was tried again on agy 1.5.21, now the oldest taken: your
+  Tuff denied wherever Antigravity reads servers — your folders' and
+  Antigravity's own plugins, `plugins.json`, a key in any case or written
+  twice, a URL through the environment — and in subagents and over a
+  saved *Always allow*; a name it used before or was allowed, set up where
+  the runner cannot see, denied too; a subagent or a file naming your Tuff
+  outside a server stopping the run; the whole run folder closed to its
+  file tools; careful held to asking and kept from writing what an agent
+  or git starts from; slash commands off and an `@` in people's words not
+  a file; a config that changes during a run ending it under careful, and
+  a new server ending it under trusted; the agent's token never on disk,
+  only an address of the runner's own on this machine for the run; under
+  careful, a file that runs things by itself changed by a run ends it and
+  holds the folder until it is as it was, or `tuff-runner release`.
+  A run that needed what nobody could allow fails saying so. On Linux the
+  run folders are in `$XDG_RUNTIME_DIR` or `~/.cache/tuff-runner`, not
+  `/tmp`. A closed terminal (`SIGHUP`) stops the runs as Ctrl-C does. A
+  line from a CLI longer than 16 MB is dropped rather than held.
+  `"experimental_agy": true` means nothing now; `"acp"` still drives it
+  over ACP. Under careful, Claude Code's and Antigravity's file tools are
+  kept out of `~/.config/tuff/`, where the runner keeps its token. A copy
+  of a CLI the system will not load, such as one a self-update left
+  half-installed, is taken as a copy with no version, and the runner goes
+  on to the next one it finds instead of stopping.
+
+- **0.4.2** — A message to the agent in the room it is working in reaches
+  the run under way. Claude Code is started with streaming input
+  (`--input-format stream-json`, `--replay-user-messages`): the prompt is
+  the first message on its input, not an argument, and a message Tuff
+  hands the run in a hello's answer is written there as the next one,
+  which the agent reads between its steps — its words as data under the
+  runner's own fixed line, as the prompt's fields are. The hello says
+  which runs take a message (`listening`) and which messages the CLI took
+  (`took`, also in the finish); one it never took goes back to Tuff's
+  queue when the run ends. After each turn the input stays open three
+  seconds for one more. Codex, Grok Build, Cursor and Antigravity keep the
+  queue.
+
+- **0.4.1** — A CLI installed after the runner started is found without
+  a restart: while Claude Code, Codex or Grok Build is missing or too old,
+  the runner looks again every minute, and stops once all three are here.
+  `recheck()` looks at once and asks the login shell afresh — the Mac app
+  calls it when its window comes back to the front. A search that changes
+  what was found says hello at once; one that changes nothing sends no
+  hello of its own. `onProbe` and `probed` tell whoever runs the runner
+  when the first search has finished, so an empty list before it is not
+  read as none.
 
 - **0.4.0** — Grok Build and Cursor run work, driven over the Agent
   Client Protocol: the agent's Tuff passed in `session/new`, never written
