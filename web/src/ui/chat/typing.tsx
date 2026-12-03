@@ -2,8 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { type AgentInRoom, type PersonInWorkspace } from '@tracker/shared-schema'
 import { api } from '../../data/api.js'
 import { CHAT as W } from '../../words/chat.js'
-import type { Run } from '../../data/runs.js'
-import { type RoomRuns, RunLine, endedSaid, runHere } from './roomRuns.jsx'
+import { type RoomRuns, RunLine, type RunHere, endedSaid, runHere } from './roomRuns.jsx'
 
 /*
  * Who is typing.
@@ -158,7 +157,7 @@ export function TypingLine({
   /* The last of each kept while it fades, so the line does not empty first
      and then fade nothing. */
   const [shown, setShown] = useState('')
-  const [lastRun, setLastRun] = useState<Run | null>(null)
+  const [lastRun, setLastRun] = useState<RunHere | null>(null)
   const [last, setLast] = useState<'words' | 'run'>('words')
   if (said && said !== shown) setShown(said)
   if (showRun && run !== lastRun) setLastRun(run)

@@ -42,6 +42,7 @@ function CardHandle({ taskId, handle, people }: { taskId: string; handle: string
  * One card on the board, drawn from the screen's state.
  */
 export function cardRenderer({
+  projectId,
   projectKey,
   canWrite,
   shows,
@@ -55,7 +56,7 @@ export function cardRenderer({
   setPriority,
   today,
   parts,
-}: Pick<TasksProps, 'projectKey' | 'canWrite'> &
+}: Pick<TasksProps, 'projectId' | 'projectKey' | 'canWrite'> &
   Pick<TaskData, 'shows' | 'byKey' | 'setOpen' | 'people' | 'lists' | 'cycles' | 'patch' | 'move' | 'setPriority'> &
   Pick<TaskActions, 'today'> &
   Pick<ListShape, 'parts'>) {
@@ -145,6 +146,7 @@ export function cardRenderer({
                 disabled={!canWrite}
                 size={20}
                 task={t.id}
+                project={projectId}
                 working={workingAgent(t, underWay(lists.find((l) => l.id === t.list_id)?.icon), people)?.name ?? null}
                 onPick={(to) => patch(t.id, { assignee_ids: to }, given(to))}
               />

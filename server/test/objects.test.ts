@@ -1,6 +1,6 @@
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { closeDb, withActor, uuidv7, makeOwner, addPerson, makeProject } from './helpers.js'
+import { closeDb, withActor, uuidv7, makeOwner, addPerson, makeProject, severalOn } from './helpers.js'
 
 after(async () => {
   await closeDb()
@@ -50,6 +50,8 @@ test('a comment on anything uses the same schema', async () => {
 test("a task is several people's, in order, the first readable on its own", async () => {
   const { ctx, workspaceId } = await makeOwner()
   const p = await makeProject(ctx, workspaceId, 'Acme')
+  /* Several people on a task here. */
+  await severalOn(p)
   const sam = await addPerson(ctx, workspaceId, 'member', [p])
   const id = uuidv7()
   await withActor(ctx.actorId, async (tx) => {

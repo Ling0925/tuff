@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { chmodSync, mkdirSync, symlinkSync } from 'node:fs'
+import { chmodSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { test } from 'node:test'
 import {
@@ -53,6 +53,31 @@ test('several copies on PATH: every one reported, the newest taken, a symlink to
   assert.deepEqual(forHello({ claude: found, codex: null }), [
     { name: 'claude', version: '2.1.332', path: fresh, outdated: false, others: [old] },
   ])
+})
+
+test('a copy the system will not load is a copy with no version, and the next one is taken — the probe goes on', async () => {
+  const root = tmp()
+  const [a, b] = ['a', 'b'].map((d) => {
+    mkdirSync(join(root, d))
+    return join(root, d)
+  })
+  /* A Mach-O header and nothing after it: on a Mac the spawn throws
+     (-88) rather than calling back, as Antigravity's own half-signed
+     self-update did; elsewhere it fails to run. Either way, no version. */
+  const broken = join(a, 'claude')
+  writeFileSync(broken, Buffer.from([0xcf, 0xfa, 0xed, 0xfe, 7, 0, 0, 1, 3, 0, 0, 0, 2, 0, 0, 0]))
+  chmodSync(broken, 0o755)
+  const fresh = stub(b, 'claude', { version: '2.1.332 (Claude Code)' })
+  const found = await findCli('claude', { env: { PATH: [a, b].join(':'), HOME: root } })
+  assert.equal(found.path, fresh)
+  assert.equal(found.version, '2.1.332')
+  assert.deepEqual(
+    found.copies.map((x) => [x.path, x.version]),
+    [
+      [broken, null],
+      [fresh, '2.1.332'],
+    ],
+  )
 })
 
 test('a path in the settings wins, even over a newer copy on PATH', async () => {
@@ -138,14 +163,16 @@ test('what an interactive shell prints around the answer is ignored; an alias is
   assert.equal(parseShell('nothing here'), null)
 })
 
-test('Antigravity is found where its installer puts it, ~/.gemini/bin, held to 1.5.18, and said in the hello beside the others', async () => {
+test('Antigravity is found where its installer puts it, ~/.gemini/bin, held to 1.5.21, and said in the hello beside the others', async () => {
   const home = tmp()
   mkdirSync(join(home, '.gemini', 'bin'), { recursive: true })
-  const path = stub(join(home, '.gemini', 'bin'), 'agy', { version: '1.5.18' })
+  const path = stub(join(home, '.gemini', 'bin'), 'agy', { version: '1.5.21' })
   const found = await findCli('agy', { env: { PATH: tmp(), HOME: home, TUFF_RUNNER_NO_SYSTEM_DIRS: '1' }, shell: async () => null })
-  assert.deepEqual([found.path, found.version, found.outdated], [path, '1.5.18', false])
-  assert.equal(AGY_MIN, '1.5.18')
-  assert.ok(isOutdated('agy', '1.5.17') && !isOutdated('agy', '1.6.0'))
+  assert.deepEqual([found.path, found.version, found.outdated], [path, '1.5.21', false])
+  assert.equal(AGY_MIN, '1.5.21')
+  assert.ok(isOutdated('agy', '1.5.20') && !isOutdated('agy', '1.5.21') && !isOutdated('agy', '1.6.0'))
+  /* A version with no number in it is too old where there is an oldest that works; Codex has none. */
+  assert.ok(isOutdated('agy', null) && !isOutdated('claude', null) && !isOutdated('codex', null))
   const all = await probe({ env: { PATH: tmp(), HOME: home, TUFF_RUNNER_NO_SYSTEM_DIRS: '1' }, shell: async () => null })
   assert.deepEqual(
     forHello(all).map((c) => c.name),

@@ -6,6 +6,7 @@ import { fromInside } from './http/limits.js'
 import { appSlug, asInstallation, GithubRefused, personToken } from './github.js'
 import { plainDoc, readMarkdownOrPlain } from './mcp/markdownPool.js'
 import { markdown } from './prompt.js'
+import { keptOf, severalAllowed } from './oneAssignee.js'
 
 /**
  * Issues and tasks kept the same, both ways.
@@ -733,7 +734,8 @@ async function taskFrom(t: Target, project: string, issue: Issue): Promise<strin
     title: issue.title.slice(0, 300) || `#${issue.number}`,
     body: await inDoc(t, issue.body, project, undefined, trusted(issue)),
     ...(list ? { list_id: list } : {}),
-    assignee_ids: assignees,
+    /* The first of the issue's people, unless the project says several. */
+    assignee_ids: keptOf(assignees, await several(t, project)),
     labels: await labelIds(t, project, labelNames(issue)),
   })
   if (made.status !== 201) {
@@ -806,7 +808,7 @@ async function apply(t: Target, project: string, pair: Pair, issue: Issue): Prom
        reason to take them off the task. */
     const linked = new Set(folks.map((f) => f.actor_id))
     const kept = (await taskAssignees(t, pair.task_id)).filter((a) => !linked.has(a))
-    patch.assignee_ids = [...new Set([...fromGithub, ...kept])].slice(0, 10)
+    patch.assignee_ids = keptOf([...new Set([...fromGithub, ...kept])].slice(0, 10), await several(t, project))
   }
   if (JSON.stringify((now.labels ?? []).map((x) => x.toLowerCase())) !== JSON.stringify((was.labels ?? []).map((x) => x.toLowerCase()))) {
     patch.labels = await labelIds(t, project, now.labels ?? [])
@@ -864,6 +866,11 @@ async function taskAssignees(t: Target, task: string): Promise<string[]> {
     (tx) => tx<{ assignee_ids: string[] }[]>`select assignee_ids from task where id = ${task}`,
   )
   return r?.assignee_ids ?? []
+}
+
+/* Whether the project lets its tasks have several people. */
+async function several(t: Target, project: string): Promise<boolean> {
+  return withActor(t.linked_by, t.workspace_id, (tx) => severalAllowed(tx, project))
 }
 
 type GhComment = { id: number; body: string | null; user: { id: number; login: string; type?: string }; author_association?: string }
@@ -1186,7 +1193,12 @@ async function fieldsOut(t: Target, project: string, taskId: string, reattaching
   /* People on the issue who are nobody here stay on it. */
   const ours = new Set(folks.map((f) => f.login))
   const assignees = [...new Set([...(want.assignees ?? []), ...(was.assignees ?? []).filter((l) => !ours.has(l))])].sort()
-  if (JSON.stringify(assignees) !== JSON.stringify(was.assignees ?? [])) send.assignees = assignees
+  /* A task that keeps one person, whose one person is still on the issue,
+     says nothing about the issue's others: they were left off on the way
+     in, not taken off. */
+  const one = want.assignees ?? []
+  const oneOfThem = one.length === 1 && (was.assignees ?? []).includes(one[0]!) && !(await several(t, project))
+  if (!oneOfThem && JSON.stringify(assignees) !== JSON.stringify(was.assignees ?? [])) send.assignees = assignees
   /* Labels are matched by name whatever the case, as they are made: "Bug"
      here is "bug" there, and not a change. */
   const lower = (xs: string[] | undefined) => JSON.stringify((xs ?? []).map((x) => x.toLowerCase()).sort())

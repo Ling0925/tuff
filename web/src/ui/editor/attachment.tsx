@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useLayoutEffect } from 'react'
 import { createPortal } from 'react-dom'
 import { Node, mergeAttributes, ReactNodeViewRenderer, type NodeViewProps, NodeViewWrapper } from '@tiptap/react'
 import { Icon } from '../glyphs.jsx'
+import { PictureMark, whenLost } from '../pictureMark.jsx'
 import { Edge, glanceable, Glance, Lightbox, PrivatePicture } from '../Doc.jsx'
 import { isGone } from '../../data/api.js'
 import { knownLinks, type Links, fileLinks, sizeOf } from '../../data/files.js'
@@ -145,15 +146,20 @@ function AttachmentView({ node, selected: picked, getPos, editor }: NodeViewProp
      here when the picture has one. */
   const url = links?.url ?? null
   const shown = preview ?? links?.display ?? url
+  /* The address whose picture would not load: its mark in its place, on
+     the ground kept for it, and a new address tried afresh. `pictureMark.tsx`. */
+  const [lost, setLost] = useState<string | null>(null)
+  const gone = kind === 'image' && lost !== null && lost === (shown ?? null)
   /* Already in the browser — read ahead from the list, or seen before: drawn
      as it is from the first frame, with no glance under it even for one. */
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a picture already in the cache is looked for again when it is shown
   useLayoutEffect(() => {
     const img = box.current?.querySelector('img')
     if (img?.complete && img.naturalWidth > 0) {
       setLoaded(true)
       setSettled(true)
     }
+    const asked = shown ?? null
+    whenLost(img, () => setLost(asked))
   }, [shown])
   const [open, setOpen] = useState(false)
   /* The width while the handle is held — drawn from here, and written into
@@ -293,7 +299,7 @@ function AttachmentView({ node, selected: picked, getPos, editor }: NodeViewProp
           background: kind === 'image' && !loaded ? 'var(--sunken)' : undefined,
         }}
       >
-        {kind === 'image' && !settled && !preview && glanceable(node.attrs.blur) && <Glance src={node.attrs.blur} />}
+        {kind === 'image' && !settled && !preview && !gone && glanceable(node.attrs.blur) && <Glance src={node.attrs.blur} />}
         {kind === 'image' ? (
           <img
             alt={name}
@@ -303,8 +309,9 @@ function AttachmentView({ node, selected: picked, getPos, editor }: NodeViewProp
             draggable={false}
             /* Read, a press opens it; written in, a press selects it and a
                second one opens it. */
-            onClick={() => url && !writable && setOpen(true)}
-            onDoubleClick={() => url && setOpen(true)}
+            onClick={() => url && !writable && !gone && setOpen(true)}
+            onDoubleClick={() => url && !gone && setOpen(true)}
+            onError={() => setLost(shown ?? null)}
             decoding="async"
             /* Its place is held by its size, so a picture far down a long
                document is fetched as it comes near, not with the rest. */
@@ -327,7 +334,7 @@ function AttachmentView({ node, selected: picked, getPos, editor }: NodeViewProp
               opacity: loaded ? 1 : 0,
               transition: fading ? 'opacity 200ms ease-out' : undefined,
               position: 'relative',
-              cursor: url && !writable ? 'zoom-in' : undefined,
+              cursor: url && !writable && !gone ? 'zoom-in' : undefined,
             }}
           />
         ) : kind === 'video' ? (
@@ -407,6 +414,7 @@ function AttachmentView({ node, selected: picked, getPos, editor }: NodeViewProp
             )}
           </span>
         )}
+        {gone && <PictureMark name={name} />}
 
         {/* The ring, over what is held. It was the box's outline, inside its
             edge so the body's clip would not cut it, and a picture or a

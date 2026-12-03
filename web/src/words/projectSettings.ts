@@ -30,9 +30,9 @@ export const PROJECT_SETTINGS = say({
   default: ['Default', 'Par défaut', '默认'],
 
   toolsHint: [
-    'Turn off any tools this project doesn’t need. All four are on by default.',
-    'Désactivez les outils dont ce projet n’a pas besoin. Les quatre sont activés par défaut.',
-    '关闭此项目不需要的工具。默认四项全部开启。',
+    'Turn off any tools this project doesn’t need. All five are on by default.',
+    'Désactivez les outils dont ce projet n’a pas besoin. Les cinq sont activés par défaut.',
+    '关闭此项目不需要的工具。默认五项全部开启。',
   ],
   listsHint: [
     'The stages a task moves through. A task moved into the list with the Finished icon is marked done.',
@@ -134,6 +134,23 @@ export const PROJECT_SETTINGS = say({
     'Tasks from GitHub, chat and agents wait in a Triage list until someone accepts, declines or marks them as duplicates.',
     'Les tâches venues de GitHub, du chat et des agents attendent dans une liste Triage qu’on les accepte, les refuse ou les marque comme doublons.',
     '来自 GitHub、聊天和代理的任务会在「分诊」列表中等待，直到有人接受、拒绝或标为重复。',
+  ],
+  /* Several people on a task, or one. */
+  severalHead: ['Assignees', 'Responsables', '负责人'],
+  /* The project's week. */
+  weekHead: ['Calendar', 'Calendrier', '日历'],
+  weekStarts: ['Week starts on', 'La semaine commence le', '一周开始于'],
+  weekend: ['Weekend', 'Week-end', '周末'],
+  weekendHint: [
+    'Days shown as days off in calendars and on the timeline.',
+    'Jours affichés comme non travaillés dans les calendriers et la chronologie.',
+    '在日历和时间线中显示为休息日的日期。',
+  ],
+  severalOn: ['Several people on a task', 'Plusieurs personnes sur une tâche', '一个任务可有多名负责人'],
+  severalHint: [
+    'Lets you assign a task to more than one person.',
+    'Permet d’attribuer une tâche à plusieurs personnes.',
+    '允许将一个任务指派给多人。',
   ],
   makeACopy: ['Make a copy', 'Faire une copie', '创建副本'],
   copy: ['Copy', 'Copier', '复制'],

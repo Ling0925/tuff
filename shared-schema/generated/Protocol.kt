@@ -102,6 +102,12 @@ data class Contract (
     @SerialName("BlockerAdded")
     val blockerAdded: BlockerAdded? = null,
 
+    @SerialName("BlockPair")
+    val blockPair: BlockPair? = null,
+
+    @SerialName("BlockPairs")
+    val blockPairs: BlockPairs? = null,
+
     @SerialName("Brand")
     val brand: Brand? = null,
 
@@ -165,6 +171,27 @@ data class Contract (
     @SerialName("DocVersionRestored")
     val docVersionRestored: DocVersionRestored? = null,
 
+    @SerialName("Event")
+    val event: Event? = null,
+
+    @SerialName("EventChanged")
+    val eventChanged: EventChanged? = null,
+
+    @SerialName("EventInDetail")
+    val eventInDetail: EventInDetail? = null,
+
+    @SerialName("EventInList")
+    val eventInList: EventInList? = null,
+
+    @SerialName("EventOccurrence")
+    val eventOccurrence: EventOccurrence? = null,
+
+    @SerialName("EventPage")
+    val eventPage: EventPage? = null,
+
+    @SerialName("EventRead")
+    val eventRead: EventRead? = null,
+
     @SerialName("FeedbackPublic")
     val feedbackPublic: FeedbackPublic? = null,
 
@@ -194,6 +221,12 @@ data class Contract (
 
     @SerialName("FilesInProject")
     val filesInProject: FilesInProject? = null,
+
+    @SerialName("FolderPlace")
+    val folderPlace: FolderPlace? = null,
+
+    @SerialName("FolderStep")
+    val folderStep: FolderStep? = null,
 
     @SerialName("ForAgentsChanged")
     val forAgentsChanged: ForAgentsChanged? = null,
@@ -599,6 +632,12 @@ data class Contract (
 
     @SerialName("SetupState")
     val setupState: SetupState? = null,
+
+    @SerialName("SharedInRoom")
+    val sharedInRoom: SharedInRoom? = null,
+
+    @SerialName("SharedInRoomPage")
+    val sharedInRoomPage: SharedInRoomPage? = null,
 
     @SerialName("SharedProject")
     val sharedProject: SharedProject? = null,
@@ -1377,6 +1416,23 @@ data class Person (
 )
 
 @Serializable
+data class BlockPair (
+    @SerialName("blocked_by")
+    val blockedBy: String,
+
+    @SerialName("task_id")
+    val taskID: String
+)
+
+@Serializable
+data class BlockPairs (
+    @SerialName("next_cursor")
+    val nextCursor: String? = null,
+
+    val pairs: List<BlockPair>
+)
+
+@Serializable
 data class BlockerAdded (
     val blocker: TaskRelated
 )
@@ -1668,6 +1724,7 @@ data class DeletedFile (
     val heldFiles: Long? = null,
 
     val id: String,
+    val inside: Long? = null,
     val kind: String,
 
     @SerialName("mark_icon")
@@ -1731,6 +1788,7 @@ data class Leaf (
 @Serializable
 data class DesktopPush (
     val body: String,
+    val join: String? = null,
     val reason: String? = null,
     val tag: String? = null,
     val title: String,
@@ -1805,6 +1863,239 @@ data class Version (
 data class DocVersionRestored (
     val ok: Boolean,
     val version: Long
+)
+
+@Serializable
+data class Event (
+    @SerialName("all_day")
+    val allDay: Boolean,
+
+    @SerialName("author_id")
+    val authorID: String,
+
+    val body: JsonObject? = null,
+
+    @SerialName("created_at")
+    val createdAt: String,
+
+    @SerialName("deleted_at")
+    val deletedAt: String? = null,
+
+    @SerialName("ends_at")
+    val endsAt: String? = null,
+
+    @SerialName("ends_on")
+    val endsOn: LocalDate? = null,
+
+    val id: String,
+    val link: String? = null,
+    val number: Long,
+
+    @SerialName("participant_ids")
+    val participantIDS: List<String>,
+
+    @SerialName("project_id")
+    val projectID: String,
+
+    @SerialName("reminder_minutes")
+    val reminderMinutes: Long? = null,
+
+    val repeat: Repeat? = null,
+
+    @SerialName("starts_at")
+    val startsAt: String? = null,
+
+    @SerialName("starts_on")
+    val startsOn: LocalDate? = null,
+
+    @SerialName("time_zone")
+    val timeZone: String,
+
+    val title: String,
+
+    @SerialName("updated_at")
+    val updatedAt: String,
+
+    @SerialName("workspace_id")
+    val workspaceID: String
+)
+
+@Serializable
+data class Repeat (
+    val day: Long? = null,
+    val every: Every,
+    val from: From? = null,
+    val interval: Long? = null,
+    val month: Long? = null,
+    val weekdays: List<Long>? = null
+)
+
+@Serializable
+enum class Every(val value: String) {
+    @SerialName("day") Day("day"),
+    @SerialName("month") Month("month"),
+    @SerialName("week") Week("week"),
+    @SerialName("year") Year("year");
+}
+
+@Serializable
+enum class From(val value: String) {
+    @SerialName("done") Done("done"),
+    @SerialName("due") Due("due");
+}
+
+@Serializable
+data class EventChanged (
+    val event: EventInDetail,
+    val ok: Boolean
+)
+
+@Serializable
+data class EventInDetail (
+    @SerialName("all_day")
+    val allDay: Boolean,
+
+    @SerialName("author_id")
+    val authorID: String,
+
+    @SerialName("author_name")
+    val authorName: String? = null,
+
+    val body: JsonObject? = null,
+
+    @SerialName("created_at")
+    val createdAt: String,
+
+    @SerialName("ends_at")
+    val endsAt: String? = null,
+
+    @SerialName("ends_on")
+    val endsOn: String? = null,
+
+    val id: String,
+    val link: String? = null,
+
+    @SerialName("may_delete")
+    val mayDelete: Boolean,
+
+    @SerialName("may_edit")
+    val mayEdit: Boolean,
+
+    val number: Long,
+
+    @SerialName("participant_ids")
+    val participantIDS: List<String>,
+
+    @SerialName("project_id")
+    val projectID: String,
+
+    @SerialName("project_name")
+    val projectName: String? = null,
+
+    @SerialName("project_slug")
+    val projectSlug: String? = null,
+
+    @SerialName("reminder_minutes")
+    val reminderMinutes: Long? = null,
+
+    val repeat: Repeat? = null,
+
+    @SerialName("starts_at")
+    val startsAt: String? = null,
+
+    @SerialName("starts_on")
+    val startsOn: String? = null,
+
+    @SerialName("time_zone")
+    val timeZone: String,
+
+    val title: String,
+
+    @SerialName("updated_at")
+    val updatedAt: String
+)
+
+@Serializable
+data class EventInList (
+    @SerialName("all_day")
+    val allDay: Boolean,
+
+    @SerialName("author_id")
+    val authorID: String,
+
+    @SerialName("ends_at")
+    val endsAt: String? = null,
+
+    @SerialName("ends_on")
+    val endsOn: String? = null,
+
+    val id: String,
+    val link: String? = null,
+
+    @SerialName("may_delete")
+    val mayDelete: Boolean,
+
+    @SerialName("may_edit")
+    val mayEdit: Boolean,
+
+    val number: Long,
+    val occurrences: List<EventOccurrence>,
+
+    @SerialName("participant_ids")
+    val participantIDS: List<String>,
+
+    @SerialName("project_id")
+    val projectID: String,
+
+    @SerialName("project_name")
+    val projectName: String? = null,
+
+    @SerialName("project_slug")
+    val projectSlug: String? = null,
+
+    @SerialName("reminder_minutes")
+    val reminderMinutes: Long? = null,
+
+    val repeat: Repeat? = null,
+
+    @SerialName("starts_at")
+    val startsAt: String? = null,
+
+    @SerialName("starts_on")
+    val startsOn: String? = null,
+
+    @SerialName("time_zone")
+    val timeZone: String,
+
+    val title: String
+)
+
+@Serializable
+data class EventOccurrence (
+    @SerialName("ends_at")
+    val endsAt: String? = null,
+
+    @SerialName("ends_on")
+    val endsOn: String? = null,
+
+    @SerialName("starts_at")
+    val startsAt: String? = null,
+
+    @SerialName("starts_on")
+    val startsOn: String? = null
+)
+
+@Serializable
+data class EventPage (
+    val events: List<EventInList>,
+
+    @SerialName("next_cursor")
+    val nextCursor: String? = null
+)
+
+@Serializable
+data class EventRead (
+    val event: EventInDetail
 )
 
 @Serializable
@@ -2055,6 +2346,9 @@ data class FileInList (
     @SerialName("created_at")
     val createdAt: String? = null,
 
+    @SerialName("folder_id")
+    val folderID: String? = null,
+
     @SerialName("for_agents")
     val forAgents: Boolean? = null,
 
@@ -2169,10 +2463,37 @@ data class FileRead (
 @Serializable
 data class FilesInProject (
     val files: List<FileInList>,
+    val folder: FolderPlace? = null,
     val kinds: List<String>? = null,
 
     @SerialName("next_cursor")
     val nextCursor: String? = null
+)
+
+@Serializable
+data class FolderPlace (
+    @SerialName("folder_id")
+    val folderID: String? = null,
+
+    val id: String,
+
+    @SerialName("mark_tint")
+    val markTint: Long? = null,
+
+    val name: String,
+    val number: Long? = null,
+    val path: List<FolderStep>
+)
+
+@Serializable
+data class FolderStep (
+    val id: String,
+
+    @SerialName("mark_tint")
+    val markTint: Long? = null,
+
+    val name: String,
+    val number: Long? = null
 )
 
 @Serializable
@@ -3133,35 +3454,18 @@ data class MyTask (
     val reminderAt: String? = null,
 
     val repeat: Repeat? = null,
+
+    @SerialName("starts_on")
+    val startsOn: String? = null,
+
     val title: String
 )
 
 @Serializable
-data class Repeat (
-    val day: Long? = null,
-    val every: Every,
-    val from: From? = null,
-    val interval: Long? = null,
-    val month: Long? = null,
-    val weekdays: List<Long>? = null
-)
-
-@Serializable
-enum class Every(val value: String) {
-    @SerialName("day") Day("day"),
-    @SerialName("month") Month("month"),
-    @SerialName("week") Week("week"),
-    @SerialName("year") Year("year");
-}
-
-@Serializable
-enum class From(val value: String) {
-    @SerialName("done") Done("done"),
-    @SerialName("due") Due("due");
-}
-
-@Serializable
 data class MyTaskList (
+    @SerialName("next_cursor")
+    val nextCursor: String? = null,
+
     val tasks: List<MyTask>
 )
 
@@ -3535,6 +3839,8 @@ data class PersonInProject (
     @SerialName("invites_people")
     val invitesPeople: Boolean? = null,
 
+    val joined: Boolean? = null,
+
     @SerialName("joined_at")
     val joinedAt: String? = null,
 
@@ -3834,6 +4140,8 @@ data class ProjectClass (
     @SerialName("archived_at")
     val archivedAt: String? = null,
 
+    val calendar: Boolean? = null,
+
     @SerialName("created_at")
     val createdAt: String,
 
@@ -3845,11 +4153,24 @@ data class ProjectClass (
     val key: String,
     val name: String,
     val sample: Boolean,
+
+    @SerialName("several_assignees")
+    val severalAssignees: Boolean,
+
     val slug: String,
+
+    @SerialName("tool_order")
+    val toolOrder: List<String>? = null,
+
     val tools: List<Tool>,
 
     @SerialName("updated_at")
     val updatedAt: String,
+
+    @SerialName("week_starts")
+    val weekStarts: Long,
+
+    val weekend: List<Long>,
 
     @SerialName("workspace_id")
     val workspaceID: String
@@ -3888,6 +4209,7 @@ data class ProjectInList (
     @SerialName("archived_at")
     val archivedAt: String? = null,
 
+    val calendar: Boolean? = null,
     val can: List<String>? = null,
 
     @SerialName("created_at")
@@ -3915,11 +4237,24 @@ data class ProjectInList (
 
     val name: String,
     val sample: Boolean,
+
+    @SerialName("several_assignees")
+    val severalAssignees: Boolean? = null,
+
     val slug: String,
+
+    @SerialName("tool_order")
+    val toolOrder: List<String>? = null,
+
     val tools: List<Tool>,
 
     @SerialName("updated_at")
     val updatedAt: String? = null,
+
+    @SerialName("week_starts")
+    val weekStarts: Long? = null,
+
+    val weekend: List<Long>? = null,
 
     @SerialName("workspace_id")
     val workspaceID: String? = null
@@ -4272,6 +4607,7 @@ data class RunRow (
     @SerialName("finished_at")
     val finishedAt: String? = null,
 
+    val handed: Handed? = null,
     val handle: String? = null,
     val id: String,
     val machine: String? = null,
@@ -4315,6 +4651,17 @@ data class RunRow (
 
     val title: String? = null,
     val tokens: Tokens? = null
+)
+
+@Serializable
+data class Handed (
+    @SerialName("message_id")
+    val messageID: String,
+
+    val taken: Boolean,
+
+    @SerialName("thread_id")
+    val threadID: String? = null
 )
 
 @Serializable
@@ -4424,7 +4771,22 @@ data class Agent (
 
 @Serializable
 data class RunnerHelloAnswer (
+    val messages: List<MessageElement>? = null,
     val stop: List<String>
+)
+
+@Serializable
+data class MessageElement (
+    @SerialName("by_name")
+    val byName: String,
+
+    val id: String,
+    val link: String? = null,
+
+    @SerialName("run_id")
+    val runID: String,
+
+    val text: String
 )
 
 @Serializable
@@ -4520,6 +4882,9 @@ data class SearchResult (
 
     val id: String,
 
+    @SerialName("is_folder")
+    val isFolder: Boolean? = null,
+
     @SerialName("mark_icon")
     val markIcon: String? = null,
 
@@ -4614,6 +4979,66 @@ data class SetupState (
 
     @SerialName("owner_email")
     val ownerEmail: String? = null
+)
+
+@Serializable
+data class SharedInRoom (
+    @SerialName("author_avatar_url")
+    val authorAvatarURL: String? = null,
+
+    @SerialName("author_id")
+    val authorID: String? = null,
+
+    @SerialName("author_name")
+    val authorName: String,
+
+    @SerialName("created_at")
+    val createdAt: String,
+
+    val file: FileClass? = null,
+    val id: String,
+    val link: Link? = null,
+
+    @SerialName("message_id")
+    val messageID: String,
+
+    @SerialName("parent_id")
+    val parentID: String? = null
+)
+
+@Serializable
+data class FileClass (
+    @SerialName("content_type")
+    val contentType: String? = null,
+
+    val id: String,
+    val name: String,
+
+    @SerialName("pixel_height")
+    val pixelHeight: Double? = null,
+
+    @SerialName("pixel_width")
+    val pixelWidth: Double? = null,
+
+    @SerialName("size_bytes")
+    val sizeBytes: Double? = null,
+
+    @SerialName("thumb_url")
+    val thumbURL: String? = null
+)
+
+@Serializable
+data class Link (
+    val title: String? = null,
+    val url: String
+)
+
+@Serializable
+data class SharedInRoomPage (
+    val items: List<SharedInRoom>,
+
+    @SerialName("next_cursor")
+    val nextCursor: String? = null
 )
 
 @Serializable
@@ -4785,6 +5210,9 @@ data class TaskInProject (
     @SerialName("starts_at")
     val startsAt: String? = null,
 
+    @SerialName("starts_on")
+    val startsOn: String? = null,
+
     val title: String,
 
     @SerialName("updated_at")
@@ -4895,6 +5323,9 @@ data class Task (
 
     @SerialName("starts_at")
     val startsAt: String? = null,
+
+    @SerialName("starts_on")
+    val startsOn: LocalDate? = null,
 
     val title: String,
 
@@ -5146,6 +5577,9 @@ data class TaskInDetail (
     @SerialName("starts_at")
     val startsAt: String? = null,
 
+    @SerialName("starts_on")
+    val startsOn: LocalDate? = null,
+
     val subscribed: Boolean? = null,
     val title: String,
 
@@ -5225,6 +5659,9 @@ data class TaskInList (
 
     @SerialName("starts_at")
     val startsAt: String? = null,
+
+    @SerialName("starts_on")
+    val startsOn: LocalDate? = null,
 
     val title: String,
 
@@ -5363,7 +5800,8 @@ data class TaskPage (
     val nextCursor: String? = null,
 
     val tasks: List<TaskInProject>,
-    val total: Long? = null
+    val total: Long? = null,
+    val undated: Long? = null
 )
 
 @Serializable

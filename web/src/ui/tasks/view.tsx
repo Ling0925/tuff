@@ -1,6 +1,8 @@
 import { useState, useRef, useEffect } from 'react'
 import { ACTS, FACTS, MORE, PLACES } from '../../data/words.js'
 import { TASKS as W } from '../../words/tasks.js'
+import { TIMELINE } from '../../words/timeline.js'
+import { CALENDAR } from '../../words/calendar.js'
 import {
   type Label,
   type Placed,
@@ -18,8 +20,10 @@ import {
   Fluid,
   findField,
 } from '../kit.jsx'
+import { Dot } from '../kit/marks.jsx'
 import { Icon } from '../glyphs.jsx'
 import { Glass } from '../Glass.jsx'
+import { ShowSwitches } from './calendarShow.jsx'
 import { daysAfter } from '../../data/calendar.js'
 
 /* ------------------------------------------------------------- the view */
@@ -68,6 +72,8 @@ export type Shows = {
   excerpt: boolean
   /** A line under the title while an agent's runner works on the task. */
   agentRun: boolean
+  /** The calendar's faint next repeat of a repeating task. */
+  repeats: boolean
 }
 /* The handle is on by default: it is the row's name in a sentence, and a
    name nobody can see is one nobody learns to use. It can be turned off
@@ -114,6 +120,7 @@ const SHOWS_DEFAULT: Shows = {
      the moment somebody wants to know what it is doing, and nothing the
      rest of the time. */
   agentRun: true,
+  repeats: true,
 }
 /**
  * And what a board starts with, which is not what a list starts with.
@@ -134,9 +141,14 @@ const SHOWS_DEFAULT: Shows = {
  * priority and the labels on; the cycle and the two service dates off.
  */
 const SHOWS_BOARD: Shows = { ...SHOWS_DEFAULT, due: true, age: false }
+/* A timeline row: its number and who has it, both on. */
+const SHOWS_TIMELINE: Shows = { ...SHOWS_BOARD, id: true, who: true }
+/* A task on the calendar: who has it, and not its number — a day is a
+   seventh of the width. */
+export const SHOWS_CALENDAR: Shows = { ...SHOWS_BOARD, id: false, who: true }
 
 const SHOWS_KEY = 'tasks-shows'
-export const showsKey = (view: 'list' | 'board') => `${SHOWS_KEY}:${view}`
+export const showsKey = (view: 'list' | 'board' | 'timeline' | 'calendar') => `${SHOWS_KEY}:${view}`
 export const PANEL_KEY = 'tasks-view-open'
 export const FOLDS_KEY = 'tasks-folds'
 export const SHUT_KEY = 'board-shut'
@@ -206,8 +218,15 @@ export function readFolds(): Set<string> {
  * address and a board and a list are two views of one set of rows. This is
  * not: it is kept on this machine, like how wide somebody's sidebar is.
  */
-export function readShows(view: 'list' | 'board'): Shows {
-  const base = view === 'board' ? SHOWS_BOARD : SHOWS_DEFAULT
+export function readShows(view: 'list' | 'board' | 'timeline' | 'calendar'): Shows {
+  const base = view === 'board' ? SHOWS_BOARD : view === 'timeline' ? SHOWS_TIMELINE : view === 'calendar' ? SHOWS_CALENDAR : SHOWS_DEFAULT
+  if (view === 'timeline' || view === 'calendar') {
+    try {
+      return { ...base, ...(JSON.parse(localStorage.getItem(showsKey(view)) ?? 'null') as Partial<Shows> | null) }
+    } catch {
+      return base
+    }
+  }
   try {
     const saved = JSON.parse(localStorage.getItem(showsKey(view)) ?? 'null') as Partial<Shows> | null
     if (saved) return { ...base, ...saved }
@@ -247,16 +266,19 @@ export function readShows(view: 'list' | 'board'): Shows {
  * and are waiting in the address for the list, which is where switching to
  * the board and back should leave them.
  */
-type ViewProps = {
+export type ViewProps = {
   /** Which drawing is on the screen. The people view is the board with
       assignees for columns, so it is offered what the board is. */
-  on: 'list' | 'board' | 'people' | 'labels'
+  on: 'list' | 'board' | 'people' | 'labels' | 'timeline' | 'calendar'
   group: string
   sort: string
   dir: string
   who: string
   /** Which labels narrow it, by id, comma-separated; empty is any. */
   labels: string
+  /** The calendar's statuses — which lists' tasks it shows, by id,
+      comma-separated; empty is every list. */
+  status?: string
   /** The project's people, for "whose" beyond mine. */
   people: { actor_id: string; name: string; avatar_url?: string | null | undefined }[]
   /** Whose "mine" is. */
@@ -270,6 +292,14 @@ type ViewProps = {
   shows: Shows
   onShows: (s: Shows) => void
   onPick: (to: Record<string, string | null>) => void
+  /** The timeline's scale, at the top of its panel. */
+  scale?: { value: 'weeks' | 'months'; onPick: (to: 'weeks' | 'months') => void }
+  /** And the way back to today, in the panel's head. */
+  onToday?: () => void
+  /** Tasks, events or both. */
+  calShow?: { value: 'both' | 'tasks' | 'events'; onPick: (to: 'both' | 'tasks' | 'events') => void }
+  /** The calendar shows events alone: what narrows or draws a task is not offered. */
+  eventsOnly?: boolean
 }
 
 /**
@@ -279,9 +309,36 @@ type ViewProps = {
  * surfaces for one set of questions, so there is one body and neither can
  * offer a control the other has lost.
  */
-function ViewAnswers({ on, group, sort, dir, who, labels, people, meId, allLabels, lists, list, shows, onShows, onPick }: ViewProps) {
+function ViewAnswers({
+  on,
+  group,
+  sort,
+  dir,
+  who,
+  labels,
+  status = '',
+  people,
+  meId,
+  allLabels,
+  lists,
+  list,
+  shows,
+  onShows,
+  onPick,
+  scale,
+  calShow,
+  eventsOnly = false,
+}: ViewProps) {
+  const statusPicked = new Set(status.split(',').filter(Boolean))
   const picked = new Set(labels ? labels.split(',').filter(Boolean) : [])
   const arranging = on === 'list'
+  /* The timeline is offered whose, which labels and an order inside its
+     bands — no columns and no switches for what a card shows: its rows are
+     its lists and a bar is a bar. */
+  const timeline = on === 'timeline'
+  /* The calendar: whose and which labels, and what a task shows — no
+     order, since a day's tasks stand in the order of their first day. */
+  const calendar = on === 'calendar'
   /*
    * A phone's list draws the tick, the title and the face, so that is
    * what it offers. Every other switch under "What a row shows" would
@@ -313,8 +370,14 @@ function ViewAnswers({ on, group, sort, dir, who, labels, people, meId, allLabel
   const untouched =
     who === 'all' &&
     !labels &&
-    (arranging || (!byMembers && !byLabels)) &&
-    (Object.keys(base) as (keyof Shows)[]).every((k) => shows[k] === base[k]) &&
+    (calendar ? !status : true) &&
+    (timeline ? sort === 'manual' && dir === 'asc' : true) &&
+    (arranging || timeline || calendar || (!byMembers && !byLabels)) &&
+    (timeline
+      ? shows.id && shows.who
+      : calendar
+        ? !shows.id && shows.who
+        : (Object.keys(base) as (keyof Shows)[]).every((k) => shows[k] === base[k])) &&
     (!arranging || (list === null && group === 'list' && sort === 'manual' && dir === 'asc'))
   return (
     <>
@@ -409,7 +472,54 @@ function ViewAnswers({ on, group, sort, dir, who, labels, people, meId, allLabel
         way — that is changing which list it is in, not where it sits in
         one.
       */}
-      {!arranging && (
+      {calendar && calShow && (
+        <div className="flex flex-col gap-2 px-4 pt-3 pb-1" data-testid="view-show">
+          <span className="text-base text-ink-2">{CALENDAR.show}</span>
+          <div className="grid grid-cols-2 gap-2">
+            <ShowSwitches value={calShow.value} onPick={calShow.onPick} wide />
+          </div>
+        </div>
+      )}
+      {timeline && scale && (
+        <>
+          <Choice
+            said={TIMELINE.scale}
+            testId="view-scale"
+            value={scale.value}
+            onPick={(v) => scale.onPick(v)}
+            options={[
+              { id: 'weeks', label: TIMELINE.weeks, testId: 'timeline-weeks' },
+              { id: 'months', label: TIMELINE.months, testId: 'timeline-months' },
+            ]}
+          />
+        </>
+      )}
+      {timeline && (
+        <>
+          <Choice
+            said={W.ordering}
+            testId="view-sort"
+            value={sort}
+            onPick={(v) => onPick({ sort: v })}
+            options={[
+              { id: 'manual', label: W.manual },
+              { id: 'due', label: W.dueDate },
+              { id: 'start', label: W.startDate },
+            ]}
+          />
+          <Choice
+            said={W.direction}
+            testId="view-dir"
+            value={dir}
+            onPick={(v) => onPick({ dir: v })}
+            options={[
+              { id: 'asc', label: W.firstToLast },
+              { id: 'desc', label: W.lastToFirst },
+            ]}
+          />
+        </>
+      )}
+      {!arranging && !timeline && !calendar && (
         <>
           {/*
             What the columns are, first, because it is the question the rest
@@ -460,8 +570,53 @@ function ViewAnswers({ on, group, sort, dir, who, labels, people, meId, allLabel
       )}
       {/* Whose, by name. It was everyone or mine,
           which narrows a list to one person only if that person is you. */}
-      <WhoFilter value={who} people={people} meId={meId} onPick={(v) => onPick({ who: v })} />
-      {allLabels.length > 0 && (
+      <WhoFilter
+        value={who}
+        people={people}
+        meId={meId}
+        onPick={(v) => onPick({ who: v })}
+        /* For events, whose is who is on it. */
+        {...(calendar && eventsOnly ? { label: CALENDAR.people } : {})}
+      />
+      {/* The calendar's statuses: which lists' tasks it shows, any of
+          those picked; none picked is every list — the labels' own
+          chips, each with its list's mark. */}
+      {calendar && !eventsOnly && lists.length > 0 && (
+        <div className="flex flex-col gap-2 px-4 pt-3 pb-1">
+          <span className="text-base text-ink-2">{CALENDAR.status}</span>
+          <div className="flex flex-wrap gap-2" data-testid="view-status">
+            {lists.map((l) => {
+              const on = statusPicked.has(l.id)
+              return (
+                <button
+                  key={l.id}
+                  type="button"
+                  aria-pressed={on}
+                  data-view-status={l.name}
+                  onClick={() => {
+                    const next = new Set(statusPicked)
+                    if (on) next.delete(l.id)
+                    else next.add(l.id)
+                    onPick({ status: [...next].join(',') })
+                  }}
+                  className="flex h-7 items-center gap-2 rounded-full pr-3 pl-2 text-sm font-medium"
+                  style={{
+                    background: on ? 'var(--track-on)' : 'transparent',
+                    boxShadow: on ? 'var(--control-shadow)' : 'inset 0 0 0 1px var(--line)',
+                    color: on ? 'var(--ink)' : 'var(--ink-2)',
+                  }}
+                >
+                  <span className="flex size-4 items-center justify-center [&_svg]:size-4">
+                    <Dot icon={l.icon} color={l.color} />
+                  </span>
+                  {l.name}
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      )}
+      {allLabels.length > 0 && !(calendar && eventsOnly) && (
         <div className="flex flex-col gap-2 px-4 pt-3 pb-1">
           <span className="text-base text-ink-2">{FACTS.labels}</span>
           {/* Any of those picked; none picked is every task. */}
@@ -495,61 +650,80 @@ function ViewAnswers({ on, group, sort, dir, who, labels, people, meId, allLabel
           </div>
         </div>
       )}
-      <div className="px-4 pt-3 pb-1 text-base text-ink-3">
-        {/* On this machine, not in the address: which columns somebody
+      {!(calendar && eventsOnly) && (
+        <div className="px-4 pt-3 pb-1 text-base text-ink-3">
+          {/* On this machine, not in the address: which columns somebody
             likes is not a thing a team has an answer to, and a link
             should not rearrange the rows of whoever opens it. */}
-        {arranging ? W.showOnRow : W.showOnCard}
-      </div>
+          {calendar ? CALENDAR.showOnTask : arranging || timeline ? W.showOnRow : W.showOnCard}
+        </div>
+      )}
       {/* Two by two, across the width like the answers above. Three fitted
           on one line and four do not — "Due date" folds in half at a
           quarter of 280 pixels — and a row of switches at their own sizes
           leaves a ragged second line under a column of controls that all
           end in the same place. */}
-      <div className="grid grid-cols-2 gap-2 px-4 pt-1 pb-3">
-        {(
-          [
-            ...((bare ? [] : [['priority', FACTS.priority]]) as ['priority', string][]),
-            /* Not on the board of labels, for the same reason as the
+      {/* Events alone end on the person filter: the twelve it lacks, so the
+          panel closes sixteen under its last control, the inset of its
+          sides, as it does under the switches. */}
+      {calendar && eventsOnly && <div aria-hidden data-panel-foot className="h-3 shrink-0" />}
+      <div
+        className="grid grid-cols-2 gap-2 px-4 pt-1 pb-4"
+        data-shows-grid
+        style={calendar && eventsOnly ? { display: 'none' } : undefined}
+      >
+        {(timeline || calendar
+          ? /* A timeline row's name: its number and who has it — the rest
+               of a card has nowhere to go on a row of the scale. */
+            ([
+              ['id', W.taskNumber],
+              ['who', FACTS.assignee],
+              /* The calendar's faint next repeats, off for whoever finds
+                 them noise — the author's ask. */
+              ...(calendar ? ([['repeats', CALENDAR.repeats]] as const) : []),
+            ] as const)
+          : ([
+              ...((bare ? [] : [['priority', FACTS.priority]]) as ['priority', string][]),
+              /* Not on the board of labels, for the same reason as the
                Assignee switch on the board of members: the column is the
                label it would hide, and a card there shows its other
                labels whatever this says. */
-            ...((bare || (!arranging && desk && byLabels) ? [] : [['labels', FACTS.labels]]) as ['labels', string][]),
-            ...((bare ? [] : [['id', W.number]]) as ['id', string][]),
-            ...((bare ? [] : [['due', W.dueDate]]) as ['due', string][]),
-            /* Not on the board of members: its columns are the assignees,
+              ...((bare || (!arranging && desk && byLabels) ? [] : [['labels', FACTS.labels]]) as ['labels', string][]),
+              ...((bare ? [] : [['id', W.number]]) as ['id', string][]),
+              ...((bare ? [] : [['due', W.dueDate]]) as ['due', string][]),
+              /* Not on the board of members: its columns are the assignees,
                and a card there shows whoever else has it whatever this
                says — the one thing the column cannot. A switch that
                turns nothing off is a control that means nothing where it
                lands. */
-            ...((!arranging && desk && byMembers ? [] : [['who', FACTS.assignee]]) as ['who', string][]),
-            ...((bare ? [] : [['cycle', FACTS.cycle]]) as ['cycle', string][]),
-            /*
-             * When it was made and when it last moved — on the board only,
-             * because that is the only place it has ever drawn.
-             *
-             * A row has no line for it: the switch sat under "What a row
-             * shows" and turned nothing on or off, which is a control that
-             * means nothing where it lands — the fault the project's handbook names
-             * about `?view=`, in a panel instead of an address. A person
-             * pressing it on a list learns the panel lies.
-             */
-            ...(arranging ? [] : [['dates', W.dates] as const]),
-            /* Board-only, like Dates: a row has no line for how long a
+              ...((!arranging && desk && byMembers ? [] : [['who', FACTS.assignee]]) as ['who', string][]),
+              ...((bare ? [] : [['cycle', FACTS.cycle]]) as ['cycle', string][]),
+              /*
+               * When it was made and when it last moved — on the board only,
+               * because that is the only place it has ever drawn.
+               *
+               * A row has no line for it: the switch sat under "What a row
+               * shows" and turned nothing on or off, which is a control that
+               * means nothing where it lands — the fault the project's handbook names
+               * about `?view=`, in a panel instead of an address. A person
+               * pressing it on a list learns the panel lies.
+               */
+              ...(arranging ? [] : [['dates', W.dates] as const]),
+              /* Board-only, like Dates: a row has no line for how long a
                task has sat in its list, and a switch that turns nothing
                on or off is a control that means nothing where it lands. */
-            ...(arranging ? [] : [['age', W.ageSwitch] as const]),
-            /* Board-only for the same reason: a row has no room for a
+              ...(arranging ? [] : [['age', W.ageSwitch] as const]),
+              /* Board-only for the same reason: a row has no room for a
                picture. */
-            ...(arranging ? [] : [['pictures', W.images] as const]),
-            /* On both: a card has room under its title for two lines of
+              ...(arranging ? [] : [['pictures', W.images] as const]),
+              /* On both: a card has room under its title for two lines of
                it, and a row for one. */
-            ['excerpt', W.description] as const,
-            /* On both: a card and a row each have room for one line under
+              ['excerpt', W.description] as const,
+              /* On both: a card and a row each have room for one line under
                the title. */
-            ['agentRun', W.agentAtWork] as const,
-          ] as const
-        ).map(([key, said]) => (
+              ['agentRun', W.agentAtWork] as const,
+            ] as const)
+        ).map(([key, said]: readonly [keyof Shows, string]) => (
           <Toggle key={key} testId={`shows-${key}`} on={shows[key]} onChange={(on) => onShows({ ...shows, [key]: on })} wide>
             {said}
           </Toggle>
@@ -583,14 +757,18 @@ function ViewAnswers({ on, group, sort, dir, who, labels, people, meId, allLabel
             onPick(
               arranging
                 ? { list: null, group: 'list', sort: 'manual', dir: 'asc', who: 'all', labels: '' }
-                : /* The members back to lists, and only that: a grouping the
+                : timeline
+                  ? { sort: 'manual', dir: 'asc', who: 'all', labels: '' }
+                  : calendar
+                    ? { who: 'all', labels: '', status: '' }
+                    : /* The members back to lists, and only that: a grouping the
                      board does not draw belongs to the list and stays. */
-                  { who: 'all', labels: '', ...(byMembers || byLabels ? { group: 'list' } : {}) },
+                      { who: 'all', labels: '', ...(byMembers || byLabels ? { group: 'list' } : {}) },
             )
             /* The defaults of the surface being reset, not the list's: a
              board put back to the list's answer would lose its due date
              and grow an age nobody asked for. */
-            onShows(arranging ? SHOWS_DEFAULT : SHOWS_BOARD)
+            onShows(arranging ? SHOWS_DEFAULT : timeline ? SHOWS_TIMELINE : calendar ? SHOWS_CALENDAR : SHOWS_BOARD)
           }}
           className="w-full px-4 py-3 text-left text-base text-ink-2"
         >
@@ -662,7 +840,7 @@ export function View(
   const plain =
     who === 'all' &&
     !props.labels &&
-    drawnPlain &&
+    (on === 'timeline' ? sort === 'manual' && dir === 'asc' : on === 'calendar' ? !shows.id && shows.who : drawnPlain) &&
     (arranging || !desk || (group !== 'who' && group !== 'label')) &&
     (!arranging || (list === null && group === 'list' && sort === 'manual' && dir === 'asc'))
 
@@ -836,8 +1014,22 @@ export function ViewPanel({ open, ...props }: ViewProps & { open: boolean }) {
           boxShadow: 'inset 0 0 0 1px var(--line)',
         }}
       >
-        <div className="px-4 pt-3 pb-1 text-base font-medium text-ink" style={{ letterSpacing: 'var(--track-body)' }}>
-          {ACTS.view}
+        <div className="flex items-center gap-2 px-4 pt-3 pb-1">
+          <span className="min-w-px flex-1 text-base font-medium text-ink" style={{ letterSpacing: 'var(--track-body)' }}>
+            {ACTS.view}
+          </span>
+          {/* The timeline's Today, on the title's line: it brings today to
+              the middle and the panel stays. */}
+          {props.onToday && (
+            <button
+              type="button"
+              data-testid="timeline-today"
+              onClick={props.onToday}
+              className="flex h-6 shrink-0 items-center rounded-full px-3 text-sm text-ink-2 transition-[background-color,color,transform] bg-track active:scale-[0.97] mouse:hover:text-ink focus-visible:outline-none"
+            >
+              {TIMELINE.today}
+            </button>
+          )}
         </div>
         <ViewAnswers {...props} />
       </div>
@@ -858,11 +1050,14 @@ function WhoFilter({
   people,
   meId,
   onPick,
+  label = W.assignedTo,
 }: {
   value: string
   people: { actor_id: string; name: string; avatar_url?: string | null | undefined }[]
   meId?: string | undefined
   onPick: (v: string) => void
+  /** What it is called where it is not whom a task is assigned to. */
+  label?: string
 }) {
   const [at, setAt] = useState<{ x: number; y: number; r: number } | null>(null)
   const [typed, setTyped] = useState('')
@@ -917,7 +1112,7 @@ function WhoFilter({
 
   return (
     <div className="flex flex-col gap-2 px-4 pt-3 pb-1">
-      <span className="text-base text-ink-2">{W.assignedTo}</span>
+      <span className="text-base text-ink-2">{label}</span>
       <button
         ref={box}
         data-testid="view-who"

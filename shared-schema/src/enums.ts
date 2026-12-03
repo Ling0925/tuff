@@ -152,14 +152,14 @@ export type RunnerCliName = z.infer<typeof RunnerCliName>
 /**
  * The ones a person is offered on the agent's page today. Grok Build runs
  * over ACP from runner 0.4.0, which hands each run the agent's Tuff in
- * `session/new`. Cursor is driven the same way but waits for a live run,
- * and its own Tuff connection lives in the Cursor app's storage, where the
- * runner cannot see it. The runner ends a
- * run of `gemini` with `cli_missing` — it takes no MCP server for one run —
- * and starts `agy` only where its settings file opts in
- * (`experimental_agy`), so none of the three is offered yet.
+ * `session/new`; Antigravity runs from runner 0.5.0, its own Tuff
+ * denied for the session. Cursor is driven over
+ * ACP too but waits for a live run, and its own Tuff connection lives in the
+ * Cursor app's storage, where the runner cannot see it ("ACP" there). The
+ * runner ends a run of `gemini` with `cli_missing` — it takes no MCP server
+ * for one run — so neither of those two is offered yet.
  */
-export const RUNNER_CLIS_OFFERED: readonly RunnerCliName[] = ['claude', 'codex', 'grok']
+export const RUNNER_CLIS_OFFERED: readonly RunnerCliName[] = ['claude', 'codex', 'grok', 'agy']
 
 /** How hard an agent's CLI thinks — each CLI's own effort setting, mapped by the runner. None is the CLI's own. */
 export const AGENT_THINKING = ['low', 'medium', 'high', 'max'] as const

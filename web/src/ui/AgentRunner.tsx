@@ -5,6 +5,7 @@ import { ago } from './taskDetail/runs.jsx'
 import { edition } from '../edition.jsx'
 import { Button } from './kit.jsx'
 import { cliName } from '../data/clis.js'
+import { installHelp, offeredNames } from './agentCli.js'
 
 export { cliName }
 
@@ -117,7 +118,21 @@ export function RunnerStatus({ runner, cli: chosen }: { runner: RunnerPresence |
         />
         <span className="min-w-px truncate">{runner.on_air ? W.runnerOnAir(runner.machine, cli) : W.runnerOff(ago(runner.last_seen))}</span>
       </p>
-      {runner.clis.length === 0 && <p className="text-sm leading-5 text-ink-3">{W.runnerNoCli}</p>}
+      {/* A presence is a hello, and a hello follows the runner's first search for the CLIs:
+          an empty list here is a finished search that found none, never one not made yet. */}
+      {runner.clis.length === 0 && (
+        <p data-runner-no-cli className="text-sm leading-5 text-ink-3">
+          {W.runnerNoCli(offeredNames())}
+          {edition.help && (
+            <>
+              {' '}
+              <a href={installHelp()} target="_blank" rel="noreferrer" className="underline underline-offset-4">
+                {W.runnerNoCliHelp}
+              </a>
+            </>
+          )}
+        </p>
+      )}
       {old.map((c) => (
         <div key={c.name} data-runner-outdated={c.name} className="flex flex-col gap-1">
           <CopyLine
@@ -190,11 +205,24 @@ export function RunnerSetup({
  * token to the app on that press and no other, and the commands that start
  * it from a terminal, with the token in them.
  */
-export function RunnerWithToken({ agentId, name, token }: { agentId: string; name: string; token: string }) {
+export function RunnerWithToken({
+  agentId,
+  name,
+  token,
+  cli,
+  onCliChanged,
+}: {
+  agentId: string
+  name: string
+  token: string
+  /** The CLI the agent is set to run: once it runs on this Mac, the card picks it again. */
+  cli?: string | null | undefined
+  onCliChanged?: (() => void) | undefined
+}) {
   const RunHere = edition.desktop?.RunHere
   return (
     <div className="flex flex-col gap-3">
-      {RunHere && <RunHere agentId={agentId} name={name} token={token} />}
+      {RunHere && <RunHere agentId={agentId} name={name} token={token} cli={cli} onCliChanged={onCliChanged} />}
       <CopyLine label={W.runnerCommand} text={runnerCommand(token)} testId="runner-command" />
       <CopyLine label={W.runnerService} text={runnerCommand(token, true)} testId="runner-install" />
     </div>

@@ -2,7 +2,7 @@ import { PROJECT_SAID as W } from '../../words/project.js'
 import { type IconName, ProjectMark, markOf } from '../icons.jsx'
 import { Popover } from '../kit.jsx'
 import { Icon } from '../glyphs.jsx'
-import { TOOL_ICON, LABEL, tabs } from '../../data/tools.js'
+import { TOOL_ICON, LABEL, tabs, toolsOf } from '../../data/tools.js'
 import { type ProjectProps } from '../Project.jsx'
 import { type ProjectFrame } from './useProjectFrame.js'
 
@@ -19,15 +19,24 @@ export function projectHead({
   phone,
   shown,
   objectHead,
+  roomBar,
   barHeld,
 }: Pick<ProjectProps, 'project' | 'canReadActivity'> &
-  Pick<ProjectFrame, 'canSettings' | 'onNavigate' | 'setSlot' | 'wide' | 'phone' | 'shown' | 'objectHead' | 'barHeld'>): React.ReactNode {
+  Pick<
+    ProjectFrame,
+    'canSettings' | 'onNavigate' | 'setSlot' | 'wide' | 'phone' | 'shown' | 'objectHead' | 'roomBar' | 'barHeld'
+  >): React.ReactNode {
+  /* Over an open task, and over a room, the head is padded the same on
+     every side — eight, the room above and below its row — and runs the
+     sheet's width with a line under it. A room's may be two rows when one
+     will not hold it, so its height is the room's to say; the tab menu
+     stays level with the first. `docs/specs/room-people.md`. */
+  const across = objectHead || roomBar
   return (
     <div
-      /* Over an open task the head is padded the same on every side —
-             eight, the room above and below its row. */
-      className={`flex shrink-0 items-center ${objectHead ? 'border-b p-2' : wide ? 'pt-4' : 'gap-2 px-[var(--gutter)] pt-3'}`}
-      style={objectHead ? { borderColor: 'var(--line)' } : undefined}
+      data-project-head
+      className={`flex shrink-0 ${roomBar ? 'items-start gap-2' : 'items-center'} ${across ? 'border-b p-2' : wide ? 'pt-4' : 'gap-2 px-[var(--gutter)] pt-3'}`}
+      style={across ? { borderColor: 'var(--line)' } : undefined}
     >
       {/*
             On a phone the tabs are a menu at the head of this bar.
@@ -70,7 +79,7 @@ export function projectHead({
                       a mouse's row. */}
               {phone ? (
                 <div className="grid grid-cols-2 gap-2 px-3 pt-1 pb-3">
-                  {tabs(project.tools, canReadActivity, canSettings).map((t) => (
+                  {tabs(toolsOf(project), canReadActivity, canSettings).map((t) => (
                     <button
                       key={t}
                       data-tool={t}
@@ -96,7 +105,7 @@ export function projectHead({
                   ))}
                 </div>
               ) : (
-                tabs(project.tools, canReadActivity, canSettings).map((t) => (
+                tabs(toolsOf(project), canReadActivity, canSettings).map((t) => (
                   <button
                     key={t}
                     data-row
@@ -123,12 +132,12 @@ export function projectHead({
         ref={setSlot}
         data-tool-bar
         className={`mx-auto flex w-full min-w-px items-center justify-end gap-3 ${
-          objectHead ? 'px-0' : wide ? 'px-[var(--gutter)]' : 'px-0'
+          across ? 'px-0' : wide ? 'px-[var(--gutter)]' : 'px-0'
         } ${barHeld}`}
         /* A row's height plus the four a row's own padding gives it, so
                the work under this bar starts where the first tool in the
                column beside it does. Forty left the sheet four low. */
-        style={{ height: 36 }}
+        style={roomBar ? { minHeight: 36 } : { height: 36 }}
       />
     </div>
   )

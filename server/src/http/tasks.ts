@@ -1,7 +1,9 @@
 import { Hono, type Context } from 'hono'
 import { z } from 'zod'
-import { RichBody } from './body.js'
-import { defaultTaskList, ListColor, ListIcon, Priority, Repeat } from '@tracker/shared-schema'
+import { BODY_MOST, RichBody } from './body.js'
+import { applyEdits, EDITS_MOST, EditRefused, WORDS_MOST } from '../mcp/edits.js'
+import { doneBefore, EditIdReused, editHash } from '../editIds.js'
+import { defaultTaskList, ListColor, ListIcon, Priority, Repeat, datesInOrder } from '@tracker/shared-schema'
 import { v7 as uuidv7 } from 'uuid'
 import { generateKeyBetween, generateNKeysBetween } from 'fractional-indexing'
 import { withActor, type Tx } from '../db.js'
@@ -13,7 +15,7 @@ import { allowIn, type AuthContext } from '../auth/context.js'
 import { record } from './activity.js'
 import { LINES, doer, linkMentionedObjects, mentionedIds, notify, shortDay, veilDocrefs, type Kind, type Line } from '../notify.js'
 import { addComment, commentCursor, commentsIn, forbidden, isInProject, mayEdit, mayTakeBack, missing, subscribe } from './objects.js'
-import { pageSize } from './limits.js'
+import { LISTS_A_PROJECT, pageSize, rangeOf } from './limits.js'
 import { roomFor, storageRefusal } from '../ceilings.js'
 import { relationsOf, tellUnblocked, waitingOnNow, type Waiting } from './blocks.js'
 import { makeNext, ruleToStore, takeNextBack, type Finished } from '../repeat.js'
@@ -22,6 +24,7 @@ import { notTaking, notTakenAnswer, type NotTaken } from '../intake.js'
 import { liveStatuses } from '../doing.js'
 import { publish } from '../realtime.js'
 import { runsOfTask } from './runner.js'
+import { keptOf, oneAssignee, refusesSeveral, severalAllowed } from '../oneAssignee.js'
 
 type Vars = { ctx: AuthContext }
 export const tasks = new Hono<{ Variables: Vars }>()
@@ -177,6 +180,9 @@ const Body = z.object({
   assignee_ids: z.array(z.uuid()).max(10).nullish(),
   assignee_id: z.uuid().nullish(),
   due_on: z.iso.date().nullish(),
+  /* The day it starts, never after the day it is due: the other one moves
+     to meet it. */
+  starts_on: z.iso.date().nullish(),
   /* A word, not a number. */
   priority: Priority.nullish(),
   /*
@@ -227,7 +233,7 @@ type Said = { fileId?: unknown; pixelWidth?: unknown; pixelHeight?: unknown }
  * draws it without reading the project again. One set of columns for both.
  */
 const listColumns = (tx: Tx) => tx`
-      t.id, t.number, t.title, t.list_id, t.assignee_ids, t.assignee_id, t.due_on,
+      t.id, t.number, t.title, t.list_id, t.assignee_ids, t.assignee_id, t.due_on, t.starts_on,
              t.priority, t.starts_at, t.ends_at, t.sort_key, t.cycle_id,
              t.completed_at, t.decided_at, t.author_id, t.parent_id, t.updated_at,
              t.created_at, t.repeat,
@@ -455,7 +461,50 @@ async function byList(c: Context<{ Variables: Vars }>, listId: string | null) {
   return c.json({ tasks: drawn, lists: lists.map((l) => ({ id: l.id, total: l.total, next_cursor: next(l.id) })) })
 }
 
+/*
+ * The tasks on some days — the calendar's read.
+ *
+ * A task is on a day from its start to its due date; one with a date at
+ * one end only is on that day. Parts are left out, as the board leaves
+ * them out. In the order the days run — by the first day each is on, then
+ * by id — and cursor paged on the same two, so a month of three thousand
+ * is read a page at a time and a page never repeats or skips a row.
+ */
+async function byDates(c: Context<{ Variables: Vars }>) {
+  const ctx = c.get('ctx')
+  if (c.req.query('order') || c.req.query('dated') || c.req.query('by') || c.req.query('list'))
+    return c.json({ error: { code: 'invalid' } }, 400)
+  const range = rangeOf(c.req.query('from'), c.req.query('to'), c.req.query('cursor'))
+  if (!range) return c.json({ error: { code: 'invalid' } }, 400)
+  const limit = pageSize(c.req.query('limit'), 200, 500)
+  type Row = { id: string; first_day: string } & Record<string, unknown>
+  const projectId = c.req.param('projectId')!
+  const rows = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
+    const first = () => tx`coalesce(t.starts_on, t.due_on)`
+    return await tx<Row[]>`
+      select ${listColumns(tx)}, ${first()}::text as first_day
+      from (
+        select t.* from task t
+        where t.project_id = ${projectId} and t.deleted_at is null and t.parent_id is null
+          and ${first()} <= ${range.to}::date
+          and coalesce(t.due_on, t.starts_on) >= ${range.from}::date
+          ${range.at ? tx`and (${first()}, t.id) > (${range.at.day}::date, ${range.at.id}::uuid)` : tx``}
+        order by ${first()}, t.id
+        limit ${limit + 1}
+      ) t
+      order by ${first()}, t.id`
+  })
+  const page = rows.slice(0, limit)
+  const last = page[page.length - 1]
+  return c.json({
+    tasks: page.map(({ first_day: _first, ...t }) => t),
+    next_cursor: rows.length > limit && last ? `${last.first_day}|${last.id}` : null,
+  })
+}
+
 tasks.get('/projects/:projectId/tasks', async (c) => {
+  /* By days. */
+  if (c.req.query('from') !== undefined || c.req.query('to') !== undefined) return byDates(c)
   /* By list. Not with `order=created`,
      which is the project's own order across every list. */
   const oneList = c.req.query('list')
@@ -476,6 +525,18 @@ tasks.get('/projects/:projectId/tasks', async (c) => {
   /* A card's picture, only when asked: a client that does not draw one
      does not pay for finding it. */
   const pictures = c.req.query('pictures') === '1'
+  /*
+   * Only the tasks with a date, or only those without — the timeline's two
+   * reads. It draws the tasks with a start or a
+   * due date and keeps the rest behind *No dates*, so a project of ten
+   * thousand, most of them undated, is not read whole to draw a thousand
+   * bars. Parts are left out of both: the timeline draws tasks, as the
+   * board draws cards. With `dated=1`, the first page also says how many
+   * have no date.
+   */
+  const datedAsked = c.req.query('dated')
+  const dated = datedAsked === '1' ? true : datedAsked === '0' ? false : null
+  if (dated !== null && c.req.query('order') === 'created') return c.json({ error: { code: 'invalid' } }, 400)
   /*
    * `key|id`, and a bare key from an older client still works.
    *
@@ -519,7 +580,7 @@ tasks.get('/projects/:projectId/tasks', async (c) => {
     return c.json({ error: { code: 'invalid' } }, 400)
   }
   type Row = { id: string; sort_key: string; created_mark?: string } & Pictured & Record<string, unknown>
-  const [rows, readable] = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
+  const [rows, readable, undated] = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
     const order = () =>
       !created
         ? tx`order by (t.completed_at is not null), t.sort_key, t.id`
@@ -542,6 +603,13 @@ tasks.get('/projects/:projectId/tasks', async (c) => {
         select t.* from task t
         where t.project_id = ${c.req.param('projectId')} and t.deleted_at is null
           ${
+            dated === null
+              ? tx``
+              : dated
+                ? tx`and t.parent_id is null and (t.starts_on is not null or t.due_on is not null)`
+                : tx`and t.parent_id is null and t.starts_on is null and t.due_on is null`
+          }
+          ${
             !at
               ? tx``
               : !created
@@ -554,12 +622,20 @@ tasks.get('/projects/:projectId/tasks', async (c) => {
         limit ${limit}
       ) t
       ${order()}`
-    if (!pictures) return [page, new Map<string, Readable>()] as const
-    return [page, await readableFiles(tx, page)] as const
+    const [none] =
+      dated === true && !at
+        ? await tx<{ n: number }[]>`
+            select count(*)::int as n from task t
+            where t.project_id = ${c.req.param('projectId')} and t.deleted_at is null and t.parent_id is null
+              and t.starts_on is null and t.due_on is null`
+        : []
+    if (!pictures) return [page, new Map<string, Readable>(), none?.n] as const
+    return [page, await readableFiles(tx, page), none?.n] as const
   })
   const last = rows[rows.length - 1]
   return c.json({
     tasks: rows.map(({ created_mark: _mark, ...t }) => (pictures ? withPicture(t, readable, ctx.actorId) : t)),
+    ...(undated !== undefined ? { undated } : {}),
     /*
      * The key and the id, because the key alone is no longer unique here.
      *
@@ -645,6 +721,8 @@ tasks.post('/projects/:projectId/tasks', async (c) => {
       if (!(await assigneesBelong(tx, ctx, projectId, assignees))) return 'assignee' as const
       const refused = await refusedAgent(tx, ctx, assignees)
       if (refused) return refused
+      /* One person, unless the project says several. */
+      if (await refusesSeveral(tx, projectId, assignees, null)) return 'one_assignee' as const
       /* A sprint of this project, the way the labels are this project's: a
        task in another project's sprint is drawn in neither. */
       if (body.data.cycle_id) {
@@ -710,17 +788,22 @@ tasks.post('/projects/:projectId/tasks', async (c) => {
       // the table.
       const sortKey = parent ? generateKeyBetween(edge?.sort_key ?? null, null) : generateKeyBetween(null, edge?.sort_key ?? null)
 
-      const rule = await ruleToStore(tx, ctx, body.data.repeat ?? null, body.data.due_on ?? null)
+      /* The start never after the due date. */
+      const dates = datesInOrder(
+        { starts_on: null, due_on: null },
+        { starts_on: body.data.starts_on ?? null, due_on: body.data.due_on ?? null },
+      )
+      const rule = await ruleToStore(tx, ctx, body.data.repeat ?? null, dates.due_on)
       /* A draft it names is named without its title. */
       if (body.data.body) body.data.body = await veilDocrefs(tx, body.data.body)
       await tx`
       insert into task (id, workspace_id, project_id, author_id, parent_id, list_id,
-                        title, body, assignee_ids, due_on, priority, starts_at, ends_at,
+                        title, body, assignee_ids, due_on, starts_on, priority, starts_at, ends_at,
                         cycle_id, sort_key, repeat)
       values (${id}, ${ctx.workspaceId}, ${projectId}, ${ctx.actorId}, ${parent},
               ${into_list},
               ${body.data.title}, ${body.data.body ? tx.json(body.data.body as never) : null},
-              ${assignees}::uuid[], ${body.data.due_on ?? null},
+              ${assignees}::uuid[], ${dates.due_on}, ${dates.starts_on},
               ${body.data.priority ?? null}::task_priority,
               ${body.data.starts_at ?? null}, ${body.data.ends_at ?? null},
               /* Validated and then dropped, as the labels once were: the
@@ -779,6 +862,7 @@ tasks.post('/projects/:projectId/tasks', async (c) => {
   }
   if (made === 'labels') return c.json({ error: { code: 'invalid', message: 'That label belongs to another project.' } }, 400)
   if (made === 'assignee') return c.json(notOnIt, 400)
+  if (made === 'one_assignee') return c.json(oneAssignee, 422)
   if (isNotTaken(made)) return c.json(notTakenAnswer(made.not_taken), 403)
   if (made === 'part_repeat') return c.json(partRepeats, 400)
   if (made === 'cycle') return c.json({ error: { code: 'invalid', message: 'That sprint belongs to another project.' } }, 400)
@@ -1145,6 +1229,7 @@ tasks.get('/tasks/:id/prompt', async (c) => {
         title: string
         body: unknown
         due_on: string | null
+        starts_on: string | null
         priority: string | null
         completed_at: string | null
         list: string | null
@@ -1156,7 +1241,7 @@ tasks.get('/tasks/:id/prompt', async (c) => {
         labels: string[]
       }[]
     >`
-      select t.number, t.title, t.body, t.due_on, t.priority, t.completed_at,
+      select t.number, t.title, t.body, t.due_on, t.starts_on, t.priority, t.completed_at,
              l.name as list, y.name as cycle,
              coalesce((select array_agg(pa.name order by x.at)
                        from unnest(t.assignee_ids) with ordinality as x(id, at)
@@ -1210,6 +1295,7 @@ tasks.get('/tasks/:id/prompt', async (c) => {
   const facts = [
     `Status: ${t.list ?? (t.completed_at ? 'Done' : 'Open')}`,
     t.priority ? `Priority: ${t.priority}` : null,
+    t.starts_on ? `Start: ${t.starts_on}` : null,
     t.due_on ? `Due: ${t.due_on}` : null,
     t.assignees.length ? `${t.assignees.length > 1 ? 'Assignees' : 'Assignee'}: ${t.assignees.join(', ')}` : null,
     t.labels.length ? `Labels: ${t.labels.join(', ')}` : null,
@@ -1249,35 +1335,50 @@ tasks.get('/tasks/:id/prompt', async (c) => {
   return c.json({ text: out.join('\n\n') })
 })
 
-const Patch = Body.partial().omit({ parent_id: true }).extend({
-  /*
-   * Put under another task of the same project, or `null` to stand on its
-   * own. It was refused here
-   * while nothing asked for it; GitHub's sub-issues do, and what
-   * GitHub may do through this endpoint a person may too. Alone in its
-   * request: it decides the list and the place, so a `list_id`, `after`
-   * or `completed` beside it would be two answers to one question.
-   */
-  parent_id: z.uuid().nullable().optional(),
-  completed: z.boolean().optional(),
-  /**
-   * Where it lands when dragged, as the task it should sit behind.
-   *
-   * The id of a task, or `null` for the top of the column. The key between
-   * the neighbours is computed here, not sent: ordering is one rule, and
-   * three clients each generating their own keys is three clients that
-   * disagree about order the first time two people drag at once.
-   */
-  after: z.string().nullish(),
-})
+const Patch = Body.partial()
+  .omit({ parent_id: true })
+  .extend({
+    /*
+     * Put under another task of the same project, or `null` to stand on its
+     * own. It was refused here
+     * while nothing asked for it; GitHub's sub-issues do, and what
+     * GitHub may do through this endpoint a person may too. Alone in its
+     * request: it decides the list and the place, so a `list_id`, `after`
+     * or `completed` beside it would be two answers to one question.
+     */
+    parent_id: z.uuid().nullable().optional(),
+    completed: z.boolean().optional(),
+    /**
+     * Where it lands when dragged, as the task it should sit behind.
+     *
+     * The id of a task, or `null` for the top of the column. The key between
+     * the neighbours is computed here, not sent: ordering is one rule, and
+     * three clients each generating their own keys is three clients that
+     * disagree about order the first time two people drag at once.
+     */
+    after: z.string().nullish(),
+    /* Some words of its description changed in place, on the body as it is
+     under this request's lock. Never with `body`. */
+    edits: z
+      .array(z.object({ old: z.string().min(1).max(WORDS_MOST), new: z.string().max(WORDS_MOST), all: z.boolean().optional() }).strict())
+      .min(1)
+      .max(EDITS_MOST)
+      .optional(),
+    /* The caller's name for these edits: sent again within ten minutes,
+       they are answered as the first time and nothing is done (`editIds.ts`). */
+    edit_id: z.string().min(1).max(100).optional(),
+  })
 
 tasks.patch('/tasks/:id', async (c) => {
   const ctx = c.get('ctx')
   const id = c.req.param('id')
   const body = Patch.safeParse(await c.req.json().catch(() => ({})))
   if (!body.success) return c.json({ error: { code: 'invalid' } }, 400)
+  if (body.data.edits && body.data.body !== undefined)
+    return c.json({ error: { code: 'invalid', message: 'Send a body or edits, not both.' } }, 400)
   /* What the change was, for the operators' counts. */
   const d = body.data
+  let replaced: number | undefined
   used(
     c,
     d.after !== undefined || d.list_id !== undefined
@@ -1304,6 +1405,7 @@ tasks.patch('/tasks/:id', async (c) => {
           list_id: string | null
           assignee_ids: string[]
           due_on: string | null
+          starts_on: string | null
           priority: string | null
           title: string
           body: unknown
@@ -1316,7 +1418,8 @@ tasks.patch('/tasks/:id', async (c) => {
           repeat_next_id: string | null
         }[]
       >`
-      select author_id, project_id, list_id, assignee_ids, due_on, priority, title, body,
+      select author_id, project_id, list_id, assignee_ids, due_on::text as due_on, starts_on::text as starts_on,
+             priority, title, body,
              completed_at, starts_at, ends_at, sort_key, parent_id, repeat, repeat_next_id
       from task where id = ${id} and deleted_at is null
       /* Held until this is written: two presses of done at once make one
@@ -1325,6 +1428,27 @@ tasks.patch('/tasks/:id', async (c) => {
       if (!row) return 'missing' as const
       if (!mayEdit(ctx, row.author_id, row.project_id)) return 'forbidden' as const
       if (body.data.repeat && row.parent_id) return 'part_repeat' as const
+      /* Its words changed in place, asked after the right: on the body this
+         row holds now, which nobody can change until this is written. */
+      if (body.data.edits) {
+        if (body.data.edit_id) {
+          try {
+            const done = await doneBefore(tx, ctx, { objectId: id, action: 'task.update' }, body.data.edit_id, body.data.edits)
+            if (done) return { ok: true as const, again: true as const, replaced: done.replaced }
+          } catch (e) {
+            if (e instanceof EditIdReused) return { edit_id_used: e.message }
+            throw e
+          }
+        }
+        try {
+          const point = applyEdits(row.body, body.data.edits, BODY_MOST.page)
+          body.data.body = point.body as never
+          replaced = point.replaced
+        } catch (e) {
+          if (e instanceof EditRefused) return { not_edited: e.message }
+          throw e
+        }
+      }
       /* Before anything is written: a refusal half-way through is a save that
        half happened. */
       if (body.data.labels !== undefined && !(await labelsBelong(tx, row.project_id, body.data.labels))) {
@@ -1353,6 +1477,10 @@ tasks.patch('/tasks/:id', async (c) => {
       }
       const refused = await refusedAgent(tx, ctx, added)
       if (refused) return refused
+      /* One person, unless the project says several; a list that only takes
+         people off the ones it has is always let through, so a task from
+         before the switch went off can be brought down to one. */
+      if (await refusesSeveral(tx, row.project_id, assignees, row.assignee_ids)) return 'one_assignee' as const
       /* Under another task, or out from under one — after every other
        refusal, since returning from here commits what was written: a
        refusal after the move was a move that half happened. */
@@ -1439,6 +1567,24 @@ tasks.patch('/tasks/:id', async (c) => {
             ? null
             : (lists.find((l) => !l.finishes && !l.intake && l.icon === 'open') ?? lists.find((l) => !l.finishes && !l.intake))
         if (to) d.list_id = to.id
+      }
+      /*
+       * The start never after the due date: the one not changed moves to
+       * the one that was, and both are written.
+       * Worked out here rather than left to the trigger, so the line in the
+       * feed says what the row now holds.
+       */
+      const datesSent = d.due_on !== undefined || d.starts_on !== undefined
+      if (datesSent) {
+        const dates = datesInOrder(
+          { starts_on: row.starts_on, due_on: row.due_on },
+          {
+            ...(d.starts_on !== undefined ? { starts_on: d.starts_on } : {}),
+            ...(d.due_on !== undefined ? { due_on: d.due_on } : {}),
+          },
+        )
+        d.starts_on = dates.starts_on
+        d.due_on = dates.due_on
       }
       /* Whole, read off the date it is saved beside. */
       const rule =
@@ -1530,6 +1676,8 @@ tasks.patch('/tasks/:id', async (c) => {
         -- read, on the web and on the phone alike.
         due_on = case when ${d.due_on !== undefined} then ${d.due_on ?? null}::date
                       else due_on end,
+        starts_on = case when ${d.starts_on !== undefined} then ${d.starts_on ?? null}::date
+                         else starts_on end,
         -- Nullable and optional again: absent leaves the cycle alone, null
         -- takes the task out of it.
         cycle_id = case when ${d.cycle_id !== undefined} then ${d.cycle_id ?? null}
@@ -1603,6 +1751,7 @@ tasks.patch('/tasks/:id', async (c) => {
         meta.given_ids = added
       } else if (removed.length) meta.taken_off = (await names(removed)) || null
       if (d.due_on !== undefined && d.due_on !== row.due_on) meta.due = d.due_on ?? null
+      if (d.starts_on !== undefined && d.starts_on !== row.starts_on) meta.start = d.starts_on ?? null
       if (d.priority !== undefined && d.priority !== row.priority) meta.priority = d.priority ?? null
       if (d.title !== undefined && d.title !== row.title) {
         meta.renamed = d.title
@@ -1615,6 +1764,8 @@ tasks.patch('/tasks/:id', async (c) => {
        every time somebody opens a task and leaves it the log says they wrote
        on it. */
       if (d.body !== undefined && JSON.stringify(d.body) !== JSON.stringify(row.body)) meta.wrote = true
+      /* Edits under a name: the line remembers them for a retry (`editIds.ts`). */
+      if (d.edits && d.edit_id) Object.assign(meta, { edit_id: d.edit_id, edit_hash: editHash(d.edits), replaced })
       if (d.completed !== undefined && d.completed !== (row.completed_at !== null)) {
         if (d.completed) meta.finished = true
         else meta.reopened = true
@@ -1652,11 +1803,12 @@ tasks.patch('/tasks/:id', async (c) => {
           assignee_ids: string[]
           priority: string | null
           due_on: string | null
+          starts_on: string | null
           starts_at: string | null
           ends_at: string | null
         }[]
-      >`select completed_at, list_id, repeat, number, title, body, assignee_ids, priority, due_on,
-             starts_at, ends_at
+      >`select completed_at, list_id, repeat, number, title, body, assignee_ids, priority, due_on::text as due_on,
+             starts_on::text as starts_on, starts_at, ends_at
       from task where id = ${id}`
       let nextId: string | null = null
       let withdrawn: string | null = null
@@ -1671,6 +1823,7 @@ tasks.patch('/tasks/:id', async (c) => {
           assignee_ids: now.assignee_ids,
           priority: now.priority,
           due_on: now.due_on,
+          starts_on: now.starts_on,
           starts_at: now.starts_at,
           ends_at: now.ends_at,
           repeat: now.repeat,
@@ -1870,14 +2023,20 @@ tasks.patch('/tasks/:id', async (c) => {
         rewaits,
         ...(changed ? { task: changed } : {}),
         ...(parts ? { parts } : {}),
+        ...(replaced !== undefined ? { replaced } : {}),
       }
     }),
   )
+  if (typeof result === 'object' && 'edit_id_used' in result)
+    return c.json({ error: { code: 'edit_id_used', message: result.edit_id_used } }, 409)
+  if (typeof result === 'object' && 'not_edited' in result)
+    return c.json({ error: { code: 'not_edited', message: result.not_edited } }, 400)
   if (result === 'missing') return c.json(missing, 404)
   if (result === 'forbidden') return c.json(forbidden, 403)
   if (result === 'part_repeat') return c.json(partRepeats, 400)
   if (result === 'labels') return c.json({ error: { code: 'invalid', message: 'That label belongs to another project.' } }, 400)
   if (result === 'assignee') return c.json(notOnIt, 400)
+  if (result === 'one_assignee') return c.json(oneAssignee, 422)
   if (isNotTaken(result)) return c.json(notTakenAnswer(result.not_taken), 403)
   if (result === 'nested') return c.json(subtaskNested, 400)
   if (result === 'has_subtasks') return c.json(hasSubtasks, 400)
@@ -2066,6 +2225,7 @@ async function copyTask(
     number: number
     assignee_ids: string[]
     due_on: string | null
+    starts_on: string | null
     priority: string | null
     cycle_id: string | null
     completed_at: string | null
@@ -2073,7 +2233,7 @@ async function copyTask(
     ends_at: string | null
     sort_key: string
   }
-  const columns = tx`id, project_id, parent_id, list_id, title, body, number, assignee_ids, due_on, priority,
+  const columns = tx`id, project_id, parent_id, list_id, title, body, number, assignee_ids, due_on, starts_on, priority,
                      cycle_id, completed_at, starts_at, ends_at, sort_key`
   /* Read as the person, so what they cannot see is not there. */
   const [from] = await tx<Row[]>`select ${columns} from task where id = ${id} and deleted_at is null`
@@ -2142,7 +2302,16 @@ async function copyTask(
      Left off and named, as somebody not
      on the project is. */
   for (const n of await notTaking(tx, ctx, [...stays])) stays.delete(n.agent_id)
-  const notOn = everyone.filter((a) => !stays.has(a))
+  /* And one person on each, unless the project it goes to says several:
+     the first of them who stays, and the rest named with those not on it. */
+  const several = await severalAllowed(tx, target)
+  const keepOn = (ids: string[]) =>
+    keptOf(
+      ids.filter((a) => stays.has(a)),
+      several,
+    )
+  const onCopy = new Set([from, ...parts].flatMap((t) => keepOn(t.assignee_ids)))
+  const notOn = everyone.filter((a) => !onCopy.has(a))
   const notOnNames = notOn.length
     ? await tx<{ actor_id: string; name: string }[]>`
         select id as actor_id, name from actor where id = any(${notOn}::uuid[]) order by name`
@@ -2225,7 +2394,6 @@ async function copyTask(
   const madeId = uuidv7()
   const swap = new Map<string, string>()
   for (const f of files) swap.set(f.id as string, uuidv7())
-  const keepOn = (ids: string[]) => ids.filter((a) => stays.has(a))
   const write = async (newId: string, t: Row, parent: string | null, key: string) => {
     const words = t.body ? withFiles(t.body, swap) : null
     /* Its own list and sprint when duplicated beside itself; the list it
@@ -2234,10 +2402,10 @@ async function copyTask(
     const sprint = o.duplicate ? t.cycle_id : null
     await tx`
       insert into task (id, workspace_id, project_id, author_id, parent_id, list_id, cycle_id,
-                        title, body, assignee_ids, due_on, priority, starts_at, ends_at, sort_key)
+                        title, body, assignee_ids, due_on, starts_on, priority, starts_at, ends_at, sort_key)
       values (${newId}, ${ctx.workspaceId}, ${target}, ${ctx.actorId}, ${parent}, ${list}, ${sprint},
               ${t.title}, ${words ? tx.json(words as never) : null},
-              ${keepOn(t.assignee_ids)}::uuid[], ${t.due_on}, ${t.priority}::task_priority,
+              ${keepOn(t.assignee_ids)}::uuid[], ${t.due_on}, ${t.starts_on}, ${t.priority}::task_priority,
               ${t.starts_at}, ${t.ends_at}, ${key})`
     if (words) await linkMentionedObjects(tx, ctx, { type: 'task', id: newId }, words)
   }
@@ -2755,6 +2923,7 @@ tasks.delete('/tasks/:id', async (c) => {
         assignee_ids: string[]
         priority: string | null
         due_on: string | null
+        starts_on: string | null
         starts_at: string | null
         ends_at: string | null
         repeat: unknown
@@ -2764,7 +2933,7 @@ tasks.delete('/tasks/:id', async (c) => {
         completed_at: string | null
       }[]
     >`
-      select author_id, project_id, title, body, number, assignee_ids, priority, due_on, starts_at, ends_at,
+      select author_id, project_id, title, body, number, assignee_ids, priority, due_on, starts_on, starts_at, ends_at,
              repeat, list_id, sort_key, parent_id, completed_at
       from task where id = ${id} and deleted_at is null for update`
     if (!row) return 'missing' as const
@@ -2982,6 +3151,7 @@ tasks.post('/tasks/:id/steps', async (c) => {
     if (!(await assigneesBelong(tx, ctx, t.project_id, assignees))) return 'assignee' as const
     const refused = await refusedAgent(tx, ctx, assignees)
     if (refused) return refused
+    if (await refusesSeveral(tx, t.project_id, assignees, null)) return 'one_assignee' as const
 
     const [last] = await tx<{ sort_key: string }[]>`
       select sort_key from task where parent_id = ${parentId} and deleted_at is null
@@ -3026,6 +3196,7 @@ tasks.post('/tasks/:id/steps', async (c) => {
   })
   if (made === 'labels') return c.json({ error: { code: 'invalid', message: 'That label belongs to another project.' } }, 400)
   if (made === 'assignee') return c.json(notOnIt, 400)
+  if (made === 'one_assignee') return c.json(oneAssignee, 422)
   if (isNotTaken(made)) return c.json(notTakenAnswer(made.not_taken), 403)
   if (made === 'forbidden') return c.json(forbidden, 403)
   return made === 'missing' ? c.json(missing, 404) : c.json({ id, ...(made.row ? { task: made.row } : {}) }, 201)
@@ -3189,6 +3360,8 @@ tasks.patch('/cycles/:id', async (c) => {
  */
 tasks.delete('/cycles/:id', async (c) => {
   const ctx = c.get('ctx')
+  /* Never through a token, as no other deletion is. */
+  if (ctx.viaMcp) return c.json(forbidden, 403)
   const id = c.req.param('id')
   const result = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
     const [y] = await tx<{ project_id: string }[]>`
@@ -3268,6 +3441,12 @@ tasks.post('/projects/:projectId/lists', async (c) => {
   const id = uuidv7()
   const made = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
     if (!(await isInProject(tx, projectId))) return 'missing' as const
+    /* At most `LISTS_A_PROJECT`, counted under a lock so two at once cannot
+       both be the last. */
+    await tx`select pg_advisory_xact_lock(hashtextextended(${`lists:${projectId}`}, 0))`
+    const [count] = await tx<{ n: number }[]>`
+      select count(*)::int as n from task_list where project_id = ${projectId} and deleted_at is null`
+    if ((count?.n ?? 0) >= LISTS_A_PROJECT) return 'full' as const
     const [last] = await tx<{ sort_key: string }[]>`
       select sort_key from task_list where project_id = ${projectId} and deleted_at is null
       order by sort_key desc limit 1`
@@ -3279,7 +3458,18 @@ tasks.post('/projects/:projectId/lists', async (c) => {
               ${body.data.icon}, ${body.data.color ?? null}, ${body.data.finishes})`
     return true
   })
-  return made ? c.json({ id }, 201) : c.json(missing, 404)
+  if (made === 'full') {
+    return c.json(
+      {
+        error: {
+          code: 'too_many_lists',
+          message: `A project can have up to ${LISTS_A_PROJECT} lists. Remove one you don’t use to add another.`,
+        },
+      },
+      409,
+    )
+  }
+  return made === true ? c.json({ id }, 201) : c.json(missing, 404)
 })
 
 /**
@@ -3388,6 +3578,15 @@ tasks.patch('/lists/:id', async (c) => {
       select project_id, finishes, agent_id from task_list where id = ${id} and deleted_at is null`
     if (!list) return 'missing' as const
     if (!allowIn(ctx, 'task.create', list.project_id)) return 'forbidden' as const
+    /*
+     * Whether it finishes work, never through a token. Changed, it finishes
+     * or reopens every task in the list at once and lets the list's agent
+     * go — which `list.agent` keeps for a person's press — so "mark Doing
+     * as a list that finishes" is a way to close a board's work, and its
+     * agent, in one sentence planted in a task. Sent as it already is, it
+     * changes nothing and is let through.
+     */
+    if (ctx.viaMcp && body.data.finishes !== undefined && body.data.finishes !== list.finishes) return 'forbidden' as const
     /*
      * Who takes its new tasks: a person's press, by whoever may arrange
      * the lists (`list.agent`), and only an agent on this project now, on

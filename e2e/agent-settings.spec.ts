@@ -65,6 +65,7 @@ const HELLO = {
     { name: 'claude', version: '2.1.332', path: '/usr/local/bin/claude', outdated: false, others: [] },
     { name: 'codex', version: '0.80.0', path: '/usr/local/bin/codex', outdated: false, others: [] },
     { name: 'grok', version: '1.0.92', path: '/Users/yuri/.grok/bin/grok', outdated: false, others: [] },
+    { name: 'agy', version: '1.5.21', path: '/Users/yuri/.local/bin/agy', outdated: false, others: [] },
   ],
   running: [] as string[],
   skills: { claude: [{ name: 'code-review', source: 'user' }], codex: [{ name: 'deploy', source: 'project' }] },
@@ -166,9 +167,10 @@ test('Runtime: the CLI, model, thinking and how many at once are saved, read bac
 
   // Every CLI a run can use, each with the version its runner found.
   const cli = runtime.getByTestId('agent-cli')
-  await expect(cli.locator('option')).toHaveText(['Claude Code 2.1.332', 'Codex 0.80.0', 'Grok Build 1.0.92'])
+  await expect(cli.locator('option')).toHaveText(['Claude Code 2.1.332', 'Codex 0.80.0', 'Grok Build 1.0.92', 'Antigravity 1.5.21'])
   await expect(cli.locator('option[value="codex"]')).toBeEnabled()
   await expect(cli.locator('option[value="grok"]')).toBeEnabled()
+  await expect(cli.locator('option[value="agy"]')).toBeEnabled()
   await expect(cli.locator('option[value="cursor"]')).toHaveCount(0)
 
   // Grok Build runs only with “Run commands without asking”: a browser cannot see this Mac's switch, so it says so while Grok is chosen.
@@ -337,7 +339,51 @@ test('the CLI picker shows a CLI its runner did not find, greyed, with how to in
   const runtime = page.locator('[data-agent-runtime]')
   await expect(runtime).toBeVisible({ timeout: 30_000 })
   const cli = runtime.getByTestId('agent-cli')
-  await expect(cli.locator('option')).toHaveText(['Claude Code 2.1.332', 'Codex — Not on iMac', 'Grok Build — Not on iMac'])
+  await expect(cli.locator('option')).toHaveText([
+    'Claude Code 2.1.332',
+    'Codex — Not on iMac',
+    'Grok Build — Not on iMac',
+    'Antigravity — Not on iMac',
+  ])
   await expect(cli.locator('option[value="codex"]')).toBeDisabled()
   await expect(cli.locator('option[value="grok"]')).toBeDisabled()
+  await expect(cli.locator('option[value="agy"]')).toBeDisabled()
+})
+
+test('Antigravity chosen: Everyone on its projects becomes Only me, and while anybody else may give it work a line says why', async ({
+  page,
+}) => {
+  await login(page)
+  await page.locator('aside [data-project]').first().waitFor({ timeout: 30_000 })
+  const a = await connect(page, 'runner')
+  expect((await asRunner(page, a.token, '/runner/hello', HELLO)).status).toBe(200)
+  await page.goto(`/${a.ws}/members/${a.agentId}?tab=settings`)
+  const runtime = page.locator('[data-agent-runtime]')
+  await expect(runtime).toBeVisible({ timeout: 30_000 })
+  const card = page.locator('[data-agent-work-from-card]')
+  const line = card.locator('[data-agent-work-from-agy]')
+  const patched = () => page.waitForResponse((r) => r.url().endsWith(`/api/agents/${a.agentId}`) && r.request().method() === 'PATCH')
+
+  let saved = patched()
+  await card.locator('[data-agent-work-from="project"]').click()
+  expect((await saved).status()).toBe(200)
+  await expect(line).toHaveCount(0)
+
+  saved = patched()
+  await runtime.getByTestId('agent-cli').selectOption('agy')
+  expect((await saved).status()).toBe(200)
+  await expect(card.locator('[data-agent-work-from="connector"]')).toHaveAttribute('aria-checked', 'true')
+  await expect(line).toHaveCount(0)
+
+  // Its manager may still choose Everyone; the line says why it was moved, where the hint was.
+  const height = await card.evaluate((el) => el.getBoundingClientRect().height)
+  saved = patched()
+  await card.locator('[data-agent-work-from="project"]').click()
+  expect((await saved).status()).toBe(200)
+  await expect(line).toHaveText('Google’s terms don’t allow one Antigravity subscription to be shared between people.')
+  expect(await card.evaluate((el) => el.getBoundingClientRect().height)).toBe(height)
+
+  await page.reload()
+  await expect(card.locator('[data-agent-work-from="project"]')).toHaveAttribute('aria-checked', 'true', { timeout: 30_000 })
+  await expect(line).toBeVisible()
 })

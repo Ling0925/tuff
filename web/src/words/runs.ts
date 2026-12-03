@@ -63,6 +63,12 @@ export const RUNS = say({
     '它的 CLI 试图在此次运行之外启动工作，因此此次运行已停止',
   ],
   notSignedIn: ['Its CLI isn’t signed in on that computer', 'Sa CLI n’est pas connectée sur cet ordinateur', '它的 CLI 未在该电脑上登录'],
+  /* An earlier careful run changed a file that runs things by itself in its folder, and the runner holds it. */
+  folderHeld: [
+    'An earlier run changed a file in its folder that runs things by itself. Check it on that computer',
+    'Une exécution précédente a modifié dans son dossier un fichier qui lance des choses tout seul. Vérifiez-le sur cet ordinateur',
+    '之前的运行更改了其文件夹中会自动执行操作的文件。请在那台电脑上检查',
+  ],
   /* The CLI its manager chose is not on the machine that took the run. */
   cliMissing: [
     (cli: string, machine: string | null) => (machine ? `${cli} isn’t installed on ${machine}` : `${cli} isn’t installed`),
@@ -84,6 +90,16 @@ export const RUNS = say({
   onTask: [(handle: string) => `on ${handle}`, (handle: string) => `sur ${handle}`],
   /* Under a room's line, while it works on a message there — `ui/chat/roomRuns.tsx`. */
   roomQueued: [(name: string) => `${name} will start soon`, (name: string) => `${name} va bientôt commencer`],
+  /* A message handed to the run under way: its CLI reads it between steps. */
+  roomHanded: [
+    (name: string) => `${name} will read the message between steps`,
+    (name: string) => `${name} lira le message entre deux étapes`,
+  ],
+  /* A message waiting behind the run under way, for a CLI that takes none while it works. */
+  roomBehind: [
+    (name: string) => `${name} will read the message when it’s done`,
+    (name: string) => `${name} lira le message une fois qu’il aura terminé`,
+  ],
   roomWorking: [
     (name: string, time: string | null) => (time ? `${name} is working… · ${time}` : `${name} is working…`),
     (name: string, time: string | null) => (time ? `${name} travaille… · ${time}` : `${name} travaille…`),

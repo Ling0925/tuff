@@ -23,6 +23,8 @@ export type BinRow = DocRow & {
   purge_at: string
   /** The files it holds, which go with it for good. */
   held_files?: number
+  /** For a folder: what went with it, which comes back with it. */
+  inside?: number | null
 }
 type BinPage = { files: BinRow[]; next_cursor: string | null; kept_days: number }
 
@@ -106,6 +108,7 @@ export function RecentlyDeleted({
                   <span className="w-full truncate text-base text-ink">{f.name}</span>
                   <span className="w-full truncate text-sm text-ink-2">
                     {what(f)}
+                    {f.inside ? ` · ${W.items(f.inside)}` : null}
                     {' · '}
                     {f.deleted_by === meId ? W.deletedByYou : f.deleted_by_name ? W.deletedBy(f.deleted_by_name) : null}
                     {f.deleted_by === meId || f.deleted_by_name ? ' · ' : null}
@@ -171,6 +174,7 @@ export function RecentlyDeleted({
           <p className="px-4 pt-2 pb-4 text-base text-ink-2">
             {W.cannotBeUndone}
             {asking.held_files ? ` ${W.andItsPictures(asking.held_files)}` : ''}
+            {asking.inside ? ` ${W.andWhatIsInIt(asking.inside)}` : ''}
           </p>
         </Dialog>
       )}

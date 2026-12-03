@@ -4,7 +4,7 @@ import { warm, projectSettingsReads } from '../../data/ahead.js'
 import { ProjectMark, markOf } from '../icons.jsx'
 import { Resizer, Fluid, Row, Badge, COLUMN_MS } from '../kit.jsx'
 import { Icon } from '../glyphs.jsx'
-import { tabs, TOOL_ICON, LABEL } from '../../data/tools.js'
+import { tabs, toolsOf, TOOL_ICON, LABEL } from '../../data/tools.js'
 import { roomCount } from '../Sidebar.jsx'
 import { type ProjectProps } from '../Project.jsx'
 import { type ProjectFrame } from './useProjectFrame.js'
@@ -36,6 +36,7 @@ export function toolsNav({
   folded,
   moving,
   slot,
+  liftTool,
 }: Pick<ProjectProps, 'project' | 'canReadActivity' | 'rooms' | 'can'> & {
   /** Folded into the sidebar. */
   folded: boolean
@@ -45,9 +46,9 @@ export function toolsNav({
   slot: HTMLElement | null
 } & Pick<
     ProjectFrame,
-    'canSettings' | 'onNavigate' | 'toolsWidth' | 'setToolsWidth' | 'toolsInitial' | 'wide' | 'shown' | 'waiting' | 'warmRooms'
+    'canSettings' | 'onNavigate' | 'toolsWidth' | 'setToolsWidth' | 'toolsInitial' | 'wide' | 'shown' | 'waiting' | 'warmRooms' | 'liftTool'
   >): React.ReactNode {
-  const list = tabs(project.tools, canReadActivity, canSettings)
+  const list = tabs(toolsOf(project), canReadActivity, canSettings)
   const urgent = rooms.some((r) => r.project_id === project.id && roomCount(r).urgent)
   return (
     wide && (
@@ -74,6 +75,7 @@ export function toolsNav({
         >
           <nav
             data-panel
+            data-lift-list
             className="relative flex shrink-0 flex-col"
             /* Scrolling one level in, so the resize handle is not clipped: an
            `overflow` cuts absolutely positioned children off at the edge. */
@@ -197,15 +199,27 @@ export function toolsNav({
                     data-testid={`tool-${t}`}
                     data-tool={t}
                     className="group relative flex w-full shrink-0 items-center gap-3 px-3 text-left text-base"
-                    style={{
-                      height: 'var(--nav-h)',
-                      borderRadius: 'var(--r-row)',
-                      /* All six at full strength; the ground under one of them
-                   is what says which tab is open. */
-                      color: 'var(--ink)',
-                      letterSpacing: 'var(--track-body)',
-                      background: on ? 'var(--hover)' : undefined,
-                    }}
+                    /* The five tools are carried into the project's order;
+                       Activity and Settings stay at the end. */
+                    {...(t === 'activity' || t === 'settings'
+                      ? {
+                          style: {
+                            height: 'var(--nav-h)',
+                            borderRadius: 'var(--r-row)',
+                            color: 'var(--ink)',
+                            letterSpacing: 'var(--track-body)',
+                            background: on ? 'var(--hover)' : undefined,
+                          },
+                        }
+                      : liftTool(t, {
+                          height: 'var(--nav-h)',
+                          borderRadius: 'var(--r-row)',
+                          /* All of them at full strength; the ground under one
+                             of them is what says which tab is open. */
+                          color: 'var(--ink)',
+                          letterSpacing: 'var(--track-body)',
+                          background: on ? 'var(--hover)' : undefined,
+                        }))}
                   >
                     <Icon name={TOOL_ICON[t] ?? 'doc'} size={18} style={{ color: on ? 'var(--accent)' : 'var(--ink-3)' }} />
                     {/* Quieter unless open or waiting, as the side column's
@@ -269,7 +283,7 @@ export function toolsNav({
                 {/* Cut top and bottom only. An `overflow` cut the sides too,
                     and shut to glyphs the scroller's content box is 28 wide
                     under its 40px tiles — every tile there overhangs it. */}
-                <div className="flex min-h-0 flex-col gap-1" style={{ clipPath: 'inset(0 -16px)' }}>
+                <div data-lift-list className="flex min-h-0 flex-col gap-1" style={{ clipPath: 'inset(0 -16px)' }}>
                   {/* The four between the project's row and its first tool,
                     as a gap rather than a padding: a padding cannot fold
                     to nothing, a gap after an empty box can. */}
@@ -297,13 +311,23 @@ export function toolsNav({
                          places above it — thirty-two in forty — so the
                          project's tools read as the project's. */
                         className="group relative ml-6 flex shrink-0 items-center gap-3 pr-2 pl-2 text-left text-base group-data-[shut]/sidebar:ml-1 group-data-[shut]/sidebar:size-8 group-data-[shut]/sidebar:justify-center group-data-[shut]/sidebar:gap-0 group-data-[shut]/sidebar:p-0"
-                        style={{
-                          height: 'var(--nav-h)',
-                          borderRadius: 'var(--r-row)',
-                          color: 'var(--ink)',
-                          letterSpacing: 'var(--track-body)',
-                          background: on ? 'var(--hover)' : undefined,
-                        }}
+                        {...(t === 'activity' || t === 'settings'
+                          ? {
+                              style: {
+                                height: 'var(--nav-h)',
+                                borderRadius: 'var(--r-row)',
+                                color: 'var(--ink)',
+                                letterSpacing: 'var(--track-body)',
+                                background: on ? 'var(--hover)' : undefined,
+                              },
+                            }
+                          : liftTool(t, {
+                              height: 'var(--nav-h)',
+                              borderRadius: 'var(--r-row)',
+                              color: 'var(--ink)',
+                              letterSpacing: 'var(--track-body)',
+                              background: on ? 'var(--hover)' : undefined,
+                            }))}
                       >
                         <Icon name={TOOL_ICON[t] ?? 'doc'} size={16} style={{ color: on ? 'var(--accent)' : 'var(--ink-3)' }} />
                         <span

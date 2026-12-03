@@ -7,7 +7,7 @@ import { newWorkspace, startSession } from '../auth/flows.js'
 import { MarkIcon, MarkTint } from '@tracker/shared-schema'
 import { linkFor, put } from '../storage.js'
 import { rasterOf } from './files.js'
-import { metaOf, spendOn } from './limits.js'
+import { metaOf, pageSize, rangeOf, spendOn } from './limits.js'
 import { oneLine } from '../text.js'
 import { bellsWaiting } from './inbox.js'
 
@@ -300,9 +300,15 @@ workspaces.get('/my/tasks', async (c) => {
     return c.json({ error: { code: 'forbidden' } }, 403)
   }
 
+  /* A range, for the calendar — not of what you touched, which is an
+     order of its own. */
+  const ranged = c.req.query('from') !== undefined || c.req.query('to') !== undefined
+  const range = ranged ? rangeOf(c.req.query('from'), c.req.query('to'), c.req.query('cursor')) : null
+  if (ranged && (!range || tab === 'activity')) return c.json({ error: { code: 'invalid' } }, 400)
+  const limit = pageSize(c.req.query('limit'), 200, 500)
   const rows = await withActor(ctx.actorId, ctx.workspaceId, (tx) => {
     const select = tx`
-      select t.id, t.number, t.title, t.due_on, t.completed_at, t.repeat,
+      select t.id, t.number, t.title, t.due_on, t.starts_on, t.completed_at, t.repeat,
              t.project_id, p.name as project_name, p.key as project_key, p.slug as project_slug,
              -- The mark comes from the list the task is in, which is a fact
              -- about this row rather than about the screen drawing it, and
@@ -310,11 +316,35 @@ workspaces.get('/my/tasks', async (c) => {
              l.icon, l.color, l.name as list_name,
              -- Your own reminder on it, by the key the table is kept by.
              (select r.at from task_reminder r where r.task_id = t.id and r.actor_id = ${ctx.actorId}) as reminder_at
+             ${range ? tx`, coalesce(t.starts_on, t.due_on)::text as first_day` : tx``}
       -- Not a project that was put away: its work is not on anybody any
       -- more, until it is brought back. Nor the sample, which is nobody's
       -- work at all.
       from task t join project p on p.id = t.project_id and p.archived_at is null and not p.sample
       left join task_list l on l.id = t.list_id`
+    /*
+     * Or the days a calendar shows: the tab's
+     * tasks that are on some day from `from` to `to`, by the first day
+     * each is on and then by id, cursor paged on the two.
+     */
+    if (range) {
+      const first = () => tx`coalesce(t.starts_on, t.due_on)`
+      const on = tx`
+        and t.parent_id is null and ${first()} <= ${range.to}::date
+        and coalesce(t.due_on, t.starts_on) >= ${range.from}::date
+        ${range.at ? tx`and (${first()}, t.id) > (${range.at.day}::date, ${range.at.id}::uuid)` : tx``}`
+      const whose =
+        tab === 'created'
+          ? tx`and t.author_id = ${ctx.actorId}`
+          : tab === 'subscribed'
+            ? tx`and exists (select 1 from subscription s where s.object_type = 'task' and s.object_id = t.id
+                               and s.actor_id = ${ctx.actorId} and s.deleted_at is null)`
+            : tx`and t.assignee_ids @> array[${ctx.actorId}]::uuid[]`
+      return tx`${select}
+        where t.workspace_id = ${ctx.workspaceId} and t.deleted_at is null ${whose} ${on}
+        order by ${first()}, t.id
+        limit ${limit + 1}`
+    }
     switch (tab) {
       /* Each tab names the workspace as well as the person: row-level
          security keeps the answer to this one, and the index that starts
@@ -351,5 +381,11 @@ workspaces.get('/my/tasks', async (c) => {
           limit 200`
     }
   })
-  return c.json({ tasks: rows })
+  if (!range) return c.json({ tasks: rows })
+  const page = rows.slice(0, limit) as unknown as ({ id: string; first_day: string } & Record<string, unknown>)[]
+  const last = page[page.length - 1]
+  return c.json({
+    tasks: page.map(({ first_day: _first, ...t }) => t),
+    next_cursor: rows.length > limit && last ? `${last.first_day}|${last.id}` : null,
+  })
 })

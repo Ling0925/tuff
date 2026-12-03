@@ -86,7 +86,10 @@ function which(e: Event): string {
     if (m.nested_under !== undefined || m.nested_from !== undefined) return 'moved'
     if (m.given_to) return 'assigned'
     if (m.taken_off) return 'unassigned'
+    /* Both at once is a bar moved on the timeline. */
+    if (m.due !== undefined && m.start !== undefined) return m.due || m.start ? 'setDates' : 'clearedDue'
     if (m.due !== undefined) return m.due ? 'setDue' : 'clearedDue'
+    if (m.start !== undefined) return m.start ? 'setStart' : 'clearedStart'
     if (m.priority !== undefined) return m.priority ? 'prioritised' : 'unprioritised'
     if (m.renamed) return 'renamed'
     if (m.finished) return 'finished'
@@ -106,8 +109,17 @@ function which(e: Event): string {
       return (m.labelled as string[]).length ? 'labelled' : 'unlabelled'
     }
   }
+  /* An event's link, or its time. The link first:
+     where everybody joins changing is the one to read. */
+  if (e.action === 'event.update') {
+    if (m.link_changed) return 'changedEventLink'
+    if (m.moved) return 'movedEvent'
+  }
   /* An earlier version put back. */
   if (e.action === 'file.update' && typeof m.restored_version === 'number') return 'restoredVersion'
+  /* Filed in a folder, or a folder made. */
+  if (e.action === 'file.update' && m.moved) return 'moved'
+  if (e.action === 'file.create' && m.folder) return 'madeFolder'
   /* Hours on a task name the task: "logged time on Fix the login 2h". */
   if (e.action === 'time.log' && e.object_id) return 'loggedTimeOn'
   if (e.action === 'time.remove' && e.object_id) return 'removedTimeFrom'
@@ -115,6 +127,11 @@ function which(e: Event): string {
   if (e.action === 'project.update') {
     if (m.renamed) return 'renamedProject'
     if (Array.isArray(m.tools)) return 'changedTools'
+    /* Carried into another order. */
+    if (Array.isArray(m.tool_order)) return 'reorderedTools'
+    if (typeof m.several_assignees === 'boolean') return m.several_assignees ? 'severalOn' : 'severalOff'
+    /* Its week. */
+    if (typeof m.week_starts === 'number') return 'changedWeek'
     if (m.described !== undefined) {
       return m.described ? 'wroteProjectBody' : 'clearedProjectBody'
     }
@@ -165,7 +182,9 @@ export function alsoSaid(e: Event): string | null {
   if (said(m.given_to)) parts.push(DETAIL.givenTo(said(m.given_to)!))
   if (said(m.taken_off)) parts.push(DETAIL.takenOff(said(m.taken_off)!))
   /* The verb already said what happened to the date; this is the date. */
-  if (said(m.due)) parts.push(DETAIL.dueOn(date(said(m.due)!)))
+  if (said(m.due) && said(m.start)) parts.push(DETAIL.between(date(said(m.start)!), date(said(m.due)!)))
+  else if (said(m.due)) parts.push(DETAIL.dueOn(date(said(m.due)!)))
+  else if (said(m.start)) parts.push(DETAIL.dueOn(date(said(m.start)!)))
   /* The word as the screen says it, not as the column stores it — the
      picker's own, so the line and the menu agree in every language. */
   if (said(m.priority)) {
@@ -204,10 +223,10 @@ export function alsoSaid(e: Event): string | null {
      schema; nobody reading this has seen them — and the names live in one
      place, `web/src/data/tools.ts`, rather than in each screen that says
      them. */
-  if (Array.isArray(m.tools)) {
+  if (Array.isArray(m.tools) || Array.isArray(m.tool_order)) {
     parts.push(
       DETAIL.toolsTo(
-        (m.tools as string[])
+        ((Array.isArray(m.tools) ? m.tools : m.tool_order) as string[])
           .map((t) => LABEL[t])
           .filter(Boolean)
           .join(', '),

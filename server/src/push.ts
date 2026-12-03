@@ -11,6 +11,7 @@
  */
 import { createECDH, createHmac, createCipheriv, randomBytes, createPrivateKey } from 'node:crypto'
 import { SignJWT } from 'jose'
+import { eventLinkOk } from '@tracker/shared-schema'
 import { asWorker, withActor, withoutActor, type Tx } from './db.js'
 import { chatWaiting } from './waiting.js'
 import { pushService } from './outbound.js'
@@ -21,6 +22,7 @@ import { fcmConfigured, sendToAndroid, type Send } from './fcm.js'
 import { languageFor, say, type Language } from './words.js'
 import { freshPushKey, keptSubject, vapidPair, type VapidPair } from './pushKey.js'
 import { publish } from './realtime.js'
+import { fitted, jsonBytes } from './pushSize.js'
 
 /**
  * How a push service reaches whoever runs this: `VAPID_SUBJECT`, else the
@@ -72,6 +74,7 @@ export async function sayToDesktop(d: Pick<Due, 'workspace_id' | 'actor_id'>, to
     tag: told.tag ?? null,
     reason: told.reason ?? null,
     unread: told.unread ?? null,
+    ...(told.join ? { join: told.join } : {}),
   })
 }
 
@@ -180,6 +183,16 @@ export type Told = {
    * inbox answers with.
    */
   unread?: number
+  /**
+   * Where to join, for a reminder that an event is about to start.
+   * The event's own
+   * link, one it may hold (`eventLinkOk`), beside `url`, which stays the
+   * event's window: a button that says *Join* opens it, on a press.
+   * Sent to a browser and the Mac only — never through Apple's or
+   * Google's service, which would read it, and whose apps do not use it
+   * yet (the security review of 2 December 2026).
+   */
+  join?: string
 }
 
 /**
@@ -197,7 +210,8 @@ export async function sendTo(
   /* No pair, nothing signed: not reached, as a service that never answered. */
   const pair = vapidPair()
   if (!pair) return 0
-  const sealed = encrypt(JSON.stringify(told), to.p256dh, to.auth)
+  /* Within what the service takes, `join` kept where it fits — `pushSize.ts`. */
+  const sealed = encrypt(JSON.stringify(fitted(told, jsonBytes)), to.p256dh, to.auth)
   const res = await fetchImpl(to.endpoint, {
     method: 'POST',
     headers: {
@@ -236,7 +250,7 @@ export type Due = {
     | 'unblocked'
     | 'asked'
     | 'unsent'
-  object_type: 'post' | 'task' | 'file' | 'message' | 'conversation' | 'actor' | 'project'
+  object_type: 'post' | 'task' | 'file' | 'message' | 'conversation' | 'actor' | 'project' | 'event'
   object_id: string
   /** What happened, in the product's words — `docs/specs/notifications.md`. */
   what?: string | null
@@ -352,6 +366,50 @@ export async function about(d: Due, language?: Language): Promise<Told | null> {
     ).catch(() => [])
     if (!row) return null
     return { title: row.name, body: d.what ?? WHY.added, reason: d.reason, url: `/${row.ws}/${row.slug}`, tag: d.object_id }
+  }
+  /* An event: its name, and its window over its project's calendar — read
+     as the person told, so somebody off the project since is told
+     nothing. A cancelled one says so for a day after, and opens the
+     calendar it was on. */
+  if (d.object_type === 'event') {
+    const [row] = await withActor(
+      d.actor_id,
+      d.workspace_id,
+      (tx) =>
+        tx<
+          {
+            title: string
+            number: number
+            gone: boolean
+            recent: boolean
+            slug: string
+            ws: string
+            link: string | null
+            by_token: boolean
+          }[]
+        >`
+        select e.title, e.number, e.deleted_at is not null as gone, e.link,
+               coalesce(e.link_origin in ('mcp', 'github', 'import'), false) as by_token,
+               coalesce(e.deleted_at > now() - interval '1 day', true) as recent,
+               p.slug::text, w.slug::text as ws
+        from event e join project p on p.id = e.project_id and p.deleted_at is null
+        join workspace w on w.id = e.workspace_id
+        where e.id = ${d.object_id}`,
+    ).catch(() => [])
+    if (!row || (row.gone && !row.recent)) return null
+    return {
+      title: row.title,
+      body: d.what ?? WHY[d.reason],
+      reason: d.reason,
+      url: row.gone ? `/${row.ws}/${row.slug}/calendar` : `/${row.ws}/${row.slug}/events/${row.number}`,
+      tag: d.object_id,
+      /* A reminder that it starts carries where to join — unless the link
+         was last set through a token: an address an agent chose is not put
+         behind a *Join* button on everybody's lock screen, and the
+         notification opens the event, where the link is shown for what it
+         is (the security review of 2 December 2026). */
+      ...(d.reason === 'due' && !row.gone && !row.by_token && eventLinkOk(row.link) ? { join: row.link } : {}),
+    }
   }
   if (!(await stillSees(d))) return null
   /*

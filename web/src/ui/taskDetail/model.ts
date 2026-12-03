@@ -54,6 +54,8 @@ export type Full = {
   assignee_ids?: string[]
   assignee_id: string | null
   due_on: string | null
+  /** The day it starts, never after `due_on`. */
+  starts_on?: string | null
   priority: Priority | null
   labels?: Label[]
   starts_at: string | null

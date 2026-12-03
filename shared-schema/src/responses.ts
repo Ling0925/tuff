@@ -170,6 +170,9 @@ export const PersonInProject = PersonInWorkspace.extend({
   /* Always sent by `/projects/:id/members` — the whole reason that list is
      separate from `/people` is that it answers what somebody may do here. */
   rights: z.array(z.string()),
+  /** In the workspace and joined: whom a task may be given to and an event
+      may name. False for somebody invited who never joined, or gone since. */
+  joined: z.boolean().optional(),
 })
 
 /**
@@ -185,6 +188,12 @@ export const ProjectInList = Project.partial({
   updated_at: true,
   deleted_at: true,
   workspace_id: true,
+  /* Absent from an answer of a server before it, read as off — and kept
+     on a device from before it (`docs/specs/offline.md`). */
+  several_assignees: true,
+  /* And its week, read as Monday and Saturday–Sunday when absent. */
+  week_starts: true,
+  weekend: true,
 }).extend({
   icon_url: SignedLink.nullable().optional(),
   /** What its mark was chosen to be — a glyph's name and a tint, 0–9 — or
@@ -802,6 +811,8 @@ export const TaskInProject = z.object({
   /** The first of them, for a client that draws one face. */
   assignee_id: Uuid.nullable().optional(),
   due_on: z.string().nullable().optional(),
+  /** The day it starts. */
+  starts_on: z.string().nullable().optional(),
   priority: z.string().nullable().optional(),
   sort_key: z.string().nullable().optional(),
   parent_id: Uuid.nullable().optional(),
@@ -832,6 +843,18 @@ export const TaskInProject = z.object({
   /** How it repeats, or null. */
   repeat: Repeat.nullable().optional(),
 })
+/** One *blocked by* between two tasks of a project: `task_id` waits on
+ *  `blocked_by`. */
+export const BlockPair = z.object({
+  task_id: Uuid,
+  blocked_by: Uuid,
+})
+/** `GET /api/projects/:id/blocks` — the project's pairs, for the
+ *  timeline's arrows, both tasks the project's and readable. */
+export const BlockPairs = z.object({
+  pairs: z.array(BlockPair),
+  next_cursor: z.string().nullable(),
+})
 /** Where one list stands in a read by list — `?by=list`,
  *  */
 export const ListPage = z.object({
@@ -848,6 +871,9 @@ export const TaskPage = z.object({
   total: z.number().int().optional(),
   /** With `?by=list`: every list, in order, and where each stopped. */
   lists: z.array(ListPage).optional(),
+  /** With `?dated=1`, on the first page: how many of the project's tasks
+   *  have neither a start nor a due date, parts left out. */
+  undated: z.number().int().optional(),
 })
 
 /** A row of My tasks — `GET /api/my/tasks?tab=`. */
@@ -856,6 +882,8 @@ export const MyTask = z.object({
   number: z.number().int(),
   title: z.string(),
   due_on: z.string().nullable().optional(),
+  /** The day it starts, or null. */
+  starts_on: z.string().nullable().optional(),
   completed_at: z.string().nullable().optional(),
   project_id: Uuid,
   project_name: z.string(),
@@ -870,7 +898,12 @@ export const MyTask = z.object({
   /** How it repeats, or null. */
   repeat: Repeat.nullable().optional(),
 })
-export const MyTaskList = z.object({ tasks: z.array(MyTask) })
+export const MyTaskList = z.object({
+  tasks: z.array(MyTask),
+  /** With `?from=&to=`, the calendar's read: where the next page starts,
+   *  or null. */
+  next_cursor: z.string().nullable().optional(),
+})
 
 /** A room as the sidebar reads it — `GET /api/conversations`. */
 export const ConversationInList = z.object({
@@ -915,6 +948,46 @@ export const MessagePage = z.object({
 })
 
 /**
+ * `GET /api/conversations/:id/shared?kind=media|files|links` — what was
+ * shared in a room, newest first: its pictures and videos, its other
+ * files, or the addresses said in it. Each
+ * item says the message it came in, so a client can open the room there.
+ */
+export const SharedInRoom = z.object({
+  /** The file's id, or for a link the message's and where in it: `<message>:<n>`. */
+  id: z.string(),
+  message_id: Uuid,
+  /** The message a reply hangs from, when it was said in a thread. */
+  parent_id: Uuid.nullable(),
+  /** When the message was said. */
+  created_at: z.string(),
+  /** Null for somebody brought across from Slack by name — `said_as`. */
+  author_id: Uuid.nullable(),
+  author_name: z.string(),
+  author_avatar_url: SignedLink.nullable().optional(),
+  /** Media and Files: the file. */
+  file: z
+    .object({
+      id: Uuid,
+      name: z.string(),
+      content_type: z.string().nullable(),
+      size_bytes: z.number().nullable(),
+      pixel_width: z.number().nullable(),
+      pixel_height: z.number().nullable(),
+      /** A picture's copy for showing, signed for this reader; null for a video or another file. */
+      thumb_url: SignedLink.nullable(),
+    })
+    .optional(),
+  /** Links: the address, and its card's title or the words it was put on. */
+  link: z.object({ url: z.string(), title: z.string().nullable() }).optional(),
+})
+export const SharedInRoomPage = z.object({
+  items: z.array(SharedInRoom),
+  next_cursor: z.string().nullable(),
+})
+export type SharedInRoom = z.infer<typeof SharedInRoom>
+
+/**
  * What a socket says — `{ topic, kind, payload }`, the fact and the ids,
  * never the row: whoever hears it reads again through the endpoint they
  * would have used anyway. `tick` frames are not JSON and not this.
@@ -957,6 +1030,8 @@ export const DesktopPush = z.object({
   tag: z.string().nullable(),
   reason: z.string().nullable(),
   unread: z.number().int().nullable(),
+  /** Where to join, on a reminder that an event starts. */
+  join: z.string().nullable().optional(),
 })
 export type DesktopPush = z.infer<typeof DesktopPush>
 
@@ -1153,6 +1228,14 @@ export const RunRow = z.object({
   thread_id: Uuid.nullable().optional(),
   /** In a room: the message that woke it, when one is found. Absent on any other thing. */
   message_id: Uuid.nullable().optional(),
+  /**
+   * In a room, while it runs: the last message handed to it as it works and
+   * not answered yet — its CLI reads it between steps rather than a new run
+   * starting after this one. `thread_id` the thread that message is in, null for the room's
+   * own line; `taken` once its runner gave it to the CLI. Null when there is
+   * none; absent on any other thing.
+   */
+  handed: z.object({ message_id: Uuid, thread_id: Uuid.nullable(), taken: z.boolean() }).nullable().optional(),
 })
 /** `GET /api/tasks/:id/runs`, `GET /api/conversations/:id/runs`, `GET /api/agents/:id/runs` — newest first, by cursor. */
 export const RunList = z.object({ runs: z.array(RunRow), next_cursor: z.string().nullable().optional() })
@@ -1211,8 +1294,18 @@ export const RunnerPresence = z.object({
     .record(z.string(), z.array(z.object({ name: z.string(), transport: z.string(), source: z.string(), ours: z.boolean() })))
     .optional(),
 })
-/** `POST /api/runner/hello` — the runs somebody asked to stop. */
-export const RunnerHelloAnswer = z.object({ stop: z.array(Uuid) })
+/**
+ * `POST /api/runner/hello` — the runs somebody asked to stop, and the
+ * messages handed to its runs that take one while they work (`listening`
+ * in the hello): written by people, passed to the CLI as data. `link`
+ * where the message opens. Absent from a server from before them.
+ */
+export const RunnerHelloAnswer = z.object({
+  stop: z.array(Uuid),
+  messages: z
+    .array(z.object({ id: Uuid, run_id: Uuid, by_name: z.string(), text: z.string(), link: z.string().nullable() }))
+    .optional(),
+})
 /** A run as the runner takes it — `POST /api/runner/claim`. */
 export const RunnerRun = z.object({
   id: Uuid,
@@ -1379,9 +1472,11 @@ export const SearchResult = z.object({
   conversation_id: Uuid.optional(),
   parent_id: Uuid.nullable().optional(),
   author_name: z.string().nullable().optional(),
-  /** A document's mark, as its row carries it — `docs/specs/docs.md`, "A document's mark". */
+  /** A document's mark, as its row carries it — `docs/specs/docs.md`, "A document's mark". A folder's colour is `mark_tint` too. */
   mark_icon: z.string().nullable().optional(),
   mark_tint: z.number().int().nullable().optional(),
+  /** True for a found file that is a folder, drawn with the folder's glyph in its colour; absent otherwise. */
+  is_folder: z.boolean().optional(),
 })
 export const SearchResults = z.object({ results: z.array(SearchResult) })
 
@@ -1460,6 +1555,8 @@ export const FileInList = z.object({
   name: z.string(),
   /** `document`, `upload`, `link` or `folder`. */
   kind: z.string(),
+  /** The folder it is filed in, or null at the top level. */
+  folder_id: Uuid.nullable().optional(),
   content_type: z.string().nullable().optional(),
   size_bytes: CountOrNone.optional(),
   version: z.number().int().optional(),
@@ -1490,7 +1587,7 @@ export const FileInList = z.object({
   audience: z.string().optional(),
   /** Whether it is the project's instructions for agents. Absent from a server before it. */
   for_agents: z.boolean().optional(),
-  /** What a written document wears, or null for its own look: one of `MarkIcon`, and an index into the ten tints — `docs/specs/docs.md`, "A document's mark" (migration 276). */
+  /** What a written document wears, or null for its own look: one of `MarkIcon`, and an index into the ten tints — `docs/specs/docs.md`, "A document's mark" (migration 276). A folder wears a tint only. */
   mark_icon: z.string().nullable().optional(),
   mark_tint: z.number().int().nullable().optional(),
   /** A pinned written document's first lines and first picture, for the page its card draws — at most six lines and 600 characters; absent on any other row. `docs/specs/docs.md`, "A pinned document is a page". */
@@ -1505,10 +1602,30 @@ export const FileInList = z.object({
     })
     .optional(),
 })
+/** A folder of Files, as a step of the path above another. */
+export const FolderStep = z.object({
+  id: Uuid,
+  number: z.number().int().nullable().optional(),
+  name: z.string(),
+  /** Its colour, an index into the ten tints, or null for a folder's own. Absent from a server before it. */
+  mark_tint: z.number().int().nullable().optional(),
+})
+/**
+ * The folder a page of `GET /api/projects/:id/files?folder=<id>` is of: its
+ * name, the folder it is in (null at the top level), and `path`, the
+ * folders above it from the top down, for the path at the head of its
+ * page.
+ */
+export const FolderPlace = FolderStep.extend({
+  folder_id: Uuid.nullable(),
+  path: z.array(FolderStep),
+})
 /**
  * A project's Files — `GET /api/projects/:id/files`. Asked with `limit` or
  * `cursor`, a page (`next_cursor` for the rest, `kinds` on the first);
  * asked with neither, every row, for the apps installed before pages.
+ * With `folder=<id>`, that folder's rows,
+ * its folders first, and `folder` beside them.
  */
 export const FilesInProject = z.object({
   files: z.array(FileInList),
@@ -1516,6 +1633,8 @@ export const FilesInProject = z.object({
   next_cursor: z.string().nullable().optional(),
   /** On a first page only: which of `docs`, `images`, `uploads`, `links` hold anything this reader may see, whoever's. */
   kinds: z.array(z.string()).optional(),
+  /** Asked with `folder=<id>`: the folder these rows are in. Absent otherwise. */
+  folder: FolderPlace.optional(),
 })
 
 /**
@@ -1543,6 +1662,8 @@ export const DeletedFile = z.object({
   purge_at: z.string(),
   /** The files a document kept from the project holds, which Delete forever takes with it. */
   held_files: z.number().int().optional(),
+  /** For a folder, how many rows went with it — restored with it, and taken with it by Delete forever; null for anything else. */
+  inside: z.number().int().nullable().optional(),
   thumb_url: SignedLink.nullable().optional(),
 })
 export const DeletedFilesPage = z.object({
@@ -1668,7 +1789,7 @@ export const FileInDetail = z.object({
   may_for_agents: z.boolean().optional(),
   /** How many pictures and files its body shows that it does not hold — put in before it was private, they stay the project's. A written document only. */
   loose_files: z.number().int().nullable().optional(),
-  /** What a written document wears, or null for its own look: one of `MarkIcon`, and an index into the ten tints — `docs/specs/docs.md`, "A document's mark" (migration 276). */
+  /** What a written document wears, or null for its own look: one of `MarkIcon`, and an index into the ten tints — `docs/specs/docs.md`, "A document's mark" (migration 276). A folder wears a tint only. */
   mark_icon: z.string().nullable().optional(),
   mark_tint: z.number().int().nullable().optional(),
   /** Seen by, for a project's written document once published, or null. */
@@ -2731,3 +2852,72 @@ export type RoomHooks = z.infer<typeof RoomHooks>
 /** Made or turned over: the address, once, with the secret in it. */
 export const RoomHookAddress = z.object({ id: Uuid, name: z.string(), url: z.string() })
 export type RoomHookAddress = z.infer<typeof RoomHookAddress>
+
+/* ---------------------------------------------------------------- events
+ * The fifth entity. */
+
+/** One time an event happens: its moments, or its days when it is all day. */
+export const EventOccurrence = z.object({
+  starts_at: z.string().nullable(),
+  ends_at: z.string().nullable(),
+  starts_on: z.string().nullable(),
+  ends_on: z.string().nullable(),
+})
+export type EventOccurrence = z.infer<typeof EventOccurrence>
+
+/**
+ * An event as the calendar reads it — `GET /api/projects/:id/events?from=&to=`
+ * and `GET /api/my/events?from=&to=`: without its notes, with the times it
+ * happens in the days asked for (`occurrences`, worked out from its rule,
+ * one for an event that does not repeat), and its project's names for My
+ * Tasks.
+ */
+export const EventInList = z.object({
+  id: Uuid,
+  number: z.number().int(),
+  project_id: Uuid,
+  author_id: Uuid,
+  title: z.string(),
+  all_day: z.boolean(),
+  starts_at: z.string().nullable(),
+  ends_at: z.string().nullable(),
+  starts_on: z.string().nullable(),
+  ends_on: z.string().nullable(),
+  time_zone: z.string(),
+  link: z.string().nullable(),
+  participant_ids: z.array(Uuid),
+  repeat: Repeat.nullable(),
+  /**
+   * How long before the start its people are reminded, in minutes — 0, 5,
+   * 10, 30, 60 or 1440; null for none. An all-day event's is 0, the morning
+   * of its day, or 1440, the morning before. Optional, for an answer from
+   * before it was kept.
+   */
+  reminder_minutes: z.number().int().nullable().optional(),
+  occurrences: z.array(EventOccurrence),
+  /** Whether the reader may change it and delete it, asked of `can()`. */
+  may_edit: z.boolean(),
+  may_delete: z.boolean(),
+  project_slug: z.string().nullable().optional(),
+  project_name: z.string().nullable().optional(),
+})
+export type EventInList = z.infer<typeof EventInList>
+
+/** A page of them, in the order of their first day and then id. */
+export const EventPage = z.object({ events: z.array(EventInList), next_cursor: z.string().nullable() })
+export type EventPage = z.infer<typeof EventPage>
+
+/** One event whole — `GET /api/events/:id`: its notes and who made it. */
+export const EventInDetail = EventInList.omit({ occurrences: true }).extend({
+  body: RichText.nullable(),
+  author_name: z.string().nullable().optional(),
+  created_at: z.string(),
+  updated_at: z.string(),
+})
+export type EventInDetail = z.infer<typeof EventInDetail>
+export const EventRead = z.object({ event: EventInDetail })
+export type EventRead = z.infer<typeof EventRead>
+
+/** A change written — `PATCH /api/events/:id`: the event after it. */
+export const EventChanged = z.object({ ok: z.boolean(), event: EventInDetail })
+export type EventChanged = z.infer<typeof EventChanged>

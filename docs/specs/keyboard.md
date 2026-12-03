@@ -28,11 +28,12 @@ it, the way a hand would.
 
 ## The digits are two things, and they do not collide
 
-**1…6 open the tabs** while a project is on the screen, in the order the
-tabs are drawn: `1` Tasks, `2` Chat, `3` Files, `4` Announcements, `5`
-Activity, `6` Settings. Positions and not names — `2` is whatever is second
-in *this* project, so a project without a chat has no hole in its keyboard
-and nobody learns a different number per project.
+**1…7 open the tabs** while a project is on the screen, in the order the
+tabs are drawn: by default `1` Tasks, `2` Chat, `3` Calendar, `4` Files,
+`5` Announcements, `6` Activity, `7` Settings. Positions and not names —
+`2` is whatever is second in *this* project, so a project without a chat
+has no hole in its keyboard and nobody learns a different number per
+project. A project carried into another order has its keys in that order, the moment the drag lets go.
 
 **Inside an open menu the digits pick**, which they have always done. The
 two never meet: the tab shortcut stands down while any row menu is open,

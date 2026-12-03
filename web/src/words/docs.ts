@@ -19,6 +19,21 @@ export const DOCS = say({
   whose: ['Whose', 'Propriétaire', '所有者'],
   kinds: ['Kind', 'Type', '类型'],
 
+  /* The filters over one list. Drive's
+     Type chip and its "All types", and the phone's one Filter button. */
+  type: ['Type', 'Type'],
+  allTypes: ['All types', 'Tous les types'],
+  filter: ['Filter', 'Filtrer'],
+  filters: ['Filters', 'Filtres'],
+  clearType: ['Clear type', 'Effacer le type'],
+  clearWhose: ['Show everyone’s', 'Afficher ceux de tout le monde'],
+
+  /* Dragging a row into a folder, and the toast after — Drive's words. */
+  moveToName: [(name: string) => `Move to ${name}`, (name: string) => `Déplacer vers ${name}`],
+  uploadToName: [(name: string) => `Upload to ${name}`, (name: string) => `Importer dans ${name}`],
+  movedTo: [(name: string) => `Moved to ${name}`, (name: string) => `Déplacé vers ${name}`],
+  dragToMove: ['Drag to move', 'Faites glisser pour déplacer'],
+
   /* The bin. Apple's
      words for it (Files, Photos, Notes), and its French. */
   recentlyDeleted: ['Recently Deleted', 'Suppressions récentes', '最近删除'],
@@ -92,6 +107,13 @@ export const DOCS = say({
   pinToTop: ['Pin to the top', 'Épingler en haut', '置顶'],
   downloadName: [(name: string) => `Download ${name}`, (name: string) => `Télécharger ${name}`, (name: string) => `下载 ${name}`],
   download: ['Download', 'Télécharger', '下载'],
+  /* A written document downloaded. Formats
+     by name and extension, as Google Docs' File › Download lists them. */
+  downloadAs: ['Download as', 'Télécharger au format', '下载为'],
+  asMarkdown: ['Markdown (.md)', 'Markdown (.md)', 'Markdown (.md)'],
+  asPdf: ['PDF (.pdf)', 'PDF (.pdf)', 'PDF (.pdf)'],
+  asHtml: ['HTML (.html)', 'HTML (.html)', 'HTML (.html)'],
+  couldNotDownload: ['Couldn’t download it. Try again.', 'Impossible de le télécharger. Réessayez.', '无法下载，请重试。'],
   moreFor: [(name: string) => `More for ${name}`, (name: string) => `Plus d’options pour ${name}`, (name: string) => `${name} 的更多操作`],
 
   /* Deleting one, and Undo. */
@@ -107,6 +129,36 @@ export const DOCS = say({
   add: ['Add', 'Ajouter', '添加'],
   name: ['Name', 'Nom', '名称'],
   optional: ['Optional', 'Facultatif', '可选'],
+
+  /* Folders. Drive's and Finder's words. */
+  newFolder: ['New folder', 'Nouveau dossier'],
+  folderName: ['Folder name', 'Nom du dossier'],
+  untitledFolder: ['Untitled folder', 'Dossier sans titre'],
+  create: ['Create', 'Créer'],
+  save: ['Save', 'Enregistrer'],
+  rename: ['Rename', 'Renommer'],
+  renameFolder: ['Rename folder', 'Renommer le dossier'],
+  deleteFolder: ['Delete folder', 'Supprimer le dossier'],
+  moveTo: ['Move to…', 'Déplacer vers…'],
+  moveName: [(name: string) => `Move “${name}”`, (name: string) => `Déplacer « ${name} »`],
+  topLevel: ['Top level', 'Niveau supérieur'],
+  findFolder: ['Find a folder', 'Rechercher un dossier'],
+  noFolderMatches: ['No folders match.', 'Aucun dossier ne correspond.'],
+  emptyFolder: ['This folder is empty.', 'Ce dossier est vide.'],
+  folderGone: ['This folder isn’t available.', 'Ce dossier n’est pas disponible.'],
+  folders: ['Folders', 'Dossiers'],
+  whereItIs: ['Where it is', 'Emplacement'],
+  items: [(n: number) => (n === 1 ? '1 item' : `${n} items`), (n: number) => (n === 1 ? '1 élément' : `${n} éléments`)],
+  andWhatIsInIt: [
+    (n: number) => (n === 1 ? 'The item in it goes too.' : `The ${n} items in it go too.`),
+    (n: number) => (n === 1 ? 'L’élément qu’il contient sera aussi supprimé.' : `Les ${n} éléments qu’il contient seront aussi supprimés.`),
+  ],
+  couldNotMove: ['Couldn’t move it there.', 'Impossible de le déplacer à cet endroit.'],
+  /* A folder's colour and its pin. Drive's words. */
+  colour: ['Colour', 'Couleur'],
+  folderColour: ['Folder colour', 'Couleur du dossier'],
+  colourFor: [(name: string) => `Colour of ${name}`, (name: string) => `Couleur de ${name}`],
+  defaultColour: ['Default', 'Par défaut'],
 
   /* A file on its way up. */
   tryAgain: ['Try again', 'Réessayer', '重试'],

@@ -2,7 +2,7 @@ import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { app } from '../src/http/routes.js'
 import { startSession } from '../src/auth/flows.js'
-import { addPerson, closeDb, makeOwner, makeProject } from './helpers.js'
+import { addPerson, closeDb, makeOwner, makeProject, severalOn } from './helpers.js'
 
 after(async () => {
   await closeDb()
@@ -75,6 +75,8 @@ test('my tasks, by assigned, created, subscribed and my own activity', async () 
 test('a task given to several is on each of them, and one app sends one', async () => {
   const { ctx, workspaceId, token } = await makeOwner()
   const project = await makeProject(ctx, workspaceId, 'Acme')
+  /* Several people on a task here. */
+  await severalOn(project)
   const sam = await addPerson(ctx, workspaceId, 'member', [project])
   const dana = await addPerson(ctx, workspaceId, 'member', [project])
   const outsider = await addPerson(ctx, workspaceId, 'member')

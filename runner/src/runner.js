@@ -7,7 +7,7 @@
 import { hostname } from 'node:os'
 import { AuthError, client } from './api.js'
 import { capabilities } from './capabilities.js'
-import { forHello, NAMES, pathFor, probe, shellCache } from './cli.js'
+import { forHello, LOOKED_FOR, NAMES, pathFor, probe, shellCache } from './cli.js'
 import { isUuid } from './fields.js'
 import { modelLists } from './models.js'
 import { chooseCli, startRun, sweepStale } from './run.js'
@@ -18,6 +18,9 @@ export const TIMINGS = {
   helloBusy: 5000,
   flush: 1000,
   killAfter: 5000,
+  /* After a turn of Claude Code's ends, how long its input stays open for
+     a message handed to it before the process is let end. */
+  inputIdle: 3000,
   backoffBase: 1000,
   backoffMax: 60000,
   claimTimeout: 40000,
@@ -25,6 +28,15 @@ export const TIMINGS = {
      is not asked again more than once a second. */
   claimGap: 1000,
   probeEvery: 10 * 60 * 1000,
+  /* While a CLI the page offers is missing or too old, it is looked for
+     again this often — `--version` of the ones here and a look in a few
+     folders — and the hello goes again only when what was found changed.
+     Never while all of them are here. */
+  recheckEvery: 60 * 1000,
+  /* A search asked for from outside (`recheck`, the Mac app's window
+     coming back) at most this often: a window clicked in and out of
+     does not start a login shell each time. */
+  recheckGap: 5000,
   /* What the CLIs have on the machine — skills and MCP servers, by name —
      is read again at most this often, and never while a hello waits. */
   capabilitiesEvery: 5 * 60 * 1000,
@@ -69,6 +81,9 @@ export function createRunner(settings, deps = {}) {
     versionOf,
     tmpRoot,
     home,
+    /* Told after every search for the CLIs, with what was found — the Mac
+       app's card draws from it (`desktop/src/runner-entry.js`). */
+    onProbe = () => {},
   } = deps
   const timings = { ...TIMINGS, ...t }
   const call = client({ server: settings.server, token: settings.token, version, fetch })
@@ -77,6 +92,9 @@ export function createRunner(settings, deps = {}) {
   const claims = new Set()
   const timers = new Set()
   let found = {}
+  /* Whether the first search for the CLIs has finished: before it, an
+     empty `found` means not looked yet, never none here. */
+  let probed = false
   let closing = false
   let exitCode = 0
   let finish
@@ -102,7 +120,7 @@ export function createRunner(settings, deps = {}) {
      only when the server sends none. */
   const usable = () => NAMES.some((n) => ready(found[n]))
   const lists = capabilities({ dir: settings.dir, server: settings.server, env, home, everyMs: timings.capabilitiesEvery })
-  const models = modelLists({ env, home, agy: Boolean(settings.experimental_agy), everyMs: timings.modelsEvery })
+  const models = modelLists({ env, home, everyMs: timings.modelsEvery })
 
   function describe(c, name) {
     if (!c) {
@@ -127,6 +145,10 @@ export function createRunner(settings, deps = {}) {
   async function reprobe(say = false) {
     const before = taken()
     found = await probe({ env, settings, shell, version: versionOf })
+    probed = true
+    try {
+      onProbe(found)
+    } catch {}
     const now = taken()
     if (say || before?.path !== now?.path || before?.version !== now?.version || before?.outdated !== now?.outdated) {
       describe(now, settings.cli)
@@ -139,6 +161,55 @@ export function createRunner(settings, deps = {}) {
       wake = () => {}
       w()
     }
+  }
+
+  /* What a hello says of the CLIs, models aside: a change in it is worth a hello of its own. */
+  const seen = () => JSON.stringify(forHello(found))
+  const lacking = () => LOOKED_FOR.some((n) => !ready(found[n]))
+
+  /*
+   * Look for the CLIs again, and say hello at once when what was found
+   * changed — a CLI installed, updated or taken away — so the agent's page
+   * offers it without waiting for the next hello, nor for a restart. With
+   * `fresh`, the login shell is asked again too. One at a time.
+   */
+  let checking = null
+  let checkedAt = 0
+  function check({ fresh = false } = {}) {
+    if (closing) return Promise.resolve(false)
+    if (checking) return checking
+    checking = (async () => {
+      const before = found
+      const said = seen()
+      if (fresh) shell?.clear?.()
+      await reprobe().catch(() => {})
+      checkedAt = Date.now()
+      if (closing || seen() === said) return false
+      for (const n of NAMES) if (n !== settings.cli && found[n] && !found[n].missing && !before[n]) describe(found[n], n)
+      lists.refresh()
+      models.refresh(found)
+      await models.settled(timings.modelsWait)
+      await hello()
+      return true
+    })().finally(() => {
+      checking = null
+    })
+    return checking
+  }
+
+  /** A search asked for from outside, at most once a `recheckGap`: resolves whether anything changed. */
+  function recheck() {
+    if (checking) return checking
+    if (Date.now() - checkedAt < timings.recheckGap) return Promise.resolve(false)
+    return check({ fresh: true })
+  }
+
+  function recheckLoop() {
+    if (closing) return
+    later(timings.recheckEvery, async () => {
+      if (lacking()) await check().catch(() => {})
+      recheckLoop()
+    })
   }
 
   function fatal(e) {
@@ -171,7 +242,23 @@ export function createRunner(settings, deps = {}) {
             Object.entries(v).map(([k, x]) => [k, Object.fromEntries(Object.entries(x).filter(([c]) => OLDER_CLIS.includes(c)))]),
           )
         : v
-    const body = () => ({ machine, version, clis: known(forHello(found, offers)), running: [...runs.keys()], ...(knownLists(has) ?? {}) })
+    /* Which runs take a message now, and the messages their CLIs took
+       since the last hello Tuff answered — "A message while it works". A
+       server from before them is said hello to without (`older`). */
+    const took = [...runs.values()].flatMap((r) => r.took?.() ?? []).slice(0, 50)
+    const body = () => ({
+      machine,
+      version,
+      clis: known(forHello(found, offers)),
+      running: [...runs.keys()],
+      ...(older
+        ? {}
+        : {
+            listening: [...runs.values()].filter((r) => r.listening).map((r) => r.id),
+            took,
+          }),
+      ...(knownLists(has) ?? {}),
+    })
     let asking = call('/api/runner/hello', body())
     helloing.add(asking)
     asking.catch(() => {}).finally(() => helloing.delete(asking))
@@ -191,12 +278,20 @@ export function createRunner(settings, deps = {}) {
         onAir = true
         log(usable() ? 'On air. Waiting for work.' : 'On air, but not taking work until Claude Code, Codex, Grok Build or Cursor is ready.')
       }
+      if (!older) for (const r of runs.values()) r.told?.(took)
       for (const id of Array.isArray(res.body?.stop) ? res.body.stop : []) {
         const r = runs.get(id)
         if (r) {
           log('Asked to stop a run')
           r.stop('stopped')
         }
+      }
+      /* Messages handed to a run that takes them: each written to its CLI
+         once (`give`), as data; one for a run not here, or one it can no
+         longer take, is left — Tuff queues it when the run finishes. */
+      for (const m of Array.isArray(res.body?.messages) ? res.body.messages.slice(0, 20) : []) {
+        if (!m || typeof m !== 'object' || !isUuid(m.run_id)) continue
+        runs.get(m.run_id)?.give?.(m)
       }
     } catch (e) {
       if (e instanceof AuthError) return fatal(e)
@@ -382,6 +477,7 @@ export function createRunner(settings, deps = {}) {
     if (!closing) {
       helloLoop()
       probeLoop()
+      recheckLoop()
       for (let i = 0; i < settings.max; i++) claimLoop()
     }
     return ended
@@ -391,9 +487,13 @@ export function createRunner(settings, deps = {}) {
     start,
     shutdown,
     kill,
+    recheck,
     runs,
     get found() {
       return found
+    },
+    get probed() {
+      return probed
     },
   }
 }

@@ -153,6 +153,15 @@ export function addManager(owner: AuthContext, workspaceId: string, projectIds: 
   ])
 }
 
+/**
+ * A project that lets a task have several people on it — off for a new one,
+ * For the tests whose fixture gives a task
+ * two people and are about something else.
+ */
+export async function severalOn(projectId: string, on = true): Promise<void> {
+  await asTableOwner()`update project set several_assignees = ${on} where id = ${projectId}`
+}
+
 export async function makeProject(ctx: AuthContext, workspaceId: string, name: string): Promise<string> {
   const id = uuidv7()
   await withActorEverywhere(ctx.actorId, async (tx) => {

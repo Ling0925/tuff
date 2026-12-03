@@ -174,7 +174,9 @@ test('a page lists only what the reader may read, and refuses what it cannot rea
   assert.deepEqual(page.body.kinds, ['docs'])
 
   assert.equal((await call(`/api/projects/${p}/files?limit=10&cursor=nonsense`, as.owner)).status, 400)
-  assert.equal((await call(`/api/projects/${p}/files?limit=10&kind=folders`, as.owner)).status, 400)
+  assert.equal((await call(`/api/projects/${p}/files?limit=10&kind=albums`, as.owner)).status, 400)
+  /* `folders` is a narrowing since. */
+  assert.equal((await call(`/api/projects/${p}/files?limit=10&kind=folders`, as.owner)).status, 200)
   assert.equal((await call(`/api/projects/${p}/files?limit=10&whose=everybody`, as.owner)).status, 400)
   /* A project somebody is not on answers nothing, as before. */
   const other = await makeOwner()

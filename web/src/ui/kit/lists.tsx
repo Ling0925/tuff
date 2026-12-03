@@ -179,7 +179,8 @@ export function Segments<T extends string>({
   fill?: boolean
   /** Where it stands in the row it is in, which is the caller's to say. */
   className?: string
-  glyphsWhenNarrow?: boolean
+  /** Or below 1280, `xl`: a bar with four drawings and a title beside them. */
+  glyphsWhenNarrow?: boolean | 'xl'
 }) {
   const even = fill && !items.some((it) => it.apart)
   const chosen = items.findIndex((it) => it.key === value)
@@ -280,13 +281,13 @@ export function Segments<T extends string>({
                */}
               {glyphsWhenNarrow && it.icon ? (
                 <>
-                  <span className="hidden sm:inline">{it.label}</span>
+                  <span className={glyphsWhenNarrow === 'xl' ? 'hidden xl:inline' : 'hidden sm:inline'}>{it.label}</span>
                   {/*
                    * The open one keeps its word, whatever that costs the
                    * row: the row scrolls, and the word is how somebody knows
                    * where they are without reading six glyphs.
                    */}
-                  {value === it.key && <span className="sm:hidden">{it.label}</span>}
+                  {value === it.key && <span className={glyphsWhenNarrow === 'xl' ? 'xl:hidden' : 'sm:hidden'}>{it.label}</span>}
                 </>
               ) : (
                 it.label

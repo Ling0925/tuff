@@ -1,4 +1,5 @@
 import { ProjectGithub } from './Github.jsx'
+import { WeekSettings } from './projectSettings/week.jsx'
 import { ProjectSlack } from './Slack.jsx'
 import { FeedbackSettings } from './FeedbackSettings.jsx'
 import { Fragment, useCallback, useEffect, useState } from 'react'
@@ -12,7 +13,9 @@ import type { FeedbackSettings as FeedbackSettingsRead, PersonInProject, PersonI
 import { api, stored } from '../data/api.js'
 import { ahead, known } from '../data/ahead.js'
 import { ON_JOINING, rightsFor } from '../data/rights.js'
-import { ORDER } from '../data/tools.js'
+import { carried, savedTools, toolsOf, useToolOrder } from '../data/tools.js'
+import { useLift } from './useLift.js'
+import { saveOrder, useOrderUndo } from './project/toolOrder.js'
 import { TOOLS } from '../words/tools.js'
 import { asHours } from '../data/hours.js'
 import { asDollars, asTokens, sumOf } from '../data/spend.js'
@@ -32,7 +35,7 @@ import {
   type Label,
   notALogin,
 } from './kit.jsx'
-import { Switch, Said, TriageSwitch } from './projectSettings/rights.jsx'
+import { Switch, Said, TriageSwitch, SeveralSwitch } from './projectSettings/rights.jsx'
 import { useReorder, Grip, DropLine, LabelRow, ListRow } from './projectSettings/lists.jsx'
 import { ImportTasks } from './projectSettings/importTasks.jsx'
 import { CycleRow, NewCycle } from './projectSettings/cycles.jsx'
@@ -41,6 +44,9 @@ import { CopyProject } from './projectSettings/copyProject.jsx'
 import { EmptyChannels } from './projectSettings/emptyChannels.jsx'
 
 /* From the contract — `shared-schema/src/responses.ts`. */
+/* A project's weekend when its answer has not arrived: Saturday and Sunday. */
+const WEEKEND = [6, 7]
+
 export type Member = PersonInProject
 /* From the contract — `shared-schema/src/responses.ts`. */
 export type Person = PersonInWorkspace
@@ -69,7 +75,6 @@ export type List = {
    was a list of its own, which is how a tool gets renamed on its tab and
    keeps its old name on the switch that turns it off. Read by the schema's
    own kind, so there is no raw `posts` to fall back to. */
-const SWITCHES = ORDER.map((t) => [t, TOOLS[t]] as const)
 
 export function ProjectSettings({
   project,
@@ -88,6 +93,9 @@ export function ProjectSettings({
     mark_icon?: string | null | undefined
     mark_tint?: number | null | undefined
     sample?: boolean | undefined
+    several_assignees?: boolean | undefined
+    week_starts?: number | undefined
+    weekend?: number[] | undefined
   }
   can: string[]
   onChanged: () => Promise<void>
@@ -126,7 +134,10 @@ export function ProjectSettings({
   const [marking, setMarking] = useState(false)
   /* Why a picture was not taken, said under the name — `data/picture.ts`. */
   const [pictureSaid, setPictureSaid] = useState<string | null>(null)
-  const [tools, setTools] = useState<string[]>(project.tools)
+  const [tools, setTools] = useState<string[]>(() => toolsOf(project))
+  /* The five in the project's order, carried into another by whoever may
+     change its tools. */
+  const order = useToolOrder(project)
   const [hours, setHours] = useState<{ actor_id: string; actor_name: string; minutes: number }[] | null>(
     () => known<{ time: { actor_id: string; actor_name: string; minutes: number }[] }>(`/time?project=${project.id}`)?.time ?? null,
   )
@@ -285,6 +296,11 @@ export function ProjectSettings({
     await onChanged()
   }
 
+  const { lift: liftChip } = useLift(order, mayTools, (id, to) => {
+    void saveOrder(project.id, carried(order, order, id, to), order, onChanged)
+  })
+  useOrderUndo()
+
   async function toggleTool(tool: string) {
     const next = tools.includes(tool) ? tools.filter((t) => t !== tool) : [...tools, tool]
     // A project with no tools is a project with no screens. The server would
@@ -295,9 +311,9 @@ export function ProjectSettings({
     // click not having landed.
     setTools(next)
     try {
-      await patch({ tools: next })
+      await patch(savedTools(next))
     } catch {
-      setTools(project.tools)
+      setTools(toolsOf(project))
     }
   }
 
@@ -488,16 +504,20 @@ export function ProjectSettings({
           {/* Pills, the same ones the view menu uses for what a row shows.
               A tool is on or off and there are four of them: a row of
               switches reads as one question, four checkboxes as four. */}
-          <div className="flex flex-wrap gap-2 px-1">
-            {SWITCHES.map(([id, label]) => (
-              <Switch
-                key={id}
-                attr="data-tool-switch"
-                on={tools.includes(id)}
-                label={label}
-                disabled={!mayTools}
-                onChange={() => void toggleTool(id)}
-              />
+          <div data-lift-list data-tool-chips className="flex flex-wrap gap-2 px-1">
+            {order.map((id) => (
+              /* Carried into another order by a press that moves — a press
+                 that does not is the switch's. A tool turned off keeps its
+                 place among the five. */
+              <span key={id} className="inline-flex rounded-full" {...liftChip(id)}>
+                <Switch
+                  attr="data-tool-switch"
+                  on={tools.includes(id)}
+                  label={TOOLS[id as keyof typeof TOOLS]}
+                  disabled={!mayTools}
+                  onChange={() => void toggleTool(id)}
+                />
+              </span>
             ))}
           </div>
         </section>
@@ -517,6 +537,22 @@ export function ProjectSettings({
               setLists((had) => known<{ lists: List[] }>(`/projects/${project.id}/lists`)?.lists ?? had)
               return onChanged()
             }}
+          />
+        )}
+
+        {/* One person on a task, or several. */}
+        {tools.includes('tasks') && (
+          <SeveralSwitch projectId={project.id} on={project.several_assignees === true} may={mayTools} onChanged={onChanged} />
+        )}
+
+        {/* Its week: the day it starts on and its weekend. */}
+        {tools.includes('tasks') && (
+          <WeekSettings
+            projectId={project.id}
+            starts={project.week_starts ?? 1}
+            weekend={project.weekend ?? WEEKEND}
+            may={mayTools}
+            onChanged={onChanged}
           />
         )}
 

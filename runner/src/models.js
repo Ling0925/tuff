@@ -186,8 +186,7 @@ const READERS = {
   claude: () => CLAUDE_MODELS,
   codex: ({ found, env, home, timeoutMs }) =>
     codexModels({ env, home, timeoutMs, path: found.codex?.path && !found.codex.missing ? found.codex.path : null }),
-  /* Only for somebody who said `experimental_agy`, the only runner that
-     starts it: nobody else's machine is asked to reach the network for it. */
+  /* Asked of the network, and only on a machine that has it. */
   agy: ({ found, env, agy, timeoutMs }) =>
     agy && found.agy?.path && !found.agy.missing ? agyModels(found.agy.path, { env, timeoutMs }) : null,
   grok: ({ found, env, timeoutMs }) => (found.grok?.path && !found.grok.missing ? grokModels(found.grok.path, { env, timeoutMs }) : null),
@@ -203,7 +202,7 @@ const READERS = {
 export function modelLists({
   env = process.env,
   home,
-  agy = false,
+  agy = true,
   everyMs = 10 * 60 * 1000,
   timeoutMs = AGY_TIMEOUT_MS,
   readers = READERS,

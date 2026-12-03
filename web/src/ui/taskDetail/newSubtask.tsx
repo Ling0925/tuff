@@ -33,6 +33,7 @@ import { type Person } from './model.js'
 export function NewSubtask({
   lists,
   people,
+  projectId,
   allLabels,
   onMakeLabel,
   onMake,
@@ -42,6 +43,9 @@ export function NewSubtask({
 }: {
   lists: Placed[]
   people: Person[]
+  /** Its task's project: one that keeps a task to one person makes a pick
+      the answer. */
+  projectId: string
   allLabels: Label[]
   onMakeLabel: (name: string, color?: string | null) => Promise<Label | null>
   onMake: (made: {
@@ -163,7 +167,7 @@ export function NewSubtask({
           {priority ? PRIORITY_SAID[priority] : FACTS.priority}
         </span>
         <span className="flex h-7 items-center gap-2 pr-3 pl-2 text-base bg-track text-ink" style={{ borderRadius: 'var(--r-row)' }}>
-          <WhoPick people={people} value={who} said={W.theNewSubTask} size={20} onPick={setWho} />
+          <WhoPick people={people} value={who} said={W.theNewSubTask} size={20} project={projectId} onPick={setWho} />
           {namesOf(people, who) || FACTS.assignee}
         </span>
         <span className="flex h-7 items-center gap-2 px-3 text-base bg-track" style={{ borderRadius: 'var(--r-row)' }}>

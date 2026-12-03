@@ -28,7 +28,7 @@ export const inbox = new Hono<{ Variables: Vars }>()
  * itself, under the reader's own policies, so what is listed is what opens.
  */
 const standing = (tx: Tx) => tx`(
-  n.object_type not in ('task', 'post', 'file', 'conversation', 'message')
+  n.object_type not in ('task', 'post', 'file', 'conversation', 'message', 'event')
   /* A room's note, to somebody who may open the room: a channel with
      chosen people is nobody else's to hear of. */
   or (n.object_type = 'conversation' and n.object_id in (select visible_conversations()))
@@ -43,6 +43,12 @@ const standing = (tx: Tx) => tx`(
              where n.object_type = 'post' and x.id = n.object_id and x.deleted_at is null and xp.deleted_at is null)
   or exists (select 1 from file x left join project xp on xp.id = x.project_id
              where n.object_type = 'file' and x.id = n.object_id and x.deleted_at is null and xp.deleted_at is null)
+  /* An event while it stands — and its cancellation while the row waits
+     for the clear-out, which is the one note about a thing gone that is
+     news: */
+  or exists (select 1 from event x join project xp on xp.id = x.project_id
+             where n.object_type = 'event' and x.id = n.object_id and xp.deleted_at is null
+               and (x.deleted_at is null or n.kind = 'cancelled'))
 )`
 
 /**
@@ -140,8 +146,8 @@ inbox.get('/inbox', async (c) => {
                 the reader's own policies, so it is only ever a comment they
                 could open. Never in a push, which is drawn on a lock screen. */
              remark.text as excerpt,
-             coalesce(p.title, t.title, f.name, ja.name, op.name) as title,
-             coalesce(p.project_id, t.project_id, f.project_id, cv.project_id, op.id) as project_id,
+             coalesce(p.title, t.title, f.name, ev.title, ja.name, op.name) as title,
+             coalesce(p.project_id, t.project_id, f.project_id, ev.project_id, cv.project_id, op.id) as project_id,
              /* Enough to say what it is about without opening it, and to
                 go there — docs/specs/inbox.md. No backticks in here. */
              pj.name as project_name, pj.key as project_key, pj.slug as project_slug,
@@ -193,6 +199,8 @@ inbox.get('/inbox', async (c) => {
       left join post p on p.id = n.object_id and n.object_type = 'post'
       left join task t on t.id = n.object_id and n.object_type = 'task'
       left join file f on f.id = n.object_id and n.object_type = 'file'
+      /* An event by its name, cancelled ones included (standing says which). */
+      left join event ev on ev.id = n.object_id and n.object_type = 'event'
       left join lateral (
         select m.id, m.parent_id, m.conversation_id, coalesce(m.said_as, a.name) as author,
                (select string_agg(x #>> '{}', '') from jsonb_path_query(m.body, 'strict $.**.text') x) as text
@@ -217,7 +225,7 @@ inbox.get('/inbox', async (c) => {
       left join actor ja on ja.id = n.object_id and n.object_type = 'actor'
       /* A project somebody was put on, by name. */
       left join project op on op.id = n.object_id and n.object_type = 'project'
-      left join project pj on pj.id = coalesce(p.project_id, t.project_id, f.project_id, cv.project_id, op.id)
+      left join project pj on pj.id = coalesce(p.project_id, t.project_id, f.project_id, ev.project_id, cv.project_id, op.id)
       /* What was said, for a mention in a room: the latest message there
          naming this person by the time they were told. */
       left join lateral (
@@ -571,6 +579,9 @@ export function feedLines(
         -- A file's name is its title; one shape for the caller to read.
         select f.name, f.number from file f
         where e.object_type = 'file' and f.id = e.object_id and f.deleted_at is null
+        union all
+        select v.title, v.number from event v
+        where e.object_type = 'event' and v.id = e.object_id and v.deleted_at is null
         union all
         -- A room by its name, to whoever may see it; removed, still to them.
         select conversation_seen(e.object_id), null::int

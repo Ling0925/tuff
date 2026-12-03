@@ -257,6 +257,9 @@ export const ERRORS_FR: Record<string, string> = {
     'Vous êtes propriétaire de cet espace de travail, vous ne pouvez donc pas le quitter. Rejoignez-le pour le transférer.',
   'Connected tools can’t turn on notifications.': 'Les outils connectés ne peuvent pas activer les notifications.',
   'Connected tools can’t send notifications.': 'Les outils connectés ne peuvent pas envoyer de notifications.',
+  'Connected tools can’t turn off notifications.': 'Les outils connectés ne peuvent pas désactiver les notifications.',
+  'Connected tools can add people to a channel but not take anyone out.':
+    'Les outils connectés peuvent ajouter des personnes à un canal, mais pas en retirer.',
   'Sign in again to turn on notifications on this device.': 'Reconnectez-vous pour activer les notifications sur cet appareil.',
   /* The workspace, its people and its owner. */
   'Too many new workspaces today. Try again tomorrow.': 'Trop de nouveaux espaces de travail aujourd’hui. Réessayez demain.',
@@ -328,6 +331,22 @@ export const ERRORS_FR: Record<string, string> = {
   'That repository is linked to another project.': 'Ce dépôt est lié à un autre projet.',
   'A sample project can’t be linked to a repository.': 'Un projet d’exemple ne peut pas être lié à un dépôt.',
   'Somebody you chose isn’t on this project.': 'Une des personnes choisies ne fait pas partie de ce projet.',
+  'A project needs at least one tool.': 'Un projet a besoin d’au moins un outil.',
+  'A link starts with http:// or https://.': 'Un lien commence par http:// ou https://.',
+  'An agent can’t be on an event.': 'Un agent ne peut pas participer à un événement.',
+  'An all-day event has days, not times.': 'Un événement sur la journée a des jours, pas des heures.',
+  'An all-day event needs its first day.': 'Un événement sur la journée a besoin de son premier jour.',
+  'An event is never done: it repeats from its first day.':
+    'Un événement n’est jamais terminé : il se répète à partir de son premier jour.',
+  'An event lasts a year at most.': 'Un événement dure un an au plus.',
+  'Choose dates within 25 years of today.': 'Choisissez des dates à moins de 25\u00a0ans d’aujourd’hui.',
+  'A repeating event has to end before it starts again.': 'Un événement qui se répète doit se terminer avant de recommencer.',
+  'An event needs its start and its end.': 'Un événement a besoin d’un début et d’une fin.',
+  'An event with times has no days of its own.': 'Un événement avec des heures n’a pas de jours à lui.',
+  'Not a reminder this event can have.': 'Ce rappel n’est pas possible pour cet événement.',
+  'Not a time zone.': 'Ce n’est pas un fuseau horaire.',
+  'This event can’t be saved as it is.': 'Cet événement ne peut pas être enregistré tel quel.',
+  'The end is before the start.': 'La fin est avant le début.',
   'That sprint belongs to another project.': 'Ce sprint appartient à un autre projet.',
   'A task can’t wait on itself.': 'Une tâche ne peut pas s’attendre elle-même.',
   'That would make a loop: it already waits on this task.': 'Cela créerait une boucle : elle attend déjà cette tâche.',
@@ -443,6 +462,7 @@ export const ERRORS_FR: Record<string, string> = {
     'Publiez d’abord ce document pour toutes les personnes du projet. Les agents ne lisent que ce que tout le projet peut lire.',
   'Not yours to say what agents read here.': 'Ce n’est pas à vous de choisir ce que les agents lisent ici.',
   'Only a written document has a colour and an icon.': 'Seul un document rédigé a une couleur et une icône.',
+  'A folder takes a colour, not an icon.': 'Un dossier prend une couleur, pas une icône.',
   'Say which file is to go for good.': 'Indiquez quel fichier supprimer définitivement.',
   'No such template.': 'Ce modèle n’existe pas.',
   'This document isn’t shared.': 'Ce document n’est pas partagé.',
@@ -455,8 +475,16 @@ export const ERRORS_FR: Record<string, string> = {
     'Ce document a changé depuis sa lecture. Relisez-le, puis faites la modification.',
   'This document is too large to add more. Remove something first.':
     'Ce document est trop volumineux pour en ajouter davantage. Supprimez d’abord du contenu.',
+  /* Some words changed in place. */
+  'Send a body or edits, not both.': 'Envoyez un contenu ou des modifications, pas les deux.',
+  'Only a written document’s words can be edited.': 'Seuls les mots d’un document rédigé peuvent être modifiés.',
+  'This edit_id was used for different edits in the last ten minutes. Give these edits a new edit_id.':
+    'Cet edit_id a servi pour d’autres modifications ces dix dernières minutes. Donnez un nouvel edit_id à ces modifications.',
   'Couldn’t move it there. Try again.': 'Impossible de le déplacer à cet endroit. Réessayez.',
   'No preview for that link.': 'Aucun aperçu pour ce lien.',
+  /* One person on a task, unless the project says several. */
+  'A task in this project can have one assignee. To add more, turn on Several people on a task in the project’s settings.':
+    'Une tâche de ce projet ne peut avoir qu’un seul responsable. Pour en ajouter d’autres, activez Plusieurs personnes sur une tâche dans les paramètres du projet.',
   /* A client older than the server. */
   'Update the server': 'Mettez à jour le serveur.',
   /* The database's own refusals, which `onError` answers as `invalid`
@@ -467,6 +495,24 @@ export const ERRORS_FR: Record<string, string> = {
   'a sprint from another project': 'Ce sprint appartient à un autre projet.',
   'a task from another project': 'Cette tâche appartient à un autre projet.',
   'a folder from another project': 'Ce dossier appartient à un autre projet.',
+  /* A tree that would not be one — migration 353. */
+  'not a folder': 'Ce n’est pas un dossier.',
+  'a deleted folder': 'Ce dossier a été supprimé.',
+  'a folder inside itself': 'Un dossier ne peut pas être placé dans lui-même.',
+  'folders nested too deep': 'Les dossiers vont jusqu’à quatre niveaux au plus.',
+  'A folder can’t go inside itself or a folder in it.':
+    'Un dossier ne peut pas être placé dans lui-même ni dans un dossier qu’il contient.',
+  'Folders go four levels deep at most.': 'Les dossiers vont jusqu’à quatre niveaux au plus.',
+  'That isn’t a folder.': 'Ce n’est pas un dossier.',
+  /* A document downloaded. */
+  'Ask for format=md or format=html.': 'Demandez format=md ou format=html.',
+  'This is an uploaded file. Download it as it is.': 'C’est un fichier importé. Téléchargez-le tel quel.',
+  'A link has nothing to download.': 'Un lien n’a rien à télécharger.',
+  'A folder can’t be downloaded.': 'Un dossier ne peut pas être téléchargé.',
+  'You’ve downloaded a lot just now. Try again in an hour.': 'Vous avez beaucoup téléchargé à l’instant. Réessayez dans une heure.',
+  'Another download is still being made. Try again in a moment.':
+    'Un autre téléchargement est encore en préparation. Réessayez dans un instant.',
+  'A folder holds files, not words.': 'Un dossier contient des fichiers, pas du texte.',
   'a message from another room': 'Ce message appartient à une autre conversation.',
   'a comment on something else': 'Ce commentaire porte sur autre chose.',
   'not said yet': 'Un message ne peut pas être daté dans le futur.',
@@ -643,6 +689,7 @@ export const ERRORS_ZH: Record<string, string> = {
   'You own this workspace, so you can’t leave it. Join it to hand it over.': '你拥有此工作区，所以不能退出。加入后才能转让。',
   'Connected tools can’t turn on notifications.': '已连接的工具无法开启通知。',
   'Connected tools can’t send notifications.': '已连接的工具无法发送通知。',
+  'Connected tools can’t turn off notifications.': '已连接的工具无法关闭通知。',
   'Sign in again to turn on notifications on this device.': '请重新登录以在此设备上开启通知。',
   'Too many new workspaces today. Try again tomorrow.': '今天新建的工作区过多。请明天再试。',
   'That address was just taken. Try another one.': '该地址刚被占用。请换一个。',
@@ -784,6 +831,23 @@ export const ERRORS_ZH: Record<string, string> = {
     '请先将此文档发布给项目中的所有成员。代理只能阅读整个项目可见的内容。',
   'Not yours to say what agents read here.': '你无权决定代理在此阅读什么。',
   'Only a written document has a colour and an icon.': '只有撰写的文档才有颜色和图标。',
+  'Connected tools can add people to a channel but not take anyone out.': '已连接的工具可以向频道添加成员，但不能移除任何人。',
+  'A project needs at least one tool.': '项目至少需要启用一个工具。',
+  'A task in this project can have one assignee. To add more, turn on Several people on a task in the project’s settings.':
+    '此项目中的任务只能有一名负责人。若要添加更多负责人，请在项目设置中开启「一个任务可有多名负责人」。',
+  'A folder can’t go inside itself or a folder in it.': '文件夹不能放入自身或其中的文件夹。',
+  'Folders go four levels deep at most.': '文件夹最多嵌套四层。',
+  'That isn’t a folder.': '那不是文件夹。',
+  'Send a body or edits, not both.': '请发送正文或编辑操作，不能同时发送。',
+  'Only a written document’s words can be edited.': '只能编辑撰写文档的文字。',
+  'A folder can’t be downloaded.': '文件夹不能下载。',
+  'A folder holds files, not words.': '文件夹包含文件，不包含文字。',
+  'A folder takes a colour, not an icon.': '文件夹使用颜色，不使用图标。',
+  'A link has nothing to download.': '链接没有可下载的内容。',
+  'Another download is still being made. Try again in a moment.': '另一个下载仍在生成。请稍后再试。',
+  'Ask for format=md or format=html.': '请使用 format=md 或 format=html。',
+  'This is an uploaded file. Download it as it is.': '这是上传的文件。请按原样下载。',
+  'You’ve downloaded a lot just now. Try again in an hour.': '你刚刚下载了很多内容。请一小时后再试。',
   /* Upstream agent runs, invitations, scheduled messages and seen-by. */
   'Choose who can give it work.': '请选择谁可以向它分配工作。',
   'Only a muted room can come back on by itself.': '只有已静音的聊天室才能自行恢复通知。',
@@ -813,6 +877,10 @@ export const ERRORS_ZH: Record<string, string> = {
   'a sprint from another project': '来自另一个项目的迭代',
   'a task from another project': '来自另一个项目的任务',
   'a folder from another project': '来自另一个项目的文件夹',
+  'not a folder': '不是文件夹。',
+  'a deleted folder': '该文件夹已删除。',
+  'a folder inside itself': '文件夹不能放入自身。',
+  'folders nested too deep': '文件夹嵌套层级过深。',
   'a message from another room': '来自另一个房间的消息',
   'a comment on something else': '针对其他内容的评论',
   'not said yet': '消息不能标注为未来时间。',
@@ -839,6 +907,43 @@ export const ERRORS_ZH: Record<string, string> = {
   'Not allowed.': '不允许。',
 }
 
+/* Each refusal of `applyEdits`, with its `Edit N: ` when it has one. */
+const edit = (m: RegExpExecArray) => (m[1] ? `Modification ${m[1]} : ` : '')
+const EDIT_REFUSALS: [RegExp, (m: RegExpExecArray) => string][] = [
+  [/^(?:Edit (\d+): )?old is empty: give the words to replace\.$/, (m) => `${edit(m)}old est vide : donnez les mots à remplacer.`],
+  [
+    /^(?:Edit (\d+): )?old and new are at most (\d+) characters each\. For more, write the whole body\.$/,
+    (m) => `${edit(m)}old et new font au plus ${m[2]} caractères chacun. Pour davantage, écrivez le contenu entier.`,
+  ],
+  [
+    /^(?:Edit (\d+): )?(".*") runs across more than one paragraph, heading, list item or cell\. Change one block at a time: an edit for each, or the whole body\.$/s,
+    (m) =>
+      `${edit(m)}${m[2]} s’étend sur plus d’un paragraphe, titre, élément de liste ou cellule. Modifiez un bloc à la fois : une modification pour chacun, ou le contenu entier.`,
+  ],
+  [
+    /^(?:Edit (\d+): )?(".*") is not in the body\. old is matched against the words as they read, exactly — spaces and capitals included, without Markdown \(no \*\*, backticks, # or link addresses\)\. Read it again and copy the words\.$/s,
+    (m) =>
+      `${edit(m)}${m[2]} ne figure pas dans le contenu. old est comparé aux mots tels qu’ils se lisent, exactement — espaces et majuscules compris, sans Markdown (ni **, ni accents graves, ni #, ni adresses de liens). Relisez-le et copiez les mots.`,
+  ],
+  [
+    /^(?:Edit (\d+): )?(".*") is in the body (\d+) times\. Give more of the words around it so it is found once, or pass all: true to replace every one\.$/s,
+    (m) =>
+      `${edit(m)}${m[2]} figure ${m[3]} fois dans le contenu. Donnez davantage de mots autour pour qu’il soit trouvé une seule fois, ou passez all: true pour tous les remplacer.`,
+  ],
+  [
+    /^(?:Edit (\d+): )?This would replace (\d+) places; one call replaces at most (\d+)\.$/,
+    (m) => `${edit(m)}Cela remplacerait ${m[2]} endroits ; un appel en remplace au plus ${m[3]}.`,
+  ],
+  [
+    /^This would make the body too large to save\. Change fewer places, or with fewer words\.$/,
+    () => 'Le contenu deviendrait trop volumineux pour être enregistré. Modifiez moins d’endroits, ou avec moins de mots.',
+  ],
+  [
+    /^Two of the places cut into the same mention or task\. Give the words around each so they are found apart\.$/,
+    () => 'Deux des endroits coupent la même mention ou tâche. Donnez les mots autour de chacun pour qu’ils soient trouvés séparément.',
+  ],
+  [/^At most (\d+) edits at once\.$/, (m) => `Au plus ${m[1]} modifications à la fois.`],
+]
 export const ERRORS_FR_LIKE: [RegExp, (m: RegExpExecArray) => string][] = [
   /* `files.ts`: the ceiling on one file, in megabytes. */
   [
@@ -850,6 +955,20 @@ export const ERRORS_FR_LIKE: [RegExp, (m: RegExpExecArray) => string][] = [
     /^You can have (\d+) tokens at a time\. Revoke one you don’t use to make another\.$/,
     (m) => `Vous pouvez avoir ${m[1]} jetons à la fois. Révoquez-en un que vous n’utilisez pas pour en créer un autre.`,
   ],
+  /* `tasks.ts` and `labels.ts`: how many lists and labels a project may hold (`LISTS_A_PROJECT`, `LABELS_A_PROJECT`). */
+  [
+    /^A project can have up to (\d+) lists\. Remove one you don’t use to add another\.$/,
+    (m) => `Un projet peut avoir jusqu’à ${m[1]} listes. Supprimez-en une que vous n’utilisez pas pour en ajouter une autre.`,
+  ],
+  [
+    /^A project can have up to (\d+) labels\. Remove one you don’t use to add another\.$/,
+    (m) => `Un projet peut avoir jusqu’à ${m[1]} étiquettes. Supprimez-en une que vous n’utilisez pas pour en ajouter une autre.`,
+  ],
+  /* `overview.ts`: how many copies of a project a token may make in an hour (`COPIES_A_TOKEN_AN_HOUR`). */
+  [
+    /^A connected tool can copy (\d+) projects an hour\. Try again later\.$/,
+    (m) => `Un outil connecté peut copier ${m[1]} projets par heure. Réessayez plus tard.`,
+  ],
   /* `waysIn.ts`: a server's own provider that could not be read, by its name (`OIDC_NAME`). */
   [/^Couldn’t reach (.+)\. Try again later\.$/, (m) => `Impossible de joindre ${m[1]}. Réessayez plus tard.`],
   /* `intake.ts`: an agent that takes work from chosen people, by its connector's name and how many more. */
@@ -859,6 +978,13 @@ export const ERRORS_FR_LIKE: [RegExp, (m: RegExpExecArray) => string][] = [
   ],
   /* `intake.ts`: an agent that takes work from its connector alone, by its connector's name. */
   [/^This agent takes work only from (.+)\.$/, (m) => `Cet agent n’accepte du travail que de ${m[1]}.`],
+  /* `mcp/edits.ts`: an edit refused, its words quoted as the caller sent them, after `Edit N: ` when there are several. */
+  ...EDIT_REFUSALS,
+  /* `files.ts`: an edit refused once the document moved past the revision read. */
+  [
+    /^(.*) The document changed since it was read: read it again\.$/s,
+    (m) => `${frenchError(m[1]!)} Le document a changé depuis sa lecture : relisez-le.`,
+  ],
 ]
 
 /* And the edition's own routes' (`edition.errorsFr`); on your own server,
@@ -876,6 +1002,19 @@ export function frenchError(message: string): string {
 
 /** Messages with something in them, in Chinese — `ERRORS_FR_LIKE`. */
 export const ERRORS_ZH_LIKE: [RegExp, (m: RegExpExecArray) => string][] = [
+  [
+    /^A project can have up to (\d+) lists\. Remove one you don’t use to add another\.$/,
+    (m) => `一个项目最多可有 ${m[1]} 个列表。请删除一个不再使用的列表再添加。`,
+  ],
+  [
+    /^A project can have up to (\d+) labels\. Remove one you don’t use to add another\.$/,
+    (m) => `一个项目最多可有 ${m[1]} 个标签。请删除一个不再使用的标签再添加。`,
+  ],
+  [
+    /^A connected tool can copy (\d+) projects an hour\. Try again later\.$/,
+    (m) => `已连接的工具每小时最多可复制 ${m[1]} 个项目。请稍后再试。`,
+  ],
+  [/^(?:\d+ )?The document changed since it was read: read it again\.$/, () => '文档在读取后已变更。请重新读取。'],
   [/^That file is too big\. Files can be up to (.+) MB\.$/, (m) => `文件过大。文件最大 ${m[1]} MB。`],
   [
     /^You can have (\d+) tokens at a time\. Revoke one you don’t use to make another\.$/,

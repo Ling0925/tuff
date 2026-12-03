@@ -1,4 +1,4 @@
-import { one, say } from '../data/words.js'
+import { one, orList, say } from '../data/words.js'
 
 /** Agents — `ui/Agents.tsx`. */
 export const AGENTS = say({
@@ -161,6 +161,11 @@ export const AGENTS = say({
     'It runs where you run it, with your access there. Tasks it already has stay on it.',
     'Il s’exécute là où vous le lancez, avec vos accès. Les tâches qu’il a déjà lui restent attribuées.',
   ],
+  /* Under the choice while it runs Antigravity and anybody but its connector may give it work. */
+  givesAgyShared: [
+    'Google’s terms don’t allow one Antigravity subscription to be shared between people.',
+    'Les conditions de Google n’autorisent pas le partage d’un abonnement Antigravity entre plusieurs personnes.',
+  ],
   couldntChangeGives: [
     'Couldn’t change who can give it work. Try again.',
     'Impossible de modifier qui peut lui confier du travail. Réessayez.',
@@ -206,10 +211,12 @@ export const AGENTS = say({
     'What it starts for each task. Its runner hasn’t said yet what’s on its computer.',
     'Ce qu’il lance pour chaque tâche. Son runner n’a pas encore indiqué ce qu’il y a sur son ordinateur.',
   ],
+  /* No restart: the runner looks again every minute while one is missing (`runner.js`, `recheck`). */
   cliInstall: [
-    (name: string, how: string) => `${name} isn’t on its computer yet. Install it with ${how}, then restart the runner.`,
-    (name: string, how: string) => `${name} n’est pas encore sur son ordinateur. Installez-le avec ${how}, puis redémarrez le runner.`,
+    (name: string, how: string) => `${name} isn’t on its computer yet. Install it with ${how}.`,
+    (name: string, how: string) => `${name} n’est pas encore sur son ordinateur. Installez-le avec ${how}.`,
   ],
+  cliInstallHelp: ['How to install', 'Comment l’installer'],
   cliNotThere: [(machine: string) => `Not on ${machine}`, (machine: string) => `Absent de ${machine}`],
   /* Grok Build runs only with the Mac's “Run commands without asking” on, for now. */
   cliNeedsTrusted: [
@@ -338,9 +345,9 @@ export const AGENTS = say({
   ],
   runnerStepRunHead: ['Run the command on your computer', 'Lancez la commande sur votre ordinateur'],
   runnerStepRun: [
-    'It waits for work. Claude Code, Codex, Grok Build or Cursor needs to be installed.',
-    'Il attend du travail. Claude Code, Codex, Grok Build ou Cursor doit être installé.',
-    '它会等待任务。需要安装 Claude Code、Codex、Grok Build 或 Cursor。',
+    'It waits for work. Claude Code, Codex, Grok Build or Antigravity needs to be installed.',
+    'Il attend du travail. Claude Code, Codex, Grok Build ou Antigravity doit être installé.',
+    '它会等待任务。需要安装 Claude Code、Codex、Grok Build 或 Antigravity。',
   ],
   runnerStepGiveHead: ['Give it a task', 'Attribuez-lui une tâche'],
   runnerStepGive: [
@@ -372,11 +379,13 @@ export const AGENTS = say({
     (cli: string) => `${cli} is too old to run tasks. Update it:`,
     (cli: string) => `${cli} est trop ancien pour exécuter des tâches. Mettez-le à jour :`,
   ],
+  /* The CLIs a person is offered, named — `offeredNames` in `ui/agentCli.ts`. */
   runnerNoCli: [
-    'It found none of Claude Code, Codex, Grok Build or Cursor on that computer.',
-    'Il n’a trouvé ni Claude Code, ni Codex, ni Grok Build, ni Cursor sur cet ordinateur.',
-    '它在该电脑上未找到 Claude Code、Codex、Grok Build 或 Cursor。',
+    (names: string[]) => `No AI to run agents is on that computer yet. Install ${orList(names, 'or')}.`,
+    (names: string[]) => `Aucune IA pour exécuter les agents sur cet ordinateur pour l’instant. Installez ${orList(names, 'ou')}.`,
+    (names: string[]) => `那台电脑上还没有可运行代理的 AI。请安装 ${orList(names, '或')}。`,
   ],
+  runnerNoCliHelp: ['How to install one', 'Comment en installer une'],
   reachToRunner: [
     'Tuff stops calling it. Its work waits for the runner on your computer.',
     'Tuff cesse de l’appeler. Son travail attend le runner de votre ordinateur.',

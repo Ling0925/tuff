@@ -1,10 +1,12 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Icon, type IconName } from './glyphs.jsx'
 import { type Brand, BrandIcon } from './brandIcons.jsx'
-import { DocMark, Dialog, Hairline, Panel, Popover, Segments, notALogin, linkField } from './kit.jsx'
+import { DocMark, Dialog, FOLDER_TINT, Hairline, Panel, Popover, notALogin, linkField, usePhone } from './kit.jsx'
 import { ago } from './chat/messageRow.jsx'
 import { Edge, Lightbox } from './Doc.jsx'
 import { fileLinks } from '../data/files.js'
+import { downloadDoc } from '../data/download.js'
+import { DownloadChoices } from './DownloadChoices.jsx'
 import { useFileView } from './FileView.jsx'
 import { nearFile } from './FileDetail.jsx'
 import { LOCALE } from '../data/words.js'
@@ -12,6 +14,7 @@ import { DOCS as W } from '../words/docs.js'
 import { BYTES } from '../words/bytes.js'
 import { DOC_TEMPLATE } from '../words/docTemplates.js'
 import { FILE_DETAIL } from '../words/fileDetail.js'
+import { type DragKit, DRAGGED_FILE, Grip } from './filesDrag.jsx'
 
 /**
  * A project's Docs, as a list somebody works from — `docs/specs/docs.md`.
@@ -25,6 +28,8 @@ import { FILE_DETAIL } from '../words/fileDetail.js'
 
 export type DocRow = {
   id: string
+  /** Its number off the project's counter — a folder's is in its address. */
+  number?: number | null
   name: string
   kind: 'document' | 'upload' | 'link' | 'folder'
   url: string | null
@@ -80,10 +85,8 @@ export function originOf(f: DocRow): string | null {
 }
 
 /**
- * The four kinds Files narrows to, Docs first — `docs/specs/docs.md`,
- * "Four kinds and whose". There is no All: the list always shows one kind.
- * A folder, where one is left from before, would be a Docs row; none is
- * drawn.
+ * The four types Files' Type filter narrows to, Docs first.
+ * A folder is of none of them.
  */
 export type DocsFilter = 'docs' | 'images' | 'uploads' | 'links'
 /** Whose rows: everybody's, the reader's own, or everybody else's. */
@@ -93,19 +96,28 @@ export const isImage = (f: DocRow) => f.kind === 'upload' && (f.content_type ?? 
 export const isPdf = (f: DocRow) => f.kind === 'upload' && f.content_type === 'application/pdf'
 
 export function fits(f: DocRow, filter: DocsFilter): boolean {
-  if (filter === 'docs') return f.kind === 'document' || f.kind === 'folder'
+  if (filter === 'docs') return f.kind === 'document'
   if (filter === 'images') return isImage(f)
   if (filter === 'uploads') return f.kind === 'upload' && !isImage(f)
   return f.kind === 'link'
 }
 
 /**
- * Files' place from the address — a kind, or `deleted` for Recently
- * Deleted — or null for anything else, which a bare `/files` settles.
+ * Files' place from the address — `deleted` for Recently Deleted, or one
+ * of the kinds' old addresses, which the screen settles on `?type=` — or
+ * null for anything else.
  */
 export function placeOf(kind: string | null | undefined): DocsFilter | 'deleted' | null {
   return kind === 'docs' || kind === 'images' || kind === 'uploads' || kind === 'links' || kind === 'deleted' ? kind : null
 }
+
+/** The folder the address names — `/files/folder/12`, said as `folder:12` — or null. */
+export function folderAt(kind: string | null | undefined): number | null {
+  const m = /^folder:(\d+)$/.exec(kind ?? '')
+  return m ? Number(m[1]) : null
+}
+
+export { DRAGGED_FILE }
 
 /** Whether a row is one this reader's choice of whose keeps. */
 export function whoseFits(f: DocRow, whose: DocsWhose, meId: string): boolean {
@@ -138,31 +150,25 @@ export function byRecent(a: DocRow, b: DocRow): number {
 }
 
 /*
- * The kind and whose, kept on this machine as the last ones chosen — a view
- * of the list, like a board's narrowed columns (`tasks/view.tsx`), not a
- * thing a team has one answer to. Under the reader's id, so two people on
- * one browser keep their own. A value from before — `all`, `files` — reads
- * as what it became.
+ * Whose, kept on this machine as the last one chosen — a view of the list,
+ * like a board's narrowed columns (`tasks/view.tsx`), not a thing a team
+ * has one answer to. Under the reader's id, so two people on one browser
+ * keep their own. The type is the address's (`?type=`) and is not kept:
+ * `/files` is the top level, a place rather than a default.
  */
-const KIND_KEY = (me: string) => `docs-kind:${me}`
 const WHOSE_KEY = (me: string) => `docs-whose:${me}`
-export function readDocsView(me: string): { kind: DocsFilter; whose: DocsWhose } {
-  let kind: DocsFilter = 'docs'
+export function readDocsView(me: string): { whose: DocsWhose } {
   let whose: DocsWhose = 'recent'
   try {
-    const k = localStorage.getItem(KIND_KEY(me))
-    if (k === 'images' || k === 'links' || k === 'uploads') kind = k
-    else if (k === 'files') kind = 'uploads'
     const w = localStorage.getItem(WHOSE_KEY(me))
     if (w === 'mine' || w === 'shared') whose = w
   } catch {
-    // Private window, blocked storage: Docs and everybody's.
+    // Private window, blocked storage: everybody's.
   }
-  return { kind, whose }
+  return { whose }
 }
-export function keepDocsView(me: string, view: { kind?: DocsFilter; whose?: DocsWhose }): void {
+export function keepDocsView(me: string, view: { whose?: DocsWhose }): void {
   try {
-    if (view.kind) localStorage.setItem(KIND_KEY(me), view.kind)
     if (view.whose) localStorage.setItem(WHOSE_KEY(me), view.whose)
   } catch {
     // Kept for this visit only.
@@ -180,153 +186,306 @@ export function says(f: DocRow, words: string): boolean {
   return [f.name, f.url, f.author_name, originOf(f)].some((s) => (s ?? '').toLowerCase().includes(w))
 }
 
-/** The kinds a list can be narrowed to, and whose rows it shows. */
-export function DocsFilters({
-  value,
+/** Each type's word and glyph, in the order the menu lists them. */
+const TYPES: { key: DocsFilter; label: string; icon: IconName }[] = [
+  { key: 'docs', label: W.docs, icon: 'doc' },
+  { key: 'images', label: W.images, icon: 'image' },
+  { key: 'uploads', label: W.uploads, icon: 'clip' },
+  { key: 'links', label: W.links, icon: 'link' },
+]
+const OWNERS: { key: DocsWhose; label: string; icon: IconName }[] = [
+  { key: 'recent', label: W.recent, icon: 'clock' },
+  { key: 'mine', label: W.mine, icon: 'person' },
+  { key: 'shared', label: W.sharedWithMe, icon: 'people' },
+]
+
+/** One row of a filter's menu: its glyph, its word, a check when it is the one chosen. */
+function Pick({
+  icon,
+  label,
+  on,
+  attrs,
   onPick,
+}: {
+  icon: IconName
+  label: string
+  on: boolean
+  attrs: Record<string, string>
+  onPick: () => void
+}) {
+  return (
+    <button
+      role="menuitemradio"
+      aria-checked={on}
+      data-row
+      {...attrs}
+      onClick={onPick}
+      className="flex w-full items-center gap-3 px-3 text-left text-base text-ink"
+      style={{ height: 'var(--row-h)' }}
+    >
+      <Icon name={icon} size={16} className="text-ink-2" />
+      <span className="min-w-px flex-1 truncate">{label}</span>
+      <span className="flex w-4 shrink-0 justify-center text-accent">{on && <Icon name="check" size={14} />}</span>
+    </button>
+  )
+}
+
+/**
+ * A filter as a chip — Drive's and Dropbox's. Unset, it says what it is and
+ * opens its menu; set, it is filled with the accent and says the choice, and
+ * the × at its end clears it. Every word it can say is in one cell with only
+ * the one in use seen, and the chevron and the × share one slot, so the chip
+ * is the same width whatever is chosen and the row never moves.
+ */
+function Chip({
+  testId,
+  said,
+  words,
+  now,
+  set,
+  onClear,
+  clearSaid,
+  attrs,
+  children,
+}: {
+  testId: string
+  said: string
+  /** Every word the face can say, so it is as wide as the widest. */
+  words: string[]
+  now: string
+  set: boolean
+  onClear: () => void
+  clearSaid: string
+  attrs: Record<string, string>
+  children: (close: () => void) => React.ReactNode
+}) {
+  return (
+    <span className="relative flex shrink-0">
+      <Popover
+        shape="bare"
+        width={232}
+        sheet={false}
+        testId={testId}
+        said={said}
+        label={
+          <span
+            data-control
+            data-chip-set={set || undefined}
+            {...attrs}
+            className={`flex h-8 items-center gap-2 rounded-full pr-2 pl-3 text-base ${set ? 'bg-accent-soft text-accent' : 'bg-track text-ink'}`}
+          >
+            <span className="grid text-left">
+              {words.map((w) => (
+                <span key={w} aria-hidden={w !== now} className={`[grid-area:1/1] whitespace-nowrap ${w === now ? '' : 'invisible'}`}>
+                  {w}
+                </span>
+              ))}
+            </span>
+            {/* The chevron's slot, which the × takes when the chip is set. */}
+            <span className="flex size-4 items-center justify-center">
+              {!set && <Icon name="chevron" size={10} className="text-ink-3" />}
+            </span>
+          </span>
+        }
+      >
+        {children}
+      </Popover>
+      {set && (
+        <button
+          type="button"
+          data-testid={`${testId}-clear`}
+          aria-label={clearSaid}
+          title={clearSaid}
+          onClick={onClear}
+          className="absolute top-0 right-0 flex size-8 items-center justify-center rounded-full text-accent"
+        >
+          <Icon name="close" size={12} />
+        </button>
+      )}
+    </span>
+  )
+}
+
+/**
+ * Files' filters, on its bar left of the magnifier.
+ * Type and whose as chips, and Recently Deleted at the foot of the whose
+ * menu under a hairline — a place, kept apart from the ways of looking by
+ * the line (the author's, 2 December 2026). On a phone the chips fold into
+ * one Filter button and a sheet that ends the same way.
+ */
+export function FilesFilters({
+  type,
+  onType,
   whose,
   onWhose,
-  inBin = false,
   onBin,
   nearBin,
 }: {
-  value: DocsFilter
-  onPick: (f: DocsFilter) => void
+  type: DocsFilter | null
+  onType: (t: DocsFilter | null) => void
   whose: DocsWhose
   onWhose: (w: DocsWhose) => void
-  /** Recently Deleted is open: no kind is chosen and the menu says so. */
-  inBin?: boolean
   /** Opening Recently Deleted; absent for somebody who can delete nothing. */
   onBin?: (() => void) | undefined
   /** The hand is on its door: read it ahead, so it opens whole. */
   nearBin?: (() => void) | undefined
 }) {
-  /* All four, always: a filter that appears only once there is something
-     to filter was a control nobody found. An empty kind says so when
-     picked. */
-  const kinds: { key: DocsFilter; label: string; icon: IconName }[] = [
-    { key: 'docs', label: W.docs, icon: 'doc' },
-    { key: 'images', label: W.images, icon: 'image' },
-    { key: 'uploads', label: W.uploads, icon: 'clip' },
-    { key: 'links', label: W.links, icon: 'link' },
-  ]
-  const owners: { key: DocsWhose; label: string; icon: IconName }[] = [
-    { key: 'recent', label: W.recent, icon: 'clock' },
-    { key: 'mine', label: W.mine, icon: 'person' },
-    { key: 'shared', label: W.sharedWithMe, icon: 'people' },
-  ]
-  const bin = { key: 'deleted' as const, label: W.recentlyDeleted, icon: 'trash' as IconName }
-  const now = inBin ? bin : (owners.find((o) => o.key === whose) ?? owners[0]!)
-  const labels = onBin ? [...owners, bin] : owners
-  return (
-    /*
-     * One row: the kinds at the start, whose at the end, as a menu — a
-     * second segmented control beside the first was two questions shouting
-     * at the same volume, and whose is changed far less often than the
-     * kind. Below 640 the kinds keep the open one's word and drop the
-     * others' (`glyphsWhenNarrow`), which leaves
-     * room for the menu on the same line. `docs/specs/docs.md`.
-     *
-     * `shrink-0`: in a column that scrolls, a row that may shrink gives
-     * its height up to the list under it — the filters were there, and
-     * zero pixels tall, which is why nobody found them.
-     */
-    <div data-testid="docs-filter" className="flex shrink-0 items-center gap-2">
-      <div role="group" aria-label={W.kinds} className="flex min-w-px overflow-x-auto [scrollbar-width:none]">
-        <Segments
-          items={kinds.map((k) => ({ key: k.key, label: k.label, icon: k.icon, attrs: { 'data-docs-kind': k.key } }))}
-          /* In the bin no kind is chosen — it holds every kind — and a
-             press on one leaves it for that kind. */
-          value={inBin ? ('' as DocsFilter) : value}
-          onPick={onPick}
-          glyphsWhenNarrow
+  const phone = usePhone()
+  const typeNow = TYPES.find((t) => t.key === type) ?? null
+  const ownerNow = OWNERS.find((o) => o.key === whose) ?? OWNERS[0]!
+  const typeMenu = (close: () => void) => (
+    <>
+      <Pick
+        icon="sliders"
+        label={W.allTypes}
+        on={type === null}
+        attrs={{ 'data-files-type': 'all' }}
+        onPick={() => {
+          close()
+          onType(null)
+        }}
+      />
+      {TYPES.map((t) => (
+        <Pick
+          key={t.key}
+          icon={t.icon}
+          label={t.label}
+          on={type === t.key}
+          attrs={{ 'data-files-type': t.key }}
+          onPick={() => {
+            close()
+            onType(t.key)
+          }}
         />
-      </div>
-      <span className="ml-auto flex shrink-0" onPointerEnter={nearBin}>
+      ))}
+    </>
+  )
+  const whoseMenu = (close: () => void) =>
+    OWNERS.map((o) => (
+      <Pick
+        key={o.key}
+        icon={o.icon}
+        label={o.label}
+        on={o.key === whose}
+        attrs={{ 'data-docs-whose': o.key }}
+        onPick={() => {
+          close()
+          onWhose(o.key)
+        }}
+      />
+    ))
+
+  /* The bin's door, under a hairline at the foot of a menu: read ahead
+     while the hand is on it, so it opens whole. */
+  const binEntry = (close: () => void) =>
+    onBin && (
+      <>
+        <span aria-hidden className="mx-4 my-2 block h-px bg-line" />
+        <div role="menu" data-menu>
+          <button
+            role="menuitem"
+            data-row
+            data-testid="open-bin"
+            onClick={() => {
+              close()
+              onBin()
+            }}
+            onPointerEnter={nearBin}
+            onFocus={nearBin}
+            className="flex w-full items-center gap-3 px-3 text-left text-base text-ink"
+            style={{ height: 'var(--row-h)' }}
+          >
+            <Icon name="trash" size={16} className="text-ink-2" />
+            {W.recentlyDeleted}
+          </button>
+        </div>
+      </>
+    )
+
+  if (phone) {
+    /* One button, the sheet holding both questions and the bin: two chips
+       with their words and the bin's door do not fit 343 points. */
+    const count = (type ? 1 : 0) + (whose !== 'recent' ? 1 : 0)
+    return (
+      <div data-testid="docs-filter" className="flex shrink-0 items-center gap-2">
         <Popover
           shape="bare"
-          width={232}
-          align="right"
-          sheet={false}
-          testId="docs-whose"
-          said={W.whose}
+          fit
+          testId="files-filter"
+          said={W.filters}
           label={
-            /* Filled, as the other menus' buttons are — the view's
-               "Assigned to" — not bare words standing on the page. */
             <span
               data-control
-              data-whose={inBin ? 'deleted' : whose}
-              className="flex h-8 items-center gap-2 rounded-full px-3 text-base bg-track text-ink"
+              data-chip-set={count > 0 || undefined}
+              className={`flex h-8 items-center gap-2 rounded-full px-3 text-base ${count ? 'bg-accent-soft text-accent' : 'bg-track text-ink'}`}
             >
-              <Icon name={now.icon} size={16} />
-              {/* Every label in one cell and only the chosen one seen, so
-                  the button is as wide as the widest whatever is chosen,
-                  and the row does not move when it changes. */}
-              {/* Below 640 the glyph alone, which leaves the kinds the
-                  row; the menu says the words. */}
-              <span className="grid text-left max-[639px]:hidden">
-                {labels.map((o) => (
-                  <span key={o.key} aria-hidden={o.key !== now.key} className={`[grid-area:1/1] ${o.key === now.key ? '' : 'invisible'}`}>
-                    {o.label}
-                  </span>
-                ))}
-              </span>
-              <Icon name="chevron" size={10} className="text-ink-3" />
+              <Icon name="sliders" size={16} />
+              {W.filter}
+              {count > 0 && <span className="tabular-nums">{`· ${count}`}</span>}
             </span>
           }
         >
           {(close) => (
-            <div role="menu" data-menu className="py-1">
-              {owners.map((o) => (
-                <button
-                  key={o.key}
-                  role="menuitemradio"
-                  aria-checked={!inBin && o.key === whose}
-                  data-row
-                  data-docs-whose={o.key}
-                  onClick={() => {
-                    close()
-                    onWhose(o.key)
-                  }}
-                  className="flex w-full items-center gap-3 px-3 text-left text-base text-ink"
-                  style={{ height: 'var(--row-h)' }}
-                >
-                  <Icon name={o.icon} size={16} className="text-ink-2" />
-                  <span className="min-w-px flex-1 truncate">{o.label}</span>
-                  <span className="flex w-4 shrink-0 justify-center text-accent">
-                    {!inBin && o.key === whose && <Icon name="check" size={14} />}
-                  </span>
-                </button>
-              ))}
-              {/* A place, not a way of looking at the list: under a line,
-                  where the question changes. */}
-              {onBin && (
-                <>
-                  <span aria-hidden className="my-1 block h-px bg-line" />
-                  <button
-                    role="menuitemradio"
-                    aria-checked={inBin}
-                    data-row
-                    data-docs-whose="deleted"
-                    onPointerEnter={nearBin}
-                    onFocus={nearBin}
-                    onClick={() => {
-                      close()
-                      onBin()
-                    }}
-                    className="flex w-full items-center gap-3 px-3 text-left text-base text-ink"
-                    style={{ height: 'var(--row-h)' }}
-                  >
-                    <Icon name="trash" size={16} className="text-ink-2" />
-                    <span className="min-w-px flex-1 truncate">{W.recentlyDeleted}</span>
-                    <span className="flex w-4 shrink-0 justify-center text-accent">{inBin && <Icon name="check" size={14} />}</span>
-                  </button>
-                </>
-              )}
+            <div data-testid="files-filter-sheet" className="flex flex-col pb-4">
+              <span className="px-4 pt-2 pb-1 text-sm text-ink-3">{W.type}</span>
+              <div role="menu" data-menu>
+                {typeMenu(close)}
+              </div>
+              <span aria-hidden className="mx-4 my-2 block h-px bg-line" />
+              <span className="px-4 pt-2 pb-1 text-sm text-ink-3">{W.whose}</span>
+              <div role="menu" data-menu>
+                {whoseMenu(close)}
+              </div>
+              {binEntry(close)}
             </div>
           )}
         </Popover>
-      </span>
+      </div>
+    )
+  }
+
+  return (
+    /*
+     * One row: the two chips. `shrink-0`: in a
+     * column that scrolls, a row that may shrink gives its height up to the
+     * list under it.
+     */
+    <div data-testid="docs-filter" className="flex shrink-0 items-center gap-2">
+      <Chip
+        testId="files-type"
+        said={typeNow ? `${W.type}: ${typeNow.label}` : W.type}
+        words={[W.type, ...TYPES.map((t) => t.label)]}
+        now={typeNow?.label ?? W.type}
+        set={type !== null}
+        onClear={() => onType(null)}
+        clearSaid={W.clearType}
+        attrs={{ 'data-type': type ?? 'all' }}
+      >
+        {(close) => (
+          <div role="menu" data-menu className="py-1">
+            {typeMenu(close)}
+          </div>
+        )}
+      </Chip>
+      <Chip
+        testId="docs-whose"
+        said={`${W.whose}: ${ownerNow.label}`}
+        words={OWNERS.map((o) => o.label)}
+        now={ownerNow.label}
+        set={whose !== 'recent'}
+        onClear={() => onWhose('recent')}
+        clearSaid={W.clearWhose}
+        attrs={{ 'data-whose': whose }}
+      >
+        {(close) => (
+          <div className="py-1">
+            <div role="menu" data-menu>
+              {whoseMenu(close)}
+            </div>
+            {binEntry(close)}
+          </div>
+        )}
+      </Chip>
     </div>
   )
 }
@@ -405,7 +564,7 @@ export function linkInfo(raw: string): Where {
 export const KIND_TINT: Record<string, string> = {
   document: 'var(--accent)',
   upload: 'var(--n-6)',
-  folder: '#ff9f0a',
+  folder: FOLDER_TINT,
 }
 export const KIND_ICON: Record<string, IconName> = { document: 'doc', upload: 'clip', folder: 'folder' }
 
@@ -436,6 +595,54 @@ async function save(f: DocRow) {
   a.remove()
 }
 
+/**
+ * One of the three places at a row's end — the pin, the download, the ⋯ —
+ * held whether or not the row has what goes in it, so every pin stands
+ * over every other: A press on what is in it is not a press on the row — its
+ * menu is drawn elsewhere in the page and still bubbles here in React's
+ * tree; a press on an empty one is, and on a mark that is only a mark.
+ */
+export function Slot({ children, mark = false }: { children?: React.ReactNode; mark?: boolean }) {
+  return (
+    <span
+      data-slot
+      className="flex size-8 shrink-0 items-center justify-center"
+      onClick={children && !mark ? (e) => e.stopPropagation() : undefined}
+    >
+      {children}
+    </span>
+  )
+}
+
+/** A written document's download, in the slot an upload's is: the three, in a small menu. */
+function DocDownload({ f }: { f: DocRow }) {
+  return (
+    <Popover
+      shape="bare"
+      width={200}
+      align="right"
+      sheet={false}
+      testId="file-download"
+      said={W.downloadName(f.name)}
+      label={
+        <span className="flex size-8 items-center justify-center rounded-full text-ink-2 opacity-0 transition-opacity duration-150 ease-out mouse:hover:bg-[var(--hover)] on-group-hover:opacity-100 group-focus-within:opacity-100 in-[[aria-expanded=true]]:opacity-100 max-[1023px]:opacity-100">
+          <Icon name="download" size={16} />
+        </span>
+      }
+    >
+      {(close) => (
+        <DownloadChoices
+          onPick={(format) => {
+            close()
+            /* As an upload's download: a refusal leaves nothing saved. */
+            void downloadDoc({ id: f.id, name: f.name }, format).catch(() => {})
+          }}
+        />
+      )}
+    </Popover>
+  )
+}
+
 export function DocsRows({
   rows,
   grid = false,
@@ -446,9 +653,27 @@ export function DocsRows({
   onOrigin,
   mayDelete,
   onDelete,
+  onMove,
+  mayMove,
+  folderName,
+  folderRows = [],
+  folders = [],
+  drag,
 }: {
   rows: DocRow[]
-  /** Pictures drawn large, three to a row — the Images kind. */
+  /** The place's folders, drawn as the list's first rows. */
+  folderRows?: React.ReactNode[]
+  /** The folders those rows draw, in their order: a pin on one moves it, as a file's does. */
+  folders?: DocRow[]
+  /** Picking a row up, for whoever may move it. */
+  drag?:
+    | {
+        kit: DragKit
+        begin: (f: DocRow, e: React.DragEvent) => void
+        end: () => void
+      }
+    | undefined
+  /** Pictures drawn large, three to a row — the Images type. */
   grid?: boolean
   /** Every listed picture's signed copy for showing, by id: what a pinned
       document's page draws its first picture from. */
@@ -464,6 +689,14 @@ export function DocsRows({
       A row with neither has no menu. */
   mayDelete?: ((f: DocRow) => boolean) | undefined
   onDelete?: ((f: DocRow) => void) | undefined
+  /** Moving it into a folder, for whoever may. The
+      row is dragged onto a folder's tile as well. */
+  onMove?: ((f: DocRow) => void) | undefined
+  /** Whether this row is the reader's to move: theirs, or anybody's when they may edit it. */
+  mayMove?: ((f: DocRow) => boolean) | undefined
+  /** The name of the folder a row is filed in, said under its own; null at
+      the top level, or inside the folder the list is. */
+  folderName?: ((id: string | null) => string | null) | undefined
 }) {
   const pictures = useMemo(() => rows.filter(isImage), [rows])
   const [looking, setLooking] = useState<{ at: number; url: string; quick: string | null } | null>(null)
@@ -499,11 +732,19 @@ export function DocsRows({
   const rest = [...rows.filter((f) => f.pinned_at && f.kind !== 'document'), ...rows.filter((f) => !f.pinned_at)]
   const panel = (items: DocRow[]) => (
     <Panel className="shrink-0">
+      {/* The place's folders first, by name — one list, as Drive's. */}
+      {folderRows.map((row, i) => (
+        <div key={i} className="contents">
+          {i > 0 && <Hairline inset={68} />}
+          {row}
+        </div>
+      ))}
       {items.map((f, i) => {
         const where = f.kind === 'link' && f.url ? linkInfo(f.url) : null
+        const movable = Boolean(onMove && (mayMove?.(f) ?? true)) && !f.id.startsWith('pending:')
         return (
           <div key={f.id} className="contents">
-            {i > 0 && <Hairline inset={68} />}
+            {(i > 0 || folderRows.length > 0) && <Hairline inset={68} />}
             {/* The whole row opens it, as a task's row does: it lights end
                   to end under the pointer, and a lit row that answered only
                   a press on its name was a row that "often did not open".
@@ -514,14 +755,21 @@ export function DocsRows({
               data-file-id={f.id}
               data-kind={f.kind}
               data-row
+              /* Carried onto a folder's row or a step of the path, for
+                 whoever may move it. */
+              draggable={movable && Boolean(drag)}
+              data-dragging={drag?.kit.held?.row?.id === f.id || undefined}
+              onDragStart={(e) => drag?.begin(f, e)}
+              onDragEnd={() => drag?.end()}
               onPointerEnter={() => f.kind === 'document' && nearFile(f.id)}
               onPointerDown={() => f.kind === 'document' && nearFile(f.id)}
               onClick={(e) => {
                 if ((e.target as Element).closest('button,a,input,select')) return
                 void press(f)
               }}
-              className="group flex cursor-pointer items-center gap-3 px-3 py-2"
+              className="group relative flex cursor-pointer items-center gap-3 px-3 py-2"
             >
+              {movable && drag && <Grip />}
               {/* The picture itself where there is one; the place's mark
                     for a link; the kind's mark for the rest. */}
               {isImage(f) && f.thumb_url ? (
@@ -607,6 +855,20 @@ export function DocsRows({
                   </span>
                   {/* Where it was sent or put, and the way back there — a
                         screenshot is about the conversation it was in. */}
+                  {/* Where it is filed, and the way there. */}
+                  {folderName?.(f.folder_id) && (
+                    <>
+                      <span className="shrink-0">{W.in}</span>
+                      <button
+                        data-file-folder
+                        onClick={() => f.folder_id && onFolder(f.folder_id)}
+                        className="flex min-w-0 shrink items-center gap-1 truncate text-left underline-offset-2 hover:underline"
+                      >
+                        <Icon name="folder" size={12} className="shrink-0" />
+                        <span className="truncate">{folderName(f.folder_id)}</span>
+                      </button>
+                    </>
+                  )}
                   {originOf(f) && (
                     <>
                       <span className="shrink-0">{W.in}</span>
@@ -621,45 +883,54 @@ export function DocsRows({
                   )}
                 </span>
               </span>
-              {onPin && (
-                <button
-                  data-testid="file-pin"
-                  aria-pressed={Boolean(f.pinned_at)}
-                  aria-label={f.pinned_at ? W.unpinName(f.name) : W.pinName(f.name)}
-                  title={f.pinned_at ? W.unpin : W.pinToTop}
-                  onClick={() => onPin(f.id, !f.pinned_at)}
-                  className={`flex size-8 shrink-0 items-center justify-center rounded-full mouse:hover:bg-[var(--hover)] ${
-                    f.pinned_at ? '' : 'opacity-0 on-group-hover:opacity-100 focus-visible:opacity-100 max-[1023px]:opacity-100'
-                  }`}
-                  style={{ color: 'var(--ink-3)' }}
-                >
-                  <Icon name="pin" size={16} />
-                </button>
-              )}
-              {f.kind === 'upload' && (
-                <button
-                  data-testid="file-save"
-                  aria-label={W.downloadName(f.name)}
-                  title={W.download}
-                  onClick={() => void save(f)}
-                  className="flex size-8 shrink-0 items-center justify-center rounded-full mouse:hover:bg-[var(--hover)] text-ink-2"
-                >
-                  <Icon name="download" size={16} />
-                </button>
-              )}
-              {/* What else can be done to it, in a menu at the end: one
-                  thing now, deleting, and its place kept for the row's
-                  next. A row that is not the reader's to delete has none
-                  — the slot is still held so the rows line up. */}
-              {onDelete && (
-                /* The menu and the layer that shuts it are drawn elsewhere
-                   in the page and still bubble here in React's tree: a
-                   press on either is not a press on the row. */
-                <span className="flex size-8 shrink-0 items-center justify-center" onClick={(e) => e.stopPropagation()}>
-                  {/* Not on a row still on its way: it is drawn again under
+              {/* Three slots, the same on every row, each held whether or
+                  not the row has what goes in it: the pin, the download,
+                  the menu. */}
+              <Slot>
+                {onPin && !f.id.startsWith('pending:') && (
+                  <button
+                    data-testid="file-pin"
+                    aria-pressed={Boolean(f.pinned_at)}
+                    aria-label={f.pinned_at ? W.unpinName(f.name) : W.pinName(f.name)}
+                    title={f.pinned_at ? W.unpin : W.pinToTop}
+                    onClick={() => onPin(f.id, !f.pinned_at)}
+                    className={`flex size-8 shrink-0 items-center justify-center rounded-full mouse:hover:bg-[var(--hover)] ${
+                      f.pinned_at ? '' : 'opacity-0 on-group-hover:opacity-100 focus-visible:opacity-100 max-[1023px]:opacity-100'
+                    }`}
+                    style={{ color: 'var(--ink-3)' }}
+                  >
+                    <Icon name="pin" size={16} />
+                  </button>
+                )}
+              </Slot>
+              <Slot mark={f.kind === 'link'}>
+                {f.kind === 'upload' ? (
+                  <button
+                    data-testid="file-save"
+                    aria-label={W.downloadName(f.name)}
+                    title={W.download}
+                    onClick={() => void save(f)}
+                    className="flex size-8 shrink-0 items-center justify-center rounded-full opacity-0 transition-opacity duration-150 ease-out on-group-hover:opacity-100 focus-visible:opacity-100 max-[1023px]:opacity-100 mouse:hover:bg-[var(--hover)] text-ink-2"
+                  >
+                    <Icon name="download" size={16} />
+                  </button>
+                ) : f.kind === 'document' && !f.id.startsWith('pending:') ? (
+                  <DocDownload f={f} />
+                ) : f.kind === 'link' ? (
+                  /* A link has nothing to save: its mark, that it leaves, stands here. */
+                  <Icon name="link" size={14} className="text-ink-3" />
+                ) : null}
+              </Slot>
+              {/* What else can be done to it, in a menu at the end. A row
+                  that is not the reader's to change has none — the slot is
+                  still held so the rows line up. */}
+              <Slot>
+                {/* Not on a row still on its way: it is drawn again under
                       its real id when the server answers, and a menu opened
                       on it in between shut under the pointer. */}
-                  {!f.id.startsWith('pending:') && (mayDelete?.(f) || f.kind === 'link') && (
+                {onDelete &&
+                  !f.id.startsWith('pending:') &&
+                  (mayDelete?.(f) || f.kind === 'link' || (onMove && (mayMove?.(f) ?? true))) && (
                     <Popover
                       shape="bare"
                       width={232}
@@ -695,6 +966,22 @@ export function DocsRows({
                               {W.editLink}
                             </button>
                           )}
+                          {onMove && (mayMove?.(f) ?? true) && (
+                            <button
+                              role="menuitem"
+                              data-row
+                              data-testid="move-file-row"
+                              onClick={() => {
+                                close()
+                                onMove(f)
+                              }}
+                              className="flex w-full items-center gap-3 px-3 text-left text-base text-ink"
+                              style={{ height: 'var(--row-h)' }}
+                            >
+                              <Icon name="folder" size={16} />
+                              {W.moveTo}
+                            </button>
+                          )}
                           {mayDelete?.(f) && (
                             <button
                               role="menuitem"
@@ -715,12 +1002,11 @@ export function DocsRows({
                       )}
                     </Popover>
                   )}
-                </span>
-              )}
+              </Slot>
               {/* No arrow at the end: the whole row is the door, and a
                     chevron on every one of forty rows is forty marks saying
-                    the same nothing. A link keeps its mark — it leaves. */}
-              {f.kind === 'link' && <Icon name="link" size={14} className="text-ink-3" />}
+                    the same nothing. A link's mark, that it leaves, is in
+                    its download's slot. */}
             </div>
           </div>
         )
@@ -729,17 +1015,13 @@ export function DocsRows({
   )
 
   const moving = useRef<HTMLDivElement>(null)
-  /* When a pin was last pressed here: only a change of pins that follows
-     a press moves anything. A kept copy that was a pin behind the
-     server's answer redrew the head with a slide on opening the screen. */
-  const pressed = useRef(Number.NEGATIVE_INFINITY)
   const onPin = pinIt
     ? (id: string, to: boolean) => {
-        pressed.current = performance.now()
+        pinPressed()
         pinIt(id, to)
       }
     : undefined
-  usePinMotion(moving, rows, pressed)
+  usePinMotion(moving, rows, folders)
 
   return (
     <div ref={moving} className="contents">
@@ -755,7 +1037,7 @@ export function DocsRows({
               <PinnedCards rows={pinned} thumbs={thumbs} onPress={(f) => void press(f)} onPin={onPin} />
             </div>
           )}
-          {rest.length > 0 && panel(rest)}
+          {(rest.length > 0 || folderRows.length > 0) && panel(rest)}
         </>
       )}
       {looking && pictures[looking.at] && (
@@ -889,15 +1171,28 @@ function PictureGrid({
  * change: switching a kind or a choice of whose is a press that redraws,
  * and nothing a press like that does is animated.
  */
-function usePinMotion(box: React.RefObject<HTMLDivElement | null>, rows: DocRow[], pressed: React.RefObject<number>) {
+/* When a pin was last pressed: only a change of pins that follows a press
+   moves anything. A kept copy that was a pin behind the server's answer
+   redrew the head with a slide on opening the screen. One clock for the
+   screen, so a folder's pin, pressed on a row drawn outside the list's
+   rows, is a press too. */
+const pinPress = { at: Number.NEGATIVE_INFINITY }
+export const pinPressed = () => {
+  pinPress.at = performance.now()
+}
+
+function usePinMotion(box: React.RefObject<HTMLDivElement | null>, rows: DocRow[], folders: DocRow[]) {
   const last = useRef<Map<string, { x: number; y: number }>>(new Map())
   const lastPins = useRef<string | null>(null)
   const lastIds = useRef<string>('')
-  const pins = rows
+  /* A folder's pin moves it among the folders as a file's moves it among
+     the files. */
+  const all = [...folders, ...rows]
+  const pins = all
     .filter((f) => f.pinned_at)
     .map((f) => f.id)
     .join(',')
-  const ids = rows
+  const ids = all
     .map((f) => f.id)
     .sort()
     .join(',')
@@ -907,9 +1202,9 @@ function usePinMotion(box: React.RefObject<HTMLDivElement | null>, rows: DocRow[
     if (!root || !box.current) return
     const origin = root.getBoundingClientRect()
     const now = new Map<string, { el: HTMLElement; x: number; y: number }>()
-    for (const el of box.current.querySelectorAll<HTMLElement>('[data-file-id]')) {
+    for (const el of box.current.querySelectorAll<HTMLElement>('[data-file-id], [data-folder][data-folder-id]')) {
       const r = el.getBoundingClientRect()
-      now.set(`${el.dataset.fileId}:${el.hasAttribute('data-pinned-card') ? 'page' : 'row'}`, {
+      now.set(`${el.dataset.fileId ?? el.dataset.folderId}:${el.hasAttribute('data-pinned-card') ? 'page' : 'row'}`, {
         el,
         x: r.left - origin.left,
         y: r.top - origin.top,
@@ -917,7 +1212,7 @@ function usePinMotion(box: React.RefObject<HTMLDivElement | null>, rows: DocRow[
     }
     /* Pins changed over the same rows: the press on a pin, or its answer. */
     const moved =
-      lastPins.current !== null && lastPins.current !== pins && lastIds.current === ids && performance.now() - pressed.current < 1000
+      lastPins.current !== null && lastPins.current !== pins && lastIds.current === ids && performance.now() - pinPress.at < 1000
     const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
     if (moved && !still) {
       const going: Animation[] = []
@@ -1101,8 +1396,11 @@ function PinnedCard({
           )}
         </div>
       </div>
-      <span data-file-card-meta className="truncate px-1 text-sm text-ink-3">
-        {[f.kind !== 'folder' ? f.author_name : null, f.updated_at ? W.updated(ago(f.updated_at)) : what(f)].filter(Boolean).join(' · ')}
+      {/* Two lines, who and when: on one, the when — what tells two pages
+          apart — was the part cut off. */}
+      <span data-file-card-meta className="flex flex-col px-1 text-sm leading-5 text-ink-3">
+        {f.kind !== 'folder' && f.author_name && <span className="truncate">{f.author_name}</span>}
+        <span className="truncate">{f.updated_at ? W.updated(ago(f.updated_at)) : what(f)}</span>
       </span>
     </div>
   )

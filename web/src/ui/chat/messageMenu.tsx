@@ -148,12 +148,14 @@ export function MessageEditor({
   meId,
   onCancel,
   onSave,
+  atButton = true,
 }: {
   m: Message
   projectId: string | null
   roomId: string | null
   people: PersonInWorkspace[]
   meId?: string | undefined
+  atButton?: boolean
   onCancel: () => void
   onSave: (body: { type: 'doc'; content: unknown[] }) => void
 }) {
@@ -191,6 +193,7 @@ export function MessageEditor({
         {...(roomId ? { roomId } : {})}
         initial={{ type: 'doc', content: words.length ? words : [{ type: 'paragraph' }] }}
         people={people.filter((p) => p.actor_id !== meId)}
+        atButton={atButton}
         clip={attach.clip}
         tray={attach.strip}
         holding={kept.length + attach.held.length > 0 || attach.uploading}

@@ -5,7 +5,7 @@ import { app } from '../src/http/routes.js'
 import { closeRealtime } from '../src/realtime.js'
 import { issueApiToken } from '../src/auth/flows.js'
 import { hashPassword } from '../src/auth/crypto.js'
-import { closeDb, inWorkspace, makeOwner, makeProject, stamp } from './helpers.js'
+import { closeDb, inWorkspace, makeOwner, makeProject, severalOn, stamp } from './helpers.js'
 
 /* As the tables' owner, for what only a fixture writes or reads. */
 const owner = postgres(process.env.DATABASE_URL!, { max: 1, onnotice: () => {} })
@@ -34,6 +34,8 @@ const doc = (text: string) => ({ type: 'doc', content: [{ type: 'paragraph', con
 test('a removed person keeps nothing in the workspace, and comes back only by a new invitation', async () => {
   const boss = await makeOwner()
   const project = await makeProject(boss.ctx, boss.workspaceId, 'Bridge')
+  /* Several people on a task here. */
+  await severalOn(project)
 
   // Kit joins by an invitation, as a person does, with a project and a password.
   const s = stamp()

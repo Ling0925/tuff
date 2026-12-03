@@ -89,7 +89,9 @@ export function Aside({
       data-floating={floating || undefined}
       className={`shrink-0 self-start ${floating ? 'absolute top-0' : ''}`}
       style={{
-        ...(floating ? { left: 'calc(50% + 400px)' } : {}),
+        /* Past the right edge of the task's column, which is the measure
+           wide and centred. */
+        ...(floating ? { left: 'calc(50% + var(--measure) / 2)' } : {}),
         /* Its room taken at once and given back once it has gone; the task
            slides to its new place from the old one (see `TaskDetail`). */
         width: 292,

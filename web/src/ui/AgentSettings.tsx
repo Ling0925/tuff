@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { AGENT_CONCURRENCY_MOST, AGENT_MODEL, RUNNER_CLIS_OFFERED, type RunnerPresence } from '@tracker/shared-schema'
+import { AGENT_CONCURRENCY_MOST, AGENT_MODEL, type RunnerPresence } from '@tracker/shared-schema'
 import { ahead, known } from '../data/ahead.js'
 import { AGENTS as W } from '../words/agents.js'
 import { api } from '../data/api.js'
@@ -8,6 +8,7 @@ import { edition } from '../edition.jsx'
 import { Avatar, GroupLabel, Hairline, Panel, Segments, Select, findField, notALogin } from './kit.jsx'
 import { Line } from './account/line.jsx'
 import { Icon } from './glyphs.jsx'
+import { INSTALL, cliOffers, installHelp } from './agentCli.js'
 
 /**
  * An agent's settings: its page
@@ -316,23 +317,19 @@ export function Runtime({ agent, onChanged }: { agent: AgentSettingsRow; onChang
   }
 
   /*
-   * Every CLI a run can be started with today (`RUNNER_CLIS_OFFERED`),
-   * always, in the same order for every agent: one its runner found with
-   * its version, one it did not greyed and unpickable with where it is
-   * missing — so the choice is seen to exist before the CLI is installed.
-   * Before its runner has said anything, all of them can be picked.
+   * The CLIs offered (`cliOffers`, which the Mac app's card shares): one
+   * its runner found with its version, one it did not greyed with where
+   * it is missing, and all of them pickable before it has said anything.
    */
   const heard = Boolean(agent.runner)
   const machine = agent.runner?.machine ?? null
-  const found = new Map((agent.runner?.clis ?? []).filter((c) => !c.outdated).map((c) => [c.name, c]))
-  const names = [...new Set<string>([...(RUNNER_CLIS_OFFERED as readonly string[]), cli])]
-  const offered = names.map((name) => {
-    const c = found.get(name)
-    if (c) return { id: name, label: [cliName(name), c.version].filter(Boolean).join(' ') }
-    if (!heard) return { id: name, label: cliName(name) }
-    return { id: name, label: `${cliName(name)} — ${machine ? W.cliNotThere(machine) : W.cliNotSeen}`, disabled: name !== cli }
+  const offers = cliOffers({ cli, clis: agent.runner?.clis ?? [], heard })
+  const offered = offers.map((o) => {
+    if (o.found) return { id: o.id, label: [o.name, o.version].filter(Boolean).join(' ') }
+    if (!heard) return { id: o.id, label: o.name }
+    return { id: o.id, label: `${o.name} — ${machine ? W.cliNotThere(machine) : W.cliNotSeen}`, disabled: o.disabled }
   })
-  const missing = heard && !found.has(cli)
+  const missing = heard && !offers.find((o) => o.id === cli)?.found
   const Folders = edition.desktop?.here() ? edition.desktop.Folders : null
   /* Grok Build runs only with “Run commands without asking” on: said under the CLI
      while it is chosen — in the Mac app only while this Mac's switch is off, in a browser always, since it cannot know. */
@@ -449,7 +446,24 @@ export function Runtime({ agent, onChanged }: { agent: AgentSettingsRow; onChang
             label={W.cliLabel}
             hint={
               missing ? (
-                W.cliInstall(cliName(cli), INSTALL[cli] ?? '')
+                <span data-agent-cli-missing>
+                  {W.cliInstall(cliName(cli), INSTALL[cli] ?? '')}
+                  {/* Help is the service's: on your own server there is none to link to. */}
+                  {edition.help && (
+                    <>
+                      {' '}
+                      <a
+                        href={installHelp(cli)}
+                        target="_blank"
+                        rel="noreferrer"
+                        data-agent-cli-install-help
+                        className="underline underline-offset-4"
+                      >
+                        {W.cliInstallHelp}
+                      </a>
+                    </>
+                  )}
+                </span>
               ) : needsTrusted ? (
                 <span data-agent-cli-needs-trusted>{W.cliNeedsTrusted}</span>
               ) : heard ? (
@@ -593,14 +607,6 @@ function Stepper({ value, min, max, onStep }: { value: number; min: number; max:
    space and is never empty. */
 const DEFAULT = ''
 const OTHER = ' other'
-
-/* How each CLI is put on a computer, said under the picker when it is missing there. */
-const INSTALL: Record<string, string> = {
-  claude: 'npm install -g @anthropic-ai/claude-code',
-  codex: 'npm install -g @openai/codex',
-  grok: 'curl -fsSL https://x.ai/cli/install.sh | bash',
-  cursor: 'curl https://cursor.com/install -fsS | bash',
-}
 
 /* ----------------------------------------------------------- capabilities */
 

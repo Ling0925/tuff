@@ -89,14 +89,23 @@ pressed to open the thread.
 
 ## Opening beside the room
 
-A thread opened beside the room widens what the room stands in, and the
-project's bar over it widens with it — the bar is over the work, and the
-work is now two columns. Both go over one fifth of a second on a strong
-ease-out while the thread grows from nothing by the same amount, so the
-room keeps its width and only the edges move. Closing is the same way
-back: the pane is kept for that fifth of a second while it folds to nothing
-and the frame and the bar narrow with it. With reduced motion, nothing
-slides.
+A thread opened beside the room widens what the room stands in — the work
+is now two columns. The width is taken in one step and what moves is
+drawn with transform and opacity, over one fifth of a second on a strong
+ease-out: the pane slides sixteen pixels in from the right and fades up,
+and the room slides from where it stood to where it now stands. Closing is
+the same way back: the pane slides out and fades for that fifth of a
+second while the room keeps its place, and then the room widens and slides
+back to the middle. What was shared in a room opens and shuts the same way.
+With reduced motion, nothing slides.
+
+It used to ease the frame's width while the pane grew from nothing, which
+kept the room's width only while the window had room for both at full
+width. Where it had not — a project's Chat tab at 1440 — the room's column
+changed width on every frame, and every picture in it was laid out again
+each frame, stepping through nine or eleven sizes as the panel shut (the
+author, 2 December 2026). Now each picture changes size once at most, and
+a browser test records every frame to hold it there.
 
 Its head — "Thread", the room's name, the × — stands sixteen pixels below
 the line over it, as the room's own head stands off its bar's edge; it sat

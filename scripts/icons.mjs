@@ -18,6 +18,9 @@ const svg = readFileSync(svgPath, 'utf8')
 const square = svg.replace('rx="13.4054" fill="#393939"', 'rx="0" fill="#393939"')
 if (square === svg) throw new Error('icon.svg: the tile to square for iOS was not found')
 const b64 = (s) => 'data:image/svg+xml;base64,' + Buffer.from(s).toString('base64')
+// The tab's own drawing beside it, `icon-tab.svg`: the tile and the disc
+// without the well between them, which is all sixteen pixels can hold.
+const tab = readFileSync(svgPath.replace(/icon\.svg$/, 'icon-tab.svg'), 'utf8')
 
 /*
  * Drawn large and brought down, never drawn small.
@@ -72,7 +75,7 @@ await bake(b64(svg), 512, 0.1, 'icon-512.png')
 await bake(b64(square), 180, 0, 'apple-touch-icon.png')
 // The tab's, baked for the same reason: the browser draws an SVG favicon at
 // sixteen pixels, grain and all.
-await bake(b64(svg), 64, 0, 'favicon.png')
+await bake(b64(tab), 64, 0, 'favicon.png')
 
 /*
  * The mark the page shows while the app starts — `#splash` in

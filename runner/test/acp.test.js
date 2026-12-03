@@ -576,7 +576,7 @@ test('Cursor over ACP: `agent acp`, the model and thinking set on the session wh
 test('Antigravity over ACP only for "experimental_agy": "acp"', async (t) => {
   const { all, finish } = await acpScenario(t, {
     cli: 'agy',
-    version: '1.5.20',
+    version: '1.5.21',
     settings: { experimental_agy: 'acp' },
     cfg: { turn: [msg('Done.')] },
   })
@@ -830,6 +830,8 @@ test('review poc1: careful’s path and MCP checks cannot be stepped around', ()
     '.codex/x',
     '.gemini/x',
     '.agents/x',
+    '_agents/mcp_config.json',
+    '_AGENTS/plugins/p/mcp_config.json',
   ])
     refused(`edit ${f}`, { kind: 'edit', rawInput: { file_path: f } })
   refused('a move into .git', { kind: 'move', rawInput: { source: 'a.js', destination: '.git/hooks/post-checkout' } })

@@ -171,6 +171,36 @@ function pinboard() {
   return s.done()
 }
 
+/** The Calendar's agenda: a desk calendar on its feet, its month's days all
+    bare, and one day dashed where the first event would go. */
+function desk() {
+  const s = new Sheet()
+  const foot = (x: number) => {
+    const [o, c] = rings(x - 3, -8, x + 3, 12, 2.4, 0.8)
+    s.solid(o, c, 0, 3)
+  }
+  foot(10)
+  foot(58)
+  const [o, c] = rings(0, 0, 68, 4, 1.8, 0.6)
+  s.solid(o, c, 6, 54)
+  /* the month's band across the top of the page */
+  s.add(poly(s.onY(4, rrect(4, 44, 64, 50, 1.4))), 'lo')
+  /* four weeks of seven days, every one empty */
+  for (let row = 0; row < 4; row++)
+    for (let col = 0; col < 7; col++) {
+      const u = 6 + col * 8
+      const w = 34 - row * 7.6
+      const cell = rrect(u, w, u + 6.4, w + 6, 1)
+      /* the day the first event would go on */
+      if (row === 1 && col === 3) s.add(poly(s.onY(4, cell)), 'hi-dash')
+      else s.add(poly(s.onY(4, cell)), 'lo')
+    }
+  /* the two rings it hangs from */
+  s.ball(22, 2, 56, 2, 'hi')
+  s.ball(46, 2, 56, 2, 'hi')
+  return s.done()
+}
+
 /** Activity: an abacus standing on its plank, every bead still at the start. */
 function abacus() {
   const s = new Sheet()
@@ -307,6 +337,7 @@ export const DRAWINGS = {
   cubbies,
   plinth,
   loupe,
+  desk,
 }
 
 export type ArtName = keyof typeof DRAWINGS

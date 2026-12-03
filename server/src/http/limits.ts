@@ -1,5 +1,6 @@
 import { timingSafeEqual } from 'node:crypto'
 import type { MiddlewareHandler } from 'hono'
+import { EVENT_EARLIEST, EVENT_LATEST } from '@tracker/shared-schema'
 import type { AuthContext } from '../auth/context.js'
 import { sql, withActor, withoutActor, type Sql } from '../db.js'
 
@@ -37,6 +38,72 @@ export const PER_WORKSPACE = 6000
  * than in front of it; until it is known the floor stands.
  */
 export const PER_SEAT = 60
+
+/*
+ * How much a project may be given of the things that shape it — its lists
+ * and its labels — whoever is asking. A board of fifty columns or a picker
+ * of two hundred words is past anything a team arranges by hand, and a loop
+ * through a tool would otherwise make them until the rate limit stopped it,
+ * every one drawn on every screen of the project.
+ */
+export const LISTS_A_PROJECT = 50
+export const LABELS_A_PROJECT = 200
+/* Copies of a project a token may make in an hour: each is a project with
+   all the source's lists, labels and tasks, made in one request. */
+export const COPIES_A_TOKEN_AN_HOUR = 5
+
+/*
+ * A written document downloaded as a page.
+ *
+ * The page carries its pictures' bytes, so one export holds them in this
+ * process while it is made and sent: a document of six large pictures was
+ * thirty-five megabytes going out and nearly ninety held, and nothing
+ * stopped one person asking for it ten times at once (the review of
+ *). So, per process, because memory is:
+ *
+ * - `picture`: one picture's bytes, past which it is its link alone;
+ * - `pictures`: all of a page's together, counting what was read and
+ *   turned out not to be a picture;
+ * - `most`: pages being made or sent at once; past it the next is refused
+ *   with a `Retry-After`, not queued;
+ * - `perCaller`: of those, how many one person may hold;
+ * - `holdMs`: how long a page may take to be taken, after which it is
+ *   dropped and its place given back — a reader who never reads is not a
+ *   place held for ever.
+ *
+ * Kept in one object so a test can shorten them; nothing else writes it.
+ */
+export const exporting = {
+  picture: 5 * 1024 * 1024,
+  pictures: 10 * 1024 * 1024,
+  most: 3,
+  perCaller: 1,
+  holdMs: 5 * 60_000,
+}
+
+let exportsOpen = 0
+const exportsHeld = new Map<string, number>()
+
+/** A place for one page, or null when the process or this person has none left; the function gives it back, once. */
+export function takeExport(caller: string): (() => void) | null {
+  const mine = exportsHeld.get(caller) ?? 0
+  if (exportsOpen >= exporting.most || mine >= exporting.perCaller) return null
+  exportsOpen++
+  exportsHeld.set(caller, mine + 1)
+  let given = false
+  return () => {
+    if (given) return
+    given = true
+    exportsOpen--
+    const left = (exportsHeld.get(caller) ?? 1) - 1
+    if (left > 0) exportsHeld.set(caller, left)
+    else exportsHeld.delete(caller)
+  }
+}
+
+/** How many pages are being made or sent, for the tests. */
+export const openExports = () => exportsOpen
+
 const sizes = new Map<string, { n: number; at: number }>()
 export function workspaceAllowance(workspaceId: string): number {
   const had = sizes.get(workspaceId)
@@ -539,3 +606,49 @@ export const rateLimit: MiddlewareHandler<{ Variables: { ctx: AuthContext } }> =
  * the tests do not need one: they spend against keys that are unique to the
  * run.
  */
+
+/* A day as a task's dates are written, and a real one: `2026-02-30` is not. */
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/
+export function realDay(s: string | undefined): s is string {
+  if (!s || !DAY_RE.test(s)) return false
+  const d = new Date(`${s}T00:00:00Z`)
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s
+}
+/** The most days one range read may ask about: a month's six weeks and room to spare. */
+export const RANGE_MOST = 100
+
+/**
+ * The days a range asks about, or why it cannot be read: both ends real
+ * days of four-digit years, in order, no wider than `RANGE_MOST`.
+ * A year past 9999 is written `+010000-…`, which
+ * sorts before `9999-…` as text, and is never a range (the second review of
+ * 2 December 2026); the events' reads hold theirs to the days an event may
+ * be on (`eventDays`). A cursor is the start of the last row and its id.
+ */
+export function rangeOf(
+  from: string | undefined,
+  to: string | undefined,
+  cursor: string | undefined,
+): { from: string; to: string; at: { day: string; id: string } | null } | null {
+  if (!realDay(from) || !realDay(to) || from > to) return null
+  if ((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000 >= RANGE_MOST) return null
+  if (!cursor) return { from, to, at: null }
+  const cut = cursor.indexOf('|')
+  const day = cursor.slice(0, cut)
+  const id = cursor.slice(cut + 1)
+  if (cut === -1 || !realDay(day) || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return null
+  return { from, to, at: { day, id } }
+}
+
+/**
+ * A range's days held to those an event may be on, 1970 to 2199, or null
+ * when none of them is — the week of 1 January 1970 is its days from the
+ * first, and a range past 2199 has no events. Clamped rather than refused
+ * (the third review of 2 December 2026): a calendar's week across either
+ * end is a week like another.
+ */
+export function eventDays(range: { from: string; to: string }): { from: string; to: string } | null {
+  const from = range.from < EVENT_EARLIEST ? EVENT_EARLIEST : range.from
+  const to = range.to > EVENT_LATEST ? EVENT_LATEST : range.to
+  return from > to ? null : { from, to }
+}

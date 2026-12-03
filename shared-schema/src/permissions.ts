@@ -113,6 +113,16 @@ export const Action = z.enum([
    */
   'file.delete',
   /*
+   * An event — the fifth entity. Made by whoever
+   * may make a task here (the `task.create` right), and deleted as a task
+   * is: one's own as one's own words, somebody else's with `task.delete`.
+   * Changing one is `content.edit.own` / `content.edit.any`, as a task's.
+   * Its own names rather than the task's, so an endpoint says what it is
+   * asking about and the screen's `can` list says it of events.
+   */
+  'event.create',
+  'event.delete',
+  /*
    * Naming the agent that takes a list's new tasks.
    * Whoever may arrange the project's lists (`task.create`), in person:
    * never an agent and never through a token, since "give every new task
@@ -408,6 +418,8 @@ const BY_RIGHT: Partial<Record<Action, Right>> = {
   'task.delete': 'task.delete',
   /* Others' rows in Docs, by the right that deletes others' tasks. */
   'file.delete': 'task.delete',
+  /* An event is made by whoever may make a task. */
+  'event.create': 'task.create',
   /* The list's agent, by the right that arranges the lists. */
   'list.agent': 'task.create',
   'channel.create': 'channel.create',
@@ -600,6 +612,8 @@ export const NEVER_VIA_MCP: readonly Action[] = [
   'task.delete',
   'channel.delete',
   'file.delete',
+  /* An event's too, one's own included, as a task's. */
+  'event.delete',
   /* Who reads a document is a person's press — "share this with everyone"
      is a sentence anybody can write in a task. */
   'file.share',
@@ -609,6 +623,12 @@ export const NEVER_VIA_MCP: readonly Action[] = [
      already was — the rights are never set through a token either. "Take
      everyone off the project" is a sentence anybody can write in a task. */
   'project.member.remove',
+  /* And putting somebody on one, the other half of the same decision.
+     Adding is any member's in person, but through a token it reached every
+     project the person was on: "put my agent on this project", or
+     somebody nobody asked for on a private one, is a sentence anybody can
+     write in a task. */
+  'project.member.add',
   /* The same question about yourself. A token is the person's, and "leave
      every project you are on" is as easy a sentence to plant as the other. */
   'project.leave',
@@ -656,7 +676,7 @@ const NEVER_AN_AGENT: readonly Action[] = [
   'workspace.create', 'workspace.enter', 'workspace.confirm',
   'project.create', 'project.member.add', 'project.member.remove', 'project.leave', 'project.archive', 'project.tools',
   'people.invite', 'people.role', 'members.read', 'agent.connect', 'agent.manage', 'agent.remove', 'agent.work.read', 'token.issue.own',
-  'channel.create', 'channel.create.workspace', 'channel.delete', 'task.delete', 'file.delete', 'file.share', 'post.publish', 'time.any', 'feedback.manage',
+  'channel.create', 'channel.create.workspace', 'channel.delete', 'task.delete', 'file.delete', 'event.delete', 'file.share', 'post.publish', 'time.any', 'feedback.manage',
   'instance', 'task.remind', 'message.remind', 'post.remind', 'post.seen', 'file.seen', 'message.schedule', 'hook.manage', 'question.answer', 'workspace.leave', 'channel.leave', 'list.agent',
   'file.for_agents',
 ]
@@ -809,6 +829,19 @@ export function can(action: Action, input: PermissionInput): boolean {
    * and the owner is the only person who holds them without being given
    * them.
    */
+  /*
+   * Deleting an event: one's own as one's own words are changed, somebody
+   * else's by the right that deletes somebody else's task — the task's own
+   * rule, said here rather than beside the endpoint. The stops above
+   * (a token, an agent) have already said no.
+   */
+  if (action === 'event.delete') {
+    if (input.isAuthor === true) return can('content.edit.own', input)
+    if (role === 'owner') return true
+    if (input.inProject === false) return false
+    return has(input, 'task.delete') || has(input, 'manage')
+  }
+
   if (MANAGING.includes(action)) {
     return role === 'owner' || has(input, 'manage')
   }

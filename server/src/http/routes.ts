@@ -50,6 +50,7 @@ import { confirming } from './confirming.js'
 import { tokens } from './tokens.js'
 import { posts } from './posts.js'
 import { tasks } from './tasks.js'
+import { events } from './events.js'
 import { reminders } from './reminders.js'
 import { seen } from './seen.js'
 import { scheduled } from './scheduled.js'
@@ -60,6 +61,7 @@ import { search } from './search.js'
 import { authLimit, clientOf, fromOurEdge, guess, metaOf, onThisMachine, rateLimit, reask, spendOn } from './limits.js'
 import { workspaces } from './workspaces.js'
 import { chat } from './chat.js'
+import { shared } from './shared.js'
 import { inbox } from './inbox.js'
 import { overview } from './overview.js'
 import { webhooks } from './webhooks.js'
@@ -93,6 +95,7 @@ import { onlyLocalhost } from '../tryLocalhost.js'
 import { usedAs } from './used.js'
 import { hostOf, usableHere } from '../host.js'
 import { verifyAccessToken } from '../auth/tokens.js'
+import { oneAssignee } from '../oneAssignee.js'
 
 type Vars = { ctx: AuthContext }
 
@@ -141,6 +144,9 @@ export const answerError = (e: Error, c: Context) => {
   if (code === 'P0001' && (e as Error).message === 'project_importing') {
     return c.json({ error: { code: 'conflict', message: 'This project is still being imported. Try again when it’s done.' } }, 409)
   }
+  /* Several people on a task of a project that keeps it to one, from a
+     path that did not ask first — migration 356. */
+  if (code === 'P0001' && (e as Error).message === 'one_assignee') return c.json(oneAssignee, 422)
   /* An account, or the confirmation of an address, refused on your own
      server with sign-up closed — migration 202.
      Wherever it came from: the database decides, not the route. */
@@ -257,8 +263,8 @@ const BODIES: readonly { method: string; path: RegExp; max: number; said: boolea
   { method: 'POST', path: /^\/api\/conversations\/[^/]+\/messages$/, max: BODY_MOST.said, said: true },
   { method: 'PATCH', path: /^\/api\/messages\/[^/]+$/, max: BODY_MOST.said, said: true },
   { method: 'POST', path: /^\/api\/board\/(app\/task|tasks)\/[^/]+\/comments$/, max: BODY_MOST.said, said: true },
-  { method: 'POST', path: /^\/api\/projects\/[^/]+\/(tasks|posts)$/, max: BODY_MOST.page, said: false },
-  { method: 'PATCH', path: /^\/api\/(tasks|posts|steps)\/[^/]+$/, max: BODY_MOST.page, said: false },
+  { method: 'POST', path: /^\/api\/projects\/[^/]+\/(tasks|posts|events)$/, max: BODY_MOST.page, said: false },
+  { method: 'PATCH', path: /^\/api\/(tasks|posts|steps|events)\/[^/]+$/, max: BODY_MOST.page, said: false },
   { method: 'POST', path: /^\/api\/tasks\/[^/]+\/steps$/, max: BODY_MOST.page, said: false },
   { method: 'POST', path: /^\/api\/board\/(tasks|app\/tasks)$/, max: BODY_MOST.page, said: false },
   { method: 'PATCH', path: /^\/api\/board\/(tasks\/[^/]+|app\/task\/[^/]+)$/, max: BODY_MOST.page, said: false },
@@ -1283,6 +1289,8 @@ app.route('/api', people)
 app.route('/api', tokens)
 app.route('/api', posts)
 app.route('/api', tasks)
+/* The fifth entity. */
+app.route('/api', events)
 /* Remind me, on a task, a message or an announcement. */
 app.route('/api', reminders)
 /* Seen by, on an announcement and a document. */
@@ -1294,6 +1302,8 @@ app.route('/api', files)
 app.route('/api', versions)
 app.route('/api', search)
 app.route('/api', chat)
+/* What was shared in a room. */
+app.route('/api', shared)
 app.route('/api', roomHooks)
 app.route('/api', inbox)
 app.route('/api', overview)

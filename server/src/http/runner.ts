@@ -197,7 +197,39 @@ const Hello = z.object({
     )
     .max(5),
   running: z.array(z.uuid()).max(20).default([]),
+  /* The runs whose CLI takes a message while it works, now — "A message
+     while it works". Absent from a runner from before it: none. */
+  listening: z.array(z.uuid()).max(20).default([]),
+  /* The messages handed to its runs that it gave the CLI since the last hello. */
+  took: z.array(z.uuid()).max(50).default([]),
 })
+
+/** A message handed to a run under way, as the hello's answer carries it. */
+type Handed = { id: string; run_id: string; by_name: string | null; text: string | null; path: string | null }
+
+/**
+ * The messages waiting for this agent's runs that take them: handed to a
+ * run going and listening, neither given to the CLI yet nor sent back.
+ * Read as the agent, under row-level security — a message it cannot read
+ * is not handed, and goes back to the queue when the run ends. The text is
+ * the message's words, at most 4 000 characters; the runner flattens it
+ * and passes it as data.
+ */
+function waiting(tx: Tx, ctx: AuthContext) {
+  return tx<Handed[]>`
+    select h.id, h.run_id, coalesce(m.said_as, a.name) as by_name,
+           left((select string_agg(x #>> '{}', '') from jsonb_path_query(m.body, 'strict $.**.text') x), 4000) as text,
+           r.path || '/' || m.id as path
+    from agent_run_message h
+    join agent_run r on r.id = h.run_id
+    join message m on m.id = h.message_id
+    left join actor a on a.id = m.author_id
+    where r.agent_id = ${ctx.actorId} and r.workspace_id = ${ctx.workspaceId}
+      and r.state = 'running' and r.listening
+      and h.taken_at is null and h.fell_back_at is null and m.deleted_at is null
+    order by h.handed_at, h.id
+    limit 20`
+}
 
 /**
  * Every 30 seconds, and every five while a run is going: where it is, what
@@ -211,7 +243,8 @@ runner.post('/runner/hello', async (c) => {
   const body = Hello.safeParse(await c.req.json().catch(() => null))
   if (!body.success) return c.json({ error: { code: 'invalid' } }, 400)
   const b = body.data
-  const stop = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
+  const site = origin(c)
+  const { stop, messages } = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
     await tx`
       insert into agent_runner (agent_id, workspace_id, machine, version, clis, skills, mcp, hello_at)
       values (${ctx.actorId}, ${ctx.workspaceId}, ${b.machine}, ${b.version}, ${tx.json(b.clis as never)},
@@ -231,14 +264,34 @@ runner.post('/runner/hello', async (c) => {
           and (skills is distinct from coalesce(${skills}::jsonb, skills)
                or mcp is distinct from coalesce(${mcp}::jsonb, mcp))`
     }
-    return tx<{ id: string }[]>`
+    /* What it gave the CLI, then which of its runs take a message now:
+       only the running ones this runner says it runs — a second runner on
+       the same token says its own, and neither turns the other's off — and
+       only when that changed. */
+    if (b.took.length) await tx`select agent_run_messages_took(${b.took}::uuid[])`
+    await tx`
+      update agent_run set listening = (id = any(${b.listening}::uuid[]))
+      where agent_id = ${ctx.actorId} and workspace_id = ${ctx.workspaceId} and state = 'running'
+        and id = any(${b.running}::uuid[])
+        and listening is distinct from (id = any(${b.listening}::uuid[]))`
+    const stop = await tx<{ id: string }[]>`
       select id from agent_run
       where agent_id = ${ctx.actorId} and workspace_id = ${ctx.workspaceId}
         and ((state = 'running' and stop_asked_at is not null)
              or (id = any(${b.running}::uuid[]) and state <> 'running'))
       order by queued_at`
+    return { stop, messages: await waiting(tx, ctx) }
   })
-  return c.json({ stop: stop.map((r) => r.id) })
+  return c.json({
+    stop: stop.map((r) => r.id),
+    messages: messages.map((m) => ({
+      id: m.id,
+      run_id: m.run_id,
+      by_name: m.by_name ?? '',
+      text: m.text ?? '',
+      link: m.path ? `${site}${m.path}` : null,
+    })),
+  })
 })
 
 /**
@@ -545,6 +598,8 @@ const Finish = z.object({
   model: z.string().trim().min(1).max(80).nullish(),
   tokens: z.object({ input: Count, output: Count, cache_read: Count.nullish(), cache_write: Count.nullish() }).nullish(),
   cost_usd: z.number().min(0).lt(100_000_000).nullish(),
+  /* Messages handed to the run that it gave the CLI and no hello has said yet. */
+  took: z.array(z.uuid()).max(50).optional(),
 })
 
 /** What a spend line calls the CLI. */
@@ -576,6 +631,9 @@ runner.post('/runner/runs/:id/finish', async (c) => {
     const run = await ownRun(tx, ctx, c.req.param('id'))
     if (!run) return 'missing' as const
     if (run.state !== 'running') return 'finished' as const
+    /* What the CLI had, said before the run ends: what it never had goes
+       back to the queue as the state changes (`agent_run_messages_fall_back`). */
+    if (b.took?.length) await tx`select agent_run_messages_took(${b.took}::uuid[])`
     await tx`
       update agent_run set
         state = ${b.outcome}, finished_at = now(),
@@ -647,6 +705,8 @@ type Row = {
   steps_count: number
   /** In a room: the message that woke it, and the thread it is in. */
   woke: { id: string; parent_id: string | null } | null
+  /** In a room: the last message handed to it while it works and not answered yet. */
+  handed: { message_id: string; thread_id: string | null; taken: boolean } | null
 }
 
 /** A moment as the cursors write it, to the microsecond. */
@@ -699,7 +759,21 @@ function runRows(tx: Tx, which: Which, cursor: { at: string; id: string | null }
                         and (select count(*) from conversation_member cm
                              where cm.conversation_id = c.id and cm.deleted_at is null and cm.joined_at is not null) = 2))
              order by m.created_at desc
-             limit 1) end as woke
+             limit 1) end as woke,
+           /* In a room, while it runs: the last message handed to it
+              there that it has not answered yet — one of its own after it
+              in the room is the answer — so the screen says it has it,
+              in the thread that message is in. */
+           case when r.object_type = 'conversation' and r.state = 'running' then (
+             select json_build_object('message_id', h.message_id, 'thread_id', m.parent_id, 'taken', h.taken_at is not null)
+             from agent_run_message h join message m on m.id = h.message_id
+             where h.run_id = r.id and h.fell_back_at is null and m.deleted_at is null
+               and not exists (
+                 select 1 from message a
+                 where a.conversation_id = r.object_id and a.author_id = r.agent_id
+                   and a.created_at > h.handed_at and a.deleted_at is null)
+             order by h.handed_at desc
+             limit 1) end as handed
     from agent_run r
     join actor ga on ga.id = r.agent_id
     left join agent g on g.actor_id = r.agent_id and g.deleted_at is null
@@ -746,6 +820,7 @@ function shaped(ctx: AuthContext, r: Row, mine: Side) {
     tokens_cache_read,
     tokens_cache_write,
     woke,
+    handed,
     ...rest
   } = facedAs(r as unknown as Record<string, unknown>, 'agent_avatar', 'agent_avatar_url') as unknown as Row & {
     agent_avatar_url: string | null
@@ -762,7 +837,9 @@ function shaped(ctx: AuthContext, r: Row, mine: Side) {
             cache_write: n(tokens_cache_write),
           },
     can_stop: gives,
-    ...(r.object_type === 'conversation' ? { thread_id: woke?.parent_id ?? null, message_id: woke?.id ?? null } : {}),
+    ...(r.object_type === 'conversation'
+      ? { thread_id: woke?.parent_id ?? null, message_id: woke?.id ?? null, handed: handed ?? null }
+      : {}),
   }
 }
 

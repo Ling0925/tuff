@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { test, expect, type Page } from '@playwright/test'
-import { drawnWhole, login, openProject } from './helpers.js'
+import { drawnWhole, login, openProject, pickType } from './helpers.js'
 
 /**
  * A CSV, a Markdown file, a workbook and a Word file open over the page,
@@ -141,6 +141,8 @@ test('opening a picture fetches none of the parsers', async ({ page }) => {
   const name = `pic-${Date.now()}.png`
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64')
   await page.getByTestId('upload').setInputFiles({ name, mimeType: 'image/png', buffer: png })
+  /* The pictures, large. */
+  await pickType(page, 'images')
   const tile = page.locator('[data-picture-grid] [data-file]').filter({ hasText: name })
   await expect(tile).toHaveCount(1, { timeout: 20_000 })
   await tile.locator('[data-open-file]').click()

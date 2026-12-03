@@ -3,6 +3,7 @@ import { PROJECT_SETTINGS as W } from '../../words/projectSettings.js'
 import { api } from '../../data/api.js'
 import { known, ahead } from '../../data/ahead.js'
 import { rightsFor, RIGHT_HINT } from '../../data/rights.js'
+import { setSeveral } from '../../data/several.js'
 import { Icon } from '../icons.jsx'
 import { SectionHead, Panel, Switch as OnOff } from '../kit.jsx'
 import { type Member } from '../ProjectSettings.jsx'
@@ -212,6 +213,64 @@ export function TriageSwitch({ projectId, may, onChanged }: { projectId: string;
                 /* The lists read again, so the next visit opens on what
                    the press made rather than on what was there before. */
                 await ahead(path, true).catch(() => {})
+                await onChanged()
+              } finally {
+                setBusy(false)
+              }
+            }}
+          />
+        </div>
+      </Panel>
+    </section>
+  )
+}
+
+/**
+ * Several people on a task, or one. Off by
+ * default: the person picker on a task is a choice. Moves when pressed, the
+ * pickers with it (`data/several.ts`), and goes back if the server says no.
+ * Turning it off leaves the tasks that already have several as they are.
+ */
+export function SeveralSwitch({
+  projectId,
+  on: was,
+  may,
+  onChanged,
+}: {
+  projectId: string
+  on: boolean
+  may: boolean
+  onChanged: () => Promise<void> | void
+}) {
+  const [on, setOn] = useState(was)
+  const [busy, setBusy] = useState(false)
+  /* The project's answer wins whenever no press of ours is on its way. */
+  useEffect(() => {
+    if (!busy) setOn(was)
+  }, [was, busy])
+  return (
+    <section className="flex flex-col gap-3">
+      <SectionHead>{W.severalHead}</SectionHead>
+      <Panel>
+        <div className="flex min-h-[56px] items-center gap-4 px-4 py-3">
+          <span className="flex min-w-px flex-1 flex-col gap-1">
+            <span className="text-base text-ink">{W.severalOn}</span>
+            <span className="text-sm text-ink-3">{W.severalHint}</span>
+          </span>
+          <OnOff
+            testId="several-assignees"
+            said={W.severalOn}
+            on={on}
+            disabled={!may || busy}
+            onChange={async (next) => {
+              setOn(next)
+              setSeveral(projectId, next)
+              setBusy(true)
+              try {
+                await api(`/projects/${projectId}`, { method: 'PATCH', body: JSON.stringify({ several_assignees: next }) }).catch(() => {
+                  setOn(!next)
+                  setSeveral(projectId, !next)
+                })
                 await onChanged()
               } finally {
                 setBusy(false)

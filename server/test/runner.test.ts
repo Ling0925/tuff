@@ -1059,3 +1059,354 @@ test('a project reads its runs under way: queued, running with its step, gone wh
   })
   assert.match(plan, /agent_run_going_in_project/)
 })
+
+/*
+ * A message while it works. A second
+ * message in a room where the agent is already working is handed to the
+ * run under way when its runner says the CLI takes one, rather than
+ * queued behind it; the runner hears it in a hello and says it gave it to
+ * the CLI. A run that ends before that sends it back to the queue.
+ */
+type Handed = { id: string; run_id: string; by_name: string; text: string; link: string | null }
+type WithHanded = RoomRun & { handed?: { message_id: string; thread_id: string | null; taken: boolean } | null }
+const handedOf = (run: string) =>
+  owner<{ id: string; message_id: string; taken: boolean; fell_back: boolean; by_id: string; chain: number | null }[]>`
+    select id, message_id, taken_at is not null as taken, fell_back_at is not null as fell_back, by_id, chain
+    from agent_run_message where run_id = ${run} order by handed_at, id`
+
+test('a message to an agent at work in the room reaches its run: no second run, the runner hears it and says it took it', async () => {
+  const { yuri, yuriT, agent } = await setUp()
+  const room = (await send('POST', '/api/conversations/direct', yuriT, { actor_ids: [agent.id] })).body.id as string
+  const say = async (text: string) => {
+    const m = await send('POST', `/api/conversations/${room}/messages`, yuriT, { body: words(text) })
+    assert.equal(m.status, 201, JSON.stringify(m.body))
+    return m.body.id as string
+  }
+  await say('Run the full check')
+  await send('POST', '/api/runner/hello', agent.token, HELLO)
+  const run = (await send('POST', '/api/runner/claim', agent.token, CLAIM)).body.run as { id: string }
+
+  // Not said to listen yet: a message waits behind it, as before.
+  await say('Before it listens')
+  assert.deepEqual(
+    (await runsOf(agent.id)).map((r) => r.state),
+    ['running', 'queued'],
+  )
+  await owner`delete from agent_run where agent_id = ${agent.id} and state = 'queued'`
+
+  // Its runner says the CLI takes messages: the next one is handed to the run, and no run is queued.
+  const said = await send('POST', '/api/runner/hello', agent.token, { ...HELLO, running: [run.id], listening: [run.id] })
+  assert.equal(said.status, 200, JSON.stringify(said.body))
+  assert.deepEqual(said.body.messages, [])
+  const asked = await say('Which model are you on?')
+  assert.deepEqual(
+    (await runsOf(agent.id)).map((r) => r.state),
+    ['running'],
+    'no second run',
+  )
+  const [h] = await handedOf(run.id)
+  assert.equal(h!.message_id, asked)
+  assert.equal(h!.by_id, yuri.actorId)
+  assert.equal(h!.chain, 0)
+  assert.equal(h!.taken, false)
+
+  // The room says the run has it, on the room's own line.
+  let open = (await send('GET', `/api/conversations/${room}/runs?state=open`, yuriT)).body.runs as WithHanded[]
+  assert.equal(open.length, 1)
+  assert.deepEqual(open[0]!.handed, { message_id: asked, thread_id: null, taken: false })
+
+  // The runner hears it in the next hello: who, the words, where it opens.
+  const heard = await send('POST', '/api/runner/hello', agent.token, { ...HELLO, running: [run.id], listening: [run.id] })
+  const messages = heard.body.messages as Handed[]
+  assert.equal(messages.length, 1)
+  assert.equal(messages[0]!.id, h!.id)
+  assert.equal(messages[0]!.run_id, run.id)
+  assert.equal(messages[0]!.by_name, 'Yuri')
+  assert.equal(messages[0]!.text, 'Which model are you on?')
+  assert.ok(messages[0]!.link!.endsWith(`/chat/${room}/${asked}`), messages[0]!.link!)
+
+  // Another agent's runner cannot say it took it.
+  const boss = await makeOwner()
+  const p = await makeProject(boss.ctx, boss.workspaceId, 'Other')
+  const otherT = (await send('POST', '/api/agents', boss.token, { name: 'Other', project_ids: [p], reach: 'runner' })).body.token as string
+  assert.equal((await send('POST', '/api/runner/hello', otherT, { ...HELLO, took: [h!.id] })).status, 200)
+  assert.equal((await handedOf(run.id))[0]!.taken, false)
+
+  // It says it gave it to the CLI: taken, no longer handed out, and the room says so.
+  const took = await send('POST', '/api/runner/hello', agent.token, { ...HELLO, running: [run.id], listening: [run.id], took: [h!.id] })
+  assert.deepEqual(took.body.messages, [])
+  assert.equal((await handedOf(run.id))[0]!.taken, true)
+  open = (await send('GET', `/api/conversations/${room}/runs?state=open`, yuriT)).body.runs as WithHanded[]
+  assert.equal(open[0]!.handed!.taken, true)
+
+  // Its answer in the room ends the line's hand-off.
+  const reply = await send('POST', `/api/conversations/${room}/messages`, agent.token, { body: words('Opus.') })
+  assert.equal(reply.status, 201, JSON.stringify(reply.body))
+  open = (await send('GET', `/api/conversations/${room}/runs?state=open`, yuriT)).body.runs as WithHanded[]
+  assert.equal(open[0]!.handed, null)
+
+  // Finished: what it took stays taken, nothing goes back to the queue.
+  assert.equal((await send('POST', `/api/runner/runs/${run.id}/finish`, agent.token, { outcome: 'done' })).status, 200)
+  assert.deepEqual(
+    (await runsOf(agent.id)).map((r) => r.state),
+    ['done'],
+  )
+  assert.equal((await handedOf(run.id))[0]!.fell_back, false)
+
+  // A runner that stops listening hands nothing more: the next message is a run.
+  await say('Again')
+  const next = (await send('POST', '/api/runner/claim', agent.token, CLAIM)).body.run as { id: string }
+  await send('POST', '/api/runner/hello', agent.token, { ...HELLO, running: [next.id], listening: [next.id] })
+  await send('POST', '/api/runner/hello', agent.token, { ...HELLO, running: [next.id], listening: [] })
+  await say('Not listening now')
+  assert.deepEqual(
+    (await runsOf(agent.id)).map((r) => r.state),
+    ['done', 'running', 'queued'],
+  )
+  assert.equal((await handedOf(next.id)).length, 0)
+})
+
+test('a message handed to a run that ends before its CLI had it goes back to the queue; one the finish says it took does not', async () => {
+  const { yuriT, agent } = await setUp()
+  const room = (await send('POST', '/api/conversations/direct', yuriT, { actor_ids: [agent.id] })).body.id as string
+  const say = (text: string) => send('POST', `/api/conversations/${room}/messages`, yuriT, { body: words(text) })
+  await say('Start')
+  const run = (await send('POST', '/api/runner/claim', agent.token, CLAIM)).body.run as { id: string }
+  await send('POST', '/api/runner/hello', agent.token, { ...HELLO, running: [run.id], listening: [run.id] })
+  await say('First')
+  await say('Second')
+  const handed = await handedOf(run.id)
+  assert.equal(handed.length, 2)
+
+  // The finish says the CLI took the first; the second it never had.
+  const done = await send('POST', `/api/runner/runs/${run.id}/finish`, agent.token, { outcome: 'done', took: [handed[0]!.id] })
+  assert.equal(done.status, 200, JSON.stringify(done.body))
+  assert.deepEqual(
+    (await handedOf(run.id)).map((h) => [h.taken, h.fell_back]),
+    [
+      [true, false],
+      [false, true],
+    ],
+  )
+  assert.deepEqual(
+    (await runsOf(agent.id)).map((r) => [r.state, r.reason, r.object_id]),
+    [
+      ['done', 'mentioned', room],
+      ['queued', 'mentioned', room],
+    ],
+    'nothing is lost: one run queued for what it never had',
+  )
+
+  // Stopped with one waiting: the same.
+  const again = (await send('POST', '/api/runner/claim', agent.token, CLAIM)).body.run as { id: string }
+  await send('POST', '/api/runner/hello', agent.token, { ...HELLO, running: [again.id], listening: [again.id] })
+  await say('Third')
+  assert.equal((await handedOf(again.id)).length, 1)
+  await send('POST', `/api/runner/runs/${again.id}/finish`, agent.token, { outcome: 'stopped' })
+  assert.deepEqual(
+    (await runsOf(agent.id)).map((r) => r.state),
+    ['done', 'stopped', 'queued'],
+  )
+
+  // Ended by a reach changed, with one waiting: nothing is queued for a runner that is gone.
+  const third = (await send('POST', '/api/runner/claim', agent.token, CLAIM)).body.run as { id: string }
+  await send('POST', '/api/runner/hello', agent.token, { ...HELLO, running: [third.id], listening: [third.id] })
+  await say('Fourth')
+  assert.equal((await handedOf(third.id)).length, 1)
+  assert.equal((await send('PUT', `/api/agents/${agent.id}/reach`, yuriT, { reach: 'mcp' })).status, 200)
+  assert.deepEqual(
+    (await runsOf(agent.id)).map((r) => r.state),
+    ['done', 'stopped', 'failed'],
+  )
+})
+
+test('a message is handed only in the run’s own room, and only from somebody the agent takes work from', async () => {
+  const { project, yuriT, bobT, agent } = await setUp()
+  const channel = (await send('POST', `/api/projects/${project}/conversations`, yuriT, { name: `work-${Date.now()}` })).body.id as string
+  assert.equal((await send('POST', `/api/conversations/${channel}/messages`, yuriT, { body: naming(agent.id) })).status, 201)
+  const run = (await send('POST', '/api/runner/claim', agent.token, CLAIM)).body.run as { id: string; object_id: string }
+  assert.equal(run.object_id, channel)
+  await send('POST', '/api/runner/hello', agent.token, { ...HELLO, running: [run.id], listening: [run.id] })
+
+  // Bob may not give it work: his mention hands nothing and queues nothing.
+  assert.equal((await send('POST', `/api/conversations/${channel}/messages`, bobT, { body: naming(agent.id) })).status, 201)
+  assert.equal((await handedOf(run.id)).length, 0)
+  assert.deepEqual(
+    (await runsOf(agent.id)).map((r) => r.state),
+    ['running'],
+  )
+  const told = await send('POST', '/api/runner/hello', agent.token, { ...HELLO, running: [run.id], listening: [run.id] })
+  assert.deepEqual(told.body.messages, [])
+
+  // A line in the channel that does not name it is not for it.
+  assert.equal((await send('POST', `/api/conversations/${channel}/messages`, yuriT, { body: words('lunch?') })).status, 201)
+  assert.equal((await handedOf(run.id)).length, 0)
+
+  // Named in a thread of the same channel: handed, said on that thread.
+  const head = await send('POST', `/api/conversations/${channel}/messages`, bobT, { body: words('The deploy failed') })
+  const inThread = await send('POST', `/api/conversations/${channel}/messages`, yuriT, { body: naming(agent.id), parent_id: head.body.id })
+  const [h] = await handedOf(run.id)
+  assert.equal(h!.message_id, inThread.body.id)
+  const open = (await send('GET', `/api/conversations/${channel}/runs?state=open`, yuriT)).body.runs as WithHanded[]
+  assert.equal(open[0]!.handed!.thread_id, head.body.id)
+
+  // Named in another room: a run of its own there, not this one's.
+  const dm = (await send('POST', '/api/conversations/direct', yuriT, { actor_ids: [agent.id] })).body.id as string
+  assert.equal((await send('POST', `/api/conversations/${dm}/messages`, yuriT, { body: words('Elsewhere') })).status, 201)
+  assert.equal((await handedOf(run.id)).length, 1)
+  assert.deepEqual(
+    (await runsOf(agent.id)).map((r) => [r.state, r.object_id]),
+    [
+      ['running', channel],
+      ['queued', dm],
+    ],
+  )
+
+  // Stop pressed: nothing more is handed to it.
+  assert.equal((await send('POST', `/api/runs/${run.id}/stop`, yuriT)).status, 200)
+  assert.equal((await send('POST', `/api/conversations/${channel}/messages`, yuriT, { body: naming(agent.id) })).status, 201)
+  assert.equal((await handedOf(run.id)).length, 1)
+})
+
+/* A direct conversation of Yuri's with the agent, its run taken and listening. */
+async function listeningInDm(s: Awaited<ReturnType<typeof setUp>>) {
+  const room = (await send('POST', '/api/conversations/direct', s.yuriT, { actor_ids: [s.agent.id] })).body.id as string
+  const say = async (text: string) => {
+    const m = await send('POST', `/api/conversations/${room}/messages`, s.yuriT, { body: words(text) })
+    assert.equal(m.status, 201, JSON.stringify(m.body))
+    return m.body.id as string
+  }
+  await say('Start')
+  const run = (await send('POST', '/api/runner/claim', s.agent.token, CLAIM)).body.run as { id: string }
+  await send('POST', '/api/runner/hello', s.agent.token, { ...HELLO, running: [run.id], listening: [run.id] })
+  return { room, say, run }
+}
+const listens = async (run: string) =>
+  (await owner<{ listening: boolean }[]>`select listening from agent_run where id = ${run}`)[0]!.listening
+
+test('another runner on the same token neither turns this one’s run off nor says it took its messages; nor does another agent here', async () => {
+  const s = await setUp()
+  const { run, say } = await listeningInDm(s)
+  // A second runner on the same token, running nothing: this one's run still listens.
+  assert.equal((await send('POST', '/api/runner/hello', s.agent.token, { ...HELLO, running: [], listening: [] })).status, 200)
+  assert.equal(await listens(run.id), true)
+  await say('Handed')
+  const [h] = await handedOf(run.id)
+  assert.ok(h)
+  // Another agent of the same workspace, reached by runner: says it took it, and nothing changes.
+  const other = await send('POST', '/api/agents', s.yuriT, { name: 'Neighbour', project_ids: [s.project], reach: 'runner' })
+  assert.equal(other.status, 201)
+  const otherT = other.body.token as string
+  assert.equal((await send('POST', '/api/runner/hello', otherT, { ...HELLO, took: [h!.id] })).status, 200)
+  assert.equal((await handedOf(run.id))[0]!.taken, false)
+  // Nor through its finish of a run of its own.
+  const ownRoom = (await send('POST', '/api/conversations/direct', s.yuriT, { actor_ids: [other.body.agent_id as string] })).body
+    .id as string
+  await send('POST', `/api/conversations/${ownRoom}/messages`, s.yuriT, { body: words('Yours') })
+  const ownRun = (await send('POST', '/api/runner/claim', otherT, CLAIM)).body.run as { id: string }
+  assert.equal((await send('POST', `/api/runner/runs/${ownRun.id}/finish`, otherT, { outcome: 'done', took: [h!.id] })).status, 200)
+  assert.equal((await handedOf(run.id))[0]!.taken, false)
+  // The runner that runs it says it no longer listens: off.
+  await send('POST', '/api/runner/hello', s.agent.token, { ...HELLO, running: [run.id], listening: [] })
+  assert.equal(await listens(run.id), false)
+})
+
+test('at most twenty messages are handed to one run; the next waits behind it', async () => {
+  const s = await setUp()
+  const { run, say } = await listeningInDm(s)
+  await Promise.all(Array.from({ length: 21 }, (_, i) => say(`Message ${i}`)))
+  assert.equal((await handedOf(run.id)).length, 20)
+  assert.deepEqual(
+    (await runsOf(s.agent.id)).map((r) => r.state),
+    ['running', 'queued'],
+  )
+})
+
+test('a note that is not about the message being written queues a run as before: no message said, or one from another room or by somebody else', async () => {
+  const s = await setUp()
+  const { room, run } = await listeningInDm(s)
+  const elsewhere = (await send('POST', '/api/conversations/direct', s.yuriT, { actor_ids: [s.bob.actorId] })).body.id as string
+  const there = (await send('POST', `/api/conversations/${elsewhere}/messages`, s.yuriT, { body: words('Not here') })).body.id as string
+  const reply = (await send('POST', `/api/conversations/${room}/messages`, s.agent.token, { body: words('Mine') })).body.id as string
+  const [ws] = await owner<{ workspace_id: string }[]>`select workspace_id from conversation where id = ${room}`
+  /* A mention note written by hand, as the application would, with what `app.said_message` says. */
+  const note = (said: string | null) =>
+    owner.begin(async (tx) => {
+      await tx`select set_config('app.agent_chain', '0', true)`
+      if (said) await tx`select set_config('app.said_message', ${said}, true)`
+      await tx`
+        insert into notification (id, workspace_id, actor_id, reason, object_type, object_id, by_id)
+        values (gen_random_uuid(), ${ws!.workspace_id}, ${s.agent.id}, 'mentioned', 'conversation', ${room}, ${s.yuri.actorId})`
+    })
+  for (const said of [null, there, reply, 'not-a-uuid']) {
+    await note(said)
+    assert.equal((await handedOf(run.id)).length, 0, String(said))
+    assert.deepEqual(
+      (await runsOf(s.agent.id)).map((r) => r.state),
+      ['running', 'queued'],
+      String(said),
+    )
+    await owner`delete from agent_run where agent_id = ${s.agent.id} and state = 'queued'`
+  }
+})
+
+test('an agent’s hand-off to an agent at work reaches it while the chain allows, and the third in a row reaches nothing', async () => {
+  const boss = await makeOwner()
+  const p = await makeProject(boss.ctx, boss.workspaceId, 'Relay')
+  const made = async (name: string) => {
+    const r = await send('POST', '/api/agents', boss.token, { name, project_ids: [p], reach: 'runner' })
+    assert.equal(r.status, 201, JSON.stringify(r.body))
+    return { id: r.body.agent_id as string, token: r.body.token as string }
+  }
+  const a = await made('Ada')
+  const b = await made('Bea')
+  const channel = (await send('POST', `/api/projects/${p}/conversations`, boss.token, { name: `relay-${Date.now()}` })).body.id as string
+  const post = async (token: string, who: string) =>
+    assert.equal((await send('POST', `/api/conversations/${channel}/messages`, token, { body: naming(who) })).status, 201)
+  const takeAndListen = async (g: { token: string }) => {
+    const r = (await send('POST', '/api/runner/claim', g.token, CLAIM)).body.run as { id: string }
+    await send('POST', '/api/runner/hello', g.token, { ...HELLO, running: [r.id], listening: [r.id] })
+    return r
+  }
+  await post(boss.token, a.id)
+  const runA = await takeAndListen(a)
+  await post(a.token, b.id)
+  const runB = await takeAndListen(b)
+  // Bea back to Ada: the second in a row, handed to Ada's run with its count.
+  await post(b.token, a.id)
+  const toA = await handedOf(runA.id)
+  assert.equal(toA.length, 1)
+  assert.equal(toA[0]!.chain, 2)
+  // Ada to Bea again: the third, which the chain stops — no note, so nothing handed and nothing queued.
+  await post(a.token, b.id)
+  assert.equal((await handedOf(runB.id)).length, 0)
+  assert.deepEqual(
+    (await runsOf(b.id)).map((r) => r.state),
+    ['running'],
+  )
+})
+
+test('a message sent back to the queue is asked again: from somebody no longer in the workspace, nothing is queued', async () => {
+  const s = await setUp()
+  assert.equal((await send('PATCH', `/api/agents/${s.agent.id}`, s.yuriT, { takes_work_from: 'project' })).status, 200)
+  const channel = (await send('POST', `/api/projects/${s.project}/conversations`, s.yuriT, { name: `back-${Date.now()}` })).body
+    .id as string
+  assert.equal((await send('POST', `/api/conversations/${channel}/messages`, s.yuriT, { body: naming(s.agent.id) })).status, 201)
+  const run = (await send('POST', '/api/runner/claim', s.agent.token, CLAIM)).body.run as { id: string }
+  await send('POST', '/api/runner/hello', s.agent.token, { ...HELLO, running: [run.id], listening: [run.id] })
+  // Bob, whom it takes work from now, names it: handed.
+  assert.equal((await send('POST', `/api/conversations/${channel}/messages`, s.bobT, { body: naming(s.agent.id) })).status, 201)
+  assert.equal((await handedOf(run.id)).length, 1)
+  // Bob is put out of the workspace, and the run ends before its CLI had his message.
+  assert.equal((await send('DELETE', `/api/people/${s.bob.actorId}`, s.boss.token)).status, 200)
+  assert.equal((await send('POST', `/api/runner/runs/${run.id}/finish`, s.agent.token, { outcome: 'done' })).status, 200)
+  assert.deepEqual(
+    (await handedOf(run.id)).map((h) => [h.taken, h.fell_back]),
+    [[false, true]],
+  )
+  assert.deepEqual(
+    (await runsOf(s.agent.id)).map((r) => r.state),
+    ['done'],
+    'nothing queued for a message from somebody who is gone',
+  )
+})

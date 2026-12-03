@@ -11,6 +11,7 @@ import { TypingLine } from './typing.jsx'
 import { quoteOf } from './quote.js'
 import { ScheduledOverLine, scheduleFrom } from './scheduledRows.jsx'
 import { type Message } from './lines.jsx'
+import { oneOther } from '../Sidebar.jsx'
 import { type ChatProps } from '../Chat.jsx'
 import { type RoomHistory } from './useRoomHistory.js'
 import { type RoomTools } from './useRoomTools.jsx'
@@ -258,6 +259,7 @@ export function roomView({
                         roomId={roomId}
                         onEdit={edit}
                         onDelete={remove}
+                        atButton={!oneOther(room)}
                         {...(roomId ? { onQuote: (q: Message) => field.current?.quote(quoteOf(q, roomId)) } : {})}
                       />
                     </div>
@@ -368,6 +370,7 @@ export function roomView({
                 onTyping={() => sayTyping(null)}
                 onEditLast={() => editLastIn(sheet.current, () => field.current?.focus())}
                 onSchedule={scheduleFrom({ roomId, parentId: null, attach, field })}
+                atButton={!oneOther(room)}
               />
             </>
           )}

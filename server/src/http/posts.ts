@@ -1,6 +1,7 @@
 import { Hono } from 'hono'
 import { z } from 'zod'
-import { RichBody } from './body.js'
+import { BODY_MOST, RichBody } from './body.js'
+import { applyEdits, EDITS_MOST, EditRefused, WORDS_MOST } from '../mcp/edits.js'
 import { v7 as uuidv7 } from 'uuid'
 import { withActor, type Tx } from '../db.js'
 import { facedAs } from '../storage.js'
@@ -333,16 +334,39 @@ posts.patch('/posts/:id', async (c) => {
      announcement — MCP's update_post with only a title did exactly that. */
   const body = Body.omit({ body: true, publish: true, audience: true })
     .partial()
-    .extend({ body: RichBody.optional() })
+    .extend({
+      body: RichBody.optional(),
+      /* Some of its words changed in place, on the body as it is under this
+         request's lock. Never with `body`. */
+      edits: z
+        .array(z.object({ old: z.string().min(1).max(WORDS_MOST), new: z.string().max(WORDS_MOST), all: z.boolean().optional() }).strict())
+        .min(1)
+        .max(EDITS_MOST)
+        .optional(),
+    })
     .safeParse(await c.req.json().catch(() => ({})))
   if (!body.success) return c.json({ error: { code: 'invalid' } }, 400)
+  if (body.data.edits && body.data.body !== undefined)
+    return c.json({ error: { code: 'invalid', message: 'Send a body or edits, not both.' } }, 400)
+  let replaced: number | undefined
 
   const result = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
-    const [row] = await tx<{ author_id: string; project_id: string; audience: string }[]>`
-      select author_id, project_id, audience from post where id = ${id} and deleted_at is null
+    const [row] = await tx<{ author_id: string; project_id: string; audience: string; body: unknown }[]>`
+      select author_id, project_id, audience, body from post where id = ${id} and deleted_at is null
       for update`
     if (!row) return 'missing' as const
     if (!mayChange(ctx, row.author_id, row.project_id, await agentsConnector(tx, ctx, row.author_id))) return 'forbidden' as const
+    /* Its words changed in place, asked after the right, on the body this row holds now. */
+    if (body.data.edits) {
+      try {
+        const point = applyEdits(row.body, body.data.edits, BODY_MOST.page)
+        body.data.body = point.body as never
+        replaced = point.replaced
+      } catch (e) {
+        if (e instanceof EditRefused) return { not_edited: e.message }
+        throw e
+      }
+    }
 
     await tx`
       update post set
@@ -361,9 +385,10 @@ posts.patch('/posts/:id', async (c) => {
       })
     return 'ok' as const
   })
+  if (typeof result === 'object') return c.json({ error: { code: 'not_edited', message: result.not_edited } }, 400)
   if (result === 'missing') return c.json(missing, 404)
   if (result === 'forbidden') return c.json(forbidden, 403)
-  return c.json({ ok: true })
+  return c.json({ ok: true, ...(replaced !== undefined ? { replaced } : {}) })
 })
 
 posts.delete('/posts/:id', async (c) => {

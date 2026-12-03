@@ -1,9 +1,9 @@
 import { test, expect, type Page } from '@playwright/test'
-import { add, drawnWhole, login, openProject } from './helpers.js'
+import { add, login, openProject, pickType } from './helpers.js'
 
 /**
- * A project's Recently Deleted, and each of Files' places at its own
- * address.
+ * A project's Recently Deleted, and Files' places and Type filter at their
+ * addresses.
  */
 const SHOTS = process.env.SHOTS_DIR ?? ''
 const shot = async (page: Page, name: string, target?: ReturnType<Page['locator']>) => {
@@ -43,21 +43,21 @@ test('a deleted document waits in Recently Deleted, comes back, and another goes
   const lose = `Lose me ${Date.now()}`
   await add(page, 'new-document', keep)
   await add(page, 'new-document', lose)
-  await page.locator('[data-docs-kind="docs"]').click()
   await everybodys(page)
   await deleteRow(page, keep)
 
-  /* At the foot of whose, under a line, drawn whole. */
-  const trigger = page.getByTestId('docs-whose')
-  const heights = await drawnWhole(page, '[role="menu"]:has([data-docs-whose])', () => trigger.click())
-  expect(heights).toHaveLength(1)
-  await expect(page.locator('[data-docs-whose="deleted"]')).toHaveText('Recently Deleted')
+  /* At the foot of the whose menu, under a hairline. */
+  await page.getByTestId('docs-whose').click()
+  const door = page.getByTestId('open-bin')
+  await expect(door).toHaveText('Recently Deleted')
   await shot(page, 'menu-dark', page.locator('main'))
-  await page.locator('[data-docs-whose="deleted"]').click()
+  await door.click()
 
-  /* Its own address, and every kind at once: no kind is chosen. */
+  /* Its own address, its path at the head, and every type at once: the
+     filters stand down. */
   await expect(page).toHaveURL(/\/files\/deleted$/)
-  await expect(page.locator('[data-docs-kind][data-on]')).toHaveCount(0)
+  await expect(page.getByTestId('folder-path').locator('[data-crumb-here]')).toHaveText('Recently Deleted')
+  await expect(page.getByTestId('docs-filter')).toHaveCount(0)
   const kept = page.locator('[data-bin-row]').filter({ hasText: keep })
   await expect(kept).toHaveCount(1, { timeout: 15_000 })
   await expect(kept).toContainText('Deleted by you')
@@ -68,13 +68,13 @@ test('a deleted document waits in Recently Deleted, comes back, and another goes
   await kept.getByTestId('bin-restore').click()
   await expect(kept).toHaveCount(0)
   expect((await restored).status()).toBe(200)
-  await page.locator('[data-docs-kind="docs"]').click()
-  await expect(page).toHaveURL(/\/files\/docs$/)
+  await page.getByTestId('folder-path').locator('[data-crumb="top"]').click()
+  await expect(page).toHaveURL(/\/files$/)
   await expect(page.locator('[data-file]').filter({ hasText: keep })).toHaveCount(1, { timeout: 15_000 })
 
   /* Another, for good: asked first, by name, then gone and 404. */
   await deleteRow(page, lose)
-  await page.goto(page.url().replace(/\/files\/docs$/, '/files/deleted'))
+  await page.goto(page.url().replace(/\/files$/, '/files/deleted'))
   const lost = page.locator('[data-bin-row]').filter({ hasText: lose })
   await expect(lost).toHaveCount(1, { timeout: 15_000 })
   await shot(page, 'bin-dark', page.locator('main'))
@@ -104,39 +104,44 @@ test('a deleted document waits in Recently Deleted, comes back, and another goes
   await expect(page.locator('[data-bin]')).toBeVisible({ timeout: 15_000 })
   await expect(page.locator('[data-bin-row]').filter({ hasText: lose })).toHaveCount(0)
 
-  /* A bare /files never settles on the bin. */
+  /* A bare /files is the top level, never the bin. */
   await page.goto(page.url().replace(/\/files\/deleted$/, '/files'))
-  await expect(page).toHaveURL(/\/files\/(docs|images|uploads|links)$/)
+  await expect(page.getByTestId('docs-filter')).toBeVisible({ timeout: 15_000 })
+  await expect(page).toHaveURL(/\/files$/)
 })
 
-test('each kind opens at its address, and back walks back through the tabs', async ({ page }) => {
+test('a type is a step in the address, back walks back through it, and a file closes back to it', async ({ page }) => {
   await openFiles(page)
   await add(page, 'new-document', `Walk ${Date.now()}`)
-  await page.locator('[data-docs-kind="docs"]').click()
-  await expect(page).toHaveURL(/\/files\/docs$/)
-  await page.locator('[data-docs-kind="images"]').click()
-  await expect(page).toHaveURL(/\/files\/images$/)
-  await page.locator('[data-docs-kind="links"]').click()
-  await expect(page).toHaveURL(/\/files\/links$/)
+  await pickType(page, 'docs')
+  await expect(page).toHaveURL(/\/files\?type=docs$/)
+  await pickType(page, 'images')
+  await expect(page).toHaveURL(/\/files\?type=images$/)
+  await pickType(page, 'links')
+  await expect(page).toHaveURL(/\/files\?type=links$/)
 
   await page.goBack()
-  await expect(page).toHaveURL(/\/files\/images$/)
-  await expect(page.locator('[data-docs-kind="images"]')).toHaveAttribute('data-on', 'true')
+  await expect(page).toHaveURL(/\/files\?type=images$/)
+  await expect(page.getByTestId('files-type').locator('[data-type="images"]')).toBeVisible()
   await page.goBack()
-  await expect(page).toHaveURL(/\/files\/docs$/)
-  await expect(page.locator('[data-docs-kind="docs"]')).toHaveAttribute('data-on', 'true')
+  await expect(page).toHaveURL(/\/files\?type=docs$/)
+  await expect(page.getByTestId('files-type').locator('[data-type="docs"]')).toBeVisible()
 
   /* Loaded straight from its address. */
-  await page.goto(page.url().replace(/\/files\/docs$/, '/files/uploads'))
-  await expect(page.locator('[data-docs-kind="uploads"]')).toHaveAttribute('data-on', 'true', { timeout: 15_000 })
+  await page.goto(page.url().replace(/\?type=docs$/, '?type=uploads'))
+  await expect(page.getByTestId('files-type').locator('[data-type="uploads"]')).toBeVisible({ timeout: 15_000 })
 
-  /* A document opened from Docs, and back is Docs. */
-  await page.locator('[data-docs-kind="docs"]').click()
+  /* A document opened under Docs: back is Docs, and so is its ×. */
+  await pickType(page, 'docs')
   await everybodys(page)
   await page.locator('[data-open-file]').first().click()
   await expect(page.getByTestId('file-name')).toBeVisible({ timeout: 15_000 })
   await expect(page).toHaveURL(/\/files\/\d+$/)
   await page.goBack()
-  await expect(page).toHaveURL(/\/files\/docs$/)
-  await expect(page.locator('[data-docs-kind="docs"]')).toHaveAttribute('data-on', 'true')
+  await expect(page).toHaveURL(/\/files\?type=docs$/)
+  await page.locator('[data-open-file]').first().click()
+  await expect(page.getByTestId('file-name')).toBeVisible({ timeout: 15_000 })
+  await page.getByTestId('close-file').click()
+  await expect(page).toHaveURL(/\/files\?type=docs$/)
+  await expect(page.getByTestId('files-type').locator('[data-type="docs"]')).toBeVisible()
 })

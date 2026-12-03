@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import postgres from 'postgres'
 import { app } from '../src/http/routes.js'
 import { closeRealtime } from '../src/realtime.js'
-import { addPerson, closeDb, makeOwner, makeProject } from './helpers.js'
+import { addPerson, closeDb, makeOwner, makeProject, severalOn } from './helpers.js'
 
 /*
  * A repeating task given to an agent is an agent on a schedule: each next
@@ -86,6 +86,8 @@ test('the next one of a repeating task wakes the agent it is given to, as a pers
 test('the people on a repeating task are not told of the next one', async () => {
   const boss = await makeOwner()
   const project = await makeProject(boss.ctx, boss.workspaceId, 'Quiet')
+  /* Several people on a task here. */
+  await severalOn(project)
   const made = await send('POST', '/api/agents', boss.token, { name: 'Helper', project_ids: [project], reach: 'webhook', url: HOOK })
   const agent = made.body.agent_id as string
   const sam = await addPerson(boss.ctx, boss.workspaceId, 'member', [project])

@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import {
+  pickType,
   add,
   close,
   login,
@@ -232,7 +233,8 @@ test('a project has four tabs, work first', async ({ page }) => {
    * exactly what happened to the old version of this.
    */
   const order = await page.locator('[data-tool]').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.tool ?? ''))
-  expect(order).toEqual(['tasks', 'messages', 'files', 'posts', 'activity', 'settings'])
+  /* The work, the talking about it, then the work by date. */
+  expect(order).toEqual(['tasks', 'messages', 'calendar', 'files', 'posts', 'activity', 'settings'])
 
   /*
    * And they answer the pointer the way the sidebar's rows do. They were
@@ -425,10 +427,10 @@ test('a link says where it goes, a picture shows in the list, and the list narro
   await expect(pic.locator('[data-file-thumb]')).toBeVisible({ timeout: 15_000 })
   await expect(pic.getByTestId('file-save')).toBeVisible()
 
-  await page.locator('[data-docs-kind="images"]').click()
+  await pickType(page, 'images')
   await expect(page.locator('[data-file][data-kind="link"]')).toHaveCount(0)
   await expect(pic).toBeVisible()
-  await page.locator('[data-docs-kind="links"]').click()
+  await pickType(page, 'links')
   await expect(link).toBeVisible()
   await expect(pic).toHaveCount(0)
 })
@@ -544,16 +546,16 @@ test('a project has settings of its own, beside its tools', async ({ page }) => 
   await openProject(page, name)
   await page.getByTestId('tool-settings').click()
 
-  // Four tools and the people on it, in the one place the project is about
+  // Five tools and the people on it, in the one place the project is about
   // itself rather than about what it holds.
-  await expect(page.locator('[data-tool-switch]')).toHaveCount(4)
+  await expect(page.locator('[data-tool-switch]')).toHaveCount(5)
   await expect(page.locator('[data-member]').first()).toBeVisible()
 
   // Named as the tabs name them, in the tabs' order — never the stored kind,
   // `posts` or `files`, which is what nobody reads.
-  const said = ['Tasks', 'Chat', 'Files', 'Announcements']
+  const said = ['Tasks', 'Chat', 'Calendar', 'Files', 'Announcements']
   await expect(page.locator('[data-tool-switch]')).toHaveText(said)
-  for (const [i, kind] of ['tasks', 'messages', 'files', 'posts'].entries()) {
+  for (const [i, kind] of ['tasks', 'messages', 'calendar', 'files', 'posts'].entries()) {
     await expect(page.getByTestId(`tool-${kind}`).first()).toContainText(said[i]!)
   }
 
@@ -691,13 +693,13 @@ test('a task can be given to somebody on the project', async ({ page }) => {
   // Only the people on it are shown until you go looking.
   await page.getByTestId('task-assignees').click()
   // The person signed in, by name: the second row is whoever sorts there.
-  // A press puts them on or takes them off, so only if they are not on it
-  // already — a new task can start as its maker's.
+  // One person on a task, the project's default: a pick is the answer and
+  // closes the menu, and picking whoever has it already keeps them on it.
   const dev = page.locator('[data-who-pick]').filter({ hasText: 'Dev' }).first()
-  if ((await dev.getAttribute('aria-checked')) !== 'true') await dev.click()
-  await expect(dev).toHaveAttribute('aria-checked', 'true')
-  // Several people can be on it, so the menu stays open for the next one.
-  await page.keyboard.press('Escape')
+  await expect(dev).toHaveAttribute('role', 'menuitemradio')
+  await dev.click()
+  await expect(page.locator('[data-who-menu]')).toHaveCount(0)
+  await expect(page.getByTestId('task-assignees')).toContainText('Dev')
 
   await page.getByTestId('nav-my').click()
   await expect(page.locator('[data-mine]').filter({ hasText: title })).toBeVisible({
@@ -1252,8 +1254,8 @@ test('the tabs, the views and the screens are all addresses', async ({ page }) =
   await expect(page.locator('[data-column="In Progress"]')).toBeVisible({ timeout: 15_000 })
 
   await page.getByTestId('tool-files').click()
-  /* Settled on its kind, which is a place of its own. */
-  await expect(page).toHaveURL(/\/files\/(docs|images|uploads|links)$/)
+  /* The top level, a place of its own. */
+  await expect(page).toHaveURL(/\/files$/)
 
   /* What is addressed to you is an address like any other, and still a
      sendable one — it is simply drawn as a panel over the screen rather
@@ -1758,8 +1760,7 @@ test('a card is changed where it is read, not only where it is opened', async ({
   const pick = page.locator('[data-who-pick]').nth(1)
   await expect(pick).toBeVisible({ timeout: 10_000 })
   await pick.click()
-  // Several people can be on it, so the menu stays open for the next one.
-  await page.keyboard.press('Escape')
+  // One person on a task: a pick is the answer and closes the menu.
 
   /* It holds, rather than being a face on a screen. */
   await settleThenReload(page, '/tasks')
@@ -2116,8 +2117,7 @@ test('a task is made with everything it needs, not only a name', async ({ page }
   // Whoever made the project is the only person on it.
   await dialog.getByTestId('new-assignee').click()
   await page.locator('[data-who-pick]').nth(1).click()
-  // Several people can be on it, so the menu stays open for the next one.
-  await page.keyboard.press('Escape')
+  // One person on a task: a pick is the answer and closes the menu.
   await dialog.getByTestId('new-priority').click()
   await page.locator('[data-priority-pick="high"]').click()
   await pickDate(page, 'new-due', '2026-12-01')
@@ -3981,8 +3981,7 @@ test('a task on My tasks opens the task, not the project it lives in', async ({ 
   await page.getByTestId('new-title').fill(`Mine ${stamp}`)
   await page.getByTestId('new-assignee').click()
   await page.locator('[data-who-pick]').filter({ hasText: 'Dev' }).click()
-  // Several people can be on it, so the menu stays open for the next one.
-  await page.keyboard.press('Escape')
+  // One person on a task: a pick is the answer and closes the menu.
   await page.getByTestId('make').click()
   await close(page)
 
@@ -4028,7 +4027,6 @@ test('a row on My tasks draws the mark its project chose', async ({ page }) => {
     await page.getByTestId('new-title').fill(`Marked ${stamp}`)
     await page.getByTestId('new-assignee').click()
     await page.locator('[data-who-pick]').filter({ hasText: 'Dev' }).click()
-    await page.keyboard.press('Escape')
     await page.getByTestId('make').click()
     await close(page)
 
@@ -4962,8 +4960,8 @@ test('a body is written as a document, and keeps what was written', async ({ pag
   // And the picture is a file of the project, findable where files are.
   await page.getByTestId('close-task').click()
   await page.getByTestId('tool-files').click()
-  /* A picture, so under Images — Files opens on Docs. */
-  await page.locator('[data-docs-kind="images"]').click()
+  /* A picture, so under Images, wherever it is filed. */
+  await pickType(page, 'images')
   await expect(page.getByText(`shot-${stamp}.png`)).toBeVisible({ timeout: 15_000 })
 })
 
@@ -5822,8 +5820,7 @@ test('a person says what is on them, and a late one is marked', async ({ page })
   await pickDate(page, 'task-due', late)
   await page.getByTestId('task-assignees').click()
   await page.locator('[data-who-pick]').nth(1).click()
-  // Several people can be on it, so the menu stays open for the next one.
-  await page.keyboard.press('Escape')
+  // One person on a task: a pick is the answer and closes the menu.
   await page.getByTestId('close-task').click()
 
   await page.getByTestId('nav-members').click()
@@ -6014,8 +6011,8 @@ test('a comment and a message carry a file, and it is a file of the project', as
    * file with its own lifetime. `docs/specs/rich-text.md`.
    */
   await page.getByTestId('tool-files').click()
-  /* Pictures, so under Images — Files opens on Docs. */
-  await page.locator('[data-docs-kind="images"]').click()
+  /* Pictures, so under Images, wherever they are filed. */
+  await pickType(page, 'images')
   await expect(page.getByText(`shot-${stamp}.png`)).toBeVisible({ timeout: 15_000 })
   await expect(page.getByText(`room-${stamp}.png`)).toBeVisible()
 })
@@ -6155,8 +6152,7 @@ test('what is on somebody can be opened from the keyboard', async ({ page }) => 
   await expect(page.getByTestId('task-title')).toBeVisible({ timeout: 15_000 })
   await page.getByTestId('task-assignees').click()
   await page.locator('[data-who-pick]').nth(1).click()
-  // Several people can be on it, so the menu stays open for the next one.
-  await page.keyboard.press('Escape')
+  // One person on a task: a pick is the answer and closes the menu.
   await page.getByTestId('close-task').click()
 
   await page.getByTestId('nav-members').click()
@@ -7399,8 +7395,7 @@ test('the log says what was changed and to what', async ({ page }) => {
   await pickDate(page, 'task-due', '2026-10-05')
   await page.getByTestId('task-assignees').click()
   await page.locator('[data-who-pick]').nth(1).click()
-  // Several people can be on it, so the menu stays open for the next one.
-  await page.keyboard.press('Escape')
+  // One person on a task: a pick is the answer and closes the menu.
   await page.getByTestId('close-task').click()
 
   await page.getByTestId('tool-settings').click()
@@ -7580,8 +7575,7 @@ test('a task opened from My tasks arrives rather than appearing twice', async ({
   await expect(page.getByTestId('task-title')).toHaveValue(title, { timeout: 15_000 })
   await page.getByTestId('task-assignees').click()
   await page.locator('[data-who-pick]').nth(1).click()
-  // Several people can be on it, so the menu stays open for the next one.
-  await page.keyboard.press('Escape')
+  // One person on a task: a pick is the answer and closes the menu.
   // Words on it, so "the body arrived late" is a thing that can be seen.
   await page.locator('.prose-body .ProseMirror').first().click()
   await page.keyboard.type('What this one is actually about.')
@@ -7719,8 +7713,7 @@ test('a task reads the same on every list that draws one', async ({ page }) => {
   await expect(page.getByTestId('task-assignees')).toBeVisible({ timeout: 15_000 })
   await page.getByTestId('task-assignees').click()
   await page.locator('[data-who-pick]').nth(1).click()
-  // Several people can be on it, so the menu stays open for the next one.
-  await page.keyboard.press('Escape')
+  // One person on a task: a pick is the answer and closes the menu.
   await page.goBack()
   await expect(row).toBeVisible({ timeout: 15_000 })
 
@@ -7809,9 +7802,10 @@ test('an open task is held to a width and stood in the middle', async ({ page })
       '   left: Math.round(box.left - room.left),' +
       '   right: Math.round(room.right - box.right) } })()',
   )) as { width: number; room: number; left: number; right: number }
-  // 800 for the words and room for a 292 panel beside them.
-  expect(said.room).toBeGreaterThan(1092)
-  expect(said.width).toBe(1092)
+  // The reading measure for the words (660) and room for a 292 panel beside
+  // them — `docs/specs/task-screen.md`, "The column is the measure".
+  expect(said.room).toBeGreaterThan(952)
+  expect(said.width).toBe(952)
   // Stood in the middle, not pinned to the left with the rest of the room
   // spare — which is what a max width alone would have done.
   expect(Math.abs(said.left - said.right)).toBeLessThanOrEqual(1)
@@ -11621,7 +11615,7 @@ test('a message can be formatted, carry a link and an emoji, and call somebody i
     chosen.addRange(range)
   })
   await expect.poll(() => page.evaluate(() => getSelection()?.toString())).toBe('the docs')
-  await page.getByLabel('Link').click()
+  await page.getByLabel('Link', { exact: true }).click()
   await page.getByPlaceholder('Paste or type a link').fill('example.com/docs')
   await page.keyboard.press('Enter')
   await page.keyboard.press('End')
@@ -11646,6 +11640,7 @@ test('a room focuses its field, and Escape gives the digits back to the tabs', a
   await openProject(page, 'Website')
   await page.getByTestId('tool-tasks').click()
   await page.locator('main').click({ position: { x: 5, y: 5 } })
+  /* Chat is second: Tasks, Chat — `docs/specs/keyboard.md`. */
   await page.keyboard.press('2')
   const field = page.locator('[data-message-field]')
   await expect(field).toBeFocused({ timeout: 15_000 })
@@ -12449,9 +12444,11 @@ test('a document and a task export as a printable page with their words', async 
   await page.context().addInitScript(() => {
     window.print = () => {}
   })
-  /* In the document's menu, as in a task's — `docs/specs/docs.md`. */
+  /* In the document's menu, as in a task's — `docs/specs/docs.md` — under
+     Download, beside Markdown and HTML. */
   await page.getByTestId('file-menu').click()
-  const [doc] = await Promise.all([page.waitForEvent('popup'), page.getByTestId('export-pdf').click()])
+  await page.getByTestId('download-file').click()
+  const [doc] = await Promise.all([page.waitForEvent('popup'), page.getByTestId('download-pdf').click()])
   await expect(doc.locator('h1.title')).toHaveText(name)
   await expect(doc.locator('article')).toContainText('The words that go to paper')
   await doc.close()
@@ -13112,7 +13109,7 @@ test('a picture in Docs is shown on its own screen, not linked to', async ({ pag
   await expect(row).toBeVisible({ timeout: 15_000 })
   // Its own screen, by its address: pressed in the list, a picture opens
   // the lightbox instead.
-  // The list is at its kind's address (`/files/images`); a file is `/files/<id>`.
+  // The list is at `/files`, its type in the query; a file is `/files/<id>`.
   const list = page
     .url()
     .split('?')[0]!
@@ -13461,12 +13458,18 @@ test('a room offers notifications once, and Not now puts the offer away for good
 /*
  * Several people on one task. The menu ticks each
  * and stays open; the task names them all; the row keeps one face's width
- * and says how many more on its corner.
+ * and says how many more on its corner. In a project that allows it, which
+ * is its settings' to say.
  */
 test('a task can be given to several people, and the row stays one face wide', async ({ page }) => {
   await login(page)
   const title = `Shared ${Date.now()}`
   await openProject(page, 'Acme rebrand')
+  await page.getByTestId('tool-settings').click()
+  const several = page.getByTestId('several-assignees')
+  await expect(several).toBeVisible({ timeout: 15_000 })
+  if (!(await several.isChecked())) await several.click()
+  await expect(several).toBeChecked()
   await page.getByTestId('tool-tasks').click()
   await make(page, page.getByTestId('create-new-task'), title)
   const row = page.locator('[data-task]').filter({ hasText: title }).first()
@@ -14075,7 +14078,6 @@ test('a task an agent has in progress shows it working, on its face and in words
   await card.click()
   await page.getByTestId('task-assignees').click()
   await page.locator('[data-who-pick]').filter({ hasText: name }).click()
-  await page.keyboard.press('Escape')
   const assigned = page.getByTestId('task-assignees')
   await expect(assigned.locator('[data-agent-working]')).toBeVisible({ timeout: 10_000 })
   await expect(assigned).toContainText(`${name} is working on it`)
@@ -14213,17 +14215,24 @@ test('a description is set for reading and the chat composer keeps its density',
    * 24-pixel lines on 15-pixel type, and no line longer than seventy
    * characters — the reading setting the best documentation uses.
    * It was 1.43, a chat message's density, on a page.
+   *
+   * The seventy are the column's, not the paragraph's: the column is the
+   * reading measure and every block in it takes its whole width, so the
+   * words and the pictures under them share one right edge
+   * (`docs/specs/task-screen.md`, "The column is the measure").
    */
   const body = await page
     .locator('.prose-body .ProseMirror p')
     .first()
     .evaluate((p) => {
       const s = getComputedStyle(p)
-      return { size: s.fontSize, line: s.lineHeight, measure: s.maxWidth }
+      const column = p.closest('[data-task-column]')!
+      return { size: s.fontSize, line: s.lineHeight, own: s.maxWidth, measure: getComputedStyle(column).maxWidth }
     })
   expect(body.size).toBe('15px')
   expect(body.line).toBe('24px')
-  expect(body.measure).not.toBe('none')
+  expect(body.own).toBe('none')
+  expect(body.measure).toBe('660px')
 
   /* A message is not a page: the composer stays as tight as it was. */
   await page.getByTestId('tool-messages').click()

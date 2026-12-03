@@ -1,7 +1,7 @@
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { app } from '../src/http/routes.js'
-import { closeDb, withActor, withoutActor, uuidv7, makeOwner, addPerson, makeProject, bearerFor } from './helpers.js'
+import { closeDb, withActor, withoutActor, uuidv7, makeOwner, addPerson, makeProject, bearerFor, severalOn } from './helpers.js'
 import { remindChosenDue } from '../src/digest.js'
 import { about } from '../src/push.js'
 
@@ -124,6 +124,8 @@ test('a time that has passed, or is not a time, is refused', async () => {
 test('nobody else sees it, clears it or sets one on a task they cannot see', async () => {
   const { ctx, workspaceId, token } = await makeOwner()
   const p = await makeProject(ctx, workspaceId, 'Acme')
+  /* Several people on a task here. */
+  await severalOn(p)
   const elsewhere = await makeProject(ctx, workspaceId, 'Private')
   const sam = await addPerson(ctx, workspaceId, 'member', [p])
   const samToken = await bearerFor(sam.actorId, workspaceId)

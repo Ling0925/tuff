@@ -11,7 +11,7 @@ import { CHAT } from '../words/chat.js'
 import { Glass } from './Glass.jsx'
 import { NewButton } from './New.jsx'
 import { Avatar, Badge, COLUMN_MS, Fluid, GroupLabel, Over, Resizer, Row } from './kit.jsx'
-import { foldSlot } from './project/fold.js'
+import { foldSlot, useFold } from './project/fold.js'
 import { FoldToggle } from './project/foldToggle.jsx'
 import { ThemeButton, WorkspaceMenu } from './TopBar.jsx'
 import { useReorder } from './useReorder.js'
@@ -79,6 +79,15 @@ export type Room = {
   hidden?: boolean
   /** A channel of a project that was archived: the project's to open, not a place in the list. */
   project_archived?: boolean
+}
+
+/**
+ * A conversation with one other person or agent, which is that person
+ * rather than a room: everything said in it is said to them, so there is
+ * nobody to call in with @ — `docs/specs/chat-composer.md`.
+ */
+export function oneOther(r: Pick<Room, 'channel' | 'project_id' | 'other_id'>): boolean {
+  return !(r.channel ?? Boolean(r.project_id)) && Boolean(r.other_id)
 }
 
 /**
@@ -290,6 +299,8 @@ export function Sidebar({
   onMoveRoom: (id: string, to: Move) => void
   /** A channel left: the list is read again. */
 }) {
+  /* Whether the open project's tools are folded under its row. */
+  const { folded: toolsHere } = useFold()
   /*
    * How many rows the column has room for, so a list is cut only when it
    * would not fit. It stopped at eight whatever the screen, and a tall
@@ -608,14 +619,20 @@ export function Sidebar({
                   drag={drag}
                   glyph={<ProjectMark {...markOf(p)} size={glyphSize} />}
                   label={p.name}
-                  on={view === 'projects' && project === p.id}
+                  /* Lit while it is the open project — unless its tools are
+                     folded under it, where the lit tool says where you are
+                     and a second lit row above it said it twice. */
+                  on={view === 'projects' && project === p.id && !(wide && toolsHere)}
                   onClick={() => leaving(onProject)(p.id)}
                   onNear={() => onProjectNear(p.id)}
                 />
+                {/* Flush with the row's end, as it is with its top and foot:
+                    the press is the row's height, and four to its right
+                    alone read as a gap — the author's catch. */}
                 {wide && !shut && view === 'projects' && project === p.id && (
                   <span
                     data-fold-press
-                    className="absolute top-1/2 right-1 flex -translate-y-1/2 opacity-0 transition-opacity duration-150 focus-within:opacity-100 group-hover/fold:opacity-100"
+                    className="absolute top-1/2 right-0 flex -translate-y-1/2 opacity-0 transition-opacity duration-150 focus-within:opacity-100 group-hover/fold:opacity-100"
                     style={{ background: 'var(--hover)', borderRadius: 'var(--r-row)' }}
                   >
                     <FoldToggle />

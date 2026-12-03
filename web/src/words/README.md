@@ -59,8 +59,10 @@ reads as a translation. One word for one thing, everywhere.
 | Message · Send | Message · Envoyer | Slack |
 | Reaction · Comment | Réaction · Commentaire | Slack, Notion |
 | Announcements · Announcement · Post (verb) | Annonces · Annonce · Publier | Microsoft |
-| Files (the tab) · Docs · Images · Uploads · Links (its kinds) | Fichiers · Documents · Images · Importations · Liens | Google Drive, Slack |
+| Files (the tab) · Docs · Images · Uploads · Links (its types) | Fichiers · Documents · Images · Importations · Liens | Google Drive, Slack |
 | Recent · My documents · Shared with me | Récents · Mes documents · Partagés avec moi | Google Drive |
+| Type · All types · Filter (Files' filters) | Type · Tous les types · Filtrer | Google Drive |
+| Move to… · Moved to Brand | Déplacer vers… · Déplacé vers Brand | Google Drive |
 | Recently Deleted (a project's Files) · 30 days left | Suppressions récentes · Il reste 30 jours | Apple (Files, Photos, Notes) |
 | Document · Folder · File · Link | Document · Dossier · Fichier · Lien | — |
 | Upload | Importer (a button) · Ajouter un fichier | Slack |

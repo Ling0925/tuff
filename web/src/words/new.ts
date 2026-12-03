@@ -16,6 +16,7 @@ export const NEW = say({
     (n: number) => `${n} 个标签`,
   ],
   dueOfNewTask: ['Due date of the new task', 'Échéance de la nouvelle tâche', '新任务的截止日期'],
+  startOfNewTask: ['Start date of the new task', 'Date de début de la nouvelle tâche', '新任务的开始日期'],
   postTitle: ['Announcement title', 'Titre de l’annonce', '公告标题'],
   writePost: ['Write your announcement…', 'Rédigez votre annonce…', '撰写你的公告…'],
   /* The announcement's two ways out. Basecamp's

@@ -260,51 +260,93 @@ export function MarkRails({
         })}
       </div>
 
-      <div
-        {...tintAttrs}
-        role="radiogroup"
-        aria-label={tintSaid}
-        className="flex max-w-full min-w-0 flex-wrap items-center gap-1 p-1 bg-track"
-        style={{ borderRadius: 'var(--r-panel)' }}
-      >
-        {[null, ...LIST_TINTS.map((_, i) => i)].map((i) => {
-          const on = (tint ?? null) === i
-          const said = i === null ? ownSaid : (TINT_SAID[LIST_TINTS[i]?.[0] ?? ''] ?? LIST_TINTS[i]?.[0] ?? '')
-          return (
-            <Fragment key={i ?? 'hashed'}>
-              {i === 0 && <span aria-hidden className="mx-1 my-2 w-px self-stretch bg-line" />}
-              <button
-                type="button"
-                role="radio"
-                data-tint-pick={i ?? 'hashed'}
-                aria-label={said}
-                title={said}
-                aria-checked={on}
-                {...(on ? {} : { 'data-control': '' })}
-                onClick={() => !on && onTint(i)}
-                className="flex size-7 items-center justify-center"
-                style={{
-                  borderRadius: 'var(--r-pill)',
-                  background: on ? 'var(--track-on)' : 'transparent',
-                  boxShadow: on ? 'var(--control-shadow)' : undefined,
-                }}
-              >
-                {/* Its own look is drawn as what it does and not as a
-                    colour: a swatch there would be a lie — it is not
-                    orange, it is "whatever it would have been". */}
-                {i === null ? (
-                  <Icon name={ownTintIcon} size={15} style={{ color: ownTint }} />
-                ) : (
-                  <span className="size-4 rounded-full" style={{ background: `var(--tint-${i})`, opacity: on ? 1 : 0.7 }} />
-                )}
-              </button>
-            </Fragment>
-          )
-        })}
-      </div>
+      <TintRail
+        tint={tint}
+        ownTintIcon={ownTintIcon}
+        ownTint={ownTint}
+        onTint={onTint}
+        said={tintSaid}
+        ownSaid={ownSaid}
+        attrs={tintAttrs}
+      />
     </div>
   )
 }
+
+/**
+ * The colour rail alone: "its own look" first, drawn as what it does, then
+ * the ten tints. `MarkRails` draws it under the glyphs; a folder, which
+ * keeps its glyph and takes only a colour, draws it on its own.
+ * Each press is the change.
+ */
+export function TintRail({
+  tint,
+  ownTintIcon,
+  ownTint,
+  onTint,
+  said: tintSaid,
+  ownSaid,
+  attrs: tintAttrs,
+}: {
+  tint: number | null
+  ownTintIcon: IconName
+  ownTint: string
+  onTint: (tint: number | null) => void
+  said: string
+  ownSaid: string
+  attrs?: Record<string, string> | undefined
+}) {
+  return (
+    <div
+      {...tintAttrs}
+      role="radiogroup"
+      aria-label={tintSaid}
+      className="flex max-w-full min-w-0 flex-wrap items-center gap-1 p-1 bg-track"
+      style={{ borderRadius: 'var(--r-panel)' }}
+    >
+      {[null, ...LIST_TINTS.map((_, i) => i)].map((i) => {
+        const on = (tint ?? null) === i
+        const said = i === null ? ownSaid : (TINT_SAID[LIST_TINTS[i]?.[0] ?? ''] ?? LIST_TINTS[i]?.[0] ?? '')
+        return (
+          <Fragment key={i ?? 'hashed'}>
+            {i === 0 && <span aria-hidden className="mx-1 my-2 w-px self-stretch bg-line" />}
+            <button
+              type="button"
+              role="radio"
+              data-tint-pick={i ?? 'hashed'}
+              aria-label={said}
+              title={said}
+              aria-checked={on}
+              {...(on ? {} : { 'data-control': '' })}
+              onClick={() => !on && onTint(i)}
+              className="flex size-7 items-center justify-center"
+              style={{
+                borderRadius: 'var(--r-pill)',
+                background: on ? 'var(--track-on)' : 'transparent',
+                boxShadow: on ? 'var(--control-shadow)' : undefined,
+              }}
+            >
+              {/* Its own look is drawn as what it does and not as a
+                    colour: a swatch there would be a lie — it is not
+                    orange, it is "whatever it would have been". */}
+              {i === null ? (
+                <Icon name={ownTintIcon} size={15} style={{ color: ownTint }} />
+              ) : (
+                <span className="size-4 rounded-full" style={{ background: `var(--tint-${i})`, opacity: on ? 1 : 0.7 }} />
+              )}
+            </button>
+          </Fragment>
+        )
+      })}
+    </div>
+  )
+}
+
+/** A folder's own colour, where nobody has chosen one. */
+export const FOLDER_TINT = '#ff9f0a'
+
+/** What a folder's glyph is drawn in: its tint, or a folder's own. */
+export const folderColor = (tint: number | null | undefined): string => (tint == null ? FOLDER_TINT : `var(--tint-${tint})`)
 
 export const TINT_AT = new Map(LIST_TINTS.map(([name], i) => [name, i]))
 
@@ -319,15 +361,14 @@ export const TINT_AT = new Map(LIST_TINTS.map(([name], i) => [name, i]))
  */
 export function Dot({ icon, color }: { icon: string | null; color?: string | null | undefined }) {
   const mark = MARKS[icon ?? 'open'] ?? MARKS.open!
-  return (
-    <Icon
-      name={mark.glyph}
-      size={18}
-      style={{
-        color: (color ? TINT.get(color) : undefined) ?? (mark.lit ? 'var(--accent)' : 'var(--n-6)'),
-      }}
-    />
-  )
+  return <Icon name={mark.glyph} size={18} style={{ color: markColor(icon, color) }} />
+}
+
+/** The colour a list's mark is drawn in — what the timeline draws its bars
+    in, so a bar and its band's mark are one colour. */
+export function markColor(icon: string | null, color?: string | null | undefined): string {
+  const mark = MARKS[icon ?? 'open'] ?? MARKS.open!
+  return (color ? TINT.get(color) : undefined) ?? (mark.lit ? 'var(--accent)' : 'var(--n-6)')
 }
 
 /**

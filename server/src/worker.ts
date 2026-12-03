@@ -10,6 +10,7 @@ import { edition } from './edition.js'
 import { mailFrom } from './mail.js'
 import { newestMigration } from './db/migrate.js'
 import { remindChosenDue, remindDue, sendDigests } from './digest.js'
+import { EVENT_REMIND_EVERY_MS, remindEventsDue } from './eventReminders.js'
 import { githubWork } from './githubWork.js'
 import { githubOut } from './githubIssues.js'
 import { importWork } from './importWork.js'
@@ -307,6 +308,20 @@ async function chosen(): Promise<void> {
 }
 
 /*
+ * An event about to start, reminded to its people.
+ * Every twenty seconds: its moment is the
+ * meeting's, and the push follows on the next delivery pass.
+ */
+async function eventsSoon(): Promise<void> {
+  try {
+    const reminded = await remindEventsDue()
+    if (reminded > 0) console.log(`worker: reminded ${reminded} people of events`)
+  } catch (e) {
+    console.error('worker: event reminders failed', e)
+  }
+}
+
+/*
  * Messages people wrote to go out later.
  * Every five seconds: the moment is a minute somebody picked, and the
  * message is the thing they are waiting on, not a note about it.
@@ -425,6 +440,7 @@ await Promise.all([
   every(PURGE_EVERY_MS, purge),
   every(5 * 60_000, clock),
   every(20_000, chosen),
+  every(EVENT_REMIND_EVERY_MS, eventsSoon),
   every(5_000, scheduledLoop),
   every(60_000, lostRuns),
   /* And the edition's own loops, if it has any. `edition.ts`. */

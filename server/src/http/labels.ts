@@ -4,6 +4,7 @@ import { generateNKeysBetween } from 'fractional-indexing'
 import { v7 as uuidv7 } from 'uuid'
 import { withActor } from '../db.js'
 import { allow, type AuthContext } from '../auth/context.js'
+import { LABELS_A_PROJECT } from './limits.js'
 
 /**
  * Words on a task.
@@ -89,6 +90,14 @@ labels.post('/projects/:projectId/labels', async (c) => {
     const [here] = await tx`select 1 from project
       where id = ${projectId} and workspace_id = ${ctx.workspaceId} and deleted_at is null`
     if (!here) return null
+    /* At most `LABELS_A_PROJECT`, counted under a lock so two at once
+       cannot both be the last; a name it has already is that label, and
+       is answered whatever the count. */
+    await tx`select pg_advisory_xact_lock(hashtextextended(${`labels:${projectId}`}, 0))`
+    const [count] = await tx<{ n: number; has: boolean }[]>`
+      select count(*)::int as n, coalesce(bool_or(name = ${body.data.name}), false) as has
+      from label where project_id = ${projectId} and deleted_at is null`
+    if (count && count.n >= LABELS_A_PROJECT && !count.has) return 'full' as const
     const [made] = await tx<{ id: string; project_id: string; name: string; color: string | null }[]>`
       insert into label (id, workspace_id, project_id, name, color)
       values (${uuidv7()}, ${ctx.workspaceId}, ${projectId}, ${body.data.name}, ${body.data.color ?? null})
@@ -100,6 +109,17 @@ labels.post('/projects/:projectId/labels', async (c) => {
     return made ?? null
   })
   if (!row) return c.json({ error: { code: 'not_found' } }, 404)
+  if (row === 'full') {
+    return c.json(
+      {
+        error: {
+          code: 'too_many_labels',
+          message: `A project can have up to ${LABELS_A_PROJECT} labels. Remove one you don’t use to add another.`,
+        },
+      },
+      409,
+    )
+  }
   return c.json(row, 201)
 })
 
@@ -174,7 +194,9 @@ labels.patch('/labels/:id', async (c) => {
  */
 labels.delete('/labels/:id', async (c) => {
   const ctx = c.get('ctx')
-  if (!allow(ctx, 'content.create')) return c.json({ error: { code: 'forbidden' } }, 403)
+  /* Never through a token, as no other deletion is: "clear the labels" is a
+     sentence anybody can write in a task. */
+  if (ctx.viaMcp || !allow(ctx, 'content.create')) return c.json({ error: { code: 'forbidden' } }, 403)
   await withActor(
     ctx.actorId,
     ctx.workspaceId,

@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from 'react'
+import { createPortal } from 'react-dom'
 import { PLACES, SAYS } from '../../data/words.js'
 import { KIT as W } from '../../words/kit.js'
 import { type PersonInWorkspace } from '@tracker/shared-schema'
@@ -7,6 +8,7 @@ import { type Marked, ProjectMark as Mark, markOf, markRadius } from '../icons.j
 import { Glass } from '../Glass.jsx'
 import { Avatar, agentLabel } from './avatar.jsx'
 import { useWorkingOn } from '../../data/working.js'
+import { useSeveral } from '../../data/several.js'
 import { Over, Fluid } from './rows.jsx'
 import { inWindow } from './labels.jsx'
 import { Hairline } from './page.jsx'
@@ -42,6 +44,11 @@ export function namesOf(people: PersonInWorkspace[], ids: readonly string[]): st
  * one, and a stack of faces would have pushed the row's dates along under
  * the pointer. The menu ticks each person and stays open while they are
  * picked; Nobody takes everybody off and closes it.
+ *
+ * Unless the task's project keeps a task to one person — the default,
+ * Then a pick is the answer and closes the
+ * menu, as `single` does. Named by `project`; left out, the menu is the
+ * one that ticks.
  */
 export function WhoPick({
   people,
@@ -53,9 +60,23 @@ export function WhoPick({
   working: guessed = null,
   task,
   single = false,
+  project,
   label,
+  face: drawn,
+  nobody = true,
 }: {
   people: PersonInWorkspace[]
+  /** The *No one* row at the head. Not on an event, whose people are taken
+      off one by one by their chips' × and where nobody at all is not an
+      answer anybody picks — the author's, 2 December 2026. */
+  nobody?: boolean
+  /** What the button shows in place of the first face — an event's *Add
+      someone*, beside the chips of who is on it. */
+  face?: React.ReactNode
+  /** The project of the task this is the face of: one that keeps a task to
+      one person makes a pick the answer — `data/several.ts`. */
+  project?: string | null
+
   /** One at most: a pick is the whole answer and closes the menu — a
       list's agent. */
   single?: boolean
@@ -84,15 +105,30 @@ export function WhoPick({
   const here = people.find((p) => p.actor_id === on[0]) ?? null
   const { status } = useWorkingOn(task)
   const working = (status && on.includes(status.agent_id) ? people.find((p) => p.actor_id === status.agent_id)?.name : null) ?? guessed
-  /* Several tasks at once have no list to add to: a pick is the answer. */
+  /* Several tasks at once have no list to add to: a pick is the answer.
+     Nor a task of a project that keeps it to one person. */
   const one = value === undefined
-  const whole = one || single
+  const several = useSeveral(project)
+  const whole = one || single || !several
   /* A person pressed: on or off the list, which stays open to pick the
      next; Nobody, or anyone for several tasks, is the whole answer. */
   /* An agent that does not take work from the reader, and is not on it
      already: shown, greyed, saying whose it is.
      One on it can still be taken off. */
   const closed = (p: PersonInWorkspace | null) => Boolean(p?.agent && p.may_give_work === false && !on.includes(p.actor_id))
+  /* The other agents that have the task: two at once each work on their
+     own, so an agent's row says so before it is picked — in its second
+     line, so no row changes height. Not for several tasks at
+     once, where a pick is the whole answer. */
+  const besides = (p: PersonInWorkspace | null): string[] =>
+    p?.agent && !one
+      ? on
+          .filter((id) => id !== p.actor_id)
+          .flatMap((id) => {
+            const o = people.find((x) => x.actor_id === id)
+            return o?.agent ? [o.name] : []
+          })
+      : []
   const pick = (id: string | null) => {
     if (id !== null && closed(people.find((p) => p.actor_id === id) ?? null)) return
     if (id === null) {
@@ -117,12 +153,21 @@ export function WhoPick({
   useEffect(() => {
     if (!at) setTyped('')
   }, [at])
-  const found = typed.trim() ? people.filter((x) => x.name.toLowerCase().includes(typed.trim().toLowerCase())) : people
+  /* Only who can be given it: somebody on the project who never joined the
+     workspace, or has left it, is on the project's list and is refused by
+     the server — `joined` on `/projects/:id/members`. Their face still
+     shows on what they already have. */
+  const pickable = people.filter((x) => (x as { joined?: boolean }).joined !== false)
+  const found = typed.trim() ? pickable.filter((x) => x.name.toLowerCase().includes(typed.trim().toLowerCase())) : pickable
   /* Nobody first, so the digit that takes somebody off is always 1 and does
      not move when a person joins the workspace. Gone while narrowing: a
      search is for finding somebody, and the row that means "no-one" is
      not something anybody searches for. */
-  const rows = typed.trim() ? found : [null, ...people]
+  const rows = typed.trim() ? found : nobody ? [null, ...pickable] : pickable
+  /* Wider where there are agents, so *Claude Code is on it too* fits under
+     a name — and by whether there are any, never by what is picked, so the
+     menu does not change size under the pointer. */
+  const wide = people.some((p) => p.agent) ? 260 : 220
 
   useEffect(() => {
     if (!at) return
@@ -162,12 +207,13 @@ export function WhoPick({
         onPointerEnter={(e) => e.pointerType === 'mouse' && setWarm(true)}
         onPointerLeave={() => setWarm(false)}
         className="relative flex shrink-0 items-center justify-center"
-        style={{ width: size, height: size }}
+        style={drawn ? undefined : { width: size, height: size }}
       >
+        {drawn}
         {/* A ring that turns while its agent works: the one thing on the
             row that moves, and only while something is happening. */}
         {working && <span data-agent-working aria-hidden className="agent-working pointer-events-none absolute -inset-1 rounded-full" />}
-        {here ? (
+        {drawn ? null : here ? (
           <>
             <Avatar id={here.actor_id} name={here.name} url={here.avatar_url} size={size} live={Boolean(working)} />
             {on.length > 1 && (
@@ -225,93 +271,108 @@ export function WhoPick({
         )}
       </button>
       {/* The screen is the menu's while it is open — `Over`. Laid down
-          before the menu, so the menu is the one thing above it. */}
-      {at && <Over onClose={() => setAt(null)} />}
-      {at && (
-        <div
-          data-over
-          data-who-menu
-          role="menu"
-          className="fixed z-40"
-          style={{
-            left: inWindow(at.x, 220, at.r),
-            top: at.y + 6 + rows.length * 36 > window.innerHeight ? undefined : at.y + 6,
-            bottom: at.y + 6 + rows.length * 36 > window.innerHeight ? window.innerHeight - at.y + 26 : undefined,
-            width: 220,
-          }}
-        >
-          {/* Glass, like the calendar and for the same reason: `glass.md`
+          before the menu, so the menu is the one thing above it. Both in
+          the page's body: inside a row that is its own stacking layer — a
+          sticky one, as the timeline's names are — a fixed menu was drawn
+          under the rows after it, their faces showing through. */}
+      {at &&
+        createPortal(
+          /* Over whatever window it was opened from — a dialog is z-50. */
+          <div data-who-layer style={{ position: 'relative', zIndex: 60 }}>
+            {at && <Over onClose={() => setAt(null)} />}
+            {at && (
+              <div
+                data-over
+                data-who-menu
+                role="menu"
+                className="fixed z-40"
+                style={{
+                  left: inWindow(at.x, wide, at.r),
+                  top: at.y + 6 + rows.length * 36 > window.innerHeight ? undefined : at.y + 6,
+                  bottom: at.y + 6 + rows.length * 36 > window.innerHeight ? window.innerHeight - at.y + 26 : undefined,
+                  width: wide,
+                }}
+              >
+                {/* Glass, like the calendar and for the same reason: `glass.md`
               names floating panels among the places it goes, and these
               menus are that object at a smaller size. */}
-          <Glass radius={16} className="overflow-hidden py-1">
-            {/* Only once there are enough to hunt through. Under that the
+                <Glass radius={16} className="overflow-hidden py-1">
+                  {/* Only once there are enough to hunt through. Under that the
               list is read at a glance and a field above it is a thing to
               dismiss before pressing the name already on screen. */}
-            {people.length > 7 && (
-              <>
-                <input
-                  {...findField}
-                  data-testid="who-search"
-                  autoFocus
-                  value={typed}
-                  onChange={(e) => setTyped(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Escape') setAt(null)
-                    /* Enter takes the only one left, which is what a name
+                  {people.length > 7 && (
+                    <>
+                      <input
+                        {...findField}
+                        data-testid="who-search"
+                        autoFocus
+                        value={typed}
+                        onChange={(e) => setTyped(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Escape') setAt(null)
+                          /* Enter takes the only one left, which is what a name
                      typed nearly in full is asking for. */
-                    if (e.key === 'Enter' && rows.length === 1) {
-                      e.preventDefault()
-                      pick(rows[0]?.actor_id ?? null)
-                      setTyped('')
-                    }
-                  }}
-                  placeholder={PLACES.findSomebody}
-                  className="w-full bg-transparent px-3 py-2 text-base outline-none text-ink"
-                />
-                <Hairline inset={0} />
-              </>
-            )}
-            {/* `relative`, so the glow inside is positioned against this pane
+                          if (e.key === 'Enter' && rows.length === 1) {
+                            e.preventDefault()
+                            pick(rows[0]?.actor_id ?? null)
+                            setTyped('')
+                          }
+                        }}
+                        placeholder={PLACES.findSomebody}
+                        className="w-full bg-transparent px-3 py-2 text-base outline-none text-ink"
+                      />
+                      <Hairline inset={0} />
+                    </>
+                  )}
+                  {/* `relative`, so the glow inside is positioned against this pane
               rather than against the menu's own box. */}
-            <div className="relative max-h-[240px] overflow-x-hidden overflow-y-auto py-1" data-fluid data-menu data-reads-down>
-              <Fluid />
-              {rows.map((p, i) => (
-                <button
-                  key={p?.actor_id ?? 'nobody'}
-                  role={single ? 'menuitemradio' : 'menuitemcheckbox'}
-                  data-row
-                  data-who-pick={p?.actor_id ?? 'nobody'}
-                  aria-checked={p ? on.includes(p.actor_id) : !one && on.length === 0}
-                  aria-disabled={closed(p) || undefined}
-                  data-who-closed={closed(p) || undefined}
-                  onClick={() => pick(p?.actor_id ?? null)}
-                  className={`flex w-full items-center gap-3 px-3 text-left text-base text-ink ${p?.agent ? 'py-1' : ''} ${closed(p) ? 'cursor-default' : ''}`}
-                  style={{ minHeight: 'var(--row-h)', opacity: closed(p) ? 0.5 : undefined }}
-                >
-                  {p ? <Avatar id={p.actor_id} name={p.name} url={p.avatar_url} size={20} /> : <span className="size-5" />}
-                  {/* An agent, said under its name: giving it a task sets it
+                  <div className="relative max-h-[240px] overflow-x-hidden overflow-y-auto py-1" data-fluid data-menu data-reads-down>
+                    <Fluid />
+                    {rows.map((p, i) => (
+                      <button
+                        key={p?.actor_id ?? 'nobody'}
+                        role={single || !several ? 'menuitemradio' : 'menuitemcheckbox'}
+                        data-row
+                        data-who-pick={p?.actor_id ?? 'nobody'}
+                        aria-checked={p ? on.includes(p.actor_id) : !one && on.length === 0}
+                        aria-disabled={closed(p) || undefined}
+                        data-who-closed={closed(p) || undefined}
+                        onClick={() => pick(p?.actor_id ?? null)}
+                        className={`flex w-full items-center gap-3 px-3 text-left text-base text-ink ${p?.agent ? 'py-1' : ''} ${closed(p) ? 'cursor-default' : ''}`}
+                        style={{ minHeight: 'var(--row-h)', opacity: closed(p) ? 0.5 : undefined }}
+                      >
+                        {p ? <Avatar id={p.actor_id} name={p.name} url={p.avatar_url} size={20} /> : <span className="size-5" />}
+                        {/* An agent, said under its name: giving it a task sets it
                   working. Beside the name, "away
                   since…" took the row's width and left the name none. */}
-                  <span className="flex min-w-px flex-1 flex-col">
-                    <span className="truncate">{p?.name ?? W.noOne}</span>
-                    {p?.agent && (
-                      /* Whose it is wraps rather than being cut: the name is the point. */
-                      <span data-who-agent className={`text-badge text-ink-3 ${closed(p) ? '' : 'truncate'}`}>
-                        {closed(p) ? W.takesOnlyFrom(p.connected_by_name ?? W.agent, p.chosen_others ?? 0) : agentLabel(p)}
-                      </span>
-                    )}
-                  </span>
-                  {(p ? on.includes(p.actor_id) : !one && on.length === 0) && <Icon name="tasks" size={14} className="text-ink-2" />}
-                  {/* The digits are the shortcut for the list as it stands, so
+                        <span className="flex min-w-px flex-1 flex-col">
+                          <span className="truncate">{p?.name ?? W.noOne}</span>
+                          {p?.agent &&
+                            (closed(p) || besides(p).length === 0 ? (
+                              /* Whose it is wraps rather than being cut: the name is the point. */
+                              <span data-who-agent className={`text-badge text-ink-3 ${closed(p) ? '' : 'truncate'}`}>
+                                {closed(p) ? W.takesOnlyFrom(p.connected_by_name ?? W.agent, p.chosen_others ?? 0) : agentLabel(p)}
+                              </span>
+                            ) : (
+                              <span data-who-agent data-who-also className="truncate text-badge text-ink-2" title={W.alsoOnItWhy}>
+                                {W.alsoOnIt(besides(p))}
+                              </span>
+                            ))}
+                        </span>
+                        {(p ? on.includes(p.actor_id) : !one && on.length === 0) && <Icon name="tasks" size={14} className="text-ink-2" />}
+                        {/* The digits are the shortcut for the list as it stands, so
                   they go while it is being narrowed. */}
-                  {!typed && i < 9 && <span className="shrink-0 text-sm text-ink-3">{i + 1}</span>}
-                </button>
-              ))}
-              {rows.length === 0 && <div className="px-3 py-2 text-base text-ink-3">{SAYS.nobodyByThatName}</div>}
-            </div>
-          </Glass>
-        </div>
-      )}
+                        {!typed && i < 9 && <span className="shrink-0 text-sm text-ink-3">{i + 1}</span>}
+                      </button>
+                    ))}
+                    {rows.length === 0 && <div className="px-3 py-2 text-base text-ink-3">{SAYS.nobodyByThatName}</div>}
+                  </div>
+                </Glass>
+              </div>
+            )}
+          </div>,
+          document.body,
+        )}
     </>
   )
 }

@@ -10,6 +10,7 @@ export const TASKS = say({
   sortTitle: ['title', 'titre', '标题'],
   sortCycle: ['sprint', 'sprint', '迭代'],
   sortCreated: ['created date', 'date de création', '创建日期'],
+  sortStart: ['start date', 'date de début', '开始日期'],
 
   /* The card. */
   age: [(n: number) => `${n}d`, (n: number) => `${n} j`, (n: number) => `${n} 天`],
@@ -97,6 +98,7 @@ export const TASKS = say({
   grouping: ['Grouping', 'Regroupement', '分组'],
   label: ['Label', 'Étiquette', '标签'],
   dueDate: ['Due date', 'Échéance', '截止日期'],
+  startDate: ['Start date', 'Date de début', '开始日期'],
   ordering: ['Ordering', 'Tri', '排序'],
   manual: ['Manual', 'Manuel', '手动'],
   title: ['Title', 'Titre', '标题'],
@@ -109,6 +111,7 @@ export const TASKS = say({
   showOnRow: ['Show on each row', 'Afficher sur chaque ligne', '在每行显示'],
   showOnCard: ['Show on each card', 'Afficher sur chaque carte', '在每张卡片显示'],
   number: ['Number', 'Numéro', '编号'],
+  taskNumber: ['Task number', 'Numéro de tâche', '任务编号'],
   dates: ['Dates', 'Dates', '日期'],
   ageSwitch: ['Age', 'Ancienneté', '时长'],
   /* The task's first picture at the head of its card. */

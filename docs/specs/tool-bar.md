@@ -47,4 +47,6 @@ eight hundred and the gutter either side — with their columns of work held
 to the same. For a while the bar ran the window's width on every tool, and
 over a centred column it put the name far to the left of what it named. A
 room keeps room for a thread beside it in its column; its bar stays at the
-room's measure.
+room's measure. An open task, document or announcement is the exception
+the other way: its head runs the width, and its column is the narrower
+reading measure, 660 — `task-screen.md`, "The column is the measure".

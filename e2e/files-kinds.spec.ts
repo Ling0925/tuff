@@ -1,10 +1,11 @@
 import { deflateSync } from 'node:zlib'
 import { test, expect, type Page } from '@playwright/test'
-import { add, drawnWhole, login, openProject } from './helpers.js'
+import { add, drawnWhole, login, openProject, pickType } from './helpers.js'
 
 /**
- * Files: four kinds and whose, pictures large, a document's mark, and a
- * pinned document drawn as a page — `docs/specs/docs.md`.
+ * Files: one list with a Type filter and whose, pictures large, a
+ * document's mark, and a pinned document drawn as a page —
+ * `docs/specs/docs.md`.
  */
 const SHOTS = process.env.SHOTS_DIR ?? ''
 const shot = async (page: Page, dir: string, name: string, target?: ReturnType<Page['locator']>) => {
@@ -53,84 +54,91 @@ async function openFiles(page: Page) {
   await expect(page.getByTestId('docs-add')).toBeVisible({ timeout: 15_000 })
 }
 
-test('the kinds start at Docs, and the kind and whose are kept across a reload', async ({ page }) => {
+test('one list: the type is a chip in the address, whose a chip kept on the device, both menus drawn whole', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'dark' })
   await openFiles(page)
   const name = `Mine ${Date.now()}`
   await add(page, 'new-document', name)
-
-  const kinds = page.locator('[data-docs-kind]')
-  await expect(kinds).toHaveCount(4)
-  /* As drawn: a narrow screen keeps a second copy of the open one's word. */
-  await expect.poll(() => kinds.allInnerTexts()).toEqual(['Docs', 'Images', 'Uploads', 'Links'])
-  await expect(page.locator('[data-docs-kind="docs"]')).toHaveAttribute('data-on', 'true')
-
-  /* Whose is a menu at the end of the row, whose button keeps its width. */
-  const trigger = page.getByTestId('docs-whose')
-  await expect(trigger.locator('[data-whose="recent"]')).toBeVisible()
-  const wide = (await trigger.boundingBox())!.width
-  const heights = await drawnWhole(page, '[role="menu"]:has([data-docs-whose])', () => trigger.click())
-  expect(heights).toHaveLength(1)
-  await expect(page.locator('[data-docs-whose]')).toHaveText(['Recent', 'My documents', 'Shared with me', 'Recently Deleted'])
-  await expect(page.locator('[data-docs-whose="recent"]')).toHaveAttribute('aria-checked', 'true')
-  await shot(page, 'tuf277', 'whose-menu-dark', page.locator('main'))
-
   const row = page.locator('[data-file]').filter({ hasText: name })
+
+  /* The top level, no type, and the address says nothing more. */
+  await expect(page).toHaveURL(/\/files$/)
+  const type = page.getByTestId('files-type')
+  await expect(type.locator('[data-type="all"]')).toBeVisible()
+  const wide = (await type.boundingBox())!.width
+  const heights = await drawnWhole(page, '[role="menu"]:has([data-files-type])', () => type.click())
+  expect(heights).toHaveLength(1)
+  await expect(page.locator('[data-files-type]')).toHaveText(['All types', 'Docs', 'Images', 'Uploads', 'Links'])
+  await expect(page.locator('[data-files-type="all"]')).toHaveAttribute('aria-checked', 'true')
+  await shot(page, 'tuf480', 'type-menu-dark', page.locator('main'))
+  await page.locator('[data-files-type="links"]').click()
+  await expect(page).toHaveURL(/\/files\?type=links$/)
+  await expect(row).toHaveCount(0)
+  /* Set, it says so at the width it had, and its × clears it. */
+  await expect(type.locator('[data-chip-set]')).toBeVisible()
+  expect((await type.boundingBox())!.width).toBe(wide)
+  await page.getByTestId('files-type-clear').click()
+  await expect(page).toHaveURL(/\/files$/)
+  await expect(row).toHaveCount(1)
+
+  /* Whose is the chip beside it, and keeps its width. */
+  const whose = page.getByTestId('docs-whose')
+  await expect(whose.locator('[data-whose="recent"]')).toBeVisible()
+  const whoseWide = (await whose.boundingBox())!.width
+  const menu = await drawnWhole(page, '[role="menu"]:has([data-docs-whose])', () => whose.click())
+  expect(menu).toHaveLength(1)
+  await expect(page.locator('[data-docs-whose]')).toHaveText(['Recent', 'My documents', 'Shared with me'])
+  await expect(page.locator('[data-docs-whose="recent"]')).toHaveAttribute('aria-checked', 'true')
   await page.locator('[data-docs-whose="mine"]').click()
   await expect(row).toHaveCount(1)
-  await trigger.click()
-  await expect(page.locator('[data-docs-whose="mine"]')).toHaveAttribute('aria-checked', 'true')
+  await whose.click()
   await page.locator('[data-docs-whose="shared"]').click()
   await expect(row).toHaveCount(0)
-  expect((await trigger.boundingBox())!.width).toBe(wide)
-  await shot(page, 'tuf277', 'filter-dark', page.getByTestId('docs-filter'))
+  expect((await whose.boundingBox())!.width).toBe(whoseWide)
+  await shot(page, 'tuf480', 'filter-dark', page.getByTestId('docs-filter'))
 
-  /* Kept: whose, and a kind. */
-  await page.locator('[data-docs-kind="links"]').click()
+  /* Kept across a reload; the type is the address's, so it is not. */
   await page.reload()
-  await expect(trigger.locator('[data-whose="shared"]')).toBeVisible({ timeout: 15_000 })
-  await expect(page.locator('[data-docs-kind="links"]')).toHaveAttribute('data-on', 'true')
-  await page.locator('[data-docs-kind="docs"]').click()
-  await trigger.click()
-  await page.locator('[data-docs-whose="recent"]').click()
+  await expect(whose.locator('[data-whose="shared"]')).toBeVisible({ timeout: 15_000 })
+  await expect(type.locator('[data-type="all"]')).toBeVisible()
+  await page.getByTestId('docs-whose-clear').click()
   await expect(row).toHaveCount(1)
 })
 
-test('a kept "all" from before opens on Docs', async ({ page }) => {
+test('the kinds’ old addresses settle on the type, and back does not walk through them', async ({ page }) => {
   await openFiles(page)
-  await add(page, 'new-document', `Kept ${Date.now()}`)
-  /* A kind picked writes the key; it is then made what an old build kept. */
-  await page.locator('[data-docs-kind="links"]').click()
-  const kept = await page.evaluate(() => {
-    const keys = Object.keys(localStorage).filter((k) => k.startsWith('docs-kind:'))
-    for (const k of keys) localStorage.setItem(k, 'all')
-    return keys.length
-  })
-  expect(kept).toBeGreaterThan(0)
-  /* A bare `/files`, which the kept kind fills in: the address names Links
-     now, and the address wins. */
-  await page.goto(page.url().replace(/\/files\/links$/, '/files'))
-  await expect(page.locator('[data-docs-kind="docs"]')).toHaveAttribute('data-on', 'true', { timeout: 15_000 })
+  await add(page, 'new-document', `Old ${Date.now()}`)
+  const top = page.url().split('?')[0]!
+  for (const kind of ['docs', 'images', 'uploads', 'links']) {
+    await page.goto(top.replace(/\/files$/, `/files/${kind}`))
+    await expect(page).toHaveURL(new RegExp(`/files\\?type=${kind}$`), { timeout: 15_000 })
+    await expect(page.getByTestId('files-type').locator(`[data-type="${kind}"]`)).toBeVisible()
+  }
+  /* Replaced, not pushed: back is the place before, not the old address. */
+  await page.goBack()
+  await expect(page).toHaveURL(/\/files\?type=uploads$/, { timeout: 15_000 })
 })
 
-test('on a phone the kinds and whose both stay on the screen', async ({ page }) => {
+test('on a phone the filters fold into one button, and its sheet is drawn whole', async ({ page }) => {
   await openFiles(page)
-  const name = `Phone ${Date.now()}`
-  await add(page, 'new-document', name)
+  await add(page, 'new-document', `Phone ${Date.now()}`)
   /* Opened at a desk's width, where the sidebar leads to it, then narrowed. */
   await page.setViewportSize({ width: 375, height: 760 })
-  const filter = page.getByTestId('docs-filter')
-  await expect(filter).toBeVisible()
-  const group = page.locator('[data-testid="docs-filter"] [role="group"]')
-  const kinds = await group.boundingBox()
-  const whose = await page.getByTestId('docs-whose').boundingBox()
-  /* One row — the kinds as glyphs but the open one, whose as its glyph —
-     every kind on the screen without scrolling, and nothing past the edge. */
-  expect(Math.abs(whose!.y + whose!.height / 2 - (kinds!.y + kinds!.height / 2))).toBeLessThan(8)
-  expect(kinds!.x + kinds!.width).toBeLessThanOrEqual(whose!.x)
-  expect(await group.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
-  expect(whose!.x + whose!.width).toBeLessThanOrEqual(375)
+  const button = page.getByTestId('files-filter')
+  await expect(button).toBeVisible()
+  await expect(page.getByTestId('files-type')).toHaveCount(0)
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375)
+  const heights = await drawnWhole(page, '[data-testid="files-filter-sheet"]', () => button.click())
+  expect(heights).toHaveLength(1)
+  await expect(page.getByTestId('files-filter-sheet').getByTestId('open-bin')).toBeVisible()
+  await shot(page, 'tuf480', 'phone-filter-sheet')
+  await page.locator('[data-files-type="images"]').click()
+  await expect(page).toHaveURL(/\/files\?type=images$/)
+  await expect(button.locator('[data-chip-set]')).toContainText('1')
+  await button.click()
+  await page.locator('[data-files-type="all"]').click()
+  await expect(page).toHaveURL(/\/files$/)
+  await expect(button.locator('[data-chip-set]')).toHaveCount(0)
 })
 
 test('a document’s colour and icon are chosen on its head, and show in the list', async ({ page }) => {
@@ -180,8 +188,8 @@ test('Images draws the pictures large, three to a row', async ({ page }) => {
   await page
     .getByTestId('upload')
     .setInputFiles(shapes.map(([w, h, rgb], i) => ({ name: `grid-${stamp}-${i}.png`, mimeType: 'image/png', buffer: solid(w, h, rgb) })))
-  /* Turned to Images by what went up. */
-  await expect(page.locator('[data-docs-kind="images"]')).toHaveAttribute('data-on', 'true')
+  /* Every picture in the project, large. */
+  await pickType(page, 'images')
   const tiles = page.locator('[data-picture-grid] [data-file]').filter({ hasText: `grid-${stamp}` })
   await expect(tiles).toHaveCount(4, { timeout: 20_000 })
   const boxes = await Promise.all((await page.locator('[data-picture-grid] > [data-file]').all()).slice(0, 4).map((t) => t.boundingBox()))
@@ -268,8 +276,10 @@ test('a pinned document is a page, drawn whole', async ({ page }) => {
   expect(Math.abs(edges.left)).toBeLessThan(1)
   expect(Math.abs(edges.right)).toBeLessThan(1)
 
-  /* Under the page, who wrote it and when it changed. */
-  await expect(card.locator('[data-file-card-meta]')).toHaveText(/ · Updated /)
+  /* Under the page, who wrote it and, on a line of its own, when it changed. */
+  const meta = card.locator('[data-file-card-meta] > span')
+  await expect(meta).toHaveCount(2)
+  await expect(meta.nth(1)).toHaveText(/^Updated /)
   /* Let go, for the next run. */
   await card.getByTestId('file-pin').click()
   await expect(card).toHaveCount(0, { timeout: 15_000 })
@@ -332,7 +342,7 @@ test('a long list reads further as it is scrolled, and nothing above moves', asy
     )
   }
   const ws = new URL(page.url()).pathname.split('/')[1]!
-  await page.goto(`/${ws}/${slug}/files/links`)
+  await page.goto(`/${ws}/${slug}/files?type=links`)
   const rows = page.locator('[data-file]')
   await expect(rows).toHaveCount(100, { timeout: 15_000 })
   /* The first row, where it stands, while the rest arrive below. */
@@ -346,9 +356,9 @@ test('a long list reads further as it is scrolled, and nothing above moves', asy
   expect(Math.round((await first.boundingBox())!.y)).toBe(Math.round(before))
   /* Words find a row past the first page too: a browser that has not been
      here holds a hundred, and the same words go to the server. */
-  const fresh = await (await browser.newContext({ baseURL: 'http://localhost:5180' })).newPage()
+  const fresh = await (await browser.newContext({ baseURL: test.info().project.use.baseURL ?? 'http://localhost:5180' })).newPage()
   await login(fresh)
-  await fresh.goto(`/${ws}/${slug}/files/links`)
+  await fresh.goto(`/${ws}/${slug}/files?type=links`)
   const theirRows = fresh.locator('[data-file]')
   await expect(theirRows).toHaveCount(100, { timeout: 15_000 })
   await fresh.getByTestId('find-docs').click()

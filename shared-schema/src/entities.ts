@@ -89,12 +89,39 @@ export const Project = z.object({
   description: z.string().max(2000).nullable(),
   /** Which of the four this project has switched on. */
   tools: z.array(Tool),
+  /**
+   * The Calendar tool, on unless turned off.
+   * Beside `tools` rather than in it, so a decoder of the four kinds is
+   * never handed a fifth. Optional, for answers from before it.
+   */
+  calendar: z.boolean().optional(),
+  /**
+   * The order of its five tools — `tasks`, `messages`, `calendar`, `files`,
+   * `posts`, all five — in its column, its tab menu and its keys, the same
+   * for everybody on it; null is the product's own order. A tool turned off
+   * keeps its place. Optional, for answers from before it.
+   */
+  tool_order: z.array(z.string()).nullable().optional(),
   archived_at: Timestamp.nullable(),
   /**
    * A sample to look around in, not anybody's work.
    * Kept out of My tasks, and deleted for good rather than to the bin.
    */
   sample: z.boolean(),
+  /**
+   * Whether a task here may have several people on it.
+   * Off by default: a task has one assignee, and a write that would give it
+   * more is refused with `one_assignee`, unless it only takes people off.
+   */
+  several_assignees: z.boolean(),
+  /**
+   * Its week: the ISO day it starts on (1 Monday …
+   * 7 Sunday) and the ISO days that are its weekend, distinct, at most six.
+   * Monday and Saturday–Sunday by default. The date picker and the timeline
+   * draw by them.
+   */
+  week_starts: z.int().min(1).max(7),
+  weekend: z.array(z.int().min(1).max(7)),
 })
 
 /**
@@ -176,6 +203,14 @@ export const Task = z.object({
    */
   assignee_id: Uuid.nullable(),
   due_on: DateOnly.nullable(),
+  /**
+   * The day it starts, or nothing. Never after
+   * `due_on`: a change that would leave it after moves the other to the
+   * same day. A day, not a time, as `due_on` is. Optional as well as
+   * nullable, so the apps' generated decoders read answers from before it
+   * existed.
+   */
+  starts_on: DateOnly.nullable().optional(),
   /**
    * How urgent it is, or nothing.
    *
@@ -409,6 +444,38 @@ export const Message = z.object({
   body: RichText,
   origin: Origin,
   edited_at: Timestamp.nullable(),
+})
+
+/**
+ * An event — the fifth entity, by decision of 1 December 2026:
+ * a meeting has a time, people and a place to join, and none of the four
+ * held that without bending.
+ *
+ * Timed, with two moments and the zone they were set in; or all day, with
+ * two dates, both included. A repeat is the task's rule, and its
+ * occurrences are worked out when it is read, never stored.
+ */
+export const Event = z.object({
+  ...objectColumns,
+  /** Off the project's counter that posts and files share — `/events/12`. */
+  number: z.int().positive(),
+  title: z.string().min(1).max(300),
+  /** The notes, a document like a task's description. */
+  body: RichText.nullable(),
+  all_day: z.boolean(),
+  starts_at: Timestamp.nullable(),
+  ends_at: Timestamp.nullable(),
+  starts_on: DateOnly.nullable(),
+  ends_on: DateOnly.nullable(),
+  /** An IANA name: `Europe/Paris`. */
+  time_zone: z.string(),
+  /** Where to join: an `http` or `https` address, or nothing. */
+  link: z.string().nullable(),
+  /** The people and agents it is for, each on its project. */
+  participant_ids: z.array(Uuid),
+  repeat: Repeat.nullable(),
+  /** Minutes before the start its people are reminded, or none — `0, 5, 10, 30, 60, 1440`. */
+  reminder_minutes: z.number().int().nullable().optional(),
 })
 
 /* --------------------------------------------------------- service records */

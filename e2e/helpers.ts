@@ -574,6 +574,21 @@ export async function stillBox(target: Locator) {
  * had. One height is a window drawn with what goes in it; two or more is a
  * frame that filled in under the reader.
  */
+/**
+ * Files' Type filter, picked from its chip's menu.
+ * `all` clears it. On a phone the chip is the Filter button's sheet.
+ */
+export async function pickType(page: Page, type: 'all' | 'docs' | 'images' | 'uploads' | 'links') {
+  /* The filters drawn first: a chip counted before Files is on the screen
+     is a chip that is not there. */
+  await expect(page.getByTestId('docs-filter')).toBeVisible({ timeout: 15_000 })
+  const chip = page.getByTestId('files-type')
+  if (await chip.count()) await chip.click()
+  else await page.getByTestId('files-filter').click()
+  await page.locator(`[data-files-type="${type}"]`).click()
+  if (await chip.count()) await expect(chip.locator(`[data-type="${type}"]`)).toBeVisible()
+}
+
 export async function drawnWhole(page: Page, selector: string, open: () => Promise<void>, ms = 1200): Promise<number[]> {
   await page.evaluate(
     ([sel, span]) => {

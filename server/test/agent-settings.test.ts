@@ -50,6 +50,7 @@ const HELLO = {
 }
 const CLAIM = { machine: 'iMac', cli: 'claude', cli_version: '2.1.332' }
 type Row = {
+  takes_work_from?: string
   actor_id: string
   cli?: string
   model?: string | null
@@ -114,6 +115,47 @@ test('the runtime settings start at their defaults, are changed by its connector
   assert.equal((await send('PATCH', `/api/agents/${agent.id}`, yuriT, { model: '', thinking: null })).status, 200)
   const after = await read(yuriT, agent.id)
   assert.deepEqual([after.cli, after.model, after.thinking, after.concurrency], ['codex', null, null, 2])
+})
+
+test('Antigravity chosen makes Everyone on its projects Only me, in the same write and logged; what its manager says after is kept', async () => {
+  const { boss, yuriT, agent } = await setUp()
+  const patch = async (body: unknown) => assert.equal((await send('PATCH', `/api/agents/${agent.id}`, yuriT, body)).status, 200)
+  const now = async () => {
+    const r = await read(yuriT, agent.id)
+    return [r.cli, r.takes_work_from]
+  }
+  await patch({ takes_work_from: 'project' })
+  await patch({ cli: 'agy' })
+  assert.deepEqual(await now(), ['agy', 'connector'])
+  const logged = await owner<{ n: number }[]>`
+    select count(*)::int as n from activity_event
+    where action = 'agent.work_from' and workspace_id = ${boss.workspaceId}
+      and meta->>'was' = 'project' and meta->>'takes_work_from' = 'connector'`
+  assert.equal(logged[0]!.n, 1)
+  // Its manager may choose Everyone again; Antigravity said again, or with a model, moves nothing.
+  await patch({ takes_work_from: 'project' })
+  await patch({ cli: 'agy', model: 'gemini-4' })
+  assert.deepEqual(await now(), ['agy', 'project'])
+  // Said in the same request, whom it takes work from is as said.
+  await patch({ cli: 'codex' })
+  await patch({ cli: 'agy', takes_work_from: 'project' })
+  assert.deepEqual(await now(), ['agy', 'project'])
+  // An empty list of people beside it is nothing said: Everyone still becomes Only me.
+  await patch({ cli: 'codex' })
+  await patch({ cli: 'agy', people: [] })
+  assert.deepEqual(await now(), ['agy', 'connector'])
+  await patch({ takes_work_from: 'project' })
+  // So is a list of nobody who can be chosen: counted after the write, it is none.
+  await patch({ cli: 'codex' })
+  await patch({ cli: 'agy', people: ['00000000-0000-4000-8000-000000000000'] })
+  assert.deepEqual(await now(), ['agy', 'connector'])
+  await patch({ takes_work_from: 'project' })
+  // Another CLI moves nothing, and Only me stays Only me.
+  await patch({ cli: 'grok' })
+  assert.deepEqual(await now(), ['grok', 'project'])
+  await patch({ takes_work_from: 'connector' })
+  await patch({ cli: 'agy' })
+  assert.deepEqual(await now(), ['agy', 'connector'])
 })
 
 test('Grok Build and Cursor are CLIs an agent may be set to run, claimed as such, and named in a hello with their skills and servers', async () => {

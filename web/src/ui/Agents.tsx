@@ -332,6 +332,8 @@ function WorkFromPicker({ agent, onChanged }: { agent: Agent; onChanged: () => P
     await onChanged()
   }
   for (const p of agent.chosen_people ?? []) names.current.set(p.actor_id, p.name)
+  /* One person's Antigravity subscription working for others: said where the hint is, so nothing moves. */
+  const shared = agent.reach === 'runner' && agent.cli === 'agy' && from !== 'connector'
   const summary = ids.length
     ? W.chosenSummary(
         chosenNames(
@@ -377,6 +379,10 @@ function WorkFromPicker({ agent, onChanged }: { agent: Agent; onChanged: () => P
       {failed ? (
         <p role="alert" className="text-sm leading-5 text-danger">
           {W.couldntChangeGives}
+        </p>
+      ) : shared ? (
+        <p data-agent-work-from-agy className="text-sm leading-5 text-ink-3">
+          {W.givesAgyShared}
         </p>
       ) : (
         <p className="text-sm leading-5 text-ink-3">{W.givesHint}</p>
@@ -1044,7 +1050,7 @@ export function AgentPage({
       )}
 
       {leaving && <Disconnect agent={agent} onClose={() => setLeaving(false)} onGone={onGone} />}
-      {rekeying && <NewToken agent={agent} onClose={() => setRekeying(false)} />}
+      {rekeying && <NewToken agent={agent} onClose={() => setRekeying(false)} onChanged={() => void onChanged()} />}
     </div>
   )
 }
@@ -1107,6 +1113,8 @@ type ConnectProps = {
   projects: Project[]
   onClose: () => void
   onMade: (agentId: string) => void
+  /** Something about the agent just made changed from the window — its CLI, picked on this Mac. */
+  onChanged?: (() => void) | undefined
 }
 
 /** The window that connects one, and then shows, once, what it holds. */
@@ -1120,7 +1128,7 @@ export function ConnectAgent(props: ConnectProps) {
 }
 
 /** What the window holds, apart from the window — also the plus's second tab. */
-export function useConnect({ projects, onClose, onMade }: ConnectProps): Framed & { made: boolean } {
+export function useConnect({ projects, onClose, onMade, onChanged }: ConnectProps): Framed & { made: boolean } {
   /* How it is reached comes first: from where it works, through MCP, or
      called at an address. Named as what it is until they name it —
      several agents may be connected. */
@@ -1212,7 +1220,9 @@ export function useConnect({ projects, onClose, onMade }: ConnectProps): Framed 
           {/* Through MCP: what to give the agent they run, with its token. */}
           {!made.secret && !made.routine && !made.runner && <McpSteps token={made.token} />}
           {/* By a runner: the command that starts it, with its token. */}
-          {made.runner && <RunnerWithToken agentId={made.agent_id} name={name.trim()} token={made.token} />}
+          {made.runner && (
+            <RunnerWithToken agentId={made.agent_id} name={name.trim()} token={made.token} cli="claude" onCliChanged={onChanged} />
+          )}
         </div>
       ),
     }
@@ -1508,7 +1518,7 @@ function Disconnect({ agent, onClose, onGone }: { agent: Agent; onClose: () => v
  * A new token, asked first: the agent stops working with the old one at
  * once. Then shown once, as connecting shows it.
  */
-function NewToken({ agent, onClose }: { agent: Agent; onClose: () => void }) {
+function NewToken({ agent, onClose, onChanged }: { agent: Agent; onClose: () => void; onChanged: () => void }) {
   const [said, setSaid] = useState<string | null>(null)
   const [token, setToken] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -1562,7 +1572,15 @@ function NewToken({ agent, onClose }: { agent: Agent; onClose: () => void }) {
           </code>
           {agent.reach === 'mcp' && <McpSteps token={token} />}
           {/* A runner's new token: the commands with it, and on a Mac in the app, the press that runs it there. */}
-          {agent.reach === 'runner' && <RunnerWithToken agentId={agent.actor_id} name={agent.name} token={token} />}
+          {agent.reach === 'runner' && (
+            <RunnerWithToken
+              agentId={agent.actor_id}
+              name={agent.name}
+              token={token}
+              cli={agent.cli ?? 'claude'}
+              onCliChanged={onChanged}
+            />
+          )}
         </div>
       ) : (
         <p className="px-4 pt-2 pb-4 text-base leading-5" style={{ color: said ? 'var(--danger)' : 'var(--ink-2)' }}>
