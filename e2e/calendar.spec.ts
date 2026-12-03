@@ -389,6 +389,16 @@ test('on a phone the calendar is a list by day, opened on today', async ({ page 
   /* A row opens its task. */
   await page.locator(`[data-cal-phone-task="${s.tasks.solo.id}"]`).click()
   await expect(page).toHaveURL(new RegExp(`/calendar/${s.tasks.solo.number}$`))
+  await page.goto(`/${s.ws}/${s.slug}/calendar`)
+  /* The round plus is on the tool's bar here, as it is on a desk: an event
+     is made nowhere else on a phone. It opens on Event, Task beside it. */
+  await page.getByTestId('create-new-event').click()
+  await expect(page.getByTestId('new-event')).toBeVisible()
+  await expect(page.getByTestId('make-as-task')).toBeVisible()
+  await page.getByTestId('new-title').fill('Standup from a phone')
+  await page.getByTestId('make').click()
+  await expect(page.getByTestId('new-event')).toHaveCount(0)
+  await expect(page.locator('[data-cal-phone] [data-cal-event]', { hasText: 'Standup from a phone' })).toBeVisible()
 })
 
 /**

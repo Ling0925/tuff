@@ -613,9 +613,11 @@ export function Tasks({
             relates to. A round plus next to "Tasks" is the same action said
             in a quarter of the room and read without crossing the screen.
           */}
-          {/* Not on a phone, where a task is made from the menu down the
-              side and this bar holds the tabs and the view. */}
-          {canMake && wide && (
+          {/* Not on a phone's Tasks, where a task is made from the menu
+              down the side and this bar holds the tabs and the view. The
+              Calendar keeps it there: an event is made nowhere else on a
+              phone, whose list by day has no days to press. */}
+          {canMake && (wide || asCalendar) && (
             <NewButton
               /* On the Calendar it opens on an event, and says so. */
               label={asCalendar ? EVENTS.newEvent : MAKE.newTask}
