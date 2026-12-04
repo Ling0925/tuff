@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test'
+import { test, expect, type APIRequest, type Page } from '@playwright/test'
 import {
   pickType,
   add,
@@ -940,7 +940,23 @@ test('the security log can be read by the people who must produce it', async ({ 
   await expect(page.locator('[data-audit]').first()).not.toContainText('login')
 })
 
-test('the sessions this account has open can be seen and ended', async ({ page }) => {
+/**
+ * Another device of this account, signed in beside the browser in a
+ * context of its own, and the id of its line.
+ */
+async function otherDevice(playwright: { request: APIRequest }): Promise<string> {
+  const other = await playwright.request.newContext({ baseURL: 'http://localhost:5180' })
+  const signed = (await (await other.post('/auth/login', { data: { email: account(), password: PASSWORD } })).json()) as {
+    access_token: string
+  }
+  const theirs = (await (
+    await other.get('/api/sessions', { headers: { authorization: `Bearer ${signed.access_token}`, 'x-api-version': '1' } })
+  ).json()) as { sessions: { id: string; current: boolean }[] }
+  await other.dispose()
+  return theirs.sessions.find((s) => s.current)!.id
+}
+
+test('the sessions this account has open can be seen and ended', async ({ page, playwright }) => {
   await login(page)
   await openAccount(page)
 
@@ -953,17 +969,66 @@ test('the sessions this account has open can be seen and ended', async ({ page }
   await expect(rows.first()).toContainText('This device')
   await expect(rows.first()).toContainText(/Chrome on|Safari on|Firefox on/)
 
-  /* Another device of this account, signed in beside it. */
-  await page.request.post('/auth/login', { data: { email: account(), password: PASSWORD } })
+  /* Another device of this account, signed in beside it. Its line is found
+     and ended by its id: the second line is whoever is newest, and the
+     screen opens on its last answer before the new one moves the lines —
+     the line read as the second was not the one pressed a moment later,
+     and other tests sign this account in beside this one. */
+  const ended = await otherDevice(playwright)
   await page.reload()
-  await expect.poll(() => rows.count(), { timeout: 15_000 }).toBeGreaterThan(1)
-  /* That line goes, by its id: the count is the account's, and another
-     test signing the same account in beside this one moved it. */
-  const ended = await rows.nth(1).getAttribute('data-session')
-  await rows.nth(1).hover()
-  await rows.nth(1).getByTestId('end-session').click()
-  await expect(page.locator(`[data-session="${ended}"]`)).toHaveCount(0, { timeout: 15_000 })
+  const line = page.locator(`[data-session="${ended}"]`)
+  await expect(line).toHaveCount(1, { timeout: 15_000 })
+  await line.hover()
+  await line.getByTestId('end-session').click()
+  await expect(line).toHaveCount(0, { timeout: 15_000 })
   await expect(rows.first()).toHaveAttribute('data-current', 'true')
+})
+
+test('a line ended while the list is still being read stays ended', async ({ page, playwright }) => {
+  /*
+   * The screen opens on the last answer while its own read is on the way,
+   * so a line can be ended before that read is back. The read after the
+   * ending joined it and drew the line again, for good: on a busy server
+   * the test above failed every time and never alone. Here the read is
+   * held by hand until the ending has landed, so it is slow every time.
+   */
+  await login(page)
+  const ended = await otherDevice(playwright)
+  await openAccount(page)
+  const line = page.locator(`[data-session="${ended}"]`)
+  await expect(line).toHaveCount(1, { timeout: 15_000 })
+
+  /* Away and back: the screen opens on what it read, and reads again. */
+  let release: () => void = () => {}
+  const released = new Promise<void>((r) => (release = r))
+  let held: Promise<void> | null = null
+  await page.route('**/api/sessions', async (route) => {
+    if (route.request().method() !== 'GET' || held) return route.fallback()
+    held = (async () => {
+      const answer = await route.fetch()
+      await released
+      await route.fulfill({ response: answer })
+    })()
+    await held
+  })
+  await page.getByTestId('nav-my').click()
+  await openAccount(page)
+  await expect(line).toHaveCount(1, { timeout: 15_000 })
+  await expect.poll(() => held !== null, { timeout: 15_000 }).toBe(true)
+
+  const gone = page.waitForResponse((r) => r.url().includes(`/api/sessions/${ended}`) && r.request().method() === 'DELETE')
+  await line.hover()
+  await line.getByTestId('end-session').click()
+  await gone
+  await expect(line).toHaveCount(0)
+  /* The read sent before the ending lands now, and is not drawn. */
+  const landed = page.waitForEvent('requestfinished', (r) => r.url().endsWith('/api/sessions') && r.method() === 'GET')
+  release()
+  await held
+  await landed
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+  await expect(line).toHaveCount(0)
+  await page.unroute('**/api/sessions')
 })
 
 test('the open tab survives the project list being refetched', async ({ page }) => {
@@ -7541,7 +7606,16 @@ test('a task opened from My tasks arrives rather than appearing twice', async ({
   await page.locator('[data-open-task]').filter({ hasText: title }).click()
   await expect(page.getByTestId('task-title')).toHaveValue(title, { timeout: 15_000 })
   await page.getByTestId('task-assignees').click()
-  await page.locator('[data-who-pick]').nth(1).click()
+  /* The person signed in, by id: the second row is whoever sorts there,
+     and an agent another test put on Website (`Auditor …`, from
+     `agent-schedule.spec.ts`) sorts before them — the task went to it and
+     never reached My tasks, every time the two shared a studio. */
+  const me = await page.evaluate(async () => {
+    const s = JSON.parse(localStorage.getItem('session') ?? '{}') as { access_token?: string }
+    const r = await fetch('/api/me', { headers: { authorization: `Bearer ${s.access_token}`, 'x-api-version': '1' } })
+    return ((await r.json()) as { actor: { id: string } }).actor.id
+  })
+  await page.locator(`[data-who-menu] [data-who-pick="${me}"]`).click()
   // One person on a task: a pick is the answer and closes the menu.
   // Words on it, so "the body arrived late" is a thing that can be seen.
   await page.locator('.prose-body .ProseMirror').first().click()

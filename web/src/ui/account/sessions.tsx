@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect } from 'react'
+import { useState, useCallback, useEffect, useRef } from 'react'
 import { onHost } from '../../data/host.js'
 import { edition } from '../../edition.jsx'
 import { dayMonth, HEADS, MORE, SAYS } from '../../data/words.js'
@@ -113,13 +113,28 @@ export function Sessions() {
     return got ? [...got.filter((s) => s.current), ...got.filter((s) => !s.current)] : null
   })
   const [busy, setBusy] = useState(false)
-
-  const load = useCallback(async () => {
-    const got = (await ahead<{ sessions: Session[] }>('/sessions')).sessions
+  /*
+   * The last read asked is the one drawn, and a read after an ending is
+   * asked anew (`again`).
+   *
+   * The screen opens on the last answer while the door's read is still on
+   * its way, so a line could be ended before that read came back. The read
+   * after the ending joined it, and it answered with the line still in: the
+   * line came back and stayed, on a slow server every time.
+   */
+  const asked = useRef(0)
+  const load = useCallback(async (again = false) => {
+    const n = ++asked.current
+    const got = (await ahead<{ sessions: Session[] }>('/sessions', again)).sessions
+    if (n !== asked.current) return
     // This device first; the rest newest first, as they came.
     setRows([...got.filter((s) => s.current), ...got.filter((s) => !s.current)])
   }, [])
   useEffect(() => void load().catch(() => setRows([])), [load])
+  /* A press makes every read already asked one that is not drawn. */
+  const ending = () => {
+    asked.current++
+  }
   const others = (rows ?? []).filter((s) => !s.current).length
 
   return (
@@ -133,9 +148,10 @@ export function Sessions() {
             onClick={async () => {
               setBusy(true)
               // Gone from the list at the press; the server's answer agrees.
+              ending()
               setRows((had) => (had ?? []).filter((s) => s.current))
               await api('/sessions', { method: 'DELETE' }).catch(() => undefined)
-              await load().catch(() => undefined)
+              await load(true).catch(() => undefined)
               setBusy(false)
             }}
             className="inline-flex h-8 shrink-0 items-center rounded-full px-4 text-sm font-medium transition-transform active:scale-[0.97] disabled:opacity-40"
@@ -167,9 +183,10 @@ export function Sessions() {
                     <button
                       data-testid="end-session"
                       onClick={async () => {
+                        ending()
                         setRows((had) => (had ?? []).filter((r) => r.id !== s.id))
                         await api(`/sessions/${s.id}`, { method: 'DELETE' }).catch(() => undefined)
-                        await load().catch(() => undefined)
+                        await load(true).catch(() => undefined)
                       }}
                       className="text-sm text-ink-3"
                     >
