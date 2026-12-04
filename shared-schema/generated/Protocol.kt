@@ -36,6 +36,12 @@ data class Contract (
     @SerialName("AddressLinkKind")
     val addressLinkKind: AddressLinkKind? = null,
 
+    @SerialName("AgentAllow")
+    val agentAllow: AgentAllow? = null,
+
+    @SerialName("AgentAllowList")
+    val agentAllowList: AgentAllowList? = null,
+
     @SerialName("AgentFacePick")
     val agentFacePick: AgentFacePick? = null,
 
@@ -83,6 +89,9 @@ data class Contract (
 
     @SerialName("ApiToken")
     val apiToken: APIToken? = null,
+
+    @SerialName("ApprovalAsked")
+    val approvalAsked: ApprovalAsked? = null,
 
     @SerialName("AtNumber")
     val atNumber: AtNumber? = null,
@@ -515,6 +524,9 @@ data class Contract (
 
     @SerialName("QuestionAnswer")
     val questionAnswer: QuestionAnswer? = null,
+
+    @SerialName("QuestionApproval")
+    val questionApproval: QuestionApproval? = null,
 
     @SerialName("QuestionChoice")
     val questionChoice: QuestionChoice? = null,
@@ -977,6 +989,32 @@ enum class AddressLinkKind(val value: String) {
 }
 
 @Serializable
+data class AgentAllow (
+    val id: String,
+    val kind: String,
+
+    @SerialName("made_at")
+    val madeAt: String,
+
+    @SerialName("made_by")
+    val madeBy: String? = null,
+
+    @SerialName("made_by_name")
+    val madeByName: String? = null,
+
+    @SerialName("project_id")
+    val projectID: String,
+
+    @SerialName("project_name")
+    val projectName: String
+)
+
+@Serializable
+data class AgentAllowList (
+    val allows: List<AgentAllow>
+)
+
+@Serializable
 data class AgentFacePick (
     val preset: Preset
 )
@@ -1364,6 +1402,15 @@ data class APIToken (
 )
 
 @Serializable
+data class ApprovalAsked (
+    val approved: Boolean? = null,
+    val asked: List<String>,
+    val id: String,
+    val replaced: List<String>,
+    val standing: Boolean
+)
+
+@Serializable
 data class AtNumber (
     val id: String,
     val kind: String
@@ -1548,6 +1595,7 @@ data class CommentOnObject (
     @SerialName("answered_by_name")
     val answeredByName: String? = null,
 
+    val approval: QuestionApproval? = null,
     val asked: List<String>? = null,
 
     @SerialName("author_avatar_url")
@@ -1561,6 +1609,15 @@ data class CommentOnObject (
 
     val body: JsonObject,
     val choices: List<QuestionChoice>? = null,
+
+    @SerialName("closed_at")
+    val closedAt: String? = null,
+
+    @SerialName("closed_by_name")
+    val closedByName: String? = null,
+
+    @SerialName("closed_why")
+    val closedWhy: ClosedWhy? = null,
 
     @SerialName("created_at")
     val createdAt: String,
@@ -1606,10 +1663,35 @@ data class CommentOnObject (
 )
 
 @Serializable
+data class QuestionApproval (
+    val kind: String,
+    val mine: Boolean,
+    val ref: String? = null,
+    val standing: Boolean,
+
+    @SerialName("standing_at")
+    val standingAt: String? = null,
+
+    @SerialName("standing_by_name")
+    val standingByName: String? = null,
+
+    @SerialName("used_at")
+    val usedAt: String? = null,
+
+    val what: String
+)
+
+@Serializable
 data class QuestionChoice (
     val label: String,
     val recommended: Boolean
 )
+
+@Serializable
+enum class ClosedWhy(val value: String) {
+    @SerialName("closed") Closed("closed"),
+    @SerialName("replaced") Replaced("replaced");
+}
 
 @Serializable
 data class CommentsPage (
@@ -2773,6 +2855,7 @@ data class NotificationInInbox (
 
 @Serializable
 data class QuestionInInbox (
+    val approval: QuestionApproval? = null,
     val body: JsonObject,
 
     @SerialName("by_avatar_url")
@@ -4519,7 +4602,13 @@ data class QuestionAnswer (
     @SerialName("answered_by_name")
     val answeredByName: String? = null,
 
+    val approval: QuestionApproval? = null,
+    val approved: Boolean? = null,
     val choices: List<QuestionChoice>,
+
+    @SerialName("closed_why")
+    val closedWhy: ClosedWhy? = null,
+
     val id: String? = null,
 
     @SerialName("object_id")
@@ -4825,6 +4914,7 @@ data class RunnerClaimed (
 @Serializable
 data class RunnerRun (
     val agent: Agent,
+    val allowed: List<String>? = null,
 
     @SerialName("by_name")
     val byName: String,

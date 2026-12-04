@@ -72,6 +72,7 @@ import { planeImport } from './planeImport.js'
 import { fileImport } from './fileImport.js'
 import { csvImport } from './csvImport.js'
 import { comments } from './objects.js'
+import { approvals } from './approvals.js'
 import { push } from './push.js'
 import { frenchError, heard } from '../words.js'
 import { yourData } from './yourdata.js'
@@ -1314,6 +1315,7 @@ app.route('/api', fileImport)
 app.route('/api', csvImport)
 app.route('/api', audit)
 app.route('/api', comments)
+app.route('/api', approvals)
 app.route('/api', push)
 app.route('/api', places)
 app.route('/api', labels)

@@ -53,6 +53,66 @@ export async function askedNote(tx: Tx, ctx: AuthContext, taskId: string, body: 
   })
 }
 
+/**
+ * An approval's own fields on a comment read as `c` — `approval`, null for
+ * any other comment: its kind, what, ref; whether a standing approval
+ * answered it and whose; when a run used it; and whether the reader
+ * connected the agent that asks, which with `approval.answer` on the
+ * project says whether the buttons are theirs.
+ */
+export const approvalColumn = (tx: Tx) => tx`
+  case when c.approval_kind is null then null else jsonb_build_object(
+    'kind', c.approval_kind, 'what', c.approval_what, 'ref', c.approval_ref,
+    'standing', c.approval_allow is not null,
+    'standing_by_name', allow_made(c.approval_allow) ->> 'by_name',
+    'standing_at', allow_made(c.approval_allow) ->> 'at',
+    'used_at', c.approval_used_at,
+    'mine', exists (select 1 from agent g where g.actor_id = c.author_id and g.created_by = current_actor() and g.deleted_at is null)
+  ) end as approval`
+
+/**
+ * Who an approval is asked of: the person
+ * who connected the agent, and whoever holds `manage` on the project, each
+ * only if they can read the task; at most ten. With nobody left, the
+ * workspace's owner. Never an agent.
+ */
+export async function whoMayApprove(tx: Tx, ctx: AuthContext, taskId: string, projectId: string): Promise<string[]> {
+  const rows = await tx<{ id: string }[]>`
+    select x.id from (
+      select g.created_by as id, 0 as o from agent g where g.actor_id = ${ctx.actorId} and g.deleted_at is null
+      union all
+      select pm.actor_id, 1 from project_member pm
+       where pm.project_id = ${projectId} and pm.deleted_at is null and 'manage' = any (pm.rights)
+    ) x
+    where x.id <> ${ctx.actorId}
+      and not exists (select 1 from agent g where g.actor_id = x.id)
+      and may_read(x.id, 'task'::object_kind, ${taskId})
+    group by x.id
+    order by min(x.o), x.id
+    limit 10`
+  if (rows.length) return rows.map((r) => r.id)
+  const owners = await tx<{ id: string }[]>`
+    select m.actor_id as id from membership m
+     where m.workspace_id = ${ctx.workspaceId} and m.role = 'owner' and m.deleted_at is null and m.joined_at is not null
+       and may_read(m.actor_id, 'task'::object_kind, ${taskId})
+     limit 10`
+  return owners.map((r) => r.id)
+}
+
+/** The note for an approval: never the line it asks about, which a push would put on a lock screen. */
+export async function askedApprovalNote(tx: Tx, ctx: AuthContext, taskId: string, body: unknown, asked: string[]): Promise<void> {
+  const who = await doer(tx, ctx.actorId)
+  await notify(tx, ctx, {
+    objectType: 'task',
+    objectId: taskId,
+    body,
+    what: (l) => LINES(l).askedApproval(who(l)),
+    whatFor: { asked: (l) => LINES(l).asksYouToApprove(who(l)) },
+    also: { ids: asked, reason: 'asked' },
+    kind: 'asked',
+  })
+}
+
 const CHAIN = (l: Language) =>
   say(
     {
@@ -79,7 +139,7 @@ export async function askAboutChain(tx: Tx, ctx: AuthContext, taskId: string, co
      anywhere: the people have it already. Any other open question is not
      this one, and does not stand in for it. */
   const [open] = await tx`
-    select 1 from comment where stops_chain and answered_at is null and deleted_at is null
+    select 1 from comment where stops_chain and answered_at is null and closed_at is null and deleted_at is null
       and ((object_type = 'task' and object_id = ${taskId}) or author_id = ${ctx.actorId})
     limit 1`
   if (open) return

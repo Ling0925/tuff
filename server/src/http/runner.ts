@@ -10,7 +10,7 @@ import { NO_SIDE, connectorOf, mayGive, type Side, type WorkFrom } from '../inta
 import { agentGone } from '../presence.js'
 import { record } from './activity.js'
 import { pageSize, timeCursor } from './limits.js'
-import { AGENT_MODEL, RunnerCliName } from '@tracker/shared-schema'
+import { AGENT_MODEL, RUNNER_HELD_KINDS, RunnerCliName } from '@tracker/shared-schema'
 
 type Vars = { ctx: AuthContext }
 
@@ -342,6 +342,8 @@ type Taken = {
   agent_cli: string
   agent_model: string | null
   agent_thinking: string | null
+  /* What a person's approval opens for this run. */
+  allowed: string[]
 }
 
 /**
@@ -403,6 +405,14 @@ function take(ctx: AuthContext, b: z.infer<typeof Claim>): Promise<Taken | null>
              (select cli from me) as agent_cli, (select model from me) as agent_model, (select thinking from me) as agent_thinking
       from taken t left join actor a on a.id = t.by_id`
     if (!r) return null
+    /* What this run may do that the runner holds shut: the kinds a person
+       approved on its task, each approval used by this run and no other,
+       and those a standing approval holds in its project — read from the
+       answered approvals alone, in the statement's own transaction, so two
+       runs never take one press (`approvals_for_run`, migration 374). */
+    const [held] = await tx<{ kinds: string[] | null }[]>`
+      select approvals_for_run(${r.id}, ${[...RUNNER_HELD_KINDS]}::text[]) as kinds`
+    r.allowed = (held?.kinds ?? []).filter((k) => (RUNNER_HELD_KINDS as readonly string[]).includes(k))
     /* Its notes about the thing are read: the runner reads the thread when
        it starts, and a mention after this is a new wake rather than the
        same one still unread (`already_named`). */
@@ -493,6 +503,7 @@ runner.post('/runner/claim', async (c) => {
             /* How to run it, as its manager set it: values the runner
                maps itself, never a flag. */
             agent: { cli: r.agent_cli, model: r.agent_model, thinking: r.agent_thinking },
+            allowed: r.allowed,
           },
         })
       }

@@ -2849,6 +2849,7 @@
                   "task.schedule",
                   "question.ask",
                   "question.answer",
+                  "approval.answer",
                   "agent.status",
                   "activity.read",
                   "time.own",
@@ -3589,6 +3590,42 @@
           ]
         },
         "answered_at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "approval": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/QuestionApproval"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "closed_at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "closed_why": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "replaced",
+                "closed"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "closed_by_name": {
           "type": [
             "string",
             "null"
@@ -6989,6 +7026,16 @@
         },
         "project_slug": {
           "type": "string"
+        },
+        "approval": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/QuestionApproval"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -7064,6 +7111,36 @@
             "string",
             "null"
           ]
+        },
+        "approval": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/QuestionApproval"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "approved": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "closed_why": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "replaced",
+                "closed"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -7072,6 +7149,165 @@
         "answered_by",
         "answered_by_name",
         "answered_at"
+      ]
+    },
+    "QuestionApproval": {
+      "title": "QuestionApproval",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string"
+        },
+        "what": {
+          "type": "string"
+        },
+        "ref": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "standing": {
+          "type": "boolean"
+        },
+        "standing_by_name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "standing_at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "used_at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "mine": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "kind",
+        "what",
+        "ref",
+        "standing",
+        "mine"
+      ]
+    },
+    "ApprovalAsked": {
+      "title": "ApprovalAsked",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "asked": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          }
+        },
+        "approved": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "standing": {
+          "type": "boolean"
+        },
+        "replaced": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "asked",
+        "approved",
+        "standing",
+        "replaced"
+      ]
+    },
+    "AgentAllow": {
+      "title": "AgentAllow",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "project_id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "project_name": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "made_by": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "made_by_name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "made_at": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "project_id",
+        "project_name",
+        "kind",
+        "made_by",
+        "made_by_name",
+        "made_at"
+      ]
+    },
+    "AgentAllowList": {
+      "title": "AgentAllowList",
+      "type": "object",
+      "properties": {
+        "allows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AgentAllow"
+          }
+        }
+      },
+      "required": [
+        "allows"
       ]
     },
     "SearchResult": {
@@ -11829,6 +12065,12 @@
             "model",
             "thinking"
           ]
+        },
+        "allowed": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       },
       "required": [
@@ -14767,6 +15009,7 @@
     "task.schedule",
     "question.ask",
     "question.answer",
+    "approval.answer",
     "agent.status",
     "activity.read",
     "time.own",
@@ -14816,6 +15059,7 @@
     "feedback.manage",
     "hook.manage",
     "question.answer",
+    "approval.answer",
     "list.agent",
     "post.seen",
     "file.seen",

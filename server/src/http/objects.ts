@@ -9,7 +9,7 @@ import { allow, type AuthContext, allowIn } from '../auth/context.js'
 import { record } from './activity.js'
 import { LINES, doer, linkMentionedObjects, mentionedIds, notify, veilDocrefs } from '../notify.js'
 import { publishTo } from '../realtime.js'
-import { askedNote, whoIsAsked, type Choice } from '../questions.js'
+import { approvalColumn, askedNote, whoIsAsked, type Choice } from '../questions.js'
 
 /**
  * What every object a person creates has in common.
@@ -265,6 +265,9 @@ export async function commentsIn(tx: Tx, objectType: ObjectKind, objectId: strin
               c.quote, c.resolved_at, c.resolved_by, rb.name as resolved_by_name,
               /* A question with choices, and its answer. */
               c.choices, c.asked, c.answer, c.answered_by, c.answered_at, ab.name as answered_by_name,
+              /* An approval, and a question folded. */
+              ${approvalColumn(tx)},
+              c.closed_at, c.closed_why, cb.name as closed_by_name,
               to_char(c.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as at_key,
               k.n, k.running, k.total
        from kept k
@@ -272,6 +275,7 @@ export async function commentsIn(tx: Tx, objectType: ObjectKind, objectId: strin
        join actor a on a.id = c.author_id
        left join actor rb on rb.id = c.resolved_by
        left join actor ab on ab.id = c.answered_by
+       left join actor cb on cb.id = c.closed_by
        where k.n <= ${COMMENTS_MOST} and (k.n = 1 or k.running <= ${COMMENT_BYTES_MOST})
        order by c.created_at, c.id`
   const oldest = rows[0]
@@ -435,9 +439,12 @@ comments.patch('/comments/:id', async (c) => {
     /* What it said before, held until the write, so two edits at once each
        compare against the words they replace and a name is not told twice
        — or not at all. */
-    const [was] = await tx<{ body: unknown }[]>`
-      select body from comment where id = ${id} and deleted_at is null for update`
+    const [was] = await tx<{ body: unknown; approval_kind: string | null }[]>`
+      select body, approval_kind from comment where id = ${id} and deleted_at is null for update`
     if (!was) return false
+    /* An approval keeps the words it was answered on;
+       the database holds it too. */
+    if (was.approval_kind) return 'approval' as const
     await tx`
       update comment set body = ${tx.json((await veilDocrefs(tx, body.data.body)) as never)}, updated_at = now()
       where id = ${id}`
@@ -469,6 +476,8 @@ comments.patch('/comments/:id', async (c) => {
       })
     return true
   })
+  if (done === 'approval')
+    return c.json({ error: { code: 'approval_fixed', message: 'An approval keeps the words it was asked with.' } }, 409)
   if (!done) return c.json(missing, 404)
   return c.json({ ok: true })
 })
@@ -604,12 +613,28 @@ type Answered = {
   answered_by: string | null
   answered_by_name: string | null
   answered_at: string | null
+  approval: { kind: string; ref: string | null; standing: boolean } | null
+  approved: boolean | null
+  closed_why: 'replaced' | 'closed' | null
 }
 const answeredIn = async (tx: Tx, id: string): Promise<Answered | undefined> =>
   (
-    await tx<Answered[]>`select c.choices, c.answer, c.answered_by, a.name as answered_by_name, c.answered_at
+    await tx<Answered[]>`select c.choices, c.answer, c.answered_by, a.name as answered_by_name, c.answered_at,
+        ${approvalColumn(tx)},
+        case when c.approval_kind is null or c.answered_at is null then null
+             else approval_meaning(c.choices, c.answer) in ('approve', 'always') end as approved,
+        c.closed_why
       from comment c left join actor a on a.id = c.answered_by where c.id = ${id}`
   )[0]
+
+/** Whether the person asking connected this agent — `approval.answer`'s `connectedIt`. */
+export async function connectedBy(ctx: AuthContext, agentId: string): Promise<boolean> {
+  if (ctx.agent) return false
+  return withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
+    const [r] = await tx`select 1 from agent where actor_id = ${agentId} and created_by = ${ctx.actorId} and deleted_at is null`
+    return Boolean(r)
+  })
+}
 
 comments.put('/comments/:id/answer', async (c) => {
   const ctx = c.get('ctx')
@@ -618,15 +643,29 @@ comments.put('/comments/:id/answer', async (c) => {
   if (!body.success) return c.json({ error: { code: 'invalid' } }, 400)
   const row = await held(ctx, id)
   if (!row) return c.json(missing, 404)
-  if (!allowIn(ctx, 'question.answer', row.project_id ?? undefined, { inProject: true })) return c.json(forbidden, 403)
+  /* An approval is answered by whoever connected the agent or runs the
+     project, in person; any other
+     question by anybody who may comment. */
+  const [kind] = await withActor(
+    ctx.actorId,
+    ctx.workspaceId,
+    (tx) => tx<{ approval_kind: string | null }[]>`select approval_kind from comment where id = ${id} and deleted_at is null`,
+  )
+  const approval = Boolean(kind?.approval_kind)
+  if (approval) {
+    const connectedIt = await connectedBy(ctx, row.author_id)
+    if (!allowIn(ctx, 'approval.answer', row.project_id ?? undefined, { inProject: true, connectedIt })) return c.json(forbidden, 403)
+  } else if (!allowIn(ctx, 'question.answer', row.project_id ?? undefined, { inProject: true })) return c.json(forbidden, 403)
 
   const done = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
     const [q] = await tx<{ choices: unknown; author_id: string; asked: string[] | null }[]>`
       select choices, author_id, asked from comment where id = ${id} and deleted_at is null`
     if (!q) return { said: 'missing' as const }
     if (!q.choices) return { said: 'not_a_question' as const }
-    const [r] = await tx<{ said: string }[]>`select answer_question(${id}, ${body.data.choice}) as said`
-    const said = (r?.said ?? 'missing') as 'done' | 'missing' | 'answered' | 'out_of_range'
+    const [r] = approval
+      ? await tx<{ said: string }[]>`select answer_approval(${id}, ${body.data.choice}) as said`
+      : await tx<{ said: string }[]>`select answer_question(${id}, ${body.data.choice}) as said`
+    const said = (r?.said ?? 'missing') as 'done' | 'missing' | 'answered' | 'out_of_range' | 'closed' | 'forbidden'
     if (said !== 'done') return { said, now: await answeredIn(tx, id) }
     /* My own note about it is read: the press was the reading. */
     await tx`
@@ -645,7 +684,7 @@ comments.put('/comments/:id/answer', async (c) => {
       /* From somebody it asked, whoever it takes work from: the choices
          are its own. Anybody else's answer is a word from somebody it may
          not take work from, and asked as one (the review of). */
-      answers: (q.asked ?? []).includes(ctx.actorId),
+      answers: approval || (q.asked ?? []).includes(ctx.actorId),
       what: (l) => LINES(l).answered(who(l)),
     })
     /* And everybody else asked reads their Needs you again: it is answered. */
@@ -662,11 +701,14 @@ comments.put('/comments/:id/answer', async (c) => {
       projectId: row.project_id,
       objectType: 'task',
       objectId: row.object_id,
-      meta: { comment_id: id, choice: body.data.choice },
+      meta: { comment_id: id, choice: body.data.choice, ...(kind?.approval_kind ? { approval_kind: kind.approval_kind } : {}) },
     })
     return { said, now: await answeredIn(tx, id) }
   })
   if (done.said === 'missing') return c.json(missing, 404)
+  if (done.said === 'forbidden') return c.json(forbidden, 403)
+  if (done.said === 'closed')
+    return c.json({ error: { code: 'closed', message: 'This question was closed without an answer.' }, ...done.now }, 409)
   if (done.said === 'not_a_question')
     return c.json({ error: { code: 'not_a_question', message: 'Only a question with choices is answered.' } }, 409)
   if (done.said === 'out_of_range') return c.json({ error: { code: 'invalid', message: 'No such choice.' } }, 400)

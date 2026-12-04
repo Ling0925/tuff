@@ -226,6 +226,15 @@ export const Action = z.enum([
   'question.ask',
   'question.answer',
   /*
+   * Answering an agent's approval — a question whose choices are the
+   * server's, Approve, Approve always and Deny — and taking back a standing
+   * approval it made. Whoever connected the
+   * agent that asks, or runs the project (the owner, `manage`); in person:
+   * never an agent and never through a token of any kind. Asking is
+   * `question.ask`, an agent's.
+   */
+  'approval.answer',
+  /*
    * Saying what it is doing now, on a task or none — an agent's own, about
    * itself.
    */
@@ -657,6 +666,8 @@ export const NEVER_VIA_MCP: readonly Action[] = [
   /* Answering an agent's question is a person's press — "answer the
      question with the first choice" is a sentence anybody can write. */
   'question.answer',
+  /* And an approval, which opens what the runner holds shut. */
+  'approval.answer',
   /* Who takes a list's new tasks. */
   'list.agent',
   /* A tool reading an announcement or a document for somebody is not
@@ -689,7 +700,7 @@ const NEVER_AN_AGENT: readonly Action[] = [
   'people.invite', 'people.role', 'members.read', 'agent.connect', 'agent.manage', 'agent.remove', 'agent.work.read', 'token.issue.own',
   'channel.create', 'channel.create.workspace', 'channel.delete', 'task.delete', 'file.delete', 'event.delete', 'file.share', 'post.publish', 'time.any', 'feedback.manage',
   'instance', 'task.remind', 'message.remind', 'post.remind', 'post.seen', 'file.seen', 'message.schedule', 'task.schedule', 'hook.manage', 'question.answer', 'workspace.leave', 'channel.leave', 'list.agent',
-  'file.for_agents',
+  'file.for_agents', 'approval.answer',
 ]
 
 /*
@@ -805,6 +816,20 @@ export function can(action: Action, input: PermissionInput): boolean {
   if (action === 'task.schedule' && input.viaTool === true) return false
   /* Only an agent asks with choices. */
   if (action === 'question.ask' && input.agent !== true) return false
+  /*
+   * An approval: whoever connected the agent that asked (`connectedIt`, said
+   * by the endpoint from the question's author), or whoever runs the
+   * project — the owner, `manage` there. A person, in person: an agent and
+   * a token were refused above; `viaTool` (GitHub, an import acting as
+   * somebody) is refused here.
+   */
+  if (action === 'approval.answer') {
+    if (role !== 'owner' && role !== 'member') return false
+    if (input.agent === true || input.viaMcp === true || input.viaTool === true || input.tokenLimited === true) return false
+    if (role === 'owner') return true
+    if (input.inProject === false) return false
+    return input.connectedIt === true || has(input, 'manage')
+  }
   /* And only an agent says what it is doing. */
   if (action === 'agent.status' && input.agent !== true) return false
   /* Asked about a project the token was not made for, every answer is no:

@@ -7,6 +7,7 @@ import { pageSize, timeCursor } from './limits.js'
 import { readsAudit } from './audit.js'
 import { publish } from '../realtime.js'
 import { owesCount } from '../push.js'
+import { approvalColumn } from '../questions.js'
 
 type Vars = { ctx: AuthContext }
 export const inbox = new Hono<{ Variables: Vars }>()
@@ -276,13 +277,14 @@ inbox.get('/inbox', async (c) => {
              (select string_agg(x #>> '{}', '') from jsonb_path_query(c.body, 'strict $.**.text') x) as excerpt,
              c.author_id as by_id, a.name as by_name, a.avatar_key as by_avatar,
              t.title, t.number as task_number, t.project_id,
-             pj.name as project_name, pj.key as project_key, pj.slug as project_slug
+             pj.name as project_name, pj.key as project_key, pj.slug as project_slug,
+             ${approvalColumn(tx)}
       from comment c
       join task t on t.id = c.object_id and t.deleted_at is null
       join project pj on pj.id = t.project_id and pj.deleted_at is null
       join actor a on a.id = c.author_id
       where c.asked @> array[${ctx.actorId}]::uuid[]
-        and c.choices is not null and c.answered_at is null and c.deleted_at is null
+        and c.choices is not null and c.answered_at is null and c.closed_at is null and c.deleted_at is null
         and c.object_type = 'task' and c.workspace_id = ${ctx.workspaceId}
       order by c.created_at desc
       limit 50`,

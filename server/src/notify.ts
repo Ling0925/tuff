@@ -115,6 +115,9 @@ export const LINES = (language: Language) =>
       asked: [(who: string) => `${who} asked a question`, (who: string) => `${who} a posé une question`],
       askedYou: [(who: string) => `${who} asked you a question`, (who: string) => `${who} vous pose une question`],
       answered: [(who: string) => `${who} answered your question`, (who: string) => `${who} a répondu à votre question`],
+      /* Never what it asks to do, for the same reason. */
+      askedApproval: [(who: string) => `${who} asked for approval`, (who: string) => `${who} a demandé une autorisation`],
+      asksYouToApprove: [(who: string) => `${who} asks for your approval`, (who: string) => `${who} vous demande votre autorisation`],
       handedOff: [
         'Agents handed this back and forth 3 times. Take a look.',
         'Des agents se sont passé ceci 3 fois de suite. Jetez-y un œil.',

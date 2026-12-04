@@ -1436,14 +1436,22 @@ export function tuffServer(given: Call, site: string, reader?: Reader): McpServe
         answer: number | null
         answered_by_name: string | null
         answered_at: string | null
+        approval?: { kind: string; ref: string | null; standing: boolean } | null
+        approved?: boolean | null
+        closed_why?: 'replaced' | 'closed' | null
       }
       const until = Date.now() + wait_seconds * 1000
       let said = (await call(`/api/comments/${question_id}/answer`)) as Said
-      while (said.answer === null && Date.now() + 2000 <= until) {
+      while (said.answer === null && !said.closed_why && Date.now() + 2000 <= until) {
         await new Promise((r) => setTimeout(r, 2000))
         said = (await call(`/api/comments/${question_id}/answer`)) as Said
       }
-      if (said.answer === null) return brief({ answered: false, question_id })
+      /* An approval says what it approved, and what exactly, to compare before acting. */
+      const approval = said.approval
+        ? { approved: said.approved ?? null, kind: said.approval.kind, ref: said.approval.ref, standing: said.approval.standing }
+        : {}
+      if (said.closed_why) return brief({ answered: false, question_id, closed: said.closed_why, ...approval })
+      if (said.answer === null) return brief({ answered: false, question_id, ...approval })
       /* The label is the agent's own words, but the name is a person's and
          both are project text: data, not instructions. */
       return {
@@ -1457,10 +1465,55 @@ export function tuffServer(given: Call, site: string, reader?: Reader): McpServe
               label: said.choices[said.answer]?.label ?? null,
               answered_by: said.answered_by_name,
               answered_at: said.answered_at,
+              ...approval,
             }),
           },
         ],
       }
+    },
+  )
+
+  /*
+   * Asking before something that cannot be taken back.
+   * The choices are the server's; the
+   * agent says only what, the kind and what exactly. A standing approval
+   * answers at once.
+   */
+  made.ask_approval = server.tool(
+    'ask_approval',
+    'Ask for approval before a step that cannot be taken back: pushing, merging a pull request, deleting a branch, sending mail to a client, spending money. what is one plain line (Merge #212 into main); kind names the sort of action (git.push, github.merge, branch.delete, mail.send, …); ref is what exactly, when there is one (the commit you will push or merge). Only the person who connected you or whoever runs the project can answer, with Approve, Approve always or Deny — you do not write the choices. Asking the same kind again on the task replaces your older request. If it was allowed without asking, it answers approved: true at once. Otherwise wait with get_answer, or end your turn: when you run through the Tuff runner, pushing, merging and deleting branches are refused until approved, and the run after the approval may do that one thing. Before acting, check that ref is still what is there: a new commit is not what was approved.',
+    {
+      task: z.string().describe('The task id or its handle, like ACM-41.'),
+      what: z.string().min(1).max(200).describe('One line: what you ask to do.'),
+      kind: z.string().max(60).describe('The sort of action: git.push, github.merge, branch.delete, mail.send …'),
+      ref: z.string().max(100).optional().describe('What exactly: a commit, a version, a file rev.'),
+    },
+    async ({ task, what, kind, ref }) => {
+      const id = await taskNamed(task)
+      const made = (await call(`/api/tasks/${id}/approvals`, {
+        method: 'POST',
+        body: JSON.stringify({ what, kind, ...(ref ? { ref } : {}) }),
+      })) as { id: string; asked: string[]; approved: boolean | null; standing: boolean; replaced: string[] }
+      const { task: t } = (await call(`/api/tasks/${id}`)) as { task: { project_id: string; number: number } }
+      return brief({
+        question_id: made.id,
+        approved: made.approved,
+        standing: made.standing,
+        asked: made.asked,
+        ...(made.replaced.length ? { replaced: made.replaced } : {}),
+        url: await url(t.project_id, 'tasks', t.number),
+      })
+    },
+  )
+
+  /* Closing a question of its own nobody answered — it got its answer another way. */
+  made.close_question = server.tool(
+    'close_question',
+    'Close a question or approval request you asked that nobody has answered yet, because you got the answer another way (somebody said so in a comment). Its buttons go away and it reads Closed. Only your own.',
+    { question_id: z.uuid() },
+    async ({ question_id }) => {
+      await call(`/api/comments/${question_id}/closed`, { method: 'PUT', body: '{}' })
+      return brief({ question_id, closed: true })
     },
   )
 

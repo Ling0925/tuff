@@ -272,6 +272,29 @@ export const QuestionChoice = z.object({
   recommended: z.boolean(),
 })
 
+/**
+ * What makes a question an approval. Its
+ * choices are the server's: Approve, Approve always and Deny (no Approve
+ * always for `git.push` and `github.merge`), read by their labels.
+ */
+export const QuestionApproval = z.object({
+  /** The sort of action, `github.merge`, `mail.send`. */
+  kind: z.string(),
+  /** One line in the agent's words: what it asks to do. */
+  what: z.string(),
+  /** What exactly — a commit, a version — or null. */
+  ref: z.string().nullable(),
+  /** Answered at once by a standing approval, and whose it was. */
+  standing: z.boolean(),
+  standing_by_name: z.string().nullable().optional(),
+  standing_at: z.string().nullable().optional(),
+  /** When a run took it: one press opens one run. */
+  used_at: z.string().nullable().optional(),
+  /** Whether the reader connected the agent that asks: with `approval.answer`
+      on the project, whether the buttons are theirs to press. */
+  mine: z.boolean(),
+})
+
 /** A comment on anything, with the same. */
 export const CommentOnObject = Comment.partial({
   updated_at: true,
@@ -305,6 +328,13 @@ export const CommentOnObject = Comment.partial({
   answered_by: Uuid.nullable().optional(),
   answered_by_name: z.string().nullable().optional(),
   answered_at: z.string().nullable().optional(),
+  /** An approval's own. Null on any other comment. */
+  approval: QuestionApproval.nullable().optional(),
+  /** A question folded without an answer: `replaced` by a newer one of the
+      same kind, or `closed` by the agent that asked. Null while it is open. */
+  closed_at: z.string().nullable().optional(),
+  closed_why: z.enum(['replaced', 'closed']).nullable().optional(),
+  closed_by_name: z.string().nullable().optional(),
 })
 
 
@@ -330,6 +360,8 @@ export const QuestionInInbox = z.object({
   project_name: z.string(),
   project_key: z.string().nullable().optional(),
   project_slug: z.string(),
+  /** An approval's own, when it is one. */
+  approval: QuestionApproval.nullable().optional(),
 })
 
 /** `PUT` and `GET /api/comments/:id/answer` — the question's answer, or none yet. */
@@ -342,7 +374,39 @@ export const QuestionAnswer = z.object({
   answered_by: Uuid.nullable(),
   answered_by_name: z.string().nullable(),
   answered_at: z.string().nullable(),
+  /** An approval's own, when it is one; `approved` once answered — true for
+      Approve and Approve always, false for Deny. */
+  approval: QuestionApproval.nullable().optional(),
+  approved: z.boolean().nullable().optional(),
+  closed_why: z.enum(['replaced', 'closed']).nullable().optional(),
 })
+
+/**
+ * `POST /api/tasks/:id/approvals` — an approval asked. `approved` true when a
+ * standing approval answered it at once (`standing`), null while it waits
+ * for a press.
+ */
+export const ApprovalAsked = z.object({
+  id: Uuid,
+  asked: z.array(Uuid),
+  approved: z.boolean().nullable(),
+  standing: z.boolean(),
+  /** The older open approvals of the same kind on the task it replaced. */
+  replaced: z.array(Uuid),
+})
+
+/** A standing approval: this agent, this project, this kind. */
+export const AgentAllow = z.object({
+  id: Uuid,
+  project_id: Uuid,
+  project_name: z.string(),
+  kind: z.string(),
+  made_by: Uuid.nullable(),
+  made_by_name: z.string().nullable(),
+  made_at: z.string(),
+})
+/** `GET /api/agents/:id/allows` — the ones the reader may take back. */
+export const AgentAllowList = z.object({ allows: z.array(AgentAllow) })
 
 /** An announcement as the index answers it: whole, with how many replies it
     has rather than the replies. */
@@ -391,6 +455,8 @@ export type TaskInList = z.infer<typeof TaskInList>
 export type MessageInRoom = z.infer<typeof MessageInRoom>
 export type CommentOnObject = z.infer<typeof CommentOnObject>
 export type QuestionChoice = z.infer<typeof QuestionChoice>
+export type QuestionApproval = z.infer<typeof QuestionApproval>
+export type AgentAllow = z.infer<typeof AgentAllow>
 export type QuestionInInbox = z.infer<typeof QuestionInInbox>
 export type QuestionAnswer = z.infer<typeof QuestionAnswer>
 export type PostInList = z.infer<typeof PostInList>
@@ -1353,6 +1419,13 @@ export const RunnerRun = z.object({
    * CLI's own, `thinking` `low` to `max` or null for the CLI's own.
    */
   agent: z.object({ cli: z.string(), model: z.string().nullable(), thinking: z.string().nullable() }),
+  /**
+   * What this run may do that the runner otherwise refuses — kinds from
+   * `RUNNER_HELD_KINDS`, opened by a person's approval on this task (used
+   * by this run) or a standing one in its project.
+   * Absent from a server from before it.
+   */
+  allowed: z.array(z.string()).optional(),
 })
 export const RunnerClaimed = z.object({ run: RunnerRun })
 /** `POST /api/runner/runs/:id/steps` — and whether somebody asked to stop it. */
