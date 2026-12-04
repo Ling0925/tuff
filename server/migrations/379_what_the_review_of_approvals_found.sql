@@ -51,7 +51,7 @@ end $$;
    checksum, and no database met such a row — dev had none, production
    has no approvals.) */
 delete from agent_allow where kind in ('git.push', 'github.merge', 'branch.delete');
-alter table agent_allow drop constraint agent_allow_kind_check;
+alter table agent_allow drop constraint if exists agent_allow_kind_check;
 alter table agent_allow add constraint agent_allow_kind_check check (
   char_length(kind) <= 60 and kind ~ '^[a-z][a-z0-9_-]{0,29}(\.[a-z0-9_-]{1,30}){0,3}$'
   /* Every push, merge and branch deleted is a press of its own. */

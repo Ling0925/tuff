@@ -1440,8 +1440,9 @@ test('the second review: under a CLI with no hook, a run does not start where th
   assert.equal(finish.body.error_code, 'push_unlocked')
   assert.ok(
     allSteps(tuff).some(
-      (s) => s.kind === 'error' && /pushes past the runner's lock \(url\.https:\/\/mirror\.example\.com\/\.pushinsteadof\)/.test(s.title),
+      (s) => s.kind === 'error' && /pushes past the lock the runner puts on git/.test(s.title) && /mirror\.example\.com/.test(s.title),
     ),
+    JSON.stringify(allSteps(tuff)),
   )
   assert.equal(records(record).length, 0, 'the CLI was never started')
 })
@@ -1450,7 +1451,10 @@ test('the second review: under Claude Code such a run starts, the hook holding, 
   const { tuff } = await scenario(t, { work: pushesPast() })
   await until(() => tuff.of(/\/finish$/).length)
   assert.equal(tuff.of(/\/finish$/)[0].body.outcome, 'done')
-  assert.ok(allSteps(tuff).some((s) => /only the hook refuses pushes in this run/.test(s.title)))
+  assert.ok(
+    allSteps(tuff).some((s) => /only the hook refuses pushes in this run/.test(s.title)),
+    JSON.stringify(allSteps(tuff)),
+  )
 })
 
 test('the second review: allowed to push, a codex run starts whatever the person’s config says', async (t) => {

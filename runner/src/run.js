@@ -512,7 +512,7 @@ export const FOLDER_HELD = 'folder_held'
 /* Git config of the person's that pushes past git's lock, under a CLI the hook does not hold — `pushRewrites`. */
 export const PUSH_UNLOCKED = 'push_unlocked'
 export const PUSH_UNLOCKED_SAID = (what) =>
-  `Your git config pushes past the runner's lock (${what}), and this CLI has no hook to refuse a push, so the run did not start. Remove the pushInsteadOf or pushurl on that computer, or approve git.push for the run.`
+  `Your git config pushes past the lock the runner puts on git (${what}), and this CLI has no hook to refuse a push, so the run did not start. Remove the pushInsteadOf or pushurl on that computer, or approve git.push for the run.`
 /* Why a run over ACP does not start (`acpIsolation`). */
 export const ACP_TUFF_SERVER = 'acp_tuff_server'
 const ACP_REFUSED = {
@@ -792,7 +792,7 @@ export function startRun({
     if (keys.length) {
       const what = keys.slice(0, 3).join(', ')
       if (settings.cli === 'claude') {
-        pushOpen = `Your git config can push past the runner's lock (${what}); only the hook refuses pushes in this run. Remove it to have both.`
+        pushOpen = `Your git config can push past the lock the runner puts on git (${what}); only the hook refuses pushes in this run. Remove it to have both.`
         log(`  ${pushOpen}`)
       } else missing = { why: PUSH_UNLOCKED, said: PUSH_UNLOCKED_SAID(what) }
     }
