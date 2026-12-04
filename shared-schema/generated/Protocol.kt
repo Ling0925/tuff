@@ -507,8 +507,14 @@ data class Contract (
     @SerialName("PublicShare")
     val publicShare: PublicShare? = null,
 
+    @SerialName("PullMerged")
+    val pullMerged: PullMerged? = null,
+
     @SerialName("PullOnTask")
     val pullOnTask: PullOnTask? = null,
+
+    @SerialName("PullToMerge")
+    val pullToMerge: PullToMerge? = null,
 
     @SerialName("PushDevice")
     val pushDevice: PushDevice? = null,
@@ -1615,6 +1621,9 @@ data class CommentOnObject (
 
     @SerialName("closed_by_name")
     val closedByName: String? = null,
+
+    @SerialName("closed_merged")
+    val closedMerged: Boolean? = null,
 
     @SerialName("closed_why")
     val closedWhy: ClosedWhy? = null,
@@ -4528,19 +4537,49 @@ data class PublicShare (
 )
 
 @Serializable
+data class PullMerged (
+    val folded: Long,
+    val merged: Boolean,
+    val moved: Boolean,
+    val ok: Boolean,
+    val sha: String? = null
+)
+
+@Serializable
 data class PullOnTask (
+    val additions: Long? = null,
+
     @SerialName("author_avatar")
     val authorAvatar: String? = null,
 
     @SerialName("author_login")
     val authorLogin: String? = null,
 
+    @SerialName("base_ref")
+    val baseRef: String? = null,
+
+    @SerialName("changed_files")
+    val changedFiles: Long? = null,
+
     val checks: String? = null,
     val closes: Boolean,
+    val deletions: Long? = null,
     val draft: Boolean,
 
     @SerialName("head_ref")
     val headRef: String? = null,
+
+    val linked: Boolean? = null,
+    val mergeable: Boolean? = null,
+
+    @SerialName("merged_at")
+    val mergedAt: String? = null,
+
+    @SerialName("merged_by_name")
+    val mergedByName: String? = null,
+
+    @SerialName("merged_login")
+    val mergedLogin: String? = null,
 
     val number: Long,
 
@@ -4551,6 +4590,41 @@ data class PullOnTask (
     val state: String,
     val title: String,
     val url: String
+)
+
+@Serializable
+data class PullToMerge (
+    val additions: Long? = null,
+
+    @SerialName("base_ref")
+    val baseRef: String,
+
+    @SerialName("changed_files")
+    val changedFiles: Long? = null,
+
+    val checks: String? = null,
+    val deletions: Long? = null,
+    val draft: Boolean,
+
+    @SerialName("files_url")
+    val filesURL: String,
+
+    @SerialName("head_ref")
+    val headRef: String,
+
+    @SerialName("head_sha")
+    val headSHA: String,
+
+    val may: Boolean,
+    val mergeable: Boolean? = null,
+    val methods: List<String>,
+    val number: Long,
+    val state: String,
+    val title: String,
+    val url: String,
+
+    @SerialName("why_not")
+    val whyNot: String? = null
 )
 
 @Serializable
@@ -4605,6 +4679,9 @@ data class QuestionAnswer (
     val approval: QuestionApproval? = null,
     val approved: Boolean? = null,
     val choices: List<QuestionChoice>,
+
+    @SerialName("closed_merged")
+    val closedMerged: Boolean? = null,
 
     @SerialName("closed_why")
     val closedWhy: ClosedWhy? = null,

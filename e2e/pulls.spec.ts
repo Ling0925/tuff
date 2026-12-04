@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { test, expect, type Page } from '@playwright/test'
-import { add, login, openProject } from './helpers.js'
+import { add, drawnWhole, login, openProject } from './helpers.js'
 
 /*
  * A pull request's state on a task, the way GitHub draws it,
@@ -168,6 +168,103 @@ test('each pull request on a task shows its state as GitHub does: glyph, colour,
       expect(await pill.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
     }
     await shot(page, 'pulls-phone')
+  } finally {
+    if (made.pulls.length) await sql`delete from github_pull where id in ${sql(made.pulls)}`
+    if (made.link) await sql`delete from github_link where id = ${made.link}`
+    if (made.install) await sql`delete from github_install where id = ${made.install}`
+    await sql.end()
+  }
+})
+
+/*
+ * Approve & merge. The row says how
+ * big a pull request is and whether it conflicts, who merged it, and offers
+ * the merge only while it can be had; the window opens whole and says what
+ * stops it. Nothing here merges: no GitHub answers in a browser test, so the
+ * window's read is refused (no linked GitHub, or GitHub not reached) and
+ * its Merge stays off.
+ */
+test('a pull request says its size and conflicts, offers Approve & merge when it can, and its window opens whole', async ({ page }) => {
+  await login(page)
+  await openProject(page, 'Website')
+  const title = `Merge ${Date.now()}`
+  await add(page, 'new-task', title)
+
+  const sql = postgres(process.env.DATABASE_URL!, { max: 1, onnotice: () => {} })
+  const made: { install?: string; link?: string; pulls: string[] } = { pulls: [] }
+  try {
+    const [task] = await sql<{ id: string; workspace_id: string; project_id: string; author_id: string }[]>`
+      select id, workspace_id, project_id, author_id from task where title = ${title} and deleted_at is null`
+    const t = task!
+    const [had] = await sql<{ id: string }[]>`
+      select id from github_install where workspace_id = ${t.workspace_id} and deleted_at is null`
+    let install = had?.id
+    if (!install) {
+      install = randomUUID()
+      await sql`
+        insert into github_install (id, workspace_id, installation_id, account_login, account_type, installed_by)
+        values (${install}, ${t.workspace_id}, ${900_000_000 + Math.floor(Math.random() * 99_999_999)}, 'studio', 'Organization', ${t.author_id})`
+      made.install = install
+    }
+    const [linked] = await sql<{ id: string }[]>`
+      select id from github_link where project_id = ${t.project_id} and deleted_at is null`
+    let link = linked?.id
+    if (!link) {
+      link = randomUUID()
+      await sql`
+        insert into github_link (id, workspace_id, project_id, install_id, repo_id, repo_name, private, linked_by)
+        values (${link}, ${t.workspace_id}, ${t.project_id}, ${install}, ${900_000_000 + Math.floor(Math.random() * 99_999_999)},
+                'studio/website', true, ${t.author_id})`
+      made.link = link
+    }
+    const rows = [
+      { title: 'Ready to go in', state: 'open', mergeable: true, merged_login: null },
+      { title: 'Fights with main', state: 'open', mergeable: false, merged_login: null },
+      { title: 'Went in on GitHub', state: 'merged', mergeable: null, merged_login: 'yuri' },
+    ]
+    const numbers: number[] = []
+    for (const [i, p] of rows.entries()) {
+      const id = randomUUID()
+      const n = 20_000 + Math.floor(Math.random() * 70_000)
+      numbers.push(n)
+      made.pulls.push(id)
+      await sql`
+        insert into github_pull (id, workspace_id, project_id, link_id, number, title, url, author_login, head_ref, head_sha,
+                                 state, draft, checks, base_ref, additions, deletions, changed_files, mergeable, merged_login, updated_at)
+        values (${id}, ${t.workspace_id}, ${t.project_id}, ${link}, ${n}, ${p.title}, ${`https://github.com/studio/website/pull/${n}`},
+                'yuri', 'tuf-1-ready', ${'a'.repeat(40)}, ${p.state}, false, 'success', 'main', 120, 14, 6, ${p.mergeable},
+                ${p.merged_login}, now() - ${`${i} minutes`}::interval)`
+      await sql`
+        insert into github_pull_task (workspace_id, project_id, pull_id, task_id, closes)
+        values (${t.workspace_id}, ${t.project_id}, ${id}, ${t.id}, false)`
+    }
+
+    await page.locator('[data-open-task]').filter({ hasText: title }).click()
+    await expect(page.getByTestId('task-title')).toHaveValue(title, { timeout: 15_000 })
+    await page.reload()
+    const section = page.getByTestId('task-pulls')
+    await expect(section).toBeVisible({ timeout: 15_000 })
+    const row = (n: number) => section.locator(`a[data-pull="${n}"]`)
+    await expect(row(numbers[0]!)).toContainText('+120')
+    await expect(row(numbers[0]!)).toContainText('−14')
+    await expect(row(numbers[0]!)).toContainText('6 files')
+    await expect(row(numbers[1]!)).toContainText('Conflicts')
+    await expect(row(numbers[2]!)).toContainText('Merged by @yuri')
+    // Offered once: not on the one that conflicts, nor the merged one.
+    const button = section.getByTestId('approve-merge')
+    await expect(button).toHaveCount(1)
+    for (const n of numbers) expect((await row(n).boundingBox())!.height).toBe(48)
+
+    const heights = await drawnWhole(page, '[data-testid="merge-dialog"]', () => button.click())
+    expect(heights.length, `the window changed height: ${heights.join(' → ')}`).toBe(1)
+    const dialog = page.getByTestId('merge-dialog')
+    await expect(dialog).toContainText('Ready to go in')
+    // GitHub is not there to say yes: the window says why, and Merge stays off.
+    await expect(page.getByTestId('merge-refusal')).not.toBeEmpty()
+    await expect(page.getByTestId('merge-go')).toBeDisabled()
+    await shot(page, 'pulls-merge')
+    await page.keyboard.press('Escape')
+    await expect(dialog).toBeHidden()
   } finally {
     if (made.pulls.length) await sql`delete from github_pull where id in ${sql(made.pulls)}`
     if (made.link) await sql`delete from github_link where id = ${made.link}`

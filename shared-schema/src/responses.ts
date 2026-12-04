@@ -334,6 +334,9 @@ export const CommentOnObject = Comment.partial({
       same kind, or `closed` by the agent that asked. Null while it is open. */
   closed_at: z.string().nullable().optional(),
   closed_why: z.enum(['replaced', 'closed']).nullable().optional(),
+  /** Closed because a person merged the task's pull request here — a
+      `github.merge` approval, folded; `closed_why` says `closed` with it. */
+  closed_merged: z.boolean().nullable().optional(),
   closed_by_name: z.string().nullable().optional(),
 })
 
@@ -379,6 +382,8 @@ export const QuestionAnswer = z.object({
   approval: QuestionApproval.nullable().optional(),
   approved: z.boolean().nullable().optional(),
   closed_why: z.enum(['replaced', 'closed']).nullable().optional(),
+  /** Folded by a merge pressed on the task. */
+  closed_merged: z.boolean().nullable().optional(),
 })
 
 /**
@@ -1488,8 +1493,70 @@ export const PullOnTask = z.object({
   /** Whether it says it closes the task — "Fixes RED-12". */
   closes: z.boolean(),
   repo_name: z.string(),
+  /**
+   * What it goes into, its size, and whether it conflicts — GitHub's own
+   * counts, never the code. `mergeable` false is a conflict, null not yet
+   * known.
+   */
+  base_ref: z.string().nullable().optional(),
+  additions: z.number().int().nullable().optional(),
+  deletions: z.number().int().nullable().optional(),
+  changed_files: z.number().int().nullable().optional(),
+  mergeable: z.boolean().nullable().optional(),
+  /** When it was merged; who, by name when it was pressed here, by GitHub login otherwise. */
+  merged_at: z.string().nullable().optional(),
+  merged_by_name: z.string().nullable().optional(),
+  merged_login: z.string().nullable().optional(),
+  /** Whether it is into the project's repository as linked now — a merge from Tuff needs it. */
+  linked: z.boolean().optional(),
 })
 export type PullOnTask = z.infer<typeof PullOnTask>
+
+/**
+ * A pull request as GitHub has it now, read as the person for the merge
+ * window — `GET /api/tasks/:id/pulls/:number/merge`,
+ * `may` when it can be merged from here;
+ * otherwise `why_not` says why: `merged`, `closed`, `draft`, `conflict`,
+ * `checks_failed`, `checks_running`, `checks_unknown`, `checking`,
+ * `behind` or `blocked`.
+ */
+export const PullToMerge = z.object({
+  number: z.number().int(),
+  title: z.string(),
+  url: z.string(),
+  /** Its Files changed tab on GitHub: the diff stays there. */
+  files_url: z.string(),
+  head_ref: z.string(),
+  base_ref: z.string(),
+  /** The commit the window shows, sent back with the press. */
+  head_sha: z.string(),
+  state: z.string(),
+  draft: z.boolean(),
+  mergeable: z.boolean().nullable(),
+  /** `success`, `pending`, `failure`, or none reported. */
+  checks: z.string().nullable(),
+  additions: z.number().int().nullable(),
+  deletions: z.number().int().nullable(),
+  changed_files: z.number().int().nullable(),
+  /** The ways the repository allows, of `squash`, `merge` and `rebase`, in that order. */
+  methods: z.array(z.string()),
+  may: z.boolean(),
+  why_not: z.string().nullable(),
+})
+export type PullToMerge = z.infer<typeof PullToMerge>
+
+/** `POST /api/tasks/:id/pulls/:number/merge` — merged, and what followed. */
+export const PullMerged = z.object({
+  ok: z.boolean(),
+  merged: z.boolean(),
+  /** The commit GitHub made of it. */
+  sha: z.string().nullable(),
+  /** Whether the task went to the project's done list. */
+  moved: z.boolean(),
+  /** How many open merge approvals on the task the merge folded. */
+  folded: z.number().int(),
+})
+export type PullMerged = z.infer<typeof PullMerged>
 
 /**
  * A note in the inbox — `GET /api/inbox`, `docs/specs/inbox.md`. Said with

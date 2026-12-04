@@ -385,6 +385,28 @@ test('every action is reachable by somebody', () => {
   }
 })
 
+test('a pull request is merged from its task by whoever may change anybody’s task there, in person', () => {
+  assert.equal(can('pull.merge', base('owner')), true)
+  assert.equal(can('pull.merge', base('member', { rights: ['manage'] })), true)
+  assert.equal(can('pull.merge', base('member', { rights: ['edit.any'] })), true)
+  // The task's own author with nothing more, a member off the project, and a member with the usual two.
+  assert.equal(can('pull.merge', base('member', { rights: ['task.create', 'channel.create'], isAuthor: true })), false)
+  assert.equal(can('pull.merge', base('member', { rights: ['manage'], inProject: false })), false)
+  // Never an agent, a token of any kind, GitHub or an import, a board, a page or an unproved address.
+  for (const over of [
+    { agent: true },
+    { viaMcp: true, plan: 'team' },
+    { viaTool: true },
+    { tokenLimited: true },
+    { board: true },
+    { feedbackPage: true, onItsPage: true },
+    { unproved: true },
+  ] as Partial<PermissionInput>[]) {
+    assert.equal(can('pull.merge', base('owner', over)), false, JSON.stringify(over))
+    assert.equal(can('pull.merge', base('member', { rights: ['manage'], ...over })), false, JSON.stringify(over))
+  }
+})
+
 test('running the product is no role’s, not even the owner’s', () => {
   // A workspace gives roles; only the deployment
   // makes an operator.

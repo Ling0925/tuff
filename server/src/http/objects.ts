@@ -267,7 +267,11 @@ export async function commentsIn(tx: Tx, objectType: ObjectKind, objectId: strin
               c.choices, c.asked, c.answer, c.answered_by, c.answered_at, ab.name as answered_by_name,
               /* An approval, and a question folded. */
               ${approvalColumn(tx)},
-              c.closed_at, c.closed_why, cb.name as closed_by_name,
+              /* Folded by a merge pressed here says closed on the wire,
+                 which the apps decode as a closed set, and closed_merged
+                 beside it. */
+              c.closed_at, case when c.closed_why = 'merged' then 'closed' else c.closed_why end as closed_why,
+              case when c.closed_why = 'merged' then true end as closed_merged, cb.name as closed_by_name,
               to_char(c.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as at_key,
               k.n, k.running, k.total
        from kept k
@@ -616,6 +620,7 @@ type Answered = {
   approval: { kind: string; ref: string | null; standing: boolean } | null
   approved: boolean | null
   closed_why: 'replaced' | 'closed' | null
+  closed_merged: boolean | null
 }
 const answeredIn = async (tx: Tx, id: string): Promise<Answered | undefined> =>
   (
@@ -623,7 +628,8 @@ const answeredIn = async (tx: Tx, id: string): Promise<Answered | undefined> =>
         ${approvalColumn(tx)},
         case when c.approval_kind is null or c.answered_at is null then null
              else approval_meaning(c.choices, c.answer) in ('approve', 'always') end as approved,
-        c.closed_why
+        case when c.closed_why = 'merged' then 'closed' else c.closed_why end as closed_why,
+        case when c.closed_why = 'merged' then true end as closed_merged
       from comment c left join actor a on a.id = c.answered_by where c.id = ${id}`
   )[0]
 

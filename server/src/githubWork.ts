@@ -111,18 +111,36 @@ async function pull(r: Linked, p: Record<string, any>): Promise<void> {
           select id, number from task
           where project_id = ${r.project_id} and number = any(${named}::int[]) and deleted_at is null`
       : []
+    /* GitHub's own counts and whether it conflicts — never the code.
+       `mergeable` is null while GitHub is
+       still working it out, which keeps what was known. */
+    const count = (n: unknown) => (Number.isInteger(n) && (n as number) >= 0 ? (n as number) : null)
+    const mergeable = typeof pr.mergeable === 'boolean' ? pr.mergeable : null
     const [row] = await tx<{ id: string }[]>`
       insert into github_pull (id, workspace_id, project_id, link_id, number, title, url, author_login, author_avatar,
-                               head_ref, head_sha, state, draft, review)
+                               head_ref, head_sha, state, draft, review,
+                               base_ref, additions, deletions, changed_files, mergeable, merged_at, merged_login)
       values (${uuidv7()}, ${r.workspace_id}, ${r.project_id}, ${r.link_id}, ${pr.number}, ${String(pr.title ?? '')},
               ${String(pr.html_url ?? '')}, ${pr.user?.login ?? null}, ${pr.user?.avatar_url ?? null},
-              ${pr.head?.ref ?? null}, ${pr.head?.sha ?? null}, ${state}, ${Boolean(pr.draft)}, ${review})
+              ${pr.head?.ref ?? null}, ${pr.head?.sha ?? null}, ${state}, ${Boolean(pr.draft)}, ${review},
+              ${typeof pr.base?.ref === 'string' ? pr.base.ref : null}, ${count(pr.additions)}, ${count(pr.deletions)},
+              ${count(pr.changed_files)}, ${mergeable},
+              ${state === 'merged' && typeof pr.merged_at === 'string' ? pr.merged_at : null},
+              ${state === 'merged' && typeof pr.merged_by?.login === 'string' ? pr.merged_by.login : null})
       on conflict (link_id, number) do update set
         title = excluded.title, url = excluded.url, author_login = excluded.author_login,
         author_avatar = excluded.author_avatar, head_ref = excluded.head_ref,
         head_sha = excluded.head_sha, state = excluded.state, draft = excluded.draft,
         review = coalesce(excluded.review, github_pull.review),
         checks = case when github_pull.head_sha is distinct from excluded.head_sha then null else github_pull.checks end,
+        base_ref = coalesce(excluded.base_ref, github_pull.base_ref),
+        additions = coalesce(excluded.additions, github_pull.additions),
+        deletions = coalesce(excluded.deletions, github_pull.deletions),
+        changed_files = coalesce(excluded.changed_files, github_pull.changed_files),
+        mergeable = case when github_pull.head_sha is distinct from excluded.head_sha then excluded.mergeable
+                         else coalesce(excluded.mergeable, github_pull.mergeable) end,
+        merged_at = coalesce(github_pull.merged_at, excluded.merged_at),
+        merged_login = coalesce(excluded.merged_login, github_pull.merged_login),
         updated_at = now()
       returning id`
     const pullId = row!.id

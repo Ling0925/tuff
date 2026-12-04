@@ -119,6 +119,7 @@ export function TaskDetail({
   canWrite,
   canEditAny,
   canApprove = false,
+  canMerge = false,
   canDelete,
   canRemind = false,
   meId,
@@ -152,6 +153,8 @@ export function TaskDetail({
   canEditAny: boolean
   /** `approval.answer`: whoever runs the project answers an agent's approval. */
   canApprove?: boolean
+  /** `pull.merge`: Approve & merge on its pull requests. */
+  canMerge?: boolean
   /* Somebody else's. Your own is yours whatever the project says — the same
      shape as editing, about a stronger verb. */
   canDelete: boolean
@@ -1814,7 +1817,7 @@ export function TaskDetail({
             )}
 
             {/* What GitHub says about it, above what people say about it. */}
-            <PullsOnTask pulls={pulls} issue={issue} />
+            <PullsOnTask pulls={pulls} issue={issue} taskId={taskId} canMerge={canMerge} onMerged={load} />
 
             <Discussion
               title={HEADS.comments}

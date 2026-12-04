@@ -46,6 +46,8 @@ export const DONE = say<Record<string, string>>({
   /* The next one of a series, made when the last was done. */
   'task.repeat': ['made the next one of', 'a créé la suivante de'],
   'task.comment': ['commented on', 'a commenté'],
+  /* Approve & merge on the task. */
+  'task.merge': ['merged a pull request of', 'a fusionné une pull request de'],
   'task.comment.edit': ['edited a comment on', 'a modifié un commentaire sur'],
   'task.comment.delete': ['deleted a comment on', 'a supprimé un commentaire sur'],
   /* Undo, after a delete. */
@@ -198,6 +200,7 @@ export const ALONE = say<Record<string, readonly [string, string]>>({
   'file.upload': [both('uploaded it'), ['l’a importé', 'l’a importée']],
   wroteBody: [both('edited its description'), both('a modifié la description')],
   'task.comment': [both('commented on it'), both('a ajouté un commentaire')],
+  'task.merge': [both('merged its pull request'), both('a fusionné sa pull request')],
   'file.comment': [both('commented on it'), both('a ajouté un commentaire')],
   'task.comment.edit': [both('edited a comment on it'), both('a modifié un commentaire')],
   'file.comment.edit': [both('edited a comment on it'), both('a modifié un commentaire')],
@@ -237,6 +240,8 @@ export const DETAIL = say({
   under: [(parent: string) => `under ${parent}`, (parent: string) => `sous ${parent}`],
   outOf: [(parent: string) => `out of ${parent}`, (parent: string) => `hors de ${parent}`],
   repeatedFrom: [(from: string) => `after ${from}`, (from: string) => `après ${from}`],
+  /* A pull request merged from a task, and the branch it went into. */
+  pullInto: [(n: number, base: string) => `#${n} into ${base}`, (n: number, base: string) => `#${n} dans ${base}`],
   dueFor: [(day: string) => `due ${day}`, (day: string) => `échéance le ${day}`],
   anotherProject: ['another project', 'un autre projet'],
   movedFromTo: [(to: string, from: string) => `to ${to}, from ${from}`, (to: string, from: string) => `de ${from} vers ${to}`],

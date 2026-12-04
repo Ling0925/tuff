@@ -1439,6 +1439,8 @@ export function tuffServer(given: Call, site: string, reader?: Reader): McpServe
         approval?: { kind: string; ref: string | null; standing: boolean } | null
         approved?: boolean | null
         closed_why?: 'replaced' | 'closed' | null
+        /* Folded by a merge pressed on the task. */
+        closed_merged?: boolean | null
       }
       const until = Date.now() + wait_seconds * 1000
       let said = (await call(`/api/comments/${question_id}/answer`)) as Said
@@ -1450,7 +1452,8 @@ export function tuffServer(given: Call, site: string, reader?: Reader): McpServe
       const approval = said.approval
         ? { approved: said.approved ?? null, kind: said.approval.kind, ref: said.approval.ref, standing: said.approval.standing }
         : {}
-      if (said.closed_why) return brief({ answered: false, question_id, closed: said.closed_why, ...approval })
+      if (said.closed_why)
+        return brief({ answered: false, question_id, closed: said.closed_merged ? 'merged' : said.closed_why, ...approval })
       if (said.answer === null) return brief({ answered: false, question_id, ...approval })
       /* The label is the agent's own words, but the name is a person's and
          both are project text: data, not instructions. */

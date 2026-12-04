@@ -74,6 +74,7 @@ import { fileImport } from './fileImport.js'
 import { csvImport } from './csvImport.js'
 import { comments } from './objects.js'
 import { approvals } from './approvals.js'
+import { pullMerge } from './pullMerge.js'
 import { push } from './push.js'
 import { frenchError, heard } from '../words.js'
 import { yourData } from './yourdata.js'
@@ -672,7 +673,11 @@ app.use('/api/*', async (c, next) => {
      account rather than the workspace: the password, the address, the
      second factor, the devices signed in, the ways in, an agent's
      connection, the account's data and its deletion — wherever it is used. */
-  if (ctx.host && !inviteOnItsHost(c) && (ACCOUNT_ONLY.test(c.req.path) || (c.req.method !== 'GET' && SENT_OUT.test(c.req.path))))
+  if (
+    ctx.host &&
+    !inviteOnItsHost(c) &&
+    (ACCOUNT_ONLY.test(c.req.path) || PULL_MERGE.test(c.req.path) || (c.req.method !== 'GET' && SENT_OUT.test(c.req.path)))
+  )
     return c.json(NOT_ON_A_HOST, 403)
   /* A token held back by the edition does nothing, and says why, to the
      agent holding it — which says it to the person. On your own server,
@@ -695,6 +700,8 @@ const ACCOUNT_ONLY =
 /* And, from a project, a link that sends its work out of the workspace — a
    Slack channel, a GitHub repository — made or taken away. */
 const SENT_OUT = /^\/api\/projects\/[^/]+\/(slack|github)$/
+/* And a pull request merged, which is done with the person's own GitHub. */
+const PULL_MERGE = /^\/api\/tasks\/[^/]+\/pulls\/[^/]+\/merge$/
 /*
  * But one invitation's preview, read on the host itself: the host's
  * allow-list has already matched it to the host's workspace, and found it
@@ -1318,6 +1325,8 @@ app.route('/api', csvImport)
 app.route('/api', audit)
 app.route('/api', comments)
 app.route('/api', approvals)
+/* A pull request merged from its task. */
+app.route('/api', pullMerge)
 app.route('/api', push)
 app.route('/api', places)
 app.route('/api', labels)

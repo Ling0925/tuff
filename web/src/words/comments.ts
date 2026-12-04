@@ -29,6 +29,8 @@ export const COMMENTS = say({
   /* A question folded without an answer. */
   replaced: ['Replaced by a newer request', 'Remplacée par une demande plus récente'],
   closedBy: [(name: string) => `Closed by ${name}`, (name: string) => `Fermée par ${name}`],
+  /* A merge approval answered by Approve & merge on its task. */
+  mergedBy: [(name: string) => `Merged by ${name}`, (name: string) => `Fusionnée par ${name}`],
   /* An agent's approval. GitHub's and
      Microsoft's words in French: Approuver, Refuser. */
   asksTo: ['Asks to', 'Demande à'],

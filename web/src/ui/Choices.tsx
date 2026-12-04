@@ -28,6 +28,7 @@ export function Choices({
   meName,
   approval = null,
   closedWhy = null,
+  closedMerged = false,
   closedBy = null,
 }: {
   /** The comment that asks. */
@@ -44,6 +45,8 @@ export function Choices({
   approval?: QuestionApproval | null | undefined
   /** Folded without an answer: replaced by a newer one, or closed by its agent. */
   closedWhy?: 'replaced' | 'closed' | null | undefined
+  /** Folded by a merge pressed on its task. */
+  closedMerged?: boolean | null | undefined
   closedBy?: string | null | undefined
 }) {
   /* What this press said, before the server has, or the answer that stands
@@ -142,8 +145,10 @@ export function Choices({
     return (
       <div className="flex flex-col gap-1">
         {asks}
-        <div data-closed={closedWhy} className="flex min-h-8 items-center gap-2 text-sm text-ink-3">
-          <span className="min-w-px break-words">{closedWhy === 'replaced' ? W.replaced : W.closedBy(closedBy ?? '')}</span>
+        <div data-closed={closedMerged ? 'merged' : closedWhy} className="flex min-h-8 items-center gap-2 text-sm text-ink-3">
+          <span className="min-w-px break-words">
+            {closedWhy === 'replaced' ? W.replaced : closedMerged ? W.mergedBy(closedBy ?? '') : W.closedBy(closedBy ?? '')}
+          </span>
         </div>
       </div>
     )

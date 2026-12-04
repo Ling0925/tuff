@@ -1154,10 +1154,17 @@ tasks.get('/tasks/:id', async (c) => {
        Newest first. */
       tx`
       select p.number, p.title, p.url, p.state, p.draft, p.review, p.checks,
-             p.author_login, p.author_avatar, p.head_ref, pt.closes, l.repo_name
+             p.author_login, p.author_avatar, p.head_ref, pt.closes, l.repo_name,
+             /* Its size, whether it conflicts, and who merged it. */
+             p.base_ref, p.additions, p.deletions, p.changed_files, p.mergeable,
+             p.merged_at, mb.name as merged_by_name, p.merged_login,
+             /* Whether it is this project's live repository's, which a
+                merge from here needs. */
+             (l.deleted_at is null) as linked
       from github_pull_task pt
       join github_pull p on p.id = pt.pull_id
       join github_link l on l.id = p.link_id
+      left join actor mb on mb.id = p.merged_by
       where pt.task_id = ${id}
       order by p.updated_at desc
       limit 20`,

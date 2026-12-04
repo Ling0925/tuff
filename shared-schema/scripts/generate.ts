@@ -126,6 +126,9 @@ const RESPONSES: Record<string, z.ZodType> = {
   // The second step: a task whole, the inbox, the search and the people.
   LabelOnTask: S.LabelOnTask,
   PullOnTask: S.PullOnTask,
+  // A pull request merged from its task.
+  PullToMerge: S.PullToMerge,
+  PullMerged: S.PullMerged,
   Step: S.Step,
   TaskInDetail: S.TaskInDetail,
   TaskRead: S.TaskRead,

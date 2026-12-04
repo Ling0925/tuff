@@ -586,6 +586,7 @@ function Said({
                   meName={acts.meName}
                   approval={comment.approval}
                   closedWhy={comment.closed_why}
+                  closedMerged={comment.closed_merged}
                   closedBy={comment.closed_by_name}
                 />
               </div>

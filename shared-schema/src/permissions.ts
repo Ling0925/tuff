@@ -235,6 +235,15 @@ export const Action = z.enum([
    */
   'approval.answer',
   /*
+   * Merging a task's pull request from Tuff — Approve & merge,
+   * Whoever may change anybody's task on the
+   * project: the owner, `manage` or `edit.any` there. In person: never an
+   * agent, never through a token of any kind, never GitHub or an import
+   * acting as somebody. GitHub is asked as well, with the person's own
+   * account: this says Tuff lets them, not that the branch does.
+   */
+  'pull.merge',
+  /*
    * Saying what it is doing now, on a task or none — an agent's own, about
    * itself.
    */
@@ -668,6 +677,8 @@ export const NEVER_VIA_MCP: readonly Action[] = [
   'question.answer',
   /* And an approval, which opens what the runner holds shut. */
   'approval.answer',
+  /* And a merge, which lets code into a repository. */
+  'pull.merge',
   /* Who takes a list's new tasks. */
   'list.agent',
   /* A tool reading an announcement or a document for somebody is not
@@ -700,7 +711,7 @@ const NEVER_AN_AGENT: readonly Action[] = [
   'people.invite', 'people.role', 'members.read', 'agent.connect', 'agent.manage', 'agent.remove', 'agent.work.read', 'token.issue.own',
   'channel.create', 'channel.create.workspace', 'channel.delete', 'task.delete', 'file.delete', 'event.delete', 'file.share', 'post.publish', 'time.any', 'feedback.manage',
   'instance', 'task.remind', 'message.remind', 'post.remind', 'post.seen', 'file.seen', 'message.schedule', 'task.schedule', 'hook.manage', 'question.answer', 'workspace.leave', 'channel.leave', 'list.agent',
-  'file.for_agents', 'approval.answer',
+  'file.for_agents', 'approval.answer', 'pull.merge',
 ]
 
 /*
@@ -752,6 +763,8 @@ export const NEVER_UNPROVED: readonly Action[] = [
      after proving the address. */
   'message.schedule',
   'task.schedule',
+  /* Code let into a repository as the account. */
+  'pull.merge',
 ]
 
 /*
@@ -829,6 +842,19 @@ export function can(action: Action, input: PermissionInput): boolean {
     if (role === 'owner') return true
     if (input.inProject === false) return false
     return input.connectedIt === true || has(input, 'manage')
+  }
+  /*
+   * A pull request merged from its task: whoever may change anybody's task
+   * on the project — the owner, `manage` or `edit.any` there. A person, in
+   * person: an agent and a token were refused above, a limited token and
+   * GitHub or an import acting as somebody are refused here.
+   */
+  if (action === 'pull.merge') {
+    if (role !== 'owner' && role !== 'member') return false
+    if (input.agent === true || input.viaMcp === true || input.viaTool === true || input.tokenLimited === true) return false
+    if (role === 'owner') return true
+    if (input.inProject === false) return false
+    return has(input, 'manage') || has(input, 'edit.any')
   }
   /* And only an agent says what it is doing. */
   if (action === 'agent.status' && input.agent !== true) return false

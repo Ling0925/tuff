@@ -166,6 +166,9 @@ export function alsoSaid(e: Event): string | null {
 
   if (e.action === 'task.copy') parts.push(DETAIL.copiedFrom(handleIn(m.from_project_id, m.from_number)))
   if (e.action === 'task.copied') parts.push(DETAIL.copiedTo(handleIn(m.to_project_id, m.to_number)))
+  /* A pull request merged from the task: which, and into what. */
+  if (e.action === 'task.merge' && typeof m.number === 'number')
+    parts.push(said(m.base) ? DETAIL.pullInto(m.number, said(m.base)!) : `#${m.number}`)
   /* The next one of a series names the one it came after, and its date. */
   if (e.action === 'task.repeat') {
     if (typeof m.from_number === 'number') parts.push(DETAIL.repeatedFrom(handleIn(e.project_id, m.from_number)))

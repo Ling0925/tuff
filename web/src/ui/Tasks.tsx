@@ -57,6 +57,8 @@ export type TasksProps = {
   canEditAny: boolean
   /** `approval.answer`. */
   canApprove?: boolean
+  /** `pull.merge` — Approve & merge on a task's pull request. */
+  canMerge?: boolean
   /** `task.create` on this project — making a task or a list to put one in. */
   canMake: boolean
   /** `task.delete` — somebody else's. Your own needs nothing. */
@@ -122,6 +124,7 @@ export function Tasks({
   canWrite,
   canEditAny,
   canApprove = false,
+  canMerge = false,
   canMake,
   canDelete,
   canRemind = false,
@@ -540,6 +543,7 @@ export function Tasks({
         canWrite={canWrite}
         canEditAny={canEditAny}
         canApprove={canApprove}
+        canMerge={canMerge}
         canDelete={canDelete}
         canRemind={canRemind}
         canReadActivity={canReadActivity}

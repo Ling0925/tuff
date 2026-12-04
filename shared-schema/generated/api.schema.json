@@ -2850,6 +2850,7 @@
                   "question.ask",
                   "question.answer",
                   "approval.answer",
+                  "pull.merge",
                   "agent.status",
                   "activity.read",
                   "time.own",
@@ -3623,6 +3624,12 @@
             {
               "type": "null"
             }
+          ]
+        },
+        "closed_merged": {
+          "type": [
+            "boolean",
+            "null"
           ]
         },
         "closed_by_name": {
@@ -6142,6 +6149,75 @@
         },
         "repo_name": {
           "type": "string"
+        },
+        "base_ref": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "additions": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "deletions": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "changed_files": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "mergeable": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "merged_at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "merged_by_name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "merged_login": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "linked": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -6157,6 +6233,156 @@
         "head_ref",
         "closes",
         "repo_name"
+      ]
+    },
+    "PullToMerge": {
+      "title": "PullToMerge",
+      "type": "object",
+      "properties": {
+        "number": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "title": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        },
+        "files_url": {
+          "type": "string"
+        },
+        "head_ref": {
+          "type": "string"
+        },
+        "base_ref": {
+          "type": "string"
+        },
+        "head_sha": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        },
+        "draft": {
+          "type": "boolean"
+        },
+        "mergeable": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "checks": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "additions": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "deletions": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "changed_files": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "methods": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "may": {
+          "type": "boolean"
+        },
+        "why_not": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "number",
+        "title",
+        "url",
+        "files_url",
+        "head_ref",
+        "base_ref",
+        "head_sha",
+        "state",
+        "draft",
+        "mergeable",
+        "checks",
+        "additions",
+        "deletions",
+        "changed_files",
+        "methods",
+        "may",
+        "why_not"
+      ]
+    },
+    "PullMerged": {
+      "title": "PullMerged",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "merged": {
+          "type": "boolean"
+        },
+        "sha": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "moved": {
+          "type": "boolean"
+        },
+        "folded": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "ok",
+        "merged",
+        "sha",
+        "moved",
+        "folded"
       ]
     },
     "Step": {
@@ -7140,6 +7366,12 @@
             {
               "type": "null"
             }
+          ]
+        },
+        "closed_merged": {
+          "type": [
+            "boolean",
+            "null"
           ]
         }
       },
@@ -15010,6 +15242,7 @@
     "question.ask",
     "question.answer",
     "approval.answer",
+    "pull.merge",
     "agent.status",
     "activity.read",
     "time.own",
@@ -15060,6 +15293,7 @@
     "hook.manage",
     "question.answer",
     "approval.answer",
+    "pull.merge",
     "list.agent",
     "post.seen",
     "file.seen",
