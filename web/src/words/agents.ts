@@ -112,6 +112,27 @@ export const AGENTS = say({
   done: ['Done', 'Terminé'],
   reachWebhook: ['Webhook', 'Webhook'],
   reachedHead: ['How it’s reached', 'Comment il est joint'],
+  /* Standing approvals. */
+  allowsHead: ['Allowed without asking', 'Autorisé sans demander'],
+  allowsBy: [
+    (project: string, who: string, when: string) => `${project} · allowed by ${who}, ${when}`,
+    (project: string, who: string, when: string) => `${project} · autorisé par ${who}, ${when}`,
+  ],
+  allowsTakeBack: ['Take back', 'Retirer'],
+  allowsTakeBackOf: [(kind: string) => `Take back ${kind}`, (kind: string) => `Retirer ${kind}`],
+  couldntTakeBack: ['Couldn’t take it back. Try again.', 'Impossible de le retirer. Réessayez.'],
+  allowsNone: [
+    'Nothing yet. Approve always on a request adds it here.',
+    'Rien pour l’instant. « Toujours approuver » sur une demande l’ajoute ici.',
+  ],
+  holdsRunner: [
+    'Its runner refuses pushing, merging and deleting branches until someone approves.',
+    'Son exécuteur refuse les push, les fusions et la suppression de branches tant que personne n’a approuvé.',
+  ],
+  holdsNot: [
+    'Tuff records approvals. The agent’s own setup decides whether it waits for them.',
+    'Tuff enregistre les autorisations. C’est la configuration de l’agent qui décide s’il les attend.',
+  ],
   /* Whom it takes work from. */
   givesHead: ['Who can give it work', 'Qui peut lui confier du travail'],
   givesMe: ['Only me', 'Moi seulement'],

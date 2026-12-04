@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { QuestionChoice } from '@tracker/shared-schema'
+import { approvalMeaning, type QuestionApproval, type QuestionChoice } from '@tracker/shared-schema'
 import { api, Refused } from '../data/api.js'
 import { COMMENTS as W } from '../words/comments.js'
 import { Icon } from './glyphs.jsx'
@@ -12,6 +12,11 @@ import { Icon } from './glyphs.jsx'
  * and the server's answer replaces it in place; refused because somebody
  * was first, the line says their answer. Nobody to answer — no right to
  * comment here — sees the choices as they are, not as buttons.
+ *
+ * An approval is drawn the same way with
+ * the line it asks about above the buttons, and its fixed choices in the
+ * reader's words; Deny quiet, not red — denying is not a mistake. A
+ * question folded without an answer says so in the buttons' place.
  */
 export function Choices({
   id,
@@ -21,6 +26,9 @@ export function Choices({
   canAnswer,
   onAnswered,
   meName,
+  approval = null,
+  closedWhy = null,
+  closedBy = null,
 }: {
   /** The comment that asks. */
   id: string
@@ -32,6 +40,11 @@ export function Choices({
   onAnswered?: () => void | Promise<void>
   /** Who is pressing, said beside the answer before the server says it. */
   meName?: string
+  /** What makes it an approval, when it is one. */
+  approval?: QuestionApproval | null | undefined
+  /** Folded without an answer: replaced by a newer one, or closed by its agent. */
+  closedWhy?: 'replaced' | 'closed' | null | undefined
+  closedBy?: string | null | undefined
 }) {
   /* What this press said, before the server has, or the answer that stands
      when it was refused because somebody was first. */
@@ -54,26 +67,70 @@ export function Choices({
       } else {
         setPicked(null)
         setFailed(true)
+        await onAnswered?.()
       }
     }
   }
 
+  /* An approval's choices in the reader's words, by what each means. */
+  const labelOf = (c: QuestionChoice, i: number) => {
+    if (!approval) return c.label
+    const meant = approvalMeaning(choices, i)
+    return meant === 'approve' ? W.approve : meant === 'always' ? W.approveAlways : meant === 'deny' ? W.deny : c.label
+  }
+  const answeredLine = (i: number) => {
+    if (!approval) return W.answered(choices[i]?.label ?? '')
+    if (approval.standing)
+      return approval.standing_by_name ? W.allowedWithoutAsking(approval.standing_by_name) : W.allowedWithoutAskingNobody
+    const meant = approvalMeaning(choices, i)
+    return meant === 'always' ? W.approvedAlways : meant === 'deny' ? W.denied : W.approved
+  }
+
+  const asks = approval && (
+    <div data-asks className="flex min-w-px flex-wrap items-baseline gap-x-2 text-sm">
+      <span className="text-ink-3">{W.asksTo}</span>
+      <span className="min-w-px break-words text-ink">{approval.what}</span>
+      {approval.ref && (
+        <code className="px-1 text-xs text-ink-2" style={{ borderRadius: 'var(--r-row)', background: 'var(--hover)' }}>
+          {approval.ref}
+        </code>
+      )}
+    </div>
+  )
+
   if (shown !== null) {
+    const denied = approval ? approvalMeaning(choices, shown) === 'deny' : false
     return (
-      <div data-answered className="flex min-h-8 items-center gap-2 text-sm text-ink-2">
-        <Icon name="check" size={14} className="shrink-0 text-accent" />
-        <span className="min-w-px break-words">
-          <span className="text-ink">{W.answered(choices[shown]?.label ?? '')}</span>
-          {by && <span className="text-ink-3"> · {by}</span>}
-        </span>
+      <div className="flex flex-col gap-1">
+        {asks}
+        <div data-answered className="flex min-h-8 items-center gap-2 text-sm text-ink-2">
+          <Icon name={denied ? 'close' : 'check'} size={14} className={`shrink-0 ${denied ? 'text-ink-3' : 'text-accent'}`} />
+          <span className="min-w-px break-words">
+            <span className="text-ink">{answeredLine(shown)}</span>
+            {by && !approval?.standing && <span className="text-ink-3"> · {by}</span>}
+          </span>
+        </div>
+      </div>
+    )
+  }
+  if (closedWhy) {
+    return (
+      <div className="flex flex-col gap-1">
+        {asks}
+        <div data-closed={closedWhy} className="flex min-h-8 items-center gap-2 text-sm text-ink-3">
+          <span className="min-w-px break-words">{closedWhy === 'replaced' ? W.replaced : W.closedBy(closedBy ?? '')}</span>
+        </div>
       </div>
     )
   }
   return (
     <div className="flex flex-col gap-2">
+      {asks}
       <div data-choices className="flex flex-wrap gap-2">
-        {choices.map((c, i) =>
-          canAnswer ? (
+        {choices.map((c, i) => {
+          const quiet = approval ? approvalMeaning(choices, i) === 'deny' : false
+          const strong = approval ? approvalMeaning(choices, i) === 'approve' : c.recommended
+          return canAnswer ? (
             <button
               key={i}
               type="button"
@@ -83,10 +140,11 @@ export function Choices({
               className="flex min-h-8 items-center gap-2 px-3 text-left text-sm text-ink mouse:hover:brightness-110"
               style={{
                 borderRadius: 'var(--r-field)',
-                background: c.recommended ? 'color-mix(in srgb, var(--accent) 16%, transparent)' : 'var(--hover)',
+                background: quiet ? 'transparent' : strong ? 'color-mix(in srgb, var(--accent) 16%, transparent)' : 'var(--hover)',
+                boxShadow: quiet ? 'inset 0 0 0 1px var(--line)' : undefined,
               }}
             >
-              <span className="break-words">{c.label}</span>
+              <span className="break-words">{labelOf(c, i)}</span>
               {c.recommended && <span className="shrink-0 text-xs text-accent">{W.recommended}</span>}
             </button>
           ) : (
@@ -96,11 +154,11 @@ export function Choices({
               className="flex min-h-8 items-center gap-2 px-3 text-sm text-ink-2"
               style={{ borderRadius: 'var(--r-field)', boxShadow: 'inset 0 0 0 1px var(--line)' }}
             >
-              {c.label}
+              {labelOf(c, i)}
               {c.recommended && <span className="text-xs text-ink-3">{W.recommended}</span>}
             </span>
-          ),
-        )}
+          )
+        })}
       </div>
       {failed && <span className="text-xs text-danger">{W.couldNotAnswer}</span>}
     </div>

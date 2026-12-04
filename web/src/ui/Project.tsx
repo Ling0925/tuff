@@ -468,6 +468,7 @@ export function Project({
                 projectKey={project.key}
                 canWrite={canWrite}
                 canEditAny={can.includes('content.edit.said')}
+                canApprove={can.includes('approval.answer')}
                 /* This project's answers. Making tasks and deleting them are two
                permissions given one at a time — so
                the buttons follow them separately rather than following one

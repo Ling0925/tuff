@@ -197,6 +197,8 @@ export const APP = say({
   nothingNeedsYou: ['Nothing needs you', 'Rien ne vous attend'],
   nothingNeedsYouHint: ['Questions from agents show up here.', 'Les questions des agents s’affichent ici.'],
   askedBy: [(who: string) => `${who} asks`, (who: string) => `${who} demande`],
+  /* An approval. */
+  asksApproval: [(who: string) => `${who} asks for your approval`, (who: string) => `${who} demande votre autorisation`],
   /* What somebody did, said after their name when the note has no line of
      its own — "Emily Brooks mentioned you". */
   didMention: ['mentioned you', 'vous a mentionné'],

@@ -26,4 +26,21 @@ export const COMMENTS = say({
   recommended: ['Recommended', 'Recommandé'],
   answered: [(choice: string) => `Answered: ${choice}`, (choice: string) => `Réponse : ${choice}`],
   couldNotAnswer: ['Couldn’t send your answer. Try again.', 'Impossible d’envoyer votre réponse. Réessayez.'],
+  /* A question folded without an answer. */
+  replaced: ['Replaced by a newer request', 'Remplacée par une demande plus récente'],
+  closedBy: [(name: string) => `Closed by ${name}`, (name: string) => `Fermée par ${name}`],
+  /* An agent's approval. GitHub's and
+     Microsoft's words in French: Approuver, Refuser. */
+  asksTo: ['Asks to', 'Demande à'],
+  approve: ['Approve', 'Approuver'],
+  approveAlways: ['Approve always', 'Toujours approuver'],
+  deny: ['Deny', 'Refuser'],
+  approved: ['Approved', 'Approuvé'],
+  approvedAlways: ['Approved always', 'Toujours approuvé'],
+  denied: ['Denied', 'Refusé'],
+  allowedWithoutAsking: [
+    (name: string) => `Approved — allowed without asking by ${name}`,
+    (name: string) => `Approuvé — autorisé sans demander par ${name}`,
+  ],
+  allowedWithoutAskingNobody: ['Approved — allowed without asking', 'Approuvé — autorisé sans demander'],
 })

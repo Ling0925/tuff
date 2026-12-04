@@ -4,7 +4,7 @@ import { APP } from '../words/app.js'
 import { MORE, now } from '../data/words.js'
 import { api, Refused, stored } from '../data/api.js'
 import { ahead, known } from '../data/ahead.js'
-import { recall } from '../data/memory.js'
+import { recall, remember } from '../data/memory.js'
 import { pictureFor } from '../data/picture.js'
 import { AGENT_PROMPT, CLIENTS, mcpSetup, type AgentClient } from '../data/agentSetup.js'
 import {
@@ -24,7 +24,7 @@ import {
 } from './kit.jsx'
 import { readWorking } from '../data/working.js'
 import { AGENT_FACES, AGENT_FACE_IDS, agentFaceOf } from '../data/agentFaces.js'
-import type { AgentFace } from '@tracker/shared-schema'
+import type { AgentAllow, AgentFace } from '@tracker/shared-schema'
 import { Icon } from './glyphs.jsx'
 import { ProjectMark, markOf } from './icons.jsx'
 import { Stats, readPerson, type PersonRead } from './Stats.jsx'
@@ -1041,6 +1041,10 @@ export function AgentPage({
             </div>
           </div>
         )}
+
+        {/* What it may do without asking, last on the page so nothing
+            under it moves when its rows arrive. */}
+        <Allows agentId={agent.actor_id} runner={agent.reach === 'runner'} />
       </div>
 
       {tabs.includes('capabilities') && (
@@ -1588,5 +1592,87 @@ function NewToken({ agent, onClose, onChanged }: { agent: Agent; onClose: () => 
         </p>
       )}
     </Dialog>
+  )
+}
+
+/**
+ * Allowed without asking. The standing
+ * approvals the reader may take back (the server reads no others), each
+ * with Take back; and in one line what Tuff holds: the runner refuses the
+ * irreversible kinds until approved, and any other agent's own setup is
+ * what obeys an approval. Opened on the last answer, so the rows are there
+ * when the page is.
+ */
+function Allows({ agentId, runner }: { agentId: string; runner: boolean }) {
+  const key = `allows:${agentId}`
+  const [rows, setRows] = useState<AgentAllow[] | null>(() => recall<AgentAllow[]>(key))
+  const [gone, setGone] = useState<string[]>([])
+  const [said, setSaid] = useState<string | null>(null)
+  useEffect(() => {
+    let live = true
+    api<{ allows: AgentAllow[] }>(`/agents/${agentId}/allows`)
+      .then((r) => {
+        if (live) setRows(remember(key, r.allows))
+      })
+      .catch(() => {
+        if (live) setRows((had) => had ?? [])
+      })
+    return () => {
+      live = false
+    }
+  }, [agentId, key])
+  async function takeBack(id: string) {
+    setSaid(null)
+    setGone((was) => [...was, id])
+    try {
+      await api(`/agents/${agentId}/allows/${id}`, { method: 'DELETE' })
+      setRows((had) =>
+        remember(
+          key,
+          (had ?? []).filter((r) => r.id !== id),
+        ),
+      )
+    } catch {
+      setGone((was) => was.filter((x) => x !== id))
+      setSaid(W.couldntTakeBack)
+    }
+  }
+  /* Drawn once it has its rows — last on the page, so nothing under it
+     moves when it comes — and whole: never a frame that fills. */
+  if (rows === null) return null
+  const shown = rows.filter((r) => !gone.includes(r.id))
+  return (
+    <div className="mt-5" data-agent-allows>
+      <GroupLabel>{W.allowsHead}</GroupLabel>
+      <div className="mt-2 flex flex-col bg-panel" style={{ borderRadius: 'var(--r-card)' }}>
+        {shown.map((r) => (
+          <div key={r.id} data-agent-allow={r.id} className="flex items-center gap-3 py-3 pr-2 pl-4">
+            <span className="flex min-w-px flex-1 flex-col gap-1">
+              <code className="truncate text-base text-ink">{r.kind}</code>
+              <span className="truncate text-sm text-ink-3">{W.allowsBy(r.project_name, r.made_by_name ?? '—', since(r.made_at))}</span>
+            </span>
+            <button
+              type="button"
+              data-testid="agent-allow-take-back"
+              aria-label={W.allowsTakeBackOf(r.kind)}
+              onClick={() => void takeBack(r.id)}
+              className="shrink-0 rounded-full px-4 text-sm font-medium bg-hover text-ink"
+              style={{ height: 'var(--control-h)' }}
+            >
+              {W.allowsTakeBack}
+            </button>
+          </div>
+        ))}
+        <p className="px-4 py-3 text-sm leading-5 text-ink-3">
+          {shown.length === 0 && <span className="block pb-1">{W.allowsNone}</span>}
+          {runner ? W.holdsRunner : W.holdsNot}
+        </p>
+      </div>
+      {said && (
+        <p role="alert" className="mt-2 px-3 text-sm text-danger">
+          {said}
+        </p>
+      )}
+    </div>
   )
 }

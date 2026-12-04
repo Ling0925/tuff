@@ -118,6 +118,7 @@ export function TaskDetail({
   onMakeLabel,
   canWrite,
   canEditAny,
+  canApprove = false,
   canDelete,
   canRemind = false,
   meId,
@@ -149,6 +150,8 @@ export function TaskDetail({
   canWrite: boolean
   /** `content.edit.said`: whether somebody else's words are yours to change. */
   canEditAny: boolean
+  /** `approval.answer`: whoever runs the project answers an agent's approval. */
+  canApprove?: boolean
   /* Somebody else's. Your own is yours whatever the project says — the same
      shape as editing, about a stronger verb. */
   canDelete: boolean
@@ -1819,6 +1822,7 @@ export function TaskDetail({
               meId={meId}
               canWrite={canWrite}
               canEditAny={canEditAny}
+              canApprove={canApprove}
               projectId={projectId}
               post={`/tasks/${taskId}/comments`}
               onChanged={load}

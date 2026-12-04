@@ -93,6 +93,7 @@ export function Comments({
   meId,
   canWrite,
   canEditAny,
+  canApprove = false,
   projectId,
   post,
   onChanged,
@@ -103,6 +104,8 @@ export function Comments({
 }: {
   comments: Comment[]
   meId: string
+  /** `approval.answer` on the project. */
+  canApprove?: boolean
   /** `content.create` here: whether there is anything to write with. */
   canWrite: boolean
   /** `content.edit.said`: whether somebody else's words are yours to change. */
@@ -290,6 +293,7 @@ export function Comments({
             meId={meId}
             canWrite={canWrite}
             canEditAny={canEditAny}
+            canApprove={canApprove}
             projectId={projectId}
             acts={acts}
             {...(people ? { people } : {})}
@@ -305,12 +309,14 @@ function Thread({
   meId,
   canWrite,
   canEditAny,
+  canApprove = false,
   projectId,
   acts,
   people,
   words,
   open = false,
 }: {
+  canApprove?: boolean
   top: Comment
   /** Threads on words: where they are. */
   words?: OnWordsThreads
@@ -387,6 +393,7 @@ function Thread({
           mine={top.author_id === meId}
           canEditAny={canEditAny}
           canAnswer={canWrite && !top.id.startsWith('pending:')}
+          canApprove={canApprove}
           acts={acts}
           people={people}
         />
@@ -427,6 +434,7 @@ function Said({
   mine,
   canEditAny,
   canAnswer = false,
+  canApprove = false,
   acts,
   people,
 }: {
@@ -435,6 +443,8 @@ function Said({
   canEditAny: boolean
   /** Whether an agent's question here is this person's to answer. */
   canAnswer?: boolean
+  /** `approval.answer` on the project: whoever runs it answers any agent's approval. */
+  canApprove?: boolean
   acts: Acts
   people?: readonly Callable[] | undefined
 }) {
@@ -569,9 +579,14 @@ function Said({
                   choices={comment.choices}
                   answer={comment.answer}
                   answeredBy={comment.answered_by_name}
-                  canAnswer={canAnswer}
+                  /* An approval is its agent's connector's or the project's
+                     runners' to answer. */
+                  canAnswer={comment.approval ? canAnswer && (canApprove || comment.approval.mine) : canAnswer}
                   onAnswered={acts.answered}
                   meName={acts.meName}
+                  approval={comment.approval}
+                  closedWhy={comment.closed_why}
+                  closedBy={comment.closed_by_name}
                 />
               </div>
             )}

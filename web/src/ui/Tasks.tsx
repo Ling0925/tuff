@@ -55,6 +55,8 @@ export type TasksProps = {
   canWrite: boolean
   /** `content.edit.said`: whether somebody else's words are yours to change. */
   canEditAny: boolean
+  /** `approval.answer`. */
+  canApprove?: boolean
   /** `task.create` on this project — making a task or a list to put one in. */
   canMake: boolean
   /** `task.delete` — somebody else's. Your own needs nothing. */
@@ -119,6 +121,7 @@ export function Tasks({
   projectKey,
   canWrite,
   canEditAny,
+  canApprove = false,
   canMake,
   canDelete,
   canRemind = false,
@@ -536,6 +539,7 @@ export function Tasks({
         people={people}
         canWrite={canWrite}
         canEditAny={canEditAny}
+        canApprove={canApprove}
         canDelete={canDelete}
         canRemind={canRemind}
         canReadActivity={canReadActivity}
