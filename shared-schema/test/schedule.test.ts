@@ -81,3 +81,14 @@ test('every two weeks counts from the day it last ran', () => {
     '2026-12-14T09:00:00.000Z',
   )
 })
+
+test('the first run of every two weeks is the next of its days, and the interval counts from it', () => {
+  const fortnight: Repeat = { every: 'week', interval: 2, weekdays: [1] }
+  // Set on Friday 4 December: Monday 7, not Monday 14.
+  assert.equal(iso(nextRunAt(fortnight, { time: '09:00', zone: 'UTC' }, at('2026-12-04T12:00:00Z'))), '2026-12-07T09:00:00.000Z')
+  // Every 3 months on the 1st, set on 4 December: 1 January.
+  assert.equal(
+    iso(nextRunAt({ every: 'month', interval: 3, day: 1 }, { time: '10:00', zone: 'UTC' }, at('2026-12-04T12:00:00Z'))),
+    '2027-01-01T10:00:00.000Z',
+  )
+})

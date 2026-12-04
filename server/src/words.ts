@@ -305,6 +305,9 @@ export const ERRORS_FR: Record<string, string> = {
     'Une heure nécessite que la tâche se répète certains jours, pas à compter de sa fin.',
   'This task doesn’t run at a time.': 'Cette tâche ne s’exécute pas à heure fixe.',
   'No agent is on this task.': 'Aucun agent n’est sur cette tâche.',
+  'An agent can run at most 20 tasks at a time.': 'Un agent peut exécuter au plus 20 tâches à heure fixe.',
+  'A workspace can have at most 200 tasks that run at a time.':
+    'Un espace de travail peut avoir au plus 200 tâches qui s’exécutent à heure fixe.',
   'It ran less than 15 minutes ago. Try again in a few minutes.':
     'Elle s’est exécutée il y a moins de 15 minutes. Réessayez dans quelques minutes.',
   'That label belongs to another project.': 'Cette étiquette appartient à un autre projet.',

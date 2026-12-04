@@ -633,6 +633,7 @@ test('a task’s time is a person’s own press: never a token’s, an agent’s
     assert.equal(can('task.schedule', base(role, { board: true })), false, `${role} on a board`)
     assert.equal(can('task.schedule', base(role, { feedbackPage: true, onItsPage: true })), false, `${role} on a feedback page`)
     assert.equal(can('task.schedule', base(role, { unproved: true })), false, `${role} unproved`)
+    assert.equal(can('task.schedule', base(role, { inProject: true, viaTool: true })), false, `${role} through GitHub or an import`)
   }
 })
 

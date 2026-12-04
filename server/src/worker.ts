@@ -18,7 +18,7 @@ import { slackOut, slackUnfurl } from './slackWork.js'
 import { begin, startWatchdog } from './watchdog.js'
 import { sendScheduledDue } from './http/scheduled.js'
 import { publish } from './realtime.js'
-import { missedRuns, scheduleDue } from './schedule.js'
+import { schedulePass } from './schedule.js'
 
 /**
  * The part of the product that runs when nobody is looking.
@@ -366,16 +366,12 @@ async function lostRuns(): Promise<void> {
  */
 async function schedules(): Promise<void> {
   try {
-    const woke = await scheduleDue()
+    /* The runs past their wait first, then the times — `schedulePass`. */
+    const { woke, missed } = await schedulePass()
+    if (missed > 0) console.log(`worker: ${missed} scheduled runs were missed`)
     if (woke > 0) console.log(`worker: woke ${woke} agents on their schedules`)
   } catch (e) {
     console.error('worker: schedules failed', e)
-  }
-  try {
-    const missed = await missedRuns()
-    if (missed > 0) console.log(`worker: ${missed} scheduled runs were missed`)
-  } catch (e) {
-    console.error('worker: ending missed runs failed', e)
   }
 }
 

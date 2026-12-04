@@ -35,24 +35,44 @@ export function nextRunOf(rule: unknown, at: unknown, after = Date.now(), last: 
   return new Date(nextRunAt(r.data, a.data, after, last))
 }
 
+/** Tasks with a time, at most, for one agent and in one workspace — constants, not settings. */
+export const SCHEDULED_PER_AGENT = 20
+export const SCHEDULED_PER_WORKSPACE = 200
+
+export type MaySchedule = 'ok' | 'forbidden' | 'cap_agent' | 'cap_workspace' | { not_taken: NotTaken }
+
 /**
- * Whether the time may be set by this person on a task with these people
- * on it: `task.schedule`, and every agent on it taking work from them.
- * Editing the task is the endpoint's own question, asked before this.
+ * Whether the time may be set — or the schedule changed — by this person
+ * on a task with these people on it: `task.schedule`, in a session of
+ * their own; every agent on it taking work from them; and room under the
+ * caps (`task_schedule_room`, migration 377). Editing the task is the
+ * endpoint's own question, asked before this. `taskId` is null for a task
+ * being made, which is not counted against itself.
  */
 export async function maySchedule(
   tx: Tx,
   ctx: AuthContext,
   projectId: string,
   assignees: readonly string[],
-): Promise<'ok' | 'forbidden' | { not_taken: NotTaken }> {
-  if (!allowIn(ctx, 'task.schedule', projectId)) return 'forbidden'
+  taskId: string | null,
+): Promise<MaySchedule> {
+  if (!allowIn(ctx, 'task.schedule', projectId) || !ctx.sessionId) return 'forbidden'
   const [n] = await notTaking(tx, ctx, assignees)
-  return n ? { not_taken: n } : 'ok'
+  if (n) return { not_taken: n }
+  const agents = await agentsAmong(tx, assignees)
+  const [room] = await tx<{ room: string }[]>`select task_schedule_room(${taskId}, ${agents}::uuid[]) as room`
+  if (room?.room === 'agent') return 'cap_agent'
+  if (room?.room !== 'ok') return 'cap_workspace'
+  return 'ok'
 }
 
+/** The refusals a cap answers with. */
+const CAP_AGENT = { error: { code: 'schedule_cap', message: 'An agent can run at most 20 tasks at a time.' } }
+const CAP_WORKSPACE = { error: { code: 'schedule_cap', message: 'A workspace can have at most 200 tasks that run at a time.' } }
+export const capAnswer = (which: 'cap_agent' | 'cap_workspace') => (which === 'cap_agent' ? CAP_AGENT : CAP_WORKSPACE)
+
 /** The agents among some actors, still connected. */
-async function agentsAmong(tx: Tx, ids: readonly string[]): Promise<string[]> {
+export async function agentsAmong(tx: Tx, ids: readonly string[]): Promise<string[]> {
   if (!ids.length) return []
   const rows = await tx<{ actor_id: string }[]>`
     select actor_id from agent where actor_id = any(${[...ids]}::uuid[]) and deleted_at is null`
@@ -92,6 +112,20 @@ export async function wakeAgents(
   return agents.length
 }
 
+/**
+ * When a run woken by Run now stops waiting: as a scheduled one's, but never
+ * sooner than fifteen minutes or its wait, whichever is longer — the next
+ * time may be moments away — and on a schedule that is paused with no wait,
+ * a day rather than never.
+ */
+export function runNowUntil(at: unknown, now: Date, next: Date | null): Date {
+  const a = RepeatAt.safeParse(at)
+  const wait = a.success && a.data.wait ? a.data.wait * 60_000 : 0
+  const floor = now.getTime() + Math.max(SCHEDULE_GAP_MINUTES * 60_000, wait)
+  const until = waitUntil(at, now, next)?.getTime() ?? now.getTime() + 24 * 60 * 60_000
+  return new Date(Math.max(until, floor))
+}
+
 /** When a run woken now stops waiting: its wait, or the next run, whichever is first. */
 export function waitUntil(at: unknown, from: Date, next: Date | null): Date | null {
   const a = RepeatAt.safeParse(at)
@@ -117,17 +151,38 @@ type Due = {
 }
 
 /**
+ * The latest time the rule names at or before now, walking on from the one
+ * the task was due at — what a late pass runs, if it is still inside its
+ * wait — and the one after it. Null when the walk is longer than a year of
+ * hours, which is a worker down so long that nothing is made up.
+ */
+function latestMissed(rule: unknown, at: unknown, runAt: Date, now: number): { at: Date; following: Date | null } | null {
+  const a = RepeatAt.safeParse(at)
+  if (!a.success) return null
+  let t = runAt
+  for (let i = 0; i < 10_000; i++) {
+    const n = nextRunOf(rule, at, t.getTime(), wallOf(t.getTime(), a.data.zone).date)
+    if (!n || n.getTime() > now) return { at: t, following: n }
+    t = n
+  }
+  return null
+}
+
+/**
  * The tasks whose time has come, each run once — the worker's, every
- * thirty seconds. The next moment is worked out and written back first in
- * spirit and last in fact: the lease holds the task while its agents are
- * woken, and `task_schedule_next` writes the next moment only while the
- * lease is still the task's, so a time changed meanwhile keeps its own.
+ * thirty seconds. The pass takes each task under a ten-minute lease, wakes
+ * its agents as whoever set the time in one transaction with the mark of
+ * the wake (`task_schedule_take`, which refuses a lease no longer the
+ * task's and a wake inside the fifteen-minute gap), and then writes the
+ * next moment, while the lease is still the task's — so a time changed
+ * meanwhile keeps its own.
  *
- * A time missed past its wait — the worker down, the project archived and
- * brought back — is not made up: the task goes on from now. A time less
- * than fifteen minutes after the last wake of the task is skipped. A
+ * Times missed while nothing ran are not made up: the latest of them runs,
+ * once, if it is still inside its wait, and the task goes on from now. A
  * setter who has left the workspace or can no longer read the task wakes
- * nobody, and the schedule waits for somebody to set it again.
+ * nobody, and the schedule waits for somebody to set it again. A failure
+ * on the way — the database not answering — puts the time back as it was,
+ * to be tried again on a later pass while it is inside its wait.
  */
 export async function scheduleDue(limit = 50): Promise<number> {
   const due = await asWorker((tx) => tx<Due[]>`select * from task_schedules_due(${limit})`)
@@ -136,54 +191,62 @@ export async function scheduleDue(limit = 50): Promise<number> {
     const now = Date.now()
     const runAt = new Date(d.run_at)
     let next: Date | null = null
-    /* The time that came after this one, by the rule — what this one's
-       wait runs to when the task names none. */
-    let following: Date | null = null
+    let missed: { at: Date; following: Date | null } | null = null
     try {
       const a = RepeatAt.safeParse(d.repeat_at)
-      const last = a.success ? wallOf(runAt.getTime(), a.data.zone).date : null
-      next = nextRunOf(d.repeat, d.repeat_at, Math.max(now, runAt.getTime()), last)
-      following = nextRunOf(d.repeat, d.repeat_at, runAt.getTime(), last)
+      missed = latestMissed(d.repeat, d.repeat_at, runAt, now)
+      const from = missed?.at ?? runAt
+      next = nextRunOf(d.repeat, d.repeat_at, Math.max(now, from.getTime()), a.success ? wallOf(from.getTime(), a.data.zone).date : null)
     } catch (e) {
       console.error('worker: a schedule could not be read', d.id, e)
     }
     /* Inside its wait: the time it was for, plus its wait or until the
-       next one, whichever the task says. A worker down for days runs a
-       daily task once, today, only if today's time is the one it missed. */
-    const until = waitUntil(d.repeat_at, runAt, following)
-    const inTime = until === null || now < until.getTime()
-    let ran = false
-    let paused = false
-    if (next && inTime && !tooSoon(d.ran_at, now) && d.repeat_by) {
-      const ctx = await contextOf(d.repeat_by, d.workspace_id).catch(() => null)
-      if (!ctx) paused = true
-      else {
-        try {
+       time after it, whichever the task says. */
+    const until = missed ? waitUntil(d.repeat_at, missed.at, missed.following) : null
+    const inTime = missed !== null && (until === null || now < until.getTime())
+    let paused = !d.repeat_by
+    let again = false
+    if (next && inTime && d.repeat_by) {
+      try {
+        const ctx = await contextOf(d.repeat_by, d.workspace_id)
+        /* Out of the workspace: nobody to give the work. */
+        if (!ctx) paused = true
+        else {
           const n = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
             /* As the setter, under their policies: a task they no longer
                read is one they no longer give anybody work on. */
             const [t] = await tx<{ id: string; assignee_ids: string[] }[]>`
               select id, assignee_ids from task where id = ${d.id} and deleted_at is null`
             if (!t) return null
-            return wakeAgents(tx, ctx, t, { for: runAt, until, now: false })
+            const [took] = await tx<{ ok: boolean }[]>`select task_schedule_take(${d.id}, ${d.lease}) as ok`
+            if (!took?.ok) return 0
+            return wakeAgents(tx, ctx, t, { for: missed!.at, until, now: false })
           })
           if (n === null) paused = true
-          else {
-            ran = n > 0
-            woke += n
-          }
-        } catch (e) {
-          console.error('worker: a scheduled wake failed', d.id, e)
+          else woke += n
         }
+      } catch (e) {
+        console.error('worker: a scheduled wake failed; it is tried again', d.id, e)
+        again = true
       }
-    } else if (!d.repeat_by) paused = true
-    await asWorker((tx) => tx`select task_schedule_next(${d.id}, ${d.lease}, ${paused ? null : next}, ${ran})`).catch((e) =>
+    }
+    await asWorker((tx) => tx`select task_schedule_next(${d.id}, ${d.lease}, ${again ? runAt : paused ? null : next}, false)`).catch((e) =>
       console.error('worker: a schedule could not be moved on', d.id, e),
     )
     /* The task's screen says the next run: told, as a run is. */
     await publish(`project:${d.project_id}`, 'agent.run', { task_id: d.id }).catch(() => {})
   }
   return woke
+}
+
+/**
+ * One pass of the worker's: the runs past their wait ended first, so the
+ * time that follows them queues its own rather than meeting theirs.
+ */
+export async function schedulePass(): Promise<{ woke: number; missed: number }> {
+  const missed = await missedRuns()
+  const woke = await scheduleDue()
+  return { woke, missed }
 }
 
 /** Scheduled runs past their wait, ended as `missed` and said on their tasks. */

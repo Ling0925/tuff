@@ -800,6 +800,9 @@ export function can(action: Action, input: PermissionInput): boolean {
 
   if (input.viaMcp && NEVER_VIA_MCP.includes(action)) return false
   if (input.agent && NEVER_AN_AGENT.includes(action)) return false
+  /* A time on a task is a person's press in a session of their own: never
+     GitHub or an import acting as somebody. */
+  if (action === 'task.schedule' && input.viaTool === true) return false
   /* Only an agent asks with choices. */
   if (action === 'question.ask' && input.agent !== true) return false
   /* And only an agent says what it is doing. */

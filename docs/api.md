@@ -4594,7 +4594,7 @@ number }` when finishing made one.
 
 ### A time on a repeat
 
-Migration 376.
+Migrations 376 and 377.
 
 A task with a rule may carry a time — `repeat_at`, `RepeatAt` in the
 schema — which wakes the agents on it by itself at each time the rule
@@ -4615,15 +4615,20 @@ nullable and optional in the schema.
 
 **Setting it.** `POST /api/projects/:id/tasks` and `PATCH /api/tasks/:id`
 take `repeat_at`, or `null` to take it off. Beside a rule counted from
-done, with no rule, or on a part: `400 invalid`. Setting or changing it
-asks `task.schedule` — a person's, in a session: never an agent, a token,
-a board, a feedback page or an unproved address (`403`) — beside editing
-the task, and whether every agent on the task as it will be takes work
-from the sender (`403 agent_takes_work_from_connector`, as an
-assignment). The database writes `repeat_by` from the session that wrote
-the time and refuses an agent's. Taking it off asks only editing. A rule
-taken off takes the time with it; a rule changed to count from done takes
-it off. A changed rule or time works out `repeat_run_at` again from now.
+done, with no rule, or on a part: `400 invalid`. On a task with a time,
+changing the time, changing `repeat`, or putting an agent among its
+assignees is a change of the schedule, asked as setting it: `task.schedule`
+— a person's, in a session: never an agent, a token, GitHub, an import, a
+board, a feedback page or an unproved address (`403`) — beside editing the
+task, whether every agent on the task as it will be takes work from the
+sender (`403 agent_takes_work_from_connector`, as an assignment), and room
+under the caps: at most 20 tasks with a time an agent and 200 a workspace
+(`422 schedule_cap`). The changer becomes `repeat_by`. The database writes
+`repeat_by` from the session that wrote the change and refuses an agent's
+or a tool's. Taking it off asks only editing. A rule taken off takes the
+time with it; a rule changed to count from done takes it off. A changed
+rule or time works out `repeat_run_at` again from now: the next time the
+rule names, whatever its interval, which counts from that first run.
 A set, changed or taken-off time is in the feed's `task.update` as
 `repeat_at` (the time, or `null`).
 
@@ -4631,20 +4636,27 @@ A set, changed or taken-off time is in the feed's `task.update` as
 next one and it keeps its rule and time; deleting it makes none, and
 `POST /api/tasks/:id/restore` starts it again from now.
 
-**When the time comes**, the worker (every thirty seconds) works out the
+**When the time comes**, the worker (every thirty seconds, at most ten due
+tasks of one workspace a pass, round the workspaces) works out the
 next moment and wakes the agents on the task as `repeat_by`, through the
 same path as an assignment: a note `assigned`, kind `scheduled`, under
 every gate of an assignment — whom the agent takes work from, the chain
 (0), Duo, the runner's and the routine's caps. A setter no longer in the
 workspace, or no longer able to read the task, wakes nobody, and
-`repeat_run_at` goes null. A time less than fifteen minutes after the
-task's last wake is skipped; times missed while the worker was down are
-not made up. Then:
+`repeat_run_at` goes null and stays null — restoring the task or a change
+by nobody allowed to schedule does not restart it — until a time is set
+again. A failure on the way puts the time back to be tried again. The wake
+and `repeat_ran_at` are written in one transaction; a time less than
+fifteen minutes after the task's last wake is skipped; of the times missed
+while the worker was down, the latest runs once, if inside its wait.
+Then:
 
 - an agent reached by runner gets a run with `scheduled_for` (the moment)
   and `expires_at` — its `wait`, or the next run, whichever comes first.
-  The claim skips a run past it, and the worker ends it `failed`,
-  `error_code: "missed"`. `RunRow` says `scheduled_for` and `run_now`;
+  The claim skips a run past it, and the worker — or the next wake of
+  the agent on the task, whichever comes first — ends it `failed`,
+  `error_code: "missed"`. An assignment or mention folding into a waiting
+  scheduled run clears its `expires_at`. `RunRow` says `scheduled_for` and `run_now`;
   the claim's run says `scheduled_for` and no `session_id`: a scheduled
   run starts a fresh session;
 - a webhook is sent `agent.assigned` with `scheduled_for` and `run_now`
@@ -4655,7 +4667,7 @@ not made up. Then:
 
 | | | |
 |---|---|---|
-| POST | `/api/tasks/:id/run` | Run now: the agents on a task with a time woken at once, as the caller, as its time would (the run waits as a scheduled one does). `task.schedule` and editing the task (`403`); a task without a time or with no agent on it `400 invalid`; when no agent on it takes work from the caller, `403 agent_takes_work_from_connector`; within fifteen minutes of the task's last wake `429 too_soon`. → `TaskRunNow` — `{ ok: true, next_run_at }` |
+| POST | `/api/tasks/:id/run` | Run now: the agents on a task with a time woken at once, as the caller, as its time would (the run waits as a scheduled one does, but at least fifteen minutes or the task's `wait`, whichever is longer, and a day on a paused schedule with no `wait`). `task.schedule` and editing the task (`403`); a task without a time or with no agent on it `400 invalid`; when no agent on it takes work from the caller, `403 agent_takes_work_from_connector`; within fifteen minutes of the task's last wake `429 too_soon`. → `TaskRunNow` — `{ ok: true, next_run_at }` |
 
 
 ## Limits and refusals

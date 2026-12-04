@@ -23,7 +23,7 @@ import { used } from './used.js'
 import { notTaking, notTakenAnswer, type NotTaken } from '../intake.js'
 import { liveStatuses } from '../doing.js'
 import { runsOfTask } from './runner.js'
-import { maySchedule, nextRunOf, scheduleToStore, tooSoon, waitUntil, wakeAgents } from '../schedule.js'
+import { agentsAmong, capAnswer, maySchedule, nextRunOf, runNowUntil, scheduleToStore, tooSoon, wakeAgents } from '../schedule.js'
 import { keptOf, oneAssignee, refusesSeveral, severalAllowed } from '../oneAssignee.js'
 
 type Vars = { ctx: AuthContext }
@@ -804,7 +804,7 @@ tasks.post('/projects/:projectId/tasks', async (c) => {
       let at: RepeatAt | null = null
       if (body.data.repeat_at) {
         if (!rule || rule.from === 'done' || parent) return 'schedule_invalid' as const
-        const may = await maySchedule(tx, ctx, projectId, assignees)
+        const may = await maySchedule(tx, ctx, projectId, assignees, null)
         if (may === 'forbidden') return 'forbidden' as const
         if (may !== 'ok') return may
         at = await scheduleToStore(tx, ctx, body.data.repeat_at)
@@ -883,6 +883,7 @@ tasks.post('/projects/:projectId/tasks', async (c) => {
   if (isNotTaken(made)) return c.json(notTakenAnswer(made.not_taken), 403)
   if (made === 'part_repeat') return c.json(partRepeats, 400)
   if (made === 'schedule_invalid') return c.json(scheduleInvalid, 400)
+  if (made === 'cap_agent' || made === 'cap_workspace') return c.json(capAnswer(made), 422)
   if (made === 'forbidden') return c.json(forbidden, 403)
   if (made === 'cycle') return c.json({ error: { code: 'invalid', message: 'That sprint belongs to another project.' } }, 400)
   return made === 'ok' ? c.json({ id, number }, 201) : c.json(missing, 404)
@@ -1615,30 +1616,35 @@ tasks.patch('/tasks/:id', async (c) => {
       const rule =
         d.repeat !== undefined ? await ruleToStore(tx, ctx, d.repeat, (d.due_on !== undefined ? d.due_on : row.due_on) ?? null) : undefined
       /*
-       * The time on it. Set or changed, it is
-       * the sender's: `task.schedule`, and every agent on the task, as it
-       * will be after this, taking work from them. Taken off, it asks no
-       * more than editing. Its next run is worked out again whenever the
-       * days or the time change.
+       * The time on it. On a task with a
+       * time, a new time, new days, or an agent put on it is a change of the
+       * schedule, and it is the sender's: `task.schedule` in a session of
+       * their own, every agent on the task as it will be after this taking
+       * work from them, and room under the caps — and from then on the work
+       * is from them (`task_schedule_by`, migration 377). Taking it off, by
+       * the time, the rule or the task, asks no more than editing. Its next
+       * run is worked out again whenever the days or the time change.
        */
       const ruleAfter = (rule !== undefined ? rule : (row.repeat as Repeat | null)) ?? null
       let at: RepeatAt | null | undefined
       const canonAt = (v: unknown) => (v && typeof v === 'object' ? JSON.stringify(v, Object.keys(v).sort()) : 'null')
+      const ruleChanged = rule !== undefined && canonAt(rule) !== canonAt(row.repeat ?? null)
       if (d.repeat_at === null) at = null
       else if (d.repeat_at) {
         if (!ruleAfter || ruleAfter.from === 'done' || row.parent_id) return 'schedule_invalid' as const
         const wanted = await scheduleToStore(tx, ctx, d.repeat_at)
-        if (canonAt(wanted) !== canonAt(row.repeat_at ?? null)) {
-          const may = await maySchedule(tx, ctx, row.project_id, assignees ?? row.assignee_ids)
-          if (may === 'forbidden') return 'forbidden' as const
-          if (may !== 'ok') return may
-          at = wanted
-        }
+        if (canonAt(wanted) !== canonAt(row.repeat_at ?? null)) at = wanted
       }
-      /* A rule now counted from when it's done has no days for a time. */
-      if (at === undefined && row.repeat_at && ruleAfter?.from === 'done') at = null
+      /* A rule taken off, or now counted from when it's done, takes the time with it. */
+      if (at === undefined && row.repeat_at && (!ruleAfter || ruleAfter.from === 'done')) at = null
       const atAfter = at !== undefined ? at : (row.repeat_at ?? null)
-      const runAt = at !== undefined || rule !== undefined ? (ruleAfter && atAfter ? nextRunOf(ruleAfter, atAfter) : null) : undefined
+      const agentsAdded = row.repeat_at && added.length ? await agentsAmong(tx, added) : []
+      if (atAfter && (at !== undefined || ruleChanged || agentsAdded.length > 0)) {
+        const may = await maySchedule(tx, ctx, row.project_id, assignees ?? row.assignee_ids, id)
+        if (may === 'forbidden') return 'forbidden' as const
+        if (may !== 'ok') return may
+      }
+      const runAt = at !== undefined || (ruleChanged && atAfter) ? (ruleAfter && atAfter ? nextRunOf(ruleAfter, atAfter) : null) : undefined
       // The board shows age since the last decision rather than since creation,
       // so moving a card is what resets the clock — a card nobody has touched is
       // the one worth seeing.
@@ -2092,6 +2098,7 @@ tasks.patch('/tasks/:id', async (c) => {
   if (result === 'forbidden') return c.json(forbidden, 403)
   if (result === 'part_repeat') return c.json(partRepeats, 400)
   if (result === 'schedule_invalid') return c.json(scheduleInvalid, 400)
+  if (result === 'cap_agent' || result === 'cap_workspace') return c.json(capAnswer(result), 422)
   if (result === 'labels') return c.json({ error: { code: 'invalid', message: 'That label belongs to another project.' } }, 400)
   if (result === 'assignee') return c.json(notOnIt, 400)
   if (result === 'one_assignee') return c.json(oneAssignee, 422)
@@ -2718,9 +2725,10 @@ tasks.post('/tasks/:id/restore', async (c) => {
        A finished one's next was made by finishing it, and stays. */
       if (row.completed_at === null) await takeNextBack(tx, ctx, id)
       /* A task with a time starts again from now, rather than running at
-         once for a time that passed while it was gone. */
+         once for a time that passed while it was gone; one that was paused
+         stays paused until somebody sets the time again. */
       const [timed] = await tx<{ repeat: unknown; repeat_at: unknown }[]>`
-        select repeat, repeat_at from task where id = ${id} and repeat_at is not null`
+        select repeat, repeat_at from task where id = ${id} and repeat_at is not null and repeat_run_at is not null`
       if (timed) await tx`update task set repeat_run_at = ${nextRunOf(timed.repeat, timed.repeat_at)} where id = ${id}`
       return 'ok' as const
     }),
@@ -2763,7 +2771,8 @@ tasks.post('/tasks/:id/run', async (c) => {
       /* Two presses at once: the second waits, then finds it too soon. */
       for update`
     if (!t) return 'missing' as const
-    if (!mayEdit(ctx, t.author_id, t.project_id) || !allowIn(ctx, 'task.schedule', t.project_id)) return 'forbidden' as const
+    if (!mayEdit(ctx, t.author_id, t.project_id) || !allowIn(ctx, 'task.schedule', t.project_id) || !ctx.sessionId)
+      return 'forbidden' as const
     if (!t.repeat_at) return 'not_scheduled' as const
     const agents = await tx<{ actor_id: string }[]>`
       select actor_id from agent where actor_id = any(${t.assignee_ids}::uuid[]) and deleted_at is null`
@@ -2776,7 +2785,7 @@ tasks.post('/tasks/:id/run', async (c) => {
     if (refused.length === agents.length) return { not_taken: refused[0]! }
     if (tooSoon(t.repeat_ran_at)) return 'too_soon' as const
     const now = new Date()
-    await wakeAgents(tx, ctx, t, { for: now, until: waitUntil(t.repeat_at, now, t.repeat_run_at), now: true })
+    await wakeAgents(tx, ctx, t, { for: now, until: runNowUntil(t.repeat_at, now, t.repeat_run_at), now: true })
     /* Not a change to the task: its "Last updated" stays (migration 376). */
     await tx`select set_config('app.schedule_tick', '1', true)`
     await tx`update task set repeat_ran_at = now() where id = ${id}`

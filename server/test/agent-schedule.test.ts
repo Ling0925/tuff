@@ -5,8 +5,8 @@ import { app } from '../src/http/routes.js'
 import { RUNNER } from '../src/http/runner.js'
 import { closeRealtime } from '../src/realtime.js'
 import { issueApiToken, startSession } from '../src/auth/flows.js'
-import { missedRuns, scheduleDue } from '../src/schedule.js'
-import { addPerson, closeDb, makeOwner, makeProject } from './helpers.js'
+import { missedRuns, scheduleDue, schedulePass, runNowUntil } from '../src/schedule.js'
+import { addPerson, closeDb, makeOwner, makeProject, severalOn } from './helpers.js'
 
 /*
  * A time on a task's repeat wakes the agents on it by itself, as whoever
@@ -42,6 +42,18 @@ const HELLO = {
 }
 const CLAIM = { machine: 'MacBook-Pro', cli: 'claude', cli_version: '2.1.332' }
 const WEEKDAYS = { every: 'week', weekdays: [1, 2, 3, 4, 5] }
+const naming = (id: string) => ({
+  type: 'doc',
+  content: [
+    {
+      type: 'paragraph',
+      content: [
+        { type: 'mention', attrs: { id, label: 'Auditor' } },
+        { type: 'text', text: ' look' },
+      ],
+    },
+  ],
+})
 
 const taskRow = (id: string) =>
   owner<
@@ -128,8 +140,9 @@ test('a time is set by a person the agent takes work from, and is theirs; nobody
   assert.equal(answered.repeat_by, yuri.actorId)
   assert.ok(answered.repeat_run_at)
 
-  // The owner changing the days leaves it Yuri's; taking the time off is the owner's to do.
-  assert.equal((await send('PATCH', `/api/tasks/${id}`, boss.token, { repeat: { every: 'day' } })).status, 200)
+  // The owner changing the days is changing the schedule, which Yuri's agent takes from Yuri alone;
+  // taking the time off is the owner's to do.
+  assert.equal((await send('PATCH', `/api/tasks/${id}`, boss.token, { repeat: { every: 'day' } })).status, 403)
   assert.equal((await taskRow(id)).repeat_by, yuri.actorId)
   assert.equal((await send('PATCH', `/api/tasks/${id}`, boss.token, { repeat_at: null })).status, 200)
   const off = await taskRow(id)
@@ -288,4 +301,178 @@ test('a webhook agent is sent agent.assigned with the moment it was for', async 
   const gone = await send('DELETE', `/api/tasks/${id}`, boss.token)
   assert.equal(gone.status, 200)
   assert.equal(gone.body.next, undefined)
+})
+
+/* ------------------------------------------- what the security review found */
+
+test('a run its runner missed does not swallow the next time: the next one is queued, the old one missed', async () => {
+  const { project, yuriT, agent } = await setUp()
+  const id = await givenTask(yuriT, project, agent, { repeat_at: { time: '09:00', zone: 'UTC' } })
+  await due(id)
+  await scheduleDue()
+  const [, first] = await runsOn(id)
+  assert.equal(first!.state, 'queued')
+
+  // A full wait goes by with the runner off; the next time comes.
+  await owner`update agent_run set expires_at = now() - interval '1 second' where id = ${first!.id}`
+  await owner`update task set repeat_run_at = now() - interval '1 second', repeat_ran_at = now() - interval '20 minutes' where id = ${id}`
+  await schedulePass()
+  let runs = await runsOn(id)
+  assert.equal(runs.filter((r) => r.state === 'queued').length, 1, 'exactly one queued')
+  assert.notEqual(runs.find((r) => r.state === 'queued')!.id, first!.id)
+  assert.equal(runs.find((r) => r.id === first!.id)!.error_code, 'missed')
+
+  // And the wake itself ends a run past its wait, whichever comes round first.
+  const second = runs.find((r) => r.state === 'queued')!
+  await owner`update agent_run set expires_at = now() - interval '1 second' where id = ${second.id}`
+  await owner`update task set repeat_run_at = now() - interval '1 second', repeat_ran_at = now() - interval '20 minutes' where id = ${id}`
+  await scheduleDue()
+  runs = await runsOn(id)
+  assert.equal(runs.filter((r) => r.state === 'queued').length, 1)
+  assert.equal(runs.find((r) => r.id === second.id)!.error_code, 'missed')
+})
+
+test('a person’s wake folded into a scheduled run takes its deadline off', async () => {
+  const { project, yuriT, agent } = await setUp()
+  const id = await givenTask(yuriT, project, agent, { repeat_at: { time: '09:00', zone: 'UTC', wait: 15 } })
+  await due(id)
+  await scheduleDue()
+  const [, woke] = await runsOn(id)
+  assert.ok(woke!.expires_at)
+  assert.equal((await send('POST', `/api/tasks/${id}/comments`, yuriT, { body: naming(agent.id) })).status, 201)
+  const [, after] = await runsOn(id)
+  assert.equal(after!.id, woke!.id, 'folded into the same run')
+  assert.equal(after!.expires_at, null)
+  await owner`update agent_run set expires_at = null where id = ${woke!.id}`
+  assert.equal(
+    await missedRuns()
+      .then(() => runsOn(id))
+      .then((r) => r[1]!.state),
+    'queued',
+  )
+})
+
+test('an agent cannot widen a schedule after the press — its days, or another agent on it — and a person who does becomes its setter', async () => {
+  const { boss, project, yuri, yuriT, agent } = await setUp()
+  /* Bob may edit the task and give the second agent work; Yuri's agent takes work from Yuri. */
+  const bob = await addPerson(boss.ctx, boss.workspaceId, 'member', [project], ['task.create', 'channel.create', 'edit.any'])
+  const bobT = (await startSession(bob.actorId, boss.workspaceId, {}, null)).access_token
+  /* Several people on a task here. */
+  await severalOn(project)
+  const id = await givenTask(yuriT, project, agent, { repeat_at: { time: '09:00', zone: 'UTC' }, repeat: { every: 'month', day: 1 } })
+  assert.equal((await taskRow(id)).repeat_by, yuri.actorId)
+
+  // The agent, through its token, makes it hourly: refused, and the row says no too.
+  const hourly = await send('PATCH', `/api/tasks/${id}`, agent.token, { repeat: { every: 'day' } })
+  assert.equal(hourly.status, 403, JSON.stringify(hourly.body))
+  assert.deepEqual((await taskRow(id)).repeat, { every: 'month', day: 1 })
+  await assert.rejects(
+    owner.begin(async (tx) => {
+      await tx`select set_config('app.actor_id', ${agent.id}, true)`
+      await tx`update task set repeat = '{"every":"day"}'::jsonb where id = ${id}`
+    }),
+    /a person's to set/,
+  )
+
+  // The agent puts a second agent of Yuri's on it: refused.
+  const other = await send('POST', '/api/agents', yuriT, { name: 'Helper', project_ids: [project], reach: 'runner' })
+  assert.equal(other.status, 201)
+  const helper = other.body.agent_id as string
+  const added = await send('PATCH', `/api/tasks/${id}`, agent.token, { assignee_ids: [agent.id, helper] })
+  assert.equal(added.status, 403, JSON.stringify(added.body))
+
+  // Bob, a person who may edit it, changing the days: refused while the agent does not take work from him …
+  assert.equal((await send('PATCH', `/api/tasks/${id}`, bobT, { repeat: { every: 'day' } })).status, 403)
+  // … and Yuri changing them is a new setting, his.
+  const yuriDays = await send('PATCH', `/api/tasks/${id}`, yuriT, { repeat: { every: 'week', weekdays: [1] } })
+  assert.equal(yuriDays.status, 200, JSON.stringify(yuriDays.body))
+  assert.equal((await taskRow(id)).repeat_by, yuri.actorId)
+
+  // An agent Bob may give work: Bob changing the days of a task with it is allowed, and makes it his.
+  const bobs = await send('POST', '/api/agents', boss.token, { name: 'Everyone’s', project_ids: [project], reach: 'runner' })
+  const everyone = bobs.body.agent_id as string
+  assert.equal((await send('PATCH', `/api/agents/${everyone}`, boss.token, { takes_work_from: 'project' })).status, 200)
+  const t2 = await send('POST', `/api/projects/${project}/tasks`, bobT, {
+    title: 'Errors',
+    assignee_ids: [everyone],
+    repeat: { every: 'day' },
+    repeat_at: { time: '08:00', zone: 'UTC' },
+  })
+  assert.equal(t2.status, 201, JSON.stringify(t2.body))
+  const t2id = t2.body.id as string
+  const yuriOn = await send('PATCH', `/api/tasks/${t2id}`, yuriT, { repeat: { every: 'week', weekdays: [2] } })
+  assert.equal(yuriOn.status, 200, JSON.stringify(yuriOn.body))
+  assert.equal((await taskRow(t2id)).repeat_by, yuri.actorId, 'the editor is now its setter')
+})
+
+test('a wake and its mark are one: a worker that dies before writing the next time does not wake the task again in the gap', async () => {
+  const { project, yuriT, agent } = await setUp()
+  const id = await givenTask(yuriT, project, agent, { repeat_at: { time: '09:00', zone: 'UTC' } })
+  await due(id)
+  await scheduleDue()
+  assert.equal((await runsOn(id)).length, 2)
+  assert.ok((await taskRow(id)).repeat_ran_at, 'marked with the wake')
+  const taken = (await send('POST', '/api/runner/claim', agent.token, CLAIM)).body.run as { id: string }
+  assert.equal((await send('POST', `/api/runner/runs/${taken.id}/finish`, agent.token, { outcome: 'done' })).status, 200)
+  // As if the next time had never been written and the lease ran out.
+  await owner`update task set repeat_run_at = now() - interval '1 second' where id = ${id}`
+  await scheduleDue()
+  assert.equal((await runsOn(id)).length, 2, 'not woken twice inside fifteen minutes')
+  assert.ok((await taskRow(id)).repeat_run_at!.getTime() > Date.now(), 'and it goes on')
+})
+
+test('the caps: twenty tasks with a time for one agent', async () => {
+  const { project, yuriT, agent } = await setUp()
+  const make = () =>
+    send('POST', `/api/projects/${project}/tasks`, yuriT, {
+      title: 'Again',
+      assignee_ids: [agent.id],
+      repeat: { every: 'day' },
+      repeat_at: { time: '09:00', zone: 'UTC' },
+    })
+  for (let i = 0; i < 20; i++) assert.equal((await make()).status, 201)
+  const over = await make()
+  assert.equal(over.status, 422, JSON.stringify(over.body))
+  assert.equal((over.body.error as { code: string }).code, 'schedule_cap')
+})
+
+test('a paused schedule stays paused when the days change or the task comes back', async () => {
+  const { project, yuri, yuriT, agent } = await setUp()
+  const id = await givenTask(yuriT, project, agent, { repeat_at: { time: '09:00', zone: 'UTC' } })
+  // Yuri taken off the project, and back: the schedule paused in between stays paused.
+  await owner`update project_member set deleted_at = now() where project_id = ${project} and actor_id = ${yuri.actorId}`
+  await due(id)
+  await scheduleDue()
+  assert.equal((await taskRow(id)).repeat_run_at, null)
+  await owner`update project_member set deleted_at = null where project_id = ${project} and actor_id = ${yuri.actorId}`
+  assert.equal((await send('DELETE', `/api/tasks/${id}`, yuriT)).status, 200)
+  assert.equal((await send('POST', `/api/tasks/${id}/restore`, yuriT)).status, 200)
+  assert.equal((await taskRow(id)).repeat_run_at, null, 'restoring does not restart it')
+  // Setting the time again does.
+  assert.equal((await send('PATCH', `/api/tasks/${id}`, yuriT, { repeat_at: { time: '10:00', zone: 'UTC' } })).status, 200)
+  assert.ok((await taskRow(id)).repeat_run_at)
+})
+
+test('Run now waits at least fifteen minutes, or its wait, and a day on a paused schedule', () => {
+  const now = new Date('2026-12-04T08:59:00Z')
+  const next = new Date('2026-12-04T09:00:00Z')
+  assert.equal(runNowUntil({ time: '09:00', zone: 'UTC' }, now, next).toISOString(), '2026-12-04T09:14:00.000Z')
+  assert.equal(runNowUntil({ time: '09:00', zone: 'UTC', wait: 60 }, now, next).toISOString(), '2026-12-04T09:59:00.000Z')
+  assert.equal(runNowUntil({ time: '09:00', zone: 'UTC' }, now, null).toISOString(), '2026-12-05T08:59:00.000Z')
+  assert.equal(runNowUntil({ time: '09:00', zone: 'UTC' }, now, new Date('2026-12-05T09:00:00Z')).toISOString(), '2026-12-05T09:00:00.000Z')
+})
+
+test('a time is a session’s: a person’s token, GitHub or an import cannot set one', async () => {
+  const { boss, project, yuri, yuriT, agent } = await setUp()
+  const id = await givenTask(yuriT, project, agent)
+  const token = await issueApiToken(yuri.actorId, boss.workspaceId, 'script')
+  assert.equal((await send('PATCH', `/api/tasks/${id}`, token, { repeat_at: { time: '09:00', zone: 'UTC' } })).status, 403)
+  // The row refuses a tool too.
+  await assert.rejects(
+    owner.begin(async (tx) => {
+      await tx`select set_config('app.actor_id', ${yuri.actorId}, true), set_config('app.via_tool', 'on', true)`
+      await tx`update task set repeat_at = '{"time":"09:00","zone":"UTC"}'::jsonb where id = ${id}`
+    }),
+    /a person's to set/,
+  )
 })

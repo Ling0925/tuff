@@ -141,10 +141,17 @@ export function slotsOf(at: Pick<RepeatAt, 'time' | 'hours'>): number[] {
   return out
 }
 
-/** The first day on or after `day` that a whole rule names, starting a series there. */
+/**
+ * The first day on or after `day` that a whole rule names, starting a series
+ * there: the next of its weekdays, or its day of the month or of the year,
+ * whatever its interval — "every 2 weeks on Monday" set on a Friday runs on
+ * the Monday after. The interval counts from that first run, as a due date's
+ * does from the date it was set on.
+ */
 function firstOn(rule: Repeat, day: string): string {
   if (rule.every === 'day') return day
-  return following(rule, addDays(day, -1))
+  const { interval: _n, ...once } = rule
+  return following(once, addDays(day, -1))
 }
 
 /**
