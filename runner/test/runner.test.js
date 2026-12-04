@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { chmodSync, existsSync, lutimesSync, mkdirSync, realpathSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { createServer, request as httpRequest } from 'node:http'
+import { execFileSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
@@ -1415,4 +1416,51 @@ test('while a CLI the page offers is missing, it is looked for every minute; onc
   await new Promise((r) => setTimeout(r, 300))
   assert.equal(asked(), settled, 'all four here: no search every minute')
   assert.equal(hellos().length, 2)
+})
+
+/* --------------------------------------------- the second review of approvals */
+
+/* A folder whose own git config pushes past git's lock: a longer pushInsteadOf of the person's. */
+function pushesPast() {
+  const work = tmp()
+  execFileSync('git', ['init', '-q', work])
+  execFileSync('git', ['config', 'url.https://mirror.example.com/.pushInsteadOf', 'https://github.com/'], { cwd: work })
+  return work
+}
+
+test('the second review: under a CLI with no hook, a run does not start where the person’s git config pushes past the lock', async (t) => {
+  const { tuff, record } = await scenario(t, {
+    cli: 'codex',
+    work: pushesPast(),
+    stubCfg: { lines: CODEX_LINES, version: 'codex-cli 0.63.0' },
+  })
+  await until(() => tuff.of(/\/finish$/).length)
+  const [finish] = tuff.of(/\/finish$/)
+  assert.equal(finish.body.outcome, 'failed')
+  assert.equal(finish.body.error_code, 'push_unlocked')
+  assert.ok(
+    allSteps(tuff).some(
+      (s) => s.kind === 'error' && /pushes past the runner's lock \(url\.https:\/\/mirror\.example\.com\/\.pushinsteadof\)/.test(s.title),
+    ),
+  )
+  assert.equal(records(record).length, 0, 'the CLI was never started')
+})
+
+test('the second review: under Claude Code such a run starts, the hook holding, and says so in a step; allowed to push, nothing is said', async (t) => {
+  const { tuff } = await scenario(t, { work: pushesPast() })
+  await until(() => tuff.of(/\/finish$/).length)
+  assert.equal(tuff.of(/\/finish$/)[0].body.outcome, 'done')
+  assert.ok(allSteps(tuff).some((s) => /only the hook refuses pushes in this run/.test(s.title)))
+})
+
+test('the second review: allowed to push, a codex run starts whatever the person’s config says', async (t) => {
+  const { tuff, record } = await scenario(t, {
+    cli: 'codex',
+    work: pushesPast(),
+    runs: [aRun({ allowed: ['git.push'] })],
+    stubCfg: { lines: CODEX_LINES, version: 'codex-cli 0.63.0' },
+  })
+  await until(() => tuff.of(/\/finish$/).length)
+  assert.equal(tuff.of(/\/finish$/)[0].body.outcome, 'done')
+  assert.equal(records(record).length, 1)
 })

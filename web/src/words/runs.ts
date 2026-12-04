@@ -62,6 +62,11 @@ export const RUNS = say({
     'An earlier run changed a file in its folder that runs things by itself. Check it on that computer',
     'Une exécution précédente a modifié dans son dossier un fichier qui lance des choses tout seul. Vérifiez-le sur cet ordinateur',
   ],
+  /* The person's git config pushes past the runner's lock, under a CLI with no hook. */
+  pushUnlocked: [
+    'Its git config on that computer pushes past the runner’s lock, so the run didn’t start. Remove the pushInsteadOf or pushurl there, or approve the push',
+    'Sa configuration git sur cet ordinateur contourne le verrou de l’exécuteur, l’exécution n’a donc pas démarré. Retirez-y le pushInsteadOf ou le pushurl, ou approuvez le push',
+  ],
   /* The CLI its manager chose is not on the machine that took the run. */
   cliMissing: [
     (cli: string, machine: string | null) => (machine ? `${cli} isn’t installed on ${machine}` : `${cli} isn’t installed`),

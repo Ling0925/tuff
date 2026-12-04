@@ -264,12 +264,34 @@ export function parseCodexToml(text) {
       else if (path.length === 3 && path[2] === 'command' && !transports.has(path[1])) transports.set(path[1], 'stdio')
     } else if (path[0] === 'shell_environment_policy') {
       if (path[1] === 'exclude' && path.length === 2) policy.exclude = tomlStrings(value)
-      /* What it keeps at the end, which would drop git's lock (`approvals.js`). */
+      /* What it keeps at the end, which would drop git's lock (`approvals.js`) — as a key, or in an inline table. */
       if (path[1] === 'include_only' && path.length === 2) policy.include_only = tomlStrings(value)
+      if (path.length === 1) {
+        const only = inlineIncludeOnly(value)
+        if (only) policy.include_only = only
+        if (/\bfilters\s*=/.test(value)) policy.filters = true
+      }
       if (path[1] === 'filters') policy.filters = true
+    } else if (path[0] === 'profiles' && path[2] === 'shell_environment_policy' && path[1] !== undefined) {
+      /* A profile's own policy, which Codex may take instead of the top-level one. */
+      policy.profiles ??= {}
+      const mine = (policy.profiles[path[1]] ??= {})
+      if (path[3] === 'include_only' && path.length === 4) mine.include_only = tomlStrings(value)
+      if (path.length === 3) {
+        const only = inlineIncludeOnly(value)
+        if (only) mine.include_only = only
+      }
+    } else if (path[0] === 'profiles' && path.length === 3 && path[2] === 'shell_environment_policy') {
+      policy.profiles ??= {}
     }
   }
   return { servers, policy, transports }
+}
+
+/* `include_only = [...]` inside an inline table, `{ include_only = ["PATH"] }`. */
+function inlineIncludeOnly(value) {
+  const m = /\binclude_only\s*=\s*(\[[^\]]*\])/.exec(String(value))
+  return m ? tomlStrings(m[1]) : null
 }
 
 /** Codex's servers and environment policy for a run in `dir`, from every file it reads. */
@@ -290,6 +312,10 @@ export function codexConfig({ dir, home = homedir(), env = process.env }) {
     /* The home file is the person's policy; a project's says more. */
     for (const p of parsed.policy.exclude) if (!policy.exclude.includes(p)) policy.exclude.push(p)
     if (parsed.policy.include_only) policy.include_only = parsed.policy.include_only
+    for (const [name, p] of Object.entries(parsed.policy.profiles ?? {})) {
+      policy.profiles ??= {}
+      policy.profiles[name] = { ...(policy.profiles[name] ?? {}), ...p }
+    }
     policy.filters ||= parsed.policy.filters
   }
   return { servers, policy }

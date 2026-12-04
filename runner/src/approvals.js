@@ -16,6 +16,9 @@
  *   rewriting every push to a transport that does not exist, for every CLI.
  */
 
+import { execFileSync } from 'node:child_process'
+import { posix } from 'node:path'
+
 /** The kinds, and how a refusal names each to the agent. */
 export const KINDS = {
   'git.push': 'git push',
@@ -286,21 +289,28 @@ const GIT_TAKES = new Set([
 ])
 const unpicksLock = (w) => /pushinsteadof|pushurl/i.test(w) || /^url\..*insteadof/i.test(w)
 
-/* An alias is a command the hook cannot read: `git -c alias.x=push x`. */
-const makesAlias = (w) => /^alias\./i.test(w)
+/*
+ * A config key that can take git's lock off or run what the hook cannot
+ * read: an alias, a URL rewrite, an included file (which can say anything),
+ * a remote's own settings, a credential helper — or a key the shell works
+ * out as it runs. Its value is not judged: `-c user.name="$NAME"` is
+ * ordinary work.
+ */
+const riskyKey = (key) =>
+  notLiteral(key) || /^(alias|url|include|includeif|remote|credential)\./i.test(key) || unpicksLock(key) || /^include(if)?$/i.test(key)
+const keyOf = (w) => String(w).split('=')[0]
 
 function gitKinds(words, found) {
   let i = 1
   while (i < words.length) {
     const w = words[i]
     if (w === '-c' || w === '--config-env') {
-      const v = words[i + 1] ?? ''
-      if (unpicksLock(v) || makesAlias(v) || notLiteral(v)) found.add('git.push')
+      if (riskyKey(keyOf(words[i + 1] ?? ''))) found.add('git.push')
       i += 2
       continue
     }
     if (w.startsWith('-c') && w.length > 2) {
-      if (unpicksLock(w) || makesAlias(w.slice(2)) || notLiteral(w)) found.add('git.push')
+      if (riskyKey(keyOf(w.slice(2)))) found.add('git.push')
       i++
       continue
     }
@@ -360,15 +370,25 @@ function gitKinds(words, found) {
       if (/^\+?:/.test(r)) deletes = true
       else pushes = true
     }
+    /* The repository's default branch is never deleted by a run, whatever was approved. */
+    const gone = deleteAll ? refspecs : refspecs.filter((r) => /^\+?:/.test(r)).map((r) => r.replace(/^\+?:/, ''))
+    if (deletes && gone.some((r) => isDefault(r.replace(/^refs\/heads\//, ''), found))) found.add('branch.default')
     /* A deletion through git is a push too, and git's lock holds it until
        the run may push (`gitLock`): both kinds, so the refusal says both. */
     if (pushes || deletes) found.add('git.push')
     if (deletes) found.add('branch.delete')
     return
   }
-  /* Taking the lock off, or naming an alias the hook cannot read, is a push by other means. */
-  if ((sub === 'config' || sub === 'remote') && rest.some((w) => unpicksLock(w) || w === '--push' || makesAlias(w) || notLiteral(w)))
+  /* Taking the lock off, or naming an alias or an included file the hook cannot read, is a push by other means. */
+  if (sub === 'config' && rest.some((w) => !w.startsWith('-') && riskyKey(keyOf(w)) && !/^remote\.[^.]+\.(url|fetch)$/i.test(keyOf(w))))
     found.add('git.push')
+  if (sub === 'remote' && rest.some((w) => w === '--push' || unpicksLock(w) || notLiteral(w))) found.add('git.push')
+}
+
+/* The default branch, as the runner found it in the run's folder, and `main` and `master` always. */
+const isDefault = (branch, found) => {
+  const b = String(branch).toLowerCase()
+  return b === 'main' || b === 'master' || Boolean(found.defaults?.has(b))
 }
 
 const GH_TAKES = new Set([
@@ -402,11 +422,11 @@ function ghKinds(words, found) {
   if (group === undefined) return
   /* What the shell works out as it runs, or an alias the hook cannot read: any of them. */
   if (notLiteral(group) || (['pr', 'api', 'alias', 'repo'].includes(group) && notLiteral(verb ?? ''))) {
-    found.add('github.merge')
+    found.add('github.write')
     return
   }
   if (group === 'alias' && (verb === 'set' || verb === 'import')) {
-    found.add('github.merge')
+    found.add('github.write')
     return
   }
   if (group === 'pr' && verb === 'merge') {
@@ -415,41 +435,91 @@ function ghKinds(words, found) {
     return
   }
   if (group !== 'api') return
+  ghApi(args.slice(i + 1), found)
+}
+
+/*
+ * The writes a run may make through GitHub's API without anybody's press:
+ * talking about the work — a comment on an issue or a pull request, a
+ * review comment and a reply to one, a review that does not approve, a
+ * label, a reaction, a comment edited. Nothing here merges, moves a ref,
+ * changes protection, settings, people, secrets or webhooks.
+ */
+const R = '^/?repos/[^/?#]+/[^/?#]+'
+const TALK = [
+  ['POST', new RegExp(`${R}/issues/\\d+/comments$`)],
+  ['POST', new RegExp(`${R}/pulls/\\d+/comments$`)],
+  ['POST', new RegExp(`${R}/pulls/\\d+/comments/\\d+/replies$`)],
+  ['POST', new RegExp(`${R}/pulls/\\d+/reviews$`), 'review'],
+  ['POST', new RegExp(`${R}/issues/\\d+/labels$`)],
+  ['POST', new RegExp(`${R}/(issues|pulls)/(\\d+/)?(comments/\\d+/)?reactions$`)],
+  ['PATCH', new RegExp(`${R}/(issues|pulls)/comments/\\d+$`)],
+]
+const REF_DELETE = new RegExp(`${R}/git/refs/heads/([^?#]+)$`)
+
+function ghApi(rest, found) {
   let method = null
-  let fields = false
   let endpoint = null
-  const rest = args.slice(i + 1)
+  let input = false
+  const fields = []
   for (let j = 0; j < rest.length; j++) {
     const w = rest[j]
     if (w === '-X' || w === '--method') method = rest[++j] ?? ''
     else if (w.startsWith('-X') && w.length > 2) method = w.slice(2)
     else if (w.startsWith('--method=')) method = w.slice(9)
-    else if (/^(-f|-F|--field|--raw-field|--input)$/.test(w)) {
-      fields = true
+    else if (w === '--input') {
+      input = true
       j++
-    } else if (/^(--field|--raw-field|--input)=/.test(w)) fields = true
+    } else if (w.startsWith('--input=')) input = true
+    else if (/^(-f|-F|--field|--raw-field)$/.test(w)) fields.push({ raw: w === '-f' || w === '--raw-field', v: rest[++j] ?? '' })
+    else if (/^(--field|--raw-field)=/.test(w)) fields.push({ raw: w.startsWith('--raw'), v: w.slice(w.indexOf('=') + 1) })
     else if (GH_TAKES.has(w)) j++
     else if (!w.startsWith('-') && endpoint === null) endpoint = w
   }
-  const verbOf = (method ?? (fields ? 'POST' : 'GET')).toUpperCase()
+  const verb = (method ?? (fields.length || input ? 'POST' : 'GET')).toUpperCase()
   const where = endpoint ?? ''
-  /* Only a plain read goes through: the API can merge, delete and move a
-     branch in more ways than can be listed, and GraphQL reads its query
-     from a file as easily as from a word. A branch deleted through it is
-     its own kind; a branch moved is a push; anything else that writes is
-     held as a merge. */
   if (notLiteral(where) || notLiteral(method ?? '')) {
+    found.add('github.write')
+    return
+  }
+  /* GraphQL: a read written out in the command goes; a query from a file,
+     worked out as it runs, or that changes anything does not. */
+  if (/^\/?graphql$/i.test(where)) {
+    const query = fields.find((f) => /^query=/.test(f.v))
+    const text = query ? query.v.slice('query='.length) : null
+    if (input || text === null || notLiteral(text) || (!query.raw && text.startsWith('@'))) found.add('github.write')
+    else if (/\bmutation\b/i.test(text))
+      found.add(/mergePullRequest|enablePullRequestAutoMerge/.test(text) ? 'github.merge' : 'github.write')
+    return
+  }
+  if (verb === 'GET' || verb === 'HEAD') return
+  /* A path with a query, `.` or `..` in it, or an escape, is none of the few below. */
+  if (/[?#%\\]/.test(where) || where.split('/').some((p) => p === '.' || p === '..')) {
+    found.add('github.write')
+    return
+  }
+  if (new RegExp(`${R}/pulls/\\d+/merge$`).test(where)) {
     found.add('github.merge')
     return
   }
-  if (/^graphql$/i.test(where) || /(^|\/)graphql\b/.test(where)) {
-    found.add('github.merge')
+  if (verb === 'DELETE') {
+    const m = REF_DELETE.exec(where)
+    found.add(m ? (isDefault(m[1], found) ? 'branch.default' : 'branch.delete') : 'github.write')
     return
   }
-  if (verbOf === 'GET') return
-  if (verbOf === 'DELETE' && /\/git\/refs\//.test(where)) found.add('branch.delete')
-  else if (/\/git\/refs\b/.test(where)) found.add('git.push')
-  else found.add('github.merge')
+  /* A ref made or moved through the API is a push. */
+  if (new RegExp(`${R}/git/refs(/[^?#]+)?$`).test(where)) {
+    found.add('git.push')
+    return
+  }
+  const talk = TALK.find(([v, re]) => v === verb && re.test(where))
+  if (talk) {
+    /* A review that approves can let a pull request merge by itself; one read from a file cannot be told. */
+    if (talk[2] === 'review' && (input || fields.some((f) => /^event=(APPROVE|\$|@)/i.test(f.v) || notLiteral(f.v))))
+      found.add('github.write')
+    return
+  }
+  found.add('github.write')
 }
 
 /* One simple command, its wrappers taken off. */
@@ -469,11 +539,12 @@ function simple(words, found, depth) {
     const name = base(w[0])
     /* Taking a variable out of the environment: git's lock, unless every name is plain and none is git's. */
     if (['unset', 'export', 'declare', 'typeset', 'local', 'readonly'].includes(name)) {
-      const flags = w.slice(1).filter((x) => /^[-+][a-zA-Z]*$/.test(x))
-      const ops = w.slice(1).filter((x) => !/^[-+][a-zA-Z]*$/.test(x))
-      /* A plain `export NAME=value` takes nothing out; `export -n` does. */
-      const takes = name !== 'export' || flags.some((x) => x.includes('n'))
-      if (takes && ops.some((x) => notLiteral(x) || /^GIT_/i.test(x))) found.add('git.push')
+      /* Only the name before `=` is judged: one the shell works out as it runs, or git's own. */
+      const names = w
+        .slice(1)
+        .filter((x) => !/^[-+][a-zA-Z]*$/.test(x))
+        .map((x) => keyOf(x))
+      if (names.some((x) => notLiteral(x) || /^GIT_/i.test(x))) found.add('git.push')
       return
     }
     if (name in RUNS_PACKAGES && RUNS_PACKAGES[name].includes(w[1])) {
@@ -569,9 +640,19 @@ function fallback(text, found) {
   if (NAMES_THE_LOCK.test(text) || /pushinsteadof|pushurl/i.test(text)) found.add('git.push')
 }
 
-/** The kinds a shell command line would do, as a set. */
-export function kindsOf(command) {
+/**
+ * What no approval opens: a write to GitHub's API that is not talk about
+ * the work (`TALK`), and deleting the repository's default branch.
+ */
+export const NEVER = {
+  'github.write': 'that call to GitHub’s API (a run may comment, review without approving, label and react; nothing else that writes)',
+  'branch.default': 'deleting the repository’s default branch',
+}
+
+/** The kinds a shell command line would do, as a set. `defaults` — the default branch the runner found, beside main and master. */
+export function kindsOf(command, { defaults = [] } = {}) {
   const found = new Set()
+  found.defaults = new Set(defaults.map((d) => String(d).toLowerCase()))
   const got = commands(command)
   if (!got) fallback(String(command ?? ''), found)
   else for (const words of got) simple(words, found, 0)
@@ -582,13 +663,16 @@ export function kindsOf(command) {
  * What of a command this run may not do — the kinds, in the list's order,
  * that the command would do and the run was not allowed. Empty when it may.
  */
-export function refused(command, allowed = []) {
-  const kinds = kindsOf(command)
-  return HELD.filter((k) => kinds.has(k) && !allowed.includes(k))
+export function refused(command, allowed = [], opts = {}) {
+  const kinds = kindsOf(command, opts)
+  return [...Object.keys(NEVER).filter((k) => kinds.has(k)), ...HELD.filter((k) => kinds.has(k) && !allowed.includes(k))]
 }
 
 /** What the agent is told when it is refused: what, and how to ask. */
 export function refusal(kinds) {
+  const never = kinds.filter((k) => k in NEVER)
+  if (never.length)
+    return `Refused by the Tuff runner: ${never.map((x) => NEVER[x]).join(' and ')} is not something a run does, approved or not. Ask a person to do it.`
   const k = kinds[0]
   return `Refused by the Tuff runner: ${kinds.map((x) => KINDS[x]).join(' and ')} needs a person's approval. Ask with the tuff_agent tool ask_approval (kind ${k}), then end your turn; the run after it is approved may do it once.`
 }
@@ -608,34 +692,123 @@ const shellQuote = (s) => `'${String(s).replaceAll("'", `'\\''`)}'`
 /** The tools that write a file, whose path the hook reads too. */
 export const WRITES = ['Edit', 'Write', 'MultiEdit', 'NotebookEdit']
 
-/**
+/*
  * Files that keep the guard and the lock in place, which no run writes:
  * Claude Code's settings and hooks in any folder (a project's settings can
- * turn hooks off and set the environment), git's own config files (a longer
- * `pushInsteadOf` there wins over the lock), and the folder the guard itself
- * runs from (`guardDir`). A path is compared as written and in lower case,
- * since a Mac's disk ignores case.
+ * turn hooks off and set the environment), git's own config files (a
+ * longer `pushInsteadOf` there wins over the lock, an `include` brings in
+ * any), and the folder the guard itself runs from. A path is read
+ * normalised (`.git/./config`, `.git//config`) and in lower case, since a
+ * Mac's disk ignores case.
  */
-export function guardsPath(path, guardDir = null) {
-  if (typeof path !== 'string' || !path) return false
-  const p = path.replaceAll('\\', '/').toLowerCase()
-  if (/(^|\/)\.claude\/(settings[^/]*\.json|hooks(\/|$))/.test(p)) return true
-  if (/(^|\/)\.git\/config$/.test(p) || /(^|\/)\.gitconfig$/.test(p) || /(^|\/)\.config\/git\/config$/.test(p)) return true
-  if (/(^|\/)\.git\/modules\/[^/]+\/config$/.test(p)) return true
-  if (guardDir) {
-    const g = guardDir.replaceAll('\\', '/').toLowerCase().replace(/\/+$/, '')
-    if (p === g || p.startsWith(`${g}/`)) return true
-  }
-  return false
+const parts = (path) => posix.normalize(String(path).replaceAll('\\', '/')).toLowerCase().replace(/\/+$/, '').split('/')
+const under = (path, dir) => {
+  if (!dir) return false
+  const p = parts(path).join('/')
+  const d = parts(dir).join('/')
+  return p === d || p.startsWith(`${d}/`)
+}
+/** A guarded file, or anything in a guarded folder that runs by itself (`.claude/hooks/`, the guard's own). */
+function guardedFile(path, guardDir) {
+  const c = parts(path)
+  const last = c.at(-1)
+  const prev = c.at(-2)
+  if (prev === '.claude' && /^settings[^/]*\.json$/.test(last)) return true
+  const h = c.lastIndexOf('.claude')
+  if (h >= 0 && c[h + 1] === 'hooks') return true
+  if (prev === '.git' && last === 'config') return true
+  if (c.at(-4) === '.git' && c.at(-3) === 'modules' && last === 'config') return true
+  if (last === '.gitconfig' || (c.at(-3) === '.config' && prev === 'git' && last === 'config')) return true
+  return under(path, guardDir)
+}
+/** A folder that holds one: what a command run inside it, or copying into it, can change. */
+function guardedFolder(path, guardDir) {
+  const c = parts(path)
+  const last = c.at(-1)
+  return last === '.git' || last === '.claude' || (c.at(-2) === '.config' && last === 'git') || under(path, guardDir)
 }
 
-/** A shell command that names any of those, read or written: refused whole. */
+/** Whether a file-writing tool's path is one no run writes. */
+export function guardsPath(path, guardDir = null) {
+  if (typeof path !== 'string' || !path) return false
+  return guardedFile(path, guardDir)
+}
+
+/* Commands that only read: they may name a guarded file. */
+const READERS = new Set([
+  'cat',
+  'head',
+  'tail',
+  'less',
+  'more',
+  'grep',
+  'egrep',
+  'fgrep',
+  'rg',
+  'ag',
+  'wc',
+  'file',
+  'stat',
+  'ls',
+  'diff',
+  'cmp',
+  'jq',
+  'bat',
+  'od',
+  'xxd',
+  'hexdump',
+  'sha1sum',
+  'sha256sum',
+  'shasum',
+  'md5',
+  'md5sum',
+  'test',
+  '[',
+  'cd',
+  'pushd',
+  'popd',
+  'realpath',
+  'readlink',
+])
+
+/**
+ * Whether a shell command writes what keeps the guard and the lock in
+ * place. Reading is let through (`cat .git/config`); anything else that
+ * names a guarded file or folder, or sends output into one, is refused —
+ * and once a command goes into a guarded folder (`cd .git`), so is every
+ * command after it that is not a reader. A command it cannot read is
+ * refused when it names one at all.
+ */
 export function namesGuarded(command, guardDir = null) {
   if (typeof command !== 'string') return false
-  const t = command.replaceAll('\\', '/').toLowerCase()
-  if (/\.claude\/(settings[^\s'"/]*\.json|hooks)/.test(t)) return true
-  if (/\.git\/config\b|\.gitconfig\b|\.config\/git\/config\b|\.git\/modules\/[^\s'"/]+\/config\b/.test(t)) return true
-  if (guardDir && t.includes(guardDir.replaceAll('\\', '/').toLowerCase().replace(/\/+$/, ''))) return true
+  const got = commands(command)
+  const mentions = (w) => {
+    const v = w.replace(/^(\d*|&)?(>>?|>\||<)/, '')
+    return v.length > 0 && (guardedFile(v, guardDir) || guardedFolder(v, guardDir))
+  }
+  if (!got) return command.split(/\s+/).some((w) => mentions(w))
+  let inside = false
+  for (const w of got) {
+    let words = w.filter((x) => !/^[A-Za-z_][A-Za-z0-9_]*=/.test(x) || /\//.test(x))
+    while (words.length && KEYWORDS.has(words[0])) words = words.slice(1)
+    if (!words.length) continue
+    const name = words[0].replace(/^.*\//, '').toLowerCase()
+    /* Output sent into one: `> a file of the hosted service`, `>> .git/config`. */
+    for (let i = 0; i < words.length; i++) {
+      const x = words[i]
+      const out = /^(\d*|&)?(>>?|>\|)/.exec(x)
+      if (!out) continue
+      const target = x.length > out[0].length ? x.slice(out[0].length) : (words[i + 1] ?? '')
+      if (mentions(target) || inside) return true
+    }
+    const named = words.slice(1).some((x) => mentions(x))
+    if ((name === 'cd' || name === 'pushd') && named) {
+      inside = true
+      continue
+    }
+    if (READERS.has(name)) continue
+    if (named || inside) return true
+  }
   return false
 }
 
@@ -657,9 +830,11 @@ export const GUARDED =
 export function hookSettings(
   guard,
   allowed = [],
-  { node = process.execPath, electron = Boolean(process.versions.electron), env = null } = {},
+  { node = process.execPath, electron = Boolean(process.versions.electron), env = null, defaults = [] } = {},
 ) {
-  const run = `${electron ? 'ELECTRON_RUN_AS_NODE=1 ' : ''}${shellQuote(node)} ${shellQuote(guard)} --allowed=${allowedKinds(allowed).join(',')}`
+  /* The default branch the runner found, which the guard never lets a run delete (beside main and master). */
+  const branches = defaults.filter((d) => typeof d === 'string' && /^[A-Za-z0-9._/-]{1,100}$/.test(d))
+  const run = `${electron ? 'ELECTRON_RUN_AS_NODE=1 ' : ''}${shellQuote(node)} ${shellQuote(guard)} --allowed=${allowedKinds(allowed).join(',')}${branches.length ? ` --default=${shellQuote(branches.join(','))}` : ''}`
   return JSON.stringify({
     disableAllHooks: false,
     hooks: { PreToolUse: [{ matcher: ['Bash', ...WRITES].join('|'), hooks: [{ type: 'command', command: run, timeout: 10 }] }] },
@@ -673,32 +848,103 @@ export function hookSettings(
 export const LOCK_SCHEME = 'tuff-approval-needed-for-git-push'
 const LOCK_KEY = `url.${LOCK_SCHEME}::.pushInsteadOf`
 
+const lockPair = (env) => {
+  const had = Number.parseInt(env.GIT_CONFIG_COUNT ?? '0', 10)
+  return Number.isInteger(had) && had >= 0 && had < 1000 ? had : 0
+}
+const LOCK_PARAM = `'${LOCK_KEY}='`
+
 /**
  * The variables that carry git's lock, given the environment the CLI would
- * be started with: the person's own `GIT_CONFIG_*` pairs, kept, the lock's
- * pair after them, and the lock again in `GIT_CONFIG_PARAMETERS` — the form
- * every git reads, a git older than 2.31 (Debian 11, Ubuntu 20.04) included,
- * which knows no `GIT_CONFIG_COUNT`; written in the older `'key=value'`
- * form, which newer gits read too. Empty when the run may push.
+ * be started with: the lock's pair after the person's own `GIT_CONFIG_*`
+ * pairs (which stay where they are, in the inherited environment), the
+ * count past it, and the lock again in `GIT_CONFIG_PARAMETERS` — the form
+ * every git reads, a git older than 2.31 (Debian 11, Ubuntu 20.04)
+ * included, which knows no `GIT_CONFIG_COUNT`; written in the older
+ * `'key=value'` form, which newer gits read too, after any the person set.
+ * Empty when the run may push.
  *
  * Only `git.push` lifts it: a branch deleted through git is a push, and a
  * run allowed only `branch.delete` deletes through GitHub's API.
  */
 export function gitLockVars(env, allowed = []) {
   if (allowed.includes('git.push')) return {}
-  const had = Number.parseInt(env.GIT_CONFIG_COUNT ?? '0', 10)
-  const n = Number.isInteger(had) && had >= 0 && had < 1000 ? had : 0
-  const out = {}
-  for (let i = 0; i < n; i++) {
-    out[`GIT_CONFIG_KEY_${i}`] = env[`GIT_CONFIG_KEY_${i}`] ?? ''
-    out[`GIT_CONFIG_VALUE_${i}`] = env[`GIT_CONFIG_VALUE_${i}`] ?? ''
-  }
-  out.GIT_CONFIG_COUNT = String(n + 1)
-  out[`GIT_CONFIG_KEY_${n}`] = LOCK_KEY
-  out[`GIT_CONFIG_VALUE_${n}`] = ''
+  const n = lockPair(env)
   const before = typeof env.GIT_CONFIG_PARAMETERS === 'string' && env.GIT_CONFIG_PARAMETERS.trim() ? `${env.GIT_CONFIG_PARAMETERS} ` : ''
-  out.GIT_CONFIG_PARAMETERS = `${before}'${LOCK_KEY}='`
-  return out
+  return {
+    GIT_CONFIG_COUNT: String(n + 1),
+    [`GIT_CONFIG_KEY_${n}`]: LOCK_KEY,
+    [`GIT_CONFIG_VALUE_${n}`]: '',
+    GIT_CONFIG_PARAMETERS: `${before}${LOCK_PARAM}`,
+  }
+}
+
+/**
+ * The same lock as it may go on a command line (Claude Code's `--settings`,
+ * Codex's `-c`), which `ps` shows: the count and the lock's own pair, and
+ * the parameters only when the person has none — never a value of theirs,
+ * which can hold a header with a token in it. Their pairs and parameters
+ * stay in the inherited environment, where the lock is too.
+ */
+export function lockArgVars(env, allowed = []) {
+  if (allowed.includes('git.push')) return {}
+  const n = lockPair(env)
+  const theirs = typeof env.GIT_CONFIG_PARAMETERS === 'string' && env.GIT_CONFIG_PARAMETERS.trim()
+  return {
+    GIT_CONFIG_COUNT: String(n + 1),
+    [`GIT_CONFIG_KEY_${n}`]: LOCK_KEY,
+    [`GIT_CONFIG_VALUE_${n}`]: '',
+    ...(theirs ? {} : { GIT_CONFIG_PARAMETERS: LOCK_PARAM }),
+  }
+}
+
+/**
+ * What in the person's own git config would beat the lock, read in the
+ * run's folder before the run: a `pushInsteadOf` of theirs (any prefix
+ * but the empty one is longer than the lock's, and of two of one length
+ * git keeps the one it read first, which is never the lock — tried in
+ * 2.50), and a remote's `pushurl`, which `pushInsteadOf` never rewrites.
+ * Neither can be undone through the environment, so the run says so, or
+ * does not start (`run.js`). Answers the keys found, at most ten.
+ */
+export function pushRewrites(dir, env = process.env, run = execFileSync) {
+  const found = []
+  for (const re of ['^url\\..*\\.pushinsteadof$', '^remote\\..*\\.pushurl$']) {
+    let out = ''
+    try {
+      out = run('git', ['config', '--get-regexp', re], {
+        cwd: dir,
+        env,
+        encoding: 'utf8',
+        timeout: 5000,
+        stdio: ['ignore', 'pipe', 'ignore'],
+      })
+    } catch {}
+    for (const line of String(out).split('\n')) {
+      const key = line.split(' ')[0]
+      if (key && !key.toLowerCase().startsWith(`url.${LOCK_SCHEME}`)) found.push(key)
+    }
+  }
+  return [...new Set(found)].slice(0, 10)
+}
+
+/** The default branch of the run's folder's `origin`, as git knows it, or null. */
+export function defaultBranch(dir, env = process.env, run = execFileSync) {
+  try {
+    const out = String(
+      run('git', ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD'], {
+        cwd: dir,
+        env,
+        encoding: 'utf8',
+        timeout: 5000,
+        stdio: ['ignore', 'pipe', 'ignore'],
+      }),
+    ).trim()
+    const b = out.replace(/^origin\//, '')
+    return /^[A-Za-z0-9._/-]{1,100}$/.test(b) ? b : null
+  } catch {
+    return null
+  }
 }
 
 /**
@@ -721,13 +967,20 @@ export function gitLock(env, allowed = []) {
 export function codexLockSet(vars, policy = {}) {
   const keys = Object.keys(vars)
   if (!keys.length) return []
-  const set = keys.flatMap((k) => ['-c', `shell_environment_policy.set.${k}=${JSON.stringify(vars[k])}`])
-  const only =
-    Array.isArray(policy?.include_only) && policy.include_only.length ? policy.include_only.filter((p) => typeof p === 'string') : null
-  const keep = only
-    ? ['-c', `shell_environment_policy.include_only=[${[...only, 'GIT_CONFIG_*'].map((p) => JSON.stringify(p)).join(',')}]`]
-    : []
-  return [...set, ...keep]
+  const toml = (list) => `[${list.map((p) => JSON.stringify(p)).join(',')}]`
+  const at = (prefix, only) => [
+    ...keys.flatMap((k) => ['-c', `${prefix}.set.${k}=${JSON.stringify(vars[k])}`]),
+    /* A list of what it keeps, applied last, gets git's beside it. */
+    ...(Array.isArray(only) && only.length
+      ? ['-c', `${prefix}.include_only=${toml([...only.filter((p) => typeof p === 'string'), 'GIT_CONFIG_*'])}`]
+      : []),
+  ]
+  /* And a profile's own policy, which Codex may take in its place: the same, under each profile that has one. */
+  const profiles = Object.entries(policy?.profiles ?? {}).filter(([name]) => /^[A-Za-z0-9_-]+$/.test(name))
+  return [
+    ...at('shell_environment_policy', policy?.include_only),
+    ...profiles.flatMap(([name, p]) => at(`profiles.${name}.shell_environment_policy`, p?.include_only)),
+  ]
 }
 
 /** The line the prompt carries about it. */

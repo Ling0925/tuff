@@ -22,7 +22,7 @@ import {
 import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { allowedKinds, gitLock, gitLockVars } from './approvals.js'
+import { allowedKinds, defaultBranch, gitLock, lockArgVars, pushRewrites } from './approvals.js'
 import {
   ACP_CLIS,
   acpArgv,
@@ -508,6 +508,11 @@ const AGY_REFUSED = {
 }
 /* Why a run does not start at all, whatever its CLI: an earlier careful run planted something in its folder (`held.js`). */
 export const FOLDER_HELD = 'folder_held'
+
+/* Git config of the person's that pushes past git's lock, under a CLI the hook does not hold — `pushRewrites`. */
+export const PUSH_UNLOCKED = 'push_unlocked'
+export const PUSH_UNLOCKED_SAID = (what) =>
+  `Your git config pushes past the runner's lock (${what}), and this CLI has no hook to refuse a push, so the run did not start. Remove the pushInsteadOf or pushurl on that computer, or approve git.push for the run.`
 /* Why a run over ACP does not start (`acpIsolation`). */
 export const ACP_TUFF_SERVER = 'acp_tuff_server'
 const ACP_REFUSED = {
@@ -771,7 +776,29 @@ export function startRun({
       }
     }
   }
+  /*
+   * The person's own git config that beats git's lock — a `pushInsteadOf`
+   * of theirs, a remote's `pushurl` (`pushRewrites`). Under Claude Code the
+   * hook still refuses the push, and the run is told so in a step; under
+   * any other CLI nothing would, so a run not allowed to push does not
+   * start.
+   */
+  let pushOpen = null
+  if (!missing && cli && !allowed.includes('git.push')) {
+    let keys = []
+    try {
+      keys = pushRewrites(settings.dir, env)
+    } catch {}
+    if (keys.length) {
+      const what = keys.slice(0, 3).join(', ')
+      if (settings.cli === 'claude') {
+        pushOpen = `Your git config can push past the runner's lock (${what}); only the hook refuses pushes in this run. Remove it to have both.`
+        log(`  ${pushOpen}`)
+      } else missing = { why: PUSH_UNLOCKED, said: PUSH_UNLOCKED_SAID(what) }
+    }
+  }
   const args = missing ? null : prepare()
+  if (pushOpen) read.steps.add('text', pushOpen)
   function prepare() {
     /* The more folders the Mac app gave, checked again now. */
     const dirs = checkDirs(settings.add_dirs, { dir: settings.dir })
@@ -806,7 +833,8 @@ export function startRun({
       /* Claude Code's hook and rules for what a person has not approved. */
       allowed,
       guard: settings.cli === 'claude' ? guardFor(mcp?.dir) : null,
-      lockEnv: gitLockVars(env, allowed),
+      lockEnv: lockArgVars(env, allowed),
+      defaults: [defaultBranch(settings.dir, env)].filter(Boolean),
     })
   }
 

@@ -1,12 +1,13 @@
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
 import postgres from 'postgres'
+import { readFileSync } from 'node:fs'
 import { app } from '../src/http/routes.js'
 import { RUNNER } from '../src/http/runner.js'
 import { withActor as asActor } from '../src/db.js'
 import { closeRealtime } from '../src/realtime.js'
 import { issueApiToken, startSession } from '../src/auth/flows.js'
-import { addManager, addPerson, bearerFor, closeDb, makeOwner, makeProject } from './helpers.js'
+import { addManager, addPerson, bearerFor, closeDb, makeOwner, makeProject, uuidv7 } from './helpers.js'
 
 /*
  * An agent asks before it does something that cannot be taken back.
@@ -467,4 +468,40 @@ test('the review: a question is on its task’s project; who allowed a standing 
   const stranger = await addPerson(boss.ctx, boss.workspaceId, 'member', [b])
   const hidden = await asActor(stranger.actorId, boss.workspaceId, (tx) => tx<{ m: unknown }[]>`select allow_made(${allow!.id}) as m`)
   assert.equal(hidden[0]!.m, null)
+})
+
+test('the second review: migration 379 meets a standing branch deletion and the three-choice approval it answered, and goes through', async () => {
+  const { boss, a, yuri, yuriT, agent } = await setUp()
+  const t = await task(yuriT, a, 'From before')
+  const file = new URL('../migrations/379_what_the_review_of_approvals_found.sql', import.meta.url)
+  const migration = readFileSync(file, 'utf8')
+  const allowId = uuidv7()
+  const commentId = uuidv7()
+  /* As the database was between 374 and 379, in a transaction that is rolled back. */
+  await assert.rejects(
+    owner.begin(async (tx) => {
+      const [shape] = await tx<{ def: string }[]>`
+        select pg_get_constraintdef(oid) as def from pg_constraint where conname = 'comment_approval_shape'`
+      await tx`alter table agent_allow drop constraint agent_allow_kind_check`
+      await tx`alter table comment drop constraint comment_approval_shape`
+      await tx`insert into agent_allow (id, workspace_id, agent_id, project_id, kind, made_by)
+               values (${allowId}, ${boss.workspaceId}, ${agent.id}, ${a}, 'branch.delete', ${yuri.actorId})`
+      await tx`alter table comment disable trigger approval_born_answered`
+      await tx`
+        insert into comment (id, workspace_id, project_id, object_type, object_id, author_id, body, origin,
+                             choices, asked, approval_kind, approval_what, approval_allow, answer, answered_at)
+        values (${commentId}, ${boss.workspaceId}, ${a}, 'task', ${t}, ${agent.id}, '{}'::jsonb, 'mcp',
+                '[{"label": "Approve", "recommended": false}, {"label": "Approve always", "recommended": false}, {"label": "Deny", "recommended": false}]'::jsonb,
+                array[${yuri.actorId}]::uuid[], 'branch.delete', 'Delete old branches', ${allowId}, 0, now())`
+      await tx`alter table comment enable trigger approval_born_answered`
+      await tx.unsafe(`alter table comment add constraint comment_approval_shape ${shape!.def} not valid`)
+      await tx.unsafe(migration)
+      const [row] = await tx<{ n: number; answer: number; allow: string | null }[]>`
+        select jsonb_array_length(choices) as n, answer, approval_allow as allow from comment where id = ${commentId}`
+      assert.deepEqual({ ...row }, { n: 2, answer: 0, allow: null })
+      assert.equal((await tx`select 1 from agent_allow where id = ${allowId}`).length, 0)
+      throw new Error('rolled back')
+    }),
+    /rolled back/,
+  )
 })

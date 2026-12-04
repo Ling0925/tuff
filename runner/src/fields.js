@@ -281,8 +281,10 @@ export function argv(
     denyPaths = [],
     allowed = [],
     guard = null,
-    /* Git's lock (`gitLockVars`), said again where the CLI's own settings could unset it. */
+    /* Git's lock (`lockArgVars`), said again where the CLI's own settings could unset it. */
     lockEnv = {},
+    /* The default branch the runner found in the folder, for the guard. */
+    defaults = [],
   },
 ) {
   const resume = sessionId(session)
@@ -317,7 +319,7 @@ export function argv(
        path of the runner's own, never anything a claim said. */
     const hook =
       typeof guard === 'string' && guard.startsWith('/')
-        ? [`--settings=${hookSettings(guard, allowedKinds(allowed), { env: lockEnv })}`]
+        ? [`--settings=${hookSettings(guard, allowedKinds(allowed), { env: lockEnv, defaults })}`]
         : []
     /* Streaming input (2.1.332's `--help`: `--input-format stream-json`,
        `--replay-user-messages`): the prompt is the first message on its

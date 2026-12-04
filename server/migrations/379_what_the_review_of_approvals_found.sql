@@ -27,14 +27,6 @@ language sql immutable set search_path = public, pg_temp as $$
   end
 $$;
 
-/* The standing ones there were go; what they answered at once keeps its answer. */
-delete from agent_allow where kind in ('git.push', 'github.merge', 'branch.delete');
-alter table agent_allow drop constraint agent_allow_kind_check;
-alter table agent_allow add constraint agent_allow_kind_check check (
-  char_length(kind) <= 60 and kind ~ '^[a-z][a-z0-9_-]{0,29}(\.[a-z0-9_-]{1,30}){0,3}$'
-  /* Every push, merge and branch deleted is a press of its own. */
-  and kind not in ('git.push', 'github.merge', 'branch.delete'));
-
 /* The branch.delete approvals asked before: two choices, the answer kept in
    meaning — Approve always is Approve now, Deny moves up. Written past the
    triggers that keep a question as asked, which is what this changes. */
@@ -51,6 +43,20 @@ begin
     alter table comment enable trigger approval_stays_as_asked;
   end if;
 end $$;
+
+/* The standing ones there were go, after the approvals they answered have
+   their two choices: the delete sets those approvals' `approval_allow` to
+   null, which checks their shape again. What they answered keeps its
+   answer. (Moved here by the second review; `migrate.ts` keeps no
+   checksum, and no database met such a row — dev had none, production
+   has no approvals.) */
+delete from agent_allow where kind in ('git.push', 'github.merge', 'branch.delete');
+alter table agent_allow drop constraint agent_allow_kind_check;
+alter table agent_allow add constraint agent_allow_kind_check check (
+  char_length(kind) <= 60 and kind ~ '^[a-z][a-z0-9_-]{0,29}(\.[a-z0-9_-]{1,30}){0,3}$'
+  /* Every push, merge and branch deleted is a press of its own. */
+  and kind not in ('git.push', 'github.merge', 'branch.delete'));
+
 
 /* ------------------------------------- a question is on its task's project */
 

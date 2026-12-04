@@ -29,6 +29,9 @@ const deny = (reason) => {
 
 const flag = process.argv.find((a) => a.startsWith('--allowed='))
 const allowed = allowedKinds((flag ? flag.slice('--allowed='.length) : '').split(','))
+/* The repository's default branch, as the runner found it — never deleted by a run. */
+const said = process.argv.find((a) => a.startsWith('--default='))
+const defaults = (said ? said.slice('--default='.length) : '').split(',').filter((b) => /^[A-Za-z0-9._/-]{1,100}$/.test(b))
 
 const MOST = 4 * 1024 * 1024
 let text = ''
@@ -58,7 +61,7 @@ process.stdin.on('end', () => {
   const command = call.tool_input?.command
   if (typeof command !== 'string') process.exit(0)
   if (namesGuarded(command, HERE)) deny(GUARDED)
-  const kinds = refused(command, allowed)
+  const kinds = refused(command, allowed, { defaults })
   if (!kinds.length) process.exit(0)
   deny(refusal(kinds))
 })
