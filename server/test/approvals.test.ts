@@ -408,4 +408,13 @@ test('a run is given a held kind only by an approval on its own task, used once;
   const tb = await task(yuriT, b, 'In the other project', [agent.id])
   ;({ run } = await takeUntil(tb))
   assert.deepEqual(run.allowed, [])
+
+  // What it points at may go — a run, a standing approval — and the approval lets go of it
+  // without forgetting it was used: a workspace's purge goes through it (migration 375).
+  await owner`delete from agent_run where agent_id = ${agent.id}`
+  await owner`delete from agent_allow where agent_id = ${agent.id}`
+  const [kept] = await owner<{ used_by: string | null; used_at: Date | null }[]>`
+    select approval_used_by as used_by, approval_used_at as used_at from comment where id = ${push.id}`
+  assert.equal(kept!.used_by, null)
+  assert.ok(kept!.used_at)
 })
