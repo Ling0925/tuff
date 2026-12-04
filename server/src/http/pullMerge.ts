@@ -278,7 +278,7 @@ async function ready(c: Ctx): Promise<{ ctx: AuthContext; found: Found; token: s
 }
 
 const refused = (c: Ctx, e: unknown): Response => {
-  if (e instanceof Refusal) return c.json({ error: { code: e.code, message: e.message } }, e.status)
+  if (e instanceof Refusal) return c.json({ error: { code: e.code, message: (e as Error).message } }, e.status)
   throw e
 }
 
@@ -336,11 +336,12 @@ pullMerge.post('/tasks/:id/pulls/:number/merge', async (c) => {
   } catch (e) {
     if (!(e instanceof GithubRefused))
       return c.json({ error: { code: 'github_unavailable', message: 'Couldn’t reach GitHub. Try again.' } }, 502)
-    /* GitHub's own words apart, for the screen to put in its language's sentence. */
-    const said = e.said ? `GitHub refused: ${e.said}` : 'GitHub refused the merge.'
+    /* GitHub's own words go apart, as `github`, for the screen to put in its language's sentence. */
     if (e.status === 409) return c.json({ error: { code: 'moved', message: 'New commits were pushed. Look again before merging.' } }, 409)
-    if (e.status === 403 || e.status === 404) return c.json({ error: { code: 'github_forbidden', message: said, github: e.said } }, 403)
-    if (e.status === 405 || e.status === 422) return c.json({ error: { code: 'refused_by_github', message: said, github: e.said } }, 409)
+    if (e.status === 403 || e.status === 404)
+      return c.json({ error: { code: 'github_forbidden', message: 'GitHub refused the merge.', github: e.said } }, 403)
+    if (e.status === 405 || e.status === 422)
+      return c.json({ error: { code: 'refused_by_github', message: 'GitHub refused the merge.', github: e.said } }, 409)
     return c.json({ error: { code: 'github_unavailable', message: 'Couldn’t reach GitHub. Try again.' } }, 502)
   }
   /* Merged is what GitHub says it is, and nothing less is recorded. */

@@ -352,6 +352,35 @@ export const ERRORS_FR: Record<string, string> = {
   'Connect your own GitHub with access to that repository to link it.':
     'Connectez votre propre GitHub, avec accès à ce dépôt, pour le lier.',
   'Waiting for GitHub. Try again in a moment.': 'En attente de GitHub. Réessayez dans un instant.',
+  /* `http/pullMerge.ts`: Approve & merge on a task's pull request. */
+  'Only you can merge, signed in here.': 'Pour fusionner, connectez-vous ici en personne.',
+  'Connect your GitHub to merge from Tuff.': 'Connectez votre GitHub pour fusionner depuis Tuff.',
+  'Say merge: true, a method (squash, merge or rebase) and the head commit.':
+    'Indiquez merge: true, une méthode (squash, merge ou rebase) et le commit de tête.',
+  'This can’t be merged now.': 'Impossible de fusionner pour le moment.',
+  'New commits were pushed. Look again before merging.': 'De nouveaux commits ont été poussés. Vérifiez à nouveau avant de fusionner.',
+  'This repository doesn’t allow that way of merging.': 'Ce dépôt n’autorise pas cette méthode de fusion.',
+  'Couldn’t reach GitHub. Try again.': 'Impossible de joindre GitHub. Réessayez.',
+  'GitHub refused the merge.': 'GitHub a refusé la fusion.',
+  'GitHub didn’t merge it.': 'GitHub ne l’a pas fusionnée.',
+  'Your GitHub can’t see this repository.': 'Votre GitHub ne voit pas ce dépôt.',
+  'This isn’t the project’s repository.': 'Ce n’est pas le dépôt du projet.',
+  'Your GitHub can’t merge into this repository.': 'Votre GitHub ne peut pas fusionner dans ce dépôt.',
+  'GitHub doesn’t have this pull request.': 'GitHub n’a pas cette pull request.',
+  'This pull request isn’t into the project’s repository.': 'Cette pull request ne vise pas le dépôt du projet.',
+  'This pull request is already merged.': 'Cette pull request est déjà fusionnée.',
+  'This pull request is closed.': 'Cette pull request est fermée.',
+  'This pull request is a draft.': 'Cette pull request est un brouillon.',
+  'This pull request comes from a fork. Merge it on GitHub if you mean to.':
+    'Cette pull request vient d’un fork. Fusionnez-la sur GitHub si c’est voulu.',
+  'This pull request has conflicts. Resolve them on GitHub first.': 'Cette pull request a des conflits. Résolvez-les d’abord sur GitHub.',
+  'Checks failed on this pull request.': 'Les vérifications ont échoué sur cette pull request.',
+  'Checks are still running on this pull request.': 'Les vérifications sont encore en cours sur cette pull request.',
+  'GitHub is still checking this pull request for conflicts. Try again in a moment.':
+    'GitHub vérifie encore les conflits de cette pull request. Réessayez dans un instant.',
+  'This branch is behind its base. Update it on GitHub first.':
+    'Cette branche est en retard sur sa base. Mettez-la à jour d’abord sur GitHub.',
+  'GitHub’s branch protection doesn’t allow merging this yet.': 'La protection de branche de GitHub ne permet pas encore de la fusionner.',
   'Only whoever installed the app on GitHub can connect it.':
     'Seule la personne qui a installé l’application sur GitHub peut la connecter.',
   'That repository is linked to another project.': 'Ce dépôt est lié à un autre projet.',
