@@ -1268,6 +1268,13 @@ export const RunnerCli = z.object({
   version: z.string().nullable().optional(),
   path: z.string().optional(),
   outdated: z.boolean(),
+  /**
+   * True when the CLI is there and the system will not start it — a
+   * self-update cut off halfway, a signature macOS refuses. Such
+   * a copy is also `outdated`, with no version: it takes no run. Absent
+   * otherwise, and from a runner from before it.
+   */
+  broken: z.boolean().optional(),
   others: z.array(z.string()).optional(),
   /**
    * The models the CLI offers on that machine, as the runner read them —

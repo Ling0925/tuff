@@ -137,9 +137,12 @@ export function createRunner(settings, deps = {}) {
     }
     log(`${PRODUCT[name]} ${c.version ?? '(version unknown)'} at ${c.path}`)
     for (const o of c.copies?.filter((x) => x.path !== c.path) ?? []) {
-      log(`  also found ${o.path} (${o.version ?? 'version unknown'}${o.outdated ? ', too old' : ''}) — not used`)
+      log(
+        `  also found ${o.path} (${o.broken ? 'does not start' : `${o.version ?? 'version unknown'}${o.outdated ? ', too old' : ''}`}) — not used`,
+      )
     }
-    if (c.outdated) log(`  It is older than the oldest that works. Update it: ${UPDATE[name]}`)
+    if (c.broken) log(`  It is installed but does not start. Move it aside and install it again.`)
+    else if (c.outdated) log(`  It is older than the oldest that works. Update it: ${UPDATE[name]}`)
   }
 
   async function reprobe(say = false) {

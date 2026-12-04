@@ -246,23 +246,38 @@ export function pathFor(cliPath, env = process.env, shellPath = '') {
   return [...new Set(parts.filter((p) => p && isAbsolute(p)))].join(delimiter)
 }
 
+/** The version `--version` said; null when it said none; false when the program would not start at all (`versionText`). */
 export function versionOf(path, { timeoutMs = 10000, env } = {}) {
-  return versionText(path, { timeoutMs, env }).then((t) => (t === null ? null : parseVersion(t)))
+  return versionText(path, { timeoutMs, env }).then((t) => (t === null || t === false ? t : parseVersion(t)))
 }
 
-/** What `--version` printed, whole, or null. */
+/**
+ * Whether a `--version` that failed failed to start: the spawn refused —
+ * a system error's name for a code (`EACCES`, `ENOEXEC`, "Unknown system
+ * error -88") rather than an exit status — or the system killed it before
+ * it said anything (a signature macOS will not run is killed on exec),
+ * where a timeout is our own kill and says `killed`.
+ */
+export const wontStart = (err) => Boolean(err && (typeof err.code === 'string' || (err.signal && !err.killed)))
+
+/**
+ * What `--version` printed, whole; null when it printed nothing; false
+ * when the program is there and would not start, Antigravity's
+ * self-update cut off halfway, which the installer then refuses to
+ * replace, so the page has to say "installed but won't start" rather
+ * than "how to install".
+ */
 export function versionText(path, { timeoutMs = 10000, env } = {}) {
   return new Promise((resolve) => {
     /* A copy the system will not load — a self-update left half-signed,
        a Mach-O cut short — makes the spawn throw (`-88`) rather than call
-       back. It is a copy with no version, as one that answers nothing is;
-       uncaught, it ended the probe and every run with it. */
+       back. Uncaught, it ended the probe and every run with it. */
     try {
       execFile(path, ['--version'], { timeout: timeoutMs, ...(env ? { env } : {}) }, (err, stdout, stderr) => {
-        resolve(err && !stdout ? null : `${stdout}\n${stderr}`)
+        resolve(err && !stdout ? (wontStart(err) ? false : null) : `${stdout}\n${stderr}`)
       })
     } catch {
-      resolve(null)
+      resolve(false)
     }
   })
 }
@@ -317,13 +332,18 @@ export async function findCli(name, { env = process.env, explicit = null, shell,
     if (name === 'cursor') {
       /* Grok Build's `agent` is never taken for Cursor, a path in the settings included. */
       const said = await text(p, runEnv)
-      if (!isCursor(r, said)) {
+      /* One that will not start proves itself by where it is alone. */
+      if (!isCursor(r, said === false ? '' : said)) {
         if (explicit) return { name, path: p, version: null, outdated: false, others: [], missing: true, notCursor: true }
         continue
       }
-      v = parseVersion(said)
+      v = said === false ? false : parseVersion(said)
     } else v = await version(p, runEnv)
-    copies.push({ path: p, version: v, outdated: isOutdated(name, v) })
+    /* There, and the system will not start it: said as such, never as
+       missing, and taken for no run — too old, as one with no version is,
+       so the runner keeps looking every minute and takes it once it starts. */
+    if (v === false) copies.push({ path: p, version: null, outdated: true, broken: true })
+    else copies.push({ path: p, version: v, outdated: isOutdated(name, v) })
   }
   if (!copies.length) return null
   let taken = copies[0]
@@ -356,6 +376,7 @@ export const forHello = (found, models = {}) =>
       version: c.version,
       path: c.path,
       outdated: c.outdated,
+      ...(c.broken ? { broken: true } : {}),
       others: c.others,
       ...(models[c.name]?.length ? { models: models[c.name] } : {}),
     }))

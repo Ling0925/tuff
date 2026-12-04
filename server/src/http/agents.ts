@@ -82,6 +82,7 @@ agents.get('/agents', async (c) => {
                 version: string | null
                 path: string
                 outdated: boolean
+                broken?: boolean
                 others?: string[]
                 models?: { id: string; name: string }[]
               }[]
@@ -205,6 +206,8 @@ agents.get('/agents', async (c) => {
                         name: x.name,
                         version: x.version ?? null,
                         outdated: x.outdated === true,
+                        /* There and not starting — its page says so, with the fix. */
+                        ...(x.broken === true ? { broken: true } : {}),
                         /* The models it offers there, to everybody who
                            reads the list: the Model line names the
                            agent's model by them, read only too. */

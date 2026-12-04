@@ -1135,6 +1135,7 @@ data class RunnerPresence (
 
 @Serializable
 data class RunnerCLI (
+    val broken: Boolean? = null,
     val models: List<Model>? = null,
     val name: String,
     val others: List<String>? = null,

@@ -350,6 +350,61 @@ test('the CLI picker shows a CLI its runner did not find, greyed, with how to in
   await expect(cli.locator('option[value="agy"]')).toBeDisabled()
 })
 
+/*
+ * Antigravity there and not starting — its self-update cut off
+ * halfway, which its installer will not replace. Said as installed but not
+ * starting, with the command that moves it aside and installs it again,
+ * never as how to install it; found again once its runner says it starts.
+ */
+test('a CLI its runner found but cannot start is said so, with the fix, and offered again once it starts', async ({ page }) => {
+  await login(page)
+  await page.locator('aside [data-project]').first().waitFor({ timeout: 30_000 })
+  const a = await connect(page, 'runner')
+  const agy = HELLO.clis.find((c) => c.name === 'agy')!
+  const broken = { ...HELLO, clis: [HELLO.clis[0]!, { ...agy, version: null, outdated: true, broken: true }] }
+  expect((await asRunner(page, a.token, '/runner/hello', broken)).status).toBe(200)
+  await page.goto(`/${a.ws}/members/${a.agentId}?tab=settings`)
+  const runtime = page.locator('[data-agent-runtime]')
+  await expect(runtime).toBeVisible({ timeout: 30_000 })
+  const cli = runtime.getByTestId('agent-cli')
+  await expect(cli.locator('option[value="agy"]')).toHaveText('Antigravity — Won’t start on iMac')
+  await expect(cli.locator('option[value="agy"]')).toBeDisabled()
+  await expect(cli.locator('option[value="codex"]')).toHaveText('Codex — Not on iMac')
+
+  // Under the runner's line: the fix to copy, not the update for one too old.
+  const fix =
+    'mv /Users/yuri/.local/bin/agy /Users/yuri/.local/bin/agy.broken && curl -fsSL https://antigravity.google/cli/install.sh | bash'
+  const status = page.locator('[data-runner-broken="agy"]')
+  await expect(status).toContainText('Antigravity is installed but won’t start. Reinstall it:')
+  await expect(status.getByTestId('runner-reinstall-agy')).toHaveText(fix)
+  await expect(page.locator('[data-runner-outdated="agy"]')).toHaveCount(0)
+
+  // Chosen anyway (an agent set to it before it broke): the hint says the same, with the command.
+  const saved = page.waitForResponse((r) => r.url().endsWith(`/api/agents/${a.agentId}`) && r.request().method() === 'PATCH')
+  await page.evaluate(async (id) => {
+    const s = JSON.parse(localStorage.getItem('session') ?? '{}') as { access_token?: string }
+    await fetch(`/api/agents/${id}`, {
+      method: 'PATCH',
+      headers: { authorization: `Bearer ${s.access_token}`, 'x-api-version': '1', 'content-type': 'application/json' },
+      body: JSON.stringify({ cli: 'agy' }),
+    })
+  }, a.agentId)
+  expect((await saved).status()).toBe(200)
+  await page.reload()
+  await expect(runtime.locator('[data-agent-cli-broken]')).toContainText(
+    `Antigravity is installed but won’t start. Reinstall it with ${fix}.`,
+    { timeout: 30_000 },
+  )
+  await expect(runtime.locator('[data-agent-cli-missing]')).toHaveCount(0)
+
+  // Installed again: its runner says so, and it is offered with its version.
+  expect((await asRunner(page, a.token, '/runner/hello', { ...HELLO, clis: [HELLO.clis[0]!, agy] })).status).toBe(200)
+  await page.reload()
+  await expect(cli.locator('option[value="agy"]')).toHaveText('Antigravity 1.5.21', { timeout: 30_000 })
+  await expect(runtime.locator('[data-agent-cli-broken]')).toHaveCount(0)
+  await expect(page.locator('[data-runner-broken]')).toHaveCount(0)
+})
+
 test('Antigravity chosen: Everyone on its projects becomes Only me, and while anybody else may give it work a line says why', async ({
   page,
 }) => {

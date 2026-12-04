@@ -20,6 +20,23 @@ export const INSTALL: Record<string, string> = {
   cursor: 'curl https://cursor.com/install -fsS | bash',
 }
 
+/* Where each installer puts it, for a fix said without the path (to whoever does not manage the agent). */
+const PUT: Record<string, string> = { agy: '~/.local/bin/agy' }
+
+/**
+ * The way back for a copy that is there and won't start,
+ * Antigravity's self-update cut off halfway. Its installer will not write
+ * over a copy already there, so the fix moves it aside first and installs
+ * again; the runner finds the new one within a minute.
+ */
+export function reinstall(cli: string, path?: string | null): string {
+  const install = INSTALL[cli] ?? ''
+  const at = path || PUT[cli]
+  if (!at) return install
+  const q = (s: string) => (/^[\w./~+-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`)
+  return `mv ${q(at)} ${q(`${at}.broken`)} && ${install}`
+}
+
 /** The help article on installing one, and signing in to it — `cloud/words/help.tsx`. */
 export const INSTALL_HELP = 'install-ai'
 
@@ -48,6 +65,10 @@ export type CliOffer = {
   version: string | null
   /** Whether the runner found it, ready to run. */
   found: boolean
+  /** Whether the runner found it there and the system would not start it: not found, and said so, not "how to install". */
+  broken: boolean
+  /** Where a broken one is, when the reader may see it — for the fix. */
+  path: string | null
   /** Whether it cannot be picked: missing where the runner looked, and not the one already chosen. */
   disabled: boolean
 }
@@ -58,7 +79,8 @@ export type CliOffer = {
  * it is not among them: one its runner found with its version, one it did
  * not unpickable — so the choice is seen to exist before the CLI is
  * installed. Before its runner has said anything (`heard` false), all of
- * them can be picked. A CLI too old to run counts as not found.
+ * them can be picked. A CLI too old to run counts as not found; so does
+ * one there that will not start, said as broken.
  */
 export function cliOffers({
   cli,
@@ -66,12 +88,28 @@ export function cliOffers({
   heard,
 }: {
   cli: string
-  clis: readonly { name: string; version?: string | null | undefined; outdated?: boolean | undefined }[]
+  clis: readonly {
+    name: string
+    version?: string | null | undefined
+    outdated?: boolean | undefined
+    broken?: boolean | undefined
+    path?: string | undefined
+  }[]
   heard: boolean
 }): CliOffer[] {
   const found = new Map(clis.filter((c) => !c.outdated).map((c) => [c.name, c]))
+  const broken = new Map(clis.filter((c) => c.broken).map((c) => [c.name, c]))
   return [...new Set<string>([...(RUNNER_CLIS_OFFERED as readonly string[]), cli])].map((id) => {
     const c = found.get(id)
-    return { id, name: cliName(id), version: c?.version ?? null, found: Boolean(c), disabled: heard && !c && id !== cli }
+    const b = c ? undefined : broken.get(id)
+    return {
+      id,
+      name: cliName(id),
+      version: c?.version ?? null,
+      found: Boolean(c),
+      broken: Boolean(b),
+      path: b?.path ?? null,
+      disabled: heard && !c && id !== cli,
+    }
   })
 }

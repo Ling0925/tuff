@@ -266,6 +266,35 @@ test('a goodbye takes the runner off air and the agent away at once; a hello aft
   await eventually('a hello after the goodbye made it here again', async () => (await presence(boss.token, agent.id)) === 'here')
 })
 
+/*
+ * A CLI that is there and will not start — Antigravity's
+ * self-update cut off halfway — is said by the runner as broken, and read
+ * back as such to everybody who reads the agent, so its page says it is
+ * installed but does not start rather than how to install it. A hello
+ * without the flag, an older runner's, says nothing of it.
+ */
+test('a CLI the runner says will not start is read back as broken; one that starts says nothing of it', async () => {
+  const { yuriT, bobT, agent } = await setUp()
+  const broken = { name: 'agy', version: null, path: '/Users/yuri/.local/bin/agy', outdated: true, broken: true, others: [] }
+  const hi = await send('POST', '/api/runner/hello', agent.token, { ...HELLO, clis: [...HELLO.clis, broken] })
+  assert.equal(hi.status, 200, JSON.stringify(hi.body))
+  for (const token of [yuriT, bobT]) {
+    const runner = ((await send('GET', '/api/agents', token)).body.agents as Listed[]).find((a) => a.actor_id === agent.id)!
+      .runner as unknown as {
+      clis: { name: string; version: string | null; outdated: boolean; broken?: boolean }[]
+    }
+    assert.deepEqual(
+      runner.clis.map((c) => [c.name, c.version, c.outdated, c.broken]),
+      [
+        ['claude', '2.1.332', false, undefined],
+        ['agy', null, true, true],
+      ],
+    )
+  }
+  // Not a string, not anything else: refused like any field of the hello.
+  assert.equal((await send('POST', '/api/runner/hello', agent.token, { ...HELLO, clis: [{ ...broken, broken: 'yes' }] })).status, 400)
+})
+
 test('a goodbye stamps nothing: an agent never seen stays never seen', async () => {
   const { project, yuriT } = await setUp()
   const fresh = await send('POST', '/api/agents', yuriT, { name: 'Fresh runner', project_ids: [project], reach: 'runner' })

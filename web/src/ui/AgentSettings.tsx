@@ -8,7 +8,7 @@ import { edition } from '../edition.jsx'
 import { Avatar, GroupLabel, Hairline, Panel, Segments, Select, findField, notALogin } from './kit.jsx'
 import { Line } from './account/line.jsx'
 import { Icon } from './glyphs.jsx'
-import { INSTALL, cliOffers, installHelp } from './agentCli.js'
+import { INSTALL, cliOffers, installHelp, reinstall } from './agentCli.js'
 
 /**
  * An agent's settings: its page
@@ -327,9 +327,13 @@ export function Runtime({ agent, onChanged }: { agent: AgentSettingsRow; onChang
   const offered = offers.map((o) => {
     if (o.found) return { id: o.id, label: [o.name, o.version].filter(Boolean).join(' ') }
     if (!heard) return { id: o.id, label: o.name }
+    if (o.broken && machine) return { id: o.id, label: `${o.name} — ${W.cliWontStart(machine)}`, disabled: o.disabled }
     return { id: o.id, label: `${o.name} — ${machine ? W.cliNotThere(machine) : W.cliNotSeen}`, disabled: o.disabled }
   })
-  const missing = heard && !offers.find((o) => o.id === cli)?.found
+  const chosen = offers.find((o) => o.id === cli)
+  const missing = heard && !chosen?.found
+  /* There and not starting: the fix, not the install line, which would do nothing. */
+  const broken = heard && Boolean(chosen?.broken)
   const Folders = edition.desktop?.here() ? edition.desktop.Folders : null
   /* Grok Build runs only with “Run commands without asking” on: said under the CLI
      while it is chosen — in the Mac app only while this Mac's switch is off, in a browser always, since it cannot know. */
@@ -445,7 +449,19 @@ export function Runtime({ agent, onChanged }: { agent: AgentSettingsRow; onChang
           <Line
             label={W.cliLabel}
             hint={
-              missing ? (
+              broken ? (
+                <span data-agent-cli-broken>
+                  {W.cliBroken(cliName(cli), reinstall(cli, chosen?.path))}
+                  {edition.help && (
+                    <>
+                      {' '}
+                      <a href={installHelp(cli)} target="_blank" rel="noreferrer" className="underline underline-offset-4">
+                        {W.cliFixHelp}
+                      </a>
+                    </>
+                  )}
+                </span>
+              ) : missing ? (
                 <span data-agent-cli-missing>
                   {W.cliInstall(cliName(cli), INSTALL[cli] ?? '')}
                   {/* Help is the service's: on your own server there is none to link to. */}

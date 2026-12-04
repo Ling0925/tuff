@@ -183,6 +183,13 @@ export const AGENTS = say({
     (name: string, how: string) => `${name} n’est pas encore sur son ordinateur. Installez-le avec ${how}.`,
   ],
   cliInstallHelp: ['How to install', 'Comment l’installer'],
+  /* There and not starting — a self-update cut off halfway. Its installer won't write over it, so the fix moves it aside first. */
+  cliBroken: [
+    (name: string, fix: string) => `${name} is installed but won’t start. Reinstall it with ${fix}.`,
+    (name: string, fix: string) => `${name} est installé mais ne démarre pas. Réinstallez-le avec ${fix}.`,
+  ],
+  cliFixHelp: ['How to fix', 'Comment le réparer'],
+  cliWontStart: [(machine: string) => `Won’t start on ${machine}`, (machine: string) => `Ne démarre pas sur ${machine}`],
   cliNotThere: [(machine: string) => `Not on ${machine}`, (machine: string) => `Absent de ${machine}`],
   /* Grok Build runs only with the Mac's “Run commands without asking” on, for now. */
   cliNeedsTrusted: ['Grok Build needs “Run commands without asking”.', 'Grok Build a besoin de « Exécuter des commandes sans demander ».'],
@@ -310,6 +317,10 @@ export const AGENTS = say({
   runnerOutdated: [
     (cli: string) => `${cli} is too old to run tasks. Update it:`,
     (cli: string) => `${cli} est trop ancien pour exécuter des tâches. Mettez-le à jour :`,
+  ],
+  runnerBroken: [
+    (cli: string) => `${cli} is installed but won’t start. Reinstall it:`,
+    (cli: string) => `${cli} est installé mais ne démarre pas. Réinstallez-le :`,
   ],
   /* The CLIs a person is offered, named — `offeredNames` in `ui/agentCli.ts`. */
   runnerNoCli: [

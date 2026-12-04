@@ -562,6 +562,7 @@ export function chooseCli(run, settings, found = {}) {
     return { name, agent, cli: null, why: 'cli_missing', said: 'Cursor support is not finished yet' }
   const c = found[name]
   if (!c || c.missing) return { name, agent, cli: null, why: 'cli_missing', said: `${PRODUCT[name]} is not on this machine` }
+  if (c.broken) return { name, agent, cli: null, why: 'cli_broken', said: `${PRODUCT[name]} is on this machine but does not start` }
   if (c.outdated)
     return {
       name,

@@ -1291,6 +1291,7 @@ public enum API {
 
     // MARK: - RunnerCLI
     public struct RunnerCLI: Codable, Sendable {
+        public let broken: Bool?
         public let models: [Model]?
         public let name: String
         public let others: [String]?
@@ -1298,7 +1299,8 @@ public enum API {
         public let path: String?
         public let version: String?
 
-        public init(models: [Model]?, name: String, others: [String]?, outdated: Bool, path: String?, version: String?) {
+        public init(broken: Bool?, models: [Model]?, name: String, others: [String]?, outdated: Bool, path: String?, version: String?) {
+            self.broken = broken
             self.models = models
             self.name = name
             self.others = others

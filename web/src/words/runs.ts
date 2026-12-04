@@ -67,6 +67,13 @@ export const RUNS = say({
     (cli: string, machine: string | null) => (machine ? `${cli} isn’t installed on ${machine}` : `${cli} isn’t installed`),
     (cli: string, machine: string | null) => (machine ? `${cli} n’est pas installé sur ${machine}` : `${cli} n’est pas installé`),
   ],
+  /* There, and the system would not start it. */
+  cliBroken: [
+    (cli: string, machine: string | null) =>
+      machine ? `${cli} is installed on ${machine} but won’t start` : `${cli} is installed but won’t start`,
+    (cli: string, machine: string | null) =>
+      machine ? `${cli} est installé sur ${machine} mais ne démarre pas` : `${cli} est installé mais ne démarre pas`,
+  ],
   steps: [(n: number) => (one(n) ? `${n} step` : `${n} steps`), (n: number) => (one(n) ? `${n} étape` : `${n} étapes`)],
   showSteps: ['Show steps', 'Afficher les étapes'],
   hideSteps: ['Hide steps', 'Masquer les étapes'],

@@ -190,6 +190,10 @@ const Hello = z.object({
         version: z.string().max(40).nullable(),
         path: z.string().max(500),
         outdated: z.boolean(),
+        /* There and the system will not start it: said as
+           installed but not starting, never as missing. Absent from a
+           runner from before it. */
+        broken: z.boolean().optional(),
         others: z.array(z.string().max(500)).max(10).default([]),
         /* Absent from a runner from before them, and for a CLI that offers no list. */
         models: z.array(Model).max(40).optional(),
