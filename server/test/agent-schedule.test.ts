@@ -5,7 +5,16 @@ import { app } from '../src/http/routes.js'
 import { RUNNER } from '../src/http/runner.js'
 import { closeRealtime } from '../src/realtime.js'
 import { issueApiToken, startSession } from '../src/auth/flows.js'
-import { missedRuns, scheduleDue, schedulePass, runNowUntil } from '../src/schedule.js'
+import {
+  SCHEDULE_FAULTS,
+  latestMissed,
+  missedRuns,
+  scheduleDue,
+  schedulePass,
+  runNowUntil,
+  withoutNewAgentsIfTimed,
+} from '../src/schedule.js'
+import { withActor } from '../src/db.js'
 import { addPerson, closeDb, makeOwner, makeProject, severalOn } from './helpers.js'
 
 /*
@@ -343,6 +352,8 @@ test('a person’s wake folded into a scheduled run takes its deadline off', asy
   const [, after] = await runsOn(id)
   assert.equal(after!.id, woke!.id, 'folded into the same run')
   assert.equal(after!.expires_at, null)
+  assert.equal(after!.scheduled_for, null, 'and it runs as the mention it now is')
+  assert.equal(after!.run_now, false)
   await owner`update agent_run set expires_at = null where id = ${woke!.id}`
   assert.equal(
     await missedRuns()
@@ -430,10 +441,94 @@ test('the caps: twenty tasks with a time for one agent', async () => {
       repeat: { every: 'day' },
       repeat_at: { time: '09:00', zone: 'UTC' },
     })
-  for (let i = 0; i < 20; i++) assert.equal((await make()).status, 201)
+  const made: string[] = []
+  for (let i = 0; i < 20; i++) {
+    const r = await make()
+    assert.equal(r.status, 201)
+    made.push(r.body.id as string)
+  }
   const over = await make()
   assert.equal(over.status, 422, JSON.stringify(over.body))
   assert.equal((over.body.error as { code: string }).code, 'schedule_cap')
+
+  // Deleted, another made in its place, and put back: it comes back paused, not over the cap.
+  assert.equal((await send('DELETE', `/api/tasks/${made[0]}`, yuriT)).status, 200)
+  assert.equal((await make()).status, 201)
+  assert.equal((await send('POST', `/api/tasks/${made[0]}/restore`, yuriT)).status, 200)
+  const back = await taskRow(made[0]!)
+  assert.ok(back.repeat_at)
+  assert.equal(back.repeat_run_at, null)
+})
+
+test('a failed wake is tried again gently, for the time it was for, and then left for the next', async () => {
+  const { project, yuriT, agent } = await setUp()
+  const id = await givenTask(yuriT, project, agent, { repeat_at: { time: '09:00', zone: 'UTC' } })
+  await due(id)
+  const was = (await owner<{ at: Date }[]>`select repeat_run_at as at from task where id = ${id}`)[0]!.at
+  const tries = () =>
+    owner<{ run_at: Date; retry_for: Date | null; tries: number }[]>`
+      select repeat_run_at as run_at, repeat_retry_for as retry_for, repeat_tries as tries from task where id = ${id}`.then((r) => r[0]!)
+  SCHEDULE_FAULTS.wake = (t) => t === id
+  try {
+    await scheduleDue()
+    let r = await tries()
+    assert.equal(r.tries, 1)
+    assert.equal(r.retry_for?.getTime(), was.getTime(), 'the time it was for kept')
+    assert.ok(r.run_at.getTime() > Date.now() + 30_000 && r.run_at.getTime() <= Date.now() + 61_000, 'a minute on')
+    await owner`update task set repeat_run_at = now() - interval '1 second' where id = ${id}`
+    await scheduleDue()
+    r = await tries()
+    assert.equal(r.tries, 2)
+    assert.ok(r.run_at.getTime() > Date.now() + 90_000, 'two minutes on')
+    assert.equal((await runsOn(id)).length, 1, 'nobody woken while it fails')
+  } finally {
+    SCHEDULE_FAULTS.wake = null
+  }
+  // It answers again: the wake is for the time it was due at, and the retry forgotten.
+  await owner`update task set repeat_run_at = now() - interval '1 second' where id = ${id}`
+  await scheduleDue()
+  const woke = (await runsOn(id)).at(-1)!
+  assert.equal(woke.scheduled_for?.getTime(), was.getTime())
+  const after = await tries()
+  assert.equal(after.tries, 0)
+  assert.equal(after.retry_for, null)
+
+  // At the last try, it gives up and goes on to the next time.
+  await owner`update task set repeat_run_at = now() - interval '1 second', repeat_ran_at = null, repeat_tries = 8 where id = ${id}`
+  SCHEDULE_FAULTS.wake = (t) => t === id
+  try {
+    await scheduleDue()
+  } finally {
+    SCHEDULE_FAULTS.wake = null
+  }
+  const gave = await tries()
+  assert.equal(gave.tries, 0)
+  assert.equal(gave.retry_for, null, 'the next time, not a retry')
+})
+
+test('the latest missed time is found from not far back, however long the task was away', () => {
+  const now = Date.parse('2026-12-04T10:20:00Z')
+  const yearAgo = new Date('2025-12-04T10:00:00Z')
+  const m = latestMissed({ every: 'day' }, { time: '00:00', zone: 'UTC', hours: 1 }, yearAgo, now)
+  assert.equal(m?.at.toISOString(), '2026-12-04T10:00:00.000Z')
+  assert.equal(m?.following?.toISOString(), '2026-12-04T11:00:00.000Z')
+  // A weekly one a year away, last due on a Monday: the latest Monday.
+  const weekly = latestMissed({ every: 'week', weekdays: [1] }, { time: '09:00', zone: 'UTC' }, new Date('2025-12-01T09:00:00Z'), now)
+  assert.equal(weekly?.at.toISOString(), '2026-11-30T09:00:00.000Z')
+})
+
+test('GitHub putting an agent on a task with a time leaves the agent out and keeps the rest', async () => {
+  const { boss, project, yuri, yuriT, agent } = await setUp()
+  await severalOn(project)
+  const timed = await givenTask(yuriT, project, agent, { repeat_at: { time: '09:00', zone: 'UTC' } })
+  const plain = await givenTask(yuriT, project, agent)
+  const other = await send('POST', '/api/agents', yuriT, { name: 'Second', project_ids: [project], reach: 'runner' })
+  const second = other.body.agent_id as string
+  const wanted = [agent.id, second, yuri.actorId]
+  const onTimed = await withActor(yuri.actorId, boss.workspaceId, (tx) => withoutNewAgentsIfTimed(tx, timed, wanted))
+  assert.deepEqual(onTimed, [agent.id, yuri.actorId])
+  const onPlain = await withActor(yuri.actorId, boss.workspaceId, (tx) => withoutNewAgentsIfTimed(tx, plain, wanted))
+  assert.deepEqual(onPlain, wanted)
 })
 
 test('a paused schedule stays paused when the days change or the task comes back', async () => {

@@ -4594,7 +4594,7 @@ number }` when finishing made one.
 
 ### A time on a repeat
 
-Migrations 376 and 377.
+Migrations 376, 377 and 378.
 
 A task with a rule may carry a time — `repeat_at`, `RepeatAt` in the
 schema — which wakes the agents on it by itself at each time the rule
@@ -4645,7 +4645,12 @@ every gate of an assignment — whom the agent takes work from, the chain
 workspace, or no longer able to read the task, wakes nobody, and
 `repeat_run_at` goes null and stays null — restoring the task or a change
 by nobody allowed to schedule does not restart it — until a time is set
-again. A failure on the way puts the time back to be tried again. The wake
+again. A failure on the way is tried again after 1, 2, 4 … minutes (at
+most 30), at most eight times and inside its wait, for the time it was
+for; then the next time. `POST /api/tasks/:id/restore` counts the task
+against the caps again and, with no room, brings it back paused. GitHub's
+sync leaves out an agent new to a task with a time and keeps the rest of
+its change. The wake
 and `repeat_ran_at` are written in one transaction; a time less than
 fifteen minutes after the task's last wake is skipped; of the times missed
 while the worker was down, the latest runs once, if inside its wait.
@@ -4656,7 +4661,7 @@ Then:
   The claim skips a run past it, and the worker — or the next wake of
   the agent on the task, whichever comes first — ends it `failed`,
   `error_code: "missed"`. An assignment or mention folding into a waiting
-  scheduled run clears its `expires_at`. `RunRow` says `scheduled_for` and `run_now`;
+  scheduled run clears its `expires_at`, `scheduled_for` and `run_now`. `RunRow` says `scheduled_for` and `run_now`;
   the claim's run says `scheduled_for` and no `session_id`: a scheduled
   run starts a fresh session;
 - a webhook is sent `agent.assigned` with `scheduled_for` and `run_now`

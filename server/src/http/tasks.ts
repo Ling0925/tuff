@@ -2727,9 +2727,15 @@ tasks.post('/tasks/:id/restore', async (c) => {
       /* A task with a time starts again from now, rather than running at
          once for a time that passed while it was gone; one that was paused
          stays paused until somebody sets the time again. */
-      const [timed] = await tx<{ repeat: unknown; repeat_at: unknown }[]>`
-        select repeat, repeat_at from task where id = ${id} and repeat_at is not null and repeat_run_at is not null`
-      if (timed) await tx`update task set repeat_run_at = ${nextRunOf(timed.repeat, timed.repeat_at)} where id = ${id}`
+      /* And within the caps, counted again as it comes back: with no room
+         it comes back paused rather than not at all. */
+      const [timed] = await tx<{ repeat: unknown; repeat_at: unknown; assignee_ids: string[] }[]>`
+        select repeat, repeat_at, assignee_ids from task where id = ${id} and repeat_at is not null and repeat_run_at is not null`
+      if (timed) {
+        const agents = await agentsAmong(tx, timed.assignee_ids)
+        const [room] = await tx<{ room: string }[]>`select task_schedule_room(${id}, ${agents}::uuid[]) as room`
+        await tx`update task set repeat_run_at = ${room?.room === 'ok' ? nextRunOf(timed.repeat, timed.repeat_at) : null} where id = ${id}`
+      }
       return 'ok' as const
     }),
   )

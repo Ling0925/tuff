@@ -1,4 +1,13 @@
-import { Repeat, RepeatAt, SCHEDULE_GAP_MINUTES, nextRunAt, wallOf, zoneKnown, type RepeatAtInput } from '@tracker/shared-schema'
+import {
+  Repeat,
+  RepeatAt,
+  SCHEDULE_GAP_MINUTES,
+  nextRunAt,
+  periodDays,
+  wallOf,
+  zoneKnown,
+  type RepeatAtInput,
+} from '@tracker/shared-schema'
 import { asWorker, withActor, type Tx } from './db.js'
 import { allowIn, contextOf, type AuthContext } from './auth/context.js'
 import { zoneOf } from './day.js'
@@ -70,6 +79,26 @@ export async function maySchedule(
 const CAP_AGENT = { error: { code: 'schedule_cap', message: 'An agent can run at most 20 tasks at a time.' } }
 const CAP_WORKSPACE = { error: { code: 'schedule_cap', message: 'A workspace can have at most 200 tasks that run at a time.' } }
 export const capAnswer = (which: 'cap_agent' | 'cap_workspace') => (which === 'cap_agent' ? CAP_AGENT : CAP_WORKSPACE)
+
+/**
+ * Of the people a sync would put on a task, the agents new to it left out
+ * when the task has a time: putting an agent on a scheduled task is a
+ * change of its schedule, which is a person's in a session, never
+ * GitHub's — so GitHub's change goes through without them rather than not
+ * at all.
+ */
+export async function withoutNewAgentsIfTimed(tx: Tx, taskId: string, ids: string[]): Promise<string[]> {
+  const [t] = await tx<{ timed: boolean; assignee_ids: string[] }[]>`
+    select repeat_at is not null as timed, assignee_ids from task where id = ${taskId}`
+  if (!t?.timed) return ids
+  const fresh = new Set(
+    await agentsAmong(
+      tx,
+      ids.filter((x) => !t.assignee_ids.includes(x)),
+    ),
+  )
+  return ids.filter((x) => !fresh.has(x))
+}
 
 /** The agents among some actors, still connected. */
 export async function agentsAmong(tx: Tx, ids: readonly string[]): Promise<string[]> {
@@ -148,22 +177,45 @@ type Due = {
   run_at: Date
   ran_at: Date | null
   lease: Date
+  /** The time a retry is for, and how many it has had (migration 378). */
+  retry_for: Date | null
+  tries: number
 }
+
+/** For the tests: a wake that fails as a database not answering would. Never set by the product. */
+export const SCHEDULE_FAULTS: { wake: ((taskId: string) => boolean) | null } = { wake: null }
+
+/** A failed wake is tried again after 1, 2, 4 … minutes, at most this many, and at most this many times. */
+const RETRY_MOST_MINUTES = 30
+export const RETRIES_MOST = 8
 
 /**
  * The latest time the rule names at or before now, walking on from the one
  * the task was due at — what a late pass runs, if it is still inside its
- * wait — and the one after it. Null when the walk is longer than a year of
- * hours, which is a worker down so long that nothing is made up.
+ * wait — and the one after it. The walk starts no further back than the
+ * task's wait, or one period of its rule and a few days, so a task brought
+ * back after a year of hours is a few steps, not nine thousand; a time found
+ * only from there is a real one of the rule's, or none.
  */
-function latestMissed(rule: unknown, at: unknown, runAt: Date, now: number): { at: Date; following: Date | null } | null {
+export function latestMissed(rule: unknown, at: unknown, runAt: Date, now: number): { at: Date; following: Date | null } | null {
   const a = RepeatAt.safeParse(at)
-  if (!a.success) return null
+  const r = Repeat.safeParse(rule)
+  if (!a.success || !r.success) return null
+  const span = a.data.wait ? a.data.wait * 60_000 : (periodDays(r.data) + 4) * 86_400_000
   let t = runAt
-  for (let i = 0; i < 10_000; i++) {
-    const n = nextRunOf(rule, at, t.getTime(), wallOf(t.getTime(), a.data.zone).date)
-    if (!n || n.getTime() > now) return { at: t, following: n }
+  let real = true
+  let last: string | null = wallOf(t.getTime(), a.data.zone).date
+  if (runAt.getTime() < now - span) {
+    t = new Date(now - span)
+    real = false
+    last = null
+  }
+  for (let i = 0; i < 2000; i++) {
+    const n = nextRunOf(rule, at, t.getTime(), last)
+    if (!n || n.getTime() > now) return real ? { at: t, following: n } : null
     t = n
+    real = true
+    last = wallOf(t.getTime(), a.data.zone).date
   }
   return null
 }
@@ -181,15 +233,17 @@ function latestMissed(rule: unknown, at: unknown, runAt: Date, now: number): { a
  * once, if it is still inside its wait, and the task goes on from now. A
  * setter who has left the workspace or can no longer read the task wakes
  * nobody, and the schedule waits for somebody to set it again. A failure
- * on the way — the database not answering — puts the time back as it was,
- * to be tried again on a later pass while it is inside its wait.
+ * on the way — the database not answering — is tried again after 1, 2,
+ * 4 … minutes (at most 30), at most eight times and only inside its wait,
+ * then left for the next time.
  */
 export async function scheduleDue(limit = 50): Promise<number> {
   const due = await asWorker((tx) => tx<Due[]>`select * from task_schedules_due(${limit})`)
   let woke = 0
   for (const d of due) {
     const now = Date.now()
-    const runAt = new Date(d.run_at)
+    /* The time it was for: a retry's own, or the one it was due at. */
+    const runAt = new Date(d.retry_for ?? d.run_at)
     let next: Date | null = null
     let missed: { at: Date; following: Date | null } | null = null
     try {
@@ -208,6 +262,7 @@ export async function scheduleDue(limit = 50): Promise<number> {
     let again = false
     if (next && inTime && d.repeat_by) {
       try {
+        if (SCHEDULE_FAULTS.wake?.(d.id)) throw new Error('a fault the tests made')
         const ctx = await contextOf(d.repeat_by, d.workspace_id)
         /* Out of the workspace: nobody to give the work. */
         if (!ctx) paused = true
@@ -230,9 +285,17 @@ export async function scheduleDue(limit = 50): Promise<number> {
         again = true
       }
     }
-    await asWorker((tx) => tx`select task_schedule_next(${d.id}, ${d.lease}, ${again ? runAt : paused ? null : next}, false)`).catch((e) =>
-      console.error('worker: a schedule could not be moved on', d.id, e),
-    )
+    /* Tried again later, gently — 1, 2, 4 … minutes, at most thirty, at
+       most eight times, and only while the time is inside its wait — with
+       the time it is for kept beside it; past that, on to the next. */
+    const tries = (d.tries ?? 0) + 1
+    const retryAt = now + Math.min(2 ** (tries - 1), RETRY_MOST_MINUTES) * 60_000
+    const retry = again && missed !== null && tries <= RETRIES_MOST && (until === null || retryAt < until.getTime())
+    await asWorker((tx) =>
+      retry
+        ? tx`select task_schedule_retry(${d.id}, ${d.lease}, ${new Date(retryAt)}, ${missed!.at}, ${tries})`
+        : tx`select task_schedule_next(${d.id}, ${d.lease}, ${paused ? null : next}, false)`,
+    ).catch((e) => console.error('worker: a schedule could not be moved on', d.id, e))
     /* The task's screen says the next run: told, as a run is. */
     await publish(`project:${d.project_id}`, 'agent.run', { task_id: d.id }).catch(() => {})
   }
