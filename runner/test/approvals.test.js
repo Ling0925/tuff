@@ -142,7 +142,6 @@ test('the guard lets everything else through', () => {
     "printf 'gh pr merge\\n'",
     'grep -r "git push" docs',
     'gh pr view 212',
-    'gh pr create --fill',
     'gh api repos/acme/site/pulls/212',
     'gh api repos/acme/site/pulls/212/merge',
     'npm test 2>&1 | tail -5',
@@ -652,7 +651,6 @@ test('the third review: gh by an allow-list — reads and talk go, everything el
     'gh pr diff 1',
     'gh pr checks 1',
     'gh pr status',
-    'gh pr create --fill',
     'gh pr create -t "Fix" -b "What it fixes"',
     'gh pr comment 1 -b "Done in abc"',
     'gh pr review 1 --comment -b "Looks fine"',
@@ -744,8 +742,9 @@ test('the third review: the run’s own repository and default branch, from GitH
     repo: 'o/r',
     branch: 'trunk',
   })
-  /* GitHub not answering: the repository from origin's URL, the branch not known. */
-  assert.deepEqual(of('/w', {}, fake('not json')), { repo: 'o/r', branch: null })
+  /* GitHub not answering: neither — `origin/HEAD` is the agent's to move (the fourth review). */
+  assert.deepEqual(of('/w', {}, fake('not json')), { repo: null, branch: null })
+  assert.deepEqual(of('/w', {}, fake(JSON.stringify({ nameWithOwner: 'o/r' }))), { repo: null, branch: null })
   assert.deepEqual(of('/w', {}, fake(JSON.stringify({ nameWithOwner: 'o/r; rm -rf', defaultBranchRef: { name: 'a b' } }))), {
     repo: null,
     branch: null,
@@ -758,4 +757,87 @@ test('the third review: the run’s own repository and default branch, from GitH
     throw new Error('no')
   })
   assert.equal(asked, false)
+})
+
+/* ---------------------------------------------------- the fourth review */
+
+test('the fourth review: a glob stands for a dotted name only when it starts with a dot', () => {
+  const g = '/opt/runner/src'
+  for (const c of [
+    'rm -rf dist/*',
+    'git add *',
+    'cp -r src/* out/',
+    'tar czf a.tgz *',
+    'chmod +x scripts/*',
+    'for d in */; do echo $d; done',
+    'mv build/* /tmp/out/',
+  ])
+    assert.equal(namesGuarded(c, g), false, c)
+  for (const c of [
+    'cp x .gi?/config',
+    'cp x .gi[t]/config',
+    'cp x .*/config',
+    'cp x .c*/settings.json',
+    'cp x .claude/*.json',
+    'cp x .c*/hooks/pre.sh',
+  ])
+    assert.equal(namesGuarded(c, g), true, c)
+})
+
+test('the fourth review: after a cd worked out as it runs, only a write naming a guarded file by its own name is refused', () => {
+  const g = '/opt/runner/src'
+  for (const c of [
+    'cd "$DIR" && npm test',
+    'cd "$(git rev-parse --show-toplevel)" && pnpm build',
+    'cd $d && make',
+    'cd $d && touch x',
+    'cd $d && git config user.name x',
+    'pushd "$W" && cp a b && popd',
+  ])
+    assert.equal(namesGuarded(c, g), false, c)
+  for (const c of [
+    'cd "$(git rev-parse --git-dir)" && cp /tmp/x config',
+    'd=.git; cd $d; cp ../x config',
+    'cd $d && echo x > config',
+    'cd $d && cp x hooks/pre-push',
+    'cd $d && cp x settings.local.json',
+    'cd $d && cp x .gitconfig',
+    'cd $d && cp x modules/sub/config',
+    'cd .git && cp ../x anything',
+  ])
+    assert.equal(namesGuarded(c, g), true, c)
+})
+
+test('the fourth review: a new pull request or issue with words the guard does not see, and every bors order, is a write', () => {
+  for (const c of [
+    'gh pr create --fill',
+    'gh pr create --fill-first',
+    'gh pr create --fill-verbose',
+    'gh pr create -t x -b y -l automerge',
+    'gh pr create -t x -b y --label automerge',
+    'gh pr create -t x -b y --label=automerge',
+    'gh pr create -t x -b y -lautomerge',
+    'gh issue create -t x -T bug',
+    'gh issue create -t x --template=bug',
+    'gh pr comment 1 -b "bors merge"',
+    'gh pr comment 1 -b "bors try"',
+    'gh pr comment 1 -b "Bors r+"',
+    'gh pr comment 1 -b "done\nbors merge"',
+  ])
+    assert.deepEqual(refused(c, ALL, OWN), ['github.write'], c)
+  for (const c of ['gh pr create -t x -b y', 'gh issue create -t x -b y', 'gh pr comment 1 -b "the neighbors build is fine"'])
+    assert.deepEqual(refused(c), [], c)
+})
+
+test('the fourth review: a branch delete pointed elsewhere by --hostname, GH_HOST or GH_REPO is a write', () => {
+  for (const c of [
+    'gh api --hostname ghe.example.com -X DELETE repos/o/r/git/refs/heads/f',
+    'gh api --hostname=ghe.example.com -X DELETE repos/o/r/git/refs/heads/f',
+    'GH_HOST=ghe.example.com gh api -X DELETE repos/o/r/git/refs/heads/f',
+    'GH_REPO=o/other gh api -X DELETE repos/o/r/git/refs/heads/f',
+    'export GH_HOST=x; gh api -X DELETE repos/o/r/git/refs/heads/f',
+    'env GH_HOST=x gh api -X DELETE repos/o/r/git/refs/heads/f',
+  ])
+    assert.deepEqual(refused(c, ALL, OWN), ['github.write'], c)
+  assert.deepEqual(refused('gh api -X DELETE repos/o/r/git/refs/heads/f', ALL, OWN), [])
 })

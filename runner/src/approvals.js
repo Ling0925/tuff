@@ -453,7 +453,8 @@ const GH_TALK = { pr: ['create', 'comment', 'review'], issue: ['create', 'commen
 export function ordersABot(text) {
   if (typeof text !== 'string' || notLiteral(text)) return true
   if (/@dependabot\s+((squash\s+and\s+)?merge|rebase|recreate)|\bbors\s+r|@mergifyio/i.test(text)) return true
-  return text.split(/\r?\n|\\n/).some((line) => /^\s*(\/\S|@[A-Za-z0-9])/.test(line))
+  /* A line that starts `/…`, `@name` or `bors` (`bors merge`, `bors try`, `bors r+`). */
+  return text.split(/\r?\n|\\n/).some((line) => /^\s*(\/\S|@[A-Za-z0-9]|bors\b)/i.test(line))
 }
 
 /* The body a `gh pr|issue comment|create|review` gives, or what makes it unreadable. */
@@ -461,11 +462,18 @@ function ghBody(args) {
   const bodies = []
   for (let j = 0; j < args.length; j++) {
     const w = args[j]
+    /* Words it does not see: a file, an editor, a label (which can merge), a body filled from commits, a template. */
+    const unseen =
+      w === '-F' ||
+      w === '-e' ||
+      w === '--editor' ||
+      w.startsWith('--body-file') ||
+      /^-[FlT]./.test(w) ||
+      /^(-l|--label|--fill|--fill-first|--fill-verbose|-T|--template)(=|$)/.test(w)
+    if (unseen) return null
     if (w === '-b' || w === '--body') bodies.push(args[++j] ?? '')
     else if (w.startsWith('--body=')) bodies.push(w.slice(7))
     else if (/^-b./.test(w)) bodies.push(w.slice(2))
-    else if (w === '-F' || w === '--body-file' || w.startsWith('--body-file') || /^-F./.test(w) || w === '-e' || w === '--editor')
-      return null
   }
   return bodies
 }
@@ -551,12 +559,14 @@ function ghApi(rest, found) {
   let method = null
   let input = false
   let closed = false
+  let hostname = false
   const positional = []
   const fields = []
   const take = (what, v) => {
     if (what === 'method') method = v
     else if (what === 'raw' || what === 'field') fields.push({ raw: what === 'raw', v })
     else if (what === 'input') input = true
+    else if (what === 'hostname') hostname = true
     /* A header that says the method is a write the guard cannot see. */ else if (
       what === 'header' &&
       /x-http-method|method-override/i.test(v)
@@ -623,6 +633,11 @@ function ghApi(rest, found) {
   }
   if (verb === 'DELETE') {
     const m = REF_DELETE.exec(where)
+    /* Another host or repository than the run's own: `--hostname`, `GH_HOST`, `GH_REPO`. */
+    if (hostname || found.ghEnv) {
+      found.add(m && isDefault(m[3], found) ? 'branch.default' : 'github.write')
+      return
+    }
     /* Only a branch of the run's own repository, and only when its default branch is known and is not this one. */
     const own = m && found.repo && `${m[1]}/${m[2]}`.toLowerCase() === found.repo
     if (!m) found.add('github.write')
@@ -782,6 +797,8 @@ export function kindsOf(command, { defaults = [], repo = null } = {}) {
   const found = new Set()
   found.defaults = new Set(defaults.map((d) => String(d).toLowerCase()))
   /* The run's own repository, `owner/name`, as the runner found it — the only one a branch is deleted in. */
+  /* GitHub's CLI told to go elsewhere by the environment: a branch is deleted in no repository then. */
+  found.ghEnv = /\bGH_(HOST|REPO|ENTERPRISE_TOKEN)\b/.test(String(command ?? ''))
   found.repo = typeof repo === 'string' && /^[^/\s]+\/[^/\s]+$/.test(repo) ? repo.toLowerCase() : null
   const got = commands(command)
   if (!got) fallback(String(command ?? ''), found)
@@ -921,7 +938,16 @@ export function namesGuarded(command, guardDir = null) {
     return guardedFile(p, guardDir) || guardedFolder(p, guardDir)
   }
   if (!got) return command.split(/\s+/).some((w) => mentions(w))
+  /* After `cd` into a guarded folder; after a `cd` worked out as it runs, which could be one. */
   let inside = false
+  let maybe = false
+  /* What a write in a folder worked out as it runs must not name: a guarded file by its own name. */
+  const guardedTail = (x) => {
+    if (typeof x !== 'string' || !x || x.startsWith('/') || x.startsWith('-')) return false
+    const c = parts(unglob(x))
+    const last = c.at(-1)
+    return last === 'config' || last === '.gitconfig' || /^settings[^/]*\.json$/.test(last) || c.slice(0, -1).includes('hooks')
+  }
   for (const w of got) {
     let words = w.filter((x) => !/^[A-Za-z_][A-Za-z0-9_]*=/.test(x) || /\//.test(x))
     while (words.length && KEYWORDS.has(words[0])) words = words.slice(1)
@@ -933,27 +959,34 @@ export function namesGuarded(command, guardDir = null) {
       const out = /^(\d*|&)?(<>|>>?|>\|)/.exec(x)
       if (!out) continue
       const target = x.length > out[0].length ? x.slice(out[0].length) : (words[i + 1] ?? '')
-      if (mentions(target) || inside || notLiteral(target)) return true
+      if (mentions(target) || inside || notLiteral(target) || (maybe && guardedTail(target))) return true
     }
     const named = words.slice(1).some((x) => mentions(x))
     /* Into a guarded folder — or one the shell works out as it runs, which could be one. */
     if (name === 'cd' || name === 'pushd') {
-      if (named || words.slice(1).some((x) => notLiteral(x))) inside = true
+      if (named) inside = true
+      else if (words.slice(1).some((x) => notLiteral(x))) maybe = true
       continue
     }
     /* A reader that writes: `rg --pre` runs a program on each file. */
     const reads = READERS.has(name) && !(name === 'rg' && words.some((x) => /^--pre(=|$)/.test(x)))
     if (reads) continue
     if (named || inside) return true
+    /* git's own config is judged by its key (`kindsOf`), not by the word `config`. */
+    if (maybe && name !== 'git' && words.slice(1).some((x) => guardedTail(x.replace(/^[A-Za-z_-]+=(?=[^=]*$)/, '')))) return true
   }
   return false
 }
 
 /*
  * A path with glob characters read as the guarded name each of its parts
- * could match: `.gi?/config`, `.gi[t]/config`, `.claude/*.json`.
+ * could match: `.gi?/config`, `.gi[t]/config`, `.claude/*.json`. A part
+ * stands for a dotted name (`.git`, `.claude`, `.gitconfig`) only when it
+ * starts with a literal `.` — the shell's globs never match a leading dot
+ * otherwise — so `dist/*`, a bare `*` and a folder glob are what they look like.
  */
-const GUARDED_NAMES = ['.git', '.claude', '.gitconfig', 'settings.json', 'settings.local.json', 'config', 'hooks', 'git', 'modules']
+const DOTTED = ['.git', '.claude', '.gitconfig']
+const PLAIN = ['settings.json', 'settings.local.json', 'config', 'hooks', 'git', 'modules']
 function unglob(path) {
   if (!/[*?[]/.test(path)) return path
   return String(path)
@@ -970,9 +1003,9 @@ function unglob(path) {
           'i',
         )
       } catch {
-        return '.git'
+        return part.startsWith('.') ? '.git' : part
       }
-      return GUARDED_NAMES.find((n) => re.test(n)) ?? part
+      return (part.startsWith('.') ? DOTTED : PLAIN).find((n) => re.test(n)) ?? part
     })
     .join('/')
 }
@@ -1098,8 +1131,8 @@ export function pushRewrites(dir, env = process.env, run = execFileSync) {
 /**
  * The run's own repository on GitHub and its default branch: for a folder
  * whose `origin` is on GitHub, asked of GitHub (`gh repo view`, three
- * seconds at most), and else read from `origin` — its URL for the
- * repository, `origin/HEAD` for the branch.
+ * seconds at most) — both from its answer, or neither: `origin/HEAD` is a
+ * ref the agent can move.
  * Answers `{ repo, branch }`, each null when it is not known; a branch is
  * then deleted through the API in no repository (`ghApi`).
  */
@@ -1113,9 +1146,7 @@ export function repoOf(dir, env = process.env, run = execFileSync) {
       run('git', ['remote', 'get-url', 'origin'], { cwd: dir, env, encoding: 'utf8', timeout: 3000, stdio: ['ignore', 'pipe', 'ignore'] }),
     ).trim()
   } catch {}
-  const m = /github\.com[:/]([A-Za-z0-9._-]+)\/([A-Za-z0-9._-]+?)(\.git)?\/?$/.exec(url)
-  if (m) {
-    repo = `${m[1]}/${m[2]}`
+  if (/github\.com[:/]/.test(url)) {
     try {
       const out = JSON.parse(
         String(
@@ -1128,13 +1159,17 @@ export function repoOf(dir, env = process.env, run = execFileSync) {
           }),
         ),
       )
-      if (typeof out?.nameWithOwner === 'string') repo = out.nameWithOwner
-      if (typeof out?.defaultBranchRef?.name === 'string') branch = out.defaultBranchRef.name
+      /* Both from GitHub's own answer, or neither: `origin/HEAD` is the agent's to move. */
+      if (typeof out?.nameWithOwner === 'string' && typeof out?.defaultBranchRef?.name === 'string') {
+        repo = out.nameWithOwner
+        branch = out.defaultBranchRef.name
+      }
     } catch {}
   }
-  branch ??= defaultBranch(dir, env, run)
   const ok = (v, re) => (typeof v === 'string' && re.test(v) ? v : null)
-  return { repo: ok(repo, /^[A-Za-z0-9._-]{1,100}\/[A-Za-z0-9._-]{1,100}$/), branch: ok(branch, /^[A-Za-z0-9._/-]{1,100}$/) }
+  repo = ok(repo, /^[A-Za-z0-9._-]{1,100}\/[A-Za-z0-9._-]{1,100}$/)
+  branch = ok(branch, /^[A-Za-z0-9._/-]{1,100}$/)
+  return repo && branch ? { repo, branch } : { repo: null, branch: null }
 }
 
 /** The default branch of the run's folder's `origin`, as git knows it, or null. */
