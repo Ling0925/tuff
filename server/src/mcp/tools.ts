@@ -2134,6 +2134,9 @@ export const ABOUT: Record<string, { title: string; readOnlyHint: boolean; destr
   comment: { title: 'Comment', ...adds },
   ask: { title: 'Ask a question with choices', ...adds },
   get_answer: { title: 'Get the answer to a question', ...reads },
+  /* An approval asked again replaces the one before; closed once is closed. */
+  ask_approval: { title: 'Ask for approval', ...adds },
+  close_question: { title: 'Close your own question', readOnlyHint: false, destructiveHint: false, idempotentHint: true },
   /* Said again, it replaces what was there: the same call twice is one status. */
   set_status: { title: 'Say what you are doing', readOnlyHint: false, destructiveHint: false, idempotentHint: true },
   send_message: { title: 'Send a message', ...adds },

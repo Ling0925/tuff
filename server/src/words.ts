@@ -194,6 +194,15 @@ export const ERRORS_FR: Record<string, string> = {
   'Someone already answered this question.': 'Quelqu’un a déjà répondu à cette question.',
   'Only an agent asks a question with choices.': 'Seul un agent pose une question à choix.',
   'No one who can see this task can be asked.': 'Personne qui voit cette tâche ne peut être interrogé.',
+  /* An agent's approval. */
+  'what (1–200 characters), kind (like github.merge) and ref are expected.':
+    'what (1 à 200 caractères), kind (comme github.merge) et ref sont attendus.',
+  'Only an agent asks for approval.': 'Seul un agent demande une autorisation.',
+  'No one who may approve this can see this task.': 'Personne qui peut approuver ceci ne voit cette tâche.',
+  'Only the agent that asked closes its question.': 'Seul l’agent qui l’a posée peut fermer sa question.',
+  'This question is closed already.': 'Cette question est déjà fermée.',
+  'An approval keeps the words it was asked with.': 'Une demande d’autorisation garde les mots avec lesquels elle a été posée.',
+  'This question was closed without an answer.': 'Cette question a été fermée sans réponse.',
   /* An agent's live status. */
   'Say what you are doing, or null to stop.': 'Dites ce que vous faites, ou null pour arrêter.',
   'A thread needs its conversation_id.': 'Un fil de discussion a besoin de son conversation_id.',
