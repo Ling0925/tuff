@@ -227,7 +227,14 @@ const unreadCount = () =>
 
 function OnThisBrowser() {
   const [key, setKey] = useState<string | null>(() => known<{ key: string | null }>('/push')?.key ?? null)
-  const [devices, setDevices] = useState<{ id: string; said: string | null }[]>([])
+  /* The other machines from the same read the screen waited for (`warmPush`),
+     so their rows are drawn with the rest: started empty, they arrived a
+     beat after the screen and pushed everything under them down — 45
+     pixels a device, in every full browser run where another test had left
+     one on the account. */
+  const [devices, setDevices] = useState<{ id: string; said: string | null }[]>(
+    () => known<{ devices?: { id: string; said: string | null }[] }>('/push')?.devices ?? [],
+  )
   const [state, setState] = useState<PushState | null>(() => recall<PushState>('push:state'))
   const [drew, setDrew] = useState<Drew | null>(null)
   const [busy, setBusy] = useState(false)
@@ -235,6 +242,7 @@ function OnThisBrowser() {
   const load = useCallback(async () => {
     const r = await ahead<{ key: string | null; devices: { id: string; said: string | null }[] }>('/push')
     setKey(r.key)
+    setDevices(r.devices ?? [])
     setState(remember('push:state', await pushState(r.key)))
     /* After, not before: `pushState` may just have told the server about this
        browser, and the list read first would not have it in. */
