@@ -154,6 +154,18 @@ Flags, or `~/.config/tuff/runner.json`. Flags win.
   settings file lets them back. For a machine or a container where you are willing to have
   the agent act freely.
 
+**Under both, pushing, deleting a branch on the remote and merging a pull
+request are refused** until a person approves it in Tuff: the agent asks
+with `ask_approval`, and the run after Approve may do that one thing once.
+Claude Code gets a `PreToolUse` hook that reads every command and its own
+deny rules; every CLI gets git's own config through the environment
+(`GIT_CONFIG_COUNT`, a `pushInsteadOf` to a transport that does not
+exist), so `git push` fails whichever way it is spelled. It is a guard
+against an agent talked into a step, not a sandbox: a remote with its own
+`pushurl`, the GitHub API through `curl`, or `gh` under a CLI other than
+Claude Code get past it. The agent approvals spec says what it does
+not stop.
+
 `trusted`, `send_output` and `"isolate_mcp": false` are read only from the
 settings file. A command line is easy to copy from somewhere without
 reading it to the end, so none can be turned on by a flag.

@@ -21,6 +21,8 @@ import {
 } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { allowedKinds, gitLock } from './approvals.js'
 import {
   ACP_CLIS,
   acpArgv,
@@ -89,13 +91,28 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
  * written), so its token stays in the runner, which forwards (`proxy.js`), and nothing of
  * Tuff's is in its environment.
  */
-export function childEnv(env, cli, token, { preset = 'careful', more = [] } = {}) {
+export function childEnv(env, cli, token, { preset = 'careful', more = [], allowed = [] } = {}) {
   const { TUFF_TOKEN, [TOKEN_ENV]: inherited, ...rest } = env
-  if (cli === 'codex') return { ...rest, [TOKEN_ENV]: token }
-  if (cli === 'agy') return rest
+  /* Every CLI, git's lock on pushing unless a person approved one for
+     this run (`approvals.js`). */
+  if (cli === 'codex') return gitLock({ ...rest, [TOKEN_ENV]: token }, allowed)
+  if (cli === 'agy') return gitLock(rest, allowed)
   /* Over ACP the agent's token goes down the pipe in `session/new`. */
-  if (ACP_CLIS.includes(cli)) return acpEnv(cli, rest, { preset, more })
-  return { ...rest, ENABLE_CLAUDEAI_MCP_SERVERS: 'false' }
+  if (ACP_CLIS.includes(cli)) return gitLock(acpEnv(cli, rest, { preset, more }), allowed)
+  return gitLock({ ...rest, ENABLE_CLAUDEAI_MCP_SERVERS: 'false' }, allowed)
+}
+
+/**
+ * Where Claude Code's hook finds the guard: beside this file, or — inside
+ * the Mac app's archive, which a process started by Claude Code may not
+ * read — a copy in the run's own folder, mode 600.
+ */
+export function guardFor(dir) {
+  const here = fileURLToPath(new URL('./guard.js', import.meta.url))
+  if (!/\.asar[/\\]/.test(here) || !dir) return here
+  for (const f of ['guard.js', 'approvals.js'])
+    writeFileSync(join(dir, f), readFileSync(fileURLToPath(new URL(`./${f}`, import.meta.url))), { mode: 0o600, flag: 'wx' })
+  return join(dir, 'guard.js')
 }
 
 /* The folders holding a run's MCP config, while it runs. Each is removed
@@ -268,6 +285,7 @@ export function writeMcpConfig(server, token, { root = runRoot() } = {}) {
   writeFileSync(file, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600, flag: 'wx' })
   return {
     file,
+    dir,
     remove() {
       rmSync(dir, { recursive: true, force: true })
       configs.delete(dir)
@@ -612,6 +630,10 @@ export function startRun({
   /* The run's CLI, which the agent's settings may choose; everything else
      — the preset, the folder, what is sent — is the machine's. */
   const settings = { ...base, cli: cliName ?? base.cli }
+  /* What a person's approval opens for this run, kept to the runner's own
+     three kinds. Nothing else of the
+     claim's reaches a lock. */
+  const allowed = allowedKinds(run.allowed)
   /* Grok Build, Cursor, and Antigravity when the file says `"acp"`: driven over ACP (`acp.js`). */
   const acp = isAcp(settings.cli, settings)
   let iso = { ours: [], unknown: false }
@@ -776,6 +798,9 @@ export function startRun({
       dirs: dirs.ok,
       /* The runner's own settings folder, its token in it and what it holds (`held.js`): not the agent's to read or change. */
       denyPaths: realAndGiven([join(home, '.config', 'tuff')]),
+      /* Claude Code's hook and rules for what a person has not approved. */
+      allowed,
+      guard: settings.cli === 'claude' ? guardFor(mcp?.dir) : null,
     })
   }
 
@@ -979,7 +1004,7 @@ export function startRun({
       if (!spawnError && !missing && a && !stopped && !closed)
         child = spawn(cli.path, a, {
           cwd: settings.dir,
-          env: childEnv(env, settings.cli, settings.token, { preset: settings.preset, more: acpMore }),
+          env: childEnv(env, settings.cli, settings.token, { preset: settings.preset, more: acpMore, allowed }),
           stdio: [acp || input ? 'pipe' : 'ignore', 'pipe', 'pipe'],
           detached: process.platform !== 'win32',
           shell: false,
