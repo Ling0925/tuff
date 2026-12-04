@@ -558,6 +558,25 @@ agent is not set to be reached by a runner on its page.
 
 ## Changes
 
+- **0.6.0** — Pushing, deleting a branch on the remote and merging a pull
+  request need a person's approval in Tuff, under every CLI and every
+  preset: the agent asks with `ask_approval`, and the run after Approve may
+  do that one thing once. Under Claude Code a hook reads each command and
+  `gh` call (gh by an allow-list: reads, comments, PRs and issues created
+  without labels; anything it cannot read counts as a write) and keeps the
+  run's settings, git config and its own files from being changed; under
+  every CLI git itself is locked against pushing (`GIT_CONFIG_*` and
+  `GIT_CONFIG_PARAMETERS`, also through Codex's environment policy). A
+  `pushInsteadOf` or `pushurl` of your own can undo that lock, so with one
+  present a CLI other than Claude Code does not start a run that is not
+  allowed to push, and says why (`push_unlocked`). The default branch can
+  never be deleted. The agent approvals spec lists what it does not
+  stop. A run woken by a task's schedule starts a fresh session and is told
+  it is a scheduled run. A CLI that is installed but will not start (such
+  as Antigravity left half-updated) is reported as broken, takes no work,
+  and its run ends with `cli_broken`; once it starts again it is found
+  without a restart.
+
 - **0.5.0** — Antigravity runs work for everybody, with no setting: it is
   offered on the agent's page and looked for every minute while missing,
   and its models are listed. Google's terms allow a subscription to be
