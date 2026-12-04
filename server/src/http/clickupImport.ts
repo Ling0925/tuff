@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { withActor } from '../db.js'
 import { allow, type AuthContext } from '../auth/context.js'
 import { Later, Refused } from '../importing.js'
-import { isNumericId, listsOf, peopleOf as clickupPeople, scan, TOKEN, type List, type Person } from '../clickup.js'
+import { isNumericId, listsChosen, listsOf, peopleOf as clickupPeople, scan, TOKEN, type List, type Person } from '../clickup.js'
 import { inPerson, Options, Pairing, pairedOf, pairingHolds } from '../importBase.js'
 import { spendOn } from './limits.js'
 import { begin, peopleOf } from './linearImport.js'
@@ -161,11 +161,12 @@ clickupImport.post('/import/clickup', async (c) => {
   /* Who's who names only people who have joined here and are not agents. */
   const holds = await withActor(ctx.actorId, ctx.workspaceId, (tx) => pairingHolds(tx, ctx.workspaceId, people))
   if (!holds) return c.json({ error: { code: 'invalid', message: 'Choose people who are in this workspace.' } }, 400)
-  /* The lists are asked again with the token, not taken from the request:
-     what is brought is what the token can see, named as ClickUp names it. */
+  /* The lists are asked again with the token, one by one, not taken from
+     the request: what is brought is what the token can see, named as
+     ClickUp names it (`listsChosen`). */
   let lists: List[]
   try {
-    lists = (await listsOf(token)).filter((l) => chosen.data.includes(l.id))
+    lists = await listsChosen(token, [...new Set(chosen.data)])
   } catch (e) {
     return c.json(failed(e), statusOf(e))
   }

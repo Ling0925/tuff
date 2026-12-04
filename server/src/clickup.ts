@@ -19,6 +19,7 @@
  * under one at `GET /comment/:id/reply`; a hundred requests a minute a
  * token on the smaller plans, `429` past it with `X-RateLimit-Reset`.
  */
+import { createHash } from 'node:crypto'
 import { Later, MAX_FILE, Refused } from './importing.js'
 
 const API = 'https://api.clickup.com/api/v2'
@@ -107,15 +108,44 @@ function waitOf(r: Response): number {
   return 60_000
 }
 
+/*
+ * When each token may ask again, after an answer that said the minute was
+ * nearly spent: kept in this process by a digest of the token, never the
+ * token itself. The wait is taken before the next request rather than
+ * after the answer: a body is read under the request's thirty-second
+ * timeout, and a minute's sleep between the headers and the body made
+ * every read after it fail.
+ */
+const resting = new Map<string, number>()
+const restKey = (token: string) => createHash('sha256').update(token).digest('hex').slice(0, 32)
+
+/* Waits for the minute to turn before asking. A person waiting on a list
+   waits a few seconds, and is told when it would be longer. */
+async function rest(token: string, inPlace: boolean): Promise<void> {
+  const key = restKey(token)
+  const until = resting.get(key)
+  if (!until) return
+  const ms = until - Date.now()
+  if (ms <= 0) {
+    resting.delete(key)
+    return
+  }
+  if (!inPlace && ms > 15_000) throw new Later(Math.max(Math.ceil(ms / 1000), 60))
+  await pace.sleep(Math.min(ms, 61_000))
+  resting.delete(key)
+}
+
 /**
  * One request to ClickUp's API with the token, and its answer.
  *
  * A short "too many" is waited out here, as a person would; a long one is
- * handed back (`Later`). Low on the minute's hundred, the next request
- * waits for the window to turn rather than spend the last of it.
+ * handed back (`Later`). Low on the minute's hundred, the answer in hand is
+ * kept and the *next* request waits for the window to turn, rather than
+ * spend the last of it.
  */
 async function ask(token: string, path: string, inPlace = true): Promise<Response> {
   for (let tries = 0; ; tries++) {
+    await rest(token, inPlace)
     const r = await fetch(`${API}${path}`, {
       headers: { authorization: token, accept: 'application/json', 'user-agent': 'Tuff' },
       redirect: 'manual',
@@ -129,11 +159,7 @@ async function ask(token: string, path: string, inPlace = true): Promise<Respons
       continue
     }
     const left = r.headers.get('x-ratelimit-remaining')
-    if (left !== null && Number(left) < 5) {
-      /* A person waiting on a list is told, not kept a minute. */
-      if (!inPlace) throw new Later(60)
-      await pace.sleep(Math.min(waitOf(r), 61_000))
-    }
+    if (left !== null && Number(left) < 5) resting.set(restKey(token), Date.now() + Math.min(waitOf(r), 61_000))
     return r
   }
 }
@@ -238,6 +264,47 @@ export async function listsOf(token: string, inPlace = false): Promise<List[]> {
     }
   }
   return out.slice(0, 2000)
+}
+
+/**
+ * The chosen lists, each asked of ClickUp by its id — one request a list,
+ * fifty at most, after one that says the token holds. Asked again at the
+ * start rather than taken from the request: what is brought is what the
+ * token can see, named as ClickUp names it. Listing every space again here
+ * cost eighty requests a minute after Find lists and Next had spent theirs.
+ * A list the token may not see is left out. Its folder, or its space when it
+ * is in none, is named as `listsOf` names it.
+ */
+export async function listsChosen(token: string, ids: string[]): Promise<List[]> {
+  const workspaces = await workspacesOf(token, false)
+  const spaces = new Map<string, string>()
+  const out: List[] = []
+  for (const id of ids.slice(0, 50)) {
+    let l: Record<string, unknown>
+    try {
+      l = await clickup<Record<string, unknown>>(token, `/list/${pathId(id)}`, false)
+    } catch (e) {
+      if (e instanceof Refused && (e.status === 401 || e.status === 403 || e.status === 404)) continue
+      throw e
+    }
+    if (!l || typeof l !== 'object' || numeric(l.id) !== id) continue
+    const f = l.folder && typeof l.folder === 'object' ? (l.folder as Record<string, unknown>) : null
+    const sp = l.space && typeof l.space === 'object' ? (l.space as Record<string, unknown>) : null
+    const sid = numeric(sp?.id)
+    let space = str(sp?.name, 200)
+    if (!space && sid) {
+      if (!spaces.has(sid)) {
+        const got = await clickup<Record<string, unknown>>(token, `/space/${pathId(sid)}`, false).catch(() => null)
+        spaces.set(sid, str(got?.name, 200) ?? 'Space')
+      }
+      space = spaces.get(sid)!
+    }
+    /* A list outside any folder sits in one ClickUp hides. */
+    const folder = f && f.hidden !== true ? str(f.name, 200) : null
+    const list = listOf(l, { workspace: workspaces.length === 1 ? workspaces[0]!.name : '', space: space ?? 'Space', folder })
+    if (list) out.push(list)
+  }
+  return out
 }
 
 export type Status = { name: string; type: string; order: number }
@@ -444,22 +511,46 @@ const commentOf = (c: Record<string, unknown>): Comment | null => {
   }
 }
 
+/* What a task's comments may hold before reading stops: what `talk` keeps
+   of them (`importKit.ts`), so the worker never holds two thousand
+   comments of four hundred thousand characters to keep two million. */
+const COMMENT_CHARS = 2_000_000
+
+/**
+ * A refusal that is about one thing, not the token: ClickUp answers `401`
+ * for a resource the token may not see ("Team not authorized") as well as
+ * for a token it no longer takes. Whether the token still holds is asked of
+ * `/team`, which every token may read: a refusal there is the token's, and
+ * ends the import.
+ */
+export async function itsOwn(token: string, e: unknown): Promise<boolean> {
+  if (!(e instanceof Refused)) return false
+  if (e.status === 403 || e.status === 404) return true
+  if (e.status !== 401) return false
+  await workspacesOf(token)
+  return true
+}
+
 /**
  * A task's comments, oldest first, each threaded reply after what it
- * answers; two thousand at most, and twenty threads' replies asked. Paged
- * twenty-five at a time by the last one's date and id: a page that does
- * not move on is the end, not a loop.
+ * answers; two thousand at most and two million characters, and twenty
+ * threads' replies asked. Paged twenty-five at a time by the last one's
+ * date and id: a page that does not move on is the end, not a loop. A
+ * thread whose replies ClickUp will not give comes without them, said
+ * through `partly`.
  */
-export async function commentsOf(token: string, task: string): Promise<Comment[]> {
+export async function commentsOf(token: string, task: string, partly: () => void = () => {}): Promise<Comment[]> {
   const top: Comment[] = []
+  let held = 0
   let start: { date: string; id: string } | null = null
-  for (let n = 0; n < 80 && top.length < 2000; n++) {
+  for (let n = 0; n < 80 && top.length < 2000 && held < COMMENT_CHARS; n++) {
     const q: string = start ? `?start=${new Date(start.date).getTime()}&start_id=${start.id}` : ''
     const page: Comment[] = listIn(await clickup<unknown>(token, `/task/${pathId(task, true)}/comment${q}`), 'comments')
       .map(commentOf)
       .filter((c): c is Comment => c !== null)
     const fresh: Comment[] = page.filter((c) => !top.some((t) => t.id === c.id))
     top.push(...fresh)
+    for (const c of fresh) held += c.text.length
     if (page.length < 25 || !fresh.length) break
     const last: Comment = page[page.length - 1]!
     start = { date: last.date, id: last.id }
@@ -469,13 +560,23 @@ export async function commentsOf(token: string, task: string): Promise<Comment[]
   let threads = 0
   for (const c of top) {
     out.push(c)
-    if (!c.replies || threads >= 20 || out.length >= 2000) continue
+    if (!c.replies || threads >= 20 || out.length >= 2000 || held >= COMMENT_CHARS) continue
     threads += 1
-    const replies = listIn(await clickup<unknown>(token, `/comment/${pathId(c.id)}/reply`), 'comments')
+    let got: unknown
+    try {
+      got = await clickup<unknown>(token, `/comment/${pathId(c.id)}/reply`)
+    } catch (e) {
+      if (!(await itsOwn(token, e))) throw e
+      partly()
+      continue
+    }
+    const replies = listIn(got, 'comments')
       .map(commentOf)
       .filter((r): r is Comment => r !== null)
       .sort((a, b) => a.date.localeCompare(b.date))
-    out.push(...replies.slice(0, 200))
+      .slice(0, 200)
+    for (const r of replies) held += r.text.length
+    out.push(...replies)
   }
   return out.slice(0, 2000)
 }

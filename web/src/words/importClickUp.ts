@@ -3,8 +3,8 @@ import { say } from '../data/words.js'
 /** Bringing work across from ClickUp — `ui/import/ClickUp.tsx`. */
 export const IMPORT_CLICKUP = say({
   hint: [
-    'Each list becomes a project, with its tasks, statuses, tags, subtasks, checklists, comments and attachments.',
-    'Chaque liste devient un projet, avec ses tâches, statuts, tags, sous-tâches, checklists, commentaires et pièces jointes.',
+    'Each list becomes a project, with its tasks, statuses, tags, subtasks, checklists and comments.',
+    'Chaque liste devient un projet, avec ses tâches, statuts, tags, sous-tâches, checklists et commentaires.',
   ],
   key: ['ClickUp API token', 'Jeton d’API ClickUp'],
   where: [

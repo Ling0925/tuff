@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import postgres from 'postgres'
 import { app } from '../src/http/routes.js'
 import { importWork } from '../src/importWork.js'
-import { inStore, msOf, pace, taskOf } from '../src/clickup.js'
+import { commentsOf, inStore, msOf, pace, taskOf } from '../src/clickup.js'
 import { estimateOf } from '../src/clickupWork.js'
 import { namesOf } from '../src/http/clickupImport.js'
 import { issueAccessToken } from '../src/auth/tokens.js'
@@ -116,6 +116,22 @@ const TASKS_L1 = () => [
   task({ id: 'away1', custom_id: 'OPS-1', name: 'Lives elsewhere', list: { id: '777', name: 'Elsewhere' } }),
   task({ id: 'arch1', custom_id: 'DEV-9', name: 'Archived', archived: true }),
 ]
+/* A list of one task with twenty-five checklist items: written in requests of ten. */
+const L3 = '903'
+const TASKS_L3 = () => [
+  task({
+    id: 'big1',
+    name: 'Launch',
+    list: { id: L3, name: 'Launch' },
+    checklists: [
+      {
+        id: 'cl9',
+        name: 'Steps',
+        items: Array.from({ length: 25 }, (_, n) => ({ id: `k${n + 1}`, name: `Step ${n + 1}`, resolved: n < 3 })),
+      },
+    ],
+  }),
+]
 const TASKS_L2 = () => [task({ id: 'z1', name: 'Plain', list: { id: L2, name: 'Website' }, assignees: [2] })]
 
 type Asked = { url: string; auth: string | null; redirect: string | undefined }
@@ -136,7 +152,16 @@ let clickup: {
   gone?: string
   /** The workspaces answered with a body too large to read. */
   huge?: boolean
+  /** Paths refused with a 401 about that thing, not the token. */
+  deny?: RegExp
+  /** `/team` answered this many times more, then refused: the token revoked. */
+  teamOk?: number
+  /** A task whose comments answer "wait an hour", once. */
+  laterOn?: string | undefined
 } = {}
+
+/* What happened, in order: a low answer's body read, a wait. */
+const events: string[] = []
 
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } })
@@ -185,7 +210,26 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
   const low = clickup.low
   clickup.low = undefined
   const path = url.pathname.replace('/api/v2', '')
-  const ok = (body: unknown) => json(body, 200, low ?? {})
+  /* A low answer's body says when it is read: before any wait, or the
+     request's timeout runs through the wait. */
+  const ok = (body: unknown) =>
+    low
+      ? new Response(
+          new ReadableStream({
+            pull(c) {
+              events.push('read')
+              c.enqueue(new TextEncoder().encode(JSON.stringify(body)))
+              c.close()
+            },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json', ...low } },
+        )
+      : json(body)
+  if (clickup.deny?.test(path)) return json({ err: 'Team not authorized', ECODE: 'OAUTH_027' }, 401)
+  if (path === '/team' && clickup.teamOk !== undefined) {
+    if (clickup.teamOk <= 0) return json({ err: 'Token invalid', ECODE: 'OAUTH_025' }, 401)
+    clickup.teamOk -= 1
+  }
   if (path === '/team') {
     if (clickup.huge) return new Response(`{"teams":[${'"x",'.repeat(7_000_000)}"x"]}`, { status: 200 })
     return ok({ teams: [{ id: WS, name: 'Acme', members: [{ user: ana() }, { user: ben }, { user: stranger }] }] })
@@ -194,10 +238,14 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
   if (path === '/space/21/folder')
     return ok({ folders: [{ id: '31', name: 'Product', lists: [{ id: L1, name: 'Website', task_count: 6 }] }] })
   if (path === '/space/21/list') return ok({ lists: [{ id: L2, name: 'Website', task_count: 1 }] })
+  if (path === '/space/21') return ok({ id: '21', name: 'Engineering' })
   if (path === `/list/${L1}`) {
     return ok({
       id: L1,
       name: 'Website',
+      task_count: 6,
+      folder: { id: '31', name: 'Product', hidden: false, access: true },
+      space: { id: '21', access: true },
       statuses: [
         { status: 'to do', type: 'open', orderindex: 1, color: '#ccc' },
         { status: 'backlog', type: 'open', orderindex: 0, color: '#ccc' },
@@ -210,17 +258,27 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
   if (path === `/list/${L2}`) {
     return ok({
       id: L2,
+      name: 'Website',
+      task_count: 1,
+      // A list outside any folder sits in a hidden one.
+      folder: { id: '32', name: 'hidden', hidden: true, access: true },
+      space: { id: '21', access: true },
       statuses: [
         { status: 'open', type: 'open', orderindex: 0 },
-        { status: 'complete', type: 'closed', orderindex: 1 },
+        // Longer than a state's id may be.
+        { status: `waiting on ${'x'.repeat(150)}`, type: 'custom', orderindex: 1 },
+        { status: 'complete', type: 'closed', orderindex: 2 },
       ],
     })
+  }
+  if (path === `/list/${L3}`) {
+    return ok({ id: L3, name: 'Launch', folder: { id: '33', name: 'hidden', hidden: true }, space: { id: '21' }, statuses: [] })
   }
   const list = /^\/list\/([0-9]+)\/task$/.exec(path)
   if (list) {
     if (clickup.redirectList) return new Response(null, { status: 302, headers: { location: 'https://evil.example/steal' } })
     if (clickup.shapeless) return ok({ detail: 'Something else entirely.' })
-    const all = list[1] === L1 ? TASKS_L1() : list[1] === L2 ? TASKS_L2() : []
+    const all = list[1] === L1 ? TASKS_L1() : list[1] === L2 ? TASKS_L2() : list[1] === L3 ? TASKS_L3() : []
     if (clickup.stuck) return ok({ tasks: all, last_page: false })
     const page = Number(url.searchParams.get('page'))
     return ok({ tasks: page === 0 ? all : [], last_page: true })
@@ -228,6 +286,19 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
   const gone = /^\/task\/([a-z0-9]+)/.exec(path)
   if (gone && gone[1] === clickup.gone) return json({ err: 'Task not found', ECODE: 'ITEM_013' }, 404)
   const comments = /^\/task\/([a-z0-9]+)\/comment$/.exec(path)
+  if (comments && comments[1] === clickup.laterOn) {
+    clickup.laterOn = undefined
+    return json({ err: 'Rate limit reached' }, 429, { 'retry-after': '3600' })
+  }
+  if (comments?.[1] === 'long1') {
+    // Endless pages of long comments: reading stops at what a task keeps.
+    const before = Number(url.searchParams.get('start_id') ?? 100_000)
+    return ok({
+      comments: Array.from({ length: 25 }, (_, n) =>
+        comment(before - 1 - n, 'w'.repeat(100_000), `2026-10-0${1 + (n % 9)}T00:00:00Z`, ben),
+      ),
+    })
+  }
   if (comments) {
     if (comments[1] === 'abc3') {
       return ok({
@@ -266,6 +337,7 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
 
 const slept: number[] = []
 pace.sleep = async (ms: number) => {
+  events.push('sleep')
   slept.push(ms)
 }
 
@@ -329,7 +401,9 @@ test('ClickUp lists come across with their custom numbers, statuses, people, tag
     ],
   )
 
-  // A list the token cannot see is not brought, whatever the request named.
+  // A list the token cannot see is not brought, whatever the request named;
+  // the start asks each chosen list by its id, not every space again.
+  asked.length = 0
   const started = await call('/import/clickup', me.token, {
     token: TOKEN,
     teams: [L1, L2, '999999'],
@@ -338,6 +412,9 @@ test('ClickUp lists come across with their custom numbers, statuses, people, tag
   })
   assert.equal(started.status, 202)
   const { id } = (await started.json()) as { id: string }
+  const paths = asked.map((a) => new URL(a.url).pathname)
+  assert.ok(paths.includes(`/api/v2/list/${L1}`) && paths.includes('/api/v2/list/999999'))
+  assert.ok(!paths.some((x) => x.includes('/folder')))
   asked.length = 0
   assert.equal(await turns(id, 12), 'done')
 
@@ -605,6 +682,7 @@ test('the minute’s limit is waited out in place, a long wait handed back, and 
   const me = await makeOwner()
   const id = await start(me.token, { teams: [L2] })
   slept.length = 0
+  events.length = 0
   // Refused until the minute turns, said as a moment in seconds; then, asked again, low on what is left.
   const now = Math.floor(Date.now() / 1000)
   clickup = {
@@ -613,6 +691,8 @@ test('the minute’s limit is waited out in place, a long wait handed back, and 
   }
   assert.equal(await turns(id, 12), 'done')
   assert.equal(slept.length, 2)
+  // The low answer was read whole before the wait, which came before the next request.
+  assert.deepEqual(events.slice(0, 3), ['sleep', 'read', 'sleep'])
   assert.ok(slept[0]! > 5_000 && slept[0]! <= 9_000, String(slept[0]))
   assert.ok(slept[1]! > 15_000 && slept[1]! <= 21_000, String(slept[1]))
 
@@ -798,4 +878,85 @@ test('ClickUp’s shapes are held: ids, times, estimates and names', () => {
     ]).map((l) => l.name),
     ['F › Backlog', 'T › backlog', 'Bugs'],
   )
+})
+
+/* Review of 4 December: a page taken up again after a wait part-way through it is not "the same page again". */
+test('a long wait part-way through a page is taken up again, and every task comes once', async () => {
+  const me = await makeOwner()
+  const id = await start(me.token, { teams: [L1] })
+  // DEV-3 is written, then DEV-5's comments say wait an hour.
+  clickup = { laterOn: 'abc5' }
+  try {
+    assert.equal(await turns(id, 12), 'done')
+  } finally {
+    clickup = {}
+  }
+  const tasks = await owner<{ number: number }[]>`
+    select t.number from task t join project p on p.id = t.project_id where p.import_id = ${id} order by t.number`
+  assert.deepEqual(
+    tasks.map((t) => t.number),
+    [3, 5, 7, 8, 9, 10],
+  )
+  const [row] = await owner<{ report: Record<string, number> }[]>`select report from linear_import where id = ${id}`
+  assert.equal(row!.report.tasks, 6)
+})
+
+test('a task taken up again part-way through its checklist brings the rest of its items, once', async () => {
+  const me = await makeOwner()
+  const id = await start(me.token, { teams: [L3] })
+  // The second request of the task's items is answered "busy": the turn waits.
+  const send = app.request.bind(app)
+  let pages = 0
+  app.request = ((input: string | URL | Request, init?: RequestInit) => {
+    if (String(input).endsWith('/api/import/linear/issues') && ++pages === 2) {
+      return new Response(JSON.stringify({ error: { code: 'busy' } }), { status: 503, headers: { 'retry-after': '5' } })
+    }
+    return send(input as string, init)
+  }) as typeof app.request
+  try {
+    assert.equal(await turns(id, 12), 'done')
+  } finally {
+    app.request = send
+  }
+  assert.ok(pages >= 3, String(pages))
+  const parts = await owner<{ title: string; done: boolean }[]>`
+    select t.title, t.completed_at is not null as done from task t join project p on p.id = t.project_id
+    where p.import_id = ${id} and t.parent_id is not null order by t.number`
+  assert.equal(parts.length, 25)
+  assert.equal(new Set(parts.map((x) => x.title)).size, 25)
+  assert.equal(parts.filter((x) => x.done).length, 3)
+})
+
+test('a 401 about one task is that task coming without its comments; a 401 the token gets everywhere ends it', async () => {
+  const me = await makeOwner()
+  const one = await start(me.token, { teams: [L1] })
+  clickup = { deny: /^\/task\/abc3\/comment$/ }
+  try {
+    assert.equal(await turns(one, 12), 'done')
+  } finally {
+    clickup = {}
+  }
+  const [row] = await owner<{ report: Record<string, number> }[]>`select report from linear_import where id = ${one}`
+  assert.equal(row!.report.items_partial, 1)
+  assert.equal(row!.report.comments, 30)
+
+  // Another workspace, so nothing of the list is there yet and DEV-3's comments are asked.
+  const other = await makeOwner()
+  const two = await start(other.token, { teams: [L1] })
+  // The token is taken back after the first turn's people are read.
+  clickup = { deny: /^\/task\/abc3\/comment$/, teamOk: 1 }
+  try {
+    assert.equal(await turns(two, 12), 'failed')
+  } finally {
+    clickup = {}
+  }
+  const [ended] = await owner<{ error: string; key_enc: string | null }[]>`select error, key_enc from linear_import where id = ${two}`
+  assert.deepEqual(ended, { error: 'ClickUp stopped accepting the key.', key_enc: null })
+})
+
+test('a task’s comments stop being read at what a task keeps', async () => {
+  asked.length = 0
+  const got = await commentsOf(TOKEN, 'long1')
+  assert.equal(got.length, 25)
+  assert.equal(asked.filter((a) => a.url.includes('/task/long1/comment')).length, 1)
 })

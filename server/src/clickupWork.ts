@@ -2,6 +2,7 @@ import {
   attachmentsOf,
   commentsOf,
   fromStore,
+  itsOwn,
   numberOf,
   peopleOf,
   scan,
@@ -47,7 +48,8 @@ const named = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 /**
  * What a run has read once and keeps for its next turns, in this worker's
  * memory: the people, each list's statuses, the last page read of each
- * list (so one given back again stops the import rather than looping), and
+ * list, by where it was and what it held (so the next page given back as
+ * the same one stops the import rather than looping), and
  * the files already put for the task being read, so a wait part-way
  * through it does not upload them twice. Read again only after a restart.
  * Kept for a few runs, a day at most.
@@ -56,7 +58,7 @@ type Run = {
   at: number
   people?: Map<string, Person>
   statuses: Map<string, Status[]>
-  previous: Map<string, string>
+  previous: Map<string, { phase: string; page: number; ids: string }>
   put: Map<string, string>
 }
 const RUNS = new Map<string, Run>()
@@ -75,13 +77,14 @@ function runOf(id: string): Run {
 }
 
 /* One task's comments or files that ClickUp no longer gives — the task
-   deleted or moved out of the token's sight since the list was read — are
-   nothing for that task, counted; never the end of the import. */
-async function orNothing<T>(ask: () => Promise<T[]>, gone: { partial: boolean }): Promise<T[]> {
+   deleted or moved out of the token's sight since the list was read, or a
+   `401` about that task and not the token (`itsOwn`) — are nothing for that
+   task, counted; never the end of the import. */
+async function orNothing<T>(token: string, ask: () => Promise<T[]>, gone: { partial: boolean }): Promise<T[]> {
   try {
     return await ask()
   } catch (e) {
-    if (e instanceof Refused && (e.status === 404 || e.status === 403)) {
+    if (await itsOwn(token, e)) {
       gone.partial = true
       return []
     }
@@ -118,12 +121,17 @@ export function clickupTurn(job: Claimed, token: string): Promise<number> {
         statuses = await statusesOf(token, team.id)
         run.statuses.set(team.id, statuses)
       }
+      /* Known to the door by their place, not their name: a status's name
+         may be longer than a state's id may be. */
       const states: { id: string; name: string; type: string; position: number }[] = []
+      const stateOf = new Map<string, string>()
       for (const [at, s] of statuses.entries()) {
-        if (states.some((x) => x.name.toLowerCase() === s.name.toLowerCase())) continue
-        states.push({ id: s.name, name: named(s.name), type: kindOf(s), position: Number.isFinite(s.order) ? s.order : at })
+        const key = s.name.toLowerCase()
+        if (stateOf.has(key)) continue
+        stateOf.set(key, named(s.name))
+        states.push({ id: `s${at}`, name: named(s.name), type: kindOf(s), position: Number.isFinite(s.order) ? s.order : at })
       }
-      if (!states.length) states.push({ id: 'to do', name: 'To do', type: 'unstarted', position: 0 })
+      if (!states.length) states.push({ id: 's0', name: 'To do', type: 'unstarted', position: 0 })
       if (!p.project_id) {
         /* Before the project is made: whether any task had several people
            (`one-assignee.md`), and whether every task keeps a custom id of
@@ -143,7 +151,6 @@ export function clickupTurn(job: Claimed, token: string): Promise<number> {
         p.cursor = 'top:0'
         await save()
       }
-      const stateOf = new Map(states.map((s) => [s.id.toLowerCase(), s.name]))
       const kindIn = new Map(statuses.map((s) => [s.name.toLowerCase(), s.type]))
       for (;;) {
         if (pages.n >= PAGES) {
@@ -153,32 +160,49 @@ export function clickupTurn(job: Claimed, token: string): Promise<number> {
         const at = whereOf(p.cursor)
         if (at.page >= MAX_PAGES) throw new Refused(502, 'ClickUp’s list did not end.')
         const read = await tasksOf(token, team.id, at.page, { markdown: true })
-        /* A page given back again — ClickUp not reading `page` — stops the
-           import rather than reading the same hundred for ever. */
+        /* The next page given back as the one before it — ClickUp not
+           reading `page` — stops the import rather than reading the same
+           hundred for ever. Only the next: the same page read again, after
+           a wait or a failure part-way through it, is a page taken up
+           again, and gives what it gave. */
         const ids = read.tasks.map((t) => t.id).join(',')
         const was = run.previous.get(team.id)
-        if (ids && was === `${at.phase}:${ids}`) throw new Refused(502, 'ClickUp gave the same page again.')
-        run.previous.set(team.id, `${at.phase}:${ids}`)
+        if (ids && was && was.phase === at.phase && at.page === was.page + 1 && was.ids === ids) {
+          throw new Refused(502, 'ClickUp gave the same page again.')
+        }
+        run.previous.set(team.id, { phase: at.phase, page: at.page, ids })
         /* Archived tasks are not brought, and a task added to this list
            from another comes once, from its home list. */
         const mine = read.tasks.filter(
           (t) => !t.archived && (!t.list || t.list === team.id) && (at.phase === 'top' ? !t.parent : Boolean(t.parent)),
         )
-        /* What came already is known by ClickUp's own id, never by its number. */
-        const { origins } = mine.length
-          ? await ours<{ origins: string[] }>('/import/linear/have', {
-              project_id: p.project_id,
-              numbers: [],
-              origins: mine.map((t) => t.id),
-            })
-          : { origins: [] as string[] }
-        const fresh = mine.filter((t) => !origins.includes(t.id))
+        /* What came already is known by ClickUp's own id, never by its
+           number — a top task's checklist items too: a task is written with
+           its items in requests of ten, and one taken up again part-way
+           through them brings the rest. */
+        const checksOf = (t: Task) => (at.phase === 'top' ? t.checks.map((c) => checkOf(t, c)) : [])
+        const wanted = mine.flatMap((t) => [t.id, ...checksOf(t).map((c) => c.origin)])
+        const there = new Set<string>()
+        for (let i = 0; i < wanted.length; i += 1000) {
+          const { origins } = await ours<{ origins: string[] }>('/import/linear/have', {
+            project_id: p.project_id,
+            numbers: [],
+            origins: wanted.slice(i, i + 1000),
+          })
+          for (const o of origins) there.add(o)
+        }
+        /* A task already here with items still to come: only those. */
+        for (const t of mine.filter((t) => there.has(t.id))) {
+          const missing = checksOf(t).filter((c) => !there.has(c.origin))
+          if (missing.length) await writePage(job, kit, p, missing)
+        }
+        const fresh = mine.filter((t) => !there.has(t.id))
         for (const [n, t] of fresh.entries()) {
           p.reading = n
           if (n % 5 === 0) await save()
           const gone = { partial: false }
           const talked = talk(
-            (await orNothing<Comment>(() => commentsOf(token, t.id), gone)).map((c) => ({
+            (await orNothing<Comment>(token, () => commentsOf(token, t.id, () => (gone.partial = true)), gone)).map((c) => ({
               body: c.text,
               createdAt: c.date,
               user: said(c.user),
@@ -186,7 +210,7 @@ export function clickupTurn(job: Claimed, token: string): Promise<number> {
             'clickup',
           )
           /* The list leaves files out: they are asked of the task itself, only when they are wanted. */
-          const attached = kit.files ? await orNothing<Attachment>(() => attachmentsOf(token, t.id), gone) : []
+          const attached = kit.files ? await orNothing<Attachment>(token, () => attachmentsOf(token, t.id), gone) : []
           if (gone.partial) kit.left('items_partial')
           const number = numberOf(t, p.prefix ?? null)
           const type = t.statusType ?? (t.status ? kindIn.get(t.status.toLowerCase()) : undefined) ?? null
@@ -219,28 +243,7 @@ export function clickupTurn(job: Claimed, token: string): Promise<number> {
           }
           /* A checklist on a top task is its parts, ticked as they were;
              on a part, it stays in the part's words (`bodyOf`). */
-          const checks =
-            at.phase === 'top'
-              ? t.checks.map((c) => ({
-                  origin: `check:${c.id}`.slice(0, 100),
-                  parentOrigin: t.id,
-                  title: c.name.slice(0, 1000),
-                  body: '',
-                  priority: 0,
-                  dueDate: null,
-                  startDate: null,
-                  createdAt: t.created ?? new Date().toISOString(),
-                  completedAt: c.done ? (t.done ?? t.created ?? new Date().toISOString()) : null,
-                  state: null,
-                  assignee: null,
-                  assignees: [],
-                  creator: null,
-                  labels: [],
-                  cycle: null,
-                  parent: null,
-                  comments: [],
-                }))
-              : []
+          const checks = checksOf(t)
           await writePage(job, kit, p, [issue, ...checks])
           /* Written: what was put for it is the task's now. */
           run.put.clear()
@@ -266,6 +269,29 @@ export function clickupTurn(job: Claimed, token: string): Promise<number> {
     RUNS.delete(job.id)
     return 'done'
   })
+}
+
+/** A checklist's item, as a part of its task: its own origin, ticked as it was. */
+function checkOf(t: Task, c: Task['checks'][number]) {
+  return {
+    origin: `check:${c.id}`.slice(0, 100),
+    parentOrigin: t.id,
+    title: c.name.slice(0, 1000),
+    body: '',
+    priority: 0,
+    dueDate: null,
+    startDate: null,
+    createdAt: t.created ?? new Date().toISOString(),
+    completedAt: c.done ? (t.done ?? t.created ?? new Date().toISOString()) : null,
+    state: null,
+    assignee: null,
+    assignees: [],
+    creator: null,
+    labels: [],
+    cycle: null,
+    parent: null,
+    comments: [],
+  }
 }
 
 /** A time estimate in ClickUp's milliseconds, as a person says it: `2h`, `1h 30m`, `45m`. */
