@@ -674,18 +674,38 @@ export function tuffServer(given: Call, site: string, reader?: Reader): McpServe
    */
   made.my_tasks = server.tool(
     'my_tasks',
-    'The tasks assigned to you, across every project: handle, title, project, list and due date, and each project’s instructions for agents when it has them. Open ones unless include_done.',
+    'The tasks assigned to you, across every project: handle, title, project, list and due date, and each project’s instructions for agents when it has them. Open ones unless include_done. A task with scheduled_run runs on a schedule and its time has come, whatever list it is in, done ones included: do the work it asks for again now, comment what you did, then mark_read its note_id.',
     { include_done: z.boolean().optional() },
     async ({ include_done }) => {
-      const { tasks } = (await call('/api/my/tasks?tab=assigned')) as {
-        tasks: { number: number; project_id: string; project_key: string; project_slug: string; completed_at: string | null }[]
-      }
+      const [{ tasks }, notes] = await Promise.all([
+        call('/api/my/tasks?tab=assigned') as Promise<{
+          tasks: {
+            id: string
+            number: number
+            project_id: string
+            project_key: string
+            project_slug: string
+            completed_at: string | null
+          }[]
+        }>,
+        /* The wakes by a task's time not yet read. */
+        (
+          call('/api/inbox?unread=1&limit=100') as Promise<{
+            notifications: { id: string; kind: string | null; object_type: string; object_id: string; created_at: string }[]
+          }>
+        ).catch(() => ({ notifications: [] })),
+      ])
+      const due = new Map<string, { at: string; note_id: string }>()
+      for (const n of notes.notifications)
+        if (n.kind === 'scheduled' && n.object_type === 'task' && !due.has(n.object_id))
+          due.set(n.object_id, { at: n.created_at, note_id: n.id })
       const ws = await workspace()
       const shown = tasks
-        .filter((t) => include_done || !t.completed_at)
+        .filter((t) => include_done || !t.completed_at || due.has(t.id))
         .map((t) => ({
           handle: `${t.project_key}-${t.number}`,
           ...t,
+          ...(due.has(t.id) ? { scheduled_run: due.get(t.id) } : {}),
           url: `${site}/${ws}/${t.project_slug}/tasks/${t.number}`,
         }))
       /* Each project the tasks are in, asked once for what its agents

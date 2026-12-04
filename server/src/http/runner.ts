@@ -338,6 +338,7 @@ type Taken = {
   path: string | null
   by_name: string | null
   session_id: string | null
+  scheduled_for: string | null
   agent_cli: string
   agent_model: string | null
   agent_thinking: string | null
@@ -364,6 +365,9 @@ function take(ctx: AuthContext, b: z.infer<typeof Claim>): Promise<Taken | null>
       picked as (
         select q.id from agent_run q
         where q.agent_id = ${ctx.actorId} and q.workspace_id = ${ctx.workspaceId} and q.state = 'queued'
+          /* A scheduled run past its wait is not taken, even before the
+             worker ends it as missed. */
+          and (q.expires_at is null or q.expires_at > now())
           and not exists (
             select 1 from agent_run x
             where x.agent_id = q.agent_id and x.object_id = q.object_id and x.state = 'running')
@@ -385,8 +389,12 @@ function take(ctx: AuthContext, b: z.infer<typeof Claim>): Promise<Taken | null>
       )
       select t.id, t.reason, t.object_type::text as object_type, t.object_id, t.project_id, t.agent_id,
              t.handle, t.title, t.path, a.name as by_name,
+             ${tx.unsafe(at('t.scheduled_for'))} as scheduled_for,
+             /* A scheduled run starts afresh: a weekly job read through every
+                week before it would cost more each time and see less. */
              (select p.session_id from agent_run p
-              where p.agent_id = t.agent_id and p.object_id = t.object_id and p.id <> t.id
+              where t.scheduled_for is null
+                and p.agent_id = t.agent_id and p.object_id = t.object_id and p.id <> t.id
                 and p.state in ('done', 'failed', 'stopped') and p.session_id is not null
                 /* A session resumes only in the CLI that made it. */
                 and p.cli = (select cli from me)
@@ -481,6 +489,7 @@ runner.post('/runner/claim', async (c) => {
             link: `${site}${path}`,
             path,
             session_id: r.session_id,
+            scheduled_for: r.scheduled_for,
             /* How to run it, as its manager set it: values the runner
                maps itself, never a flag. */
             agent: { cli: r.agent_cli, model: r.agent_model, thinking: r.agent_thinking },
@@ -687,6 +696,8 @@ type Row = {
   title: string | null
   reason: string
   by_name: string | null
+  scheduled_for: string | null
+  run_now: boolean
   state: string
   queued_at: string
   started_at: string | null
@@ -736,6 +747,7 @@ function runRows(tx: Tx, which: Which, cursor: { at: string; id: string | null }
     select r.id, r.agent_id, ga.name as agent_name, ga.avatar_key as agent_avatar,
            r.object_type::text as object_type, r.object_id, r.project_id, r.handle, r.title, r.reason,
            b.name as by_name, r.state,
+           ${tx.unsafe(at('r.scheduled_for'))} as scheduled_for, r.run_now,
            ${tx.unsafe(at('r.queued_at'))} as queued_at, ${tx.unsafe(at('r.started_at'))} as started_at,
            ${tx.unsafe(at('r.finished_at'))} as finished_at,
            r.machine, r.cli, r.cli_version, r.model,

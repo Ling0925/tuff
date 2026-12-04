@@ -56,6 +56,7 @@ const MATRIX: [Action, Record<Who, boolean>][] = [
   ['post.seen', { owner: true, member: true }],
   ['file.seen', { owner: true, member: true }],
   ['message.schedule', { owner: true, member: true }],
+  ['task.schedule', { owner: true, member: true }],
 ]
 
 for (const [action, expected] of MATRIX) {
@@ -621,6 +622,17 @@ test('a reminder is for a person, through a token too, and never an agent’s or
       assert.equal(can(action, base(role, { board: true })), false, `${role} on a board on ${action}`)
       assert.equal(can(action, base(role, { feedbackPage: true, onItsPage: true })), false, `${role} on a feedback page on ${action}`)
     }
+  }
+})
+
+test('a task’s time is a person’s own press: never a token’s, an agent’s, a link’s or an unproved address’s', () => {
+  for (const role of Role.options) {
+    assert.equal(can('task.schedule', base(role, { inProject: true })), true, `${role}`)
+    assert.equal(can('task.schedule', base(role, { viaMcp: true, plan: 'team' })), false, `${role} through a token`)
+    assert.equal(can('task.schedule', base(role, { agent: true })), false, `${role} as an agent`)
+    assert.equal(can('task.schedule', base(role, { board: true })), false, `${role} on a board`)
+    assert.equal(can('task.schedule', base(role, { feedbackPage: true, onItsPage: true })), false, `${role} on a feedback page`)
+    assert.equal(can('task.schedule', base(role, { unproved: true })), false, `${role} unproved`)
   }
 })
 

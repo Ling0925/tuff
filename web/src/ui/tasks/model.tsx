@@ -2,7 +2,7 @@ import { generateKeyBetween } from 'fractional-indexing'
 import { dayMonth } from '../../data/words.js'
 import { TASKS as W } from '../../words/tasks.js'
 import { type Priority, type Label, PRIORITIES } from '../kit.jsx'
-import type { Repeat } from '@tracker/shared-schema'
+import type { Repeat, RepeatAt } from '@tracker/shared-schema'
 
 /* What a task looks like given to these people, before the server says so:
    the list, and the first of it, which the server works out. */
@@ -48,6 +48,10 @@ export type Task = {
   waiting_on?: string[]
   /** How it repeats, or nothing. */
   repeat?: Repeat | null
+  /** The time on its repeat, who set it and its next run. */
+  repeat_at?: RepeatAt | null
+  repeat_by?: string | null
+  repeat_run_at?: string | null
 }
 
 /** The copy for showing, signed for this reader, and its size or nothing. */

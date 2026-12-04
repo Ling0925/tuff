@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { BODY_MOST, RichBody } from './body.js'
 import { applyEdits, EDITS_MOST, EditRefused, WORDS_MOST } from '../mcp/edits.js'
 import { doneBefore, EditIdReused, editHash } from '../editIds.js'
-import { ListColor, ListIcon, Priority, Repeat, datesInOrder } from '@tracker/shared-schema'
+import { ListColor, ListIcon, Priority, Repeat, RepeatAtInput, datesInOrder, type RepeatAt } from '@tracker/shared-schema'
 import { v7 as uuidv7 } from 'uuid'
 import { generateKeyBetween, generateNKeysBetween } from 'fractional-indexing'
 import { withActor, type Tx } from '../db.js'
@@ -23,6 +23,7 @@ import { used } from './used.js'
 import { notTaking, notTakenAnswer, type NotTaken } from '../intake.js'
 import { liveStatuses } from '../doing.js'
 import { runsOfTask } from './runner.js'
+import { maySchedule, nextRunOf, scheduleToStore, tooSoon, waitUntil, wakeAgents } from '../schedule.js'
 import { keptOf, oneAssignee, refusesSeveral, severalAllowed } from '../oneAssignee.js'
 
 type Vars = { ctx: AuthContext }
@@ -210,6 +211,9 @@ const Body = z.object({
   /* How it repeats, or null to stop. Stored
      whole: a part left out is read off the due date it is saved with. */
   repeat: Repeat.nullish(),
+  /* The time on it, which wakes the agents on it by itself, or null to take
+     it off. A person's, in a session. */
+  repeat_at: RepeatAtInput.nullish(),
 })
 
 /** A uuid as the database writes one. */
@@ -236,6 +240,8 @@ const listColumns = (tx: Tx) => tx`
              t.priority, t.starts_at, t.ends_at, t.sort_key, t.cycle_id,
              t.completed_at, t.decided_at, t.author_id, t.parent_id, t.updated_at,
              t.created_at, t.repeat,
+             /* The time on it, who set it and when it runs next. */
+             t.repeat_at, t.repeat_by, t.repeat_run_at,
              /* The start of its description as plain words, kept by the
                 database beside the body (migration 332) -- not the body,
                 which a list of ten thousand would carry whole. */
@@ -793,12 +799,23 @@ tasks.post('/projects/:projectId/tasks', async (c) => {
         { starts_on: body.data.starts_on ?? null, due_on: body.data.due_on ?? null },
       )
       const rule = await ruleToStore(tx, ctx, body.data.repeat ?? null, dates.due_on)
+      /* The time on it: beside a rule with days, a person's, and every agent
+         on it taking work from them. */
+      let at: RepeatAt | null = null
+      if (body.data.repeat_at) {
+        if (!rule || rule.from === 'done' || parent) return 'schedule_invalid' as const
+        const may = await maySchedule(tx, ctx, projectId, assignees)
+        if (may === 'forbidden') return 'forbidden' as const
+        if (may !== 'ok') return may
+        at = await scheduleToStore(tx, ctx, body.data.repeat_at)
+      }
+      const runAt = at ? nextRunOf(rule, at) : null
       /* A draft it names is named without its title. */
       if (body.data.body) body.data.body = await veilDocrefs(tx, body.data.body)
       await tx`
       insert into task (id, workspace_id, project_id, author_id, parent_id, list_id,
                         title, body, assignee_ids, due_on, starts_on, priority, starts_at, ends_at,
-                        cycle_id, sort_key, repeat)
+                        cycle_id, sort_key, repeat, repeat_at, repeat_run_at)
       values (${id}, ${ctx.workspaceId}, ${projectId}, ${ctx.actorId}, ${parent},
               ${into_list},
               ${body.data.title}, ${body.data.body ? tx.json(body.data.body as never) : null},
@@ -807,7 +824,8 @@ tasks.post('/projects/:projectId/tasks', async (c) => {
               ${body.data.starts_at ?? null}, ${body.data.ends_at ?? null},
               /* Validated and then dropped, as the labels once were: the
                  sprint was in the schema and never in the row. */
-              ${body.data.cycle_id ?? null}, ${sortKey}, ${rule ? tx.json(rule as never) : null})`
+              ${body.data.cycle_id ?? null}, ${sortKey}, ${rule ? tx.json(rule as never) : null},
+              ${at ? tx.json(at as never) : null}, ${runAt})`
       /*
        * The words on it, which this did not write.
        *
@@ -864,12 +882,19 @@ tasks.post('/projects/:projectId/tasks', async (c) => {
   if (made === 'one_assignee') return c.json(oneAssignee, 422)
   if (isNotTaken(made)) return c.json(notTakenAnswer(made.not_taken), 403)
   if (made === 'part_repeat') return c.json(partRepeats, 400)
+  if (made === 'schedule_invalid') return c.json(scheduleInvalid, 400)
+  if (made === 'forbidden') return c.json(forbidden, 403)
   if (made === 'cycle') return c.json({ error: { code: 'invalid', message: 'That sprint belongs to another project.' } }, 400)
   return made === 'ok' ? c.json({ id, number }, 201) : c.json(missing, 404)
 })
 
 /* A subtask is repeated with its task, never on its own. */
 const partRepeats = { error: { code: 'invalid', message: 'A subtask repeats with its task.' } }
+
+/* A time goes on a task's repeat that has days. */
+const scheduleInvalid = {
+  error: { code: 'invalid', message: 'A time needs the task to repeat on days, not counted from when it’s done.' },
+}
 
 /* One level, from each end. */
 const subtaskNested = { error: { code: 'nested', message: 'A subtask can’t have subtasks.' } }
@@ -1415,11 +1440,12 @@ tasks.patch('/tasks/:id', async (c) => {
           parent_id: string | null
           repeat: unknown
           repeat_next_id: string | null
+          repeat_at: unknown
         }[]
       >`
       select author_id, project_id, list_id, assignee_ids, due_on::text as due_on, starts_on::text as starts_on,
              priority, title, body,
-             completed_at, starts_at, ends_at, sort_key, parent_id, repeat, repeat_next_id
+             completed_at, starts_at, ends_at, sort_key, parent_id, repeat, repeat_next_id, repeat_at
       from task where id = ${id} and deleted_at is null
       /* Held until this is written: two presses of done at once make one
          next task, not two — the second finds it finished. */
@@ -1588,6 +1614,31 @@ tasks.patch('/tasks/:id', async (c) => {
       /* Whole, read off the date it is saved beside. */
       const rule =
         d.repeat !== undefined ? await ruleToStore(tx, ctx, d.repeat, (d.due_on !== undefined ? d.due_on : row.due_on) ?? null) : undefined
+      /*
+       * The time on it. Set or changed, it is
+       * the sender's: `task.schedule`, and every agent on the task, as it
+       * will be after this, taking work from them. Taken off, it asks no
+       * more than editing. Its next run is worked out again whenever the
+       * days or the time change.
+       */
+      const ruleAfter = (rule !== undefined ? rule : (row.repeat as Repeat | null)) ?? null
+      let at: RepeatAt | null | undefined
+      const canonAt = (v: unknown) => (v && typeof v === 'object' ? JSON.stringify(v, Object.keys(v).sort()) : 'null')
+      if (d.repeat_at === null) at = null
+      else if (d.repeat_at) {
+        if (!ruleAfter || ruleAfter.from === 'done' || row.parent_id) return 'schedule_invalid' as const
+        const wanted = await scheduleToStore(tx, ctx, d.repeat_at)
+        if (canonAt(wanted) !== canonAt(row.repeat_at ?? null)) {
+          const may = await maySchedule(tx, ctx, row.project_id, assignees ?? row.assignee_ids)
+          if (may === 'forbidden') return 'forbidden' as const
+          if (may !== 'ok') return may
+          at = wanted
+        }
+      }
+      /* A rule now counted from when it's done has no days for a time. */
+      if (at === undefined && row.repeat_at && ruleAfter?.from === 'done') at = null
+      const atAfter = at !== undefined ? at : (row.repeat_at ?? null)
+      const runAt = at !== undefined || rule !== undefined ? (ruleAfter && atAfter ? nextRunOf(ruleAfter, atAfter) : null) : undefined
       // The board shows age since the last decision rather than since creation,
       // so moving a card is what resets the clock — a card nobody has touched is
       // the one worth seeing.
@@ -1699,7 +1750,11 @@ tasks.patch('/tasks/:id', async (c) => {
           else null end,
         decided_at = case when ${decided} then now() else decided_at end,
         repeat = case when ${rule !== undefined} then ${rule ? tx.json(rule as never) : null}::jsonb
-                      else repeat end
+                      else repeat end,
+        repeat_at = case when ${at !== undefined} then ${at ? tx.json(at as never) : null}::jsonb
+                         else repeat_at end,
+        repeat_run_at = case when ${runAt !== undefined} then ${runAt ?? null}::timestamptz
+                             else repeat_run_at end
       where id = ${id}`
 
       /*
@@ -1784,6 +1839,7 @@ tasks.patch('/tasks/:id', async (c) => {
        re-sorted, and the same rule is not a change. */
       const canon = (v: unknown) => (v && typeof v === 'object' ? JSON.stringify(v, Object.keys(v).sort()) : 'null')
       if (rule !== undefined && canon(rule) !== canon(row.repeat ?? null)) meta.repeat = rule
+      if (at !== undefined && canon(at) !== canon(row.repeat_at ?? null)) meta.repeat_at = at
 
       /*
        * Done makes the next one, undone takes it back.
@@ -1805,13 +1861,15 @@ tasks.patch('/tasks/:id', async (c) => {
           starts_on: string | null
           starts_at: string | null
           ends_at: string | null
+          repeat_at: unknown
         }[]
       >`select completed_at, list_id, repeat, number, title, body, assignee_ids, priority, due_on::text as due_on,
-             starts_on::text as starts_on, starts_at, ends_at
+             starts_on::text as starts_on, starts_at, ends_at, repeat_at
       from task where id = ${id}`
       let nextId: string | null = null
       let withdrawn: string | null = null
-      if (now && row.completed_at === null && now.completed_at !== null && now.repeat && row.parent_id === null) {
+      /* A task with a time stays one task: finishing it makes no next one. */
+      if (now && row.completed_at === null && now.completed_at !== null && now.repeat && !now.repeat_at && row.parent_id === null) {
         const finished: Finished = {
           id,
           project_id: row.project_id,
@@ -2033,6 +2091,7 @@ tasks.patch('/tasks/:id', async (c) => {
   if (result === 'missing') return c.json(missing, 404)
   if (result === 'forbidden') return c.json(forbidden, 403)
   if (result === 'part_repeat') return c.json(partRepeats, 400)
+  if (result === 'schedule_invalid') return c.json(scheduleInvalid, 400)
   if (result === 'labels') return c.json({ error: { code: 'invalid', message: 'That label belongs to another project.' } }, 400)
   if (result === 'assignee') return c.json(notOnIt, 400)
   if (result === 'one_assignee') return c.json(oneAssignee, 422)
@@ -2542,10 +2601,11 @@ tasks.delete('/tasks/:id', async (c) => {
         sort_key: string
         parent_id: string | null
         completed_at: string | null
+        repeat_at: unknown
       }[]
     >`
       select author_id, project_id, title, body, number, assignee_ids, priority, due_on, starts_on, starts_at, ends_at,
-             repeat, list_id, sort_key, parent_id, completed_at
+             repeat, list_id, sort_key, parent_id, completed_at, repeat_at
       from task where id = ${id} and deleted_at is null for update`
     if (!row) return 'missing' as const
     /*
@@ -2585,7 +2645,9 @@ tasks.delete('/tasks/:id', async (c) => {
      * back. Stopping is clearing the rule.
      */
     const nextId =
-      row.repeat && row.parent_id === null && row.completed_at === null
+      /* A task with a time is not a series: deleting it stops it, and
+         putting it back starts it again. */
+      row.repeat && !row.repeat_at && row.parent_id === null && row.completed_at === null
         ? await makeNext(tx, ctx, { ...row, id, list_before: row.list_id, key_before: row.sort_key, list_now: null })
         : null
     /* The one it made, with its parts, as the list draws them — so the
@@ -2655,6 +2717,11 @@ tasks.post('/tasks/:id/restore', async (c) => {
       /* The next one its deleting made goes, and the rule comes back with it.
        A finished one's next was made by finishing it, and stays. */
       if (row.completed_at === null) await takeNextBack(tx, ctx, id)
+      /* A task with a time starts again from now, rather than running at
+         once for a time that passed while it was gone. */
+      const [timed] = await tx<{ repeat: unknown; repeat_at: unknown }[]>`
+        select repeat, repeat_at from task where id = ${id} and repeat_at is not null`
+      if (timed) await tx`update task set repeat_run_at = ${nextRunOf(timed.repeat, timed.repeat_at)} where id = ${id}`
       return 'ok' as const
     }),
   )
@@ -2663,6 +2730,67 @@ tasks.post('/tasks/:id/restore', async (c) => {
   if (result === 'nested' || result === 'invalid_nest') return c.json(subtaskNested, 400)
   if (result === 'has_subtasks') return c.json(hasSubtasks, 400)
   return c.json({ ok: true })
+})
+
+/**
+ * Run now — the agents on a task with a time woken at once, as the person
+ * pressing, as its time would wake them.
+ *
+ * `task.schedule` and editing the task; the agents on it that take work
+ * from the presser are woken, and none that does is `403`. Fifteen
+ * minutes between two wakes of one task, by the clock or by this: sooner
+ * is `429 too_soon`. The run waits for its runner as a scheduled one does:
+ * its wait, or until the next run.
+ */
+tasks.post('/tasks/:id/run', async (c) => {
+  const ctx = c.get('ctx')
+  const id = c.req.param('id')
+  if (!z.uuid().safeParse(id).success) return c.json(missing, 404)
+  const result = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
+    const [t] = await tx<
+      {
+        id: string
+        project_id: string
+        author_id: string
+        assignee_ids: string[]
+        repeat_at: unknown
+        repeat_run_at: Date | null
+        repeat_ran_at: Date | null
+      }[]
+    >`
+      select id, project_id, author_id, assignee_ids, repeat_at, repeat_run_at, repeat_ran_at
+      from task where id = ${id} and deleted_at is null and parent_id is null
+      /* Two presses at once: the second waits, then finds it too soon. */
+      for update`
+    if (!t) return 'missing' as const
+    if (!mayEdit(ctx, t.author_id, t.project_id) || !allowIn(ctx, 'task.schedule', t.project_id)) return 'forbidden' as const
+    if (!t.repeat_at) return 'not_scheduled' as const
+    const agents = await tx<{ actor_id: string }[]>`
+      select actor_id from agent where actor_id = any(${t.assignee_ids}::uuid[]) and deleted_at is null`
+    if (!agents.length) return 'no_agent' as const
+    const refused = await notTaking(
+      tx,
+      ctx,
+      agents.map((a) => a.actor_id),
+    )
+    if (refused.length === agents.length) return { not_taken: refused[0]! }
+    if (tooSoon(t.repeat_ran_at)) return 'too_soon' as const
+    const now = new Date()
+    await wakeAgents(tx, ctx, t, { for: now, until: waitUntil(t.repeat_at, now, t.repeat_run_at), now: true })
+    /* Not a change to the task: its "Last updated" stays (migration 376). */
+    await tx`select set_config('app.schedule_tick', '1', true)`
+    await tx`update task set repeat_ran_at = now() where id = ${id}`
+    await tx`select set_config('app.schedule_tick', '', true)`
+    return { next: t.repeat_run_at }
+  })
+  if (result === 'missing') return c.json(missing, 404)
+  if (result === 'forbidden') return c.json(forbidden, 403)
+  if (result === 'not_scheduled') return c.json({ error: { code: 'invalid', message: 'This task doesn’t run at a time.' } }, 400)
+  if (result === 'no_agent') return c.json({ error: { code: 'invalid', message: 'No agent is on this task.' } }, 400)
+  if (result === 'too_soon')
+    return c.json({ error: { code: 'too_soon', message: 'It ran less than 15 minutes ago. Try again in a few minutes.' } }, 429)
+  if (isNotTaken(result)) return c.json(notTakenAnswer(result.not_taken), 403)
+  return c.json({ ok: true, next_run_at: result.next ? new Date(result.next).toISOString() : null })
 })
 
 tasks.post('/tasks/:id/comments', async (c) => {

@@ -210,6 +210,14 @@ export const Action = z.enum([
    */
   'message.schedule',
   /*
+   * A time on a task's repeat, which wakes the agents on it by itself at
+   * each time, as whoever set it — and Run now.
+   * Something left running in somebody's name: a person's own press, as a
+   * scheduled message is, asked together with editing the task and giving
+   * each agent on it work.
+   */
+  'task.schedule',
+  /*
    * A question with choices on a task, and the press that answers it.
    * Asking is an agent's alone, where it
    * may comment: the buttons are for somebody waiting elsewhere. Answering
@@ -354,6 +362,7 @@ const FIXED: Partial<Record<Action, Grant>> = {
   'file.seen': ['owner', 'member'],
   'message.seen': ['owner', 'member'],
   'message.schedule': ['owner', 'member'],
+  'task.schedule': ['owner', 'member'],
   'question.ask': ['owner', 'member'],
   'question.answer': ['owner', 'member'],
   'agent.status': ['owner', 'member'],
@@ -581,6 +590,8 @@ export const NEVER_VIA_MCP: readonly Action[] = [
      Send, not a tool on their behalf: what went out would read as typed in
      person, without the mark a tool's message carries. */
   'message.schedule',
+  /* And an agent woken later in a person's name: their press, not a tool's. */
+  'task.schedule',
   /* A session's to open, never a token's: a narrow key turned wide. */
   'workspace.create',
   'workspace.enter',
@@ -677,7 +688,7 @@ const NEVER_AN_AGENT: readonly Action[] = [
   'project.create', 'project.member.add', 'project.member.remove', 'project.leave', 'project.archive', 'project.tools',
   'people.invite', 'people.role', 'members.read', 'agent.connect', 'agent.manage', 'agent.remove', 'agent.work.read', 'token.issue.own',
   'channel.create', 'channel.create.workspace', 'channel.delete', 'task.delete', 'file.delete', 'event.delete', 'file.share', 'post.publish', 'time.any', 'feedback.manage',
-  'instance', 'task.remind', 'message.remind', 'post.remind', 'post.seen', 'file.seen', 'message.schedule', 'hook.manage', 'question.answer', 'workspace.leave', 'channel.leave', 'list.agent',
+  'instance', 'task.remind', 'message.remind', 'post.remind', 'post.seen', 'file.seen', 'message.schedule', 'task.schedule', 'hook.manage', 'question.answer', 'workspace.leave', 'channel.leave', 'list.agent',
   'file.for_agents',
 ]
 
@@ -729,6 +740,7 @@ export const NEVER_UNPROVED: readonly Action[] = [
   /* Something left running as the account, which the real owner would send
      after proving the address. */
   'message.schedule',
+  'task.schedule',
 ]
 
 /*

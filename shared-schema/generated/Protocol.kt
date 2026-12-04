@@ -534,6 +534,9 @@ data class Contract (
     @SerialName("Repeat")
     val repeat: Repeat? = null,
 
+    @SerialName("RepeatAt")
+    val repeatAt: RepeatAt? = null,
+
     @SerialName("Rewait")
     val rewait: Rewait? = null,
 
@@ -740,6 +743,9 @@ data class Contract (
 
     @SerialName("TaskReminderSet")
     val taskReminderSet: TaskReminderSet? = null,
+
+    @SerialName("TaskRunNow")
+    val taskRunNow: TaskRunNow? = null,
 
     @SerialName("TasksImported")
     val tasksImported: TasksImported? = null,
@@ -4559,6 +4565,14 @@ data class RecoveryCodes (
 )
 
 @Serializable
+data class RepeatAt (
+    val hours: Long? = null,
+    val time: String,
+    val wait: Long? = null,
+    val zone: String
+)
+
+@Serializable
 data class Rewait (
     val id: String,
 
@@ -4697,6 +4711,12 @@ data class RunRow (
 
     val reason: RunRowReason,
 
+    @SerialName("run_now")
+    val runNow: Boolean? = null,
+
+    @SerialName("scheduled_for")
+    val scheduledFor: String? = null,
+
     @SerialName("started_at")
     val startedAt: String? = null,
 
@@ -4821,6 +4841,9 @@ data class RunnerRun (
 
     val path: String,
     val reason: RunRowReason,
+
+    @SerialName("scheduled_for")
+    val scheduledFor: String? = null,
 
     @SerialName("session_id")
     val sessionID: String? = null,
@@ -5270,6 +5293,15 @@ data class TaskInProject (
     val priority: String? = null,
     val repeat: Repeat? = null,
 
+    @SerialName("repeat_at")
+    val repeatAt: RepeatAt? = null,
+
+    @SerialName("repeat_by")
+    val repeatBy: String? = null,
+
+    @SerialName("repeat_run_at")
+    val repeatRunAt: String? = null,
+
     @SerialName("sort_key")
     val sortKey: String? = null,
 
@@ -5381,8 +5413,17 @@ data class Task (
 
     val repeat: Repeat? = null,
 
+    @SerialName("repeat_at")
+    val repeatAt: RepeatAt? = null,
+
+    @SerialName("repeat_by")
+    val repeatBy: String? = null,
+
     @SerialName("repeat_next_id")
     val repeatNextID: String? = null,
+
+    @SerialName("repeat_run_at")
+    val repeatRunAt: String? = null,
 
     @SerialName("sort_key")
     val sortKey: String,
@@ -5634,8 +5675,17 @@ data class TaskInDetail (
 
     val repeat: Repeat? = null,
 
+    @SerialName("repeat_at")
+    val repeatAt: RepeatAt? = null,
+
+    @SerialName("repeat_by")
+    val repeatBy: String? = null,
+
     @SerialName("repeat_next_id")
     val repeatNextID: String? = null,
+
+    @SerialName("repeat_run_at")
+    val repeatRunAt: String? = null,
 
     @SerialName("sort_key")
     val sortKey: String,
@@ -5717,8 +5767,17 @@ data class TaskInList (
 
     val repeat: Repeat? = null,
 
+    @SerialName("repeat_at")
+    val repeatAt: RepeatAt? = null,
+
+    @SerialName("repeat_by")
+    val repeatBy: String? = null,
+
     @SerialName("repeat_next_id")
     val repeatNextID: String? = null,
+
+    @SerialName("repeat_run_at")
+    val repeatRunAt: String? = null,
 
     @SerialName("sort_key")
     val sortKey: String,
@@ -5877,6 +5936,14 @@ data class TimeOnObject (
 @Serializable
 data class TaskReminderSet (
     val reminder: TaskReminder
+)
+
+@Serializable
+data class TaskRunNow (
+    @SerialName("next_run_at")
+    val nextRunAt: String? = null,
+
+    val ok: Boolean
 )
 
 @Serializable

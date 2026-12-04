@@ -18,6 +18,7 @@ import { slackOut, slackUnfurl } from './slackWork.js'
 import { begin, startWatchdog } from './watchdog.js'
 import { sendScheduledDue } from './http/scheduled.js'
 import { publish } from './realtime.js'
+import { missedRuns, scheduleDue } from './schedule.js'
 
 /**
  * The part of the product that runs when nobody is looking.
@@ -357,6 +358,27 @@ async function lostRuns(): Promise<void> {
   }
 }
 
+/*
+ * Tasks with a time on their repeat, whose time has come: the agents on
+ * them woken as whoever set it. Every
+ * thirty seconds, so 09:00 is 09:00 to within half a minute; and the
+ * scheduled runs nobody's runner took in time, ended as missed.
+ */
+async function schedules(): Promise<void> {
+  try {
+    const woke = await scheduleDue()
+    if (woke > 0) console.log(`worker: woke ${woke} agents on their schedules`)
+  } catch (e) {
+    console.error('worker: schedules failed', e)
+  }
+  try {
+    const missed = await missedRuns()
+    if (missed > 0) console.log(`worker: ${missed} scheduled runs were missed`)
+  } catch (e) {
+    console.error('worker: ending missed runs failed', e)
+  }
+}
+
 /**
  * A loop that waits *between* runs rather than on a fixed schedule.
  *
@@ -443,6 +465,7 @@ await Promise.all([
   every(EVENT_REMIND_EVERY_MS, eventsSoon),
   every(5_000, scheduledLoop),
   every(60_000, lostRuns),
+  every(30_000, schedules),
   /* And the edition's own loops, if it has any. `edition.ts`. */
   ...edition.jobs({ turned: () => turned }).map((j) => every(j.every, j.run)),
 ])

@@ -34,6 +34,8 @@ const ENTITIES: Record<string, z.ZodType> = {
   // How a task repeats. Named once, so every
   // answer that carries it says the same type.
   Repeat: S.Repeat,
+  // The time on it.
+  RepeatAt: S.RepeatAt,
   TaskList: S.TaskList,
   File: S.File,
   Conversation: S.Conversation,
@@ -155,6 +157,7 @@ const RESPONSES: Record<string, z.ZodType> = {
   Rewait: S.Rewait,
   TaskChanged: S.TaskChanged,
   TaskDuplicated: S.TaskDuplicated,
+  TaskRunNow: S.TaskRunNow,
   StepMade: S.StepMade,
   StepChanged: S.StepChanged,
   TaskDeleted: S.TaskDeleted,

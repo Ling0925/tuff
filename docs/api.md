@@ -3552,7 +3552,7 @@ it, without saying hello.
 | --- | --- | --- |
 | POST | `/api/runner/hello` | `{ machine ≤100, version ≤40, clis: [{ name: <one of RUNNER_CLIS>, version: string \| null ≤40, path ≤500, outdated, broken?: boolean, others: string[] ≤10, models?: [{ id: <AGENT_MODEL>, name ≤60 }] ≤40 }] ≤5, running: uuid[] ≤20, skills?: { <cli>: [{ name ≤100, source ≤60 }] ≤200 }, mcp?: { <cli>: [{ name ≤100, transport ≤60, source ≤60, ours: boolean }] ≤100 }, listening?: uuid[] ≤20, took?: uuid[] ≤50 }` → `200 RunnerHelloAnswer` — `{ stop: uuid[], messages: [{ id, run_id, by_name, text, link }] }`, the runs of this agent somebody pressed Stop on while they run, and any it says it runs that are no longer running here (lost, or ended by a reach changed). `listening` — the runs whose CLI takes a message while it works, now (runner 0.4.2: Claude Code's streaming input); written as `agent_run.listening` on the runs this hello lists in `running`, each of them false unless listed here too — a run it does not list, another runner's on the same token, is left as it was. `messages` — what was handed to those runs and not taken yet, oldest first, at most twenty: the hand-off's `id`, its run, who wrote it (`said_as` or their name), its words as text (at most 4 000 characters) and `link`, where the message opens (`<site>/<ws>/chat/<room>/<message>`); read as the agent, so a message it cannot read is not handed, and one deleted is not either. `took` — the hand-offs its runner gave the CLI since the last hello: marked taken, only of this agent's own runs still running (`agent_run_messages_took`, migration 355); anything else is left as it was. Records `agent_runner` — the machine, version, CLIs and `hello_at` — which `/api/agents` reads as `runner`. `broken` — the CLI is there and would not start when asked its version (the runner release after 0.5.0); such a copy is said `outdated` with no version too, and takes no run; absent from an older runner, kept with the CLIs (`agent_runner.clis`, jsonb — no migration). `skills` and `mcp` are what each CLI has on the machine, keyed by a CLI of `RUNNER_CLIS`: names, kinds and where they come from, never their configuration — an entry with any other key, a list past its count, a string past its length or a key not on the list is `400`, rather than cut (migration 348); `ours` for a server that reaches this Tuff, which a run turns off. Absent, what the last hello said stays. `models` are the models each CLI offers on the machine, in its own order — an id its `--model` takes, held to `AGENT_MODEL`, and a name to show: an entry with any other key, a bad id, a name past 60 or empty, or a list past 40 is `400`, like the lists above; kept with the CLIs (`agent_runner.clis`, jsonb — no migration), so a hello without them — an older runner's — says none. Every 30 seconds; every five while a run is going |
 | POST | `/api/runner/bye` | `{}` → `200 { ok: true }`. On its way out — Ctrl-C, or Stop running here in the Mac app, once its runs are finished — the runner says it left: records `left_at` on `agent_runner`, so `/api/agents` reads `on_air` false at once rather than 90 seconds after the last hello, and puts the agent's `seen_at` back past five minutes, so its presence reads `away` at once. A hello after it is on air again. This call does not count as the agent being here (`agentHere` skips it). Best effort: the runner waits at most three seconds for it |
-| POST | `/api/runner/claim` | `{ machine ≤100, cli?: <one of RUNNER_CLIS>, cli_version: string \| null ≤40 }` → a long poll of up to 25 seconds (`RUNNER.wait`; answered at once when a run is queued, said on `runner:<agent>`): `200 RunnerClaimed` — `{ run: { id, reason, object_type, object_id, handle, title, by_name, link, path, session_id, agent: { cli, model, thinking } } }`, the oldest queued run of this agent whose thing has no run of it running, taken in one statement (`for update skip locked`, queued → running, `started_at`, machine and CLI recorded), so two runners on one token never take the same run; `link` the absolute address it opens at, `session_id` the session of the last finished run of this agent on the same thing with the same CLI as this run's — a session resumes only in the CLI that made it — or null. `agent` is how to run it, as its manager set it (migration 348): `cli` one of `RUNNER_CLIS`, `model` a model's id or null, `thinking` `"low"` to `"max"` or null — values the runner maps itself, never a flag. The run records the agent's CLI; its `cli_version` is the claim's when the claim's `cli` is the same, and otherwise the version the last hello said for it. No run is taken while as many of this agent's run as its `concurrency` allows, and the takes of one agent are one at a time (an advisory lock). Taking it marks the agent's unread notes on that thing read, so a mention after it is a new wake. `204` when none came. At most eight claims open at once for one agent (`CLAIMS_OPEN_MOST`, counted in the server's one process): one more is `429 rate_limited` with `Retry-After` in seconds, and the runner waits that long before it claims again. And a claim past the agent's `concurrency` — its open claims, this one counted, and its running runs together — is the same `429` with `Retry-After: 5`: the server holds it, not the runner |
+| POST | `/api/runner/claim` | `{ machine ≤100, cli?: <one of RUNNER_CLIS>, cli_version: string \| null ≤40 }` → a long poll of up to 25 seconds (`RUNNER.wait`; answered at once when a run is queued, said on `runner:<agent>`): `200 RunnerClaimed` — `{ run: { id, reason, object_type, object_id, handle, title, by_name, link, path, session_id, scheduled_for, agent: { cli, model, thinking } } }`, the oldest queued run of this agent whose thing has no run of it running, taken in one statement (`for update skip locked`, queued → running, `started_at`, machine and CLI recorded), so two runners on one token never take the same run; `link` the absolute address it opens at, `session_id` the session of the last finished run of this agent on the same thing with the same CLI as this run's — a session resumes only in the CLI that made it — or null — always null for a run woken by its task's time, whose `scheduled_for` is the moment it was for (null otherwise; "A time on a repeat"); a run past its `expires_at` is not taken. `agent` is how to run it, as its manager set it (migration 348): `cli` one of `RUNNER_CLIS`, `model` a model's id or null, `thinking` `"low"` to `"max"` or null — values the runner maps itself, never a flag. The run records the agent's CLI; its `cli_version` is the claim's when the claim's `cli` is the same, and otherwise the version the last hello said for it. No run is taken while as many of this agent's run as its `concurrency` allows, and the takes of one agent are one at a time (an advisory lock). Taking it marks the agent's unread notes on that thing read, so a mention after it is a new wake. `204` when none came. At most eight claims open at once for one agent (`CLAIMS_OPEN_MOST`, counted in the server's one process): one more is `429 rate_limited` with `Retry-After` in seconds, and the runner waits that long before it claims again. And a claim past the agent's `concurrency` — its open claims, this one counted, and its running runs together — is the same `429` with `Retry-After: 5`: the server holds it, not the runner |
 | POST | `/api/runner/runs/:id/steps` | `{ steps: [{ seq: int ≥0, kind: "thought" \| "tool" \| "text" \| "error", title, detail?, at? }] }`, 1–50 → `200 RunnerStepsAnswer` — `{ ok: true, stop }`, `stop` true once somebody pressed Stop. `title` at most 800 characters and `detail` 16 384 (`400` past either), cut to 200 and 4 096; `at` an ISO time, dated no earlier than the run was taken and no later than now; a `seq` the run has is ignored. Past 2 000 a run keeps its last 2 000. `409` when the run is not running |
 | POST | `/api/runner/runs/:id/finish` | `{ outcome: "done" \| "failed" \| "stopped", session_id? ≤200, error_code? ≤60 (the runner's own, or one Tuff words on the run: `cli_missing` — the agent's CLI is not on the machine, said as *Codex isn't installed on iMac* from the run's `cli` and `machine`; `cli_broken` — it is there and does not start, said as *Antigravity is installed on iMac but won't start*; `claude_code_version_too_old`, `cli_too_old`; over ACP `acp_tuff_server` and `agy_tuff_server` — the person's own Tuff in the CLI's MCP config could not be kept out, so the run did not start — `acp_unasked_mcp` and `acp_unasked` — the CLI ran a tool without asking, so the run was stopped — `acp_other_mcp` — the CLI connected an MCP server besides the agent's own — `acp_needs_trusted` — Grok Build runs only under trusted for now ("Run commands without asking" on, in the Mac app or the settings file), so under careful the run did not start — `acp_auto_allowed` — under careful, a setting of the person's lets the CLI run tools without asking, so the run did not start — `acp_escape` — it asked for a scheduled task or, under careful, a subagent, a workflow or a monitor — `agy_config_changed` — Antigravity's config, its run folder's own, or under careful a file that runs things by itself (git's config or hooks, an agent's settings), changed while it went, so the run was ended, said as the CLI having tried to start work outside the run — `folder_held` — an earlier careful run changed such a file in the working folder, and the runner starts no run there until it is as it was or is let go (`tuff-runner release`) — and `cli_not_signed_in`, each said in words), model? ≤80, tokens?: { input, output, cache_read?, cache_write? }, cost_usd?, took?: uuid[] ≤50 }` → `200 { ok: true }`; `409` once it is not running. `took` — messages handed to the run that its CLI took and no hello has said yet, marked taken before the run ends; a hand-off the run ends without is sent back to the queue (below). Tokens (all four summed) and cost also become a spend line on its task (`task_spend`) as the agent, client `Claude Code`, `Codex`, `Antigravity`, `Gemini CLI`, `Grok Build` or `Cursor` by the run's CLI, keyed by the run — `session` is `run:<id>` — so each run is counted once and runs that resume one CLI session add up (the session id stays on the run); not for an agent without `time.own` there |
 
@@ -4591,6 +4591,71 @@ true`; a rule set or cleared is `task.update` with `repeat` (the rule, or
 `null`). Nobody is notified of the new task. MCP: `create_task` and
 `update_task` take `repeat`, and `update_task` answers `next: { id,
 number }` when finishing made one.
+
+### A time on a repeat
+
+Migration 376.
+
+A task with a rule may carry a time — `repeat_at`, `RepeatAt` in the
+schema — which wakes the agents on it by itself at each time the rule
+names, as whoever set it:
+
+```json
+{ "time": "09:00",              // HH:MM, on each day the rule names
+  "zone": "Europe/Paris",       // IANA; the setter's account zone when a request leaves it out
+  "hours": 2,                   // optional: again every 1, 2, 3, 4, 6, 8 or 12 hours until midnight
+  "wait": 60 }                  // optional: minutes a run waits for a runner, 15–10080
+```
+
+On the task beside it, both read-only: `repeat_by`, who set the time, and
+`repeat_run_at`, the next moment it runs (null while the schedule waits
+for somebody to set it again). All three are on `GET /api/tasks/:id`, a
+row of `/api/projects/:id/tasks` (`TaskInProject`) and `TaskChanged.task`,
+nullable and optional in the schema.
+
+**Setting it.** `POST /api/projects/:id/tasks` and `PATCH /api/tasks/:id`
+take `repeat_at`, or `null` to take it off. Beside a rule counted from
+done, with no rule, or on a part: `400 invalid`. Setting or changing it
+asks `task.schedule` — a person's, in a session: never an agent, a token,
+a board, a feedback page or an unproved address (`403`) — beside editing
+the task, and whether every agent on the task as it will be takes work
+from the sender (`403 agent_takes_work_from_connector`, as an
+assignment). The database writes `repeat_by` from the session that wrote
+the time and refuses an agent's. Taking it off asks only editing. A rule
+taken off takes the time with it; a rule changed to count from done takes
+it off. A changed rule or time works out `repeat_run_at` again from now.
+A set, changed or taken-off time is in the feed's `task.update` as
+`repeat_at` (the time, or `null`).
+
+**One task.** A task with a time is not a series: finishing it makes no
+next one and it keeps its rule and time; deleting it makes none, and
+`POST /api/tasks/:id/restore` starts it again from now.
+
+**When the time comes**, the worker (every thirty seconds) works out the
+next moment and wakes the agents on the task as `repeat_by`, through the
+same path as an assignment: a note `assigned`, kind `scheduled`, under
+every gate of an assignment — whom the agent takes work from, the chain
+(0), Duo, the runner's and the routine's caps. A setter no longer in the
+workspace, or no longer able to read the task, wakes nobody, and
+`repeat_run_at` goes null. A time less than fifteen minutes after the
+task's last wake is skipped; times missed while the worker was down are
+not made up. Then:
+
+- an agent reached by runner gets a run with `scheduled_for` (the moment)
+  and `expires_at` — its `wait`, or the next run, whichever comes first.
+  The claim skips a run past it, and the worker ends it `failed`,
+  `error_code: "missed"`. `RunRow` says `scheduled_for` and `run_now`;
+  the claim's run says `scheduled_for` and no `session_id`: a scheduled
+  run starts a fresh session;
+- a webhook is sent `agent.assigned` with `scheduled_for` and `run_now`
+  in its data; a Claude Code routine's text begins *It's time for a task
+  that runs on a schedule in Tuff.*;
+- through MCP, `my_tasks` lists the task — finished or not — with
+  `scheduled_run: { at, note_id }` while that note is unread.
+
+| | | |
+|---|---|---|
+| POST | `/api/tasks/:id/run` | Run now: the agents on a task with a time woken at once, as the caller, as its time would (the run waits as a scheduled one does). `task.schedule` and editing the task (`403`); a task without a time or with no agent on it `400 invalid`; when no agent on it takes work from the caller, `403 agent_takes_work_from_connector`; within fifteen minutes of the task's last wake `429 too_soon`. → `TaskRunNow` — `{ ok: true, next_run_at }` |
 
 
 ## Limits and refusals

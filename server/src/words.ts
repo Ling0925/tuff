@@ -300,6 +300,13 @@ export const ERRORS_FR: Record<string, string> = {
   'A subtask can’t have subtasks.': 'Une sous-tâche ne peut pas avoir de sous-tâches.',
   'A task with subtasks can’t be a subtask.': 'Une tâche qui a des sous-tâches ne peut pas devenir une sous-tâche.',
   'A subtask repeats with its task.': 'Une sous-tâche se répète avec sa tâche.',
+  /* A time on a repeat, and Run now. */
+  'A time needs the task to repeat on days, not counted from when it’s done.':
+    'Une heure nécessite que la tâche se répète certains jours, pas à compter de sa fin.',
+  'This task doesn’t run at a time.': 'Cette tâche ne s’exécute pas à heure fixe.',
+  'No agent is on this task.': 'Aucun agent n’est sur cette tâche.',
+  'It ran less than 15 minutes ago. Try again in a few minutes.':
+    'Elle s’est exécutée il y a moins de 15 minutes. Réessayez dans quelques minutes.',
   'That label belongs to another project.': 'Cette étiquette appartient à un autre projet.',
   'Slack isn’t set up on this server.': 'Slack n’est pas configuré sur ce serveur.',
   'That link has run out. Connect Slack again.': 'Ce lien a expiré. Connectez Slack à nouveau.',

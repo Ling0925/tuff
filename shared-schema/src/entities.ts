@@ -6,6 +6,7 @@ import {
 import { Role, Tool, Origin } from './enums.js'
 import { WorkspaceSettings } from './permissions.js'
 import { Repeat } from './repeat.js'
+import { RepeatAt } from './schedule.js'
 
 /* ------------------------------------------------------------------ people */
 
@@ -249,6 +250,16 @@ export const Task = z.object({
   repeat: Repeat.nullable().optional(),
   /** The next one this task made when it was finished, while it is kept. */
   repeat_next_id: Uuid.nullable().optional(),
+  /**
+   * The time on its repeat, or nothing.
+   * With one, the task stays one task and wakes the agents on it at each
+   * time its rule names, as whoever set it; finishing makes no next one.
+   */
+  repeat_at: RepeatAt.nullable().optional(),
+  /** Who set the time, and so who the work is from. */
+  repeat_by: Uuid.nullable().optional(),
+  /** The next moment it runs; null with a time while it waits for somebody to set it again. */
+  repeat_run_at: z.string().nullable().optional(),
 })
 
 /**

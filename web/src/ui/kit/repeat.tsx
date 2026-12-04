@@ -1,5 +1,6 @@
-import { filled, weekdayOf, type Repeat } from '@tracker/shared-schema'
+import { filled, weekdayOf, type Repeat, type RepeatAt } from '@tracker/shared-schema'
 import { REPEAT as W, monthDay, repeatSaid, weekdayLong, weekdayNarrow } from '../../words/repeat.js'
+import { scheduleSaid } from '../../words/schedule.js'
 import { Icon } from '../glyphs.jsx'
 import { Glass } from '../Glass.jsx'
 import { Fluid } from './rows.jsx'
@@ -258,17 +259,20 @@ function Chip({
  */
 export function RepeatMark({
   rule,
+  at,
   words = true,
   glyph = true,
   size = 14,
 }: {
   rule: Repeat
+  /** The time on it, said after the days. */
+  at?: RepeatAt | null | undefined
   words?: boolean
   /** Off where the place already wears the loop — a fact's own mark. */
   glyph?: boolean
   size?: number
 }) {
-  const said = repeatSaid(rule)
+  const said = at ? scheduleSaid(rule, at) : repeatSaid(rule)
   return (
     <span data-repeat={said} title={said} aria-label={said} className="flex min-w-0 items-center gap-1 whitespace-nowrap">
       {glyph && <Icon name="repeat" size={size} />}

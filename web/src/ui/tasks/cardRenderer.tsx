@@ -303,7 +303,7 @@ export function cardRenderer({
             chips.push({
               node: (
                 <span key="repeat" data-card-repeat className="flex min-w-0 items-center text-ink-3">
-                  <RepeatMark rule={t.repeat} />
+                  <RepeatMark rule={t.repeat} at={t.repeat_at} />
                 </span>
               ),
             })

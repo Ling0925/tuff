@@ -74,6 +74,8 @@ import { Time } from './taskDetail/time.jsx'
 import { NewSubtask } from './taskDetail/newSubtask.jsx'
 import { Blockers } from './taskDetail/blockers.jsx'
 import { RunBlock } from './taskDetail/runs.jsx'
+import { ScheduleBlock, SchedulePick, myZone } from './taskDetail/schedule.jsx'
+import { SCHEDULE } from '../words/schedule.js'
 import { PromptDialog, promptReady, readPrompt } from './taskDetail/prompt.jsx'
 import type { Run } from '../data/runs.js'
 export { seen, near, taskReady } from './taskDetail/model.js'
@@ -792,6 +794,22 @@ export function TaskDetail({
       const rule = said.repeat !== undefined ? said.repeat : said.next ? null : undefined
       if (rule !== undefined) setTask((t) => (t && t.id === id ? { ...t, repeat: rule } : t))
     }
+    /* A time set, changed or taken off: its zone, who set it and its next
+       run are the server's to say. */
+    const after = said?.task
+    if (after && ('repeat_at' in sent || 'repeat' in sent)) {
+      setTask((t) =>
+        t && t.id === id
+          ? {
+              ...t,
+              repeat: after.repeat ?? null,
+              repeat_at: after.repeat_at ?? null,
+              repeat_by: after.repeat_by ?? null,
+              repeat_run_at: after.repeat_run_at ?? null,
+            }
+          : t,
+      )
+    }
     /* Again once the server has it: a read that set off while the change
        was on its way answers with the task before it. */
     editedAt.set(id, Date.now())
@@ -847,6 +865,12 @@ export function TaskDetail({
   const talkTo = doors?.beside ? (onIt.find((p) => p?.agent) ?? onIt[0]) : undefined
   /* An agent at it now. */
   const working = workingAgent(task, underWay(lists.find((l) => l.id === task.list_id)?.icon), people)
+  /* A time on its repeat is offered on a task with an agent on it, and kept
+     on one that has a time to take off. */
+  const schedulable =
+    !task.parent_id &&
+    !(task.ancestors ?? []).length &&
+    (Boolean(task.repeat_at) || assigned.some((id) => people.find((p) => p.actor_id === id)?.agent))
 
   const historyBody = (roomy = false) => (
     <HistoryPanel
@@ -1504,6 +1528,27 @@ export function TaskDetail({
                     ) : undefined}
                   </DateButton>
                 </Fact>
+                {/* When it runs its agent by itself — on a task, not a part, with
+                    an agent on it, or a time already set to take off. */}
+                {schedulable && (
+                  <Fact chip={chips} lead icon="repeat" label={SCHEDULE.fact} testId="task-schedule-fact">
+                    <SchedulePick
+                      rule={task.repeat ?? null}
+                      at={task.repeat_at ?? null}
+                      said={task.title}
+                      disabled={!canWrite}
+                      onPick={(change) => {
+                        const repeat = change.repeat !== undefined ? change.repeat : (task.repeat ?? null)
+                        /* In the zone of the person setting it, as their clock reads. */
+                        const at = change.repeat_at ? { ...change.repeat_at, zone: change.repeat_at.zone ?? myZone() } : null
+                        void patch(
+                          { repeat, repeat_at: at, ...(at ? {} : { repeat_run_at: null }) },
+                          { ...(change.repeat !== undefined ? { repeat: change.repeat } : {}), repeat_at: at },
+                        )
+                      }}
+                    />
+                  </Fact>
+                )}
                 {/* Only where there are sprints to pick — a project that does not
                 use them should not grow a row of None. */}
                 {cycles.length > 0 && (
@@ -1574,6 +1619,17 @@ export function TaskDetail({
 
             {/* What an agent reached by runner is doing on it, and its runs.
                 Only on a task that has had one. */}
+            {task.repeat && task.repeat_at && (
+              <ScheduleBlock
+                taskId={taskId}
+                title={task.title}
+                rule={task.repeat}
+                at={task.repeat_at}
+                nextAt={task.repeat_run_at ?? null}
+                setBy={task.repeat_by ? (people.find((p) => p.actor_id === task.repeat_by)?.name ?? null) : null}
+                canRun={canWrite && assigned.some((id) => people.find((p) => p.actor_id === id)?.agent)}
+              />
+            )}
             {runs.length > 0 && <RunBlock taskId={taskId} runs={runs} onRuns={setRuns} />}
 
             {/*

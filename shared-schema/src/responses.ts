@@ -34,6 +34,7 @@ import { Action, WorkspaceSettings } from './permissions.js'
 import { Presence, Role } from './enums.js'
 import { Project, Task, Message, Comment, Post } from './entities.js'
 import { Repeat } from './repeat.js'
+import { RepeatAt } from './schedule.js'
 
 /**
  * A link this product made, never one pointing out of it.
@@ -842,6 +843,10 @@ export const TaskInProject = z.object({
   waiting_on: z.array(z.string()).optional(),
   /** How it repeats, or null. */
   repeat: Repeat.nullable().optional(),
+  /** The time on its repeat, who set it and the next run. */
+  repeat_at: RepeatAt.nullable().optional(),
+  repeat_by: Uuid.nullable().optional(),
+  repeat_run_at: z.string().nullable().optional(),
 })
 /** One *blocked by* between two tasks of a project: `task_id` waits on
  *  `blocked_by`. */
@@ -1199,6 +1204,13 @@ export const RunRow = z.object({
   title: z.string().nullable().optional(),
   reason: z.enum(['assigned', 'mentioned', 'answered']),
   by_name: z.string().nullable().optional(),
+  /**
+   * Woken by the task's time: the moment it was for — or, with `run_now`,
+   * by somebody's Run now. Null for any
+   * other wake.
+   */
+  scheduled_for: z.string().nullable().optional(),
+  run_now: z.boolean().optional(),
   state: z.enum(['queued', 'running', 'done', 'failed', 'stopped']),
   queued_at: z.string(),
   started_at: z.string().nullable().optional(),
@@ -1213,7 +1225,7 @@ export const RunRow = z.object({
     .nullable()
     .optional(),
   cost_usd: z.number().nullable().optional(),
-  /** Why it failed: `runner_lost`, `reach_changed`, `disconnected`, or what the runner said. */
+  /** Why it failed: `runner_lost`, `reach_changed`, `disconnected`, `missed` (a scheduled run its runner never took in time), or what the runner said. */
   error_code: z.string().nullable().optional(),
   /** Who pressed Stop, once somebody did. */
   stopped_by_name: z.string().nullable().optional(),
@@ -1327,6 +1339,13 @@ export const RunnerRun = z.object({
   path: z.string(),
   /** The last finished run's session on the same thing, to continue it. */
   session_id: z.string().nullable(),
+  /**
+   * The moment a scheduled run was for, or null for any other wake: the
+   * task runs on a schedule and this is its next time, so the prompt says
+   * so and the session starts fresh.
+   * Absent from a server from before it.
+   */
+  scheduled_for: z.string().nullable().optional(),
   /**
    * How to run it, as the agent's manager set it.
    * Values, never flags: `cli` one of the server's list (a runner without it
@@ -2725,6 +2744,10 @@ export const TaskChanged = z.object({
   /** Its parts, when it moved to another list and took them along. */
   parts: z.array(TaskInProject).optional(),
 })
+
+/** `POST /api/tasks/:id/run`: the agents on a task with a time woken now,
+    and its next run after. */
+export const TaskRunNow = z.object({ ok: z.literal(true), next_run_at: z.string().nullable() })
 
 /** `POST /api/tasks/:id/duplicate`: the copy, and it and its parts as the
     project's list draws them. */

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { RUNS as R } from '../../words/runs.js'
+import { SCHEDULE } from '../../words/schedule.js'
 import { LOCALE } from '../../data/words.js'
 import { api } from '../../data/api.js'
 import { recall, remember } from '../../data/memory.js'
@@ -43,6 +44,8 @@ export function failedSaid(r: Run): string | null {
   const code = r.error_code
   if (!code) return null
   if (code === 'runner_lost') return R.runnerLost
+  /* A scheduled run nobody's runner took in time. */
+  if (code === 'missed') return SCHEDULE.missed
   if (code === 'reach_changed') return R.reachChanged
   if (code === 'disconnected') return R.disconnected
   if (code === 'cli_missing') return R.cliMissing(cliName(r.cli ?? 'claude'), r.machine ?? null)
@@ -69,6 +72,7 @@ export function stateSaid(r: Run, now: number): string {
     case 'done':
       return R.done(took(Date.parse(r.finished_at ?? r.queued_at) - Date.parse(r.started_at ?? r.queued_at)))
     case 'failed':
+      if (r.error_code === 'missed') return SCHEDULE.missed
       return [R.failed, failedSaid(r)].filter(Boolean).join(' · ')
     default:
       return r.stopped_by_name ? R.stoppedBy(r.stopped_by_name) : R.stopped
@@ -86,7 +90,7 @@ const OUTCOME = {
 /** The outcome and what it cost, on one line: Done · 6 min · 1.2K tokens · $0.12. */
 export function outcomeSaid(r: Run, now: number): string {
   const end = r.finished_at ? Date.parse(r.finished_at) : now
-  const parts = [OUTCOME[r.state]()]
+  const parts = [r.state === 'failed' && r.error_code === 'missed' ? SCHEDULE.skipped : OUTCOME[r.state]()]
   if (r.started_at) parts.push(took(end - Date.parse(r.started_at)))
   const t = r.tokens ? r.tokens.input + r.tokens.output + (r.tokens.cache_read ?? 0) + (r.tokens.cache_write ?? 0) : 0
   if (t > 0) parts.push(R.tokens(asTokens(t)))
@@ -97,6 +101,9 @@ export function outcomeSaid(r: Run, now: number): string {
 /** Who woke it and why. */
 export function reasonSaid(r: Run): string {
   const by = r.by_name ?? '—'
+  /* Woken by the task's time, or by somebody's Run now. */
+  if (r.run_now) return SCHEDULE.runNowBy(by)
+  if (r.scheduled_for) return SCHEDULE.scheduledBy(by)
   return r.reason === 'assigned' ? R.assigned(by) : r.reason === 'answered' ? R.answered(by) : R.mentioned(by)
 }
 

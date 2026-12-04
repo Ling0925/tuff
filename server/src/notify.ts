@@ -145,6 +145,9 @@ export const LINES = (language: Language) =>
       tomorrowAt: [(time: string) => `Tomorrow at ${time}`, (time: string) => `Demain à ${time}`],
       today: ['Today', 'Aujourd’hui'],
       tomorrow: ['Tomorrow', 'Demain'],
+      /* A task's time came, to the agent it wakes.
+         An agent reads it; nobody's phone does. */
+      scheduledRun: ['It’s time for its scheduled run', 'C’est l’heure de son exécution programmée'],
       handoffCap: [
         'Agents handed work to each other 60 times in the last hour, so they were paused. Take a look.',
         'Des agents se sont passé du travail 60 fois en une heure, ils ont donc été mis en pause. Jetez-y un œil.',
@@ -190,6 +193,8 @@ export type Kind =
   | 'starts'
   /* An event's link changed, told to its participants — the same spec. */
   | 'linked'
+  /* A task's time came: the agents on it woken. */
+  | 'scheduled'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 

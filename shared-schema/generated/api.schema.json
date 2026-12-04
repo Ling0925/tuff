@@ -809,6 +809,34 @@
               "type": "null"
             }
           ]
+        },
+        "repeat_at": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RepeatAt"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "repeat_by": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "repeat_run_at": {
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
@@ -883,6 +911,36 @@
       },
       "required": [
         "every"
+      ],
+      "additionalProperties": false
+    },
+    "RepeatAt": {
+      "title": "RepeatAt",
+      "type": "object",
+      "properties": {
+        "time": {
+          "type": "string",
+          "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+        },
+        "zone": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "hours": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "wait": {
+          "type": "integer",
+          "minimum": 15,
+          "maximum": 10080
+        }
+      },
+      "required": [
+        "time",
+        "zone"
       ],
       "additionalProperties": false
     },
@@ -2788,6 +2846,7 @@
                   "file.seen",
                   "message.seen",
                   "message.schedule",
+                  "task.schedule",
                   "question.ask",
                   "question.answer",
                   "agent.status",
@@ -3083,6 +3142,34 @@
             {
               "type": "null"
             }
+          ]
+        },
+        "repeat_at": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RepeatAt"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "repeat_by": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "repeat_run_at": {
+          "type": [
+            "string",
+            "null"
           ]
         },
         "author_name": {
@@ -5248,6 +5335,34 @@
               "type": "null"
             }
           ]
+        },
+        "repeat_at": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RepeatAt"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "repeat_by": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "repeat_run_at": {
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
@@ -6285,6 +6400,34 @@
             {
               "type": "null"
             }
+          ]
+        },
+        "repeat_at": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RepeatAt"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "repeat_by": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "repeat_run_at": {
+          "type": [
+            "string",
+            "null"
           ]
         },
         "author_name": {
@@ -7777,6 +7920,26 @@
       },
       "required": [
         "id"
+      ]
+    },
+    "TaskRunNow": {
+      "title": "TaskRunNow",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean",
+          "const": true
+        },
+        "next_run_at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "ok",
+        "next_run_at"
       ]
     },
     "StepMade": {
@@ -11050,6 +11213,15 @@
             "null"
           ]
         },
+        "scheduled_for": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "run_now": {
+          "type": "boolean"
+        },
         "state": {
           "type": "string",
           "enum": [
@@ -11622,6 +11794,12 @@
           "type": "string"
         },
         "session_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "scheduled_for": {
           "type": [
             "string",
             "null"
@@ -14586,6 +14764,7 @@
     "file.seen",
     "message.seen",
     "message.schedule",
+    "task.schedule",
     "question.ask",
     "question.answer",
     "agent.status",
@@ -14608,6 +14787,7 @@
   ],
   "x-never-via-mcp": [
     "message.schedule",
+    "task.schedule",
     "workspace.create",
     "workspace.enter",
     "workspace.confirm",
