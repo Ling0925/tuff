@@ -517,6 +517,23 @@ test('the latest missed time is found from not far back, however long the task w
   assert.equal(weekly?.at.toISOString(), '2026-11-30T09:00:00.000Z')
 })
 
+test('every two weeks keeps its phase after a long absence: no time is found in the week it skips', () => {
+  const fortnight = { every: 'week', interval: 2, weekdays: [1] }
+  // Due Monday 23 November, archived over it, back at 09:30 on Monday 30 November — an off week.
+  const back = latestMissed(
+    fortnight,
+    { time: '09:00', zone: 'UTC', wait: 60 },
+    new Date('2026-11-23T09:00:00Z'),
+    Date.parse('2026-11-30T09:30:00Z'),
+  )
+  assert.equal(back?.at.toISOString(), '2026-11-23T09:00:00.000Z', 'the on-week Monday, outside its wait — nothing runs')
+  assert.equal(back?.following?.toISOString(), '2026-12-07T09:00:00.000Z')
+  // No wait, and a gap longer than a period and four days: the latest on-week Monday.
+  const long = latestMissed(fortnight, { time: '09:00', zone: 'UTC' }, new Date('2026-09-28T09:00:00Z'), Date.parse('2026-12-04T10:20:00Z'))
+  assert.equal(long?.at.toISOString(), '2026-11-23T09:00:00.000Z')
+  assert.equal(long?.following?.toISOString(), '2026-12-07T09:00:00.000Z')
+})
+
 test('GitHub putting an agent on a task with a time leaves the agent out and keeps the rest', async () => {
   const { boss, project, yuri, yuriT, agent } = await setUp()
   await severalOn(project)

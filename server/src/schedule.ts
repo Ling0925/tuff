@@ -192,10 +192,12 @@ export const RETRIES_MOST = 8
 /**
  * The latest time the rule names at or before now, walking on from the one
  * the task was due at — what a late pass runs, if it is still inside its
- * wait — and the one after it. The walk starts no further back than the
- * task's wait, or one period of its rule and a few days, so a task brought
- * back after a year of hours is a few steps, not nine thousand; a time found
- * only from there is a real one of the rule's, or none.
+ * wait — and the one after it. For a rule of every one period the walk
+ * starts no further back than the task's wait, or one period and a few
+ * days, so a task brought back after a year of hours is a few steps, not
+ * nine thousand; a time found only from there is a real one of the rule's,
+ * or none. A rule with an interval walks from the time it was due at, so
+ * its phase holds, at most 2 000 steps.
  */
 export function latestMissed(rule: unknown, at: unknown, runAt: Date, now: number): { at: Date; following: Date | null } | null {
   const a = RepeatAt.safeParse(at)
@@ -205,7 +207,11 @@ export function latestMissed(rule: unknown, at: unknown, runAt: Date, now: numbe
   let t = runAt
   let real = true
   let last: string | null = wallOf(t.getTime(), a.data.zone).date
-  if (runAt.getTime() < now - span) {
+  /* Only a rule of every one period may start the walk from anywhere: one
+     of every two weeks or three months counts its interval from a real
+     date of its own, so it walks from the one it was due at — within the
+     bound below — or it would find a Monday of the week it skips. */
+  if ((r.data.interval ?? 1) === 1 && runAt.getTime() < now - span) {
     t = new Date(now - span)
     real = false
     last = null
