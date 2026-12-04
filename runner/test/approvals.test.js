@@ -733,17 +733,29 @@ test('the third review: reads that write, globs and folders worked out as it run
 
 test('the third review: the run’s own repository and default branch, from GitHub, held to their shapes', async () => {
   const { repoOf: of } = await import('../src/approvals.js')
-  const fake = (out) => (cmd, args) => {
-    if (cmd === 'gh') return out
-    throw new Error('no')
-  }
+  const fake =
+    (out, origin = 'git@github.com:o/r.git') =>
+    (cmd, args) => {
+      if (cmd === 'gh') return out
+      if (cmd === 'git' && args[0] === 'remote') return origin
+      throw new Error('no')
+    }
   assert.deepEqual(of('/w', {}, fake(JSON.stringify({ nameWithOwner: 'o/r', defaultBranchRef: { name: 'trunk' } }))), {
     repo: 'o/r',
     branch: 'trunk',
   })
-  assert.deepEqual(of('/w', {}, fake('not json')), { repo: null, branch: null })
+  /* GitHub not answering: the repository from origin's URL, the branch not known. */
+  assert.deepEqual(of('/w', {}, fake('not json')), { repo: 'o/r', branch: null })
   assert.deepEqual(of('/w', {}, fake(JSON.stringify({ nameWithOwner: 'o/r; rm -rf', defaultBranchRef: { name: 'a b' } }))), {
     repo: null,
     branch: null,
   })
+  /* Not on GitHub: GitHub is never asked. */
+  let asked = false
+  of('/w', {}, (cmd, args) => {
+    if (cmd === 'gh') asked = true
+    if (cmd === 'git' && args[0] === 'remote') return 'https://gitlab.com/o/r.git'
+    throw new Error('no')
+  })
+  assert.equal(asked, false)
 })

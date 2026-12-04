@@ -1096,43 +1096,40 @@ export function pushRewrites(dir, env = process.env, run = execFileSync) {
 }
 
 /**
- * The run's own repository on GitHub and its default branch: asked of
- * GitHub (`gh repo view`, three seconds at most), and else read from
- * `origin` — its URL for the repository, `origin/HEAD` for the branch.
+ * The run's own repository on GitHub and its default branch: for a folder
+ * whose `origin` is on GitHub, asked of GitHub (`gh repo view`, three
+ * seconds at most), and else read from `origin` — its URL for the
+ * repository, `origin/HEAD` for the branch.
  * Answers `{ repo, branch }`, each null when it is not known; a branch is
  * then deleted through the API in no repository (`ghApi`).
  */
 export function repoOf(dir, env = process.env, run = execFileSync) {
   let repo = null
   let branch = null
+  /* Only a folder whose `origin` is on GitHub is asked about: nothing else has a repository there. */
+  let url = ''
   try {
-    const out = JSON.parse(
-      String(
-        run('gh', ['repo', 'view', '--json', 'defaultBranchRef,nameWithOwner'], {
-          cwd: dir,
-          env,
-          encoding: 'utf8',
-          timeout: 3000,
-          stdio: ['ignore', 'pipe', 'ignore'],
-        }),
-      ),
-    )
-    if (typeof out?.nameWithOwner === 'string') repo = out.nameWithOwner
-    if (typeof out?.defaultBranchRef?.name === 'string') branch = out.defaultBranchRef.name
+    url = String(
+      run('git', ['remote', 'get-url', 'origin'], { cwd: dir, env, encoding: 'utf8', timeout: 3000, stdio: ['ignore', 'pipe', 'ignore'] }),
+    ).trim()
   } catch {}
-  if (!repo) {
+  const m = /github\.com[:/]([A-Za-z0-9._-]+)\/([A-Za-z0-9._-]+?)(\.git)?\/?$/.exec(url)
+  if (m) {
+    repo = `${m[1]}/${m[2]}`
     try {
-      const url = String(
-        run('git', ['remote', 'get-url', 'origin'], {
-          cwd: dir,
-          env,
-          encoding: 'utf8',
-          timeout: 3000,
-          stdio: ['ignore', 'pipe', 'ignore'],
-        }),
-      ).trim()
-      const m = /github\.com[:/]([A-Za-z0-9._-]+)\/([A-Za-z0-9._-]+?)(\.git)?\/?$/.exec(url)
-      if (m) repo = `${m[1]}/${m[2]}`
+      const out = JSON.parse(
+        String(
+          run('gh', ['repo', 'view', '--json', 'defaultBranchRef,nameWithOwner'], {
+            cwd: dir,
+            env: { ...env, GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1' },
+            encoding: 'utf8',
+            timeout: 3000,
+            stdio: ['ignore', 'pipe', 'ignore'],
+          }),
+        ),
+      )
+      if (typeof out?.nameWithOwner === 'string') repo = out.nameWithOwner
+      if (typeof out?.defaultBranchRef?.name === 'string') branch = out.defaultBranchRef.name
     } catch {}
   }
   branch ??= defaultBranch(dir, env, run)

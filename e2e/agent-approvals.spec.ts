@@ -57,7 +57,11 @@ test('an approval is answered from Needs you, holds after Approve always, and is
   await expect(row).toContainText('asks for your approval')
   await expect(row.locator('[data-asks]')).toContainText('v1.2')
   await expect(row.locator('[data-choice]')).toHaveText(['Approve', 'Approve always', 'Deny'])
-  await row.locator('[data-choice="1"]').click()
+  /* The row answers at once; the server's answer is waited for before the agent asks again. */
+  await Promise.all([
+    page.waitForResponse((r) => r.url().includes('/answer') && r.request().method() === 'PUT' && r.ok()),
+    row.locator('[data-choice="1"]').click(),
+  ])
   await expect(row.locator('[data-answered]')).toHaveText(/Approved always/)
   await page.getByTestId('close-notes').click()
 
@@ -94,7 +98,10 @@ test('an approval is answered from Needs you, holds after Approve always, and is
   await expect(kept).toHaveCount(1)
   await expect(kept).toContainText('mail.send')
   await expect(kept).toContainText('Website')
-  await kept.getByTestId('agent-allow-take-back').click()
+  await Promise.all([
+    page.waitForResponse((r) => r.url().includes('/allows/') && r.request().method() === 'DELETE' && r.ok()),
+    kept.getByTestId('agent-allow-take-back').click(),
+  ])
   await expect(allows.locator('[data-agent-allow]')).toHaveCount(0)
   await expect(allows).toContainText('Nothing yet')
 
