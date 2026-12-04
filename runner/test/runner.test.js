@@ -633,12 +633,18 @@ test('Codex: exec --json in the sandbox, its events as steps, its thread as the 
     'shell_environment_policy.exclude=["TUFF_AGENT_TOKEN"]',
   ])
   /* Then git's lock through Codex's own environment policy — four variables, each a `-c` — and the prompt (`approvals.js`). */
-  assert.deepEqual(r.argv.slice(10, 18).filter((a) => a !== '-c').map((a) => a.split('=')[0]), [
-    'shell_environment_policy.set.GIT_CONFIG_COUNT',
-    'shell_environment_policy.set.GIT_CONFIG_KEY_0',
-    'shell_environment_policy.set.GIT_CONFIG_VALUE_0',
-    'shell_environment_policy.set.GIT_CONFIG_PARAMETERS',
-  ])
+  assert.deepEqual(
+    r.argv
+      .slice(10, 18)
+      .filter((a) => a !== '-c')
+      .map((a) => a.split('=')[0]),
+    [
+      'shell_environment_policy.set.GIT_CONFIG_COUNT',
+      'shell_environment_policy.set.GIT_CONFIG_KEY_0',
+      'shell_environment_policy.set.GIT_CONFIG_VALUE_0',
+      'shell_environment_policy.set.GIT_CONFIG_PARAMETERS',
+    ],
+  )
   assert.equal(r.argv.length, 19)
   assert.match(r.argv[18], /^You were assigned something in Tuff\./)
   assert.ok(!r.argv.join(' ').includes(TOKEN), 'the token is never on the command line')
