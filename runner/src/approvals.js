@@ -457,25 +457,89 @@ export function ordersABot(text) {
   return text.split(/\r?\n|\\n/).some((line) => /^\s*(\/\S|@[A-Za-z0-9]|bors\b)/i.test(line))
 }
 
-/* The body a `gh pr|issue comment|create|review` gives, or what makes it unreadable. */
-function ghBody(args) {
+/*
+ * The flags of the talk `gh` may do, read as `ghApi` reads its own: short
+ * ones alone, with a value attached or combined (`-dt x`, `-bok`), long
+ * ones with `=` or the next word. `body` is the one whose words are read;
+ * `unseen` flags put words the guard does not see (a file, an editor, a
+ * label — which can merge — a body filled from commits, a template); any
+ * flag not here is unseen too.
+ */
+const TALK_FLAGS = {
+  'pr create': {
+    value: { t: 'title', b: 'body', B: 'base', H: 'head', a: 'assignee', r: 'reviewer', m: 'milestone', p: 'project', R: 'repo' },
+    bool: { d: 'draft', w: 'web' },
+    unseen: 'lTFfe',
+    long: ['--title', '--body', '--base', '--head', '--assignee', '--reviewer', '--milestone', '--project', '--repo', '--recover'],
+    longBool: ['--draft', '--web', '--dry-run', '--no-maintainer-edit'],
+  },
+  'issue create': {
+    value: { t: 'title', b: 'body', a: 'assignee', m: 'milestone', p: 'project', R: 'repo' },
+    bool: { w: 'web' },
+    unseen: 'lTFe',
+    long: ['--title', '--body', '--assignee', '--milestone', '--project', '--repo', '--recover'],
+    longBool: ['--web'],
+  },
+  'pr comment': {
+    value: { b: 'body', R: 'repo' },
+    bool: { w: 'web' },
+    unseen: 'Fe',
+    long: ['--body', '--repo'],
+    longBool: ['--web', '--edit-last', '--create-if-none', '--yes'],
+  },
+  'issue comment': {
+    value: { b: 'body', R: 'repo' },
+    bool: { w: 'web' },
+    unseen: 'Fe',
+    long: ['--body', '--repo'],
+    longBool: ['--web', '--edit-last', '--create-if-none', '--yes'],
+  },
+  'pr review': {
+    value: { b: 'body', R: 'repo' },
+    bool: { c: 'comment', r: 'request-changes', a: 'approve' },
+    unseen: 'Fe',
+    long: ['--body', '--repo'],
+    longBool: ['--comment', '--request-changes', '--approve'],
+  },
+}
+
+/** The bodies a `gh pr|issue create|comment|review` gives and the switches it sets, or null when it says words the guard cannot see. */
+function ghTalk(key, args) {
+  const f = TALK_FLAGS[key]
+  if (!f) return null
   const bodies = []
+  const on = new Set()
   for (let j = 0; j < args.length; j++) {
     const w = args[j]
-    /* Words it does not see: a file, an editor, a label (which can merge), a body filled from commits, a template. */
-    const unseen =
-      w === '-F' ||
-      w === '-e' ||
-      w === '--editor' ||
-      w.startsWith('--body-file') ||
-      /^-[FlT]./.test(w) ||
-      /^(-l|--label|--fill|--fill-first|--fill-verbose|-T|--template)(=|$)/.test(w)
-    if (unseen) return null
-    if (w === '-b' || w === '--body') bodies.push(args[++j] ?? '')
-    else if (w.startsWith('--body=')) bodies.push(w.slice(7))
-    else if (/^-b./.test(w)) bodies.push(w.slice(2))
+    if (w === '--') break
+    if (w.startsWith('--')) {
+      const eq = w.indexOf('=')
+      const name = eq < 0 ? w : w.slice(0, eq)
+      if (f.long.includes(name)) {
+        const v = eq < 0 ? (args[++j] ?? '') : w.slice(eq + 1)
+        if (name === '--body') bodies.push(v)
+      } else if (f.longBool.includes(w)) on.add(w.slice(2))
+      else return null
+      continue
+    }
+    if (w.startsWith('-') && w.length > 1) {
+      for (let k = 1; k < w.length; k++) {
+        const c = w[k]
+        if (f.unseen.includes(c)) return null
+        if (f.bool[c]) {
+          on.add(f.bool[c])
+          continue
+        }
+        if (f.value[c]) {
+          const v = k + 1 < w.length ? w.slice(k + 1) : (args[++j] ?? '')
+          if (f.value[c] === 'body') bodies.push(v)
+          break
+        }
+        return null
+      }
+    }
   }
-  return bodies
+  return { bodies, on }
 }
 
 function ghKinds(words, found) {
@@ -506,17 +570,10 @@ function ghKinds(words, found) {
   if (group === 'search' || group === 'help' || group === '--version' || group === 'version') return
   if (GH_READS[group]?.includes(verb)) return
   if (GH_TALK[group]?.includes(verb)) {
+    const said = ghTalk(`${group} ${verb}`, rest)
     /* A review only comments or asks for changes: approving can let a pull request merge by itself. */
-    if (verb === 'review' && !rest.some((w) => ['-c', '--comment', '-r', '--request-changes'].includes(w))) {
-      found.add('github.write')
-      return
-    }
-    if (verb === 'review' && rest.some((w) => w === '-a' || w === '--approve')) {
-      found.add('github.write')
-      return
-    }
-    const bodies = ghBody(rest)
-    if (bodies === null || bodies.some((b) => ordersABot(b))) found.add('github.write')
+    const review = verb !== 'review' || (said && !said.on.has('approve') && (said.on.has('comment') || said.on.has('request-changes')))
+    if (!said || !review || said.bodies.some((b) => ordersABot(b))) found.add('github.write')
     return
   }
   found.add('github.write')
@@ -928,7 +985,8 @@ const READERS = new Set([
 export function namesGuarded(command, guardDir = null) {
   if (typeof command !== 'string') return false
   const got = commands(command)
-  const mentions = (w) => {
+  const mentions = (w) => braces(String(w)).some((one) => mentionsOne(one))
+  const mentionsOne = (w) => {
     /* As a path: past a redirection (`1<>`, `>>`), past a `key=` (`dd of=`), a glob read for what it could match. */
     const v = String(w)
       .replace(/^(\d*|&)?(<>|>>?|>\||<)/, '')
@@ -973,9 +1031,51 @@ export function namesGuarded(command, guardDir = null) {
     if (reads) continue
     if (named || inside) return true
     /* git's own config is judged by its key (`kindsOf`), not by the word `config`. */
-    if (maybe && name !== 'git' && words.slice(1).some((x) => guardedTail(x.replace(/^[A-Za-z_-]+=(?=[^=]*$)/, '')))) return true
+    if (maybe && name !== 'git' && words.slice(1).some((x) => braces(x).some((y) => guardedTail(y.replace(/^[A-Za-z_-]+=(?=[^=]*$)/, '')))))
+      return true
+    /* There, a copy, move or link into `.` or `./`, and an archive unpacked, write names the guard does not see. */
+    if (maybe) {
+      const args = words.slice(1).filter((x) => !x.startsWith('-'))
+      if (['cp', 'mv', 'install', 'ln'].includes(name) && ['.', './'].includes(args.at(-1) ?? '')) return true
+      if (name === 'tar' && words.slice(1).some((x) => /^(-?[A-Za-z]*x[A-Za-z]*|--extract|--get)$/.test(x))) return true
+    }
   }
   return false
+}
+
+/*
+ * A word's brace expansions, as the shell makes them: `{.git/config,}`
+ * is `.git/config` and the empty word; `a{b,c}d` is `abd` and `acd`. At
+ * most 64, the word itself when there is no list in it.
+ */
+export function braces(word) {
+  const w = String(word)
+  const open = w.indexOf('{')
+  if (open < 0) return [w]
+  let depth = 0
+  for (let i = open; i < w.length; i++) {
+    if (w[i] === '{') depth++
+    else if (w[i] === '}' && --depth === 0) {
+      const inner = w.slice(open + 1, i)
+      const items = []
+      let d = 0
+      let last = 0
+      for (let k = 0; k < inner.length; k++) {
+        if (inner[k] === '{') d++
+        else if (inner[k] === '}') d--
+        else if (inner[k] === ',' && d === 0) {
+          items.push(inner.slice(last, k))
+          last = k + 1
+        }
+      }
+      items.push(inner.slice(last))
+      if (items.length < 2) return braces(w.slice(i + 1)).map((t) => w.slice(0, i + 1) + t)
+      const out = []
+      for (const item of items) for (const one of braces(w.slice(0, open) + item + w.slice(i + 1))) if (out.length < 64) out.push(one)
+      return out
+    }
+  }
+  return [w]
 }
 
 /*

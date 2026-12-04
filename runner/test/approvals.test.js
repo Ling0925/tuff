@@ -7,6 +7,7 @@ import { after, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import {
   allowedKinds,
+  braces,
   claudeRules,
   codexLockSet,
   gitLock,
@@ -840,4 +841,72 @@ test('the fourth review: a branch delete pointed elsewhere by --hostname, GH_HOS
   ])
     assert.deepEqual(refused(c, ALL, OWN), ['github.write'], c)
   assert.deepEqual(refused('gh api -X DELETE repos/o/r/git/refs/heads/f', ALL, OWN), [])
+})
+
+/* ----------------------------------------------------- the fifth look */
+
+test('the fifth look: talk flags read as gh reads them — combined, attached, and anything unknown unseen', () => {
+  for (const c of [
+    'gh pr create -t x -b ok -f',
+    'gh pr create -t x -b ok -dl automerge',
+    'gh pr create -t x -b ok -wl automerge',
+    'gh pr create -t x -b ok -dT tpl',
+    'gh pr create -t x -b ok -de',
+    'gh pr create -t x -b ok --zzz',
+    'gh pr create -t x -b ok -Z',
+    'gh pr create -dt x -b "@dependabot merge"',
+    'gh pr create -t x -b"/lgtm"',
+    'gh issue create -t x -b y -wl automerge',
+    'gh pr comment 1 -bok -F x',
+    'gh pr comment 1 -wF x',
+    'gh pr review 1 -ca',
+    'gh pr review 1 -cb ok --approve',
+    'gh pr review 1 -b ok',
+  ])
+    assert.deepEqual(refused(c, ALL, OWN), ['github.write'], c)
+  for (const c of [
+    'gh pr create -t x -b ok',
+    'gh pr create -t x -b ok -d',
+    'gh pr create -dt x -bok',
+    'gh pr create -t x -b ok -r alice -a me -B main',
+    'gh pr create --title x --body=ok --draft',
+    'gh pr comment 1 -bok',
+    'gh issue comment 1 -wb x',
+    'gh pr review 1 -cb ok',
+    'gh pr review 1 -r -b no',
+  ])
+    assert.deepEqual(refused(c), [], c)
+})
+
+test('the fifth look: brace expansions, and a copy or an archive into a folder worked out as it runs', () => {
+  const g = '/opt/runner/src'
+  for (const c of [
+    'cp evil {.git/config,}',
+    'tee {.git/config,} < evil',
+    'cat evil > {.git/config,}',
+    'cp x .{git,claude}/config',
+    'cp x .claude/{settings.json,x}',
+    'cd $d && cp /tmp/config .',
+    'cd $d && mv /tmp/x ./',
+    'cd $d && install /tmp/x .',
+    'cd $d && ln -s /tmp/x .',
+    'cd $d && tar xzf /tmp/a.tgz',
+    'cd $d && tar -xf a.tar',
+    'cd $d && tar --extract -f a.tar',
+    'cd $d && cp x {config,y}',
+  ])
+    assert.equal(namesGuarded(c, g), true, c)
+  for (const c of [
+    'cp a b',
+    'tar czf a.tgz dist',
+    'cd $d && tar czf a.tgz dist',
+    'cd $d && cp a b',
+    'cd $d && pnpm build',
+    'mkdir -p src/{a,b}',
+    'echo {a,b}',
+  ])
+    assert.equal(namesGuarded(c, g), false, c)
+  assert.deepEqual(braces('a{b,c}d'), ['abd', 'acd'])
+  assert.deepEqual(braces('{.git/config,}'), ['.git/config', ''])
+  assert.deepEqual(braces('x{y}'), ['x{y}'])
 })
