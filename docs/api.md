@@ -4046,6 +4046,40 @@ in the task (`files_withheld`). One work item whose comments or
 attachments answer `404` or `403` comes without them (`items_partial`);
 a list that is not a page, or gives a page already read, stops the import.
 
+### ClickUp
+
+By a personal API token, sent
+only to `api.clickup.com`. No table or column of its own: a
+`linear_import` row of `source: clickup`, its token sealed in `key_enc`,
+written by the worker through the doors above. Each chosen ClickUp list is
+a `team` of the row (`id` the list's id, `key` empty, `name` the project's).
+
+| Method | Path | Notes |
+|---|---|---|
+| POST | `/api/import/clickup/lists` | the owner, **in their own session** — never a token of any kind, an agent, GitHub or an import (`403`); `{ token }` — `pk_<digits>_<letters and digits>`, else `400` → `{ teams: [{ id, key, name, issues, workspace, space, folder }] }`, every list the token sees (forty spaces at most), `issues` ClickUp's `task_count`, `folder` null for a list outside any. The token is not kept. `400` for a token ClickUp refuses; twenty an hour a person, shared with `/people` |
+| POST | `/api/import/clickup/people` | the same; `{ token, teams: [listId] }` (ClickUp's numeric ids, one to fifty, else `400` *Choose between one and fifty lists.*) → `{ people: [{ key, name, email, tasks }], matched: { [key]: actorId }, several }` — who is on the chosen lists' tasks (counted from the first thirty pages of them), `key` ClickUp's id for the person; `matched` those already here by email, held as Who's who is; `several` whether a task had more than one person |
+| POST | `/api/import/clickup` | the same; `{ token, teams, people?, options? }` → `202 { id }`. The lists are asked again with the token — one it cannot see is not brought; two chosen lists of one name are named *Folder › List* (or *Space › List*). `people` as `/import/file`'s, else `400` *Choose people who are in this workspace.* `409` while one is running. Ten an hour a person |
+
+Each list is a project; its statuses, its own or inherited, lists in
+ClickUp's order (open → todo, one named Backlog → backlog, custom →
+started, done and closed → done), named as a sentence. When every task of
+the list has a custom id of one prefix (`DEV-42`), the project's key is
+that prefix and each task keeps its number; otherwise tasks are numbered
+here and the first line says *Imported from ClickUp* with the task's link.
+Top tasks are written first and sub-tasks after, each under the top of
+its chain (`parentOrigin`); a checklist's items are parts of a top task,
+ticked as they were, and stay in a sub-task's words. Tags are labels;
+priority 1–4 urgent, high, medium, low; start and due dates as days;
+`time_estimate` *Estimate: 2h 30m* in the first line;
+`markdown_description` the body; comments oldest first with each
+threaded reply after what it answers, under the writer's ClickUp name.
+Archived tasks, and a task whose home list is another, are not brought.
+Attachments, asked of `GET /task/:id` only with *Bring attachments* on,
+and pictures in the words are fetched only from
+`t<workspace>.p.clickup-attachments.com` under `/t<workspace>/`, without
+the token and without following a redirect; any other is named in the task
+(`files_withheld`).
+
 ## GitHub
 
 The workspace's installation of the Tuff app, a

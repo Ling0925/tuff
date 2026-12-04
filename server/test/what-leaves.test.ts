@@ -37,6 +37,7 @@ const SENT: Record<string, string> = {
   'app.asana.com': 'importing from Asana, with the token somebody pastes',
   'api.plane.so': 'importing from Plane Cloud, with the key somebody pastes',
   'planefs-uploads.s3.amazonaws.com': "Plane Cloud's files, at the signed addresses Plane's API answers, with no key",
+  'api.clickup.com': 'importing from ClickUp, with the token somebody pastes',
   'api.anthropic.com': "a Claude Code routine's URL, which somebody pastes; the code names it to check one",
 }
 
@@ -47,6 +48,7 @@ const NAMED: Record<string, string> = {
   'www.rfc-editor.org': 'a link to the standard a discovery document follows',
   'www.w3.org': "SVG's namespace",
   'tuff.example.com': 'an example address in a message',
+  'app.clickup.com': 'a link to a task in ClickUp, in the first line of a task brought from it',
   'apps.apple.com': 'a link to the iPhone app',
   'mail.google.com': 'a button that opens your inbox',
   'mail.yahoo.com': 'a button that opens your inbox',

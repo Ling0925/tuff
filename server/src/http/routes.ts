@@ -69,6 +69,7 @@ import { audit } from './audit.js'
 import { linearImport } from './linearImport.js'
 import { otherImport } from './otherImport.js'
 import { planeImport } from './planeImport.js'
+import { clickupImport } from './clickupImport.js'
 import { fileImport } from './fileImport.js'
 import { csvImport } from './csvImport.js'
 import { comments } from './objects.js'
@@ -1310,6 +1311,7 @@ app.route('/api', webhooks)
 app.route('/api', linearImport)
 app.route('/api', otherImport)
 app.route('/api', planeImport)
+app.route('/api', clickupImport)
 /* What every import shares: a file's, read in the browser, and the report. */
 app.route('/api', fileImport)
 app.route('/api', csvImport)

@@ -8,6 +8,8 @@ import { asanaTurn } from './asanaWork.js'
 import type { JiraKey } from './jira.js'
 import { planeTurn } from './planeWork.js'
 import type { PlaneKey } from './plane.js'
+import { clickupTurn } from './clickupWork.js'
+import { TOKEN as CLICKUP_TOKEN } from './clickup.js'
 
 /**
  * The next import's turn, whichever product it reads.
@@ -42,6 +44,7 @@ export const TURNS: Partial<Record<Source, Turn>> = {
     if (typeof k?.key !== 'string' || typeof k.slug !== 'string' || !k.key || !k.slug) return unread(job)
     return planeTurn(job, key)
   },
+  clickup: (job, key) => (CLICKUP_TOKEN.test(key) ? clickupTurn(job, key) : unread(job)),
 }
 
 async function unread(job: Claimed): Promise<number> {

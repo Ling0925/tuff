@@ -4,6 +4,8 @@ import { IMPORT_FROM as W } from '../../words/importFrom.js'
 import { IMPORT_PLANE } from '../../words/importPlane.js'
 import { KeyImport, type PanelProps } from './KeyImport.jsx'
 import { Plane } from './Plane.jsx'
+import { ClickUp } from './ClickUp.jsx'
+import { IMPORT_CLICKUP } from '../../words/importClickUp.js'
 import { Trello } from './Trello.jsx'
 import { IMPORT_TRELLO as T } from '../../words/importTrello.js'
 
@@ -21,5 +23,6 @@ export const SOURCES: readonly { key: Source; label: string; panel: ComponentTyp
   { key: 'jira', label: 'Jira', panel: KeyImport, hint: W.jiraHint },
   { key: 'asana', label: 'Asana', panel: KeyImport, hint: W.asanaHint },
   { key: 'plane', label: 'Plane', panel: Plane, hint: IMPORT_PLANE.hint },
+  { key: 'clickup', label: 'ClickUp', panel: ClickUp, hint: IMPORT_CLICKUP.hint },
   { key: 'trello', label: 'Trello', panel: Trello, hint: T.hint },
 ]
