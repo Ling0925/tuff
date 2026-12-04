@@ -2021,6 +2021,7 @@ public enum API {
         public let deletedAt: String?
         public let editedAt: String?
         public let id: String
+        public let mergedPull: Int?
         public let objectID: String?
         public let objectType: ObjectTypeEnum?
         public let onDeletedText: Bool?
@@ -2048,6 +2049,7 @@ public enum API {
             case deletedAt = "deleted_at"
             case editedAt = "edited_at"
             case id
+            case mergedPull = "merged_pull"
             case objectID = "object_id"
             case objectType = "object_type"
             case onDeletedText = "on_deleted_text"
@@ -2061,7 +2063,7 @@ public enum API {
             case workspaceID = "workspace_id"
         }
 
-        public init(answer: Int?, answeredAt: String?, answeredBy: String?, answeredByName: String?, approval: QuestionApproval?, asked: [String]?, authorAvatarURL: String?, authorID: String, authorName: String, body: [String: JSONAny], choices: [QuestionChoice]?, closedAt: String?, closedByName: String?, closedMerged: Bool?, closedWhy: ClosedWhy?, createdAt: String, deletedAt: String?, editedAt: String?, id: String, objectID: String?, objectType: ObjectTypeEnum?, onDeletedText: Bool?, origin: Origin, parentID: String?, quote: String?, resolvedAt: String?, resolvedBy: String?, resolvedByName: String?, updatedAt: String?, workspaceID: String?) {
+        public init(answer: Int?, answeredAt: String?, answeredBy: String?, answeredByName: String?, approval: QuestionApproval?, asked: [String]?, authorAvatarURL: String?, authorID: String, authorName: String, body: [String: JSONAny], choices: [QuestionChoice]?, closedAt: String?, closedByName: String?, closedMerged: Bool?, closedWhy: ClosedWhy?, createdAt: String, deletedAt: String?, editedAt: String?, id: String, mergedPull: Int?, objectID: String?, objectType: ObjectTypeEnum?, onDeletedText: Bool?, origin: Origin, parentID: String?, quote: String?, resolvedAt: String?, resolvedBy: String?, resolvedByName: String?, updatedAt: String?, workspaceID: String?) {
             self.answer = answer
             self.answeredAt = answeredAt
             self.answeredBy = answeredBy
@@ -2081,6 +2083,7 @@ public enum API {
             self.deletedAt = deletedAt
             self.editedAt = editedAt
             self.id = id
+            self.mergedPull = mergedPull
             self.objectID = objectID
             self.objectType = objectType
             self.onDeletedText = onDeletedText
@@ -6277,6 +6280,8 @@ public enum API {
         public let closes: Bool
         public let deletions: Int?
         public let draft: Bool
+        public let fromFork: Bool?
+        public let headLabel: String?
         public let headRef: String?
         public let linked: Bool?
         public let mergeable: Bool?
@@ -6293,6 +6298,8 @@ public enum API {
             case baseRef = "base_ref"
             case changedFiles = "changed_files"
             case checks, closes, deletions, draft
+            case fromFork = "from_fork"
+            case headLabel = "head_label"
             case headRef = "head_ref"
             case linked, mergeable
             case mergedAt = "merged_at"
@@ -6303,7 +6310,7 @@ public enum API {
             case review, state, title, url
         }
 
-        public init(additions: Int?, authorAvatar: String?, authorLogin: String?, baseRef: String?, changedFiles: Int?, checks: String?, closes: Bool, deletions: Int?, draft: Bool, headRef: String?, linked: Bool?, mergeable: Bool?, mergedAt: String?, mergedByName: String?, mergedLogin: String?, number: Int, repoName: String, review: String?, state: String, title: String, url: String) {
+        public init(additions: Int?, authorAvatar: String?, authorLogin: String?, baseRef: String?, changedFiles: Int?, checks: String?, closes: Bool, deletions: Int?, draft: Bool, fromFork: Bool?, headLabel: String?, headRef: String?, linked: Bool?, mergeable: Bool?, mergedAt: String?, mergedByName: String?, mergedLogin: String?, number: Int, repoName: String, review: String?, state: String, title: String, url: String) {
             self.additions = additions
             self.authorAvatar = authorAvatar
             self.authorLogin = authorLogin
@@ -6313,6 +6320,8 @@ public enum API {
             self.closes = closes
             self.deletions = deletions
             self.draft = draft
+            self.fromFork = fromFork
+            self.headLabel = headLabel
             self.headRef = headRef
             self.linked = linked
             self.mergeable = mergeable
@@ -6331,12 +6340,13 @@ public enum API {
     // MARK: - PullToMerge
     public struct PullToMerge: Codable, Sendable {
         public let additions: Int?
+        public let authorLogin: String?
         public let baseRef: String
         public let changedFiles: Int?
         public let checks: String?
         public let deletions: Int?
         public let draft: Bool
-        public let filesURL, headRef, headSHA: String
+        public let filesURL, headLabel, headRef, headSHA: String
         public let may: Bool
         public let mergeable: Bool?
         public let methods: [String]
@@ -6346,24 +6356,28 @@ public enum API {
 
         public enum CodingKeys: String, CodingKey {
             case additions
+            case authorLogin = "author_login"
             case baseRef = "base_ref"
             case changedFiles = "changed_files"
             case checks, deletions, draft
             case filesURL = "files_url"
+            case headLabel = "head_label"
             case headRef = "head_ref"
             case headSHA = "head_sha"
             case may, mergeable, methods, number, state, title, url
             case whyNot = "why_not"
         }
 
-        public init(additions: Int?, baseRef: String, changedFiles: Int?, checks: String?, deletions: Int?, draft: Bool, filesURL: String, headRef: String, headSHA: String, may: Bool, mergeable: Bool?, methods: [String], number: Int, state: String, title: String, url: String, whyNot: String?) {
+        public init(additions: Int?, authorLogin: String?, baseRef: String, changedFiles: Int?, checks: String?, deletions: Int?, draft: Bool, filesURL: String, headLabel: String, headRef: String, headSHA: String, may: Bool, mergeable: Bool?, methods: [String], number: Int, state: String, title: String, url: String, whyNot: String?) {
             self.additions = additions
+            self.authorLogin = authorLogin
             self.baseRef = baseRef
             self.changedFiles = changedFiles
             self.checks = checks
             self.deletions = deletions
             self.draft = draft
             self.filesURL = filesURL
+            self.headLabel = headLabel
             self.headRef = headRef
             self.headSHA = headSHA
             self.may = may
@@ -6451,7 +6465,9 @@ public enum API {
         public let choices: [QuestionChoice]
         public let closedMerged: Bool?
         public let closedWhy: ClosedWhy?
-        public let id, objectID: String?
+        public let id: String?
+        public let mergedPull: Int?
+        public let objectID: String?
         public let ok: Bool?
 
         public enum CodingKeys: String, CodingKey {
@@ -6463,11 +6479,12 @@ public enum API {
             case closedMerged = "closed_merged"
             case closedWhy = "closed_why"
             case id
+            case mergedPull = "merged_pull"
             case objectID = "object_id"
             case ok
         }
 
-        public init(answer: Int?, answeredAt: String?, answeredBy: String?, answeredByName: String?, approval: QuestionApproval?, approved: Bool?, choices: [QuestionChoice], closedMerged: Bool?, closedWhy: ClosedWhy?, id: String?, objectID: String?, ok: Bool?) {
+        public init(answer: Int?, answeredAt: String?, answeredBy: String?, answeredByName: String?, approval: QuestionApproval?, approved: Bool?, choices: [QuestionChoice], closedMerged: Bool?, closedWhy: ClosedWhy?, id: String?, mergedPull: Int?, objectID: String?, ok: Bool?) {
             self.answer = answer
             self.answeredAt = answeredAt
             self.answeredBy = answeredBy
@@ -6478,6 +6495,7 @@ public enum API {
             self.closedMerged = closedMerged
             self.closedWhy = closedWhy
             self.id = id
+            self.mergedPull = mergedPull
             self.objectID = objectID
             self.ok = ok
         }

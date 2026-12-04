@@ -337,6 +337,8 @@ export const CommentOnObject = Comment.partial({
   /** Closed because a person merged the task's pull request here — a
       `github.merge` approval, folded; `closed_why` says `closed` with it. */
   closed_merged: z.boolean().nullable().optional(),
+  /** The pull request whose merge folded it, with `closed_merged`. */
+  merged_pull: z.number().int().nullable().optional(),
   closed_by_name: z.string().nullable().optional(),
 })
 
@@ -384,6 +386,8 @@ export const QuestionAnswer = z.object({
   closed_why: z.enum(['replaced', 'closed']).nullable().optional(),
   /** Folded by a merge pressed on the task. */
   closed_merged: z.boolean().nullable().optional(),
+  /** Which pull request that merge was. */
+  merged_pull: z.number().int().nullable().optional(),
 })
 
 /**
@@ -1509,6 +1513,9 @@ export const PullOnTask = z.object({
   merged_login: z.string().nullable().optional(),
   /** Whether it is into the project's repository as linked now — a merge from Tuff needs it. */
   linked: z.boolean().optional(),
+  /** Whose branch it is — GitHub's `owner:branch` — and whether a fork's, which is never merged from Tuff. */
+  head_label: z.string().nullable().optional(),
+  from_fork: z.boolean().nullable().optional(),
 })
 export type PullOnTask = z.infer<typeof PullOnTask>
 
@@ -1517,7 +1524,7 @@ export type PullOnTask = z.infer<typeof PullOnTask>
  * window — `GET /api/tasks/:id/pulls/:number/merge`,
  * `may` when it can be merged from here;
  * otherwise `why_not` says why: `merged`, `closed`, `draft`, `conflict`,
- * `checks_failed`, `checks_running`, `checks_unknown`, `checking`,
+ * `fork`, `checks_failed`, `checks_running`, `checking`,
  * `behind` or `blocked`.
  */
 export const PullToMerge = z.object({
@@ -1527,6 +1534,9 @@ export const PullToMerge = z.object({
   /** Its Files changed tab on GitHub: the diff stays there. */
   files_url: z.string(),
   head_ref: z.string(),
+  /** GitHub's `owner:branch`: whose branch it is. */
+  head_label: z.string(),
+  author_login: z.string().nullable(),
   base_ref: z.string(),
   /** The commit the window shows, sent back with the press. */
   head_sha: z.string(),

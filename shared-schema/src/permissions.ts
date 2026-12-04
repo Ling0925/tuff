@@ -787,6 +787,9 @@ export const NEVER_ON_A_HOST: readonly Action[] = [
      document shared to the web is not here: sharing a link is the work. */
   'people.invite', 'people.role', 'audit.read', 'hook.manage', 'feedback.manage',
   'operator', 'instance',
+  /* And code merged with the person's own GitHub, which is the account's,
+     not the workspace's. */
+  'pull.merge',
 ]
 
 export function can(action: Action, input: PermissionInput): boolean {

@@ -271,7 +271,8 @@ export async function commentsIn(tx: Tx, objectType: ObjectKind, objectId: strin
                  which the apps decode as a closed set, and closed_merged
                  beside it. */
               c.closed_at, case when c.closed_why = 'merged' then 'closed' else c.closed_why end as closed_why,
-              case when c.closed_why = 'merged' then true end as closed_merged, cb.name as closed_by_name,
+              case when c.closed_why = 'merged' then true end as closed_merged, c.closed_pull as merged_pull,
+              cb.name as closed_by_name,
               to_char(c.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as at_key,
               k.n, k.running, k.total
        from kept k
@@ -621,6 +622,7 @@ type Answered = {
   approved: boolean | null
   closed_why: 'replaced' | 'closed' | null
   closed_merged: boolean | null
+  merged_pull: number | null
 }
 const answeredIn = async (tx: Tx, id: string): Promise<Answered | undefined> =>
   (
@@ -629,7 +631,7 @@ const answeredIn = async (tx: Tx, id: string): Promise<Answered | undefined> =>
         case when c.approval_kind is null or c.answered_at is null then null
              else approval_meaning(c.choices, c.answer) in ('approve', 'always') end as approved,
         case when c.closed_why = 'merged' then 'closed' else c.closed_why end as closed_why,
-        case when c.closed_why = 'merged' then true end as closed_merged
+        case when c.closed_why = 'merged' then true end as closed_merged, c.closed_pull as merged_pull
       from comment c left join actor a on a.id = c.answered_by where c.id = ${id}`
   )[0]
 

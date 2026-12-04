@@ -383,6 +383,14 @@ export function PullsOnTask({
                       "Closes it", the size and who merged it go, to leave the
                       title some room. */}
                   <span className="min-w-0 grow truncate text-ink">{p.title}</span>
+                  {/* Whose it is: who opened it and from which branch —
+                      a fork's says so by its owner. Gives way before the
+                      title does, and goes on a narrow row. */}
+                  {(p.author_login || p.head_label) && (
+                    <span data-whose className="min-w-0 max-w-[240px] shrink truncate text-sm text-ink-3 @max-[640px]:hidden">
+                      {whose(p.author_login, p.head_label)}
+                    </span>
+                  )}
                   <span className="flex shrink-0 items-center gap-2">
                     <span className="shrink-0 text-sm tabular-nums text-ink-3">#{p.number}</span>
                     <StatePill p={p} />
@@ -466,7 +474,12 @@ export function PullsOnTask({
    checks not failed, no conflict, into the project's repository as linked
    now. The window asks GitHub again, and the server again after that. */
 function mergeOffered(p: PullOnTask): boolean {
-  return p.state === 'open' && !p.draft && p.checks !== 'failure' && p.mergeable !== false && p.linked !== false
+  return p.state === 'open' && !p.draft && p.checks !== 'failure' && p.mergeable !== false && p.linked !== false && p.from_fork !== true
+}
+
+/* @login · owner:branch, whichever is known. */
+function whose(login: string | null | undefined, label: string | null | undefined): string {
+  return [login ? `@${login}` : null, label].filter(Boolean).join(' · ')
 }
 
 /* +120 −14 · 6 files — GitHub's own counts; the code stays on GitHub. */
@@ -515,8 +528,9 @@ const whyIs = (code: string): string => W.why[code] ?? W.why.other ?? ''
    server passes on; every other one in ours. */
 const refusalOf = (e: unknown): string => {
   const code = codeOf(e)
-  const said = e instanceof Refused ? (e.said as { error?: { message?: unknown } } | undefined) : undefined
-  return code === 'refused_by_github' && typeof said?.error?.message === 'string' ? said.error.message : whyIs(code)
+  const said = e instanceof Refused ? (e.said as { error?: { github?: unknown } } | undefined) : undefined
+  const github = typeof said?.error?.github === 'string' && said.error.github ? said.error.github : null
+  return (code === 'refused_by_github' || code === 'github_forbidden') && github ? W.githubRefused(github) : whyIs(code)
 }
 
 /**
@@ -613,12 +627,21 @@ function MergeDialog({
       {/* Its height kept from the first frame, whatever GitHub answers:
           room for the title, what into what, the size and three ways. */}
       <div className="flex min-h-[256px] flex-col gap-3 px-4 pt-2 pb-4">
-        <p className="truncate text-base text-ink">{now?.title ?? pull.title}</p>
+        {/* The title, and who opened it — on one line, so the window keeps its height. */}
+        <p className="flex min-w-0 items-baseline gap-2">
+          <span className="min-w-0 truncate text-base text-ink">{now?.title ?? pull.title}</span>
+          {(now?.author_login ?? pull.author_login) && (
+            <span data-testid="merge-who" className="shrink-0 text-sm text-ink-3">
+              {W.openedBy(`@${now?.author_login ?? pull.author_login}`)}
+            </span>
+          )}
+        </p>
         {now ? (
           <>
             {/* What goes into what: the branch, then its base. */}
             <p data-testid="merge-what" className="flex min-w-0 items-center gap-2 text-sm text-ink-2">
-              <code className="min-w-0 truncate rounded-[var(--r-tile)] bg-sunken px-1 font-mono text-sm">{now.head_ref}</code>
+              {/* owner:branch, so a fork's is seen for one. */}
+              <code className="min-w-0 truncate rounded-[var(--r-tile)] bg-sunken px-1 font-mono text-sm">{now.head_label}</code>
               <span className="shrink-0 text-ink-3" role="img" aria-label={W.into}>
                 →
               </span>

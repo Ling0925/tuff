@@ -33,8 +33,9 @@ type FakePull = {
   merged: boolean
   mergeable: boolean | null
   mergeable_state: string
-  head: { ref: string; sha: string }
+  head: { ref: string; sha: string; label?: string; repo: { id: number } | null }
   base: { ref: string; repo: { id: number } }
+  user?: { login: string }
   additions: number
   deletions: number
   changed_files: number
@@ -43,6 +44,8 @@ type FakePull = {
 const repos = new Map<number, { full_name: string; push: Set<string> }>()
 const pulls = new Map<string, FakePull>()
 const checks = new Map<string, { status: string; conclusion: string | null }[]>()
+/* What GitHub answers to the next merge, and whether check runs are refused. */
+const gh = { mergedSays: true, runsRefused: false }
 const sent: { method: string; path: string; body: Record<string, unknown> | null; auth: string }[] = []
 const real = globalThis.fetch
 globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
@@ -75,14 +78,20 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
       if (body?.sha !== p.head.sha) return json({ message: 'Head branch was modified. Review and try the merge again.' }, 409)
       p.state = 'closed'
       p.merged = true
+      if (!gh.mergedSays) return json({ sha: null, merged: false, message: 'Not merged' })
       return json({ sha: 'mergedsha', merged: true, message: 'Pull Request successfully merged' })
     }
     return json({ number: Number(one[2]), html_url: `https://github.com/${one[1]}/pull/${one[2]}`, ...p })
   }
   const runs = /^\/repos\/[^/]+\/[^/]+\/commits\/([0-9a-f]+)\/check-runs/.exec(path)
-  if (runs) return json({ check_runs: checks.get(runs[1]!) ?? [] })
-  const status = /^\/repos\/[^/]+\/[^/]+\/commits\/([0-9a-f]+)\/status$/.exec(path)
-  if (status) return json({ state: 'pending', total_count: 0 })
+  if (runs) {
+    if (gh.runsRefused) return json({ message: 'Resource not accessible by integration' }, 403)
+    const all = checks.get(runs[1]!) ?? []
+    const page = Number(/[?&]page=(\d+)/.exec(path)?.[1] ?? 1)
+    return json({ total_count: all.length, check_runs: all.slice((page - 1) * 100, page * 100) })
+  }
+  /* Commit statuses need a permission the app has not got: never asked. */
+  if (/\/commits\/[0-9a-f]+\/status$/.test(path)) return json({ message: 'Resource not accessible by integration' }, 403)
   return json({ message: 'Not Found' }, 404)
 }) as typeof fetch
 
@@ -168,7 +177,8 @@ async function setUp() {
     merged: false,
     mergeable: true,
     mergeable_state: 'clean',
-    head: { ref: 'tuf-1-merge-button', sha: sha('a') },
+    head: { ref: 'tuf-1-merge-button', sha: sha('a'), label: 'acme:tuf-1-merge-button', repo: { id: repoA } },
+    user: { login: 'coder' },
     base: { ref: 'main', repo: { id: repoA } },
     additions: 120,
     deletions: 14,
@@ -177,7 +187,11 @@ async function setUp() {
   })
   pulls.set(`${nameA}#7`, fresh())
   pulls.set(`${nameA}#9`, fresh())
-  pulls.set(`${nameB}#8`, { ...fresh(), base: { ref: 'main', repo: { id: repoB } } })
+  pulls.set(`${nameB}#8`, {
+    ...fresh(),
+    head: { ref: 'tuf-2', sha: sha('a'), repo: { id: repoB } },
+    base: { ref: 'main', repo: { id: repoB } },
+  })
   checks.set(sha('a'), [{ status: 'completed', conclusion: 'success' }])
   /* Ed has not connected his GitHub. */
   for (const who of [mia.actorId, boss.ctx.actorId]) await linkGithub(who, ws)
@@ -258,6 +272,31 @@ test('only this task’s pull request, in this project’s repository', async ()
   assert.equal(merges().length, before)
 })
 
+test('a fork’s pull request that names the task is never merged from here, and says whose it is', async () => {
+  const { ws, mia, t, nameA, fresh } = await setUp()
+  const miaT = await session(mia.actorId, ws)
+  const before = merges().length
+  // A stranger's branch on a fork of the repository, named tuf-12-fix.
+  pulls.set(`${nameA}#7`, {
+    ...fresh(),
+    head: { ref: 'tuf-12-fix', sha: sha('a'), label: 'stranger:tuf-12-fix', repo: { id: 4242 } },
+    user: { login: 'stranger' },
+  })
+  const read = await send('GET', `/api/tasks/${t}/pulls/7/merge`, miaT)
+  assert.equal(read.status, 200)
+  assert.equal(read.body.may, false)
+  assert.equal(read.body.why_not, 'fork')
+  assert.equal(read.body.head_label, 'stranger:tuf-12-fix')
+  assert.equal(read.body.author_login, 'stranger')
+  const r = await press(miaT, t, 7)
+  assert.equal(r.status, 409)
+  assert.equal(r.body.error.code, 'fork')
+  // A fork since deleted: its head names no repository at all.
+  pulls.set(`${nameA}#7`, { ...fresh(), head: { ref: 'tuf-12-fix', sha: sha('a'), repo: null } })
+  assert.equal((await press(miaT, t, 7)).body.error.code, 'fork')
+  assert.equal(merges().length, before)
+})
+
 test('what is merged is what was drawn: a moved head, failed or running checks, a conflict or protection refuse before GitHub is asked', async () => {
   const { ws, mia, t, nameA, fresh } = await setUp()
   const miaT = await session(mia.actorId, ws)
@@ -269,7 +308,7 @@ test('what is merged is what was drawn: a moved head, failed or running checks, 
     assert.equal(r.status, 409, JSON.stringify(r.body))
     return r.body.error.code as string
   }
-  assert.equal(await code({ head: { ref: 'tuf-1-merge-button', sha: sha('b') } }), 'moved')
+  assert.equal(await code({ head: { ref: 'tuf-1-merge-button', sha: sha('b'), repo: { id: fresh().head.repo!.id } } }), 'moved')
   assert.equal(await code({}, [{ status: 'completed', conclusion: 'failure' }]), 'checks_failed')
   assert.equal(await code({}, [{ status: 'in_progress', conclusion: null }]), 'checks_running')
   assert.equal(await code({ mergeable: false, mergeable_state: 'dirty' }), 'conflict')
@@ -278,7 +317,37 @@ test('what is merged is what was drawn: a moved head, failed or running checks, 
   assert.equal(await code({ mergeable_state: 'behind' }), 'behind')
   assert.equal(await code({ mergeable: null, mergeable_state: 'unknown' }), 'checking')
   assert.equal(await code({ draft: true, mergeable_state: 'draft' }), 'draft')
+  // A failed run on the second page of a hundred is still a failed run.
+  const many = Array.from({ length: 150 }, (_, i) => ({ status: 'completed', conclusion: i === 130 ? 'failure' : 'success' }))
+  assert.equal(await code({}, many), 'checks_failed')
+  // Check runs GitHub will not show say nothing by themselves: GitHub's own state decides.
+  gh.runsRefused = true
+  assert.equal(await code({ mergeable_state: 'unstable' }), 'blocked')
+  const read = await send('GET', `/api/tasks/${t}/pulls/7/merge`, miaT)
+  pulls.set(`${nameA}#7`, fresh())
+  const clean = await send('GET', `/api/tasks/${t}/pulls/7/merge`, miaT)
+  gh.runsRefused = false
+  assert.equal(read.body.why_not, 'blocked')
+  assert.equal(clean.body.may, true, JSON.stringify(clean.body))
+  assert.equal(clean.body.checks, null)
+  assert.ok(!sent.some((x) => /\/commits\/[0-9a-f]+\/status$/.test(x.path)), 'commit statuses are never asked')
   assert.equal(merges().length, before, 'none of them reached GitHub’s merge')
+
+  // GitHub answering that it did not merge: nothing is said merged here.
+  pulls.set(`${nameA}#7`, fresh())
+  checks.set(sha('a'), [{ status: 'completed', conclusion: 'success' }])
+  gh.mergedSays = false
+  const not = await press(miaT, t, 7)
+  gh.mergedSays = true
+  assert.equal(not.status, 409)
+  assert.equal(not.body.error.code, 'refused_by_github')
+  const [row] = await withActor(
+    mia.actorId,
+    ws,
+    (tx) => tx<{ merged_by: string | null }[]>`
+      select p.merged_by from github_pull p join github_pull_task pt on pt.pull_id = p.id where pt.task_id = ${t} and p.number = 7`,
+  )
+  assert.equal(row?.merged_by, null)
 
   // A method the repository does not allow.
   pulls.set(`${nameA}#7`, fresh())
@@ -322,21 +391,37 @@ test('merged: the row says who, the task goes to done, the feed has its line, an
   const made = await send('POST', '/api/agents', bossT, { name: 'Coder', project_ids: [a], reach: 'mcp' })
   assert.equal(made.status, 201, JSON.stringify(made.body))
   const agent = made.body.token as string
-  const asked = await send('POST', `/api/tasks/${t}/approvals`, agent, { what: 'Merge #7 into main', kind: 'github.merge' })
-  assert.equal(asked.status, 201, JSON.stringify(asked.body))
+  const agentOf = async (name: string) => {
+    const m = await send('POST', '/api/agents', bossT, { name, project_ids: [a], reach: 'mcp' })
+    assert.equal(m.status, 201, JSON.stringify(m.body))
+    return m.body.token as string
+  }
+  const ask = async (token: string, what: string, ref?: string) => {
+    const r = await send('POST', `/api/tasks/${t}/approvals`, token, { what, kind: 'github.merge', ...(ref ? { ref } : {}) })
+    assert.equal(r.status, 201, JSON.stringify(r.body))
+    return r.body.id as string
+  }
+  // Names #7 in its words; by its head commit's start; another pull request; nothing at all.
+  const asked = await ask(agent, 'Merge #7 into main')
+  const byCommit = await ask(await agentOf('Second'), 'Merge it', sha('a').slice(0, 7))
+  const another = await ask(await agentOf('Third'), 'Merge the other one', 'pull/99')
+  const vague = await ask(await agentOf('Fourth'), 'Merge it')
+  // And one already approved, which no run has used yet.
+  const pressed = await ask(await agentOf('Fifth'), 'Merge #213 into main', 'pull/213')
+  assert.equal((await send('PUT', `/api/comments/${pressed}/answer`, bossT, { choice: 0 })).status, 200)
   const other = await send('POST', `/api/tasks/${t}/approvals`, agent, { what: 'Send the release notes', kind: 'mail.send' })
   assert.equal(other.status, 201)
 
-  // Bob cannot fold it by hand: he merged nothing here.
+  // Bob cannot fold or spend them by hand: he merged nothing here.
   await assert.rejects(
-    withActor(bob.actorId, ws, (tx) => tx`select * from fold_merge_approvals(${t})`),
+    withActor(bob.actorId, ws, (tx) => tx`select * from fold_merge_approvals(${t}, 7, ${sha('a')})`),
     /folded only by the person who merged/,
   )
 
   const miaT = await session(mia.actorId, ws)
   const r = await press(miaT, t, 7)
   assert.equal(r.status, 200, JSON.stringify(r.body))
-  assert.deepEqual({ ...r.body, sha: undefined }, { ok: true, merged: true, sha: undefined, moved: true, folded: 1 })
+  assert.deepEqual({ ...r.body, sha: undefined }, { ok: true, merged: true, sha: undefined, moved: true, folded: 3 })
 
   const read = await send('GET', `/api/tasks/${t}`, miaT)
   const pull = (read.body.github.pulls as Record<string, unknown>[]).find((p) => p.number === 7)!
@@ -346,14 +431,32 @@ test('merged: the row says who, the task goes to done, the feed has its line, an
   assert.equal(read.body.task.list_id, done, 'to the project’s done list')
 
   // The merge approval folds, said on the wire as closed with closed_merged; the other kind stays open.
-  const q = await send('GET', `/api/comments/${asked.body.id}/answer`, agent)
-  assert.equal(q.body.closed_why, 'closed')
-  assert.equal(q.body.closed_merged, true)
-  assert.equal(q.body.answer, null)
+  const answer = async (id: string) => (await send('GET', `/api/comments/${id}/answer`, miaT)).body
+  for (const id of [asked, byCommit]) {
+    const q = await answer(id)
+    assert.equal(q.closed_why, 'closed')
+    assert.equal(q.closed_merged, true)
+    assert.equal(q.merged_pull, 7, 'which pull request')
+    assert.equal(q.answer, null)
+  }
+  // One about another pull request, or about none, stays open.
+  for (const id of [another, vague]) assert.equal((await answer(id)).closed_why ?? null, null)
   const o = await send('GET', `/api/comments/${other.body.id}/answer`, agent)
   assert.equal(o.body.closed_why ?? null, null)
-  // An answer to the folded one is refused: it opens nothing.
-  assert.equal((await send('PUT', `/api/comments/${asked.body.id}/answer`, miaT, { choice: 0 })).status, 409)
+  // The Approve no run used is spent: kept as pressed, closed, and no run of its agent can take it.
+  const spent = await answer(pressed)
+  assert.equal(spent.answer, 0)
+  assert.equal(spent.closed_merged, true)
+  const [kept] = await withActor(
+    mia.actorId,
+    ws,
+    (tx) => tx<{ closed_at: Date | null; approval_used_at: Date | null }[]>`
+      select closed_at, approval_used_at from comment where id = ${pressed}`,
+  )
+  assert.ok(kept?.closed_at, 'closed, so approvals_for_run, which reads only unclosed ones, opens nothing with it')
+  assert.equal(kept?.approval_used_at, null)
+  // An answer to a folded one is refused: it opens nothing.
+  assert.equal((await send('PUT', `/api/comments/${asked}/answer`, miaT, { choice: 0 })).status, 409)
 
   const [line] = await withActor(
     mia.actorId,

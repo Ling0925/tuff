@@ -1158,9 +1158,13 @@ tasks.get('/tasks/:id', async (c) => {
              /* Its size, whether it conflicts, and who merged it. */
              p.base_ref, p.additions, p.deletions, p.changed_files, p.mergeable,
              p.merged_at, mb.name as merged_by_name, p.merged_login,
-             /* Whether it is this project's live repository's, which a
-                merge from here needs. */
-             (l.deleted_at is null) as linked
+             /* Whose branch it is, and whether a fork's — never merged from here. */
+             p.head_label, p.from_fork,
+             /* Whether it is the task's project's live, unstopped
+                repository's, which a merge from here needs — as the
+                merge itself asks it. */
+             (l.deleted_at is null and l.stopped_at is null and l.project_id = p.project_id
+              and l.project_id = (select project_id from task where id = ${id})) as linked
       from github_pull_task pt
       join github_pull p on p.id = pt.pull_id
       join github_link l on l.id = p.link_id

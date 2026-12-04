@@ -116,17 +116,23 @@ async function pull(r: Linked, p: Record<string, any>): Promise<void> {
        still working it out, which keeps what was known. */
     const count = (n: unknown) => (Number.isInteger(n) && (n as number) >= 0 ? (n as number) : null)
     const mergeable = typeof pr.mergeable === 'boolean' ? pr.mergeable : null
+    /* Whose branch: GitHub's owner:branch, and whether it is a fork's —
+       a fork is never merged from Tuff. */
+    const headLabel = typeof pr.head?.label === 'string' ? pr.head.label.slice(0, 300) : null
+    const fromFork = pr.head?.repo?.id !== p.repository?.id
     const [row] = await tx<{ id: string }[]>`
       insert into github_pull (id, workspace_id, project_id, link_id, number, title, url, author_login, author_avatar,
                                head_ref, head_sha, state, draft, review,
-                               base_ref, additions, deletions, changed_files, mergeable, merged_at, merged_login)
+                               base_ref, additions, deletions, changed_files, mergeable, merged_at, merged_login,
+                               head_label, from_fork)
       values (${uuidv7()}, ${r.workspace_id}, ${r.project_id}, ${r.link_id}, ${pr.number}, ${String(pr.title ?? '')},
               ${String(pr.html_url ?? '')}, ${pr.user?.login ?? null}, ${pr.user?.avatar_url ?? null},
               ${pr.head?.ref ?? null}, ${pr.head?.sha ?? null}, ${state}, ${Boolean(pr.draft)}, ${review},
               ${typeof pr.base?.ref === 'string' ? pr.base.ref : null}, ${count(pr.additions)}, ${count(pr.deletions)},
               ${count(pr.changed_files)}, ${mergeable},
               ${state === 'merged' && typeof pr.merged_at === 'string' ? pr.merged_at : null},
-              ${state === 'merged' && typeof pr.merged_by?.login === 'string' ? pr.merged_by.login : null})
+              ${state === 'merged' && typeof pr.merged_by?.login === 'string' ? pr.merged_by.login : null},
+              ${headLabel}, ${fromFork})
       on conflict (link_id, number) do update set
         title = excluded.title, url = excluded.url, author_login = excluded.author_login,
         author_avatar = excluded.author_avatar, head_ref = excluded.head_ref,
@@ -141,6 +147,8 @@ async function pull(r: Linked, p: Record<string, any>): Promise<void> {
                          else coalesce(excluded.mergeable, github_pull.mergeable) end,
         merged_at = coalesce(github_pull.merged_at, excluded.merged_at),
         merged_login = coalesce(excluded.merged_login, github_pull.merged_login),
+        head_label = coalesce(excluded.head_label, github_pull.head_label),
+        from_fork = excluded.from_fork,
         updated_at = now()
       returning id`
     const pullId = row!.id

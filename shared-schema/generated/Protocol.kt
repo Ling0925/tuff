@@ -1639,6 +1639,9 @@ data class CommentOnObject (
 
     val id: String,
 
+    @SerialName("merged_pull")
+    val mergedPull: Long? = null,
+
     @SerialName("object_id")
     val objectID: String? = null,
 
@@ -4566,6 +4569,12 @@ data class PullOnTask (
     val deletions: Long? = null,
     val draft: Boolean,
 
+    @SerialName("from_fork")
+    val fromFork: Boolean? = null,
+
+    @SerialName("head_label")
+    val headLabel: String? = null,
+
     @SerialName("head_ref")
     val headRef: String? = null,
 
@@ -4596,6 +4605,9 @@ data class PullOnTask (
 data class PullToMerge (
     val additions: Long? = null,
 
+    @SerialName("author_login")
+    val authorLogin: String? = null,
+
     @SerialName("base_ref")
     val baseRef: String,
 
@@ -4608,6 +4620,9 @@ data class PullToMerge (
 
     @SerialName("files_url")
     val filesURL: String,
+
+    @SerialName("head_label")
+    val headLabel: String,
 
     @SerialName("head_ref")
     val headRef: String,
@@ -4687,6 +4702,9 @@ data class QuestionAnswer (
     val closedWhy: ClosedWhy? = null,
 
     val id: String? = null,
+
+    @SerialName("merged_pull")
+    val mergedPull: Long? = null,
 
     @SerialName("object_id")
     val objectID: String? = null,

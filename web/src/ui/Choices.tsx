@@ -138,6 +138,12 @@ export function Choices({
             {by && !approval?.standing && <span className="text-ink-3"> · {by}</span>}
           </span>
         </div>
+        {/* An Approve the merge on the task spent before any run used it. */}
+        {closedMerged && (
+          <div data-closed="merged" className="flex min-h-8 items-center gap-2 text-sm text-ink-3">
+            <span className="min-w-px break-words">{W.mergedBy(closedBy ?? '')}</span>
+          </div>
+        )}
       </div>
     )
   }

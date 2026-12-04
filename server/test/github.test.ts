@@ -1935,3 +1935,16 @@ test('a sample project is refused a repository, and Delete sample still goes in 
   assert.equal(left, undefined, 'the sample is gone for good')
   assert.equal(await links(w.project), 1, 'and the other project’s link is untouched')
 })
+
+/* The app holds Contents
+   write for a person's merge, and an installation's token never carries it. */
+test('an installation’s token is minted with only what the server does with one: issues written, the rest read', async () => {
+  const { installationToken } = await import('../src/github.js')
+  const id = Math.floor(Math.random() * 1e9)
+  await installationToken(id)
+  const asked = sent.find((s) => s.path === `/app/installations/${id}/access_tokens`)
+  assert.equal(asked?.method, 'POST')
+  assert.deepEqual(asked?.body, {
+    permissions: { contents: 'read', issues: 'write', pull_requests: 'read', checks: 'read', metadata: 'read' },
+  })
+})

@@ -401,6 +401,8 @@ test('a pull request is merged from its task by whoever may change anybody’s t
     { board: true },
     { feedbackPage: true, onItsPage: true },
     { unproved: true },
+    /* A session made on a workspace's own domain: the person's own GitHub is the account's. */
+    { onAHost: true },
   ] as Partial<PermissionInput>[]) {
     assert.equal(can('pull.merge', base('owner', over)), false, JSON.stringify(over))
     assert.equal(can('pull.merge', base('member', { rights: ['manage'], ...over })), false, JSON.stringify(over))

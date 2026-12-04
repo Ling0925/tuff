@@ -3632,6 +3632,18 @@
             "null"
           ]
         },
+        "merged_pull": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "closed_by_name": {
           "type": [
             "string",
@@ -6218,6 +6230,18 @@
         },
         "linked": {
           "type": "boolean"
+        },
+        "head_label": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "from_fork": {
+          "type": [
+            "boolean",
+            "null"
+          ]
         }
       },
       "required": [
@@ -6255,6 +6279,15 @@
         },
         "head_ref": {
           "type": "string"
+        },
+        "head_label": {
+          "type": "string"
+        },
+        "author_login": {
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "base_ref": {
           "type": "string"
@@ -6338,6 +6371,8 @@
         "url",
         "files_url",
         "head_ref",
+        "head_label",
+        "author_login",
         "base_ref",
         "head_sha",
         "state",
@@ -7372,6 +7407,18 @@
           "type": [
             "boolean",
             "null"
+          ]
+        },
+        "merged_pull": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
           ]
         }
       },

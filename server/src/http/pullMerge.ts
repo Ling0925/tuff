@@ -85,7 +85,8 @@ type Pr = {
   additions?: number
   deletions?: number
   changed_files?: number
-  head: { ref: string; sha: string }
+  user?: { login?: string } | null
+  head: { ref: string; sha: string; label?: string; repo: { id: number } | null }
   base: { ref: string; repo: { id: number } | null }
 }
 
@@ -95,6 +96,9 @@ export type Live = {
   url: string
   files_url: string
   head_ref: string
+  /** GitHub's `owner:branch`, which says whose branch it is. */
+  head_label: string
+  author_login: string | null
   base_ref: string
   head_sha: string
   state: 'open' | 'closed' | 'merged'
@@ -123,38 +127,45 @@ export const WHY: Record<string, string> = {
   merged: 'This pull request is already merged.',
   closed: 'This pull request is closed.',
   draft: 'This pull request is a draft.',
+  fork: 'This pull request comes from a fork. Merge it on GitHub if you mean to.',
   conflict: 'This pull request has conflicts. Resolve them on GitHub first.',
   checks_failed: 'Checks failed on this pull request.',
   checks_running: 'Checks are still running on this pull request.',
-  checks_unknown: 'Couldn’t read the checks from GitHub. Try again.',
   checking: 'GitHub is still checking this pull request for conflicts. Try again in a moment.',
   behind: 'This branch is behind its base. Update it on GitHub first.',
   blocked: 'GitHub’s branch protection doesn’t allow merging this yet.',
 }
 
-/* Every check on the commit, both kinds GitHub has: failed if any failed,
-   running if any runs, passed if there are some and all passed. Read as the
-   person; not readable is not passed. */
-async function checksOn(token: string, fullName: string, sha: string): Promise<Live['checks'] | 'unknown'> {
+/*
+ * The check runs on the commit, every page of them: failed if any failed,
+ * running if any runs, passed if there are some and all passed — what the
+ * row and the window show. Read with the app's `checks: read`, through the
+ * person's token. Commit statuses are not read here (the app has no
+ * `statuses` permission): GitHub's own `mergeable_state` carries them, a
+ * failing or pending one making it `unstable` or `blocked`, which refuses.
+ * A read GitHub refuses says nothing either way, and the merge then rests
+ * on `mergeable_state` alone.
+ */
+export const CHECK_PAGES = 10
+async function checksOn(token: string, fullName: string, sha: string): Promise<Live['checks']> {
+  type Run = { status: string; conclusion: string | null }
+  const runs: Run[] = []
   try {
-    const [runs, status] = await Promise.all([
-      call<{ check_runs: { status: string; conclusion: string | null }[] }>(`/repos/${fullName}/commits/${sha}/check-runs?per_page=100`, {
-        as: token,
-      }),
-      call<{ state: string; total_count: number }>(`/repos/${fullName}/commits/${sha}/status`, { as: token }),
-    ])
-    const failed = ['failure', 'timed_out', 'cancelled', 'action_required', 'startup_failure', 'stale']
-    const list = runs.check_runs ?? []
-    if (
-      list.some((r) => r.status === 'completed' && failed.includes(r.conclusion ?? '')) ||
-      (status.total_count > 0 && ['failure', 'error'].includes(status.state))
-    )
-      return 'failure'
-    if (list.some((r) => r.status !== 'completed') || (status.total_count > 0 && status.state === 'pending')) return 'pending'
-    return list.length > 0 || status.total_count > 0 ? 'success' : null
+    for (let page = 1; page <= CHECK_PAGES; page++) {
+      const r = await call<{ total_count: number; check_runs: Run[] }>(
+        `/repos/${fullName}/commits/${sha}/check-runs?per_page=100&page=${page}`,
+        { as: token },
+      )
+      runs.push(...(r.check_runs ?? []))
+      if ((r.check_runs ?? []).length < 100 || runs.length >= r.total_count) break
+    }
   } catch {
-    return 'unknown'
+    return null
   }
+  const failed = ['failure', 'timed_out', 'cancelled', 'action_required', 'startup_failure', 'stale']
+  if (runs.some((r) => r.status === 'completed' && failed.includes(r.conclusion ?? ''))) return 'failure'
+  if (runs.some((r) => r.status !== 'completed')) return 'pending'
+  return runs.length > 0 ? 'success' : null
 }
 
 /*
@@ -186,6 +197,10 @@ async function live(found: Found, token: string): Promise<{ now: Live; fullName:
   }
   if (String(pr.base?.repo?.id ?? '') !== found.repo_id || pr.number !== found.number)
     throw new Refusal(409, 'not_this_repository', 'This pull request isn’t into the project’s repository.')
+  /* A branch of the repository itself, or a fork — a fork's is anybody's,
+     and naming a task's handle in it does not make it the agent's work. A
+     head whose repository is gone is a fork deleted. */
+  const fromFork = !pr.head?.repo || String(pr.head.repo.id) !== found.repo_id
 
   const checks = pr.state === 'open' ? await checksOn(token, repo.full_name, pr.head.sha) : null
   /* The repository's own choices, in GitHub's order; one that says none
@@ -201,16 +216,16 @@ async function live(found: Found, token: string): Promise<{ now: Live; fullName:
       ? 'merged'
       : state === 'closed'
         ? 'closed'
-        : pr.draft || ms === 'draft'
-          ? 'draft'
-          : mergeable === false || ms === 'dirty'
-            ? 'conflict'
-            : checks === 'failure'
-              ? 'checks_failed'
-              : checks === 'pending'
-                ? 'checks_running'
-                : checks === 'unknown'
-                  ? 'checks_unknown'
+        : fromFork
+          ? 'fork'
+          : pr.draft || ms === 'draft'
+            ? 'draft'
+            : mergeable === false || ms === 'dirty'
+              ? 'conflict'
+              : checks === 'failure'
+                ? 'checks_failed'
+                : checks === 'pending'
+                  ? 'checks_running'
                   : mergeable === null || ms === 'unknown'
                     ? 'checking'
                     : ms === 'behind'
@@ -227,12 +242,14 @@ async function live(found: Found, token: string): Promise<{ now: Live; fullName:
     url: pr.html_url,
     files_url: `${pr.html_url}/files`,
     head_ref: pr.head.ref,
+    head_label: typeof pr.head.label === 'string' ? pr.head.label : pr.head.ref,
+    author_login: typeof pr.user?.login === 'string' ? pr.user.login : null,
     base_ref: pr.base.ref,
     head_sha: pr.head.sha,
     state,
     draft: Boolean(pr.draft),
     mergeable,
-    checks: checks === 'unknown' ? null : checks,
+    checks,
     additions: count(pr.additions),
     deletions: count(pr.deletions),
     changed_files: count(pr.changed_files),
@@ -319,21 +336,28 @@ pullMerge.post('/tasks/:id/pulls/:number/merge', async (c) => {
   } catch (e) {
     if (!(e instanceof GithubRefused))
       return c.json({ error: { code: 'github_unavailable', message: 'Couldn’t reach GitHub. Try again.' } }, 502)
+    /* GitHub's own words apart, for the screen to put in its language's sentence. */
     const said = e.said ? `GitHub refused: ${e.said}` : 'GitHub refused the merge.'
     if (e.status === 409) return c.json({ error: { code: 'moved', message: 'New commits were pushed. Look again before merging.' } }, 409)
-    if (e.status === 403 || e.status === 404) return c.json({ error: { code: 'github_forbidden', message: said } }, 403)
-    if (e.status === 405 || e.status === 422) return c.json({ error: { code: 'refused_by_github', message: said } }, 409)
+    if (e.status === 403 || e.status === 404) return c.json({ error: { code: 'github_forbidden', message: said, github: e.said } }, 403)
+    if (e.status === 405 || e.status === 422) return c.json({ error: { code: 'refused_by_github', message: said, github: e.said } }, 409)
     return c.json({ error: { code: 'github_unavailable', message: 'Couldn’t reach GitHub. Try again.' } }, 502)
   }
+  /* Merged is what GitHub says it is, and nothing less is recorded. */
+  if (merged?.merged !== true)
+    return c.json({ error: { code: 'refused_by_github', message: 'GitHub didn’t merge it.', github: null } }, 409)
 
   /* Said here at once, in one go as the person: the row, the approvals it
-     answers, and the line in the feed. GitHub's own event follows. */
+     answers or spends, and the line in the feed. GitHub's own event
+     follows. Should this fail after GitHub merged, the merge stands and is
+     said so; the webhook brings the row up to it. */
   const folded = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
     await tx`
       update github_pull set state = 'merged', merged_by = ${ctx.actorId}, merged_at = now(),
         head_sha = ${body.data.head_sha}, updated_at = now()
       where id = ${found.pull_id}`
-    const rows = await tx<{ id: string; asked: string[] | null }[]>`select * from fold_merge_approvals(${found.task_id})`
+    const rows = await tx<{ id: string; asked: string[] | null; spent: boolean }[]>`
+      select * from fold_merge_approvals(${found.task_id}, ${found.number}, ${body.data.head_sha})`
     await record(tx, ctx, 'task.merge', {
       projectId: found.project_id,
       objectType: 'task',
@@ -356,6 +380,9 @@ pullMerge.post('/tasks/:id/pulls/:number/merge', async (c) => {
         { reason: 'asked', object_type: 'task', object_id: found.task_id, workspace_id: ctx.workspaceId },
       )
     return rows.length
+  }).catch((e) => {
+    console.error('pull merge: merged on GitHub, not written here', found.pull_id, e instanceof Error ? e.message : e)
+    return 0
   })
 
   /* Then to the project's first done list, forwards only, through the

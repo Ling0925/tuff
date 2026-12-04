@@ -218,9 +218,11 @@ test('a pull request says its size and conflicts, offers Approve & merge when it
       made.link = link
     }
     const rows = [
-      { title: 'Ready to go in', state: 'open', mergeable: true, merged_login: null },
-      { title: 'Fights with main', state: 'open', mergeable: false, merged_login: null },
-      { title: 'Went in on GitHub', state: 'merged', mergeable: null, merged_login: 'yuri' },
+      { title: 'Ready to go in', state: 'open', mergeable: true, merged_login: null, label: 'studio:tuf-1-ready', fork: false },
+      { title: 'Fights with main', state: 'open', mergeable: false, merged_login: null, label: null, fork: false },
+      { title: 'Went in on GitHub', state: 'merged', mergeable: null, merged_login: 'yuri', label: null, fork: false },
+      /* A stranger's fork naming the task: whose it is, and never offered. */
+      { title: 'From a fork', state: 'open', mergeable: true, merged_login: null, label: 'stranger:tuf-12-fix', fork: true },
     ]
     const numbers: number[] = []
     for (const [i, p] of rows.entries()) {
@@ -230,10 +232,11 @@ test('a pull request says its size and conflicts, offers Approve & merge when it
       made.pulls.push(id)
       await sql`
         insert into github_pull (id, workspace_id, project_id, link_id, number, title, url, author_login, head_ref, head_sha,
-                                 state, draft, checks, base_ref, additions, deletions, changed_files, mergeable, merged_login, updated_at)
+                                 state, draft, checks, base_ref, additions, deletions, changed_files, mergeable, merged_login,
+                                 head_label, from_fork, updated_at)
         values (${id}, ${t.workspace_id}, ${t.project_id}, ${link}, ${n}, ${p.title}, ${`https://github.com/studio/website/pull/${n}`},
                 'yuri', 'tuf-1-ready', ${'a'.repeat(40)}, ${p.state}, false, 'success', 'main', 120, 14, 6, ${p.mergeable},
-                ${p.merged_login}, now() - ${`${i} minutes`}::interval)`
+                ${p.merged_login}, ${p.label}, ${p.fork}, now() - ${`${i} minutes`}::interval)`
       await sql`
         insert into github_pull_task (workspace_id, project_id, pull_id, task_id, closes)
         values (${t.workspace_id}, ${t.project_id}, ${id}, ${t.id}, false)`
@@ -250,7 +253,9 @@ test('a pull request says its size and conflicts, offers Approve & merge when it
     await expect(row(numbers[0]!)).toContainText('6 files')
     await expect(row(numbers[1]!)).toContainText('Conflicts')
     await expect(row(numbers[2]!)).toContainText('Merged by @yuri')
-    // Offered once: not on the one that conflicts, nor the merged one.
+    await expect(row(numbers[0]!).locator('[data-whose]')).toHaveText('@yuri · studio:tuf-1-ready')
+    await expect(row(numbers[3]!).locator('[data-whose]')).toHaveText('@yuri · stranger:tuf-12-fix')
+    // Offered once: not on the one that conflicts, the merged one, nor the fork's.
     const button = section.getByTestId('approve-merge')
     await expect(button).toHaveCount(1)
     for (const n of numbers) expect((await row(n).boundingBox())!.height).toBe(48)
