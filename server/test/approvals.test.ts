@@ -444,7 +444,7 @@ test('the review: a question is on its task’s project; who allowed a standing 
                 ${kind ? tx`approval_choices(${kind})` : tx`'[{"label": "Yes", "recommended": false}, {"label": "No", "recommended": false}]'::jsonb`},
                 array[${boss.ctx.actorId}]::uuid[], ${kind}, ${kind ? 'Push' : null})`,
       ),
-      undefined,
+      /on the project its task is on/,
       `mismatched project, ${kind ?? 'a plain question'}`,
     )
 

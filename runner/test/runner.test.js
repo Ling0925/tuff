@@ -632,8 +632,15 @@ test('Codex: exec --json in the sandbox, its events as steps, its thread as the 
     '-c',
     'shell_environment_policy.exclude=["TUFF_AGENT_TOKEN"]',
   ])
-  assert.equal(r.argv.length, 11)
-  assert.match(r.argv[10], /^You were assigned something in Tuff\./)
+  /* Then git's lock through Codex's own environment policy — four variables, each a `-c` — and the prompt (`approvals.js`). */
+  assert.deepEqual(r.argv.slice(10, 18).filter((a) => a !== '-c').map((a) => a.split('=')[0]), [
+    'shell_environment_policy.set.GIT_CONFIG_COUNT',
+    'shell_environment_policy.set.GIT_CONFIG_KEY_0',
+    'shell_environment_policy.set.GIT_CONFIG_VALUE_0',
+    'shell_environment_policy.set.GIT_CONFIG_PARAMETERS',
+  ])
+  assert.equal(r.argv.length, 19)
+  assert.match(r.argv[18], /^You were assigned something in Tuff\./)
   assert.ok(!r.argv.join(' ').includes(TOKEN), 'the token is never on the command line')
   assert.equal(r.agentToken, TOKEN, 'the token is in the child’s environment, under the name the config reads')
   assert.equal(r.token, null)
@@ -670,7 +677,7 @@ test('Codex: a session is resumed with exec resume, the sandbox before it', asyn
   await until(() => tuff.of(/\/finish$/).length)
   assert.deepEqual(
     records(record)[0]
-      .argv.slice(4, 12)
+      .argv.slice(4, 20)
       .filter((a) => a !== '-c' && !a.startsWith('mcp_servers.') && !a.startsWith('shell_environment_policy.')),
     ['resume', SESSION],
   )
@@ -698,7 +705,7 @@ test('the trusted preset, from the settings, is the CLIs’ own no-questions fla
   assert.deepEqual(a.slice(3, 7), ['--output-format', 'stream-json', '--verbose', '--replay-user-messages'])
   assert.deepEqual(a.slice(8, 10), ['--strict-mcp-config', '--dangerously-skip-permissions'])
   /* And what a person has not approved, under trusted too — `approvals.js`. */
-  assert.match(a[10], /^--settings=\{"hooks"/)
+  assert.match(a[10], /^--settings=\{"disableAllHooks":false,"hooks"/)
   assert.deepEqual(a.slice(11), ['--disallowedTools=Bash(git push:*),Bash(git send-pack:*),Bash(gh pr merge:*)'])
 })
 
