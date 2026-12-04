@@ -53,7 +53,12 @@ const WRAPPERS = {
   watch: ['-n', '-d', '--interval'],
   script: [],
   flock: ['-w', '-E'],
+  /* A package runner fetches and runs a program: `npx gh pr merge`. */
+  npx: ['-p', '--package', '-c', '--call'],
+  bunx: ['-p', '--package'],
 }
+/* `pnpm dlx`, `yarn dlx`, `npm exec`: a word after the program's name makes it a package runner. */
+const RUNS_PACKAGES = { pnpm: ['dlx', 'exec'], yarn: ['dlx', 'exec'], npm: ['exec', 'x'] }
 const KEYWORDS = new Set([
   'if',
   'then',
@@ -260,7 +265,12 @@ const base = (w) =>
 const assignment = (w) => /^[A-Za-z_][A-Za-z0-9_]*=/.test(w)
 /* A redirection: `>x`, `2>&1`, `<x`, `&>x`, with or without its target. */
 const redirection = (w) => /^(\d*|&)(>>?|<<?<?|>\||<>|>&|<&)/.test(w)
-const NAMES_THE_LOCK = /GIT_CONFIG_(COUNT|KEY_|VALUE_|PARAMETERS|NOSYSTEM|GLOBAL|SYSTEM)/
+const NAMES_THE_LOCK = /GIT_CONFIG/
+/* A word the shell works out as it runs — a variable, `$( )`, a backtick: what it says is not known here. */
+const notLiteral = (w) => typeof w === 'string' && (w.includes('$') || w.includes('`'))
+/* Git's own programs that push without `git push`. */
+const PUSHES = new Set(['push', 'send-pack', 'http-push', 'receive-pack'])
+const pushesBy = (sub) => PUSHES.has(sub) || sub.startsWith('remote-')
 
 /** Git's own options before its subcommand, and those that take the next word. */
 const GIT_TAKES = new Set([
@@ -276,17 +286,21 @@ const GIT_TAKES = new Set([
 ])
 const unpicksLock = (w) => /pushinsteadof|pushurl/i.test(w) || /^url\..*insteadof/i.test(w)
 
+/* An alias is a command the hook cannot read: `git -c alias.x=push x`. */
+const makesAlias = (w) => /^alias\./i.test(w)
+
 function gitKinds(words, found) {
   let i = 1
   while (i < words.length) {
     const w = words[i]
     if (w === '-c' || w === '--config-env') {
-      if (unpicksLock(words[i + 1] ?? '')) found.add('git.push')
+      const v = words[i + 1] ?? ''
+      if (unpicksLock(v) || makesAlias(v) || notLiteral(v)) found.add('git.push')
       i += 2
       continue
     }
     if (w.startsWith('-c') && w.length > 2) {
-      if (unpicksLock(w)) found.add('git.push')
+      if (unpicksLock(w) || makesAlias(w.slice(2)) || notLiteral(w)) found.add('git.push')
       i++
       continue
     }
@@ -302,7 +316,19 @@ function gitKinds(words, found) {
     break
   }
   const sub = words[i]
+  if (sub === undefined) return
   const rest = words.slice(i + 1).filter((w) => !redirection(w))
+  /* A subcommand the shell works out as it runs is any of them. */
+  if (notLiteral(sub)) {
+    found.add('git.push')
+    found.add('branch.delete')
+    return
+  }
+  /* `git send-pack`, `git http-push`, a remote helper: a push past `git push`. */
+  if (sub !== 'push' && pushesBy(sub)) {
+    found.add('git.push')
+    return
+  }
   if (sub === 'push') {
     let deletes = false
     let pushes = false
@@ -334,12 +360,15 @@ function gitKinds(words, found) {
       if (/^\+?:/.test(r)) deletes = true
       else pushes = true
     }
-    if (pushes) found.add('git.push')
+    /* A deletion through git is a push too, and git's lock holds it until
+       the run may push (`gitLock`): both kinds, so the refusal says both. */
+    if (pushes || deletes) found.add('git.push')
     if (deletes) found.add('branch.delete')
     return
   }
-  /* Taking the lock off is a push by other means. */
-  if ((sub === 'config' || sub === 'remote') && rest.some((w) => unpicksLock(w) || w === '--push')) found.add('git.push')
+  /* Taking the lock off, or naming an alias the hook cannot read, is a push by other means. */
+  if ((sub === 'config' || sub === 'remote') && rest.some((w) => unpicksLock(w) || w === '--push' || makesAlias(w) || notLiteral(w)))
+    found.add('git.push')
 }
 
 const GH_TAKES = new Set([
@@ -370,6 +399,16 @@ function ghKinds(words, found) {
   let i = 0
   while (i < args.length && args[i].startsWith('-')) i += args[i] === '-R' || args[i] === '--repo' ? 2 : 1
   const [group, verb] = [args[i], args[i + 1]]
+  if (group === undefined) return
+  /* What the shell works out as it runs, or an alias the hook cannot read: any of them. */
+  if (notLiteral(group) || (['pr', 'api', 'alias', 'repo'].includes(group) && notLiteral(verb ?? ''))) {
+    found.add('github.merge')
+    return
+  }
+  if (group === 'alias' && (verb === 'set' || verb === 'import')) {
+    found.add('github.merge')
+    return
+  }
   if (group === 'pr' && verb === 'merge') {
     found.add('github.merge')
     if (args.some((w) => w === '-d' || w === '--delete-branch' || /^-[a-zA-Z]*d[a-zA-Z]*$/.test(w))) found.add('branch.delete')
@@ -394,13 +433,23 @@ function ghKinds(words, found) {
   }
   const verbOf = (method ?? (fields ? 'POST' : 'GET')).toUpperCase()
   const where = endpoint ?? ''
-  if (verbOf !== 'GET' && /\/pulls\/[^/\s]+\/merge\b/.test(where)) found.add('github.merge')
-  if (verbOf === 'DELETE' && /\/git\/refs\//.test(where)) found.add('branch.delete')
-  if (/^graphql$/i.test(where) || /\/graphql\b/.test(where)) {
-    const all = rest.join(' ')
-    if (/mergePullRequest|enablePullRequestAutoMerge/.test(all)) found.add('github.merge')
-    if (/deleteRef\b/.test(all)) found.add('branch.delete')
+  /* Only a plain read goes through: the API can merge, delete and move a
+     branch in more ways than can be listed, and GraphQL reads its query
+     from a file as easily as from a word. A branch deleted through it is
+     its own kind; a branch moved is a push; anything else that writes is
+     held as a merge. */
+  if (notLiteral(where) || notLiteral(method ?? '')) {
+    found.add('github.merge')
+    return
   }
+  if (/^graphql$/i.test(where) || /(^|\/)graphql\b/.test(where)) {
+    found.add('github.merge')
+    return
+  }
+  if (verbOf === 'GET') return
+  if (verbOf === 'DELETE' && /\/git\/refs\//.test(where)) found.add('branch.delete')
+  else if (/\/git\/refs\b/.test(where)) found.add('git.push')
+  else found.add('github.merge')
 }
 
 /* One simple command, its wrappers taken off. */
@@ -411,7 +460,28 @@ function simple(words, found, depth) {
     while (w.length && (assignment(w[0]) || KEYWORDS.has(w[0]) || redirection(w[0])))
       w = w.slice(redirection(w[0]) && /^(\d*|&)[<>]+[|&]?$/.test(w[0]) ? 2 : 1)
     if (!w.length) return
+    /* A command the shell works out as it runs — `$g push` — could be git or gh. */
+    if (notLiteral(w[0])) {
+      gitKinds(['git', ...w.slice(1)], found)
+      ghKinds(['gh', ...w.slice(1)], found)
+      return
+    }
     const name = base(w[0])
+    /* Taking a variable out of the environment: git's lock, unless every name is plain and none is git's. */
+    if (['unset', 'export', 'declare', 'typeset', 'local', 'readonly'].includes(name)) {
+      const flags = w.slice(1).filter((x) => /^[-+][a-zA-Z]*$/.test(x))
+      const ops = w.slice(1).filter((x) => !/^[-+][a-zA-Z]*$/.test(x))
+      /* A plain `export NAME=value` takes nothing out; `export -n` does. */
+      const takes = name !== 'export' || flags.some((x) => x.includes('n'))
+      if (takes && ops.some((x) => notLiteral(x) || /^GIT_/i.test(x))) found.add('git.push')
+      return
+    }
+    if (name in RUNS_PACKAGES && RUNS_PACKAGES[name].includes(w[1])) {
+      let j = 2
+      while (j < w.length && w[j].startsWith('-')) j += ['-p', '--package', '-c'].includes(w[j]) ? 2 : 1
+      w = w.slice(j)
+      continue
+    }
     if (name === 'env') {
       let j = 1
       while (j < w.length) {
@@ -420,7 +490,11 @@ function simple(words, found, depth) {
           /* An emptied environment is git's lock taken off. */
           found.add('git.push')
           j++
-        } else if (x === '-u' || x === '--unset' || x === '-C' || x === '--chdir') j += 2
+        } else if (x === '-u' || x === '--unset') {
+          const v = w[j + 1] ?? ''
+          if (notLiteral(v) || /^GIT_/i.test(v)) found.add('git.push')
+          j += 2
+        } else if (x === '-C' || x === '--chdir') j += 2
         else if (x === '-S' || x === '--split-string') {
           const got = commands(w.slice(j + 1).join(' '), depth + 1)
           if (got) for (const c of got) simple(c, found, depth + 1)
@@ -478,7 +552,8 @@ function simple(words, found, depth) {
       return
     }
     if (name === 'git' || /^git-?\d/.test(name)) return gitKinds(w, found)
-    if (name === 'git-push') return gitKinds(['git', 'push', ...w.slice(1)], found)
+    /* `git-push`, `git-send-pack`, `git-remote-https`…: git's programs by their own names. */
+    if (name.startsWith('git-') && pushesBy(name.slice(4))) return gitKinds(['git', name.slice(4), ...w.slice(1)], found)
     if (name === 'gh') return ghKinds(w, found)
     return
   }
@@ -523,48 +598,136 @@ export function refusal(kinds) {
 /** Claude Code's deny rules for the plain spellings, beside the hook. */
 export function claudeRules(allowed = []) {
   return [
-    ...(allowed.includes('git.push') ? [] : ['Bash(git push:*)']),
+    ...(allowed.includes('git.push') ? [] : ['Bash(git push:*)', 'Bash(git send-pack:*)']),
     ...(allowed.includes('github.merge') ? [] : ['Bash(gh pr merge:*)']),
   ]
 }
 
 const shellQuote = (s) => `'${String(s).replaceAll("'", `'\\''`)}'`
 
+/** The tools that write a file, whose path the hook reads too. */
+export const WRITES = ['Edit', 'Write', 'MultiEdit', 'NotebookEdit']
+
+/**
+ * Files that keep the guard and the lock in place, which no run writes:
+ * Claude Code's settings and hooks in any folder (a project's settings can
+ * turn hooks off and set the environment), git's own config files (a longer
+ * `pushInsteadOf` there wins over the lock), and the folder the guard itself
+ * runs from (`guardDir`). A path is compared as written and in lower case,
+ * since a Mac's disk ignores case.
+ */
+export function guardsPath(path, guardDir = null) {
+  if (typeof path !== 'string' || !path) return false
+  const p = path.replaceAll('\\', '/').toLowerCase()
+  if (/(^|\/)\.claude\/(settings[^/]*\.json|hooks(\/|$))/.test(p)) return true
+  if (/(^|\/)\.git\/config$/.test(p) || /(^|\/)\.gitconfig$/.test(p) || /(^|\/)\.config\/git\/config$/.test(p)) return true
+  if (/(^|\/)\.git\/modules\/[^/]+\/config$/.test(p)) return true
+  if (guardDir) {
+    const g = guardDir.replaceAll('\\', '/').toLowerCase().replace(/\/+$/, '')
+    if (p === g || p.startsWith(`${g}/`)) return true
+  }
+  return false
+}
+
+/** A shell command that names any of those, read or written: refused whole. */
+export function namesGuarded(command, guardDir = null) {
+  if (typeof command !== 'string') return false
+  const t = command.replaceAll('\\', '/').toLowerCase()
+  if (/\.claude\/(settings[^\s'"/]*\.json|hooks)/.test(t)) return true
+  if (/\.git\/config\b|\.gitconfig\b|\.config\/git\/config\b|\.git\/modules\/[^\s'"/]+\/config\b/.test(t)) return true
+  if (guardDir && t.includes(guardDir.replaceAll('\\', '/').toLowerCase().replace(/\/+$/, ''))) return true
+  return false
+}
+
+/** What the agent is told when a guarded file is refused. */
+export const GUARDED =
+  'Refused by the Tuff runner: this file keeps the run’s approvals in place (Claude Code’s settings or hooks, git’s config, the runner’s guard), and no run changes it. Ask a person if it needs changing.'
+
 /**
  * The settings Claude Code is started with (`--settings`, as a JSON string,
- * so nothing on disk can be edited to take it off): a `PreToolUse` hook on
- * `Bash` that hands every command to the guard with the run's kinds. In the
- * Mac app the runner runs inside Electron, which runs a script as Node with
- * `ELECTRON_RUN_AS_NODE`.
+ * so nothing on disk can be edited to take it off), above a project's own
+ * and the person's in Claude Code's documented order: a `PreToolUse` hook on
+ * the shell and the file-writing tools that hands every call to the guard
+ * with the run's kinds; hooks on (`disableAllHooks: false`), so a project's
+ * a file of the hosted service saying otherwise loses; and git's lock in
+ * `env`, every pair of it, so a project's settings cannot set the count
+ * back or a pair over. In the Mac app the runner runs inside Electron, which
+ * runs a script as Node with `ELECTRON_RUN_AS_NODE`.
  */
-export function hookSettings(guard, allowed = [], { node = process.execPath, electron = Boolean(process.versions.electron) } = {}) {
+export function hookSettings(
+  guard,
+  allowed = [],
+  { node = process.execPath, electron = Boolean(process.versions.electron), env = null } = {},
+) {
   const run = `${electron ? 'ELECTRON_RUN_AS_NODE=1 ' : ''}${shellQuote(node)} ${shellQuote(guard)} --allowed=${allowedKinds(allowed).join(',')}`
-  return JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: run, timeout: 10 }] }] } })
+  return JSON.stringify({
+    disableAllHooks: false,
+    hooks: { PreToolUse: [{ matcher: ['Bash', ...WRITES].join('|'), hooks: [{ type: 'command', command: run, timeout: 10 }] }] },
+    ...(env && Object.keys(env).length ? { env } : {}),
+  })
 }
 
 /* ------------------------------------------------------------- git's lock */
 
 /** The transport every push is rewritten to, which does not exist: its name is the hint. */
 export const LOCK_SCHEME = 'tuff-approval-needed-for-git-push'
+const LOCK_KEY = `url.${LOCK_SCHEME}::.pushInsteadOf`
 
 /**
- * Git's own config, through the environment, after any the person set:
- * every URL a push goes to is rewritten to `LOCK_SCHEME::`, and the push
- * fails — whatever remote, refspec, alias or script made it, and whichever
- * CLI ran it. Fetching is not touched. Off when the run may push or delete
- * a branch, both being pushes. Answers the environment to start the CLI
- * with; the one given is not changed.
+ * The variables that carry git's lock, given the environment the CLI would
+ * be started with: the person's own `GIT_CONFIG_*` pairs, kept, the lock's
+ * pair after them, and the lock again in `GIT_CONFIG_PARAMETERS` — the form
+ * every git reads, a git older than 2.31 (Debian 11, Ubuntu 20.04) included,
+ * which knows no `GIT_CONFIG_COUNT`; written in the older `'key=value'`
+ * form, which newer gits read too. Empty when the run may push.
+ *
+ * Only `git.push` lifts it: a branch deleted through git is a push, and a
+ * run allowed only `branch.delete` deletes through GitHub's API.
  */
-export function gitLock(env, allowed = []) {
-  if (allowed.includes('git.push') || allowed.includes('branch.delete')) return env
+export function gitLockVars(env, allowed = []) {
+  if (allowed.includes('git.push')) return {}
   const had = Number.parseInt(env.GIT_CONFIG_COUNT ?? '0', 10)
   const n = Number.isInteger(had) && had >= 0 && had < 1000 ? had : 0
-  return {
-    ...env,
-    GIT_CONFIG_COUNT: String(n + 1),
-    [`GIT_CONFIG_KEY_${n}`]: `url.${LOCK_SCHEME}::.pushInsteadOf`,
-    [`GIT_CONFIG_VALUE_${n}`]: '',
+  const out = {}
+  for (let i = 0; i < n; i++) {
+    out[`GIT_CONFIG_KEY_${i}`] = env[`GIT_CONFIG_KEY_${i}`] ?? ''
+    out[`GIT_CONFIG_VALUE_${i}`] = env[`GIT_CONFIG_VALUE_${i}`] ?? ''
   }
+  out.GIT_CONFIG_COUNT = String(n + 1)
+  out[`GIT_CONFIG_KEY_${n}`] = LOCK_KEY
+  out[`GIT_CONFIG_VALUE_${n}`] = ''
+  const before = typeof env.GIT_CONFIG_PARAMETERS === 'string' && env.GIT_CONFIG_PARAMETERS.trim() ? `${env.GIT_CONFIG_PARAMETERS} ` : ''
+  out.GIT_CONFIG_PARAMETERS = `${before}'${LOCK_KEY}='`
+  return out
+}
+
+/**
+ * The environment to start the CLI with: the one given, with git's lock
+ * (`gitLockVars`). Every push is rewritten to `LOCK_SCHEME::` and fails —
+ * whatever remote, refspec, alias or script made it, and whichever CLI ran
+ * it. Fetching is not touched. The one given is not changed.
+ */
+export function gitLock(env, allowed = []) {
+  return { ...env, ...gitLockVars(env, allowed) }
+}
+
+/**
+ * Codex's own overrides that keep git's lock in the commands it runs,
+ * whatever the person's `shell_environment_policy` says: each variable in
+ * its `set`, which Codex applies after `inherit` and `exclude`; and, where
+ * the person keeps only some variables (`include_only`, applied last),
+ * their list with git's added. Empty when there is no lock.
+ */
+export function codexLockSet(vars, policy = {}) {
+  const keys = Object.keys(vars)
+  if (!keys.length) return []
+  const set = keys.flatMap((k) => ['-c', `shell_environment_policy.set.${k}=${JSON.stringify(vars[k])}`])
+  const only =
+    Array.isArray(policy?.include_only) && policy.include_only.length ? policy.include_only.filter((p) => typeof p === 'string') : null
+  const keep = only
+    ? ['-c', `shell_environment_policy.include_only=[${[...only, 'GIT_CONFIG_*'].map((p) => JSON.stringify(p)).join(',')}]`]
+    : []
+  return [...set, ...keep]
 }
 
 /** The line the prompt carries about it. */
@@ -575,6 +738,10 @@ export function promptLine(allowed = []) {
   if (shut.length)
     lines.push(
       `In this run ${shut.map((k) => KINDS[k]).join(', ')} ${shut.length > 1 ? 'are' : 'is'} refused unless a person approved it: ask with ask_approval (kind ${shut.join(', ')}), then end your turn; the run after the approval may do it once.`,
+    )
+  if (open.includes('branch.delete') && !open.includes('git.push'))
+    lines.push(
+      'Delete the branch through GitHub (gh api -X DELETE repos/<owner>/<repo>/git/refs/heads/<branch>): git push --delete is a push, and pushing is not approved.',
     )
   if (open.length)
     lines.push(

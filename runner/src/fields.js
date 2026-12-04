@@ -5,7 +5,7 @@
  * UUID, a handle only if it is a handle, a link only if it is on the
  * server's own address. Anything else is dropped.
  */
-import { allowedKinds, claudeRules, hookSettings, promptLine } from './approvals.js'
+import { allowedKinds, claudeRules, codexLockSet, hookSettings, promptLine } from './approvals.js'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const HANDLE = /^[A-Z][A-Z0-9]{0,9}-\d{1,9}$/
@@ -281,6 +281,8 @@ export function argv(
     denyPaths = [],
     allowed = [],
     guard = null,
+    /* Git's lock (`gitLockVars`), said again where the CLI's own settings could unset it. */
+    lockEnv = {},
   },
 ) {
   const resume = sessionId(session)
@@ -313,7 +315,10 @@ export function argv(
     /* And the hook that reads every command for them, as a JSON string
        rather than a file, so nothing on disk takes it off. The guard is a
        path of the runner's own, never anything a claim said. */
-    const hook = typeof guard === 'string' && guard.startsWith('/') ? [`--settings=${hookSettings(guard, allowedKinds(allowed))}`] : []
+    const hook =
+      typeof guard === 'string' && guard.startsWith('/')
+        ? [`--settings=${hookSettings(guard, allowedKinds(allowed), { env: lockEnv })}`]
+        : []
     /* Streaming input (2.1.332's `--help`: `--input-format stream-json`,
        `--replay-user-messages`): the prompt is the first message on its
        standard input, not an argument, and a message written there later is
@@ -371,7 +376,9 @@ export function argv(
        `SharedCliOptions`), so before `resume`; the effort is a config
        override, as its docs give it. */
     const tuning = [...(m ? [`--model=${m}`] : []), ...(e ? ['-c', `model_reasoning_effort="${e}"`] : [])]
-    return ['exec', '--json', ...mode, ...tuning, ...more, ...mcp, ...off, ...(resume ? ['resume', resume] : []), text]
+    /* Git's lock in the commands Codex runs, whatever its environment policy keeps (`approvals.js`). */
+    const lock = codexLockSet(lockEnv, policy)
+    return ['exec', '--json', ...mode, ...tuning, ...more, ...mcp, ...off, ...lock, ...(resume ? ['resume', resume] : []), text]
   }
   if (cli === 'agy') {
     /* Antigravity takes no MCP server on its command line. It reads one

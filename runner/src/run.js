@@ -22,7 +22,7 @@ import {
 import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { allowedKinds, gitLock } from './approvals.js'
+import { allowedKinds, gitLock, gitLockVars } from './approvals.js'
 import {
   ACP_CLIS,
   acpArgv,
@@ -110,8 +110,13 @@ export function childEnv(env, cli, token, { preset = 'careful', more = [], allow
 export function guardFor(dir) {
   const here = fileURLToPath(new URL('./guard.js', import.meta.url))
   if (!/\.asar[/\\]/.test(here) || !dir) return here
-  for (const f of ['guard.js', 'approvals.js'])
-    writeFileSync(join(dir, f), readFileSync(fileURLToPath(new URL(`./${f}`, import.meta.url))), { mode: 0o600, flag: 'wx' })
+  /* Read-only, in the run's own folder (mode 700, outside the working
+     folder), and named to the hook, which refuses a write to it. */
+  for (const f of ['guard.js', 'approvals.js']) {
+    const to = join(dir, f)
+    writeFileSync(to, readFileSync(fileURLToPath(new URL(`./${f}`, import.meta.url))), { mode: 0o400, flag: 'wx' })
+    chmodSync(to, 0o400)
+  }
   return join(dir, 'guard.js')
 }
 
@@ -801,6 +806,7 @@ export function startRun({
       /* Claude Code's hook and rules for what a person has not approved. */
       allowed,
       guard: settings.cli === 'claude' ? guardFor(mcp?.dir) : null,
+      lockEnv: gitLockVars(env, allowed),
     })
   }
 

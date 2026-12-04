@@ -264,6 +264,8 @@ export function parseCodexToml(text) {
       else if (path.length === 3 && path[2] === 'command' && !transports.has(path[1])) transports.set(path[1], 'stdio')
     } else if (path[0] === 'shell_environment_policy') {
       if (path[1] === 'exclude' && path.length === 2) policy.exclude = tomlStrings(value)
+      /* What it keeps at the end, which would drop git's lock (`approvals.js`). */
+      if (path[1] === 'include_only' && path.length === 2) policy.include_only = tomlStrings(value)
       if (path[1] === 'filters') policy.filters = true
     }
   }
@@ -287,6 +289,7 @@ export function codexConfig({ dir, home = homedir(), env = process.env }) {
     for (const [name, strings] of parsed.servers) servers.set(name, [...(servers.get(name) ?? []), ...strings])
     /* The home file is the person's policy; a project's says more. */
     for (const p of parsed.policy.exclude) if (!policy.exclude.includes(p)) policy.exclude.push(p)
+    if (parsed.policy.include_only) policy.include_only = parsed.policy.include_only
     policy.filters ||= parsed.policy.filters
   }
   return { servers, policy }

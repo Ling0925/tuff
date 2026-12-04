@@ -99,15 +99,39 @@ export async function whoMayApprove(tx: Tx, ctx: AuthContext, taskId: string, pr
   return owners.map((r) => r.id)
 }
 
-/** The note for an approval: never the line it asks about, which a push would put on a lock screen. */
-export async function askedApprovalNote(tx: Tx, ctx: AuthContext, taskId: string, body: unknown, asked: string[]): Promise<void> {
+/**
+ * What an approval of this kind lets the agent do, in the server's own
+ * words: a fixed line for the kinds the runner holds, the key itself for
+ * any other — never the agent's `what`.
+ */
+export const kindSaid = (kind: string, l: Language): string =>
+  kind === 'git.push'
+    ? LINES(l).approvalGitPush
+    : kind === 'branch.delete'
+      ? LINES(l).approvalBranchDelete
+      : kind === 'github.merge'
+        ? LINES(l).approvalGithubMerge
+        : kind
+
+/**
+ * The note for an approval: what kind it is, in the server's words — never
+ * the line the agent wrote, which a push would put on a lock screen.
+ */
+export async function askedApprovalNote(
+  tx: Tx,
+  ctx: AuthContext,
+  taskId: string,
+  body: unknown,
+  asked: string[],
+  kind: string,
+): Promise<void> {
   const who = await doer(tx, ctx.actorId)
   await notify(tx, ctx, {
     objectType: 'task',
     objectId: taskId,
     body,
-    what: (l) => LINES(l).askedApproval(who(l)),
-    whatFor: { asked: (l) => LINES(l).asksYouToApprove(who(l)) },
+    what: (l) => LINES(l).askedApproval(who(l), kindSaid(kind, l)),
+    whatFor: { asked: (l) => LINES(l).asksYouToApprove(who(l), kindSaid(kind, l)) },
     also: { ids: asked, reason: 'asked' },
     kind: 'asked',
   })

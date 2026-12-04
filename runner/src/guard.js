@@ -2,6 +2,10 @@
 /**
  * Claude Code's `PreToolUse` hook for a run.
  *
+ * A file-writing tool aimed at a file that keeps the guard and git's lock in
+ * place — Claude Code's settings and hooks, git's config, this folder — and
+ * a shell command that names one, are refused whatever the run may do.
+ *
  * Claude Code hands it the tool call as JSON on its standard input; for a
  * `Bash` command that would push, delete a branch on the remote or merge a
  * pull request, and the run was not allowed that (`--allowed=`, the
@@ -10,7 +14,18 @@
  * waves through what it cannot read is no guard. Anything else it lets
  * pass by saying nothing.
  */
-import { allowedKinds, refusal, refused } from './approvals.js'
+import { dirname } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { allowedKinds, GUARDED, guardsPath, namesGuarded, refusal, refused, WRITES } from './approvals.js'
+
+/* The folder this guard runs from, which no run writes to. */
+const HERE = dirname(fileURLToPath(import.meta.url))
+const deny = (reason) => {
+  process.stdout.write(
+    JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } }),
+  )
+  process.exit(0)
+}
 
 const flag = process.argv.find((a) => a.startsWith('--allowed='))
 const allowed = allowedKinds((flag ? flag.slice('--allowed='.length) : '').split(','))
@@ -33,15 +48,17 @@ process.stdin.on('end', () => {
     process.stderr.write('Refused by the Tuff runner: the command could not be read.\n')
     process.exit(2)
   }
+  /* A file-writing tool: never into what keeps the guard and the lock in place. */
+  if (WRITES.includes(call.tool_name)) {
+    const path = call.tool_input?.file_path ?? call.tool_input?.notebook_path ?? call.tool_input?.path
+    if (guardsPath(path, HERE)) deny(GUARDED)
+    process.exit(0)
+  }
   if (call.tool_name !== 'Bash') process.exit(0)
   const command = call.tool_input?.command
   if (typeof command !== 'string') process.exit(0)
+  if (namesGuarded(command, HERE)) deny(GUARDED)
   const kinds = refused(command, allowed)
   if (!kinds.length) process.exit(0)
-  process.stdout.write(
-    JSON.stringify({
-      hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: refusal(kinds) },
-    }),
-  )
-  process.exit(0)
+  deny(refusal(kinds))
 })

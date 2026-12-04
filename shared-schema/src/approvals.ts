@@ -15,8 +15,13 @@ export type ApprovalChoice = (typeof APPROVAL_CHOICES)[number]
 export const RUNNER_HELD_KINDS = ['git.push', 'branch.delete', 'github.merge'] as const
 export type RunnerHeldKind = (typeof RUNNER_HELD_KINDS)[number]
 
-/** Kinds with no Approve always: every push and every merge is a press of its own. */
-export const NEVER_ALWAYS: readonly string[] = ['git.push', 'github.merge']
+/**
+ * Kinds with no Approve always: every push, every merge and every branch
+ * deleted is a press of its own — the kinds the runner holds, every one of
+ * them. A standing branch deletion opened every run in its project once
+ * (the review of).
+ */
+export const NEVER_ALWAYS: readonly string[] = [...RUNNER_HELD_KINDS]
 
 /** A kind: lower-case words joined by dots, at most four, 60 characters. */
 export const APPROVAL_KIND = /^[a-z][a-z0-9_-]{0,29}(\.[a-z0-9_-]{1,30}){0,3}$/

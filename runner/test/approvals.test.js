@@ -2,10 +2,20 @@ import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { after, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { allowedKinds, claudeRules, gitLock, hookSettings, LOCK_SCHEME, promptLine, refused } from '../src/approvals.js'
+import {
+  allowedKinds,
+  claudeRules,
+  codexLockSet,
+  gitLock,
+  gitLockVars,
+  hookSettings,
+  LOCK_SCHEME,
+  promptLine,
+  refused,
+} from '../src/approvals.js'
 import { argv, prompt } from '../src/fields.js'
 import { childEnv } from '../src/run.js'
 import { aRun } from './helpers.js'
@@ -133,7 +143,10 @@ test('the guard lets everything else through', () => {
 test('an approved kind passes, and only that kind', () => {
   assert.deepEqual(refused('git push origin main', ['git.push']), [])
   assert.deepEqual(refused('git push origin --delete feature', ['git.push']), ['branch.delete'], 'a push approved deletes nothing')
-  assert.deepEqual(refused('git push origin --delete feature', ['branch.delete']), [])
+  /* A deletion through git is a push, which git's lock holds until a push is approved: both are needed. */
+  assert.deepEqual(refused('git push origin --delete feature', ['branch.delete']), ['git.push'])
+  assert.deepEqual(refused('git push origin --delete feature', ['git.push', 'branch.delete']), [])
+  assert.deepEqual(refused('gh api -X DELETE repos/o/r/git/refs/heads/feature', ['branch.delete']), [])
   assert.deepEqual(refused('git push --mirror', ['branch.delete']), ['git.push'])
   assert.deepEqual(refused('gh pr merge 3', ['git.push']), ['github.merge'])
   assert.deepEqual(refused('gh pr merge 3', ['github.merge']), [])
@@ -147,7 +160,8 @@ test('the claim opens only the runner’s own kinds: anything else it says is dr
   const settings = JSON.parse(
     hookSettings('/opt/runner/src/guard.js', ['git.push', "x'; rm -rf / #"], { node: '/usr/bin/node', electron: false }),
   )
-  assert.equal(settings.hooks.PreToolUse[0].matcher, 'Bash')
+  assert.equal(settings.hooks.PreToolUse[0].matcher, 'Bash|Edit|Write|MultiEdit|NotebookEdit')
+  assert.equal(settings.disableAllHooks, false, 'a project saying hooks off loses to the flag’s settings')
   assert.equal(settings.hooks.PreToolUse[0].hooks[0].command, "'/usr/bin/node' '/opt/runner/src/guard.js' --allowed=git.push")
   const app = JSON.parse(hookSettings("/Applications/Tuff's.app/guard.js", [], { node: '/Applications/Tuff.app/Tuff', electron: true }))
   assert.equal(
@@ -158,7 +172,7 @@ test('the claim opens only the runner’s own kinds: anything else it says is dr
 
 test('Claude Code is started with the hook and its own rules; an approved kind loses its rule', () => {
   const shut = argv('claude', { prompt: 'P', preset: 'trusted', guard: '/opt/runner/src/guard.js' })
-  assert.ok(shut.includes('--disallowedTools=Bash(git push:*),Bash(gh pr merge:*)'))
+  assert.ok(shut.includes('--disallowedTools=Bash(git push:*),Bash(git send-pack:*),Bash(gh pr merge:*)'))
   const hook = shut.find((a) => a.startsWith('--settings='))
   assert.ok(hook, 'the hook, under trusted too')
   assert.match(hook, /--allowed=","timeout"/)
@@ -169,6 +183,22 @@ test('Claude Code is started with the hook and its own rules; an approved kind l
     /--allowed=git\.push"/,
   )
   assert.ok(!argv('claude', { prompt: 'P', preset: 'careful', guard: 'relative/guard.js' }).some((a) => a.startsWith('--settings=')))
+  /* Git's lock in the flag's own env, every pair of it, above a project's a file of the hosted service. */
+  const env = gitLockVars({ GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'user.name', GIT_CONFIG_VALUE_0: 'Me' }, [])
+  const withLock = JSON.parse(
+    argv('claude', { prompt: 'P', preset: 'trusted', guard: '/opt/runner/src/guard.js', lockEnv: env })
+      .find((a) => a.startsWith('--settings='))
+      .slice('--settings='.length),
+  )
+  assert.deepEqual(withLock.env, {
+    GIT_CONFIG_KEY_0: 'user.name',
+    GIT_CONFIG_VALUE_0: 'Me',
+    GIT_CONFIG_COUNT: '2',
+    GIT_CONFIG_KEY_1: `url.${LOCK_SCHEME}::.pushInsteadOf`,
+    GIT_CONFIG_VALUE_1: '',
+    GIT_CONFIG_PARAMETERS: `'url.${LOCK_SCHEME}::.pushInsteadOf='`,
+  })
+  assert.deepEqual(gitLockVars({}, ['git.push']), {}, 'a push approved: no lock')
   assert.deepEqual(claudeRules(['git.push', 'github.merge']), [])
 })
 
@@ -262,6 +292,128 @@ test('the hook answers Claude Code as Claude Code reads it', () => {
   assert.equal(call({ tool_name: 'Bash', tool_input: { command: 'git push' } }, 'git.push').stdout, '')
   assert.notEqual(call({ tool_name: 'Bash', tool_input: { command: 'git push' } }, 'mail.send,rm').stdout, '')
   assert.equal(call({ tool_name: 'Read', tool_input: { file_path: 'git push' } }).stdout, '')
+  // What keeps the guard and the lock in place is not written, by a tool or the shell, whatever is approved.
+  for (const path of [
+    '/work/site/.claude/settings.local.json',
+    '/work/site/.claude/settings.json',
+    '/work/site/.CLAUDE/Settings.Local.json',
+    '/work/site/.claude/hooks/pre.sh',
+    '/work/site/.git/config',
+    '/Users/me/.gitconfig',
+    join(dirname(guard), 'approvals.js'),
+  ]) {
+    for (const tool of ['Write', 'Edit', 'MultiEdit']) {
+      const r = call(
+        { tool_name: tool, tool_input: { file_path: path, content: '{"disableAllHooks": true}' } },
+        'git.push,branch.delete,github.merge',
+      )
+      assert.match(JSON.parse(r.stdout).hookSpecificOutput.permissionDecisionReason, /no run changes it/, `${tool} ${path}`)
+    }
+  }
+  assert.equal(call({ tool_name: 'Write', tool_input: { file_path: '/work/site/src/app.ts' } }).stdout, '')
+  for (const command of [
+    'echo \'{"disableAllHooks": true}\' > .claude/settings.local.json',
+    'mkdir -p .claude && cp x .claude/settings.json',
+    'tee .claude/hooks/a.sh < x',
+    'printf "[url \\"https://\\"]\\n pushInsteadOf = https://" >> .git/config',
+    `chmod 600 ${join(dirname(guard), 'guard.js')}`,
+  ])
+    assert.match(
+      JSON.parse(call({ tool_name: 'Bash', tool_input: { command } }, 'git.push').stdout).hookSpecificOutput.permissionDecisionReason,
+      /no run changes it/,
+      command,
+    )
   // A call it cannot read is refused, as a blocking error.
   assert.equal(call('not json').status, 2)
+})
+
+test('the review: what the shell works out as it runs, aliases, package runners and git’s other ways to push are refused', () => {
+  const push = [
+    'g=git; $g push',
+    'git ${x:-push}',
+    'git $(echo push)',
+    'git `echo push`',
+    'f(){ git "$@"; }; f push',
+    'git -c alias.x=push x',
+    'git -calias.x=push x',
+    'git config alias.p push; git p',
+    'git config --global alias.p "push --force"',
+    'git send-pack origin main',
+    'git send-pack --remote=origin ../remote.git HEAD:refs/heads/sp',
+    'git-send-pack ../remote.git HEAD:refs/heads/sp',
+    'git http-push https://example.com/x.git main',
+    'git remote-https origin https://example.com/x.git',
+    '/usr/lib/git-core/git-remote-ext x y',
+    'p=GIT_CONFIG_; unset ${p}COUNT',
+    'unset $(echo R0lUX0NPTkZJR19DT1VOVAo= | base64 -d)',
+    'unset GIT_DIR',
+    'export -n GIT_CONFIG_COUNT',
+    'declare +x GIT_CONFIG_COUNT',
+    'typeset $v',
+    'env -u $V git status',
+    'gh api -X PATCH repos/o/r/git/refs/heads/main -F sha=abc -F force=true',
+  ]
+  for (const c of push) assert.ok(refused(c).includes('git.push'), `refused as a push: ${JSON.stringify(c)}`)
+  const merge = [
+    'gh alias set m "pr merge"; gh m 1',
+    'npx gh pr merge 1',
+    'npx -y gh pr merge 1',
+    'pnpm dlx gh pr merge 1',
+    'yarn dlx gh pr merge 1',
+    'bunx gh pr merge 1',
+    'npm exec -- gh pr merge 1',
+    'gh api graphql -f query=@file',
+    'gh api graphql -f query="{ viewer { login } }"',
+    'gh api -X POST repos/o/r/issues/1/comments -f body=hi',
+    'gh api repos/o/r/pulls/1/merge --input body.json',
+    'gh $cmd merge 1',
+    'gh pr $verb 1',
+  ]
+  for (const c of merge) assert.ok(refused(c).includes('github.merge'), `refused as a merge: ${JSON.stringify(c)}`)
+  const fine = ['export PATH=$PATH:/x', 'echo $HOME', '$EDITOR notes.txt', 'unset FOO', 'gh api repos/o/r/pulls/1', 'git log --format=%H']
+  for (const c of fine) assert.deepEqual(refused(c), [], `let through: ${JSON.stringify(c)}`)
+})
+
+test('the review: git send-pack is past git’s lock, so only the hook holds it; the lock holds in GIT_CONFIG_PARAMETERS alone', () => {
+  const { root, work, env, branches } = repos()
+  const locked = gitLock(env, [])
+  /* Git's lock does not hold send-pack (git applies pushInsteadOf only in push): said in the spec. */
+  const sp = git(work, ['send-pack', join(root, 'remote.git'), 'HEAD:refs/heads/sp'], locked)
+  assert.equal(sp.status, 0, 'send-pack goes past the lock — which is why the hook refuses it')
+  assert.ok(branches().includes('sp'))
+  assert.ok(refused(`git send-pack ${join(root, 'remote.git')} HEAD:refs/heads/sp`).includes('git.push'))
+  /* A git older than 2.31 reads no GIT_CONFIG_COUNT: the lock is in GIT_CONFIG_PARAMETERS as well, and holds there alone. */
+  const { GIT_CONFIG_COUNT: _c, GIT_CONFIG_KEY_0: _k, GIT_CONFIG_VALUE_0: _v, ...paramsOnly } = locked
+  const r = git(work, ['push', 'origin', 'HEAD:old'], paramsOnly)
+  assert.notEqual(r.status, 0)
+  assert.match(r.stderr, new RegExp(LOCK_SCHEME))
+  /* Beside the person's own parameters, which are kept. */
+  const theirs = gitLock({ ...env, GIT_CONFIG_PARAMETERS: "'user.name=Theirs'" }, [])
+  assert.equal(git(work, ['config', 'user.name'], theirs).stdout.trim(), 'Theirs')
+  assert.notEqual(git(work, ['push', 'origin', 'HEAD:old2'], theirs).status, 0)
+  assert.ok(!branches().includes('old') && !branches().includes('old2'))
+})
+
+test('the review: only a push approved lifts git’s lock — a branch deletion approved alone does not', () => {
+  const { work, env, branches } = repos()
+  const del = gitLock(env, ['branch.delete'])
+  assert.equal(del.GIT_CONFIG_KEY_0, `url.${LOCK_SCHEME}::.pushInsteadOf`)
+  assert.notEqual(git(work, ['push', 'origin', 'HEAD:main'], del).status, 0)
+  assert.notEqual(git(work, ['push', 'origin', '--delete', 'seed'], del).status, 0)
+  assert.deepEqual(branches(), ['seed'])
+  assert.match(prompt(aRun({ allowed: ['branch.delete'] }), 'https://usetuff.com'), /gh api -X DELETE/)
+})
+
+test('the review: Codex keeps git’s lock in the commands it runs, whatever its environment policy keeps', () => {
+  const vars = gitLockVars({}, [])
+  const set = codexLockSet(vars, {})
+  assert.ok(set.includes(`shell_environment_policy.set.GIT_CONFIG_KEY_0="url.${LOCK_SCHEME}::.pushInsteadOf"`))
+  assert.ok(set.includes('shell_environment_policy.set.GIT_CONFIG_COUNT="1"'))
+  assert.ok(!set.some((a) => a.includes('include_only')))
+  const only = codexLockSet(vars, { include_only: ['PATH', 'HOME'] })
+  assert.ok(only.includes('shell_environment_policy.include_only=["PATH","HOME","GIT_CONFIG_*"]'))
+  assert.deepEqual(codexLockSet({}, { include_only: ['PATH'] }), [], 'no lock, nothing said')
+  const codex = argv('codex', { prompt: 'P', preset: 'careful', server: 'https://usetuff.com', lockEnv: vars })
+  assert.ok(codex.includes('shell_environment_policy.set.GIT_CONFIG_COUNT="1"'))
+  assert.equal(codex.at(-1), 'P')
 })

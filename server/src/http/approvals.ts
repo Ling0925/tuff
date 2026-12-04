@@ -74,7 +74,7 @@ approvals.post('/tasks/:id/approvals', async (c) => {
     await subscribe(tx, ctx, 'task', taskId)
     /* Allowed without asking: written so the task says what happened, and
        nobody is told. */
-    if (!standing) await askedApprovalNote(tx, ctx, taskId, said, asked)
+    if (!standing) await askedApprovalNote(tx, ctx, taskId, said, asked, kind)
     /* The older ones drop out of every Needs you they were in. */
     if (replaced.length)
       await publishTo(

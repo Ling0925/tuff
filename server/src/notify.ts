@@ -116,8 +116,19 @@ export const LINES = (language: Language) =>
       askedYou: [(who: string) => `${who} asked you a question`, (who: string) => `${who} vous pose une question`],
       answered: [(who: string) => `${who} answered your question`, (who: string) => `${who} a répondu à votre question`],
       /* Never what it asks to do, for the same reason. */
-      askedApproval: [(who: string) => `${who} asked for approval`, (who: string) => `${who} a demandé une autorisation`],
-      asksYouToApprove: [(who: string) => `${who} asks for your approval`, (who: string) => `${who} vous demande votre autorisation`],
+      askedApproval: [
+        (who: string, what: string) => `${who} asked for approval: ${what}`,
+        (who: string, what: string) => `${who} a demandé une autorisation : ${what}`,
+      ],
+      asksYouToApprove: [
+        (who: string, what: string) => `${who} asks for your approval: ${what}`,
+        (who: string, what: string) => `${who} vous demande votre autorisation : ${what}`,
+      ],
+      /* What an approval of a kind the runner holds lets the agent do — the
+         server's words, never the agent's; any other kind is its key. */
+      approvalGitPush: ['lets it push to the remote, once', 'lui permet de pousser vers le dépôt distant, une fois'],
+      approvalBranchDelete: ['lets it delete a branch on the remote, once', 'lui permet de supprimer une branche distante, une fois'],
+      approvalGithubMerge: ['lets it merge a pull request, once', 'lui permet de fusionner une pull request, une fois'],
       handedOff: [
         'Agents handed this back and forth 3 times. Take a look.',
         'Des agents se sont passé ceci 3 fois de suite. Jetez-y un œil.',

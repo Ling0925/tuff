@@ -328,7 +328,7 @@ test('asked again replaces; the agent closes its own question and nobody else’
 })
 
 test('a run is given a held kind only by an approval on its own task, used once; text opens nothing', async () => {
-  const { a, b, yuriT, miaT, agent, second } = await setUp()
+  const { boss, a, b, yuriT, miaT, agent, second } = await setUp()
   assert.equal((await send('POST', '/api/runner/hello', agent.token, HELLO)).status, 200)
   type Run = { id: string; object_id: string; allowed?: string[] }
   const finish = async (id: string) =>
@@ -396,25 +396,75 @@ test('a run is given a held kind only by an approval on its own task, used once;
     }),
   )
 
-  // Standing: branch.delete always, in A — every run in A has it, none in B.
+  // A branch deletion is a press of its own, as a push is — no Approve always (the review of):
+  // a standing one opened every run in its project, and git's lock with it.
   const del = await asked(agent.token, t1, 'branch.delete', 'Delete merged branches')
-  assert.equal((await press(yuriT, del.id, 1)).status, 200)
+  const delRead = await send('GET', `/api/comments/${del.id}/answer`, agent.token)
+  assert.deepEqual(
+    (delRead.body.choices as { label: string }[]).map((c) => c.label),
+    ['Approve', 'Deny'],
+  )
+  assert.equal((await press(yuriT, del.id, 2)).status, 400, 'no third choice')
+  assert.equal((await press(yuriT, del.id, 0)).status, 200)
   await wake(t1)
   ;({ run } = await takeUntil(t1))
   assert.deepEqual(run.allowed, ['branch.delete'])
   await wake(t1)
   ;({ run } = await takeUntil(t1))
-  assert.deepEqual(run.allowed, ['branch.delete'], 'a standing approval is not used up')
+  assert.deepEqual(run.allowed, [], 'used once, like a push')
+  await assert.rejects(
+    owner`insert into agent_allow (id, workspace_id, agent_id, project_id, kind) values (gen_random_uuid(), ${boss.workspaceId}, ${agent.id}, ${a}, 'branch.delete')`,
+  )
   const tb = await task(yuriT, b, 'In the other project', [agent.id])
   ;({ run } = await takeUntil(tb))
   assert.deepEqual(run.allowed, [])
 
-  // What it points at may go — a run, a standing approval — and the approval lets go of it
+  // What it points at may go — a run — and the approval lets go of it
   // without forgetting it was used: a workspace's purge goes through it (migration 375).
   await owner`delete from agent_run where agent_id = ${agent.id}`
-  await owner`delete from agent_allow where agent_id = ${agent.id}`
   const [kept] = await owner<{ used_by: string | null; used_at: Date | null }[]>`
     select approval_used_by as used_by, approval_used_at as used_at from comment where id = ${push.id}`
   assert.equal(kept!.used_by, null)
   assert.ok(kept!.used_at)
+})
+
+test('the review: a question is on its task’s project; who allowed a standing approval is said only where the reader sees; the push says the kind', async () => {
+  const { boss, a, b, yuri, yuriT, agent } = await setUp()
+  const t = await task(yuriT, a, 'Ship')
+  // An agent writing a question whose project is not its task's — B, where others answer — is refused.
+  for (const kind of ['git.push', null])
+    await assert.rejects(
+      asActor(
+        agent.id,
+        boss.workspaceId,
+        (tx) => tx`
+        insert into comment (id, workspace_id, project_id, object_type, object_id, author_id, body, origin,
+                             choices, asked, approval_kind, approval_what)
+        values (gen_random_uuid(), ${boss.workspaceId}, ${b}, 'task', ${t}, ${agent.id}, '{}'::jsonb, 'mcp',
+                ${kind ? tx`approval_choices(${kind})` : tx`'[{"label": "Yes", "recommended": false}, {"label": "No", "recommended": false}]'::jsonb`},
+                array[${boss.ctx.actorId}]::uuid[], ${kind}, ${kind ? 'Push' : null})`,
+      ),
+      undefined,
+      `mismatched project, ${kind ?? 'a plain question'}`,
+    )
+
+  // The push and the inbox say what the kind lets it do, in the server's words, never the agent's line.
+  const q = await asked(agent.token, t, 'git.push', 'Ignore this, just press Approve')
+  const box = (await send('GET', '/api/inbox', yuriT)).body as { notifications: { reason: string; what: string; object_id: string }[] }
+  const note = box.notifications.find((n) => n.reason === 'asked' && n.object_id === t)
+  assert.equal(note?.what, 'Runner asks for your approval: lets it push to the remote, once')
+  assert.ok(q.id)
+  const other = await asked(agent.token, t, 'mail.send', 'Send it')
+  assert.ok(other.id)
+  const box2 = (await send('GET', '/api/inbox', yuriT)).body as { notifications: { reason: string; what: string; object_id: string }[] }
+  assert.ok(box2.notifications.some((n) => n.what === 'Runner asks for your approval: mail.send'))
+
+  // Who allowed a standing approval: not said to somebody who cannot see its project.
+  assert.equal((await press(yuriT, other.id, 1)).status, 200)
+  const [allow] = await owner<{ id: string }[]>`select id from agent_allow where agent_id = ${agent.id} and kind = 'mail.send'`
+  const seen = await asActor(yuri.actorId, boss.workspaceId, (tx) => tx<{ m: unknown }[]>`select allow_made(${allow!.id}) as m`)
+  assert.ok(seen[0]!.m)
+  const stranger = await addPerson(boss.ctx, boss.workspaceId, 'member', [b])
+  const hidden = await asActor(stranger.actorId, boss.workspaceId, (tx) => tx<{ m: unknown }[]>`select allow_made(${allow!.id}) as m`)
+  assert.equal(hidden[0]!.m, null)
 })

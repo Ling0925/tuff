@@ -15,6 +15,7 @@ test('the child’s environment: no runner token, and the agent’s token only f
       GIT_CONFIG_COUNT: '1',
       GIT_CONFIG_KEY_0: 'url.tuff-approval-needed-for-git-push::.pushInsteadOf',
       GIT_CONFIG_VALUE_0: '',
+      GIT_CONFIG_PARAMETERS: "'url.tuff-approval-needed-for-git-push::.pushInsteadOf='",
     },
     'and no claude.ai connector',
   )
@@ -25,6 +26,7 @@ test('the child’s environment: no runner token, and the agent’s token only f
     GIT_CONFIG_COUNT: '1',
     GIT_CONFIG_KEY_0: 'url.tuff-approval-needed-for-git-push::.pushInsteadOf',
     GIT_CONFIG_VALUE_0: '',
+    GIT_CONFIG_PARAMETERS: "'url.tuff-approval-needed-for-git-push::.pushInsteadOf='",
   })
   assert.deepEqual(childEnv(env, 'codex', 'agent', { allowed: ['git.push'] }), { PATH: '/bin', TUFF_AGENT_TOKEN: 'agent' })
   assert.equal(env.TUFF_AGENT_TOKEN, 'inherited', 'the environment given is not changed')
@@ -127,7 +129,7 @@ test('the command line is built here: the prompt as one argument (Claude Code’
     '--replay-user-messages',
     '--permission-mode',
     'acceptEdits',
-    '--disallowedTools=Bash(git push:*),Bash(gh pr merge:*)',
+    '--disallowedTools=Bash(git push:*),Bash(git send-pack:*),Bash(gh pr merge:*)',
   ])
   assert.ok(!argv('claude', { prompt: 'P', preset: 'careful' }).includes('P'), 'Claude Code reads the prompt from its input')
   assert.deepEqual(argv('claude', { prompt: 'P', preset: 'careful', mcpConfig: '/tmp/x/mcp.json' }).slice(7), [
@@ -135,7 +137,7 @@ test('the command line is built here: the prompt as one argument (Claude Code’
     '--permission-mode',
     'acceptEdits',
     '--allowedTools=mcp__tuff_agent__*',
-    '--disallowedTools=Bash(git push:*),Bash(gh pr merge:*)',
+    '--disallowedTools=Bash(git push:*),Bash(git send-pack:*),Bash(gh pr merge:*)',
   ])
   assert.deepEqual(argv('codex', { prompt: 'P', session: SESSION, preset: 'trusted', server: 'https://usetuff.com' }), [
     'exec',
@@ -161,13 +163,13 @@ test('the person’s servers that reach this Tuff are cut off: denied whole for 
     '--permission-mode',
     'acceptEdits',
     '--allowedTools=mcp__tuff_agent__*',
-    '--disallowedTools=mcp__tuff__*,mcp__my_tuff__*,Bash(git push:*),Bash(gh pr merge:*)',
+    '--disallowedTools=mcp__tuff__*,mcp__my_tuff__*,Bash(git push:*),Bash(git send-pack:*),Bash(gh pr merge:*)',
   ])
   assert.deepEqual(argv('claude', { prompt: 'P', preset: 'trusted', mcpConfig: '/x/mcp.json', cut: ['tuff'], strict: true }).slice(7), [
     '--mcp-config=/x/mcp.json',
     '--strict-mcp-config',
     '--dangerously-skip-permissions',
-    '--disallowedTools=Bash(git push:*),Bash(gh pr merge:*)',
+    '--disallowedTools=Bash(git push:*),Bash(git send-pack:*),Bash(gh pr merge:*)',
   ])
   assert.ok(
     !argv('claude', { prompt: 'P', preset: 'careful', strict: true }).includes('--strict-mcp-config'),

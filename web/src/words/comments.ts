@@ -32,6 +32,12 @@ export const COMMENTS = say({
   /* An agent's approval. GitHub's and
      Microsoft's words in French: Approuver, Refuser. */
   asksTo: ['Asks to', 'Demande à'],
+  /* What an approval of a kind the runner holds lets the agent do — these
+     words, never the agent's own. Any other kind shows its key. */
+  kindGitPush: ['Lets it push to the remote, once', 'Lui permet de pousser vers le dépôt distant, une fois'],
+  kindBranchDelete: ['Lets it delete a branch on the remote, once', 'Lui permet de supprimer une branche distante, une fois'],
+  kindGithubMerge: ['Lets it merge a pull request, once', 'Lui permet de fusionner une pull request, une fois'],
+  kindOther: ['Kind', 'Type'],
   approve: ['Approve', 'Approuver'],
   approveAlways: ['Approve always', 'Toujours approuver'],
   deny: ['Deny', 'Refuser'],

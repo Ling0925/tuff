@@ -86,15 +86,40 @@ export function Choices({
     return meant === 'always' ? W.approvedAlways : meant === 'deny' ? W.denied : W.approved
   }
 
+  /* What the kind lets it do, in our words beside the agent's own: the
+     line it wrote can say anything, the kind is what a press opens. */
+  const held = approval
+    ? approval.kind === 'git.push'
+      ? W.kindGitPush
+      : approval.kind === 'branch.delete'
+        ? W.kindBranchDelete
+        : approval.kind === 'github.merge'
+          ? W.kindGithubMerge
+          : null
+    : null
   const asks = approval && (
-    <div data-asks className="flex min-w-px flex-wrap items-baseline gap-x-2 text-sm">
-      <span className="text-ink-3">{W.asksTo}</span>
-      <span className="min-w-px break-words text-ink">{approval.what}</span>
-      {approval.ref && (
-        <code className="px-1 text-xs text-ink-2" style={{ borderRadius: 'var(--r-row)', background: 'var(--hover)' }}>
-          {approval.ref}
-        </code>
-      )}
+    <div className="flex min-w-px flex-col gap-1">
+      <div data-asks className="flex min-w-px flex-wrap items-baseline gap-x-2 text-sm">
+        <span className="text-ink-3">{W.asksTo}</span>
+        <span className="min-w-px break-words text-ink">{approval.what}</span>
+        {approval.ref && (
+          <code className="px-1 text-xs text-ink-2" style={{ borderRadius: 'var(--r-row)', background: 'var(--hover)' }}>
+            {approval.ref}
+          </code>
+        )}
+      </div>
+      <div data-kind={approval.kind} className="flex min-w-px flex-wrap items-baseline gap-x-2 text-sm">
+        {held ? (
+          <span className="font-medium text-ink">{held}</span>
+        ) : (
+          <>
+            <span className="text-ink-3">{W.kindOther}</span>
+            <code className="px-1 text-xs text-ink-2" style={{ borderRadius: 'var(--r-row)', background: 'var(--hover)' }}>
+              {approval.kind}
+            </code>
+          </>
+        )}
+      </div>
     </div>
   )
 
