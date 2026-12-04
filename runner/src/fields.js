@@ -285,6 +285,8 @@ export function argv(
     lockEnv = {},
     /* The default branch the runner found in the folder, for the guard. */
     defaults = [],
+    /* The run's own repository, `owner/name`, for the guard. */
+    repo = null,
   },
 ) {
   const resume = sessionId(session)
@@ -319,7 +321,7 @@ export function argv(
        path of the runner's own, never anything a claim said. */
     const hook =
       typeof guard === 'string' && guard.startsWith('/')
-        ? [`--settings=${hookSettings(guard, allowedKinds(allowed), { env: lockEnv, defaults })}`]
+        ? [`--settings=${hookSettings(guard, allowedKinds(allowed), { env: lockEnv, defaults, repo })}`]
         : []
     /* Streaming input (2.1.332's `--help`: `--input-format stream-json`,
        `--replay-user-messages`): the prompt is the first message on its

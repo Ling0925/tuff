@@ -391,99 +391,218 @@ const isDefault = (branch, found) => {
   return b === 'main' || b === 'master' || Boolean(found.defaults?.has(b))
 }
 
-const GH_TAKES = new Set([
-  '-X',
-  '--method',
-  '-H',
-  '--header',
-  '-f',
-  '--raw-field',
-  '-F',
-  '--field',
-  '--input',
-  '-q',
-  '--jq',
-  '-t',
-  '--template',
-  '--hostname',
-  '--cache',
-  '-p',
-  '--preview',
-  '-R',
-  '--repo',
+/*
+ * GitHub's CLI, read by an allow-list and failing closed — the third review
+ * of: three rounds of a deny-list kept leaking. A `gh` command goes
+ * only when it is one of these, its flags read; anything else — another
+ * subcommand, an extension, a flag the guard does not know before the
+ * subcommand, a word worked out as it runs — is `github.write`, which no
+ * approval opens, but `gh pr merge`, which is `github.merge`.
+ */
+/* gh's own commands, by which a command worked out as it runs is taken for gh. */
+const GH_GROUPS = new Set([
+  'api',
+  'alias',
+  'attestation',
+  'auth',
+  'browse',
+  'cache',
+  'co',
+  'codespace',
+  'completion',
+  'config',
+  'extension',
+  'gist',
+  'gpg-key',
+  'issue',
+  'label',
+  'org',
+  'pr',
+  'project',
+  'release',
+  'repo',
+  'ruleset',
+  'run',
+  'search',
+  'secret',
+  'ssh-key',
+  'status',
+  'variable',
+  'workflow',
 ])
+const GH_READS = {
+  pr: ['view', 'list', 'diff', 'checks', 'status', 'checkout'],
+  issue: ['view', 'list', 'status'],
+  run: ['view', 'list', 'watch'],
+  repo: ['view', 'clone'],
+  auth: ['status'],
+  release: ['view', 'list'],
+  workflow: ['view', 'list'],
+  label: ['list'],
+}
+/* What talks about the work, each with its body read (`talks`). */
+const GH_TALK = { pr: ['create', 'comment', 'review'], issue: ['create', 'comment'] }
+
+/*
+ * A body a bot can take as an order: a line starting `/` (Prow's `/lgtm`,
+ * `/approve`, `/merge`) or `@name` (`@dependabot merge`, `@mergifyio
+ * queue`), and the known merging words anywhere. A body the guard cannot
+ * read — from a file, standard input, an editor, or worked out as it runs
+ * — counts as one.
+ */
+export function ordersABot(text) {
+  if (typeof text !== 'string' || notLiteral(text)) return true
+  if (/@dependabot\s+((squash\s+and\s+)?merge|rebase|recreate)|\bbors\s+r|@mergifyio/i.test(text)) return true
+  return text.split(/\r?\n|\\n/).some((line) => /^\s*(\/\S|@[A-Za-z0-9])/.test(line))
+}
+
+/* The body a `gh pr|issue comment|create|review` gives, or what makes it unreadable. */
+function ghBody(args) {
+  const bodies = []
+  for (let j = 0; j < args.length; j++) {
+    const w = args[j]
+    if (w === '-b' || w === '--body') bodies.push(args[++j] ?? '')
+    else if (w.startsWith('--body=')) bodies.push(w.slice(7))
+    else if (/^-b./.test(w)) bodies.push(w.slice(2))
+    else if (w === '-F' || w === '--body-file' || w.startsWith('--body-file') || /^-F./.test(w) || w === '-e' || w === '--editor')
+      return null
+  }
+  return bodies
+}
 
 function ghKinds(words, found) {
   const args = words.slice(1).filter((w) => !redirection(w))
-  /* `gh -R x pr merge`: the repository before the command. */
+  /* Before the subcommand only `-R <owner/repo>` is known. */
   let i = 0
-  while (i < args.length && args[i].startsWith('-')) i += args[i] === '-R' || args[i] === '--repo' ? 2 : 1
+  while (i < args.length && args[i].startsWith('-')) {
+    if (args[i] === '-R' || args[i] === '--repo') i += 2
+    else if (/^(--repo=|-R.)/.test(args[i])) i++
+    else {
+      found.add('github.write')
+      return
+    }
+  }
   const [group, verb] = [args[i], args[i + 1]]
   if (group === undefined) return
-  /* What the shell works out as it runs, or an alias the hook cannot read: any of them. */
-  if (notLiteral(group) || (['pr', 'api', 'alias', 'repo'].includes(group) && notLiteral(verb ?? ''))) {
+  if (notLiteral(group) || notLiteral(verb ?? '')) {
     found.add('github.write')
     return
   }
-  if (group === 'alias' && (verb === 'set' || verb === 'import')) {
-    found.add('github.write')
-    return
-  }
+  const rest = args.slice(i + 2)
   if (group === 'pr' && verb === 'merge') {
     found.add('github.merge')
-    if (args.some((w) => w === '-d' || w === '--delete-branch' || /^-[a-zA-Z]*d[a-zA-Z]*$/.test(w))) found.add('branch.delete')
+    if (rest.some((w) => w === '-d' || w === '--delete-branch' || /^-[a-zA-Z]*d[a-zA-Z]*$/.test(w))) found.add('branch.delete')
     return
   }
-  if (group !== 'api') return
-  ghApi(args.slice(i + 1), found)
+  if (group === 'api') return ghApi(args.slice(i + 1), found)
+  if (group === 'search' || group === 'help' || group === '--version' || group === 'version') return
+  if (GH_READS[group]?.includes(verb)) return
+  if (GH_TALK[group]?.includes(verb)) {
+    /* A review only comments or asks for changes: approving can let a pull request merge by itself. */
+    if (verb === 'review' && !rest.some((w) => ['-c', '--comment', '-r', '--request-changes'].includes(w))) {
+      found.add('github.write')
+      return
+    }
+    if (verb === 'review' && rest.some((w) => w === '-a' || w === '--approve')) {
+      found.add('github.write')
+      return
+    }
+    const bodies = ghBody(rest)
+    if (bodies === null || bodies.some((b) => ordersABot(b))) found.add('github.write')
+    return
+  }
+  found.add('github.write')
 }
 
 /*
  * The writes a run may make through GitHub's API without anybody's press:
- * talking about the work — a comment on an issue or a pull request, a
- * review comment and a reply to one, a review that does not approve, a
- * label, a reaction, a comment edited. Nothing here merges, moves a ref,
- * changes protection, settings, people, secrets or webhooks.
+ * a comment on an issue or a pull request, a review comment and a reply to
+ * one, a review that does not approve, a reaction — each body read and
+ * none that orders a bot (`ordersABot`). Not a label (a label can merge,
+ * for Kodiak or Mergify) and not an edited comment.
  */
-const R = '^/?repos/[^/?#]+/[^/?#]+'
+const R = '^/?repos/([^/?#]+)/([^/?#]+)'
 const TALK = [
   ['POST', new RegExp(`${R}/issues/\\d+/comments$`)],
   ['POST', new RegExp(`${R}/pulls/\\d+/comments$`)],
   ['POST', new RegExp(`${R}/pulls/\\d+/comments/\\d+/replies$`)],
   ['POST', new RegExp(`${R}/pulls/\\d+/reviews$`), 'review'],
-  ['POST', new RegExp(`${R}/issues/\\d+/labels$`)],
-  ['POST', new RegExp(`${R}/(issues|pulls)/(\\d+/)?(comments/\\d+/)?reactions$`)],
-  ['PATCH', new RegExp(`${R}/(issues|pulls)/comments/\\d+$`)],
+  ['POST', new RegExp(`${R}/(issues|pulls)/(\\d+/)?(comments/\\d+/)?reactions$`), 'reaction'],
 ]
 const REF_DELETE = new RegExp(`${R}/git/refs/heads/([^?#]+)$`)
+/* Flags `gh api` takes a value for, and those it takes none for; anything else fails closed. */
+const API_VALUE = { X: 'method', f: 'raw', F: 'field', H: 'header', q: 'jq', t: 'template', p: 'preview' }
+const API_LONG_VALUE = {
+  '--method': 'method',
+  '--raw-field': 'raw',
+  '--field': 'field',
+  '--header': 'header',
+  '--input': 'input',
+  '--jq': 'jq',
+  '--template': 'template',
+  '--preview': 'preview',
+  '--hostname': 'hostname',
+  '--cache': 'cache',
+}
+const API_LONG_BOOL = new Set(['--include', '--paginate', '--slurp', '--silent', '--verbose'])
+const API_SHORT_BOOL = new Set(['i'])
 
 function ghApi(rest, found) {
   let method = null
-  let endpoint = null
   let input = false
+  let closed = false
+  const positional = []
   const fields = []
+  const take = (what, v) => {
+    if (what === 'method') method = v
+    else if (what === 'raw' || what === 'field') fields.push({ raw: what === 'raw', v })
+    else if (what === 'input') input = true
+    /* A header that says the method is a write the guard cannot see. */ else if (
+      what === 'header' &&
+      /x-http-method|method-override/i.test(v)
+    )
+      closed = true
+  }
   for (let j = 0; j < rest.length; j++) {
     const w = rest[j]
-    if (w === '-X' || w === '--method') method = rest[++j] ?? ''
-    else if (w.startsWith('-X') && w.length > 2) method = w.slice(2)
-    else if (w.startsWith('--method=')) method = w.slice(9)
-    else if (w === '--input') {
-      input = true
-      j++
-    } else if (w.startsWith('--input=')) input = true
-    else if (/^(-f|-F|--field|--raw-field)$/.test(w)) fields.push({ raw: w === '-f' || w === '--raw-field', v: rest[++j] ?? '' })
-    else if (/^(--field|--raw-field)=/.test(w)) fields.push({ raw: w.startsWith('--raw'), v: w.slice(w.indexOf('=') + 1) })
-    else if (GH_TAKES.has(w)) j++
-    else if (!w.startsWith('-') && endpoint === null) endpoint = w
+    if (w === '--') {
+      positional.push(...rest.slice(j + 1))
+      break
+    }
+    if (w.startsWith('--')) {
+      const eq = w.indexOf('=')
+      const name = eq < 0 ? w : w.slice(0, eq)
+      if (API_LONG_VALUE[name]) take(API_LONG_VALUE[name], eq < 0 ? (rest[++j] ?? '') : w.slice(eq + 1))
+      else if (!API_LONG_BOOL.has(w)) closed = true
+      continue
+    }
+    if (w.startsWith('-') && w.length > 1) {
+      /* Short flags, combined and with a value attached: `-i`, `-fbody=x`, `-ifbody=x`, `-XPOST`. */
+      for (let k = 1; k < w.length; k++) {
+        const c = w[k]
+        if (API_SHORT_BOOL.has(c)) continue
+        if (API_VALUE[c]) {
+          take(API_VALUE[c], k + 1 < w.length ? w.slice(k + 1) : (rest[++j] ?? ''))
+          break
+        }
+        closed = true
+        break
+      }
+      continue
+    }
+    positional.push(w)
   }
+  if (closed || positional.length !== 1) {
+    found.add('github.write')
+    return
+  }
+  const where = positional[0]
   const verb = (method ?? (fields.length || input ? 'POST' : 'GET')).toUpperCase()
-  const where = endpoint ?? ''
   if (notLiteral(where) || notLiteral(method ?? '')) {
     found.add('github.write')
     return
   }
-  /* GraphQL: a read written out in the command goes; a query from a file,
-     worked out as it runs, or that changes anything does not. */
+  /* GraphQL: a read written out in the command goes; anything else does not. */
   if (/^\/?graphql$/i.test(where)) {
     const query = fields.find((f) => /^query=/.test(f.v))
     const text = query ? query.v.slice('query='.length) : null
@@ -492,7 +611,7 @@ function ghApi(rest, found) {
       found.add(/mergePullRequest|enablePullRequestAutoMerge/.test(text) ? 'github.merge' : 'github.write')
     return
   }
-  if (verb === 'GET' || verb === 'HEAD') return
+  if (verb === 'GET' && !input) return
   /* A path with a query, `.` or `..` in it, or an escape, is none of the few below. */
   if (/[?#%\\]/.test(where) || where.split('/').some((p) => p === '.' || p === '..')) {
     found.add('github.write')
@@ -504,7 +623,12 @@ function ghApi(rest, found) {
   }
   if (verb === 'DELETE') {
     const m = REF_DELETE.exec(where)
-    found.add(m ? (isDefault(m[1], found) ? 'branch.default' : 'branch.delete') : 'github.write')
+    /* Only a branch of the run's own repository, and only when its default branch is known and is not this one. */
+    const own = m && found.repo && `${m[1]}/${m[2]}`.toLowerCase() === found.repo
+    if (!m) found.add('github.write')
+    else if (isDefault(m[3], found)) found.add('branch.default')
+    else if (!own || !found.defaults?.size) found.add('github.write')
+    else found.add('branch.delete')
     return
   }
   /* A ref made or moved through the API is a push. */
@@ -513,11 +637,14 @@ function ghApi(rest, found) {
     return
   }
   const talk = TALK.find(([v, re]) => v === verb && re.test(where))
-  if (talk) {
-    /* A review that approves can let a pull request merge by itself; one read from a file cannot be told. */
-    if (talk[2] === 'review' && (input || fields.some((f) => /^event=(APPROVE|\$|@)/i.test(f.v) || notLiteral(f.v))))
-      found.add('github.write')
-    return
+  if (talk && !input) {
+    const bodies = fields.filter((f) => /^body=/.test(f.v))
+    const unreadable = bodies.some((f) => notLiteral(f.v) || (!f.raw && f.v.slice(5).startsWith('@')))
+    const orders = bodies.some((f) => ordersABot(f.v.slice(5)))
+    /* A review that approves can let a pull request merge by itself. */
+    const approves =
+      talk[2] === 'review' && fields.some((f) => /^event=/.test(f.v) && (!/^event=(COMMENT|REQUEST_CHANGES)$/.test(f.v) || notLiteral(f.v)))
+    if (!unreadable && !orders && !approves) return
   }
   found.add('github.write')
 }
@@ -533,7 +660,8 @@ function simple(words, found, depth) {
     /* A command the shell works out as it runs — `$g push` — could be git or gh. */
     if (notLiteral(w[0])) {
       gitKinds(['git', ...w.slice(1)], found)
-      ghKinds(['gh', ...w.slice(1)], found)
+      /* As gh when what follows reads as one of gh's own commands. */
+      if (GH_GROUPS.has(w[1] ?? '') || notLiteral(w[1] ?? '')) ghKinds(['gh', ...w.slice(1)], found)
       return
     }
     const name = base(w[0])
@@ -650,9 +778,11 @@ export const NEVER = {
 }
 
 /** The kinds a shell command line would do, as a set. `defaults` — the default branch the runner found, beside main and master. */
-export function kindsOf(command, { defaults = [] } = {}) {
+export function kindsOf(command, { defaults = [], repo = null } = {}) {
   const found = new Set()
   found.defaults = new Set(defaults.map((d) => String(d).toLowerCase()))
+  /* The run's own repository, `owner/name`, as the runner found it — the only one a branch is deleted in. */
+  found.repo = typeof repo === 'string' && /^[^/\s]+\/[^/\s]+$/.test(repo) ? repo.toLowerCase() : null
   const got = commands(command)
   if (!got) fallback(String(command ?? ''), found)
   else for (const words of got) simple(words, found, 0)
@@ -755,7 +885,6 @@ const READERS = new Set([
   'jq',
   'bat',
   'od',
-  'xxd',
   'hexdump',
   'sha1sum',
   'sha256sum',
@@ -783,8 +912,13 @@ export function namesGuarded(command, guardDir = null) {
   if (typeof command !== 'string') return false
   const got = commands(command)
   const mentions = (w) => {
-    const v = w.replace(/^(\d*|&)?(>>?|>\||<)/, '')
-    return v.length > 0 && (guardedFile(v, guardDir) || guardedFolder(v, guardDir))
+    /* As a path: past a redirection (`1<>`, `>>`), past a `key=` (`dd of=`), a glob read for what it could match. */
+    const v = String(w)
+      .replace(/^(\d*|&)?(<>|>>?|>\||<)/, '')
+      .replace(/^[A-Za-z_-]+=(?=[^=]*$)/, '')
+    if (!v.length) return false
+    const p = unglob(v)
+    return guardedFile(p, guardDir) || guardedFolder(p, guardDir)
   }
   if (!got) return command.split(/\s+/).some((w) => mentions(w))
   let inside = false
@@ -793,23 +927,54 @@ export function namesGuarded(command, guardDir = null) {
     while (words.length && KEYWORDS.has(words[0])) words = words.slice(1)
     if (!words.length) continue
     const name = words[0].replace(/^.*\//, '').toLowerCase()
-    /* Output sent into one: `> a file of the hosted service`, `>> .git/config`. */
+    /* Output sent into one: `> a file of the hosted service`, `>> .git/config`, `1<> .git/config`. */
     for (let i = 0; i < words.length; i++) {
       const x = words[i]
-      const out = /^(\d*|&)?(>>?|>\|)/.exec(x)
+      const out = /^(\d*|&)?(<>|>>?|>\|)/.exec(x)
       if (!out) continue
       const target = x.length > out[0].length ? x.slice(out[0].length) : (words[i + 1] ?? '')
-      if (mentions(target) || inside) return true
+      if (mentions(target) || inside || notLiteral(target)) return true
     }
     const named = words.slice(1).some((x) => mentions(x))
-    if ((name === 'cd' || name === 'pushd') && named) {
-      inside = true
+    /* Into a guarded folder — or one the shell works out as it runs, which could be one. */
+    if (name === 'cd' || name === 'pushd') {
+      if (named || words.slice(1).some((x) => notLiteral(x))) inside = true
       continue
     }
-    if (READERS.has(name)) continue
+    /* A reader that writes: `rg --pre` runs a program on each file. */
+    const reads = READERS.has(name) && !(name === 'rg' && words.some((x) => /^--pre(=|$)/.test(x)))
+    if (reads) continue
     if (named || inside) return true
   }
   return false
+}
+
+/*
+ * A path with glob characters read as the guarded name each of its parts
+ * could match: `.gi?/config`, `.gi[t]/config`, `.claude/*.json`.
+ */
+const GUARDED_NAMES = ['.git', '.claude', '.gitconfig', 'settings.json', 'settings.local.json', 'config', 'hooks', 'git', 'modules']
+function unglob(path) {
+  if (!/[*?[]/.test(path)) return path
+  return String(path)
+    .split('/')
+    .map((part) => {
+      if (!/[*?[]/.test(part)) return part
+      let re
+      try {
+        re = new RegExp(
+          `^${part
+            .replace(/[.+^${}()|\\]/g, '\\$&')
+            .replaceAll('*', '.*')
+            .replaceAll('?', '.')}$`,
+          'i',
+        )
+      } catch {
+        return '.git'
+      }
+      return GUARDED_NAMES.find((n) => re.test(n)) ?? part
+    })
+    .join('/')
 }
 
 /** What the agent is told when a guarded file is refused. */
@@ -830,11 +995,13 @@ export const GUARDED =
 export function hookSettings(
   guard,
   allowed = [],
-  { node = process.execPath, electron = Boolean(process.versions.electron), env = null, defaults = [] } = {},
+  { node = process.execPath, electron = Boolean(process.versions.electron), env = null, defaults = [], repo = null } = {},
 ) {
   /* The default branch the runner found, which the guard never lets a run delete (beside main and master). */
   const branches = defaults.filter((d) => typeof d === 'string' && /^[A-Za-z0-9._/-]{1,100}$/.test(d))
-  const run = `${electron ? 'ELECTRON_RUN_AS_NODE=1 ' : ''}${shellQuote(node)} ${shellQuote(guard)} --allowed=${allowedKinds(allowed).join(',')}${branches.length ? ` --default=${shellQuote(branches.join(','))}` : ''}`
+  /* And the run's own repository, `owner/name` — the only one a branch is deleted in through the API. */
+  const own = typeof repo === 'string' && /^[A-Za-z0-9._-]{1,100}\/[A-Za-z0-9._-]{1,100}$/.test(repo) ? ` --repo=${shellQuote(repo)}` : ''
+  const run = `${electron ? 'ELECTRON_RUN_AS_NODE=1 ' : ''}${shellQuote(node)} ${shellQuote(guard)} --allowed=${allowedKinds(allowed).join(',')}${branches.length ? ` --default=${shellQuote(branches.join(','))}` : ''}${own}`
   return JSON.stringify({
     disableAllHooks: false,
     hooks: { PreToolUse: [{ matcher: ['Bash', ...WRITES].join('|'), hooks: [{ type: 'command', command: run, timeout: 10 }] }] },
@@ -926,6 +1093,51 @@ export function pushRewrites(dir, env = process.env, run = execFileSync) {
     }
   }
   return [...new Set(found)].slice(0, 10)
+}
+
+/**
+ * The run's own repository on GitHub and its default branch: asked of
+ * GitHub (`gh repo view`, three seconds at most), and else read from
+ * `origin` — its URL for the repository, `origin/HEAD` for the branch.
+ * Answers `{ repo, branch }`, each null when it is not known; a branch is
+ * then deleted through the API in no repository (`ghApi`).
+ */
+export function repoOf(dir, env = process.env, run = execFileSync) {
+  let repo = null
+  let branch = null
+  try {
+    const out = JSON.parse(
+      String(
+        run('gh', ['repo', 'view', '--json', 'defaultBranchRef,nameWithOwner'], {
+          cwd: dir,
+          env,
+          encoding: 'utf8',
+          timeout: 3000,
+          stdio: ['ignore', 'pipe', 'ignore'],
+        }),
+      ),
+    )
+    if (typeof out?.nameWithOwner === 'string') repo = out.nameWithOwner
+    if (typeof out?.defaultBranchRef?.name === 'string') branch = out.defaultBranchRef.name
+  } catch {}
+  if (!repo) {
+    try {
+      const url = String(
+        run('git', ['remote', 'get-url', 'origin'], {
+          cwd: dir,
+          env,
+          encoding: 'utf8',
+          timeout: 3000,
+          stdio: ['ignore', 'pipe', 'ignore'],
+        }),
+      ).trim()
+      const m = /github\.com[:/]([A-Za-z0-9._-]+)\/([A-Za-z0-9._-]+?)(\.git)?\/?$/.exec(url)
+      if (m) repo = `${m[1]}/${m[2]}`
+    } catch {}
+  }
+  branch ??= defaultBranch(dir, env, run)
+  const ok = (v, re) => (typeof v === 'string' && re.test(v) ? v : null)
+  return { repo: ok(repo, /^[A-Za-z0-9._-]{1,100}\/[A-Za-z0-9._-]{1,100}$/), branch: ok(branch, /^[A-Za-z0-9._/-]{1,100}$/) }
 }
 
 /** The default branch of the run's folder's `origin`, as git knows it, or null. */

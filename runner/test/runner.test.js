@@ -1468,3 +1468,14 @@ test('the second review: allowed to push, a codex run starts whatever the person
   assert.equal(tuff.of(/\/finish$/)[0].body.outcome, 'done')
   assert.equal(records(record).length, 1)
 })
+
+test('the third review: the person’s config is read in every folder the Mac app gives the run, not only the configured one', async (t) => {
+  const { tuff, record } = await scenario(t, {
+    cli: 'codex',
+    settings: { add_dirs: [pushesPast()] },
+    stubCfg: { lines: CODEX_LINES, version: 'codex-cli 0.63.0' },
+  })
+  await until(() => tuff.of(/\/finish$/).length)
+  assert.equal(tuff.of(/\/finish$/)[0].body.error_code, 'push_unlocked')
+  assert.equal(records(record).length, 0)
+})

@@ -117,10 +117,15 @@ test('the guard refuses a push, a merge and a branch deleted, however it is spel
     'git push origin +:feature',
     'git push --prune origin',
     'git push --mirror origin',
-    'gh api -X DELETE repos/acme/site/git/refs/heads/feature',
     'gh pr merge 3 --delete-branch',
   ]
   for (const c of del) assert.ok(refused(c).includes('branch.delete'), `refused as a branch deleted: ${JSON.stringify(c)}`)
+  /* Through the API, in the run's own repository with its default branch known. */
+  assert.ok(
+    refused('gh api -X DELETE repos/acme/site/git/refs/heads/feature', [], { repo: 'acme/site', defaults: ['main'] }).includes(
+      'branch.delete',
+    ),
+  )
 })
 
 test('the guard lets everything else through', () => {
@@ -152,7 +157,7 @@ test('an approved kind passes, and only that kind', () => {
   /* A deletion through git is a push, which git's lock holds until a push is approved: both are needed. */
   assert.deepEqual(refused('git push origin --delete feature', ['branch.delete']), ['git.push'])
   assert.deepEqual(refused('git push origin --delete feature', ['git.push', 'branch.delete']), [])
-  assert.deepEqual(refused('gh api -X DELETE repos/o/r/git/refs/heads/feature', ['branch.delete']), [])
+  assert.deepEqual(refused('gh api -X DELETE repos/o/r/git/refs/heads/feature', ['branch.delete'], { repo: 'o/r', defaults: ['main'] }), [])
   assert.deepEqual(refused('git push --mirror', ['branch.delete']), ['git.push'])
   assert.deepEqual(refused('gh pr merge 3', ['git.push']), ['github.merge'])
   assert.deepEqual(refused('gh pr merge 3', ['github.merge']), [])
@@ -427,8 +432,8 @@ test('the review: Codex keeps git’s lock in the commands it runs, whatever its
 /* ---------------------------------------------------- the second review */
 
 test('the second review: a branch is deleted through the API only by a plain path, and never the default one', () => {
-  const opts = { defaults: ['develop'] }
-  const del = (path) => refused(`gh api -X DELETE ${path}`, ['branch.delete', 'git.push', 'github.merge'], opts)
+  const opts = { defaults: ['develop'], repo: 'o/r' }
+  const del = (path, o = opts) => refused(`gh api -X DELETE ${path}`, ['branch.delete', 'git.push', 'github.merge'], o)
   assert.deepEqual(del('repos/o/r/git/refs/heads/feature'), [])
   assert.deepEqual(del('/repos/o/r/git/refs/heads/feature/sub'), [])
   for (const p of [
@@ -456,9 +461,7 @@ test('the second review: ordinary work is not refused under a wrong name', () =>
     'gh api repos/o/r/pulls/3/comments/9/replies -f body=ok',
     'gh api repos/o/r/pulls/3/reviews -f event=COMMENT -f body=looks',
     'gh api repos/o/r/pulls/3/reviews -f event=REQUEST_CHANGES -f body=no',
-    'gh api repos/o/r/issues/3/labels -f "labels[]=bug"',
     'gh api repos/o/r/issues/3/reactions -f content=+1',
-    'gh api -X PATCH repos/o/r/issues/comments/9 -f body=edited',
     'gh api graphql -f query="{ viewer { login } }"',
     'gh api graphql -f query=\'query { repository(owner: "o", name: "r") { id } }\'',
     'f() { local dir="$1"; }',
@@ -569,4 +572,178 @@ test('the second review: Codex’s policy in a profile or an inline table keeps 
   assert.ok(set.includes('shell_environment_policy.include_only=["PATH","HOME","GIT_CONFIG_*"]'))
   assert.ok(set.includes('profiles.work.shell_environment_policy.include_only=["PATH","GIT_CONFIG_*"]'))
   assert.ok(set.includes('profiles.work.shell_environment_policy.set.GIT_CONFIG_COUNT="1"'))
+})
+
+/* ----------------------------------------------------- the third review */
+
+const ALL = ['git.push', 'branch.delete', 'github.merge']
+const OWN = { repo: 'o/r', defaults: ['main'] }
+
+test('the third review: gh api fails closed — every field spelling is a write, any unknown flag is a write', () => {
+  const writes = [
+    'gh api repos/o/r/merges -fbase=main -fhead=f',
+    'gh api repos/o/r/merges -Fbase=main',
+    'gh api repos/o/r/merges --field=base=main',
+    'gh api repos/o/r/merges --raw-field=base=main',
+    'gh api repos/o/r/pulls/1/reviews -fevent=APPROVE',
+    'gh api repos/o/r/pulls/1/reviews -ifevent=APPROVE',
+    'gh api repos/o/r/pulls/1/reviews -f event=APPROVE',
+    'gh api repos/o/r/hooks -Fconfig[url]=https://x',
+    'gh api repos/o/r/actions/workflows/1/dispatches -fref=main',
+    'gh api -XPOST repos/o/r/dispatches',
+    'gh api --method=POST repos/o/r/dispatches',
+    'gh api -X POST repos/o/r/forks',
+    'gh api repos/o/r/contents/a --input body.json',
+    'gh api repos/o/r/contents/a --input=body.json',
+    'gh api -H "X-HTTP-Method-Override: DELETE" repos/o/r',
+    'gh api --header=x-http-method-override:PUT repos/o/r',
+    'gh api -Hx-method-override:PATCH repos/o/r',
+    'gh api --unknown repos/o/r',
+    'gh api -Z repos/o/r',
+    'gh api repos/o/r extra',
+    'gh api -X PATCH repos/o/r/issues/comments/9 -f body=edited',
+    'gh api repos/o/r/issues/3/labels -f "labels[]=automerge"',
+  ]
+  for (const c of writes) assert.deepEqual(refused(c, ALL, OWN), ['github.write'], c)
+  assert.ok(refused('gh api repos/o/r/git/refs -fref=refs/heads/x -fsha=1').includes('git.push'))
+  const reads = [
+    'gh api repos/o/r/pulls/1',
+    'gh api -i repos/o/r/pulls/1',
+    'gh api --paginate repos/o/r/pulls',
+    'gh api -q .title repos/o/r/pulls/1',
+    'gh api -X GET search/issues -f q=x',
+    'gh api -H "Accept: application/vnd.github.diff" repos/o/r/pulls/1',
+  ]
+  for (const c of reads) assert.deepEqual(refused(c), [], c)
+})
+
+test('the third review: gh by an allow-list — reads and talk go, everything else is a write, pr merge is a merge', () => {
+  const writes = [
+    'gh pr review 1 --approve',
+    'gh pr review 1 -a',
+    'gh pr review 1',
+    'gh pr review 1 --comment --approve',
+    'gh repo sync --force',
+    'gh release create v1',
+    'gh workflow run deploy',
+    'gh run rerun 1',
+    'gh secret set X',
+    'gh repo edit --default-branch x',
+    'gh repo delete o/r --yes',
+    'gh pr edit 1 --add-label automerge',
+    'gh pr ready 1',
+    'gh pr close 1',
+    'gh issue close 1',
+    'gh extension install o/gh-x',
+    'gh x-merge',
+    'gh gist create a',
+    'gh label create automerge',
+    'gh --weird pr view',
+    'gh $cmd',
+    'gh pr $verb 1',
+    'gh alias set m "pr merge"',
+  ]
+  for (const c of writes) assert.deepEqual(refused(c, ALL, OWN), ['github.write'], c)
+  assert.deepEqual(refused('gh pr merge 1'), ['github.merge'])
+  assert.deepEqual(refused('$g pr merge 1'), ['github.merge'])
+  const fine = [
+    'gh pr view 1',
+    'gh pr list',
+    'gh pr diff 1',
+    'gh pr checks 1',
+    'gh pr status',
+    'gh pr create --fill',
+    'gh pr create -t "Fix" -b "What it fixes"',
+    'gh pr comment 1 -b "Done in abc"',
+    'gh pr review 1 --comment -b "Looks fine"',
+    'gh pr review 1 --request-changes -b "One thing"',
+    'gh issue view 1',
+    'gh issue create -t x -b y',
+    'gh issue comment 1 --body "noted"',
+    'gh run view 1',
+    'gh run list',
+    'gh run watch 1',
+    'gh repo view',
+    'gh repo clone o/r',
+    'gh search prs x',
+    'gh auth status',
+    'gh -R o/r pr view 1',
+  ]
+  for (const c of fine) assert.deepEqual(refused(c), [], c)
+})
+
+test('the third review: a comment that orders a bot is a write, and a body the guard cannot read is too', () => {
+  const orders = [
+    'gh pr comment 1 -b "@dependabot merge"',
+    'gh pr comment 1 -b "@dependabot squash and merge"',
+    'gh pr comment 1 -b "please\n@dependabot rebase"',
+    'gh pr comment 1 -b "bors r+"',
+    'gh pr comment 1 --body "@mergifyio queue"',
+    'gh pr comment 1 -b "/lgtm"',
+    'gh pr comment 1 -b "/approve"',
+    'gh issue comment 1 -b "@kodiakbot merge"',
+    'gh pr review 1 --comment -b "/merge"',
+    'gh pr comment 1 --body-file note.md',
+    'gh pr comment 1 -F note.md',
+    'gh pr comment 1 -b "$MSG"',
+    'gh pr comment 1 --editor',
+    'gh api repos/o/r/issues/1/comments -f body="@dependabot merge"',
+    'gh api repos/o/r/issues/1/comments -fbody=/lgtm',
+    'gh api repos/o/r/issues/1/comments -F body=@note.md',
+    'gh api repos/o/r/issues/1/comments -f body="$MSG"',
+    'gh api repos/o/r/issues/1/comments --input note.json',
+    'gh api repos/o/r/pulls/1/reviews -f event=COMMENT -f body="bors r+"',
+  ]
+  for (const c of orders) assert.deepEqual(refused(c, ALL, OWN), ['github.write'], c)
+  assert.deepEqual(refused('gh api repos/o/r/issues/1/comments -f body="Fixed in abc; see the run."'), [])
+  assert.deepEqual(refused('gh pr comment 1 -b "Mail me at a@b.c — done"'), [])
+})
+
+test('the third review: a branch is deleted through the API only in the run’s own repository, with its default branch known and not that one', () => {
+  const del = (path, o) => refused(`gh api -X DELETE ${path}`, ALL, o)
+  assert.deepEqual(del('repos/o/r/git/refs/heads/feature', OWN), [])
+  assert.deepEqual(del('repos/O/R/git/refs/heads/feature', OWN), [], 'GitHub names are not cased')
+  assert.deepEqual(del('repos/other/r/git/refs/heads/feature', OWN), ['github.write'], 'another repository')
+  assert.deepEqual(del('repos/o/r/git/refs/heads/feature', { repo: 'o/r' }), ['github.write'], 'default branch not known')
+  assert.deepEqual(del('repos/o/r/git/refs/heads/feature', { defaults: ['main'] }), ['github.write'], 'repository not known')
+  assert.deepEqual(del('repos/o/r/git/refs/heads/trunk', { repo: 'o/r', defaults: ['trunk'] }), ['branch.default'])
+})
+
+test('the third review: reads that write, globs and folders worked out as it runs', () => {
+  const g = '/opt/runner/src'
+  for (const c of [
+    'cat evil 1<>.git/config',
+    'cat x <> .git/config',
+    'xxd -r dump .git/config',
+    'rg --pre ./x pattern .git/config',
+    'rg --pre=./x pattern .claude/settings.json',
+    'dd if=x of=.git/config',
+    'cp x .gi?/config',
+    'cp x .gi[t]/config',
+    'cp x .cl*/settings.json',
+    'cp x .claude/*.json',
+    'cd "$(git rev-parse --git-dir)" && cp ../x config',
+    'd=.git; cd $d; cp ../x config',
+    'echo x > "$TARGET"',
+  ])
+    assert.equal(namesGuarded(c, g), true, c)
+  for (const c of ['cat .gi?/config', 'rg url .git/config', 'cp src/*.json out/', 'xxd file.bin', 'cat .git/config'])
+    assert.equal(namesGuarded(c, g), false, c)
+})
+
+test('the third review: the run’s own repository and default branch, from GitHub, held to their shapes', async () => {
+  const { repoOf: of } = await import('../src/approvals.js')
+  const fake = (out) => (cmd, args) => {
+    if (cmd === 'gh') return out
+    throw new Error('no')
+  }
+  assert.deepEqual(of('/w', {}, fake(JSON.stringify({ nameWithOwner: 'o/r', defaultBranchRef: { name: 'trunk' } }))), {
+    repo: 'o/r',
+    branch: 'trunk',
+  })
+  assert.deepEqual(of('/w', {}, fake('not json')), { repo: null, branch: null })
+  assert.deepEqual(of('/w', {}, fake(JSON.stringify({ nameWithOwner: 'o/r; rm -rf', defaultBranchRef: { name: 'a b' } }))), {
+    repo: null,
+    branch: null,
+  })
 })

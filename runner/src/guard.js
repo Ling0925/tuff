@@ -32,6 +32,9 @@ const allowed = allowedKinds((flag ? flag.slice('--allowed='.length) : '').split
 /* The repository's default branch, as the runner found it — never deleted by a run. */
 const said = process.argv.find((a) => a.startsWith('--default='))
 const defaults = (said ? said.slice('--default='.length) : '').split(',').filter((b) => /^[A-Za-z0-9._/-]{1,100}$/.test(b))
+/* The run's own repository, the only one a branch is deleted in through GitHub's API. */
+const own = process.argv.find((a) => a.startsWith('--repo='))
+const repo = own ? own.slice('--repo='.length) : null
 
 const MOST = 4 * 1024 * 1024
 let text = ''
@@ -61,7 +64,7 @@ process.stdin.on('end', () => {
   const command = call.tool_input?.command
   if (typeof command !== 'string') process.exit(0)
   if (namesGuarded(command, HERE)) deny(GUARDED)
-  const kinds = refused(command, allowed, { defaults })
+  const kinds = refused(command, allowed, { defaults, repo })
   if (!kinds.length) process.exit(0)
   deny(refusal(kinds))
 })

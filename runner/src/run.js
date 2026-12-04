@@ -22,7 +22,7 @@ import {
 import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { allowedKinds, defaultBranch, gitLock, lockArgVars, pushRewrites } from './approvals.js'
+import { allowedKinds, gitLock, lockArgVars, pushRewrites, repoOf } from './approvals.js'
 import {
   ACP_CLIS,
   acpArgv,
@@ -786,9 +786,16 @@ export function startRun({
   let pushOpen = null
   if (!missing && cli && !allowed.includes('git.push')) {
     let keys = []
-    try {
-      keys = pushRewrites(settings.dir, env)
-    } catch {}
+    /* In the configured folder and every folder the Mac app gives the run beside it. */
+    const folders = [settings.dir, ...(Array.isArray(settings.add_dirs) ? settings.add_dirs : [])].filter(
+      (d) => typeof d === 'string' && d.startsWith('/'),
+    )
+    for (const d of folders) {
+      try {
+        keys = [...keys, ...pushRewrites(d, env)]
+      } catch {}
+    }
+    keys = [...new Set(keys)]
     if (keys.length) {
       const what = keys.slice(0, 3).join(', ')
       if (settings.cli === 'claude') {
@@ -834,7 +841,11 @@ export function startRun({
       allowed,
       guard: settings.cli === 'claude' ? guardFor(mcp?.dir) : null,
       lockEnv: lockArgVars(env, allowed),
-      defaults: [defaultBranch(settings.dir, env)].filter(Boolean),
+      ...(() => {
+        /* The run's own repository and its default branch, for the guard (`repoOf`). */
+        const own = settings.cli === 'claude' ? repoOf(settings.dir, env) : { repo: null, branch: null }
+        return { defaults: [own.branch].filter(Boolean), repo: own.repo }
+      })(),
     })
   }
 
