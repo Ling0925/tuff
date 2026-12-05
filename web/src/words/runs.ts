@@ -79,16 +79,20 @@ export const RUNS = say({
     (cli: string, machine: string | null) =>
       machine ? `${cli} est installé sur ${machine} mais ne démarre pas` : `${cli} est installé mais ne démarre pas`,
   ],
-  /* A finished run's session, copied to continue it in a terminal. */
+  /* A finished run's session, copied to continue it in a terminal.
+     The button says what it is for; the pointer says the exact text it copies and where to run it. */
+  resumeButton: ['Continue in terminal', 'Continuer dans le terminal'],
+  resumeIdButton: ['Copy session ID', 'Copier l’ID de session'],
   resume: [
-    (cli: string, machine: string | null) =>
-      machine ? `Copy the command to continue in ${cli} on ${machine}` : `Copy the command to continue in ${cli}`,
-    (cli: string, machine: string | null) =>
-      machine ? `Copier la commande pour continuer dans ${cli} sur ${machine}` : `Copier la commande pour continuer dans ${cli}`,
+    (text: string, machine: string | null) =>
+      machine ? `Copies ${text} to run in a terminal on ${machine}` : `Copies ${text} to run in a terminal`,
+    (text: string, machine: string | null) =>
+      machine ? `Copie ${text} à lancer dans un terminal sur ${machine}` : `Copie ${text} à lancer dans un terminal`,
   ],
   resumeId: [
-    (machine: string | null) => (machine ? `Copy the session ID to continue on ${machine}` : 'Copy the session ID'),
-    (machine: string | null) => (machine ? `Copier l’ID de session pour continuer sur ${machine}` : 'Copier l’ID de session'),
+    (machine: string | null) => (machine ? `Copies this run’s session ID, to continue it on ${machine}` : 'Copies this run’s session ID'),
+    (machine: string | null) =>
+      machine ? `Copie l’ID de session de ce passage, pour le reprendre sur ${machine}` : 'Copie l’ID de session de ce passage',
   ],
   copied: ['Copied', 'Copié'],
   steps: [(n: number) => (one(n) ? `${n} step` : `${n} steps`), (n: number) => (one(n) ? `${n} étape` : `${n} étapes`)],

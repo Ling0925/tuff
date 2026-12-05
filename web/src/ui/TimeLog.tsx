@@ -295,7 +295,7 @@ export function TimeLog({
   )
 
   return (
-    <div data-foot className="reads min-h-0 flex-1 overflow-y-auto" style={{ ['--reads' as string]: '1040px' }}>
+    <div data-foot className="reads min-h-0 flex-1 overflow-y-auto">
       {title}
       <div data-whole="time-log" className="flex flex-col gap-6 pb-10">
         <div className="flex flex-wrap items-center gap-2">
@@ -337,7 +337,7 @@ export function TimeLog({
         {wide ? (
           <div className="flex items-start gap-6">
             {entriesPanel}
-            <div className="sticky top-0 w-[280px] shrink-0">{peoplePanel}</div>
+            <div className="sticky top-0 w-[240px] shrink-0">{peoplePanel}</div>
           </div>
         ) : (
           <div className="flex flex-col gap-6">

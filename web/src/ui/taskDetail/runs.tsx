@@ -375,7 +375,9 @@ function RunPanel({ run, onStop }: { run: Run; onStop: (r: Run) => Promise<boole
  * A finished run's session, to continue on the machine that ran it: the
  * CLI's own command to open it again, or its id where the CLI has none,
  * copied on a press.
- * Quiet: a copy glyph where Stop stood, what it copies said on the pointer.
+ * A button where Stop stood that says what it is for, the exact text it
+ * copies on the pointer; its words never change, only its glyph, so a press
+ * does not resize it.
  */
 function ResumeCopy({ run }: { run: Run }) {
   const [done, setDone] = useState(false)
@@ -387,19 +389,12 @@ function ResumeCopy({ run }: { run: Run }) {
   const resume = resumeOf(run.cli, run.session_id)
   if (!resume) return null
   const machine = run.machine ?? null
-  const said = done ? R.copied : resume.command ? R.resume(cliName(run.cli ?? 'claude'), machine) : R.resumeId(machine)
+  const said = done ? R.copied : resume.command ? R.resume(resume.text, machine) : R.resumeId(machine)
   return (
-    <button
-      type="button"
-      data-control
-      data-testid="run-resume"
-      aria-label={said}
-      title={said}
-      onClick={() => void put(resume.text).then((ok) => ok && setDone(true))}
-      className="flex size-8 shrink-0 items-center justify-center rounded-full text-ink-3 transition-transform active:scale-[0.97] mouse:hover:bg-[var(--hover)]"
-    >
-      <Icon name={done ? 'check' : 'copy'} size={16} />
-    </button>
+    <Button data-testid="run-resume" aria-label={said} title={said} onClick={() => void put(resume.text).then((ok) => ok && setDone(true))}>
+      <Icon name={done ? 'check' : 'copy'} size={14} />
+      {resume.command ? R.resumeButton : R.resumeIdButton}
+    </Button>
   )
 }
 

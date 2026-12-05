@@ -135,10 +135,11 @@ test('a runner’s run is drawn on the task whole: its steps open to their detai
   expect((await asRunner(page, token, `/runner/runs/${runId}/finish`, { outcome: 'stopped', session_id: session })).status).toBe(200)
   await expect(block.locator('[data-run-said]')).toHaveText(/^Stopped by /, { timeout: 15_000 })
 
-  /* Ended, its session is a press away from a terminal: the CLI's own command, said on the pointer. */
+  /* Ended, its session is a press away from a terminal: the CLI's own command, its exact text said on the pointer. */
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
   const resume = block.getByTestId('run-resume')
-  await expect(resume).toHaveAttribute('title', 'Copy the command to continue in Claude Code on MacBook-Pro', { timeout: 15_000 })
+  await expect(resume).toHaveText('Continue in terminal', { timeout: 15_000 })
+  await expect(resume).toHaveAttribute('title', `Copies claude --resume ${session} to run in a terminal on MacBook-Pro`)
   await resume.click()
   await expect(resume).toHaveAttribute('aria-label', 'Copied')
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`claude --resume ${session}`)
