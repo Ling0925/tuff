@@ -286,6 +286,15 @@ export const Action = z.enum([
    */
   'agent.give',
   /*
+   * Stopping an agent's work on one thing — a run's Stop, and the word an
+   * agent without a runner reads. Whoever may give
+   * it work there, as `agent.give` asks, and a person in a session of their
+   * own: never an agent, never through a token. One agent stopping another
+   * is text deciding whether work goes on, and "stop every agent on this
+   * project" is a sentence anybody can write in a task.
+   */
+  'agent.stop',
+  /*
    * Reading what one agent did this week or month — the tasks it took and
    * finished, the questions it asked, what it spent. Whoever the Members
    * screen is open to, and whoever connected it, since it works for them;
@@ -687,6 +696,8 @@ export const NEVER_VIA_MCP: readonly Action[] = [
   'file.seen',
   /* What every agent on a project is told to read first. */
   'file.for_agents',
+  /* Whether an agent's work goes on. */
+  'agent.stop',
 ]
 
 /**
@@ -711,7 +722,7 @@ const NEVER_AN_AGENT: readonly Action[] = [
   'people.invite', 'people.role', 'members.read', 'agent.connect', 'agent.manage', 'agent.remove', 'agent.work.read', 'token.issue.own',
   'channel.create', 'channel.create.workspace', 'channel.delete', 'task.delete', 'file.delete', 'event.delete', 'file.share', 'post.publish', 'time.any', 'feedback.manage',
   'instance', 'task.remind', 'message.remind', 'post.remind', 'post.seen', 'file.seen', 'message.schedule', 'task.schedule', 'hook.manage', 'question.answer', 'workspace.leave', 'channel.leave', 'list.agent',
-  'file.for_agents', 'approval.answer', 'pull.merge',
+  'file.for_agents', 'approval.answer', 'pull.merge', 'agent.stop',
 ]
 
 /*
@@ -858,6 +869,17 @@ export function can(action: Action, input: PermissionInput): boolean {
     if (role === 'owner') return true
     if (input.inProject === false) return false
     return has(input, 'manage') || has(input, 'edit.any')
+  }
+  /*
+   * Stop: whoever may give the agent work, asked as `agent.give` asks it, by
+   * a person in person — an agent and a token were refused above; GitHub or
+   * an import acting as somebody here. Whether they may write on the thing
+   * is the endpoint's other question.
+   */
+  if (action === 'agent.stop') {
+    if (role !== 'owner' && role !== 'member') return false
+    if (input.agent === true || input.viaMcp === true || input.viaTool === true) return false
+    return can('agent.give', input)
   }
   /* And only an agent says what it is doing. */
   if (action === 'agent.status' && input.agent !== true) return false

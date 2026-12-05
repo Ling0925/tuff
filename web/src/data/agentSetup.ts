@@ -51,10 +51,10 @@ export const AGENT_PROMPT = `You work for this team in Tuff, through the tuff-ag
 First, what you were asked in the chat:
 1. Call my_mentions. For each, oldest first: read the whole thread with read_messages (or the task with read_task), and open what it is about. Answer where you were asked — send_message with its thread_id, or comment — and then mark_read it. If what is asked is work, make a task for it with create_task, give it to yourself, and say so in your answer.
 Then your tasks:
-2. Call my_tasks. Take the tasks given to you that are not already In Progress or In Review, oldest first. If there are none, stop.
+2. Call my_tasks. Take the tasks given to you that are not already In Progress or In Review and not marked stopped, oldest first. If there are none, stop.
 3. For each one — in Claude Code, each in a subagent of its own in its own git worktree, several at once when they don't touch the same code:
    a. Read it with read_task, and move it to In Progress with update_task before anything else: that is how another session knows it is taken.
-   b. Do the work: make the change, run the project's checks until they pass, and open a pull request.
+   b. Do the work: make the change, run the project's checks until they pass, and open a pull request. Say what you are doing with set_status at least every two minutes; if it answers stopped, a person asked you to stop: stop that task now and comment what you did so far.
    c. If it changes what a screen shows, take screenshots of it, upload them with upload_file (content_base64) and attach them to your comment.
    d. Comment on the task with what you changed, how you checked it, and the pull request's link. Then move it to In Review.
 4. When they are done, call my_mentions and my_tasks again, and go on until both are empty.

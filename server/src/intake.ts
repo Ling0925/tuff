@@ -1,5 +1,5 @@
 import type { Tx } from './db.js'
-import { allow, type AuthContext } from './auth/context.js'
+import { allow, allowIn, type AuthContext } from './auth/context.js'
 import type { WorkFrom } from '@tracker/shared-schema'
 
 /**
@@ -72,6 +72,41 @@ export function mayGive(ctx: AuthContext, a: Taker, side: Side): boolean {
     onItsList: side.picked.has(a.actor_id),
     itsConnectorOnItsList: side.connectorPicked.has(a.actor_id),
   })
+}
+
+/**
+ * Whether the one asking may stop this agent's work — `agent.stop`: asked as
+ * `agent.give` is, and only of a person in a session of their own, never an
+ * agent or a token. Whether they may write on the
+ * thing is the caller's other question.
+ */
+export function mayStopAgent(ctx: AuthContext, a: Taker, side: Side): boolean {
+  const mine = side.connector
+  return allow(ctx, 'agent.stop', {
+    takesWorkFrom: a.takes_work_from,
+    itsConnectorsOwn: ctx.actorId === a.actor_id || ctx.actorId === a.created_by || (mine !== null && mine === a.created_by),
+    onItsList: side.picked.has(a.actor_id),
+    itsConnectorOnItsList: side.connectorPicked.has(a.actor_id),
+  })
+}
+
+/**
+ * Which of these agents the reader may stop on a thing in this project (or
+ * in no project, for a room outside every one): `agent.stop`, and who may
+ * write there, as a mention would. An agent reached by runner is never
+ * one — its runs carry their own `can_stop`. One read for all of them.
+ */
+export async function stoppableHere(tx: Tx, ctx: AuthContext, agentIds: string[], projectId: string | null): Promise<Set<string>> {
+  const out = new Set<string>()
+  if (agentIds.length === 0 || ctx.agent || ctx.viaMcp) return out
+  if (projectId !== null && !allowIn(ctx, 'content.create', projectId)) return out
+  const rows = await tx<(Taker & { reach: string })[]>`
+    select actor_id, takes_work_from, created_by, reach from agent
+    where actor_id = any(${agentIds}::uuid[]) and workspace_id = ${ctx.workspaceId} and deleted_at is null`
+  if (rows.length === 0) return out
+  const side = await connectorOf(tx, ctx)
+  for (const a of rows) if (a.reach !== 'runner' && mayStopAgent(ctx, a, side)) out.add(a.actor_id)
+  return out
 }
 
 /**

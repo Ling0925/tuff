@@ -109,6 +109,9 @@ export const ERRORS_FR: Record<string, string> = {
   'This run has finished.': 'Cette exécution est terminée.',
   'This agent’s runner is already waiting for work. Try again in a moment.':
     'Le runner de cet agent attend déjà du travail. Réessayez dans un instant.',
+  /* Stopping an agent without a runner. */
+  'Say the task_id or the conversation_id.': 'Indiquez le task_id ou le conversation_id.',
+  'This agent is reached by a runner: stop its run instead.': 'Cet agent passe par un runner : arrêtez plutôt son exécution.',
   'Enter your Jira site, like acme.atlassian.net.': 'Indiquez votre site Jira, par exemple acme.atlassian.net.',
   'Enter the email and API token you use for Jira.': 'Indiquez l’e-mail et le jeton d’API que vous utilisez pour Jira.',
   'Jira didn’t accept that email and token.': 'Jira n’a pas accepté cet e-mail et ce jeton.',

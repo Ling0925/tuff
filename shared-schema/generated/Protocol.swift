@@ -32,8 +32,10 @@ public enum API {
         public let agentStatus: AgentStatus?
         public let agentStatusList: AgentStatusList?
         public let agentStatusSet: AgentStatusSet?
+        public let agentStopOnTask: AgentStopOnTask?
         public let agentTokenMade: AgentTokenMade?
         public let agentWork: AgentWork?
+        public let agentWorkStopped: AgentWorkStopped?
         public let agentWorkTask: AgentWorkTask?
         public let agentWorkTasks: AgentWorkTasks?
         public let apiError: APIError?
@@ -243,6 +245,7 @@ public enum API {
         public let step: Step?
         public let stepChanged: StepChanged?
         public let stepMade: StepMade?
+        public let stoppedHere: StoppedHere?
         public let subscription: Subscription?
         public let task: Task?
         public let taskCard: TaskCard?
@@ -319,8 +322,10 @@ public enum API {
             case agentStatus = "AgentStatus"
             case agentStatusList = "AgentStatusList"
             case agentStatusSet = "AgentStatusSet"
+            case agentStopOnTask = "AgentStopOnTask"
             case agentTokenMade = "AgentTokenMade"
             case agentWork = "AgentWork"
+            case agentWorkStopped = "AgentWorkStopped"
             case agentWorkTask = "AgentWorkTask"
             case agentWorkTasks = "AgentWorkTasks"
             case apiError = "ApiError"
@@ -530,6 +535,7 @@ public enum API {
             case step = "Step"
             case stepChanged = "StepChanged"
             case stepMade = "StepMade"
+            case stoppedHere = "StoppedHere"
             case subscription = "Subscription"
             case task = "Task"
             case taskCard = "TaskCard"
@@ -587,7 +593,7 @@ public enum API {
             case workspaceSettings = "WorkspaceSettings"
         }
 
-        public init(activityEvent: ActivityEvent?, activityLine: ActivityLine?, activityPage: ActivityPage?, actor: Actor?, addressLink: AddressLink?, addressLinkAccount: AddressLinkAccount?, addressLinkKind: AddressLinkKind?, agentAllow: AgentAllow?, agentAllowList: AgentAllowList?, agentFacePick: AgentFacePick?, agentInRoom: AgentInRoom?, agentInRoomList: AgentInRoomList?, agentList: AgentList?, agentMade: AgentMade?, agentReachChanged: AgentReachChanged?, agentRow: AgentRow?, agentStatus: AgentStatus?, agentStatusList: AgentStatusList?, agentStatusSet: AgentStatusSet?, agentTokenMade: AgentTokenMade?, agentWork: AgentWork?, agentWorkTask: AgentWorkTask?, agentWorkTasks: AgentWorkTasks?, apiError: APIError?, apiToken: APIToken?, approvalAsked: ApprovalAsked?, atNumber: AtNumber?, audienceChanged: AudienceChanged?, auditEvent: AuditEvent?, auditPage: AuditPage?, auditPeople: AuditPeople?, blockerAdded: BlockerAdded?, blockPair: BlockPair?, blockPairs: BlockPairs?, brand: Brand?, comment: Comment?, commentOnObject: CommentOnObject?, commentsPage: CommentsPage?, conversation: Conversation?, conversationInList: ConversationInList?, conversationList: ConversationList?, count: Count?, countOrNone: CountOrNone?, created: Created?, cycleInProject: CycleInProject?, cyclesInProject: CyclesInProject?, deletedFile: DeletedFile?, deletedFilesPage: DeletedFilesPage?, deletionPlan: DeletionPlan?, desktopPush: DesktopPush?, directMade: DirectMade?, docVersion: DocVersion?, docVersionPage: DocVersionPage?, docVersionRead: DocVersionRead?, docVersionRestored: DocVersionRestored?, event: Event?, eventChanged: EventChanged?, eventInDetail: EventInDetail?, eventInList: EventInList?, eventOccurrence: EventOccurrence?, eventPage: EventPage?, eventRead: EventRead?, feedbackPublic: FeedbackPublic?, feedbackSettings: FeedbackSettings?, file: File?, fileChanged: FileChanged?, fileImported: FileImported?, fileInDetail: FileInDetail?, fileInList: FileInList?, fileLink: FileLink?, fileRead: FileRead?, filesInProject: FilesInProject?, folderPlace: FolderPlace?, folderStep: FolderStep?, forAgentsChanged: ForAgentsChanged?, gifKey: GIFKey?, githubHello: GithubHello?, githubLink: GithubLink?, githubRepo: GithubRepo?, githubRepos: GithubRepos?, hoursByPerson: HoursByPerson?, hoursList: HoursList?, importProgress: ImportProgress?, importReport: [String: Int]?, importRun: ImportRun?, importRuns: ImportRuns?, importSource: ImportSource?, importTeam: ImportTeam?, importTeams: ImportTeams?, inbox: Inbox?, inboxCodeSent: InboxCodeSent?, inboxSettings: InboxSettings?, instance: Instance?, instanceLetter: InstanceLetter?, instanceOwner: InstanceOwner?, invite: Invite?, inviteForMe: InviteForMe?, inviteList: InviteList?, inviteMade: InviteMade?, invitePreview: InvitePreview?, inviteRow: InviteRow?, labelInProject: LabelInProject?, labelOnTask: LabelOnTask?, labelsInProject: LabelsInProject?, leftWorkspace: LeftWorkspace?, linkBack: LinkBack?, linkPreview: LinkPreview?, linksBack: LinksBack?, listInProject: ListInProject?, listPage: ListPage?, listsInProject: ListsInProject?, mailSetup: MailSetup?, me: Me?, meActor: MeActor?, meEmail: MeEmail?, membership: Membership?, message: Message?, messageInRoom: MessageInRoom?, messagePage: MessagePage?, messageReader: MessageReader?, messageSeen: MessageSeen?, messagesImported: MessagesImported?, meWorkspace: MeWorkspace?, myTask: MyTask?, myTaskList: MyTaskList?, nameable: Nameable?, nameables: Nameables?, notification: Notification?, notificationInInbox: NotificationInInbox?, nowhereMe: NowhereMe?, nowhereSession: NowhereSession?, objectLink: ObjectLink?, openOnPerson: OpenOnPerson?, openRun: OpenRun?, openRunList: OpenRunList?, passwordChanged: PasswordChanged?, passwordSet: PasswordSet?, pending: PendingClass?, peopleList: PeopleList?, personDay: PersonDay?, personHours: PersonHours?, personInProject: PersonInProject?, personInWorkspace: PersonInWorkspace?, personOnPage: PersonOnPage?, personPage: PersonPage?, personWeek: PersonWeek?, post: Post?, postInList: PostInList?, postInProject: PostInProject?, postPage: PostPage?, postPublished: PostPublished?, postRead: PostRead?, project: ProjectClass?, projectBin: ProjectBin?, projectGithub: ProjectGithub?, projectInBin: ProjectInBin?, projectInList: ProjectInList?, projectMember: ProjectMember?, projectMembers: ProjectMembers?, projectPage: ProjectPage?, projectSlack: ProjectSlack?, providers: Providers?, publicDocument: PublicDocument?, publicShare: PublicShare?, pullMerged: PullMerged?, pullOnTask: PullOnTask?, pullToMerge: PullToMerge?, pushDevice: PushDevice?, pushDevices: PushDevices?, pushTried: PushTried?, pushTriedDevice: PushTriedDevice?, questionAnswer: QuestionAnswer?, questionApproval: QuestionApproval?, questionChoice: QuestionChoice?, questionInInbox: QuestionInInbox?, realtimeEvent: RealtimeEvent?, recoveryCodes: RecoveryCodes?, removedFrom: RemovedFrom?, contractRepeat: Repeat?, repeatAt: RepeatAt?, rewait: Rewait?, roomHook: RoomHook?, roomHookAddress: RoomHookAddress?, roomHooks: RoomHooks?, roomPeople: RoomPeople?, roomPerson: RoomPerson?, runDetail: RunDetail?, runList: RunList?, runnerClaimed: RunnerClaimed?, runnerCLI: RunnerCLI?, runnerHelloAnswer: RunnerHelloAnswer?, runnerPresence: RunnerPresence?, runnerRun: RunnerRun?, runnerStepsAnswer: RunnerStepsAnswer?, runRow: RunRow?, runStep: RunStep?, runStopped: RunStopped?, savedTemplate: SavedTemplate?, savedTemplates: SavedTemplates?, scheduledMessage: ScheduledMessage?, scheduledMessagePage: ScheduledMessagePage?, scheduledMessageSaved: ScheduledMessageSaved?, scheduledMessageSent: ScheduledMessageSent?, searchResult: SearchResult?, searchResults: SearchResults?, seen: Seen?, seenMarked: SeenMarked?, seenPerson: SeenPerson?, seenRead: SeenRead?, serverRelease: ServerRelease?, serverUpdate: ServerUpdate?, serverVersion: ServerVersion?, session: SessionClass?, sessionRow: SessionRow?, sessions: Sessions?, setupMail: SetupMail?, setupState: SetupState?, sharedInRoom: SharedInRoom?, sharedInRoomPage: SharedInRoomPage?, sharedProject: SharedProject?, signInCodeAsked: SignInCodeAsked?, slackChannel: SlackChannel?, slackChannels: SlackChannels?, slackHello: SlackHello?, slackLink: SlackLink?, spendList: SpendList?, spendOnTask: SpendOnTask?, step: Step?, stepChanged: StepChanged?, stepMade: StepMade?, subscription: Subscription?, task: Task?, taskCard: TaskCard?, taskCardFace: TaskCardFace?, taskChanged: TaskChanged?, taskCopied: TaskCopied?, taskDeleted: TaskDeleted?, taskDuplicated: TaskDuplicated?, taskInDetail: TaskInDetail?, taskInList: TaskInList?, taskInProject: TaskInProject?, taskList: TaskList?, taskPage: TaskPage?, taskPicture: TaskPicture?, taskPrompt: TaskPrompt?, taskRead: TaskRead?, taskRelated: TaskRelated?, taskReminder: TaskReminder?, taskReminderSet: TaskReminderSet?, taskRunNow: TaskRunNow?, tasksImported: TasksImported?, templateChanged: TemplateChanged?, timeLogEntry: TimeLogEntry?, timeLogPage: TimeLogPage?, timeLogPerson: TimeLogPerson?, timeOnObject: TimeOnObject?, tokenMade: TokenMade?, tokenRow: TokenRow?, tokens: TokensClass?, twoFactor: TwoFactor?, twoFactorBegun: TwoFactorBegun?, unconfirmedAnswered: UnconfirmedAnswered?, unconfirmedWorkspaces: UnconfirmedWorkspaces?, user: User?, verified: Verified?, versionContributor: VersionContributor?, waitingInvitations: WaitingInvitations?, wayIn: WayIn?, wayInAdded: WayInAdded?, wayInStart: WayInStart?, waysIn: WaysIn?, webhookChanged: WebhookChanged?, webhookMade: WebhookMade?, webhookRow: WebhookRow?, webhooks: Webhooks?, workspace: WorkspaceClass?, workspaceAddress: WorkspaceAddress?, workspaceErasing: WorkspaceErasing?, workspaceImport: WorkspaceImport?, workspaceImports: WorkspaceImports?, workspaceImportState: WorkspaceImportState?, workspaceInList: WorkspaceInList?, workspaceList: WorkspaceList?, workspaceMade: WorkspaceMade?, workspaceSettings: WorkspaceSettings?) {
+        public init(activityEvent: ActivityEvent?, activityLine: ActivityLine?, activityPage: ActivityPage?, actor: Actor?, addressLink: AddressLink?, addressLinkAccount: AddressLinkAccount?, addressLinkKind: AddressLinkKind?, agentAllow: AgentAllow?, agentAllowList: AgentAllowList?, agentFacePick: AgentFacePick?, agentInRoom: AgentInRoom?, agentInRoomList: AgentInRoomList?, agentList: AgentList?, agentMade: AgentMade?, agentReachChanged: AgentReachChanged?, agentRow: AgentRow?, agentStatus: AgentStatus?, agentStatusList: AgentStatusList?, agentStatusSet: AgentStatusSet?, agentStopOnTask: AgentStopOnTask?, agentTokenMade: AgentTokenMade?, agentWork: AgentWork?, agentWorkStopped: AgentWorkStopped?, agentWorkTask: AgentWorkTask?, agentWorkTasks: AgentWorkTasks?, apiError: APIError?, apiToken: APIToken?, approvalAsked: ApprovalAsked?, atNumber: AtNumber?, audienceChanged: AudienceChanged?, auditEvent: AuditEvent?, auditPage: AuditPage?, auditPeople: AuditPeople?, blockerAdded: BlockerAdded?, blockPair: BlockPair?, blockPairs: BlockPairs?, brand: Brand?, comment: Comment?, commentOnObject: CommentOnObject?, commentsPage: CommentsPage?, conversation: Conversation?, conversationInList: ConversationInList?, conversationList: ConversationList?, count: Count?, countOrNone: CountOrNone?, created: Created?, cycleInProject: CycleInProject?, cyclesInProject: CyclesInProject?, deletedFile: DeletedFile?, deletedFilesPage: DeletedFilesPage?, deletionPlan: DeletionPlan?, desktopPush: DesktopPush?, directMade: DirectMade?, docVersion: DocVersion?, docVersionPage: DocVersionPage?, docVersionRead: DocVersionRead?, docVersionRestored: DocVersionRestored?, event: Event?, eventChanged: EventChanged?, eventInDetail: EventInDetail?, eventInList: EventInList?, eventOccurrence: EventOccurrence?, eventPage: EventPage?, eventRead: EventRead?, feedbackPublic: FeedbackPublic?, feedbackSettings: FeedbackSettings?, file: File?, fileChanged: FileChanged?, fileImported: FileImported?, fileInDetail: FileInDetail?, fileInList: FileInList?, fileLink: FileLink?, fileRead: FileRead?, filesInProject: FilesInProject?, folderPlace: FolderPlace?, folderStep: FolderStep?, forAgentsChanged: ForAgentsChanged?, gifKey: GIFKey?, githubHello: GithubHello?, githubLink: GithubLink?, githubRepo: GithubRepo?, githubRepos: GithubRepos?, hoursByPerson: HoursByPerson?, hoursList: HoursList?, importProgress: ImportProgress?, importReport: [String: Int]?, importRun: ImportRun?, importRuns: ImportRuns?, importSource: ImportSource?, importTeam: ImportTeam?, importTeams: ImportTeams?, inbox: Inbox?, inboxCodeSent: InboxCodeSent?, inboxSettings: InboxSettings?, instance: Instance?, instanceLetter: InstanceLetter?, instanceOwner: InstanceOwner?, invite: Invite?, inviteForMe: InviteForMe?, inviteList: InviteList?, inviteMade: InviteMade?, invitePreview: InvitePreview?, inviteRow: InviteRow?, labelInProject: LabelInProject?, labelOnTask: LabelOnTask?, labelsInProject: LabelsInProject?, leftWorkspace: LeftWorkspace?, linkBack: LinkBack?, linkPreview: LinkPreview?, linksBack: LinksBack?, listInProject: ListInProject?, listPage: ListPage?, listsInProject: ListsInProject?, mailSetup: MailSetup?, me: Me?, meActor: MeActor?, meEmail: MeEmail?, membership: Membership?, message: Message?, messageInRoom: MessageInRoom?, messagePage: MessagePage?, messageReader: MessageReader?, messageSeen: MessageSeen?, messagesImported: MessagesImported?, meWorkspace: MeWorkspace?, myTask: MyTask?, myTaskList: MyTaskList?, nameable: Nameable?, nameables: Nameables?, notification: Notification?, notificationInInbox: NotificationInInbox?, nowhereMe: NowhereMe?, nowhereSession: NowhereSession?, objectLink: ObjectLink?, openOnPerson: OpenOnPerson?, openRun: OpenRun?, openRunList: OpenRunList?, passwordChanged: PasswordChanged?, passwordSet: PasswordSet?, pending: PendingClass?, peopleList: PeopleList?, personDay: PersonDay?, personHours: PersonHours?, personInProject: PersonInProject?, personInWorkspace: PersonInWorkspace?, personOnPage: PersonOnPage?, personPage: PersonPage?, personWeek: PersonWeek?, post: Post?, postInList: PostInList?, postInProject: PostInProject?, postPage: PostPage?, postPublished: PostPublished?, postRead: PostRead?, project: ProjectClass?, projectBin: ProjectBin?, projectGithub: ProjectGithub?, projectInBin: ProjectInBin?, projectInList: ProjectInList?, projectMember: ProjectMember?, projectMembers: ProjectMembers?, projectPage: ProjectPage?, projectSlack: ProjectSlack?, providers: Providers?, publicDocument: PublicDocument?, publicShare: PublicShare?, pullMerged: PullMerged?, pullOnTask: PullOnTask?, pullToMerge: PullToMerge?, pushDevice: PushDevice?, pushDevices: PushDevices?, pushTried: PushTried?, pushTriedDevice: PushTriedDevice?, questionAnswer: QuestionAnswer?, questionApproval: QuestionApproval?, questionChoice: QuestionChoice?, questionInInbox: QuestionInInbox?, realtimeEvent: RealtimeEvent?, recoveryCodes: RecoveryCodes?, removedFrom: RemovedFrom?, contractRepeat: Repeat?, repeatAt: RepeatAt?, rewait: Rewait?, roomHook: RoomHook?, roomHookAddress: RoomHookAddress?, roomHooks: RoomHooks?, roomPeople: RoomPeople?, roomPerson: RoomPerson?, runDetail: RunDetail?, runList: RunList?, runnerClaimed: RunnerClaimed?, runnerCLI: RunnerCLI?, runnerHelloAnswer: RunnerHelloAnswer?, runnerPresence: RunnerPresence?, runnerRun: RunnerRun?, runnerStepsAnswer: RunnerStepsAnswer?, runRow: RunRow?, runStep: RunStep?, runStopped: RunStopped?, savedTemplate: SavedTemplate?, savedTemplates: SavedTemplates?, scheduledMessage: ScheduledMessage?, scheduledMessagePage: ScheduledMessagePage?, scheduledMessageSaved: ScheduledMessageSaved?, scheduledMessageSent: ScheduledMessageSent?, searchResult: SearchResult?, searchResults: SearchResults?, seen: Seen?, seenMarked: SeenMarked?, seenPerson: SeenPerson?, seenRead: SeenRead?, serverRelease: ServerRelease?, serverUpdate: ServerUpdate?, serverVersion: ServerVersion?, session: SessionClass?, sessionRow: SessionRow?, sessions: Sessions?, setupMail: SetupMail?, setupState: SetupState?, sharedInRoom: SharedInRoom?, sharedInRoomPage: SharedInRoomPage?, sharedProject: SharedProject?, signInCodeAsked: SignInCodeAsked?, slackChannel: SlackChannel?, slackChannels: SlackChannels?, slackHello: SlackHello?, slackLink: SlackLink?, spendList: SpendList?, spendOnTask: SpendOnTask?, step: Step?, stepChanged: StepChanged?, stepMade: StepMade?, stoppedHere: StoppedHere?, subscription: Subscription?, task: Task?, taskCard: TaskCard?, taskCardFace: TaskCardFace?, taskChanged: TaskChanged?, taskCopied: TaskCopied?, taskDeleted: TaskDeleted?, taskDuplicated: TaskDuplicated?, taskInDetail: TaskInDetail?, taskInList: TaskInList?, taskInProject: TaskInProject?, taskList: TaskList?, taskPage: TaskPage?, taskPicture: TaskPicture?, taskPrompt: TaskPrompt?, taskRead: TaskRead?, taskRelated: TaskRelated?, taskReminder: TaskReminder?, taskReminderSet: TaskReminderSet?, taskRunNow: TaskRunNow?, tasksImported: TasksImported?, templateChanged: TemplateChanged?, timeLogEntry: TimeLogEntry?, timeLogPage: TimeLogPage?, timeLogPerson: TimeLogPerson?, timeOnObject: TimeOnObject?, tokenMade: TokenMade?, tokenRow: TokenRow?, tokens: TokensClass?, twoFactor: TwoFactor?, twoFactorBegun: TwoFactorBegun?, unconfirmedAnswered: UnconfirmedAnswered?, unconfirmedWorkspaces: UnconfirmedWorkspaces?, user: User?, verified: Verified?, versionContributor: VersionContributor?, waitingInvitations: WaitingInvitations?, wayIn: WayIn?, wayInAdded: WayInAdded?, wayInStart: WayInStart?, waysIn: WaysIn?, webhookChanged: WebhookChanged?, webhookMade: WebhookMade?, webhookRow: WebhookRow?, webhooks: Webhooks?, workspace: WorkspaceClass?, workspaceAddress: WorkspaceAddress?, workspaceErasing: WorkspaceErasing?, workspaceImport: WorkspaceImport?, workspaceImports: WorkspaceImports?, workspaceImportState: WorkspaceImportState?, workspaceInList: WorkspaceInList?, workspaceList: WorkspaceList?, workspaceMade: WorkspaceMade?, workspaceSettings: WorkspaceSettings?) {
             self.activityEvent = activityEvent
             self.activityLine = activityLine
             self.activityPage = activityPage
@@ -607,8 +613,10 @@ public enum API {
             self.agentStatus = agentStatus
             self.agentStatusList = agentStatusList
             self.agentStatusSet = agentStatusSet
+            self.agentStopOnTask = agentStopOnTask
             self.agentTokenMade = agentTokenMade
             self.agentWork = agentWork
+            self.agentWorkStopped = agentWorkStopped
             self.agentWorkTask = agentWorkTask
             self.agentWorkTasks = agentWorkTasks
             self.apiError = apiError
@@ -818,6 +826,7 @@ public enum API {
             self.step = step
             self.stepChanged = stepChanged
             self.stepMade = stepMade
+            self.stoppedHere = stoppedHere
             self.subscription = subscription
             self.task = task
             self.taskCard = taskCard
@@ -1166,6 +1175,7 @@ public enum API {
     // MARK: - AgentInRoom
     public struct AgentInRoom: Codable, Sendable {
         public let agentID: String
+        public let canStop: Bool?
         public let doing: String?
         public let messageID: String?
         public let name: String
@@ -1174,6 +1184,7 @@ public enum API {
 
         public enum CodingKeys: String, CodingKey {
             case agentID = "agent_id"
+            case canStop = "can_stop"
             case doing
             case messageID = "message_id"
             case name
@@ -1181,8 +1192,9 @@ public enum API {
             case until
         }
 
-        public init(agentID: String, doing: String?, messageID: String?, name: String, threadID: String?, until: String) {
+        public init(agentID: String, canStop: Bool?, doing: String?, messageID: String?, name: String, threadID: String?, until: String) {
             self.agentID = agentID
+            self.canStop = canStop
             self.doing = doing
             self.messageID = messageID
             self.name = name
@@ -1419,6 +1431,7 @@ public enum API {
     public struct AgentStatus: Codable, Sendable {
         public let agentID: String
         public let at: String
+        public let canStop: Bool?
         public let conversationID: String?
         public let doing: String
         public let projectID: String?
@@ -1431,6 +1444,7 @@ public enum API {
         public enum CodingKeys: String, CodingKey {
             case agentID = "agent_id"
             case at
+            case canStop = "can_stop"
             case conversationID = "conversation_id"
             case doing
             case projectID = "project_id"
@@ -1441,9 +1455,10 @@ public enum API {
             case until
         }
 
-        public init(agentID: String, at: String, conversationID: String?, doing: String, projectID: String?, since: String, taskID: String?, taskNumber: Int?, threadID: String?, until: String) {
+        public init(agentID: String, at: String, canStop: Bool?, conversationID: String?, doing: String, projectID: String?, since: String, taskID: String?, taskNumber: Int?, threadID: String?, until: String) {
             self.agentID = agentID
             self.at = at
+            self.canStop = canStop
             self.conversationID = conversationID
             self.doing = doing
             self.projectID = projectID
@@ -1507,9 +1522,48 @@ public enum API {
     // MARK: - AgentStatusSet
     public struct AgentStatusSet: Codable, Sendable {
         public let status: AgentStatus?
+        public let stopped: StoppedHere?
 
-        public init(status: AgentStatus?) {
+        public init(status: AgentStatus?, stopped: StoppedHere?) {
             self.status = status
+            self.stopped = stopped
+        }
+    }
+
+    // MARK: - StoppedHere
+    public struct StoppedHere: Codable, Sendable {
+        public let at: String
+        public let byName: String?
+
+        public enum CodingKeys: String, CodingKey {
+            case at
+            case byName = "by_name"
+        }
+
+        public init(at: String, byName: String?) {
+            self.at = at
+            self.byName = byName
+        }
+    }
+
+    // MARK: - AgentStopOnTask
+    public struct AgentStopOnTask: Codable, Sendable {
+        public let agentID: String
+        public let agentName, at: String
+        public let byName: String?
+
+        public enum CodingKeys: String, CodingKey {
+            case agentID = "agent_id"
+            case agentName = "agent_name"
+            case at
+            case byName = "by_name"
+        }
+
+        public init(agentID: String, agentName: String, at: String, byName: String?) {
+            self.agentID = agentID
+            self.agentName = agentName
+            self.at = at
+            self.byName = byName
         }
     }
 
@@ -1590,6 +1644,15 @@ public enum API {
     public enum Period: String, Codable, Sendable {
         case month = "month"
         case week = "week"
+    }
+
+    // MARK: - AgentWorkStopped
+    public struct AgentWorkStopped: Codable, Sendable {
+        public let ok: Bool
+
+        public init(ok: Bool) {
+            self.ok = ok
+        }
     }
 
     // MARK: - AgentWorkTask
@@ -4914,6 +4977,7 @@ public enum API {
         public let reminderAt: String?
         public let myTaskRepeat: Repeat?
         public let startsOn: String?
+        public let stopped: StoppedHere?
         public let title: String
 
         public enum CodingKeys: String, CodingKey {
@@ -4930,10 +4994,10 @@ public enum API {
             case reminderAt = "reminder_at"
             case myTaskRepeat = "repeat"
             case startsOn = "starts_on"
-            case title
+            case stopped, title
         }
 
-        public init(color: String?, completedAt: String?, dueOn: String?, icon: String?, id: String, listName: String?, number: Int, projectID: String, projectKey: String, projectName: String, projectSlug: String?, reminderAt: String?, myTaskRepeat: Repeat?, startsOn: String?, title: String) {
+        public init(color: String?, completedAt: String?, dueOn: String?, icon: String?, id: String, listName: String?, number: Int, projectID: String, projectKey: String, projectName: String, projectSlug: String?, reminderAt: String?, myTaskRepeat: Repeat?, startsOn: String?, stopped: StoppedHere?, title: String) {
             self.color = color
             self.completedAt = completedAt
             self.dueOn = dueOn
@@ -4948,6 +5012,7 @@ public enum API {
             self.reminderAt = reminderAt
             self.myTaskRepeat = myTaskRepeat
             self.startsOn = startsOn
+            self.stopped = stopped
             self.title = title
         }
     }
@@ -6729,6 +6794,7 @@ public enum API {
         public let model: String?
         public let objectID: String
         public let objectType: ObjectType
+        public let place: Int?
         public let projectID: String?
         public let queuedAt: String
         public let reason: RunRowReason
@@ -6759,6 +6825,7 @@ public enum API {
             case model
             case objectID = "object_id"
             case objectType = "object_type"
+            case place
             case projectID = "project_id"
             case queuedAt = "queued_at"
             case reason
@@ -6774,7 +6841,7 @@ public enum API {
             case title, tokens
         }
 
-        public init(agentAvatarURL: String?, agentID: String, agentName: String, byName: String?, canStop: Bool?, cli: String?, cliVersion: String?, costUsd: Double?, errorCode: String?, finishedAt: String?, handed: Handed?, handle: String?, id: String, machine: String?, messageID: String?, model: String?, objectID: String, objectType: ObjectType, projectID: String?, queuedAt: String, reason: RunRowReason, runNow: Bool?, scheduledFor: String?, sessionID: String?, startedAt: String?, state: RunRowState, step: RunStep?, stepsCount: Count?, stopAsked: Bool?, stoppedByName: String?, threadID: String?, title: String?, tokens: Tokens?) {
+        public init(agentAvatarURL: String?, agentID: String, agentName: String, byName: String?, canStop: Bool?, cli: String?, cliVersion: String?, costUsd: Double?, errorCode: String?, finishedAt: String?, handed: Handed?, handle: String?, id: String, machine: String?, messageID: String?, model: String?, objectID: String, objectType: ObjectType, place: Int?, projectID: String?, queuedAt: String, reason: RunRowReason, runNow: Bool?, scheduledFor: String?, sessionID: String?, startedAt: String?, state: RunRowState, step: RunStep?, stepsCount: Count?, stopAsked: Bool?, stoppedByName: String?, threadID: String?, title: String?, tokens: Tokens?) {
             self.agentAvatarURL = agentAvatarURL
             self.agentID = agentID
             self.agentName = agentName
@@ -6793,6 +6860,7 @@ public enum API {
             self.model = model
             self.objectID = objectID
             self.objectType = objectType
+            self.place = place
             self.projectID = projectID
             self.queuedAt = queuedAt
             self.reason = reason
@@ -8412,6 +8480,8 @@ public enum API {
         public let sizes: [String: Double]?
         public let spend: [SpendOnTask]?
         public let steps: [Step]?
+        public let stopped: StoppedHere?
+        public let stops: [AgentStopOnTask]?
         public let task: TaskInDetail
         public let time: [TimeOnObject]?
         public let working: [AgentStatus]?
@@ -8419,10 +8489,10 @@ public enum API {
         public enum CodingKeys: String, CodingKey {
             case comments
             case commentsEarlier = "comments_earlier"
-            case displays, feedback, files, github, runs, sizes, spend, steps, task, time, working
+            case displays, feedback, files, github, runs, sizes, spend, steps, stopped, stops, task, time, working
         }
 
-        public init(comments: [CommentOnObject]?, commentsEarlier: String?, displays: [String: String]?, feedback: Feedback?, files: [String: String]?, github: Github?, runs: [RunRow]?, sizes: [String: Double]?, spend: [SpendOnTask]?, steps: [Step]?, task: TaskInDetail, time: [TimeOnObject]?, working: [AgentStatus]?) {
+        public init(comments: [CommentOnObject]?, commentsEarlier: String?, displays: [String: String]?, feedback: Feedback?, files: [String: String]?, github: Github?, runs: [RunRow]?, sizes: [String: Double]?, spend: [SpendOnTask]?, steps: [Step]?, stopped: StoppedHere?, stops: [AgentStopOnTask]?, task: TaskInDetail, time: [TimeOnObject]?, working: [AgentStatus]?) {
             self.comments = comments
             self.commentsEarlier = commentsEarlier
             self.displays = displays
@@ -8433,6 +8503,8 @@ public enum API {
             self.sizes = sizes
             self.spend = spend
             self.steps = steps
+            self.stopped = stopped
+            self.stops = stops
             self.task = task
             self.time = time
             self.working = working

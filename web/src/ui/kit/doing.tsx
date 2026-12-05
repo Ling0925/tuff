@@ -1,5 +1,6 @@
 import type { AgentStatus, PersonInWorkspace } from '@tracker/shared-schema'
 import { KIT as W } from '../../words/kit.js'
+import { RUNS as R } from '../../words/runs.js'
 import { minutesAt, useWorkingOf, useWorkingOn } from '../../data/working.js'
 
 /** How long, as the line says it: minutes, then hours and minutes. */
@@ -30,6 +31,8 @@ export function AgentDoing({
   named = false,
   className = '',
   otherwise = null,
+  stoppable = [],
+  onStop,
 }: {
   taskId: string
   people: PersonInWorkspace[]
@@ -38,10 +41,22 @@ export function AgentDoing({
   className?: string
   /** What the place says when no agent says anything. */
   otherwise?: React.ReactNode
+  /** The agents the reader may stop here — an agent without a runner. */
+  stoppable?: readonly string[]
+  onStop?: (agentId: string) => void
 }) {
   const { status, now } = useWorkingOn(taskId)
   if (!status) return <>{otherwise}</>
-  return <DoingLine status={status} now={now} people={people} named={named} className={className} />
+  return (
+    <DoingLine
+      status={status}
+      now={now}
+      people={people}
+      named={named}
+      className={className}
+      onStop={onStop && stoppable.includes(status.agent_id) ? onStop : undefined}
+    />
+  )
 }
 
 /** The same, for one agent wherever it is — its own page. */
@@ -62,12 +77,14 @@ function DoingLine({
   people,
   named,
   className,
+  onStop,
 }: {
   status: AgentStatus
   now: number
   people: PersonInWorkspace[]
   named: boolean
   className: string
+  onStop?: ((agentId: string) => void) | undefined
 }) {
   const agent = people.find((p) => p.actor_id === status.agent_id)
   const said = doingSaid(status, now)
@@ -82,6 +99,22 @@ function DoingLine({
       className={`flex min-w-0 items-center gap-1 ${tone} ${className}`}
     >
       <span className="truncate">{whole}</span>
+      {/* Stop, at the end of the line, a line tall: nothing beside it moves. */}
+      {onStop && (
+        <button
+          type="button"
+          data-testid="agent-doing-stop"
+          aria-label={R.stopOf(agent?.name ?? '')}
+          onClick={(e) => {
+            e.stopPropagation()
+            onStop(status.agent_id)
+          }}
+          className="ml-auto flex h-5 shrink-0 items-center rounded-[var(--r-field)] px-2 text-sm font-medium text-ink-2"
+          data-control
+        >
+          {R.stop}
+        </button>
+      )}
     </span>
   )
 }

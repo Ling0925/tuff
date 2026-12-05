@@ -207,3 +207,27 @@ export async function inRoom(tx: Tx, room: string): Promise<InRoom[]> {
     order by a.name`
   return rows.map((r) => ({ ...r, until: r.until.toISOString() }))
 }
+
+/*
+ * Stopped by a person.
+ * A row an agent a thing (`agent_stop`, migration 382), read as the reader:
+ * whoever sees the thing sees who stopped which agent on it.
+ */
+
+/** Who stopped this agent on this thing, and when — or null. */
+export async function stoppedOn(tx: Tx, agentId: string, objectId: string): Promise<{ by_name: string | null; at: string } | null> {
+  const [r] = await tx<{ by_name: string | null; at: Date }[]>`
+    select a.name as by_name, s.at from agent_stop s left join actor a on a.id = s.stopped_by
+    where s.agent_id = ${agentId} and s.object_id = ${objectId}`
+  return r ? { by_name: r.by_name, at: r.at.toISOString() } : null
+}
+
+/** The agents stopped on this thing, newest first. */
+export async function stopsOn(tx: Tx, objectId: string) {
+  const rows = await tx<{ agent_id: string; agent_name: string; by_name: string | null; at: Date }[]>`
+    select s.agent_id, g.name as agent_name, b.name as by_name, s.at
+    from agent_stop s join actor g on g.id = s.agent_id left join actor b on b.id = s.stopped_by
+    where s.object_id = ${objectId}
+    order by s.at desc`
+  return rows.map((r) => ({ ...r, at: r.at.toISOString() }))
+}

@@ -72,11 +72,17 @@ data class Contract (
     @SerialName("AgentStatusSet")
     val agentStatusSet: AgentStatusSet? = null,
 
+    @SerialName("AgentStopOnTask")
+    val agentStopOnTask: AgentStopOnTask? = null,
+
     @SerialName("AgentTokenMade")
     val agentTokenMade: AgentTokenMade? = null,
 
     @SerialName("AgentWork")
     val agentWork: AgentWork? = null,
+
+    @SerialName("AgentWorkStopped")
+    val agentWorkStopped: AgentWorkStopped? = null,
 
     @SerialName("AgentWorkTask")
     val agentWorkTask: AgentWorkTask? = null,
@@ -705,6 +711,9 @@ data class Contract (
     @SerialName("StepMade")
     val stepMade: StepMade? = null,
 
+    @SerialName("StoppedHere")
+    val stoppedHere: StoppedHere? = null,
+
     @SerialName("Subscription")
     val subscription: Subscription? = null,
 
@@ -1061,6 +1070,9 @@ data class AgentInRoom (
     @SerialName("agent_id")
     val agentID: String,
 
+    @SerialName("can_stop")
+    val canStop: Boolean? = null,
+
     val doing: String? = null,
 
     @SerialName("message_id")
@@ -1230,6 +1242,9 @@ data class AgentStatus (
 
     val at: String,
 
+    @SerialName("can_stop")
+    val canStop: Boolean? = null,
+
     @SerialName("conversation_id")
     val conversationID: String? = null,
 
@@ -1283,7 +1298,30 @@ data class AgentStatusList (
 
 @Serializable
 data class AgentStatusSet (
-    val status: AgentStatus? = null
+    val status: AgentStatus? = null,
+    val stopped: StoppedHere? = null
+)
+
+@Serializable
+data class StoppedHere (
+    val at: String,
+
+    @SerialName("by_name")
+    val byName: String? = null
+)
+
+@Serializable
+data class AgentStopOnTask (
+    @SerialName("agent_id")
+    val agentID: String,
+
+    @SerialName("agent_name")
+    val agentName: String,
+
+    val at: String,
+
+    @SerialName("by_name")
+    val byName: String? = null
 )
 
 @Serializable
@@ -1317,6 +1355,11 @@ enum class Period(val value: String) {
     @SerialName("month") Month("month"),
     @SerialName("week") Week("week");
 }
+
+@Serializable
+data class AgentWorkStopped (
+    val ok: Boolean
+)
 
 @Serializable
 data class AgentWorkTask (
@@ -3634,6 +3677,7 @@ data class MyTask (
     @SerialName("starts_on")
     val startsOn: String? = null,
 
+    val stopped: StoppedHere? = null,
     val title: String
 )
 
@@ -4896,6 +4940,8 @@ data class RunRow (
     @SerialName("object_type")
     val objectType: ObjectType,
 
+    val place: Long? = null,
+
     @SerialName("project_id")
     val projectID: String? = null,
 
@@ -6088,6 +6134,8 @@ data class TaskRead (
     val sizes: Map<String, Double>? = null,
     val spend: List<SpendOnTask>? = null,
     val steps: List<Step>? = null,
+    val stopped: StoppedHere? = null,
+    val stops: List<AgentStopOnTask>? = null,
     val task: TaskInDetail,
     val time: List<TimeOnObject>? = null,
     val working: List<AgentStatus>? = null

@@ -1,4 +1,5 @@
 import { one, say } from '../data/words.js'
+import { ordinal } from './repeat.js'
 
 /** An agent's runs on a task, and its runner — `ui/taskDetail/runs.tsx`. */
 export const RUNS = say({
@@ -120,6 +121,11 @@ export const RUNS = say({
   roomBehind: [
     (name: string) => `${name} will read the message when it’s done`,
     (name: string) => `${name} lira le message une fois qu’il aura terminé`,
+  ],
+  /* Waiting behind as many runs as its agent may run at once: its place in line — 1 the next to start. */
+  roomInLine: [
+    (name: string, place: number) => (place <= 1 ? `${name} is next in line` : `${name} is ${ordinal(place)} in line`),
+    (name: string, place: number) => (place <= 1 ? `${name} est le prochain dans la file` : `${name} est ${place}e dans la file`),
   ],
   roomWorking: [
     (name: string, time: string | null) => (time ? `${name} is working… · ${time}` : `${name} is working…`),

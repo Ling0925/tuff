@@ -674,7 +674,7 @@ export function tuffServer(given: Call, site: string, reader?: Reader): McpServe
    */
   made.my_tasks = server.tool(
     'my_tasks',
-    'The tasks assigned to you, across every project: handle, title, project, list and due date, and each project’s instructions for agents when it has them. Open ones unless include_done. A task with scheduled_run runs on a schedule and its time has come, whatever list it is in, done ones included: do the work it asks for again now, comment what you did, then mark_read its note_id.',
+    'The tasks assigned to you, across every project: handle, title, project, list and due date, and each project’s instructions for agents when it has them. Open ones unless include_done. A task with scheduled_run runs on a schedule and its time has come, whatever list it is in, done ones included: do the work it asks for again now, comment what you did, then mark_read its note_id. A task with stopped: a person asked you to stop working on it — leave it until somebody mentions you there or gives it to you again.',
     { include_done: z.boolean().optional() },
     async ({ include_done }) => {
       const [{ tasks }, notes] = await Promise.all([
@@ -758,7 +758,7 @@ export function tuffServer(given: Call, site: string, reader?: Reader): McpServe
 
   made.read_task = server.tool(
     'read_task',
-    'One task with its description, subtasks, comments and labels, plus the lists of its project and its instructions for agents when it has them. Takes the task id or its handle, like ACM-41.',
+    'One task with its description, subtasks, comments and labels, plus the lists of its project and its instructions for agents when it has them. Takes the task id or its handle, like ACM-41. With stopped, a person asked you to stop working on it: stop, and leave it until somebody mentions you there or gives it to you again.',
     { task: z.string() },
     async ({ task }) => {
       const id = await taskNamed(task)
@@ -1531,7 +1531,7 @@ export function tuffServer(given: Call, site: string, reader?: Reader): McpServe
    */
   made.set_status = server.tool(
     'set_status',
-    'Say what you are doing right now, in a few words, and on which task — "reading server/src/http/tasks.ts", "running the tests". People see it on the task and on your page as "Working · 14 min · …". Called in a conversation, name it too (conversation_id, and thread_id when you were asked in a thread): the people there see "<you> · reading the triage…" under the message box until you answer there. Call it when you start and whenever what you are doing changes, and at least every two minutes while you work: it disappears three minutes after your last call. doing null clears it; finishing the task or writing your answer in the conversation clears it there.',
+    'Say what you are doing right now, in a few words, and on which task — "reading server/src/http/tasks.ts", "running the tests". People see it on the task and on your page as "Working · 14 min · …". Called in a conversation, name it too (conversation_id, and thread_id when you were asked in a thread): the people there see "<you> · reading the triage…" under the message box until you answer there. Call it when you start and whenever what you are doing changes, and at least every two minutes while you work: it disappears three minutes after your last call. doing null clears it; finishing the task or writing your answer in the conversation clears it there. If it answers stopped, a person asked you to stop working on that task or conversation: stop now, say in a comment or a message what you did so far, and leave it until somebody mentions you there or gives it to you again.',
     {
       task: z.string().optional().describe('The task id or its handle, like ACM-41. Left out, the status names no task.'),
       conversation_id: z.uuid().optional().describe('The conversation you are working for, when you were asked in one.'),
@@ -1541,9 +1541,24 @@ export function tuffServer(given: Call, site: string, reader?: Reader): McpServe
     async ({ task, conversation_id, thread_id, doing }) => {
       const task_id = doing !== null && task ? await taskNamed(task) : null
       const room = doing !== null && conversation_id ? { conversation_id, ...(thread_id ? { thread_id } : {}) } : {}
-      const { status } = (await call('/api/me/status', { method: 'PUT', body: JSON.stringify({ task_id, ...room, doing }) })) as {
+      const { status, stopped } = (await call('/api/me/status', {
+        method: 'PUT',
+        body: JSON.stringify({ task_id, ...room, doing }),
+      })) as {
         status: { task_id: string | null; conversation_id?: string | null; doing: string; since: string; until: string } | null
+        stopped?: { by_name: string | null; at: string }
       }
+      /* Stopped there by a person.
+         Said in words, so a model that reads only the
+         text cannot miss it. */
+      if (stopped)
+        return brief({
+          stopped: true,
+          by_name: stopped.by_name,
+          at: stopped.at,
+          what_to_do:
+            'A person asked you to stop working on this. Stop now, say in a comment or a message what you did so far, and leave it until somebody mentions you there or gives it to you again.',
+        })
       return brief(
         status
           ? {

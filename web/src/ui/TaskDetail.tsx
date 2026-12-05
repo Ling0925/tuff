@@ -11,6 +11,7 @@ import { type PullOnTask, datesInOrder, excerptOf } from '@tracker/shared-schema
 import { GITHUB } from '../words/github.js'
 import { PullsOnTask } from './Github.jsx'
 import { api, isGone, untilAnswered } from '../data/api.js'
+import { dropWorking, readWorking, useWorkingOn } from '../data/working.js'
 import { onABoard } from '../data/boardApi.js'
 import {
   Avatar,
@@ -226,6 +227,15 @@ export function TaskDetail({
   const [ai, setAi] = useState<AiSpent[]>(() => recall<Read>(`task:${taskId}`)?.spend ?? [])
   /* Its runs, from its own read. */
   const [runs, setRuns] = useState<Run[]>(() => recall<Read>(`task:${taskId}`)?.runs ?? [])
+  /* The agents saying they are at it whom the reader may stop — an agent
+     without a runner. */
+  const stoppableOf = (r: Read | null | undefined) => (r?.working ?? []).filter((w) => w.can_stop).map((w) => w.agent_id)
+  const [stoppable, setStoppable] = useState<string[]>(() => stoppableOf(recall<Read>(`task:${taskId}`)))
+  /* Which agents the last read knew at work here: one that starts after it
+     reads the task again, for whether it may be stopped. */
+  const knownOf = (r: Read | null | undefined) => (r?.working ?? []).map((w) => w.agent_id)
+  const known = useRef<string[]>(knownOf(recall<Read>(`task:${taskId}`)))
+  const liveHere = useWorkingOn(taskId).status?.agent_id ?? null
   /* The project's cycles, for the picker below. Loaded here rather than
      passed down: this is the only screen that sets one, and a project with
      no cycles pays a request that returns an empty list once. */
@@ -538,6 +548,8 @@ export function TaskDetail({
     setSpent(r.time ?? [])
     setAi(r.spend ?? [])
     setRuns(r.runs ?? [])
+    setStoppable(stoppableOf(r))
+    known.current = knownOf(r)
     if (!touched.current) setBody(r.task.body ?? null)
   }
   // biome-ignore lint/correctness/useExhaustiveDependencies: show and setBody are new on every render and close over taskId, which is listed
@@ -557,6 +569,15 @@ export function TaskDetail({
     setBeat((n) => n + 1)
     if (landed.current?.id === taskId) landed.current.done()
   }, [taskId])
+  /* An agent that started saying it is at it since the last read: read the
+     task again, for whether the reader may stop it. */
+  // biome-ignore lint/correctness/useExhaustiveDependencies: load is new on every render and closes over taskId
+  useEffect(() => {
+    if (liveHere && !known.current.includes(liveHere)) {
+      known.current = [...known.current, liveHere]
+      void load().catch(() => {})
+    }
+  }, [liveHere])
   /*
    * What is on this screen is what is remembered — every change, as it is
    * made, not only what the server last said.
@@ -656,6 +677,8 @@ export function TaskDetail({
     setSpent(had?.time ?? [])
     setAi(had?.spend ?? [])
     setRuns(had?.runs ?? [])
+    setStoppable(stoppableOf(had))
+    known.current = knownOf(had)
     setBody(had?.task.body ?? null)
     /* Gone only when the server says so — a 404 or a 403. Anything else (a
        restart, a 500, a dropped connection) is asked again: it said "this
@@ -1436,6 +1459,15 @@ export function TaskDetail({
                     taskId={task.id}
                     people={people}
                     named
+                    stoppable={stoppable}
+                    onStop={(agentId) => {
+                      /* Gone at once; a refusal brings it back with the next read. */
+                      dropWorking(agentId)
+                      setStoppable((had) => had.filter((a) => a !== agentId))
+                      void api(`/agents/${agentId}/stop`, { method: 'POST', body: JSON.stringify({ task_id: task.id }) }).catch(
+                        () => void readWorking(),
+                      )
+                    }}
                     otherwise={
                       <span className="truncate" style={{ color: assigned.length ? 'var(--ink)' : 'var(--ink-3)' }}>
                         {/* Said in words beside the turning ring, while it lasts. */}

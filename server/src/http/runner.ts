@@ -6,7 +6,7 @@ import { allow, allowIn, type AuthContext } from '../auth/context.js'
 import { origin } from '../publicUrl.js'
 import { publish, subscribe } from '../realtime.js'
 import { facedAs } from '../storage.js'
-import { NO_SIDE, connectorOf, mayGive, type Side, type WorkFrom } from '../intake.js'
+import { NO_SIDE, connectorOf, mayStopAgent, type Side, type WorkFrom } from '../intake.js'
 import { agentGone } from '../presence.js'
 import { record } from './activity.js'
 import { pageSize, timeCursor } from './limits.js'
@@ -726,6 +726,7 @@ type Row = {
   error_code: string | null
   stopped_by_name: string | null
   stop_asked: boolean
+  place: number | null
   takes_work_from: WorkFrom | null
   created_by: string | null
   step: { seq: number; kind: string; title: string; at: string } | null
@@ -767,6 +768,10 @@ function runRows(tx: Tx, which: Which, cursor: { at: string; id: string | null }
            r.cost_usd::float8 as cost_usd, r.error_code, sb.name as stopped_by_name,
            r.stop_asked_at is not null as stop_asked,
            g.takes_work_from, g.created_by,
+           /* Waiting behind as many runs as its agent may run at once: its
+              place in line — a count over the agent's queue, never what is
+              in it (agent_run_place, migration 383). */
+           case when r.state = 'queued' then agent_run_place(r.id) end as place,
            (select json_build_object('seq', s.seq, 'kind', s.kind, 'title', s.title, 'at', ${tx.unsafe(at('s.at'))})
             from agent_run_step s where s.run_id = r.id order by s.seq desc limit 1) as step,
            (select count(*) from agent_run_step s where s.run_id = r.id)::int as steps_count,
@@ -820,16 +825,17 @@ function runRows(tx: Tx, which: Which, cursor: { at: string; id: string | null }
 }
 
 /**
- * Whether the reader may stop this agent's runs here: whoever may give it
- * work (`agent.give` — its connector's side, or anybody on its projects for
- * an agent that takes work from them) and may write on the thing, as a
- * mention would. A room the reader sees is one they may write in.
+ * Whether the reader may stop this agent's runs here: `agent.stop` — whoever
+ * may give it work (its connector's side, or anybody on its projects for an
+ * agent that takes work from them), a person in a session of their own and
+ * never an agent or a token — and may write on the thing, as a mention
+ * would. A room the reader sees is one they may write in.
  */
 function mayStop(ctx: AuthContext, r: Row, mine: Side): boolean {
   return (
     r.takes_work_from !== null &&
     r.created_by !== null &&
-    mayGive(ctx, { actor_id: r.agent_id, takes_work_from: r.takes_work_from, created_by: r.created_by }, mine) &&
+    mayStopAgent(ctx, { actor_id: r.agent_id, takes_work_from: r.takes_work_from, created_by: r.created_by }, mine) &&
     (r.project_id === null || allowIn(ctx, 'content.create', r.project_id))
   )
 }
@@ -1049,8 +1055,8 @@ runner.get('/runs/:id', async (c) => {
 })
 
 /**
- * Stop — whoever may give the agent work on its thing (`can('agent.give')`,
- * and may write there), which takes in its connector. A queued run is ended
+ * Stop — whoever may give the agent work on its thing, in person
+ * (`can('agent.stop')`, and may write there), which takes in its connector. A queued run is ended
  * as stopped; a running one is marked, its runner hears it in the next
  * hello and ends the process. Logged as `agent.run_stopped`, and the run
  * says who. `agent_run_stop` asks again on the rows.

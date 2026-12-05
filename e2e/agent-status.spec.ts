@@ -110,6 +110,44 @@ test('an agent’s status reaches the board live, the list and the task, and goe
   await expect(who).toContainText(s.name)
 })
 
+/*
+ * Stop on the task, for an agent without a runner,
+ * At the end of the
+ * assignees' line; pressed, the line goes at once and the line is the same
+ * height, and the agent's next status on the task says it was stopped.
+ */
+test('an agent at work on a task can be stopped from the assignees’ line', async ({ page }) => {
+  await login(page)
+  const s = await stage(page, Date.now())
+  await say(page, s, 'running the tests')
+  await page.goto(`/${s.ws}/${s.slug}/tasks/${s.number}`)
+  const who = page.getByTestId('task-assignees')
+  await expect(who.locator('[data-agent-doing]')).toContainText('running the tests', { timeout: 15_000 })
+  const stop = who.getByTestId('agent-doing-stop')
+  await expect(stop).toBeVisible({ timeout: 15_000 })
+  const before = await who.boundingBox()
+  if (process.env.SHOTS_DIR) await page.screenshot({ path: `${process.env.SHOTS_DIR}/stop-agent-on-task-light.png` })
+
+  await stop.click()
+  await expect(who.locator('[data-agent-doing]')).toHaveCount(0, { timeout: 15_000 })
+  await expect(who).toContainText(s.name)
+  expect((await who.boundingBox())!.height).toBe(before!.height)
+
+  const answer = await page.evaluate(
+    async ({ token, taskId }) =>
+      (await (
+        await fetch('/api/me/status', {
+          method: 'PUT',
+          headers: { authorization: `Bearer ${token}`, 'x-api-version': '1', 'content-type': 'application/json' },
+          body: JSON.stringify({ task_id: taskId, doing: 'still at it' }),
+        })
+      ).json()) as { status: unknown; stopped?: unknown },
+    { token: s.token, taskId: s.taskId },
+  )
+  expect(answer.status).toBeNull()
+  expect(answer.stopped).toBeTruthy()
+})
+
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
 

@@ -69,11 +69,31 @@ export const AgentStatus = z.object({
   since: z.string(),
   at: z.string(),
   until: z.string(),
+  /** On a task's own `working`: whether the reader may stop that agent's
+      work there — `agent.stop`, for an agent without a runner.
+      Absent elsewhere. */
+  can_stop: z.boolean().optional(),
 })
 /** `GET /api/working`: the live statuses the reader may see. */
 export const AgentStatusList = z.object({ working: z.array(AgentStatus) })
-/** `PUT /api/me/status`: what is said now, or null once it is taken away. */
-export const AgentStatusSet = z.object({ status: AgentStatus.nullable() })
+
+/**
+ * A person pressed Stop on an agent's work here.
+ * Who and when; it holds until a person wakes
+ * the agent on that thing again.
+ */
+export const StoppedHere = z.object({ by_name: z.string().nullable(), at: z.string() })
+/** One of a task's stops: which agent, by whom, when. */
+export const AgentStopOnTask = z.object({ agent_id: Uuid, agent_name: z.string(), by_name: z.string().nullable(), at: z.string() })
+
+/**
+ * `PUT /api/me/status`: what is said now, or null once it is taken away.
+ * `stopped` when it named a task or a room a person stopped the agent on:
+ * nothing was kept, and the agent should stop. Absent otherwise.
+ */
+export const AgentStatusSet = z.object({ status: AgentStatus.nullable(), stopped: StoppedHere.optional() })
+/** `POST /api/agents/:id/stop`. */
+export const AgentWorkStopped = z.object({ ok: z.literal(true) })
 
 /**
  * An agent at work in a room.
@@ -89,6 +109,10 @@ export const AgentInRoom = z.object({
   message_id: Uuid.nullable(),
   doing: z.string().nullable(),
   until: z.string(),
+  /** Whether the reader may stop it here — `agent.stop`, for an agent
+      without a runner. Absent from a server from
+      before it. */
+  can_stop: z.boolean().optional(),
 })
 /** `GET /api/conversations/:id/working`. */
 export const AgentInRoomList = z.object({ working: z.array(AgentInRoom) })
@@ -977,6 +1001,10 @@ export const MyTask = z.object({
   reminder_at: z.string().nullable().optional(),
   /** How it repeats, or null. */
   repeat: Repeat.nullable().optional(),
+  /** To an agent reading its own: a person asked it to stop working on this
+      task — leave it until somebody wakes it here again.
+      Absent otherwise. */
+  stopped: StoppedHere.optional(),
 })
 export const MyTaskList = z.object({
   tasks: z.array(MyTask),
@@ -1312,6 +1340,13 @@ export const RunRow = z.object({
   stopped_by_name: z.string().nullable().optional(),
   /** Stop was pressed and the runner has not finished it yet. */
   stop_asked: z.boolean().optional(),
+  /**
+   * Queued while its agent already runs as many runs as it may at once: its
+   * place in line, 1 for the next to be taken. Null while its runner has
+   * room for it, and for a run not queued; absent from a server from before
+   * it.
+   */
+  place: z.number().int().nullable().optional(),
   /** The step it is on, or ended on. */
   step: RunStep.nullable().optional(),
   steps_count: Count.optional(),
@@ -1462,6 +1497,10 @@ export const TaskRead = z.object({
   working: z.array(AgentStatus).optional(),
   /** Its latest runs, newest first, up to five. */
   runs: z.array(RunRow).optional(),
+  /** The agents a person stopped on it, and who. */
+  stops: z.array(AgentStopOnTask).optional(),
+  /** To an agent reading it: a person asked it to stop working on this task. Absent otherwise. */
+  stopped: StoppedHere.optional(),
   comments: z.array(CommentOnObject).optional(),
   /** Where the comments this answer did not carry start: the newest 200, and no more than 4 MB of them, are here; `GET …/comments?before=` with this answers the ones before. Null when all are here. */
   comments_earlier: z.string().nullable().optional(),

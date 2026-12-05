@@ -269,7 +269,9 @@ export async function deliverDue(
        request is given, and a retry then woke it a second time — two copies
        of it, each answering the same message. So a wake that timed out is settled, not sent again; one
        refused or unreachable is retried as any delivery is. */
-    const wake = d.event.startsWith('agent.')
+    /* `agent.stopped` is no wake: a stop sent twice says the same thing
+       twice, so one that timed out is sent again as any delivery is. */
+    const wake = d.event.startsWith('agent.') && d.event !== 'agent.stopped'
     const slow = !ok && status === 0 && error !== null && /timeout|timed out/i.test(error)
     const settled = ok || (wake && slow)
     if (wake && slow) error = `${error} — not sent again: an agent is woken once`

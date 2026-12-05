@@ -316,6 +316,14 @@ workspaces.get('/my/tasks', async (c) => {
              l.icon, l.color, l.name as list_name,
              -- Your own reminder on it, by the key the table is kept by.
              (select r.at from task_reminder r where r.task_id = t.id and r.actor_id = ${ctx.actorId}) as reminder_at
+             ${
+               /* To an agent, the tasks a person stopped it on, and who. */
+               ctx.agent
+                 ? tx`, (select json_build_object('by_name', sb.name, 'at', s.at) from agent_stop s
+                         left join actor sb on sb.id = s.stopped_by
+                         where s.agent_id = ${ctx.actorId} and s.object_id = t.id) as stopped`
+                 : tx``
+             }
              ${range ? tx`, coalesce(t.starts_on, t.due_on)::text as first_day` : tx``}
       -- Not a project that was put away: its work is not on anybody any
       -- more, until it is brought back. Nor the sample, which is nobody's
@@ -381,6 +389,8 @@ workspaces.get('/my/tasks', async (c) => {
           limit 200`
     }
   })
+  /* `stopped` only where there is one: absent, not null, on every other row. */
+  if (ctx.agent) for (const r of rows as unknown as Record<string, unknown>[]) if (r.stopped == null) delete r.stopped
   if (!range) return c.json({ tasks: rows })
   const page = rows.slice(0, limit) as unknown as ({ id: string; first_day: string } & Record<string, unknown>)[]
   const last = page[page.length - 1]

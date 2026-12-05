@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { type AgentInRoom, type PersonInWorkspace } from '@tracker/shared-schema'
 import { api } from '../../data/api.js'
 import { CHAT as W } from '../../words/chat.js'
+import { RUNS as R } from '../../words/runs.js'
 import { type RoomRuns, RunLine, type RunHere, endedSaid, runHere } from './roomRuns.jsx'
 
 /*
@@ -66,8 +67,11 @@ export function useSayTyping(send: React.RefObject<((word: string) => void) | nu
  * `agent.working`; one of them writing in the room has answered, and is let
  * go at once, before the server's own word. Each goes at its `until`.
  */
+/** An agent at work in a room, with the room it is in — for its Stop. */
+export type WorkingHere = AgentInRoom & { room?: string }
+
 export function useAgentsWorking(roomId: string | null) {
-  const [working, setWorking] = useState<AgentInRoom[]>([])
+  const [working, setWorking] = useState<WorkingHere[]>([])
   const asked = useRef(0)
   const read = useCallback(async () => {
     if (!roomId) return
@@ -76,7 +80,7 @@ export function useAgentsWorking(roomId: string | null) {
       const r = await api<{ working: AgentInRoom[] }>(`/conversations/${roomId}/working`)
       /* Only the newest answer: two words close together must not land
          the older answer last. */
-      if (n === asked.current) setWorking(r.working)
+      if (n === asked.current) setWorking(r.working.map((w) => ({ ...w, room: roomId })))
     } catch {
       /* Nothing said is the same as nobody at work. */
     }
@@ -107,6 +111,12 @@ function here(w: AgentInRoom, thread: string | null) {
   return thread === null ? w.thread_id === null : w.thread_id === thread || (w.thread_id === null && w.message_id === thread)
 }
 
+/** The one agent at work on this line, when it is one — the one Stop is for. */
+function aloneHere(working: WorkingHere[], thread: string | null): WorkingHere | null {
+  const on = working.filter((w) => here(w, thread))
+  return on.length === 1 ? on[0]! : null
+}
+
 /** What the line says of the agents at work on it, or nothing. */
 export function workingWords(working: AgentInRoom[], thread: string | null): string {
   const on = working.filter((w) => here(w, thread))
@@ -135,7 +145,7 @@ export function TypingLine({
   people: PersonInWorkspace[]
   meId?: string | undefined
   /** Agents at work here — said when nobody is typing. */
-  working?: AgentInRoom[]
+  working?: WorkingHere[]
   /** The room's runs — one here is said when nobody is typing, before an agent's own words. */
   runs?: RoomRuns | undefined
 }) {
@@ -151,7 +161,22 @@ export function TypingLine({
      animated: the slot fades in once, and a new status only changes them. */
   const showRun = !typing && run !== null
   const endedWords = !typing && !showRun && ended ? endedSaid(ended) : ''
-  const busy = typing || showRun || endedWords ? '' : workingWords(working, thread)
+  /* Stopped here a moment ago: gone at once, before the room's own word
+     reads the list again. */
+  const [stopped, setStopped] = useState<string[]>([])
+  const left = stopped.length ? working.filter((w) => !stopped.includes(`${w.room}|${w.agent_id}`)) : working
+  const busy = typing || showRun || endedWords ? '' : workingWords(left, thread)
+  /* Stop for the one agent at work on this line, when the reader may stop
+     it — an agent without a runner; a runner's run line has its own. */
+  const alone = busy ? aloneHere(left, thread) : null
+  const stoppable = alone?.can_stop === true && alone.room ? alone : null
+  const stop = (w: WorkingHere) => {
+    const key = `${w.room}|${w.agent_id}`
+    setStopped((had) => [...had, key])
+    void api(`/agents/${w.agent_id}/stop`, { method: 'POST', body: JSON.stringify({ conversation_id: w.room }) }).catch(() =>
+      setStopped((had) => had.filter((k) => k !== key)),
+    )
+  }
   const said = typing ? W.typing(names) : endedWords || busy
   const on = showRun || Boolean(said)
   /* The last of each kept while it fades, so the line does not empty first
@@ -184,7 +209,23 @@ export function TypingLine({
       {drawn && runs ? (
         <RunLine run={drawn} onStop={(r) => void runs.stop(r)} gone={!showRun} />
       ) : (
-        <span className="min-w-px truncate">{said || shown}</span>
+        <>
+          <span data-typing-words className="min-w-px truncate">
+            {said || shown}
+          </span>
+          {stoppable && (
+            <button
+              type="button"
+              data-testid="room-agent-stop"
+              aria-label={R.stopOf(stoppable.name)}
+              onClick={() => stop(stoppable)}
+              className="-mr-2 ml-auto flex h-5 shrink-0 items-center rounded-[var(--r-field)] px-2 text-sm font-medium text-ink-2"
+              data-control
+            >
+              {R.stop}
+            </button>
+          )}
+        </>
       )}
     </div>
   )

@@ -1,4 +1,4 @@
-import type { Repeat, RepeatAt } from '@tracker/shared-schema'
+import type { AgentStatus, Repeat, RepeatAt } from '@tracker/shared-schema'
 import { type PullOnTask, type PersonInWorkspace } from '@tracker/shared-schema'
 import { api } from '../../data/api.js'
 import { type Priority, type Label, whoOf } from '../kit.jsx'
@@ -292,6 +292,8 @@ export type Read = {
   spend?: AiSpent[]
   /** Its latest runs of an agent reached by runner. */
   runs?: Run[]
+  /** The agents saying they are at it now, with whether the reader may stop each. */
+  working?: AgentStatus[]
   /** Signed links for the files its body and comments hold. */
   files?: Record<string, string>
   /** The copies to draw, for the pictures that have one. */
