@@ -10,6 +10,7 @@ import { MessageRow, editLastIn } from './messageRow.jsx'
 import { TypingLine } from './typing.jsx'
 import { quoteOf } from './quote.js'
 import { ScheduledOverLine, scheduleFrom } from './scheduledRows.jsx'
+import { AgentField } from './agentField.jsx'
 import { type Message } from './lines.jsx'
 import { oneOther } from '../Sidebar.jsx'
 import { type ChatProps } from '../Chat.jsx'
@@ -39,6 +40,7 @@ export function roomView({
   firstNew,
   attach,
   send,
+  delivery,
   openThread,
   asked,
   hits,
@@ -83,6 +85,7 @@ export function roomView({
     | 'firstNew'
     | 'attach'
     | 'send'
+    | 'delivery'
     | 'openThread'
     | 'asked'
     | 'hits'
@@ -353,25 +356,38 @@ export function roomView({
             <>
               {/* What you scheduled here, over the line. */}
               <ScheduledOverLine roomId={roomId} parentId={null} projectId={room.project_id ?? null} people={members} meId={meId} />
-              <ChatComposer
-                ref={field}
-                key={roomId}
-                placeholder={W.placeholder(room.name ?? '')}
-                projectId={room.project_id ?? null}
+              <AgentField
                 roomId={roomId}
-                people={members.filter((p) => p.actor_id !== meId)}
-                clip={attach.clip}
-                tray={attach.strip}
-                holding={attach.held.length > 0 || attach.uploading}
-                dropping={attach.over}
-                onSend={(doc, text) => void send(doc, text)}
-                onGif={(g, q) => sharedGif(g.slug, q)}
-                onPaste={(data) => attach.take(data)}
-                onTyping={() => sayTyping(null)}
-                onEditLast={() => editLastIn(sheet.current, () => field.current?.focus())}
-                onSchedule={scheduleFrom({ roomId, parentId: null, attach, field })}
-                atButton={!oneOther(room)}
-              />
+                runs={runs.runs}
+                otherId={oneOther(room) ? (room.other_id ?? null) : null}
+                thread={null}
+                beat={`${messages.length}|${runs.runs.map((r) => `${r.id}${r.state}${r.handed?.taken ? 1 : 0}`).join()}`}
+                takeRef={delivery}
+              >
+                {(pill, onNames) => (
+                  <ChatComposer
+                    ref={field}
+                    key={roomId}
+                    placeholder={W.placeholder(room.name ?? '')}
+                    projectId={room.project_id ?? null}
+                    roomId={roomId}
+                    people={members.filter((p) => p.actor_id !== meId)}
+                    clip={attach.clip}
+                    tray={attach.strip}
+                    holding={attach.held.length > 0 || attach.uploading}
+                    dropping={attach.over}
+                    onSend={(doc, text) => void send(doc, text)}
+                    onGif={(g, q) => sharedGif(g.slug, q)}
+                    onPaste={(data) => attach.take(data)}
+                    onTyping={() => sayTyping(null)}
+                    onEditLast={() => editLastIn(sheet.current, () => field.current?.focus())}
+                    onSchedule={scheduleFrom({ roomId, parentId: null, attach, field })}
+                    atButton={!oneOther(room)}
+                    beside={pill}
+                    onNames={onNames}
+                  />
+                )}
+              </AgentField>
             </>
           )}
           {/* Who is writing, in a slot that is always there. */}

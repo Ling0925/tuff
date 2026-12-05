@@ -2866,6 +2866,8 @@
                   "agent.remove",
                   "agent.give",
                   "agent.stop",
+                  "agent.restart",
+                  "agent.queue",
                   "agent.work.read",
                   "agent.run",
                   "feedback.manage",
@@ -12406,6 +12408,9 @@
               "type": "null"
             }
           ]
+        },
+        "listening": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -12439,6 +12444,162 @@
       },
       "required": [
         "runs"
+      ]
+    },
+    "AgentDeliveryMode": {
+      "title": "AgentDeliveryMode",
+      "type": "string",
+      "enum": [
+        "now",
+        "next",
+        "restart"
+      ]
+    },
+    "AgentMessage": {
+      "title": "AgentMessage",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "run_id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "agent_id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "agent_name": {
+          "type": "string"
+        },
+        "message_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "comment_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "thread_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "by_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "by_name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "mode": {
+          "$ref": "#/$defs/AgentDeliveryMode"
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "waiting",
+            "handed",
+            "taken",
+            "removed",
+            "returned",
+            "dropped"
+          ]
+        },
+        "excerpt": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "handed_at": {
+          "type": "string"
+        },
+        "taken_at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "can_remove": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "run_id",
+        "agent_id",
+        "agent_name",
+        "message_id",
+        "comment_id",
+        "by_id",
+        "by_name",
+        "mode",
+        "state",
+        "excerpt",
+        "handed_at",
+        "taken_at",
+        "can_remove"
+      ]
+    },
+    "AgentMessageList": {
+      "title": "AgentMessageList",
+      "type": "object",
+      "properties": {
+        "messages": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AgentMessage"
+          }
+        },
+        "next_cursor": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "messages"
       ]
     },
     "RunDetail": {
@@ -12754,6 +12915,39 @@
         "stop"
       ]
     },
+    "RunnerWaitingMessage": {
+      "title": "RunnerWaitingMessage",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "by_name": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "link": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "restart": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "by_name",
+        "text",
+        "link",
+        "restart"
+      ]
+    },
     "RunnerRun": {
       "title": "RunnerRun",
       "type": "object",
@@ -12941,6 +13135,12 @@
         },
         "may_remember": {
           "type": "boolean"
+        },
+        "messages": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RunnerWaitingMessage"
+          }
         }
       },
       "required": [
@@ -16035,6 +16235,8 @@
     "agent.remove",
     "agent.give",
     "agent.stop",
+    "agent.restart",
+    "agent.queue",
     "agent.work.read",
     "agent.run",
     "feedback.manage",
@@ -16082,7 +16284,9 @@
     "post.seen",
     "file.seen",
     "file.for_agents",
-    "agent.stop"
+    "agent.stop",
+    "agent.restart",
+    "agent.queue"
   ],
   "x-default-settings": {
     "who_creates_projects": "members",

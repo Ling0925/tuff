@@ -1468,7 +1468,48 @@ export const RunRow = z.object({
    * none; absent on any other thing.
    */
   handed: z.object({ message_id: Uuid, thread_id: Uuid.nullable(), taken: z.boolean() }).nullable().optional(),
+  /**
+   * While it runs: its CLI takes a message now, so one written to it goes
+   * into this run — what the reply field's Add to current work is offered
+   * on. Absent from a server from before it.
+   */
+  listening: z.boolean().optional(),
 })
+/** How a message reaches an agent at work: into its run, its next run, or a restart — `agent_delivery`. */
+export const AgentDeliveryMode = z.enum(['now', 'next', 'restart'])
+/**
+ * A message or comment written to an agent while it worked.
+ * Exactly one of `message_id`
+ * and `comment_id`. `mode`: `now` into the run going, `next` waiting for
+ * the run after it, `restart` carried by the run its writer restarted.
+ * `state`: `waiting` (a next run's, not taken yet), `handed` (with its run,
+ * not given over yet), `taken` (its runner gave it over: *got it*),
+ * `removed` (its writer took it out of the queue), `returned` (its run
+ * ended first; it went to the next run's queue as a row of its own),
+ * `dropped` (its run ended without it).
+ */
+export const AgentMessage = z.object({
+  id: Uuid,
+  run_id: Uuid,
+  agent_id: Uuid,
+  agent_name: z.string(),
+  message_id: Uuid.nullable(),
+  comment_id: Uuid.nullable(),
+  /** In a room: the thread the message is in, null for the room's own line. */
+  thread_id: Uuid.nullable().optional(),
+  by_id: Uuid.nullable(),
+  by_name: z.string().nullable(),
+  mode: AgentDeliveryMode,
+  state: z.enum(['waiting', 'handed', 'taken', 'removed', 'returned', 'dropped']),
+  /** The start of its words while it waits, at most 200 characters; null otherwise. */
+  excerpt: z.string().nullable(),
+  handed_at: z.string(),
+  taken_at: z.string().nullable(),
+  /** Its writer, while it waits. */
+  can_remove: z.boolean(),
+})
+/** `GET /api/tasks/:id/agent-messages`, `GET /api/conversations/:id/agent-messages` — newest first, by cursor. */
+export const AgentMessageList = z.object({ messages: z.array(AgentMessage), next_cursor: z.string().nullable().optional() })
 /** `GET /api/tasks/:id/runs`, `GET /api/conversations/:id/runs`, `GET /api/agents/:id/runs` — newest first, by cursor. */
 export const RunList = z.object({ runs: z.array(RunRow), next_cursor: z.string().nullable().optional() })
 /**
@@ -1545,6 +1586,14 @@ export const RunnerHelloAnswer = z.object({
     .array(z.object({ id: Uuid, run_id: Uuid, by_name: z.string(), text: z.string(), link: z.string().nullable() }))
     .optional(),
 })
+/** A message waiting for a run, as its claim carries it into the prompt. */
+export const RunnerWaitingMessage = z.object({
+  id: Uuid,
+  by_name: z.string(),
+  text: z.string(),
+  link: z.string().nullable(),
+  restart: z.boolean(),
+})
 /** A run as the runner takes it — `POST /api/runner/claim`. */
 export const RunnerRun = z.object({
   id: Uuid,
@@ -1600,12 +1649,23 @@ export const RunnerRun = z.object({
    */
   memory: z.object({ id: Uuid, name: z.string(), link: z.string() }).nullable().optional(),
   may_remember: z.boolean().optional(),
+  /**
+   * Messages written to the agent while its last run on this thing worked,
+   * waiting for this one. People's words,
+   * which the runner puts in the prompt as data and says it took in its
+   * next hello. `restart` on one whose writer stopped the run before. At
+   * most ten, oldest first. Absent from a server from before migration 430.
+   */
+  messages: z.array(RunnerWaitingMessage).optional(),
 })
 export const RunnerClaimed = z.object({ run: RunnerRun })
 /** `POST /api/runner/runs/:id/steps` — and whether somebody asked to stop it. */
 export const RunnerStepsAnswer = z.object({ ok: z.literal(true), stop: z.boolean() })
 export type RunStep = z.infer<typeof RunStep>
 export type RunRow = z.infer<typeof RunRow>
+export type AgentDeliveryMode = z.infer<typeof AgentDeliveryMode>
+export type AgentMessage = z.infer<typeof AgentMessage>
+export type AgentMessageList = z.infer<typeof AgentMessageList>
 export type AiBudget = z.infer<typeof AiBudget>
 export type OpenRun = z.infer<typeof OpenRun>
 export type RunnerPresence = z.infer<typeof RunnerPresence>

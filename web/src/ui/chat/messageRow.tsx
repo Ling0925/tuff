@@ -21,6 +21,7 @@ import { api } from '../../data/api.js'
 import { RemindMenu, ahead } from '../RemindMe.jsx'
 import { knownMessageSeen, readMessageSeen } from './messageSeen.jsx'
 import type { MessageSeen } from '@tracker/shared-schema'
+import { AgentReceipt } from '../agentMessages.jsx'
 
 /** The words of a body, every one of them — mentions as their names. */
 export function wordsOf(body: unknown): string {
@@ -63,6 +64,12 @@ export function editLastIn(box: Element | null | undefined, back?: () => void): 
   const mine = box?.querySelectorAll('[data-message][data-may-edit]')
   const last = mine?.[mine.length - 1]
   return last ? askEdit(last, back) : false
+}
+
+/** One message opened for editing by its id — Edit in the list of what waits for an agent. */
+export function editMessage(id: string): boolean {
+  const row = document.querySelector(`[data-message][data-message-id="${CSS.escape(id)}"]`)
+  return row ? askEdit(row) : false
 }
 
 /*
@@ -570,6 +577,8 @@ export function MessageRow({
                 {W.edited}
               </span>
             )}
+            {/* Written to an agent at work: how far it got. */}
+            <AgentReceipt id={m.id} />
           </>
         )}
         {/* Each emoji once, lit where one of them is yours, the names

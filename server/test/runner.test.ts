@@ -1108,7 +1108,7 @@ type WithHanded = RoomRun & { handed?: { message_id: string; thread_id: string |
 const handedOf = (run: string) =>
   owner<{ id: string; message_id: string; taken: boolean; fell_back: boolean; by_id: string; chain: number | null }[]>`
     select id, message_id, taken_at is not null as taken, fell_back_at is not null as fell_back, by_id, chain
-    from agent_run_message where run_id = ${run} order by handed_at, id`
+    from agent_run_message where run_id = ${run} and mode = 'now' order by handed_at, id`
 
 test('a message to an agent at work in the room reaches its run: no second run, the runner hears it and says it took it', async () => {
   const { yuri, yuriT, agent } = await setUp()

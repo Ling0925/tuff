@@ -44,6 +44,7 @@ import {
   argv,
   flat,
   followUp,
+  waitingOf,
   isUuid,
   label,
   MCP_NAME,
@@ -1059,7 +1060,12 @@ export function startRun({
     } catch (e) {
       spawnError = e
     }
-    if (child) watchFolders()
+    if (child) {
+      watchFolders()
+      /* The messages waiting for this run went in its prompt: given over,
+         said as taken in the next hello. */
+      for (const m of waitingOf(run, settings.server)) tookIds.add(m.id)
+    }
   }
   /* Antigravity's command line waits for its forwarder to listen; every other is here now. */
   const launched = args && typeof args.then === 'function' ? args.then(launch) : launch(args)

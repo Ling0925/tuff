@@ -42,6 +42,9 @@ data class Contract (
     @SerialName("AgentAllowList")
     val agentAllowList: AgentAllowList? = null,
 
+    @SerialName("AgentDeliveryMode")
+    val agentDeliveryMode: AgentDeliveryMode? = null,
+
     @SerialName("AgentFacePick")
     val agentFacePick: AgentFacePick? = null,
 
@@ -59,6 +62,12 @@ data class Contract (
 
     @SerialName("AgentMemoryKept")
     val agentMemoryKept: AgentMemoryKept? = null,
+
+    @SerialName("AgentMessage")
+    val agentMessage: AgentMessage? = null,
+
+    @SerialName("AgentMessageList")
+    val agentMessageList: AgentMessageList? = null,
 
     @SerialName("AgentReachChanged")
     val agentReachChanged: AgentReachChanged? = null,
@@ -609,6 +618,9 @@ data class Contract (
     @SerialName("RunnerStepsAnswer")
     val runnerStepsAnswer: RunnerStepsAnswer? = null,
 
+    @SerialName("RunnerWaitingMessage")
+    val runnerWaitingMessage: RunnerWaitingMessage? = null,
+
     @SerialName("RunRow")
     val runRow: RunRow? = null,
 
@@ -1045,6 +1057,13 @@ data class AgentAllowList (
 )
 
 @Serializable
+enum class AgentDeliveryMode(val value: String) {
+    @SerialName("next") Next("next"),
+    @SerialName("now") Now("now"),
+    @SerialName("restart") Restart("restart");
+}
+
+@Serializable
 data class AgentFacePick (
     val preset: Preset
 )
@@ -1312,6 +1331,68 @@ data class AgentMemoryKept (
     val most: Long,
     val number: Long? = null,
     val ok: Boolean
+)
+
+@Serializable
+data class AgentMessage (
+    @SerialName("agent_id")
+    val agentID: String,
+
+    @SerialName("agent_name")
+    val agentName: String,
+
+    @SerialName("by_id")
+    val byID: String? = null,
+
+    @SerialName("by_name")
+    val byName: String? = null,
+
+    @SerialName("can_remove")
+    val canRemove: Boolean,
+
+    @SerialName("comment_id")
+    val commentID: String? = null,
+
+    val excerpt: String? = null,
+
+    @SerialName("handed_at")
+    val handedAt: String,
+
+    val id: String,
+
+    @SerialName("message_id")
+    val messageID: String? = null,
+
+    val mode: AgentDeliveryMode,
+
+    @SerialName("run_id")
+    val runID: String,
+
+    val state: AgentMessageState,
+
+    @SerialName("taken_at")
+    val takenAt: String? = null,
+
+    @SerialName("thread_id")
+    val threadID: String? = null
+)
+
+@Serializable
+enum class AgentMessageState(val value: String) {
+    @SerialName("dropped") Dropped("dropped"),
+    @SerialName("handed") Handed("handed"),
+    @SerialName("removed") Removed("removed"),
+    @SerialName("returned") Returned("returned"),
+    @SerialName("taken") Taken("taken"),
+    @SerialName("waiting") Waiting("waiting");
+}
+
+@Serializable
+data class AgentMessageList (
+    val messages: List<AgentMessage>,
+
+    @SerialName("next_cursor")
+    val nextCursor: String? = null
 )
 
 @Serializable
@@ -5060,6 +5141,7 @@ data class RunRow (
     val handle: String? = null,
     val held: String? = null,
     val id: String,
+    val listening: Boolean? = null,
     val machine: String? = null,
 
     @SerialName("message_id")
@@ -5225,6 +5307,7 @@ data class RunnerRun (
     val mayRemember: Boolean? = null,
 
     val memory: RunnerRunMemory? = null,
+    val messages: List<RunnerWaitingMessage>? = null,
 
     @SerialName("object_id")
     val objectID: String,
@@ -5271,6 +5354,17 @@ data class RunnerRunMemory (
     val id: String,
     val link: String,
     val name: String
+)
+
+@Serializable
+data class RunnerWaitingMessage (
+    @SerialName("by_name")
+    val byName: String,
+
+    val id: String,
+    val link: String? = null,
+    val restart: Boolean,
+    val text: String
 )
 
 @Serializable

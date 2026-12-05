@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { PersonDoorsContext } from './PersonCard.jsx'
 import { CHAT } from '../words/chat.js'
 import { FEEDBACK } from '../words/feedback.js'
@@ -80,6 +80,7 @@ import { ScheduleBlock, SchedulePick, myZone } from './taskDetail/schedule.jsx'
 import { SCHEDULE } from '../words/schedule.js'
 import { PromptDialog, promptReady, readPrompt } from './taskDetail/prompt.jsx'
 import type { Run } from '../data/runs.js'
+import { taskThing } from '../data/agentMessages.js'
 export { seen, near, taskReady } from './taskDetail/model.js'
 export { RoundFace, Round, Fact } from './taskDetail/aside.jsx'
 
@@ -228,6 +229,8 @@ export function TaskDetail({
   const [ai, setAi] = useState<AiSpent[]>(() => recall<Read>(`task:${taskId}`)?.spend ?? [])
   /* Its runs, from its own read. */
   const [runs, setRuns] = useState<Run[]>(() => recall<Read>(`task:${taskId}`)?.runs ?? [])
+  /* What a comment written while an agent works reaches. */
+  const agentsHere = useMemo(() => ({ thing: taskThing(taskId), runs }), [taskId, runs])
   /* The agents given it that wait for it to be quiet. */
   const [waking, setWaking] = useState<NonNullable<Read['waking']>>(() => recall<Read>(`task:${taskId}`)?.waking ?? [])
   /* The agents saying they are at it whom the reader may stop — an agent
@@ -1904,6 +1907,7 @@ export function TaskDetail({
               post={`/tasks/${taskId}/comments`}
               onChanged={load}
               people={people}
+              agents={agentsHere}
             />
           </div>
 

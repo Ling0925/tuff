@@ -22,7 +22,7 @@ import { makeNext, ruleToStore, takeNextBack, type Finished } from '../repeat.js
 import { used } from './used.js'
 import { notTaking, notTakenAnswer, stoppableHere, type NotTaken } from '../intake.js'
 import { liveStatuses, stopsOn } from '../doing.js'
-import { runsOfTask } from './runner.js'
+import { AgentDelivery, runsOfTask } from './runner.js'
 import { agentsAmong, capAnswer, maySchedule, nextRunOf, runNowUntil, scheduleToStore, tooSoon, wakeAgents } from '../schedule.js'
 import { keptOf, oneAssignee, refusesSeveral, severalAllowed } from '../oneAssignee.js'
 import { passPlan, passesSpent } from '../pipeline.js'
@@ -2935,10 +2935,14 @@ tasks.post('/tasks/:id/comments', async (c) => {
         .max(4)
         .optional(),
       to: z.array(z.uuid()).min(1).max(10).optional(),
+      /* How it reaches an agent at work on the task. */
+      agent_delivery: AgentDelivery.optional(),
     })
     .safeParse(await c.req.json().catch(() => ({})))
   if (!body.success) return c.json({ error: { code: 'invalid' } }, 400)
   const { choices, to } = body.data
+  /* A question is asked, not sent to work. */
+  if (choices && body.data.agent_delivery) return c.json({ error: { code: 'invalid' } }, 400)
   /* A question starts a thread, has at most one choice recommended, and
      `to` means nothing without choices. */
   if ((to && !choices) || (choices && (body.data.parent_id || choices.filter((x) => x.recommended).length > 1)))
@@ -2961,7 +2965,10 @@ tasks.post('/tasks/:id/comments', async (c) => {
     body.data.said_as ?? null,
     null,
     choices ? { choices, to: to ?? null } : null,
+    body.data.agent_delivery ?? null,
   )
+  if (made === 'restart_refused')
+    return c.json({ error: { code: 'forbidden', message: 'Only someone who can stop this agent here can restart it.' } }, 403)
   if (made === 'nobody_to_ask')
     return c.json({ error: { code: 'nobody_to_ask', message: 'No one who can see this task can be asked.' } }, 409)
   return made && typeof made === 'object' ? c.json(made, 201) : c.json(forbidden, 403)

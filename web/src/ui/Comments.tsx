@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { dayAndClock } from '../data/said.js'
 import { ACTS, SAYS } from '../data/words.js'
 import { COMMENTS as W } from '../words/comments.js'
@@ -13,6 +13,9 @@ import { Avatar, Composer, GroupLabel, Hairline, Panel, Popover, useNaming, notA
 import { Icon } from './glyphs.jsx'
 import { Choices } from './Choices.jsx'
 import type { Callable } from './Editor.jsx'
+import type { RunRow } from '@tracker/shared-schema'
+import { type Thing, pick, readAgentMessagesSoon, settle, unpick, useAgentMessages } from '../data/agentMessages.js'
+import { AgentMessagesThing, AgentReceipt, DeliveryPick, QueueStrip, useDelivery } from './agentMessages.jsx'
 
 /* From the contract — `shared-schema/src/responses.ts`. */
 export type Comment = CommentOnObject
@@ -101,7 +104,10 @@ export function Comments({
   people,
   only,
   words,
+  agents,
 }: {
+  /** A task's runs and its list of what was written to its agents. */
+  agents?: { thing: Thing; runs: readonly RunRow[] }
   comments: Comment[]
   meId: string
   /** `approval.answer` on the project. */
@@ -138,6 +144,19 @@ export function Comments({
   const [rewritten, setRewritten] = useState<Map<string, unknown>>(new Map())
   const [hidden, setHidden] = useState<Set<string>>(new Set())
   const me = comments.find((c) => c.author_id === meId)
+  /* An agent at work on the task: the choice beside the send button, and
+     what waits for its next run over the field. */
+  const thing = agents?.thing ?? null
+  const d = useDelivery(agents?.runs ?? [], { unless: true })
+  const told = useAgentMessages(thing, true)
+  const busy =
+    (agents?.runs ?? []).some((r) => r.state === 'running' || r.state === 'queued') ||
+    told.rows.some((r) => r.state === 'waiting' || r.state === 'handed') ||
+    told.picked.size > 0
+  // biome-ignore lint/correctness/useExhaustiveDependencies: read again when what was said or the runs change
+  useEffect(() => {
+    if (thing && busy) readAgentMessagesSoon(thing)
+  }, [comments, agents?.runs])
   const acts: Acts = {
     async answered() {
       await onChanged()
@@ -154,10 +173,20 @@ export function Comments({
         created_at: new Date().toISOString(),
         edited_at: null,
       } as Comment
+      /* The choice made beside the send button, said under the comment from the moment it is drawn. */
+      const mode = d.take()
+      if (thing && mode) pick(thing, temp.id, { mode, names: d.names })
       setAdded((had) => [...had, temp])
       try {
-        await api(post, { method: 'POST', body: JSON.stringify({ body, ...(parentId ? { parent_id: parentId } : {}) }) })
+        await api(post, {
+          method: 'POST',
+          body: JSON.stringify({ body, ...(parentId ? { parent_id: parentId } : {}), ...(mode ? { agent_delivery: mode } : {}) }),
+        })
+        if (thing && mode) await settle(thing, temp.id)
         await onChanged()
+      } catch (e) {
+        if (thing) unpick(thing, temp.id)
+        throw e
       } finally {
         setAdded((had) => had.filter((c) => c.id !== temp.id))
       }
@@ -257,49 +286,54 @@ export function Comments({
   }
 
   return (
-    <div className="flex flex-col gap-3">
-      {/*
+    <AgentMessagesThing.Provider value={thing}>
+      <div className="flex flex-col gap-3">
+        {/*
         The line to write on above what was said, and the newest thread
         under it: at the foot, under every thread and its own reply line, it
         read as one more reply, and what was just said landed out of sight
         below the rest. `docs/specs/comments.md`.
       */}
-      {canWrite && !only && (
-        <Composer
-          testId="new-comment"
-          placeholder={label}
-          value={note}
-          onChange={setNote}
-          /* Where a file put on this line becomes a row —
+        {canWrite && !only && thing && <QueueStrip thing={thing} onEdit={(r) => r.comment_id && editComment(r.comment_id)} />}
+        {canWrite && !only && (
+          <Composer
+            testId="new-comment"
+            placeholder={label}
+            value={note}
+            onChange={setNote}
+            /* Where a file put on this line becomes a row —
              `docs/specs/rich-text.md`. */
-          projectId={projectId}
-          {...(people ? { people } : {})}
-          onSend={(text, attached, named, card) => {
-            setNote('')
-            void acts.add(withCard(asDoc(text.trim(), attached, named), card), null).catch(() => setNote(text))
-          }}
-        />
-      )}
-      {[...tops]
-        .reverse()
-        .filter((top) => !only || top.id === only)
-        .map((top) => (
-          <Thread
-            key={top.id}
-            top={top}
-            {...(words ? { words } : {})}
-            open={Boolean(only)}
-            answers={answers.get(top.id) ?? []}
-            meId={meId}
-            canWrite={canWrite}
-            canEditAny={canEditAny}
-            canApprove={canApprove}
             projectId={projectId}
-            acts={acts}
             {...(people ? { people } : {})}
+            beside={<DeliveryPick d={d} />}
+            onSend={(text, attached, named, card) => {
+              setNote('')
+              void acts.add(withCard(asDoc(text.trim(), attached, named), card), null).catch(() => setNote(text))
+            }}
           />
-        ))}
-    </div>
+        )}
+        {[...tops]
+          .reverse()
+          .filter((top) => !only || top.id === only)
+          .map((top) => (
+            <Thread
+              key={top.id}
+              top={top}
+              {...(words ? { words } : {})}
+              open={Boolean(only)}
+              answers={answers.get(top.id) ?? []}
+              meId={meId}
+              canWrite={canWrite}
+              canEditAny={canEditAny}
+              canApprove={canApprove}
+              projectId={projectId}
+              acts={acts}
+              {...(people ? { people } : {})}
+              pill={<DeliveryPick d={d} />}
+            />
+          ))}
+      </div>
+    </AgentMessagesThing.Provider>
   )
 }
 
@@ -315,7 +349,10 @@ function Thread({
   people,
   words,
   open = false,
+  pill,
 }: {
+  /** How a reply reaches an agent at work on the task. */
+  pill?: React.ReactNode
   canApprove?: boolean
   top: Comment
   /** Threads on words: where they are. */
@@ -416,6 +453,7 @@ function Thread({
                 onChange={setReply}
                 projectId={projectId}
                 {...(people ? { people } : {})}
+                beside={pill}
                 onSend={(text, attached, named, card) => {
                   setReply('')
                   void acts.add(withCard(asDoc(text.trim(), attached, named), card), top.id).catch(() => setReply(text))
@@ -427,6 +465,14 @@ function Thread({
       </div>
     </Panel>
   )
+}
+
+/* Edit, asked of a comment on the screen by its own element. */
+const EDIT_COMMENT = 'tracker:edit-comment'
+function editComment(id: string): void {
+  const el = document.querySelector(`[data-comment-id="${CSS.escape(id)}"]`)
+  el?.dispatchEvent(new CustomEvent(EDIT_COMMENT))
+  el?.scrollIntoView({ block: 'nearest' })
 }
 
 function Said({
@@ -465,6 +511,17 @@ function Said({
      threw away. Held in a ref because the blur arrives in the same tick. */
   const dropped = useRef(false)
   const may = (mine || canEditAny) && !comment.id.startsWith('pending:')
+  /* Edit in the list of what waits for an agent opens it here. */
+  const row = useRef<HTMLDivElement>(null)
+  const openRef = useRef(open)
+  openRef.current = open
+  useEffect(() => {
+    const el = row.current
+    if (!el || !mine) return
+    const ask = () => openRef.current()
+    el.addEventListener(EDIT_COMMENT, ask)
+    return () => el.removeEventListener(EDIT_COMMENT, ask)
+  }, [mine])
 
   function open() {
     setPicked([])
@@ -484,7 +541,7 @@ function Said({
   }
 
   return (
-    <div data-comment className="group flex gap-3 px-4 py-3">
+    <div ref={row} data-comment data-comment-id={comment.id} className="group flex gap-3 px-4 py-3">
       <Avatar
         name={comment.author_name}
         {...(comment.author_id ? { id: comment.author_id } : {})}
@@ -571,6 +628,8 @@ function Said({
              structure, and `plain()` threw it away silently. */
           <>
             <Doc body={comment.body} />
+            {/* Written to an agent at work: how far it got. */}
+            <AgentReceipt id={comment.id} />
             {/* An agent's question: its choices, or the answer. */}
             {comment.choices && comment.choices.length > 0 && (
               <div data-question={comment.id} className="pt-1">

@@ -11,7 +11,14 @@ import { agentGone } from '../presence.js'
 import { aiBudgetCrossed } from '../notify.js'
 import { record } from './activity.js'
 import { pageSize, timeCursor } from './limits.js'
-import { AGENT_MODEL, RUNNER_HELD_KINDS, RunnerCliName, SPEND_COST_MOST, SPEND_TOKENS_MOST } from '@tracker/shared-schema'
+import {
+  AGENT_MODEL,
+  AgentDeliveryMode,
+  RUNNER_HELD_KINDS,
+  RunnerCliName,
+  SPEND_COST_MOST,
+  SPEND_TOKENS_MOST,
+} from '@tracker/shared-schema'
 
 type Vars = { ctx: AuthContext }
 
@@ -222,16 +229,21 @@ type Handed = { id: string; run_id: string; by_name: string | null; text: string
  */
 function waiting(tx: Tx, ctx: AuthContext) {
   return tx<Handed[]>`
-    select h.id, h.run_id, coalesce(m.said_as, a.name) as by_name,
-           left((select string_agg(x #>> '{}', '') from jsonb_path_query(m.body, 'strict $.**.text') x), 4000) as text,
-           r.path || '/' || m.id as path
+    select h.id, h.run_id, coalesce(m.said_as, c.said_as, a.name) as by_name,
+           left((select string_agg(x #>> '{}', '') from jsonb_path_query(coalesce(m.body, c.body), 'strict $.**.text') x), 4000) as text,
+           case when m.id is not null then r.path || '/' || m.id else r.path end as path
     from agent_run_message h
     join agent_run r on r.id = h.run_id
-    join message m on m.id = h.message_id
-    left join actor a on a.id = m.author_id
+    left join message m on m.id = h.message_id
+    left join comment c on c.id = h.comment_id
+    left join actor a on a.id = coalesce(m.author_id, c.author_id)
     where r.agent_id = ${ctx.actorId} and r.workspace_id = ${ctx.workspaceId}
       and r.state = 'running' and r.listening
-      and h.taken_at is null and h.fell_back_at is null and m.deleted_at is null
+      /* Only what was handed to the run going: a next run's messages are
+         in its prompt, from the claim. */
+      and h.mode = 'now'
+      and h.taken_at is null and h.fell_back_at is null and h.removed_at is null
+      and (m.id is not null or c.id is not null) and coalesce(m.deleted_at, c.deleted_at) is null
     order by h.handed_at, h.id
     limit 20`
 }
@@ -345,6 +357,8 @@ type Taken = {
   agent_thinking: string | null
   /* What a person's approval opens for this run. */
   allowed: string[]
+  /* Messages waiting for this run. */
+  messages: { id: string; by_name: string | null; text: string | null; path: string | null; restart: boolean }[]
 }
 
 /**
@@ -418,6 +432,27 @@ function take(ctx: AuthContext, b: z.infer<typeof Claim>): Promise<Taken | null>
     const [held] = await tx<{ kinds: string[] | null }[]>`
       select approvals_for_run(${r.id}, ${[...RUNNER_HELD_KINDS]}::text[]) as kinds`
     r.allowed = (held?.kinds ?? []).filter((k) => (RUNNER_HELD_KINDS as readonly string[]).includes(k))
+    /* The messages written while its last run on this worked, waiting for
+       this one: people's words, which the runner puts in the prompt as data.
+       Read as the agent, so one it cannot
+       read is not carried; at most ten, oldest first. */
+    r.messages = await tx<Taken['messages']>`
+      select h.id, coalesce(m.said_as, c.said_as, a.name) as by_name,
+             left((select string_agg(x #>> '{}', '') from jsonb_path_query(coalesce(m.body, c.body), 'strict $.**.text') x), 4000) as text,
+             case when m.id is not null then ${r.path ?? ''}::text || '/' || m.id else ${r.path ?? ''}::text end as path,
+             h.mode = 'restart' as restart
+      from agent_run_message h
+      left join message m on m.id = h.message_id
+      left join comment c on c.id = h.comment_id
+      left join actor a on a.id = coalesce(m.author_id, c.author_id)
+      where h.run_id = ${r.id} and h.workspace_id = ${ctx.workspaceId} and h.mode in ('next', 'restart')
+        and h.taken_at is null and h.removed_at is null and h.fell_back_at is null
+        /* Still one it takes work from: a writer it stopped taking work
+           from since is not carried into its prompt. */
+        and agent_takes_from(${ctx.actorId}, h.by_id)
+        and (m.id is not null or c.id is not null) and coalesce(m.deleted_at, c.deleted_at) is null
+      order by h.handed_at, h.id
+      limit 10`
     /* Its notes about the thing are read: the runner reads the thread when
        it starts, and a mention after this is a new wake rather than the
        same one still unread (`already_named`). */
@@ -548,6 +583,14 @@ runner.post('/runner/claim', async (c) => {
                maps itself, never a flag. */
             agent: { cli: r.agent_cli, model: r.agent_model, thinking: r.agent_thinking },
             allowed: r.allowed,
+            /* Messages waiting for it. */
+            messages: r.messages.map((m) => ({
+              id: m.id,
+              by_name: m.by_name ?? '',
+              text: m.text ?? '',
+              link: m.path ? `${site}${m.path}` : null,
+              restart: m.restart,
+            })),
             /* What it is told to read. */
             ...(await briefOf(ctx, r.object_type, r.object_id, site)),
           },
@@ -829,6 +872,8 @@ type Row = {
   woke: { id: string; parent_id: string | null } | null
   /** In a room: the last message handed to it while it works and not answered yet. */
   handed: { message_id: string; thread_id: string | null; taken: boolean } | null
+  /** Its CLI takes a message now. */
+  listening: boolean
 }
 
 /** A moment as the cursors write it, to the microsecond. */
@@ -861,6 +906,7 @@ function runRows(tx: Tx, which: Which, cursor: { at: string; id: string | null }
            r.tokens_input::text, r.tokens_output::text, r.tokens_cache_read::text, r.tokens_cache_write::text,
            r.cost_usd::float8 as cost_usd, r.error_code, sb.name as stopped_by_name,
            r.stop_asked_at is not null as stop_asked,
+           r.state = 'running' and r.listening as listening,
            case when r.state = 'queued' and r.project_id is not null and ai_budget_spent(r.project_id)
                 then 'budget' end as held,
            g.takes_work_from, g.created_by,
@@ -1189,3 +1235,232 @@ runner.post('/runs/:id/stop', async (c) => {
 
 /** On air within 90 seconds of its last hello, unless it said goodbye after it. */
 export const ON_AIR_SECONDS = 90
+
+/* ------------------------------------------------ writing to it at work */
+
+/**
+ * How a message or comment written while an agent works reaches it:
+ * `now` into the run going,
+ * `next` for the run after it, `restart` stopping this one for a new one
+ * that carries it. Absent is `now` where the run's CLI listens and the
+ * queue otherwise, as before.
+ */
+export const AgentDelivery = AgentDeliveryMode
+export type Delivery = z.infer<typeof AgentDelivery>
+
+type Going = { id: string; agent_id: string; project_id: string | null; takes_work_from: WorkFrom | null; created_by: string | null }
+
+/** The runs going on a thing, not being stopped, as the reader sees them. */
+function goingOn(tx: Tx, ctx: AuthContext, objectId: string) {
+  return tx<Going[]>`
+    select r.id, r.agent_id, r.project_id, g.takes_work_from, g.created_by
+    from agent_run r
+    left join agent g on g.actor_id = r.agent_id and g.deleted_at is null
+    where r.object_id = ${objectId} and r.workspace_id = ${ctx.workspaceId}
+      and r.state = 'running' and r.stop_asked_at is null`
+}
+
+/**
+ * Whether this request may restart a run going on the thing: a person in a
+ * session of their own who may stop at least one of them there —
+ * `can('agent.restart')`, asked as Stop asks it, and may write there. The
+ * database asks again on the row (`agent_run_stop`, from `agent_hears`).
+ */
+export async function mayRestartOn(tx: Tx, ctx: AuthContext, objectId: string): Promise<boolean> {
+  if (ctx.agent || ctx.viaMcp || ctx.viaGithub || ctx.viaImport || ctx.readOnly) return false
+  const runs = await goingOn(tx, ctx, objectId)
+  if (!runs.length) return false
+  const side = await connectorOf(tx, ctx)
+  return runs.some(
+    (r) =>
+      r.takes_work_from !== null &&
+      r.created_by !== null &&
+      mayStopAgent(ctx, { actor_id: r.agent_id, takes_work_from: r.takes_work_from, created_by: r.created_by }, side, 'agent.restart') &&
+      (r.project_id === null || allowIn(ctx, 'content.create', r.project_id)),
+  )
+}
+
+/** The agents at work on a thing — those a comment written with a choice addresses. */
+export async function workingOn(tx: Tx, ctx: AuthContext, objectId: string): Promise<string[]> {
+  return [...new Set((await goingOn(tx, ctx, objectId)).map((r) => r.agent_id))]
+}
+
+/**
+ * Said around a write's notes: what is being written and how it is sent,
+ * for `agent_hears` (migration 430). Unsaid after, so no other note in the
+ * same transaction reads them; a write that fails ends its transaction,
+ * and them with it.
+ */
+export async function sayingTo<T>(
+  tx: Tx,
+  said: { message?: string; comment?: string; delivery: Delivery | null },
+  f: () => Promise<T>,
+): Promise<T> {
+  await tx`select set_config('app.said_message', ${said.message ?? ''}, true),
+                  set_config('app.said_comment', ${said.comment ?? ''}, true),
+                  set_config('app.said_delivery', ${said.delivery ?? ''}, true)`
+  /* Unsaid only on the way out of a write that went: after an error the
+     transaction is over, and a second statement would hide the first error. */
+  const out = await f()
+  await tx`select set_config('app.said_message', '', true), set_config('app.said_comment', '', true),
+                  set_config('app.said_delivery', '', true)`
+  return out
+}
+
+/**
+ * After a restart's notes: the runs this request marked to stop — logged
+ * and said as a Stop is, with `restart: true`.
+ */
+export async function restarted(tx: Tx, ctx: AuthContext, objectId: string): Promise<void> {
+  const rows = await tx<
+    { id: string; project_id: string | null; object_type: string; object_id: string; agent_id: string; name: string }[]
+  >`
+    select r.id, r.project_id, r.object_type::text as object_type, r.object_id, r.agent_id, a.name
+    from agent_run r join actor a on a.id = r.agent_id
+    where r.object_id = ${objectId} and r.workspace_id = ${ctx.workspaceId} and r.state = 'running'
+      and r.stopped_by = ${ctx.actorId} and r.stop_asked_at = now()`
+  for (const r of rows) {
+    await record(tx, ctx, 'agent.run_stopped', {
+      projectId: r.project_id,
+      objectType: r.object_type,
+      objectId: r.object_id,
+      meta: { run_id: r.id, agent_id: r.agent_id, name: r.name, was: 'running', restart: true },
+      feedOnly: true,
+    })
+    await told(tx, r)
+  }
+}
+
+type AgentMessageRow = {
+  id: string
+  run_id: string
+  agent_id: string
+  agent_name: string
+  message_id: string | null
+  comment_id: string | null
+  thread_id: string | null
+  by_id: string | null
+  by_name: string | null
+  mode: 'now' | 'next' | 'restart'
+  state: 'waiting' | 'handed' | 'taken' | 'removed' | 'returned' | 'dropped'
+  excerpt: string | null
+  handed_at: string
+  taken_at: string | null
+}
+
+/**
+ * The messages written to agents at work on a thing, newest first, read as
+ * the reader under row-level security: the rows as their run is seen, and
+ * each message or comment as it is.
+ */
+async function agentMessages(tx: Tx, ctx: AuthContext, objectId: string, cursor: { at: string; id: string | null } | null, limit: number) {
+  const rows = await tx<AgentMessageRow[]>`
+    select h.id, h.run_id, r.agent_id, ga.name as agent_name, h.message_id, h.comment_id, m.parent_id as thread_id,
+           h.by_id, coalesce(m.said_as, c.said_as, b.name) as by_name, h.mode,
+           case when h.taken_at is not null then 'taken'
+                when h.removed_at is not null then 'removed'
+                when h.fell_back_at is not null then 'returned'
+                when r.state = 'queued' then 'waiting'
+                when r.state = 'running' then 'handed'
+                else 'dropped' end as state,
+           case when h.taken_at is null and h.removed_at is null and h.fell_back_at is null and r.state = 'queued'
+                then left((select string_agg(x #>> '{}', '') from jsonb_path_query(coalesce(m.body, c.body), 'strict $.**.text') x), 200) end as excerpt,
+           ${tx.unsafe(at('h.handed_at'))} as handed_at, ${tx.unsafe(at('h.taken_at'))} as taken_at
+    from agent_run_message h
+    join agent_run r on r.id = h.run_id
+    join actor ga on ga.id = r.agent_id
+    left join actor b on b.id = h.by_id
+    left join message m on m.id = h.message_id
+    left join comment c on c.id = h.comment_id
+    where r.object_id = ${objectId} and r.workspace_id = ${ctx.workspaceId} and h.workspace_id = ${ctx.workspaceId}
+      and (m.id is not null or c.id is not null) and coalesce(m.deleted_at, c.deleted_at) is null
+      ${
+        cursor
+          ? cursor.id
+            ? tx`and (h.handed_at, h.id) < (${cursor.at}::text::timestamptz, ${cursor.id}::uuid)`
+            : tx`and h.handed_at <= ${cursor.at}::text::timestamptz`
+          : tx``
+      }
+    order by h.handed_at desc, h.id desc
+    limit ${limit}`
+  const removes = allow(ctx, 'agent.queue')
+  const last = rows[rows.length - 1]
+  return {
+    messages: rows.map((r) => ({ ...r, can_remove: removes && r.state === 'waiting' && r.by_id === ctx.actorId })),
+    next_cursor: rows.length === limit && last ? `${last.handed_at}_${last.id}` : null,
+  }
+}
+
+/** A task's, as the task: one the reader cannot see is `404`. */
+runner.get('/tasks/:id/agent-messages', async (c) => {
+  const ctx = c.get('ctx')
+  const id = c.req.param('id')
+  if (!z.uuid().safeParse(id).success) return c.json(missing, 404)
+  const raw = c.req.query('cursor')
+  const cursor = raw === undefined ? null : timeCursor(raw)
+  if (raw !== undefined && !cursor) return c.json({ error: { code: 'invalid' } }, 400)
+  const limit = pageSize(c.req.query('limit'), 50, 100)
+  const read = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
+    const [t] = await tx`select 1 from task where id = ${id} and deleted_at is null`
+    if (!t) return null
+    return agentMessages(tx, ctx, id, cursor, limit)
+  })
+  if (!read) return c.json(missing, 404)
+  return c.json(read)
+})
+
+/** A room's, as the room: one the reader cannot open is `404`. */
+runner.get('/conversations/:id/agent-messages', async (c) => {
+  const ctx = c.get('ctx')
+  const id = c.req.param('id')
+  if (!z.uuid().safeParse(id).success) return c.json(missing, 404)
+  const raw = c.req.query('cursor')
+  const cursor = raw === undefined ? null : timeCursor(raw)
+  if (raw !== undefined && !cursor) return c.json({ error: { code: 'invalid' } }, 400)
+  const limit = pageSize(c.req.query('limit'), 50, 100)
+  const read = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
+    const [seen] = await tx<{ ok: boolean }[]>`select can_see_conversation(${id}) as ok`
+    if (!seen?.ok) return null
+    return agentMessages(tx, ctx, id, cursor, limit)
+  })
+  if (!read) return c.json(missing, 404)
+  return c.json(read)
+})
+
+/**
+ * Out of the queue — its writer's, while its run waits (`agent.queue`; the
+ * database asks whose and whether it still waits: `404` otherwise). The
+ * message stays in the thread; the last one out of a run queued only for
+ * messages ends that run.
+ */
+runner.delete('/agent-messages/:id', async (c) => {
+  const ctx = c.get('ctx')
+  const id = c.req.param('id')
+  if (!z.uuid().safeParse(id).success) return c.json(missing, 404)
+  if (!allow(ctx, 'agent.queue')) return c.json(forbidden, 403)
+  const done = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
+    const [r] = await tx<{ r: string | null }[]>`select agent_message_remove(${id}) as r`
+    if (r?.r !== 'stopped') return r?.r ?? null
+    /* The last one out ended a run queued only for messages: logged as a
+       Stop of a queued run is, saying it was Remove (migration 431). */
+    const [run] = await tx<
+      { id: string; project_id: string | null; object_type: string; object_id: string; agent_id: string; name: string }[]
+    >`
+      select r.id, r.project_id, r.object_type::text as object_type, r.object_id, r.agent_id, a.name
+      from agent_run_message h join agent_run r on r.id = h.run_id join actor a on a.id = r.agent_id
+      where h.id = ${id} and h.workspace_id = ${ctx.workspaceId}`
+    if (run) {
+      await record(tx, ctx, 'agent.run_stopped', {
+        projectId: run.project_id,
+        objectType: run.object_type,
+        objectId: run.object_id,
+        meta: { run_id: run.id, agent_id: run.agent_id, name: run.name, was: 'queued', removed: true },
+        feedOnly: true,
+      })
+      await told(tx, run)
+    }
+    return 'removed'
+  })
+  if (done !== 'removed') return c.json(missing, 404)
+  return c.json({ ok: true })
+})

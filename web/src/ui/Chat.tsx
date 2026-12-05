@@ -1,3 +1,5 @@
+import { AgentMessagesThing } from './agentMessages.jsx'
+import { roomThing } from '../data/agentMessages.js'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { BAR, SAYS } from '../data/words.js'
 import { CHAT as W } from '../words/chat.js'
@@ -162,6 +164,7 @@ export function Chat({
     firstNew,
     attach,
     send,
+    delivery,
     head,
     shutThread,
     paneHead,
@@ -486,7 +489,7 @@ export function Chat({
   }, [barBox, roomIds, counts, broad])
 
   return (
-    <>
+    <AgentMessagesThing.Provider value={roomId ? roomThing(roomId) : null}>
       {/*
         The room's head inside a project, across the sheet on the project's
         own head, where the tool's bar is — one row, or two when one will
@@ -635,6 +638,7 @@ export function Chat({
             firstNew,
             attach,
             send,
+            delivery,
             openThread,
             asked,
             hits,
@@ -693,6 +697,7 @@ export function Chat({
               onTyping={() => sayTyping(paneHead.id)}
               alsoTo={(room.channel ?? Boolean(room.project_id)) ? `#${roomName(room)}` : roomName(room)}
               atButton={!alone}
+              otherId={alone ? (room.other_id ?? null) : null}
               onAlso={{
                 put: (m) => setMessages((had) => [...had, m].sort((a, b) => a.created_at.localeCompare(b.created_at))),
                 drop: (id) => setMessages((had) => had.filter((m) => m.id !== id)),
@@ -701,7 +706,7 @@ export function Chat({
           </Beside>
         )}
       </div>
-    </>
+    </AgentMessagesThing.Provider>
   )
 }
 

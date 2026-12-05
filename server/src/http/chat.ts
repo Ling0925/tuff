@@ -1,5 +1,6 @@
 import { Hono } from 'hono'
 import { z } from 'zod'
+import { AgentDelivery, type Delivery, mayRestartOn, restarted, sayingTo } from './runner.js'
 import { RichBody } from './body.js'
 import { v7 as uuidv7 } from 'uuid'
 import { generateKeyBetween } from 'fractional-indexing'
@@ -1501,23 +1502,34 @@ chat.post('/conversations/:id/messages', async (c) => {
        * copy; ignored on a message that is not a reply.
        */
       also_in_room: z.boolean().optional(),
+      /**
+       * How it reaches an agent at work in the room — into its run, the
+       * next run, or a restart; the agent messages spec. Restart
+       * only from a person's own press.
+       */
+      agent_delivery: AgentDelivery.optional(),
     })
     .safeParse(await c.req.json().catch(() => ({})))
   if (!body.success || !onlyKlipy(body.data.body)) return c.json({ error: { code: 'invalid' } }, 400)
+  const delivery = body.data.agent_delivery ?? null
 
   const id = body.data.id ?? uuidv7()
-  let made: { project_id: string | null; channel: boolean } | 'gone' | null
+  let made: { project_id: string | null; channel: boolean } | 'gone' | 'restart_refused' | null
   try {
-    made = await withActor(ctx.actorId, ctx.workspaceId, (tx) =>
-      writeMessage(tx, ctx, conversationId, {
+    made = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
+      /* Restart ends somebody's run: a person in person who may stop one
+         going here, asked before anything is written. */
+      if (delivery === 'restart' && !(await mayRestartOn(tx, ctx, conversationId))) return 'restart_refused' as const
+      return writeMessage(tx, ctx, conversationId, {
         id,
         body: body.data.body,
         parentId: body.data.parent_id ?? null,
         alsoInRoom: Boolean(body.data.also_in_room),
-      }),
-    )
+        delivery,
+      })
+    })
     /* Said in a channel or directly. */
-    if (made && made !== 'gone' && !made.channel) used(c, 'dm.send')
+    if (made && made !== 'gone' && made !== 'restart_refused' && !made.channel) used(c, 'dm.send')
   } catch (e) {
     /*
      * An id already used, which is the one way a sender-chosen id can fail.
@@ -1537,6 +1549,8 @@ chat.post('/conversations/:id/messages', async (c) => {
     return c.json({ error: { code: 'conflict', message: 'That id is taken' } }, 409)
   }
   if (!made) return c.json(missing, 404)
+  if (made === 'restart_refused')
+    return c.json({ error: { code: 'forbidden', message: 'Only someone who can stop this agent here can restart it.' } }, 403)
   if (made === 'gone') {
     return c.json({ error: { code: 'gone', message: 'They’re no longer in this workspace.' } }, 409)
   }
@@ -1558,7 +1572,7 @@ export async function writeMessage(
   tx: Tx,
   ctx: AuthContext,
   conversationId: string,
-  m: { id: string; body: Record<string, unknown>; parentId: string | null; alsoInRoom: boolean },
+  m: { id: string; body: Record<string, unknown>; parentId: string | null; alsoInRoom: boolean; delivery?: Delivery | null },
 ): Promise<{ project_id: string | null; channel: boolean } | 'gone' | null> {
   const alsoInRoom = Boolean(m.parentId && m.alsoInRoom)
   const [conv] = await tx<{ project_id: string | null; channel: boolean; gone: boolean | null }[]>`
@@ -1599,24 +1613,27 @@ export async function writeMessage(
      whoever has answered — named or not. `docs/specs/notifications.md`. */
   const thread = m.parentId ? (await tx<{ actor_id: string }[]>`select * from thread_people(${m.parentId})`).map((r) => r.actor_id) : []
   const who = thread.length ? await doer(tx, ctx.actorId) : null
-  /* The message its notes are about, for an agent at work in this room:
-     a mention of it is handed to the run under way when its CLI takes one
-     (`agent_hears`, migration 355). Said for these notes only, and unsaid after. */
-  await tx`select set_config('app.said_message', ${m.id}, true)`
-  await notify(tx, ctx, {
-    objectType: 'conversation',
-    objectId: conversationId,
-    body: m.body,
-    isChat: true,
-    ...(who
-      ? {
-          also: { ids: thread, reason: 'replied' as const },
-          kind: 'replied' as const,
-          whatFor: { replied: (l) => LINES(l).replied(who(l)) },
-        }
-      : {}),
-  })
-  await tx`select set_config('app.said_message', '', true)`
+  /* The message its notes are about, for an agent at work in this room,
+     and how its writer chose to send it: a mention of it is handed to the
+     run under way, waits for the next run, or restarts it (`agent_hears`,
+     migrations 355 and 430). Said for these
+     notes only, and unsaid after. */
+  await sayingTo(tx, { message: m.id, delivery: m.delivery ?? null }, () =>
+    notify(tx, ctx, {
+      objectType: 'conversation',
+      objectId: conversationId,
+      body: m.body,
+      isChat: true,
+      ...(who
+        ? {
+            also: { ids: thread, reason: 'replied' as const },
+            kind: 'replied' as const,
+            whatFor: { replied: (l) => LINES(l).replied(who(l)) },
+          }
+        : {}),
+    }),
+  )
+  if (m.delivery === 'restart') await restarted(tx, ctx, conversationId)
   // What was sent with it says it was sent here — docs/specs/docs.md.
   await claimFiles(tx, { type: 'message', id: m.id }, m.body)
   return { project_id: conv.project_id, channel: conv.channel }

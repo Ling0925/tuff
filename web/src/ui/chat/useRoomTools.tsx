@@ -11,6 +11,7 @@ import { useSend, afterSent } from './thread.jsx'
 import { threadReady } from './threadRead.js'
 import { wordsOf } from './messageRow.jsx'
 import { NewChannel } from './newChannel.jsx'
+import type { TakeDelivery } from './agentField.jsx'
 import { RoomPeople, FirstAndMore } from './roomPeople.jsx'
 import { type ChatProps } from '../Chat.jsx'
 import { type RoomHistory } from './useRoomHistory.js'
@@ -143,7 +144,9 @@ export function useRoomTools({
   const attach = useAttach(room ? `room:${room.id}` : null)
 
   /* The room's line sends at the top level; a thread has its own. */
-  const send = useSend({ roomId, parentId: null, people: members, meId, attach, setMessages, field })
+  /* How the room's line reaches an agent at work, read when it sends. */
+  const delivery = useRef<TakeDelivery | null>(null)
+  const send = useSend({ roomId, parentId: null, people: members, meId, attach, setMessages, field, delivery })
 
   /*
    * A thread, beside the room — `docs/specs/chat-threads.md`. The message
@@ -504,6 +507,7 @@ export function useRoomTools({
     firstNew,
     attach,
     send,
+    delivery,
     head,
     shutThread,
     paneHead,

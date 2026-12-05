@@ -10,6 +10,7 @@ import { record } from './activity.js'
 import { LINES, doer, linkMentionedObjects, mentionedIds, notify, veilDocrefs } from '../notify.js'
 import { publishTo } from '../realtime.js'
 import { approvalColumn, askedNote, whoIsAsked, type Choice } from '../questions.js'
+import { type Delivery, mayRestartOn, restarted, sayingTo, workingOn } from './runner.js'
 
 /**
  * What every object a person creates has in common.
@@ -313,7 +314,10 @@ export async function addComment(
   /** A question with choices, on a task, asked of these people or of the
       task's. */
   question: { choices: Choice[]; to: string[] | null } | null = null,
-): Promise<{ id: string; quote?: string; asked?: string[] } | null | 'anchor_gone' | 'anchor_empty' | 'nobody_to_ask'> {
+  /** How it reaches an agent at work on the thing — into its run, the next
+      run, or a restart. Null: as before. */
+  delivery: Delivery | null = null,
+): Promise<{ id: string; quote?: string; asked?: string[] } | null | 'anchor_gone' | 'anchor_empty' | 'nobody_to_ask' | 'restart_refused'> {
   if (!allow(ctx, 'content.create', { inProject: true })) return null
   const id = uuidv7()
   return withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
@@ -345,6 +349,9 @@ export async function addComment(
       asked = await whoIsAsked(tx, ctx, objectId, question.to)
       if (!asked.length) return 'nobody_to_ask' as const
     }
+    /* Restart ends somebody's run: a person in person who may stop one
+       going here, asked before anything is written. */
+    if (delivery === 'restart' && !(await mayRestartOn(tx, ctx, objectId))) return 'restart_refused' as const
     /* A draft it names is named without its title. */
     const said = await veilDocrefs(tx, body)
     await tx`
@@ -364,7 +371,24 @@ export async function addComment(
       await askedNote(tx, ctx, objectId, body, asked)
     } else {
       const who = await doer(tx, ctx.actorId)
-      await notify(tx, ctx, { objectType, objectId, body, what: (l) => LINES(l).commented(who(l)), kind: 'commented' })
+      /* Written with a choice while agents work on the task: it is for
+         them, named or not — the task is what their run is about. Every
+         gate a mention meets stands. */
+      const working = delivery && objectType === 'task' ? await workingOn(tx, ctx, objectId) : []
+      /* And the comment its notes are about, for `agent_hears`: a mention
+         of an agent at work here is handed to its run, waits, or restarts
+         it, as its writer chose (migration 430). */
+      await sayingTo(tx, { comment: id, delivery }, () =>
+        notify(tx, ctx, {
+          objectType,
+          objectId,
+          body,
+          what: (l) => LINES(l).commented(who(l)),
+          kind: 'commented',
+          ...(working.length ? { also: { ids: working, reason: 'mentioned' as const } } : {}),
+        }),
+      )
+      if (delivery === 'restart') await restarted(tx, ctx, objectId)
     }
     await linkMentionedObjects(tx, ctx, { type: objectType, id: objectId }, body)
     if (await toldToProject(tx, objectType, objectId))
@@ -423,6 +447,21 @@ async function held(ctx: AuthContext, id: string) {
   })
 }
 
+/** Whether a comment waits for an agent: handed to a run going, or queued for the next. */
+async function waitsForAgent(ctx: AuthContext, id: string): Promise<boolean> {
+  const [r] = await withActor(
+    ctx.actorId,
+    ctx.workspaceId,
+    (tx) => tx<{ waits: boolean }[]>`
+      select exists (
+        select 1 from agent_run_message h join agent_run r on r.id = h.run_id
+        where h.workspace_id = ${ctx.workspaceId} and h.comment_id = ${id}
+          and h.taken_at is null and h.removed_at is null and h.fell_back_at is null
+          and r.state in ('queued', 'running')) as waits`,
+  )
+  return r?.waits === true
+}
+
 comments.patch('/comments/:id', async (c) => {
   const ctx = c.get('ctx')
   const id = c.req.param('id')
@@ -441,6 +480,9 @@ comments.patch('/comments/:id', async (c) => {
      deleting it, which no token does. One's own stays a token's to fix,
      which is what `update_comment` is for. As an announcement is; */
   if (row.author_id !== ctx.actorId && (ctx.viaMcp || ctx.viaGithub || ctx.viaImport)) return c.json(forbidden, 403)
+  /* While it waits for an agent, only its writer changes its words: they go
+     into the agent's prompt under the writer's name. */
+  if (row.author_id !== ctx.actorId && (await waitsForAgent(ctx, id))) return c.json(forbidden, 403)
 
   const done = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
     /* What it said before, held until the write, so two edits at once each

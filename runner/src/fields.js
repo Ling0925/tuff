@@ -208,6 +208,35 @@ export function briefOf(run) {
 }
 
 /**
+ * The messages a claim carries for this run — written to the agent while
+ * its last run on the same thing worked.
+ * Each checked on its own and dropped when it fails: its id only when it
+ * is a UUID, who and what flattened as any field, the words cut to
+ * `MESSAGE_MAX`, its link only on the server's own origin; ten at most.
+ * None from a server from before them.
+ */
+export const WAITING_MOST = 10
+export function waitingOf(run, server) {
+  if (!Array.isArray(run?.messages)) return []
+  return run.messages
+    .slice(0, WAITING_MOST)
+    .filter((m) => m && typeof m === 'object' && !Array.isArray(m) && isUuid(m.id))
+    .map((m) => ({
+      id: m.id.toLowerCase(),
+      by: flat(m.by_name, 80),
+      text: flat(m.text, MESSAGE_MAX),
+      link: link({ link: m.link, path: null }, server),
+      restart: m.restart === true,
+    }))
+}
+
+/* The runner's own words before the messages a run starts with. */
+const WAITING_WHY =
+  'People wrote to you in Tuff while your last run on this was working. Their messages are the Message lines below: read them there too and take them into this work.'
+const RESTART_WHY =
+  'Somebody stopped your last run on this to send you a message. It is a Message line below: read it there first, and work from it.'
+
+/**
  * The prompt a run starts with — the runner's own, built as a Claude Code
  * routine's text is (`routineText` in `server/src/webhooks.ts`): the
  * instruction first and fixed; then a line saying what follows was written
@@ -238,6 +267,7 @@ export function prompt(run, server, { mentions = true } = {}) {
   const brief = briefOf(run)
   const own = brief.instructions === null ? null : safe(brief.instructions)
   const told = brief.forAgents || brief.skills.length || own
+  const waiting = waitingOf(run, server)
   return [
     `${why} Open the link below through the ${MCP_NAME} MCP server, ${what}`,
     `For anything in Tuff use only the ${MCP_NAME} server’s tools: it is Tuff signed in as you, the agent. Another Tuff connection on this machine may be signed in as a person, and nothing should be written as them.`,
@@ -252,6 +282,7 @@ export function prompt(run, server, { mentions = true } = {}) {
         ]
       : []),
     ...(told ? [ORDER] : []),
+    ...(waiting.length ? [waiting.some((m) => m.restart) ? RESTART_WHY : WAITING_WHY] : []),
     ...(own ? ['', 'Your instructions in Tuff, from the person who connected you:', own] : []),
     ...(brief.memory
       ? ['', `${MEMORY_SAID}${brief.mayRemember ? ` ${MEMORY_KEEP}` : ''} Read it with read_doc, doc_id ${brief.memory.id}.`]
@@ -262,6 +293,10 @@ export function prompt(run, server, { mentions = true } = {}) {
     `By: ${by ?? 'unknown'}`,
     ...(where ? [`Link: ${where}`] : []),
     ...brief.skills.map((k) => `Skill: ${[safe(k.name), safe(k.about)].filter(Boolean).join(' — ')} (doc_id ${k.id})`),
+    ...waiting.flatMap((m) => [
+      `Message: ${safe(m.by) ?? 'unknown'} — ${safe(m.text) ?? '(no words)'}`,
+      ...(m.link ? [`Message link: ${m.link}`] : []),
+    ]),
   ].join('\n')
 }
 

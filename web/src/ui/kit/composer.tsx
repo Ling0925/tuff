@@ -112,7 +112,10 @@ export function Composer({
   projectId = null,
   people = [],
   autoFocus = false,
+  beside,
 }: {
+  /** Beside the send button: how it reaches an agent at work. */
+  beside?: React.ReactNode
   /** Takes the caret when it appears — the line in a card opened to write on. */
   autoFocus?: boolean
   value: string
@@ -282,6 +285,7 @@ export function Composer({
             if (e.currentTarget.value.trim() || attach.held.length > 0) send()
           }}
         />
+        {beside}
         <button
           aria-label={BAR.send}
           onClick={send}

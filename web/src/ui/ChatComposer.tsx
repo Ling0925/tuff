@@ -119,6 +119,19 @@ type Props = {
       person or agent, who is told every line anyway; `@` typed by hand
       still names them — `docs/specs/chat-composer.md`. */
   atButton?: boolean
+  /** Beside the send button, before the schedule chevron: how a message
+      reaches an agent at work here. */
+  beside?: React.ReactNode
+  /** Who the line names, as it changes: the ids of its mentions. */
+  onNames?: (ids: string[]) => void
+}
+
+/** The ids a written line names, in order, once each. */
+function namesIn(node: unknown, out: string[] = []): string[] {
+  const n = node as { type?: string; attrs?: { id?: unknown }; content?: unknown[] }
+  if (n?.type === 'mention' && typeof n.attrs?.id === 'string' && !out.includes(n.attrs.id)) out.push(n.attrs.id)
+  for (const c of n?.content ?? []) namesIn(c, out)
+  return out
 }
 
 export const ChatComposer = forwardRef<ChatComposerHandle, Props>(function ChatComposer(
@@ -140,9 +153,22 @@ export const ChatComposer = forwardRef<ChatComposerHandle, Props>(function ChatC
     onEditLast,
     onSchedule,
     atButton = true,
+    beside,
+    onNames,
   },
   ref,
 ) {
+  /* Said only when who it names changes, not on every letter. */
+  const namesRef = useRef(onNames)
+  namesRef.current = onNames
+  const namedRef = useRef('')
+  const tellNames = (e: Pick<Tip, 'getJSON'>) => {
+    if (!namesRef.current) return
+    const ids = namesIn(e.getJSON())
+    if (ids.join() === namedRef.current) return
+    namedRef.current = ids.join()
+    namesRef.current(ids)
+  }
   /* Read from a ref: the editor keeps the callbacks it was made with. */
   const typingRef = useRef(onTyping)
   typingRef.current = onTyping
@@ -393,6 +419,7 @@ export const ChatComposer = forwardRef<ChatComposerHandle, Props>(function ChatC
       setEmpty(bare(e))
       watch(e)
       keep(e)
+      tellNames(e)
       if (!bare(e)) typingRef.current?.()
     },
     onSelectionUpdate: ({ editor: e }) => {
@@ -792,7 +819,8 @@ export const ChatComposer = forwardRef<ChatComposerHandle, Props>(function ChatC
             </button>
           </span>
         ) : (
-          <span className="ml-auto flex shrink-0 items-center gap-1">
+          <span className="ml-auto flex min-w-0 shrink items-center gap-1">
+            {beside}
             {/* Sent later — before the arrow, so the arrow keeps the corner
                 the thumb and the eye go to. Always in its place, lit as the
                 arrow is, so nothing moves when words arrive. */}

@@ -329,6 +329,19 @@ export const Action = z.enum([
    */
   'agent.stop',
   /*
+   * Restarting an agent's run with a message — the run going stops and a new
+   * one starts with what was written. Asked
+   * as `agent.stop` asks: whoever may give it work there, a person in a
+   * session of their own, never an agent, never through a token.
+   */
+  'agent.restart',
+  /*
+   * Taking one's own message out of an agent's queue before its next run
+   * takes it. A write: never a read-only connection. Whose it is, the
+   * database asks (`agent_message_remove`).
+   */
+  'agent.queue',
+  /*
    * Reading what one agent did this week or month — the tasks it took and
    * finished, the questions it asked, what it spent. Whoever the Members
    * screen is open to, and whoever connected it, since it works for them;
@@ -749,6 +762,10 @@ export const NEVER_VIA_MCP: readonly Action[] = [
   'file.for_agents',
   /* Whether an agent's work goes on. */
   'agent.stop',
+  'agent.restart',
+  /* What waits for an agent's next run is changed by the person who
+     wrote it, not by a tool for them. */
+  'agent.queue',
 ]
 
 /**
@@ -773,7 +790,7 @@ const NEVER_AN_AGENT: readonly Action[] = [
   'people.invite', 'people.role', 'members.read', 'agent.connect', 'agent.manage', 'agent.remove', 'agent.work.read', 'token.issue.own',
   'channel.create', 'channel.create.workspace', 'channel.delete', 'task.delete', 'file.delete', 'event.delete', 'file.share', 'post.publish', 'time.any', 'feedback.manage',
   'instance', 'task.remind', 'message.remind', 'post.remind', 'post.seen', 'file.seen', 'message.schedule', 'task.schedule', 'hook.manage', 'question.answer', 'workspace.leave', 'channel.leave', 'list.agent',
-  'file.for_agents', 'approval.answer', 'pull.merge', 'agent.stop',
+  'file.for_agents', 'approval.answer', 'pull.merge', 'agent.stop', 'agent.restart',
 ]
 
 /*
@@ -959,6 +976,11 @@ export function can(action: Action, input: PermissionInput): boolean {
     if (input.agent === true || input.viaMcp === true || input.viaTool === true) return false
     return can('agent.give', input)
   }
+  /* Restart is a stop and a new run: asked as Stop is. */
+  if (action === 'agent.restart') return can('agent.stop', input)
+  /* One's own message out of an agent's queue: anybody in the workspace who
+     writes; a read-only connection was refused above. */
+  if (action === 'agent.queue') return role === 'owner' || role === 'member'
   /* And only an agent says what it is doing. */
   if (action === 'agent.status' && input.agent !== true) return false
   /* Asked about a project the token was not made for, every answer is no:
