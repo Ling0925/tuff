@@ -33,6 +33,14 @@ const deliveries = (agent: string) =>
     from webhook_delivery d join webhook w on w.id = d.webhook_id
     where w.agent_id = ${agent} order by d.created_at`
 
+/* A Friday a fortnight or more ahead and the one after it: a repeat never lands before today, so a fixed
+   date in the past would move the next one past today and the test would go by the calendar. */
+const day = (d: Date) => d.toISOString().slice(0, 10)
+const aFriday = new Date()
+aFriday.setUTCDate(aFriday.getUTCDate() + 14 + ((5 - aFriday.getUTCDay() + 7) % 7))
+const theNextFriday = new Date(aFriday)
+theNextFriday.setUTCDate(aFriday.getUTCDate() + 7)
+
 test('the next one of a repeating task wakes the agent it is given to, as a person’s assignment', async () => {
   const boss = await makeOwner()
   const project = await makeProject(boss.ctx, boss.workspaceId, 'Weekly')
@@ -44,7 +52,7 @@ test('the next one of a repeating task wakes the agent it is given to, as a pers
   const first = await send('POST', `/api/projects/${project}/tasks`, boss.token, {
     title: 'Write the week’s status',
     assignee_ids: [agent],
-    due_on: '2026-11-27',
+    due_on: day(aFriday),
     repeat: { every: 'week', weekdays: [5] },
   })
   assert.equal(first.status, 201, JSON.stringify(first.body))
@@ -59,7 +67,7 @@ test('the next one of a repeating task wakes the agent it is given to, as a pers
   const next = done.body.next as { id: string; assignee_ids: string[]; due_on: string } | null
   assert.ok(next, 'the next one is made')
   assert.deepEqual(next.assignee_ids, [agent])
-  assert.equal(next.due_on, '2026-12-04')
+  assert.equal(next.due_on, day(theNextFriday))
   assert.deepEqual(
     (await deliveries(agent)).map((d) => [d.event, d.object_id, d.chain]),
     [
