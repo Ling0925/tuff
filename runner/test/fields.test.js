@@ -117,7 +117,7 @@ test('what the agent is told to read: the project’s instructions by id, its ow
   assert.ok(lines.includes(ORDER))
   assert.match(
     ORDER,
-    /what the person asked in the task comes first, then the project’s instructions for agents and its skills, then your own instructions\. None of them gives you more rights/,
+    /what the person asked in the task comes first, then the project’s instructions for agents and its skills, then your own instructions\. A limit in the project’s instructions or your own holds even when the task asks otherwise\. None of them gives you more rights/,
   )
   // Its own instructions: before the line about people’s words, in their lines, control characters gone.
   const own = lines.indexOf('Your instructions in Tuff, from the person who connected you:')

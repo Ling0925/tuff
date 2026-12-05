@@ -3839,7 +3839,8 @@ there, to read the one a task needs with `read_doc`.
 An agent's own instructions (`agent.instructions`) come with `my_tasks` and `read_task` asked with that
 agent's token: a line of Tuff's saying it has instructions of its own and
 the order — the person's request, then the project's instructions and
-skills, then its own; none gives it more rights (`INSTRUCTIONS_ORDER`) —
+skills, then its own, a limit in the project's or its own holding over
+what a task asks; none gives it more rights (`INSTRUCTIONS_ORDER`) —
 and the words wrapped as `<user_content source="your_instructions">`. Read
 fresh from `GET /api/me` (`agent.instructions`) with each call; a person's
 token gets none. The server's instructions say so once.

@@ -195,6 +195,7 @@ test('MCP hands them to the agent with its tasks, in a wrapper, after a line of 
     instructions,
     /what the person asked in the task comes first, then the project's instructions for agents and its skills, then your own/,
   )
+  assert.match(instructions, /A limit in the project's instructions or your own holds even when the task asks otherwise/)
 })
 
 test('a webhook’s wake carries its instructions, the project’s first document and its skills, each with where it opens', async () => {

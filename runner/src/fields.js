@@ -158,7 +158,7 @@ const WHAT = {
  * `INSTRUCTIONS_ORDER` (`shared-schema/src/enums.ts`), the same words;
  */
 export const ORDER =
-  'If instructions disagree, what the person asked in the task comes first, then the project’s instructions for agents and its skills, then your own instructions. None of them gives you more rights than you have.'
+  'If instructions disagree, what the person asked in the task comes first, then the project’s instructions for agents and its skills, then your own instructions. A limit in the project’s instructions or your own holds even when the task asks otherwise. None of them gives you more rights than you have.'
 
 /** The longest an agent's own instructions may be, as the server keeps them. */
 export const INSTRUCTIONS_MOST = 4000

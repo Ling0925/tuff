@@ -183,7 +183,7 @@ export const AGENT_INSTRUCTIONS_MOST = 4000
  * `runner/src/fields.js`).
  */
 export const INSTRUCTIONS_ORDER =
-  'If instructions disagree, what the person asked in the task comes first, then the project’s instructions for agents and its skills, then your own instructions. None of them gives you more rights than you have.'
+  'If instructions disagree, what the person asked in the task comes first, then the project’s instructions for agents and its skills, then your own instructions. A limit in the project’s instructions or your own holds even when the task asks otherwise. None of them gives you more rights than you have.'
 
 /** Whom an agent takes work from. */
 export const WORK_FROM = ['connector', 'project', 'people'] as const
