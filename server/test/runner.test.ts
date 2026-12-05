@@ -187,11 +187,13 @@ test('a wake of a runner agent is a run, not a delivery; its runner says hello, 
     (await send('POST', `/api/runner/runs/${queued!.id}/steps`, agent.token, { steps: [{ seq: 3, kind: 'text', title: 'late' }] })).status,
     409,
   )
-  const spend = await owner<{ client: string; tokens: string; session: string; actor_id: string }[]>`
-    select client, tokens::text, session, actor_id from task_spend where task_id = ${t} and deleted_at is null`
+  /* Keyed by the run in a column of its own, with no session a client's
+     report could land on — migration 402. */
+  const spend = await owner<{ client: string; tokens: string; session: string | null; run_id: string; actor_id: string }[]>`
+    select client, tokens::text, session, run_id, actor_id from task_spend where task_id = ${t} and deleted_at is null`
   assert.deepEqual(
     spend.map((s) => ({ ...s })),
-    [{ client: 'Claude Code', tokens: '6200', session: `run:${queued!.id}`, actor_id: agent.id }],
+    [{ client: 'Claude Code', tokens: '6200', session: null, run_id: queued!.id, actor_id: agent.id }],
   )
 
   // The task's read carries it, and its runs list it.

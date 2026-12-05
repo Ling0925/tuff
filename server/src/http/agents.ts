@@ -327,6 +327,14 @@ agents.post('/agents', async (c) => {
       select agent_connect(${id}, ${body.data.name}, ${projects}::uuid[], ${body.data.reach}, ${AGENT_RIGHTS}::text[],
                            ${url}, ${secret}) as ok`
     if (!r?.ok) return false
+    /* Read only from the start, when the window said so — in this
+       transaction, so an agent is never left with full access when this
+       step fails. It only narrows;
+       giving full access back is the sign-in role's alone. */
+    if (body.data.read_only === true) {
+      const [ro] = await tx<{ ok: boolean }[]>`select agent_born_read_only(${id}) as ok`
+      if (!ro?.ok) throw new Error('agent_born_read_only refused the agent it was connecting')
+    }
     if (shape === 'claude_routine') await tx`select agent_webhook_shape(${id}, ${shape})`
     if (keyed) await tx`select * from agent_webhook_authorization(${id}, ${seal('webhook', keyed)})`
     /* Whether it holds the receiver's key, never the key. */
@@ -343,14 +351,13 @@ agents.post('/agents', async (c) => {
   /* The same answer for a project somebody is not on as for one that is not
      there: which projects exist is not this endpoint's to tell. */
   if (!made) return c.json(notTheirs, 404)
-  /* Read only from the start, when the window said so — before its first
-     token exists, so no request of it ever writes. */
-  if (body.data.read_only === true) {
-    await asAuthActor(ctx.actorId, ctx.workspaceId, (tx) => tx`select agent_set_read_only(${id}, true)`)
-  }
   /* No list on its token: what an agent reaches is its places, which its
      page changes after this. A list here
-     would now bound it to the projects it was born with — migration 191. */
+     would now bound it to the projects it was born with — migration 191.
+     Not read-only of its own: the agent's word, set above in the same
+     transaction that made it, already holds it, and a token marked so
+     would stay read-only when whoever connected the agent gives it full
+     access on its page. */
   const token = await issueApiToken(id, ctx.workspaceId, body.data.name, [], TOKEN_DAYS, ctx.checkedAt ?? null)
   return c.json({ agent_id: id, token, ...(secret ? { secret } : {}) }, 201)
 })

@@ -11,7 +11,7 @@ import { agentGone } from '../presence.js'
 import { aiBudgetCrossed } from '../notify.js'
 import { record } from './activity.js'
 import { pageSize, timeCursor } from './limits.js'
-import { AGENT_MODEL, RUNNER_HELD_KINDS, RunnerCliName } from '@tracker/shared-schema'
+import { AGENT_MODEL, RUNNER_HELD_KINDS, RunnerCliName, SPEND_COST_MOST, SPEND_TOKENS_MOST } from '@tracker/shared-schema'
 
 type Vars = { ctx: AuthContext }
 
@@ -670,10 +670,14 @@ const CLIENT: Record<RunnerCliName, string> = {
 /**
  * How a run ended — once: a finished run is `409`. Tokens and cost also
  * become a spend line on its task, keyed by the
- * run — `run:<id>` — so "AI spend" and the agent's week count each run
+ * run — its own `run_id` — so "AI spend" and the agent's week count each run
  * once. Not by the CLI's session: a run that resumes the last one keeps its
  * session id and reports only its own spend, so a line by session was
  * overwritten by every run after it, and a task's spend was its last run's.
+ * Nor by a `session` of `run:<id>`, as it was: that is the column a
+ * client's report is keyed by, and an agent reporting under its run's
+ * session replaced the line its runner measured (migration 402). A run's
+ * line has no session, so no report can land on it.
  */
 runner.post('/runner/runs/:id/finish', async (c) => {
   const ctx = c.get('ctx')
@@ -697,21 +701,29 @@ runner.post('/runner/runs/:id/finish', async (c) => {
         tokens_cache_read = ${b.tokens?.cache_read ?? null}, tokens_cache_write = ${b.tokens?.cache_write ?? null},
         cost_usd = ${cost}
       where id = ${run.id}`
-    const tokens = b.tokens ? b.tokens.input + b.tokens.output + (b.tokens.cache_read ?? 0) + (b.tokens.cache_write ?? 0) : 0
+    const all = b.tokens ? b.tokens.input + b.tokens.output + (b.tokens.cache_read ?? 0) + (b.tokens.cache_write ?? 0) : 0
+    /* No more than one line may say, as a client's report: what the run
+       says beyond it is still on the run, not in the spend. */
+    const tokens = Math.min(all, SPEND_TOKENS_MOST)
+    const lineCost = cost == null ? null : Math.min(cost, SPEND_COST_MOST)
     /* A spend line as its own client would have sent it, under the right
        that writes it (`spend.record`); an agent taken off the project since
        is written none. */
-    if (run.object_type === 'task' && run.project_id && (tokens > 0 || (cost ?? 0) > 0) && allowIn(ctx, 'spend.record', run.project_id)) {
+    if (
+      run.object_type === 'task' &&
+      run.project_id &&
+      (tokens > 0 || (lineCost ?? 0) > 0) &&
+      allowIn(ctx, 'spend.record', run.project_id)
+    ) {
       const client = CLIENT[(run.cli ?? 'claude') as RunnerCliName] ?? CLIENT.claude
-      const line = `run:${run.id}`
       await tx
         .savepoint(
           (sp) => sp`
-          insert into task_spend (id, workspace_id, project_id, task_id, actor_id, client, model, tokens, cost_usd, session)
+          insert into task_spend (id, workspace_id, project_id, task_id, actor_id, client, model, tokens, cost_usd, run_id)
           select ${uuidv7()}, ${ctx.workspaceId}, t.project_id, t.id, ${ctx.actorId}, ${client}, ${b.model ?? null},
-                 ${tokens}, ${cost}, ${line}
+                 ${tokens}, ${lineCost}, ${run.id}
           from task t where t.id = ${run.object_id} and t.deleted_at is null
-          on conflict (task_id, actor_id, client, session) where session is not null and deleted_at is null
+          on conflict (run_id) where run_id is not null and deleted_at is null
           do update set tokens = excluded.tokens, cost_usd = excluded.cost_usd, model = excluded.model`,
         )
         .catch(() => {})

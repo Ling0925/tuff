@@ -5,6 +5,9 @@ import { Action, can, DEFAULT_SETTINGS, READ_ONLY_MAY } from '@tracker/shared-sc
 import { app } from '../src/http/routes.js'
 import { closeRealtime } from '../src/realtime.js'
 import { startSession } from '../src/auth/flows.js'
+import { again, authenticate } from '../src/auth/context.js'
+import { withActor } from '../src/db.js'
+import { typed } from '../src/typing.js'
 import { addPerson, asTableOwner, bearerFor, closeDb, makeOwner, makeProject, uuidv7 } from './helpers.js'
 
 after(async () => {
@@ -158,8 +161,13 @@ test('a read-only token made by hand reads, and every write is refused as read_o
   // What its client spent is still told: a meter reading, which a budget counts.
   const spent = await send('POST', `/api/tasks/${p.task}/spend`, reader, { client: 'Claude Code', tokens: 1200 })
   assert.equal(spent.status, 201, JSON.stringify(spent.body))
-  // And its own notes are marked read.
-  assert.equal((await send('POST', '/api/inbox/read', reader, {})).status, 200)
+  // But a person's notes are not marked read by a token that only reads:
+  // they are what the person has not seen yet.
+  for (const body of [{}, { all: true }]) {
+    const r = await send('POST', '/api/inbox/read', reader, body)
+    assert.equal(r.status, 403, JSON.stringify(r.body))
+    assert.equal((r.body.error as { code: string }).code, 'read_only')
+  }
 
   // A full-access token of the same person writes as before.
   const full = (await send('POST', '/api/tokens', p.boss.token, { name: 'Writer' })).body.token as string
@@ -257,8 +265,12 @@ test('a read-only agent: its token, a connector signed in as it, and who may swi
   for (const [method, path, body] of writes(p)) {
     assert.equal((await send(method, path, token, body)).status, 403, `${method} ${path}`)
   }
-  // What it says it is doing is about itself.
+  // What it says it is doing is about itself, and so are its own notes.
   assert.equal((await send('PUT', '/api/me/status', token, { task_id: p.task, doing: 'Reading the task' })).status, 200)
+  assert.equal((await send('POST', '/api/inbox/read', token, { all: true })).status, 200)
+  // Made so in the transaction that connected it.
+  const [ro] = await asTableOwner()<{ read_only: boolean }[]>`select read_only from agent where actor_id = ${agent}`
+  assert.equal(ro?.read_only, true)
   const row = ((await send('GET', '/api/agents', own)).body.agents as { actor_id: string; read_only: boolean }[]).find(
     (a) => a.actor_id === agent,
   )!
@@ -295,4 +307,33 @@ test('an agent of another workspace is not switched from here', async () => {
   const made = await send('POST', '/api/agents', other.token, { name: 'Theirs', project_ids: [theirs], reach: 'mcp' })
   assert.equal(made.status, 201)
   assert.equal((await send('PUT', `/api/agents/${made.body.agent_id as string}/access`, p.boss.token, { read_only: true })).status, 404)
+})
+
+test('a socket asks again whether its own token only reads, and nobody is answered about anybody else’s', async () => {
+  const p = await aPlace()
+  const full = (await send('POST', '/api/tokens', p.boss.token, { name: 'Writer' })).body.token as string
+  const ctx = await authenticate(`Bearer ${full}`)
+  assert.ok(ctx && !ctx.readOnly)
+  const listed = (await send('GET', '/api/tokens', p.boss.token)).body.tokens as { id: string; name: string }[]
+  const id = listed.find((x) => x.name === 'Writer')!.id
+  assert.equal((await send('PATCH', `/api/tokens/${id}`, p.boss.token, { read_only: true })).status, 200)
+  // Its own: read only from the next look.
+  assert.equal((await again(ctx!))?.readOnly, true)
+  // Somebody else's, in the same workspace or not: nothing to say.
+  const member = await addPerson(p.boss.ctx, p.boss.workspaceId, 'member', [p.project])
+  const [r] = await withActor(member.actorId, p.boss.workspaceId, (tx) => tx<{ ro: boolean }[]>`select auth_token_read_only(${id}) as ro`)
+  assert.equal(r?.ro, false)
+})
+
+test('a read-only connection is not heard typing in a room', async () => {
+  const p = await aPlace()
+  const reader = (await send('POST', '/api/tokens', p.boss.token, { name: 'Reader', read_only: true })).body.token as string
+  const ctx = await authenticate(`Bearer ${reader}`)
+  assert.equal(ctx?.readOnly, true)
+  const room = uuidv7()
+  await asTableOwner()`insert into conversation (id, workspace_id, project_id, name)
+    values (${room}, ${p.boss.workspaceId}, ${p.project}, 'general')`
+  assert.equal(await typed(ctx!, room, 'typing'), false)
+  // The same person, writing: heard.
+  assert.equal(await typed({ ...ctx!, readOnly: false }, room, 'typing'), true)
 })

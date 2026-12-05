@@ -1,4 +1,4 @@
-import { rightsOfItsMaker } from '@tracker/shared-schema'
+import { rightsOfItsMaker, SPEND_COST_MOST, SPEND_TOKENS_MOST, SpendReport } from '@tracker/shared-schema'
 import { Hono } from 'hono'
 import { z } from 'zod'
 import { v7 as uuidv7 } from 'uuid'
@@ -407,6 +407,13 @@ overview.delete('/time/:id', async (c) => {
 
 /* ------------------------------------------------------------- AI spend */
 
+const runSession = {
+  error: { code: 'invalid', message: 'A session can’t start with “run:”. Those lines are written by the runner.' },
+} as const
+const tooMuch = {
+  error: { code: 'invalid', message: 'One report can say at most 1,000,000,000 tokens and $10,000.' },
+} as const
+
 /**
  * What an AI tool spent on a task, sent by the tool's own client — Tuff
  * cannot see tokens. Kept beside the hours and asked the same right:
@@ -416,22 +423,29 @@ overview.delete('/time/:id', async (c) => {
  * `session`, a report replaces the earlier one from the same person,
  * client and session on the task — a hook sends the running total after
  * every reply, and adding them up would count the first reply twenty times.
+ * A runner's line is keyed by its run in a column of its own and has no
+ * session, so no report lands on it; a session starting `run:`, which is
+ * how those lines were keyed until migration 402, is refused outright.
+ *
+ * One line says at most `SPEND_TOKENS_MOST` tokens and `SPEND_COST_MOST`
+ * dollars: a project's AI budget counts every line, and one made-up number
+ * spent it for the month.
  *
  * Not in the feed: a hook reporting after every reply would bury it.
  */
 overview.post('/tasks/:id/spend', async (c) => {
   const ctx = c.get('ctx')
   const taskId = c.req.param('id')
-  const body = z
-    .object({
-      client: z.string().trim().min(1).max(60),
-      model: z.string().trim().min(1).max(100).nullish(),
-      tokens: z.int().min(0).max(Number.MAX_SAFE_INTEGER),
-      cost_usd: z.number().min(0).lt(100_000_000).nullish(),
-      session: z.string().trim().min(1).max(200).nullish(),
-    })
-    .refine((b) => b.tokens > 0 || (b.cost_usd ?? 0) > 0)
-    .safeParse(await c.req.json().catch(() => ({})))
+  const raw = (await c.req.json().catch(() => ({}))) as unknown
+  const session = (raw as { session?: unknown } | null)?.session
+  if (typeof session === 'string' && /^run:/i.test(session.trim())) return c.json(runSession, 400)
+  const said = raw as { tokens?: unknown; cost_usd?: unknown } | null
+  if (
+    (typeof said?.tokens === 'number' && said.tokens > SPEND_TOKENS_MOST) ||
+    (typeof said?.cost_usd === 'number' && said.cost_usd > SPEND_COST_MOST)
+  )
+    return c.json(tooMuch, 400)
+  const body = SpendReport.safeParse(raw)
   if (!body.success || !z.uuid().safeParse(taskId).success) return c.json({ error: { code: 'invalid' } }, 400)
   const b = body.data
 

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { app } from '../src/http/routes.js'
 import { RUNNER } from '../src/http/runner.js'
 import { closeRealtime } from '../src/realtime.js'
+import { withActor } from '../src/db.js'
 import { startSession } from '../src/auth/flows.js'
 import { addManager, addPerson, asTableOwner, bearerFor, closeDb, makeOwner, makeProject } from './helpers.js'
 
@@ -193,4 +194,112 @@ test('a spent budget holds a runner’s new runs on the project, and raising it 
   assert.equal(read.spent.tokens, 1100)
   assert.equal(read.reached, true)
   assert.ok((await notes(p.project)).some((n) => n.kind === 'ai_budget_reached'))
+})
+
+/** A runner agent on the project, with a run on a task it was given, claimed and going. */
+async function aRunGoing(p: Awaited<ReturnType<typeof aProject>>) {
+  assert.equal((await send('PATCH', `/api/people/${p.manager.actorId}`, p.boss.token, { may_connect_agents: true })).status, 200)
+  const own = (await startSession(p.manager.actorId, p.boss.workspaceId, {}, null)).access_token
+  const made = await send('POST', '/api/agents', own, { name: 'Runner', project_ids: [p.project], reach: 'runner' })
+  assert.equal(made.status, 201, JSON.stringify(made.body))
+  const agent = { id: made.body.agent_id as string, token: made.body.token as string }
+  await send('POST', '/api/runner/hello', agent.token, {
+    machine: 'MacBook-Pro',
+    version: '0.1.0',
+    clis: [{ name: 'claude', version: '2.1.332', path: '/usr/local/bin/claude', outdated: false, others: [] }],
+    running: [],
+  })
+  const given = await send('POST', `/api/projects/${p.project}/tasks`, own, { title: 'Fix the build', assignee_ids: [agent.id] })
+  assert.equal(given.status, 201)
+  const took = await send('POST', '/api/runner/claim', agent.token, { machine: 'MacBook-Pro', cli: 'claude', cli_version: '2.1.332' })
+  assert.equal(took.status, 200, JSON.stringify(took.body))
+  return { agent, task: given.body.id as string, run: (took.body.run as { id: string }).id }
+}
+
+test('an agent cannot replace the spend line its runner measured, and so cannot lift a spent budget', async () => {
+  const p = await aProject()
+  const { agent, task, run } = await aRunGoing(p)
+  assert.equal((await send('PUT', `/api/projects/${p.project}/ai-budget`, p.managerT, { tokens: 1_000_000, cost_usd: null })).status, 200)
+  const done = await send('POST', `/api/runner/runs/${run}/finish`, agent.token, {
+    outcome: 'done',
+    tokens: { input: 900_000, output: 100_000 },
+  })
+  assert.equal(done.status, 200, JSON.stringify(done.body))
+  type Read = { reached: boolean; spent: { tokens: number } }
+  const before = (await send('GET', `/api/projects/${p.project}/ai-budget`, p.memberT)).body as Read
+  assert.equal(before.spent.tokens, 1_000_000)
+  assert.equal(before.reached, true)
+
+  // The agent reports under the run's old key, as its client could: refused, in words.
+  for (const session of [`run:${run}`, `RUN:${run}`, ` run:${run}`]) {
+    const w = await send('POST', `/api/tasks/${task}/spend`, agent.token, { client: 'Claude Code', tokens: 1, session })
+    assert.equal(w.status, 400, `${session}: ${JSON.stringify(w.body)}`)
+    assert.match((w.body.error as { message: string }).message, /run:/)
+  }
+  // A report under any other session is a line of its own, never the run's.
+  const other = await send('POST', `/api/tasks/${task}/spend`, agent.token, { client: 'Claude Code', tokens: 1, session: run })
+  assert.equal(other.status, 201)
+
+  const after = (await send('GET', `/api/projects/${p.project}/ai-budget`, p.memberT)).body as Read
+  assert.equal(after.spent.tokens, 1_000_001)
+  assert.equal(after.reached, true)
+
+  // The run's line is keyed by the run in a column of its own, and has no session to be found by.
+  const lines = await asTableOwner()<{ run_id: string | null; session: string | null; tokens: string }[]>`
+    select run_id, session, tokens::text from task_spend where task_id = ${task} and deleted_at is null order by created_at`
+  assert.deepEqual(
+    lines.map((l) => ({ ...l })),
+    [
+      { run_id: run, session: null, tokens: '1000000' },
+      { run_id: null, session: run, tokens: '1' },
+    ],
+  )
+})
+
+test('one spend line says at most a billion tokens and $10,000, a read-only token’s too, and that one still counts', async () => {
+  const p = await aProject()
+  assert.equal((await send('PUT', `/api/projects/${p.project}/ai-budget`, p.managerT, { tokens: null, cost_usd: 500 })).status, 200)
+  const made = await send('POST', '/api/tokens', p.memberT, { name: 'Reader', read_only: true })
+  assert.equal(made.status, 201, JSON.stringify(made.body))
+  const reader = made.body.token as string
+  type Read = { reached: boolean; spent: { tokens: number; cost_usd: number } }
+
+  // One made-up number does not spend the month.
+  for (const said of [
+    { client: 'x', tokens: Number.MAX_SAFE_INTEGER, cost_usd: 99_999_999 },
+    { client: 'x', tokens: 1_000_000_001 },
+    { client: 'x', tokens: 1, cost_usd: 10_000.01 },
+  ]) {
+    const w = await send('POST', `/api/tasks/${p.task}/spend`, reader, said)
+    assert.equal(w.status, 400, JSON.stringify(said))
+  }
+  let read = (await send('GET', `/api/projects/${p.project}/ai-budget`, p.memberT)).body as Read
+  assert.deepEqual(read.spent, { tokens: 0, cost_usd: 0 })
+  assert.equal(read.reached, false)
+
+  // What a read-only connection's client spent is counted like anybody's, up to the cap.
+  assert.equal(
+    (await send('POST', `/api/tasks/${p.task}/spend`, reader, { client: 'Claude Code', tokens: 1200, cost_usd: 1.5 })).status,
+    201,
+  )
+  assert.equal((await send('POST', `/api/tasks/${p.task}/spend`, reader, { client: 'Claude Code', tokens: 1_000_000_000 })).status, 201)
+  read = (await send('GET', `/api/projects/${p.project}/ai-budget`, p.memberT)).body as Read
+  assert.deepEqual(read.spent, { tokens: 1_000_001_200, cost_usd: 1.5 })
+  assert.equal(read.reached, false)
+
+  // The database asks the same of a line written round the endpoint.
+  await assert.rejects(
+    asTableOwner()`insert into task_spend (id, workspace_id, project_id, task_id, actor_id, client, tokens)
+      values (gen_random_uuid(), ${p.boss.workspaceId}, ${p.project}, ${p.task}, ${p.member.actorId}, 'x', 2000000000)`,
+    (e: { code?: string }) => e.code === '23514',
+  )
+})
+
+test('whom a crossed line is told to is answered only for a project the caller can see', async () => {
+  const p = await aProject()
+  const elsewhere = await makeProject(p.boss.ctx, p.boss.workspaceId, 'Not theirs')
+  const ask = (actor: string, project: string) =>
+    withActor(actor, p.boss.workspaceId, (tx) => tx<{ id: string }[]>`select ai_budget_told(${project}) as id`)
+  assert.ok((await ask(p.member.actorId, p.project)).some((r) => r.id === p.boss.ctx.actorId))
+  assert.deepEqual([...(await ask(p.member.actorId, elsewhere))], [])
 })

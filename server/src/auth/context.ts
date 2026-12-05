@@ -1,6 +1,6 @@
 import type { z } from 'zod'
 import { agentHere } from '../presence.js'
-import { boardPool, sql, type Sql } from '../db.js'
+import { boardPool, sql, withActor, type Sql } from '../db.js'
 import { Action, can, DEFAULT_SETTINGS, WorkspaceSettings, type Role, type PermissionInput } from '@tracker/shared-schema'
 import { verifyAccessToken } from './tokens.js'
 import { hashToken } from './crypto.js'
@@ -327,9 +327,11 @@ export async function again(ctx: AuthContext): Promise<AuthContext | null> {
   /* And whether its token only reads now: an agent switched to Read only
      while a document's socket is open stops typing at the next edit.
      Never widened here: read-only once,
-     read-only for the connection. */
+     read-only for the connection. Asked as the token's person, in their
+     workspace: the function answers about the caller's own token alone. */
   if (ctx.tokenId && !ctx.readOnly) {
-    const [r] = await sql<{ ro: boolean }[]>`select auth_token_read_only(${ctx.tokenId}) as ro`
+    const tokenId = ctx.tokenId
+    const [r] = await withActor(ctx.actorId, ctx.workspaceId, (tx) => tx<{ ro: boolean }[]>`select auth_token_read_only(${tokenId}) as ro`)
     if (r?.ro === true) return { ...ctx, ...fresh, readOnly: true }
   }
   return { ...ctx, ...fresh }

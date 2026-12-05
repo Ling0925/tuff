@@ -18,6 +18,8 @@ import {
   Priority,
   ProjectTemplate,
   Repeat,
+  SPEND_COST_MOST,
+  SPEND_TOKENS_MOST,
 } from '@tracker/shared-schema'
 import { z } from 'zod'
 import { EDITS_MOST, keepSaid, type Node as Block, WORDS_MOST } from './edits.js'
@@ -1205,12 +1207,12 @@ export function tuffServer(given: Call, site: string, reader?: Reader, { readOnl
    */
   made.record_spend = server.tool(
     'record_spend',
-    'Record the AI tokens spent on a task, and their cost if known — by its id or its handle, like ACM-41. client is what spent them as a person reads it (Claude Code, Cursor, ChatGPT); tokens counts everything read and written, cache reads included; cost_usd in US dollars. Give session (your own id for the run) to report a running total: a later report with the same session replaces the earlier one instead of adding to it.',
+    'Record the AI tokens spent on a task, and their cost if known — by its id or its handle, like ACM-41. client is what spent them as a person reads it (Claude Code, Cursor, ChatGPT); tokens counts everything read and written, cache reads included; cost_usd in US dollars. Give session (your own id for the run, not starting with run:) to report a running total: a later report with the same session replaces the earlier one instead of adding to it. One report says at most 1,000,000,000 tokens and $10,000.',
     {
       task: z.string(),
       client: z.string().min(1).max(60),
-      tokens: z.int().min(0).max(Number.MAX_SAFE_INTEGER),
-      cost_usd: z.number().min(0).lt(100_000_000).optional(),
+      tokens: z.int().min(0).max(SPEND_TOKENS_MOST),
+      cost_usd: z.number().min(0).max(SPEND_COST_MOST).optional(),
       model: z.string().min(1).max(100).optional(),
       session: z.string().min(1).max(200).optional(),
     },

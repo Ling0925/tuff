@@ -688,8 +688,17 @@ app.use('/api/*', async (c, next) => {
      would have asked. Only the few
      requests about the caller itself pass, and each asks `can()` its own
      way: the runner's record (`agent.run`), its status (`agent.status`),
-     what its client spent (`spend.record`), its own notes marked read. */
-  if (ctx.readOnly && c.req.method !== 'GET' && c.req.method !== 'HEAD' && !ABOUT_ITSELF.test(c.req.path) && !allow(ctx, 'write'))
+     what its client spent (`spend.record`) — and, for an agent, its own
+     notes marked read. A person's read-only token does not clear the
+     person's bell: those notes are what the person has not seen yet. */
+  if (
+    ctx.readOnly &&
+    c.req.method !== 'GET' &&
+    c.req.method !== 'HEAD' &&
+    !ABOUT_ITSELF.test(c.req.path) &&
+    !(ctx.agent && AN_AGENTS_OWN.test(c.req.path)) &&
+    !allow(ctx, 'write')
+  )
     return c.json(READ_ONLY, 403)
   /* Kept short: it travels inside an 8 kB NOTIFY payload with the event. */
   const tab = c.req.header('x-tab')
@@ -701,7 +710,10 @@ app.use('/api/*', async (c, next) => {
 
 /* What a read-only connection may still send — each about the caller
    itself, each asking `can()` in its handler. */
-const ABOUT_ITSELF = /^\/api\/(runner\/(hello|bye|claim|runs\/[^/]+\/(steps|finish))|me\/status|tasks\/[^/]+\/spend|inbox\/read)$/
+const ABOUT_ITSELF = /^\/api\/(runner\/(hello|bye|claim|runs\/[^/]+\/(steps|finish))|me\/status|tasks\/[^/]+\/spend)$/
+/* And an agent's own notes marked read: an agent's inbox is its own work
+   list, and nobody else reads it. */
+const AN_AGENTS_OWN = /^\/api\/inbox\/read$/
 export const READ_ONLY = {
   error: { code: 'read_only', message: 'This connection can only read. Whoever connected it can give it full access.' },
 } as const
