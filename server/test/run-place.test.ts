@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import postgres from 'postgres'
 import { app } from '../src/http/routes.js'
 import { closeRealtime } from '../src/realtime.js'
+import { withActor } from '../src/db.js'
 import { addPerson, bearerFor, closeDb, makeOwner, makeProject } from './helpers.js'
 
 /*
@@ -57,6 +58,14 @@ test('a queued run behind a full agent says its place, counted over runs the rea
   const bobT = await bearerFor(bob.actorId, boss.workspaceId)
   assert.equal((await runOf(third, bobT)).place, 2)
   assert.equal((await send('GET', `/api/tasks/${elsewhere}/runs`, bobT)).status, 404)
+  // Asked directly about the run he cannot see, the count says nothing (migration 399).
+  const [hiddenRun] = await owner<{ id: string }[]>`select id from agent_run where agent_id = ${agent} and object_id = ${elsewhere}`
+  const [asked] = await withActor(
+    bob.actorId,
+    boss.workspaceId,
+    (tx) => tx<{ place: number | null }[]>`select agent_run_place(${hiddenRun!.id}) as place`,
+  )
+  assert.equal(asked!.place, null)
 
   // Room for more: nobody waits in line.
   await owner`update agent set concurrency = 8 where actor_id = ${agent}`

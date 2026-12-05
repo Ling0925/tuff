@@ -973,19 +973,34 @@ agents.post('/agents/:id/stop', async (c) => {
       const [room] = await tx<{ project_id: string | null }[]>`select project_id from conversation where id = ${object}`
       project = room?.project_id ?? null
     }
+    /* The agent where a wake would reach it — on the thing's project, or
+       in a room outside every project — or it was never at work there and
+       is not here to stop (agent_stop_work asks again). */
+    const [there] = project
+      ? await tx<{ ok: boolean }[]>`
+          select exists (select 1 from project_member
+                         where project_id = ${project} and actor_id = ${id} and deleted_at is null) as ok`
+      : await tx<{ ok: boolean }[]>`
+          select exists (select 1 from conversation_member
+                         where conversation_id = ${object} and actor_id = ${id}
+                           and deleted_at is null and joined_at is not null) as ok`
+    if (!there?.ok) return 'missing' as const
     if (!mayStopAgent(ctx, a, await connectorOf(tx, ctx))) return 'forbidden' as const
     if (project !== null && !allowIn(ctx, 'content.create', project)) return 'forbidden' as const
     if (a.reach === 'runner') return 'runner' as const
-    const [s] = await tx<{ project_id: string | null; had_status: boolean; sent: boolean }[]>`
+    const [s] = await tx<{ project_id: string | null; had_status: boolean; sent: boolean; fresh: boolean }[]>`
       select * from agent_stop_work(${id}, ${type}, ${object})`
     if (!s) return 'forbidden' as const
-    await record(tx, ctx, 'agent.work_stopped', {
-      projectId: project,
-      objectType: type,
-      objectId: object,
-      meta: { agent_id: id, name: a.name },
-      feedOnly: true,
-    })
+    /* Pressed again while the stop holds: the first press stands, and the
+       feed says it once (migration 399). */
+    if (s.fresh)
+      await record(tx, ctx, 'agent.work_stopped', {
+        projectId: project,
+        objectType: type,
+        objectId: object,
+        meta: { agent_id: id, name: a.name },
+        feedOnly: true,
+      })
     /* The screens let its line go: the task's project, or the room's own topic. */
     if (type === 'task' && project) await publish(`project:${project}`, 'agent.status', { agent_id: id, task_id: object }, tx)
     if (type === 'conversation') await publish(`conversation:${object}`, 'agent.working', { conversation_id: object, agent_id: id }, tx)

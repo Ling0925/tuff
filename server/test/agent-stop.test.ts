@@ -4,6 +4,8 @@ import postgres from 'postgres'
 import { app } from '../src/http/routes.js'
 import { closeRealtime } from '../src/realtime.js'
 import { DELIVERY_HEADER, SIGNATURE_HEADER, TIMESTAMP_HEADER, deliverDue, sign } from '../src/webhooks.js'
+import { scheduleDue } from '../src/schedule.js'
+import { withActor } from '../src/db.js'
 import { addPerson, bearerFor, closeDb, makeOwner, makeProject } from './helpers.js'
 
 /*
@@ -243,4 +245,116 @@ test('an agent reached by runner is 409 here, and no agent stops a run', async (
   assert.equal(still!.state, 'queued')
   // Its person, in person, may.
   assert.equal((await send('POST', `/api/runs/${run.id}/stop`, boss.token)).status, 200)
+})
+
+/* ------------------------------------------------ the review (migration 399) */
+
+test('a stop is let go only by a person’s own press: the clock and a person’s token are held, Run now lets it go', async () => {
+  const { boss, project, agent } = await setUp('StopClock')
+  const made = await send('POST', `/api/projects/${project}/tasks`, boss.token, {
+    title: 'Audit the code',
+    assignee_ids: [agent.id],
+    repeat: { every: 'week', weekdays: [1, 2, 3, 4, 5] },
+    repeat_at: { time: '09:00', zone: 'UTC' },
+  })
+  assert.equal(made.status, 201, JSON.stringify(made.body))
+  const task = made.body.id as string
+  assert.equal((await send('POST', `/api/agents/${agent.id}/stop`, boss.token, { task_id: task })).status, 200)
+  const before = (await deliveries(agent.id)).length
+  const holds = async () => (await owner`select 1 from agent_stop where agent_id = ${agent.id} and object_id = ${task}`).length === 1
+
+  // The task's time comes: woken as whoever set it, chain 0 — and held.
+  await owner`update task set repeat_run_at = now() - interval '1 minute', repeat_ran_at = null where id = ${task}`
+  await scheduleDue()
+  const [ran] = await owner<{ repeat_ran_at: Date | null }[]>`select repeat_ran_at from task where id = ${task}`
+  assert.ok(ran!.repeat_ran_at, 'the clock did wake it')
+  assert.equal((await deliveries(agent.id)).length, before, 'the clock’s wake is not sent while the stop holds')
+  assert.ok(await holds(), 'and does not let the stop go')
+  const [note] = await owner<{ read_at: Date | null }[]>`
+    select read_at from notification where actor_id = ${agent.id} and object_id = ${task} order by created_at desc limit 1`
+  assert.ok(note!.read_at, 'its note is read, so a person’s mention after it is a note of its own')
+
+  // The person’s own token names it: chain 0 too, through a token — held.
+  const tool = (await send('POST', '/api/tokens', boss.token, { name: 'Script' })).body.token as string
+  assert.equal((await send('POST', `/api/tasks/${task}/comments`, tool, { body: naming(agent.id, 'Grok', ' go on') })).status, 201)
+  assert.equal((await deliveries(agent.id)).length, before, 'a token’s mention is not sent while the stop holds')
+  assert.ok(await holds())
+
+  // The person presses Run now, in person: woken, and the stop goes.
+  await owner`update task set repeat_ran_at = null where id = ${task}`
+  const now = await send('POST', `/api/tasks/${task}/run`, boss.token)
+  assert.equal(now.status, 200, JSON.stringify(now.body))
+  const after = await deliveries(agent.id)
+  assert.equal(after.length, before + 1)
+  assert.equal(after[after.length - 1]!.event, 'agent.assigned')
+  assert.equal(await holds(), false)
+})
+
+test('an agent not on the thing’s project, or not in the room, is not there to stop: nothing is written or sent', async () => {
+  const { boss, project, agent } = await setUp('StopThere')
+  const other = await makeProject(boss.ctx, boss.workspaceId, 'StopNotThere')
+  const task = (await send('POST', `/api/projects/${other}/tasks`, boss.token, { title: 'Elsewhere' })).body.id as string
+  assert.equal((await send('POST', `/api/agents/${agent.id}/stop`, boss.token, { task_id: task })).status, 404)
+  // A direct conversation the agent is not in.
+  const bob = await addPerson(boss.ctx, boss.workspaceId, 'member', [project], ['task.create'])
+  const dm = (await send('POST', '/api/conversations/direct', boss.token, { actor_ids: [bob.actorId] })).body.id as string
+  assert.equal((await send('POST', `/api/agents/${agent.id}/stop`, boss.token, { conversation_id: dm })).status, 404)
+  // The rows say the same, asked directly.
+  const asked = await withActor(boss.ctx.actorId, boss.workspaceId, (tx) => tx`select * from agent_stop_work(${agent.id}, 'task', ${task})`)
+  assert.equal(asked.length, 0)
+  assert.equal((await owner`select 1 from agent_stop where agent_id = ${agent.id}`).length, 0)
+  assert.equal((await deliveries(agent.id)).filter((d) => d.event === 'agent.stopped').length, 0)
+})
+
+test('pressed again while it holds, Stop sends and logs nothing more, and the first press stands', async () => {
+  const { boss, project, agent } = await setUp('StopTwice')
+  const other = await send('POST', '/api/agents', boss.token, { name: 'Second', project_ids: [project], reach: 'mcp' })
+  assert.equal(other.status, 201)
+  const task = (await send('POST', `/api/projects/${project}/tasks`, boss.token, { title: 'Twice', assignee_ids: [agent.id] })).body
+    .id as string
+  assert.equal((await send('POST', `/api/agents/${agent.id}/stop`, boss.token, { task_id: task })).status, 200)
+  const [first] = await owner<{ at: Date }[]>`select at from agent_stop where agent_id = ${agent.id} and object_id = ${task}`
+  assert.deepEqual(await send('POST', `/api/agents/${agent.id}/stop`, boss.token, { task_id: task }), { status: 200, body: { ok: true } })
+  assert.equal((await deliveries(agent.id)).filter((d) => d.event === 'agent.stopped').length, 1)
+  const lines = await owner`select 1 from activity_event where object_id = ${task} and action = 'agent.work_stopped'`
+  assert.equal(lines.length, 1)
+  const [still] = await owner<{ at: Date }[]>`select at from agent_stop where agent_id = ${agent.id} and object_id = ${task}`
+  assert.equal(still!.at.getTime(), first!.at.getTime())
+})
+
+test('a change of reach takes the agent’s stops away, so a runner’s hand-offs are not held by one left over', async () => {
+  const { boss, project, agent } = await setUp('StopReach')
+  const helper = await send('POST', '/api/agents', boss.token, { name: 'Helper', project_ids: [project], reach: 'mcp' })
+  const helperT = helper.body.token as string
+  const task = (await send('POST', `/api/projects/${project}/tasks`, boss.token, { title: 'Reach', assignee_ids: [agent.id] })).body
+    .id as string
+  assert.equal((await send('POST', `/api/agents/${agent.id}/stop`, boss.token, { task_id: task })).status, 200)
+  const moved = await send('PUT', `/api/agents/${agent.id}/reach`, boss.token, { reach: 'runner' })
+  assert.equal(moved.status, 200, JSON.stringify(moved.body))
+  assert.equal((await owner`select 1 from agent_stop where agent_id = ${agent.id}`).length, 0)
+  // Another agent hands it the task: a run is queued, as for any runner agent.
+  assert.equal((await send('POST', `/api/tasks/${task}/comments`, helperT, { body: naming(agent.id, 'Grok', ' go on') })).status, 201)
+  const runs = await owner`select 1 from agent_run where agent_id = ${agent.id} and object_id = ${task} and state = 'queued'`
+  assert.equal(runs.length, 1)
+})
+
+test('a tool acting for a person stops nothing, at the rows: neither an agent’s work nor a run', async () => {
+  const { boss, project, agent } = await setUp('StopTool')
+  const task = (await send('POST', `/api/projects/${project}/tasks`, boss.token, { title: 'Tool', assignee_ids: [agent.id] })).body
+    .id as string
+  const asTool = <T>(fn: (tx: Parameters<Parameters<typeof withActor>[2]>[0]) => Promise<T>) =>
+    withActor(boss.ctx.actorId, boss.workspaceId, async (tx) => {
+      await tx`select set_config('app.via_tool', 'on', true)`
+      return fn(tx)
+    })
+  assert.equal((await asTool((tx) => tx`select * from agent_stop_work(${agent.id}, 'task', ${task})`)).length, 0)
+  assert.equal((await owner`select 1 from agent_stop where agent_id = ${agent.id}`).length, 0)
+
+  const runner = (await send('POST', '/api/agents', boss.token, { name: 'Runner', project_ids: [project], reach: 'runner' })).body
+    .agent_id as string
+  const t2 = (await send('POST', `/api/projects/${project}/tasks`, boss.token, { title: 'Run', assignee_ids: [runner] })).body.id as string
+  const [run] = await owner<{ id: string }[]>`select id from agent_run where agent_id = ${runner} and object_id = ${t2}`
+  assert.equal((await asTool((tx) => tx`select * from agent_run_stop(${run!.id})`)).length, 0)
+  const [still] = await owner<{ state: string }[]>`select state from agent_run where id = ${run!.id}`
+  assert.equal(still!.state, 'queued')
 })
