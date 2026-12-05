@@ -226,11 +226,18 @@ export const ProjectInList = Project.partial({
   mark_icon: z.string().nullable().optional(),
   mark_tint: z.number().int().nullable().optional(),
   can: z.array(Action.or(z.string())).optional(),
-  /** The project's instructions for agents — one written document it marked
-      so, or null; on `GET /api/projects/:id` only. */
+  /** The project's instructions for agents — the first written document it
+      marked so, or null; on `GET /api/projects/:id` only. */
   for_agents: z
     .object({ id: Uuid, number: z.number().int().nullable(), name: z.string() })
     .nullable()
+    .optional(),
+  /** Its skills for agents — the other documents it marked so, in the order
+      they were marked, each with `about`, its opening words (null when it
+      says nothing yet); on `GET /api/projects/:id` only, absent from a
+      server before migration 390. */
+  agent_skills: z
+    .array(z.object({ id: Uuid, number: z.number().int().nullable(), name: z.string(), about: z.string().nullable() }))
     .optional(),
 })
 
@@ -858,6 +865,11 @@ export const Me = z.object({
       people: z.number().int(),
     })
     .optional(),
+  /** To an agent's own token alone: its own instructions, as whoever
+      connected it wrote them, or null.
+      Absent for everybody else, and from a server before
+      migration 391. */
+  agent: z.object({ instructions: z.string().nullable() }).optional(),
 })
 
 /** `GET /api/projects`. */
@@ -1476,6 +1488,18 @@ export const RunnerRun = z.object({
    * Absent from a server from before it.
    */
   allowed: z.array(z.string()).optional(),
+  /**
+   * What the agent is told to read, read when the run is taken:
+   * its own
+   * instructions (null for none), the project's first document for agents
+   * (null for none, or a room outside every project) and its skills, each
+   * with where it opens. Absent from a server before migration 391.
+   */
+  instructions: z.string().nullable().optional(),
+  for_agents: z.object({ id: Uuid, name: z.string(), link: z.string() }).nullable().optional(),
+  agent_skills: z
+    .array(z.object({ id: Uuid, name: z.string(), about: z.string().nullable(), link: z.string() }))
+    .optional(),
 })
 export const RunnerClaimed = z.object({ run: RunnerRun })
 /** `POST /api/runner/runs/:id/steps` — and whether somebody asked to stop it. */
@@ -1808,6 +1832,8 @@ export const FileInList = z.object({
   audience: z.string().optional(),
   /** Whether it is the project's instructions for agents. Absent from a server before it. */
   for_agents: z.boolean().optional(),
+  /** Marked for agents and the first of them, the project's instructions; false for a skill or a document not marked. Absent from a server before migration 390. */
+  for_agents_main: z.boolean().optional(),
   /** What a written document wears, or null for its own look: one of `MarkIcon`, and an index into the ten tints — `docs/specs/docs.md`, "A document's mark" (migration 276). A folder wears a tint only. */
   mark_icon: z.string().nullable().optional(),
   mark_tint: z.number().int().nullable().optional(),
@@ -1917,8 +1943,15 @@ export const AudienceChanged = z.object({
 })
 /** What saving a document as a template, or taking it back, answers. */
 export const TemplateChanged = z.object({ ok: z.boolean(), template_at: z.string().nullable() })
-/** What marking a document as the project's instructions for agents, or taking the mark off, answers. `replaced` is the document that held the mark before, when marking this one took it off that one. */
-export const ForAgentsChanged = z.object({ ok: z.boolean(), for_agents: z.boolean(), replaced: Uuid.nullable().optional() })
+/** What marking a document for agents, or taking the mark off, answers. */
+export const ForAgentsChanged = z.object({
+  ok: z.boolean(),
+  for_agents: z.boolean(),
+  /** Always null since migration 390: marking another no longer takes the mark off the first. */
+  replaced: Uuid.nullable().optional(),
+  /** Whether this document is now the first of the project's documents for agents — its instructions — rather than a skill. Absent from a server before migration 390. */
+  main: z.boolean().optional(),
+})
 
 /**
  * Who has been shown an announcement or a published document, and who of
@@ -2006,6 +2039,8 @@ export const FileInDetail = z.object({
   may_share: z.boolean().optional(),
   /** Whether it is the project's instructions for agents. */
   for_agents: z.boolean().optional(),
+  /** Marked for agents and the first of them, the project's instructions, rather than a skill. */
+  for_agents_main: z.boolean().optional(),
   /** Whether the reader may mark it so, or take the mark off (`file.for_agents`). */
   may_for_agents: z.boolean().optional(),
   /** How many pictures and files its body shows that it does not hold — put in before it was private, they stay the project's. A written document only. */
@@ -2562,6 +2597,11 @@ export const AgentRow = z.object({
   thinking: z.string().nullable().optional(),
   /** How many runs it takes at once, 1 to 8. */
   concurrency: z.int().optional(),
+  /** How it works, as whoever connected it wrote them — Markdown, up to
+      4 000 characters — or null; handed to it with every task.
+      Absent from a server
+      before migration 391. */
+  instructions: z.string().nullable().optional(),
 })
 export const AgentList = z.object({ agents: z.array(AgentRow) })
 /** A new token for an agent, the old one ended — `POST /api/agents/:id/token`. Said once. */

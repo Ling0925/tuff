@@ -426,6 +426,30 @@ function take(ctx: AuthContext, b: z.infer<typeof Claim>): Promise<Taken | null>
 }
 
 /**
+ * Its own instructions, and the project's first document for agents and its
+ * skills, for the thing a run is about — read when the run is taken, by the
+ * agent itself (`my_agent_brief`, migration 391). Each document with its
+ * whole link; the runner keeps a link only on the server's own origin.
+ */
+async function briefOf(ctx: AuthContext, kind: string, objectId: string, site: string) {
+  type Doc = { id: string; name: string; about?: string | null; path: string }
+  const [b] = await withActor(
+    ctx.actorId,
+    ctx.workspaceId,
+    (tx) =>
+      tx<{ brief: { instructions: string | null; for_agents: Doc | null; agent_skills: Doc[] } | null }[]>`
+        select my_agent_brief(${kind}, ${objectId}) as brief`,
+  )
+  const brief = b?.brief
+  if (!brief) return { instructions: null, for_agents: null, agent_skills: [] }
+  return {
+    instructions: brief.instructions,
+    for_agents: brief.for_agents ? { id: brief.for_agents.id, name: brief.for_agents.name, link: `${site}${brief.for_agents.path}` } : null,
+    agent_skills: brief.agent_skills.map((k) => ({ id: k.id, name: k.name, about: k.about ?? null, link: `${site}${k.path}` })),
+  }
+}
+
+/**
  * A long poll: up to `RUNNER.wait`, answered the moment a run is queued for
  * this agent (`runner:<agent>` on the socket's channel, said by the trigger
  * that queued it) and asked again every few seconds besides, so a word
@@ -504,6 +528,8 @@ runner.post('/runner/claim', async (c) => {
                maps itself, never a flag. */
             agent: { cli: r.agent_cli, model: r.agent_model, thinking: r.agent_thinking },
             allowed: r.allowed,
+            /* What it is told to read. */
+            ...(await briefOf(ctx, r.object_type, r.object_id, site)),
           },
         })
       }

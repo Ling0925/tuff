@@ -860,10 +860,19 @@ app.get('/api/me', async (c) => {
             from agent g where g.actor_id = ${ctx.actorId} and g.workspace_id = ${ctx.workspaceId}`
         )[0]
       : undefined
+    /* An agent's own instructions, to its own token alone: what MCP hands
+       it with its tasks. */
+    const instructed = ctx.agent
+      ? (
+          await tx<{ instructions: string | null }[]>`
+            select g.instructions from agent g where g.actor_id = ${ctx.actorId} and g.workspace_id = ${ctx.workspaceId}`
+        )[0]
+      : undefined
     return {
       actor: actor ? faced(actor) : actor,
       workspace,
       ...(takes ? { works_for: { takes_from: takes.takes_work_from, people: takes.takes_work_from === 'people' ? takes.people : 0 } } : {}),
+      ...(instructed ? { agent: { instructions: instructed.instructions } } : {}),
     }
   })
   return c.json({

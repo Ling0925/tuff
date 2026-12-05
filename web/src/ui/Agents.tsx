@@ -41,6 +41,7 @@ import {
   Capabilities,
   ChosenPeople,
   Description,
+  Instructions,
   Runtime,
   chosenNames,
   tabShown,
@@ -90,6 +91,7 @@ type Agent_ = {
   chosen_people?: { actor_id: string; name: string }[]
   /** What it is for. */
   description?: string | null
+  instructions?: string | null
   /** How it runs, for a runner agent: the CLI, the model, thinking, how many at once. */
   cli?: string
   model?: string | null
@@ -853,6 +855,10 @@ export function AgentPage({
       </div>
 
       <div data-agent-panel="settings" hidden={shown !== 'settings'}>
+        {/* How it works, sent with every task.
+            First: what it does comes before who gives it work. */}
+        <Instructions agent={agent} onChanged={onChanged} />
+
         {/* Who can give it work. Chosen by
             whoever manages it; anybody else sees the one chosen, with its
             connector's name. */}

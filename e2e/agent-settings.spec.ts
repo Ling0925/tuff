@@ -442,3 +442,56 @@ test('Antigravity chosen: Everyone on its projects becomes Only me, and while an
   await expect(card.locator('[data-agent-work-from="project"]')).toHaveAttribute('aria-checked', 'true', { timeout: 30_000 })
   await expect(line).toBeVisible()
 })
+
+/**
+ * Its own instructions, the first block of Settings.
+ * Written in the field, kept on leaving it,
+ * there after a reload, and handed to the runner with the claim. Who may
+ * write them is the server's tests (`agent-instructions.test.ts`).
+ */
+test('its instructions: written on Settings, kept on leaving the field, Escape puts them back, and the claim carries them', async ({
+  page,
+}) => {
+  await login(page)
+  await page.locator('aside [data-project]').first().waitFor({ timeout: 30_000 })
+  const a = await connect(page, 'runner', true)
+  expect((await asRunner(page, a.token, '/runner/hello', HELLO)).status).toBe(200)
+  await page.goto(`/${a.ws}/members/${a.agentId}?tab=settings`)
+  const block = page.locator('[data-agent-instructions]')
+  const field = page.getByTestId('agent-instructions')
+  await expect(field).toBeVisible({ timeout: 30_000 })
+  await expect(field).toHaveValue('')
+  // It is the first block of Settings, before who can give it work.
+  const top = async (sel: string) => (await page.locator(sel).first().boundingBox())!.y
+  expect(await top('[data-agent-instructions]')).toBeLessThan(await top('[data-agent-work-from-card]'))
+  const height = (await field.boundingBox())!.height
+
+  const role = 'You review pull requests.\n- Run the tests first.\n- Never merge.'
+  await field.fill(role)
+  // Lines stay lines: Enter is a new line, not a save.
+  expect((await field.boundingBox())!.height).toBe(height)
+  const saved = page.waitForResponse((r) => r.url().endsWith(`/api/agents/${a.agentId}`) && r.request().method() === 'PATCH')
+  await block.getByText('Instructions', { exact: true }).click()
+  expect((await saved).status()).toBe(200)
+
+  // Escape puts back what was saved, and saves nothing.
+  await field.click()
+  await field.press('End')
+  await field.pressSequentially(' Also merge.')
+  let patched = false
+  page.on('request', (r) => {
+    if (r.url().endsWith(`/api/agents/${a.agentId}`) && r.method() === 'PATCH') patched = true
+  })
+  await field.press('Escape')
+  await expect(field).toHaveValue(role)
+  expect(patched).toBe(false)
+
+  // There after a reload.
+  await page.reload()
+  await expect(page.getByTestId('agent-instructions')).toHaveValue(role, { timeout: 30_000 })
+
+  // And the runner is handed them with its run.
+  const claimed = await asRunner(page, a.token, '/runner/claim', { machine: 'iMac', cli: 'claude', cli_version: '2.1.332' })
+  expect(claimed.status).toBe(200)
+  expect((claimed.body.run as { instructions: string }).instructions).toBe(role)
+})

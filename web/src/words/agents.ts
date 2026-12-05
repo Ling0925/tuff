@@ -190,6 +190,18 @@ export const AGENTS = say({
   descriptionLabel: ['Description', 'Description'],
   descriptionPlaceholder: ['What it’s for', 'À quoi il sert'],
   couldntSaveDescription: ['Couldn’t save the description. Try again.', 'Impossible d’enregistrer la description. Réessayez.'],
+  /* Its own instructions, on Settings. */
+  instructionsHead: ['Instructions', 'Instructions'],
+  instructionsPlaceholder: [
+    'How this agent works: its role, what it checks, what it leaves alone',
+    'Comment travaille cet agent : son rôle, ce qu’il vérifie, ce qu’il ne touche pas',
+  ],
+  instructionsHint: [
+    'Sent to the agent with every task, after the task itself and the project’s instructions for agents. Up to 4,000 characters.',
+    'Envoyées à l’agent avec chaque tâche, après la tâche elle-même et les instructions du projet pour les agents. Jusqu’à 4 000 caractères.',
+  ],
+  noInstructions: ['No instructions yet.', 'Pas encore d’instructions.'],
+  couldntSaveInstructions: ['Couldn’t save the instructions. Try again.', 'Impossible d’enregistrer les instructions. Réessayez.'],
   /* How it runs, for an agent reached by a runner. */
   runtimeHead: ['Runtime', 'Exécution'],
   cliLabel: ['CLI', 'CLI'],

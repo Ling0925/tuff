@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { AGENT_CONCURRENCY_MOST, AGENT_MODEL, type RunnerPresence } from '@tracker/shared-schema'
+import { AGENT_CONCURRENCY_MOST, AGENT_INSTRUCTIONS_MOST, AGENT_MODEL, type RunnerPresence } from '@tracker/shared-schema'
 import { ahead, known } from '../data/ahead.js'
 import { AGENTS as W } from '../words/agents.js'
 import { api } from '../data/api.js'
@@ -31,6 +31,7 @@ export type AgentSettingsRow = {
   created_by_name: string
   chosen_people?: { actor_id: string; name: string }[]
   description?: string | null
+  instructions?: string | null
   cli?: string
   model?: string | null
   thinking?: string | null
@@ -117,6 +118,71 @@ export function Description({ agent, onChanged }: { agent: AgentSettingsRow; onC
           {W.couldntSaveDescription}
         </p>
       )}
+    </div>
+  )
+}
+
+/* ----------------------------------------------------------- instructions */
+
+/**
+ * How it works, the first block of Settings.
+ * A field of eight lines for whoever manages it, which
+ * scrolls inside itself rather than growing, kept when it is left; Escape
+ * puts back what was there. Anybody else reads them as they were written.
+ */
+export function Instructions({ agent, onChanged }: { agent: AgentSettingsRow; onChanged: () => Promise<void> }) {
+  const said = agent.instructions ?? ''
+  const [text, setText] = useState(said)
+  useEffect(() => setText(said), [said])
+  const [failed, setFailed] = useState(false)
+  async function save(to: string) {
+    const next = to.trim()
+    if (next === said) return
+    setFailed(false)
+    try {
+      await api(`/agents/${agent.actor_id}`, { method: 'PATCH', body: JSON.stringify({ instructions: next || null }) })
+    } catch {
+      setText(said)
+      setFailed(true)
+    }
+    await onChanged()
+  }
+  return (
+    <div className="mt-5" data-agent-instructions>
+      <GroupLabel>{W.instructionsHead}</GroupLabel>
+      <div className="mt-2 px-4 py-4 bg-panel" style={{ borderRadius: 'var(--r-card)' }}>
+        {agent.can_manage ? (
+          <textarea
+            {...notALogin}
+            data-testid="agent-instructions"
+            aria-label={W.instructionsHead}
+            placeholder={W.instructionsPlaceholder}
+            value={text}
+            maxLength={AGENT_INSTRUCTIONS_MOST}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') {
+                setText(said)
+                requestAnimationFrame(() => (document.activeElement as HTMLElement | null)?.blur())
+              }
+            }}
+            onBlur={(e) => void save(e.target.value)}
+            className="block h-52 w-full resize-none rounded-[var(--r-row)] bg-[var(--sunken)] px-3 py-2 text-base leading-6 text-ink outline-none placeholder:text-[var(--ink-3)]"
+          />
+        ) : said ? (
+          <p data-agent-instructions-shown className="whitespace-pre-wrap text-base leading-6 text-ink-2">
+            {said}
+          </p>
+        ) : (
+          <p className="text-base leading-6 text-ink-3">{W.noInstructions}</p>
+        )}
+        {agent.can_manage && <p className="mt-2 text-sm leading-5 text-ink-3">{W.instructionsHint}</p>}
+        {failed && (
+          <p role="alert" className="mt-2 text-sm leading-5 text-danger">
+            {W.couldntSaveInstructions}
+          </p>
+        )}
+      </div>
     </div>
   )
 }

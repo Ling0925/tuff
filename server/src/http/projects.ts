@@ -697,10 +697,13 @@ projects.get('/projects/:id', async (c) => {
   const row = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
     const [p] = await tx`
       select id, slug, key, name, description, tools, calendar, tool_order, archived_at, sample, several_assignees, week_starts, weekend, created_at,
-             /* Its instructions for agents, read as the asker reads any
-                document of the project. */
-             (select json_build_object('id', f.id, 'number', f.number, 'name', f.name) from file f
-              where f.project_id = project.id and f.for_agents and f.deleted_at is null) as for_agents
+             /* Its instructions for agents and its skills, read as the
+                asker reads any document of the project: the first, and
+                the others in order. */
+             (select json_build_object('id', d.id, 'number', d.number, 'name', d.name) from agent_docs(project.id) d
+              where d.main) as for_agents,
+             coalesce((select json_agg(json_build_object('id', d.id, 'number', d.number, 'name', d.name, 'about', d.about))
+                       from agent_docs(project.id) d where not d.main), '[]') as agent_skills
       from project where id = ${id} and deleted_at is null`
     return p
   })

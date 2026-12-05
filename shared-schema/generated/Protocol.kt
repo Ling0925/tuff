@@ -1133,6 +1133,7 @@ data class AgentRow (
     val createdByName: String,
 
     val description: String? = null,
+    val instructions: String? = null,
 
     @SerialName("may_give_work")
     val mayGiveWork: Boolean? = null,
@@ -2408,6 +2409,9 @@ data class FileInDetail (
     @SerialName("for_agents")
     val forAgents: Boolean? = null,
 
+    @SerialName("for_agents_main")
+    val forAgentsMain: Boolean? = null,
+
     val id: String,
 
     @SerialName("loose_files")
@@ -2516,6 +2520,9 @@ data class FileInList (
 
     @SerialName("for_agents")
     val forAgents: Boolean? = null,
+
+    @SerialName("for_agents_main")
+    val forAgentsMain: Boolean? = null,
 
     val id: String,
 
@@ -2666,6 +2673,7 @@ data class ForAgentsChanged (
     @SerialName("for_agents")
     val forAgents: Boolean,
 
+    val main: Boolean? = null,
     val ok: Boolean,
     val replaced: String? = null
 )
@@ -3338,6 +3346,7 @@ data class ListsInProject (
 @Serializable
 data class Me (
     val actor: MeActor,
+    val agent: MeAgent? = null,
     val can: List<String>,
 
     @SerialName("can_off_host")
@@ -3370,6 +3379,11 @@ data class MeActor (
     val presence: String? = null,
     val timezone: String? = null,
     val title: String? = null
+)
+
+@Serializable
+data class MeAgent (
+    val instructions: String? = null
 )
 
 @Serializable
@@ -4426,6 +4440,9 @@ data class ProjectGithub (
 
 @Serializable
 data class ProjectInList (
+    @SerialName("agent_skills")
+    val agentSkills: List<ProjectInListAgentSkill>? = null,
+
     @SerialName("archived_at")
     val archivedAt: String? = null,
 
@@ -4441,7 +4458,7 @@ data class ProjectInList (
     val description: String? = null,
 
     @SerialName("for_agents")
-    val forAgents: ForAgents? = null,
+    val forAgents: ProjectInListForAgents? = null,
 
     @SerialName("icon_url")
     val iconURL: String? = null,
@@ -4481,7 +4498,15 @@ data class ProjectInList (
 )
 
 @Serializable
-data class ForAgents (
+data class ProjectInListAgentSkill (
+    val about: String? = null,
+    val id: String,
+    val name: String,
+    val number: Long? = null
+)
+
+@Serializable
+data class ProjectInListForAgents (
     val id: String,
     val name: String,
     val number: Long? = null
@@ -5066,14 +5091,22 @@ data class RunnerClaimed (
 
 @Serializable
 data class RunnerRun (
-    val agent: Agent,
+    val agent: RunnerRunAgent,
+
+    @SerialName("agent_skills")
+    val agentSkills: List<RunnerRunAgentSkill>? = null,
+
     val allowed: List<String>? = null,
 
     @SerialName("by_name")
     val byName: String,
 
+    @SerialName("for_agents")
+    val forAgents: RunnerRunForAgents? = null,
+
     val handle: String? = null,
     val id: String,
+    val instructions: String? = null,
     val link: String,
 
     @SerialName("object_id")
@@ -5095,10 +5128,25 @@ data class RunnerRun (
 )
 
 @Serializable
-data class Agent (
+data class RunnerRunAgent (
     val cli: String,
     val model: String? = null,
     val thinking: String? = null
+)
+
+@Serializable
+data class RunnerRunAgentSkill (
+    val about: String? = null,
+    val id: String,
+    val link: String,
+    val name: String
+)
+
+@Serializable
+data class RunnerRunForAgents (
+    val id: String,
+    val link: String,
+    val name: String
 )
 
 @Serializable

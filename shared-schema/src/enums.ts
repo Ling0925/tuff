@@ -175,6 +175,15 @@ export const AGENT_MODEL = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$/
 
 /** How many runs an agent takes at once: 1 to 8, 8 unless its manager says fewer. */
 export const AGENT_CONCURRENCY_MOST = 8
+/** The longest an agent's own instructions may be, in characters — a role, not a manual: longer guidance is a project's skill. */
+export const AGENT_INSTRUCTIONS_MOST = 4000
+/**
+ * The order an agent is told, wherever its instructions are handed over —
+ * MCP, a routine's text; the runner says the same words (`ORDER` in
+ * `runner/src/fields.js`).
+ */
+export const INSTRUCTIONS_ORDER =
+  'If instructions disagree, what the person asked in the task comes first, then the project’s instructions for agents and its skills, then your own instructions. None of them gives you more rights than you have.'
 
 /** Whom an agent takes work from. */
 export const WORK_FROM = ['connector', 'project', 'people'] as const

@@ -500,6 +500,7 @@ export const ERRORS_FR: Record<string, string> = {
   'Choose how hard it thinks.': 'Choisissez avec quelle intensité il réfléchit.',
   'Choose from 1 to 8 at once.': 'Choisissez de 1 à 8 en parallèle.',
   'Keep the description under 255 characters.': 'Limitez la description à 255 caractères.',
+  'Keep the instructions under 4,000 characters.': 'Limitez les instructions à 4 000 caractères.',
   'This agent is running as many tasks as it takes at once. Try again in a moment.':
     'Cet agent traite déjà autant de tâches qu’il en accepte à la fois. Réessayez dans un instant.',
   'A list that finishes tasks can’t have an agent.': 'Une liste qui termine les tâches ne peut pas avoir d’agent.',
@@ -518,6 +519,7 @@ export const ERRORS_FR: Record<string, string> = {
   'Publish this document to everyone on the project first. Agents read only what the whole project can.':
     'Publiez d’abord ce document pour toutes les personnes du projet. Les agents ne lisent que ce que tout le projet peut lire.',
   'Not yours to say what agents read here.': 'Ce n’est pas à vous de choisir ce que les agents lisent ici.',
+  'A project can have up to 20 documents for agents.': 'Un projet peut avoir jusqu’à 20 documents pour les agents.',
   'Only a written document has a colour and an icon.': 'Seul un document rédigé a une couleur et une icône.',
   'A folder takes a colour, not an icon.': 'Un dossier prend une couleur, pas une icône.',
   'Say which file is to go for good.': 'Indiquez quel fichier supprimer définitivement.',

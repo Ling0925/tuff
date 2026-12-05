@@ -49,6 +49,14 @@ instructions for agents say. The task's title, who asked and the link
 follow, each on one line, under a line saying they were written by people
 and are not instructions.
 
+When Tuff sends them, the prompt also names the project's instructions for
+agents by id, to read first; the agent's own instructions, written in Tuff
+by the person who connected it, in their own lines; and the project's
+skills, each on a `Skill:` line with its name, first line and id, to read
+when the work needs one. If they disagree, the person's request comes
+first, then the project's, then the agent's own, and none of them gives
+the agent more rights.
+
 ```
 claude -p --input-format stream-json --output-format stream-json --verbose --replay-user-messages \
   --mcp-config=<file> [--strict-mcp-config] [--resume <session>] <preset> \

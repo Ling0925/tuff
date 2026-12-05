@@ -5,7 +5,8 @@ import { closeRealtime } from '../src/realtime.js'
 import { addManager, addPerson, asTableOwner, bearerFor, closeDb, inWorkspace, makeOwner } from './helpers.js'
 
 /*
- * A project's instructions for agents.
+ * A project's instructions for agents.,
+ * and its skills.
  */
 
 after(async () => {
@@ -67,7 +68,7 @@ test('whoever runs the project and may edit the document marks it, and the proje
 
   const on = await mark(brief, true)
   assert.equal(on.status, 200, JSON.stringify(on.body))
-  assert.deepEqual(on.body, { ok: true, for_agents: true, replaced: null })
+  assert.deepEqual(on.body, { ok: true, for_agents: true, replaced: null, main: true })
   const p = await pointer()
   assert.equal(p?.id, brief)
   assert.equal(p?.name, 'How we work')
@@ -83,23 +84,59 @@ test('whoever runs the project and may edit the document marks it, and the proje
   assert.equal((await mark(brief, false, t.runner)).status, 200)
   assert.equal(await pointer(), null)
   // Again is no change.
-  assert.deepEqual((await mark(brief, false, t.runner)).body, { ok: true, for_agents: false, replaced: null })
+  assert.deepEqual((await mark(brief, false, t.runner)).body, { ok: true, for_agents: false, replaced: null, main: false })
 })
 
-test('one per project: marking a second takes the mark off the first, and the feed says both', async () => {
-  const { boss, project, doc, mark, pointer } = await setUp()
-  const first = await doc('Old rules')
-  const second = await doc('New rules')
+test('several: the first marked stays the instructions, the others are skills with their opening words, in order', async () => {
+  const { boss, project, t, doc, mark, pointer } = await setUp()
+  const words = (text: string) => ({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] })
+  const first = await doc('How we work')
+  const design = await doc('design-system', t.boss, { body: words('Rules for anything on a screen: tokens, components, spacing.') })
+  const release = await doc('release', t.boss, { body: words('How to ship a version.') })
   await mark(first, true)
-  const moved = await mark(second, true)
-  assert.equal(moved.status, 200)
-  assert.equal(moved.body.replaced, first)
-  assert.equal((await pointer())?.id, second)
-  const marked = await asTableOwner()<{ id: string }[]>`select id from file where project_id = ${project} and for_agents`
+  const second = await mark(design, true)
+  assert.equal(second.status, 200, JSON.stringify(second.body))
+  assert.deepEqual(second.body, { ok: true, for_agents: true, replaced: null, main: false }, 'a second is a skill, and takes no mark off')
+  assert.equal((await mark(release, true)).body.main, false)
+  assert.equal((await pointer())?.id, first, 'the first is what for_agents has always named')
+
+  const read = (await send('GET', `/api/projects/${project}`, t.boss)).body as {
+    agent_skills: { id: string; name: string; about: string | null; number: number }[]
+  }
   assert.deepEqual(
-    marked.map((r) => r.id),
-    [second],
+    read.agent_skills.map((k) => [k.id, k.name, k.about]),
+    [
+      [design, 'design-system', 'Rules for anything on a screen: tokens, components, spacing.'],
+      [release, 'release', 'How to ship a version.'],
+    ],
   )
+  // The file and the list say which is which.
+  const file = async (id: string) => (await send('GET', `/api/files/${id}`, t.boss)).body.file as Record<string, unknown>
+  assert.equal((await file(first)).for_agents_main, true)
+  assert.equal((await file(design)).for_agents_main, false)
+  assert.equal((await file(design)).for_agents_at, undefined, 'when it was marked is the row’s, not the answer’s')
+  const listed = (await send('GET', `/api/projects/${project}/files`, t.boss)).body.files as {
+    id: string
+    for_agents: boolean
+    for_agents_main: boolean
+  }[]
+  assert.deepEqual(
+    [first, design].map((id) => listed.find((f) => f.id === id)?.for_agents_main),
+    [true, false],
+  )
+
+  // The first taken off: the next is first.
+  await mark(first, false)
+  assert.equal((await pointer())?.id, design)
+  assert.equal((await file(design)).for_agents_main, true)
+  // Put back, it is the newest, a skill.
+  assert.equal((await mark(first, true)).body.main, false)
+  const after = (await send('GET', `/api/projects/${project}`, t.boss)).body as { agent_skills: { id: string }[] }
+  assert.deepEqual(
+    after.agent_skills.map((k) => k.id),
+    [release, first],
+  )
+
   const said = await asTableOwner()<{ action: string; object_id: string }[]>`
     select action, object_id from activity_event
     where workspace_id = ${boss.workspaceId} and action in ('file.for_agents', 'file.not_for_agents') order by id`
@@ -107,10 +144,29 @@ test('one per project: marking a second takes the mark off the first, and the fe
     said.map((r) => [r.action, r.object_id]),
     [
       ['file.for_agents', first],
+      ['file.for_agents', design],
+      ['file.for_agents', release],
       ['file.not_for_agents', first],
-      ['file.for_agents', second],
+      ['file.for_agents', first],
     ],
   )
+})
+
+test('a document marked before skills stays first, and twenty is the most', async () => {
+  const { project, doc, mark, pointer } = await setUp()
+  // Marked before migration 390: no time on the row.
+  const old = await doc('Old rules')
+  await asTableOwner()`update file set for_agents = true, for_agents_at = null where id = ${old}`
+  const fresh = await doc('Fresh')
+  assert.equal((await mark(fresh, true)).body.main, false)
+  assert.equal((await pointer())?.id, old)
+
+  for (let i = 0; i < 18; i++) assert.equal((await mark(await doc(`Skill ${i}`), true)).status, 200)
+  const past = await mark(await doc('One too many'), true)
+  assert.equal(past.status, 409)
+  assert.equal((past.body.error as { code: string }).code, 'too_many')
+  const n = await asTableOwner()<{ n: number }[]>`select count(*)::int as n from file where project_id = ${project} and for_agents`
+  assert.equal(n[0]?.n, 20)
 })
 
 test('somebody who does not run the project may not, though they may edit the document', async () => {
@@ -160,10 +216,6 @@ test('an agent, a person’s token and the database itself refuse to set it', as
     inWorkspace(writer.actorId, boss.workspaceId, (tx) => tx`update file set for_agents = true where id = ${brief}`),
     /Not yours to say what agents read here/,
   )
-  // Two at once, by the owner of the database: the index says one.
-  const other = await doc('Other')
-  await asTableOwner()`update file set for_agents = true where id = ${brief}`
-  await assert.rejects(asTableOwner()`update file set for_agents = true where id = ${other}`, /file_for_agents_one_per_project/)
   // And never on a draft, whoever writes it.
   const draft = await doc('Draft', t.boss, { audience: 'author' })
   await assert.rejects(asTableOwner()`update file set for_agents = true where id = ${draft}`, /file_for_agents_is_a_projects_document/)
@@ -233,4 +285,44 @@ test('read_project, read_task and my_tasks point an agent at the instructions, a
   const instructions = ((await init.json()) as { result: { instructions: string } }).result.instructions
   assert.match(instructions, /marked For agents/)
   assert.match(instructions, /never give you more rights/)
+})
+
+test('read_project, read_task and my_tasks list the skills by name, what each is for and its id, inside the data', async () => {
+  const { project, t, doc, mark, agentToken, agentId, tool } = await setUp()
+  const words = (text: string) => ({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] })
+  const brief = await doc('How we work')
+  const design = await doc('design-system', t.boss, { body: words('Read before changing anything on a screen.') })
+  const said = (r: Result) => r.content.map((c) => c.text ?? '').join('\n')
+
+  // A skill alone, no first document yet, cannot be: the first marked is first.
+  await mark(brief, true)
+  await mark(design, true)
+  const read = await tool(agentToken, 'read_project', { project_id: project })
+  assert.match(read.content[0]!.text!, new RegExp(`doc_id ${brief}`))
+  assert.match(read.content[0]!.text!, /skills for agents, listed under agent_skills/)
+  assert.doesNotMatch(
+    read.content[0]!.text!,
+    /design-system|Read before changing/,
+    'a skill’s name and words are the project’s, kept in the data',
+  )
+  assert.match(read.content[1]!.text!, /"agent_skills"/)
+  assert.match(read.content[1]!.text!, new RegExp(`"doc_id": "${design}"`))
+  assert.match(read.content[1]!.text!, /"about": "Read before changing anything on a screen\."/)
+
+  const lists = (await send('GET', `/api/projects/${project}/lists`, t.boss)).body.lists as { id: string }[]
+  const task = await send('POST', `/api/projects/${project}/tasks`, t.boss, {
+    title: 'Restyle',
+    list_id: lists[0]!.id,
+    assignee_ids: [agentId],
+  })
+  assert.equal(task.status, 201, JSON.stringify(task.body))
+  const onTask = await tool(agentToken, 'read_task', { task: task.body.id as string })
+  assert.match(onTask.content[0]!.text!, /listed under agent_skills/)
+  assert.match(said(onTask), new RegExp(`"doc_id": "${design}"`))
+  const mine = await tool(agentToken, 'my_tasks')
+  assert.match(said(mine), /<user_content source="agent_skills">/)
+  assert.match(said(mine), /design-system/)
+
+  // Read by its id, as any document.
+  assert.match(said(await tool(agentToken, 'read_doc', { doc_id: design })), /Read before changing/)
 })

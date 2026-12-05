@@ -17,7 +17,7 @@ import { spendOn } from './limits.js'
 import { publish } from '../realtime.js'
 import { cleanDoing, inRoom, liveStatuses, sayDoing, statusByAgent, stopDoing, stoppedOn } from '../doing.js'
 import { connectorOf, mayGive, mayStopAgent, stoppableHere, workFromSaid, type WorkFrom } from '../intake.js'
-import { AGENT_CONCURRENCY_MOST, AGENT_MODEL, AgentThinking, RunnerCliName } from '@tracker/shared-schema'
+import { AGENT_CONCURRENCY_MOST, AGENT_INSTRUCTIONS_MOST, AGENT_MODEL, AgentThinking, RunnerCliName } from '@tracker/shared-schema'
 import { ON_AIR_SECONDS } from './runner.js'
 
 type Vars = { ctx: AuthContext }
@@ -97,11 +97,15 @@ agents.get('/agents', async (c) => {
           thinking: string | null
           concurrency: number
           description: string | null
+          instructions: string | null
         }[]
       >`
       select g.actor_id, a.name, a.avatar_key, g.reach, g.takes_work_from, g.created_by, b.name as created_by_name, g.created_at,
              /* How it runs and what it is for. */
              g.cli, g.model, g.thinking, g.concurrency, g.description,
+             /* How it works, as its manager wrote it, read by everybody who
+                reads the agent. */
+             g.instructions,
              /* The people it takes work from when it takes it from chosen
                 people, besides its connector: those who still count — in
                 the workspace and on one of its projects — by name. */
@@ -388,7 +392,9 @@ agents.patch('/agents/:id', async (c) => {
   }
   const s = settings.data
   const runtime = (['cli', 'model', 'thinking', 'concurrency', 'description'] as const).filter((k) => s[k] !== undefined)
-  if (!named && keyed === undefined && from === undefined && s.people === undefined && runtime.length === 0) {
+  /* How it works. */
+  const instructed = s.instructions !== undefined
+  if (!named && keyed === undefined && from === undefined && s.people === undefined && runtime.length === 0 && !instructed) {
     return c.json({ error: { code: 'invalid', message: 'Give it a name.' } }, 400)
   }
   const body = z.object({ name: z.string().trim().min(1).max(60).optional() }).safeParse(raw)
@@ -416,6 +422,16 @@ agents.patch('/agents/:id', async (c) => {
       if (!r?.ok) return false
       if (was && was.name !== name) {
         await record(tx, ctx, 'agent.rename', { meta: { agent_id: id, was: was.name, renamed: name } })
+      }
+    }
+    if (instructed) {
+      const [was] = await tx<{ name: string; instructions: string | null }[]>`
+        select a.name, g.instructions from agent g join actor a on a.id = g.actor_id where g.actor_id = ${id}`
+      const [r] = await tx<{ ok: boolean }[]>`select agent_instruct(${id}, ${s.instructions ?? null}) as ok`
+      if (!was || !r?.ok) return false
+      /* That they changed, never the words: they are its manager's prose. */
+      if ((was.instructions ?? null) !== (s.instructions ?? null)) {
+        await record(tx, ctx, 'agent.settings', { meta: { agent_id: id, name: was.name, changed: ['instructions'] } })
       }
     }
     if (takes === undefined && s.people === undefined && runtime.length === 0) return true
@@ -542,6 +558,9 @@ const Settings = z.object({
   thinking: z.preprocess(orNone, AgentThinking.nullable()).optional(),
   concurrency: z.int().min(1).max(AGENT_CONCURRENCY_MOST).optional(),
   description: z.preprocess(orNone, z.string().trim().min(1).max(255).nullable()).optional(),
+  /* Its instructions: Markdown, up to `AGENT_INSTRUCTIONS_MOST` characters.
+     Lines kept; empty is none. */
+  instructions: z.preprocess(orNone, z.string().trim().min(1).max(AGENT_INSTRUCTIONS_MOST).nullable()).optional(),
 })
 /** What a refused setting says, by its field. */
 const SETTING_REFUSED: Record<string, string> = {
@@ -551,6 +570,7 @@ const SETTING_REFUSED: Record<string, string> = {
   thinking: 'Choose how hard it thinks.',
   concurrency: 'Choose from 1 to 8 at once.',
   description: 'Keep the description under 255 characters.',
+  instructions: 'Keep the instructions under 4,000 characters.',
 }
 
 /** How a reach change is asked: MCP, or a webhook at an address in a shape. */

@@ -52,6 +52,8 @@ export type DocRow = {
   audience?: 'author' | 'chosen' | 'project'
   /** The project's instructions for agents. */
   for_agents?: boolean
+  /** Marked and the first of them; false for a skill. */
+  for_agents_main?: boolean
   created_at?: string
   /** What a written document wears — `docs/specs/docs.md`, "A document's mark". */
   mark_icon?: string | null
@@ -849,7 +851,11 @@ export function DocsRows({
                       ? [f.author_name, f.updated_at ? W.updated(ago(f.updated_at)) : what(f)].filter(Boolean).join(' · ')
                       : `${what(f)}${f.author_name && f.kind !== 'folder' ? ` · ${f.author_name}` : ''}`}
                     {f.template_at ? <span data-file-template>{` · ${DOC_TEMPLATE.template}`}</span> : null}
-                    {f.for_agents ? <span data-file-for-agents>{` · ${FILE_DETAIL.forAgents}`}</span> : null}
+                    {f.for_agents ? (
+                      <span
+                        data-file-for-agents
+                      >{` · ${f.for_agents_main === false ? FILE_DETAIL.agentSkill : FILE_DETAIL.forAgents}`}</span>
+                    ) : null}
                   </span>
                   {/* Where it was sent or put, and the way back there — a
                         screenshot is about the conversation it was in. */}
@@ -1331,7 +1337,7 @@ function PinnedCard({
             {/* Beside its mark, as the document's own head says it. */}
             {f.for_agents && (
               <span data-file-for-agents className="flex h-6 items-center text-xs text-ink-3">
-                {FILE_DETAIL.forAgents}
+                {f.for_agents_main === false ? FILE_DETAIL.agentSkill : FILE_DETAIL.forAgents}
               </span>
             )}
             {onPin && (

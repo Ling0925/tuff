@@ -294,8 +294,10 @@ files.get('/projects/:projectId/files', async (c) => {
              f.template_at,
              /* Who it is for: author, chosen or project. */
              f.audience,
-             /* The project's instructions for agents. */
+             /* The project's instructions for agents, and whether it is the
+                first of them or a skill. */
              f.for_agents,
+             f.for_agents_main,
              /* What it wears -- docs/specs/docs.md, "A document's mark". */
              f.mark_icon, f.mark_tint,
              f.head_blocks,
@@ -321,6 +323,7 @@ files.get('/projects/:projectId/files', async (c) => {
         select f.id, f.number, f.name, f.folder_id, f.content_type, f.size_bytes, f.version,
                f.author_id, f.updated_at, f.url, f.body is not null as has_body,
                (f.public_token is not null) as is_public, f.template_at, f.audience, f.for_agents,
+               case when f.for_agents then f.id = agent_doc_main(f.project_id) else false end as for_agents_main,
                f.mark_icon, f.mark_tint,
                /* The head of a pinned document, for its card's page: the
                   first eight blocks, cut short below. docs/specs/docs.md,
@@ -617,12 +620,16 @@ files.put('/files/:id/template', async (c) => {
 })
 
 /*
- * The project's instructions for agents: one written document marked so, or
- * the mark taken off. Whoever may change the
- * document and run the project, in person (`file.for_agents`); only a
- * document the whole project reads, since every agent on it must be able
- * to. Marking a second takes the mark off the first in the same write.
+ * A document marked for agents, or the mark taken off.
+ * Whoever may change the document and run the project, in person
+ * (`file.for_agents`); only a document the whole project reads, since every
+ * agent on it must be able to. Several may be marked: the first is the
+ * project's instructions and the others are skills (`main` says which this
+ * one is now), up to `AGENT_DOCS_MOST`. Marking another no longer takes the
+ * mark off the first; `replaced` stays, always empty, for a client that
+ * reads it.
  */
+export const AGENT_DOCS_MOST = 20
 files.put('/files/:id/for-agents', async (c) => {
   const ctx = c.get('ctx')
   const id = c.req.param('id')
@@ -644,37 +651,36 @@ files.put('/files/:id/for-agents', async (c) => {
     if (!allowIn(ctx, 'file.for_agents', row.project_id, { isAuthor: row.author_id === ctx.actorId })) return 'forbidden' as const
     if (!row.written) return 'not_document' as const
     if (on && row.audience !== 'project') return 'not_published' as const
-    if (on === row.for_agents) return { for_agents: on, replaced: null }
+    const mainNow = async () => {
+      const [m] = await tx<{ id: string | null }[]>`select agent_doc_main(${row.project_id}) as id`
+      return m?.id === id
+    }
+    if (on === row.for_agents) return { for_agents: on, replaced: null, main: on && (await mainNow()) }
+    if (on) {
+      /* Counted one project at a time, so two marks at once cannot both
+         find nineteen. */
+      await tx`select pg_advisory_xact_lock(hashtextextended(${`agent_docs:${row.project_id}`}, 0))`
+      const [n] = await tx<{ n: number }[]>`
+        select count(*)::int as n from file
+        where workspace_id = ${ctx.workspaceId} and project_id = ${row.project_id} and for_agents and deleted_at is null`
+      if ((n?.n ?? 0) >= AGENT_DOCS_MOST) return 'too_many' as const
+    }
     /* Where it stands in Docs is not a change to its words: the clock stays. */
     await tx`select set_config('tracker.keep_clock', 'on', true)`
-    let replaced: string | null = null
-    if (on) {
-      const [was] = await tx<{ id: string }[]>`
-        update file set for_agents = false
-        where workspace_id = ${ctx.workspaceId} and project_id = ${row.project_id} and for_agents and id <> ${id}
-        returning id`
-      replaced = was?.id ?? null
-      if (replaced)
-        await record(tx, ctx, 'file.not_for_agents', {
-          projectId: row.project_id,
-          objectType: 'file',
-          objectId: replaced,
-          meta: { replaced_by: id },
-        })
-    }
-    await tx`update file set for_agents = ${on} where id = ${id}`
+    await tx`update file set for_agents = ${on}, for_agents_at = ${on ? tx`now()` : null} where id = ${id}`
     await record(tx, ctx, on ? 'file.for_agents' : 'file.not_for_agents', {
       projectId: row.project_id,
       objectType: 'file',
       objectId: id,
-      ...(replaced ? { meta: { replaced } } : {}),
     })
-    return { for_agents: on, replaced }
+    return { for_agents: on, replaced: null, main: on && (await mainNow()) }
   })
   if (result === 'missing') return c.json(missing, 404)
   if (result === 'forbidden') return c.json(forbidden, 403)
   if (result === 'not_document')
     return c.json({ error: { code: 'not_document', message: 'Only a written document can be the instructions for agents.' } }, 409)
+  if (result === 'too_many')
+    return c.json({ error: { code: 'too_many', message: 'A project can have up to 20 documents for agents.' } }, 409)
   if (result === 'not_published')
     return c.json(
       {
@@ -724,6 +730,8 @@ files.get('/files/:id', async (c) => {
   const row = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
     const [f] = await tx`
       select f.*, a.name as author_name,
+             /* The first of the project's documents for agents, or a skill. */
+             case when f.for_agents then f.id = agent_doc_main(f.project_id) else false end as for_agents_main,
              /* Whether the reader follows it. */
              exists (select 1 from subscription s
                      where s.object_type = 'file' and s.object_id = f.id
@@ -765,7 +773,15 @@ files.get('/files/:id', async (c) => {
      signature, but it is no business of a reader's, and an agent reading
      a document was handed it too. `upload` says whether there are bytes;
      `GET /api/files/:id/url` is the way to them. */
-  const { said: _said, storage_key, display_key: _display, origin_seen, held_by: _held, ...file } = row as Record<string, unknown>
+  const {
+    said: _said,
+    storage_key,
+    display_key: _display,
+    origin_seen,
+    held_by: _held,
+    for_agents_at: _marked,
+    ...file
+  } = row as Record<string, unknown>
   if (!origin_seen) file.origin_id = null
   /* A thread whose words are in no mark of the body any more is on
      deleted text. */

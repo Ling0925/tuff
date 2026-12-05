@@ -56,6 +56,8 @@ type Full = {
   template_at?: string | null
   /** The project's instructions for agents, and whether you may say so. */
   for_agents?: boolean
+  /** Marked and the first of them, the project's instructions; false for a skill. */
+  for_agents_main?: boolean
   may_for_agents?: boolean
   /** Whether **you** follow it. */
   subscribed?: boolean
@@ -199,23 +201,25 @@ export function FileDetail({
       setTimeout(() => setCopied(null), 1800)
     }
   }
-  /* The project's instructions for agents, or not.
-     Said beside the menu, as a template is; the list is told so its label
-     moves, and the one it replaced loses its own there. */
+  /* Marked for agents, or not. Said beside the
+     menu, as a template is: the first of the project's documents is read
+     first, any other is a skill read when a task needs it. The list is told
+     so its label moves. */
   async function forAgents(on: boolean) {
     if (!file) return
-    const was = Boolean(file.for_agents)
+    const was = { for_agents: Boolean(file.for_agents), for_agents_main: file.for_agents_main === true }
     setFile((f) => (f ? { ...f, for_agents: on } : f))
     try {
-      const r = await api<{ for_agents: boolean; replaced?: string | null }>(`/files/${file.id}/for-agents`, {
+      const r = await api<{ for_agents: boolean; main?: boolean }>(`/files/${file.id}/for-agents`, {
         method: 'PUT',
         body: JSON.stringify({ for_agents: on }),
       })
-      setFile((f) => (f ? { ...f, for_agents: r.for_agents } : f))
-      setCopied(on ? (r.replaced ? W.agentsReadThisInstead : W.agentsReadThis) : W.noLongerForAgents)
+      const main = r.for_agents && r.main !== false
+      setFile((f) => (f ? { ...f, for_agents: r.for_agents, for_agents_main: main } : f))
+      setCopied(on ? (main ? W.agentsReadThis : W.agentsReadWhenNeeded) : W.noLongerForAgents)
       onChanged()
     } catch (e) {
-      setFile((f) => (f ? { ...f, for_agents: was } : f))
+      setFile((f) => (f ? { ...f, ...was } : f))
       setCopied((e as Error).message || W.couldNotForAgents)
     } finally {
       setTimeout(() => setCopied(null), 2400)
@@ -1069,7 +1073,7 @@ export function FileDetail({
                     file.for_agents ? (
                       <span data-testid="for-agents-label" className="flex items-center gap-1 text-sm text-ink-3">
                         <Icon name="prompt" size={14} />
-                        {W.forAgents}
+                        {file.for_agents_main === false ? W.agentSkill : W.forAgents}
                       </span>
                     ) : null
                   }
