@@ -11978,6 +11978,24 @@
         },
         "at": {
           "type": "string"
+        },
+        "tool": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "act": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "path": {
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
@@ -12054,6 +12072,12 @@
             "assigned",
             "mentioned",
             "answered"
+          ]
+        },
+        "why": {
+          "type": [
+            "string",
+            "null"
           ]
         },
         "by_name": {

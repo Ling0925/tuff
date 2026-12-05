@@ -6961,6 +6961,7 @@ public enum API {
         public let threadID: String?
         public let title: String?
         public let tokens: Tokens?
+        public let why: String?
 
         public enum CodingKeys: String, CodingKey {
             case agentAvatarURL = "agent_avatar_url"
@@ -6991,10 +6992,10 @@ public enum API {
             case stopAsked = "stop_asked"
             case stoppedByName = "stopped_by_name"
             case threadID = "thread_id"
-            case title, tokens
+            case title, tokens, why
         }
 
-        public init(agentAvatarURL: String?, agentID: String, agentName: String, byName: String?, canStop: Bool?, cli: String?, cliVersion: String?, costUsd: Double?, errorCode: String?, finishedAt: String?, handed: Handed?, handle: String?, held: String?, id: String, machine: String?, messageID: String?, model: String?, objectID: String, objectType: ObjectType, place: Int?, projectID: String?, queuedAt: String, reason: RunRowReason, runNow: Bool?, scheduledFor: String?, sessionID: String?, startedAt: String?, state: RunRowState, step: RunStep?, stepsCount: Count?, stopAsked: Bool?, stoppedByName: String?, threadID: String?, title: String?, tokens: Tokens?) {
+        public init(agentAvatarURL: String?, agentID: String, agentName: String, byName: String?, canStop: Bool?, cli: String?, cliVersion: String?, costUsd: Double?, errorCode: String?, finishedAt: String?, handed: Handed?, handle: String?, held: String?, id: String, machine: String?, messageID: String?, model: String?, objectID: String, objectType: ObjectType, place: Int?, projectID: String?, queuedAt: String, reason: RunRowReason, runNow: Bool?, scheduledFor: String?, sessionID: String?, startedAt: String?, state: RunRowState, step: RunStep?, stepsCount: Count?, stopAsked: Bool?, stoppedByName: String?, threadID: String?, title: String?, tokens: Tokens?, why: String?) {
             self.agentAvatarURL = agentAvatarURL
             self.agentID = agentID
             self.agentName = agentName
@@ -7030,6 +7031,7 @@ public enum API {
             self.threadID = threadID
             self.title = title
             self.tokens = tokens
+            self.why = why
         }
     }
 
@@ -7075,18 +7077,24 @@ public enum API {
 
     // MARK: - RunStep
     public struct RunStep: Codable, Sendable {
+        public let act: String?
         public let at: String
         public let detail: String?
         public let kind: Kind
+        public let path: String?
         public let seq: Int
         public let title: String
+        public let tool: String?
 
-        public init(at: String, detail: String?, kind: Kind, seq: Int, title: String) {
+        public init(act: String?, at: String, detail: String?, kind: Kind, path: String?, seq: Int, title: String, tool: String?) {
+            self.act = act
             self.at = at
             self.detail = detail
             self.kind = kind
+            self.path = path
             self.seq = seq
             self.title = title
+            self.tool = tool
         }
     }
 

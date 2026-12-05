@@ -1446,3 +1446,77 @@ test('a message sent back to the queue is asked again: from somebody no longer i
     'nothing queued for a message from somebody who is gone',
   )
 })
+
+test('a step says its tool, what it did and its file — a path kept only when relative and whole — read as the task; the run says it was unblocked', async () => {
+  const { project, yuriT, bobT, strangerT, agent } = await setUp()
+  const t = await task(yuriT, project, 'Open the run window', [agent.id])
+  assert.equal((await send('POST', '/api/runner/hello', agent.token, HELLO)).status, 200)
+  const claimed = await send('POST', '/api/runner/claim', agent.token, CLAIM)
+  assert.equal(claimed.status, 200)
+  const id = (claimed.body.run as { id: string }).id
+
+  const said = await send('POST', `/api/runner/runs/${id}/steps`, agent.token, {
+    steps: [
+      { seq: 1, kind: 'tool', title: 'Bash — Run the tests', tool: 'Bash', act: 'command' },
+      { seq: 2, kind: 'tool', title: 'Edit', tool: 'Edit', act: 'edit', path: './src\\auth.ts' },
+      { seq: 3, kind: 'tool', title: 'Read', tool: 'Read', act: 'read', path: '/Users/yuri/.ssh/config' },
+      { seq: 4, kind: 'tool', title: 'Write', tool: 'Write', act: 'edit', path: 'src/../../etc/passwd' },
+      { seq: 5, kind: 'tool', title: 'Write', tool: 'Write', act: 'edit', path: `src/${'a'.repeat(400)}.ts` },
+      { seq: 6, kind: 'tool', title: 'Read', tool: 'Read', act: 'read', path: 'C:/Users/yuri/x.ts' },
+      { seq: 7, kind: 'tool', title: 'Read', tool: 'Read', act: 'read', path: '~/notes.md' },
+      { seq: 8, kind: 'text', title: 'Done.' },
+    ],
+  })
+  assert.equal(said.status, 200, JSON.stringify(said.body))
+  // Past what is kept by far: refused, as a long title is.
+  const long = await send('POST', `/api/runner/runs/${id}/steps`, agent.token, {
+    steps: [{ seq: 9, kind: 'tool', title: 'x', tool: 'T'.repeat(401) }],
+  })
+  assert.equal(long.status, 400)
+  const odd = await send('POST', `/api/runner/runs/${id}/steps`, agent.token, {
+    steps: [{ seq: 9, kind: 'tool', title: 'x', act: 'delete-everything' }],
+  })
+  assert.equal(odd.status, 400)
+
+  // Whoever can see the task reads them; somebody off the project does not.
+  const read = await send('GET', `/api/runs/${id}`, bobT)
+  assert.equal(read.status, 200)
+  const steps = read.body.steps as { seq: number; tool: string | null; act: string | null; path: string | null }[]
+  assert.deepEqual(
+    steps.map((s) => [s.seq, s.tool, s.act, s.path]),
+    [
+      [1, 'Bash', 'command', null],
+      [2, 'Edit', 'edit', 'src/auth.ts'],
+      [3, 'Read', 'read', null],
+      [4, 'Write', 'edit', null],
+      [5, 'Write', 'edit', null],
+      [6, 'Read', 'read', null],
+      [7, 'Read', 'read', null],
+      [8, null, null, null],
+    ],
+  )
+  assert.equal((await send('GET', `/api/runs/${id}`, strangerT)).status, 404)
+  // The database holds the floor under the server's check.
+  await assert.rejects(
+    owner`update agent_run_step set path = '/etc/passwd' where run_id = ${id} and seq = 2`,
+    /check/,
+  )
+  // And the agent cannot say why its own run started.
+  await assert.rejects(
+    asActor(agent.id, (await owner<{ workspace_id: string }[]>`select workspace_id from agent_run where id = ${id}`)[0]!.workspace_id, (tx) =>
+      tx`update agent_run set why = 'passed' where id = ${id}`,
+    ),
+    /permission/,
+  )
+  assert.equal((await send('POST', `/api/runner/runs/${id}/finish`, agent.token, { outcome: 'done' })).status, 200)
+
+  // Its last blocker finished: a run of its own, that says so.
+  const blocker = await task(yuriT, project, 'Agree the copy')
+  assert.ok((await send('POST', `/api/tasks/${t}/blocked-by`, yuriT, { task_id: blocker })).status < 300)
+  assert.equal((await send('PATCH', `/api/tasks/${blocker}`, yuriT, { completed: true })).status, 200)
+  const runs = (await send('GET', `/api/tasks/${t}/runs`, yuriT)).body.runs as { id: string; why: string | null; state: string }[]
+  assert.equal(runs.length, 2, JSON.stringify(runs))
+  assert.equal(runs[0]!.state, 'queued')
+  assert.equal(runs[0]!.why, 'unblocked')
+  assert.equal(runs[1]!.why, null)
+})

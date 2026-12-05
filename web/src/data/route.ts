@@ -626,10 +626,13 @@ export function useRoute(): {
   })
 
   useEffect(() => {
+    /* The same place said again keeps the route it had: Back off a run's
+       window (`?run=`, which `parse` does not read) is the task it was over,
+       and a new route object would draw that screen again under the reader. */
     const again = () => {
       const r = parse(location.href)
       noteMode(r)
-      setRoute(r)
+      setRoute((was) => (JSON.stringify(was) === JSON.stringify(r) ? was : r))
     }
     window.addEventListener('popstate', again)
     /* And when a name the address used becomes readable. The address does
@@ -668,7 +671,7 @@ export function useRoute(): {
   }, [])
 
   const replace = useCallback((r: Route) => {
-    const next = withBeside(format(r))
+    const next = withRun(withBeside(format(r)))
     if (next === location.pathname + location.search) return
     history.replaceState(null, '', next)
     const now = parse(next)
@@ -731,6 +734,78 @@ export function useBeside(): string | null {
     return () => {
       window.removeEventListener('popstate', again)
       besideHeard.delete(again)
+      listeners.delete(again)
+    }
+  }, [])
+  return id
+}
+
+/*
+ * A run over its task.
+ *
+ * `?run=<runId>` is about the screen, not the window: opening it is a step
+ * in the history, so Back closes it, and it does not travel — a move made
+ * with `go` drops it. Only `replace`, the same place said more precisely,
+ * keeps it. Like `?beside=`, `format` does not know it; these do.
+ */
+const runHeard = new Set<() => void>()
+const sayRun = () => {
+  for (const said of runHeard) said()
+}
+
+/** The run the address holds open over its task, if any. */
+export function runOf(url: string = location.href): string | null {
+  const id = new URL(url, location.origin).searchParams.get('run')
+  return id && ROOM_ID.test(id) ? id.toLowerCase() : null
+}
+
+/** An address the app settles on in place, with the run still over it when it is the same path. */
+function withRun(path: string): string {
+  const id = runOf()
+  if (!id) return path
+  const u = new URL(path, location.origin)
+  if (u.pathname !== location.pathname) return path
+  u.searchParams.set('run', id)
+  return u.pathname + u.search
+}
+
+/** Open a run over the task on the screen: a step in the history. */
+export function openRun(id: string): void {
+  if (runOf() === id) return
+  const u = new URL(location.href)
+  u.searchParams.set('run', id)
+  history.pushState({ run: id }, '', u.pathname + u.search + u.hash)
+  sayRun()
+}
+
+/**
+ * Close it: back, when it was opened here — so the history holds no step
+ * forward into it — or in place, when the address arrived with it.
+ */
+export function closeRun(): void {
+  const id = runOf()
+  if (!id) return
+  if ((history.state as { run?: string } | null)?.run === id) {
+    history.back()
+    return
+  }
+  const u = new URL(location.href)
+  u.searchParams.delete('run')
+  history.replaceState(history.state, '', u.pathname + u.search + u.hash)
+  sayRun()
+}
+
+/** The run open over the task, read again whenever the address moves. */
+export function useRunOpen(): string | null {
+  const [id, setId] = useState(() => runOf())
+  useEffect(() => {
+    const again = () => setId(runOf())
+    window.addEventListener('popstate', again)
+    runHeard.add(again)
+    listeners.add(again)
+    return () => {
+      window.removeEventListener('popstate', again)
+      runHeard.delete(again)
       listeners.delete(again)
     }
   }, [])

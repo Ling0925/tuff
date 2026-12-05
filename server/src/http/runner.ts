@@ -573,11 +573,36 @@ const Steps = z.object({
         title: z.string().max(800),
         detail: z.string().max(16_384).nullish(),
         at: z.iso.datetime({ offset: true }).optional(),
+        /* What a tool step did, when the runner can tell.
+           Refused well past what is kept, as the title is; a path is kept
+           only when it is relative and short enough to be whole. */
+        tool: z.string().max(400).nullish(),
+        act: z.enum(['command', 'edit', 'read']).nullish(),
+        path: z.string().max(1_200).nullish(),
       }),
     )
     .min(1)
     .max(50),
 })
+
+/**
+ * A step's file, as a reader may be shown it: relative to the run's working
+ * folder, with forward slashes, whole — or nothing. Absolute, home-relative,
+ * on a drive, climbing out with `..`, carrying a control character, or past
+ * 300 characters (cut, it would name another file): dropped, the step kept.
+ * Where a file is on the machine is the machine's.
+ */
+export function relativePath(raw: string | null | undefined): string | null {
+  if (typeof raw !== 'string') return null
+  const p = raw
+    .trim()
+    .replace(/\\/g, '/')
+    .replace(/^(\.\/)+/, '')
+  if (!p || p.length > 300) return null
+  if (/^[/~]/.test(p) || /^[A-Za-z]:/.test(p) || /(^|\/)\.\.(\/|$)/.test(p)) return null
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(p)) return null
+  return p
+}
 
 /** A run of this agent, as its runner asks about it: `404` for any other. */
 async function ownRun(tx: Tx, ctx: AuthContext, id: string) {
@@ -621,16 +646,20 @@ runner.post('/runner/runs/:id/steps', async (c) => {
     title: cut(s.title, 200),
     detail: s.detail ? cut(s.detail, 4096) : null,
     at: s.at ? new Date(s.at).toISOString() : null,
+    tool: s.tool?.trim() ? cut(s.tool.trim(), 100) : null,
+    act: s.act ?? null,
+    path: relativePath(s.path),
   }))
   const done = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
     const run = await ownRun(tx, ctx, c.req.param('id'))
     if (!run) return 'missing' as const
     if (run.state !== 'running') return 'finished' as const
     await tx`
-      insert into agent_run_step (run_id, workspace_id, seq, kind, title, detail, at)
+      insert into agent_run_step (run_id, workspace_id, seq, kind, title, detail, at, tool, act, path)
       select ${run.id}, ${ctx.workspaceId}, x.seq, x.kind, x.title, x.detail,
-             greatest(r.started_at, least(coalesce(x.at, now()), now()))
-      from jsonb_to_recordset(${tx.json(steps as never)}) as x(seq int, kind text, title text, detail text, at timestamptz)
+             greatest(r.started_at, least(coalesce(x.at, now()), now())), x.tool, x.act, x.path
+      from jsonb_to_recordset(${tx.json(steps as never)})
+        as x(seq int, kind text, title text, detail text, at timestamptz, tool text, act text, path text)
       join agent_run r on r.id = ${run.id}
       on conflict (run_id, seq) do nothing`
     await tx`
@@ -752,6 +781,8 @@ type Row = {
   handle: string | null
   title: string | null
   reason: string
+  /** `passed` or `unblocked`, when the note that queued it said more than `reason` — migration 440. */
+  why: string | null
   by_name: string | null
   scheduled_for: string | null
   run_now: boolean
@@ -806,7 +837,7 @@ function runRows(tx: Tx, which: Which, cursor: { at: string; id: string | null }
           : tx`r.id = ${which.run}`
   return tx<Row[]>`
     select r.id, r.agent_id, ga.name as agent_name, ga.avatar_key as agent_avatar,
-           r.object_type::text as object_type, r.object_id, r.project_id, r.handle, r.title, r.reason,
+           r.object_type::text as object_type, r.object_id, r.project_id, r.handle, r.title, r.reason, r.why,
            b.name as by_name, r.state,
            ${tx.unsafe(at('r.scheduled_for'))} as scheduled_for, r.run_now,
            ${tx.unsafe(at('r.queued_at'))} as queued_at, ${tx.unsafe(at('r.started_at'))} as started_at,
@@ -1094,7 +1125,7 @@ runner.get('/runs/:id', async (c) => {
     if (!r) return null
     if (withSteps === '0') return { run: shaped(ctx, r, await connectorOf(tx, ctx)), steps: [] }
     const steps = await tx`
-      select seq, kind, title, detail, ${tx.unsafe(at('at'))} as at
+      select seq, kind, title, detail, ${tx.unsafe(at('at'))} as at, tool, act, path
       from agent_run_step where run_id = ${id} and seq > ${from}
       order by seq
       limit ${STEPS_KEPT}`

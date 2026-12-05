@@ -1341,6 +1341,17 @@ export const RunStep = z.object({
   title: z.string(),
   detail: z.string().nullable().optional(),
   at: z.string(),
+  /**
+   * For a tool: its own name (`Bash`, `Edit`, `mcp__tuff__comment`), what
+   * it did — `command`, `edit` (a file changed) or `read` — and the file's
+   * path relative to the run's working folder. A string, so a kind of act
+   * added later decodes. Each null when the runner
+   * could not tell or is from before them; absent from a server from before
+   * them, and from the latest step on a run.
+   */
+  tool: z.string().nullable().optional(),
+  act: z.string().nullable().optional(),
+  path: z.string().nullable().optional(),
 })
 
 /**
@@ -1360,6 +1371,14 @@ export const RunRow = z.object({
   handle: z.string().nullable().optional(),
   title: z.string().nullable().optional(),
   reason: z.enum(['assigned', 'mentioned', 'answered']),
+  /**
+   * What the note that queued it said beyond `reason`: `passed` — a task
+   * moved into the agent's list — or
+   * `unblocked` — its last blocker finished. Null otherwise; absent from a
+   * server from before it. A string, so a value
+   * added later decodes.
+   */
+  why: z.string().nullable().optional(),
   by_name: z.string().nullable().optional(),
   /**
    * Woken by the task's time: the moment it was for — or, with `run_now`,

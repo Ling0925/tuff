@@ -726,6 +726,8 @@ export function startRun({
   const read = reader(settings.cli, {
     sendOutput: () => base.send_output === true,
     secrets,
+    /* A file a tool touched is said relative to these, and not at all outside them. */
+    dirs: realAndGiven([settings.dir, ...(Array.isArray(settings.add_dirs) ? settings.add_dirs : [])]),
     onUser,
     onResult,
     onTurn: () => turnStarts(),

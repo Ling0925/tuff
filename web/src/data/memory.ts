@@ -75,7 +75,7 @@ export function remember<T>(key: string, value: T): T {
  */
 /* A calendar's weeks too, one answer each — a month is six of them and
    the months either side twelve more. */
-const ONE_THING = /^(task|file|post|person|history|activity|room-messages|room-members|candidates|calendar|my-calendar):/
+const ONE_THING = /^(task|file|post|person|history|activity|room-messages|room-members|candidates|calendar|my-calendar|run-window):/
 const ONE_THING_IN_MEMORY = 60
 const ONE_THING_ON_DISK = 120
 /* A calendar's weeks are counted apart from the things, and held to more of

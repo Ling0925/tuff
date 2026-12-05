@@ -488,3 +488,50 @@ test('prose is not masked: a word with a secret’s name in it, or a colon befor
   ])
     assert.equal(shown(s), s, s)
 })
+
+test('a tool step says its name, what it did and the file inside the run’s folders — never one outside them, nor a command’s text', () => {
+  const dirs = ['/work/site']
+  const use = (id, name, input) => ({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name, input }] } })
+  const r = feed(
+    'claude',
+    [
+      use('a', 'Bash', { command: 'rm -rf / && cat .env', description: 'Run the tests' }),
+      use('b', 'Edit', { file_path: '/work/site/src/auth.ts' }),
+      use('c', 'Read', { file_path: '/Users/yuri/.ssh/config' }),
+      use('d', 'Write', { file_path: '/work/site/../other/x.ts' }),
+      use('e', 'mcp__tuff__edit_doc', { file_path: '/work/site/doc.md' }),
+      use('f', 'Grep', { pattern: 'x' }),
+    ],
+    { dirs },
+  )
+  const steps = r.steps.take(100, true).map(({ title, tool, act, path }) => ({ title, tool, act, path }))
+  assert.deepEqual(steps, [
+    { title: 'Bash — Run the tests', tool: 'Bash', act: 'command', path: undefined },
+    { title: 'Edit', tool: 'Edit', act: 'edit', path: 'src/auth.ts' },
+    { title: 'Read', tool: 'Read', act: 'read', path: undefined },
+    { title: 'Write', tool: 'Write', act: 'edit', path: undefined },
+    { title: 'mcp__tuff__edit_doc', tool: 'mcp__tuff__edit_doc', act: undefined, path: undefined },
+    { title: 'Grep', tool: 'Grep', act: undefined, path: undefined },
+  ])
+  assert.ok(!JSON.stringify(steps).includes('rm -rf'), 'a command’s text stays on the machine')
+})
+
+test('Codex: a command is a command; one file changed is named relative to the folder, several are counted', () => {
+  const r = feed(
+    'codex',
+    [
+      { type: 'item.started', item: { id: 'c1', type: 'command_execution', command: 'pnpm test' } },
+      { type: 'item.completed', item: { id: 'f1', type: 'file_change', changes: [{ path: 'src/app.tsx', kind: 'update' }] } },
+      { type: 'item.completed', item: { id: 'f2', type: 'file_change', changes: [{ path: 'a.ts' }, { path: 'b.ts' }] } },
+    ],
+    { dirs: ['/work/site'] },
+  )
+  assert.deepEqual(
+    r.steps.take(100, true).map(({ tool, act, path }) => [tool, act, path]),
+    [
+      ['Shell', 'command', undefined],
+      ['Edit', 'edit', 'src/app.tsx'],
+      ['Edit', 'edit', undefined],
+    ],
+  )
+})

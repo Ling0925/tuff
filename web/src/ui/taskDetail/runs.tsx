@@ -10,6 +10,11 @@ import { Avatar, Button, Hairline, Panel } from '../kit.jsx'
 import { Icon } from '../glyphs.jsx'
 import { cliName, resumeOf } from '../../data/clis.js'
 import { put } from '../code.jsx'
+/* A run's window over the task. */
+import { openRun } from '../../data/route.js'
+import { readAhead } from '../../data/runWindow.js'
+import { RUN_WINDOW } from '../../words/runWindow.js'
+import { RunWindowAt } from './runWindow.jsx'
 
 /**
  * An agent's runs on a task.
@@ -221,6 +226,7 @@ export function RunBlock({ taskId, runs, onRuns }: { taskId: string; runs: Run[]
   const shown = new Set(blocks.map((r) => r.id))
   return (
     <section data-task-runs className="flex shrink-0 flex-col gap-2">
+      <RunWindowAt taskId={taskId} runs={runs} />
       {blocks.map((r) => (
         <RunPanel key={r.id} run={r} onStop={stop} />
       ))}
@@ -305,13 +311,30 @@ function RunPanel({ run, onStop }: { run: Run; onStop: (r: Run) => Promise<boole
     <div className="flex flex-col gap-2">
       <Panel>
         <div data-run-block={run.id} data-run-state={run.state} className="flex items-center gap-3 px-4 py-3">
-          <Avatar id={run.agent_id} name={run.agent_name} url={run.agent_avatar_url} size={24} on="var(--panel)" />
-          <div className="flex min-w-px flex-1 flex-col">
-            <span className="truncate text-base font-medium text-ink">{run.agent_name}</span>
-            <span data-run-said className="truncate text-sm text-ink-3 tabular-nums" title={reasonSaid(run)}>
-              {stateSaid(run, now)}
+          {/* The head opens the run's window, read ahead on the pointer and the press. */}
+          <button
+            type="button"
+            data-testid="run-open"
+            aria-haspopup="dialog"
+            title={RUN_WINDOW.open(run.agent_name)}
+            onPointerEnter={() => readAhead(run.id)}
+            onPointerDown={() => readAhead(run.id)}
+            onClick={() => openRun(run.id)}
+            className="flex min-w-px flex-1 items-center gap-3 text-left"
+          >
+            <Avatar id={run.agent_id} name={run.agent_name} url={run.agent_avatar_url} size={24} on="var(--panel)" />
+            <span className="flex min-w-px flex-1 flex-col">
+              <span className="flex min-w-px items-center gap-1">
+                <span className="truncate text-base font-medium text-ink">{run.agent_name}</span>
+                <span aria-hidden className="shrink-0 text-ink-3">
+                  <Icon name="chevR" size={12} />
+                </span>
+              </span>
+              <span data-run-said className="truncate text-sm text-ink-3 tabular-nums" title={reasonSaid(run)}>
+                {stateSaid(run, now)}
+              </span>
             </span>
-          </div>
+          </button>
           {run.can_stop && (
             <Button
               data-testid="run-stop"

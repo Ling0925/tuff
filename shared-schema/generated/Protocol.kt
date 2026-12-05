@@ -5076,7 +5076,8 @@ data class RunRow (
     val threadID: String? = null,
 
     val title: String? = null,
-    val tokens: Tokens? = null
+    val tokens: Tokens? = null,
+    val why: String? = null
 )
 
 @Serializable
@@ -5116,11 +5117,14 @@ enum class RunRowState(val value: String) {
 
 @Serializable
 data class RunStep (
+    val act: String? = null,
     val at: String,
     val detail: String? = null,
     val kind: Kind,
+    val path: String? = null,
     val seq: Long,
-    val title: String
+    val title: String,
+    val tool: String? = null
 )
 
 @Serializable
