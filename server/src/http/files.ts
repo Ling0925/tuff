@@ -651,15 +651,16 @@ files.put('/files/:id/for-agents', async (c) => {
     if (!allowIn(ctx, 'file.for_agents', row.project_id, { isAuthor: row.author_id === ctx.actorId })) return 'forbidden' as const
     if (!row.written) return 'not_document' as const
     if (on && row.audience !== 'project') return 'not_published' as const
+    /* One project's marks one at a time, unmarking too: so two marks at
+       once cannot both find nineteen, and the `main` each is told is the
+       order the rows end up in. */
+    await tx`select pg_advisory_xact_lock(hashtextextended(${`agent_docs:${row.project_id}`}, 0))`
     const mainNow = async () => {
       const [m] = await tx<{ id: string | null }[]>`select agent_doc_main(${row.project_id}) as id`
       return m?.id === id
     }
     if (on === row.for_agents) return { for_agents: on, replaced: null, main: on && (await mainNow()) }
     if (on) {
-      /* Counted one project at a time, so two marks at once cannot both
-         find nineteen. */
-      await tx`select pg_advisory_xact_lock(hashtextextended(${`agent_docs:${row.project_id}`}, 0))`
       const [n] = await tx<{ n: number }[]>`
         select count(*)::int as n from file
         where workspace_id = ${ctx.workspaceId} and project_id = ${row.project_id} and for_agents and deleted_at is null`
@@ -667,7 +668,10 @@ files.put('/files/:id/for-agents', async (c) => {
     }
     /* Where it stands in Docs is not a change to its words: the clock stays. */
     await tx`select set_config('tracker.keep_clock', 'on', true)`
-    await tx`update file set for_agents = ${on}, for_agents_at = ${on ? tx`now()` : null} where id = ${id}`
+    /* The time read now, under the lock — not `now()`, the transaction's
+       start, which a mark that began first and got the lock second would
+       carry, and come before one already told it was first. */
+    await tx`update file set for_agents = ${on}, for_agents_at = ${on ? tx`clock_timestamp()` : null} where id = ${id}`
     await record(tx, ctx, on ? 'file.for_agents' : 'file.not_for_agents', {
       projectId: row.project_id,
       objectType: 'file',

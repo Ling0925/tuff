@@ -1,5 +1,6 @@
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
+import postgres from 'postgres'
 import { app } from '../src/http/routes.js'
 import { closeRealtime } from '../src/realtime.js'
 import { addManager, addPerson, asTableOwner, bearerFor, closeDb, inWorkspace, makeOwner } from './helpers.js'
@@ -325,4 +326,71 @@ test('read_project, read_task and my_tasks list the skills by name, what each is
 
   // Read by its id, as any document.
   assert.match(said(await tool(agentToken, 'read_doc', { doc_id: design })), /Read before changing/)
+})
+
+test('a mark’s time is read under the project’s lock, so one that waited for it comes after the first', async () => {
+  const { project, doc, mark, pointer } = await setUp()
+  const second = await doc('Second')
+  const owner = postgres(process.env.DATABASE_URL!, { max: 1, onnotice: () => {} })
+  try {
+    let waited: Promise<{ status: number; body: Record<string, unknown> }> | undefined
+    let let_go = ''
+    await owner.begin(async (tx) => {
+      await tx`select pg_advisory_xact_lock(hashtextextended(${`agent_docs:${project}`}, 0))`
+      // Begun now, so its transaction started before the lock is let go.
+      waited = mark(second, true)
+      await new Promise((r) => setTimeout(r, 300))
+      const [t] = await tx<{ t: string }[]>`select clock_timestamp()::text as t`
+      let_go = t!.t
+    })
+    const answer = await waited!
+    assert.equal(answer.status, 200, JSON.stringify(answer.body))
+    const [row] = await asTableOwner()<{ later: boolean }[]>`
+      select for_agents_at >= ${let_go}::timestamptz as later from file where id = ${second}`
+    assert.equal(row?.later, true, 'its time is when it got the lock, not when its transaction began')
+    assert.equal(answer.body.main, true)
+  } finally {
+    await owner.end()
+  }
+
+  // Two at once: exactly one is told it is first, and it is the one that is.
+  const a = await doc('A')
+  const b = await doc('B')
+  await mark(second, false)
+  const [ra, rb] = await Promise.all([mark(a, true), mark(b, true)])
+  assert.equal(ra.status, 200)
+  assert.equal(rb.status, 200)
+  assert.equal([ra.body.main, rb.body.main].filter(Boolean).length, 1)
+  assert.equal((await pointer())?.id, ra.body.main ? a : b)
+})
+
+test('when a document was marked is changed only by whoever may change the mark, since it decides which is first', async () => {
+  const { boss, runner, writer, doc, mark, pointer } = await setUp()
+  const rules = await doc('Rules')
+  const skill = await doc('Skill')
+  assert.equal((await mark(rules, true)).status, 200)
+  assert.equal((await mark(skill, true)).status, 200)
+  assert.equal((await pointer())?.id, rules)
+
+  await assert.rejects(
+    inWorkspace(writer.actorId, boss.workspaceId, (tx) => tx`update file set for_agents_at = '-infinity' where id = ${skill}`),
+    /Not yours to say what agents read here/,
+  )
+  assert.equal((await pointer())?.id, rules)
+  // Whoever runs the project may, under the server as the server would.
+  await inWorkspace(runner.actorId, boss.workspaceId, (tx) => tx`update file set for_agents_at = '-infinity' where id = ${skill}`)
+  assert.equal((await pointer())?.id, skill)
+})
+
+test('the marked documents are found by a plain index, the one-per-project index is gone, and the trigger asks of both columns', async () => {
+  const db = asTableOwner()
+  const indexes = await db<{ name: string; unique: boolean; valid: boolean }[]>`
+    select c.relname as name, i.indisunique as unique, i.indisvalid as valid
+    from pg_index i join pg_class c on c.oid = i.indexrelid
+    where i.indrelid = 'file'::regclass and c.relname like 'file_for_agents%'`
+  assert.deepEqual([...indexes], [{ name: 'file_for_agents_of_project', unique: false, valid: true }])
+  const [t] = await db<{ def: string }[]>`
+    select pg_get_triggerdef(oid) as def from pg_trigger
+    where tgrelid = 'file'::regclass and tgname = 'file_for_agents_is_the_runners'`
+  assert.match(t!.def, /BEFORE UPDATE OF for_agents, for_agents_at ON/)
 })

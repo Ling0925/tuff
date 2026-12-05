@@ -215,8 +215,8 @@ export const AGENTS = say({
     'Comment travaille cet agent : son rôle, ce qu’il vérifie, ce qu’il ne touche pas',
   ],
   instructionsHint: [
-    'Sent to the agent with every task, after the task itself and the project’s instructions for agents. Up to 4,000 characters.',
-    'Envoyées à l’agent avec chaque tâche, après la tâche elle-même et les instructions du projet pour les agents. Jusqu’à 4 000 caractères.',
+    'Sent to the agent with every task, after the task itself and the project’s instructions for agents. Up to 4,000 characters. Everyone in the workspace can read these. Don’t put keys or passwords here.',
+    'Envoyées à l’agent avec chaque tâche, après la tâche elle-même et les instructions du projet pour les agents. Jusqu’à 4 000 caractères. Tout le monde dans l’espace de travail peut les lire. N’y mettez ni clés ni mots de passe.',
   ],
   noInstructions: ['No instructions yet.', 'Pas encore d’instructions.'],
   couldntSaveInstructions: ['Couldn’t save the instructions. Try again.', 'Impossible d’enregistrer les instructions. Réessayez.'],
