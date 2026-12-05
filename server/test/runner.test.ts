@@ -1497,14 +1497,13 @@ test('a step says its tool, what it did and its file — a path kept only when r
   )
   assert.equal((await send('GET', `/api/runs/${id}`, strangerT)).status, 404)
   // The database holds the floor under the server's check.
-  await assert.rejects(
-    owner`update agent_run_step set path = '/etc/passwd' where run_id = ${id} and seq = 2`,
-    /check/,
-  )
+  await assert.rejects(owner`update agent_run_step set path = '/etc/passwd' where run_id = ${id} and seq = 2`, /check/)
   // And the agent cannot say why its own run started.
   await assert.rejects(
-    asActor(agent.id, (await owner<{ workspace_id: string }[]>`select workspace_id from agent_run where id = ${id}`)[0]!.workspace_id, (tx) =>
-      tx`update agent_run set why = 'passed' where id = ${id}`,
+    asActor(
+      agent.id,
+      (await owner<{ workspace_id: string }[]>`select workspace_id from agent_run where id = ${id}`)[0]!.workspace_id,
+      (tx) => tx`update agent_run set why = 'passed' where id = ${id}`,
     ),
     /permission/,
   )

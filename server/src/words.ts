@@ -610,10 +610,13 @@ export const ERRORS_FR: Record<string, string> = {
     'Cette connexion peut seulement lire. La personne qui l’a connectée peut lui donner un accès complet.',
   'A session can’t start with “run:”. Those lines are written by the runner.':
     'Une session ne peut pas commencer par « run: ». Ces lignes sont écrites par le runner.',
-  'One report can say at most 1,000,000,000 tokens and $10,000.':
-    'Un relevé peut indiquer au plus 1 000 000 000 de tokens et 10 000 $.',
+  'One report can say at most 1,000,000,000 tokens and $10,000.': 'Un relevé peut indiquer au plus 1 000 000 000 de tokens et 10 000 $.',
   'Give tokens, dollars or both, or null to take the budget off.':
     'Indiquez des tokens, des dollars ou les deux, ou null pour retirer le budget.',
+  /* An agent's memory, and a message that restarts a run. */
+  'Only an agent keeps a memory, through its own token.': 'Seul un agent tient une mémoire, avec son propre jeton.',
+  'Say what to remember.': 'Dites ce qu’il faut retenir.',
+  'Only someone who can stop this agent here can restart it.': 'Seule une personne qui peut arrêter cet agent ici peut le relancer.',
 }
 
 /** Messages with something in them — a number, a name — matched whole. */
@@ -680,6 +683,13 @@ export const ERRORS_FR_LIKE: [RegExp, (m: RegExpExecArray) => string][] = [
     /^A connected tool can copy (\d+) projects an hour\. Try again later\.$/,
     (m) => `Un outil connecté peut copier ${m[1]} projets par heure. Réessayez plus tard.`,
   ],
+  /* `memory.ts`: an agent's memory at its ceiling, and one line past its own (`AGENT_MEMORY_MOST`, `AGENT_MEMORY_NOTE_MOST`). */
+  [
+    /^Your memory is full: it holds up to ([\d,]+) characters\. Rewrite it shorter with update_doc, keeping what still matters, then remember again\.$/,
+    (m) =>
+      `Votre mémoire est pleine : elle contient au plus ${m[1]!.replace(/,/g, '\u202f')} caractères. Réécrivez-la plus courte avec update_doc, en gardant ce qui compte encore, puis retenez à nouveau.`,
+  ],
+  [/^Keep one line under ([\d,]+) characters\.$/, (m) => `Tenez-vous à une ligne de moins de ${m[1]!.replace(/,/g, '\u202f')} caractères.`],
   /* `waysIn.ts`: a server's own provider that could not be read, by its name (`OIDC_NAME`). */
   [/^Couldn’t reach (.+)\. Try again later\.$/, (m) => `Impossible de joindre ${m[1]}. Réessayez plus tard.`],
   /* `intake.ts`: an agent that takes work from chosen people, by its connector's name and how many more. */
