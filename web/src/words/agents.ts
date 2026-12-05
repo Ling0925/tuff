@@ -220,6 +220,15 @@ export const AGENTS = say({
   ],
   noInstructions: ['No instructions yet.', 'Pas encore d’instructions.'],
   couldntSaveInstructions: ['Couldn’t save the instructions. Try again.', 'Impossible d’enregistrer les instructions. Réessayez.'],
+  /* Its memory, on Settings under Instructions. */
+  memoryHead: ['Memory', 'Mémoire'],
+  memoryHint: [
+    'Notes the agent keeps between runs, one document in each project. Anyone on the project can read and correct them.',
+    'Les notes que l’agent garde d’une exécution à l’autre, un document par projet. Tout le monde sur le projet peut les lire et les corriger.',
+  ],
+  memoryNone: ['None yet', 'Aucune pour l’instant'],
+  memoryNoProjects: ['It isn’t on any of your projects.', 'Il n’est sur aucun de vos projets.'],
+  memoryOpen: [(name: string) => `Open ${name}`, (name: string) => `Ouvrir ${name}`],
   /* How it runs, for an agent reached by a runner. */
   runtimeHead: ['Runtime', 'Exécution'],
   cliLabel: ['CLI', 'CLI'],

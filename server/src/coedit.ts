@@ -156,14 +156,16 @@ const blocks = (body: unknown) => {
 /** Whether two bodies say the same, however each was written. */
 const sameBody = (a: unknown, b: unknown) => JSON.stringify(blocks(a)) === JSON.stringify(blocks(b))
 
-type Written = { author_id: string; project_id: string | null; me: string | null }
+/* `memory`: whether it is an agent's memory, which no other agent edits. */
+type Written = { author_id: string; project_id: string | null; me: string | null; memory: boolean }
 
 /** The document as this person may read it: a written one, not in the bin. Null is a refusal. */
 export async function readable(ctx: AuthContext, fileId: string): Promise<Written | null> {
   if (!UUID.test(fileId)) return null
   return as(ctx, async (tx) => {
     const [f] = await tx<Written[]>`
-      select f.author_id, f.project_id, (select a.name from actor a where a.id = ${ctx.actorId}) as me
+      select f.author_id, f.project_id, (select a.name from actor a where a.id = ${ctx.actorId}) as me,
+             exists(select 1 from agent_memory m where m.workspace_id = f.workspace_id and m.file_id = f.id) as memory
       from file f
       where f.id = ${fileId} and f.deleted_at is null
         and f.body is not null and f.storage_key is null and f.url is null`
@@ -779,7 +781,7 @@ async function repair(opener: AuthContext, fileId: string, f: Written): Promise<
   for (const actorId of [last?.actor_id, f.author_id]) {
     if (!actorId) continue
     const ctx = await contextOf(actorId, opener.workspaceId)
-    if (ctx && mayEdit(ctx, f.author_id, f.project_id ?? undefined)) {
+    if (ctx && mayEdit(ctx, f.author_id, f.project_id ?? undefined, { agentMemory: f.memory })) {
       await writeBody(ctx, fileId, false)
       return
     }
@@ -802,6 +804,7 @@ class Room {
   ready: Promise<boolean>
   author = ''
   project: string | undefined
+  memory = false
   /** The state's encoded size, at least: counted up by each update, measured when it nears the cap. */
   size = 0
   private off: (() => void) | null = null
@@ -826,6 +829,7 @@ class Room {
   ) {
     this.author = f.author_id
     this.project = f.project_id ?? undefined
+    this.memory = f.memory
     /* Passed on to everybody in the room but whoever it came from. */
     this.doc.on('update', (u: Uint8Array, origin: unknown) => {
       const said = { t: 'u', u: b64(u) }
@@ -942,7 +946,7 @@ class Room {
       }
       seat.ctx = fresh
     }
-    seat.write = mayEdit(seat.ctx, this.author, this.project)
+    seat.write = mayEdit(seat.ctx, this.author, this.project, { agentMemory: this.memory })
     if (seat.write) seat.told = false
     return seat.write
   }
@@ -1222,7 +1226,7 @@ export async function join(ctx: AuthContext, fileId: string, ws: WSContext): Pro
     id: randomUUID(),
     ctx,
     ws,
-    write: mayEdit(ctx, f.author_id, f.project_id ?? undefined),
+    write: mayEdit(ctx, f.author_id, f.project_id ?? undefined, { agentMemory: f.memory }),
     read: Date.now(),
     told: false,
     fullAt: 0,

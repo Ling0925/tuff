@@ -772,3 +772,19 @@ test('a session made on a workspace’s own domain does nothing that outlives it
   assert.equal(can('workspace.domain', base('owner')), false, 'no plan said: the community edition')
   assert.equal(can('workspace.domain', base('member', { plan: 'company' })), false)
 })
+
+test('an agent’s memory is no other agent’s to edit, whatever it holds; people correct it as any document', () => {
+  const other = { isAuthor: false, agentMemory: true, rights: ['edit.any', 'manage'] }
+  for (const role of WHO) {
+    assert.equal(can('content.edit.any', base(role, { ...other, agent: true, viaMcp: true, plan: 'team' })), false, `${role} agent`)
+    assert.equal(can('file.share', base(role, { ...other, agent: true, viaMcp: true, plan: 'team' })), false, `${role} agent shares`)
+    assert.equal(can('content.edit.any', base(role, other)), true, `${role} person`)
+  }
+  // Its own agent writes it as its author.
+  assert.equal(can('content.edit.own', base('member', { agentMemory: true, agent: true, viaMcp: true, plan: 'team' })), true)
+  // A document that is not a memory is what it was.
+  assert.equal(
+    can('content.edit.any', base('member', { isAuthor: false, rights: ['edit.any'], agent: true, viaMcp: true, plan: 'team' })),
+    true,
+  )
+})

@@ -100,6 +100,24 @@ export const AgentStatusSet = z.object({ status: AgentStatus.nullable(), stopped
 export const AgentWorkStopped = z.object({ ok: z.literal(true) })
 
 /**
+ * An agent's memory on one project: the
+ * document, by its id, its number in the project's Docs and its name.
+ */
+export const AgentMemoryDoc = z.object({ project_id: Uuid, id: Uuid, number: z.int(), name: z.string() })
+/**
+ * `POST /api/me/memory`: the line was added. `made` when this line made the
+ * document; `characters` what it holds now, of `most`.
+ */
+export const AgentMemoryKept = z.object({
+  ok: z.literal(true),
+  id: Uuid,
+  number: z.int().nullable(),
+  made: z.boolean(),
+  characters: z.int(),
+  most: z.int(),
+})
+
+/**
  * An agent at work in a room.
  * Woken there for a message, or saying it is: `thread_id` is the thread it
  * was called in (null for the room's own line), `message_id` the message it
@@ -873,7 +891,14 @@ export const Me = z.object({
       connected it wrote them, or null.
       Absent for everybody else, and from a server before
       migration 391. */
-  agent: z.object({ instructions: z.string().nullable() }).optional(),
+  agent: z
+    .object({
+      instructions: z.string().nullable(),
+      /** Its memory on each project it is on.
+          Absent from a server before migration 420. */
+      memory: z.array(AgentMemoryDoc).optional(),
+    })
+    .optional(),
 })
 
 /** `GET /api/projects`. */
@@ -1567,6 +1592,14 @@ export const RunnerRun = z.object({
   agent_skills: z
     .array(z.object({ id: Uuid, name: z.string(), about: z.string().nullable(), link: z.string() }))
     .optional(),
+  /**
+   * Its memory on the project: the document
+   * with where it opens, or null for none yet; `may_remember` whether it
+   * may add to it (on the project, not read-only). Absent from a server
+   * before migration 420.
+   */
+  memory: z.object({ id: Uuid, name: z.string(), link: z.string() }).nullable().optional(),
+  may_remember: z.boolean().optional(),
 })
 export const RunnerClaimed = z.object({ run: RunnerRun })
 /** `POST /api/runner/runs/:id/steps` — and whether somebody asked to stop it. */
@@ -2675,6 +2708,9 @@ export const AgentRow = z.object({
   /** Whether every token of it only reads.
       Changed with `PUT /api/agents/:id/access`. Optional: absent is full access. */
   read_only: z.boolean().optional(),
+  /** Its memory on each of its projects, the documents the reader can read.
+      Absent from a server before migration 420. */
+  memory: z.array(AgentMemoryDoc).optional(),
 })
 export const AgentList = z.object({ agents: z.array(AgentRow) })
 /** A new token for an agent, the old one ended — `POST /api/agents/:id/token`. Said once. */

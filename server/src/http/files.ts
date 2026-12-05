@@ -593,12 +593,13 @@ files.put('/files/:id/template', async (c) => {
   const body = z.object({ template: z.boolean() }).safeParse(await c.req.json().catch(() => ({})))
   if (!body.success) return c.json({ error: { code: 'invalid' } }, 400)
   const result = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
-    const [row] = await tx<{ author_id: string; project_id: string; written: boolean; template_at: string | null }[]>`
+    const [row] = await tx<{ author_id: string; project_id: string; written: boolean; template_at: string | null; memory: boolean }[]>`
       select author_id, project_id, template_at,
-             (body is not null and storage_key is null and url is null) as written
+             (body is not null and storage_key is null and url is null) as written,
+             exists(select 1 from agent_memory m where m.workspace_id = file.workspace_id and m.file_id = file.id) as memory
       from file where id = ${id} and deleted_at is null`
     if (!row) return 'missing' as const
-    if (!mayEdit(ctx, row.author_id, row.project_id)) return 'forbidden' as const
+    if (!mayEdit(ctx, row.author_id, row.project_id, { agentMemory: row.memory })) return 'forbidden' as const
     if (!row.written) return 'not_document' as const
     if (body.data.template === (row.template_at !== null)) return { template_at: row.template_at }
     const [saved] = await tx<{ template_at: string | null }[]>`
@@ -759,7 +760,10 @@ files.get('/files/:id', async (c) => {
                where x.workspace_id = f.workspace_id and x.deleted_at is null
                  and x.held_by is null
                  and x.id::text in (select jsonb_path_query(f.body, 'strict $.**.fileId') #>> '{}')
-             ) end as loose_files
+             ) end as loose_files,
+             /* Whether it is an agent's memory, which no other agent edits.
+                Asked here, never said. */
+             exists(select 1 from agent_memory m where m.workspace_id = f.workspace_id and m.file_id = f.id) as agent_memory
       from file f join actor a on a.id = f.author_id
       where f.id = ${id} and f.deleted_at is null`
     if (!f) return f
@@ -784,6 +788,7 @@ files.get('/files/:id', async (c) => {
     origin_seen,
     held_by: _held,
     for_agents_at: _marked,
+    agent_memory,
     ...file
   } = row as Record<string, unknown>
   if (!origin_seen) file.origin_id = null
@@ -795,10 +800,12 @@ files.get('/files/:id', async (c) => {
   /* Whether this reader may change it — what a client asks before it
      does something that ends in a change, so nothing is half done:
      `tasks_from_doc` makes no task it could not put in the document. */
-  const may_edit = mayEdit(ctx, String(file.author_id), String(file.project_id ?? '') || undefined)
+  const memory = agent_memory === true
+  const may_edit = mayEdit(ctx, String(file.author_id), String(file.project_id ?? '') || undefined, { agentMemory: memory })
   /* And whether they may say who it is for.
      Only a written document is ever anybody's but the project's. */
-  const may_share = file.body != null && !storage_key && !file.url && mayShare(ctx, String(file.author_id), String(file.project_id ?? ''))
+  const may_share =
+    file.body != null && !storage_key && !file.url && mayShare(ctx, String(file.author_id), String(file.project_id ?? ''), memory)
   /* And whether they may make it the project's instructions for agents.
      A written document of a project only. */
   const may_for_agents =
@@ -807,7 +814,7 @@ files.get('/files/:id', async (c) => {
     !file.url &&
     !file.conversation_id &&
     Boolean(file.project_id) &&
-    allowIn(ctx, 'file.for_agents', String(file.project_id), { isAuthor: file.author_id === ctx.actorId })
+    allowIn(ctx, 'file.for_agents', String(file.project_id), { isAuthor: file.author_id === ctx.actorId, agentMemory: memory })
   return c.json({
     file: { ...file, upload: Boolean(storage_key), may_edit, may_share, may_for_agents },
     comments,
@@ -921,12 +928,14 @@ files.patch('/files/:id', async (c) => {
         mark_tint: number | null
         version: number
         upload: boolean
+        memory: boolean
       }[]
     >`
-      select author_id, project_id, folder_id, body, url, mark_icon, mark_tint, version, storage_key is not null as upload
+      select author_id, project_id, folder_id, body, url, mark_icon, mark_tint, version, storage_key is not null as upload,
+             exists(select 1 from agent_memory m where m.workspace_id = file.workspace_id and m.file_id = file.id) as memory
         from file where id = ${id} and deleted_at is null`
     if (!row) return 'missing' as const
-    if (!mayEdit(ctx, row.author_id, row.project_id)) return 'forbidden' as const
+    if (!mayEdit(ctx, row.author_id, row.project_id, { agentMemory: row.memory })) return 'forbidden' as const
     /* A folder is a name: no words, no address. */
     const dir = row.body === null && row.url === null && !row.upload
     if (dir && body.data.body) return 'folder_body' as const
@@ -1102,8 +1111,8 @@ files.patch('/files/:id', async (c) => {
  * draft, choose its people, change them: `file.share` in `can()`, asked as
  * its author or as somebody editing somebody else's.
  */
-function mayShare(ctx: AuthContext, authorId: string, projectId: string): boolean {
-  return allowIn(ctx, 'file.share', projectId, { isAuthor: authorId === ctx.actorId })
+function mayShare(ctx: AuthContext, authorId: string, projectId: string, agentMemory: boolean): boolean {
+  return allowIn(ctx, 'file.share', projectId, { isAuthor: authorId === ctx.actorId, agentMemory })
 }
 
 function mayDelete(ctx: AuthContext, authorId: string, projectId: string): boolean {
@@ -1415,12 +1424,15 @@ files.put('/files/:id/public', async (c) => {
   if (ctx.viaMcp && body.data.public) return c.json(forbidden, 403)
 
   const result = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
-    const [row] = await tx<{ author_id: string; project_id: string; written: boolean; public_token: string | null; audience: string }[]>`
+    const [row] = await tx<
+      { author_id: string; project_id: string; written: boolean; public_token: string | null; audience: string; memory: boolean }[]
+    >`
       select author_id, project_id, public_token, audience,
-             (body is not null and storage_key is null and url is null) as written
+             (body is not null and storage_key is null and url is null) as written,
+             exists(select 1 from agent_memory m where m.workspace_id = file.workspace_id and m.file_id = file.id) as memory
       from file where id = ${id} and deleted_at is null`
     if (!row) return 'missing' as const
-    if (!mayEdit(ctx, row.author_id, row.project_id)) return 'forbidden' as const
+    if (!mayEdit(ctx, row.author_id, row.project_id, { agentMemory: row.memory })) return 'forbidden' as const
     if (!row.written) return 'not_document' as const
     /* On the web only once the project has it: a draft or a document of
        chosen people is not for anybody holding a link.
@@ -1468,14 +1480,23 @@ files.put('/files/:id/audience', async (c) => {
   if (!body.success) return c.json({ error: { code: 'invalid' } }, 400)
   const result = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
     const [row] = await tx<
-      { author_id: string; project_id: string | null; audience: string; written: boolean; name: string; public_token: string | null }[]
+      {
+        author_id: string
+        project_id: string | null
+        audience: string
+        written: boolean
+        name: string
+        public_token: string | null
+        memory: boolean
+      }[]
     >`
       select author_id, project_id, audience, name, public_token,
-             (body is not null and storage_key is null and url is null) as written
+             (body is not null and storage_key is null and url is null) as written,
+             exists(select 1 from agent_memory m where m.workspace_id = file.workspace_id and m.file_id = file.id) as memory
       from file where id = ${id} and workspace_id = ${ctx.workspaceId} and deleted_at is null and conversation_id is null
       for update`
     if (!row?.project_id) return 'missing' as const
-    if (!mayShare(ctx, row.author_id, row.project_id)) return 'forbidden' as const
+    if (!mayShare(ctx, row.author_id, row.project_id, row.memory)) return 'forbidden' as const
     if (!row.written) return 'not_document' as const
 
     const was = await tx<{ actor_id: string }[]>`

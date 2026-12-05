@@ -155,7 +155,7 @@ test('MCP hands them to the agent with its tasks, in a wrapper, after a line of 
   assert.equal((await send('PATCH', `/api/agents/${agent.id}`, yuriT, { instructions: ROLE })).status, 200)
 
   // /api/me to its own token alone.
-  assert.deepEqual((await send('GET', '/api/me', agent.token)).body.agent, { instructions: ROLE })
+  assert.deepEqual((await send('GET', '/api/me', agent.token)).body.agent, { instructions: ROLE, memory: [] })
   assert.equal((await send('GET', '/api/me', yuriT)).body.agent, undefined)
 
   const t = await task('Review the login')

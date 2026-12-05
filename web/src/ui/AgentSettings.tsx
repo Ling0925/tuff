@@ -8,6 +8,7 @@ import { edition } from '../edition.jsx'
 import { Avatar, GroupLabel, Hairline, Panel, Segments, Select, findField, notALogin } from './kit.jsx'
 import { Line } from './account/line.jsx'
 import { Icon } from './glyphs.jsx'
+import { ProjectMark, markOf } from './icons.jsx'
 import { INSTALL, cliOffers, installHelp, reinstall } from './agentCli.js'
 
 /**
@@ -41,6 +42,8 @@ export type AgentSettingsRow = {
   can_disconnect?: boolean
   /** Whether every token of it only reads. */
   read_only?: boolean
+  /** Its memory on each of its projects the reader can read. */
+  memory?: { project_id: string; id: string; number: number; name: string }[]
 }
 
 /** The tabs this reader sees: Capabilities only for a runner agent its manager opens. */
@@ -256,6 +259,68 @@ export function Instructions({ agent, onChanged }: { agent: AgentSettingsRow; on
             {W.couldntSaveInstructions}
           </p>
         )}
+      </div>
+    </div>
+  )
+}
+
+/* ----------------------------------------------------------------- memory */
+
+/** A project as the memory block draws it: its mark and its name. */
+type MemoryProject = Parameters<typeof markOf>[0] & { id: string; name: string }
+
+/**
+ * Its memory, under Instructions. A row for
+ * each of its projects the reader is on: the project, and its memory there
+ * to open, or None yet. Read from the agents' list the page already holds,
+ * so it opens whole; the agent writes the documents, nobody here does.
+ */
+export function Memory({
+  agent,
+  projects,
+  onOpen,
+}: {
+  agent: AgentSettingsRow
+  projects: MemoryProject[]
+  onOpen: (projectId: string, fileId: string) => void
+}) {
+  const kept = agent.memory ?? []
+  return (
+    <div className="mt-5" data-agent-memory>
+      <GroupLabel>{W.memoryHead}</GroupLabel>
+      <div className="mt-2 px-4 py-4 bg-panel" style={{ borderRadius: 'var(--r-card)' }}>
+        {projects.length === 0 ? (
+          <p className="text-base leading-6 text-ink-3">{W.memoryNoProjects}</p>
+        ) : (
+          <div className="flex flex-col gap-1">
+            {projects.map((p) => {
+              const doc = kept.find((m) => m.project_id === p.id)
+              return (
+                <div key={p.id} className="flex h-9 min-w-px items-center gap-3" data-agent-memory-row={p.id}>
+                  <ProjectMark {...markOf(p)} size={20} />
+                  <span className="min-w-px flex-1 truncate text-base text-ink">{p.name}</span>
+                  {doc ? (
+                    <button
+                      data-agent-memory-doc={doc.id}
+                      aria-label={W.memoryOpen(doc.name)}
+                      title={doc.name}
+                      onClick={() => onOpen(p.id, doc.id)}
+                      className="flex h-8 min-w-0 max-w-[60%] shrink items-center gap-2 rounded-[var(--r-row)] px-2 text-base text-accent transition-colors mouse:hover:bg-[var(--hover)]"
+                    >
+                      <Icon name="doc" size={16} />
+                      <span className="min-w-0 truncate">{doc.name}</span>
+                    </button>
+                  ) : (
+                    <span className="shrink-0 px-2 text-base text-ink-3" data-agent-memory-none>
+                      {W.memoryNone}
+                    </span>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        )}
+        <p className="mt-2 text-sm leading-5 text-ink-3">{W.memoryHint}</p>
       </div>
     </div>
   )

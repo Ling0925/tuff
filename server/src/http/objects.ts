@@ -31,13 +31,15 @@ export type ObjectKind = 'post' | 'task' | 'file' | 'message'
  * Authorship first, then the switch: a member editing somebody else's document
  * is the one place the workspace gets a say, and `can` already folds it in.
  */
-export function mayEdit(ctx: AuthContext, authorId: string, projectId?: string): boolean {
+export function mayEdit(ctx: AuthContext, authorId: string, projectId?: string, about: { agentMemory?: boolean } = {}): boolean {
   if (authorId === ctx.actorId) return allow(ctx, 'content.edit.own', { inProject: true, isAuthor: true })
   // Editing what somebody else wrote is one of the things running a project
   // carries, so the project has to be named. Without it only the owner and
   // the workspace switch answer — which is the old behaviour, and the right
   // fallback for a caller that has not got the project to hand.
-  return allowIn(ctx, 'content.edit.any', projectId, { isAuthor: false })
+  // `agentMemory`: a file that is an agent's memory, which no other agent
+  // edits. Every caller about a document says it.
+  return allowIn(ctx, 'content.edit.any', projectId, { isAuthor: false, agentMemory: about.agentMemory === true })
 }
 
 /**

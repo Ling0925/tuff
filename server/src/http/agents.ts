@@ -99,6 +99,7 @@ agents.get('/agents', async (c) => {
           description: string | null
           instructions: string | null
           read_only: boolean
+          memory: { project_id: string; id: string; number: number; name: string }[]
         }[]
       >`
       select g.actor_id, a.name, a.avatar_key, g.reach, g.takes_work_from, g.created_by, b.name as created_by_name, g.created_at,
@@ -109,6 +110,15 @@ agents.get('/agents', async (c) => {
              /* How it works, as its manager wrote it, read by everybody who
                 reads the agent. */
              g.instructions,
+             /* Its memory on each of its projects, the documents the reader
+                can read — the file's own policy decides, so a project the
+                reader is not on lists nothing. */
+             coalesce((select json_agg(json_build_object('project_id', m.project_id, 'id', f.id, 'number', f.number, 'name', f.name)
+                                       order by m.project_id)
+                       from agent_memory m
+                       join project_member mp on mp.project_id = m.project_id and mp.actor_id = m.agent_id and mp.deleted_at is null
+                       join file f on f.id = agent_memory_here(m.agent_id, m.project_id)
+                       where m.workspace_id = g.workspace_id and m.agent_id = g.actor_id), '[]') as memory,
              /* The people it takes work from when it takes it from chosen
                 people, besides its connector: those who still count — in
                 the workspace and on one of its projects — by name. */

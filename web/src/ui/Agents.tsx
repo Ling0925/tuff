@@ -43,6 +43,7 @@ import {
   ChosenPeople,
   Description,
   Instructions,
+  Memory,
   Runtime,
   AgentAccess,
   chosenNames,
@@ -101,6 +102,8 @@ type Agent_ = {
   concurrency?: number
   /** Whether every token of it only reads. */
   read_only?: boolean
+  /** Its memory on each of its projects the reader can read. */
+  memory?: { project_id: string; id: string; number: number; name: string }[]
 }
 export type Agent = Agent_
 type Listed = { agents: Agent[] }
@@ -862,6 +865,9 @@ export function AgentPage({
         {/* How it works, sent with every task.
             First: what it does comes before who gives it work. */}
         <Instructions agent={agent} onChanged={onChanged} />
+
+        {/* What it keeps between runs, a document in each project. */}
+        <Memory agent={agent} projects={where} onOpen={(projectId, fileId) => onOpenIn?.(projectId, 'files', fileId)} />
 
         {/* Who can give it work. Chosen by
             whoever manages it; anybody else sees the one chosen, with its

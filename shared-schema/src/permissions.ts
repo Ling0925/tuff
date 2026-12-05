@@ -255,6 +255,13 @@ export const Action = z.enum([
    * itself.
    */
   'agent.status',
+  /*
+   * Adding a line to its own memory on a project — `remember`,
+   * An agent's own, through its own token,
+   * where it may make a document; never a person, never a read-only
+   * connection.
+   */
+  'agent.remember',
   'activity.read',
   // Time
   'time.own',
@@ -550,6 +557,13 @@ export type PermissionInput = {
   mayConnectAgents?: boolean
   /** Whether the one asking is an agent. */
   agent?: boolean
+  /**
+   * Whether the document in question is an agent's memory.
+   * Another agent never edits one, whatever
+   * it holds on the project: its own agent writes it as its author, and
+   * people correct it as they may any document.
+   */
+  agentMemory?: boolean
   /** Whether the one asking connected the agent in question — `agent.manage`;
       for `content.edit.said`, the live agent that wrote the words. */
   connectedIt?: boolean
@@ -960,6 +974,9 @@ export function can(action: Action, input: PermissionInput): boolean {
   /* Only an agent, through its own token, reached by runner — never a
      person in a session, never a person's token. */
   if (action === 'agent.run') return input.agent === true && input.viaMcp === true && input.runner === true
+  /* Its own memory: an agent, through its own token, where it may make a
+     document. A read-only one was refused above. */
+  if (action === 'agent.remember') return input.agent === true && input.viaMcp === true && can('content.create', input)
   /* Only where a plan is said at all: the community edition never says
      one, and has no domains to set. An agent is never an owner. */
   if (action === 'workspace.domain') return role === 'owner' && input.plan !== undefined && input.agent !== true
@@ -1093,6 +1110,9 @@ export function can(action: Action, input: PermissionInput): boolean {
   }
 
   if (action === 'content.edit.any' || action === 'content.edit.said') {
+    /* One agent's notes are no other agent's to rewrite: what it wrote
+       there reaches the next run of the agent whose memory it is. */
+    if (input.agent === true && input.agentMemory === true) return false
     if (role === 'owner' || has(input, 'edit.any') || has(input, 'manage')) return true
     /*
      * An agent's words are its connector's to change, as their own are —

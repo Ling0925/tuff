@@ -495,3 +495,59 @@ test('its instructions: written on Settings, kept on leaving the field, Escape p
   expect(claimed.status).toBe(200)
   expect((claimed.body.run as { instructions: string }).instructions).toBe(role)
 })
+
+/**
+ * Its memory, under Instructions on Settings.
+ * A row for each of its projects: None yet until the agent
+ * remembers something there, then its document, which opens in Docs. Who
+ * may write it is the server's tests (`agent-memory.test.ts`).
+ */
+test('its memory: a row for each of its projects, None yet until it remembers, then its document to open', async ({ page }) => {
+  await login(page)
+  await page.locator('aside [data-project]').first().waitFor({ timeout: 30_000 })
+  const a = await connect(page, 'mcp')
+  /* On a second project too, so one row has a memory and one has none. */
+  const ids = await page.evaluate(async (agentId) => {
+    const s = JSON.parse(localStorage.getItem('session') ?? '{}') as { access_token?: string }
+    const h = { authorization: `Bearer ${s.access_token}`, 'x-api-version': '1', 'content-type': 'application/json' }
+    const { projects } = (await (await fetch('/api/projects', { headers: h })).json()) as { projects: { id: string; name: string }[] }
+    const site = projects.find((x) => x.name === 'Website')!
+    const next = projects.find((x) => x.name !== 'Website')!
+    await fetch(`/api/projects/${next.id}/members`, { method: 'POST', headers: h, body: JSON.stringify({ actor_id: agentId }) })
+    return { site: site.id, next: next.id }
+  }, a.agentId)
+  await page.goto(`/${a.ws}/members/${a.agentId}?tab=settings`)
+  const block = page.locator('[data-agent-memory]')
+  await expect(block).toBeVisible({ timeout: 30_000 })
+  await expect(block.locator(`[data-agent-memory-row="${ids.site}"] [data-agent-memory-none]`)).toBeVisible()
+  // Under Instructions, before who can give it work.
+  const top = async (sel: string) => (await page.locator(sel).first().boundingBox())!.y
+  expect(await top('[data-agent-instructions]')).toBeLessThan(await top('[data-agent-memory]'))
+  expect(await top('[data-agent-memory]')).toBeLessThan(await top('[data-agent-work-from-card]'))
+
+  // The agent remembers, with its own token.
+  const kept = await asRunner(page, a.token, '/me/memory', { project_id: ids.site, note: 'Read Linear’s changelog up to 4 Dec.' })
+  expect(kept.status).toBe(201)
+  await asRunner(page, a.token, '/me/memory', { project_id: ids.site, note: 'Proposed two tasks in Triage from it.' })
+  await page.reload()
+  const doc = block.locator(`[data-agent-memory-row="${ids.site}"] [data-agent-memory-doc]`)
+  await expect(doc).toBeVisible({ timeout: 30_000 })
+  await expect(doc).toContainText(`${a.name}’s memory`)
+  await expect(block.locator(`[data-agent-memory-row="${ids.next}"] [data-agent-memory-none]`)).toBeVisible()
+
+  if (process.env.SHOTS_DIR) {
+    await block.scrollIntoViewIfNeeded()
+    await page.mouse.move(800, 4)
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme })
+      await page.waitForTimeout(300)
+      await page.screenshot({ path: `${process.env.SHOTS_DIR}/agent-memory-${scheme}.png` })
+    }
+    await page.emulateMedia({ colorScheme: 'light' })
+  }
+
+  // It opens in Docs.
+  await doc.click()
+  await expect(page).toHaveURL(/\/files\/\d+/, { timeout: 30_000 })
+  await expect(page.getByText('Read Linear’s changelog up to 4 Dec.', { exact: false })).toBeVisible({ timeout: 30_000 })
+})

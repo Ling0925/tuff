@@ -3,6 +3,7 @@ import { oneLine } from '../text.js'
 import { address } from './address.js'
 import { waysIn } from './waysIn.js'
 import { agents } from './agents.js'
+import { memory } from './memory.js'
 import { agentWork } from './agentWork.js'
 import { reachedByRunner, runner } from './runner.js'
 import { password } from './password.js'
@@ -898,11 +899,22 @@ app.get('/api/me', async (c) => {
             select g.instructions from agent g where g.actor_id = ${ctx.actorId} and g.workspace_id = ${ctx.workspaceId}`
         )[0]
       : undefined
+    /* And its memory on each project it is on, to its own token alone:
+       what MCP points it at with its tasks. */
+    const remembered = ctx.agent
+      ? await tx<{ project_id: string; id: string; number: number; name: string }[]>`
+          select m.project_id, f.id, f.number, f.name
+          from agent_memory m
+          join project_member pm on pm.project_id = m.project_id and pm.actor_id = m.agent_id and pm.deleted_at is null
+          join file f on f.id = agent_memory_here(m.agent_id, m.project_id)
+          where m.workspace_id = ${ctx.workspaceId} and m.agent_id = ${ctx.actorId}
+          order by m.project_id`
+      : []
     return {
       actor: actor ? faced(actor) : actor,
       workspace,
       ...(takes ? { works_for: { takes_from: takes.takes_work_from, people: takes.takes_work_from === 'people' ? takes.people : 0 } } : {}),
-      ...(instructed ? { agent: { instructions: instructed.instructions } } : {}),
+      ...(instructed ? { agent: { instructions: instructed.instructions, memory: remembered } } : {}),
     }
   })
   return c.json({
@@ -1374,6 +1386,8 @@ app.route('/api', preview)
 app.route('/api', address)
 app.route('/api', waysIn)
 app.route('/api', agents)
+/* An agent's memory. */
+app.route('/api', memory)
 /* What an agent did this week. */
 app.route('/api', agentWork)
 /* The runner, and the runs it reads and stops. */

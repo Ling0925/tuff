@@ -431,8 +431,8 @@ function take(ctx: AuthContext, b: z.infer<typeof Claim>): Promise<Taken | null>
 }
 
 /**
- * Its own instructions, and the project's first document for agents and its
- * skills, for the thing a run is about — read when the run is taken, by the
+ * Its own instructions, the project's first document for agents and its
+ * skills, and its memory there, for the thing a run is about — read when the run is taken, by the
  * agent itself (`my_agent_brief`, migration 391). Each document with its
  * whole link; the runner keeps a link only on the server's own origin.
  */
@@ -442,15 +442,30 @@ async function briefOf(ctx: AuthContext, kind: string, objectId: string, site: s
     ctx.actorId,
     ctx.workspaceId,
     (tx) =>
-      tx<{ brief: { instructions: string | null; for_agents: Doc | null; agent_skills: Doc[] } | null }[]>`
+      tx<
+        {
+          brief: {
+            instructions: string | null
+            for_agents: Doc | null
+            agent_skills: Doc[]
+            memory?: Doc | null
+            may_remember?: boolean
+          } | null
+        }[]
+      >`
         select my_agent_brief(${kind}, ${objectId}) as brief`,
   )
   const brief = b?.brief
-  if (!brief) return { instructions: null, for_agents: null, agent_skills: [] }
+  if (!brief) return { instructions: null, for_agents: null, agent_skills: [], memory: null, may_remember: false }
   return {
     instructions: brief.instructions,
     for_agents: brief.for_agents ? { id: brief.for_agents.id, name: brief.for_agents.name, link: `${site}${brief.for_agents.path}` } : null,
     agent_skills: brief.agent_skills.map((k) => ({ id: k.id, name: k.name, about: k.about ?? null, link: `${site}${k.path}` })),
+    /* Its memory on the project, and whether it may add to it.
+       Not through a token made read-only,
+       which the agent's own flag does not say. */
+    memory: brief.memory ? { id: brief.memory.id, name: brief.memory.name, link: `${site}${brief.memory.path}` } : null,
+    may_remember: brief.may_remember === true && ctx.readOnly !== true,
   }
 }
 

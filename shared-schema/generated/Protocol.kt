@@ -57,6 +57,9 @@ data class Contract (
     @SerialName("AgentMade")
     val agentMade: AgentMade? = null,
 
+    @SerialName("AgentMemoryKept")
+    val agentMemoryKept: AgentMemoryKept? = null,
+
     @SerialName("AgentReachChanged")
     val agentReachChanged: AgentReachChanged? = null,
 
@@ -1141,6 +1144,7 @@ data class AgentRow (
     @SerialName("may_give_work")
     val mayGiveWork: Boolean? = null,
 
+    val memory: List<AgentRowMemory>? = null,
     val model: String? = null,
     val name: String,
 
@@ -1193,6 +1197,16 @@ data class ConnectionElement (
 
     @SerialName("linked_by_name")
     val linkedByName: String
+)
+
+@Serializable
+data class AgentRowMemory (
+    val id: String,
+    val name: String,
+    val number: Long,
+
+    @SerialName("project_id")
+    val projectID: String
 )
 
 @Serializable
@@ -1288,6 +1302,16 @@ data class AgentMade (
 
     val secret: String? = null,
     val token: String
+)
+
+@Serializable
+data class AgentMemoryKept (
+    val characters: Long,
+    val id: String,
+    val made: Boolean,
+    val most: Long,
+    val number: Long? = null,
+    val ok: Boolean
 )
 
 @Serializable
@@ -3455,7 +3479,18 @@ data class MeActor (
 
 @Serializable
 data class MeAgent (
-    val instructions: String? = null
+    val instructions: String? = null,
+    val memory: List<PurpleMemory>? = null
+)
+
+@Serializable
+data class PurpleMemory (
+    val id: String,
+    val name: String,
+    val number: Long,
+
+    @SerialName("project_id")
+    val projectID: String
 )
 
 @Serializable
@@ -5186,6 +5221,11 @@ data class RunnerRun (
     val instructions: String? = null,
     val link: String,
 
+    @SerialName("may_remember")
+    val mayRemember: Boolean? = null,
+
+    val memory: RunnerRunMemory? = null,
+
     @SerialName("object_id")
     val objectID: String,
 
@@ -5221,6 +5261,13 @@ data class RunnerRunAgentSkill (
 
 @Serializable
 data class RunnerRunForAgents (
+    val id: String,
+    val link: String,
+    val name: String
+)
+
+@Serializable
+data class RunnerRunMemory (
     val id: String,
     val link: String,
     val name: String

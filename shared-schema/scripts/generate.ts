@@ -255,6 +255,7 @@ const RESPONSES: Record<string, z.ZodType> = {
   StoppedHere: S.StoppedHere,
   AgentStopOnTask: S.AgentStopOnTask,
   AgentWorkStopped: S.AgentWorkStopped,
+  AgentMemoryKept: S.AgentMemoryKept,
   AgentInRoom: S.AgentInRoom,
   AgentInRoomList: S.AgentInRoomList,
   AgentRow: S.AgentRow,
