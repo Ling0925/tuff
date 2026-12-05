@@ -194,6 +194,8 @@ export function projectsScreen({
             /* Files' Type filter. */
             type={beneath.view === 'projects' ? (beneath.type ?? null) : null}
             shared={beneath.view === 'projects' ? beneath.shared : undefined}
+            /* The time log under the settings. */
+            timeLog={beneath.view === 'projects' ? beneath.timeLog : undefined}
             onNavigate={(to, how) => {
               /* From the screen underneath, which is this one: a
                    navigation made while the palette is open is a
@@ -249,6 +251,9 @@ export function projectsScreen({
                 /* What was shared in the room, only when asked for: any
                    other step in the project closes it. */
                 ...(to.shared && tool === 'messages' ? { shared: to.shared } : {}),
+                /* The time log, only when asked for, with every word of its
+                   narrowing: any other step in the project leaves it. */
+                ...(to.timeLog && tool === 'settings' ? { timeLog: to.timeLog } : {}),
                 ...kept,
               })
             }}

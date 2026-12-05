@@ -2115,6 +2115,39 @@ export const HoursByPerson = z.object({
 })
 export const HoursList = z.object({ time: z.array(HoursByPerson) })
 
+/** One entry in a project's time log — `GET /api/time/entries`,
+    `task_id` is the task it was logged on, null
+    for an hour on the project itself; `task_title` and `task_number` are
+    null when that task is in the bin or out of the reader's sight. */
+export const TimeLogEntry = z.object({
+  id: Uuid,
+  actor_id: Uuid,
+  actor_name: z.string().nullable().optional(),
+  minutes: z.number().int(),
+  /** The day it was for, `YYYY-MM-DD`. */
+  spent_on: z.string(),
+  note: z.string().nullable().optional(),
+  task_id: Uuid.nullable().optional(),
+  task_number: z.number().int().nullable().optional(),
+  task_title: z.string().nullable().optional(),
+})
+/** A person's sum over the time log's whole stretch. */
+export const TimeLogPerson = z.object({
+  actor_id: Uuid,
+  actor_name: z.string().nullable().optional(),
+  minutes: z.number().int(),
+})
+/** A page of a project's time log, newest day first; the first page (no
+    `cursor`) also carries `people` and `minutes`, the stretch's sums. */
+export const TimeLogPage = z.object({
+  entries: z.array(TimeLogEntry),
+  next_cursor: z.string().nullable().optional(),
+  people: z.array(TimeLogPerson).optional(),
+  minutes: z.number().int().optional(),
+})
+export type TimeLogEntry = z.infer<typeof TimeLogEntry>
+export type TimeLogPage = z.infer<typeof TimeLogPage>
+
 /** AI spend summed by project, person and client — `GET /api/spend`, or one
     project's with `?project=`. */
 export const SpendByPerson = z.object({

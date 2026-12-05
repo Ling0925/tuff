@@ -153,11 +153,29 @@ overview.post('/time', async (c) => {
   return made ? c.json({ id }, 201) : c.json(missing, 404)
 })
 
+/**
+ * Which days a read of the hours is about.
+ *
+ * `from` and `to` are days, both counted, either left out for an open end.
+ * A day is `spent_on`, a date with no time and no zone, written from the
+ * logger's own calendar, so it is compared as it is. Null for a day that is
+ * not one, or a `from` after `to`: a `400`.
+ */
+function daysAsked(from: string | undefined, to: string | undefined): { from: string | null; to: string | null } | null {
+  const day = z.iso.date()
+  if (from !== undefined && !day.safeParse(from).success) return null
+  if (to !== undefined && !day.safeParse(to).success) return null
+  if (from && to && from > to) return null
+  return { from: from ?? null, to: to ?? null }
+}
+
 /** By project and by person, which are the two questions anybody asks. */
 overview.get('/time', async (c) => {
   const ctx = c.get('ctx')
   if (!allow(ctx, 'time.own', { inProject: true })) return c.json(forbidden, 403)
   const projectId = c.req.query('project')
+  const days = daysAsked(c.req.query('from'), c.req.query('to'))
+  if (!days) return c.json({ error: { code: 'invalid' } }, 400)
   /* Everybody's hours across every project are the Members screen's, and
      where the owner keeps it to themselves a member is answered their own. */
   const onlyMine = !projectId && !allow(ctx, 'members.read')
@@ -174,10 +192,109 @@ overview.get('/time', async (c) => {
        where e.deleted_at is null
          ${projectId ? tx`and e.project_id = ${projectId}` : tx``}
          ${onlyMine ? tx`and e.actor_id = ${ctx.actorId}` : tx``}
+         ${days.from ? tx`and e.spent_on >= ${days.from}::date` : tx``}
+         ${days.to ? tx`and e.spent_on <= ${days.to}::date` : tx``}
        group by e.project_id, p.name, e.actor_id, a.name
        order by p.name, a.name`,
   )
   return c.json({ time: rows })
+})
+
+/** `<day>_<id>`, the time log's cursor: the last entry's day and id. */
+function entryCursor(raw: string): { day: string; id: string } | null {
+  const [day, id, ...rest] = raw.split('_')
+  if (rest.length || !day || !id) return null
+  return z.iso.date().safeParse(day).success && z.uuid().safeParse(id).success ? { day, id } : null
+}
+
+/**
+ * One project's time log.
+ *
+ * Its entries in a stretch of days, newest day first and then by id, a
+ * page at a time; and on the first page the sum by person over the whole
+ * stretch and its total, so the page is one read.
+ *
+ * Whose is today's: `time.own` on the project reads everybody's there, as
+ * a task's own read shows every entry on it and `?project=` every
+ * person's sum. Not on the project is `404` — that it exists is
+ * information.
+ */
+overview.get('/time/entries', async (c) => {
+  const ctx = c.get('ctx')
+  const projectId = c.req.query('project') ?? ''
+  const who = c.req.query('who')
+  const rawCursor = c.req.query('cursor')
+  const rawLimit = c.req.query('limit')
+  const days = daysAsked(c.req.query('from'), c.req.query('to'))
+  const cursor = rawCursor === undefined ? null : entryCursor(rawCursor)
+  const limit = rawLimit === undefined ? 100 : Number(rawLimit)
+  if (
+    !z.uuid().safeParse(projectId).success ||
+    (who !== undefined && !z.uuid().safeParse(who).success) ||
+    !days ||
+    (rawCursor !== undefined && !cursor) ||
+    !Number.isInteger(limit) ||
+    limit < 1 ||
+    limit > 500
+  )
+    return c.json({ error: { code: 'invalid' } }, 400)
+
+  const page = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
+    const [seen] = await tx<{ ok: boolean }[]>`
+      select (p.workspace_id = ${ctx.workspaceId} and p.deleted_at is null and in_project(p.id)) as ok
+      from project p where p.id = ${projectId}`
+    if (!seen?.ok) return 'missing' as const
+    if (!allowIn(ctx, 'time.own', projectId)) return 'forbidden' as const
+
+    /* A fragment each time it is used, never one object in two queries. */
+    const inStretch = () => tx`
+      e.workspace_id = ${ctx.workspaceId} and e.project_id = ${projectId} and e.deleted_at is null
+      ${days.from ? tx`and e.spent_on >= ${days.from}::date` : tx``}
+      ${days.to ? tx`and e.spent_on <= ${days.to}::date` : tx``}`
+
+    const rows = await tx<
+      {
+        id: string
+        actor_id: string
+        actor_name: string | null
+        minutes: number
+        spent_on: string
+        note: string | null
+        task_id: string | null
+        task_number: number | null
+        task_title: string | null
+      }[]
+    >`
+      select e.id, e.actor_id, a.name as actor_name, e.minutes, e.spent_on::text as spent_on, e.note,
+             case when e.object_type = 'task' then e.object_id end as task_id,
+             t.number as task_number,
+             -- A task in the bin, or one the reader cannot open, is named by nothing.
+             case when t.deleted_at is null then t.title end as task_title
+      from time_entry e
+      join actor a on a.id = e.actor_id
+      left join task t on e.object_type = 'task' and t.id = e.object_id
+      where ${inStretch()}
+        ${who ? tx`and e.actor_id = ${who}` : tx``}
+        ${cursor ? tx`and (e.spent_on, e.id) < (${cursor.day}::date, ${cursor.id}::uuid)` : tx``}
+      order by e.spent_on desc, e.id desc
+      limit ${limit + 1}`
+    const more = rows.length > limit
+    const entries = more ? rows.slice(0, limit) : rows
+    const last = entries[entries.length - 1]
+    const next_cursor = more && last ? `${last.spent_on}_${last.id}` : null
+    if (cursor) return { entries, next_cursor }
+
+    const people = await tx<{ actor_id: string; actor_name: string | null; minutes: number }[]>`
+      select e.actor_id, a.name as actor_name, sum(e.minutes)::int as minutes
+      from time_entry e join actor a on a.id = e.actor_id
+      where ${inStretch()}
+      group by e.actor_id, a.name
+      order by minutes desc, a.name, e.actor_id`
+    return { entries, next_cursor, people, minutes: people.reduce((n, p) => n + p.minutes, 0) }
+  })
+  if (page === 'missing') return c.json(missing, 404)
+  if (page === 'forbidden') return c.json(forbidden, 403)
+  return c.json(page)
 })
 
 /**

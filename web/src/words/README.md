@@ -78,6 +78,7 @@ reads as a translation. One word for one thing, everywhere.
 | Offline | Hors ligne | Notion, Apple |
 | Theme · Light · Dark · System | Thème · Clair · Sombre · Système | Apple |
 | Time · Log time | Temps · Saisir du temps | — |
+| Time log | Journal de temps | — |
 | Today · Tomorrow · Yesterday | Aujourd’hui · Demain · Hier | Todoist |
 | Just now · 5m ago · 2h ago | À l’instant · Il y a 5 min · Il y a 2 h | CLDR |
 | Load more · Show all | Afficher plus · Tout afficher | Slack, Notion |

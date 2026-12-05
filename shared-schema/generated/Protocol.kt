@@ -771,6 +771,15 @@ data class Contract (
     @SerialName("TemplateChanged")
     val templateChanged: TemplateChanged? = null,
 
+    @SerialName("TimeLogEntry")
+    val timeLogEntry: TimeLogEntry? = null,
+
+    @SerialName("TimeLogPage")
+    val timeLogPage: TimeLogPage? = null,
+
+    @SerialName("TimeLogPerson")
+    val timeLogPerson: TimeLogPerson? = null,
+
     @SerialName("TimeOnObject")
     val timeOnObject: TimeOnObject? = null,
 
@@ -6142,6 +6151,53 @@ data class TemplateChanged (
 
     @SerialName("template_at")
     val templateAt: String? = null
+)
+
+@Serializable
+data class TimeLogEntry (
+    @SerialName("actor_id")
+    val actorID: String,
+
+    @SerialName("actor_name")
+    val actorName: String? = null,
+
+    val id: String,
+    val minutes: Long,
+    val note: String? = null,
+
+    @SerialName("spent_on")
+    val spentOn: String,
+
+    @SerialName("task_id")
+    val taskID: String? = null,
+
+    @SerialName("task_number")
+    val taskNumber: Long? = null,
+
+    @SerialName("task_title")
+    val taskTitle: String? = null
+)
+
+@Serializable
+data class TimeLogPage (
+    val entries: List<TimeLogEntry>,
+    val minutes: Long? = null,
+
+    @SerialName("next_cursor")
+    val nextCursor: String? = null,
+
+    val people: List<TimeLogPerson>? = null
+)
+
+@Serializable
+data class TimeLogPerson (
+    @SerialName("actor_id")
+    val actorID: String,
+
+    @SerialName("actor_name")
+    val actorName: String? = null,
+
+    val minutes: Long
 )
 
 @Serializable

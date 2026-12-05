@@ -8,6 +8,8 @@ import { pictureFor } from '../data/picture.js'
 import { onHost } from '../data/host.js'
 import { FACTS, HEADS, MAKE, MORE, PROJECT, SAYS, now } from '../data/words.js'
 import { PROJECT_SETTINGS as W } from '../words/projectSettings.js'
+import { TIME_LOG } from '../words/timeLog.js'
+import { warmTimeLog } from './TimeLog.jsx'
 import { TOP_BAR } from '../words/topBar.js'
 import type { FeedbackSettings as FeedbackSettingsRead, PersonInProject, PersonInWorkspace } from '@tracker/shared-schema'
 import { api, stored } from '../data/api.js'
@@ -82,7 +84,10 @@ export function ProjectSettings({
   onChanged,
   onGone,
   inviteAway = null,
+  onTimeLog,
 }: {
+  /** Opens the time log under these settings. */
+  onTimeLog?: () => void
   project: {
     id: string
     name: string
@@ -819,7 +824,25 @@ export function ProjectSettings({
         </section>
 
         <section className="flex flex-col gap-3">
-          <SectionHead>{HEADS.hours}</SectionHead>
+          <div className="flex items-center justify-between gap-3">
+            <SectionHead>{HEADS.hours}</SectionHead>
+            {onTimeLog && (
+              <button
+                type="button"
+                data-testid="open-time-log"
+                data-control
+                /* Its first page asked while the pointer is on it, so the
+                   page opens whole. */
+                onPointerEnter={() => warmTimeLog(project.id)}
+                onFocus={() => warmTimeLog(project.id)}
+                onClick={onTimeLog}
+                className="inline-flex h-8 shrink-0 items-center rounded-full px-4 text-sm font-medium transition-transform active:scale-[0.97]"
+                style={quietLook}
+              >
+                {TIME_LOG.open}
+              </button>
+            )}
+          </div>
           <Said>{W.hoursHint}</Said>
           {hours.length === 0 ? (
             <Empty>{SAYS.nothingLogged}</Empty>

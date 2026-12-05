@@ -133,7 +133,54 @@ export type Route =
        * somebody the link should show them Doing.
        */
       list?: string
+      /**
+       * The project's time log, a page under its settings — and which days
+       * and whose it is narrowed to.
+       */
+      timeLog?: TimeSpan
     }
+
+/**
+ * The days and the person a project's time log is narrowed to, as the
+ * address says them. `range` is one of the
+ * presets (This month when absent); `from` and `to` are a custom stretch,
+ * both days counted; `who` one person's entries.
+ */
+export type TimeSpan = { range?: string; from?: string; to?: string; who?: string }
+export const TIME_RANGES = ['this-week', 'last-week', 'this-month', 'last-month', 'custom'] as const
+const A_DAY = /^\d{4}-\d{2}-\d{2}$/
+const AN_ACTOR = /^[0-9a-f-]{36}$/i
+/** What the address says of the time log, a day that is not one read as nothing said. */
+function timeSpanOf(q: URLSearchParams): TimeSpan {
+  const day = (k: string) => {
+    const v = q.get(k) ?? ''
+    return A_DAY.test(v) && !Number.isNaN(new Date(`${v}T00:00:00`).getTime()) ? v : undefined
+  }
+  const from = day('from')
+  const to = day('to')
+  const range = q.get('range') ?? ''
+  const who = q.get('who') ?? ''
+  const custom = from && to && from <= to
+  return {
+    ...(custom
+      ? { from, to }
+      : (TIME_RANGES as readonly string[]).includes(range) && range !== 'custom' && range !== 'this-month'
+        ? { range }
+        : {}),
+    ...(AN_ACTOR.test(who) ? { who } : {}),
+  }
+}
+/** The query the time log's address carries — nothing for This month and everyone. */
+function timeSpanSaid(t: TimeSpan): string {
+  const q = new URLSearchParams()
+  if (t.from && t.to) {
+    q.set('from', t.from)
+    q.set('to', t.to)
+  } else if (t.range && t.range !== 'this-month' && t.range !== 'custom') q.set('range', t.range)
+  if (t.who) q.set('who', t.who)
+  const said = q.toString()
+  return said ? `?${said}` : ''
+}
 
 /**
  * The ten names the app uses where a project's would go.
@@ -342,6 +389,10 @@ export function parse(url: string): Route {
     if (first && second) return { view: 'chat', roomId: room, threadId: first, messageId: second }
     return { view: 'chat', roomId: room, ...(first ? { messageId: first } : {}) }
   }
+  if (a && b === 'settings' && c === 'time') {
+    const id = idOf.get(a)
+    return { view: 'projects', ...(id ? { projectId: id } : { unknown: a }), tool: 'settings', timeLog: timeSpanOf(q) }
+  }
   if (a) {
     const id = idOf.get(a)
     const number = c && /^\d+$/.test(c) ? Number(c) : undefined
@@ -501,6 +552,8 @@ export function format(r: Route): string {
           : r.tool === 'files' && r.kind
             ? r.kind.replace(/^folder:(\d+)$/, 'folder/$1')
             : undefined)
+      /* The time log, under the project's settings. */
+      if (r.tool === 'settings' && r.timeLog) return `${[here, project, 'settings', 'time'].join('/')}${timeSpanSaid(r.timeLog)}`
       const path = [here, project, r.tool, object].filter(Boolean).join('/')
       if (r.tool === 'messages' && r.objectId && r.shared) return `${path}${sharedSaid(r.shared)}`
       /* Files' Type filter, over the top level or a folder — not over a

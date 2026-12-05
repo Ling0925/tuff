@@ -1,7 +1,8 @@
 import type { ProjectInList } from '@tracker/shared-schema'
-import { numbered, type Numbered, type SharedKind } from '../data/route.js'
+import { numbered, type Numbered, type SharedKind, type TimeSpan } from '../data/route.js'
 import { Tasks } from './Tasks.jsx'
 import { ProjectSettings } from './ProjectSettings.jsx'
+import { TimeLog } from './TimeLog.jsx'
 import { Activity } from './Activity.jsx'
 import { type DocRow } from './Docs.jsx'
 import { FileDetail } from './FileDetail.jsx'
@@ -96,6 +97,9 @@ export type ProjectProps = {
   type?: string | null | undefined
   /** What was shared in the Chat tab's room, open beside it. */
   shared?: SharedKind | undefined
+  /** The time log, open under the settings, and what it is narrowed to.
+      Absent for the settings themselves. */
+  timeLog?: TimeSpan | undefined
   onNavigate: (
     to: {
       tool?: string | undefined
@@ -115,6 +119,8 @@ export type ProjectProps = {
       type?: string | null | undefined
       /** The Chat tab's room's shared things; absent closes them. */
       shared?: SharedKind | undefined
+      /** The time log under the settings, and its days; absent leaves it. */
+      timeLog?: TimeSpan | undefined
     },
     how?: 'settle',
   ) => void
@@ -149,6 +155,7 @@ export function Project({
   kind,
   type = null,
   shared,
+  timeLog,
   onNavigate: navigate,
   meId,
   inviteAway = null,
@@ -642,8 +649,25 @@ export function Project({
               <Activity projectId={project.id} revision={revision + beat} onOpen={(t, id) => onNavigate({ tool: t, objectId: id })} />
             )}
 
-            {shown === 'settings' && (
-              <ProjectSettings project={project} can={can} onChanged={onChanged} onGone={onGone} inviteAway={inviteAway} />
+            {shown === 'settings' && timeLog && (
+              <TimeLog
+                project={project}
+                span={timeLog}
+                onSpan={(next) => onNavigate({ tool: 'settings', timeLog: next })}
+                onBack={() => onNavigate({ tool: 'settings' })}
+                onOpenTask={(id) => onNavigate({ tool: 'tasks', objectId: id })}
+              />
+            )}
+
+            {shown === 'settings' && !timeLog && (
+              <ProjectSettings
+                project={project}
+                can={can}
+                onChanged={onChanged}
+                onGone={onGone}
+                inviteAway={inviteAway}
+                onTimeLog={() => onNavigate({ tool: 'settings', timeLog: {} })}
+              />
             )}
           </div>
         </ToolbarSlot>
