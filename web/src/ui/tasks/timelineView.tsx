@@ -1754,7 +1754,7 @@ function Bar({
               data-diamond-day
               aria-hidden
               className="absolute inset-0"
-              style={{ borderRadius: radiusOf(px), background: colour, opacity: finished ? 0.64 : undefined }}
+              style={{ borderRadius: radiusOf(px), background: colour, ['--day-shown' as string]: finished ? 0.64 : 1 }}
             >
               <Grip side="start" colour={inkOn(colour)} />
               <Grip side="end" colour={inkOn(colour)} />

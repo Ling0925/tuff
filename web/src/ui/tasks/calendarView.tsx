@@ -1497,7 +1497,11 @@ function Task({
             data-diamond-day
             aria-hidden
             className="absolute inset-0 rounded-lg"
-            style={{ background: colour, opacity: finished ? 0.64 : undefined }}
+            /* Finished, the day's bar is fainter when it shows — through a
+               variable the theme reads, never an opacity written here, which
+               beat the theme's hiding and left a finished deadline sitting
+               on its colour with grey words over it. */
+            style={{ background: colour, ['--day-shown' as string]: finished ? 0.64 : 1 }}
           >
             <EndGrip side="start" colour={inkOn(t.color)} />
             <EndGrip side="end" colour={inkOn(t.color)} />

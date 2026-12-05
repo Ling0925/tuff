@@ -4689,7 +4689,7 @@ aside[data-moving] > [data-fluid] {
 }
 [data-bar][data-opens][data-held] [data-diamond-day],
 [data-bar][data-opens][data-carried] [data-diamond-day] {
-  opacity: 1;
+  opacity: var(--day-shown, 1);
   transform: none;
 }
 [data-bar][data-opens][data-held] [data-diamond-mark],
@@ -4698,7 +4698,7 @@ aside[data-moving] > [data-fluid] {
 }
 @media (hover: hover) and (pointer: fine) {
   [data-bar][data-opens]:hover [data-diamond-day] {
-    opacity: 1;
+    opacity: var(--day-shown, 1);
     transform: none;
   }
   [data-bar][data-opens]:hover [data-diamond-mark] {
@@ -4841,7 +4841,7 @@ aside[data-moving] > [data-fluid] {
 }
 [data-cal-task][data-opens][data-held] [data-diamond-day],
 [data-cal-task][data-opens][data-carried] [data-diamond-day] {
-  opacity: 1;
+  opacity: var(--day-shown, 1);
 }
 [data-cal-task][data-opens][data-held],
 [data-cal-task][data-opens][data-carried] {
@@ -4856,7 +4856,7 @@ aside[data-moving] > [data-fluid] {
     opacity: 1;
   }
   [data-cal-task][data-opens]:hover [data-diamond-day] {
-    opacity: 1;
+    opacity: var(--day-shown, 1);
   }
   [data-cal-task][data-opens]:hover {
     color: var(--cal-on) !important;

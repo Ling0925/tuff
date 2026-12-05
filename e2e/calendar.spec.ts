@@ -772,6 +772,31 @@ test('a deadline opens into its day’s bar the whole width of its item, and the
   }
 })
 
+test('a finished deadline rests as a fainter one, its day’s bar hidden until the pointer is on it, and its words then in the bar’s ink', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await login(page)
+  const s = await stage(page, Date.now())
+  await page.evaluate(async (id) => {
+    const t = JSON.parse(localStorage.getItem('session') ?? '{}') as { access_token?: string }
+    const h = { authorization: `Bearer ${t.access_token}`, 'x-api-version': '1', 'content-type': 'application/json' }
+    await fetch(`/api/tasks/${id}`, { method: 'PATCH', headers: h, body: JSON.stringify({ completed: true }) })
+  }, s.tasks.launch.id)
+  await page.goto(`/${s.ws}/${s.slug}/calendar`)
+  const item = page.locator(`[data-cal-task="${s.tasks.launch.id}"]`)
+  await expect(item).toBeVisible()
+  const day = item.locator('[data-diamond-day]')
+  /* At rest: no bar, as an unfinished deadline — the author caught a
+     finished one sitting on its colour with grey words over it. */
+  await page.mouse.move(0, 0)
+  await expect.poll(() => day.evaluate((el) => getComputedStyle(el).opacity)).toBe('0')
+  /* Under the pointer: the bar, fainter, and the words on it white. */
+  await item.hover()
+  await expect.poll(() => day.evaluate((el) => getComputedStyle(el).opacity)).toBe('0.64')
+  await expect.poll(() => item.evaluate((el) => getComputedStyle(el).color)).toBe('rgb(255, 255, 255)')
+})
+
 /** How many of the month's week rows stand whole in the grid's view. */
 async function weeksInView(page: Page): Promise<number> {
   return page.locator('[data-calendar-grid]').evaluate((grid) => {
