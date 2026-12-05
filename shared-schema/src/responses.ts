@@ -1294,6 +1294,12 @@ export const RunRow = z.object({
   /** `claude` or `codex`. */
   cli: z.string().nullable().optional(),
   cli_version: z.string().nullable().optional(),
+  /**
+   * The CLI's session id, a UUID, once the run has finished with one — what
+   * continues that conversation on the machine that ran it. Null
+   * otherwise; absent from a server from before it.
+   */
+  session_id: z.string().nullable().optional(),
   model: z.string().nullable().optional(),
   tokens: z
     .object({ input: z.number(), output: z.number(), cache_read: z.number().optional(), cache_write: z.number().optional() })

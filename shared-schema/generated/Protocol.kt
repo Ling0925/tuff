@@ -4910,6 +4910,9 @@ data class RunRow (
     @SerialName("scheduled_for")
     val scheduledFor: String? = null,
 
+    @SerialName("session_id")
+    val sessionID: String? = null,
+
     @SerialName("started_at")
     val startedAt: String? = null,
 

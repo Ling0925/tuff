@@ -202,6 +202,8 @@ test('a wake of a runner agent is a run, not a delivery; its runner says hello, 
   assert.equal(runs[0]!.tokens.input, 1000)
   assert.equal(runs[0]!.steps_count, 3)
   assert.equal(runs[0]!.step.title, 'Done')
+  // Its session, to continue it in a terminal.
+  assert.equal((runs[0] as unknown as { session_id: string | null }).session_id, fin.session_id)
   assert.equal(((await send('GET', `/api/tasks/${t}/runs`, yuriT)).body.runs as Run[]).length, 1)
   assert.equal(((await send('GET', `/api/agents/${agent.id}/runs`, yuriT)).body.runs as Run[]).length, 1)
 
@@ -332,6 +334,9 @@ test('a second wake folds into the queued run; one while it runs waits behind it
   const behind = (await send('POST', '/api/runner/claim', agent.token, CLAIM)).body.run as { object_id: string; session_id: string }
   assert.equal(behind.object_id, t)
   assert.equal(behind.session_id, 'sess-1')
+  // Not a UUID: the runner's own is resumed with it, a screen is never handed it.
+  const listed = (await send('GET', `/api/tasks/${t}/runs`, yuriT)).body.runs as { id: string; session_id: string | null }[]
+  assert.equal(listed.find((r) => r.id === first.id)!.session_id, null)
 })
 
 test('two claims racing for one run: one takes it, the other is told there is nothing', async () => {

@@ -8,7 +8,8 @@ import { asDollars, asTokens } from '../../data/spend.js'
 import { type Run, type Step, asLine, cursorOf, isLive, onRunHeard, readRun, readRuns } from '../../data/runs.js'
 import { Avatar, Button, Hairline, Panel } from '../kit.jsx'
 import { Icon } from '../glyphs.jsx'
-import { cliName } from '../../data/clis.js'
+import { cliName, resumeOf } from '../../data/clis.js'
+import { put } from '../code.jsx'
 
 /**
  * An agent's runs on a task.
@@ -321,6 +322,7 @@ function RunPanel({ run, onStop }: { run: Run; onStop: (r: Run) => Promise<boole
               {R.stop}
             </Button>
           )}
+          {!isLive(run) && <ResumeCopy run={run} />}
         </div>
         {run.step && (
           <>
@@ -366,6 +368,38 @@ function RunPanel({ run, onStop }: { run: Run; onStop: (r: Run) => Promise<boole
         </p>
       )}
     </div>
+  )
+}
+
+/**
+ * A finished run's session, to continue on the machine that ran it: the
+ * CLI's own command to open it again, or its id where the CLI has none,
+ * copied on a press.
+ * Quiet: a copy glyph where Stop stood, what it copies said on the pointer.
+ */
+function ResumeCopy({ run }: { run: Run }) {
+  const [done, setDone] = useState(false)
+  useEffect(() => {
+    if (!done) return
+    const t = setTimeout(() => setDone(false), 1500)
+    return () => clearTimeout(t)
+  }, [done])
+  const resume = resumeOf(run.cli, run.session_id)
+  if (!resume) return null
+  const machine = run.machine ?? null
+  const said = done ? R.copied : resume.command ? R.resume(cliName(run.cli ?? 'claude'), machine) : R.resumeId(machine)
+  return (
+    <button
+      type="button"
+      data-control
+      data-testid="run-resume"
+      aria-label={said}
+      title={said}
+      onClick={() => void put(resume.text).then((ok) => ok && setDone(true))}
+      className="flex size-8 shrink-0 items-center justify-center rounded-full text-ink-3 transition-transform active:scale-[0.97] mouse:hover:bg-[var(--hover)]"
+    >
+      <Icon name={done ? 'check' : 'copy'} size={16} />
+    </button>
   )
 }
 

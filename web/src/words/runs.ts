@@ -79,6 +79,18 @@ export const RUNS = say({
     (cli: string, machine: string | null) =>
       machine ? `${cli} est installé sur ${machine} mais ne démarre pas` : `${cli} est installé mais ne démarre pas`,
   ],
+  /* A finished run's session, copied to continue it in a terminal. */
+  resume: [
+    (cli: string, machine: string | null) =>
+      machine ? `Copy the command to continue in ${cli} on ${machine}` : `Copy the command to continue in ${cli}`,
+    (cli: string, machine: string | null) =>
+      machine ? `Copier la commande pour continuer dans ${cli} sur ${machine}` : `Copier la commande pour continuer dans ${cli}`,
+  ],
+  resumeId: [
+    (machine: string | null) => (machine ? `Copy the session ID to continue on ${machine}` : 'Copy the session ID'),
+    (machine: string | null) => (machine ? `Copier l’ID de session pour continuer sur ${machine}` : 'Copier l’ID de session'),
+  ],
+  copied: ['Copied', 'Copié'],
   steps: [(n: number) => (one(n) ? `${n} step` : `${n} steps`), (n: number) => (one(n) ? `${n} étape` : `${n} étapes`)],
   showSteps: ['Show steps', 'Afficher les étapes'],
   hideSteps: ['Hide steps', 'Masquer les étapes'],

@@ -6733,7 +6733,7 @@ public enum API {
         public let queuedAt: String
         public let reason: RunRowReason
         public let runNow: Bool?
-        public let scheduledFor, startedAt: String?
+        public let scheduledFor, sessionID, startedAt: String?
         public let state: RunRowState
         public let step: RunStep?
         public let stepsCount: Count?
@@ -6764,6 +6764,7 @@ public enum API {
             case reason
             case runNow = "run_now"
             case scheduledFor = "scheduled_for"
+            case sessionID = "session_id"
             case startedAt = "started_at"
             case state, step
             case stepsCount = "steps_count"
@@ -6773,7 +6774,7 @@ public enum API {
             case title, tokens
         }
 
-        public init(agentAvatarURL: String?, agentID: String, agentName: String, byName: String?, canStop: Bool?, cli: String?, cliVersion: String?, costUsd: Double?, errorCode: String?, finishedAt: String?, handed: Handed?, handle: String?, id: String, machine: String?, messageID: String?, model: String?, objectID: String, objectType: ObjectType, projectID: String?, queuedAt: String, reason: RunRowReason, runNow: Bool?, scheduledFor: String?, startedAt: String?, state: RunRowState, step: RunStep?, stepsCount: Count?, stopAsked: Bool?, stoppedByName: String?, threadID: String?, title: String?, tokens: Tokens?) {
+        public init(agentAvatarURL: String?, agentID: String, agentName: String, byName: String?, canStop: Bool?, cli: String?, cliVersion: String?, costUsd: Double?, errorCode: String?, finishedAt: String?, handed: Handed?, handle: String?, id: String, machine: String?, messageID: String?, model: String?, objectID: String, objectType: ObjectType, projectID: String?, queuedAt: String, reason: RunRowReason, runNow: Bool?, scheduledFor: String?, sessionID: String?, startedAt: String?, state: RunRowState, step: RunStep?, stepsCount: Count?, stopAsked: Bool?, stoppedByName: String?, threadID: String?, title: String?, tokens: Tokens?) {
             self.agentAvatarURL = agentAvatarURL
             self.agentID = agentID
             self.agentName = agentName
@@ -6797,6 +6798,7 @@ public enum API {
             self.reason = reason
             self.runNow = runNow
             self.scheduledFor = scheduledFor
+            self.sessionID = sessionID
             self.startedAt = startedAt
             self.state = state
             self.step = step

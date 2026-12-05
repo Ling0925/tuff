@@ -716,6 +716,7 @@ type Row = {
   machine: string | null
   cli: string | null
   cli_version: string | null
+  session_id: string | null
   model: string | null
   tokens_input: string | null
   tokens_output: string | null
@@ -761,7 +762,7 @@ function runRows(tx: Tx, which: Which, cursor: { at: string; id: string | null }
            ${tx.unsafe(at('r.scheduled_for'))} as scheduled_for, r.run_now,
            ${tx.unsafe(at('r.queued_at'))} as queued_at, ${tx.unsafe(at('r.started_at'))} as started_at,
            ${tx.unsafe(at('r.finished_at'))} as finished_at,
-           r.machine, r.cli, r.cli_version, r.model,
+           r.machine, r.cli, r.cli_version, r.session_id, r.model,
            r.tokens_input::text, r.tokens_output::text, r.tokens_cache_read::text, r.tokens_cache_write::text,
            r.cost_usd::float8 as cost_usd, r.error_code, sb.name as stopped_by_name,
            r.stop_asked_at is not null as stop_asked,
@@ -833,6 +834,9 @@ function mayStop(ctx: AuthContext, r: Row, mine: Side): boolean {
   )
 }
 
+/** A session id as the runner sends one: a UUID, nothing a shell would read as more. */
+const SESSION = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
 /** A row as the contract says it, with whether the reader may stop it. */
 function shaped(ctx: AuthContext, r: Row, mine: Side) {
   const n = (v: string | null) => (v === null ? 0 : Number(v))
@@ -854,6 +858,10 @@ function shaped(ctx: AuthContext, r: Row, mine: Side) {
   }
   return {
     ...rest,
+    /* The CLI's session, for continuing it on the machine that ran it.
+       The runner sends only UUIDs; anything else a finish was
+       given is not handed to a screen that builds a command from it. */
+    session_id: rest.session_id !== null && SESSION.test(rest.session_id) ? rest.session_id.toLowerCase() : null,
     tokens:
       tokens_input === null && tokens_output === null
         ? null

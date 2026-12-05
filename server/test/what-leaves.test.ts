@@ -48,7 +48,11 @@ const NAMED: Record<string, string> = {
   'www.rfc-editor.org': 'a link to the standard a discovery document follows',
   'www.w3.org': "SVG's namespace",
   'tuff.example.com': 'an example address in a message',
-  'app.clickup.com': 'a link to a task in ClickUp, in the first line of a task brought from it',
+  'app.clickup.com':
+    'a link to a task in ClickUp, in the first line of a task brought from it; and to where its token is made, beside the import',
+  'linear.app': "a link to where Linear's key is made, beside the import's field",
+  'id.atlassian.com': "a link to where Atlassian's API token is made, beside Jira's import",
+  'developers.plane.so': "a link to Plane's reference, which says where its key is made, beside the import",
   'apps.apple.com': 'a link to the iPhone app',
   'mail.google.com': 'a button that opens your inbox',
   'mail.yahoo.com': 'a button that opens your inbox',

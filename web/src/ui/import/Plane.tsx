@@ -6,6 +6,7 @@ import { IMPORT_FROM as W } from '../../words/importFrom.js'
 import { IMPORT_PLANE as P } from '../../words/importPlane.js'
 import { Button, Hairline, SecretInput, linkField } from '../kit.jsx'
 import { BringAttachments, type PanelProps } from './KeyImport.jsx'
+import { KeyHead } from './TokenPage.jsx'
 import { WhosWho } from './WhosWho.jsx'
 
 /**
@@ -88,7 +89,7 @@ export function Plane({ again, onStarted }: PanelProps) {
   return (
     <>
       <div className="flex flex-col gap-1 px-4 py-3">
-        <span className="text-base text-ink">{P.key}</span>
+        <KeyHead source="plane" label={P.key} />
         <span data-testid="import-plane-said" className="text-sm" style={{ color: trouble ? 'var(--danger)' : 'var(--ink-3)' }}>
           {trouble ?? (again ? W.goOnHint : P.where)}
         </span>

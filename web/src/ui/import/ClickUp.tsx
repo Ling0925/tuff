@@ -5,6 +5,7 @@ import { IMPORT_FROM as W } from '../../words/importFrom.js'
 import { IMPORT_CLICKUP as C } from '../../words/importClickUp.js'
 import { Button, Hairline, SecretInput } from '../kit.jsx'
 import { BringAttachments, type PanelProps } from './KeyImport.jsx'
+import { KeyHead } from './TokenPage.jsx'
 import { WhosWho } from './WhosWho.jsx'
 
 /**
@@ -94,7 +95,7 @@ export function ClickUp({ again, onStarted }: PanelProps) {
   return (
     <>
       <div className="flex flex-col gap-1 px-4 py-3">
-        <span className="text-base text-ink">{C.key}</span>
+        <KeyHead source="clickup" label={C.key} />
         <span data-testid="import-clickup-said" className="text-sm" style={{ color: trouble ? 'var(--danger)' : 'var(--ink-3)' }}>
           {trouble ?? (again ? W.goOnHint : C.where)}
         </span>

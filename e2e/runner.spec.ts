@@ -130,8 +130,18 @@ test('a runner’s run is drawn on the task whole: its steps open to their detai
   await expect
     .poll(async () => (await asRunner(page, token, '/runner/hello', { ...HELLO, running: [runId] })).body.stop, { timeout: 10_000 })
     .toEqual([runId])
-  expect((await asRunner(page, token, `/runner/runs/${runId}/finish`, { outcome: 'stopped' })).status).toBe(200)
+  /* A run stopped part-way sends the session it had, as the runner does. */
+  const session = '0b7f0b5e-2a4c-4d1e-9a51-7a1c2d3e4f50'
+  expect((await asRunner(page, token, `/runner/runs/${runId}/finish`, { outcome: 'stopped', session_id: session })).status).toBe(200)
   await expect(block.locator('[data-run-said]')).toHaveText(/^Stopped by /, { timeout: 15_000 })
+
+  /* Ended, its session is a press away from a terminal: the CLI's own command, said on the pointer. */
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+  const resume = block.getByTestId('run-resume')
+  await expect(resume).toHaveAttribute('title', 'Copy the command to continue in Claude Code on MacBook-Pro', { timeout: 15_000 })
+  await resume.click()
+  await expect(resume).toHaveAttribute('aria-label', 'Copied')
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`claude --resume ${session}`)
 
   /* Its page says its runner is on air, and lists the run. */
   await page.goto(`/${ws}/members/${agentId}`)

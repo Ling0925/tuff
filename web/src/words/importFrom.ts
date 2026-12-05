@@ -39,6 +39,10 @@ export const IMPORT_FROM = say({
     'Make one in Asana → My settings → Apps → Developer apps. It’s used for this import only and deleted when it ends.',
     'Créez-en un dans Asana → My settings → Apps → Developer apps. Il ne sert qu’à cette importation et est supprimé à la fin.',
   ],
+  /* The link beside the field, to the product's own page for its key — `ui/import/TokenPage.tsx`. */
+  makeKey: ['Make a key', 'Créer une clé'],
+  makeToken: ['Make a token', 'Créer un jeton'],
+  howToKey: ['How to make a key', 'Comment créer une clé'],
   findTeams: ['Find teams', 'Trouver les équipes'],
   findProjects: ['Find projects', 'Trouver les projets'],
   issues: [(n: number) => `${n} ${n === 1 ? 'issue' : 'issues'}`, (n: number) => `${n} ${n === 1 ? 'ticket' : 'tickets'}`],

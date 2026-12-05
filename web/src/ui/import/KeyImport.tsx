@@ -3,6 +3,7 @@ import { api, Refused } from '../../data/api.js'
 import type { Import, Source, Team } from '../../data/imports.js'
 import { IMPORT_FROM as W } from '../../words/importFrom.js'
 import { Button, Hairline, SecretInput, Switch, linkField, notALogin } from '../kit.jsx'
+import { KeyHead } from './TokenPage.jsx'
 
 /**
  * An import read with a key, by the worker — Linear, Jira, Asana:
@@ -87,7 +88,7 @@ export function KeyImport({ source, again, onStarted }: PanelProps) {
   return (
     <>
       <div className="flex flex-col gap-1 px-4 py-3">
-        <span className="text-base text-ink">{label}</span>
+        <KeyHead source={source} label={label} />
         <span className="text-sm" style={{ color: trouble ? 'var(--danger)' : 'var(--ink-3)' }}>
           {trouble ?? where}
         </span>

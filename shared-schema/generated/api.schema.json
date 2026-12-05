@@ -11780,6 +11780,12 @@
             "null"
           ]
         },
+        "session_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "model": {
           "type": [
             "string",
