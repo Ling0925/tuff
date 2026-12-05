@@ -791,10 +791,12 @@ test('a finished deadline rests as a fainter one, its day’s bar hidden until t
      finished one sitting on its colour with grey words over it. */
   await page.mouse.move(0, 0)
   await expect.poll(() => day.evaluate((el) => getComputedStyle(el).opacity)).toBe('0')
+  await expect.poll(() => item.locator('[data-diamond-mark]').evaluate((el) => getComputedStyle(el).opacity)).toBe('0.64')
   /* Under the pointer: the bar, fainter, and the words on it white. */
   await item.hover()
   await expect.poll(() => day.evaluate((el) => getComputedStyle(el).opacity)).toBe('0.64')
   await expect.poll(() => item.evaluate((el) => getComputedStyle(el).color)).toBe('rgb(255, 255, 255)')
+  await expect.poll(() => item.locator('[data-diamond-mark]').evaluate((el) => getComputedStyle(el).opacity)).toBe('0')
 })
 
 /** How many of the month's week rows stand whole in the grid's view. */

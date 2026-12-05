@@ -1769,7 +1769,7 @@ function Bar({
               borderRadius: 2,
               transform: 'rotate(45deg)',
               background: colour,
-              opacity: finished ? 0.64 : 1,
+              ['--mark-shown' as string]: finished ? 0.64 : 1,
               boxShadow: carried ? '0 4px 12px rgb(0 0 0 / 0.16)' : undefined,
             }}
           />

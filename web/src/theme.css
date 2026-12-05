@@ -4684,6 +4684,12 @@ aside[data-moving] > [data-fluid] {
     opacity 150ms var(--ease-out),
     transform 150ms var(--ease-out);
 }
+/* A finished deadline's diamond is fainter, through a variable: an
+   opacity written on the mark beat the rules below that hide it under the
+   day's bar, and the two stood one over the other. */
+[data-diamond-mark] {
+  opacity: var(--mark-shown, 1);
+}
 [data-bar][data-opens] [data-diamond-mark] {
   transition: opacity 150ms var(--ease-out);
 }

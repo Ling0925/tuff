@@ -1518,7 +1518,7 @@ function Task({
             transform: 'rotate(45deg)',
             background: ghost ? 'transparent' : colour,
             boxShadow: ghost ? `inset 0 0 0 1px ${colour}` : undefined,
-            opacity: finished ? 0.64 : 1,
+            ['--mark-shown' as string]: finished ? 0.64 : 1,
           }}
         />
         <span className="relative flex min-w-0 flex-1 items-center gap-2">{name}</span>
