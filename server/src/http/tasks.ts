@@ -25,6 +25,8 @@ import { liveStatuses, stopsOn } from '../doing.js'
 import { runsOfTask } from './runner.js'
 import { agentsAmong, capAnswer, maySchedule, nextRunOf, runNowUntil, scheduleToStore, tooSoon, wakeAgents } from '../schedule.js'
 import { keptOf, oneAssignee, refusesSeveral, severalAllowed } from '../oneAssignee.js'
+import { passPlan, passesSpent } from '../pipeline.js'
+import { askAboutChain, connectorsOf } from '../questions.js'
 
 type Vars = { ctx: AuthContext }
 export const tasks = new Hono<{ Variables: Vars }>()
@@ -98,15 +100,64 @@ export async function assigneesBelong(
 export async function listTaker(tx: Tx, ctx: AuthContext, projectId: string, listId: string | null | undefined): Promise<string | null> {
   if (!listId) return null
   if (ctx.viaGithub || ctx.viaImport || ctx.board || ctx.feedbackPage) return null
+  /* Not a read-only agent: it can write nothing, so a step of a
+     pipeline it cannot take — the task stays with whoever has it. */
   const [l] = await tx<{ agent_id: string }[]>`
     select l.agent_id from task_list l
-    join agent g on g.actor_id = l.agent_id and g.workspace_id = l.workspace_id and g.deleted_at is null
+    join agent g on g.actor_id = l.agent_id and g.workspace_id = l.workspace_id and g.deleted_at is null and not g.read_only
     where l.id = ${listId} and l.project_id = ${projectId} and l.deleted_at is null and not l.finishes`
   if (!l) return null
   /* Nor from somebody it does not take work from: the task arrives with
      nobody on it. */
   if ((await notTaking(tx, ctx, [l.agent_id])).length) return null
   return (await assigneesBelong(tx, ctx, projectId, [l.agent_id])) ? l.agent_id : null
+}
+
+/** The agents given a task that wait for it to be quiet, as the reader sees them. */
+export async function wakingOn(tx: Tx, taskId: string): Promise<{ agent_id: string; at: string }[]> {
+  const rows = await tx<{ agent_id: string; at: Date }[]>`
+    select agent_id, due_at as at from agent_wake_wait
+    where workspace_id = current_workspace() and task_id = ${taskId} order by due_at, agent_id`
+  return rows.map((r) => ({ agent_id: r.agent_id, at: new Date(r.at).toISOString() }))
+}
+
+/**
+ * "Let them go on", pressed on the question that stopped agents passing a
+ * task between lists:
+ * the person's own move, as if they had carried the task into the list it
+ * is in. The list's agent is given it by the rule a move follows, the
+ * person's hand-off starting the count again; nothing when the list names
+ * no agent now, the agent takes no work from them, or it has the task.
+ */
+export async function passOnAnswered(tx: Tx, ctx: AuthContext, taskId: string): Promise<void> {
+  if (ctx.agent || ctx.viaMcp) return
+  const [t] = await tx<{ project_id: string; list_id: string | null; assignee_ids: string[]; author_id: string }[]>`
+    select project_id, list_id, assignee_ids, author_id from task
+    where id = ${taskId} and deleted_at is null and parent_id is null and completed_at is null
+    for update`
+  if (!t?.list_id || !mayEdit(ctx, t.author_id, t.project_id)) return
+  const taker = await listTaker(tx, ctx, t.project_id, t.list_id)
+  if (!taker) return
+  const plan = await passPlan(tx, ctx, { ...t, list_id: null }, t.list_id, taker)
+  if (!plan) return
+  await tx`update task set assignee_ids = ${plan.next}::uuid[] where id = ${taskId}`
+  const [a] = await tx<{ name: string }[]>`select name from actor where id = ${taker}`
+  await record(tx, ctx, 'task.update', {
+    projectId: t.project_id,
+    objectType: 'task',
+    objectId: taskId,
+    meta: { given_to: a?.name ?? null, given_ids: [taker] },
+  })
+  const who = await doer(tx, ctx.actorId)
+  await notify(tx, ctx, {
+    objectType: 'task',
+    objectId: taskId,
+    assignees: [taker],
+    watchers: false,
+    kind: 'passed',
+    passed: true,
+    whatFor: { assigned: (l) => LINES(l).gaveYou(who(l)) },
+  })
 }
 
 /**
@@ -854,6 +905,9 @@ tasks.post('/projects/:projectId/tasks', async (c) => {
         body: said,
         assignees,
         whatFor: { assigned: (l) => LINES(l).gaveYou(who(l)) },
+        /* Made by a person: its agents wait for it to be quiet — it may be
+           the first line of what they are writing. */
+        settle: { since: new Date() },
       })
       /* With who it was given to, by id: an agent's week counts what it
          took from these lines. */
@@ -1056,8 +1110,8 @@ tasks.get('/tasks/:id', async (c) => {
    * the answer is decided by the first.
    */
   const row = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
-    const [found, steps, time, watched, comments, pictures, pulls, issue, spend, asked, reminded, working, runs, stops] = await Promise.all(
-      [
+    const [found, steps, time, watched, comments, pictures, pulls, issue, spend, asked, reminded, working, runs, stops, waking] =
+      await Promise.all([
         tx`
       select t.*, a.name as author_name,
              /* The words on it, with the task rather than behind a second
@@ -1201,8 +1255,10 @@ tasks.get('/tasks/:id', async (c) => {
         /* Who a person stopped on it.
          As the reader, under the stop's policy. */
         stopsOn(tx, id),
-      ],
-    )
+        /* The agents given it that wait for it to be quiet.
+         As the reader. */
+        wakingOn(tx, id),
+      ])
     const [whole] = found
     if (!whole) return null
     /* Whether the reader may stop each agent saying it is at it — an agent
@@ -1242,6 +1298,7 @@ tasks.get('/tasks/:id', async (c) => {
       working: working.map((w) => ({ ...w, can_stop: stoppable.has(w.agent_id) })),
       runs,
       stops,
+      waking,
       /* To the agent reading it: whether a person stopped it here. */
       ...(ctx.agent ? mineStopped(stops, ctx.actorId) : {}),
       comments: comments.comments,
@@ -1469,11 +1526,12 @@ tasks.patch('/tasks/:id', async (c) => {
           repeat: unknown
           repeat_next_id: string | null
           repeat_at: unknown
+          updated_at: Date
         }[]
       >`
       select author_id, project_id, list_id, assignee_ids, due_on::text as due_on, starts_on::text as starts_on,
              priority, title, body,
-             completed_at, starts_at, ends_at, sort_key, parent_id, repeat, repeat_next_id, repeat_at
+             completed_at, starts_at, ends_at, sort_key, parent_id, repeat, repeat_next_id, repeat_at, updated_at
       from task where id = ${id} and deleted_at is null
       /* Held until this is written: two presses of done at once make one
          next task, not two — the second finds it finished. */
@@ -1510,18 +1568,25 @@ tasks.patch('/tasks/:id', async (c) => {
       /* Only the people new to it are asked about: somebody who has left the
        project since stays on until they are taken off. */
       let assignees = assigneesOf(body.data)
-      /* Moved with nobody on it into a list an agent takes, the request not
-         saying who: given to that agent, as the mover's own assignment.
-         A move that says who is that answer. */
-      if (
-        assignees === undefined &&
-        row.parent_id === null &&
-        row.assignee_ids.length === 0 &&
-        body.data.list_id &&
-        body.data.list_id !== row.list_id
-      ) {
+      /* Moved into a list an agent takes, the request not saying who: given
+         to that agent, as the mover's own assignment, whoever is on it —
+         the agent that moved it and the other lists' agents coming off,
+         people staying.
+         A move that says who is that answer. An agent's move is a pass,
+         counted on the task: past eight since a person last handed it on,
+         it is not given and the people are asked. */
+      let passTo: string | null = null
+      let passesStopped: string | null = null
+      if (assignees === undefined && row.parent_id === null && body.data.list_id && body.data.list_id !== row.list_id) {
         const taker = await listTaker(tx, ctx, row.project_id, body.data.list_id)
-        if (taker) assignees = [taker]
+        const plan = taker ? await passPlan(tx, ctx, row, body.data.list_id, taker) : null
+        if (taker && plan) {
+          if (ctx.agent && (await passesSpent(tx, id))) passesStopped = taker
+          else {
+            assignees = plan.next
+            passTo = taker
+          }
+        }
       }
       const added = (assignees ?? []).filter((x) => !row.assignee_ids.includes(x))
       const removed = assignees ? row.assignee_ids.filter((x) => !assignees.includes(x)) : []
@@ -2043,12 +2108,16 @@ tasks.patch('/tasks/:id', async (c) => {
                   : meta.wrote
                     ? 'wrote'
                     : undefined
-      const given = added
+      /* The list's agent hears it apart, as a pass of the pipeline. */
+      const given = added.filter((x) => x !== passTo)
       /* Only the names the description did not have: every save of a body
        told everybody named in it again. */
       const before = new Set(mentionedIds(row.body))
       const fresh = meta.wrote ? mentionedIds(d.body).filter((x) => !before.has(x)) : []
       const calledIn = fresh.length ? { type: 'doc', content: fresh.map((x) => ({ type: 'mention', attrs: { id: x } })) } : undefined
+      /* A person giving it while it may still be being written: the agents
+         wait for it to be quiet, from its last change before this one. */
+      const settle = { since: row.updated_at }
       if (what || given.length || calledIn) {
         await notify(tx, ctx, {
           objectType: 'task',
@@ -2059,8 +2128,22 @@ tasks.patch('/tasks/:id', async (c) => {
           watchers: what !== null,
           ...(kind ? { kind } : {}),
           whatFor: { assigned: (l) => LINES(l).gaveYou(who(l)) },
+          settle,
         })
       }
+      if (passTo) {
+        await notify(tx, ctx, {
+          objectType: 'task',
+          objectId: id,
+          assignees: [passTo],
+          watchers: false,
+          kind: 'passed',
+          passed: true,
+          whatFor: { assigned: (l) => LINES(l).gaveYou(who(l)) },
+          settle,
+        })
+      }
+      if (passesStopped) await askAboutChain(tx, ctx, id, await connectorsOf(tx, [ctx.actorId, passesStopped]), 'passes')
       if (Object.keys(meta).length > 0) {
         await record(tx, ctx, 'task.update', {
           projectId: row.project_id,
@@ -2114,6 +2197,8 @@ tasks.patch('/tasks/:id', async (c) => {
         ...(changed ? { task: changed } : {}),
         ...(parts ? { parts } : {}),
         ...(replaced !== undefined ? { replaced } : {}),
+        /* Who waits for it to be quiet now, when anybody was given it. */
+        ...(added.length ? { waking: await wakingOn(tx, id) } : {}),
       }
     }),
   )
@@ -3179,6 +3264,10 @@ tasks.get('/projects/:projectId/lists', async (c) => {
                 select 1 from agent g
                 join project_member pm on pm.actor_id = g.actor_id and pm.project_id = l.project_id and pm.deleted_at is null
                 where g.actor_id = l.agent_id and g.deleted_at is null)) as agent_gone,
+              /* Its agent may only read: it takes no step of a
+                 pipeline, so nothing moved here is given to it. */
+              (l.agent_id is not null and exists (
+                select 1 from agent g where g.actor_id = l.agent_id and g.read_only)) as agent_read_only,
               count(t.id)::int as tasks
        from task_list l
        left join task t on t.list_id = l.id and t.deleted_at is null

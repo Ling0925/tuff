@@ -6,7 +6,8 @@ import { underWay, workingAgent } from '../data/agentWorking.js'
 import { FACTS, HEADS, LOCALE, MAKE, MORE, SAYS, dayMonthLong } from '../data/words.js'
 import { TASK_DETAIL as W } from '../words/taskDetail.js'
 import type { Changed, TaskData } from './tasks/useTaskData.js'
-import type { Task as Row } from './tasks/model.jsx'
+import { takenBy, type Task as Row } from './tasks/model.jsx'
+import { severalIn } from '../data/several.js'
 import { type PullOnTask, datesInOrder, excerptOf } from '@tracker/shared-schema'
 import { GITHUB } from '../words/github.js'
 import { PullsOnTask } from './Github.jsx'
@@ -227,6 +228,8 @@ export function TaskDetail({
   const [ai, setAi] = useState<AiSpent[]>(() => recall<Read>(`task:${taskId}`)?.spend ?? [])
   /* Its runs, from its own read. */
   const [runs, setRuns] = useState<Run[]>(() => recall<Read>(`task:${taskId}`)?.runs ?? [])
+  /* The agents given it that wait for it to be quiet. */
+  const [waking, setWaking] = useState<NonNullable<Read['waking']>>(() => recall<Read>(`task:${taskId}`)?.waking ?? [])
   /* The agents saying they are at it whom the reader may stop — an agent
      without a runner. */
   const stoppableOf = (r: Read | null | undefined) => (r?.working ?? []).filter((w) => w.can_stop).map((w) => w.agent_id)
@@ -548,6 +551,7 @@ export function TaskDetail({
     setSpent(r.time ?? [])
     setAi(r.spend ?? [])
     setRuns(r.runs ?? [])
+    setWaking(r.waking ?? [])
     setStoppable(stoppableOf(r))
     known.current = knownOf(r)
     if (!touched.current) setBody(r.task.body ?? null)
@@ -578,6 +582,15 @@ export function TaskDetail({
       void load().catch(() => {})
     }
   }, [liveHere])
+  /* An agent waiting for the task to be quiet: read again once its time is
+     past, so the line goes when it starts even with no word on the socket. */
+  // biome-ignore lint/correctness/useExhaustiveDependencies: load is new on every render and closes over taskId
+  useEffect(() => {
+    if (!waking.length) return
+    const last = Math.max(...waking.map((w) => Date.parse(w.at)))
+    const t = setTimeout(() => void load().catch(() => {}), Math.max(0, last - Date.now()) + 8_000)
+    return () => clearTimeout(t)
+  }, [waking])
   /*
    * What is on this screen is what is remembered — every change, as it is
    * made, not only what the server last said.
@@ -677,6 +690,7 @@ export function TaskDetail({
     setSpent(had?.time ?? [])
     setAi(had?.spend ?? [])
     setRuns(had?.runs ?? [])
+    setWaking(had?.waking ?? [])
     setStoppable(stoppableOf(had))
     known.current = knownOf(had)
     setBody(had?.task.body ?? null)
@@ -839,6 +853,14 @@ export function TaskDetail({
           : t,
       )
     }
+    /* Moved: who it is for is the server's to say — a list's agent given
+       it, the agent of the list it left taken off. */
+    if (after && 'list_id' in sent && !('assignee_ids' in sent)) {
+      setTask((t) => (t && t.id === id ? { ...t, assignee_ids: after.assignee_ids ?? [], assignee_id: after.assignee_id ?? null } : t))
+    }
+    /* Given to an agent that waits for the task to be quiet: said beside
+       who it is for, from the answer rather than a read. */
+    if (here && said?.waking) setWaking(said.waking)
     /* Again once the server has it: a read that set off while the change
        was on its way answers with the task before it. */
     editedAt.set(id, Date.now())
@@ -894,6 +916,11 @@ export function TaskDetail({
   const talkTo = doors?.beside ? (onIt.find((p) => p?.agent) ?? onIt[0]) : undefined
   /* An agent at it now. */
   const working = workingAgent(task, underWay(lists.find((l) => l.id === task.list_id)?.icon), people)
+  /* The first agent on it that waits for it to be quiet. */
+  const starting = (() => {
+    const w = waking.find((x) => assigned.includes(x.agent_id))
+    return w ? { name: people.find((p) => p.actor_id === w.agent_id)?.name ?? '' } : null
+  })()
   /* A time on its repeat is offered on a task with an agent on it, and kept
      on one that has a time to take off. */
   const schedulable =
@@ -1410,6 +1437,9 @@ export function TaskDetail({
                       const l = lists.find((x) => x.id === into)
                       void patch(
                         {
+                          /* Given to the list's agent, by the rule of a
+                             pipeline of lists. */
+                          ...takenBy(l, task, { lists, several: severalIn(projectId) }),
                           list_id: into,
                           completed_at: l?.finishes ? (task.completed_at ?? new Date().toISOString()) : null,
                         },
@@ -1469,9 +1499,21 @@ export function TaskDetail({
                       )
                     }}
                     otherwise={
-                      <span className="truncate" style={{ color: assigned.length ? 'var(--ink)' : 'var(--ink-3)' }}>
-                        {/* Said in words beside the turning ring, while it lasts. */}
-                        {working ? W.agentWorking(working.name) : namesOf(people, assigned) || (chips ? MORE.assigned : W.noOne)}
+                      <span
+                        className="truncate"
+                        style={{ color: assigned.length ? 'var(--ink)' : 'var(--ink-3)' }}
+                        title={!working && starting ? W.agentStartsWhy(starting.name) : undefined}
+                      >
+                        {/* Said in words beside the turning ring, while it lasts —
+                            and, given while it was being written, that it starts
+                            soon, in the same place and the same way. */}
+                        {working ? (
+                          W.agentWorking(working.name)
+                        ) : starting ? (
+                          <span data-agent-starts>{W.agentStarts(starting.name)}</span>
+                        ) : (
+                          namesOf(people, assigned) || (chips ? MORE.assigned : W.noOne)
+                        )}
                       </span>
                     }
                   />

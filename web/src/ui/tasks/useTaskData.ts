@@ -7,6 +7,7 @@ import { seen } from '../TaskDetail.jsx'
 import { recall, remember } from '../../data/memory.js'
 import { numbered } from '../../data/route.js'
 import { type Task, type List, inOrder, takenBy } from './model.jsx'
+import { severalIn } from '../../data/several.js'
 import { isoOf } from './timeline/scale.js'
 import { spanOf } from './calendar/month.js'
 import { readPanel, PANEL_KEY, readShows, type Shows, showsKey, readFolds, readShut, OPEN_KEY, SHUT_KEY } from './view.jsx'
@@ -1033,8 +1034,8 @@ export function useTaskData({
     void patch(
       t.id,
       {
-        /* Given to the list's agent, when it takes the list's new tasks. */
-        ...takenBy(into, t),
+        /* Given to the list's agent, by the rule of a pipeline of lists. */
+        ...takenBy(into, t, { lists, several: severalIn(projectId) }),
         list_id: listId,
         // The server's trigger writes this from the list; the screen says the
         // same thing now so the row does not change its mind a tick later.
@@ -1194,4 +1195,6 @@ export type Changed = {
   task?: Task
   /** Its parts, when it moved and took them along. */
   parts?: Task[]
+  /** The agents given it that wait for it to be quiet. */
+  waking?: { agent_id: string; at: string }[]
 }

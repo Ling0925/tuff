@@ -3,6 +3,7 @@ import { api } from '../../data/api.js'
 import { isKey } from '../../data/keys.js'
 import { type Spot, columnAt, slid, useBoardDrag } from '../useDrag.js'
 import { type Task, chainKeys, takenBy, given } from './model.jsx'
+import { severalIn } from '../../data/several.js'
 import { type TasksProps } from '../Tasks.jsx'
 import { type TaskData } from './useTaskData.js'
 import { type Label } from '../kit.jsx'
@@ -12,6 +13,7 @@ import { type Label } from '../kit.jsx'
  * write that follows, and ⌘Z.
  */
 export function useBoardMoves({
+  projectId,
   canWrite,
   sort,
   tasks,
@@ -21,7 +23,8 @@ export function useBoardMoves({
   patch,
   byColumn,
   EDGE,
-}: Pick<TasksProps, 'canWrite' | 'sort'> & Pick<TaskData, 'tasks' | 'setTasks' | 'lists' | 'load' | 'patch' | 'byColumn' | 'EDGE'>) {
+}: Pick<TasksProps, 'projectId' | 'canWrite' | 'sort'> &
+  Pick<TaskData, 'tasks' | 'setTasks' | 'lists' | 'load' | 'patch' | 'byColumn' | 'EDGE'>) {
   /**
    * What is taken, for `resolve` to read without being rebuilt on every
    * press — the drag hook holds the callback it was handed.
@@ -372,7 +375,13 @@ export function useBoardMoves({
           const key = keys.get(t.id)
           /* Given to the list's agent, when it takes the list's new tasks;
              the answer settles it. */
-          return { ...t, ...takenBy(into, t), list_id: spot.column, ...(key ? { sort_key: key } : {}), decided_at: now }
+          return {
+            ...t,
+            ...takenBy(into, t, { lists, several: severalIn(projectId) }),
+            list_id: spot.column,
+            ...(key ? { sort_key: key } : {}),
+            decided_at: now,
+          }
         })
         const at = after ? without.findIndex((t) => t.id === after) + 1 : firstIn(without, spot.column)
         without.splice(at, 0, ...next)

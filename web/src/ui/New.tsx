@@ -990,7 +990,7 @@ function useTaskMaking({ what, d, setD, onClose, onMade, onMore, tabs }: TaskMak
   /* Not an agent that does not take work from the reader: the server leaves
      the task with nobody on it then. */
   const takes =
-    d.assignees.length === 0 && into?.agent_id && !into.agent_gone && !into.agent_refuses && !into.finishes
+    d.assignees.length === 0 && into?.agent_id && !into.agent_gone && !into.agent_refuses && !into.agent_read_only && !into.finishes
       ? people.find((p) => p.actor_id === into.agent_id && p.may_give_work !== false)
       : undefined
 

@@ -30,17 +30,21 @@ export const PROJECT_SETTINGS = say({
     'Les étapes par lesquelles passe une tâche. Une tâche déplacée dans la liste à l’icône Terminée est marquée comme terminée.',
   ],
   /* The agent that takes a list's new tasks. */
-  listAgentOf: [
-    (list: string) => `Agent that takes new tasks in ${list}`,
-    (list: string) => `Agent qui prend les nouvelles tâches de ${list}`,
-  ],
+  listAgentOf: [(list: string) => `Agent that takes tasks in ${list}`, (list: string) => `Agent qui prend les tâches de ${list}`],
+  /* A task moved here is given to it whoever has it — the agent of the list
+     it left coming off — so lists in a row are a pipeline. */
   listAgentSaid: [
-    (name: string) => `New tasks here with no one assigned go to ${name}.`,
-    (name: string) => `Les nouvelles tâches de cette liste sans responsable sont attribuées à ${name}.`,
+    (name: string) => `Tasks that come here go to ${name}. The agent of the list a task leaves comes off it.`,
+    (name: string) => `Les tâches qui arrivent ici sont attribuées à ${name}. L’agent de la liste que la tâche quitte en est retiré.`,
   ],
   listAgentGone: [
     (name: string) => `${name} isn’t on this project anymore, so new tasks here aren’t assigned to anyone.`,
     (name: string) => `${name} ne fait plus partie de ce projet : les nouvelles tâches de cette liste ne sont attribuées à personne.`,
+  ],
+  /* Its agent may only read: a step it cannot take. */
+  listAgentReadOnly: [
+    (name: string) => `${name} can only read, so tasks that come here aren’t assigned to it.`,
+    (name: string) => `${name} peut seulement lire : les tâches qui arrivent ici ne lui sont pas attribuées.`,
   ],
   theAgent: ['The agent', 'L’agent'],
   labelsHint: [

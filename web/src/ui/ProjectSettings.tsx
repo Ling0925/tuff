@@ -72,6 +72,8 @@ export type List = {
       project since. */
   agent_id?: string | null
   agent_gone?: boolean
+  /** That agent may only read, so the list gives it nothing. */
+  agent_read_only?: boolean
 }
 
 /* The four, named where the tabs are named — `web/src/words/tools.ts`. This

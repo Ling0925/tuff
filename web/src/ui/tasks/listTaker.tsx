@@ -14,12 +14,12 @@ export function ListTaker({
   people,
   on,
 }: {
-  list: Pick<List, 'agent_id' | 'agent_gone'> | undefined
+  list: (Pick<List, 'agent_id' | 'agent_gone'> & { agent_read_only?: boolean }) | undefined
   people: { actor_id: string; name: string; avatar_url?: string | null }[]
   /** What is behind it, for the face's ring. */
   on?: string
 }) {
-  if (!list?.agent_id || list.agent_gone) return null
+  if (!list?.agent_id || list.agent_gone || list.agent_read_only) return null
   const agent = people.find((p) => p.actor_id === list.agent_id)
   if (!agent) return null
   const said = W.takesHere(agent.name)

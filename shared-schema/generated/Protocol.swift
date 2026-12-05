@@ -4582,7 +4582,7 @@ public enum API {
     public struct ListInProject: Codable, Sendable {
         public let agentGone: Bool?
         public let agentID: String?
-        public let agentRefuses: Bool?
+        public let agentReadOnly, agentRefuses: Bool?
         public let color: String?
         public let finishes: Bool?
         public let icon: String?
@@ -4596,15 +4596,17 @@ public enum API {
         public enum CodingKeys: String, CodingKey {
             case agentGone = "agent_gone"
             case agentID = "agent_id"
+            case agentReadOnly = "agent_read_only"
             case agentRefuses = "agent_refuses"
             case color, finishes, icon, id, intake, name, narrow
             case sortKey = "sort_key"
             case tasks
         }
 
-        public init(agentGone: Bool?, agentID: String?, agentRefuses: Bool?, color: String?, finishes: Bool?, icon: String?, id: String, intake: Bool?, name: String, narrow: Bool?, sortKey: String?, tasks: Count?) {
+        public init(agentGone: Bool?, agentID: String?, agentReadOnly: Bool?, agentRefuses: Bool?, color: String?, finishes: Bool?, icon: String?, id: String, intake: Bool?, name: String, narrow: Bool?, sortKey: String?, tasks: Count?) {
             self.agentGone = agentGone
             self.agentID = agentID
+            self.agentReadOnly = agentReadOnly
             self.agentRefuses = agentRefuses
             self.color = color
             self.finishes = finishes
@@ -8210,6 +8212,7 @@ public enum API {
         public let rewaits: [Rewait]?
         public let sortKey: String?
         public let task: TaskInProject?
+        public let waking: [TaskChangedWaking]?
         public let withdrawn: String?
 
         public enum CodingKeys: String, CodingKey {
@@ -8219,10 +8222,10 @@ public enum API {
             case taskChangedRepeat = "repeat"
             case rewaits
             case sortKey = "sort_key"
-            case task, withdrawn
+            case task, waking, withdrawn
         }
 
-        public init(next: TaskInProject?, nextParts: [TaskInProject]?, ok: Bool, parts: [TaskInProject]?, taskChangedRepeat: Repeat?, rewaits: [Rewait]?, sortKey: String?, task: TaskInProject?, withdrawn: String?) {
+        public init(next: TaskInProject?, nextParts: [TaskInProject]?, ok: Bool, parts: [TaskInProject]?, taskChangedRepeat: Repeat?, rewaits: [Rewait]?, sortKey: String?, task: TaskInProject?, waking: [TaskChangedWaking]?, withdrawn: String?) {
             self.next = next
             self.nextParts = nextParts
             self.ok = ok
@@ -8231,7 +8234,24 @@ public enum API {
             self.rewaits = rewaits
             self.sortKey = sortKey
             self.task = task
+            self.waking = waking
             self.withdrawn = withdrawn
+        }
+    }
+
+    // MARK: - TaskChangedWaking
+    public struct TaskChangedWaking: Codable, Sendable {
+        public let agentID: String
+        public let at: String
+
+        public enum CodingKeys: String, CodingKey {
+            case agentID = "agent_id"
+            case at
+        }
+
+        public init(agentID: String, at: String) {
+            self.agentID = agentID
+            self.at = at
         }
     }
 
@@ -8671,15 +8691,16 @@ public enum API {
         public let stops: [AgentStopOnTask]?
         public let task: TaskInDetail
         public let time: [TimeOnObject]?
+        public let waking: [TaskReadWaking]?
         public let working: [AgentStatus]?
 
         public enum CodingKeys: String, CodingKey {
             case comments
             case commentsEarlier = "comments_earlier"
-            case displays, feedback, files, github, runs, sizes, spend, steps, stopped, stops, task, time, working
+            case displays, feedback, files, github, runs, sizes, spend, steps, stopped, stops, task, time, waking, working
         }
 
-        public init(comments: [CommentOnObject]?, commentsEarlier: String?, displays: [String: String]?, feedback: Feedback?, files: [String: String]?, github: Github?, runs: [RunRow]?, sizes: [String: Double]?, spend: [SpendOnTask]?, steps: [Step]?, stopped: StoppedHere?, stops: [AgentStopOnTask]?, task: TaskInDetail, time: [TimeOnObject]?, working: [AgentStatus]?) {
+        public init(comments: [CommentOnObject]?, commentsEarlier: String?, displays: [String: String]?, feedback: Feedback?, files: [String: String]?, github: Github?, runs: [RunRow]?, sizes: [String: Double]?, spend: [SpendOnTask]?, steps: [Step]?, stopped: StoppedHere?, stops: [AgentStopOnTask]?, task: TaskInDetail, time: [TimeOnObject]?, waking: [TaskReadWaking]?, working: [AgentStatus]?) {
             self.comments = comments
             self.commentsEarlier = commentsEarlier
             self.displays = displays
@@ -8694,6 +8715,7 @@ public enum API {
             self.stops = stops
             self.task = task
             self.time = time
+            self.waking = waking
             self.working = working
         }
     }
@@ -8759,6 +8781,22 @@ public enum API {
             self.minutes = minutes
             self.note = note
             self.spentOn = spentOn
+        }
+    }
+
+    // MARK: - TaskReadWaking
+    public struct TaskReadWaking: Codable, Sendable {
+        public let agentID: String
+        public let at: String
+
+        public enum CodingKeys: String, CodingKey {
+            case agentID = "agent_id"
+            case at
+        }
+
+        public init(agentID: String, at: String) {
+            self.agentID = agentID
+            self.at = at
         }
     }
 

@@ -666,8 +666,8 @@ comments.put('/comments/:id/answer', async (c) => {
   } else if (!allowIn(ctx, 'question.answer', row.project_id ?? undefined, { inProject: true })) return c.json(forbidden, 403)
 
   const done = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
-    const [q] = await tx<{ choices: unknown; author_id: string; asked: string[] | null }[]>`
-      select choices, author_id, asked from comment where id = ${id} and deleted_at is null`
+    const [q] = await tx<{ choices: unknown; author_id: string; asked: string[] | null; stops_passes: boolean }[]>`
+      select choices, author_id, asked, stops_passes from comment where id = ${id} and deleted_at is null`
     if (!q) return { said: 'missing' as const }
     if (!q.choices) return { said: 'not_a_question' as const }
     const [r] = approval
@@ -695,6 +695,13 @@ comments.put('/comments/:id/answer', async (c) => {
       answers: approval || (q.asked ?? []).includes(ctx.actorId),
       what: (l) => LINES(l).answered(who(l)),
     })
+    /* Agents stopped passing the task between lists, and the person lets
+       them go on: their own move, the list's agent given the task. */
+    if (q.stops_passes && body.data.choice === 0 && row.object_type === 'task') {
+      /* Asked for when needed: the tasks' routes import this file. */
+      const { passOnAnswered } = await import('./tasks.js')
+      await passOnAnswered(tx, ctx, row.object_id)
+    }
     /* And everybody else asked reads their Needs you again: it is answered. */
     const others = (q.asked ?? []).filter((x) => x !== ctx.actorId)
     if (others.length) {

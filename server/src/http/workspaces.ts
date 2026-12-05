@@ -384,6 +384,13 @@ workspaces.get('/my/tasks', async (c) => {
       default:
         return tx`${select}
           where t.workspace_id = ${ctx.workspaceId} and t.deleted_at is null and t.assignee_ids @> array[${ctx.actorId}]::uuid[]
+          ${
+            /* Not to an agent, a task it was given while it was still being
+               written: it is woken when the task is quiet. */
+            ctx.agent
+              ? tx`and not exists (select 1 from agent_wake_wait w where w.workspace_id = t.workspace_id and w.task_id = t.id and w.agent_id = ${ctx.actorId})`
+              : tx``
+          }
           -- Undated work sits after dated work rather than being hidden by it.
           order by t.completed_at nulls first, t.due_on nulls last, t.created_at
           limit 200`

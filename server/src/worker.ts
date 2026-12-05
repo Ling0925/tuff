@@ -19,6 +19,7 @@ import { begin, startWatchdog } from './watchdog.js'
 import { sendScheduledDue } from './http/scheduled.js'
 import { publish } from './realtime.js'
 import { schedulePass } from './schedule.js'
+import { releaseSettled } from './settle.js'
 
 /**
  * The part of the product that runs when nobody is looking.
@@ -375,6 +376,21 @@ async function schedules(): Promise<void> {
   }
 }
 
+/*
+ * Agents given a task while it was still being written, woken once it has
+ * been quiet.
+ * Every five seconds: the wait is a minute, and five seconds
+ * either side of it is nobody's business.
+ */
+async function settled(): Promise<void> {
+  try {
+    const woke = await releaseSettled()
+    if (woke > 0) console.log(`worker: woke ${woke} agents on tasks that were done being written`)
+  } catch (e) {
+    console.error('worker: held wakes failed', e)
+  }
+}
+
 /**
  * A loop that waits *between* runs rather than on a fixed schedule.
  *
@@ -462,6 +478,7 @@ await Promise.all([
   every(5_000, scheduledLoop),
   every(60_000, lostRuns),
   every(30_000, schedules),
+  every(5_000, settled),
   /* And the edition's own loops, if it has any. `edition.ts`. */
   ...edition.jobs({ turned: () => turned }).map((j) => every(j.every, j.run)),
 ])

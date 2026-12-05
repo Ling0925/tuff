@@ -434,7 +434,12 @@ export function ListRow({
 
       {offersAgent && taker && (
         <p data-list-agent-said className={`pl-10 text-sm ${gone ? 'text-danger' : 'text-ink-3'}`}>
-          {gone ? W.listAgentGone(takerIs?.name ?? W.theAgent) : W.listAgentSaid(takerIs?.name ?? W.theAgent)}
+          {gone
+            ? W.listAgentGone(takerIs?.name ?? W.theAgent):
+            /* Read only: it can write nothing, so it is given nothing. */
+              taker === list.agent_id && list.agent_read_only
+              ? W.listAgentReadOnly(takerIs?.name ?? W.theAgent)
+              : W.listAgentSaid(takerIs?.name ?? W.theAgent)}
         </p>
       )}
 

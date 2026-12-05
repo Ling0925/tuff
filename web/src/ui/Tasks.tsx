@@ -208,6 +208,7 @@ export function Tasks({
   })
   const { moveTo, taken, setTaken, bar, anchor, carriedWith, undone, undo, setUndo, gone, back, drag, board, layer, handlers } =
     useBoardMoves({
+      projectId,
       canWrite,
       sort,
       tasks,

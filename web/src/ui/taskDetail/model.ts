@@ -294,6 +294,8 @@ export type Read = {
   runs?: Run[]
   /** The agents saying they are at it now, with whether the reader may stop each. */
   working?: AgentStatus[]
+  /** The agents given it that wait for it to be quiet before they start. */
+  waking?: { agent_id: string; at: string }[]
   /** Signed links for the files its body and comments hold. */
   files?: Record<string, string>
   /** The copies to draw, for the pictures that have one. */

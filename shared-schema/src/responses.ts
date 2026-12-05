@@ -86,6 +86,10 @@ export const StoppedHere = z.object({ by_name: z.string().nullable(), at: z.stri
 /** One of a task's stops: which agent, by whom, when. */
 export const AgentStopOnTask = z.object({ agent_id: Uuid, agent_name: z.string(), by_name: z.string().nullable(), at: z.string() })
 
+/** An agent given the task while it was still being written, waiting for it
+    to be quiet before it is woken, and when it will be. */
+export const AgentWaking = z.object({ agent_id: Uuid, at: z.string() })
+
 /**
  * `PUT /api/me/status`: what is said now, or null once it is taken away.
  * `stopped` when it named a task or a room a person stopped the agent on:
@@ -896,6 +900,8 @@ export const ListInProject = z.object({
   /** That agent does not take work from the reader, so what they make or
       move here stays with nobody on it. */
   agent_refuses: z.boolean().optional(),
+  /** That agent may only read, so the list gives it nothing. */
+  agent_read_only: z.boolean().optional(),
   /** How many tasks are in it. */
   tasks: Count.optional(),
 })
@@ -1566,6 +1572,8 @@ export const TaskRead = z.object({
   runs: z.array(RunRow).optional(),
   /** The agents a person stopped on it, and who. */
   stops: z.array(AgentStopOnTask).optional(),
+  /** The agents given it that wait for it to be quiet before they start. */
+  waking: z.array(AgentWaking).optional(),
   /** To an agent reading it: a person asked it to stop working on this task. Absent otherwise. */
   stopped: StoppedHere.optional(),
   comments: z.array(CommentOnObject).optional(),
@@ -3057,6 +3065,9 @@ export const TaskChanged = z.object({
    *  so the list behind the task's own screen puts that row in place
    *  rather than reading the project again. */
   task: TaskInProject.optional(),
+  /** The agents given it that wait for it to be quiet before they start,
+   *  as `GET /api/tasks/:id` says them. */
+  waking: z.array(AgentWaking).optional(),
   /** Its parts, when it moved to another list and took them along. */
   parts: z.array(TaskInProject).optional(),
 })

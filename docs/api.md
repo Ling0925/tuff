@@ -761,7 +761,7 @@ switch is written to the activity log.
 | GET | `/api/workspaces/address?name=&want=` | `{ slug, free, suggestion }`: the address a name would get, or whether `want` is free and the nearest free one |
 | POST DELETE | `/api/workspace/icon` | `workspace.billing`; a picture (multipart `file`, 2 MB; a PNG, JPEG, GIF or WebP by its bytes, else `400 invalid`) in place of the workspace's mark |
 | POST | `/api/workspaces/:id/enter` | a session for that one; the one it came from is kept — other tabs use it. Entering another workspace writes a `login` security event there, `meta.method: switch`; into any workspace but the session's own, `403 email_unverified` for an address nobody has proved (`workspace.enter`) |
-| GET | `/api/my/tasks` | mine, across every project but an archived one or the sample; `?tab=assigned` (default), `created`, `subscribed`, or `activity` (`activity.read`); each with its list's `icon`, `color` and `list_name`, its project's `project_slug`, and its `starts_on`; to an agent, `stopped: { by_name, at }` on a task a person stopped it on, absent otherwise; `?from=&to=` reads the tab's tasks on those days, as a project's tasks are read by days — parts left out, by the first day each is on, cursor paged, `{ tasks, next_cursor }` — not of `activity` (`400`); the calendar spec |
+| GET | `/api/my/tasks` | mine, across every project but an archived one or the sample; `?tab=assigned` (default), `created`, `subscribed`, or `activity` (`activity.read`); each with its list's `icon`, `color` and `list_name`, its project's `project_slug`, and its `starts_on`; to an agent, `stopped: { by_name, at }` on a task a person stopped it on, absent otherwise, and not a task it was given that waits for it to be quiet (`waking` on `GET /api/tasks/:id`); `?from=&to=` reads the tab's tasks on those days, as a project's tasks are read by days — parts left out, by the first day each is on, cursor paged, `{ tasks, next_cursor }` — not of `activity` (`400`); the calendar spec |
 
 One consultant works for three agencies. **Switching is a new session, not a
 header**: which workspace a request is in comes from the token, the same as
@@ -1397,6 +1397,15 @@ start RED-14*. Only to assignees who may read both tasks, never to whoever
 finished it, never held or merged. Nothing reaches the activity feed or a
 webhook; the screens watching either project are told to read again.
 
+An **agent** among the blocked task's assignees is not sent that note but
+given the task again: a note
+`assigned` of kind `unblocked` with the same `what`, and so by webhook
+`agent.assigned` with it, or a run. As whoever finished the blocker: chain
+0 from a person, one more from an agent (stopped at three like any
+hand-off), only when the agent takes work from them, only when they may
+read the blocked task, never an agent a person stopped on it, and never the
+agent that finished it.
+
 `completed` on a task in a list is a move, not a stamp:
 `true` takes it to the project's first finishing list marked done (Canceled
 only when there is no other), `false` back to the first open one — the one
@@ -1441,6 +1450,31 @@ And `stops`: `[{ agent_id, agent_name, by_name, at }]`, the agents a person
 stopped on it that no person has woken there since, newest first, to
 whoever sees the task (`agent_stop`, migration 382). To an agent reading
 it, `stopped: { by_name, at }` when it is one of them; absent otherwise.
+
+And `waking`: `[{ agent_id, at }]`, the agents given it while it was still
+being written that wait for it to be quiet, and when they will be woken.
+A
+person's own giving in a session — a task made with an agent on it, given
+to one, moved into a list one takes, or one named in the description as it
+is written — wakes the agent once the task has had no change for a minute
+since its last change before the giving, and at most three minutes after
+it; every change to its title or description and every subtask made under
+it starts the minute again inside the three. Until then the agent has no
+note, no webhook and no run, and `GET /api/my/tasks` leaves the task out
+for it. What an agent or a token gives, a mention in a comment, an answer,
+the clock and an unblocked task wake at once. `PATCH /api/tasks/:id` that
+gives the task to anybody answers `waking` too (`TaskChanged`). Kept in
+`agent_wake_wait` (migrations 401, 410): one row an agent a task, keyed by
+workspace first, read by whoever reads the task, written by the person
+giving as themselves, pushed on by a trigger on the task's words and
+parts, taken away when the agent is taken off, a person stops it there or
+the same agent is woken on the task at once by anything else (a trigger on
+the note), and let go by the worker (`agent_wakes_due`, held a minute
+while it wakes; after five tries `agent_wakes_given_up` takes it away and
+the worker's log names the task, the agent and the giver), which
+wakes it as that person through the same `notify` — whom it takes work
+from, its plan and every cap asked again then. `WAKE_SETTLE_SECONDS` (60)
+and `WAKE_SETTLE_MOST_SECONDS` (180) set the two; 0 wakes at once.
 
 And `runs`: its latest five runs of an agent reached by runner, newest first
 (`RunRow`, as `GET /api/tasks/:id/runs` has them), empty when it has none,
@@ -2092,11 +2126,35 @@ nobody on it by a `PATCH /api/tasks/:id` that names another `list_id` and
 does not itself say `assignee_ids` or `assignee_id`, is given to that agent
 as if the person had chosen it: the same `notify`, so `agent.assigned` by
 webhook and the task in `my_tasks`; the chain is the maker's or mover's (0
-for a person); the feed's `task.update` says `given_to`. A task that has
-somebody is never given; a subtask, a copy, a duplicate and the next of a
-repeating task are not either, nor tasks moved by removing a list or
+for a person); the feed's `task.update` says `given_to`. A task made with
+somebody on it is theirs; a subtask, a copy, a duplicate and the next of a
+repeating task are not given either, nor tasks moved by removing a list or
 turning Triage off, nor anything GitHub, an import, a board or a feedback
 page made or moved.
+
+**A pipeline of lists** (migrations 400, 410–412): a task moved into the list
+is given to its agent whoever is on it. Coming off in the same write: the
+agent that moved it, and any agent named by another list of the project;
+people and an agent put on by hand stay. Nothing changes when the agent is
+on it already or the list it leaves names the same agent, nor in a project
+with one person a task (`several_assignees` off) when somebody would stay
+beside the agent. The list's agent hears it as a note `assigned` of kind
+`passed`. An agent's move of a task it was handed in its current chain
+(`agent_was_handed()`) carries its own chain, at least 1, rather than one
+more, and is not stopped at three; it is counted on the task instead
+(`task_passes()`, a definer: notes of kind `passed` with chain 1 or more
+since the latest chain-0 assignment or mention on the task not made
+through a token and not of kind `scheduled`, `unblocked` or `answered`,
+within the day). A task the agent made, moved into another agent's list,
+is a hop like any, refused past three. A list whose agent is read-only
+ gives nothing — `agent_read_only: true` on it in `GET
+/api/projects/:id/lists`, optional in `ListInProject`. An agent's ninth is not given: nothing
+about who is on it changes, and the people are asked on the task — a
+comment with `stops_chain` and `stops_passes`, *Agents passed this task
+between lists 8 times without anybody stepping in, so I stopped here. Take
+a look.* — whose first answer, *Let them go on*, gives the task to its
+list's agent as the answering person's own move. The backstop of sixty an
+hour counts every pass. `comment.stops_passes` is in no answer.
 
 The agent is asked what anybody given a task is — on the project now, not
 disconnected — at that moment. Gone, it is kept on the list and given

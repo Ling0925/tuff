@@ -3,6 +3,13 @@ import { one, say } from '../data/words.js'
 /** A task's own screen — `ui/TaskDetail.tsx`. A task is feminine. */
 export const TASK_DETAIL = say({
   agentWorking: [(who: string) => `${who} is working on it`, (who: string) => `${who} y travaille`],
+  /* An agent given it while it was still being written waits for it to be
+     quiet. */
+  agentStarts: [(who: string) => `${who} starts soon`, (who: string) => `${who} commence bientôt`],
+  agentStartsWhy: [
+    (who: string) => `${who} starts once the task hasn’t changed for a minute.`,
+    (who: string) => `${who} commence quand la tâche n’a pas changé depuis une minute.`,
+  ],
   backToTasks: ['Back to Tasks', 'Retour aux tâches'],
   notFound: [
     'Can’t find this task. It may have been deleted, or it’s in a project you’re not a member of.',

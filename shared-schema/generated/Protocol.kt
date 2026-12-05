@@ -3380,6 +3380,9 @@ data class ListInProject (
     @SerialName("agent_id")
     val agentID: String? = null,
 
+    @SerialName("agent_read_only")
+    val agentReadOnly: Boolean? = null,
+
     @SerialName("agent_refuses")
     val agentRefuses: Boolean? = null,
 
@@ -5908,7 +5911,16 @@ data class TaskChanged (
     val sortKey: String? = null,
 
     val task: TaskInProject? = null,
+    val waking: List<TaskChangedWaking>? = null,
     val withdrawn: String? = null
+)
+
+@Serializable
+data class TaskChangedWaking (
+    @SerialName("agent_id")
+    val agentID: String,
+
+    val at: String
 )
 
 @Serializable
@@ -6256,6 +6268,7 @@ data class TaskRead (
     val stops: List<AgentStopOnTask>? = null,
     val task: TaskInDetail,
     val time: List<TimeOnObject>? = null,
+    val waking: List<TaskReadWaking>? = null,
     val working: List<AgentStatus>? = null
 )
 
@@ -6294,6 +6307,14 @@ data class TimeOnObject (
 
     @SerialName("spent_on")
     val spentOn: String
+)
+
+@Serializable
+data class TaskReadWaking (
+    @SerialName("agent_id")
+    val agentID: String,
+
+    val at: String
 )
 
 @Serializable

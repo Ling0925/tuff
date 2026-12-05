@@ -232,21 +232,36 @@ export type List = {
   agent_gone?: boolean
   /** That agent does not take work from the reader. */
   agent_refuses?: boolean
+  /** That agent may only read, so the list gives it nothing. */
+  agent_read_only?: boolean
 }
 
 /**
  * Who a task moved into this list is given to, said before the server
- * answers: the list's agent, for a task with nobody on it coming from
- * another list. The server decides; its
- * answer settles the row.
+ * answers. With the project's lists, by the
+ * rule of a pipeline: the list's agent goes on, the agents of the other
+ * lists come off, people stay, and in a project with one person a task a
+ * task left with somebody on it is not given. Without them, the first
+ * rule: only a task with nobody on it. The server decides; its answer
+ * settles the row.
  */
+type Taking = Pick<List, 'id' | 'finishes'> & Partial<Pick<List, 'agent_id' | 'agent_gone' | 'agent_refuses' | 'agent_read_only'>>
+
 export function takenBy(
-  into: List | undefined,
+  into: Taking | undefined,
   t: { list_id: string | null; assignee_ids?: string[]; parent_id?: string | null },
+  pipeline?: { lists: readonly Taking[]; several: boolean },
 ): Partial<Task> {
-  if (!into?.agent_id || into.agent_gone || into.agent_refuses || into.finishes) return {}
-  if (t.list_id === into.id || t.parent_id || (t.assignee_ids ?? []).length > 0) return {}
-  return given([into.agent_id])
+  if (!into?.agent_id || into.agent_gone || into.agent_refuses || into.agent_read_only || into.finishes) return {}
+  if (t.list_id === into.id || t.parent_id) return {}
+  const had = t.assignee_ids ?? []
+  if (!pipeline) return had.length > 0 ? {} : given([into.agent_id])
+  if (had.includes(into.agent_id)) return {}
+  if (pipeline.lists.some((l) => l.id === t.list_id && l.agent_id === into.agent_id)) return {}
+  const steps = new Set(pipeline.lists.filter((l) => l.id !== into.id && l.agent_id).map((l) => l.agent_id as string))
+  const next = [...had.filter((x) => !steps.has(x)), into.agent_id]
+  if (next.length > 1 && !pipeline.several) return {}
+  return given(next)
 }
 
 export function days(since: string): number {

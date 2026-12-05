@@ -216,6 +216,9 @@ export type Kind =
   | 'linked'
   /* A task's time came: the agents on it woken. */
   | 'scheduled'
+  /* A task moved into a list an agent takes, given to that agent — a step of
+     a pipeline, counted on the task. */
+  | 'passed'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
@@ -373,6 +376,15 @@ export async function notify(
         the same thing, rather than beside it — an event moved over and over
         is one note (`notify_replacing`, migration 364). */
     replaces?: boolean
+    /** A task moved into a list an agent takes: the agent's move carries
+        its chain rather than adding a hop, the task's own count of passes
+        being what stops a loop.
+        The caller has asked `task_passes` already. */
+    passed?: boolean
+    /** A person's own giving of a task, while it may still be being
+        written: the agents it wakes wait until the task has had no change
+        for a minute since `since`, its last change before this write. */
+    settle?: { since: Date | string }
   },
 ): Promise<void> {
   const targets = new Map<string, Reason>()
@@ -526,7 +538,24 @@ export async function notify(
     } else {
       const [c] = await tx<{ n: number }[]>`select agent_chain(${about.objectType}::object_kind, ${about.objectId}) as n`
       const depth = c?.n ?? 1
-      if (depth >= CHAIN_MOST) {
+      /* A pass down a pipeline of lists carries the chain the moving
+         agent had, at least 1, rather than one more: a pipeline's third
+         list is not a loop. What stops one is the task's count of passes,
+         asked by the caller, and the backstop below. Only when the agent
+         was handed this task itself, in its current chain: a task it made
+         and moved on carries nothing, and is a hop like any — or two
+         agents making tasks and moving them into each other's lists hand
+         work back and forth at chain 2 for ever (migration 410). */
+      const carries = about.passed && (await tx<{ ok: boolean }[]>`select agent_was_handed(${about.objectId}) as ok`)[0]?.ok === true
+      if (carries) {
+        const carried = Math.max(1, depth - 1)
+        if (waking.length && (await lately()) >= HANDOFFS_PER_HOUR) {
+          for (const a of agents) targets.delete(a.actor_id)
+          await chainStopped(tx, ctx, about.objectType, about.objectId, waking, 'cap')
+        } else {
+          await tx`select set_config('app.agent_chain', ${String(carried)}, true)`
+        }
+      } else if (depth >= CHAIN_MOST) {
         for (const a of agents) targets.delete(a.actor_id)
         if (waking.length) await chainStopped(tx, ctx, about.objectType, about.objectId, waking, 'chain')
       } else if (waking.length && (await lately()) >= HANDOFFS_PER_HOUR) {
@@ -636,6 +665,45 @@ export async function notify(
     }
     told.set(reason, [...(told.get(reason) ?? []), h.actor_id])
   }
+  /*
+   * A person's giving while the task may still be being written waits for
+   * it to be quiet.
+   * The agents' notes are not written now: a row in
+   * `agent_wake_wait` holds each, pushed on by every change to the task's
+   * words, and the worker writes it as this person when the minute is up
+   * (`settle.ts`). Only from a person's own session — what an agent or a
+   * token gives is whole — and only an assignment, or a name in the
+   * description written in the same request.
+   */
+  if (about.settle && SETTLE.quiet > 0 && about.objectType === 'task' && !ctx.agent && !ctx.viaMcp && plain.length) {
+    const held = plain.filter((p) => handedOff.has(p.actor) && (p.reason === 'assigned' || p.reason === 'mentioned'))
+    if (held.length) {
+      const since = new Date(about.settle.since)
+      const [w] = await tx<{ due: Date | null; until: Date }[]>`
+        select case when ${since}::timestamptz + make_interval(secs => ${SETTLE.quiet}) > now()
+                    then least(${since}::timestamptz + make_interval(secs => ${SETTLE.quiet}),
+                               now() + make_interval(secs => ${SETTLE.most})) end as due,
+               now() + make_interval(secs => ${SETTLE.most}) as until`
+      if (w?.due) {
+        for (const h of held) {
+          await tx`
+            insert into agent_wake_wait (agent_id, task_id, workspace_id, by_id, reason, what, kind, quiet_s, due_at, until_at)
+            values (${h.actor}, ${about.objectId}, ${ctx.workspaceId}, ${ctx.actorId}, ${h.reason}, ${h.what}, ${kind},
+                    ${SETTLE.quiet}, ${w.due}, ${w.until})
+            on conflict (workspace_id, agent_id, task_id) do update
+              set due_at = least(greatest(agent_wake_wait.due_at, excluded.due_at), agent_wake_wait.until_at),
+                  by_id = excluded.by_id, reason = excluded.reason, what = excluded.what, kind = excluded.kind`
+        }
+        const out = new Set(held.map((h) => h.actor))
+        for (let i = plain.length - 1; i >= 0; i--) if (out.has(plain[i]!.actor)) plain.splice(i, 1)
+        for (const [reason, who] of told)
+          told.set(
+            reason,
+            who.filter((id) => !out.has(id)),
+          )
+      }
+    }
+  }
   if (plain.length && about.replaces && kind) {
     /* Pushed again only when the one it replaces went more than ten minutes
        ago. */
@@ -657,6 +725,7 @@ export async function notify(
   /* With what it is about, so a socket held by a token made for some
      projects can leave out the words about others. */
   for (const [reason, who] of told) {
+    if (!who.length) continue
     await publishTo(
       tx,
       who.map((id) => `actor:${id}`),
@@ -668,6 +737,25 @@ export async function notify(
 
 /** How many agents in a row may hand work on before it goes to the people. */
 export const CHAIN_MOST = 3
+/** How many times agents may pass one task between lists before the people are asked. */
+export const PASSES_MOST = 8
+/**
+ * How long a task a person gave an agent must be quiet before the agent is
+ * woken, and the most it waits, in seconds.
+ * Settings, so a test can make them a
+ * second rather than wait on a clock.
+ */
+export const SETTLE = {
+  quiet: seconds(process.env.WAKE_SETTLE_SECONDS, 60),
+  most: seconds(process.env.WAKE_SETTLE_MOST_SECONDS, 180),
+}
+/** A whole number of seconds from the environment, 0 included — 0 wakes at
+    once, which is what the server's and the browser's tests run with,
+    the settle's own tests setting it. */
+function seconds(said: string | undefined, otherwise: number): number {
+  const n = said === undefined || said.trim() === '' ? NaN : Number(said)
+  return Number.isInteger(n) && n >= 0 ? n : otherwise
+}
 /** Agent-to-agent hand-offs a workspace sends in an hour, at most — the backstop under the chain. */
 export const HANDOFFS_PER_HOUR = 60
 /** Hand-off alarms one person is sent in an hour, at most, whatever they are about. */

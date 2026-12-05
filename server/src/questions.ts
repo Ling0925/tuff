@@ -144,6 +144,11 @@ const CHAIN = (l: Language) =>
         'Agents handed this task back and forth 3 times in a row, so I stopped here. Take a look.',
         'Des agents se sont passé cette tâche 3 fois de suite, je me suis donc arrêté ici. Jetez-y un œil.',
       ],
+      /* A pipeline of lists going round. */
+      passes: [
+        'Agents passed this task between lists 8 times without anybody stepping in, so I stopped here. Take a look.',
+        'Des agents se sont passé cette tâche d’une liste à l’autre 8 fois sans que personne n’intervienne, je me suis donc arrêté ici. Jetez-y un œil.',
+      ],
       goOn: ['Let them go on', 'Les laisser continuer'],
       mine: ['I’ll take it from here', 'Je m’en occupe'],
     },
@@ -158,7 +163,13 @@ const CHAIN = (l: Language) =>
  * on the task. Pressing either answer is a person's act on the task, which
  * starts the chain again.
  */
-export async function askAboutChain(tx: Tx, ctx: AuthContext, taskId: string, connectors: string[]): Promise<void> {
+export async function askAboutChain(
+  tx: Tx,
+  ctx: AuthContext,
+  taskId: string,
+  connectors: string[],
+  why: 'chain' | 'passes' = 'chain',
+): Promise<void> {
   /* The chain's own question, still open on this task or from this agent
      anywhere: the people have it already. Any other open question is not
      this one, and does not stand in for it. */
@@ -174,13 +185,16 @@ export async function askAboutChain(tx: Tx, ctx: AuthContext, taskId: string, co
   const asked = await whoIsAsked(tx, ctx, taskId, candidates.length ? candidates : null)
   if (!asked.length) return
   const W = CHAIN(await languageOf(tx, asked[0]!))
-  const body = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: W.said }] }] }
+  const said = why === 'passes' ? W.passes : W.said
+  const body = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: said }] }] }
   const choices: Choice[] = [{ label: W.goOn }, { label: W.mine }]
+  /* Stopping passes, its Let them go on gives the task to its list's
+     agent as the person's own move (`passOnAnswered`). */
   await tx`
-    insert into comment (id, workspace_id, project_id, object_type, object_id, author_id, body, origin, choices, asked, stops_chain)
+    insert into comment (id, workspace_id, project_id, object_type, object_id, author_id, body, origin, choices, asked, stops_chain, stops_passes)
     values (${uuidv7()}, ${ctx.workspaceId}, ${t.project_id}, 'task', ${taskId}, ${ctx.actorId},
             ${tx.json(body as never)}, ${ctx.viaMcp ? 'mcp' : 'web'}::origin_kind,
-            ${tx.json(choices as never)}, ${asked}::uuid[], true)`
+            ${tx.json(choices as never)}, ${asked}::uuid[], true, ${why === 'passes'})`
   const who = await doer(tx, ctx.actorId)
   await notify(tx, ctx, {
     objectType: 'task',
@@ -190,4 +204,12 @@ export async function askAboutChain(tx: Tx, ctx: AuthContext, taskId: string, co
     also: { ids: asked, reason: 'asked' },
     kind: 'asked',
   })
+}
+
+/** Whoever connected these agents — the people a stopped hand-off is put
+    in front of beside the task's own. Not an agent's id, nor a person's. */
+export async function connectorsOf(tx: Tx, agentIds: string[]): Promise<string[]> {
+  const rows = await tx<{ created_by: string }[]>`
+    select distinct created_by from agent where actor_id = any(${agentIds}::uuid[]) and deleted_at is null`
+  return rows.map((r) => r.created_by)
 }
