@@ -26,6 +26,12 @@ type Staged = {
   crowd: T[]
 }
 
+/** Where a day falls in a week that starts on Monday, as the project's
+    does by default: Monday 0 … Sunday 6. */
+function weekdayOf(iso: string): number {
+  return (new Date(`${iso}T12:00:00`).getDay() + 6) % 7
+}
+
 /** A day so many days from today on this machine's calendar, as `YYYY-MM-DD`. */
 function plus(iso: string, n: number): string {
   const d = new Date(`${iso}T00:00:00Z`)
@@ -642,12 +648,20 @@ test('a span’s end grip, carried back two days across the week, moves its due 
   /* Its last day is in the week after its first: the end is on that week's segment. */
   const end = await gripOf(page, homepage.id, 'end')
   const lastPiece = page.locator(`[data-cal-task="${homepage.id}"]`).last()
-  const before = (await lastPiece.boundingBox())!.width
+  /* The bar's whole length, every week's piece of it: which week its end
+     lands in depends on the weekday the test runs on — from a Saturday its
+     last piece is the Monday alone and the end carries back into the week
+     before — so the length is measured over all of them. */
+  const length = () =>
+    page
+      .locator(`[data-cal-task="${homepage.id}"]`)
+      .evaluateAll((pieces) => pieces.reduce((sum, el) => sum + el.getBoundingClientRect().width, 0))
+  const before = await length()
   await carry(page, end, await cellAt(page, plus(s.today, 7)), async () => {
     /* Live, before the hand lets go: the bar itself is two days shorter,
        laid out on the days it would land on. */
     await expect(lastPiece).toHaveAttribute('data-to', plus(s.today, 7))
-    const during = (await lastPiece.boundingBox())!.width
+    const during = await length()
     expect(during).toBeLessThan(before - 40)
     expect(sent.length).toBe(0)
     await expect(page.getByTestId('calendar-said')).toContainText('→')
@@ -718,6 +732,9 @@ test('a deadline opens into its day’s bar the whole width of its item, and the
       await page.getByTestId('calendar-week').click()
       await viewAnswers(page, false)
       await expect(page.locator('[data-calendar][data-scale="week"]')).toBeVisible()
+      /* The deadline is two days on: from a Saturday or a Sunday that is
+         next week, a press of the arrow away. */
+      if (weekdayOf(s.today) >= 5) await page.getByTestId('calendar-next').click()
     }
     const item = page.locator(`[data-cal-task="${s.tasks.launch.id}"]`)
     await item.hover()

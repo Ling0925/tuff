@@ -348,7 +348,9 @@ test('in a narrow week column a short event keeps its time and a long one keeps 
   const s = await stage(page)
   /* Nobody on them: My Tasks' calendar, run beside this, counts what is on
      the one signed in, and a day it crowds hides another test's event. */
-  const day = plus(s.today, 2)
+  /* Two days on, in this week — or two days back from a Saturday or a
+     Sunday, when two days on is next week and not on the screen. */
+  const day = plus(s.today, (new Date(`${s.today}T12:00:00`).getDay() + 6) % 7 >= 5 ? -2 : 2)
   const short = await eventAt(page, s, 'Sync', day, '09:30', '09:45', { participant_ids: [] })
   const long = await eventAt(page, s, 'Quarterly planning with the whole client team', day, '11:00', '12:00', { participant_ids: [] })
   await scale(page, s.project, 'week')

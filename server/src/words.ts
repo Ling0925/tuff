@@ -603,6 +603,17 @@ export const ERRORS_FR: Record<string, string> = {
   'That server is on a private network. Tuff sends only to public mail servers unless SMTP_ALLOW_PRIVATE=1 is set on the server.':
     'Ce serveur se trouve sur un réseau privé. Tuff n’envoie qu’à des serveurs de messagerie publics, sauf si SMTP_ALLOW_PRIVATE=1 est défini sur le serveur.',
   'Not allowed.': 'Action non autorisée.',
+  /* Read only, and a project's AI budget. */
+  'Only whoever connected this agent can give it full access.':
+    'Seule la personne qui a connecté cet agent peut lui donner un accès complet.',
+  'This connection can only read. Whoever connected it can give it full access.':
+    'Cette connexion peut seulement lire. La personne qui l’a connectée peut lui donner un accès complet.',
+  'A session can’t start with “run:”. Those lines are written by the runner.':
+    'Une session ne peut pas commencer par « run: ». Ces lignes sont écrites par le runner.',
+  'One report can say at most 1,000,000,000 tokens and $10,000.':
+    'Un relevé peut indiquer au plus 1 000 000 000 de tokens et 10 000 $.',
+  'Give tokens, dollars or both, or null to take the budget off.':
+    'Indiquez des tokens, des dollars ou les deux, ou null pour retirer le budget.',
 }
 
 /** Messages with something in them — a number, a name — matched whole. */
