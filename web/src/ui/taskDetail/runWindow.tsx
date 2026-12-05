@@ -355,7 +355,6 @@ function RunWindow({ runId, taskId, listed }: { runId: string; taskId: string; l
         className="flex h-12 shrink-0 items-center gap-2 px-4"
         style={{ borderTop: '1px solid var(--line)', borderBottom: '1px solid var(--line)' }}
       >
-        <Find value={words} onChange={setWords} label={W.find} testId="run-window-find" quiet />
         {phone ? (
           <Select
             value={filter}
@@ -374,6 +373,10 @@ function RunWindow({ runId, taskId, listed }: { runId: string; taskId: string; l
         <span data-run-window-count className="ml-auto shrink-0 text-sm text-ink-3 tabular-nums">
           {shown.length === steps.length ? R.steps(steps.length) : W.someOf(shown.length, steps.length)}
         </span>
+        {/* At the right end, after the count, by decision: the
+            filters start the bar where the eye starts, and the magnifier
+            grows leftwards over the empty middle instead of pushing them. */}
+        <Find value={words} onChange={setWords} label={W.find} testId="run-window-find" quiet />
       </div>
       <div
         ref={list}
