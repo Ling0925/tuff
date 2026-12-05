@@ -235,6 +235,9 @@ export function Segments<T extends string>({
               it, which is exactly what it is not. */}
             {it.apart && <span aria-hidden className="mx-1 my-1 w-px self-stretch bg-line" />}
             <button
+              /* A choice, never a send: inside a form a bare button submits it,
+                 and picking Read only connected an agent before Connect. */
+              type="button"
               data-testid={it.testId}
               data-pick={it.key}
               data-on={on || undefined}
