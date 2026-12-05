@@ -31,6 +31,7 @@ export {
   MarkRails,
   TintRail,
   DocMark,
+  washOf,
   FOLDER_TINT,
   folderColor,
 } from './kit/marks.jsx'

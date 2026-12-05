@@ -7,7 +7,7 @@ import { Icon } from '../glyphs.jsx'
 import { BrandIcon } from '../brandIcons.jsx'
 import { Picture } from '../pictureMark.jsx'
 import { Dialog, DocMark, Hairline, Panel } from '../kit.jsx'
-import { type DocRow, KIND_ICON, KIND_TINT, isImage, isPdf, linkInfo, what } from '../Docs.jsx'
+import { type DocRow, KIND_ICON, KIND_TINT, PDF_TINT, isImage, isPdf, linkInfo, tileOf, what } from '../Docs.jsx'
 
 /**
  * A project's Recently Deleted.
@@ -202,11 +202,7 @@ function Mark({ f }: { f: BinRow }) {
   return (
     <span
       className="flex size-12 shrink-0 items-center justify-center text-base font-semibold"
-      style={{
-        background: where ? 'var(--n-6)' : isPdf(f) ? '#e5483f' : (KIND_TINT[f.kind] ?? 'var(--n-6)'),
-        borderRadius: 'var(--r-row)',
-        color: '#fff',
-      }}
+      style={tileOf(where ? 'var(--n-6)' : isPdf(f) ? PDF_TINT : (KIND_TINT[f.kind] ?? 'var(--n-6)'))}
     >
       {where ? (
         <Icon name="link" size={20} />

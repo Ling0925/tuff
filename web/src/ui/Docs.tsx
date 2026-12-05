@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Icon, type IconName } from './glyphs.jsx'
 import { type Brand, BrandIcon } from './brandIcons.jsx'
-import { DocMark, Dialog, FOLDER_TINT, Hairline, Panel, Popover, notALogin, linkField, usePhone } from './kit.jsx'
+import { DocMark, washOf, Dialog, FOLDER_TINT, Hairline, Panel, Popover, notALogin, linkField, usePhone } from './kit.jsx'
 import { ago } from './chat/messageRow.jsx'
 import { Edge, Lightbox } from './Doc.jsx'
 import { fileLinks } from '../data/files.js'
@@ -571,6 +571,17 @@ export const KIND_TINT: Record<string, string> = {
 }
 export const KIND_ICON: Record<string, IconName> = { document: 'doc', upload: 'clip', folder: 'folder' }
 
+/** A PDF's red, the one a reader's own icon has. */
+export const PDF_TINT = '#e5483f'
+
+/** A file's tile: its glyph in its colour on a wash of it, as a document's
+    and a project's marks are — `washOf` in `kit/marks.tsx`. */
+export const tileOf = (colour: string): React.CSSProperties => ({
+  background: washOf(colour),
+  borderRadius: 'var(--r-row)',
+  color: colour,
+})
+
 function sized(b: string | number | null | undefined): string {
   const n = Number(b ?? 0)
   if (!n) return ''
@@ -810,11 +821,7 @@ export function DocsRows({
               ) : (
                 <span
                   className="flex size-12 shrink-0 items-center justify-center text-base font-semibold"
-                  style={{
-                    background: where ? 'var(--n-6)' : isPdf(f) ? '#e5483f' : (KIND_TINT[f.kind] ?? 'var(--n-6)'),
-                    borderRadius: 'var(--r-row)',
-                    color: '#fff',
-                  }}
+                  style={tileOf(where ? 'var(--n-6)' : isPdf(f) ? PDF_TINT : (KIND_TINT[f.kind] ?? 'var(--n-6)'))}
                 >
                   {where ? <Icon name="link" size={20} /> : isPdf(f) ? 'PDF' : <Icon name={KIND_ICON[f.kind] ?? 'doc'} size={20} />}
                 </span>
@@ -1329,7 +1336,7 @@ function PinnedCard({
             ) : (
               <span
                 className="flex size-6 shrink-0 items-center justify-center text-[8px] font-semibold"
-                style={{ background: isPdf(f) ? '#e5483f' : 'var(--n-6)', borderRadius: 8, color: '#fff' }}
+                style={{ ...tileOf(isPdf(f) ? PDF_TINT : 'var(--n-6)'), borderRadius: 8 }}
               >
                 {isPdf(f) ? 'PDF' : <Icon name={where ? 'link' : isImage(f) ? 'image' : 'clip'} size={12} />}
               </span>
@@ -1473,10 +1480,7 @@ export function LinkDialog({ onClose, onAdd }: { onClose: () => void; onAdd: (ur
                   <BrandIcon brand={where.brand} size={28} />
                 </span>
               ) : (
-                <span
-                  className="flex size-10 shrink-0 items-center justify-center"
-                  style={{ background: 'var(--n-6)', borderRadius: 'var(--r-row)', color: '#fff' }}
-                >
+                <span className="flex size-10 shrink-0 items-center justify-center" style={tileOf('var(--n-6)')}>
                   <Icon name="link" size={18} />
                 </span>
               ))}
