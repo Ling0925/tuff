@@ -346,6 +346,7 @@ const RESPONSES: Record<string, z.ZodType> = {
   TemplateChanged: S.TemplateChanged,
   ForAgentsChanged: S.ForAgentsChanged,
   AudienceChanged: S.AudienceChanged,
+  EditorsChanged: S.EditorsChanged,
   LinkBack: S.LinkBack,
   LinksBack: S.LinksBack,
   InboxCodeSent: S.InboxCodeSent,

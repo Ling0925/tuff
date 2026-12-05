@@ -70,6 +70,38 @@ export const FILE_DETAIL = say({
   published: ['Published', 'Publié'],
   accessSaved: ['Saved', 'Enregistré'],
   couldNotPublish: ['Couldn’t publish. Try again.', 'Impossible de publier. Réessayez.'],
+  /* Who may change it. As Notion says it:
+     Can edit. Its author reads Only me; anybody else reads whose it is. */
+  whoCanEdit: ['Who can edit', 'Qui peut modifier'],
+  editorsAll: ['Everyone who can see it', 'Toutes les personnes qui peuvent le voir'],
+  editorsOnlyMe: ['Only me', 'Moi uniquement'],
+  editorsOnly: [(name: string) => `Only ${name}`, (name: string) => `Uniquement ${name}`],
+  canEdit: ['Can edit', 'Peut modifier'],
+  /* The one line under the choice: what each answer leaves in place. */
+  alwaysEdit: [
+    'The owner and the project’s managers can always edit.',
+    'Le propriétaire et les responsables du projet peuvent toujours modifier.',
+  ],
+  anyoneCanEdit: ['Anyone who can see it can edit it.', 'Toute personne qui peut le voir peut le modifier.'],
+  forAgentsOnlyAuthor: [
+    'Marked for agents, so it starts with only its author able to edit.',
+    'Marqué pour les agents : au départ, seul son auteur peut le modifier.',
+  ],
+  agentsCanEdit: ['Agents on the project can edit it too.', 'Les agents du projet peuvent aussi le modifier.'],
+  /* Written by an agent and marked for agents: it is not counted as its
+     author. */
+  agentAuthorPicked: [
+    'Written by an agent, which can edit it only if you pick it.',
+    'Écrit par un agent, qui ne peut le modifier que si vous le choisissez.',
+  ],
+  couldNotSaveEditors: ['Couldn’t save who can edit. Try again.', 'Impossible d’enregistrer qui peut modifier. Réessayez.'],
+  /* To a reader who may not change it, in the bar over it. */
+  onlyCanEdit: [(name: string) => `Only ${name} can edit`, (name: string) => `Modifiable uniquement par ${name}`],
+  othersCanEdit: [
+    (name: string, n: number) => (n === 1 ? `${name} and 1 other can edit` : `${name} and ${n} others can edit`),
+    (name: string, n: number) =>
+      n === 1 ? `Modifiable par ${name} et 1 autre personne` : `Modifiable par ${name} et ${n} autres personnes`,
+  ],
   /* The project's instructions for agents.
      The switch on the ⋯ menu, the label by the title and in Docs, and
      what is said beside the menu after a press. */

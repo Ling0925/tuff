@@ -2835,6 +2835,7 @@
                   "event.delete",
                   "list.agent",
                   "file.share",
+                  "file.editors",
                   "post.publish",
                   "file.for_agents",
                   "channel.create.workspace",
@@ -15106,6 +15107,9 @@
         "audience": {
           "type": "string"
         },
+        "editors": {
+          "type": "string"
+        },
         "for_agents": {
           "type": "boolean"
         },
@@ -15668,6 +15672,20 @@
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
           }
         },
+        "editors": {
+          "type": "string"
+        },
+        "editor_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          }
+        },
+        "may_choose_editors": {
+          "type": "boolean"
+        },
         "may_edit": {
           "type": "boolean"
         },
@@ -16039,6 +16057,9 @@
         },
         "main": {
           "type": "boolean"
+        },
+        "editors": {
+          "type": "string"
         }
       },
       "required": [
@@ -16069,6 +16090,31 @@
         "ok",
         "audience",
         "reader_ids"
+      ]
+    },
+    "EditorsChanged": {
+      "title": "EditorsChanged",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "editors": {
+          "type": "string"
+        },
+        "editor_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          }
+        }
+      },
+      "required": [
+        "ok",
+        "editors",
+        "editor_ids"
       ]
     },
     "LinkBack": {
@@ -16204,6 +16250,7 @@
     "event.delete",
     "list.agent",
     "file.share",
+    "file.editors",
     "post.publish",
     "file.for_agents",
     "channel.create.workspace",
@@ -16268,6 +16315,7 @@
     "file.delete",
     "event.delete",
     "file.share",
+    "file.editors",
     "post.publish",
     "project.member.remove",
     "project.member.add",

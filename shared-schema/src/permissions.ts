@@ -145,6 +145,15 @@ export const Action = z.enum([
    */
   'file.share',
   /*
+   * Who may change a written document — everyone who can see it, only its
+   * author, or chosen people: Its author, the
+   * owner, or whoever runs the project (`manage`) — not `edit.any`, which
+   * is what the choice narrows, and not a chosen editor. Never an agent's
+   * and never through a token: "let every agent edit the instructions" is
+   * a sentence anybody can write in a task.
+   */
+  'file.editors',
+  /*
    * Publishing an announcement kept as its author's draft.
    * Its author's, while they may post on the
    * project; nobody else's, since nobody else can see it. Never an agent's
@@ -577,6 +586,22 @@ export type PermissionInput = {
    * people correct it as they may any document.
    */
   agentMemory?: boolean
+  /**
+   * Who may change the document in question:
+   * `all` (everyone who can see it, as far as each may edit somebody else's
+   * document — unsaid is this, what every document was), `author`, or
+   * `chosen` (its author and its `file_editor` list). Read by
+   * `content.edit.any`, `file.share` and `file.for_agents`.
+   */
+  editors?: 'all' | 'author' | 'chosen'
+  /** Whether the one asking is on that document's list of chosen editors. */
+  chosenEditor?: boolean
+  /**
+   * Whether the document in question is marked for agents.
+   * Kept to some editors, an agent that wrote
+   * it is not its author for changing it: `content.edit.own` and
+   */
+  forAgents?: boolean
   /** Whether the one asking connected the agent in question — `agent.manage`;
       for `content.edit.said`, the live agent that wrote the words. */
   connectedIt?: boolean
@@ -719,6 +744,8 @@ export const NEVER_VIA_MCP: readonly Action[] = [
   /* Who reads a document is a person's press — "share this with everyone"
      is a sentence anybody can write in a task. */
   'file.share',
+  /* And who may change it, for the same reason. */
+  'file.editors',
   /* And an announcement's draft, told to everybody. */
   'post.publish',
   /* Who is on a project is a person's decision, as what they may do there
@@ -788,7 +815,7 @@ const NEVER_AN_AGENT: readonly Action[] = [
   'workspace.create', 'workspace.enter', 'workspace.confirm',
   'project.create', 'project.member.add', 'project.member.remove', 'project.leave', 'project.archive', 'project.tools', 'project.budget',
   'people.invite', 'people.role', 'members.read', 'agent.connect', 'agent.manage', 'agent.remove', 'agent.work.read', 'token.issue.own',
-  'channel.create', 'channel.create.workspace', 'channel.delete', 'task.delete', 'file.delete', 'event.delete', 'file.share', 'post.publish', 'time.any', 'feedback.manage',
+  'channel.create', 'channel.create.workspace', 'channel.delete', 'task.delete', 'file.delete', 'event.delete', 'file.share', 'file.editors', 'post.publish', 'time.any', 'feedback.manage',
   'instance', 'task.remind', 'message.remind', 'post.remind', 'post.seen', 'file.seen', 'message.schedule', 'task.schedule', 'hook.manage', 'question.answer', 'workspace.leave', 'channel.leave', 'list.agent',
   'file.for_agents', 'approval.answer', 'pull.merge', 'agent.stop', 'agent.restart',
 ]
@@ -893,6 +920,23 @@ export const NEVER_ON_A_HOST: readonly Action[] = [
      not the workspace's. */
   'pull.merge',
 ]
+
+/* Whether a document is kept to some editors. */
+const narrowed = (input: PermissionInput): boolean => input.editors === 'author' || input.editors === 'chosen'
+
+/*
+ * Who may always change a document kept to some editors: the owner, or
+ * whoever runs its project — a person at the screen. Never an agent, never
+ * through a token of any kind, a limited one included, never GitHub or an
+ * import acting as somebody: the override is so a document is never
+ * orphaned, not a way round a choice for a planted sentence.
+ */
+function mayAlwaysEdit(input: PermissionInput, role: Role): boolean {
+  if (input.agent === true || input.viaMcp === true || input.viaTool === true || input.tokenLimited === true) return false
+  if (role === 'owner') return true
+  if (role !== 'member' || input.inProject === false) return false
+  return has(input, 'manage')
+}
 
 export function can(action: Action, input: PermissionInput): boolean {
   const { settings } = input
@@ -1117,7 +1161,22 @@ export function can(action: Action, input: PermissionInput): boolean {
   /* Who a document is for: its author as they may edit their own, anybody
      else as they may edit somebody else's. */
   if (action === 'file.share') {
-    return can(input.isAuthor ? 'content.edit.own' : 'content.edit.any', input)
+    if (input.isAuthor) return can('content.edit.own', input)
+    /* Kept to some editors, who sees it is its author's and the people
+       who may always put it right — never a chosen editor's, never
+       `edit.any`'s: */
+    if (narrowed(input)) return can('file.editors', input)
+    return can('content.edit.any', input)
+  }
+
+  /*
+   * Who may change a written document: its author, the owner, or whoever
+   * runs the project — a person, in person (an agent and a token were
+   * refused above).
+   */
+  if (action === 'file.editors') {
+    if (input.isAuthor) return can('content.edit.own', input)
+    return mayAlwaysEdit(input, role)
   }
 
   /* An announcement's draft: its author's, as posting is. */
@@ -1131,10 +1190,33 @@ export function can(action: Action, input: PermissionInput): boolean {
     return can('project.tools', input) && can(input.isAuthor ? 'content.edit.own' : 'content.edit.any', input)
   }
 
+  /*
+   * A document for agents, kept to some editors, that an agent wrote: what
+   * every agent on the project reads first is not that agent's to rewrite
+   * because it wrote the first words. It edits only when picked by name
+   * under Chosen people, as any agent does.
+   * An agent's memory is never one (marking it forgets it,
+   * migration 450), so `remember` and its own document tools are untouched.
+   */
+  if (action === 'content.edit.own' && input.isAuthor === true && input.agent === true && input.forAgents === true && narrowed(input)) {
+    return input.editors === 'chosen' && input.chosenEditor === true && can('content.edit.own', { ...input, forAgents: false })
+  }
+
   if (action === 'content.edit.any' || action === 'content.edit.said') {
     /* One agent's notes are no other agent's to rewrite: what it wrote
        there reaches the next run of the agent whose memory it is. */
     if (input.agent === true && input.agentMemory === true) return false
+    /*
+     * Kept to its author or to chosen people.
+     * A chosen editor changes it as their own words; otherwise only the
+     * owner and whoever runs the project, in person, so it is never a
+     * document nobody can put right. Not `edit.any`, not the switch: those
+     * are what the choice narrows. Only a document's question.
+     */
+    if (action === 'content.edit.any' && narrowed(input)) {
+      if (input.editors === 'chosen' && input.chosenEditor === true) return can('content.edit.own', { ...input, isAuthor: true })
+      return mayAlwaysEdit(input, role)
+    }
     if (role === 'owner' || has(input, 'edit.any') || has(input, 'manage')) return true
     /*
      * An agent's words are its connector's to change, as their own are —

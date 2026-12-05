@@ -1993,6 +1993,8 @@ export const FileInList = z.object({
   template_at: z.string().nullable().optional(),
   /** Who it is for: `author` (a draft), `chosen` or `project`. Absent from a server before it. */
   audience: z.string().optional(),
+  /** Who may change it: `all` (everyone who can see it), `author` or `chosen`. Absent from a server before migration 450. */
+  editors: z.string().optional(),
   /** Whether it is the project's instructions for agents. Absent from a server before it. */
   for_agents: z.boolean().optional(),
   /** Marked for agents and the first of them, the project's instructions; false for a skill or a document not marked. Absent from a server before migration 390. */
@@ -2104,6 +2106,13 @@ export const AudienceChanged = z.object({
   /** Its chosen people now: empty for the project. */
   reader_ids: z.array(Uuid),
 })
+/** Who may change a written document, after `PUT /api/files/:id/editors`. */
+export const EditorsChanged = z.object({
+  ok: z.boolean(),
+  editors: z.string(),
+  /** Its chosen editors now: empty unless `chosen`. */
+  editor_ids: z.array(Uuid),
+})
 /** What saving a document as a template, or taking it back, answers. */
 export const TemplateChanged = z.object({ ok: z.boolean(), template_at: z.string().nullable() })
 /** What marking a document for agents, or taking the mark off, answers. */
@@ -2114,6 +2123,8 @@ export const ForAgentsChanged = z.object({
   replaced: Uuid.nullable().optional(),
   /** Whether this document is now the first of the project's documents for agents — its instructions — rather than a skill. Absent from a server before migration 390. */
   main: z.boolean().optional(),
+  /** Who may change it now: marking a document on the default sets it to `author`. Absent from a server before migration 450. */
+  editors: z.string().optional(),
 })
 
 /**
@@ -2196,6 +2207,12 @@ export const FileInDetail = z.object({
   audience: z.string().optional(),
   /** Its chosen people, empty unless `audience` is `chosen`. Never the author. */
   reader_ids: z.array(Uuid).optional(),
+  /** Who may change it: `all` (everyone who can see it, as far as each may edit somebody else's document — the default), `author` (its author), or `chosen` (its author and `editor_ids`); under the last two the owner and whoever runs the project may too, in person. Absent from a server before migration 450. */
+  editors: z.string().optional(),
+  /** Its chosen editors, empty unless `editors` is `chosen`. Never the author. */
+  editor_ids: z.array(Uuid).optional(),
+  /** Whether the reader may say who changes it (`file.editors`): its author, the owner, or whoever runs the project, in person. */
+  may_choose_editors: z.boolean().optional(),
   /** Whether the reader may change it (`content.edit.own` / `content.edit.any`, as a PATCH asks). */
   may_edit: z.boolean().optional(),
   /** Whether the reader may say who it is for (`file.share`): publish a draft, choose its people. */

@@ -157,7 +157,25 @@ const blocks = (body: unknown) => {
 const sameBody = (a: unknown, b: unknown) => JSON.stringify(blocks(a)) === JSON.stringify(blocks(b))
 
 /* `memory`: whether it is an agent's memory, which no other agent edits. */
-type Written = { author_id: string; project_id: string | null; me: string | null; memory: boolean }
+/* `editors`, `editor_ids`: who its author let change it, and `for_agents`,
+   whether an agent that wrote it still counts as its author. */
+type Written = {
+  author_id: string
+  project_id: string | null
+  me: string | null
+  memory: boolean
+  for_agents: boolean
+  editors: string
+  editor_ids: string[]
+}
+
+/** What `mayEdit` is told about this document. */
+const editingIn = (f: Pick<Written, 'memory' | 'for_agents' | 'editors' | 'editor_ids'>) => ({
+  agentMemory: f.memory,
+  forAgents: f.for_agents,
+  editors: f.editors,
+  editorIds: f.editor_ids,
+})
 
 /** The document as this person may read it: a written one, not in the bin. Null is a refusal. */
 export async function readable(ctx: AuthContext, fileId: string): Promise<Written | null> {
@@ -165,7 +183,9 @@ export async function readable(ctx: AuthContext, fileId: string): Promise<Writte
   return as(ctx, async (tx) => {
     const [f] = await tx<Written[]>`
       select f.author_id, f.project_id, (select a.name from actor a where a.id = ${ctx.actorId}) as me,
-             exists(select 1 from agent_memory m where m.workspace_id = f.workspace_id and m.file_id = f.id) as memory
+             exists(select 1 from agent_memory m where m.workspace_id = f.workspace_id and m.file_id = f.id) as memory,
+             f.for_agents, f.editors, coalesce((select array_agg(e.actor_id) from file_editor e
+                                  where e.workspace_id = f.workspace_id and e.file_id = f.id), '{}') as editor_ids
       from file f
       where f.id = ${fileId} and f.deleted_at is null
         and f.body is not null and f.storage_key is null and f.url is null`
@@ -781,7 +801,7 @@ async function repair(opener: AuthContext, fileId: string, f: Written): Promise<
   for (const actorId of [last?.actor_id, f.author_id]) {
     if (!actorId) continue
     const ctx = await contextOf(actorId, opener.workspaceId)
-    if (ctx && mayEdit(ctx, f.author_id, f.project_id ?? undefined, { agentMemory: f.memory })) {
+    if (ctx && mayEdit(ctx, f.author_id, f.project_id ?? undefined, editingIn(f))) {
       await writeBody(ctx, fileId, false)
       return
     }
@@ -805,6 +825,12 @@ class Room {
   author = ''
   project: string | undefined
   memory = false
+  /* Who may change it, read when the room opens, whenever who sees or
+     edits it changes, whenever somebody joins, and with a seat's rights
+     whenever those are read again. */
+  forAgents = false
+  editorsAre = 'all'
+  editorIds: string[] = []
   /** The state's encoded size, at least: counted up by each update, measured when it nears the cap. */
   size = 0
   private off: (() => void) | null = null
@@ -827,9 +853,7 @@ class Room {
     ctx: AuthContext,
     f: Written,
   ) {
-    this.author = f.author_id
-    this.project = f.project_id ?? undefined
-    this.memory = f.memory
+    this.know(f)
     /* Passed on to everybody in the room but whoever it came from. */
     this.doc.on('update', (u: Uint8Array, origin: unknown) => {
       const said = { t: 'u', u: b64(u) }
@@ -858,7 +882,7 @@ class Room {
     /* Who the document is for changed.
        Every seat is asked again now rather than at its next fifty-second
        check: somebody taken off it stops hearing its words at once. */
-    if (e.kind === 'access') return void this.asked()
+    if (e.kind === 'access') return void this.asked().catch(() => {})
     const p = (e.payload ?? {}) as { from?: string; u?: string | null; c?: number; s?: unknown; version?: number }
     if (e.kind === 'saved') {
       if (typeof p.version === 'number') for (const seat of this.seats) send(seat, { t: 'saved', version: p.version })
@@ -890,11 +914,33 @@ class Room {
     }
   }
 
-  /** Each seat asked whether it may still read the document; one that may not is closed as not found. */
+  /**
+   * Each seat asked whether it may still read the document; one that may not
+   * is closed as not found. And whether it may still write: who changes it
+   * is read again with who sees it, and a writer no longer let is told so
+   * and put back to the server's words, while one let in now is sent the
+   * state with the right to write.
+   */
   private async asked(): Promise<void> {
+    let read = false
     for (const seat of [...this.seats]) {
       const still = await readable(seat.ctx, this.fileId).catch(() => null)
-      if (still) continue
+      if (still) {
+        /* What the room knows of who edits it, from the first who may
+           still read it — the same row for all of them. */
+        if (!read) {
+          read = true
+          this.know(still)
+        }
+        const could = seat.write
+        seat.write = mayEdit(seat.ctx, this.author, this.project, editingIn(this.facts()))
+        if (could && !seat.write) this.refuse(seat)
+        else if (!could && seat.write) {
+          seat.told = false
+          this.sync(seat)
+        }
+        continue
+      }
       try {
         seat.ws.close(4404, 'not found')
       } catch {
@@ -902,6 +948,26 @@ class Room {
       }
       await this.leave(seat)
     }
+  }
+
+  /** What the room knows of who changes it, as `mayEdit` is told it. */
+  private facts() {
+    return { memory: this.memory, for_agents: this.forAgents, editors: this.editorsAre, editor_ids: this.editorIds }
+  }
+
+  /**
+   * What the room knows of who changes it, from a row just read. Not only
+   * on `access`: somebody leaving the project loses their place on its
+   * editors in a trigger, and a list kept from before would let them
+   * write again once they were back — every fresh read is the room's.
+   */
+  know(f: Written): void {
+    this.author = f.author_id
+    this.project = f.project_id ?? undefined
+    this.memory = f.memory
+    this.forAgents = f.for_agents
+    this.editorsAre = f.editors
+    this.editorIds = f.editor_ids
   }
 
   /** Read the state again and take what this room was missing — as somebody who can still read it. */
@@ -935,7 +1001,11 @@ class Room {
     })
   }
 
-  /** Rights read again when they are older than a few seconds, then `mayEdit` — every update. */
+  /**
+   * Rights read again when they are older than a few seconds, with who
+   * edits the document, then `mayEdit` — every update. One that may no
+   * longer read it is closed as not found, as the fifty-second check does.
+   */
   async rights(seat: Seat): Promise<boolean> {
     if (Date.now() - seat.read > RIGHTS_FRESH) {
       const fresh = await again(seat.ctx)
@@ -945,8 +1015,14 @@ class Room {
         return false
       }
       seat.ctx = fresh
+      const f = await readable(fresh, this.fileId)
+      if (!f) {
+        seat.ws.close(4404, 'not found')
+        return false
+      }
+      this.know(f)
     }
-    seat.write = mayEdit(seat.ctx, this.author, this.project, { agentMemory: this.memory })
+    seat.write = mayEdit(seat.ctx, this.author, this.project, editingIn(this.facts()))
     if (seat.write) seat.told = false
     return seat.write
   }
@@ -1222,11 +1298,14 @@ export async function join(ctx: AuthContext, fileId: string, ws: WSContext): Pro
   }
   /* Let go between the two: the last person left as this one arrived. */
   if (room.closed) return join(ctx, fileId, ws)
+  /* Who edits it as it is now, for every seat: the room's copy may be
+     from before somebody left the project and came back. */
+  room.know(f)
   const seat: Seat = {
     id: randomUUID(),
     ctx,
     ws,
-    write: mayEdit(ctx, f.author_id, f.project_id ?? undefined, { agentMemory: f.memory }),
+    write: mayEdit(ctx, f.author_id, f.project_id ?? undefined, editingIn(f)),
     read: Date.now(),
     told: false,
     fullAt: 0,
@@ -1282,7 +1361,10 @@ export async function recheck(seat: Seat): Promise<boolean> {
   if (!fresh) return false
   seat.ctx = fresh
   seat.read = Date.now()
-  if (!(await readable(fresh, seat.room.fileId))) return false
+  const f = await readable(fresh, seat.room.fileId)
+  if (!f) return false
+  /* And who edits it, as it is now — `Room.know`. */
+  seat.room.know(f)
   const was = seat.write
   const now = await seat.room.rights(seat)
   if (was && !now) seat.room.refuse(seat)

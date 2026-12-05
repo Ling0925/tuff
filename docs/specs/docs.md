@@ -165,6 +165,12 @@ kinds as if it were the whole. Only the words moved: the address is still
 names (`Docs.tsx`, `DocsRows`) stay, because renaming them buys nothing a
 person sees.
 
+## Who can edit a document
+
+Whoever wrote a document chooses who changes it — everyone who can see it
+(the default), only them, or chosen people — and the owner and the
+project's managers always may: Who sees it is
+
 ## Four kinds and whose
 
 > **Since the kinds are a Type filter over one list, not tabs and

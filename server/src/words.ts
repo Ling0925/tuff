@@ -488,6 +488,9 @@ export const ERRORS_FR: Record<string, string> = {
     'Publiez ce document pour toutes les personnes du projet avant de le partager sur le Web.',
   'Only a written document can be kept to some people.': 'Seul un document rédigé peut être réservé à certaines personnes.',
   'Choose people who are on this project.': 'Choisissez des personnes qui font partie de ce projet.',
+  /* Who can edit a document. */
+  'Only a written document can be kept to some editors.': 'Seul un document rédigé peut limiter qui le modifie.',
+  'Choose people who can see this document.': 'Choisissez des personnes qui peuvent voir ce document.',
   // A list an agent takes.
   'Choose an agent on this project.': 'Choisissez un agent de ce projet.',
   /* Whom an agent takes work from. */

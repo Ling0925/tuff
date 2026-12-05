@@ -80,6 +80,8 @@ export const DONE = say<Record<string, string>>({
   /* Published, and who it is for changed. */
   'file.publish': ['published', 'a publié'],
   'file.access': ['changed who can see', 'a modifié qui peut voir'],
+  /* Who may change it. */
+  'file.editors': ['changed who can edit', 'a modifié qui peut modifier'],
   'file.delete': ['deleted', 'a supprimé'],
   /* Undo, after a delete. */
   'file.restore': ['restored', 'a restauré'],

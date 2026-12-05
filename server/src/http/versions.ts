@@ -20,7 +20,8 @@ export const versions = new Hono<{ Variables: Vars }>()
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 /* `memory`: an agent's memory, which no other agent edits. */
-type Doc = { author_id: string; project_id: string | null; memory: boolean }
+/* And who its author let change it. */
+type Doc = { author_id: string; project_id: string | null; memory: boolean; for_agents: boolean; editors: string; editor_ids: string[] }
 
 /**
  * The written document, as this reader may see it: under their own
@@ -32,7 +33,9 @@ async function documentOf(tx: Tx, ctx: AuthContext, id: string): Promise<Doc | n
   if (!UUID.test(id)) return null
   const [f] = await tx<Doc[]>`
     select author_id, project_id,
-           exists(select 1 from agent_memory m where m.workspace_id = file.workspace_id and m.file_id = file.id) as memory
+           exists(select 1 from agent_memory m where m.workspace_id = file.workspace_id and m.file_id = file.id) as memory,
+           for_agents, editors, coalesce((select array_agg(e.actor_id) from file_editor e
+                              where e.workspace_id = file.workspace_id and e.file_id = file.id), '{}') as editor_ids
     from file
     where id = ${id} and workspace_id = ${ctx.workspaceId} and deleted_at is null
       and body is not null and storage_key is null and url is null`
@@ -120,7 +123,15 @@ versions.post('/files/:id/versions/:versionId/restore', async (c) => {
       select version, body from file_version
       where workspace_id = ${ctx.workspaceId} and file_id = ${id} and id = ${versionId}`
     if (!v) return 'missing' as const
-    if (!mayEdit(ctx, f.author_id, f.project_id ?? undefined, { agentMemory: f.memory })) return 'forbidden' as const
+    if (
+      !mayEdit(ctx, f.author_id, f.project_id ?? undefined, {
+        agentMemory: f.memory,
+        editors: f.editors,
+        editorIds: f.editor_ids,
+        forAgents: f.for_agents,
+      })
+    )
+      return 'forbidden' as const
     const done = await restoreBody(tx, ctx, id, v.body)
     if (!done) return 'missing' as const
     if (!done.changed) return { version: done.version }

@@ -201,6 +201,9 @@ data class Contract (
     @SerialName("DocVersionRestored")
     val docVersionRestored: DocVersionRestored? = null,
 
+    @SerialName("EditorsChanged")
+    val editorsChanged: EditorsChanged? = null,
+
     @SerialName("Event")
     val event: Event? = null,
 
@@ -2206,6 +2209,15 @@ data class DocVersionRestored (
 )
 
 @Serializable
+data class EditorsChanged (
+    @SerialName("editor_ids")
+    val editorIDS: List<String>,
+
+    val editors: String,
+    val ok: Boolean
+)
+
+@Serializable
 data class Event (
     @SerialName("all_day")
     val allDay: Boolean,
@@ -2580,6 +2592,11 @@ data class FileInDetail (
     @SerialName("created_at")
     val createdAt: String? = null,
 
+    @SerialName("editor_ids")
+    val editorIDS: List<String>? = null,
+
+    val editors: String? = null,
+
     @SerialName("for_agents")
     val forAgents: Boolean? = null,
 
@@ -2596,6 +2613,9 @@ data class FileInDetail (
 
     @SerialName("mark_tint")
     val markTint: Long? = null,
+
+    @SerialName("may_choose_editors")
+    val mayChooseEditors: Boolean? = null,
 
     @SerialName("may_edit")
     val mayEdit: Boolean? = null,
@@ -2688,6 +2708,8 @@ data class FileInList (
 
     @SerialName("created_at")
     val createdAt: String? = null,
+
+    val editors: String? = null,
 
     @SerialName("folder_id")
     val folderID: String? = null,
@@ -2844,6 +2866,8 @@ data class FolderStep (
 
 @Serializable
 data class ForAgentsChanged (
+    val editors: String? = null,
+
     @SerialName("for_agents")
     val forAgents: Boolean,
 

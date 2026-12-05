@@ -69,7 +69,11 @@ test('whoever runs the project and may edit the document marks it, and the proje
 
   const on = await mark(brief, true)
   assert.equal(on.status, 200, JSON.stringify(on.body))
-  assert.deepEqual(on.body, { ok: true, for_agents: true, replaced: null, main: true })
+  assert.deepEqual(
+    on.body,
+    { ok: true, for_agents: true, replaced: null, main: true, editors: 'author' },
+    'marked, it starts as its author’s',
+  )
   const p = await pointer()
   assert.equal(p?.id, brief)
   assert.equal(p?.name, 'How we work')
@@ -85,7 +89,13 @@ test('whoever runs the project and may edit the document marks it, and the proje
   assert.equal((await mark(brief, false, t.runner)).status, 200)
   assert.equal(await pointer(), null)
   // Again is no change.
-  assert.deepEqual((await mark(brief, false, t.runner)).body, { ok: true, for_agents: false, replaced: null, main: false })
+  assert.deepEqual((await mark(brief, false, t.runner)).body, {
+    ok: true,
+    for_agents: false,
+    replaced: null,
+    main: false,
+    editors: 'author',
+  })
 })
 
 test('several: the first marked stays the instructions, the others are skills with their opening words, in order', async () => {
@@ -97,7 +107,11 @@ test('several: the first marked stays the instructions, the others are skills wi
   await mark(first, true)
   const second = await mark(design, true)
   assert.equal(second.status, 200, JSON.stringify(second.body))
-  assert.deepEqual(second.body, { ok: true, for_agents: true, replaced: null, main: false }, 'a second is a skill, and takes no mark off')
+  assert.deepEqual(
+    second.body,
+    { ok: true, for_agents: true, replaced: null, main: false, editors: 'author' },
+    'a second is a skill, and takes no mark off',
+  )
   assert.equal((await mark(release, true)).body.main, false)
   assert.equal((await pointer())?.id, first, 'the first is what for_agents has always named')
 

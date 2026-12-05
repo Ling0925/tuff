@@ -32,15 +32,49 @@ export type ObjectKind = 'post' | 'task' | 'file' | 'message'
  * Authorship first, then the switch: a member editing somebody else's document
  * is the one place the workspace gets a say, and `can` already folds it in.
  */
-export function mayEdit(ctx: AuthContext, authorId: string, projectId?: string, about: { agentMemory?: boolean } = {}): boolean {
-  if (authorId === ctx.actorId) return allow(ctx, 'content.edit.own', { inProject: true, isAuthor: true })
+export function mayEdit(ctx: AuthContext, authorId: string, projectId?: string, about: DocEditing = {}): boolean {
+  // The author with what the document says, too: an agent that wrote a
+  // document now for agents and kept to some editors edits it only when
+  // picked by name.
+  if (authorId === ctx.actorId) return allow(ctx, 'content.edit.own', { inProject: true, isAuthor: true, ...editingOf(ctx, about) })
   // Editing what somebody else wrote is one of the things running a project
   // carries, so the project has to be named. Without it only the owner and
   // the workspace switch answer — which is the old behaviour, and the right
   // fallback for a caller that has not got the project to hand.
   // `agentMemory`: a file that is an agent's memory, which no other agent
-  // edits. Every caller about a document says it.
-  return allowIn(ctx, 'content.edit.any', projectId, { isAuthor: false, agentMemory: about.agentMemory === true })
+  // edits. `editors` and `editorIds`: who
+  // its author let change it. Every caller
+  // about a document says them.
+  return allowIn(ctx, 'content.edit.any', projectId, { isAuthor: false, ...editingOf(ctx, about) })
+}
+
+/**
+ * What a written document says about who changes it, as every place that
+ * decides a change to one reads it from the row: whether it is an agent's
+ * memory, who its author let edit it (`file.editors`), and its chosen
+ * editors (`file_editor`). Unsaid is what
+ * every document was: everyone who can see it.
+ */
+export type DocEditing = {
+  agentMemory?: boolean
+  editors?: string | null
+  editorIds?: readonly string[] | null
+  /** Marked for agents. */
+  forAgents?: boolean | null
+}
+
+/** The same, as `can()` takes it, for the one asking. */
+export function editingOf(
+  ctx: AuthContext,
+  about: DocEditing,
+): { agentMemory: boolean; editors: 'all' | 'author' | 'chosen'; chosenEditor: boolean; forAgents: boolean } {
+  const editors = about.editors === 'author' || about.editors === 'chosen' ? about.editors : 'all'
+  return {
+    agentMemory: about.agentMemory === true,
+    editors,
+    chosenEditor: editors === 'chosen' && (about.editorIds ?? []).includes(ctx.actorId),
+    forAgents: about.forAgents === true,
+  }
 }
 
 /**

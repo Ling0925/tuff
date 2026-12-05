@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
 import type { PersonInWorkspace, RoomHook } from '@tracker/shared-schema'
 import { api, unlessOffline } from '../data/api.js'
 import { offerUndo } from '../data/undo.js'
@@ -68,6 +68,7 @@ export function PeoplePicker({
   locked,
   disabled = false,
   second,
+  aside,
 }: {
   people: PersonInWorkspace[]
   picked: Set<string>
@@ -84,6 +85,9 @@ export function PeoplePicker({
   /** A quieter line under somebody's name, where there is one to say —
       whose agent it is, in a document's list. */
   second?: ((p: PersonInWorkspace) => string | null) | undefined
+  /** Something of the row's own at its end — whether they may edit a
+      document. Its own presses are its own. */
+  aside?: ((p: PersonInWorkspace) => ReactNode) | undefined
 }) {
   const every = people.length > 0 && people.every((p) => picked.has(p.actor_id))
   /*
@@ -165,6 +169,7 @@ export function PeoplePicker({
             />
             <Avatar name={p.name} id={p.actor_id} url={p.avatar_url} size={24} />
             <PickedName name={p.name} under={second?.(p) ?? null} />
+            {aside?.(p)}
           </label>
         ))}
       </div>
