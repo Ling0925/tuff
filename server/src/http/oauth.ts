@@ -188,12 +188,13 @@ function refused(ctx: AuthContext): { code: string; message: string } | null {
  * (`agent.manage`: whoever connected it, not the owner), asked of `can()`
  * one by one.
  */
-async function managed(ctx: AuthContext): Promise<{ id: string; name: string; avatar_url: string | null }[]> {
+async function managed(ctx: AuthContext): Promise<{ id: string; name: string; avatar_url: string | null; read_only: boolean }[]> {
   const rows = await withActor(
     ctx.actorId,
     ctx.workspaceId,
-    (tx) => tx<{ id: string; name: string; avatar_key: string | null; created_by: string }[]>`
-      select g.actor_id as id, a.name, a.avatar_key, g.created_by
+    /* And whether it only reads: then the page shows Read only, fixed. */
+    (tx) => tx<{ id: string; name: string; avatar_key: string | null; created_by: string; read_only: boolean }[]>`
+      select g.actor_id as id, a.name, a.avatar_key, g.created_by, g.read_only
       from agent g join actor a on a.id = g.actor_id
       where g.workspace_id = ${ctx.workspaceId} and g.deleted_at is null
       order by a.name`,
@@ -235,6 +236,10 @@ oauthApi.post('/oauth/authorize', async (c) => {
          `login_hint` in the address may preselect one there; it is never
          read here. */
       agent_id: z.uuid().nullable().optional(),
+      /* Read only or Full access, chosen on the page and sent only by its
+         Allow. Absent is full access,
+         as every connection was before. */
+      read_only: z.boolean().optional(),
     })
     .safeParse(await c.req.json().catch(() => null))
   if (!body.success) {
@@ -260,7 +265,8 @@ oauthApi.post('/oauth/authorize', async (c) => {
     ctx.workspaceId,
     (tx) => tx<{ ok: boolean }[]>`
       select oauth_code_make(${hashToken(code)}, ${ctx.workspaceId}, ${d.client_id},
-                             ${ctx.actorId}, ${d.redirect_uri}, ${d.code_challenge}, ${agentId}) as ok`,
+                             ${ctx.actorId}, ${d.redirect_uri}, ${d.code_challenge}, ${agentId},
+                             ${d.read_only === true}) as ok`,
   )
   if (!made?.ok) return c.json({ error: { code: 'forbidden' } }, 403)
   if (agentId) {
@@ -269,7 +275,13 @@ oauthApi.post('/oauth/authorize', async (c) => {
       (tx) => tx`
         insert into security_event (id, workspace_id, actor_id, kind, meta)
         values (${uuidv7()}, ${ctx.workspaceId}, ${ctx.actorId}, 'agent_linked',
-                ${tx.json({ actor_id: agentId, agent_id: agentId, client_id: d.client_id, client: client.name } as never)})`,
+                ${tx.json({
+                  actor_id: agentId,
+                  agent_id: agentId,
+                  client_id: d.client_id,
+                  client: client.name,
+                  ...(d.read_only === true ? { read_only: true } : {}),
+                } as never)})`,
     )
   }
   const back = new URL(d.redirect_uri)
@@ -306,6 +318,9 @@ async function pair(
      dated from it, so an account put out in between leaves it revoked
      (`Meta.since`). */
   since: Date,
+  /* A connection that only reads makes tokens that only read, refresh
+     after refresh. */
+  readOnly: boolean,
 ) {
   /* Not for somebody no longer in the workspace: a code taken or a refresh
      spent after they were removed minted them a fresh token every time —
@@ -315,7 +330,7 @@ async function pair(
   /* An agent's: whoever linked it still manages it, asked of `can()` as
      they stand now — not as they stood when they pressed Allow. */
   if (linkedBy && !(await stillManages(linkedBy, actorId, workspaceId))) return null
-  const access = await issueApiToken(actorId, workspaceId, name, [], ACCESS_DAYS, since)
+  const access = await issueApiToken(actorId, workspaceId, name, [], ACCESS_DAYS, since, readOnly)
   const refresh = generateToken('ref')
   await asAuth((tx) => tx`select oauth_token_bind(${hashToken(access)}, ${clientId}, ${hashToken(refresh)}, ${grant})`)
   return {
@@ -370,6 +385,7 @@ oauth.post('/oauth/token', async (c) => {
             redirect_uri: string
             challenge: string
             agent_id: string | null
+            read_only: boolean | null
           }[]
         >`select * from oauth_code_take(${hashToken(p('code'))})`,
     )
@@ -387,14 +403,14 @@ oauth.post('/oauth/token', async (c) => {
     if (code.agent_id) {
       await asAuth((tx) => tx`select oauth_agent_link(${grant}, ${code.workspace_id}, ${code.agent_id}, ${clientId}, ${code.actor_id})`)
     }
-    const made = await pair(as, code.workspace_id, clientId, client.name, grant, linkedBy, since)
+    const made = await pair(as, code.workspace_id, clientId, client.name, grant, linkedBy, since, code.read_only === true)
     return made ? c.json(made) : grantError(c, 'invalid_grant', 'You are no longer in this workspace.')
   }
 
   if (p('grant_type') === 'refresh_token') {
     const since = await checkedNow()
     const [was] = await asAuth(
-      (tx) => tx<{ actor_id: string; workspace_id: string; name: string; grant_id: string }[]>`
+      (tx) => tx<{ actor_id: string; workspace_id: string; name: string; grant_id: string; read_only: boolean | null }[]>`
         select * from oauth_refresh_take(${hashToken(p('refresh_token'))}, ${clientId})`,
     )
     /* A refresh already spent ends the whole connection on the way to this
@@ -411,7 +427,16 @@ oauth.post('/oauth/token', async (c) => {
     if ((link?.actor_is_agent && !linked) || (linked && linked.agent_id !== was.actor_id)) {
       return grantError(c, 'invalid_grant', 'The refresh token is spent, revoked or expired.')
     }
-    const made = await pair(was.actor_id, was.workspace_id, clientId, was.name, was.grant_id, linked?.linked_by ?? null, since)
+    const made = await pair(
+      was.actor_id,
+      was.workspace_id,
+      clientId,
+      was.name,
+      was.grant_id,
+      linked?.linked_by ?? null,
+      since,
+      was.read_only === true,
+    )
     return made ? c.json(made) : grantError(c, 'invalid_grant', 'You are no longer in this workspace.')
   }
 

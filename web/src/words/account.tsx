@@ -135,6 +135,10 @@ export const ACCOUNT = say({
     (used: string, expires: string) => `· dernière utilisation ${used} · expiration ${expires}`,
   ],
   revoke: ['Revoke', 'Révoquer'],
+  /* Read only or full access. */
+  readOnly: ['Read only', 'Lecture seule'],
+  makeReadOnly: ['Make read only', 'Passer en lecture seule'],
+  giveFullAccess: ['Give full access', 'Donner l’accès complet'],
 
   qrCode: ['QR code for your authenticator app', 'Code QR pour votre application d’authentification'],
   codeDidntWork: [

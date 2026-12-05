@@ -11,7 +11,7 @@ import { PROJECT_SETTINGS as W } from '../words/projectSettings.js'
 import { TIME_LOG } from '../words/timeLog.js'
 import { warmTimeLog } from './TimeLog.jsx'
 import { TOP_BAR } from '../words/topBar.js'
-import type { FeedbackSettings as FeedbackSettingsRead, PersonInProject, PersonInWorkspace } from '@tracker/shared-schema'
+import type { AiBudget, FeedbackSettings as FeedbackSettingsRead, PersonInProject, PersonInWorkspace } from '@tracker/shared-schema'
 import { api, stored } from '../data/api.js'
 import { ahead, known } from '../data/ahead.js'
 import { ON_JOINING, rightsFor } from '../data/rights.js'
@@ -44,6 +44,7 @@ import { CycleRow, NewCycle } from './projectSettings/cycles.jsx'
 import { MemberRow, AddMember } from './projectSettings/members.jsx'
 import { CopyProject } from './projectSettings/copyProject.jsx'
 import { EmptyChannels } from './projectSettings/emptyChannels.jsx'
+import { AiBudgetSection } from './projectSettings/aiBudget.jsx'
 
 /* From the contract — `shared-schema/src/responses.ts`. */
 /* A project's weekend when its answer has not arrived: Saturday and Sunday. */
@@ -149,6 +150,9 @@ export function ProjectSettings({
 
   /* What AI tools reported on its tasks. */
   const [spend, setSpend] = useState<SpendRow[] | null>(() => known<{ spend: SpendRow[] }>(`/spend?project=${project.id}`)?.spend ?? null)
+  /* Its monthly AI budget, read with the rest so the section never arrives
+     after them. False when it could not be read. */
+  const [budget, setBudget] = useState<AiBudget | null | false>(() => known<AiBudget>(`/projects/${project.id}/ai-budget`) ?? null)
 
   const [lists, setLists] = useState<List[] | null>(() => known<{ lists: List[] }>(`/projects/${project.id}/lists`)?.lists ?? null)
 
@@ -230,6 +234,13 @@ export function ProjectSettings({
       void ahead<{ spend: SpendRow[] }>(`/spend?project=${project.id}`)
         .then((r) => setSpend(r.spend ?? []))
         .catch(() => setSpend([])),
+    [project.id],
+  )
+  useEffect(
+    () =>
+      void ahead<AiBudget>(`/projects/${project.id}/ai-budget`)
+        .then(setBudget)
+        .catch(() => setBudget(false)),
     [project.id],
   )
 
@@ -339,7 +350,8 @@ export function ProjectSettings({
 
   /* All five, labels and sprints among them: the two left out of this used
      to arrive after the rest and push Hours down as it was read. */
-  if (!members || !hours || !spend || !lists || !labels || !cycles || (tools.includes('tasks') && feedbackRead === null)) return head
+  if (!members || !hours || !spend || budget === null || !lists || !labels || !cycles || (tools.includes('tasks') && feedbackRead === null))
+    return head
 
   return (
     /*
@@ -903,6 +915,8 @@ export function ProjectSettings({
             </Panel>
           </section>
         )}
+
+        {budget && <AiBudgetSection projectId={project.id} read={budget} onRead={setBudget} />}
 
         {can.includes('project.create') && (
           <section className="flex flex-col gap-3">

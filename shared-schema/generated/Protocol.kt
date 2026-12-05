@@ -90,6 +90,9 @@ data class Contract (
     @SerialName("AgentWorkTasks")
     val agentWorkTasks: AgentWorkTasks? = null,
 
+    @SerialName("AiBudget")
+    val aiBudget: AIBudget? = null,
+
     @SerialName("ApiError")
     val apiError: APIError? = null,
 
@@ -1148,6 +1151,10 @@ data class AgentRow (
     val projectIDS: List<String>,
 
     val reach: String,
+
+    @SerialName("read_only")
+    val readOnly: Boolean? = null,
+
     val runner: RunnerPresence? = null,
     val status: AgentStatus? = null,
     val stopped: Boolean? = null,
@@ -1403,6 +1410,68 @@ data class AgentWorkTasks (
     val nextCursor: String? = null,
 
     val tasks: List<AgentWorkTask>
+)
+
+@Serializable
+data class AIBudget (
+    val budget: Budget? = null,
+
+    @SerialName("by_actor")
+    val byActor: List<ByActor>,
+
+    @SerialName("by_client")
+    val byClient: List<ByClient>,
+
+    @SerialName("can_change")
+    val canChange: Boolean,
+
+    val month: String,
+    val reached: Boolean,
+    val spent: Spent,
+    val used: Double? = null
+)
+
+@Serializable
+data class Budget (
+    @SerialName("cost_usd")
+    val costUsd: Double? = null,
+
+    val tokens: Double? = null
+)
+
+@Serializable
+data class ByActor (
+    @SerialName("actor_id")
+    val actorID: String,
+
+    val agent: Boolean,
+
+    @SerialName("connector_name")
+    val connectorName: String? = null,
+
+    @SerialName("cost_usd")
+    val costUsd: Double? = null,
+
+    val name: String,
+    val tokens: Double
+)
+
+@Serializable
+data class ByClient (
+    val client: String,
+
+    @SerialName("cost_usd")
+    val costUsd: Double? = null,
+
+    val tokens: Double
+)
+
+@Serializable
+data class Spent (
+    @SerialName("cost_usd")
+    val costUsd: Double,
+
+    val tokens: Double
 )
 
 @Serializable
@@ -4951,6 +5020,7 @@ data class RunRow (
 
     val handed: Handed? = null,
     val handle: String? = null,
+    val held: String? = null,
     val id: String,
     val machine: String? = null,
 
@@ -6321,6 +6391,9 @@ data class TokenRow (
 
     @SerialName("project_ids")
     val projectIDS: List<String>? = null,
+
+    @SerialName("read_only")
+    val readOnly: Boolean? = null,
 
     @SerialName("revoked_at")
     val revokedAt: String? = null

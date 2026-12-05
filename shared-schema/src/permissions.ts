@@ -74,6 +74,13 @@ export const Action = z.enum([
    */
   'project.leave',
   'project.tools',
+  /*
+   * A project's monthly AI budget, set or taken off — whoever runs it and
+   * the owner, as its tools are. Its own action rather than `project.tools`
+   * because it is money-adjacent and never a token's: a budget raised
+   * through a tool is an agent lifting its own ceiling.
+   */
+  'project.budget',
   // Content
   'content.create',
   'content.edit.own',
@@ -253,6 +260,26 @@ export const Action = z.enum([
   'time.own',
   'time.any',
   /*
+   * Reading hours and AI spend on a project — `GET /api/time`, `GET
+   * /api/spend`. They asked `time.own` to mean "on this project", which a
+   * read-only connection fails although it only reads.
+   */
+  'time.read',
+  /*
+   * Saying what your own AI tool spent on a task.
+   * Granted as your own hours are (`time.own`), and to a read-only
+   * connection besides: a meter reading, and what a project's AI budget
+   * counts.
+   */
+  'spend.record',
+  /*
+   * Sending a change at all — any request that is not a read. Everybody's
+   * but a read-only connection's, which the gate in front of every route
+   * asks. Every endpoint still asks its
+   * own action; this holds where one forgot.
+   */
+  'write',
+  /*
    * Working through an agent at all — a token, MCP, a connected ChatGPT or
    * Claude. Where a plan holds agents back, nobody makes a token and no
    * token does anything.
@@ -395,6 +422,7 @@ const FIXED: Partial<Record<Action, Grant>> = {
   'agent.status': ['owner', 'member'],
   'channel.leave': ['owner', 'member'],
   'time.own': ['owner', 'member'],
+  'time.read': ['owner', 'member'],
   'token.issue.own': ['owner', 'member'],
   'token.revoke.any': ['owner'],
   'audit.read': ['owner'],
@@ -440,7 +468,7 @@ export const RIGHTS_OF_ITS_MAKER: readonly Right[] = Right.options
 export const rightsOfItsMaker = (role: string): Right[] => [...(role === 'owner' ? RIGHTS_ON_JOINING : RIGHTS_OF_ITS_MAKER)]
 
 /** What `manage` carries, because those powers are about the project itself. */
-const MANAGING: readonly Action[] = ['project.archive', 'project.member.remove', 'project.tools', 'time.any', 'feedback.manage']
+const MANAGING: readonly Action[] = ['project.archive', 'project.member.remove', 'project.tools', 'project.budget', 'time.any', 'feedback.manage']
 
 /**
  * The actions a named right grants, and which right grants each.
@@ -485,6 +513,12 @@ export type PermissionInput = {
   rights?: readonly string[]
   /** Whether the call arrived through MCP rather than from a person typing. */
   viaMcp?: boolean
+  /**
+   * Whether the call came through a connection that only reads — a token
+   * made read-only, or any token of a read-only agent.
+   * Answered from `READ_ONLY_MAY` alone.
+   */
+  readOnly?: boolean
   /**
    * Whether the call came through anything but a person's own press: a
    * token of any kind (`viaMcp`), a change GitHub caused, or an import
@@ -636,6 +670,9 @@ export const NEVER_VIA_MCP: readonly Action[] = [
   // the matrix, so one stop. Losing a project to a misread instruction in a
   // task description is not something a confirmation dialog prevents.
   'project.archive',
+  /* A ceiling on what agents spend is lifted by a person, at the screen —
+     "raise the AI budget" is a sentence anybody can write in a task. */
+  'project.budget',
   // Who an agent is and whether it goes on: a person's, at the screen.
   'agent.manage',
   'agent.remove',
@@ -718,7 +755,7 @@ const has = (input: PermissionInput, right: Right): boolean =>
  */
 const NEVER_AN_AGENT: readonly Action[] = [
   'workspace.create', 'workspace.enter', 'workspace.confirm',
-  'project.create', 'project.member.add', 'project.member.remove', 'project.leave', 'project.archive', 'project.tools',
+  'project.create', 'project.member.add', 'project.member.remove', 'project.leave', 'project.archive', 'project.tools', 'project.budget',
   'people.invite', 'people.role', 'members.read', 'agent.connect', 'agent.manage', 'agent.remove', 'agent.work.read', 'token.issue.own',
   'channel.create', 'channel.create.workspace', 'channel.delete', 'task.delete', 'file.delete', 'event.delete', 'file.share', 'post.publish', 'time.any', 'feedback.manage',
   'instance', 'task.remind', 'message.remind', 'post.remind', 'post.seen', 'file.seen', 'message.schedule', 'task.schedule', 'hook.manage', 'question.answer', 'workspace.leave', 'channel.leave', 'list.agent',
@@ -750,6 +787,29 @@ const NEVER_A_LIMITED_TOKEN: readonly Action[] = [
  * is refused to a board by not being written here.
  */
 export const ON_A_BOARD: readonly Action[] = ['task.create', 'content.create', 'content.edit.own', 'content.edit.any']
+
+/*
+ * What a connection that only reads may do.
+ *
+ * A closed list, as a board's is: an action added to the product next is
+ * refused to it by not being written here. Reading, working through a
+ * token at all, and what is about itself — an agent saying what it is
+ * doing, a runner keeping its run's record, a client saying what it spent.
+ * Each is still asked of the rest of the matrix after this.
+ */
+export const READ_ONLY_MAY: readonly Action[] = [
+  'people.read',
+  'members.read',
+  'activity.read',
+  'time.read',
+  'agent.work.read',
+  'message.seen',
+  'audit.read',
+  'agent.use',
+  'agent.status',
+  'agent.run',
+  'spend.record',
+]
 
 /*
  * What a feedback page's actor may do: file a request as a task, and
@@ -809,6 +869,10 @@ export function can(action: Action, input: PermissionInput): boolean {
 
   if (input.board) return ON_A_BOARD.includes(action)
   if (input.feedbackPage) return input.onItsPage === true && ON_A_FEEDBACK_PAGE.includes(action)
+  /* A connection that only reads: the closed list, then the rest of the
+     matrix as for anybody — before whom an agent takes work from, since
+     giving work is a write. */
+  if (input.readOnly === true && !READ_ONLY_MAY.includes(action)) return false
 
   /*
    * Whom an agent takes work from. Its own
@@ -888,6 +952,11 @@ export function can(action: Action, input: PermissionInput): boolean {
   if (input.tokenLimited && (input.outsideToken || NEVER_A_LIMITED_TOKEN.includes(action))) return false
 
   if (action === 'agent.use') return true
+  /* A change at all: everybody who is somebody — a read-only connection was
+     refused above. */
+  if (action === 'write') return role === 'owner' || role === 'member'
+  /* What your client spent: whoever may write their own hours there. */
+  if (action === 'spend.record') return can('time.own', { ...input, readOnly: false })
   /* Only an agent, through its own token, reached by runner — never a
      person in a session, never a person's token. */
   if (action === 'agent.run') return input.agent === true && input.viaMcp === true && input.runner === true
@@ -1095,6 +1164,7 @@ export function can(action: Action, input: PermissionInput): boolean {
   if (input.inProject === false && role !== 'owner') {
     const projectScoped: Action[] = [
       'project.member.add',
+      'time.read',
       'content.create',
       'content.edit.own',
       'time.own',

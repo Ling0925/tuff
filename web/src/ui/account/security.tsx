@@ -92,12 +92,30 @@ export function Tokens({ agents = true, onSettings }: { agents?: boolean; onSett
               <div key={t.id} className="contents">
                 {i > 0 && <Hairline inset={14} />}
                 <div data-token className="group flex items-center gap-3 px-4 py-3 text-base">
-                  <span className="min-w-px flex-1 truncate text-ink">{t.name}</span>
+                  <span className="flex min-w-px flex-1 items-center gap-2">
+                    <span className="min-w-px truncate text-ink">{t.name}</span>
+                    {/* Read only. */}
+                    {t.read_only && (
+                      <span data-testid="token-read-only" className="shrink-0 rounded-full px-2 text-sm leading-6 bg-sunken text-ink-2">
+                        {W.readOnly}
+                      </span>
+                    )}
+                  </span>
                   <span className="shrink-0 truncate text-ink-3">
                     {t.project_ids?.length ? W.projects(t.project_ids.length) : W.allYourProjects}{' '}
                     {W.usedAndExpires(day(t.last_used_at), day(t.expires_at))}
                   </span>
                   <RowActions>
+                    <button
+                      data-testid="token-access"
+                      onClick={async () => {
+                        await api(`/tokens/${t.id}`, { method: 'PATCH', body: JSON.stringify({ read_only: !t.read_only }) })
+                        await load()
+                      }}
+                      className="text-sm text-ink-3"
+                    >
+                      {t.read_only ? W.giveFullAccess : W.makeReadOnly}
+                    </button>
                     <button
                       data-testid="revoke-token"
                       onClick={async () => {

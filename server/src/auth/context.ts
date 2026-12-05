@@ -34,6 +34,12 @@ export type AuthContext = {
    * wanted to skip a hard stop would simply claim to be the web app.
    */
   viaMcp: boolean
+  /**
+   * Whether the token only reads — its own word or its agent's.
+   * From the token's row, never a
+   * header; `can()` answers it from `READ_ONLY_MAY`.
+   */
+  readOnly?: boolean
   /** A change GitHub caused, made as the person who linked the repository. */
   viaGithub?: boolean
   /** Written by an import, for the import it names. */
@@ -252,7 +258,7 @@ export async function authenticate(header: string | undefined, { here = true }: 
     // so the lookup goes through a security definer function.
     // One statement, so no transaction around it.
     const [row] = await sql<
-      { actor_id: string; workspace_id: string; token_id: string; project_ids: string[] }[]
+      { actor_id: string; workspace_id: string; token_id: string; project_ids: string[]; read_only: boolean | null }[]
     >`select * from auth_lookup_api_token(${hashToken(token)})`
     if (!row) return null
     const ctx = await load(row.actor_id, row.workspace_id, true, row.project_ids ?? [])
@@ -260,7 +266,7 @@ export async function authenticate(header: string | undefined, { here = true }: 
        while it is — `presence.ts`, `agentHere`. Not awaited: a dot is never
        a reason for a request to wait. */
     if (ctx?.agent && here) void agentHere(row.actor_id, row.workspace_id)
-    return ctx ? { ...ctx, tokenId: row.token_id } : null
+    return ctx ? { ...ctx, tokenId: row.token_id, ...(row.read_only === true ? { readOnly: true } : {}) } : null
   }
 
   const claims = await verifyAccessToken(token)
@@ -317,7 +323,16 @@ export async function authenticate(header: string | undefined, { here = true }: 
 export async function again(ctx: AuthContext): Promise<AuthContext | null> {
   if (ctx.board || ctx.feedbackPage) return null
   const fresh = await load(ctx.actorId, ctx.workspaceId, ctx.viaMcp, ctx.tokenProjectIds, ctx.sessionId ?? null)
-  return fresh ? { ...ctx, ...fresh } : null
+  if (!fresh) return null
+  /* And whether its token only reads now: an agent switched to Read only
+     while a document's socket is open stops typing at the next edit.
+     Never widened here: read-only once,
+     read-only for the connection. */
+  if (ctx.tokenId && !ctx.readOnly) {
+    const [r] = await sql<{ ro: boolean }[]>`select auth_token_read_only(${ctx.tokenId}) as ro`
+    if (r?.ro === true) return { ...ctx, ...fresh, readOnly: true }
+  }
+  return { ...ctx, ...fresh }
 }
 
 /**
@@ -420,6 +435,8 @@ export function allow(ctx: AuthContext, action: z.infer<typeof Action>, about: P
     byHand: ctx.byHand === true,
     /* And nothing a handler says lifts what a host's session may not do. */
     onAHost: Boolean(ctx.host),
+    /* Nor makes a connection that only reads one that writes. */
+    readOnly: ctx.readOnly === true,
   })
 }
 

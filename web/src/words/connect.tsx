@@ -61,6 +61,22 @@ export const CONNECT = say({
     (agent: string) =>
       `Ce qu’il fait apparaît sous le nom de ${agent}. Déconnectez-le à tout moment sur la page de ${agent}, dans Personnes et agents.`,
   ],
+  /* Read only or full access. */
+  access: ['Access', 'Accès'],
+  fullAccess: ['Full access', 'Accès complet'],
+  readOnly: ['Read only', 'Lecture seule'],
+  canOnlyRead: [
+    'It can read your projects, tasks, docs and chat, the way you can. It can’t change anything.',
+    'Il peut lire vos projets, tâches, documents et discussions, comme vous. Il ne peut rien modifier.',
+  ],
+  agentCanRead: [
+    (agent: string) => `It reads only in ${agent}’s projects. It can’t change anything.`,
+    (agent: string) => `Il lit seulement dans les projets de ${agent}. Il ne peut rien modifier.`,
+  ],
+  agentOnlyReads: [
+    (agent: string) => `${agent} can only read. Whoever connected it can change that on its page.`,
+    (agent: string) => `${agent} peut seulement lire. La personne qui l’a connecté peut changer cela sur sa page.`,
+  ],
   allow: ['Allow', 'Autoriser'],
   cancel: ['Cancel', 'Annuler'],
 })

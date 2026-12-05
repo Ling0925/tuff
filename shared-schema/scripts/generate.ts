@@ -177,6 +177,7 @@ const RESPONSES: Record<string, z.ZodType> = {
   EventChanged: S.EventChanged,
   TimeOnObject: S.TimeOnObject,
   SpendOnTask: S.SpendOnTask,
+  AiBudget: S.AiBudget,
   TaskReminder: S.TaskReminder,
   TaskReminderSet: S.TaskReminderSet,
   ScheduledMessage: S.ScheduledMessage,

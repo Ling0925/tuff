@@ -355,6 +355,9 @@ const KIND: Record<string, { icon: IconName; tone: string }> = {
   answered: { icon: 'check', tone: 'var(--tint-3)' },
   handoff: { icon: 'flag', tone: 'var(--accent)' },
   handoff_cap: { icon: 'flag', tone: 'var(--accent)' },
+  /* A project's AI budget, nearly or wholly spent. */
+  ai_budget_warned: { icon: 'flag', tone: 'var(--due)' },
+  ai_budget_reached: { icon: 'flag', tone: 'var(--danger)' },
 }
 const BY_REASON: Record<Note['reason'], { icon: IconName; tone: string }> = {
   mentioned: { icon: 'at', tone: 'var(--tint-5)' },

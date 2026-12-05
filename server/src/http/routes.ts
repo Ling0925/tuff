@@ -684,6 +684,13 @@ app.use('/api/*', async (c, next) => {
      never. */
   const held = ctx.viaMcp ? agentsHeld(ctx) : null
   if (held) return c.json(held, 403)
+  /* A connection that only reads sends no change, whatever the handler
+     would have asked. Only the few
+     requests about the caller itself pass, and each asks `can()` its own
+     way: the runner's record (`agent.run`), its status (`agent.status`),
+     what its client spent (`spend.record`), its own notes marked read. */
+  if (ctx.readOnly && c.req.method !== 'GET' && c.req.method !== 'HEAD' && !ABOUT_ITSELF.test(c.req.path) && !allow(ctx, 'write'))
+    return c.json(READ_ONLY, 403)
   /* Kept short: it travels inside an 8 kB NOTIFY payload with the event. */
   const tab = c.req.header('x-tab')
   c.set('ctx', tab ? { ...ctx, tab: tab.slice(0, 32) } : ctx)
@@ -691,6 +698,13 @@ app.use('/api/*', async (c, next) => {
      request makes as its person. */
   await bounded(ctx, next)
 })
+
+/* What a read-only connection may still send — each about the caller
+   itself, each asking `can()` in its handler. */
+const ABOUT_ITSELF = /^\/api\/(runner\/(hello|bye|claim|runs\/[^/]+\/(steps|finish))|me\/status|tasks\/[^/]+\/spend|inbox\/read)$/
+export const READ_ONLY = {
+  error: { code: 'read_only', message: 'This connection can only read. Whoever connected it can give it full access.' },
+} as const
 
 /* What belongs to the account, never to a session made on a host — the
    person's GitHub repositories, read with their own token, and an AppSumo
@@ -750,13 +764,17 @@ app.use('/api/*', async (c, next) => {
  */
 app.use('/api/*', async (c, next) => {
   await next()
-  if (c.res.status !== 403 || !c.get('ctx')?.unproved) return
+  const ctx = c.get('ctx')
+  if (c.res.status !== 403 || !(ctx?.unproved || ctx?.readOnly)) return
   const said = (await c.res
     .clone()
     .json()
     .catch(() => null)) as { error?: { code?: string } } | null
   if (said?.error?.code !== 'forbidden') return
-  c.res = new Response(JSON.stringify(UNPROVED), { status: 403, headers: { 'content-type': 'application/json' } })
+  /* And to a connection that only reads, as that — so the agent can say
+     why to its person. */
+  const why = ctx.unproved ? UNPROVED : READ_ONLY
+  c.res = new Response(JSON.stringify(why), { status: 403, headers: { 'content-type': 'application/json' } })
 })
 
 /*

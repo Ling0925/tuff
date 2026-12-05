@@ -98,9 +98,12 @@ agents.get('/agents', async (c) => {
           concurrency: number
           description: string | null
           instructions: string | null
+          read_only: boolean
         }[]
       >`
       select g.actor_id, a.name, a.avatar_key, g.reach, g.takes_work_from, g.created_by, b.name as created_by_name, g.created_at,
+             /* Whether every token of it only reads. */
+             g.read_only,
              /* How it runs and what it is for. */
              g.cli, g.model, g.thinking, g.concurrency, g.description,
              /* How it works, as its manager wrote it, read by everybody who
@@ -263,6 +266,7 @@ const Connect = z.discriminatedUnion('reach', [
     name: z.string().trim().min(1).max(60),
     project_ids: z.array(z.uuid()).min(1).max(50),
     reach: z.literal('webhook'),
+    read_only: z.boolean().optional(),
     url: z.url().max(2000),
     /* How it is sent: Tuff's signed JSON, or a Claude Code routine's
        trigger. */
@@ -276,6 +280,7 @@ const Connect = z.discriminatedUnion('reach', [
     name: z.string().trim().min(1).max(60),
     project_ids: z.array(z.uuid()).min(1).max(50),
     reach: z.literal('mcp'),
+    read_only: z.boolean().optional(),
   }),
   /* By a runner on its connector's machine, with its token.
      Nothing to give but the projects either. */
@@ -283,6 +288,7 @@ const Connect = z.discriminatedUnion('reach', [
     name: z.string().trim().min(1).max(60),
     project_ids: z.array(z.uuid()).min(1).max(50),
     reach: z.literal('runner'),
+    read_only: z.boolean().optional(),
   }),
 ])
 
@@ -337,6 +343,11 @@ agents.post('/agents', async (c) => {
   /* The same answer for a project somebody is not on as for one that is not
      there: which projects exist is not this endpoint's to tell. */
   if (!made) return c.json(notTheirs, 404)
+  /* Read only from the start, when the window said so — before its first
+     token exists, so no request of it ever writes. */
+  if (body.data.read_only === true) {
+    await asAuthActor(ctx.actorId, ctx.workspaceId, (tx) => tx`select agent_set_read_only(${id}, true)`)
+  }
   /* No list on its token: what an agent reaches is its places, which its
      page changes after this. A list here
      would now bound it to the projects it was born with — migration 191. */
@@ -714,6 +725,39 @@ agents.post('/agents/:id/token', async (c) => {
   if (name === null) return c.json({ error: { code: 'not_found' } }, 404)
   const token = await issueApiToken(id, ctx.workspaceId, name, [], TOKEN_DAYS, ctx.checkedAt ?? null)
   return c.json({ token }, 201)
+})
+
+/**
+ * Read only, or full access. Read only:
+ * whoever connected it or the owner (`agent.remove`, taking access away);
+ * full access: whoever connected it alone (`agent.manage`). From a session
+ * of their own, never through a token; `agent_set_read_only` asks the same
+ * again on the row. On at once: its tokens are read again on every request.
+ */
+agents.put('/agents/:id/access', async (c) => {
+  const ctx = c.get('ctx')
+  if (ctx.viaMcp || !ctx.sessionId) return c.json(forbidden, 403)
+  const id = c.req.param('id')
+  const body = z.object({ read_only: z.boolean() }).safeParse(await c.req.json().catch(() => null))
+  if (!body.success) return c.json({ error: { code: 'invalid' } }, 400)
+  const readOnly = body.data.read_only
+  const may = await mayManage(ctx, id, readOnly ? 'agent.remove' : 'agent.manage')
+  if (may === 'gone') return c.json({ error: { code: 'not_found' } }, 404)
+  if (may === 'no') {
+    return c.json({ error: { code: 'forbidden', message: 'Only whoever connected this agent can give it full access.' } }, 403)
+  }
+  /* On the sign-in connection: widening what a token may do is
+     `tracker_auth`'s, as making one is (migration 308). */
+  const done = await asAuthActor(ctx.actorId, ctx.workspaceId, async (tx) => {
+    const [was] = await tx<{ read_only: boolean }[]>`select read_only from agent where actor_id = ${id}`
+    const [r] = await tx<{ name: string | null }[]>`select agent_set_read_only(${id}, ${readOnly}) as name`
+    if (!r?.name) return false
+    if (was && was.read_only !== readOnly) {
+      await record(tx, ctx, 'agent.access', { meta: { agent_id: id, name: r.name, read_only: readOnly } })
+    }
+    return true
+  })
+  return done ? c.json({ ok: true }) : c.json({ error: { code: 'not_found' } }, 404)
 })
 
 /**

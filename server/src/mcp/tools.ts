@@ -116,7 +116,14 @@ const calling = new AsyncLocalStorage<{ tool: string; said: boolean }>()
  */
 export type Reader = { key: string; spend: () => Promise<boolean> }
 
-export function tuffServer(given: Call, site: string, reader?: Reader): McpServer {
+/*
+ * What a connection that only reads is still listed beyond the tools that
+ * read: saying what it is doing, and what its client spent — the two
+ * writes about itself the server takes from it.
+ */
+const READ_ONLY_KEEPS = new Set(['set_status', 'record_spend'])
+
+export function tuffServer(given: Call, site: string, reader?: Reader, { readOnly = false }: { readOnly?: boolean } = {}): McpServer {
   const server = new McpServer({ name: 'tuff', version: VERSION }, { instructions: INSTRUCTIONS })
   const call: Call = (path, init = {}) => {
     const at = calling.getStore()
@@ -130,8 +137,11 @@ export function tuffServer(given: Call, site: string, reader?: Reader): McpServe
     const name = String(args[0])
     const handler = args[args.length - 1] as (...a: unknown[]) => unknown
     args[args.length - 1] = (...a: unknown[]) => calling.run({ tool: name, said: false }, () => handler(...a))
-    return tool(...args)
+    const registered = tool(...args)
+    every.set(name, registered)
+    return registered
   }) as typeof server.tool
+  const every = new Map<string, RegisteredTool>()
   const made: Record<string, RegisteredTool> = {}
 
   /*
@@ -2180,6 +2190,15 @@ export function tuffServer(given: Call, site: string, reader?: Reader): McpServe
      reaches outside the workspace. */
   for (const [name, said] of Object.entries(ABOUT)) {
     made[name]?.update({ title: said.title, annotations: { ...said, openWorldHint: false } })
+  }
+  /* A connection that only reads is listed the tools that read, and the
+     two about itself; the server refuses the rest whatever a client calls.
+     A tool with no word about it is
+     taken as one that writes. */
+  if (readOnly) {
+    for (const [name, registered] of every) {
+      if (ABOUT[name]?.readOnlyHint !== true && !READ_ONLY_KEEPS.has(name)) registered.remove()
+    }
   }
   return server
 }

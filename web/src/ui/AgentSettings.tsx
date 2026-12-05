@@ -37,6 +37,10 @@ export type AgentSettingsRow = {
   thinking?: string | null
   concurrency?: number
   runner?: RunnerPresence | null
+  /** `agent.remove`: the owner too — may make it read only. */
+  can_disconnect?: boolean
+  /** Whether every token of it only reads. */
+  read_only?: boolean
 }
 
 /** The tabs this reader sees: Capabilities only for a runner agent its manager opens. */
@@ -59,6 +63,76 @@ export function AgentTabs({ tabs, value, onPick }: { tabs: readonly AgentTab[]; 
         onPick={onPick}
       />
     </nav>
+  )
+}
+
+/* ----------------------------------------------------------------- access */
+
+/**
+ * Read only or full access. Whoever
+ * connected it switches either way; the owner may make it read only and
+ * not give full access back (taking away hands nothing over); anybody else
+ * reads which it is. Moved before the server answers, and put back if it
+ * refuses. One height whichever is shown.
+ */
+export function AgentAccess({ agent, onChanged }: { agent: AgentSettingsRow; onChanged: () => Promise<void> }) {
+  const said = agent.read_only === true
+  const [reads, setReads] = useState(said)
+  const [failed, setFailed] = useState(false)
+  useEffect(() => setReads(said), [said])
+  async function choose(to: boolean) {
+    if (to === reads) return
+    setFailed(false)
+    setReads(to)
+    try {
+      await api(`/agents/${agent.actor_id}/access`, { method: 'PUT', body: JSON.stringify({ read_only: to }) })
+    } catch {
+      setReads(!to)
+      setFailed(true)
+    }
+    await onChanged()
+  }
+  const key = reads ? 'read' : 'full'
+  return (
+    <div className="flex flex-col gap-3" data-agent-access={key}>
+      {agent.can_manage ? (
+        <div className="flex">
+          <Segments
+            items={[
+              { key: 'full', label: W.fullAccess, testId: 'agent-access-full' },
+              { key: 'read', label: W.readOnly, testId: 'agent-access-read' },
+            ]}
+            value={key}
+            onPick={(k) => void choose(k === 'read')}
+          />
+        </div>
+      ) : (
+        <div className="flex min-h-8 items-center justify-between gap-3">
+          <span className="text-base font-medium text-ink" data-testid="agent-access-shown">
+            {reads ? W.readOnly : W.fullAccess}
+          </span>
+          {agent.can_disconnect && !reads && (
+            <button
+              type="button"
+              data-testid="agent-make-read-only"
+              onClick={() => void choose(true)}
+              className="h-8 shrink-0 rounded-full px-4 text-sm font-medium bg-hover text-ink transition-transform active:scale-[0.97]"
+            >
+              {W.makeReadOnly}
+            </button>
+          )}
+        </div>
+      )}
+      <p className="text-sm leading-5 text-ink-3">
+        {reads ? W.readOnlyHint : W.fullAccessHint}
+        {!agent.can_manage && agent.can_disconnect && reads && ` ${W.onlyConnectorWidens(agent.created_by_name)}`}
+      </p>
+      {failed && (
+        <p role="alert" className="text-sm text-danger">
+          {W.accessFailed}
+        </p>
+      )}
+    </div>
   )
 }
 

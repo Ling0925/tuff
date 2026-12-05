@@ -8,6 +8,7 @@ import { publish, subscribe } from '../realtime.js'
 import { facedAs } from '../storage.js'
 import { NO_SIDE, connectorOf, mayStopAgent, type Side, type WorkFrom } from '../intake.js'
 import { agentGone } from '../presence.js'
+import { aiBudgetCrossed } from '../notify.js'
 import { record } from './activity.js'
 import { pageSize, timeCursor } from './limits.js'
 import { AGENT_MODEL, RUNNER_HELD_KINDS, RunnerCliName } from '@tracker/shared-schema'
@@ -370,6 +371,10 @@ function take(ctx: AuthContext, b: z.infer<typeof Claim>): Promise<Taken | null>
           /* A scheduled run past its wait is not taken, even before the
              worker ends it as missed. */
           and (q.expires_at is null or q.expires_at > now())
+          /* Nor one on a project whose AI budget for the month is spent:
+             it waits, and says why (held), until the month turns or the
+             budget is raised. */
+          and (q.project_id is null or not ai_budget_spent(q.project_id))
           and not exists (
             select 1 from agent_run x
             where x.agent_id = q.agent_id and x.object_id = q.object_id and x.state = 'running')
@@ -694,9 +699,9 @@ runner.post('/runner/runs/:id/finish', async (c) => {
       where id = ${run.id}`
     const tokens = b.tokens ? b.tokens.input + b.tokens.output + (b.tokens.cache_read ?? 0) + (b.tokens.cache_write ?? 0) : 0
     /* A spend line as its own client would have sent it, under the right
-       that writes it (`time.own`); an agent taken off the project since is
-       written none. */
-    if (run.object_type === 'task' && run.project_id && (tokens > 0 || (cost ?? 0) > 0) && allowIn(ctx, 'time.own', run.project_id)) {
+       that writes it (`spend.record`); an agent taken off the project since
+       is written none. */
+    if (run.object_type === 'task' && run.project_id && (tokens > 0 || (cost ?? 0) > 0) && allowIn(ctx, 'spend.record', run.project_id)) {
       const client = CLIENT[(run.cli ?? 'claude') as RunnerCliName] ?? CLIENT.claude
       const line = `run:${run.id}`
       await tx
@@ -710,6 +715,9 @@ runner.post('/runner/runs/:id/finish', async (c) => {
           do update set tokens = excluded.tokens, cost_usd = excluded.cost_usd, model = excluded.model`,
         )
         .catch(() => {})
+      /* And whether it crossed the project's AI budget. */
+      const projectId = run.project_id
+      await tx.savepoint((sp) => aiBudgetCrossed(sp, ctx, projectId)).catch(() => {})
     }
     await told(tx, run)
     return 'ok' as const
@@ -752,6 +760,8 @@ type Row = {
   error_code: string | null
   stopped_by_name: string | null
   stop_asked: boolean
+  /* Queued and not taken, and why: `budget`. */
+  held: string | null
   place: number | null
   takes_work_from: WorkFrom | null
   created_by: string | null
@@ -793,6 +803,8 @@ function runRows(tx: Tx, which: Which, cursor: { at: string; id: string | null }
            r.tokens_input::text, r.tokens_output::text, r.tokens_cache_read::text, r.tokens_cache_write::text,
            r.cost_usd::float8 as cost_usd, r.error_code, sb.name as stopped_by_name,
            r.stop_asked_at is not null as stop_asked,
+           case when r.state = 'queued' and r.project_id is not null and ai_budget_spent(r.project_id)
+                then 'budget' end as held,
            g.takes_work_from, g.created_by,
            /* Waiting behind as many runs as its agent may run at once: its
               place in line — a count over the agent's queue, never what is

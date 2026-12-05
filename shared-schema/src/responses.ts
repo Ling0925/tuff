@@ -1289,6 +1289,42 @@ export const SpendOnTask = z.object({
   updated_at: z.string().optional(),
 })
 
+/**
+ * `GET /api/projects/:id/ai-budget`: a project's monthly AI budget and what
+ * this month has spent against it.
+ */
+export const AiBudget = z.object({
+  /** Null when the project has none — every project until somebody sets one. */
+  budget: z
+    .object({
+      tokens: z.number().nullable(),
+      cost_usd: z.number().nullable(),
+    })
+    .nullable(),
+  /** The month counted, `2026-12`: from its first day in UTC. */
+  month: z.string(),
+  spent: z.object({ tokens: z.number(), cost_usd: z.number() }),
+  /** Spent over budget, 1 at the limit, the larger of tokens' and dollars'. Null without a budget. */
+  used: z.number().nullable(),
+  /** At or past the limit: agents on the project start no new runs. */
+  reached: z.boolean(),
+  /** This month's spend by who sent it — a person, or an agent and whoever connected it. */
+  by_actor: z.array(
+    z.object({
+      actor_id: Uuid,
+      name: z.string(),
+      agent: z.boolean(),
+      connector_name: z.string().nullable().optional(),
+      tokens: z.number(),
+      cost_usd: z.number().nullable().optional(),
+    }),
+  ),
+  /** And by the tool that reported it: `Claude Code`, `Codex`. */
+  by_client: z.array(z.object({ client: z.string(), tokens: z.number(), cost_usd: z.number().nullable().optional() })),
+  /** Whether the reader may set it (`project.budget`). */
+  can_change: z.boolean(),
+})
+
 /* ------------------------------------------------------------ the runner */
 
 /** What a run did, one line of it. A title of at
@@ -1348,6 +1384,12 @@ export const RunRow = z.object({
   cost_usd: z.number().nullable().optional(),
   /** Why it failed: `runner_lost`, `reach_changed`, `disconnected`, `missed` (a scheduled run its runner never took in time), or what the runner said. */
   error_code: z.string().nullable().optional(),
+  /**
+   * Queued and not taken, and why: `budget` while its project's AI budget
+   * for the month is spent. Null otherwise;
+   * absent from a server from before it.
+   */
+  held: z.string().nullable().optional(),
   /** Who pressed Stop, once somebody did. */
   stopped_by_name: z.string().nullable().optional(),
   /** Stop was pressed and the runner has not finished it yet. */
@@ -1506,6 +1548,7 @@ export const RunnerClaimed = z.object({ run: RunnerRun })
 export const RunnerStepsAnswer = z.object({ ok: z.literal(true), stop: z.boolean() })
 export type RunStep = z.infer<typeof RunStep>
 export type RunRow = z.infer<typeof RunRow>
+export type AiBudget = z.infer<typeof AiBudget>
 export type OpenRun = z.infer<typeof OpenRun>
 export type RunnerPresence = z.infer<typeof RunnerPresence>
 export type RunnerCli = z.infer<typeof RunnerCli>
@@ -2602,6 +2645,9 @@ export const AgentRow = z.object({
       Absent from a server
       before migration 391. */
   instructions: z.string().nullable().optional(),
+  /** Whether every token of it only reads.
+      Changed with `PUT /api/agents/:id/access`. Optional: absent is full access. */
+  read_only: z.boolean().optional(),
 })
 export const AgentList = z.object({ agents: z.array(AgentRow) })
 /** A new token for an agent, the old one ended — `POST /api/agents/:id/token`. Said once. */
@@ -2762,6 +2808,8 @@ export const TokenRow = z.object({
   last_used_at: z.string().nullable().optional(),
   expires_at: z.string().nullable().optional(),
   revoked_at: z.string().nullable().optional(),
+  /** It reads and never writes. Absent is full access. */
+  read_only: z.boolean().optional(),
 })
 export const Tokens = z.object({ tokens: z.array(TokenRow) })
 export const TokenMade = z.object({ token: z.string() })

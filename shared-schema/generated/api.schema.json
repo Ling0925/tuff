@@ -2821,6 +2821,7 @@
                   "project.member.remove",
                   "project.leave",
                   "project.tools",
+                  "project.budget",
                   "content.create",
                   "content.edit.own",
                   "content.edit.any",
@@ -2855,6 +2856,9 @@
                   "activity.read",
                   "time.own",
                   "time.any",
+                  "time.read",
+                  "spend.record",
+                  "write",
                   "agent.use",
                   "agent.connect",
                   "agent.manage",
@@ -9019,6 +9023,144 @@
         "tokens"
       ]
     },
+    "AiBudget": {
+      "title": "AiBudget",
+      "type": "object",
+      "properties": {
+        "budget": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "tokens": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "cost_usd": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "tokens",
+                "cost_usd"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "month": {
+          "type": "string"
+        },
+        "spent": {
+          "type": "object",
+          "properties": {
+            "tokens": {
+              "type": "number"
+            },
+            "cost_usd": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "tokens",
+            "cost_usd"
+          ]
+        },
+        "used": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "reached": {
+          "type": "boolean"
+        },
+        "by_actor": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "actor_id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "name": {
+                "type": "string"
+              },
+              "agent": {
+                "type": "boolean"
+              },
+              "connector_name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "tokens": {
+                "type": "number"
+              },
+              "cost_usd": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "actor_id",
+              "name",
+              "agent",
+              "tokens"
+            ]
+          }
+        },
+        "by_client": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "client": {
+                "type": "string"
+              },
+              "tokens": {
+                "type": "number"
+              },
+              "cost_usd": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "client",
+              "tokens"
+            ]
+          }
+        },
+        "can_change": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "budget",
+        "month",
+        "spent",
+        "used",
+        "reached",
+        "by_actor",
+        "by_client",
+        "can_change"
+      ]
+    },
     "TaskReminder": {
       "title": "TaskReminder",
       "type": "object",
@@ -9903,6 +10045,9 @@
             "string",
             "null"
           ]
+        },
+        "read_only": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -11642,6 +11787,9 @@
             "string",
             "null"
           ]
+        },
+        "read_only": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -11970,6 +12118,12 @@
           ]
         },
         "error_code": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "held": {
           "type": [
             "string",
             "null"
@@ -15625,6 +15779,7 @@
     "project.member.remove",
     "project.leave",
     "project.tools",
+    "project.budget",
     "content.create",
     "content.edit.own",
     "content.edit.any",
@@ -15659,6 +15814,9 @@
     "activity.read",
     "time.own",
     "time.any",
+    "time.read",
+    "spend.record",
+    "write",
     "agent.use",
     "agent.connect",
     "agent.manage",
@@ -15688,6 +15846,7 @@
     "people.role",
     "token.revoke.any",
     "project.archive",
+    "project.budget",
     "agent.manage",
     "agent.remove",
     "task.delete",

@@ -166,6 +166,13 @@ export const LINES = (language: Language) =>
         'Agents handed work to each other 60 times in the last hour, so they were paused. Take a look.',
         'Des agents se sont passé du travail 60 fois en une heure, ils ont donc été mis en pause. Jetez-y un œil.',
       ],
+      /* A project's AI budget. The project's
+         name is the push's title; the line says the rest. */
+      aiBudgetWarned: ['80% of this month’s AI budget is used', '80 % du budget IA du mois est utilisé'],
+      aiBudgetReached: [
+        'This month’s AI budget is used up. Agents won’t start new runs until it’s raised or the month ends.',
+        'Le budget IA du mois est épuisé. Les agents ne lanceront plus d’exécutions avant qu’il soit augmenté ou que le mois se termine.',
+      ],
     },
     language,
   )
@@ -723,6 +730,41 @@ async function chainStopped(
     ids.map((id) => `actor:${id}`),
     'notification',
     { reason: 'asked', object_type: objectType, object_id: objectId, workspace_id: ctx.workspaceId },
+  )
+}
+
+/**
+ * After a spend line on a project: if this month's spend has just crossed
+ * 80% or 100% of its AI budget, whoever runs the project and the owner are
+ * told, once a month each line (`ai_budget_cross` marks it in the same
+ * statement). Written straight, as
+ * `chainStopped` is: the one whose spend crossed it may be one of them.
+ */
+export async function aiBudgetCrossed(tx: Tx, ctx: AuthContext, projectId: string): Promise<void> {
+  const [crossed] = await tx<{ line: string | null }[]>`select ai_budget_cross(${projectId}) as line`
+  if (!crossed?.line) return
+  const told = await tx<{ id: string }[]>`select ai_budget_told(${projectId}) as id`
+  if (!told.length) return
+  const hours = await tx<{ actor_id: string; at: Date }[]>`select actor_id, at from notify_when(${told.map((t) => t.id)}::uuid[])`
+  const ids = hours.map((h) => h.actor_id)
+  if (!ids.length) return
+  const reached = crossed.line === 'reached'
+  const whats = await Promise.all(
+    ids.map(async (id) => {
+      const W = LINES(await languageOf(tx, id))
+      return reached ? W.aiBudgetReached : W.aiBudgetWarned
+    }),
+  )
+  const kind = reached ? 'ai_budget_reached' : 'ai_budget_warned'
+  await tx`
+    select notify_many(${ctx.workspaceId}, ${ids.map(() => uuidv7())}::uuid[], ${ids}::uuid[],
+                       ${ids.map(() => 'asked')}::notify_reason[], 'project'::object_kind, ${projectId},
+                       ${whats}::text[], ${hours.map((h) => new Date(h.at).toISOString())}::timestamptz[], ${ids.map(() => kind)}::text[])`
+  await publishTo(
+    tx,
+    ids.map((id) => `actor:${id}`),
+    'notification',
+    { reason: 'asked', object_type: 'project', object_id: projectId, workspace_id: ctx.workspaceId },
   )
 }
 

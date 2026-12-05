@@ -79,7 +79,8 @@ remote.post('/mcp', async (c) => {
         .then((person) => spend(`t:${ctx.tokenId}`, PER_TOKEN, `w:${ctx.workspaceId}`, workspaceAllowance(ctx.workspaceId), `a:${person}`))
         .catch(() => true),
   }
-  await tuffServer(call, origin(c), reader).connect(transport)
+  /* A token that only reads is offered only the tools that read. */
+  await tuffServer(call, origin(c), reader, { readOnly: ctx.readOnly === true }).connect(transport)
   return transport.handleRequest(c.req.raw)
 })
 

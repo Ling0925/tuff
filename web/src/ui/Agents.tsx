@@ -17,6 +17,7 @@ import {
   Popover,
   quietLook,
   SecretInput,
+  Segments,
   findField,
   notALogin,
   urlField,
@@ -43,6 +44,7 @@ import {
   Description,
   Instructions,
   Runtime,
+  AgentAccess,
   chosenNames,
   tabShown,
   tabsOf,
@@ -97,6 +99,8 @@ type Agent_ = {
   model?: string | null
   thinking?: string | null
   concurrency?: number
+  /** Whether every token of it only reads. */
+  read_only?: boolean
 }
 export type Agent = Agent_
 type Listed = { agents: Agent[] }
@@ -997,6 +1001,14 @@ export function AgentPage({
           </div>
         </div>
 
+        {/* Read only or full access. */}
+        <div className="mt-5" data-agent-access-card>
+          <GroupLabel>{W.accessHead}</GroupLabel>
+          <div className="mt-2 px-4 py-4 bg-panel" style={{ borderRadius: 'var(--r-card)' }}>
+            <AgentAccess agent={agent} onChanged={onChanged} />
+          </div>
+        </div>
+
         {/* What Tuff's connector signed in as it, for whoever may take it
             away — its connector, and the owner: seen, and ended one by one. */}
         {agent.can_disconnect && (connections.length > 0 || endSaid) && (
@@ -1150,6 +1162,8 @@ export function useConnect({ projects, onClose, onMade, onChanged }: ConnectProp
   const [chosen, setChosen] = useState<string[]>(() => (projects.length === 1 ? [projects[0]!.id] : []))
   const [url, setUrl] = useState('')
   const [find, setFind] = useState('')
+  /* Read only or full access. */
+  const [readOnly, setReadOnly] = useState(false)
   const [busy, setBusy] = useState(false)
   const [said, setSaid] = useState<string | null>(null)
   const [made, setMade] = useState<{ agent_id: string; token: string; secret?: string; routine?: boolean; runner?: boolean } | null>(null)
@@ -1178,6 +1192,7 @@ export function useConnect({ projects, onClose, onMade, onChanged }: ConnectProp
           ...(reach === 'mcp' || reach === 'runner' ? {} : { url: url.trim() }),
           ...(reach === 'routine' ? { shape: 'claude_routine' } : {}),
           ...((reach === 'webhook' || reach === 'routine') && key.trim() ? { authorization: key.trim() } : {}),
+          ...(readOnly ? { read_only: true } : {}),
         }),
       })
       /* Its face, once it is there to wear one. A face that does not
@@ -1326,6 +1341,19 @@ export function useConnect({ projects, onClose, onMade, onChanged }: ConnectProp
                 </button>
               )
             })}
+          </div>
+        </Part>
+
+        <Part title={W.accessHead} hint={readOnly ? W.readOnlyHint : W.fullAccessHint}>
+          <div className="flex" data-agent-connect-access={readOnly ? 'read' : 'full'}>
+            <Segments
+              items={[
+                { key: 'full', label: W.fullAccess, testId: 'agent-connect-full' },
+                { key: 'read', label: W.readOnly, testId: 'agent-connect-read' },
+              ]}
+              value={readOnly ? 'read' : 'full'}
+              onPick={(k) => setReadOnly(k === 'read')}
+            />
           </div>
         </Part>
 

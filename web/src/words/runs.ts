@@ -6,6 +6,7 @@ export const RUNS = say({
   head: ['Runs', 'Exécutions'],
   /* What the run is doing now, at the head of the block. */
   queued: ['Waiting for its runner', 'En attente de son runner'],
+  heldBudget: ['Waiting: this project’s AI budget for the month is used up', 'En attente : le budget IA du projet pour ce mois est épuisé'],
   running: [(time: string) => `Working · ${time}`, (time: string) => `Au travail · ${time}`],
   stopping: ['Stopping…', 'Arrêt en cours…'],
   done: [(time: string) => `Done in ${time}`, (time: string) => `Terminé en ${time}`],

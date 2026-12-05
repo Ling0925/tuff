@@ -68,7 +68,9 @@ export function failedSaid(r: Run): string | null {
 export function stateSaid(r: Run, now: number): string {
   switch (r.state) {
     case 'queued':
-      return R.queued
+      /* Held by its project's AI budget, said rather than left to look
+         stuck. */
+      return r.held === 'budget' ? R.heldBudget : R.queued
     case 'running':
       return r.stop_asked ? R.stopping : R.running(took(now - Date.parse(r.started_at ?? r.queued_at)))
     case 'done':

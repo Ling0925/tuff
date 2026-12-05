@@ -587,7 +587,11 @@ export function App() {
                     replace(under.current)
                     return setShownPerson(n.object_id)
                   }
-                  if (n.object_type === 'project') return replace(keepLook({ view: 'projects', projectId: n.object_id, tool: 'tasks' }))
+                  /* A project's AI budget is read and raised in its Settings. */
+                  if (n.object_type === 'project')
+                    return replace(
+                      keepLook({ view: 'projects', projectId: n.object_id, tool: n.kind?.startsWith('ai_budget') ? 'settings' : 'tasks' }),
+                    )
                   if (!n.project_id) return replace(under.current)
                   /* An event opens over its project's calendar; a cancelled
                      one, the calendar it was on. */

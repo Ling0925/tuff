@@ -112,6 +112,24 @@ export const AGENTS = say({
   done: ['Done', 'Terminé'],
   reachWebhook: ['Webhook', 'Webhook'],
   reachedHead: ['How it’s reached', 'Comment il est joint'],
+  /* Read only or full access. */
+  accessHead: ['Access', 'Accès'],
+  fullAccess: ['Full access', 'Accès complet'],
+  readOnly: ['Read only', 'Lecture seule'],
+  fullAccessHint: [
+    'It can read and change what its projects hold, with the permissions it has there.',
+    'Il peut lire et modifier ce que contiennent ses projets, avec les autorisations qu’il y a.',
+  ],
+  readOnlyHint: [
+    'It can read its projects and can’t change anything: no tasks, comments, files or messages.',
+    'Il peut lire ses projets et ne peut rien modifier : ni tâches, ni commentaires, ni fichiers, ni messages.',
+  ],
+  makeReadOnly: ['Make read only', 'Passer en lecture seule'],
+  onlyConnectorWidens: [
+    (name: string) => `Only ${name} can give it full access again.`,
+    (name: string) => `Seul ${name} peut lui redonner l’accès complet.`,
+  ],
+  accessFailed: ['Couldn’t change its access. Try again.', 'Impossible de modifier son accès. Réessayez.'],
   /* Standing approvals. */
   allowsHead: ['Allowed without asking', 'Autorisé sans demander'],
   allowsBy: [
