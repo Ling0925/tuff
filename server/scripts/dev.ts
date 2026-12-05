@@ -29,6 +29,7 @@ import { generateKeyBetween } from 'fractional-indexing'
 import { withActor, type Tx } from '../src/db.js'
 import { registerUser, issueApiToken } from '../src/auth/flows.js'
 import { asOwner, actorFor, makeOperator, ownWorkspace } from './owner.js'
+import { nextRunOf } from '../src/schedule.js'
 import { Right, STARTING_LISTS } from '@tracker/shared-schema'
 
 const EMAIL = 'dev@example.com'
@@ -287,6 +288,10 @@ const TASKS: Task[] = [
   { project: site, by: dev, title: 'Move the journal off the subdomain', column: 'Backlog', dueIn: 19, age: 11 },
   { project: site, by: emily, title: 'Case study: Acme, once it ships', column: 'Backlog', age: 5 },
   { project: site, by: dev, title: 'Take 200 KB of unused font weights off every page', column: 'Done', doneDaysAgo: 3, age: 10 },
+  /* Given to the agent below, with a time on its repeat: it runs every Monday at 09:00. */
+  { project: site, by: dev, title: 'Weekly security audit', column: 'Todo', age: 30,
+    body: ['Run the dependency audit and the OWASP checks against the site, and say on this task what is new since last week.',
+           'Nothing to say is a fine answer. Open a task for anything that needs fixing.'] },
 
   // Redesign — one per screen, in the order somebody meets them.
   { project: redesign, by: dev, column: 'Backlog', age: 12, assignee: dev, title: 'Sign in',
@@ -1020,6 +1025,65 @@ for (const [i, [at, kind, title, tool, act, path, detail]] of STEPS.entries()) {
             ${tool ?? null}, ${act ?? null}, ${path ?? null})`
 }
 await runs.end()
+
+/*
+ * A task with a time on its repeat, given to that agent: the weekly audit,
+ * every Monday at 09:00 in Paris, set by the account, and the runs its time
+ * woke — three that finished and one skipped while the runner was off.
+ * What the task's schedule block and its
+ * runs draw. The time is set as the account, since a time on a repeat is a
+ * person's to set (migration 377); the runs as the owner, as the one above.
+ */
+const audit = taskNamed('Weekly security audit')
+const weekly = { every: 'week', weekdays: [1] }
+const nine = { time: '09:00', zone: 'Europe/Paris' }
+const monday = nextRunOf(weekly, nine)!
+await as(dev, async (tx) => {
+  await tx`
+    update task set assignee_ids = ${[runner]}::uuid[], due_on = ${monday.toISOString().slice(0, 10)},
+                    repeat = ${tx.json(weekly as never)}, repeat_at = ${tx.json(nine as never)}, repeat_run_at = ${monday}
+    where id = ${audit}`
+})
+const audits = asOwner()
+const AUDITS: [weeksAgo: number, state: string, seconds: number, tokens: number, cost: number | null][] = [
+  [4, 'done', 412, 61000, 0.94],
+  [3, 'done', 386, 58000, 0.88],
+  [2, 'failed', 0, 0, null],
+  [1, 'done', 451, 66000, 1.02],
+]
+for (const [weeksAgo, state, seconds, tokens, cost] of AUDITS) {
+  const at = nextRunOf(weekly, nine, now - weeksAgo * 7 * 86_400_000)!
+  const ran = state === 'done'
+  const id = uuidv7()
+  await audits`
+    insert into agent_run (id, workspace_id, agent_id, project_id, object_type, object_id, reason, by_id, chain,
+                           state, queued_at, started_at, finished_at, machine, cli, cli_version, session_id, model,
+                           tokens_input, tokens_output, tokens_cache_read, tokens_cache_write, cost_usd,
+                           scheduled_for, error_code)
+    values (${id}, ${ws}, ${runner}, ${site}, 'task'::object_kind, ${audit}, 'assigned', ${dev}, 0,
+            ${state}, ${at}, ${ran ? new Date(at.getTime() + 4000) : null},
+            ${new Date(at.getTime() + (ran ? 4000 + seconds * 1000 : 3600_000))},
+            ${ran ? 'MacBook-Pro' : null}, ${ran ? 'claude' : null}, ${ran ? '2.1.332' : null}, ${ran ? uuidv7() : null},
+            ${ran ? 'claude-opus-5-5' : null}, ${Math.round(tokens * 0.9)}, ${Math.round(tokens * 0.1)}, 0, 0, ${cost},
+            ${at}, ${ran ? null : 'missed'})`
+  /* The last one's steps, so the block the task opens on has some to show. */
+  if (weeksAgo !== 1) continue
+  const said: Said[] = [
+    [0, 'thought', 'Reading the task and last week’s comment'],
+    [9, 'tool', 'Bash — Audit the dependencies', 'Bash', 'command', null, 'found 0 vulnerabilities'],
+    [96, 'tool', 'Bash — Run the OWASP checks on the contact form', 'Bash', 'command'],
+    [301, 'tool', 'mcp__tuff__comment', 'mcp__tuff__comment'],
+    [318, 'text', 'Nothing new since last week. The contact form still rate-limits and escapes what it is sent.'],
+  ]
+  for (const [i, [after, kind, title, tool, act, path, detail]] of said.entries()) {
+    await audits`
+      insert into agent_run_step (run_id, workspace_id, seq, kind, title, detail, at, tool, act, path)
+      values (${id}, ${ws}, ${i + 1}, ${kind}, ${title}, ${detail ?? null}, ${new Date(at.getTime() + 4000 + after * 1000)},
+              ${tool ?? null}, ${act ?? null}, ${path ?? null})`
+  }
+}
+await audits`update task set repeat_ran_at = ${nextRunOf(weekly, nine, now - 7 * 86_400_000)} where id = ${audit}`
+await audits.end()
 
 console.log(before ? 'Studio:    rebuilt' : 'Studio:    created')
 console.log(`           ${PROJECTS.length} projects, ${ROOMS.length} rooms, ` +
