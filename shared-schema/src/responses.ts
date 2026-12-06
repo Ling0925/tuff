@@ -1614,6 +1614,16 @@ export const RunnerWaitingMessage = z.object({
   link: z.string().nullable(),
   restart: z.boolean(),
 })
+/**
+ * The incoming webhook that made a task:
+ * its name and source as they were when it made
+ * the task (`source` a string, so a source added later decodes), and the
+ * person it is made for, who answers for the hook. Its title and
+ * description are what an outside tool reported.
+ */
+export const TaskFromHook = z.object({ name: z.string(), source: z.string(), for_name: z.string().nullable() })
+export type TaskFromHook = z.infer<typeof TaskFromHook>
+
 /** A run as the runner takes it — `POST /api/runner/claim`. */
 export const RunnerRun = z.object({
   id: Uuid,
@@ -1677,6 +1687,8 @@ export const RunnerRun = z.object({
    * most ten, oldest first. Absent from a server from before migration 430.
    */
   messages: z.array(RunnerWaitingMessage).optional(),
+  /** Its task's incoming webhook, or null. Absent from a server before migration 454. */
+  from_hook: TaskFromHook.nullable().optional(),
 })
 export const RunnerClaimed = z.object({ run: RunnerRun })
 /** `POST /api/runner/runs/:id/steps` — and whether somebody asked to stop it. */
@@ -1742,6 +1754,8 @@ export const TaskRead = z.object({
       issue: z.object({ number: z.number().int(), repo_name: z.string(), url: z.string() }).nullable().optional(),
     })
     .optional(),
+  /** The incoming webhook that made it, or null. Absent from a server before migration 454. */
+  from_hook: TaskFromHook.nullable().optional(),
 })
 
 /** A pull request that names a task, as GitHub last said it stands. */
@@ -3387,6 +3401,9 @@ export type PublicDocument = z.infer<typeof PublicDocument>
  * A room's incoming webhook, as its settings list it — never its secret,
  * which nothing can show again.
  */
+/** What a room's hook does. */
+export const RoomHookMode = z.enum(['room', 'task'])
+export type RoomHookMode = z.infer<typeof RoomHookMode>
 export const RoomHook = z.object({
   id: Uuid,
   name: z.string(),
@@ -3400,13 +3417,16 @@ export const RoomHook = z.object({
   stopped_at: z.string().nullable().optional(),
   /** `room` posts in the room; `task` makes tasks in `list_id`.
       Absent from a server before it: `room`. */
-  mode: z.enum(['room', 'task']).optional(),
+  mode: RoomHookMode.optional(),
   /** What sends to it: `slack` for a room hook; `sentry`, `vercel`,
-      `github` or `generic` for a task hook. */
-  source: z.enum(['slack', 'sentry', 'vercel', 'github', 'generic']).optional(),
+      `github` or `generic` for a task hook. A string, so a source added
+      later decodes. */
+  source: z.string().optional(),
   list_id: Uuid.nullable().optional(),
   /** Null when the list was removed since. */
   list_name: z.string().nullable().optional(),
+  /** Whether its list finishes tasks now — it makes nothing until it doesn't. */
+  list_finishes: z.boolean().optional(),
   /** Whether its tool's signing secret is in — a Sentry or Vercel hook
       takes nothing until it is. */
   signed: z.boolean().optional(),

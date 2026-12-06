@@ -371,7 +371,9 @@ export function fromMarkdown(source: string, depth = 0, budget: Budget = fresh(s
     /* Read with the end of the line trimmed first: `\s*([\w+-]*)\s*$`,
        with no language between them, tried every split of a run of
        spaces between its two `\s*` — eight seconds at 200 000. */
-    const fence = /^\s*(```|~~~)\s*([\w+-]*)$/.exec(line.trimEnd())
+    /* Three or more, as written out by `prompt.ts`: a fence longer than any
+       run of backticks in the code, closed only by one as long. */
+    const fence = /^\s*(`{3,}|~{3,})\s*([\w+-]*)$/.exec(line.trimEnd())
     if (fence) {
       const body: string[] = []
       i++

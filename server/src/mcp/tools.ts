@@ -7,6 +7,7 @@
  * and every tool here is made of those.
  */
 import { AsyncLocalStorage } from 'node:async_hooks'
+import { FROM_HOOK_SAID, sourceSaid } from '../hookTasks.js'
 import { McpServer, type RegisteredTool } from '@modelcontextprotocol/sdk/server/mcp.js'
 import {
   AGENT_MEMORY_NOTE_MOST,
@@ -928,11 +929,24 @@ export function tuffServer(given: Call, site: string, reader?: Reader, { readOnl
       /* Links of its own that open for up to an hour, which a model can hand on. */
       const shown = await attachmentsOf(read)
       const told = toldOf(pointer)
+      /* Made by an incoming webhook: said in our own words, outside what
+         people wrote, that its title and description are a report and not
+         a request — the hook's name and the person stay in the data, as
+         `from_hook`. */
+      const hook = read.from_hook as { source?: unknown } | null | undefined
       return {
         content: [
           ...readFirst(pointer ? [pointer] : []),
           ...own,
           ...remembered,
+          ...(hook
+            ? [
+                {
+                  type: 'text' as const,
+                  text: `${FROM_HOOK_SAID} It came from ${sourceSaid(hook.source)}; from_hook below names the webhook.`,
+                },
+              ]
+            : []),
           { type: 'text' as const, text: asData('task', inMarkdown({ ...read, task: opened, lists, ...shown, ...told })) },
         ],
       }

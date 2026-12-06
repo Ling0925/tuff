@@ -591,6 +591,12 @@ data class Contract (
     @SerialName("RoomHookAddress")
     val roomHookAddress: RoomHookAddress? = null,
 
+    @SerialName("RoomHookList")
+    val roomHookList: RoomHookList? = null,
+
+    @SerialName("RoomHookMode")
+    val roomHookMode: RoomHookMode? = null,
+
     @SerialName("RoomHooks")
     val roomHooks: RoomHooks? = null,
 
@@ -761,6 +767,9 @@ data class Contract (
 
     @SerialName("TaskDuplicated")
     val taskDuplicated: TaskDuplicated? = null,
+
+    @SerialName("TaskFromHook")
+    val taskFromHook: TaskFromHook? = null,
 
     @SerialName("TaskInDetail")
     val taskInDetail: TaskInDetail? = null,
@@ -5093,16 +5102,19 @@ data class RoomHook (
     @SerialName("last_used_at")
     val lastUsedAt: String? = null,
 
+    @SerialName("list_finishes")
+    val listFinishes: Boolean? = null,
+
     @SerialName("list_id")
     val listID: String? = null,
 
     @SerialName("list_name")
     val listName: String? = null,
 
-    val mode: Mode? = null,
+    val mode: RoomHookMode? = null,
     val name: String,
     val signed: Boolean? = null,
-    val source: RoomHookSource? = null,
+    val source: String? = null,
 
     @SerialName("stopped_at")
     val stoppedAt: String? = null,
@@ -5112,18 +5124,9 @@ data class RoomHook (
 )
 
 @Serializable
-enum class Mode(val value: String) {
+enum class RoomHookMode(val value: String) {
     @SerialName("room") Room("room"),
     @SerialName("task") Task("task");
-}
-
-@Serializable
-enum class RoomHookSource(val value: String) {
-    @SerialName("generic") Generic("generic"),
-    @SerialName("github") Github("github"),
-    @SerialName("sentry") Sentry("sentry"),
-    @SerialName("slack") Slack("slack"),
-    @SerialName("vercel") Vercel("vercel");
 }
 
 @Serializable
@@ -5138,18 +5141,18 @@ data class RoomHookAddress (
 )
 
 @Serializable
-data class RoomHooks (
-    val hooks: List<RoomHook>,
-    val lists: List<ListElement>? = null
-)
-
-@Serializable
-data class ListElement (
+data class RoomHookList (
     @SerialName("agent_name")
     val agentName: String? = null,
 
     val id: String,
     val name: String
+)
+
+@Serializable
+data class RoomHooks (
+    val hooks: List<RoomHook>,
+    val lists: List<RoomHookList>? = null
 )
 
 @Serializable
@@ -5384,6 +5387,9 @@ data class RunnerRun (
     @SerialName("for_agents")
     val forAgents: RunnerRunForAgents? = null,
 
+    @SerialName("from_hook")
+    val fromHook: TaskFromHook? = null,
+
     val handle: String? = null,
     val id: String,
     val instructions: String? = null,
@@ -5433,6 +5439,15 @@ data class RunnerRunForAgents (
     val id: String,
     val link: String,
     val name: String
+)
+
+@Serializable
+data class TaskFromHook (
+    @SerialName("for_name")
+    val forName: String? = null,
+
+    val name: String,
+    val source: String
 )
 
 @Serializable
@@ -6490,6 +6505,10 @@ data class TaskRead (
     val displays: Map<String, String>? = null,
     val feedback: Feedback? = null,
     val files: Map<String, String>? = null,
+
+    @SerialName("from_hook")
+    val fromHook: TaskFromHook? = null,
+
     val github: Github? = null,
     val runs: List<RunRow>? = null,
     val sizes: Map<String, Double>? = null,

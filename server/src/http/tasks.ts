@@ -9,6 +9,7 @@ import { generateKeyBetween, generateNKeysBetween } from 'fractional-indexing'
 import { withActor, type Tx } from '../db.js'
 import { facedAs, faceLink, linkFor, linkForReader } from '../storage.js'
 import { fenced, markdown, QUOTED, type Linked } from '../prompt.js'
+import { FROM_HOOK_SAID, fromHookLine, fromHookOf } from '../hookTasks.js'
 import { oneLine } from '../text.js'
 import { origin as originOf } from './access.js'
 import { allowIn, type AuthContext } from '../auth/context.js'
@@ -1110,7 +1111,7 @@ tasks.get('/tasks/:id', async (c) => {
    * the answer is decided by the first.
    */
   const row = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
-    const [found, steps, time, watched, comments, pictures, pulls, issue, spend, asked, reminded, working, runs, stops, waking] =
+    const [found, steps, time, watched, comments, pictures, pulls, issue, spend, asked, reminded, working, runs, stops, waking, hook] =
       await Promise.all([
         tx`
       select t.*, a.name as author_name,
@@ -1267,6 +1268,9 @@ tasks.get('/tasks/:id', async (c) => {
         /* The agents given it that wait for it to be quiet.
          As the reader. */
         wakingOn(tx, id),
+        /* The incoming webhook that made it, if one did.
+           As the reader. */
+        fromHookOf(tx, ctx.workspaceId, id),
       ])
     const [whole] = found
     if (!whole) return null
@@ -1320,6 +1324,7 @@ tasks.get('/tasks/:id', async (c) => {
         pulls,
         issue: issue[0] ? { ...issue[0], url: `https://github.com/${issue[0].repo_name}/issues/${issue[0].number}` } : null,
       },
+      from_hook: hook,
     }
   })
   if (!row) return c.json(missing, 404)
@@ -1382,7 +1387,7 @@ tasks.get('/tasks/:id/prompt', async (c) => {
       /* The day as text: the driver hands a timestamp back as a Date, and
          `.slice` on one made every task with a comment fail to copy. */
       tx<{ id: string; parent_id: string | null; author: string; body: unknown; day: string }[]>`
-        select c.id, c.parent_id, a.name as author, c.body,
+        select c.id, c.parent_id, coalesce(c.said_as, a.name) as author, c.body,
                to_char(c.created_at at time zone 'UTC', 'YYYY-MM-DD') as day
         from comment c join actor a on a.id = c.author_id
         where c.object_type = 'task' and c.object_id = ${id} and c.deleted_at is null
@@ -1397,10 +1402,10 @@ tasks.get('/tasks/:id/prompt', async (c) => {
                 select v from comment c, jsonb_path_query(c.body, '$.**.fileId') v
                 where c.object_type = 'task' and c.object_id = ${id} and c.deleted_at is null) ids(v))`,
     ])
-    return { t, parts, said, stored }
+    return { t, parts, said, stored, hook: await fromHookOf(tx, ctx.workspaceId, id) }
   })
   if (!read) return c.json(missing, 404)
-  const { t, parts, said, stored } = read
+  const { t, parts, said, stored, hook } = read
   const keys = new Map(stored.filter((f) => f.storage_key).map((f) => [f.id, f.storage_key as string]))
   const link = (fileId: string) => {
     const key = keys.get(fileId)
@@ -1423,6 +1428,9 @@ tasks.get('/tasks/:id/prompt', async (c) => {
     `# ${handle}: ${oneLine(t.title)}`,
     `${origin}/${t.workspace_slug}/${t.project_slug}/tasks/${t.number}`,
     oneLine(facts.join(' · ')),
+    /* Made by an incoming webhook: said as that, and the description as a
+       report, not the request of the person it is made as. */
+    ...(hook ? [fromHookLine(oneLine(hook.name), hook.source, hook.for_name ? oneLine(hook.for_name) : null), FROM_HOOK_SAID] : []),
   ]
   const description = markdown(t.body, link, files)
   if (description || said.length) out.push(QUOTED)

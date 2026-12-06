@@ -197,3 +197,16 @@ test('a $$ block and a ```math fence are one block in math, and go out as ```mat
     '```math\nx_1\n```',
   )
 })
+
+/* A code block holding a fence of its own goes out in a longer one and
+   comes back whole — what an outside tool's log can hold. */
+test('a fence longer than the code’s backticks is written, and read back as one block', () => {
+  const code = 'before\n```\n# not a heading\n```\nafter'
+  const doc = { type: 'doc', content: [{ type: 'codeBlock', attrs: { language: 'plaintext' }, content: [{ type: 'text', text: code }] }] }
+  const out = markdown(doc, () => null, [])
+  assert.equal(out, `\`\`\`\`plaintext\n${code}\n\`\`\`\``)
+  const back = fromMarkdown(out).content ?? []
+  assert.equal(back.length, 1)
+  assert.equal(back[0]?.type, 'codeBlock')
+  assert.equal(back[0]?.content?.[0]?.text, code)
+})

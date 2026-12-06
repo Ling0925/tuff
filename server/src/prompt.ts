@@ -245,8 +245,15 @@ export function markdown(body: unknown, link: (fileId: string) => string | null,
           .join('\n\n')
         return `<details>\n<summary>${said}</summary>\n\n${under}\n\n</details>`
       }
-      case 'codeBlock':
-        return `\`\`\`${String(n.attrs?.language ?? '')}\n${kids.map((k) => k.text ?? '').join('')}\n\`\`\``
+      case 'codeBlock': {
+        /* A fence longer than any run of backticks in the code, so nothing
+           in it — a log, a trace an outside tool sent — closes it early and
+           carries on as Markdown. */
+        const code = kids.map((k) => k.text ?? '').join('')
+        const fence = '`'.repeat(Math.max(3, ...[...code.matchAll(/`+/g)].map((m) => m[0].length + 1)))
+        const language = String(n.attrs?.language ?? '').replace(/[\s`]/g, '')
+        return `${fence}${language}\n${code}\n${fence}`
+      }
       case 'horizontalRule':
         return '---'
       /* A table as Markdown's: its first row is the header whether or not

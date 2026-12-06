@@ -10,6 +10,7 @@ import { NO_SIDE, connectorOf, mayStopAgent, type Side, type WorkFrom } from '..
 import { agentGone } from '../presence.js'
 import { aiBudgetCrossed } from '../notify.js'
 import { record } from './activity.js'
+import { fromHookOf, type FromHook } from '../hookTasks.js'
 import { pageSize, timeCursor } from './limits.js'
 import {
   AGENT_MODEL,
@@ -359,6 +360,8 @@ type Taken = {
   allowed: string[]
   /* Messages waiting for this run. */
   messages: { id: string; by_name: string | null; text: string | null; path: string | null; restart: boolean }[]
+  /* The incoming webhook that made its task. */
+  from_hook?: FromHook | null
 }
 
 /**
@@ -453,6 +456,9 @@ function take(ctx: AuthContext, b: z.infer<typeof Claim>): Promise<Taken | null>
         and (m.id is not null or c.id is not null) and coalesce(m.deleted_at, c.deleted_at) is null
       order by h.handed_at, h.id
       limit 10`
+    /* A task an incoming webhook made says so, and whom it is made for:
+       its prompt reads it as a report, not that person's request. */
+    r.from_hook = r.object_type === 'task' ? await fromHookOf(tx, ctx.workspaceId, r.object_id) : null
     /* Its notes about the thing are read: the runner reads the thread when
        it starts, and a mention after this is a new wake rather than the
        same one still unread (`already_named`). */
@@ -583,6 +589,8 @@ runner.post('/runner/claim', async (c) => {
                maps itself, never a flag. */
             agent: { cli: r.agent_cli, model: r.agent_model, thinking: r.agent_thinking },
             allowed: r.allowed,
+            /* The incoming webhook that made its task, or null. */
+            from_hook: r.from_hook ?? null,
             /* Messages waiting for it. */
             messages: r.messages.map((m) => ({
               id: m.id,

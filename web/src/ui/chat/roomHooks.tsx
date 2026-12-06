@@ -43,8 +43,12 @@ const sourceSaid = (s: Source) =>
   s === 'sentry' ? 'Sentry' : s === 'vercel' ? 'Vercel' : s === 'github' ? 'GitHub Actions' : W.sourceOther
 const stepsFor = (s: Source) =>
   s === 'sentry' ? W.stepsSentry : s === 'vercel' ? W.stepsVercel : s === 'github' ? W.stepsGithub : W.stepsOther
-/** Sentry's and Vercel's own secret, pasted once the tool shows it. */
-const takesSecret = (s: string | null | undefined): s is 'sentry' | 'vercel' => s === 'sentry' || s === 'vercel'
+/** Sentry's and Vercel's own secret, pasted once the tool shows it — a hook of theirs takes nothing until then. */
+const waitsForSecret = (s: string | null | undefined): s is 'sentry' | 'vercel' => s === 'sentry' || s === 'vercel'
+/** And a secret pasted at all: theirs, or one for Other, which signs from then on. */
+type Pasted = 'sentry' | 'vercel' | 'generic'
+const takesSecret = (s: string | null | undefined): s is Pasted => s === 'sentry' || s === 'vercel' || s === 'generic'
+const secretSaid = (s: Pasted) => (s === 'sentry' ? W.secretSentry : s === 'vercel' ? W.secretVercel : W.secretOther)
 const listSaid = (l: RoomHookList) => (l.agent_name ? W.listTakenBy(l.name, l.agent_name) : l.name)
 
 export function RoomHooksWindow({
@@ -83,20 +87,23 @@ export function RoomHooksWindow({
       })
       .catch(() => {})
 
+  /* The list chosen, or the first while none is: the lists can arrive
+     after the window is drawn, and a list can go while it is open. */
+  const chosen = lists?.some((l) => l.id === listId) ? listId : (lists?.[0]?.id ?? '')
   const task = mode === 'task' && lists !== null && lists.length > 0
   const add = async () => {
     const said = name.trim()
-    if (!said || busy || (task && !listId)) return
+    if (!said || busy || (task && !chosen)) return
     setBusy(true)
     try {
       const made = await api<RoomHookAddress>(`/conversations/${roomId}/hooks`, {
         method: 'POST',
-        body: JSON.stringify(task ? { name: said, mode: 'task', source, list_id: listId } : { name: said }),
+        body: JSON.stringify(task ? { name: said, mode: 'task', source, list_id: chosen } : { name: said }),
       })
       setFresh({ ...made, mode: task ? 'task' : 'room', source: task ? source : null })
       setCopied(null)
       setName('')
-      setSigning(task && takesSecret(source) ? { id: made.id, secret: '', refused: false } : null)
+      setSigning(task && waitsForSecret(source) ? { id: made.id, secret: '', refused: false } : null)
       await reread()
     } finally {
       setBusy(false)
@@ -118,7 +125,7 @@ export function RoomHooksWindow({
     await reread()
   }
   const sign = async () => {
-    if (!signing || !signing.secret.trim()) return
+    if (!signing || signing.secret.trim().length < 8) return
     try {
       await api(`/hooks/${signing.id}/signing-secret`, { method: 'PUT', body: JSON.stringify({ secret: signing.secret.trim() }) })
       setSigning(null)
@@ -133,22 +140,27 @@ export function RoomHooksWindow({
       .then(() => setCopied(what))
       .catch(() => {})
 
-  /** The field for a Sentry or Vercel hook's secret, under its row or its fresh address. */
-  const secretField = (id: string, s: 'sentry' | 'vercel') =>
+  /** The field for a hook's signing secret, under its row or its fresh address. */
+  const secretField = (id: string, s: Pasted) =>
     signing?.id === id && (
       <div data-hook-secret={id} className="flex flex-col gap-1">
         <div className="flex items-center gap-2">
           <SecretInput
             data-testid="hook-secret"
-            aria-label={s === 'sentry' ? W.secretSentry : W.secretVercel}
-            placeholder={s === 'sentry' ? W.secretSentry : W.secretVercel}
+            aria-label={secretSaid(s)}
+            placeholder={secretSaid(s)}
             value={signing.secret}
             maxLength={200}
             onChange={(e) => setSigning({ id, secret: e.target.value, refused: false })}
             onKeyDown={(e) => e.key === 'Enter' && void sign()}
             className="h-8 min-w-px flex-1 rounded-[var(--r-row)] px-2 font-mono text-xs outline-none bg-surface text-ink placeholder:text-[var(--ink-3)] placeholder:font-sans"
           />
-          <Button tone="primary" data-testid="save-hook-secret" disabled={!signing.secret.trim()} onClick={() => void sign()}>
+          <Button
+            tone="primary"
+            data-testid="save-hook-secret"
+            disabled={signing.secret.trim().length < (s === 'generic' ? 16 : 8)}
+            onClick={() => void sign()}
+          >
             {W.saveSecret}
           </Button>
         </div>
@@ -215,13 +227,16 @@ export function RoomHooksWindow({
                 {stepsFor(fresh.source)}
               </p>
             )}
-            {fresh.mode === 'task' && takesSecret(fresh.source) && secretField(fresh.id, fresh.source)}
+            {fresh.mode === 'task' && waitsForSecret(fresh.source) && secretField(fresh.id, fresh.source)}
           </div>
         )}
         <div className="flex flex-col">
           {hooks.length === 0 && <p className="py-2 text-sm text-ink-3">{W.noHooks}</p>}
           {hooks.map((h, i) => {
-            const waiting = h.mode === 'task' && takesSecret(h.source) && h.signed === false
+            const waiting = h.mode === 'task' && waitsForSecret(h.source) && h.signed === false
+            /* A secret in place can be replaced; Other's can be added. */
+            const signable = h.mode === 'task' && takesSecret(h.source) && !waiting
+            const pasting = signing?.id === h.id
             return (
               <div key={h.id} className="contents">
                 {i > 0 && <Hairline />}
@@ -230,7 +245,7 @@ export function RoomHooksWindow({
                     <span className="truncate text-base font-medium text-ink">{h.name}</span>
                     {h.mode === 'task' && (
                       <span data-hook-list className="truncate text-sm text-ink-2">
-                        {h.list_name ? W.createsIn(h.list_name) : W.listGone}
+                        {h.list_name ? (h.list_finishes ? W.listFinishes(h.list_name) : W.createsIn(h.list_name)) : W.listGone}
                         {h.source ? ` · ${sourceSaid(h.source as Source)}` : ''}
                       </span>
                     )}
@@ -257,9 +272,14 @@ export function RoomHooksWindow({
                     </span>
                   ) : (
                     <span className="flex shrink-0 items-center gap-1">
-                      {waiting && signing?.id !== h.id && fresh?.id !== h.id && (
+                      {waiting && !pasting && fresh?.id !== h.id && (
                         <Button data-testid="add-hook-secret" onClick={() => setSigning({ id: h.id, secret: '', refused: false })}>
                           {W.addSecret}
+                        </Button>
+                      )}
+                      {signable && !pasting && (
+                        <Button data-testid="replace-hook-secret" onClick={() => setSigning({ id: h.id, secret: '', refused: false })}>
+                          {h.signed ? W.replaceSecret : W.signOther}
                         </Button>
                       )}
                       <Button data-testid="new-hook-url" onClick={() => setSure({ id: h.id, what: 'turn' })}>
@@ -271,7 +291,9 @@ export function RoomHooksWindow({
                     </span>
                   )}
                 </div>
-                {waiting && fresh?.id !== h.id && takesSecret(h.source) && <div className="pb-2">{secretField(h.id, h.source)}</div>}
+                {((waiting && fresh?.id !== h.id) || (signable && pasting)) && takesSecret(h.source) && (
+                  <div className="pb-2">{secretField(h.id, h.source)}</div>
+                )}
               </div>
             )
           })}
@@ -300,7 +322,7 @@ export function RoomHooksWindow({
                 <Choice
                   said={W.hookList}
                   testId="hook-list"
-                  value={listId}
+                  value={chosen}
                   onPick={setListId}
                   options={lists.map((l) => ({ id: l.id, label: listSaid(l) }))}
                 />
@@ -320,7 +342,7 @@ export function RoomHooksWindow({
             onKeyDown={(e) => e.key === 'Enter' && void add()}
             className="h-8 min-w-px flex-1 rounded-[var(--r-row)] px-3 text-base outline-none bg-track text-ink placeholder:text-[var(--ink-3)]"
           />
-          <Button tone="primary" data-testid="add-hook" disabled={!name.trim() || busy || (task && !listId)} onClick={() => void add()}>
+          <Button tone="primary" data-testid="add-hook" disabled={!name.trim() || busy || (task && !chosen)} onClick={() => void add()}>
             {W.addHook}
           </Button>
         </div>

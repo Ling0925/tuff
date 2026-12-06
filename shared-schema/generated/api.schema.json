@@ -7116,6 +7116,16 @@
           "required": [
             "pulls"
           ]
+        },
+        "from_hook": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TaskFromHook"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -8342,21 +8352,10 @@
           ]
         },
         "mode": {
-          "type": "string",
-          "enum": [
-            "room",
-            "task"
-          ]
+          "$ref": "#/$defs/RoomHookMode"
         },
         "source": {
-          "type": "string",
-          "enum": [
-            "slack",
-            "sentry",
-            "vercel",
-            "github",
-            "generic"
-          ]
+          "type": "string"
         },
         "list_id": {
           "anyOf": [
@@ -8376,6 +8375,9 @@
             "null"
           ]
         },
+        "list_finishes": {
+          "type": "boolean"
+        },
         "signed": {
           "type": "boolean"
         }
@@ -8388,6 +8390,39 @@
         "created_at",
         "turned_at",
         "last_used_at"
+      ]
+    },
+    "RoomHookMode": {
+      "title": "RoomHookMode",
+      "type": "string",
+      "enum": [
+        "room",
+        "task"
+      ]
+    },
+    "RoomHookList": {
+      "title": "RoomHookList",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "name": {
+          "type": "string"
+        },
+        "agent_name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "agent_name"
       ]
     },
     "RoomHooks": {
@@ -8405,28 +8440,7 @@
             {
               "type": "array",
               "items": {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "string",
-                    "format": "uuid",
-                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                  },
-                  "name": {
-                    "type": "string"
-                  },
-                  "agent_name": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  }
-                },
-                "required": [
-                  "id",
-                  "name",
-                  "agent_name"
-                ]
+                "$ref": "#/$defs/RoomHookList"
               }
             },
             {
@@ -8462,6 +8476,29 @@
         "id",
         "name",
         "url"
+      ]
+    },
+    "TaskFromHook": {
+      "title": "TaskFromHook",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        },
+        "for_name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "source",
+        "for_name"
       ]
     },
     "LabelInProject": {
@@ -13250,6 +13287,16 @@
           "items": {
             "$ref": "#/$defs/RunnerWaitingMessage"
           }
+        },
+        "from_hook": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TaskFromHook"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [

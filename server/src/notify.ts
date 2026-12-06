@@ -559,9 +559,18 @@ export async function notify(
          the backstop: a loop of tools driven by somebody's token is a loop. */
       /* And an incoming webhook's task, given to its list's agent: a
          person's standing choice, counted as a token's is — a storm of
-         errors stops waking agents at the backstop (`hook-tasks.md`). */
-      const counted = ctx.viaMcp || ctx.viaHook === true
-      if (counted && waking.length && (await lately()) >= HANDOFFS_PER_HOUR) {
+         errors stops waking agents at the backstop (`hook-tasks.md`) —
+         and at ten an hour for one hook, sooner, so one hook cannot spend
+         the workspace's hand-offs. Counted in this transaction: nothing
+         here takes a second connection from the pool. */
+      const counted = ctx.viaMcp || Boolean(ctx.viaHook)
+      const hookSpent = async () => {
+        if (!ctx.viaHook) return false
+        const [r] = await tx<{ ok: boolean }[]>`
+          select rate_spend(${`hookin:wake:${ctx.viaHook}`}, ${HOOK_WAKES_PER_HOUR}, 3600) as ok`
+        return r?.ok === false
+      }
+      if (counted && waking.length && ((await lately()) >= HANDOFFS_PER_HOUR || (await hookSpent()))) {
         for (const a of waking) targets.delete(a.actor_id)
         await chainStopped(tx, ctx, about.objectType, about.objectId, waking, 'cap')
       } else {
@@ -790,6 +799,8 @@ function seconds(said: string | undefined, otherwise: number): number {
 }
 /** Agent-to-agent hand-offs a workspace sends in an hour, at most — the backstop under the chain. */
 export const HANDOFFS_PER_HOUR = 60
+/** Agents one incoming webhook wakes in an hour, at most — under the workspace's sixty (`hook-tasks.md`). */
+export const HOOK_WAKES_PER_HOUR = 10
 /** Hand-off alarms one person is sent in an hour, at most, whatever they are about. */
 export const HANDOFF_ALARMS_PER_HOUR = 5
 

@@ -226,6 +226,9 @@ test('a room’s webhook creates tasks from Sentry: mode, source, list, steps, s
   await page.getByTestId('save-hook-secret').click()
   await expect(row).toContainText(`Creates tasks in ${listName}`)
   await expect(row).not.toContainText('Waiting for')
+  /* Once in, it can be replaced, and the field is not open until asked for. */
+  await expect(row.getByTestId('replace-hook-secret')).toHaveText('Replace secret')
+  await expect(page.getByTestId('hook-secret')).toHaveCount(0)
   await shot(page, 'hook-task-setup')
 
   /* Sentry sends an alert's event, signed with the client secret. */

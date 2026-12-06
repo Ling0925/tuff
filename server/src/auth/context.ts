@@ -43,11 +43,11 @@ export type AuthContext = {
   /** A change GitHub caused, made as the person who linked the repository. */
   viaGithub?: boolean
   /**
-   * A task an incoming webhook made, as whoever made the hook.
-   * Set only by `hookContext`, which only the
+   * A task an incoming webhook made, as whoever made the hook
+   * — the hook's id. Set only by `hookContext`, which only the
    * hook's own outside route calls; a tool, not a person, for `can()`.
    */
-  viaHook?: boolean
+  viaHook?: string
   /** Written by an import, for the import it names. */
   viaImport?: string
   /**
@@ -236,9 +236,9 @@ export async function feedbackContext(actorId: string, workspaceId: string): Pro
  * `can()` (`viaTool`), and counted as a token's hand-off when it gives an
  * agent work (`notify.ts`).
  */
-export async function hookContext(actorId: string, workspaceId: string): Promise<AuthContext | null> {
+export async function hookContext(actorId: string, workspaceId: string, hookId: string): Promise<AuthContext | null> {
   const ctx = await load(actorId, workspaceId, false, [])
-  return ctx ? { ...ctx, viaHook: true } : null
+  return ctx ? { ...ctx, viaHook: hookId } : null
 }
 
 /** The project a page's actor is the page of — none for anybody else. */
@@ -448,7 +448,7 @@ export function allow(ctx: AuthContext, action: z.infer<typeof Action>, about: P
     feedbackPage: ctx.feedbackPage === true,
     /* Nor a tool a person: a token, GitHub, an import — whatever the
        handler passed. */
-    viaTool: ctx.viaMcp || ctx.viaGithub === true || Boolean(ctx.viaImport) || ctx.viaHook === true,
+    viaTool: ctx.viaMcp || ctx.viaGithub === true || Boolean(ctx.viaImport) || Boolean(ctx.viaHook),
     /* And nothing a handler says makes an unproved address a proved one. */
     unproved: ctx.unproved === true,
     byHand: ctx.byHand === true,

@@ -89,11 +89,18 @@ export const CHANNELS = say({
   listTakenBy: [(list: string, agent: string) => `${list} · ${agent}`, (list: string, agent: string) => `${list} · ${agent}`],
   createsIn: [(list: string) => `Creates tasks in ${list}`, (list: string) => `Crée des tâches dans ${list}`],
   listGone: ['Its list was removed', 'Sa liste a été supprimée'],
+  listFinishes: [
+    (list: string) => `${list} now completes tasks, so nothing is created`,
+    (list: string) => `${list} termine désormais les tâches, rien n’est donc créé`,
+  ],
   waitingSentry: ['Waiting for Sentry’s client secret', 'En attente du client secret de Sentry'],
   waitingVercel: ['Waiting for Vercel’s secret', 'En attente du secret de Vercel'],
   secretSentry: ['Client secret from Sentry', 'Client secret de Sentry'],
   secretVercel: ['Secret from Vercel', 'Secret de Vercel'],
+  secretOther: ['Signing secret, 16 characters or more', 'Secret de signature, 16 caractères ou plus'],
   addSecret: ['Add secret', 'Ajouter le secret'],
+  replaceSecret: ['Replace secret', 'Remplacer le secret'],
+  signOther: ['Add signing secret', 'Ajouter un secret de signature'],
   saveSecret: ['Save', 'Enregistrer'],
   secretRefused: [
     'Couldn’t save. Paste the whole secret and try again.',
@@ -117,7 +124,7 @@ export const CHANNELS = say({
     'Dans GitHub, ouvrez Settings → Webhooks → Add webhook du dépôt. Collez l’URL dans Payload URL, choisissez application/json, collez le secret ci-dessus, sélectionnez Workflow runs parmi les événements, puis ajoutez-le.',
   ],
   stepsOther: [
-    'Send a POST with JSON: title, and if you like text, url, log and fingerprint. Posts with the same fingerprint add to one task instead of creating new ones.',
-    'Envoyez un POST avec du JSON : title et, si vous le souhaitez, text, url, log et fingerprint. Les envois avec le même fingerprint s’ajoutent à une seule tâche au lieu d’en créer de nouvelles.',
+    'Send a POST with JSON: title, and if you like text, url, log, fingerprint and id. Posts with the same fingerprint add to one task instead of creating new ones, and a post with an id already sent is ignored. To sign posts, add a signing secret and send X-Tuff-Signature: sha256= followed by the HMAC-SHA256 of the body in hex. Once a secret is added, unsigned posts are refused.',
+    'Envoyez un POST avec du JSON : title et, si vous le souhaitez, text, url, log, fingerprint et id. Les envois avec le même fingerprint s’ajoutent à une seule tâche au lieu d’en créer de nouvelles, et un envoi avec un id déjà reçu est ignoré. Pour signer les envois, ajoutez un secret de signature et envoyez X-Tuff-Signature: sha256= suivi du HMAC-SHA256 du corps en hexadécimal. Une fois le secret ajouté, les envois non signés sont refusés.',
   ],
 })
