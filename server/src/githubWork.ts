@@ -187,11 +187,7 @@ async function pull(r: Linked, p: Record<string, any>): Promise<void> {
        this one go to done with those it says it closes. */
     const intoDefault = typeof pr.base?.ref === 'string' && pr.base.ref === p.repository?.default_branch
     const asked = e_action(p) === 'closed' && intoDefault ? await mergedOnGithub(r, pr, p, tasks) : []
-    await move(
-      r,
-      [...new Set([...tasks.filter((t) => t.closes).map((t) => t.id), ...asked])],
-      ['done'],
-    )
+    await move(r, [...new Set([...tasks.filter((t) => t.closes).map((t) => t.id), ...asked])], ['done'])
     /* A deploy that came before the merge was told: carried now. */
     if (linked.mergeSha) await carryKnown(r, linked.pullId, linked.mergeSha)
   } else if (state === 'open') {
@@ -310,12 +306,7 @@ const BRANCH = /^[A-Za-z0-9._/-]{1,200}$/
  * naming it, in any state — which go to done as a press of Approve & merge
  * on the task would take them. A subtask is finished by its tick.
  */
-async function mergedOnGithub(
-  r: Linked,
-  pr: Record<string, any>,
-  p: Record<string, any>,
-  tasks: { id: string }[],
-): Promise<string[]> {
+async function mergedOnGithub(r: Linked, pr: Record<string, any>, p: Record<string, any>, tasks: { id: string }[]): Promise<string[]> {
   if (!tasks.length) return []
   const login = [pr.merged_by?.login, p.sender?.login].find((x): x is string => typeof x === 'string' && LOGIN.test(x)) ?? null
   const head = typeof pr.head?.sha === 'string' && SHA.test(pr.head.sha) ? (pr.head.sha as string) : null
@@ -421,10 +412,7 @@ async function deployment(r: Linked, installation: number, event: string, p: Rec
      of every merge too, and would otherwise carry them all. Asked once, the
      first time the deployment is heard of. */
   if (!named) {
-    const [known] = await asLinker(
-      r,
-      (tx) => tx`select 1 from github_deploy where link_id = ${r.link_id} and deployment_id = ${id}`,
-    )
+    const [known] = await asLinker(r, (tx) => tx`select 1 from github_deploy where link_id = ${r.link_id} and deployment_id = ${id}`)
     if (!known) {
       if (!fullName) return
       const on = await compared(installation, fullName, branch, sha)

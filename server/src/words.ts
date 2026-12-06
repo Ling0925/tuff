@@ -107,6 +107,15 @@ export const ERRORS_FR: Record<string, string> = {
   /* An agent's run. */
   'This run is not running.': 'Cette exécution n’est pas en cours.',
   'This run has finished.': 'Cette exécution est terminée.',
+  /* Pausing a run. */
+  'Only a run working through a runner on a task can be paused.':
+    'Seule une exécution en cours sur une tâche via un runner peut être mise en pause.',
+  'This run is not paused.': 'Cette exécution n’est pas en pause.',
+  'This agent can’t work on this task now.': 'Cet agent ne peut pas travailler sur cette tâche pour l’instant.',
+  'This agent has too much work waiting. Try again later; it stays paused.':
+    'Cet agent a trop de travail en attente. Réessayez plus tard ; il reste en pause.',
+  'The agent is paused on this task. Press Continue to let it go on.':
+    'L’agent est en pause sur cette tâche. Appuyez sur Reprendre pour qu’il continue.',
   'This agent’s runner is already waiting for work. Try again in a moment.':
     'Le runner de cet agent attend déjà du travail. Réessayez dans un instant.',
   /* Stopping an agent without a runner. */
@@ -311,6 +320,13 @@ export const ERRORS_FR: Record<string, string> = {
   'Webhooks need a public https URL.': 'Les webhooks doivent utiliser une URL https publique.',
   'Give the webhook a name.': 'Donnez un nom au webhook.',
   'A room can have 20 webhooks.': 'Un canal peut avoir 20 webhooks.',
+  /* A webhook that creates tasks. */
+  'Choose what sends to it and a list.': 'Choisissez ce qui l’alimente et une liste.',
+  'Only a project’s channel can have a webhook that creates tasks.': 'Seul le canal d’un projet peut avoir un webhook qui crée des tâches.',
+  'Use a signing secret of 16 characters or more.': 'Utilisez un secret de signature d’au moins 16 caractères.',
+  'Choose a list of this project that doesn’t finish tasks.': 'Choisissez une liste de ce projet qui ne termine pas les tâches.',
+  'This webhook doesn’t take a signing secret.': 'Ce webhook ne prend pas de secret de signature.',
+  'Paste the secret the tool shows you.': 'Collez le secret affiché par l’outil.',
   /* Projects, tasks, lists and sprints. */
   'Not a cursor': 'Ce curseur n’est pas valide.',
   'You can’t change your own permissions.': 'Vous ne pouvez pas modifier vos propres autorisations.',

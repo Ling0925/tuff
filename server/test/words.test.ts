@@ -29,6 +29,9 @@ function sources(dir = SRC): { file: string; text: string }[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
     const path = join(dir, e.name)
     if (e.isDirectory()) return relative(SRC, path) === 'mcp' ? [] : sources(path)
+    /* hookTasks.ts reads an outside tool's delivery: its `message` is the
+       tool's own words for a task, never an error this server answers. */
+    if (relative(SRC, path) === 'hookTasks.ts') return []
     return e.name.endsWith('.ts') ? [{ file: relative(SRC, path), text: readFileSync(path, 'utf8') }] : []
   })
 }

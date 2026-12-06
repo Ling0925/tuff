@@ -78,6 +78,18 @@ const widthOf = (page: Page, sel: string) =>
     .locator(sel)
     .first()
     .evaluate((el) => Math.round(el.getBoundingClientRect().width))
+/* A width once it has stopped changing: the panel reaches its width while
+   the frame around it, its gap included, is still opening, and the work
+   beside it read in that frame was read mid-way. */
+const settledWidth = async (page: Page, sel: string) => {
+  let last = -1
+  for (;;) {
+    const now = await widthOf(page, sel)
+    if (now === last) return now
+    last = now
+    await page.waitForTimeout(150)
+  }
+}
 
 test.describe('wide', () => {
   test.use({ viewport: { width: 1600, height: 900 } })
@@ -142,7 +154,7 @@ test.describe('wide', () => {
     const panel = page.locator('[data-beside-panel]')
     await expect(panel.locator('[data-history] [data-message]').filter({ hasText: s.hello })).toBeVisible({ timeout: 15_000 })
     await expect.poll(() => widthOf(page, '[data-beside-panel]')).toBe(400)
-    const before = await widthOf(page, 'main')
+    const before = await settledWidth(page, 'main')
 
     /* The handle is on the panel's left edge: dragged left, it widens, and
        the work gives up exactly what the panel took. */

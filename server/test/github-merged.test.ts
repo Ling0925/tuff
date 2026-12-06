@@ -167,14 +167,45 @@ async function setUp() {
     assert.equal(r.status, 201, JSON.stringify(r.body))
     return r.body.id as string
   }
-  const deploy = (event: 'deployment' | 'deployment_status', id: number, at: string, over: Record<string, unknown> = {}, status: Record<string, unknown> = {}) => ({
+  const deploy = (
+    event: 'deployment' | 'deployment_status',
+    id: number,
+    at: string,
+    over: Record<string, unknown> = {},
+    status: Record<string, unknown> = {},
+  ) => ({
     action: 'created',
     installation: { id: installation },
     repository,
     deployment: { id, sha: at, ref: 'main', environment: 'production', transient_environment: false, ...over },
-    ...(event === 'deployment_status' ? { deployment_status: { id: id * 10 + Object.keys(status).length, state: 'in_progress', ...status } } : {}),
+    ...(event === 'deployment_status'
+      ? { deployment_status: { id: id * 10 + Object.keys(status).length, state: 'in_progress', ...status } }
+      : {}),
   })
-  return { boss, bossT, ws, a, b, ed, agent, installation, repo, repoB, name, t, loose, review, backlog, done, keys, pr, merged, listOf, ask, deploy }
+  return {
+    boss,
+    bossT,
+    ws,
+    a,
+    b,
+    ed,
+    agent,
+    installation,
+    repo,
+    repoB,
+    name,
+    t,
+    loose,
+    review,
+    backlog,
+    done,
+    keys,
+    pr,
+    merged,
+    listOf,
+    ask,
+    deploy,
+  }
 }
 
 /* ------------------------------------------------------------------ 505 */
@@ -251,7 +282,10 @@ test('a merge in a repository the project is not linked to, under another worksp
   // The same installation, a repository nobody linked.
   await told('pull_request', { ...s.merged(7, sha('b')), repository: { id: s.repo + 77, full_name: 'acme/other', default_branch: 'main' } })
   // The installation's other repository, linked to project B, naming project A's task.
-  await told('pull_request', { ...s.merged(7, sha('b')), repository: { id: s.repoB, full_name: `acme/api${s.repoB}`, default_branch: 'main' } })
+  await told('pull_request', {
+    ...s.merged(7, sha('b')),
+    repository: { id: s.repoB, full_name: `acme/api${s.repoB}`, default_branch: 'main' },
+  })
   // Another workspace's installation, naming our repository's id.
   const other = await makeOwner()
   const theirs = Math.floor(Math.random() * 1e9)
@@ -313,14 +347,26 @@ test('the deploy of the merge commit is drawn on the task: deploying, then deplo
   )
   await told(
     'deployment_status',
-    s.deploy('deployment_status', 101, sha('c'), {}, { state: 'success', environment_url: 'https://web.example.com', target_url: 'https://railway.app/x' }),
+    s.deploy(
+      'deployment_status',
+      101,
+      sha('c'),
+      {},
+      { state: 'success', environment_url: 'https://web.example.com', target_url: 'https://railway.app/x' },
+    ),
   )
   // A late "in progress" never overwrites what came after it.
   await told('deployment_status', { ...s.deploy('deployment_status', 101, sha('c')), deployment_status: { id: 1, state: 'in_progress' } })
   // A later deploy taking its place says nothing about this one.
-  await told('deployment_status', { ...s.deploy('deployment_status', 101, sha('c')), deployment_status: { id: 999_999, state: 'inactive' } })
+  await told('deployment_status', {
+    ...s.deploy('deployment_status', 101, sha('c')),
+    deployment_status: { id: 999_999, state: 'inactive' },
+  })
   const [d] = await deploys()
-  assert.deepEqual({ ...d, at: undefined }, { environment: 'production', state: 'deployed', url: 'https://web.example.com/', at: undefined })
+  assert.deepEqual(
+    { ...d, at: undefined },
+    { environment: 'production', state: 'deployed', url: 'https://web.example.com/', at: undefined },
+  )
 
   // A link only to a secure web address.
   await told(
@@ -343,7 +389,13 @@ test('the deploy of the merge commit is drawn on the task: deploying, then deplo
   assert.equal((await deploys()).find((x) => x.environment === 'eu')!.url, 'https://ci.example.com/104')
   await told(
     'deployment_status',
-    s.deploy('deployment_status', 104, sha('c'), { environment: 'eu' }, { state: 'success', target_url: 'https://ci.example.com/104', x: 1 }),
+    s.deploy(
+      'deployment_status',
+      104,
+      sha('c'),
+      { environment: 'eu' },
+      { state: 'success', target_url: 'https://ci.example.com/104', x: 1 },
+    ),
   )
   const eu = (await deploys()).find((x) => x.environment === 'eu')!
   assert.deepEqual([eu.state, eu.url], ['deployed', null])
@@ -381,13 +433,22 @@ test('a deploy named by a commit counts only when that commit is on the default 
   // A commit main has reached: believed, and carried.
   compare.set(`${sha('1')}...${sha('4')}`, 'ahead')
   compare.set(`main...${sha('4')}`, 'behind')
-  await told('deployment_status', s.deploy('deployment_status', 403, sha('4'), { ref: sha('4') }, { state: 'success', environment_url: 'https://web.example.com' }))
-  assert.deepEqual((await deploys()).map((d) => [d.environment, d.state]), [['production', 'deployed']])
+  await told(
+    'deployment_status',
+    s.deploy('deployment_status', 403, sha('4'), { ref: sha('4') }, { state: 'success', environment_url: 'https://web.example.com' }),
+  )
+  assert.deepEqual(
+    (await deploys()).map((d) => [d.environment, d.state]),
+    [['production', 'deployed']],
+  )
 
   // A carrying compare that fails carries nothing and stops nothing else.
   compare.set(`main...${sha('5')}`, 'identical')
   compare.set(`${sha('1')}...${sha('5')}`, 'throw')
-  await told('deployment_status', s.deploy('deployment_status', 404, sha('5'), { ref: sha('5'), environment: 'staging' }, { state: 'success' }))
+  await told(
+    'deployment_status',
+    s.deploy('deployment_status', 404, sha('5'), { ref: sha('5'), environment: 'staging' }, { state: 'success' }),
+  )
   const [d] = await asTableOwner()<{ id: string }[]>`select id from github_deploy where deployment_id = 404 and project_id = ${s.a}`
   assert.ok(d, 'the deploy is kept')
   assert.equal((await asTableOwner()`select 1 from github_deploy_pull where deploy_id = ${d!.id}`).length, 0)
@@ -408,7 +469,10 @@ test('a failed deploy tells the people on the task once, and wakes its agent as 
     asTableOwner()<{ actor_id: string; reason: string; kind: string | null }[]>`
       select actor_id, reason::text, kind from notification where object_id = ${s.t} and kind = 'deploy_failed' order by created_at`
 
-  await told('deployment_status', s.deploy('deployment_status', 201, sha('e'), {}, { state: 'failure', log_url: 'https://railway.app/log/201' }))
+  await told(
+    'deployment_status',
+    s.deploy('deployment_status', 201, sha('e'), {}, { state: 'failure', log_url: 'https://railway.app/log/201' }),
+  )
   const pull = ((await send('GET', `/api/tasks/${s.t}`, s.bossT)).body.github.pulls as Record<string, any>[]).find((p) => p.number === 8)!
   assert.deepEqual(
     pull.deploys.map((d: Record<string, unknown>) => [d.state, d.url]),
@@ -416,7 +480,13 @@ test('a failed deploy tells the people on the task once, and wakes its agent as 
   )
   const first = await notes()
   // The assignee and the author, each told; the agent on it woken, as an assignment.
-  assert.deepEqual(first.filter((n) => n.reason === 'deploy_failed').map((n) => n.actor_id).sort(), [s.ed.actorId, s.boss.ctx.actorId].sort())
+  assert.deepEqual(
+    first
+      .filter((n) => n.reason === 'deploy_failed')
+      .map((n) => n.actor_id)
+      .sort(),
+    [s.ed.actorId, s.boss.ctx.actorId].sort(),
+  )
   assert.deepEqual(
     first.filter((n) => n.reason === 'assigned').map((n) => n.actor_id),
     [s.agent.id],
@@ -438,11 +508,14 @@ test('a failed deploy tells the people on the task once, and wakes its agent as 
 test('an agent merging and failing over and over is woken twice, then the chain stops it; and three deploy wakes a day at most', async () => {
   const s = await setUp()
   const wakes = async () =>
-    (await asTableOwner()<{ chain: number }[]>`
+    (
+      await asTableOwner()<{ chain: number }[]>`
       select chain from notification where object_id = ${s.t} and kind = 'deploy_failed' and actor_id = ${s.agent.id}
-      order by created_at`).map((n) => n.chain)
+      order by created_at`
+    ).map((n) => n.chain)
   const told_ = async () =>
-    (await asTableOwner()`select 1 from notification where object_id = ${s.t} and kind = 'deploy_failed' and actor_id = ${s.ed.actorId}`).length
+    (await asTableOwner()`select 1 from notification where object_id = ${s.t} and kind = 'deploy_failed' and actor_id = ${s.ed.actorId}`)
+      .length
   /* Each round: a pull request on the task, merged (the press records who),
      and its deploy failing — each its own pull request, so the hour's
      limit on telling does not hold it. */
@@ -451,7 +524,10 @@ test('an agent merging and failing over and over is woken twice, then the chain 
     n++
     const at = (n % 10).toString(16).repeat(40).slice(0, 40)
     const merge = `${'c'.repeat(38)}${n}`.slice(-40)
-    await told('pull_request', { action: 'opened', ...s.pr(n, { head: { ref: `tuf-${n}`, sha: at, label: `acme:tuf-${n}`, repo: { id: s.repo } } }) })
+    await told('pull_request', {
+      action: 'opened',
+      ...s.pr(n, { head: { ref: `tuf-${n}`, sha: at, label: `acme:tuf-${n}`, repo: { id: s.repo } } }),
+    })
     await withActor(
       s.boss.ctx.actorId,
       (tx) => tx`update github_pull set state = 'merged', merged_by = ${s.boss.ctx.actorId} where number = ${n} and project_id = ${s.a}`,
