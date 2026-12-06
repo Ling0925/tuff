@@ -194,19 +194,26 @@ grant execute on function fold_merge_approvals_github(uuid, int, text, text) to 
  * as the person who linked the repository; read as anything of the
  * project is.
  */
+/* A deploy's project is its link's, and a carried pull request's is the
+   deploy's: tied by keys, so no row can say two projects at once. */
+create unique index github_link_id_project on github_link (id, project_id);
+create unique index github_pull_id_project on github_pull (id, project_id);
+
 create table github_deploy (
   id uuid primary key,
   workspace_id uuid not null references workspace(id),
   project_id uuid not null references project(id) on delete cascade,
-  link_id uuid not null references github_link(id) on delete cascade,
+  link_id uuid not null,
   deployment_id bigint not null check (deployment_id > 0),
   sha text not null check (sha ~ '^[0-9a-f]{40}([0-9a-f]{24})?$'),
-  environment text not null check (char_length(environment) between 1 and 100),
+  environment text not null check (char_length(environment) between 1 and 100 and environment ~ '^[A-Za-z0-9 _./-]+$'),
   state text not null check (state in ('deploying', 'deployed', 'failed')),
-  url text check (url is null or (char_length(url) <= 2000 and url ~* '^https?://')),
+  url text check (url is null or (char_length(url) <= 2000 and url ~* '^https://')),
   status_id bigint not null default 0 check (status_id >= 0),
   created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
+  updated_at timestamptz not null default now(),
+  unique (id, project_id),
+  foreign key (link_id, project_id) references github_link (id, project_id) on delete cascade
 );
 create unique index github_deploy_once on github_deploy (link_id, deployment_id);
 create index github_deploy_by_sha on github_deploy (link_id, sha);
@@ -225,9 +232,11 @@ grant select, insert, update, delete on github_deploy to tracker_app;
 create table github_deploy_pull (
   workspace_id uuid not null references workspace(id),
   project_id uuid not null references project(id) on delete cascade,
-  deploy_id uuid not null references github_deploy(id) on delete cascade,
-  pull_id uuid not null references github_pull(id) on delete cascade,
-  primary key (deploy_id, pull_id)
+  deploy_id uuid not null,
+  pull_id uuid not null,
+  primary key (deploy_id, pull_id),
+  foreign key (deploy_id, project_id) references github_deploy (id, project_id) on delete cascade,
+  foreign key (pull_id, project_id) references github_pull (id, project_id) on delete cascade
 );
 create index github_deploy_pull_by_pull on github_deploy_pull (pull_id);
 alter table github_deploy_pull enable row level security;
@@ -239,3 +248,44 @@ create policy gdp_in_project on github_deploy_pull for all to tracker_app
               and (current_workspace() is null or workspace_id = current_workspace())
               and project_id in (select visible_projects()));
 grant select, insert, update, delete on github_deploy_pull to tracker_app;
+
+/* ------------------------------------------- a failed deploy wakes an agent */
+
+/*
+ * The hop a failed deploy's wake is, for the agent it would wake on a task.
+ * The wake
+ * is no person's hand-off: the agent may have merged the pull request
+ * itself, and a wake at 0 would let it merge a fix, fail again and be woken
+ * again for ever. So it is counted as `agent_chain` (migration 259) counts
+ * for the agent itself: one more than the highest count that reached it
+ * since a person last handed it something, within the day, at least 1.
+ * And how many deploy wakes it had on this task in the day, which the
+ * caller caps. Asked as the person the wake is made as, about an agent of
+ * the current workspace only; anything else answers nothing.
+ */
+create function agent_deploy_hop(p_agent uuid, p_task uuid) returns table(chain int, wakes int)
+language plpgsql stable security definer set search_path = public, pg_temp as $$
+declare
+  ws uuid := current_workspace();
+  since timestamptz;
+begin
+  if ws is null or not is_member(ws) or not exists (
+       select 1 from agent g join membership m on m.actor_id = g.actor_id and m.workspace_id = ws and m.deleted_at is null
+       where g.actor_id = p_agent and g.deleted_at is null) then
+    return;
+  end if;
+  select max(n.created_at) into since from notification n
+   where n.actor_id = p_agent and n.workspace_id = ws and n.chain = 0
+     and n.reason in ('assigned', 'mentioned') and n.deleted_at is null
+     and n.created_at > now() - interval '1 day';
+  return query
+    select coalesce((select max(n.chain) from notification n
+                      where n.actor_id = p_agent and n.workspace_id = ws and n.chain >= 1 and n.deleted_at is null
+                        and n.reason in ('assigned', 'mentioned', 'replied')
+                        and n.created_at > coalesce(since, now() - interval '1 day')), 0) + 1,
+           (select count(*)::int from notification n
+             where n.actor_id = p_agent and n.workspace_id = ws and n.object_type = 'task' and n.object_id = p_task
+               and n.kind = 'deploy_failed' and n.created_at > now() - interval '1 day');
+end $$;
+revoke all on function agent_deploy_hop(uuid, uuid) from public;
+grant execute on function agent_deploy_hop(uuid, uuid) to tracker_app;

@@ -116,9 +116,12 @@ export const LINES = (language: Language) =>
       /* The environment, GitHub's word for
          where it went, and never the pull request's title. */
       deployFailed: [
-        (environment: string) => `The deploy to ${environment} failed`,
-        (environment: string) => `Le déploiement sur ${environment} a échoué`,
+        (environment: string) => `Deploy to ${environment} failed`,
+        (environment: string) => `Échec du déploiement sur ${environment}`,
       ],
+      /* What an agent woken by it is told: no environment, which is
+         GitHub's text and nobody here wrote. */
+      deployFailedAgent: ['A deploy of this task failed', 'Un déploiement de cette tâche a échoué'],
       /* Never the question itself: a push
          puts the line on a lock screen. */
       asked: [(who: string) => `${who} asked a question`, (who: string) => `${who} a posé une question`],
@@ -392,6 +395,11 @@ export async function notify(
         being what stops a loop.
         The caller has asked `task_passes` already. */
     passed?: boolean
+    /** A wake no person handed — a failed deploy's:
+        the hop the caller counted for the agent (`agent_deploy_hop`), at
+        least 1, written on the note in place of the person's 0, so the
+        chain goes on counting and the backstop counts it. */
+    hop?: number
     /** A person's own giving of a task, while it may still be being
         written: the agents it wakes wait until the task has had no change
         for a minute since `since`, its last change before this write. */
@@ -537,6 +545,15 @@ export async function notify(
          agent's id could name it as often as they liked (migration 259). */
       for (const a of agents) targets.delete(a.actor_id)
       await tx`select set_config('app.agent_chain', 'none', true)`
+    } else if (!ctx.agent && about.hop !== undefined) {
+      /* Made as a person, handed by nobody: the caller's count, and the
+         backstop over it. The caller has stopped it at three already. */
+      if (waking.length && (await lately()) >= HANDOFFS_PER_HOUR) {
+        for (const a of agents) targets.delete(a.actor_id)
+        await chainStopped(tx, ctx, about.objectType, about.objectId, waking, 'cap')
+      } else {
+        await tx`select set_config('app.agent_chain', ${String(Math.max(1, Math.floor(about.hop)))}, true)`
+      }
     } else if (!ctx.agent) {
       /* A person's own token handing work to agents is 0, but counted by
          the backstop: a loop of tools driven by somebody's token is a loop. */

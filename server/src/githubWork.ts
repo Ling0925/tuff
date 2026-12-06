@@ -6,7 +6,7 @@ import { fromInside } from './http/limits.js'
 import { asInstallation, forwardTo, GithubRefused, handlesIn } from './github.js'
 import { fromComment, fromIssue, fromSubIssue, Later as IssuesLater, linkerCan } from './githubIssues.js'
 import { publish, publishTo } from './realtime.js'
-import { deployFailed } from './githubDeploys.js'
+import { deployFailed, environmentOf } from './githubDeploys.js'
 
 /**
  * What GitHub said, applied.
@@ -185,7 +185,8 @@ async function pull(r: Linked, p: Record<string, any>): Promise<void> {
     /* Merged on GitHub itself: the agent's approvals folded as a merge
        pressed here folds them, and the tasks whose agent asked to merge
        this one go to done with those it says it closes. */
-    const asked = e_action(p) === 'closed' ? await mergedOnGithub(r, pr, p, tasks) : []
+    const intoDefault = typeof pr.base?.ref === 'string' && pr.base.ref === p.repository?.default_branch
+    const asked = e_action(p) === 'closed' && intoDefault ? await mergedOnGithub(r, pr, p, tasks) : []
     await move(
       r,
       [...new Set([...tasks.filter((t) => t.closes).map((t) => t.id), ...asked])],
@@ -295,6 +296,8 @@ async function move(r: Linked, ids: string[], wants: string[]): Promise<void> {
    with `[bot]` after it). */
 const SHA = /^[0-9a-f]{40}([0-9a-f]{24})?$/
 const LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})(?:\[bot\])?$/
+/* A branch name as it goes into a compare's address unescaped. */
+const BRANCH = /^[A-Za-z0-9._/-]{1,200}$/
 
 /**
  * A pull request merged on GitHub itself.
@@ -354,9 +357,9 @@ async function heard(tx: Tx, r: Linked, taskId: string): Promise<void> {
 const CARRIED_DAYS = 7
 const COMPARED_MOST = 5
 
-/** The address a deploy is at, or its log: a web address, or nothing. */
+/** The address a deploy is at, or its log: a secure web address, or nothing. */
 function web(u: unknown): string | null {
-  if (typeof u !== 'string' || u.length > 2000 || !/^https?:\/\//i.test(u)) return null
+  if (typeof u !== 'string' || u.length > 2000 || !/^https:\/\//i.test(u)) return null
   try {
     return new URL(u).href
   } catch {
@@ -379,12 +382,18 @@ async function deployment(r: Linked, installation: number, event: string, p: Rec
   const id = Number(d?.id)
   if (!Number.isSafeInteger(id) || id <= 0 || typeof d?.sha !== 'string' || !SHA.test(d.sha)) return
   const sha = d.sha as string
-  /* The default branch only — named, or as a commit — and never a preview. */
-  const branch = typeof p.repository?.default_branch === 'string' ? (p.repository.default_branch as string) : null
+  /* The default branch only — named, or as a commit on it — and never a preview. */
+  const branch =
+    typeof p.repository?.default_branch === 'string' && BRANCH.test(p.repository.default_branch)
+      ? (p.repository.default_branch as string)
+      : null
   const ref = typeof d.ref === 'string' ? (d.ref as string) : ''
-  if (!branch || !(ref === branch || ref === `refs/heads/${branch}` || SHA.test(ref))) return
+  const named = ref === branch || ref === `refs/heads/${branch}`
+  if (!branch || !(named || SHA.test(ref))) return
   if (d.transient_environment === true) return
-  const environment = (typeof d.environment === 'string' ? d.environment.trim() : '').slice(0, 100) || 'production'
+  const environment = environmentOf(d.environment)
+  const full = p.repository?.full_name
+  const fullName = typeof full === 'string' && /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(full) ? full : null
 
   let state: 'deploying' | 'deployed' | 'failed'
   let url: string | null = null
@@ -401,7 +410,26 @@ async function deployment(r: Linked, installation: number, event: string, p: Rec
     else return
     const n = Number(s.id)
     statusId = Number.isSafeInteger(n) && n > 0 ? n : 1
-    url = state === 'deployed' ? (web(s.environment_url) ?? web(s.target_url)) : (web(s.log_url) ?? web(s.target_url))
+    /* Each state its own address: deployed, where it is live, and nothing
+       else; deploying or failed, its log. */
+    url = state === 'deployed' ? web(s.environment_url) : (web(s.log_url) ?? web(s.target_url))
+  }
+
+  /* A deploy named by a commit rather than the branch is believed only when
+     GitHub says that commit is on the default branch — the branch is that
+     commit or ahead of it. A preview of a feature branch is a commit ahead
+     of every merge too, and would otherwise carry them all. Asked once, the
+     first time the deployment is heard of. */
+  if (!named) {
+    const [known] = await asLinker(
+      r,
+      (tx) => tx`select 1 from github_deploy where link_id = ${r.link_id} and deployment_id = ${id}`,
+    )
+    if (!known) {
+      if (!fullName) return
+      const on = await compared(installation, fullName, branch, sha)
+      if (on !== 'identical' && on !== 'behind') return
+    }
   }
 
   const kept = await asLinker(r, async (tx) => {
@@ -409,7 +437,7 @@ async function deployment(r: Linked, installation: number, event: string, p: Rec
       insert into github_deploy (id, workspace_id, project_id, link_id, deployment_id, sha, environment, state, url, status_id)
       values (${uuidv7()}, ${r.workspace_id}, ${r.project_id}, ${r.link_id}, ${id}, ${sha}, ${environment}, ${state}, ${url}, ${statusId})
       on conflict (link_id, deployment_id) do update set
-        state = excluded.state, url = coalesce(excluded.url, github_deploy.url),
+        state = excluded.state, url = excluded.url,
         status_id = excluded.status_id, updated_at = now()
         where excluded.status_id > github_deploy.status_id
       returning id`
@@ -431,23 +459,18 @@ async function deployment(r: Linked, installation: number, event: string, p: Rec
     return { id: now!.id, state: now!.state, changed: Boolean(row), waiting }
   })
 
+  /* A status heard twice, or one older than the one kept, changes nothing
+     and asks GitHub nothing. */
+  if (!kept.changed) return
   const carried = kept.waiting.filter((w) => w.merge_sha === sha).map((w) => w.id)
-  const full = p.repository?.full_name
-  const fullName = typeof full === 'string' && /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(full) ? full : null
   for (const w of kept.waiting.filter((w) => w.merge_sha !== sha).slice(0, COMPARED_MOST)) {
     if (!fullName) break
     /* GitHub's own answer to whether the deployed commit holds the merge:
        `ahead` or `identical` from the merge to it. Anything else, or no
        answer, carries nothing. */
-    const holds = await asInstallation<{ status?: string }>(installation, `/repos/${fullName}/compare/${w.merge_sha}...${sha}?per_page=1`)
-      .then((c) => c?.status === 'ahead' || c?.status === 'identical')
-      .catch((e) => {
-        if (!(e instanceof GithubRefused)) throw e
-        return false
-      })
-    if (holds) carried.push(w.id)
+    const holds = await compared(installation, fullName, w.merge_sha, sha)
+    if (holds === 'ahead' || holds === 'identical') carried.push(w.id)
   }
-  if (!kept.changed && !carried.length) return
   const touched = await asLinker(r, async (tx) => {
     for (const pullId of carried) {
       await tx`
@@ -463,6 +486,24 @@ async function deployment(r: Linked, installation: number, event: string, p: Rec
     return tasks.length
   })
   if (touched && kept.state === 'failed') await tellFailed(r, kept.id)
+}
+
+/**
+ * How GitHub compares two commits of the repository — `ahead`, `behind`,
+ * `identical` or `diverged` from `base` to `head` — or null for any refusal,
+ * failure or timeout: an answer not had carries nothing. One commit a page,
+ * the least the compare will send; it still lists the changed files, which
+ * no smaller call says.
+ */
+async function compared(installation: number, fullName: string, base: string, head: string): Promise<string | null> {
+  try {
+    const c = await asInstallation<{ status?: unknown }>(installation, `/repos/${fullName}/compare/${base}...${head}?per_page=1`)
+    return typeof c?.status === 'string' ? c.status : null
+  } catch (e) {
+    /* GitHub saying no — an unknown commit, say — is an answer; anything else is worth a line. */
+    if (!(e instanceof GithubRefused)) console.error('github: a compare was not answered', fullName, e instanceof Error ? e.message : e)
+    return null
+  }
 }
 
 /** A pull request just said merged: the deploys of its commit already known carry it. */

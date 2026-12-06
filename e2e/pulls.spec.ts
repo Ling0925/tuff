@@ -360,6 +360,8 @@ test('a merged pull request says where it was deployed, or that the deploy faile
     await expect(deployed).toHaveText('Deployed to production', { useInnerText: true })
     await expect(deployed).toHaveAttribute('data-deploy', 'deployed')
     await expect(deployed).toHaveAttribute('href', 'https://website.example.com/')
+    // The tooltip says where the link goes before it is pressed.
+    await expect(deployed).toHaveAttribute('title', 'Deployed to production — website.example.com')
     const failed = rowOf(numbers[1]!).locator('[data-deploy]')
     await expect(failed).toHaveText('Deploy to production failed', { useInnerText: true })
     await expect(failed).toHaveAttribute('href', 'https://railway.app/project/logs/1')

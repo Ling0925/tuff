@@ -1,6 +1,6 @@
 import { withActor } from './db.js'
 import { contextOf } from './auth/context.js'
-import { LINES, notify, tellDeployFailed } from './notify.js'
+import { CHAIN_MOST, LINES, notify, tellDeployFailed } from './notify.js'
 import { agentsAmong } from './schedule.js'
 
 /**
@@ -9,10 +9,27 @@ import { agentsAmong } from './schedule.js'
  * The people on the task — its assignees and its author — each told as
  * themselves (`tellDeployFailed`), and the agents it is given to woken, as
  * an assignment is, through `notify`: as the person who let the code in,
- * so whom the agent takes work from, its plan, the chain and every cap are
- * asked as for any wake. Never as GitHub: what GitHub causes wakes no
- * agent by itself (migration 259).
+ * so whom the agent takes work from, its plan and every cap are asked as
+ * for any wake. Never as GitHub: what GitHub causes wakes no agent by
+ * itself (migration 259).
+ *
+ * And never at 0. The agent may have merged the pull request itself, and a
+ * person's 0 would let it merge a fix, fail again and be woken again for
+ * ever. The wake is a hop, counted from the highest count that reached the
+ * agent since a person last handed it something (`agent_deploy_hop`, at
+ * least 1): the third in a row is not made, and the people, told of the
+ * failure already, are where it stops. And at most `DEPLOY_WAKES_PER_DAY`
+ * of them an agent and a task in a day, however often a person restarts
+ * the chain between.
  */
+export const DEPLOY_WAKES_PER_DAY = 3
+
+/** GitHub's name for where it went, only in plain characters; `production` otherwise. */
+export function environmentOf(said: unknown): string {
+  const s = typeof said === 'string' ? said.trim() : ''
+  return s.length >= 1 && s.length <= 100 && /^[A-Za-z0-9 _./-]+$/.test(s) ? s : 'production'
+}
+
 export async function deployFailed(
   r: { workspace_id: string; linked_by: string },
   task: { id: string; author_id: string; assignee_ids: string[] },
@@ -43,13 +60,16 @@ export async function deployFailed(
       if (!reads?.ok) return false
       const [stopped] = await tx`select 1 from agent_stop where object_id = ${task.id} and agent_id = ${agent}`
       if (stopped) return false
+      const [hop] = await tx<{ chain: number; wakes: number }[]>`select * from agent_deploy_hop(${agent}, ${task.id})`
+      if (!hop || hop.chain >= CHAIN_MOST || hop.wakes >= DEPLOY_WAKES_PER_DAY) return false
       await notify(tx, ctx, {
         objectType: 'task',
         objectId: task.id,
         assignees: [agent],
         watchers: false,
         kind: 'deploy_failed',
-        whatFor: { assigned: (l) => LINES(l).deployFailed(environment) },
+        hop: hop.chain,
+        whatFor: { assigned: (l) => LINES(l).deployFailedAgent },
       })
       return true
     }).catch((e) => {

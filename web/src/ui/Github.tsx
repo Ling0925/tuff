@@ -768,6 +768,15 @@ function ChecksMark({ p }: { p: PullOnTask }) {
  * environment, or the deploy's log, on its own; a phone keeps the word and
  * drops the environment.
  */
+/** Where a deploy's link goes, said in its tooltip before it is pressed. */
+function hostOf(url: string): string {
+  try {
+    return new URL(url).host
+  } catch {
+    return url
+  }
+}
+
 function Deploys({ deploys }: { deploys: PullDeploy[] }) {
   const shown = deploys.filter((d) => d.state === 'deploying' || d.state === 'deployed' || d.state === 'failed').slice(0, 2)
   if (!shown.length) return null
@@ -804,7 +813,7 @@ function Deploys({ deploys }: { deploys: PullDeploy[] }) {
             href={d.url}
             target="_blank"
             rel="noreferrer"
-            title={long}
+            title={`${long} — ${hostOf(d.url)}`}
             className={`${look} mouse:hover:underline`}
             style={style}
           >

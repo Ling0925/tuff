@@ -47,9 +47,10 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
   sent.push({ method, path, body })
   const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { 'content-type': 'application/json' } })
   if (path.endsWith('/access_tokens')) return json({ token: 'inst-token', expires_at: new Date(Date.now() + 3600_000).toISOString() }, 201)
-  const c = /\/compare\/([0-9a-f]+)\.\.\.([0-9a-f]+)/.exec(path)
+  const c = /\/compare\/([A-Za-z0-9_/-]+)\.\.\.([0-9a-f]+)/.exec(path)
   if (c) {
     const status = compare.get(`${c[1]}...${c[2]}`)
+    if (status === 'throw') throw new TypeError('fetch failed')
     return status ? json({ status }) : json({ message: 'Not Found' }, 404)
   }
   return json({ message: 'Not Found' }, 404)
@@ -243,7 +244,7 @@ test('merged on github.com: the approval naming it folds, an unused Approve is s
   assert.equal(got.body.closed_merged, true)
 })
 
-test('a merge in a repository the project is not linked to, or under another workspace’s installation, changes nothing', async () => {
+test('a merge in a repository the project is not linked to, under another workspace’s installation, or into another branch, changes nothing', async () => {
   const s = await setUp()
   const live = await s.ask('Merge #7 into main')
   await told('pull_request', { action: 'opened', ...s.pr(7) })
@@ -259,6 +260,8 @@ test('a merge in a repository the project is not linked to, or under another wor
              values (${uuidv7()}, ${other.workspaceId}, ${theirs}, 'evil', 'Organization', ${other.ctx.actorId})`
   })
   await told('pull_request', { ...s.merged(7, sha('b')), installation: { id: theirs } })
+  // Our own repository, merged into another branch than its default.
+  await told('pull_request', s.merged(7, sha('b'), { base: { ref: 'develop', repo: { id: s.repo } } }))
 
   const q = (await send('GET', `/api/comments/${live}/answer`, s.bossT)).body
   assert.equal(q.closed_why ?? null, null, 'the approval is still open')
@@ -319,17 +322,75 @@ test('the deploy of the merge commit is drawn on the task: deploying, then deplo
   const [d] = await deploys()
   assert.deepEqual({ ...d, at: undefined }, { environment: 'production', state: 'deployed', url: 'https://web.example.com/', at: undefined })
 
-  // A link only to a web address.
+  // A link only to a secure web address.
   await told(
     'deployment_status',
     s.deploy('deployment_status', 102, sha('c'), { environment: 'staging' }, { state: 'success', environment_url: 'javascript:alert(1)' }),
   )
-  const staging = (await deploys()).find((x) => x.environment === 'staging')!
-  assert.equal(staging.url, null)
+  assert.equal((await deploys()).find((x) => x.environment === 'staging')!.url, null)
+  await told(
+    'deployment_status',
+    s.deploy('deployment_status', 103, sha('c'), { environment: 'qa' }, { state: 'success', environment_url: 'http://qa.example.com' }),
+  )
+  assert.equal((await deploys()).find((x) => x.environment === 'qa')!.url, null)
+
+  // Each state its own address: the log while it deploys, and once deployed
+  // the live address or nothing — never the log it had.
+  await told(
+    'deployment_status',
+    s.deploy('deployment_status', 104, sha('c'), { environment: 'eu' }, { state: 'in_progress', log_url: 'https://ci.example.com/104' }),
+  )
+  assert.equal((await deploys()).find((x) => x.environment === 'eu')!.url, 'https://ci.example.com/104')
+  await told(
+    'deployment_status',
+    s.deploy('deployment_status', 104, sha('c'), { environment: 'eu' }, { state: 'success', target_url: 'https://ci.example.com/104', x: 1 }),
+  )
+  const eu = (await deploys()).find((x) => x.environment === 'eu')!
+  assert.deepEqual([eu.state, eu.url], ['deployed', null])
+
+  // An environment in anything but plain characters is said as production.
+  await told('deployment', s.deploy('deployment', 105, sha('c'), { environment: 'prod\u202e<b>evil</b>' }))
+  assert.ok(!(await deploys()).some((x) => x.environment.includes('<') || x.environment.includes('\u202e')))
+  assert.equal((await deploys()).find((x) => x.environment === 'production')!.state, 'deploying')
 
   // Nothing was asked of GitHub's Deployments API, and nothing was written there.
   assert.ok(!sent.some((x) => x.path.includes('/deployments')))
   assert.ok(!sent.some((x) => x.method !== 'GET' && !x.path.endsWith('/access_tokens')))
+})
+
+test('a deploy named by a commit counts only when that commit is on the default branch', async () => {
+  const s = await setUp()
+  await told('pull_request', { action: 'opened', ...s.pr(17) })
+  await told('pull_request', s.merged(17, sha('1')))
+  const deploys = async () =>
+    ((await send('GET', `/api/tasks/${s.t}`, s.bossT)).body.github.pulls as Record<string, any>[]).find((p) => p.number === 17)!
+      .deploys as { environment: string; state: string }[]
+  // A preview of a feature branch, by its commit: ahead of the merge, and ahead of main too.
+  compare.set(`${sha('1')}...${sha('2')}`, 'ahead')
+  compare.set(`main...${sha('2')}`, 'ahead')
+  await told('deployment_status', s.deploy('deployment_status', 401, sha('2'), { ref: sha('2') }, { state: 'failure' }))
+  // GitHub not answering, or failing, is not a yes either.
+  compare.set(`${sha('1')}...${sha('3')}`, 'ahead')
+  compare.set(`main...${sha('3')}`, 'throw')
+  await told('deployment_status', s.deploy('deployment_status', 402, sha('3'), { ref: sha('3') }, { state: 'failure' }))
+  assert.deepEqual(await deploys(), [])
+  const kept = await asTableOwner()`select 1 from github_deploy where deployment_id in (401, 402) and project_id = ${s.a}`
+  assert.equal(kept.length, 0, 'neither is kept')
+  assert.equal((await asTableOwner()`select 1 from notification where object_id = ${s.t} and kind = 'deploy_failed'`).length, 0)
+
+  // A commit main has reached: believed, and carried.
+  compare.set(`${sha('1')}...${sha('4')}`, 'ahead')
+  compare.set(`main...${sha('4')}`, 'behind')
+  await told('deployment_status', s.deploy('deployment_status', 403, sha('4'), { ref: sha('4') }, { state: 'success', environment_url: 'https://web.example.com' }))
+  assert.deepEqual((await deploys()).map((d) => [d.environment, d.state]), [['production', 'deployed']])
+
+  // A carrying compare that fails carries nothing and stops nothing else.
+  compare.set(`main...${sha('5')}`, 'identical')
+  compare.set(`${sha('1')}...${sha('5')}`, 'throw')
+  await told('deployment_status', s.deploy('deployment_status', 404, sha('5'), { ref: sha('5'), environment: 'staging' }, { state: 'success' }))
+  const [d] = await asTableOwner()<{ id: string }[]>`select id from github_deploy where deployment_id = 404 and project_id = ${s.a}`
+  assert.ok(d, 'the deploy is kept')
+  assert.equal((await asTableOwner()`select 1 from github_deploy_pull where deploy_id = ${d!.id}`).length, 0)
 })
 
 test('a failed deploy tells the people on the task once, and wakes its agent as whoever merged it', async () => {
@@ -360,10 +421,65 @@ test('a failed deploy tells the people on the task once, and wakes its agent as 
     first.filter((n) => n.reason === 'assigned').map((n) => n.actor_id),
     [s.agent.id],
   )
+  // The agent is told what failed, never GitHub's name for where.
+  const [woke] = await asTableOwner()<{ what: string; chain: number }[]>`
+    select what, chain from notification where object_id = ${s.t} and kind = 'deploy_failed' and actor_id = ${s.agent.id}`
+  assert.equal(woke!.what, 'A deploy of this task failed')
+  assert.equal(woke!.chain, 1, 'a hop, never a person’s 0')
+  const [person] = await asTableOwner()<{ what: string }[]>`
+    select what from notification where object_id = ${s.t} and kind = 'deploy_failed' and actor_id = ${s.ed.actorId}`
+  assert.equal(person!.what, 'Deploy to production failed')
 
   // Failing again within the hour tells nobody again.
   await told('deployment_status', s.deploy('deployment_status', 202, sha('e'), {}, { state: 'error' }))
   assert.equal((await notes()).length, first.length)
+})
+
+test('an agent merging and failing over and over is woken twice, then the chain stops it; and three deploy wakes a day at most', async () => {
+  const s = await setUp()
+  const wakes = async () =>
+    (await asTableOwner()<{ chain: number }[]>`
+      select chain from notification where object_id = ${s.t} and kind = 'deploy_failed' and actor_id = ${s.agent.id}
+      order by created_at`).map((n) => n.chain)
+  const told_ = async () =>
+    (await asTableOwner()`select 1 from notification where object_id = ${s.t} and kind = 'deploy_failed' and actor_id = ${s.ed.actorId}`).length
+  /* Each round: a pull request on the task, merged (the press records who),
+     and its deploy failing — each its own pull request, so the hour's
+     limit on telling does not hold it. */
+  let n = 30
+  const round = async () => {
+    n++
+    const at = (n % 10).toString(16).repeat(40).slice(0, 40)
+    const merge = `${'c'.repeat(38)}${n}`.slice(-40)
+    await told('pull_request', { action: 'opened', ...s.pr(n, { head: { ref: `tuf-${n}`, sha: at, label: `acme:tuf-${n}`, repo: { id: s.repo } } }) })
+    await withActor(
+      s.boss.ctx.actorId,
+      (tx) => tx`update github_pull set state = 'merged', merged_by = ${s.boss.ctx.actorId} where number = ${n} and project_id = ${s.a}`,
+    )
+    await told('pull_request', s.merged(n, merge))
+    await told('deployment_status', s.deploy('deployment_status', 500 + n, merge, {}, { state: 'failure' }))
+  }
+  await round()
+  await round()
+  assert.deepEqual(await wakes(), [1, 2])
+  // The third in a row is not made; the people still hear of every failure.
+  await round()
+  assert.deepEqual(await wakes(), [1, 2])
+  assert.equal(await told_(), 3)
+
+  // A person hands the agent the task again: the chain starts over, and
+  // the day's deploy wakes are still counted.
+  const handBack = async () => {
+    assert.equal((await send('PATCH', `/api/tasks/${s.t}`, s.bossT, { assignee_ids: [s.ed.actorId] })).status, 200)
+    assert.equal((await send('PATCH', `/api/tasks/${s.t}`, s.bossT, { assignee_ids: [s.ed.actorId, s.agent.id] })).status, 200)
+  }
+  await handBack()
+  await round()
+  assert.deepEqual(await wakes(), [1, 2, 1])
+  await handBack()
+  await round()
+  assert.deepEqual(await wakes(), [1, 2, 1], 'three deploy wakes on the task today: no fourth')
+  assert.equal(await told_(), 5)
 })
 
 test('a failed deploy a later one already replaced tells nobody', async () => {
