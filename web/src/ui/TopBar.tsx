@@ -80,8 +80,8 @@ export function ThemeButton({ row = false, tall = false }: { row?: boolean; tall
       title={THEME_SAID[theme]}
       aria-label={THEME_SAID[theme]}
       onClick={next}
-      className="flex size-8 shrink-0 items-center justify-center text-ink-2"
-      style={{ borderRadius: 'var(--r-row)' }}
+      className="flex size-8 shrink-0 items-center justify-center text-ink-2 transition-colors hover:text-ink"
+      style={{ borderRadius: 9999 }}
     >
       <Icon name={THEME_ICON[theme]} size={16} />
     </button>
@@ -353,7 +353,9 @@ export function TopBar({
         pressed many times a day by somebody who knows where it is, and the
         pencil read as editing to somebody who did not. The word fits now
         that the button stands right of search rather than beside the
-        workspace's name. Flat, like its neighbours — raised, it was the
+        workspace's name. Round under the pointer, as the bell and the
+        theme beside it are, by decision the same day: the glyphs
+        on the right are round things — the face at their end is one. Flat, like its neighbours — raised, it was the
         one lit thing in a row of quiet ones, which is a lot of weight for a
         button standing beside a bell.
       */}
@@ -367,8 +369,8 @@ export function TopBar({
           data-touch
           title={MORE.newTaskTip}
           onClick={onMake}
-          className="flex h-8 shrink-0 items-center gap-2 px-2 text-sm font-medium text-ink-2"
-          style={{ borderRadius: 'var(--r-row)' }}
+          className="flex h-8 shrink-0 items-center gap-2 px-3 text-sm font-medium text-ink-2 transition-colors hover:text-ink"
+          style={{ borderRadius: 9999 }}
         >
           <Icon name="compose" size={16} />
           <span className="whitespace-nowrap">{MAKE.newTask}</span>
@@ -384,9 +386,9 @@ export function TopBar({
         aria-label={waiting > 0 ? W.unread(waiting) : W.notifications}
         title={HEADS.notifications}
         onClick={() => onView('notifications')}
-        className="relative flex size-8 shrink-0 items-center justify-center text-ink-2"
+        className="relative flex size-8 shrink-0 items-center justify-center text-ink-2 transition-colors hover:text-ink"
         style={{
-          borderRadius: 'var(--r-row)',
+          borderRadius: 9999,
           background: view === 'notifications' ? 'var(--hover)' : undefined,
         }}
       >
