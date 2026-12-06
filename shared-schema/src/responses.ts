@@ -387,11 +387,15 @@ export const CommentOnObject = Comment.partial({
       same kind, or `closed` by the agent that asked. Null while it is open. */
   closed_at: z.string().nullable().optional(),
   closed_why: z.enum(['replaced', 'closed']).nullable().optional(),
-  /** Closed because a person merged the task's pull request here — a
-      `github.merge` approval, folded; `closed_why` says `closed` with it. */
+  /** Closed because the task's pull request was merged — pressed here
+       or on GitHub itself
+       — a `github.merge` approval,
+      folded; `closed_why` says `closed` with it. */
   closed_merged: z.boolean().nullable().optional(),
   /** The pull request whose merge folded it, with `closed_merged`. */
   merged_pull: z.number().int().nullable().optional(),
+  /** Who closed it: a person's name, or for a merge on GitHub `@login`
+      (`GitHub` when GitHub named nobody). */
   closed_by_name: z.string().nullable().optional(),
 })
 
@@ -1777,8 +1781,27 @@ export const PullOnTask = z.object({
   /** Whose branch it is — GitHub's `owner:branch` — and whether a fork's, which is never merged from Tuff. */
   head_label: z.string().nullable().optional(),
   from_fork: z.boolean().nullable().optional(),
+  /**
+   * After the merge into the default branch, the latest deploy GitHub
+   * reported carrying it in each environment, newest first.
+   * Absent from a server from before it.
+   */
+  deploys: z.array(z.lazy(() => PullDeploy)).optional(),
 })
 export type PullOnTask = z.infer<typeof PullOnTask>
+
+/** One environment's latest deploy of a merged pull request. */
+export const PullDeploy = z.object({
+  /** GitHub's name for where it went: `production`, `staging`. */
+  environment: z.string(),
+  /** `deploying`, `deployed` or `failed`. A string, so a word added later decodes. */
+  state: z.string(),
+  /** Where it is (deployed), or its log (deploying, failed); an http(s) address or null. */
+  url: z.string().nullable(),
+  /** When GitHub last said how it stands. */
+  at: z.string(),
+})
+export type PullDeploy = z.infer<typeof PullDeploy>
 
 /**
  * A pull request as GitHub has it now, read as the person for the merge
@@ -1836,7 +1859,7 @@ export type PullMerged = z.infer<typeof PullMerged>
  */
 export const NotificationInInbox = z.object({
   id: Uuid,
-  /** Why it is here: `mentioned`, `assigned`, `subscribed`, `due`, `replied`, `posted`, `joined`, `added`, `shared`, `reminder`, `unblocked`, `asked`, `unsent`. */
+  /** Why it is here: `mentioned`, `assigned`, `subscribed`, `due`, `replied`, `posted`, `joined`, `added`, `shared`, `reminder`, `unblocked`, `asked`, `unsent`, `deploy_failed`. */
   reason: z.string(),
   object_type: z.string(),
   object_id: Uuid,

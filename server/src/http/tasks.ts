@@ -1219,7 +1219,16 @@ tasks.get('/tasks/:id', async (c) => {
                 repository's, which a merge from here needs — as the
                 merge itself asks it. */
              (l.deleted_at is null and l.stopped_at is null and l.project_id = p.project_id
-              and l.project_id = (select project_id from task where id = ${id})) as linked
+              and l.project_id = (select project_id from task where id = ${id})) as linked,
+             /* After the merge, the latest deploy carrying it in each
+                environment, newest first. */
+             coalesce((
+               select json_agg(json_build_object('environment', d.environment, 'state', d.state, 'url', d.url,
+                                                 'at', d.updated_at) order by d.deployment_id desc)
+               from (select distinct on (x.environment) x.environment, x.state, x.url, x.updated_at, x.deployment_id
+                     from github_deploy_pull dp join github_deploy x on x.id = dp.deploy_id
+                     where dp.pull_id = p.id
+                     order by x.environment, x.deployment_id desc) d), '[]') as deploys
       from github_pull_task pt
       join github_pull p on p.id = pt.pull_id
       join github_link l on l.id = p.link_id

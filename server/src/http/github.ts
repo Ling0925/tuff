@@ -69,6 +69,10 @@ githubHooks.post('/hooks/github', async (c) => {
     'issues',
     'issue_comment',
     'sub_issues',
+    /* A deploy and how it stands — sent only to an installation that
+       accepted Deployments: read. */
+    'deployment',
+    'deployment_status',
   ]
   if (!kept.includes(event)) return c.json({ ok: true, ignored: true }, 202)
   await withoutActor(

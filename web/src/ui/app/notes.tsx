@@ -23,6 +23,7 @@ export type Note = {
     | 'unblocked'
     | 'asked'
     | 'unsent'
+    | 'deploy_failed'
   object_type: string
   /** What happened, in the product's words — `docs/specs/notifications.md`. */
   what?: string | null
@@ -312,6 +313,7 @@ const REASON: Record<Note['reason'], { icon: IconName; said: string }> = {
   unblocked: { icon: 'wait', said: W.unblocked },
   asked: { icon: 'flag', said: W.asked },
   unsent: { icon: 'clock', said: W.unsent },
+  deploy_failed: { icon: 'close', said: W.deployFailed },
 }
 
 /* What somebody did, after their name, for a note with no line of its own. */
@@ -376,6 +378,8 @@ const BY_REASON: Record<Note['reason'], { icon: IconName; tone: string }> = {
   asked: { icon: 'flag', tone: 'var(--accent)' },
   /* A message you scheduled did not go: it waits on you. */
   unsent: { icon: 'clock', tone: 'var(--danger)' },
+  /* The deploy of its merged pull request failed. */
+  deploy_failed: { icon: 'close', tone: 'var(--danger)' },
 }
 function glyphOf(n: Note): { icon: IconName; tone: string } {
   /* An event: put on it, moved, cancelled. */

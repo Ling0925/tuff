@@ -6344,6 +6344,35 @@
             "boolean",
             "null"
           ]
+        },
+        "deploys": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "environment": {
+                "type": "string"
+              },
+              "state": {
+                "type": "string"
+              },
+              "url": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "at": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "environment",
+              "state",
+              "url",
+              "at"
+            ]
+          }
         }
       },
       "required": [

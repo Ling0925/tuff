@@ -309,7 +309,9 @@ export async function commentsIn(tx: Tx, objectType: ObjectKind, objectId: strin
                  beside it. */
               c.closed_at, case when c.closed_why = 'merged' then 'closed' else c.closed_why end as closed_why,
               case when c.closed_why = 'merged' then true end as closed_merged, c.closed_pull as merged_pull,
-              cb.name as closed_by_name,
+              /* Merged on GitHub: nobody here closed it, and GitHub's
+                 login says who merged it. */
+              coalesce(cb.name, '@' || c.closed_login, case when c.closed_why = 'merged' then 'GitHub' end) as closed_by_name,
               to_char(c.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as at_key,
               k.n, k.running, k.total
        from kept k

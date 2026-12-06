@@ -250,6 +250,7 @@ export type Due = {
     | 'unblocked'
     | 'asked'
     | 'unsent'
+    | 'deploy_failed'
   object_type: 'post' | 'task' | 'file' | 'message' | 'conversation' | 'actor' | 'project' | 'event'
   object_id: string
   /** What happened, in the product's words — `docs/specs/notifications.md`. */
@@ -273,6 +274,7 @@ const WHY_SAID = {
   unblocked: ['Ready to start', 'Prête à commencer'],
   asked: ['Asked you a question', 'Vous pose une question'],
   unsent: ['Message not sent', 'Message non envoyé'],
+  deploy_failed: ['Deploy failed', 'Échec du déploiement'],
   /* What stands in for a title there is none of. */
   aMessage: ['A message', 'Un message'],
   something: ['Something', 'Sans titre'],

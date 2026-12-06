@@ -6728,6 +6728,7 @@ public enum API {
         public let checks: String?
         public let closes: Bool
         public let deletions: Int?
+        public let deploys: [Deploy]?
         public let draft: Bool
         public let fromFork: Bool?
         public let headLabel: String?
@@ -6746,7 +6747,7 @@ public enum API {
             case authorLogin = "author_login"
             case baseRef = "base_ref"
             case changedFiles = "changed_files"
-            case checks, closes, deletions, draft
+            case checks, closes, deletions, deploys, draft
             case fromFork = "from_fork"
             case headLabel = "head_label"
             case headRef = "head_ref"
@@ -6759,7 +6760,7 @@ public enum API {
             case review, state, title, url
         }
 
-        public init(additions: Int?, authorAvatar: String?, authorLogin: String?, baseRef: String?, changedFiles: Int?, checks: String?, closes: Bool, deletions: Int?, draft: Bool, fromFork: Bool?, headLabel: String?, headRef: String?, linked: Bool?, mergeable: Bool?, mergedAt: String?, mergedByName: String?, mergedLogin: String?, number: Int, repoName: String, review: String?, state: String, title: String, url: String) {
+        public init(additions: Int?, authorAvatar: String?, authorLogin: String?, baseRef: String?, changedFiles: Int?, checks: String?, closes: Bool, deletions: Int?, deploys: [Deploy]?, draft: Bool, fromFork: Bool?, headLabel: String?, headRef: String?, linked: Bool?, mergeable: Bool?, mergedAt: String?, mergedByName: String?, mergedLogin: String?, number: Int, repoName: String, review: String?, state: String, title: String, url: String) {
             self.additions = additions
             self.authorAvatar = authorAvatar
             self.authorLogin = authorLogin
@@ -6768,6 +6769,7 @@ public enum API {
             self.checks = checks
             self.closes = closes
             self.deletions = deletions
+            self.deploys = deploys
             self.draft = draft
             self.fromFork = fromFork
             self.headLabel = headLabel
@@ -6782,6 +6784,19 @@ public enum API {
             self.review = review
             self.state = state
             self.title = title
+            self.url = url
+        }
+    }
+
+    // MARK: - Deploy
+    public struct Deploy: Codable, Sendable {
+        public let at, environment, state: String
+        public let url: String?
+
+        public init(at: String, environment: String, state: String, url: String?) {
+            self.at = at
+            self.environment = environment
+            self.state = state
             self.url = url
         }
     }

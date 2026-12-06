@@ -277,3 +277,118 @@ test('a pull request says its size and conflicts, offers Approve & merge when it
     await sql.end()
   }
 })
+
+/*
+ * After the merge. A merged pull
+ * request's row says where GitHub reported it deployed: an amber dot while
+ * it deploys, GitHub's tick deployed with a link to the environment, a red
+ * cross failed with a link to its log. The rows the deploy events would
+ * have written are written straight in, as above.
+ */
+test('a merged pull request says where it was deployed, or that the deploy failed, each opening its own address', async ({ page }) => {
+  await login(page)
+  await openProject(page, 'Website')
+  const title = `Deploys ${Date.now()}`
+  await add(page, 'new-task', title)
+
+  const sql = postgres(process.env.DATABASE_URL!, { max: 1, onnotice: () => {} })
+  const made: { install?: string; link?: string; pulls: string[]; deploys: string[] } = { pulls: [], deploys: [] }
+  try {
+    const [task] = await sql<{ id: string; workspace_id: string; project_id: string; author_id: string }[]>`
+      select id, workspace_id, project_id, author_id from task where title = ${title} and deleted_at is null`
+    const t = task!
+    const [had] = await sql<{ id: string }[]>`
+      select id from github_install where workspace_id = ${t.workspace_id} and deleted_at is null`
+    let install = had?.id
+    if (!install) {
+      install = randomUUID()
+      await sql`
+        insert into github_install (id, workspace_id, installation_id, account_login, account_type, installed_by)
+        values (${install}, ${t.workspace_id}, ${900_000_000 + Math.floor(Math.random() * 99_999_999)}, 'studio', 'Organization', ${t.author_id})`
+      made.install = install
+    }
+    const [linked] = await sql<{ id: string }[]>`
+      select id from github_link where project_id = ${t.project_id} and deleted_at is null`
+    let link = linked?.id
+    if (!link) {
+      link = randomUUID()
+      await sql`
+        insert into github_link (id, workspace_id, project_id, install_id, repo_id, repo_name, private, linked_by)
+        values (${link}, ${t.workspace_id}, ${t.project_id}, ${install}, ${900_000_000 + Math.floor(Math.random() * 99_999_999)},
+                'studio/website', true, ${t.author_id})`
+      made.link = link
+    }
+    const rows = [
+      { title: 'Sign-in errors say what went wrong', state: 'deployed', url: 'https://website.example.com/' },
+      { title: 'Move the session check into one place', state: 'failed', url: 'https://railway.app/project/logs/1' },
+      { title: 'Remember the last workspace', state: 'deploying', url: null },
+    ] as const
+    const numbers: number[] = []
+    for (const [i, p] of rows.entries()) {
+      const id = randomUUID()
+      const n = 20_000 + Math.floor(Math.random() * 70_000)
+      const merge = randomUUID().replace(/-/g, '').padEnd(40, '0').slice(0, 40)
+      numbers.push(n)
+      made.pulls.push(id)
+      await sql`
+        insert into github_pull (id, workspace_id, project_id, link_id, number, title, url, author_login, head_ref, head_sha,
+                                 state, draft, checks, base_ref, merged_login, merged_at, merge_sha, updated_at)
+        values (${id}, ${t.workspace_id}, ${t.project_id}, ${link}, ${n}, ${p.title}, ${`https://github.com/studio/website/pull/${n}`},
+                'yuri', 'tuf-1', ${'a'.repeat(40)}, 'merged', false, 'success', 'main', 'yuri', now(), ${merge},
+                now() - ${`${i} minutes`}::interval)`
+      await sql`
+        insert into github_pull_task (workspace_id, project_id, pull_id, task_id, closes)
+        values (${t.workspace_id}, ${t.project_id}, ${id}, ${t.id}, false)`
+      const d = randomUUID()
+      made.deploys.push(d)
+      await sql`
+        insert into github_deploy (id, workspace_id, project_id, link_id, deployment_id, sha, environment, state, url, status_id)
+        values (${d}, ${t.workspace_id}, ${t.project_id}, ${link}, ${1_000_000 + Math.floor(Math.random() * 1e9)}, ${merge},
+                'production', ${p.state}, ${p.url}, 1)`
+      await sql`
+        insert into github_deploy_pull (workspace_id, project_id, deploy_id, pull_id)
+        values (${t.workspace_id}, ${t.project_id}, ${d}, ${id})`
+    }
+
+    await page.locator('[data-open-task]').filter({ hasText: title }).click()
+    await expect(page.getByTestId('task-title')).toHaveValue(title, { timeout: 15_000 })
+    await page.reload()
+    const section = page.getByTestId('task-pulls')
+    await expect(section).toBeVisible({ timeout: 15_000 })
+    const rowOf = (n: number) => section.locator(`a[data-pull="${n}"]`).locator('xpath=..')
+    const deployed = rowOf(numbers[0]!).locator('[data-deploy]')
+    await expect(deployed).toHaveText('Deployed to production', { useInnerText: true })
+    await expect(deployed).toHaveAttribute('data-deploy', 'deployed')
+    await expect(deployed).toHaveAttribute('href', 'https://website.example.com/')
+    const failed = rowOf(numbers[1]!).locator('[data-deploy]')
+    await expect(failed).toHaveText('Deploy to production failed', { useInnerText: true })
+    await expect(failed).toHaveAttribute('href', 'https://railway.app/project/logs/1')
+    // Deploying, with no address yet: said, and nothing to open.
+    const deploying = rowOf(numbers[2]!).locator('[data-deploy]')
+    await expect(deploying).toHaveText('Deploying to production', { useInnerText: true })
+    expect(await deploying.evaluate((el) => el.tagName)).toBe('SPAN')
+    // The rows keep their height, and the merge is still said.
+    for (const n of numbers) {
+      expect((await section.locator(`a[data-pull="${n}"]`).boundingBox())!.height).toBe(48)
+      await expect(section.locator(`a[data-pull="${n}"]`)).toContainText('Merged by @yuri')
+    }
+    await shot(page, 'pulls-deploys')
+
+    // On a phone the word alone, and nothing past the row's edge.
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expect(rowOf(numbers[0]!).locator('[data-deploy]')).toHaveText('Deployed', { useInnerText: true })
+    for (const n of numbers) {
+      const over = await rowOf(n).evaluate((row) => {
+        const edge = row.getBoundingClientRect().right
+        return [...row.querySelectorAll('*')].some((el) => el.getBoundingClientRect().right > edge + 0.5)
+      })
+      expect(over).toBe(false)
+    }
+  } finally {
+    if (made.deploys.length) await sql`delete from github_deploy where id in ${sql(made.deploys)}`
+    if (made.pulls.length) await sql`delete from github_pull where id in ${sql(made.pulls)}`
+    if (made.link) await sql`delete from github_link where id = ${made.link}`
+    if (made.install) await sql`delete from github_install where id = ${made.install}`
+    await sql.end()
+  }
+})

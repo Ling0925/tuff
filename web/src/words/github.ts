@@ -86,6 +86,14 @@ export const GITHUB = say({
   ],
   mergedBy: [(who: string, day: string) => `Merged by ${who} · ${day}`, (who: string, day: string) => `Fusionnée par ${who} · ${day}`],
   mergedByLogin: [(login: string) => `Merged by @${login}`, (login: string) => `Fusionnée par @${login}`],
+  /* After the merge, GitHub's word for where it went.
+     A pull request is feminine: *déployée*. */
+  deploying: [(env: string) => `Deploying to ${env}`, (env: string) => `Déploiement en cours sur ${env}`],
+  deployed: [(env: string) => `Deployed to ${env}`, (env: string) => `Déployée sur ${env}`],
+  deployFailed: [(env: string) => `Deploy to ${env} failed`, (env: string) => `Échec du déploiement sur ${env}`],
+  deployingShort: ['Deploying', 'Déploiement en cours'],
+  deployedShort: ['Deployed', 'Déployée'],
+  deployFailedShort: ['Deploy failed', 'Échec du déploiement'],
   approveMerge: ['Approve & merge', 'Approuver et fusionner'],
   mergeTitle: [(n: number) => `Merge pull request #${n}`, (n: number) => `Fusionner la pull request #${n}`],
   into: ['into', 'dans'],

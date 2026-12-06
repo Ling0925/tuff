@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import type { PullOnTask, PullToMerge } from '@tracker/shared-schema'
+import type { PullDeploy, PullOnTask, PullToMerge } from '@tracker/shared-schema'
 import { api, Refused } from '../data/api.js'
 import { dayMonth } from '../data/words.js'
 import { ahead, known } from '../data/ahead.js'
@@ -412,6 +412,7 @@ export function PullsOnTask({
                     )}
                   </span>
                 </a>
+                {p.state === 'merged' && <Deploys deploys={p.deploys ?? []} />}
                 {mayMerge && taskId && (
                   <button
                     type="button"
@@ -755,6 +756,66 @@ function ChecksMark({ p }: { p: PullOnTask }) {
       ) : (
         <span className="size-2 rounded-full" style={{ background: color }} />
       )}
+    </span>
+  )
+}
+
+/*
+ * After the merge, where it went and how that ended — the latest deploy in
+ * each environment, two at most, as GitHub reported it:
+ * an amber dot while it deploys,
+ * GitHub's green tick deployed, a red cross failed. Each opens the
+ * environment, or the deploy's log, on its own; a phone keeps the word and
+ * drops the environment.
+ */
+function Deploys({ deploys }: { deploys: PullDeploy[] }) {
+  const shown = deploys.filter((d) => d.state === 'deploying' || d.state === 'deployed' || d.state === 'failed').slice(0, 2)
+  if (!shown.length) return null
+  return (
+    <span className="flex shrink-0 items-center gap-3">
+      {shown.map((d) => {
+        const [long, short, color] =
+          d.state === 'deployed'
+            ? [W.deployed(d.environment), W.deployedShort, 'var(--gh-open)']
+            : d.state === 'failed'
+              ? [W.deployFailed(d.environment), W.deployFailedShort, 'var(--gh-closed)']
+              : [W.deploying(d.environment), W.deployingShort, 'var(--gh-running)']
+        const inner = (
+          <>
+            <span className="flex size-4 shrink-0 items-center justify-center" style={{ color }} aria-hidden>
+              {d.state === 'deployed' ? (
+                <Icon name="check" size={16} />
+              ) : d.state === 'failed' ? (
+                <Icon name="close" size={16} />
+              ) : (
+                <span className="size-2 rounded-full" style={{ background: color }} />
+              )}
+            </span>
+            <span className="max-w-[240px] truncate @max-[480px]:hidden">{long}</span>
+            <span className="hidden @max-[480px]:inline">{short}</span>
+          </>
+        )
+        const look = `flex h-7 min-w-0 items-center gap-1 whitespace-nowrap text-sm ${d.state === 'failed' ? '' : 'text-ink-2'}`
+        const style = d.state === 'failed' ? { color } : undefined
+        return d.url ? (
+          <a
+            key={d.environment}
+            data-deploy={d.state}
+            href={d.url}
+            target="_blank"
+            rel="noreferrer"
+            title={long}
+            className={`${look} mouse:hover:underline`}
+            style={style}
+          >
+            {inner}
+          </a>
+        ) : (
+          <span key={d.environment} data-deploy={d.state} title={long} className={look} style={style}>
+            {inner}
+          </span>
+        )
+      })}
     </span>
   )
 }

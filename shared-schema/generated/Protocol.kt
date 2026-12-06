@@ -4871,6 +4871,7 @@ data class PullOnTask (
     val checks: String? = null,
     val closes: Boolean,
     val deletions: Long? = null,
+    val deploys: List<Deploy>? = null,
     val draft: Boolean,
 
     @SerialName("from_fork")
@@ -4903,6 +4904,14 @@ data class PullOnTask (
     val state: String,
     val title: String,
     val url: String
+)
+
+@Serializable
+data class Deploy (
+    val at: String,
+    val environment: String,
+    val state: String,
+    val url: String? = null
 )
 
 @Serializable

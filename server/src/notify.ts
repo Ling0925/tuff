@@ -32,6 +32,8 @@ export type Reason =
   | 'asked'
   /* A message you scheduled could not be sent. */
   | 'unsent'
+  /* The deploy of a task's merged pull request failed. */
+  | 'deploy_failed'
 
 /* A reason addressed to the person outranks one about something they watch,
    when one thing earns somebody two. */
@@ -47,6 +49,7 @@ const RANK: Record<Reason, number> = {
   reminder: 3,
   unblocked: 3,
   unsent: 3,
+  deploy_failed: 3,
   messaged: 2,
   joined: 2,
   subscribed: 1,
@@ -109,6 +112,12 @@ export const LINES = (language: Language) =>
       unblocked: [
         (done: string, task: string) => `${done} is done — you can start ${task}`,
         (done: string, task: string) => `${done} est terminée — vous pouvez commencer ${task}`,
+      ],
+      /* The environment, GitHub's word for
+         where it went, and never the pull request's title. */
+      deployFailed: [
+        (environment: string) => `The deploy to ${environment} failed`,
+        (environment: string) => `Le déploiement sur ${environment} a échoué`,
       ],
       /* Never the question itself: a push
          puts the line on a lock screen. */
@@ -219,6 +228,8 @@ export type Kind =
   /* A task moved into a list an agent takes, given to that agent — a step of
      a pipeline, counted on the task. */
   | 'passed'
+  /* The deploy of its merged pull request failed. */
+  | 'deploy_failed'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
@@ -882,6 +893,35 @@ export async function remind(
       { reason: 'due', object_type: 'task', object_id: taskId, workspace_id: workspaceId },
       tx,
     )
+  })
+}
+
+/**
+ * A deploy of a task's merged pull request failed, told to one person on
+ * it. From no request: the worker writes
+ * it as the person it is for, after asking as them that they still read
+ * the task. Quiet hours hold it; never merged, since each is news. Answers
+ * whether it was written.
+ */
+export async function tellDeployFailed(workspaceId: string, actorId: string, taskId: string, environment: string): Promise<boolean> {
+  return withActor(actorId, workspaceId, async (tx) => {
+    const [open] = await tx<{ id: string }[]>`
+      select t.id from task t join project p on p.id = t.project_id and p.deleted_at is null
+      where t.id = ${taskId} and t.deleted_at is null`
+    if (!open) return false
+    const when = await deliverAfter(tx, await prefsFor(tx, actorId))
+    const what = LINES(await languageOf(tx, actorId)).deployFailed(environment)
+    await tx`
+      select notify_once(${uuidv7()}, ${workspaceId}, ${actorId}, 'deploy_failed'::notify_reason,
+                         'task'::object_kind, ${taskId}, ${what},
+                         ${when === 'now' ? tx`now()` : when}::timestamptz, false, 'deploy_failed', false)`
+    await publish(
+      `actor:${actorId}`,
+      'notification',
+      { reason: 'deploy_failed', object_type: 'task', object_id: taskId, workspace_id: workspaceId },
+      tx,
+    )
+    return true
   })
 }
 

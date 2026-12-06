@@ -186,6 +186,8 @@ export const APP = say({
   asked: ['asked you a question', 'vous pose une question'],
   /* A message you scheduled could not go. */
   unsent: ['message not sent', 'message non envoyé'],
+  /* The deploy of a task's merged pull request failed. */
+  deployFailed: ['deploy failed', 'échec du déploiement'],
   scheduledMessages: ['Scheduled messages', 'Messages programmés'],
   /* The inbox's two views. */
   /* One note read, or put back to unread — docs/specs/inbox.md, "Unread again". */
