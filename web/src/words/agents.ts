@@ -42,6 +42,16 @@ export const AGENTS = say({
   ],
   serverLabel: ['MCP server', 'Serveur MCP'],
   promptLabel: ['Prompt', 'Prompt'],
+  pluginLabel: ['Or the Tuff plugin, in place of the MCP server', 'Ou le plugin Tuff, à la place du serveur MCP'],
+  pluginLine: [
+    'It also shows the agent’s steps on its task, and stops it when someone presses Stop.',
+    'Il affiche aussi les étapes de l’agent sur sa tâche, et l’arrête quand quelqu’un appuie sur Arrêter.',
+  ],
+  stepsLabel: ['Show its steps on the task', 'Afficher ses étapes sur la tâche'],
+  stepsLine: [
+    'Off until you turn it on, on your computer. Tuff then shows the steps it takes, the files it changes and the commands it runs. Nothing it reads leaves your computer.',
+    'Désactivé tant que vous ne l’activez pas sur votre ordinateur. Tuff affiche alors ses étapes, les fichiers qu’il modifie et les commandes qu’il lance. Rien de ce qu’il lit ne quitte votre ordinateur.',
+  ],
   copyToken: [
     'Copy the token now — it won’t be shown again. It’s already in the setup below.',
     'Copiez le jeton maintenant : il ne sera plus affiché. Il figure déjà dans la configuration ci-dessous.',

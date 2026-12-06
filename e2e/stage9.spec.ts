@@ -13839,8 +13839,13 @@ test('an agent is connected from the plus in Members, opened beside the list, of
   const token = (await shown.getByTestId('agent-token').innerText()).trim()
   await expect(shown.getByTestId('agent-mcp-setup')).toContainText(`claude mcp add --transport http tuff-agent`)
   await expect(shown.getByTestId('agent-mcp-setup')).toContainText(token)
+  // And Tuff's plugin, the other way in for Claude Code, with its token and the steps' own switch.
+  await expect(shown.getByTestId('agent-plugin-setup')).toContainText('claude plugin install tuff@tuff')
+  await expect(shown.getByTestId('agent-plugin-setup')).toContainText(token)
+  await expect(shown.getByTestId('agent-steps-on')).toContainText('"send_steps": true')
   await shown.locator('[data-agent-client="cursor"]').click()
   await expect(shown.getByTestId('agent-mcp-setup')).toContainText('"mcpServers"')
+  await expect(shown.getByTestId('agent-plugin-setup')).toHaveCount(0)
   await expect(shown.getByTestId('agent-prompt')).toContainText('my_tasks')
   await shown.getByRole('button', { name: 'Done' }).click()
   await expect(page.locator('[data-members-column] [data-agent]').filter({ hasText: mcpName })).toContainText('MCP')

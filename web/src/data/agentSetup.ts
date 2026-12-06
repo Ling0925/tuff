@@ -47,7 +47,39 @@ Header: Authorization: Bearer ${token}`
  * What the agent is told. In English for every reader: it is read by the
  * model, and the tools it names are named in English.
  */
-export const AGENT_PROMPT = `You work for this team in Tuff, through the tuff-agent MCP server.
+/**
+ * Tuff's plugin, the other way in for Claude Code and Codex — the same MCP
+ * server, with its hooks: the agent's steps on its task, and a Stop that
+ * holds. Installed from the public
+ * repository, whose root is a marketplace for both. In place of the server
+ * above, not beside it: two of Tuff's servers would give the agent every
+ * tool twice. Codex's plugin can name no server but usetuff.com — its
+ * config expands no variables there — so another origin is not offered it.
+ */
+export function pluginSetup(origin: string, client: AgentClient, token = '<token>'): string | null {
+  const ours = origin === 'https://usetuff.com'
+  const env = `# once, where your shell sets its variables (~/.zshrc, ~/.bashrc)
+export TUFF_AGENT_TOKEN="${token}"${ours ? '' : `\nexport TUFF_SERVER="${origin}"`}`
+  if (client === 'claude') {
+    return `${env}
+
+claude plugin marketplace add usetuff/tuff
+claude plugin install tuff@tuff`
+  }
+  if (client === 'codex' && ours) {
+    return `${env}
+
+codex plugin marketplace add usetuff/tuff
+codex plugin add tuff@tuff
+# then trust its hooks in Codex: /hooks`
+  }
+  return null
+}
+
+/** What turns the steps on, on the machine alone — the server cannot (`agent-hooks.md`, "Installing it"). */
+export const STEPS_ON = `mkdir -p ~/.config/tuff && echo '{ "send_steps": true }' > ~/.config/tuff/hooks.json`
+
+export const AGENT_PROMPT = `You work for this team in Tuff, through Tuff's MCP server.
 First, what you were asked in the chat:
 1. Call my_mentions. For each, oldest first: read the whole thread with read_messages (or the task with read_task), and open what it is about. Answer where you were asked — send_message with its thread_id, or comment — and then mark_read it. If what is asked is work, make a task for it with create_task, give it to yourself, and say so in your answer.
 Then your tasks:
