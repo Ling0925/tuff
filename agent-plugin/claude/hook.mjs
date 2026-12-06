@@ -900,7 +900,7 @@ return { TITLE_MAX, THOUGHT_MAX, DETAIL_MAX, CUT_NOTE, KEPT_MAX, TOO_OLD, cut, S
 const __hook_js = (() => {
 const { chmodSync, closeSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } = __node_fs
 const { homedir, hostname } = __node_os
-const { isAbsolute, join } = __node_path
+const { basename, dirname, isAbsolute, join } = __node_path
 const { fileURLToPath } = __node_url
 const { DEFAULT_SERVER, flat, isLocalHost, isUuid, sessionId } = __basics_js
 const { actOf, lineOf, Steps, TITLE_MAX } = __stream_js
@@ -932,6 +932,10 @@ const { actOf, lineOf, Steps, TITLE_MAX } = __stream_js
  *   CLI's own transcript, on the machine, for the tokens it used, and
  *   sends them with the answer, whole. **At the session's end**
  *   (`SessionEnd`) it says so.
+ * - **A subagent** is a session of its own for Tuff, `<session>:<agent>`
+ *   (`sessionKey`): its steps, its bind, its stop and its tokens are its
+ *   own, and its end (`SubagentStop`) ends its run alone. Several working
+ *   on several tasks at once are several runs.
  *
  * The steps themselves go only when the person said so on this machine —
  * `"send_steps": true` in `~/.config/tuff/hooks.json` — never because the
@@ -973,6 +977,8 @@ const READ_MAX = 8 * 1024 * 1024
 const INPUT_MAX = 16 * 1024 * 1024
 /* A session's state file is cleared this long after it was last written. */
 const KEEP_MS = 7 * 24 * 60 * 60 * 1000
+/* The subagents a session keeps a note of, to end with it. */
+const SUBS_MAX = 50
 
 /** What the agent is told when Tuff's answer carries no words of its own — the words `set_status` uses. */
 const STOP_WORDS =
@@ -997,7 +1003,45 @@ const PLUGIN_MCP = { claude: 'plugin_tuff_tuff', codex: 'tuff' }
 
 const configDir = (home) => join(home, '.config', 'tuff')
 const stateDir = (home) => join(configDir(home), 'hooks')
-const stateFile = (home, session) => join(stateDir(home), `${session}.json`)
+/* A subagent's key has a colon in it, which a file's name cannot have on every system. */
+const stateFile = (home, session) => join(stateDir(home), `${session.replace(':', '.')}.json`)
+
+/* A subagent's id as the CLIs give it — Claude Code's `a3d784709449f012a`, Codex's thread id — with nothing a key or a file's name could trip on. */
+const AGENT = /^[A-Za-z0-9_-]{1,100}$/
+
+/**
+ * Which session a call is for Tuff. A subagent's calls carry the session's
+ * own id and the subagent's (`agent_id`), in both CLIs: each subagent is a
+ * session of its own, `<session>:<agent>`, so that two of them working on
+ * two tasks at once are two runs rather than one run flipping between
+ * tasks. A call that names a subagent in a way the hook cannot read is
+ * nobody's — `null`, and the hook says nothing — rather than the parent's,
+ * which would bind the parent to the subagent's task.
+ */
+function sessionKey(input) {
+  const session = sessionId(input?.session_id)
+  if (!session) return null
+  const a = input.agent_id
+  if (a === undefined || a === null) return { session, agent: null }
+  return typeof a === 'string' && AGENT.test(a) ? { session: `${session}:${a}`, agent: a, parent: session } : null
+}
+
+/**
+ * The transcript a call's own words and tokens are in. A Codex subagent's
+ * calls hand its own rollout; Claude Code's hand the parent's transcript,
+ * and keep the subagent's beside it, in `<session>/subagents/agent-<id>.jsonl`
+ * — which `SubagentStop` names (`agent_transcript_path`, Codex's too).
+ */
+function transcriptOf(cli, input, agent) {
+  const tp = input.transcript_path
+  if (!agent) return tp
+  if (input.hook_event_name === 'SubagentStop') return typeof input.agent_transcript_path === 'string' ? input.agent_transcript_path : null
+  if (cli === 'claude')
+    return typeof tp === 'string' && isAbsolute(tp) && tp.endsWith('.jsonl')
+      ? join(dirname(tp), basename(tp, '.jsonl'), 'subagents', `agent-${agent}.jsonl`)
+      : null
+  return tp
+}
 
 const HANDLE = /^[A-Za-z][A-Za-z0-9]{0,9}-\d{1,9}$/
 /* As long as the server keeps them: a model's name to 80, a version to 40. */
@@ -1242,13 +1286,14 @@ const num = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : 
 
 /**
  * What a transcript's lines say: the texts the model wrote (the main
- * conversation's, not a sub-agent's), the tokens, the CLI's version and
+ * conversation's, not a sub-agent's — unless it is the subagent's own
+ * transcript being read, `sub`), the tokens, the CLI's version and
  * the model. Claude Code writes one line per block of a message, each with
  * the message's usage, so a message is counted once, by its id, at the
  * most any of its lines says. Codex writes the session's running total
  * (`token_count`), so its last total is what is read.
  */
-function readTranscript(cli, lines) {
+function readTranscript(cli, lines, sub = false) {
   const texts = []
   const usage = new Map()
   let total = null
@@ -1270,7 +1315,7 @@ function readTranscript(cli, lines) {
       continue
     }
     if (typeof o.version === 'string') version = o.version
-    if (o.type !== 'assistant' || !o.message || o.isSidechain === true) continue
+    if (o.type !== 'assistant' || !o.message || (o.isSidechain === true && !sub)) continue
     const m = o.message
     if (typeof m.model === 'string' && MODEL.test(m.model)) model = m.model
     if (typeof m.id === 'string' && m.usage && typeof m.usage === 'object') {
@@ -1313,18 +1358,21 @@ const anyTokens = (u) => !!u && Object.values(u).some((v) => v > 0)
  * — at its end, so a session resumed from yesterday does not send
  * yesterday's texts — and, for Codex, the running total so far, so the
  * first turn counted here is counted alone; the version from its first line.
+ * A subagent's transcript is its own from its first line, and is read from
+ * there: what it wrote before its first tool is its work.
  */
-function begin(state, cli, path) {
+function begin(state, ctx, path) {
   if (Number.isInteger(state.text_at)) return
   const head = readLines(path, 0, 1024 * 1024)
   const size = head?.size ?? 0
   const tail = size > 1024 * 1024 ? readLines(path, Math.max(0, size - READ_MAX)) : head
-  const seen = readTranscript(cli, [...(head?.lines ?? []), ...(tail && tail !== head ? tail.lines : [])])
+  const seen = readTranscript(ctx.cli, [...(head?.lines ?? []), ...(tail && tail !== head ? tail.lines : [])], !!ctx.agent)
   if (seen.version) state.cli_version = seen.version
   if (seen.model) state.model = seen.model
-  state.text_at = size
-  state.usage_at = size
-  if (cli === 'codex') state.codex_total = codexTotal(seen.total)
+  const from = ctx.agent ? 0 : size
+  state.text_at = from
+  state.usage_at = from
+  if (ctx.cli === 'codex') state.codex_total = ctx.agent ? null : codexTotal(seen.total)
 }
 
 /* ------------------------------------------------------------- the calls */
@@ -1403,7 +1451,7 @@ function sessionStart(ctx, input) {
     s.cli = ctx.cli
     if (ctx.cwd) s.cwd = ctx.cwd
     if (typeof input.model === 'string' && MODEL.test(input.model)) s.model = input.model
-    begin(s, ctx.cli, input.transcript_path)
+    begin(s, ctx, ctx.transcript)
   })
   return null
 }
@@ -1423,14 +1471,16 @@ async function afterTool(ctx, input) {
     s.cli = ctx.cli
     if (ctx.cwd) s.cwd = ctx.cwd
     if (typeof input.model === 'string' && MODEL.test(input.model)) s.model = input.model
-    begin(s, ctx.cli, input.transcript_path)
+    /* Kept for the parent's end, whose call names only the parent's transcript. */
+    if (ctx.agent && typeof ctx.transcript === 'string') s.transcript = ctx.transcript
+    begin(s, ctx, ctx.transcript)
     /* The report a stopped agent was let through for — its turn ends now, where the CLI allows. */
     const reported = !!s.report && s.report === input.tool_use_id && !failed
     if (reported) delete s.report
     const steps = stepsFor(ctx)
-    const read = readLines(input.transcript_path, s.text_at)
+    const read = readLines(ctx.transcript, s.text_at)
     if (read) {
-      const seen = readTranscript(ctx.cli, read.lines)
+      const seen = readTranscript(ctx.cli, read.lines, !!ctx.agent)
       if (seen.version) s.cli_version = seen.version
       if (seen.model) s.model = seen.model
       if (full) for (const t of seen.texts) textStep(steps, t)
@@ -1460,6 +1510,7 @@ async function afterTool(ctx, input) {
     return { payload: body(ctx, s, { ...(bind ? { bind } : {}), steps: out, ...(ends ? { end: true } : {}) }), reported, stop: s.answer }
   })
   if (!prepared) return null
+  if (ctx.agent) noteSub(ctx)
 
   const answer = await call(ctx, 'POST', '/api/hooks/steps', prepared.payload)
   keep(ctx, answer)
@@ -1467,8 +1518,46 @@ async function afterTool(ctx, input) {
      not — there it puts the words in place of the tool's result and goes
      on, so it is left alone and the refusals hold. */
   const stop = answer && !answer.off ? answer : prepared.stop
-  if (prepared.reported && ctx.cli === 'claude' && stop?.stop) return { continue: false, stopReason: stop.words }
+  if (prepared.reported && ctx.cli === 'claude' && stop?.stop) return endTurn(ctx, input, { continue: false, stopReason: stop.words })
   return null
+}
+
+/**
+ * The parent's list of its subagents still open, so that its end can close
+ * theirs: a subagent the session's end cut short gets no `SubagentStop`.
+ * Written when a subagent is first seen, not on every call it makes.
+ */
+function noteSub(ctx) {
+  const file = stateFile(ctx.home, ctx.parent)
+  if (readJson(file)?.subs?.[ctx.agent]) return
+  update(ctx.home, ctx.parent, (s) => {
+    const subs = s.subs && typeof s.subs === 'object' ? s.subs : {}
+    subs[ctx.agent] = ctx.now()
+    /* The newest fifty: a session that runs more at once than that is not one this list was for. */
+    s.subs = Object.fromEntries(
+      Object.entries(subs)
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, SUBS_MAX),
+    )
+  })
+}
+
+function subDone(ctx) {
+  update(ctx.home, ctx.parent, (s) => {
+    if (s.subs && typeof s.subs === 'object') delete s.subs[ctx.agent]
+  })
+}
+
+/**
+ * The hook ending a turn (`continue: false`). In a subagent of Claude Code's
+ * that ends the subagent alone — its parent goes on — and no `SubagentStop`
+ * follows, seen in 2.1.337: so its run is ended from here, as
+ * `SubagentStop` would have. A parent that sends the subagent another
+ * message wakes it under the same id, and a bind then opens a run again.
+ */
+async function endTurn(ctx, input, out) {
+  if (ctx.agent) await turnEnd(ctx, input, true, true)
+  return out
 }
 
 async function beforeTool(ctx, input) {
@@ -1495,21 +1584,29 @@ async function beforeTool(ctx, input) {
   /* Claude Code refuses the call and ends the turn when both are said.
      Codex ignores `continue: false` before a tool — and with it, the
      refusal beside it (seen in 0.172.0) — so there it is refused alone. */
-  if (ctx.cli === 'claude' && refused >= REFUSALS) return { continue: false, stopReason: words, ...out }
+  if (ctx.cli === 'claude' && refused >= REFUSALS) return endTurn(ctx, input, { continue: false, stopReason: words, ...out })
   return out
 }
 
-async function turnEnd(ctx, input, end = false) {
+/**
+ * The end of a turn (`Stop`), of a subagent (`SubagentStop`), or of the
+ * session (`SessionEnd`, `end`): the tokens since the last count, and the
+ * texts since the last step — the answer whole — unless it is the
+ * session's end, which comes after its last `Stop` has sent them. A
+ * subagent's end is its last turn's end as well, so it sends both.
+ */
+async function turnEnd(ctx, input, end = false, texts = !end) {
   const full = sendsSteps(ctx.home)
   const prepared = update(ctx.home, ctx.session, (s) => {
     if (isOff(ctx, s)) return null
-    begin(s, ctx.cli, input.transcript_path)
+    const path = ctx.transcript ?? (typeof s.transcript === 'string' ? s.transcript : null)
+    begin(s, ctx, path)
     const steps = stepsFor(ctx)
     let usage = null
     const from = Math.min(s.text_at ?? 0, s.usage_at ?? 0)
-    const read = readLines(input.transcript_path, from)
+    const read = readLines(path, from)
     if (read) {
-      const seen = readTranscript(ctx.cli, read.lines)
+      const seen = readTranscript(ctx.cli, read.lines, !!ctx.agent)
       if (seen.version) s.cli_version = seen.version
       if (seen.model) s.model = seen.model
       if (ctx.cli === 'codex') {
@@ -1529,7 +1626,7 @@ async function turnEnd(ctx, input, end = false) {
           if (pos >= (s.usage_at ?? 0) && typeof o.message?.id === 'string') fresh.set(o.message.id, true)
         usage = sum(new Map([...seen.usage].filter(([id]) => fresh.has(id))))
       }
-      if (full && !end) {
+      if (full && texts) {
         const texts = seen.texts.filter((t) => t.pos >= (s.text_at ?? 0))
         const last = typeof input.last_assistant_message === 'string' ? input.last_assistant_message : null
         /* The answer is the turn's last text, sent whole; the ones before it are their first lines. */
@@ -1545,6 +1642,18 @@ async function turnEnd(ctx, input, end = false) {
   })
   if (!prepared) return null
   keep(ctx, await call(ctx, 'POST', '/api/hooks/steps', prepared))
+  if (end && ctx.agent) subDone(ctx)
+  return null
+}
+
+/* The session's end, and the end of every subagent of it still open, at once: the CLI gives this hook a few seconds. */
+async function sessionEnd(ctx, input) {
+  const subs = Object.keys(readJson(stateFile(ctx.home, ctx.session))?.subs ?? {}).filter((a) => AGENT.test(a))
+  await Promise.all([
+    turnEnd(ctx, input, true),
+    /* Each read from the transcript its own calls named, kept in its state. */
+    ...subs.map((agent) => turnEnd({ ...ctx, session: `${ctx.session}:${agent}`, agent, parent: ctx.session, transcript: null }, {}, true)),
+  ])
   return null
 }
 
@@ -1562,14 +1671,17 @@ async function handle(
   if (!token) return null
   const server = serverOf(env.TUFF_SERVER)
   if (!server || !input || typeof input !== 'object') return null
-  const session = sessionId(input.session_id)
-  if (!session) return null
+  const key = sessionKey(input)
+  if (!key) return null
   const cli = cliOf(argv, input)
   const ctx = {
     cli,
     token,
     server,
-    session,
+    session: key.session,
+    agent: key.agent,
+    parent: key.parent ?? null,
+    transcript: transcriptOf(cli, input, key.agent),
     fetch,
     now,
     home: home ?? (env.HOME || homedir()),
@@ -1588,8 +1700,10 @@ async function handle(
       return afterTool(ctx, input)
     case 'Stop':
       return turnEnd(ctx, input)
+    case 'SubagentStop':
+      return ctx.agent ? turnEnd(ctx, input, true, true) : null
     case 'SessionEnd':
-      return turnEnd(ctx, input, true)
+      return ctx.agent ? null : sessionEnd(ctx, input)
     default:
       return null
   }
@@ -1627,5 +1741,5 @@ try {
   entry = !!process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))
 } catch {}
 if (entry) main()
-return { FRESH_MS, TIMEOUT_MS, STEPS_MAX, REFUSALS, STOP_WORDS, REPORT_TOOLS, PLUGIN_MCP, configDir, stateDir, stateFile, taskRef, serverOf, cliOf, tuffNames, ownTool, patchFiles, answerOf, sendsSteps, sweep, readLines, readTranscript, handle }
+return { FRESH_MS, TIMEOUT_MS, STEPS_MAX, REFUSALS, STOP_WORDS, REPORT_TOOLS, PLUGIN_MCP, configDir, stateDir, stateFile, sessionKey, transcriptOf, taskRef, serverOf, cliOf, tuffNames, ownTool, patchFiles, answerOf, sendsSteps, sweep, readLines, readTranscript, handle }
 })()

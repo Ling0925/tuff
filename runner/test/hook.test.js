@@ -573,6 +573,241 @@ test('a 403 — a runner’s agent, a person’s token — stops the session ask
   assert.equal(t.calls.length, 1)
 })
 
+/* Two subagents as Claude Code 2.1.337 hands their calls: the session's id, and each one's own `agent_id`. */
+const A = 'a3d784709449f012a'
+const B = 'a10ee3cbb3fbc8e16'
+const sub = (cwd, agent, extra) => claude(cwd, { agent_id: agent, agent_type: 'general-purpose', ...extra })
+const setStatus = (task, doing = 'Working') => ({
+  tool_name: 'mcp__plugin_tuff_tuff__set_status',
+  tool_input: { task, doing },
+  tool_response: [],
+})
+
+test('two subagents on two tasks are two sessions: each binds its own, numbers its own steps, and the parent binds nothing', async () => {
+  const t = setup()
+  const post = (agent, n, extra) =>
+    handle(sub(t.cwd, agent, { hook_event_name: 'PostToolUse', tool_use_id: `toolu_${n}`, ...extra }), t.ctx())
+  await post(A, 1, setStatus('ABC-1'))
+  await post(B, 2, setStatus('ABC-2'))
+  await post(A, 3, { tool_name: 'Bash', tool_input: { command: 'echo one', description: 'Print one' }, tool_response: {} })
+  await post(B, 4, { tool_name: 'Bash', tool_input: { command: 'echo two', description: 'Print two' }, tool_response: {} })
+  await handle(
+    claude(t.cwd, {
+      hook_event_name: 'PostToolUse',
+      tool_name: 'Agent',
+      tool_input: { description: 'Run echo one' },
+      tool_use_id: 'toolu_5',
+    }),
+    t.ctx(),
+  )
+  const p = t.posts()
+  assert.deepEqual(
+    p.map((x) => [x.session, x.bind ?? null, x.steps.map((s) => [s.seq, s.title])]),
+    [
+      [`${SESSION}:${A}`, 'ABC-1', [[1, 'mcp__plugin_tuff_tuff__set_status']]],
+      [`${SESSION}:${B}`, 'ABC-2', [[1, 'mcp__plugin_tuff_tuff__set_status']]],
+      [`${SESSION}:${A}`, null, [[2, 'Bash — Print one']]],
+      [`${SESSION}:${B}`, null, [[2, 'Bash — Print two']]],
+      [SESSION, null, [[1, 'Agent — Run echo one']]],
+    ],
+  )
+  for (const x of p) assert.match(x.session, /^[A-Za-z0-9._:-]{1,200}$/, 'the key is one the server takes')
+  /* Each its own state, in a file whose name has no colon in it. */
+  assert.ok(existsSync(stateFile(t.home, `${SESSION}:${A}`)))
+  assert.ok(!stateFile(t.home, `${SESSION}:${A}`).slice(stateDir(t.home).length).includes(':'))
+  assert.notEqual(stateFile(t.home, `${SESSION}:${A}`), stateFile(t.home, `${SESSION}:${B}`))
+})
+
+test('a call that names a subagent the hook cannot read is nobody’s: not sent, and never bound to the parent', async () => {
+  const t = setup({ answer: STOP })
+  for (const agent_id of ['../../x', 'a:b', 42, '', 'x'.repeat(101)]) {
+    assert.equal(
+      await handle(sub(t.cwd, agent_id, { hook_event_name: 'PostToolUse', tool_use_id: 'u', ...setStatus('ABC-1') }), t.ctx()),
+      null,
+    )
+    assert.equal(
+      await handle(sub(t.cwd, agent_id, { hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: {}, tool_use_id: 'u' }), t.ctx()),
+      null,
+    )
+  }
+  assert.equal(t.calls.length, 0)
+})
+
+test('a Claude Code subagent’s texts and tokens are read from its own transcript, from its first line; SubagentStop ends its run alone', async () => {
+  const t = setup()
+  const parent = join(t.cwd, `${SESSION}.jsonl`)
+  const dir = join(t.cwd, SESSION, 'subagents')
+  mkdirSync(dir, { recursive: true })
+  const own = join(dir, `agent-${A}.jsonl`)
+  writeFileSync(parent, `${ccAssistant('msg_parent', [{ type: 'text', text: 'The parent’s words' }])}\n`)
+  await handle(claude(t.cwd, { hook_event_name: 'SessionStart', transcript_path: parent, source: 'startup' }), t.ctx())
+  /* Its lines are all side-chain lines, and its first message came before its first tool. */
+  writeFileSync(
+    own,
+    [
+      ccLine({ type: 'user', isSidechain: true, agentId: A, message: { role: 'user', content: 'the parent’s prompt to it, never sent' } }),
+      ccAssistant('msg_s1', [{ type: 'text', text: 'Checking the build.' }], undefined, { isSidechain: true, agentId: A }),
+      ccAssistant('msg_s1', [{ type: 'tool_use', id: 'toolu_s1', name: 'Bash', input: {} }], undefined, { isSidechain: true, agentId: A }),
+      '',
+    ].join('\n'),
+  )
+  await handle(
+    sub(t.cwd, A, {
+      hook_event_name: 'PostToolUse',
+      transcript_path: parent,
+      tool_name: 'Bash',
+      tool_input: { command: 'make', description: 'Build' },
+      tool_response: {},
+      tool_use_id: 'toolu_s1',
+    }),
+    t.ctx(),
+  )
+  writeFileSync(
+    own,
+    `${ccAssistant('msg_s2', [{ type: 'text', text: 'Built.\nAll green.' }], undefined, { isSidechain: true, agentId: A })}\n`,
+    { flag: 'a' },
+  )
+  await handle(
+    sub(t.cwd, A, {
+      hook_event_name: 'SubagentStop',
+      transcript_path: parent,
+      agent_transcript_path: own,
+      stop_hook_active: false,
+      last_assistant_message: 'Built.\nAll green.',
+    }),
+    t.ctx(),
+  )
+  await handle(claude(t.cwd, { hook_event_name: 'SessionEnd', transcript_path: parent, reason: 'other' }), t.ctx())
+  const [during, end, parentEnd, ...more] = t.posts()
+  assert.equal(during.session, `${SESSION}:${A}`)
+  assert.deepEqual(
+    during.steps.map((s) => s.title),
+    ['Checking the build.', 'Bash — Build'],
+  )
+  assert.equal(during.cli_version, '2.1.337')
+  assert.equal(during.model, 'claude-haiku-5-5')
+  assert.equal(end.session, `${SESSION}:${A}`)
+  assert.equal(end.end, true)
+  assert.deepEqual(
+    end.steps.map((s) => [s.title, s.detail]),
+    [['Built.', 'Built.\nAll green.']],
+  )
+  assert.deepEqual(end.usage, { input: 4, output: 20, cache_read: 200, cache_write: 10 }, 'its two messages, each once')
+  assert.equal(parentEnd.session, SESSION)
+  assert.equal(parentEnd.end, true)
+  assert.equal(parentEnd.usage, undefined, 'the parent’s transcript has nothing new')
+  assert.deepEqual(more, [], 'the subagent that stopped is not ended again')
+  for (const leak of ['parent’s words', 'prompt to it']) assert.ok(!everything(t.calls.map((c) => c.body)).includes(leak), leak)
+})
+
+test('a subagent’s stop is its own: asked for by its key, and the turn the hook ends is ended as its run too', async () => {
+  const t = setup({ answer: STOP })
+  const pre = (agent, tool_name, tool_use_id = 'p') =>
+    handle(sub(t.cwd, agent, { hook_event_name: 'PreToolUse', tool_name, tool_input: {}, tool_use_id }), t.ctx())
+  assert.equal((await pre(A, 'Bash')).hookSpecificOutput.permissionDecision, 'deny')
+  assert.equal(t.calls[0].url, `https://usetuff.com/api/hooks/stop?session=${SESSION}%3A${A}`)
+  await pre(A, 'Read')
+  /* The other subagent's count is its own. */
+  assert.equal((await pre(B, 'Bash')).continue, undefined)
+  const third = await pre(A, 'Write')
+  assert.equal(third.continue, false)
+  const ended = t.posts()
+  assert.equal(ended.length, 1)
+  assert.equal(ended[0].session, `${SESSION}:${A}`)
+  assert.equal(ended[0].end, true)
+  /* The report: let through, and after it the turn and the run end. */
+  assert.equal(await pre(B, 'mcp__plugin_tuff_tuff__comment', 'toolu_r'), null)
+  const after = await handle(
+    sub(t.cwd, B, {
+      hook_event_name: 'PostToolUse',
+      tool_name: 'mcp__plugin_tuff_tuff__comment',
+      tool_input: { task: 'ABC-2', body: 'x' },
+      tool_use_id: 'toolu_r',
+    }),
+    t.ctx(),
+  )
+  assert.equal(after.continue, false)
+  assert.deepEqual(
+    t
+      .posts()
+      .slice(1)
+      .map((x) => [x.session, x.end ?? false]),
+    [
+      [`${SESSION}:${B}`, false],
+      [`${SESSION}:${B}`, true],
+    ],
+  )
+  /* A stop on a subagent's task is nothing to the parent. */
+  t.tuff.answer = { stop: false }
+  assert.equal(
+    await handle(claude(t.cwd, { hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: {}, tool_use_id: 'q' }), t.ctx()),
+    null,
+  )
+})
+
+test('a Codex subagent: its calls hand its own rollout, counted from nothing; SubagentStop names it, and the parent’s tokens stay the parent’s', async () => {
+  const t = setup()
+  const ctx = t.ctx({ argv: CODEX })
+  const AGENT = '01a24af8-8a37-75e0-9030-abf2cff375e5'
+  const parent = join(t.cwd, 'rollout.jsonl')
+  const own = join(t.cwd, 'rollout-sub.jsonl')
+  writeFileSync(
+    parent,
+    `${JSON.stringify({ type: 'session_meta', payload: { id: CODEX_SESSION, cli_version: '0.172.0' } })}\n${cxTotal(100, 40, 7)}\n`,
+  )
+  await handle(codex(t.cwd, { hook_event_name: 'SessionStart', source: 'startup' }), ctx)
+  writeFileSync(
+    own,
+    `${JSON.stringify({ type: 'session_meta', payload: { id: AGENT, cli_version: '0.172.0' } })}\n${cxTotal(100, 40, 7)}\n`,
+  )
+  const call = { agent_id: AGENT, agent_type: 'default', transcript_path: own }
+  await handle(
+    codex(t.cwd, { ...call, hook_event_name: 'PostToolUse', ...setStatus('ABC-7'), tool_name: 'mcp__tuff__set_status', tool_use_id: 'c1' }),
+    ctx,
+  )
+  writeFileSync(own, `${cxTotal(200, 80, 14)}\n`, { flag: 'a' })
+  await handle(
+    codex(t.cwd, {
+      agent_id: AGENT,
+      agent_type: 'default',
+      hook_event_name: 'SubagentStop',
+      agent_transcript_path: own,
+      last_assistant_message: 'one',
+    }),
+    ctx,
+  )
+  writeFileSync(parent, `${cxTotal(300, 120, 21)}\n`, { flag: 'a' })
+  await handle(codex(t.cwd, { hook_event_name: 'Stop', last_assistant_message: 'done' }), ctx)
+  const [bound, end, stop] = t.posts()
+  assert.deepEqual([bound.session, bound.bind, bound.cli_version], [`${CODEX_SESSION}:${AGENT}`, 'ABC-7', '0.172.0'])
+  assert.deepEqual([end.session, end.end], [`${CODEX_SESSION}:${AGENT}`, true])
+  assert.deepEqual(end.usage, { input: 200, output: 14, cache_read: 80, cache_write: 0 }, 'all of the subagent’s, from its first request')
+  assert.deepEqual(
+    end.steps.map((s) => s.title),
+    ['one'],
+  )
+  assert.equal(stop.session, CODEX_SESSION)
+  assert.deepEqual(stop.usage, { input: 200, output: 14, cache_read: 80, cache_write: 0 }, 'the parent’s turn alone')
+})
+
+test('the session’s end ends its subagents still open, which no SubagentStop closed', async () => {
+  const t = setup()
+  const parent = join(t.cwd, `${SESSION}.jsonl`)
+  writeFileSync(parent, '')
+  await handle(
+    sub(t.cwd, A, { hook_event_name: 'PostToolUse', transcript_path: parent, ...setStatus('ABC-1'), tool_use_id: 'u1' }),
+    t.ctx(),
+  )
+  await handle(
+    sub(t.cwd, A, { hook_event_name: 'PostToolUse', transcript_path: parent, ...setStatus('ABC-1'), tool_use_id: 'u2' }),
+    t.ctx(),
+  )
+  await handle(claude(t.cwd, { hook_event_name: 'SessionEnd', transcript_path: parent, reason: 'other' }), t.ctx())
+  const ends = t.posts().filter((x) => x.end)
+  assert.deepEqual(ends.map((x) => x.session).sort(), [SESSION, `${SESSION}:${A}`].sort())
+  assert.deepEqual(JSON.parse(readFileSync(stateFile(t.home, SESSION), 'utf8')).subs, {})
+})
+
 test('the state is the person’s alone, and old state is swept', async () => {
   const t = setup()
   await handle(claude(t.cwd, { hook_event_name: 'SessionStart', source: 'startup' }), t.ctx())

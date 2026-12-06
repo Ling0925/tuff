@@ -64,7 +64,7 @@ still tells Tuff which task the session is on and the tokens it used.
 Any setup that runs Claude Code's or Codex's hooks can run the same
 program: `node hook.mjs --cli=claude` or `--cli=codex`, on `SessionStart`,
 `PreToolUse`, `PostToolUse` (and Claude Code's `PostToolUseFailure`),
-`Stop` and `SessionEnd`, with `TUFF_AGENT_TOKEN` set. Say the name you gave
+`Stop`, `SubagentStop` and `SessionEnd`, with `TUFF_AGENT_TOKEN` set. Say the name you gave
 Tuff's MCP server in `TUFF_MCP_NAME` (`TUFF_MCP_NAME=tuff-agent`), so the
 hook tells Tuff's `set_status` from another server's.
 
