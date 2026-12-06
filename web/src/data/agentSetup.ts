@@ -72,14 +72,14 @@ export function pluginSetup(origin: string, client: AgentClient, token = '<token
       ours ? '' : `\n# once, where your shell sets its variables (~/.zshrc, ~/.bashrc)${server}`
     }
 
-claude plugin marketplace add usetuff/tuff
+claude plugin marketplace add usetuff/tuff-plugin
 claude plugin install tuff@tuff`
   }
   if (client === 'codex' && ours) {
     return `# once, where your shell sets its variables (~/.zshrc, ~/.bashrc)
 export TUFF_AGENT_TOKEN="${token}"
 
-codex plugin marketplace add usetuff/tuff
+codex plugin marketplace add usetuff/tuff-plugin
 codex plugin add tuff@tuff
 # then trust its hooks in Codex: /hooks`
   }

@@ -8,7 +8,7 @@
     "url": "https://usetuff.com"
   },
   "homepage": "https://usetuff.com",
-  "repository": "https://github.com/usetuff/tuff",
+  "repository": "https://github.com/usetuff/tuff-plugin",
   "license": "AGPL-3.0-only",
   "privacyPolicyUrl": "https://usetuff.com/privacy",
   "icon": ".claude-plugin/icon.png",

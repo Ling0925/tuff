@@ -44,7 +44,7 @@ Your own Tuff server, if you run one: `export TUFF_SERVER=https://tuff.example.c
 ## Claude Code
 
 ```sh
-claude plugin marketplace add ./agent-plugin    # from a clone of this repository
+claude plugin marketplace add usetuff/tuff-plugin
 claude plugin install tuff@tuff
 ```
 
@@ -54,7 +54,7 @@ Its MCP server is `tuff`, and its tools reach the agent as
 ## Codex
 
 ```sh
-codex plugin marketplace add ./agent-plugin     # from a clone of this repository
+codex plugin marketplace add usetuff/tuff-plugin
 codex plugin add tuff@tuff
 ```
 
@@ -103,3 +103,7 @@ node agent-plugin/build.mjs
 ```
 
 `runner/test/hook.test.js` fails while a built copy is out of date.
+
+This repository is published from `agent-plugin/` in
+[Tuff's own](https://github.com/usetuff/tuff), where the runner and its
+tests live: change it there, not here.

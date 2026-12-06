@@ -23,7 +23,7 @@ mkdir -p ~/.config/tuff && rm -f ~/.config/tuff/token && (umask 077 && printf '%
 Then install the plugin:
 
 ```sh
-claude plugin marketplace add usetuff/tuff
+claude plugin marketplace add usetuff/tuff-plugin
 claude plugin install tuff@tuff
 ```
 
