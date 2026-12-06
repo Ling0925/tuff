@@ -936,7 +936,10 @@ function runRows(tx: Tx, which: Which, cursor: { at: string; id: string | null }
            case when r.state = 'queued' then agent_run_place(r.id) end as place,
            (select json_build_object('seq', s.seq, 'kind', s.kind, 'title', s.title, 'at', ${tx.unsafe(at('s.at'))})
             from agent_run_step s where s.run_id = r.id order by s.seq desc limit 1) as step,
-           (select count(*) from agent_run_step s where s.run_id = r.id)::int as steps_count,
+           /* Counted once for the run rather than its policy asked again
+              for every step — 0.8 ms a step for a room's run
+              (agent_run_steps_count, migration 452). */
+           coalesce(agent_run_steps_count(r.id), 0) as steps_count,
            /* In a room, the message that woke it — as the wake of a
               webhook's finds it (agent_was_woken, migration 270): the
               latest naming the agent when it was queued, or any line of the
@@ -947,8 +950,15 @@ function runRows(tx: Tx, which: Which, cursor: { at: string; id: string | null }
              from message m join conversation c on c.id = m.conversation_id
              where m.conversation_id = r.object_id and m.workspace_id = r.workspace_id
                and m.deleted_at is null and m.author_id <> r.agent_id
-               and m.created_at <= r.queued_at + interval '5 seconds'
-               and m.created_at >= r.queued_at - interval '10 minutes'
+               /* The window's ends as values of their own. Written as
+                  sums, they bounded nothing: adding an interval is not
+                  leakproof, so under the room's row-level security the
+                  index took the room alone and the window was a filter
+                  over every message in it — 500 ms in the load table's
+                  room of a million, for a run whose waking message did
+                  not name it. */
+               and m.created_at <= (select r.queued_at + interval '5 seconds')
+               and m.created_at >= (select r.queued_at - interval '10 minutes')
                and (m.body::text like '%' || r.agent_id::text || '%'
                     or (not c.channel and c.project_id is null
                         and (select count(*) from conversation_member cm

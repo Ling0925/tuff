@@ -318,7 +318,13 @@ await owner`
          jsonb_build_object('given_to', 'Person Agent', 'given_ids', jsonb_build_array(${agentId}::text)),
          now() - ((t.number % 30) || ' days')::interval
   from task t where t.project_id = ${big} and t.number % 4 = 0`
-await owner`
+/* A third of them answered already, as a press would have left them. The
+   database takes a question answered only from that press, never born so
+   (`approval_born_answered`, migration 379), so these are written with the
+   triggers off: rows a year of work left, not a press made now. */
+await owner.begin(async (tx) => {
+  await tx`set local session_replication_role = replica`
+  await tx`
   insert into comment (id, workspace_id, project_id, object_type, object_id, author_id, body, choices, asked,
                        answer, answered_by, answered_at, created_at)
   select gen_random_uuid(), ${ws}, ${big}, 'task', t.id, ${agentId},
@@ -331,6 +337,7 @@ await owner`
          case when t.number % 3 = 0 then now() end,
          now() - ((t.number % 30) || ' days')::interval
   from task t where t.project_id = ${big} and t.number % 20 = 0`
+})
 await owner`
   insert into task_spend (id, workspace_id, project_id, task_id, actor_id, client, model, tokens, cost_usd, session,
                           created_at, updated_at)
@@ -365,6 +372,36 @@ for (const r of going.filter((g) => g.number !== 16)) {
     insert into agent_run_step (run_id, workspace_id, seq, kind, title)
     select ${r.id}, ${ws}, s, 'tool', 'Editing src/auth.ts, step ' || s from generate_series(0, 199) s`
 }
+
+/*
+ * The million-message room as a room is opened.
+ * Its newest page names tasks, as a room an agent works
+ * in does, so the cards it waits for are read; and the agent is at work in
+ * it, with a message of this person's handed to its run, so its runs and
+ * what waits for it are read against a million messages too.
+ */
+await owner`
+  update message m set body = jsonb_build_object('type', 'doc', 'content', jsonb_build_array(
+    jsonb_build_object('type', 'paragraph', 'content', jsonb_build_array(
+      jsonb_build_object('type', 'text', 'text', 'Look at '),
+      jsonb_build_object('type', 'taskref', 'attrs', jsonb_build_object('id', t.id))))))
+  from (select id, row_number() over (order by created_at desc) as n from message
+        where conversation_id = ${room} order by created_at desc limit 50) newest,
+       (select id, row_number() over (order by sort_key) as n from task
+        where project_id = ${big} and parent_id is null order by sort_key limit 10) t
+  where m.id = newest.id and newest.n % 5 = 0 and t.n = newest.n / 5`
+const [inRoomRun] = await owner<{ id: string }[]>`
+  insert into agent_run (id, workspace_id, agent_id, project_id, object_type, object_id, reason, state, queued_at, started_at)
+  values (gen_random_uuid(), ${ws}, ${agentId}, ${big}, 'conversation', ${room}, 'mentioned', 'running',
+          now() - interval '2 minutes', now() - interval '2 minutes')
+  returning id`
+await owner`
+  insert into agent_run_step (run_id, workspace_id, seq, kind, title)
+  select ${inRoomRun!.id}, ${ws}, s, 'tool', 'Reading the room, step ' || s from generate_series(0, 199) s`
+await owner`
+  insert into agent_run_message (id, workspace_id, run_id, message_id, by_id, handed_at)
+  select gen_random_uuid(), ${ws}, ${inRoomRun!.id}, m.id, ${me}, now() - interval '1 minute'
+  from message m where m.conversation_id = ${room} order by m.created_at desc limit 1`
 
 await owner`analyze`
 
@@ -573,6 +610,33 @@ const wholeMonth = async () => {
   )
 }
 
+/* A room opened: its newest page and its cards, its people, its agents, and
+   the mark that it was read — sent together, as the screen sends them. */
+const [cardOnPage] = await owner<{ id: string }[]>`
+  select (m.body #>> '{content,0,content,1,attrs,id}') as id from message m
+  where m.conversation_id = ${room} and m.body::text like '%taskref%' order by m.created_at desc limit 1`
+const roomCard = cardOnPage!.id
+const markedRead = async () => {
+  const r = await app.request(`/api/conversations/${room}/read`, { method: 'POST', headers: { authorization: `Bearer ${session.access_token}` } })
+  if (r.status >= 300) throw new Error(`marking read answered ${r.status}`)
+  await r.arrayBuffer()
+}
+const roomCards = (
+  await owner<{ id: string }[]>`
+    select distinct (m.body #>> '{content,0,content,1,attrs,id}') as id from message m
+    where m.conversation_id = ${room} and m.body::text like '%taskref%'`
+).map((c) => c.id)
+const openRoom = async () => {
+  await Promise.all([
+    asked(`/conversations/${room}/messages`)().then(() => Promise.all(roomCards.map((id) => asked(`/tasks/${id}/card`)()))),
+    asked(`/conversations/${room}/members`)(),
+    asked(`/conversations/${room}/working`)(),
+    asked(`/conversations/${room}/runs?state=open&limit=20`)(),
+    asked(`/conversations/${room}/agent-messages?limit=50`)(),
+    markedRead(),
+  ])
+}
+
 const budget: [string, number, () => Promise<unknown>][] = [
   ['calendar: the busiest week, its first five hundred', 200, asked(byDays(busyWeek.from, busyWeek.to))],
   ['calendar: the busiest week, its next page', 200, asked(byDays(busyWeek.from, busyWeek.to, busyCursor))],
@@ -603,6 +667,16 @@ const budget: [string, number, () => Promise<unknown>][] = [
   ['chat: the newest page of a million', 200, asked(`/conversations/${room}/messages`)],
   ['chat: a page deep in the history', 200, asked(`/conversations/${room}/messages?cursor=${encodeURIComponent(deep)}`)],
   ['chat: words in the room', 200, asked(`/conversations/${room}/messages?q=${encodeURIComponent('Message 4242')}`)],
+  /* Everything a room asks when it opens, beside its newest page —
+     `useRoomHistory.ts`, `roomRuns.tsx`, `typing.tsx`, `agentMessages.ts`:
+     one at a time, then together, as the browser sends them. */
+  ['chat: opening a room, who is in it', 200, asked(`/conversations/${room}/members`)],
+  ['chat: opening a room, the agents at work in it', 200, asked(`/conversations/${room}/working`)],
+  ['chat: opening a room, its runs under way', 200, asked(`/conversations/${room}/runs?state=open&limit=20`)],
+  ['chat: opening a room, what was written to its agents', 200, asked(`/conversations/${room}/agent-messages?limit=50`)],
+  ['chat: opening a room, a card its page names', 200, asked(`/tasks/${roomCard}/card`)],
+  ['chat: opening a room, marked read', 200, markedRead],
+  ['chat: opening a room, everything it asks at once', 200, openRoom],
   ['search: a word across everything', 200, asked(`/search?q=${encodeURIComponent('cable 42 ')}`)],
   ['search: a task by its handle', 200, asked('/search?q=4242')],
   /* What was said in chat, across every room:

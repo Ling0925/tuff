@@ -26,6 +26,7 @@ export function Chats({
   left,
   loaded,
   onOpen,
+  onNear,
   onNew,
 }: {
   /** The rooms the column lists, those put away under "more" included. */
@@ -34,6 +35,8 @@ export function Chats({
   left: Room[]
   loaded: boolean
   onOpen: (id: string) => void
+  /** The pointer on a row: its room read ahead, as the column's are. */
+  onNear?: ((id: string) => void) | undefined
   onNew: () => void
 }) {
   const scheduled = useScheduled()
@@ -77,7 +80,7 @@ export function Chats({
               {rooms.map((r, i) => (
                 <div key={r.id} className="contents">
                   {i > 0 && <Hairline inset={60} />}
-                  <ChatRow r={r} onOpen={onOpen} />
+                  <ChatRow r={r} onOpen={onOpen} onNear={onNear} />
                 </div>
               ))}
             </Panel>
@@ -92,7 +95,7 @@ export function Chats({
                 {left.map((r, i) => (
                   <div key={r.id} className="contents">
                     {i > 0 && <Hairline inset={60} />}
-                    <ChatRow r={r} onOpen={onOpen} gone />
+                    <ChatRow r={r} onOpen={onOpen} onNear={onNear} gone />
                   </div>
                 ))}
               </Panel>
@@ -105,7 +108,17 @@ export function Chats({
 }
 
 /** One room: its face, its name, and what is waiting in it. */
-function ChatRow({ r, onOpen, gone = false }: { r: Room; onOpen: (id: string) => void; gone?: boolean }) {
+function ChatRow({
+  r,
+  onOpen,
+  onNear,
+  gone = false,
+}: {
+  r: Room
+  onOpen: (id: string) => void
+  onNear?: ((id: string) => void) | undefined
+  gone?: boolean
+}) {
   const n = roomCount(r)
   const channel = r.channel ?? Boolean(r.project_id)
   return (
@@ -113,6 +126,7 @@ function ChatRow({ r, onOpen, gone = false }: { r: Room; onOpen: (id: string) =>
       data-row
       {...(gone ? { 'data-left-row': roomName(r) } : { 'data-chat-row': roomName(r) })}
       onClick={() => onOpen(r.id)}
+      onPointerEnter={onNear ? () => onNear(r.id) : undefined}
       className="flex w-full items-center gap-3 px-4 text-left"
       style={{ minHeight: 56 }}
     >

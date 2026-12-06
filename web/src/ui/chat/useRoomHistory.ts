@@ -4,7 +4,7 @@ import { api } from '../../data/api.js'
 import { useWide, usePhone } from '../kit.jsx'
 import { type ChatComposerHandle } from '../ChatComposer.jsx'
 import { type Room as Conversation } from '../Sidebar.jsx'
-import { remember, recall } from '../../data/memory.js'
+import { remember, recall, recallKept } from '../../data/memory.js'
 import { keepOpen } from '../../data/socket.js'
 import { warmWithin, picturesOf } from '../../data/warm.js'
 import { cardsKnown, cardsWithin, tasksOnPage } from '../TaskCard.jsx'
@@ -252,6 +252,10 @@ export function useRoomHistory({
   /* Whether the server's page of this room is in, rather than only what
      this machine kept of it — `reach` below waits for it. */
   const [heard, setHeard] = useState(false)
+  /* The same, for `load` to read: a picture is waited for only in what
+     arrives after the server's first page — never in that page itself,
+     which may be a day newer than the copy kept on the disk. */
+  const heardHere = useRef(false)
   const load = useCallback(async () => {
     if (!roomId) return
     const mine = ++readsAsked.current
@@ -281,7 +285,7 @@ export function useRoomHistory({
      * reader's eyes. Only for what arrives while the room is open: the room
      * itself opens at once, on what it has. `data/warm.ts`.
      */
-    if (drawnOnce.current) {
+    if (drawnOnce.current && heardHere.current) {
       const fresh = r.messages.filter((m) => !drawn.current.has(m.id) && m.author_id !== meId)
       await warmWithin(
         fresh.flatMap((m) => picturesOf(m.body)),
@@ -291,6 +295,7 @@ export function useRoomHistory({
     await cards
     if (mine < readDrawn.current) return
     readDrawn.current = mine
+    heardHere.current = true
     /*
      * The newest page, over whatever was read back — not instead of it.
      *
@@ -367,19 +372,29 @@ export function useRoomHistory({
     setReady(whole)
     setHeard(false)
     setMessages(whole ? had : [])
+    heardHere.current = false
     /* And its history starts again: the page back belongs to the room it
        came from, and asking this room for that one's cursor is a page of
        somebody else's conversation. */
     setBack(null)
     atBottom.current = true
     placed.current = null
-    if (!had || whole) return
+    if (!roomId || whole) return
     let alive = true
     const drawnBefore = readDrawn.current
-    void cardsWithin(named).then(() => {
+    /*
+     * Nothing of it in this tab: what this machine kept of it, off the
+     * disk. The start reads back the lists and not the rooms, so after a
+     * reload every room's first open stood empty for its page's round trip
+     * and its cards' after it, with the page it showed last sitting on the
+     * disk.
+     */
+    void (had ? Promise.resolve(had) : recallKept<Message[]>(`room-messages:${roomId}`)).then(async (kept) => {
+      if (!kept || !alive || readDrawn.current !== drawnBefore) return
+      await cardsWithin(tasksOnPage(kept))
       // Not when the server's page has been drawn meanwhile: that is newer.
       if (!alive || readDrawn.current !== drawnBefore) return
-      setMessages(had)
+      setMessages(kept)
       setReady(true)
     })
     return () => {
@@ -445,10 +460,19 @@ export function useRoomHistory({
     setFew(known?.chosen ?? false)
 
     let alive = true
+    let answered = false
+    /* And off the disk, as the messages are, when this tab has none. */
+    if (!known)
+      void recallKept<{ members: PersonInWorkspace[]; chosen: boolean }>(`room-members:${roomId}`).then((kept) => {
+        if (!kept || !alive || answered) return
+        setMembers(kept.members ?? [])
+        setFew(kept.chosen ?? false)
+      })
     void api<{ members: PersonInWorkspace[]; chosen: boolean }>(`/conversations/${roomId}/members`)
       .then((r) => {
         const said = { members: r.members ?? [], chosen: r.chosen }
         remember(`room-members:${roomId}`, said)
+        answered = true
         if (!alive) return
         setMembers(said.members)
         setFew(said.chosen)

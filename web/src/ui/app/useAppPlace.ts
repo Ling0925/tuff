@@ -4,7 +4,7 @@ import { type Route, type Numbered, carrying, numbered, parse } from '../../data
 import { edition } from '../../edition.jsx'
 import { isKey } from '../../data/keys.js'
 import { faviconDot } from '../../data/favicon.js'
-import { warmRoom } from '../../data/warm.js'
+import { roomInHand, warmRoomOnce } from '../../data/warm.js'
 import { remember } from '../../data/memory.js'
 import { badge } from '../../data/push.js'
 import { lastLook, rememberLook } from '../../data/look.js'
@@ -395,7 +395,23 @@ export function useAppPlace({
     asked.current.add(id)
     /* The room's newest page and the pictures in its last messages, so it
        opens drawn — `data/warm.ts`. */
-    void warmRoom(id).catch(() => asked.current.delete(id))
+    void warmRoomOnce(id).catch(() => asked.current.delete(id))
+  }, [])
+
+  /*
+   * A room pressed opens on something: on what was kept of it, or on its
+   * newest page if that is in within 400 ms — the hover before the press
+   * has usually asked for it — and only then on its frame alone. Opened at
+   * once, a room never read in this tab stood empty for the round trip,
+   * which is the slow first open the author reported (6 December 2026). The last press wins: one
+   * landing after a later one does not take the room back.
+   */
+  const pressedRoom = useRef(0)
+  const pressRoom = useCallback((id: string) => {
+    const mine = ++pressedRoom.current
+    void roomInHand(id).then(() => {
+      if (mine === pressedRoom.current) goRef.current({ view: 'chat', roomId: id })
+    })
   }, [])
 
   /*
@@ -501,6 +517,7 @@ export function useAppPlace({
     carriedAt,
     projectNear,
     roomNear,
+    pressRoom,
     shell,
     agentIds,
     projectMarks,

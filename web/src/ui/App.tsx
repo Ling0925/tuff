@@ -152,30 +152,44 @@ export function App() {
     setStranded,
     fromShelf,
   })
-  const { onProject, forgetProject, goTab, look, keepLook, at, key, carriedAt, projectNear, roomNear, shell, agentIds, projectMarks } =
-    useAppPlace({
-      me,
-      projects,
-      archivedProjects,
-      people,
-      route,
-      navigate,
-      replace,
-      phone,
-      beneath,
-      view,
-      rooms,
-      loaded,
-      found,
-      setFound,
-      setMaking,
-      toggleSidebar,
-      unread,
-      signedIn,
-      loadInvites,
-      stranded,
-      kept,
-    })
+  const {
+    onProject,
+    forgetProject,
+    goTab,
+    look,
+    keepLook,
+    at,
+    key,
+    carriedAt,
+    projectNear,
+    roomNear,
+    pressRoom,
+    shell,
+    agentIds,
+    projectMarks,
+  } = useAppPlace({
+    me,
+    projects,
+    archivedProjects,
+    people,
+    route,
+    navigate,
+    replace,
+    phone,
+    beneath,
+    view,
+    rooms,
+    loaded,
+    found,
+    setFound,
+    setMaking,
+    toggleSidebar,
+    unread,
+    signedIn,
+    loadInvites,
+    stranded,
+    kept,
+  })
 
   /*
    * An announcement opened is its notes read. The Announcements tab counts
@@ -641,6 +655,7 @@ export function App() {
                 onProject,
                 projectNear,
                 roomNear,
+                pressRoom,
                 created,
                 current,
                 reading,
@@ -821,7 +836,8 @@ export function App() {
                       rooms={listed}
                       left={left}
                       loaded={loaded}
-                      onOpen={(id) => navigate({ view: 'chat', roomId: id })}
+                      onOpen={pressRoom}
+                      onNear={roomNear}
                       onNew={() => setChannelDraft(true)}
                     />
                   ))}

@@ -260,3 +260,60 @@ test('a room on a slow network opens with the cards of the tasks it names in it'
   // One height, with the card in it from the first frame the message had.
   expect(seen, 'the card came after its message').toEqual([{ h: seen[0]!.h, card: true }])
 })
+
+/*
+ * The first open of a room after the page loads.
+ * The start reads back the lists and not the rooms, so a
+ * room opened yesterday stood empty for its page's round trip although its
+ * page was on the disk, and a room never read in the tab opened as its
+ * frame with nothing in it while the press's page was on its way.
+ */
+test('a room read before opens on what this machine kept of it after a reload, before the server answers', async ({ page }) => {
+  await login(page)
+  const { conversations } = await call<{ conversations: { id: string; project_id?: string | null }[] }>(page, 'GET', '/conversations')
+  const room = conversations.find((c) => c.project_id)!
+  const said = `Kept room ${Date.now()}`
+  await call(page, 'POST', `/conversations/${room.id}/messages`, { body: doc(said) })
+  const row = page.locator(`aside [data-room][data-order="${room.id}"]`)
+  await expect(row).toBeVisible({ timeout: 30_000 })
+  await row.click()
+  const message = page.locator('[data-message]').filter({ hasText: said })
+  await expect(message).toBeVisible({ timeout: 15_000 })
+  /* Written to the disk a second after the answer — `data/memory.ts`. */
+  await page.waitForTimeout(1500)
+  /* Another screen, loaded afresh: nothing of the room in the tab. */
+  await page.goto(`/${new URL(page.url()).pathname.split('/')[1]}`)
+  await expect(row).toBeVisible({ timeout: 30_000 })
+  /* The room's page held until the room has been looked at. */
+  let release!: () => void
+  const held = new Promise<void>((r) => {
+    release = r
+  })
+  await page.route(`**/api/conversations/${room.id}/messages*`, async (r) => {
+    await held
+    await r.continue().catch(() => {})
+  })
+  await row.click()
+  try {
+    await expect(message, 'the room waited for the server with its page on the disk').toBeVisible({ timeout: 5_000 })
+  } finally {
+    release()
+  }
+})
+
+test('a room pressed with nothing kept of it opens with its messages in it, not as an empty frame', async ({ page }) => {
+  await login(page)
+  const { conversations } = await call<{ conversations: { id: string; project_id?: string | null }[] }>(page, 'GET', '/conversations')
+  const room = conversations.find((c) => c.project_id)!
+  await call(page, 'POST', `/conversations/${room.id}/messages`, { body: doc(`Never opened here ${Date.now()}`) })
+  /* A fresh tab: nothing of the room kept in it. */
+  await page.reload()
+  const row = page.locator(`aside [data-room][data-order="${room.id}"]`)
+  await expect(row).toBeVisible({ timeout: 30_000 })
+  await slow(page)
+  /* Hovered and pressed at once, as Playwright does: the press waits for
+     the page the hover asked for, up to 400 ms, rather than opening on
+     the frame alone. */
+  const drawn = await onFirstFrame(page, '[data-chat-composer]', '[data-message]', () => row.click())
+  expect(drawn, 'the room opened as an empty frame').toBeGreaterThan(0)
+})

@@ -786,7 +786,7 @@ const words = (text: string) => ({ type: 'doc', content: [{ type: 'paragraph', c
 type RoomRun = Run & { object_type: string; thread_id?: string | null; message_id?: string | null; step?: { title: string } | null }
 
 test('a room reads its runs: open ones by state, on the line that woke them, live on its topic; one who cannot open it, or from another workspace, gets 404', async () => {
-  const { project, yuriT, bobT, strangerT, agent } = await setUp()
+  const { boss, project, yuri, yuriT, bob, bobT, strangerT, agent } = await setUp()
   const dm = await send('POST', '/api/conversations/direct', yuriT, { actor_ids: [agent.id] })
   assert.ok(dm.status === 200 || dm.status === 201, JSON.stringify(dm.body))
   const room = dm.body.id as string
@@ -834,6 +834,20 @@ test('a room reads its runs: open ones by state, on the line that woke them, liv
     runs = await openIn(room, yuriT)
     assert.equal(runs[0]!.state, 'running')
     assert.equal(runs[0]!.step?.title, 'Reading the room')
+    /* Its steps counted once for the run, by a definer that answers only
+       about a run the caller can see (migration 452): two more said, three
+       counted; asked by somebody outside the conversation, nothing. */
+    await send('POST', `/api/runner/runs/${queued!.id}/steps`, agent.token, {
+      steps: [
+        { seq: 1, kind: 'tool', title: 'Reading the log' },
+        { seq: 2, kind: 'tool', title: 'Reading the diff' },
+      ],
+    })
+    assert.equal(((await openIn(room, yuriT))[0] as RoomRun & { steps_count: number }).steps_count, 3)
+    const counted = (who: string) =>
+      asActor(who, boss.workspaceId, (tx) => tx<{ n: number | null }[]>`select agent_run_steps_count(${queued!.id}) as n`)
+    assert.equal((await counted(yuri.actorId))[0]!.n, 3)
+    assert.equal((await counted(bob.actorId))[0]!.n, null, 'a run the caller cannot see is not counted for them')
 
     // Finished: no longer open, still among the room's runs; the finish is said.
     said.length = 0

@@ -32,6 +32,7 @@ export function sideColumn({
   onProject,
   projectNear,
   roomNear,
+  pressRoom,
   created,
   current,
   reading,
@@ -58,7 +59,7 @@ export function sideColumn({
   | 'wide'
   | 'column'
   | 'setMaking'
-> & { me: NonNullable<AppState['me']> } & Pick<AppPlace, 'onProject' | 'projectNear' | 'roomNear'> &
+> & { me: NonNullable<AppState['me']> } & Pick<AppPlace, 'onProject' | 'projectNear' | 'roomNear' | 'pressRoom'> &
   Pick<
     ShellParts,
     'created' | 'current' | 'reading' | 'reloadRooms' | 'startDirect' | 'roomBeside' | 'besideRoom' | 'listed' | 'tabTitle'
@@ -201,7 +202,7 @@ export function sideColumn({
               : { view: 'projects', projectId: id },
           )
         }
-        onRoom={(id) => navigate({ view: 'chat', roomId: id })}
+        onRoom={pressRoom}
         onRoomNear={roomNear}
         onRoomBeside={wide ? roomBeside : undefined}
         besideRoom={besideRoom}

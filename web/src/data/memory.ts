@@ -136,6 +136,10 @@ function setRecent(keys: string[]): void {
  */
 const SCOPE_KEY = 'memory-scope'
 let scope: string | null = null
+/* The shelf the start read from — the signed-in session's, `hydrate`'s
+   owner — for the one answer read off it later, before `/me` has said whose
+   this tab is. */
+let shelf: string | null = null
 
 export function scopeTo(next: string): void {
   scope = next
@@ -222,6 +226,7 @@ function flush(): void {
  */
 export async function hydrate(owner: string, light = false): Promise<void> {
   if (typeof indexedDB === 'undefined') return
+  shelf = owner
   try {
     const d = await db()
     const prefix = `${owner}|`
@@ -271,6 +276,40 @@ export async function hydrate(owner: string, light = false): Promise<void> {
 }
 
 /**
+ * One answer about one thing, from this tab or else off this machine's disk.
+ *
+ * The start reads the lists back and not the answers about one thing
+ * (`hydrate`, `light`), so after a reload the first room opened had nothing
+ * in hand although the disk held the page it showed last: it stood empty
+ * for the round trip, and for the cards' after it — the slow first open of
+ * a room the author reported on 6 December 2026. One key is read when it
+ * is asked for, which costs a few milliseconds and not the start's weight.
+ */
+export async function recallKept<T>(key: string): Promise<T | null> {
+  const now = recall<T>(key)
+  if (now !== null) return now
+  const owner = scope ?? shelf
+  if (apart || !owner || !ONE_THING.test(key) || typeof indexedDB === 'undefined') return null
+  try {
+    const d = await db()
+    const kept = await new Promise<unknown>((resolve) => {
+      const req = d.transaction(STORE).objectStore(STORE).get(`${owner}|${key}`)
+      req.onsuccess = () => resolve(req.result)
+      req.onerror = () => resolve(undefined)
+    })
+    if (kept === undefined || kept === null) return null
+    /* A fresher answer that landed while the disk was read wins. */
+    if (!last.has(named(key))) {
+      last.set(named(key), kept)
+      bound()
+    }
+    return recall<T>(key)
+  } catch {
+    return null
+  }
+}
+
+/**
  * Forget everything.
  *
  * On signing out — the map and the copy on disk — because the next person
@@ -281,6 +320,7 @@ export async function forget(): Promise<void> {
   last.clear()
   due.clear()
   scope = null
+  shelf = null
   try {
     localStorage.removeItem(SCOPE_KEY)
     localStorage.removeItem(RECENT_KEY)
