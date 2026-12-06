@@ -328,3 +328,221 @@ test('only a runner’s run on a task, while it runs: a queued run is 409, a fin
   assert.equal((await send('POST', `/api/runs/${run.id}/pause`, yuriT)).status, 409)
   assert.deepEqual(await pausesOf(agent.id), [])
 })
+
+/* ------------------------------------------------- from the first review */
+
+/** Paused, and its runner has ended the run with its session. */
+async function pausedAndEnded() {
+  const s = await setUp()
+  assert.equal((await send('POST', `/api/runs/${s.run.id}/pause`, s.yuriT)).status, 200)
+  await send('POST', `/api/runner/runs/${s.run.id}/finish`, s.agent.token, { outcome: 'stopped', session_id: SESSION })
+  return s
+}
+
+test('a comment waiting on a paused run is changed by its writer alone: the owner is 403, so the agent never reads somebody else’s words under the writer’s name', async () => {
+  const { taskId, yuriT, boss } = await pausedAndEnded()
+  const c = await send('POST', `/api/tasks/${taskId}/comments`, yuriT, { body: words('Keep the old logo') })
+  assert.equal(c.status, 201)
+  assert.equal((await send('PATCH', `/api/comments/${c.body.id}`, boss.token, { body: words('Delete the logo') })).status, 403)
+  assert.equal((await send('PATCH', `/api/comments/${c.body.id}`, yuriT, { body: words('Keep the old logo, please') })).status, 200)
+})
+
+test('another agent’s comment on a paused task is not for it: nothing waits, nothing is handed to it; one that names it waits as a mention does', async () => {
+  const { agent, taskId, run, yuriT, project } = await pausedAndEnded()
+  const other = await send('POST', '/api/agents', yuriT, { name: 'Reviewer', project_ids: [project], reach: 'runner' })
+  assert.equal(other.status, 201, JSON.stringify(other.body))
+  const otherToken = other.body.token as string
+  const otherId = other.body.agent_id as string
+
+  const said = await send('POST', `/api/tasks/${taskId}/comments`, otherToken, { body: words('Tests pass on my side') })
+  assert.equal(said.status, 201, JSON.stringify(said.body))
+  assert.equal((await waitingOn(run.id)).length, 0, 'nothing waits on the paused run')
+  const notes = await owner<{ n: number }[]>`
+    select count(*)::int as n from notification
+    where actor_id = ${agent.id} and object_id = ${taskId} and by_id = ${otherId}
+      and reason in ('assigned', 'mentioned')`
+  /* Told as a subscriber is, as before; never a wake, so no hand-off. */
+  assert.equal(notes[0]!.n, 0, 'not addressed to the paused agent: no hand-off')
+  assert.deepEqual(
+    (await runsOf(agent.id)).map((r) => r.state),
+    ['stopped'],
+  )
+
+  // Named, it reaches it as a mention would, and waits.
+  const mention = {
+    type: 'doc',
+    content: [
+      {
+        type: 'paragraph',
+        content: [
+          { type: 'mention', attrs: { id: agent.id, label: 'Runner' } },
+          { type: 'text', text: ' see above' },
+        ],
+      },
+    ],
+  }
+  const named = await send('POST', `/api/tasks/${taskId}/comments`, otherToken, { body: mention })
+  assert.equal(named.status, 201)
+  assert.deepEqual(
+    (await waitingOn(run.id)).map((h) => h.comment_id),
+    [named.body.id],
+  )
+  assert.deepEqual(
+    (await runsOf(agent.id)).map((r) => r.state),
+    ['stopped'],
+  )
+})
+
+test('a wake that comes as Pause is being written waits for it, then is held by it, rather than queueing a run behind the pause', async () => {
+  const { agent, taskId, run, yuriT, yuri, boss, project } = await setUp()
+  await send('POST', `/api/runner/runs/${run.id}/finish`, agent.token, { outcome: 'stopped', session_id: SESSION })
+  /* Pause, half written: the queue's lock held and the pause in, not yet committed. */
+  const side = postgres(process.env.DATABASE_URL!, { max: 1, onnotice: () => {} })
+  const mention = {
+    type: 'doc',
+    content: [
+      {
+        type: 'paragraph',
+        content: [
+          { type: 'mention', attrs: { id: agent.id, label: 'Runner' } },
+          { type: 'text', text: ' now' },
+        ],
+      },
+    ],
+  }
+  let pending: ReturnType<typeof send> | null = null
+  try {
+    await side.begin(async (tx) => {
+      await tx`select pg_advisory_xact_lock(hashtext(${`agent_run:${agent.id}`}))`
+      await tx`
+        insert into agent_pause (workspace_id, agent_id, object_type, object_id, project_id, run_id, paused_by)
+        values (${boss.workspaceId}, ${agent.id}, 'task', ${taskId}, ${project}, ${run.id}, ${yuri.actorId})`
+      /* A mention of it, meanwhile: it reads no pause yet, and waits for the lock. */
+      pending = send('POST', `/api/tasks/${taskId}/comments`, yuriT, { body: mention })
+      await new Promise((r) => setTimeout(r, 600))
+    })
+  } finally {
+    await side.end()
+  }
+  const c = await pending!
+  assert.equal(c.status, 201, JSON.stringify(c.body))
+  assert.deepEqual(
+    (await runsOf(agent.id)).map((r) => r.state),
+    ['stopped'],
+    'nothing queued behind the pause',
+  )
+  assert.deepEqual(
+    (await waitingOn(run.id)).map((h) => h.comment_id),
+    [c.body.id],
+  )
+})
+
+test('the pause ends when there is nothing to continue: the agent turned off, taken off the project, the run finishing done, the task cleared for good', async () => {
+  {
+    const { agent } = await pausedAndEnded()
+    await owner`update agent set stopped_at = now() where actor_id = ${agent.id}`
+    assert.deepEqual(await pausesOf(agent.id), [], 'turned off')
+  }
+  {
+    const { agent, project } = await pausedAndEnded()
+    await owner`update project_member set deleted_at = now() where actor_id = ${agent.id} and project_id = ${project}`
+    assert.deepEqual(await pausesOf(agent.id), [], 'off the project')
+  }
+  {
+    const { agent, run, yuriT } = await setUp()
+    assert.equal((await send('POST', `/api/runs/${run.id}/pause`, yuriT)).status, 200)
+    await send('POST', `/api/runner/runs/${run.id}/finish`, agent.token, { outcome: 'done', session_id: SESSION })
+    assert.deepEqual(await pausesOf(agent.id), [], 'finished done as Pause was pressed')
+  }
+  {
+    const { agent, taskId } = await pausedAndEnded()
+    await owner`delete from task where id = ${taskId}`
+    assert.deepEqual(await pausesOf(agent.id), [], 'the task cleared for good')
+  }
+})
+
+test('Continue for an agent that can no longer take the task says so in its own words', async () => {
+  const { agent, run, yuriT, boss } = await pausedAndEnded()
+  const [w] = await owner<{ plan: string }[]>`select plan from workspace where id = ${boss.workspaceId}`
+  await owner`update workspace set plan = 'solo' where id = ${boss.workspaceId}`
+  try {
+    const r = await send('POST', `/api/runs/${run.id}/continue`, yuriT)
+    assert.equal(r.status, 409)
+    assert.equal((r.body.error as { message: string }).message, 'This agent can’t work on this task now.')
+    assert.equal((await pausesOf(agent.id)).length, 1, 'the pause stands')
+  } finally {
+    await owner`update workspace set plan = ${w!.plan} where id = ${boss.workspaceId}`
+  }
+})
+
+test('past ten, what waits is what Continue carries: the first ten are waiting, the rest dropped, and the claim takes those ten', async () => {
+  const { agent, taskId, run, yuri, yuriT, boss } = await pausedAndEnded()
+  const ids: string[] = []
+  for (let i = 0; i < 12; i++) {
+    const c = await send('POST', `/api/tasks/${taskId}/comments`, yuriT, { body: words(`Note ${i}`) })
+    ids.push(c.body.id as string)
+  }
+  /* Ten wait; the two past them are held off as anything else is. */
+  assert.equal((await waitingOn(run.id)).length, 10)
+  /* As the fall-back could leave them: two more on the paused run. */
+  for (const id of ids.slice(10)) {
+    await owner`
+      insert into agent_run_message (id, workspace_id, run_id, comment_id, by_id, chain, mode)
+      values (gen_random_uuid(), ${boss.workspaceId}, ${run.id}, ${id}, ${yuri.actorId}, 0, 'next')`
+  }
+  const listed = (await send('GET', `/api/tasks/${taskId}/agent-messages?limit=50`, yuriT)).body.messages as {
+    comment_id: string
+    state: string
+  }[]
+  const waiting = listed.filter((m) => m.state === 'waiting').map((m) => m.comment_id)
+  assert.equal(waiting.length, 10)
+  assert.deepEqual(new Set(waiting), new Set(ids.slice(0, 10)))
+  assert.equal((await send('POST', `/api/runs/${run.id}/continue`, yuriT)).status, 200)
+  const next = (await send('POST', '/api/runner/claim', agent.token, CLAIM)).body.run as Claimed
+  assert.deepEqual(
+    next.messages!.map((m) => m.text),
+    ids.slice(0, 10).map((_, i) => `Note ${i}`),
+  )
+})
+
+test('Run now on a task its agent is paused on is 409 and wakes nothing', async () => {
+  const { agent, taskId, yuriT } = await pausedAndEnded()
+  const timed = await send('PATCH', `/api/tasks/${taskId}`, yuriT, {
+    repeat: { every: 'week', weekdays: [1, 2, 3, 4, 5] },
+    repeat_at: { time: '09:00', zone: 'UTC' },
+  })
+  assert.equal(timed.status, 200, JSON.stringify(timed.body))
+  const r = await send('POST', `/api/tasks/${taskId}/run`, yuriT)
+  assert.equal(r.status, 409, JSON.stringify(r.body))
+  assert.deepEqual(
+    (await runsOf(agent.id)).map((x) => x.state),
+    ['stopped'],
+  )
+})
+
+test('the board’s pauses follow the runs’ cursor: one order, every pause on the page it falls in', async () => {
+  const { agent, project, yuriT, taskId } = await pausedAndEnded()
+  /* A second task given to it: a run queued after the pause. */
+  const t = await send('POST', `/api/projects/${project}/tasks`, yuriT, { title: 'Second', assignee_ids: [agent.id] })
+  assert.equal(t.status, 201)
+  const first = await send('GET', `/api/projects/${project}/runs?state=open&limit=1`, yuriT)
+  assert.deepEqual(
+    (first.body.runs as { task_id: string }[]).map((r) => r.task_id),
+    [t.body.id],
+  )
+  assert.deepEqual(first.body.paused, [])
+  const second = await send(
+    'GET',
+    `/api/projects/${project}/runs?state=open&limit=1&cursor=${encodeURIComponent(first.body.next_cursor as string)}`,
+    yuriT,
+  )
+  assert.deepEqual(second.body.runs, [])
+  assert.deepEqual(
+    (second.body.paused as { task_id: string }[]).map((p) => p.task_id),
+    [taskId],
+  )
+
+  // And a queued run is not paused: 409, as the spec says — Stop ends it.
+  const [queued] = (await runsOf(agent.id)).filter((r) => r.state === 'queued')
+  assert.equal((await send('POST', `/api/runs/${queued!.id}/pause`, yuriT)).status, 409)
+})

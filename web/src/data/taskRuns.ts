@@ -141,11 +141,11 @@ function keep(of: string, runs: OpenRun[], held: PausedRun[], settleGone: boolea
   tickOrNot()
 }
 
-/** The project's open runs, every page of them — a handful, as a rule. */
+/** The project's open runs and pauses, every page of them — a handful, as a rule. */
 async function read(of: string): Promise<void> {
   const n = ++asked
   const runs: OpenRun[] = []
-  let held: PausedRun[] = []
+  const held: PausedRun[] = []
   let cursor: string | null | undefined = null
   for (let page = 0; page < 10; page++) {
     type Page = { runs: OpenRun[]; paused?: PausedRun[]; next_cursor?: string | null }
@@ -154,7 +154,8 @@ async function read(of: string): Promise<void> {
     ).catch(() => null)
     if (!r) return
     runs.push(...r.runs)
-    if (page === 0) held = r.paused ?? []
+    /* Pauses come in the same order as the runs, page by page. */
+    held.push(...(r.paused ?? []))
     cursor = r.next_cursor
     if (!cursor) break
   }

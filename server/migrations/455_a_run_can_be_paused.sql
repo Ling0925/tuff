@@ -17,12 +17,15 @@
  *   words, with `why: continue` (`RunRow`).
  * - `agent_run_may_hold`: what `agent_run_stop` asks of the caller — a
  *   person in person, never an agent nor a tool; the task visible to them
- *   and on their project; one the agent takes work from — for the three
- *   below, which ask it of a runner's run on a task.
+ *   and on their project — the task's project, where it is now, not the
+ *   one the run was queued in; one the agent takes work from — for the
+ *   three below, which ask it of a runner's run on a task.
  * - `agent_run_pause`: only of a run running and not being stopped. Marks
  *   the run stopped by them and writes the pause in the same statement. A
  *   run queued behind it on the same task is ended with it, its waiting
- *   messages moved onto the paused run, so nothing starts behind a pause.
+ *   messages moved onto the paused run — up to ten waiting there, as
+ *   Continue carries — so nothing starts behind a pause. Under the
+ *   queue's lock, which `agent_hears` takes before it asks for a pause.
  * - `agent_run_continue`: the pause deleted, a run of the same agent on
  *   the same task queued under the queue's own lock and caps (`capped`
  *   past them, the pause left standing), and the messages waiting for it
@@ -33,13 +36,21 @@
  *   the agent on that task waits on the paused run (`mode = 'next'`), and
  *   every other wake there — given it again, a mention, a list's pipeline,
  *   the task's time, a blocker clearing — wakes nothing. Its note is read.
+ *   The pause is asked for under the queue's lock, which Pause and
+ *   Continue hold while they write: a wake as Pause is pressed waits for
+ *   it and is held, one as Continue is pressed waits and joins its run.
  * - `agent_run_messages_fall_back` — 431's, and a run a pause ended keeps
  *   what was handed to it and not taken, as messages for the run Continue
  *   queues, rather than queueing a run of its own.
  * - `agent_message_remove` — 431's, and a message waiting on a paused run
  *   is its writer's to take out, as one waiting on a queued run.
- * - An agent whose reach changes or that goes ends its pauses, as its
- *   stops end (`agent_stops_end_with_reach`, migration 399).
+ * - An agent whose reach changes, that is turned off or that goes ends its
+ *   pauses, as its stops end (`agent_stops_end_with_reach`, migration
+ *   399); one taken off a project ends its pauses there; a task cleared
+ *   for good takes its pauses with it.
+ * - A paused run that ends `done` or `failed` rather than `stopped` — it
+ *   finished as Pause was pressed — takes its pause with it: there is
+ *   nothing to continue.
  *
  * Rows: none rewritten — a new table, a check widened, functions replaced.
  * Locks: SHARE UPDATE EXCLUSIVE on `agent_run` while the widened check is
@@ -54,7 +65,8 @@ create table agent_pause (
   workspace_id uuid not null references workspace(id) on delete cascade,
   agent_id uuid not null references actor(id) on delete cascade,
   object_type object_kind not null,
-  object_id uuid not null,
+  /* A task's, for now: one cleared for good takes the pause with it. */
+  object_id uuid not null references task(id) on delete cascade,
   project_id uuid references project(id) on delete cascade,
   /* The run the pause ended — the one whose session Continue resumes. */
   run_id uuid not null references agent_run(id) on delete cascade,
@@ -63,7 +75,6 @@ create table agent_pause (
   primary key (workspace_id, agent_id, object_id),
   constraint agent_pause_on_what check (object_type::text = 'task')
 );
-create unique index agent_pause_one on agent_pause (agent_id, object_type, object_id);
 create index agent_pause_by_thing on agent_pause (workspace_id, object_id);
 create index agent_pause_by_run on agent_pause (run_id);
 /* The board's: a project's paused tasks, read with its runs under way. */
@@ -101,6 +112,7 @@ create function agent_run_may_hold(p_run uuid) returns agent_run
 language plpgsql volatile security definer set search_path = public, pg_temp as $$
 declare
   x agent_run;
+  tp uuid;
 begin
   select r.* into x from agent_run r
   where r.id = p_run and r.workspace_id = current_workspace()
@@ -111,16 +123,20 @@ begin
   if via_tool() or exists (select 1 from agent g where g.actor_id = current_actor()) then
     return null;
   end if;
-  if x.project_id is null or x.object_type::text <> 'task'
-     or x.project_id not in (select visible_projects()) or not in_project(x.project_id) then
+  if x.object_type::text <> 'task' then
     return null;
   end if;
-  if not exists (select 1 from task t where t.id = x.object_id and t.workspace_id = x.workspace_id and t.deleted_at is null) then
+  /* The task's project, where it is now: a task moved since its run was
+     queued is held where it stands. */
+  select t.project_id into tp from task t
+  where t.id = x.object_id and t.workspace_id = x.workspace_id and t.deleted_at is null;
+  if tp is null or tp not in (select visible_projects()) or not in_project(tp) then
     return null;
   end if;
   if not agent_takes_from(x.agent_id, current_actor()) then
     return null;
   end if;
+  x.project_id := tp;
   return x;
 end $$;
 revoke all on function agent_run_may_hold(uuid) from public;
@@ -146,8 +162,9 @@ begin
   if x.via <> 'runner' or x.state <> 'running' or x.stop_asked_at is not null then
     return 'not_running';
   end if;
-  /* The queue's lock: no wake queues a run behind this one while the
-     pause is written. */
+  /* The queue's lock, held to the commit: a wake that comes as this is
+     pressed waits for it, then finds the pause and is held by it
+     (`agent_hears` asks for a pause only once it holds this lock). */
   perform pg_advisory_xact_lock(hashtext('agent_run:' || x.agent_id::text));
 
   update agent_run set stopped_by = me, stop_asked_at = now() where id = p_run;
@@ -165,11 +182,16 @@ begin
     for update
   loop
     update agent_run_message h set run_id = p_run, mode = 'next'
-    where h.run_id = q.id and h.mode in ('next', 'restart')
-      and h.taken_at is null and h.removed_at is null and h.fell_back_at is null
-      and not exists (
-        select 1 from agent_run_message y
-        where y.run_id = p_run and (y.message_id = h.message_id or y.comment_id = h.comment_id));
+    where h.id in (
+      select y.id from agent_run_message y
+      where y.run_id = q.id and y.mode in ('next', 'restart')
+        and y.taken_at is null and y.removed_at is null and y.fell_back_at is null
+        and not exists (
+          select 1 from agent_run_message z
+          where z.run_id = p_run and (z.message_id = y.message_id or z.comment_id = y.comment_id))
+      order by y.handed_at, y.id
+      /* No more than ten wait on the paused run, as Continue carries. */
+      limit greatest(0, 10 - agent_run_waiting(p_run)));
     update agent_run set state = 'stopped', finished_at = now(), stopped_by = me, stop_asked_at = now()
     where id = q.id and state = 'queued';
     perform agent_run_said(q.id);
@@ -195,6 +217,9 @@ declare
   x agent_run;
   me uuid := current_actor();
   v_new uuid;
+  v_handle text;
+  v_title text;
+  v_path text;
 begin
   x := agent_run_may_hold(p_run);
   if x.id is null then
@@ -228,10 +253,17 @@ begin
     return;
   end if;
 
+  /* Named as the task is now — `x.project_id` is the task's
+     (`agent_run_may_hold`). */
+  select pr.key || '-' || t.number, t.title, '/' || w.slug || '/' || pr.slug || '/tasks/' || t.number
+    into v_handle, v_title, v_path
+  from task t join project pr on pr.id = t.project_id join workspace w on w.id = t.workspace_id
+  where t.id = x.object_id;
+
   insert into agent_run (id, workspace_id, agent_id, project_id, object_type, object_id, reason, why,
                          by_id, chain, handle, title, path)
   values (gen_random_uuid(), x.workspace_id, x.agent_id, x.project_id, x.object_type, x.object_id, 'continue', 'continue',
-          me, 0, x.handle, x.title, x.path)
+          me, 0, v_handle, v_title, v_path)
   on conflict (agent_id, object_id) where state = 'queued'
     do update set for_messages = false
   returning id into v_new;
@@ -295,10 +327,50 @@ end $$;
 revoke all on function agent_pauses_end_with_reach() from public;
 
 create trigger agent_pauses_end_with_reach
-  after update of reach, deleted_at on agent
+  after update of reach, deleted_at, stopped_at on agent
   for each row
-  when (old.reach is distinct from new.reach or (new.deleted_at is not null and old.deleted_at is null))
+  when (old.reach is distinct from new.reach
+        or (new.deleted_at is not null and old.deleted_at is null)
+        or (new.stopped_at is not null and old.stopped_at is null))
   execute function agent_pauses_end_with_reach();
+
+/* Taken off a project: its pauses there go, as its runs there would not
+   start. */
+create function agent_pauses_end_with_project() returns trigger
+language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  delete from agent_pause p where p.agent_id = old.actor_id and p.project_id = old.project_id;
+  return null;
+end $$;
+revoke all on function agent_pauses_end_with_project() from public;
+
+create trigger agent_pauses_end_with_project
+  after update of deleted_at on project_member
+  for each row
+  when (new.deleted_at is not null and old.deleted_at is null)
+  execute function agent_pauses_end_with_project();
+create trigger agent_pauses_end_with_project_gone
+  after delete on project_member
+  for each row
+  execute function agent_pauses_end_with_project();
+
+/* A paused run that finished — `done` or `failed` as Pause was pressed —
+   has nothing to continue: its pause goes with it. Named to fire before
+   `agent_run_messages_fall_back`, which then sends what waited on as it
+   would for any run that ended. */
+create function agent_pause_ends_with_its_run() returns trigger
+language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  delete from agent_pause p where p.run_id = new.id and p.workspace_id = new.workspace_id;
+  return null;
+end $$;
+revoke all on function agent_pause_ends_with_its_run() from public;
+
+create trigger agent_pause_ends_with_its_run
+  after update of state on agent_run
+  for each row
+  when (old.state = 'running' and new.state in ('done', 'failed'))
+  execute function agent_pause_ends_with_its_run();
 
 /* ------------------------------------------------------------ the remove */
 
@@ -579,26 +651,6 @@ begin
       end if;
     end if;
 
-    /* Paused here by a person: nothing wakes
-       it on this task until Continue. A comment or a message to it waits
-       on the run the pause ended, for the run Continue queues — ten at
-       most, as a claim carries; anything else — given the task again, a
-       mention, a list's pipeline, the task's time, a blocker clearing —
-       wakes nothing here. Its note is read, so a mention after Continue
-       is a note of its own. */
-    select p.run_id into paused from agent_pause p
-    where p.workspace_id = new.workspace_id and p.agent_id = new.actor_id and p.object_id = new.object_id;
-    if found then
-      if (said_msg is not null or said_cmt is not null) and agent_run_waiting(paused) < 10 then
-        insert into agent_run_message (id, workspace_id, run_id, message_id, comment_id, by_id, chain, mode)
-        values (gen_random_uuid(), new.workspace_id, paused, said_msg, said_cmt, new.by_id, new.chain, 'next')
-        on conflict do nothing;
-        perform agent_run_said(paused);
-      end if;
-      update notification n set read_at = now(), kept_unread = false where n.id = new.id;
-      return new;
-    end if;
-
     if said_msg is not null or said_cmt is not null then
       delivery := coalesce(nullif(current_setting('app.said_delivery', true), ''), 'now');
       if delivery not in ('now', 'next', 'restart') then
@@ -629,6 +681,33 @@ begin
     end if;
 
     perform pg_advisory_xact_lock(hashtext('agent_run:' || new.actor_id::text));
+
+    /* Paused here by a person: nothing wakes
+       it on this task until Continue. A comment or a message to it waits
+       on the run the pause ended, for the run Continue queues — ten at
+       most, as a claim carries; anything else — given the task again, a
+       mention, a list's pipeline, the task's time, a blocker clearing —
+       wakes nothing here. Its note is read, so a mention after Continue
+       is a note of its own.
+
+       Asked for here, under the queue's lock, which Pause and Continue
+       hold to their commit: a wake that came as Pause was pressed waited
+       for it and is held now, rather than queueing a run behind the
+       pause; one that came as Continue was pressed finds the pause gone
+       and joins the run it queued. With a pause standing no run here is
+       going, so nothing above was handed to one. */
+    select p.run_id into paused from agent_pause p
+    where p.workspace_id = new.workspace_id and p.agent_id = new.actor_id and p.object_id = new.object_id;
+    if found then
+      if (said_msg is not null or said_cmt is not null) and agent_run_waiting(paused) < 10 then
+        insert into agent_run_message (id, workspace_id, run_id, message_id, comment_id, by_id, chain, mode)
+        values (gen_random_uuid(), new.workspace_id, paused, said_msg, said_cmt, new.by_id, new.chain, 'next')
+        on conflict do nothing;
+        perform agent_run_said(paused);
+      end if;
+      update notification n set read_at = now(), kept_unread = false where n.id = new.id;
+      return new;
+    end if;
     update agent_run set state = 'failed', finished_at = now(), error_code = 'missed'
     where agent_id = new.actor_id and object_id = new.object_id and state = 'queued'
       and expires_at is not null and expires_at <= now();

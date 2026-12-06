@@ -411,10 +411,14 @@ export async function addComment(
          them, named or not — the task is what their run is about. Every
          gate a mention meets stands. */
       const going = delivery && objectType === 'task' ? await workingOn(tx, ctx, objectId) : []
-      /* And while an agent is paused on the task, every comment on it is
-         for it: it waits for the run Continue queues (`agent_hears`,
-         migration 455). */
-      const paused = objectType === 'task' ? await pausedOn(tx, ctx, objectId) : []
+      /* And while an agent is paused on the task, a person's comment on it,
+         written in person, is for it as the composer's would be to a run at
+         work: it waits for the run Continue queues (`agent_hears`, migration
+         455). Not another agent's, a token's, a
+         tool's, GitHub's or an import's — those would be hand-offs nobody
+         made; one that names the agent reaches it as a mention does. */
+      const inPerson = !ctx.agent && !ctx.viaMcp && !ctx.viaGithub && !ctx.viaImport
+      const paused = objectType === 'task' && inPerson ? await pausedOn(tx, ctx, objectId) : []
       const working = [...new Set([...going, ...paused])]
       /* And the comment its notes are about, for `agent_hears`: a mention
          of an agent at work here is handed to its run, waits, or restarts
@@ -488,7 +492,11 @@ async function held(ctx: AuthContext, id: string) {
   })
 }
 
-/** Whether a comment waits for an agent: handed to a run going, or queued for the next. */
+/**
+ * Whether a comment waits for an agent: handed to a run going, queued for
+ * the next, or kept on a run a pause ended for the run Continue queues
+ *  — read under the writer's name either way.
+ */
 async function waitsForAgent(ctx: AuthContext, id: string): Promise<boolean> {
   const [r] = await withActor(
     ctx.actorId,
@@ -498,7 +506,9 @@ async function waitsForAgent(ctx: AuthContext, id: string): Promise<boolean> {
         select 1 from agent_run_message h join agent_run r on r.id = h.run_id
         where h.workspace_id = ${ctx.workspaceId} and h.comment_id = ${id}
           and h.taken_at is null and h.removed_at is null and h.fell_back_at is null
-          and r.state in ('queued', 'running')) as waits`,
+          and (r.state in ('queued', 'running')
+               or exists (select 1 from agent_pause p
+                          where p.run_id = r.id and p.workspace_id = ${ctx.workspaceId}))) as waits`,
   )
   return r?.waits === true
 }

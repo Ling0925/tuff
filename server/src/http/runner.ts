@@ -1163,47 +1163,56 @@ runner.get('/projects/:id/runs', async (c) => {
   const read = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
     const [p] = await tx`select 1 from project where id = ${id} and workspace_id = ${ctx.workspaceId} and deleted_at is null`
     if (!p) return null
+    /* The runs under way and the tasks an agent is paused on — the board
+       and the list say Paused under them — in
+       one order, a run by when it was queued and a pause by when it was
+       pressed, so one cursor pages both and a page holds `limit` of them
+       together. A pause is read as its task is (`apa_read`). */
     const rows = await tx<
       {
         run_id: string
         task_id: string
         agent_id: string
         agent_name: string
-        state: 'queued' | 'running'
+        state: 'queued' | 'running' | 'paused'
         step_title: string | null
         started_at: string | null
-        queued_at: string
+        k: string
       }[]
     >`
-      select r.id as run_id, r.object_id as task_id, r.agent_id, ga.name as agent_name, r.state,
-             (select s.title from agent_run_step s where s.run_id = r.id order by s.seq desc limit 1) as step_title,
-             ${tx.unsafe(at('r.started_at'))} as started_at, ${tx.unsafe(at('r.queued_at'))} as queued_at
-      from agent_run r
-      join actor ga on ga.id = r.agent_id
-      where r.project_id = ${id} and r.workspace_id = ${ctx.workspaceId}
-        and r.state in ('queued', 'running') and r.object_type = 'task'
-        ${
-          cursor
-            ? cursor.id
-              ? tx`and (r.queued_at, r.id) < (${cursor.at}::text::timestamptz, ${cursor.id}::uuid)`
-              : tx`and r.queued_at <= ${cursor.at}::text::timestamptz`
-            : tx``
-        }
-      order by r.queued_at desc, r.id desc
+      with u as (
+        select r.id, r.object_id as task_id, r.agent_id, r.state::text as state, r.queued_at as k, r.started_at
+        from agent_run r
+        where r.project_id = ${id} and r.workspace_id = ${ctx.workspaceId}
+          and r.state in ('queued', 'running') and r.object_type = 'task'
+        union all
+        select p.run_id, p.object_id, p.agent_id, 'paused', p.paused_at, null::timestamptz
+        from agent_pause p
+        where p.project_id = ${id} and p.workspace_id = ${ctx.workspaceId}
+      )
+      select u.id as run_id, u.task_id, u.agent_id, ga.name as agent_name, u.state,
+             case when u.state <> 'paused' then
+               (select s.title from agent_run_step s where s.run_id = u.id order by s.seq desc limit 1) end as step_title,
+             ${tx.unsafe(at('u.started_at'))} as started_at, ${tx.unsafe(at('u.k'))} as k
+      from u
+      join actor ga on ga.id = u.agent_id
+      ${
+        cursor
+          ? cursor.id
+            ? tx`where (u.k, u.id) < (${cursor.at}::text::timestamptz, ${cursor.id}::uuid)`
+            : tx`where u.k <= ${cursor.at}::text::timestamptz`
+          : tx``
+      }
+      order by u.k desc, u.id desc
       limit ${limit}`
     const last = rows[rows.length - 1]
-    /* And the tasks an agent is paused on — the board and the list say
-       Paused under them. On the first page
-       only; read as each task is (`apa_read`). */
-    const paused = cursor
-      ? []
-      : await tx<{ task_id: string; agent_id: string; agent_name: string; run_id: string; at: string }[]>`
-          select p.object_id as task_id, p.agent_id, ga.name as agent_name, p.run_id, ${tx.unsafe(at('p.paused_at'))} as at
-          from agent_pause p join actor ga on ga.id = p.agent_id
-          where p.project_id = ${id} and p.workspace_id = ${ctx.workspaceId}
-          order by p.paused_at desc
-          limit 500`
-    return { runs: rows, paused, next_cursor: rows.length === limit && last ? `${last.queued_at}_${last.run_id}` : null }
+    const runs = rows
+      .filter((r) => r.state !== 'paused')
+      .map(({ k, ...r }) => ({ ...r, state: r.state as 'queued' | 'running', queued_at: k }))
+    const paused = rows
+      .filter((r) => r.state === 'paused')
+      .map((r) => ({ task_id: r.task_id, agent_id: r.agent_id, agent_name: r.agent_name, run_id: r.run_id, at: r.k }))
+    return { runs, paused, next_cursor: rows.length === limit && last ? `${last.k}_${last.run_id}` : null }
   })
   if (!read) return c.json(missing, 404)
   return c.json(read)
@@ -1413,8 +1422,10 @@ runner.post('/runs/:id/pause', async (c) => {
  * queued by the reader (`reason` `continue`, said to the apps as
  * `assigned` with `why: continue`), carrying the messages that waited; its
  * runner resumes the paused run's session, as any next run on the same
- * thing does. `409` with no pause, or for an agent that can no longer
- * take it there; `429` past the queue's caps, the pause still standing.
+ * thing does. `409` with no pause, and `409` in words of its own for an
+ * agent that can no longer take it there — turned off, off the project,
+ * no longer reached by runner, a free workspace; `429` past the queue's
+ * caps, the pause still standing.
  * Logged `agent.run_continued`.
  */
 runner.post('/runs/:id/continue', async (c) => {
@@ -1429,6 +1440,7 @@ runner.post('/runs/:id/continue', async (c) => {
     const [s] = await tx<{ outcome: string; queued: string | null }[]>`select * from agent_run_continue(${id})`
     if (!s) return 'forbidden' as const
     if (s.outcome === 'capped') return 'capped' as const
+    if (s.outcome === 'gone') return 'gone' as const
     if (s.outcome !== 'queued' || !s.queued) return 'conflict' as const
     await record(tx, ctx, 'agent.run_continued', {
       projectId: r.project_id,
@@ -1443,6 +1455,9 @@ runner.post('/runs/:id/continue', async (c) => {
   if (done === 'missing') return c.json(missing, 404)
   if (done === 'forbidden') return c.json(forbidden, 403)
   if (done === 'conflict') return c.json({ error: { code: 'conflict', message: 'This run is not paused.' } }, 409)
+  /* Turned off, taken off the project, no longer reached by runner, or a
+     workspace on the free plan: the agent cannot take the task now. */
+  if (done === 'gone') return c.json({ error: { code: 'conflict', message: 'This agent can’t work on this task now.' } }, 409)
   if (done === 'capped')
     return c.json(
       { error: { code: 'rate_limited', message: 'This agent has too much work waiting. Try again later; it stays paused.' } },
@@ -1594,19 +1609,27 @@ async function agentMessages(tx: Tx, ctx: AuthContext, objectId: string, cursor:
            case when h.taken_at is not null then 'taken'
                 when h.removed_at is not null then 'removed'
                 when h.fell_back_at is not null then 'returned'
-                when r.state = 'queued' or pa.run_id is not null then 'waiting'
+                when r.state = 'queued' or pa.carried then 'waiting'
                 when r.state = 'running' then 'handed'
                 else 'dropped' end as state,
            case when h.taken_at is null and h.removed_at is null and h.fell_back_at is null
-                     and (r.state = 'queued' or pa.run_id is not null)
+                     and (r.state = 'queued' or pa.carried)
                 then left((select string_agg(x #>> '{}', '') from jsonb_path_query(coalesce(m.body, c.body), 'strict $.**.text') x), 200) end as excerpt,
            ${tx.unsafe(at('h.handed_at'))} as handed_at, ${tx.unsafe(at('h.taken_at'))} as taken_at
     from agent_run_message h
     join agent_run r on r.id = h.run_id
     join actor ga on ga.id = r.agent_id
     /* A run a pause ended keeps what was written to it for the run Continue
-       queues: those wait, as on a queued one. */
-    left join agent_pause pa on pa.run_id = r.id and pa.workspace_id = r.workspace_id
+       queues: those wait, as on a queued one —
+       the first ten for the next run, oldest first, as Continue carries
+       them; any past those is said to be dropped, as it will be. */
+    left join lateral (
+      select (select count(*) from agent_run_message y
+              where y.run_id = h.run_id and y.mode = 'next'
+                and y.taken_at is null and y.removed_at is null and y.fell_back_at is null
+                and (y.handed_at, y.id) < (h.handed_at, h.id)) < 10 and h.mode = 'next' as carried
+      from agent_pause p where p.run_id = r.id and p.workspace_id = r.workspace_id
+    ) pa on true
     left join actor b on b.id = h.by_id
     left join message m on m.id = h.message_id
     left join comment c on c.id = h.comment_id

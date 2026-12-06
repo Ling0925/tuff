@@ -256,7 +256,8 @@ export function ScheduleBlock({
                   await api(`/tasks/${taskId}/run`, { method: 'POST' })
                   setSaid({ words: W.ran, bad: false })
                 } catch (e) {
-                  setSaid({ words: e instanceof Refused && e.status === 429 ? W.tooSoon : W.couldntRun, bad: true })
+                  const status = e instanceof Refused ? e.status : 0
+                  setSaid({ words: status === 429 ? W.tooSoon : status === 409 ? W.agentPaused : W.couldntRun, bad: true })
                 } finally {
                   setBusy(false)
                 }

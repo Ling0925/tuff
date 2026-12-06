@@ -27,6 +27,11 @@ export const SCHEDULE = say({
   ran: ['Started. Its agent will pick it up soon.', 'Lancée. Son agent va bientôt s’y mettre.'],
   tooSoon: ['It ran less than 15 minutes ago. Try again later.', 'Elle s’est exécutée il y a moins de 15 minutes. Réessayez plus tard.'],
   couldntRun: ['Couldn’t run it. Try again.', 'Impossible de l’exécuter. Réessayez.'],
+  /* Run now on a task its agent is paused on. */
+  agentPaused: [
+    'Its agent is paused on this task. Press Continue to let it go on.',
+    'Son agent est en pause sur cette tâche. Appuyez sur Reprendre pour qu’il continue.',
+  ],
   /* Why a run began, in the task's runs. */
   scheduledBy: [(name: string) => `On schedule · set by ${name}`, (name: string) => `Programmée · par ${name}`],
   runNowBy: [(name: string) => `Run now by ${name}`, (name: string) => `Exécutée maintenant par ${name}`],

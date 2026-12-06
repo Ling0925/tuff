@@ -1581,9 +1581,9 @@ export const OpenRun = z.object({
 /** A task an agent is paused on, as the board and the list say it. */
 export const PausedRun = z.object({ task_id: Uuid, agent_id: Uuid, agent_name: z.string(), run_id: Uuid, at: z.string() })
 /**
- * `GET /api/projects/:id/runs?state=open` — newest first, by cursor; and on
- * the first page the tasks an agent is paused on (absent from a server
- * from before it, and on later pages).
+ * `GET /api/projects/:id/runs?state=open` — newest first, by cursor; and
+ * the tasks an agent is paused on, in the same order by when it was paused,
+ * each on the page it falls in (absent from a server from before it).
  */
 export const OpenRunList = z.object({
   runs: z.array(OpenRun),

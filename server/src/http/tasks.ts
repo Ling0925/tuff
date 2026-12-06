@@ -23,7 +23,7 @@ import { makeNext, ruleToStore, takeNextBack, type Finished } from '../repeat.js
 import { used } from './used.js'
 import { notTaking, notTakenAnswer, stoppableHere, type NotTaken } from '../intake.js'
 import { liveStatuses, stopsOn } from '../doing.js'
-import { AgentDelivery, pausesOn, runsOfTask } from './runner.js'
+import { AgentDelivery, pausedOn, pausesOn, runsOfTask } from './runner.js'
 import { agentsAmong, capAnswer, maySchedule, nextRunOf, runNowUntil, scheduleToStore, tooSoon, wakeAgents } from '../schedule.js'
 import { keptOf, oneAssignee, refusesSeveral, severalAllowed } from '../oneAssignee.js'
 import { passPlan, passesSpent } from '../pipeline.js'
@@ -2922,6 +2922,10 @@ tasks.post('/tasks/:id/run', async (c) => {
       agents.map((a) => a.actor_id),
     )
     if (refused.length === agents.length) return { not_taken: refused[0]! }
+    /* Every agent it would wake is paused here: nothing would run, so it
+       says so rather than answering as if it had. */
+    const held = new Set(await pausedOn(tx, ctx, id))
+    if (agents.every((a) => refused.some((n) => n.agent_id === a.actor_id) || held.has(a.actor_id))) return 'paused' as const
     if (tooSoon(t.repeat_ran_at)) return 'too_soon' as const
     const now = new Date()
     await wakeAgents(tx, ctx, t, { for: now, until: runNowUntil(t.repeat_at, now, t.repeat_run_at), now: true })
@@ -2935,6 +2939,8 @@ tasks.post('/tasks/:id/run', async (c) => {
   if (result === 'forbidden') return c.json(forbidden, 403)
   if (result === 'not_scheduled') return c.json({ error: { code: 'invalid', message: 'This task doesn’t run at a time.' } }, 400)
   if (result === 'no_agent') return c.json({ error: { code: 'invalid', message: 'No agent is on this task.' } }, 400)
+  if (result === 'paused')
+    return c.json({ error: { code: 'conflict', message: 'The agent is paused on this task. Press Continue to let it go on.' } }, 409)
   if (result === 'too_soon')
     return c.json({ error: { code: 'too_soon', message: 'It ran less than 15 minutes ago. Try again in a few minutes.' } }, 429)
   if (isNotTaken(result)) return c.json(notTakenAnswer(result.not_taken), 403)
