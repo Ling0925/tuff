@@ -930,6 +930,16 @@ agents.put('/me/status', async (c) => {
   const thread = room ? (body.data.thread_id ?? null) : null
   const done = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
     if (doing === null) {
+      /* Its hooked runs on the task its status named are done with it.
+         Read before the status goes. */
+      const [was] = await tx<{ task_id: string | null }[]>`select task_id from agent_doing where agent_id = ${ctx.actorId}`
+      if (was?.task_id) {
+        const closed = await tx<{ id: string; project_id: string | null; object_id: string }[]>`
+          select * from agent_hook_runs_close(${was.task_id})`
+        for (const r of closed)
+          if (r.project_id)
+            await publish(`project:${r.project_id}`, 'agent.run', { run_id: r.id, task_id: r.object_id, agent_id: ctx.actorId }, tx)
+      }
       const { tell, rooms } = await stopDoing(tx, ctx.actorId)
       for (const p of tell) await publish(`project:${p}`, 'agent.status', { agent_id: ctx.actorId, task_id: null }, tx)
       for (const r of rooms) await publish(`conversation:${r}`, 'agent.working', { conversation_id: r, agent_id: ctx.actorId }, tx)
@@ -1082,6 +1092,15 @@ agents.post('/agents/:id/stop', async (c) => {
         meta: { agent_id: id, name: a.name },
         feedOnly: true,
       })
+    /* Its hooked runs there ended with the press (agent_stop_work): their
+       blocks hear it. */
+    if (type === 'task' && project) {
+      const ended = await tx<{ id: string }[]>`
+        select id from agent_run
+        where agent_id = ${id} and object_id = ${object} and workspace_id = ${ctx.workspaceId}
+          and via = 'hooks' and state = 'stopped' and stopped_by = ${ctx.actorId} and finished_at = now()`
+      for (const r of ended) await publish(`project:${project}`, 'agent.run', { run_id: r.id, task_id: object, agent_id: id }, tx)
+    }
     /* The screens let its line go: the task's project, or the room's own topic. */
     if (type === 'task' && project) await publish(`project:${project}`, 'agent.status', { agent_id: id, task_id: object }, tx)
     if (type === 'conversation') await publish(`conversation:${object}`, 'agent.working', { conversation_id: object, agent_id: id }, tx)

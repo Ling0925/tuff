@@ -279,6 +279,9 @@ data class Contract (
     @SerialName("GithubRepos")
     val githubRepos: GithubRepos? = null,
 
+    @SerialName("HookAnswer")
+    val hookAnswer: HookAnswer? = null,
+
     @SerialName("HoursByPerson")
     val hoursByPerson: HoursByPerson? = null,
 
@@ -2937,6 +2940,17 @@ data class GithubRepos (
 )
 
 @Serializable
+data class HookAnswer (
+    val at: String? = null,
+
+    @SerialName("by_name")
+    val byName: String? = null,
+
+    val stop: Boolean,
+    val words: String? = null
+)
+
+@Serializable
 data class HoursByPerson (
     @SerialName("actor_id")
     val actorID: String,
@@ -5218,6 +5232,7 @@ data class RunRow (
 
     val title: String? = null,
     val tokens: Tokens? = null,
+    val via: String? = null,
     val why: String? = null
 )
 

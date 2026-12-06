@@ -52,7 +52,8 @@ export function failedSaid(r: Run): string | null {
   if (code === 'runner_lost') return R.runnerLost
   /* A scheduled run nobody's runner took in time. */
   if (code === 'missed') return SCHEDULE.missed
-  if (code === 'reach_changed') return R.reachChanged
+  /* A hooked run ends so when its agent comes to be reached by runner. */
+  if (code === 'reach_changed') return r.via === 'hooks' ? R.nowRunner : R.reachChanged
   if (code === 'disconnected') return R.disconnected
   if (code === 'cli_missing') return R.cliMissing(cliName(r.cli ?? 'claude'), r.machine ?? null)
   if (code === 'cli_broken') return R.cliBroken(cliName(r.cli ?? 'claude'), r.machine ?? null)
@@ -109,6 +110,8 @@ export function outcomeSaid(r: Run, now: number): string {
 
 /** Who woke it and why. */
 export function reasonSaid(r: Run): string {
+  /* Started in a terminal, its work said by its CLI's hooks. */
+  if (r.via === 'hooks') return r.machine ? R.inTerminalOn(r.machine) : R.inTerminal
   const by = r.by_name ?? '—'
   /* Woken by the task's time, or by somebody's Run now. */
   if (r.run_now) return SCHEDULE.runNowBy(by)

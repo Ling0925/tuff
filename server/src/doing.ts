@@ -214,6 +214,14 @@ export async function inRoom(tx: Tx, room: string): Promise<InRoom[]> {
  * whoever sees the thing sees who stopped which agent on it.
  */
 
+/**
+ * What an agent is told when a person stopped it — in `set_status`'s answer
+ * and in its hooks', one sentence in both so
+ * a model reads the same thing wherever it hears it.
+ */
+export const STOP_WORDS =
+  'A person asked you to stop working on this. Stop now, say in a comment or a message what you did so far, and leave it until somebody mentions you there or gives it to you again.'
+
 /** Who stopped this agent on this thing, and when — or null. */
 export async function stoppedOn(tx: Tx, agentId: string, objectId: string): Promise<{ by_name: string | null; at: string } | null> {
   const [r] = await tx<{ by_name: string | null; at: Date }[]>`

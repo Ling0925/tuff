@@ -360,6 +360,35 @@ async function lostRuns(): Promise<void> {
 }
 
 /*
+ * A hooked run with neither a step, a call of its hook nor a status for
+ * three minutes — the status's own three — closed as done, and said on its
+ * task's socket; and the steps of sessions that named no task within five
+ * minutes dropped, with sessions quiet for a week.
+ * Once a minute.
+ */
+async function hookedRuns(): Promise<void> {
+  try {
+    const quiet = await asWorker(async (tx) => {
+      const rows = await tx<{ id: string; agent_id: string; project_id: string | null; object_type: string; object_id: string }[]>`
+        select * from agent_hook_runs_stale()`
+      for (const r of rows) {
+        if (r.object_type === 'task' && r.project_id)
+          await publish(`project:${r.project_id}`, 'agent.run', { run_id: r.id, task_id: r.object_id, agent_id: r.agent_id }, tx)
+      }
+      return rows.length
+    })
+    if (quiet > 0) console.log(`worker: closed ${quiet} runs whose terminal went quiet`)
+    const gone = await asWorker(async (tx) => {
+      const [r] = await tx<{ n: number }[]>`select agent_hook_clear() as n`
+      return r?.n ?? 0
+    })
+    if (gone > 0) console.log(`worker: cleared ${gone} steps and sessions no run took`)
+  } catch (e) {
+    console.error('worker: closing quiet hooked runs failed', e)
+  }
+}
+
+/*
  * Tasks with a time on their repeat, whose time has come: the agents on
  * them woken as whoever set it. Every
  * thirty seconds, so 09:00 is 09:00 to within half a minute; and the
@@ -477,6 +506,7 @@ await Promise.all([
   every(EVENT_REMIND_EVERY_MS, eventsSoon),
   every(5_000, scheduledLoop),
   every(60_000, lostRuns),
+  every(60_000, hookedRuns),
   every(30_000, schedules),
   every(5_000, settled),
   /* And the edition's own loops, if it has any. `edition.ts`. */

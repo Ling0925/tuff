@@ -2871,6 +2871,7 @@
                   "agent.queue",
                   "agent.work.read",
                   "agent.run",
+                  "agent.hook",
                   "feedback.manage",
                   "token.issue.own",
                   "token.revoke.any",
@@ -12190,6 +12191,9 @@
             "answered"
           ]
         },
+        "via": {
+          "type": "string"
+        },
         "why": {
           "type": [
             "string",
@@ -13184,6 +13188,30 @@
       },
       "required": [
         "ok",
+        "stop"
+      ]
+    },
+    "HookAnswer": {
+      "title": "HookAnswer",
+      "type": "object",
+      "properties": {
+        "stop": {
+          "type": "boolean"
+        },
+        "by_name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "at": {
+          "type": "string"
+        },
+        "words": {
+          "type": "string"
+        }
+      },
+      "required": [
         "stop"
       ]
     },
@@ -16286,6 +16314,7 @@
     "agent.queue",
     "agent.work.read",
     "agent.run",
+    "agent.hook",
     "feedback.manage",
     "token.issue.own",
     "token.revoke.any",

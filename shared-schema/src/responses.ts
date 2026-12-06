@@ -1381,8 +1381,10 @@ export const RunStep = z.object({
 
 /**
  * A run — a wake of an agent reached by runner, taken by its runner and run
- * on its connector's machine. A service record of
- * the task, room, announcement or document it is about; read as that thing.
+ * on its connector's machine; or, with `via`
+ * `hooks`, the work of an agent somebody started in a terminal, said by its
+ * CLI's hooks. A service record of the task,
+ * room, announcement or document it is about; read as that thing.
  */
 export const RunRow = z.object({
   id: Uuid,
@@ -1395,7 +1397,21 @@ export const RunRow = z.object({
   /**` for a task. */
   handle: z.string().nullable().optional(),
   title: z.string().nullable().optional(),
+  /**
+   * Why it ran. A run with `via` `hooks` says `assigned` here: nobody woke
+   * it — the agent took the task up in a session somebody started — and
+   * the apps already out decode these three words and no fourth, so what
+   * it is is said by `via`.
+   */
   reason: z.enum(['assigned', 'mentioned', 'answered']),
+  /**
+   * `runner` — queued, taken and finished by its agent's runner — or
+   * `hooks`: opened and closed by the server from what an agent's CLI hooks
+   * said, in a terminal somebody started.
+   * Absent from a server from before it, which had only the first. A
+   * string, so a value added later decodes.
+   */
+  via: z.string().optional(),
   /**
    * What the note that queued it said beyond `reason`: `passed` — a task
    * moved into the agent's list — or
@@ -1661,6 +1677,19 @@ export const RunnerRun = z.object({
 export const RunnerClaimed = z.object({ run: RunnerRun })
 /** `POST /api/runner/runs/:id/steps` — and whether somebody asked to stop it. */
 export const RunnerStepsAnswer = z.object({ ok: z.literal(true), stop: z.boolean() })
+/**
+ * `POST /api/hooks/steps`, `GET /api/hooks/stop` — whether a person pressed
+ * Stop on the task the hooked session said it is at.
+ * `stop` alone while nobody did; with it,
+ * who and when, and `words`: what the agent is told, which the hook says
+ * as it refuses a tool.
+ */
+export const HookAnswer = z.object({
+  stop: z.boolean(),
+  by_name: z.string().nullable().optional(),
+  at: z.string().optional(),
+  words: z.string().optional(),
+})
 export type RunStep = z.infer<typeof RunStep>
 export type RunRow = z.infer<typeof RunRow>
 export type AgentDeliveryMode = z.infer<typeof AgentDeliveryMode>

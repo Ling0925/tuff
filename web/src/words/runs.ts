@@ -26,9 +26,13 @@ export const RUNS = say({
   assigned: [(name: string) => `Given the task by ${name}`, (name: string) => `Tâche attribuée par ${name}`],
   mentioned: [(name: string) => `Mentioned by ${name}`, (name: string) => `Mentionné par ${name}`],
   answered: [(name: string) => `Answered by ${name}`, (name: string) => `Réponse de ${name}`],
+  /* Nobody woke it: somebody started it in a terminal, and its CLI's hooks said its work. */
+  inTerminal: ['Started in a terminal', 'Lancé dans un terminal'],
+  inTerminalOn: [(machine: string) => `Started in a terminal on ${machine}`, (machine: string) => `Lancé dans un terminal sur ${machine}`],
   /* Why it failed, when Tuff knows. */
   runnerLost: ['Its runner stopped answering', 'Son runner ne répond plus'],
   reachChanged: ['It’s no longer reached by a runner', 'Il n’est plus joint par un runner'],
+  nowRunner: ['It’s reached by a runner now', 'Il est maintenant joint par un runner'],
   disconnected: ['It was disconnected', 'Il a été déconnecté'],
   tooOld: ['Its CLI is too old to run', 'Sa CLI est trop ancienne pour s’exécuter'],
   /* The person's own Tuff is in its CLI's MCP settings, and the run could not keep it out. */

@@ -365,6 +365,15 @@ export const Action = z.enum([
    */
   'agent.run',
   /*
+   * Saying its own steps from the hooks of a CLI somebody started in a
+   * terminal, and asking whether a person pressed Stop.
+   * An agent's own, through its own token,
+   * and only while it is not reached by runner — a runner's work already
+   * has its window: a person, a person's token or session, and a runner
+   * agent are refused.
+   */
+  'agent.hook',
+  /*
    * Setting up a project's public feedback page.
    * Whoever runs the project, on a paid plan, and never through a token:
    * putting a page on the web is a person's press.
@@ -632,7 +641,8 @@ export type PermissionInput = {
    * agent through it (the rule Only me has).
    */
   itsConnectorOnItsList?: boolean
-  /** Whether the agent asking is reached by runner — `agent.run`, */
+  /** Whether the agent asking is reached by runner — `agent.run`, and
+      `agent.hook` when it is not. */
   runner?: boolean
   /** Whether the deployment trusts this person to run the product. */
   operator?: boolean
@@ -866,6 +876,7 @@ export const READ_ONLY_MAY: readonly Action[] = [
   'agent.use',
   'agent.status',
   'agent.run',
+  'agent.hook',
   'spend.record',
 ]
 
@@ -1040,6 +1051,9 @@ export function can(action: Action, input: PermissionInput): boolean {
   /* Only an agent, through its own token, reached by runner — never a
      person in a session, never a person's token. */
   if (action === 'agent.run') return input.agent === true && input.viaMcp === true && input.runner === true
+  /* And its hooks the other way round: an agent, through its own token, not
+     reached by runner. Unsaid is not no. */
+  if (action === 'agent.hook') return input.agent === true && input.viaMcp === true && input.runner === false
   /* Its own memory: an agent, through its own token, where it may make a
      document. A read-only one was refused above. */
   if (action === 'agent.remember') return input.agent === true && input.viaMcp === true && can('content.create', input)

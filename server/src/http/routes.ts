@@ -6,6 +6,7 @@ import { agents } from './agents.js'
 import { memory } from './memory.js'
 import { agentWork } from './agentWork.js'
 import { reachedByRunner, runner } from './runner.js'
+import { agentHooks } from './agentHooks.js'
 import { password } from './password.js'
 import { ownership } from './ownership.js'
 import { Hono, type Context } from 'hono'
@@ -688,7 +689,7 @@ app.use('/api/*', async (c, next) => {
   /* A connection that only reads sends no change, whatever the handler
      would have asked. Only the few
      requests about the caller itself pass, and each asks `can()` its own
-     way: the runner's record (`agent.run`), its status (`agent.status`),
+     way: the runner's record (`agent.run`), its hooks' (`agent.hook`), its status (`agent.status`),
      what its client spent (`spend.record`) — and, for an agent, its own
      notes marked read. A person's read-only token does not clear the
      person's bell: those notes are what the person has not seen yet. */
@@ -711,7 +712,7 @@ app.use('/api/*', async (c, next) => {
 
 /* What a read-only connection may still send — each about the caller
    itself, each asking `can()` in its handler. */
-const ABOUT_ITSELF = /^\/api\/(runner\/(hello|bye|claim|runs\/[^/]+\/(steps|finish))|me\/status|tasks\/[^/]+\/spend)$/
+const ABOUT_ITSELF = /^\/api\/(runner\/(hello|bye|claim|runs\/[^/]+\/(steps|finish))|hooks\/steps|me\/status|tasks\/[^/]+\/spend)$/
 /* And an agent's own notes marked read: an agent's inbox is its own work
    list, and nobody else reads it. */
 const AN_AGENTS_OWN = /^\/api\/inbox\/read$/
@@ -1392,6 +1393,8 @@ app.route('/api', memory)
 app.route('/api', agentWork)
 /* The runner, and the runs it reads and stops. */
 app.route('/api', runner)
+/* An MCP agent's own CLI hooks. */
+app.route('/api', agentHooks)
 app.route('/api', password)
 app.route('/api', ownership)
 app.route('/api', oauthApi)

@@ -30,6 +30,7 @@ import { lineAt, nameTask, splitLines, titleOf } from './taskLines.js'
 import { PARITY_ABOUT, parityTools } from './parity.js'
 import { markdown } from '../prompt.js'
 import { VERSION } from '../version.js'
+import { STOP_WORDS } from '../doing.js'
 
 export type Call = (path: string, init?: RequestInit) => Promise<unknown>
 
@@ -1740,8 +1741,7 @@ export function tuffServer(given: Call, site: string, reader?: Reader, { readOnl
           stopped: true,
           by_name: stopped.by_name,
           at: stopped.at,
-          what_to_do:
-            'A person asked you to stop working on this. Stop now, say in a comment or a message what you did so far, and leave it until somebody mentions you there or gives it to you again.',
+          what_to_do: STOP_WORDS,
         })
       return brief(
         status

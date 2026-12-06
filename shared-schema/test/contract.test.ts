@@ -379,7 +379,9 @@ test('every action is reachable by somebody', () => {
         can(action, base(role, { plan: 'company' })) ||
         can(action, base(role, { agent: true, viaMcp: true, plan: 'team' })) ||
         /* `agent.run` by an agent reached by runner alone. */
-        can(action, base(role, { agent: true, viaMcp: true, plan: 'team', runner: true })),
+        can(action, base(role, { agent: true, viaMcp: true, plan: 'team', runner: true })) ||
+        /* `agent.hook` by an agent said not to be. */
+        can(action, base(role, { agent: true, viaMcp: true, plan: 'team', runner: false })),
     )
     assert.ok(anyone, `${action} is granted to no role at all`)
   }
@@ -745,6 +747,23 @@ test('only an agent reached by runner works as a runner', () => {
     assert.equal(can('agent.run', base(role, { agent: true, viaMcp: true, plan: 'team' })), false, `${role} agent by another way`)
     assert.equal(can('agent.run', base(role, { agent: true, viaMcp: true, plan: 'team', runner: true })), true, `${role} runner agent`)
   }
+})
+
+/* Only an agent not reached by runner, through its own token, sends its hooks' steps. */
+test('only an agent not reached by runner sends its hooks’ steps', () => {
+  for (const role of Role.options) {
+    assert.equal(can('agent.hook', base(role)), false, `${role} in person`)
+    assert.equal(can('agent.hook', base(role, { runner: false })), false, `${role} in person, saying no runner`)
+    assert.equal(can('agent.hook', base(role, { viaMcp: true, plan: 'team', runner: false })), false, `${role}'s own token`)
+    assert.equal(can('agent.hook', base(role, { agent: true, viaMcp: true, plan: 'team', runner: true })), false, `${role} runner agent`)
+    /* Unsaid is not no: whoever asks must have asked the database. */
+    assert.equal(can('agent.hook', base(role, { agent: true, viaMcp: true, plan: 'team' })), false, `${role} agent, unasked`)
+    assert.equal(can('agent.hook', base(role, { agent: true, viaMcp: true, plan: 'team', runner: false })), true, `${role} agent`)
+    /* A read-only agent's work is still a picture of its work. */
+    assert.equal(can('agent.hook', base(role, { agent: true, viaMcp: true, plan: 'team', runner: false, readOnly: true })), true)
+  }
+  /* Duo has no agents. */
+  assert.equal(can('agent.hook', base('member', { agent: true, viaMcp: true, plan: 'solo', runner: false })), false)
 })
 
 /* Only an agent says what it is doing. */

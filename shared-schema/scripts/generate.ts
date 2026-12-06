@@ -282,6 +282,7 @@ const RESPONSES: Record<string, z.ZodType> = {
   RunnerRun: S.RunnerRun,
   RunnerClaimed: S.RunnerClaimed,
   RunnerStepsAnswer: S.RunnerStepsAnswer,
+  HookAnswer: S.HookAnswer,
   WorkspaceErasing: S.WorkspaceErasing,
   AuditEvent: S.AuditEvent,
   AuditPage: S.AuditPage,

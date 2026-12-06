@@ -201,6 +201,60 @@ test('a run opens in a window of its own, drawn whole: its summary, its steps fi
   await expect(block).toBeVisible()
 })
 
+/*
+ * An agent somebody started in a terminal, its work said by its CLI's hooks.
+ * Who may send them and what a run opens and
+ * closes on is the server's tests (`server/test/agent-hooks.test.ts`).
+ */
+test('a run said by an agent’s hooks says it started in a terminal, and on which machine', async ({ page }) => {
+  await login(page)
+  await openProject(page, 'Website')
+  const stamp = Date.now()
+  const made = await page.evaluate(async (n) => {
+    const s = JSON.parse(localStorage.getItem('session') ?? '{}') as { access_token?: string }
+    const h = { authorization: `Bearer ${s.access_token}`, 'x-api-version': '1', 'content-type': 'application/json' }
+    const projects = (await (await fetch('/api/projects', { headers: h })).json()) as { projects: { id: string; name: string }[] }
+    const p = projects.projects.find((x) => x.name === 'Website')!
+    const agent = await fetch('/api/agents', {
+      method: 'POST',
+      headers: h,
+      body: JSON.stringify({ name: `Terminal ${String(n).slice(-5)}`, project_ids: [p.id], reach: 'mcp' }),
+    })
+    if (!agent.ok) return { error: `agents ${agent.status}` }
+    const { token } = (await agent.json()) as { token: string }
+    const t = await fetch(`/api/projects/${p.id}/tasks`, { method: 'POST', headers: h, body: JSON.stringify({ title: `Hooked ${n}` }) })
+    if (!t.ok) return { error: `task ${t.status}` }
+    return { token, task: ((await t.json()) as { id: string }).id }
+  }, stamp)
+  if ('error' in made) throw new Error(made.error)
+  expect(
+    await asRunner(page, made.token, '/hooks/steps', {
+      session: `e2e-${stamp}`,
+      cli: 'claude',
+      cli_version: '2.1.332',
+      machine: 'Studio-iMac',
+      bind: made.task,
+      steps: STEPS.slice(0, 3),
+    }),
+  ).toBe(200)
+
+  await page.reload()
+  await expect(page.getByTestId('tool-tasks')).toBeVisible({ timeout: 30_000 })
+  await page
+    .locator('[data-open-task]')
+    .filter({ hasText: `Hooked ${stamp}` })
+    .first()
+    .click()
+  const block = page.locator('[data-task-runs]')
+  await expect(block.getByTestId('run-open')).toBeVisible({ timeout: 15_000 })
+  await expect(block.locator('[data-run-said]').first()).toHaveAttribute('title', 'Started in a terminal on Studio-iMac')
+  await block.getByTestId('run-open').first().click()
+  const facts = page.getByTestId('run-window').locator('[data-run-window-facts]')
+  await expect(facts).toContainText('Started in a terminal')
+  await expect(facts).toContainText('on Studio-iMac')
+  await expect(facts).not.toContainText('Given the task by')
+})
+
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
 

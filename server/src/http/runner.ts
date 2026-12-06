@@ -54,8 +54,8 @@ export const RUNNER = {
   /* How often a run's steps are said on its room, at most (`told`). */
   roomEvery: Number(process.env.RUNNER_ROOM_EVERY_MS) || 2_500,
 }
-/** The most steps a run keeps. */
-const STEPS_KEPT = 2_000
+/** The most steps a run keeps — a hooked session's too (`hooks.ts`). */
+export const STEPS_KEPT = 2_000
 /**
  * The most claims one agent holds open at once — a runner takes at most
  * eight runs at a time, and holds one claim for each it has room for.
@@ -69,7 +69,7 @@ export const CLAIMS_OPEN_MOST = 8
 const claimsOpen = new Map<string, number>()
 
 /** Cut by characters, never inside one. */
-const cut = (s: string, n: number) => {
+export const cut = (s: string, n: number) => {
   const chars = Array.from(s)
   return chars.length > n ? chars.slice(0, n).join('') : s
 }
@@ -145,7 +145,7 @@ function roomChanged(runId: string) {
  * which change no row of the run, there too — at most every
  * `RUNNER.roomEvery` (`sayInRoom`).
  */
-async function told(
+export async function told(
   tx: Tx,
   run: { id: string; project_id: string | null; object_type: string; object_id: string; agent_id: string },
   { steps = false }: { steps?: boolean } = {},
@@ -619,29 +619,40 @@ runner.post('/runner/claim', async (c) => {
   }
 })
 
-const Steps = z.object({
-  steps: z
-    .array(
-      z.object({
-        seq: z.int().min(0).max(2_147_483_647),
-        kind: z.enum(['thought', 'tool', 'text', 'error']),
-        /* Refused well past what is kept, so a megabyte is never cut by
-           characters: four times the title's 200, four times the detail's
-           4 096. */
-        title: z.string().max(800),
-        detail: z.string().max(16_384).nullish(),
-        at: z.iso.datetime({ offset: true }).optional(),
-        /* What a tool step did, when the runner can tell.
-           Refused well past what is kept, as the title is; a path is kept
-           only when it is relative and short enough to be whole. */
-        tool: z.string().max(400).nullish(),
-        act: z.enum(['command', 'edit', 'read']).nullish(),
-        path: z.string().max(1_200).nullish(),
-      }),
-    )
-    .min(1)
-    .max(50),
+/**
+ * A step as a runner sends it, and a hooked session the same.
+ */
+export const StepIn = z.object({
+  seq: z.int().min(0).max(2_147_483_647),
+  kind: z.enum(['thought', 'tool', 'text', 'error']),
+  /* Refused well past what is kept, so a megabyte is never cut by
+     characters: four times the title's 200, four times the detail's
+     4 096. */
+  title: z.string().max(800),
+  detail: z.string().max(16_384).nullish(),
+  at: z.iso.datetime({ offset: true }).optional(),
+  /* What a tool step did, when the runner can tell.
+     Refused well past what is kept, as the title is; a path is kept
+     only when it is relative and short enough to be whole. */
+  tool: z.string().max(400).nullish(),
+  act: z.enum(['command', 'edit', 'read']).nullish(),
+  path: z.string().max(1_200).nullish(),
 })
+const Steps = z.object({ steps: z.array(StepIn).min(1).max(50) })
+
+/** A step as it is kept: title and detail cut, the tool's name trimmed and cut, the path relative or nothing. */
+export function keptStep(s: z.infer<typeof StepIn>) {
+  return {
+    seq: s.seq,
+    kind: s.kind,
+    title: cut(s.title, 200),
+    detail: s.detail ? cut(s.detail, 4096) : null,
+    at: s.at ? new Date(s.at).toISOString() : null,
+    tool: s.tool?.trim() ? cut(s.tool.trim(), 100) : null,
+    act: s.act ?? null,
+    path: relativePath(s.path),
+  }
+}
 
 /**
  * A step's file, as a reader may be shown it: relative to the run's working
@@ -680,6 +691,9 @@ async function ownRun(tx: Tx, ctx: AuthContext, id: string) {
     select id, state, stop_asked_at is not null as stop_asked, project_id, object_type::text as object_type,
            object_id, agent_id, cli
     from agent_run where id = ${id} and agent_id = ${ctx.actorId} and workspace_id = ${ctx.workspaceId}
+      /* A run its hooks said is the server's to open and close, never a
+         runner's. */
+      and via = 'runner'
     for update`
   return r ?? null
 }
@@ -698,16 +712,7 @@ runner.post('/runner/runs/:id/steps', async (c) => {
   if (!(await isRunner(ctx))) return c.json(forbidden, 403)
   const body = Steps.safeParse(await c.req.json().catch(() => null))
   if (!body.success) return c.json({ error: { code: 'invalid' } }, 400)
-  const steps = body.data.steps.map((s) => ({
-    seq: s.seq,
-    kind: s.kind,
-    title: cut(s.title, 200),
-    detail: s.detail ? cut(s.detail, 4096) : null,
-    at: s.at ? new Date(s.at).toISOString() : null,
-    tool: s.tool?.trim() ? cut(s.tool.trim(), 100) : null,
-    act: s.act ?? null,
-    path: relativePath(s.path),
-  }))
+  const steps = body.data.steps.map(keptStep)
   const done = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
     const run = await ownRun(tx, ctx, c.req.param('id'))
     if (!run) return 'missing' as const
@@ -743,6 +748,48 @@ const Finish = z.object({
   /* Messages handed to the run that it gave the CLI and no hello has said yet. */
   took: z.array(z.uuid()).max(50).optional(),
 })
+
+/**
+ * A run's spend line on its task — keyed by the run, so it is said again
+ * rather than added again — as its own client would have sent it, under
+ * the right that writes it (`spend.record`); an agent taken off the
+ * project since is written none. A runner's finish writes it once; a
+ * hooked run's, each time its hook says what a turn spent, with the run's
+ * sums so far.
+ */
+export async function spendLine(
+  tx: Tx,
+  ctx: AuthContext,
+  run: { id: string; object_type: string; project_id: string | null; object_id: string; cli: string | null },
+  said: {
+    model: string | null
+    tokens: { input: number; output: number; cache_read?: number | null | undefined; cache_write?: number | null | undefined } | null
+    cost: number | null
+  },
+) {
+  const all = said.tokens ? said.tokens.input + said.tokens.output + (said.tokens.cache_read ?? 0) + (said.tokens.cache_write ?? 0) : 0
+  /* No more than one line may say, as a client's report: what the run
+     says beyond it is still on the run, not in the spend. */
+  const tokens = Math.min(all, SPEND_TOKENS_MOST)
+  const lineCost = said.cost == null ? null : Math.min(said.cost, SPEND_COST_MOST)
+  if (run.object_type !== 'task' || !run.project_id || (tokens <= 0 && (lineCost ?? 0) <= 0)) return
+  if (!allowIn(ctx, 'spend.record', run.project_id)) return
+  const client = CLIENT[(run.cli ?? 'claude') as RunnerCliName] ?? CLIENT.claude
+  await tx
+    .savepoint(
+      (sp) => sp`
+      insert into task_spend (id, workspace_id, project_id, task_id, actor_id, client, model, tokens, cost_usd, run_id)
+      select ${uuidv7()}, ${ctx.workspaceId}, t.project_id, t.id, ${ctx.actorId}, ${client}, ${said.model},
+             ${tokens}, ${lineCost}, ${run.id}
+      from task t where t.id = ${run.object_id} and t.deleted_at is null
+      on conflict (run_id) where run_id is not null and deleted_at is null
+      do update set tokens = excluded.tokens, cost_usd = excluded.cost_usd, model = excluded.model`,
+    )
+    .catch(() => {})
+  /* And whether it crossed the project's AI budget. */
+  const projectId = run.project_id
+  await tx.savepoint((sp) => aiBudgetCrossed(sp, ctx, projectId)).catch(() => {})
+}
 
 /** What a spend line calls the CLI. */
 const CLIENT: Record<RunnerCliName, string> = {
@@ -788,36 +835,7 @@ runner.post('/runner/runs/:id/finish', async (c) => {
         tokens_cache_read = ${b.tokens?.cache_read ?? null}, tokens_cache_write = ${b.tokens?.cache_write ?? null},
         cost_usd = ${cost}
       where id = ${run.id}`
-    const all = b.tokens ? b.tokens.input + b.tokens.output + (b.tokens.cache_read ?? 0) + (b.tokens.cache_write ?? 0) : 0
-    /* No more than one line may say, as a client's report: what the run
-       says beyond it is still on the run, not in the spend. */
-    const tokens = Math.min(all, SPEND_TOKENS_MOST)
-    const lineCost = cost == null ? null : Math.min(cost, SPEND_COST_MOST)
-    /* A spend line as its own client would have sent it, under the right
-       that writes it (`spend.record`); an agent taken off the project since
-       is written none. */
-    if (
-      run.object_type === 'task' &&
-      run.project_id &&
-      (tokens > 0 || (lineCost ?? 0) > 0) &&
-      allowIn(ctx, 'spend.record', run.project_id)
-    ) {
-      const client = CLIENT[(run.cli ?? 'claude') as RunnerCliName] ?? CLIENT.claude
-      await tx
-        .savepoint(
-          (sp) => sp`
-          insert into task_spend (id, workspace_id, project_id, task_id, actor_id, client, model, tokens, cost_usd, run_id)
-          select ${uuidv7()}, ${ctx.workspaceId}, t.project_id, t.id, ${ctx.actorId}, ${client}, ${b.model ?? null},
-                 ${tokens}, ${lineCost}, ${run.id}
-          from task t where t.id = ${run.object_id} and t.deleted_at is null
-          on conflict (run_id) where run_id is not null and deleted_at is null
-          do update set tokens = excluded.tokens, cost_usd = excluded.cost_usd, model = excluded.model`,
-        )
-        .catch(() => {})
-      /* And whether it crossed the project's AI budget. */
-      const projectId = run.project_id
-      await tx.savepoint((sp) => aiBudgetCrossed(sp, ctx, projectId)).catch(() => {})
-    }
+    await spendLine(tx, ctx, run, { model: b.model ?? null, tokens: b.tokens ?? null, cost })
     await told(tx, run)
     return 'ok' as const
   })
@@ -839,6 +857,8 @@ type Row = {
   handle: string | null
   title: string | null
   reason: string
+  /** `runner`, or `hooks` for a run its agent's CLI hooks said — migration 451. */
+  via: string
   /** `passed` or `unblocked`, when the note that queued it said more than `reason` — migration 440. */
   why: string | null
   by_name: string | null
@@ -897,7 +917,7 @@ function runRows(tx: Tx, which: Which, cursor: { at: string; id: string | null }
           : tx`r.id = ${which.run}`
   return tx<Row[]>`
     select r.id, r.agent_id, ga.name as agent_name, ga.avatar_key as agent_avatar,
-           r.object_type::text as object_type, r.object_id, r.project_id, r.handle, r.title, r.reason, r.why,
+           r.object_type::text as object_type, r.object_id, r.project_id, r.handle, r.title, r.reason, r.via, r.why,
            b.name as by_name, r.state,
            ${tx.unsafe(at('r.scheduled_for'))} as scheduled_for, r.run_now,
            ${tx.unsafe(at('r.queued_at'))} as queued_at, ${tx.unsafe(at('r.started_at'))} as started_at,
@@ -1006,6 +1026,10 @@ function shaped(ctx: AuthContext, r: Row, mine: Side) {
   }
   return {
     ...rest,
+    /* A hooked run's `self` goes out as `assigned`: the apps already out
+       decode three words here and would refuse the whole answer for a
+       fourth. `via` says what it is. */
+    reason: rest.reason === 'self' ? 'assigned' : rest.reason,
     /* The CLI's session, for continuing it on the machine that ran it.
        The runner sends only UUIDs; anything else a finish was
        given is not handed to a screen that builds a command from it. */
@@ -1200,7 +1224,9 @@ runner.get('/runs/:id', async (c) => {
  * Stop — whoever may give the agent work on its thing, in person
  * (`can('agent.stop')`, and may write there), which takes in its connector. A queued run is ended
  * as stopped; a running one is marked, its runner hears it in the next
- * hello and ends the process. Logged as `agent.run_stopped`, and the run
+ * hello and ends the process. A hooked run is the status line's Stop: the
+ * agent's stop on the task is written and the run ends at once, its hook
+ * hearing it in the answer to its next step. Logged as `agent.run_stopped`, and the run
  * says who. `agent_run_stop` asks again on the rows.
  */
 runner.post('/runs/:id/stop', async (c) => {
@@ -1224,6 +1250,10 @@ runner.post('/runs/:id/stop', async (c) => {
         feedOnly: true,
       })
       await told(tx, r)
+      /* A hooked run's Stop is the status line's too: the agent's line
+         there went with it (agent_stop_work). */
+      if (r.via === 'hooks' && r.project_id)
+        await publish(`project:${r.project_id}`, 'agent.status', { agent_id: r.agent_id, task_id: r.object_id }, tx)
     }
     return { state: s.state }
   })
