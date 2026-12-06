@@ -348,8 +348,12 @@ export function TopBar({
         place names. The glyphs on the right are the ones you reach for, and
         it belongs at the head of them: the most-pressed, nearest the work.
 
-        A glyph and no word: it is pressed many times a day by somebody who
-        knows where it is. Flat, like its neighbours — raised, it was the
+        A glyph and its word, "New task", by decision of 6
+        December 2026: it was a glyph alone, on the argument that it is
+        pressed many times a day by somebody who knows where it is, and the
+        pencil read as editing to somebody who did not. The word fits now
+        that the button stands right of search rather than beside the
+        workspace's name. Flat, like its neighbours — raised, it was the
         one lit thing in a row of quiet ones, which is a lot of weight for a
         button standing beside a bell.
       */}
@@ -362,12 +366,12 @@ export function TopBar({
           data-testid="new-anything"
           data-touch
           title={MORE.newTaskTip}
-          aria-label={MAKE.newTask}
           onClick={onMake}
-          className="flex size-8 shrink-0 items-center justify-center text-ink-2"
+          className="flex h-8 shrink-0 items-center gap-2 px-2 text-sm font-medium text-ink-2"
           style={{ borderRadius: 'var(--r-row)' }}
         >
           <Icon name="compose" size={16} />
+          <span className="whitespace-nowrap">{MAKE.newTask}</span>
         </button>
       )}
 

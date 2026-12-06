@@ -8566,6 +8566,8 @@ test('one bar across the top holds what is about the window, and the column does
   expect(theme).toBeLessThan(me!)
   // On the right of search, not beside the workspace it used to sit under.
   expect(compose).toBeGreaterThan((await page.getByTestId('nav-search').boundingBox())!.x)
+  // With its word on a wide window, by decision: the pencil alone read as editing.
+  await expect(bar.getByTestId('new-anything')).toHaveText('New task')
 
   // The bar is above the column as well as the work: one horizon.
   const seen = (await page.evaluate(
