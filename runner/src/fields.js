@@ -124,6 +124,8 @@ const WHY = {
   assigned: 'You were assigned something in Tuff.',
   mentioned: 'You were mentioned in Tuff.',
   answered: 'Somebody answered you in Tuff.',
+  /* A person pressed Continue on the run a pause ended. */
+  continue: 'A person paused your last run on this in Tuff and pressed Continue. Go on from where you stopped.',
 }
 
 /* A run woken by its task's time. The
@@ -242,6 +244,9 @@ const WAITING_WHY =
   'People wrote to you in Tuff while your last run on this was working. Their messages are the Message lines below: read them there too and take them into this work.'
 const RESTART_WHY =
   'Somebody stopped your last run on this to send you a message. It is a Message line below: read it there first, and work from it.'
+/* Written while it was paused, for the run Continue starts. */
+const PAUSED_WHY =
+  'People wrote to you in Tuff while it was paused. Their messages are the Message lines below: read them there too and take them into this work.'
 
 /**
  * The prompt a run starts with — the runner's own, built as a Claude Code
@@ -290,7 +295,7 @@ export function prompt(run, server, { mentions = true } = {}) {
         ]
       : []),
     ...(told ? [ORDER] : []),
-    ...(waiting.length ? [waiting.some((m) => m.restart) ? RESTART_WHY : WAITING_WHY] : []),
+    ...(waiting.length ? [waiting.some((m) => m.restart) ? RESTART_WHY : run.reason === 'continue' ? PAUSED_WHY : WAITING_WHY] : []),
     ...(own ? ['', 'Your instructions in Tuff, from the person who connected you:', own] : []),
     ...(brief.memory
       ? ['', `${MEMORY_SAID}${brief.mayRemember ? ` ${MEMORY_KEEP}` : ''} Read it with read_doc, doc_id ${brief.memory.id}.`]

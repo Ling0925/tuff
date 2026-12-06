@@ -22,6 +22,24 @@ export const RUNS = say({
   stopOf: [(name: string) => `Stop ${name}`, (name: string) => `Arrêter ${name}`],
   couldntStop: ['Couldn’t stop it. Try again.', 'Impossible de l’arrêter. Réessayez.'],
   stoppedBy: [(name: string) => `Stopped by ${name}`, (name: string) => `Arrêté par ${name}`],
+  /* Pausing a run, and letting it go on. */
+  pause: ['Pause', 'Mettre en pause'],
+  pauseOf: [(name: string) => `Pause ${name}`, (name: string) => `Mettre ${name} en pause`],
+  continue: ['Continue', 'Reprendre'],
+  continueOf: [(name: string) => `Let ${name} continue`, (name: string) => `Faire reprendre ${name}`],
+  paused: ['Paused', 'En pause'],
+  outcomePaused: ['Paused', 'En pause'],
+  pausedBy: [
+    (name: string, time: string) => `Paused by ${name} · ${time}`,
+    (name: string, time: string) => `Mis en pause par ${name} · ${time}`,
+  ],
+  couldntPause: ['Couldn’t pause it. Try again.', 'Impossible de le mettre en pause. Réessayez.'],
+  couldntContinue: ['Couldn’t let it continue. Try again.', 'Impossible de le faire reprendre. Réessayez.'],
+  tooMuchWaiting: [
+    'It has too much work waiting. It stays paused; try again later.',
+    'Il a trop de travail en attente. Il reste en pause ; réessayez plus tard.',
+  ],
+  continuedBy: [(name: string) => `Continued by ${name}`, (name: string) => `Repris par ${name}`],
   /* Why it ran. */
   assigned: [(name: string) => `Given the task by ${name}`, (name: string) => `Tâche attribuée par ${name}`],
   mentioned: [(name: string) => `Mentioned by ${name}`, (name: string) => `Mentionné par ${name}`],
@@ -152,5 +170,6 @@ export const RUNS = say({
   lineQueued: ['will start soon', 'va bientôt commencer'],
   lineWorking: ['working…', 'au travail…'],
   lineStopped: ['stopped', 'arrêté'],
+  linePaused: ['paused', 'en pause'],
   lineFailed: ['couldn’t finish', 'n’a pas pu terminer'],
 })

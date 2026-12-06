@@ -398,3 +398,28 @@ test('a run whose CLI is missing says it took none of its messages', async (t) =
   const told = [...tuff.of('/api/runner/hello').flatMap((h) => h.body.took ?? []), ...(tuff.of(/\/finish$/)[0].body.took ?? [])]
   assert.deepEqual(told, [])
 })
+
+/*
+ * Pausing a run. A pause ends the run as Stop
+ * does: a hello's stop list, and the finish carrying the session
+ * (`runner.test.js`). Continue queues the next run on the same thing,
+ * which the claim hands over with that session, `reason: continue` and
+ * what was written meanwhile.
+ */
+test('the run Continue queued resumes the paused session, says it was paused, and carries what was written meanwhile', async (t) => {
+  const run = aRun({
+    reason: 'continue',
+    session_id: SESSION,
+    messages: [{ id: NEXT_ID, by_name: 'Anna', text: 'Use the staging database.', link: null, restart: false }],
+  })
+  const { tuff, record } = await scenario(t, { runs: [run], stubCfg: { lines: [init, said('Going on.'), result(10, 2, 0.01)] } })
+  await until(() => tuff.of(/\/finish$/).length, 5000, 'finish')
+  const [r] = records(record)
+  const at = r.argv.indexOf('--resume')
+  assert.deepEqual(r.argv.slice(at, at + 2), ['--resume', SESSION], 'the paused run’s session is resumed')
+  const text = inputs(record)[0].stdin.message.content
+  assert.match(text, /^A person paused your last run on this in Tuff and pressed Continue\. Go on from where you stopped\./)
+  assert.match(text, /\nPeople wrote to you in Tuff while it was paused\./)
+  assert.ok(!/while your last run on this was working/.test(text))
+  assert.match(text, /\nMessage: Anna — Use the staging database\.$/)
+})

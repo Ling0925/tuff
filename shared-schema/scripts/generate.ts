@@ -275,8 +275,12 @@ const RESPONSES: Record<string, z.ZodType> = {
   AgentMessageList: S.AgentMessageList,
   RunDetail: S.RunDetail,
   OpenRun: S.OpenRun,
+  PausedRun: S.PausedRun,
   OpenRunList: S.OpenRunList,
   RunStopped: S.RunStopped,
+  // Pausing a run.
+  AgentPauseOnTask: S.AgentPauseOnTask,
+  RunHeld: S.RunHeld,
   RunnerCli: S.RunnerCli,
   RunnerPresence: S.RunnerPresence,
   RunnerHelloAnswer: S.RunnerHelloAnswer,

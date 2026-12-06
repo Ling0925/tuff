@@ -10,7 +10,7 @@ import { record } from './activity.js'
 import { LINES, doer, linkMentionedObjects, mentionedIds, notify, veilDocrefs } from '../notify.js'
 import { publishTo } from '../realtime.js'
 import { approvalColumn, askedNote, whoIsAsked, type Choice } from '../questions.js'
-import { type Delivery, mayRestartOn, restarted, sayingTo, workingOn } from './runner.js'
+import { type Delivery, mayRestartOn, pausedOn, restarted, sayingTo, workingOn } from './runner.js'
 
 /**
  * What every object a person creates has in common.
@@ -410,7 +410,12 @@ export async function addComment(
       /* Written with a choice while agents work on the task: it is for
          them, named or not — the task is what their run is about. Every
          gate a mention meets stands. */
-      const working = delivery && objectType === 'task' ? await workingOn(tx, ctx, objectId) : []
+      const going = delivery && objectType === 'task' ? await workingOn(tx, ctx, objectId) : []
+      /* And while an agent is paused on the task, every comment on it is
+         for it: it waits for the run Continue queues (`agent_hears`,
+         migration 455). */
+      const paused = objectType === 'task' ? await pausedOn(tx, ctx, objectId) : []
+      const working = [...new Set([...going, ...paused])]
       /* And the comment its notes are about, for `agent_hears`: a mention
          of an agent at work here is handed to its run, waits, or restarts
          it, as its writer chose (migration 430). */

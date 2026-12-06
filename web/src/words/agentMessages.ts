@@ -19,6 +19,8 @@ export const AGENT_MESSAGES = say({
   how: [(name: string) => `How ${name} gets it`, (name: string) => `Comment ${name} le reçoit`],
   /* The list over the field. */
   waitingFor: [(name: string) => `Waiting for ${name}’s next run`, (name: string) => `En attente de la prochaine exécution de ${name}`],
+  /* Over the field while the agent is paused: they go with the run Continue starts. */
+  sentWhenContinues: ['Sent when it continues', 'Envoyé à la reprise'],
   edit: ['Edit', 'Modifier'],
   remove: ['Remove', 'Retirer'],
   couldntRemove: ['Couldn’t remove it. Try again.', 'Impossible de le retirer. Réessayez.'],

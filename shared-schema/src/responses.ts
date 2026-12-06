@@ -1419,9 +1419,11 @@ export const RunRow = z.object({
   /**
    * What the note that queued it said beyond `reason`: `passed` — a task
    * moved into the agent's list — or
-   * `unblocked` — its last blocker finished. Null otherwise; absent from a
-   * server from before it. A string, so a value
-   * added later decodes.
+   * `unblocked` — its last blocker finished; `continue` for the run a
+   * person's Continue queued after a pause, whose `reason` says `assigned`.
+   * Null otherwise; absent from a server from
+   * before it. A string, so a value added
+   * later decodes.
    */
   why: z.string().nullable().optional(),
   by_name: z.string().nullable().optional(),
@@ -1474,7 +1476,12 @@ export const RunRow = z.object({
   /** The step it is on, or ended on. */
   step: RunStep.nullable().optional(),
   steps_count: Count.optional(),
-  /** Whether the reader may stop it: `agent.give` on its thing, while it is queued or running. */
+  /**
+   * Whether the reader may stop it: `agent.give` on its thing, while it is
+   * queued or running — or while a pause it ended stands, when Stop ends
+   * the pause. The same answer is whether they
+   * may pause it or let it continue (`agent.pause`).
+   */
   can_stop: z.boolean().optional(),
   /** In a room: the thread the message that woke it is in, null for the room's own line. Absent on any other thing. */
   thread_id: Uuid.nullable().optional(),
@@ -1494,7 +1501,30 @@ export const RunRow = z.object({
    * on. Absent from a server from before it.
    */
   listening: z.boolean().optional(),
+  /**
+   * A person paused it, and the pause stands: who and when. The run itself
+   * is `stopped` — its session kept for the run Continue queues — and an
+   * app that does not know this field draws a stopped run.
+   * Null otherwise; absent from a server from
+   * before it.
+   */
+  paused: z.object({ by_name: z.string().nullable(), at: z.string() }).nullable().optional(),
 })
+/**
+ * An agent a person paused on a task. The run
+ * the pause ended, who paused it and when, and whether the reader may let
+ * it continue (`agent.pause`, asked as Stop is).
+ */
+export const AgentPauseOnTask = z.object({
+  agent_id: Uuid,
+  agent_name: z.string(),
+  run_id: Uuid,
+  by_name: z.string().nullable(),
+  at: z.string(),
+  can_continue: z.boolean(),
+})
+/** `POST /api/runs/:id/pause`, `POST /api/runs/:id/continue` — the task's runs and pauses after it, as its read carries them. */
+export const RunHeld = z.object({ ok: z.literal(true), runs: z.array(RunRow), pauses: z.array(AgentPauseOnTask) })
 /** How a message reaches an agent at work: into its run, its next run, or a restart — `agent_delivery`. */
 export const AgentDeliveryMode = z.enum(['now', 'next', 'restart'])
 /**
@@ -1548,8 +1578,18 @@ export const OpenRun = z.object({
   started_at: z.string().nullable(),
   queued_at: z.string(),
 })
-/** `GET /api/projects/:id/runs?state=open` — newest first, by cursor. */
-export const OpenRunList = z.object({ runs: z.array(OpenRun), next_cursor: z.string().nullable().optional() })
+/** A task an agent is paused on, as the board and the list say it. */
+export const PausedRun = z.object({ task_id: Uuid, agent_id: Uuid, agent_name: z.string(), run_id: Uuid, at: z.string() })
+/**
+ * `GET /api/projects/:id/runs?state=open` — newest first, by cursor; and on
+ * the first page the tasks an agent is paused on (absent from a server
+ * from before it, and on later pages).
+ */
+export const OpenRunList = z.object({
+  runs: z.array(OpenRun),
+  paused: z.array(PausedRun).optional(),
+  next_cursor: z.string().nullable().optional(),
+})
 /** `GET /api/runs/:id` — the run and its steps in order (after `?after=` when given). */
 export const RunDetail = z.object({ run: RunRow, steps: z.array(RunStep) })
 /** `POST /api/runs/:id/stop` — the run's state after: `stopped` for one that was queued, `running` until its runner hears. */
@@ -1627,7 +1667,8 @@ export type TaskFromHook = z.infer<typeof TaskFromHook>
 /** A run as the runner takes it — `POST /api/runner/claim`. */
 export const RunnerRun = z.object({
   id: Uuid,
-  reason: z.enum(['assigned', 'mentioned', 'answered']),
+  /** `continue`: a person pressed Continue on the run a pause ended, whose session this resumes. */
+  reason: z.enum(['assigned', 'mentioned', 'answered', 'continue']),
   object_type: z.enum(['task', 'conversation', 'post', 'file']),
   object_id: Uuid,
   handle: z.string().nullable(),
@@ -1713,6 +1754,9 @@ export type AgentMessage = z.infer<typeof AgentMessage>
 export type AgentMessageList = z.infer<typeof AgentMessageList>
 export type AiBudget = z.infer<typeof AiBudget>
 export type OpenRun = z.infer<typeof OpenRun>
+export type PausedRun = z.infer<typeof PausedRun>
+export type AgentPauseOnTask = z.infer<typeof AgentPauseOnTask>
+export type RunHeld = z.infer<typeof RunHeld>
 export type RunnerPresence = z.infer<typeof RunnerPresence>
 export type RunnerCli = z.infer<typeof RunnerCli>
 
@@ -1729,6 +1773,8 @@ export const TaskRead = z.object({
   runs: z.array(RunRow).optional(),
   /** The agents a person stopped on it, and who. */
   stops: z.array(AgentStopOnTask).optional(),
+  /** The agents a person paused on it. Absent from a server from before it. */
+  pauses: z.array(AgentPauseOnTask).optional(),
   /** The agents given it that wait for it to be quiet before they start. */
   waking: z.array(AgentWaking).optional(),
   /** To an agent reading it: a person asked it to stop working on this task. Absent otherwise. */

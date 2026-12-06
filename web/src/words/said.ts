@@ -106,6 +106,9 @@ export const DONE = say<Record<string, string>>({
   'agent.run_stopped': ['stopped an agent working on', 'a arrêté un agent qui travaillait sur'],
   /* And on the work of an agent without a runner — the same words. */
   'agent.work_stopped': ['stopped an agent working on', 'a arrêté un agent qui travaillait sur'],
+  /* Pause and Continue on a run. */
+  'agent.run_paused': ['paused an agent working on', 'a mis en pause un agent qui travaillait sur'],
+  'agent.run_continued': ['let an agent continue on', 'a fait reprendre un agent sur'],
   'time.log': ['logged time', 'a saisi du temps'],
   'time.remove': ['removed logged time', 'a supprimé du temps saisi'],
   'time.edit': ['changed logged time', 'a modifié du temps saisi'],

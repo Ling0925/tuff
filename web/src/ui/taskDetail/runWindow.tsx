@@ -28,7 +28,7 @@ import { RUNS as R } from '../../words/runs.js'
 import { RUN_WINDOW as W, spanSaid, stepTook } from '../../words/runWindow.js'
 import { Icon } from '../glyphs.jsx'
 import { Avatar, Button, Find, Scrim, Segments, Select, usePhone } from '../kit.jsx'
-import { NoSteps, reasonSaid, useNow } from './runs.jsx'
+import { HoldButtons, NoSteps, type RunActs, reasonSaid, took, useNow } from './runs.jsx'
 
 /**
  * A run's window over its task.
@@ -43,13 +43,13 @@ import { NoSteps, reasonSaid, useNow } from './runs.jsx'
  */
 
 /** Opens over the task when the address says `?run=`; the task's own runs give it what is live. */
-export function RunWindowAt({ taskId, runs }: { taskId: string; runs: Run[] }) {
+export function RunWindowAt({ taskId, runs, acts }: { taskId: string; runs: Run[]; acts?: RunActs }) {
   const open = useRunOpen()
   /* Read on every drawing too: a move made elsewhere (the palette) drops
      the parameter without telling this hook. */
   const id = open && runOf() === open ? open : null
   if (!id) return null
-  return <RunWindow key={id} runId={id} taskId={taskId} listed={runs.find((r) => r.id === id) ?? null} />
+  return <RunWindow key={id} runId={id} taskId={taskId} listed={runs.find((r) => r.id === id) ?? null} acts={acts} />
 }
 
 const STATE_TONE = {
@@ -132,7 +132,7 @@ function Lit({ text, words }: { text: string; words: string }) {
 /** A detail is folded past this many lines, with a press to see all of it. */
 const FOLD_LINES = 12
 
-function RunWindow({ runId, taskId, listed }: { runId: string; taskId: string; listed: Run | null }) {
+function RunWindow({ runId, taskId, listed, acts }: { runId: string; taskId: string; listed: Run | null; acts?: RunActs | undefined }) {
   const remembered = keptRun(runId)
   const [kept, setKept] = useState<Kept | null>(() => (remembered && remembered.run.object_id === taskId ? remembered : null))
   const [waited, setWaited] = useState(false)
@@ -148,7 +148,9 @@ function RunWindow({ runId, taskId, listed }: { runId: string; taskId: string; l
   const run: Run | null = kept ? (listed ? { ...kept.run, ...listed } : kept.run) : listed
   const steps = kept?.steps ?? []
   const going = run ? isLive(run) : false
-  const now = useNow(run?.state === 'running')
+  const now = useNow(run?.state === 'running' || Boolean(run?.paused))
+  /* What a press of Pause, Continue or Stop here could not do. */
+  const [refused, setRefused] = useState<string | null>(null)
 
   const lastSeq = useRef(-1)
   lastSeq.current = steps.length ? steps[steps.length - 1]!.seq : -1
@@ -250,7 +252,9 @@ function RunWindow({ runId, taskId, listed }: { runId: string; taskId: string; l
       ? W.going(spanSaid(now - Date.parse(run.started_at)))
       : W.took(spanSaid(end - Date.parse(run.started_at)))
     : null
-  const when = [run.started_at ? W.startedAt(whenSaid(run.started_at)) : null, tookSaid]
+  /* Paused, it says so first, as the block does. */
+  const pausedSaid = run.paused ? R.pausedBy(run.paused.by_name ?? '—', took(now - Date.parse(run.paused.at))) : null
+  const when = [pausedSaid, run.started_at ? W.startedAt(whenSaid(run.started_at)) : null, tookSaid]
   const cli = [
     run.cli ? [cliName(run.cli), run.cli_version].filter(Boolean).join(' ') : null,
     run.model ?? null,
@@ -286,13 +290,19 @@ function RunWindow({ runId, taskId, listed }: { runId: string; taskId: string; l
         <Avatar id={run.agent_id} name={run.agent_name} url={run.agent_avatar_url} size={24} on="var(--surface)" />
         <span className="min-w-px truncate text-base font-medium text-ink">{run.agent_name}</span>
         <span
-          data-run-window-state={run.state}
+          data-run-window-state={run.paused ? 'paused' : run.state}
           className="flex h-5 shrink-0 items-center gap-1 rounded-full px-2 text-xs font-medium"
           style={{ color: STATE_TONE[run.state], background: `color-mix(in srgb, ${STATE_TONE[run.state]} 12%, transparent)` }}
         >
           <span aria-hidden className="size-1 rounded-full" style={{ background: 'currentColor' }} />
-          {STATE_SAID[run.state]()}
+          {run.paused ? R.outcomePaused : STATE_SAID[run.state]()}
         </span>
+        {/* The block's own presses, in the head. */}
+        {acts && (
+          <span data-run-window-acts className="ml-auto flex shrink-0 items-center gap-2">
+            <HoldButtons run={run} acts={acts} onSaid={setRefused} />
+          </span>
+        )}
         {!phone && (
           <button
             type="button"
@@ -300,7 +310,7 @@ function RunWindow({ runId, taskId, listed }: { runId: string; taskId: string; l
             data-testid="run-window-close"
             aria-label={W.close}
             onClick={leave}
-            className="ml-auto flex size-8 shrink-0 items-center justify-center text-ink-3"
+            className={`${acts ? '' : 'ml-auto '}flex size-8 shrink-0 items-center justify-center text-ink-3`}
             style={{ borderRadius: 'var(--r-row)' }}
           >
             <Icon name="close" size={12} />
@@ -309,9 +319,16 @@ function RunWindow({ runId, taskId, listed }: { runId: string; taskId: string; l
       </div>
       <div data-run-window-facts className="flex shrink-0 flex-col px-4 pb-2">
         {facts.map((line, i) => {
-          const said = line.filter(Boolean).join(' · ')
+          /* A press refused says so on the first line, in its place, so nothing below it moves. */
+          const said = i === 0 && refused ? refused : line.filter(Boolean).join(' · ')
           return (
-            <span key={i} title={said} className={`h-5 truncate text-sm tabular-nums ${i === 0 ? 'text-ink-2' : 'text-ink-3'}`}>
+            <span
+              key={i}
+              title={said}
+              role={i === 0 && refused ? 'alert' : undefined}
+              style={i === 0 && refused ? { color: 'var(--danger)' } : undefined}
+              className={`h-5 truncate text-sm tabular-nums ${i === 0 ? 'text-ink-2' : 'text-ink-3'}`}
+            >
               {said}
             </span>
           )

@@ -80,7 +80,12 @@ export function mayGive(ctx: AuthContext, a: Taker, side: Side): boolean {
  * agent or a token. Whether they may write on the
  * thing is the caller's other question.
  */
-export function mayStopAgent(ctx: AuthContext, a: Taker, side: Side, action: 'agent.stop' | 'agent.restart' = 'agent.stop'): boolean {
+export function mayStopAgent(
+  ctx: AuthContext,
+  a: Taker,
+  side: Side,
+  action: 'agent.stop' | 'agent.restart' | 'agent.pause' = 'agent.stop',
+): boolean {
   const mine = side.connector
   return allow(ctx, action, {
     takesWorkFrom: a.takes_work_from,

@@ -23,7 +23,7 @@ import { makeNext, ruleToStore, takeNextBack, type Finished } from '../repeat.js
 import { used } from './used.js'
 import { notTaking, notTakenAnswer, stoppableHere, type NotTaken } from '../intake.js'
 import { liveStatuses, stopsOn } from '../doing.js'
-import { AgentDelivery, runsOfTask } from './runner.js'
+import { AgentDelivery, pausesOn, runsOfTask } from './runner.js'
 import { agentsAmong, capAnswer, maySchedule, nextRunOf, runNowUntil, scheduleToStore, tooSoon, wakeAgents } from '../schedule.js'
 import { keptOf, oneAssignee, refusesSeveral, severalAllowed } from '../oneAssignee.js'
 import { passPlan, passesSpent } from '../pipeline.js'
@@ -1111,7 +1111,7 @@ tasks.get('/tasks/:id', async (c) => {
    * the answer is decided by the first.
    */
   const row = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
-    const [found, steps, time, watched, comments, pictures, pulls, issue, spend, asked, reminded, working, runs, stops, waking, hook] =
+    const [found, steps, time, watched, comments, pictures, pulls, issue, spend, asked, reminded, working, runs, stops, waking, hook, pauses] =
       await Promise.all([
         tx`
       select t.*, a.name as author_name,
@@ -1271,6 +1271,9 @@ tasks.get('/tasks/:id', async (c) => {
         /* The incoming webhook that made it, if one did.
            As the reader. */
         fromHookOf(tx, ctx.workspaceId, id),
+        /* The agents a person paused on it, and whether the reader may let
+         each continue. As the reader. */
+        pausesOn(tx, ctx, id),
       ])
     const [whole] = found
     if (!whole) return null
@@ -1311,6 +1314,7 @@ tasks.get('/tasks/:id', async (c) => {
       working: working.map((w) => ({ ...w, can_stop: stoppable.has(w.agent_id) })),
       runs,
       stops,
+      pauses,
       waking,
       /* To the agent reading it: whether a person stopped it here. */
       ...(ctx.agent ? mineStopped(stops, ctx.actorId) : {}),

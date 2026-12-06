@@ -1,6 +1,6 @@
 import { type CSSProperties, useEffect, useRef, useState } from 'react'
 import { asLine } from '../../data/runs.js'
-import { type EndedRun, type TaskRun, useRunOn } from '../../data/taskRuns.js'
+import { type EndedRun, type PausedRun, type TaskRun, useRunOn } from '../../data/taskRuns.js'
 import { RUNS as R } from '../../words/runs.js'
 import { took } from '../taskDetail/runs.jsx'
 
@@ -110,7 +110,7 @@ function whenClear(el: HTMLElement | null, go: () => void): () => void {
 
 /* ------------------------------------------------------------- the words */
 
-type Said = { text: string; state: 'queued' | 'running' | 'failed' | 'stopped' }
+type Said = { text: string; state: 'queued' | 'running' | 'paused' | 'failed' | 'stopped' }
 
 function goingSaid(r: TaskRun, now: number): Said {
   /* Several agents on it: all named, and no step — one step under two
@@ -126,6 +126,9 @@ function goingSaid(r: TaskRun, now: number): Said {
   return { text: parts.join(' · '), state: 'running' }
 }
 
+/* Paused on it: still, and said until Continue or Stop. */
+const pausedSaid = (h: PausedRun): Said => ({ text: `${h.agent_name} · ${R.linePaused}`, state: 'paused' })
+
 const endedSaid = (e: EndedRun): Said => ({
   text: `${e.agent_name} · ${e.state === 'failed' ? R.lineFailed : R.lineStopped}`,
   state: e.state,
@@ -140,13 +143,14 @@ const MOVE_MS = 180
 const DOT: Record<Said['state'], CSSProperties> = {
   running: { background: 'var(--accent)' },
   queued: { background: 'var(--ink-3)' },
+  paused: { background: 'var(--ink-3)' },
   failed: { boxShadow: 'inset 0 0 0 1px var(--ink-3)' },
   stopped: { boxShadow: 'inset 0 0 0 1px var(--ink-3)' },
 }
 
 export function RunLine({ taskId, on, card = false, className = '' }: { taskId: string; on: boolean; card?: boolean; className?: string }) {
-  const { run, ended, now } = useRunOn(on ? taskId : null)
-  const said = run ? goingSaid(run, now) : ended ? endedSaid(ended) : null
+  const { run, paused, ended, now } = useRunOn(on ? taskId : null)
+  const said = run ? goingSaid(run, now) : paused ? pausedSaid(paused) : ended ? endedSaid(ended) : null
   const want = said !== null
   const ref = useRef<HTMLDivElement>(null)
   /* Drawn whole in the first frame: a run already going is simply there. */

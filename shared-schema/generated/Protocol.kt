@@ -69,6 +69,9 @@ data class Contract (
     @SerialName("AgentMessageList")
     val agentMessageList: AgentMessageList? = null,
 
+    @SerialName("AgentPauseOnTask")
+    val agentPauseOnTask: AgentPauseOnTask? = null,
+
     @SerialName("AgentReachChanged")
     val agentReachChanged: AgentReachChanged? = null,
 
@@ -453,6 +456,9 @@ data class Contract (
     @SerialName("PasswordSet")
     val passwordSet: PasswordSet? = null,
 
+    @SerialName("PausedRun")
+    val pausedRun: PausedRun? = null,
+
     @SerialName("Pending")
     val pending: PendingClass? = null,
 
@@ -605,6 +611,9 @@ data class Contract (
 
     @SerialName("RunDetail")
     val runDetail: RunDetail? = null,
+
+    @SerialName("RunHeld")
+    val runHeld: RunHeld? = null,
 
     @SerialName("RunList")
     val runList: RunList? = null,
@@ -1405,6 +1414,26 @@ data class AgentMessageList (
 
     @SerialName("next_cursor")
     val nextCursor: String? = null
+)
+
+@Serializable
+data class AgentPauseOnTask (
+    @SerialName("agent_id")
+    val agentID: String,
+
+    @SerialName("agent_name")
+    val agentName: String,
+
+    val at: String,
+
+    @SerialName("by_name")
+    val byName: String? = null,
+
+    @SerialName("can_continue")
+    val canContinue: Boolean,
+
+    @SerialName("run_id")
+    val runID: String
 )
 
 @Serializable
@@ -4133,7 +4162,25 @@ data class OpenRunList (
     @SerialName("next_cursor")
     val nextCursor: String? = null,
 
+    val paused: List<PausedRun>? = null,
     val runs: List<OpenRun>
+)
+
+@Serializable
+data class PausedRun (
+    @SerialName("agent_id")
+    val agentID: String,
+
+    @SerialName("agent_name")
+    val agentName: String,
+
+    val at: String,
+
+    @SerialName("run_id")
+    val runID: String,
+
+    @SerialName("task_id")
+    val taskID: String
 )
 
 @Serializable
@@ -5234,6 +5281,7 @@ data class RunRow (
     @SerialName("object_type")
     val objectType: ObjectType,
 
+    val paused: Paused? = null,
     val place: Long? = null,
 
     @SerialName("project_id")
@@ -5297,6 +5345,14 @@ enum class ObjectType(val value: String) {
 }
 
 @Serializable
+data class Paused (
+    val at: String,
+
+    @SerialName("by_name")
+    val byName: String? = null
+)
+
+@Serializable
 enum class RunRowReason(val value: String) {
     @SerialName("answered") Answered("answered"),
     @SerialName("assigned") Assigned("assigned"),
@@ -5342,6 +5398,13 @@ data class Tokens (
 
     val input: Double,
     val output: Double
+)
+
+@Serializable
+data class RunHeld (
+    val ok: Boolean,
+    val pauses: List<AgentPauseOnTask>,
+    val runs: List<RunRow>
 )
 
 @Serializable
@@ -5399,7 +5462,7 @@ data class RunnerRun (
     val objectType: ObjectType,
 
     val path: String,
-    val reason: RunRowReason,
+    val reason: RunnerRunReason,
 
     @SerialName("scheduled_for")
     val scheduledFor: String? = null,
@@ -5458,6 +5521,14 @@ data class RunnerWaitingMessage (
     val restart: Boolean,
     val text: String
 )
+
+@Serializable
+enum class RunnerRunReason(val value: String) {
+    @SerialName("answered") Answered("answered"),
+    @SerialName("assigned") Assigned("assigned"),
+    @SerialName("continue") Continue("continue"),
+    @SerialName("mentioned") Mentioned("mentioned");
+}
 
 @Serializable
 data class RunnerHelloAnswer (
@@ -6501,6 +6572,7 @@ data class TaskRead (
     val fromHook: TaskFromHook? = null,
 
     val github: Github? = null,
+    val pauses: List<AgentPauseOnTask>? = null,
     val runs: List<RunRow>? = null,
     val sizes: Map<String, Double>? = null,
     val spend: List<SpendOnTask>? = null,

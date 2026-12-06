@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { RUNS as R } from '../../words/runs.js'
 import { SCHEDULE } from '../../words/schedule.js'
 import { LOCALE } from '../../data/words.js'
-import { api } from '../../data/api.js'
+import { Refused, api } from '../../data/api.js'
 import { recall, remember } from '../../data/memory.js'
 import { asDollars, asTokens } from '../../data/spend.js'
 import { type Run, type Step, asLine, cursorOf, isLive, onRunHeard, readRun, readRuns } from '../../data/runs.js'
@@ -73,6 +73,8 @@ export function failedSaid(r: Run): string | null {
 
 /** What the run is doing, or how it ended — the line under the agent's name. */
 export function stateSaid(r: Run, now: number): string {
+  /* Paused: a stopped run with a pause beside it. */
+  if (r.paused) return R.paused
   switch (r.state) {
     case 'queued':
       /* Held by its project's AI budget, said rather than left to look
@@ -101,7 +103,7 @@ const OUTCOME = {
 /** The outcome and what it cost, on one line: Done · 6 min · 1.2K tokens · $0.12. */
 export function outcomeSaid(r: Run, now: number): string {
   const end = r.finished_at ? Date.parse(r.finished_at) : now
-  const parts = [r.state === 'failed' && r.error_code === 'missed' ? SCHEDULE.skipped : OUTCOME[r.state]()]
+  const parts = [r.paused ? R.outcomePaused : r.state === 'failed' && r.error_code === 'missed' ? SCHEDULE.skipped : OUTCOME[r.state]()]
   if (r.started_at) parts.push(took(end - Date.parse(r.started_at)))
   const t = r.tokens ? r.tokens.input + r.tokens.output + (r.tokens.cache_read ?? 0) + (r.tokens.cache_write ?? 0) : 0
   if (t > 0) parts.push(R.tokens(asTokens(t)))
@@ -117,7 +119,24 @@ export function reasonSaid(r: Run): string {
   /* Woken by the task's time, or by somebody's Run now. */
   if (r.run_now) return SCHEDULE.runNowBy(by)
   if (r.scheduled_for) return SCHEDULE.scheduledBy(by)
+  /* Queued by Continue after a pause. */
+  if (r.why === 'continue') return R.continuedBy(by)
   return r.reason === 'assigned' ? R.assigned(by) : r.reason === 'answered' ? R.answered(by) : R.mentioned(by)
+}
+
+/** Whether the reader may pause it now: a runner's run at work on a task, not being stopped. */
+export const pausable = (r: Run) =>
+  r.can_stop === true && r.via !== 'hooks' && r.object_type === 'task' && r.state === 'running' && !r.stop_asked && !r.paused
+
+/** A paused run, and the reader may let it continue or stop it. */
+export const continuable = (r: Run) => Boolean(r.paused) && r.can_stop === true
+
+/** What a block can press: Pause, Continue, Stop — each false when the server would not. */
+export type RunActs = {
+  stop: (r: Run) => Promise<boolean>
+  pause: (r: Run) => Promise<boolean>
+  /** `'capped'` when the agent has too much waiting: it stays paused. */
+  go: (r: Run) => Promise<boolean | 'capped'>
 }
 
 /** A step's glyph: a thought, a tool, words, an error. */
@@ -146,16 +165,28 @@ export function useNow(going: boolean): number {
 export function blocksOf(runs: Run[], kept: ReadonlySet<string>, chosen: string | null): Run[] {
   const newer = new Map<string, string>()
   for (const r of runs) if (!newer.has(r.agent_id)) newer.set(r.agent_id, r.id)
+  /* A paused run stands as one going: it is waiting for a press. */
   const going = runs
-    .filter((r) => isLive(r) || (kept.has(r.id) && newer.get(r.agent_id) === r.id))
-    .filter((r) => r.id !== chosen || isLive(r))
+    .filter((r) => isLive(r) || (r.paused && newer.get(r.agent_id) === r.id) || (kept.has(r.id) && newer.get(r.agent_id) === r.id))
+    .filter((r) => r.id !== chosen || isLive(r) || r.paused)
     .reverse()
   const picked = chosen ? runs.find((r) => r.id === chosen && !going.includes(r)) : undefined
   const out = picked ? [...going, picked] : going
   return out.length ? out : runs.slice(0, 1)
 }
 
-export function RunBlock({ taskId, runs, onRuns }: { taskId: string; runs: Run[]; onRuns: (next: Run[]) => void }) {
+export function RunBlock({
+  taskId,
+  runs,
+  onRuns,
+  meName = null,
+}: {
+  taskId: string
+  runs: Run[]
+  onRuns: (next: Run[]) => void
+  /** Who is reading — said as who paused, before the server says it. */
+  meName?: string | null
+}) {
   const [chosen, setChosen] = useState<string | null>(null)
   /* The runs that have had a block while this task is open. */
   const [kept, setKept] = useState<ReadonlySet<string>>(() => new Set())
@@ -167,7 +198,7 @@ export function RunBlock({ taskId, runs, onRuns }: { taskId: string; runs: Run[]
   const runsRef = useRef(runs)
   runsRef.current = runs
   const blocks = blocksOf(runs, kept, chosen)
-  const fresh = blocks.filter((r) => isLive(r) && !kept.has(r.id))
+  const fresh = blocks.filter((r) => (isLive(r) || r.paused) && !kept.has(r.id))
   if (fresh.length) setKept(new Set([...kept, ...fresh.map((r) => r.id)]))
 
   /* Another task, another block: nothing chosen, nothing kept. */
@@ -209,13 +240,28 @@ export function RunBlock({ taskId, runs, onRuns }: { taskId: string; runs: Run[]
 
   if (blocks.length === 0) return null
 
+  /** The task's first page of runs as an answer gives it, the older ones kept. */
+  const settle = (page: Run[]) => {
+    const fresh = new Set(page.map((r) => r.id))
+    const last = page[page.length - 1]
+    const older = runsRef.current.filter((r) => !fresh.has(r.id) && !r.id.startsWith('~') && (!last || r.queued_at < last.queued_at))
+    onRuns([...page, ...older])
+  }
+
   /** Stops one; false if the server would not. */
   async function stop(r: Run): Promise<boolean> {
     const was = runsRef.current
-    /* At once: a queued run ends here, a running one says it is stopping. */
+    /* At once: a queued run ends here, a running one says it is stopping,
+       a paused one is stopped and no longer paused. */
     onRuns(
       was.map((x) =>
-        x.id === r.id ? { ...x, can_stop: false, ...(x.state === 'queued' ? { state: 'stopped' as const } : { stop_asked: true }) } : x,
+        x.id === r.id
+          ? {
+              ...x,
+              can_stop: false,
+              ...(x.paused ? { paused: null } : x.state === 'queued' ? { state: 'stopped' as const } : { stop_asked: true }),
+            }
+          : x,
       ),
     )
     try {
@@ -227,19 +273,72 @@ export function RunBlock({ taskId, runs, onRuns }: { taskId: string; runs: Run[]
     }
   }
 
+  /** Pauses one. Said at once; false if the server would not. */
+  async function pause(r: Run): Promise<boolean> {
+    const was = runsRef.current
+    const at = new Date().toISOString()
+    onRuns(was.map((x) => (x.id === r.id ? { ...x, stop_asked: true, paused: { by_name: meName, at } } : x)))
+    try {
+      const done = await api<{ runs: Run[] }>(`/runs/${r.id}/pause`, { method: 'POST' })
+      settle(done.runs)
+      return true
+    } catch {
+      onRuns(was)
+      return false
+    }
+  }
+
+  /** Lets a paused one continue: a run queued at once in its place, the server's when it answers. */
+  async function go(r: Run): Promise<boolean | 'capped'> {
+    const was = runsRef.current
+    const now = new Date().toISOString()
+    const next: Run = {
+      ...r,
+      id: `~${r.id}`,
+      state: 'queued',
+      reason: 'assigned',
+      why: 'continue',
+      by_name: meName,
+      queued_at: now,
+      started_at: null,
+      finished_at: null,
+      stop_asked: false,
+      stopped_by_name: null,
+      paused: null,
+      can_stop: false,
+      step: null,
+      steps_count: 0,
+      tokens: null,
+      cost_usd: null,
+      error_code: null,
+      session_id: null,
+      place: null,
+    }
+    onRuns([next, ...was.map((x) => (x.id === r.id ? { ...x, paused: null, can_stop: false } : x))])
+    try {
+      const done = await api<{ runs: Run[] }>(`/runs/${r.id}/continue`, { method: 'POST' })
+      settle(done.runs)
+      return true
+    } catch (e) {
+      onRuns(was)
+      return e instanceof Refused && e.status === 429 ? 'capped' : false
+    }
+  }
+  const acts: RunActs = { stop, pause, go }
+
   const shown = new Set(blocks.map((r) => r.id))
   return (
     <section data-task-runs className="flex shrink-0 flex-col gap-2">
-      <RunWindowAt taskId={taskId} runs={runs} />
+      <RunWindowAt taskId={taskId} runs={runs} acts={acts} />
       {blocks.map((r) => (
-        <RunPanel key={r.id} run={r} onStop={stop} />
+        <RunPanel key={r.id} run={r} acts={acts} />
       ))}
       {runs.length > 1 && (
         <Panel>
           {runs.map((r, i) => (
             <div key={r.id} className="contents">
               {i > 0 && <Hairline inset={16} />}
-              <RunLine run={r} now={now} on={shown.has(r.id)} onPress={() => setChosen(isLive(r) ? null : r.id)} />
+              <RunLine run={r} now={now} on={shown.has(r.id)} onPress={() => setChosen(isLive(r) || r.paused ? null : r.id)} />
             </div>
           ))}
           {older && (
@@ -275,16 +374,20 @@ export function RunBlock({ taskId, runs, onRuns }: { taskId: string; runs: Run[]
  * steps, read when they are opened — or, read ahead on the pointer, already
  * there — and read on from the last one whenever the run says it has more.
  */
-function RunPanel({ run, onStop }: { run: Run; onStop: (r: Run) => Promise<boolean> }) {
+function RunPanel({ run, acts }: { run: Run; acts: RunActs }) {
   const [open, setOpen] = useState(false)
   const [steps, setSteps] = useState<Step[] | null>(null)
   const [said, setSaid] = useState<string | null>(null)
-  const now = useNow(run.state === 'running')
+  const now = useNow(run.state === 'running' || Boolean(run.paused))
   const openRef = useRef({ open, last: -1 })
   openRef.current = { open, last: steps?.length ? steps[steps.length - 1]!.seq : -1 }
 
+  /* The run Continue queued, drawn before the server named it: there is
+     nothing of it to read yet, and its window opens once it has an id. */
+  const drawnAhead = run.id.startsWith('~')
   const readSteps = async (after?: number) => {
     const key = `run-steps:${run.id}`
+    if (drawnAhead) return run
     const r = await readRun(run.id, after)
     const had = after !== undefined ? (recall<Step[]>(key) ?? []) : []
     const all = [...had.filter((s) => !r.steps.some((n) => n.seq === s.seq)), ...r.steps].sort((a, b) => a.seq - b.seq)
@@ -321,9 +424,9 @@ function RunPanel({ run, onStop }: { run: Run; onStop: (r: Run) => Promise<boole
             data-testid="run-open"
             aria-haspopup="dialog"
             title={RUN_WINDOW.open(run.agent_name)}
-            onPointerEnter={() => readAhead(run.id)}
-            onPointerDown={() => readAhead(run.id)}
-            onClick={() => openRun(run.id)}
+            onPointerEnter={() => !drawnAhead && readAhead(run.id)}
+            onPointerDown={() => !drawnAhead && readAhead(run.id)}
+            onClick={() => !drawnAhead && openRun(run.id)}
             className="flex min-w-px flex-1 items-center gap-3 text-left"
           >
             <Avatar id={run.agent_id} name={run.agent_name} url={run.agent_avatar_url} size={24} on="var(--panel)" />
@@ -339,32 +442,35 @@ function RunPanel({ run, onStop }: { run: Run; onStop: (r: Run) => Promise<boole
               </span>
             </span>
           </button>
-          {run.can_stop && (
-            <Button
-              data-testid="run-stop"
-              aria-label={R.stopOf(run.agent_name)}
-              onClick={async () => {
-                setSaid(null)
-                if (!(await onStop(run))) setSaid(R.couldntStop)
-              }}
-            >
-              {R.stop}
-            </Button>
-          )}
-          {!isLive(run) && <ResumeCopy run={run} />}
+          <HoldButtons run={run} acts={acts} onSaid={setSaid} />
+          {!isLive(run) && !run.paused && <ResumeCopy run={run} />}
         </div>
-        {run.step && (
+        {run.paused ? (
           <>
             <Hairline inset={16} />
-            <div className="flex items-center gap-3 px-4 py-3" title={asLine(run.step.title)}>
+            <div className="flex items-center gap-3 px-4 py-3">
               <span className="flex size-5 shrink-0 items-center justify-center text-ink-3" aria-hidden>
-                <Icon name={GLYPH[run.step.kind]} size={14} />
+                <Icon name="wait" size={14} />
               </span>
-              <span data-run-step className="min-w-px flex-1 truncate text-base text-ink-2">
-                {asLine(run.step.title)}
+              <span data-run-paused className="min-w-px flex-1 truncate text-base text-ink-2 tabular-nums">
+                {R.pausedBy(run.paused.by_name ?? '—', took(now - Date.parse(run.paused.at)))}
               </span>
             </div>
           </>
+        ) : (
+          run.step && (
+            <>
+              <Hairline inset={16} />
+              <div className="flex items-center gap-3 px-4 py-3" title={asLine(run.step.title)}>
+                <span className="flex size-5 shrink-0 items-center justify-center text-ink-3" aria-hidden>
+                  <Icon name={GLYPH[run.step.kind]} size={14} />
+                </span>
+                <span data-run-step className="min-w-px flex-1 truncate text-base text-ink-2">
+                  {asLine(run.step.title)}
+                </span>
+              </div>
+            </>
+          )
         )}
         <Hairline inset={16} />
         <button
@@ -397,6 +503,57 @@ function RunPanel({ run, onStop }: { run: Run; onStop: (r: Run) => Promise<boole
         </p>
       )}
     </div>
+  )
+}
+
+/**
+ * What a run's head can press — the block's and the run window's alike:
+ * Pause and Stop while a runner's run works on
+ * the task, Continue and Stop while it is paused, Stop alone for any other
+ * run going. Pause and Continue are one button whose words are laid on one
+ * another, the wider setting its width, so the change between them moves
+ * nothing beside it.
+ */
+export function HoldButtons({ run, acts, onSaid }: { run: Run; acts: RunActs; onSaid: (said: string | null) => void }) {
+  const paused = continuable(run)
+  const holds = paused || pausable(run)
+  if (!holds && !run.can_stop) return null
+  return (
+    <>
+      {holds && (
+        <Button
+          data-testid={paused ? 'run-continue' : 'run-pause'}
+          aria-label={paused ? R.continueOf(run.agent_name) : R.pauseOf(run.agent_name)}
+          onClick={async () => {
+            onSaid(null)
+            if (paused) {
+              const done = await acts.go(run)
+              if (done === 'capped') onSaid(R.tooMuchWaiting)
+              else if (!done) onSaid(R.couldntContinue)
+            } else if (!(await acts.pause(run))) onSaid(R.couldntPause)
+          }}
+        >
+          <span className="grid">
+            <span style={{ gridArea: '1 / 1', visibility: paused ? 'hidden' : 'visible' }} aria-hidden={paused}>
+              {R.pause}
+            </span>
+            <span style={{ gridArea: '1 / 1', visibility: paused ? 'visible' : 'hidden' }} aria-hidden={!paused}>
+              {R.continue}
+            </span>
+          </span>
+        </Button>
+      )}
+      <Button
+        data-testid="run-stop"
+        aria-label={R.stopOf(run.agent_name)}
+        onClick={async () => {
+          onSaid(null)
+          if (!(await acts.stop(run))) onSaid(R.couldntStop)
+        }}
+      >
+        {R.stop}
+      </Button>
+    </>
   )
 }
 

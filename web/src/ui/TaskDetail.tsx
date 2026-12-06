@@ -1713,7 +1713,9 @@ export function TaskDetail({
                 canRun={canWrite && assigned.some((id) => people.find((p) => p.actor_id === id)?.agent)}
               />
             )}
-            {runs.length > 0 && <RunBlock taskId={taskId} runs={runs} onRuns={setRuns} />}
+            {runs.length > 0 && (
+              <RunBlock taskId={taskId} runs={runs} onRuns={setRuns} meName={people.find((p) => p.actor_id === meId)?.name ?? null} />
+            )}
 
             {/*
           Sub-tasks, and the word the spec has always used.

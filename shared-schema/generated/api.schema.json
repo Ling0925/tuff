@@ -2868,6 +2868,7 @@
                   "agent.give",
                   "agent.stop",
                   "agent.restart",
+                  "agent.pause",
                   "agent.queue",
                   "agent.work.read",
                   "agent.run",
@@ -6990,6 +6991,12 @@
           "type": "array",
           "items": {
             "$ref": "#/$defs/AgentStopOnTask"
+          }
+        },
+        "pauses": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AgentPauseOnTask"
           }
         },
         "waking": {
@@ -12549,6 +12556,31 @@
         },
         "listening": {
           "type": "boolean"
+        },
+        "paused": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "by_name": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "at": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "by_name",
+                "at"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -12815,6 +12847,40 @@
         "queued_at"
       ]
     },
+    "PausedRun": {
+      "title": "PausedRun",
+      "type": "object",
+      "properties": {
+        "task_id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "agent_id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "agent_name": {
+          "type": "string"
+        },
+        "run_id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "at": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "task_id",
+        "agent_id",
+        "agent_name",
+        "run_id",
+        "at"
+      ]
+    },
     "OpenRunList": {
       "title": "OpenRunList",
       "type": "object",
@@ -12823,6 +12889,12 @@
           "type": "array",
           "items": {
             "$ref": "#/$defs/OpenRun"
+          }
+        },
+        "paused": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PausedRun"
           }
         },
         "next_cursor": {
@@ -12858,6 +12930,72 @@
       "required": [
         "ok",
         "state"
+      ]
+    },
+    "AgentPauseOnTask": {
+      "title": "AgentPauseOnTask",
+      "type": "object",
+      "properties": {
+        "agent_id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "agent_name": {
+          "type": "string"
+        },
+        "run_id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "by_name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "at": {
+          "type": "string"
+        },
+        "can_continue": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "agent_id",
+        "agent_name",
+        "run_id",
+        "by_name",
+        "at",
+        "can_continue"
+      ]
+    },
+    "RunHeld": {
+      "title": "RunHeld",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean",
+          "const": true
+        },
+        "runs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RunRow"
+          }
+        },
+        "pauses": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AgentPauseOnTask"
+          }
+        }
+      },
+      "required": [
+        "ok",
+        "runs",
+        "pauses"
       ]
     },
     "RunnerCli": {
@@ -13100,7 +13238,8 @@
           "enum": [
             "assigned",
             "mentioned",
-            "answered"
+            "answered",
+            "continue"
           ]
         },
         "object_type": {
@@ -16454,6 +16593,7 @@
     "agent.give",
     "agent.stop",
     "agent.restart",
+    "agent.pause",
     "agent.queue",
     "agent.work.read",
     "agent.run",
@@ -16506,6 +16646,7 @@
     "file.for_agents",
     "agent.stop",
     "agent.restart",
+    "agent.pause",
     "agent.queue"
   ],
   "x-default-settings": {

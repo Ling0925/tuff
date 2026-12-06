@@ -345,6 +345,14 @@ export const Action = z.enum([
    */
   'agent.restart',
   /*
+   * Pausing an agent's run and letting it continue — the run ends as Stop
+   * ends it, its session kept, and the agent waits on that task until
+   * Continue. Asked as `agent.stop` asks:
+   * whoever may give it work there, a person in a session of their own,
+   * never an agent, never through a token.
+   */
+  'agent.pause',
+  /*
    * Taking one's own message out of an agent's queue before its next run
    * takes it. A write: never a read-only connection. Whose it is, the
    * database asks (`agent_message_remove`).
@@ -800,6 +808,7 @@ export const NEVER_VIA_MCP: readonly Action[] = [
   /* Whether an agent's work goes on. */
   'agent.stop',
   'agent.restart',
+  'agent.pause',
   /* What waits for an agent's next run is changed by the person who
      wrote it, not by a tool for them. */
   'agent.queue',
@@ -828,6 +837,7 @@ const NEVER_AN_AGENT: readonly Action[] = [
   'channel.create', 'channel.create.workspace', 'channel.delete', 'task.delete', 'file.delete', 'event.delete', 'file.share', 'file.editors', 'post.publish', 'time.any', 'feedback.manage',
   'instance', 'task.remind', 'message.remind', 'post.remind', 'post.seen', 'file.seen', 'message.schedule', 'task.schedule', 'hook.manage', 'question.answer', 'workspace.leave', 'channel.leave', 'list.agent',
   'file.for_agents', 'approval.answer', 'pull.merge', 'agent.stop', 'agent.restart',
+  'agent.pause',
 ]
 
 /*
@@ -1033,6 +1043,8 @@ export function can(action: Action, input: PermissionInput): boolean {
   }
   /* Restart is a stop and a new run: asked as Stop is. */
   if (action === 'agent.restart') return can('agent.stop', input)
+  /* Pause and Continue hold a run as Stop ends it: asked as Stop is. */
+  if (action === 'agent.pause') return can('agent.stop', input)
   /* One's own message out of an agent's queue: anybody in the workspace who
      writes; a read-only connection was refused above. */
   if (action === 'agent.queue') return role === 'owner' || role === 'member'

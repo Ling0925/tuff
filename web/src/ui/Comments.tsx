@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { dayAndClock } from '../data/said.js'
 import { ACTS, SAYS } from '../data/words.js'
 import { COMMENTS as W } from '../words/comments.js'
@@ -148,9 +148,11 @@ export function Comments({
      what waits for its next run over the field. */
   const thing = agents?.thing ?? null
   const d = useDelivery(agents?.runs ?? [], { unless: true })
+  /* The runs a pause ended, while it stands: what waits on them is sent when it continues. */
+  const pausedRuns = useMemo(() => new Set((agents?.runs ?? []).filter((r) => r.paused).map((r) => r.id)), [agents?.runs])
   const told = useAgentMessages(thing, true)
   const busy =
-    (agents?.runs ?? []).some((r) => r.state === 'running' || r.state === 'queued') ||
+    (agents?.runs ?? []).some((r) => r.state === 'running' || r.state === 'queued' || r.paused) ||
     told.rows.some((r) => r.state === 'waiting' || r.state === 'handed') ||
     told.picked.size > 0
   // biome-ignore lint/correctness/useExhaustiveDependencies: read again when what was said or the runs change
@@ -294,7 +296,9 @@ export function Comments({
         read as one more reply, and what was just said landed out of sight
         below the rest. `docs/specs/comments.md`.
       */}
-        {canWrite && !only && thing && <QueueStrip thing={thing} onEdit={(r) => r.comment_id && editComment(r.comment_id)} />}
+        {canWrite && !only && thing && (
+          <QueueStrip thing={thing} paused={pausedRuns} onEdit={(r) => r.comment_id && editComment(r.comment_id)} />
+        )}
         {canWrite && !only && (
           <Composer
             testId="new-comment"

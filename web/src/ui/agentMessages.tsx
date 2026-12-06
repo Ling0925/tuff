@@ -162,8 +162,11 @@ export function QueueStrip({
   thing,
   where,
   onEdit,
+  paused,
   className = '',
 }: {
+  /** The runs a pause ended: what waits on them goes with the run Continue starts. */
+  paused?: ReadonlySet<string>
   /** Where it stands over its field: a room's gutter, a thread's edge. */
   className?: string
   thing: Thing | null
@@ -176,10 +179,11 @@ export function QueueStrip({
   const rows = useMemo(() => waiting(all, where), [all, where])
   const [failed, setFailed] = useState<string | null>(null)
   if (!thing || rows.length === 0) return null
-  const agents = [...new Map(rows.map((r) => [r.agent_id, r.agent_name])).values()]
+  /* Each agent's heading: its next run, or — paused — when it continues. */
+  const heads = [...new Set(rows.map((r) => (paused?.has(r.run_id) ? W.sentWhenContinues : W.waitingFor(r.agent_name))))]
   return (
     <div data-testid="agent-queue" className={`${className} flex flex-col rounded-[var(--r-field)] py-1 bg-sunken`}>
-      <span className="flex h-6 items-center px-3 text-xs font-medium text-ink-3">{agents.map((a) => W.waitingFor(a)).join(' · ')}</span>
+      <span className="flex h-6 items-center px-3 text-xs font-medium text-ink-3">{heads.join(' · ')}</span>
       {rows.map((r) => (
         <div key={r.id} data-agent-queued={r.id} className="flex h-8 items-center gap-2 px-3 text-sm">
           <span className="shrink-0 text-ink">{r.by_name}</span>
