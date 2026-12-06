@@ -158,6 +158,9 @@ test('an event is in Month, Week and Agenda, and on My Tasks for its participant
   for (const view of ['month', 'week'] as const) {
     await scale(page, s.project, view)
     await page.goto(`/${s.ws}/${s.slug}/calendar`)
+    /* Tomorrow, from a Sunday, is next week in a week that starts on Monday:
+       a press of the arrow away, not on the screen. */
+    if (view === 'week' && new Date(`${s.today}T12:00:00`).getDay() === 0) await page.getByTestId('calendar-next').click()
     const bar = page.locator(`[data-cal-event="${made.id}"]`).first()
     await expect(bar).toBeVisible()
     await expect(bar).toHaveAttribute('data-kind', 'event')
