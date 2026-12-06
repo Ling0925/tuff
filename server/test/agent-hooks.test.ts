@@ -476,6 +476,31 @@ test('a turn’s tokens sent with the end still reach the spend; tokens sent bef
   assert.equal(left!.tokens_input, '0', 'added once, not again')
 })
 
+test('a turn spent after its run closed goes to that run within ten minutes; later, it waits on the session for the next run', async () => {
+  const { claude, task } = await setUp('HookSpendLate')
+  const t = await task('Long closed')
+  const session = 's-spend-late'
+  const turn = (input: number) => heard(session, { usage: { input, output: 0, cache_read: 0, cache_write: 0, cost_usd: 0 } })
+  await send('POST', '/api/hooks/steps', claude.token, heard(session, { bind: t.id }))
+  await send('POST', '/api/hooks/steps', claude.token, heard(session, { end: true }))
+  const [run] = await runsOf(claude.id)
+  assert.equal(run!.state, 'done')
+  // Just closed: a turn that ends now was spent there.
+  await send('POST', '/api/hooks/steps', claude.token, turn(100))
+  assert.equal((await runsOf(claude.id))[0]!.tokens_input, '100')
+  // Eleven minutes on: not added to a finished account, but kept for the next run.
+  await owner`update agent_run set finished_at = now() - interval '11 minutes' where id = ${run!.id}`
+  await send('POST', '/api/hooks/steps', claude.token, turn(40))
+  assert.equal((await runsOf(claude.id))[0]!.tokens_input, '100')
+  const [kept] = await owner<{ tokens_input: string }[]>`
+    select tokens_input::text from agent_hook_session where agent_id = ${claude.id} and session = ${session}`
+  assert.equal(kept!.tokens_input, '40')
+  await send('POST', '/api/hooks/steps', claude.token, heard(session, { bind: t.id }))
+  const runs = await runsOf(claude.id)
+  assert.equal(runs.length, 2)
+  assert.deepEqual([runs[1]!.state, runs[1]!.tokens_input], ['running', '40'])
+})
+
 test('Stop on a hooked run is the status line’s Stop: the agent’s stop is written, the run ends stopped, and the hook hears it', async () => {
   const { boss, bobT, claude, task } = await setUp('HookStopRun')
   const t = await task('Long build')
@@ -645,16 +670,44 @@ test('a Stop on the parent’s task reaches its subagents: asked after a tool an
     assert.equal(answer.stop, true, s)
     assert.equal(answer.words, STOP_WORDS)
   }
+  // The subagent's own run on its own task, going when the parent was stopped, ended stopped at its call, with who stopped the parent.
+  const subRun = (await runsOf(claude.id)).find((r) => r.object_id === subTask.id)!
+  assert.deepEqual([subRun.state, subRun.stopped_by], ['stopped', boss.ctx.actorId])
   // A subagent held by its parent's Stop opens nothing on another task either.
   await send('POST', '/api/hooks/steps', claude.token, heard(unbound, { bind: subTask.id }))
   assert.deepEqual(
     (await runsOf(claude.id)).filter((r) => r.state === 'running').map((r) => r.object_id),
-    [subTask.id],
-    'only the subagent’s own run from before',
+    [],
+    'nothing going under a stopped parent',
   )
 })
 
-test('a hundred sessions: the quietest with no run going and no Stop on its task makes room; when none may go, nothing opens', async () => {
+test('a subagent working on its own task when its parent is stopped: its run ends stopped at its next call, its steps not kept', async () => {
+  const { boss, claude, task } = await setUp('HookSubRunStop')
+  const parentTask = await task('The parent’s')
+  const subTask = await task('The subagent’s')
+  const parent = 'f3b1c2d4-0000-4000-8000-0000000000ab'
+  const sub = `${parent}:a3d784709449f012b`
+  await send('POST', '/api/hooks/steps', claude.token, heard(parent, { bind: parentTask.id }))
+  await send('POST', '/api/hooks/steps', claude.token, heard(sub, { bind: subTask.id, steps: [step('before')] }))
+  const before = (await runsOf(claude.id)).find((r) => r.object_id === subTask.id)!
+  assert.equal(before.state, 'running')
+  assert.equal((await send('POST', `/api/agents/${claude.id}/stop`, boss.token, { task_id: parentTask.id })).status, 200)
+  // The parent's run closed at the press; the subagent's is on another task, and goes on until it is heard from.
+  assert.equal((await runsOf(claude.id)).find((r) => r.id === before.id)!.state, 'running')
+  const answer = (await send('POST', '/api/hooks/steps', claude.token, heard(sub, { steps: [step('after')] }))).body
+  assert.equal(answer.stop, true)
+  const after = (await runsOf(claude.id)).find((r) => r.id === before.id)!
+  assert.deepEqual([after.state, after.stopped_by], ['stopped', boss.ctx.actorId])
+  assert.deepEqual(
+    (await stepsOf(before.id)).map((x) => x.title),
+    ['before'],
+    'the step sent after the Stop is not the run’s',
+  )
+  assert.equal((await pending(claude.id))[0]!.n, 0)
+})
+
+test('a hundred sessions: the quietest quiet for an hour, with no run going, no Stop on its task and no subagent heard, makes room; when none may go, nothing opens', async () => {
   const { boss, claude, task } = await setUp('HookCap')
   const t = await task('Held')
   const free = await task('Going')
@@ -678,8 +731,28 @@ test('a hundred sessions: the quietest with no run going and no Stop on its task
   assert.ok(now.includes('cap-99'), 'its run stays')
   assert.ok(!now.includes('cap-98'), 'the quietest that could go went')
 
+  // The next quietest has a subagent heard a minute ago: it stays, and the one after it goes.
+  await owner`update agent_hook_session set session = 'cap-97:a3d784709449f012a' where agent_id = ${claude.id} and session = 'cap-1'`
+  await send('POST', '/api/hooks/steps', claude.token, heard('cap-new-2'))
+  const then = await names()
+  assert.equal(then.length, 100)
+  assert.ok(then.includes('cap-97'), 'a parent whose subagent still works stays')
+  assert.ok(!then.includes('cap-96'))
+  assert.ok(then.includes('cap-new-2'))
+  /* Its key is compared as text, not with `like`: an `_` in another session's id is no wildcard that would find a subagent it has not got. */
+  await owner`update agent_hook_session set session = 'cap_95' where agent_id = ${claude.id} and session = 'cap-95'`
+  await owner`update agent_hook_session set session = 'capX95:a10ee3cbb3fbc8e16' where agent_id = ${claude.id} and session = 'cap-2'`
+  await send('POST', '/api/hooks/steps', claude.token, heard('cap-new-3'))
+  assert.ok(!(await names()).includes('cap_95'), 'no subagent of its own, so it went')
+
+  // Every one heard within the hour: somebody's terminals, none of which goes, and nothing new is kept.
+  await owner`update agent_hook_session set heard_at = now() - interval '30 minutes', task_id = null where agent_id = ${claude.id}`
+  assert.deepEqual((await send('POST', '/api/hooks/steps', claude.token, heard('cap-recent'))).body, { stop: false })
+  assert.ok(!(await names()).includes('cap-recent'))
+  assert.equal((await names()).length, 100)
+
   // Every one stopped on its task: nothing goes, and nothing new is kept.
-  await owner`update agent_hook_session set task_id = ${t.id} where agent_id = ${claude.id}`
+  await owner`update agent_hook_session set task_id = ${t.id}, heard_at = now() - interval '2 hours' where agent_id = ${claude.id}`
   assert.deepEqual((await send('POST', '/api/hooks/steps', claude.token, heard('cap-refused'))).body, { stop: false })
   assert.ok(!(await names()).includes('cap-refused'))
 })
@@ -735,6 +808,27 @@ test('a comment on a task with a hooked run going offers no restart: there is no
   const r = await send('POST', `/api/tasks/${t.id}/comments`, boss.token, { body: words, agent_delivery: 'restart' })
   assert.equal(r.status, 403, JSON.stringify(r.body))
   assert.equal((await runsOf(claude.id))[0]!.state, 'running')
+})
+
+test('the hooks spend the person’s allowance with everything else of theirs: their twelve hundred spent, the hooks are refused', async () => {
+  const { boss, claude } = await setUp('HookPerson')
+  const fill = (key: string) => owner`
+    insert into rate_window (key, window_start, hits)
+    select ${key}, to_timestamp(floor(extract(epoch from now()) / 60) * 60 + m * 60), 1000000
+      from (values (0), (1)) as next(m)
+    on conflict (key, window_start) do update set hits = 1000000`
+  assert.equal((await send('POST', '/api/hooks/steps', claude.token, heard('s-person'))).status, 200)
+  try {
+    // A bucket of the hooks' own for the person is not what they spend: filled, nothing changes.
+    await fill(`h:a:${boss.ctx.actorId}`)
+    assert.equal((await send('POST', '/api/hooks/steps', claude.token, heard('s-person'))).status, 200)
+    // The connector's own, which their MCP calls and sessions spend: the hooks are refused with them.
+    await fill(`a:${boss.ctx.actorId}`)
+    assert.equal((await send('POST', '/api/hooks/steps', claude.token, heard('s-person'))).status, 429)
+    assert.equal((await send('GET', '/api/hooks/stop?session=s-person', claude.token)).status, 429)
+  } finally {
+    await owner`delete from rate_window where key in (${`a:${boss.ctx.actorId}`}, ${`h:a:${boss.ctx.actorId}`})`
+  }
 })
 
 test('the hooks spend an allowance of their own, under the agent’s token, beside its MCP’s', () => {

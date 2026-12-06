@@ -58,8 +58,10 @@ test('the middleware counts the caller and the workspace, and lets others throug
   async function hit(ctx: Ctx | undefined): Promise<number> {
     let passed = false
     let status = 200
+    /* As Hono hands the middleware a request: it reads the path, for the hooks' own allowance and for what stops somebody. */
     const c = {
       get: () => ctx,
+      req: { path: '/api/me', method: 'GET', header: () => undefined },
       header: () => {},
       json: (_b: unknown, code?: number) => {
         status = code ?? 200

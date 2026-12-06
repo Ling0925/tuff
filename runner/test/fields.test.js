@@ -220,7 +220,7 @@ test('the command line is built here: the prompt as one argument (Claude Code’
     '--replay-user-messages',
     '--permission-mode',
     'acceptEdits',
-    '--disallowedTools=Bash(git push:*),Bash(git send-pack:*),Bash(gh pr merge:*)',
+    '--disallowedTools=mcp__plugin_tuff_tuff__*,Bash(git push:*),Bash(git send-pack:*),Bash(gh pr merge:*)',
   ])
   assert.ok(!argv('claude', { prompt: 'P', preset: 'careful' }).includes('P'), 'Claude Code reads the prompt from its input')
   assert.deepEqual(argv('claude', { prompt: 'P', preset: 'careful', mcpConfig: '/tmp/x/mcp.json' }).slice(7), [
@@ -228,7 +228,7 @@ test('the command line is built here: the prompt as one argument (Claude Code’
     '--permission-mode',
     'acceptEdits',
     '--allowedTools=mcp__tuff_agent__*',
-    '--disallowedTools=Bash(git push:*),Bash(git send-pack:*),Bash(gh pr merge:*)',
+    '--disallowedTools=mcp__plugin_tuff_tuff__*,Bash(git push:*),Bash(git send-pack:*),Bash(gh pr merge:*)',
   ])
   assert.deepEqual(argv('codex', { prompt: 'P', session: SESSION, preset: 'trusted', server: 'https://usetuff.com' }), [
     'exec',
@@ -254,18 +254,28 @@ test('the person’s servers that reach this Tuff are cut off: denied whole for 
     '--permission-mode',
     'acceptEdits',
     '--allowedTools=mcp__tuff_agent__*',
-    '--disallowedTools=mcp__tuff__*,mcp__my_tuff__*,Bash(git push:*),Bash(git send-pack:*),Bash(gh pr merge:*)',
+    '--disallowedTools=mcp__plugin_tuff_tuff__*,mcp__tuff__*,mcp__my_tuff__*,Bash(git push:*),Bash(git send-pack:*),Bash(gh pr merge:*)',
   ])
   assert.deepEqual(argv('claude', { prompt: 'P', preset: 'trusted', mcpConfig: '/x/mcp.json', cut: ['tuff'], strict: true }).slice(7), [
     '--mcp-config=/x/mcp.json',
     '--strict-mcp-config',
     '--dangerously-skip-permissions',
-    '--disallowedTools=Bash(git push:*),Bash(git send-pack:*),Bash(gh pr merge:*)',
+    '--disallowedTools=mcp__plugin_tuff_tuff__*,Bash(git push:*),Bash(git send-pack:*),Bash(gh pr merge:*)',
   ])
   assert.ok(
     !argv('claude', { prompt: 'P', preset: 'careful', strict: true }).includes('--strict-mcp-config'),
     'never strict without the agent’s own server',
   )
+  /* Tuff's own plugin, signed in as whichever agent was wired by hand on this machine: denied in every run, under each preset, once. */
+  for (const preset of ['careful', 'trusted'])
+    for (const strict of [false, true]) {
+      const deny = argv('claude', { prompt: 'P', preset, mcpConfig: '/x/mcp.json', cut: ['plugin_tuff_tuff'], strict }).filter((a) =>
+        a.startsWith('--disallowedTools='),
+      )
+      assert.equal(deny.length, 1)
+      assert.equal(deny[0].split(',').filter((r) => r.includes('plugin_tuff_tuff')).length, 1)
+      assert.ok(deny[0].startsWith('--disallowedTools=mcp__plugin_tuff_tuff__*'))
+    }
   const codex = argv('codex', { prompt: 'P', preset: 'careful', server: 'https://usetuff.com', cut: ['tuff', 'bad.name', 'tuff_agent'] })
   assert.deepEqual(codex.slice(10, 12), ['-c', 'mcp_servers.tuff.enabled=false'])
   assert.equal(codex.length, 13, 'a name with a dot, or the agent’s own, is never written')

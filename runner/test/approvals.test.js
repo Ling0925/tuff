@@ -183,12 +183,12 @@ test('the claim opens only the runner’s own kinds: anything else it says is dr
 
 test('Claude Code is started with the hook and its own rules; an approved kind loses its rule', () => {
   const shut = argv('claude', { prompt: 'P', preset: 'trusted', guard: '/opt/runner/src/guard.js' })
-  assert.ok(shut.includes('--disallowedTools=Bash(git push:*),Bash(git send-pack:*),Bash(gh pr merge:*)'))
+  assert.ok(shut.includes('--disallowedTools=mcp__plugin_tuff_tuff__*,Bash(git push:*),Bash(git send-pack:*),Bash(gh pr merge:*)'))
   const hook = shut.find((a) => a.startsWith('--settings='))
   assert.ok(hook, 'the hook, under trusted too')
   assert.match(hook, /--allowed=","timeout"/)
   const open = argv('claude', { prompt: 'P', preset: 'careful', guard: '/opt/runner/src/guard.js', allowed: ['git.push', 'nonsense'] })
-  assert.ok(open.includes('--disallowedTools=Bash(gh pr merge:*)'))
+  assert.ok(open.includes('--disallowedTools=mcp__plugin_tuff_tuff__*,Bash(gh pr merge:*)'))
   assert.match(
     open.find((a) => a.startsWith('--settings=')),
     /--allowed=git\.push"/,

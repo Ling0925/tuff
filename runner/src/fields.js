@@ -101,6 +101,18 @@ export function link(run, server) {
  * connection the person made as themselves.
  */
 export const MCP_NAME = 'tuff_agent'
+
+/**
+ * Tuff's own plugin for Claude Code, as Claude Code names its server in a
+ * tool's name (`mcp__plugin_tuff_tuff__set_status`) — the same name the
+ * hook knows it by (`hook.js`, `PLUGIN_MCP`). A person who installed the
+ * plugin for an agent they start by hand has it in every Claude Code they
+ * run, the runner's runs included, and it reads that agent's token from
+ * the machine: a run is cut off from it
+ * whatever else it loads, as from any server that reaches Tuff as somebody
+ * other than the run's agent.
+ */
+export const PLUGIN_MCP_NAME = 'plugin_tuff_tuff'
 export const TOKEN_ENV = 'TUFF_AGENT_TOKEN'
 
 /** Tuff's MCP endpoint on the configured server. */
@@ -397,8 +409,17 @@ export function argv(
         : denyPaths.filter((p) => typeof p === 'string' && /^\/[^,()\s]*$/.test(p)).flatMap((p) => [`Read(/${p}/**)`, `Edit(/${p}/**)`])
     /* What a person has not approved for this run — `approvals.js`: Claude
        Code's own rules for the plain spellings, under every preset. */
-    const tools = [...(!isolate && cut.length ? cut.map((p) => `mcp__${p}__*`) : []), ...paths, ...claudeRules(allowedKinds(allowed))]
-    const deny = tools.length ? [`--disallowedTools=${tools.join(',')}`] : []
+    /* Tuff's plugin's server is denied in every run, strict or not: its
+       headers come from a program the plugin runs (`headersHelper`), which
+       gives nothing in a runner's run (`TUFF_RUN_ID`), and a rule here holds
+       should an older copy of the plugin still give the token. */
+    const tools = [
+      `mcp__${PLUGIN_MCP_NAME}__*`,
+      ...(!isolate && cut.length ? cut.filter((p) => p !== PLUGIN_MCP_NAME).map((p) => `mcp__${p}__*`) : []),
+      ...paths,
+      ...claudeRules(allowedKinds(allowed)),
+    ]
+    const deny = [`--disallowedTools=${tools.join(',')}`]
     /* And the hook that reads every command for them, as a JSON string
        rather than a file, so nothing on disk takes it off. The guard is a
        path of the runner's own, never anything a claim said. */

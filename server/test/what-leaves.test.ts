@@ -61,7 +61,9 @@ const NAMED: Record<string, string> = {
   'x.ai': "Grok Build's install command, shown on an agent's page when its runner did not find it",
   'cursor.com': "Cursor's install command, shown on an agent's page when its runner did not find it",
   'antigravity.google': "Antigravity's install command, shown on an agent's page when its runner did not find it",
-  'cloudflareinsights.com': "allowed by the page's policy only on usetuff.com's own pages, which this edition does not have",
+  'usetuff.com':
+    "compared with the page's own address on an agent's connect window, which offers Codex's plugin only there since the plugin names no other server; nothing is asked of it",
+  'cloudflareinsights.com':"allowed by the page's policy only on usetuff.com's own pages, which this edition does not have",
   'static.cloudflareinsights.com': "allowed by the page's policy only on usetuff.com's own pages, which this edition does not have",
 }
 

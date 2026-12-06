@@ -34,8 +34,9 @@
  *   own task's stop and by its parent's. The steps are numbered here, after
  *   the run's last, whatever the hook said — a hook that lost its count
  *   starts again from one, and its steps would otherwise be the ones the
- *   run already has. Usage with no run to add it to waits on the session
- *   for the run its bind opens.
+ *   run already has. Usage with no run to add it to — none going, and its
+ *   last run on the task closed more than ten minutes ago — waits on the
+ *   session for the run its next bind opens.
  * - `agent_hook_runs_stale` — three minutes with neither a step, a call of
  *   the hook nor a status closes a hooked run `done`; the three minutes
  *   are `agent_doing_fresh`'s, so a run and its line go together.
@@ -171,6 +172,7 @@ declare
   v_run_task uuid;
   v_last uuid;
   v_last_task uuid;
+  v_last_done timestamptz;
   v_task uuid;
   v_parent_task uuid;
   v_changed uuid[] := '{}';
@@ -202,16 +204,26 @@ begin
   for update;
   if not found then
     /* A hundred sessions an agent at most. Past them the quietest goes —
-       one with no run going and no person's stop on its task, which would
-       be a run or a Stop lost with it — and only when every one has
-       either does nothing open. */
+       one quiet for over an hour, with no run going, no person's stop on
+       its task and no subagent of its own heard within the hour: a run, a
+       Stop or a parent whose subagents still work, lost with it. A session
+       heard within the hour is somebody's terminal, and fifty people's
+       worth of new ones must not push it out. With none like that, nothing
+       opens. A subagent's key is its parent's and a colon, compared as
+       text — `like` would read the `_` a session id may hold as any
+       character. */
     if (select count(*) from agent_hook_session x where x.agent_id = me) >= 100 then
       delete from agent_hook_session x
       where x.id = (
         select q.id from agent_hook_session q
         where q.agent_id = me
+          and q.heard_at < now() - interval '1 hour'
           and not exists (select 1 from agent_run r where r.id = q.run_id and r.state = 'running')
           and not exists (select 1 from agent_stop a where a.agent_id = me and a.object_id = q.task_id)
+          and not exists (
+            select 1 from agent_hook_session k
+            where k.agent_id = me and starts_with(k.session, q.session || ':')
+              and k.heard_at >= now() - interval '1 hour')
         order by q.heard_at, q.id
         limit 1);
       if not found then
@@ -238,16 +250,22 @@ begin
   end if;
 
   /* Its last run, going or closed since; and its run, while still going. */
-  select r.id, r.object_id into v_last, v_last_task from agent_run r
+  select r.id, r.object_id, r.finished_at into v_last, v_last_task, v_last_done from agent_run r
   where r.id = s.run_id and r.agent_id = me and r.via = 'hooks';
   select r.id, r.object_id into v_run, v_run_task from agent_run r
   where r.id = v_last and r.state = 'running';
 
   /* A run going where it may no longer be: a person's stop written there
-     ends it stopped, with who; the agent taken off the project, or the
-     task out of its sight, ends it done. */
+     ends it stopped, with who — and for a subagent a stop on its parent's
+     task as well, with whoever stopped the parent, since the Stop holds
+     the subagent from then on and a run left going would say it still
+     works; the agent taken off the project, or the task out of its sight,
+     ends it done. */
   if v_run is not null then
-    select a.stopped_by into v_stopper from agent_stop a where a.agent_id = me and a.object_id = v_run_task;
+    select a.stopped_by into v_stopper from agent_stop a
+    where a.agent_id = me and a.object_id in (v_run_task, v_parent_task)
+    order by (a.object_id = v_run_task) desc
+    limit 1;
     if found then
       update agent_run set state = 'stopped', finished_at = now(), stopped_by = v_stopper, stop_asked_at = now()
       where id = v_run and state = 'running';
@@ -357,10 +375,14 @@ begin
   end if;
 
   /* What the turn spent: to the run going; or to its last run on the task
-     it is still at, closed since — a Stop, three quiet minutes — since the
-     turn was spent there; or, with no run at all yet, kept on the session
-     for the run its bind opens. And the model it said. */
-  v_spent := coalesce(v_run, case when v_last_task = v_task then v_last end);
+     it is still at when that closed within ten minutes — a Stop, three
+     quiet minutes, or this very call, which read it still going — since
+     the turn was spent there; or else kept on the session for the run its
+     next bind opens. A
+     run closed long ago is somebody's finished account, read and perhaps
+     paid for: a turn an hour on is new work, not more of it. And the model
+     it said. */
+  v_spent := coalesce(v_run, case when v_last_task = v_task and coalesce(v_last_done, now()) > now() - interval '10 minutes' then v_last end);
   if p_usage is not null and v_spent is null then
     update agent_hook_session x set
       tokens_input = x.tokens_input + coalesce((p_usage->>'input')::bigint, 0),

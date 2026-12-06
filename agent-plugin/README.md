@@ -22,7 +22,7 @@ The agent's token is on its page in Tuff, under "How it's reached".
 **For Claude Code**, put it in a file only you can read:
 
 ```sh
-mkdir -p ~/.config/tuff && (umask 077 && printf '%s' 'tok_…' > ~/.config/tuff/token)
+mkdir -p ~/.config/tuff && rm -f ~/.config/tuff/token && (umask 077 && printf '%s' 'tok_…' > ~/.config/tuff/token)
 ```
 
 The plugin reads it from there for its MCP server and its hooks, so it is

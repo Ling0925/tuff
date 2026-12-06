@@ -116,7 +116,7 @@ test('a run: claimed, started in the folder, its steps sent, finished with the s
   /* Careful: its file tools kept out of the runner's own settings folder, the token in it; and git push, gh pr merge. */
   assert.match(
     r.argv[12],
-    /^--disallowedTools=Read\(\/\/.+\/\.config\/tuff\/\*\*\),Edit\(\/\/.+\/\.config\/tuff\/\*\*\),Bash\(git push:\*\),Bash\(git send-pack:\*\),Bash\(gh pr merge:\*\)$/,
+    /^--disallowedTools=mcp__plugin_tuff_tuff__\*,Read\(\/\/.+\/\.config\/tuff\/\*\*\),Edit\(\/\/.+\/\.config\/tuff\/\*\*\),Bash\(git push:\*\),Bash\(git send-pack:\*\),Bash\(gh pr merge:\*\)$/,
   )
   assert.equal(r.argv.length, 13)
   assert.ok(!r.argv.join(' ').includes(TOKEN), 'the token is never on the command line')
@@ -537,7 +537,7 @@ test('the person’s own Tuff in their Claude Code config is denied for the run'
   tuff.queue.push(aRun())
   await until(() => tuff.of(/\/finish$/).length)
   const a = records(record)[0].argv
-  assert.match(a.at(-1), /^--disallowedTools=mcp__tuff__\*,mcp__tuff_me__\*,Read\(/)
+  assert.match(a.at(-1), /^--disallowedTools=mcp__plugin_tuff_tuff__\*,mcp__tuff__\*,mcp__tuff_me__\*,Read\(/)
   assert.ok(!a.includes('--strict-mcp-config'), 'careful keeps the person’s other servers')
 })
 
@@ -548,7 +548,7 @@ test('trusted loads none of the person’s servers, unless the settings file say
   assert.ok(!a.includes('--strict-mcp-config'))
   /* The approvals' hook and rules after it — `approvals.js`. */
   assert.ok(a.includes('--dangerously-skip-permissions'))
-  assert.equal(a.at(-1), '--disallowedTools=Bash(git push:*),Bash(git send-pack:*),Bash(gh pr merge:*)')
+  assert.equal(a.at(-1), '--disallowedTools=mcp__plugin_tuff_tuff__*,Bash(git push:*),Bash(git send-pack:*),Bash(gh pr merge:*)')
 })
 
 test('an outdated CLI takes no work and says so in the hello', async (t) => {
@@ -713,7 +713,7 @@ test('the trusted preset, from the settings, is the CLIs’ own no-questions fla
   assert.deepEqual(a.slice(8, 10), ['--strict-mcp-config', '--dangerously-skip-permissions'])
   /* And what a person has not approved, under trusted too — `approvals.js`. */
   assert.match(a[10], /^--settings=\{"disableAllHooks":false,"hooks"/)
-  assert.deepEqual(a.slice(11), ['--disallowedTools=Bash(git push:*),Bash(git send-pack:*),Bash(gh pr merge:*)'])
+  assert.deepEqual(a.slice(11), ['--disallowedTools=mcp__plugin_tuff_tuff__*,Bash(git push:*),Bash(git send-pack:*),Bash(gh pr merge:*)'])
 })
 
 test('a second Ctrl-C kills the runs’ processes at once', async (t) => {
@@ -1151,12 +1151,12 @@ test('the review after: careful keeps every CLI’s file tools out of the runner
   })
   assert.ok(
     claude.includes(
-      '--disallowedTools=Read(//Users/me/.config/tuff/**),Edit(//Users/me/.config/tuff/**),Bash(git push:*),Bash(git send-pack:*),Bash(gh pr merge:*)',
+      '--disallowedTools=mcp__plugin_tuff_tuff__*,Read(//Users/me/.config/tuff/**),Edit(//Users/me/.config/tuff/**),Bash(git push:*),Bash(git send-pack:*),Bash(gh pr merge:*)',
     ),
   )
   const trusted = argv('claude', { prompt: 'P', preset: 'trusted', mcpConfig: '/x/mcp.json', denyPaths: ['/Users/me/.config/tuff'] })
   /* Trusted keeps no folder rule — only what a person has not approved (`approvals.js`). */
-  assert.ok(trusted.includes('--disallowedTools=Bash(git push:*),Bash(git send-pack:*),Bash(gh pr merge:*)'))
+  assert.ok(trusted.includes('--disallowedTools=mcp__plugin_tuff_tuff__*,Bash(git push:*),Bash(git send-pack:*),Bash(gh pr merge:*)'))
 
   const w = tmp()
   mkdirSync(join(w, '.git', 'modules', 'lib'), { recursive: true })

@@ -837,22 +837,39 @@ test('the state is the person’s alone, and old state is swept', async () => {
   assert.ok(existsSync(stateFile(t.home, SESSION)))
 })
 
-test('a held stop is not lifted by the answer to a call that bound the session elsewhere; an answer about its own task lifts it', async () => {
+test('a held stop is not lifted by the answer to a call that bound the session elsewhere; the next tool asks about its own task at once', async () => {
   const t = setup({ answer: STOP })
   const pre = (tool_use_id) =>
     handle(claude(t.cwd, { hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: {}, tool_use_id }), t.ctx())
+  const gets = () => t.calls.filter((c) => c.method === 'GET').length
   assert.equal((await pre('a')).hookSpecificOutput.permissionDecision, 'deny')
   /* The agent's own set_status on another task — a report tool, let through — and an answer that says no stop. */
   assert.equal(await handle(claude(t.cwd, { hook_event_name: 'PreToolUse', ...setStatus('ABC-9'), tool_use_id: 'b' }), t.ctx()), null)
   t.tuff.answer = { stop: false }
   await handle(claude(t.cwd, { hook_event_name: 'PostToolUse', ...setStatus('ABC-9'), tool_use_id: 'b' }), t.ctx())
   assert.equal(t.posts().at(-1).bind, 'ABC-9')
-  assert.equal((await pre('c')).hookSpecificOutput.permissionDecision, 'deny', 'still held, and read from the file')
-  assert.equal(t.calls.filter((c) => c.method === 'GET').length, 1)
-  /* Once the held answer is old, the question about the session's own task is asked, and its answer lifts it. */
-  t.tick(FRESH_MS + 1)
-  assert.equal(await pre('d'), null)
+  /* Still held — but asked about again before the next tool, not twenty seconds on: the server still says stop, so it is refused. */
+  t.tuff.answer = STOP
+  assert.equal((await pre('c')).hookSpecificOutput.permissionDecision, 'deny')
+  assert.equal(gets(), 2, 'asked at once, with no time gone by')
   assert.equal(t.calls.at(-1).method, 'GET')
+  /* Fresh again, the next tool goes by the file. */
+  assert.equal((await pre('d')).hookSpecificOutput.permissionDecision, 'deny')
+  assert.equal(gets(), 2)
+  /* A held stop that a bind's answer said nothing about, when a person did set the agent going again: lifted at the very next tool. */
+  t.tuff.answer = { stop: false }
+  await handle(claude(t.cwd, { hook_event_name: 'PostToolUse', ...setStatus('ABC-10'), tool_use_id: 'e' }), t.ctx())
+  assert.equal(await pre('f'), null)
+  assert.equal(gets(), 3)
+  /* And Tuff unreachable then: the held stop stands rather than lapsing. */
+  const u = setup({ answer: STOP })
+  const upre = (tool_use_id) =>
+    handle(claude(u.cwd, { hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: {}, tool_use_id }), u.ctx())
+  assert.equal((await upre('a')).hookSpecificOutput.permissionDecision, 'deny')
+  u.tuff.answer = { stop: false }
+  await handle(claude(u.cwd, { hook_event_name: 'PostToolUse', ...setStatus('ABC-9'), tool_use_id: 'b' }), u.ctx())
+  u.tuff.throws = new Error('down')
+  assert.equal((await upre('c')).hookSpecificOutput.permissionDecision, 'deny')
 })
 
 test('the token: from ~/.config/tuff/token when it is the person’s own and nobody else’s, else TUFF_AGENT_TOKEN; Codex the variable first', async () => {
@@ -868,6 +885,9 @@ test('the token: from ~/.config/tuff/token when it is the person’s own and nob
   assert.equal(tokenOf({ TUFF_AGENT_TOKEN: OTHER }, home, 'codex'), OTHER, 'the variable first, as Codex’s MCP server reads it')
   assert.equal(tokenOf({}, home, 'codex'), TOKEN)
   assert.deepEqual(headers({ TUFF_AGENT_TOKEN: OTHER }, home), { Authorization: `Bearer ${TOKEN}` })
+  /* In a runner's run, none: the token here is another agent's than the run's. */
+  assert.deepEqual(headers({ TUFF_RUN_ID: 'run-1' }, home), {})
+  assert.deepEqual(headers({ TUFF_RUN_ID: 'run-1', TUFF_AGENT_TOKEN: OTHER }, home), {})
   /* Readable by others: not read. */
   chmodSync(file, 0o644)
   assert.equal(tokenOf({}, home, 'claude'), '')
@@ -988,6 +1008,8 @@ test('the built hook as Claude Code’s headersHelper: the token from the file a
   writeFileSync(join(home, '.config', 'tuff', 'token'), TOKEN, { mode: 0o600 })
   assert.deepEqual(await helper({ HOME: home }), { code: 0, out: JSON.stringify({ Authorization: `Bearer ${TOKEN}` }) })
   assert.deepEqual(await helper({ HOME: tmp() }), { code: 0, out: '{}' })
+  /* In a runner's run the plugin's server gets no token: the run has its own agent's server. */
+  assert.deepEqual(await helper({ HOME: home, TUFF_RUN_ID: 'run-1' }), { code: 0, out: '{}' })
   /* And the plugin's MCP server asks it, with no token in its configuration. */
   const mcp = JSON.parse(readFileSync(join(PLUGIN, 'claude', '.mcp.json'), 'utf8')).mcpServers.tuff
   assert.equal(mcp.headersHelper, 'node "${CLAUDE_PLUGIN_ROOT}/hook.mjs" --headers')

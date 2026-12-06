@@ -314,8 +314,17 @@ export function tokenOf(env, home, cli) {
   return tokenFile(home) || fromEnv
 }
 
-/** The headers Claude Code's plugin sends its MCP server with (`headersHelper`): the agent's token, or none. */
+/**
+ * The headers Claude Code's plugin sends its MCP server with
+ * (`headersHelper`): the agent's token, or none. None in a runner's run
+ * (`TUFF_RUN_ID`), as the hooks say nothing there: the plugin is in every
+ * Claude Code the person starts, the runner's included, and the token on
+ * this machine is the agent somebody wired by hand — another agent than the
+ * run's, whose server the runner gives it. The runner denies the plugin's
+ * tools in its runs as well (`fields.js`, `PLUGIN_MCP_NAME`).
+ */
 export function headers(env, home) {
+  if (env.TUFF_RUN_ID) return {}
   const token = tokenOf(env, home, 'claude')
   return token ? { Authorization: `Bearer ${token}` } : {}
 }
@@ -561,8 +570,10 @@ async function call(ctx, method, path, body) {
  * session's own. An answer to a call that bound the session somewhere else
  * says nothing about the stopped task, and the agent's own `set_status` on
  * another task must not be the way past a Stop; the server keeps a stopped
- * session where it is too. Left as it was, the held answer ages, and the
- * hook before the next tool asks again.
+ * session where it is too. The held answer is kept, but as one too old to
+ * go by: the hook before the next tool asks at once about the session's
+ * own task, so a person who did set the agent going again is heard then,
+ * not twenty seconds on.
  */
 function keep(ctx, answer, { bind = null } = {}) {
   if (!answer) return null
@@ -572,7 +583,10 @@ function keep(ctx, answer, { bind = null } = {}) {
       return null
     }
     const held = s.answer?.stop === true ? s.answer : null
-    if (held && !answer.stop && bind) return held
+    if (held && !answer.stop && bind) {
+      s.answer = { ...held, got: 0 }
+      return s.answer
+    }
     s.answer = { ...answer, got: ctx.now() }
     /* Lifted — a person set the agent going there again: the count starts over. */
     if (!answer.stop) {

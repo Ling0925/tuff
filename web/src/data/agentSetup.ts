@@ -57,12 +57,18 @@ Header: Authorization: Bearer ${token}`
  * environment of every program the shell starts. Codex's MCP server reads
  * a token only from a variable, so there it is one, and the window says
  * what that means (`AGENTS.codexEnvLine`).
+ *
+ * The file is removed before it is written: `umask` sets the mode of a new
+ * file only, so an old one readable by others would keep its mode, and the
+ * hook would then refuse it without a word; and a shell with `noclobber`
+ * set would refuse to write over it. `rm -f` and the subshell read the
+ * same in bash and zsh.
  */
 export function pluginSetup(origin: string, client: AgentClient, token = '<token>'): string | null {
   const ours = origin === 'https://usetuff.com'
   const server = ours ? '' : `\nexport TUFF_SERVER="${origin}"`
   if (client === 'claude') {
-    return `mkdir -p ~/.config/tuff && (umask 077 && printf '%s' '${token}' > ~/.config/tuff/token)${
+    return `mkdir -p ~/.config/tuff && rm -f ~/.config/tuff/token && (umask 077 && printf '%s' '${token}' > ~/.config/tuff/token)${
       ours ? '' : `\n# once, where your shell sets its variables (~/.zshrc, ~/.bashrc)${server}`
     }
 

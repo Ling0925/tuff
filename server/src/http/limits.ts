@@ -560,9 +560,11 @@ async function sweepOccasionally(): Promise<void> {
  * tool and before one whose answer is old: a quick agent's hooks alone
  * were a good part of its token's three hundred a minute, and the tools it
  * was calling through MCP — the work — were what the ceiling then refused.
- * So the hooks spend an allowance of their own, under the agent's token
- * and under its connector, beside the MCP's; the workspace's is still the
- * one both come out of.
+ * So the hooks spend an allowance of their own under the agent's token,
+ * beside the MCP's. Above it they spend what everything of the person's
+ * spends — their connector's twelve hundred a minute, then the workspace's
+ * — not a second person-wide allowance of their own: one member's agents
+ * stay inside the one the seventh audit set, however many there are.
  */
 export const PER_HOOKS = 600
 const HOOKS = /^\/api\/hooks\/(steps|stop)$/
@@ -592,7 +594,7 @@ export const rateLimit: MiddlewareHandler<{ Variables: { ctx: AuthContext } }> =
         allowance,
         `w:${ctx.workspaceId}`,
         workspaceAllowance(ctx.workspaceId),
-        ctx.tokenId ? `${hook ? 'h:a' : 'a'}:${await personOf(ctx)}` : undefined,
+        ctx.tokenId ? `a:${await personOf(ctx)}` : undefined,
       ))
   } catch {
     // A limiter that cannot reach the database must not become the reason
