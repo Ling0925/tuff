@@ -8,7 +8,7 @@
  */
 
 import { cleanLine, formulas, lineSays } from '@tracker/shared-schema'
-import { ALERTS } from './mcp/markdown.js'
+import { ALERTS, captionWritten } from './mcp/markdown.js'
 import { safeHref } from './docHtml.js'
 
 type Node = {
@@ -292,7 +292,7 @@ export function markdown(body: unknown, link: (fileId: string) => string | null,
         const kind = String(n.attrs?.kind ?? 'file')
         /* By its id, which is what a write takes back; the link to open
            it is beside the body, in the read's attachments. */
-        if (agent && id) return `![${name.replace(/[\]\n\r]/g, ' ')}](file:${id})`
+        if (agent && id) return `![${captionWritten(name)}](file:${id})`
         const url = id ? link(id) : null
         if (!url) return `[${name} — not available]`
         files.push({ name, kind, url })

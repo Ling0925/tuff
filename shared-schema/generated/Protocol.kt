@@ -1987,7 +1987,7 @@ data class CommentRead (
 @Serializable
 data class CommentClass (
     @SerialName("author_id")
-    val authorID: String,
+    val authorID: String? = null,
 
     val body: JsonObject,
 
@@ -3929,7 +3929,7 @@ data class MessageRead (
 @Serializable
 data class MessageReadMessage (
     @SerialName("author_id")
-    val authorID: String,
+    val authorID: String? = null,
 
     val body: JsonObject,
 

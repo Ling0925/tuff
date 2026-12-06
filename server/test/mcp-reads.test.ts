@@ -95,6 +95,41 @@ test('a caption written on a picture is kept, and reads back as written; a file 
   assert.ok(plain.task.body.includes(`![menu.png](file:${w.picture})`), plain.task.body)
 })
 
+test("a picture's name survives a rewrite of the words around it, however the read wrote it", async () => {
+  const w = await world()
+  const names = ['report [final].png', 'two  spaces.png', 'Screenshot 2026-12-07 at 10.15.00 AM.png', 'menu.png']
+  const ids: string[] = []
+  for (const name of names.slice(0, 3)) {
+    ids.push((await ok(w.token, 'upload_file', { project_id: w.project.id, name, content_base64: PNG })).id as string)
+  }
+  ids.push(w.picture)
+  const picture = (id: string, name: string) => ({
+    type: 'attachment',
+    attrs: { fileId: id, name, kind: 'image', size: 70, pixelWidth: 1, pixelHeight: 1 },
+  })
+  // As a person keeps it, the last one captioned by hand.
+  const theirs = doc(
+    p(t('Before the pictures.')),
+    picture(ids[0]!, names[0]!),
+    picture(ids[1]!, names[1]!),
+    picture(ids[2]!, names[2]!),
+    picture(ids[3]!, 'The menu, as a person captioned it'),
+    p(t('After the pictures.')),
+  )
+  const made = await ok(w.token, 'create_post', { project_id: w.project.id, title: 'Shots', body: 'x' })
+  assert.equal((await rest(w.owner.token, 'PATCH', `/api/posts/${made.id}`, { body: theirs })).status, 200)
+  const read = (await ok(w.token, 'read_post', { post_id: made.id })) as { post: { body: string } }
+  assert.ok(read.post.body.includes(`![report [final .png](file:${ids[0]})`), read.post.body)
+  // Only the words near them changed, and the captioned one written with no caption at all.
+  const written = read.post.body
+    .replace('Before the pictures.', 'Before the shots.')
+    .replace(`![The menu, as a person captioned it](file:${ids[3]})`, `![](file:${ids[3]})`)
+  await ok(w.token, 'update_post', { post_id: made.id, body: written })
+  const stored = ((await rest(w.owner.token, 'GET', `/api/posts/${made.id}`)).body.post as { body: { content: J[] } }).body
+  assert.deepEqual(stored.content.slice(1, 6), (theirs.content as J[]).slice(1, 6))
+  assert.deepEqual(stored.content[0], p(t('Before the shots.')))
+})
+
 /* ---------------------------------------------------- 1. stale whole bodies */
 
 test("a whole description written on an old read is refused as stale, and the person's change stays", async () => {
@@ -135,6 +170,12 @@ test("a whole description written on an old read is refused as stale, and the pe
   })
   assert.equal(stale.status, 409)
   assert.equal((stale.body.error as J).code, 'stale')
+  /* Any clock but the one read: a write that waited on the row's lock is
+     stamped with its transaction's start, which can be older than a read. */
+  const clock = ((await rest(w.owner.token, 'GET', `/api/tasks/${task.id}`)).body.task as { updated_at: string }).updated_at
+  const later = new Date(Date.parse(clock) + 1000).toISOString()
+  assert.equal((await rest(w.owner.token, 'PATCH', `/api/tasks/${task.id}`, { body: doc(p(t('x'))), base_updated_at: later })).status, 409)
+  assert.equal((await rest(w.owner.token, 'PATCH', `/api/tasks/${task.id}`, { body: doc(p(t('x'))), base_updated_at: clock })).status, 200)
 })
 
 test('a whole announcement body written on an old read is refused as stale', async () => {
@@ -410,6 +451,36 @@ test('a comment read and written back unchanged is the comment it was', async ()
   assert.equal((await rest(stranger.token, 'GET', `/api/comments/${said.id}`)).status, 404)
 })
 
+test('a comment on a task in the trash is not read alone, as the task’s list of them is not', async () => {
+  const w = await world()
+  const said = (await rest(w.owner.token, 'POST', `/api/tasks/${w.target.id}/comments`, { body: doc(p(t('Seen.'))) })).body as {
+    id: string
+  }
+  assert.equal((await rest(w.owner.token, 'GET', `/api/comments/${said.id}`)).status, 200)
+  assert.equal((await rest(w.owner.token, 'DELETE', `/api/tasks/${w.target.id}`)).status, 200)
+  assert.equal((await rest(w.owner.token, 'GET', `/api/tasks/${w.target.id}/comments`)).status, 404)
+  assert.equal((await rest(w.owner.token, 'GET', `/api/comments/${said.id}`)).status, 404)
+})
+
+test('an imported comment or message read alone names no author, as its list does', async () => {
+  const w = await world()
+  const said = (await rest(w.owner.token, 'POST', `/api/tasks/${w.target.id}/comments`, { body: doc(p(t('From Linear.'))) })).body as {
+    id: string
+  }
+  const rooms = (await rest(w.owner.token, 'GET', '/api/conversations')).body.conversations as { id: string; project_id: string | null }[]
+  const room = rooms.find((c) => c.project_id === w.project.id)!
+  const sent = (await rest(w.owner.token, 'POST', `/api/conversations/${room.id}/messages`, { body: doc(p(t('From Slack.'))) })).body as {
+    id: string
+  }
+  // Brought in by the owner, said as somebody who is not a member.
+  await asTableOwner()`update comment set said_as = 'Ann at Linear' where id = ${said.id}`
+  await asTableOwner()`update message set said_as = 'Ann at Slack' where id = ${sent.id}`
+  const comment = (await rest(w.owner.token, 'GET', `/api/comments/${said.id}`)).body.comment as J
+  assert.equal(comment.author_id, null)
+  const message = (await rest(w.owner.token, 'GET', `/api/messages/${sent.id}`)).body.message as J
+  assert.equal(message.author_id, null)
+})
+
 /* -------------------------------------------------------- 7. a link's address */
 
 test("a link's own address is read as link, and url is where it opens in Tuff", async () => {
@@ -453,4 +524,20 @@ test('read_activity gives each line its url and handle and the project once; rea
   assert.ok(!('project_name' in line) && !('project_slug' in line))
   const people = textOf(await call(w.token, 'list_people'))
   assert.ok(!people.includes('avatar_url'))
+})
+
+test('a removed due date reads as removed in the feed: meta keeps its nulls', async () => {
+  const w = await world()
+  assert.equal((await rest(w.owner.token, 'PATCH', `/api/tasks/${w.target.id}`, { due_on: '2027-01-15' })).status, 200)
+  assert.equal((await rest(w.owner.token, 'PATCH', `/api/tasks/${w.target.id}`, { due_on: null })).status, 200)
+  const data = (await ok(w.token, 'read_activity', { object_id: w.target.id })) as { events: { meta?: J }[] }
+  const metas = data.events.map((e) => e.meta ?? {})
+  assert.ok(
+    metas.some((m) => 'due' in m && m.due === null),
+    JSON.stringify(metas),
+  )
+  assert.ok(
+    metas.some((m) => m.due === '2027-01-15'),
+    JSON.stringify(metas),
+  )
 })

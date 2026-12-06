@@ -528,9 +528,19 @@ comments.get('/comments/:id', async (c) => {
   const [comment] = await withActor(
     ctx.actorId,
     ctx.workspaceId,
+    /* Said as the list says it: an imported comment's author is the words
+       it was said as, never the person who imported it. And only on a task
+       or an announcement still there — the list of a trashed one is a 404. */
     (tx) => tx`
-      select c.id, c.object_type, c.object_id, c.project_id, c.parent_id, c.author_id, c.body, c.created_at, c.updated_at
-      from comment c where c.id = ${id} and c.deleted_at is null`,
+      select c.id, c.object_type, c.object_id, c.project_id, c.parent_id,
+             case when c.said_as is null then c.author_id end as author_id,
+             c.body, c.created_at, c.updated_at
+      from comment c where c.id = ${id} and c.deleted_at is null
+        and case c.object_type
+              when 'task' then exists (select 1 from task t where t.id = c.object_id and t.deleted_at is null)
+              when 'post' then exists (select 1 from post p where p.id = c.object_id and p.deleted_at is null)
+              else true
+            end`,
   )
   if (!comment) return c.json(missing, 404)
   return c.json({ comment })

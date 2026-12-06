@@ -2537,7 +2537,7 @@ public enum API {
 
     // MARK: - CommentClass
     public struct CommentClass: Codable, Sendable {
-        public let authorID: String
+        public let authorID: String?
         public let body: [String: JSONAny]
         public let createdAt: String
         public let id, objectID: String
@@ -2557,7 +2557,7 @@ public enum API {
             case updatedAt = "updated_at"
         }
 
-        public init(authorID: String, body: [String: JSONAny], createdAt: String, id: String, objectID: String, objectType: ObjectTypeEnum, parentID: String?, projectID: String?, updatedAt: String) {
+        public init(authorID: String?, body: [String: JSONAny], createdAt: String, id: String, objectID: String, objectType: ObjectTypeEnum, parentID: String?, projectID: String?, updatedAt: String) {
             self.authorID = authorID
             self.body = body
             self.createdAt = createdAt
@@ -5372,7 +5372,7 @@ public enum API {
 
     // MARK: - MessageReadMessage
     public struct MessageReadMessage: Codable, Sendable {
-        public let authorID: String
+        public let authorID: String?
         public let body: [String: JSONAny]
         public let conversationID: String
         public let createdAt: String
@@ -5390,7 +5390,7 @@ public enum API {
             case parentID = "parent_id"
         }
 
-        public init(authorID: String, body: [String: JSONAny], conversationID: String, createdAt: String, editedAt: String?, id: String, parentID: String?) {
+        public init(authorID: String?, body: [String: JSONAny], conversationID: String, createdAt: String, editedAt: String?, id: String, parentID: String?) {
             self.authorID = authorID
             self.body = body
             self.conversationID = conversationID

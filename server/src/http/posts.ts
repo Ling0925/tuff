@@ -359,11 +359,13 @@ posts.patch('/posts/:id', async (c) => {
       for update`
     if (!row) return 'missing' as const
     if (!mayChange(ctx, row.author_id, row.project_id, await agentsConnector(tx, ctx, row.author_id))) return 'forbidden' as const
-    /* A whole body written on a read it has moved past. */
+    /* A whole body written on a read it has moved past.
+       Any clock but the one read: a write that waited on this lock is
+       stamped with its transaction's start, which can be older. */
     if (
       body.data.body !== undefined &&
       body.data.base_updated_at !== undefined &&
-      row.updated_at.getTime() > Date.parse(body.data.base_updated_at)
+      row.updated_at.getTime() !== Date.parse(body.data.base_updated_at)
     )
       return 'stale' as const
     /* Its words changed in place, asked after the right, on the body this row holds now. */

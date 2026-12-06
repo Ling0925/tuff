@@ -301,6 +301,15 @@ const LIST = /^(\s*)([-*+]|\d+[.)])\s+(\S[^\n\r\u2028\u2029]*|)$/
 const FILE = /^!?\[([^\]]*)\]\(file:([0-9a-f-]{36})\)$/i
 /* A picture's caption, as long as a file's name may be. */
 const CAPTION_MOST = 300
+/** A caption as read from between the brackets: one space for any run of
+    them, none at the ends, at most a file name's length. */
+export const captionOf = (said: string): string => said.replace(/\s+/g, ' ').trim().slice(0, CAPTION_MOST)
+/** A picture's name as a read writes it between the brackets, where a `]`
+    or a line break would end it. */
+export const captionWritten = (name: string): string => name.replace(/[\]\n\r]/g, ' ')
+/** A picture's name after a read and a write of it, unchanged — what an
+    agent's caption is compared with. */
+export const captionRoundTrip = (name: string): string => captionOf(captionWritten(name))
 
 /*
  * A table row's cells, split on its pipes in one pass: a pipe after a
@@ -536,7 +545,7 @@ export function fromMarkdown(source: string, depth = 0, budget: Budget = fresh(s
     if (files.every(Boolean)) {
       budget.left -= files.length
       for (const f of files) {
-        const caption = f![1]!.replace(/\s+/g, ' ').trim().slice(0, CAPTION_MOST)
+        const caption = captionOf(f![1]!)
         blocks.push({
           type: 'attachment',
           attrs: { fileId: f![2]!.toLowerCase(), ...(caption ? { caption } : {}) },

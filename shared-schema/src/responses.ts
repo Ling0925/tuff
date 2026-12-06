@@ -2478,13 +2478,19 @@ export const CommentsPage = z.object({
 
 /** `GET /api/messages/:id`: one message as the reader may see it. */
 export const MessageRead = z.object({
-  message: Message.pick({ id: true, conversation_id: true, parent_id: true, author_id: true, body: true, created_at: true, edited_at: true }),
+  message: Message.pick({ id: true, conversation_id: true, parent_id: true, body: true, created_at: true, edited_at: true }).extend({
+    /** Null for a message brought in from another tool, said as somebody
+        who is not a member here — never the person who brought it in. */
+    author_id: Uuid.nullable(),
+  }),
 })
 /** `GET /api/comments/:id`: one comment as the reader may see it. */
 export const CommentRead = z.object({
-  comment: Comment.pick({ id: true, object_type: true, object_id: true, author_id: true, body: true, created_at: true, updated_at: true }).extend({
+  comment: Comment.pick({ id: true, object_type: true, object_id: true, body: true, created_at: true, updated_at: true }).extend({
     project_id: Uuid.nullable(),
     parent_id: Uuid.nullable(),
+    /** Null for an imported comment said as somebody who is not a member. */
+    author_id: Uuid.nullable(),
   }),
 })
 export type MessageRead = z.infer<typeof MessageRead>

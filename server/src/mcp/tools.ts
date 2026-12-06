@@ -25,7 +25,7 @@ import {
   SPEND_TOKENS_MOST,
 } from '@tracker/shared-schema'
 import { z } from 'zod'
-import { EDITS_MOST, keepSaid, type Node as Block, WORDS_MOST } from './edits.js'
+import { captionSaid, EDITS_MOST, keepSaid, type Node as Block, WORDS_MOST } from './edits.js'
 import { readMarkdown } from './markdownPool.js'
 import { lineAt, nameTask, splitLines, titleOf } from './taskLines.js'
 import { PARITY_ABOUT, parityTools } from './parity.js'
@@ -57,7 +57,9 @@ function asData(kind: string, value: unknown): string {
  * signed link — two hundred characters on every person and every line of
  * the feed, for a picture a model does not draw. An absent field is a null
  * one. Inside a body's own document nothing is touched: a node's null
- * attribute is part of it. Bodies reach this as Markdown.
+ * attribute is part of it. Bodies reach this as Markdown. Nor is a feed
+ * line's `meta`: there a null is what was taken off — `due: null` is "removed
+ * the due date", and `{}` would say nothing happened.
  */
 export function quiet(value: unknown, depth = 0): unknown {
   if (depth > 40 || value === null || typeof value !== 'object') return value
@@ -66,7 +68,7 @@ export function quiet(value: unknown, depth = 0): unknown {
   const out: Record<string, unknown> = {}
   for (const [k, v] of Object.entries(value)) {
     if (v === null || v === undefined || /avatar_url$/.test(k)) continue
-    out[k] = quiet(v, depth + 1)
+    out[k] = k === 'meta' ? v : quiet(v, depth + 1)
   }
   return out
 }
@@ -541,6 +543,9 @@ export function tuffServer(given: Call, site: string, reader?: Reader, { readOnl
         pixelWidth: f.pixel_width,
         pixelHeight: f.pixel_height,
       }
+      /* Whether a caption was written at all, for a picture the body
+         already shows: an empty one leaves the name a person gave it. */
+      captionSaid(n as Block, caption)
     }
     if (doc.content.length === 0) doc.content = [{ type: 'paragraph' }]
     return doc

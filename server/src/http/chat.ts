@@ -1747,7 +1747,9 @@ chat.get('/messages/:id', async (c) => {
     ctx.actorId,
     ctx.workspaceId,
     (tx) => tx`
-      select m.id, m.conversation_id, m.parent_id, m.author_id, m.body, m.created_at, m.edited_at
+      select m.id, m.conversation_id, m.parent_id,
+             case when m.said_as is null then m.author_id end as author_id,
+             m.body, m.created_at, m.edited_at
       from message m where m.id = ${id} and m.deleted_at is null`,
   )
   if (!message) return c.json(missing, 404)

@@ -1598,11 +1598,13 @@ tasks.patch('/tasks/:id', async (c) => {
       /* A whole description written on a read this task has moved past:
          refused, so a person's change since is not written over unseen.
          The row's clock, to the millisecond a
-         read gives it. */
+         read gives it, and any other than the one read: the trigger stamps
+         a write with its transaction's start, so one that waited on this
+         lock can land with a clock older than the agent's read. */
       if (
         body.data.body !== undefined &&
         body.data.base_updated_at !== undefined &&
-        row.updated_at.getTime() > Date.parse(body.data.base_updated_at)
+        row.updated_at.getTime() !== Date.parse(body.data.base_updated_at)
       )
         return 'stale' as const
       /* The sets changed on what the task carries now, under this row's lock. */
