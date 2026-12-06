@@ -155,7 +155,6 @@ const RESPONSES: Record<string, z.ZodType> = {
   Brand: S.Brand,
   PublicDocument: S.PublicDocument,
   RoomHook: S.RoomHook,
-  RoomHookMode: S.RoomHookMode,
   RoomHookList: S.RoomHookList,
   RoomHooks: S.RoomHooks,
   RoomHookAddress: S.RoomHookAddress,

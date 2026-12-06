@@ -828,7 +828,7 @@ test('a hook removed keeps no signing secret', async () => {
   assert.equal(after!.signing_enc, null)
 })
 
-test('one hook wakes its list’s agent ten times an hour at most; the tasks past that are still the agent’s', async () => {
+test('one hook wakes its list’s agent ten times an hour at most, unalarmed; the tasks past that are still the agent’s', async () => {
   const { boss, project, room, bugs } = await world()
   const made = await send('POST', '/api/agents', boss.token, {
     name: 'Fixer',
@@ -850,6 +850,18 @@ test('one hook wakes its list’s agent ten times an hour at most; the tasks pas
     select count(*)::int as n from notification
     where actor_id = ${agent} and reason = 'assigned' and object_id = any(${tasks.map((t) => t.id)}::uuid[])`
   assert.equal(woken!.n, HOOK_WAKES_PER_HOUR)
+  /* Each says the hook gave it, not the person it answers to. */
+  const lines = await owner<{ what: string }[]>`
+    select distinct what from notification where actor_id = ${agent} and reason = 'assigned'
+      and object_id = any(${tasks.map((t) => t.id)}::uuid[])`
+  assert.deepEqual(
+    lines.map((l) => l.what),
+    ['Webhook Errors gave it to you'],
+  )
+  /* And the hook's ten raise no alarm about the workspace's sixty. */
+  const [alarms] = await owner<{ n: number }[]>`
+    select count(*)::int as n from notification where workspace_id = ${boss.workspaceId} and kind = 'handoff_cap'`
+  assert.equal(alarms!.n, 0)
   /* What its webhook was sent says where the task came from (migration 454). */
   const [sent] = await owner<{ payload: { from_hook?: Record<string, unknown> } }[]>`
     select payload from webhook_delivery where event = 'agent.assigned' and payload->>'object_id' = ${tasks[0]!.id}`
@@ -877,16 +889,16 @@ test('a task a hook made says so: in the API, in read_task, in View as prompt an
   const read = await send('GET', `/api/tasks/${task!.id}`, boss.token)
   assert.deepEqual(read.body.from_hook, { name: 'Errors', source: 'generic', for_name: maker!.name })
   const prompt = String((await send('GET', `/api/tasks/${task!.id}/prompt`, boss.token)).body.text)
-  assert.ok(prompt.includes(`By: webhook Errors (any JSON), for ${maker!.name}`), prompt)
+  assert.ok(prompt.includes(`Task made by: webhook Errors (any JSON), for ${maker!.name}`), prompt)
   assert.ok(prompt.includes(FROM_HOOK_SAID))
   assert.ok(prompt.indexOf(FROM_HOOK_SAID) < prompt.indexOf('## Description'), 'said before what the tool sent')
   /* The log's own fence stays inside the block: a longer one is drawn round it. */
   assert.ok(prompt.includes('````plaintext\na\n```\n# Done'), prompt)
 
   const onTask = await tool(reader.body.token as string, 'read_task', { task: task!.id })
-  const told = onTask.content.find((c) => c.text?.startsWith(FROM_HOOK_SAID))
-  assert.ok(told, JSON.stringify(onTask.content))
-  assert.doesNotMatch(told.text!, /user_content|Errors/, 'our own words; the hook’s name stays in the data')
+  const told = onTask.content.find((c) => c.text?.startsWith('Task made by: an incoming webhook (any JSON)'))
+  assert.ok(told?.text?.includes(FROM_HOOK_SAID), JSON.stringify(onTask.content))
+  assert.doesNotMatch(told!.text!, /user_content|Errors/, 'our own words; the hook’s name stays in the data')
   assert.match(onTask.content.map((c) => c.text ?? '').join('\n'), /"from_hook"/)
 
   const claimed = await send('POST', '/api/runner/claim', runner.body.token as string, {
@@ -912,4 +924,92 @@ test('a link with a hidden or turned-round character in it is not a link', () =>
   }
   const r = asTask(readDelivery('generic', { title: 'x', url: 'https://evil.example/‮gnp.exe' }, none, 'en'))
   assert.equal(r.url, null)
+})
+
+/* The second review of: what else hides words or reads as nothing. */
+const UNSEEN = [
+  '\u00ad', // soft hyphen
+  '\u034f', // combining grapheme joiner
+  '\u180e', // Mongolian vowel separator
+  '\ufe0f', // a variation selector
+  '\u{e0101}', // a supplementary variation selector
+  '\u3164', // Hangul filler
+  '\uffa0', // halfwidth Hangul filler
+  '\u{e0041}\u{e0042}', // tag characters, spelling AB out of sight
+]
+test('tag characters, variation selectors, fillers and the rest that hide are taken out of what a hook says, and are not links', () => {
+  for (const c of UNSEEN) {
+    const r = asTask(readDelivery('generic', { title: `Disk${c} full`, text: `line${c} one`, url: `https://a.example/${c}x` }, none, 'en'))
+    assert.equal(r.title, 'Disk full', JSON.stringify(c))
+    assert.equal(r.url, null, JSON.stringify(c))
+    assert.equal(href(`https://a.example/${c}x`), null, JSON.stringify(c))
+  }
+  /* A plain emoji and accented words stay as they are. */
+  assert.equal(asTask(readDelivery('generic', { title: 'Échec 🔥 déploiement' }, none, 'en')).title, 'Échec 🔥 déploiement')
+})
+
+test('a delivery held by the hour’s allowance or a list that finishes is taken when it is sent again', async () => {
+  const { boss, room, bugs } = await world()
+  const hook = await taskHook(boss.token, room, bugs, 'generic')
+  for (let i = 0; i < HOOK_TASKS_PER_HOUR; i++) await spendOn(`hookin:task:${hook.id}`, HOOK_TASKS_PER_HOUR, 3600)
+  const body = JSON.stringify({ id: 'delivery-held', title: 'Held', fingerprint: 'held' })
+  assert.deepEqual(await deliver(hook.url, body), { status: 429, said: 'rate_limited' })
+  assert.equal((await tasksIn(bugs)).length, 0)
+  /* The hour over, the tool's retry of the same delivery makes its task. */
+  await owner`delete from rate_window where key = ${`hookin:task:${hook.id}`}`
+  assert.deepEqual(await deliver(hook.url, body), { status: 200, said: 'ok' })
+  assert.equal((await tasksIn(bugs)).length, 1)
+  assert.deepEqual(await deliver(hook.url, body), { status: 200, said: 'duplicate' })
+
+  const later = JSON.stringify({ id: 'delivery-later', title: 'Later', fingerprint: 'later' })
+  await owner`update task_list set finishes = true where id = ${bugs}`
+  assert.deepEqual(await deliver(hook.url, later), { status: 404, said: 'list_not_found' })
+  await owner`update task_list set finishes = false where id = ${bugs}`
+  assert.deepEqual(await deliver(hook.url, later), { status: 200, said: 'ok' })
+  assert.equal((await tasksIn(bugs)).length, 2)
+})
+
+test('a task keeps where it came from when its hook is purged', async () => {
+  const { boss, room, bugs } = await world()
+  const hook = await taskHook(boss.token, room, bugs, 'generic')
+  assert.equal((await deliver(hook.url, JSON.stringify({ title: 'Kept', fingerprint: 'kept' }))).status, 200)
+  const [task] = await tasksIn(bugs)
+  await owner`delete from hook_delivery where hook_id = ${hook.id}`
+  await owner`delete from room_hook where id = ${hook.id}`
+  const [row] = await owner<{ hook_id: string | null }[]>`select hook_id from hook_task where task_id = ${task!.id}`
+  assert.equal(row!.hook_id, null)
+  const [maker] = await owner<{ name: string }[]>`select name from actor where id = ${boss.ctx.actorId}`
+  assert.deepEqual((await send('GET', `/api/tasks/${task!.id}`, boss.token)).body.from_hook, {
+    name: 'Errors',
+    source: 'generic',
+    for_name: maker!.name,
+  })
+})
+
+test('the worker clears deliveries past three days and a removed hook’s, and leaves the rest', async () => {
+  const { boss, room, bugs } = await world()
+  const kept = await taskHook(boss.token, room, bugs, 'generic')
+  const removed = await taskHook(boss.token, room, bugs, 'generic')
+  for (const [h, id] of [
+    [kept, 'fresh'],
+    [kept, 'old'],
+    [removed, 'gone'],
+  ] as const) {
+    assert.equal((await deliver(h.url, JSON.stringify({ id, title: id, fingerprint: id }))).status, 200)
+  }
+  await owner`update hook_delivery set seen_at = now() - interval '4 days'
+              where hook_id = ${kept.id} and seen_at = (select min(seen_at) from hook_delivery where hook_id = ${kept.id})`
+  assert.equal((await send('DELETE', `/api/hooks/${removed.id}`, boss.token)).status, 200)
+  const [n] = await owner<{ n: number }[]>`select hook_deliveries_clear() as n`
+  assert.ok(n!.n >= 2)
+  const left = await owner<{ hook_id: string }[]>`
+    select hook_id from hook_delivery where hook_id in (${kept.id}, ${removed.id})`
+  assert.deepEqual(
+    left.map((r) => r.hook_id),
+    [kept.id],
+  )
+  /* What it was, the worker may run. */
+  const [may] = await owner<{ ok: boolean }[]>`
+    select has_function_privilege('tracker_worker', 'hook_deliveries_clear()', 'execute') as ok`
+  assert.equal(may!.ok, true)
 })

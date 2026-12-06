@@ -138,6 +138,17 @@ async function purge(): Promise<void> {
   } catch (e) {
     console.error('worker: clearing the queues failed', e)
   }
+  /* Incoming webhooks' deliveries past their three days, and a removed
+     hook's. */
+  try {
+    const gone = await asWorker(async (tx) => {
+      const [r] = await tx<{ n: number }[]>`select hook_deliveries_clear() as n`
+      return r?.n ?? 0
+    })
+    if (gone > 0) console.log(`worker: cleared ${gone} incoming webhooks’ deliveries`)
+  } catch (e) {
+    console.error('worker: clearing incoming webhooks’ deliveries failed', e)
+  }
   /* A run's steps after thirty days; the run stays, with its outcome,
      times and spend. */
   try {

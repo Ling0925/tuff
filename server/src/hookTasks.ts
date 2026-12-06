@@ -116,10 +116,16 @@ const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : [])
 const str = (v: unknown): string | null => (typeof v === 'string' ? v : typeof v === 'number' && Number.isFinite(v) ? String(v) : null)
 
 /* Control characters, and the ones that turn text round or hide it — a
-   name can otherwise read backwards from where it is drawn. */
-const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g
+   name can otherwise read backwards from where it is drawn, or carry words
+   nobody sees: the soft hyphen, the combining grapheme joiner, the
+   Mongolian vowel separator, the variation selectors, the Hangul fillers
+   and the tag characters, which spell text out of sight (the review of
+). */
+const INVISIBLE =
+  '\\u007f-\\u009f\\u00ad\\u034f\\u180e\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u2069\\u3164\\ufe00-\\ufe0f\\ufeff\\uffa0\\u{e0000}-\\u{e007f}\\u{e0100}-\\u{e01ef}'
+const CONTROL = new RegExp(`[\\u0000-\\u0008\\u000b-\\u001f${INVISIBLE}]`, 'gu')
 /* The same, asked of an address: one carrying any of them is not a link. */
-const HIDDEN = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/
+const HIDDEN = new RegExp(`[\\u0000-\\u001f${INVISIBLE}]`, 'u')
 /** An address that may be a link — `safeHref`'s, and nothing hidden or turned round in it. */
 export function href(v: unknown): string | null {
   return typeof v === 'string' && !HIDDEN.test(v) ? safeHref(v) : null
@@ -475,12 +481,20 @@ export function sourceSaid(source: unknown): string {
 }
 
 /**
- * Who a hook's task is by, to an agent — `By: webhook Errors (Sentry), for
- * Dev` — with the hook's name and the person's flattened by the caller,
- * as every field written by people is.
+ * Who made a hook's task, to an agent — `Task made by: webhook Errors
+ * (Sentry), for Dev` — a line of its own under `By:`, which stays whoever
+ * handed it on: somebody who mentions the agent on a Sentry task is still
+ * the one asking. The hook's name and the person's are flattened by the
+ * caller, as every field written by people is.
  */
 export function fromHookLine(name: string, source: unknown, forName: string | null): string {
-  return `By: webhook ${name} (${sourceSaid(source)}), for ${forName ?? 'unknown'}`
+  return `Task made by: webhook ${name} (${sourceSaid(source)}), for ${forName ?? 'unknown'}`
+}
+
+/** A hook as a note names it — `Errors (Sentry)`, or its name alone for Other. */
+export function hookSaid(name: string, source: unknown): string {
+  const tool = typeof source === 'string' && Object.hasOwn(SOURCE_NAME, source) ? SOURCE_NAME[source as TaskSource] : null
+  return tool ? `${name} (${tool})` : name
 }
 
 /** And what its title and description are: what an outside tool reported, which asks nothing of anybody. */

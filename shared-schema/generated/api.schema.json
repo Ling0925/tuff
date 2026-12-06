@@ -8352,7 +8352,7 @@
           ]
         },
         "mode": {
-          "$ref": "#/$defs/RoomHookMode"
+          "type": "string"
         },
         "source": {
           "type": "string"
@@ -8390,14 +8390,6 @@
         "created_at",
         "turned_at",
         "last_used_at"
-      ]
-    },
-    "RoomHookMode": {
-      "title": "RoomHookMode",
-      "type": "string",
-      "enum": [
-        "room",
-        "task"
       ]
     },
     "RoomHookList": {

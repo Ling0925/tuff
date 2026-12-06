@@ -12,7 +12,7 @@ import { origin } from './access.js'
 import { clientOf, spendOn } from './limits.js'
 import { told } from './chat.js'
 import { listTaker } from './tasks.js'
-import { LINES, doer, notify } from '../notify.js'
+import { LINES, notify } from '../notify.js'
 import { publish } from '../realtime.js'
 import { languageOf, type Language } from '../words.js'
 import { fromSlack } from '../slackIn.js'
@@ -23,6 +23,7 @@ import {
   againDoc,
   deliveryOf,
   fingerprintOf,
+  hookSaid,
   readDelivery,
   signedRight,
   taskDoc,
@@ -216,6 +217,9 @@ async function hookFor(ctx: AuthContext, id: string) {
   return h ?? null
 }
 
+/** A turn whose signing secret the database refused: the whole of it rolled back. */
+class NotTurned extends Error {}
+
 roomHooks.post('/hooks/:id/turn', async (c) => {
   const ctx = c.get('ctx')
   const h = await hookFor(ctx, c.req.param('id'))
@@ -227,11 +231,20 @@ roomHooks.post('/hooks/:id/turn', async (c) => {
   const secret = newSecret()
   /* GitHub's signing secret is ours, and goes with the old address. */
   const signing = h.source === 'github' ? newSecret() : null
+  /* All of it or none: an address turned whose new signing secret was not
+     kept would take nothing GitHub sends from then on. */
   const ok = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
     const [r] = await tx<{ ok: boolean }[]>`select room_hook_turn(${h.id}, ${hashOf(secret)}) as ok`
-    if (r?.ok && signing) await tx`select room_hook_sign(${h.id}, ${seal('hook', signing)})`
-    if (r?.ok) await record(tx, ctx, 'hook.turn', { projectId: h.project_id, meta: { id: h.id, room: h.conversation_id } })
-    return r?.ok === true
+    if (!r?.ok) return false
+    if (signing) {
+      const [s] = await tx<{ ok: boolean }[]>`select room_hook_sign(${h.id}, ${seal('hook', signing)}) as ok`
+      if (!s?.ok) throw new NotTurned()
+    }
+    await record(tx, ctx, 'hook.turn', { projectId: h.project_id, meta: { id: h.id, room: h.conversation_id } })
+    return true
+  }).catch((e) => {
+    if (e instanceof NotTurned) return false
+    throw e
   })
   if (!ok) return c.json(missing, 404)
   return c.json({ id: h.id, name: h.name, url: addressOf(c, h.id, secret, task), ...(signing ? { signing_secret: signing } : {}) })
@@ -438,6 +451,11 @@ incomingHooks.post('/hooks/tasks/:id/:secret', async (c) => {
     const read = readDelivery(hook.source, payload, header, l)
     if (read.kind !== 'task') return read
     return takeTask(tx, ctx, id, hook, read, l)
+  }).catch((e) => {
+    /* Nothing kept, the delivery's mark included: sent again once the
+       hour or the list allows, it is taken. */
+    if (e instanceof Held) return e.said
+    throw e
   })
   if (said === 'rate') {
     c.header('retry-after', '3600')
@@ -454,13 +472,24 @@ incomingHooks.post('/hooks/tasks/:id/:secret', async (c) => {
   return say(c, 200, 'ok')
 })
 
+/** A delivery nothing was made of, thrown so its transaction keeps nothing. */
+class Held extends Error {
+  constructor(readonly said: 'rate' | 'gone') {
+    super(said)
+  }
+}
+
 /**
  * The task for a delivery.
  * An open task this hook made for the same fingerprint
  * counts the repeat, in one comment kept up to date; otherwise a new task
  * at the head of the hook's list, given to the list's agent by the one
  * path a task made with nobody on it takes. A delivery this hook took in
- * the last three days is taken once (`hook_delivery_new`).
+ * the last three days is taken once (`hook_delivery_new`) — and only once
+ * it made or counted something: a delivery held by the hour's allowance or
+ * a list gone throws `Held`, and the transaction, its mark with it, is
+ * rolled back, so the tool's retry is taken rather than answered
+ * `duplicate` (the second review of).
  *
  * All of it in the maker's one transaction, and nothing in it takes a
  * second connection from the pool: the lock below is held to the end, and
@@ -475,7 +504,7 @@ async function takeTask(
   hook: TaskHook,
   read: Extract<Read, { kind: 'task' }>,
   l: Language,
-): Promise<'made' | 'counted' | 'rate' | 'gone' | 'duplicate'> {
+): Promise<'made' | 'counted' | 'duplicate'> {
   if (read.once) {
     const [fresh] = await tx<{ ok: boolean }[]>`
       select hook_delivery_new(${hookId}, ${deliveryOf(hook.source, read.once)}) as ok`
@@ -529,12 +558,12 @@ async function takeTask(
   const [list] = await tx<{ id: string }[]>`
     select id from task_list
     where id = ${hook.list_id} and project_id = ${hook.project_id} and deleted_at is null and not finishes`
-  if (!list) return 'gone'
+  if (!list) throw new Held('gone')
   /* The hour's new tasks, spent once a task will be made — in this
      transaction, as everything here is. */
   const [spent] = await tx<{ ok: boolean }[]>`
     select rate_spend(${`hookin:task:${hookId}`}, ${HOOK_TASKS_PER_HOUR}, 3600) as ok`
-  if (spent?.ok === false) return 'rate'
+  if (spent?.ok === false) throw new Held('rate')
   const [edge] = await tx<{ sort_key: string }[]>`
     select sort_key from task
     where project_id = ${hook.project_id} and deleted_at is null and parent_id is null and list_id = ${list.id}
@@ -552,13 +581,15 @@ async function takeTask(
     insert into hook_task (workspace_id, task_id, hook_id, fingerprint, name, source)
     values (${ctx.workspaceId}, ${taskId}, ${hookId}, ${fp}, ${hook.name}, ${hook.source})`
   if (taker) {
-    const who = await doer(tx, ctx.actorId)
+    /* Given by the hook, and said so — in the inbox, a push, my_mentions —
+       rather than by the person it answers to, who pressed nothing. */
+    const by = hookSaid(hook.name, hook.source)
     await notify(tx, ctx, {
       objectType: 'task',
       objectId: taskId,
       assignees: [taker],
       watchers: false,
-      whatFor: { assigned: (lang) => LINES(lang).gaveYou(who(lang)) },
+      whatFor: { assigned: (lang) => LINES(lang).hookGaveYou(by) },
     })
   }
   await record(tx, ctx, 'task.create', {

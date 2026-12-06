@@ -943,7 +943,7 @@ export function tuffServer(given: Call, site: string, reader?: Reader, { readOnl
             ? [
                 {
                   type: 'text' as const,
-                  text: `${FROM_HOOK_SAID} It came from ${sourceSaid(hook.source)}; from_hook below names the webhook.`,
+                  text: `Task made by: an incoming webhook (${sourceSaid(hook.source)}); from_hook below names it and the person it is for. ${FROM_HOOK_SAID}`,
                 },
               ]
             : []),

@@ -122,7 +122,7 @@ end $$;
 revoke execute on function room_hook_make(uuid, uuid, text, text, uuid, text, text) from public;
 grant execute on function room_hook_make(uuid, uuid, text, text, uuid, text, text) to tracker_app;
 /* 217's, which nothing calls now. */
-drop function room_hook_make(uuid, uuid, text, text);
+drop function if exists room_hook_make(uuid, uuid, text, text);
 
 /*
  * The signing secret of a task hook — pasted from Sentry, Vercel or for
@@ -213,13 +213,14 @@ grant execute on function room_hook_take_task(uuid, text) to tracker_app;
  *
  * Read by whoever can see the task — it is what says the task is a report
  * from an outside tool — and written only by the hook's own post, as the
- * person who answers for the hook. Goes with the task, the hook and the
- * workspace.
+ * person who answers for the hook. Goes with the task and the workspace;
+ * a hook purged leaves it, with its name and source as they were, so the
+ * task still says where it came from (the second review of).
  */
 create table hook_task (
   workspace_id uuid not null references workspace(id) on delete cascade,
   task_id uuid not null references task(id) on delete cascade,
-  hook_id uuid not null references room_hook(id) on delete cascade,
+  hook_id uuid references room_hook(id) on delete set null,
   fingerprint text not null check (fingerprint ~ '^[0-9a-f]{64}$'),
   name text not null check (length(name) between 1 and 200),
   source text not null check (source in ('sentry', 'vercel', 'github', 'generic')),
@@ -250,7 +251,12 @@ grant select, insert, update on hook_task to tracker_app;
  * own identity inside the signed body (Sentry's event, Vercel's id,
  * GitHub's run and attempt), as a SHA-256, kept three days per hook: a
  * delivery seen again inside them is a replay or the tool's own retry,
- * and is taken once. Read and written only through `hook_delivery_new`.
+ * and is taken once. Read and written only through `hook_delivery_new`,
+ * and cleared by the worker (`hook_deliveries_clear`).
+ *
+ * Neither Sentry, Vercel nor GitHub signs a time, so a signed delivery
+ * somebody captured is taken again once its three days are past: a
+ * residual risk accepted in `hook-tasks.md`, "Security review".
  */
 create table hook_delivery (
   workspace_id uuid not null references workspace(id) on delete cascade,
@@ -259,14 +265,15 @@ create table hook_delivery (
   seen_at timestamptz not null default now(),
   primary key (workspace_id, hook_id, delivery)
 );
-create index hook_delivery_by_age on hook_delivery (hook_id, seen_at);
+create index hook_delivery_by_age on hook_delivery (seen_at);
 alter table hook_delivery enable row level security;
 
 /*
  * Whether this delivery is new to the hook, kept if it is: as the person
  * who answers for the hook, inside the transaction that makes its task, so
- * a delivery whose task was not made is not kept. The hook's rows past
- * three days go first.
+ * a delivery whose task was not made is not kept. A row past three days
+ * the worker has not cleared yet is new again, and starts its three days
+ * over; nothing is deleted here, on the delivery's way in.
  */
 create function hook_delivery_new(p_hook uuid, p_delivery text) returns boolean
 language plpgsql volatile security definer set search_path = public, pg_temp as $$
@@ -281,15 +288,30 @@ begin
                    and h.created_by = current_actor() and h.deleted_at is null) then
     return false;
   end if;
-  delete from hook_delivery d where d.hook_id = p_hook and d.seen_at < now() - interval '3 days';
-  insert into hook_delivery (workspace_id, hook_id, delivery)
+  insert into hook_delivery as d (workspace_id, hook_id, delivery)
   values (current_workspace(), p_hook, p_delivery)
-  on conflict do nothing;
+  on conflict (workspace_id, hook_id, delivery) do update set seen_at = now()
+    where d.seen_at < now() - interval '3 days';
   get diagnostics n = row_count;
   return n = 1;
 end $$;
 revoke execute on function hook_delivery_new(uuid, text) from public;
 grant execute on function hook_delivery_new(uuid, text) to tracker_app;
+
+/* The worker's clear-out: deliveries past their three days, and every one
+   of a removed hook, which takes nothing more. */
+create function hook_deliveries_clear() returns int
+language sql volatile security definer set search_path = public, pg_temp as $$
+  with gone as (
+    delete from hook_delivery d
+    where d.seen_at < now() - interval '3 days'
+       or exists (select 1 from room_hook h
+                  where h.workspace_id = d.workspace_id and h.id = d.hook_id and h.deleted_at is not null)
+    returning 1)
+  select count(*)::int from gone
+$$;
+revoke all on function hook_deliveries_clear() from public;
+grant execute on function hook_deliveries_clear() to tracker_worker;
 
 /*
  * Where a task came from, with every wake for it.
@@ -302,7 +324,7 @@ create function agent_delivery_from_hook() returns trigger
 language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   said_object uuid;
-  found jsonb;
+  said_hook jsonb;
 begin
   if new.payload->>'object_type' is distinct from 'task' then
     return new;
@@ -312,11 +334,11 @@ begin
   exception when others then
     return new;
   end;
-  select jsonb_build_object('name', h.name, 'source', h.source, 'for_name', a.name) into found
+  select jsonb_build_object('name', h.name, 'source', h.source, 'for_name', a.name) into said_hook
   from hook_task h join task t on t.id = h.task_id join actor a on a.id = t.author_id
   where h.workspace_id = new.workspace_id and h.task_id = said_object;
-  if found is not null then
-    new.payload := new.payload || jsonb_build_object('from_hook', found);
+  if said_hook is not null then
+    new.payload := new.payload || jsonb_build_object('from_hook', said_hook);
   end if;
   return new;
 end $$;

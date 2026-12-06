@@ -3401,9 +3401,6 @@ export type PublicDocument = z.infer<typeof PublicDocument>
  * A room's incoming webhook, as its settings list it — never its secret,
  * which nothing can show again.
  */
-/** What a room's hook does. */
-export const RoomHookMode = z.enum(['room', 'task'])
-export type RoomHookMode = z.infer<typeof RoomHookMode>
 export const RoomHook = z.object({
   id: Uuid,
   name: z.string(),
@@ -3416,8 +3413,10 @@ export const RoomHook = z.object({
       until somebody gives it a new URL. */
   stopped_at: z.string().nullable().optional(),
   /** `room` posts in the room; `task` makes tasks in `list_id`.
-      Absent from a server before it: `room`. */
-  mode: RoomHookMode.optional(),
+      Absent from a server before it: `room`.
+      A string, so a mode added later decodes; one a client does not know
+      is a hook it lists and leaves alone. */
+  mode: z.string().optional(),
   /** What sends to it: `slack` for a room hook; `sentry`, `vercel`,
       `github` or `generic` for a task hook. A string, so a source added
       later decodes. */

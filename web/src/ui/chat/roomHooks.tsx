@@ -112,7 +112,7 @@ export function RoomHooksWindow({
   const turn = async (h: RoomHook) => {
     setSure(null)
     const made = await api<RoomHookAddress>(`/hooks/${h.id}/turn`, { method: 'POST' })
-    setFresh({ ...made, mode: h.mode ?? 'room', source: h.mode === 'task' ? ((h.source as Source) ?? null) : null })
+    setFresh({ ...made, mode: h.mode === 'task' ? 'task' : 'room', source: h.mode === 'task' ? ((h.source as Source) ?? null) : null })
     setCopied(null)
     await reread()
   }

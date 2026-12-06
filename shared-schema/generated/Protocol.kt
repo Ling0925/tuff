@@ -594,9 +594,6 @@ data class Contract (
     @SerialName("RoomHookList")
     val roomHookList: RoomHookList? = null,
 
-    @SerialName("RoomHookMode")
-    val roomHookMode: RoomHookMode? = null,
-
     @SerialName("RoomHooks")
     val roomHooks: RoomHooks? = null,
 
@@ -5111,7 +5108,7 @@ data class RoomHook (
     @SerialName("list_name")
     val listName: String? = null,
 
-    val mode: RoomHookMode? = null,
+    val mode: String? = null,
     val name: String,
     val signed: Boolean? = null,
     val source: String? = null,
@@ -5122,12 +5119,6 @@ data class RoomHook (
     @SerialName("turned_at")
     val turnedAt: String? = null
 )
-
-@Serializable
-enum class RoomHookMode(val value: String) {
-    @SerialName("room") Room("room"),
-    @SerialName("task") Task("task");
-}
 
 @Serializable
 data class RoomHookAddress (

@@ -84,6 +84,9 @@ export const LINES = (language: Language) =>
       posted: [(who: string) => `${who} posted`, (who: string) => `${who} a publié une annonce`],
       replied: [(who: string) => `${who} replied in a thread`, (who: string) => `${who} a répondu dans un fil de discussion`],
       gaveYou: [(who: string) => `${who} gave it to you`, (who: string) => `${who} vous l’a attribuée`],
+      /* A task an incoming webhook made and gave its list's agent — the hook
+         by its name and tool, `Errors (Sentry)`. */
+      hookGaveYou: [(hook: string) => `Webhook ${hook} gave it to you`, (hook: string) => `Le webhook ${hook} vous l’a attribuée`],
       finished: [(who: string) => `${who} finished it`, (who: string) => `${who} l’a terminée`],
       reopened: [(who: string) => `${who} reopened it`, (who: string) => `${who} l’a rouverte`],
       moved: [
@@ -570,9 +573,16 @@ export async function notify(
           select rate_spend(${`hookin:wake:${ctx.viaHook}`}, ${HOOK_WAKES_PER_HOUR}, 3600) as ok`
         return r?.ok === false
       }
-      if (counted && waking.length && ((await lately()) >= HANDOFFS_PER_HOUR || (await hookSpent()))) {
+      if (counted && waking.length && (await lately()) >= HANDOFFS_PER_HOUR) {
         for (const a of waking) targets.delete(a.actor_id)
         await chainStopped(tx, ctx, about.objectType, about.objectId, waking, 'cap')
+      } else if (counted && waking.length && (await hookSpent())) {
+        /* One hook's ten: the agent is not woken, and nobody is alarmed —
+           the alarm's words are the workspace's sixty, which did not
+           happen, and the task stands assigned in the list where people
+           see it (the second review of). */
+        for (const a of waking) targets.delete(a.actor_id)
+        await tx`select set_config('app.agent_chain', '0t', true)`
       } else {
         await tx`select set_config('app.agent_chain', ${counted ? '0t' : '0'}, true)`
       }
