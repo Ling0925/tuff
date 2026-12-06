@@ -304,7 +304,11 @@ test('a room read before opens on what this machine kept of it after a reload, b
 test('a room pressed with nothing kept of it opens with its messages in it, not as an empty frame', async ({ page }) => {
   await login(page)
   const { conversations } = await call<{ conversations: { id: string; project_id?: string | null }[] }>(page, 'GET', '/conversations')
-  const room = conversations.find((c) => c.project_id)!
+  const project = conversations.find((c) => c.project_id)!.project_id!
+  /* A room made now, so nothing has read it ahead: the rooms with unread
+     messages are warmed once the shell is drawn, and a fixture's room may
+     be one of them. Said in by this person, so it is not one. */
+  const room = await call<{ id: string }>(page, 'POST', `/projects/${project}/conversations`, { name: `never-${Date.now()}` })
   await call(page, 'POST', `/conversations/${room.id}/messages`, { body: doc(`Never opened here ${Date.now()}`) })
   /* A fresh tab: nothing of the room kept in it. */
   await page.reload()
