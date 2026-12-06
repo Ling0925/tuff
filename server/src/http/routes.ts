@@ -159,7 +159,10 @@ export const answerError = (e: Error, c: Context) => {
   if (isClosed(e)) return c.json(SIGN_UP_CLOSED, 403)
   /* A board's address is its key: never written to a log whole. */
   /* Nor a room's webhook, whose address is its secret. */
-  console.error(`[api] ${c.req.method} ${c.req.path.replace(/^\/b\/[^/]+/, '/b/…').replace(/^\/hooks\/rooms\/.*/, '/hooks/rooms/…')}`, e)
+  console.error(
+    `[api] ${c.req.method} ${c.req.path.replace(/^\/b\/[^/]+/, '/b/…').replace(/^\/hooks\/(rooms|tasks)\/.*/, '/hooks/$1/…')}`,
+    e,
+  )
   return c.json({ error: { code: 'internal' } }, 500)
 }
 app.onError(answerError)
@@ -297,6 +300,10 @@ app.use('/hooks/slack', bodyLimit({ maxSize: 1024 * 1024 }))
 /* A room's incoming webhook takes what Slack's does, a few kilobytes and
    rarely more; 64 KB bounds what the converter is ever asked to read. */
 app.use('/hooks/rooms/*', bodyLimit({ maxSize: 64 * 1024, onError: (cc) => cc.text('payload_too_large', 413) }))
+/* A hook that makes tasks reads what Sentry sends, an event with its
+   frames — tens of kilobytes, sometimes hundreds — and keeps a bounded
+   excerpt of it: a megabyte, refused before it is read. */
+app.use('/hooks/tasks/*', bodyLimit({ maxSize: 1024 * 1024, onError: (cc) => cc.text('payload_too_large', 413) }))
 /* An agent signing in from elsewhere, and the MCP server it then talks to.
    The trade is a few kilobytes; a tool call
    carries what a body of words does. Not behind the per-address ceiling:

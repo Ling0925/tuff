@@ -557,11 +557,15 @@ export async function notify(
     } else if (!ctx.agent) {
       /* A person's own token handing work to agents is 0, but counted by
          the backstop: a loop of tools driven by somebody's token is a loop. */
-      if (ctx.viaMcp && waking.length && (await lately()) >= HANDOFFS_PER_HOUR) {
+      /* And an incoming webhook's task, given to its list's agent: a
+         person's standing choice, counted as a token's is — a storm of
+         errors stops waking agents at the backstop (`hook-tasks.md`). */
+      const counted = ctx.viaMcp || ctx.viaHook === true
+      if (counted && waking.length && (await lately()) >= HANDOFFS_PER_HOUR) {
         for (const a of waking) targets.delete(a.actor_id)
         await chainStopped(tx, ctx, about.objectType, about.objectId, waking, 'cap')
       } else {
-        await tx`select set_config('app.agent_chain', ${ctx.viaMcp ? '0t' : '0'}, true)`
+        await tx`select set_config('app.agent_chain', ${counted ? '0t' : '0'}, true)`
       }
     } else {
       const [c] = await tx<{ n: number }[]>`select agent_chain(${about.objectType}::object_kind, ${about.objectId}) as n`

@@ -5093,7 +5093,16 @@ data class RoomHook (
     @SerialName("last_used_at")
     val lastUsedAt: String? = null,
 
+    @SerialName("list_id")
+    val listID: String? = null,
+
+    @SerialName("list_name")
+    val listName: String? = null,
+
+    val mode: Mode? = null,
     val name: String,
+    val signed: Boolean? = null,
+    val source: RoomHookSource? = null,
 
     @SerialName("stopped_at")
     val stoppedAt: String? = null,
@@ -5103,15 +5112,44 @@ data class RoomHook (
 )
 
 @Serializable
+enum class Mode(val value: String) {
+    @SerialName("room") Room("room"),
+    @SerialName("task") Task("task");
+}
+
+@Serializable
+enum class RoomHookSource(val value: String) {
+    @SerialName("generic") Generic("generic"),
+    @SerialName("github") Github("github"),
+    @SerialName("sentry") Sentry("sentry"),
+    @SerialName("slack") Slack("slack"),
+    @SerialName("vercel") Vercel("vercel");
+}
+
+@Serializable
 data class RoomHookAddress (
     val id: String,
     val name: String,
+
+    @SerialName("signing_secret")
+    val signingSecret: String? = null,
+
     val url: String
 )
 
 @Serializable
 data class RoomHooks (
-    val hooks: List<RoomHook>
+    val hooks: List<RoomHook>,
+    val lists: List<ListElement>? = null
+)
+
+@Serializable
+data class ListElement (
+    @SerialName("agent_name")
+    val agentName: String? = null,
+
+    val id: String,
+    val name: String
 )
 
 @Serializable

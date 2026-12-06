@@ -201,6 +201,108 @@ test('a room’s incoming webhook is made in its settings, drawn whole, and post
   await shot(page, 'hook-message')
 })
 
+test('a room’s webhook creates tasks from Sentry: mode, source, list, steps, secret, one per error', async ({ page }) => {
+  await login(page)
+  await openChat(page)
+  await page.getByTestId('room-settings').click()
+  const heights = await drawnWhole(page, '[data-dialog-panel]:has([data-testid="room-hooks"])', async () => {
+    await page.getByTestId('room-hooks-open').click()
+  })
+  expect(heights.length, `the window changed height as it opened: ${heights.join(' → ')}`).toBe(1)
+  const name = `Errors ${Date.now() % 100000}`
+  await page.getByTestId('hook-mode-task').click()
+  await page.getByTestId('hook-source').selectOption('sentry')
+  const list = page.getByTestId('hook-list')
+  const listName = ((await list.locator('option').first().textContent()) ?? '').split(' · ')[0]!
+  await page.getByTestId('hook-name').fill(name)
+  await page.getByTestId('add-hook').click()
+  const url = await page.getByTestId('hook-url').inputValue()
+  expect(url).toMatch(/\/hooks\/tasks\/[0-9a-f-]{36}\/[A-Za-z0-9_-]{43}$/)
+  await expect(page.locator('[data-hook-steps="sentry"]')).toContainText('Custom Integrations')
+  const row = page.locator('[data-hook-row]').filter({ hasText: name })
+  await expect(row).toContainText('Waiting for Sentry’s client secret')
+  const secret = `sentry-secret-${Date.now()}`
+  await page.getByTestId('hook-secret').fill(secret)
+  await page.getByTestId('save-hook-secret').click()
+  await expect(row).toContainText(`Creates tasks in ${listName}`)
+  await expect(row).not.toContainText('Waiting for')
+  await shot(page, 'hook-task-setup')
+
+  /* Sentry sends an alert's event, signed with the client secret. */
+  const issue = String(Date.now())
+  const title = `TypeError: Cannot read properties of undefined (reading 'total') ${issue.slice(-5)}`
+  const send = () =>
+    page.evaluate(
+      async ([u, key, iss, t]) => {
+        const body = JSON.stringify({
+          action: 'triggered',
+          data: {
+            event: {
+              issue_id: iss,
+              title: t,
+              culprit: 'app/checkout.ts in submit',
+              level: 'error',
+              environment: 'production',
+              release: 'web@1.4.2',
+              web_url: `https://acme.sentry.io/issues/${iss}/events/1/`,
+              exception: {
+                values: [
+                  {
+                    type: 'TypeError',
+                    value: "Cannot read properties of undefined (reading 'total')",
+                    stacktrace: {
+                      frames: [
+                        { function: 'onClick', filename: 'app/cart.tsx', lineno: 88, colno: 9 },
+                        { function: 'submit', filename: 'app/checkout.ts', lineno: 42, colno: 17 },
+                      ],
+                    },
+                  },
+                ],
+              },
+            },
+          },
+        })
+        const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(key), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
+        const mac = new Uint8Array(await crypto.subtle.sign('HMAC', k, new TextEncoder().encode(body)))
+        const hex = [...mac].map((b) => b.toString(16).padStart(2, '0')).join('')
+        const r = await fetch(new URL(u).pathname, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'sentry-hook-resource': 'event_alert', 'sentry-hook-signature': hex },
+          body,
+        })
+        return { status: r.status, said: await r.text() }
+      },
+      [url, secret, issue, title] as const,
+    )
+  expect(await send()).toEqual({ status: 200, said: 'ok' })
+  await page.getByTestId('room-hooks-done').click()
+
+  /* The task, in the list, with the link and the trace. */
+  await page.getByTestId('tool-tasks').click()
+  const card = page.locator('[data-open-task]').filter({ hasText: title })
+  await expect(card).toHaveCount(1, { timeout: 15_000 })
+  await card.click()
+  await expect(page.getByTestId('task-title')).toHaveValue(title, { timeout: 15_000 })
+  const body = page.getByTestId('task-body')
+  await expect(body).toContainText(`From Sentry, through the webhook ${name}.`)
+  await expect(body).toContainText('at submit (app/checkout.ts:42:17)')
+  await expect(body.getByRole('link', { name: `https://acme.sentry.io/issues/${issue}/events/1/` })).toBeVisible()
+  await shot(page, 'hook-task-sentry')
+
+  /* The same error twice more: still one task, one comment counting it. */
+  expect(await send()).toEqual({ status: 200, said: 'ok' })
+  expect(await send()).toEqual({ status: 200, said: 'ok' })
+  const again = page.locator('[data-comment]').filter({ hasText: 'Happened again.' })
+  await expect(again).toContainText('3 times in all', { timeout: 15_000 })
+  await expect(again).toHaveCount(1)
+  await expect(again).toContainText(name)
+  await again.scrollIntoViewIfNeeded()
+  await shot(page, 'hook-task-repeat')
+  /* And back in the list, the error is still one row. */
+  await page.keyboard.press('Escape')
+  await expect(page.locator('[data-open-task]').filter({ hasText: title })).toHaveCount(1, { timeout: 15_000 })
+})
+
 test('the palette narrows what was said: from a person, has a link, in threads, oldest first', async ({ page }) => {
   await login(page)
   await openChat(page)

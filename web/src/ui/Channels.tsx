@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react'
-import type { PersonInWorkspace, RoomHook } from '@tracker/shared-schema'
+import type { PersonInWorkspace, RoomHooks } from '@tracker/shared-schema'
 import { api, unlessOffline } from '../data/api.js'
 import { offerUndo } from '../data/undo.js'
 import { Icon } from './glyphs.jsx'
@@ -386,7 +386,7 @@ export function RoomSettings({
   const [quitting, setQuitting] = useState(false)
   /* The room's incoming webhooks, in a window of their own, opened with
      their list in hand. */
-  const [hooks, setHooks] = useState<RoomHook[] | null>(null)
+  const [hooks, setHooks] = useState<RoomHooks | null>(null)
   if (may.length === 0) return null
   return (
     <span

@@ -7059,7 +7059,12 @@ public enum API {
         public let createdByName: String
         public let id: String
         public let lastUsedAt: String?
+        public let listID: String?
+        public let listName: String?
+        public let mode: Mode?
         public let name: String
+        public let signed: Bool?
+        public let source: RoomHookSource?
         public let stoppedAt: String?
         public let turnedAt: String?
 
@@ -7069,31 +7074,60 @@ public enum API {
             case createdByName = "created_by_name"
             case id
             case lastUsedAt = "last_used_at"
-            case name
+            case listID = "list_id"
+            case listName = "list_name"
+            case mode, name, signed, source
             case stoppedAt = "stopped_at"
             case turnedAt = "turned_at"
         }
 
-        public init(createdAt: String, createdBy: String, createdByName: String, id: String, lastUsedAt: String?, name: String, stoppedAt: String?, turnedAt: String?) {
+        public init(createdAt: String, createdBy: String, createdByName: String, id: String, lastUsedAt: String?, listID: String?, listName: String?, mode: Mode?, name: String, signed: Bool?, source: RoomHookSource?, stoppedAt: String?, turnedAt: String?) {
             self.createdAt = createdAt
             self.createdBy = createdBy
             self.createdByName = createdByName
             self.id = id
             self.lastUsedAt = lastUsedAt
+            self.listID = listID
+            self.listName = listName
+            self.mode = mode
             self.name = name
+            self.signed = signed
+            self.source = source
             self.stoppedAt = stoppedAt
             self.turnedAt = turnedAt
         }
     }
 
+    public enum Mode: String, Codable, Sendable {
+        case room = "room"
+        case task = "task"
+    }
+
+    public enum RoomHookSource: String, Codable, Sendable {
+        case generic = "generic"
+        case github = "github"
+        case sentry = "sentry"
+        case slack = "slack"
+        case vercel = "vercel"
+    }
+
     // MARK: - RoomHookAddress
     public struct RoomHookAddress: Codable, Sendable {
         public let id: String
-        public let name, url: String
+        public let name: String
+        public let signingSecret: String?
+        public let url: String
 
-        public init(id: String, name: String, url: String) {
+        public enum CodingKeys: String, CodingKey {
+            case id, name
+            case signingSecret = "signing_secret"
+            case url
+        }
+
+        public init(id: String, name: String, signingSecret: String?, url: String) {
             self.id = id
             self.name = name
+            self.signingSecret = signingSecret
             self.url = url
         }
     }
@@ -7101,9 +7135,29 @@ public enum API {
     // MARK: - RoomHooks
     public struct RoomHooks: Codable, Sendable {
         public let hooks: [RoomHook]
+        public let lists: [List]?
 
-        public init(hooks: [RoomHook]) {
+        public init(hooks: [RoomHook], lists: [List]?) {
             self.hooks = hooks
+            self.lists = lists
+        }
+    }
+
+    // MARK: - List
+    public struct List: Codable, Sendable {
+        public let agentName: String?
+        public let id: String
+        public let name: String
+
+        public enum CodingKeys: String, CodingKey {
+            case agentName = "agent_name"
+            case id, name
+        }
+
+        public init(agentName: String?, id: String, name: String) {
+            self.agentName = agentName
+            self.id = id
+            self.name = name
         }
     }
 

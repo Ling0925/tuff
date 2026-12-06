@@ -3398,12 +3398,33 @@ export const RoomHook = z.object({
   /** Stopped because its maker's account changed hands: it takes nothing
       until somebody gives it a new URL. */
   stopped_at: z.string().nullable().optional(),
+  /** `room` posts in the room; `task` makes tasks in `list_id`.
+      Absent from a server before it: `room`. */
+  mode: z.enum(['room', 'task']).optional(),
+  /** What sends to it: `slack` for a room hook; `sentry`, `vercel`,
+      `github` or `generic` for a task hook. */
+  source: z.enum(['slack', 'sentry', 'vercel', 'github', 'generic']).optional(),
+  list_id: Uuid.nullable().optional(),
+  /** Null when the list was removed since. */
+  list_name: z.string().nullable().optional(),
+  /** Whether its tool's signing secret is in — a Sentry or Vercel hook
+      takes nothing until it is. */
+  signed: z.boolean().optional(),
 })
 export type RoomHook = z.infer<typeof RoomHook>
-export const RoomHooks = z.object({ hooks: z.array(RoomHook) })
+/** A list a task hook in this room may name, with the agent that takes it. */
+export const RoomHookList = z.object({ id: Uuid, name: z.string(), agent_name: z.string().nullable() })
+export type RoomHookList = z.infer<typeof RoomHookList>
+export const RoomHooks = z.object({
+  hooks: z.array(RoomHook),
+  /** Null in a room outside every project, or for somebody who may not
+      make tasks on its project. */
+  lists: z.array(RoomHookList).nullable().optional(),
+})
 export type RoomHooks = z.infer<typeof RoomHooks>
-/** Made or turned over: the address, once, with the secret in it. */
-export const RoomHookAddress = z.object({ id: Uuid, name: z.string(), url: z.string() })
+/** Made or turned over: the address, once, with the secret in it — and a
+    GitHub hook's signing secret, once, beside it. */
+export const RoomHookAddress = z.object({ id: Uuid, name: z.string(), url: z.string(), signing_secret: z.string().optional() })
 export type RoomHookAddress = z.infer<typeof RoomHookAddress>
 
 /* ---------------------------------------------------------------- events

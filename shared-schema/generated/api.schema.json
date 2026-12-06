@@ -8340,6 +8340,44 @@
             "string",
             "null"
           ]
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "room",
+            "task"
+          ]
+        },
+        "source": {
+          "type": "string",
+          "enum": [
+            "slack",
+            "sentry",
+            "vercel",
+            "github",
+            "generic"
+          ]
+        },
+        "list_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "list_name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "signed": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -8361,6 +8399,40 @@
           "items": {
             "$ref": "#/$defs/RoomHook"
           }
+        },
+        "lists": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "agent_name": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "id",
+                  "name",
+                  "agent_name"
+                ]
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -8380,6 +8452,9 @@
           "type": "string"
         },
         "url": {
+          "type": "string"
+        },
+        "signing_secret": {
           "type": "string"
         }
       },

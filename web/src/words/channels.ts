@@ -74,4 +74,50 @@ export const CHANNELS = say({
   remove: ['Remove', 'Supprimer'],
   removeSure: ['Remove this webhook?', 'Supprimer ce webhook ?'],
   done: ['Done', 'Terminé'],
+  /* A webhook that creates tasks. */
+  hooksTasksSaid: [
+    'Or create tasks from Sentry, Vercel, GitHub Actions or any JSON.',
+    'Ou créer des tâches depuis Sentry, Vercel, GitHub Actions ou n’importe quel JSON.',
+  ],
+  hookDoes: ['What it does', 'Action'],
+  hookPosts: ['Post in this room', 'Publier dans ce canal'],
+  hookTasks: ['Create tasks', 'Créer des tâches'],
+  hookSource: ['Sent by', 'Envoyé par'],
+  sourceOther: ['Other (JSON)', 'Autre (JSON)'],
+  hookList: ['List', 'Liste'],
+  /** A list and the agent that takes its new tasks. */
+  listTakenBy: [(list: string, agent: string) => `${list} · ${agent}`, (list: string, agent: string) => `${list} · ${agent}`],
+  createsIn: [(list: string) => `Creates tasks in ${list}`, (list: string) => `Crée des tâches dans ${list}`],
+  listGone: ['Its list was removed', 'Sa liste a été supprimée'],
+  waitingSentry: ['Waiting for Sentry’s client secret', 'En attente du client secret de Sentry'],
+  waitingVercel: ['Waiting for Vercel’s secret', 'En attente du secret de Vercel'],
+  secretSentry: ['Client secret from Sentry', 'Client secret de Sentry'],
+  secretVercel: ['Secret from Vercel', 'Secret de Vercel'],
+  addSecret: ['Add secret', 'Ajouter le secret'],
+  saveSecret: ['Save', 'Enregistrer'],
+  secretRefused: [
+    'Couldn’t save. Paste the whole secret and try again.',
+    'Échec de l’enregistrement. Collez le secret en entier et réessayez.',
+  ],
+  githubSecret: [
+    'Secret for GitHub. Copy it now. You won’t see it again.',
+    'Secret pour GitHub. Copiez-le maintenant. Vous ne le reverrez plus.',
+  ],
+  /** Where to paste the URL in the tool that sends to it. */
+  stepsSentry: [
+    'In Sentry, go to Settings → Developer Settings → Custom Integrations and create an internal integration. Paste the URL as the Webhook URL, turn on Alert Rule Action, check issue under Webhooks, and save. Then paste its client secret here.',
+    'Dans Sentry, ouvrez Settings → Developer Settings → Custom Integrations et créez une intégration interne. Collez l’URL dans Webhook URL, activez Alert Rule Action, cochez issue sous Webhooks, puis enregistrez. Collez ensuite son client secret ici.',
+  ],
+  stepsVercel: [
+    'In Vercel, go to your team’s Settings → Webhooks and create a webhook. Choose the Deployment Error event and your projects, paste the URL as the endpoint, and create it. Then paste the secret Vercel shows here.',
+    'Dans Vercel, ouvrez Settings → Webhooks de votre équipe et créez un webhook. Choisissez l’événement Deployment Error et vos projets, collez l’URL comme endpoint, puis créez-le. Collez ensuite ici le secret affiché par Vercel.',
+  ],
+  stepsGithub: [
+    'In GitHub, go to the repository’s Settings → Webhooks → Add webhook. Paste the URL as the Payload URL, choose application/json, paste the secret above, select Workflow runs under individual events, and add it.',
+    'Dans GitHub, ouvrez Settings → Webhooks → Add webhook du dépôt. Collez l’URL dans Payload URL, choisissez application/json, collez le secret ci-dessus, sélectionnez Workflow runs parmi les événements, puis ajoutez-le.',
+  ],
+  stepsOther: [
+    'Send a POST with JSON: title, and if you like text, url, log and fingerprint. Posts with the same fingerprint add to one task instead of creating new ones.',
+    'Envoyez un POST avec du JSON : title et, si vous le souhaitez, text, url, log et fingerprint. Les envois avec le même fingerprint s’ajoutent à une seule tâche au lieu d’en créer de nouvelles.',
+  ],
 })
