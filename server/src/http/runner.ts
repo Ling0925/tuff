@@ -793,7 +793,12 @@ export async function spendLine(
       on conflict (run_id) where run_id is not null and deleted_at is null
       do update set tokens = excluded.tokens, cost_usd = excluded.cost_usd, model = excluded.model`,
     )
-    .catch(() => {})
+    /* A line refused does not fail the run's finish, and is said in the
+       log rather than lost: the run, and the database's reason. */
+    .catch((e: unknown) => {
+      const why = e instanceof Error ? ((e as { code?: string }).code ?? '') + ' ' + e.message : String(e)
+      console.error(`[spend] the line of run ${run.id} was refused: ${why.slice(0, 300)}`)
+    })
   /* And whether it crossed the project's AI budget. */
   const projectId = run.project_id
   await tx.savepoint((sp) => aiBudgetCrossed(sp, ctx, projectId)).catch(() => {})

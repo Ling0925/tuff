@@ -238,12 +238,10 @@ webhooks.post('/webhooks/:id/test', async (c) => {
        our address to one somebody typed. */
     if (!(await spendOn(`webhook-test:${id}`, 10, 3600))) return 'limited' as const
     if (!(await spendOn(`webhook-test-ws:${ctx.workspaceId}`, 30, 3600))) return 'limited' as const
-    const delivery = uuidv7()
-    await tx`
-      insert into webhook_delivery (id, workspace_id, webhook_id, event, payload)
-      values (${delivery}, ${ctx.workspaceId}, ${id}, 'webhook.test',
-              ${tx.json({ webhook_id: id, workspace_id: ctx.workspaceId, sent_by: ctx.actorId } as never)})`
-    return delivery
+    /* Through a definer that asks again: the application writes no
+       delivery itself (migration 456, the weekly audit). */
+    const [queued] = await tx<{ id: string | null }[]>`select webhook_test_queue(${id}) as id`
+    return queued?.id ?? ('missing' as const)
   })
   if (queued === 'missing') return c.json(missing, 404)
   if (queued === 'off') return c.json({ error: { code: 'off', message: 'Turn the webhook on to send a test.' } }, 409)

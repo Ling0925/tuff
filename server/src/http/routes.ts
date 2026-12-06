@@ -19,6 +19,7 @@ import { v7 as uuidv7 } from 'uuid'
 import { API_VERSION, MAX_FILE_BYTES, MarkIcon, MarkTint, WorkspaceSettings } from '@tracker/shared-schema'
 import { asAuth, asAuthActor, authSql, bounded, sql, withActor } from '../db.js'
 import { digestOffValid } from '../digest.js'
+import { env } from '../env.js'
 import { COMMIT, VERSION } from '../version.js'
 import { chose } from '../presence.js'
 import { cookieHeaders, faced, linkFor, FILE_COOKIE, fileCookie, put, readFileCookie, whereBytesGo, whereLinksGo } from '../storage.js'
@@ -366,6 +367,26 @@ const digestOwner = (c: { req: { query: (k: string) => string | undefined } }) =
 }
 const DIGEST_BAD = 'This link isn’t valid. You can turn these emails off under Notifications in your account.'
 
+/*
+ * The page's own guard rails. Registered here, before the app's guard in
+ * `main.ts`, so that guard never reaches it (the weekly audit): no script
+ * at all, inline styles, a form that posts only to itself, never framed,
+ * and no referrer, since the address carries the link's signature.
+ */
+const DIGEST_HEADERS: Record<string, string> = {
+  'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+  'x-frame-options': 'DENY',
+  'x-content-type-options': 'nosniff',
+  'referrer-policy': 'no-referrer',
+  ...(process.env.NODE_ENV === 'production' && !env.tryLocalhost
+    ? { 'strict-transport-security': 'max-age=31536000; includeSubDomains' }
+    : {}),
+}
+app.use('/digest/*', async (c, next) => {
+  await next()
+  for (const [k, v] of Object.entries(DIGEST_HEADERS)) c.header(k, v)
+})
+
 app.get('/digest/off', (c) =>
   digestOwner(c)
     ? c.html(digestPage('Stop the emails about what you haven’t read on Tuff?', 'Stop these emails'))
@@ -685,7 +706,10 @@ app.use('/api/*', async (c, next) => {
   if (
     ctx.host &&
     !inviteOnItsHost(c) &&
-    (ACCOUNT_ONLY.test(c.req.path) || PULL_MERGE.test(c.req.path) || (c.req.method !== 'GET' && SENT_OUT.test(c.req.path)))
+    (ACCOUNT_ONLY.test(c.req.path) ||
+      PULL_MERGE.test(c.req.path) ||
+      (c.req.method !== 'GET' && SENT_OUT.test(c.req.path)) ||
+      (c.req.method === 'DELETE' && FOREVER.test(c.req.path)))
   )
     return c.json(NOT_ON_A_HOST, 403)
   /* A token held back by the edition does nothing, and says why, to the
@@ -737,6 +761,10 @@ const ACCOUNT_ONLY =
 const SENT_OUT = /^\/api\/projects\/[^/]+\/(slack|github)$/
 /* And a pull request merged, which is done with the person's own GitHub. */
 const PULL_MERGE = /^\/api\/tasks\/[^/]+\/pulls\/[^/]+\/merge$/
+/* And a project or a file deleted for good, which nothing brings back —
+   the sample project among them, which goes at once rather than to the
+   bin (the weekly audit). Moving either to the bin stays the host's to do. */
+const FOREVER = /^\/api\/(projects\/[^/]+\/(forever|sample)|files\/[^/]+\/forever)$/
 /*
  * But one invitation's preview, read on the host itself: the host's
  * allow-list has already matched it to the host's workspace, and found it

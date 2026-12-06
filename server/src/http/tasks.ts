@@ -2910,11 +2910,6 @@ tasks.post('/tasks/:id/restore', async (c) => {
         and (t.id = p.id
              or (t.parent_id = p.id and t.deleted_at = p.deleted_at
                  and t.deleted_by is not distinct from p.deleted_by))`
-      await record(tx, ctx, 'task.create', {
-        projectId: row.project_id,
-        objectType: 'task',
-        objectId: id,
-      })
       /* The next one its deleting made goes, and the rule comes back with it.
        A finished one's next was made by finishing it, and stays. */
       if (row.completed_at === null) await takeNextBack(tx, ctx, id)
@@ -2925,11 +2920,25 @@ tasks.post('/tasks/:id/restore', async (c) => {
          it comes back paused rather than not at all. */
       const [timed] = await tx<{ repeat: unknown; repeat_at: unknown; assignee_ids: string[] }[]>`
         select repeat, repeat_at, assignee_ids from task where id = ${id} and repeat_at is not null and repeat_run_at is not null`
+      let paused = false
+      /* And only by somebody who may set a time: brought back by a session
+         on a workspace's own domain, which never leaves a schedule running
+         (`NEVER_ON_A_HOST`), it comes back paused — the weekly audit. */
       if (timed) {
         const agents = await agentsAmong(tx, timed.assignee_ids)
         const [room] = await tx<{ room: string }[]>`select task_schedule_room(${id}, ${agents}::uuid[]) as room`
-        await tx`update task set repeat_run_at = ${room?.room === 'ok' ? nextRunOf(timed.repeat, timed.repeat_at) : null} where id = ${id}`
+        const arms = room?.room === 'ok' && allowIn(ctx, 'task.schedule', row.project_id) && Boolean(ctx.sessionId)
+        await tx`update task set repeat_run_at = ${arms ? nextRunOf(timed.repeat, timed.repeat_at) : null} where id = ${id}`
+        paused = !arms
       }
+      /* Written once what it came back as is known, so a time it came back
+         without leaves a trace: `schedule_paused` in the line's meta. */
+      await record(tx, ctx, 'task.create', {
+        projectId: row.project_id,
+        objectType: 'task',
+        objectId: id,
+        ...(paused ? { meta: { schedule_paused: true } } : {}),
+      })
       return 'ok' as const
     }),
   )

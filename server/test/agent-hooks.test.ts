@@ -258,7 +258,8 @@ test('a session id is the agent’s own: two agents saying the same id are two s
   await send('POST', '/api/hooks/steps', claude.token, heard(session, { bind: t.id }))
   await send('POST', '/api/hooks/steps', codex.token, heard(session, { cli: 'codex', bind: u.id, steps: [step('Codex step')] }))
   const sessions = await owner<{ agent_id: string; task_id: string }[]>`
-    select agent_id, task_id from agent_hook_session where session = ${session} order by made_at`
+    select agent_id, task_id from agent_hook_session
+    where session = ${session} and agent_id in (${claude.id}, ${codex.id}) order by made_at`
   assert.deepEqual(
     sessions.map((s) => [s.agent_id, s.task_id]),
     [

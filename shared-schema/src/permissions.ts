@@ -221,10 +221,17 @@ export const Action = z.enum([
   'message.seen',
   /*
    * A message written now that goes out later.
-   * Writing, moving, editing, sending at once and deleting one of your own.
-   * Which room is the database's to say, again when it goes; never an agent.
+   * Writing, moving, editing and sending at once one of your own. Which
+   * room is the database's to say, again when it goes; never an agent.
    */
   'message.schedule',
+  /*
+   * Seeing your own scheduled messages and taking one back. Apart from
+   * `message.schedule` because it only narrows: a session on a workspace's
+   * own domain, which never sets one, still cancels what was set
+   * (the weekly audit).
+   */
+  'message.unschedule',
   /*
    * A time on a task's repeat, which wakes the agents on it by itself at
    * each time, as whoever set it — and Run now.
@@ -243,13 +250,19 @@ export const Action = z.enum([
   'question.answer',
   /*
    * Answering an agent's approval — a question whose choices are the
-   * server's, Approve, Approve always and Deny — and taking back a standing
-   * approval it made. Whoever connected the
-   * agent that asks, or runs the project (the owner, `manage`); in person:
-   * never an agent and never through a token of any kind. Asking is
-   * `question.ask`, an agent's.
+   * server's, Approve, Approve always and Deny.
+   * Whoever connected the agent that asks, or runs the project (the owner,
+   * `manage`); in person: never an agent and never through a token of any
+   * kind. Asking is `question.ask`, an agent's.
    */
   'approval.answer',
+  /*
+   * Taking back a standing approval an Approve always made — the same
+   * people, in person. Apart from answering because it only narrows what
+   * the agent may do: a session on a workspace's own domain and an
+   * unproved address, which never answer, still take one back.
+   */
+  'approval.take_back',
   /*
    * Merging a task's pull request from Tuff — Approve & merge,
    * Whoever may change anybody's task on the
@@ -462,6 +475,7 @@ const FIXED: Partial<Record<Action, Grant>> = {
   'file.seen': ['owner', 'member'],
   'message.seen': ['owner', 'member'],
   'message.schedule': ['owner', 'member'],
+  'message.unschedule': ['owner', 'member'],
   'task.schedule': ['owner', 'member'],
   'question.ask': ['owner', 'member'],
   'question.answer': ['owner', 'member'],
@@ -719,8 +733,10 @@ export type PermissionInput = {
 export const NEVER_VIA_MCP: readonly Action[] = [
   /* A message that goes out later as a person is that person pressing
      Send, not a tool on their behalf: what went out would read as typed in
-     person, without the mark a tool's message carries. */
+     person, without the mark a tool's message carries. Taking one back is
+     the same person's press. */
   'message.schedule',
+  'message.unschedule',
   /* And an agent woken later in a person's name: their press, not a tool's. */
   'task.schedule',
   /* A session's to open, never a token's: a narrow key turned wide. */
@@ -793,8 +809,10 @@ export const NEVER_VIA_MCP: readonly Action[] = [
   /* Answering an agent's question is a person's press — "answer the
      question with the first choice" is a sentence anybody can write. */
   'question.answer',
-  /* And an approval, which opens what the runner holds shut. */
+  /* And an approval, which opens what the runner holds shut;
+     and taking one back, the same press. */
   'approval.answer',
+  'approval.take_back',
   /* And a merge, which lets code into a repository. */
   'pull.merge',
   /* Who takes a list's new tasks. */
@@ -836,7 +854,8 @@ const NEVER_AN_AGENT: readonly Action[] = [
   'people.invite', 'people.role', 'members.read', 'agent.connect', 'agent.manage', 'agent.remove', 'agent.work.read', 'token.issue.own',
   'channel.create', 'channel.create.workspace', 'channel.delete', 'task.delete', 'file.delete', 'event.delete', 'file.share', 'file.editors', 'post.publish', 'time.any', 'feedback.manage',
   'instance', 'task.remind', 'message.remind', 'post.remind', 'post.seen', 'file.seen', 'message.schedule', 'task.schedule', 'hook.manage', 'question.answer', 'workspace.leave', 'channel.leave', 'list.agent',
-  'file.for_agents', 'approval.answer', 'pull.merge', 'agent.stop', 'agent.restart',
+  'file.for_agents', 'approval.answer', 'approval.take_back', 'pull.merge', 'agent.stop', 'agent.restart',
+  'message.unschedule',
   'agent.pause',
 ]
 
@@ -913,8 +932,11 @@ export const NEVER_UNPROVED: readonly Action[] = [
      after proving the address. */
   'message.schedule',
   'task.schedule',
-  /* Code let into a repository as the account. */
+  /* Code let into a repository as the account;
+     and an agent's approval, which lets a runner push, merge or delete a
+     branch with the GitHub of the machine it runs on (the weekly audit). */
   'pull.merge',
+  'approval.answer',
 ]
 
 /*
@@ -938,8 +960,18 @@ export const NEVER_ON_A_HOST: readonly Action[] = [
   'people.invite', 'people.role', 'audit.read', 'hook.manage', 'feedback.manage',
   'operator', 'instance',
   /* And code merged with the person's own GitHub, which is the account's,
-     not the workspace's. */
+     not the workspace's. And the same
+     reached through an agent: an approval answered lets its runner push,
+     merge or delete a branch with the GitHub of the machine it runs on.
+     Taking a standing approval back stays open (`approval.take_back`):
+     it only narrows. */
   'pull.merge',
+  'approval.answer',
+  /* And what goes on as the person after the session has ended: an
+     agent's repeating run, a message sent later (the weekly audit).
+     Cancelling one stays open (`message.unschedule`): it only narrows. */
+  'task.schedule',
+  'message.schedule',
 ]
 
 /* Whether a document is kept to some editors. */
@@ -1010,7 +1042,7 @@ export function can(action: Action, input: PermissionInput): boolean {
    * a token were refused above; `viaTool` (GitHub, an import acting as
    * somebody) is refused here.
    */
-  if (action === 'approval.answer') {
+  if (action === 'approval.answer' || action === 'approval.take_back') {
     if (role !== 'owner' && role !== 'member') return false
     if (input.agent === true || input.viaMcp === true || input.viaTool === true || input.tokenLimited === true) return false
     if (role === 'owner') return true

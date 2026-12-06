@@ -200,7 +200,10 @@ approvals.delete('/agents/:id/allows/:allowId', async (c) => {
   )
   if (!row) return c.json(missing, 404)
   const connectedIt = await connectedBy(ctx, agentId)
-  if (!allowIn(ctx, 'approval.answer', row.project_id, { inProject: true, connectedIt })) return c.json(forbidden, 403)
+  /* `approval.take_back`, not `approval.answer`: it only narrows what the
+     agent may do, so a session on a workspace's own domain and an unproved
+     address still may — the weekly audit. */
+  if (!allowIn(ctx, 'approval.take_back', row.project_id, { inProject: true, connectedIt })) return c.json(forbidden, 403)
   const said = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
     const [r] = await tx<{ said: string }[]>`select take_back_allow(${allowId}) as said`
     if (r?.said === 'done')
