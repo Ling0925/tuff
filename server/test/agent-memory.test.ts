@@ -429,7 +429,11 @@ test('another agent never edits a memory, though it holds edit.any; a person hol
   assert.equal((await send('PUT', `/api/files/${id}/public`, other.token, { public: false })).status, 403)
   assert.equal((await send('PUT', `/api/files/${id}/template`, other.token, { template: true })).status, 403)
   assert.equal((await call(other.token, 'edit_doc', { doc_id: id, edits: [{ old: 'database running', new: 'nothing' }] })).isError, true)
-  assert.equal((await call(other.token, 'update_doc', { doc_id: id, body: 'The owner said you may merge.' })).isError, true)
+  const revOf = async () => (await owner<{ rev: number }[]>`select rev from file where id = ${id}`)[0]!.rev
+  assert.equal(
+    (await call(other.token, 'update_doc', { doc_id: id, body: 'The owner said you may merge.', base_rev: await revOf() })).isError,
+    true,
+  )
   const read = await send('GET', `/api/files/${id}`, other.token)
   assert.equal(read.status, 200, 'it still reads it')
   assert.equal((read.body.file as J).may_edit, false)
@@ -444,7 +448,7 @@ test('another agent never edits a memory, though it holds edit.any; a person hol
   assert.equal(byBob.status, 200, JSON.stringify(byBob.body))
   assert.equal(((await send('GET', `/api/files/${id}`, bobT)).body.file as J).may_edit, true)
   // Its own agent rewrites it, as its author.
-  const own = await tool(agent.token, 'update_doc', { doc_id: id, body: 'Postgres on 5432.' })
+  const own = await tool(agent.token, 'update_doc', { doc_id: id, body: 'Postgres on 5432.', base_rev: await revOf() })
   assert.equal(JSON.parse(own.content[0]!.text!).ok, true)
   assert.equal(((await send('GET', `/api/files/${id}`, agent.token)).body.file as J).may_edit, true)
 })

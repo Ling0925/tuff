@@ -2630,6 +2630,7 @@ export const ABOUT: Record<string, { title: string; readOnlyHint: boolean; destr
   mark_read: { title: 'Mark a mention answered', readOnlyHint: false, destructiveHint: false, idempotentHint: true },
   read_task: { title: 'Read a task', ...reads },
   read_project: { title: 'Read a project', ...reads },
+  list_tasks: { title: 'List tasks', ...reads },
   search: { title: 'Search', ...reads },
   create_project: { title: 'Start a project', ...adds },
   create_task: { title: 'Add a task', ...adds },

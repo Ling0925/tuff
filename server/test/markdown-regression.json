@@ -1672,13 +1672,15 @@
    {
     "type": "attachment",
     "attrs": {
-     "fileId": "3f2a9c1e-1b2c-4d5e-8f90-0123456789ab"
+     "fileId": "3f2a9c1e-1b2c-4d5e-8f90-0123456789ab",
+     "caption": "diagram"
     }
    },
    {
     "type": "attachment",
     "attrs": {
-     "fileId": "3f2a9c1e-1b2c-4d5e-8f90-0123456789ac"
+     "fileId": "3f2a9c1e-1b2c-4d5e-8f90-0123456789ac",
+     "caption": "spec.pdf"
     }
    },
    {

@@ -64,12 +64,10 @@ export const TOO_LONG_TO_SAVE = 'This is too long to save. Make it shorter or mo
 
 /* Said when a whole body is written on a read the task or the announcement
    has moved past. */
-export const staleBody = (what: 'task' | 'announcement') => ({
-  error: {
-    code: 'stale',
-    message:
-      what === 'task'
-        ? 'This task changed after you read it. Read it again and write the description on what it says now.'
-        : 'This announcement changed after you read it. Read it again and write the body on what it says now.',
-  },
-})
+const STALE_TASK = {
+  error: { code: 'stale', message: 'This task changed after you read it. Read it again and write the description on what it says now.' },
+}
+const STALE_POST = {
+  error: { code: 'stale', message: 'This announcement changed after you read it. Read it again and write the body on what it says now.' },
+}
+export const staleBody = (what: 'task' | 'announcement') => (what === 'task' ? STALE_TASK : STALE_POST)

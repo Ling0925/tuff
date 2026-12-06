@@ -1743,15 +1743,15 @@ chat.get('/messages/:id', async (c) => {
   const ctx = c.get('ctx')
   const id = c.req.param('id')
   if (!/^[0-9a-f-]{36}$/i.test(id)) return c.json(missing, 404)
-  const [row] = await withActor(
+  const [message] = await withActor(
     ctx.actorId,
     ctx.workspaceId,
     (tx) => tx`
       select m.id, m.conversation_id, m.parent_id, m.author_id, m.body, m.created_at, m.edited_at
       from message m where m.id = ${id} and m.deleted_at is null`,
   )
-  if (!row) return c.json(missing, 404)
-  return c.json({ message: row })
+  if (!message) return c.json(missing, 404)
+  return c.json({ message })
 })
 
 chat.patch('/messages/:id', async (c) => {

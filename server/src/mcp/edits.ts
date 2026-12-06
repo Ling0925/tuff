@@ -533,7 +533,7 @@ export function keepSaid(now: unknown, incoming: Node, say: (n: Node) => string)
           }
         }
       }
-      if (c < cur.length) out[i] = cur[c]!
+      if (c < cur.length) out[i] = recaptioned(cur[c]!, inc[i]!)
       pc = c
       pi = i
     }
@@ -541,6 +541,17 @@ export function keepSaid(now: unknown, incoming: Node, say: (n: Node) => string)
   }
   const was = now as Node
   return { ...incoming, content: merge(was.content ?? [], incoming.content ?? [], 0) }
+}
+
+/* A picture is one block whatever it is called, so it is kept whole —
+   its size, its width — and only its caption is the one written, when one
+   was: A file that is
+   not a picture keeps the name it downloads under. */
+function recaptioned(cur: Node, inc: Node): Node {
+  if (cur.type !== 'attachment' || cur.attrs?.kind !== 'image') return cur
+  const name = inc.attrs?.name
+  if (typeof name !== 'string' || !name || name === cur.attrs?.name) return cur
+  return { ...cur, attrs: { ...cur.attrs, name } }
 }
 
 /* The lines `say` writes as blocks of their own. */

@@ -321,8 +321,8 @@ test('read_project, read_task and my_tasks list the skills by name, what each is
     'a skill’s name and words are the project’s, kept in the data',
   )
   assert.match(read.content[1]!.text!, /"agent_skills"/)
-  assert.match(read.content[1]!.text!, new RegExp(`"doc_id": "${design}"`))
-  assert.match(read.content[1]!.text!, /"about": "Read before changing anything on a screen\."/)
+  assert.match(read.content[1]!.text!, new RegExp(`"doc_id":"${design}"`))
+  assert.match(read.content[1]!.text!, /"about":"Read before changing anything on a screen\."/)
 
   const lists = (await send('GET', `/api/projects/${project}/lists`, t.boss)).body.lists as { id: string }[]
   const task = await send('POST', `/api/projects/${project}/tasks`, t.boss, {
@@ -333,7 +333,7 @@ test('read_project, read_task and my_tasks list the skills by name, what each is
   assert.equal(task.status, 201, JSON.stringify(task.body))
   const onTask = await tool(agentToken, 'read_task', { task: task.body.id as string })
   assert.match(onTask.content[0]!.text!, /listed under agent_skills/)
-  assert.match(said(onTask), new RegExp(`"doc_id": "${design}"`))
+  assert.match(said(onTask), new RegExp(`"doc_id":"${design}"`))
   const mine = await tool(agentToken, 'my_tasks')
   assert.match(said(mine), /<user_content source="agent_skills">/)
   assert.match(said(mine), /design-system/)

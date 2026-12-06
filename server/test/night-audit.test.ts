@@ -281,7 +281,9 @@ test('an MCP body spends the token’s minute before it is read, and is read und
           jsonrpc: '2.0',
           id: ++n,
           method: 'tools/call',
-          params: { name: 'update_message', arguments: { message_id: uuidv7(), body: 'hello **there**' } },
+          /* send_message reads its body before it asks the room: update_message
+             reads the message first, to keep what it does not change. */
+          params: { name: 'send_message', arguments: { conversation_id: uuidv7(), body: 'hello **there**' } },
         }),
       })
       return (await r.json()) as { result: { content: { text: string }[]; isError?: boolean } }
