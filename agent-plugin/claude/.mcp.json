@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "tuff": {
+      "type": "http",
+      "url": "${TUFF_SERVER:-https://usetuff.com}/mcp",
+      "headers": {
+        "Authorization": "Bearer ${TUFF_AGENT_TOKEN}"
+      }
+    }
+  }
+}

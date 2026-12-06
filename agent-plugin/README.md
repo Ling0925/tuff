@@ -1,0 +1,89 @@
+# Tuff's plugin for Claude Code and Codex
+
+For an agent you start yourself, in your own terminal, that works in
+[Tuff](https://usetuff.com) as one of your workspace's agents. One install
+gives it:
+
+- **Tuff's MCP server**, signed in as the agent with its token;
+- **its work on the task**, if you turn it on: each tool it runs, with the
+  tool's own description, the files it changes and the commands it runs —
+  not what they printed, not what a file holds, not your prompts;
+- **a Stop that holds**: once somebody presses Stop in Tuff, every tool is
+  refused but Tuff's `comment`, `send_message` and `set_status`, so the
+  agent can say where it got to and nothing else.
+
+An agent a runner starts (`npx @usetuff/runner`) does not need it: the
+runner already does all of this, and the plugin stays quiet in its runs.
+
+## Before you start
+
+Put the agent's token — on its page in Tuff, under "How it's reached" —
+where your shell sets its variables (`~/.zshrc`, `~/.bashrc`):
+
+```sh
+export TUFF_AGENT_TOKEN=tok_…
+```
+
+Your own Tuff server, if you run one: `export TUFF_SERVER=https://tuff.example.com`.
+
+## Claude Code
+
+```sh
+claude plugin marketplace add ./agent-plugin    # from a clone of this repository
+claude plugin install tuff@tuff
+```
+
+Its MCP server is `tuff`, and its tools reach the agent as
+`mcp__plugin_tuff_tuff__…`.
+
+## Codex
+
+```sh
+codex plugin marketplace add ./agent-plugin     # from a clone of this repository
+codex plugin add tuff@tuff
+```
+
+Then open `/hooks` in Codex and trust the plugin's hooks: Codex runs a hook
+only once you have read it, and again after it changes. Its MCP server is
+`tuff` (`mcp__tuff__…`), on usetuff.com; for your own server, connect Codex
+to it by hand and wire the hooks as below.
+
+## Showing its work
+
+Off until you say so, on this machine — the server cannot turn it on:
+
+```sh
+mkdir -p ~/.config/tuff && echo '{ "send_steps": true }' > ~/.config/tuff/hooks.json
+```
+
+Off, the plugin still gives the agent Tuff's server and the Stop, and
+still tells Tuff which task the session is on and the tokens it used.
+
+## Wiring the hooks by hand
+
+Any setup that runs Claude Code's or Codex's hooks can run the same
+program: `node hook.mjs --cli=claude` or `--cli=codex`, on `SessionStart`,
+`PreToolUse`, `PostToolUse` (and Claude Code's `PostToolUseFailure`),
+`Stop` and `SessionEnd`, with `TUFF_AGENT_TOKEN` set. Say the name you gave
+Tuff's MCP server in `TUFF_MCP_NAME` (`TUFF_MCP_NAME=tuff-agent`), so the
+hook tells Tuff's `set_status` from another server's.
+
+## What it keeps on the machine
+
+One small file per session in `~/.config/tuff/hooks/` (readable by you
+alone, cleared after a week): Tuff's last answer, so the hook before a tool
+asks nothing over the network unless that answer is older than twenty
+seconds, and where it got to in the session's transcript. If Tuff cannot be
+reached, the hook lets every call through and drops the steps.
+
+## For whoever changes it
+
+`claude/hook.mjs` and `codex/hook.mjs` are built from the runner's
+`runner/src/hook.js` and the modules it imports — one piece of cleaning
+code for the runner and the plugin. After a change there:
+
+```sh
+node agent-plugin/build.mjs
+```
+
+`runner/test/hook.test.js` fails while a built copy is out of date.

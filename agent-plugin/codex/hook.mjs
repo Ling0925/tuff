@@ -1,0 +1,1631 @@
+#!/usr/bin/env node
+// Built by agent-plugin/build.mjs from the runner's runner/src/hook.js and the modules it imports.
+// Do not edit: change the runner and build again (node agent-plugin/build.mjs).
+import * as __node_fs from 'node:fs'
+import * as __node_os from 'node:os'
+import * as __node_path from 'node:path'
+import * as __node_url from 'node:url'
+
+/* ---- runner/src/basics.js */
+const __basics_js = (() => {
+
+/**
+ * The few checks the runner and the CLI hooks (`hook.js`) both make, in a
+ * module that imports nothing: the plugins carry a built copy of the hook
+ * and of what it imports (`agent-plugin/build.mjs`), and that copy should
+ * not drag the runner's approvals and prompt-building in with it.
+ */
+
+const DEFAULT_SERVER = 'https://usetuff.com'
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+const isUuid = (v) => typeof v === 'string' && UUID.test(v)
+
+/** Claude Code's and Codex's session ids are both UUIDs. */
+const sessionId = (v) => (isUuid(v) ? v.toLowerCase() : null)
+
+const isLocalHost = (host) => host === 'localhost' || host === '127.0.0.1' || host === '[::1]' || host.endsWith('.localhost')
+
+/**
+ * One field people wrote, made safe to stand in a prompt — and on a
+ * terminal — as data: control characters gone (an escape sequence in a
+ * title would otherwise draw on the person's terminal), every run of
+ * whitespace one space, no quotes or backticks to close a quotation early,
+ * and short. The server's `flat` in `server/src/webhooks.ts` does the same
+ * for a routine's text, less the control characters, which a routine never
+ * prints.
+ */
+function flat(v, max = 200) {
+  if (typeof v !== 'string') return null
+  const t = v
+    .replace(/[\u0000-\u0008\u000e-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/g, '')
+    .replace(/["'`‘’‚‛“”„‟′″«»]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, max)
+    .trim()
+  return t || null
+}
+return { DEFAULT_SERVER, isUuid, sessionId, isLocalHost, flat }
+})()
+
+/* ---- runner/src/mask.js */
+const __mask_js = (() => {
+
+/**
+ * Strings that look like secrets, masked in everything a run sends to Tuff:
+ * a step's title and its detail. A model narrates what it reads — a `.env`
+ * it opened, a key it found in a config — and whatever reaches a step is
+ * read by everybody who can see the task. This is a net under the rule
+ * that a tool's output stays on the machine, not a replacement for it: a
+ * secret with no recognisable shape goes through.
+ */
+
+const MASK = '•••'
+
+/** What a step's detail says in place of a secrets file's contents (`secretsFile`). */
+const NOT_SENT = 'Not sent: a secrets file'
+
+/* A private key, a certificate — anything PEM-armoured, to its end line or
+   to the end of the text when the end line was cut off. */
+const PEM = /-----BEGIN [A-Z0-9 ]+-----[\s\S]*?(?:-----END [A-Z0-9 ]+-----|$)/g
+
+/* Keys by their prefix: Anthropic and OpenAI, GitHub's tokens, Slack's,
+   AWS's access key ids, Tuff's own, GitLab's, Stripe's keys and webhook
+   secrets, Google's API keys, npm's, Hugging Face's, SendGrid's, and
+   anything JWT-shaped. Each with enough after the prefix that a word like
+   `sk-learn`, `tuff_agent` or `hf_hub` is left alone. */
+const PREFIXED = new RegExp(
+  [
+    'sk-ant-[A-Za-z0-9_-]{8,}',
+    'sk-[A-Za-z0-9_-]{16,}',
+    'gh[opsur]_[A-Za-z0-9]{16,}',
+    'github_pat_[A-Za-z0-9_]{16,}',
+    'xox[abposr]-[A-Za-z0-9-]{8,}',
+    'xapp-[A-Za-z0-9-]{16,}',
+    'AKIA[0-9A-Z]{16}',
+    'tuff_[A-Za-z0-9_-]{16,}',
+    'tok_[A-Za-z0-9_-]{16,}',
+    'glpat-[A-Za-z0-9_-]{16,}',
+    '[sr]k_(?:live|test)_[A-Za-z0-9]{16,}',
+    'whsec_[A-Za-z0-9+/=_-]{16,}',
+    'AIza[0-9A-Za-z_-]{35}',
+    'npm_[A-Za-z0-9]{36}',
+    'hf_[A-Za-z0-9]{20,}',
+    'SG\\.[A-Za-z0-9_-]{16,}\\.[A-Za-z0-9_-]{16,}',
+    'eyJ[A-Za-z0-9_-]{6,}\\.[A-Za-z0-9_-]{6,}\\.[A-Za-z0-9_-]{6,}',
+  ]
+    .map((p) => `(?<![A-Za-z0-9_-])${p}`)
+    .join('|'),
+  'g',
+)
+
+/* The words a secret's name has in it. The long ones anywhere in the name
+   (`DB_PASSWORD`, `stripeSecretKey`); the short ones only as a word of it
+   (`DB_PASS`, `auth`, `PRIVATE_X`, `credentials`), so `author`, `compass`
+   and `bypass` name nothing secret. */
+const NAMED = `KEY|SECRET|TOKEN|PASSWORD|PASSWD|(?<![A-Za-z])(?:PASS|PWD|AUTH|PRIVATE|CREDENTIALS?)(?![A-Za-z])`
+const NAME = `[A-Za-z0-9_.-]{0,64}(?:${NAMED})[A-Za-z0-9_.-]{0,64}`
+
+/* A value that says nothing — a switch, an empty word, a small count, a
+   type in code — is left as it is: `private=true`, `"max_tokens": 4096`
+   and `password: string;` hide nothing. */
+const PLAIN =
+  /^(?:true|false|null|nil|none|yes|no|on|off|undefined|\d{1,5}|string|number|boolean|bigint|any|unknown|object|never|void|str|int|bool|bytes)$/i
+const hidden = (v) => (PLAIN.test(v) ? v : MASK)
+
+/* `NAME=value`, `export NAME=value`, `?api_key=value`: a name with one of
+   the words in it, an equals sign, and the value up to a space, a quote or
+   a separator. */
+const ASSIGNED = new RegExp(`(\\b${NAME}[ \\t]*=[ \\t]*)(["']?)([^\\s"'&,;]+)`, 'gi')
+
+/* `"name": "value"`, as JSON and most config files write it. */
+const QUOTED = new RegExp(`("[^"\\n]{0,64}(?:${NAMED})[^"\\n]{0,64}"[ \\t]*:[ \\t]*")([^"\\n]*)(")`, 'gi')
+
+/* `password: hunter2`, `db_pass: 'x y'`, `'secret': abc,` — YAML, a
+   header, a dict: the value quoted, or one word that ends its line or is
+   followed by a separator. Prose with a colon in it — *the key: it opens
+   the door* — goes on past its first word, and is left alone. */
+const COLON = new RegExp(
+  `(\\b${NAME}["']?[ \\t]*:[ \\t]*)(?:(["'])([^"'\\n]+)\\2|(?![:/])([^\\s"',;{}\\[\\]]+)(?=[ \\t]*(?:[,;}\\]#"']|$)))`,
+  'gim',
+)
+
+/* `Authorization: Bearer …` and `Basic …`, wherever a header was printed.
+   A bare `Basic` takes only what looks like base64 — a digit, a sign, or
+   a capital after a small letter in it — so *Basic instructions* stays. */
+const BEARER = /\b(Bearer\s+)[A-Za-z0-9._~+/-]{8,}=*/g
+const BASIC_HEADER = /(\bauthorization["']?[ \t]*[:=][ \t]*["']?basic[ \t]+)[A-Za-z0-9+/]+={0,2}/gi
+const BASIC = /\b(Basic[ \t]+)(?=[A-Za-z0-9+/]*(?:[0-9+/=]|[a-z][A-Z]))[A-Za-z0-9+/]{8,}={0,2}/g
+
+/* `x-api-key: …`, `api-key: …`, as a header, quoted or not. */
+const API_KEY_HEADER = /(\b(?:x-)?api-?key["']?[ \t]*:[ \t]*["']?)[^\s"',;]+/gi
+
+/* `scheme://user:password@host` — a database's, a broker's, a git
+   remote's: the password goes, the user and the host stay. */
+const URL_CREDENTIALS = /(\b[a-z][a-z0-9+.-]*:\/\/[^/\s:@]+:)[^@\s/]+@/gi
+
+/* The names are bounded so that a long line with no `=` in it costs little
+   to search, and the stream reader cuts a text to a few kilobytes before
+   it is searched at all. */
+
+/* A secret the runner knows by its value — the agent's own token — is
+   masked wherever it appears whole, whatever its shape; and in a text cut
+   short, so is the start of one left at its very end. Shorter than this a
+   value is no secret worth the search, and masking it would eat words. */
+const EXACT_MIN = 8
+const TAIL_MIN = 4
+
+function exactly(s, secrets, cut) {
+  let out = s
+  for (const x of secrets) {
+    if (typeof x !== 'string' || x.length < EXACT_MIN) continue
+    out = out.split(x).join(MASK)
+    if (!cut) continue
+    for (let k = Math.min(x.length - 1, out.length); k >= TAIL_MIN; k--) {
+      if (out.endsWith(x.slice(0, k))) {
+        out = out.slice(0, -k) + MASK
+        break
+      }
+    }
+  }
+  return out
+}
+
+/**
+ * The text without terminal escapes — a whole CSI sequence (a colour, the
+ * cursor), an OSC one (a window title, a link) — and without any other
+ * control character, a line's end and a tab kept. Done before masking: a
+ * secret split by a colour code passes the mask in pieces, and would be
+ * glued back together if the codes were taken out after it.
+ */
+function plain(s) {
+  if (typeof s !== 'string') return s
+  return s
+    .replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, '')
+    .replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)?/g, '')
+    .replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, '')
+}
+
+/**
+ * The text with every secret-looking string in it replaced by `•••`, and
+ * each of `secrets` — exact values, such as the agent's own token — too.
+ * `cut` says the text was cut short of where it ended.
+ */
+function mask(s, secrets = [], { cut = false } = {}) {
+  if (typeof s !== 'string' || !s) return s
+  return exactly(s, Array.isArray(secrets) ? secrets : [], cut)
+    .replace(PEM, MASK)
+    .replace(URL_CREDENTIALS, (_, a) => `${a}${MASK}@`)
+    .replace(QUOTED, (_, a, v, z) => (v ? `${a}${hidden(v)}${z}` : `${a}${z}`))
+    .replace(BASIC_HEADER, (_, a) => `${a}${MASK}`)
+    .replace(API_KEY_HEADER, (_, a) => `${a}${MASK}`)
+    .replace(ASSIGNED, (_, a, q, v) => `${a}${q}${hidden(v)}`)
+    .replace(COLON, (_, a, q, v, w) => (q ? `${a}${q}${hidden(v)}${q}` : `${a}${hidden(w)}`))
+    .replace(BEARER, (_, a) => `${a}${MASK}`)
+    .replace(BASIC, (_, a) => `${a}${MASK}`)
+    .replace(PREFIXED, MASK)
+}
+
+/* Files that hold secrets and little else, by their name: their contents
+   are not sent at all, masked or not. */
+const SECRET_NAMES = new Set(['.npmrc', '.netrc', '.pgpass', 'credentials', 'credentials.json'])
+
+/**
+ * Whether a path a tool was given — a Read's or an Edit's `file_path` —
+ * names a secrets file: `.env` and `.env.*` but for `.env.example` and
+ * `.env.sample`, which are written to be read; `*.pem`, `*.key`; an
+ * `id_*` key under `.ssh` (not its `.pub`), and `id_rsa` or `id_ed25519`
+ * wherever it is; `.npmrc`, `.netrc`, `.pgpass`, `credentials`,
+ * `credentials.json`, `*.tfvars`. Only a path from a tool's own input: a
+ * shell command is never read for one.
+ */
+function secretsFile(path) {
+  if (typeof path !== 'string' || !path) return false
+  const parts = path.split(/[\\/]+/).filter(Boolean)
+  const name = (parts.at(-1) ?? '').toLowerCase()
+  if (!name) return false
+  if (name === '.env') return true
+  if (name.startsWith('.env.')) return name !== '.env.example' && name !== '.env.sample'
+  if (SECRET_NAMES.has(name)) return true
+  if (/\.(?:pem|key|tfvars|tfvars\.json)$/.test(name)) return true
+  if (name === 'id_rsa' || name === 'id_ed25519') return true
+  return name.startsWith('id_') && !name.endsWith('.pub') && parts.slice(0, -1).some((p) => p.toLowerCase() === '.ssh')
+}
+return { MASK, NOT_SENT, plain, mask, secretsFile }
+})()
+
+/* ---- runner/src/stream.js */
+const __stream_js = (() => {
+const { isAbsolute, relative, resolve, sep } = __node_path
+const { flat, sessionId } = __basics_js
+const { mask, NOT_SENT, plain, secretsFile } = __mask_js
+/**
+ * Reading a CLI's stream, line by line, into steps: a thought, a tool's
+ * name with its own description (*Bash — Run the tests*), the text of an
+ * answer, an error. A command's output, a file's contents and a tool's
+ * input beyond its description stay on the machine — they carry code,
+ * paths and keys from `.env` — and so does what the model says along the
+ * way beyond its first line: a thought is sent as its first line, cut to
+ * 120, and so is a text that is not the last; only the final answer goes
+ * whole. The model narrates what it reads, so a thought can quote the
+ * `.env` it just opened.
+ *
+ * Full steps send all of it — every thought and text whole, and each
+ * tool's output (what a command printed, a file read, a search's results,
+ * an edit's diff) — each cut to 4 KB with a line saying so. They are
+ * turned on by the machine alone: `"send_output": true` in the settings
+ * file for `npx`, or the Mac app's *Show full steps* for one agent, which
+ * the app hands over in its own messages (`runner-entry.js`). Never by
+ * the server: nothing in a claim reaches `sendOutput`. Whatever is sent
+ * has terminal escapes taken out and then secret-looking strings masked,
+ * and the agent's own token by its value (`mask.js`); a tool given a
+ * secrets file — a Read of `.env` — sends no detail but a line saying so.
+ */
+
+
+
+const TITLE_MAX = 200
+const THOUGHT_MAX = 120
+/* The server takes a detail of up to 16 384 characters and keeps 4 096 of
+   it (`server/src/http/runner.ts`): this is what it keeps. */
+const DETAIL_MAX = 4096
+/** The line a detail ends with when it was cut. */
+const CUT_NOTE = '\n… cut'
+/** The steps one run holds while Tuff cannot be reached, as many as the server keeps. */
+const KEPT_MAX = 2000
+const TOO_OLD = 'claude_code_version_too_old'
+
+/** Cut to `max` characters without splitting a surrogate pair. */
+function cut(s, max) {
+  if (s.length <= max) return s
+  let t = s.slice(0, max)
+  if (/[\ud800-\udbff]$/.test(t)) t = t.slice(0, -1)
+  return t
+}
+
+/* A text is cut to this before it is searched for secrets, so a long one
+   costs little; what is past it is never sent anyway. */
+const SEARCHED = DETAIL_MAX + 1024
+
+/* What is read of a text before its escapes are taken out: a terminal's
+   colours can make a few kilobytes of output many more, and what is past
+   this is never sent. */
+const STRIPPED = SEARCHED * 4
+
+/**
+ * A text as it is searched and sent: terminal escapes and control
+ * characters out first (`plain`), so a secret split by a colour code is
+ * whole when it is looked for; then cut short enough to search, and
+ * secrets masked — those that look like one, and each of `secrets` by its
+ * value. `cut` on the result says the text went on past what was kept.
+ */
+const hider = (secrets) => (s) => {
+  if (typeof s !== 'string') return { text: s, cut: false }
+  const p = plain(s.length > STRIPPED ? cut(s, STRIPPED) : s)
+  const over = s.length > STRIPPED || p.length > SEARCHED
+  return { text: mask(cut(p, SEARCHED), secrets, { cut: over }), cut: over }
+}
+
+/** A detail as it is shown: control characters gone, secrets masked, its lines kept, and a line saying so when it was cut. */
+function detailOf(s, hide) {
+  if (typeof s !== 'string') return undefined
+  const h = hide(s)
+  const t = h.text.trim()
+  if (!t) return undefined
+  if (!h.cut && t.length <= DETAIL_MAX) return t
+  return `${cut(t, DETAIL_MAX - CUT_NOTE.length).trimEnd()}${CUT_NOTE}`
+}
+
+/** The first line that says something, without Markdown's marks, as a title — secrets masked first. */
+function lineOf(hide, s, max = TITLE_MAX) {
+  if (typeof s !== 'string') return null
+  for (const line of hide(s).text.split('\n')) {
+    const t = flat(line.replace(/^[\s#>*_-]+|[*_]+$/g, ''), max)
+    if (t) return t
+  }
+  return null
+}
+
+/** The longest path a step carries; past it, none — a cut path names another file. */
+const PATH_MAX = 300
+
+/**
+ * A file a tool touched, as a step may say it: relative to the run's
+ * working folder or a folder added to it, with forward slashes — or
+ * nothing, for a file outside them. Where a file is on the machine is the
+ * machine's.
+ */
+function pathIn(p, dirs = []) {
+  if (typeof p !== 'string' || !p.trim() || !dirs.length) return undefined
+  for (const d of dirs) {
+    if (typeof d !== 'string' || !d) continue
+    const abs = isAbsolute(p) ? resolve(p) : resolve(d, p)
+    const rel = relative(resolve(d), abs)
+    if (!rel || rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) continue
+    const out = rel.split(sep).join('/')
+    return out.length <= PATH_MAX ? out : undefined
+  }
+  return undefined
+}
+
+/**
+ * What a tool did, by its name, for the CLIs that name their tools —
+ * Claude Code's, and the ones Antigravity says: ran a command, changed a
+ * file, read one. Anything else is not said.
+ */
+function actOf(name) {
+  /* An MCP tool is another program's, whatever its name says (`mcp__tuff__edit_doc`). */
+  if (typeof name !== 'string' || name.startsWith('mcp__')) return undefined
+  if (/^(Bash|Shell)$/.test(name) || /(^|_)(run_command|command|shell|terminal)($|_)/i.test(name)) return 'command'
+  if (/^(Edit|Write|MultiEdit|NotebookEdit)$/.test(name) || /(^|_)(write|edit|replace|create_file|delete_file)($|_)/i.test(name))
+    return 'edit'
+  if (/^(Read|NotebookRead)$/.test(name) || /(^|_)(view_file|read_file)($|_)/i.test(name)) return 'read'
+  return undefined
+}
+
+/**
+ * The steps of one run, in order. With full steps a tool's step waits
+ * for its output before it goes, and everything after it waits too, so
+ * the steps still arrive in order; without them nothing waits. `secrets`
+ * are values masked wherever they appear — the agent's own token.
+ */
+class Steps {
+  constructor({ now = () => new Date(), secrets = [], dirs = [] } = {}) {
+    this.dirs = dirs.filter((d) => typeof d === 'string' && d)
+    this.list = []
+    this.seq = 0
+    this.tools = new Map()
+    this.now = now
+    this.last = null
+    this.hide = hider(secrets.filter((s) => typeof s === 'string' && s))
+  }
+
+  /**
+   * A step. `toolId` holds it until its output arrives (`resolve`);
+   * `hold` holds it until `release` says whether it gets its detail.
+   * A tool's step says its name, what it did (`act`) and, for a file
+   * changed or read, the file inside the run's folders (`pathIn`).
+   */
+  add(kind, title, detail, toolId, { hold = false, tool, act, path } = {}) {
+    const t = flat(this.hide(title).text, TITLE_MAX) ?? kind
+    const step = { seq: ++this.seq, kind, title: t, at: this.now().toISOString() }
+    const name = typeof tool === 'string' ? flat(this.hide(tool).text, 100) : null
+    if (name) step.tool = name
+    if (act === 'command' || act === 'edit' || act === 'read') {
+      step.act = act
+      const where = act === 'command' ? undefined : pathIn(path, this.dirs)
+      const shown = where === undefined ? null : flat(this.hide(where).text, PATH_MAX)
+      if (shown && shown === where) step.path = shown
+    }
+    const d = detailOf(detail, this.hide)
+    if (d && d !== t) step.detail = d
+    if (toolId !== undefined) {
+      step.held = true
+      this.tools.set(toolId, step)
+    } else if (hold) step.held = true
+    this.list.push(step)
+    this.last = step
+    /* A step that waits for an output never sent keeps every step after it
+       here: the oldest go past what the server would keep anyway. */
+    if (this.list.length > KEPT_MAX) this.list.splice(0, this.list.length - KEPT_MAX)
+    return step
+  }
+
+  /** A tool's output arrived: it becomes the detail, when there is one, and the step may go. */
+  resolve(toolId, output) {
+    const step = this.tools.get(toolId)
+    if (!step) return
+    this.tools.delete(toolId)
+    const d = detailOf(output, this.hide)
+    if (d) step.detail = d
+    step.held = false
+  }
+
+  /** A held step may go now — with `detail` as its detail, if given. */
+  release(step, detail) {
+    const d = detailOf(detail, this.hide)
+    if (d && d !== step.title) step.detail = d
+    step.held = false
+  }
+
+  /** Up to `max` steps from the front, stopping at one still waiting — unless the run is over. */
+  take(max = 50, all = false) {
+    const out = []
+    while (out.length < max && this.list.length) {
+      const s = this.list[0]
+      if (s.held && !all) break
+      this.list.shift()
+      const { held, ...step } = s
+      out.push(step)
+    }
+    return out
+  }
+
+  /** A batch the server did not take goes back to the front, for the next call. */
+  putBack(batch) {
+    this.list.unshift(...batch)
+    /* The server keeps a run's last 2 000 steps; so does a runner that
+       cannot reach it. */
+    if (this.list.length > KEPT_MAX) this.list.splice(0, this.list.length - KEPT_MAX)
+  }
+
+  get pending() {
+    return this.list.length
+  }
+}
+
+/** A tool result's content, as text: Claude sends a string or a list of blocks. */
+function resultText(content) {
+  if (typeof content === 'string') return content
+  if (!Array.isArray(content)) return undefined
+  return content
+    .map((b) => (b?.type === 'text' && typeof b.text === 'string' ? b.text : b?.type === 'image' ? '[image]' : ''))
+    .filter(Boolean)
+    .join('\n')
+}
+
+const num = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : undefined)
+
+/* The ids of tools seen starting, kept to tell a completion from a tool
+   seen only completed: the oldest forgotten past this many, so a run of
+   a hundred thousand tools holds no more than these. */
+const IDS_MAX = 4096
+function remember(set, id) {
+  set.add(id)
+  if (set.size > IDS_MAX) set.delete(set.values().next().value)
+}
+
+/**
+ * An edit's diff, from what Claude Code says it did beside the tool's
+ * result (`tool_use_result.structuredPatch`): each hunk's head and its
+ * lines, as `diff -u` writes them, without the file's path — where a file
+ * is on the machine is the machine's. Stops once it is longer than will
+ * be searched and sent.
+ */
+function patchText(r) {
+  const hunks = r && typeof r === 'object' && Array.isArray(r.structuredPatch) ? r.structuredPatch : null
+  if (!hunks) return undefined
+  const out = []
+  let size = 0
+  for (const h of hunks) {
+    if (!h || typeof h !== 'object' || !Array.isArray(h.lines)) continue
+    const head = `@@ -${num(h.oldStart) ?? 0},${num(h.oldLines) ?? 0} +${num(h.newStart) ?? 0},${num(h.newLines) ?? 0} @@`
+    for (const l of [head, ...h.lines]) {
+      if (typeof l !== 'string') continue
+      out.push(l)
+      size += l.length + 1
+      if (size > SEARCHED) return out.join('\n')
+    }
+  }
+  return out.length ? out.join('\n') : undefined
+}
+
+/**
+ * One reader per run. `line` takes each line of the CLI's standard output,
+ * `stderr` its standard error; `outcome` says what the run came to, read
+ * from what was seen.
+ */
+function reader(
+  cli,
+  { sendOutput = false, secrets = [], dirs = [], now, onUser = () => {}, onResult = () => {}, onTurn = () => {} } = {},
+) {
+  const steps = new Steps({ now, secrets, dirs })
+  const seen = { session: null, model: null, tokens: null, cost: undefined, result: false, isError: false, errorCode: null, failed: false }
+  /* Full steps, asked again at each step: the Mac app's switch can be
+     turned off while a run goes, and what comes after it is sent as
+     without. `sendOutput` is a boolean, or a function the runner reads
+     the machine's setting through. */
+  const full = typeof sendOutput === 'function' ? () => sendOutput() === true : () => sendOutput === true
+  const firstLine = (s, max) => lineOf(steps.hide, s, max)
+  const toolId = (id) => (full() && typeof id === 'string' ? id : undefined)
+  /* The tools given a secrets file by their own input — a Read's or an
+     Edit's `file_path` (`secretsFile`): their step stays, and its detail
+     says the file was not sent, in place of what it holds. A command's
+     text is never read for one. */
+  const secretTools = new Set()
+  const secretFor = (id, ...paths) => {
+    if (typeof id === 'string' && paths.some(secretsFile)) remember(secretTools, id)
+  }
+  /* A tool's step that waited goes on its output, which is its detail only with full steps on. */
+  const output = (id, out) => {
+    const secret = secretTools.delete(id)
+    steps.resolve(id, full() ? (secret ? NOT_SENT : out) : undefined)
+  }
+  const codexStarted = new Set()
+
+  /* Claude Code's refusal of a version too old for the models is looked
+     for only where Claude Code itself reports an error — its `result`, an
+     `error` event, its standard error — never in what the model said or a
+     tool returned, where anybody's comment could put the same words. */
+  const tooOld = (...texts) => {
+    for (const t of texts) {
+      const s = typeof t === 'string' ? t : t && typeof t === 'object' ? JSON.stringify(t) : ''
+      if (s.includes(TOO_OLD)) seen.errorCode = TOO_OLD
+    }
+  }
+
+  /* A text the model wrote is held until it is known whether it was the
+     last: the final answer is sent whole, any other text as its first line
+     only. Held, it keeps every step after it waiting too, so the order
+     stays. With full steps it is sent whole at once and nothing waits. */
+  let lastText = null
+  const settle = (final) => {
+    if (!lastText) return
+    steps.release(lastText.step, final ? lastText.text : undefined)
+    lastText = null
+  }
+  const text = (s) => {
+    settle(false)
+    if (full()) steps.add('text', firstLine(s), s)
+    else lastText = { step: steps.add('text', firstLine(s), undefined, undefined, { hold: true }), text: s }
+  }
+  /* A thought is its first line, cut to 120, as the title; with full steps the whole of it is the detail. */
+  const thought = (s) => {
+    settle(false)
+    steps.add('thought', firstLine(s, THOUGHT_MAX), full() ? s : undefined)
+  }
+
+  function claude(o) {
+    if (o.type === 'system' && o.subtype === 'init') {
+      seen.session = sessionId(o.session_id) ?? seen.session
+      if (typeof o.model === 'string') seen.model = o.model
+      return
+    }
+    /* A sub-agent's own messages carry the tool call they belong to
+       (`parent_tool_use_id`): they are inside a turn, never the start of one,
+       and never a message of the runner's. */
+    const main = o.parent_tool_use_id === undefined || o.parent_tool_use_id === null
+    if (o.type === 'assistant' && o.message) {
+      /* The model saying something: a turn is under way. */
+      if (main) onTurn()
+      if (!seen.model && typeof o.message.model === 'string') seen.model = o.message.model
+      seen.session = sessionId(o.session_id) ?? seen.session
+      for (const b of Array.isArray(o.message.content) ? o.message.content : []) {
+        if (b?.type === 'thinking' && b.thinking) thought(b.thinking)
+        else if (b?.type === 'text' && b.text) text(b.text)
+        else if (b?.type === 'tool_use') {
+          settle(false)
+          const name = flat(b.name, 100) ?? 'Tool'
+          const what = flat(b.input?.description, TITLE_MAX)
+          steps.add('tool', what ? `${name} — ${what}` : name, undefined, toolId(b.id), {
+            tool: name,
+            act: actOf(name),
+            path: b.input?.file_path ?? b.input?.notebook_path,
+          })
+          secretFor(b.id, b.input?.file_path, b.input?.notebook_path)
+        }
+      }
+      if (typeof o.error === 'string') {
+        settle(false)
+        steps.add('error', firstLine(o.error) ?? 'error')
+      }
+      return
+    }
+    if (o.type === 'user' && o.message) {
+      settle(false)
+      /* Every waiting step goes on its result, whatever the switch says
+         now; an edit's result is its diff, when Claude Code says it. */
+      const results = (Array.isArray(o.message.content) ? o.message.content : []).filter((b) => b?.type === 'tool_result')
+      /* A message of the runner's own, echoed (`--replay-user-messages`):
+         Claude Code took it in. Never a step — its words are people's. */
+      if (!results.length) {
+        if (!main) return
+        const c = o.message.content
+        const said =
+          typeof c === 'string'
+            ? c
+            : Array.isArray(c) && c.length && c.every((b) => b?.type === 'text' && typeof b.text === 'string')
+              ? c.map((b) => b.text).join('\n')
+              : null
+        onUser({ uuid: typeof o.uuid === 'string' ? o.uuid : null, text: said })
+        return
+      }
+      const diff = results.length === 1 ? patchText(o.tool_use_result) : undefined
+      for (const b of results) output(b.tool_use_id, diff ?? resultText(b.content))
+      return
+    }
+    if (o.type === 'result') {
+      seen.result = true
+      seen.isError = o.is_error === true || (typeof o.subtype === 'string' && o.subtype !== 'success')
+      if (seen.isError) tooOld(o.result, o.error, o.errors)
+      settle(!seen.isError)
+      seen.session = sessionId(o.session_id) ?? seen.session
+      /* One result a turn, and a message read after the last turn ended is
+         a turn of its own. Each turn's `usage` is that turn's, so they add
+         up; `total_cost_usd` is the process's so far (Claude Code's docs,
+         "Cost tracking", streaming input), so the latest stands. */
+      seen.cost = num(o.total_cost_usd) ?? seen.cost
+      const u = o.usage ?? {}
+      const t = seen.tokens ?? { input: 0, output: 0 }
+      const add = (k, v) => (num(v) !== undefined ? { [k]: (t[k] ?? 0) + v } : {})
+      seen.tokens = {
+        input: t.input + (num(u.input_tokens) ?? 0),
+        output: t.output + (num(u.output_tokens) ?? 0),
+        ...(t.cache_read !== undefined ? { cache_read: t.cache_read } : {}),
+        ...(t.cache_write !== undefined ? { cache_write: t.cache_write } : {}),
+        ...add('cache_read', u.cache_read_input_tokens),
+        ...add('cache_write', u.cache_creation_input_tokens),
+      }
+      if (o.modelUsage && typeof o.modelUsage === 'object') {
+        const names = Object.keys(o.modelUsage)
+        if (names.length && !seen.model) seen.model = names[0]
+      }
+      if (seen.isError) steps.add('error', firstLine(typeof o.result === 'string' ? o.result : '') ?? o.subtype ?? 'error')
+      onResult()
+      return
+    }
+    if (o.type === 'error') {
+      tooOld(o.error, o.message)
+      settle(false)
+      steps.add('error', firstLine(o.error?.message ?? o.message) ?? 'error')
+    }
+  }
+
+  /* Codex's `exec --json` events, from its `exec_events.rs`. A command's
+     text is its input and stays here, as a Bash command does for Claude:
+     the step says only that a command ran. */
+  function codex(o) {
+    if (o.type === 'thread.started') {
+      seen.session = sessionId(o.thread_id) ?? seen.session
+      return
+    }
+    if (o.type === 'turn.completed') {
+      settle(true)
+      const u = o.usage ?? {}
+      const t = seen.tokens ?? { input: 0, output: 0, cache_read: 0 }
+      t.input += num(u.input_tokens) ?? 0
+      t.output += num(u.output_tokens) ?? 0
+      t.cache_read = (t.cache_read ?? 0) + (num(u.cached_input_tokens) ?? 0)
+      if (num(u.cache_write_input_tokens)) t.cache_write = (t.cache_write ?? 0) + u.cache_write_input_tokens
+      seen.tokens = t
+      seen.result = true
+      return
+    }
+    if (o.type === 'turn.failed') {
+      seen.failed = true
+      tooOld(o.error)
+      settle(false)
+      steps.add('error', firstLine(o.error?.message) ?? 'The turn failed')
+      return
+    }
+    if (o.type === 'error') {
+      tooOld(o.message)
+      settle(false)
+      steps.add('error', firstLine(o.message) ?? 'error')
+      return
+    }
+    const item = o.item
+    if (!item || typeof item !== 'object') return
+    /* Any item after a message means the message was not the last. */
+    settle(false)
+    const id = typeof item.id === 'string' ? item.id : undefined
+    const started = o.type === 'item.started'
+    const completed = o.type === 'item.completed'
+    /* A command or an MCP call is a step when it starts, so the task shows
+       what the agent is doing while it does it; one seen only completed
+       becomes its step then. */
+    const begin = (title, act) => {
+      const said = { tool: title, act }
+      if (started) steps.add('tool', title, undefined, toolId(id), said)
+      else if (completed && !codexStarted.has(id)) steps.add('tool', title, undefined, toolId(id), said)
+    }
+    switch (item.type) {
+      case 'reasoning':
+        if (completed) thought(item.text)
+        break
+      case 'agent_message':
+        if (completed) text(item.text)
+        break
+      case 'command_execution':
+        begin('Shell', 'command')
+        if (completed) output(id, item.aggregated_output)
+        break
+      case 'mcp_tool_call':
+        begin(`mcp__${flat(item.server, 40) ?? 'server'}__${flat(item.tool, 60) ?? 'tool'}`)
+        if (completed) output(id, item.error?.message ?? resultText(item.result?.content))
+        break
+      case 'file_change':
+        if (completed) {
+          const n = Array.isArray(item.changes) ? item.changes.length : 0
+          steps.add('tool', n === 1 ? 'Edit — 1 file' : `Edit — ${n} files`, undefined, undefined, {
+            tool: 'Edit',
+            act: 'edit',
+            path: n === 1 ? item.changes[0]?.path : undefined,
+          })
+        }
+        break
+      case 'web_search':
+        if (completed) steps.add('tool', 'Web search', undefined, undefined, { tool: 'Web search' })
+        break
+      case 'error':
+        if (completed) steps.add('error', firstLine(item.message) ?? 'error')
+        break
+    }
+    if (started && id) remember(codexStarted, id)
+  }
+
+  /* Antigravity's `--output-format stream-json`, as 1.5.18 writes it: an
+     `init` with the conversation's id; `step_update`s, each one step by
+     its index — an `agent_response` whose text comes as `text_delta`s
+     until it is DONE, a `tool` ACTIVE then DONE or ERROR, with its name
+     and `tool_info` (its parameters, output or error); and a `result`
+     with `status`, the `response` and `usage`. It says no thoughts, only
+     how many tokens they took, and no model. An MCP call is
+     `call_mcp_tool` with its server and tool among the parameters, which
+     the step is named by, as Codex's are; every other parameter — a
+     command, a path — stays here. */
+  /* `denied_actions` in its words, by the action's name; one it does not name is left out. */
+  const AGY_DENIED = {
+    command: 'a command',
+    unsandboxed: 'a command',
+    mcp: 'an MCP tool',
+    read_file: 'reading a file',
+    write_file: 'writing a file',
+    read_url: 'the web',
+    execute_url: 'the web',
+  }
+  let agyText = null
+  /* Whether the last thing seen was a text the model wrote: if not, the result's response is the answer. */
+  let agySaid = false
+  const agyStarted = new Set()
+  const agyFlush = () => {
+    if (agyText?.text.trim()) {
+      text(agyText.text)
+      agySaid = true
+    }
+    agyText = null
+  }
+  function agy(o) {
+    if (o.event === 'init') {
+      seen.session = sessionId(o.conversation_id) ?? seen.session
+      return
+    }
+    if (o.event === 'step_update' && o.step_update && typeof o.step_update === 'object') {
+      const u = o.step_update
+      seen.session = sessionId(u.conversation_id) ?? seen.session
+      const index = Number.isInteger(u.step_index) ? u.step_index : null
+      if (u.step_type === 'agent_response') {
+        if (agyText && agyText.index !== index) agyFlush()
+        if (!agyText) agyText = { index, text: '' }
+        /* Held to what is searched and sent: past it a long answer is cut anyway. */
+        if (typeof u.text_delta === 'string' && agyText.text.length <= SEARCHED)
+          agyText.text = cut(agyText.text + u.text_delta, SEARCHED + 1)
+        if (u.state !== 'ACTIVE') agyFlush()
+        return
+      }
+      if (u.step_type === 'tool') {
+        agyFlush()
+        agySaid = false
+        const info = u.tool_info && typeof u.tool_info === 'object' ? u.tool_info : {}
+        const name = flat(u.tool_name ?? info.name, 100) ?? 'Tool'
+        const p = info.parameters && typeof info.parameters === 'object' ? info.parameters : {}
+        const title = name === 'call_mcp_tool' ? `mcp__${flat(p.ServerName, 40) ?? 'server'}__${flat(p.ToolName, 60) ?? 'tool'}` : name
+        const id = index === null ? undefined : `agy:${index}`
+        const done = u.state === 'DONE' || u.state === 'ERROR'
+        if (!id || !agyStarted.has(id)) {
+          const act = name === 'call_mcp_tool' ? undefined : actOf(name)
+          const file = Object.entries(p).find(([k, v]) => /path|file/i.test(k) && typeof v === 'string')?.[1]
+          steps.add('tool', title, undefined, toolId(id), { tool: title, act, path: file })
+          if (id) remember(agyStarted, id)
+        }
+        /* A file's path among its parameters, under whatever name a tool gives it. */
+        secretFor(id, ...Object.entries(p).flatMap(([k, v]) => (/path|file/i.test(k) && typeof v === 'string' ? [v] : [])))
+        if (done && id) output(id, typeof info.output === 'string' ? info.output : info.error?.message)
+      }
+      return
+    }
+    if (o.event === 'result' && o.result && typeof o.result === 'object') {
+      const r = o.result
+      agyFlush()
+      seen.result = true
+      seen.session = sessionId(r.conversation_id) ?? seen.session
+      seen.isError = r.status !== 'SUCCESS' || (typeof r.finished_reason === 'string' && r.finished_reason !== '')
+      /* What it would have asked about, and nobody was there to answer: in
+         1.5.21 the turn ends there, `SUCCESS` with no answer — a run that
+         did not do its work, and is told as one that failed. */
+      const denied = Array.isArray(r.denied_actions)
+        ? [
+            ...new Set(
+              r.denied_actions
+                .map((d) => (typeof d?.action === 'string' && Object.hasOwn(AGY_DENIED, d.action) ? AGY_DENIED[d.action] : null))
+                .filter(Boolean),
+            ),
+          ]
+        : []
+      const answered = typeof r.response === 'string' && r.response.trim() !== ''
+      if (denied.length && !answered && !agySaid) seen.isError = true
+      /* The response, when no text step carried it — it is the answer. */
+      if (!agySaid && answered && !seen.isError) text(r.response)
+      settle(!seen.isError)
+      if (denied.length) steps.add(seen.isError ? 'error' : 'text', `Refused, since nobody can answer during a run: ${denied.join(', ')}`)
+      const u = r.usage ?? {}
+      seen.tokens = {
+        input: num(u.input_tokens) ?? 0,
+        output: num(u.output_tokens) ?? 0,
+        ...(num(u.cache_read_tokens) !== undefined ? { cache_read: u.cache_read_tokens } : {}),
+      }
+      if (seen.isError && !denied.length) {
+        const why = typeof r.error === 'string' ? r.error : r.error?.message
+        steps.add('error', firstLine(why ?? '') ?? (flat(r.finished_reason, 40) ? `Ended: ${flat(r.finished_reason, 40)}` : 'error'))
+      }
+      return
+    }
+    if (o.event === 'error') {
+      agyFlush()
+      settle(false)
+      steps.add('error', firstLine(typeof o.error === 'string' ? o.error : (o.error?.message ?? o.message)) ?? 'error')
+    }
+  }
+
+  return {
+    steps,
+    seen,
+    /* The way in for a program driven over ACP (`acp.js`), whose updates
+       are not lines: the same steps, masking and full-steps rule. */
+    say: {
+      text,
+      thought,
+      settle,
+      toolId,
+      output,
+      full,
+      firstLine,
+      secretFor,
+      /* A line for the terminal, masked as a step's title is. */
+      mask: (s) => (typeof s === 'string' ? steps.hide(s).text : s),
+    },
+    line(l) {
+      let o
+      try {
+        o = JSON.parse(l)
+      } catch {
+        return
+      }
+      if (!o || typeof o !== 'object') return
+      if (cli === 'claude') claude(o)
+      else if (cli === 'agy') agy(o)
+      else codex(o)
+    },
+    stderr(text) {
+      tooOld(text)
+    },
+  }
+}
+return { TITLE_MAX, THOUGHT_MAX, DETAIL_MAX, CUT_NOTE, KEPT_MAX, TOO_OLD, cut, SEARCHED, lineOf, PATH_MAX, pathIn, actOf, Steps, reader }
+})()
+
+/* ---- runner/src/hook.js */
+const __hook_js = (() => {
+const { chmodSync, closeSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } = __node_fs
+const { homedir, hostname } = __node_os
+const { isAbsolute, join } = __node_path
+const { fileURLToPath } = __node_url
+const { DEFAULT_SERVER, flat, isLocalHost, isUuid, sessionId } = __basics_js
+const { actOf, lineOf, Steps, TITLE_MAX } = __stream_js
+/**
+ * Tuff's hook for Claude Code and Codex. One
+ * program for both CLIs and every event: it reads the hook's JSON on its
+ * standard input and, for a session somebody started by hand with an
+ * agent's token in `TUFF_AGENT_TOKEN`, sends Tuff the steps the runner
+ * would have sent, and holds a Stop.
+ *
+ * - **After a tool** (`PostToolUse`, Claude Code's `PostToolUseFailure`) it
+ *   builds the tool's step with the runner's own code (`stream.js`'s
+ *   `Steps`): its name, its own description (*Bash — Run the tests*), what
+ *   it did, the file relative to the session's folder, whether it failed —
+ *   masked, the agent's token by its value. The text the model wrote since
+ *   the last tool goes before it, its first line only. Nothing of the
+ *   tool's output, a file's contents, the tool's input beyond its
+ *   description or the person's prompt is ever read into a step. When the
+ *   tool is Tuff's own `set_status` with a task, the call says so (`bind`),
+ *   and the session's run is that task's from then on. Tuff's answer — has
+ *   somebody pressed Stop — is kept in a file for the hook before a tool.
+ * - **Before a tool** (`PreToolUse`) it reads that file and asks nothing
+ *   over the network, unless the answer is older than twenty seconds. Once
+ *   somebody pressed Stop it refuses every tool but Tuff's `comment`,
+ *   `send_message` and `set_status` — so the agent can still say where it
+ *   got to — and ends the turn after that report, or after a third refused
+ *   call, where the CLI lets a hook do that.
+ * - **At the end of a turn** (`Stop`) it reads the turn's new lines of the
+ *   CLI's own transcript, on the machine, for the tokens it used, and
+ *   sends them with the answer, whole. **At the session's end**
+ *   (`SessionEnd`) it says so.
+ *
+ * The steps themselves go only when the person said so on this machine —
+ * `"send_steps": true` in `~/.config/tuff/hooks.json` — never because the
+ * server asked; without it the calls carry no steps, only what binds the
+ * session to a task, its tokens, its end, and the question about a stop.
+ *
+ * **Anything wrong lets the work through.** A runner's own run
+ * (`TUFF_RUN_ID`, which the runner sets — it sends that run's steps
+ * itself), no token, Tuff down, a timeout, an answer it cannot read, a file
+ * it cannot write: the hook exits 0 and says nothing. A tracker that halts
+ * somebody's work because the tracker is unreachable is worse than one
+ * that misses a step, and what could not be sent is dropped, not queued.
+ *
+ * Plain Node and no dependencies, as the runner is. The plugins in
+ * `agent-plugin/` carry a copy built from this file and what it imports
+ * (`agent-plugin/build.mjs`), so the cleaning is one piece of code.
+ */
+
+
+
+
+
+
+/** How old Tuff's last answer may be before the hook before a tool asks again. */
+const FRESH_MS = 20_000
+/** How long a call to Tuff may take before the hook gives up and lets the work go on. */
+const TIMEOUT_MS = 2000
+/** The most steps one call carries, as the server takes them. */
+const STEPS_MAX = 50
+/** Refused calls after a Stop before the turn is ended. */
+const REFUSALS = 3
+/* A 401 or 403 says this token is not one a hook may send for — a
+   runner's agent, a person's token: the session stops asking for this long. */
+const OFF_MS = 60 * 60 * 1000
+/* What one hook reads of a transcript at a time: a long session is read a
+   piece per call, never whole. */
+const READ_MAX = 8 * 1024 * 1024
+/* What is read of the hook's own input at most. A Write's input is a whole file. */
+const INPUT_MAX = 16 * 1024 * 1024
+/* A session's state file is cleared this long after it was last written. */
+const KEEP_MS = 7 * 24 * 60 * 60 * 1000
+
+/** What the agent is told when Tuff's answer carries no words of its own — the words `set_status` uses. */
+const STOP_WORDS =
+  'A person asked you to stop working on this. Stop now, say in a comment or a message what you did so far, and leave it until somebody mentions you there or gives it to you again.'
+
+/** Tuff's own tools the agent may still call after a Stop, to say where it got to. */
+const REPORT_TOOLS = ['comment', 'send_message', 'set_status']
+/* The CLI's own tool that loads another tool's description before it can
+   be called — Claude Code keeps MCP tools behind `ToolSearch`, Codex
+   behind `tool_search`. Refused, the agent could not reach the tools it
+   reports through. It runs nothing and reads nothing of the machine's. */
+const LOADERS = ['ToolSearch', 'tool_search']
+
+/**
+ * The name each plugin gives Tuff's MCP server, as the CLI puts it in a
+ * tool's name: Claude Code names a plugin's server `plugin_<plugin>_<server>`
+ * (`mcp__plugin_tuff_tuff__set_status`), Codex keeps the server's own name
+ * (`mcp__tuff__set_status`). The plugins pass theirs (`--mcp=`); somebody
+ * who wires the hooks by hand says the name they gave in `TUFF_MCP_NAME`.
+ */
+const PLUGIN_MCP = { claude: 'plugin_tuff_tuff', codex: 'tuff' }
+
+const configDir = (home) => join(home, '.config', 'tuff')
+const stateDir = (home) => join(configDir(home), 'hooks')
+const stateFile = (home, session) => join(stateDir(home), `${session}.json`)
+
+const HANDLE = /^[A-Za-z][A-Za-z0-9]{0,9}-\d{1,9}$/
+/* As long as the server keeps them: a model's name to 80, a version to 40. */
+const MODEL = /^[A-Za-z0-9._:/[\]-]{1,80}$/
+const VERSION = /^\d{1,4}\.\d{1,4}[0-9A-Za-z.+-]{0,30}$/
+
+/** A task as `bind` names it: its id, or a handle like ACM-41. Anything else is no task. */
+function taskRef(v) {
+  if (isUuid(v)) return v.toLowerCase()
+  return typeof v === 'string' && HANDLE.test(v) ? v.toUpperCase() : null
+}
+
+/** Tuff's server, as the runner reads it: https, or http on this machine. */
+function serverOf(v) {
+  try {
+    const u = new URL(typeof v === 'string' && v.trim() ? v.trim() : DEFAULT_SERVER)
+    if (u.protocol === 'https:' || (u.protocol === 'http:' && isLocalHost(u.hostname))) return u.origin
+  } catch {}
+  return null
+}
+
+const arg = (argv, name) => {
+  const out = []
+  for (const a of argv) if (typeof a === 'string' && a.startsWith(`--${name}=`)) out.push(...a.slice(name.length + 3).split(','))
+  return out.map((s) => s.trim()).filter(Boolean)
+}
+
+/**
+ * Which CLI ran the hook, by the runner's names for them — `claude` and
+ * `codex`, which the server takes as they are: the plugin says it
+ * (`--cli=`); otherwise Codex is the one that names a turn.
+ */
+function cliOf(argv, input) {
+  const said = arg(argv, 'cli')[0]
+  if (said === 'codex') return 'codex'
+  if (said === 'claude' || said === 'claude-code') return 'claude'
+  return typeof input?.turn_id === 'string' ? 'codex' : 'claude'
+}
+
+/** The names Tuff's MCP server may have in a tool's name, for this CLI. */
+function tuffNames(argv, env, cli) {
+  const said = [...arg(argv, 'mcp'), ...(typeof env.TUFF_MCP_NAME === 'string' ? env.TUFF_MCP_NAME.split(',') : [])]
+    .map((s) => s.trim())
+    .filter((s) => /^[A-Za-z0-9_.:-]{1,64}$/.test(s))
+  return said.length ? said : [PLUGIN_MCP[cli]]
+}
+
+/**
+ * Which of Tuff's tools a call is — `set_status`, `comment` — told from
+ * another server's tool of the same name by the server's name in the
+ * tool's (`mcp__<server>__<tool>`). A name with characters a CLI does not
+ * keep in a tool's name is tried as it would write it, too.
+ */
+function ownTool(tool, names) {
+  if (typeof tool !== 'string' || !tool.startsWith('mcp__')) return null
+  for (const n of names) {
+    for (const p of new Set([n, n.replace(/[^A-Za-z0-9_-]/g, '_'), n.replace(/[^A-Za-z0-9_]/g, '_')])) {
+      const pre = `mcp__${p}__`
+      if (!tool.startsWith(pre)) continue
+      const t = tool.slice(pre.length)
+      if (/^[a-z][a-z0-9_]{0,59}$/.test(t)) return t
+    }
+  }
+  return null
+}
+
+/**
+ * The files a Codex patch names, from its own header lines — `*** Add
+ * File: x`, `*** Update File: x`, `*** Delete File: x`, `*** Move to: y`.
+ * Only those lines are read: what the patch writes stays here.
+ */
+function patchFiles(patch) {
+  if (typeof patch !== 'string') return []
+  const out = []
+  for (const m of patch.matchAll(/^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$/gm)) {
+    const p = m[1].trim()
+    if (p && !out.includes(p)) out.push(p)
+    if (out.length >= 100) break
+  }
+  return out
+}
+
+/**
+ * Whether a Codex tool failed, from what Codex hands the hook: it runs no
+ * `PostToolUseFailure`. An MCP call says `isError`, and a patch's result
+ * starts with its exit code; a command's result is only what it printed,
+ * so a command is never said to have failed. Read here for that and
+ * nothing else — the result itself is never sent.
+ */
+function codexFailed(tool, response) {
+  if (typeof tool === 'string' && tool.startsWith('mcp__')) return !!response && typeof response === 'object' && response.isError === true
+  if (tool === 'apply_patch' && typeof response === 'string') {
+    const m = /^Exit code: (\d+)/.exec(response)
+    return !!m && m[1] !== '0'
+  }
+  return false
+}
+
+/* The words Tuff sends with a stop, for the model: no control characters, and short. */
+const wordsOf = (w) => {
+  if (typeof w !== 'string') return STOP_WORDS
+  const t = w
+    .replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/g, '')
+    .trim()
+    .slice(0, 1000)
+  return t || STOP_WORDS
+}
+
+/** Tuff's answer, kept to what it may say: whether to stop, who said so, when, and the words. */
+function answerOf(o) {
+  if (!o || typeof o !== 'object' || typeof o.stop !== 'boolean') return null
+  if (!o.stop) return { stop: false }
+  return {
+    stop: true,
+    by_name: flat(o.by_name, 100),
+    at: typeof o.at === 'string' && o.at.length <= 40 ? o.at : null,
+    words: wordsOf(o.words),
+  }
+}
+
+/* -------------------------------------------------------------- the files */
+
+function readJson(path) {
+  try {
+    const v = JSON.parse(readFileSync(path, 'utf8'))
+    return v && typeof v === 'object' && !Array.isArray(v) ? v : null
+  } catch {
+    return null
+  }
+}
+
+/** Whether the person said steps may go: `"send_steps": true` in the machine's own file, nothing else. */
+function sendsSteps(home) {
+  return readJson(join(configDir(home), 'hooks.json'))?.send_steps === true
+}
+
+function ensureDir(home) {
+  const dir = stateDir(home)
+  mkdirSync(dir, { recursive: true, mode: 0o700 })
+  /* Made before by something else, it is still the hook's own folder. */
+  if ((statSync(dir).mode & 0o077) !== 0) chmodSync(dir, 0o700)
+  return dir
+}
+
+const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
+
+/**
+ * The session's state, changed under a lock: hooks for tools that ran at
+ * once run at once too, and two of them would hand out one `seq`. The lock
+ * is a file made exclusively; one older than five seconds was left by a
+ * hook that died, and is taken. Past half a second the change is made
+ * without it — a step out of order is better than a hook that waits.
+ */
+function update(home, session, change) {
+  ensureDir(home)
+  const file = stateFile(home, session)
+  const lock = `${file}.lock`
+  let held = false
+  for (let i = 0; i < 50 && !held; i++) {
+    try {
+      closeSync(openSync(lock, 'wx', 0o600))
+      held = true
+    } catch {
+      try {
+        if (Date.now() - statSync(lock).mtimeMs > 5000) rmSync(lock, { force: true })
+      } catch {}
+      pause(10)
+    }
+  }
+  try {
+    const state = readJson(file) ?? {}
+    const out = change(state)
+    const tmp = `${file}.${process.pid}.tmp`
+    writeFileSync(tmp, JSON.stringify(state), { mode: 0o600 })
+    renameSync(tmp, file)
+    return out
+  } finally {
+    if (held) rmSync(lock, { force: true })
+  }
+}
+
+/** State files and locks nobody wrote for a week, and temporary files a hook that died left. */
+function sweep(home, now = Date.now()) {
+  let dir
+  try {
+    dir = stateDir(home)
+    for (const f of readdirSync(dir)) {
+      if (!/\.(json|lock|tmp)$/.test(f)) continue
+      const p = join(dir, f)
+      const age = now - statSync(p).mtimeMs
+      if (age > KEEP_MS || (!f.endsWith('.json') && age > 60_000)) rmSync(p, { force: true })
+    }
+  } catch {}
+}
+
+/* --------------------------------------------------------- the transcript */
+
+/**
+ * The whole lines of a transcript from `from`, at most `max` bytes of
+ * them, each parsed, with where it starts. `end` is where the next read
+ * starts: after the last whole line, so a line being written is read next
+ * time. A transcript replaced by a shorter one is read from its start.
+ */
+function readLines(path, from = 0, max = READ_MAX) {
+  if (typeof path !== 'string' || !isAbsolute(path) || !path.endsWith('.jsonl')) return null
+  let fd
+  try {
+    fd = openSync(path, 'r')
+  } catch {
+    return null
+  }
+  try {
+    const size = fstatSync(fd).size
+    let at = Number.isInteger(from) && from >= 0 && from <= size ? from : 0
+    const len = Math.min(size - at, max)
+    if (len <= 0) return { end: at, size, lines: [] }
+    const buf = Buffer.alloc(len)
+    readSync(fd, buf, 0, len, at)
+    const last = buf.lastIndexOf(0x0a)
+    /* A line longer than a whole read is passed over, not read for ever. */
+    if (last < 0) return { end: len === max ? at + len : at, size, lines: [] }
+    const lines = []
+    let start = 0
+    while (start <= last) {
+      const nl = buf.indexOf(0x0a, start)
+      if (nl > start) {
+        try {
+          const o = JSON.parse(buf.toString('utf8', start, nl))
+          if (o && typeof o === 'object') lines.push({ pos: at + start, o })
+        } catch {}
+      }
+      start = nl + 1
+    }
+    at += last + 1
+    return { end: at, size, lines }
+  } finally {
+    closeSync(fd)
+  }
+}
+
+const num = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : 0)
+
+/**
+ * What a transcript's lines say: the texts the model wrote (the main
+ * conversation's, not a sub-agent's), the tokens, the CLI's version and
+ * the model. Claude Code writes one line per block of a message, each with
+ * the message's usage, so a message is counted once, by its id, at the
+ * most any of its lines says. Codex writes the session's running total
+ * (`token_count`), so its last total is what is read.
+ */
+function readTranscript(cli, lines) {
+  const texts = []
+  const usage = new Map()
+  let total = null
+  let version = null
+  let model = null
+  for (const { pos, o } of lines) {
+    if (cli === 'codex') {
+      const p = o.payload
+      if (!p || typeof p !== 'object') continue
+      if (o.type === 'session_meta' && typeof p.cli_version === 'string') version = p.cli_version
+      else if (o.type === 'event_msg' && p.type === 'token_count' && p.info?.total_token_usage) total = p.info.total_token_usage
+      else if (o.type === 'response_item' && p.type === 'message' && p.role === 'assistant' && Array.isArray(p.content)) {
+        const t = p.content
+          .filter((b) => b?.type === 'output_text' && typeof b.text === 'string')
+          .map((b) => b.text)
+          .join('\n')
+        if (t.trim()) texts.push({ pos, text: t, at: o.timestamp })
+      }
+      continue
+    }
+    if (typeof o.version === 'string') version = o.version
+    if (o.type !== 'assistant' || !o.message || o.isSidechain === true) continue
+    const m = o.message
+    if (typeof m.model === 'string' && MODEL.test(m.model)) model = m.model
+    if (typeof m.id === 'string' && m.usage && typeof m.usage === 'object') {
+      const was = usage.get(m.id) ?? { input: 0, output: 0, cache_read: 0, cache_write: 0 }
+      usage.set(m.id, {
+        input: Math.max(was.input, num(m.usage.input_tokens)),
+        output: Math.max(was.output, num(m.usage.output_tokens)),
+        cache_read: Math.max(was.cache_read, num(m.usage.cache_read_input_tokens)),
+        cache_write: Math.max(was.cache_write, num(m.usage.cache_creation_input_tokens)),
+      })
+    }
+    for (const b of Array.isArray(m.content) ? m.content : []) {
+      if (b?.type === 'text' && typeof b.text === 'string' && b.text.trim()) texts.push({ pos, text: b.text, at: o.timestamp })
+    }
+  }
+  return { texts, usage, total, version: typeof version === 'string' && VERSION.test(version) ? version : null, model }
+}
+
+const sum = (usage) => {
+  const t = { input: 0, output: 0, cache_read: 0, cache_write: 0 }
+  for (const u of usage.values()) for (const k of Object.keys(t)) t[k] += u[k]
+  return t
+}
+
+/* Codex's running total as the runner counts a turn's (`stream.js`): its input with what was cached in it. */
+const codexTotal = (t) =>
+  t
+    ? {
+        input: num(t.input_tokens),
+        output: num(t.output_tokens),
+        cache_read: num(t.cached_input_tokens),
+        cache_write: num(t.cache_write_input_tokens),
+      }
+    : null
+
+const anyTokens = (u) => !!u && Object.values(u).some((v) => v > 0)
+
+/**
+ * The state's first sight of a session's transcript: where reading starts
+ * — at its end, so a session resumed from yesterday does not send
+ * yesterday's texts — and, for Codex, the running total so far, so the
+ * first turn counted here is counted alone; the version from its first line.
+ */
+function begin(state, cli, path) {
+  if (Number.isInteger(state.text_at)) return
+  const head = readLines(path, 0, 1024 * 1024)
+  const size = head?.size ?? 0
+  const tail = size > 1024 * 1024 ? readLines(path, Math.max(0, size - READ_MAX)) : head
+  const seen = readTranscript(cli, [...(head?.lines ?? []), ...(tail && tail !== head ? tail.lines : [])])
+  if (seen.version) state.cli_version = seen.version
+  if (seen.model) state.model = seen.model
+  state.text_at = size
+  state.usage_at = size
+  if (cli === 'codex') state.codex_total = codexTotal(seen.total)
+}
+
+/* ------------------------------------------------------------- the calls */
+
+async function call(ctx, method, path, body) {
+  try {
+    const res = await ctx.fetch(`${ctx.server}${path}`, {
+      method,
+      headers: { authorization: `Bearer ${ctx.token}`, 'content-type': 'application/json', 'user-agent': 'tuff-hook' },
+      body: body ? JSON.stringify(body) : undefined,
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+      redirect: 'error',
+    })
+    if (res.status === 401 || res.status === 403) return { off: true }
+    if (!res.ok) return null
+    return answerOf(JSON.parse(await res.text()))
+  } catch {
+    return null
+  }
+}
+
+/* What came back, kept for the hook before the next tool; nothing, when nothing could be read. */
+function keep(ctx, answer) {
+  if (!answer) return
+  update(ctx.home, ctx.session, (s) => {
+    if (answer.off) {
+      s.off = ctx.now()
+      return
+    }
+    s.answer = { ...answer, got: ctx.now() }
+    /* Lifted — a person set the agent going there again: the count starts over. */
+    if (!answer.stop) {
+      delete s.refused
+      delete s.report
+    }
+  })
+}
+
+const isOff = (ctx, s) => typeof s.off === 'number' && ctx.now() - s.off < OFF_MS
+
+/** The steps a call carries, numbered in the session's own order. */
+function numbered(state, steps) {
+  const out = steps.slice(-STEPS_MAX)
+  state.seq = Number.isInteger(state.seq) && state.seq >= 0 ? state.seq : 0
+  for (const s of out) s.seq = ++state.seq
+  return out
+}
+
+function stepsFor(ctx) {
+  return new Steps({ now: () => new Date(ctx.now()), secrets: [ctx.token], dirs: ctx.cwd ? [ctx.cwd] : [] })
+}
+
+/* A text the model wrote, as a step: its first line, with the time it was written when the transcript says it. */
+function textStep(steps, t, whole = false) {
+  const step = steps.add('text', lineOf(steps.hide, t.text) ?? 'text', whole ? t.text : undefined)
+  if (typeof t.at === 'string' && !Number.isNaN(Date.parse(t.at))) step.at = new Date(Date.parse(t.at)).toISOString()
+  return step
+}
+
+function body(ctx, state, extra) {
+  return {
+    session: ctx.session,
+    cli: ctx.cli,
+    ...(state.cli_version ? { cli_version: state.cli_version } : {}),
+    machine: ctx.machine,
+    ...(state.model ? { model: state.model } : {}),
+    ...extra,
+  }
+}
+
+/* ------------------------------------------------------------- the events */
+
+function sessionStart(ctx, input) {
+  sweep(ctx.home, ctx.now())
+  update(ctx.home, ctx.session, (s) => {
+    s.cli = ctx.cli
+    if (ctx.cwd) s.cwd = ctx.cwd
+    if (typeof input.model === 'string' && MODEL.test(input.model)) s.model = input.model
+    begin(s, ctx.cli, input.transcript_path)
+  })
+  return null
+}
+
+async function afterTool(ctx, input) {
+  const tool = typeof input.tool_name === 'string' ? input.tool_name : null
+  const own = ownTool(tool, ctx.names)
+  const ti = input.tool_input && typeof input.tool_input === 'object' ? input.tool_input : {}
+  const failed = input.hook_event_name === 'PostToolUseFailure' || (ctx.cli === 'codex' && codexFailed(tool, input.tool_response))
+  const bind = own === 'set_status' && !failed && ti.doing !== null ? taskRef(ti.task) : null
+  /* The session saying it stopped working — `doing: null` — closes its run: the server's own close goes by the agent's one status, which another session of the same agent shares. */
+  const ends = own === 'set_status' && !failed && ti.doing === null
+  const full = sendsSteps(ctx.home)
+
+  const prepared = update(ctx.home, ctx.session, (s) => {
+    if (isOff(ctx, s)) return null
+    s.cli = ctx.cli
+    if (ctx.cwd) s.cwd = ctx.cwd
+    if (typeof input.model === 'string' && MODEL.test(input.model)) s.model = input.model
+    begin(s, ctx.cli, input.transcript_path)
+    /* The report a stopped agent was let through for — its turn ends now, where the CLI allows. */
+    const reported = !!s.report && s.report === input.tool_use_id && !failed
+    if (reported) delete s.report
+    const steps = stepsFor(ctx)
+    const read = readLines(input.transcript_path, s.text_at)
+    if (read) {
+      const seen = readTranscript(ctx.cli, read.lines)
+      if (seen.version) s.cli_version = seen.version
+      if (seen.model) s.model = seen.model
+      if (full) for (const t of seen.texts) textStep(steps, t)
+      s.text_at = read.end
+    }
+    if (full) {
+      const name = flat(tool, 100) ?? 'Tool'
+      const said = { tool: name }
+      let title = name
+      if (ctx.cli === 'codex' && name === 'apply_patch') {
+        /* A patch is an edit of the files it names, as the runner says Codex's file changes. */
+        const files = patchFiles(ti.command)
+        title = files.length === 1 ? 'Edit — 1 file' : `Edit — ${files.length} files`
+        Object.assign(said, { tool: 'Edit', act: 'edit', path: files.length === 1 ? files[0] : undefined })
+      } else {
+        /* Its own description, for the CLI's own tools only: an MCP tool's `description` is what it writes — a task's body. */
+        const what = name.startsWith('mcp__') ? null : flat(ti.description, TITLE_MAX)
+        if (what) title = `${name} — ${what}`
+        Object.assign(said, { act: actOf(name), path: ti.file_path ?? ti.notebook_path })
+      }
+      const step = steps.add(failed ? 'error' : 'tool', title, undefined, undefined, said)
+      /* Started when it did, where the CLI says how long it took. */
+      const took = num(input.duration_ms)
+      if (took) step.at = new Date(ctx.now() - took).toISOString()
+    }
+    const out = numbered(s, steps.take(Number.MAX_SAFE_INTEGER, true))
+    return { payload: body(ctx, s, { ...(bind ? { bind } : {}), steps: out, ...(ends ? { end: true } : {}) }), reported, stop: s.answer }
+  })
+  if (!prepared) return null
+
+  const answer = await call(ctx, 'POST', '/api/hooks/steps', prepared.payload)
+  keep(ctx, answer)
+  /* Claude Code ends the turn from here (`continue: false`); Codex does
+     not — there it puts the words in place of the tool's result and goes
+     on, so it is left alone and the refusals hold. */
+  const stop = answer && !answer.off ? answer : prepared.stop
+  if (prepared.reported && ctx.cli === 'claude' && stop?.stop) return { continue: false, stopReason: stop.words }
+  return null
+}
+
+async function beforeTool(ctx, input) {
+  let state = readJson(stateFile(ctx.home, ctx.session)) ?? {}
+  if (isOff(ctx, state)) return null
+  let answer = state.answer
+  if (!answer || typeof answer.got !== 'number' || ctx.now() - answer.got > FRESH_MS) {
+    const asked = await call(ctx, 'GET', `/api/hooks/stop?session=${encodeURIComponent(ctx.session)}`)
+    keep(ctx, asked)
+    if (asked?.off) return null
+    if (asked) answer = asked
+  }
+  if (answer?.stop !== true) return null
+  const tool = typeof input.tool_name === 'string' ? input.tool_name : null
+  const own = ownTool(tool, ctx.names)
+  const words = wordsOf(answer.words)
+  if (own && REPORT_TOOLS.includes(own)) {
+    if (typeof input.tool_use_id === 'string') update(ctx.home, ctx.session, (s) => void (s.report = input.tool_use_id.slice(0, 200)))
+    return null
+  }
+  if (LOADERS.includes(tool)) return null
+  const refused = update(ctx.home, ctx.session, (s) => (s.refused = (Number.isInteger(s.refused) ? s.refused : 0) + 1))
+  const out = { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: words } }
+  /* Claude Code refuses the call and ends the turn when both are said.
+     Codex ignores `continue: false` before a tool — and with it, the
+     refusal beside it (seen in 0.172.0) — so there it is refused alone. */
+  if (ctx.cli === 'claude' && refused >= REFUSALS) return { continue: false, stopReason: words, ...out }
+  return out
+}
+
+async function turnEnd(ctx, input, end = false) {
+  const full = sendsSteps(ctx.home)
+  const prepared = update(ctx.home, ctx.session, (s) => {
+    if (isOff(ctx, s)) return null
+    begin(s, ctx.cli, input.transcript_path)
+    const steps = stepsFor(ctx)
+    let usage = null
+    const from = Math.min(s.text_at ?? 0, s.usage_at ?? 0)
+    const read = readLines(input.transcript_path, from)
+    if (read) {
+      const seen = readTranscript(ctx.cli, read.lines)
+      if (seen.version) s.cli_version = seen.version
+      if (seen.model) s.model = seen.model
+      if (ctx.cli === 'codex') {
+        /* The running total less what was counted before: this turn's. */
+        const now = codexTotal(seen.total)
+        const was = s.codex_total
+        if (now) {
+          const d = {}
+          for (const k of Object.keys(now)) d[k] = Math.max(0, now[k] - (was?.[k] ?? 0))
+          usage = d
+          s.codex_total = now
+        }
+      } else {
+        /* The messages that started after the last count. */
+        const fresh = new Map()
+        for (const { pos, o } of read.lines)
+          if (pos >= (s.usage_at ?? 0) && typeof o.message?.id === 'string') fresh.set(o.message.id, true)
+        usage = sum(new Map([...seen.usage].filter(([id]) => fresh.has(id))))
+      }
+      if (full && !end) {
+        const texts = seen.texts.filter((t) => t.pos >= (s.text_at ?? 0))
+        const last = typeof input.last_assistant_message === 'string' ? input.last_assistant_message : null
+        /* The answer is the turn's last text, sent whole; the ones before it are their first lines. */
+        if (last !== null && texts.length && texts.at(-1).text.trim() === last.trim()) texts.pop()
+        for (const t of texts) textStep(steps, t)
+        if (last?.trim()) textStep(steps, { text: last }, true)
+      }
+      s.text_at = read.end
+      s.usage_at = read.end
+    }
+    const out = numbered(s, steps.take(Number.MAX_SAFE_INTEGER, true))
+    return body(ctx, s, { steps: out, ...(anyTokens(usage) ? { usage } : {}), ...(end ? { end: true } : {}) })
+  })
+  if (!prepared) return null
+  keep(ctx, await call(ctx, 'POST', '/api/hooks/steps', prepared))
+  return null
+}
+
+/**
+ * One hook call: the CLI's input, and what to answer — `null` for nothing,
+ * which lets the call through. `ctx` is for the tests: the environment,
+ * home, arguments, `fetch` and the clock.
+ */
+async function handle(
+  input,
+  { env = process.env, home, argv = [], fetch = globalThis.fetch, now = () => Date.now(), machine } = {},
+) {
+  if (env.TUFF_RUN_ID) return null
+  const token = typeof env.TUFF_AGENT_TOKEN === 'string' ? env.TUFF_AGENT_TOKEN.trim() : ''
+  if (!token) return null
+  const server = serverOf(env.TUFF_SERVER)
+  if (!server || !input || typeof input !== 'object') return null
+  const session = sessionId(input.session_id)
+  if (!session) return null
+  const cli = cliOf(argv, input)
+  const ctx = {
+    cli,
+    token,
+    server,
+    session,
+    fetch,
+    now,
+    home: home ?? (env.HOME || homedir()),
+    /* The machine's name as the run shows it: no control or format character, which could make one name read as another. */
+    machine: flat((machine ?? hostname()).replace(/[\p{Cc}\p{Cf}]/gu, ''), 100) ?? 'unknown',
+    names: tuffNames(argv, env, cli),
+    cwd: typeof input.cwd === 'string' && isAbsolute(input.cwd) ? input.cwd : null,
+  }
+  switch (input.hook_event_name) {
+    case 'SessionStart':
+      return sessionStart(ctx, input)
+    case 'PreToolUse':
+      return beforeTool(ctx, input)
+    case 'PostToolUse':
+    case 'PostToolUseFailure':
+      return afterTool(ctx, input)
+    case 'Stop':
+      return turnEnd(ctx, input)
+    case 'SessionEnd':
+      return turnEnd(ctx, input, true)
+    default:
+      return null
+  }
+}
+
+function readInput() {
+  return new Promise((resolve) => {
+    const chunks = []
+    let size = 0
+    process.stdin.on('data', (d) => {
+      size += d.length
+      if (size <= INPUT_MAX) chunks.push(d)
+    })
+    process.stdin.on('end', () => resolve(size <= INPUT_MAX ? Buffer.concat(chunks).toString('utf8') : null))
+    process.stdin.on('error', () => resolve(null))
+  })
+}
+
+async function main() {
+  /* Whatever happens, the hook is gone before the CLI's own timeout, having said nothing. */
+  setTimeout(() => process.exit(0), 4500).unref()
+  let out = null
+  try {
+    const text = await readInput()
+    if (text) out = await handle(JSON.parse(text), { argv: process.argv.slice(2) })
+  } catch {
+    out = null
+  }
+  if (out) process.stdout.write(JSON.stringify(out), () => process.exit(0))
+  else process.exit(0)
+}
+
+let entry = false
+try {
+  entry = !!process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))
+} catch {}
+if (entry) main()
+return { FRESH_MS, TIMEOUT_MS, STEPS_MAX, REFUSALS, STOP_WORDS, REPORT_TOOLS, PLUGIN_MCP, configDir, stateDir, stateFile, taskRef, serverOf, cliOf, tuffNames, ownTool, patchFiles, answerOf, sendsSteps, sweep, readLines, readTranscript, handle }
+})()

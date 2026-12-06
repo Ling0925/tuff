@@ -6,18 +6,15 @@
  * server's own address. Anything else is dropped.
  */
 import { allowedKinds, claudeRules, codexLockSet, hookSettings, promptLine } from './approvals.js'
+import { flat, isLocalHost, isUuid, sessionId } from './basics.js'
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+export { flat, isLocalHost, isUuid, sessionId }
+
 const HANDLE = /^[A-Z][A-Z0-9]{0,9}-\d{1,9}$/
 const PATH = /^\/[A-Za-z0-9/_.~-]*$/
 /* A link as `URL` writes it back, with nothing in it that could close a
    quotation or start a new line: what is left is an address and only that. */
 const SAFE_HREF = /^https?:\/\/[A-Za-z0-9.:[\]-]+(\/[A-Za-z0-9/_.~%-]*)?(\?[A-Za-z0-9=&_.~%-]*)?(#[A-Za-z0-9_.~%-]*)?$/
-
-export const isUuid = (v) => typeof v === 'string' && UUID.test(v)
-
-/** Claude Code's and Codex's session ids are both UUIDs. */
-export const sessionId = (v) => (isUuid(v) ? v.toLowerCase() : null)
 
 export const handle = (v) => (typeof v === 'string' && HANDLE.test(v) ? v : null)
 
@@ -74,29 +71,6 @@ export const EFFORT = {
   codex: { low: 'low', medium: 'medium', high: 'high', max: 'max' },
   agy: { low: 'low', medium: 'medium', high: 'high', max: 'max' },
 }
-
-/**
- * One field people wrote, made safe to stand in a prompt — and on a
- * terminal — as data: control characters gone (an escape sequence in a
- * title would otherwise draw on the person's terminal), every run of
- * whitespace one space, no quotes or backticks to close a quotation early,
- * and short. The server's `flat` in `server/src/webhooks.ts` does the same
- * for a routine's text, less the control characters, which a routine never
- * prints.
- */
-export function flat(v, max = 200) {
-  if (typeof v !== 'string') return null
-  const t = v
-    .replace(/[\u0000-\u0008\u000e-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/g, '')
-    .replace(/["'`‘’‚‛“”„‟′″«»]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, max)
-    .trim()
-  return t || null
-}
-
-export const isLocalHost = (host) => host === 'localhost' || host === '127.0.0.1' || host === '[::1]' || host.endsWith('.localhost')
 
 /**
  * The run's address, only on the configured server's own origin, and only

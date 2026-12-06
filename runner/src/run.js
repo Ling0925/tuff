@@ -91,9 +91,18 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
  * the environment (tried in 1.5.18: `${VAR}` reaches the server as
  * written), so its token stays in the runner, which forwards (`proxy.js`), and nothing of
  * Tuff's is in its environment.
+ *
+ * Every CLI is given the run's id as `TUFF_RUN_ID`: Tuff's plugin for
+ * Claude Code and Codex, when the person installed it, runs hooks after
+ * every tool that send the steps of a session started by hand
+ * (`hook.js`), and a hook that sees the
+ * variable exits at once — the runner already sends this run's steps, and
+ * they would arrive twice. One inherited from wherever the runner was
+ * started is dropped, so it names this run and no other.
  */
-export function childEnv(env, cli, token, { preset = 'careful', more = [], allowed = [] } = {}) {
-  const { TUFF_TOKEN, [TOKEN_ENV]: inherited, ...rest } = env
+export function childEnv(env, cli, token, { preset = 'careful', more = [], allowed = [], runId } = {}) {
+  const { TUFF_TOKEN, [TOKEN_ENV]: inherited, TUFF_RUN_ID: outer, ...kept } = env
+  const rest = typeof runId === 'string' && runId ? { ...kept, TUFF_RUN_ID: runId } : kept
   /* Every CLI, git's lock on pushing unless a person approved one for
      this run (`approvals.js`). */
   if (cli === 'codex') return gitLock({ ...rest, [TOKEN_ENV]: token }, allowed)
@@ -1052,7 +1061,7 @@ export function startRun({
       if (!spawnError && !missing && a && !stopped && !closed)
         child = spawn(cli.path, a, {
           cwd: settings.dir,
-          env: childEnv(env, settings.cli, settings.token, { preset: settings.preset, more: acpMore, allowed }),
+          env: childEnv(env, settings.cli, settings.token, { preset: settings.preset, more: acpMore, allowed, runId: id }),
           stdio: [acp || input ? 'pipe' : 'ignore', 'pipe', 'pipe'],
           detached: process.platform !== 'win32',
           shell: false,

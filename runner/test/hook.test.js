@@ -1,0 +1,661 @@
+/**
+ * The CLI hooks of Tuff's plugin (`src/hook.js`).
+ * The inputs are the shapes Claude Code 2.1.337 and Codex 0.172.0 were seen
+ * handing their hooks (the spec's "What the CLIs hand a hook"), trimmed.
+ */
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { existsSync, mkdirSync, readFileSync, statSync, utimesSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
+import { FRESH_MS, handle, ownTool, patchFiles, REFUSALS, stateDir, stateFile, sweep, taskRef } from '../src/hook.js'
+import { childEnv } from '../src/run.js'
+import { tmp } from './helpers.js'
+
+const TOKEN = 'tok_agent_secret_value_123456789'
+const SESSION = '171a8715-ee65-4013-aceb-2d1f72202ca4'
+const CODEX_SESSION = '01a24ad3-9037-7d11-b727-2834b9bd1600'
+const STOP = { stop: true, by_name: 'Yuri', at: '2026-12-06T10:00:00Z', words: 'Yuri asked you to stop. Comment what you did.' }
+
+/** A home with the person's choice about steps, and a fake Tuff that answers as told and keeps what it was sent. */
+function setup({ steps = true, answer = { stop: false }, status = 200 } = {}) {
+  const home = tmp()
+  const cwd = tmp()
+  if (steps !== null) {
+    mkdirSync(join(home, '.config', 'tuff'), { recursive: true })
+    writeFileSync(join(home, '.config', 'tuff', 'hooks.json'), JSON.stringify({ send_steps: steps }))
+  }
+  const calls = []
+  const tuff = { answer, status, throws: null, raw: null }
+  const fetch = async (url, init) => {
+    calls.push({ url, method: init.method, auth: init.headers.authorization, body: init.body ? JSON.parse(init.body) : null })
+    if (tuff.throws) throw tuff.throws
+    return {
+      ok: tuff.status >= 200 && tuff.status < 300,
+      status: tuff.status,
+      text: async () => tuff.raw ?? JSON.stringify(tuff.answer),
+    }
+  }
+  let clock = Date.parse('2026-12-06T10:00:00Z')
+  const ctx = (extra = {}) => ({
+    env: { TUFF_AGENT_TOKEN: TOKEN, ...extra.env },
+    home,
+    argv: extra.argv ?? ['--cli=claude', '--mcp=plugin_tuff_tuff'],
+    fetch,
+    now: () => clock,
+    machine: 'laptop',
+  })
+  return {
+    home,
+    cwd,
+    calls,
+    tuff,
+    ctx,
+    tick: (ms) => (clock += ms),
+    posts: () => calls.filter((c) => c.method === 'POST').map((c) => c.body),
+  }
+}
+
+const claude = (cwd, extra) => ({
+  session_id: SESSION,
+  cwd,
+  transcript_path: join(cwd, 'none.jsonl'),
+  permission_mode: 'default',
+  ...extra,
+})
+const codex = (cwd, extra) => ({
+  session_id: CODEX_SESSION,
+  turn_id: '01a24ad3-907f-7301-b27e-0e6a9882dcd3',
+  cwd,
+  transcript_path: join(cwd, 'rollout.jsonl'),
+  model: 'gpt-5.5',
+  permission_mode: 'bypassPermissions',
+  ...extra,
+})
+const CODEX = ['--cli=codex', '--mcp=tuff']
+
+const everything = (o) => JSON.stringify(o)
+
+test('a runner’s own run, no token, or a session id that is not one: nothing is sent and nothing answered', async () => {
+  const t = setup()
+  const input = claude(t.cwd, { hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command: 'ls' } })
+  assert.equal(await handle(input, t.ctx({ env: { TUFF_RUN_ID: 'run-1' } })), null)
+  assert.equal(await handle(input, { ...t.ctx(), env: {} }), null)
+  assert.equal(await handle({ ...input, session_id: '../../etc/passwd' }, t.ctx()), null)
+  assert.equal(
+    await handle(input, t.ctx({ env: { TUFF_SERVER: 'http://example.com' } })),
+    null,
+    'the token never goes over plain http to another machine',
+  )
+  assert.equal(t.calls.length, 0)
+})
+
+test('after a Claude Code tool: its name and own description, what it did, the file inside the folder — never its input, its output or the token', async () => {
+  const t = setup()
+  writeFileSync(join(t.cwd, '.env'), 'X=1')
+  await handle(
+    claude(t.cwd, {
+      hook_event_name: 'PostToolUse',
+      tool_name: 'Bash',
+      tool_input: { command: `curl -H "Authorization: Bearer ${TOKEN}" https://x`, description: `Run the tests with ${TOKEN}` },
+      tool_response: { stdout: 'PASSWORD=hunter2 all output', stderr: '' },
+      tool_use_id: 'toolu_1',
+      duration_ms: 83,
+    }),
+    t.ctx(),
+  )
+  await handle(
+    claude(t.cwd, {
+      hook_event_name: 'PostToolUse',
+      tool_name: 'Read',
+      tool_input: { file_path: join(t.cwd, 'src', 'a.js') },
+      tool_response: { type: 'text', file: { filePath: join(t.cwd, 'src', 'a.js'), content: 'const secretContent = 1' } },
+      tool_use_id: 'toolu_2',
+    }),
+    t.ctx(),
+  )
+  await handle(
+    claude(t.cwd, {
+      hook_event_name: 'PostToolUse',
+      tool_name: 'Read',
+      tool_input: { file_path: '/etc/hosts' },
+      tool_response: 'x',
+      tool_use_id: 't3',
+    }),
+    t.ctx(),
+  )
+  const [a, b, c] = t.posts()
+  assert.equal(a.session, SESSION)
+  assert.equal(a.cli, 'claude')
+  assert.equal(a.machine, 'laptop')
+  assert.equal(a.steps.length, 1)
+  const s = a.steps[0]
+  assert.equal(s.kind, 'tool')
+  assert.equal(s.tool, 'Bash')
+  assert.equal(s.act, 'command')
+  assert.equal(s.title, 'Bash — Run the tests with •••')
+  assert.equal(s.seq, 1)
+  assert.equal(s.detail, undefined)
+  assert.equal(s.at, new Date(Date.parse('2026-12-06T10:00:00Z') - 83).toISOString(), 'a tool’s step starts when the tool did')
+  assert.deepEqual(
+    { title: b.steps[0].title, act: b.steps[0].act, path: b.steps[0].path, seq: b.steps[0].seq },
+    { title: 'Read', act: 'read', path: 'src/a.js', seq: 2 },
+  )
+  assert.equal(c.steps[0].path, undefined, 'a file outside the session’s folder is not named')
+  const all = everything(t.calls.map((c) => [c.url, c.body]))
+  for (const leak of [TOKEN.slice(4), 'curl', 'hunter2', 'all output', 'secretContent', '/etc/hosts', t.cwd])
+    assert.ok(!all.includes(leak), leak)
+  assert.ok(t.calls.every((x) => x.auth === `Bearer ${TOKEN}`))
+  assert.equal(t.calls[0].url, 'https://usetuff.com/api/hooks/steps')
+})
+
+test('a tool that failed is an error step, and what it said is not sent', async () => {
+  const t = setup()
+  await handle(
+    claude(t.cwd, {
+      hook_event_name: 'PostToolUseFailure',
+      tool_name: 'Read',
+      tool_input: { file_path: join(t.cwd, 'missing.txt') },
+      tool_use_id: 'toolu_9',
+      error: `File does not exist. Note: your current working directory is ${t.cwd}.`,
+      is_interrupt: false,
+    }),
+    t.ctx(),
+  )
+  const [p] = t.posts()
+  assert.deepEqual(
+    { kind: p.steps[0].kind, title: p.steps[0].title, path: p.steps[0].path },
+    { kind: 'error', title: 'Read', path: 'missing.txt' },
+  )
+  assert.ok(!everything(p).includes('does not exist'))
+})
+
+test('an MCP tool’s `description` is what it writes, not a description of the call: never its title', async () => {
+  const t = setup()
+  await handle(
+    claude(t.cwd, {
+      hook_event_name: 'PostToolUse',
+      tool_name: 'mcp__plugin_tuff_tuff__create_task',
+      tool_input: { title: 'x', description: 'The private body of a task' },
+      tool_response: [],
+      tool_use_id: 't',
+    }),
+    t.ctx(),
+  )
+  assert.equal(t.posts()[0].steps[0].title, 'mcp__plugin_tuff_tuff__create_task')
+  assert.ok(!everything(t.calls.map((c) => [c.url, c.body])).includes('private body'))
+})
+
+test('steps off — the default — sends no steps, but still binds, ends and asks about a stop', async () => {
+  for (const steps of [null, false]) {
+    const t = setup({ steps })
+    await handle(
+      claude(t.cwd, {
+        hook_event_name: 'PostToolUse',
+        tool_name: 'Bash',
+        tool_input: { command: 'ls', description: 'List' },
+        tool_response: {},
+        tool_use_id: 'a',
+      }),
+      t.ctx(),
+    )
+    await handle(
+      claude(t.cwd, {
+        hook_event_name: 'PostToolUse',
+        tool_name: 'mcp__plugin_tuff_tuff__set_status',
+        tool_input: { task: 'ACM-41', doing: 'x' },
+        tool_response: [],
+        tool_use_id: 'b',
+      }),
+      t.ctx(),
+    )
+    const [a, b] = t.posts()
+    assert.deepEqual(a.steps, [])
+    assert.deepEqual(b.steps, [])
+    assert.equal(b.bind, 'ACM-41')
+  }
+})
+
+test('bind: only Tuff’s own set_status with a task — not another server’s set_status — and doing null ends the session’s run', async () => {
+  const t = setup()
+  const post = (tool_name, tool_input, extra = {}) =>
+    handle(claude(t.cwd, { hook_event_name: 'PostToolUse', tool_name, tool_input, tool_response: [], tool_use_id: 'x' }), t.ctx(extra))
+  await post('mcp__plugin_tuff_tuff__set_status', { task: 'acm-41', doing: 'reading' })
+  await post('mcp__linear__set_status', { task: 'ACM-42', doing: 'reading' })
+  await post('mcp__plugin_tuff_tuff__set_status', { task: 'not a task; rm -rf', doing: 'x' })
+  await post('mcp__plugin_tuff_tuff__set_status', { task: 'ACM-41', doing: null })
+  await post(
+    'mcp__tuff-agent__set_status',
+    { task: 'ACM-43', doing: 'x' },
+    { argv: ['--cli=claude'], env: { TUFF_MCP_NAME: 'tuff-agent' } },
+  )
+  const p = t.posts()
+  assert.equal(p[0].bind, 'ACM-41')
+  assert.equal(p[1].bind, undefined)
+  assert.equal(p[2].bind, undefined)
+  assert.equal(p[3].bind, undefined)
+  assert.equal(p[3].end, true)
+  assert.equal(p[0].end, undefined)
+  assert.equal(p[4].bind, 'ACM-43', 'a server wired by hand is named in TUFF_MCP_NAME')
+})
+
+test('ownTool and taskRef read names and tasks strictly', () => {
+  assert.equal(ownTool('mcp__plugin_tuff_tuff__comment', ['plugin_tuff_tuff']), 'comment')
+  assert.equal(ownTool('mcp__plugin_tuff_tuff_x__comment', ['plugin_tuff_tuff']), null)
+  assert.equal(ownTool('Bash', ['tuff']), null)
+  assert.equal(ownTool('mcp__tuff_agent__comment', ['tuff.agent']), 'comment')
+  assert.equal(taskRef('7f1c0f7e-1111-4222-8333-444455556666'), '7f1c0f7e-1111-4222-8333-444455556666')
+  assert.equal(taskRef('acm-41'), 'ACM-41')
+  assert.equal(taskRef('ACM 41'), null)
+  assert.deepEqual(patchFiles('*** Begin Patch\n*** Update File: a/b.js\n@@\n-x\n+SECRET\n*** Add File: c.txt\n+y\n*** End Patch\n'), [
+    'a/b.js',
+    'c.txt',
+  ])
+})
+
+test('Codex: a command, a patch by the files it names, an MCP call by its name, and its own set_status binds', async () => {
+  const t = setup()
+  const post = (tool_name, tool_input, tool_response) =>
+    handle(
+      codex(t.cwd, { hook_event_name: 'PostToolUse', tool_name, tool_input, tool_response, tool_use_id: 'call_1' }),
+      t.ctx({ argv: CODEX }),
+    )
+  await post('Bash', { command: 'cat .env' }, 'API_KEY=abc\n')
+  await post(
+    'apply_patch',
+    { command: '*** Begin Patch\n*** Add File: note.txt\n+PATCH_CONTENT\n*** End Patch\n' },
+    'Exit code: 0\nOutput:\nSuccess.',
+  )
+  await post(
+    'apply_patch',
+    { command: '*** Begin Patch\n*** Update File: a.txt\n*** Update File: b.txt\n*** End Patch\n' },
+    'Exit code: 1\nfailed',
+  )
+  await post('mcp__tuff__set_status', { task: 'ABC-1', doing: 'probing' }, { content: [{ type: 'text', text: 'ok' }] })
+  await post('mcp__other__thing', {}, { content: [], isError: true })
+  const p = t.posts()
+  assert.equal(p[0].cli, 'codex')
+  assert.equal(p[0].model, 'gpt-5.5')
+  assert.deepEqual(
+    p[0].steps.map((s) => [s.kind, s.title, s.act]),
+    [['tool', 'Bash', 'command']],
+  )
+  assert.deepEqual(
+    p[1].steps.map((s) => [s.title, s.tool, s.act, s.path]),
+    [['Edit — 1 file', 'Edit', 'edit', 'note.txt']],
+  )
+  assert.deepEqual(
+    p[2].steps.map((s) => [s.kind, s.title, s.path]),
+    [['error', 'Edit — 2 files', undefined]],
+  )
+  assert.equal(p[3].bind, 'ABC-1')
+  assert.equal(p[3].steps[0].title, 'mcp__tuff__set_status')
+  assert.equal(p[4].steps[0].kind, 'error')
+  for (const leak of ['cat .env', 'API_KEY', 'PATCH_CONTENT'])
+    assert.ok(!everything(t.calls.map((c) => [c.url, c.body])).includes(leak), leak)
+  assert.deepEqual(
+    p.map((x) => x.steps[0].seq),
+    [1, 2, 3, 4, 5],
+  )
+})
+
+/* Claude Code's transcript as 2.1.337 writes it: one line per block, each with its message's usage. */
+const ccLine = (o) =>
+  JSON.stringify({
+    parentUuid: null,
+    isSidechain: false,
+    version: '2.1.337',
+    sessionId: SESSION,
+    timestamp: '2026-12-06T10:00:01.000Z',
+    ...o,
+  })
+const ccAssistant = (
+  id,
+  content,
+  usage = { input_tokens: 2, output_tokens: 10, cache_read_input_tokens: 100, cache_creation_input_tokens: 5 },
+  extra = {},
+) => ccLine({ type: 'assistant', message: { id, model: 'claude-haiku-5-5', role: 'assistant', content, usage }, ...extra })
+
+test('Claude Code’s texts: the first line while it works, the answer whole at the end; tokens once per message', async () => {
+  const t = setup()
+  const path = join(t.cwd, 'session.jsonl')
+  writeFileSync(path, '')
+  await handle(claude(t.cwd, { hook_event_name: 'SessionStart', transcript_path: path, source: 'startup' }), t.ctx())
+  writeFileSync(
+    path,
+    [
+      ccLine({ type: 'user', message: { role: 'user', content: 'the person’s own prompt, never sent' } }),
+      ccAssistant('msg_1', [{ type: 'text', text: `Looking first.\nThen ${TOKEN} and more` }]),
+      ccAssistant('msg_1', [{ type: 'tool_use', id: 'toolu_1', name: 'Bash', input: { command: 'ls' } }]),
+      ccAssistant('msg_sub', [{ type: 'text', text: 'A sub-agent’s words' }], undefined, { isSidechain: true }),
+      '',
+    ].join('\n'),
+  )
+  await handle(
+    claude(t.cwd, {
+      hook_event_name: 'PostToolUse',
+      transcript_path: path,
+      tool_name: 'Bash',
+      tool_input: { command: 'ls', description: 'List' },
+      tool_response: {},
+      tool_use_id: 'toolu_1',
+    }),
+    t.ctx(),
+  )
+  const answer = `Done.\nThe key was ${TOKEN}.`
+  writeFileSync(
+    path,
+    `${ccAssistant('msg_2', [{ type: 'text', text: answer }], { input_tokens: 3, output_tokens: 20, cache_read_input_tokens: 200, cache_creation_input_tokens: 0 })}\n`,
+    { flag: 'a' },
+  )
+  await handle(
+    claude(t.cwd, { hook_event_name: 'Stop', transcript_path: path, stop_hook_active: false, last_assistant_message: answer }),
+    t.ctx(),
+  )
+  const [during, end] = t.posts()
+  assert.deepEqual(
+    during.steps.map((s) => [s.kind, s.title, s.detail]),
+    [
+      ['text', 'Looking first.', undefined],
+      ['tool', 'Bash — List', undefined],
+    ],
+  )
+  assert.equal(during.steps[0].at, '2026-12-06T10:00:01.000Z')
+  assert.equal(during.cli_version, '2.1.337')
+  assert.equal(during.model, 'claude-haiku-5-5')
+  assert.deepEqual(
+    end.steps.map((s) => [s.kind, s.title, s.detail]),
+    [['text', 'Done.', 'Done.\nThe key was •••.']],
+  )
+  assert.deepEqual(end.usage, { input: 5, output: 30, cache_read: 300, cache_write: 5 }, 'msg_1 counted once, the sub-agent’s not at all')
+  for (const leak of ['own prompt', 'sub-agent', TOKEN]) assert.ok(!everything(t.calls.map((c) => [c.url, c.body])).includes(leak), leak)
+})
+
+test('a resumed session starts reading at the transcript’s end: yesterday’s texts and tokens are not sent again', async () => {
+  const t = setup()
+  const path = join(t.cwd, 'old.jsonl')
+  writeFileSync(path, `${ccAssistant('msg_old', [{ type: 'text', text: 'Yesterday' }])}\n`)
+  await handle(claude(t.cwd, { hook_event_name: 'SessionStart', transcript_path: path, source: 'resume' }), t.ctx())
+  writeFileSync(path, `${ccAssistant('msg_new', [{ type: 'text', text: 'Today' }])}\n`, { flag: 'a' })
+  await handle(claude(t.cwd, { hook_event_name: 'Stop', transcript_path: path, last_assistant_message: 'Today' }), t.ctx())
+  const [p] = t.posts()
+  assert.deepEqual(
+    p.steps.map((s) => s.title),
+    ['Today'],
+  )
+  assert.deepEqual(p.usage, { input: 2, output: 10, cache_read: 100, cache_write: 5 })
+})
+
+/* Codex's rollout as 0.172.0 writes it: the session's running total in each `token_count`. */
+const cxTotal = (input, cached, output) =>
+  JSON.stringify({
+    type: 'event_msg',
+    payload: {
+      type: 'token_count',
+      info: { total_token_usage: { input_tokens: input, cached_input_tokens: cached, cache_write_input_tokens: 0, output_tokens: output } },
+    },
+  })
+
+test('Codex’s tokens are each turn’s: the running total less what the turn before had', async () => {
+  const t = setup()
+  const path = join(t.cwd, 'rollout.jsonl')
+  writeFileSync(path, `${JSON.stringify({ type: 'session_meta', payload: { id: CODEX_SESSION, cli_version: '0.172.0' } })}\n`)
+  const ctx = t.ctx({ argv: CODEX })
+  await handle(codex(t.cwd, { hook_event_name: 'SessionStart', source: 'startup' }), ctx)
+  writeFileSync(path, `${cxTotal(100, 40, 7)}\n${cxTotal(200, 80, 14)}\n`, { flag: 'a' })
+  await handle(codex(t.cwd, { hook_event_name: 'Stop', last_assistant_message: 'One.' }), ctx)
+  writeFileSync(path, `${cxTotal(350, 100, 30)}\n`, { flag: 'a' })
+  await handle(codex(t.cwd, { hook_event_name: 'Stop', last_assistant_message: 'Two.' }), ctx)
+  const [a, b] = t.posts()
+  assert.equal(a.cli_version, '0.172.0')
+  assert.deepEqual(a.usage, { input: 200, output: 14, cache_read: 80, cache_write: 0 })
+  assert.deepEqual(b.usage, { input: 150, output: 16, cache_read: 20, cache_write: 0 })
+  assert.deepEqual(
+    b.steps.map((s) => s.title),
+    ['Two.'],
+  )
+})
+
+test('SessionEnd says the end', async () => {
+  const t = setup()
+  await handle(claude(t.cwd, { hook_event_name: 'SessionEnd', reason: 'other' }), t.ctx())
+  assert.equal(t.posts()[0].end, true)
+  assert.deepEqual(t.posts()[0].steps, [])
+})
+
+test('before a tool: asks Tuff only when its last answer is older than twenty seconds', async () => {
+  const t = setup()
+  const pre = (tool_name = 'Bash') =>
+    handle(claude(t.cwd, { hook_event_name: 'PreToolUse', tool_name, tool_input: { command: 'ls' }, tool_use_id: 'p' }), t.ctx())
+  assert.equal(await pre(), null)
+  assert.equal(t.calls.length, 1)
+  assert.equal(t.calls[0].method, 'GET')
+  assert.equal(t.calls[0].url, `https://usetuff.com/api/hooks/stop?session=${SESSION}`)
+  t.tick(FRESH_MS - 1000)
+  assert.equal(await pre(), null)
+  assert.equal(t.calls.length, 1, 'a fresh answer is read from the file')
+  t.tick(2000)
+  await pre()
+  assert.equal(t.calls.length, 2)
+})
+
+test('Claude Code after a Stop: every tool refused but Tuff’s report tools and ToolSearch; the turn ends after the report, or the third refusal', async () => {
+  const t = setup({ answer: STOP })
+  const pre = (tool_name, tool_use_id = 'p') =>
+    handle(claude(t.cwd, { hook_event_name: 'PreToolUse', tool_name, tool_input: {}, tool_use_id }), t.ctx())
+  const deny = await pre('Bash')
+  assert.deepEqual(deny, {
+    hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: STOP.words },
+  })
+  assert.equal(await pre('ToolSearch'), null)
+  /* Another server's comment is not Tuff's: refused, the second time, and the turn goes on. */
+  const second = await pre('mcp__linear__comment')
+  assert.equal(second.hookSpecificOutput.permissionDecision, 'deny')
+  assert.equal(second.continue, undefined)
+  const third = await pre('Write')
+  assert.equal(third.continue, false)
+  assert.equal(third.stopReason, STOP.words)
+  assert.equal(third.hookSpecificOutput.permissionDecision, 'deny')
+  assert.equal(await pre('mcp__plugin_tuff_tuff__comment', 'toolu_report'), null)
+  const after = await handle(
+    claude(t.cwd, {
+      hook_event_name: 'PostToolUse',
+      tool_name: 'mcp__plugin_tuff_tuff__comment',
+      tool_input: { task: 'ACM-1', body: 'what I did' },
+      tool_response: [],
+      tool_use_id: 'toolu_report',
+    }),
+    t.ctx(),
+  )
+  assert.deepEqual(after, { continue: false, stopReason: STOP.words })
+  assert.ok(!everything(t.calls.map((c) => [c.url, c.body])).includes('what I did'), 'the report itself is Tuff’s through MCP, not a step')
+})
+
+test('the set_status that first hears of the stop is not the report: the agent still gets to say where it got to', async () => {
+  const t = setup()
+  t.tuff.answer = STOP
+  const out = await handle(
+    claude(t.cwd, {
+      hook_event_name: 'PostToolUse',
+      tool_name: 'mcp__plugin_tuff_tuff__set_status',
+      tool_input: { task: 'A-1', doing: 'x' },
+      tool_response: [],
+      tool_use_id: 'first',
+    }),
+    t.ctx(),
+  )
+  assert.equal(out, null)
+})
+
+test('Codex after a Stop: refused alone, never with continue: false, which Codex lets the call through with', async () => {
+  const t = setup({ answer: STOP })
+  const ctx = t.ctx({ argv: CODEX })
+  for (let i = 0; i < REFUSALS + 1; i++) {
+    const out = await handle(
+      codex(t.cwd, { hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'ls' }, tool_use_id: `c${i}` }),
+      ctx,
+    )
+    assert.equal(out.hookSpecificOutput.permissionDecision, 'deny')
+    assert.equal(out.continue, undefined)
+  }
+  assert.equal(
+    await handle(
+      codex(t.cwd, { hook_event_name: 'PreToolUse', tool_name: 'mcp__tuff__send_message', tool_input: {}, tool_use_id: 'r' }),
+      ctx,
+    ),
+    null,
+  )
+  assert.equal(
+    await handle(codex(t.cwd, { hook_event_name: 'PreToolUse', tool_name: 'tool_search', tool_input: {}, tool_use_id: 's' }), ctx),
+    null,
+  )
+  const after = await handle(
+    codex(t.cwd, {
+      hook_event_name: 'PostToolUse',
+      tool_name: 'mcp__tuff__send_message',
+      tool_input: {},
+      tool_response: { content: [] },
+      tool_use_id: 'r',
+    }),
+    ctx,
+  )
+  assert.equal(after, null)
+})
+
+test('a stop lifted starts the count over', async () => {
+  const t = setup({ answer: STOP })
+  const pre = () => handle(claude(t.cwd, { hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: {}, tool_use_id: 'p' }), t.ctx())
+  await pre()
+  await pre()
+  t.tuff.answer = { stop: false }
+  t.tick(FRESH_MS + 1)
+  assert.equal(await pre(), null)
+  t.tuff.answer = STOP
+  t.tick(FRESH_MS + 1)
+  assert.equal((await pre()).continue, undefined, 'one refusal since, not three')
+})
+
+test('Tuff down, slow, failing or answering nonsense: every call goes through, and the last good answer stands', async () => {
+  for (const fault of ['throws', 'status', 'garbage', 'shape']) {
+    const t = setup()
+    if (fault === 'throws') t.tuff.throws = new Error('ECONNREFUSED')
+    if (fault === 'status') t.tuff.status = 502
+    if (fault === 'garbage') t.tuff.raw = '<html>'
+    if (fault === 'shape') t.tuff.raw = JSON.stringify({ stop: 'yes' })
+    assert.equal(
+      await handle(claude(t.cwd, { hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: {}, tool_use_id: 'a' }), t.ctx()),
+      null,
+      fault,
+    )
+    assert.equal(
+      await handle(
+        claude(t.cwd, { hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: {}, tool_response: {}, tool_use_id: 'a' }),
+        t.ctx(),
+      ),
+      null,
+      fault,
+    )
+    const state = JSON.parse(readFileSync(stateFile(t.home, SESSION), 'utf8'))
+    assert.equal(state.answer, undefined, fault)
+  }
+})
+
+test('a 403 — a runner’s agent, a person’s token — stops the session asking', async () => {
+  const t = setup({ status: 403 })
+  await handle(
+    claude(t.cwd, { hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: {}, tool_response: {}, tool_use_id: 'a' }),
+    t.ctx(),
+  )
+  await handle(claude(t.cwd, { hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: {}, tool_use_id: 'b' }), t.ctx())
+  await handle(claude(t.cwd, { hook_event_name: 'Stop', last_assistant_message: 'x' }), t.ctx())
+  assert.equal(t.calls.length, 1)
+})
+
+test('the state is the person’s alone, and old state is swept', async () => {
+  const t = setup()
+  await handle(claude(t.cwd, { hook_event_name: 'SessionStart', source: 'startup' }), t.ctx())
+  assert.equal(statSync(stateDir(t.home)).mode & 0o777, 0o700)
+  assert.equal(statSync(stateFile(t.home, SESSION)).mode & 0o777, 0o600)
+  const old = join(stateDir(t.home), '0ab1379e-47a8-493a-be88-1be8d1e21477.json')
+  writeFileSync(old, '{}')
+  const week = (Date.now() - 8 * 24 * 3600 * 1000) / 1000
+  utimesSync(old, week, week)
+  sweep(t.home)
+  assert.ok(!existsSync(old))
+  assert.ok(existsSync(stateFile(t.home, SESSION)))
+})
+
+test('the runner gives its CLI the run’s id, and drops one it inherited', () => {
+  assert.equal(childEnv({ PATH: '/bin', TUFF_RUN_ID: 'outer' }, 'claude', 'tok', { runId: 'run-7' }).TUFF_RUN_ID, 'run-7')
+  assert.equal(childEnv({ PATH: '/bin' }, 'codex', 'tok', { runId: 'run-7' }).TUFF_RUN_ID, 'run-7')
+  assert.equal(childEnv({ PATH: '/bin', TUFF_RUN_ID: 'outer' }, 'claude', 'tok').TUFF_RUN_ID, undefined)
+})
+
+/* ------------------------------------------------- the plugins' built copy */
+
+const PLUGIN = fileURLToPath(new URL('../../agent-plugin/', import.meta.url))
+const plugin = existsSync(join(PLUGIN, 'build.mjs'))
+
+test('each plugin’s hook is the runner’s, built now: a change here that was not built fails', {
+  skip: !plugin && 'no agent-plugin beside the runner',
+}, async () => {
+  const { stale } = await import(join(PLUGIN, 'build.mjs'))
+  assert.deepEqual(stale(), [], 'run node agent-plugin/build.mjs')
+})
+
+function run(file, input, env) {
+  return new Promise((resolve) => {
+    const started = Date.now()
+    const child = spawn(process.execPath, [file, '--cli=claude', '--mcp=plugin_tuff_tuff'], {
+      env: { PATH: process.env.PATH, ...env },
+      stdio: ['pipe', 'pipe', 'pipe'],
+    })
+    let out = ''
+    let err = ''
+    child.stdout.on('data', (d) => (out += d))
+    child.stderr.on('data', (d) => (err += d))
+    child.on('close', (code) => resolve({ code, out, err, took: Date.now() - started }))
+    child.stdin.end(typeof input === 'string' ? input : JSON.stringify(input))
+  })
+}
+
+test('the built hook as the CLI runs it: refuses on a stop, and exits 0 saying nothing when it cannot reach Tuff or read its input', {
+  skip: !plugin && 'no agent-plugin beside the runner',
+}, async () => {
+  const file = join(PLUGIN, 'claude', 'hook.mjs')
+  const seen = []
+  const server = createServer((req, res) => {
+    seen.push(req.url)
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.end(JSON.stringify(STOP))
+  })
+  await new Promise((r) => server.listen(0, '127.0.0.1', r))
+  const home = tmp()
+  const input = {
+    session_id: SESSION,
+    cwd: home,
+    hook_event_name: 'PreToolUse',
+    tool_name: 'Bash',
+    tool_input: { command: 'ls' },
+    tool_use_id: 'x',
+  }
+  try {
+    const env = { HOME: home, TUFF_AGENT_TOKEN: TOKEN, TUFF_SERVER: `http://127.0.0.1:${server.address().port}` }
+    const refused = await run(file, input, env)
+    assert.equal(refused.code, 0)
+    assert.equal(JSON.parse(refused.out).hookSpecificOutput.permissionDecision, 'deny')
+    assert.deepEqual(seen, [`/api/hooks/stop?session=${SESSION}`])
+    const skipped = await run(file, input, { ...env, TUFF_RUN_ID: 'r' })
+    assert.deepEqual([skipped.code, skipped.out], [0, ''])
+    const garbage = await run(file, 'not json', env)
+    assert.deepEqual([garbage.code, garbage.out, garbage.err], [0, '', ''])
+  } finally {
+    server.close()
+  }
+  /* Nothing listens on port 9 here: refused at once, and the call goes through. */
+  const down = await run(file, input, { HOME: tmp(), TUFF_AGENT_TOKEN: TOKEN, TUFF_SERVER: 'http://127.0.0.1:9' })
+  assert.deepEqual([down.code, down.out, down.err], [0, '', ''])
+  assert.ok(down.took < 4000)
+})

@@ -16,12 +16,13 @@ import { readFileSync, realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { isAbsolute, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
-import { isLocalHost } from './fields.js'
+import { DEFAULT_SERVER, isLocalHost } from './basics.js'
+
+export { DEFAULT_SERVER }
 
 /** At most this many more folders for one agent, as the Mac app keeps. */
 export const MAX_DIRS = 10
 
-export const DEFAULT_SERVER = 'https://usetuff.com'
 export const MAX_RUNS = 8
 
 export const configPath = (home = homedir()) => join(home, '.config', 'tuff', 'runner.json')

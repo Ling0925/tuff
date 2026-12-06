@@ -21,7 +21,7 @@
  * secrets file — a Read of `.env` — sends no detail but a line saying so.
  */
 import { isAbsolute, relative, resolve, sep } from 'node:path'
-import { flat, sessionId } from './fields.js'
+import { flat, sessionId } from './basics.js'
 import { mask, NOT_SENT, plain, secretsFile } from './mask.js'
 
 export const TITLE_MAX = 200
@@ -77,7 +77,7 @@ function detailOf(s, hide) {
 }
 
 /** The first line that says something, without Markdown's marks, as a title — secrets masked first. */
-function lineOf(hide, s, max = TITLE_MAX) {
+export function lineOf(hide, s, max = TITLE_MAX) {
   if (typeof s !== 'string') return null
   for (const line of hide(s).text.split('\n')) {
     const t = flat(line.replace(/^[\s#>*_-]+|[*_]+$/g, ''), max)

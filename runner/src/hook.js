@@ -1,0 +1,739 @@
+#!/usr/bin/env node
+/**
+ * Tuff's hook for Claude Code and Codex. One
+ * program for both CLIs and every event: it reads the hook's JSON on its
+ * standard input and, for a session somebody started by hand with an
+ * agent's token in `TUFF_AGENT_TOKEN`, sends Tuff the steps the runner
+ * would have sent, and holds a Stop.
+ *
+ * - **After a tool** (`PostToolUse`, Claude Code's `PostToolUseFailure`) it
+ *   builds the tool's step with the runner's own code (`stream.js`'s
+ *   `Steps`): its name, its own description (*Bash — Run the tests*), what
+ *   it did, the file relative to the session's folder, whether it failed —
+ *   masked, the agent's token by its value. The text the model wrote since
+ *   the last tool goes before it, its first line only. Nothing of the
+ *   tool's output, a file's contents, the tool's input beyond its
+ *   description or the person's prompt is ever read into a step. When the
+ *   tool is Tuff's own `set_status` with a task, the call says so (`bind`),
+ *   and the session's run is that task's from then on. Tuff's answer — has
+ *   somebody pressed Stop — is kept in a file for the hook before a tool.
+ * - **Before a tool** (`PreToolUse`) it reads that file and asks nothing
+ *   over the network, unless the answer is older than twenty seconds. Once
+ *   somebody pressed Stop it refuses every tool but Tuff's `comment`,
+ *   `send_message` and `set_status` — so the agent can still say where it
+ *   got to — and ends the turn after that report, or after a third refused
+ *   call, where the CLI lets a hook do that.
+ * - **At the end of a turn** (`Stop`) it reads the turn's new lines of the
+ *   CLI's own transcript, on the machine, for the tokens it used, and
+ *   sends them with the answer, whole. **At the session's end**
+ *   (`SessionEnd`) it says so.
+ *
+ * The steps themselves go only when the person said so on this machine —
+ * `"send_steps": true` in `~/.config/tuff/hooks.json` — never because the
+ * server asked; without it the calls carry no steps, only what binds the
+ * session to a task, its tokens, its end, and the question about a stop.
+ *
+ * **Anything wrong lets the work through.** A runner's own run
+ * (`TUFF_RUN_ID`, which the runner sets — it sends that run's steps
+ * itself), no token, Tuff down, a timeout, an answer it cannot read, a file
+ * it cannot write: the hook exits 0 and says nothing. A tracker that halts
+ * somebody's work because the tracker is unreachable is worse than one
+ * that misses a step, and what could not be sent is dropped, not queued.
+ *
+ * Plain Node and no dependencies, as the runner is. The plugins in
+ * `agent-plugin/` carry a copy built from this file and what it imports
+ * (`agent-plugin/build.mjs`), so the cleaning is one piece of code.
+ */
+import {
+  chmodSync,
+  closeSync,
+  fstatSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  readSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs'
+import { homedir, hostname } from 'node:os'
+import { isAbsolute, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { DEFAULT_SERVER, flat, isLocalHost, isUuid, sessionId } from './basics.js'
+import { actOf, lineOf, Steps, TITLE_MAX } from './stream.js'
+
+/** How old Tuff's last answer may be before the hook before a tool asks again. */
+export const FRESH_MS = 20_000
+/** How long a call to Tuff may take before the hook gives up and lets the work go on. */
+export const TIMEOUT_MS = 2000
+/** The most steps one call carries, as the server takes them. */
+export const STEPS_MAX = 50
+/** Refused calls after a Stop before the turn is ended. */
+export const REFUSALS = 3
+/* A 401 or 403 says this token is not one a hook may send for — a
+   runner's agent, a person's token: the session stops asking for this long. */
+const OFF_MS = 60 * 60 * 1000
+/* What one hook reads of a transcript at a time: a long session is read a
+   piece per call, never whole. */
+const READ_MAX = 8 * 1024 * 1024
+/* What is read of the hook's own input at most. A Write's input is a whole file. */
+const INPUT_MAX = 16 * 1024 * 1024
+/* A session's state file is cleared this long after it was last written. */
+const KEEP_MS = 7 * 24 * 60 * 60 * 1000
+
+/** What the agent is told when Tuff's answer carries no words of its own — the words `set_status` uses. */
+export const STOP_WORDS =
+  'A person asked you to stop working on this. Stop now, say in a comment or a message what you did so far, and leave it until somebody mentions you there or gives it to you again.'
+
+/** Tuff's own tools the agent may still call after a Stop, to say where it got to. */
+export const REPORT_TOOLS = ['comment', 'send_message', 'set_status']
+/* The CLI's own tool that loads another tool's description before it can
+   be called — Claude Code keeps MCP tools behind `ToolSearch`, Codex
+   behind `tool_search`. Refused, the agent could not reach the tools it
+   reports through. It runs nothing and reads nothing of the machine's. */
+const LOADERS = ['ToolSearch', 'tool_search']
+
+/**
+ * The name each plugin gives Tuff's MCP server, as the CLI puts it in a
+ * tool's name: Claude Code names a plugin's server `plugin_<plugin>_<server>`
+ * (`mcp__plugin_tuff_tuff__set_status`), Codex keeps the server's own name
+ * (`mcp__tuff__set_status`). The plugins pass theirs (`--mcp=`); somebody
+ * who wires the hooks by hand says the name they gave in `TUFF_MCP_NAME`.
+ */
+export const PLUGIN_MCP = { claude: 'plugin_tuff_tuff', codex: 'tuff' }
+
+export const configDir = (home) => join(home, '.config', 'tuff')
+export const stateDir = (home) => join(configDir(home), 'hooks')
+export const stateFile = (home, session) => join(stateDir(home), `${session}.json`)
+
+const HANDLE = /^[A-Za-z][A-Za-z0-9]{0,9}-\d{1,9}$/
+/* As long as the server keeps them: a model's name to 80, a version to 40. */
+const MODEL = /^[A-Za-z0-9._:/[\]-]{1,80}$/
+const VERSION = /^\d{1,4}\.\d{1,4}[0-9A-Za-z.+-]{0,30}$/
+
+/** A task as `bind` names it: its id, or a handle like ACM-41. Anything else is no task. */
+export function taskRef(v) {
+  if (isUuid(v)) return v.toLowerCase()
+  return typeof v === 'string' && HANDLE.test(v) ? v.toUpperCase() : null
+}
+
+/** Tuff's server, as the runner reads it: https, or http on this machine. */
+export function serverOf(v) {
+  try {
+    const u = new URL(typeof v === 'string' && v.trim() ? v.trim() : DEFAULT_SERVER)
+    if (u.protocol === 'https:' || (u.protocol === 'http:' && isLocalHost(u.hostname))) return u.origin
+  } catch {}
+  return null
+}
+
+const arg = (argv, name) => {
+  const out = []
+  for (const a of argv) if (typeof a === 'string' && a.startsWith(`--${name}=`)) out.push(...a.slice(name.length + 3).split(','))
+  return out.map((s) => s.trim()).filter(Boolean)
+}
+
+/**
+ * Which CLI ran the hook, by the runner's names for them — `claude` and
+ * `codex`, which the server takes as they are: the plugin says it
+ * (`--cli=`); otherwise Codex is the one that names a turn.
+ */
+export function cliOf(argv, input) {
+  const said = arg(argv, 'cli')[0]
+  if (said === 'codex') return 'codex'
+  if (said === 'claude' || said === 'claude-code') return 'claude'
+  return typeof input?.turn_id === 'string' ? 'codex' : 'claude'
+}
+
+/** The names Tuff's MCP server may have in a tool's name, for this CLI. */
+export function tuffNames(argv, env, cli) {
+  const said = [...arg(argv, 'mcp'), ...(typeof env.TUFF_MCP_NAME === 'string' ? env.TUFF_MCP_NAME.split(',') : [])]
+    .map((s) => s.trim())
+    .filter((s) => /^[A-Za-z0-9_.:-]{1,64}$/.test(s))
+  return said.length ? said : [PLUGIN_MCP[cli]]
+}
+
+/**
+ * Which of Tuff's tools a call is — `set_status`, `comment` — told from
+ * another server's tool of the same name by the server's name in the
+ * tool's (`mcp__<server>__<tool>`). A name with characters a CLI does not
+ * keep in a tool's name is tried as it would write it, too.
+ */
+export function ownTool(tool, names) {
+  if (typeof tool !== 'string' || !tool.startsWith('mcp__')) return null
+  for (const n of names) {
+    for (const p of new Set([n, n.replace(/[^A-Za-z0-9_-]/g, '_'), n.replace(/[^A-Za-z0-9_]/g, '_')])) {
+      const pre = `mcp__${p}__`
+      if (!tool.startsWith(pre)) continue
+      const t = tool.slice(pre.length)
+      if (/^[a-z][a-z0-9_]{0,59}$/.test(t)) return t
+    }
+  }
+  return null
+}
+
+/**
+ * The files a Codex patch names, from its own header lines — `*** Add
+ * File: x`, `*** Update File: x`, `*** Delete File: x`, `*** Move to: y`.
+ * Only those lines are read: what the patch writes stays here.
+ */
+export function patchFiles(patch) {
+  if (typeof patch !== 'string') return []
+  const out = []
+  for (const m of patch.matchAll(/^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$/gm)) {
+    const p = m[1].trim()
+    if (p && !out.includes(p)) out.push(p)
+    if (out.length >= 100) break
+  }
+  return out
+}
+
+/**
+ * Whether a Codex tool failed, from what Codex hands the hook: it runs no
+ * `PostToolUseFailure`. An MCP call says `isError`, and a patch's result
+ * starts with its exit code; a command's result is only what it printed,
+ * so a command is never said to have failed. Read here for that and
+ * nothing else — the result itself is never sent.
+ */
+function codexFailed(tool, response) {
+  if (typeof tool === 'string' && tool.startsWith('mcp__')) return !!response && typeof response === 'object' && response.isError === true
+  if (tool === 'apply_patch' && typeof response === 'string') {
+    const m = /^Exit code: (\d+)/.exec(response)
+    return !!m && m[1] !== '0'
+  }
+  return false
+}
+
+/* The words Tuff sends with a stop, for the model: no control characters, and short. */
+const wordsOf = (w) => {
+  if (typeof w !== 'string') return STOP_WORDS
+  const t = w
+    .replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/g, '')
+    .trim()
+    .slice(0, 1000)
+  return t || STOP_WORDS
+}
+
+/** Tuff's answer, kept to what it may say: whether to stop, who said so, when, and the words. */
+export function answerOf(o) {
+  if (!o || typeof o !== 'object' || typeof o.stop !== 'boolean') return null
+  if (!o.stop) return { stop: false }
+  return {
+    stop: true,
+    by_name: flat(o.by_name, 100),
+    at: typeof o.at === 'string' && o.at.length <= 40 ? o.at : null,
+    words: wordsOf(o.words),
+  }
+}
+
+/* -------------------------------------------------------------- the files */
+
+function readJson(path) {
+  try {
+    const v = JSON.parse(readFileSync(path, 'utf8'))
+    return v && typeof v === 'object' && !Array.isArray(v) ? v : null
+  } catch {
+    return null
+  }
+}
+
+/** Whether the person said steps may go: `"send_steps": true` in the machine's own file, nothing else. */
+export function sendsSteps(home) {
+  return readJson(join(configDir(home), 'hooks.json'))?.send_steps === true
+}
+
+function ensureDir(home) {
+  const dir = stateDir(home)
+  mkdirSync(dir, { recursive: true, mode: 0o700 })
+  /* Made before by something else, it is still the hook's own folder. */
+  if ((statSync(dir).mode & 0o077) !== 0) chmodSync(dir, 0o700)
+  return dir
+}
+
+const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
+
+/**
+ * The session's state, changed under a lock: hooks for tools that ran at
+ * once run at once too, and two of them would hand out one `seq`. The lock
+ * is a file made exclusively; one older than five seconds was left by a
+ * hook that died, and is taken. Past half a second the change is made
+ * without it — a step out of order is better than a hook that waits.
+ */
+function update(home, session, change) {
+  ensureDir(home)
+  const file = stateFile(home, session)
+  const lock = `${file}.lock`
+  let held = false
+  for (let i = 0; i < 50 && !held; i++) {
+    try {
+      closeSync(openSync(lock, 'wx', 0o600))
+      held = true
+    } catch {
+      try {
+        if (Date.now() - statSync(lock).mtimeMs > 5000) rmSync(lock, { force: true })
+      } catch {}
+      pause(10)
+    }
+  }
+  try {
+    const state = readJson(file) ?? {}
+    const out = change(state)
+    const tmp = `${file}.${process.pid}.tmp`
+    writeFileSync(tmp, JSON.stringify(state), { mode: 0o600 })
+    renameSync(tmp, file)
+    return out
+  } finally {
+    if (held) rmSync(lock, { force: true })
+  }
+}
+
+/** State files and locks nobody wrote for a week, and temporary files a hook that died left. */
+export function sweep(home, now = Date.now()) {
+  let dir
+  try {
+    dir = stateDir(home)
+    for (const f of readdirSync(dir)) {
+      if (!/\.(json|lock|tmp)$/.test(f)) continue
+      const p = join(dir, f)
+      const age = now - statSync(p).mtimeMs
+      if (age > KEEP_MS || (!f.endsWith('.json') && age > 60_000)) rmSync(p, { force: true })
+    }
+  } catch {}
+}
+
+/* --------------------------------------------------------- the transcript */
+
+/**
+ * The whole lines of a transcript from `from`, at most `max` bytes of
+ * them, each parsed, with where it starts. `end` is where the next read
+ * starts: after the last whole line, so a line being written is read next
+ * time. A transcript replaced by a shorter one is read from its start.
+ */
+export function readLines(path, from = 0, max = READ_MAX) {
+  if (typeof path !== 'string' || !isAbsolute(path) || !path.endsWith('.jsonl')) return null
+  let fd
+  try {
+    fd = openSync(path, 'r')
+  } catch {
+    return null
+  }
+  try {
+    const size = fstatSync(fd).size
+    let at = Number.isInteger(from) && from >= 0 && from <= size ? from : 0
+    const len = Math.min(size - at, max)
+    if (len <= 0) return { end: at, size, lines: [] }
+    const buf = Buffer.alloc(len)
+    readSync(fd, buf, 0, len, at)
+    const last = buf.lastIndexOf(0x0a)
+    /* A line longer than a whole read is passed over, not read for ever. */
+    if (last < 0) return { end: len === max ? at + len : at, size, lines: [] }
+    const lines = []
+    let start = 0
+    while (start <= last) {
+      const nl = buf.indexOf(0x0a, start)
+      if (nl > start) {
+        try {
+          const o = JSON.parse(buf.toString('utf8', start, nl))
+          if (o && typeof o === 'object') lines.push({ pos: at + start, o })
+        } catch {}
+      }
+      start = nl + 1
+    }
+    at += last + 1
+    return { end: at, size, lines }
+  } finally {
+    closeSync(fd)
+  }
+}
+
+const num = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : 0)
+
+/**
+ * What a transcript's lines say: the texts the model wrote (the main
+ * conversation's, not a sub-agent's), the tokens, the CLI's version and
+ * the model. Claude Code writes one line per block of a message, each with
+ * the message's usage, so a message is counted once, by its id, at the
+ * most any of its lines says. Codex writes the session's running total
+ * (`token_count`), so its last total is what is read.
+ */
+export function readTranscript(cli, lines) {
+  const texts = []
+  const usage = new Map()
+  let total = null
+  let version = null
+  let model = null
+  for (const { pos, o } of lines) {
+    if (cli === 'codex') {
+      const p = o.payload
+      if (!p || typeof p !== 'object') continue
+      if (o.type === 'session_meta' && typeof p.cli_version === 'string') version = p.cli_version
+      else if (o.type === 'event_msg' && p.type === 'token_count' && p.info?.total_token_usage) total = p.info.total_token_usage
+      else if (o.type === 'response_item' && p.type === 'message' && p.role === 'assistant' && Array.isArray(p.content)) {
+        const t = p.content
+          .filter((b) => b?.type === 'output_text' && typeof b.text === 'string')
+          .map((b) => b.text)
+          .join('\n')
+        if (t.trim()) texts.push({ pos, text: t, at: o.timestamp })
+      }
+      continue
+    }
+    if (typeof o.version === 'string') version = o.version
+    if (o.type !== 'assistant' || !o.message || o.isSidechain === true) continue
+    const m = o.message
+    if (typeof m.model === 'string' && MODEL.test(m.model)) model = m.model
+    if (typeof m.id === 'string' && m.usage && typeof m.usage === 'object') {
+      const was = usage.get(m.id) ?? { input: 0, output: 0, cache_read: 0, cache_write: 0 }
+      usage.set(m.id, {
+        input: Math.max(was.input, num(m.usage.input_tokens)),
+        output: Math.max(was.output, num(m.usage.output_tokens)),
+        cache_read: Math.max(was.cache_read, num(m.usage.cache_read_input_tokens)),
+        cache_write: Math.max(was.cache_write, num(m.usage.cache_creation_input_tokens)),
+      })
+    }
+    for (const b of Array.isArray(m.content) ? m.content : []) {
+      if (b?.type === 'text' && typeof b.text === 'string' && b.text.trim()) texts.push({ pos, text: b.text, at: o.timestamp })
+    }
+  }
+  return { texts, usage, total, version: typeof version === 'string' && VERSION.test(version) ? version : null, model }
+}
+
+const sum = (usage) => {
+  const t = { input: 0, output: 0, cache_read: 0, cache_write: 0 }
+  for (const u of usage.values()) for (const k of Object.keys(t)) t[k] += u[k]
+  return t
+}
+
+/* Codex's running total as the runner counts a turn's (`stream.js`): its input with what was cached in it. */
+const codexTotal = (t) =>
+  t
+    ? {
+        input: num(t.input_tokens),
+        output: num(t.output_tokens),
+        cache_read: num(t.cached_input_tokens),
+        cache_write: num(t.cache_write_input_tokens),
+      }
+    : null
+
+const anyTokens = (u) => !!u && Object.values(u).some((v) => v > 0)
+
+/**
+ * The state's first sight of a session's transcript: where reading starts
+ * — at its end, so a session resumed from yesterday does not send
+ * yesterday's texts — and, for Codex, the running total so far, so the
+ * first turn counted here is counted alone; the version from its first line.
+ */
+function begin(state, cli, path) {
+  if (Number.isInteger(state.text_at)) return
+  const head = readLines(path, 0, 1024 * 1024)
+  const size = head?.size ?? 0
+  const tail = size > 1024 * 1024 ? readLines(path, Math.max(0, size - READ_MAX)) : head
+  const seen = readTranscript(cli, [...(head?.lines ?? []), ...(tail && tail !== head ? tail.lines : [])])
+  if (seen.version) state.cli_version = seen.version
+  if (seen.model) state.model = seen.model
+  state.text_at = size
+  state.usage_at = size
+  if (cli === 'codex') state.codex_total = codexTotal(seen.total)
+}
+
+/* ------------------------------------------------------------- the calls */
+
+async function call(ctx, method, path, body) {
+  try {
+    const res = await ctx.fetch(`${ctx.server}${path}`, {
+      method,
+      headers: { authorization: `Bearer ${ctx.token}`, 'content-type': 'application/json', 'user-agent': 'tuff-hook' },
+      body: body ? JSON.stringify(body) : undefined,
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+      redirect: 'error',
+    })
+    if (res.status === 401 || res.status === 403) return { off: true }
+    if (!res.ok) return null
+    return answerOf(JSON.parse(await res.text()))
+  } catch {
+    return null
+  }
+}
+
+/* What came back, kept for the hook before the next tool; nothing, when nothing could be read. */
+function keep(ctx, answer) {
+  if (!answer) return
+  update(ctx.home, ctx.session, (s) => {
+    if (answer.off) {
+      s.off = ctx.now()
+      return
+    }
+    s.answer = { ...answer, got: ctx.now() }
+    /* Lifted — a person set the agent going there again: the count starts over. */
+    if (!answer.stop) {
+      delete s.refused
+      delete s.report
+    }
+  })
+}
+
+const isOff = (ctx, s) => typeof s.off === 'number' && ctx.now() - s.off < OFF_MS
+
+/** The steps a call carries, numbered in the session's own order. */
+function numbered(state, steps) {
+  const out = steps.slice(-STEPS_MAX)
+  state.seq = Number.isInteger(state.seq) && state.seq >= 0 ? state.seq : 0
+  for (const s of out) s.seq = ++state.seq
+  return out
+}
+
+function stepsFor(ctx) {
+  return new Steps({ now: () => new Date(ctx.now()), secrets: [ctx.token], dirs: ctx.cwd ? [ctx.cwd] : [] })
+}
+
+/* A text the model wrote, as a step: its first line, with the time it was written when the transcript says it. */
+function textStep(steps, t, whole = false) {
+  const step = steps.add('text', lineOf(steps.hide, t.text) ?? 'text', whole ? t.text : undefined)
+  if (typeof t.at === 'string' && !Number.isNaN(Date.parse(t.at))) step.at = new Date(Date.parse(t.at)).toISOString()
+  return step
+}
+
+function body(ctx, state, extra) {
+  return {
+    session: ctx.session,
+    cli: ctx.cli,
+    ...(state.cli_version ? { cli_version: state.cli_version } : {}),
+    machine: ctx.machine,
+    ...(state.model ? { model: state.model } : {}),
+    ...extra,
+  }
+}
+
+/* ------------------------------------------------------------- the events */
+
+function sessionStart(ctx, input) {
+  sweep(ctx.home, ctx.now())
+  update(ctx.home, ctx.session, (s) => {
+    s.cli = ctx.cli
+    if (ctx.cwd) s.cwd = ctx.cwd
+    if (typeof input.model === 'string' && MODEL.test(input.model)) s.model = input.model
+    begin(s, ctx.cli, input.transcript_path)
+  })
+  return null
+}
+
+async function afterTool(ctx, input) {
+  const tool = typeof input.tool_name === 'string' ? input.tool_name : null
+  const own = ownTool(tool, ctx.names)
+  const ti = input.tool_input && typeof input.tool_input === 'object' ? input.tool_input : {}
+  const failed = input.hook_event_name === 'PostToolUseFailure' || (ctx.cli === 'codex' && codexFailed(tool, input.tool_response))
+  const bind = own === 'set_status' && !failed && ti.doing !== null ? taskRef(ti.task) : null
+  /* The session saying it stopped working — `doing: null` — closes its run: the server's own close goes by the agent's one status, which another session of the same agent shares. */
+  const ends = own === 'set_status' && !failed && ti.doing === null
+  const full = sendsSteps(ctx.home)
+
+  const prepared = update(ctx.home, ctx.session, (s) => {
+    if (isOff(ctx, s)) return null
+    s.cli = ctx.cli
+    if (ctx.cwd) s.cwd = ctx.cwd
+    if (typeof input.model === 'string' && MODEL.test(input.model)) s.model = input.model
+    begin(s, ctx.cli, input.transcript_path)
+    /* The report a stopped agent was let through for — its turn ends now, where the CLI allows. */
+    const reported = !!s.report && s.report === input.tool_use_id && !failed
+    if (reported) delete s.report
+    const steps = stepsFor(ctx)
+    const read = readLines(input.transcript_path, s.text_at)
+    if (read) {
+      const seen = readTranscript(ctx.cli, read.lines)
+      if (seen.version) s.cli_version = seen.version
+      if (seen.model) s.model = seen.model
+      if (full) for (const t of seen.texts) textStep(steps, t)
+      s.text_at = read.end
+    }
+    if (full) {
+      const name = flat(tool, 100) ?? 'Tool'
+      const said = { tool: name }
+      let title = name
+      if (ctx.cli === 'codex' && name === 'apply_patch') {
+        /* A patch is an edit of the files it names, as the runner says Codex's file changes. */
+        const files = patchFiles(ti.command)
+        title = files.length === 1 ? 'Edit — 1 file' : `Edit — ${files.length} files`
+        Object.assign(said, { tool: 'Edit', act: 'edit', path: files.length === 1 ? files[0] : undefined })
+      } else {
+        /* Its own description, for the CLI's own tools only: an MCP tool's `description` is what it writes — a task's body. */
+        const what = name.startsWith('mcp__') ? null : flat(ti.description, TITLE_MAX)
+        if (what) title = `${name} — ${what}`
+        Object.assign(said, { act: actOf(name), path: ti.file_path ?? ti.notebook_path })
+      }
+      const step = steps.add(failed ? 'error' : 'tool', title, undefined, undefined, said)
+      /* Started when it did, where the CLI says how long it took. */
+      const took = num(input.duration_ms)
+      if (took) step.at = new Date(ctx.now() - took).toISOString()
+    }
+    const out = numbered(s, steps.take(Number.MAX_SAFE_INTEGER, true))
+    return { payload: body(ctx, s, { ...(bind ? { bind } : {}), steps: out, ...(ends ? { end: true } : {}) }), reported, stop: s.answer }
+  })
+  if (!prepared) return null
+
+  const answer = await call(ctx, 'POST', '/api/hooks/steps', prepared.payload)
+  keep(ctx, answer)
+  /* Claude Code ends the turn from here (`continue: false`); Codex does
+     not — there it puts the words in place of the tool's result and goes
+     on, so it is left alone and the refusals hold. */
+  const stop = answer && !answer.off ? answer : prepared.stop
+  if (prepared.reported && ctx.cli === 'claude' && stop?.stop) return { continue: false, stopReason: stop.words }
+  return null
+}
+
+async function beforeTool(ctx, input) {
+  let state = readJson(stateFile(ctx.home, ctx.session)) ?? {}
+  if (isOff(ctx, state)) return null
+  let answer = state.answer
+  if (!answer || typeof answer.got !== 'number' || ctx.now() - answer.got > FRESH_MS) {
+    const asked = await call(ctx, 'GET', `/api/hooks/stop?session=${encodeURIComponent(ctx.session)}`)
+    keep(ctx, asked)
+    if (asked?.off) return null
+    if (asked) answer = asked
+  }
+  if (answer?.stop !== true) return null
+  const tool = typeof input.tool_name === 'string' ? input.tool_name : null
+  const own = ownTool(tool, ctx.names)
+  const words = wordsOf(answer.words)
+  if (own && REPORT_TOOLS.includes(own)) {
+    if (typeof input.tool_use_id === 'string') update(ctx.home, ctx.session, (s) => void (s.report = input.tool_use_id.slice(0, 200)))
+    return null
+  }
+  if (LOADERS.includes(tool)) return null
+  const refused = update(ctx.home, ctx.session, (s) => (s.refused = (Number.isInteger(s.refused) ? s.refused : 0) + 1))
+  const out = { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: words } }
+  /* Claude Code refuses the call and ends the turn when both are said.
+     Codex ignores `continue: false` before a tool — and with it, the
+     refusal beside it (seen in 0.172.0) — so there it is refused alone. */
+  if (ctx.cli === 'claude' && refused >= REFUSALS) return { continue: false, stopReason: words, ...out }
+  return out
+}
+
+async function turnEnd(ctx, input, end = false) {
+  const full = sendsSteps(ctx.home)
+  const prepared = update(ctx.home, ctx.session, (s) => {
+    if (isOff(ctx, s)) return null
+    begin(s, ctx.cli, input.transcript_path)
+    const steps = stepsFor(ctx)
+    let usage = null
+    const from = Math.min(s.text_at ?? 0, s.usage_at ?? 0)
+    const read = readLines(input.transcript_path, from)
+    if (read) {
+      const seen = readTranscript(ctx.cli, read.lines)
+      if (seen.version) s.cli_version = seen.version
+      if (seen.model) s.model = seen.model
+      if (ctx.cli === 'codex') {
+        /* The running total less what was counted before: this turn's. */
+        const now = codexTotal(seen.total)
+        const was = s.codex_total
+        if (now) {
+          const d = {}
+          for (const k of Object.keys(now)) d[k] = Math.max(0, now[k] - (was?.[k] ?? 0))
+          usage = d
+          s.codex_total = now
+        }
+      } else {
+        /* The messages that started after the last count. */
+        const fresh = new Map()
+        for (const { pos, o } of read.lines)
+          if (pos >= (s.usage_at ?? 0) && typeof o.message?.id === 'string') fresh.set(o.message.id, true)
+        usage = sum(new Map([...seen.usage].filter(([id]) => fresh.has(id))))
+      }
+      if (full && !end) {
+        const texts = seen.texts.filter((t) => t.pos >= (s.text_at ?? 0))
+        const last = typeof input.last_assistant_message === 'string' ? input.last_assistant_message : null
+        /* The answer is the turn's last text, sent whole; the ones before it are their first lines. */
+        if (last !== null && texts.length && texts.at(-1).text.trim() === last.trim()) texts.pop()
+        for (const t of texts) textStep(steps, t)
+        if (last?.trim()) textStep(steps, { text: last }, true)
+      }
+      s.text_at = read.end
+      s.usage_at = read.end
+    }
+    const out = numbered(s, steps.take(Number.MAX_SAFE_INTEGER, true))
+    return body(ctx, s, { steps: out, ...(anyTokens(usage) ? { usage } : {}), ...(end ? { end: true } : {}) })
+  })
+  if (!prepared) return null
+  keep(ctx, await call(ctx, 'POST', '/api/hooks/steps', prepared))
+  return null
+}
+
+/**
+ * One hook call: the CLI's input, and what to answer — `null` for nothing,
+ * which lets the call through. `ctx` is for the tests: the environment,
+ * home, arguments, `fetch` and the clock.
+ */
+export async function handle(
+  input,
+  { env = process.env, home, argv = [], fetch = globalThis.fetch, now = () => Date.now(), machine } = {},
+) {
+  if (env.TUFF_RUN_ID) return null
+  const token = typeof env.TUFF_AGENT_TOKEN === 'string' ? env.TUFF_AGENT_TOKEN.trim() : ''
+  if (!token) return null
+  const server = serverOf(env.TUFF_SERVER)
+  if (!server || !input || typeof input !== 'object') return null
+  const session = sessionId(input.session_id)
+  if (!session) return null
+  const cli = cliOf(argv, input)
+  const ctx = {
+    cli,
+    token,
+    server,
+    session,
+    fetch,
+    now,
+    home: home ?? (env.HOME || homedir()),
+    /* The machine's name as the run shows it: no control or format character, which could make one name read as another. */
+    machine: flat((machine ?? hostname()).replace(/[\p{Cc}\p{Cf}]/gu, ''), 100) ?? 'unknown',
+    names: tuffNames(argv, env, cli),
+    cwd: typeof input.cwd === 'string' && isAbsolute(input.cwd) ? input.cwd : null,
+  }
+  switch (input.hook_event_name) {
+    case 'SessionStart':
+      return sessionStart(ctx, input)
+    case 'PreToolUse':
+      return beforeTool(ctx, input)
+    case 'PostToolUse':
+    case 'PostToolUseFailure':
+      return afterTool(ctx, input)
+    case 'Stop':
+      return turnEnd(ctx, input)
+    case 'SessionEnd':
+      return turnEnd(ctx, input, true)
+    default:
+      return null
+  }
+}
+
+function readInput() {
+  return new Promise((resolve) => {
+    const chunks = []
+    let size = 0
+    process.stdin.on('data', (d) => {
+      size += d.length
+      if (size <= INPUT_MAX) chunks.push(d)
+    })
+    process.stdin.on('end', () => resolve(size <= INPUT_MAX ? Buffer.concat(chunks).toString('utf8') : null))
+    process.stdin.on('error', () => resolve(null))
+  })
+}
+
+async function main() {
+  /* Whatever happens, the hook is gone before the CLI's own timeout, having said nothing. */
+  setTimeout(() => process.exit(0), 4500).unref()
+  let out = null
+  try {
+    const text = await readInput()
+    if (text) out = await handle(JSON.parse(text), { argv: process.argv.slice(2) })
+  } catch {
+    out = null
+  }
+  if (out) process.stdout.write(JSON.stringify(out), () => process.exit(0))
+  else process.exit(0)
+}
+
+let entry = false
+try {
+  entry = !!process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))
+} catch {}
+if (entry) main()
