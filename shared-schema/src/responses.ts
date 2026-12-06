@@ -2476,6 +2476,20 @@ export const CommentsPage = z.object({
   next_cursor: z.string().nullable().optional(),
 })
 
+/** `GET /api/messages/:id`: one message as the reader may see it. */
+export const MessageRead = z.object({
+  message: Message.pick({ id: true, conversation_id: true, parent_id: true, author_id: true, body: true, created_at: true, edited_at: true }),
+})
+/** `GET /api/comments/:id`: one comment as the reader may see it. */
+export const CommentRead = z.object({
+  comment: Comment.pick({ id: true, object_type: true, object_id: true, author_id: true, body: true, created_at: true, updated_at: true }).extend({
+    project_id: Uuid.nullable(),
+    parent_id: Uuid.nullable(),
+  }),
+})
+export type MessageRead = z.infer<typeof MessageRead>
+export type CommentRead = z.infer<typeof CommentRead>
+
 /** Hours logged, summed by project and person — `GET /api/time`, or one
     project's with `?project=`. */
 export const HoursByPerson = z.object({

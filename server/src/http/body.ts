@@ -61,3 +61,15 @@ export const BODY_MOST = {
 /** What a refused one is told, in English; `words.ts` has the French. */
 export const TOO_LONG_TO_SEND = 'This is too long to send. Make it shorter or split it up.'
 export const TOO_LONG_TO_SAVE = 'This is too long to save. Make it shorter or move part of it into a document.'
+
+/* Said when a whole body is written on a read the task or the announcement
+   has moved past. */
+export const staleBody = (what: 'task' | 'announcement') => ({
+  error: {
+    code: 'stale',
+    message:
+      what === 'task'
+        ? 'This task changed after you read it. Read it again and write the description on what it says now.'
+        : 'This announcement changed after you read it. Read it again and write the body on what it says now.',
+  },
+})

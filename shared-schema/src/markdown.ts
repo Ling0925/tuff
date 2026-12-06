@@ -298,7 +298,9 @@ const unescaped = (s: string) =>
    `\s+(.*)$` on a run of spaces before one tried every split of it. The
    same pattern written so the run and the words cannot share a character. */
 const LIST = /^(\s*)([-*+]|\d+[.)])\s+(\S[^\n\r\u2028\u2029]*|)$/
-const FILE = /^!?\[[^\]]*\]\(file:([0-9a-f-]{36})\)$/i
+const FILE = /^!?\[([^\]]*)\]\(file:([0-9a-f-]{36})\)$/i
+/* A picture's caption, as long as a file's name may be. */
+const CAPTION_MOST = 300
 
 /*
  * A table row's cells, split on its pipes in one pass: a pipe after a
@@ -527,15 +529,19 @@ export function fromMarkdown(source: string, depth = 0, budget: Budget = fresh(s
     }
     /* A picture or a file of this workspace, each on a line of its own:
        `![caption](file:<id>)`. Its name, size and room are filled in by
-       whoever writes the body, who can look the file up — `tools.ts`. */
+       whoever writes the body, who can look the file up — `tools.ts` —
+       and the caption is kept beside the id for it, so a picture is
+       stored with the words written for it rather than its file's name. */
     const files = words.map((w) => FILE.exec(w.trim()))
     if (files.every(Boolean)) {
       budget.left -= files.length
-      for (const f of files)
+      for (const f of files) {
+        const caption = f![1]!.replace(/\s+/g, ' ').trim().slice(0, CAPTION_MOST)
         blocks.push({
           type: 'attachment',
-          attrs: { fileId: f![1]!.toLowerCase() },
+          attrs: { fileId: f![2]!.toLowerCase(), ...(caption ? { caption } : {}) },
         })
+      }
       continue
     }
     blocks.push(para(words.map((w) => w.trim()).join(' '), budget))

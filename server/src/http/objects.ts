@@ -513,6 +513,29 @@ async function waitsForAgent(ctx: AuthContext, id: string): Promise<boolean> {
   return r?.waits === true
 }
 
+/*
+ * One comment, as the reader may see it. What an
+ * agent changing its own comment reads first, so the blocks it did not
+ * change stay as they are. Found as `held` finds one, so a comment on
+ * something out of the reader's sight is a 404.
+ */
+comments.get('/comments/:id', async (c) => {
+  const ctx = c.get('ctx')
+  const id = c.req.param('id')
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return c.json(missing, 404)
+  const row = await held(ctx, id)
+  if (!row) return c.json(missing, 404)
+  const [comment] = await withActor(
+    ctx.actorId,
+    ctx.workspaceId,
+    (tx) => tx`
+      select c.id, c.object_type, c.object_id, c.project_id, c.parent_id, c.author_id, c.body, c.created_at, c.updated_at
+      from comment c where c.id = ${id} and c.deleted_at is null`,
+  )
+  if (!comment) return c.json(missing, 404)
+  return c.json({ comment })
+})
+
 comments.patch('/comments/:id', async (c) => {
   const ctx = c.get('ctx')
   const id = c.req.param('id')

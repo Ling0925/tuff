@@ -1,6 +1,6 @@
 import { Hono, type Context } from 'hono'
 import { z } from 'zod'
-import { BODY_MOST, RichBody } from './body.js'
+import { BODY_MOST, RichBody, staleBody } from './body.js'
 import { applyEdits, EDITS_MOST, EditRefused, WORDS_MOST } from '../mcp/edits.js'
 import { doneBefore, EditIdReused, editHash } from '../editIds.js'
 import { ListColor, ListIcon, Priority, Repeat, RepeatAtInput, datesInOrder, type RepeatAt } from '@tracker/shared-schema'
@@ -1514,6 +1514,17 @@ const Patch = Body.partial()
     /* The caller's name for these edits: sent again within ten minutes,
        they are answered as the first time and nothing is done (`editIds.ts`). */
     edit_id: z.string().min(1).max(100).optional(),
+    /* A change of the sets rather than the sets, applied on what the task
+       carries under this request's lock. An
+       agent that meant to add one label sent the set it had read, and took
+       off the one a person had put on since. Never beside the whole set. */
+    labels_add: z.array(z.uuid()).max(50).optional(),
+    labels_remove: z.array(z.uuid()).max(50).optional(),
+    assignee_ids_add: z.array(z.uuid()).max(10).optional(),
+    assignee_ids_remove: z.array(z.uuid()).max(50).optional(),
+    /* The `updated_at` the caller read: a whole `body` written on an older
+       read is refused as stale, not written over what people changed since. */
+    base_updated_at: z.iso.datetime({ offset: true }).optional(),
   })
 
 tasks.patch('/tasks/:id', async (c) => {
@@ -1523,6 +1534,13 @@ tasks.patch('/tasks/:id', async (c) => {
   if (!body.success) return c.json({ error: { code: 'invalid' } }, 400)
   if (body.data.edits && body.data.body !== undefined)
     return c.json({ error: { code: 'invalid', message: 'Send a body or edits, not both.' } }, 400)
+  /* A set, or a change of it — never both in one request. */
+  const setsLabels = body.data.labels !== undefined
+  const changesLabels = body.data.labels_add !== undefined || body.data.labels_remove !== undefined
+  const setsPeople = body.data.assignee_ids !== undefined || body.data.assignee_id !== undefined
+  const changesPeople = body.data.assignee_ids_add !== undefined || body.data.assignee_ids_remove !== undefined
+  if ((setsLabels && changesLabels) || (setsPeople && changesPeople))
+    return c.json({ error: { code: 'invalid', message: 'Send the whole set or what to add and take off, not both.' } }, 400)
   /* What the change was, for the operators' counts. */
   const d = body.data
   let replaced: number | undefined
@@ -1532,7 +1550,7 @@ tasks.patch('/tasks/:id', async (c) => {
       ? 'task.move'
       : d.completed !== undefined
         ? 'task.complete'
-        : d.assignee_ids !== undefined || d.assignee_id !== undefined
+        : setsPeople || changesPeople
           ? 'task.assign'
           : 'task.edit',
   )
@@ -1577,6 +1595,29 @@ tasks.patch('/tasks/:id', async (c) => {
       if (!row) return 'missing' as const
       if (!mayEdit(ctx, row.author_id, row.project_id)) return 'forbidden' as const
       if (body.data.repeat && row.parent_id) return 'part_repeat' as const
+      /* A whole description written on a read this task has moved past:
+         refused, so a person's change since is not written over unseen.
+         The row's clock, to the millisecond a
+         read gives it. */
+      if (
+        body.data.body !== undefined &&
+        body.data.base_updated_at !== undefined &&
+        row.updated_at.getTime() > Date.parse(body.data.base_updated_at)
+      )
+        return 'stale' as const
+      /* The sets changed on what the task carries now, under this row's lock. */
+      if (changesPeople) {
+        const off = new Set(body.data.assignee_ids_remove ?? [])
+        body.data.assignee_ids = [...row.assignee_ids.filter((x) => !off.has(x)), ...(body.data.assignee_ids_add ?? [])]
+      }
+      if (changesLabels) {
+        /* The ones a screen draws, as a whole set from a screen would be. */
+        const had = await tx<{ label_id: string }[]>`
+          select tl.label_id from task_label tl join label l on l.id = tl.label_id
+          where tl.task_id = ${id} and l.deleted_at is null and l.project_id = ${row.project_id}`
+        const off = new Set(body.data.labels_remove ?? [])
+        body.data.labels = [...new Set([...had.map((h) => h.label_id).filter((x) => !off.has(x)), ...(body.data.labels_add ?? [])])]
+      }
       /* Its words changed in place, asked after the right: on the body this
          row holds now, which nobody can change until this is written. */
       if (body.data.edits) {
@@ -2246,6 +2287,7 @@ tasks.patch('/tasks/:id', async (c) => {
     return c.json({ error: { code: 'not_edited', message: result.not_edited } }, 400)
   if (result === 'missing') return c.json(missing, 404)
   if (result === 'forbidden') return c.json(forbidden, 403)
+  if (result === 'stale') return c.json(staleBody('task'), 409)
   if (result === 'part_repeat') return c.json(partRepeats, 400)
   if (result === 'schedule_invalid') return c.json(scheduleInvalid, 400)
   if (result === 'cap_agent' || result === 'cap_workspace') return c.json(capAnswer(result), 422)

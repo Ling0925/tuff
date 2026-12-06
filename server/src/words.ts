@@ -558,6 +558,14 @@ export const ERRORS_FR: Record<string, string> = {
   'Only a written document’s words can be edited.': 'Seuls les mots d’un document rédigé peuvent être modifiés.',
   'This edit_id was used for different edits in the last ten minutes. Give these edits a new edit_id.':
     'Cet edit_id a servi pour d’autres modifications ces dix dernières minutes. Donnez un nouvel edit_id à ces modifications.',
+  /* Writing on what was read. */
+  'This task changed after you read it. Read it again and write the description on what it says now.':
+    'Cette tâche a changé depuis votre lecture. Relisez-la et rédigez la description à partir de son contenu actuel.',
+  'This announcement changed after you read it. Read it again and write the body on what it says now.':
+    'Cette annonce a changé depuis votre lecture. Relisez-la et rédigez le contenu à partir de son contenu actuel.',
+  'Send the whole set or what to add and take off, not both.':
+    'Envoyez l’ensemble complet ou ce qu’il faut ajouter et retirer, pas les deux.',
+  'Read the document first and send its rev as base_rev.': 'Lisez d’abord le document et envoyez sa rev comme base_rev.',
   'Couldn’t move it there. Try again.': 'Impossible de le déplacer à cet endroit. Réessayez.',
   'No preview for that link.': 'Aucun aperçu pour ce lien.',
   /* One person on a task, unless the project says several. */

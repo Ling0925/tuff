@@ -1733,6 +1733,27 @@ async function heldMessage(ctx: AuthContext, id: string) {
   })
 }
 
+/*
+ * One message, as the reader may see it. What
+ * an agent changing its own message reads first, so the blocks it did not
+ * change are kept as they are: its pictures, mentions and task chips. Under
+ * the room's row-level security, so one the reader cannot see is a 404.
+ */
+chat.get('/messages/:id', async (c) => {
+  const ctx = c.get('ctx')
+  const id = c.req.param('id')
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return c.json(missing, 404)
+  const [row] = await withActor(
+    ctx.actorId,
+    ctx.workspaceId,
+    (tx) => tx`
+      select m.id, m.conversation_id, m.parent_id, m.author_id, m.body, m.created_at, m.edited_at
+      from message m where m.id = ${id} and m.deleted_at is null`,
+  )
+  if (!row) return c.json(missing, 404)
+  return c.json({ message: row })
+})
+
 chat.patch('/messages/:id', async (c) => {
   const ctx = c.get('ctx')
   const id = c.req.param('id')

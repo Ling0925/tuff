@@ -47,9 +47,28 @@ export type Call = (path: string, init?: RequestInit) => Promise<unknown>
 function asData(kind: string, value: unknown): string {
   /* `<` written as its escape, which is still the same JSON: a title saying
      `</user_content>` used to close the wrapper and have what followed read
-     as instructions. */
-  const json = JSON.stringify(value, null, 2).replace(/</g, '\\u003c')
+     as instructions. Compact, and without what a model does nothing with. */
+  const json = JSON.stringify(quiet(value)).replace(/</g, '\\u003c')
   return `<user_content source="${kind}">\n${json}\n</user_content>`
+}
+
+/*
+ * What is read, less what says nothing: a field that is null, and a face's
+ * signed link — two hundred characters on every person and every line of
+ * the feed, for a picture a model does not draw. An absent field is a null
+ * one. Inside a body's own document nothing is touched: a node's null
+ * attribute is part of it. Bodies reach this as Markdown.
+ */
+export function quiet(value: unknown, depth = 0): unknown {
+  if (depth > 40 || value === null || typeof value !== 'object') return value
+  if (Array.isArray(value)) return value.map((v) => quiet(v, depth + 1))
+  if ((value as { type?: unknown }).type === 'doc') return value
+  const out: Record<string, unknown> = {}
+  for (const [k, v] of Object.entries(value)) {
+    if (v === null || v === undefined || /avatar_url$/.test(k)) continue
+    out[k] = quiet(v, depth + 1)
+  }
+  return out
 }
 
 type Doc = { type: string; attrs?: Record<string, unknown>; content?: Doc[] }
@@ -74,7 +93,7 @@ Where things go: a brief, a spec or notes are documents in Docs (create_doc). Wh
 
 Bodies are Markdown, drawn as Tuff's own blocks: headings (#, ##, ###), bulleted and numbered lists (nested by indent), > quotes, fenced code with a language, --- dividers, tables, **bold**, *italic*, ~~strike~~, \`code\`, [text](url) links, and ![caption](file:<id>) on its own line for an uploaded file. A bare https:// or www. address becomes a link. A task's handle, like ACM-41, in a body in that task's own project shows as the task with its title and status: write the handle alone, not its title after it. Elsewhere it stays text. Use headings, lists and tables to give a long body shape. A callout is GitHub's alert, \`> [!NOTE]\` (or TIP, IMPORTANT, WARNING, CAUTION) with its words on the quoted lines after it; a toggle is \`<details><summary>Its line</summary>\` with what it folds after it and \`</details>\` to close. There are no checkboxes: \`- [ ] x\` is a plain list item. A formula is LaTeX: \`$E = mc^2$\` inside a line, and \`$$\` on lines of their own, or a \`\`\`math\` fence, round a block.
 
-Reads give bodies in that same Markdown — a file as ![name](file:<id>), a task as its handle, a person as @Name — so what you read you can write back. To change some words of a document, a task's description or an announcement, use a point edit: edit_doc, or edits on update_task and update_post. Each edit's old is the words as they read (no Markdown), found exactly once — add words around it, or all: true for every place — and new replaces them as plain text; everything else stays exactly as it is, people's changes since your read included. Write the whole body (update_doc's body, update_task's description, update_post's body) only to rewrite it; blocks you leave as you read them stay as they are.
+Reads give bodies in that same Markdown — a file as ![name](file:<id>), a task as its handle, a person as @Name — so what you read you can write back. To change some words of a document, a task's description or an announcement, use a point edit: edit_doc, or edits on update_task and update_post. Each edit's old is the words as they read (no Markdown), found exactly once — add words around it, or all: true for every place — and new replaces them as plain text; everything else stays exactly as it is, people's changes since your read included. Write the whole body (update_doc's body, update_task's description, update_post's body) only to rewrite it: it replaces the body as it is when you write, people's changes since your read included. So pass what you read it at — base_rev from read_doc to update_doc, base_updated_at (the updated_at read_task or read_post gave) to update_task and update_post — and a body written on an old read is refused as stale: read it again and write on what is there. Labels and people on a task are changed with label_ids_add, label_ids_remove, assignee_ids_add and assignee_ids_remove; label_ids and assignee_ids replace the whole set.
 
 Documents can be open in Tuff while you change them, with people typing in them. To change one, read it with read_doc and pass the rev it gives as base_rev to edit_doc or update_doc: your change is merged with what people wrote since. update_doc answers with the new rev, for your next change, and with conflicts: the number of places where people changed the same text, which were left as they wrote it — read the document again to see them. If it is refused as stale, read it again and make the change on what is there now.
 
@@ -304,19 +323,6 @@ export function tuffServer(given: Call, site: string, reader?: Reader, { readOnl
       : {}
   const url = async (projectId: string, tool?: Tool, number?: number | null) =>
     `${site}/${await workspace()}/${await slugOf(projectId)}${tool ? `/${tool}${number ? `/${number}` : ''}` : ''}`
-  /* Every list in an answer — `{ tasks: [...] }` and the like — with each
-     row's address beside it. */
-  const addressed = async (projectId: string, tool: Tool, said: unknown) => {
-    const o = { ...(said as Record<string, unknown>) }
-    for (const [key, value] of Object.entries(o)) {
-      /* Rows only: the files page's `kinds` is a list of words. */
-      if (!Array.isArray(value) || value.some((v) => typeof v !== 'object' || v === null)) continue
-      o[key] = await Promise.all(
-        value.map(async (row: { number?: number | null }) => ({ ...row, url: await url(projectId, tool, row.number) })),
-      )
-    }
-    return o
-  }
   const SEARCHED: Record<string, Tool> = { task: 'tasks', post: 'posts', file: 'files', event: 'events' }
 
   /*
@@ -503,6 +509,11 @@ export function tuffServer(given: Call, site: string, reader?: Reader, { readOnl
     for (const n of doc.content) {
       if (n.type !== 'attachment') continue
       const id = String(n.attrs?.fileId ?? '')
+      /* The words written between its brackets.
+         A picture keeps them as its name, which is
+         what it is drawn and read back with; any other file keeps its own,
+         the one it downloads under. */
+      const caption = typeof n.attrs?.caption === 'string' && n.attrs.caption ? n.attrs.caption : null
       const read = (await call(`/api/files/${id}`).catch(() => null)) as {
         file: {
           name: string
@@ -521,10 +532,11 @@ export function tuffServer(given: Call, site: string, reader?: Reader, { readOnl
         throw new Error(`No uploaded file ${id} that you can see. Upload it with upload_file first.`)
       }
       const f = read.file
+      const image = f.content_type?.startsWith('image/') === true
       n.attrs = {
         fileId: id,
-        name: f.name,
-        kind: f.content_type?.startsWith('image/') ? 'image' : 'file',
+        name: image && caption ? caption : f.name,
+        kind: image ? 'image' : 'file',
         size: f.size_bytes === null ? null : Number(f.size_bytes),
         pixelWidth: f.pixel_width,
         pixelHeight: f.pixel_height,
@@ -686,6 +698,51 @@ export function tuffServer(given: Call, site: string, reader?: Reader, { readOnl
     },
   )
 
+  /*
+   * A task as a line of a list an agent reads.
+   * Twenty-seven fields a row, most of them null, was two hundred thousand
+   * characters for two hundred tasks: what it is, who has it, when it is
+   * due and where it opens is what finding one takes; `read_task` reads it.
+   */
+  type TaskRow = {
+    id: string
+    number: number
+    title: string
+    list_id: string | null
+    assignee_ids?: string[] | null
+    due_on?: string | null
+    priority?: string | null
+    completed_at?: string | null
+    parent_id?: string | null
+    labels?: { name: string }[] | null
+  }
+  /* The people of a project by name, read once per call: whom a task can be given to. */
+  const namesIn = (projectId: string) =>
+    (call(`/api/projects/${projectId}/members`) as Promise<{ members: { actor_id: string; name: string }[] }>)
+      .then((r) => new Map(r.members.map((m) => [m.actor_id, m.name])))
+      .catch(() => new Map<string, string>())
+  const taskLine = async (
+    projectId: string,
+    t: TaskRow,
+    names: Map<string, string>,
+    lists?: Map<string, string>,
+  ): Promise<Record<string, unknown>> => {
+    const key = (await projectOf(projectId)).key
+    return {
+      id: t.id,
+      ...(key ? { handle: `${key}-${t.number}` } : { number: t.number }),
+      title: t.title,
+      ...(lists && t.list_id ? { list: lists.get(t.list_id) ?? null } : {}),
+      ...(t.assignee_ids?.length ? { assignees: t.assignee_ids.map((a) => names.get(a) ?? a) } : {}),
+      due_on: t.due_on ?? null,
+      priority: t.priority ?? null,
+      ...(t.labels?.length ? { labels: t.labels.map((l) => l.name) } : {}),
+      ...(t.completed_at ? { done: true } : {}),
+      ...(t.parent_id ? { subtask_of: t.parent_id } : {}),
+      url: await url(projectId, 'tasks', t.number),
+    }
+  }
+
   /**
    * It carries the lists, and it has to.
    *
@@ -694,47 +751,166 @@ export function tuffServer(given: Call, site: string, reader?: Reader, { readOnl
    * task was leave it wherever it landed. It could see the names on the tasks
    * it read back and had no way to turn a name into the id it needed, which is
    * the same shape of hole as the `column` field that silently did nothing.
+   *
+   * And it is a summary. It answered 687 000
+   * characters on a project of four hundred tasks, every announcement's body
+   * in the editor's JSON and signed links on every file, and an agent's
+   * client refused it whole. The bodies are read where they live.
    */
   made.read_project = server.tool(
     'read_project',
-    'One project with its lists, posts, tasks, files and the next four weeks of events, and its instructions for agents when it has them.',
+    "One project, as a summary: its lists (id, name, how many tasks each holds), each open list's first ten tasks as short rows and how many more, the twenty newest announcements and the thirty files that changed last as rows without their bodies, the next four weeks of events, and its instructions for agents when it has them. A link in Files has its own address as link. Read the rest with list_tasks, read_task, read_post, read_doc, list_folder and read_event.",
     { project_id: z.uuid() },
     async ({ project_id }) => {
       /* The next four weeks' events. */
       const today = new Date().toISOString().slice(0, 10)
       const later = new Date(Date.now() + 27 * 86_400_000).toISOString().slice(0, 10)
-      const [project, lists, posts, tasks, files, events] = await Promise.all([
-        call(`/api/projects/${project_id}`),
-        call(`/api/projects/${project_id}/lists`),
-        call(`/api/projects/${project_id}/posts`),
-        call(`/api/projects/${project_id}/tasks`),
-        /* The first hundred, newest change first, and the cursor: a
-           project of four thousand files was all of them in the agent's
-           context. `search` finds the rest. */
-        call(`/api/projects/${project_id}/files?limit=100`),
-        call(`/api/projects/${project_id}/events?from=${today}&to=${later}&limit=100`) as Promise<{
-          events: ({ number: number } & Record<string, unknown>)[]
+      const [project, listed, posts, byList, files, events, people] = await Promise.all([
+        call(`/api/projects/${project_id}`) as Promise<Record<string, unknown>>,
+        call(`/api/projects/${project_id}/lists`) as Promise<{ lists: { id: string; name: string; finishes?: boolean }[] }>,
+        call(`/api/projects/${project_id}/posts?limit=20`) as Promise<{
+          posts: { id: string; number: number; title: string; published_at: string | null; audience?: string }[]
+          next_cursor?: string | null
         }>,
+        /* Each list's first ten and how many it holds, in one read — the board's. */
+        call(`/api/projects/${project_id}/tasks?by=list&limit=10`) as Promise<{
+          tasks: TaskRow[]
+          lists: { id: string; total: number; next_cursor: string | null }[]
+        }>,
+        /* The thirty that changed last: `list_folder` and `search` find the rest. */
+        call(`/api/projects/${project_id}/files?limit=30`) as Promise<{
+          files: FolderRow[]
+          next_cursor?: string | null
+        }>,
+        call(`/api/projects/${project_id}/events?from=${today}&to=${later}&limit=100`) as Promise<{
+          events: ({ id: string; number: number } & Record<string, unknown>)[]
+        }>,
+        namesIn(project_id),
       ])
       const pointer = await pointerOf(project_id, project as ForAgentsRead)
+      const totals = new Map(byList.lists.map((l) => [l.id, l.total]))
+      const lists = listed.lists.map((l) => ({
+        id: l.id,
+        name: l.name,
+        tasks: totals.get(l.id) ?? 0,
+        ...(l.finishes ? { finishes: true } : {}),
+      }))
+      const open = await Promise.all(
+        listed.lists
+          .filter((l) => !l.finishes)
+          .map(async (l) => {
+            const rows = byList.tasks.filter((t) => t.list_id === l.id && !t.parent_id)
+            const total = totals.get(l.id) ?? rows.length
+            return {
+              list: l.name,
+              list_id: l.id,
+              tasks: await Promise.all(rows.map((t) => taskLine(project_id, t, people))),
+              ...(total > rows.length ? { more: total - rows.length } : {}),
+            }
+          }),
+      )
       const answer = {
-        project: { ...(project as Record<string, unknown>), url: await url(project_id) },
+        project: { ...project, url: await url(project_id) },
         ...toldOf(pointer),
         lists,
-        posts: await addressed(project_id, 'posts', posts),
-        tasks: await addressed(project_id, 'tasks', tasks),
-        files: await addressed(project_id, 'files', files),
+        open_tasks: open.filter((l) => l.tasks.length > 0),
+        posts: await Promise.all(
+          posts.posts.map(async (p) => ({
+            id: p.id,
+            number: p.number,
+            title: p.title,
+            published_at: p.published_at,
+            ...(p.audience && p.audience !== 'project' ? { draft: true } : {}),
+            url: await url(project_id, 'posts', p.number),
+          })),
+        ),
+        ...(posts.next_cursor ? { more_posts: true } : {}),
+        files: (await filedUrls(project_id, files.files)).map((f) => ({
+          id: f.id,
+          number: f.number,
+          name: f.name,
+          kind: f.kind,
+          link: f.link,
+          url: f.url,
+        })),
+        ...(files.next_cursor ? { more_files: true } : {}),
         events_next_four_weeks: await Promise.all(
-          events.events.map(async ({ may_edit: _e, may_delete: _d, ...e }) => ({ ...e, url: await eventUrl(project_id, e.number) })),
+          events.events.map(async (e) => ({
+            id: e.id,
+            number: e.number,
+            title: e.title,
+            all_day: e.all_day,
+            starts_at: e.starts_at,
+            ends_at: e.ends_at,
+            starts_on: e.starts_on,
+            ends_on: e.ends_on,
+            url: await eventUrl(project_id, e.number),
+          })),
         ),
       }
       return { content: [...readFirst(pointer ? [pointer] : []), { type: 'text' as const, text: asData('project', answer) }] }
     },
   )
 
+  /*
+   * A project's tasks a page at a time. They
+   * stopped at two hundred in read_project, and the cursor that said there
+   * were more could be passed to no tool. Over the endpoints the board and
+   * the list read: one list in its order, or the project with open work
+   * first, so leaving out the done ones is stopping where they start.
+   */
+  made.list_tasks = server.tool(
+    'list_tasks',
+    "A project's tasks as short rows (id, handle, title, list, people, due date, url), a page at a time: pass next_cursor back as cursor for the next page. list_id reads one list in its order, done ones included; without it, the project's open tasks unless include_done. assignee_id keeps one person's tasks. A subtask says subtask_of; read_task reads a task whole.",
+    {
+      project_id: z.uuid(),
+      list_id: z.uuid().optional(),
+      assignee_id: z.uuid().optional(),
+      include_done: z.boolean().optional(),
+      cursor: z.string().max(400).optional(),
+    },
+    async ({ project_id, list_id, assignee_id, include_done, cursor }) => {
+      const listed = (await call(`/api/projects/${project_id}/lists`)) as { lists: { id: string; name: string }[] }
+      const lists = new Map(listed.lists.map((l) => [l.id, l.name]))
+      const rows: TaskRow[] = []
+      let next: string | null = cursor ?? null
+      let total: number | undefined
+      /* One person's rows are kept from each page; up to five pages are
+         read to fill one, and the cursor says where the reading stopped. */
+      for (let read = 0; read < (assignee_id ? 5 : 1); read++) {
+        const q = new URLSearchParams({ limit: '100' })
+        if (list_id) q.set('list', list_id)
+        if (next) q.set('cursor', next)
+        const page = (await call(`/api/projects/${project_id}/tasks?${q}`)) as {
+          tasks: TaskRow[]
+          next_cursor: string | null
+          total?: number
+        }
+        total ??= page.total
+        /* A list's read carries its tasks' subtasks beside them; they are the list's too. */
+        let got = page.tasks
+        next = page.next_cursor
+        if (!list_id && !include_done && got.some((t) => t.completed_at)) {
+          /* Open work comes first: the first done row is where it ends. */
+          got = got.filter((t) => !t.completed_at)
+          next = null
+        }
+        rows.push(...(assignee_id ? got.filter((t) => t.assignee_ids?.includes(assignee_id)) : got))
+        if (!next || rows.length >= 50) break
+      }
+      const people = await namesIn(project_id)
+      const answer = {
+        ...(list_id ? { list: lists.get(list_id) ?? null, total } : {}),
+        tasks: await Promise.all(rows.map((t) => taskLine(project_id, t, people, list_id ? undefined : lists))),
+        next_cursor: next,
+      }
+      return { content: [{ type: 'text' as const, text: asData('tasks', answer) }] }
+    },
+  )
+
   made.search = server.tool(
     'search',
-    'Find tasks, posts, files, chat messages and events by text. type narrows it: task, post, file, message or event, several with commas. A message comes with its room (a channel of a project as "Project · channel", a direct conversation by the people in it), who said it, and thread_id when it is a reply: read_messages with the conversation and thread reads around it.',
+    'Find tasks, posts, files, chat messages and events by text. type narrows it: task, post, file, message or event, several with commas. A message comes with its room (a channel of a project as "Project · channel", a direct conversation by the people in it), who said it, and thread_id when it is a reply: read_messages with the conversation and thread reads around it. A link in Files found here gives its own address as link in read_doc.',
     {
       q: z.string(),
       type: z.string().optional(),
@@ -1014,12 +1190,21 @@ export function tuffServer(given: Call, site: string, reader?: Reader, { readOnl
 
   made.update_task = server.tool(
     'update_task',
-    'Change a task or a subtask: its title, its description (Markdown, replaces the old one — to change some of its words, give edits instead), its list and its place in it (after), who has it, its start and due dates and its start and end times, priority, labels, sprint, how it repeats, whether it is done, and what it is blocked by. Finishing a task that repeats makes the next one. A task has one assignee unless its project allows several (several_assignees in read_project); taking people off is always allowed.',
+    "Change a task or a subtask: its title, its description (Markdown, replacing the whole of it as it is now, people's changes since your read included — pass base_updated_at, the updated_at read_task gave, and it is refused as stale instead; to change some of its words, give edits), its list and its place in it (after), who has it, its start and due dates and its start and end times, priority, labels, sprint, how it repeats, whether it is done, and what it is blocked by. Add and take off labels and people with label_ids_add, label_ids_remove, assignee_ids_add and assignee_ids_remove; label_ids and assignee_ids replace the whole set. Finishing a task that repeats makes the next one. A task has one assignee unless its project allows several (several_assignees in read_project); taking people off is always allowed. Answers updated_at, for a next write.",
     {
       task_id: z.uuid(),
       title: z.string().optional(),
       /** Its body, whole, in Markdown — what it says, not a comment on it. */
       description: z.string().optional(),
+      /* What the agent read, so a whole description is not written over a
+         person's change since. */
+      base_updated_at: z
+        .string()
+        .max(40)
+        .optional()
+        .describe(
+          'With description: the updated_at read_task gave. If the task changed since, the write is refused as stale: read it again and write on what it says now.',
+        ),
       /* A few words of it changed in place. */
       edits: EDITS.optional().describe(
         "Change words of the description in place instead of rewriting it: each old is found once in the description's text, as it reads (no Markdown), and replaced by new, plain text. Everything else stays exactly as it is. Not with description.",
@@ -1052,12 +1237,28 @@ export function tuffServer(given: Call, site: string, reader?: Reader, { readOnl
       list_id: z.string().nullish(),
       /** Everybody it is given to, the whole list — [] for nobody. One person,
           unless the project says several. */
-      assignee_ids: z.array(z.uuid()).max(10).optional(),
+      assignee_ids: z
+        .array(z.uuid())
+        .max(10)
+        .optional()
+        .describe(
+          'Everybody it is given to, the whole set, replacing who has it now — [] for nobody. To add or take off one, use assignee_ids_add or assignee_ids_remove.',
+        ),
+      /* A change of the set, made on who has it at the write. */
+      assignee_ids_add: z.array(z.uuid()).max(10).optional().describe('People to give it to, beside whoever has it now.'),
+      assignee_ids_remove: z.array(z.uuid()).max(50).optional().describe('People to take off it, leaving the others.'),
       /** urgent, high, medium or low, or null to take it off. */
       priority: Priority.nullish(),
       completed: z.boolean().optional(),
       /** Every label it should carry, the whole set — from list_labels. */
-      label_ids: z.array(z.uuid()).optional(),
+      label_ids: z
+        .array(z.uuid())
+        .optional()
+        .describe(
+          'Every label it carries, the whole set, replacing what it has now. To add or take off one, use label_ids_add or label_ids_remove.',
+        ),
+      label_ids_add: z.array(z.uuid()).max(50).optional().describe('Labels to put on it, from list_labels, beside the ones it has now.'),
+      label_ids_remove: z.array(z.uuid()).max(50).optional().describe('Labels to take off it, leaving the others.'),
       /** A sprint from list_cycles, or null to take it out of one. */
       cycle_id: z.uuid().nullish(),
       /** Files from upload_file, put at the end of it — or write `![caption](file:<id>)` on a line of its own. */
@@ -1074,8 +1275,25 @@ export function tuffServer(given: Call, site: string, reader?: Reader, { readOnl
       ends_at: z.string().optional().describe('When it ends, an ISO time with its offset.'),
       after: z.uuid().nullable().optional().describe('Put it after this task in its list, or first with null.'),
     },
-    async ({ task_id, description, edits, edit_id, label_ids, attachments, blocked_by_add, blocked_by_remove, ...patch }) => {
+    async ({
+      task_id,
+      description,
+      base_updated_at,
+      edits,
+      edit_id,
+      label_ids,
+      label_ids_add,
+      label_ids_remove,
+      attachments,
+      blocked_by_add,
+      blocked_by_remove,
+      ...patch
+    }) => {
       if (edits && description !== undefined) throw new Error('Give description, the whole of it, or edits — not both.')
+      if (label_ids !== undefined && (label_ids_add || label_ids_remove))
+        throw new Error('Give label_ids, the whole set, or label_ids_add and label_ids_remove — not both.')
+      if (patch.assignee_ids !== undefined && (patch.assignee_ids_add || patch.assignee_ids_remove))
+        throw new Error('Give assignee_ids, the whole set, or assignee_ids_add and assignee_ids_remove — not both.')
       /* What it says now, read as it is about to be changed rather than
          when the agent read it: a person's words since are kept. */
       const now = async () => ((await call(`/api/tasks/${task_id}`)) as { task: { body: unknown } }).task.body
@@ -1084,16 +1302,21 @@ export function tuffServer(given: Call, site: string, reader?: Reader, { readOnl
       const changed = {
         ...patch,
         ...(label_ids !== undefined ? { labels: label_ids } : {}),
+        ...(label_ids_add ? { labels_add: label_ids_add } : {}),
+        ...(label_ids_remove ? { labels_remove: label_ids_remove } : {}),
         ...(edits
           ? { edits, ...(edit_id ? { edit_id } : {}) }
           : description !== undefined
-            ? { body: await rewritten(await now(), description, attachments, ofTask(task_id)) }
+            ? {
+                body: await rewritten(await now(), description, attachments, ofTask(task_id)),
+                ...(base_updated_at ? { base_updated_at } : {}),
+              }
             : attachments?.length
               ? { body: await appended(await now(), attachments) }
               : {}),
       }
-      type Changed = { next?: { id: string; number: number } | null; replaced?: number }
-      const said: Changed | null =
+      type Changed = { next?: { id: string; number: number } | null; replaced?: number; task?: { updated_at?: string } }
+      let said: Changed | null =
         Object.keys(changed).length > 0 || (!blocked_by_add?.length && !blocked_by_remove?.length)
           ? ((await call(`/api/tasks/${task_id}`, { method: 'PATCH', body: JSON.stringify(changed) })) as Changed)
           : null
@@ -1106,7 +1329,10 @@ export function tuffServer(given: Call, site: string, reader?: Reader, { readOnl
         const shown = new Set(fileIdsIn(was))
         const missing = [...new Set(attachments)].filter((id) => !shown.has(id))
         if (missing.length)
-          await call(`/api/tasks/${task_id}`, { method: 'PATCH', body: JSON.stringify({ body: await appended(was, missing) }) })
+          said = (await call(`/api/tasks/${task_id}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ body: await appended(was, missing) }),
+          })) as Changed
       }
       /* One relation, one request, through the endpoints the task's screen
          presses: a list in one call would be a second path in. */
@@ -1125,6 +1351,8 @@ export function tuffServer(given: Call, site: string, reader?: Reader, { readOnl
         id: task_id,
         ...(replaced !== undefined ? { replaced } : {}),
         ...(said?.next ? { next: { id: said.next.id, number: said.next.number } } : {}),
+        /* Its clock after the write: the base_updated_at of a next whole write. */
+        ...(said?.task?.updated_at ? { updated_at: said.task.updated_at } : {}),
       })
     },
   )
@@ -1296,7 +1524,7 @@ export function tuffServer(given: Call, site: string, reader?: Reader, { readOnl
    */
   made.remember = server.tool(
     'remember',
-    `Add one line to your memory on a project — your own notes for your next runs, which people on the project can read and correct. Name the project by project_id, or by a task in it (its id or handle, like ACM-41). The line is dated for you; keep it to one fact, under ${AGENT_MEMORY_NOTE_MOST} characters. The first line makes the document. A memory holds up to 8,000 characters: when it is full, rewrite it shorter with update_doc and remember again. For agents only.`,
+    `Add one line to your memory on a project — your own notes for your next runs, which people on the project can read and correct. Name the project by project_id, or by a task in it (its id or handle, like ACM-41). The line is dated for you; keep it to one fact, under ${AGENT_MEMORY_NOTE_MOST} characters. The first line makes the document. A memory holds up to 8,000 characters: when it is full, read it with read_doc, rewrite it shorter with update_doc and the rev it gave, and remember again. For agents only.`,
     {
       note: z
         .string()
@@ -1379,8 +1607,10 @@ export function tuffServer(given: Call, site: string, reader?: Reader, { readOnl
    * the announcements, which are for telling everybody something once.
    */
   const docAt = async (id: string) => {
-    const read = (await call(`/api/files/${id}`)) as { file: { project_id: string; number: number } }
-    return { ...read, file: { ...read.file, url: await url(read.file.project_id, 'files', read.file.number) } }
+    const read = (await call(`/api/files/${id}`)) as { file: { project_id: string; number: number; url?: string | null } }
+    /* A link's own address as link, before url is where it opens in Tuff. */
+    const link = typeof read.file.url === 'string' ? { link: read.file.url } : {}
+    return { ...read, file: { ...read.file, ...link, url: await url(read.file.project_id, 'files', read.file.number) } }
   }
   made.create_doc = server.tool(
     'create_doc',
@@ -1491,9 +1721,18 @@ export function tuffServer(given: Call, site: string, reader?: Reader, { readOnl
 
   made.update_doc = server.tool(
     'update_doc',
-    'Rename a document or replace its body (Markdown, the whole of it) — for a rewrite; to change some of its words, use edit_doc. Pass base_rev, the rev read_doc gave, so the change merges with what people wrote since. Blocks whose Markdown you leave as you read it stay exactly as they are. Answers the new version and rev (the base_rev for a next change) and conflicts, the places people changed too and kept; refused as stale when that rev is too old, and then read the document again.',
-    { doc_id: z.uuid(), title: z.string().optional(), body: z.string().optional(), base_rev: z.number().int().nonnegative().optional() },
+    'Rename a document or replace its body (Markdown, the whole of it) — for a rewrite; to change some of its words, use edit_doc. A body needs base_rev, the rev read_doc gave, so the change merges with what people wrote since your read and what they changed is kept. Answers the new version and rev (the base_rev for a next change) and conflicts, the places people changed too and kept; refused as stale when that rev is too old, and then read the document again.',
+    {
+      doc_id: z.uuid(),
+      title: z.string().optional(),
+      body: z.string().optional(),
+      base_rev: z.number().int().nonnegative().optional().describe('With body, needed: the rev read_doc gave.'),
+    },
     async ({ doc_id, title, body, base_rev }) => {
+      /* Without what it read, the merge's base was the stored body and a
+         paragraph a person wrote after the read went without a word.
+         Asked before anything is read. */
+      if (body !== undefined && base_rev === undefined) throw new Error('Read it with read_doc first and pass its rev as base_rev.')
       const { version, rev, conflicts } = (await call(`/api/files/${doc_id}`, {
         method: 'PATCH',
         body: JSON.stringify({
@@ -1509,7 +1748,7 @@ export function tuffServer(given: Call, site: string, reader?: Reader, { readOnl
               }
             : {}),
           /* What it read, so its edit is merged against that. */
-          ...(body !== undefined && base_rev !== undefined ? { base_rev } : {}),
+          ...(body !== undefined ? { base_rev } : {}),
           /* Written from Markdown: what Markdown cannot say is not taken as changed. */
           ...(body !== undefined ? { from: 'markdown' } : {}),
         }),
@@ -1919,7 +2158,7 @@ export function tuffServer(given: Call, site: string, reader?: Reader, { readOnl
    */
   made.read_messages = server.tool(
     'read_messages',
-    'Messages in a conversation, newest first, as text. thread_id reads one thread; before is the next_cursor of the last page.',
+    'Messages in a conversation, newest first, each as the Markdown the write tools take (a file as ![name](file:<id>), a task as its handle, a person as @Name), with the links to its files in attachments. thread_id reads one thread; before is the next_cursor of the last page.',
     {
       conversation_id: z.uuid(),
       thread_id: z.uuid().optional(),
@@ -1950,7 +2189,7 @@ export function tuffServer(given: Call, site: string, reader?: Reader, { readOnl
           id: m.id,
           author: m.author_name,
           at: m.created_at,
-          text: m.deleted_at ? '(deleted)' : markdown(m.body, (id) => links.get(id)?.url ?? null, []),
+          text: m.deleted_at ? '(deleted)' : asMarkdown(m.body),
           ...(shown.length ? { attachments: shown } : {}),
           ...(m.edited_at ? { edited: true } : {}),
           ...(m.replies ? { replies: Number(m.replies) } : {}),
@@ -1964,19 +2203,31 @@ export function tuffServer(given: Call, site: string, reader?: Reader, { readOnl
 
   made.update_message = server.tool(
     'update_message',
-    'Change the words of a message you wrote, in Markdown.',
+    'Change the words of a message you wrote, in Markdown — the whole message, as read_messages gives it. What you leave as you read it stays exactly as it is: its pictures, mentions and tasks.',
     { message_id: z.uuid(), body: z.string() },
     async ({ message_id, body }) => {
-      await call(`/api/messages/${message_id}`, { method: 'PATCH', body: JSON.stringify({ body: await text(body) }) })
+      /* What it says now, so the blocks the agent did not change are kept
+         whole. Read through REST as the person. */
+      const { message } = (await call(`/api/messages/${message_id}`)) as { message: { body: unknown; conversation_id: string } }
+      await call(`/api/messages/${message_id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ body: await rewritten(message.body, body, [], ofRoom(message.conversation_id)) }),
+      })
       return brief({ ok: true, id: message_id })
     },
   )
 
   /* -------------------------------------------------------------- activity */
 
+  /*
+   * The feed, each line with where its object opens and a task's handle,
+   * and the projects said once at the top rather than by name, slug and key
+   * on every line.
+   */
+  const ACTIVITY_TOOL = SEARCHED
   made.read_activity = server.tool(
     'read_activity',
-    'What happened, newest first: for a project, a person, or one task, document or post. before is the next_cursor of the last page.',
+    'What happened, newest first: for a project, a person, or one task, document or post. Each line has the url of what it is about, and a task its handle; the projects are listed once, under projects. before is the next_cursor of the last page.',
     {
       project_id: z.uuid().optional(),
       person_id: z.uuid().optional(),
@@ -1989,7 +2240,33 @@ export function tuffServer(given: Call, site: string, reader?: Reader, { readOnl
       if (person_id) q.set('actor', person_id)
       if (object_id) q.set('object', object_id)
       if (before) q.set('cursor', before)
-      return { content: [{ type: 'text' as const, text: asData('activity', await call(`/api/activity?${q}`)) }] }
+      type Line = {
+        object_type?: string | null
+        object_number?: number | string | null
+        project_id?: string | null
+        project_name?: string | null
+        project_slug?: string | null
+        project_key?: string | null
+      } & Record<string, unknown>
+      const said = (await call(`/api/activity?${q}`)) as { events?: Line[] } & Record<string, unknown>
+      const ws = await workspace()
+      const projects = new Map<string, { id: string; name: string | null; key: string | null; url: string }>()
+      const rows = (said.events ?? []).map(({ project_name, project_slug, project_key, ...line }) => {
+        const pid = line.project_id ?? null
+        if (pid && project_slug && !projects.has(pid))
+          projects.set(pid, { id: pid, name: project_name ?? null, key: project_key ?? null, url: `${site}/${ws}/${project_slug}` })
+        const tool = line.object_type ? ACTIVITY_TOOL[line.object_type] : undefined
+        const n = line.object_number === null || line.object_number === undefined ? null : Number(line.object_number)
+        const at = pid && project_slug && tool && n ? `${site}/${ws}/${project_slug}/${tool}/${n}` : null
+        return {
+          ...line,
+          ...(line.object_type === 'task' && project_key && n ? { handle: `${project_key}-${n}` } : {}),
+          url: at,
+        }
+      })
+      return {
+        content: [{ type: 'text' as const, text: asData('activity', { ...said, projects: [...projects.values()], events: rows }) }],
+      }
     },
   )
 
@@ -2073,16 +2350,23 @@ export function tuffServer(given: Call, site: string, reader?: Reader, { readOnl
 
   made.update_post = server.tool(
     'update_post',
-    "Change the title of an announcement you wrote, replace its body (Markdown, the whole of it), or change some of its words in place with edits. Somebody else's is not changed through a tool.",
+    "Change the title of an announcement you wrote, replace its body (Markdown, the whole of it as it is now, people's changes since your read included — pass base_updated_at, the updated_at read_post gave, and it is refused as stale instead), or change some of its words in place with edits. Somebody else's is not changed through a tool. Answers updated_at, for a next write.",
     {
       post_id: z.uuid(),
       title: z.string().optional(),
       body: z.string().optional(),
+      base_updated_at: z
+        .string()
+        .max(40)
+        .optional()
+        .describe(
+          'With body: the updated_at read_post gave. If the announcement changed since, the write is refused as stale: read it again and write on what it says now.',
+        ),
       edits: EDITS.optional().describe(
         "Change words of the body in place instead of rewriting it: each old is found once in the body's text, as it reads (no Markdown), and replaced by new, plain text. Everything else stays exactly as it is. Not with body.",
       ),
     },
-    async ({ post_id, title, body, edits }) => {
+    async ({ post_id, title, body, base_updated_at, edits }) => {
       if (edits && body !== undefined) throw new Error('Give body, the whole of it, or edits — not both.')
       /* What it says now, read as it is about to be changed. */
       const now = async () => {
@@ -2099,20 +2383,40 @@ export function tuffServer(given: Call, site: string, reader?: Reader, { readOnl
         method: 'PATCH',
         body: JSON.stringify({
           ...(title !== undefined ? { title } : {}),
-          ...(body !== undefined ? { body: await rewritten(await now(), body, [], ofPost(post_id)) } : {}),
+          ...(body !== undefined
+            ? { body: await rewritten(await now(), body, [], ofPost(post_id)), ...(base_updated_at ? { base_updated_at } : {}) }
+            : {}),
           ...(edits ? { edits } : {}),
         }),
-      })) as { replaced?: number }
-      return brief({ ok: true, id: post_id, ...(said.replaced !== undefined ? { replaced: said.replaced } : {}) })
+      })) as { replaced?: number; updated_at?: string }
+      return brief({
+        ok: true,
+        id: post_id,
+        ...(said.replaced !== undefined ? { replaced: said.replaced } : {}),
+        ...(said.updated_at ? { updated_at: said.updated_at } : {}),
+      })
     },
   )
 
   made.update_comment = server.tool(
     'update_comment',
-    'Change the words of a comment you wrote, in Markdown. Comment ids come with read_task, read_doc and read_post.',
+    'Change the words of a comment you wrote, in Markdown — the whole comment, as read_task, read_doc or read_post gives it, with its id. What you leave as you read it stays exactly as it is: its pictures, mentions and tasks.',
     { comment_id: z.uuid(), body: z.string() },
     async ({ comment_id, body }) => {
-      await call(`/api/comments/${comment_id}`, { method: 'PATCH', body: JSON.stringify({ body: await text(body) }) })
+      /* What it says now, so the blocks the agent did not change are kept
+         whole, and where it is, for a handle written new. */
+      const { comment } = (await call(`/api/comments/${comment_id}`)) as {
+        comment: { body: unknown; object_type: string; object_id: string; project_id: string | null }
+      }
+      const where: Where = comment.project_id
+        ? inProject(comment.project_id)
+        : comment.object_type === 'file'
+          ? ofFile(comment.object_id)
+          : async () => null
+      await call(`/api/comments/${comment_id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ body: await rewritten(comment.body, body, [], where) }),
+      })
       return brief({ ok: true, id: comment_id })
     },
   )
@@ -2220,11 +2524,16 @@ export function tuffServer(given: Call, site: string, reader?: Reader, { readOnl
   /* Where a folder opens: its own place, not a file's page. */
   const folderUrl = async (projectId: string, number: number | null | undefined) =>
     `${await url(projectId, 'files')}${number ? `/folder/${number}` : ''}`
-  type FolderRow = { id: string; number?: number | null; kind?: string }
+  type FolderRow = { id: string; number?: number | null; kind?: string; name?: string; url?: string | null; thumb_url?: unknown }
+  /* Each row with where it opens in Tuff as its url — and a link's own
+     address kept as link first, which every read overwrote, so a link a
+     person saved could be read back by no tool.
+     Not a picture's signed link: it is for a screen to draw. */
   const filedUrls = async (projectId: string, rows: FolderRow[]) =>
     Promise.all(
-      rows.map(async (r) => ({
+      rows.map(async ({ thumb_url: _t, ...r }) => ({
         ...r,
+        ...(r.kind === 'link' && typeof r.url === 'string' ? { link: r.url } : {}),
         url: r.kind === 'folder' ? await folderUrl(projectId, r.number) : await url(projectId, 'files', r.number),
       })),
     )
@@ -2245,7 +2554,7 @@ export function tuffServer(given: Call, site: string, reader?: Reader, { readOnl
 
   made.list_folder = server.tool(
     'list_folder',
-    "What is in one folder of a project's Files, or at its top level when folder_id is left out: its folders first, then pinned, then what changed last, a hundred at a time. Answers with the folder and the path above it, the rows with their urls, and next_cursor to pass back for more.",
+    "What is in one folder of a project's Files, or at its top level when folder_id is left out: its folders first, then pinned, then what changed last, a hundred at a time. Answers with the folder and the path above it, the rows with their urls (a link's own address as link), and next_cursor to pass back for more.",
     { project_id: z.uuid(), folder_id: z.uuid().optional(), cursor: z.string().max(400).optional() },
     async ({ project_id, folder_id, cursor }) => {
       const said = (await call(

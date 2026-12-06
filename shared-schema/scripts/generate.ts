@@ -69,6 +69,9 @@ const RESPONSES: Record<string, z.ZodType> = {
   TaskInList: S.TaskInList,
   MessageInRoom: S.MessageInRoom,
   CommentOnObject: S.CommentOnObject,
+  // One message or comment read alone.
+  MessageRead: S.MessageRead,
+  CommentRead: S.CommentRead,
   PostInList: S.PostInList,
   ActivityLine: S.ActivityLine,
   // What a client reads to stand up at all.

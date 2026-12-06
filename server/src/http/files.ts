@@ -965,6 +965,11 @@ files.patch('/files/:id', async (c) => {
   if (!body.success) return c.json({ error: { code: 'invalid' } }, 400)
   if (body.data.edits && body.data.body !== undefined)
     return c.json({ error: { code: 'invalid', message: 'Send a body or edits, not both.' } }, 400)
+  /* A whole body written from Markdown is merged against what its writer
+     read, or not at all: without the rev it merged against the stored body,
+     and a paragraph a person wrote after the read went without a conflict. */
+  if (body.data.from === 'markdown' && body.data.body !== undefined && body.data.base_rev === undefined)
+    return c.json({ error: { code: 'invalid', message: 'Read the document first and send its rev as base_rev.' } }, 400)
   /* Sent as null is a change; not sent is none — the two are told apart. */
   const setsIcon = typeof sent === 'object' && sent !== null && 'mark_icon' in sent
   const setsTint = typeof sent === 'object' && sent !== null && 'mark_tint' in sent

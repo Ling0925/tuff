@@ -150,6 +150,9 @@ data class Contract (
     @SerialName("CommentOnObject")
     val commentOnObject: CommentOnObject? = null,
 
+    @SerialName("CommentRead")
+    val commentRead: CommentRead? = null,
+
     @SerialName("CommentsPage")
     val commentsPage: CommentsPage? = null,
 
@@ -401,6 +404,9 @@ data class Contract (
 
     @SerialName("MessagePage")
     val messagePage: MessagePage? = null,
+
+    @SerialName("MessageRead")
+    val messageRead: MessageRead? = null,
 
     @SerialName("MessageReader")
     val messageReader: MessageReader? = null,
@@ -1972,6 +1978,39 @@ enum class ClosedWhy(val value: String) {
     @SerialName("closed") Closed("closed"),
     @SerialName("replaced") Replaced("replaced");
 }
+
+@Serializable
+data class CommentRead (
+    val comment: CommentClass
+)
+
+@Serializable
+data class CommentClass (
+    @SerialName("author_id")
+    val authorID: String,
+
+    val body: JsonObject,
+
+    @SerialName("created_at")
+    val createdAt: String,
+
+    val id: String,
+
+    @SerialName("object_id")
+    val objectID: String,
+
+    @SerialName("object_type")
+    val objectType: Type,
+
+    @SerialName("parent_id")
+    val parentID: String? = null,
+
+    @SerialName("project_id")
+    val projectID: String? = null,
+
+    @SerialName("updated_at")
+    val updatedAt: String
+)
 
 @Serializable
 data class CommentsPage (
@@ -3880,6 +3919,33 @@ data class MessagePage (
 
     @SerialName("next_cursor")
     val nextCursor: String? = null
+)
+
+@Serializable
+data class MessageRead (
+    val message: MessageReadMessage
+)
+
+@Serializable
+data class MessageReadMessage (
+    @SerialName("author_id")
+    val authorID: String,
+
+    val body: JsonObject,
+
+    @SerialName("conversation_id")
+    val conversationID: String,
+
+    @SerialName("created_at")
+    val createdAt: String,
+
+    @SerialName("edited_at")
+    val editedAt: String? = null,
+
+    val id: String,
+
+    @SerialName("parent_id")
+    val parentID: String? = null
 )
 
 @Serializable
