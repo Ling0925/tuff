@@ -38,7 +38,9 @@ mkdir -p ~/.config/tuff && echo '{ "send_steps": true }' > ~/.config/tuff/hooks.
 ## What it sends, and where
 
 Everything goes to one place: usetuff.com, or the server in `TUFF_SERVER`,
-over HTTPS, with the agent's token. Nothing goes anywhere else.
+over HTTPS, with the agent's token. Nothing goes anywhere else. The
+manifest declares usetuff.com, the default; a server of your own named in
+`TUFF_SERVER` is the only other place it goes.
 
 - **Tuff's MCP server** gets what the agent asks of it through Tuff's tools,
   as any MCP server does. The plugin gives it the token from
@@ -62,7 +64,13 @@ over HTTPS, with the agent's token. Nothing goes anywhere else.
 
 **Never sent:** what a command printed, what a file holds, what a tool was
 given beyond its description, and your own prompts. Those stay on this
-computer.
+computer — except where the model's own words quote them: with steps on,
+what it writes is sent, and an answer that quotes a file sends the quote.
+
+**Without a token** the plugin's server is refused, and Claude Code may
+offer to sign in to Tuff in the browser. That signs it in as you, not as
+the agent, and the hooks then send nothing. Put the agent's token in
+`~/.config/tuff/token` instead.
 
 ## What it keeps on this computer
 
