@@ -564,13 +564,16 @@ export function useProjectContent({
          * phone.
          *
          * An event that names a tab is an echo only for that tab. One
-         * that names none — an older server, or a change made through
-         * the MCP token — falls back to the person, which is the old
-         * behaviour and the safe direction: at worst one refetch.
+         * that names none is news: every request this tab makes through
+         * `api` says its tab, so a change with none came from elsewhere —
+         * a token, an MCP agent, a script. It fell back to the person
+         * once, and that ignored every change made through the person's
+         * own MCP token: an agent connected as them moved the open task
+         * Todo → Done and the screen kept saying Todo until a reload. The
+         * few uploads this tab sends past `api` cost one read, which is
+         * the safe way to be wrong.
          */
-        if (e.payload?.tab) {
-          if (e.payload.tab === TAB) return
-        } else if (e.payload?.actor_id === meId) return
+        if (e.payload?.tab === TAB) return
       } catch {
         // Unreadable: treat it as news, which is the safe way to be wrong.
       }
@@ -612,7 +615,7 @@ export function useProjectContent({
       if (statusSoon) clearTimeout(statusSoon)
       socket.stop()
     }
-  }, [project.id, load, meId, setBeat, setFiles])
+  }, [project.id, load, setBeat, setFiles])
 
   const pendingFile = (name: string, kind: FileRow['kind'], request: Promise<{ id: string } | null>, url: string | null = null) => {
     const temp = `pending:${Date.now()}`

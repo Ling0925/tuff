@@ -11780,6 +11780,48 @@ test('a project hears changes again after its socket drops', async ({ page }) =>
 })
 
 /*
+ * A change made through the person's own token — an agent connected over
+ * MCP as them — is news to the open task, not this tab's echo. A word
+ * naming no tab fell back to the person, and the task's Status stayed
+ * where it was until a reload.
+ */
+test('the open task hears a move made through its person’s own token', async ({ page }) => {
+  await login(page)
+  await openProject(page, 'Website')
+  await page.getByTestId('tool-tasks').click()
+  const session = await page.evaluate(() => JSON.parse(localStorage.getItem('session')!).access_token as string)
+  const h = { authorization: `Bearer ${session}`, 'x-api-version': '1' }
+  const projects = (await (await page.request.get('/api/projects', { headers: h })).json()) as { projects: { id: string; name: string }[] }
+  const projectId = projects.projects.find((p) => p.name === 'Website')!.id
+  const { lists } = (await (await page.request.get(`/api/projects/${projectId}/lists`, { headers: h })).json()) as {
+    lists: { id: string; name: string }[]
+  }
+  const title = `Moved by my agent ${Date.now()}`
+  const made = await page.request.post(`/api/projects/${projectId}/tasks`, {
+    headers: { ...h, 'x-tab': 'elsewhere' },
+    data: { title, list_id: lists[0]!.id },
+  })
+  const taskId = ((await made.json()) as { id: string }).id
+  await page.locator('[data-task]').filter({ hasText: title }).click()
+  const facts = page.locator('[data-task-facts]')
+  await expect(facts).toContainText(lists[0]!.name)
+  /* The read the task's own creation set off has come and gone, so the
+     move below is heard by the socket or not at all. */
+  await page.waitForTimeout(1500)
+
+  // The person's own token, as an MCP client holds it: no tab of any window.
+  const token = ((await (await page.request.post('/api/tokens', { headers: h, data: { name: 'My agent' } })).json()) as { token: string })
+    .token
+  const into = lists[1]!
+  const moved = await page.request.patch(`/api/tasks/${taskId}`, {
+    headers: { authorization: `Bearer ${token}`, 'x-api-version': '1' },
+    data: { list_id: into.id },
+  })
+  expect(moved.ok()).toBe(true)
+  await expect(facts).toContainText(into.name, { timeout: 15_000 })
+})
+
+/*
  * And one that went quiet without closing — dropped somewhere in between,
  * so neither end was told. The server says something every twenty-five
  * seconds; a socket that has heard nothing for a minute is opened again.
