@@ -63,9 +63,13 @@ export const isLive = (r: Pick<Run, 'state'>) => r.state === 'queued' || r.state
  * stars. Links keep their words, code its letters; the marks go.
  */
 export function asLine(title: string): string {
+  /* Underscores mark emphasis only outside a word, as CommonMark has it:
+     `mcp__plugin_tuff_tuff__read_task` is a tool's name, and lost its
+     underscores in the step list while the run window kept them. */
   return title
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
-    .replace(/(\*\*|__)(.+?)\1/g, '$2')
+    .replace(/\*\*(.+?)\*\*/g, '$1')
+    .replace(/(^|[^\w])__(?=\S)(.+?)__(?!\w)/g, '$1$2')
     .replace(/(^|[^\w*])[*_]([^*_\s][^*_]*?)[*_](?=[^\w*]|$)/g, '$1$2')
     .replace(/`([^`]*)`/g, '$1')
     .replace(/^\s*(#{1,6}|>|[-*+]|\d+\.)\s+/gm, '')
