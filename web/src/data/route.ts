@@ -228,6 +228,16 @@ const slugOf = new Map<string, string>()
 const listeners = new Set<() => void>()
 
 /*
+ * Every move somebody makes, counted: a press that goes somewhere — even to
+ * where they already are — Back and Forward, and the app saying the place
+ * again when that changes the address. A press still waiting to go (a
+ * room's, `pressRoom` in `ui/app/useAppPlace.ts`) reads it to know it was
+ * overtaken, and does not push itself over where somebody went after it.
+ */
+let moves = 0
+export const movesMade = (): number => moves
+
+/*
  * The way a project's tasks were last looked at, on this device — list,
  * board or calendar — so a task opened from elsewhere (a notification, a
  * link, the Mac app's `tuff://open`) opens over the view the person was
@@ -266,6 +276,7 @@ function overKeptMode(r: Route): Route {
  * window opens itself, whichever button the window came from.
  */
 export function goTo(to: Route): void {
+  moves++
   const r = overKeptMode(to)
   const next = withBeside(format(r))
   if (next === location.pathname + location.search) return
@@ -290,6 +301,7 @@ export function followHere(href: string): boolean {
     return false
   }
   if (at.origin !== location.origin) return false
+  moves++
   /* Only a message's address, and only inside the app's own shell: a
      public document drawn with nobody routing would go nowhere. */
   if (listeners.size === 0 || parse(at.href).view !== 'chat') return false
@@ -634,12 +646,17 @@ export function useRoute(): {
       noteMode(r)
       setRoute((was) => (JSON.stringify(was) === JSON.stringify(r) ? was : r))
     }
-    window.addEventListener('popstate', again)
+    /* Back and Forward are moves; a name becoming readable is not. */
+    const back = () => {
+      moves++
+      again()
+    }
+    window.addEventListener('popstate', back)
     /* And when a name the address used becomes readable. The address does
        not change; what it means does. */
     listeners.add(again)
     return () => {
-      window.removeEventListener('popstate', again)
+      window.removeEventListener('popstate', back)
       listeners.delete(again)
     }
   }, [])
@@ -658,6 +675,7 @@ export function useRoute(): {
    * test is the address and not the object that was passed in.
    */
   const go = useCallback((to: Route) => {
+    moves++
     const next = withBeside(format(overKeptMode(to)))
     if (next === location.pathname + location.search) return
     /* A path into another workspace from a workspace's own domain is a full
@@ -673,6 +691,7 @@ export function useRoute(): {
   const replace = useCallback((r: Route) => {
     const next = withRun(withBeside(format(r)))
     if (next === location.pathname + location.search) return
+    moves++
     history.replaceState(null, '', next)
     const now = parse(next)
     noteMode(now)

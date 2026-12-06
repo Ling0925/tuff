@@ -785,6 +785,49 @@ test('GET /api/me says agent.run for a runner agent’s own token and for nobody
 const words = (text: string) => ({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] })
 type RoomRun = Run & { object_type: string; thread_id?: string | null; message_id?: string | null; step?: { title: string } | null }
 
+test('a run is counted as its thing is seen: a draft’s run for its author alone, a run on a room’s file for whoever is in the room (migration 452)', async () => {
+  const { boss, project, yuri, yuriT, bob, agent } = await setUp()
+  // A draft of the owner's, which Bob on the project does not see.
+  const made = await send('POST', `/api/projects/${project}/posts`, boss.token, {
+    title: 'Next quarter',
+    body: words('Not yet.'),
+    audience: 'author',
+  })
+  assert.equal(made.status, 201, JSON.stringify(made.body))
+  const draft = made.body.id as string
+  // A file in Yuri's direct room with the agent, which has no project: Bob is not in that room.
+  const dm = await send('POST', '/api/conversations/direct', yuriT, { actor_ids: [agent.id] })
+  assert.ok(dm.status === 200 || dm.status === 201, JSON.stringify(dm.body))
+  const room = dm.body.id as string
+  const roomFile = crypto.randomUUID()
+  await owner`insert into file (id, workspace_id, project_id, conversation_id, author_id, name, storage_key, size_bytes)
+              values (${roomFile}, ${boss.workspaceId}, null, ${room}, ${yuri.actorId}, 'log.txt', ${`k/${roomFile}`}, 10)`
+  const runOn = async (type: 'post' | 'file', id: string, projectId: string | null) => {
+    const run = crypto.randomUUID()
+    await owner`insert into agent_run (id, workspace_id, agent_id, project_id, object_type, object_id, reason)
+                values (${run}, ${boss.workspaceId}, ${agent.id}, ${projectId}, ${type}, ${id}, 'mentioned')`
+    await owner`insert into agent_run_step (run_id, workspace_id, seq, kind, title)
+                select ${run}, ${boss.workspaceId}, n, 'tool', 'Step ' || n from generate_series(0, 3) n`
+    return run
+  }
+  const draftRun = await runOn('post', draft, project)
+  const fileRun = await runOn('file', roomFile, null)
+  const counted = async (who: string, run: string) =>
+    (await asActor(who, boss.workspaceId, (tx) => tx<{ n: number | null }[]>`select agent_run_steps_count(${run}) as n`))[0]!.n
+  const sees = async (who: string, run: string) =>
+    (await asActor(who, boss.workspaceId, (tx) => tx<{ id: string }[]>`select id from agent_run where id = ${run}`)).length === 1
+
+  // As `ar_read` has it: the count answers exactly where the run is read.
+  assert.equal(await sees(boss.ctx.actorId, draftRun), true)
+  assert.equal(await counted(boss.ctx.actorId, draftRun), 4)
+  assert.equal(await sees(bob.actorId, draftRun), false)
+  assert.equal(await counted(bob.actorId, draftRun), null, 'a draft’s run is not counted for a member who is not its author')
+  assert.equal(await sees(yuri.actorId, fileRun), true)
+  assert.equal(await counted(yuri.actorId, fileRun), 4, 'a run on a room’s file is counted for somebody in the room')
+  assert.equal(await sees(bob.actorId, fileRun), false)
+  assert.equal(await counted(bob.actorId, fileRun), null)
+})
+
 test('a room reads its runs: open ones by state, on the line that woke them, live on its topic; one who cannot open it, or from another workspace, gets 404', async () => {
   const { boss, project, yuri, yuriT, bob, bobT, strangerT, agent } = await setUp()
   const dm = await send('POST', '/api/conversations/direct', yuriT, { actor_ids: [agent.id] })

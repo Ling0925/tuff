@@ -216,17 +216,20 @@ test('a room on a slow network opens with the cards of the tasks it names in it'
       ],
     },
   })
+  /*
+   * The pointer on the room's row reads its newest page ahead, and the room
+   * opens on it — so its words were drawn at once and its cards a round
+   * trip later. Pressed once that page is in: the hover's, or the one read
+   * ahead once the shell is drawn when the fixture's room has something
+   * unread in it, after which the hover asks nothing — the test waited for
+   * a request that never came, on main as well (6 December 2026).
+   */
+  const ahead = page.waitForResponse((r) => r.url().includes(`/conversations/${room.id}/messages`))
   /* A fresh tab: nothing of the room or its card kept from before. */
   await page.reload()
   const row = page.locator(`aside [data-room][data-order="${room.id}"]`)
   await expect(row).toBeVisible({ timeout: 30_000 })
   await slow(page)
-  /*
-   * The pointer on the room's row reads its newest page ahead, and the room
-   * opens on it — so its words were drawn at once and its cards a round
-   * trip later. Pressed once that page is in.
-   */
-  const ahead = page.waitForResponse((r) => r.url().includes(`/conversations/${room.id}/messages`))
   await row.hover()
   await ahead
   const message = `[data-message-id="${said.id}"]`
@@ -320,4 +323,86 @@ test('a room pressed with nothing kept of it opens with its messages in it, not 
      the frame alone. */
   const drawn = await onFirstFrame(page, '[data-chat-composer]', '[data-message]', () => row.click())
   expect(drawn, 'the room opened as an empty frame').toBeGreaterThan(0)
+})
+
+test('a room pressed and still waiting gives way to the screen pressed after it, lit while it waits', async ({ page }) => {
+  await login(page)
+  const { conversations } = await call<{ conversations: { id: string; project_id?: string | null }[] }>(page, 'GET', '/conversations')
+  const project = conversations.find((c) => c.project_id)!.project_id!
+  const room = await call<{ id: string }>(page, 'POST', `/projects/${project}/conversations`, { name: `waits-${Date.now()}` })
+  await call(page, 'POST', `/conversations/${room.id}/messages`, { body: doc(`Waiting ${Date.now()}`) })
+  await page.reload()
+  const row = page.locator(`aside [data-room][data-order="${room.id}"]`)
+  await expect(row).toBeVisible({ timeout: 30_000 })
+  /* Its page never comes, so the press waits its whole 400 ms. */
+  await page.route(`**/api/conversations/${room.id}/messages*`, () => {})
+  await row.click()
+  // The press is seen to land: the row is lit as the room being read.
+  expect(
+    await row.evaluate((el) => el.matches('[data-selected]') || el.querySelector('[data-selected]') !== null),
+    'the pressed row is not lit while it waits',
+  ).toBe(true)
+  // A project pressed straight after: it opens, and the room does not come over it.
+  const start = new URL(page.url()).pathname
+  await page.locator('aside [data-project]').first().click()
+  await expect.poll(() => new URL(page.url()).pathname).not.toBe(start)
+  await page.waitForTimeout(1000)
+  expect(new URL(page.url()).pathname, 'the room was pushed over the screen pressed after it').not.toContain('/chat')
+})
+
+test('a room pressed and still waiting gives way to the screen it was pressed on, pressed again', async ({ page }) => {
+  await login(page)
+  const { conversations } = await call<{ conversations: { id: string; project_id?: string | null }[] }>(page, 'GET', '/conversations')
+  const project = conversations.find((c) => c.project_id)!.project_id!
+  const room = await call<{ id: string }>(page, 'POST', `/projects/${project}/conversations`, { name: `stays-${Date.now()}` })
+  await page.reload()
+  const row = page.locator(`aside [data-room][data-order="${room.id}"]`)
+  await expect(row).toBeVisible({ timeout: 30_000 })
+  await page.getByTestId('nav-my').click()
+  const start = new URL(page.url()).pathname
+  await page.route(`**/api/conversations/${room.id}/messages*`, () => {})
+  await row.click()
+  // My Tasks pressed while it waits, already open: the last press wins.
+  await page.getByTestId('nav-my').click()
+  await page.waitForTimeout(1000)
+  expect(new URL(page.url()).pathname, 'the room was pushed over the screen pressed after it').toBe(start)
+})
+
+test('a room kept from long ago gives way to the newest page when they share nothing, not above it with a gap', async ({ page }) => {
+  await login(page)
+  const { conversations } = await call<{ conversations: { id: string; project_id?: string | null }[] }>(page, 'GET', '/conversations')
+  const project = conversations.find((c) => c.project_id)!.project_id!
+  const room = await call<{ id: string }>(page, 'POST', `/projects/${project}/conversations`, { name: `gap-${Date.now()}` })
+  const old = `Long ago ${Date.now()}`
+  await call(page, 'POST', `/conversations/${room.id}/messages`, { body: doc(old) })
+  await page.reload()
+  const row = page.locator(`aside [data-room][data-order="${room.id}"]`)
+  await expect(row).toBeVisible({ timeout: 30_000 })
+  await row.click()
+  const kept = page.locator('[data-message]').filter({ hasText: old })
+  await expect(kept).toBeVisible({ timeout: 15_000 })
+  /* Written to the disk a second after the answer — `data/memory.ts`. */
+  await page.waitForTimeout(1500)
+  /* Away, and more said than a page holds while away. */
+  await page.goto(`/${new URL(page.url()).pathname.split('/')[1]}`)
+  await expect(row).toBeVisible({ timeout: 30_000 })
+  for (let i = 0; i < 55; i++) await call(page, 'POST', `/conversations/${room.id}/messages`, { body: doc(`Later ${i}`) })
+  let release!: () => void
+  const held = new Promise<void>((r) => {
+    release = r
+  })
+  await page.route(`**/api/conversations/${room.id}/messages*`, async (r) => {
+    await held
+    await r.continue().catch(() => {})
+  })
+  await row.click()
+  try {
+    // Opened on what was kept…
+    await expect(kept).toBeVisible({ timeout: 5_000 })
+  } finally {
+    release()
+  }
+  // …and that gives way to the newest page, which does not reach back to it.
+  await expect(page.locator('[data-message]').filter({ hasText: 'Later 54' })).toBeVisible({ timeout: 15_000 })
+  await expect(kept, 'the kept page stayed above the newest one with a gap between').toHaveCount(0)
 })

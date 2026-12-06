@@ -310,6 +310,28 @@ export async function recallKept<T>(key: string): Promise<T | null> {
 }
 
 /**
+ * Let one answer go, here and on the disk — a room the server says is not
+ * there for this reader any more is not one to open on what was kept of it
+ * at the next start.
+ */
+export function unremember(key: string): void {
+  last.delete(named(key))
+  if (apart) return
+  const owner = scope ?? shelf
+  if (!owner || typeof indexedDB === 'undefined') return
+  const k = `${owner}|${key}`
+  due.delete(k)
+  setRecent(recent().filter((x) => x !== k))
+  void db()
+    .then((d) => {
+      d.transaction(STORE, 'readwrite').objectStore(STORE).delete(k)
+    })
+    .catch(() => {
+      // Left on the disk: the room asks the server first all the same.
+    })
+}
+
+/**
  * Forget everything.
  *
  * On signing out — the map and the copy on disk — because the next person

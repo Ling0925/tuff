@@ -1,10 +1,10 @@
 import { useState, useEffect, useRef, useCallback, useLayoutEffect } from 'react'
 import { type PersonInWorkspace } from '@tracker/shared-schema'
-import { api } from '../../data/api.js'
+import { api, Refused } from '../../data/api.js'
 import { useWide, usePhone } from '../kit.jsx'
 import { type ChatComposerHandle } from '../ChatComposer.jsx'
 import { type Room as Conversation } from '../Sidebar.jsx'
-import { remember, recall, recallKept } from '../../data/memory.js'
+import { remember, recall, recallKept, unremember } from '../../data/memory.js'
 import { keepOpen } from '../../data/socket.js'
 import { warmWithin, picturesOf } from '../../data/warm.js'
 import { cardsKnown, cardsWithin, tasksOnPage } from '../TaskCard.jsx'
@@ -13,6 +13,12 @@ import { sending } from './thread.jsx'
 import { useAgentsWorking, useSayTyping, useTypists } from './typing.jsx'
 import { useRoomRuns } from './roomRuns.jsx'
 import { type ChatProps } from '../Chat.jsx'
+
+/* What this machine kept of a room the server no longer shows this reader. */
+function forgetRoom(roomId: string): void {
+  unremember(`room-messages:${roomId}`)
+  unremember(`room-members:${roomId}`)
+}
 
 /**
  * The room's history: which room, its messages read in pages, where the
@@ -270,7 +276,18 @@ export function useRoomHistory({
      */
     const waiting = mark.current?.roomId === roomId ? mark.current.count : 0
     const wide = waiting > 40 ? `limit=${Math.min(200, waiting + 20)}` : ''
-    const r = await api<{ messages: Message[]; next_cursor?: string | null }>(`/conversations/${roomId}/messages${wide ? `?${wide}` : ''}`)
+    let r: { messages: Message[]; next_cursor?: string | null }
+    try {
+      r = await api<{ messages: Message[]; next_cursor?: string | null }>(`/conversations/${roomId}/messages${wide ? `?${wide}` : ''}`)
+    } catch (e) {
+      /* Not there for this reader any more: nothing of it is kept to open
+         on, here or at the next start, and the page kept of it goes. */
+      if (e instanceof Refused && e.status === 404) {
+        forgetRoom(roomId)
+        if (mine >= readDrawn.current) setMessages([])
+      }
+      throw e
+    }
     if (mine < readDrawn.current) return
     remember(`room-messages:${roomId}`, r.messages)
     /* The cards of the tasks it names, with it rather than a round trip
@@ -295,6 +312,7 @@ export function useRoomHistory({
     await cards
     if (mine < readDrawn.current) return
     readDrawn.current = mine
+    const first = !heardHere.current
     heardHere.current = true
     /*
      * The newest page, over whatever was read back — not instead of it.
@@ -304,7 +322,19 @@ export function useRoomHistory({
      * had scrolled back to read, so a message arriving while you were
      * looking at last Tuesday put you at the bottom of this afternoon.
      */
-    setMessages((had) => {
+    setMessages((was) => {
+      /*
+       * Except the first answer this room has had since it opened, over a
+       * page kept from before — a day old, maybe, off the disk. Merged when
+       * it shares a message with that page, so the two are one stretch of
+       * the room; replaced when it does not, because between them lie
+       * messages nobody has read back, and the kept page sat right above
+       * today's with that gap unmarked — its deletions and edits stale, and
+       * the page back from today's fetched into the middle, jumping the
+       * view.
+       */
+      const ids = new Set(r.messages.map((m) => m.id))
+      const had = first && !was.some((m) => ids.has(m.id)) ? was.filter((m) => sending.has(m.id)) : was
       const byId = new Map(had.map((m) => [m.id, m]))
       for (const m of r.messages) byId.set(m.id, m)
       const all = [...byId.values()]
@@ -477,7 +507,9 @@ export function useRoomHistory({
         setMembers(said.members)
         setFew(said.chosen)
       })
-      .catch(() => {})
+      .catch((e) => {
+        if (e instanceof Refused && e.status === 404) forgetRoom(roomId)
+      })
     return () => {
       alive = false
     }
