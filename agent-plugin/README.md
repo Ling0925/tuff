@@ -41,6 +41,13 @@ export TUFF_AGENT_TOKEN=tok_…
 `TUFF_AGENT_TOKEN` works for Claude Code too, where the file is not.
 Your own Tuff server, if you run one: `export TUFF_SERVER=https://tuff.example.com`.
 
+**One Tuff per agent.** If Tuff is already connected to Claude Code or
+Codex another way — a server added by hand (`claude mcp add`, an
+`[mcp_servers]` entry), or the Tuff connector from claude.ai — remove it or
+turn it off (`/mcp` in Claude Code) before you use the plugin. Otherwise
+the model sees two sets of Tuff's tools, may pick the other one, and works
+under that connection's name: its tasks, its changes, and no steps or Stop.
+
 ## Claude Code
 
 ```sh

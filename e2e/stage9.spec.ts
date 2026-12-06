@@ -13890,6 +13890,8 @@ test('an agent is connected from the plus in Members, opened beside the list, of
   )
   await expect(shown.getByTestId('agent-plugin-setup')).not.toContainText('export TUFF_AGENT_TOKEN')
   await expect(shown.getByTestId('agent-steps-on')).toContainText('"send_steps": true')
+  // A second way in to the same Tuff is a second identity the model may pick: said beside the plugin.
+  await expect(shown.getByTestId('agent-plugin-alone')).toContainText('remove that connection first')
   await shown.locator('[data-agent-client="cursor"]').click()
   await expect(shown.getByTestId('agent-mcp-setup')).toContainText('"mcpServers"')
   await expect(shown.getByTestId('agent-plugin-setup')).toHaveCount(0)

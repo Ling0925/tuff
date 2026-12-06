@@ -15,6 +15,7 @@ import { openRun } from '../../data/route.js'
 import { readAhead } from '../../data/runWindow.js'
 import { RUN_WINDOW } from '../../words/runWindow.js'
 import { RunWindowAt } from './runWindow.jsx'
+import { STEPS_ON } from '../../data/agentSetup.js'
 
 /**
  * An agent's runs on a task.
@@ -388,7 +389,7 @@ function RunPanel({ run, onStop }: { run: Run; onStop: (r: Run) => Promise<boole
           </span>
           <span className="tabular-nums text-ink-3">{R.steps(count)}</span>
         </button>
-        {open && <StepList key={run.id} steps={steps} />}
+        {open && <StepList key={run.id} steps={steps} hooked={run.via === 'hooks'} />}
       </Panel>
       {said && (
         <p role="alert" className="px-1 text-sm text-danger">
@@ -432,12 +433,30 @@ function ResumeCopy({ run }: { run: Run }) {
  * (`ui/chat/roomRuns.tsx`). `null` while they are being read: nothing,
  * rather than a frame that fills.
  */
-export function StepList({ steps }: { steps: Step[] | null }) {
+/**
+ * A run with no steps. One started in a terminal that sends steps sends
+ * at least the call that bound it, so none there means that computer has
+ * them off — said, with the line that turns them on, rather than a
+ * "Nothing yet" that waits for steps which will never come.
+ */
+export function NoSteps({ hooked }: { hooked: boolean }) {
+  if (!hooked) return <p className="px-4 py-2 text-sm text-ink-3">{R.noSteps}</p>
+  return (
+    <div data-testid="run-steps-off" className="flex flex-col gap-2 px-4 py-2">
+      <p className="text-sm text-ink-3">{R.stepsOff}</p>
+      <pre className="overflow-auto rounded-[var(--r-row)] p-3 text-xs leading-4 whitespace-pre-wrap bg-sunken text-ink select-all">
+        {STEPS_ON}
+      </pre>
+    </div>
+  )
+}
+
+export function StepList({ steps, hooked = false }: { steps: Step[] | null; hooked?: boolean }) {
   const [detail, setDetail] = useState<Set<number>>(() => new Set())
   return (
     <div data-run-steps className="flex flex-col pb-2">
       {steps === null ? null : steps.length === 0 ? (
-        <p className="px-4 py-2 text-sm text-ink-3">{R.noSteps}</p>
+        <NoSteps hooked={hooked} />
       ) : (
         steps.map((s) => {
           const shown = detail.has(s.seq)

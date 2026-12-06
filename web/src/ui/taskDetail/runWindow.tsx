@@ -28,7 +28,7 @@ import { RUNS as R } from '../../words/runs.js'
 import { RUN_WINDOW as W, spanSaid, stepTook } from '../../words/runWindow.js'
 import { Icon } from '../glyphs.jsx'
 import { Avatar, Button, Find, Scrim, Segments, Select, usePhone } from '../kit.jsx'
-import { reasonSaid, useNow } from './runs.jsx'
+import { NoSteps, reasonSaid, useNow } from './runs.jsx'
 
 /**
  * A run's window over its task.
@@ -387,7 +387,7 @@ function RunWindow({ runId, taskId, listed }: { runId: string; taskId: string; l
         className="min-h-0 flex-1 overflow-y-auto overscroll-contain py-2"
         style={{ scrollbarGutter: 'stable' }}
       >
-        {kept && steps.length === 0 && <p className="px-4 py-2 text-sm text-ink-3">{R.noSteps}</p>}
+        {kept && steps.length === 0 && <NoSteps hooked={run?.via === 'hooks'} />}
         {steps.length > 0 && shown.length === 0 && <p className="px-4 py-2 text-sm text-ink-3">{W.noMatch}</p>}
         {shown.map((s) => (
           <StepRow

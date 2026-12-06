@@ -255,6 +255,57 @@ test('a run said by an agent’s hooks says it started in a terminal, and on whi
   await expect(facts).not.toContainText('Given the task by')
 })
 
+/*
+ * A terminal that sends no steps: its computer has them off — one that
+ * sends them sends the bind's own call — so the window says so, with the
+ * line that turns them on, rather than "Nothing yet".
+ */
+test('a run from a terminal with its steps off says so, with the line that turns them on', async ({ page }) => {
+  await login(page)
+  await openProject(page, 'Website')
+  const stamp = Date.now()
+  const made = await page.evaluate(async (n) => {
+    const s = JSON.parse(localStorage.getItem('session') ?? '{}') as { access_token?: string }
+    const h = { authorization: `Bearer ${s.access_token}`, 'x-api-version': '1', 'content-type': 'application/json' }
+    const projects = (await (await fetch('/api/projects', { headers: h })).json()) as { projects: { id: string; name: string }[] }
+    const p = projects.projects.find((x) => x.name === 'Website')!
+    const agent = await fetch('/api/agents', {
+      method: 'POST',
+      headers: h,
+      body: JSON.stringify({ name: `Quiet ${String(n).slice(-5)}`, project_ids: [p.id], reach: 'mcp' }),
+    })
+    if (!agent.ok) return { error: `agents ${agent.status}` }
+    const { token } = (await agent.json()) as { token: string }
+    const t = await fetch(`/api/projects/${p.id}/tasks`, { method: 'POST', headers: h, body: JSON.stringify({ title: `Quiet ${n}` }) })
+    if (!t.ok) return { error: `task ${t.status}` }
+    return { token, task: ((await t.json()) as { id: string }).id }
+  }, stamp)
+  if ('error' in made) throw new Error(made.error)
+  expect(
+    await asRunner(page, made.token, '/hooks/steps', {
+      session: `e2e-quiet-${stamp}`,
+      cli: 'claude',
+      machine: 'Studio-iMac',
+      bind: made.task,
+      steps: [],
+    }),
+  ).toBe(200)
+
+  await page.reload()
+  await expect(page.getByTestId('tool-tasks')).toBeVisible({ timeout: 30_000 })
+  await page
+    .locator('[data-open-task]')
+    .filter({ hasText: `Quiet ${stamp}` })
+    .first()
+    .click()
+  const block = page.locator('[data-task-runs]')
+  await expect(block.getByTestId('run-open')).toBeVisible({ timeout: 15_000 })
+  await block.getByTestId('run-open').first().click()
+  const off = page.getByTestId('run-window').getByTestId('run-steps-off')
+  await expect(off).toContainText('That computer sends no steps')
+  await expect(off).toContainText('"send_steps": true')
+})
+
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
 

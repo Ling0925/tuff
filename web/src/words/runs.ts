@@ -105,6 +105,11 @@ export const RUNS = say({
   showSteps: ['Show steps', 'Afficher les étapes'],
   hideSteps: ['Hide steps', 'Masquer les étapes'],
   noSteps: ['Nothing yet.', 'Rien pour l’instant.'],
+  /* A run started in a terminal with no steps: its computer has them off, since one that sends them sends the bind's own. */
+  stepsOff: [
+    'That computer sends no steps. To send them, run this there:',
+    'Cet ordinateur n’envoie pas d’étapes. Pour les envoyer, lancez ceci dessus :',
+  ],
   stepsKept: ['Steps are kept for 30 days.', 'Les étapes sont conservées 30 jours.'],
   showMore: ['Show more', 'Afficher plus'],
   seconds: [(n: number) => `${n} s`, (n: number) => `${n} s`],

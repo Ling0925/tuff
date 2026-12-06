@@ -47,6 +47,10 @@ export const AGENTS = say({
     'It also shows the agent’s steps on its task, and stops it when someone presses Stop.',
     'Il affiche aussi les étapes de l’agent sur sa tâche, et l’arrête quand quelqu’un appuie sur Arrêter.',
   ],
+  pluginAlone: [
+    'If Tuff is already connected to this agent another way, by hand or through claude.ai, remove that connection first. Otherwise the agent may use it and work under its name.',
+    'Si Tuff est déjà connecté à cet agent d’une autre façon, à la main ou via claude.ai, supprimez d’abord cette connexion. Sinon l’agent risque de l’utiliser et de travailler sous son nom.',
+  ],
   codexEnvLine: [
     'Every program your shell starts can read this variable, and the token in it.',
     'Tous les programmes que lance votre shell peuvent lire cette variable, et le jeton qu’elle contient.',

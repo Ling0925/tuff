@@ -20,6 +20,12 @@ in a file only you can read:
 mkdir -p ~/.config/tuff && rm -f ~/.config/tuff/token && (umask 077 && printf '%s' 'tok_…' > ~/.config/tuff/token)
 ```
 
+If Tuff is already connected to Claude Code another way — a server added
+by hand with `claude mcp add`, or the Tuff connector from claude.ai —
+remove it or turn it off in `/mcp` first. Otherwise the model sees two
+sets of Tuff's tools, may pick the other one, and works under that
+connection's name, with no steps and no Stop.
+
 Then install the plugin:
 
 ```sh
