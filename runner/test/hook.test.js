@@ -5,12 +5,25 @@
  */
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, statSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { FRESH_MS, handle, ownTool, patchFiles, REFUSALS, stateDir, stateFile, sweep, taskRef } from '../src/hook.js'
+import {
+  FRESH_MS,
+  handle,
+  headers,
+  ownTool,
+  patchFiles,
+  REFUSALS,
+  STOP_WORDS,
+  stateDir,
+  stateFile,
+  sweep,
+  taskRef,
+  tokenOf,
+} from '../src/hook.js'
 import { childEnv } from '../src/run.js'
 import { tmp } from './helpers.js'
 
@@ -446,8 +459,10 @@ test('Claude Code after a Stop: every tool refused but Tuff’s report tools and
   const pre = (tool_name, tool_use_id = 'p') =>
     handle(claude(t.cwd, { hook_event_name: 'PreToolUse', tool_name, tool_input: {}, tool_use_id }), t.ctx())
   const deny = await pre('Bash')
+  /* The hook's own words, never the server's (`STOP.words` says something else): nothing a server sends is put to the model. */
+  assert.notEqual(STOP.words, STOP_WORDS)
   assert.deepEqual(deny, {
-    hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: STOP.words },
+    hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: STOP_WORDS },
   })
   assert.equal(await pre('ToolSearch'), null)
   /* Another server's comment is not Tuff's: refused, the second time, and the turn goes on. */
@@ -456,7 +471,7 @@ test('Claude Code after a Stop: every tool refused but Tuff’s report tools and
   assert.equal(second.continue, undefined)
   const third = await pre('Write')
   assert.equal(third.continue, false)
-  assert.equal(third.stopReason, STOP.words)
+  assert.equal(third.stopReason, STOP_WORDS)
   assert.equal(third.hookSpecificOutput.permissionDecision, 'deny')
   assert.equal(await pre('mcp__plugin_tuff_tuff__comment', 'toolu_report'), null)
   const after = await handle(
@@ -469,7 +484,7 @@ test('Claude Code after a Stop: every tool refused but Tuff’s report tools and
     }),
     t.ctx(),
   )
-  assert.deepEqual(after, { continue: false, stopReason: STOP.words })
+  assert.deepEqual(after, { continue: false, stopReason: STOP_WORDS })
   assert.ok(!everything(t.calls.map((c) => [c.url, c.body])).includes('what I did'), 'the report itself is Tuff’s through MCP, not a step')
 })
 
@@ -822,6 +837,64 @@ test('the state is the person’s alone, and old state is swept', async () => {
   assert.ok(existsSync(stateFile(t.home, SESSION)))
 })
 
+test('a held stop is not lifted by the answer to a call that bound the session elsewhere; an answer about its own task lifts it', async () => {
+  const t = setup({ answer: STOP })
+  const pre = (tool_use_id) =>
+    handle(claude(t.cwd, { hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: {}, tool_use_id }), t.ctx())
+  assert.equal((await pre('a')).hookSpecificOutput.permissionDecision, 'deny')
+  /* The agent's own set_status on another task — a report tool, let through — and an answer that says no stop. */
+  assert.equal(await handle(claude(t.cwd, { hook_event_name: 'PreToolUse', ...setStatus('ABC-9'), tool_use_id: 'b' }), t.ctx()), null)
+  t.tuff.answer = { stop: false }
+  await handle(claude(t.cwd, { hook_event_name: 'PostToolUse', ...setStatus('ABC-9'), tool_use_id: 'b' }), t.ctx())
+  assert.equal(t.posts().at(-1).bind, 'ABC-9')
+  assert.equal((await pre('c')).hookSpecificOutput.permissionDecision, 'deny', 'still held, and read from the file')
+  assert.equal(t.calls.filter((c) => c.method === 'GET').length, 1)
+  /* Once the held answer is old, the question about the session's own task is asked, and its answer lifts it. */
+  t.tick(FRESH_MS + 1)
+  assert.equal(await pre('d'), null)
+  assert.equal(t.calls.at(-1).method, 'GET')
+})
+
+test('the token: from ~/.config/tuff/token when it is the person’s own and nobody else’s, else TUFF_AGENT_TOKEN; Codex the variable first', async () => {
+  const home = tmp()
+  const dir = join(home, '.config', 'tuff')
+  mkdirSync(dir, { recursive: true })
+  const file = join(dir, 'token')
+  const OTHER = 'tok_from_the_environment_9876'
+  assert.equal(tokenOf({}, home, 'claude'), '')
+  assert.equal(tokenOf({ TUFF_AGENT_TOKEN: ` ${OTHER}\n` }, home, 'claude'), OTHER)
+  writeFileSync(file, `${TOKEN}\n`, { mode: 0o600 })
+  assert.equal(tokenOf({ TUFF_AGENT_TOKEN: OTHER }, home, 'claude'), TOKEN, 'the file first, for Claude Code')
+  assert.equal(tokenOf({ TUFF_AGENT_TOKEN: OTHER }, home, 'codex'), OTHER, 'the variable first, as Codex’s MCP server reads it')
+  assert.equal(tokenOf({}, home, 'codex'), TOKEN)
+  assert.deepEqual(headers({ TUFF_AGENT_TOKEN: OTHER }, home), { Authorization: `Bearer ${TOKEN}` })
+  /* Readable by others: not read. */
+  chmodSync(file, 0o644)
+  assert.equal(tokenOf({}, home, 'claude'), '')
+  assert.deepEqual(headers({}, home), {})
+  chmodSync(file, 0o600)
+  /* A link, wherever it points: not read. */
+  const real = join(home, 'elsewhere')
+  writeFileSync(real, TOKEN, { mode: 0o600 })
+  rmSync(file)
+  symlinkSync(real, file)
+  assert.equal(tokenOf({}, home, 'claude'), '')
+  rmSync(file)
+  /* Something that is no token — a line with a space, which would go into a header — is not one. */
+  writeFileSync(file, 'two words', { mode: 0o600 })
+  assert.equal(tokenOf({}, home, 'claude'), '')
+  writeFileSync(file, TOKEN, { mode: 0o600 })
+  /* And the hook speaks with it, no variable set. */
+  const t = setup()
+  mkdirSync(join(t.home, '.config', 'tuff'), { recursive: true })
+  writeFileSync(join(t.home, '.config', 'tuff', 'token'), TOKEN, { mode: 0o600 })
+  await handle(claude(t.cwd, { hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: {}, tool_use_id: 'x' }), {
+    ...t.ctx(),
+    env: {},
+  })
+  assert.equal(t.calls[0].auth, `Bearer ${TOKEN}`)
+})
+
 test('the runner gives its CLI the run’s id, and drops one it inherited', () => {
   assert.equal(childEnv({ PATH: '/bin', TUFF_RUN_ID: 'outer' }, 'claude', 'tok', { runId: 'run-7' }).TUFF_RUN_ID, 'run-7')
   assert.equal(childEnv({ PATH: '/bin' }, 'codex', 'tok', { runId: 'run-7' }).TUFF_RUN_ID, 'run-7')
@@ -893,4 +966,30 @@ test('the built hook as the CLI runs it: refuses on a stop, and exits 0 saying n
   const down = await run(file, input, { HOME: tmp(), TUFF_AGENT_TOKEN: TOKEN, TUFF_SERVER: 'http://127.0.0.1:9' })
   assert.deepEqual([down.code, down.out, down.err], [0, '', ''])
   assert.ok(down.took < 4000)
+})
+
+test('the built hook as Claude Code’s headersHelper: the token from the file as a header, at once, reading nothing from stdin', {
+  skip: !plugin && 'no agent-plugin beside the runner',
+}, async () => {
+  const file = join(PLUGIN, 'claude', 'hook.mjs')
+  const helper = (env) =>
+    new Promise((resolve) => {
+      const child = spawn(process.execPath, [file, '--headers'], {
+        env: { PATH: process.env.PATH, ...env },
+        stdio: ['pipe', 'pipe', 'pipe'],
+      })
+      let out = ''
+      child.stdout.on('data', (d) => (out += d))
+      /* Its stdin is left open, as a helper's may be: the answer cannot wait on it. */
+      child.on('close', (code) => resolve({ code, out }))
+    })
+  const home = tmp()
+  mkdirSync(join(home, '.config', 'tuff'), { recursive: true })
+  writeFileSync(join(home, '.config', 'tuff', 'token'), TOKEN, { mode: 0o600 })
+  assert.deepEqual(await helper({ HOME: home }), { code: 0, out: JSON.stringify({ Authorization: `Bearer ${TOKEN}` }) })
+  assert.deepEqual(await helper({ HOME: tmp() }), { code: 0, out: '{}' })
+  /* And the plugin's MCP server asks it, with no token in its configuration. */
+  const mcp = JSON.parse(readFileSync(join(PLUGIN, 'claude', '.mcp.json'), 'utf8')).mcpServers.tuff
+  assert.equal(mcp.headersHelper, 'node "${CLAUDE_PLUGIN_ROOT}/hook.mjs" --headers')
+  assert.equal(mcp.headers, undefined)
 })

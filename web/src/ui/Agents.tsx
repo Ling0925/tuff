@@ -216,6 +216,11 @@ export function McpSteps({ token }: { token?: string }) {
           <div className="flex flex-col gap-2">
             <Copyable label={W.pluginLabel} text={plugin} testId="agent-plugin-setup" />
             <p className="leading-5 text-ink-2">{W.pluginLine}</p>
+            {client === 'codex' && (
+              <p data-testid="agent-plugin-env" className="leading-5 text-ink-2">
+                {W.codexEnvLine}
+              </p>
+            )}
           </div>
           <div className="flex flex-col gap-2">
             <Copyable label={W.stepsLabel} text={STEPS_ON} testId="agent-steps-on" />

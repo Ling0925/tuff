@@ -17,13 +17,28 @@ runner already does all of this, and the plugin stays quiet in its runs.
 
 ## Before you start
 
-Put the agent's token — on its page in Tuff, under "How it's reached" —
-where your shell sets its variables (`~/.zshrc`, `~/.bashrc`):
+The agent's token is on its page in Tuff, under "How it's reached".
+
+**For Claude Code**, put it in a file only you can read:
+
+```sh
+mkdir -p ~/.config/tuff && (umask 077 && printf '%s' 'tok_…' > ~/.config/tuff/token)
+```
+
+The plugin reads it from there for its MCP server and its hooks, so it is
+not in the environment of every program your shell starts. The hook
+ignores the file if anyone but you can read or write it, or if it is a
+link.
+
+**For Codex**, whose MCP server reads a token only from a variable, put
+it where your shell sets its variables (`~/.zshrc`, `~/.bashrc`) —
+every program your shell starts can read it there:
 
 ```sh
 export TUFF_AGENT_TOKEN=tok_…
 ```
 
+`TUFF_AGENT_TOKEN` works for Claude Code too, where the file is not.
 Your own Tuff server, if you run one: `export TUFF_SERVER=https://tuff.example.com`.
 
 ## Claude Code
@@ -64,7 +79,8 @@ still tells Tuff which task the session is on and the tokens it used.
 Any setup that runs Claude Code's or Codex's hooks can run the same
 program: `node hook.mjs --cli=claude` or `--cli=codex`, on `SessionStart`,
 `PreToolUse`, `PostToolUse` (and Claude Code's `PostToolUseFailure`),
-`Stop`, `SubagentStop` and `SessionEnd`, with `TUFF_AGENT_TOKEN` set. Say the name you gave
+`Stop`, `SubagentStop` and `SessionEnd`, with the token in `~/.config/tuff/token`
+or `TUFF_AGENT_TOKEN`. Say the name you gave
 Tuff's MCP server in `TUFF_MCP_NAME` (`TUFF_MCP_NAME=tuff-agent`), so the
 hook tells Tuff's `set_status` from another server's.
 

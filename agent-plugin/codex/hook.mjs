@@ -898,7 +898,7 @@ return { TITLE_MAX, THOUGHT_MAX, DETAIL_MAX, CUT_NOTE, KEPT_MAX, TOO_OLD, cut, S
 
 /* ---- runner/src/hook.js */
 const __hook_js = (() => {
-const { chmodSync, closeSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } = __node_fs
+const { chmodSync, closeSync, constants, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } = __node_fs
 const { homedir, hostname } = __node_os
 const { basename, dirname, isAbsolute, join } = __node_path
 const { fileURLToPath } = __node_url
@@ -907,9 +907,11 @@ const { actOf, lineOf, Steps, TITLE_MAX } = __stream_js
 /**
  * Tuff's hook for Claude Code and Codex. One
  * program for both CLIs and every event: it reads the hook's JSON on its
- * standard input and, for a session somebody started by hand with an
- * agent's token in `TUFF_AGENT_TOKEN`, sends Tuff the steps the runner
- * would have sent, and holds a Stop.
+ * standard input and, for a session somebody started by hand as one of
+ * Tuff's agents — its token in `~/.config/tuff/token` or `TUFF_AGENT_TOKEN`
+ * (`tokenOf`) — sends Tuff the steps the runner would have sent, and holds
+ * a Stop. With `--headers` it prints the headers Claude Code's plugin sends
+ * its MCP server with, so the token is read from the file there too.
  *
  * - **After a tool** (`PostToolUse`, Claude Code's `PostToolUseFailure`) it
  *   builds the tool's step with the runner's own code (`stream.js`'s
@@ -980,7 +982,12 @@ const KEEP_MS = 7 * 24 * 60 * 60 * 1000
 /* The subagents a session keeps a note of, to end with it. */
 const SUBS_MAX = 50
 
-/** What the agent is told when Tuff's answer carries no words of its own — the words `set_status` uses. */
+/**
+ * What the agent is told on a Stop — the words `set_status` uses. Always
+ * this copy, never the `words` in Tuff's answer: whatever a server says
+ * there would be put in the model's context as an instruction, by whoever
+ * runs the server or stands between it and the machine.
+ */
 const STOP_WORDS =
   'A person asked you to stop working on this. Stop now, say in a comment or a message what you did so far, and leave it until somebody mentions you there or gives it to you again.'
 
@@ -1140,17 +1147,7 @@ function codexFailed(tool, response) {
   return false
 }
 
-/* The words Tuff sends with a stop, for the model: no control characters, and short. */
-const wordsOf = (w) => {
-  if (typeof w !== 'string') return STOP_WORDS
-  const t = w
-    .replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/g, '')
-    .trim()
-    .slice(0, 1000)
-  return t || STOP_WORDS
-}
-
-/** Tuff's answer, kept to what it may say: whether to stop, who said so, when, and the words. */
+/** Tuff's answer, kept to what it may say: whether to stop, who said so, and when. Its words are never read (`STOP_WORDS`). */
 function answerOf(o) {
   if (!o || typeof o !== 'object' || typeof o.stop !== 'boolean') return null
   if (!o.stop) return { stop: false }
@@ -1158,8 +1155,58 @@ function answerOf(o) {
     stop: true,
     by_name: flat(o.by_name, 100),
     at: typeof o.at === 'string' && o.at.length <= 40 ? o.at : null,
-    words: wordsOf(o.words),
   }
+}
+
+/* What a token may be: printable, no space — it goes into a header. */
+const TOKEN = /^[\x21-\x7e]{8,512}$/
+
+/**
+ * The agent's token in `~/.config/tuff/token`, or `''`. Read only from a
+ * regular file — not through a link, which could point anywhere — that is
+ * the person's own and that nobody else may read or write (0600 or
+ * stricter): a token another user could have put there would make this
+ * machine work as somebody else's agent.
+ */
+function tokenFile(home) {
+  let fd
+  try {
+    fd = openSync(join(configDir(home), 'token'), constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
+  } catch {
+    return ''
+  }
+  try {
+    const st = fstatSync(fd)
+    if (!st.isFile() || (st.mode & 0o077) !== 0 || st.size > 4096) return ''
+    if (typeof process.getuid === 'function' && st.uid !== process.getuid()) return ''
+    const t = readFileSync(fd, 'utf8').trim()
+    return TOKEN.test(t) ? t : ''
+  } catch {
+    return ''
+  } finally {
+    closeSync(fd)
+  }
+}
+
+/**
+ * The agent's token for this CLI. Claude Code's plugin reads it from the
+ * file, for its MCP server too (`--headers`), so it need not be in the
+ * environment of every program the shell starts; `TUFF_AGENT_TOKEN` is
+ * the way it was set before, and still works. Codex's MCP server can read
+ * a token only from a variable (`bearer_token_env_var`), so for Codex the
+ * variable comes first — the hook speaks as the same agent its tools do.
+ */
+function tokenOf(env, home, cli) {
+  const raw = typeof env.TUFF_AGENT_TOKEN === 'string' ? env.TUFF_AGENT_TOKEN.trim() : ''
+  const fromEnv = TOKEN.test(raw) ? raw : ''
+  if (cli === 'codex') return fromEnv || tokenFile(home)
+  return tokenFile(home) || fromEnv
+}
+
+/** The headers Claude Code's plugin sends its MCP server with (`headersHelper`): the agent's token, or none. */
+function headers(env, home) {
+  const token = tokenOf(env, home, 'claude')
+  return token ? { Authorization: `Bearer ${token}` } : {}
 }
 
 /* -------------------------------------------------------------- the files */
@@ -1394,20 +1441,34 @@ async function call(ctx, method, path, body) {
   }
 }
 
-/* What came back, kept for the hook before the next tool; nothing, when nothing could be read. */
-function keep(ctx, answer) {
-  if (!answer) return
-  update(ctx.home, ctx.session, (s) => {
+/**
+ * What came back, kept for the hook before the next tool; nothing, when
+ * nothing could be read. Answers the stop that holds after it, or null.
+ *
+ * A stop held is lifted only by an answer about the task it was for — to a
+ * call that named no task (`bind`), which the server answers about the
+ * session's own. An answer to a call that bound the session somewhere else
+ * says nothing about the stopped task, and the agent's own `set_status` on
+ * another task must not be the way past a Stop; the server keeps a stopped
+ * session where it is too. Left as it was, the held answer ages, and the
+ * hook before the next tool asks again.
+ */
+function keep(ctx, answer, { bind = null } = {}) {
+  if (!answer) return null
+  return update(ctx.home, ctx.session, (s) => {
     if (answer.off) {
       s.off = ctx.now()
-      return
+      return null
     }
+    const held = s.answer?.stop === true ? s.answer : null
+    if (held && !answer.stop && bind) return held
     s.answer = { ...answer, got: ctx.now() }
     /* Lifted — a person set the agent going there again: the count starts over. */
     if (!answer.stop) {
       delete s.refused
       delete s.report
     }
+    return s.answer
   })
 }
 
@@ -1462,7 +1523,7 @@ async function afterTool(ctx, input) {
   const ti = input.tool_input && typeof input.tool_input === 'object' ? input.tool_input : {}
   const failed = input.hook_event_name === 'PostToolUseFailure' || (ctx.cli === 'codex' && codexFailed(tool, input.tool_response))
   const bind = own === 'set_status' && !failed && ti.doing !== null ? taskRef(ti.task) : null
-  /* The session saying it stopped working — `doing: null` — closes its run: the server's own close goes by the agent's one status, which another session of the same agent shares. */
+  /* The session saying it stopped working — `doing: null` — closes its own run, and only its own: the server does not close runs on the status, the agent's one row, which every terminal on its token shares. */
   const ends = own === 'set_status' && !failed && ti.doing === null
   const full = sendsSteps(ctx.home)
 
@@ -1513,12 +1574,12 @@ async function afterTool(ctx, input) {
   if (ctx.agent) noteSub(ctx)
 
   const answer = await call(ctx, 'POST', '/api/hooks/steps', prepared.payload)
-  keep(ctx, answer)
+  const kept = keep(ctx, answer, { bind })
   /* Claude Code ends the turn from here (`continue: false`); Codex does
      not — there it puts the words in place of the tool's result and goes
      on, so it is left alone and the refusals hold. */
-  const stop = answer && !answer.off ? answer : prepared.stop
-  if (prepared.reported && ctx.cli === 'claude' && stop?.stop) return endTurn(ctx, input, { continue: false, stopReason: stop.words })
+  const stop = answer && !answer.off ? kept : prepared.stop
+  if (prepared.reported && ctx.cli === 'claude' && stop?.stop) return endTurn(ctx, input, { continue: false, stopReason: STOP_WORDS })
   return null
 }
 
@@ -1573,7 +1634,7 @@ async function beforeTool(ctx, input) {
   if (answer?.stop !== true) return null
   const tool = typeof input.tool_name === 'string' ? input.tool_name : null
   const own = ownTool(tool, ctx.names)
-  const words = wordsOf(answer.words)
+  const words = STOP_WORDS
   if (own && REPORT_TOOLS.includes(own)) {
     if (typeof input.tool_use_id === 'string') update(ctx.home, ctx.session, (s) => void (s.report = input.tool_use_id.slice(0, 200)))
     return null
@@ -1667,13 +1728,15 @@ async function handle(
   { env = process.env, home, argv = [], fetch = globalThis.fetch, now = () => Date.now(), machine } = {},
 ) {
   if (env.TUFF_RUN_ID) return null
-  const token = typeof env.TUFF_AGENT_TOKEN === 'string' ? env.TUFF_AGENT_TOKEN.trim() : ''
+  if (!input || typeof input !== 'object') return null
+  const cli = cliOf(argv, input)
+  const at = home ?? (env.HOME || homedir())
+  const token = tokenOf(env, at, cli)
   if (!token) return null
   const server = serverOf(env.TUFF_SERVER)
-  if (!server || !input || typeof input !== 'object') return null
+  if (!server) return null
   const key = sessionKey(input)
   if (!key) return null
-  const cli = cliOf(argv, input)
   const ctx = {
     cli,
     token,
@@ -1684,7 +1747,7 @@ async function handle(
     transcript: transcriptOf(cli, input, key.agent),
     fetch,
     now,
-    home: home ?? (env.HOME || homedir()),
+    home: at,
     /* The machine's name as the run shows it: no control or format character, which could make one name read as another. */
     machine: flat((machine ?? hostname()).replace(/[\p{Cc}\p{Cf}]/gu, ''), 100) ?? 'unknown',
     names: tuffNames(argv, env, cli),
@@ -1725,6 +1788,15 @@ function readInput() {
 async function main() {
   /* Whatever happens, the hook is gone before the CLI's own timeout, having said nothing. */
   setTimeout(() => process.exit(0), 4500).unref()
+  /* Claude Code's `headersHelper` for the plugin's MCP server: the headers, and nothing read from stdin, which it does not give. */
+  if (process.argv.includes('--headers')) {
+    let out = {}
+    try {
+      out = headers(process.env, process.env.HOME || homedir())
+    } catch {}
+    process.stdout.write(JSON.stringify(out), () => process.exit(0))
+    return
+  }
   let out = null
   try {
     const text = await readInput()
@@ -1741,5 +1813,5 @@ try {
   entry = !!process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))
 } catch {}
 if (entry) main()
-return { FRESH_MS, TIMEOUT_MS, STEPS_MAX, REFUSALS, STOP_WORDS, REPORT_TOOLS, PLUGIN_MCP, configDir, stateDir, stateFile, sessionKey, transcriptOf, taskRef, serverOf, cliOf, tuffNames, ownTool, patchFiles, answerOf, sendsSteps, sweep, readLines, readTranscript, handle }
+return { FRESH_MS, TIMEOUT_MS, STEPS_MAX, REFUSALS, STOP_WORDS, REPORT_TOOLS, PLUGIN_MCP, configDir, stateDir, stateFile, sessionKey, transcriptOf, taskRef, serverOf, cliOf, tuffNames, ownTool, patchFiles, answerOf, tokenFile, tokenOf, headers, sendsSteps, sweep, readLines, readTranscript, handle }
 })()

@@ -555,13 +555,31 @@ async function sweepOccasionally(): Promise<void> {
   await withoutActor((tx) => tx`select rate_sweep()`).catch(() => {})
 }
 
+/*
+ * An agent's own CLI hooks call after every
+ * tool and before one whose answer is old: a quick agent's hooks alone
+ * were a good part of its token's three hundred a minute, and the tools it
+ * was calling through MCP — the work — were what the ceiling then refused.
+ * So the hooks spend an allowance of their own, under the agent's token
+ * and under its connector, beside the MCP's; the workspace's is still the
+ * one both come out of.
+ */
+export const PER_HOOKS = 600
+const HOOKS = /^\/api\/hooks\/(steps|stop)$/
+
+/** The hooks' own key for this request, or null for any other. */
+export function hookBucket(ctx: AuthContext, path: string): string | null {
+  return ctx.tokenId && ctx.agent && HOOKS.test(path) ? `h:t:${ctx.tokenId}` : null
+}
+
 export const rateLimit: MiddlewareHandler<{ Variables: { ctx: AuthContext } }> = async (c, next) => {
   const ctx = c.get('ctx')
   if (!ctx) return next()
   void sweepOccasionally()
 
-  const caller = ctx.tokenId ? `t:${ctx.tokenId}` : `a:${ctx.actorId}`
-  const allowance = ctx.tokenId ? PER_TOKEN : PER_PERSON
+  const hook = hookBucket(ctx, c.req.path)
+  const caller = hook ?? (ctx.tokenId ? `t:${ctx.tokenId}` : `a:${ctx.actorId}`)
+  const allowance = hook ? PER_HOOKS : ctx.tokenId ? PER_TOKEN : PER_PERSON
 
   let within: boolean
   try {
@@ -574,7 +592,7 @@ export const rateLimit: MiddlewareHandler<{ Variables: { ctx: AuthContext } }> =
         allowance,
         `w:${ctx.workspaceId}`,
         workspaceAllowance(ctx.workspaceId),
-        ctx.tokenId ? `a:${await personOf(ctx)}` : undefined,
+        ctx.tokenId ? `${hook ? 'h:a' : 'a'}:${await personOf(ctx)}` : undefined,
       ))
   } catch {
     // A limiter that cannot reach the database must not become the reason

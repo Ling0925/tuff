@@ -47,6 +47,10 @@ export const AGENTS = say({
     'It also shows the agent’s steps on its task, and stops it when someone presses Stop.',
     'Il affiche aussi les étapes de l’agent sur sa tâche, et l’arrête quand quelqu’un appuie sur Arrêter.',
   ],
+  codexEnvLine: [
+    'Every program your shell starts can read this variable, and the token in it.',
+    'Tous les programmes que lance votre shell peuvent lire cette variable, et le jeton qu’elle contient.',
+  ],
   stepsLabel: ['Show its steps on the task', 'Afficher ses étapes sur la tâche'],
   stepsLine: [
     'Off until you turn it on, on your computer. Tuff then shows the steps it takes, the files it changes and the commands it runs. Nothing it reads leaves your computer.',

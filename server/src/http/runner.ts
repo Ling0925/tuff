@@ -1280,14 +1280,19 @@ export type Delivery = z.infer<typeof AgentDelivery>
 
 type Going = { id: string; agent_id: string; project_id: string | null; takes_work_from: WorkFrom | null; created_by: string | null }
 
-/** The runs going on a thing, not being stopped, as the reader sees them. */
+/**
+ * The runs going on a thing, not being stopped, as the reader sees them —
+ * a runner's alone. A hooked run has no
+ * runner to hand a message to or to start again: its agent hears a comment
+ * as any mention, and Stop is how it is stopped.
+ */
 function goingOn(tx: Tx, ctx: AuthContext, objectId: string) {
   return tx<Going[]>`
     select r.id, r.agent_id, r.project_id, g.takes_work_from, g.created_by
     from agent_run r
     left join agent g on g.actor_id = r.agent_id and g.deleted_at is null
     where r.object_id = ${objectId} and r.workspace_id = ${ctx.workspaceId}
-      and r.state = 'running' and r.stop_asked_at is null`
+      and r.state = 'running' and r.stop_asked_at is null and r.via = 'runner'`
 }
 
 /**

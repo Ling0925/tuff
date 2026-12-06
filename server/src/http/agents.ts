@@ -930,16 +930,10 @@ agents.put('/me/status', async (c) => {
   const thread = room ? (body.data.thread_id ?? null) : null
   const done = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
     if (doing === null) {
-      /* Its hooked runs on the task its status named are done with it.
-         Read before the status goes. */
-      const [was] = await tx<{ task_id: string | null }[]>`select task_id from agent_doing where agent_id = ${ctx.actorId}`
-      if (was?.task_id) {
-        const closed = await tx<{ id: string; project_id: string | null; object_id: string }[]>`
-          select * from agent_hook_runs_close(${was.task_id})`
-        for (const r of closed)
-          if (r.project_id)
-            await publish(`project:${r.project_id}`, 'agent.run', { run_id: r.id, task_id: r.object_id, agent_id: ctx.actorId }, tx)
-      }
+      /* Its hooked runs are not closed here: the status is one row an
+         agent, which every terminal on its token shares, and one session
+         saying it stopped would end another's run. The session's own hook
+         sends its end. */
       const { tell, rooms } = await stopDoing(tx, ctx.actorId)
       for (const p of tell) await publish(`project:${p}`, 'agent.status', { agent_id: ctx.actorId, task_id: null }, tx)
       for (const r of rooms) await publish(`conversation:${r}`, 'agent.working', { conversation_id: r, agent_id: ctx.actorId }, tx)

@@ -13842,6 +13842,9 @@ test('an agent is connected from the plus in Members, opened beside the list, of
   // And Tuff's plugin, the other way in for Claude Code, with its token and the steps' own switch.
   await expect(shown.getByTestId('agent-plugin-setup')).toContainText('claude plugin install tuff@tuff')
   await expect(shown.getByTestId('agent-plugin-setup')).toContainText(token)
+  // Its token in a file only its person reads, not in every program's environment.
+  await expect(shown.getByTestId('agent-plugin-setup')).toContainText(`(umask 077 && printf '%s' '${token}' > ~/.config/tuff/token)`)
+  await expect(shown.getByTestId('agent-plugin-setup')).not.toContainText('export TUFF_AGENT_TOKEN')
   await expect(shown.getByTestId('agent-steps-on')).toContainText('"send_steps": true')
   await shown.locator('[data-agent-client="cursor"]').click()
   await expect(shown.getByTestId('agent-mcp-setup')).toContainText('"mcpServers"')

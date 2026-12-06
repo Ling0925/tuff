@@ -99,9 +99,25 @@ async function taskSeen(tx: Tx, ctx: AuthContext, said: string): Promise<string 
   return t?.id ?? null
 }
 
-/** The answer: whether a person stopped this agent on the task, with what it is told. */
-async function stopAnswer(tx: Tx, ctx: AuthContext, taskId: string | null) {
-  const stopped = taskId ? await stoppedOn(tx, ctx.actorId, taskId) : null
+/** The task a session of this agent's is at, under its own policy too (`ahs_read`) — or null. */
+async function sessionTask(tx: Tx, ctx: AuthContext, session: string): Promise<string | null> {
+  const [s] = await tx<{ task_id: string | null }[]>`
+    select task_id from agent_hook_session
+    where agent_id = ${ctx.actorId} and workspace_id = ${ctx.workspaceId} and session = ${session}`
+  return s?.task_id ?? null
+}
+
+/**
+ * The answer: whether a person stopped this agent on the session's task,
+ * with what it is told. A subagent's session is `<session>:<agent>`, and a
+ * Stop on its parent's task holds it too — the work a subagent does is the
+ * parent's, and a Stop that let it go on would hold nothing.
+ */
+async function stopAnswer(tx: Tx, ctx: AuthContext, session: string, taskId: string | null) {
+  const cut = session.indexOf(':')
+  const parent = cut > 0 ? await sessionTask(tx, ctx, session.slice(0, cut)) : null
+  let stopped = taskId ? await stoppedOn(tx, ctx.actorId, taskId) : null
+  if (!stopped && parent) stopped = await stoppedOn(tx, ctx.actorId, parent)
   return stopped ? { stop: true, by_name: stopped.by_name, at: stopped.at, words: STOP_WORDS } : { stop: false }
 }
 
@@ -109,7 +125,9 @@ async function stopAnswer(tx: Tx, ctx: AuthContext, taskId: string | null) {
  * After a tool: the steps since the last call, at most fifty, cut and kept
  * as a runner's are; a `bind` when the session's own `set_status` named a
  * task; what the turn spent; `end` when the session ended. Answers whether
- * to stop. A step a call already sent (its `seq`) is ignored.
+ * to stop. The server numbers the steps itself, after the run's last: a
+ * hook that lost its count would otherwise send numbers the run already
+ * has, and its steps would be dropped as sent before.
  */
 agentHooks.post('/hooks/steps', async (c) => {
   const ctx = c.get('ctx')
@@ -122,14 +140,14 @@ agentHooks.post('/hooks/steps', async (c) => {
   const usage = b.usage ? { ...b.usage, cost_usd: cost } : null
   const answer = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
     const bind = b.bind ? await taskSeen(tx, ctx, b.bind) : null
-    const [h] = await tx<{ task_id: string | null; run_id: string | null; changed: string[]; counted: boolean }[]>`
+    const [h] = await tx<{ task_id: string | null; run_id: string | null; changed: string[]; counted: string | null }[]>`
       select * from agent_hook_heard(${b.session}, ${b.machine}, ${b.cli}, ${b.cli_version ?? null}, ${b.model ?? null},
                                      ${bind}, ${tx.json(steps as never)}, ${usage ? tx.json(usage as never) : null},
                                      ${b.end === true}, ${STEPS_KEPT})`
     if (!h) return { stop: false }
-    /* The runs that opened or closed, and the one that said more: the open
-       task hears it, as its own changes. */
-    const said = [...new Set([...h.changed, ...(h.run_id ? [h.run_id] : [])])]
+    /* The runs that opened or closed, the one that said more and the one
+       its turn's usage went to: the open task hears it, as its own changes. */
+    const said = [...new Set([...h.changed, ...(h.run_id ? [h.run_id] : []), ...(h.counted ? [h.counted] : [])])]
     if (said.length) {
       const runs = await tx<
         {
@@ -153,8 +171,10 @@ agentHooks.post('/hooks/steps', async (c) => {
         from agent_run where id = any(${said}::uuid[]) and agent_id = ${ctx.actorId}`
       for (const r of runs) {
         await told(tx, r, { steps: !h.changed.includes(r.id) })
-        /* Its spend line, with its sums so far: said again, not added again. */
-        if (h.counted && r.id === h.run_id) {
+        /* Its spend line, with its sums so far: said again, not added again.
+           Keyed on the run the usage went to, which the same call may have
+           closed — a turn's tokens arrive with the session's end. */
+        if (r.id === h.counted) {
           const n = (v: string | null) => (v === null ? 0 : Number(v))
           await spendLine(tx, ctx, r, {
             model: r.model,
@@ -169,7 +189,7 @@ agentHooks.post('/hooks/steps', async (c) => {
         }
       }
     }
-    return stopAnswer(tx, ctx, h.task_id)
+    return stopAnswer(tx, ctx, b.session, h.task_id)
   })
   return c.json(answer)
 })
@@ -184,12 +204,8 @@ agentHooks.get('/hooks/stop', async (c) => {
   if (!(await isHooked(ctx))) return c.json(forbidden, 403)
   const session = Session.safeParse(c.req.query('session'))
   if (!session.success) return c.json({ error: { code: 'invalid' } }, 400)
-  const answer = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
-    /* Its own sessions alone, under their policy too (`ahs_read`). */
-    const [s] = await tx<{ task_id: string | null }[]>`
-      select task_id from agent_hook_session
-      where agent_id = ${ctx.actorId} and workspace_id = ${ctx.workspaceId} and session = ${session.data}`
-    return stopAnswer(tx, ctx, s?.task_id ?? null)
-  })
+  const answer = await withActor(ctx.actorId, ctx.workspaceId, async (tx) =>
+    stopAnswer(tx, ctx, session.data, await sessionTask(tx, ctx, session.data)),
+  )
   return c.json(answer)
 })

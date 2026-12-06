@@ -6,6 +6,8 @@ import { closeRealtime } from '../src/realtime.js'
 import { withActor } from '../src/db.js'
 import { STOP_WORDS } from '../src/doing.js'
 import { startSession } from '../src/auth/flows.js'
+import { hookBucket } from '../src/http/limits.js'
+import type { AuthContext } from '../src/auth/context.js'
 import { addPerson, asWorker, bearerFor, closeDb, makeOwner, makeProject } from './helpers.js'
 
 /*
@@ -188,16 +190,34 @@ test('steps before the task is named wait under the session, and go to the run i
   assert.equal(runs[0]!.machine, 'Boss-MacBook')
   assert.equal(runs[0]!.can_stop, true)
 
-  // A step sent again adds nothing; a bind to the same task opens nothing more.
-  const again = (await stepsOf(run!.id)).at(-1)!
+  // The server numbers the steps, from one in the run, whatever the hook said.
+  assert.deepEqual(
+    (await stepsOf(run!.id)).map((s) => s.seq),
+    [1, 2, 3],
+  )
+  // A hook that lost its count starts again from one: its steps are kept,
+  // after the run's last, not dropped as sent before. A bind to the same
+  // task opens nothing more.
   await send(
     'POST',
     '/api/hooks/steps',
     claude.token,
-    heard(session, { bind: t.id, steps: [{ seq: again.seq, kind: 'tool', title: 'twice' }] }),
+    heard(session, {
+      bind: t.id,
+      steps: [
+        { seq: 1, kind: 'tool', title: 'After the count was lost' },
+        { seq: 2, kind: 'tool', title: 'And the next' },
+      ],
+    }),
   )
   assert.equal((await runsOf(claude.id)).length, 1)
-  assert.equal((await stepsOf(run!.id)).at(-1)!.title, 'Bash — Run the tests')
+  assert.deepEqual(
+    (await stepsOf(run!.id)).slice(-2).map((s) => [s.seq, s.title]),
+    [
+      [4, 'After the count was lost'],
+      [5, 'And the next'],
+    ],
+  )
 })
 
 test('a step is cut and its path kept only relative, as a runner’s is', async () => {
@@ -301,7 +321,7 @@ test('steps no task took in five minutes are dropped, and never go to a run', as
   assert.equal((await pending(claude.id))[0]!.n, 0)
 })
 
-test('a bind to another task closes the first done and opens the next; the end, a status taken away and three quiet minutes close it done', async () => {
+test('a bind to another task closes the first done and opens the next; the session’s end and three quiet minutes close it done', async () => {
   const { boss, claude, task } = await setUp('HookClose')
   const a = await task('First')
   const b = await task('Second')
@@ -323,17 +343,31 @@ test('a bind to another task closes the first done and opens the next; the end, 
   runs = await runsOf(claude.id)
   assert.equal(runs[1]!.state, 'done')
 
-  // set_status names a task, and then doing null: its hooked run there is done.
+  // Two terminals on one token, each at a task. One says it stopped
+  // working — doing null — and the status, the agent's one row, goes; the
+  // other's run does not, nor its own: its own hook sends its end.
   await send('POST', '/api/hooks/steps', claude.token, heard('s-status', { bind: a.id }))
+  await send('POST', '/api/hooks/steps', claude.token, heard('s-other', { bind: b.id }))
   assert.equal((await send('PUT', '/api/me/status', claude.token, { task_id: a.id, doing: 'reading' })).status, 200)
-  assert.equal((await runsOf(claude.id))[2]!.state, 'running')
   assert.equal((await send('PUT', '/api/me/status', claude.token, { doing: null })).status, 200)
-  assert.equal((await runsOf(claude.id))[2]!.state, 'done')
+  assert.deepEqual(
+    (await runsOf(claude.id)).slice(2).map((r) => [r.object_id, r.state]),
+    [
+      [a.id, 'running'],
+      [b.id, 'running'],
+    ],
+  )
+  await send('POST', '/api/hooks/steps', claude.token, heard('s-status', { end: true }))
+  assert.deepEqual(
+    (await runsOf(claude.id)).slice(2).map((r) => r.state),
+    ['done', 'running'],
+  )
+  await send('POST', '/api/hooks/steps', claude.token, heard('s-other', { end: true }))
 
   // The next set_status opens a new one; three minutes with neither step,
   // call nor status close it — dated back rather than waited for.
   await send('POST', '/api/hooks/steps', claude.token, heard('s-status', { bind: a.id, steps: [step('Bash')] }))
-  const quiet = (await runsOf(claude.id))[3]!
+  const quiet = (await runsOf(claude.id))[4]!
   assert.equal(quiet.state, 'running')
   const closed = async () => (await asWorker((tx) => tx<{ id: string }[]>`select id from agent_hook_runs_stale()`)).map((r) => r.id)
   assert.ok(!(await closed()).includes(quiet.id), 'fresh, it stays')
@@ -349,13 +383,13 @@ test('a bind to another task closes the first done and opens the next; the end, 
   // …until it, too, is three minutes old.
   await owner`update agent_doing set at = now() - interval '4 minutes' where agent_id = ${claude.id}`
   assert.ok((await closed()).includes(quiet.id))
-  assert.equal((await runsOf(claude.id))[3]!.state, 'done')
+  assert.equal((await runsOf(claude.id))[4]!.state, 'done')
 
   // Steps after its run closed wait for the next bind, and go to the run it opens.
   await send('POST', '/api/hooks/steps', claude.token, heard('s-status', { steps: [step('After')] }))
-  assert.equal((await runsOf(claude.id)).length, 4)
+  assert.equal((await runsOf(claude.id)).length, 5)
   await send('POST', '/api/hooks/steps', claude.token, heard('s-status', { bind: a.id }))
-  const next = (await runsOf(claude.id))[4]!
+  const next = (await runsOf(claude.id))[5]!
   assert.deepEqual(
     (await stepsOf(next.id)).map((s) => s.title),
     ['After'],
@@ -394,6 +428,52 @@ test('what a turn spent is added to the run and said on its task’s spend, once
     400,
   )
   void boss
+})
+
+test('a turn’s tokens sent with the end still reach the spend; tokens sent before the first bind wait for the run it opens', async () => {
+  const { claude, task } = await setUp('HookSpendEnd')
+  const t = await task('Subagent')
+  const u = await task('Later bound')
+  const spendOf = (task: string) =>
+    owner<{ tokens: string; run_id: string }[]>`
+      select tokens::text, run_id from task_spend where task_id = ${task} and deleted_at is null`
+
+  // A subagent's last turn and its end come in one call (SubagentStop).
+  const sub = 's-spend-parent:a3d784709449f012a'
+  await send('POST', '/api/hooks/steps', claude.token, heard(sub, { bind: t.id }))
+  const ended = await send(
+    'POST',
+    '/api/hooks/steps',
+    claude.token,
+    heard(sub, { end: true, usage: { input: 700, output: 300, cache_read: 0, cache_write: 0, cost_usd: 0.05 } }),
+  )
+  assert.equal(ended.status, 200, JSON.stringify(ended.body))
+  const [run] = await runsOf(claude.id)
+  assert.equal(run!.state, 'done')
+  assert.equal(run!.tokens_input, '700')
+  const lines = await spendOf(t.id)
+  assert.equal(lines.length, 1)
+  assert.deepEqual([lines[0]!.run_id, lines[0]!.tokens], [run!.id, '1000'])
+
+  // A turn that ended before the session said its task: kept on the session.
+  await send(
+    'POST',
+    '/api/hooks/steps',
+    claude.token,
+    heard('s-spend-early', { usage: { input: 40, output: 10, cache_read: 0, cache_write: 0, cost_usd: 0.01 } }),
+  )
+  assert.equal((await runsOf(claude.id)).length, 1)
+  await send('POST', '/api/hooks/steps', claude.token, heard('s-spend-early', { bind: u.id }))
+  const opened = (await runsOf(claude.id)).find((r) => r.object_id === u.id)!
+  assert.equal(opened.tokens_input, '40')
+  assert.equal(Number(opened.cost_usd), 0.01)
+  assert.deepEqual(
+    (await spendOf(u.id)).map((l) => [l.run_id, l.tokens]),
+    [[opened.id, '50']],
+  )
+  const [left] = await owner<{ tokens_input: string }[]>`
+    select tokens_input::text from agent_hook_session where agent_id = ${claude.id} and session = 's-spend-early'`
+  assert.equal(left!.tokens_input, '0', 'added once, not again')
 })
 
 test('Stop on a hooked run is the status line’s Stop: the agent’s stop is written, the run ends stopped, and the hook hears it', async () => {
@@ -521,4 +601,147 @@ test('an agent that comes to be reached by runner ends its hooked runs, and its 
   const [run] = await runsOf(claude.id)
   assert.equal(run!.state, 'failed')
   assert.equal((await send('POST', '/api/hooks/steps', claude.token, heard('s-reach'))).status, 403)
+})
+
+test('a session stopped on its task stays there: its own set_status on another task neither moves it nor lifts the Stop', async () => {
+  const { boss, claude, task } = await setUp('HookStayStopped')
+  const t = await task('Stopped here')
+  const u = await task('Somewhere else')
+  const session = 's-stay'
+  await send('POST', '/api/hooks/steps', claude.token, heard(session, { bind: t.id }))
+  assert.equal((await send('POST', `/api/agents/${claude.id}/stop`, boss.token, { task_id: t.id })).status, 200)
+
+  // set_status on another task, sent as a bind: still stopped, still at the first task, no run opened.
+  const moved = await send('POST', '/api/hooks/steps', claude.token, heard(session, { bind: u.id, steps: [step('x')] }))
+  assert.equal(moved.body.stop, true)
+  assert.equal(moved.body.words, STOP_WORDS)
+  assert.equal((await send('GET', `/api/hooks/stop?session=${session}`, claude.token)).body.stop, true)
+  const [s] = await owner<{ task_id: string }[]>`
+    select task_id from agent_hook_session where agent_id = ${claude.id} and session = ${session}`
+  assert.equal(s!.task_id, t.id)
+  assert.deepEqual(
+    (await runsOf(claude.id)).map((r) => [r.object_id, r.state]),
+    [[t.id, 'stopped']],
+  )
+  assert.equal((await pending(claude.id))[0]!.n, 0, 'its steps dropped while the stop holds')
+})
+
+test('a Stop on the parent’s task reaches its subagents: asked after a tool and before one', async () => {
+  const { boss, claude, task } = await setUp('HookSubStop')
+  const parentTask = await task('The parent’s')
+  const subTask = await task('The subagent’s')
+  const parent = 'f3b1c2d4-0000-4000-8000-0000000000aa'
+  const sub = `${parent}:a3d784709449f012a`
+  const unbound = `${parent}:a10ee3cbb3fbc8e16`
+  await send('POST', '/api/hooks/steps', claude.token, heard(parent, { bind: parentTask.id }))
+  await send('POST', '/api/hooks/steps', claude.token, heard(sub, { bind: subTask.id }))
+  await send('POST', '/api/hooks/steps', claude.token, heard(unbound))
+  assert.equal((await send('GET', `/api/hooks/stop?session=${encodeURIComponent(sub)}`, claude.token)).body.stop, false)
+
+  assert.equal((await send('POST', `/api/agents/${claude.id}/stop`, boss.token, { task_id: parentTask.id })).status, 200)
+  for (const s of [parent, sub, unbound]) {
+    assert.equal((await send('GET', `/api/hooks/stop?session=${encodeURIComponent(s)}`, claude.token)).body.stop, true, s)
+    const answer = (await send('POST', '/api/hooks/steps', claude.token, heard(s))).body
+    assert.equal(answer.stop, true, s)
+    assert.equal(answer.words, STOP_WORDS)
+  }
+  // A subagent held by its parent's Stop opens nothing on another task either.
+  await send('POST', '/api/hooks/steps', claude.token, heard(unbound, { bind: subTask.id }))
+  assert.deepEqual(
+    (await runsOf(claude.id)).filter((r) => r.state === 'running').map((r) => r.object_id),
+    [subTask.id],
+    'only the subagent’s own run from before',
+  )
+})
+
+test('a hundred sessions: the quietest with no run going and no Stop on its task makes room; when none may go, nothing opens', async () => {
+  const { boss, claude, task } = await setUp('HookCap')
+  const t = await task('Held')
+  const free = await task('Going')
+  await owner`
+    insert into agent_hook_session (id, workspace_id, agent_id, session, machine, cli, heard_at)
+    select gen_random_uuid(), ${boss.workspaceId}, ${claude.id}, 'cap-' || i, 'm', 'claude', now() - make_interval(mins => i)
+    from generate_series(1, 100) i`
+  // The quietest is stopped on its task; the next has a run going; the third may go.
+  await send('POST', '/api/hooks/steps', claude.token, heard('cap-99', { bind: free.id }))
+  await owner`update agent_hook_session set heard_at = now() - interval '99 minutes' where agent_id = ${claude.id} and session = 'cap-99'`
+  await owner`update agent_hook_session set task_id = ${t.id} where agent_id = ${claude.id} and session = 'cap-100'`
+  assert.equal((await send('POST', `/api/agents/${claude.id}/stop`, boss.token, { task_id: t.id })).status, 200)
+
+  await send('POST', '/api/hooks/steps', claude.token, heard('cap-new', { bind: free.id }))
+  const names = async () =>
+    (await owner<{ session: string }[]>`select session from agent_hook_session where agent_id = ${claude.id}`).map((s) => s.session)
+  const now = await names()
+  assert.equal(now.length, 100)
+  assert.ok(now.includes('cap-new'))
+  assert.ok(now.includes('cap-100'), 'its Stop stays')
+  assert.ok(now.includes('cap-99'), 'its run stays')
+  assert.ok(!now.includes('cap-98'), 'the quietest that could go went')
+
+  // Every one stopped on its task: nothing goes, and nothing new is kept.
+  await owner`update agent_hook_session set task_id = ${t.id} where agent_id = ${claude.id}`
+  assert.deepEqual((await send('POST', '/api/hooks/steps', claude.token, heard('cap-refused'))).body, { stop: false })
+  assert.ok(!(await names()).includes('cap-refused'))
+})
+
+test('a stop written while a run was going ends it at the next call, stopped with who', async () => {
+  const { boss, claude, task } = await setUp('HookStopRace')
+  const t = await task('Raced')
+  const session = 's-race'
+  await send('POST', '/api/hooks/steps', claude.token, heard(session, { bind: t.id }))
+  const [p] = await owner<{ project_id: string }[]>`select project_id from task where id = ${t.id}`
+  // As if the press landed while the run was opening: the stop row, the run still going.
+  await owner`
+    insert into agent_stop (agent_id, workspace_id, object_type, object_id, project_id, stopped_by)
+    values (${claude.id}, ${boss.workspaceId}, 'task', ${t.id}, ${p!.project_id}, ${boss.ctx.actorId})`
+  assert.equal((await runsOf(claude.id))[0]!.state, 'running')
+  const answer = (await send('POST', '/api/hooks/steps', claude.token, heard(session, { steps: [step('one more')] }))).body
+  assert.equal(answer.stop, true)
+  const [run] = await runsOf(claude.id)
+  assert.equal(run!.state, 'stopped')
+  assert.equal(run!.stopped_by, boss.ctx.actorId)
+  assert.equal((await stepsOf(run!.id)).length, 0, 'the step sent after it is not the run’s')
+})
+
+test('an agent taken off the project: its hooked run still stops on a press, and its next call ends one going', async () => {
+  const { boss, project, claude, task } = await setUp('HookOffProject')
+  const t = await task('Leaving')
+  await send('POST', '/api/hooks/steps', claude.token, heard('s-off', { bind: t.id }))
+  const [run] = await runsOf(claude.id)
+  await owner`update project_member set deleted_at = now() where project_id = ${project} and actor_id = ${claude.id}`
+  const stopped = await send('POST', `/api/runs/${run!.id}/stop`, boss.token, {})
+  assert.equal(stopped.status, 200, JSON.stringify(stopped.body))
+  assert.deepEqual(stopped.body, { ok: true, state: 'stopped' })
+  const [after] = await runsOf(claude.id)
+  assert.equal(after!.state, 'stopped')
+  assert.equal(after!.stopped_by, boss.ctx.actorId)
+
+  // Back on the project, a run going; off it again, and its hook's next call ends it.
+  await owner`update project_member set deleted_at = null where project_id = ${project} and actor_id = ${claude.id}`
+  await owner`delete from agent_stop where agent_id = ${claude.id}`
+  await send('POST', '/api/hooks/steps', claude.token, heard('s-off-2', { bind: t.id }))
+  const going = (await runsOf(claude.id)).at(-1)!
+  assert.equal(going.state, 'running')
+  await owner`update project_member set deleted_at = now() where project_id = ${project} and actor_id = ${claude.id}`
+  await send('POST', '/api/hooks/steps', claude.token, heard('s-off-2', { steps: [step('still here?')] }))
+  assert.equal((await runsOf(claude.id)).at(-1)!.state, 'done')
+})
+
+test('a comment on a task with a hooked run going offers no restart: there is no runner to start it again', async () => {
+  const { boss, claude, task } = await setUp('HookNoRestart')
+  const t = await task('Comment')
+  await send('POST', '/api/hooks/steps', claude.token, heard('s-restart', { bind: t.id }))
+  const words = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Start over' }] }] }
+  const r = await send('POST', `/api/tasks/${t.id}/comments`, boss.token, { body: words, agent_delivery: 'restart' })
+  assert.equal(r.status, 403, JSON.stringify(r.body))
+  assert.equal((await runsOf(claude.id))[0]!.state, 'running')
+})
+
+test('the hooks spend an allowance of their own, under the agent’s token, beside its MCP’s', () => {
+  const agent = { tokenId: 'tok-1', agent: true } as AuthContext
+  assert.equal(hookBucket(agent, '/api/hooks/steps'), 'h:t:tok-1')
+  assert.equal(hookBucket(agent, '/api/hooks/stop'), 'h:t:tok-1')
+  assert.equal(hookBucket(agent, '/api/tasks/x/comments'), null)
+  assert.equal(hookBucket({ tokenId: 'tok-2', agent: false } as AuthContext, '/api/hooks/steps'), null)
+  assert.equal(hookBucket({ agent: true } as AuthContext, '/api/hooks/steps'), null)
 })

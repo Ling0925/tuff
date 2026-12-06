@@ -28,9 +28,14 @@
  *   asked: an agent of this workspace, connected, not stopped, not reached
  *   by runner; the task visible to it and on one of its projects. A task a
  *   person stopped it on opens no run, and steps sent while it holds are
- *   dropped.
- * - `agent_hook_runs_close` — `set_status { doing: null }` closes its
- *   hooked runs on the task its status named.
+ *   dropped. A session stopped on its task stays there: a bind to another
+ *   task moves nothing, so the agent cannot talk its way past a Stop with
+ *   one `set_status`. A subagent (`<session>:<agent>`) is stopped by its
+ *   own task's stop and by its parent's. The steps are numbered here, after
+ *   the run's last, whatever the hook said — a hook that lost its count
+ *   starts again from one, and its steps would otherwise be the ones the
+ *   run already has. Usage with no run to add it to waits on the session
+ *   for the run its bind opens.
  * - `agent_hook_runs_stale` — three minutes with neither a step, a call of
  *   the hook nor a status closes a hooked run `done`; the three minutes
  *   are `agent_doing_fresh`'s, so a run and its line go together.
@@ -40,7 +45,11 @@
  *   agent's hooked runs on the task `stopped` with who, and
  *   `agent_run_stop` (the run's) on a hooked run is `agent_stop_work` —
  *   the same row, the same rights, the run closed at once rather than
- *   marked for a runner that is not there.
+ *   marked for a runner that is not there. Both take the agent's hook lock
+ *   before they write, so a Stop and a run opening are one after the
+ *   other, never both half-seen; and the run's Stop closes a hooked run
+ *   even where the agent's stop cannot be written — an agent taken off
+ *   the project since — since the person may stop the run they see.
  * - A runner's runs are untouched: `agent_runs_lost` asks only of them,
  *   and an agent that comes to be reached by runner, goes or is stopped
  *   ends its hooked runs, as its runner's are ended.
@@ -84,9 +93,17 @@ create table agent_hook_session (
   cli text not null check (cli ~ '^[a-z][a-z0-9-]{0,19}$'),
   cli_version text check (char_length(cli_version) <= 40),
   model text check (char_length(model) <= 80),
-  /* The task it said it is at, and the run open for it — null between runs. */
+  /* The task it said it is at, and its last run there — going, or closed
+     since; null before its first and once it said it is somewhere else. */
   task_id uuid references task(id) on delete set null,
   run_id uuid references agent_run(id) on delete set null,
+  /* What its turns spent while it had no run to add it to — before its
+     first bind — added to the run that bind opens. */
+  tokens_input bigint not null default 0 check (tokens_input >= 0),
+  tokens_output bigint not null default 0 check (tokens_output >= 0),
+  tokens_cache_read bigint not null default 0 check (tokens_cache_read >= 0),
+  tokens_cache_write bigint not null default 0 check (tokens_cache_write >= 0),
+  cost_usd numeric(14, 6) check (cost_usd >= 0 and cost_usd <= 99999999),
   made_at timestamptz not null default now(),
   heard_at timestamptz not null default now(),
   unique (agent_id, session)
@@ -131,15 +148,18 @@ grant select on agent_hook_session to tracker_app;
  * What the hook said, in one statement. `p_bind` is a task the application
  * found visible to the agent, or null; asked again here. `p_steps` are cut
  * and their paths checked by the application already — the table's checks
- * are the floor under that. `p_usage` is what the turn spent, added to the
- * run. Answers the session's task, the run open for it after, the runs
- * whose state changed (to be said on their task's socket), and whether
- * usage was added to a run (so its spend line is written).
+ * are the floor under that; their `seq` is the hook's order within the
+ * call and nothing more, since they are numbered here. `p_usage` is what
+ * the turn spent. Answers the session's task, the run open for it after,
+ * the runs whose state changed (to be said on their task's socket), and
+ * the run the usage was added to, if any (so its spend line is written) —
+ * its own column, since the call that adds a turn's usage may be the one
+ * that closes the run.
  */
 create function agent_hook_heard(
   p_session text, p_machine text, p_cli text, p_cli_version text, p_model text,
   p_bind uuid, p_steps jsonb, p_usage jsonb, p_end boolean, p_kept int)
-returns table (task_id uuid, run_id uuid, changed uuid[], counted boolean)
+returns table (task_id uuid, run_id uuid, changed uuid[], counted uuid)
 language plpgsql volatile security definer set search_path = public, pg_temp as $$
 #variable_conflict use_column
 declare
@@ -149,11 +169,16 @@ declare
   s record;
   v_run uuid;
   v_run_task uuid;
+  v_last uuid;
+  v_last_task uuid;
   v_task uuid;
+  v_parent_task uuid;
   v_changed uuid[] := '{}';
-  v_counted boolean := false;
+  v_counted uuid;
+  v_spent uuid;
   t record;
-  v_stopped boolean;
+  v_held boolean;
+  v_stopper uuid;
   v_from timestamptz;
 begin
   if ws is null or me is null or not is_member(ws) then
@@ -167,18 +192,32 @@ begin
   if not found then
     return;
   end if;
-  /* One call of an agent's at a time: its sessions, caps and runs. */
+  /* One call of an agent's at a time: its sessions, caps and runs — and a
+     person's Stop of it (`agent_stop_work`, `agent_run_stop`) takes the
+     same lock, so a run never opens across a Stop being written. */
   perform pg_advisory_xact_lock(hashtext('agent_hook:' || me::text));
 
   select * into s from agent_hook_session x
   where x.agent_id = me and x.workspace_id = ws and x.session = p_session
   for update;
   if not found then
-    /* A hundred sessions an agent at most, until the clear-out takes the
-       quiet ones: past it nothing is kept and nothing opens. */
+    /* A hundred sessions an agent at most. Past them the quietest goes —
+       one with no run going and no person's stop on its task, which would
+       be a run or a Stop lost with it — and only when every one has
+       either does nothing open. */
     if (select count(*) from agent_hook_session x where x.agent_id = me) >= 100 then
-      return query select null::uuid, null::uuid, '{}'::uuid[], false;
-      return;
+      delete from agent_hook_session x
+      where x.id = (
+        select q.id from agent_hook_session q
+        where q.agent_id = me
+          and not exists (select 1 from agent_run r where r.id = q.run_id and r.state = 'running')
+          and not exists (select 1 from agent_stop a where a.agent_id = me and a.object_id = q.task_id)
+        order by q.heard_at, q.id
+        limit 1);
+      if not found then
+        return query select null::uuid, null::uuid, '{}'::uuid[], null::uuid;
+        return;
+      end if;
     end if;
     insert into agent_hook_session (id, workspace_id, agent_id, session, machine, cli, cli_version, model)
     values (gen_random_uuid(), ws, me, p_session, p_machine, p_cli, p_cli_version, p_model)
@@ -191,10 +230,40 @@ begin
   end if;
   v_task := s.task_id;
 
-  /* Its run, while it is still going: one closed since — stopped, stale,
-     its status taken away — is not its run any more. */
+  /* A subagent's session is `<session>:<agent>`: a Stop on its parent's
+     task holds it as well as one on its own. */
+  if strpos(p_session, ':') > 0 then
+    select x.task_id into v_parent_task from agent_hook_session x
+    where x.agent_id = me and x.workspace_id = ws and x.session = split_part(p_session, ':', 1);
+  end if;
+
+  /* Its last run, going or closed since; and its run, while still going. */
+  select r.id, r.object_id into v_last, v_last_task from agent_run r
+  where r.id = s.run_id and r.agent_id = me and r.via = 'hooks';
   select r.id, r.object_id into v_run, v_run_task from agent_run r
-  where r.id = s.run_id and r.agent_id = me and r.via = 'hooks' and r.state = 'running';
+  where r.id = v_last and r.state = 'running';
+
+  /* A run going where it may no longer be: a person's stop written there
+     ends it stopped, with who; the agent taken off the project, or the
+     task out of its sight, ends it done. */
+  if v_run is not null then
+    select a.stopped_by into v_stopper from agent_stop a where a.agent_id = me and a.object_id = v_run_task;
+    if found then
+      update agent_run set state = 'stopped', finished_at = now(), stopped_by = v_stopper, stop_asked_at = now()
+      where id = v_run and state = 'running';
+      v_changed := v_changed || v_run;
+      v_run := null;
+    elsif not exists (
+      select 1 from task tk
+      where tk.id = v_run_task and tk.workspace_id = ws and tk.deleted_at is null
+        and tk.project_id in (select visible_projects())
+        and exists (select 1 from project_member pm
+                    where pm.project_id = tk.project_id and pm.actor_id = me and pm.deleted_at is null)) then
+      update agent_run set state = 'done', finished_at = now() where id = v_run and state = 'running';
+      v_changed := v_changed || v_run;
+      v_run := null;
+    end if;
+  end if;
 
   /* Which task: one it can see, on one of its projects, not in the bin. */
   if p_bind is not null then
@@ -204,7 +273,10 @@ begin
       and tk.project_id in (select visible_projects())
       and exists (select 1 from project_member pm
                   where pm.project_id = tk.project_id and pm.actor_id = me and pm.deleted_at is null);
-    if found then
+    /* Stopped on its task, it stays there: another task's bind moves
+       nothing, and the Stop goes on being its answer. */
+    if found and (v_task is null or v_task = t.id
+                  or not exists (select 1 from agent_stop a where a.agent_id = me and a.object_id = v_task)) then
       /* At another task now: the run on the last one is done. */
       if v_run is not null and v_run_task <> t.id then
         update agent_run set state = 'done', finished_at = now() where id = v_run and state = 'running';
@@ -212,67 +284,95 @@ begin
         v_run := null;
       end if;
       v_task := t.id;
-      v_stopped := exists (select 1 from agent_stop a where a.agent_id = me and a.object_id = t.id);
+      v_held := exists (select 1 from agent_stop a where a.agent_id = me and a.object_id in (t.id, v_parent_task));
       /* A run opens unless a person stopped it there, and within its caps:
          twenty going at once and sixty opened an hour an agent. */
-      if v_run is null and not v_stopped
+      if v_run is null and not v_held
          and (select count(*) from agent_run r where r.agent_id = me and r.via = 'hooks' and r.state = 'running') < 20
          and (select count(*) from agent_run r
               where r.agent_id = me and r.via = 'hooks' and r.queued_at > now() - interval '1 hour') < 60 then
         /* Started when its first step kept was taken: reading the task
-           before saying so is the start of the work. */
+           before saying so is the start of the work. And what its turns
+           spent before it, waiting on the session, is the run's. */
         select least(now(), min(h.at)) into v_from from agent_hook_step h
         where h.session_id = s.id and agent_hook_kept(h.came_at);
         insert into agent_run (id, workspace_id, agent_id, project_id, object_type, object_id, reason, via,
                                by_id, handle, title, path, state, queued_at, started_at,
-                               machine, cli, cli_version, model)
+                               machine, cli, cli_version, model,
+                               tokens_input, tokens_output, tokens_cache_read, tokens_cache_write, cost_usd)
         values (gen_random_uuid(), ws, me, t.project_id, 'task', t.id, 'self', 'hooks',
                 v_by, t.key || '-' || t.number, t.title, '/' || t.ws_slug || '/' || t.slug || '/tasks/' || t.number,
                 'running', coalesce(v_from, now()), coalesce(v_from, now()),
-                p_machine, p_cli, coalesce(p_cli_version, s.cli_version), coalesce(p_model, s.model))
+                p_machine, p_cli, coalesce(p_cli_version, s.cli_version), coalesce(p_model, s.model),
+                nullif(s.tokens_input, 0), nullif(s.tokens_output, 0), nullif(s.tokens_cache_read, 0),
+                nullif(s.tokens_cache_write, 0), s.cost_usd)
         returning id into v_run;
         v_changed := v_changed || v_run;
+        if s.tokens_input + s.tokens_output + s.tokens_cache_read + s.tokens_cache_write > 0 or s.cost_usd > 0 then
+          v_counted := v_run;
+        end if;
+        update agent_hook_session x
+        set tokens_input = 0, tokens_output = 0, tokens_cache_read = 0, tokens_cache_write = 0, cost_usd = null
+        where x.id = s.id;
+        /* Numbered from one in the run, in the order they came. */
         insert into agent_run_step (run_id, workspace_id, seq, kind, title, detail, at, tool, act, path)
-        select v_run, ws, h.seq, h.kind, h.title, h.detail, h.at, h.tool, h.act, h.path
+        select v_run, ws, (row_number() over (order by h.seq))::int, h.kind, h.title, h.detail, h.at, h.tool, h.act, h.path
         from agent_hook_step h
-        where h.session_id = s.id and agent_hook_kept(h.came_at)
-        on conflict (run_id, seq) do nothing;
+        where h.session_id = s.id and agent_hook_kept(h.came_at);
         delete from agent_hook_step h where h.session_id = s.id;
       end if;
     end if;
   end if;
 
-  /* The steps: to the run going; dropped while a person's stop holds on its
-     task; kept for five minutes otherwise, under the session alone. */
+  /* The steps: to the run going, numbered after its last; dropped while a
+     person's stop holds on its task (or its parent's); kept for five
+     minutes otherwise, under the session alone. */
   if jsonb_array_length(coalesce(p_steps, '[]'::jsonb)) > 0 then
     if v_run is not null then
       insert into agent_run_step (run_id, workspace_id, seq, kind, title, detail, at, tool, act, path)
-      select v_run, ws, x.seq, x.kind, x.title, x.detail,
+      select v_run, ws,
+             coalesce((select max(z.seq) from agent_run_step z where z.run_id = v_run), 0) + e.n::int,
+             x.kind, x.title, x.detail,
              greatest(r.started_at, least(coalesce(x.at, now()), now())), x.tool, x.act, x.path
-      from jsonb_to_recordset(p_steps)
-        as x(seq int, kind text, title text, detail text, at timestamptz, tool text, act text, path text)
-      join agent_run r on r.id = v_run
-      on conflict (run_id, seq) do nothing;
+      from jsonb_array_elements(p_steps) with ordinality as e(v, n)
+      cross join lateral jsonb_to_record(e.v)
+        as x(kind text, title text, detail text, at timestamptz, tool text, act text, path text)
+      join agent_run r on r.id = v_run;
       delete from agent_run_step
       where agent_run_step.run_id = v_run and seq < (
         select z.seq from agent_run_step z where z.run_id = v_run order by z.seq desc offset p_kept - 1 limit 1);
-    elsif v_task is null or not exists (select 1 from agent_stop a where a.agent_id = me and a.object_id = v_task) then
+    elsif not exists (select 1 from agent_stop a where a.agent_id = me and a.object_id in (v_task, v_parent_task)) then
       insert into agent_hook_step (session_id, workspace_id, seq, kind, title, detail, at, tool, act, path)
-      select s.id, ws, x.seq, x.kind, x.title, x.detail,
+      select s.id, ws,
+             coalesce((select max(z.seq) from agent_hook_step z where z.session_id = s.id), 0) + e.n::int,
+             x.kind, x.title, x.detail,
              greatest(now() - interval '5 minutes', least(coalesce(x.at, now()), now())), x.tool, x.act, x.path
-      from jsonb_to_recordset(p_steps)
-        as x(seq int, kind text, title text, detail text, at timestamptz, tool text, act text, path text)
-      on conflict (session_id, seq) do nothing;
+      from jsonb_array_elements(p_steps) with ordinality as e(v, n)
+      cross join lateral jsonb_to_record(e.v)
+        as x(kind text, title text, detail text, at timestamptz, tool text, act text, path text);
       delete from agent_hook_step
       where session_id = s.id and seq < (
         select z.seq from agent_hook_step z where z.session_id = s.id order by z.seq desc offset p_kept - 1 limit 1);
     end if;
   end if;
 
-  /* What the turn spent, added to the run going; and the model it said. */
-  if v_run is not null and (p_usage is not null or p_model is not null) then
+  /* What the turn spent: to the run going; or to its last run on the task
+     it is still at, closed since — a Stop, three quiet minutes — since the
+     turn was spent there; or, with no run at all yet, kept on the session
+     for the run its bind opens. And the model it said. */
+  v_spent := coalesce(v_run, case when v_last_task = v_task then v_last end);
+  if p_usage is not null and v_spent is null then
+    update agent_hook_session x set
+      tokens_input = x.tokens_input + coalesce((p_usage->>'input')::bigint, 0),
+      tokens_output = x.tokens_output + coalesce((p_usage->>'output')::bigint, 0),
+      tokens_cache_read = x.tokens_cache_read + coalesce((p_usage->>'cache_read')::bigint, 0),
+      tokens_cache_write = x.tokens_cache_write + coalesce((p_usage->>'cache_write')::bigint, 0),
+      cost_usd = case when p_usage->>'cost_usd' is null then x.cost_usd
+                      else least(coalesce(x.cost_usd, 0) + (p_usage->>'cost_usd')::numeric, 99999999) end
+    where x.id = s.id;
+  elsif v_spent is not null and (p_usage is not null or (p_model is not null and v_spent = v_run)) then
     update agent_run r set
-      model = coalesce(p_model, r.model),
+      model = case when r.id = v_run then coalesce(p_model, r.model) else r.model end,
       tokens_input = case when p_usage is null then r.tokens_input
                           else coalesce(r.tokens_input, 0) + coalesce((p_usage->>'input')::bigint, 0) end,
       tokens_output = case when p_usage is null then r.tokens_output
@@ -283,46 +383,27 @@ begin
                                 else coalesce(r.tokens_cache_write, 0) + coalesce((p_usage->>'cache_write')::bigint, 0) end,
       cost_usd = case when p_usage is null or p_usage->>'cost_usd' is null then r.cost_usd
                       else least(coalesce(r.cost_usd, 0) + (p_usage->>'cost_usd')::numeric, 99999999) end
-    where r.id = v_run;
-    v_counted := p_usage is not null;
+    where r.id = v_spent;
+    if p_usage is not null then
+      v_counted := v_spent;
+    end if;
   end if;
 
   /* The session ended: its run is done. */
   if p_end and v_run is not null then
     update agent_run set state = 'done', finished_at = now() where id = v_run and state = 'running';
     v_changed := v_changed || v_run;
-    v_run := null;
   end if;
 
-  update agent_hook_session x set task_id = v_task, run_id = v_run where x.id = s.id;
-  return query select v_task, v_run, v_changed, v_counted;
+  /* Its last run on its task stays named, going or not, for the usage of
+     the turn that ends after it closed. */
+  update agent_hook_session x
+  set task_id = v_task, run_id = coalesce(v_run, case when v_last_task = v_task then v_last end)
+  where x.id = s.id;
+  return query select v_task, case when p_end then null else v_run end, v_changed, v_counted;
 end $$;
 revoke all on function agent_hook_heard(text, text, text, text, text, uuid, jsonb, jsonb, boolean, int) from public;
 grant execute on function agent_hook_heard(text, text, text, text, text, uuid, jsonb, jsonb, boolean, int) to tracker_app;
-
-/*
- * `set_status { doing: null }`: the agent's own hooked runs on the task its
- * status named are done. Answers the runs closed.
- */
-create function agent_hook_runs_close(p_task uuid)
-returns table (id uuid, project_id uuid, object_id uuid)
-language plpgsql volatile security definer set search_path = public, pg_temp as $$
-#variable_conflict use_column
-declare
-  me uuid := current_actor();
-begin
-  if current_workspace() is null or me is null or p_task is null
-     or not exists (select 1 from agent g where g.actor_id = me and g.workspace_id = current_workspace()) then
-    return;
-  end if;
-  return query
-    update agent_run r set state = 'done', finished_at = now()
-    where r.agent_id = me and r.workspace_id = current_workspace() and r.via = 'hooks'
-      and r.state = 'running' and r.object_id = p_task
-    returning r.id, r.project_id, r.object_id;
-end $$;
-revoke all on function agent_hook_runs_close(uuid) from public;
-grant execute on function agent_hook_runs_close(uuid) to tracker_app;
 
 /*
  * The worker's: hooked runs with neither a step, a call of the hook nor a
@@ -510,6 +591,10 @@ begin
     return;
   end if;
 
+  /* The agent's hook lock, which `agent_hook_heard` holds while it opens a
+     run: the stop is written before a run opens or after it, never while. */
+  perform pg_advisory_xact_lock(hashtext('agent_hook:' || p_agent::text));
+
   with made as (
     insert into agent_stop (agent_id, workspace_id, object_type, object_id, project_id, stopped_by, at)
     values (p_agent, ws, p_type::object_kind, p_object, v_project, me, v_at)
@@ -566,7 +651,10 @@ end $$;
 /*
  * 399's, and a hooked run's Stop is the status line's: `agent_stop_work`,
  * which writes the agent's stop on the task and closes the run `stopped`.
- * A runner's run is marked for its runner, as before.
+ * Where that writes nothing — the agent taken off the project since, the
+ * task gone — the run is still closed `stopped` by this press: its reader
+ * may stop what they see, and a run left going would say the agent is
+ * still at it. A runner's run is marked for its runner, as before.
  */
 create or replace function agent_run_stop(p_run uuid)
 returns table (state text, agent_id uuid, project_id uuid, object_type text, object_id uuid, changed boolean)
@@ -574,7 +662,16 @@ language plpgsql volatile security definer set search_path = public, pg_temp as 
 declare
   x record;
   w record;
+  v_agent uuid;
 begin
+  /* A hooked run's agent's hook lock before its row's: `agent_hook_heard`
+     takes them in that order, and the other order could wait on it for
+     ever. Neither column of the run ever changes. */
+  select r.agent_id into v_agent from agent_run r
+  where r.id = p_run and r.workspace_id = current_workspace() and r.via = 'hooks';
+  if found then
+    perform pg_advisory_xact_lock(hashtext('agent_hook:' || v_agent::text));
+  end if;
   select r.* into x from agent_run r
   where r.id = p_run and r.workspace_id = current_workspace()
   for update;
@@ -601,7 +698,8 @@ begin
     end if;
     select * into w from agent_stop_work(x.agent_id, 'task', x.object_id);
     if not found then
-      return;
+      update agent_run r set state = 'stopped', finished_at = now(), stopped_by = current_actor(), stop_asked_at = now()
+      where r.id = p_run and r.state = 'running';
     end if;
     return query select 'stopped'::text, x.agent_id, x.project_id, x.object_type::text, x.object_id, true;
     return;

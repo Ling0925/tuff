@@ -3,9 +3,7 @@
     "tuff": {
       "type": "http",
       "url": "${TUFF_SERVER:-https://usetuff.com}/mcp",
-      "headers": {
-        "Authorization": "Bearer ${TUFF_AGENT_TOKEN}"
-      }
+      "headersHelper": "node \"${CLAUDE_PLUGIN_ROOT}/hook.mjs\" --headers"
     }
   }
 }

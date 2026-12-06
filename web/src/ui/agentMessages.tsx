@@ -42,7 +42,8 @@ type Pick = Delivery | 'none'
  * when one is picked, so the default is none — *Not sent to Claude Code*.
  */
 export function useDelivery(runs: readonly RunRow[], { unless = false }: { unless?: boolean } = {}) {
-  const going = runs.filter((r) => r.state === 'running' && r.can_stop && !r.stop_asked)
+  /* A runner's runs: a hooked one has nothing to hand a message to or start again (`agent-hooks.md`). */
+  const going = runs.filter((r) => r.state === 'running' && r.can_stop && !r.stop_asked && r.via !== 'hooks')
   const names = [...new Set(going.map((r) => r.agent_name))]
   /* Into the run going only where every one of them reads a message while it works. */
   const listening = going.length > 0 && going.every((r) => r.listening)
