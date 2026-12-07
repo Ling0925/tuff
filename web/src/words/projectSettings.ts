@@ -71,7 +71,7 @@ export const PROJECT_SETTINGS = say({
   labelsHint: [
     'What kind of work a task is. Each project has its own labels, and new projects start with Bug, Feature and Improvement.',
     'Le type de travail d’une tâche. Chaque projet a ses propres étiquettes, et un nouveau projet commence avec Bug, Fonctionnalité et Amélioration.',
-    'Que tipo de trabalho é uma tarefa. Cada projeto tem as próprias etiquetas, e os novos projetos começam com Bug, Funcionalidade e Melhoria.',
+    'Que tipo de trabalho é uma tarefa. Cada projeto tem as próprias etiquetas, e os novos projetos começam com Bug, Recurso e Melhoria.',
   ],
   sprintsHint: [
     'A sprint is a named date range you can add tasks to. Sprints don’t start or end on their own: tasks stay in a sprint after its dates pass, until someone moves them.',

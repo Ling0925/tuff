@@ -208,7 +208,7 @@ export const LINES = (language: Language) =>
       approvalBranchDelete: [
         'lets it delete a branch on the remote, once',
         'lui permet de supprimer une branche distante, une fois',
-        'permite que ele exclua uma branch no remoto, uma vez',
+        'permite que ele exclua um branch no remoto, uma vez',
       ],
       approvalGithubMerge: [
         'lets it merge a pull request, once',

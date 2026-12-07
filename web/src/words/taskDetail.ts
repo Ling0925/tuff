@@ -160,7 +160,7 @@ export const TASK_DETAIL = say({
     (why: string) => `Refusée au triage : ${why}`,
     (why: string) => `Recusada na triagem: ${why}`,
   ],
-  triageCanceled: ['Canceled', 'Annulé', 'Cancelada'],
+  triageCanceled: ['Canceled', 'Annulé', 'Cancelado'],
   triageNotSaid: [
     'Moved, but the comment couldn’t be added.',
     'Déplacée, mais le commentaire n’a pas pu être ajouté.',
