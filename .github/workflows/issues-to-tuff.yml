@@ -14,8 +14,15 @@ name: Issues to Tuff
 on:
   issues:
     types: [opened, reopened]
+  # By hand, for an issue opened before this was here.
+  workflow_dispatch:
+    inputs:
+      number:
+        description: The issue's number
+        required: true
 
-permissions: {}
+permissions:
+  issues: read
 
 jobs:
   send:
@@ -27,6 +34,9 @@ jobs:
         env:
           HOOK_URL: ${{ secrets.TUFF_HOOK_URL }}
           HOOK_SECRET: ${{ secrets.TUFF_HOOK_SECRET }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          ASKED: ${{ inputs.number }}
           NUMBER: ${{ github.event.issue.number }}
           TITLE: ${{ github.event.issue.title }}
           BODY: ${{ github.event.issue.body }}
@@ -38,6 +48,16 @@ jobs:
           if [ -z "$HOOK_URL" ]; then
             echo "TUFF_HOOK_URL is not set; nothing is sent."
             exit 0
+          fi
+          if [ -n "$ASKED" ]; then
+            case "$ASKED" in *[!0-9]*) echo "Not an issue number: $ASKED"; exit 1 ;; esac
+            gh api "repos/$GH_REPO/issues/$ASKED" > issue.json
+            NUMBER=$(jq -r .number issue.json)
+            TITLE=$(jq -r .title issue.json)
+            BODY=$(jq -r '.body // ""' issue.json)
+            AUTHOR=$(jq -r .user.login issue.json)
+            URL=$(jq -r .html_url issue.json)
+            ACTION=opened
           fi
           said=$([ "$ACTION" = reopened ] && echo "Reopened" || echo "Opened")
           jq -n \
