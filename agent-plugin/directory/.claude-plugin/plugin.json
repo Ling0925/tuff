@@ -1,7 +1,7 @@
 {
   "name": "tuff",
   "displayName": "Tuff",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Tuff's MCP server in Claude Code, signed in as you: read and write your projects' tasks, docs, chat and announcements.",
   "author": {
     "name": "Tuff",
@@ -11,6 +11,9 @@
   "repository": "https://github.com/usetuff/tuff-plugin",
   "license": "AGPL-3.0-only",
   "privacyPolicyUrl": "https://usetuff.com/privacy",
+  "termsOfServiceUrl": "https://usetuff.com/terms",
+  "supportUrl": "https://usetuff.com/help",
+  "documentationUrl": "https://usetuff.com/help/connect-claude-code",
   "icon": ".claude-plugin/icon.png",
   "keywords": [
     "tuff",
