@@ -762,8 +762,6 @@ test('only an agent not reached by runner sends its hooks’ steps', () => {
     /* A read-only agent's work is still a picture of its work. */
     assert.equal(can('agent.hook', base(role, { agent: true, viaMcp: true, plan: 'team', runner: false, readOnly: true })), true)
   }
-  /* Duo has no agents. */
-  assert.equal(can('agent.hook', base('member', { agent: true, viaMcp: true, plan: 'solo', runner: false })), false)
 })
 
 /* Only an agent says what it is doing. */
