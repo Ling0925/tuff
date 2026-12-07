@@ -204,6 +204,52 @@ export function readFolds(): Set<string> {
   }
 }
 
+export const PARTS_KEY = 'tasks-parts'
+
+/**
+ * Which tasks have their sub-tasks folded away, in one project.
+ *
+ * `folded` is the answer the View menu gives for the whole list — Expand
+ * all or Collapse all — and `flipped` the parents somebody has turned the
+ * other way by their own arrow since. Picking in the menu empties it: the
+ * menu is asked to make every row one way, and a row it left as it was is
+ * a menu that did half of what it said.
+ *
+ * On this machine and per project, beside the folded bands: how much of a
+ * list somebody wants to read is how they like it drawn, and a link should
+ * not arrive with somebody else's parents shut.
+ */
+export type PartsFold = { folded: boolean; flipped: ReadonlySet<string> }
+
+const allPartsFolds = (): Record<string, { folded?: boolean; flipped?: string[] }> => {
+  try {
+    const raw = JSON.parse(localStorage.getItem(PARTS_KEY) ?? '{}') as unknown
+    return raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, { folded?: boolean; flipped?: string[] }>) : {}
+  } catch {
+    return {}
+  }
+}
+
+export function readPartsFold(projectId: string): PartsFold {
+  const kept = allPartsFolds()[projectId]
+  return {
+    folded: kept?.folded === true,
+    flipped: new Set(Array.isArray(kept?.flipped) ? kept.flipped.filter((x): x is string => typeof x === 'string') : []),
+  }
+}
+
+/** Kept only when it is not the default, so a project put back is forgotten. */
+export function keepPartsFold(projectId: string, fold: PartsFold): void {
+  try {
+    const all = allPartsFolds()
+    if (!fold.folded && fold.flipped.size === 0) delete all[projectId]
+    else all[projectId] = { ...(fold.folded ? { folded: true } : {}), ...(fold.flipped.size ? { flipped: [...fold.flipped] } : {}) }
+    localStorage.setItem(PARTS_KEY, JSON.stringify(all))
+  } catch {
+    // Nothing to do and nothing to say: the rows still moved.
+  }
+}
+
 /**
  * Which fields are drawn, per view.
  *
@@ -300,6 +346,9 @@ export type ViewProps = {
   calShow?: { value: 'both' | 'tasks' | 'events'; onPick: (to: 'both' | 'tasks' | 'events') => void }
   /** The calendar shows events alone: what narrows or draws a task is not offered. */
   eventsOnly?: boolean
+  /** Whether the list's sub-tasks are drawn under their parents — given on
+      the list, and only while some task has them. */
+  subtasks?: { value: 'shown' | 'folded'; onPick: (to: 'shown' | 'folded') => void } | undefined
 }
 
 /**
@@ -328,6 +377,7 @@ function ViewAnswers({
   scale,
   calShow,
   eventsOnly = false,
+  subtasks,
 }: ViewProps) {
   const statusPicked = new Set(status.split(',').filter(Boolean))
   const picked = new Set(labels ? labels.split(',').filter(Boolean) : [])
@@ -378,7 +428,8 @@ function ViewAnswers({
       : calendar
         ? !shows.id && shows.who
         : (Object.keys(base) as (keyof Shows)[]).every((k) => shows[k] === base[k])) &&
-    (!arranging || (list === null && group === 'list' && sort === 'manual' && dir === 'asc'))
+    (!arranging || (list === null && group === 'list' && sort === 'manual' && dir === 'asc')) &&
+    (!arranging || subtasks?.value !== 'folded')
   return (
     <>
       {arranging && lists.length > 0 && (
@@ -437,6 +488,14 @@ function ViewAnswers({
             onPick={(v) => onPick({ sort: v })}
             options={[
               { id: 'manual', label: W.manual },
+              /*
+               * The project's lists in their order, inside a band of
+               * something else — whose, how urgent, which label. Not offered
+               * grouped by list: every band is one list, so it would be the
+               * manual order under another name, and the address keeps it
+               * for the grouping where it means something (`drawnSort`).
+               */
+              ...(group === 'list' ? [] : [{ id: 'status', label: W.status }]),
               { id: 'priority', label: FACTS.priority },
               { id: 'title', label: W.title },
               { id: 'due', label: W.dueDate },
@@ -455,6 +514,25 @@ function ViewAnswers({
               { id: 'desc', label: W.lastToFirst },
             ]}
           />
+          {/*
+            Every parent's sub-tasks, one way or the other — and a press on
+            the answer already chosen still does it, because what it puts
+            back is the rows somebody turned the other way by their own
+            arrow. Only while some task has sub-tasks: in a project with
+            none it would answer nothing.
+          */}
+          {subtasks && (
+            <Choice
+              said={W.subTasks}
+              testId="view-subtasks"
+              value={subtasks.value}
+              onPick={(v) => subtasks.onPick(v)}
+              options={[
+                { id: 'shown', label: W.expandAll, testId: 'subtasks-shown' },
+                { id: 'folded', label: W.collapseAll, testId: 'subtasks-folded' },
+              ]}
+            />
+          )}
         </>
       )}
       {/*
@@ -548,6 +626,9 @@ function ViewAnswers({
             onPick={(v) => onPick({ sort: v })}
             options={[
               { id: 'manual', label: W.manual },
+              /* On a board whose columns are its members or its labels, and
+                 not where its columns are the lists themselves. */
+              ...(desk && (byMembers || byLabels) ? [{ id: 'status', label: W.status }] : []),
               { id: 'priority', label: FACTS.priority },
               { id: 'title', label: W.title },
               { id: 'due', label: W.dueDate },
@@ -769,6 +850,7 @@ function ViewAnswers({
              board put back to the list's answer would lose its due date
              and grow an age nobody asked for. */
             onShows(arranging ? SHOWS_DEFAULT : timeline ? SHOWS_TIMELINE : calendar ? SHOWS_CALENDAR : SHOWS_BOARD)
+            if (arranging && subtasks?.value === 'folded') subtasks.onPick('shown')
           }}
           className="w-full px-4 py-3 text-left text-base text-ink-2"
         >
@@ -842,7 +924,9 @@ export function View(
     !props.labels &&
     (on === 'timeline' ? sort === 'manual' && dir === 'asc' : on === 'calendar' ? !shows.id && shows.who : drawnPlain) &&
     (arranging || !desk || (group !== 'who' && group !== 'label')) &&
-    (!arranging || (list === null && group === 'list' && sort === 'manual' && dir === 'asc'))
+    (!arranging || (list === null && group === 'list' && sort === 'manual' && dir === 'asc')) &&
+    /* Sub-tasks collapsed is a list drawn shorter than anybody else's. */
+    (!arranging || props.subtasks?.value !== 'folded')
 
   /*
    * Faders, not a list.

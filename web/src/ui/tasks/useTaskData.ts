@@ -6,7 +6,7 @@ import { useWide, usePhone, holdUntilMoved, type Priority, whoOf } from '../kit.
 import { seen } from '../TaskDetail.jsx'
 import { recall, remember } from '../../data/memory.js'
 import { numbered } from '../../data/route.js'
-import { type Task, type List, inOrder, takenBy } from './model.jsx'
+import { type Task, type List, inOrder, takenBy, viewOf } from './model.jsx'
 import { severalIn } from '../../data/several.js'
 import { isoOf } from './timeline/scale.js'
 import { spanOf } from './calendar/month.js'
@@ -122,18 +122,7 @@ export function useTaskData({
      list. */
   /* And the calendar, `?view=calendar`, at every width: a phone draws it
      as a list by day. */
-  const view: 'list' | 'board' | 'people' | 'labels' | 'timeline' | 'calendar' =
-    mode === 'calendar'
-      ? 'calendar'
-      : mode === 'timeline' && wide
-        ? 'timeline'
-        : mode === 'board'
-          ? group === 'who' && wide
-            ? 'people'
-            : group === 'label' && wide
-              ? 'labels'
-              : 'board'
-          : 'list'
+  const view = viewOf(mode, group, wide)
   /* What a row or a card shows is kept for the list and the board; the
      people view draws the board's cards, so it shares the board's answers. */
   const drawing = view === 'list' ? 'list' : view === 'timeline' ? 'timeline' : view === 'calendar' ? 'calendar' : 'board'
@@ -1112,7 +1101,7 @@ export function useTaskData({
        order the tasks arrived, so picking an Ordering changed the list
        beside the board and left the board as it was — a control that
        answers on one screen and not on the other it is drawn on. */
-    for (const [id, rows] of map) map.set(id, inOrder(rows, sort, dir))
+    for (const [id, rows] of map) map.set(id, inOrder(rows, sort, dir, lists))
     return map
   }, [tasks, lists, fitsWho, fitsLabels, sort, dir])
 

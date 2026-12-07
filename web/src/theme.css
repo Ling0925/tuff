@@ -60,6 +60,15 @@
     }
   }
 }
+/* The arrow that folds a task's sub-tasks, lit under the pointer across the
+   whole margin it is pressed in. */
+@custom-variant on-fold-hover {
+  @media (hover: hover) and (pointer: fine) {
+    .group\/fold:hover & {
+      @slot;
+    }
+  }
+}
 @custom-variant on-pic-hover {
   @media (hover: hover) {
     .group\/pic:hover & {

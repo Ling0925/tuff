@@ -14,8 +14,8 @@ import { useCalendar } from './tasks/calendarBar.jsx'
 import { CALENDAR } from '../words/calendar.js'
 import { useWeek } from '../data/week.js'
 import { underWay, workingAgent } from '../data/agentWorking.js'
-import { WhoPick, usePhone, whoOf } from './kit.jsx'
-import { given } from './tasks/model.jsx'
+import { WhoPick, usePhone, useWide, whoOf } from './kit.jsx'
+import { given, viewOf, drawnSort } from './tasks/model.jsx'
 import { NewButton, NewDialog, type What } from './New.jsx'
 import { PageTitle, Segments, Toolbar } from './kit.jsx'
 import { TaskDetail } from './TaskDetail.jsx'
@@ -136,7 +136,7 @@ export function Tasks({
   hasTasks = true,
   mode,
   group,
-  sort,
+  sort: asked,
   dir,
   who,
   labels = '',
@@ -145,6 +145,10 @@ export function Tasks({
   onNavigate,
   meId,
 }: TasksProps) {
+  /* By status settles to manual where the lists are already the groups —
+     `drawnSort`. Everything below reads the ordering as it is drawn; the
+     address keeps what was asked. */
+  const sort = drawnSort(asked, viewOf(mode, group, useWide()), group)
   /* The calendar's month or week, and the project's week it is laid out
      by — made before the read, which reads the weeks it shows. */
   const week = useWeek(projectId)
@@ -245,7 +249,26 @@ export function Tasks({
     gone,
     back,
   })
-  const { parts, partsShown, allLabels, setAllLabels, foldKey, shut, bands, walkable, indexOf, at, setAt, take } = useListShape({
+  const {
+    parts,
+    partsShown,
+    partsDrawn,
+    partsFolded,
+    partsFold,
+    foldParts,
+    foldAllParts,
+    quiet,
+    allLabels,
+    setAllLabels,
+    foldKey,
+    shut,
+    bands,
+    walkable,
+    indexOf,
+    at,
+    setAt,
+    take,
+  } = useListShape({
     projectId,
     group,
     sort,
@@ -254,6 +277,8 @@ export function Tasks({
     tasks,
     folds,
     justDone,
+    view,
+    open,
     setOpen,
     people,
     lists,
@@ -299,11 +324,24 @@ export function Tasks({
     anyLabels,
     setOnTask,
     parts,
+    partsShown,
+    partsFolded,
+    foldParts,
+    quiet,
     indexOf,
     at,
     setAt,
     take,
   })
+  /* Expand all or Collapse all, offered on the list while some task has
+     sub-tasks. */
+  const subtasks =
+    view === 'list' && parts.size > 0
+      ? {
+          value: partsFold.folded ? ('folded' as const) : ('shown' as const),
+          onPick: (to: 'shown' | 'folded') => foldAllParts(to === 'folded'),
+        }
+      : undefined
   const { cardFns, look, partsSaid, makeLabel, sharedLabels, toAll, fold } = useTaskKeys({
     projectId,
     projectKey,
@@ -710,6 +748,7 @@ export function Tasks({
           shows={shows}
           onShows={setShows}
           onPick={onNavigate}
+          subtasks={subtasks}
           {...(view === 'calendar' && !phone
             ? {
                 ...(hasTasks ? { calShow: { value: cal.show, onPick: cal.setShow } } : {}),
@@ -794,7 +833,8 @@ export function Tasks({
           more,
           unread,
           taskWhat,
-          partsShown,
+          partsDrawn,
+          subtasks,
           allLabels,
           shut,
           bands,

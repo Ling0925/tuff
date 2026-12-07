@@ -83,6 +83,11 @@ a menu of five things, and the one that exists lives on the task's own screen.
 A letter that opens a date field in a list row is a field that has to be
 dismissed, which is a mode — and this screen has none.
 
+**← and → fold a task's sub-tasks** on the list, with no task open: ←
+folds the parent the cursor is on, → opens it, and ← on a sub-task moves
+the cursor up to its parent. A folded sub-task is not walked. These keys
+page through tasks only while one is open, so on the list they were free.
+
 **Nothing on the board.** There is no cursor to stand on: the arrow keys walk
 a list, and a board is walked with the eye. A task opened from the board
 is paged through in the board's order all the same — see "Paging through

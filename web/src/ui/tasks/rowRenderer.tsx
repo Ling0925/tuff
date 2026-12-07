@@ -4,6 +4,8 @@ import { near } from '../TaskDetail.jsx'
 import { type Task, short, given } from './model.jsx'
 import { soon } from './view.jsx'
 import { Waiting, waitingSaid } from './waiting.jsx'
+import { Icon } from '../glyphs.jsx'
+import { TASKS as W } from '../../words/tasks.js'
 import { RunLine } from './runLine.jsx'
 import { type TasksProps } from '../Tasks.jsx'
 import { type TaskData } from './useTaskData.js'
@@ -33,6 +35,10 @@ export function rowRenderer({
   anyLabels,
   setOnTask,
   parts,
+  partsShown,
+  partsFolded,
+  foldParts,
+  quiet,
   indexOf,
   at,
   setAt,
@@ -41,11 +47,14 @@ export function rowRenderer({
   Pick<TaskData, 'phone' | 'drawn' | 'setOpen' | 'people' | 'lists' | 'cycles' | 'patch' | 'move' | 'setPriority'> &
   Pick<BoardMoves, 'taken' | 'setTaken'> &
   Pick<TaskActions, 'today' | 'anyLabels' | 'setOnTask'> &
-  Pick<ListShape, 'parts' | 'indexOf' | 'at' | 'setAt' | 'take'>) {
+  Pick<ListShape, 'parts' | 'partsShown' | 'partsFolded' | 'foldParts' | 'quiet' | 'indexOf' | 'at' | 'setAt' | 'take'>) {
   function row(t: Task, depth: number) {
     const i = indexOf.get(t.id) ?? -1
     const mine = parts.get(t.id) ?? []
     const closed = mine.filter((c) => c.completed_at).length
+    /* Something to fold: a task with sub-tasks the list would draw. */
+    const folds = depth === 0 && partsShown(t).length > 0
+    const shutParts = folds && partsFolded(t.id)
     return (
       <div
         key={t.id}
@@ -133,6 +142,50 @@ export function rowRenderer({
           ...(taken.has(t.id) ? { background: 'color-mix(in oklch, var(--accent) 12%, transparent)' } : {}),
         }}
       >
+        {/*
+          Its sub-tasks fold, by the arrow in the row's left margin.
+
+          In the margin rather than in a column of its own: every row would
+          pay that width for the few that have sub-tasks, and the rings and
+          the titles would stop lining up with the band's heading above
+          them. The margin is the row's whole height, so the press is an
+          easy one to land even though the arrow is small, and the arrow
+          only turns — it is laid out of the flow, so folding moves nothing
+          on the row it is on.
+
+          Its own button, so a press on it folds and does not open the task
+          (the row leaves a press on a button to the button).
+        */}
+        {folds && (
+          <button
+            type="button"
+            data-parts-fold
+            data-no-drag
+            aria-expanded={!shutParts}
+            aria-label={W.subTasksOf(t.title)}
+            title={W.subTasksOf(t.title)}
+            onClick={() => foldParts(t.id, !shutParts)}
+            className="group/fold absolute inset-y-0 left-0 flex w-4 items-center justify-center text-ink-3 mouse:hover:text-ink"
+          >
+            {/* The wash a control takes under the pointer, a pill the
+                height of the ring beside it rather than the whole margin:
+                lit, it reads as a thing to press, not a bar down the row. */}
+            <span
+              aria-hidden
+              className="pointer-events-none absolute inset-x-0 top-1/2 h-6 -translate-y-1/2 rounded-full opacity-0 transition-opacity on-fold-hover:opacity-100"
+              style={{ background: 'var(--hover)' }}
+            />
+            <Icon
+              name="chevR"
+              size={12}
+              style={{
+                transform: shutParts ? undefined : 'rotate(90deg)',
+                /* The band's turn, and none when a key did it. */
+                transition: quiet ? 'none' : 'transform 140ms var(--ease-out)',
+              }}
+            />
+          </button>
+        )}
         {/* The ring shows where it is and sets it. The list is the status,
             so the thing that draws it is the thing that changes it. */}
         <Status lists={lists} value={t.list_id} said={t.title} disabled={!canWrite} onPick={(into) => move(t, into)} />

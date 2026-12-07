@@ -189,6 +189,7 @@ const ORDERS: Record<string, (a: Task, b: Task) => number> = {
 
 /** What each order is called, for the board to say while a card is held. */
 export const SORT_SAID: Record<string, string> = {
+  status: W.sortStatus,
   due: W.sortDue,
   recent: W.sortRecent,
   priority: W.sortPriority,
@@ -198,12 +199,74 @@ export const SORT_SAID: Record<string, string> = {
   start: W.sortStart,
 }
 
-/** In the order asked for, and the other way up if that is what was asked. */
-export function inOrder(rows: Task[], sort: string, dir: string): Task[] {
+/**
+ * In the order asked for, and the other way up if that is what was asked.
+ *
+ * `lists` is the project's lists in their order, which is what ordering by
+ * status reads.
+ */
+export function inOrder(rows: Task[], sort: string, dir: string, lists: readonly { id: string }[] = []): Task[] {
+  if (sort === 'status') return byStatus(rows, dir, lists)
   const sorted = [...rows].sort(ORDERS[sort] ?? ORDERS.manual!)
   /* Reversed rather than given a second comparator each: "the other way"
      is one answer about an order, not five more orders. */
   return dir === 'desc' ? sorted.reverse() : sorted
+}
+
+/*
+ * By status, which in this product is the list a task is in: in the order
+ * the project's lists stand (Settings → Lists), first to last, and the
+ * other way round when that is asked for.
+ *
+ * Only the lists turn round. Two tasks in the same list stand in the order
+ * somebody dragged them into, whichever way the lists run — reversing the
+ * whole run would turn that hand-made order upside down for a question
+ * that was only about the lists. A task in no list, or in one the project
+ * no longer has, stands after all of them either way, as undated work
+ * stands after dated work.
+ */
+function byStatus(rows: Task[], dir: string, lists: readonly { id: string }[]): Task[] {
+  const at = new Map(lists.map((l, i) => [l.id, i]))
+  const place = (t: Task) => (t.list_id === null ? undefined : at.get(t.list_id))
+  const turn = dir === 'desc' ? -1 : 1
+  return [...rows].sort((a, b) => {
+    const pa = place(a)
+    const pb = place(b)
+    if (pa !== pb) {
+      if (pa === undefined) return 1
+      if (pb === undefined) return -1
+      return (pa - pb) * turn
+    }
+    return inKeyOrder(a, b)
+  })
+}
+
+/**
+ * Which drawing an address asks for, at this width.
+ *
+ * The board is grouped by assignee (`?group=who`) or label as members or
+ * labels for columns on a desk only, and the timeline is the list below
+ * one.
+ */
+export function viewOf(mode: string, group: string, wide: boolean): 'list' | 'board' | 'people' | 'labels' | 'timeline' | 'calendar' {
+  if (mode === 'calendar') return 'calendar'
+  if (mode === 'timeline' && wide) return 'timeline'
+  if (mode === 'board') return group === 'who' && wide ? 'people' : group === 'label' && wide ? 'labels' : 'board'
+  return 'list'
+}
+
+/**
+ * The ordering as it is drawn: by status means nothing where the lists
+ * already are the groups — the list grouped by list, a board whose columns
+ * are its lists, the timeline whose bands are — so it settles to manual
+ * there. Every task in one band is in one list, so it would be the manual
+ * order anyway; settled, the menu says so, and the drag the board gives up
+ * under an ordering is not given up for nothing. The address keeps it, for
+ * the grouping where it means something.
+ */
+export function drawnSort(sort: string, view: ReturnType<typeof viewOf>, group: string): string {
+  if (sort !== 'status') return sort
+  return (view === 'list' && group !== 'list') || view === 'people' || view === 'labels' ? sort : 'manual'
 }
 
 /** The board's own column for what nobody has sorted yet. */

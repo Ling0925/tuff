@@ -11,6 +11,7 @@ export const TASKS = say({
   sortCycle: ['sprint', 'sprint', 'sprint'],
   sortCreated: ['created date', 'date de création', 'data de criação'],
   sortStart: ['start date', 'date de début', 'data de início'],
+  sortStatus: ['status', 'statut', 'status'],
 
   /* The card. */
   age: [(n: number) => `${n}d`, (n: number) => `${n} j`, (n: number) => `${n} d`],
@@ -103,6 +104,8 @@ export const TASKS = say({
   startDate: ['Start date', 'Date de début', 'Data de início'],
   ordering: ['Ordering', 'Tri', 'Ordenação'],
   manual: ['Manual', 'Manuel', 'Manual'],
+  /* The project's lists, in their order. */
+  status: ['Status', 'Statut', 'Status'],
   title: ['Title', 'Titre', 'Título'],
   lastUpdated: ['Last updated', 'Dernière modification', 'Última atualização'],
   /* When it was made, newest first. */
@@ -110,6 +113,17 @@ export const TASKS = say({
   direction: ['Direction', 'Ordre', 'Direção'],
   firstToLast: ['First to last', 'Croissant', 'Crescente'],
   lastToFirst: ['Last to first', 'Décroissant', 'Decrescente'],
+  /* Whether a parent's sub-tasks are drawn under it, for the whole list —
+     ClickUp's words for the same choice. */
+  subTasks: ['Sub-tasks', 'Sous-tâches', 'Subtarefas'],
+  expandAll: ['Expand all', 'Tout développer', 'Expandir tudo'],
+  collapseAll: ['Collapse all', 'Tout réduire', 'Recolher tudo'],
+  /* The arrow at the left of a parent's row, for whoever cannot see it. */
+  subTasksOf: [
+    (title: string) => `Sub-tasks of ${title}`,
+    (title: string) => `Sous-tâches de ${title}`,
+    (title: string) => `Subtarefas de ${title}`,
+  ],
   showOnRow: ['Show on each row', 'Afficher sur chaque ligne', 'Mostrar em cada linha'],
   showOnCard: ['Show on each card', 'Afficher sur chaque carte', 'Mostrar em cada cartão'],
   number: ['Number', 'Numéro', 'Número'],
