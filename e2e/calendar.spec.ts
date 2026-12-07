@@ -1257,6 +1257,13 @@ test('days drawn on empty ground open the new-task window with them set, on Even
   /* Three days with nothing on them, pressed low in their cells. */
   const from = plus(s.today, 26)
   const to = plus(s.today, 28)
+  /* Their week in the middle of the grid: on some dates it is the bottom
+     row, and a press low in it lands in the band where a drag scrolls. */
+  const middle = async () => {
+    await page.locator(`[data-cal-day="${from}"]`).evaluate((el) => el.scrollIntoView({ block: 'center' }))
+    await rested(page, '[data-calendar-grid]')
+  }
+  await middle()
   const a = await cellAt(page, from)
   const b = await cellAt(page, to)
   /* A press that does not move draws nothing. */
@@ -1300,6 +1307,7 @@ test('days drawn on empty ground open the new-task window with them set, on Even
   /* Escape lets go of a drawing: no window. */
   await page.goto(`/${s.ws}/${s.slug}/calendar`)
   await expect.poll(() => weeksInView(page)).toBe(6)
+  await middle()
   await carry(page, await cellAt(page, from), await cellAt(page, to), async () => {
     await page.keyboard.press('Escape')
   })
