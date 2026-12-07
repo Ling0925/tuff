@@ -71,6 +71,10 @@ claude plugin install tuff@tuff
 Its MCP server is `tuff`, and its tools reach the agent as
 `mcp__plugin_tuff_tuff__…`.
 
+Only Tuff's MCP server, signed in as you through Tuff's own sign-in page,
+with no token and no hooks, is the plugin in `directory/`: the one
+Anthropic's plugin directory lists. Use one of the two, not both.
+
 ## Codex
 
 ```sh
