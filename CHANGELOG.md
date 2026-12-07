@@ -16,6 +16,8 @@ before the update: the app takes one before it migrates, and
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-07
+
 ### Security
 
 - A member can no longer put a webhook delivery of their own in the queue
@@ -472,7 +474,8 @@ The first public release of Tuff for your own server.
 - A release with a `### Security` section in this changelog is a security
   release.
 
-[Unreleased]: https://github.com/usetuff/tuff/compare/v1.4.0...HEAD
+[Unreleased]: https://github.com/usetuff/tuff/compare/v1.5.0...HEAD
+[1.5.0]: https://github.com/usetuff/tuff/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/usetuff/tuff/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/usetuff/tuff/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/usetuff/tuff/compare/v1.1.0...v1.2.0
