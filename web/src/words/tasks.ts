@@ -1,205 +1,195 @@
-import { one, say, todoPt } from '../data/words.js'
+import { one, say } from '../data/words.js'
 
 /** A project's tasks, the list and the board — `ui/Tasks.tsx`. */
 export const TASKS = say({
   /* What each order is called, said on a column while a card is held over
      it: "Sorted by due date". */
-  sortDue: ['due date', 'date d’échéance', todoPt('due date')],
-  sortRecent: ['last updated', 'dernière modification', todoPt('last updated')],
-  sortPriority: ['priority', 'priorité', todoPt('priority')],
-  sortTitle: ['title', 'titre', todoPt('title')],
-  sortCycle: ['sprint', 'sprint', todoPt('sprint')],
-  sortCreated: ['created date', 'date de création', todoPt('created date')],
-  sortStart: ['start date', 'date de début', todoPt('start date')],
+  sortDue: ['due date', 'date d’échéance', 'prazo'],
+  sortRecent: ['last updated', 'dernière modification', 'última atualização'],
+  sortPriority: ['priority', 'priorité', 'prioridade'],
+  sortTitle: ['title', 'titre', 'título'],
+  sortCycle: ['sprint', 'sprint', 'sprint'],
+  sortCreated: ['created date', 'date de création', 'data de criação'],
+  sortStart: ['start date', 'date de début', 'data de início'],
 
   /* The card. */
-  age: [(n: number) => `${n}d`, (n: number) => `${n} j`, todoPt((n: number) => `${n}d`)],
-  sprintFor: [
-    (title: string) => `Sprint for ${title}`,
-    (title: string) => `Sprint de ${title}`,
-    todoPt((title: string) => `Sprint for ${title}`),
-  ],
-  created: [(date: string) => `Created ${date}`, (date: string) => `Créée le ${date}`, todoPt((date: string) => `Created ${date}`)],
-  updated: [(date: string) => `Updated ${date}`, (date: string) => `Modifiée le ${date}`, todoPt((date: string) => `Updated ${date}`)],
+  age: [(n: number) => `${n}d`, (n: number) => `${n} j`, (n: number) => `${n} d`],
+  sprintFor: [(title: string) => `Sprint for ${title}`, (title: string) => `Sprint de ${title}`, (title: string) => `Sprint de ${title}`],
+  created: [(date: string) => `Created ${date}`, (date: string) => `Créée le ${date}`, (date: string) => `Criada em ${date}`],
+  updated: [(date: string) => `Updated ${date}`, (date: string) => `Modifiée le ${date}`, (date: string) => `Atualizada em ${date}`],
 
   /* The way back after a delete. */
   deletedOne: [
     (title: string) => `Deleted ${title}`,
     (title: string) => `Tâche supprimée : ${title}`,
-    todoPt((title: string) => `Deleted ${title}`),
+    (title: string) => `Tarefa excluída: ${title}`,
   ],
   deletedMany: [
     (n: number) => `Deleted ${n === 1 ? '1 task' : `${n} tasks`}`,
     (n: number) => (one(n) ? `${n} tâche supprimée` : `${n} tâches supprimées`),
-    todoPt((n: number) => `Deleted ${n === 1 ? '1 task' : `${n} tasks`}`),
+    (n: number) => (one(n) ? `${n} tarefa excluída` : `${n} tarefas excluídas`),
   ],
 
   /* The bar that says what is taken. */
   selected: [
     (n: number) => `${n} selected`,
     (n: number) => (one(n) ? `${n} sélectionnée` : `${n} sélectionnées`),
-    todoPt((n: number) => `${n} selected`),
+    (n: number) => (one(n) ? `${n} selecionada` : `${n} selecionadas`),
   ],
   /** What a menu over the selection is about: "Assignee of 3 tasks". */
   nTasks: [
     (n: number) => (n === 1 ? `${n} task` : `${n} tasks`),
     (n: number) => (one(n) ? `${n} tâche` : `${n} tâches`),
-    todoPt((n: number) => (n === 1 ? `${n} task` : `${n} tasks`)),
+    (n: number) => (one(n) ? `${n} tarefa` : `${n} tarefas`),
   ],
 
   /* The bands a list is grouped into, when the band has nothing to be named by. */
-  noAssignee: ['No assignee', 'Sans responsable', todoPt('No assignee')],
-  noLabels: ['No labels', 'Sans étiquette', todoPt('No labels')],
-  noPriority: ['No priority', 'Sans priorité', todoPt('No priority')],
-  noDueDate: ['No due date', 'Sans échéance', todoPt('No due date')],
-  dueByToday: ['Due today or earlier', 'Échéance aujourd’hui ou avant', todoPt('Due today or earlier')],
-  dueLater: ['Due later', 'Échéance plus tard', todoPt('Due later')],
-  noList: ['No list', 'Sans liste', todoPt('No list')],
+  noAssignee: ['No assignee', 'Sans responsable', 'Sem responsável'],
+  noLabels: ['No labels', 'Sans étiquette', 'Sem etiquetas'],
+  noPriority: ['No priority', 'Sans priorité', 'Sem prioridade'],
+  noDueDate: ['No due date', 'Sans échéance', 'Sem prazo'],
+  dueByToday: ['Due today or earlier', 'Échéance aujourd’hui ou avant', 'Prazo hoje ou antes'],
+  dueLater: ['Due later', 'Échéance plus tard', 'Prazo depois'],
+  noList: ['No list', 'Sans liste', 'Sem lista'],
 
   /* The bar over the work. */
-  board: ['Board', 'Tableau', todoPt('Board')],
+  board: ['Board', 'Tableau', 'Quadro'],
   /* What a board's columns are, in its View menu: the lists, or the members.
      Members, as the project's own people are
      called on its Settings and in Linear's and Asana's grouping. */
-  columns: ['Columns', 'Colonnes', todoPt('Columns')],
-  columnsLists: ['Status', 'Statut', todoPt('Status')],
-  columnsMembers: ['Members', 'Membres', todoPt('Members')],
-  columnsLabels: ['Labels', 'Étiquettes', todoPt('Labels')],
+  columns: ['Columns', 'Colonnes', 'Colunas'],
+  columnsLists: ['Status', 'Statut', 'Status'],
+  columnsMembers: ['Members', 'Membres', 'Membros'],
+  columnsLabels: ['Labels', 'Étiquettes', 'Etiquetas'],
   /* The ring before a card's title on the board of members, for whoever
      cannot see it: the list the task is in. */
-  statusIs: [(list: string) => `Status: ${list}`, (list: string) => `Statut : ${list}`, todoPt((list: string) => `Status: ${list}`)],
+  statusIs: [(list: string) => `Status: ${list}`, (list: string) => `Statut : ${list}`, (list: string) => `Status: ${list}`],
 
   /* A column in the people view. */
-  notOnProject: ['Not on this project', 'Hors du projet', todoPt('Not on this project')],
-  doneCount: [(n: number) => `${n} done`, (n: number) => (one(n) ? `${n} terminée` : `${n} terminées`), todoPt((n: number) => `${n} done`)],
+  notOnProject: ['Not on this project', 'Hors du projet', 'Fora deste projeto'],
+  doneCount: [
+    (n: number) => `${n} done`,
+    (n: number) => (one(n) ? `${n} terminée` : `${n} terminées`),
+    (n: number) => (one(n) ? `${n} concluída` : `${n} concluídas`),
+  ],
   openCount: [
     (n: number) => (n === 1 ? '1 open task' : `${n} open tasks`),
     (n: number) => (one(n) ? `${n} tâche en cours` : `${n} tâches en cours`),
-    todoPt((n: number) => (n === 1 ? '1 open task' : `${n} open tasks`)),
+    (n: number) => (one(n) ? `${n} tarefa aberta` : `${n} tarefas abertas`),
   ],
 
   /* A column on the board. */
-  expand: [
-    (name: string) => `Expand ${name}`,
-    (name: string) => `Développer la colonne ${name}`,
-    todoPt((name: string) => `Expand ${name}`),
-  ],
-  collapse: [
-    (name: string) => `Collapse ${name}`,
-    (name: string) => `Réduire la colonne ${name}`,
-    todoPt((name: string) => `Collapse ${name}`),
-  ],
+  expand: [(name: string) => `Expand ${name}`, (name: string) => `Développer la colonne ${name}`, (name: string) => `Expandir ${name}`],
+  collapse: [(name: string) => `Collapse ${name}`, (name: string) => `Réduire la colonne ${name}`, (name: string) => `Recolher ${name}`],
   /* The face beside a list an agent takes. */
   takesHere: [
     (name: string) => `${name} takes tasks here`,
     (name: string) => `${name} prend les tâches de cette liste`,
-    todoPt((name: string) => `${name} takes tasks here`),
+    (name: string) => `${name} assume as tarefas daqui`,
   ],
 
-  noTasks: ['No tasks yet', 'Aucune tâche pour l’instant', todoPt('No tasks yet')],
+  noTasks: ['No tasks yet', 'Aucune tâche pour l’instant', 'Nenhuma tarefa ainda'],
   noTasksBody: [
     'Create a task for anything someone needs to do.',
     'Créez une tâche pour tout ce que quelqu’un doit faire.',
-    todoPt('Create a task for anything someone needs to do.'),
+    'Crie uma tarefa para qualquer coisa que alguém precise fazer.',
   ],
 
   /* The View panel. */
-  allLists: ['All lists', 'Toutes les listes', todoPt('All lists')],
-  grouping: ['Grouping', 'Regroupement', todoPt('Grouping')],
-  label: ['Label', 'Étiquette', todoPt('Label')],
-  dueDate: ['Due date', 'Échéance', todoPt('Due date')],
-  startDate: ['Start date', 'Date de début', todoPt('Start date')],
-  ordering: ['Ordering', 'Tri', todoPt('Ordering')],
-  manual: ['Manual', 'Manuel', todoPt('Manual')],
-  title: ['Title', 'Titre', todoPt('Title')],
-  lastUpdated: ['Last updated', 'Dernière modification', todoPt('Last updated')],
+  allLists: ['All lists', 'Toutes les listes', 'Todas as listas'],
+  grouping: ['Grouping', 'Regroupement', 'Agrupamento'],
+  label: ['Label', 'Étiquette', 'Etiqueta'],
+  dueDate: ['Due date', 'Échéance', 'Prazo'],
+  startDate: ['Start date', 'Date de début', 'Data de início'],
+  ordering: ['Ordering', 'Tri', 'Ordenação'],
+  manual: ['Manual', 'Manuel', 'Manual'],
+  title: ['Title', 'Titre', 'Título'],
+  lastUpdated: ['Last updated', 'Dernière modification', 'Última atualização'],
   /* When it was made, newest first. */
-  createdOrder: ['Created', 'Date de création', todoPt('Created')],
-  direction: ['Direction', 'Ordre', todoPt('Direction')],
-  firstToLast: ['First to last', 'Croissant', todoPt('First to last')],
-  lastToFirst: ['Last to first', 'Décroissant', todoPt('Last to first')],
-  showOnRow: ['Show on each row', 'Afficher sur chaque ligne', todoPt('Show on each row')],
-  showOnCard: ['Show on each card', 'Afficher sur chaque carte', todoPt('Show on each card')],
-  number: ['Number', 'Numéro', todoPt('Number')],
-  taskNumber: ['Task number', 'Numéro de tâche', todoPt('Task number')],
-  dates: ['Dates', 'Dates', todoPt('Dates')],
-  ageSwitch: ['Age', 'Ancienneté', todoPt('Age')],
+  createdOrder: ['Created', 'Date de création', 'Criação'],
+  direction: ['Direction', 'Ordre', 'Direção'],
+  firstToLast: ['First to last', 'Croissant', 'Crescente'],
+  lastToFirst: ['Last to first', 'Décroissant', 'Decrescente'],
+  showOnRow: ['Show on each row', 'Afficher sur chaque ligne', 'Mostrar em cada linha'],
+  showOnCard: ['Show on each card', 'Afficher sur chaque carte', 'Mostrar em cada cartão'],
+  number: ['Number', 'Numéro', 'Número'],
+  taskNumber: ['Task number', 'Numéro de tâche', 'Número da tarefa'],
+  dates: ['Dates', 'Dates', 'Datas'],
+  ageSwitch: ['Age', 'Ancienneté', 'Idade'],
   /* The task's first picture at the head of its card. */
-  images: ['Images', 'Images', todoPt('Images')],
+  images: ['Images', 'Images', 'Imagens'],
   /* The start of the task's description under its title. */
-  description: ['Description', 'Description', todoPt('Description')],
+  description: ['Description', 'Description', 'Descrição'],
   /* A line under the title while an agent's runner works on the task. */
-  agentAtWork: ['Agent at work', 'Agent au travail', todoPt('Agent at work')],
+  agentAtWork: ['Agent at work', 'Agent au travail', 'Agente trabalhando'],
 
   /* Whose work, in the View panel. */
-  assignedTo: ['Assigned to', 'Attribuées à', todoPt('Assigned to')],
-  everyone: ['Everyone', 'Tout le monde', todoPt('Everyone')],
-  mine: ['Mine', 'Les miennes', todoPt('Mine')],
-  noOne: ['No one', 'Personne', todoPt('No one')],
-  noOneByThatName: ['No one by that name.', 'Personne ne porte ce nom.', todoPt('No one by that name.')],
+  assignedTo: ['Assigned to', 'Attribuées à', 'Atribuídas a'],
+  everyone: ['Everyone', 'Tout le monde', 'Todos'],
+  mine: ['Mine', 'Les miennes', 'Minhas'],
+  noOne: ['No one', 'Personne', 'Ninguém'],
+  noOneByThatName: ['No one by that name.', 'Personne ne porte ce nom.', 'Ninguém com esse nome.'],
   /* A row's and a card's mark while what it waits on is open.
      Asana's "En attente de". */
   waitingOn: [
     (handle: string) => `Waiting on ${handle}`,
     (handle: string) => `En attente de ${handle}`,
-    todoPt((handle: string) => `Waiting on ${handle}`),
+    (handle: string) => `Aguardando ${handle}`,
   ],
   waitingOnMore: [
     (handle: string, more: number) => `Waiting on ${handle} +${more}`,
     (handle: string, more: number) => `En attente de ${handle} +${more}`,
-    todoPt((handle: string, more: number) => `Waiting on ${handle} +${more}`),
+    (handle: string, more: number) => `Aguardando ${handle} +${more}`,
   ],
 
   /* A list dropped on the tasks or pasted into a new task's title.
      Asana's "Create 5 tasks?". */
-  dropAList: ['Drop a list to make tasks', 'Déposez une liste pour créer des tâches', todoPt('Drop a list to make tasks')],
+  dropAList: ['Drop a list to make tasks', 'Déposez une liste pour créer des tâches', 'Solte uma lista para criar tarefas'],
   makeTasksAsk: [
     (n: number) => (n === 1 ? 'Make 1 task?' : `Make ${n} tasks?`),
     (n: number) => (one(n) ? `Créer ${n} tâche ?` : `Créer ${n} tâches ?`),
-    todoPt((n: number) => (n === 1 ? 'Make 1 task?' : `Make ${n} tasks?`)),
+    (n: number) => (one(n) ? `Criar ${n} tarefa?` : `Criar ${n} tarefas?`),
   ],
   makeTasks: [
     (n: number) => (n === 1 ? 'Make 1 task' : `Make ${n} tasks`),
     (n: number) => (one(n) ? `Créer ${n} tâche` : `Créer ${n} tâches`),
-    todoPt((n: number) => (n === 1 ? 'Make 1 task' : `Make ${n} tasks`)),
+    (n: number) => (one(n) ? `Criar ${n} tarefa` : `Criar ${n} tarefas`),
   ],
   listSays: [
     (tasks: number, parts: number, list: string) =>
       `${tasks === 1 ? '1 task' : `${tasks} tasks`}${parts ? ` and ${parts === 1 ? '1 subtask' : `${parts} subtasks`}` : ''}, in ${list}.`,
     (tasks: number, parts: number, list: string) =>
       `${one(tasks) ? `${tasks} tâche` : `${tasks} tâches`}${parts ? ` et ${one(parts) ? `${parts} sous-tâche` : `${parts} sous-tâches`}` : ''}, dans ${list}.`,
-    todoPt(
-      (tasks: number, parts: number, list: string) =>
-        `${tasks === 1 ? '1 task' : `${tasks} tasks`}${parts ? ` and ${parts === 1 ? '1 subtask' : `${parts} subtasks`}` : ''}, in ${list}.`,
-    ),
+    (tasks: number, parts: number, list: string) =>
+      `${one(tasks) ? `${tasks} tarefa` : `${tasks} tarefas`}${parts ? ` e ${one(parts) ? `${parts} subtarefa` : `${parts} subtarefas`}` : ''}, em ${list}.`,
   ],
   tickedGo: [
     (list: string) => `Ticked items go in ${list}.`,
     (list: string) => `Les éléments cochés vont dans ${list}.`,
-    todoPt((list: string) => `Ticked items go in ${list}.`),
+    (list: string) => `Os itens marcados vão para ${list}.`,
   ],
   listTooLong: [
     (n: number, most: number) => `This list has ${n} items. Up to ${most} can be made at once.`,
     (n: number, most: number) => `Cette liste contient ${n} éléments. ${most} au maximum en une fois.`,
-    todoPt((n: number, most: number) => `This list has ${n} items. Up to ${most} can be made at once.`),
+    (n: number, most: number) => `Esta lista tem ${n} itens. É possível criar até ${most} de uma vez.`,
   ],
   listTooLarge: [
     'This file is too large to read as a list.',
     'Ce fichier est trop volumineux pour être lu comme une liste.',
-    todoPt('This file is too large to read as a list.'),
+    'Este arquivo é grande demais para ser lido como lista.',
   ],
-  listEmpty: ['There are no items in this file.', 'Ce fichier ne contient aucun élément.', todoPt('There are no items in this file.')],
-  fromAList: ['Tasks from a list', 'Tâches à partir d’une liste', todoPt('Tasks from a list')],
+  listEmpty: ['There are no items in this file.', 'Ce fichier ne contient aucun élément.', 'Não há itens neste arquivo.'],
+  fromAList: ['Tasks from a list', 'Tâches à partir d’une liste', 'Tarefas a partir de uma lista'],
   makingTasks: [
     (made: number, n: number) => `Making ${made} of ${n}…`,
     (made: number, n: number) => `Création ${made} sur ${n}…`,
-    todoPt((made: number, n: number) => `Making ${made} of ${n}…`),
+    (made: number, n: number) => `Criando ${made} de ${n}…`,
   ],
   listStopped: [
     (made: number, n: number) => `Stopped after ${made} of ${n}. The rest were not made.`,
     (made: number, n: number) => `Arrêté après ${made} sur ${n}. Le reste n’a pas été créé.`,
-    todoPt((made: number, n: number) => `Stopped after ${made} of ${n}. The rest were not made.`),
+    (made: number, n: number) => `Interrompido depois de ${made} de ${n}. O restante não foi criado.`,
   ],
-  pasteAsOne: ['Paste as one task', 'Coller comme une seule tâche', todoPt('Paste as one task')],
-  cancel: ['Cancel', 'Annuler', todoPt('Cancel')],
+  pasteAsOne: ['Paste as one task', 'Coller comme une seule tâche', 'Colar como uma tarefa'],
+  cancel: ['Cancel', 'Annuler', 'Cancelar'],
 })

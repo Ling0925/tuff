@@ -1,4 +1,4 @@
-import { LOCALE, one, say, todoPt } from '../data/words.js'
+import { LOCALE, one, say } from '../data/words.js'
 
 /** A run's window over its task — `ui/taskDetail/runWindow.tsx`. */
 export const RUN_WINDOW = say({
@@ -6,69 +6,61 @@ export const RUN_WINDOW = say({
   open: [
     (name: string) => `Open ${name}’s run`,
     (name: string) => `Ouvrir l’exécution de ${name}`,
-    todoPt((name: string) => `Open ${name}’s run`),
+    (name: string) => `Abrir a execução de ${name}`,
   ],
-  title: [(name: string) => `${name}’s run`, (name: string) => `Exécution de ${name}`, todoPt((name: string) => `${name}’s run`)],
-  close: ['Close', 'Fermer', todoPt('Close')],
+  title: [(name: string) => `${name}’s run`, (name: string) => `Exécution de ${name}`, (name: string) => `Execução de ${name}`],
+  close: ['Close', 'Fermer', 'Fechar'],
   /* Why it started, beyond what the block already says. */
   passedBy: [
     (name: string) => `Moved into its list by ${name}`,
     (name: string) => `Déplacée dans sa liste par ${name}`,
-    todoPt((name: string) => `Moved into its list by ${name}`),
+    (name: string) => `Movida para a lista por ${name}`,
   ],
   unblockedBy: [
     (name: string) => `Unblocked by ${name}`,
     (name: string) => `Débloquée par ${name}`,
-    todoPt((name: string) => `Unblocked by ${name}`),
+    (name: string) => `Desbloqueada por ${name}`,
   ],
-  messageFrom: [
-    (name: string) => `Message from ${name}`,
-    (name: string) => `Message de ${name}`,
-    todoPt((name: string) => `Message from ${name}`),
-  ],
+  messageFrom: [(name: string) => `Message from ${name}`, (name: string) => `Message de ${name}`, (name: string) => `Mensagem de ${name}`],
   /* When, and how long. */
-  startedAt: [(when: string) => `Started ${when}`, (when: string) => `Commencée ${when}`, todoPt((when: string) => `Started ${when}`)],
-  took: [(time: string) => `Took ${time}`, (time: string) => `Durée ${time}`, todoPt((time: string) => `Took ${time}`)],
-  going: [
-    (time: string) => `Working for ${time}`,
-    (time: string) => `En cours depuis ${time}`,
-    todoPt((time: string) => `Working for ${time}`),
-  ],
-  on: [(machine: string) => `on ${machine}`, (machine: string) => `sur ${machine}`, todoPt((machine: string) => `on ${machine}`)],
+  startedAt: [(when: string) => `Started ${when}`, (when: string) => `Commencée ${when}`, (when: string) => `Iniciada ${when}`],
+  took: [(time: string) => `Took ${time}`, (time: string) => `Durée ${time}`, (time: string) => `Duração: ${time}`],
+  going: [(time: string) => `Working for ${time}`, (time: string) => `En cours depuis ${time}`, (time: string) => `Em execução há ${time}`],
+  on: [(machine: string) => `on ${machine}`, (machine: string) => `sur ${machine}`, (machine: string) => `em ${machine}`],
   /* What it produced. */
   files: [
     (n: number) => (one(n) ? `${n} file changed` : `${n} files changed`),
     (n: number) => (one(n) ? `${n} fichier modifié` : `${n} fichiers modifiés`),
-    todoPt((n: number) => (one(n) ? `${n} file changed` : `${n} files changed`)),
+    (n: number) => (one(n) ? `${n} arquivo alterado` : `${n} arquivos alterados`),
   ],
   commands: [
     (n: number) => (one(n) ? `${n} command` : `${n} commands`),
     (n: number) => (one(n) ? `${n} commande` : `${n} commandes`),
-    todoPt((n: number) => (one(n) ? `${n} command` : `${n} commands`)),
+    (n: number) => (one(n) ? `${n} comando` : `${n} comandos`),
   ],
-  showFiles: ['Show the files it changed', 'Afficher les fichiers modifiés', todoPt('Show the files it changed')],
-  showCommands: ['Show the commands it ran', 'Afficher les commandes lancées', todoPt('Show the commands it ran')],
+  showFiles: ['Show the files it changed', 'Afficher les fichiers modifiés', 'Mostrar os arquivos alterados'],
+  showCommands: ['Show the commands it ran', 'Afficher les commandes lancées', 'Mostrar os comandos executados'],
   /* The strip's lanes. */
-  model: ['Model', 'Modèle', todoPt('Model')],
-  tools: ['Tools', 'Outils', todoPt('Tools')],
+  model: ['Model', 'Modèle', 'Modelo'],
+  tools: ['Tools', 'Outils', 'Ferramentas'],
   /* The filter. */
-  show: ['Show', 'Afficher', todoPt('Show')],
-  all: ['All', 'Tout', todoPt('All')],
-  messages: ['Messages', 'Messages', todoPt('Messages')],
-  toolsFilter: ['Tools', 'Outils', todoPt('Tools')],
-  filesFilter: ['Files', 'Fichiers', todoPt('Files')],
-  commandsFilter: ['Commands', 'Commandes', todoPt('Commands')],
-  errors: ['Errors', 'Erreurs', todoPt('Errors')],
-  find: ['Find in this run', 'Rechercher dans cette exécution', todoPt('Find in this run')],
+  show: ['Show', 'Afficher', 'Mostrar'],
+  all: ['All', 'Tout', 'Tudo'],
+  messages: ['Messages', 'Messages', 'Mensagens'],
+  toolsFilter: ['Tools', 'Outils', 'Ferramentas'],
+  filesFilter: ['Files', 'Fichiers', 'Arquivos'],
+  commandsFilter: ['Commands', 'Commandes', 'Comandos'],
+  errors: ['Errors', 'Erreurs', 'Erros'],
+  find: ['Find in this run', 'Rechercher dans cette exécution', 'Pesquisar nesta execução'],
   someOf: [
     (n: number, of: number) => `${n} of ${of} steps`,
     (n: number, of: number) => `${n} étapes sur ${of}`,
-    todoPt((n: number, of: number) => `${n} of ${of} steps`),
+    (n: number, of: number) => `${n} de ${of} etapas`,
   ],
-  noMatch: ['No steps match.', 'Aucune étape ne correspond.', todoPt('No steps match.')],
+  noMatch: ['No steps match.', 'Aucune étape ne correspond.', 'Nenhuma etapa corresponde.'],
   /* A long detail, folded. */
-  showAll: [(n: number) => `Show all ${n} lines`, (n: number) => `Afficher les ${n} lignes`, todoPt((n: number) => `Show all ${n} lines`)],
-  showLess: ['Show less', 'Afficher moins', todoPt('Show less')],
+  showAll: [(n: number) => `Show all ${n} lines`, (n: number) => `Afficher les ${n} lignes`, (n: number) => `Mostrar todas as ${n} linhas`],
+  showLess: ['Show less', 'Afficher moins', 'Mostrar menos'],
 })
 
 const tenths = new Intl.NumberFormat(LOCALE, { minimumFractionDigits: 1, maximumFractionDigits: 1 })

@@ -1,31 +1,31 @@
-import { one, say, todoPt } from '../data/words.js'
+import { one, say } from '../data/words.js'
 
 /** Every project, the archive and the bin — `ui/Projects.tsx`. */
 export const PROJECTS_SAID = say({
-  noProjectsYet: ['No projects yet.', 'Aucun projet pour l’instant.', todoPt('No projects yet.')],
+  noProjectsYet: ['No projects yet.', 'Aucun projet pour l’instant.', 'Nenhum projeto ainda.'],
   whatAProjectIs: [
     'A project keeps its tasks, chat, docs and announcements in one place.',
     'Un projet réunit ses tâches, sa discussion, ses documents et ses annonces au même endroit.',
-    todoPt('A project keeps its tasks, chat, docs and announcements in one place.'),
+    'Um projeto reúne tarefas, chat, documentos e comunicados em um só lugar.',
   ],
-  archive: ['Archive', 'Archiver', todoPt('Archive')],
+  archive: ['Archive', 'Archiver', 'Arquivar'],
   /* A project row's own menu, by its ⋯ — `ui/Projects.tsx`. */
-  more: ['More', 'Plus', todoPt('More')],
-  moveToBin: ['Move to bin', 'Mettre à la corbeille', todoPt('Move to bin')],
-  unarchive: ['Unarchive', 'Désarchiver', todoPt('Unarchive')],
-  restore: ['Restore', 'Restaurer', todoPt('Restore')],
-  deletePermanently: ['Delete permanently', 'Supprimer définitivement', todoPt('Delete permanently')],
-  pressAgain: ['Press again', 'Appuyez à nouveau', todoPt('Press again')],
-  archivedOn: [(day: string) => `archived ${day}`, (day: string) => `archivé le ${day}`, todoPt((day: string) => `archived ${day}`)],
+  more: ['More', 'Plus', 'Mais'],
+  moveToBin: ['Move to bin', 'Mettre à la corbeille', 'Mover para a lixeira'],
+  unarchive: ['Unarchive', 'Désarchiver', 'Desarquivar'],
+  restore: ['Restore', 'Restaurer', 'Restaurar'],
+  deletePermanently: ['Delete permanently', 'Supprimer définitivement', 'Excluir permanentemente'],
+  pressAgain: ['Press again', 'Appuyez à nouveau', 'Pressione de novo'],
+  archivedOn: [(day: string) => `archived ${day}`, (day: string) => `archivé le ${day}`, (day: string) => `arquivado em ${day}`],
   deletedOn: [
     (day: string, left: string) => `deleted ${day} · ${left}`,
     (day: string, left: string) => `supprimé le ${day} · ${left}`,
-    todoPt((day: string, left: string) => `deleted ${day} · ${left}`),
+    (day: string, left: string) => `excluído em ${day} · ${left}`,
   ],
-  lessThanADay: ['less than a day left', 'moins d’un jour restant', todoPt('less than a day left')],
+  lessThanADay: ['less than a day left', 'moins d’un jour restant', 'falta menos de um dia'],
   daysLeft: [
     (n: number) => (n === 1 ? '1 day left' : `${n} days left`),
     (n: number) => (one(n) ? `${n} jour restant` : `${n} jours restants`),
-    todoPt((n: number) => (n === 1 ? '1 day left' : `${n} days left`)),
+    (n: number) => (one(n) ? `falta ${n} dia` : `faltam ${n} dias`),
   ],
 })

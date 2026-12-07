@@ -1,76 +1,72 @@
-import { say, todoPt } from '../data/words.js'
+import { say } from '../data/words.js'
 
 /** A project's tasks, and My Tasks, on the days they are on —
     `ui/tasks/calendarView.tsx`. */
 export const CALENDAR = say({
   /* The fourth drawing, after Timeline; and My Tasks' switch. */
-  calendar: ['Calendar', 'Calendrier', todoPt('Calendar')],
+  calendar: ['Calendar', 'Calendrier', 'Calendário'],
 
   /* In the View panel: which lists' tasks it shows. */
-  status: ['Status', 'Statut', todoPt('Status')],
+  status: ['Status', 'Statut', 'Status'],
   /* In the View panel: how much of it at once. */
-  month: ['Month', 'Mois', todoPt('Month')],
-  week: ['Week', 'Semaine', todoPt('Week')],
+  month: ['Month', 'Mois', 'Mês'],
+  week: ['Week', 'Semaine', 'Semana'],
   /* The days with something on them, as a list. */
-  agenda: ['Agenda', 'Agenda', todoPt('Agenda')],
-  tomorrow: ['Tomorrow', 'Demain', todoPt('Tomorrow')],
+  agenda: ['Agenda', 'Agenda', 'Agenda'],
+  tomorrow: ['Tomorrow', 'Demain', 'Amanhã'],
   /* What the calendar shows: its tasks, its events, or both. */
-  show: ['Show', 'Afficher', todoPt('Show')],
-  showTasks: ['Tasks', 'Tâches', todoPt('Tasks')],
-  showEvents: ['Events', 'Événements', todoPt('Events')],
+  show: ['Show', 'Afficher', 'Mostrar'],
+  showTasks: ['Tasks', 'Tâches', 'Tarefas'],
+  showEvents: ['Events', 'Événements', 'Eventos'],
   /* Whose, when the calendar shows events alone: who is on them. */
-  people: ['People', 'Personnes', todoPt('People')],
+  people: ['People', 'Personnes', 'Pessoas'],
   /* The switches at the panel's foot. */
-  showOnTask: ['Show on each task', 'Afficher sur chaque tâche', todoPt('Show on each task')],
+  showOnTask: ['Show on each task', 'Afficher sur chaque tâche', 'Mostrar em cada tarefa'],
   /* The switch for a repeating task's faint next repeat. */
-  repeats: ['Repeats', 'Répétitions', todoPt('Repeats')],
+  repeats: ['Repeats', 'Répétitions', 'Repetições'],
 
   /* The month's head. */
-  previousMonth: ['Previous month', 'Mois précédent', todoPt('Previous month')],
-  nextMonth: ['Next month', 'Mois suivant', todoPt('Next month')],
-  previousWeek: ['Previous week', 'Semaine précédente', todoPt('Previous week')],
-  nextWeek: ['Next week', 'Semaine suivante', todoPt('Next week')],
+  previousMonth: ['Previous month', 'Mois précédent', 'Mês anterior'],
+  nextMonth: ['Next month', 'Mois suivant', 'Próximo mês'],
+  previousWeek: ['Previous week', 'Semaine précédente', 'Semana anterior'],
+  nextWeek: ['Next week', 'Semaine suivante', 'Próxima semana'],
 
   /* The tray beside the month. */
-  noDate: ['No date', 'Sans date', todoPt('No date')],
-  noneWithoutDate: ['Every task has a date', 'Toutes les tâches ont une date', todoPt('Every task has a date')],
+  noDate: ['No date', 'Sans date', 'Sem data'],
+  noneWithoutDate: ['Every task has a date', 'Toutes les tâches ont une date', 'Todas as tarefas têm data'],
 
   /* A day with more than its cell holds. */
-  more: [(n: number) => `+${n} more`, (n: number) => `+${n} autres`, todoPt((n: number) => `+${n} more`)],
+  more: [(n: number) => `+${n} more`, (n: number) => `+${n} autres`, (n: number) => `Mais ${n}`],
   /* A day's + under the pointer. */
   addOn: [
     (day: string) => `Add task on ${day}`,
     (day: string) => `Ajouter une tâche le ${day}`,
-    todoPt((day: string) => `Add task on ${day}`),
+    (day: string) => `Adicionar tarefa em ${day}`,
   ],
   addEventOn: [
     (day: string) => `Add event on ${day}`,
     (day: string) => `Ajouter un événement le ${day}`,
-    todoPt((day: string) => `Add event on ${day}`),
+    (day: string) => `Adicionar evento em ${day}`,
   ],
 
   /* On a phone: a month with nothing on it. */
-  nothingThisMonth: ['Nothing this month', 'Rien ce mois-ci', todoPt('Nothing this month')],
-  nothingThisMonthBody: [
-    'Tasks with a date show here.',
-    'Les tâches avec une date s’affichent ici.',
-    todoPt('Tasks with a date show here.'),
-  ],
+  nothingThisMonth: ['Nothing this month', 'Rien ce mois-ci', 'Nada este mês'],
+  nothingThisMonthBody: ['Tasks with a date show here.', 'Les tâches avec une date s’affichent ici.', 'As tarefas com data aparecem aqui.'],
   /* The agenda with nothing in it. */
-  agendaEmpty: ['Nothing on the calendar', 'Rien dans le calendrier', todoPt('Nothing on the calendar')],
+  agendaEmpty: ['Nothing on the calendar', 'Rien dans le calendrier', 'Nada no calendário'],
   agendaEmptyEvents: [
     'Events you add show here, day by day.',
     'Les événements ajoutés s’affichent ici, jour par jour.',
-    todoPt('Events you add show here, day by day.'),
+    'Os eventos que você adicionar aparecem aqui, dia a dia.',
   ],
   agendaEmptyBoth: [
     'Events and tasks with a date show here, day by day.',
     'Les événements et les tâches avec une date s’affichent ici, jour par jour.',
-    todoPt('Events and tasks with a date show here, day by day.'),
+    'Eventos e tarefas com data aparecem aqui, dia a dia.',
   ],
   agendaEmptyTasks: [
     'Tasks with a date show here, day by day.',
     'Les tâches avec une date s’affichent ici, jour par jour.',
-    todoPt('Tasks with a date show here, day by day.'),
+    'As tarefas com data aparecem aqui, dia a dia.',
   ],
 })

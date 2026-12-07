@@ -1,4 +1,4 @@
-import { say, todoPt } from '../data/words.js'
+import { say } from '../data/words.js'
 
 /**
  * Starting a document from a shape, and saving one as a shape.
@@ -8,18 +8,18 @@ import { say, todoPt } from '../data/words.js'
  * say it in each language.
  */
 export const DOC_TEMPLATE = say({
-  templates: ['Templates', 'Modèles', todoPt('Templates')],
-  template: ['Template', 'Modèle', todoPt('Template')],
+  templates: ['Templates', 'Modèles', 'Modelos'],
+  template: ['Template', 'Modèle', 'Modelo'],
   /* The four built in, as the menu names them. */
-  brief: ['Brief', 'Brief', todoPt('Brief')],
-  meeting: ['Meeting notes', 'Compte rendu', todoPt('Meeting notes')],
-  spec: ['Spec', 'Spécification', todoPt('Spec')],
-  report: ['Client report', 'Rapport client', todoPt('Client report')],
+  brief: ['Brief', 'Brief', 'Briefing'],
+  meeting: ['Meeting notes', 'Compte rendu', 'Ata de reunião'],
+  spec: ['Spec', 'Spécification', 'Especificação'],
+  report: ['Client report', 'Rapport client', 'Relatório para o cliente'],
   /* One saved by somebody here, and the project it lives in. */
-  inProject: [(name: string) => `In ${name}`, (name: string) => `Dans ${name}`, todoPt((name: string) => `In ${name}`)],
+  inProject: [(name: string) => `In ${name}`, (name: string) => `Dans ${name}`, (name: string) => `Em ${name}`],
   /* On a document's ⋯. */
-  saveAsTemplate: ['Save as template', 'Enregistrer comme modèle', todoPt('Save as template')],
-  savedAsTemplate: ['Saved as a template', 'Enregistré comme modèle', todoPt('Saved as a template')],
-  noLongerTemplate: ['No longer a template', 'Ne sert plus de modèle', todoPt('No longer a template')],
-  couldNotSave: ['Couldn’t save it as a template', 'Impossible de l’enregistrer comme modèle', todoPt('Couldn’t save it as a template')],
+  saveAsTemplate: ['Save as template', 'Enregistrer comme modèle', 'Salvar como modelo'],
+  savedAsTemplate: ['Saved as a template', 'Enregistré comme modèle', 'Salvo como modelo'],
+  noLongerTemplate: ['No longer a template', 'Ne sert plus de modèle', 'Não é mais um modelo'],
+  couldNotSave: ['Couldn’t save it as a template', 'Impossible de l’enregistrer comme modèle', 'Não foi possível salvar como modelo'],
 })

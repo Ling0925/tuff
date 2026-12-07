@@ -1,17 +1,17 @@
-import { say, todoPt } from '../data/words.js'
+import { say } from '../data/words.js'
 
 /** What the web's own way to the server says when it fails — `data/api.ts`. */
 export const API = say({
-  notOnBoard: ['A board can’t do that.', 'Un tableau ne peut pas faire cela.', todoPt('A board can’t do that.')],
+  notOnBoard: ['A board can’t do that.', 'Un tableau ne peut pas faire cela.', 'Um quadro não pode fazer isso.'],
   notAnswering: [
     'Tuff isn’t answering right now. Try again in a moment.',
     'Tuff ne répond pas pour le moment. Réessayez dans un instant.',
-    todoPt('Tuff isn’t answering right now. Try again in a moment.'),
+    'O Tuff não está respondendo agora. Tente novamente em instantes.',
   ],
-  couldNotSignIn: ['Could not sign in', 'Connexion impossible', todoPt('Could not sign in')],
+  couldNotSignIn: ['Could not sign in', 'Connexion impossible', 'Não foi possível entrar'],
   couldNotJoin: [
     'Couldn’t join. Try again.',
     'Impossible de rejoindre l’espace de travail. Réessayez.',
-    todoPt('Couldn’t join. Try again.'),
+    'Não foi possível entrar no espaço de trabalho. Tente novamente.',
   ],
 })

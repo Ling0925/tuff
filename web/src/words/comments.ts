@@ -1,95 +1,87 @@
-import { say, todoPt } from '../data/words.js'
+import { say } from '../data/words.js'
 
 /** What was said under a task, a document or an announcement — `ui/Comments.tsx`. */
 export const COMMENTS = say({
-  addAComment: ['Add a comment…', 'Ajouter un commentaire…', todoPt('Add a comment…')],
-  you: ['You', 'Vous', todoPt('You')],
-  leaveAReply: ['Leave a reply…', 'Écrire une réponse…', todoPt('Leave a reply…')],
+  addAComment: ['Add a comment…', 'Ajouter un commentaire…', 'Adicionar um comentário…'],
+  you: ['You', 'Vous', 'Você'],
+  leaveAReply: ['Leave a reply…', 'Écrire une réponse…', 'Escreva uma resposta…'],
   /* A comment is masculine. */
-  edited: ['edited', 'modifié', todoPt('edited')],
-  more: ['More', 'Plus', todoPt('More')],
-  remove: ['Remove', 'Retirer', todoPt('Remove')],
+  edited: ['edited', 'modifié', 'editado'],
+  more: ['More', 'Plus', 'Mais'],
+  remove: ['Remove', 'Retirer', 'Remover'],
   /* The toast after deleting one. */
-  deleted: ['Comment deleted', 'Commentaire supprimé', todoPt('Comment deleted')],
+  deleted: ['Comment deleted', 'Commentaire supprimé', 'Comentário excluído'],
   /* A thread on words in a document.
      Google Docs' words in French. */
-  resolve: ['Resolve', 'Résoudre', todoPt('Resolve')],
-  reopen: ['Reopen', 'Rouvrir', todoPt('Reopen')],
-  resolvedBy: [
-    (name: string) => `Resolved by ${name}`,
-    (name: string) => `Résolu par ${name}`,
-    todoPt((name: string) => `Resolved by ${name}`),
-  ],
-  resolved: ['Resolved', 'Résolu', todoPt('Resolved')],
-  onDeletedText: ['On deleted text', 'Sur un texte supprimé', todoPt('On deleted text')],
-  showWords: ['Show in the document', 'Afficher dans le document', todoPt('Show in the document')],
-  close: ['Close', 'Fermer', todoPt('Close')],
+  resolve: ['Resolve', 'Résoudre', 'Resolver'],
+  reopen: ['Reopen', 'Rouvrir', 'Reabrir'],
+  resolvedBy: [(name: string) => `Resolved by ${name}`, (name: string) => `Résolu par ${name}`, (name: string) => `Resolvido por ${name}`],
+  resolved: ['Resolved', 'Résolu', 'Resolvido'],
+  onDeletedText: ['On deleted text', 'Sur un texte supprimé', 'Em um texto excluído'],
+  showWords: ['Show in the document', 'Afficher dans le document', 'Mostrar no documento'],
+  close: ['Close', 'Fermer', 'Fechar'],
   wordsGone: [
     'Those words are no longer in the document.',
     'Ce texte ne figure plus dans le document.',
-    todoPt('Those words are no longer in the document.'),
+    'Esse texto não está mais no documento.',
   ],
   couldNotComment: [
     'Couldn’t add the comment. Try again.',
     'Impossible d’ajouter le commentaire. Réessayez.',
-    todoPt('Couldn’t add the comment. Try again.'),
+    'Não foi possível adicionar o comentário. Tente novamente.',
   ],
   /* An agent's question with choices. */
-  recommended: ['Recommended', 'Recommandé', todoPt('Recommended')],
+  recommended: ['Recommended', 'Recommandé', 'Recomendado'],
   answered: [
     (choice: string) => `Answered: ${choice}`,
     (choice: string) => `Réponse : ${choice}`,
-    todoPt((choice: string) => `Answered: ${choice}`),
+    (choice: string) => `Resposta: ${choice}`,
   ],
   couldNotAnswer: [
     'Couldn’t send your answer. Try again.',
     'Impossible d’envoyer votre réponse. Réessayez.',
-    todoPt('Couldn’t send your answer. Try again.'),
+    'Não foi possível enviar sua resposta. Tente novamente.',
   ],
   /* A question folded without an answer. */
-  replaced: ['Replaced by a newer request', 'Remplacée par une demande plus récente', todoPt('Replaced by a newer request')],
-  closedBy: [(name: string) => `Closed by ${name}`, (name: string) => `Fermée par ${name}`, todoPt((name: string) => `Closed by ${name}`)],
+  replaced: ['Replaced by a newer request', 'Remplacée par une demande plus récente', 'Substituída por uma solicitação mais recente'],
+  closedBy: [(name: string) => `Closed by ${name}`, (name: string) => `Fermée par ${name}`, (name: string) => `Fechada por ${name}`],
   /* A merge approval answered by Approve & merge on its task. */
-  mergedBy: [
-    (name: string) => `Merged by ${name}`,
-    (name: string) => `Fusionnée par ${name}`,
-    todoPt((name: string) => `Merged by ${name}`),
-  ],
+  mergedBy: [(name: string) => `Merged by ${name}`, (name: string) => `Fusionnée par ${name}`, (name: string) => `Mesclada por ${name}`],
   /* An agent's approval. GitHub's and
      Microsoft's words in French: Approuver, Refuser. */
-  asksTo: ['Asks to', 'Demande à', todoPt('Asks to')],
+  asksTo: ['Asks to', 'Demande à', 'Pede para'],
   /* What an approval of a kind the runner holds lets the agent do — these
      words, never the agent's own. Any other kind shows its key. */
   kindGitPush: [
     'Lets it push to the remote, once',
     'Lui permet de pousser vers le dépôt distant, une fois',
-    todoPt('Lets it push to the remote, once'),
+    'Permite que ele faça push para o remoto, uma vez',
   ],
   kindBranchDelete: [
     'Lets it delete a branch on the remote, once',
     'Lui permet de supprimer une branche distante, une fois',
-    todoPt('Lets it delete a branch on the remote, once'),
+    'Permite que ele exclua um branch no remoto, uma vez',
   ],
   kindGithubMerge: [
     'Lets it merge a pull request, once',
     'Lui permet de fusionner une pull request, une fois',
-    todoPt('Lets it merge a pull request, once'),
+    'Permite que ele faça merge de um pull request, uma vez',
   ],
-  kindOther: ['Kind', 'Type', todoPt('Kind')],
-  approve: ['Approve', 'Approuver', todoPt('Approve')],
-  approveAlways: ['Approve always', 'Toujours approuver', todoPt('Approve always')],
-  deny: ['Deny', 'Refuser', todoPt('Deny')],
-  approved: ['Approved', 'Approuvé', todoPt('Approved')],
-  approvedAlways: ['Approved always', 'Toujours approuvé', todoPt('Approved always')],
-  denied: ['Denied', 'Refusé', todoPt('Denied')],
+  kindOther: ['Kind', 'Type', 'Tipo'],
+  approve: ['Approve', 'Approuver', 'Aprovar'],
+  approveAlways: ['Approve always', 'Toujours approuver', 'Aprovar sempre'],
+  deny: ['Deny', 'Refuser', 'Negar'],
+  approved: ['Approved', 'Approuvé', 'Aprovado'],
+  approvedAlways: ['Approved always', 'Toujours approuvé', 'Aprovado sempre'],
+  denied: ['Denied', 'Refusé', 'Negado'],
   allowedWithoutAsking: [
     (name: string) => `Approved — allowed without asking by ${name}`,
     (name: string) => `Approuvé — autorisé sans demander par ${name}`,
-    todoPt((name: string) => `Approved — allowed without asking by ${name}`),
+    (name: string) => `Aprovado — permitido sem perguntar por ${name}`,
   ],
   allowedWithoutAskingNobody: [
     'Approved — allowed without asking',
     'Approuvé — autorisé sans demander',
-    todoPt('Approved — allowed without asking'),
+    'Aprovado — permitido sem perguntar',
   ],
 })

@@ -1,63 +1,65 @@
-import { say, todoPt } from '../data/words.js'
+import { say } from '../data/words.js'
 
 /** The line a message is written on — `ui/ChatComposer.tsx`. */
 export const COMPOSER = say({
-  message: ['Message', 'Message', todoPt('Message')],
-  pasteLink: ['Paste or type a link', 'Collez ou saisissez un lien', todoPt('Paste or type a link')],
-  bold: ['Bold', 'Gras', todoPt('Bold')],
-  italic: ['Italic', 'Italique', todoPt('Italic')],
-  underline: ['Underline', 'Souligné', todoPt('Underline')],
-  strikethrough: ['Strikethrough', 'Barré', todoPt('Strikethrough')],
-  link: ['Link', 'Lien', todoPt('Link')],
-  numbered: ['Numbered list', 'Liste numérotée', todoPt('Numbered list')],
-  bulleted: ['Bulleted list', 'Liste à puces', todoPt('Bulleted list')],
-  quote: ['Quote', 'Citation', todoPt('Quote')],
-  code: ['Code', 'Code', todoPt('Code')],
-  codeBlock: ['Code block', 'Bloc de code', todoPt('Code block')],
-  removeGif: ['Remove GIF', 'Retirer le GIF', todoPt('Remove GIF')],
-  hideFormatting: ['Hide formatting', 'Masquer la mise en forme', todoPt('Hide formatting')],
-  showFormatting: ['Show formatting', 'Afficher la mise en forme', todoPt('Show formatting')],
-  emoji: ['Emoji', 'Emoji', todoPt('Emoji')],
-  gif: ['GIF', 'GIF', todoPt('GIF')],
-  mentionSomeone: ['Mention someone', 'Mentionner une personne', todoPt('Mention someone')],
-  mentionTask: ['Mention a task', 'Mentionner une tâche', todoPt('Mention a task')],
-  mentionDoc: ['Mention a doc', 'Mentionner un document', todoPt('Mention a doc')],
+  message: ['Message', 'Message', 'Mensagem'],
+  pasteLink: ['Paste or type a link', 'Collez ou saisissez un lien', 'Cole ou digite um link'],
+  bold: ['Bold', 'Gras', 'Negrito'],
+  italic: ['Italic', 'Italique', 'Itálico'],
+  underline: ['Underline', 'Souligné', 'Sublinhado'],
+  strikethrough: ['Strikethrough', 'Barré', 'Tachado'],
+  link: ['Link', 'Lien', 'Link'],
+  numbered: ['Numbered list', 'Liste numérotée', 'Lista numerada'],
+  bulleted: ['Bulleted list', 'Liste à puces', 'Lista com marcadores'],
+  quote: ['Quote', 'Citation', 'Citação'],
+  code: ['Code', 'Code', 'Código'],
+  codeBlock: ['Code block', 'Bloc de code', 'Bloco de código'],
+  removeGif: ['Remove GIF', 'Retirer le GIF', 'Remover GIF'],
+  hideFormatting: ['Hide formatting', 'Masquer la mise en forme', 'Ocultar formatação'],
+  showFormatting: ['Show formatting', 'Afficher la mise en forme', 'Mostrar formatação'],
+  emoji: ['Emoji', 'Emoji', 'Emoji'],
+  gif: ['GIF', 'GIF', 'GIF'],
+  mentionSomeone: ['Mention someone', 'Mentionner une personne', 'Mencionar alguém'],
+  mentionTask: ['Mention a task', 'Mentionner une tâche', 'Mencionar uma tarefa'],
+  mentionDoc: ['Mention a doc', 'Mentionner un document', 'Mencionar um documento'],
   /** The heading over what `#` found. */
   matching: [
     (only: 'task' | 'doc' | null, q: string) => `${only === 'doc' ? 'Docs' : only === 'task' ? 'Tasks' : 'Tasks and docs'} matching “${q}”`,
     (only: 'task' | 'doc' | null, q: string) =>
       `${only === 'doc' ? 'Documents' : only === 'task' ? 'Tâches' : 'Tâches et documents'} correspondant à « ${q} »`,
-    todoPt(
-      (only: 'task' | 'doc' | null, q: string) =>
-        `${only === 'doc' ? 'Docs' : only === 'task' ? 'Tasks' : 'Tasks and docs'} matching “${q}”`,
-    ),
+    (only: 'task' | 'doc' | null, q: string) =>
+      `${only === 'doc' ? 'Documentos' : only === 'task' ? 'Tarefas' : 'Tarefas e documentos'} correspondentes a “${q}”`,
   ],
-  typeTitleWord: ['Type a word from the title', 'Saisissez un mot du titre', todoPt('Type a word from the title')],
+  typeTitleWord: ['Type a word from the title', 'Saisissez un mot du titre', 'Digite uma palavra do título'],
   /** The example is a handle from the list — `MYP-61` — or, with none, "a code". */
   typeTitleOrCode: [
     (code: string | null) => `Type a title, a number or ${code ?? 'a code'}`,
     (code: string | null) => `Saisissez un titre, un numéro ou ${code ?? 'un code'}`,
-    todoPt((code: string | null) => `Type a title, a number or ${code ?? 'a code'}`),
+    (code: string | null) => `Digite um título, um número ou ${code ?? 'um código'}`,
   ],
   noDocs: [
     'No matching docs in projects you share',
     'Aucun document correspondant dans les projets que vous partagez',
-    todoPt('No matching docs in projects you share'),
+    'Nenhum documento correspondente nos projetos em comum',
   ],
   noTasks: [
     'No matching tasks in projects you share',
     'Aucune tâche correspondante dans les projets que vous partagez',
-    todoPt('No matching tasks in projects you share'),
+    'Nenhuma tarefa correspondente nos projetos em comum',
   ],
   noTasksOrDocs: [
     'No matching tasks or docs in projects you share',
     'Aucune tâche ni aucun document correspondant dans les projets que vous partagez',
-    todoPt('No matching tasks or docs in projects you share'),
+    'Nenhuma tarefa ou documento correspondente nos projetos em comum',
   ],
   /** The whole room as one name, in the list under `@` and in the message. */
-  everyone: ['everyone', 'tous', todoPt('everyone')],
-  everyoneHere: ['Everyone in this room', 'Tout le monde ici', todoPt('Everyone in this room')],
-  searchKlipy: ['Search KLIPY', 'Rechercher sur KLIPY', todoPt('Search KLIPY')],
-  gifsFailed: ['Couldn’t load GIFs. Try again.', 'Impossible de charger les GIF. Réessayez.', todoPt('Couldn’t load GIFs. Try again.')],
-  noGifs: ['No GIFs found.', 'Aucun GIF trouvé.', todoPt('No GIFs found.')],
+  everyone: ['everyone', 'tous', 'todos'],
+  everyoneHere: ['Everyone in this room', 'Tout le monde ici', 'Todos nesta conversa'],
+  searchKlipy: ['Search KLIPY', 'Rechercher sur KLIPY', 'Pesquisar no KLIPY'],
+  gifsFailed: [
+    'Couldn’t load GIFs. Try again.',
+    'Impossible de charger les GIF. Réessayez.',
+    'Não foi possível carregar os GIFs. Tente novamente.',
+  ],
+  noGifs: ['No GIFs found.', 'Aucun GIF trouvé.', 'Nenhum GIF encontrado.'],
 })

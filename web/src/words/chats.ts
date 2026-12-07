@@ -1,17 +1,17 @@
-import { say, todoPt } from '../data/words.js'
+import { say } from '../data/words.js'
 
 /** The Chats page, every room — `ui/chat/Chats.tsx`. */
 export const CHATS = say({
   /* The place, every room — not a project's tab, which is "Discussion". */
-  head: ['Chat', 'Discussions', todoPt('Chat')],
-  start: ['New chat', 'Nouvelle discussion', todoPt('New chat')],
+  head: ['Chat', 'Discussions', 'Conversas'],
+  start: ['New chat', 'Nouvelle discussion', 'Nova conversa'],
   /* Direct conversations whose other people were removed or deleted their
      account — docs/specs/sidebar.md, "The Chats page". */
-  left: ['People who left', 'Personnes parties', todoPt('People who left')],
+  left: ['People who left', 'Personnes parties', 'Pessoas que saíram'],
   leftAbout: [
     'They were removed from the workspace or deleted their account. You can still read these chats.',
     'Ces personnes ont été retirées de l’espace de travail ou ont supprimé leur compte. Vous pouvez toujours lire ces discussions.',
-    todoPt('They were removed from the workspace or deleted their account. You can still read these chats.'),
+    'Essas pessoas foram removidas do espaço de trabalho ou excluíram a conta. Você ainda pode ler essas conversas.',
   ],
-  direct: ['Direct', 'Message direct', todoPt('Direct')],
+  direct: ['Direct', 'Message direct', 'Mensagem direta'],
 })

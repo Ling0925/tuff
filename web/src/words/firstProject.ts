@@ -1,23 +1,23 @@
-import { say, todoPt } from '../data/words.js'
+import { say } from '../data/words.js'
 
 /** Where an empty workspace starts — `ui/FirstProject.tsx`. */
 export const FIRST_PROJECT = say({
   couldNotCreate: [
     'Couldn’t create the project. Try again.',
     'Impossible de créer le projet. Réessayez.',
-    todoPt('Couldn’t create the project. Try again.'),
+    'Não foi possível criar o projeto. Tente novamente.',
   ],
-  welcome: ['Welcome to Tuff', 'Bienvenue dans Tuff', todoPt('Welcome to Tuff')],
-  startYourFirst: ['Start your first project', 'Créez votre premier projet', todoPt('Start your first project')],
+  welcome: ['Welcome to Tuff', 'Bienvenue dans Tuff', 'Boas-vindas ao Tuff'],
+  startYourFirst: ['Start your first project', 'Créez votre premier projet', 'Crie seu primeiro projeto'],
   inOnePlace: [
     'Tasks, chat, docs and announcements in one place.',
     'Tâches, discussion, documents et annonces au même endroit.',
-    todoPt('Tasks, chat, docs and announcements in one place.'),
+    'Tarefas, chat, documentos e comunicados em um só lugar.',
   ],
-  projectName: ['Project name', 'Nom du projet', todoPt('Project name')],
-  project: ['Project', 'Projet', todoPt('Project')],
-  creating: ['Creating…', 'Création…', todoPt('Creating…')],
-  createProject: ['Create project', 'Créer le projet', todoPt('Create project')],
-  opening: ['Opening…', 'Ouverture…', todoPt('Opening…')],
-  orExploreASample: ['Or explore a sample project', 'Ou découvrir un projet d’exemple', todoPt('Or explore a sample project')],
+  projectName: ['Project name', 'Nom du projet', 'Nome do projeto'],
+  project: ['Project', 'Projet', 'Projeto'],
+  creating: ['Creating…', 'Création…', 'Criando…'],
+  createProject: ['Create project', 'Créer le projet', 'Criar projeto'],
+  opening: ['Opening…', 'Ouverture…', 'Abrindo…'],
+  orExploreASample: ['Or explore a sample project', 'Ou découvrir un projet d’exemple', 'Ou explore um projeto de exemplo'],
 })

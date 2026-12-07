@@ -1,4 +1,4 @@
-import { say, todoPt } from '../data/words.js'
+import { say } from '../data/words.js'
 
 /** The body being written: its blocks, its bars and the files in it — `ui/Editor.tsx`. */
 export const EDITOR = say({
@@ -6,108 +6,104 @@ export const EDITOR = say({
   uploading: [
     (percent: number) => `Uploading · ${percent}%`,
     (percent: number) => `Importation · ${percent} %`,
-    todoPt((percent: number) => `Uploading · ${percent}%`),
+    (percent: number) => `Enviando · ${percent}%`,
   ],
-  downloadName: [
-    (name: string) => `Download ${name}`,
-    (name: string) => `Télécharger ${name}`,
-    todoPt((name: string) => `Download ${name}`),
-  ],
-  download: ['Download', 'Télécharger', todoPt('Download')],
-  removeName: [(name: string) => `Remove ${name}`, (name: string) => `Retirer ${name}`, todoPt((name: string) => `Remove ${name}`)],
-  remove: ['Remove', 'Retirer', todoPt('Remove')],
-  openName: [(name: string) => `Open ${name}`, (name: string) => `Ouvrir ${name}`, todoPt((name: string) => `Open ${name}`)],
-  open: ['Open', 'Ouvrir', todoPt('Open')],
+  downloadName: [(name: string) => `Download ${name}`, (name: string) => `Télécharger ${name}`, (name: string) => `Baixar ${name}`],
+  download: ['Download', 'Télécharger', 'Baixar'],
+  removeName: [(name: string) => `Remove ${name}`, (name: string) => `Retirer ${name}`, (name: string) => `Remover ${name}`],
+  remove: ['Remove', 'Retirer', 'Remover'],
+  openName: [(name: string) => `Open ${name}`, (name: string) => `Ouvrir ${name}`, (name: string) => `Abrir ${name}`],
+  open: ['Open', 'Ouvrir', 'Abrir'],
 
   /* Files held over the screen a body is on — `docs/specs/drop-files.md`. */
-  dropIntoPost: ['Drop to add to the announcement', 'Déposez pour ajouter à l’annonce', todoPt('Drop to add to the announcement')],
-  dropIntoDescription: [
-    'Drop to add to the description',
-    'Déposez pour ajouter à la description',
-    todoPt('Drop to add to the description'),
-  ],
-  dropIntoDocument: ['Drop to add to the document', 'Déposez pour ajouter au document', todoPt('Drop to add to the document')],
+  dropIntoPost: ['Drop to add to the announcement', 'Déposez pour ajouter à l’annonce', 'Solte para adicionar ao comunicado'],
+  dropIntoDescription: ['Drop to add to the description', 'Déposez pour ajouter à la description', 'Solte para adicionar à descrição'],
+  dropIntoDocument: ['Drop to add to the document', 'Déposez pour ajouter au document', 'Solte para adicionar ao documento'],
 
   /* The blocks `/` and `+` offer. What is typed after the slash narrows
      them by these words. */
-  heading: ['Heading', 'Titre', todoPt('Heading')],
-  subheading: ['Subheading', 'Sous-titre', todoPt('Subheading')],
-  bulletedList: ['Bulleted list', 'Liste à puces', todoPt('Bulleted list')],
-  numberedList: ['Numbered list', 'Liste numérotée', todoPt('Numbered list')],
-  quote: ['Quote', 'Citation', todoPt('Quote')],
-  codeBlock: ['Code block', 'Bloc de code', todoPt('Code block')],
+  heading: ['Heading', 'Titre', 'Título'],
+  subheading: ['Subheading', 'Sous-titre', 'Subtítulo'],
+  bulletedList: ['Bulleted list', 'Liste à puces', 'Lista com marcadores'],
+  numberedList: ['Numbered list', 'Liste numérotée', 'Lista numerada'],
+  quote: ['Quote', 'Citation', 'Citação'],
+  codeBlock: ['Code block', 'Bloc de code', 'Bloco de código'],
   /* A formula in LaTeX, drawn. The a word;
      `formulaFind` is what else typed after the slash finds it. */
-  formula: ['Formula', 'Formule', todoPt('Formula')],
-  formulaFind: ['math equation LaTeX', 'maths équation LaTeX', todoPt('math equation LaTeX')],
-  divider: ['Divider', 'Séparateur', todoPt('Divider')],
-  table: ['Table', 'Tableau', todoPt('Table')],
-  link: ['Link', 'Lien', todoPt('Link')],
-  pictureOrFile: ['Picture or file', 'Image ou fichier', todoPt('Picture or file')],
+  formula: ['Formula', 'Formule', 'Fórmula'],
+  formulaFind: ['math equation LaTeX', 'maths équation LaTeX', 'matemática equação fórmula LaTeX math'],
+  divider: ['Divider', 'Séparateur', 'Divisor'],
+  table: ['Table', 'Tableau', 'Tabela'],
+  link: ['Link', 'Lien', 'Link'],
+  pictureOrFile: ['Picture or file', 'Image ou fichier', 'Imagem ou arquivo'],
   /* A chip for a doc or a task of the project.
      Notion's "Link to page", with the chat's "doc"; the French a button's
      infinitive, as "Mentionner un document" is. `linkToFind` is what else
      typed after the slash finds it. */
-  linkTo: ['Link to a doc or task', 'Lier un document ou une tâche', todoPt('Link to a doc or task')],
-  linkToFind: ['page document mention', 'page lien mentionner', todoPt('page document mention')],
+  linkTo: ['Link to a doc or task', 'Lier un document ou une tâche', 'Link para um documento ou tarefa'],
+  linkToFind: ['page document mention', 'page lien mentionner', 'página documento link menção'],
   /* Under # when nothing in the project matches what was typed. */
-  noLinkable: ['No matching docs or tasks', 'Aucun document ni aucune tâche correspondant', todoPt('No matching docs or tasks')],
+  noLinkable: ['No matching docs or tasks', 'Aucun document ni aucune tâche correspondant', 'Nenhum documento ou tarefa correspondente'],
   /* Two blocks that stand out and fold away. The
      words Notion uses for them in each language. */
-  callout: ['Callout', 'Encadré', todoPt('Callout')],
-  toggle: ['Toggle', 'Bloc dépliant', todoPt('Toggle')],
+  callout: ['Callout', 'Encadré', 'Destaque'],
+  toggle: ['Toggle', 'Bloc dépliant', 'Bloco recolhível'],
   /* On the bar over chosen words.
      Google Docs' and Asana's French. */
-  comment: ['Comment', 'Commenter', todoPt('Comment')],
-  makeTask: ['Make a task', 'Créer une tâche', todoPt('Make a task')],
+  comment: ['Comment', 'Commenter', 'Comentar'],
+  makeTask: ['Make a task', 'Créer une tâche', 'Criar uma tarefa'],
   /* The chip a line became. */
-  makingTask: ['Making…', 'Création…', todoPt('Making…')],
-  completeTask: ['Mark complete', 'Marquer comme terminée', todoPt('Mark complete')],
-  reopenTask: ['Mark incomplete', 'Marquer comme non terminée', todoPt('Mark incomplete')],
+  makingTask: ['Making…', 'Création…', 'Criando…'],
+  completeTask: ['Mark complete', 'Marquer comme terminée', 'Marcar como concluída'],
+  reopenTask: ['Mark incomplete', 'Marquer comme non terminée', 'Marcar como não concluída'],
   /* The first words of a task made from a document's line, before the document. */
-  fromDocument: ['From', 'Depuis', todoPt('From')],
+  fromDocument: ['From', 'Depuis', 'De'],
   /* A callout's emoji, pressed: its look. */
-  calloutLook: ['Change the icon and colour', 'Changer l’icône et la couleur', todoPt('Change the icon and colour')],
-  tones: ['Colour', 'Couleur', todoPt('Colour')],
-  toneGrey: ['Grey', 'Gris', todoPt('Grey')],
-  toneBlue: ['Blue', 'Bleu', todoPt('Blue')],
-  toneGreen: ['Green', 'Vert', todoPt('Green')],
-  toneYellow: ['Yellow', 'Jaune', todoPt('Yellow')],
-  toneRed: ['Red', 'Rouge', todoPt('Red')],
+  calloutLook: ['Change the icon and colour', 'Changer l’icône et la couleur', 'Alterar o ícone e a cor'],
+  tones: ['Colour', 'Couleur', 'Cor'],
+  toneGrey: ['Grey', 'Gris', 'Cinza'],
+  toneBlue: ['Blue', 'Bleu', 'Azul'],
+  toneGreen: ['Green', 'Vert', 'Verde'],
+  toneYellow: ['Yellow', 'Jaune', 'Amarelo'],
+  toneRed: ['Red', 'Rouge', 'Vermelho'],
   /* A toggle's own arrow, and what its empty first line says. */
-  openToggle: ['Show what’s inside', 'Afficher le contenu', todoPt('Show what’s inside')],
-  foldToggle: ['Hide what’s inside', 'Masquer le contenu', todoPt('Hide what’s inside')],
-  toggleTitle: ['Toggle', 'Bloc dépliant', todoPt('Toggle')],
-  toggleEmpty: ['Empty toggle. Write inside it.', 'Bloc dépliant vide. Écrivez à l’intérieur.', todoPt('Empty toggle. Write inside it.')],
+  openToggle: ['Show what’s inside', 'Afficher le contenu', 'Mostrar o conteúdo'],
+  foldToggle: ['Hide what’s inside', 'Masquer le contenu', 'Ocultar o conteúdo'],
+  toggleTitle: ['Toggle', 'Bloc dépliant', 'Bloco recolhível'],
+  toggleEmpty: [
+    'Empty toggle. Write inside it.',
+    'Bloc dépliant vide. Écrivez à l’intérieur.',
+    'Bloco recolhível vazio. Escreva dentro dele.',
+  ],
   /* The headings beside a long document. */
-  outline: ['On this page', 'Sur cette page', todoPt('On this page')],
+  outline: ['On this page', 'Sur cette page', 'Nesta página'],
 
   /* A table's own tools, on the bar over it and on a phone's dock. */
-  addRow: ['Add a row', 'Ajouter une ligne', todoPt('Add a row')],
-  addColumn: ['Add a column', 'Ajouter une colonne', todoPt('Add a column')],
-  removeRow: ['Remove the row', 'Supprimer la ligne', todoPt('Remove the row')],
-  removeColumn: ['Remove the column', 'Supprimer la colonne', todoPt('Remove the column')],
-  deleteTable: ['Delete the table', 'Supprimer le tableau', todoPt('Delete the table')],
-  headerRow: ['Header row', 'Ligne d’en-tête', todoPt('Header row')],
-  header: ['Header', 'En-tête', todoPt('Header')],
-  plusRow: ['+ Row', '+ Ligne', todoPt('+ Row')],
-  plusColumn: ['+ Column', '+ Colonne', todoPt('+ Column')],
-  minusRow: ['− Row', '− Ligne', todoPt('− Row')],
-  minusColumn: ['− Column', '− Colonne', todoPt('− Column')],
+  addRow: ['Add a row', 'Ajouter une ligne', 'Adicionar uma linha'],
+  addColumn: ['Add a column', 'Ajouter une colonne', 'Adicionar uma coluna'],
+  removeRow: ['Remove the row', 'Supprimer la ligne', 'Remover a linha'],
+  removeColumn: ['Remove the column', 'Supprimer la colonne', 'Remover a coluna'],
+  deleteTable: ['Delete the table', 'Supprimer le tableau', 'Excluir a tabela'],
+  headerRow: ['Header row', 'Ligne d’en-tête', 'Linha de cabeçalho'],
+  header: ['Header', 'En-tête', 'Cabeçalho'],
+  plusRow: ['+ Row', '+ Ligne', '+ Linha'],
+  plusColumn: ['+ Column', '+ Colonne', '+ Coluna'],
+  minusRow: ['− Row', '− Ligne', '− Linha'],
+  minusColumn: ['− Column', '− Colonne', '− Coluna'],
   /* The same on the phone's dock, where there is less room. */
-  plusRowShort: ['+Row', '+Ligne', todoPt('+Row')],
-  plusColShort: ['+Col', '+Col', todoPt('+Col')],
-  minusRowShort: ['−Row', '−Ligne', todoPt('−Row')],
-  minusColShort: ['−Col', '−Col', todoPt('−Col')],
+  plusRowShort: ['+Row', '+Ligne', '+Linha'],
+  plusColShort: ['+Col', '+Col', '+Col'],
+  minusRowShort: ['−Row', '−Ligne', '−Linha'],
+  minusColShort: ['−Col', '−Col', '−Col'],
 
   /* The phone's dock. */
-  back: ['Back', 'Retour', todoPt('Back')],
-  text: ['Text', 'Texte', todoPt('Text')],
-  styles: ['Styles', 'Styles', todoPt('Styles')],
+  back: ['Back', 'Retour', 'Voltar'],
+  text: ['Text', 'Texte', 'Texto'],
+  styles: ['Styles', 'Styles', 'Estilos'],
 
   /* A link written over the words it goes on. */
-  pasteLink: ['Paste or type a link', 'Collez ou saisissez un lien', todoPt('Paste or type a link')],
-  removeLink: ['Remove link', 'Retirer le lien', todoPt('Remove link')],
-  applyLink: ['Apply link', 'Appliquer le lien', todoPt('Apply link')],
-  apply: ['Apply', 'Appliquer', todoPt('Apply')],
+  pasteLink: ['Paste or type a link', 'Collez ou saisissez un lien', 'Cole ou digite um link'],
+  removeLink: ['Remove link', 'Retirer le lien', 'Remover link'],
+  applyLink: ['Apply link', 'Appliquer le lien', 'Aplicar link'],
+  apply: ['Apply', 'Appliquer', 'Aplicar'],
 })

@@ -1,5 +1,5 @@
 import type { Repeat, RepeatAt } from '@tracker/shared-schema'
-import { now, say, todoPt } from '../data/words.js'
+import { now, say } from '../data/words.js'
 import { repeatSaid } from './repeat.js'
 
 /**
@@ -10,70 +10,62 @@ import { repeatSaid } from './repeat.js'
  */
 export const SCHEDULE = say({
   /* The fact's label, under the due date. */
-  fact: ['Schedule', 'Programmation', todoPt('Schedule')],
-  none: ['Not scheduled', 'Non programmée', todoPt('Not scheduled')],
+  fact: ['Schedule', 'Programmation', 'Agendamento'],
+  none: ['Not scheduled', 'Non programmée', 'Não agendada'],
   scheduleOf: [
     (what: string) => `Schedule for ${what}`,
     (what: string) => `Programmation de ${what}`,
-    todoPt((what: string) => `Schedule for ${what}`),
+    (what: string) => `Agendamento de ${what}`,
   ],
   /* The menu: what the task suggests, then the time laid out to change. */
-  at: ['At', 'À', todoPt('At')],
-  time: ['Time', 'Heure', todoPt('Time')],
-  hourly: ['Every hour after it', 'Toutes les heures ensuite', todoPt('Every hour after it')],
-  takeOff: ['Don’t run at a time', 'Ne pas exécuter à heure fixe', todoPt('Don’t run at a time')],
+  at: ['At', 'À', 'Às'],
+  time: ['Time', 'Heure', 'Hora'],
+  hourly: ['Every hour after it', 'Toutes les heures ensuite', 'A cada hora depois disso'],
+  takeOff: ['Don’t run at a time', 'Ne pas exécuter à heure fixe', 'Não executar em horário fixo'],
   /* The block above the runs. */
   next: [
     (when: string) => `Next run: ${when}`,
     (when: string) => `Prochaine exécution : ${when}`,
-    todoPt((when: string) => `Next run: ${when}`),
+    (when: string) => `Próxima execução: ${when}`,
   ],
-  setBy: [(name: string) => `Set by ${name}`, (name: string) => `Programmée par ${name}`, todoPt((name: string) => `Set by ${name}`)],
+  setBy: [(name: string) => `Set by ${name}`, (name: string) => `Programmée par ${name}`, (name: string) => `Agendada por ${name}`],
   paused: [
     'Paused. Set the time again to restart it.',
     'En pause. Définissez à nouveau l’heure pour la relancer.',
-    todoPt('Paused. Set the time again to restart it.'),
+    'Pausada. Defina o horário de novo para reativar.',
   ],
-  runNow: ['Run now', 'Exécuter maintenant', todoPt('Run now')],
+  runNow: ['Run now', 'Exécuter maintenant', 'Executar agora'],
   runNowOf: [
     (what: string) => `Run ${what} now`,
     (what: string) => `Exécuter ${what} maintenant`,
-    todoPt((what: string) => `Run ${what} now`),
+    (what: string) => `Executar ${what} agora`,
   ],
-  ran: [
-    'Started. Its agent will pick it up soon.',
-    'Lancée. Son agent va bientôt s’y mettre.',
-    todoPt('Started. Its agent will pick it up soon.'),
-  ],
+  ran: ['Started. Its agent will pick it up soon.', 'Lancée. Son agent va bientôt s’y mettre.', 'Iniciada. O agente vai assumir em breve.'],
   tooSoon: [
     'It ran less than 15 minutes ago. Try again later.',
     'Elle s’est exécutée il y a moins de 15 minutes. Réessayez plus tard.',
-    todoPt('It ran less than 15 minutes ago. Try again later.'),
+    'Ela foi executada há menos de 15 minutos. Tente novamente mais tarde.',
   ],
-  couldntRun: ['Couldn’t run it. Try again.', 'Impossible de l’exécuter. Réessayez.', todoPt('Couldn’t run it. Try again.')],
+  couldntRun: ['Couldn’t run it. Try again.', 'Impossible de l’exécuter. Réessayez.', 'Não foi possível executar. Tente novamente.'],
   /* Run now on a task its agent is paused on. */
   agentPaused: [
     'Its agent is paused on this task. Press Continue to let it go on.',
     'Son agent est en pause sur cette tâche. Appuyez sur Reprendre pour qu’il continue.',
-    todoPt('Its agent is paused on this task. Press Continue to let it go on.'),
+    'O agente está pausado nesta tarefa. Clique em Continuar para ele seguir.',
   ],
   /* Why a run began, in the task's runs. */
   scheduledBy: [
     (name: string) => `On schedule · set by ${name}`,
     (name: string) => `Programmée · par ${name}`,
-    todoPt((name: string) => `On schedule · set by ${name}`),
+    (name: string) => `Agendada · por ${name}`,
   ],
   runNowBy: [
     (name: string) => `Run now by ${name}`,
     (name: string) => `Exécutée maintenant par ${name}`,
-    todoPt((name: string) => `Run now by ${name}`),
+    (name: string) => `Executada agora por ${name}`,
   ],
-  missed: [
-    'Skipped: its runner wasn’t connected',
-    'Ignorée : son runner n’était pas connecté',
-    todoPt('Skipped: its runner wasn’t connected'),
-  ],
-  skipped: ['Skipped', 'Ignorée', todoPt('Skipped')],
+  missed: ['Skipped: its runner wasn’t connected', 'Ignorée : son runner n’était pas connecté', 'Ignorada: o runner não estava conectado'],
+  skipped: ['Skipped', 'Ignorée', 'Ignorada'],
 })
 
 /** `09:00` — a time as the schedule keeps it, the same in both languages. */
@@ -94,9 +86,23 @@ function zoned(time: string, zone: string): string {
  * words (`repeatSaid`).
  */
 export const scheduleSaid = (rule: Repeat, at: Pick<RepeatAt, 'time' | 'zone' | 'hours'>): string =>
-  now === 'pt' ? todoPt(saidInEnglishOrFrench(rule, at)) : saidInEnglishOrFrench(rule, at)
+  now === 'pt' ? saidInPortuguese(rule, at) : saidInEnglishOrFrench(rule, at)
 
-/* The English and the French; the Portuguese is written beside them, and replaces the `todoPt` above. */
+/* The Portuguese: *Todos os dias úteis às 09:00*, *à 01:00* — the article is the hour's, one o'clock singular. */
+function saidInPortuguese(rule: Repeat, at: Pick<RepeatAt, 'time' | 'zone' | 'hours'>): string {
+  const time = zoned(at.time, at.zone)
+  const days = repeatSaid(rule)
+  const one = at.time.startsWith('01:')
+  const daily = rule.every === 'day' && (rule.interval ?? 1) === 1
+  if (at.hours) {
+    if (daily && at.hours === 1 && at.time === '00:00') return 'A cada hora'
+    const every = at.hours === 1 ? 'a cada hora' : `a cada ${at.hours} horas`
+    return `${days}, ${every} a partir ${one ? 'da' : 'das'} ${time}`
+  }
+  return `${days} ${one ? 'à' : 'às'} ${time}`
+}
+
+/* The English and the French. */
 function saidInEnglishOrFrench(rule: Repeat, at: Pick<RepeatAt, 'time' | 'zone' | 'hours'>): string {
   const fr = now === 'fr'
   const time = zoned(at.time, at.zone)
