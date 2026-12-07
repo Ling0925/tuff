@@ -34,6 +34,9 @@ before the update: the app takes one before it migrates, and
   where its links lead, and refuses when its judgement is slow or breaks.
 - An agent that wrote a document kept to chosen editors edits it only when
   picked by name, and no agent edits another agent's memory.
+- DOMPurify, which Mermaid diagrams are cleaned with, is 3.5.1, which
+  closes its advisories for template expressions reassembled after
+  cleaning (GHSA-hrxw-jjj6-2g2j).
 
 ### Added
 
