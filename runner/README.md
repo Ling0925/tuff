@@ -566,6 +566,19 @@ agent is not set to be reached by a runner on its page.
 
 ## Changes
 
+- **0.6.1** — The Claude Code hook reads more of what a command does, and
+  refuses what it cannot read. Git config keys and `GIT_*` variables go by
+  allow-lists: a key or variable that can run a program (an alias, a
+  credential helper, a hook command, a pager or editor that is not plain)
+  is refused, and so is pointing git at another config, work tree or
+  template. `sh -c` and other shells, here-documents, brace lists and
+  wrappers such as `env` and `sudo` are read through; a line it cannot
+  read is refused as `command.unread`. Reading the GitHub token's files or
+  variables is refused as `token.read`. A file is judged by where its
+  links lead, so a link to `.git/config` or `.claude` is refused. Judging
+  runs on a thread of its own with a memory cap and a clock, and a slow
+  or broken judgement is a refusal.
+
 - **0.6.0** — Pushing, deleting a branch on the remote and merging a pull
   request need a person's approval in Tuff, under every CLI and every
   preset: the agent asks with `ask_approval`, and the run after Approve may
