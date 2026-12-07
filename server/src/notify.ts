@@ -3,7 +3,7 @@ import { publish, publishTo } from './realtime.js'
 import { withActor, type Tx } from './db.js'
 import type { AuthContext } from './auth/context.js'
 import { notTaking } from './intake.js'
-import { asLanguage, languageOf, say, type Language } from './words.js'
+import { asLanguage, atOf, LOCALES, languageOf, say, type Language, todoPt } from './words.js'
 
 /**
  * One inbox.
@@ -61,7 +61,7 @@ const RANK: Record<Reason, number> = {
  */
 export async function doer(tx: Tx, actorId: string): Promise<(language: Language) => string> {
   const [a] = await tx<{ name: string }[]>`select name from actor where id = ${actorId}`
-  return (language) => a?.name ?? (language === 'fr' ? 'Quelqu’un' : 'Somebody')
+  return (language) => a?.name ?? (['Somebody', 'Quelqu’un', todoPt('Somebody')] as const)[atOf(language)]
 }
 
 /**
@@ -77,116 +77,217 @@ export type Line = string | null | ((language: Language) => string | null)
 export const LINES = (language: Language) =>
   say(
     {
-      commented: [(who: string) => `${who} commented`, (who: string) => `${who} a commenté`],
-      addedYou: [(who: string) => `${who} added you`, (who: string) => `${who} vous a ajouté`],
+      commented: [(who: string) => `${who} commented`, (who: string) => `${who} a commenté`, todoPt((who: string) => `${who} commented`)],
+      addedYou: [(who: string) => `${who} added you`, (who: string) => `${who} vous a ajouté`, todoPt((who: string) => `${who} added you`)],
       /* Chosen for a document. */
-      sharedYou: [(who: string) => `${who} shared a document with you`, (who: string) => `${who} a partagé un document avec vous`],
-      posted: [(who: string) => `${who} posted`, (who: string) => `${who} a publié une annonce`],
-      replied: [(who: string) => `${who} replied in a thread`, (who: string) => `${who} a répondu dans un fil de discussion`],
-      gaveYou: [(who: string) => `${who} gave it to you`, (who: string) => `${who} vous l’a attribuée`],
+      sharedYou: [
+        (who: string) => `${who} shared a document with you`,
+        (who: string) => `${who} a partagé un document avec vous`,
+        todoPt((who: string) => `${who} shared a document with you`),
+      ],
+      posted: [(who: string) => `${who} posted`, (who: string) => `${who} a publié une annonce`, todoPt((who: string) => `${who} posted`)],
+      replied: [
+        (who: string) => `${who} replied in a thread`,
+        (who: string) => `${who} a répondu dans un fil de discussion`,
+        todoPt((who: string) => `${who} replied in a thread`),
+      ],
+      gaveYou: [
+        (who: string) => `${who} gave it to you`,
+        (who: string) => `${who} vous l’a attribuée`,
+        todoPt((who: string) => `${who} gave it to you`),
+      ],
       /* A task an incoming webhook made and gave its list's agent — the hook
          by its name and tool, `Errors (Sentry)`. */
-      hookGaveYou: [(hook: string) => `Webhook ${hook} gave it to you`, (hook: string) => `Le webhook ${hook} vous l’a attribuée`],
-      finished: [(who: string) => `${who} finished it`, (who: string) => `${who} l’a terminée`],
-      reopened: [(who: string) => `${who} reopened it`, (who: string) => `${who} l’a rouverte`],
+      hookGaveYou: [
+        (hook: string) => `Webhook ${hook} gave it to you`,
+        (hook: string) => `Le webhook ${hook} vous l’a attribuée`,
+        todoPt((hook: string) => `Webhook ${hook} gave it to you`),
+      ],
+      finished: [
+        (who: string) => `${who} finished it`,
+        (who: string) => `${who} l’a terminée`,
+        todoPt((who: string) => `${who} finished it`),
+      ],
+      reopened: [
+        (who: string) => `${who} reopened it`,
+        (who: string) => `${who} l’a rouverte`,
+        todoPt((who: string) => `${who} reopened it`),
+      ],
       moved: [
         (who: string, list: string) => `${who} moved it to ${list}`,
         (who: string, list: string) => `${who} l’a déplacée dans ${list}`,
+        todoPt((who: string, list: string) => `${who} moved it to ${list}`),
       ],
-      gave: [(who: string, to: string) => `${who} gave it to ${to}`, (who: string, to: string) => `${who} l’a attribuée à ${to}`],
+      gave: [
+        (who: string, to: string) => `${who} gave it to ${to}`,
+        (who: string, to: string) => `${who} l’a attribuée à ${to}`,
+        todoPt((who: string, to: string) => `${who} gave it to ${to}`),
+      ],
       tookOff: [
         (who: string, off: string | null) => `${who} took ${off ?? 'the assignee'} off it`,
         (who: string, off: string | null) => (off ? `${who} a retiré ${off} de la tâche` : `${who} a retiré le responsable`),
+        todoPt((who: string, off: string | null) => `${who} took ${off ?? 'the assignee'} off it`),
       ],
       dated: [
         (who: string, day: string) => `${who} set the due date to ${day}`,
         (who: string, day: string) => `${who} a fixé l’échéance au ${day}`,
+        todoPt((who: string, day: string) => `${who} set the due date to ${day}`),
       ],
-      undated: [(who: string) => `${who} took the due date off`, (who: string) => `${who} a retiré l’échéance`],
-      wrote: [(who: string) => `${who} wrote in the description`, (who: string) => `${who} a écrit dans la description`],
-      dueTomorrow: ['Due tomorrow', 'Échéance demain'],
-      overdue: [(day: string) => `Overdue since ${day}`, (day: string) => `En retard depuis le ${day}`],
-      reminder: ['Reminder', 'Rappel'],
+      undated: [
+        (who: string) => `${who} took the due date off`,
+        (who: string) => `${who} a retiré l’échéance`,
+        todoPt((who: string) => `${who} took the due date off`),
+      ],
+      wrote: [
+        (who: string) => `${who} wrote in the description`,
+        (who: string) => `${who} a écrit dans la description`,
+        todoPt((who: string) => `${who} wrote in the description`),
+      ],
+      dueTomorrow: ['Due tomorrow', 'Échéance demain', todoPt('Due tomorrow')],
+      overdue: [
+        (day: string) => `Overdue since ${day}`,
+        (day: string) => `En retard depuis le ${day}`,
+        todoPt((day: string) => `Overdue since ${day}`),
+      ],
+      reminder: ['Reminder', 'Rappel', todoPt('Reminder')],
       /* No room and no words — the room
          may be one the person can no longer read the name of. */
-      unsent: ['A scheduled message wasn’t sent', 'Un message programmé n’a pas été envoyé'],
+      unsent: ['A scheduled message wasn’t sent', 'Un message programmé n’a pas été envoyé', todoPt('A scheduled message wasn’t sent')],
       /* The handles, never a title, so a lock
          screen says no more than the inbox's subject does. */
       unblocked: [
         (done: string, task: string) => `${done} is done — you can start ${task}`,
         (done: string, task: string) => `${done} est terminée — vous pouvez commencer ${task}`,
+        todoPt((done: string, task: string) => `${done} is done — you can start ${task}`),
       ],
       /* The environment, GitHub's word for
          where it went, and never the pull request's title. */
       deployFailed: [
         (environment: string) => `Deploy to ${environment} failed`,
         (environment: string) => `Échec du déploiement sur ${environment}`,
+        todoPt((environment: string) => `Deploy to ${environment} failed`),
       ],
       /* What an agent woken by it is told: no environment, which is
          GitHub's text and nobody here wrote. */
-      deployFailedAgent: ['A deploy of this task failed', 'Un déploiement de cette tâche a échoué'],
+      deployFailedAgent: ['A deploy of this task failed', 'Un déploiement de cette tâche a échoué', todoPt('A deploy of this task failed')],
       /* Never the question itself: a push
          puts the line on a lock screen. */
-      asked: [(who: string) => `${who} asked a question`, (who: string) => `${who} a posé une question`],
-      askedYou: [(who: string) => `${who} asked you a question`, (who: string) => `${who} vous pose une question`],
-      answered: [(who: string) => `${who} answered your question`, (who: string) => `${who} a répondu à votre question`],
+      asked: [
+        (who: string) => `${who} asked a question`,
+        (who: string) => `${who} a posé une question`,
+        todoPt((who: string) => `${who} asked a question`),
+      ],
+      askedYou: [
+        (who: string) => `${who} asked you a question`,
+        (who: string) => `${who} vous pose une question`,
+        todoPt((who: string) => `${who} asked you a question`),
+      ],
+      answered: [
+        (who: string) => `${who} answered your question`,
+        (who: string) => `${who} a répondu à votre question`,
+        todoPt((who: string) => `${who} answered your question`),
+      ],
       /* Never what it asks to do, for the same reason. */
       askedApproval: [
         (who: string, what: string) => `${who} asked for approval: ${what}`,
         (who: string, what: string) => `${who} a demandé une autorisation : ${what}`,
+        todoPt((who: string, what: string) => `${who} asked for approval: ${what}`),
       ],
       asksYouToApprove: [
         (who: string, what: string) => `${who} asks for your approval: ${what}`,
         (who: string, what: string) => `${who} vous demande votre autorisation : ${what}`,
+        todoPt((who: string, what: string) => `${who} asks for your approval: ${what}`),
       ],
       /* What an approval of a kind the runner holds lets the agent do — the
          server's words, never the agent's; any other kind is its key. */
-      approvalGitPush: ['lets it push to the remote, once', 'lui permet de pousser vers le dépôt distant, une fois'],
-      approvalBranchDelete: ['lets it delete a branch on the remote, once', 'lui permet de supprimer une branche distante, une fois'],
-      approvalGithubMerge: ['lets it merge a pull request, once', 'lui permet de fusionner une pull request, une fois'],
+      approvalGitPush: [
+        'lets it push to the remote, once',
+        'lui permet de pousser vers le dépôt distant, une fois',
+        todoPt('lets it push to the remote, once'),
+      ],
+      approvalBranchDelete: [
+        'lets it delete a branch on the remote, once',
+        'lui permet de supprimer une branche distante, une fois',
+        todoPt('lets it delete a branch on the remote, once'),
+      ],
+      approvalGithubMerge: [
+        'lets it merge a pull request, once',
+        'lui permet de fusionner une pull request, une fois',
+        todoPt('lets it merge a pull request, once'),
+      ],
       handedOff: [
         'Agents handed this back and forth 3 times. Take a look.',
         'Des agents se sont passé ceci 3 fois de suite. Jetez-y un œil.',
+        todoPt('Agents handed this back and forth 3 times. Take a look.'),
       ],
       /* An event's participants. Never its name:
          a push puts the line on a lock screen, and the title says it. */
-      addedToEvent: [(who: string) => `${who} added you to an event`, (who: string) => `${who} vous a ajouté à un événement`],
+      addedToEvent: [
+        (who: string) => `${who} added you to an event`,
+        (who: string) => `${who} vous a ajouté à un événement`,
+        todoPt((who: string) => `${who} added you to an event`),
+      ],
       movedEvent: [
         (who: string, day: string) => (day ? `${who} moved an event to ${day}` : `${who} moved an event`),
         (who: string, day: string) => (day ? `${who} a déplacé un événement au ${day}` : `${who} a déplacé un événement`),
+        todoPt((who: string, day: string) => (day ? `${who} moved an event to ${day}` : `${who} moved an event`)),
       ],
-      cancelledEvent: [(who: string) => `${who} cancelled an event`, (who: string) => `${who} a annulé un événement`],
+      cancelledEvent: [
+        (who: string) => `${who} cancelled an event`,
+        (who: string) => `${who} a annulé un événement`,
+        todoPt((who: string) => `${who} cancelled an event`),
+      ],
       /* Its link changed — the security review of 2 December 2026: where
          everybody joins is not changed without a word to them. */
-      linkedEvent: [(who: string) => `${who} changed the link of an event`, (who: string) => `${who} a modifié le lien d’un événement`],
+      linkedEvent: [
+        (who: string) => `${who} changed the link of an event`,
+        (who: string) => `${who} a modifié le lien d’un événement`,
+        todoPt((who: string) => `${who} changed the link of an event`),
+      ],
       /* Before it starts.
          Never its name either: the title says it. French from
          Google Agenda's and Apple's. */
-      startsNow: ['Starts now', 'Commence maintenant'],
+      startsNow: ['Starts now', 'Commence maintenant', todoPt('Starts now')],
       startsInMinutes: [
         (n: number) => (n === 1 ? 'Starts in 1 minute' : `Starts in ${n} minutes`),
         (n: number) => (n === 1 ? 'Commence dans 1 minute' : `Commence dans ${n} minutes`),
+        todoPt((n: number) => (n === 1 ? 'Starts in 1 minute' : `Starts in ${n} minutes`)),
       ],
       startsInHours: [
         (n: number) => (n === 1 ? 'Starts in 1 hour' : `Starts in ${n} hours`),
         (n: number) => (n === 1 ? 'Commence dans 1 heure' : `Commence dans ${n} heures`),
+        todoPt((n: number) => (n === 1 ? 'Starts in 1 hour' : `Starts in ${n} hours`)),
       ],
-      tomorrowAt: [(time: string) => `Tomorrow at ${time}`, (time: string) => `Demain à ${time}`],
-      today: ['Today', 'Aujourd’hui'],
-      tomorrow: ['Tomorrow', 'Demain'],
+      tomorrowAt: [
+        (time: string) => `Tomorrow at ${time}`,
+        (time: string) => `Demain à ${time}`,
+        todoPt((time: string) => `Tomorrow at ${time}`),
+      ],
+      today: ['Today', 'Aujourd’hui', todoPt('Today')],
+      tomorrow: ['Tomorrow', 'Demain', todoPt('Tomorrow')],
       /* A task's time came, to the agent it wakes.
          An agent reads it; nobody's phone does. */
-      scheduledRun: ['It’s time for its scheduled run', 'C’est l’heure de son exécution programmée'],
+      scheduledRun: [
+        'It’s time for its scheduled run',
+        'C’est l’heure de son exécution programmée',
+        todoPt('It’s time for its scheduled run'),
+      ],
       handoffCap: [
         'Agents handed work to each other 60 times in the last hour, so they were paused. Take a look.',
         'Des agents se sont passé du travail 60 fois en une heure, ils ont donc été mis en pause. Jetez-y un œil.',
+        todoPt('Agents handed work to each other 60 times in the last hour, so they were paused. Take a look.'),
       ],
       /* A project's AI budget. The project's
          name is the push's title; the line says the rest. */
-      aiBudgetWarned: ['80% of this month’s AI budget is used', '80 % du budget IA du mois est utilisé'],
+      aiBudgetWarned: [
+        '80% of this month’s AI budget is used',
+        '80 % du budget IA du mois est utilisé',
+        todoPt('80% of this month’s AI budget is used'),
+      ],
       aiBudgetReached: [
         'This month’s AI budget is used up. Agents won’t start new runs until it’s raised or the month ends.',
         'Le budget IA du mois est épuisé. Les agents ne lanceront plus d’exécutions avant qu’il soit augmenté ou que le mois se termine.',
+        todoPt('This month’s AI budget is used up. Agents won’t start new runs until it’s raised or the month ends.'),
       ],
     },
     language,
@@ -194,7 +295,7 @@ export const LINES = (language: Language) =>
 
 /** A date as a line says it — `3 Nov`, `3 nov.` — read as a day, not a moment. */
 export const shortDay = (on: string | Date, language: Language) =>
-  new Date(typeof on === 'string' ? `${on.slice(0, 10)}T00:00:00Z` : on).toLocaleDateString(language === 'fr' ? 'fr-FR' : 'en-GB', {
+  new Date(typeof on === 'string' ? `${on.slice(0, 10)}T00:00:00Z` : on).toLocaleDateString(LOCALES[language], {
     day: 'numeric',
     month: 'short',
     timeZone: 'UTC',

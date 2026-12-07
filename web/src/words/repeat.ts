@@ -1,5 +1,5 @@
 import type { Repeat } from '@tracker/shared-schema'
-import { LOCALE, dayMonth, now, say } from '../data/words.js'
+import { LOCALE, dayMonth, now, say, todoPt } from '../data/words.js'
 
 /**
  * How a task repeats, said. On the card, the row's
@@ -7,21 +7,29 @@ import { LOCALE, dayMonth, now, say } from '../data/words.js'
  * vendredis". Short and plain, the way Google Calendar and Todoist say it.
  */
 export const REPEAT = say({
-  repeat: ['Repeat', 'Répéter'],
-  never: ['Doesn’t repeat', 'Ne se répète pas'],
-  repeatOf: [(what: string) => `Repeat for ${what}`, (what: string) => `Répétition de ${what}`],
+  repeat: ['Repeat', 'Répéter', todoPt('Repeat')],
+  never: ['Doesn’t repeat', 'Ne se répète pas', todoPt('Doesn’t repeat')],
+  repeatOf: [
+    (what: string) => `Repeat for ${what}`,
+    (what: string) => `Répétition de ${what}`,
+    todoPt((what: string) => `Repeat for ${what}`),
+  ],
   /* The stepper's lead: "Every 2 weeks", "Toutes les 2 semaines". */
-  every: [(_unit: Repeat['every']) => 'Every', (unit: Repeat['every']) => (unit === 'week' ? 'Toutes les' : 'Tous les')],
-  fewer: ['Fewer', 'Moins'],
-  more: ['More', 'Plus'],
-  days: ['Days', 'Jours'],
-  weeks: ['Weeks', 'Semaines'],
-  months: ['Months', 'Mois'],
-  years: ['Years', 'Ans'],
-  onDay: [(d: number) => `On the ${ordinal(d)}`, (d: number) => `Le ${d === 1 ? '1er' : d}`],
-  lastDay: ['Last day', 'Dernier jour'],
-  onDate: [(date: string) => `On ${date}`, (date: string) => `Le ${date}`],
-  fromDone: ['Count from when it’s done', 'À compter de la fin'],
+  every: [
+    (_unit: Repeat['every']) => 'Every',
+    (unit: Repeat['every']) => (unit === 'week' ? 'Toutes les' : 'Tous les'),
+    todoPt((_unit: Repeat['every']) => 'Every'),
+  ],
+  fewer: ['Fewer', 'Moins', todoPt('Fewer')],
+  more: ['More', 'Plus', todoPt('More')],
+  days: ['Days', 'Jours', todoPt('Days')],
+  weeks: ['Weeks', 'Semaines', todoPt('Weeks')],
+  months: ['Months', 'Mois', todoPt('Months')],
+  years: ['Years', 'Ans', todoPt('Years')],
+  onDay: [(d: number) => `On the ${ordinal(d)}`, (d: number) => `Le ${d === 1 ? '1er' : d}`, todoPt((d: number) => `On the ${ordinal(d)}`)],
+  lastDay: ['Last day', 'Dernier jour', todoPt('Last day')],
+  onDate: [(date: string) => `On ${date}`, (date: string) => `Le ${date}`, todoPt((date: string) => `On ${date}`)],
+  fromDone: ['Count from when it’s done', 'À compter de la fin', todoPt('Count from when it’s done')],
 })
 
 /** 1st, 2nd, 3rd, 4th … 11th, 12th, 13th, 21st. */
@@ -47,7 +55,10 @@ const WEEKDAYS = [1, 2, 3, 4, 5]
 const same = (a: number[], b: number[]) => a.length === b.length && a.every((x, i) => x === b[i])
 
 /** The rule in words: "Every Friday", "Every month on the last day", "3 days after it's done". */
-export function repeatSaid(rule: Repeat): string {
+export const repeatSaid = (rule: Repeat): string => (now === 'pt' ? todoPt(saidInEnglishOrFrench(rule)) : saidInEnglishOrFrench(rule))
+
+/* The English and the French; the Portuguese is written beside them, and replaces the `todoPt` above. */
+function saidInEnglishOrFrench(rule: Repeat): string {
   const n = rule.interval ?? 1
   const fr = now === 'fr'
   if (rule.from === 'done') {

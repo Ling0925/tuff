@@ -16,7 +16,7 @@ import { generateToken, hashToken, hashPassword } from '../auth/crypto.js'
 import { checkedNow, confirmed, credentials, startSession, takeInvite, type Session } from '../auth/flows.js'
 import { hostOf } from '../host.js'
 import { tellInviter } from '../notify.js'
-import { heard, languageFor, one, say } from '../words.js'
+import { heard, languageFor, one, say, todoPt } from '../words.js'
 
 type Vars = { ctx: AuthContext }
 
@@ -526,20 +526,30 @@ async function mailInvite(
     {
       /* A person's note, not an announcement: "You're invited" is how
            a sale opens, and Gmail reads the subject too. */
-      subject: ['Invitation to join a workspace on Tuff', 'Invitation à rejoindre un espace de travail sur Tuff'],
+      subject: [
+        'Invitation to join a workspace on Tuff',
+        'Invitation à rejoindre un espace de travail sur Tuff',
+        todoPt('Invitation to join a workspace on Tuff'),
+      ],
       /* A branded workspace's: the same, with nobody's name — the
          workspace's least of all, which is what a stranger would type
          to look like somebody else. */
-      subjectBranded: ['Invitation to join a workspace', 'Invitation à rejoindre un espace de travail'],
-      someone: ['Someone', 'Quelqu’un'],
-      theirs: ['their workspace', 'son espace de travail'],
+      subjectBranded: [
+        'Invitation to join a workspace',
+        'Invitation à rejoindre un espace de travail',
+        todoPt('Invitation to join a workspace'),
+      ],
+      someone: ['Someone', 'Quelqu’un', todoPt('Someone')],
+      theirs: ['their workspace', 'son espace de travail', todoPt('their workspace')],
       invited: [
         (sender: string, ws: string) => `${sender} invited you to join “${ws}” on Tuff.`,
         (sender: string, ws: string) => `${sender} vous invite à rejoindre « ${ws} » sur Tuff.`,
+        todoPt((sender: string, ws: string) => `${sender} invited you to join “${ws}” on Tuff.`),
       ],
       invitedBranded: [
         (sender: string, ws: string) => `${sender} invited you to join “${ws}”.`,
         (sender: string, ws: string) => `${sender} vous invite à rejoindre « ${ws} ».`,
+        todoPt((sender: string, ws: string) => `${sender} invited you to join “${ws}”.`),
       ],
       project: [
         (names: string[]) =>
@@ -550,16 +560,22 @@ async function mailInvite(
           names.length === 1
             ? `Vous aurez accès au projet « ${names[0]} ».`
             : `Vous aurez accès à ces projets : ${names.map((n) => `« ${n} »`).join(', ')}.`,
+        todoPt((names: string[]) =>
+          names.length === 1
+            ? `You’ll have access to the project “${names[0]}”.`
+            : `You’ll have access to these projects: ${names.map((n) => `“${n}”`).join(', ')}.`,
+        ),
       ],
       expires: [
         (n: number) => `The invitation expires in ${n} ${n === 1 ? 'day' : 'days'}.`,
         (n: number) => `L’invitation expire dans ${n} ${one(n, 'fr') ? 'jour' : 'jours'}.`,
+        todoPt((n: number) => `The invitation expires in ${n} ${n === 1 ? 'day' : 'days'}.`),
       ],
-      join: ['Accept the invitation', 'Accepter l’invitation'],
+      join: ['Accept the invitation', 'Accepter l’invitation', todoPt('Accept the invitation')],
       /* A branded invitation's foot: the product it was sent with, so a
          letter that opens a password form under a stranger's uploaded logo
          always says whose form it is. */
-      sentWith: ['Sent with Tuff.', 'Envoyé avec Tuff.'],
+      sentWith: ['Sent with Tuff.', 'Envoyé avec Tuff.', todoPt('Sent with Tuff.')],
     },
     language,
   )

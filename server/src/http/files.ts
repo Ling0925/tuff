@@ -42,7 +42,7 @@ import { READ_DOC_BYTES, readFileText } from '../fileReading.js'
 import { TooComplex } from '../mcp/markdownPool.js'
 import { markdown } from '../prompt.js'
 import { docHtml, fileNameOf, type Shown } from '../docHtml.js'
-import { heard } from '../words.js'
+import { asLanguage, heard, LOCALES } from '../words.js'
 
 type Vars = { ctx: AuthContext }
 export const files = new Hono<{ Variables: Vars }>()
@@ -505,11 +505,11 @@ files.post('/projects/:projectId/files', async (c) => {
       const [where] = await tx<{ project: string; today: string; language: string }[]>`
         select (select name from project where id = ${projectId}) as project,
                ${todayFor(tx, ctx.actorId)}::text as today, language_of(${ctx.actorId}) as language`
-      const fr = where?.language === 'fr'
+      const language = asLanguage(where?.language)
       /* A saved one is read as the asker, so only a template in a project
          they can read is one they can start from. */
       const from = DocTemplate.safeParse(template).success
-        ? templateDoc(template as DocTemplate, fr ? 'fr' : 'en')
+        ? templateDoc(template as DocTemplate, language)
         : (
             await tx<{ name: string; body: Doc }[]>`
               select name, body from file
@@ -517,10 +517,12 @@ files.post('/projects/:projectId/files', async (c) => {
                 and body is not null and storage_key is null and url is null`
           )[0]
       if (!from) return 'no_template' as const
-      const date = new Date(`${where?.today ?? new Date().toISOString().slice(0, 10)}T12:00:00Z`).toLocaleDateString(
-        fr ? 'fr-FR' : 'en-GB',
-        { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' },
-      )
+      const date = new Date(`${where?.today ?? new Date().toISOString().slice(0, 10)}T12:00:00Z`).toLocaleDateString(LOCALES[language], {
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric',
+        timeZone: 'UTC',
+      })
       const said = { date, project: where?.project ?? '' }
       const start = fillTemplate(from.body, said)
       const after = (body.data.body as Doc | undefined)?.content ?? []

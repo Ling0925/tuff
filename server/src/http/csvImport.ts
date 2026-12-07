@@ -6,7 +6,7 @@ import { withActor, type Tx } from '../db.js'
 import { allowIn, type AuthContext } from '../auth/context.js'
 import { importTally, TooLong, tooLong } from '../mcp/markdown.js'
 import { readAll } from '../mcp/markdownPool.js'
-import { languageOf } from '../words.js'
+import { languageOf, todoPt } from '../words.js'
 import { record } from './activity.js'
 import { forbidden, isInProject } from './objects.js'
 import { spendOn } from './limits.js'
@@ -51,8 +51,12 @@ const Row = z.object({
 const NEW_LABELS = 100
 
 const SAID = {
-  from: { en: (k: string) => `Imported from ${k}.`, fr: (k: string) => `Importée depuis ${k}.` },
-  to: { en: (w: string) => `Assigned to ${w}.`, fr: (w: string) => `Attribuée à ${w}.` },
+  from: {
+    en: (k: string) => `Imported from ${k}.`,
+    fr: (k: string) => `Importée depuis ${k}.`,
+    pt: todoPt((k: string) => `Imported from ${k}.`),
+  },
+  to: { en: (w: string) => `Assigned to ${w}.`, fr: (w: string) => `Attribuée à ${w}.`, pt: todoPt((w: string) => `Assigned to ${w}.`) },
 }
 
 csvImport.post('/projects/:projectId/import/tasks', async (c) => {

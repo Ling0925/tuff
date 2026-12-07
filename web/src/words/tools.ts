@@ -1,5 +1,5 @@
 import type { Tool } from '@tracker/shared-schema'
-import { say } from '../data/words.js'
+import { say, todoPt } from '../data/words.js'
 
 /**
  * What the four tools are called, and the two tabs that are not tools.
@@ -16,14 +16,14 @@ import { say } from '../data/words.js'
  * fails here rather than a raw word on a screen.
  */
 export const TOOLS: Record<Tool | 'calendar' | 'activity' | 'settings', string> = say({
-  tasks: ['Tasks', 'Tâches'],
+  tasks: ['Tasks', 'Tâches', todoPt('Tasks')],
   /* The work seen by date, a tab after Tasks. */
-  calendar: ['Calendar', 'Calendrier'],
-  posts: ['Announcements', 'Annonces'],
-  messages: ['Chat', 'Discussion'],
+  calendar: ['Calendar', 'Calendrier', todoPt('Calendar')],
+  posts: ['Announcements', 'Annonces', todoPt('Announcements')],
+  messages: ['Chat', 'Discussion', todoPt('Chat')],
   /* Files, not Docs: it holds uploads and links beside the documents —
      `docs/specs/docs.md`. The address is still `/files`. */
-  files: ['Files', 'Fichiers'],
-  activity: ['Activity', 'Activité'],
-  settings: ['Settings', 'Paramètres'],
+  files: ['Files', 'Fichiers', todoPt('Files')],
+  activity: ['Activity', 'Activité', todoPt('Activity')],
+  settings: ['Settings', 'Paramètres', todoPt('Settings')],
 })

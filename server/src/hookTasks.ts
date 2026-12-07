@@ -1,7 +1,7 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto'
 import type { Tx } from './db.js'
 import { safeHref } from './slackIn.js'
-import { say, type Language } from './words.js'
+import { say, type Language, todoPt } from './words.js'
 
 /*
  * What Sentry, Vercel, GitHub Actions or any JSON sends a task hook, read
@@ -69,34 +69,44 @@ export const HOOK_WORDS = (l: Language) =>
       from: [
         (source: string | null, hook: string) => (source ? `From ${source}, through the webhook ${hook}.` : `Through the webhook ${hook}.`),
         (source: string | null, hook: string) => (source ? `Envoyé par ${source}, via le webhook ${hook}.` : `Via le webhook ${hook}.`),
+        todoPt((source: string | null, hook: string) =>
+          source ? `From ${source}, through the webhook ${hook}.` : `Through the webhook ${hook}.`,
+        ),
       ],
       deployFailed: [
         (project: string, where: string) => `Deployment failed: ${project} (${where})`,
         (project: string, where: string) => `Échec du déploiement : ${project} (${where})`,
+        todoPt((project: string, where: string) => `Deployment failed: ${project} (${where})`),
       ],
       runFailed: [
         (workflow: string, branch: string) => `${workflow} failed on ${branch}`,
         (workflow: string, branch: string) => `${workflow} a échoué sur ${branch}`,
+        todoPt((workflow: string, branch: string) => `${workflow} failed on ${branch}`),
       ],
-      project: ['Project', 'Projet'],
-      environment: ['Environment', 'Environnement'],
-      level: ['Level', 'Niveau'],
-      release: ['Release', 'Version'],
-      where: ['Where', 'Emplacement'],
-      target: ['Target', 'Cible'],
-      branch: ['Branch', 'Branche'],
-      commit: ['Commit', 'Commit'],
-      repository: ['Repository', 'Dépôt'],
-      workflow: ['Workflow', 'Workflow'],
-      run: ['Run', 'Exécution'],
-      conclusion: ['Result', 'Résultat'],
-      deployment: ['Deployment', 'Déploiement'],
+      project: ['Project', 'Projet', todoPt('Project')],
+      environment: ['Environment', 'Environnement', todoPt('Environment')],
+      level: ['Level', 'Niveau', todoPt('Level')],
+      release: ['Release', 'Version', todoPt('Release')],
+      where: ['Where', 'Emplacement', todoPt('Where')],
+      target: ['Target', 'Cible', todoPt('Target')],
+      branch: ['Branch', 'Branche', todoPt('Branch')],
+      commit: ['Commit', 'Commit', todoPt('Commit')],
+      repository: ['Repository', 'Dépôt', todoPt('Repository')],
+      workflow: ['Workflow', 'Workflow', todoPt('Workflow')],
+      run: ['Run', 'Exécution', todoPt('Run')],
+      conclusion: ['Result', 'Résultat', todoPt('Result')],
+      deployment: ['Deployment', 'Déploiement', todoPt('Deployment')],
       /* A repeat, kept up to date on the task — "The same error makes one task". */
       again: [
         (n: number, at: string) => `Happened again. ${n} times in all, last on ${at}.`,
         (n: number, at: string) => `S’est reproduit. ${n} fois en tout, la dernière le ${at}.`,
+        todoPt((n: number, at: string) => `Happened again. ${n} times in all, last on ${at}.`),
       ],
-      at: [(day: string, time: string) => `${day} at ${time} UTC`, (day: string, time: string) => `${day} à ${time} UTC`],
+      at: [
+        (day: string, time: string) => `${day} at ${time} UTC`,
+        (day: string, time: string) => `${day} à ${time} UTC`,
+        todoPt((day: string, time: string) => `${day} at ${time} UTC`),
+      ],
     },
     l,
   )

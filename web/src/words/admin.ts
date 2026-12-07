@@ -1,42 +1,68 @@
-import { one, say } from '../data/words.js'
+import { one, say, todoPt } from '../data/words.js'
 
 /** Webhooks, the security log and import — `ui/Admin.tsx`, `ui/AuditLog.tsx`. */
 export const ADMIN = say({
   webhooksHint: [
     'Sends every change in the workspace to a URL. Each delivery is signed, so the receiver can check it came from Tuff.',
     'Envoie chaque modification de l’espace de travail à une URL. Chaque envoi est signé, pour que le destinataire puisse vérifier qu’il vient de Tuff.',
+    todoPt('Sends every change in the workspace to a URL. Each delivery is signed, so the receiver can check it came from Tuff.'),
   ],
-  lastResponse: [(status: number) => `Last response ${status}`, (status: number) => `Dernière réponse ${status}`],
-  noDeliveries: ['No deliveries yet', 'Aucun envoi pour l’instant'],
-  off: ['Off', 'Désactivé'],
+  lastResponse: [
+    (status: number) => `Last response ${status}`,
+    (status: number) => `Dernière réponse ${status}`,
+    todoPt((status: number) => `Last response ${status}`),
+  ],
+  noDeliveries: ['No deliveries yet', 'Aucun envoi pour l’instant', todoPt('No deliveries yet')],
+  off: ['Off', 'Désactivé', todoPt('Off')],
   /* Turned off when the account that made it changed hands. */
-  offFromBefore: ['Off · Made before its account changed hands', 'Désactivé · Créé avant que son compte change de main'],
-  reviveAsk: ['Turn on this webhook?', 'Activer ce webhook ?'],
+  offFromBefore: [
+    'Off · Made before its account changed hands',
+    'Désactivé · Créé avant que son compte change de main',
+    todoPt('Off · Made before its account changed hands'),
+  ],
+  reviveAsk: ['Turn on this webhook?', 'Activer ce webhook ?', todoPt('Turn on this webhook?')],
   reviveSays: [
     (host: string) =>
       `It was made before the account that made it changed hands. Once it’s on, changes in this workspace are sent to ${host}. It gets a new secret, shown once.`,
     (host: string) =>
       `Il a été créé avant que le compte qui l’a créé change de main. Une fois activé, les modifications de cet espace de travail sont envoyées à ${host}. Il reçoit un nouveau secret, affiché une seule fois.`,
+    todoPt(
+      (host: string) =>
+        `It was made before the account that made it changed hands. Once it’s on, changes in this workspace are sent to ${host}. It gets a new secret, shown once.`,
+    ),
   ],
-  turnOff: ['Turn off', 'Désactiver'],
+  turnOff: ['Turn off', 'Désactiver', todoPt('Turn off')],
   /* Off and on again, its events, a test and deleting it. */
-  turnOn: ['Turn on', 'Activer'],
-  events: ['Events', 'Événements'],
-  allEvents: ['All events', 'Tous les événements'],
-  nEvents: [(n: number) => (n === 1 ? '1 event' : `${n} events`), (n: number) => (one(n) ? `${n} événement` : `${n} événements`)],
-  sendTest: ['Send test', 'Envoyer un test'],
+  turnOn: ['Turn on', 'Activer', todoPt('Turn on')],
+  events: ['Events', 'Événements', todoPt('Events')],
+  allEvents: ['All events', 'Tous les événements', todoPt('All events')],
+  nEvents: [
+    (n: number) => (n === 1 ? '1 event' : `${n} events`),
+    (n: number) => (one(n) ? `${n} événement` : `${n} événements`),
+    todoPt((n: number) => (n === 1 ? '1 event' : `${n} events`)),
+  ],
+  sendTest: ['Send test', 'Envoyer un test', todoPt('Send test')],
   /* The receiver's own key. */
-  key: ['Authorization', 'Authorization'],
-  withKey: ['Authorization set', 'Authorization définie'],
-  testSent: ['Test sent. Its response shows here in a moment.', 'Test envoyé. Sa réponse s’affiche ici dans un instant.'],
-  couldntTest: ['Couldn’t send a test. Try again.', 'Impossible d’envoyer un test. Réessayez.'],
-  tooManyTests: ['Too many tests. Try again later.', 'Trop de tests. Réessayez plus tard.'],
-  couldntChange: ['Couldn’t change the webhook. Try again.', 'Impossible de modifier le webhook. Réessayez.'],
-  deleteWebhook: ['Delete', 'Supprimer'],
-  deleteWebhookAsk: ['Delete this webhook?', 'Supprimer ce webhook ?'],
+  key: ['Authorization', 'Authorization', todoPt('Authorization')],
+  withKey: ['Authorization set', 'Authorization définie', todoPt('Authorization set')],
+  testSent: [
+    'Test sent. Its response shows here in a moment.',
+    'Test envoyé. Sa réponse s’affiche ici dans un instant.',
+    todoPt('Test sent. Its response shows here in a moment.'),
+  ],
+  couldntTest: ['Couldn’t send a test. Try again.', 'Impossible d’envoyer un test. Réessayez.', todoPt('Couldn’t send a test. Try again.')],
+  tooManyTests: ['Too many tests. Try again later.', 'Trop de tests. Réessayez plus tard.', todoPt('Too many tests. Try again later.')],
+  couldntChange: [
+    'Couldn’t change the webhook. Try again.',
+    'Impossible de modifier le webhook. Réessayez.',
+    todoPt('Couldn’t change the webhook. Try again.'),
+  ],
+  deleteWebhook: ['Delete', 'Supprimer', todoPt('Delete')],
+  deleteWebhookAsk: ['Delete this webhook?', 'Supprimer ce webhook ?', todoPt('Delete this webhook?')],
   deleteWebhookSays: [
     (url: string) => `Nothing more will be sent to ${url}, and its secret is gone. To pause it instead, turn it off.`,
     (url: string) => `Plus rien ne sera envoyé à ${url}, et son secret est supprimé. Pour le mettre en pause, désactivez-le plutôt.`,
+    todoPt((url: string) => `Nothing more will be sent to ${url}, and its secret is gone. To pause it instead, turn it off.`),
   ],
   /* The events, as the list of them names them. */
   event: [
@@ -84,39 +110,101 @@ export const ADMIN = say({
       'project.member.add': 'Personne ajoutée à un projet',
       'time.log': 'Temps saisi',
     },
+    todoPt({
+      'task.create': 'Task created',
+      'task.update': 'Task changed',
+      'task.delete': 'Task deleted',
+      'task.comment': 'Comment on a task',
+      'post.create': 'Announcement posted',
+      'post.update': 'Announcement edited',
+      'post.delete': 'Announcement deleted',
+      'post.comment': 'Reply to an announcement',
+      'file.create': 'Document created',
+      'file.upload': 'File uploaded',
+      'file.update': 'Document or file changed',
+      'file.delete': 'Document or file deleted',
+      'file.purge': 'Document or file deleted forever',
+      'file.comment': 'Comment on a document',
+      'file.publish': 'Document published',
+      'file.access': 'Who can see a document changed',
+      'project.create': 'Project created',
+      'project.archive': 'Project archived',
+      'project.member.add': 'Someone added to a project',
+      'time.log': 'Time logged',
+    }),
   ],
 
   /* The security log's lines in sentences — what each means, not its code.
      The audit log reads them, beside its own in `audit.ts`. */
-  logToday: ['Today', 'Aujourd’hui'],
-  logYesterday: ['Yesterday', 'Hier'],
-  logSomebody: ['Someone', 'Quelqu’un'],
-  logLogin: [(who: string) => `${who} signed in`, (who: string) => `Connexion de ${who}`],
-  logRegister: [(who: string) => `${who} created an account`, (who: string) => `${who} a créé un compte`],
-  logWorkspace: [(who: string) => `${who} created the workspace`, (who: string) => `${who} a créé l’espace de travail`],
-  logTokenIssued: [(who: string, what: string) => `${who} connected ${what}`, (who: string, what: string) => `${who} a connecté ${what}`],
-  logATool: ['a tool', 'un outil'],
-  logTokenRevoked: [(who: string) => `${who} disconnected a tool`, (who: string) => `${who} a déconnecté un outil`],
+  logToday: ['Today', 'Aujourd’hui', todoPt('Today')],
+  logYesterday: ['Yesterday', 'Hier', todoPt('Yesterday')],
+  logSomebody: ['Someone', 'Quelqu’un', todoPt('Someone')],
+  logLogin: [(who: string) => `${who} signed in`, (who: string) => `Connexion de ${who}`, todoPt((who: string) => `${who} signed in`)],
+  logRegister: [
+    (who: string) => `${who} created an account`,
+    (who: string) => `${who} a créé un compte`,
+    todoPt((who: string) => `${who} created an account`),
+  ],
+  logWorkspace: [
+    (who: string) => `${who} created the workspace`,
+    (who: string) => `${who} a créé l’espace de travail`,
+    todoPt((who: string) => `${who} created the workspace`),
+  ],
+  logTokenIssued: [
+    (who: string, what: string) => `${who} connected ${what}`,
+    (who: string, what: string) => `${who} a connecté ${what}`,
+    todoPt((who: string, what: string) => `${who} connected ${what}`),
+  ],
+  logATool: ['a tool', 'un outil', todoPt('a tool')],
+  logTokenRevoked: [
+    (who: string) => `${who} disconnected a tool`,
+    (who: string) => `${who} a déconnecté un outil`,
+    todoPt((who: string) => `${who} disconnected a tool`),
+  ],
   logInvited: [
     (who: string, role: string) => `${who} invited someone as ${role}`,
     (who: string, role: string) => `${who} a invité quelqu’un comme ${role}`,
+    todoPt((who: string, role: string) => `${who} invited someone as ${role}`),
   ],
-  logJoined: [(who: string, role: string) => `${who} joined as ${role}`, (who: string, role: string) => `${who} a rejoint comme ${role}`],
+  logJoined: [
+    (who: string, role: string) => `${who} joined as ${role}`,
+    (who: string, role: string) => `${who} a rejoint comme ${role}`,
+    todoPt((who: string, role: string) => `${who} joined as ${role}`),
+  ],
   logHandedOver: [
     (who: string, to: string) => `${who} made ${to} the owner`,
     (who: string, to: string) => `${who} a fait de ${to} le propriétaire`,
+    todoPt((who: string, to: string) => `${who} made ${to} the owner`),
   ],
-  logEmail: [(who: string) => `${who} changed their email`, (who: string) => `${who} a changé son e-mail`],
-  logPassword: [(who: string) => `${who} changed their password`, (who: string) => `${who} a changé son mot de passe`],
-  logReset: [(who: string) => `${who} reset their password`, (who: string) => `${who} a réinitialisé son mot de passe`],
+  logEmail: [
+    (who: string) => `${who} changed their email`,
+    (who: string) => `${who} a changé son e-mail`,
+    todoPt((who: string) => `${who} changed their email`),
+  ],
+  logPassword: [
+    (who: string) => `${who} changed their password`,
+    (who: string) => `${who} a changé son mot de passe`,
+    todoPt((who: string) => `${who} changed their password`),
+  ],
+  logReset: [
+    (who: string) => `${who} reset their password`,
+    (who: string) => `${who} a réinitialisé son mot de passe`,
+    todoPt((who: string) => `${who} reset their password`),
+  ],
   logPurged: [
     (who: string, what: string) => `${who} deleted ${what} for good`,
     (who: string, what: string) => `${who} a supprimé ${what} définitivement`,
+    todoPt((who: string, what: string) => `${who} deleted ${what} for good`),
   ],
-  logAProject: ['a project', 'un projet'],
+  logAProject: ['a project', 'un projet', todoPt('a project')],
   logRole: [
     { owner: 'owner', admin: 'admin', member: 'member', guest: 'guest', client: 'client' } as Record<string, string>,
     { owner: 'propriétaire', admin: 'administrateur', member: 'membre', guest: 'invité', client: 'client' } as Record<string, string>,
+    todoPt({ owner: 'owner', admin: 'admin', member: 'member', guest: 'guest', client: 'client' } as Record<string, string>),
   ],
-  logOn: [(browser: string, system: string) => `${browser} on ${system}`, (browser: string, system: string) => `${browser} sur ${system}`],
+  logOn: [
+    (browser: string, system: string) => `${browser} on ${system}`,
+    (browser: string, system: string) => `${browser} sur ${system}`,
+    todoPt((browser: string, system: string) => `${browser} on ${system}`),
+  ],
 })

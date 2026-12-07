@@ -6,7 +6,7 @@ import { about, type Due } from './push.js'
 import { send } from './mail.js'
 import { LINES, remind, remindChosen, shortDay } from './notify.js'
 import { env } from './env.js'
-import { languageFor, one, say, type Language } from './words.js'
+import { HTML_LANG, languageFor, one, say, type Language, todoPt } from './words.js'
 
 /**
  * What runs on a clock rather than on a request — `docs/specs/notifications.md`.
@@ -108,21 +108,32 @@ export function digestLetter(
       subject: [
         (n: number) => (n === 1 ? 'One thing is waiting for you on Tuff' : `${n} things are waiting for you on Tuff`),
         (n: number) => (one(n, 'fr') ? 'Un élément vous attend sur Tuff' : `${n} éléments vous attendent sur Tuff`),
+        todoPt((n: number) => (n === 1 ? 'One thing is waiting for you on Tuff' : `${n} things are waiting for you on Tuff`)),
       ],
       /* A workspace's name is never in a subject: it is what anybody who
          wanted to look like somebody else would choose. */
       subjectBranded: [
         (n: number) => (n === 1 ? 'One thing is waiting for you' : `${n} things are waiting for you`),
         (n: number) => (one(n, 'fr') ? 'Un élément vous attend' : `${n} éléments vous attendent`),
+        todoPt((n: number) => (n === 1 ? 'One thing is waiting for you' : `${n} things are waiting for you`)),
       ],
       hi: [
         (name: string) => `Hi ${name}, this is what you haven’t read yet.`,
         (name: string) => `Bonjour ${name}, voici ce que vous n’avez pas encore lu.`,
+        todoPt((name: string) => `Hi ${name}, this is what you haven’t read yet.`),
       ],
-      more: [(n: number, where: string) => `And ${n} more in ${where}.`, (n: number, where: string) => `Et ${n} de plus dans ${where}.`],
-      stop: ['Stop these emails', 'Ne plus recevoir ces e-mails'],
-      colon: [':', ' :'],
-      daily: ['One email a day, for what you haven’t read.', 'Un e-mail par jour, pour ce que vous n’avez pas lu.'],
+      more: [
+        (n: number, where: string) => `And ${n} more in ${where}.`,
+        (n: number, where: string) => `Et ${n} de plus dans ${where}.`,
+        todoPt((n: number, where: string) => `And ${n} more in ${where}.`),
+      ],
+      stop: ['Stop these emails', 'Ne plus recevoir ces e-mails', todoPt('Stop these emails')],
+      colon: [':', ' :', todoPt(':')],
+      daily: [
+        'One email a day, for what you haven’t read.',
+        'Un e-mail par jour, pour ce que vous n’avez pas lu.',
+        todoPt('One email a day, for what you haven’t read.'),
+      ],
     },
     language,
   )
@@ -139,7 +150,7 @@ export function digestLetter(
     '',
     `— ${signed}`,
   ].join('\n')
-  const html = `<!doctype html><html${language === 'fr' ? ' lang="fr"' : ''}><body style="margin:0;background:#f5f5f7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif">
+  const html = `<!doctype html><html${language === 'en' ? '' : ` lang="${HTML_LANG[language]}"`}><body style="margin:0;background:#f5f5f7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif">
 <table width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:40px 16px">
 <table width="480" cellpadding="0" cellspacing="0" style="max-width:480px;background:#fff;border-radius:16px;padding:32px">
 <tr><td style="font-size:17px;font-weight:600;color:#1d1d1f;padding-bottom:16px">${esc(signed)}</td></tr>

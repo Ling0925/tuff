@@ -10,6 +10,7 @@ import { keepVersion } from '../versions.js'
 import { record } from './activity.js'
 import type { AuthContext } from '../auth/context.js'
 import { todayFor } from '../day.js'
+import { asLanguage, atOf, LOCALES, todoPt, type Language } from '../words.js'
 import { forbidden, isInProject, missing } from './objects.js'
 
 type Vars = { ctx: AuthContext }
@@ -48,7 +49,8 @@ export function memoryNote(s: string): string {
 }
 
 /** The document's name, in the language of whoever connected the agent. */
-export const memoryName = (agent: string, fr: boolean) => (fr ? `Mémoire de ${agent}` : `${agent}’s memory`).slice(0, 300)
+export const memoryName = (agent: string, language: Language) =>
+  ([`${agent}’s memory`, `Mémoire de ${agent}`, todoPt(`${agent}’s memory`)] as const)[atOf(language)].slice(0, 300)
 
 const Said = z.object({
   project_id: z.uuid(),
@@ -72,16 +74,16 @@ class Full extends Error {}
 /** The day the line is dated — the agent's, which is UTC unless it has a
     zone — and the language of whoever connected it, for the date and the
     document's name. */
-async function dayOf(tx: Tx, agentId: string): Promise<{ date: string; fr: boolean; agent: string }> {
+async function dayOf(tx: Tx, agentId: string): Promise<{ date: string; language: Language; agent: string }> {
   const [r] = await tx<{ today: string; language: string; agent: string }[]>`
     select ${todayFor(tx, agentId)}::text as today,
            language_of(g.created_by) as language,
            (select a.name from actor a where a.id = g.actor_id) as agent
     from agent g where g.actor_id = ${agentId}`
-  const fr = r?.language === 'fr'
+  const language = asLanguage(r?.language)
   const day = new Date(`${r?.today ?? new Date().toISOString().slice(0, 10)}T12:00:00Z`)
-  const date = day.toLocaleDateString(fr ? 'fr-FR' : 'en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
-  return { date, fr, agent: r?.agent ?? 'Agent' }
+  const date = day.toLocaleDateString(LOCALES[language], { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
+  return { date, language, agent: r?.agent ?? 'Agent' }
 }
 
 /**
@@ -110,7 +112,7 @@ memory.post('/me/memory', async (c) => {
     const [on] = await tx`
       select 1 from project_member where project_id = ${projectId} and actor_id = ${ctx.actorId} and deleted_at is null`
     if (!on) return 'missing' as const
-    const { date, fr, agent } = await dayOf(tx, ctx.actorId)
+    const { date, language, agent } = await dayOf(tx, ctx.actorId)
     const line = { type: 'paragraph', content: [{ type: 'text', text: `${date} — ${note}` }] }
     const [had] = await tx<{ id: string | null }[]>`select agent_memory_here(${ctx.actorId}, ${projectId}) as id`
 
@@ -120,7 +122,7 @@ memory.post('/me/memory', async (c) => {
       const id = uuidv7()
       await tx`
         insert into file (id, workspace_id, project_id, author_id, name, body, audience)
-        values (${id}, ${ctx.workspaceId}, ${projectId}, ${ctx.actorId}, ${memoryName(agent, fr)},
+        values (${id}, ${ctx.workspaceId}, ${projectId}, ${ctx.actorId}, ${memoryName(agent, language)},
                 ${tx.json(written as never)}, 'project')`
       const [kept] = await tx<{ ok: boolean }[]>`select agent_memory_keep(${projectId}, ${id}) as ok`
       if (!kept?.ok) throw new Refused('stale')

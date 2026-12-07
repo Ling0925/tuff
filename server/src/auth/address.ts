@@ -6,7 +6,7 @@ import { randomInt } from 'node:crypto'
 import { generateToken, hashToken, verifyPassword } from './crypto.js'
 import { secondFactor } from './flows.js'
 import { oidcName } from './oidc.js'
-import { languageFor, say, type Language } from '../words.js'
+import { languageFor, say, type Language, todoPt } from '../words.js'
 
 /**
  * A person's address, changed by them.
@@ -112,34 +112,53 @@ export async function mailCode(
   const language = await languageFor(actorId, screen)
   const w = say(
     {
-      subject: [`${code} is your Tuff code`, `${code} est votre code Tuff`],
-      code: [`Your code is ${code}. It works for ten minutes.`, `Votre code est ${code}. Il est valable dix minutes.`],
+      subject: [`${code} is your Tuff code`, `${code} est votre code Tuff`, todoPt(`${code} is your Tuff code`)],
+      code: [
+        `Your code is ${code}. It works for ten minutes.`,
+        `Votre code est ${code}. Il est valable dix minutes.`,
+        todoPt(`Your code is ${code}. It works for ten minutes.`),
+      ],
       who:
         purpose === 'twofa-off'
           ? [
               'Someone signed in to your Tuff account asked to turn off two-factor authentication. If this wasn’t you, don’t share the code, and sign out your other devices from your account.',
               'Une personne connectée à votre compte Tuff a demandé à désactiver l’authentification à deux facteurs. Si ce n’était pas vous, ne communiquez pas ce code et déconnectez vos autres appareils depuis votre compte.',
+              todoPt(
+                'Someone signed in to your Tuff account asked to turn off two-factor authentication. If this wasn’t you, don’t share the code, and sign out your other devices from your account.',
+              ),
             ]
           : purpose === 'twofa'
             ? [
                 'Someone signed in to your Tuff account asked to turn on two-factor authentication. If this wasn’t you, don’t share the code, and sign out your other devices from your account.',
                 'Une personne connectée à votre compte Tuff a demandé à activer l’authentification à deux facteurs. Si ce n’était pas vous, ne communiquez pas ce code et déconnectez vos autres appareils depuis votre compte.',
+                todoPt(
+                  'Someone signed in to your Tuff account asked to turn on two-factor authentication. If this wasn’t you, don’t share the code, and sign out your other devices from your account.',
+                ),
               ]
             : purpose === 'ways'
               ? [
                   'Someone signed in to your Tuff account asked to add or remove a way to sign in. If this wasn’t you, don’t share the code, and sign out your other devices from your account.',
                   'Une personne connectée à votre compte Tuff a demandé à ajouter ou à retirer un moyen de connexion. Si ce n’était pas vous, ne communiquez pas ce code et déconnectez vos autres appareils depuis votre compte.',
+                  todoPt(
+                    'Someone signed in to your Tuff account asked to add or remove a way to sign in. If this wasn’t you, don’t share the code, and sign out your other devices from your account.',
+                  ),
                 ]
               : purpose === 'mail'
                 ? [
                     'Someone signed in to your Tuff account asked to change how this server sends email. If this wasn’t you, don’t share the code, and sign out your other devices from your account.',
                     'Une personne connectée à votre compte Tuff a demandé à modifier la façon dont ce serveur envoie les e-mails. Si ce n’était pas vous, ne communiquez pas ce code et déconnectez vos autres appareils depuis votre compte.',
+                    todoPt(
+                      'Someone signed in to your Tuff account asked to change how this server sends email. If this wasn’t you, don’t share the code, and sign out your other devices from your account.',
+                    ),
                   ]
                 : [
                     'Someone signed in to your Tuff account asked to delete it or to hand a workspace over. If this wasn’t you, don’t share the code, and sign out your other devices from your account.',
                     'Une personne connectée à votre compte Tuff a demandé à le supprimer ou à transférer un espace de travail. Si ce n’était pas vous, ne communiquez pas ce code et déconnectez vos autres appareils depuis votre compte.',
+                    todoPt(
+                      'Someone signed in to your Tuff account asked to delete it or to hand a workspace over. If this wasn’t you, don’t share the code, and sign out your other devices from your account.',
+                    ),
                   ],
-      open: ['Open Tuff', 'Ouvrir Tuff'],
+      open: ['Open Tuff', 'Ouvrir Tuff', todoPt('Open Tuff')],
     },
     language,
   )
@@ -165,16 +184,21 @@ export async function tellFactorOn(base: string, actorId: string, screen: Langua
       subject: [
         'Two-factor authentication is on for your Tuff account',
         'L’authentification à deux facteurs est activée sur votre compte Tuff',
+        todoPt('Two-factor authentication is on for your Tuff account'),
       ],
       what: [
         'Signing in to your Tuff account now asks for a code from an authenticator app.',
         'La connexion à votre compte Tuff demande maintenant un code d’une application d’authentification.',
+        todoPt('Signing in to your Tuff account now asks for a code from an authenticator app.'),
       ],
       then: [
         'If this wasn’t you, reset your password from the sign-in page within seven days. That turns two-factor authentication off and signs everyone out.',
         'Si ce n’était pas vous, réinitialisez votre mot de passe depuis la page de connexion dans les sept jours. Cela désactive l’authentification à deux facteurs et déconnecte tout le monde.',
+        todoPt(
+          'If this wasn’t you, reset your password from the sign-in page within seven days. That turns two-factor authentication off and signs everyone out.',
+        ),
       ],
-      open: ['Open Tuff', 'Ouvrir Tuff'],
+      open: ['Open Tuff', 'Ouvrir Tuff', todoPt('Open Tuff')],
     },
     language,
   )
@@ -205,20 +229,34 @@ export async function tellWayIn(
     {
       subject:
         what === 'added'
-          ? [`${name} can now sign in to your Tuff account`, `${name} peut maintenant vous connecter à votre compte Tuff`]
-          : [`${name} was removed from your Tuff account`, `${name} a été retiré de votre compte Tuff`],
+          ? [
+              `${name} can now sign in to your Tuff account`,
+              `${name} peut maintenant vous connecter à votre compte Tuff`,
+              todoPt(`${name} can now sign in to your Tuff account`),
+            ]
+          : [
+              `${name} was removed from your Tuff account`,
+              `${name} a été retiré de votre compte Tuff`,
+              todoPt(`${name} was removed from your Tuff account`),
+            ],
       what:
         what === 'added'
           ? [
               `${name}${as} was added as a way to sign in to your Tuff account.`,
               `${name}${as} a été ajouté comme moyen de connexion à votre compte Tuff.`,
+              todoPt(`${name}${as} was added as a way to sign in to your Tuff account.`),
             ]
-          : [`${name}${as} can no longer sign in to your Tuff account.`, `${name}${as} ne peut plus vous connecter à votre compte Tuff.`],
+          : [
+              `${name}${as} can no longer sign in to your Tuff account.`,
+              `${name}${as} ne peut plus vous connecter à votre compte Tuff.`,
+              todoPt(`${name}${as} can no longer sign in to your Tuff account.`),
+            ],
       then: [
         'If this wasn’t you, change your password and sign out your other devices from your account settings.',
         'Si ce n’était pas vous, changez votre mot de passe et déconnectez vos autres appareils depuis les paramètres de votre compte.',
+        todoPt('If this wasn’t you, change your password and sign out your other devices from your account settings.'),
       ],
-      open: ['Open Tuff', 'Ouvrir Tuff'],
+      open: ['Open Tuff', 'Ouvrir Tuff', todoPt('Open Tuff')],
     },
     language,
   )
@@ -269,16 +307,21 @@ export async function sendToNew(base: string, actorId: string, to: string, scree
         subject: [
           'Someone tried to use this email for another Tuff account',
           'Quelqu’un a essayé d’utiliser cette adresse pour un autre compte Tuff',
+          todoPt('Someone tried to use this email for another Tuff account'),
         ],
         what: [
           'Someone asked to change the email of a Tuff account to this address. This address already has an account, so nothing changed.',
           'Quelqu’un a demandé à remplacer l’adresse e-mail d’un compte Tuff par celle-ci. Un compte existe déjà avec cette adresse, donc rien n’a changé.',
+          todoPt(
+            'Someone asked to change the email of a Tuff account to this address. This address already has an account, so nothing changed.',
+          ),
         ],
         then: [
           'If you meant to use this address, sign in with it instead. If this wasn’t you, you don’t need to do anything.',
           'Si vous vouliez utiliser cette adresse, connectez-vous plutôt avec elle. Si ce n’était pas vous, vous n’avez rien à faire.',
+          todoPt('If you meant to use this address, sign in with it instead. If this wasn’t you, you don’t need to do anything.'),
         ],
-        signIn: ['Sign in', 'Se connecter'],
+        signIn: ['Sign in', 'Se connecter', todoPt('Sign in')],
       },
       language,
     )
@@ -292,19 +335,31 @@ export async function sendToNew(base: string, actorId: string, to: string, scree
   const language = await languageFor(actorId, screen)
   const w = say(
     {
-      subject: ['Confirm your new email for Tuff', 'Confirmez votre nouvelle adresse e-mail pour Tuff'],
+      subject: [
+        'Confirm your new email for Tuff',
+        'Confirmez votre nouvelle adresse e-mail pour Tuff',
+        todoPt('Confirm your new email for Tuff'),
+      ],
       what: [
         'Someone asked to change the email of a Tuff account to this address.',
         'Quelqu’un a demandé à remplacer l’adresse e-mail d’un compte Tuff par celle-ci.',
+        todoPt('Someone asked to change the email of a Tuff account to this address.'),
       ],
       then: [
         'Confirm the change to sign in with this address from now on. The link expires in 24 hours. If this wasn’t you, ignore this email and nothing will change.',
         'Confirmez le changement pour vous connecter désormais avec cette adresse. Le lien expire dans 24 heures. Si ce n’était pas vous, ignorez cet e-mail et rien ne changera.',
+        todoPt(
+          'Confirm the change to sign in with this address from now on. The link expires in 24 hours. If this wasn’t you, ignore this email and nothing will change.',
+        ),
       ],
       /* A review: the account that asked can confirm it, so a
          forwarded letter hands the address over. */
-      forward: ['Don’t forward this email to anyone.', 'Ne transférez cet e-mail à personne.'],
-      confirm: ['Confirm the new email', 'Confirmer la nouvelle adresse'],
+      forward: [
+        'Don’t forward this email to anyone.',
+        'Ne transférez cet e-mail à personne.',
+        todoPt('Don’t forward this email to anyone.'),
+      ],
+      confirm: ['Confirm the new email', 'Confirmer la nouvelle adresse', todoPt('Confirm the new email')],
     },
     language,
   )
@@ -322,16 +377,24 @@ export async function sendForApproval(base: string, actorId: string, current: st
   const language = await languageFor(actorId, screen)
   const w = say(
     {
-      subject: ['Approve a new email for your Tuff account', 'Approuvez une nouvelle adresse e-mail pour votre compte Tuff'],
+      subject: [
+        'Approve a new email for your Tuff account',
+        'Approuvez une nouvelle adresse e-mail pour votre compte Tuff',
+        todoPt('Approve a new email for your Tuff account'),
+      ],
       what: [
         `Someone signed in to your Tuff account asked to change its email to ${to}.`,
         `Une personne connectée à votre compte Tuff a demandé à remplacer son adresse e-mail par ${to}.`,
+        todoPt(`Someone signed in to your Tuff account asked to change its email to ${to}.`),
       ],
       then: [
         'If this was you, approve the change and we’ll send a link to the new address to finish. If it wasn’t you, ignore this email and nothing will change. Then go to Account and sign out any devices that aren’t yours.',
         'Si c’était vous, approuvez le changement et nous enverrons un lien à la nouvelle adresse pour terminer. Si ce n’était pas vous, ignorez cet e-mail et rien ne changera. Allez ensuite dans Compte et déconnectez les appareils qui ne sont pas les vôtres.',
+        todoPt(
+          'If this was you, approve the change and we’ll send a link to the new address to finish. If it wasn’t you, ignore this email and nothing will change. Then go to Account and sign out any devices that aren’t yours.',
+        ),
       ],
-      approve: ['Approve the change', 'Approuver le changement'],
+      approve: ['Approve the change', 'Approuver le changement', todoPt('Approve the change')],
     },
     language,
   )
@@ -456,22 +519,31 @@ export async function confirmLink(
     const support = edition.vendor?.support ?? null
     const w = say(
       {
-        subject: ['Your Tuff email was changed', 'L’adresse e-mail de votre compte Tuff a été modifiée'],
+        subject: [
+          'Your Tuff email was changed',
+          'L’adresse e-mail de votre compte Tuff a été modifiée',
+          todoPt('Your Tuff email was changed'),
+        ],
         what: [
           `The email for your Tuff account was changed to ${masked(t.email)}.`,
           `L’adresse e-mail de votre compte Tuff a été remplacée par ${masked(t.email)}.`,
+          todoPt(`The email for your Tuff account was changed to ${masked(t.email)}.`),
         ],
         /* The service's own address, or on your own server its owner — `edition.vendor`. */
         then: support
           ? [
               `If this was you, you don’t need to do anything. If it wasn’t, email ${support} from this address and we’ll change it back.`,
               `Si c’était vous, vous n’avez rien à faire. Sinon, écrivez à ${support} depuis cette adresse et nous rétablirons l’ancienne.`,
+              todoPt(
+                `If this was you, you don’t need to do anything. If it wasn’t, email ${support} from this address and we’ll change it back.`,
+              ),
             ]
           : [
               'If this was you, you don’t need to do anything. If it wasn’t, tell the owner of this server.',
               'Si c’était vous, vous n’avez rien à faire. Sinon, prévenez le propriétaire de ce serveur.',
+              todoPt('If this was you, you don’t need to do anything. If it wasn’t, tell the owner of this server.'),
             ],
-        signIn: ['Sign in', 'Se connecter'],
+        signIn: ['Sign in', 'Se connecter', todoPt('Sign in')],
       },
       language,
     )
@@ -496,21 +568,28 @@ async function tellNewAddress(base: string, actorId: string, to: string, screen:
   const support = edition.vendor?.support ?? null
   const w = say(
     {
-      subject: ['This email now signs in to a Tuff account', 'Cette adresse e-mail permet maintenant de se connecter à un compte Tuff'],
+      subject: [
+        'This email now signs in to a Tuff account',
+        'Cette adresse e-mail permet maintenant de se connecter à un compte Tuff',
+        todoPt('This email now signs in to a Tuff account'),
+      ],
       what: [
         `This address now signs in to the Tuff account ${name}.`,
         `Cette adresse permet maintenant de se connecter au compte Tuff ${name}.`,
+        todoPt(`This address now signs in to the Tuff account ${name}.`),
       ],
       then: support
         ? [
             `If this wasn’t you, don’t use that account, and email ${support} from this address.`,
             `Si ce n’était pas vous, n’utilisez pas ce compte, et écrivez à ${support} depuis cette adresse.`,
+            todoPt(`If this wasn’t you, don’t use that account, and email ${support} from this address.`),
           ]
         : [
             'If this wasn’t you, don’t use that account, and tell the owner of this server.',
             'Si ce n’était pas vous, n’utilisez pas ce compte, et prévenez le propriétaire de ce serveur.',
+            todoPt('If this wasn’t you, don’t use that account, and tell the owner of this server.'),
           ],
-      signIn: ['Sign in', 'Se connecter'],
+      signIn: ['Sign in', 'Se connecter', todoPt('Sign in')],
     },
     language,
   )

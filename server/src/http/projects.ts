@@ -23,7 +23,7 @@ import { rasterOf } from './files.js'
 import { statusByAgent } from '../doing.js'
 import { connectorOf, mayGive, othersSaid, workFromSaid, type WorkFrom } from '../intake.js'
 import { isMoment, pageSize, spendOn } from './limits.js'
-import { LABELS_FR, SAMPLE, SAMPLE_FR, TEMPLATES_FR, doc, listName, type Label } from '../templates.js'
+import { SAMPLE, STARTING, doc, listName, type Label } from '../templates.js'
 import { languageOf, type Language } from '../words.js'
 
 type Vars = { ctx: AuthContext }
@@ -199,10 +199,10 @@ projects.post('/projects', async (c) => {
      * made, and the rest are part of it.
      */
     if (plan) {
-      const fr = language === 'fr' ? TEMPLATES_FR[body.data.template!] : null
+      const said = STARTING[language]?.templates[body.data.template!] ?? null
       const keys = new Map<string, string | null>()
       for (const { title: english, list } of plan.tasks) {
-        const title = fr?.tasks[english] ?? english
+        const title = said?.tasks[english] ?? english
         const key = generateKeyBetween(keys.get(list) ?? null, null)
         keys.set(list, key)
         const taskId = uuidv7()
@@ -215,8 +215,8 @@ projects.post('/projects', async (c) => {
       }
       await tx`
         insert into file (id, workspace_id, project_id, author_id, name, body)
-        values (${uuidv7()}, ${ctx.workspaceId}, ${id}, ${ctx.actorId}, ${(fr?.doc ?? plan.doc).name},
-                ${tx.json(doc(...(fr?.doc ?? plan.doc).body) as never)})`
+        values (${uuidv7()}, ${ctx.workspaceId}, ${id}, ${ctx.actorId}, ${(said?.doc ?? plan.doc).name},
+                ${tx.json(doc(...(said?.doc ?? plan.doc).body) as never)})`
     }
     await record(tx, ctx, 'project.create', { projectId: id, objectType: 'project', objectId: id })
   })
@@ -311,7 +311,7 @@ async function startingLists(tx: Tx, ctx: AuthContext, projectId: string, langua
 }
 
 /**
- * The three labels, in French for somebody who reads it.
+ * The three labels, in French or Portuguese for somebody who reads it.
  *
  * The database gives every project its three as the row goes in, whatever
  * made it (`071_a_label_belongs_to_its_project.sql`), and in English: a
@@ -319,8 +319,9 @@ async function startingLists(tx: Tx, ctx: AuthContext, projectId: string, langua
  * renamed here, in the same transaction, before anybody can see them.
  */
 async function startingLabels(tx: Tx, projectId: string, language: Language): Promise<void> {
-  if (language !== 'fr') return
-  for (const [english, french] of Object.entries(LABELS_FR)) {
+  const said = STARTING[language]
+  if (!said) return
+  for (const [english, french] of Object.entries(said.labels)) {
     if (english === french) continue
     await tx`
       update label set name = ${french}, updated_at = now()
@@ -364,7 +365,7 @@ projects.post('/projects/sample', async (c) => {
       /* Written in French for somebody who reads it, and not translated
          for whoever is put on it after. */
       const language = await languageOf(tx, ctx.actorId)
-      const sample = language === 'fr' ? SAMPLE_FR : SAMPLE
+      const sample = STARTING[language]?.sample ?? SAMPLE
       await tx`
         insert into project (id, workspace_id, name, description, tools, sample)
         values (${id}, ${ctx.workspaceId}, ${sample.name}, ${sample.description},
@@ -385,7 +386,7 @@ projects.post('/projects/sample', async (c) => {
           select id, name from label where project_id = ${id} and deleted_at is null`
         ).map((l) => [l.name, l.id]),
       )
-      const labelled = (l: Label) => labels.get(language === 'fr' ? LABELS_FR[l] : l)
+      const labelled = (l: Label) => labels.get(STARTING[language]?.labels[l] ?? l)
 
       const day = 86_400_000
       const keys = new Map<string, string | null>()

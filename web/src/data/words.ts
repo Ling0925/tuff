@@ -43,7 +43,7 @@
  * they are shown to anybody who would notice.
  */
 
-export type Tongue = 'en' | 'es' | 'fr'
+export type Tongue = 'en' | 'es' | 'fr' | 'pt'
 
 const KEY = 'tongue'
 
@@ -59,7 +59,7 @@ export type Chosen = Tongue | 'system'
 export function readTongue(): Chosen {
   try {
     const v = localStorage.getItem(KEY)
-    return v === 'en' || v === 'es' || v === 'fr' ? v : 'system'
+    return v === 'en' || v === 'es' || v === 'fr' || v === 'pt' ? v : 'system'
   } catch {
     return 'system'
   }
@@ -71,19 +71,21 @@ export function readTongue(): Chosen {
  * The first two letters only. A browser set to `es-419` or `fr-CA` is asking
  * for Spanish or French, and a product with one Spanish does not need to
  * know which one — matching the whole tag would answer English to most of
- * the people who asked for Spanish.
+ * the people who asked for Spanish. The same for Portuguese: the product's
+ * is Brazil's, and a browser set to `pt-PT` reads it too.
  */
 export function fromSystem(): Tongue {
   try {
     const said = (navigator.language || 'en').slice(0, 2).toLowerCase()
-    return said === 'es' || said === 'fr' ? said : 'en'
+    return said === 'es' || said === 'fr' || said === 'pt' ? said : 'en'
   } catch {
     return 'en'
   }
 }
 
 /*
- * The languages the product speaks: English and French.
+ * The languages the product speaks: English, French and Brazilian
+ * Portuguese.
  *
  * The Spanish below is still a draft nobody fluent has read, and a product
  * that greets a Madrid browser in a draft looks unfinished to exactly the
@@ -95,27 +97,39 @@ export function fromSystem(): Tongue {
  * from the machine, and taking a language out of it is how one is held
  * back from people who never asked for it.
  */
-const SPOKEN: readonly Tongue[] = ['en', 'fr']
-const HEARD: readonly Tongue[] = ['en', 'fr']
+const SPOKEN: readonly Tongue[] = ['en', 'fr', 'pt']
+const HEARD: readonly Tongue[] = ['en', 'fr', 'pt']
+
+/** The languages with a spelling of their own on the public site, `/fr/…` and `/pt/…`. */
+export const SITE_TONGUES = ['fr', 'pt'] as const
+export type SiteTongue = (typeof SITE_TONGUES)[number]
+const PREFIX = /^\/(fr|pt)(?=\/|$)/
 
 /** The public site's pages in English: the landing, Help, the comparisons, the legal pages, what changed, the download. */
 const SITE_PAGE = /^\/(welcome|pricing|about|download|compare|alternatives|for|help|privacy|terms|refunds|changelog)(\/|$)/
 
 /**
  * The language a page of the public site is in, which is its address's —
- * `/fr/…` French, the rest English — whoever reads it and whatever they
+ * `/fr/…` French, `/pt/…` Portuguese, the rest English — whoever reads it
+ * and whatever they
  * chose: a link to a page is a link to the words on it, and a search
  * engine has to find the same page at the same address every time. Null
  * for the app's own screens, which speak what the person chose.
  *
- * `/` and `/fr` are the landing only for somebody with no session; for
- * anybody else they are the app.
+ * `/`, `/fr` and `/pt` are the landing only for somebody with no session;
+ * for anybody else they are the app.
  */
 export function siteTongue(path: string, signedIn: boolean): Tongue | null {
-  if (path === '/' || path === '/fr' || path === '/fr/') return signedIn ? null : path === '/' ? 'en' : 'fr'
-  if (/^\/fr\//.test(path)) return 'fr'
+  if (path === '/') return signedIn ? null : 'en'
+  const front = /^\/(fr|pt)\/?$/.exec(path)
+  if (front) return signedIn ? null : (front[1] as SiteTongue)
+  const spelled = /^\/(fr|pt)\//.exec(path)
+  if (spelled) return spelled[1] as SiteTongue
   return SITE_PAGE.test(path) ? 'en' : null
 }
+
+/** An address without its language: `/pt/help/chat` is `/help/chat`, `/fr` is `/`. */
+export const bareOf = (path: string): string => path.replace(PREFIX, '') || '/'
 
 /* Whether this browser holds a session — read here rather than from
    `api.ts`, which reads this module. The same key. */
@@ -146,7 +160,8 @@ export function tongue(): Tongue {
 
 /**
  * Keep a choice: on this device for the screens, and in a cookie for the
- * server, which sends a French browser from `/` to `/fr` only when nothing
+ * server, which sends a French or Portuguese browser from `/` to `/fr` or
+ * `/pt` only when nothing
  * was chosen — somebody who picked English is not sent back each visit.
  */
 export function rememberTongue(to: Chosen): void {
@@ -186,13 +201,13 @@ export function herePath(): string {
 }
 
 /**
- * The same page of the public site in the other language: `/compare/notion`
- * and `/fr/compare/notion`, `/` and `/fr`.
+ * The same page of the public site in another language: `/compare/notion`,
+ * `/fr/compare/notion` and `/pt/compare/notion`; `/`, `/fr` and `/pt`.
  */
 export function inTongue(path: string, to: Tongue): string {
-  const bare = path.replace(/^\/fr(?=\/|$)/, '') || '/'
-  if (to !== 'fr') return bare
-  return bare === '/' ? '/fr' : `/fr${bare}`
+  const bare = bareOf(path)
+  if (to !== 'fr' && to !== 'pt') return bare
+  return bare === '/' ? `/${to}` : `/${to}${bare}`
 }
 
 /**
@@ -204,10 +219,10 @@ export function inTongue(path: string, to: Tongue): string {
 export const APP_STORE = 'https://apps.apple.com/app/id6827503722'
 
 export function site(path: string): string {
-  if (now !== 'fr') return path
+  if (now !== 'fr' && now !== 'pt') return path
   const [bare, hash] = path.split('#') as [string, string | undefined]
   if (bare === '' || (bare !== '/' && !SITE_PAGE.test(bare))) return path
-  return `${inTongue(bare, 'fr')}${hash !== undefined ? `#${hash}` : ''}`
+  return `${inTongue(bare, now)}${hash !== undefined ? `#${hash}` : ''}`
 }
 
 /** The bar across the top, and what hangs off it. */
@@ -245,6 +260,17 @@ const BARS = {
     besideWidth: 'Largeur de la conversation',
     threadWidth: 'Largeur du fil',
   },
+  pt: {
+    search: todoPt('Search'),
+    send: todoPt('Send'),
+    reply: todoPt('Reply'),
+    close: todoPt('Close'),
+    openTheNavigation: todoPt('Open the navigation'),
+    sidebarWidth: todoPt('Sidebar Width'),
+    toolsWidth: todoPt('Tools Width'),
+    besideWidth: todoPt('Conversation Width'),
+    threadWidth: todoPt('Thread Width'),
+  },
 } as const
 
 /** The column down the side, and the screens it reaches. */
@@ -278,6 +304,16 @@ const PLACESES = {
     findOrMakeOne: 'Trouver ou créer une étiquette',
     findSomebody: 'Trouver quelqu’un',
     findASprint: 'Trouver un sprint',
+  },
+  pt: {
+    myTasks: todoPt('My Tasks'),
+    members: todoPt('People & Agents'),
+    project: todoPt('Project'),
+    startAConversation: todoPt('Start a conversation'),
+    goAnywhere: todoPt('Search, or go to a project or screen'),
+    findOrMakeOne: todoPt('Find or create a label'),
+    findSomebody: todoPt('Find someone'),
+    findASprint: todoPt('Find a sprint'),
   },
 } as const
 
@@ -358,6 +394,31 @@ const MAKES = {
     message: 'Message',
     cycleExample: 'Ajouter un sprint',
   },
+  pt: {
+    newTask: todoPt('New task'),
+    newProject: todoPt('New project'),
+    newPost: todoPt('New announcement'),
+    newDocument: todoPt('New document'),
+    newFolder: todoPt('New folder'),
+    newToken: todoPt('New token'),
+    newWebhook: todoPt('New webhook'),
+    addTask: todoPt('Add task'),
+    addLink: todoPt('Add link'),
+    addAList: todoPt('Add a list'),
+    addALabel: todoPt('Add a label'),
+    addSomebody: todoPt('Add someone'),
+    attachAFile: todoPt('Attach a file'),
+    callItWhatItIs: todoPt('Give it a name'),
+    whatIsItAbout: todoPt('What is it about?'),
+    whatIsThisAbout: todoPt('What is this about?'),
+    whatIsItFor: todoPt('What is it for?'),
+    whatGoesInIt: todoPt('What goes in it?'),
+    nameForTheCopy: todoPt('Name for the copy'),
+    subTaskTitle: todoPt('Sub-task title'),
+    writeItHere: todoPt('Write it here.'),
+    message: todoPt('Message'),
+    cycleExample: todoPt('Add a sprint'),
+  },
 } as const
 
 /** A task's own facts — the rows in the panel beside it. */
@@ -398,6 +459,18 @@ const FACTSES = {
     addADescription: 'Ajouter une description',
     addDescription: 'Ajouter une description…',
   },
+  pt: {
+    assignee: todoPt('Assignee'),
+    priority: todoPt('Priority'),
+    labels: todoPt('Labels'),
+    due: todoPt('Due'),
+    start: todoPt('Start'),
+    starts: todoPt('Starts'),
+    cycle: todoPt('Sprint'),
+    role: todoPt('Role'),
+    addADescription: todoPt('Add a description'),
+    addDescription: todoPt('Add description…'),
+  },
 } as const
 
 /** What a project is called and what it looks like. */
@@ -419,6 +492,12 @@ const PROJECTS = {
     itsColour: 'Couleur',
     copyThisProject: 'Copier ce projet',
     workspaceName: 'Nom de l’espace de travail',
+  },
+  pt: {
+    itsMark: todoPt('Icon'),
+    itsColour: todoPt('Colour'),
+    copyThisProject: todoPt('Copy this project'),
+    workspaceName: todoPt('Workspace name'),
   },
 } as const
 
@@ -469,6 +548,21 @@ const WRITINGS = {
     source: 'Source',
     addBlock: 'Ajouter un bloc',
   },
+  pt: {
+    bold: todoPt('Bold'),
+    italic: todoPt('Italic'),
+    underline: todoPt('Underline'),
+    strike: todoPt('Strike'),
+    code: todoPt('Code'),
+    link: todoPt('Link'),
+    quote: todoPt('Quote'),
+    heading: todoPt('Heading'),
+    subheading: todoPt('Subheading'),
+    bulleted: todoPt('Bulleted'),
+    numbered: todoPt('Numbered'),
+    source: todoPt('Source'),
+    addBlock: todoPt('Add a block'),
+  },
 } as const
 
 /** The two things done to anything: change it, or throw it away. */
@@ -476,6 +570,15 @@ const ACTSES = {
   en: { edit: 'Edit', delete: 'Delete', duplicate: 'Duplicate', undo: 'Undo', view: 'View', list: 'List', close: 'Close' },
   es: { edit: 'Editar', delete: 'Eliminar', duplicate: 'Duplicar', undo: 'Deshacer', view: 'Vista', list: 'Lista', close: 'Cerrar' },
   fr: { edit: 'Modifier', delete: 'Supprimer', duplicate: 'Dupliquer', undo: 'Annuler', view: 'Vue', list: 'Liste', close: 'Fermer' },
+  pt: {
+    edit: todoPt('Edit'),
+    delete: todoPt('Delete'),
+    duplicate: todoPt('Duplicate'),
+    undo: todoPt('Undo'),
+    view: todoPt('View'),
+    list: todoPt('List'),
+    close: todoPt('Close'),
+  },
 } as const
 
 /**
@@ -593,6 +696,42 @@ const HEADINGS = {
     none: 'Aucune',
     noCycle: 'Sans sprint',
     importing: 'Importer',
+  },
+  pt: {
+    tasks: todoPt('Tasks'),
+    activity: todoPt('Activity'),
+    settings: todoPt('Settings'),
+    tools: todoPt('Tools'),
+    lists: todoPt('Lists'),
+    cycles: todoPt('Sprints'),
+    comments: todoPt('Comments'),
+    replies: todoPt('Replies'),
+    projects: todoPt('Projects'),
+    everyProject: todoPt('All projects'),
+    notifications: todoPt('Notifications'),
+    tokens: todoPt('Tokens'),
+    webhooks: todoPt('Webhooks'),
+    hours: todoPt('Hours'),
+    bin: todoPt('Bin'),
+    archived: todoPt('Archived'),
+    mentionedIn: todoPt('Mentioned in'),
+    whoIsOnIt: todoPt('People'),
+    theProject: todoPt('The project'),
+    useAsATemplate: todoPt('Use as a template'),
+    archiveAndDelete: todoPt('Archive and delete'),
+    securityLog: todoPt('Audit log'),
+    signedIn: todoPt('Signed in'),
+    signIn: todoPt('Sign in'),
+    signOut: todoPt('Sign out'),
+    newWorkspace: todoPt('New workspace'),
+    invitationsOut: todoPt('Pending invitations'),
+    onThem: todoPt('Open tasks'),
+    messageSomebody: todoPt('Message someone'),
+    quietFrom: todoPt('Quiet from'),
+    nobody: todoPt('Nobody'),
+    none: todoPt('None'),
+    noCycle: todoPt('No sprint'),
+    importing: todoPt('Import'),
   },
 } as const
 
@@ -755,6 +894,56 @@ const MOREY = {
     newTaskTip: 'Nouvelle tâche — c',
     make: 'Créer',
   },
+  pt: {
+    addCycle: todoPt('Add sprint'),
+    addSubTask: todoPt('Add a sub-task'),
+    addSomebody: todoPt('Add someone'),
+    allFiles: todoPt('All files'),
+    allOfIt: todoPt('All of it'),
+    archive: todoPt('Archive'),
+    assign: todoPt('Assign'),
+    assigned: todoPt('Assigned'),
+    backToTheLetter: todoPt('Remove picture'),
+    backToTheChannel: todoPt('Back to the channel'),
+    backToTheMark: todoPt('Remove picture'),
+    backToTheProject: todoPt('Back to the project'),
+    cancel: todoPt('Cancel'),
+    clear: todoPt('Clear'),
+    create: todoPt('Create'),
+    deleteTask: todoPt('Delete task'),
+    duplicateTask: todoPt('Duplicate task'),
+    subscribe: todoPt('Subscribe'),
+    subscribed: todoPt('Subscribed'),
+    history: todoPt('History'),
+    language: todoPt('Language'),
+    logTime: todoPt('Log time'),
+    makeALink: todoPt('Create a link'),
+    makeATask: todoPt('Create a task'),
+    markAllRead: todoPt('Mark all as read'),
+    newChannel: todoPt('New channel'),
+    openTheFile: todoPt('Open the file'),
+    save: todoPt('Save'),
+    putItBack: todoPt('Unarchive'),
+    remove: todoPt('Remove'),
+    removeTheList: todoPt('Remove the list'),
+    reset: todoPt('Reset'),
+    seeTheProjects: todoPt('See your projects'),
+    setUp: todoPt('Set up'),
+    showMeOne: todoPt('Send a test'),
+    status: todoPt('Status'),
+    upload: todoPt('Upload'),
+    watching: todoPt('Watching'),
+    yourPicture: todoPt('Your picture'),
+    profile: todoPt('Profile'),
+    subTasks: todoPt('Sub-tasks'),
+    twoFactor: todoPt('Two-factor'),
+    loading: todoPt('Loading…'),
+    pickAPerson: todoPt('Pick a person…'),
+    onlyHere: todoPt('Only on this device.'),
+    searchTip: todoPt('Search — ⌘K'),
+    newTaskTip: todoPt('New task — c'),
+    make: todoPt('Create'),
+  },
 } as const
 
 /**
@@ -894,10 +1083,73 @@ const SAYSES = {
     chat: 'Discussion',
     time: 'Temps',
   },
+  pt: {
+    nothingHereYet: todoPt('Nothing here yet.'),
+    nobodyByThatName: todoPt('No one found.'),
+    deleted: todoPt('Deleted'),
+    sortedBy: todoPt('Sorted by'),
+    nothingPostedYet: todoPt('No announcements yet.'),
+    nothingSaidYet: todoPt('No messages yet.'),
+    nothingLogged: todoPt('No time logged yet.'),
+    nothingWaiting: todoPt('No notifications.'),
+    nothingYet: todoPt('Nothing yet.'),
+    nothingOpenHere: todoPt('No open tasks here.'),
+    nothingHappenedHere: todoPt('No activity yet.'),
+    noProjectsYet: todoPt('No projects yet.'),
+    noConversations: todoPt('No conversations.'),
+    noChannelHere: todoPt('No channel here.'),
+    noLabelsYet: todoPt('No labels yet.'),
+    noneYet: todoPt('None yet.'),
+    none: todoPt('None.'),
+    pickSomebody: todoPt('Pick someone to see their profile.'),
+    whenSomethingNeedsYou: todoPt('When something needs you, it shows up here.'),
+    projectNotHere: todoPt('Project not found.'),
+    mayBeInAnother: todoPt('It may have been deleted, or it may be in another project.'),
+    mayBeOneYouAreNotOn: todoPt('It may have been deleted, or you may not have access to it.'),
+    clearedOutAfterThirty: todoPt('Projects here are deleted for good after 30 days.'),
+    copyItNow: todoPt('Copy it now. You won’t see it again.'),
+    singleUse: todoPt('Works once and expires. You won’t see it again.'),
+    couldNotMakeIt: todoPt('Couldn’t create it. Try again.'),
+    addToAuthenticator: todoPt(
+      'Scan this code with your authenticator app, or add the key under it, then enter the 6-digit code it shows.',
+    ),
+    everyDeliverySigned: todoPt('Each delivery is signed. The signature covers its timestamp, ID and body.'),
+    tooBigToSend: todoPt('too large to upload'),
+    people: todoPt('People'),
+    storage: todoPt('Storage'),
+    browserWouldNotDraw: todoPt('Your browser didn’t show it. Notifications are no longer allowed for this site.'),
+    nothingToDrawWith: todoPt('Turn on notifications first.'),
+    tellMeAboutChat: todoPt('Also notify me about chat messages'),
+    enterToKeep: todoPt('Enter to save · Escape to cancel'),
+    nothingIsNumber: todoPt('Nothing here has the number'),
+    chat: todoPt('Chat'),
+    time: todoPt('Time'),
+  },
 } as const
 
 /** The language this page was built in — read once, like everything above. */
 export const now = tongue()
+
+/**
+ * Which of a triple `[en, fr, pt]` this page reads. The dormant Spanish
+ * reads the English, as it always has outside its own dictionaries.
+ */
+export const AT: 0 | 1 | 2 = now === 'fr' ? 1 : now === 'pt' ? 2 : 0
+
+/** The page's language as `<html lang>`, `hreflang` and a feed name it: the Portuguese is Brazil's. */
+export const HTML_LANG = now === 'fr' ? 'fr' : now === 'pt' ? 'pt-BR' : 'en'
+
+/**
+ * Portuguese not written yet: the English, standing in the third place of a
+ * triple until a translator replaces the whole call with the Portuguese.
+ * It says the
+ * English, so a page built before the translation reads as it did; and
+ * `web/test/portuguese.test.ts` fails while one is left anywhere in the
+ * repository, so none goes live by accident.
+ */
+export function todoPt<T>(en: T): T {
+  return en
+}
 
 /**
  * The locale dates and numbers are written in, so a month is named in the
@@ -906,22 +1158,25 @@ export const now = tongue()
  * to American English was not asking for "Mar 3" on a screen that says
  * "Sprint" and "Colour".
  */
-export const LOCALE = now === 'fr' ? 'fr-FR' : 'en-GB'
+export const LOCALE = now === 'fr' ? 'fr-FR' : now === 'pt' ? 'pt-BR' : 'en-GB'
 
 /**
  * The locale a time of day is written in. English leaves it to the machine,
- * which knows whether its person reads "14:05" or "2:05 PM"; French writes
- * the twenty-four hours, whatever the machine was set up for.
+ * which knows whether its person reads "14:05" or "2:05 PM"; French and
+ * Brazilian Portuguese write the twenty-four hours, whatever the machine
+ * was set up for.
  */
-export const CLOCK: string[] = now === 'fr' ? ['fr-FR'] : []
+export const CLOCK: string[] = now === 'fr' ? ['fr-FR'] : now === 'pt' ? ['pt-BR'] : []
 
 const SHORT_MONTHS = {
   en: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'],
   fr: ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'],
+  /* CLDR's pt-BR abbreviations. */
+  pt: ['jan.', 'fev.', 'mar.', 'abr.', 'mai.', 'jun.', 'jul.', 'ago.', 'set.', 'out.', 'nov.', 'dez.'],
 }
 
 /**
- * `5 Oct`, `5 oct.` — a day and its month, and the year when asked for.
+ * `5 Oct`, `5 oct.`, `5 de out.` — a day and its month, and the year when asked for.
  *
  * Written out rather than left to `toLocaleDateString`, which in British
  * English has started saying "Sept", and a product that wrote "Sep" for a
@@ -929,13 +1184,15 @@ const SHORT_MONTHS = {
  * reader. The long form has no such quirk and is the locale's own.
  */
 export function dayMonth(d: Date, year = false): string {
-  const months = SHORT_MONTHS[now === 'fr' ? 'fr' : 'en']
+  const months = SHORT_MONTHS[now === 'fr' || now === 'pt' ? now : 'en']
+  /* Portuguese joins them with "de", as CLDR's pt-BR does: 5 de out. de 2026. */
+  if (now === 'pt') return `${d.getDate()} de ${months[d.getMonth()]}${year ? ` de ${d.getFullYear()}` : ''}`
   /* The first of the month is "1er" in French. */
   const day = now === 'fr' && d.getDate() === 1 ? '1er' : String(d.getDate())
   return `${day} ${months[d.getMonth()]}${year ? ` ${d.getFullYear()}` : ''}`
 }
 
-/** `5 October`, `5 octobre`, and the year when asked for. */
+/** `5 October`, `5 octobre`, `5 de outubro`, and the year when asked for. */
 export function dayMonthLong(d: Date, year = false): string {
   const said = d.toLocaleDateString(LOCALE, { day: 'numeric', month: 'long', ...(year ? { year: 'numeric' } : {}) })
   /* "1er novembre": the locale writes the first of the month as any other day. */
@@ -943,23 +1200,23 @@ export function dayMonthLong(d: Date, year = false): string {
 }
 
 /**
- * A screen's own words, each with its French beside it.
+ * A screen's own words, each with its French and its Portuguese beside it.
  *
- * `{ save: ['Save', 'Enregistrer'] }` — the English first and the French
- * next to it on the same line, because the person reading the French is
- * reading it against the English, and two blocks a screen apart is how a
- * key gets one language and not the other. A sentence with something in it
- * is a function, and the French one takes the same arguments — the type
- * says so, so a word missing in one language is a build that fails rather
- * than a screen that shows a key.
+ * `{ save: ['Save', 'Enregistrer', 'Salvar'] }` — the English first and the
+ * others after it on the same line, because the person reading the French
+ * or the Portuguese is reading it against the English, and two blocks a
+ * screen apart is how a key gets one language and not the other. A sentence
+ * with something in it is a function, and the others take the same
+ * arguments — the type says so, so a word missing in one language is a
+ * build that fails rather than a screen that shows a key.
  *
  * The grouped dictionaries above came first and keep their three columns;
  * everything lifted out since lives under `web/src/words/`, a file a
  * screen.
  */
-export function say<T extends Record<string, unknown>>(words: { [K in keyof T]: readonly [T[K], NoInfer<T[K]>] }): T {
+export function say<T extends Record<string, unknown>>(words: { [K in keyof T]: readonly [T[K], NoInfer<T[K]>, NoInfer<T[K]>] }): T {
   const out = {} as T
-  const at = now === 'fr' ? 1 : 0
+  const at = AT
   for (const k in words) out[k] = words[k][at]
   return out
 }
@@ -975,9 +1232,11 @@ export const onLinuxApp = (): boolean =>
 
 /**
  * One or many. French counts nothing and one as one — "0 tâche", "1 tâche",
- * "2 tâches" — and English counts only one as one.
+ * "2 tâches" — and so does Brazilian Portuguese (CLDR's `one` for pt is
+ * i = 0..1: "0 tarefa", "1 tarefa", "2 tarefas"); English counts only one
+ * as one.
  */
-export const one = (n: number): boolean => (now === 'fr' ? Math.abs(n) < 2 : n === 1)
+export const one = (n: number): boolean => (now === 'fr' || now === 'pt' ? Math.abs(n) < 2 : n === 1)
 
 /** Names in a line as either tongue writes a choice: *Claude Code, Codex or Grok Build* — `or` is the tongue's own word. */
 export const orList = (names: readonly string[], or: string): string =>
@@ -996,7 +1255,8 @@ export const SAYS = SAYSES[now]
 
 /** What each language calls itself, for the switch. */
 export const TONGUES: { id: Chosen; said: string }[] = [
-  { id: 'system', said: now === 'fr' ? 'Système' : 'System' },
+  { id: 'system', said: (['System', 'Système', todoPt('System')] as const)[AT] },
   { id: 'en', said: 'English' },
   { id: 'fr', said: 'Français' },
+  { id: 'pt', said: 'Português (Brasil)' },
 ]

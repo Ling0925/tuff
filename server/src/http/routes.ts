@@ -79,7 +79,7 @@ import { comments } from './objects.js'
 import { approvals } from './approvals.js'
 import { pullMerge } from './pullMerge.js'
 import { push } from './push.js'
-import { frenchError, heard } from '../words.js'
+import { errorIn, heard } from '../words.js'
 import { yourData } from './yourdata.js'
 import { NO_WORKSPACE_YET, nowhere } from './nowhere.js'
 import { oauth, oauthApi } from './oauth.js'
@@ -224,12 +224,13 @@ edition.headers(app)
 /*
  * An error's message in the language the screen showing it speaks.
  * After every handler rather than inside each: the
- * English stays where it is written, and the French is looked up by it.
+ * English stays where it is written, and the French or Portuguese is looked up by it.
  * The code is the contract and is never touched.
  */
 app.use('*', async (c, next) => {
   await next()
-  if (c.res.status < 400 || heard(c) !== 'fr') return
+  const language = heard(c)
+  if (c.res.status < 400 || language === 'en') return
   if (!c.res.headers.get('content-type')?.includes('application/json')) return
   const body = (await c.res
     .clone()
@@ -239,7 +240,7 @@ app.use('*', async (c, next) => {
   if (typeof message !== 'string') return
   const headers = new Headers(c.res.headers)
   headers.delete('content-length')
-  c.res = new Response(JSON.stringify({ ...body, error: { ...body!.error, message: frenchError(message) } }), {
+  c.res = new Response(JSON.stringify({ ...body, error: { ...body!.error, message: errorIn(message, language) } }), {
     status: c.res.status,
     headers,
   })
@@ -993,7 +994,7 @@ app.patch('/api/me', async (c) => {
     .object({
       title: z.string().max(80).nullable().optional(),
       name: z.string().max(200).optional(),
-      language: z.enum(['en', 'fr']).nullable().optional(),
+      language: z.enum(['en', 'fr', 'pt']).nullable().optional(),
     })
     .safeParse(await c.req.json().catch(() => ({})))
   if (!body.success) return c.json({ error: { code: 'invalid' } }, 400)

@@ -9,7 +9,10 @@ import { Said } from './rights.jsx'
 
 /** `2026-12` as a person says it: `December`, `décembre`. */
 const monthOf = (month: string) =>
-  new Date(`${month}-01T00:00:00Z`).toLocaleDateString(now === 'fr' ? 'fr-FR' : 'en-US', { month: 'long', timeZone: 'UTC' })
+  new Date(`${month}-01T00:00:00Z`).toLocaleDateString(now === 'fr' ? 'fr-FR' : now === 'pt' ? 'pt-BR' : 'en-US', {
+    month: 'long',
+    timeZone: 'UTC',
+  })
 
 /** What a figure typed in a field says: a whole number of tokens, dollars to the cent, or nothing. */
 const tokensIn = (typed: string): number | null => {

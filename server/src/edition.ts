@@ -129,6 +129,8 @@ export const edition: Edition = {
   hosts: null,
   errorsFr: {},
   errorsFrLike: [],
+  errorsPt: {},
+  errorsPtLike: [],
   operators: false,
   /* The first account owns the server and sign-up is closed after it. */
   instance: true,

@@ -138,6 +138,9 @@ export type Edition = {
    */
   errorsFr: Record<string, string>
   errorsFrLike: [RegExp, (m: RegExpExecArray) => string][]
+  /** And their Portuguese, the same way. */
+  errorsPt: Record<string, string>
+  errorsPtLike: [RegExp, (m: RegExpExecArray) => string][]
   /** Whether the deployment's operators (`OPERATORS`, `/admin`) exist at all. */
   operators: boolean
   /**
@@ -250,12 +253,12 @@ export type Edition = {
   operatorRefusal: Refusal | null
   /**
    * The lines of the owners' letters that name a plan — a workspace handed
-   * over, a workspace deleted by its owner — in English and French; null
+   * over, a workspace deleted by its owner — in English, French and Portuguese; null
    * where there are no plans, and the core's own lines are sent.
    */
   planMail: {
-    took: readonly [(where: string) => string, (where: string) => string]
-    deletedMine: readonly [(place: string) => string, (place: string) => string]
+    took: readonly [(where: string) => string, (where: string) => string, (where: string) => string]
+    deletedMine: readonly [(place: string) => string, (place: string) => string, (place: string) => string]
   } | null
   /** The worker's loops of its own; `turned` is when the core's last came round. */
   jobs(w: { turned: () => number }): Job[]

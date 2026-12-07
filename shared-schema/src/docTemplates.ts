@@ -5,9 +5,9 @@ import { z } from 'zod'
  *
  * Here and not in the endpoint for the reason the project templates are
  * (`templates.ts`): the server makes the document, the web names the
- * choice, and an agent's tool lists the keys. One copy of each, in both
- * languages side by side, so a template added in English without its
- * French fails `contract.test.ts` rather than reaching a French workspace.
+ * choice, and an agent's tool lists the keys. One copy of each, in every
+ * language side by side, so a template added in English without its
+ * French or Portuguese fails the build rather than reaching that workspace.
  *
  * `{date}` and `{project}` are filled when the document is made — the day
  * it is where its maker is, and the project it is made in.
@@ -25,7 +25,16 @@ export type TemplateBlock =
 
 type Written = { readonly name: string; readonly said: string; readonly blocks: readonly TemplateBlock[] }
 
-export const DOC_TEMPLATES: Record<DocTemplate, { readonly en: Written; readonly fr: Written }> = {
+/**
+ * Portuguese not written yet: the English, until a translator replaces the
+ * call. `web/test/portuguese.test.ts` fails
+ * while one is left in the repository.
+ */
+function todoPt<T>(en: T): T {
+  return en
+}
+
+export const DOC_TEMPLATES: Record<DocTemplate, { readonly en: Written; readonly fr: Written; readonly pt: Written }> = {
   brief: {
     en: {
       name: 'Brief',
@@ -69,6 +78,27 @@ export const DOC_TEMPLATES: Record<DocTemplate, { readonly en: Written; readonly
         ['ul', ['Responsable : …', 'Valide : …']],
       ],
     },
+    pt: {
+      name: todoPt('Brief'),
+      said: todoPt('What we’re making, for whom, and how we’ll know it worked.'),
+      blocks: [
+        ['callout', '💡', 'grey', todoPt('One page: what we’re making, for whom, and how we’ll know it worked.')],
+        ['h', todoPt('Background')],
+        ['p', todoPt('What prompted this, in two or three sentences.')],
+        ['h', todoPt('Goal')],
+        ['p', todoPt('The one outcome this work is for.')],
+        ['h', todoPt('Audience')],
+        ['p', todoPt('Who it’s for, and what they need from it.')],
+        ['h', todoPt('Scope')],
+        ['ul', [todoPt('In: …'), todoPt('Out: …')]],
+        ['h', todoPt('Deliverables')],
+        ['ul', [todoPt('…')]],
+        ['h', todoPt('Timeline')],
+        ['ul', [todoPt('Start: {date}'), todoPt('Review: …'), todoPt('Delivery: …')]],
+        ['h', todoPt('Contacts')],
+        ['ul', [todoPt('Owner: …'), todoPt('Signs off: …')]],
+      ],
+    },
   },
   meeting: {
     en: {
@@ -103,6 +133,23 @@ export const DOC_TEMPLATES: Record<DocTemplate, { readonly en: Written; readonly
         ['ul', ['…']],
         ['h', 'Actions'],
         ['ul', ['Qui — quoi — pour quand']],
+      ],
+    },
+    pt: {
+      name: todoPt('Meeting notes {date}'),
+      said: todoPt('Who came, what was said, what was decided, who does what.'),
+      blocks: [
+        ['p', todoPt('{project} · {date}')],
+        ['h', todoPt('Attendees')],
+        ['ul', [todoPt('…')]],
+        ['h', todoPt('Agenda')],
+        ['ol', [todoPt('…')]],
+        ['h', todoPt('Notes')],
+        ['p', todoPt('…')],
+        ['h', todoPt('Decisions')],
+        ['ul', [todoPt('…')]],
+        ['h', todoPt('Action items')],
+        ['ul', [todoPt('Who — what — by when')]],
       ],
     },
   },
@@ -141,6 +188,24 @@ export const DOC_TEMPLATES: Record<DocTemplate, { readonly en: Written; readonly
         ['h', 'Questions ouvertes'],
         ['ul', ['…']],
         ['toggle', 'Autres pistes envisagées', 'Ce qui a été considéré, et pourquoi ce n’est pas retenu.'],
+      ],
+    },
+    pt: {
+      name: todoPt('Spec'),
+      said: todoPt('The problem, the proposal, and what is still open.'),
+      blocks: [
+        ['callout', 'ℹ️', 'blue', todoPt('Status: draft · Owner: … · {date}')],
+        ['h', todoPt('Problem')],
+        ['p', todoPt('What is wrong today, and for whom.')],
+        ['h', todoPt('Goals')],
+        ['ul', [todoPt('…')]],
+        ['h', todoPt('Non-goals')],
+        ['ul', [todoPt('…')]],
+        ['h', todoPt('Proposal')],
+        ['p', todoPt('How it will work, step by step.')],
+        ['h', todoPt('Open questions')],
+        ['ul', [todoPt('…')]],
+        ['toggle', todoPt('Alternatives considered'), todoPt('What else was weighed, and why not.')],
       ],
     },
   },
@@ -183,6 +248,25 @@ export const DOC_TEMPLATES: Record<DocTemplate, { readonly en: Written; readonly
         ['ul', ['…']],
       ],
     },
+    pt: {
+      name: todoPt('Client report {date}'),
+      said: todoPt('Where things stand, what’s next, and what we need from them.'),
+      blocks: [
+        ['p', todoPt('{project} · {date}')],
+        ['h', todoPt('Summary')],
+        ['callout', '✅', 'green', todoPt('Where things stand, in one sentence.')],
+        ['h', todoPt('Done since the last report')],
+        ['ul', [todoPt('…')]],
+        ['h', todoPt('In progress')],
+        ['ul', [todoPt('…')]],
+        ['h', todoPt('Next')],
+        ['ul', [todoPt('…')]],
+        ['h', todoPt('Risks and blockers')],
+        ['callout', '⚠️', 'yellow', todoPt('Anything that could move a date, and what we’re doing about it.')],
+        ['h', todoPt('What we need from you')],
+        ['ul', [todoPt('…')]],
+      ],
+    },
   },
 }
 
@@ -192,7 +276,7 @@ const words = (text: string): Node[] => (text ? [{ type: 'text', text }] : [])
 const para = (text: string): Node => ({ type: 'paragraph', content: words(text) })
 
 /** A built-in template as the editor's document, in a language, not yet filled. */
-export function templateDoc(key: DocTemplate, language: 'en' | 'fr'): { name: string; body: Node } {
+export function templateDoc(key: DocTemplate, language: 'en' | 'fr' | 'pt'): { name: string; body: Node } {
   const t = DOC_TEMPLATES[key][language]
   const content = t.blocks.map((b): Node => {
     switch (b[0]) {

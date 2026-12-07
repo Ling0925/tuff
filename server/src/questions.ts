@@ -2,7 +2,7 @@ import { v7 as uuidv7 } from 'uuid'
 import type { Tx } from './db.js'
 import type { AuthContext } from './auth/context.js'
 import { LINES, doer, notify } from './notify.js'
-import { languageOf, say, type Language } from './words.js'
+import { languageOf, say, type Language, todoPt } from './words.js'
 
 /**
  * A question with choices. A comment on a
@@ -143,14 +143,16 @@ const CHAIN = (l: Language) =>
       said: [
         'Agents handed this task back and forth 3 times in a row, so I stopped here. Take a look.',
         'Des agents se sont passé cette tâche 3 fois de suite, je me suis donc arrêté ici. Jetez-y un œil.',
+        todoPt('Agents handed this task back and forth 3 times in a row, so I stopped here. Take a look.'),
       ],
       /* A pipeline of lists going round. */
       passes: [
         'Agents passed this task between lists 8 times without anybody stepping in, so I stopped here. Take a look.',
         'Des agents se sont passé cette tâche d’une liste à l’autre 8 fois sans que personne n’intervienne, je me suis donc arrêté ici. Jetez-y un œil.',
+        todoPt('Agents passed this task between lists 8 times without anybody stepping in, so I stopped here. Take a look.'),
       ],
-      goOn: ['Let them go on', 'Les laisser continuer'],
-      mine: ['I’ll take it from here', 'Je m’en occupe'],
+      goOn: ['Let them go on', 'Les laisser continuer', todoPt('Let them go on')],
+      mine: ['I’ll take it from here', 'Je m’en occupe', todoPt('I’ll take it from here')],
     },
     l,
   )
