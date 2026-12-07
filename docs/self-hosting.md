@@ -402,7 +402,7 @@ Everything else goes out only once you set it up:
 | `fcm.googleapis.com`, `oauth2.googleapis.com` | `FCM_SERVICE_ACCOUNT` is set | Pushes to Android phones. |
 | `challenges.cloudflare.com` | The Turnstile keys are set | A project's public feedback page loads Turnstile there, and the server checks each message with it. |
 | `api.klipy.com` | `KLIPY_API_KEY` is set | Sent by the browser, not the server, when somebody uses the GIF button: what they type, a random id kept in that browser (not the account), and which GIF they sent. The GIFs load from `static.klipy.com`. |
-| `api.linear.app`, `app.asana.com`, `api.plane.so`, `api.clickup.com`, `api.github.com`, your Jira site | Somebody imports from there | Requests made with the token that person pastes, during the import only. |
+| `api.linear.app`, `uploads.linear.app`, `app.asana.com`, `api.plane.so`, `api.clickup.com`, `api.github.com`, your Jira site | Somebody imports from there | Requests made with the token that person pastes, during the import only. |
 | `planefs-uploads.s3.amazonaws.com` | Somebody imports from Plane Cloud with *Bring attachments* on | Plane's files, at the signed addresses Plane's API answers, with no key. |
 | `t<workspace>.p.clickup-attachments.com` | Somebody imports from ClickUp with *Bring attachments* on | ClickUp's files, at the addresses ClickUp's API answers for that ClickUp workspace, with no token. |
 
