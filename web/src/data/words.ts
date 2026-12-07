@@ -98,7 +98,10 @@ export function fromSystem(): Tongue {
  * back from people who never asked for it.
  */
 const SPOKEN: readonly Tongue[] = ['en', 'fr', 'pt']
-const HEARD: readonly Tongue[] = ['en', 'fr', 'pt']
+/* Portuguese is spoken to whoever chooses it and not yet heard from a
+   browser: the translation is the machines' until a native speaker has
+   read it. */
+const HEARD: readonly Tongue[] = ['en', 'fr']
 
 /** The languages with a spelling of their own on the public site, `/fr/…` and `/pt/…`. */
 export const SITE_TONGUES = ['fr', 'pt'] as const
@@ -160,8 +163,7 @@ export function tongue(): Tongue {
 
 /**
  * Keep a choice: on this device for the screens, and in a cookie for the
- * server, which sends a French or Portuguese browser from `/` to `/fr` or
- * `/pt` only when nothing
+ * server, which sends a French browser from `/` to `/fr` only when nothing
  * was chosen — somebody who picked English is not sent back each visit.
  */
 export function rememberTongue(to: Chosen): void {
