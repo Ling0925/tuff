@@ -15,7 +15,7 @@ const { githubWork } = await import('../src/githubWork.js')
 const { installationToken } = await import('../src/github.js')
 const { startSession } = await import('../src/auth/flows.js')
 const { closeRealtime } = await import('../src/realtime.js')
-const { asTableOwner, closeDb, makeOwner, makeProject, addPerson, severalOn, withActor, uuidv7 } = await import('./helpers.js')
+const { alone, asTableOwner, closeDb, makeOwner, makeProject, addPerson, severalOn, withActor, uuidv7 } = await import('./helpers.js')
 
 /*
  * After the merge.
@@ -57,23 +57,24 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
 }) as typeof fetch
 
 const sign = (body: string) => `sha256=${createHmac('sha256', 'test-secret').update(body).digest('hex')}`
-const hook = (event: string, payload: unknown, signature?: string) => {
+const hook = (event: string, payload: unknown, signature?: string, delivery = uuidv7()) => {
   const body = JSON.stringify(payload)
   return app.request('/hooks/github', {
     method: 'POST',
     headers: {
       'content-type': 'application/json',
       'x-github-event': event,
-      'x-github-delivery': uuidv7(),
+      'x-github-delivery': delivery,
       'x-hub-signature-256': signature ?? sign(body),
     },
     body,
   })
 }
-/* A webhook, and the worker applying it. */
+/* A webhook, and the worker applying it — one test file at a time
+   (`alone` in helpers.ts), so it is applied when this returns. */
 const told = async (event: string, payload: unknown) => {
   assert.equal((await hook(event, payload)).status, 202)
-  await githubWork(50, '0')
+  await alone('github', () => githubWork(50, '0'))
 }
 
 async function send(method: string, path: string, token: string, body?: unknown) {
@@ -231,9 +232,10 @@ test('merged on github.com: the approval naming it folds, an unused Approve is s
   await told('pull_request', { action: 'opened', ...s.pr(7) })
 
   // A forged signature is refused, and nothing is queued.
-  const forged = await hook('pull_request', s.merged(7, sha('b')), 'sha256=00')
+  const delivery = uuidv7()
+  const forged = await hook('pull_request', s.merged(7, sha('b')), 'sha256=00', delivery)
   assert.equal(forged.status, 403)
-  assert.equal(await githubWork(50, '0'), 0)
+  assert.equal((await asTableOwner()`select 1 from github_event where id = ${delivery}`).length, 0)
 
   // Closed without merging changes nothing.
   await told('pull_request', { action: 'closed', ...s.pr(7, { state: 'closed' }) })
