@@ -270,6 +270,10 @@ function overKeptMode(r: Route): Route {
   return r
 }
 
+/* The address a step was taken from, kept on the step: what `back` in
+   `useRoute` reads to tell a close that is a step back from one that is not. */
+const cameFrom = (): { from: string } => ({ from: location.pathname + location.search })
+
 /**
  * Somewhere new, from outside the shell — what `go` does inside it, for the
  * one place that moves the screen without owning it: a task made in the
@@ -283,7 +287,7 @@ export function goTo(to: Route): void {
   /* From a workspace's own domain, another workspace is usetuff.com's. */
   const away = leaveFor(next)
   if (away) return location.assign(away)
-  history.pushState(null, '', next)
+  history.pushState(cameFrom(), '', next)
   noteMode(parse(next))
   for (const said of listeners) said()
 }
@@ -630,6 +634,7 @@ export function useRoute(): {
   route: Route
   go: (r: Route) => void
   replace: (r: Route) => void
+  back: (r: Route) => void
 } {
   const [route, setRoute] = useState<Route>(() => {
     const r = parse(location.href)
@@ -682,11 +687,31 @@ export function useRoute(): {
        navigation to the same path at usetuff.com. */
     const away = leaveFor(next)
     if (away) return location.assign(away)
-    history.pushState(null, '', next)
+    history.pushState(cameFrom(), '', next)
     const r = parse(next)
     noteMode(r)
     setRoute(r)
   }, [])
+
+  /*
+   * Closing something — a task back to its list — is a step back when the
+   * list is the step it was opened from. It was a step forward to the
+   * list, so Back after it opened the task again, and the history read
+   * list, task, list (issue 3 on the public repository). Opened from
+   * anywhere else — a link, a notification, the next task — it is a step
+   * to the list, as before.
+   */
+  const back = useCallback(
+    (to: Route) => {
+      const next = withBeside(format(overKeptMode(to)))
+      if ((history.state as { from?: string } | null)?.from === next) {
+        history.back()
+        return
+      }
+      go(to)
+    },
+    [go],
+  )
 
   const replace = useCallback((r: Route) => {
     const next = withRun(withBeside(format(r)))
@@ -698,7 +723,7 @@ export function useRoute(): {
     setRoute(now)
   }, [])
 
-  return { route, go, replace }
+  return { route, go, replace, back }
 }
 
 /*

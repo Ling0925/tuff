@@ -112,7 +112,7 @@ export type TasksProps = {
       status?: string | undefined
       list?: string | null | undefined
     },
-    how?: 'settle',
+    how?: 'settle' | 'back',
   ) => void
   /** Whose work "mine" means. */
   meId: string
@@ -558,9 +558,10 @@ export function Tasks({
         }}
         onPrev={pageTo(before)}
         onNext={pageTo(after)}
+        /* Back to the list, as a step back when it was opened from it. */
         onClose={() => {
           setTriageStart(null)
-          setOpen(null)
+          onNavigate({ objectId: null }, 'back')
         }}
         /* Every write there goes through this list's own: its row moves
            with the screen and the answer settles it in place. The project

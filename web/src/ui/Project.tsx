@@ -122,7 +122,7 @@ export type ProjectProps = {
       /** The time log under the settings, and its days; absent leaves it. */
       timeLog?: TimeSpan | undefined
     },
-    how?: 'settle',
+    how?: 'settle' | 'back',
   ) => void
   /** Whose echo to ignore on the socket. */
   meId: string

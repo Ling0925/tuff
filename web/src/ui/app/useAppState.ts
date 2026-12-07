@@ -42,7 +42,7 @@ export function useAppState() {
    * first time the back button is pressed — so there is one, and it is the
    * one people can copy out of the browser and send to somebody.
    */
-  const { route, go: navigate, replace } = useRoute()
+  const { route, go: navigate, replace, back } = useRoute()
   /*
    * Two addresses are something over a screen rather than a screen of
    * their own: search, and what is addressed to you.
@@ -292,6 +292,7 @@ export function useAppState() {
     route,
     navigate,
     replace,
+    back,
     phone,
     under,
     beneath,

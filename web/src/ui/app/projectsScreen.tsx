@@ -19,6 +19,7 @@ export function projectsScreen({
   projects,
   navigate,
   replace,
+  back,
   beneath,
   view,
   rooms,
@@ -35,7 +36,10 @@ export function projectsScreen({
   project,
   reloadRooms,
   canCreate,
-}: Pick<AppState, 'projects' | 'navigate' | 'replace' | 'beneath' | 'view' | 'rooms' | 'loaded' | 'revision' | 'found' | 'notes'> & {
+}: Pick<
+  AppState,
+  'projects' | 'navigate' | 'replace' | 'back' | 'beneath' | 'view' | 'rooms' | 'loaded' | 'revision' | 'found' | 'notes'
+> & {
   me: NonNullable<AppState['me']>
 } & Pick<AppLoad, 'load'> &
   Pick<AppPlace, 'onProject' | 'look' | 'at' | 'key' | 'carriedAt'> &
@@ -239,7 +243,8 @@ export function projectsScreen({
               /* A default the screen settled on — which room the Chat tab
                    opened on — is the same place said more precisely, not a
                    step for back to walk through. */
-              ;(how === 'settle' ? replace : navigate)({
+              /* A close that is a step back from where it was opened. */
+              ;(how === 'settle' ? replace : how === 'back' ? back : navigate)({
                 view: 'projects',
                 projectId: was,
                 ...(tool ? { tool } : {}),
