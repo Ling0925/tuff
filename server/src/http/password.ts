@@ -7,7 +7,7 @@ import { hashPassword } from '../auth/crypto.js'
 import { letter, send } from '../mail.js'
 import { origin } from './access.js'
 import { reask } from './limits.js'
-import { heard, languageFor, say, todoPt } from '../words.js'
+import { heard, languageFor, say } from '../words.js'
 
 type Vars = { ctx: AuthContext }
 
@@ -75,22 +75,18 @@ password.post('/me/password', async (c) => {
   const language = await languageFor(ctx.actorId, heard(c))
   const w = say(
     {
-      subject: [
-        'Your Tuff password was changed',
-        'Le mot de passe de votre compte Tuff a été modifié',
-        todoPt('Your Tuff password was changed'),
-      ],
+      subject: ['Your Tuff password was changed', 'Le mot de passe de votre compte Tuff a été modifié', 'A senha do seu Tuff foi alterada'],
       what: [
         'The password for your Tuff account was just changed, and your other devices were signed out.',
         'Le mot de passe de votre compte Tuff vient d’être modifié, et vos autres appareils ont été déconnectés.',
-        todoPt('The password for your Tuff account was just changed, and your other devices were signed out.'),
+        'A senha da sua conta do Tuff acabou de ser alterada, e a sessão foi encerrada nos seus outros dispositivos.',
       ],
       then: [
         'If this wasn’t you, reset your password now and check the devices under Account.',
         'Si ce n’était pas vous, réinitialisez votre mot de passe maintenant et vérifiez les appareils dans Compte.',
-        todoPt('If this wasn’t you, reset your password now and check the devices under Account.'),
+        'Se não foi você, redefina sua senha agora e confira os dispositivos em Conta.',
       ],
-      reset: ['Reset password', 'Réinitialiser le mot de passe', todoPt('Reset password')],
+      reset: ['Reset password', 'Réinitialiser le mot de passe', 'Redefinir senha'],
     },
     language,
   )

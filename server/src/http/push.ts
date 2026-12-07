@@ -8,7 +8,7 @@ import { reachable, sayToDesktop, sendTo, vapidPublicKey, type DeviceKind } from
 import { freshPushKey } from '../pushKey.js'
 import { apnsConfigured, apnsEndpoint, askPhone, phones } from '../apns.js'
 import { askAndroid, fcmConfigured } from '../fcm.js'
-import { heard, languageFor, say, todoPt } from '../words.js'
+import { heard, languageFor, say } from '../words.js'
 
 type Vars = { ctx: AuthContext }
 export const push = new Hono<{ Variables: Vars }>()
@@ -235,7 +235,7 @@ push.post('/push/test', async (c) => {
       reach: [
         'Notifications reach this device.',
         'Les notifications arrivent sur cet appareil.',
-        todoPt('Notifications reach this device.'),
+        'As notificações chegam a este dispositivo.',
       ],
     },
     await languageFor(ctx.actorId, heard(c)),

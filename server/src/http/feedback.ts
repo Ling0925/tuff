@@ -13,7 +13,7 @@ import { env } from '../env.js'
 import { letter, send } from '../mail.js'
 import { notify } from '../notify.js'
 import { linkFor } from '../storage.js'
-import { heard, say, type Language, todoPt } from '../words.js'
+import { heard, say, type Language } from '../words.js'
 import { record } from './activity.js'
 import { fromOurPage, machineOf, networksOf } from './machine.js'
 import { attempt, clientOf, fromInside, spendOn } from './limits.js'
@@ -100,24 +100,24 @@ const MAIL = (language: Language) =>
       /* Neutral, and from Tuff: a page's name in the From or the subject
          would let anybody with a page write "PayPal" where an inbox
          puts its trust. The name is in the body only. */
-      subject: ['Confirm your request', 'Confirmez votre demande', todoPt('Confirm your request')],
+      subject: ['Confirm your request', 'Confirmez votre demande', 'Confirme seu pedido'],
       /* Never what they wrote: a mail from our address carries no text a
          stranger chose. The confirm page shows it, to whoever opens the link. */
       asked: [
         (page: string) => `Someone using this address sent a request on the ${page} feedback page.`,
         (page: string) => `Quelqu’un a envoyé une demande depuis cette adresse sur la page de retours de ${page}.`,
-        todoPt((page: string) => `Someone using this address sent a request on the ${page} feedback page.`),
+        (page: string) => `Alguém usando este endereço enviou um pedido na página de feedback de ${page}.`,
       ],
       why: [
         'Open the link to see it and confirm it, so the team gets it. The link works for two days.',
         'Ouvrez le lien pour la voir et la confirmer, afin que l’équipe la reçoive. Le lien est valable deux jours.',
-        todoPt('Open the link to see it and confirm it, so the team gets it. The link works for two days.'),
+        'Abra o link para ver e confirmar o pedido, para que a equipe o receba. O link vale por dois dias.',
       ],
-      button: ['Confirm request', 'Confirmer la demande', todoPt('Confirm request')],
+      button: ['Confirm request', 'Confirmer la demande', 'Confirmar pedido'],
       notYou: [
         'If you didn’t ask for this, ignore this email.',
         'Si vous n’avez rien demandé, ignorez cet e-mail.',
-        todoPt('If you didn’t ask for this, ignore this email.'),
+        'Se você não pediu isso, ignore este e-mail.',
       ],
     },
     language,
@@ -128,11 +128,7 @@ const MAIL = (language: Language) =>
 const ARRIVED = (language: Language) =>
   say(
     {
-      line: [
-        'New request from the feedback page',
-        'Nouvelle demande depuis la page de retours',
-        todoPt('New request from the feedback page'),
-      ],
+      line: ['New request from the feedback page', 'Nouvelle demande depuis la page de retours', 'Novo pedido na página de feedback'],
     },
     language,
   ).line

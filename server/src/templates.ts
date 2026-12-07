@@ -1,6 +1,6 @@
 import type { z } from 'zod'
 import type { Priority, ProjectTemplate } from '@tracker/shared-schema'
-import { todoPt, type Language } from './words.js'
+import { type Language } from './words.js'
 
 /** The body shape every written thing in the product shares. */
 export const doc = (...paragraphs: string[]) => ({
@@ -426,23 +426,23 @@ export const SAMPLE_FR: Sample = {
 /*
  * What a project starts with, for somebody who reads Portuguese.
  * As the French above: chosen once, by whoever
- * makes the project, and the project's own text after. Each `todoPt` is the
- * English until a translator writes it; the sample's tasks are named in its
- * chat and comments by their Portuguese titles, as the French's are.
+ * makes the project, and the project's own text after. The sample's tasks
+ * are named in its chat and comments by their Portuguese titles, as the
+ * French's are.
  */
 export const LISTS_PT: Record<List, string> = {
-  Backlog: todoPt('Backlog'),
-  Todo: todoPt('Todo'),
-  'In Progress': todoPt('In Progress'),
-  'In Review': todoPt('In Review'),
-  Done: todoPt('Done'),
-  Canceled: todoPt('Canceled'),
+  Backlog: 'Backlog',
+  Todo: 'A fazer',
+  'In Progress': 'Em andamento',
+  'In Review': 'Em revisão',
+  Done: 'Concluído',
+  Canceled: 'Cancelado',
 }
 
 export const LABELS_PT: Record<Label, string> = {
-  Bug: todoPt('Bug'),
-  Feature: todoPt('Feature'),
-  Improvement: todoPt('Improvement'),
+  Bug: 'Bug',
+  Feature: 'Recurso',
+  Improvement: 'Melhoria',
 }
 
 export const TEMPLATES_PT: Record<
@@ -451,202 +451,190 @@ export const TEMPLATES_PT: Record<
 > = {
   launch: {
     tasks: {
-      'Write the launch brief': todoPt('Write the launch brief'),
-      'Set the launch date': todoPt('Set the launch date'),
-      'Invite the team to this project': todoPt('Invite the team to this project'),
-      'List what has to be ready': todoPt('List what has to be ready'),
-      'Draft the announcement': todoPt('Draft the announcement'),
-      'Plan the launch day': todoPt('Plan the launch day'),
-      'Review the results a week after': todoPt('Review the results a week after'),
+      'Write the launch brief': 'Escrever o briefing do lançamento',
+      'Set the launch date': 'Definir a data de lançamento',
+      'Invite the team to this project': 'Convidar a equipe para este projeto',
+      'List what has to be ready': 'Listar o que precisa estar pronto',
+      'Draft the announcement': 'Rascunhar o comunicado',
+      'Plan the launch day': 'Planejar o dia do lançamento',
+      'Review the results a week after': 'Avaliar os resultados uma semana depois',
     },
     doc: {
-      name: todoPt('Launch brief'),
-      body: [
-        todoPt('What we’re launching, and who it’s for.'),
-        todoPt('The date, and what has to be true by then.'),
-        todoPt('How we’ll know it worked.'),
-      ],
+      name: 'Briefing do lançamento',
+      body: ['O que estamos lançando e para quem.', 'A data e o que precisa estar pronto até lá.', 'Como vamos saber que deu certo.'],
     },
   },
   client: {
     tasks: {
-      'Hold the kick-off call': todoPt('Hold the kick-off call'),
-      'Write the scope and the timeline': todoPt('Write the scope and the timeline'),
-      'Share the plan with the client': todoPt('Share the plan with the client'),
-      'Make the first draft': todoPt('Make the first draft'),
-      'Collect the client’s feedback': todoPt('Collect the client’s feedback'),
-      'Deliver the final version': todoPt('Deliver the final version'),
-      'Send the invoice': todoPt('Send the invoice'),
+      'Hold the kick-off call': 'Fazer a reunião de kickoff',
+      'Write the scope and the timeline': 'Escrever o escopo e o cronograma',
+      'Share the plan with the client': 'Compartilhar o plano com o cliente',
+      'Make the first draft': 'Fazer a primeira versão',
+      'Collect the client’s feedback': 'Reunir o feedback do cliente',
+      'Deliver the final version': 'Entregar a versão final',
+      'Send the invoice': 'Enviar a fatura',
     },
     doc: {
-      name: todoPt('Scope and timeline'),
-      body: [
-        todoPt('What the client asked for, in their words.'),
-        todoPt('What’s included, and what isn’t.'),
-        todoPt('The dates, and who signs off.'),
-      ],
+      name: 'Escopo e cronograma',
+      body: ['O que o cliente pediu, com as palavras dele.', 'O que está incluído e o que não está.', 'As datas e quem aprova.'],
     },
   },
   sprint: {
     tasks: {
-      'Plan the sprint': todoPt('Plan the sprint'),
-      'Write the sprint goal': todoPt('Write the sprint goal'),
-      'Sort the backlog': todoPt('Sort the backlog'),
-      'Check in with the team mid-sprint': todoPt('Check in with the team mid-sprint'),
-      'Review what shipped': todoPt('Review what shipped'),
-      'Hold the retrospective': todoPt('Hold the retrospective'),
+      'Plan the sprint': 'Planejar o sprint',
+      'Write the sprint goal': 'Escrever o objetivo do sprint',
+      'Sort the backlog': 'Organizar o backlog',
+      'Check in with the team mid-sprint': 'Alinhar com a equipe no meio do sprint',
+      'Review what shipped': 'Revisar o que foi entregue',
+      'Hold the retrospective': 'Fazer a retrospectiva',
     },
     doc: {
-      name: todoPt('Sprint goal'),
-      body: [todoPt('The one thing this sprint is for.'), todoPt('What done looks like.'), todoPt('What we’re leaving for next time.')],
+      name: 'Objetivo do sprint',
+      body: ['A única coisa para a qual este sprint existe.', 'Como fica quando está concluído.', 'O que vamos deixar para a próxima vez.'],
     },
   },
 }
 
 export const SAMPLE_PT: Sample = {
-  name: todoPt('Sample project'),
-  description: todoPt('A sample to look around in. Delete it when you’re done.'),
+  name: 'Projeto de exemplo',
+  description: 'Um exemplo para você explorar. Exclua quando terminar.',
   tasks: [
     {
-      title: todoPt('Collect feedback from the first users'),
+      title: 'Reunir feedback dos primeiros usuários',
       list: 'Backlog',
       label: 'Improvement',
       body: [
-        todoPt('Talk to five people who signed up in the first week. What did they try first, and where did they stop?'),
-        todoPt('Write what you hear in a doc in this project, one heading per person, and link it here.'),
+        'Converse com cinco pessoas que se cadastraram na primeira semana. O que elas tentaram primeiro e onde pararam?',
+        'Escreva o que você ouvir em um documento deste projeto, um título por pessoa, e coloque o link aqui.',
       ],
     },
     {
-      title: todoPt('Try a dark version of the homepage'),
+      title: 'Testar uma versão escura da página inicial',
       list: 'Backlog',
       label: 'Feature',
       priority: 'low',
-      body: [todoPt('A quick experiment, not a redesign: the same page on a dark background, to see whether the screenshots read better.')],
+      body: [
+        'Um experimento rápido, sem redesenhar nada: a mesma página com fundo escuro, para ver se as capturas de tela ficam mais legíveis.',
+      ],
     },
     {
-      title: todoPt('Fix the sign-in button on small screens'),
+      title: 'Corrigir o botão de entrar em telas pequenas',
       list: 'Todo',
       label: 'Bug',
       priority: 'high',
       dueIn: 1,
       body: [
-        todoPt('On phones narrower than 360 pixels the button runs off the edge of the screen.'),
-        todoPt('Check it on the smallest iPhone and an older Android before closing this.'),
+        'Em celulares com menos de 360 pixels de largura, o botão passa da borda da tela.',
+        'Teste no menor iPhone e em um Android mais antigo antes de fechar esta tarefa.',
       ],
     },
     {
-      title: todoPt('Write the release notes'),
+      title: 'Escrever as notas da versão',
       list: 'Todo',
       priority: 'medium',
       dueIn: 3,
       body: [
-        todoPt('Short and plain: what changed, and why it matters to the people reading.'),
-        todoPt('Lead with the new pricing page, then the smaller fixes in a list.'),
+        'Curtas e simples: o que mudou e por que isso importa para quem lê.',
+        'Comece pela nova página de preços e depois liste as correções menores.',
       ],
     },
     {
-      title: todoPt('Plan the next sprint'),
+      title: 'Planejar o próximo sprint',
       list: 'Todo',
       dueIn: 7,
       body: [
-        todoPt('Go through the backlog together and pick what fits in two weeks.'),
-        todoPt('Anything without an owner by the end of the meeting goes back to the backlog.'),
+        'Revisem o backlog juntos e escolham o que cabe em duas semanas.',
+        'O que estiver sem responsável no fim da reunião volta para o backlog.',
       ],
     },
     {
-      title: todoPt('Redesign the pricing page'),
+      title: 'Redesenhar a página de preços',
       list: 'In Progress',
       label: 'Feature',
       priority: 'high',
       dueIn: 2,
       body: [
-        todoPt('Three plans side by side, with the yearly price under the monthly one.'),
-        todoPt('Keep the page to one screen on a laptop. The questions people ask go in an FAQ under the plans.'),
+        'Três planos lado a lado, com o preço anual abaixo do mensal.',
+        'A página deve caber em uma tela de notebook. As perguntas que as pessoas fazem vão para um FAQ abaixo dos planos.',
       ],
-      parts: [
-        { title: todoPt('Draft the layout'), done: true },
-        { title: todoPt('Write the copy') },
-        { title: todoPt('Review it with the team') },
-      ],
+      parts: [{ title: 'Rascunhar o layout', done: true }, { title: 'Escrever os textos' }, { title: 'Revisar com a equipe' }],
     },
     {
-      title: todoPt('Update the help center'),
+      title: 'Atualizar a central de ajuda',
       list: 'In Progress',
       label: 'Improvement',
       priority: 'medium',
       dueIn: -1,
       body: [
-        todoPt('Three articles still show the old pricing. Replace the screenshots and the numbers.'),
-        todoPt('This one is a day late — it can go out with the release notes.'),
+        'Três artigos ainda mostram os preços antigos. Substitua as capturas de tela e os valores.',
+        'Esta está um dia atrasada — pode sair junto com as notas da versão.',
       ],
     },
     {
-      title: todoPt('Set up the project'),
+      title: 'Configurar o projeto',
       list: 'Done',
       doneDaysAgo: 3,
-      body: [todoPt('Lists, labels and the team chat. Everyone who works on the launch is on the project.')],
+      body: ['Listas, etiquetas e o chat da equipe. Todos que trabalham no lançamento estão no projeto.'],
     },
     {
-      title: todoPt('Pick the colour palette'),
+      title: 'Escolher a paleta de cores',
       list: 'Done',
       label: 'Feature',
       doneDaysAgo: 2,
-      body: [todoPt('One accent, two greys and a red for errors. The values are in the design file.')],
+      body: ['Uma cor de destaque, dois cinzas e um vermelho para erros. Os valores estão no arquivo de design.'],
     },
     {
-      title: todoPt('Move the blog to the new domain'),
+      title: 'Mudar o blog para o novo domínio',
       list: 'Done',
       doneDaysAgo: 1,
-      body: [todoPt('Old addresses redirect to the new ones, so links people shared still work.')],
+      body: ['Os endereços antigos redirecionam para os novos, então os links que as pessoas compartilharam continuam funcionando.'],
     },
     {
-      title: todoPt('Add a live chat widget'),
+      title: 'Adicionar um chat ao vivo no site',
       list: 'Canceled',
       label: 'Feature',
       doneDaysAgo: 4,
-      body: [todoPt('Dropped for now: an email address answered within a day is enough at this size.')],
+      body: ['Deixado de lado por enquanto: um e-mail respondido em até um dia basta no nosso tamanho.'],
     },
   ],
   doc: {
-    name: todoPt('How this project is organised'),
+    name: 'Como este projeto está organizado',
     body: [
-      todoPt(
-        'Tasks hold the work. Each list is a stage — Backlog, Todo, In Progress, In Review, Done — and a task moves through them. Switch between the list and the board at the top of Tasks.',
-      ),
-      todoPt('Chat is the project’s channel. Mention a task with # and a person with @.'),
-      todoPt('Docs hold documents like this one, files you upload and links.'),
-      todoPt('Announcements are for news and decisions everyone on the project should see.'),
-      todoPt('This is a sample. Delete it from the bar at the top of the project when you’re done.'),
+      'As tarefas guardam o trabalho. Cada lista é uma etapa — Backlog, A fazer, Em andamento, Em revisão, Concluído — e uma tarefa passa por elas. Alterne entre a lista e o quadro no topo de Tarefas.',
+      'O Chat é o canal do projeto. Mencione uma tarefa com # e uma pessoa com @.',
+      'Documentos reúne documentos como este, arquivos enviados e links.',
+      'Comunicados servem para notícias e decisões que todos no projeto devem ver.',
+      'Este é um exemplo. Exclua pela barra no topo do projeto quando terminar.',
     ],
   },
   chat: [
-    { ago: 50, text: todoPt('Morning! Starting on the pricing page redesign today.') },
-    { ago: 49, text: todoPt('The plan and the parts are here:'), task: todoPt('Redesign the pricing page') },
+    { ago: 50, text: 'Bom dia! Começando hoje o redesenho da página de preços.' },
+    { ago: 49, text: 'O plano e as etapas estão aqui:', task: 'Redesenhar a página de preços' },
     {
       ago: 30,
-      text: todoPt('Should the yearly price come first, or the monthly?'),
-      reply: { ago: 29, text: todoPt('Monthly first, yearly under it — the way the layout draft has it.') },
+      text: 'O preço anual vem primeiro ou o mensal?',
+      reply: { ago: 29, text: 'O mensal primeiro e o anual embaixo — como está no rascunho do layout.' },
     },
     {
       ago: 26,
-      text: todoPt('Before Tuesday:'),
-      list: [todoPt('Copy for the three plans'), todoPt('New screenshots for the help center'), todoPt('Release notes')],
+      text: 'Antes de terça:',
+      list: ['Textos dos três planos', 'Novas capturas de tela para a central de ajuda', 'Notas da versão'],
     },
-    { ago: 6, text: todoPt('Quick one before lunch —'), task: todoPt('Fix the sign-in button on small screens') },
-    { ago: 2, text: todoPt('The layout is done. Copy next, then a review with everyone on Thursday.') },
+    { ago: 6, text: 'Uma coisa rápida antes do almoço —', task: 'Corrigir o botão de entrar em telas pequenas' },
+    { ago: 2, text: 'O layout está pronto. Agora os textos, depois uma revisão com todo mundo na quinta.' },
   ],
   comments: [
-    { task: todoPt('Redesign the pricing page'), ago: 28, text: todoPt('Layout draft is in Docs. Copy is the next part.') },
+    { task: 'Redesenhar a página de preços', ago: 28, text: 'O rascunho do layout está em Documentos. Os textos são a próxima etapa.' },
     {
-      task: todoPt('Fix the sign-in button on small screens'),
+      task: 'Corrigir o botão de entrar em telas pequenas',
       ago: 5,
-      text: todoPt('Reproduced on a 320-pixel screen. The padding is fixed, not relative.'),
+      text: 'Reproduzido em uma tela de 320 pixels. O espaçamento é fixo, não relativo.',
     },
-    { task: todoPt('Update the help center'), ago: 20, text: todoPt('Two of the three articles are done.') },
+    { task: 'Atualizar a central de ajuda', ago: 20, text: 'Dois dos três artigos estão prontos.' },
   ],
   post: {
-    title: todoPt('The new pricing page goes live next week'),
-    body: [todoPt('We’re launching the new pricing page next Tuesday.'), todoPt('What’s left is in In Progress on the board.')],
+    title: 'A nova página de preços entra no ar na semana que vem',
+    body: ['Vamos lançar a nova página de preços na próxima terça.', 'O que falta está em Em andamento, no quadro.'],
   },
 }
 

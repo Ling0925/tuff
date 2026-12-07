@@ -9,7 +9,7 @@ import { asAuth } from '../db.js'
 import { edition } from '../edition.js'
 import { env, PLAIN_ADDRESS } from '../env.js'
 import { letter, mailOn, mailSetup, oneLine, send } from '../mail.js'
-import { heard, say, todoPt } from '../words.js'
+import { heard, say } from '../words.js'
 import { origin } from './access.js'
 import { attempt, clientOf, metaOf, spendOn } from './limits.js'
 import { clearMail, mailChanged, MailInput, refusalBody, saveMail } from './mailSettings.js'
@@ -117,13 +117,13 @@ setup.post('/setup/mail/test', async (c) => {
   if (!(await spendOn(`setup-letter:${clientOf(c)}`, 5, 900))) return c.json(tooMany, 429)
   const w = say(
     {
-      subject: ['A test email from Tuff', 'Un e-mail de test de Tuff', todoPt('A test email from Tuff')],
+      subject: ['A test email from Tuff', 'Un e-mail de test de Tuff', 'Um e-mail de teste do Tuff'],
       line: [
         'Email from your Tuff server works. You sent this from the setup screen.',
         'L’envoi d’e-mails de votre serveur Tuff fonctionne. Vous l’avez envoyé depuis l’écran de configuration.',
-        todoPt('Email from your Tuff server works. You sent this from the setup screen.'),
+        'O envio de e-mails do seu servidor Tuff funciona. Você enviou este e-mail pela tela de configuração.',
       ],
-      open: ['Open Tuff', 'Ouvrir Tuff', todoPt('Open Tuff')],
+      open: ['Open Tuff', 'Ouvrir Tuff', 'Abrir o Tuff'],
     },
     heard(c),
   )

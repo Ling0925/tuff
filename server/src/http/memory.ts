@@ -10,7 +10,7 @@ import { keepVersion } from '../versions.js'
 import { record } from './activity.js'
 import type { AuthContext } from '../auth/context.js'
 import { todayFor } from '../day.js'
-import { asLanguage, atOf, LOCALES, todoPt, type Language } from '../words.js'
+import { asLanguage, atOf, LOCALES, type Language } from '../words.js'
 import { forbidden, isInProject, missing } from './objects.js'
 
 type Vars = { ctx: AuthContext }
@@ -50,7 +50,7 @@ export function memoryNote(s: string): string {
 
 /** The document's name, in the language of whoever connected the agent. */
 export const memoryName = (agent: string, language: Language) =>
-  ([`${agent}’s memory`, `Mémoire de ${agent}`, todoPt(`${agent}’s memory`)] as const)[atOf(language)].slice(0, 300)
+  ([`${agent}’s memory`, `Mémoire de ${agent}`, `Memória de ${agent}`] as const)[atOf(language)].slice(0, 300)
 
 const Said = z.object({
   project_id: z.uuid(),

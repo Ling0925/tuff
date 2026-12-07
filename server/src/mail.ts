@@ -6,7 +6,7 @@ import { sql } from './db.js'
 import { env, PLAIN_ADDRESS, readMailFrom, type MailSender } from './env.js'
 import { edition } from './edition.js'
 import { mailServerAddress } from './outbound.js'
-import { atOf, HTML_LANG, todoPt, type Language } from './words.js'
+import { atOf, HTML_LANG, type Language } from './words.js'
 
 /**
  * Mail, through Resend's HTTP API on the service and through the team's own
@@ -592,7 +592,7 @@ export function letter(lines: string[], button: { label: string; url: string }, 
     [
       'If the button doesn’t work, open this link:',
       'Si le bouton ne fonctionne pas, ouvrez ce lien :',
-      todoPt('If the button doesn’t work, open this link:'),
+      'Se o botão não funcionar, abra este link:',
     ] as const
   )[atOf(language)]
   const html = `<!doctype html><html${language === 'en' ? '' : ` lang="${HTML_LANG[language]}"`}><body style="margin:0;background:#f5f5f7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif">

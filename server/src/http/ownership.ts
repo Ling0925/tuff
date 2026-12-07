@@ -10,7 +10,7 @@ import { oneLine } from '../text.js'
 import { origin } from './access.js'
 import { record } from './activity.js'
 import { reask } from './limits.js'
-import { heard, languageFor, say, type Language, todoPt } from '../words.js'
+import { heard, languageFor, say, type Language } from '../words.js'
 
 type Vars = { ctx: AuthContext }
 
@@ -98,38 +98,36 @@ ownership.post('/workspace/transfer', async (c) => {
   const words = (language: Language) =>
     say(
       {
-        open: ['Open Tuff', 'Ouvrir Tuff', todoPt('Open Tuff')],
-        yours: ['your workspace', 'votre espace de travail', todoPt('your workspace')],
-        them: ['them', 'cette personne', todoPt('them')],
+        open: ['Open Tuff', 'Ouvrir Tuff', 'Abrir o Tuff'],
+        yours: ['your workspace', 'votre espace de travail', 'seu espaço de trabalho'],
+        them: ['them', 'cette personne', 'essa pessoa'],
         gaveSubject: [
           'You handed over a workspace on Tuff',
           'Vous avez transféré un espace de travail sur Tuff',
-          todoPt('You handed over a workspace on Tuff'),
+          'Você transferiu um espaço de trabalho no Tuff',
         ],
         gave: [
           (who: string, where: string) => `You made ${who} the owner of “${where}”. You’re a member now, on every project you could open.`,
           (who: string, where: string) =>
             `Vous avez fait de ${who} le propriétaire de « ${where} ». Vous êtes désormais membre, sur tous les projets que vous pouviez ouvrir.`,
-          todoPt(
-            (who: string, where: string) =>
-              `You made ${who} the owner of “${where}”. You’re a member now, on every project you could open.`,
-          ),
+          (who: string, where: string) =>
+            `Você tornou ${who} proprietário de “${where}”. Agora você é membro, em todos os projetos que podia abrir.`,
         ],
         gaveThen: [
           'If this wasn’t you, ask them to hand it back and change your password.',
           'Si ce n’était pas vous, demandez-lui de vous le rendre et changez votre mot de passe.',
-          todoPt('If this wasn’t you, ask them to hand it back and change your password.'),
+          'Se não foi você, peça a essa pessoa que devolva o espaço de trabalho e altere sua senha.',
         ],
         tookSubject: [
           'You’re the owner of a workspace on Tuff',
           'Vous êtes propriétaire d’un espace de travail sur Tuff',
-          todoPt('You’re the owner of a workspace on Tuff'),
+          'Você é proprietário de um espaço de trabalho no Tuff',
         ],
         /* With its plan, where the edition has plans. */
         took: edition.planMail?.took ?? [
           (where: string) => `You’re now the owner of “${where}”: its people and every project in it.`,
           (where: string) => `Vous êtes désormais propriétaire de « ${where} » : ses membres et tous ses projets.`,
-          todoPt((where: string) => `You’re now the owner of “${where}”: its people and every project in it.`),
+          (where: string) => `Agora você é proprietário de “${where}”: das pessoas e de todos os projetos dele.`,
         ],
       },
       language,
@@ -296,16 +294,16 @@ ownership.post('/workspace/delete', async (c) => {
   const words = (language: Language) =>
     say(
       {
-        open: ['Open Tuff', 'Ouvrir Tuff', todoPt('Open Tuff')],
+        open: ['Open Tuff', 'Ouvrir Tuff', 'Abrir o Tuff'],
         subject: [
           'A workspace was deleted on Tuff',
           'Un espace de travail a été supprimé sur Tuff',
-          todoPt('A workspace was deleted on Tuff'),
+          'Um espaço de trabalho foi excluído no Tuff',
         ],
         mineSubject: [
           'You deleted a workspace on Tuff',
           'Vous avez supprimé un espace de travail sur Tuff',
-          todoPt('You deleted a workspace on Tuff'),
+          'Você excluiu um espaço de trabalho no Tuff',
         ],
         gone: [
           (place: string, by: string | null) =>
@@ -316,22 +314,21 @@ ownership.post('/workspace/delete', async (c) => {
             by
               ? `${by} a supprimé l’espace de travail « ${place} ». Ses projets, tâches, discussions et fichiers ont disparu avec lui.`
               : `L’espace de travail « ${place} » a été supprimé. Ses projets, tâches, discussions et fichiers ont disparu avec lui.`,
-          todoPt((place: string, by: string | null) =>
+          (place: string, by: string | null) =>
             by
-              ? `${by} deleted the workspace “${place}”. Its projects, tasks, chats and files are gone with it.`
-              : `The workspace “${place}” was deleted. Its projects, tasks, chats and files are gone with it.`,
-          ),
+              ? `${by} excluiu o espaço de trabalho “${place}”. Os projetos, tarefas, conversas e arquivos dele foram excluídos junto.`
+              : `O espaço de trabalho “${place}” foi excluído. Os projetos, tarefas, conversas e arquivos dele foram excluídos junto.`,
         ],
         yoursStay: [
           'Your account, and any other workspace you’re in, are untouched.',
           'Votre compte et vos autres espaces de travail ne sont pas touchés.',
-          todoPt('Your account, and any other workspace you’re in, are untouched.'),
+          'Sua conta e os outros espaços de trabalho de que você participa não foram afetados.',
         ],
         /* A plan only where there are plans — `edition.planMail`. */
         mine: edition.planMail?.deletedMine ?? [
           (place: string) => `You deleted the workspace “${place}”. Everybody in it has been told.`,
           (place: string) => `Vous avez supprimé l’espace de travail « ${place} ». Tous ses membres ont été prévenus.`,
-          todoPt((place: string) => `You deleted the workspace “${place}”. Everybody in it has been told.`),
+          (place: string) => `Você excluiu o espaço de trabalho “${place}”. Todos os membros foram avisados.`,
         ],
         /* The service's own address, or on your own server its owner, who
            can bring it back before the clear-out — whose days are theirs
@@ -340,16 +337,12 @@ ownership.post('/workspace/delete', async (c) => {
           ? [
               `We keep it for 30 days. To bring it back, write to ${support}. If this wasn’t you, write to us now and change your password.`,
               `Nous le gardons 30 jours. Pour le récupérer, écrivez à ${support}. Si ce n’était pas vous, écrivez-nous tout de suite et changez votre mot de passe.`,
-              todoPt(
-                `We keep it for 30 days. To bring it back, write to ${support}. If this wasn’t you, write to us now and change your password.`,
-              ),
+              `Ficamos com ele por 30 dias. Para recuperá-lo, escreva para ${support}. Se não foi você, escreva para nós agora e altere sua senha.`,
             ]
           : [
               'It isn’t gone for good straight away. To bring it back, ask the owner of this server. If this wasn’t you, tell them now and change your password.',
               'Il n’est pas supprimé définitivement tout de suite. Pour le récupérer, demandez au propriétaire de ce serveur. Si ce n’était pas vous, prévenez-le tout de suite et changez votre mot de passe.',
-              todoPt(
-                'It isn’t gone for good straight away. To bring it back, ask the owner of this server. If this wasn’t you, tell them now and change your password.',
-              ),
+              'Ele não é excluído permanentemente de imediato. Para recuperá-lo, peça ao proprietário deste servidor. Se não foi você, avise-o agora e altere sua senha.',
             ],
       },
       language,

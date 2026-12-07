@@ -19,7 +19,7 @@ import { env } from './env.js'
 import { edition } from './edition.js'
 import { apnsConfigured, countToPhone, phones, sendToPhone, type Post } from './apns.js'
 import { fcmConfigured, sendToAndroid, type Send } from './fcm.js'
-import { languageFor, say, type Language, todoPt } from './words.js'
+import { languageFor, say, type Language } from './words.js'
 import { freshPushKey, keptSubject, vapidPair, type VapidPair } from './pushKey.js'
 import { publish } from './realtime.js'
 import { fitted, jsonBytes } from './pushSize.js'
@@ -260,24 +260,24 @@ export type Due = {
 /* Why, in the words of whoever it is for. A task
    is feminine, which is what is given to somebody. */
 const WHY_SAID = {
-  mentioned: ['Mentioned you', 'Vous a mentionné', todoPt('Mentioned you')],
-  assigned: ['Assigned to you', 'Vous a été attribuée', todoPt('Assigned to you')],
-  subscribed: ['New activity', 'Nouvelle activité', todoPt('New activity')],
-  messaged: ['Sent you a message', 'Vous a envoyé un message', todoPt('Sent you a message')],
-  joined: ['Accepted your invitation', 'A accepté votre invitation', todoPt('Accepted your invitation')],
-  posted: ['New announcement', 'Nouvelle annonce', todoPt('New announcement')],
-  replied: ['Replied in a thread', 'A répondu dans un fil de discussion', todoPt('Replied in a thread')],
-  due: ['Due soon', 'Échéance proche', todoPt('Due soon')],
-  added: ['Added you to a project', 'Vous a ajouté à un projet', todoPt('Added you to a project')],
-  shared: ['Shared a document with you', 'A partagé un document avec vous', todoPt('Shared a document with you')],
-  reminder: ['Reminder', 'Rappel', todoPt('Reminder')],
-  unblocked: ['Ready to start', 'Prête à commencer', todoPt('Ready to start')],
-  asked: ['Asked you a question', 'Vous pose une question', todoPt('Asked you a question')],
-  unsent: ['Message not sent', 'Message non envoyé', todoPt('Message not sent')],
-  deploy_failed: ['Deploy failed', 'Échec du déploiement', todoPt('Deploy failed')],
+  mentioned: ['Mentioned you', 'Vous a mentionné', 'Mencionou você'],
+  assigned: ['Assigned to you', 'Vous a été attribuée', 'Atribuída a você'],
+  subscribed: ['New activity', 'Nouvelle activité', 'Nova atividade'],
+  messaged: ['Sent you a message', 'Vous a envoyé un message', 'Enviou uma mensagem para você'],
+  joined: ['Accepted your invitation', 'A accepté votre invitation', 'Aceitou seu convite'],
+  posted: ['New announcement', 'Nouvelle annonce', 'Novo comunicado'],
+  replied: ['Replied in a thread', 'A répondu dans un fil de discussion', 'Respondeu em um tópico'],
+  due: ['Due soon', 'Échéance proche', 'Prazo próximo'],
+  added: ['Added you to a project', 'Vous a ajouté à un projet', 'Adicionou você a um projeto'],
+  shared: ['Shared a document with you', 'A partagé un document avec vous', 'Compartilhou um documento com você'],
+  reminder: ['Reminder', 'Rappel', 'Lembrete'],
+  unblocked: ['Ready to start', 'Prête à commencer', 'Pronta para começar'],
+  asked: ['Asked you a question', 'Vous pose une question', 'Fez uma pergunta para você'],
+  unsent: ['Message not sent', 'Message non envoyé', 'Mensagem não enviada'],
+  deploy_failed: ['Deploy failed', 'Échec du déploiement', 'Falha no deploy'],
   /* What stands in for a title there is none of. */
-  aMessage: ['A message', 'Un message', todoPt('A message')],
-  something: ['Something', 'Sans titre', todoPt('Something')],
+  aMessage: ['A message', 'Un message', 'Uma mensagem'],
+  something: ['Something', 'Sans titre', 'Sem título'],
 } as const satisfies Record<Due['reason'] | 'aMessage' | 'something', readonly [string, string, string]>
 const why = (language: Language) => say<Record<keyof typeof WHY_SAID, string>>(WHY_SAID, language)
 
