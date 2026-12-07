@@ -84,7 +84,15 @@ function bodyOf(text: string, name: string): string | null {
  * middleware that answers in French, a report to the operators, and a push
  * service's envelope.
  */
-const NOT_WORDS = new Set(['string', '(e as Error).message', 'frenchError(message)', 'errorIn(message, language)', 'message.slice(0, 8000)', 'm.id', ''])
+const NOT_WORDS = new Set([
+  'string',
+  '(e as Error).message',
+  'frenchError(message)',
+  'errorIn(message, language)',
+  'message.slice(0, 8000)',
+  'm.id',
+  '',
+])
 
 /**
  * A point edit's refusal, said as `mcp/edits.ts` and `editIds.ts` word it
