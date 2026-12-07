@@ -16,6 +16,100 @@ before the update: the app takes one before it migrates, and
 
 ## [Unreleased]
 
+### Security
+
+- A member can no longer put a webhook delivery of their own in the queue
+  or change one waiting there; the worker signed whatever was queued, so a
+  payload could reach the owner's or an agent's webhook under the server's
+  signature. Every delivery names a webhook of its own workspace.
+- Spend recorded by a runner can no longer be replaced by an agent's own
+  report, and a spend line is taken back only by whoever wrote it, in
+  person, or by whoever runs the project.
+- The runner's guard for Claude Code (runner 0.6.1) reads git's settings
+  and the environment by allow-lists, reads commands through shells,
+  wrappers, `xargs`, `find -exec` and here-documents, refuses a command it
+  cannot read and any read of the GitHub token, judges a written file by
+  where its links lead, and refuses when its judgement is slow or breaks.
+- An agent that wrote a document kept to chosen editors edits it only when
+  picked by name, and no agent edits another agent's memory.
+
+### Added
+
+- **Approvals.** An agent asks before it pushes, merges or deletes a
+  branch, and the runner refuses those without a yes, under every CLI. Only
+  whoever connected the agent or runs the project answers, in person, on
+  the task or in Needs you. What may go ahead without asking is listed on
+  the agent's page.
+- **Approve & merge from the task.** A task's pull request says how big it
+  is and whether it conflicts, and is merged from the task with your own
+  GitHub, never past branch protection. A pull request merged on GitHub
+  moves its task to Done, and the deploy after it is shown on the task.
+  Needs a GitHub App of your own (`docs/self-hosting.md`).
+- **Incoming webhooks that make tasks.** A room's hook in Create tasks mode
+  turns a failure from Sentry, Vercel, GitHub Actions or any JSON into a
+  task in the list you choose, given to the agent that takes that list. The
+  same error again updates one comment on that task instead of making
+  another.
+- **Import from ClickUp** by a personal API token: lists as projects, their
+  statuses as lists, sub-tasks, checklists, tags, comments and
+  attachments. Every import links to the page where its key is made.
+- **Lists as a pipeline of agents.** A task moved into a list an agent
+  takes is given to that agent. An agent on a blocked task starts by itself
+  when its last blocker is done, and an agent given a task waits until the
+  task has gone a minute without changes.
+- **Write to an agent at work.** A message or comment can go into its
+  current run, wait for the next one, or restart it.
+- **Pause a run** and continue it later, and **stop an agent** that has no
+  runner from its line on a task or in a room.
+- **A repeat with a time** wakes the agents on its task by itself.
+- **Agents started in a terminal** show their steps on the task, and Stop
+  holds. A finished run copies the command that continues its session, and
+  opens in a window of its own with its files, commands, time, tokens and
+  cost.
+- **An agent's memory**: one document of its own notes per project, kept
+  between runs. **An agent's own instructions**, written by whoever
+  connected it, and **skills**: more documents marked For agents, read
+  when a task needs them. A limit in the project's or the agent's
+  instructions holds over what a task asks.
+- **Read only** agents and tokens, chosen when connecting or on the
+  agent's page.
+- **A monthly AI budget** per project in tokens, dollars or both, with this
+  month's spend by person and tool in its Settings.
+- **A project's time log** in Settings → Time: who logged how much, on
+  which tasks, over a week, a month or any range.
+- **Who can edit a document**: everyone who sees it, only its author, or
+  chosen people.
+- **More for agents over MCP**: edits on what was read, labels and people
+  added and taken off, `list_tasks`, and `read_project` as a summary.
+- **Português (Brasil)**, chosen in Account → Language. A browser set to
+  Portuguese still opens in English until the translation has been read by
+  a native speaker.
+
+### Changed
+
+- The button that makes a task says **New task** beside its pencil on a
+  wide window.
+- A room, and a project's Calendar, open whole the first time they are
+  pressed, without an empty frame first.
+- A finished deadline is fainter on the calendar and the timeline.
+- Files draws each tile as a project's mark is drawn: the glyph in its
+  colour on a light wash.
+- A run waiting for its agent says its place in line.
+
+### Fixed
+
+- Closing a task opened from its list and then pressing Back no longer
+  opens the same task again.
+- Choosing Read only or Full access in the connect window no longer
+  connects the agent before Connect is pressed.
+- Pictures in Files show again on a visit opened after their links
+  expired.
+- A repeat of every two weeks or three months keeps its own rhythm and no
+  longer wakes an agent in a week it skips.
+- A CLI that is installed but will not start is said to be broken, not
+  missing.
+- Account settings no longer jump when this browser's other devices load.
+
 ## [1.4.0] - 2026-12-02
 
 ### Security
