@@ -151,7 +151,7 @@ export const SAMPLE: Sample = {
     body: [
       'Tasks hold the work. Each list is a stage — Backlog, Todo, In Progress, In Review, Done — and a task moves through them. Switch between the list and the board at the top of Tasks.',
       'Chat is the project’s channel. Mention a task with # and a person with @.',
-      'Docs hold documents like this one, files you upload and links.',
+      'Files holds documents like this one, uploads and links.',
       'Announcements are for news and decisions everyone on the project should see.',
       'This is a sample. Delete it from the bar at the top of the project when you’re done.',
     ],
@@ -169,7 +169,7 @@ export const SAMPLE: Sample = {
     { ago: 2, text: 'The layout is done. Copy next, then a review with everyone on Thursday.' },
   ],
   comments: [
-    { task: 'Redesign the pricing page', ago: 28, text: 'Layout draft is in Docs. Copy is the next part.' },
+    { task: 'Redesign the pricing page', ago: 28, text: 'Layout draft is in Files. Copy is the next part.' },
     {
       task: 'Fix the sign-in button on small screens',
       ago: 5,
@@ -385,7 +385,7 @@ export const SAMPLE_FR: Sample = {
     body: [
       'Les tâches portent le travail. Chaque liste est une étape — Backlog, À faire, En cours, En revue, Terminé — et une tâche passe de l’une à l’autre. Passez de la liste au tableau en haut de Tâches.',
       'Discussion est le canal du projet. Mentionnez une tâche avec # et une personne avec @.',
-      'Documents réunit les documents comme celui-ci, les fichiers importés et les liens.',
+      'Fichiers réunit les documents comme celui-ci, les importations et les liens.',
       'Annonces sert aux nouvelles et aux décisions que tout le monde sur le projet doit voir.',
       'Ceci est un exemple. Supprimez-le depuis la barre en haut du projet quand vous aurez terminé.',
     ],
@@ -407,7 +407,7 @@ export const SAMPLE_FR: Sample = {
     { ago: 2, text: 'La mise en page est terminée. Les textes ensuite, puis une relecture avec tout le monde jeudi.' },
   ],
   comments: [
-    { task: 'Refondre la page de tarifs', ago: 28, text: 'L’esquisse est dans Documents. Les textes sont la prochaine étape.' },
+    { task: 'Refondre la page de tarifs', ago: 28, text: 'L’esquisse est dans Fichiers. Les textes sont la prochaine étape.' },
     {
       task: 'Corriger le bouton de connexion sur petit écran',
       ago: 5,
@@ -602,7 +602,7 @@ export const SAMPLE_PT: Sample = {
     body: [
       'As tarefas guardam o trabalho. Cada lista é uma etapa — Backlog, A fazer, Em andamento, Em revisão, Concluído — e uma tarefa passa por elas. Alterne entre a lista e o quadro no topo de Tarefas.',
       'O Chat é o canal do projeto. Mencione uma tarefa com # e uma pessoa com @.',
-      'Documentos reúne documentos como este, arquivos enviados e links.',
+      'Arquivos reúne documentos como este, uploads e links.',
       'Comunicados servem para notícias e decisões que todos no projeto devem ver.',
       'Este é um exemplo. Exclua pela barra no topo do projeto quando terminar.',
     ],
@@ -624,7 +624,7 @@ export const SAMPLE_PT: Sample = {
     { ago: 2, text: 'O layout está pronto. Agora os textos, depois uma revisão com todo mundo na quinta.' },
   ],
   comments: [
-    { task: 'Redesenhar a página de preços', ago: 28, text: 'O rascunho do layout está em Documentos. Os textos são a próxima etapa.' },
+    { task: 'Redesenhar a página de preços', ago: 28, text: 'O rascunho do layout está em Arquivos. Os textos são a próxima etapa.' },
     {
       task: 'Corrigir o botão de entrar em telas pequenas',
       ago: 5,

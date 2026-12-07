@@ -19,7 +19,7 @@ export const CODE = say({
   diagram: ['Diagram', 'Diagramme', 'Diagrama'],
   source: ['Code', 'Code', 'Código'],
   /* Under a diagram that can't be drawn, before what Mermaid said. */
-  broken: ["Couldn't draw this diagram.", 'Impossible d’afficher ce diagramme.', 'Não foi possível desenhar este diagrama.'],
+  broken: ['Couldn’t draw this diagram.', 'Impossible d’afficher ce diagramme.', 'Não foi possível desenhar este diagrama.'],
   /* A diagram's bar, as icons: each one's tooltip and what a screen
      reader hears. Show code is one button that stays down while the code
      is shown. */
@@ -39,7 +39,7 @@ export const CODE = say({
      one KaTeX can't read, before what KaTeX said. */
   formula: ['Formula', 'Formule', 'Fórmula'],
   removeFormula: ['Remove formula', 'Retirer la formule', 'Remover fórmula'],
-  formulaBroken: ["Couldn't show this formula.", 'Impossible d’afficher cette formule.', 'Não foi possível mostrar esta fórmula.'],
+  formulaBroken: ['Couldn’t show this formula.', 'Impossible d’afficher cette formule.', 'Não foi possível mostrar esta fórmula.'],
 })
 
 /*

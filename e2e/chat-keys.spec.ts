@@ -199,7 +199,7 @@ test('a thread beside the room is as wide as it is dragged, and over the room it
      taken where it comes to rest, not where it was on the way. */
   const handleAt = () =>
     page
-      .locator('[data-resizer="Thread Width"]')
+      .locator('[data-resizer="Thread width"]')
       .boundingBox()
       .then((b) => Math.round(b?.x ?? 0))
   let was = -1
@@ -213,7 +213,7 @@ test('a thread beside the room is as wide as it is dragged, and over the room it
     .toBe(true)
 
   /* Dragged left from its left edge, it widens; the room keeps its width. */
-  const handle = page.locator('[data-resizer="Thread Width"]')
+  const handle = page.locator('[data-resizer="Thread width"]')
   const box = (await handle.boundingBox())!
   const x = box.x + box.width / 2
   const y = box.y + box.height / 2

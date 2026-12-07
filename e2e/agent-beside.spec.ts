@@ -158,7 +158,7 @@ test.describe('wide', () => {
 
     /* The handle is on the panel's left edge: dragged left, it widens, and
        the work gives up exactly what the panel took. */
-    const handle = page.locator('[data-resizer="Conversation Width"]')
+    const handle = page.locator('[data-resizer="Conversation width"]')
     const box = (await handle.boundingBox())!
     const x = box.x + box.width / 2
     const y = box.y + box.height / 2

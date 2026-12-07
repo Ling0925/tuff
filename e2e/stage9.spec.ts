@@ -2009,7 +2009,7 @@ test('a column is as wide as somebody made it, and stays that way', async ({ pag
    * laptop is not a question the team has one of. It never leaves the device.
    */
   const aside = page.locator('aside')
-  const handle = page.locator('[data-resizer="Sidebar Width"]')
+  const handle = page.locator('[data-resizer="Sidebar width"]')
 
   /*
    * And it is not a line down the side of the column.
