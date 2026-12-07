@@ -30,6 +30,18 @@ not in the environment of every program your shell starts. The hook
 ignores the file if anyone but you can read or write it, or if it is a
 link.
 
+The token goes to usetuff.com and nowhere else. For a Tuff server of your
+own, write its address beside the token, and set `TUFF_SERVER` to the same
+address (below):
+
+```sh
+rm -f ~/.config/tuff/server && (umask 077 && printf '%s' 'https://tuff.example.com' > ~/.config/tuff/server)
+```
+
+The plugin sends the token only to the server in that file, whatever
+`TUFF_SERVER` says, because a project's own Claude Code settings can set
+that variable.
+
 **For Codex**, whose MCP server reads a token only from a variable, put
 it where your shell sets its variables (`~/.zshrc`, `~/.bashrc`) —
 every program your shell starts can read it there:
@@ -39,7 +51,8 @@ export TUFF_AGENT_TOKEN=tok_…
 ```
 
 `TUFF_AGENT_TOKEN` works for Claude Code too, where the file is not.
-Your own Tuff server, if you run one: `export TUFF_SERVER=https://tuff.example.com`.
+Your own Tuff server, if you run one: `export TUFF_SERVER=https://tuff.example.com`,
+with the same address in `~/.config/tuff/server`.
 
 **One Tuff per agent.** If Tuff is already connected to Claude Code or
 Codex another way — a server added by hand (`claude mcp add`, an

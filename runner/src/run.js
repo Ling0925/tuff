@@ -22,7 +22,7 @@ import {
 import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { allowedKinds, gitLock, lockArgVars, pushRewrites, repoOf } from './approvals.js'
+import { aliasesOf, allowedKinds, gitLock, lockArgVars, pushRewrites, repoOf } from './approvals.js'
 import {
   ACP_CLIS,
   acpArgv,
@@ -856,7 +856,9 @@ export function startRun({
       ...(() => {
         /* The run's own repository and its default branch, for the guard (`repoOf`). */
         const own = settings.cli === 'claude' ? repoOf(settings.dir, env) : { repo: null, branch: null }
-        return { defaults: [own.branch].filter(Boolean), repo: own.repo }
+        /* And the person's git aliases that are other git commands, read where they are used (`aliasesOf`). */
+        const aliases = settings.cli === 'claude' ? aliasesOf(settings.dir, env) : null
+        return { defaults: [own.branch].filter(Boolean), repo: own.repo, aliases }
       })(),
     })
   }

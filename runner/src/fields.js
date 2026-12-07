@@ -413,6 +413,8 @@ export function argv(
     defaults = [],
     /* The run's own repository, `owner/name`, for the guard. */
     repo = null,
+    /* The person's git aliases that are other git commands, for the guard (`aliasesOf`). */
+    aliases = null,
   },
 ) {
   const resume = sessionId(session)
@@ -456,7 +458,7 @@ export function argv(
        path of the runner's own, never anything a claim said. */
     const hook =
       typeof guard === 'string' && guard.startsWith('/')
-        ? [`--settings=${hookSettings(guard, allowedKinds(allowed), { env: lockEnv, defaults, repo })}`]
+        ? [`--settings=${hookSettings(guard, allowedKinds(allowed), { env: lockEnv, defaults, repo, aliases })}`]
         : []
     /* Streaming input (2.1.332's `--help`: `--input-format stream-json`,
        `--replay-user-messages`): the prompt is the first message on its

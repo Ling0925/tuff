@@ -34,7 +34,16 @@ claude plugin install tuff@tuff
 ```
 
 For a Tuff server of your own, set `TUFF_SERVER=https://tuff.example.com`
-where your shell sets its variables. To show the agent's steps on its
+where your shell sets its variables, and write the same address beside the
+token:
+
+```sh
+rm -f ~/.config/tuff/server && (umask 077 && printf '%s' 'https://tuff.example.com' > ~/.config/tuff/server)
+```
+
+The token goes only to the server in that file, or to usetuff.com when
+there is none, whatever `TUFF_SERVER` says: a project's own Claude Code
+settings can set that variable. To show the agent's steps on its
 task, which is off until you do this on your computer:
 
 ```sh
@@ -46,7 +55,8 @@ mkdir -p ~/.config/tuff && echo '{ "send_steps": true }' > ~/.config/tuff/hooks.
 Everything goes to one place: usetuff.com, or the server in `TUFF_SERVER`,
 over HTTPS, with the agent's token. Nothing goes anywhere else. The
 manifest declares usetuff.com, the default; a server of your own named in
-`TUFF_SERVER` is the only other place it goes.
+`TUFF_SERVER` is the only other place it goes, and the token goes there
+only when `~/.config/tuff/server` names it too.
 
 - **Tuff's MCP server** gets what the agent asks of it through Tuff's tools,
   as any MCP server does. The plugin gives it the token from

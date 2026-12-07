@@ -63,12 +63,17 @@ Header: Authorization: Bearer ${token}`
  * hook would then refuse it without a word; and a shell with `noclobber`
  * set would refuse to write over it. `rm -f` and the subshell read the
  * same in bash and zsh.
+ *
+ * Beside it goes the server the token is for, `~/.config/tuff/server`:
+ * the plugin gives the token to that origin alone, whatever `TUFF_SERVER`
+ * says, since a project's own Claude Code settings can set that variable
+ * (the weekly audit of 6 December 2026).
  */
 export function pluginSetup(origin: string, client: AgentClient, token = '<token>'): string | null {
   const ours = origin === 'https://usetuff.com'
   const server = ours ? '' : `\nexport TUFF_SERVER="${origin}"`
   if (client === 'claude') {
-    return `mkdir -p ~/.config/tuff && rm -f ~/.config/tuff/token && (umask 077 && printf '%s' '${token}' > ~/.config/tuff/token)${
+    return `mkdir -p ~/.config/tuff && rm -f ~/.config/tuff/token && (umask 077 && printf '%s' '${token}' > ~/.config/tuff/token) && rm -f ~/.config/tuff/server && (umask 077 && printf '%s' '${origin}' > ~/.config/tuff/server)${
       ours ? '' : `\n# once, where your shell sets its variables (~/.zshrc, ~/.bashrc)${server}`
     }
 

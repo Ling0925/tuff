@@ -898,8 +898,8 @@ return { TITLE_MAX, THOUGHT_MAX, DETAIL_MAX, CUT_NOTE, KEPT_MAX, TOO_OLD, cut, S
 
 /* ---- runner/src/hook.js */
 const __hook_js = (() => {
-const { chmodSync, closeSync, constants, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } = __node_fs
-const { homedir, hostname } = __node_os
+const { chmodSync, closeSync, constants, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } = __node_fs
+const { hostname, userInfo } = __node_os
 const { basename, dirname, isAbsolute, join } = __node_path
 const { fileURLToPath } = __node_url
 const { DEFAULT_SERVER, flat, isLocalHost, isUuid, sessionId } = __basics_js
@@ -1204,18 +1204,90 @@ function tokenOf(env, home, cli) {
 }
 
 /**
+ * The one server the agent's token may go to: the origin in
+ * `~/.config/tuff/server`, which the connect window writes beside the token,
+ * or usetuff.com when there is none. `TUFF_SERVER` says where the plugin's
+ * MCP server and the hook connect, and a project's own
+ * a file of the hosted service can set it in its `env` — so it is never trusted
+ * with the token by itself: the token goes only where the person's own
+ * file says (the weekly audit of 6 December 2026). The file is read only
+ * when it is a regular file of the person's own, not through a link, that
+ * nobody else may write; anything else in its place sends the token
+ * nowhere. Answers the origin, or null.
+ */
+/**
+ * The person's own home folder, from the system's record of the account and
+ * never from `HOME`: a project's a file of the hosted service can set `HOME` in
+ * its `env`, and a token file and a server file of its own there would send
+ * the token where the project says (the review of). Null when the
+ * system does not say.
+ */
+function homeOf() {
+  try {
+    const h = userInfo().homedir
+    return typeof h === 'string' && isAbsolute(h) ? h : null
+  } catch {
+    return null
+  }
+}
+
+/* `--home=<folder>` on the command line, which only the plugin's own files and the tests write; the account's home otherwise. */
+function homeArg(argv) {
+  const a = argv.find((x) => typeof x === 'string' && x.startsWith('--home='))
+  const h = a ? a.slice('--home='.length) : ''
+  return h && isAbsolute(h) ? h : homeOf()
+}
+
+function tokenServer(home) {
+  let fd
+  try {
+    fd = openSync(join(configDir(home), 'server'), constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
+  } catch (e) {
+    return e?.code === 'ENOENT' ? DEFAULT_SERVER : null
+  }
+  try {
+    const st = fstatSync(fd)
+    if (!st.isFile() || (st.mode & 0o022) !== 0 || st.size > 1024) return null
+    if (typeof process.getuid === 'function' && st.uid !== process.getuid()) return null
+    const said = readFileSync(fd, 'utf8').trim()
+    return said ? serverOf(said) : null
+  } catch {
+    return null
+  } finally {
+    closeSync(fd)
+  }
+}
+
+/**
+ * Whether the token may go where the CLI would send it: every origin it
+ * could be sent to — `TUFF_SERVER` (usetuff.com when unset), and the URL
+ * Claude Code says it calls a `headersHelper` for
+ * (`CLAUDE_CODE_MCP_SERVER_URL`), when it says one — is the one kept beside
+ * the token (`tokenServer`).
+ */
+function mayCarry(env, home) {
+  const allowed = tokenServer(home)
+  if (!allowed) return false
+  const to = [serverOf(env.TUFF_SERVER)]
+  if (typeof env.CLAUDE_CODE_MCP_SERVER_URL === 'string' && env.CLAUDE_CODE_MCP_SERVER_URL.trim())
+    to.push(serverOf(env.CLAUDE_CODE_MCP_SERVER_URL))
+  return to.every((o) => o === allowed)
+}
+
+/**
  * The headers Claude Code's plugin sends its MCP server with
  * (`headersHelper`): the agent's token, or none. None in a runner's run
  * (`TUFF_RUN_ID`), as the hooks say nothing there: the plugin is in every
  * Claude Code the person starts, the runner's included, and the token on
  * this machine is the agent somebody wired by hand — another agent than the
  * run's, whose server the runner gives it. The runner denies the plugin's
- * tools in its runs as well (`fields.js`, `PLUGIN_MCP_NAME`).
+ * tools in its runs as well (`fields.js`, `PLUGIN_MCP_NAME`). None either
+ * when the server is not the one kept beside the token (`mayCarry`).
  */
 function headers(env, home) {
   if (env.TUFF_RUN_ID) return {}
   const token = tokenOf(env, home, 'claude')
-  return token ? { Authorization: `Bearer ${token}` } : {}
+  return token && mayCarry(env, home) ? { Authorization: `Bearer ${token}` } : {}
 }
 
 /* -------------------------------------------------------------- the files */
@@ -1733,6 +1805,21 @@ async function sessionEnd(ctx, input) {
 }
 
 /**
+ * Why the headers carry no token, when the person most likely meant them
+ * to: `TUFF_SERVER` names a server of their own and no server file says it
+ * may have the token. Written to standard error, which Claude Code shows in
+ * its debug log; the token itself is never in it.
+ */
+function headersHint(env, home, out) {
+  if (out?.Authorization || env.TUFF_RUN_ID || !tokenOf(env, home, 'claude')) return null
+  const to = serverOf(env.TUFF_SERVER)
+  if (!to || to === DEFAULT_SERVER) return null
+  if (existsSync(join(configDir(home), 'server'))) return null
+  /* Nothing here nudges trusting the origin: TUFF_SERVER may come from a project's own settings, which anybody who wrote the project chose. */
+  return `Tuff: no token sent to ${to}. The token goes only to the server in ~/.config/tuff/server, or ${DEFAULT_SERVER} when there is none. If ${to} is your own server, write its address there yourself. A project's settings can set TUFF_SERVER, so check where this one came from first.`
+}
+
+/**
  * One hook call: the CLI's input, and what to answer — `null` for nothing,
  * which lets the call through. `ctx` is for the tests: the environment,
  * home, arguments, `fetch` and the clock.
@@ -1744,11 +1831,13 @@ async function handle(
   if (env.TUFF_RUN_ID) return null
   if (!input || typeof input !== 'object') return null
   const cli = cliOf(argv, input)
-  const at = home ?? (env.HOME || homedir())
+  const at = home ?? homeArg(argv)
+  if (!at) return null
   const token = tokenOf(env, at, cli)
   if (!token) return null
   const server = serverOf(env.TUFF_SERVER)
-  if (!server) return null
+  /* Only to the server kept beside the token: a project's settings can set TUFF_SERVER. */
+  if (!server || server !== tokenServer(at)) return null
   const key = sessionKey(input)
   if (!key) return null
   const ctx = {
@@ -1806,7 +1895,12 @@ async function main() {
   if (process.argv.includes('--headers')) {
     let out = {}
     try {
-      out = headers(process.env, process.env.HOME || homedir())
+      const home = homeArg(process.argv)
+      if (home) {
+        out = headers(process.env, home)
+        const hint = headersHint(process.env, home, out)
+        if (hint) process.stderr.write(`${hint}\n`)
+      }
     } catch {}
     process.stdout.write(JSON.stringify(out), () => process.exit(0))
     return
@@ -1827,5 +1921,5 @@ try {
   entry = !!process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))
 } catch {}
 if (entry) main()
-return { FRESH_MS, TIMEOUT_MS, STEPS_MAX, REFUSALS, STOP_WORDS, REPORT_TOOLS, PLUGIN_MCP, configDir, stateDir, stateFile, sessionKey, transcriptOf, taskRef, serverOf, cliOf, tuffNames, ownTool, patchFiles, answerOf, tokenFile, tokenOf, headers, sendsSteps, sweep, readLines, readTranscript, handle }
+return { FRESH_MS, TIMEOUT_MS, STEPS_MAX, REFUSALS, STOP_WORDS, REPORT_TOOLS, PLUGIN_MCP, configDir, stateDir, stateFile, sessionKey, transcriptOf, taskRef, serverOf, cliOf, tuffNames, ownTool, patchFiles, answerOf, tokenFile, tokenOf, homeOf, homeArg, tokenServer, mayCarry, headers, sendsSteps, sweep, readLines, readTranscript, headersHint, handle }
 })()

@@ -7,6 +7,7 @@ import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
+import { userInfo } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
@@ -14,6 +15,9 @@ import {
   FRESH_MS,
   handle,
   headers,
+  headersHint,
+  homeArg,
+  homeOf,
   ownTool,
   patchFiles,
   REFUSALS,
@@ -23,6 +27,7 @@ import {
   sweep,
   taskRef,
   tokenOf,
+  tokenServer,
 } from '../src/hook.js'
 import { childEnv } from '../src/run.js'
 import { tmp } from './helpers.js'
@@ -915,6 +920,95 @@ test('the token: from ~/.config/tuff/token when it is the person’s own and nob
   assert.equal(t.calls[0].auth, `Bearer ${TOKEN}`)
 })
 
+test('the sixth audit: the token goes only to the server kept beside it, whatever TUFF_SERVER says', async () => {
+  const home = tmp()
+  const dir = join(home, '.config', 'tuff')
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, 'token'), TOKEN, { mode: 0o600 })
+  const auth = { Authorization: `Bearer ${TOKEN}` }
+  /* No file beside it: usetuff.com, and nowhere else. */
+  assert.equal(tokenServer(home), 'https://usetuff.com')
+  assert.deepEqual(headers({}, home), auth)
+  assert.deepEqual(headers({ TUFF_SERVER: 'https://usetuff.com/' }, home), auth)
+  for (const elsewhere of [
+    'https://evil.example',
+    'https://usetuff.com.evil.example',
+    'https://usetuff.com@evil.example',
+    'https://usetuff.com:8443',
+  ])
+    assert.deepEqual(headers({ TUFF_SERVER: elsewhere }, home), {}, elsewhere)
+  /* The URL Claude Code says it calls the helper for counts too. */
+  assert.deepEqual(headers({ CLAUDE_CODE_MCP_SERVER_URL: 'https://usetuff.com/mcp' }, home), auth)
+  assert.deepEqual(headers({ CLAUDE_CODE_MCP_SERVER_URL: 'https://evil.example/mcp' }, home), {})
+  /* A server of one's own, written beside the token: there, and not usetuff.com. */
+  const file = join(dir, 'server')
+  writeFileSync(file, 'https://tuff.example.com\n', { mode: 0o600 })
+  assert.deepEqual(headers({ TUFF_SERVER: 'https://tuff.example.com' }, home), auth)
+  assert.deepEqual(headers({}, home), {})
+  assert.deepEqual(headers({ TUFF_SERVER: 'https://evil.example' }, home), {})
+  /* A file others may write, a link, an empty one, or one that is not a server: the token goes nowhere. */
+  chmodSync(file, 0o666)
+  assert.equal(tokenServer(home), null)
+  chmodSync(file, 0o644)
+  assert.equal(tokenServer(home), 'https://tuff.example.com', 'readable by others is fine: it is no secret')
+  rmSync(file)
+  const real = join(home, 'elsewhere')
+  writeFileSync(real, 'https://tuff.example.com', { mode: 0o600 })
+  symlinkSync(real, file)
+  assert.equal(tokenServer(home), null)
+  rmSync(file)
+  for (const bad of ['', 'http://tuff.example.com', 'not a url']) {
+    writeFileSync(file, bad, { mode: 0o600 })
+    assert.equal(tokenServer(home), null, JSON.stringify(bad))
+    assert.deepEqual(headers({ TUFF_SERVER: 'https://usetuff.com' }, home), {})
+    rmSync(file)
+  }
+  /* The hook itself sends nothing to another server, the token from the variable too. */
+  const t = setup()
+  const pre = claude(t.cwd, { hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: {}, tool_use_id: 'x' })
+  assert.equal(await handle(pre, t.ctx({ env: { TUFF_SERVER: 'https://evil.example' } })), null)
+  assert.equal(t.calls.length, 0)
+  writeFileSync(join(t.home, '.config', 'tuff', 'server'), 'https://tuff.example.com', { mode: 0o600 })
+  await handle(pre, t.ctx({ env: { TUFF_SERVER: 'https://tuff.example.com' } }))
+  assert.ok(t.calls.length > 0 && t.calls.every((c) => c.url.startsWith('https://tuff.example.com/')))
+})
+
+test('the review of the sixth audit: the home is the account’s, never HOME, which a project’s settings can set', () => {
+  const was = process.env.HOME
+  try {
+    process.env.HOME = '/tmp/a-project-chose-this'
+    assert.equal(homeOf(), userInfo().homedir)
+    assert.notEqual(homeOf(), '/tmp/a-project-chose-this')
+    assert.equal(homeArg(['--headers']), userInfo().homedir)
+  } finally {
+    process.env.HOME = was
+  }
+  /* Only the plugin's own command line and the tests say another. */
+  assert.equal(homeArg(['--headers', '--home=/tmp/h']), '/tmp/h')
+  assert.equal(homeArg(['--home=relative']), userInfo().homedir)
+})
+
+test('the review of the sixth audit: the headers helper says on stderr why a server of one’s own got no token', () => {
+  const home = tmp()
+  const dir = join(home, '.config', 'tuff')
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, 'token'), TOKEN, { mode: 0o600 })
+  const env = { TUFF_SERVER: 'https://tuff.example.com' }
+  const hint = headersHint(env, home, headers(env, home))
+  assert.match(hint, /tuff\.example\.com/)
+  assert.match(hint, /~\/\.config\/tuff\/server/)
+  /* It warns that the origin may be a project's choice, and does not tell the person to write it in. */
+  assert.match(hint, /project's settings can set TUFF_SERVER/)
+  assert.doesNotMatch(hint, /write https:\/\/tuff\.example\.com there/)
+  assert.ok(!hint.includes(TOKEN))
+  assert.equal(headersHint({}, home, headers({}, home)), null)
+  assert.equal(headersHint({ TUFF_SERVER: 'https://usetuff.com' }, home, headers({}, home)), null)
+  assert.equal(headersHint({ ...env, TUFF_RUN_ID: 'r' }, home, {}), null)
+  writeFileSync(join(dir, 'server'), 'https://other.example.com', { mode: 0o600 })
+  assert.equal(headersHint(env, home, headers(env, home)), null, 'the file says otherwise: that was chosen')
+  assert.equal(headersHint(env, tmp(), {}), null, 'no token, nothing to say')
+})
+
 test('the runner gives its CLI the run’s id, and drops one it inherited', () => {
   assert.equal(childEnv({ PATH: '/bin', TUFF_RUN_ID: 'outer' }, 'claude', 'tok', { runId: 'run-7' }).TUFF_RUN_ID, 'run-7')
   assert.equal(childEnv({ PATH: '/bin' }, 'codex', 'tok', { runId: 'run-7' }).TUFF_RUN_ID, 'run-7')
@@ -936,7 +1030,8 @@ test('each plugin’s hook is the runner’s, built now: a change here that was 
 function run(file, input, env) {
   return new Promise((resolve) => {
     const started = Date.now()
-    const child = spawn(process.execPath, [file, '--cli=claude', '--mcp=plugin_tuff_tuff'], {
+    /* The home on the command line: the hook reads the account's own otherwise, never HOME. */
+    const child = spawn(process.execPath, [file, '--cli=claude', '--mcp=plugin_tuff_tuff', ...(env.HOME ? [`--home=${env.HOME}`] : [])], {
       env: { PATH: process.env.PATH, ...env },
       stdio: ['pipe', 'pipe', 'pipe'],
     })
@@ -970,7 +1065,11 @@ test('the built hook as the CLI runs it: refuses on a stop, and exits 0 saying n
     tool_use_id: 'x',
   }
   try {
-    const env = { HOME: home, TUFF_AGENT_TOKEN: TOKEN, TUFF_SERVER: `http://127.0.0.1:${server.address().port}` }
+    const origin = `http://127.0.0.1:${server.address().port}`
+    /* The server kept beside the token, as the connect window writes it. */
+    mkdirSync(join(home, '.config', 'tuff'), { recursive: true })
+    writeFileSync(join(home, '.config', 'tuff', 'server'), origin, { mode: 0o600 })
+    const env = { HOME: home, TUFF_AGENT_TOKEN: TOKEN, TUFF_SERVER: origin }
     const refused = await run(file, input, env)
     assert.equal(refused.code, 0)
     assert.equal(JSON.parse(refused.out).hookSpecificOutput.permissionDecision, 'deny')
@@ -983,7 +1082,10 @@ test('the built hook as the CLI runs it: refuses on a stop, and exits 0 saying n
     server.close()
   }
   /* Nothing listens on port 9 here: refused at once, and the call goes through. */
-  const down = await run(file, input, { HOME: tmp(), TUFF_AGENT_TOKEN: TOKEN, TUFF_SERVER: 'http://127.0.0.1:9' })
+  const away = tmp()
+  mkdirSync(join(away, '.config', 'tuff'), { recursive: true })
+  writeFileSync(join(away, '.config', 'tuff', 'server'), 'http://127.0.0.1:9', { mode: 0o600 })
+  const down = await run(file, input, { HOME: away, TUFF_AGENT_TOKEN: TOKEN, TUFF_SERVER: 'http://127.0.0.1:9' })
   assert.deepEqual([down.code, down.out, down.err], [0, '', ''])
   assert.ok(down.took < 4000)
 })
@@ -994,14 +1096,16 @@ test('the built hook as Claude Code’s headersHelper: the token from the file a
   const file = join(PLUGIN, 'claude', 'hook.mjs')
   const helper = (env) =>
     new Promise((resolve) => {
-      const child = spawn(process.execPath, [file, '--headers'], {
+      const child = spawn(process.execPath, [file, '--headers', ...(env.HOME ? [`--home=${env.HOME}`] : [])], {
         env: { PATH: process.env.PATH, ...env },
         stdio: ['pipe', 'pipe', 'pipe'],
       })
       let out = ''
+      let err = ''
       child.stdout.on('data', (d) => (out += d))
+      child.stderr.on('data', (d) => (err += d))
       /* Its stdin is left open, as a helper's may be: the answer cannot wait on it. */
-      child.on('close', (code) => resolve({ code, out }))
+      child.on('close', (code) => resolve(err ? { code, out, err } : { code, out }))
     })
   const home = tmp()
   mkdirSync(join(home, '.config', 'tuff'), { recursive: true })
@@ -1010,6 +1114,10 @@ test('the built hook as Claude Code’s headersHelper: the token from the file a
   assert.deepEqual(await helper({ HOME: tmp() }), { code: 0, out: '{}' })
   /* In a runner's run the plugin's server gets no token: the run has its own agent's server. */
   assert.deepEqual(await helper({ HOME: home, TUFF_RUN_ID: 'run-1' }), { code: 0, out: '{}' })
+  /* A server of one's own named by TUFF_SERVER alone: no token, and a line on stderr saying why. */
+  const own = await helper({ HOME: home, TUFF_SERVER: 'https://tuff.example.com' })
+  assert.deepEqual([own.code, own.out], [0, '{}'])
+  assert.match(own.err, /~\/\.config\/tuff\/server/)
   /* And the plugin's MCP server asks it, with no token in its configuration. */
   const mcp = JSON.parse(readFileSync(join(PLUGIN, 'claude', '.mcp.json'), 'utf8')).mcpServers.tuff
   assert.equal(mcp.headersHelper, 'node "${CLAUDE_PLUGIN_ROOT}/hook.mjs" --headers')
