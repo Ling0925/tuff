@@ -203,31 +203,52 @@ export const SORT_SAID: Record<string, string> = {
  * In the order asked for, and the other way up if that is what was asked.
  *
  * `lists` is the project's lists in their order, which is what ordering by
- * status reads.
+ * status reads. `cycles` is
+ * the project's sprints in the order the list grouped by sprint draws them
+ * as bands — newest first by when they start, as the server gives them —
+ * which is what ordering by sprint reads ("Ordered by sprint").
  */
-export function inOrder(rows: Task[], sort: string, dir: string, lists: readonly { id: string }[] = []): Task[] {
-  if (sort === 'status') return byStatus(rows, dir, lists)
+export function inOrder(
+  rows: Task[],
+  sort: string,
+  dir: string,
+  lists: readonly { id: string }[] = [],
+  cycles: readonly { id: string }[] = [],
+): Task[] {
+  const place = sort === 'status' ? placeIn(lists, listOf) : sort === 'cycle' ? placeIn(cycles, cycleOf) : null
+  if (place) return byPlace(rows, dir, place)
   const sorted = [...rows].sort(ORDERS[sort] ?? ORDERS.manual!)
   /* Reversed rather than given a second comparator each: "the other way"
      is one answer about an order, not five more orders. */
   return dir === 'desc' ? sorted.reverse() : sorted
 }
 
+const listOf = (t: Task) => t.list_id
+const cycleOf = (t: Task) => t.cycle_id
+
+/** Where a task's list or sprint stands among the project's, or nowhere. */
+function placeIn(things: readonly { id: string }[], of: (t: Task) => string | null | undefined) {
+  const at = new Map(things.map((x, i) => [x.id, i]))
+  return (t: Task) => {
+    const id = of(t)
+    return id ? at.get(id) : undefined
+  }
+}
+
 /*
  * By status, which in this product is the list a task is in: in the order
  * the project's lists stand (Settings → Lists), first to last, and the
- * other way round when that is asked for.
+ * other way round when that is asked for. By sprint the same way, in the
+ * order the sprints stand as bands when the list is grouped by them.
  *
- * Only the lists turn round. Two tasks in the same list stand in the order
- * somebody dragged them into, whichever way the lists run — reversing the
- * whole run would turn that hand-made order upside down for a question
- * that was only about the lists. A task in no list, or in one the project
- * no longer has, stands after all of them either way, as undated work
- * stands after dated work.
+ * Only the lists — or the sprints — turn round. Two tasks in the same one
+ * stand in the order somebody dragged them into, whichever way they run —
+ * reversing the whole run would turn that hand-made order upside down for
+ * a question that was only about the lists. A task in none, or in one the
+ * project no longer has, stands after all of them either way, as undated
+ * work stands after dated work.
  */
-function byStatus(rows: Task[], dir: string, lists: readonly { id: string }[]): Task[] {
-  const at = new Map(lists.map((l, i) => [l.id, i]))
-  const place = (t: Task) => (t.list_id === null ? undefined : at.get(t.list_id))
+function byPlace(rows: Task[], dir: string, place: (t: Task) => number | undefined): Task[] {
   const turn = dir === 'desc' ? -1 : 1
   return [...rows].sort((a, b) => {
     const pa = place(a)
@@ -263,8 +284,13 @@ export function viewOf(mode: string, group: string, wide: boolean): 'list' | 'bo
  * order anyway; settled, the menu says so, and the drag the board gives up
  * under an ordering is not given up for nothing. The address keeps it, for
  * the grouping where it means something.
+ *
+ * By sprint settles the same way where the sprints are the groups: the
+ * list grouped by sprint. A board's columns and the timeline's bands are
+ * lists, so the sprints' order inside one still says something there.
  */
 export function drawnSort(sort: string, view: ReturnType<typeof viewOf>, group: string): string {
+  if (sort === 'cycle') return view === 'list' && group === 'cycle' ? 'manual' : sort
   if (sort !== 'status') return sort
   return (view === 'list' && group !== 'list') || view === 'people' || view === 'labels' ? sort : 'manual'
 }

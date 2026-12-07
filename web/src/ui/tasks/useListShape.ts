@@ -78,9 +78,10 @@ export function useListShape({
        task it is a part of, and the work goes missing rather than narrowing. */
     const rows = (tasks ?? []).filter((t) => !t.parent_id && (keep(t) || (parts.get(t.id) ?? []).some(keep)))
 
-    /* By status reads the project's lists, in their order. */
-    return inOrder(rows, sort, dir, lists)
-  }, [tasks, parts, list, fitsWho, fitsLabels, sort, dir, lists])
+    /* By status reads the project's lists, in their order; by sprint, its
+       sprints, in the order the bands grouped by sprint stand in. */
+    return inOrder(rows, sort, dir, lists, cycles)
+  }, [tasks, parts, list, fitsWho, fitsLabels, sort, dir, lists, cycles])
 
   /** The parts of one task that survive the same narrowing its parent did. */
   // biome-ignore lint/correctness/useExhaustiveDependencies: justDone is the trigger: a task just finished stays in view until the view changes

@@ -377,11 +377,11 @@ export function Tasks({
   const columns = useMemo(
     () =>
       view === 'people'
-        ? personColumns({ lists, byColumn, people, who, meId, sort, dir })
+        ? personColumns({ lists, cycles, byColumn, people, who, meId, sort, dir })
         : view === 'labels'
-          ? labelColumns({ lists, byColumn, allLabels, labels, sort, dir })
+          ? labelColumns({ lists, cycles, byColumn, allLabels, labels, sort, dir })
           : [],
-    [view, lists, byColumn, people, who, meId, sort, dir, allLabels, labels],
+    [view, lists, cycles, byColumn, people, who, meId, sort, dir, allLabels, labels],
   )
   const walk = useMemo(() => peopleWalk(columns), [columns])
   /* The board's drag with a drop of its own: carried to a column, a card

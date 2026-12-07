@@ -1101,9 +1101,9 @@ export function useTaskData({
        order the tasks arrived, so picking an Ordering changed the list
        beside the board and left the board as it was — a control that
        answers on one screen and not on the other it is drawn on. */
-    for (const [id, rows] of map) map.set(id, inOrder(rows, sort, dir, lists))
+    for (const [id, rows] of map) map.set(id, inOrder(rows, sort, dir, lists, cycles))
     return map
-  }, [tasks, lists, fitsWho, fitsLabels, sort, dir])
+  }, [tasks, lists, cycles, fitsWho, fitsLabels, sort, dir])
 
   /**
    * Where the pointer is pointing, in the board's terms.

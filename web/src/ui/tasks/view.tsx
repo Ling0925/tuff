@@ -499,7 +499,10 @@ function ViewAnswers({
               { id: 'priority', label: FACTS.priority },
               { id: 'title', label: W.title },
               { id: 'due', label: W.dueDate },
-              { id: 'cycle', label: FACTS.cycle },
+              /* The sprints in the order their bands stand. Not offered
+                 grouped by sprint, for the same reason as Status grouped
+                 by list. */
+              ...(group === 'cycle' ? [] : [{ id: 'cycle', label: FACTS.cycle }]),
               { id: 'recent', label: W.lastUpdated },
               { id: 'created', label: W.createdOrder },
             ]}
