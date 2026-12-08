@@ -102,6 +102,20 @@ export function useRoomHistory({
   const [back, setBack] = useState<string | null>(null)
   const fetching = useRef(false)
   /*
+   * Where the page after the newest loaded message starts, while the room
+   * is open somewhere in its past — a day chosen from a day's line, or a
+   * message linked to deep in the history.
+   * Null when what is loaded reaches the newest message, which is how a
+   * room always opens. Held in a ref too, for `load` to read.
+   */
+  const [ahead, setAheadNow] = useState<string | null>(null)
+  const aheadNow = useRef<string | null>(null)
+  const setAhead = useCallback((to: string | null) => {
+    aheadNow.current = to
+    setAheadNow(to)
+  }, [])
+  const fetchingAhead = useRef(false)
+  /*
    * Whether the reader is at the newest message.
    *
    * True until they scroll away from it, which is what decides whether a
@@ -264,6 +278,11 @@ export function useRoomHistory({
   const heardHere = useRef(false)
   const load = useCallback(async () => {
     if (!roomId) return
+    /* Somewhere in the past, the newest page is not joined to what is
+       loaded: drawn under it, the days between would be missing with
+       nothing to say so. What arrives meanwhile is there when the reader
+       comes back to the present. */
+    if (aheadNow.current) return
     const mine = ++readsAsked.current
     /*
      * Enough of the room to hold the line.
@@ -288,7 +307,7 @@ export function useRoomHistory({
       }
       throw e
     }
-    if (mine < readDrawn.current) return
+    if (mine < readDrawn.current || aheadNow.current) return
     remember(`room-messages:${roomId}`, r.messages)
     /* The cards of the tasks it names, with it rather than a round trip
        after it — up to 400 ms, and nothing for a card already read. */
@@ -310,7 +329,7 @@ export function useRoomHistory({
       )
     }
     await cards
-    if (mine < readDrawn.current) return
+    if (mine < readDrawn.current || aheadNow.current) return
     readDrawn.current = mine
     const first = !heardHere.current
     heardHere.current = true
@@ -384,6 +403,86 @@ export function useRoomHistory({
   }, [roomId, back])
 
   /*
+   * A window somewhere in the room's past, put in place of what is loaded.
+   * Whatever read was on its way is old news
+   * once this is drawn, and the reader is not at the newest message, so
+   * nothing pulls them down to it; where the sheet stands is the caller's
+   * (`lit` puts it at the message).
+   */
+  const place = useCallback(
+    (r: { messages: Message[]; next_cursor?: string | null; newer_cursor?: string | null }) => {
+      readDrawn.current = ++readsAsked.current
+      heardHere.current = true
+      keep.current = null
+      fetching.current = false
+      atBottom.current = false
+      placed.current = roomId
+      setAhead(r.newer_cursor ?? null)
+      setMessages((was) => [...r.messages, ...was.filter((m) => sending.has(m.id) && !r.messages.some((n) => n.id === m.id))])
+      setBack(r.next_cursor ?? null)
+      setReady(true)
+      setHeard(true)
+    },
+    [roomId, setAhead],
+  )
+
+  /*
+   * And the page after it, when the hand reaches the foot of what is
+   * loaded. Added under the reader, so nothing above them moves. Once it
+   * reaches the newest message the room is the room again, and the newest
+   * page is read for whatever arrived on the way.
+   */
+  const newer = useCallback(async () => {
+    const from = aheadNow.current
+    if (!roomId || !from || fetchingAhead.current) return
+    fetchingAhead.current = true
+    try {
+      const r = await api<{ messages: Message[]; newer_cursor?: string | null }>(
+        `/conversations/${roomId}/messages?after=${encodeURIComponent(from)}`,
+      )
+      await cardsWithin(tasksOnPage(r.messages))
+      if (aheadNow.current !== from) return
+      setMessages((had) => {
+        const byId = new Map(had.map((m) => [m.id, m]))
+        for (const m of r.messages) byId.set(m.id, m)
+        return [...byId.values()].sort((a, b) => a.created_at.localeCompare(b.created_at))
+      })
+      setAhead(r.newer_cursor ?? null)
+    } catch {
+      /* Asked again at the next scroll. */
+    } finally {
+      fetchingAhead.current = false
+    }
+    if (!aheadNow.current) void load()
+  }, [roomId, setAhead, load])
+
+  /*
+   * Back to the newest message, from somewhere in the past: Jump to recent,
+   * something sent, or back out of the address that went there. The newest
+   * page replaces the window rather than joining it, and the room stands at
+   * its foot as it opens.
+   */
+  const toPresent = useCallback(() => {
+    if (!aheadNow.current) return
+    setAhead(null)
+    heardHere.current = false
+    keep.current = null
+    setBack(null)
+    atBottom.current = true
+    /* Held at the foot until the newest page is in: a page as long as the
+       window it replaces changes no count for the effect below to hear. */
+    toFoot.current = true
+    void load()
+      .catch(() => {})
+      .finally(() => requestAnimationFrame(() => (toFoot.current = false)))
+  }, [setAhead, load])
+  const toFoot = useRef(false)
+  // biome-ignore lint/correctness/useExhaustiveDependencies: pin reads refs; what is drawn changing is the moment
+  useLayoutEffect(() => {
+    if (toFoot.current && !aheadNow.current) pin()
+  }, [messages])
+
+  /*
    * A different room is a different screen, so it starts empty rather than
    * holding the last one's messages until the new ones land. Fifty
    * milliseconds of a blank column is nothing; fifty milliseconds of another
@@ -407,6 +506,7 @@ export function useRoomHistory({
        came from, and asking this room for that one's cursor is a page of
        somebody else's conversation. */
     setBack(null)
+    setAhead(null)
     atBottom.current = true
     placed.current = null
     if (!roomId || whole) return
@@ -430,7 +530,7 @@ export function useRoomHistory({
     return () => {
       alive = false
     }
-  }, [roomId])
+  }, [roomId, setAhead])
 
   /* What has been drawn, to tell a message arriving from one already here. */
   const drawn = useRef(new Set<string>())
@@ -523,6 +623,17 @@ export function useRoomHistory({
    * them for it is how somebody misses a mention.
    */
   const marked = useRef('')
+  /*
+   * The room this person asked to be unread again, from a message, while it
+   * is still open. Nothing marks it read
+   * until they have left it: not the next message arriving, not leaving.
+   * The next time it is opened it is read as any room is.
+   */
+  const unreadHeld = useRef<string | null>(null)
+  // biome-ignore lint/correctness/useExhaustiveDependencies: another room is not held; the room left kept its hold through its own way out
+  useEffect(() => {
+    unreadHeld.current = null
+  }, [roomId])
   /* Whether the window is being looked at: a room open in a tab behind
      others has not been read, and marking it read is what kept a direct
      message off the phone. */
@@ -542,7 +653,7 @@ export function useRoomHistory({
      * sidebar for one room being opened, which the shell now answers
      * without waiting. Nothing is owed until the newest message changes.
      */
-    if (!roomId || !ready || !shown) return
+    if (!roomId || !ready || !shown || unreadHeld.current === roomId) return
     const key = `${roomId}:${messages[messages.length - 1]?.id ?? ''}`
     if (marked.current === key) return
     marked.current = key
@@ -567,6 +678,7 @@ export function useRoomHistory({
   useEffect(() => {
     if (!roomId) return
     return () => {
+      if (unreadHeld.current === roomId) return
       void api(`/conversations/${roomId}/read`, { method: 'POST' }).catch(() => {})
     }
   }, [roomId])
@@ -693,6 +805,15 @@ export function useRoomHistory({
     fetching.current = false
     if (box.scrollTop < 400) void older()
   }, [messages, older])
+
+  /* And the same at the foot while the room is somewhere in its past: a
+     page that did not fill the sheet sends no scroll to ask for the next. */
+  // biome-ignore lint/correctness/useExhaustiveDependencies: asked again whenever what is drawn changes, which is when the foot may have come into view
+  useEffect(() => {
+    const box = sheet.current
+    if (!ahead || !box) return
+    if (box.scrollHeight - box.scrollTop - box.clientHeight < 400) void newer()
+  }, [messages, ahead, newer])
   return {
     setFetched,
     messages,
@@ -722,9 +843,15 @@ export function useRoomHistory({
     setRoomId,
     readsAsked,
     readDrawn,
+    unreadHeld,
     heard,
     load,
     older,
+    ahead,
+    place,
+    newer,
+    toPresent,
+    pin,
     beat,
     setBeat,
     typists: typing.typists,

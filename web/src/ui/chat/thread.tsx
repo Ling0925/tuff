@@ -42,6 +42,7 @@ export function ThreadPane({
   onClose,
   onSent,
   onReact,
+  onUnread,
   onPromote,
   made,
   mayDelete,
@@ -70,6 +71,8 @@ export function ThreadPane({
   onClose: () => void
   onSent: () => void
   onReact: (m: Message, emoji: string, on: boolean) => void
+  /** Unread again from this one. */
+  onUnread?: (m: Message) => void
   onPromote?: ((m: Message) => void) | undefined
   made: Record<string, string>
   mayDelete: boolean
@@ -262,6 +265,7 @@ export function ThreadPane({
           people={people}
           inThread
           onReact={onReact}
+          {...(onUnread ? { onUnread } : {})}
           {...(onPromote ? { onPromote } : {})}
           made={made[head.id]}
           mayDelete={mayDelete}
@@ -290,6 +294,7 @@ export function ThreadPane({
               people={people}
               inThread
               onReact={onReact}
+              {...(onUnread ? { onUnread } : {})}
               {...(onPromote ? { onPromote } : {})}
               made={made[m.id]}
               mayDelete={mayDelete}

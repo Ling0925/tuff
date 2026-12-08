@@ -220,6 +220,15 @@ one letter here that acts rather than opening a control, because pressed
 again it undoes itself: there is nothing to take back. Not in a field, and
 not with a modifier held.
 
+## A room unread again, from a message
+
+**⌥-click on a message — Alt-click elsewhere — makes its room unread from
+that message on**, as Slack's does: the ⋯
+menu's Mark unread, without the menu. In a room and in a thread. Not on a
+link, a button or a field inside the message, which have their own meaning
+for the key held — ⌥-click on a link downloads it — and not with another
+modifier held.
+
 ## Editing a message
 
 In a room or a thread, **↑ in the empty line opens the last message you

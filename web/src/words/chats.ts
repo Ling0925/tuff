@@ -14,4 +14,10 @@ export const CHATS = say({
     'Essas pessoas foram removidas do espaço de trabalho ou excluíram a conta. Você ainda pode ler essas conversas.',
   ],
   direct: ['Direct', 'Message direct', 'Mensagem direta'],
+  /* Only the rooms with something new. Slack's
+     filter, and its French and Portuguese; "Mark all as read" is the
+     inbox's own words (words/README.md). */
+  unread: ['Unread', 'Non lus', 'Não lidas'],
+  markAllRead: ['Mark all as read', 'Tout marquer comme lu', 'Marcar tudo como lido'],
+  noUnread: ['No unread messages', 'Aucun message non lu', 'Nenhuma mensagem não lida'],
 })

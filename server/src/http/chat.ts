@@ -8,7 +8,7 @@ import { withActor, type Tx } from '../db.js'
 import { faced, facedAs } from '../storage.js'
 import { allow, allowIn, type AuthContext } from '../auth/context.js'
 import { record } from './activity.js'
-import { apart, forbidden, missing, mayEditSaid } from './objects.js'
+import { apart, emojiFrom, forbidden, missing, mayEditSaid } from './objects.js'
 import { publish, publishMany } from '../realtime.js'
 import { owesCount } from '../push.js'
 import { LINES, claimFiles, doer, notify, veilDocrefs } from '../notify.js'
@@ -16,7 +16,7 @@ import { env } from '../env.js'
 import { MAX_FILE_BYTES } from '@tracker/shared-schema'
 import { put, remove } from '../storage.js'
 import { fits, roomFor } from '../ceilings.js'
-import { pageSize, timeCursor } from './limits.js'
+import { AN_ID, isMoment, pageSize, timeCursor } from './limits.js'
 import { used } from './used.js'
 import { listTaker } from './tasks.js'
 import { momentFor, readAsked } from './reminders.js'
@@ -881,6 +881,87 @@ chat.post('/conversations/:id/read', async (c) => {
 })
 
 /**
+ * Mark all as read, from the Chats page.
+ * The rooms listed, each read as `/conversations/:id/read`
+ * reads one: the mark, the inbox's notes about it, and the phones' icon
+ * counted once at the end. A room the asker cannot see is passed over by
+ * `mark_read` itself, not refused — the list can be a moment out of date.
+ * One `read` word for all of them, since what a window does on hearing it
+ * is read every room again, and five hundred words would be five hundred
+ * reads. Through a token, nothing, as the one-room read.
+ */
+chat.post('/conversations/read', async (c) => {
+  const ctx = c.get('ctx')
+  const body = z.object({ ids: z.array(z.uuid()).min(1).max(500) }).safeParse(await c.req.json().catch(() => null))
+  if (!body.success) return c.json({ error: { code: 'invalid', message: 'One to five hundred room ids' } }, 400)
+  if (ctx.viaMcp) return c.json({ ok: true })
+  const ids = [...new Set(body.data.ids)]
+  await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
+    await tx`select mark_read(r, ${ctx.actorId}, ${ctx.workspaceId}) from unnest(${ids}::uuid[]) r`
+    await tx`
+      update notification set read_at = now()
+      where actor_id = ${ctx.actorId} and object_type = 'conversation'
+        and object_id = any(${ids}::uuid[]) and read_at is null
+        and (deliver_after <= now() or reason = 'messaged')`
+    await owesCount(tx, ctx.actorId, ctx.workspaceId)
+  })
+  await publish(`actor:${ctx.actorId}`, 'read', { conversation_ids: ids, workspace_id: ctx.workspaceId })
+  return c.json({ ok: true })
+})
+
+/**
+ * Unread again, from this message on.
+ *
+ * Read on a phone, to be answered later: the room was marked read and
+ * forgotten. This moves the reader's own mark back to just before the
+ * message, so the room counts it and everything after it again, on every
+ * device, and opens there with the line — the line and the count read the
+ * same `last_read_at`. A millisecond before, which is what a client compares
+ * to: the moment travels to the millisecond.
+ *
+ * `seen_up_to` stays where it was: a message somebody read does not become
+ * unseen to its author because they asked to be reminded of it
+ * (`message-seen-by.md`). Nor does the inbox change: what was read there was
+ * read. A reply moves the room's mark, which covers its thread — there is no
+ * mark of a thread's own.
+ *
+ * Whoever can see the message, in person. A token's read never marks a room
+ * read, and its call does not mark one unread either: answered, nothing done.
+ */
+chat.post('/messages/:id/unread', async (c) => {
+  const ctx = c.get('ctx')
+  const id = c.req.param('id')
+  if (!AN_ID.test(id)) return c.json(missing, 404)
+  if (ctx.viaMcp) return c.json({ ok: true })
+  const room = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
+    const [m] = await tx<{ conversation_id: string }[]>`
+      select conversation_id from message where id = ${id} and deleted_at is null`
+    if (!m) return null
+    const at = tx`(select created_at - interval '1 millisecond' from message where id = ${id})`
+    const [had] = await tx`
+      update conversation_member set last_read_at = ${at}, updated_at = now()
+      where conversation_id = ${m.conversation_id} and actor_id = ${ctx.actorId} and deleted_at is null
+      returning id`
+    /* No row yet — somebody on a project whose channel they reach through
+       the project and never had marked: a row for the mark alone, with no
+       `joined_at`, as muting makes one. */
+    if (!had) {
+      await tx`
+        insert into conversation_member (id, workspace_id, conversation_id, actor_id, last_read_at)
+        values (${uuidv7()}, ${ctx.workspaceId}, ${m.conversation_id}, ${ctx.actorId}, ${at})`
+    }
+    /* And the phones' icons, which count unread rooms. */
+    await owesCount(tx, ctx.actorId, ctx.workspaceId)
+    return m.conversation_id
+  })
+  if (!room) return c.json(missing, 404)
+  /* Every window of this person reads its rooms again — the same word a
+     read says, since what changed is the same thing. */
+  await publish(`actor:${ctx.actorId}`, 'read', { conversation_id: room, workspace_id: ctx.workspaceId })
+  return c.json({ ok: true, conversation_id: room })
+})
+
+/**
  * Who is in this room.
  *
  * Through the definer function, because the answer is about other people:
@@ -1272,6 +1353,153 @@ chat.post('/conversations/:id/import/file', async (c) => {
   return c.json({ id: fileId, name: body.data.name, content_type: made.contentType, size: made.size })
 })
 
+/**
+ * Where a page of a room starts and which way it reads.
+ * Back is older than a point, newest first, as
+ * the room has always been read; on is from a point forward, oldest first.
+ * A point is `<moment>_<id>`, so a page cut inside messages written in one
+ * moment neither skips nor repeats them; a bare moment is the cursor this
+ * answered before, and still read to the end of its millisecond.
+ */
+type Edge = null | { way: 'back'; at: string; id: string | null } | { way: 'on'; at: string; id: string | null; with: boolean }
+
+type PageRow = { id: string; created_at: string; total: number; at_key: string; deleted_at: string | null }
+
+/**
+ * One page of a room or a thread, in the order it was read, and whether
+ * there is more past its far end. The page as before, and then no more of
+ * it than 4 MB of bodies — at least one — so rows written before there was
+ * a ceiling cannot make an answer of gigabytes:
+ * Weighed in the page alone, never across the room.
+ */
+async function roomPage(tx: Tx, actorId: string, room: string, parent: string | null, edge: Edge, limit: number) {
+  const on = edge?.way === 'on'
+  const way = on ? tx`asc` : tx`desc`
+  const bound = !edge
+    ? tx``
+    : edge.way === 'back'
+      ? edge.id
+        ? tx`and (m.created_at, m.id) < (${edge.at}::text::timestamptz, ${edge.id}::uuid)`
+        : tx`and m.created_at < ${edge.at}::text::timestamptz + interval '1 millisecond'`
+      : edge.id
+        ? edge.with
+          ? tx`and (m.created_at, m.id) >= (${edge.at}::text::timestamptz, ${edge.id}::uuid)`
+          : tx`and (m.created_at, m.id) > (${edge.at}::text::timestamptz, ${edge.id}::uuid)`
+        : tx`and m.created_at >= ${edge.at}::text::timestamptz`
+  const rows = await tx<PageRow[]>`
+    /* The page as before, and then no more of it than 4 MB of bodies —
+       at least one — so rows written before there was a ceiling cannot
+       make an answer of gigabytes: Weighed in
+       the page alone, never across the room. */
+    with page as (
+      select m.id, m.created_at, octet_length(m.body::text) as weight from message m
+      where m.conversation_id = ${room}
+        -- A deleted message stays as a line while it has answers, so the
+        -- thread has something to hang off: docs/specs/message-edit.md.
+        and (m.deleted_at is null or (${parent === null} and exists (
+          select 1 from message r where r.parent_id = m.id and r.deleted_at is null)))
+        ${parent ? tx`and m.parent_id = ${parent}` : tx`and (m.parent_id is null or m.also_in_room)`}
+        ${bound}
+      order by m.created_at ${way}, m.id ${way}
+      limit ${limit}
+    ), kept as (
+      select id, row_number() over (order by created_at ${way}, id ${way})::int as n,
+             sum(weight) over (order by created_at ${way}, id ${way})::bigint as running,
+             count(*) over ()::int as total
+      from page
+    )
+    select m.id, m.body, k.total,
+           to_char(m.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as at_key,
+           /* Somebody brought across by name has no one here to be:
+              no id, no face, the name they were said under. */
+           case when m.said_as is null then m.author_id end as author_id,
+           coalesce(m.said_as, a.name) as author_name, m.said_as,
+           case when m.said_as is null then a.avatar_key end as author_avatar,
+           m.parent_id,
+           m.origin, m.created_at, m.edited_at, m.deleted_at,
+           -- A reply also said in the room, and the words of the
+           -- message its thread hangs from: docs/specs/chat-threads.md.
+           m.also_in_room,
+           -- The incoming webhook it came through:
+           m.hook_id,
+           case when m.also_in_room and ${parent === null} then
+             (select substr(p.said, 1, 140) from message p
+              where p.id = m.parent_id and p.deleted_at is null)
+           end as thread_said,
+           (select count(*) from message r
+            where r.parent_id = m.id and r.deleted_at is null) as replies,
+           -- Who answered, the latest first, four at most, and when the
+           -- last answer came: drawn under the message as faces.
+           (select max(r.created_at) from message r
+            where r.parent_id = m.id and r.deleted_at is null) as last_reply_at,
+           (select json_agg(json_build_object('id', w.id, 'name', w.name, 'avatar_key', w.avatar_key)
+                            order by w.at desc)
+            -- Somebody brought across from Slack by name is that name,
+            -- not the person who ran the import.
+            from (select coalesce(case when r.said_as is null then ra.id::text end, 'as:' || r.said_as) as id,
+                         coalesce(r.said_as, ra.name) as name,
+                         case when r.said_as is null then ra.avatar_key end as avatar_key,
+                         max(r.created_at) as at
+                  from message r join actor ra on ra.id = r.author_id
+                  where r.parent_id = m.id and r.deleted_at is null
+                  group by 1, 2, 3
+                  order by max(r.created_at) desc limit 4) w) as repliers,
+           -- Each emoji once, with who put it there, in the order they
+           -- first arrived: docs/specs/chat-threads.md.
+           coalesce((
+             select json_agg(json_build_object('emoji', g.emoji, 'actors', g.actors)
+                             order by g.first)
+             from (select x.emoji, array_agg(x.actor_id order by x.created_at) as actors,
+                          min(x.created_at) as first
+                   from message_reaction x where x.message_id = m.id
+                   group by x.emoji) g
+           ), '[]'::json) as reactions,
+           -- The task it was made into, drawn under it as the task's
+           -- card: docs/specs/chat-threads.md. Through the task, so one
+           -- deleted or not the reader's to see is not there to draw.
+           (select l.from_id from object_link l
+            join task t on t.id = l.from_id and t.deleted_at is null
+            where l.to_id = m.id and l.to_type = 'message' and l.from_type = 'task'
+              and l.deleted_at is null
+            order by l.created_at limit 1) as promoted_task_id,
+           -- Your own reminder on it, by the key the table is kept by:
+           -- Nobody else's is said.
+           (select r.at from message_reminder r
+            where r.message_id = m.id and r.actor_id = ${actorId}) as reminder_at
+    from kept k
+    join message m on m.id = k.id
+    join actor a on a.id = m.author_id
+    where k.n = 1 or k.running <= ${MESSAGE_BYTES_MOST}
+    order by m.created_at ${way}, m.id ${way}`
+  /* Cut short by weight, the rest are the next page's; else as before. */
+  const more = rows.length > 0 && (rows.length < rows[0]!.total || rows.length === limit)
+  const last = rows[rows.length - 1]
+  return { rows, more, cursor: more && last ? `${last.at_key}_${last.id}` : null }
+}
+
+/** A page's rows as the answer carries them, given oldest first. */
+function asSaid(rows: readonly PageRow[]) {
+  return (
+    rows
+      .map(({ total: _total, at_key: _at, ...r }) => r)
+      .map((r) => facedAs(r, 'author_avatar', 'author_avatar_url'))
+      .map((r) => {
+        const row = r as Record<string, unknown>
+        const repliers = (row.repliers as { id: string; name: string; avatar_key: string | null }[] | null) ?? []
+        return { ...row, repliers: repliers.map((p) => faced(p)) }
+      })
+      /* Nothing of what a deleted message said travels: not its words, its
+         files or who reacted to it. */
+      .map((r) => {
+        const row = r as Record<string, unknown>
+        return row.deleted_at ? { ...row, body: null, reactions: [], deleted: true } : row
+      })
+  )
+}
+
+/** How many messages a window carries before the one it opens on. */
+const WINDOW_BEFORE = 10
+
 chat.get('/conversations/:id/messages', async (c) => {
   const ctx = c.get('ctx')
   const limit = pageSize(c.req.query('limit'), 50, 200)
@@ -1320,136 +1548,86 @@ chat.get('/conversations/:id/messages', async (c) => {
     })
   }
 
-  const rows = await withActor(
-    ctx.actorId,
-    ctx.workspaceId,
-    (tx) =>
-      tx<{ id: string; created_at: string; total: number; at_key: string }[]>`
-      /* The page as before, and then no more of it than 4 MB of bodies —
-         at least one — so rows written before there was a ceiling cannot
-         make an answer of gigabytes: Weighed in
-         the page alone, never across the room. */
-      with page as (
-        select m.id, m.created_at, octet_length(m.body::text) as weight from message m
-        where m.conversation_id = ${c.req.param('id')}
-          -- A deleted message stays as a line while it has answers, so the
-          -- thread has something to hang off: docs/specs/message-edit.md.
-          and (m.deleted_at is null or (${parent === null} and exists (
-            select 1 from message r where r.parent_id = m.id and r.deleted_at is null)))
-          ${parent ? tx`and m.parent_id = ${parent}` : tx`and (m.parent_id is null or m.also_in_room)`}
-          ${
-            /* `<moment>_<id>`, so a page cut inside messages written in one
-               moment neither skips nor repeats them; a bare moment is the
-               cursor this answered before, and still read. */
-            !from
-              ? tx``
-              : from.id
-                ? tx`and (m.created_at, m.id) < (${from.at}::text::timestamptz, ${from.id}::uuid)`
-                : tx`and m.created_at < ${from.at}::text::timestamptz + interval '1 millisecond'`
-          }
-        order by m.created_at desc, m.id desc
-        limit ${limit}
-      ), kept as (
-        select id, row_number() over (order by created_at desc, id desc)::int as n,
-               sum(weight) over (order by created_at desc, id desc)::bigint as running,
-               count(*) over ()::int as total
-        from page
-      )
-      select m.id, m.body, k.total,
-             to_char(m.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as at_key,
-             /* Somebody brought across by name has no one here to be:
-                no id, no face, the name they were said under. */
-             case when m.said_as is null then m.author_id end as author_id,
-             coalesce(m.said_as, a.name) as author_name, m.said_as,
-             case when m.said_as is null then a.avatar_key end as author_avatar,
-             m.parent_id,
-             m.origin, m.created_at, m.edited_at, m.deleted_at,
-             -- A reply also said in the room, and the words of the
-             -- message its thread hangs from: docs/specs/chat-threads.md.
-             m.also_in_room,
-             -- The incoming webhook it came through:
-             m.hook_id,
-             case when m.also_in_room and ${parent === null} then
-               (select substr(p.said, 1, 140) from message p
-                where p.id = m.parent_id and p.deleted_at is null)
-             end as thread_said,
-             (select count(*) from message r
-              where r.parent_id = m.id and r.deleted_at is null) as replies,
-             -- Who answered, the latest first, four at most, and when the
-             -- last answer came: drawn under the message as faces.
-             (select max(r.created_at) from message r
-              where r.parent_id = m.id and r.deleted_at is null) as last_reply_at,
-             (select json_agg(json_build_object('id', w.id, 'name', w.name, 'avatar_key', w.avatar_key)
-                              order by w.at desc)
-              -- Somebody brought across from Slack by name is that name,
-              -- not the person who ran the import.
-              from (select coalesce(case when r.said_as is null then ra.id::text end, 'as:' || r.said_as) as id,
-                           coalesce(r.said_as, ra.name) as name,
-                           case when r.said_as is null then ra.avatar_key end as avatar_key,
-                           max(r.created_at) as at
-                    from message r join actor ra on ra.id = r.author_id
-                    where r.parent_id = m.id and r.deleted_at is null
-                    group by 1, 2, 3
-                    order by max(r.created_at) desc limit 4) w) as repliers,
-             -- Each emoji once, with who put it there, in the order they
-             -- first arrived: docs/specs/chat-threads.md.
-             coalesce((
-               select json_agg(json_build_object('emoji', g.emoji, 'actors', g.actors)
-                               order by g.first)
-               from (select x.emoji, array_agg(x.actor_id order by x.created_at) as actors,
-                            min(x.created_at) as first
-                     from message_reaction x where x.message_id = m.id
-                     group by x.emoji) g
-             ), '[]'::json) as reactions,
-             -- The task it was made into, drawn under it as the task's
-             -- card: docs/specs/chat-threads.md. Through the task, so one
-             -- deleted or not the reader's to see is not there to draw.
-             (select l.from_id from object_link l
-              join task t on t.id = l.from_id and t.deleted_at is null
-              where l.to_id = m.id and l.to_type = 'message' and l.from_type = 'task'
-                and l.deleted_at is null
-              order by l.created_at limit 1) as promoted_task_id,
-             -- Your own reminder on it, by the key the table is kept by:
-             -- Nobody else's is said.
-             (select r.at from message_reminder r
-              where r.message_id = m.id and r.actor_id = ${ctx.actorId}) as reminder_at
-      from kept k
-      join message m on m.id = k.id
-      join actor a on a.id = m.author_id
-      where k.n = 1 or k.running <= ${MESSAGE_BYTES_MOST}
-      order by m.created_at desc, m.id desc`,
+  const room = c.req.param('id')
+  /*
+   * Opened somewhere in its past rather than at its newest.
+   * `from` is a moment, a day chosen from a
+   * day's line, and the room opens on its first message at or after it;
+   * `at` is a message, a link followed to it. The answer is a window: a few
+   * messages before the one it opens on, that one and a page after it,
+   * oldest first as every page is, with `at` naming it. `next_cursor` reads
+   * further back as before, and `newer_cursor` forward through `after` —
+   * null once the window reaches the newest message. With nothing at or
+   * after the moment, or no such message in the room, the answer is the
+   * newest page and `at` is null.
+   */
+  const day = c.req.query('from')
+  const atId = c.req.query('at')
+  const afterRaw = c.req.query('after')
+  const after = afterRaw === undefined ? null : timeCursor(afterRaw)
+  const placed = day !== undefined || atId !== undefined || afterRaw !== undefined
+  if (
+    placed &&
+    (parent !== null ||
+      [cursor, day, atId, afterRaw].filter((v) => v !== undefined).length > 1 ||
+      (day !== undefined && !isMoment(day)) ||
+      (atId !== undefined && !AN_ID.test(atId)) ||
+      (afterRaw !== undefined && !after?.id))
   )
-  /* Cut short by weight, the rest are the next page's; else as before. */
-  const more = rows.length > 0 && (rows.length < rows[0]!.total || rows.length === limit)
+    return c.json({ error: { code: 'invalid' } }, 400)
+  const read = (edge: Edge, size: number) =>
+    withActor(ctx.actorId, ctx.workspaceId, (tx) => roomPage(tx, ctx.actorId, room, parent, edge, size))
+
+  if (after?.id) {
+    const onward = await read({ way: 'on', at: after.at, id: after.id, with: false }, limit)
+    return c.json({ messages: asSaid(onward.rows), next_cursor: null, newer_cursor: onward.cursor })
+  }
+  if (day !== undefined || atId !== undefined) {
+    /* The message it opens on: the room's own line, as a page reads it. */
+    const [anchor] = await withActor(
+      ctx.actorId,
+      ctx.workspaceId,
+      (tx) => tx<{ id: string; at_key: string }[]>`
+        select m.id, to_char(m.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as at_key
+        from message m
+        where m.conversation_id = ${room}
+          and (m.parent_id is null or m.also_in_room)
+          and (m.deleted_at is null or exists (
+            select 1 from message r where r.parent_id = m.id and r.deleted_at is null))
+          ${atId ? tx`and m.id = ${atId}` : tx`and m.created_at >= ${day!}::text::timestamptz`}
+        order by m.created_at, m.id
+        limit 1`,
+    )
+    if (anchor) {
+      const [before, onward] = await Promise.all([
+        read({ way: 'back', at: anchor.at_key, id: anchor.id }, WINDOW_BEFORE),
+        read({ way: 'on', at: anchor.at_key, id: anchor.id, with: true }, limit),
+      ])
+      return c.json({
+        at: anchor.id,
+        messages: asSaid([...before.rows.slice().reverse(), ...onward.rows]),
+        next_cursor: before.cursor,
+        newer_cursor: onward.cursor,
+      })
+    }
+  }
+
+  const page = await read(from ? { way: 'back', at: from.at, id: from.id } : null, limit)
   /*
    * An agent reading the room's newest messages as itself has read the room
    * to its last word — it reads through its token, never through a screen
    * that says so. Its own mark only, which Seen by on a message counts.
-   * A thread, an older page or a search
-   * saw part of the room, and a person's token reads for a tool, not for
-   * the person: neither marks anything.
+   * A thread, an older page, a window
+   * somewhere in the past or a search saw part of the room, and a person's
+   * token reads for a tool, not for the person: none of them marks anything.
    */
-  if (ctx.agent && !from && parent === null) {
-    await withActor(ctx.actorId, ctx.workspaceId, (tx) => tx`select mark_read(${c.req.param('id')}, ${ctx.actorId}, ${ctx.workspaceId})`)
+  if (ctx.agent && !from && !placed && parent === null) {
+    await withActor(ctx.actorId, ctx.workspaceId, (tx) => tx`select mark_read(${room}, ${ctx.actorId}, ${ctx.workspaceId})`)
   }
   return c.json({
-    messages: rows
-      .map(({ total: _total, at_key: _at, ...r }) => r)
-      .slice()
-      .reverse()
-      .map((r) => facedAs(r, 'author_avatar', 'author_avatar_url'))
-      .map((r) => {
-        const row = r as Record<string, unknown>
-        const repliers = (row.repliers as { id: string; name: string; avatar_key: string | null }[] | null) ?? []
-        return { ...row, repliers: repliers.map((p) => faced(p)) }
-      })
-      /* Nothing of what a deleted message said travels: not its words, its
-         files or who reacted to it. */
-      .map((r) => {
-        const row = r as Record<string, unknown>
-        return row.deleted_at ? { ...row, body: null, reactions: [], deleted: true } : row
-      }),
-    next_cursor: more ? `${rows[rows.length - 1]!.at_key}_${rows[rows.length - 1]!.id}` : null,
+    messages: asSaid(page.rows.slice().reverse()),
+    next_cursor: page.cursor,
+    ...(placed ? { at: null, newer_cursor: null } : {}),
   })
 })
 
@@ -1843,22 +2021,10 @@ chat.delete('/messages/:id', async (c) => {
  * One per person per emoji, so adding twice is the same as adding once.
  * Nobody is notified: a thumbs-up in an inbox is the noise it keeps out.
  */
-const Emoji = z
-  .string()
-  .min(1)
-  .max(16)
-  .regex(/^[\p{Extended_Pictographic}\p{Emoji_Component}\u200d\ufe0f\u20e3]+$/u)
-
 async function react(c: { get: (k: 'ctx') => AuthContext; req: { param: (k: string) => string } }, on: boolean) {
   const ctx = c.get('ctx')
   const messageId = c.req.param('id')
-  let raw = c.req.param('emoji')
-  try {
-    raw = decodeURIComponent(raw)
-  } catch {
-    // Already decoded, or not an escape at all; the schema decides.
-  }
-  const emoji = Emoji.safeParse(raw)
+  const emoji = emojiFrom(c.req.param('emoji'))
   if (!emoji.success) return { status: 400 as const }
   const room = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
     const [m] = await tx<{ conversation_id: string }[]>`

@@ -6,6 +6,8 @@ import { EmptyState, Avatar } from '../kit.jsx'
 import { ChatComposer } from '../ChatComposer.jsx'
 import { sharedGif } from '../../data/gifs.js'
 import { day, hand, dayLabel, clock, litLine } from './lines.jsx'
+import { DayPill } from './dayJump.jsx'
+import { Icon } from '../glyphs.jsx'
 import { MessageRow, editLastIn } from './messageRow.jsx'
 import { TypingLine } from './typing.jsx'
 import { quoteOf } from './quote.js'
@@ -35,6 +37,9 @@ export function roomView({
   roomId,
   load,
   older,
+  ahead,
+  newer,
+  toPresent,
   room,
   newCount,
   firstNew,
@@ -47,7 +52,10 @@ export function roomView({
   hitsNext,
   moreHits,
   reach,
+  jumpToDay,
+  toRecent,
   react,
+  markUnread,
   made,
   canPromote,
   promote,
@@ -73,6 +81,9 @@ export function roomView({
   | 'roomId'
   | 'load'
   | 'older'
+  | 'ahead'
+  | 'newer'
+  | 'toPresent'
   | 'typists'
   | 'working'
   | 'runs'
@@ -92,7 +103,10 @@ export function roomView({
     | 'hitsNext'
     | 'moreHits'
     | 'reach'
+    | 'jumpToDay'
+    | 'toRecent'
     | 'react'
+    | 'markUnread'
     | 'made'
     | 'canPromote'
     | 'promote'
@@ -132,8 +146,13 @@ export function roomView({
                  and reading the gap then said "not at the bottom" — which
                  stopped the room being held there, every other refresh. */
               if (pinning.current) return
-              atBottom.current = box.scrollHeight - box.scrollTop - box.clientHeight < 120
+              const below = box.scrollHeight - box.scrollTop - box.clientHeight
+              /* Somewhere in the past, the foot of what is loaded is not
+                 the newest message: nothing arriving pulls the reader
+                 there, and reaching it reads the page after. */
+              atBottom.current = !ahead && below < 120
               if (box.scrollTop < 400) void older()
+              if (ahead && below < 400) void newer()
             }}
             /* No sheet under the history at any width — the messages stand
                on the room itself, as Slack's do, rather than inside a card
@@ -239,9 +258,8 @@ export function roomView({
                        line the full width of the room reads as a divider
                        between two conversations; the day is a label on one. */
                         <div className="flex items-start justify-center pb-2" data-day-break>
-                          <span className="px-3 py-1 text-base bg-line text-ink-2" style={{ borderRadius: 'var(--r-field)' }}>
-                            {dayLabel(m.created_at)}
-                          </span>
+                          {/* Pressed, another day. */}
+                          <DayPill iso={m.created_at} onDay={(d) => void jumpToDay(d)} />
                         </div>
                       )}
                       <MessageRow
@@ -253,6 +271,7 @@ export function roomView({
                         onThread={() => (m.parent_id ? void reach(m) : openThread(m))}
                         threadOpen={thread === m.id}
                         onReact={react}
+                        onUnread={markUnread}
                         {...(canPromote ? { onPromote: promote } : {})}
                         made={made[m.id]}
                         /* A webhook's message, too, for whoever manages the
@@ -276,6 +295,23 @@ export function roomView({
             history keeps its place and its pages underneath, and is there
             again the moment the field is emptied. `docs/specs/find.md`.
           */}
+          {/* Somewhere in the past, the way back to the newest.
+              Over the foot of the history,
+              where the newest message would be. */}
+          {ahead && !asked && (
+            <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center">
+              <button
+                type="button"
+                data-testid="to-recent"
+                onClick={toRecent}
+                className="pointer-events-auto flex h-8 items-center gap-2 rounded-full px-4 text-base font-medium text-ink"
+                style={{ background: 'var(--surface)', boxShadow: 'var(--control-shadow)' }}
+              >
+                <Icon name="chevron" size={16} className="text-ink-2" />
+                {W.toRecent}
+              </button>
+            </div>
+          )}
           {asked && (
             <div
               data-found
@@ -376,7 +412,11 @@ export function roomView({
                     tray={attach.strip}
                     holding={attach.held.length > 0 || attach.uploading}
                     dropping={attach.over}
-                    onSend={(doc, text) => void send(doc, text)}
+                    /* What somebody writes is answered in the present. */
+                    onSend={(doc, text) => {
+                      toPresent()
+                      void send(doc, text)
+                    }}
                     onGif={(g, q) => sharedGif(g.slug, q)}
                     onPaste={(data) => attach.take(data)}
                     onTyping={() => sayTyping(null)}

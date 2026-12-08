@@ -666,6 +666,13 @@ const budget: [string, number, () => Promise<unknown>][] = [
   ['sidebar: every room, and what is new in each', 200, asked('/conversations')],
   ['chat: the newest page of a million', 200, asked(`/conversations/${room}/messages`)],
   ['chat: a page deep in the history', 200, asked(`/conversations/${room}/messages?cursor=${encodeURIComponent(deep)}`)],
+  /* A day chosen from a day's line, and reading forward from it. */
+  ['chat: a day nine days back, opened on its first message', 200, asked(`/conversations/${room}/messages?from=${encodeURIComponent(deep)}`)],
+  [
+    'chat: the page after a day nine days back',
+    200,
+    asked(`/conversations/${room}/messages?after=${encodeURIComponent(`${deep}_00000000-0000-0000-0000-000000000000`)}`),
+  ],
   ['chat: words in the room', 200, asked(`/conversations/${room}/messages?q=${encodeURIComponent('Message 4242')}`)],
   /* Everything a room asks when it opens, beside its newest page —
      `useRoomHistory.ts`, `roomRuns.tsx`, `typing.tsx`, `agentMessages.ts`:

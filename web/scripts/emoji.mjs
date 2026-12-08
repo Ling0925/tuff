@@ -38,7 +38,7 @@ if (!dir) {
 }
 const out = join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'data', 'emoji')
 
-/* The server's own test for a reaction — `server/src/http/chat.ts`. An emoji
+/* The server's own test for a reaction — `server/src/http/objects.ts` (`Emoji`). An emoji
    it would refuse is not offered. */
 const SERVER = /^[\p{Extended_Pictographic}\p{Emoji_Component}‍️⃣]+$/u
 

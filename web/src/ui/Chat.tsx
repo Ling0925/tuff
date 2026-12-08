@@ -145,9 +145,15 @@ export function Chat({
     setRoomId,
     readsAsked,
     readDrawn,
+    unreadHeld,
     heard,
     load,
     older,
+    ahead,
+    place,
+    newer,
+    toPresent,
+    pin,
     beat,
     setBeat,
     typists,
@@ -176,9 +182,12 @@ export function Chat({
     hitsNext,
     moreHits,
     reach,
+    jumpToDay,
+    toRecent,
     frame,
     beside,
     react,
+    markUnread,
     made,
     canPromote,
     promote,
@@ -226,8 +235,13 @@ export function Chat({
     setRoomId,
     readsAsked,
     readDrawn,
+    unreadHeld,
     heard,
     load,
+    ahead,
+    place,
+    toPresent,
+    pin,
     setBeat,
   })
 
@@ -633,6 +647,9 @@ export function Chat({
             roomId,
             load,
             older,
+            ahead,
+            newer,
+            toPresent,
             room,
             newCount,
             firstNew,
@@ -645,7 +662,10 @@ export function Chat({
             hitsNext,
             moreHits,
             reach,
+            jumpToDay,
+            toRecent,
             react,
+            markUnread,
             made,
             canPromote,
             promote,
@@ -686,6 +706,7 @@ export function Chat({
               onClose={shutThread}
               onSent={() => void load()}
               onReact={react}
+              onUnread={markUnread}
               onPromote={canPromote ? promote : undefined}
               made={made}
               mayDelete={mayDeleteSaid}

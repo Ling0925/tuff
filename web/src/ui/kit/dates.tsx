@@ -44,7 +44,7 @@ const WEEKDAYS = Array.from({ length: 7 }, (_, i) => new Date(2024, 0, 1 + i, 12
 const monthAndYear = (d: Date) => d.toLocaleDateString(LOCALE, { month: 'long', year: 'numeric' })
 
 /** `2026-11-20`, which is what the server speaks, from a local date. */
-function asDay(d: Date): string {
+export function asDay(d: Date): string {
   const m = `${d.getMonth() + 1}`.padStart(2, '0')
   const day = `${d.getDate()}`.padStart(2, '0')
   return `${d.getFullYear()}-${m}-${day}`
@@ -83,7 +83,7 @@ function monthGrid(year: number, month: number, starts = 1): (Date | null)[] {
  * with arrows where months are and nothing of this product in it. One
  * calendar now, opened from whatever cell or field the date is in.
  */
-function CalendarMenu({
+export function CalendarMenu({
   at,
   value,
   said,

@@ -129,6 +129,18 @@ export const CHAT = say({
     (who: string, emoji: string, _you: boolean, many: boolean) => `${who} ${many ? 'reagiram' : 'reagiu'} com ${emoji}`,
   ],
   addReaction: ['Add a reaction', 'Ajouter une réaction', 'Adicionar uma reação'],
+  /* The ⋯ menu's row: the room unread again from this message.
+     Slack's words. */
+  markUnread: ['Mark unread', 'Marquer comme non lu', 'Marcar como não lida'],
+  /* A day's line, pressed. Slack's menu on
+     the same line says "Jump to…"; its French and Portuguese "Accéder à" and
+     "Ir para". */
+  jumpToDate: ['Jump to a date', 'Accéder à une date', 'Ir para uma data'],
+  weekAgo: ['A week ago', 'Il y a une semaine', 'Uma semana atrás'],
+  monthAgo: ['A month ago', 'Il y a un mois', 'Um mês atrás'],
+  pickDate: ['Pick a date…', 'Choisir une date…', 'Escolher uma data…'],
+  /* Somewhere in the past, back to the newest. */
+  toRecent: ['Jump to recent', 'Accéder aux plus récents', 'Ir para as mais recentes'],
   fromSlack: ['from Slack', 'depuis Slack', 'do Slack'],
   edited: ['(edited)', '(modifié)', '(editada)'],
   uploading: ['Uploading the file…', 'Ajout du fichier…', 'Enviando o arquivo…'],

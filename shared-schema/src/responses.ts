@@ -397,6 +397,12 @@ export const CommentOnObject = Comment.partial({
   /** Who closed it: a person's name, or for a merge on GitHub `@login`
       (`GitHub` when GitHub named nobody). */
   closed_by_name: z.string().nullable().optional(),
+  /** Each emoji on it once, with who put it there and their names in the
+      same order, in the order they first arrived — a message's reactions,
+      on a comment. Absent from a server before migration 461. */
+  reactions: z
+    .array(z.object({ emoji: z.string(), actors: z.array(z.string()), names: z.array(z.string()).optional() }))
+    .optional(),
 })
 
 
@@ -1100,6 +1106,10 @@ export const ConversationList = z.object({ conversations: z.array(ConversationIn
 export const MessagePage = z.object({
   messages: z.array(MessageInRoom),
   next_cursor: z.string().nullable().optional(),
+  /** Asked `from=` or `at=`: the message the window opens on, null when it fell back to the newest page. */
+  at: Uuid.nullable().optional(),
+  /** Asked `from=`, `at=` or `after=`: where the page after it starts, null once the newest message is in. */
+  newer_cursor: z.string().nullable().optional(),
 })
 
 /**
@@ -2284,6 +2294,9 @@ export const MessageSeen = z.object({
 })
 export type MessageSeen = z.infer<typeof MessageSeen>
 export type MessageReader = z.infer<typeof MessageReader>
+
+/** `POST /api/messages/:id/unread` — the room it moved the reader's mark back in; absent when a token asked and nothing moved. */
+export const MessageUnread = z.object({ ok: z.literal(true), conversation_id: Uuid.optional() })
 
 /** A file read whole — `GET /api/files/:id`: a document's body, or what an
     upload or a link is, and what was said on it. */

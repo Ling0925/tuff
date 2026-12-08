@@ -417,6 +417,9 @@ data class Contract (
     @SerialName("MessagesImported")
     val messagesImported: MessagesImported? = null,
 
+    @SerialName("MessageUnread")
+    val messageUnread: MessageUnread? = null,
+
     @SerialName("MeWorkspace")
     val meWorkspace: MeWorkspace? = null,
 
@@ -1931,6 +1934,7 @@ data class CommentOnObject (
     val parentID: String? = null,
 
     val quote: String? = null,
+    val reactions: List<CommentOnObjectReaction>? = null,
 
     @SerialName("resolved_at")
     val resolvedAt: String? = null,
@@ -1978,6 +1982,13 @@ enum class ClosedWhy(val value: String) {
     @SerialName("closed") Closed("closed"),
     @SerialName("replaced") Replaced("replaced");
 }
+
+@Serializable
+data class CommentOnObjectReaction (
+    val actors: List<String>,
+    val emoji: String,
+    val names: List<String>? = null
+)
 
 @Serializable
 data class CommentRead (
@@ -3877,7 +3888,7 @@ data class MessageInRoom (
     @SerialName("promoted_task_id")
     val promotedTaskID: String? = null,
 
-    val reactions: List<Reaction>? = null,
+    val reactions: List<MessageInRoomReaction>? = null,
 
     @SerialName("reminder_at")
     val reminderAt: String? = null,
@@ -3899,7 +3910,7 @@ data class MessageInRoom (
 )
 
 @Serializable
-data class Reaction (
+data class MessageInRoomReaction (
     val actors: List<String>,
     val emoji: String
 )
@@ -3915,7 +3926,11 @@ data class Replier (
 
 @Serializable
 data class MessagePage (
+    val at: String? = null,
     val messages: List<MessageInRoom>,
+
+    @SerialName("newer_cursor")
+    val newerCursor: String? = null,
 
     @SerialName("next_cursor")
     val nextCursor: String? = null
@@ -3973,6 +3988,14 @@ data class MessageSeen (
 
     @SerialName("seen_count")
     val seenCount: Long
+)
+
+@Serializable
+data class MessageUnread (
+    @SerialName("conversation_id")
+    val conversationID: String? = null,
+
+    val ok: Boolean
 )
 
 @Serializable

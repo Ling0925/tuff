@@ -225,6 +225,28 @@ export async function follow(ctx: AuthContext, kind: 'post' | 'file', id: string
 
 export const CommentBody = z.object({ body: RichBody })
 
+/**
+ * One emoji, as a reaction takes it — on a message (`docs/specs/chat-threads.md`)
+ * or on a comment. Up to sixteen
+ * characters of pictographs and what joins them; anything else is a 400.
+ */
+export const Emoji = z
+  .string()
+  .min(1)
+  .max(16)
+  .regex(/^[\p{Extended_Pictographic}\p{Emoji_Component}\u200d\ufe0f\u20e3]+$/u)
+
+/** The emoji in an address, URL-encoded or not, read by `Emoji`. */
+export function emojiFrom(raw: string) {
+  let said = raw
+  try {
+    said = decodeURIComponent(raw)
+  } catch {
+    // Already decoded, or not an escape at all; the schema decides.
+  }
+  return Emoji.safeParse(said)
+}
+
 /*
  * How many comments one answer carries, and how much of them,
  * finding 5. A task read with its comments sent
@@ -312,6 +334,20 @@ export async function commentsIn(tx: Tx, objectType: ObjectKind, objectId: strin
               /* Merged on GitHub: nobody here closed it, and GitHub's
                  login says who merged it. */
               coalesce(cb.name, '@' || c.closed_login, case when c.closed_why = 'merged' then 'GitHub' end) as closed_by_name,
+              /* Each emoji once, with who put it there and their names, in
+                 the order they first arrived -- the chat's own reactions,
+                 Through the reactions'
+                 policy, which asks the comment's. */
+              coalesce((
+                select json_agg(json_build_object('emoji', g.emoji, 'actors', g.actors, 'names', g.names)
+                                order by g.first)
+                from (select x.emoji, array_agg(x.actor_id order by x.created_at) as actors,
+                             array_agg(xa.name order by x.created_at) as names,
+                             min(x.created_at) as first
+                      from message_reaction x join actor xa on xa.id = x.actor_id
+                      where x.comment_id = c.id
+                      group by x.emoji) g
+              ), '[]'::json) as reactions,
               to_char(c.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as at_key,
               k.n, k.running, k.total
        from kept k
@@ -732,6 +768,77 @@ comments.put('/comments/:id/resolved', async (c) => {
     return c.json({ error: { code: 'not_anchored', message: 'Only a comment on words in a document is resolved.' } }, 409)
   return c.json({ ok: true, resolved: body.data.resolved })
 })
+
+/*
+ * An emoji on a comment, and taking it back.
+ *
+ * The chat's reaction (`docs/specs/chat-threads.md`), on a comment instead
+ * of a message: anyone who can read the comment, which its policies say and
+ * nothing else does — no right of its own, so nobody who can see a comment
+ * is kept from reacting to it and nobody who cannot is told it exists (404).
+ * One per person per emoji; adding twice is adding once. Nobody is notified
+ * and no line goes in the feed: a thumbs-up is not news. The screens
+ * looking at the thing hear it, so it lands for everybody — not for a file
+ * kept to a room's people or a document or an announcement still its
+ * author's, which the project's socket is never told of (`record`).
+ */
+async function reactToComment(ctx: AuthContext, id: string, raw: string, on: boolean): Promise<400 | 404 | 204> {
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return 404
+  const emoji = emojiFrom(raw)
+  if (!emoji.success) return 400
+  const row = await held(ctx, id)
+  if (!row) return 404
+  return withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
+    if (on) {
+      const put = await tx`
+        insert into message_reaction (id, workspace_id, comment_id, actor_id, emoji)
+        select ${uuidv7()}, ${ctx.workspaceId}, c.id, ${ctx.actorId}, ${emoji.data}
+        from comment c where c.id = ${id} and c.deleted_at is null
+        on conflict (comment_id, actor_id, emoji) where comment_id is not null do nothing
+        returning id`
+      /* Not there for the insert either: gone between the two reads. A
+         reaction already there is not a 404, so ask again. */
+      if (put.length === 0) {
+        const [still] = await tx`select 1 from comment where id = ${id} and deleted_at is null`
+        if (!still) return 404 as const
+      }
+    } else {
+      await tx`
+        delete from message_reaction
+        where comment_id = ${id} and actor_id = ${ctx.actorId} and emoji = ${emoji.data}`
+    }
+    if (row.project_id && (await toldOfReaction(tx, row.object_type, row.object_id)))
+      await publishTo(tx, [`project:${row.project_id}`], `${row.object_type}.comment.react`, {
+        object_type: row.object_type,
+        object_id: row.object_id,
+        actor_id: ctx.actorId,
+        tab: ctx.tab ?? null,
+      })
+    return 204 as const
+  })
+}
+
+/** Whether the project's screens may hear about the thing — as `record` decides for its socket. */
+async function toldOfReaction(tx: Tx, objectType: ObjectKind, objectId: string): Promise<boolean> {
+  if (objectType === 'file') return toldToProject(tx, objectType, objectId)
+  if (objectType === 'post') {
+    const [p] = await tx<{ apart: boolean }[]>`select post_apart(${objectId}) as apart`
+    return p?.apart !== true
+  }
+  return true
+}
+
+for (const [verb, on] of [
+  ['put', true],
+  ['delete', false],
+] as const) {
+  comments[verb]('/comments/:id/reactions/:emoji', async (c) => {
+    const r = await reactToComment(c.get('ctx'), c.req.param('id'), c.req.param('emoji'), on)
+    if (r === 400) return c.json({ error: { code: 'invalid', message: 'One emoji' } }, 400)
+    if (r === 404) return c.json(missing, 404)
+    return c.body(null, 204)
+  })
+}
 
 /*
  * A question answered. A person's press:

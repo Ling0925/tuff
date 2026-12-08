@@ -416,7 +416,7 @@ export function pageSize(asked: string | undefined, fallback: number, most: numb
  * 500: `Date.parse` alone took "Fri Oct 23" and the thirty-first of February.
  */
 const MOMENT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z$/
-const AN_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+export const AN_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 export function isMoment(at: string): boolean {
   if (!MOMENT.test(at)) return false
   const ms = Date.parse(at)

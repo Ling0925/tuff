@@ -1,4 +1,6 @@
+import { useRef, useState } from 'react'
 import { SAYS } from '../../data/words.js'
+import { api } from '../../data/api.js'
 import { CHATS as W } from '../../words/chats.js'
 import { CreateButton } from '../Create.jsx'
 import { Icon } from '../glyphs.jsx'
@@ -7,6 +9,9 @@ import { levelOf, roomCount, roomName, type Room } from '../Sidebar.jsx'
 import { SCHEDULED as WS } from '../../words/scheduled.js'
 import { useScheduled } from '../../data/scheduled.js'
 import { ScheduledRow, unsentWhy } from './scheduledRows.jsx'
+
+/** Whether the list shows only rooms with something new — on this device. */
+const ONLY_KEY = 'tracker:chats-unread-only'
 
 /**
  * Every room this person is in — project channels, channels outside every
@@ -40,11 +45,86 @@ export function Chats({
   onNew: () => void
 }) {
   const scheduled = useScheduled()
+  /*
+   * Only the rooms with something new in them.
+   * Kept on this device. Which rooms is decided when the list opens or the
+   * filter is turned on, and a room read meanwhile stays where it is until
+   * the list is opened again: a row going from under the pointer is the
+   * list moving under it. A room that becomes unread joins it, though not
+   * while the pointer is on the list.
+   */
+  const [only, setOnlyNow] = useState(() => {
+    try {
+      return localStorage.getItem(ONLY_KEY) === '1'
+    } catch {
+      return false
+    }
+  })
+  const kept = useRef(new Set<string>())
+  const hovering = useRef(false)
+  const [, setLeft] = useState(0)
+  const setOnly = (to: boolean) => {
+    kept.current = new Set()
+    setOnlyNow(to)
+    try {
+      localStorage.setItem(ONLY_KEY, to ? '1' : '0')
+    } catch {
+      /* Storage refused: the filter lasts as long as the page. */
+    }
+  }
+  /*
+   * Read on the screen before the server has it: each room's count as it
+   * stood when Mark all as read was pressed, drawn as nothing until the
+   * room's count is something else — the server's nought, or a message
+   * arriving after.
+   */
+  const [cleared, setCleared] = useState(new Map<string, string>())
+  const countKey = (r: Room) => `${r.unread ?? 0}|${r.mentions ?? 0}`
+  const unread = (r: Room) => Number(r.unread ?? 0) > 0 && cleared.get(r.id) !== countKey(r)
+  if (only && !hovering.current) for (const r of rooms) if (unread(r)) kept.current.add(r.id)
+  const shown = only ? rooms.filter((r) => kept.current.has(r.id)) : rooms
+  const waiting = rooms.filter(unread)
+  const readAll = () => {
+    if (waiting.length === 0) return
+    setCleared((had) => new Map([...had, ...waiting.map((r) => [r.id, countKey(r)] as const)]))
+    void api('/conversations/read', { method: 'POST', body: JSON.stringify({ ids: waiting.slice(0, 500).map((r) => r.id) }) }).catch(() =>
+      setCleared(new Map()),
+    )
+  }
   return (
     <div className="flex h-full flex-col">
       <div data-foot className="min-h-0 flex-1 overflow-y-auto px-[var(--gutter)] pt-5 pb-6" style={{ scrollbarGutter: 'stable' }}>
         <div data-chats-page className="mx-auto flex w-full max-w-[800px] flex-col gap-8">
-          <PageTitle action={<CreateButton label={W.start} testId="chat-list-new" onClick={onNew} />}>{W.head}</PageTitle>
+          <PageTitle
+            action={
+              /* On a phone this row is the Chat tab's head: the title is in the bar. */
+              <div className="flex shrink-0 items-center gap-3">
+                {waiting.length > 0 && (
+                  <button
+                    type="button"
+                    data-testid="chats-read-all"
+                    onClick={readAll}
+                    className="shrink-0 text-base font-medium text-accent"
+                  >
+                    {W.markAllRead}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  data-testid="chats-unread-only"
+                  aria-pressed={only}
+                  onClick={() => setOnly(!only)}
+                  className="flex h-8 shrink-0 items-center rounded-full px-4 text-base font-medium"
+                  style={{ background: only ? 'var(--accent)' : 'var(--track)', color: only ? 'var(--on-accent)' : 'var(--ink-2)' }}
+                >
+                  {W.unread}
+                </button>
+                <CreateButton label={W.start} testId="chat-list-new" onClick={onNew} />
+              </div>
+            }
+          >
+            {W.head}
+          </PageTitle>
           {/* What you scheduled, everywhere.
               Only when there is one; where one that could not go waits. */}
           {scheduled.length > 0 && (
@@ -75,17 +155,26 @@ export function Chats({
             </section>
           )}
           {loaded && rooms.length === 0 && left.length === 0 && <Empty>{SAYS.noConversations}</Empty>}
-          {rooms.length > 0 && (
-            <Panel>
-              {rooms.map((r, i) => (
-                <div key={r.id} className="contents">
-                  {i > 0 && <Hairline inset={60} />}
-                  <ChatRow r={r} onOpen={onOpen} onNear={onNear} />
-                </div>
-              ))}
-            </Panel>
+          {loaded && only && rooms.length > 0 && shown.length === 0 && <Empty>{W.noUnread}</Empty>}
+          {shown.length > 0 && (
+            <div
+              onPointerEnter={() => (hovering.current = true)}
+              onPointerLeave={() => {
+                hovering.current = false
+                setLeft((n) => n + 1)
+              }}
+            >
+              <Panel>
+                {shown.map((r, i) => (
+                  <div key={r.id} className="contents">
+                    {i > 0 && <Hairline inset={60} />}
+                    <ChatRow r={r} onOpen={onOpen} onNear={onNear} read={cleared.get(r.id) === countKey(r)} />
+                  </div>
+                ))}
+              </Panel>
+            </div>
           )}
-          {left.length > 0 && (
+          {!only && left.length > 0 && (
             <section data-left-chats className="flex flex-col gap-2">
               <GroupLabel>
                 {W.left} · {left.length}
@@ -113,13 +202,16 @@ function ChatRow({
   onOpen,
   onNear,
   gone = false,
+  read = false,
 }: {
   r: Room
   onOpen: (id: string) => void
   onNear?: ((id: string) => void) | undefined
   gone?: boolean
+  /** Marked read here, before the server's count says so. */
+  read?: boolean
 }) {
-  const n = roomCount(r)
+  const n = read ? { count: 0, quiet: 0, fresh: false, urgent: false } : roomCount(r)
   const channel = r.channel ?? Boolean(r.project_id)
   return (
     <button
@@ -159,6 +251,7 @@ function ChatRow({
           who left: nothing in it asks anything of anybody. */}
       {!gone && (n.count > 0 || n.quiet > 0) && (
         <span
+          data-room-count
           data-quiet={n.count === 0 || undefined}
           className={`flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-2 text-xs tabular-nums ${n.count > 0 ? 'font-semibold' : 'font-medium'}`}
           style={{

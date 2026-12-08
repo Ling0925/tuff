@@ -9,6 +9,7 @@ import { usePhone, Popover, SHOWING, Avatar, useShown } from '../kit.jsx'
 import { Doc, LinkHostsContext } from '../Doc.jsx'
 import { CodeTools } from '../code.jsx'
 import { EmojiPicker } from '../LazyEmojiPicker.jsx'
+import { AddReaction, ReactionPills, reactedBy } from '../Reactions.jsx'
 import { PersonFace } from '../PersonCard.jsx'
 import { Origin } from '../Origin.jsx'
 import { tasksIn, TaskCard } from '../TaskCard.jsx'
@@ -111,6 +112,7 @@ export function MessageRow({
   onThread,
   threadOpen = false,
   onReact,
+  onUnread,
   onPromote,
   made: madeHere,
   mayDelete = false,
@@ -133,6 +135,8 @@ export function MessageRow({
       between the two and find where the answer belongs. */
   threadOpen?: boolean
   onReact: (m: Message, emoji: string, on: boolean) => void
+  /** Unread again from here — the ⋯ menu's row and ⌥-click; the mark unread spec. */
+  onUnread?: ((m: Message) => void) | undefined
   /** Only for somebody who may make a task here. */
   onPromote?: (m: Message) => void
   /** The task this message became in this tab, before the room is read
@@ -328,43 +332,16 @@ export function MessageRow({
   }
   /* "You", "Sam and You", "Robin, Sam and 3 others" — who, said as a
      sentence and not as a list. */
-  const named = (ids: string[]) => {
-    const names = ids.map((id, i) =>
-      id === meId ? (i === 0 ? W.you : W.youAfter) : (people.find((p) => p.actor_id === id)?.name ?? W.someone),
-    )
-    if (names.length <= 1) return names[0] ?? ''
-    if (names.length <= 3) return W.andLast(names.slice(0, -1).join(', '), names[names.length - 1]!)
-    return W.andOthers(names.slice(0, 2).join(', '), names.length - 2)
-  }
+  const named = (ids: string[]) => reactedBy(ids, meId, (id) => people.find((p) => p.actor_id === id)?.name ?? W.someone)
   const face = (testId: string, small: boolean) => (
-    <Popover
-      shape="bare"
-      width={344}
-      sheet={false}
+    <AddReaction
       testId={testId}
-      said={W.addReaction}
-      label={
-        <span
-          data-control
-          className={`flex items-center justify-center transition-colors mouse:hover:bg-[var(--hover)] ${
-            small ? 'h-6 w-8 rounded-full' : 'size-7 rounded-[var(--r-row)]'
-          } text-ink-2`}
-          style={{ background: small ? 'var(--line)' : undefined }}
-        >
-          <Icon name="smile" size={small ? 14 : 16} />
-        </span>
-      }
-    >
-      {(close) => (
-        <EmojiPicker
-          onPick={(e) => {
-            close()
-            const mine = reactions.find((r) => r.emoji === e)?.actors.includes(meId ?? '')
-            onReact(m, e, !mine)
-          }}
-        />
-      )}
-    </Popover>
+      small={small}
+      onPick={(e) => {
+        const mine = reactions.find((r) => r.emoji === e)?.actors.includes(meId ?? '')
+        onReact(m, e, !mine)
+      }}
+    />
   )
   /* One press on a quick reaction: on if it is not yours yet, off if it is. */
   const quick = (e: string) => onReact(m, e, !reactions.find((r) => r.emoji === e)?.actors.includes(meId ?? ''))
@@ -408,6 +385,14 @@ export function MessageRow({
         }
       : {}),
     ...(asksSeen ? { seen } : {}),
+    ...(onUnread && !m.deleted
+      ? {
+          onUnread: () => {
+            close()
+            onUnread(m)
+          },
+        }
+      : {}),
     canEdit: mine && Boolean(onEdit),
     canDelete,
     ...(onPromote && !made
@@ -440,6 +425,16 @@ export function MessageRow({
       data-selecting={selecting || undefined}
       ref={row}
       {...hold}
+      /* ⌥-click — Alt-click elsewhere — makes the room unread again from
+         here, as Slack's does: Not on a link
+         or a control, which have their own meaning for it, nor while the
+         message is being rewritten. */
+      onClick={(e) => {
+        if (!e.altKey || !onUnread || editing || m.deleted || e.metaKey || e.ctrlKey || e.shiftKey) return
+        if ((e.target as HTMLElement).closest('a, button, input, textarea, [contenteditable="true"]')) return
+        e.preventDefault()
+        onUnread(m)
+      }}
       /* Not lit under the pointer while it is being rewritten: the line in
          it is the same grey as the light, and it vanished into it. Nor while
          its thread is open: that light is its own, and holds. */
@@ -583,68 +578,13 @@ export function MessageRow({
         )}
         {/* Each emoji once, lit where one of them is yours, the names
             behind it on hover — `docs/specs/chat-threads.md`. */}
-        {reactions.length > 0 && (
-          <div data-reactions className="flex flex-wrap items-center gap-1 pt-1">
-            {reactions.map((r) => {
-              const mine = r.actors.includes(meId ?? '')
-              return (
-                <span key={r.emoji} className="group/reaction relative flex">
-                  {/*
-                  Who, over the pill under the pointer — the emoji large and
-                  the names as a sentence, as Slack draws it. After a beat,
-                  so a pointer passing over a row of pills does not flash
-                  four of these; never on a touch screen, where the press is
-                  the reaction itself.
-                */}
-                  <span
-                    role="tooltip"
-                    data-reaction-who
-                    className="pointer-events-none absolute bottom-full left-1/2 z-30 mb-2 flex w-max max-w-[240px] -translate-x-1/2 flex-col items-center gap-2 px-3 py-3 text-center text-sm opacity-0 transition-opacity delay-0 duration-100 on-reaction-hover:opacity-100 on-reaction-hover:delay-300 [@media(hover:none)]:hidden bg-ink text-canvas"
-                    style={{ borderRadius: 'var(--r-card)', boxShadow: 'var(--card-shadow)' }}
-                  >
-                    <span
-                      className="flex size-12 items-center justify-center text-display leading-none bg-canvas"
-                      style={{ borderRadius: 'var(--r-row)' }}
-                    >
-                      {r.emoji}
-                    </span>
-                    <span>
-                      <span className="font-medium">{named(r.actors)}</span>
-                      <span style={{ opacity: 0.7 }}>{W.reacted(r.actors.includes(meId ?? ''), r.actors.length > 1)}</span>
-                    </span>
-                    <span
-                      aria-hidden
-                      className="absolute top-full left-1/2 size-0 -translate-x-1/2"
-                      style={{
-                        borderLeft: '8px solid transparent',
-                        borderRight: '8px solid transparent',
-                        borderTop: '8px solid var(--ink)',
-                      }}
-                    />
-                  </span>
-                  <button
-                    type="button"
-                    data-reaction={r.emoji}
-                    data-mine={mine || undefined}
-                    aria-pressed={mine}
-                    aria-label={W.reactedWith(named(r.actors), r.emoji, r.actors.includes(meId ?? ''), r.actors.length > 1)}
-                    onClick={() => onReact(m, r.emoji, !mine)}
-                    className="flex h-6 items-center gap-1 rounded-full pr-2 pl-2 text-sm tabular-nums"
-                    style={{
-                      background: mine ? 'var(--accent-soft)' : 'var(--line)',
-                      color: mine ? 'var(--accent)' : 'var(--ink-2)',
-                      boxShadow: mine ? 'inset 0 0 0 1px var(--accent)' : undefined,
-                    }}
-                  >
-                    <span className="text-base">{r.emoji}</span>
-                    {r.actors.length}
-                  </button>
-                </span>
-              )
-            })}
-            {face('add-reaction-more', true)}
-          </div>
-        )}
+        <ReactionPills
+          reactions={reactions}
+          meId={meId}
+          named={(r) => named(r.actors)}
+          onReact={(e, on) => onReact(m, e, on)}
+          add={face('add-reaction-more', true)}
+        />
         {Number(m.replies) > 0 && !inThread && onThread && <Replies m={m} onThread={onThread} roomId={roomId} />}
         {/* What it became, as its card — the one a `#` brings, pressed to
             open the task. A line saying "Task created" said that something

@@ -334,6 +334,8 @@ const RESPONSES: Record<string, z.ZodType> = {
   // Seen by on a chat message.
   MessageReader: S.MessageReader,
   MessageSeen: S.MessageSeen,
+  // Unread again from a message.
+  MessageUnread: S.MessageUnread,
   CommentsPage: S.CommentsPage,
   FileInList: S.FileInList,
   // Folders in Files.

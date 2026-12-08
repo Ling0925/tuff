@@ -16,6 +16,11 @@ import { RoomPeople, FirstAndMore } from './roomPeople.jsx'
 import { type ChatProps } from '../Chat.jsx'
 import { type RoomHistory } from './useRoomHistory.js'
 import { ROOM_KEEPS, useThreadWidth } from './threadWidth.js'
+import { goTo } from '../../data/route.js'
+import { cardsWithin, tasksOnPage } from '../TaskCard.jsx'
+
+/** A window of a room somewhere in its past. */
+type Window = { messages: Message[]; next_cursor?: string | null; newer_cursor?: string | null; at?: string | null }
 
 /**
  * What is done in a room: sending, threads, finding a message, reacting,
@@ -59,8 +64,13 @@ export function useRoomTools({
   setRoomId,
   readsAsked,
   readDrawn,
+  unreadHeld,
   heard,
   load,
+  ahead,
+  place,
+  toPresent,
+  pin,
   setBeat,
 }: {
   projectId: ChatProps['projectId']
@@ -100,8 +110,13 @@ export function useRoomTools({
     | 'setRoomId'
     | 'readsAsked'
     | 'readDrawn'
+    | 'unreadHeld'
     | 'heard'
     | 'load'
+    | 'ahead'
+    | 'place'
+    | 'toPresent'
+    | 'pin'
     | 'setBeat'
   >) {
   const room = rooms.find((r) => r.id === roomId) ?? null
@@ -218,41 +233,70 @@ export function useRoomTools({
   const [lit, setLit] = useState<string | null>(null)
   const loaded = useRef(messages)
   loaded.current = messages
-  const backNow = useRef(back)
-  backNow.current = back
   /*
-   * The room opened at a found message: read back, a page of two hundred at
-   * a time, until it is in what is loaded — the history stays one unbroken
-   * stretch from the newest message down, so paging back from there still
-   * works — and then lit. A reply opens its thread.
+   * The room opened at a found message: when it is not in what is loaded,
+   * one window of the room around it, from the server — a few messages
+   * before it, it, and a page after. It
+   * used to read back two hundred at a time from the newest, up to
+   * twenty-five pages, and a message older than that opened the room unlit.
+   * A reply opens its thread.
    */
   const reach = async (hit: Message) => {
     if (!roomId) return
     setWords('')
     const want = hit.parent_id ?? hit.id
     let have = loaded.current
-    let cursor = backNow.current
-    fetching.current = true
-    try {
-      for (let i = 0; i < 25 && !have.some((m) => m.id === want) && cursor; i++) {
-        const r = await api<{ messages: Message[]; next_cursor?: string | null }>(
-          `/conversations/${roomId}/messages?limit=200&cursor=${encodeURIComponent(cursor)}`,
-        )
-        const byId = new Map(have.map((m) => [m.id, m]))
-        for (const m of r.messages) byId.set(m.id, m)
-        have = [...byId.values()].sort((a, b) => a.created_at.localeCompare(b.created_at))
-        cursor = r.next_cursor ?? null
-      }
-    } finally {
-      fetching.current = false
+    if (!have.some((m) => m.id === want)) {
+      const r = await api<Window>(`/conversations/${roomId}/messages?at=${encodeURIComponent(want)}`).catch(() => null)
+      if (!r?.at) return
+      await cardsWithin(tasksOnPage(r.messages))
+      place(r)
+      have = r.messages
+    } else {
+      atBottom.current = false
+      keep.current = null
     }
-    atBottom.current = false
-    keep.current = null
-    setMessages(have)
-    setBack(cursor)
     const head = have.find((m) => m.id === want)
     if (hit.parent_id && head) openThread(head)
     setLit(want)
+  }
+
+  /*
+   * A day chosen from a day's line. The room
+   * opens on its first message at or after the reader's own midnight, the
+   * day's line at the top of the sheet; a day after the last message is the
+   * room's newest. On the Chat screen the address becomes the message's,
+   * pushed, so back returns; a project's tab has no address for a message,
+   * and the room moves where it is.
+   */
+  const lineTop = useRef(false)
+  const jumpToDay = async (day: string) => {
+    if (!roomId) return
+    const [y, m, d] = day.split('-').map(Number)
+    const from = new Date(y!, m! - 1, d!).toISOString()
+    const r = await api<Window>(`/conversations/${roomId}/messages?from=${encodeURIComponent(from)}`).catch(() => null)
+    if (!r) return
+    if (!r.at) {
+      toPresent()
+      if (!ahead) pin()
+      return
+    }
+    await cardsWithin(tasksOnPage(r.messages))
+    setWords('')
+    place(r)
+    reached.current = r.at
+    lineTop.current = true
+    setLit(r.at)
+    if (conversationId) goTo({ view: 'chat', roomId, messageId: r.at })
+  }
+  /*
+   * Jump to recent: the room at its newest, and on the Chat screen its own
+   * address again, pushed — so back returns to the day it was on, as back
+   * from a day returns to where the room was.
+   */
+  const toRecent = () => {
+    toPresent()
+    if (conversationId && roomId && at) goTo({ view: 'chat', roomId })
   }
   /* Opened at a message: once the room is in, and again when the address
      names another. */
@@ -264,6 +308,19 @@ export function useRoomTools({
    * page, which is the room as it is.
    */
   const reached = useRef<string | null>(null)
+  /* Back out of a message's address: the room back at its newest, as it was
+     before the address went there. */
+  const wasAt = useRef(at?.id ?? null)
+  // biome-ignore lint/correctness/useExhaustiveDependencies: toPresent is the history's, stable for the room; only the address leaving a message matters
+  useEffect(() => {
+    const was = wasAt.current
+    wasAt.current = at?.id ?? null
+    if (was && !at) {
+      reached.current = null
+      if (ahead) toPresent()
+      else pin()
+    }
+  }, [at?.id])
   // biome-ignore lint/correctness/useExhaustiveDependencies: reach reads what is loaded through refs; the message is what changes
   useEffect(() => {
     if (!ready || !heard || !at || reached.current === at.id) return
@@ -277,7 +334,12 @@ export function useRoomTools({
     const row = sheet.current?.querySelector<HTMLElement>(`[data-message-id="${lit}"]`)
     if (!row) return
     pinning.current = true
-    row.scrollIntoView({ block: 'center' })
+    /* A day opens with its line at the top of the sheet; a message linked
+       to, in the middle of it. */
+    const day = lineTop.current ? row.parentElement?.querySelector<HTMLElement>('[data-day-break]') : null
+    lineTop.current = false
+    if (day) day.scrollIntoView({ block: 'start' })
+    else row.scrollIntoView({ block: 'center' })
     requestAnimationFrame(() => requestAnimationFrame(() => (pinning.current = false)))
     row.setAttribute('data-found-at', '')
     setTimeout(() => row.removeAttribute('data-found-at'), 2000)
@@ -359,6 +421,57 @@ export function useRoomTools({
       })
     reacting.current.set(key, sent)
   }
+
+  /*
+   * Unread again from this message. The line
+   * is drawn over it at once, the room held unread until it is left, and
+   * the server moves the mark back for every device; the sidebar hears it
+   * as it hears a read. The message pressed stays under the pointer: the
+   * line takes its height above it out of what is above, not out of what
+   * is below.
+   */
+  const [, setMarkedAgain] = useState(0)
+  const stay = useRef<{ id: string; top: number } | null>(null)
+  function markUnread(m: Message) {
+    if (!roomId) return
+    unreadHeld.current = roomId
+    /* A millisecond before it, as the server writes it, so the line and
+       the count agree about the same messages. */
+    const since = new Date(Date.parse(m.created_at) - 1).toISOString()
+    const count = messages.filter((x) => x.created_at >= m.created_at && x.author_id !== meId && !x.deleted).length
+    mark.current = { roomId, since, count: Math.min(count, 100) }
+    /* The message itself, or — for a reply, which is in its thread and not
+       here — the first message in view, so the room does not move either. */
+    const box = sheet.current
+    const top = box?.getBoundingClientRect().top ?? 0
+    const row =
+      box?.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(m.id)}"]`) ??
+      Array.from(box?.querySelectorAll<HTMLElement>('[data-message]') ?? []).find((r) => r.getBoundingClientRect().top >= top) ??
+      null
+    const at = row?.getAttribute('data-message-id')
+    /* By its foot: the line breaks the run it was in, so the message says
+       who again over its words, and kept by its top the words would move
+       down by that line. */
+    stay.current = row && at ? { id: at, top: row.getBoundingClientRect().bottom } : null
+    /* Somebody reading where they asked to come back to is not at the
+       newest message, whatever the sheet's position says. */
+    atBottom.current = false
+    setMarkedAgain((n) => n + 1)
+    void afterSent(m.id)
+      .then(() => api(`/messages/${m.id}/unread`, { method: 'POST' }))
+      .catch(() => {})
+  }
+  useLayoutEffect(() => {
+    const was = stay.current
+    if (!was) return
+    stay.current = null
+    const box = sheet.current
+    const row = box?.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(was.id)}"]`)
+    if (!box || !row) return
+    pinning.current = true
+    box.scrollTop += row.getBoundingClientRect().bottom - was.top
+    requestAnimationFrame(() => requestAnimationFrame(() => (pinning.current = false)))
+  })
 
   /*
    * A message made into a task, and the message saying so.
@@ -519,9 +632,12 @@ export function useRoomTools({
     hitsNext,
     moreHits,
     reach,
+    jumpToDay,
+    toRecent,
     frame,
     beside,
     react,
+    markUnread,
     made,
     canPromote,
     promote,

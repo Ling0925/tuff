@@ -16,6 +16,9 @@ import type { Callable } from './Editor.jsx'
 import type { RunRow } from '@tracker/shared-schema'
 import { type Thing, pick, readAgentMessagesSoon, settle, unpick, useAgentMessages } from '../data/agentMessages.js'
 import { AgentMessagesThing, AgentReceipt, DeliveryPick, QueueStrip, useDelivery } from './agentMessages.jsx'
+import { AddReaction, ReactionPills, reactedBy, turned, type Reaction } from './Reactions.jsx'
+import { used } from '../data/frequent.js'
+import { CHAT } from '../words/chat.js'
 
 /* From the contract — `shared-schema/src/responses.ts`. */
 export type Comment = CommentOnObject
@@ -27,6 +30,8 @@ type Acts = {
   remove: (id: string) => Promise<void>
   /** Settle a thread on words, or open it again. */
   resolve: (id: string, on: boolean) => Promise<void>
+  /** An emoji on it, or taken back. */
+  react: (c: Comment, emoji: string, on: boolean) => void
   /** An agent's question answered — read the comments again. */
   answered: () => Promise<void>
   /** Who is pressing, said beside an answer before the server says it. */
@@ -143,6 +148,14 @@ export function Comments({
   const [added, setAdded] = useState<Comment[]>([])
   const [rewritten, setRewritten] = useState<Map<string, unknown>>(new Map())
   const [hidden, setHidden] = useState<Set<string>>(new Set())
+  /*
+   * Emoji put on or taken off here, before the server has said so — and
+   * one comment's presses sent one after another, in the order they were
+   * made, as the room sends a message's (`useRoomTools.tsx`): taken back
+   * and given again quickly, the two raced and the last press could lose.
+   */
+  const [reacted, setReacted] = useState<Map<string, Reaction[]>>(new Map())
+  const reacting = useRef(new Map<string, Promise<unknown>>())
   const me = comments.find((c) => c.author_id === meId)
   /* An agent at work on the task: the choice beside the send button, and
      what waits for its next run over the field. */
@@ -162,6 +175,27 @@ export function Comments({
   const acts: Acts = {
     async answered() {
       await onChanged()
+    },
+    react(c, emoji, on) {
+      if (on) used(emoji)
+      setReacted((had) => new Map(had).set(c.id, turned(had.get(c.id) ?? c.reactions ?? [], emoji, meId, on)))
+      const last = (reacting.current.get(c.id) ?? Promise.resolve())
+        .then(() => api(`/comments/${c.id}/reactions/${encodeURIComponent(emoji)}`, { method: on ? 'PUT' : 'DELETE' }))
+        .catch(() => {})
+      reacting.current.set(c.id, last)
+      /* Only the last press reads again; when its read is in, the screen's
+         guess gives way to what the server says. */
+      void last
+        .then(() => (reacting.current.get(c.id) === last ? onChanged() : undefined))
+        .finally(() => {
+          if (reacting.current.get(c.id) !== last) return
+          reacting.current.delete(c.id)
+          setReacted((had) => {
+            const next = new Map(had)
+            next.delete(c.id)
+            return next
+          })
+        })
     },
     meName: me?.author_name ?? W.you,
     async add(body, parentId) {
@@ -258,6 +292,7 @@ export function Comments({
           ? { ...c, body: rewritten.get(c.id) as Comment['body'], edited_at: c.edited_at ?? new Date().toISOString() }
           : c,
       )
+      .map((c) => (reacted.has(c.id) ? { ...c, reactions: reacted.get(c.id) } : c))
       .map((c) =>
         settling.has(c.id)
           ? {
@@ -432,6 +467,7 @@ function Thread({
         <Said
           comment={top}
           mine={top.author_id === meId}
+          meId={meId}
           canEditAny={canEditAny}
           canAnswer={canWrite && !top.id.startsWith('pending:')}
           canApprove={canApprove}
@@ -441,7 +477,7 @@ function Thread({
         {answers.map((a) => (
           <div key={a.id} className="contents">
             <Hairline inset={14} />
-            <Said comment={a} mine={a.author_id === meId} canEditAny={canEditAny} acts={acts} people={people} />
+            <Said comment={a} mine={a.author_id === meId} meId={meId} canEditAny={canEditAny} acts={acts} people={people} />
           </div>
         ))}
         {/* Not under a comment still on its way: an answer needs the id the
@@ -482,6 +518,7 @@ function editComment(id: string): void {
 function Said({
   comment,
   mine,
+  meId,
   canEditAny,
   canAnswer = false,
   canApprove = false,
@@ -490,6 +527,7 @@ function Said({
 }: {
   comment: Comment
   mine: boolean
+  meId: string
   canEditAny: boolean
   /** Whether an agent's question here is this person's to answer. */
   canAnswer?: boolean
@@ -515,6 +553,15 @@ function Said({
      threw away. Held in a ref because the blur arrives in the same tick. */
   const dropped = useRef(false)
   const may = (mine || canEditAny) && !comment.id.startsWith('pending:')
+  /* Anybody who can read it reacts to it — the chat's rule, and the
+     server's policy says so. Not to one still on its way: it has no id. */
+  const mayReact = !comment.id.startsWith('pending:')
+  const reactions = comment.reactions ?? []
+  const react = (e: string) => acts.react(comment, e, !reactions.find((r) => r.emoji === e)?.actors.includes(meId))
+  /* Who put it there: the server's names, then the project's people, for
+     the one this screen has just added. */
+  const named = (r: Reaction) =>
+    reactedBy(r.actors, meId, (id, at) => r.names?.[at] || people?.find((p) => p.actor_id === id)?.name || CHAT.someone)
   /* Edit in the list of what waits for an agent opens it here. */
   const row = useRef<HTMLDivElement>(null)
   const openRef = useRef(open)
@@ -574,54 +621,58 @@ function Said({
             always there on a touch screen, where there is no pointer to
             bring it.
           */}
-          {may && (
-            <span className="ml-auto flex shrink-0 opacity-0 transition-opacity on-group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100">
-              <Popover
-                shape="bare"
-                width={160}
-                align="right"
-                sheet={false}
-                testId="comment-menu"
-                said={W.more}
-                label={
-                  <span data-control className="flex size-7 items-center justify-center rounded-full text-ink-2">
-                    <Icon name="ellipsis" size={14} />
-                  </span>
-                }
-              >
-                {(close) => (
-                  <div data-menu className="py-1">
-                    <button
-                      data-row
-                      data-testid="edit-comment"
-                      onClick={() => {
-                        close()
-                        open()
-                      }}
-                      className="flex w-full items-center gap-3 px-3 text-left text-base text-ink"
-                      style={{ height: 'var(--row-h)' }}
-                    >
-                      <Icon name="compose" size={16} className="text-ink-2" />
-                      {ACTS.edit}
-                    </button>
-                    {/* Not asked about: Undo follows it, in the toast and
+          {(may || mayReact) && (
+            <span className="ml-auto flex shrink-0 opacity-0 transition-opacity on-group-hover:opacity-100 group-focus-within:opacity-100 has-[[aria-expanded=true]]:opacity-100 [@media(hover:none)]:opacity-100">
+              {/* The face first, as on a message's card. */}
+              {mayReact && <AddReaction testId="comment-add-reaction" small={false} onPick={react} />}
+              {may && (
+                <Popover
+                  shape="bare"
+                  width={160}
+                  align="right"
+                  sheet={false}
+                  testId="comment-menu"
+                  said={W.more}
+                  label={
+                    <span data-control className="flex size-7 items-center justify-center rounded-full text-ink-2">
+                      <Icon name="ellipsis" size={14} />
+                    </span>
+                  }
+                >
+                  {(close) => (
+                    <div data-menu className="py-1">
+                      <button
+                        data-row
+                        data-testid="edit-comment"
+                        onClick={() => {
+                          close()
+                          open()
+                        }}
+                        className="flex w-full items-center gap-3 px-3 text-left text-base text-ink"
+                        style={{ height: 'var(--row-h)' }}
+                      >
+                        <Icon name="compose" size={16} className="text-ink-2" />
+                        {ACTS.edit}
+                      </button>
+                      {/* Not asked about: Undo follows it, in the toast and
                         on ⌘Z. */}
-                    <button
-                      data-row
-                      data-testid="delete-comment"
-                      onClick={() => {
-                        close()
-                        void acts.remove(comment.id)
-                      }}
-                      className="flex w-full items-center gap-3 px-3 text-left text-base text-danger"
-                      style={{ height: 'var(--row-h)' }}
-                    >
-                      <Icon name="trash" size={16} />
-                      {ACTS.delete}
-                    </button>
-                  </div>
-                )}
-              </Popover>
+                      <button
+                        data-row
+                        data-testid="delete-comment"
+                        onClick={() => {
+                          close()
+                          void acts.remove(comment.id)
+                        }}
+                        className="flex w-full items-center gap-3 px-3 text-left text-base text-danger"
+                        style={{ height: 'var(--row-h)' }}
+                      >
+                        <Icon name="trash" size={16} />
+                        {ACTS.delete}
+                      </button>
+                    </div>
+                  )}
+                </Popover>
+              )}
             </span>
           )}
         </div>
@@ -632,6 +683,14 @@ function Said({
              structure, and `plain()` threw it away silently. */
           <>
             <Doc body={comment.body} />
+            {/* Each emoji once, the chat's pills. */}
+            <ReactionPills
+              reactions={reactions}
+              meId={meId}
+              named={named}
+              onReact={(e, on) => acts.react(comment, e, on)}
+              add={mayReact ? <AddReaction testId="comment-add-reaction-more" small onPick={react} /> : null}
+            />
             {/* Written to an agent at work: how far it got. */}
             <AgentReceipt id={comment.id} />
             {/* An agent's question: its choices, or the answer. */}
