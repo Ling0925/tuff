@@ -1,3 +1,4 @@
+import { askedOf, type Asked } from './newTaskLink.js'
 import { useCallback, useEffect, useState } from 'react'
 import { leaveFor } from './host.js'
 
@@ -26,6 +27,9 @@ export type Route =
       tab?: string
       /** `calendar` for its calendar. The list when absent. */
       mode?: string
+      /** `/new?title=…`: the new-task window, filled in, over this screen.
+          Read once and settled with `replace`. */
+      making?: Asked
     }
   | { view: 'search'; q?: string }
   | { view: 'notifications' }
@@ -138,6 +142,10 @@ export type Route =
        * and whose it is narrowed to.
        */
       timeLog?: TimeSpan
+      /** `/tasks/new?title=…`: the new-task window, filled in, over the
+          project's tasks. Read once and
+          settled with `replace`; `format` never writes it. */
+      making?: Asked
     }
 
 /**
@@ -212,6 +220,8 @@ const sharedOf = (q: URLSearchParams): SharedKind => {
 const sharedSaid = (k: SharedKind) => `/shared${k === 'media' ? '' : `?kind=${k}`}`
 
 const SCREENS = ['notifications', 'members', 'chat', 'settings', 'search', 'projects', 'more', 'admin', 'account', 'instance']
+/** The new-task window's word in an address. */
+const NEW = 'new'
 
 /**
  * What the address calls things, and what the app calls them.
@@ -351,7 +361,9 @@ export function forget(): void {
 /** The workspace the address is asking for, which may not be the open one. */
 export function askedFor(url: string = location.href): string {
   const [, a] = new URL(url, location.origin).pathname.split('/')
-  return a && !SCREENS.includes(a) && a !== '' ? a : ''
+  /* `/new` is the new-task window's, never a workspace: the database refuses
+     it as one (`workspace_slug_allowed`). */
+  return a && !SCREENS.includes(a) && a !== '' && a !== NEW ? a : ''
 }
 
 /** One place that knows the shapes, so parse and format cannot disagree. */
@@ -367,8 +379,12 @@ export function parse(url: string): Route {
    * sent before there was one, and it still means the search screen.
    */
   const [, one, two, three, four, five] = u.pathname.split('/')
-  const [a, b, c, d] = SCREENS.includes(one ?? '') ? [one, two, three, four] : [two, three, four, five]
   const q = u.searchParams
+  /* A new task from a link with no project.
+     First and alone, where no workspace can be called `new`; after a
+     workspace it would be a project's name, which `new` may be. */
+  if (one === NEW && !two) return { view: 'my', making: askedOf(q) }
+  const [a, b, c, d] = SCREENS.includes(one ?? '') ? [one, two, three, four] : [two, three, four, five]
 
   if (a === 'search') return { view: 'search', ...(q.get('q') ? { q: q.get('q')! } : {}) }
   if (a === 'notifications') return { view: 'notifications' }
@@ -404,6 +420,12 @@ export function parse(url: string): Route {
     const [first, second] = [id(c), id(d)]
     if (first && second) return { view: 'chat', roomId: room, threadId: first, messageId: second }
     return { view: 'chat', roomId: room, ...(first ? { messageId: first } : {}) }
+  }
+  /* And into a project: its tasks, with the window over them. `new` is
+     never a task's number, so it is read here and nowhere else. */
+  if (a && b === 'tasks' && c === NEW && !d) {
+    const id = idOf.get(a)
+    return { view: 'projects', ...(id ? { projectId: id } : { unknown: a }), tool: 'tasks', making: askedOf(q) }
   }
   if (a && b === 'settings' && c === 'time') {
     const id = idOf.get(a)

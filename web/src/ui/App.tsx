@@ -45,6 +45,7 @@ import { useAppPlace } from './app/useAppPlace.js'
 import { useAppEvents } from './app/useAppEvents.js'
 import { useAppLoad } from './app/useAppLoad.js'
 import { useAppState } from './app/useAppState.js'
+import { useAskedTask } from './app/askedTask.js'
 
 /*
  * Back in the browser after a sign-in the Mac app began: the page that
@@ -192,6 +193,10 @@ export function App() {
     stranded,
     kept,
   })
+
+  /* A new task from a link, its fields filled in and nothing made until
+     Create is pressed. */
+  const { asked, done: askedDone } = useAskedTask({ route, replace, projects, loaded, setMaking })
 
   /*
    * An announcement opened is its notes read. The Announcements tab counts
@@ -450,11 +455,19 @@ export function App() {
                 open={making}
                 what={{
                   kind: 'task',
-                  projectId: current,
+                  /* From a link, the project it named when this person may
+                     make tasks there, and none when not. */
+                  projectId: asked ? asked.projectId : current,
                   list: null,
+                  ...(asked ? { asked: asked.asked } : {}),
                 }}
-                onClose={() => setMaking(false)}
+                onClose={() => {
+                  setMaking(false)
+                  askedDone()
+                }}
                 onMade={async () => {
+                  /* A link's words are for the one task it asked for. */
+                  askedDone()
                   /* Where it landed is opened by the window itself — the task, at
              its own address; what is left here is
              telling the lists behind it. */

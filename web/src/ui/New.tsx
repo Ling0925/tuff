@@ -13,6 +13,7 @@ import { knowSeveral } from '../data/several.js'
 import { knowWeeks } from '../data/week.js'
 import { LABEL, TOOL_ORDER, savedTools } from '../data/tools.js'
 import { goTo, known, numbered, parse, type Route } from '../data/route.js'
+import { bodyDoc, oneNamed, type Asked } from '../data/newTaskLink.js'
 import { openOnBoard } from '../data/boardApi.js'
 import { CreateButton, type Variant } from './Create.jsx'
 import { Editor, type Callable, type EditorHandle } from './Editor.jsx'
@@ -98,6 +99,10 @@ export type What =
       me?: string
       /** Opened on the Event tab — the Calendar's own +, its days. */
       eventFirst?: boolean
+      /** What a link asked the window to hold.
+          Plain text, read once as the window opens; its list and labels only
+          in the project it named, and only once they are read. */
+      asked?: Asked
     }
   /** An event: a new one on the days drawn, or
       one opened from the calendar to read and change. */
@@ -233,8 +238,19 @@ export function NewDialog({
   // biome-ignore lint/correctness/useExhaustiveDependencies: taken up when the dialog opens: a draft being written keeps the project it was written for
   useLayoutEffect(() => {
     if (!open || what.kind !== 'task') return
-    setD((was) => {
-      const writing = Boolean(was.title.trim()) || written(was.doc)
+    /* A link's words start a window of their own: what was being written
+       before is not what the link asked for. */
+    const asked = what.asked
+    setD((had) => {
+      const was: Draft = asked
+        ? {
+            ...EMPTY,
+            tools: had.tools,
+            ...(asked.title ? { title: asked.title } : {}),
+            ...(asked.body ? { doc: bodyDoc(asked.body) } : {}),
+          }
+        : had
+      const writing = !asked && (Boolean(was.title.trim()) || written(was.doc))
       const project = what.projectId ?? (writing && was.project ? was.project : (recall<Marked[]>(TOP)?.[0]?.id ?? ''))
       return {
         ...was,
@@ -979,6 +995,29 @@ function useTaskMaking({ what, d, setD, onClose, onMade, onMore, tabs }: TaskMak
     if (!top) return
     setD((was) => (was.project ? was : { ...was, ...OF_THE_PROJECT, project: top }))
   }, [top, setD])
+
+  /* A link's list and labels, matched by id or name among the project's
+     own once they are read — in the project the link named and this
+     person may make tasks in, and nowhere else. One that matches nothing
+     is dropped without a word. Each is
+     taken once, so a choice made in the window afterwards stands. */
+  const tookList = useRef<Asked | null>(null)
+  const tookLabels = useRef<Asked | null>(null)
+  const asked = what.asked
+  const askedHere = Boolean(asked && what.projectId && d.project === what.projectId)
+  useEffect(() => {
+    if (!asked || !askedHere) return
+    if (asked.list && tookList.current !== asked && lists.length > 0) {
+      tookList.current = asked
+      const list = oneNamed(lists, asked.list)
+      if (list) setD((was) => ({ ...was, list: list.id }))
+    }
+    if (asked.labels?.length && tookLabels.current !== asked && labels.length > 0) {
+      tookLabels.current = asked
+      const chosen = asked.labels.map((l) => oneNamed(labels, l)).filter((l): l is Label => Boolean(l))
+      if (chosen.length) setD((was) => ({ ...was, labels: chosen.filter((l, i) => chosen.findIndex((o) => o.id === l.id) === i) }))
+    }
+  }, [asked, askedHere, lists, labels, setD])
 
   /* Where it will land when nobody says: the first list, which is where the
      server puts it — said, rather than an empty status the task never has. */
