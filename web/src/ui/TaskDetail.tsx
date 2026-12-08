@@ -7,6 +7,7 @@ import { FACTS, HEADS, LOCALE, MAKE, MORE, SAYS, dayMonthLong } from '../data/wo
 import { TASK_DETAIL as W } from '../words/taskDetail.js'
 import type { Changed, TaskData } from './tasks/useTaskData.js'
 import { takenBy, type Task as Row } from './tasks/model.jsx'
+import { Waiting, waitingSaid } from './tasks/waiting.jsx'
 import { severalIn } from '../data/several.js'
 import { type PullOnTask, datesInOrder, excerptOf } from '@tracker/shared-schema'
 import { GITHUB } from '../words/github.js'
@@ -101,6 +102,12 @@ function asRow(change: Partial<Full>): Partial<Row> {
   if (change.assignee_ids) out.assignee_id = change.assignee_ids[0] ?? null
   if (change.list_id !== undefined) out.decided_at = new Date().toISOString()
   return out
+}
+
+/* What a task waits on that is still open, by handle, oldest first — the
+   handles the server keeps a row's `waiting_on` from. */
+function openHandles(blockers: { completed_at?: string | null; project_key?: string | null; number: number }[]): string[] {
+  return blockers.filter((b) => !b.completed_at && b.project_key).map((b) => `${b.project_key}-${b.number}`)
 }
 
 /**
@@ -975,6 +982,10 @@ export function TaskDetail({
     />
   )
   const asideBody = (aside ?? lastAside.current) === 'history' ? historyBody() : <div className="flex flex-col py-1">{timeBody()}</div>
+  /* The card's own mark beside Status, while what it waits on is open —
+     worked out from the Blocked by panel's list, so adding a blocker or
+     finishing the last one moves it at once. */
+  const waitingHere = waitingSaid({ waiting_on: openHandles(task.blocked_by ?? []), completed_at: task.completed_at ?? null })
 
   return (
     /*
@@ -1438,7 +1449,23 @@ export function TaskDetail({
                 data-chips={chips || undefined}
                 className={chips ? 'flex flex-wrap gap-2 py-1' : 'grid grid-cols-1 gap-x-8 py-1 sm:grid-cols-2'}
               >
-                <Fact chip={chips} icon="statusDoing" label={MORE.status}>
+                <Fact
+                  chip={chips}
+                  icon="statusDoing"
+                  label={MORE.status}
+                  keep={Boolean(waitingHere)}
+                  /* The card's mark beside where it is. In half the screen's
+                     width the list's name gives way last (`keep`): it is
+                     the answer to Status, and the mark's whole words are in
+                     its title and in the panel below. */
+                  after={
+                    waitingHere && (
+                      <span data-testid="task-waiting" className="flex min-w-0 overflow-hidden">
+                        <Waiting said={waitingHere} />
+                      </span>
+                    )
+                  }
+                >
                   {/* The same ring and the same menu the list row has. */}
                   <Status
                     lists={lists}
@@ -1897,7 +1924,7 @@ export function TaskDetail({
                   /* The row's mark, worked out from the same list the server
                      keeps it from: the open ones, by handle, oldest first. */
                   behind.settle(taskId, null, {
-                    waiting_on: next.filter((b) => !b.completed_at && b.project_key).map((b) => `${b.project_key}-${b.number}`),
+                    waiting_on: openHandles(next),
                   })
                 }}
               />

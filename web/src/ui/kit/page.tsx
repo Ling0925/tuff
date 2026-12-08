@@ -97,8 +97,12 @@ export function Panel({
   return (
     <div
       data-fluid
+      /* Its rows on its edges take its corners, and its ring is drawn
+         inside them, so the card cannot clip it — `theme.css`,
+         `docs/specs/keyboard.md`. */
+      data-round
       className={`relative flex flex-col overflow-hidden ${className}`}
-      style={{ background: 'var(--panel)', borderRadius: 'var(--r-card)' }}
+      style={{ background: 'var(--panel)', borderRadius: 'var(--r-card)', '--round': 'var(--r-card)' } as React.CSSProperties}
     >
       {/*
         A panel of rows lights the way the navigation does.

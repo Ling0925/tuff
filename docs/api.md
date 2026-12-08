@@ -769,7 +769,7 @@ switch is written to the activity log.
 | GET | `/api/workspaces/address?name=&want=` | `{ slug, free, suggestion }`: the address a name would get, or whether `want` is free and the nearest free one |
 | POST DELETE | `/api/workspace/icon` | `workspace.billing`; a picture (multipart `file`, 2 MB; a PNG, JPEG, GIF or WebP by its bytes, else `400 invalid`) in place of the workspace's mark |
 | POST | `/api/workspaces/:id/enter` | a session for that one; the one it came from is kept — other tabs use it. Entering another workspace writes a `login` security event there, `meta.method: switch`; into any workspace but the session's own, `403 email_unverified` for an address nobody has proved (`workspace.enter`) |
-| GET | `/api/my/tasks` | mine, across every project but an archived one or the sample; `?tab=assigned` (default), `created`, `subscribed`, or `activity` (`activity.read`); each with its list's `icon`, `color` and `list_name`, its project's `project_slug`, and its `starts_on`; to an agent, `stopped: { by_name, at }` on a task a person stopped it on, absent otherwise, and not a task it was given that waits for it to be quiet (`waking` on `GET /api/tasks/:id`); `?from=&to=` reads the tab's tasks on those days, as a project's tasks are read by days — parts left out, by the first day each is on, cursor paged, `{ tasks, next_cursor }` — not of `activity` (`400`); the calendar spec |
+| GET | `/api/my/tasks` | mine, across every project but an archived one or the sample; `?tab=assigned` (default), `created`, `subscribed`, or `activity` (`activity.read`); each with its list's `icon`, `color` and `list_name`, its project's `project_slug`, its `starts_on`, and `blocked` — whether a task it is blocked by, of those the reader can see, is not done; to an agent, `stopped: { by_name, at }` on a task a person stopped it on, absent otherwise, and not a task it was given that waits for it to be quiet (`waking` on `GET /api/tasks/:id`); `?from=&to=` reads the tab's tasks on those days, as a project's tasks are read by days — parts left out, by the first day each is on, cursor paged, `{ tasks, next_cursor }` — not of `activity` (`400`); the calendar spec |
 
 One consultant works for three agencies. **Switching is a new session, not a
 header**: which workspace a request is in comes from the token, the same as
@@ -1388,7 +1388,11 @@ no such row. `403` for both when the caller may not edit `:id`.
 `GET /api/tasks/:id` answers `task.blocked_by` and `task.blocks`: lists of
 `TaskRelated` — `{ id, number, title, project_id, project_key,
 project_slug, completed_at, list_icon, list_color }` — readable ones only,
-oldest relation first. `GET /api/projects/:id/tasks` answers `waiting_on` on
+oldest relation first, and `task.blocked`: `true` while any of those is not
+done, `false` otherwise. `GET /api/my/tasks` answers `blocked` on each row,
+worked out the same way in the query that reads the rows;
+`my_tasks` and
+`read_task` carry it. `GET /api/projects/:id/tasks` answers `waiting_on` on
 each row: the handles (`RED-12`) of its blockers that are open, not deleted
 and readable. `GET /api/projects/:id/blocks` answers the project's pairs
 for the timeline's arrows, each row under the

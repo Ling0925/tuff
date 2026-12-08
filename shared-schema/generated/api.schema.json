@@ -5927,6 +5927,9 @@
             }
           ]
         },
+        "blocked": {
+          "type": "boolean"
+        },
         "stopped": {
           "$ref": "#/$defs/StoppedHere"
         },
@@ -7152,6 +7155,9 @@
           "items": {
             "$ref": "#/$defs/TaskRelated"
           }
+        },
+        "blocked": {
+          "type": "boolean"
         },
         "cycle_id": {
           "anyOf": [

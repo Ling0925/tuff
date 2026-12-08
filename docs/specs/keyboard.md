@@ -255,3 +255,41 @@ it was above the fold, at once — nothing a key does is animated.
 The row is asked by an event on its own element rather than by an id handed
 down to every row: the same message can be drawn in the room and in its
 thread at once, and the one meant is the one in the list the hand is in.
+
+## The ring, on a card's edge
+
+The focus ring is drawn for the keyboard alone — `:focus-visible`,
+so a press with the mouse lights nothing — two pixels of accent, one of
+them outside the row (`theme.css`). On a row inside a card that one pixel
+was cut off by the card, which clips what it holds to its rounded corners;
+and a row on the card's top or bottom edge had the four pixels of
+`--r-tile` the ring gives everything, so the card's sixteen cut the ring's
+corners away. Seen on a run's **Show steps** while the steps are shut,
+which is the card's last row, and on the first and last rows of a task's
+list of runs.
+
+Fixed once, in the card every panel of rows is drawn on (`Panel`, marked
+`data-round`), not row by row:
+
+- **A row on a card's edge takes the card's corners** on the side it
+  touches: its top two when nothing but the light is above it, its bottom
+  two when nothing in the card's flow is below it — buttons laid over a
+  row, as a note's are, do not count. A row up to two wrappers deep
+  stands where its wrappers do, which is how the list of runs (a
+  `contents` round each row and its hairline) and the notes (a
+  `relative` round each row and its buttons) are built. It holds always,
+  not only under the ring, so the light under the pointer, which copies
+  the row's corners, has them too.
+- **Inside a card the ring is drawn inside the row**: `outline-offset:
+  -2px`, the whole two pixels within the row's own edge. The card cannot
+  clip what does not reach it, and an inside ring follows the row's
+  corners, concentric with the card's.
+
+Rows in the middle of a card keep the ring's own corners. Outside a card
+nothing clips the ring, and it is as it was.
+
+Measured in the studio on the day: the rule reaches the edge rows of a
+run's card and the task's list of runs, the notifications, the rooms in
+Chat, the rows of a project's Files and Activity, and on a phone My
+Tasks, Projects and More. No row it rounds is off its card's edge, and
+no pressable row on an edge was left square.

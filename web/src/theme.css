@@ -956,6 +956,43 @@
     border-radius: var(--r-tile);
   }
   /*
+   * A row on a card's edge takes the card's corners, and inside a card the
+   * ring is drawn wholly inside the row — `docs/specs/keyboard.md`, "The
+   * ring, on a card's edge".
+   *
+   * A card (`Panel`, `data-round`) clips what it holds to its corners, so
+   * the ring's outer pixel was cut off on every row, and on a row at the
+   * top or bottom the card's sixteen-pixel corners cut the ring's own
+   * corners away. Said here once, about where a row sits, and not on the
+   * rows: the first one is the one right after the light (`data-glow`),
+   * the last is the last in the card's flow — what follows it, if anything,
+   * laid over it (`absolute`), as a note's own buttons are. A row up to two
+   * wrappers deep stands where its wrappers do: a list of runs wraps each
+   * row with its hairline in a `contents`, and a note's row sits in a
+   * `relative` beside the buttons laid over it. Always, not only under the
+   * ring, so the light under the pointer, which copies a row's corners, has
+   * them too.
+   */
+  :is(
+    [data-round] > [data-glow] + [data-row],
+    [data-round] > [data-glow] + * > [data-row]:first-child,
+    [data-round] > [data-glow] + * > :first-child > [data-row]:first-child
+  ) {
+    border-top-left-radius: var(--round);
+    border-top-right-radius: var(--round);
+  }
+  :is(
+    [data-round] > [data-row]:last-child,
+    [data-round] > :last-child > [data-row]:not(:has(~ :not(.absolute))),
+    [data-round] > :last-child > :not(:has(~ :not(.absolute))) > [data-row]:not(:has(~ :not(.absolute)))
+  ) {
+    border-bottom-left-radius: var(--round);
+    border-bottom-right-radius: var(--round);
+  }
+  [data-round] [data-row]:focus-visible {
+    outline-offset: -2px;
+  }
+  /*
    * A control's words are not a passage.
    *
    * Dragging across a sidebar row selected the word "Members" and left it

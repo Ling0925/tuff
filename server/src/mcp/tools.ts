@@ -90,6 +90,14 @@ const REMEMBER_SAID =
   'Add what is worth keeping for your next runs with remember, one dated line at a time; the first line makes the document.'
 
 /*
+ * Whether a task can start.
+ * An agent going down `my_tasks` started a task that waited
+ * on another before the other was done, because nothing in the list said so.
+ */
+const BLOCKED_SAID =
+  'A task with blocked: true waits for its blockers, the tasks it is blocked by that are not done yet: do those first, or leave it until they are done. read_task names them under blocked_by.'
+
+/*
  * The local time an agent's work is given in.
  * An agent reads UTC; each task it reads says the zone of whoever its work
  * there is from (`work_zone`, the server's) and the date and hour in it,
@@ -992,7 +1000,7 @@ export function tuffServer(given: Call, site: string, reader?: Reader, { readOnl
    */
   made.my_tasks = server.tool(
     'my_tasks',
-    `The tasks assigned to you, across every project: handle, title, project, list and due date, and each project’s instructions for agents when it has them. Open ones unless include_done. A task with scheduled_run runs on a schedule and its time has come, whatever list it is in, done ones included: do the work it asks for again now, comment what you did — or, when there is nothing new to report, write no comment — then mark_read its note_id. A task with stopped: a person asked you to stop working on it — leave it until somebody mentions you there or gives it to you again. ${CLOCK_SAID}`,
+    `The tasks assigned to you, across every project: handle, title, project, list and due date, and each project’s instructions for agents when it has them. Open ones unless include_done. ${BLOCKED_SAID} A task with scheduled_run runs on a schedule and its time has come, whatever list it is in, done ones included: do the work it asks for again now, comment what you did — or, when there is nothing new to report, write no comment — then mark_read its note_id. A task with stopped: a person asked you to stop working on it — leave it until somebody mentions you there or gives it to you again. ${CLOCK_SAID}`,
     { include_done: z.boolean().optional() },
     async ({ include_done }) => {
       const [{ tasks }, notes] = await Promise.all([
@@ -1100,7 +1108,7 @@ export function tuffServer(given: Call, site: string, reader?: Reader, { readOnl
 
   made.read_task = server.tool(
     'read_task',
-    `One task with its description, subtasks, comments and labels, plus the lists of its project and its instructions for agents when it has them. Takes the task id or its handle, like ACM-41. With stopped, a person asked you to stop working on it: stop, and leave it until somebody mentions you there or gives it to you again. ${CLOCK_SAID}`,
+    `One task with its description, subtasks, comments and labels, what it is blocked by and what it blocks, plus the lists of its project and its instructions for agents when it has them. Takes the task id or its handle, like ACM-41. ${BLOCKED_SAID} With stopped, a person asked you to stop working on it: stop, and leave it until somebody mentions you there or gives it to you again. ${CLOCK_SAID}`,
     { task: z.string() },
     async ({ task }) => {
       const id = await taskNamed(task)

@@ -1057,6 +1057,9 @@ export const MyTask = z.object({
   reminder_at: z.string().nullable().optional(),
   /** How it repeats, or null. */
   repeat: Repeat.nullable().optional(),
+  /** Whether any task it is blocked by is not done yet, of those the reader
+      can see. */
+  blocked: z.boolean().optional(),
   /** To an agent reading its own: a person asked it to stop working on this
       task — leave it until somebody wakes it here again.
       Absent otherwise. */
@@ -1309,6 +1312,8 @@ export const TaskInDetail = Task.partial({
   /** What it waits on, and what waits on it — readable ones only. */
   blocked_by: z.array(TaskRelated).optional(),
   blocks: z.array(TaskRelated).optional(),
+  /** Whether any of `blocked_by` is not done yet. */
+  blocked: z.boolean().optional(),
   priority: z.string().nullable().optional(),
   /** The sprint it is in. */
   cycle_id: Uuid.nullable().optional(),

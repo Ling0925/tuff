@@ -4007,6 +4007,7 @@ data class MessagesImported (
 
 @Serializable
 data class MyTask (
+    val blocked: Boolean? = null,
     val color: String? = null,
 
     @SerialName("completed_at")
@@ -6402,6 +6403,8 @@ data class TaskInDetail (
 
     @SerialName("author_name")
     val authorName: String? = null,
+
+    val blocked: Boolean? = null,
 
     @SerialName("blocked_by")
     val blockedBy: List<TaskRelated>? = null,

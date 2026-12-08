@@ -5497,6 +5497,7 @@ public enum API {
 
     // MARK: - MyTask
     public struct MyTask: Codable, Sendable {
+        public let blocked: Bool?
         public let color, completedAt, dueOn, icon: String?
         public let id: String
         public let listName: String?
@@ -5512,7 +5513,7 @@ public enum API {
         public let workZone: String?
 
         public enum CodingKeys: String, CodingKey {
-            case color
+            case blocked, color
             case completedAt = "completed_at"
             case dueOn = "due_on"
             case icon, id
@@ -5529,7 +5530,8 @@ public enum API {
             case workZone = "work_zone"
         }
 
-        public init(color: String?, completedAt: String?, dueOn: String?, icon: String?, id: String, listName: String?, number: Int, projectID: String, projectKey: String, projectName: String, projectSlug: String?, reminderAt: String?, myTaskRepeat: Repeat?, startsOn: String?, stopped: StoppedHere?, title: String, workZone: String?) {
+        public init(blocked: Bool?, color: String?, completedAt: String?, dueOn: String?, icon: String?, id: String, listName: String?, number: Int, projectID: String, projectKey: String, projectName: String, projectSlug: String?, reminderAt: String?, myTaskRepeat: Repeat?, startsOn: String?, stopped: StoppedHere?, title: String, workZone: String?) {
+            self.blocked = blocked
             self.color = color
             self.completedAt = completedAt
             self.dueOn = dueOn
@@ -8953,6 +8955,7 @@ public enum API {
         public let assigneeIDS: [String]
         public let authorID: String
         public let authorName: String?
+        public let blocked: Bool?
         public let blockedBy, blocks: [TaskRelated]?
         public let body: [String: JSONAny]?
         public let completedAt: String?
@@ -8988,6 +8991,7 @@ public enum API {
             case assigneeIDS = "assignee_ids"
             case authorID = "author_id"
             case authorName = "author_name"
+            case blocked
             case blockedBy = "blocked_by"
             case blocks, body
             case completedAt = "completed_at"
@@ -9017,12 +9021,13 @@ public enum API {
             case workspaceID = "workspace_id"
         }
 
-        public init(ancestors: [Ancestor]?, assigneeID: String?, assigneeIDS: [String], authorID: String, authorName: String?, blockedBy: [TaskRelated]?, blocks: [TaskRelated]?, body: [String: JSONAny]?, completedAt: String?, createdAt: String?, cycleID: String?, decidedAt: String?, deletedAt: String?, dueOn: String?, endsAt: String?, id: String, labels: [LabelOnTask]?, listID: String?, myReminder: TaskReminder?, number: Int, parentID: String?, priority: String?, projectID: String, taskInDetailRepeat: Repeat?, repeatAt: RepeatAt?, repeatBy: String?, repeatNextID: String?, repeatRunAt: String?, sortKey: String, startsAt: String?, startsOn: String?, subscribed: Bool?, title: String, updatedAt: String?, workspaceID: String?) {
+        public init(ancestors: [Ancestor]?, assigneeID: String?, assigneeIDS: [String], authorID: String, authorName: String?, blocked: Bool?, blockedBy: [TaskRelated]?, blocks: [TaskRelated]?, body: [String: JSONAny]?, completedAt: String?, createdAt: String?, cycleID: String?, decidedAt: String?, deletedAt: String?, dueOn: String?, endsAt: String?, id: String, labels: [LabelOnTask]?, listID: String?, myReminder: TaskReminder?, number: Int, parentID: String?, priority: String?, projectID: String, taskInDetailRepeat: Repeat?, repeatAt: RepeatAt?, repeatBy: String?, repeatNextID: String?, repeatRunAt: String?, sortKey: String, startsAt: String?, startsOn: String?, subscribed: Bool?, title: String, updatedAt: String?, workspaceID: String?) {
             self.ancestors = ancestors
             self.assigneeID = assigneeID
             self.assigneeIDS = assigneeIDS
             self.authorID = authorID
             self.authorName = authorName
+            self.blocked = blocked
             self.blockedBy = blockedBy
             self.blocks = blocks
             self.body = body

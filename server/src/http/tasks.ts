@@ -1326,7 +1326,15 @@ tasks.get('/tasks/:id', async (c) => {
     const feedback = asked[0] ? { email: seesWho ? asked[0].email : null } : null
     const my_reminder = reminded[0] ? { at: reminded[0].at.toISOString() } : null
     return {
-      task: { ...t, subscribed: Boolean(watched[0]), my_reminder, ...related },
+      task: {
+        ...t,
+        subscribed: Boolean(watched[0]),
+        my_reminder,
+        ...related,
+        /* Whether any of what it waits on is not done — from the list just
+           read, readable ones only. */
+        blocked: related.blocked_by.some((b) => b.completed_at === null),
+      },
       feedback,
       steps,
       time,
