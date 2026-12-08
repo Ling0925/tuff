@@ -784,8 +784,8 @@ comments.put('/comments/:id/resolved', async (c) => {
  * An emoji on a comment, and taking it back.
  *
  * The chat's reaction (`docs/specs/chat-threads.md`), on a comment instead
- * of a message: anyone who can read the comment, which its policies say and
- * nothing else does — no right of its own, so nobody who can see a comment
+ * of a chat message. Whoever can read the comment may react, which its
+ * policies say and nothing else does — no right of its own, so nobody who can see a comment
  * is kept from reacting to it and nobody who cannot is told it exists (404).
  * One per person per emoji; adding twice is adding once. Nobody is notified
  * and no line goes in the feed: a thumbs-up is not news. The screens

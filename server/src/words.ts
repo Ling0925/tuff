@@ -106,6 +106,8 @@ export const one = (n: number, language: Language): boolean => (language === 'en
  * fails on one this table has not heard of.
  */
 export const ERRORS_FR: Record<string, string> = {
+  /* Mark all as read. */
+  'One to five hundred room ids': 'Indiquez de 1 à 500 identifiants de conversation.',
   /* A workspace's own domain, and a session made on it. */
   'Passwords aren’t used here. Sign in with a code sent to your email.':
     'Les mots de passe ne sont pas utilisés ici. Connectez-vous avec un code envoyé par e-mail.',
@@ -680,6 +682,8 @@ export const ERRORS_FR: Record<string, string> = {
 
 /* The Portuguese, keyed the same way. */
 export const ERRORS_PT: Record<string, string> = {
+  /* Mark all as read. */
+  'One to five hundred room ids': 'Informe de 1 a 500 ids de conversa.',
   /* A workspace's own domain, and a session made on it. */
   'Passwords aren’t used here. Sign in with a code sent to your email.':
     'Senhas não são usadas aqui. Entre com um código enviado para o seu e-mail.',
