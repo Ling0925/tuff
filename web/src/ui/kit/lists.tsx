@@ -56,7 +56,8 @@ export function useListKeys<T>(items: T[], onOpen: (item: T) => void): { at: num
          list did nothing, the row under the cursor taking the key from
          it. A row's own title, focused by the press that opened it, still
          hands Enter to the row the keys have walked to. */
-      const control = el?.closest('button, a[href], select, summary, [role="button"], [role="menuitem"], [role="option"]')
+      const control =
+        el instanceof Element ? el.closest('button, a[href], select, summary, [role="button"], [role="menuitem"], [role="option"]') : null
       if (e.key === 'Enter' && !(control && !control.matches('[data-open-task], [data-open-mine]'))) {
         const item = list[Math.min(at, list.length - 1)]
         if (item !== undefined) {
