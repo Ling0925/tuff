@@ -34,6 +34,17 @@ export const SCHEDULE = say({
     'En pause. Définissez à nouveau l’heure pour la relancer.',
     'Pausada. Defina o horário de novo para reativar.',
   ],
+  /* Under the next run, for an agent reached through MCP alone, which
+     nothing starts. */
+  checksIn: [
+    (name: string) => `${name} does this the next time it checks its tasks.`,
+    (name: string) => `${name} s’en chargera la prochaine fois qu’il consultera ses tâches.`,
+    (name: string) => `${name} faz isso na próxima vez que verificar as tarefas.`,
+  ],
+  setUpRunner: ['Set up a runner', 'Configurer un runner', 'Configurar um runner'],
+  /* At the foot of the due date's Repeat panel, on a task whose repeat has
+     a time: these days are the Schedule row's. */
+  inRepeat: [(said: string) => `Schedule: ${said}`, (said: string) => `Programmation : ${said}`, (said: string) => `Agendamento: ${said}`],
   runNow: ['Run now', 'Exécuter maintenant', 'Executar agora'],
   runNowOf: [
     (what: string) => `Run ${what} now`,

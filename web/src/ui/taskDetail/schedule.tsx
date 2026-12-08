@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { nextRunAt, type Repeat, type RepeatAt, type RepeatAtInput } from '@tracker/shared-schema'
 import { SCHEDULE as W, scheduleSaid } from '../../words/schedule.js'
 import { api, Refused } from '../../data/api.js'
+import { format, goTo, type Route } from '../../data/route.js'
 import { Icon } from '../glyphs.jsx'
 import { Glass } from '../Glass.jsx'
 import { Button, Hairline, Over, Fluid, Panel, Switch, inWindow } from '../kit.jsx'
@@ -72,7 +73,15 @@ export function SchedulePick({
   const [open, setOpen] = useState<{ x: number; y: number; r: number } | null>(null)
   const self = useRef<HTMLButtonElement>(null)
   const [time, setTime] = useState(at?.time ?? '09:00')
-  useEffect(() => setTime(at?.time ?? '09:00'), [at?.time])
+  /* Whether somebody typed in the time since it was last shown. Leaving the
+     field saves only that: a field focused and left, or the menu closed
+     over it, saved the time it showed — on a task without a rule, *Every
+     day at 09:00* — with nobody choosing it. */
+  const typed = useRef(false)
+  useEffect(() => {
+    setTime(at?.time ?? '09:00')
+    typed.current = false
+  }, [at?.time])
 
   useEffect(() => {
     if (!open) return
@@ -156,10 +165,21 @@ export function SchedulePick({
                 type="time"
                 aria-label={W.time}
                 value={time}
-                onChange={(e) => e.target.value && setTime(e.target.value)}
-                onBlur={() => time !== at?.time && keep({ time, ...(at?.hours ? { hours: at.hours } : {}) })}
+                onChange={(e) => {
+                  if (!e.target.value) return
+                  typed.current = true
+                  setTime(e.target.value)
+                }}
+                onBlur={() => {
+                  if (!typed.current || time === at?.time) return
+                  typed.current = false
+                  keep({ time, ...(at?.hours ? { hours: at.hours } : {}) })
+                }}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter' && time !== at?.time) keep({ time, ...(at?.hours ? { hours: at.hours } : {}) })
+                  /* Enter is a press: it saves what the field says. */
+                  if (e.key !== 'Enter' || time === at?.time) return
+                  typed.current = false
+                  keep({ time, ...(at?.hours ? { hours: at.hours } : {}) })
                 }}
                 className="h-8 w-[104px] shrink-0 rounded-[var(--r-row)] px-2 text-base tabular-nums bg-track text-ink"
               />
@@ -199,6 +219,9 @@ export function SchedulePick({
   )
 }
 
+/** An agent's settings, where How it's reached offers a runner. */
+const settingsOf = (actorId: string): Route => ({ view: 'members', actorId, tab: 'settings' })
+
 /**
  * The schedule above the runs, while the task has a time: what it runs at,
  * when next and who set it, and Run now for whoever may.
@@ -211,6 +234,7 @@ export function ScheduleBlock({
   nextAt,
   setBy,
   canRun,
+  unwoken = null,
 }: {
   taskId: string
   title: string
@@ -219,6 +243,9 @@ export function ScheduleBlock({
   nextAt: string | null
   setBy: string | null
   canRun: boolean
+  /** An agent on it that nothing starts — reached through MCP alone — whose
+      settings say how to give it a runner. */
+  unwoken?: { id: string; name: string } | null
 }) {
   const [said, setSaid] = useState<{ words: string; bad: boolean } | null>(null)
   const [busy, setBusy] = useState(false)
@@ -267,6 +294,25 @@ export function ScheduleBlock({
             </Button>
           )}
         </div>
+        {/* Under the words, in their column: the icon's 24 and the gap's 12
+            past the panel's 16. */}
+        {unwoken && (
+          <p data-schedule-checks-in className="-mt-1 pr-4 pb-3 pl-13 text-sm text-ink-3">
+            {W.checksIn(unwoken.name)}{' '}
+            <a
+              href={format(settingsOf(unwoken.id))}
+              data-schedule-set-up-runner
+              onClick={(e) => {
+                if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return
+                e.preventDefault()
+                goTo(settingsOf(unwoken.id))
+              }}
+              className="font-medium text-accent"
+            >
+              {W.setUpRunner}
+            </a>
+          </p>
+        )}
       </Panel>
       {said && (
         <p role={said.bad ? 'alert' : 'status'} className={`px-1 text-sm ${said.bad ? 'text-danger' : 'text-ink-3'}`}>

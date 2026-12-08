@@ -4384,7 +4384,8 @@ data class PersonInWorkspace (
     @SerialName("takes_work_from")
     val takesWorkFrom: TakesWorkFrom? = null,
 
-    val title: String? = null
+    val title: String? = null,
+    val wakeable: Boolean? = null
 )
 
 @Serializable
@@ -4483,7 +4484,8 @@ data class PersonInProject (
     @SerialName("takes_work_from")
     val takesWorkFrom: TakesWorkFrom? = null,
 
-    val title: String? = null
+    val title: String? = null,
+    val wakeable: Boolean? = null
 )
 
 @Serializable

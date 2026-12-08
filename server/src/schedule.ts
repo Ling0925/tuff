@@ -44,11 +44,28 @@ export function nextRunOf(rule: unknown, at: unknown, after = Date.now(), last: 
   return new Date(nextRunAt(r.data, a.data, after, last))
 }
 
+/**
+ * The next moment that will really run: the next the rule and time name
+ * after now, and never inside the fifteen-minute gap after the task's last
+ * wake, which the worker would skip — so the next run a task says is the
+ * one that happens. `last` as `nextRunOf`'s.
+ */
+export function nextRealRun(
+  rule: unknown,
+  at: unknown,
+  ranAt: Date | string | null,
+  now = Date.now(),
+  last: string | null = null,
+): Date | null {
+  const gapEnds = ranAt ? new Date(ranAt).getTime() + SCHEDULE_GAP_MINUTES * 60_000 - 1 : 0
+  return nextRunOf(rule, at, Math.max(now, gapEnds), last)
+}
+
 /** Tasks with a time, at most, for one agent and in one workspace — constants, not settings. */
 export const SCHEDULED_PER_AGENT = 20
 export const SCHEDULED_PER_WORKSPACE = 200
 
-export type MaySchedule = 'ok' | 'forbidden' | 'cap_agent' | 'cap_workspace' | { not_taken: NotTaken }
+export type MaySchedule = 'ok' | 'forbidden' | 'by_person' | 'cap_agent' | 'cap_workspace' | { not_taken: NotTaken }
 
 /**
  * Whether the time may be set — or the schedule changed — by this person
@@ -65,7 +82,10 @@ export async function maySchedule(
   assignees: readonly string[],
   taskId: string | null,
 ): Promise<MaySchedule> {
-  if (!allowIn(ctx, 'task.schedule', projectId) || !ctx.sessionId) return 'forbidden'
+  /* Not a person in a session of their own — an agent, a token, a tool:
+     refused by name, so an agent through MCP can say what to ask for. */
+  if (ctx.agent || ctx.viaMcp || !ctx.sessionId) return 'by_person'
+  if (!allowIn(ctx, 'task.schedule', projectId)) return 'forbidden'
   const [n] = await notTaking(tx, ctx, assignees)
   if (n) return { not_taken: n }
   const agents = await agentsAmong(tx, assignees)
@@ -73,6 +93,11 @@ export async function maySchedule(
   if (room?.room === 'agent') return 'cap_agent'
   if (room?.room !== 'ok') return 'cap_workspace'
   return 'ok'
+}
+
+/** The refusal of a time sent by an agent, a token or a tool. */
+export const BY_PERSON = {
+  error: { code: 'schedule_by_person', message: 'A schedule’s time is set by a person, in Tuff.' },
 }
 
 /** The refusals a cap answers with. */
@@ -252,11 +277,17 @@ export async function scheduleDue(limit = 50): Promise<number> {
     const runAt = new Date(d.retry_for ?? d.run_at)
     let next: Date | null = null
     let missed: { at: Date; following: Date | null } | null = null
+    /* The next one after the time this pass is for, counted from its day so
+       an interval keeps its phase — and, once it is known whether this pass
+       woke the task, never inside the gap after its last wake. */
+    let nextAfter = (_ranAt: Date | null): Date | null => null
     try {
       const a = RepeatAt.safeParse(d.repeat_at)
       missed = latestMissed(d.repeat, d.repeat_at, runAt, now)
       const from = missed?.at ?? runAt
-      next = nextRunOf(d.repeat, d.repeat_at, Math.max(now, from.getTime()), a.success ? wallOf(from.getTime(), a.data.zone).date : null)
+      const day = a.success ? wallOf(from.getTime(), a.data.zone).date : null
+      nextAfter = (ranAt) => nextRealRun(d.repeat, d.repeat_at, ranAt, Math.max(now, from.getTime()), day)
+      next = nextAfter(d.ran_at)
     } catch (e) {
       console.error('worker: a schedule could not be read', d.id, e)
     }
@@ -266,6 +297,7 @@ export async function scheduleDue(limit = 50): Promise<number> {
     const inTime = missed !== null && (until === null || now < until.getTime())
     let paused = !d.repeat_by
     let again = false
+    let wokeAt: Date | null = null
     if (next && inTime && d.repeat_by) {
       try {
         if (SCHEDULE_FAULTS.wake?.(d.id)) throw new Error('a fault the tests made')
@@ -281,10 +313,14 @@ export async function scheduleDue(limit = 50): Promise<number> {
             if (!t) return null
             const [took] = await tx<{ ok: boolean }[]>`select task_schedule_take(${d.id}, ${d.lease}) as ok`
             if (!took?.ok) return 0
+            wokeAt = new Date()
             return wakeAgents(tx, ctx, t, { for: missed!.at, until, now: false })
           })
           if (n === null) paused = true
           else woke += n
+          /* Marked as woken now: the next one is outside the gap from here. */
+          const marked = wokeAt as Date | null
+          if (marked) next = nextAfter(marked)
         }
       } catch (e) {
         console.error('worker: a scheduled wake failed; it is tried again', d.id, e)

@@ -21,6 +21,7 @@ import {
   Priority,
   ProjectTemplate,
   Repeat,
+  RepeatAtInput,
   SPEND_COST_MOST,
   SPEND_TOKENS_MOST,
   localNow,
@@ -1174,7 +1175,20 @@ export function tuffServer(given: Call, site: string, reader?: Reader, { readOnl
       'every 2 weeks on Mon and Thu {"every":"week","interval":2,"weekdays":[1,4]}; ' +
       'monthly on the 1st {"every":"month","day":1}; on the last day of the month {"every":"month","day":-1}; ' +
       'yearly on 14 Nov {"every":"year","month":11,"day":14}; daily {"every":"day"}; ' +
-      '3 days after it is done {"every":"day","interval":3,"from":"done"}.',
+      '3 days after it is done {"every":"day","interval":3,"from":"done"}. ' +
+      'On a task with a schedule (repeat_at), these are its days: null takes the schedule off too, and new days change when it runs.',
+  )
+  /*
+   * The time on it. The
+   * endpoint's own shape and checks; setting one is a person's, so from a
+   * token the endpoint refuses it by name, and the description says whom
+   * to ask.
+   */
+  const REPEAT_AT = RepeatAtInput.nullish().describe(
+    'The time a repeating task runs its agents, on the days repeat names, as read_task gives it: {"time":"09:00","zone":"Europe/Paris"}; ' +
+      'hours (1, 2, 3, 4, 6, 8 or 12) runs it again every so many hours until midnight, wait (15 to 10080 minutes) is how long a run waits for its runner. ' +
+      'null takes the time off and leaves the days. Needs repeat with days, not "from":"done". ' +
+      'Setting or changing a time is a person’s, in Tuff: through this tool it is refused (schedule_by_person) and nothing is changed — ask them to set it in the task’s Schedule row.',
   )
 
   made.create_task = server.tool(
@@ -1203,6 +1217,7 @@ export function tuffServer(given: Call, site: string, reader?: Reader, { readOnl
       /** Files from upload_file, put at the end of it — or write `![caption](file:<id>)` on a line of its own. */
       attachments: z.array(z.uuid()).optional(),
       repeat: REPEAT,
+      repeat_at: REPEAT_AT,
       /* When it is on the calendar. */
       starts_at: z.string().optional().describe('When it starts, an ISO time with its offset, for the calendar.'),
       ends_at: z.string().optional().describe('When it ends, an ISO time with its offset.'),
@@ -1224,7 +1239,7 @@ export function tuffServer(given: Call, site: string, reader?: Reader, { readOnl
 
   made.update_task = server.tool(
     'update_task',
-    "Change a task or a subtask: its title, its description (Markdown, replacing the whole of it as it is now, people's changes since your read included — pass base_updated_at, the updated_at read_task gave, and it is refused as stale instead; to change some of its words, give edits), its list and its place in it (after), who has it, its start and due dates and its start and end times, priority, labels, sprint, how it repeats, whether it is done, and what it is blocked by. Add and take off labels and people with label_ids_add, label_ids_remove, assignee_ids_add and assignee_ids_remove; label_ids and assignee_ids replace the whole set. Finishing a task that repeats makes the next one. A task has one assignee unless its project allows several (several_assignees in read_project); taking people off is always allowed. Answers updated_at, for a next write.",
+    "Change a task or a subtask: its title, its description (Markdown, replacing the whole of it as it is now, people's changes since your read included — pass base_updated_at, the updated_at read_task gave, and it is refused as stale instead; to change some of its words, give edits), its list and its place in it (after), who has it, its start and due dates and its start and end times, priority, labels, sprint, how it repeats, whether it is done, and what it is blocked by. Add and take off labels and people with label_ids_add, label_ids_remove, assignee_ids_add and assignee_ids_remove; label_ids and assignee_ids replace the whole set. Finishing a task that repeats makes the next one, unless it has a schedule’s time (repeat_at), which keeps it one task. A task has one assignee unless its project allows several (several_assignees in read_project); taking people off is always allowed. Answers updated_at, for a next write.",
     {
       task_id: z.uuid(),
       title: z.string().optional(),
@@ -1302,6 +1317,7 @@ export function tuffServer(given: Call, site: string, reader?: Reader, { readOnl
       /** Tasks it no longer waits on, by id or handle. */
       blocked_by_remove: z.array(z.string()).max(50).optional(),
       repeat: REPEAT,
+      repeat_at: REPEAT_AT,
       /* When it is on the calendar, and where it sits in its list as a
          board's drag puts it. */
       /* Set, not taken off: the endpoint keeps what is there for a null. */

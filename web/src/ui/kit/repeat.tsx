@@ -1,6 +1,6 @@
 import { filled, weekdayOf, type Repeat, type RepeatAt } from '@tracker/shared-schema'
 import { REPEAT as W, monthDay, repeatSaid, weekdayLong, weekdayNarrow } from '../../words/repeat.js'
-import { scheduleSaid } from '../../words/schedule.js'
+import { SCHEDULE, scheduleSaid } from '../../words/schedule.js'
 import { Icon } from '../glyphs.jsx'
 import { Glass } from '../Glass.jsx'
 import { Fluid } from './rows.jsx'
@@ -39,12 +39,15 @@ function suggested(anchor: string): Repeat[] {
 
 export function RepeatPanel({
   value,
+  scheduled = null,
   anchor,
   said,
   at,
   onPick,
 }: {
   value: Repeat | null
+  /** The time on it: these days are its schedule's. */
+  scheduled?: RepeatAt | null
   /** The date it repeats from: the due date, or today without one. */
   anchor: string
   said: string
@@ -177,24 +180,41 @@ export function RepeatPanel({
               <span className="px-1 text-base text-ink-3">{W.onDate(monthDay(rule.month ?? am!, rule.day ?? ad!))}</span>
             )}
           </div>
-          <label
-            className="box-content flex h-8 items-center justify-between gap-2 border-t pt-2 text-base text-ink-2"
-            style={{ borderColor: 'var(--line)' }}
-          >
-            <span>{W.fromDone}</span>
-            <Switch
-              on={rule?.from === 'done'}
-              said={W.fromDone}
-              testId="repeat-from-done"
-              onChange={(on) => {
-                if (on) change({ from: 'done' })
-                else {
-                  const { from: _f, ...rest } = base
-                  onPick(filled(rest, anchor), false)
-                }
-              }}
-            />
-          </label>
+          {/* With a time, the days are its schedule's, and the foot says so in
+              place of counting from done — which a time cannot sit beside,
+              and which took the time off without a word. Same
+              height, so nothing moves. */}
+          {scheduled && rule && rule.from !== 'done' ? (
+            <div
+              data-repeat-runs-agent
+              className="box-content flex h-8 items-center gap-2 border-t pt-2 text-base text-ink-2"
+              style={{ borderColor: 'var(--line)' }}
+            >
+              <Icon name="repeat" size={14} />
+              <span className="truncate" title={SCHEDULE.inRepeat(scheduleSaid(rule, scheduled))}>
+                {SCHEDULE.inRepeat(scheduleSaid(rule, scheduled))}
+              </span>
+            </div>
+          ) : (
+            <label
+              className="box-content flex h-8 items-center justify-between gap-2 border-t pt-2 text-base text-ink-2"
+              style={{ borderColor: 'var(--line)' }}
+            >
+              <span>{W.fromDone}</span>
+              <Switch
+                on={rule?.from === 'done'}
+                said={W.fromDone}
+                testId="repeat-from-done"
+                onChange={(on) => {
+                  if (on) change({ from: 'done' })
+                  else {
+                    const { from: _f, ...rest } = base
+                    onPick(filled(rest, anchor), false)
+                  }
+                }}
+              />
+            </label>
+          )}
         </div>
       </Glass>
     </div>

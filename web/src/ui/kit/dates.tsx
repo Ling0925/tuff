@@ -7,7 +7,7 @@ import { Icon } from '../glyphs.jsx'
 import { Glass } from '../Glass.jsx'
 import { Over, Fluid } from './rows.jsx'
 import { inWindow } from './labels.jsx'
-import type { Repeat } from '@tracker/shared-schema'
+import type { Repeat, RepeatAt } from '@tracker/shared-schema'
 import { REPEAT, repeatSaid } from '../../words/repeat.js'
 import { RepeatPanel, RepeatMark, PANEL_HEIGHT, PANEL_WIDTH } from './repeat.jsx'
 
@@ -18,6 +18,8 @@ import { RepeatPanel, RepeatMark, PANEL_HEIGHT, PANEL_WIDTH } from './repeat.jsx
  */
 export type RepeatField = {
   value: Repeat | null
+  /** The time on it, when the task runs its agent on these days. */
+  scheduled?: RepeatAt | null
   onPick: (rule: Repeat | null, due: string | null) => void
 }
 
@@ -304,7 +306,7 @@ export function CalendarMenu({
             >
               <span className="flex min-w-0 flex-1 items-center gap-2" style={{ color: repeat.value ? 'var(--ink)' : 'var(--ink-2)' }}>
                 {repeat.value ? (
-                  <RepeatMark rule={repeat.value} />
+                  <RepeatMark rule={repeat.value} at={repeat.scheduled ?? null} />
                 ) : (
                   <>
                     <Icon name="repeat" size={14} />
@@ -320,6 +322,7 @@ export function CalendarMenu({
       {repeat && repeating && (
         <RepeatPanel
           value={repeat.value}
+          scheduled={repeat.scheduled ?? null}
           anchor={value ?? todayKey}
           said={said}
           at={{ left: side, top: sideTop }}

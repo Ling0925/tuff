@@ -2477,6 +2477,9 @@
         "may_give_work": {
           "type": "boolean"
         },
+        "wakeable": {
+          "type": "boolean"
+        },
         "description": {
           "type": [
             "string",
@@ -2629,6 +2632,9 @@
           "maximum": 9007199254740991
         },
         "may_give_work": {
+          "type": "boolean"
+        },
+        "wakeable": {
           "type": "boolean"
         },
         "description": {

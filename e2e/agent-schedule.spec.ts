@@ -115,3 +115,83 @@ test('a time is set from the task’s facts, said above its runs, run now once, 
   await expect(pick).toHaveText('Not scheduled')
   await expect(page.locator('[data-task-schedule]')).toHaveCount(0)
 })
+
+test('an agent through MCP alone: the schedule says it runs when the agent next checks, the due date and Repeat say the schedule, and the time field saves only what was typed', async ({
+  page,
+}) => {
+  await login(page)
+  await openProject(page, 'Website')
+  const stamp = Date.now()
+  const name = `Checker ${String(stamp).slice(-5)}`
+
+  /* An agent reached through MCP alone — nothing on its side for Tuff to start — given a task. */
+  const made = await page.evaluate(
+    async ([n, who]) => {
+      const s = JSON.parse(localStorage.getItem('session') ?? '{}') as { access_token?: string }
+      const h = { authorization: `Bearer ${s.access_token}`, 'x-api-version': '1', 'content-type': 'application/json' }
+      const projects = (await (await fetch('/api/projects', { headers: h })).json()) as { projects: { id: string; name: string }[] }
+      const p = projects.projects.find((x) => x.name === 'Website')!
+      const agent = await fetch('/api/agents', {
+        method: 'POST',
+        headers: h,
+        body: JSON.stringify({ name: who, project_ids: [p.id], reach: 'mcp' }),
+      })
+      if (!agent.ok) return { error: `agents ${agent.status}` }
+      const { agent_id } = (await agent.json()) as { agent_id: string }
+      const t = await fetch(`/api/projects/${p.id}/tasks`, {
+        method: 'POST',
+        headers: h,
+        body: JSON.stringify({ title: `Errors ${n}`, assignee_ids: [agent_id] }),
+      })
+      if (!t.ok) return { error: `task ${t.status}` }
+      return { agent_id }
+    },
+    [stamp, name] as const,
+  )
+  if ('error' in made) throw new Error(made.error)
+
+  await page.reload()
+  await expect(page.getByTestId('tool-tasks')).toBeVisible({ timeout: 30_000 })
+  const row = page.locator('[data-open-task]').filter({ hasText: `Errors ${stamp}` })
+  await expect(row.first()).toBeVisible({ timeout: 15_000 })
+  await row.first().click()
+  const pick = page.getByTestId('task-schedule')
+  await expect(pick).toHaveText('Not scheduled')
+
+  /* The time field focused and left with nothing typed saves nothing: it
+     saved "Every day at 09:00" with nobody choosing it. */
+  let sent = 0
+  page.on('request', (r) => {
+    if (r.method() === 'PATCH' && /\/api\/tasks\//.test(r.url())) sent++
+  })
+  await pick.click()
+  await page.getByTestId('schedule-time').focus()
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Escape')
+  await expect(page.locator('[data-schedule-menu]')).toHaveCount(0)
+  await page.waitForTimeout(500)
+  expect(sent, 'nothing was written').toBe(0)
+  await expect(pick).toHaveText('Not scheduled')
+
+  /* Set by a press: the block says the agent does it the next time it checks, and where a runner is set up. */
+  await pick.click()
+  await page.locator('[data-schedule-pick="Every weekday at 09:00"]').click()
+  const block = page.locator('[data-task-schedule]')
+  await expect(block.locator('[data-schedule-checks-in]')).toContainText(`${name} does this the next time it checks its tasks.`)
+  await expect(block.locator('[data-schedule-set-up-runner]')).toHaveAttribute(
+    'href',
+    new RegExp(`/members/${made.agent_id}\\?tab=settings$`),
+  )
+
+  /* One setting, read in two places: the due date's mark says the schedule's words, with no due date too. */
+  await expect(page.getByTestId('task-repeat')).toContainText('Every weekday at 09:00')
+
+  /* And the Repeat panel says these days are the schedule's, where counting from done was. */
+  await page.getByTestId('task-due').click()
+  await page.locator('[data-repeat-open]').click()
+  await expect(page.locator('[data-repeat-runs-agent]')).toHaveText('Schedule: Every weekday at 09:00')
+  await expect(page.getByTestId('repeat-from-done')).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Escape')
+  await expect(page.locator('[data-due-menu]')).toHaveCount(0)
+})

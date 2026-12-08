@@ -1644,15 +1644,52 @@ function body(ctx, state, extra) {
 
 /* ------------------------------------------------------------- the events */
 
-function sessionStart(ctx, input) {
+/**
+ * What the session is told at its start when scheduled runs wait for the
+ * agent: always these words, with the count the one thing taken from
+ * Tuff's answer — a task's title there would be the server's text put in
+ * the model's context, as `STOP_WORDS` says.
+ */
+function waitingWords(n) {
+  return n === 1
+    ? 'Tuff: 1 of your tasks has a scheduled run waiting. Call my_tasks, do its work again now, then mark_read its note_id.'
+    : `Tuff: ${n} of your tasks have a scheduled run waiting. Call my_tasks, do each one's work again now, then mark_read its note_id.`
+}
+
+/* The tasks whose scheduled wake the agent has not read — what `my_tasks` lists as `scheduled_run`. A count, or null when it could not be read. */
+async function waiting(ctx) {
+  try {
+    const res = await ctx.fetch(`${ctx.server}/api/inbox?unread=1&limit=50`, {
+      method: 'GET',
+      headers: { authorization: `Bearer ${ctx.token}`, 'user-agent': 'tuff-hook' },
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+      redirect: 'error',
+    })
+    if (!res.ok) return null
+    const notes = JSON.parse(await res.text())?.notifications
+    if (!Array.isArray(notes)) return null
+    const tasks = new Set()
+    for (const n of notes) if (n && n.kind === 'scheduled' && n.object_type === 'task' && isUuid(n.object_id)) tasks.add(n.object_id)
+    return tasks.size
+  } catch {
+    return null
+  }
+}
+
+async function sessionStart(ctx, input) {
   sweep(ctx.home, ctx.now())
-  update(ctx.home, ctx.session, (s) => {
+  const off = update(ctx.home, ctx.session, (s) => {
     s.cli = ctx.cli
     if (ctx.cwd) s.cwd = ctx.cwd
     if (typeof input.model === 'string' && MODEL.test(input.model)) s.model = input.model
     begin(s, ctx, ctx.transcript)
+    return isOff(ctx, s)
   })
-  return null
+  /* A subagent works on what it was given; the session it is part of was told. */
+  if (off || ctx.agent) return null
+  const n = await waiting(ctx)
+  if (!n) return null
+  return { hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: waitingWords(n) } }
 }
 
 async function afterTool(ctx, input) {
@@ -1973,5 +2010,5 @@ try {
   entry = !!process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))
 } catch {}
 if (entry) main()
-return { FRESH_MS, TIMEOUT_MS, STEPS_MAX, REFUSALS, STOP_WORDS, REPORT_TOOLS, PLUGIN_MCP, configDir, stateDir, stateFile, sessionKey, transcriptOf, taskRef, serverOf, cliOf, tuffNames, ownTool, patchFiles, answerOf, openOwn, tokenFile, tokenOf, homeOf, homeArg, tokenServer, mayCarry, headers, sendsSteps, sweep, readLines, readTranscript, headersHint, handle }
+return { FRESH_MS, TIMEOUT_MS, STEPS_MAX, REFUSALS, STOP_WORDS, REPORT_TOOLS, PLUGIN_MCP, configDir, stateDir, stateFile, sessionKey, transcriptOf, taskRef, serverOf, cliOf, tuffNames, ownTool, patchFiles, answerOf, openOwn, tokenFile, tokenOf, homeOf, homeArg, tokenServer, mayCarry, headers, sendsSteps, sweep, readLines, readTranscript, waitingWords, headersHint, handle }
 })()

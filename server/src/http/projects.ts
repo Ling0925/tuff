@@ -975,6 +975,8 @@ projects.get('/projects/:id/members', async (c) => {
               /* Whom it takes work from —
                  and for Chosen people how many besides its connector. */
               g.takes_work_from, g.created_by as connected_by,
+              /* Whether Tuff can start it, or it comes for its work. */
+              g.reach in ('runner', 'webhook') as wakeable,
               case when g.takes_work_from = 'people' then (
                select count(*) from agent_work_giver w
                where w.workspace_id = g.workspace_id and w.agent_id = g.actor_id and w.actor_id <> g.created_by
@@ -999,7 +1001,7 @@ projects.get('/projects/:id/members', async (c) => {
   )
   /* An agent's last visit, which a task it is working on shows. */
   return c.json({
-    members: rows.map(({ active_at, connected_by_name, takes_work_from, connected_by, chosen_others, ...r }) => ({
+    members: rows.map(({ active_at, connected_by_name, takes_work_from, connected_by, chosen_others, wakeable, ...r }) => ({
       ...faced(r),
       ...(r.agent
         ? {
@@ -1008,6 +1010,7 @@ projects.get('/projects/:id/members', async (c) => {
             connected_by_name: connected_by_name ?? null,
             takes_work_from: workFromSaid(takes_work_from as WorkFrom),
             ...othersSaid(takes_work_from as WorkFrom, chosen_others),
+            wakeable: wakeable === true,
             may_give_work: mayGive(
               ctx,
               { actor_id: String(r.actor_id), takes_work_from: takes_work_from as WorkFrom, created_by: String(connected_by) },

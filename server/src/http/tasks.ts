@@ -3,7 +3,17 @@ import { z } from 'zod'
 import { BODY_MOST, RichBody, staleBody } from './body.js'
 import { applyEdits, EDITS_MOST, EditRefused, WORDS_MOST } from '../mcp/edits.js'
 import { doneBefore, EditIdReused, editHash } from '../editIds.js'
-import { ListColor, ListIcon, Priority, Repeat, RepeatAtInput, datesInOrder, type RepeatAt, zoneOrNull } from '@tracker/shared-schema'
+import {
+  ListColor,
+  ListIcon,
+  Priority,
+  Repeat,
+  RepeatAtInput,
+  SCHEDULE_GAP_MINUTES,
+  datesInOrder,
+  type RepeatAt,
+  zoneOrNull,
+} from '@tracker/shared-schema'
 import { workZoneOf } from '../day.js'
 import { v7 as uuidv7 } from 'uuid'
 import { generateKeyBetween, generateNKeysBetween } from 'fractional-indexing'
@@ -25,7 +35,18 @@ import { used } from './used.js'
 import { notTaking, notTakenAnswer, stoppableHere, type NotTaken } from '../intake.js'
 import { liveStatuses, stopsOn } from '../doing.js'
 import { AgentDelivery, pausedOn, pausesOn, runsOfTask } from './runner.js'
-import { agentsAmong, capAnswer, maySchedule, nextRunOf, runNowUntil, scheduleToStore, tooSoon, wakeAgents } from '../schedule.js'
+import {
+  BY_PERSON,
+  agentsAmong,
+  capAnswer,
+  maySchedule,
+  nextRealRun,
+  nextRunOf,
+  runNowUntil,
+  scheduleToStore,
+  tooSoon,
+  wakeAgents,
+} from '../schedule.js'
 import { keptOf, oneAssignee, refusesSeveral, severalAllowed } from '../oneAssignee.js'
 import { passPlan, passesSpent } from '../pipeline.js'
 import { askAboutChain, connectorsOf } from '../questions.js'
@@ -939,6 +960,7 @@ tasks.post('/projects/:projectId/tasks', async (c) => {
   if (isNotTaken(made)) return c.json(notTakenAnswer(made.not_taken), 403)
   if (made === 'part_repeat') return c.json(partRepeats, 400)
   if (made === 'schedule_invalid') return c.json(scheduleInvalid, 400)
+  if (made === 'by_person') return c.json(BY_PERSON, 403)
   if (made === 'cap_agent' || made === 'cap_workspace') return c.json(capAnswer(made), 422)
   if (made === 'forbidden') return c.json(forbidden, 403)
   if (made === 'cycle') return c.json({ error: { code: 'invalid', message: 'That sprint belongs to another project.' } }, 400)
@@ -1595,12 +1617,13 @@ tasks.patch('/tasks/:id', async (c) => {
           repeat: unknown
           repeat_next_id: string | null
           repeat_at: unknown
+          repeat_ran_at: Date | null
           updated_at: Date
         }[]
       >`
       select author_id, project_id, list_id, assignee_ids, due_on::text as due_on, starts_on::text as starts_on,
              priority, title, body,
-             completed_at, starts_at, ends_at, sort_key, parent_id, repeat, repeat_next_id, repeat_at, updated_at
+             completed_at, starts_at, ends_at, sort_key, parent_id, repeat, repeat_next_id, repeat_at, repeat_ran_at, updated_at
       from task where id = ${id} and deleted_at is null
       /* Held until this is written: two presses of done at once make one
          next task, not two — the second finds it finished. */
@@ -1830,7 +1853,13 @@ tasks.patch('/tasks/:id', async (c) => {
         if (may === 'forbidden') return 'forbidden' as const
         if (may !== 'ok') return may
       }
-      const runAt = at !== undefined || (ruleChanged && atAfter) ? (ruleAfter && atAfter ? nextRunOf(ruleAfter, atAfter) : null) : undefined
+      /* Never inside the gap after its last wake, which would skip it: the next run said is the one that runs. */
+      const runAt =
+        at !== undefined || (ruleChanged && atAfter)
+          ? ruleAfter && atAfter
+            ? nextRealRun(ruleAfter, atAfter, row.repeat_ran_at)
+            : null
+          : undefined
       // The board shows age since the last decision rather than since creation,
       // so moving a card is what resets the clock — a card nobody has touched is
       // the one worth seeing.
@@ -2305,6 +2334,7 @@ tasks.patch('/tasks/:id', async (c) => {
   if (result === 'stale') return c.json(staleBody('task'), 409)
   if (result === 'part_repeat') return c.json(partRepeats, 400)
   if (result === 'schedule_invalid') return c.json(scheduleInvalid, 400)
+  if (result === 'by_person') return c.json(BY_PERSON, 403)
   if (result === 'cap_agent' || result === 'cap_workspace') return c.json(capAnswer(result), 422)
   if (result === 'labels') return c.json({ error: { code: 'invalid', message: 'That label belongs to another project.' } }, 400)
   if (result === 'assignee') return c.json(notOnIt, 400)
@@ -2931,8 +2961,8 @@ tasks.post('/tasks/:id/restore', async (c) => {
          stays paused until somebody sets the time again. */
       /* And within the caps, counted again as it comes back: with no room
          it comes back paused rather than not at all. */
-      const [timed] = await tx<{ repeat: unknown; repeat_at: unknown; assignee_ids: string[] }[]>`
-        select repeat, repeat_at, assignee_ids from task where id = ${id} and repeat_at is not null and repeat_run_at is not null`
+      const [timed] = await tx<{ repeat: unknown; repeat_at: unknown; repeat_ran_at: Date | null; assignee_ids: string[] }[]>`
+        select repeat, repeat_at, repeat_ran_at, assignee_ids from task where id = ${id} and repeat_at is not null and repeat_run_at is not null`
       let paused = false
       /* And only by somebody who may set a time: brought back by a session
          on a workspace's own domain, which never leaves a schedule running
@@ -2941,7 +2971,7 @@ tasks.post('/tasks/:id/restore', async (c) => {
         const agents = await agentsAmong(tx, timed.assignee_ids)
         const [room] = await tx<{ room: string }[]>`select task_schedule_room(${id}, ${agents}::uuid[]) as room`
         const arms = room?.room === 'ok' && allowIn(ctx, 'task.schedule', row.project_id) && Boolean(ctx.sessionId)
-        await tx`update task set repeat_run_at = ${arms ? nextRunOf(timed.repeat, timed.repeat_at) : null} where id = ${id}`
+        await tx`update task set repeat_run_at = ${arms ? nextRealRun(timed.repeat, timed.repeat_at, timed.repeat_ran_at) : null} where id = ${id}`
         paused = !arms
       }
       /* Written once what it came back as is known, so a time it came back
@@ -2983,12 +3013,13 @@ tasks.post('/tasks/:id/run', async (c) => {
         project_id: string
         author_id: string
         assignee_ids: string[]
+        repeat: unknown
         repeat_at: unknown
         repeat_run_at: Date | null
         repeat_ran_at: Date | null
       }[]
     >`
-      select id, project_id, author_id, assignee_ids, repeat_at, repeat_run_at, repeat_ran_at
+      select id, project_id, author_id, assignee_ids, repeat, repeat_at, repeat_run_at, repeat_ran_at
       from task where id = ${id} and deleted_at is null and parent_id is null
       /* Two presses at once: the second waits, then finds it too soon. */
       for update`
@@ -3011,12 +3042,19 @@ tasks.post('/tasks/:id/run', async (c) => {
     if (agents.every((a) => refused.some((n) => n.agent_id === a.actor_id) || held.has(a.actor_id))) return 'paused' as const
     if (tooSoon(t.repeat_ran_at)) return 'too_soon' as const
     const now = new Date()
-    await wakeAgents(tx, ctx, t, { for: now, until: runNowUntil(t.repeat_at, now, t.repeat_run_at), now: true })
+    /* A next run inside the fifteen minutes from now would be skipped: the
+       one after it is the next that runs, and the one said. A
+       paused schedule stays paused. */
+    const next =
+      t.repeat_run_at && new Date(t.repeat_run_at).getTime() < now.getTime() + SCHEDULE_GAP_MINUTES * 60_000
+        ? nextRealRun(t.repeat, t.repeat_at, now, now.getTime())
+        : t.repeat_run_at
+    await wakeAgents(tx, ctx, t, { for: now, until: runNowUntil(t.repeat_at, now, next), now: true })
     /* Not a change to the task: its "Last updated" stays (migration 376). */
     await tx`select set_config('app.schedule_tick', '1', true)`
-    await tx`update task set repeat_ran_at = now() where id = ${id}`
+    await tx`update task set repeat_ran_at = now(), repeat_run_at = ${next} where id = ${id}`
     await tx`select set_config('app.schedule_tick', '', true)`
-    return { next: t.repeat_run_at }
+    return { next }
   })
   if (result === 'missing') return c.json(missing, 404)
   if (result === 'forbidden') return c.json(forbidden, 403)

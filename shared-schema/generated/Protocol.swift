@@ -5963,6 +5963,7 @@ public enum API {
         public let status: AgentStatus?
         public let takesWorkFrom: TakesWorkFrom?
         public let title: String?
+        public let wakeable: Bool?
 
         public enum CodingKeys: String, CodingKey {
             case activeAt = "active_at"
@@ -5986,10 +5987,10 @@ public enum API {
             case seesMembers = "sees_members"
             case status
             case takesWorkFrom = "takes_work_from"
-            case title
+            case title, wakeable
         }
 
-        public init(activeAt: String?, actorID: String, agent: Bool?, avatarURL: String?, chosenOthers: Int?, connectedByName: String?, connectsAgents: Bool?, createsProjects: Bool?, description: String?, invitesPeople: Bool?, joinedAt: String?, mayConnectAgents: Bool?, mayCreateChannels: Bool?, mayCreateProjects: Bool?, mayGiveWork: Bool?, mayInvitePeople: Bool?, maySeeMembers: Bool?, name: String, presence: Presence?, role: String?, seesMembers: Bool?, status: AgentStatus?, takesWorkFrom: TakesWorkFrom?, title: String?) {
+        public init(activeAt: String?, actorID: String, agent: Bool?, avatarURL: String?, chosenOthers: Int?, connectedByName: String?, connectsAgents: Bool?, createsProjects: Bool?, description: String?, invitesPeople: Bool?, joinedAt: String?, mayConnectAgents: Bool?, mayCreateChannels: Bool?, mayCreateProjects: Bool?, mayGiveWork: Bool?, mayInvitePeople: Bool?, maySeeMembers: Bool?, name: String, presence: Presence?, role: String?, seesMembers: Bool?, status: AgentStatus?, takesWorkFrom: TakesWorkFrom?, title: String?, wakeable: Bool?) {
             self.activeAt = activeAt
             self.actorID = actorID
             self.agent = agent
@@ -6014,6 +6015,7 @@ public enum API {
             self.status = status
             self.takesWorkFrom = takesWorkFrom
             self.title = title
+            self.wakeable = wakeable
         }
     }
 
@@ -6085,6 +6087,7 @@ public enum API {
         public let status: AgentStatus?
         public let takesWorkFrom: TakesWorkFrom?
         public let title: String?
+        public let wakeable: Bool?
 
         public enum CodingKeys: String, CodingKey {
             case activeAt = "active_at"
@@ -6109,10 +6112,10 @@ public enum API {
             case seesMembers = "sees_members"
             case status
             case takesWorkFrom = "takes_work_from"
-            case title
+            case title, wakeable
         }
 
-        public init(activeAt: String?, actorID: String, agent: Bool?, avatarURL: String?, chosenOthers: Int?, connectedByName: String?, connectsAgents: Bool?, createsProjects: Bool?, description: String?, invitesPeople: Bool?, joined: Bool?, joinedAt: String?, mayConnectAgents: Bool?, mayCreateChannels: Bool?, mayCreateProjects: Bool?, mayGiveWork: Bool?, mayInvitePeople: Bool?, maySeeMembers: Bool?, name: String, presence: Presence?, rights: [String], role: String?, seesMembers: Bool?, status: AgentStatus?, takesWorkFrom: TakesWorkFrom?, title: String?) {
+        public init(activeAt: String?, actorID: String, agent: Bool?, avatarURL: String?, chosenOthers: Int?, connectedByName: String?, connectsAgents: Bool?, createsProjects: Bool?, description: String?, invitesPeople: Bool?, joined: Bool?, joinedAt: String?, mayConnectAgents: Bool?, mayCreateChannels: Bool?, mayCreateProjects: Bool?, mayGiveWork: Bool?, mayInvitePeople: Bool?, maySeeMembers: Bool?, name: String, presence: Presence?, rights: [String], role: String?, seesMembers: Bool?, status: AgentStatus?, takesWorkFrom: TakesWorkFrom?, title: String?, wakeable: Bool?) {
             self.activeAt = activeAt
             self.actorID = actorID
             self.agent = agent
@@ -6139,6 +6142,7 @@ public enum API {
             self.status = status
             self.takesWorkFrom = takesWorkFrom
             self.title = title
+            self.wakeable = wakeable
         }
     }
 

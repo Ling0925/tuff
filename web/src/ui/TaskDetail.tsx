@@ -805,6 +805,7 @@ export function TaskDetail({
       ? undefined
       : {
           value: t.repeat ?? null,
+          scheduled: t.repeat_at ?? null,
           onPick: (rule, due) => {
             const sent = { repeat: rule, ...(due ? { due_on: due } : {}) }
             void patch(sent, sent)
@@ -942,6 +943,13 @@ export function TaskDetail({
   })()
   /* A time on its repeat is offered on a task with an agent on it, and kept
      on one that has a time to take off. */
+  /* The first agent on it that nothing starts — reached through MCP alone,
+     it comes for its work: said under the schedule. Unknown (an older
+     server) is not said. */
+  const unwoken = (() => {
+    const p = assigned.map((id) => people.find((x) => x.actor_id === id)).find((x) => x?.agent && x.wakeable === false)
+    return p ? { id: p.actor_id, name: p.name } : null
+  })()
   const schedulable =
     !task.parent_id &&
     !(task.ancestors ?? []).length &&
@@ -1634,14 +1642,20 @@ export function TaskDetail({
                     {/* How it repeats, beside the date it repeats from, in one
                         row — a row of its own said the date's rule twice over,
                         under a loop that looked like the sprint's. */}
-                    {task.repeat && task.due_on ? (
+                    {/* Whenever it repeats, with no date too — a rule left
+                        behind by taking a schedule's time off is in sight —
+                        and with the time when it has one, in the Schedule
+                        row's own words: one setting, read in two places. */}
+                    {task.repeat ? (
                       <span data-testid="task-repeat" className="flex min-w-0 items-center gap-2">
                         {/* The date never folds: "12 Dec" on two lines beside
                             a long rule read as a broken chip. The rule is the
                             part that gives way. */}
-                        <span className="shrink-0 whitespace-nowrap">{writtenDay(task.due_on)}</span>
+                        <span className="shrink-0 whitespace-nowrap">
+                          {task.due_on ? writtenDay(task.due_on) : chips ? FACTS.due : HEADS.none}
+                        </span>
                         <span className="flex min-w-0 truncate text-ink-3">
-                          <RepeatMark rule={task.repeat} />
+                          <RepeatMark rule={task.repeat} at={task.repeat_at ?? null} />
                         </span>
                       </span>
                     ) : undefined}
@@ -1747,6 +1761,7 @@ export function TaskDetail({
                 nextAt={task.repeat_run_at ?? null}
                 setBy={task.repeat_by ? (people.find((p) => p.actor_id === task.repeat_by)?.name ?? null) : null}
                 canRun={canWrite && assigned.some((id) => people.find((p) => p.actor_id === id)?.agent)}
+                unwoken={unwoken}
               />
             )}
             {runs.length > 0 && (

@@ -588,3 +588,62 @@ test('a time is a session’s: a person’s token, GitHub or an import cannot se
     /a person's to set/,
   )
 })
+
+/* `HH:MM` in UTC some minutes from now, and the moment it names, to its minute. */
+const inMinutes = (n: number) => {
+  const at = new Date(Math.floor((Date.now() + n * 60_000) / 60_000) * 60_000)
+  return { time: at.toISOString().slice(11, 16), at }
+}
+
+test('saving a time wakes nobody, and the next run said is the one that runs — never one the gap after a wake would skip', async () => {
+  const { project, yuriT, agent } = await setUp()
+  const daily = { repeat: { every: 'day' } }
+
+  // A time a few minutes ahead: that is its next run, and saving it wakes nobody.
+  const soon = inMinutes(5)
+  const id = await givenTask(yuriT, project, agent, { ...daily, repeat_at: { time: soon.time, zone: 'UTC' } })
+  assert.equal((await taskRow(id)).repeat_run_at?.getTime(), soon.at.getTime())
+  await scheduleDue()
+  assert.equal((await runsOn(id)).length, 1, 'only the assignment: setting the time ran nothing')
+
+  // Woken by its time, then taken off and set again for a few minutes on, as the tester did:
+  // inside fifteen minutes of that wake it would be skipped, so the next run is tomorrow's.
+  await due(id)
+  await scheduleDue()
+  assert.equal((await runsOn(id)).length, 2)
+  assert.ok((await taskRow(id)).repeat_ran_at)
+  assert.equal((await send('PATCH', `/api/tasks/${id}`, yuriT, { repeat_at: null })).status, 200)
+  const again = inMinutes(5)
+  const set = await send('PATCH', `/api/tasks/${id}`, yuriT, { repeat_at: { time: again.time, zone: 'UTC' } })
+  assert.equal(set.status, 200, JSON.stringify(set.body))
+  const row = await taskRow(id)
+  assert.equal(row.repeat_run_at?.getTime(), again.at.getTime() + 86_400_000, 'tomorrow at that time, as the block says')
+  assert.equal((set.body.task as { repeat_run_at: string }).repeat_run_at, row.repeat_run_at!.toISOString())
+
+  // And Run now with the next run moments away: the one after it is said, and is the next.
+  const other = await givenTask(yuriT, project, agent, { ...daily, repeat_at: { time: inMinutes(5).time, zone: 'UTC' } })
+  const before = (await taskRow(other)).repeat_run_at!
+  const ran = await send('POST', `/api/tasks/${other}/run`, yuriT)
+  assert.equal(ran.status, 200, JSON.stringify(ran.body))
+  const after = await taskRow(other)
+  assert.equal(after.repeat_run_at?.getTime(), before.getTime() + 86_400_000)
+  assert.equal(ran.body.next_run_at, after.repeat_run_at!.toISOString())
+})
+
+test('the project’s members say whether Tuff can start each agent: a runner’s or a webhook’s can, one through MCP alone comes for its work', async () => {
+  const { project, yuriT, agent } = await setUp()
+  const mcp = await send('POST', '/api/agents', yuriT, { name: 'Checker', project_ids: [project], reach: 'mcp' })
+  assert.equal(mcp.status, 201, JSON.stringify(mcp.body))
+  const hook = await send('POST', '/api/agents', yuriT, { name: 'Hooked', project_ids: [project], reach: 'webhook', url: HOOK })
+  assert.equal(hook.status, 201, JSON.stringify(hook.body))
+  const listed = await send('GET', `/api/projects/${project}/members`, yuriT)
+  assert.equal(listed.status, 200)
+  const said = new Map(
+    (listed.body.members as { actor_id: string; wakeable?: boolean; agent?: boolean }[]).map((m) => [m.actor_id, m.wakeable]),
+  )
+  assert.equal(said.get(agent.id), true, 'by runner')
+  assert.equal(said.get(hook.body.agent_id as string), true, 'by webhook')
+  assert.equal(said.get(mcp.body.agent_id as string), false, 'through MCP alone')
+  const people = (listed.body.members as { agent?: boolean; wakeable?: boolean }[]).filter((m) => !m.agent)
+  assert.ok(people.length > 0 && people.every((m) => m.wakeable === undefined), 'a person carries none')
+})

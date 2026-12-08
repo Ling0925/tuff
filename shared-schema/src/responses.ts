@@ -207,6 +207,14 @@ export const PersonInWorkspace = z.object({
    * shows one the reader may not give work to, and says whose it is.
    */
   may_give_work: z.boolean().optional(),
+  /**
+   * Whether Tuff can start this agent when it is given work — true for one
+   * reached by runner or webhook (a routine is a webhook), false for one
+   * reached through MCP alone, which comes for its work when it next checks
+   * its tasks. For agents only, in `/projects/:id/members`; the task's
+   * screen says so beside a schedule.
+   */
+  wakeable: z.boolean().optional(),
   /** What an agent is for, as its manager wrote it, up to 255 characters.
       For agents only. */
   description: z.string().nullable().optional(),
