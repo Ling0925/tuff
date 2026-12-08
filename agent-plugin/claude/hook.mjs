@@ -898,7 +898,7 @@ return { TITLE_MAX, THOUGHT_MAX, DETAIL_MAX, CUT_NOTE, KEPT_MAX, TOO_OLD, cut, S
 
 /* ---- runner/src/hook.js */
 const __hook_js = (() => {
-const { chmodSync, closeSync, constants, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } = __node_fs
+const { chmodSync, closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } = __node_fs
 const { hostname, userInfo } = __node_os
 const { basename, dirname, isAbsolute, join } = __node_path
 const { fileURLToPath } = __node_url
@@ -1162,23 +1162,66 @@ function answerOf(o) {
 const TOKEN = /^[\x21-\x7e]{8,512}$/
 
 /**
+ * Opens one of the person's own files in `~/.config/tuff` to read, or
+ * answers null: a regular file, not through a link, and nobody else's to
+ * change — `others` is the mode bits nobody but the owner may have (0o077
+ * for the token, which nobody else may read either; 0o022 for the server,
+ * which is no secret).
+ *
+ * On Windows none of that is in the mode: Node makes one up from the
+ * read-only flag, 0o666 or 0o444, there is no `chmod 600` and no uid, so
+ * every token file was refused and a self-hosted server's file was taken
+ * only when marked read-only. What keeps another account out
+ * there is the profile folder's own access list, which is the person's,
+ * the system's and the administrators' alone — and the home is the
+ * account's from the system (`homeOf`), never `HOME`. So on Windows the
+ * file is read when it is a regular file and not a link; with no
+ * `O_NOFOLLOW` there, a link is looked for before it is opened, and the
+ * file opened must be the one looked at.
+ */
+function openOwn(path, others, platform = process.platform) {
+  const windows = platform === 'win32'
+  let seen = null
+  if (windows) {
+    /* Not there throws, as opening it would, so a missing file is told from a refused one. */
+    seen = lstatSync(path)
+    if (seen.isSymbolicLink() || !seen.isFile()) return null
+  }
+  const fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
+  try {
+    const st = fstatSync(fd)
+    if (!st.isFile()) throw new Error('not a file')
+    if (windows) {
+      if (seen && (st.ino !== seen.ino || st.dev !== seen.dev)) throw new Error('changed')
+    } else {
+      if ((st.mode & others) !== 0) throw new Error('others may')
+      if (typeof process.getuid === 'function' && st.uid !== process.getuid()) throw new Error('not yours')
+    }
+    return { fd, st }
+  } catch {
+    closeSync(fd)
+    return null
+  }
+}
+
+/**
  * The agent's token in `~/.config/tuff/token`, or `''`. Read only from a
  * regular file — not through a link, which could point anywhere — that is
  * the person's own and that nobody else may read or write (0600 or
  * stricter): a token another user could have put there would make this
  * machine work as somebody else's agent.
  */
-function tokenFile(home) {
-  let fd
+function tokenFile(home, platform = process.platform) {
+  let own
   try {
-    fd = openSync(join(configDir(home), 'token'), constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
+    own = openOwn(join(configDir(home), 'token'), 0o077, platform)
   } catch {
     return ''
   }
+  if (!own) return ''
+  const { fd, st } = own
   try {
-    const st = fstatSync(fd)
-    if (!st.isFile() || (st.mode & 0o077) !== 0 || st.size > 4096) return ''
-    if (typeof process.getuid === 'function' && st.uid !== process.getuid()) return ''
+    if (st.size > 4096) return ''
     const t = readFileSync(fd, 'utf8').trim()
     return TOKEN.test(t) ? t : ''
   } catch {
@@ -1238,17 +1281,17 @@ function homeArg(argv) {
   return h && isAbsolute(h) ? h : homeOf()
 }
 
-function tokenServer(home) {
-  let fd
+function tokenServer(home, platform = process.platform) {
+  let own
   try {
-    fd = openSync(join(configDir(home), 'server'), constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
+    own = openOwn(join(configDir(home), 'server'), 0o022, platform)
   } catch (e) {
     return e?.code === 'ENOENT' ? DEFAULT_SERVER : null
   }
+  if (!own) return null
+  const { fd, st } = own
   try {
-    const st = fstatSync(fd)
-    if (!st.isFile() || (st.mode & 0o022) !== 0 || st.size > 1024) return null
-    if (typeof process.getuid === 'function' && st.uid !== process.getuid()) return null
+    if (st.size > 1024) return null
     const said = readFileSync(fd, 'utf8').trim()
     return said ? serverOf(said) : null
   } catch {
@@ -1921,5 +1964,5 @@ try {
   entry = !!process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))
 } catch {}
 if (entry) main()
-return { FRESH_MS, TIMEOUT_MS, STEPS_MAX, REFUSALS, STOP_WORDS, REPORT_TOOLS, PLUGIN_MCP, configDir, stateDir, stateFile, sessionKey, transcriptOf, taskRef, serverOf, cliOf, tuffNames, ownTool, patchFiles, answerOf, tokenFile, tokenOf, homeOf, homeArg, tokenServer, mayCarry, headers, sendsSteps, sweep, readLines, readTranscript, headersHint, handle }
+return { FRESH_MS, TIMEOUT_MS, STEPS_MAX, REFUSALS, STOP_WORDS, REPORT_TOOLS, PLUGIN_MCP, configDir, stateDir, stateFile, sessionKey, transcriptOf, taskRef, serverOf, cliOf, tuffNames, ownTool, patchFiles, answerOf, openOwn, tokenFile, tokenOf, homeOf, homeArg, tokenServer, mayCarry, headers, sendsSteps, sweep, readLines, readTranscript, headersHint, handle }
 })()

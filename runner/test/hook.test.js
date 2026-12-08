@@ -26,6 +26,7 @@ import {
   stateFile,
   sweep,
   taskRef,
+  tokenFile,
   tokenOf,
   tokenServer,
 } from '../src/hook.js'
@@ -918,6 +919,46 @@ test('the token: from ~/.config/tuff/token when it is the person’s own and nob
     env: {},
   })
   assert.equal(t.calls[0].auth, `Bearer ${TOKEN}`)
+})
+
+test('on Windows the token and the server are read from the person’s own files, whose mode says nothing there, and never through a link', () => {
+  const home = tmp()
+  const dir = join(home, '.config', 'tuff')
+  mkdirSync(dir, { recursive: true })
+  const token = join(dir, 'token')
+  const server = join(dir, 'server')
+  /* None there: no token, and usetuff.com. */
+  assert.equal(tokenFile(home, 'win32'), '')
+  assert.equal(tokenServer(home, 'win32'), 'https://usetuff.com')
+  /* Node says 0o666 for an ordinary file on Windows and 0o444 for a read-only one. */
+  writeFileSync(token, `${TOKEN}\n`, { mode: 0o666 })
+  writeFileSync(server, 'http://localhost:8080\n', { mode: 0o666 })
+  chmodSync(token, 0o666)
+  chmodSync(server, 0o666)
+  assert.equal(tokenFile(home, 'win32'), TOKEN)
+  assert.equal(tokenServer(home, 'win32'), 'http://localhost:8080')
+  chmodSync(token, 0o444)
+  chmodSync(server, 0o444)
+  assert.equal(tokenFile(home, 'win32'), TOKEN)
+  assert.equal(tokenServer(home, 'win32'), 'http://localhost:8080')
+  /* Elsewhere the same files are refused, as before. */
+  chmodSync(token, 0o666)
+  chmodSync(server, 0o666)
+  assert.equal(tokenFile(home, 'linux'), '')
+  assert.equal(tokenServer(home, 'linux'), null)
+  /* A link is refused on Windows too, though it has no O_NOFOLLOW to say so. */
+  const real = join(home, 'elsewhere')
+  writeFileSync(real, TOKEN, { mode: 0o600 })
+  rmSync(token)
+  symlinkSync(real, token)
+  assert.equal(tokenFile(home, 'win32'), '')
+  rmSync(server)
+  symlinkSync(real, server)
+  assert.equal(tokenServer(home, 'win32'), null)
+  /* And a folder in a file's place is nothing. */
+  rmSync(token)
+  mkdirSync(token)
+  assert.equal(tokenFile(home, 'win32'), '')
 })
 
 test('the sixth audit: the token goes only to the server kept beside it, whatever TUFF_SERVER says', async () => {
