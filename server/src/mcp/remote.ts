@@ -4,6 +4,7 @@ import { authenticate } from '../auth/context.js'
 import { origin } from '../http/oauth.js'
 import { PER_TOKEN, personOf, spend, workspaceAllowance } from '../http/limits.js'
 import { tuffServer, type Call } from './tools.js'
+import { insideHost } from '../tryLocalhost.js'
 
 /**
  * The MCP server at an address.
@@ -47,6 +48,8 @@ remote.post('/mcp', async (c) => {
     const res = await app.request(path, {
       ...init,
       headers: {
+        /* Tried on this computer, the gate wants to see localhost — `tryLocalhost.ts`. */
+        ...insideHost(),
         ...edge,
         /* A file goes up as a form, which says its own type and boundary. */
         ...(init.body instanceof FormData ? {} : { 'content-type': 'application/json' }),

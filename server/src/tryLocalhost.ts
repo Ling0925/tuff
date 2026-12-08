@@ -51,6 +51,18 @@ export const onlyLocalhost: MiddlewareHandler = async (c, next) => {
 }
 
 /**
+ * The `Host` a request the server makes to itself says, while Tuff is being
+ * tried on this computer. `app.request` with a path sends none, so the gate
+ * above answered every one of them 421: MCP's tools, an import, a feedback
+ * page's task, the GitHub work — everything the server does by asking
+ * itself. The address is `APP_URL`'s, which try mode has already pinned to
+ * localhost; nothing an outsider sends can reach here.
+ */
+export function insideHost(): Record<string, string> {
+  return env.tryLocalhost ? { host: new URL(env.appUrl).host } : {}
+}
+
+/**
  * `; Secure` for a cookie that asks for it, except where Tuff is being
  * tried on this computer over plain http — where WebKit would refuse a
  * `Secure` cookie and every picture would stop loading. The file pass asks

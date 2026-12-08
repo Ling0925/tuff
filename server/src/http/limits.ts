@@ -3,6 +3,7 @@ import type { MiddlewareHandler } from 'hono'
 import { EVENT_EARLIEST, EVENT_LATEST } from '@tracker/shared-schema'
 import type { AuthContext } from '../auth/context.js'
 import { sql, withActor, withoutActor, type Sql } from '../db.js'
+import { insideHost } from '../tryLocalhost.js'
 
 /**
  * A ceiling per token and per workspace, which the design asks for by name.
@@ -349,7 +350,7 @@ export function fromInside(): Record<string, string> {
     .split(',')
     .map((x) => x.trim())
     .find(Boolean)
-  return first ? { 'x-origin-secret': first } : {}
+  return { ...insideHost(), ...(first ? { 'x-origin-secret': first } : {}) }
 }
 
 /**

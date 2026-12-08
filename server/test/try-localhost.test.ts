@@ -7,7 +7,8 @@ import { env, readTryLocalhost } from '../src/env.js'
 import { loopbackHost, secureAttr } from '../src/tryLocalhost.js'
 import { cookieHeader } from '../src/storage.js'
 import { app } from '../src/http/routes.js'
-import { closeDb } from './helpers.js'
+import { closeDb, makeOwner, makeProject } from './helpers.js'
+import { fromInside } from '../src/http/limits.js'
 
 after(async () => {
   await closeDb()
@@ -156,6 +157,40 @@ test('the Host check reads only localhost and 127.0.0.1', () => {
   assert.equal(loopbackHost('localhost:8081, evil.example'), false)
   assert.equal(loopbackHost('127.0.0.1.nip.io'), false)
   assert.equal(loopbackHost('localhost:99999999'), false)
+})
+
+test('trying it, what the server asks of itself is answered: MCP’s tools and every inside call', async () => {
+  const boss = await makeOwner()
+  const project = await makeProject(boss.ctx, boss.workspaceId, 'Tried here')
+  /* An agent's own token, as the report had it: MCP is for agents. */
+  const made = await app.request('/api/agents', {
+    method: 'POST',
+    headers: { authorization: `Bearer ${boss.token}`, 'content-type': 'application/json', 'x-api-version': '1' },
+    body: JSON.stringify({ name: 'Claude Code', project_ids: [project], reach: 'mcp' }),
+  })
+  assert.equal(made.status, 201)
+  const token = ((await made.json()) as { token: string }).token
+  await trying(true, async () => {
+    /* An inside call carries localhost, as the gate wants. */
+    const inside = await app.request('/api/me', { headers: { ...fromInside(), authorization: `Bearer ${token}` } })
+    assert.notEqual(inside.status, 421)
+    /* MCP asks the API in-process for every tool; each one was 421 here. */
+    const r = await app.request('http://localhost/mcp', {
+      method: 'POST',
+      headers: {
+        host: 'localhost:8081',
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+        authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'list_projects', arguments: {} } }),
+    })
+    assert.equal(r.status, 200)
+    const said = (await r.json()) as { result: { content: { text: string }[]; isError?: boolean } }
+    assert.notEqual(said.result.isError, true, said.result.content[0]!.text)
+  })
+  /* And off, an inside call says no Host of its own. */
+  assert.equal(fromInside().host, undefined)
 })
 
 test('cookies lose Secure only while trying it on this computer', async () => {
