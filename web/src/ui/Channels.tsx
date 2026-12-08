@@ -13,6 +13,7 @@ import { CHANNELS as W } from '../words/channels.js'
 import { RoomHooksWindow, hooksAhead, warmHooks } from './chat/roomHooks.jsx'
 import { LeaveChannelDialog } from './Leaving.jsx'
 import { SIDEBAR } from '../words/sidebar.js'
+import { goTo } from '../data/route.js'
 
 /**
  * Channels as Slack has them.
@@ -395,7 +396,24 @@ export function RoomSettings({
         if (may.includes('hooks')) void warmHooks(room.id).catch(() => {})
       }}
     >
-      {hooks && <RoomHooksWindow roomId={room.id} roomSaid={`#${roomName(room)}`} first={hooks} onClose={() => setHooks(null)} />}
+      {hooks && (
+        <RoomHooksWindow
+          roomId={room.id}
+          roomSaid={`#${roomName(room)}`}
+          first={hooks}
+          /* A project's channel: its hooks that create tasks are in the
+             project's settings. */
+          onSettings={
+            room.project_id
+              ? () => {
+                  setHooks(null)
+                  goTo({ view: 'projects', projectId: room.project_id!, tool: 'settings' })
+                }
+              : undefined
+          }
+          onClose={() => setHooks(null)}
+        />
+      )}
       {quitting && (
         <LeaveChannelDialog
           room={{ id: room.id, name: roomName(room), chosen: Boolean(room.chosen) || !room.project_id }}

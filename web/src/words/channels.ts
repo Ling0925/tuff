@@ -119,15 +119,14 @@ export const CHANNELS = say({
   remove: ['Remove', 'Supprimer', 'Remover'],
   removeSure: ['Remove this webhook?', 'Supprimer ce webhook ?', 'Remover este webhook?'],
   done: ['Done', 'Terminé', 'Concluído'],
-  /* A webhook that creates tasks. */
-  hooksTasksSaid: [
-    'Or create tasks from Sentry, Vercel, GitHub Actions or any JSON.',
-    'Ou créer des tâches depuis Sentry, Vercel, GitHub Actions ou n’importe quel JSON.',
-    'Ou crie tarefas a partir do Sentry, Vercel, GitHub Actions ou qualquer JSON.',
+  /* A webhook that creates tasks — made in
+     the project's settings since; a room's window says where. */
+  tasksInSettings: [
+    'Webhooks that create tasks are in the project’s settings.',
+    'Les webhooks qui créent des tâches se trouvent dans les paramètres du projet.',
+    'Os webhooks que criam tarefas ficam nas configurações do projeto.',
   ],
-  hookDoes: ['What it does', 'Action', 'O que ele faz'],
-  hookPosts: ['Post in this room', 'Publier dans ce canal', 'Publicar nesta conversa'],
-  hookTasks: ['Create tasks', 'Créer des tâches', 'Criar tarefas'],
+  openSettings: ['Open settings', 'Ouvrir les paramètres', 'Abrir configurações'],
   hookSource: ['Sent by', 'Envoyé par', 'Enviado por'],
   sourceOther: ['Other (JSON)', 'Autre (JSON)', 'Outro (JSON)'],
   hookList: ['List', 'Liste', 'Lista'],

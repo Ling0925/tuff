@@ -11,7 +11,13 @@ import { PROJECT_SETTINGS as W } from '../words/projectSettings.js'
 import { TIME_LOG } from '../words/timeLog.js'
 import { warmTimeLog } from './TimeLog.jsx'
 import { TOP_BAR } from '../words/topBar.js'
-import type { AiBudget, FeedbackSettings as FeedbackSettingsRead, PersonInProject, PersonInWorkspace } from '@tracker/shared-schema'
+import type {
+  AiBudget,
+  FeedbackSettings as FeedbackSettingsRead,
+  PersonInProject,
+  PersonInWorkspace,
+  RoomHooks,
+} from '@tracker/shared-schema'
 import { api, stored } from '../data/api.js'
 import { ahead, known } from '../data/ahead.js'
 import { ON_JOINING, rightsFor } from '../data/rights.js'
@@ -45,6 +51,9 @@ import { MemberRow, AddMember } from './projectSettings/members.jsx'
 import { CopyProject } from './projectSettings/copyProject.jsx'
 import { EmptyChannels } from './projectSettings/emptyChannels.jsx'
 import { AiBudgetSection } from './projectSettings/aiBudget.jsx'
+import { TaskHooks, keptTaskHooks, warmTaskHooks } from './chat/roomHooks.jsx'
+import { CHANNELS } from '../words/channels.js'
+import type { Room } from './Sidebar.jsx'
 
 /* From the contract — `shared-schema/src/responses.ts`. */
 /* A project's weekend when its answer has not arrived: Saturday and Sunday. */
@@ -88,7 +97,11 @@ export function ProjectSettings({
   onGone,
   inviteAway = null,
   onTimeLog,
+  rooms = [],
 }: {
+  /** Every room this person is in: the project's channels hold its
+      incoming webhooks that create tasks. */
+  rooms?: Room[]
   /** Opens the time log under these settings. */
   onTimeLog?: () => void
   project: {
@@ -157,6 +170,23 @@ export function ProjectSettings({
   const [budget, setBudget] = useState<AiBudget | null | false>(() => known<AiBudget>(`/projects/${project.id}/ai-budget`) ?? null)
 
   const [lists, setLists] = useState<List[] | null>(() => known<{ lists: List[] }>(`/projects/${project.id}/lists`)?.lists ?? null)
+
+  /* Its incoming webhooks that create tasks: kept on its
+     channels, so read from each one whose hooks this person may manage,
+     the oldest first — the one the project started with, where a new one
+     is made. Read with the rest, so the section never arrives after them. */
+  const hookRooms = rooms
+    .filter((r) => r.project_id === project.id && r.channel && r.can?.includes('hooks'))
+    .sort((a, b) => (a.created_at ?? '').localeCompare(b.created_at ?? ''))
+    .map((r) => r.id)
+  const hookRoomsSaid = hookRooms.join(',')
+  const [taskHooks, setTaskHooks] = useState<RoomHooks | null>(() => keptTaskHooks(project.id))
+  useEffect(() => {
+    if (!hookRoomsSaid) return
+    void warmTaskHooks(project.id, hookRoomsSaid.split(','))
+      .then(setTaskHooks)
+      .catch(() => setTaskHooks({ hooks: [], lists: null }))
+  }, [project.id, hookRoomsSaid])
 
   /* Read again when the feedback page added Triage. */
   const [triageBeat, setTriageBeat] = useState(0)
@@ -352,7 +382,17 @@ export function ProjectSettings({
 
   /* All five, labels and sprints among them: the two left out of this used
      to arrive after the rest and push Hours down as it was read. */
-  if (!members || !hours || !spend || budget === null || !lists || !labels || !cycles || (tools.includes('tasks') && feedbackRead === null))
+  if (
+    !members ||
+    !hours ||
+    !spend ||
+    budget === null ||
+    !lists ||
+    !labels ||
+    !cycles ||
+    (tools.includes('tasks') && feedbackRead === null) ||
+    (tools.includes('tasks') && hookRooms.length > 0 && taskHooks === null)
+  )
     return head
 
   return (
@@ -720,6 +760,24 @@ export function ProjectSettings({
             </Panel>
           </section>
         )}
+
+        {/*
+          Incoming webhooks that create tasks, under the lists they put
+          them in — moved here from a channel's settings. For somebody who may make tasks
+          here, or who looks after a hook that does already.
+        */}
+        {tools.includes('tasks') &&
+          hookRooms.length > 0 &&
+          taskHooks &&
+          (Boolean(taskHooks.lists?.length) || taskHooks.hooks.length > 0) && (
+            <section data-testid="project-hooks" className="flex flex-col gap-3">
+              <SectionHead>{CHANNELS.hooks}</SectionHead>
+              <Said>{W.hooksHint}</Said>
+              <Panel>
+                <TaskHooks projectId={project.id} rooms={hookRooms} first={taskHooks} />
+              </Panel>
+            </section>
+          )}
 
         {/*
           Cycles, under the lists.

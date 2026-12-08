@@ -663,6 +663,7 @@ export function Project({
               <ProjectSettings
                 project={project}
                 can={can}
+                rooms={rooms}
                 onChanged={onChanged}
                 onGone={onGone}
                 inviteAway={inviteAway}

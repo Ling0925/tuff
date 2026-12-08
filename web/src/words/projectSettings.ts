@@ -38,6 +38,12 @@ export const PROJECT_SETTINGS = say({
     'Désactivez les outils dont ce projet n’a pas besoin. Les cinq sont activés par défaut.',
     'Desative as ferramentas de que este projeto não precisa. As cinco vêm ativadas por padrão.',
   ],
+  /* Incoming webhooks that create tasks. */
+  hooksHint: [
+    'Create a task each time Sentry, Vercel, GitHub Actions or another tool reports a failure.',
+    'Créez une tâche chaque fois que Sentry, Vercel, GitHub Actions ou un autre outil signale un échec.',
+    'Crie uma tarefa sempre que o Sentry, a Vercel, o GitHub Actions ou outra ferramenta relatar uma falha.',
+  ],
   listsHint: [
     'The stages a task moves through. A task moved into the list with the Finished icon is marked done.',
     'Les étapes par lesquelles passe une tâche. Une tâche déplacée dans la liste à l’icône Terminée est marquée comme terminée.',

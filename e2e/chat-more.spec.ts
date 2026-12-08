@@ -201,17 +201,26 @@ test('a room’s incoming webhook is made in its settings, drawn whole, and post
   await shot(page, 'hook-message')
 })
 
-test('a room’s webhook creates tasks from Sentry: mode, source, list, steps, secret, one per error', async ({ page }) => {
+test('a webhook that creates tasks is made in the project’s settings: source, list, steps, secret, one per error', async ({ page }) => {
   await login(page)
   await openChat(page)
+  /* A room's window makes the hooks that post in it, and says where the
+     ones that create tasks are now. */
   await page.getByTestId('room-settings').click()
-  const heights = await drawnWhole(page, '[data-dialog-panel]:has([data-testid="room-hooks"])', async () => {
-    await page.getByTestId('room-hooks-open').click()
-  })
-  expect(heights.length, `the window changed height as it opened: ${heights.join(' → ')}`).toBe(1)
+  await page.getByTestId('room-hooks-open').click()
+  await expect(page.locator('[data-room-hooks="room"]')).toBeVisible()
+  await expect(page.getByTestId('hook-source')).toHaveCount(0)
+  await expect(page.locator('[data-room-hooks="room"] [data-hook-mode="task"]')).toHaveCount(0)
+  /* The settings' section is drawn with its hooks in it, not filled late. */
+  const heights = await drawnWhole(page, '[data-testid="project-hooks"]', () => page.getByTestId('hooks-to-settings').click())
+  expect(heights.length, `the section changed height as it arrived: ${heights.join(' → ')}`).toBe(1)
+  await expect(page.getByTestId('room-hooks')).toHaveCount(0)
+  await expect(page).toHaveURL(/\/settings$/)
+  const section = page.getByTestId('project-hooks')
+  await expect(section).toBeVisible()
+  await section.scrollIntoViewIfNeeded()
   const name = `Errors ${Date.now() % 100000}`
-  await page.getByTestId('hook-mode-task').click()
-  await page.getByTestId('hook-source').selectOption('sentry')
+  await section.getByTestId('hook-source').selectOption('sentry')
   const list = page.getByTestId('hook-list')
   const listName = ((await list.locator('option').first().textContent()) ?? '').split(' · ')[0]!
   await page.getByTestId('hook-name').fill(name)
@@ -278,7 +287,6 @@ test('a room’s webhook creates tasks from Sentry: mode, source, list, steps, s
       [url, secret, issue, title] as const,
     )
   expect(await send()).toEqual({ status: 200, said: 'ok' })
-  await page.getByTestId('room-hooks-done').click()
 
   /* The task, in the list, with the link and the trace. */
   await page.getByTestId('tool-tasks').click()
