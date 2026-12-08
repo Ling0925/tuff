@@ -37,9 +37,13 @@ New-Item -ItemType Directory -Force "$env:USERPROFILE\.config\tuff" | Out-Null
 Set-Content -NoNewline "$env:USERPROFILE\.config\tuff\token" 'tok_…'
 ```
 
+Use `Set-Content` as above: `>` and `Out-File` in Windows PowerShell write
+UTF-16, which the plugin can't read.
+
 Windows has no `chmod 600`. Your profile folder is already closed to other
-accounts, so the plugin reads the file there as long as it is a plain file
-and not a link.
+accounts, so the plugin reads the file there as long as it is a plain file,
+not a link, and `.config` is a folder in your profile rather than a link to
+another drive or a shared folder.
 
 The token goes to usetuff.com and nowhere else. For a Tuff server of your
 own, write its address beside the token, and set `TUFF_SERVER` to the same

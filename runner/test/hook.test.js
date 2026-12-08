@@ -5,7 +5,7 @@
  */
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, linkSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { userInfo } from 'node:os'
 import { join } from 'node:path'
@@ -955,10 +955,38 @@ test('on Windows the token and the server are read from the person’s own files
   rmSync(server)
   symlinkSync(real, server)
   assert.equal(tokenServer(home, 'win32'), null)
+  /* A link that points nowhere is refused, not taken for a missing server. */
+  rmSync(server)
+  symlinkSync(join(home, 'nowhere'), server)
+  assert.equal(tokenServer(home, 'win32'), null)
+  /* A second name for the token, made elsewhere, is refused. */
+  rmSync(token)
+  writeFileSync(real, TOKEN, { mode: 0o600 })
+  linkSync(real, token)
+  assert.equal(tokenFile(home, 'win32'), '')
   /* And a folder in a file's place is nothing. */
   rmSync(token)
   mkdirSync(token)
   assert.equal(tokenFile(home, 'win32'), '')
+})
+
+test('on Windows the files are read only where the profile keeps them: .config a link to elsewhere is refused', () => {
+  const home = tmp()
+  /* .config is a link to a folder outside the home — another drive, a share. */
+  const away = tmp()
+  mkdirSync(join(away, 'tuff'), { recursive: true })
+  writeFileSync(join(away, 'tuff', 'token'), TOKEN)
+  writeFileSync(join(away, 'tuff', 'server'), 'http://localhost:8080')
+  symlinkSync(away, join(home, '.config'))
+  assert.equal(tokenFile(home, 'win32'), '')
+  assert.equal(tokenServer(home, 'win32'), null)
+  /* The same files in the home itself are read. */
+  rmSync(join(home, '.config'))
+  mkdirSync(join(home, '.config', 'tuff'), { recursive: true })
+  writeFileSync(join(home, '.config', 'tuff', 'token'), TOKEN)
+  writeFileSync(join(home, '.config', 'tuff', 'server'), 'http://localhost:8080')
+  assert.equal(tokenFile(home, 'win32'), TOKEN)
+  assert.equal(tokenServer(home, 'win32'), 'http://localhost:8080')
 })
 
 test('the sixth audit: the token goes only to the server kept beside it, whatever TUFF_SERVER says', async () => {

@@ -1179,23 +1179,32 @@ const TOKEN = /^[\x21-\x7e]{8,512}$/
  * `O_NOFOLLOW` there, a link is looked for before it is opened, and the
  * file opened must be the one looked at.
  */
-function openOwn(path, others, platform = process.platform) {
+function openOwn(path, others, platform = process.platform, home = null) {
   const windows = platform === 'win32'
   let seen = null
   if (windows) {
     /* Not there throws, as opening it would, so a missing file is told from a refused one. */
-    seen = lstatSync(path)
-    if (seen.isSymbolicLink() || !seen.isFile()) return null
+    seen = lstatSync(path, { bigint: true })
+    if (seen.isSymbolicLink() || !seen.isFile() || seen.nlink > 1n) return null
+    /* A link higher up — `.config` a junction to another drive, a share,
+       a FAT volume — would take the file out of the profile, where nothing
+       keeps other accounts out (the review of the report from Windows). Its folder must be
+       the home's own `.config\tuff`, links resolved. */
+    if (home) {
+      const real = (p) => realpathSync.native(p).toLowerCase()
+      if (real(dirname(path)) !== join(realpathSync.native(home), '.config', 'tuff').toLowerCase()) return null
+    }
   }
-  const fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
+  /* Windows has no O_NOFOLLOW; the lstat above stands in for it. */
+  const fd = openSync(path, constants.O_RDONLY | (windows ? 0 : (constants.O_NOFOLLOW ?? 0)))
   try {
-    const st = fstatSync(fd)
+    const st = fstatSync(fd, { bigint: true })
     if (!st.isFile()) throw new Error('not a file')
     if (windows) {
-      if (seen && (st.ino !== seen.ino || st.dev !== seen.dev)) throw new Error('changed')
+      if (st.ino !== seen.ino || st.dev !== seen.dev || st.nlink > 1n) throw new Error('changed')
     } else {
-      if ((st.mode & others) !== 0) throw new Error('others may')
-      if (typeof process.getuid === 'function' && st.uid !== process.getuid()) throw new Error('not yours')
+      if ((Number(st.mode) & others) !== 0) throw new Error('others may')
+      if (typeof process.getuid === 'function' && Number(st.uid) !== process.getuid()) throw new Error('not yours')
     }
     return { fd, st }
   } catch {
@@ -1214,14 +1223,14 @@ function openOwn(path, others, platform = process.platform) {
 function tokenFile(home, platform = process.platform) {
   let own
   try {
-    own = openOwn(join(configDir(home), 'token'), 0o077, platform)
+    own = openOwn(join(configDir(home), 'token'), 0o077, platform, home)
   } catch {
     return ''
   }
   if (!own) return ''
   const { fd, st } = own
   try {
-    if (st.size > 4096) return ''
+    if (st.size > 4096n) return ''
     const t = readFileSync(fd, 'utf8').trim()
     return TOKEN.test(t) ? t : ''
   } catch {
@@ -1284,14 +1293,14 @@ function homeArg(argv) {
 function tokenServer(home, platform = process.platform) {
   let own
   try {
-    own = openOwn(join(configDir(home), 'server'), 0o022, platform)
+    own = openOwn(join(configDir(home), 'server'), 0o022, platform, home)
   } catch (e) {
     return e?.code === 'ENOENT' ? DEFAULT_SERVER : null
   }
   if (!own) return null
   const { fd, st } = own
   try {
-    if (st.size > 1024) return null
+    if (st.size > 1024n) return null
     const said = readFileSync(fd, 'utf8').trim()
     return said ? serverOf(said) : null
   } catch {
