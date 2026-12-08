@@ -696,6 +696,12 @@ test('a document can be written into, and says which version it is', async ({ pa
    * looked saved. Press Tab quickly enough and the line was gone. It failed
    * about one run in three and read as a slow test.
    */
+  /* And in and out of the body before a word is typed is no edit either,
+     while the shared editor is still taking the field's place: a new
+     document is stored as `{}` and drawn as one empty paragraph, and that
+     paragraph was written back as a version. */
+  await page.getByTestId('file-body').click()
+  await page.getByTestId('file-name').click()
   await page.getByTestId('file-body').click()
   await page.keyboard.type('The first draft.')
   await page.getByTestId('file-name').click()

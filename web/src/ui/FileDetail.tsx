@@ -690,6 +690,17 @@ export function FileDetail({
    */
   async function save(value: unknown) {
     if (!file) return
+    /*
+     * Nothing typed, nothing written. A new document is stored
+     * as `{}` and the editor holds it as one empty paragraph, so the two
+     * never compare equal: a click into the body that left it again — or
+     * the field let go as the shared editor took its place — wrote that
+     * empty paragraph back as an edit, and moved the version. The words
+     * then typed in the shared editor moved it again on its first write,
+     * and a document written once said version 3. It lost the race one
+     * run in ten under load, as the shared editor took over later there.
+     */
+    if (!touched.current) return
     if (JSON.stringify(value) === JSON.stringify(file.body)) {
       /* Typed and taken back: nothing to keep, and nothing in the way of
          the shared editor. */
