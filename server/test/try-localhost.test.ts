@@ -1,6 +1,7 @@
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
+import { readdirSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { env, readTryLocalhost } from '../src/env.js'
@@ -173,7 +174,7 @@ test('trying it, what the server asks of itself is answered: MCP’s tools and e
   await trying(true, async () => {
     /* An inside call carries localhost, as the gate wants. */
     const inside = await app.request('/api/me', { headers: { ...fromInside(), authorization: `Bearer ${token}` } })
-    assert.notEqual(inside.status, 421)
+    assert.equal(inside.status, 200)
     /* MCP asks the API in-process for every tool; each one was 421 here. */
     const r = await app.request('http://localhost/mcp', {
       method: 'POST',
@@ -191,6 +192,20 @@ test('trying it, what the server asks of itself is answered: MCP’s tools and e
   })
   /* And off, an inside call says no Host of its own. */
   assert.equal(fromInside().host, undefined)
+})
+
+test('every call the server makes to itself says the host it is tried at', () => {
+  /* The next one written without it would be 421 for whoever tries Tuff. */
+  const files = readdirSync(src, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.ts'))
+  const bare: string[] = []
+  for (const f of files) {
+    const text = readFileSync(join(src, f), 'utf8')
+    for (const m of text.matchAll(/app\.request\(/g)) {
+      const call = text.slice(m.index, m.index + 600)
+      if (!/fromInside\(\)|insideHost\(\)/.test(call)) bare.push(`${f}:${text.slice(0, m.index).split('\n').length}`)
+    }
+  }
+  assert.deepEqual(bare, [])
 })
 
 test('cookies lose Secure only while trying it on this computer', async () => {
