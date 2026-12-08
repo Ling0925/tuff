@@ -199,8 +199,8 @@ export function Connect() {
             </span>
             <div role="radiogroup" aria-labelledby="connect-as-label" data-testid="connect-as" className="flex flex-col gap-1">
               {[
-                { id: null, name: W.you(me.actor.name), avatar_url: me.actor.avatar_url ?? null, face: me.actor.id },
-                ...managed.map((g) => ({ ...g, face: g.id })),
+                { id: null, name: me.actor.name, label: W.you(me.actor.name), avatar_url: me.actor.avatar_url ?? null, face: me.actor.id },
+                ...managed.map((g) => ({ ...g, label: g.name, face: g.id })),
               ].map((o) => {
                 const on = as === o.id
                 return (
@@ -215,7 +215,7 @@ export function Connect() {
                     style={{ background: on ? 'var(--hover)' : 'var(--sunken)', boxShadow: on ? 'inset 0 0 0 2px var(--accent)' : 'none' }}
                   >
                     <Avatar id={o.face} name={o.name} url={o.avatar_url} size={24} on={on ? 'var(--hover)' : 'var(--sunken)'} />
-                    <span className="min-w-px flex-1 truncate">{o.name}</span>
+                    <span className="min-w-px flex-1 truncate">{o.label}</span>
                   </button>
                 )
               })}
