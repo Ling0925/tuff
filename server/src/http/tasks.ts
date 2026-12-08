@@ -3,7 +3,8 @@ import { z } from 'zod'
 import { BODY_MOST, RichBody, staleBody } from './body.js'
 import { applyEdits, EDITS_MOST, EditRefused, WORDS_MOST } from '../mcp/edits.js'
 import { doneBefore, EditIdReused, editHash } from '../editIds.js'
-import { ListColor, ListIcon, Priority, Repeat, RepeatAtInput, datesInOrder, type RepeatAt } from '@tracker/shared-schema'
+import { ListColor, ListIcon, Priority, Repeat, RepeatAtInput, datesInOrder, type RepeatAt, zoneOrNull } from '@tracker/shared-schema'
+import { workZoneOf } from '../day.js'
 import { v7 as uuidv7 } from 'uuid'
 import { generateKeyBetween, generateNKeysBetween } from 'fractional-indexing'
 import { withActor, type Tx } from '../db.js'
@@ -1305,6 +1306,8 @@ tasks.get('/tasks/:id', async (c) => {
     /* What it waits on and what waits on it.
        After the task is known to be there, and as the reader. */
     const related = await relationsOf(tx, id)
+    /* To an agent, the zone its work here is given in. */
+    const [zoned] = ctx.agent ? await tx<{ zone: string | null }[]>`select ${workZoneOf(tx, ctx.actorId, id)} as zone` : []
     /* Not its words drawn out for search: the body is here already, and
        `said` is the index's, not the contract's. */
     const { said: _said, ...t } = whole as Record<string, unknown>
@@ -1335,6 +1338,8 @@ tasks.get('/tasks/:id', async (c) => {
       waking,
       /* To the agent reading it: whether a person stopped it here. */
       ...(ctx.agent ? mineStopped(stops, ctx.actorId) : {}),
+      /* And the zone its work here is given in, or null for UTC. */
+      ...(ctx.agent ? { work_zone: zoneOrNull(zoned?.zone) } : {}),
       comments: comments.comments,
       /* Where the comments not carried here start. */
       comments_earlier: comments.earlier,
@@ -3034,10 +3039,14 @@ tasks.post('/tasks/:id/comments', async (c) => {
       to: z.array(z.uuid()).min(1).max(10).optional(),
       /* How it reaches an agent at work on the task. */
       agent_delivery: AgentDelivery.optional(),
+      /* A note, which wakes no agent. */
+      note: z.boolean().optional(),
     })
     .safeParse(await c.req.json().catch(() => ({})))
   if (!body.success) return c.json({ error: { code: 'invalid' } }, 400)
   const { choices, to } = body.data
+  /* A note reaches no agent, so it is neither sent to one at work nor a question. */
+  if (body.data.note && (choices || body.data.agent_delivery)) return c.json({ error: { code: 'invalid' } }, 400)
   /* A question is asked, not sent to work. */
   if (choices && body.data.agent_delivery) return c.json({ error: { code: 'invalid' } }, 400)
   /* A question starts a thread, has at most one choice recommended, and
@@ -3063,6 +3072,7 @@ tasks.post('/tasks/:id/comments', async (c) => {
     null,
     choices ? { choices, to: to ?? null } : null,
     body.data.agent_delivery ?? null,
+    body.data.note === true,
   )
   if (made === 'restart_refused')
     return c.json({ error: { code: 'forbidden', message: 'Only someone who can stop this agent here can restart it.' } }, 403)

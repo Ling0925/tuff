@@ -23,6 +23,8 @@ import {
   Repeat,
   SPEND_COST_MOST,
   SPEND_TOKENS_MOST,
+  localNow,
+  zoneOrNull,
 } from '@tracker/shared-schema'
 import { z } from 'zod'
 import { captionSaid, EDITS_MOST, keepSaid, type Node as Block, WORDS_MOST } from './edits.js'
@@ -86,6 +88,21 @@ type Doc = { type: string; attrs?: Record<string, unknown>; content?: Doc[] }
    only reads, which is refused `remember`. */
 const REMEMBER_SAID =
   'Add what is worth keeping for your next runs with remember, one dated line at a time; the first line makes the document.'
+
+/*
+ * The local time an agent's work is given in.
+ * An agent reads UTC; each task it reads says the zone of whoever its work
+ * there is from (`work_zone`, the server's) and the date and hour in it,
+ * worked out now. A zone not known is null, and the time UTC.
+ */
+const CLOCK_SAID =
+  'To an agent, each task says zone, the time zone of whoever gave you the work, and now_local, the date and time there now: read today, due dates and days of the week by it. zone null: not known, and now_local is UTC.'
+const clockOf = (zone: string | null | undefined, at = Date.now()) => {
+  /* Absent: a person reading, whose own clock is their own. */
+  if (zone === undefined) return {}
+  const z = zoneOrNull(zone)
+  return { zone: z, now_local: z ? localNow(z, at) : `${localNow('UTC', at)} UTC` }
+}
 
 export const INSTRUCTIONS = `Tuff is a project manager: projects hold tasks, Docs, announcements and chat.
 
@@ -975,7 +992,7 @@ export function tuffServer(given: Call, site: string, reader?: Reader, { readOnl
    */
   made.my_tasks = server.tool(
     'my_tasks',
-    'The tasks assigned to you, across every project: handle, title, project, list and due date, and each project’s instructions for agents when it has them. Open ones unless include_done. A task with scheduled_run runs on a schedule and its time has come, whatever list it is in, done ones included: do the work it asks for again now, comment what you did, then mark_read its note_id. A task with stopped: a person asked you to stop working on it — leave it until somebody mentions you there or gives it to you again.',
+    `The tasks assigned to you, across every project: handle, title, project, list and due date, and each project’s instructions for agents when it has them. Open ones unless include_done. A task with scheduled_run runs on a schedule and its time has come, whatever list it is in, done ones included: do the work it asks for again now, comment what you did — or, when there is nothing new to report, write no comment — then mark_read its note_id. A task with stopped: a person asked you to stop working on it — leave it until somebody mentions you there or gives it to you again. ${CLOCK_SAID}`,
     { include_done: z.boolean().optional() },
     async ({ include_done }) => {
       const [{ tasks }, notes] = await Promise.all([
@@ -987,6 +1004,7 @@ export function tuffServer(given: Call, site: string, reader?: Reader, { readOnl
             project_key: string
             project_slug: string
             completed_at: string | null
+            work_zone?: string | null
           }[]
         }>,
         /* The wakes by a task's time not yet read. */
@@ -1003,9 +1021,10 @@ export function tuffServer(given: Call, site: string, reader?: Reader, { readOnl
       const ws = await workspace()
       const shown = tasks
         .filter((t) => include_done || !t.completed_at || due.has(t.id))
-        .map((t) => ({
+        .map(({ work_zone, ...t }) => ({
           handle: `${t.project_key}-${t.number}`,
           ...t,
+          ...clockOf(work_zone),
           ...(due.has(t.id) ? { scheduled_run: due.get(t.id) } : {}),
           url: `${site}/${ws}/${t.project_slug}/tasks/${t.number}`,
         }))
@@ -1081,7 +1100,7 @@ export function tuffServer(given: Call, site: string, reader?: Reader, { readOnl
 
   made.read_task = server.tool(
     'read_task',
-    'One task with its description, subtasks, comments and labels, plus the lists of its project and its instructions for agents when it has them. Takes the task id or its handle, like ACM-41. With stopped, a person asked you to stop working on it: stop, and leave it until somebody mentions you there or gives it to you again.',
+    `One task with its description, subtasks, comments and labels, plus the lists of its project and its instructions for agents when it has them. Takes the task id or its handle, like ACM-41. With stopped, a person asked you to stop working on it: stop, and leave it until somebody mentions you there or gives it to you again. ${CLOCK_SAID}`,
     { task: z.string() },
     async ({ task }) => {
       const id = await taskNamed(task)
@@ -1106,7 +1125,9 @@ export function tuffServer(given: Call, site: string, reader?: Reader, { readOnl
       /* Its project's lists by id and name, which is all moving it takes:
          every setting of every list was much of the answer. */
       const lists = listed.lists.map((l) => ({ id: l.id, name: l.name }))
-      const opened = { ...read.task, url: await url(read.task.project_id, 'tasks', read.task.number) }
+      /* The local time its work is given in, beside the task. */
+      const { work_zone, ...rest } = read as typeof read & { work_zone?: string | null }
+      const opened = { ...read.task, url: await url(read.task.project_id, 'tasks', read.task.number), ...clockOf(work_zone) }
       /* Links of its own that open for up to an hour, which a model can hand on. */
       const shown = await attachmentsOf(read)
       const told = toldOf(pointer)
@@ -1128,7 +1149,7 @@ export function tuffServer(given: Call, site: string, reader?: Reader, { readOnl
                 },
               ]
             : []),
-          { type: 'text' as const, text: asData('task', inMarkdown({ ...read, task: opened, lists, ...shown, ...told })) },
+          { type: 'text' as const, text: asData('task', inMarkdown({ ...rest, task: opened, lists, ...shown, ...told })) },
         ],
       }
     },
@@ -1820,8 +1841,13 @@ export function tuffServer(given: Call, site: string, reader?: Reader, { readOnl
       reply_to: z.uuid().optional(),
       /* On words of a document. */
       quote: z.string().min(1).max(500).optional(),
+      /* A note, which wakes no agent. */
+      note: z
+        .boolean()
+        .optional()
+        .describe('A note: for people, or to read later. It wakes no agent, whoever it names; people hear of it as of any comment.'),
     },
-    async ({ object_type, object_id, body, attachments, reply_to, quote }) => {
+    async ({ object_type, object_id, body, attachments, reply_to, quote, note }) => {
       const { id } = (await call(`/api/${object_type.endsWith('s') ? object_type : `${object_type}s`}/${object_id}/comments`, {
         method: 'POST',
         body: JSON.stringify({
@@ -1832,6 +1858,7 @@ export function tuffServer(given: Call, site: string, reader?: Reader, { readOnl
           ),
           ...(reply_to ? { parent_id: reply_to } : {}),
           ...(quote ? { anchor: { text: quote } } : {}),
+          ...(note ? { note: true } : {}),
         }),
       })) as { id: string }
       return brief({ id })

@@ -500,6 +500,10 @@ export async function notify(
         written: the agents it wakes wait until the task has had no change
         for a minute since `since`, its last change before this write. */
     settle?: { since: Date | string }
+    /** False for a note: no agent is told, for any
+        reason, so none is woken by runner, webhook, routine or MCP. Every
+        person it reaches is told as before. */
+    toAgents?: boolean
   },
 ): Promise<void> {
   const targets = new Map<string, Reason>()
@@ -566,6 +570,15 @@ export async function notify(
   }
 
   targets.delete(ctx.actorId)
+
+  /* A note wakes no agent: whatever it would have been told for, it is not.
+     People are left as they were. */
+  if (about.toAgents === false && targets.size) {
+    const agents = await tx<{ actor_id: string }[]>`
+      select actor_id from agent where actor_id = any(${[...targets.keys()]}::uuid[])`
+    for (const a of agents) targets.delete(a.actor_id)
+    if (targets.size === 0) return
+  }
 
   /*
    * An agent hears what is handed to it only from whom it takes work.

@@ -184,6 +184,12 @@ export const RUNS = say({
   ],
   stepsKept: ['Steps are kept for 30 days.', 'Les étapes sont conservées 30 jours.', 'As etapas ficam guardadas por 30 dias.'],
   showMore: ['Show more', 'Afficher plus', 'Mostrar mais'],
+  /* Scheduled runs in a row that left no comment, as one line. */
+  quietRuns: [
+    (n: number) => `${n} runs with nothing to report`,
+    (n: number) => `${n} exécutions sans rien à signaler`,
+    (n: number) => `${n} execuções sem nada a relatar`,
+  ],
   seconds: [(n: number) => `${n} s`, (n: number) => `${n} s`, (n: number) => `${n} s`],
   minutes: [(n: number) => `${n} min`, (n: number) => `${n} min`, (n: number) => `${n} min`],
   hours: [

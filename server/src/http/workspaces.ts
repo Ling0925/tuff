@@ -4,7 +4,8 @@ import { withActor, withActorEverywhere, withoutActor } from '../db.js'
 import { edition } from '../edition.js'
 import { allow, type AuthContext } from '../auth/context.js'
 import { newWorkspace, startSession } from '../auth/flows.js'
-import { MarkIcon, MarkTint } from '@tracker/shared-schema'
+import { MarkIcon, MarkTint, zoneOrNull } from '@tracker/shared-schema'
+import { workZoneOf } from '../day.js'
 import { linkFor, put } from '../storage.js'
 import { rasterOf } from './files.js'
 import { metaOf, pageSize, rangeOf, spendOn } from './limits.js'
@@ -321,7 +322,8 @@ workspaces.get('/my/tasks', async (c) => {
                ctx.agent
                  ? tx`, (select json_build_object('by_name', sb.name, 'at', s.at) from agent_stop s
                          left join actor sb on sb.id = s.stopped_by
-                         where s.agent_id = ${ctx.actorId} and s.object_id = t.id) as stopped`
+                         where s.agent_id = ${ctx.actorId} and s.object_id = t.id) as stopped,
+                       ${workZoneOf(tx, ctx.actorId, tx.unsafe('t.id'))} as work_zone`
                  : tx``
              }
              ${range ? tx`, coalesce(t.starts_on, t.due_on)::text as first_day` : tx``}
@@ -397,7 +399,13 @@ workspaces.get('/my/tasks', async (c) => {
     }
   })
   /* `stopped` only where there is one: absent, not null, on every other row. */
-  if (ctx.agent) for (const r of rows as unknown as Record<string, unknown>[]) if (r.stopped == null) delete r.stopped
+  /* And the zone its work on each is given in, one the runtime knows or
+     null. */
+  if (ctx.agent)
+    for (const r of rows as unknown as Record<string, unknown>[]) {
+      if (r.stopped == null) delete r.stopped
+      r.work_zone = zoneOrNull(r.work_zone)
+    }
   if (!range) return c.json({ tasks: rows })
   const page = rows.slice(0, limit) as unknown as ({ id: string; first_day: string } & Record<string, unknown>)[]
   const last = page[page.length - 1]

@@ -1858,6 +1858,8 @@ files.post('/files/:id/comments', async (c) => {
       anchor: z
         .union([z.object({ from: Position, to: Position }).strict(), z.object({ text: z.string().min(1).max(500) }).strict()])
         .nullish(),
+      /* A note, which wakes no agent. */
+      note: z.boolean().optional(),
     })
     .safeParse(await c.req.json().catch(() => ({})))
   if (!body.success) return c.json({ error: { code: 'invalid' } }, 400)
@@ -1888,6 +1890,9 @@ files.post('/files/:id/comments', async (c) => {
     body.data.parent_id ?? null,
     null,
     anchor ? (tx, threadId) => anchorThread(tx, ctx, id, threadId, anchor) : null,
+    null,
+    null,
+    body.data.note === true,
   ).catch((e: unknown) => {
     /* Past the state's cap: refused as any other write would be, and nothing kept. */
     if (e instanceof Refused) return e

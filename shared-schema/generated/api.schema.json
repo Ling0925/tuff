@@ -3558,6 +3558,9 @@
             "null"
           ]
         },
+        "note": {
+          "type": "boolean"
+        },
         "quote": {
           "type": [
             "string",
@@ -5926,6 +5929,12 @@
         },
         "stopped": {
           "$ref": "#/$defs/StoppedHere"
+        },
+        "work_zone": {
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
@@ -7246,6 +7255,12 @@
         },
         "stopped": {
           "$ref": "#/$defs/StoppedHere"
+        },
+        "work_zone": {
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "comments": {
           "type": "array",
@@ -13506,6 +13521,12 @@
           ]
         },
         "scheduled_for": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "zone": {
           "type": [
             "string",
             "null"

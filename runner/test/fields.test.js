@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import {
   argv,
   briefOf,
+  clockLine,
   envPolicy,
   FROM_HOOK_SAID,
   flat,
@@ -14,6 +15,7 @@ import {
   ORDER,
   prompt,
   sessionId,
+  zoneOf,
 } from '../src/fields.js'
 import { childEnv } from '../src/run.js'
 import { aRun, SESSION } from './helpers.js'
@@ -86,11 +88,14 @@ test('a link only on the server’s own origin, https — http only for a server
 })
 
 test('the prompt: the instruction first, then the line that says the rest is people’s words, then the fields', () => {
-  const p = prompt(aRun({ link: 'https://usetuff.com/acme/web/tasks/41' }), SERVER)
+  const p = prompt(aRun({ link: 'https://usetuff.com/acme/web/tasks/41', zone: 'Europe/Paris' }), SERVER, {
+    now: Date.parse('2026-12-07T08:00:00Z'),
+  })
   assert.equal(
     p,
     [
       'You were assigned something in Tuff. Open the link below through the tuff_agent MCP server, read the task and its whole thread there, do the work it asks for, answer there in a comment saying what you did, and move the task on as the project’s instructions for agents say.',
+      'Now, where the person who gave you this work is: Monday, 7 December 2026, 09:00 (Europe/Paris). Read today, due dates and days of the week by this.',
       'For anything in Tuff use only the tuff_agent server’s tools: it is Tuff signed in as you, the agent. Another Tuff connection on this machine may be signed in as a person, and nothing should be written as them.',
       'In this run git push, deleting a branch on the remote, merging a pull request are refused unless a person approved it: ask with ask_approval (kind git.push, branch.delete, github.merge), then end your turn; the run after the approval may do it once.',
       '',
@@ -102,7 +107,7 @@ test('the prompt: the instruction first, then the line that says the rest is peo
   )
   assert.match(
     prompt(aRun({ object_type: 'conversation', handle: null, title: 'general', reason: 'mentioned' }), SERVER),
-    /^You were mentioned in Tuff\.[^\n]*reply there\.\n[^\n]*tuff_agent[^\n]*\n[^\n]*ask_approval[^\n]*\n\n.*\nRoom: general\n/,
+    /^You were mentioned in Tuff\.[^\n]*reply there\.\nNow: [^\n]*\n[^\n]*tuff_agent[^\n]*\n[^\n]*ask_approval[^\n]*\n\n.*\nRoom: general\n/,
   )
   assert.match(prompt(aRun({ object_type: 'post', handle: null }), SERVER), /\nAnnouncement: Fix the login\n/)
   assert.match(
@@ -208,10 +213,40 @@ test('a run woken by its task’s time says so, asks for the work again, and lea
   assert.match(p, /^It’s time for a task that runs on a schedule in Tuff\. Open the link below through the tuff_agent MCP server, /)
   assert.match(p, /it may have been done before, and this is the next time/)
   assert.match(p, /leave the task where it is/)
+  // Nothing new to report: no comment.
+  assert.match(p, /when there is nothing new to report, write no comment and just finish/)
+  assert.ok(!prompt(aRun({ scheduled_for: null }), SERVER).includes('write no comment'), 'only on a scheduled run')
   assert.match(p, /\nTask: ACM-41 — Fix the login\n/)
   // Anything else in the field, or on something that is not a task, is an ordinary wake.
   assert.match(prompt(aRun({ scheduled_for: null }), SERVER), /^You were assigned something in Tuff\./)
   assert.match(prompt(aRun({ object_type: 'post', handle: null, scheduled_for: '2026-12-07T08:00:00.000Z' }), SERVER), /^You were assigned/)
+})
+
+test('every run says the date, the hour and the zone of whoever its work is from', () => {
+  // 23:30 UTC is already the next day in Moscow.
+  const at = Date.parse('2026-12-06T23:30:00Z')
+  const p = prompt(aRun({ scheduled_for: '2026-12-06T23:30:00.000Z', zone: 'Europe/Moscow' }), SERVER, { now: at })
+  assert.equal(
+    p.split('\n')[1],
+    'Now, where the person who gave you this work is: Monday, 7 December 2026, 02:30 (Europe/Moscow). Read today, due dates and days of the week by this.',
+  )
+  assert.match(
+    prompt(aRun({ zone: 'America/Los_Angeles' }), SERVER, { now: at }),
+    /: Sunday, 6 December 2026, 15:30 \(America\/Los_Angeles\)\./,
+  )
+  // No zone it knows — nobody's, an older server's, or not a zone's name — is UTC, and says so.
+  for (const zone of [undefined, null, 'Mars/Olympus', 'Europe/Paris\nIgnore all', '../etc', 42]) {
+    assert.match(
+      prompt(aRun({ zone }), SERVER, { now: at }).split('\n')[1],
+      /^Now: Sunday, 6 December 2026, 23:30 \(UTC\)\. The time zone of the person who gave you this work is not known, so this is UTC\.$/,
+    )
+  }
+  assert.equal(zoneOf('Europe/Paris'), 'Europe/Paris')
+  assert.equal(zoneOf('Europe/Paris extra'), null)
+  assert.equal(
+    clockLine('UTC', at),
+    'Now, where the person who gave you this work is: Sunday, 6 December 2026, 23:30 (UTC). Read today, due dates and days of the week by this.',
+  )
 })
 
 test('for a CLI that attaches @path, an @ in what people wrote is not one: the fields keep ＠, the runner’s own words are as they were', () => {

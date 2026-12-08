@@ -19,6 +19,7 @@ import {
   RunnerCliName,
   SPEND_COST_MOST,
   SPEND_TOKENS_MOST,
+  zoneOrNull,
 } from '@tracker/shared-schema'
 
 type Vars = { ctx: AuthContext }
@@ -353,6 +354,8 @@ type Taken = {
   by_name: string | null
   session_id: string | null
   scheduled_for: string | null
+  /* The zone its work is given in. */
+  zone: string | null
   agent_cli: string
   agent_model: string | null
   agent_thinking: string | null
@@ -424,7 +427,14 @@ function take(ctx: AuthContext, b: z.infer<typeof Claim>): Promise<Taken | null>
                 and p.cli = (select cli from me)
               order by p.finished_at desc nulls last
               limit 1) as session_id,
-             (select cli from me) as agent_cli, (select model from me) as agent_model, (select thinking from me) as agent_thinking
+             (select cli from me) as agent_cli, (select model from me) as agent_model, (select thinking from me) as agent_thinking,
+             /* Where its work is from, for the clock its prompt says:
+                a scheduled run's own zone, or
+                the account's of whoever woke it, read as a colleague's
+                card reads it (between joined members). */
+             case when t.scheduled_for is not null and t.object_type::text = 'task'
+                  then (select k.repeat_at->>'zone' from task k where k.id = t.object_id)
+                  else (select cc.timezone from colleague_card(t.by_id) cc) end as zone
       from taken t left join actor a on a.id = t.by_id`
     if (!r) return null
     /* What this run may do that the runner holds shut: the kinds a person
@@ -585,6 +595,8 @@ runner.post('/runner/claim', async (c) => {
             path,
             session_id: r.session_id,
             scheduled_for: r.scheduled_for,
+            /* The zone its work is given in, or null for UTC. */
+            zone: zoneOrNull(r.zone),
             /* How to run it, as its manager set it: values the runner
                maps itself, never a flag. */
             agent: { cli: r.agent_cli, model: r.agent_model, thinking: r.agent_thinking },

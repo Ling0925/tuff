@@ -362,6 +362,9 @@ export const CommentOnObject = Comment.partial({
   edited_at: z.string().nullable().optional(),
   /** The comment this one answers; null for one that starts a thread. */
   parent_id: z.string().nullable().optional(),
+  /** A note: written for people, or for an agent to read later, it woke no
+      agent. Absent from a server from before it. */
+  note: z.boolean().optional(),
   /** On words in a document: the words as they were when it was said, and
       whether the thread is settled.
       Null on every other comment. */
@@ -1058,6 +1061,10 @@ export const MyTask = z.object({
       task — leave it until somebody wakes it here again.
       Absent otherwise. */
   stopped: StoppedHere.optional(),
+  /** To an agent reading its own: the IANA zone its work on the task is
+      given in, or null for not known, which is UTC.
+      Absent for a person. */
+  work_zone: z.string().nullable().optional(),
 })
 export const MyTaskList = z.object({
   tasks: z.array(MyTask),
@@ -1697,6 +1704,13 @@ export const RunnerRun = z.object({
    */
   scheduled_for: z.string().nullable().optional(),
   /**
+   * The IANA zone its work is given in — a scheduled run's own, or the
+   * account's of whoever woke it — or null for not known, which is UTC.
+   * The runner's prompt says the date and the hour in it.
+   * Absent from a server from before it.
+   */
+  zone: z.string().nullable().optional(),
+  /**
    * How to run it, as the agent's manager set it.
    * Values, never flags: `cli` one of the server's list (a runner without it
    * fails the run with `cli_missing`), `model` a model's id or null for the
@@ -1789,6 +1803,11 @@ export const TaskRead = z.object({
   waking: z.array(AgentWaking).optional(),
   /** To an agent reading it: a person asked it to stop working on this task. Absent otherwise. */
   stopped: StoppedHere.optional(),
+  /** To an agent reading it: the IANA zone its work on this task is given
+      in — whoever its newest wake here came from, or the task's schedule —
+      or null for not known, which is UTC.
+      Absent for a person. */
+  work_zone: z.string().nullable().optional(),
   comments: z.array(CommentOnObject).optional(),
   /** Where the comments this answer did not carry start: the newest 200, and no more than 4 MB of them, are here; `GET …/comments?before=` with this answers the ones before. Null when all are here. */
   comments_earlier: z.string().nullable().optional(),

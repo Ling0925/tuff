@@ -478,7 +478,10 @@ posts.post('/posts/:id/restore', async (c) => {
 posts.post('/posts/:id/comments', async (c) => {
   const ctx = c.get('ctx')
   const id = c.req.param('id')
-  const body = z.object({ body: RichBody, parent_id: z.uuid().nullish() }).safeParse(await c.req.json().catch(() => ({})))
+  /* `note`: a note, which wakes no agent. */
+  const body = z
+    .object({ body: RichBody, parent_id: z.uuid().nullish(), note: z.boolean().optional() })
+    .safeParse(await c.req.json().catch(() => ({})))
   if (!body.success) return c.json({ error: { code: 'invalid' } }, 400)
 
   const row = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
@@ -492,6 +495,18 @@ posts.post('/posts/:id/comments', async (c) => {
   if (row.audience !== 'project') return c.json({ error: { code: 'not_published', message: 'Publish it before anyone can reply.' } }, 409)
   const projectId = row.project_id
 
-  const made = await addComment(ctx, 'post', id, projectId, body.data.body, body.data.parent_id ?? null)
+  const made = await addComment(
+    ctx,
+    'post',
+    id,
+    projectId,
+    body.data.body,
+    body.data.parent_id ?? null,
+    null,
+    null,
+    null,
+    null,
+    body.data.note === true,
+  )
   return made ? c.json(made, 201) : c.json(forbidden, 403)
 })

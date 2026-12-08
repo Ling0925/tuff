@@ -113,7 +113,11 @@ export function Composer({
   people = [],
   autoFocus = false,
   beside,
+  under,
 }: {
+  /** Under the field, given the ids the line's @ names now: who sending it
+      wakes. */
+  under?: (named: readonly string[]) => React.ReactNode
   /** Beside the send button: how it reaches an agent at work. */
   beside?: React.ReactNode
   /** Takes the caret when it appears — the line in a card opened to write on. */
@@ -295,6 +299,16 @@ export function Composer({
           <Icon name="send" size={28} />
         </button>
       </div>
+      {under?.(namedIds(named, value))}
     </div>
   )
+}
+
+/** The people a line's @ names, by id, once each: those whose words are still on it. */
+function namedIds(named: readonly Named[], value: string): string[] {
+  const ids = named
+    .filter((n) => n.node.type === 'mention' && value.includes(n.label))
+    .map((n) => n.node.attrs.id)
+    .filter((id): id is string => typeof id === 'string')
+  return [...new Set(ids)]
 }

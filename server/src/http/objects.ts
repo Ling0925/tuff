@@ -322,6 +322,8 @@ export async function commentsIn(tx: Tx, objectType: ObjectKind, objectId: strin
               case when c.updated_at > c.created_at then c.updated_at end as edited_at,
               /* On words in a document, and whether it is settled. */
               c.quote, c.resolved_at, c.resolved_by, rb.name as resolved_by_name,
+              /* A note, which woke no agent. */
+              c.note,
               /* A question with choices, and its answer. */
               c.choices, c.asked, c.answer, c.answered_by, c.answered_at, ab.name as answered_by_name,
               /* An approval, and a question folded. */
@@ -389,6 +391,9 @@ export async function addComment(
   /** How it reaches an agent at work on the thing — into its run, the next
       run, or a restart. Null: as before. */
   delivery: Delivery | null = null,
+  /** A note: written for people, it wakes no
+      agent. Everybody else hears of it as of any comment. */
+  note = false,
 ): Promise<{ id: string; quote?: string; asked?: string[] } | null | 'anchor_gone' | 'anchor_empty' | 'nobody_to_ask' | 'restart_refused'> {
   if (!allow(ctx, 'content.create', { inProject: true })) return null
   const id = uuidv7()
@@ -424,18 +429,21 @@ export async function addComment(
     /* Restart ends somebody's run: a person in person who may stop one
        going here, asked before anything is written. */
     if (delivery === 'restart' && !(await mayRestartOn(tx, ctx, objectId))) return 'restart_refused' as const
+    /* A note is for no agent: it is not sent to one at work either, and is
+       no question to anybody. */
+    if (note && (delivery || question)) return null
     /* A draft it names is named without its title. */
     const said = await veilDocrefs(tx, body)
     await tx`
       insert into comment
         (id, workspace_id, project_id, object_type, object_id, author_id, body, origin, parent_id, said_as, quote,
-         choices, asked)
+         choices, asked, note)
       values (${id}, ${ctx.workspaceId}, ${projectId}, ${objectType}::object_kind,
               ${objectId}, ${ctx.actorId}, ${tx.json(said as never)},
               ${ctx.viaGithub ? 'github' : ctx.viaMcp ? 'mcp' : 'web'}::origin_kind, ${parent},
               ${ctx.viaGithub ? saidAs : null}, ${quote},
               ${question ? tx.json(question.choices.map((c) => ({ label: c.label, recommended: c.recommended === true })) as never) : null},
-              ${asked}::uuid[])`
+              ${asked}::uuid[], ${note})`
     await subscribe(tx, ctx, objectType, objectId)
     // A comment notifies about the thing it is on rather than about itself:
     // people subscribe to a task, not to each remark made on it.
@@ -454,7 +462,7 @@ export async function addComment(
          tool's, GitHub's or an import's — those would be hand-offs nobody
          made; one that names the agent reaches it as a mention does. */
       const inPerson = !ctx.agent && !ctx.viaMcp && !ctx.viaGithub && !ctx.viaImport
-      const paused = objectType === 'task' && inPerson ? await pausedOn(tx, ctx, objectId) : []
+      const paused = objectType === 'task' && inPerson && !note ? await pausedOn(tx, ctx, objectId) : []
       const working = [...new Set([...going, ...paused])]
       /* And the comment its notes are about, for `agent_hears`: a mention
          of an agent at work here is handed to its run, waits, or restarts
@@ -467,6 +475,7 @@ export async function addComment(
           what: (l) => LINES(l).commented(who(l)),
           kind: 'commented',
           ...(working.length ? { also: { ids: working, reason: 'mentioned' as const } } : {}),
+          ...(note ? { toAgents: false } : {}),
         }),
       )
       if (delivery === 'restart') await restarted(tx, ctx, objectId)
@@ -608,8 +617,8 @@ comments.patch('/comments/:id', async (c) => {
     /* What it said before, held until the write, so two edits at once each
        compare against the words they replace and a name is not told twice
        — or not at all. */
-    const [was] = await tx<{ body: unknown; approval_kind: string | null }[]>`
-      select body, approval_kind from comment where id = ${id} and deleted_at is null for update`
+    const [was] = await tx<{ body: unknown; approval_kind: string | null; note: boolean }[]>`
+      select body, approval_kind, note from comment where id = ${id} and deleted_at is null for update`
     if (!was) return false
     /* An approval keeps the words it was answered on;
        the database holds it too. */
@@ -635,6 +644,8 @@ comments.patch('/comments/:id', async (c) => {
         watchers: false,
         what: (l) => LINES(l).commented(who(l)),
         kind: 'commented',
+        /* A note's names stay a note's: an agent named in an edit is not woken. */
+        ...(was.note ? { toAgents: false } : {}),
       })
     }
     if (await toldToProject(tx, row.object_type, row.object_id))

@@ -5,7 +5,20 @@ import { LOCALE } from '../../data/words.js'
 import { Refused, api } from '../../data/api.js'
 import { recall, remember } from '../../data/memory.js'
 import { asDollars, asTokens } from '../../data/spend.js'
-import { type Run, type Step, asLine, cursorOf, isLive, onRunHeard, readRun, readRuns } from '../../data/runs.js'
+import {
+  type Folded,
+  type Run,
+  type Said,
+  type Step,
+  asLine,
+  cursorOf,
+  foldQuiet,
+  isLive,
+  onRunHeard,
+  quietRun,
+  readRun,
+  readRuns,
+} from '../../data/runs.js'
 import { Avatar, Button, Hairline, Panel } from '../kit.jsx'
 import { Icon } from '../glyphs.jsx'
 import { cliName, resumeOf } from '../../data/clis.js'
@@ -180,13 +193,21 @@ export function RunBlock({
   runs,
   onRuns,
   meName = null,
+  said = [],
+  saidFrom = null,
 }: {
   taskId: string
   runs: Run[]
   onRuns: (next: Run[]) => void
   /** Who is reading — said as who paused, before the server says it. */
   meName?: string | null
+  /** Who commented on the task and when, for telling a quiet run. */
+  said?: Said
+  /** The moment before which the task's comments may not be on the screen; null when they all are. */
+  saidFrom?: number | null
 }) {
+  /* The quiet lines opened, by their newest run, while the task is open. */
+  const [opened, setOpened] = useState<ReadonlySet<string>>(() => new Set())
   const [chosen, setChosen] = useState<string | null>(null)
   /* The runs that have had a block while this task is open. */
   const [kept, setKept] = useState<ReadonlySet<string>>(() => new Set())
@@ -207,6 +228,7 @@ export function RunBlock({
     setChosen(null)
     setKept(new Set())
     setMore(null)
+    setOpened(new Set())
   }, [taskId])
 
   /* What the project's socket says about this task's runs: the first page
@@ -335,12 +357,23 @@ export function RunBlock({
       ))}
       {runs.length > 1 && (
         <Panel>
-          {runs.map((r, i) => (
-            <div key={r.id} className="contents">
-              {i > 0 && <Hairline inset={16} />}
-              <RunLine run={r} now={now} on={shown.has(r.id)} onPress={() => setChosen(isLive(r) || r.paused ? null : r.id)} />
-            </div>
-          ))}
+          {foldQuiet(runs, (r) => quietRun(r, said, saidFrom))
+            .flatMap((f): Folded[] => ('run' in f || !opened.has(f.quiet[0]!.id) ? [f] : f.quiet.map((run) => ({ run }))))
+            .map((f, i) => (
+              <div key={'run' in f ? f.run.id : `quiet:${f.quiet[0]!.id}`} className="contents">
+                {i > 0 && <Hairline inset={16} />}
+                {'run' in f ? (
+                  <RunLine
+                    run={f.run}
+                    now={now}
+                    on={shown.has(f.run.id)}
+                    onPress={() => setChosen(isLive(f.run) || f.run.paused ? null : f.run.id)}
+                  />
+                ) : (
+                  <QuietLine runs={f.quiet} onPress={() => setOpened(new Set([...opened, f.quiet[0]!.id]))} />
+                )}
+              </div>
+            ))}
           {older && (
             <>
               <Hairline inset={16} />
@@ -659,6 +692,35 @@ export function StepList({ steps, hooked = false }: { steps: Step[] | null; hook
 }
 
 /** One run in a list: who woke it and when, how it ended and what it cost. */
+/**
+ * Quiet runs in a row as one line: how many,
+ * and from when to when. Pressed, the runs it stands for take its place.
+ * The height of a run's line, so nothing under it moves until it is pressed.
+ */
+function QuietLine({ runs, onPress }: { runs: readonly Run[]; onPress: () => void }) {
+  const times = runs.map((r) => Date.parse(r.started_at ?? r.queued_at))
+  const span = new Intl.DateTimeFormat(LOCALE, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).formatRange(
+    Math.min(...times),
+    Math.max(...times),
+  )
+  return (
+    <button
+      type="button"
+      data-row
+      data-run-quiet={runs.length}
+      aria-expanded={false}
+      onClick={onPress}
+      className="flex min-w-px items-center gap-3 px-4 py-2 text-left"
+    >
+      <span className="flex min-w-px flex-1 flex-col">
+        <span className="truncate text-base text-ink">{R.quietRuns(runs.length)}</span>
+        <span className="truncate text-sm text-ink-3 tabular-nums">{span}</span>
+      </span>
+      <Icon name="chevR" size={12} className="shrink-0 rotate-90 text-ink-3" />
+    </button>
+  )
+}
+
 export function RunLine({
   run,
   now,

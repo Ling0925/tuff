@@ -2408,6 +2408,7 @@ public enum API {
         public let editedAt: String?
         public let id: String
         public let mergedPull: Int?
+        public let note: Bool?
         public let objectID: String?
         public let objectType: ObjectTypeEnum?
         public let onDeletedText: Bool?
@@ -2437,6 +2438,7 @@ public enum API {
             case editedAt = "edited_at"
             case id
             case mergedPull = "merged_pull"
+            case note
             case objectID = "object_id"
             case objectType = "object_type"
             case onDeletedText = "on_deleted_text"
@@ -2450,7 +2452,7 @@ public enum API {
             case workspaceID = "workspace_id"
         }
 
-        public init(answer: Int?, answeredAt: String?, answeredBy: String?, answeredByName: String?, approval: QuestionApproval?, asked: [String]?, authorAvatarURL: String?, authorID: String, authorName: String, body: [String: JSONAny], choices: [QuestionChoice]?, closedAt: String?, closedByName: String?, closedMerged: Bool?, closedWhy: ClosedWhy?, createdAt: String, deletedAt: String?, editedAt: String?, id: String, mergedPull: Int?, objectID: String?, objectType: ObjectTypeEnum?, onDeletedText: Bool?, origin: Origin, parentID: String?, quote: String?, reactions: [CommentOnObjectReaction]?, resolvedAt: String?, resolvedBy: String?, resolvedByName: String?, updatedAt: String?, workspaceID: String?) {
+        public init(answer: Int?, answeredAt: String?, answeredBy: String?, answeredByName: String?, approval: QuestionApproval?, asked: [String]?, authorAvatarURL: String?, authorID: String, authorName: String, body: [String: JSONAny], choices: [QuestionChoice]?, closedAt: String?, closedByName: String?, closedMerged: Bool?, closedWhy: ClosedWhy?, createdAt: String, deletedAt: String?, editedAt: String?, id: String, mergedPull: Int?, note: Bool?, objectID: String?, objectType: ObjectTypeEnum?, onDeletedText: Bool?, origin: Origin, parentID: String?, quote: String?, reactions: [CommentOnObjectReaction]?, resolvedAt: String?, resolvedBy: String?, resolvedByName: String?, updatedAt: String?, workspaceID: String?) {
             self.answer = answer
             self.answeredAt = answeredAt
             self.answeredBy = answeredBy
@@ -2471,6 +2473,7 @@ public enum API {
             self.editedAt = editedAt
             self.id = id
             self.mergedPull = mergedPull
+            self.note = note
             self.objectID = objectID
             self.objectType = objectType
             self.onDeletedText = onDeletedText
@@ -5506,6 +5509,7 @@ public enum API {
         public let startsOn: String?
         public let stopped: StoppedHere?
         public let title: String
+        public let workZone: String?
 
         public enum CodingKeys: String, CodingKey {
             case color
@@ -5522,9 +5526,10 @@ public enum API {
             case myTaskRepeat = "repeat"
             case startsOn = "starts_on"
             case stopped, title
+            case workZone = "work_zone"
         }
 
-        public init(color: String?, completedAt: String?, dueOn: String?, icon: String?, id: String, listName: String?, number: Int, projectID: String, projectKey: String, projectName: String, projectSlug: String?, reminderAt: String?, myTaskRepeat: Repeat?, startsOn: String?, stopped: StoppedHere?, title: String) {
+        public init(color: String?, completedAt: String?, dueOn: String?, icon: String?, id: String, listName: String?, number: Int, projectID: String, projectKey: String, projectName: String, projectSlug: String?, reminderAt: String?, myTaskRepeat: Repeat?, startsOn: String?, stopped: StoppedHere?, title: String, workZone: String?) {
             self.color = color
             self.completedAt = completedAt
             self.dueOn = dueOn
@@ -5541,6 +5546,7 @@ public enum API {
             self.startsOn = startsOn
             self.stopped = stopped
             self.title = title
+            self.workZone = workZone
         }
     }
 
@@ -7693,6 +7699,7 @@ public enum API {
         public let scheduledFor: String?
         public let sessionID: String?
         public let title: String
+        public let zone: String?
 
         public enum CodingKeys: String, CodingKey {
             case agent
@@ -7709,10 +7716,10 @@ public enum API {
             case path, reason
             case scheduledFor = "scheduled_for"
             case sessionID = "session_id"
-            case title
+            case title, zone
         }
 
-        public init(agent: RunnerRunAgent, agentSkills: [RunnerRunAgentSkill]?, allowed: [String]?, byName: String, forAgents: RunnerRunForAgents?, fromHook: TaskFromHook?, handle: String?, id: String, instructions: String?, link: String, mayRemember: Bool?, memory: RunnerRunMemory?, messages: [RunnerWaitingMessage]?, objectID: String, objectType: ObjectType, path: String, reason: RunnerRunReason, scheduledFor: String?, sessionID: String?, title: String) {
+        public init(agent: RunnerRunAgent, agentSkills: [RunnerRunAgentSkill]?, allowed: [String]?, byName: String, forAgents: RunnerRunForAgents?, fromHook: TaskFromHook?, handle: String?, id: String, instructions: String?, link: String, mayRemember: Bool?, memory: RunnerRunMemory?, messages: [RunnerWaitingMessage]?, objectID: String, objectType: ObjectType, path: String, reason: RunnerRunReason, scheduledFor: String?, sessionID: String?, title: String, zone: String?) {
             self.agent = agent
             self.agentSkills = agentSkills
             self.allowed = allowed
@@ -7733,6 +7740,7 @@ public enum API {
             self.scheduledFor = scheduledFor
             self.sessionID = sessionID
             self.title = title
+            self.zone = zone
         }
     }
 
@@ -9282,6 +9290,7 @@ public enum API {
         public let task: TaskInDetail
         public let time: [TimeOnObject]?
         public let waking: [TaskReadWaking]?
+        public let workZone: String?
         public let working: [AgentStatus]?
 
         public enum CodingKeys: String, CodingKey {
@@ -9289,10 +9298,12 @@ public enum API {
             case commentsEarlier = "comments_earlier"
             case displays, feedback, files
             case fromHook = "from_hook"
-            case github, pauses, runs, sizes, spend, steps, stopped, stops, task, time, waking, working
+            case github, pauses, runs, sizes, spend, steps, stopped, stops, task, time, waking
+            case workZone = "work_zone"
+            case working
         }
 
-        public init(comments: [CommentOnObject]?, commentsEarlier: String?, displays: [String: String]?, feedback: Feedback?, files: [String: String]?, fromHook: TaskFromHook?, github: Github?, pauses: [AgentPauseOnTask]?, runs: [RunRow]?, sizes: [String: Double]?, spend: [SpendOnTask]?, steps: [Step]?, stopped: StoppedHere?, stops: [AgentStopOnTask]?, task: TaskInDetail, time: [TimeOnObject]?, waking: [TaskReadWaking]?, working: [AgentStatus]?) {
+        public init(comments: [CommentOnObject]?, commentsEarlier: String?, displays: [String: String]?, feedback: Feedback?, files: [String: String]?, fromHook: TaskFromHook?, github: Github?, pauses: [AgentPauseOnTask]?, runs: [RunRow]?, sizes: [String: Double]?, spend: [SpendOnTask]?, steps: [Step]?, stopped: StoppedHere?, stops: [AgentStopOnTask]?, task: TaskInDetail, time: [TimeOnObject]?, waking: [TaskReadWaking]?, workZone: String?, working: [AgentStatus]?) {
             self.comments = comments
             self.commentsEarlier = commentsEarlier
             self.displays = displays
@@ -9310,6 +9321,7 @@ public enum API {
             self.task = task
             self.time = time
             self.waking = waking
+            self.workZone = workZone
             self.working = working
         }
     }

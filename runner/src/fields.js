@@ -131,8 +131,11 @@ const WHY = {
 /* A run woken by its task's time. The
    server sends the moment it was for; only its being there is read. */
 const SCHEDULED_WHY = 'It’s time for a task that runs on a schedule in Tuff.'
+/* A run with nothing to say says nothing: its quiet runs fold into one
+   line on the task, and nobody is told of a comment that was never
+   written. */
 const SCHEDULED_WHAT =
-  'read the task and its whole thread there, do the work it asks for now, as of today — it may have been done before, and this is the next time — answer there in a comment saying what you did and found, and leave the task where it is unless the project’s instructions for agents say otherwise.'
+  'read the task and its whole thread there, do the work it asks for now, as of today — it may have been done before, and this is the next time — answer there in a comment saying what you did and found — or, when there is nothing new to report, write no comment and just finish — and leave the task where it is unless the project’s instructions for agents say otherwise.'
 
 const WHAT = {
   task: 'read the task and its whole thread there, do the work it asks for, answer there in a comment saying what you did, and move the task on as the project’s instructions for agents say.',
@@ -249,6 +252,51 @@ const PAUSED_WHY =
   'People wrote to you in Tuff while it was paused. Their messages are the Message lines below: read them there too and take them into this work.'
 
 /**
+ * The zone a claim says the work is given in:
+ * an IANA name the runtime knows, of a name's own characters, or null. The
+ * server's `zoneOrNull` (`shared-schema/src/schedule.ts`) is the same; the
+ * runner is published alone, so it keeps its own.
+ */
+export function zoneOf(v) {
+  if (typeof v !== 'string' || !/^[A-Za-z][A-Za-z0-9_+\-/]{0,63}$/.test(v)) return null
+  try {
+    new Intl.DateTimeFormat('en-GB', { timeZone: v })
+    return v
+  } catch {
+    return null
+  }
+}
+
+/** `Monday, 7 December 2026, 09:00` in a zone, the same words as the server's `localNow`. */
+export function localNow(zone, at = Date.now()) {
+  const p = {}
+  for (const x of new Intl.DateTimeFormat('en-GB', {
+    timeZone: zone,
+    hourCycle: 'h23',
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).formatToParts(at))
+    p[x.type] = x.value
+  return `${p.weekday}, ${p.day} ${p.month} ${p.year}, ${p.hour}:${p.minute}`
+}
+
+/**
+ * The date, the hour and the zone of whoever the work is from, as the
+ * server's `clockLine` says them: a claim with no zone it knows — nobody's,
+ * or from a server before it — is UTC, and says so.
+ */
+export function clockLine(zone, at = Date.now()) {
+  const z = zoneOf(zone)
+  return z
+    ? `Now, where the person who gave you this work is: ${localNow(z, at)} (${z}). Read today, due dates and days of the week by this.`
+    : `Now: ${localNow('UTC', at)} (UTC). The time zone of the person who gave you this work is not known, so this is UTC.`
+}
+
+/**
  * The prompt a run starts with — the runner's own, built as a Claude Code
  * routine's text is (`routineText` in `server/src/webhooks.ts`): the
  * instruction first and fixed; then a line saying what follows was written
@@ -260,8 +308,10 @@ const PAUSED_WHY =
  * to attach (Antigravity): an `@` in what people wrote becomes `＠`, so a
  * title cannot have the CLI read a file before any permission is asked.
  * The agent reads the real words through Tuff.
+ *
+ * `now` is the moment its clock line says, for a test.
  */
-export function prompt(run, server, { mentions = true } = {}) {
+export function prompt(run, server, { mentions = true, now = Date.now() } = {}) {
   const kind = KINDS[run.object_type] ?? 'Item'
   const scheduled = run.object_type === 'task' && typeof run.scheduled_for === 'string' && run.scheduled_for !== ''
   const what = scheduled
@@ -283,6 +333,9 @@ export function prompt(run, server, { mentions = true } = {}) {
   const waiting = waitingOf(run, server)
   return [
     `${why} Open the link below through the ${MCP_NAME} MCP server, ${what}`,
+    /* The day and hour where its work is from.
+       Its own words around a zone checked to be a zone's name. */
+    clockLine(run.zone, now),
     `For anything in Tuff use only the ${MCP_NAME} server’s tools: it is Tuff signed in as you, the agent. Another Tuff connection on this machine may be signed in as a person, and nothing should be written as them.`,
     /* What the runner refuses unless approved, and what was — `approvals.js`. */
     ...promptLine(run?.allowed),

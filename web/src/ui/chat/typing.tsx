@@ -139,7 +139,11 @@ export function TypingLine({
   meId,
   working = [],
   runs,
+  mine = '',
 }: {
+  /** Who sending the reader's own line wakes — said first, while they write it:
+      it is about the press they are about to make. */
+  mine?: string
   typists: Typist[]
   thread: string | null
   people: PersonInWorkspace[]
@@ -153,19 +157,22 @@ export function TypingLine({
     .filter((t) => t.thread === thread && t.id !== meId)
     .map((t) => people.find((p) => p.actor_id === t.id)?.name)
     .filter((n): n is string => Boolean(n))
-  const typing = names.length > 0
+  const writing = mine !== ''
+  const typing = !writing && names.length > 0
   const { run, ended } = runHere(runs, thread)
-  /* Somebody typing is said first: it is over in seconds, and the agent's
+  /* The reader's own line first, while it names an agent: who it wakes is
+     about the press they are about to make, and goes when it is sent.
+     Then somebody typing: it is over in seconds, and the agent's
      line comes back the moment they stop. Then a run here, then how one
      just ended, then an agent's own words. The words are set, not
      animated: the slot fades in once, and a new status only changes them. */
-  const showRun = !typing && run !== null
-  const endedWords = !typing && !showRun && ended ? endedSaid(ended) : ''
+  const showRun = !writing && !typing && run !== null
+  const endedWords = !writing && !typing && !showRun && ended ? endedSaid(ended) : ''
   /* Stopped here a moment ago: gone at once, before the room's own word
      reads the list again. */
   const [stopped, setStopped] = useState<string[]>([])
   const left = stopped.length ? working.filter((w) => !stopped.includes(`${w.room}|${w.agent_id}`)) : working
-  const busy = typing || showRun || endedWords ? '' : workingWords(left, thread)
+  const busy = writing || typing || showRun || endedWords ? '' : workingWords(left, thread)
   /* Stop for the one agent at work on this line, when the reader may stop
      it — an agent without a runner; a runner's run line has its own. */
   const alone = busy ? aloneHere(left, thread) : null
@@ -177,7 +184,7 @@ export function TypingLine({
       setStopped((had) => had.filter((k) => k !== key)),
     )
   }
-  const said = typing ? W.typing(names) : endedWords || busy
+  const said = writing ? mine : typing ? W.typing(names) : endedWords || busy
   const on = showRun || Boolean(said)
   /* The last of each kept while it fades, so the line does not empty first
      and then fade nothing. */
@@ -199,6 +206,7 @@ export function TypingLine({
     <div
       data-typing-line
       data-typing={typing ? '' : undefined}
+      data-wakes={writing ? '' : undefined}
       data-working={busy ? '' : undefined}
       data-run-ended={endedWords ? '' : undefined}
       title={busy || endedWords || undefined}

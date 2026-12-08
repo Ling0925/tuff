@@ -7,6 +7,9 @@ import type { CommentOnObject } from '@tracker/shared-schema'
 import { api } from '../data/api.js'
 import { dropUndo, offerUndo } from '../data/undo.js'
 import { asDoc, namedIn, plain, retext, withCard, type Named } from '../data/doc.js'
+import { noteOf } from '../data/note.js'
+import { anyAgent, wakesOf } from '../data/wakes.js'
+import { WakeLine, wakeSaid } from './WakeLine.jsx'
 import { Doc } from './Doc.jsx'
 import { Origin } from './Origin.jsx'
 import { Avatar, Composer, GroupLabel, Hairline, Panel, Popover, useNaming, notALogin } from './kit.jsx'
@@ -25,7 +28,8 @@ export type Comment = CommentOnObject
 
 /** What can be done to the comments, on the screen first. */
 type Acts = {
-  add: (body: unknown, parentId: string | null) => Promise<void>
+  /** `note`: sent as a note, which wakes no agent. */
+  add: (body: unknown, parentId: string | null, note?: boolean) => Promise<void>
   edit: (id: string, body: unknown) => Promise<void>
   remove: (id: string) => Promise<void>
   /** Settle a thread on words, or open it again. */
@@ -198,7 +202,7 @@ export function Comments({
         })
     },
     meName: me?.author_name ?? W.you,
-    async add(body, parentId) {
+    async add(body, parentId, note = false) {
       const temp = {
         id: `pending:${Date.now()}`,
         author_id: meId,
@@ -208,15 +212,23 @@ export function Comments({
         parent_id: parentId,
         created_at: new Date().toISOString(),
         edited_at: null,
+        ...(note ? { note: true } : {}),
       } as Comment
-      /* The choice made beside the send button, said under the comment from the moment it is drawn. */
-      const mode = d.take()
+      /* The choice made beside the send button, said under the comment from
+         the moment it is drawn — none for a note, which reaches no agent. */
+      const picked = d.take()
+      const mode = note ? null : picked
       if (thing && mode) pick(thing, temp.id, { mode, names: d.names })
       setAdded((had) => [...had, temp])
       try {
         await api(post, {
           method: 'POST',
-          body: JSON.stringify({ body, ...(parentId ? { parent_id: parentId } : {}), ...(mode ? { agent_delivery: mode } : {}) }),
+          body: JSON.stringify({
+            body,
+            ...(parentId ? { parent_id: parentId } : {}),
+            ...(mode ? { agent_delivery: mode } : {}),
+            ...(note ? { note: true } : {}),
+          }),
         })
         if (thing && mode) await settle(thing, temp.id)
         await onChanged()
@@ -344,10 +356,14 @@ export function Comments({
              `docs/specs/rich-text.md`. */
             projectId={projectId}
             {...(people ? { people } : {})}
+            {...wakeUnder(people, meId, note)}
             beside={<DeliveryPick d={d} />}
             onSend={(text, attached, named, card) => {
+              /* `/note` first: a note, which wakes no agent. Nothing after it is nothing to send. */
+              const n = noteOf(text.trim())
+              if (n.note && !n.text && !attached.length) return
               setNote('')
-              void acts.add(withCard(asDoc(text.trim(), attached, named), card), null).catch(() => setNote(text))
+              void acts.add(withCard(asDoc(n.text, attached, named), card), null, n.note).catch(() => setNote(text))
             }}
           />
         )}
@@ -493,10 +509,13 @@ function Thread({
                 onChange={setReply}
                 projectId={projectId}
                 {...(people ? { people } : {})}
+                {...wakeUnder(people, meId, reply)}
                 beside={pill}
                 onSend={(text, attached, named, card) => {
+                  const n = noteOf(text.trim())
+                  if (n.note && !n.text && !attached.length) return
                   setReply('')
-                  void acts.add(withCard(asDoc(text.trim(), attached, named), card), top.id).catch(() => setReply(text))
+                  void acts.add(withCard(asDoc(n.text, attached, named), card), top.id, n.note).catch(() => setReply(text))
                 }}
               />
             </div>
@@ -505,6 +524,19 @@ function Thread({
       </div>
     </Panel>
   )
+}
+
+/**
+ * Under a comment's field, who sending it wakes.
+ * Only where an agent could be named: a project with none keeps its field
+ * as it was, with no slot under it.
+ */
+function wakeUnder(people: readonly Callable[] | undefined, meId: string, value: string) {
+  if (!people || !anyAgent(people, meId)) return {}
+  const note = noteOf(value.trim()).note
+  return {
+    under: (named: readonly string[]) => <WakeLine said={wakeSaid(wakesOf(named, people, { me: meId, note }))} className="px-4" />,
+  }
 }
 
 /* Edit, asked of a comment on the screen by its own element. */
@@ -612,6 +644,12 @@ function Said({
           {comment.edited_at && (
             <span data-edited className="text-ink-3">
               {W.edited}
+            </span>
+          )}
+          {/* A note: said quietly, for whoever wonders why the agent did not answer. */}
+          {comment.note && (
+            <span data-comment-note className="truncate text-ink-3">
+              {W.note}
             </span>
           )}
           {/*

@@ -1919,6 +1919,8 @@ data class CommentOnObject (
     @SerialName("merged_pull")
     val mergedPull: Long? = null,
 
+    val note: Boolean? = null,
+
     @SerialName("object_id")
     val objectID: String? = null,
 
@@ -4042,7 +4044,10 @@ data class MyTask (
     val startsOn: String? = null,
 
     val stopped: StoppedHere? = null,
-    val title: String
+    val title: String,
+
+    @SerialName("work_zone")
+    val workZone: String? = null
 )
 
 @Serializable
@@ -5559,7 +5564,8 @@ data class RunnerRun (
     @SerialName("session_id")
     val sessionID: String? = null,
 
-    val title: String
+    val title: String,
+    val zone: String? = null
 )
 
 @Serializable
@@ -6671,6 +6677,10 @@ data class TaskRead (
     val task: TaskInDetail,
     val time: List<TimeOnObject>? = null,
     val waking: List<TaskReadWaking>? = null,
+
+    @SerialName("work_zone")
+    val workZone: String? = null,
+
     val working: List<AgentStatus>? = null
 )
 

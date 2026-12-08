@@ -76,3 +76,43 @@ export function asLine(title: string): string {
     .replace(/\s+/g, ' ')
     .trim()
 }
+
+/**
+ * Quiet runs. A scheduled run that finished
+ * and left no comment on the task: nothing to report. Only a run the
+ * task's time started (not Run now, which somebody pressed), only Done
+ * (never failed, stopped, skipped or paused), and only when the comments
+ * of its time are on the screen — `from` is the moment before which they
+ * may not be (null: all of them are). A comment by the agent from its
+ * start to a minute after it finished is something said.
+ */
+export type Said = readonly { by: string | null; at: number }[]
+export function quietRun(r: Run, said: Said, from: number | null): boolean {
+  if (r.state !== 'done' || !r.scheduled_for || r.run_now || r.via === 'hooks' || r.paused) return false
+  if (!r.started_at || !r.finished_at || r.id.startsWith('~')) return false
+  const start = Date.parse(r.started_at)
+  const end = Date.parse(r.finished_at) + 60_000
+  if (from !== null && start < from) return false
+  return !said.some((c) => c.by === r.agent_id && c.at >= start && c.at <= end)
+}
+
+/** The list of runs with each run of two or more quiet ones in a row as one line. */
+export type Folded = { run: Run } | { quiet: Run[] }
+export function foldQuiet(runs: readonly Run[], quiet: (r: Run) => boolean): Folded[] {
+  const out: Folded[] = []
+  let held: Run[] = []
+  const letGo = () => {
+    if (held.length >= 2) out.push({ quiet: held })
+    else for (const run of held) out.push({ run })
+    held = []
+  }
+  for (const r of runs) {
+    if (quiet(r)) held.push(r)
+    else {
+      letGo()
+      out.push({ run: r })
+    }
+  }
+  letGo()
+  return out
+}

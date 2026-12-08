@@ -287,6 +287,8 @@ export type Read = {
   task: Full
   steps: Step[]
   comments: Comment[]
+  /** Where the comments not carried start, or null when all are here. */
+  comments_earlier?: string | null
   time: Spent[]
   /** What AI tools reported spending on it. */
   spend?: AiSpent[]

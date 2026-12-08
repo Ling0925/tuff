@@ -23,8 +23,11 @@ export function AgentField({
   thread,
   beat,
   takeRef,
+  onNamed,
   children,
 }: {
+  /** Who the line names, as it changes — for the line under it that says who sending it wakes. */
+  onNamed?: (ids: string[]) => void
   roomId: string | null
   runs: readonly RunRow[]
   /** The one other in a conversation of two, who hears every line. */
@@ -60,7 +63,10 @@ export function AgentField({
         where={where}
         onEdit={(r) => r.message_id && editMessage(r.message_id)}
       />
-      {children(<DeliveryPick d={d} />, setNames)}
+      {children(<DeliveryPick d={d} />, (ids) => {
+        setNames(ids)
+        onNamed?.(ids)
+      })}
     </>
   )
 }

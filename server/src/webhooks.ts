@@ -6,7 +6,7 @@ import { withoutActor } from './db.js'
 import { open } from './auth/seal.js'
 import { publish } from './realtime.js'
 import { env } from './env.js'
-import { AGENT_INSTRUCTIONS_MOST, INSTRUCTIONS_ORDER, memorySaid } from '@tracker/shared-schema'
+import { AGENT_INSTRUCTIONS_MOST, INSTRUCTIONS_ORDER, clockLine, localNow, memorySaid, zoneOrNull } from '@tracker/shared-schema'
 import { FROM_HOOK_SAID, fromHookLine } from './hookTasks.js'
 
 /**
@@ -119,7 +119,7 @@ export function instructionsText(v: unknown): string | null {
  * whoever connected Tuff's MCP connector, so a title that reads as an
  * order must arrive as a title.
  */
-export function routineText(event: string, p: Record<string, unknown>, site = env.appUrl): string {
+export function routineText(event: string, p: Record<string, unknown>, site = env.appUrl, at = Date.now()): string {
   /* A wake by the task's time says so, and asks for the work again. */
   const scheduled = event === 'agent.assigned' && typeof p.scheduled_for === 'string'
   const what = scheduled
@@ -159,8 +159,12 @@ export function routineText(event: string, p: Record<string, unknown>, site = en
   const hookName = hook ? flat(hook.name, 80) : null
   const lines = [
     scheduled
-      ? `${what} Open the link below through Tuff's MCP, read it and its thread there, do the work it asks for now, as of today — it may have been done before, and this is the next time — and answer there.`
+      ? `${what} Open the link below through Tuff's MCP, read it and its thread there, do the work it asks for now, as of today — it may have been done before, and this is the next time — and answer there; when there is nothing new to report, write no comment and just finish.`
       : `${what} Open the link below through Tuff's MCP, read it and its thread there, and answer there.`,
+    /* The date and the hour where its work is from, as it is sent.
+       A wake queued before it had no zone,
+       and says UTC. */
+    ...(event === 'agent.assigned' || event === 'agent.mentioned' ? [clockLine(p.zone, at)] : []),
     ...(own ? ['', INSTRUCTIONS_ORDER, '', 'Your instructions in Tuff, from the person who connected you:', own] : []),
     ...(remembered ? ['', remembered, ...(memPath ? [`Your memory: ${site}${memPath}`] : [])] : []),
     ...(hookName ? ['', FROM_HOOK_SAID] : []),
@@ -172,6 +176,17 @@ export function routineText(event: string, p: Record<string, unknown>, site = en
     ...(path ? [`Link: ${site}${path}`] : []),
   ]
   return lines.join('\n')
+}
+
+/**
+ * A wake's data with the local time its work is given in, worked out as it
+ * is sent: `zone` as it was queued (null,
+ * not known, is UTC) and `now_local` beside it, as MCP's reads say them.
+ */
+export function withClock(event: string, payload: unknown, at = Date.now()): unknown {
+  if ((event !== 'agent.assigned' && event !== 'agent.mentioned') || !payload || typeof payload !== 'object') return payload
+  const zone = zoneOrNull((payload as Record<string, unknown>).zone)
+  return { ...payload, zone, now_local: localNow(zone ?? 'UTC', at) }
 }
 
 /** Queue one event for every webhook that wants it. */
@@ -255,7 +270,7 @@ export async function deliverDue(
     const routine = d.shape === 'claude_routine'
     const body = routine
       ? JSON.stringify({ text: routineText(d.event, (d.payload ?? {}) as Record<string, unknown>) })
-      : JSON.stringify({ event: d.event, data: d.payload })
+      : JSON.stringify({ event: d.event, data: withClock(d.event, d.payload) })
     const timestamp = String(Math.floor(Date.now() / 1000))
     /* The receiver's own key, opened only here, for this request. One that
        will not open is not sent without: the receiver would refuse it, and

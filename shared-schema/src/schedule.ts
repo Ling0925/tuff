@@ -65,6 +65,56 @@ export function zoneKnown(zone: string): boolean {
   }
 }
 
+/*
+ * The local time an agent's work is given in.
+ *
+ * An agent has no zone of its own and reads UTC, so "today", a due date
+ * and "on Friday" were Greenwich's for everybody far from it. Each run it
+ * is told the date, the hour and the zone of whoever its work is from: a
+ * scheduled run's own zone, or the account's of whoever woke it. Written
+ * the same by the runner (`runner/src/fields.js`, which keeps its own copy
+ * — it is published alone), a routine's text and MCP's reads.
+ */
+
+/** A zone the runtime knows, or null: a zone read from an account is not trusted to be one. */
+export function zoneOrNull(zone: unknown): string | null {
+  return typeof zone === 'string' && /^[A-Za-z][A-Za-z0-9_+\-/]{0,63}$/.test(zone) && zoneKnown(zone) ? zone : null
+}
+
+const clocks = new Map<string, Intl.DateTimeFormat>()
+
+/** `Monday, 7 December 2026, 09:00` — the wall clock in a zone, in English words, the same on every runtime. */
+export function localNow(zone: string, at: number = Date.now()): string {
+  let f = clocks.get(zone)
+  if (!f) {
+    f = new Intl.DateTimeFormat('en-GB', {
+      timeZone: zone,
+      hourCycle: 'h23',
+      weekday: 'long',
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    })
+    clocks.set(zone, f)
+  }
+  const p: Record<string, string> = {}
+  for (const x of f.formatToParts(at)) p[x.type] = x.value
+  return `${p.weekday}, ${p.day} ${p.month} ${p.year}, ${p.hour}:${p.minute}`
+}
+
+/**
+ * The line a run's prompt says it in. A zone that is not known — nobody
+ * woke it, or an account without a valid one — is UTC, and the line says so.
+ */
+export function clockLine(zone: unknown, at: number = Date.now()): string {
+  const z = zoneOrNull(zone)
+  return z
+    ? `Now, where the person who gave you this work is: ${localNow(z, at)} (${z}). Read today, due dates and days of the week by this.`
+    : `Now: ${localNow('UTC', at)} (UTC). The time zone of the person who gave you this work is not known, so this is UTC.`
+}
+
 const formats = new Map<string, Intl.DateTimeFormat>()
 function formatFor(zone: string): Intl.DateTimeFormat {
   let f = formats.get(zone)

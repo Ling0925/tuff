@@ -7,6 +7,8 @@ export const COMMENTS = say({
   leaveAReply: ['Leave a reply…', 'Écrire une réponse…', 'Escreva uma resposta…'],
   /* A comment is masculine. */
   edited: ['edited', 'modifié', 'editado'],
+  /* On a comment sent as a note, which woke no agent. */
+  note: ['Note · doesn’t wake agents', 'Note · ne réveille pas les agents', 'Nota · não acorda os agentes'],
   more: ['More', 'Plus', 'Mais'],
   remove: ['Remove', 'Retirer', 'Remover'],
   /* The toast after deleting one. */

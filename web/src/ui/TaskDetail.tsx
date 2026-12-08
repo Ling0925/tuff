@@ -225,10 +225,17 @@ export function TaskDetail({
   }, [tabSays])
   useEffect(() => () => setDetail(null), [])
   const [comments, setComments] = useState<Comment[]>(() => recall<Read>(`task:${taskId}`)?.comments ?? [])
+  /* Whether the read left earlier comments out — for telling a quiet run. */
+  const [commentsCut, setCommentsCut] = useState(() => Boolean(recall<Read>(`task:${taskId}`)?.comments_earlier))
   const [spent, setSpent] = useState<Spent[]>(() => recall<Read>(`task:${taskId}`)?.time ?? [])
   const [ai, setAi] = useState<AiSpent[]>(() => recall<Read>(`task:${taskId}`)?.spend ?? [])
   /* Its runs, from its own read. */
   const [runs, setRuns] = useState<Run[]>(() => recall<Read>(`task:${taskId}`)?.runs ?? [])
+  /* Who said what when, oldest first, for the runs' quiet lines. */
+  const said = useMemo(
+    () => comments.map((c) => ({ by: c.author_id ?? null, at: Date.parse(c.created_at) })).sort((a, b) => a.at - b.at),
+    [comments],
+  )
   /* What a comment written while an agent works reaches. */
   const agentsHere = useMemo(() => ({ thing: taskThing(taskId), runs }), [taskId, runs])
   /* The agents given it that wait for it to be quiet. */
@@ -551,6 +558,7 @@ export function TaskDetail({
     setIssue(r.github?.issue ?? null)
     setAsked(r.feedback ?? null)
     setComments(r.comments)
+    setCommentsCut(Boolean(r.comments_earlier))
     setSpent(r.time ?? [])
     setAi(r.spend ?? [])
     setRuns(r.runs ?? [])
@@ -690,6 +698,7 @@ export function TaskDetail({
     setIssue(had?.github?.issue ?? null)
     setAsked(had?.feedback ?? null)
     setComments(had?.comments ?? [])
+    setCommentsCut(Boolean(had?.comments_earlier))
     setSpent(had?.time ?? [])
     setAi(had?.spend ?? [])
     setRuns(had?.runs ?? [])
@@ -1714,7 +1723,14 @@ export function TaskDetail({
               />
             )}
             {runs.length > 0 && (
-              <RunBlock taskId={taskId} runs={runs} onRuns={setRuns} meName={people.find((p) => p.actor_id === meId)?.name ?? null} />
+              <RunBlock
+                taskId={taskId}
+                runs={runs}
+                onRuns={setRuns}
+                meName={people.find((p) => p.actor_id === meId)?.name ?? null}
+                said={said}
+                saidFrom={commentsCut ? (said[0]?.at ?? null) : null}
+              />
             )}
 
             {/*

@@ -1668,6 +1668,7 @@ oldest first, the same bounds; `400 invalid` for a cursor that is not one,
 | GET PATCH DELETE | `/api/tasks/:id` | GET carries `from_hook` — `TaskFromHook` `{ name, source, for_name }`, the incoming webhook that made it (its name and source as they were, `source` a string, and the person it is made for), or null for any other task; read from `hook_task` by whoever can see the task (migration 454). DELETE: your own, or `task.delete`; answers `TaskDeleted` — `{ ok, next?, next_parts? }`, the next one of a series it skipped and its parts as rows of the project's list. PATCH takes `repeat` and answers `TaskChanged` — `{ ok, sort_key, next, next_parts, withdrawn, repeat, rewaits, task, parts? }`: `task` is the task after the change as a row of `GET /projects/:id/tasks?pictures=1` (`TaskInProject`), and `parts` its parts likewise when it moved to another list and took them along, so the screen that edited it puts the rows in place rather than reading the project again; see "Recurring tasks" below. PATCH with `edits` — up to 50 `{ old, new, all? }`, never with `body` (`400 invalid`) — changes some words of its description in place, on the body as it is under the row's lock, after the right is asked: a refused edit is `400 not_edited` with the reason — a description past 1 MB once edited among them, unless it got no larger — and `TaskChanged` adds `replaced`. `edit_id` names the edits as on a document's: the same one and the same edits again within ten minutes answer `{ ok, again: true, replaced }` and do nothing, with other edits `409 edit_id_used`; remembered by the `task.update` line's `meta.edit_id`, `meta.edit_hash` and `meta.replaced`. PATCH with a `body` takes `base_updated_at`, the `updated_at` the caller read: when the row's is any other (to the millisecond), `409 stale` ("This task changed after you read it…") and nothing in the request is written — absent, the body is written as before. `labels_add` and `labels_remove` (label ids, up to 50 each), `assignee_ids_add` (up to 10) and `assignee_ids_remove` (up to 50) change the sets on what the task carries under the row's lock, never beside `labels` or `assignee_ids`/`assignee_id` (`400 invalid`); the result is held to everything a whole set is — a label of the project, somebody on it, one assignee unless the project says several, an agent that takes work from the caller |
 | GET | `/api/task-handles?project=&handles=` or `?conversation=&handles=` | exactly one of a project id or a conversation id (`400 invalid` for both or neither), and 1–50 handles like `ACM-41`, comma-separated; answers `{ tasks: [{ handle, id, project_id, number, key, title }] }` for the tasks among them the reader can see that every reader of the destination may read too: with `project`, the tasks of that project; with `conversation`, the tasks of its project for a project's room, and for a room outside every project the tasks every joined person in it may read (`task_visible_to_all`, migration 272). A conversation the reader cannot see is `404 not_found`. A handle of no task, or of one out of sight, is left out. What a body written as Markdown through MCP makes its chips from |
 | POST | `/api/tasks/:id/comments` | `agent_delivery` — `"now"`, `"next"` or `"restart"` (`AgentDeliveryMode`): how it reaches the agents at work on the task, who are addressed by it, named or not ("Writing to an agent while it works", in the runner's section) — a runner's runs alone: a hooked run (`via: "hooks"`) has no runner to hand it to or start again; absent, a comment reaches only an agent it names; `"restart"` from a token, an agent, or somebody who may not stop a runner's run going here is `403` and nothing is written; never with `choices` (`400`). While a comment waits for an agent (handed and not taken, or queued for a next run), `PATCH /api/comments/:id` by anybody but its writer is `403` |
+| POST | `/api/tasks/:id/comments`, `/api/posts/:id/comments`, `/api/files/:id/comments` with `note: true` | a note. Whoever may comment; through MCP too (`comment`'s `note`). It wakes no agent: no agent is written a notification for it, for any reason — named, in its thread, at work on the task, paused there — so no run is queued, no webhook or routine is sent and nothing is in `my_mentions`; an edit that adds a name to a note wakes none either. Every person is told of it exactly as of any comment. Never with `agent_delivery` or `choices` (`400`). Column `comment.note` (boolean, default false, migration 471); every comment read carries `note` |
 | POST | `/api/tasks/:id/steps` | a part of that task — a task with `parent_id`, made the short way; answers `StepMade` — `{ id, task }`, the part as a row of the project's list. Giving it to an agent that does not take work from the caller is `403 agent_takes_work_from_connector`, as below |
 | POST | `/api/tasks/:id/duplicate` | `task.create`; a copy of the plan, under the original; answers `TaskDuplicated` — `{ id, tasks }`, the copy and its parts as rows of the project's list |
 | POST | `/api/tasks/:id/copy` | into a project of this workspace, this one included — `{ project_id, list_id?, dry? }` → `201 TaskCopied` (`200`, `id` and `number` null, for `dry`). The original readable (row-level security: 404 otherwise, a limited token's projects included) and `task.create` where it goes. See "Copying a task" below |
@@ -5083,6 +5084,33 @@ Then:
 | | | |
 |---|---|---|
 | POST | `/api/tasks/:id/run` | Run now: the agents on a task with a time woken at once, as the caller, as its time would (the run waits as a scheduled one does, but at least fifteen minutes or the task's `wait`, whichever is longer, and a day on a paused schedule with no `wait`). `task.schedule` and editing the task (`403`); a task without a time or with no agent on it `400 invalid`; when no agent on it takes work from the caller, `403 agent_takes_work_from_connector`; when every agent on it that takes work from the caller is paused there, `409 conflict` *The agent is paused on this task. Press Continue to let it go on.*; within fifteen minutes of the task's last wake `429 too_soon`. → `TaskRunNow` — `{ ok: true, next_run_at }` |
+
+### The local time an agent's work is given in
+
+An agent has no zone of its own; each
+way it is reached says the zone of whoever its work is from — a scheduled
+wake's own (`repeat_at.zone`), otherwise the account's of whoever woke it
+(`app_user.timezone`, read as a colleague's card reads it) — or null for not
+known, which is UTC. Only to the agent the work was given to.
+
+- **The runner's claim**: `run.zone`. The runner's prompt says, second
+  line, *Now, where the person who gave you this work is: Monday, 7
+  December 2026, 09:00 (Europe/Moscow). Read today, due dates and days of
+  the week by this.*, or *Now: … (UTC). The time zone of the person who
+  gave you this work is not known, so this is UTC.*
+- **A webhook**: `agent.assigned` and `agent.mentioned` carry `zone`
+  (written as the delivery is queued, `agent_delivery_zone`, migration
+  470: the newest note to the agent about the thing says who woke it) and
+  `now_local` (`Monday, 7 December 2026, 09:00`, worked out as it is
+  sent). A Claude Code routine's text says the same line as the runner's,
+  second.
+- **REST, to an agent**: `GET /api/my/tasks` rows and `GET /api/tasks/:id`
+  carry `work_zone` — whoever its newest assignment or mention on the
+  task came from, the schedule's zone when that was the task's time or
+  when nothing woke it and the task has a time, else null. Absent for a
+  person.
+- **MCP**: `my_tasks` rows and `read_task` carry `zone` and `now_local`;
+  with `zone` null, not known, `now_local` is UTC and ends `UTC`.
 
 
 ## Limits and refusals

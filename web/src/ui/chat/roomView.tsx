@@ -13,6 +13,7 @@ import { TypingLine } from './typing.jsx'
 import { quoteOf } from './quote.js'
 import { ScheduledOverLine, scheduleFrom } from './scheduledRows.jsx'
 import { AgentField } from './agentField.jsx'
+import { WakesOfLine } from './wakes.jsx'
 import { type Message } from './lines.jsx'
 import { oneOther } from '../Sidebar.jsx'
 import { type ChatProps } from '../Chat.jsx'
@@ -376,62 +377,70 @@ export function roomView({
           {!onHost() && <PushOffer />}
         </div>
         <div {...(room.others_gone ? {} : attach.drop)}>
-          {/* Somebody removed from the workspace reads nothing written here,
+          {/* Who the line wakes, said in the typing line's slot under it. */}
+          <WakesOfLine people={members} meId={meId} two={oneOther(room)} place={roomId ?? ''}>
+            {(onNamed, wakes) => (
+              <>
+                {/* Somebody removed from the workspace reads nothing written here,
                 so there is no line to write on: the history stays —
                 `docs/specs/removing-someone.md`. */}
-          {room.others_gone ? (
-            <div
-              data-testid="room-gone"
-              className="mx-[var(--gutter)] mb-3 flex min-h-[48px] items-center rounded-[var(--r-field)] px-4 text-base bg-sunken text-ink-2"
-            >
-              {W.noLongerHere(room.others ?? '')}
-            </div>
-          ) : (
-            /* The clip in every room: a project's puts the file in its Docs,
+                {room.others_gone ? (
+                  <div
+                    data-testid="room-gone"
+                    className="mx-[var(--gutter)] mb-3 flex min-h-[48px] items-center rounded-[var(--r-field)] px-4 text-base bg-sunken text-ink-2"
+                  >
+                    {W.noLongerHere(room.others ?? '')}
+                  </div>
+                ) : (
+                  /* The clip in every room: a project's puts the file in its Docs,
                any other keeps it as the room's own. */
-            <>
-              {/* What you scheduled here, over the line. */}
-              <ScheduledOverLine roomId={roomId} parentId={null} projectId={room.project_id ?? null} people={members} meId={meId} />
-              <AgentField
-                roomId={roomId}
-                runs={runs.runs}
-                otherId={oneOther(room) ? (room.other_id ?? null) : null}
-                thread={null}
-                beat={`${messages.length}|${runs.runs.map((r) => `${r.id}${r.state}${r.handed?.taken ? 1 : 0}`).join()}`}
-                takeRef={delivery}
-              >
-                {(pill, onNames) => (
-                  <ChatComposer
-                    ref={field}
-                    key={roomId}
-                    placeholder={W.placeholder(room.name ?? '')}
-                    projectId={room.project_id ?? null}
-                    roomId={roomId}
-                    people={members.filter((p) => p.actor_id !== meId)}
-                    clip={attach.clip}
-                    tray={attach.strip}
-                    holding={attach.held.length > 0 || attach.uploading}
-                    dropping={attach.over}
-                    /* What somebody writes is answered in the present. */
-                    onSend={(doc, text) => {
-                      toPresent()
-                      void send(doc, text)
-                    }}
-                    onGif={(g, q) => sharedGif(g.slug, q)}
-                    onPaste={(data) => attach.take(data)}
-                    onTyping={() => sayTyping(null)}
-                    onEditLast={() => editLastIn(sheet.current, () => field.current?.focus())}
-                    onSchedule={scheduleFrom({ roomId, parentId: null, attach, field })}
-                    atButton={!oneOther(room)}
-                    beside={pill}
-                    onNames={onNames}
-                  />
+                  <>
+                    {/* What you scheduled here, over the line. */}
+                    <ScheduledOverLine roomId={roomId} parentId={null} projectId={room.project_id ?? null} people={members} meId={meId} />
+                    <AgentField
+                      roomId={roomId}
+                      runs={runs.runs}
+                      otherId={oneOther(room) ? (room.other_id ?? null) : null}
+                      thread={null}
+                      beat={`${messages.length}|${runs.runs.map((r) => `${r.id}${r.state}${r.handed?.taken ? 1 : 0}`).join()}`}
+                      takeRef={delivery}
+                      onNamed={onNamed}
+                    >
+                      {(pill, onNames) => (
+                        <ChatComposer
+                          ref={field}
+                          key={roomId}
+                          placeholder={W.placeholder(room.name ?? '')}
+                          projectId={room.project_id ?? null}
+                          roomId={roomId}
+                          people={members.filter((p) => p.actor_id !== meId)}
+                          clip={attach.clip}
+                          tray={attach.strip}
+                          holding={attach.held.length > 0 || attach.uploading}
+                          dropping={attach.over}
+                          /* What somebody writes is answered in the present. */
+                          onSend={(doc, text) => {
+                            toPresent()
+                            void send(doc, text)
+                          }}
+                          onGif={(g, q) => sharedGif(g.slug, q)}
+                          onPaste={(data) => attach.take(data)}
+                          onTyping={() => sayTyping(null)}
+                          onEditLast={() => editLastIn(sheet.current, () => field.current?.focus())}
+                          onSchedule={scheduleFrom({ roomId, parentId: null, attach, field })}
+                          atButton={!oneOther(room)}
+                          beside={pill}
+                          onNames={onNames}
+                        />
+                      )}
+                    </AgentField>
+                  </>
                 )}
-              </AgentField>
-            </>
-          )}
-          {/* Who is writing, in a slot that is always there. */}
-          <TypingLine typists={typists} thread={null} people={members} meId={meId} working={working} runs={runs} />
+                {/* Who is writing, in a slot that is always there. */}
+                <TypingLine typists={typists} thread={null} people={members} meId={meId} working={working} runs={runs} mine={wakes} />
+              </>
+            )}
+          </WakesOfLine>
         </div>
         {/* The line to write on stands above a phone's tabs, which float
               over the foot of the screen. Nothing inside a room, where they
