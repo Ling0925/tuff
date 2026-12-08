@@ -117,6 +117,28 @@ mkdir -p ~/.config/tuff && echo '{ "send_steps": true }' > ~/.config/tuff/hooks.
 Off, the plugin still gives the agent Tuff's server and the Stop, and
 still tells Tuff which task the session is on and the tokens it used.
 
+## Putting a file into Tuff
+
+A screenshot or a build in the folder the agent works in goes straight to
+Tuff, never through the conversation:
+
+```sh
+node "<path to the plugin's hook.mjs>" --upload shot.png --task ACM-12
+```
+
+`--project <id>` in place of `--task`, `--doc <id>` to put it in a
+document, `--folder <id>` for a folder, `--name` for another name. It
+prints the file's id, to pass in `attachments` or write as
+`![name](file:<id>)`. The agent is told the exact command when a session
+starts. It takes only a file inside the folder it runs in, judged by
+where any link on the way leads, and not when that folder is your home
+folder. It sends only with the token in `~/.config/tuff/token` (never one
+from the environment), only to the server in `~/.config/tuff/server`
+(usetuff.com when there is none), and only a regular file of at most
+50 MB: not a link, nothing in `~/.config/tuff`.
+In Codex's sandbox, where a command has no network, the agent uses
+`upload_file` instead.
+
 ## Wiring the hooks by hand
 
 Any setup that runs Claude Code's or Codex's hooks can run the same

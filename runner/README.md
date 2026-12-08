@@ -98,6 +98,14 @@ allowed in careful, and `mcp(<your Tuff server>/*)` denied — and the
 agent's file tools may not read or write anything in the folder. Both go
 when the run ends.
 
+A run can put a file from the disk into Tuff — a screenshot of the screen
+it changed — with `"$TUFF_UPLOAD" shot.png --task`, for a file
+inside the run's working folder, judged by where any link on the way
+leads. The command goes through a socket the runner opens for the run in
+a folder only you can open; the runner adds the token there, passes on
+the upload and the two reads that find the task's project, nothing else,
+and gives back only what the upload needs. It closes with the run.
+
 When a task gets a new comment later, the next run continues the same
 session.
 

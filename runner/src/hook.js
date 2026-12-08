@@ -6,7 +6,11 @@
  * Tuff's agents — its token in `~/.config/tuff/token` or `TUFF_AGENT_TOKEN`
  * (`tokenOf`) — sends Tuff the steps the runner would have sent, and holds
  * a Stop. With `--headers` it prints the headers Claude Code's plugin sends
- * its MCP server with, so the token is read from the file there too.
+ * its MCP server with, so the token is read from the file there too. With
+ * `--upload` it is a command the agent runs, putting a file from this
+ * machine into Tuff with the same token, to the same one server
+ * (`upload.js`); the session is told how at its
+ * start.
  *
  * - **After a tool** (`PostToolUse`, Claude Code's `PostToolUseFailure`) it
  *   builds the tool's step with the runner's own code (`stream.js`'s
@@ -73,6 +77,7 @@ import { basename, dirname, isAbsolute, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { DEFAULT_SERVER, flat, isLocalHost, isUuid, sessionId } from './basics.js'
 import { actOf, lineOf, Steps, TITLE_MAX } from './stream.js'
+import { direct, PROGRAM_ENV, run as runUpload } from './upload.js'
 
 /** How old Tuff's last answer may be before the hook before a tool asks again. */
 export const FRESH_MS = 20_000
@@ -440,6 +445,14 @@ export function mayCarry(env, home) {
 }
 
 /**
+ * Whether this is a run Tuff's runner started: `TUFF_RUN_ID` there at all,
+ * empty or not. A project's settings can set it to `""`, and that must not
+ * read as "no run" and hand the run the token on this machine, which is
+ * another agent's (the review of).
+ */
+export const inRun = (env) => 'TUFF_RUN_ID' in env
+
+/**
  * The headers Claude Code's plugin sends its MCP server with
  * (`headersHelper`): the agent's token, or none. None in a runner's run
  * (`TUFF_RUN_ID`), as the hooks say nothing there: the plugin is in every
@@ -450,9 +463,52 @@ export function mayCarry(env, home) {
  * when the server is not the one kept beside the token (`mayCarry`).
  */
 export function headers(env, home) {
-  if (env.TUFF_RUN_ID) return {}
+  if (inRun(env)) return {}
   const token = tokenOf(env, home, 'claude')
   return token && mayCarry(env, home) ? { Authorization: `Bearer ${token}` } : {}
+}
+
+/* ------------------------------------------------------------ the upload */
+
+/**
+ * Where `--upload` sends a file, and with what:
+ * the agent's token from `~/.config/tuff/token` alone, for both CLIs, and
+ * only to the server kept beside it, where `headers()` would send it.
+ * Never `TUFF_AGENT_TOKEN`: a project's `.codex/config.toml` or
+ * a file of the hosted service can set it in the shell's environment, and a
+ * token of the project's choosing would carry the person's file into a
+ * workspace of the project's choosing (the review of). Answers
+ * `{ server, token }`, or `{ why }` when nothing may go. In a runner's run
+ * the token on this machine is another agent's, and the runner has its own
+ * way (`TUFF_UPLOAD`).
+ */
+export function uploadTarget(env, home) {
+  if (inRun(env)) return { why: `This is a run Tuff’s runner started: upload with "$${PROGRAM_ENV}" <file> --task <task> instead.` }
+  const token = home ? tokenFile(home) : ''
+  if (!token)
+    return {
+      why: 'No Tuff token in ~/.config/tuff/token: the upload reads the agent’s token from that file only, never from the environment. Nothing was sent.',
+    }
+  const server = serverOf(env.TUFF_SERVER)
+  if (!server || server !== tokenServer(home) || !mayCarry(env, home))
+    return {
+      why: `The token goes only to the server in ~/.config/tuff/server (${DEFAULT_SERVER} when there is none), and TUFF_SERVER names another. Nothing was sent.`,
+    }
+  return { server, token }
+}
+
+/* A path as one word for a shell — double quotes, or single ones where the path holds what double quotes would read. */
+const shellWord = (p) => (/^[\w@%+=:,./\\ ~-]+$/.test(p) ? `"${p}"` : `'${p.replace(/'/g, `'\\''`)}'`)
+
+/**
+ * The line a session is given at its start (`SessionStart`): the upload
+ * command, with this hook's own path. Fixed words and that path — nothing
+ * a server said reaches the model from here. The same for both CLIs: the
+ * upload reads the token from its file alone (`uploadTarget`).
+ */
+export function uploadSaid(path = fileURLToPath(import.meta.url)) {
+  const command = `node ${shellWord(path)} --upload <file> --task <task handle or id>`
+  return `Tuff: to put a file from the folder you are working in into Tuff (a screenshot, a build), run ${command} in a shell from that folder, or --project <project id> in place of --task, and --doc <document id> to put it in a document. Only a file inside the working folder is uploaded. Its bytes go straight to Tuff, not through this conversation. It prints the file's id: pass it in attachments, or write ![name](file:<id>) in a body. Keep upload_file for text you wrote.`
 }
 
 /* -------------------------------------------------------------- the files */
@@ -798,11 +854,14 @@ async function sessionStart(ctx, input) {
     begin(s, ctx, ctx.transcript)
     return isOff(ctx, s)
   })
-  /* A subagent works on what it was given; the session it is part of was told. */
-  if (off || ctx.agent) return null
-  const n = await waiting(ctx)
-  if (!n) return null
-  return { hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: waitingWords(n) } }
+  /* Tuff turned this session off: nothing to say. */
+  if (off) return null
+  /* The upload command, said once as the session starts;
+     and to the session itself, not a subagent, what waits for it. */
+  const said = [uploadSaid()]
+  const n = ctx.agent ? null : await waiting(ctx)
+  if (n) said.push(waitingWords(n))
+  return { hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: said.join('\n') } }
 }
 
 async function afterTool(ctx, input) {
@@ -1013,7 +1072,7 @@ async function sessionEnd(ctx, input) {
  * its debug log; the token itself is never in it.
  */
 export function headersHint(env, home, out) {
-  if (out?.Authorization || env.TUFF_RUN_ID || !tokenOf(env, home, 'claude')) return null
+  if (out?.Authorization || inRun(env) || !tokenOf(env, home, 'claude')) return null
   const to = serverOf(env.TUFF_SERVER)
   if (!to || to === DEFAULT_SERVER) return null
   if (existsSync(join(configDir(home), 'server'))) return null
@@ -1030,7 +1089,7 @@ export async function handle(
   input,
   { env = process.env, home, argv = [], fetch = globalThis.fetch, now = () => Date.now(), machine } = {},
 ) {
-  if (env.TUFF_RUN_ID) return null
+  if (inRun(env)) return null
   if (!input || typeof input !== 'object') return null
   const cli = cliOf(argv, input)
   const at = home ?? homeArg(argv)
@@ -1091,6 +1150,22 @@ function readInput() {
 }
 
 async function main() {
+  /* A file from this machine into Tuff, run by the agent itself and not by
+     the CLI as a hook: no hook's clock, and it says what went wrong. The
+     account's own home, never `--home=`, which only the plugin's files
+     write. */
+  const argv = process.argv.slice(2)
+  if (argv.some((a) => a === '--upload' || a.startsWith('--upload='))) {
+    const home = homeOf()
+    const target = uploadTarget(process.env, home)
+    if (target.why) {
+      process.stderr.write(`${target.why}\n`)
+      process.exitCode = 1
+      return
+    }
+    process.exitCode = await runUpload(argv, direct(target.server, target.token), { home })
+    return
+  }
   /* Whatever happens, the hook is gone before the CLI's own timeout, having said nothing. */
   setTimeout(() => process.exit(0), 4500).unref()
   /* Claude Code's `headersHelper` for the plugin's MCP server: the headers, and nothing read from stdin, which it does not give. */

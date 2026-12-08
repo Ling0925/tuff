@@ -106,7 +106,7 @@ Then your tasks:
 3. For each one — in Claude Code, each in a subagent of its own in its own git worktree, several at once when they don't touch the same code:
    a. Read it with read_task, and move it to In Progress with update_task before anything else: that is how another session knows it is taken.
    b. Do the work: make the change, run the project's checks until they pass, and open a pull request. Say what you are doing with set_status at least every two minutes; if it answers stopped, a person asked you to stop: stop that task now and comment what you did so far.
-   c. If it changes what a screen shows, take screenshots of it, upload them with upload_file (content_base64) and attach them to your comment.
+   c. If it changes what a screen shows, take screenshots of it, upload them from disk with the upload command Tuff's plugin named when the session started (upload_file with content_base64 and size only if there is none), and attach them to your comment.
    d. Comment on the task with what you changed, how you checked it, and the pull request's link. Then move it to In Review.
 4. When they are done, call my_mentions and my_tasks again, and go on until both are empty.
 If something is unclear, ask in the thread or a comment and leave it where it is.

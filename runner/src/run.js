@@ -57,7 +57,8 @@ import {
 } from './fields.js'
 import { agyFingerprint, agyIsolation, agySettings, bothSpellings, DOT_DIRS, isolation, realAndGiven } from './mcp.js'
 import { contentKey, hold, stillHeld } from './held.js'
-import { tuffProxy } from './proxy.js'
+import { tuffProxy, uploadRoom } from './proxy.js'
+import { PROGRAM_ENV, SOCKET_ENV } from './upload.js'
 import { checkDirs } from './settings.js'
 import { reader, TOO_OLD } from './stream.js'
 
@@ -99,10 +100,17 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
  * variable exits at once — the runner already sends this run's steps, and
  * they would arrive twice. One inherited from wherever the runner was
  * started is dropped, so it names this run and no other.
+ *
+ * And the run's upload, when it has one (`uploadRoom`): `TUFF_UPLOAD`, the
+ * script that puts a file from the disk into Tuff, and `TUFF_UPLOAD_SOCKET`,
+ * the socket it goes through — the token stays in the runner.
+ * Inherited ones are dropped as the run's
+ * id is: they would name another run's.
  */
-export function childEnv(env, cli, token, { preset = 'careful', more = [], allowed = [], runId } = {}) {
-  const { TUFF_TOKEN, [TOKEN_ENV]: inherited, TUFF_RUN_ID: outer, ...kept } = env
-  const rest = typeof runId === 'string' && runId ? { ...kept, TUFF_RUN_ID: runId } : kept
+export function childEnv(env, cli, token, { preset = 'careful', more = [], allowed = [], runId, upload = null } = {}) {
+  const { TUFF_TOKEN, [TOKEN_ENV]: inherited, TUFF_RUN_ID: outer, [PROGRAM_ENV]: p, [SOCKET_ENV]: s, ...kept } = env
+  const own = upload?.program && upload?.socket ? { [PROGRAM_ENV]: upload.program, [SOCKET_ENV]: upload.socket } : {}
+  const rest = { ...kept, ...(typeof runId === 'string' && runId ? { TUFF_RUN_ID: runId } : {}), ...own }
   /* Every CLI, git's lock on pushing unless a person approved one for
      this run (`approvals.js`). */
   if (cli === 'codex') return gitLock({ ...rest, [TOKEN_ENV]: token }, allowed)
@@ -759,6 +767,22 @@ export function startRun({
   } catch (e) {
     spawnError = e
   }
+  /* The run's way to put a file from the disk into Tuff, the token kept in
+     the runner. Listening once `listen`
+     returns (a socket is bound there and then), so the CLI is not held for
+     it; a run that cannot have one goes without, and says so. */
+  let upload = null
+  if (cli && !missing && !spawnError) {
+    try {
+      upload = uploadRoom({ server: settings.server, token: settings.token, root: runRoot(), work: settings.dir, prefix: PREFIX })
+      if (process.platform === 'win32') secrets.push(upload.socket)
+      upload.ready.then((ok) => {
+        if (!ok) log(`  ${name}: no tuff-upload for this run — its socket would not open`)
+      })
+    } catch (e) {
+      log(`  ${name}: no tuff-upload for this run — ${e?.message ?? e}`)
+    }
+  }
   const resuming = Boolean(sessionId(run.session_id))
   log(
     `Took ${name}${run.by_name ? ` (${run.reason ?? 'sent'} by ${flat(run.by_name, 40)})` : ''}${resuming ? ', continuing its session' : ''}`,
@@ -1063,7 +1087,7 @@ export function startRun({
       if (!spawnError && !missing && a && !stopped && !closed)
         child = spawn(cli.path, a, {
           cwd: settings.dir,
-          env: childEnv(env, settings.cli, settings.token, { preset: settings.preset, more: acpMore, allowed, runId: id }),
+          env: childEnv(env, settings.cli, settings.token, { preset: settings.preset, more: acpMore, allowed, runId: id, upload }),
           stdio: [acp || input ? 'pipe' : 'ignore', 'pipe', 'pipe'],
           detached: process.platform !== 'win32',
           shell: false,
@@ -1427,8 +1451,9 @@ export function startRun({
       await drive.done
     }
     /* The process is gone, and the file with the agent's token goes with
-       it — done, failed or stopped alike. */
+       it — done, failed or stopped alike; and the run's upload socket. */
     mcp?.remove()
+    upload?.close()
     clearTimeout(killTimer)
     clearInterval(ticker)
     if (flushing) await flushing

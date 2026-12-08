@@ -130,6 +130,38 @@ test('deleting others’ documents is the task.delete right', () => {
   assert.equal(can('file.delete', base('member', { agent: true, rights: ['task.delete'] })), false)
 })
 
+/* One's own row in Docs: a person's, in person; through a token only an
+   agent's own upload. */
+test('deleting one’s own row in Docs: a person in person, and an agent only its own upload', () => {
+  const agent = { agent: true, viaMcp: true, viaTool: true }
+  /* A person, in person, any row of theirs — holding nothing but being on the project. */
+  assert.equal(can('file.delete.own', base('member', { rights: [] })), true)
+  assert.equal(can('file.delete.own', base('member', { upload: true })), true)
+  assert.equal(can('file.delete.own', base('owner', { upload: false })), true)
+  /* Not somebody else's, and not off the project. */
+  assert.equal(can('file.delete.own', base('member', { isAuthor: false, upload: true })), false)
+  assert.equal(can('file.delete.own', base('member', { inProject: false })), false)
+  /* A person's token: nothing of theirs either, an upload included. */
+  assert.equal(can('file.delete.own', base('member', { viaMcp: true, viaTool: true, upload: true })), false)
+  assert.equal(can('file.delete.own', base('owner', { viaMcp: true, viaTool: true, upload: true })), false)
+  /* GitHub or an import acting as somebody: no. */
+  assert.equal(can('file.delete.own', base('member', { viaTool: true, upload: true })), false)
+  /* An agent through its own token: its upload, and nothing else of its own. */
+  assert.equal(can('file.delete.own', base('member', { ...agent, upload: true })), true)
+  assert.equal(can('file.delete.own', base('member', { ...agent, upload: false })), false, 'a document, a link or a folder')
+  assert.equal(can('file.delete.own', base('member', { ...agent })), false, 'unsaid is not an upload')
+  assert.equal(can('file.delete.own', base('member', { ...agent, upload: true, isAuthor: false })), false)
+  assert.equal(can('file.delete.own', base('member', { ...agent, upload: true, inProject: false })), false)
+  /* An agent outside a token — a session — is not one. */
+  assert.equal(can('file.delete.own', base('member', { agent: true, upload: true })), false)
+  /* What holds everything else back holds this. */
+  assert.equal(can('file.delete.own', base('member', { ...agent, upload: true, readOnly: true })), false)
+  assert.equal(can('file.delete.own', base('member', { ...agent, upload: true, tokenLimited: true, outsideToken: true })), false)
+  assert.equal(can('file.delete.own', base('member', { ...agent, upload: true, plan: 'solo' })), false)
+  /* And somebody else's stays the right's, never a token's or an agent's. */
+  assert.equal(can('file.delete', base('member', { ...agent, upload: true, rights: ['task.delete', 'manage'] })), false)
+})
+
 /* Who a document is for: its author's, and whoever may edit somebody
    else's — never a tool's or an agent's. */
 test('choosing who reads a document is its author’s and its editors’', () => {

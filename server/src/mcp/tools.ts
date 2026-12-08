@@ -90,6 +90,12 @@ type Doc = { type: string; attrs?: Record<string, unknown>; content?: Doc[] }
 const REMEMBER_SAID =
   'Add what is worth keeping for your next runs with remember, one dated line at a time; the first line makes the document.'
 
+/* What may be deleted: an agent's own uploads, and nothing else — and to a
+   connection that only reads, nothing. */
+const DELETE_SAID =
+  "Nothing can be deleted through Tuff's tools but a file you uploaded yourself as an agent, which delete_file moves to the project's Recently Deleted; say so if asked to delete anything else, and the person can do it in Tuff."
+const NOTHING_DELETED_SAID = "Nothing can be deleted through Tuff's tools; say so if asked to delete, and the person can do it in Tuff."
+
 /*
  * Whether a task can start.
  * An agent going down `my_tasks` started a task that waited
@@ -135,10 +141,10 @@ An agent keeps a memory on each project: a document of its own notes from earlie
 
 Some agents take work only from the person who connected them. list_people says whether you can give each agent work (may_give_work): assigning a task to one that doesn't take it from you is refused, and mentioning it doesn't reach it.
 
-Nothing can be deleted through Tuff's tools; say so if asked to delete, and the person can do it in Tuff.`
+${DELETE_SAID}`
 
-/** The same, to a connection that only reads: nothing about writing a memory. */
-export const READ_ONLY_INSTRUCTIONS = INSTRUCTIONS.replace(` ${REMEMBER_SAID}`, '')
+/** The same, to a connection that only reads: nothing about writing a memory, nor about deleting its uploads. */
+export const READ_ONLY_INSTRUCTIONS = INSTRUCTIONS.replace(` ${REMEMBER_SAID}`, '').replace(DELETE_SAID, NOTHING_DELETED_SAID)
 
 type Tool = 'tasks' | 'posts' | 'files' | 'events'
 
@@ -159,6 +165,25 @@ const TYPES: Record<string, string> = {
   svg: 'text/plain',
 }
 const typeOf = (name: string) => TYPES[name.split('.').pop()?.toLowerCase() ?? ''] ?? 'application/octet-stream'
+
+/*
+ * What a picture's bytes start with, by the type its name gives it — so a
+ * picture whose bytes came back broken from a model is refused rather than
+ * kept as a file that will not open.
+ */
+const SIGNATURES: Record<string, (b: Uint8Array) => boolean> = {
+  'image/png': (b) => [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a].every((x, i) => b[i] === x),
+  'image/jpeg': (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff,
+  'image/gif': (b) => b[0] === 0x47 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x38,
+  'image/webp': (b) =>
+    b.length >= 12 &&
+    Buffer.from(b.subarray(0, 4)).toString('latin1') === 'RIFF' &&
+    Buffer.from(b.subarray(8, 12)).toString('latin1') === 'WEBP',
+}
+/* Base64 in either alphabet, with its padding at the end and any
+   whitespace: Node's decoder skips anything else without a word, and the
+   file comes out short. Two linear tests, not one pattern that backtracks. */
+const notBase64 = (s: string) => /[^A-Za-z0-9+/=_\s-]/.test(s) || /=\s*[^=\s]/.test(s)
 
 /*
  * Which tool a request is for, said on the first request each call makes —
@@ -2493,24 +2518,45 @@ export function tuffServer(given: Call, site: string, reader?: Reader, { readOnl
   /*
    * A file put into a project's Docs from what the agent holds: text as it
    * is, or anything else as base64. Through the same upload the screen uses,
-   * so its size ceiling and the workspace's storage line hold.
+   * so its size ceiling and the workspace's storage line hold. A file on
+   * the agent's own disk goes up by a command there instead, its bytes
+   * never through the model; and what does come through the model is
+   * refused when it is not what was meant.
    */
   made.upload_file = server.tool(
     'upload_file',
-    "Put a file into a project's Docs. Give text for a text file, or content_base64 for anything else. Answers with its id: to show it in a task, comment, document, post or message, pass the id in attachments, or write ![caption](file:<id>) on a line of its own.",
+    `Put a file into a project's Docs. Give text for a text file you wrote, or content_base64 for anything else with size, its length in bytes, so a copy cut short is refused rather than kept broken. For a file on your disk (a screenshot, a build) inside the folder you work in, do not copy its bytes here: run "$TUFF_UPLOAD" <path> --task <handle or id> from that folder in a shell where TUFF_UPLOAD is set (a run Tuff's runner started), or the upload command Tuff's plugin for Claude Code or Codex named when the session started — --project <id> in place of --task, --doc <document id> to put it in a document. It takes only a file inside the working folder, and prints the file's id. Either way, to show the file in a task, comment, document, post or message, pass the id in attachments, or write ![caption](file:<id>) on a line of its own.`,
     {
       project_id: z.uuid(),
       name: z.string().min(1).max(300),
       text: z.string().optional(),
       content_base64: z.string().optional(),
+      size: z.number().int().min(0).optional(),
     },
-    async ({ project_id, name, text: words, content_base64 }) => {
+    async ({ project_id, name, text: words, content_base64, size }) => {
       if ((words === undefined) === (content_base64 === undefined)) {
         throw new Error('Give either text or content_base64.')
       }
-      const bytes = words !== undefined ? new TextEncoder().encode(words) : Buffer.from(content_base64!, 'base64')
+      if (content_base64 !== undefined && notBase64(content_base64)) {
+        throw new Error(
+          'content_base64 has characters base64 does not, so the file would arrive broken. It was not uploaded: send it again, or upload it from disk.',
+        )
+      }
+      const bytes = words !== undefined ? new TextEncoder().encode(words) : new Uint8Array(Buffer.from(content_base64!, 'base64'))
+      if (size !== undefined && bytes.byteLength !== size) {
+        throw new Error(
+          `The content is ${bytes.byteLength} bytes and size says ${size}: it was cut or changed on the way, and was not uploaded. Upload it from disk, or send it again.`,
+        )
+      }
+      const type = typeOf(name)
+      const looks = SIGNATURES[type]
+      if (looks && !looks(bytes)) {
+        throw new Error(
+          `These bytes are not a ${type.slice('image/'.length).toUpperCase()} picture, so it would not open. It was not uploaded: upload it from disk, or send it again.`,
+        )
+      }
       const form = new FormData()
-      form.set('file', new File([bytes], name, { type: typeOf(name) }))
+      form.set('file', new File([bytes], name, { type }))
       const { id } = (await call(`/api/projects/${project_id}/uploads`, { method: 'POST', body: form })) as {
         id: string
       }
@@ -2654,10 +2700,34 @@ export function tuffServer(given: Call, site: string, reader?: Reader, { readOnl
   )
   /* ------------------------------------------------------- end of folders */
 
+  /*
+   * An agent taking back a file it uploaded.
+   * The screen's own delete: to the project's Recently Deleted for thirty
+   * days, never for good. `can()` lets an agent's token delete an upload of
+   * its own and nothing else; a refusal of somebody else's file is said in
+   * words, the endpoint's answer unchanged.
+   */
+  made.delete_file = server.tool(
+    'delete_file',
+    "Delete a file you uploaded yourself as an agent: a broken screenshot, one sent twice. It goes to the project's Recently Deleted, where a person can put it back for thirty days. Only your own uploads: not a document or a link, and nothing anybody else added.",
+    { file_id: z.uuid() },
+    async ({ file_id }) => {
+      try {
+        await call(`/api/files/${file_id}`, { method: 'DELETE' })
+      } catch (e) {
+        if (String((e as Error).message).startsWith('forbidden:'))
+          throw new Error('forbidden: You can delete only a file you uploaded yourself as an agent. A person can delete this one in Tuff.')
+        throw e
+      }
+      return brief({ ok: true, id: file_id, deleted: true, restorable_days: 30 })
+    },
+  )
+
   /* Said of each tool, for the agent and for whoever reviews a listing of
      it: a title a person reads, and whether it only reads, adds, or changes
-     what is there. Nothing here deletes — a token cannot — and nothing
-     reaches outside the workspace. */
+     what is there. One deletes — `delete_file`, an agent's own upload, to
+     Recently Deleted; a person's token is
+     refused it — and nothing reaches outside the workspace. */
   for (const [name, said] of Object.entries(ABOUT)) {
     made[name]?.update({ title: said.title, annotations: { ...said, openWorldHint: false } })
   }
@@ -2743,4 +2813,7 @@ export const ABOUT: Record<string, { title: string; readOnlyHint: boolean; destr
   create_folder: { title: 'Make a folder', ...adds },
   list_folder: { title: 'List a folder', ...reads },
   move_file: { title: 'Move a file', ...changes },
+  /* An agent's own upload to Recently Deleted: destructive, and the same
+     call twice leaves it where the first did. */
+  delete_file: { title: 'Delete a file you uploaded', readOnlyHint: false, destructiveHint: true, idempotentHint: false },
 }

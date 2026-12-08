@@ -29,6 +29,7 @@ import {
   tokenFile,
   tokenOf,
   tokenServer,
+  uploadSaid,
 } from '../src/hook.js'
 import { childEnv } from '../src/run.js'
 import { tmp } from './helpers.js'
@@ -857,8 +858,7 @@ test('SessionStart says how many tasks have a scheduled run waiting, in fixed wo
   assert.deepEqual(out, {
     hookSpecificOutput: {
       hookEventName: 'SessionStart',
-      additionalContext:
-        "Tuff: 2 of your tasks have a scheduled run waiting. Call my_tasks, do each one's work again now, then mark_read its note_id.",
+      additionalContext: `${uploadSaid()}\nTuff: 2 of your tasks have a scheduled run waiting. Call my_tasks, do each one's work again now, then mark_read its note_id.`,
     },
   })
   assert.deepEqual(
@@ -871,30 +871,31 @@ test('SessionStart says how many tasks have a scheduled run waiting, in fixed wo
   const one = await handle(codex(t.cwd, { hook_event_name: 'SessionStart', source: 'startup' }), t.ctx({ argv: CODEX }))
   assert.equal(
     one.hookSpecificOutput.additionalContext,
-    'Tuff: 1 of your tasks has a scheduled run waiting. Call my_tasks, do its work again now, then mark_read its note_id.',
+    `${uploadSaid()}\nTuff: 1 of your tasks has a scheduled run waiting. Call my_tasks, do its work again now, then mark_read its note_id.`,
   )
 })
 
-test('SessionStart says nothing with no scheduled run waiting, when Tuff cannot be read, for a subagent, or once the token was refused', async () => {
+test('SessionStart says only the upload command with no scheduled run waiting, when Tuff cannot be read and to a subagent, and nothing once the token was refused', async () => {
   const t = setup({
     answer: { notifications: [{ kind: 'mention', object_type: 'task', object_id: '0b6f3f9e-4c2a-4f7e-9d1a-2a7c5e8b9f01' }] },
   })
   const start = (extra = {}) => handle(claude(t.cwd, { hook_event_name: 'SessionStart', source: 'startup', ...extra }), t.ctx())
-  assert.equal(await start(), null)
+  const only = { hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: uploadSaid() } }
+  assert.deepEqual(await start(), only)
   t.tuff.answer = { stop: false }
-  assert.equal(await start(), null)
+  assert.deepEqual(await start(), only)
   t.tuff.raw = 'not json'
-  assert.equal(await start(), null)
+  assert.deepEqual(await start(), only)
   t.tuff.raw = null
   t.tuff.status = 500
-  assert.equal(await start(), null)
+  assert.deepEqual(await start(), only)
   t.tuff.status = 200
   t.tuff.throws = new Error('offline')
-  assert.equal(await start(), null)
+  assert.deepEqual(await start(), only)
   t.tuff.throws = null
   const asked = t.calls.length
   t.tuff.answer = { notifications: [{ kind: 'scheduled', object_type: 'task', object_id: '0b6f3f9e-4c2a-4f7e-9d1a-2a7c5e8b9f01' }] }
-  assert.equal(await start({ agent_id: A, agent_type: 'general-purpose' }), null)
+  assert.deepEqual(await start({ agent_id: A, agent_type: 'general-purpose' }), only)
   assert.equal(t.calls.length, asked, 'a subagent asks nothing')
   /* A token a hook may not send for: the session stops asking, at its start too. */
   t.tuff.status = 403

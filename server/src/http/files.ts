@@ -1195,13 +1195,6 @@ files.patch('/files/:id', async (c) => {
   return c.json({ ok: true, ...result })
 })
 
-/*
- * Whether this actor may delete a row in Docs, and so put it back.
- * Your own, as being on the project lets you
- * write it; somebody else's, `file.delete`, which the right that deletes
- * others' tasks grants. Never through a token, your own included: deleting
- * is one of the things a tool acting for somebody does not do.
- */
 /* Whether the file was sent in a room with chosen people — or a room of no
    project — whose files the project's feed never names. Read as a column
    of `file f`. */
@@ -1215,9 +1208,15 @@ function mayShare(ctx: AuthContext, authorId: string, projectId: string, editing
   return allowIn(ctx, 'file.share', projectId, { isAuthor: authorId === ctx.actorId, ...editingOf(ctx, editing) })
 }
 
-function mayDelete(ctx: AuthContext, authorId: string, projectId: string): boolean {
-  if (ctx.viaMcp) return false
-  if (authorId === ctx.actorId) return allowIn(ctx, 'content.edit.own', projectId, { isAuthor: true })
+/*
+ * Whether this actor may delete a row in Docs.
+ * Your own, `file.delete.own`: as being on the project lets you write it,
+ * and through a token only an agent's own upload;
+ * somebody else's, `file.delete`, which the right that deletes others'
+ * tasks grants and no token holds. Both are `can()`'s answer, nothing here.
+ */
+function mayDelete(ctx: AuthContext, row: { author_id: string; upload: boolean }, projectId: string): boolean {
+  if (row.author_id === ctx.actorId) return allowIn(ctx, 'file.delete.own', projectId, { isAuthor: true, upload: row.upload })
   return allowIn(ctx, 'file.delete', projectId)
 }
 
@@ -1231,12 +1230,16 @@ files.delete('/files/:id', async (c) => {
   const ctx = c.get('ctx')
   const id = c.req.param('id')
   const result = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
-    const [row] = await tx<{ author_id: string; project_id: string | null; name: string; chosen: boolean; dir: boolean }[]>`
-      select f.author_id, f.project_id, f.name, ${apart(tx)} as chosen, ${dirOf(tx)} as dir from file f
+    const [row] = await tx<
+      { author_id: string; project_id: string | null; name: string; chosen: boolean; dir: boolean; upload: boolean }[]
+    >`
+      select f.author_id, f.project_id, f.name, ${apart(tx)} as chosen, ${dirOf(tx)} as dir,
+             f.storage_key is not null as upload
+      from file f
       where f.id = ${id} and f.workspace_id = ${ctx.workspaceId} and f.deleted_at is null
       for update of f`
     if (!row?.project_id) return 'missing' as const
-    if (!mayDelete(ctx, row.author_id, row.project_id)) return 'forbidden' as const
+    if (!mayDelete(ctx, row, row.project_id)) return 'forbidden' as const
     /* Who did it, so only they — or whoever may delete anybody's — take it
        back: an author undoing a manager's delete a week later would bring
        back a link the manager took down. */

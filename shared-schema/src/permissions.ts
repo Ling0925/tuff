@@ -120,6 +120,14 @@ export const Action = z.enum([
    */
   'file.delete',
   /*
+   * Deleting a row in Docs one wrote oneself.
+   * A person, in person, as they may write it (`content.edit.own`). Through
+   * a token or as an agent, only an agent through its own token, and only
+   * an upload: an agent taking back a file it sent, never a document
+   * people may have written in since, a link or a folder.
+   */
+  'file.delete.own',
+  /*
    * An event — the fifth entity. Made by whoever
    * may make a task here (the `task.create` right), and deleted as a task
    * is: one's own as one's own words, somebody else's with `task.delete`.
@@ -564,6 +572,12 @@ export type PermissionInput = {
   joined?: boolean
   /** Whether the actor authored the object. */
   isAuthor?: boolean
+  /**
+   * Whether the row in Docs in question is an upload — bytes somebody put
+   * there — rather than a written document, a link or a folder. Read by
+   * `file.delete.own`: an agent takes back only an upload of its own.
+   */
+  upload?: boolean
   /**
    * What this person was given on the project in question.
    *
@@ -1087,6 +1101,21 @@ export function can(action: Action, input: PermissionInput): boolean {
   if (input.tokenLimited && (input.outsideToken || NEVER_A_LIMITED_TOKEN.includes(action))) return false
 
   if (action === 'agent.use') return true
+  /*
+   * A row in Docs one wrote oneself, thrown away.
+   * Asked here, after the plan, a read-only connection and a token kept to
+   * other projects have said no. A person in person, as they may write it.
+   * Through a token or as an agent, only an agent through its own token,
+   * and only an upload: a person's token still deletes nothing, and a
+   * document the agent wrote may hold other people's words since. Never
+   * GitHub or an import acting as somebody.
+   */
+  if (action === 'file.delete.own') {
+    if (input.isAuthor !== true) return false
+    const tool = input.agent === true || input.viaMcp === true || input.viaTool === true
+    if (tool && !(input.agent === true && input.viaMcp === true && input.upload === true)) return false
+    return can('content.edit.own', input)
+  }
   /* A change at all: everybody who is somebody — a read-only connection was
      refused above. */
   if (action === 'write') return role === 'owner' || role === 'member'
