@@ -318,10 +318,10 @@ workspaces.get('/my/tasks', async (c) => {
              -- Your own reminder on it, by the key the table is kept by.
              (select r.at from task_reminder r where r.task_id = t.id and r.actor_id = ${ctx.actorId}) as reminder_at,
              -- Whether something it waits on is not done yet, of what this
-             -- reader can see: the table's policy hides a relation whose
+             -- reader can see, on a task not itself done: the table's policy hides a relation whose
              -- other end is out of sight. One probe of task_block's key a
              -- row, in this query.
-             exists (select 1 from task_block tb
+             t.completed_at is null and exists (select 1 from task_block tb
                      join task b on b.id = tb.blocker_id
                      join project bp on bp.id = b.project_id
                      where tb.task_id = t.id and b.deleted_at is null and b.completed_at is null

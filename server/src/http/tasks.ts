@@ -1353,9 +1353,9 @@ tasks.get('/tasks/:id', async (c) => {
         subscribed: Boolean(watched[0]),
         my_reminder,
         ...related,
-        /* Whether any of what it waits on is not done — from the list just
-           read, readable ones only. */
-        blocked: related.blocked_by.some((b) => b.completed_at === null),
+        /* Whether any of what it waits on is not done, on a task not itself
+           done — from the list just read, readable ones only. */
+        blocked: t.completed_at === null && related.blocked_by.some((b) => b.completed_at === null),
       },
       feedback,
       steps,

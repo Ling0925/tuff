@@ -324,6 +324,14 @@ test('a task says whether it is blocked, on My Tasks and on its own read, and th
   // The other tabs read the same columns.
   const made = (await get('/api/my/tasks?tab=created', s.token)).body.tasks as J[]
   assert.equal(made.find((t) => t.id === second.id)?.blocked, true)
+  // Finished, it waits on nothing, whatever its blockers are: a call.
+  assert.equal((await patch(`/api/tasks/${second.id}`, s.token, { completed: true })).status, 200)
+  assert.equal(await own(second.id, s.token), false)
+  const done = (await get('/api/my/tasks?tab=created', s.token)).body.tasks as J[]
+  const doneRow = done.find((t) => t.id === second.id)
+  if (doneRow) assert.equal(doneRow.blocked, false)
+  assert.equal((await patch(`/api/tasks/${second.id}`, s.token, { completed: false })).status, 200)
+  assert.equal(await own(second.id, s.token), true)
 
   // The agent: my_tasks and read_task say what the endpoints say.
   const token = (await post('/api/tokens', s.token, { name: 'Claude Code' })).body.token as string
