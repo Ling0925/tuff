@@ -245,6 +245,9 @@ export const ERRORS_FR: Record<string, string> = {
   'Only a question with choices is answered.': 'Seule une question à choix peut recevoir une réponse.',
   'No such choice.': 'Ce choix n’existe pas.',
   'Someone already answered this question.': 'Quelqu’un a déjà répondu à cette question.',
+  'This agent takes written answers only from the people it takes work from. Choose one of its answers.':
+    'Cet agent n’accepte de réponses écrites que des personnes dont il prend le travail. Choisissez une de ses réponses.',
+  'An approval is answered with a choice.': 'Une approbation se répond par un choix.',
   'Only an agent asks a question with choices.': 'Seul un agent pose une question à choix.',
   'No one who can see this task can be asked.': 'Personne qui voit cette tâche ne peut être interrogé.',
   /* An agent's approval. */
@@ -820,6 +823,9 @@ export const ERRORS_PT: Record<string, string> = {
   'Only a question with choices is answered.': 'Só uma pergunta com opções pode ser respondida.',
   'No such choice.': 'Essa opção não existe.',
   'Someone already answered this question.': 'Alguém já respondeu a esta pergunta.',
+  'This agent takes written answers only from the people it takes work from. Choose one of its answers.':
+    'Este agente só aceita respostas escritas das pessoas de quem recebe trabalho. Escolha uma das respostas dele.',
+  'An approval is answered with a choice.': 'Uma aprovação é respondida com uma opção.',
   'Only an agent asks a question with choices.': 'Só um agente faz uma pergunta com opções.',
   'No one who can see this task can be asked.': 'Ninguém que possa ver esta tarefa pode ser consultado.',
   /* An agent's approval. */
