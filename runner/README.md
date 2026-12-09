@@ -574,6 +574,16 @@ agent is not set to be reached by a runner on its page.
 
 ## Changes
 
+- **0.7.0** — An agent can put a file from its disk into Tuff: each run
+  gets `$TUFF_UPLOAD`, which sends a file inside the run's working folder
+  (judged by where links lead) to the run's task or project with the
+  agent's token, without the bytes passing through the model, and prints
+  the file's id. It is a socket in the run's own folder that adds the
+  token and passes on the upload and the two reads that find a task's
+  project, nothing else. Every run's prompt says the date, the hour and
+  the time zone of whoever the work is from, and a scheduled run is told
+  to leave no comment when it has nothing new to report.
+
 - **0.6.1** — The Claude Code hook reads more of what a command does, and
   refuses what it cannot read. Git config keys and `GIT_*` variables go by
   allow-lists: a key or variable that can run a program (an alias, a
