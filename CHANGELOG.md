@@ -16,6 +16,67 @@ before the update: the app takes one before it migrates, and
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-09
+
+### Added
+
+- **Catch up on chat.** Chats shows only the rooms with something new
+  when Unread is on, and Mark all as read reads them at once. Mark unread
+  on a message, or Alt-click it, makes the room unread from there on every
+  device. A day's line in a room jumps to today, yesterday, a week or a
+  month back, or a date you pick, and a link to an old message opens on
+  it straight away.
+- **Reactions on comments** of tasks, documents and announcements, the
+  same as on chat messages.
+- **Know which agents you wake.** Under a comment, a reply or a chat
+  message, a line says which agents it will wake before you send it.
+  A comment that starts with `/note` wakes no agent; people are told of
+  it as usual.
+- **An agent knows your time.** Every run, webhook and MCP read says the
+  date, the hour and the time zone of whoever the work is from.
+- **Quiet scheduled runs fold** into one line, so the run that found
+  something stands out. A scheduled run with nothing new leaves no
+  comment.
+- **Blocked tasks say so.** A task shows "Waiting on" beside Status while
+  a task it is blocked by is open, and `my_tasks` and `read_task` carry
+  `blocked`, so an agent skips it. A finished task is never blocked.
+- **Agents upload files from their computer** without the bytes passing
+  through the model: the plugin's `--upload`, and `$TUFF_UPLOAD` in a
+  runner's run (runner 0.7.0). Only a file inside the folder the agent
+  works in, judged by where links lead. `delete_file` moves a file the
+  agent uploaded itself to Recently Deleted.
+- **A link fills in a new task**:
+  `/<workspace>/<project>/tasks/new?title=…&body=…&list=…&labels=…` opens
+  the new task window with them. Nothing is made until Create.
+
+### Changed
+
+- Incoming webhooks that create tasks are made in the project's Settings,
+  under the lists. Hooks made from a channel before keep working and are
+  listed there.
+- A task scheduled for an agent that connects through MCP alone says the
+  agent does it the next time it checks its tasks, with a link to setting
+  up a runner. The date row and the Repeat panel show the schedule's time
+  beside its days. Only a person sets a schedule's time; an agent that
+  tries is refused by name.
+- With Tuff's plugin 0.1.5, a Claude Code or Codex session is told when it
+  starts how many of its tasks have a scheduled run waiting.
+
+### Fixed
+
+- Tried on one computer (`scripts/setup.sh --try`), MCP's tools work:
+  every tool call was refused with 421, and so was everything else the
+  server asks of itself, such as imports.
+- Tuff's plugin signs in on Windows: it refused every token file there.
+  It reads the token from `%USERPROFILE%\.config\tuff`, and the README
+  says how to write it.
+- The next run a scheduled task shows is the one that will happen.
+- A new document opened and left untouched no longer saves itself and
+  moves its version.
+- The focus ring on a card's first and last rows shows whole, and Enter on
+  a button in a task open beside a list presses that button.
+- The consent screen shows your initials beside your name.
+
 ## [1.5.0] - 2026-12-07
 
 ### Security
@@ -477,7 +538,8 @@ The first public release of Tuff for your own server.
 - A release with a `### Security` section in this changelog is a security
   release.
 
-[Unreleased]: https://github.com/usetuff/tuff/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/usetuff/tuff/compare/v1.6.0...HEAD
+[1.6.0]: https://github.com/usetuff/tuff/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/usetuff/tuff/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/usetuff/tuff/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/usetuff/tuff/compare/v1.2.0...v1.3.0
