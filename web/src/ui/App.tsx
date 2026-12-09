@@ -1062,6 +1062,10 @@ export function App() {
                 waiting={listed.reduce((n, r) => (r.hidden ? n : n + roomCount(r).count), 0)}
                 here={me.workspace.id}
                 onGo={goTab}
+                /* The same maker More offers, and the same condition: a task
+                   may be made where this person can make one, or where there
+                   is a project to make the first one in. */
+                onMake={me.can.includes('task.create') || projects.length > 0 ? () => setMaking(true) : undefined}
               />
             )}
           </div>
