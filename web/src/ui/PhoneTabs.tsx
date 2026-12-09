@@ -20,8 +20,9 @@ import { edition } from '../edition.jsx'
  * behind a button in the bar's far corner; below 640 it is this instead,
  * and the drawer is a tablet's.
  *
- * Making a task is not a place either, so it is the other circle: the
- * accent one, standing on the capsule's other side. It used to be a row
+ * Making a task is not a place either, so it is not a fifth tab: it is the
+ * small accent disc at the head of the same capsule, inside the places
+ * rather than in a circle of its own beside them. It used to be a row
  * inside More, three presses from a list and named nowhere on the screen —
  * the one thing on a phone that somebody does many times a day, folded in
  * with the workspace's settings. It stands on every screen the tabs are on,
@@ -99,8 +100,8 @@ export function PhoneTabs({
         </span>
         {/* The word close under its glyph, one mark rather than two, and
            what is not lit steps back to the second ink — the phone's own
-           tabs, measured. Below 360 the row has the two circles as well as
-           the four places, and four words no longer fit between them: the
+           tabs, measured. Below 360 the capsule holds the maker as well as
+           the four places, and four words no longer fit beside it: the
            glyphs stay and the words go, as the tool bar's own rule has it.
            Read by a screen reader, and out of the row's way. */}
         <span className="max-[359px]:sr-only truncate text-badge leading-3 font-medium">{label}</span>
@@ -114,47 +115,52 @@ export function PhoneTabs({
       className="pointer-events-none fixed inset-x-0 bottom-0 z-30 flex items-end gap-2 px-4"
       style={{ paddingBottom: 'var(--foot-gap)' }}
     >
-      {/* Making a task, the mirror of Search: not a place, and the one thing
-          here that is an action rather than a door. Accent because on a
-          phone it is the action — the bar, the board and the palette all
-          have a maker of their own, and this is the one that is always on
-          the screen. */}
-      {onMake && (
-        <Glass tone="accent" radius={32} className="pointer-events-auto flex size-16 shrink-0">
+      <Glass radius={32} className="pointer-events-auto relative flex h-16 min-w-px flex-1 items-stretch p-1">
+        {/* Making a task, at the head of the places and smaller than them.
+            Accent because on a phone it is the action — the bar, the board
+            and the palette all have a maker of their own, and this is the
+            one that is always on the screen. Forty-four to press and
+            thirty-six to see: a thumb's target, and a disc rather than a
+            fifth thing the size of a place. */}
+        {onMake && (
           <button
             type="button"
             data-testid="tab-new-task"
             aria-label={MAKE.newTask}
             title={MAKE.newTask}
             onClick={onMake}
-            className="flex size-full items-center justify-center rounded-full"
+            className="my-auto ml-1 flex size-11 shrink-0 items-center justify-center rounded-full"
           >
-            <Icon name="plusThin" size={22} />
+            <span className="flex size-9 items-center justify-center rounded-full bg-accent" style={{ color: 'var(--on-accent)' }}>
+              <Icon name="plusThin" size={18} />
+            </span>
           </button>
-        </Glass>
-      )}
-      <Glass radius={32} className="pointer-events-auto relative flex h-16 min-w-px flex-1 items-stretch p-1">
-        {/* The lit tab's own lighter capsule. It slides to the tab pressed
-            rather than reappearing under it — the one motion in the row,
-            and the story of a single thing moving rather than two
-            blinking. Gone when what is lit is Search. */}
-        <span
-          aria-hidden
-          data-tab-lens
-          className="absolute top-1 bottom-1 left-1 rounded-full motion-safe:transition-[transform,opacity] motion-safe:duration-200 bg-track"
-          style={{
-            width: 'calc((100% - 8px) / 4)',
-            transform: `translateX(${Math.max(lit, 0) * 100}%)`,
-            opacity: lit < 0 ? 0 : 1,
-            transitionTimingFunction: 'var(--ease-out)',
-          }}
-        />
-        {/* "Tasks": the tab is a word under a glyph, and "My" is what the
-            glyph already says — they are the ones on you. */}
-        {tab(0, 'tasks', W.tasks)}
-        {tab(1, 'folder', HEADS.projects)}
-        {tab(2, 'bubble', W.chat, waiting)}
-        {tab(3, 'ellipsis', W.more, 0, elsewhere)}
+        )}
+        {/* The four places, and a lens of their own: the maker beside them
+            is an action, so it is not a fifth slot for the light to sit in. */}
+        <div className="relative flex min-w-px flex-1 items-stretch">
+          {/* The lit tab's own lighter capsule. It slides to the tab pressed
+              rather than reappearing under it — the one motion in the row,
+              and the story of a single thing moving rather than two
+              blinking. Gone when what is lit is Search. */}
+          <span
+            aria-hidden
+            data-tab-lens
+            className="absolute inset-y-0 left-0 rounded-full motion-safe:transition-[transform,opacity] motion-safe:duration-200 bg-track"
+            style={{
+              width: 'calc(100% / 4)',
+              transform: `translateX(${Math.max(lit, 0) * 100}%)`,
+              opacity: lit < 0 ? 0 : 1,
+              transitionTimingFunction: 'var(--ease-out)',
+            }}
+          />
+          {/* "Tasks": the tab is a word under a glyph, and "My" is what the
+              glyph already says — they are the ones on you. */}
+          {tab(0, 'tasks', W.tasks)}
+          {tab(1, 'folder', HEADS.projects)}
+          {tab(2, 'bubble', W.chat, waiting)}
+          {tab(3, 'ellipsis', W.more, 0, elsewhere)}
+        </div>
       </Glass>
       <Glass radius={32} className="pointer-events-auto flex size-16 shrink-0">
         <button

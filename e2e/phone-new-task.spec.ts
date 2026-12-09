@@ -6,9 +6,9 @@ import { backFromMade, login } from './helpers.js'
  *
  * It used to be a row inside More, three presses from a list and named
  * nowhere on the screen — the one thing somebody does many times a day,
- * folded in with the workspace's settings. It is the accent circle at the
- * foot now, beside the places rather than among them, mirroring Search: an
- * action is not a place.
+ * folded in with the workspace's settings. It is the small accent disc at
+ * the head of the places now, inside their capsule: an action is not a
+ * place, so it is not a fifth tab.
  */
 test('a phone makes a task from the + at its foot', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
@@ -20,11 +20,14 @@ test('a phone makes a task from the + at its foot', async ({ page }) => {
   const box = (await add.boundingBox())!
   expect(box.width).toBeGreaterThanOrEqual(44)
   expect(box.height).toBeGreaterThanOrEqual(44)
-  /* A circle of its own on the places' left, not a fifth place inside them,
-     and standing on the same line as the circle on the other side. */
-  const places = (await page.locator('[data-phone-tabs] > div').nth(1).boundingBox())!
-  expect(box.x + box.width).toBeLessThanOrEqual(places.x)
-  expect(Math.abs(box.y + box.height - (places.y + places.height))).toBeLessThanOrEqual(2)
+  /* Inside the places' capsule, at their head, and to the left of the
+     first place rather than sharing its slot. */
+  const capsule = (await page.locator('[data-phone-tabs] > div').first().boundingBox())!
+  expect(box.x).toBeGreaterThan(capsule.x)
+  expect(box.y).toBeGreaterThanOrEqual(capsule.y)
+  expect(box.y + box.height).toBeLessThanOrEqual(capsule.y + capsule.height)
+  const first = (await page.getByTestId('tab-my').boundingBox())!
+  expect(box.x + box.width).toBeLessThanOrEqual(first.x)
 
   await add.click()
   const title = page.getByTestId('new-title')
