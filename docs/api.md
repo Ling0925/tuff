@@ -4074,8 +4074,9 @@ hold, with an optional `size`, the file's length in bytes: refused when the
 decoded content is another length, when `content_base64` holds what base64
 does not, and when a `.png`, `.jpg`, `.gif` or `.webp` name is given bytes
 without that format's signature; a file in the folder the agent works in goes by the
-upload command instead (`--upload` in the plugin's hook, `"$TUFF_UPLOAD"`
-in a runner's run), which sends its bytes to the same endpoint with the
+upload command instead (`--upload` in the plugin's hook; in a runner's
+run the program its prompt names, by its path under Claude Code or as
+`"$TUFF_UPLOAD"`), which sends its bytes to the same endpoint with the
 agent's token and never through the model;
 `delete_file { file_id }` — `DELETE /api/files/:id` for an agent's own
 upload, moved to the project's Recently Deleted for thirty days, answering

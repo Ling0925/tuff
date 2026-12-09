@@ -16,6 +16,30 @@ before the update: the app takes one before it migrates, and
 
 ## [Unreleased]
 
+### Security
+
+- The runner's hook for Claude Code (runner 0.7.1) refuses a command
+  whenever it cannot get the runner's answer: the runner judges each call
+  behind a socket of the run's own, and the hook, `/bin/sh` and `curl`,
+  lets a command by only on the runner's allow. `curl` is needed on Linux
+  for Claude Code's runs and for the upload command, which the runner now
+  checks and sends itself. Under Claude Code the upload is let by only by
+  its path, written out, as the run's prompt gives it, never through the
+  `TUFF_UPLOAD` variable, which a command could rename. The guard's socket
+  and the upload program are in folders the runner watches: a run that
+  changes either is stopped at once. Claude Code's own settings,
+  snapshots and `~/.claude.json` are guarded, its memory is not. The
+  hook knows your home and follows every `cd`, so `cd ~` and a climb
+  out of the memory folder no longer hide a write to those files; it
+  refuses reading the GitHub token's files after a `cd`, writing the
+  files that send git to another folder's config (`.git/commondir` and
+  its kind), and removing or changing the runner's own folders by their
+  other name or a glob. A path is followed as the disk follows it, so a
+  link and then `..` no longer hide where a write lands, and a recursive
+  search through a link to `~/.config` is refused; unpacking an archive
+  or applying a patch into your home or Claude Code's folders is
+  refused, and in a project's own folder still works.
+
 ## [1.6.0] - 2026-12-09
 
 ### Added

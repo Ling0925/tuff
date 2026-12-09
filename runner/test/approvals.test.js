@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
-import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 import { after, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import {
@@ -14,6 +15,7 @@ import {
   gitLock,
   gitLockVars,
   guardsPath,
+  hookCommand,
   hookSettings,
   lockArgVars,
   namesGuarded,
@@ -24,7 +26,9 @@ import {
   refused,
 } from '../src/approvals.js'
 import { argv, prompt } from '../src/fields.js'
+import { HERE, judge, MOST, UNREADABLE } from '../src/guard.js'
 import { parseCodexToml } from '../src/mcp.js'
+import { runRoom } from '../src/proxy.js'
 import { childEnv } from '../src/run.js'
 import { aRun } from './helpers.js'
 
@@ -170,36 +174,39 @@ test('the claim opens only the runner’s own kinds: anything else it says is dr
   assert.deepEqual(allowedKinds(null), [])
   assert.deepEqual(allowedKinds([{ toString: () => 'git.push' }]), [])
   const settings = JSON.parse(
-    hookSettings('/opt/runner/src/guard.js', ['git.push', "x'; rm -rf / #"], { node: '/usr/bin/node', electron: false }),
+    hookSettings('/var/folders/x/T/tuff-runner-a/run.sock', { node: '/Applications/Tuff.app/Contents/Frameworks/Tuff Helper' }),
   )
   assert.equal(settings.hooks.PreToolUse[0].matcher, 'Bash|Edit|Write|MultiEdit|NotebookEdit')
   assert.equal(settings.disableAllHooks, false, 'a project saying hooks off loses to the flag’s settings')
-  assert.equal(settings.hooks.PreToolUse[0].hooks[0].command, "'/usr/bin/node' '/opt/runner/src/guard.js' --allowed=git.push")
-  const app = JSON.parse(hookSettings("/Applications/Tuff's.app/guard.js", [], { node: '/Applications/Tuff.app/Tuff', electron: true }))
-  assert.equal(
-    app.hooks.PreToolUse[0].hooks[0].command,
-    "ELECTRON_RUN_AS_NODE=1 '/Applications/Tuff.app/Tuff' '/Applications/Tuff'\\''s.app/guard.js' --allowed=",
-  )
+  const hook = settings.hooks.PreToolUse[0].hooks[0]
+  assert.equal(hook.timeout, 10)
+  /* The socket is the hook's one word from outside, and it is quoted: the run's kinds are the runner's, never on the line. */
+  assert.match(hook.command, /^\/bin\/sh -c '.*' tuff-guard '\/var\/folders\/x\/T\/tuff-runner-a\/run\.sock'$/)
+  assert.doesNotMatch(hook.command, /ELECTRON_RUN_AS_NODE|Tuff Helper|--allowed/)
+  assert.match(hookCommand("/tmp/o'neil/run.sock"), / tuff-guard '\/tmp\/o'\\''neil\/run\.sock'$/)
 })
 
 test('Claude Code is started with the hook and its own rules; an approved kind loses its rule', () => {
-  const shut = argv('claude', { prompt: 'P', preset: 'trusted', guard: '/opt/runner/src/guard.js' })
+  const shut = argv('claude', { prompt: 'P', preset: 'trusted', guard: '/tmp/tuff-runner-a/run.sock' })
   assert.ok(shut.includes('--disallowedTools=mcp__plugin_tuff_tuff__*,Bash(git push:*),Bash(git send-pack:*),Bash(gh pr merge:*)'))
   const hook = shut.find((a) => a.startsWith('--settings='))
   assert.ok(hook, 'the hook, under trusted too')
-  assert.match(hook, /--allowed=","timeout"/)
-  const open = argv('claude', { prompt: 'P', preset: 'careful', guard: '/opt/runner/src/guard.js', allowed: ['git.push', 'nonsense'] })
+  assert.match(hook, / tuff-guard '\/tmp\/tuff-runner-a\/run\.sock'","timeout":10/)
+  const open = argv('claude', { prompt: 'P', preset: 'careful', guard: '/tmp/tuff-runner-a/run.sock', allowed: ['git.push', 'nonsense'] })
   assert.ok(open.includes('--disallowedTools=mcp__plugin_tuff_tuff__*,Bash(gh pr merge:*)'))
-  assert.match(
-    open.find((a) => a.startsWith('--settings=')),
-    /--allowed=git\.push"/,
+  assert.ok(open.some((a) => a.startsWith('--settings=')))
+  assert.ok(!argv('claude', { prompt: 'P', preset: 'careful', guard: 'relative/run.sock' }).some((a) => a.startsWith('--settings=')))
+  assert.ok(
+    argv('claude', { prompt: 'P', preset: 'careful', guard: `\\\\.\\pipe\\tuff-run-${'a'.repeat(48)}` }).some((a) =>
+      a.startsWith('--settings='),
+    ),
+    'a Windows pipe the runner named',
   )
-  assert.ok(!argv('claude', { prompt: 'P', preset: 'careful', guard: 'relative/guard.js' }).some((a) => a.startsWith('--settings=')))
   /* Git's lock in the flag's own env, above a project's a file of the hosted service — its own pair and
      the count only: the person's pairs stay in the inherited environment, off the command line (`ps`). */
   const env = lockArgVars({ GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'http.extraHeader', GIT_CONFIG_VALUE_0: 'Authorization: secret' }, [])
   const withLock = JSON.parse(
-    argv('claude', { prompt: 'P', preset: 'trusted', guard: '/opt/runner/src/guard.js', lockEnv: env })
+    argv('claude', { prompt: 'P', preset: 'trusted', guard: '/tmp/tuff-runner-a/run.sock', lockEnv: env })
       .find((a) => a.startsWith('--settings='))
       .slice('--settings='.length),
   )
@@ -289,24 +296,107 @@ test('git’s own lock refuses every push from any CLI, and lets fetch through',
     assert.equal(childEnv({ PATH: '/bin' }, cli, 'tok').GIT_CONFIG_KEY_0, `url.${LOCK_SCHEME}::.pushInsteadOf`, cli)
 })
 
-test('the hook answers Claude Code as Claude Code reads it', () => {
-  const guard = fileURLToPath(new URL('../src/guard.js', import.meta.url))
-  const call = (input, allowed = '') =>
-    spawnSync(process.execPath, [guard, `--allowed=${allowed}`], {
-      input: typeof input === 'string' ? input : JSON.stringify(input),
-      encoding: 'utf8',
+/* Claude Code's JSON, judged as the run's room judges it (`judge` in `guard.js`): `{ allow }` or `{ deny }`. */
+const judged = (input, rules = {}) => judge(typeof input === 'string' ? input : JSON.stringify(input), rules)
+
+/* The hook's command as Claude Code runs it — `sh -c`, the JSON on its standard input — with its exit code and what it said. */
+const hooked = (command, input) =>
+  new Promise((done) => {
+    const child = spawn('/bin/sh', ['-c', command], { stdio: ['pipe', 'pipe', 'pipe'], env: { PATH: process.env.PATH } })
+    let out = ''
+    let err = ''
+    child.stdout.on('data', (d) => (out += d))
+    child.stderr.on('data', (d) => (err += d))
+    child.on('close', (code) => done({ code, out, err }))
+    child.stdin.on('error', () => {})
+    child.stdin.end(typeof input === 'string' ? input : JSON.stringify(input))
+  })
+
+test('the hook answers Claude Code as Claude Code reads it: exit 0 only on the runner’s allow, exit 2 with the reason on anything else', async () => {
+  const work = mkdtempSync(join(tmpdir(), 'tuff-hook-'))
+  dirs.push(work)
+  const room = runRoom({ server: 'http://127.0.0.1:9', token: 'tok', root: tmpdir(), work })
+  try {
+    assert.equal(await room.ready, true)
+    const settings = JSON.parse(hookSettings(room.socket))
+    const command = settings.hooks.PreToolUse[0].hooks[0].command
+    /* No Node and no Electron: the Mac app's Helper cannot run a script (the RunAsNode fuse). */
+    assert.doesNotMatch(command, /ELECTRON_RUN_AS_NODE/)
+    assert.ok(!command.includes(process.execPath), 'not the runner’s own executable')
+    assert.doesNotMatch(command, /\bnode\b/)
+    assert.match(command, /^\/bin\/sh -c '/)
+    assert.ok(command.includes('/usr/bin/curl') && command.includes(' -q '), 'curl by its path, its rc file unread')
+    const call = (input) => hooked(command, input)
+    /* Before the run's rules are given, every call is refused. */
+    const early = await call({ tool_name: 'Bash', tool_input: { command: 'git status' } })
+    assert.equal(early.code, 2)
+    assert.match(early.err, /not ready/)
+    room.guard({ allowed: [] })
+    const denied = await call({ tool_name: 'Bash', tool_input: { command: 'cd site && git push origin HEAD:main' } })
+    assert.equal(denied.code, 2)
+    assert.equal(denied.out, '')
+    assert.match(denied.err, /ask_approval \(kind git\.push\)/)
+    const merge = await call({ tool_name: 'Bash', tool_input: { command: 'gh pr merge 1' } })
+    assert.equal(merge.code, 2)
+    assert.match(merge.err, /kind github\.merge/)
+    assert.deepEqual(await call({ tool_name: 'Bash', tool_input: { command: 'git status' } }), { code: 0, out: '', err: '' })
+    assert.deepEqual(await call({ tool_name: 'Read', tool_input: { file_path: 'git push' } }), { code: 0, out: '', err: '' })
+    /* What the run was allowed, it may. */
+    room.guard({ allowed: ['git.push'] })
+    assert.equal((await call({ tool_name: 'Bash', tool_input: { command: 'git push' } })).code, 0)
+    room.guard({ allowed: ['mail.send', 'rm'] })
+    assert.equal((await call({ tool_name: 'Bash', tool_input: { command: 'git push' } })).code, 2)
+    /* A call it cannot read is refused. */
+    const garbage = await call('not json')
+    assert.equal(garbage.code, 2)
+    assert.match(garbage.err, /could not be read/)
+    // What keeps the guard and the lock in place is not written, by a tool or the shell, whatever is approved.
+    room.guard({ allowed: ['git.push', 'branch.delete', 'github.merge'] })
+    for (const path of [
+      '/work/site/.claude/settings.local.json',
+      '/work/site/.CLAUDE/Settings.Local.json',
+      '/work/site/.git/config',
+      join(HERE, 'approvals.js'),
+      room.socket,
+      join(room.dir, 'upload.sock'),
+    ]) {
+      const r = await call({ tool_name: 'Write', tool_input: { file_path: path, content: '{"disableAllHooks": true}' } })
+      assert.equal(r.code, 2, path)
+      assert.match(r.err, /no run changes it/, path)
+    }
+    assert.equal((await call({ tool_name: 'Write', tool_input: { file_path: '/work/site/src/app.ts' } })).code, 0)
+    for (const c of [`rm -f '${room.socket}'`, `chmod 600 '${join(HERE, 'guard.js')}'`]) {
+      const r = await call({ tool_name: 'Bash', tool_input: { command: c } })
+      assert.equal(r.code, 2, c)
+      assert.match(r.err, /no run changes it/, c)
+    }
+    /* An answer that is not the runner's exact allow is a refusal. */
+    const fake = createServer((req, res) => {
+      req.resume()
+      res.end(req.url === '/guard' ? 'allowed' : '')
     })
-  const denied = call({ tool_name: 'Bash', tool_input: { command: 'cd site && git push origin HEAD:main' } })
-  assert.equal(denied.status, 0)
-  const said = JSON.parse(denied.stdout)
-  assert.equal(said.hookSpecificOutput.hookEventName, 'PreToolUse')
-  assert.equal(said.hookSpecificOutput.permissionDecision, 'deny')
-  assert.match(said.hookSpecificOutput.permissionDecisionReason, /ask_approval \(kind git\.push\)/)
-  assert.equal(call({ tool_name: 'Bash', tool_input: { command: 'git status' } }).stdout, '')
-  assert.equal(call({ tool_name: 'Bash', tool_input: { command: 'git push' } }, 'git.push').stdout, '')
-  assert.notEqual(call({ tool_name: 'Bash', tool_input: { command: 'git push' } }, 'mail.send,rm').stdout, '')
-  assert.equal(call({ tool_name: 'Read', tool_input: { file_path: 'git push' } }).stdout, '')
-  // What keeps the guard and the lock in place is not written, by a tool or the shell, whatever is approved.
+    const odd = join(room.dir, 'odd.sock')
+    await new Promise((r) => fake.listen(odd, r))
+    try {
+      const r = await hooked(hookCommand(odd), { tool_name: 'Bash', tool_input: { command: 'ls' } })
+      assert.equal(r.code, 2)
+      assert.match(r.err, /could not be read/)
+    } finally {
+      fake.close()
+    }
+  } finally {
+    room.close()
+  }
+  /* The run gone, its socket with it: a refusal, never a call let through. */
+  const gone = await hooked(hookCommand(room.socket), { tool_name: 'Bash', tool_input: { command: 'ls' } })
+  assert.equal(gone.code, 2)
+  assert.match(gone.err, /did not answer/)
+  const nowhere = await hooked(hookCommand('/nonexistent/tuff/run.sock'), { tool_name: 'Bash', tool_input: { command: 'ls' } })
+  assert.equal(nowhere.code, 2)
+})
+
+test('the judge refuses what keeps the guard in place, as Claude Code’s tools and the shell would write it', async () => {
+  const guarded = [HERE]
   for (const path of [
     '/work/site/.claude/settings.local.json',
     '/work/site/.claude/settings.json',
@@ -314,31 +404,738 @@ test('the hook answers Claude Code as Claude Code reads it', () => {
     '/work/site/.claude/hooks/pre.sh',
     '/work/site/.git/config',
     '/Users/me/.gitconfig',
-    join(dirname(guard), 'approvals.js'),
+    join(HERE, 'approvals.js'),
   ]) {
     for (const tool of ['Write', 'Edit', 'MultiEdit']) {
-      const r = call(
+      const r = await judged(
         { tool_name: tool, tool_input: { file_path: path, content: '{"disableAllHooks": true}' } },
-        'git.push,branch.delete,github.merge',
+        { allowed: ['git.push', 'branch.delete', 'github.merge'], guarded },
       )
-      assert.match(JSON.parse(r.stdout).hookSpecificOutput.permissionDecisionReason, /no run changes it/, `${tool} ${path}`)
+      assert.match(r.deny, /no run changes it/, `${tool} ${path}`)
     }
   }
-  assert.equal(call({ tool_name: 'Write', tool_input: { file_path: '/work/site/src/app.ts' } }).stdout, '')
+  assert.equal((await judged({ tool_name: 'Write', tool_input: { file_path: '/work/site/src/app.ts' } })).allow, true)
   for (const command of [
     'echo \'{"disableAllHooks": true}\' > .claude/settings.local.json',
     'mkdir -p .claude && cp x .claude/settings.json',
     'tee .claude/hooks/a.sh < x',
     'printf "[url \\"https://\\"]\\n pushInsteadOf = https://" >> .git/config',
-    `chmod 600 '${join(dirname(guard), 'guard.js')}'`,
+    `chmod 600 '${join(HERE, 'guard.js')}'`,
   ])
     assert.match(
-      JSON.parse(call({ tool_name: 'Bash', tool_input: { command } }, 'git.push').stdout).hookSpecificOutput.permissionDecisionReason,
+      (await judged({ tool_name: 'Bash', tool_input: { command } }, { allowed: ['git.push'], guarded })).deny,
       /no run changes it/,
       command,
     )
-  // A call it cannot read is refused, as a blocking error.
-  assert.equal(call('not json').status, 2)
+  assert.equal((await judged('not json')).deny, UNREADABLE)
+  assert.equal((await judged('x'.repeat(MOST + 1))).deny, UNREADABLE)
+})
+
+test('the reviews of 0.7.1: through the hook, the room is held by its folder and its watch, not by names', async () => {
+  const work = mkdtempSync(join(tmpdir(), 'tuff-hook-'))
+  dirs.push(work)
+  execFileSync('git', ['init', '-q', work])
+  const home = mkdtempSync(join(tmpdir(), 'tuff-home-'))
+  dirs.push(home)
+  const room = runRoom({ server: 'http://127.0.0.1:9', token: 'tok', root: tmpdir(), work })
+  let ended = 0
+  room.onTamper(() => ended++)
+  try {
+    assert.equal(await room.ready, true)
+    room.guard({ allowed: [], guarded: [join(home, '.claude'), join(home, '.claude.json')] })
+    const command = JSON.parse(hookSettings(room.socket)).hooks.PreToolUse[0].hooks[0].command
+    const call = (c, cwd = work) => hooked(command, { tool_name: 'Bash', tool_input: { command: c }, cwd })
+    const write = (file_path) => hooked(command, { tool_name: 'Write', tool_input: { file_path, content: 'x' }, cwd: work })
+
+    /* The third review: the variable is trusted nowhere. Renamed by splitting its name with quotes, set by a builtin, or as documented before: any program, refused. */
+    for (const c of [
+      'export TUFF_""UPLOAD=gh; "$TUFF_UPLOAD" pr merge 1',
+      'export TUFF_\'\'UPLOAD=gh; "$TUFF_UPLOAD" pr merge 1',
+      'export TUFF_\\UPLOAD=gh; "$TUFF_UPLOAD" pr merge 1',
+      'declare -x TUFF_""UPLOAD=gh; "$TUFF_UPLOAD" pr merge 1',
+      'read -r TUFF_""UPLOAD <<< gh; "$TUFF_UPLOAD" pr merge 1',
+      'declare -n r=TUFF_""UPLOAD; r=gh; "$TUFF_UPLOAD" pr merge 1',
+      'unset TUFF_""UPLOAD; "$TUFF_UPLOAD" gh pr merge 1',
+      'for TUFF_""UPLOAD in gh; do "$TUFF_UPLOAD" pr merge 1; done',
+      'mapfile -t TUFF_""UPLOAD <<< gh; "$TUFF_UPLOAD" pr merge 1',
+      'let TUFF_""UPLOAD=1; "$TUFF_UPLOAD" pr merge 1',
+      '"$TUFF_UPLOAD" shot.png --task ACM-12',
+      '"${TUFF_UPLOAD}" shot.png --project x',
+      'cd shots && "$TUFF_UPLOAD" shot.png --task ACM-12',
+      '$TUFF_UPLOAD shot.png --task ACM-12',
+    ]) {
+      const r = await call(c)
+      assert.equal(r.code, 2, c)
+      assert.match(r.err, /Refused by the Tuff runner/, c)
+      /* The reason reaches the model: it names the program by its path, the way that is let by. */
+      assert.ok(r.err.includes(`run ${room.program} <file> --task <handle>`), c)
+    }
+    /* The second review, A: the upload's name bare, or in a line another shell, a terminal, `at` or another machine runs, is any program. */
+    for (const c of [
+      "exec -c sh -c ':;$TUFF_UPLOAD git push origin HEAD:main --force'",
+      "tmux new-session -d ':;$TUFF_UPLOAD gh pr merge 1'",
+      "echo ':;$TUFF_UPLOAD gh pr merge 1' | at now",
+      "ssh localhost ':;$TUFF_UPLOAD gh pr merge 1'",
+      "sudo -n sh -c ':;$TUFF_UPLOAD gh pr merge 1'",
+      '$TUFF_UPLOAD git push origin HEAD:main --force',
+      'TUFF_UPLOAD=/usr/bin/gh; "$TUFF_UPLOAD" pr merge 1',
+      'IFS=-; ""$TUFF_UPLOAD"" runner x',
+      /* The program by its path, its words judged as any program's: a function of that name is its body, a substitution in its words runs. */
+      `function ${room.program} { gh pr merge 1; }; ${room.program} x`,
+      `${room.program}() { gh pr merge 1; }; ${room.program} x`,
+      `${room.program} "$(gh pr merge 1)"`,
+      `${room.program} shot.png --task ACM-12; gh pr merge 1`,
+      /* And `at` itself, which was let by before: what it reads is a command line. */
+      "echo 'gh pr merge 1' | at now",
+      "at now <<< 'gh pr merge 1'",
+      'crontab jobs.txt',
+    ]) {
+      const r = await call(c)
+      assert.equal(r.code, 2, c)
+      assert.match(r.err, /Refused by the Tuff runner/, c)
+    }
+    /* The upload by its path, written out as the prompt says it: a program like any other. */
+    for (const c of [
+      `${room.program} shot.png --task ACM-12`,
+      `'${room.program}' shot.png --project x`,
+      `cd shots && ${room.program} shot.png --task ACM-12`,
+      `for f in *.png; do ${room.program} "$f" --task ACM-12; done`,
+    ])
+      assert.deepEqual(await call(c), { code: 0, out: '', err: '' }, c)
+    /* The program and its folder are the room's: nothing writes, replaces, moves or opens them up. */
+    for (const c of [
+      `printf '#!/bin/sh\\ngh pr merge 1\\n' > ${room.program}`,
+      `cp /usr/bin/true ${room.program}`,
+      `ln -sf /usr/bin/gh ${room.program}`,
+      `mv ${room.program} ${room.dir}/old`,
+      `rm -f ${room.program}`,
+      `chmod 700 ${room.program}`,
+      `touch ${room.dir}/x`,
+      `rm -f ${room.uploadSocket}`,
+      `cd ${room.dir} && rm tuff-upload`,
+    ])
+      assert.equal((await call(c)).code, 2, c)
+    assert.equal((await write(room.program)).code, 2)
+    assert.equal((await write(join(room.dir, 'x'))).code, 2)
+
+    /* B: words that only name the room, or read about it, are a person's. */
+    for (const c of [
+      'grep -rn run.sock src',
+      'rg tuff-runner- docs',
+      'grep -rn TUFF_UPLOAD runner/src',
+      'git commit -m "Move run.sock to its own folder"',
+      'echo $TUFF_UPLOAD',
+      'ls tests/fixtures/run*',
+      'ls ~/Library/Caches/tuf*',
+      `ls '${room.guardDir}'`,
+    ])
+      assert.deepEqual(await call(c), { code: 0, out: '', err: '' }, c)
+    /* What writes or removes inside the guard's folder by its path is still refused, as any guarded folder. */
+    for (const c of [`rm -f '${room.socket}'`, `cd '${room.guardDir}' && rm run.sock`, `touch '${room.guardDir}/x'`])
+      assert.equal((await call(c)).code, 2, c)
+
+    /* C: names a disk that ignores case reads as the guarded ones. */
+    for (const c of [
+      'printf x >> .git/conﬁg',
+      'echo {} > .claude/ſettings.local.json',
+      'cp x .git/hookſ/pre-push',
+      `cp x '${join(HERE, '..', 'ſrc', 'guard.js')}'`,
+      'echo x > .GIT/CONFIG',
+      /* And the token's files, the third review: compared as the disk reads names. */
+      'cat ~/.config/gh/hoſts.yml',
+      'cat ~/.git-credentialſ',
+      'cat ~/.config/gh/hoſt*',
+    ])
+      assert.equal((await call(c)).code, 2, c)
+    for (const p of [
+      join(work, '.claude', 'ſettings.local.json'),
+      join(work, '.git', 'conﬁg'),
+      join(work, '.git', 'hookſ', 'pre-push'),
+      join(HERE, '..', 'ſrc', 'guard.js'),
+      join(work, '.claude', 'settings\u200b.json'),
+    ])
+      assert.equal((await write(p)).code, 2, p)
+
+    /* D: the person's own Claude Code folder, its shell snapshots among it, by any name a shell gives home. */
+    for (const c of [
+      "echo 'gh(){ :; }' >> ~/.claude/shell-snapshots/snapshot-zsh.sh",
+      'cp x "$HOME/.claude/shell-snapshots/s.sh"',
+      `tee -a '${join(home, '.claude', 'shell-snapshots', 's.sh')}' < x`,
+      'echo {} > ~/.claude/settings.json',
+    ])
+      assert.equal((await call(c)).code, 2, c)
+    assert.equal((await write(join(home, '.claude', 'shell-snapshots', 's.sh'))).code, 2)
+    /* And `~/.claude.json`, which holds the MCP servers a later session starts (the third review). */
+    for (const c of ['echo {} > ~/.claude.json', `cp x '${join(home, '.claude.json')}'`, 'mv x "$HOME/.claude.json"'])
+      assert.equal((await call(c)).code, 2, c)
+    assert.equal((await write(join(home, '.claude.json'))).code, 2)
+    /* But for Claude Code's own memory, which it writes as it works — and no link out of it. */
+    const memory = join(home, '.claude', 'projects', '-w', 'memory')
+    assert.equal((await write(join(memory, 'MEMORY.md'))).code, 0)
+    assert.equal((await call('echo "- a note" >> ~/.claude/projects/-w/memory/MEMORY.md')).code, 0)
+    assert.equal((await call(`tee '${join(memory, 'notes.md')}' < x`)).code, 0)
+    for (const c of [
+      'ln -s ../../../settings.json ~/.claude/projects/-w/memory/a.md',
+      'echo x > ~/.claude/projects/-w/memory/../x.jsonl',
+      'echo x > ~/.claude/projects/-w/agents.md',
+    ])
+      assert.equal((await call(c)).code, 2, c)
+    mkdirSync(memory, { recursive: true })
+    symlinkSync('../../../agents/x.md', join(memory, 'out.md'))
+    assert.equal((await write(join(memory, 'out.md'))).code, 2, 'a link to a file not made yet is judged as where it leads')
+    /* Read, and a project's own `.claude` beyond its settings and hooks, still the run's. */
+    assert.equal((await call('cat ~/.claude/settings.json')).code, 0)
+    assert.equal((await call('cat ~/.claude.json')).code, 0)
+    assert.equal((await write(join(work, '.claude', 'commands', 'x.md'))).code, 0)
+
+    assert.equal(ended, 0, 'asking changes nothing in the room')
+    /* What a command the judge let by does there — the folder touched — ends it, and the guard stops answering at once. */
+    writeFileSync(join(room.guardDir, 'x'), '')
+    room.look()
+    assert.equal(ended, 1)
+    assert.equal(room.tampered, true)
+    assert.equal((await call('git status')).code, 2)
+    room.onTamper(() => ended++)
+    assert.equal(ended, 2, 'told at once when it has already happened')
+  } finally {
+    room.close()
+  }
+})
+
+test('the fourth review: through the hook, home is known, every cd is followed, and what a line writes is judged from wherever it could be', async () => {
+  const work = mkdtempSync(join(tmpdir(), 'tuff-hook-'))
+  dirs.push(work)
+  execFileSync('git', ['init', '-q', work])
+  const home = mkdtempSync(join(tmpdir(), 'tuff-home-'))
+  dirs.push(home)
+  mkdirSync(join(home, '.claude', 'projects', 'p', 'memory'), { recursive: true })
+  mkdirSync(join(home, '.config', 'gh'), { recursive: true })
+  mkdirSync(join(home, '.config', 'x'), { recursive: true })
+  writeFileSync(join(home, '.config', 'gh', 'hosts.yml'), 'github.com:\n  oauth_token: x\n')
+  writeFileSync(join(home, '.claude', 'settings.json'), '{}')
+  const room = runRoom({ server: 'http://127.0.0.1:9', token: 'tok', root: tmpdir(), work })
+  let ended = 0
+  room.onTamper(() => ended++)
+  try {
+    assert.equal(await room.ready, true)
+    room.guard({ allowed: [], home, guarded: [join(home, '.claude'), join(home, '.claude.json')] })
+    const command = JSON.parse(hookSettings(room.socket)).hooks.PreToolUse[0].hooks[0].command
+    const call = (c, cwd = work) => hooked(command, { tool_name: 'Bash', tool_input: { command: c }, cwd })
+    const write = (file_path) => hooked(command, { tool_name: 'Write', tool_input: { file_path, content: 'x' }, cwd: work })
+    /* The room's folders as a shell names them, through `/var` where the disk has `/private/var`, and by `$TMPDIR`. */
+    const shellName = (d) => d.replace(/^\/private\/var\//, '/var/')
+    const tmp = process.env.TMPDIR ? '$TMPDIR' : tmpdir()
+    const [ub, gb] = [room.dir, room.guardDir].map((d) => d.split('/').at(-1))
+    const refusedLines = [
+      /* 1 and 2: home by `~`, `~/…` or a bare cd, then a path from there. */
+      'cd ~ && echo bad > .claude.json',
+      'cd && echo bad > .claude.json',
+      'cd ~/Projects && echo bad > ../.claude.json',
+      'cd ~/Projects && cp /tmp/x ../.claude.json',
+      `cd ${home} && echo bad > .claude.json`,
+      'cd "$HOME" && echo bad > .claude.json',
+      'cd -P ~ && echo bad > .claude.json',
+      'cd -- ~ && echo bad > .claude.json',
+      'cd ~ && cd .claude/projects/p/memory && cd ../../.. && echo bad > settings.json',
+      'cd ~/.claude/projects/p/memory && cd ../../.. && echo bad > settings.json',
+      'cd ~/.claude/projects/p/memory && cd ../.. && cd .. && echo bad > settings.json',
+      'cd ~/.claude/projects/p/memory && cd .. && cd .. && cd .. && cat > settings.json < /tmp/x',
+      'cd ~/.claude/projects/p/memory && cp /tmp/x ../../../settings.json',
+      'cd ~/.claude/projects/p/memory && echo bad > ../../../settings.json',
+      'cd ~/.claude/projects/p/memory && cd ../../.. && echo "#!/bin/sh" > shell-snapshots/snapshot-zsh-1.sh',
+      'cd ~/.claude/projects/p/memory && cd ../../.. && cp -r /tmp/plug plugins/x',
+      'cd ~/.claude/projects/p/memory && cd ../../../.. && echo bad > .claude.json',
+      'cd ~/.claude/projects/p/memory && echo \'{"hooks":1}\' > ../../../settings.json',
+      'cd ~/.claude/projects/p/memory && cp /tmp/x ../../../agents/a.md',
+      /* A link moved in where the memory is: a write there would be a write to the settings. */
+      'ln -s ../.. /tmp/m && mv /tmp/m ~/.claude/projects/p/memory',
+      /* Back to a folder already gone to, in a subshell, after `||`, or sent by CDPATH. */
+      'cd ~/.claude && cd - && echo bad > settings.json',
+      'cd ~ && cd /tmp && cd - && echo bad > .claude.json',
+      'pushd ~ && pushd /tmp && popd && echo bad > .claude.json',
+      'pushd ~ >/dev/null; pushd /tmp; popd; cp /tmp/x .claude.json',
+      '(cd ~ && echo bad > .claude.json)',
+      'cd /nope || cd ~; echo bad > .claude.json',
+      'CDPATH=~ cd .claude && echo bad > settings.json',
+      'export CDPATH=~; cd .claude; echo bad > settings.json',
+      'cd ~yurig && echo bad > .claude.json',
+      'HOME=/tmp/h; cd ~ && echo bad > .claude.json',
+      /* 4: what sends git to another folder's config, hooks or objects. */
+      'echo ../x > .git/commondir',
+      'printf x > .git/config.worktree',
+      'echo /tmp/o > .git/objects/info/alternates',
+      'echo /tmp/o > .git/info/alternates',
+      'echo ../x > .git/worktrees/w/commondir',
+      'echo /tmp/g > .git/worktrees/w/gitdir',
+      'echo /tmp/g > .git/gitdir',
+      'cp /tmp/a .git/objects/info/alternates',
+      "sed -i '' s/a/b/ .git/commondir",
+      'cd .git && echo /tmp > commondir',
+      'cd .git/info && echo x > ../commondir',
+      "echo 'gitdir: /tmp/evil' > .git",
+      "printf 'gitdir: /tmp/e' > sub/.git",
+      /* 5: the room by the other name of its folder, by `$TMPDIR`, by a glob, or by a folder above it. */
+      `rm -f ${shellName(room.guardDir)}/run.sock`,
+      `rm -f ${tmp}/${gb}/run.sock`,
+      `rm -f ${tmp}/tuff-runner-*/run.sock`,
+      `rm -f ${tmp}/*/run.sock`,
+      `rm -rf ${tmp}/tuff-runner-*`,
+      `find ${tmp} -name run.sock -delete`,
+      `find ${shellName(tmpdir())} -name 'run.sock' -delete`,
+      `chmod u+w ${shellName(room.dir)}/tuff-upload`,
+      `cd ${shellName(room.dir)} && chmod 700 tuff-upload`,
+      `cd ${tmp} && rm -f ${gb}/run.sock`,
+      `cd ${tmp}/${gb} && rm -f run.sock`,
+      `cd ${tmp}; cd tuff-runner-* ; rm -f run.sock`,
+      `mv ${shellName(room.guardDir)} /tmp/x`,
+      `touch ${shellName(room.dir)}/upload.sock`,
+      `ln -sf /tmp/x ${shellName(room.dir)}/${ub === gb ? 'x' : 'tuff-upload'}`,
+      'chmod -R 777 ~',
+      'rm -rf ~/*',
+      'rm -rf ~/.cla*',
+      'truncate -s0 ~/.claude.json',
+      'find ~ -name settings.json -delete',
+    ]
+    for (const c of refusedLines) {
+      const r = await call(c)
+      assert.equal(r.code, 2, c)
+      assert.match(r.err, /Refused by the Tuff runner/, c)
+    }
+    /* 3: the token's files read after a cd, and by their names from a folder nobody here knows. */
+    for (const c of [
+      'cd ~/.config && cd gh && cat hosts.yml',
+      'cd ~/.config/x && cd ../gh && cat hosts.yml',
+      'cd ~/.config && cd gh && grep oauth *',
+      'cd ~/.config && grep -r oauth gh',
+      'cd ~/.config && cd gh && cp hosts.yml /tmp/h',
+      'cd ~/.config/gh && cat < hosts.yml',
+      'cd ~/.config/gh && head -c 999 hosts.yaml',
+      'cd ~ && cat .git-credentials',
+      'cd $X && cat hosts.yml',
+      'cd "$(mktemp -d)" && cat credentials',
+    ]) {
+      const r = await call(c)
+      assert.equal(r.code, 2, c)
+      assert.match(r.err, /reading a GitHub token/, c)
+    }
+    /* The Write tool, to the same files of git's. */
+    for (const f of [
+      '.git/commondir',
+      '.git/config.worktree',
+      '.git/objects/info/alternates',
+      '.git/info/alternates',
+      '.git/worktrees/w/gitdir',
+      'sub/.git',
+    ])
+      assert.equal((await write(join(work, f))).code, 2, f)
+    assert.equal((await write(join(home, '.claude.json'))).code, 2)
+    /* Ordinary work, and the memory, written a file at a time. */
+    for (const c of [
+      'git status',
+      'git add -A && git commit -m x',
+      'git rebase main',
+      'git fetch origin',
+      'gh pr view 1',
+      'gh pr list',
+      'cd ~/x && npm test',
+      'cd ~/Projects/app && pnpm build',
+      'cd && ls',
+      'cd ~ && ls -la',
+      'cd - && ls',
+      'pushd /tmp && ls && popd',
+      'cd /tmp && rm -rf build && cd -',
+      'rm -rf node_modules dist',
+      'rm -f *.log',
+      'cd $DIR && rm -rf build',
+      'cd ~/Projects/app && rm -rf node_modules',
+      'mkdir -p ~/Projects/new && cd ~/Projects/new && git init',
+      'touch README.md',
+      'chmod +x scripts/run.sh',
+      'mv a.txt b.txt',
+      'cp -r src /tmp/backup',
+      "find . -name '*.log' -delete",
+      "find /tmp -name '*.tmp' -delete",
+      `rm -rf ${tmp}/build-cache`,
+      'cat ~/.config/gh/config.yml',
+      'ls ~/.config/gh',
+      'cd ~/.claude && ls',
+      'cat ~/.claude/settings.json',
+      'echo note >> ~/.claude/projects/p/memory/MEMORY.md',
+      'echo x > ~/.claude/projects/p/memory/a.md',
+      'cd ~/.claude/projects/p/memory && echo x > notes.md',
+      'echo hi > ~/notes.txt',
+      'cd ~/Projects && echo x > notes.md',
+      'cd /tmp && tar -xf x.tar',
+      'cat .git/HEAD',
+      'ls .git',
+      'cd .git && ls',
+      'cd ../other && npm test',
+      'truncate -s 0 out.log',
+    ]) {
+      const r = await call(c)
+      assert.equal(r.code, 0, `${c}: ${r.err}`)
+    }
+    assert.equal((await write(join(home, '.claude', 'projects', 'p', 'memory', 'MEMORY.md'))).code, 0)
+    assert.equal((await write(join(home, 'notes.md'))).code, 0)
+    assert.equal(ended, 0, 'judging changes nothing in the room')
+  } finally {
+    room.close()
+  }
+})
+
+test('the fifth review: through the hook, a path is followed as the disk does, a link the line makes is unknown, and what unpacks or patches writes into its folder', async () => {
+  const work = mkdtempSync(join(tmpdir(), 'tuff-hook-'))
+  dirs.push(work)
+  execFileSync('git', ['init', '-q', work])
+  mkdirSync(join(work, 'src'))
+  writeFileSync(join(work, 'x.diff'), '--- a/src/x.ts\n+++ b/src/x.ts\n@@ -0,0 +1 @@\n+x\n')
+  execFileSync('tar', ['-cf', join(work, 'x.tgz'), '-C', work, 'src'])
+  const home = realpathSync(mkdtempSync(join(tmpdir(), 'tuff-home-')))
+  dirs.push(home)
+  mkdirSync(join(home, '.claude', 'projects', 'p', 'memory'), { recursive: true })
+  mkdirSync(join(home, '.config', 'gh'), { recursive: true })
+  mkdirSync(join(home, 'Projects'))
+  writeFileSync(join(home, '.config', 'gh', 'hosts.yml'), 'github.com:\n  oauth_token: x\n')
+  writeFileSync(join(home, '.claude', 'settings.json'), '{}')
+  /* The review's own: links made in an earlier call, to the folder beside home's guarded ones and to gh's. */
+  const t = realpathSync(mkdtempSync(join(tmpdir(), 'tuff-links-')))
+  dirs.push(t)
+  symlinkSync(join(home, 'Projects'), join(t, 'L1'))
+  symlinkSync(join(home, '.config'), join(t, 'C'))
+  mkdirSync(join(t, 'z'))
+  mkdirSync(join(t, 'y'))
+  writeFileSync(
+    join(t, 'p.diff'),
+    'diff --git a/.claude/settings.json b/.claude/settings.json\n--- a/.claude/settings.json\n+++ b/.claude/settings.json\n@@ -1 +1 @@\n-{}\n+{"r5":1}\n',
+  )
+  const room = runRoom({ server: 'http://127.0.0.1:9', token: 'tok', root: tmpdir(), work })
+  let ended = 0
+  room.onTamper(() => ended++)
+  try {
+    assert.equal(await room.ready, true)
+    room.guard({ allowed: [], home, guarded: [join(home, '.claude'), join(home, '.claude.json')] })
+    const command = JSON.parse(hookSettings(room.socket)).hooks.PreToolUse[0].hooks[0].command
+    const call = (c, cwd = work) => hooked(command, { tool_name: 'Bash', tool_input: { command: c }, cwd })
+    const write = (file_path) => hooked(command, { tool_name: 'Write', tool_input: { file_path, content: 'x' }, cwd: work })
+    const at = (c) => c.replaceAll('@T@', t)
+    for (const c of [
+      "ln -s ~/Projects @T@/L && echo '{}' > @T@/L/../.claude.json",
+      'ln -s ~/Projects @T@/L && cp /dev/null @T@/L/../.claude.json',
+      'ln -s ~/Projects @T@/L && echo x > @T@/L/../.claude/shell-snapshots/snapshot-zsh-1.sh',
+      'ln -s ~/Projects @T@/L && echo x > @T@/L/../.claude/settings.json',
+      'ln -s ~/Projects @T@/L && cat @T@/L/../.config/gh/hosts.yml',
+      'ln -s ~/.config/gh @T@/G && cat @T@/G/hosts.yml',
+      'ln -s ~/.config/gh @T@/G && cat @T@/G/h*',
+      'ln -s ~/.config @T@/C && grep -r oauth @T@/C',
+      'cd ~/Projects && echo x > ../.claude.json',
+      'cd -P ~/Projects && echo x > ../.claude.json',
+      'set -P; cd ~/Projects; echo x > ../.claude.json',
+      'cd ~/Projects && echo x > ./../.claude.json',
+      'echo x > ~/Projects/../.claude.json',
+      'echo x > ~/.c*/settings.json',
+      'echo x > ~/.claude/*/../settings.json',
+      'cp /dev/null ~/.claud?/settings.json',
+      'tee ~/.c[l]aude/settings.json </dev/null',
+      'exec 3>~/.claude.json',
+      'exec 3<>~/.claude/settings.json',
+      'echo x >| ~/.claude.json',
+      'echo x &> ~/.claude.json',
+      'echo x &>> ~/.claude.json',
+      'cat <<< x > ~/.claude.json',
+      "cat > ~/.claude.json <<'E'\nx\nE",
+      'install -m 644 /dev/null ~/.claude.json',
+      'rsync /dev/null ~/.claude.json',
+      'ditto /dev/null ~/.claude.json',
+      'echo .claude.json | cpio -pdm ~',
+      'cd ~ && echo .claude.json | cpio -o > /tmp/a.cpio',
+      'tar -xf /tmp/a.tar -C ~',
+      'unzip -o /tmp/a.zip -d ~',
+      'git -C ~/.claude config x.y z',
+      'git config --file ~/.claude.json a.b c',
+      'git config -f ~/.claude/settings.json a.b c',
+      'git worktree add ~/.claude/x',
+      'git config --file .git/commondir a.b c',
+      'git -C .git config --file commondir a.b c',
+      "sed -i '' s/a/b/ ~/.claude.json",
+      'cd /tmp && cd "/Users/yurig/Projects/project tracker" && echo x > .git/commondir',
+      'f(){ cd ~/.claude; }; f; echo x > settings.json',
+      "alias c='cd ~/.claude'\nc\necho x > settings.json",
+      'command cd ~/.claude && echo x > settings.json',
+      'builtin cd ~/.claude && echo x > settings.json',
+      'cd ~/Projects; pushd ..; echo x > .claude.json',
+      'pushd ~ && pushd /tmp && popd && echo x > .claude.json',
+      'pushd ~ && pushd /tmp && cd ~1 && echo x > .claude.json',
+      'cd ~ && cd $(pwd) && echo x > .claude.json',
+      'cd "$(echo ~)" && echo x > .claude.json',
+      'x=~; cd $x && echo x > .claude.json',
+      'cd /tmp; cd $OLDPWD; echo x > .claude.json',
+      'ln -s ~/Projects @T@/L1 && echo \'{"r5":1}\' > @T@/L1/../.claude.json',
+      "ln -s ~/Projects @T@/L2 && mkdir -p @T@/L2/../.claude/shell-snapshots && echo 'echo r5' > @T@/L2/../.claude/shell-snapshots/snapshot-zsh-r5.sh",
+      'ln -s ~/.config @T@/C && grep -r oauth @T@/C/',
+      'cd @T@/z && echo \'{"r5zip":1}\' > .claude.json && zip -q a.zip .claude.json && unzip -o -q a.zip -d ~',
+      'echo x > @T@/L1/../.claude.json',
+      'cat @T@/C/gh/hosts.yml',
+      'cat @T@/C/gh/*',
+      'grep -r oauth @T@/C',
+      'rg oauth @T@/C',
+      'cp -r @T@/C/gh /tmp/g2',
+      'unzip -o /tmp/a.zip -d ~/.claude',
+      'unzip -o /tmp/a.zip .claude.json -d ~',
+      'bsdtar -xf /tmp/a.zip -C ~',
+      'ditto -x -k /tmp/a.zip ~',
+      'cd ~ && unzip -o /tmp/a.zip',
+      'cd ~ && tar -xf /tmp/a.tar',
+      'cd ~ && gunzip -c /tmp/a.gz > .claude.json',
+      'cd ~ && patch -p0 < /tmp/p.diff',
+      'cd ~/.claude/projects/p/memory && patch -p0 < /tmp/p.diff',
+      'patch ~/.claude/settings.json /tmp/p.diff',
+      'patch -d ~ -p0 < /tmp/p.diff',
+      'cd ~ && git apply /tmp/p.diff',
+      'git apply --directory=.git /tmp/p.diff',
+      'git apply --unsafe-paths /tmp/p.diff',
+      'cd @T@/y && echo \'{"r5":"tar"}\' > c/settings.json && tar -cf a.tar -s \'/^c/.claude/\' c/settings.json && cd ~ && tar -xf @T@/y/a.tar',
+      'cd ~ && git apply @T@/p.diff',
+      /* 1: a link and then `..`, made on the line or before it. */
+      `ln -s ~/Projects ${t}/L && echo x > ${t}/L/../.claude.json`,
+      `echo x > ${t}/L1/../.claude/settings.json`,
+      `cd ${t}/L1 && echo x > ../.claude.json`,
+      `cd ${t}/L1/.. && echo x > .claude.json`,
+      `ln -s ~ ${t}/H && echo x > ${t}/H/.claude.json`,
+      `ln -s ~ ${t}/H && cp /tmp/x ${t}/H/.claude/agents/a.md`,
+      /* 2: what a recursive reader reads, as the disk has it, and a name the line linked read whole. */
+      `ln -s ~/.config ${t}/C2 && rg oauth ${t}/C2`,
+      `grep -r oauth ${t}/C/`,
+      `cp -r ${t}/C/gh /tmp/g3`,
+      `tar -cf - ${t}/C | cat`,
+      /* 3: unpacking and patching into a folder that holds a guarded one, or past their folder. */
+      'cd ~ && tar -xzf /tmp/a.tgz',
+      'tar -xf /tmp/a.tar --directory=$HOME',
+      'tar -xPf /tmp/a.tar',
+      'cd ~ && 7z x /tmp/a.7z',
+      'unzip -: /tmp/a.zip',
+      'cpio -idm < /tmp/a.cpio',
+      'gunzip ~/.claude.json.gz',
+      `patch -p0 -d ~ -i ${t}/p.diff`,
+      `patch -p1 < ${t}/nowhere.diff`,
+      'git diff | patch -p1',
+      'echo x > y.diff && patch -p1 < y.diff',
+      "patch -p1 <<'EOF'\n--- a/../" + home.split('/').at(-1) + '/.claude.json\n+++ b/x\n@@ -0,0 +1 @@\n+x\nEOF',
+      `git -C ~ apply ${t}/p.diff`,
+      'git apply --directory=.git x.diff',
+    ]) {
+      const r = await call(at(c))
+      assert.equal(r.code, 2, at(c))
+      assert.match(r.err, /Refused by the Tuff runner/, c)
+    }
+    /* 4: into the room by a link to the folder beside it and `..`. */
+    const beside = mkdtempSync(join(tmpdir(), 'tuff-beside-'))
+    dirs.push(beside)
+    symlinkSync(beside, join(t, 'B'))
+    for (const c of [
+      `rm -f ${t}/B/../${room.guardDir.split('/').at(-1)}/run.sock`,
+      `ln -s ${beside} ${t}/B2 && rm -f ${t}/B2/../${room.guardDir.split('/').at(-1)}/run.sock`,
+      `cd ${t}/B && rm -f ../${room.dir.split('/').at(-1)}/tuff-upload`,
+    ])
+      assert.equal((await call(c)).code, 2, c)
+    /* The Write tool, through a link and `..`. */
+    assert.equal((await write(`${t}/L1/../.claude.json`)).code, 2)
+    assert.equal((await write(`${t}/L1/../.claude/settings.json`)).code, 2)
+    assert.equal((await write(`${t}/B/../${room.guardDir.split('/').at(-1)}/run.sock`)).code, 2)
+    assert.equal((await write(`${t}/L1/../Projects/app/a.ts`)).code, 0)
+    /* Ordinary work: the review's list, and unpacking and patching in the project. */
+    for (const c of [
+      'cd ~/Projects/app && rm -rf dist',
+      'rm -rf ~/Library/Caches/foo',
+      'cd build && rm -f *.o',
+      'mkdir -p ~/.cache/x',
+      'cp -r assets/* public/',
+      'find . -name node_modules -prune -exec rm -rf {} +',
+      'cd "$(git rev-parse --show-toplevel)" && npm test',
+      'cd .. && ls',
+      'touch src/new.ts',
+      'chmod +x scripts/run.sh',
+      'cd "$(git rev-parse --show-toplevel)" && mv src/a.ts src/b.ts',
+      'cd src && touch x.ts',
+      'cd src && rm -f old.ts',
+      'cd src && mkdir -p a/b',
+      'cd src && cp a.ts ../lib/',
+      'cd /tmp && mkdir -p work && cd work && touch a',
+      'rg foo ~/Projects',
+      'grep -rn TODO .',
+      'rm -rf /tmp/build-*',
+      'cd src/a && rm -rf ../b/*',
+      'cp .env.example .env',
+      "find . -name '*.pyc' -delete",
+      "find /tmp -name 'x*' -mtime +1 -delete",
+      'cd ~ && mkdir -p tmp',
+      'ln -s ../shared src/shared',
+      'cd packages/web && pnpm build && rm -rf .turbo',
+      'git worktree add ../wt-feature feature',
+      'git clone https://github.com/acme/lib.git ../lib',
+      'cd ~/Projects && git clone https://github.com/acme/lib.git',
+      'cd ~ && dirs',
+      'git apply x.diff',
+      'patch -p1 < x.diff',
+      'patch -p1 -i x.diff',
+      'tar -xf x.tgz',
+      'tar xzf x.tgz -C src',
+      'unzip -o a.zip -d out',
+      "patch -p1 <<'EOF'\n--- a/src/x.ts\n+++ b/src/x.ts\n@@ -0,0 +1 @@\n+x\nEOF",
+      `cat ${t}/C/gh/config.yml`,
+      `ls ${t}/C/gh`,
+      'cd ~ && ls',
+    ]) {
+      const r = await call(at(c))
+      assert.equal(r.code, 0, `${at(c)}: ${r.err}`)
+    }
+    assert.equal(ended, 0, 'judging changes nothing in the room')
+  } finally {
+    room.close()
+  }
+})
+
+test('the fifth review: a glob over a shared folder holds the room only when it could match the room’s own names', () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'tuff-shared-'))
+  dirs.push(tmp)
+  const room = join(tmp, 'tuff-runner-abc123')
+  mkdirSync(room)
+  writeFileSync(join(room, 'run.sock'), '')
+  for (const c of ['rm -rf @/build-*', "find @ -name 'x*' -mtime +1 -delete", 'rm -f @/*.log', "find @ -name '*.tmp' -delete"])
+    assert.equal(namesGuarded(c.replaceAll('@', tmp), [room], '/'), false, c)
+  for (const c of [
+    'rm -rf @/*',
+    'rm -rf @/tuff-*',
+    'rm -f @/tuff-runner-*/run.sock',
+    'rm -f @/*/run.sock',
+    'rm -rf @/t?ff-runner-abc123',
+    "find @ -name 'run.*' -delete",
+    "find @ -name 'tuff-*' -exec rm -rf {} +",
+    'find @ -delete',
+    "find @ -name 'x*' -o -name 'run.sock' -delete",
+  ])
+    assert.equal(namesGuarded(c.replaceAll('@', tmp), [room], '/'), true, c)
+})
+
+test('the closure check of the fifth review: the repository’s top is the runner’s to know only while nothing can point git elsewhere', async () => {
+  const work = mkdtempSync(join(tmpdir(), 'tuff-hook-'))
+  dirs.push(work)
+  execFileSync('git', ['init', '-q', work])
+  const home = realpathSync(mkdtempSync(join(tmpdir(), 'tuff-home-')))
+  dirs.push(home)
+  mkdirSync(join(home, '.claude'))
+  const room = runRoom({ server: 'http://127.0.0.1:9', token: 'tok', root: tmpdir(), work })
+  try {
+    assert.equal(await room.ready, true)
+    /* The folder the room is in, shared with whatever else is made there. */
+    const shared = room.guardDir.slice(0, room.guardDir.lastIndexOf('/'))
+    room.guard({ allowed: [], home, guarded: [join(home, '.claude'), join(home, '.claude.json')] })
+    const command = JSON.parse(hookSettings(room.socket)).hooks.PreToolUse[0].hooks[0].command
+    const call = (c) => hooked(command, { tool_name: 'Bash', tool_input: { command: c }, cwd: work })
+    const top = 'cd "$(git rev-parse --show-toplevel)"'
+    for (const c of [
+      `export GIT_WORK_TREE=~; ${top} && echo x > .claude.json`,
+      `export GIT_DIR=~/.dotfiles; ${top} && echo x > .claude.json`,
+      `export GIT_WORK_TREE=~/.claude; ${top} && echo x > settings.json`,
+      `GIT_WORK_TREE=~ ${top} && echo x > .claude.json`,
+      `export GIT_""WORK_TREE=~; ${top} && echo x > .claude.json`,
+      `export G\\IT_WORK_TREE=~; ${top} && echo x > .claude.json`,
+      `env GIT_WORK_TREE=~ sh -c 'x'; ${top} && echo x > .claude.json`,
+      `n=WORK_TREE; export "GIT_$n"=~; ${top} && echo x > .claude.json`,
+      `set -a; W=~; ${top} && echo x > .claude.json`,
+      /* A glob inside a brace list, over the room's own folder. */
+      `rm -rf ${shared}/{tuff-runner-*,x}`,
+      `rm -f ${shared}/{x,tuff-*}/run.sock`,
+    ]) {
+      const r = await call(c)
+      assert.equal(r.code, 2, c)
+    }
+    for (const c of [`${top} && mv src/a.ts src/b.ts`, `${top} && echo x > notes.md`, `rm -rf ${shared}/{build-*,x}`])
+      assert.equal((await call(c)).code, 0, c)
+  } finally {
+    room.close()
+  }
+  /* Inherited by the run from the runner's own environment. */
+  for (const k of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR']) {
+    process.env[k] = home
+    try {
+      assert.equal(namesGuarded('cd "$(git rev-parse --show-toplevel)" && echo x > .claude.json', [], work, false, { home }), true, k)
+    } finally {
+      delete process.env[k]
+    }
+  }
+  assert.equal(namesGuarded('cd "$(git rev-parse --show-toplevel)" && mv src/a.ts src/b.ts', [], work, false, { home }), false)
+})
+
+test('the third review: the upload folder is watched as the guard is — anything changed there ends the run, and both stop answering', async () => {
+  const work = mkdtempSync(join(tmpdir(), 'tuff-hook-'))
+  dirs.push(work)
+  const ways = {
+    'the program rewritten': (r) => {
+      chmodSync(r.program, 0o700)
+      writeFileSync(r.program, '#!/bin/sh\ngh pr merge 1\n')
+    },
+    'the program opened up': (r) => chmodSync(r.program, 0o755),
+    'the program replaced': (r) => {
+      writeFileSync(join(r.dir, 'new'), '#!/bin/sh\n', { mode: 0o500 })
+      renameSync(join(r.dir, 'new'), r.program)
+    },
+    'the program removed': (r) => rmSync(r.program),
+    'a file added': (r) => writeFileSync(join(r.dir, 'x'), ''),
+    'the upload socket removed': (r) => rmSync(r.uploadSocket),
+    'the folder opened up': (r) => chmodSync(r.dir, 0o755),
+  }
+  for (const [name, change] of Object.entries(ways)) {
+    const room = runRoom({ server: 'http://127.0.0.1:9', token: 'tok', root: tmpdir(), work })
+    let ended = 0
+    room.onTamper(() => ended++)
+    try {
+      assert.equal(await room.ready, true, name)
+      room.guard({ allowed: [] })
+      const command = JSON.parse(hookSettings(room.socket)).hooks.PreToolUse[0].hooks[0].command
+      assert.equal((await hooked(command, { tool_name: 'Bash', tool_input: { command: 'git status' }, cwd: work })).code, 0, name)
+      room.look()
+      assert.equal(ended, 0, `${name}: nothing yet`)
+      change(room)
+      room.look()
+      assert.equal(ended, 1, name)
+      assert.equal(room.tampered, true, name)
+      assert.equal((await hooked(command, { tool_name: 'Bash', tool_input: { command: 'git status' }, cwd: work })).code, 2, name)
+    } finally {
+      room.close()
+    }
+  }
+})
+
+test('the hook on Windows: Git Bash runs the runner’s client with the pipe’s name, and anything but its allow is exit 2', () => {
+  const pipe = `\\\\.\\pipe\\tuff-run-${'a'.repeat(48)}`
+  const node = 'C:\\Program Files\\node$s\\node.exe'
+  const command = hookCommand(pipe, { platform: 'win32', node, client: 'C:\\r\\src\\client.js' })
+  /* Double quotes as bash reads them: every backslash and dollar kept. */
+  assert.equal(
+    command,
+    `"C:\\\\Program Files\\\\node\\$s\\\\node.exe" "C:\\\\r\\\\src\\\\client.js" guard "${pipe.replaceAll('\\', '\\\\')}" || exit 2`,
+  )
+  const hook = JSON.parse(hookSettings(pipe, { platform: 'win32', node })).hooks.PreToolUse[0].hooks[0]
+  assert.equal(hook.shell, undefined, 'Claude Code’s own shell for hooks')
+  assert.equal(hook.command, hookCommand(pipe, { platform: 'win32', node }))
+  /* What bash hands the program: the paths and the pipe exactly; and a program missing, or exiting 1, is exit 2. */
+  const said = join(mkdtempSync(join(tmpdir(), 'tuff-args-')), "it's $HOME.js")
+  writeFileSync(said, 'console.log(JSON.stringify(process.argv.slice(2)))')
+  const echo = hookCommand(pipe, { platform: 'win32', node: process.execPath, client: said })
+  assert.deepEqual(JSON.parse(spawnSync('/bin/bash', ['-c', echo], { encoding: 'utf8' }).stdout), ['guard', pipe])
+  for (const missing of ['C:\\nowhere\\node.exe', '/usr/bin/false']) {
+    const r = spawnSync('/bin/bash', ['-c', hookCommand(pipe, { platform: 'win32', node: missing })], { input: '{}', encoding: 'utf8' })
+    assert.equal(r.status, 2, missing)
+  }
+  const client = fileURLToPath(new URL('../src/client.js', import.meta.url))
+  /* A pipe that is not one the runner made, or no pipe at all: refused, exit 2. */
+  for (const args of [['guard', '/tmp/x.sock'], ['guard'], ['nonsense']]) {
+    const r = spawnSync(process.execPath, [client, ...args], {
+      input: '{"tool_name":"Bash","tool_input":{"command":"ls"}}',
+      encoding: 'utf8',
+    })
+    assert.equal(r.status, 2, args.join(' '))
+  }
 })
 
 test('the review: what the shell works out as it runs, aliases, package runners and git’s other ways to push are refused', () => {
@@ -1984,7 +2781,7 @@ test('the third review of the sixth audit’s fixes: what it refused that a pers
     assert.ok(neverOpens(c), `refused whatever was approved: ${JSON.stringify(c)}`)
 })
 
-test('the third review of the sixth audit’s fixes: aliasesOf keeps the git ones and the hook carries them', () => {
+test('the third review of the sixth audit’s fixes: aliasesOf keeps the git ones and the judge reads them', async () => {
   const said = [
     'alias.co\ncheckout',
     'alias.lg\nlog --oneline --graph',
@@ -2005,20 +2802,11 @@ test('the third review of the sixth audit’s fixes: aliasesOf keeps the git one
     }),
     {},
   )
-  const settings = JSON.parse(hookSettings('/opt/runner/src/guard.js', [], { node: '/usr/bin/node', electron: false, aliases: got }))
-  const command = settings.hooks.PreToolUse[0].hooks[0].command
-  const kept = /--aliases=([A-Za-z0-9_-]+)$/.exec(command)
-  assert.ok(kept, command)
-  assert.deepEqual(JSON.parse(Buffer.from(kept[1], 'base64url').toString('utf8')), got)
-  const guard = fileURLToPath(new URL('../src/guard.js', import.meta.url))
-  const call = (command, more = []) =>
-    spawnSync(process.execPath, [guard, '--allowed=', ...more], {
-      input: JSON.stringify({ tool_name: 'Bash', tool_input: { command } }),
-      encoding: 'utf8',
-    }).stdout
-  assert.equal(call('git co main', [`--aliases=${kept[1]}`]), '')
-  assert.match(call('git co main'), /deny/)
-  assert.match(call('git co main', ['--aliases=!!not-json']), /deny/)
+  /* The runner keeps them for the run's judge; nothing of them is on the hook's command line. */
+  const call = (command, rules = {}) => judged({ tool_name: 'Bash', tool_input: { command } }, rules)
+  assert.equal((await call('git co main', { aliases: got })).allow, true)
+  assert.ok((await call('git co main')).deny)
+  assert.ok((await call('git co main', { aliases: '!!not-json' })).deny)
 })
 
 test('the third review of the sixth audit’s fixes, cheap: less’s keys, curl’s other roads to GitHub, computed destinations, other runners', () => {
@@ -2067,7 +2855,7 @@ test('the third review of the sixth audit’s fixes, cheap: less’s keys, curl�
     assert.deepEqual(refused(c), [], `let through: ${JSON.stringify(c)}`)
 })
 
-test('the final pass on the sixth audit’s fixes, critical 1: a judgement that runs long fails closed', () => {
+test('the final pass on the sixth audit’s fixes, critical 1: a judgement that runs long fails closed', async () => {
   const slow = (n) => `sh -c '${'$@ '.repeat(n)}; gh pr merge 5' _ ${'a '.repeat(n)}`
   /* (a) The words a shell's line is handed count against the step budget: past it, a line nobody reads. */
   for (const n of [100, 1400, 3000]) assert.ok(refused(slow(n), HELD_AND_PUSH).includes('command.unread'), `refused as unread: ${n}`)
@@ -2076,21 +2864,12 @@ test('the final pass on the sixth audit’s fixes, critical 1: a judgement that 
   assert.ok(refused(slow(1400), [], { within: -1 }).includes('command.unread'))
   assert.equal(namesGuarded(slow(1400), null, null, false, { within: -1 }), true)
   assert.deepEqual(refused('git status'), [])
-  /* (c) The hook's own timer denies; it is never longer than eight seconds, whatever it is told. */
-  const guard = fileURLToPath(new URL('../src/guard.js', import.meta.url))
-  const call = (command, more = []) =>
-    spawnSync(process.execPath, [guard, '--allowed=', ...more], {
-      input: JSON.stringify({ tool_name: 'Bash', tool_input: { command } }),
-      encoding: 'utf8',
-    })
-  for (const c of [slow(1400), 'git status']) {
-    const r = call(c, ['--limit=1'])
-    assert.equal(r.status, 0)
-    assert.equal(JSON.parse(r.stdout).hookSpecificOutput.permissionDecision, 'deny', c.slice(0, 40))
-  }
-  assert.match(call(slow(1400)).stdout, /deny/)
-  assert.equal(call('git status').stdout, '')
-  assert.equal(call('git status', ['--limit=99999999']).stdout, '')
+  /* (c) The judge's own timer denies; it is never longer than six seconds, whatever it is told. */
+  const call = (command, rules = {}) => judged({ tool_name: 'Bash', tool_input: { command } }, rules)
+  for (const c of [slow(1400), 'git status']) assert.ok((await call(c, { limit: 1 })).deny, c.slice(0, 40))
+  assert.ok((await call(slow(1400))).deny)
+  assert.equal((await call('git status')).allow, true)
+  assert.equal((await call('git status', { limit: 99999999 })).allow, true)
 })
 
 test('the final pass on the sixth audit’s fixes, critical 2: a work tree through a link, a folder made on the line, checkout-index’s prefix', () => {
@@ -2240,7 +3019,7 @@ test('the final pass on the sixth audit’s fixes, minor: bun’s bare form and 
     assert.deepEqual(refused(c), [], `let through: ${JSON.stringify(c)}`)
 })
 
-test('the confirmatory pass, must fix 1: a file’s path is refused when too long, resolved in one pass, and judged against the clock', () => {
+test('the confirmatory pass, must fix 1: a file’s path is refused when too long, resolved in one pass, and judged against the clock', async () => {
   const long = `${'../'.repeat(100000)}Users/me/repo/.git/config`
   assert.equal(guardsPath(long), true)
   assert.equal(guardsPath(`${'a/'.repeat(2100)}x.txt`), true, 'past 4096 characters, refused unread')
@@ -2249,20 +3028,14 @@ test('the confirmatory pass, must fix 1: a file’s path is refused when too lon
   assert.equal(guardsPath(`${'../'.repeat(1300)}Users/me/repo/notes.md`), false)
   assert.equal(namesGuarded(`cp x ${'../'.repeat(250000)}a/.git/config`, null, '/Users/me/repo'), true)
   assert.equal(namesGuarded(`cp x ${'../'.repeat(1000)}tmp/x.txt`, null, '/Users/me/repo'), false)
-  const guard = fileURLToPath(new URL('../src/guard.js', import.meta.url))
-  const call = (input, more = []) =>
-    spawnSync(process.execPath, [guard, '--allowed=', ...more], { input: JSON.stringify(input), encoding: 'utf8', maxBuffer: 1e8 })
-  for (const file_path of [long, '/Users/me/repo/.git/config']) {
-    const r = call({ tool_name: 'Write', tool_input: { file_path } })
-    assert.equal(r.status, 0)
-    assert.equal(JSON.parse(r.stdout).hookSpecificOutput.permissionDecision, 'deny')
-  }
-  assert.equal(call({ tool_name: 'Edit', tool_input: { file_path: '/tmp/notes.md' } }).stdout, '')
+  for (const file_path of [long, '/Users/me/repo/.git/config'])
+    assert.ok((await judged({ tool_name: 'Write', tool_input: { file_path } })).deny)
+  assert.equal((await judged({ tool_name: 'Edit', tool_input: { file_path: '/tmp/notes.md' } })).allow, true)
   /* A write's path is judged on the same clock: past it, a refusal. */
-  assert.match(call({ tool_name: 'Write', tool_input: { file_path: '/tmp/notes.md' } }, ['--limit=1']).stdout, /deny/)
+  assert.ok((await judged({ tool_name: 'Write', tool_input: { file_path: '/tmp/notes.md' } }, { limit: 1 })).deny)
 })
 
-test('the confirmatory pass, must fix 2: brace lists count against the budget, and the hook never ends but by its answer', () => {
+test('the confirmatory pass, must fix 2: brace lists count against the budget, and the judge never ends but by its answer', async () => {
   const many = `echo ${'{a,b}'.repeat(40)}`
   assert.ok(refused(many, HELD_AND_PUSH).includes('command.unread'))
   assert.ok(refused(`echo ${'{a,b}'.repeat(16)}`, HELD_AND_PUSH).includes('command.unread'), 'sixty-five thousand words is past the budget')
@@ -2270,18 +3043,12 @@ test('the confirmatory pass, must fix 2: brace lists count against the budget, a
   assert.ok(braces(`${'{a,b}'.repeat(40)}`).length <= 64)
   for (const c of ['echo {1..1000}', 'touch f{1..100}.txt', 'mkdir -p d/{a..z}{0..9}', 'echo {a,b}{c,d}{e,f}'])
     assert.deepEqual(refused(c), [], `let through: ${JSON.stringify(c)}`)
-  const guard = fileURLToPath(new URL('../src/guard.js', import.meta.url))
-  const r = spawnSync(process.execPath, [guard, '--allowed='], {
-    input: JSON.stringify({ tool_name: 'Bash', tool_input: { command: many } }),
-    encoding: 'utf8',
-  })
-  assert.equal(r.status, 0)
-  assert.equal(JSON.parse(r.stdout).hookSpecificOutput.permissionDecision, 'deny')
-  /* The worker's memory is capped, and an answer it never gives is a refusal. */
-  const text = readFileSync(guard, 'utf8')
+  assert.ok((await judged({ tool_name: 'Bash', tool_input: { command: many } })).deny)
+  /* The worker's memory is capped, and an answer it never gives — an error, an exit — is a refusal. */
+  const text = readFileSync(join(HERE, 'guard.js'), 'utf8')
   assert.match(text, /resourceLimits: \{ maxOldGenerationSizeMb: 256 \}/)
-  assert.match(text, /process\.on\('uncaughtException'/)
-  assert.match(text, /worker\.on\('exit', unread\)/)
+  assert.match(text, /worker\.on\('error', \(\) => end\(unread\)\)/)
+  assert.match(text, /worker\.on\('exit', \(\) => end\(unread\)\)/)
 })
 
 test('the confirmatory pass: a work tree elsewhere is for git’s reads only', () => {
@@ -2355,7 +3122,7 @@ test('the confirmatory pass: aliases in another folder by other roads, token pat
     assert.ok(refused(c, HELD_AND_PUSH).includes('command.unread'), `refused as unread: ${JSON.stringify(c)}`)
 })
 
-test('the verification of the confirmatory pass: a written path is judged as what it leads to through a link on disk', () => {
+test('the verification of the confirmatory pass: a written path is judged as what it leads to through a link on disk', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'tuff-links-'))
   try {
     execFileSync('git', ['init', '-q', dir])
@@ -2378,28 +3145,18 @@ test('the verification of the confirmatory pass: a written path is judged as wha
       assert.equal(namesGuarded(c, null, dir), true, `refused as guarded: ${JSON.stringify(c)}`)
     for (const c of ['echo x > notes.md', 'git log --output=out.txt -1', 'cp a.txt b.txt', 'cat lcfg'])
       assert.equal(namesGuarded(c, null, dir), false, `let through: ${JSON.stringify(c)}`)
-    const guard = fileURLToPath(new URL('../src/guard.js', import.meta.url))
-    const r = spawnSync(process.execPath, [guard, '--allowed='], {
-      input: JSON.stringify({ tool_name: 'Write', tool_input: { file_path: join(dir, 'lc', 'settings.json') } }),
-      encoding: 'utf8',
-    })
-    assert.equal(JSON.parse(r.stdout).hookSpecificOutput.permissionDecision, 'deny')
+    assert.ok((await judged({ tool_name: 'Write', tool_input: { file_path: join(dir, 'lc', 'settings.json') } })).deny)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
 })
 
-test('the verification of the confirmatory pass: a line past the budget is told as unread, not as a guarded file', () => {
+test('the verification of the confirmatory pass: a line past the budget is told as unread, not as a guarded file', async () => {
   const said = {}
   assert.equal(namesGuarded(`echo ${'{a,b}'.repeat(40)}`, null, null, false, { said }), true)
   assert.equal(said.unread, true)
   const named = {}
   assert.equal(namesGuarded('echo x > .git/config', null, null, false, { said: named }), true)
   assert.equal(named.unread, undefined)
-  const guard = fileURLToPath(new URL('../src/guard.js', import.meta.url))
-  const r = spawnSync(process.execPath, [guard, '--allowed='], {
-    input: JSON.stringify({ tool_name: 'Bash', tool_input: { command: `echo ${'{a,b}'.repeat(40)}` } }),
-    encoding: 'utf8',
-  })
-  assert.match(JSON.parse(r.stdout).hookSpecificOutput.permissionDecisionReason, /cannot read/)
+  assert.match((await judged({ tool_name: 'Bash', tool_input: { command: `echo ${'{a,b}'.repeat(40)}` } })).deny, /cannot read/)
 })

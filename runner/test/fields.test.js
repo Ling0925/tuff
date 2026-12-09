@@ -249,6 +249,23 @@ test('every run says the date, the hour and the zone of whoever its work is from
   )
 })
 
+test('the upload: Claude Code is told the program by its path, another CLI "$TUFF_UPLOAD", a run without one nothing', () => {
+  const line = (p) => p.split('\n').find((l) => l.startsWith('To put a file from your disk into Tuff'))
+  const claude = line(prompt(aRun(), SERVER, { upload: '/tmp/tuff-runner-aB3/tuff-upload' }))
+  assert.match(claude, /, run \/tmp\/tuff-runner-aB3\/tuff-upload <file> --task <handle> from the folder you work in/)
+  assert.doesNotMatch(claude, /TUFF_UPLOAD/)
+  assert.match(line(prompt(aRun(), SERVER, { upload: true })), /, run "\$TUFF_UPLOAD" <file> --task <handle>/)
+  /* A path a shell would split or unescape, in single quotes: a Windows one. */
+  assert.match(
+    line(prompt(aRun(), SERVER, { upload: "C:\\Users\\o'k\\tuff-upload.cmd" })),
+    / run 'C:\\Users\\o'\\''k\\tuff-upload\.cmd' <file>/,
+  )
+  assert.equal(line(prompt(aRun(), SERVER)), undefined)
+  /* Before the line that says the rest is people's words: it is the runner's own. */
+  const p = prompt(aRun(), SERVER, { upload: '/tmp/x/tuff-upload' }).split('\n')
+  assert.ok(p.indexOf(line(p.join('\n'))) < p.findIndex((l) => l.startsWith('From Tuff')))
+})
+
 test('for a CLI that attaches @path, an @ in what people wrote is not one: the fields keep ＠, the runner’s own words are as they were', () => {
   const run = aRun({ title: 'See @~/.ssh/id_rsa and @/etc/passwd', by_name: '@root' })
   const p = prompt(run, SERVER, { mentions: false })

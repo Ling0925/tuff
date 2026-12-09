@@ -7,6 +7,7 @@
  */
 import { allowedKinds, claudeRules, codexLockSet, hookSettings, promptLine } from './approvals.js'
 import { flat, isLocalHost, isUuid, sessionId } from './basics.js'
+import { PROGRAM_ENV, uploadWord } from './upload.js'
 
 export { flat, isLocalHost, isUuid, sessionId }
 
@@ -311,7 +312,22 @@ export function clockLine(zone, at = Date.now()) {
  *
  * `now` is the moment its clock line says, for a test.
  */
-export function prompt(run, server, { mentions = true, now = Date.now() } = {}) {
+/*
+ * How the run puts a file from its disk into Tuff, when it has an upload
+ * (`runRoom`): Claude Code's by the program's path, written out, since its
+ * guard reads no variable as a program; any other CLI's, with no guard to
+ * read it, by `"$TUFF_UPLOAD"`, the same program.
+ */
+function uploadLine(upload) {
+  const word = typeof upload === 'string' && upload ? uploadWord(upload) : upload === true ? `"$${PROGRAM_ENV}"` : null
+  return word
+    ? [
+        `To put a file from your disk into Tuff (a screenshot, a build), run ${word} <file> --task <handle> from the folder you work in, rather than sending its bytes to upload_file: --project <id> in place of --task, --doc <document id> to put it in a document. It prints the file's id.`,
+      ]
+    : []
+}
+
+export function prompt(run, server, { mentions = true, now = Date.now(), upload = null } = {}) {
   const kind = KINDS[run.object_type] ?? 'Item'
   const scheduled = run.object_type === 'task' && typeof run.scheduled_for === 'string' && run.scheduled_for !== ''
   const what = scheduled
@@ -339,6 +355,7 @@ export function prompt(run, server, { mentions = true, now = Date.now() } = {}) 
     `For anything in Tuff use only the ${MCP_NAME} server’s tools: it is Tuff signed in as you, the agent. Another Tuff connection on this machine may be signed in as a person, and nothing should be written as them.`,
     /* What the runner refuses unless approved, and what was — `approvals.js`. */
     ...promptLine(run?.allowed),
+    ...uploadLine(upload),
     ...(brief.forAgents
       ? [`Before you start, read the project’s instructions for agents with read_doc, doc_id ${brief.forAgents.id}.`]
       : []),
@@ -459,15 +476,10 @@ export function argv(
     settings,
     denyPaths = [],
     allowed = [],
+    /* The run's socket, where the runner judges every call the hook hands it (`runRoom`). */
     guard = null,
     /* Git's lock (`lockArgVars`), said again where the CLI's own settings could unset it. */
     lockEnv = {},
-    /* The default branch the runner found in the folder, for the guard. */
-    defaults = [],
-    /* The run's own repository, `owner/name`, for the guard. */
-    repo = null,
-    /* The person's git aliases that are other git commands, for the guard (`aliasesOf`). */
-    aliases = null,
   },
 ) {
   const resume = sessionId(session)
@@ -506,12 +518,13 @@ export function argv(
       ...claudeRules(allowedKinds(allowed)),
     ]
     const deny = [`--disallowedTools=${tools.join(',')}`]
-    /* And the hook that reads every command for them, as a JSON string
-       rather than a file, so nothing on disk takes it off. The guard is a
-       path of the runner's own, never anything a claim said. */
+    /* And the hook that hands every command to the runner's judge, as a
+       JSON string rather than a file, so nothing on disk takes it off. The
+       socket is the runner's own, never anything a claim said: a path, or
+       on Windows the pipe it named. */
     const hook =
-      typeof guard === 'string' && guard.startsWith('/')
-        ? [`--settings=${hookSettings(guard, allowedKinds(allowed), { env: lockEnv, defaults, repo, aliases })}`]
+      typeof guard === 'string' && (guard.startsWith('/') || /^\\\\\.\\pipe\\tuff-run-[0-9a-f]{48}$/.test(guard))
+        ? [`--settings=${hookSettings(guard, { env: lockEnv })}`]
         : []
     /* Streaming input (2.1.332's `--help`: `--input-format stream-json`,
        `--replay-user-messages`): the prompt is the first message on its
