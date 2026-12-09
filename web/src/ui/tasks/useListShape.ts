@@ -1,4 +1,4 @@
-import { useMemo, useCallback, useState, useEffect } from 'react'
+import { useMemo, useCallback, useState, useEffect, useLayoutEffect, useRef } from 'react'
 import { HEADS } from '../../data/words.js'
 import { TASKS as W } from '../../words/tasks.js'
 import { type Label, PRIORITY_SAID, PRIORITIES, useListKeys } from '../kit.jsx'
@@ -8,6 +8,7 @@ import { type TasksProps } from '../Tasks.jsx'
 import { type TaskData } from './useTaskData.js'
 import { type BoardMoves } from './useBoardMoves.js'
 import { type TaskActions } from './useTaskActions.js'
+import { type PartsFold, readPartsFold, keepPartsFold } from './view.jsx'
 
 /**
  * The list as drawn: sub-tasks under their parents, the bands, and the
@@ -22,6 +23,8 @@ export function useListShape({
   tasks,
   folds,
   justDone,
+  view,
+  open,
   setOpen,
   people,
   lists,
@@ -32,7 +35,7 @@ export function useListShape({
   anchor,
   today,
 }: Pick<TasksProps, 'projectId' | 'group' | 'sort' | 'dir' | 'list'> &
-  Pick<TaskData, 'tasks' | 'folds' | 'justDone' | 'setOpen' | 'people' | 'lists' | 'cycles' | 'fitsWho' | 'fitsLabels'> &
+  Pick<TaskData, 'tasks' | 'folds' | 'justDone' | 'view' | 'open' | 'setOpen' | 'people' | 'lists' | 'cycles' | 'fitsWho' | 'fitsLabels'> &
   Pick<BoardMoves, 'setTaken' | 'anchor'> &
   Pick<TaskActions, 'today'>) {
   /**
@@ -75,8 +78,10 @@ export function useListShape({
        task it is a part of, and the work goes missing rather than narrowing. */
     const rows = (tasks ?? []).filter((t) => !t.parent_id && (keep(t) || (parts.get(t.id) ?? []).some(keep)))
 
-    return inOrder(rows, sort, dir)
-  }, [tasks, parts, list, fitsWho, fitsLabels, sort, dir])
+    /* By status reads the project's lists, in their order; by sprint, its
+       sprints, in the order the bands grouped by sprint stand in. */
+    return inOrder(rows, sort, dir, lists, cycles)
+  }, [tasks, parts, list, fitsWho, fitsLabels, sort, dir, lists, cycles])
 
   /** The parts of one task that survive the same narrowing its parent did. */
   // biome-ignore lint/correctness/useExhaustiveDependencies: justDone is the trigger: a task just finished stays in view until the view changes
@@ -84,6 +89,23 @@ export function useListShape({
     (parent: Task) => (parts.get(parent.id) ?? []).filter((t) => (fitsWho(t) || fitsWho(parent)) && (fitsLabels(t) || fitsLabels(parent))),
     [parts, fitsWho, fitsLabels, justDone],
   )
+
+  /*
+   * Which parents have their sub-tasks folded away.
+   *
+   * The menu's answer for the whole list, and the rows turned the other way
+   * by their own arrow since. Held with the project it was read for, so a
+   * screen reused for the next project never draws one frame of the last
+   * one's folds.
+   */
+  const [heldFold, setHeldFold] = useState<PartsFold & { of: string }>(() => ({ of: projectId, ...readPartsFold(projectId) }))
+  const partsFold: PartsFold = heldFold.of === projectId ? heldFold : readPartsFold(projectId)
+  const partsFolded = useCallback((id: string) => partsFold.folded !== partsFold.flipped.has(id), [partsFold])
+  /** What is drawn under a task: its parts, unless they are folded away. */
+  const partsDrawn = useCallback((parent: Task) => (partsFolded(parent.id) ? [] : partsShown(parent)), [partsFolded, partsShown])
+  /* Whether the last fold came from a key: nothing a key does is animated,
+     so the arrow on the row turns at once rather than through its 140 ms. */
+  const [quiet, setQuiet] = useState(false)
 
   /*
    * Finished work goes to the bottom, folded.
@@ -181,7 +203,8 @@ export function useListShape({
    */
   /* A row inside a shut band is not walked. The keyboard moving onto
      something nobody can see is a cursor that has left the screen. */
-  const walkable = bands.flatMap((b) => (shut(b.key) ? [] : b.rows.flatMap((t) => [t, ...partsShown(t)])))
+  /* Nor is a sub-task folded under its parent, for the same reason. */
+  const walkable = bands.flatMap((b) => (shut(b.key) ? [] : b.rows.flatMap((t) => [t, ...partsDrawn(t)])))
 
   /*
    * Where each row is in that walk, asked by id.
@@ -205,6 +228,92 @@ export function useListShape({
     const t = at >= 0 ? walkable[at] : undefined
     if (t) near(t.id)
   }, [at, walkable])
+
+  /*
+   * The cursor stays on its row when sub-tasks fold or open above or under
+   * it, and a sub-task folded away hands it to its parent.
+   *
+   * The cursor is a position in the walk, and folding changes the walk: left
+   * alone it would be pointing at whatever row slid into its place. The row
+   * it was on is noted before the change and found again after it, before
+   * the paint, so the highlight never stands one frame on the wrong row.
+   */
+  const follow = useRef<string | null>(null)
+  useLayoutEffect(() => {
+    const id = follow.current
+    if (id === null) return
+    follow.current = null
+    setAt(indexOf.get(id) ?? -1)
+  }, [indexOf, setAt])
+  /** Notes where the cursor goes once `folds` says which parents are shut. */
+  const keepCursor = (folds: (parentId: string) => boolean) => {
+    const t = at >= 0 ? walkable[at] : undefined
+    if (!t) return
+    follow.current = t.parent_id && folds(t.parent_id) ? t.parent_id : t.id
+  }
+  useEffect(() => {
+    if (heldFold.of !== projectId) setHeldFold({ of: projectId, ...readPartsFold(projectId) })
+  }, [projectId, heldFold.of])
+  const setPartsFold = (next: PartsFold, keyed: boolean) => {
+    keepCursor((id) => next.folded !== next.flipped.has(id))
+    setQuiet(keyed)
+    setHeldFold({ of: projectId, ...next })
+    keepPartsFold(projectId, next)
+  }
+  /** One parent's sub-tasks, folded or opened by its own arrow or a key. */
+  const foldParts = (id: string, fold: boolean, keyed = false) => {
+    if (partsFolded(id) === fold) return
+    const flipped = new Set(partsFold.flipped)
+    if (fold === partsFold.folded) flipped.delete(id)
+    else flipped.add(id)
+    setPartsFold({ folded: partsFold.folded, flipped }, keyed)
+  }
+  /** Every parent one way, from the View menu: the rows turned by hand are
+      turned back with the rest. */
+  const foldAllParts = (fold: boolean) => setPartsFold({ folded: fold, flipped: new Set() }, false)
+
+  /*
+   * ← folds the parent the cursor is on, → opens it, and ← on a sub-task
+   * goes up to its parent — the way an outline a keyboard walks does it (a
+   * tree in ARIA's own pattern, a code editor's file list).
+   * `docs/specs/keyboard.md`.
+   *
+   * Free on the list: ← and → page through tasks only while one is open,
+   * and then this list is not on the screen. Not in a field, not with a
+   * modifier, not under a menu or a window, and not when something nearer
+   * — a column's width handle — has already taken the key.
+   */
+  const arrows = useRef({ walkable, at, partsShown, partsFolded, foldParts, indexOf, setAt })
+  arrows.current = { walkable, at, partsShown, partsFolded, foldParts, indexOf, setAt }
+  useEffect(() => {
+    /* The list only: a board, a timeline or a calendar has no cursor here. */
+    if (open || view !== 'list') return
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return
+      const el = e.target as HTMLElement | null
+      if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)) return
+      if (document.querySelector('[data-over],[data-scrim],[role="menu"],[role="dialog"],[data-testid="palette-input"]')) return
+      const { walkable: rows, at: i, partsShown: under, partsFolded: folded, foldParts: turn, indexOf: where, setAt: put } = arrows.current
+      const t = i >= 0 ? rows[i] : undefined
+      if (!t) return
+      if (t.parent_id) {
+        if (e.key !== 'ArrowLeft') return
+        const up = where.get(t.parent_id)
+        if (up === undefined) return
+        e.preventDefault()
+        put(up)
+        return
+      }
+      if (under(t).length === 0) return
+      const fold = e.key === 'ArrowLeft'
+      if (folded(t.id) === fold) return
+      e.preventDefault()
+      turn(t.id, fold, true)
+    }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  }, [open, view])
 
   const take = useCallback(
     /* `along` is the order a range runs in. The list has one order and passes
@@ -232,6 +341,12 @@ export function useListShape({
   return {
     parts,
     partsShown,
+    partsDrawn,
+    partsFolded,
+    partsFold,
+    foldParts,
+    foldAllParts,
+    quiet,
     allLabels,
     setAllLabels,
     foldKey,

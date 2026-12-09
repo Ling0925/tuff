@@ -163,9 +163,13 @@ export function endedSaid(r: Run): string {
   return r.state === 'failed' ? R.roomFailed(r.agent_name, failedSaid(r)) : R.roomStopped(r.agent_name)
 }
 
-/** What a run under way says: will start soon, working for so long, stopping — or that it has the message. */
+/** What a run under way says: will start soon or its place in line, working for so long, stopping — or that it has the message. */
 function goingSaid(r: RunHere, now: number): string {
-  if (r.state === 'queued') return r.line === 'behind' ? R.roomBehind(r.agent_name) : R.roomQueued(r.agent_name)
+  if (r.state === 'queued') {
+    if (r.line === 'behind') return R.roomBehind(r.agent_name)
+    /* Waiting for its agent's other runs: where it stands. */
+    return r.place ? R.roomInLine(r.agent_name, r.place) : R.roomQueued(r.agent_name)
+  }
   if (r.stop_asked) return R.roomStopping(r.agent_name)
   if (r.line === 'handed') return R.roomHanded(r.agent_name)
   const ms = now - Date.parse(r.started_at ?? r.queued_at)

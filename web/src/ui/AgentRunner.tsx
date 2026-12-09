@@ -5,7 +5,7 @@ import { ago } from './taskDetail/runs.jsx'
 import { edition } from '../edition.jsx'
 import { Button } from './kit.jsx'
 import { cliName } from '../data/clis.js'
-import { installHelp, offeredNames } from './agentCli.js'
+import { installHelp, offeredNames, reinstall } from './agentCli.js'
 
 export { cliName }
 
@@ -107,7 +107,9 @@ export function RunnerStatus({ runner, cli: chosen }: { runner: RunnerPresence |
     )
   }
   const cli = runnerCli(runner.clis, chosen)
-  const old = runner.clis.filter((c) => c.outdated)
+  /* One there that won't start is said so with its fix, not as too old. */
+  const old = runner.clis.filter((c) => c.outdated && !c.broken)
+  const broken = runner.clis.filter((c) => c.broken)
   return (
     <div className="flex flex-col gap-2">
       <p data-runner-status={runner.on_air ? 'on' : 'off'} className="flex items-center gap-2 text-sm leading-5 text-ink-2">
@@ -133,6 +135,11 @@ export function RunnerStatus({ runner, cli: chosen }: { runner: RunnerPresence |
           )}
         </p>
       )}
+      {broken.map((c) => (
+        <div key={c.name} data-runner-broken={c.name} className="flex flex-col gap-1">
+          <CopyLine label={W.runnerBroken(cliName(c.name))} text={reinstall(c.name, c.path)} testId={`runner-reinstall-${c.name}`} />
+        </div>
+      ))}
       {old.map((c) => (
         <div key={c.name} data-runner-outdated={c.name} className="flex flex-col gap-1">
           <CopyLine

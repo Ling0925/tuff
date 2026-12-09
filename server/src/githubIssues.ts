@@ -1,4 +1,5 @@
 import { can, DEFAULT_SETTINGS, type Role } from '@tracker/shared-schema'
+import { withoutNewAgentsIfTimed } from './schedule.js'
 import { asWorker, type Tx, withActor, withoutActor } from './db.js'
 import { issueAccessToken } from './auth/tokens.js'
 import { app } from './http/routes.js'
@@ -808,7 +809,11 @@ async function apply(t: Target, project: string, pair: Pair, issue: Issue): Prom
        reason to take them off the task. */
     const linked = new Set(folks.map((f) => f.actor_id))
     const kept = (await taskAssignees(t, pair.task_id)).filter((a) => !linked.has(a))
-    patch.assignee_ids = keptOf([...new Set([...fromGithub, ...kept])].slice(0, 10), await several(t, project))
+    const wanted = keptOf([...new Set([...fromGithub, ...kept])].slice(0, 10), await several(t, project))
+    /* Not an agent new to a task with a time: that is a change of its
+       schedule, a person's to make. The
+       rest of the change goes through. */
+    patch.assignee_ids = await withActor(t.linked_by, t.workspace_id, (tx) => withoutNewAgentsIfTimed(tx, pair.task_id, wanted))
   }
   if (JSON.stringify((now.labels ?? []).map((x) => x.toLowerCase())) !== JSON.stringify((was.labels ?? []).map((x) => x.toLowerCase()))) {
     patch.labels = await labelIds(t, project, now.labels ?? [])

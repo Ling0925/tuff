@@ -260,16 +260,16 @@ test('an agent finds its task, reads it by handle, moves it and comments', async
   }
 
   const mine = await tool('my_tasks', {})
-  const handle = /"handle": "([A-Z0-9]+-\d+)"/.exec(mine)?.[1]
+  const handle = /"handle":"([A-Z0-9]+-\d+)"/.exec(mine)?.[1]
   assert.ok(handle, mine)
-  assert.ok(mine.includes('Wire the export') && mine.includes(`"list_name": "${lists[0]!.name}"`))
+  assert.ok(mine.includes('Wire the export') && mine.includes(`"list_name":"${lists[0]!.name}"`))
   // And where it opens, as the app's own address says it.
-  assert.match(mine, /"url": "https?:\/\/[^"]+\/[a-z0-9-]+\/terminal\/tasks\/\d+"/)
+  assert.match(mine, /"url":"https?:\/\/[^"]+\/[a-z0-9-]+\/terminal\/tasks\/\d+"/)
 
   const read = await tool('read_task', { task: handle! })
   assert.ok(read.includes('Wire the export') && read.includes('Use the CSV shape.'), 'the task and what was said on it')
   assert.ok(read.includes(lists[1]!.id), 'and the lists to move it to')
-  assert.match(read, /"url": "https?:\/\/[^"]+\/terminal\/tasks\/\d+"/)
+  assert.match(read, /"url":"https?:\/\/[^"]+\/terminal\/tasks\/\d+"/)
   assert.ok(!read.includes('"files"'), 'not the signed links')
 
   await tool('update_task', { task_id: made.id, list_id: lists[1]!.id })
@@ -286,7 +286,7 @@ test('an agent finds its task, reads it by handle, moves it and comments', async
   }
   assert.equal(body.comments.find((c) => c.id === answer.id)?.parent_id, done.id)
   const after = await tool('my_tasks', {})
-  assert.ok(after.includes(`"list_name": "${lists[1]!.name}"`), after)
+  assert.ok(after.includes(`"list_name":"${lists[1]!.name}"`), after)
 
   const nothing = await json(
     await mcp(token, { jsonrpc: '2.0', id: 99, method: 'tools/call', params: { name: 'read_task', arguments: { task: 'ZZZ-99999' } } }),
@@ -317,10 +317,10 @@ test('an agent finds a message in chat and reads the thread it is in', async () 
   }
 
   const found = await tool('search', { q: word })
-  assert.ok(found.includes(`"id": "${reply}"`), found)
-  assert.ok(found.includes(`"thread_id": "${head}"`) && found.includes(`"conversation_id": "${room}"`))
-  assert.match(found, new RegExp(`"room": "[^"]*talk-`))
-  assert.match(found, new RegExp(`"url": "https?://[^"]+/chat/${room}/${head}/${reply}"`))
+  assert.ok(found.includes(`"id":"${reply}"`), found)
+  assert.ok(found.includes(`"thread_id":"${head}"`) && found.includes(`"conversation_id":"${room}"`))
+  assert.match(found, new RegExp(`"room":"[^"]*talk-`))
+  assert.match(found, new RegExp(`"url":"https?://[^"]+/chat/${room}/${head}/${reply}"`))
   const thread = await tool('read_messages', { conversation_id: room, thread_id: head })
   assert.ok(thread.includes(`The ${word} kind`), thread)
 })
@@ -420,7 +420,13 @@ test('an agent writes a document and a task description in Markdown, where each 
   }
   assert.match(minutes.name, /^Meeting notes \d/)
   assert.equal(minutes.body.content.at(-1)?.type, 'callout')
-  const updated = JSON.parse(await tool('update_doc', { doc_id: docId, body: '## Scope\n\nOnly the first version.' }))
+  // A body is written on what was read.
+  const readRev = (
+    JSON.parse(/<user_content[^>]*>\n([\s\S]*)\n<\/user_content>/.exec(await tool('read_doc', { doc_id: docId }))![1]!) as {
+      file: { rev: number }
+    }
+  ).file.rev
+  const updated = JSON.parse(await tool('update_doc', { doc_id: docId, body: '## Scope\n\nOnly the first version.', base_rev: readRev }))
   // With the revision to pass as base_rev next.
   assert.deepEqual(Object.keys(updated).sort(), ['id', 'ok', 'rev', 'version'])
   assert.equal(updated.id, docId)
@@ -472,17 +478,17 @@ test('the rest of what a person does is there for an agent too', async () => {
     assert.notEqual(result.isError, true, `${name}: ${result.content[0]!.text}`)
     return result.content[0]!.text
   }
-  const idIn = (said: string) => /"id": ?"([0-9a-f-]{36})"/.exec(said)![1]!
+  const idIn = (said: string) => /"id":?"([0-9a-f-]{36})"/.exec(said)![1]!
 
   assert.ok((await tool('list_people')).includes(owner.ctx.actorId))
 
   // Chat: find the project's room, say something, answer in its thread, read it back, change it.
   const rooms = await tool('list_conversations')
-  const room = new RegExp(`"id": "([0-9a-f-]{36})"[^}]*?"project_id": "${project}"`, 's').exec(rooms)?.[1] ?? idIn(rooms)
+  const room = new RegExp(`"id":"([0-9a-f-]{36})"[^}]*?"project_id":"${project}"`, 's').exec(rooms)?.[1] ?? idIn(rooms)
   const said = JSON.parse(await tool('send_message', { conversation_id: room, body: 'Kick-off is **Monday**.' })) as { id: string }
   await tool('send_message', { conversation_id: room, body: 'Works for me.', thread_id: said.id })
   const read = await tool('read_messages', { conversation_id: room })
-  assert.ok(read.includes('Kick-off is **Monday**.') && read.includes('"replies": 1'), read)
+  assert.ok(read.includes('Kick-off is **Monday**.') && read.includes('"replies":1'), read)
   assert.ok((await tool('read_messages', { conversation_id: room, thread_id: said.id })).includes('Works for me.'))
   await tool('update_message', { message_id: said.id, body: 'Kick-off is Tuesday.' })
   assert.ok((await tool('read_messages', { conversation_id: room })).includes('Kick-off is Tuesday.'))
@@ -507,7 +513,7 @@ test('the rest of what a person does is there for an agent too', async () => {
   await tool('comment', { object_type: 'posts', object_id: post.id, body: 'Great.' })
   const withComment = await tool('read_post', { post_id: post.id })
   assert.ok(withComment.includes('On the 9th.') && withComment.includes('Great.'), withComment)
-  const commentId = /"comments": \[\s*\{\s*"id": "([0-9a-f-]{36})"/.exec(withComment)?.[1]
+  const commentId = /"comments":\[\s*\{\s*"id":"([0-9a-f-]{36})"/.exec(withComment)?.[1]
   assert.ok(commentId, withComment)
   await tool('update_comment', { comment_id: commentId, body: 'Great, thanks.' })
   assert.ok((await tool('read_post', { post_id: post.id })).includes('Great, thanks.'))
@@ -521,8 +527,9 @@ test('the rest of what a person does is there for an agent too', async () => {
   assert.deepEqual(keys(file), ['id', 'name', 'number', 'url'])
   assert.deepEqual(keys(await tool('create_post', { project_id: project, title: 'Again', body: 'More.' })), ['id', 'number', 'url'])
   assert.deepEqual(keys(await tool('create_subtask', { task_id: task.id, title: 'Another part' })), ['id', 'number', 'url'])
-  assert.deepEqual(keys(await tool('update_task', { task_id: task.id, title: 'Ship it now' })), ['id', 'ok'])
-  assert.deepEqual(keys(await tool('update_post', { post_id: post.id, title: 'Launch day!' })), ['id', 'ok'])
+  // With the clock to pass as base_updated_at on a next whole write.
+  assert.deepEqual(keys(await tool('update_task', { task_id: task.id, title: 'Ship it now' })), ['id', 'ok', 'updated_at'])
+  assert.deepEqual(keys(await tool('update_post', { post_id: post.id, title: 'Launch day!' })), ['id', 'ok', 'updated_at'])
   assert.deepEqual(keys(await tool('send_message', { conversation_id: room, body: 'Done.' })), ['id', 'url'])
   const started = JSON.parse(await tool('create_project', { name: 'Receipts' })) as Record<string, unknown>
   assert.deepEqual(Object.keys(started).sort(), ['id', 'key', 'name', 'slug', 'url'])
@@ -539,16 +546,16 @@ test('the rest of what a person does is there for an agent too', async () => {
   assert.deepEqual(Object.keys(spent).sort(), ['id', 'ok', 'task_id'])
   await tool('record_spend', { task: task.id, client: 'Claude Code', tokens: 90000, cost_usd: 0.5, session: 'run-1' })
   const withSpend = await tool('read_task', { task: task.id })
-  assert.ok(withSpend.includes('"tokens": 90000') && !withSpend.includes('"tokens": 52000'), withSpend)
+  assert.ok(withSpend.includes('"tokens":90000') && !withSpend.includes('"tokens":52000'), withSpend)
   /* A reminder for the person the agent acts for, read in their zone and
      answered as a receipt. */
   const reminded = JSON.parse(await tool('remind_me', { task: task.id, preset: 'tomorrow' })) as {
     reminder: { at: string } | null
   }
   assert.ok(reminded.reminder && Date.parse(reminded.reminder.at) > Date.now(), JSON.stringify(reminded))
-  assert.ok((await tool('read_task', { task: task.id })).includes(`"at": "${reminded.reminder!.at}"`))
+  assert.ok((await tool('read_task', { task: task.id })).includes(`"at":"${reminded.reminder!.at}"`))
   assert.equal((JSON.parse(await tool('remind_me', { task: task.id, clear: true })) as { reminder: null }).reminder, null)
-  assert.ok((await tool('read_task', { task: task.id })).includes('"my_reminder": null'))
+  assert.ok((await tool('read_task', { task: task.id })).includes('"my_reminder"') === false)
   const feed = await tool('read_activity', { project_id: project })
   assert.ok(feed.includes('Ship it'), feed)
   assert.ok(!feed.includes('remind'), 'a reminder is nobody’s news')
@@ -591,7 +598,8 @@ test('an agent puts a picture it uploaded into a task and a comment', async () =
   const pic = task.body.content.find((n) => n.type === 'attachment')!
   assert.equal(pic.attrs!.fileId, fileId)
   assert.equal(pic.attrs!.kind, 'image')
-  assert.equal(pic.attrs!.name, 'bug.png')
+  // The caption written is the picture's.
+  assert.equal(pic.attrs!.name, 'The overlap')
   assert.equal(pic.attrs!.pixelWidth, 1)
 
   // Added to what a task says, without rewriting it — and not twice: the

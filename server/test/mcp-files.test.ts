@@ -108,14 +108,17 @@ test('read_messages links a picture the agent may see, and not one from a chosen
   const withSeen = read.messages.find((m) => m.attachments?.some((a) => a.id === seen))
   assert.ok(withSeen, JSON.stringify(read))
   const link = withSeen.attachments!.find((a) => a.id === seen)!.url
-  assert.ok(withSeen.text.includes(`![bug.png](${link})`), withSeen.text)
+  // Written as a task's description is, so it can be written back; the link is beside it.
+  assert.ok(withSeen.text.includes(`![bug.png](file:${seen})`), withSeen.text)
+  assert.ok(!withSeen.text.includes('token='), withSeen.text)
   // The link opens with nothing but itself, for the hour.
   const opened = await app.request(new URL(link).pathname + new URL(link).search)
   assert.equal(opened.status, 200)
   assert.deepEqual(Buffer.from(await opened.arrayBuffer()), Buffer.from(PNG, 'base64'))
 
   const withHidden = read.messages.find((m) => m.text.includes('salaries.png'))!
-  assert.equal(withHidden.text, '[salaries.png — not available]')
+  // Named as the message names it, with no link to open it by.
+  assert.equal(withHidden.text, `![salaries.png](file:${hidden})`)
   assert.equal(withHidden.attachments, undefined)
 
   // Nor is the chosen room read at all.
@@ -145,7 +148,7 @@ test('read_messages links a picture the agent may see, and not one from a chosen
   })
   assert.equal(mentioned.status, 201)
   const mentions = (await ok('my_mentions')).content[0]!.text!
-  assert.ok(mentions.includes(`"id": "${seen}"`) && !mentions.includes(`"id": "${hidden}"`), mentions)
+  assert.ok(mentions.includes(`"id":"${seen}"`) && !mentions.includes(`"id":"${hidden}"`), mentions)
 
   // read_file shows the one it may see as an image, and not the other.
   const pic = await ok('read_file', { file_id: seen })

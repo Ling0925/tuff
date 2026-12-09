@@ -1,5 +1,5 @@
 import { commentsAfter, issuesOf, shapeOf, upload, type Cycle, type Issue, type State } from './linear.js'
-import { cut, fileOf, kitOf, PAGES_A_TURN, talk, turn, wentThrough, writePage, type Claimed } from './importKit.js'
+import { cut, fileOf, kitOf, PAGES_A_TURN, talk, turn, wentThrough, writePage, type Claimed, type Kit } from './importKit.js'
 
 /**
  * A Linear team's turn of an import. The
@@ -46,7 +46,7 @@ export function linearTurn(job: Claimed, key: string): Promise<number> {
             [...i.comments.nodes, ...more].map((c) => ({ body: c.body ?? '', createdAt: c.createdAt, user: c.user })),
             'linear',
           )
-          const words = await withFiles(key, (file) => put(p.project_id!, file), bodyOf(i))
+          const words = await withFiles(key, kit, (file) => put(p.project_id!, file), bodyOf(i))
           await writePage(job, kit, p, [
             {
               number: i.number,
@@ -95,13 +95,21 @@ function bodyOf(i: Issue): string {
  * key, so a link to one is a link nobody here can open. Bounded patterns —
  * this is somebody else's text. One that will not come stays its address.
  */
-async function withFiles(key: string, put: (file: File) => Promise<string | null>, text: string): Promise<string> {
+async function withFiles(key: string, kit: Kit, put: (file: File) => Promise<string | null>, text: string): Promise<string> {
   if (!text.includes('uploads.linear.app')) return text
   let out = text
   const found = [...text.matchAll(/!?\[([^\]\n]{0,200})\]\((https:\/\/uploads\.linear\.app\/[^\s)]{1,2000})\)/g)].slice(0, 20)
+  /* *Bring attachments* off: each stays its address, nothing fetched. */
+  if (!kit.files) {
+    kit.left('files_named', found.length)
+    return text
+  }
   for (const m of found) {
     const got = await upload(key, m[2]!)
-    if (!got) continue
+    if (!got) {
+      kit.left('files_withheld')
+      continue
+    }
     const file = fileOf(got.bytes, got.type, m[1] || got.name)
     const id = await put(file)
     if (id) out = out.replace(m[0], () => `\n\n![${file.name}](file:${id})\n\n`)

@@ -5,9 +5,9 @@ import { z } from 'zod'
  *
  * Here and not in the endpoint for the reason the project templates are
  * (`templates.ts`): the server makes the document, the web names the
- * choice, and an agent's tool lists the keys. One copy of each, in both
- * languages side by side, so a template added in English without its
- * French fails `contract.test.ts` rather than reaching a French workspace.
+ * choice, and an agent's tool lists the keys. One copy of each, in every
+ * language side by side, so a template added in English without its
+ * French or Portuguese fails the build rather than reaching that workspace.
  *
  * `{date}` and `{project}` are filled when the document is made — the day
  * it is where its maker is, and the project it is made in.
@@ -25,7 +25,7 @@ export type TemplateBlock =
 
 type Written = { readonly name: string; readonly said: string; readonly blocks: readonly TemplateBlock[] }
 
-export const DOC_TEMPLATES: Record<DocTemplate, { readonly en: Written; readonly fr: Written; readonly zh: Written }> = {
+export const DOC_TEMPLATES: Record<DocTemplate, { readonly en: Written; readonly fr: Written; readonly pt: Written; readonly zh: Written }> = {
   brief: {
     en: {
       name: 'Brief',
@@ -67,6 +67,27 @@ export const DOC_TEMPLATES: Record<DocTemplate, { readonly en: Written; readonly
         ['ul', ['Début : {date}', 'Revue : …', 'Livraison : …']],
         ['h', 'Contacts'],
         ['ul', ['Responsable : …', 'Valide : …']],
+      ],
+    },
+    pt: {
+      name: 'Briefing',
+      said: 'O que estamos fazendo, para quem e como vamos saber que deu certo.',
+      blocks: [
+        ['callout', '💡', 'grey', 'Uma página: o que estamos fazendo, para quem e como vamos saber que deu certo.'],
+        ['h', 'Contexto'],
+        ['p', 'O que motivou este trabalho, em duas ou três frases.'],
+        ['h', 'Objetivo'],
+        ['p', 'O único resultado que este trabalho busca.'],
+        ['h', 'Público'],
+        ['p', 'Para quem é e do que essas pessoas precisam.'],
+        ['h', 'Escopo'],
+        ['ul', ['Inclui: …', 'Não inclui: …']],
+        ['h', 'Entregas'],
+        ['ul', ['…']],
+        ['h', 'Cronograma'],
+        ['ul', ['Início: {date}', 'Revisão: …', 'Entrega: …']],
+        ['h', 'Contatos'],
+        ['ul', ['Responsável: …', 'Aprova: …']],
       ],
     },
     zh: {
@@ -126,6 +147,23 @@ export const DOC_TEMPLATES: Record<DocTemplate, { readonly en: Written; readonly
         ['ul', ['Qui — quoi — pour quand']],
       ],
     },
+    pt: {
+      name: 'Ata de reunião {date}',
+      said: 'Quem participou, o que foi dito, o que foi decidido e quem faz o quê.',
+      blocks: [
+        ['p', '{project} · {date}'],
+        ['h', 'Participantes'],
+        ['ul', ['…']],
+        ['h', 'Pauta'],
+        ['ol', ['…']],
+        ['h', 'Anotações'],
+        ['p', '…'],
+        ['h', 'Decisões'],
+        ['ul', ['…']],
+        ['h', 'Próximos passos'],
+        ['ul', ['Quem — o quê — até quando']],
+      ],
+    },
     zh: {
       name: '会议记录 {date}',
       said: '谁参加了、讨论了什么、决定了什么，以及谁负责做什么。',
@@ -179,6 +217,24 @@ export const DOC_TEMPLATES: Record<DocTemplate, { readonly en: Written; readonly
         ['h', 'Questions ouvertes'],
         ['ul', ['…']],
         ['toggle', 'Autres pistes envisagées', 'Ce qui a été considéré, et pourquoi ce n’est pas retenu.'],
+      ],
+    },
+    pt: {
+      name: 'Especificação',
+      said: 'O problema, a proposta e o que ainda está em aberto.',
+      blocks: [
+        ['callout', 'ℹ️', 'blue', 'Status: rascunho · Responsável: … · {date}'],
+        ['h', 'Problema'],
+        ['p', 'O que está errado hoje e para quem.'],
+        ['h', 'Objetivos'],
+        ['ul', ['…']],
+        ['h', 'Fora do escopo'],
+        ['ul', ['…']],
+        ['h', 'Proposta'],
+        ['p', 'Como vai funcionar, passo a passo.'],
+        ['h', 'Perguntas em aberto'],
+        ['ul', ['…']],
+        ['toggle', 'Alternativas consideradas', 'O que mais foi avaliado e por que não.'],
       ],
     },
     zh: {
@@ -239,6 +295,25 @@ export const DOC_TEMPLATES: Record<DocTemplate, { readonly en: Written; readonly
         ['ul', ['…']],
       ],
     },
+    pt: {
+      name: 'Relatório para o cliente {date}',
+      said: 'Em que pé as coisas estão, o que vem a seguir e o que precisamos do cliente.',
+      blocks: [
+        ['p', '{project} · {date}'],
+        ['h', 'Resumo'],
+        ['callout', '✅', 'green', 'Em que pé as coisas estão, em uma frase.'],
+        ['h', 'Feito desde o último relatório'],
+        ['ul', ['…']],
+        ['h', 'Em andamento'],
+        ['ul', ['…']],
+        ['h', 'Próximos'],
+        ['ul', ['…']],
+        ['h', 'Riscos e bloqueios'],
+        ['callout', '⚠️', 'yellow', 'O que pode mudar uma data e o que estamos fazendo a respeito.'],
+        ['h', 'O que precisamos de vocês'],
+        ['ul', ['…']],
+      ],
+    },
     zh: {
       name: '客户报告 {date}',
       said: '当前进展、下一步，以及需要客户提供的事项。',
@@ -267,7 +342,7 @@ const words = (text: string): Node[] => (text ? [{ type: 'text', text }] : [])
 const para = (text: string): Node => ({ type: 'paragraph', content: words(text) })
 
 /** A built-in template as the editor's document, in a language, not yet filled. */
-export function templateDoc(key: DocTemplate, language: 'en' | 'fr' | 'zh'): { name: string; body: Node } {
+export function templateDoc(key: DocTemplate, language: 'en' | 'fr' | 'pt' | 'zh'): { name: string; body: Node } {
   const t = DOC_TEMPLATES[key][language]
   const content = t.blocks.map((b): Node => {
     switch (b[0]) {

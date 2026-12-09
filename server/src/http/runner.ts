@@ -6,11 +6,21 @@ import { allow, allowIn, type AuthContext } from '../auth/context.js'
 import { origin } from '../publicUrl.js'
 import { publish, subscribe } from '../realtime.js'
 import { facedAs } from '../storage.js'
-import { NO_SIDE, connectorOf, mayGive, type Side, type WorkFrom } from '../intake.js'
+import { NO_SIDE, connectorOf, mayStopAgent, type Side, type WorkFrom } from '../intake.js'
 import { agentGone } from '../presence.js'
+import { aiBudgetCrossed } from '../notify.js'
 import { record } from './activity.js'
+import { fromHookOf, type FromHook } from '../hookTasks.js'
 import { pageSize, timeCursor } from './limits.js'
-import { AGENT_MODEL, RunnerCliName } from '@tracker/shared-schema'
+import {
+  AGENT_MODEL,
+  AgentDeliveryMode,
+  RUNNER_HELD_KINDS,
+  RunnerCliName,
+  SPEND_COST_MOST,
+  SPEND_TOKENS_MOST,
+  zoneOrNull,
+} from '@tracker/shared-schema'
 
 type Vars = { ctx: AuthContext }
 
@@ -46,8 +56,8 @@ export const RUNNER = {
   /* How often a run's steps are said on its room, at most (`told`). */
   roomEvery: Number(process.env.RUNNER_ROOM_EVERY_MS) || 2_500,
 }
-/** The most steps a run keeps. */
-const STEPS_KEPT = 2_000
+/** The most steps a run keeps — a hooked session's too (`hooks.ts`). */
+export const STEPS_KEPT = 2_000
 /**
  * The most claims one agent holds open at once — a runner takes at most
  * eight runs at a time, and holds one claim for each it has room for.
@@ -61,7 +71,7 @@ export const CLAIMS_OPEN_MOST = 8
 const claimsOpen = new Map<string, number>()
 
 /** Cut by characters, never inside one. */
-const cut = (s: string, n: number) => {
+export const cut = (s: string, n: number) => {
   const chars = Array.from(s)
   return chars.length > n ? chars.slice(0, n).join('') : s
 }
@@ -137,7 +147,7 @@ function roomChanged(runId: string) {
  * which change no row of the run, there too — at most every
  * `RUNNER.roomEvery` (`sayInRoom`).
  */
-async function told(
+export async function told(
   tx: Tx,
   run: { id: string; project_id: string | null; object_type: string; object_id: string; agent_id: string },
   { steps = false }: { steps?: boolean } = {},
@@ -190,6 +200,10 @@ const Hello = z.object({
         version: z.string().max(40).nullable(),
         path: z.string().max(500),
         outdated: z.boolean(),
+        /* There and the system will not start it: said as
+           installed but not starting, never as missing. Absent from a
+           runner from before it. */
+        broken: z.boolean().optional(),
         others: z.array(z.string().max(500)).max(10).default([]),
         /* Absent from a runner from before them, and for a CLI that offers no list. */
         models: z.array(Model).max(40).optional(),
@@ -217,16 +231,21 @@ type Handed = { id: string; run_id: string; by_name: string | null; text: string
  */
 function waiting(tx: Tx, ctx: AuthContext) {
   return tx<Handed[]>`
-    select h.id, h.run_id, coalesce(m.said_as, a.name) as by_name,
-           left((select string_agg(x #>> '{}', '') from jsonb_path_query(m.body, 'strict $.**.text') x), 4000) as text,
-           r.path || '/' || m.id as path
+    select h.id, h.run_id, coalesce(m.said_as, c.said_as, a.name) as by_name,
+           left((select string_agg(x #>> '{}', '') from jsonb_path_query(coalesce(m.body, c.body), 'strict $.**.text') x), 4000) as text,
+           case when m.id is not null then r.path || '/' || m.id else r.path end as path
     from agent_run_message h
     join agent_run r on r.id = h.run_id
-    join message m on m.id = h.message_id
-    left join actor a on a.id = m.author_id
+    left join message m on m.id = h.message_id
+    left join comment c on c.id = h.comment_id
+    left join actor a on a.id = coalesce(m.author_id, c.author_id)
     where r.agent_id = ${ctx.actorId} and r.workspace_id = ${ctx.workspaceId}
       and r.state = 'running' and r.listening
-      and h.taken_at is null and h.fell_back_at is null and m.deleted_at is null
+      /* Only what was handed to the run going: a next run's messages are
+         in its prompt, from the claim. */
+      and h.mode = 'now'
+      and h.taken_at is null and h.fell_back_at is null and h.removed_at is null
+      and (m.id is not null or c.id is not null) and coalesce(m.deleted_at, c.deleted_at) is null
     order by h.handed_at, h.id
     limit 20`
 }
@@ -324,7 +343,7 @@ const Claim = z.object({
 
 type Taken = {
   id: string
-  reason: 'assigned' | 'mentioned' | 'answered'
+  reason: 'assigned' | 'mentioned' | 'answered' | 'continue'
   object_type: 'task' | 'conversation' | 'post' | 'file'
   object_id: string
   project_id: string | null
@@ -334,9 +353,18 @@ type Taken = {
   path: string | null
   by_name: string | null
   session_id: string | null
+  scheduled_for: string | null
+  /* The zone its work is given in. */
+  zone: string | null
   agent_cli: string
   agent_model: string | null
   agent_thinking: string | null
+  /* What a person's approval opens for this run. */
+  allowed: string[]
+  /* Messages waiting for this run. */
+  messages: { id: string; by_name: string | null; text: string | null; path: string | null; restart: boolean }[]
+  /* The incoming webhook that made its task. */
+  from_hook?: FromHook | null
 }
 
 /**
@@ -360,6 +388,13 @@ function take(ctx: AuthContext, b: z.infer<typeof Claim>): Promise<Taken | null>
       picked as (
         select q.id from agent_run q
         where q.agent_id = ${ctx.actorId} and q.workspace_id = ${ctx.workspaceId} and q.state = 'queued'
+          /* A scheduled run past its wait is not taken, even before the
+             worker ends it as missed. */
+          and (q.expires_at is null or q.expires_at > now())
+          /* Nor one on a project whose AI budget for the month is spent:
+             it waits, and says why (held), until the month turns or the
+             budget is raised. */
+          and (q.project_id is null or not ai_budget_spent(q.project_id))
           and not exists (
             select 1 from agent_run x
             where x.agent_id = q.agent_id and x.object_id = q.object_id and x.state = 'running')
@@ -381,16 +416,59 @@ function take(ctx: AuthContext, b: z.infer<typeof Claim>): Promise<Taken | null>
       )
       select t.id, t.reason, t.object_type::text as object_type, t.object_id, t.project_id, t.agent_id,
              t.handle, t.title, t.path, a.name as by_name,
+             ${tx.unsafe(at('t.scheduled_for'))} as scheduled_for,
+             /* A scheduled run starts afresh: a weekly job read through every
+                week before it would cost more each time and see less. */
              (select p.session_id from agent_run p
-              where p.agent_id = t.agent_id and p.object_id = t.object_id and p.id <> t.id
+              where t.scheduled_for is null
+                and p.agent_id = t.agent_id and p.object_id = t.object_id and p.id <> t.id
                 and p.state in ('done', 'failed', 'stopped') and p.session_id is not null
                 /* A session resumes only in the CLI that made it. */
                 and p.cli = (select cli from me)
               order by p.finished_at desc nulls last
               limit 1) as session_id,
-             (select cli from me) as agent_cli, (select model from me) as agent_model, (select thinking from me) as agent_thinking
+             (select cli from me) as agent_cli, (select model from me) as agent_model, (select thinking from me) as agent_thinking,
+             /* Where its work is from, for the clock its prompt says:
+                a scheduled run's own zone, or
+                the account's of whoever woke it, read as a colleague's
+                card reads it (between joined members). */
+             case when t.scheduled_for is not null and t.object_type::text = 'task'
+                  then (select k.repeat_at->>'zone' from task k where k.id = t.object_id)
+                  else (select cc.timezone from colleague_card(t.by_id) cc) end as zone
       from taken t left join actor a on a.id = t.by_id`
     if (!r) return null
+    /* What this run may do that the runner holds shut: the kinds a person
+       approved on its task, each approval used by this run and no other,
+       and those a standing approval holds in its project — read from the
+       answered approvals alone, in the statement's own transaction, so two
+       runs never take one press (`approvals_for_run`, migration 374). */
+    const [held] = await tx<{ kinds: string[] | null }[]>`
+      select approvals_for_run(${r.id}, ${[...RUNNER_HELD_KINDS]}::text[]) as kinds`
+    r.allowed = (held?.kinds ?? []).filter((k) => (RUNNER_HELD_KINDS as readonly string[]).includes(k))
+    /* The messages written while its last run on this worked, waiting for
+       this one: people's words, which the runner puts in the prompt as data.
+       Read as the agent, so one it cannot
+       read is not carried; at most ten, oldest first. */
+    r.messages = await tx<Taken['messages']>`
+      select h.id, coalesce(m.said_as, c.said_as, a.name) as by_name,
+             left((select string_agg(x #>> '{}', '') from jsonb_path_query(coalesce(m.body, c.body), 'strict $.**.text') x), 4000) as text,
+             case when m.id is not null then ${r.path ?? ''}::text || '/' || m.id else ${r.path ?? ''}::text end as path,
+             h.mode = 'restart' as restart
+      from agent_run_message h
+      left join message m on m.id = h.message_id
+      left join comment c on c.id = h.comment_id
+      left join actor a on a.id = coalesce(m.author_id, c.author_id)
+      where h.run_id = ${r.id} and h.workspace_id = ${ctx.workspaceId} and h.mode in ('next', 'restart')
+        and h.taken_at is null and h.removed_at is null and h.fell_back_at is null
+        /* Still one it takes work from: a writer it stopped taking work
+           from since is not carried into its prompt. */
+        and agent_takes_from(${ctx.actorId}, h.by_id)
+        and (m.id is not null or c.id is not null) and coalesce(m.deleted_at, c.deleted_at) is null
+      order by h.handed_at, h.id
+      limit 10`
+    /* A task an incoming webhook made says so, and whom it is made for:
+       its prompt reads it as a report, not that person's request. */
+    r.from_hook = r.object_type === 'task' ? await fromHookOf(tx, ctx.workspaceId, r.object_id) : null
     /* Its notes about the thing are read: the runner reads the thread when
        it starts, and a mention after this is a new wake rather than the
        same one still unread (`already_named`). */
@@ -401,6 +479,45 @@ function take(ctx: AuthContext, b: z.infer<typeof Claim>): Promise<Taken | null>
     await told(tx, r)
     return r
   })
+}
+
+/**
+ * Its own instructions, the project's first document for agents and its
+ * skills, and its memory there, for the thing a run is about — read when the run is taken, by the
+ * agent itself (`my_agent_brief`, migration 391). Each document with its
+ * whole link; the runner keeps a link only on the server's own origin.
+ */
+async function briefOf(ctx: AuthContext, kind: string, objectId: string, site: string) {
+  type Doc = { id: string; name: string; about?: string | null; path: string }
+  const [b] = await withActor(
+    ctx.actorId,
+    ctx.workspaceId,
+    (tx) =>
+      tx<
+        {
+          brief: {
+            instructions: string | null
+            for_agents: Doc | null
+            agent_skills: Doc[]
+            memory?: Doc | null
+            may_remember?: boolean
+          } | null
+        }[]
+      >`
+        select my_agent_brief(${kind}, ${objectId}) as brief`,
+  )
+  const brief = b?.brief
+  if (!brief) return { instructions: null, for_agents: null, agent_skills: [], memory: null, may_remember: false }
+  return {
+    instructions: brief.instructions,
+    for_agents: brief.for_agents ? { id: brief.for_agents.id, name: brief.for_agents.name, link: `${site}${brief.for_agents.path}` } : null,
+    agent_skills: brief.agent_skills.map((k) => ({ id: k.id, name: k.name, about: k.about ?? null, link: `${site}${k.path}` })),
+    /* Its memory on the project, and whether it may add to it.
+       Not through a token made read-only,
+       which the agent's own flag does not say. */
+    memory: brief.memory ? { id: brief.memory.id, name: brief.memory.name, link: `${site}${brief.memory.path}` } : null,
+    may_remember: brief.may_remember === true && ctx.readOnly !== true,
+  }
 }
 
 /**
@@ -477,9 +594,25 @@ runner.post('/runner/claim', async (c) => {
             link: `${site}${path}`,
             path,
             session_id: r.session_id,
+            scheduled_for: r.scheduled_for,
+            /* The zone its work is given in, or null for UTC. */
+            zone: zoneOrNull(r.zone),
             /* How to run it, as its manager set it: values the runner
                maps itself, never a flag. */
             agent: { cli: r.agent_cli, model: r.agent_model, thinking: r.agent_thinking },
+            allowed: r.allowed,
+            /* The incoming webhook that made its task, or null. */
+            from_hook: r.from_hook ?? null,
+            /* Messages waiting for it. */
+            messages: r.messages.map((m) => ({
+              id: m.id,
+              by_name: m.by_name ?? '',
+              text: m.text ?? '',
+              link: m.path ? `${site}${m.path}` : null,
+              restart: m.restart,
+            })),
+            /* What it is told to read. */
+            ...(await briefOf(ctx, r.object_type, r.object_id, site)),
           },
         })
       }
@@ -506,23 +639,59 @@ runner.post('/runner/claim', async (c) => {
   }
 })
 
-const Steps = z.object({
-  steps: z
-    .array(
-      z.object({
-        seq: z.int().min(0).max(2_147_483_647),
-        kind: z.enum(['thought', 'tool', 'text', 'error']),
-        /* Refused well past what is kept, so a megabyte is never cut by
-           characters: four times the title's 200, four times the detail's
-           4 096. */
-        title: z.string().max(800),
-        detail: z.string().max(16_384).nullish(),
-        at: z.iso.datetime({ offset: true }).optional(),
-      }),
-    )
-    .min(1)
-    .max(50),
+/**
+ * A step as a runner sends it, and a hooked session the same.
+ */
+export const StepIn = z.object({
+  seq: z.int().min(0).max(2_147_483_647),
+  kind: z.enum(['thought', 'tool', 'text', 'error']),
+  /* Refused well past what is kept, so a megabyte is never cut by
+     characters: four times the title's 200, four times the detail's
+     4 096. */
+  title: z.string().max(800),
+  detail: z.string().max(16_384).nullish(),
+  at: z.iso.datetime({ offset: true }).optional(),
+  /* What a tool step did, when the runner can tell.
+     Refused well past what is kept, as the title is; a path is kept
+     only when it is relative and short enough to be whole. */
+  tool: z.string().max(400).nullish(),
+  act: z.enum(['command', 'edit', 'read']).nullish(),
+  path: z.string().max(1_200).nullish(),
 })
+const Steps = z.object({ steps: z.array(StepIn).min(1).max(50) })
+
+/** A step as it is kept: title and detail cut, the tool's name trimmed and cut, the path relative or nothing. */
+export function keptStep(s: z.infer<typeof StepIn>) {
+  return {
+    seq: s.seq,
+    kind: s.kind,
+    title: cut(s.title, 200),
+    detail: s.detail ? cut(s.detail, 4096) : null,
+    at: s.at ? new Date(s.at).toISOString() : null,
+    tool: s.tool?.trim() ? cut(s.tool.trim(), 100) : null,
+    act: s.act ?? null,
+    path: relativePath(s.path),
+  }
+}
+
+/**
+ * A step's file, as a reader may be shown it: relative to the run's working
+ * folder, with forward slashes, whole — or nothing. Absolute, home-relative,
+ * on a drive, climbing out with `..`, carrying a control character, or past
+ * 300 characters (cut, it would name another file): dropped, the step kept.
+ * Where a file is on the machine is the machine's.
+ */
+export function relativePath(raw: string | null | undefined): string | null {
+  if (typeof raw !== 'string') return null
+  const p = raw
+    .trim()
+    .replace(/\\/g, '/')
+    .replace(/^(\.\/)+/, '')
+  if (!p || p.length > 300) return null
+  if (/^[/~]/.test(p) || /^[A-Za-z]:/.test(p) || /(^|\/)\.\.(\/|$)/.test(p)) return null
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(p)) return null
+  return p
+}
 
 /** A run of this agent, as its runner asks about it: `404` for any other. */
 async function ownRun(tx: Tx, ctx: AuthContext, id: string) {
@@ -542,6 +711,9 @@ async function ownRun(tx: Tx, ctx: AuthContext, id: string) {
     select id, state, stop_asked_at is not null as stop_asked, project_id, object_type::text as object_type,
            object_id, agent_id, cli
     from agent_run where id = ${id} and agent_id = ${ctx.actorId} and workspace_id = ${ctx.workspaceId}
+      /* A run its hooks said is the server's to open and close, never a
+         runner's. */
+      and via = 'runner'
     for update`
   return r ?? null
 }
@@ -560,22 +732,17 @@ runner.post('/runner/runs/:id/steps', async (c) => {
   if (!(await isRunner(ctx))) return c.json(forbidden, 403)
   const body = Steps.safeParse(await c.req.json().catch(() => null))
   if (!body.success) return c.json({ error: { code: 'invalid' } }, 400)
-  const steps = body.data.steps.map((s) => ({
-    seq: s.seq,
-    kind: s.kind,
-    title: cut(s.title, 200),
-    detail: s.detail ? cut(s.detail, 4096) : null,
-    at: s.at ? new Date(s.at).toISOString() : null,
-  }))
+  const steps = body.data.steps.map(keptStep)
   const done = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
     const run = await ownRun(tx, ctx, c.req.param('id'))
     if (!run) return 'missing' as const
     if (run.state !== 'running') return 'finished' as const
     await tx`
-      insert into agent_run_step (run_id, workspace_id, seq, kind, title, detail, at)
+      insert into agent_run_step (run_id, workspace_id, seq, kind, title, detail, at, tool, act, path)
       select ${run.id}, ${ctx.workspaceId}, x.seq, x.kind, x.title, x.detail,
-             greatest(r.started_at, least(coalesce(x.at, now()), now()))
-      from jsonb_to_recordset(${tx.json(steps as never)}) as x(seq int, kind text, title text, detail text, at timestamptz)
+             greatest(r.started_at, least(coalesce(x.at, now()), now())), x.tool, x.act, x.path
+      from jsonb_to_recordset(${tx.json(steps as never)})
+        as x(seq int, kind text, title text, detail text, at timestamptz, tool text, act text, path text)
       join agent_run r on r.id = ${run.id}
       on conflict (run_id, seq) do nothing`
     await tx`
@@ -602,6 +769,53 @@ const Finish = z.object({
   took: z.array(z.uuid()).max(50).optional(),
 })
 
+/**
+ * A run's spend line on its task — keyed by the run, so it is said again
+ * rather than added again — as its own client would have sent it, under
+ * the right that writes it (`spend.record`); an agent taken off the
+ * project since is written none. A runner's finish writes it once; a
+ * hooked run's, each time its hook says what a turn spent, with the run's
+ * sums so far.
+ */
+export async function spendLine(
+  tx: Tx,
+  ctx: AuthContext,
+  run: { id: string; object_type: string; project_id: string | null; object_id: string; cli: string | null },
+  said: {
+    model: string | null
+    tokens: { input: number; output: number; cache_read?: number | null | undefined; cache_write?: number | null | undefined } | null
+    cost: number | null
+  },
+) {
+  const all = said.tokens ? said.tokens.input + said.tokens.output + (said.tokens.cache_read ?? 0) + (said.tokens.cache_write ?? 0) : 0
+  /* No more than one line may say, as a client's report: what the run
+     says beyond it is still on the run, not in the spend. */
+  const tokens = Math.min(all, SPEND_TOKENS_MOST)
+  const lineCost = said.cost == null ? null : Math.min(said.cost, SPEND_COST_MOST)
+  if (run.object_type !== 'task' || !run.project_id || (tokens <= 0 && (lineCost ?? 0) <= 0)) return
+  if (!allowIn(ctx, 'spend.record', run.project_id)) return
+  const client = CLIENT[(run.cli ?? 'claude') as RunnerCliName] ?? CLIENT.claude
+  await tx
+    .savepoint(
+      (sp) => sp`
+      insert into task_spend (id, workspace_id, project_id, task_id, actor_id, client, model, tokens, cost_usd, run_id)
+      select ${uuidv7()}, ${ctx.workspaceId}, t.project_id, t.id, ${ctx.actorId}, ${client}, ${said.model},
+             ${tokens}, ${lineCost}, ${run.id}
+      from task t where t.id = ${run.object_id} and t.deleted_at is null
+      on conflict (run_id) where run_id is not null and deleted_at is null
+      do update set tokens = excluded.tokens, cost_usd = excluded.cost_usd, model = excluded.model`,
+    )
+    /* A line refused does not fail the run's finish, and is said in the
+       log rather than lost: the run, and the database's reason. */
+    .catch((e: unknown) => {
+      const why = e instanceof Error ? ((e as { code?: string }).code ?? '') + ' ' + e.message : String(e)
+      console.error(`[spend] the line of run ${run.id} was refused: ${why.slice(0, 300)}`)
+    })
+  /* And whether it crossed the project's AI budget. */
+  const projectId = run.project_id
+  await tx.savepoint((sp) => aiBudgetCrossed(sp, ctx, projectId)).catch(() => {})
+}
+
 /** What a spend line calls the CLI. */
 const CLIENT: Record<RunnerCliName, string> = {
   claude: 'Claude Code',
@@ -615,10 +829,14 @@ const CLIENT: Record<RunnerCliName, string> = {
 /**
  * How a run ended — once: a finished run is `409`. Tokens and cost also
  * become a spend line on its task, keyed by the
- * run — `run:<id>` — so "AI spend" and the agent's week count each run
+ * run — its own `run_id` — so "AI spend" and the agent's week count each run
  * once. Not by the CLI's session: a run that resumes the last one keeps its
  * session id and reports only its own spend, so a line by session was
  * overwritten by every run after it, and a task's spend was its last run's.
+ * Nor by a `session` of `run:<id>`, as it was: that is the column a
+ * client's report is keyed by, and an agent reporting under its run's
+ * session replaced the line its runner measured (migration 402). A run's
+ * line has no session, so no report can land on it.
  */
 runner.post('/runner/runs/:id/finish', async (c) => {
   const ctx = c.get('ctx')
@@ -642,25 +860,7 @@ runner.post('/runner/runs/:id/finish', async (c) => {
         tokens_cache_read = ${b.tokens?.cache_read ?? null}, tokens_cache_write = ${b.tokens?.cache_write ?? null},
         cost_usd = ${cost}
       where id = ${run.id}`
-    const tokens = b.tokens ? b.tokens.input + b.tokens.output + (b.tokens.cache_read ?? 0) + (b.tokens.cache_write ?? 0) : 0
-    /* A spend line as its own client would have sent it, under the right
-       that writes it (`time.own`); an agent taken off the project since is
-       written none. */
-    if (run.object_type === 'task' && run.project_id && (tokens > 0 || (cost ?? 0) > 0) && allowIn(ctx, 'time.own', run.project_id)) {
-      const client = CLIENT[(run.cli ?? 'claude') as RunnerCliName] ?? CLIENT.claude
-      const line = `run:${run.id}`
-      await tx
-        .savepoint(
-          (sp) => sp`
-          insert into task_spend (id, workspace_id, project_id, task_id, actor_id, client, model, tokens, cost_usd, session)
-          select ${uuidv7()}, ${ctx.workspaceId}, t.project_id, t.id, ${ctx.actorId}, ${client}, ${b.model ?? null},
-                 ${tokens}, ${cost}, ${line}
-          from task t where t.id = ${run.object_id} and t.deleted_at is null
-          on conflict (task_id, actor_id, client, session) where session is not null and deleted_at is null
-          do update set tokens = excluded.tokens, cost_usd = excluded.cost_usd, model = excluded.model`,
-        )
-        .catch(() => {})
-    }
+    await spendLine(tx, ctx, run, { model: b.model ?? null, tokens: b.tokens ?? null, cost })
     await told(tx, run)
     return 'ok' as const
   })
@@ -682,7 +882,13 @@ type Row = {
   handle: string | null
   title: string | null
   reason: string
+  /** `runner`, or `hooks` for a run its agent's CLI hooks said — migration 451. */
+  via: string
+  /** `passed` or `unblocked`, when the note that queued it said more than `reason` — migration 440. */
+  why: string | null
   by_name: string | null
+  scheduled_for: string | null
+  run_now: boolean
   state: string
   queued_at: string
   started_at: string | null
@@ -690,6 +896,7 @@ type Row = {
   machine: string | null
   cli: string | null
   cli_version: string | null
+  session_id: string | null
   model: string | null
   tokens_input: string | null
   tokens_output: string | null
@@ -699,6 +906,9 @@ type Row = {
   error_code: string | null
   stopped_by_name: string | null
   stop_asked: boolean
+  /* Queued and not taken, and why: `budget`. */
+  held: string | null
+  place: number | null
   takes_work_from: WorkFrom | null
   created_by: string | null
   step: { seq: number; kind: string; title: string; at: string } | null
@@ -707,6 +917,10 @@ type Row = {
   woke: { id: string; parent_id: string | null } | null
   /** In a room: the last message handed to it while it works and not answered yet. */
   handed: { message_id: string; thread_id: string | null; taken: boolean } | null
+  /** Its CLI takes a message now. */
+  listening: boolean
+  /** A pause it ended, while the pause stands: who and when — migration 455. */
+  paused: { by_name: string | null; at: string } | null
 }
 
 /** A moment as the cursors write it, to the microsecond. */
@@ -730,18 +944,34 @@ function runRows(tx: Tx, which: Which, cursor: { at: string; id: string | null }
           : tx`r.id = ${which.run}`
   return tx<Row[]>`
     select r.id, r.agent_id, ga.name as agent_name, ga.avatar_key as agent_avatar,
-           r.object_type::text as object_type, r.object_id, r.project_id, r.handle, r.title, r.reason,
+           r.object_type::text as object_type, r.object_id, r.project_id, r.handle, r.title, r.reason, r.via, r.why,
            b.name as by_name, r.state,
+           ${tx.unsafe(at('r.scheduled_for'))} as scheduled_for, r.run_now,
            ${tx.unsafe(at('r.queued_at'))} as queued_at, ${tx.unsafe(at('r.started_at'))} as started_at,
            ${tx.unsafe(at('r.finished_at'))} as finished_at,
-           r.machine, r.cli, r.cli_version, r.model,
+           r.machine, r.cli, r.cli_version, r.session_id, r.model,
            r.tokens_input::text, r.tokens_output::text, r.tokens_cache_read::text, r.tokens_cache_write::text,
            r.cost_usd::float8 as cost_usd, r.error_code, sb.name as stopped_by_name,
            r.stop_asked_at is not null as stop_asked,
+           r.state = 'running' and r.listening as listening,
+           case when r.state = 'queued' and r.project_id is not null and ai_budget_spent(r.project_id)
+                then 'budget' end as held,
            g.takes_work_from, g.created_by,
+           /* Waiting behind as many runs as its agent may run at once: its
+              place in line — a count over the agent's queue, never what is
+              in it (agent_run_place, migration 383). */
+           case when r.state = 'queued' then agent_run_place(r.id) end as place,
            (select json_build_object('seq', s.seq, 'kind', s.kind, 'title', s.title, 'at', ${tx.unsafe(at('s.at'))})
             from agent_run_step s where s.run_id = r.id order by s.seq desc limit 1) as step,
-           (select count(*) from agent_run_step s where s.run_id = r.id)::int as steps_count,
+           /* Counted once for the run rather than its policy asked again
+              for every step — 0.8 ms a step for a room's run
+              (agent_run_steps_count, migration 452). */
+           coalesce(agent_run_steps_count(r.id), 0) as steps_count,
+           /* A pause it ended, while it stands.
+              Read as the task is (apa_read, migration 455). */
+           (select json_build_object('by_name', pb.name, 'at', ${tx.unsafe(at('p.paused_at'))})
+            from agent_pause p left join actor pb on pb.id = p.paused_by
+            where p.run_id = r.id and p.workspace_id = r.workspace_id) as paused,
            /* In a room, the message that woke it — as the wake of a
               webhook's finds it (agent_was_woken, migration 270): the
               latest naming the agent when it was queued, or any line of the
@@ -752,8 +982,15 @@ function runRows(tx: Tx, which: Which, cursor: { at: string; id: string | null }
              from message m join conversation c on c.id = m.conversation_id
              where m.conversation_id = r.object_id and m.workspace_id = r.workspace_id
                and m.deleted_at is null and m.author_id <> r.agent_id
-               and m.created_at <= r.queued_at + interval '5 seconds'
-               and m.created_at >= r.queued_at - interval '10 minutes'
+               /* The window's ends as values of their own. Written as
+                  sums, they bounded nothing: adding an interval is not
+                  leakproof, so under the room's row-level security the
+                  index took the room alone and the window was a filter
+                  over every message in it — 500 ms in the load table's
+                  room of a million, for a run whose waking message did
+                  not name it. */
+               and m.created_at <= (select r.queued_at + interval '5 seconds')
+               and m.created_at >= (select r.queued_at - interval '10 minutes')
                and (m.body::text like '%' || r.agent_id::text || '%'
                     or (not c.channel and c.project_id is null
                         and (select count(*) from conversation_member cm
@@ -792,25 +1029,31 @@ function runRows(tx: Tx, which: Which, cursor: { at: string; id: string | null }
 }
 
 /**
- * Whether the reader may stop this agent's runs here: whoever may give it
- * work (`agent.give` — its connector's side, or anybody on its projects for
- * an agent that takes work from them) and may write on the thing, as a
- * mention would. A room the reader sees is one they may write in.
+ * Whether the reader may stop this agent's runs here: `agent.stop` — whoever
+ * may give it work (its connector's side, or anybody on its projects for an
+ * agent that takes work from them), a person in a session of their own and
+ * never an agent or a token — and may write on the thing, as a mention
+ * would. A room the reader sees is one they may write in.
  */
-function mayStop(ctx: AuthContext, r: Row, mine: Side): boolean {
+function mayStop(ctx: AuthContext, r: Row, mine: Side, action: 'agent.stop' | 'agent.pause' = 'agent.stop'): boolean {
   return (
     r.takes_work_from !== null &&
     r.created_by !== null &&
-    mayGive(ctx, { actor_id: r.agent_id, takes_work_from: r.takes_work_from, created_by: r.created_by }, mine) &&
+    mayStopAgent(ctx, { actor_id: r.agent_id, takes_work_from: r.takes_work_from, created_by: r.created_by }, mine, action) &&
     (r.project_id === null || allowIn(ctx, 'content.create', r.project_id))
   )
 }
+
+/** A session id as the runner sends one: a UUID, nothing a shell would read as more. */
+const SESSION = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 /** A row as the contract says it, with whether the reader may stop it. */
 function shaped(ctx: AuthContext, r: Row, mine: Side) {
   const n = (v: string | null) => (v === null ? 0 : Number(v))
   const live = r.state === 'queued' || r.state === 'running'
-  const gives = live && !r.stop_asked && mayStop(ctx, r, mine)
+  /* A paused run is stopped, and its Stop is still the reader's to press:
+     it ends the pause and leaves the agent stopped there (run-pause.md). */
+  const gives = ((live && !r.stop_asked) || r.paused !== null) && mayStop(ctx, r, mine)
   const {
     agent_avatar: _a,
     takes_work_from: _t,
@@ -827,6 +1070,18 @@ function shaped(ctx: AuthContext, r: Row, mine: Side) {
   }
   return {
     ...rest,
+    /* A hooked run's `self` goes out as `assigned`: the apps already out
+       decode three words here and would refuse the whole answer for a
+       fourth. `via` says what it is. */
+    reason: rest.reason === 'self' || rest.reason === 'continue' ? 'assigned' : rest.reason,
+    /* The run Continue queued says so where a string may say more: `why`
+        — its `reason` above is `assigned`, a
+       word the apps know. */
+    why: rest.reason === 'continue' ? 'continue' : rest.why,
+    /* The CLI's session, for continuing it on the machine that ran it.
+       The runner sends only UUIDs; anything else a finish was
+       given is not handed to a screen that builds a command from it. */
+    session_id: rest.session_id !== null && SESSION.test(rest.session_id) ? rest.session_id.toLowerCase() : null,
     tokens:
       tokens_input === null && tokens_output === null
         ? null
@@ -925,36 +1180,56 @@ runner.get('/projects/:id/runs', async (c) => {
   const read = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
     const [p] = await tx`select 1 from project where id = ${id} and workspace_id = ${ctx.workspaceId} and deleted_at is null`
     if (!p) return null
+    /* The runs under way and the tasks an agent is paused on — the board
+       and the list say Paused under them — in
+       one order, a run by when it was queued and a pause by when it was
+       pressed, so one cursor pages both and a page holds `limit` of them
+       together. A pause is read as its task is (`apa_read`). */
     const rows = await tx<
       {
         run_id: string
         task_id: string
         agent_id: string
         agent_name: string
-        state: 'queued' | 'running'
+        state: 'queued' | 'running' | 'paused'
         step_title: string | null
         started_at: string | null
-        queued_at: string
+        k: string
       }[]
     >`
-      select r.id as run_id, r.object_id as task_id, r.agent_id, ga.name as agent_name, r.state,
-             (select s.title from agent_run_step s where s.run_id = r.id order by s.seq desc limit 1) as step_title,
-             ${tx.unsafe(at('r.started_at'))} as started_at, ${tx.unsafe(at('r.queued_at'))} as queued_at
-      from agent_run r
-      join actor ga on ga.id = r.agent_id
-      where r.project_id = ${id} and r.workspace_id = ${ctx.workspaceId}
-        and r.state in ('queued', 'running') and r.object_type = 'task'
-        ${
-          cursor
-            ? cursor.id
-              ? tx`and (r.queued_at, r.id) < (${cursor.at}::text::timestamptz, ${cursor.id}::uuid)`
-              : tx`and r.queued_at <= ${cursor.at}::text::timestamptz`
-            : tx``
-        }
-      order by r.queued_at desc, r.id desc
+      with u as (
+        select r.id, r.object_id as task_id, r.agent_id, r.state::text as state, r.queued_at as k, r.started_at
+        from agent_run r
+        where r.project_id = ${id} and r.workspace_id = ${ctx.workspaceId}
+          and r.state in ('queued', 'running') and r.object_type = 'task'
+        union all
+        select p.run_id, p.object_id, p.agent_id, 'paused', p.paused_at, null::timestamptz
+        from agent_pause p
+        where p.project_id = ${id} and p.workspace_id = ${ctx.workspaceId}
+      )
+      select u.id as run_id, u.task_id, u.agent_id, ga.name as agent_name, u.state,
+             case when u.state <> 'paused' then
+               (select s.title from agent_run_step s where s.run_id = u.id order by s.seq desc limit 1) end as step_title,
+             ${tx.unsafe(at('u.started_at'))} as started_at, ${tx.unsafe(at('u.k'))} as k
+      from u
+      join actor ga on ga.id = u.agent_id
+      ${
+        cursor
+          ? cursor.id
+            ? tx`where (u.k, u.id) < (${cursor.at}::text::timestamptz, ${cursor.id}::uuid)`
+            : tx`where u.k <= ${cursor.at}::text::timestamptz`
+          : tx``
+      }
+      order by u.k desc, u.id desc
       limit ${limit}`
     const last = rows[rows.length - 1]
-    return { runs: rows, next_cursor: rows.length === limit && last ? `${last.queued_at}_${last.run_id}` : null }
+    const runs = rows
+      .filter((r) => r.state !== 'paused')
+      .map(({ k, ...r }) => ({ ...r, state: r.state as 'queued' | 'running', queued_at: k }))
+    const paused = rows
+      .filter((r) => r.state === 'paused')
+      .map((r) => ({ task_id: r.task_id, agent_id: r.agent_id, agent_name: r.agent_name, run_id: r.run_id, at: r.k }))
+    return { runs, paused, next_cursor: rows.length === limit && last ? `${last.k}_${last.run_id}` : null }
   })
   if (!read) return c.json(missing, 404)
   return c.json(read)
@@ -1003,7 +1278,7 @@ runner.get('/runs/:id', async (c) => {
     if (!r) return null
     if (withSteps === '0') return { run: shaped(ctx, r, await connectorOf(tx, ctx)), steps: [] }
     const steps = await tx`
-      select seq, kind, title, detail, ${tx.unsafe(at('at'))} as at
+      select seq, kind, title, detail, ${tx.unsafe(at('at'))} as at, tool, act, path
       from agent_run_step where run_id = ${id} and seq > ${from}
       order by seq
       limit ${STEPS_KEPT}`
@@ -1014,10 +1289,12 @@ runner.get('/runs/:id', async (c) => {
 })
 
 /**
- * Stop — whoever may give the agent work on its thing (`can('agent.give')`,
- * and may write there), which takes in its connector. A queued run is ended
+ * Stop — whoever may give the agent work on its thing, in person
+ * (`can('agent.stop')`, and may write there), which takes in its connector. A queued run is ended
  * as stopped; a running one is marked, its runner hears it in the next
- * hello and ends the process. Logged as `agent.run_stopped`, and the run
+ * hello and ends the process. A hooked run is the status line's Stop: the
+ * agent's stop on the task is written and the run ends at once, its hook
+ * hearing it in the answer to its next step. Logged as `agent.run_stopped`, and the run
  * says who. `agent_run_stop` asks again on the rows.
  */
 runner.post('/runs/:id/stop', async (c) => {
@@ -1028,6 +1305,24 @@ runner.post('/runs/:id/stop', async (c) => {
     const [r] = await runRows(tx, { run: id }, null, 1)
     if (!r) return 'missing' as const
     if (!mayStop(ctx, r, await connectorOf(tx, ctx))) return 'forbidden' as const
+    /* Stop on a paused run: the pause goes and the agent is left stopped
+       there, as Stop leaves it. The database
+       asks again on the row (`agent_pause_end`). */
+    if (r.paused) {
+      const [e] = await tx<{ ended: boolean | null }[]>`select agent_pause_end(${id}) as ended`
+      if (e?.ended == null) return 'forbidden' as const
+      if (e.ended) {
+        await record(tx, ctx, 'agent.run_stopped', {
+          projectId: r.project_id,
+          objectType: r.object_type,
+          objectId: r.object_id,
+          meta: { run_id: id, agent_id: r.agent_id, name: r.agent_name, was: 'paused' },
+          feedOnly: true,
+        })
+        await told(tx, r)
+      }
+      return { state: r.state }
+    }
     if (r.state !== 'queued' && r.state !== 'running') return 'finished' as const
     if (r.stop_asked) return { state: r.state }
     const [s] = await tx<{ state: string; changed: boolean }[]>`select * from agent_run_stop(${id})`
@@ -1041,6 +1336,10 @@ runner.post('/runs/:id/stop', async (c) => {
         feedOnly: true,
       })
       await told(tx, r)
+      /* A hooked run's Stop is the status line's too: the agent's line
+         there went with it (agent_stop_work). */
+      if (r.via === 'hooks' && r.project_id)
+        await publish(`project:${r.project_id}`, 'agent.status', { agent_id: r.agent_id, task_id: r.object_id }, tx)
     }
     return { state: s.state }
   })
@@ -1050,5 +1349,396 @@ runner.post('/runs/:id/stop', async (c) => {
   return c.json({ ok: true, state: done.state })
 })
 
+/* ------------------------------------------------------- pause, continue */
+
+/**
+ * The agents paused on a task, newest first, read as the reader: who
+ * paused which, the run it ended, and whether the reader may press
+ * Continue — `agent.pause`, asked as Stop is, and may write there.
+ */
+export async function pausesOn(tx: Tx, ctx: AuthContext, taskId: string) {
+  const rows = await tx<
+    {
+      agent_id: string
+      agent_name: string
+      run_id: string
+      by_name: string | null
+      at: string
+      project_id: string | null
+      takes_work_from: WorkFrom | null
+      created_by: string | null
+    }[]
+  >`
+    select p.agent_id, ga.name as agent_name, p.run_id, pb.name as by_name, ${tx.unsafe(at('p.paused_at'))} as at,
+           p.project_id, g.takes_work_from, g.created_by
+    from agent_pause p
+    join actor ga on ga.id = p.agent_id
+    left join actor pb on pb.id = p.paused_by
+    left join agent g on g.actor_id = p.agent_id and g.deleted_at is null
+    where p.object_id = ${taskId} and p.workspace_id = ${ctx.workspaceId}
+    order by p.paused_at desc`
+  if (!rows.length) return []
+  const side = await connectorOf(tx, ctx)
+  return rows.map(({ project_id, takes_work_from, created_by, ...r }) => ({
+    ...r,
+    can_continue:
+      takes_work_from !== null &&
+      created_by !== null &&
+      mayStopAgent(ctx, { actor_id: r.agent_id, takes_work_from, created_by }, side, 'agent.pause') &&
+      (project_id === null || allowIn(ctx, 'content.create', project_id)),
+  }))
+}
+
+/** What Pause and Continue answer: the task's runs and pauses, as its read carries them. */
+async function heldAnswer(tx: Tx, ctx: AuthContext, taskId: string) {
+  return { ok: true as const, runs: await runsOfTask(tx, ctx, taskId), pauses: await pausesOn(tx, ctx, taskId) }
+}
+
+/**
+ * Pause. Whoever may stop the run, in person
+ * (`can('agent.pause')`, asked as `agent.stop`, and may write there): a
+ * token, an agent or a tool is `403` and nothing is written. Only a
+ * runner's run on a task while it runs and is not being stopped; `409`
+ * otherwise. The run is marked stopped as Stop marks it — its runner ends
+ * it at its next hello and sends its session — and the pause is written
+ * beside it in the same statement (`agent_run_pause`, which asks again on
+ * the row). Logged `agent.run_paused`.
+ */
+runner.post('/runs/:id/pause', async (c) => {
+  const ctx = c.get('ctx')
+  const id = c.req.param('id')
+  if (!z.uuid().safeParse(id).success) return c.json(missing, 404)
+  const done = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
+    const [r] = await runRows(tx, { run: id }, null, 1)
+    if (!r) return 'missing' as const
+    if (!mayStop(ctx, r, await connectorOf(tx, ctx), 'agent.pause')) return 'forbidden' as const
+    if (r.via !== 'runner' || r.object_type !== 'task' || r.state !== 'running' || r.stop_asked) return 'conflict' as const
+    const [s] = await tx<{ out: string | null }[]>`select agent_run_pause(${id}) as out`
+    if (!s?.out) return 'forbidden' as const
+    if (s.out !== 'paused') return 'conflict' as const
+    await record(tx, ctx, 'agent.run_paused', {
+      projectId: r.project_id,
+      objectType: r.object_type,
+      objectId: r.object_id,
+      meta: { run_id: id, agent_id: r.agent_id, name: r.agent_name },
+      feedOnly: true,
+    })
+    await told(tx, r)
+    return heldAnswer(tx, ctx, r.object_id)
+  })
+  if (done === 'missing') return c.json(missing, 404)
+  if (done === 'forbidden') return c.json(forbidden, 403)
+  if (done === 'conflict')
+    return c.json({ error: { code: 'conflict', message: 'Only a run working through a runner on a task can be paused.' } }, 409)
+  return c.json(done)
+})
+
+/**
+ * Continue. `:id` is the paused run. Asked as
+ * Pause is. The pause goes and a run of the same agent on the same task is
+ * queued by the reader (`reason` `continue`, said to the apps as
+ * `assigned` with `why: continue`), carrying the messages that waited; its
+ * runner resumes the paused run's session, as any next run on the same
+ * thing does. `409` with no pause, and `409` in words of its own for an
+ * agent that can no longer take it there — turned off, off the project,
+ * no longer reached by runner, a free workspace; `429` past the queue's
+ * caps, the pause still standing.
+ * Logged `agent.run_continued`.
+ */
+runner.post('/runs/:id/continue', async (c) => {
+  const ctx = c.get('ctx')
+  const id = c.req.param('id')
+  if (!z.uuid().safeParse(id).success) return c.json(missing, 404)
+  const done = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
+    const [r] = await runRows(tx, { run: id }, null, 1)
+    if (!r) return 'missing' as const
+    if (!mayStop(ctx, r, await connectorOf(tx, ctx), 'agent.pause')) return 'forbidden' as const
+    if (!r.paused) return 'conflict' as const
+    const [s] = await tx<{ outcome: string; queued: string | null }[]>`select * from agent_run_continue(${id})`
+    if (!s) return 'forbidden' as const
+    if (s.outcome === 'capped') return 'capped' as const
+    if (s.outcome === 'gone') return 'gone' as const
+    if (s.outcome !== 'queued' || !s.queued) return 'conflict' as const
+    await record(tx, ctx, 'agent.run_continued', {
+      projectId: r.project_id,
+      objectType: r.object_type,
+      objectId: r.object_id,
+      meta: { run_id: s.queued, paused_run_id: id, agent_id: r.agent_id, name: r.agent_name },
+      feedOnly: true,
+    })
+    await told(tx, { ...r, id: s.queued })
+    return heldAnswer(tx, ctx, r.object_id)
+  })
+  if (done === 'missing') return c.json(missing, 404)
+  if (done === 'forbidden') return c.json(forbidden, 403)
+  if (done === 'conflict') return c.json({ error: { code: 'conflict', message: 'This run is not paused.' } }, 409)
+  /* Turned off, taken off the project, no longer reached by runner, or a
+     workspace on the free plan: the agent cannot take the task now. */
+  if (done === 'gone') return c.json({ error: { code: 'conflict', message: 'This agent can’t work on this task now.' } }, 409)
+  if (done === 'capped')
+    return c.json(
+      { error: { code: 'rate_limited', message: 'This agent has too much work waiting. Try again later; it stays paused.' } },
+      429,
+    )
+  return c.json(done)
+})
+
 /** On air within 90 seconds of its last hello, unless it said goodbye after it. */
 export const ON_AIR_SECONDS = 90
+
+/* ------------------------------------------------ writing to it at work */
+
+/**
+ * How a message or comment written while an agent works reaches it:
+ * `now` into the run going,
+ * `next` for the run after it, `restart` stopping this one for a new one
+ * that carries it. Absent is `now` where the run's CLI listens and the
+ * queue otherwise, as before.
+ */
+export const AgentDelivery = AgentDeliveryMode
+export type Delivery = z.infer<typeof AgentDelivery>
+
+type Going = { id: string; agent_id: string; project_id: string | null; takes_work_from: WorkFrom | null; created_by: string | null }
+
+/**
+ * The runs going on a thing, not being stopped, as the reader sees them —
+ * a runner's alone. A hooked run has no
+ * runner to hand a message to or to start again: its agent hears a comment
+ * as any mention, and Stop is how it is stopped.
+ */
+function goingOn(tx: Tx, ctx: AuthContext, objectId: string) {
+  return tx<Going[]>`
+    select r.id, r.agent_id, r.project_id, g.takes_work_from, g.created_by
+    from agent_run r
+    left join agent g on g.actor_id = r.agent_id and g.deleted_at is null
+    where r.object_id = ${objectId} and r.workspace_id = ${ctx.workspaceId}
+      and r.state = 'running' and r.stop_asked_at is null and r.via = 'runner'`
+}
+
+/**
+ * Whether this request may restart a run going on the thing: a person in a
+ * session of their own who may stop at least one of them there —
+ * `can('agent.restart')`, asked as Stop asks it, and may write there. The
+ * database asks again on the row (`agent_run_stop`, from `agent_hears`).
+ */
+export async function mayRestartOn(tx: Tx, ctx: AuthContext, objectId: string): Promise<boolean> {
+  if (ctx.agent || ctx.viaMcp || ctx.viaGithub || ctx.viaImport || ctx.readOnly) return false
+  const runs = await goingOn(tx, ctx, objectId)
+  if (!runs.length) return false
+  const side = await connectorOf(tx, ctx)
+  return runs.some(
+    (r) =>
+      r.takes_work_from !== null &&
+      r.created_by !== null &&
+      mayStopAgent(ctx, { actor_id: r.agent_id, takes_work_from: r.takes_work_from, created_by: r.created_by }, side, 'agent.restart') &&
+      (r.project_id === null || allowIn(ctx, 'content.create', r.project_id)),
+  )
+}
+
+/**
+ * The agents paused on a task — those every comment on it addresses while
+ * the pause stands, as a message for the run Continue queues.
+ * Every gate a mention meets stands.
+ */
+export async function pausedOn(tx: Tx, ctx: AuthContext, objectId: string): Promise<string[]> {
+  const rows = await tx<{ agent_id: string }[]>`
+    select agent_id from agent_pause where object_id = ${objectId} and workspace_id = ${ctx.workspaceId}`
+  return rows.map((r) => r.agent_id)
+}
+
+/** The agents at work on a thing — those a comment written with a choice addresses. */
+export async function workingOn(tx: Tx, ctx: AuthContext, objectId: string): Promise<string[]> {
+  return [...new Set((await goingOn(tx, ctx, objectId)).map((r) => r.agent_id))]
+}
+
+/**
+ * Said around a write's notes: what is being written and how it is sent,
+ * for `agent_hears` (migration 430). Unsaid after, so no other note in the
+ * same transaction reads them; a write that fails ends its transaction,
+ * and them with it.
+ */
+export async function sayingTo<T>(
+  tx: Tx,
+  said: { message?: string; comment?: string; delivery: Delivery | null },
+  f: () => Promise<T>,
+): Promise<T> {
+  await tx`select set_config('app.said_message', ${said.message ?? ''}, true),
+                  set_config('app.said_comment', ${said.comment ?? ''}, true),
+                  set_config('app.said_delivery', ${said.delivery ?? ''}, true)`
+  /* Unsaid only on the way out of a write that went: after an error the
+     transaction is over, and a second statement would hide the first error. */
+  const out = await f()
+  await tx`select set_config('app.said_message', '', true), set_config('app.said_comment', '', true),
+                  set_config('app.said_delivery', '', true)`
+  return out
+}
+
+/**
+ * After a restart's notes: the runs this request marked to stop — logged
+ * and said as a Stop is, with `restart: true`.
+ */
+export async function restarted(tx: Tx, ctx: AuthContext, objectId: string): Promise<void> {
+  const rows = await tx<
+    { id: string; project_id: string | null; object_type: string; object_id: string; agent_id: string; name: string }[]
+  >`
+    select r.id, r.project_id, r.object_type::text as object_type, r.object_id, r.agent_id, a.name
+    from agent_run r join actor a on a.id = r.agent_id
+    where r.object_id = ${objectId} and r.workspace_id = ${ctx.workspaceId} and r.state = 'running'
+      and r.stopped_by = ${ctx.actorId} and r.stop_asked_at = now()`
+  for (const r of rows) {
+    await record(tx, ctx, 'agent.run_stopped', {
+      projectId: r.project_id,
+      objectType: r.object_type,
+      objectId: r.object_id,
+      meta: { run_id: r.id, agent_id: r.agent_id, name: r.name, was: 'running', restart: true },
+      feedOnly: true,
+    })
+    await told(tx, r)
+  }
+}
+
+type AgentMessageRow = {
+  id: string
+  run_id: string
+  agent_id: string
+  agent_name: string
+  message_id: string | null
+  comment_id: string | null
+  thread_id: string | null
+  by_id: string | null
+  by_name: string | null
+  mode: 'now' | 'next' | 'restart'
+  state: 'waiting' | 'handed' | 'taken' | 'removed' | 'returned' | 'dropped'
+  excerpt: string | null
+  handed_at: string
+  taken_at: string | null
+}
+
+/**
+ * The messages written to agents at work on a thing, newest first, read as
+ * the reader under row-level security: the rows as their run is seen, and
+ * each message or comment as it is.
+ */
+async function agentMessages(tx: Tx, ctx: AuthContext, objectId: string, cursor: { at: string; id: string | null } | null, limit: number) {
+  const rows = await tx<AgentMessageRow[]>`
+    select h.id, h.run_id, r.agent_id, ga.name as agent_name, h.message_id, h.comment_id, m.parent_id as thread_id,
+           h.by_id, coalesce(m.said_as, c.said_as, b.name) as by_name, h.mode,
+           case when h.taken_at is not null then 'taken'
+                when h.removed_at is not null then 'removed'
+                when h.fell_back_at is not null then 'returned'
+                when r.state = 'queued' or pa.carried then 'waiting'
+                when r.state = 'running' then 'handed'
+                else 'dropped' end as state,
+           case when h.taken_at is null and h.removed_at is null and h.fell_back_at is null
+                     and (r.state = 'queued' or pa.carried)
+                then left((select string_agg(x #>> '{}', '') from jsonb_path_query(coalesce(m.body, c.body), 'strict $.**.text') x), 200) end as excerpt,
+           ${tx.unsafe(at('h.handed_at'))} as handed_at, ${tx.unsafe(at('h.taken_at'))} as taken_at
+    from agent_run_message h
+    join agent_run r on r.id = h.run_id
+    join actor ga on ga.id = r.agent_id
+    /* A run a pause ended keeps what was written to it for the run Continue
+       queues: those wait, as on a queued one —
+       the first ten for the next run, oldest first, as Continue carries
+       them; any past those is said to be dropped, as it will be. */
+    left join lateral (
+      select (select count(*) from agent_run_message y
+              where y.run_id = h.run_id and y.mode = 'next'
+                and y.taken_at is null and y.removed_at is null and y.fell_back_at is null
+                and (y.handed_at, y.id) < (h.handed_at, h.id)) < 10 and h.mode = 'next' as carried
+      from agent_pause p where p.run_id = r.id and p.workspace_id = r.workspace_id
+    ) pa on true
+    left join actor b on b.id = h.by_id
+    left join message m on m.id = h.message_id
+    left join comment c on c.id = h.comment_id
+    where r.object_id = ${objectId} and r.workspace_id = ${ctx.workspaceId} and h.workspace_id = ${ctx.workspaceId}
+      and (m.id is not null or c.id is not null) and coalesce(m.deleted_at, c.deleted_at) is null
+      ${
+        cursor
+          ? cursor.id
+            ? tx`and (h.handed_at, h.id) < (${cursor.at}::text::timestamptz, ${cursor.id}::uuid)`
+            : tx`and h.handed_at <= ${cursor.at}::text::timestamptz`
+          : tx``
+      }
+    order by h.handed_at desc, h.id desc
+    limit ${limit}`
+  const removes = allow(ctx, 'agent.queue')
+  const last = rows[rows.length - 1]
+  return {
+    messages: rows.map((r) => ({ ...r, can_remove: removes && r.state === 'waiting' && r.by_id === ctx.actorId })),
+    next_cursor: rows.length === limit && last ? `${last.handed_at}_${last.id}` : null,
+  }
+}
+
+/** A task's, as the task: one the reader cannot see is `404`. */
+runner.get('/tasks/:id/agent-messages', async (c) => {
+  const ctx = c.get('ctx')
+  const id = c.req.param('id')
+  if (!z.uuid().safeParse(id).success) return c.json(missing, 404)
+  const raw = c.req.query('cursor')
+  const cursor = raw === undefined ? null : timeCursor(raw)
+  if (raw !== undefined && !cursor) return c.json({ error: { code: 'invalid' } }, 400)
+  const limit = pageSize(c.req.query('limit'), 50, 100)
+  const read = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
+    const [t] = await tx`select 1 from task where id = ${id} and deleted_at is null`
+    if (!t) return null
+    return agentMessages(tx, ctx, id, cursor, limit)
+  })
+  if (!read) return c.json(missing, 404)
+  return c.json(read)
+})
+
+/** A room's, as the room: one the reader cannot open is `404`. */
+runner.get('/conversations/:id/agent-messages', async (c) => {
+  const ctx = c.get('ctx')
+  const id = c.req.param('id')
+  if (!z.uuid().safeParse(id).success) return c.json(missing, 404)
+  const raw = c.req.query('cursor')
+  const cursor = raw === undefined ? null : timeCursor(raw)
+  if (raw !== undefined && !cursor) return c.json({ error: { code: 'invalid' } }, 400)
+  const limit = pageSize(c.req.query('limit'), 50, 100)
+  const read = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
+    const [seen] = await tx<{ ok: boolean }[]>`select can_see_conversation(${id}) as ok`
+    if (!seen?.ok) return null
+    return agentMessages(tx, ctx, id, cursor, limit)
+  })
+  if (!read) return c.json(missing, 404)
+  return c.json(read)
+})
+
+/**
+ * Out of the queue — its writer's, while its run waits (`agent.queue`; the
+ * database asks whose and whether it still waits: `404` otherwise). The
+ * message stays in the thread; the last one out of a run queued only for
+ * messages ends that run.
+ */
+runner.delete('/agent-messages/:id', async (c) => {
+  const ctx = c.get('ctx')
+  const id = c.req.param('id')
+  if (!z.uuid().safeParse(id).success) return c.json(missing, 404)
+  if (!allow(ctx, 'agent.queue')) return c.json(forbidden, 403)
+  const done = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
+    const [r] = await tx<{ r: string | null }[]>`select agent_message_remove(${id}) as r`
+    if (r?.r !== 'stopped') return r?.r ?? null
+    /* The last one out ended a run queued only for messages: logged as a
+       Stop of a queued run is, saying it was Remove (migration 431). */
+    const [run] = await tx<
+      { id: string; project_id: string | null; object_type: string; object_id: string; agent_id: string; name: string }[]
+    >`
+      select r.id, r.project_id, r.object_type::text as object_type, r.object_id, r.agent_id, a.name
+      from agent_run_message h join agent_run r on r.id = h.run_id join actor a on a.id = r.agent_id
+      where h.id = ${id} and h.workspace_id = ${ctx.workspaceId}`
+    if (run) {
+      await record(tx, ctx, 'agent.run_stopped', {
+        projectId: run.project_id,
+        objectType: run.object_type,
+        objectId: run.object_id,
+        meta: { run_id: run.id, agent_id: run.agent_id, name: run.name, was: 'queued', removed: true },
+        feedOnly: true,
+      })
+      await told(tx, run)
+    }
+    return 'removed'
+  })
+  if (done !== 'removed') return c.json(missing, 404)
+  return c.json({ ok: true })
+})

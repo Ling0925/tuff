@@ -11,7 +11,7 @@
     "seed": "tsx scripts/seed.ts",
     "typecheck": "tsc --noEmit",
     "pretest": "tsx scripts/sweep.ts",
-    "test": "rm -rf .storage-test && STORAGE_DIR=.storage-test node --import tsx --test 'test/**/*.test.ts'",
+    "test": "rm -rf .storage-test && STORAGE_DIR=.storage-test WAKE_SETTLE_SECONDS=0 node --import tsx --test 'test/**/*.test.ts'",
     "sweep": "tsx scripts/sweep.ts",
     "dev:account": "tsx scripts/dev.ts",
     "instance:owner": "tsx src/instanceOwner.ts",

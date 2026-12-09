@@ -92,7 +92,16 @@ async function issueOf(key: JiraKey, kit: Kit, projectId: string, i: Issue, numb
   const missed: string[] = []
   for (const a of (f.attachment ?? []).slice(0, 20)) {
     const name = (a.filename ?? 'File').slice(0, 120)
-    const bytes = (a.size ?? 0) > 10 * 1024 * 1024 ? null : await attachmentOf(key, a.id)
+    /* *Bring attachments* off: named, not fetched. */
+    if (!kit.files) {
+      missed.push(name)
+      kit.left('files_named')
+      continue
+    }
+    const big = (a.size ?? 0) > 10 * 1024 * 1024
+    if (big) kit.left('files_big')
+    const bytes = big ? null : await attachmentOf(key, a.id)
+    if (!big && !bytes) kit.left('files_withheld')
     const id = bytes ? await kit.put(projectId, fileOf(bytes, a.mimeType ?? 'application/octet-stream', name)) : null
     if (id) files.push(`![${name.replace(/[[\]]/g, '')}](file:${id})`)
     else missed.push(name)

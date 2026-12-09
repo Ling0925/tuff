@@ -163,7 +163,9 @@ scheduled.post('/conversations/:id/scheduled-messages', async (c) => {
 /* Yours, soonest first — in one room, or all of them for the Chat page. */
 scheduled.get('/scheduled-messages', async (c) => {
   const ctx = c.get('ctx')
-  if (!allowIn(ctx, 'message.schedule', null)) return c.json(forbidden, 403)
+  /* Seeing them is part of taking one back, which only narrows — so a
+     session on a workspace's own domain still may (the weekly audit). */
+  if (!allowIn(ctx, 'message.unschedule', null)) return c.json(forbidden, 403)
   const room = c.req.query('conversation_id') ?? null
   if (room !== null && !UUID.test(room)) return c.json({ error: { code: 'invalid' } }, 400)
   const raw = c.req.query('cursor')
@@ -237,7 +239,9 @@ scheduled.delete('/scheduled-messages/:id', async (c) => {
   const ctx = c.get('ctx')
   const id = c.req.param('id')
   if (!UUID.test(id)) return c.json(missing, 404)
-  if (!allowIn(ctx, 'message.schedule', null)) return c.json(forbidden, 403)
+  /* Taking one back: `message.unschedule`, open where setting one is not.
+     Sending it now starts something, and stays `message.schedule`. */
+  if (!allowIn(ctx, 'message.unschedule', null)) return c.json(forbidden, 403)
   const [gone] = await withActor(
     ctx.actorId,
     ctx.workspaceId,

@@ -6,10 +6,14 @@ import { EmptyState, Avatar } from '../kit.jsx'
 import { ChatComposer } from '../ChatComposer.jsx'
 import { sharedGif } from '../../data/gifs.js'
 import { day, hand, dayLabel, clock, litLine } from './lines.jsx'
+import { DayPill } from './dayJump.jsx'
+import { Icon } from '../glyphs.jsx'
 import { MessageRow, editLastIn } from './messageRow.jsx'
 import { TypingLine } from './typing.jsx'
 import { quoteOf } from './quote.js'
 import { ScheduledOverLine, scheduleFrom } from './scheduledRows.jsx'
+import { AgentField } from './agentField.jsx'
+import { WakesOfLine } from './wakes.jsx'
 import { type Message } from './lines.jsx'
 import { oneOther } from '../Sidebar.jsx'
 import { type ChatProps } from '../Chat.jsx'
@@ -34,18 +38,25 @@ export function roomView({
   roomId,
   load,
   older,
+  ahead,
+  newer,
+  toPresent,
   room,
   newCount,
   firstNew,
   attach,
   send,
+  delivery,
   openThread,
   asked,
   hits,
   hitsNext,
   moreHits,
   reach,
+  jumpToDay,
+  toRecent,
   react,
+  markUnread,
   made,
   canPromote,
   promote,
@@ -71,6 +82,9 @@ export function roomView({
   | 'roomId'
   | 'load'
   | 'older'
+  | 'ahead'
+  | 'newer'
+  | 'toPresent'
   | 'typists'
   | 'working'
   | 'runs'
@@ -83,13 +97,17 @@ export function roomView({
     | 'firstNew'
     | 'attach'
     | 'send'
+    | 'delivery'
     | 'openThread'
     | 'asked'
     | 'hits'
     | 'hitsNext'
     | 'moreHits'
     | 'reach'
+    | 'jumpToDay'
+    | 'toRecent'
     | 'react'
+    | 'markUnread'
     | 'made'
     | 'canPromote'
     | 'promote'
@@ -129,8 +147,13 @@ export function roomView({
                  and reading the gap then said "not at the bottom" — which
                  stopped the room being held there, every other refresh. */
               if (pinning.current) return
-              atBottom.current = box.scrollHeight - box.scrollTop - box.clientHeight < 120
+              const below = box.scrollHeight - box.scrollTop - box.clientHeight
+              /* Somewhere in the past, the foot of what is loaded is not
+                 the newest message: nothing arriving pulls the reader
+                 there, and reaching it reads the page after. */
+              atBottom.current = !ahead && below < 120
               if (box.scrollTop < 400) void older()
+              if (ahead && below < 400) void newer()
             }}
             /* No sheet under the history at any width — the messages stand
                on the room itself, as Slack's do, rather than inside a card
@@ -236,9 +259,8 @@ export function roomView({
                        line the full width of the room reads as a divider
                        between two conversations; the day is a label on one. */
                         <div className="flex items-start justify-center pb-2" data-day-break>
-                          <span className="px-3 py-1 text-base bg-line text-ink-2" style={{ borderRadius: 'var(--r-field)' }}>
-                            {dayLabel(m.created_at)}
-                          </span>
+                          {/* Pressed, another day. */}
+                          <DayPill iso={m.created_at} onDay={(d) => void jumpToDay(d)} />
                         </div>
                       )}
                       <MessageRow
@@ -250,6 +272,7 @@ export function roomView({
                         onThread={() => (m.parent_id ? void reach(m) : openThread(m))}
                         threadOpen={thread === m.id}
                         onReact={react}
+                        onUnread={markUnread}
                         {...(canPromote ? { onPromote: promote } : {})}
                         made={made[m.id]}
                         /* A webhook's message, too, for whoever manages the
@@ -273,6 +296,23 @@ export function roomView({
             history keeps its place and its pages underneath, and is there
             again the moment the field is emptied. `docs/specs/find.md`.
           */}
+          {/* Somewhere in the past, the way back to the newest.
+              Over the foot of the history,
+              where the newest message would be. */}
+          {ahead && !asked && (
+            <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center">
+              <button
+                type="button"
+                data-testid="to-recent"
+                onClick={toRecent}
+                className="pointer-events-auto flex h-8 items-center gap-2 rounded-full px-4 text-base font-medium text-ink"
+                style={{ background: 'var(--surface)', boxShadow: 'var(--control-shadow)' }}
+              >
+                <Icon name="chevron" size={16} className="text-ink-2" />
+                {W.toRecent}
+              </button>
+            </div>
+          )}
           {asked && (
             <div
               data-found
@@ -337,45 +377,70 @@ export function roomView({
           {!onHost() && <PushOffer />}
         </div>
         <div {...(room.others_gone ? {} : attach.drop)}>
-          {/* Somebody removed from the workspace reads nothing written here,
+          {/* Who the line wakes, said in the typing line's slot under it. */}
+          <WakesOfLine people={members} meId={meId} two={oneOther(room)} place={roomId ?? ''}>
+            {(onNamed, wakes) => (
+              <>
+                {/* Somebody removed from the workspace reads nothing written here,
                 so there is no line to write on: the history stays —
                 `docs/specs/removing-someone.md`. */}
-          {room.others_gone ? (
-            <div
-              data-testid="room-gone"
-              className="mx-[var(--gutter)] mb-3 flex min-h-[48px] items-center rounded-[var(--r-field)] px-4 text-base bg-sunken text-ink-2"
-            >
-              {W.noLongerHere(room.others ?? '')}
-            </div>
-          ) : (
-            /* The clip in every room: a project's puts the file in its Docs,
+                {room.others_gone ? (
+                  <div
+                    data-testid="room-gone"
+                    className="mx-[var(--gutter)] mb-3 flex min-h-[48px] items-center rounded-[var(--r-field)] px-4 text-base bg-sunken text-ink-2"
+                  >
+                    {W.noLongerHere(room.others ?? '')}
+                  </div>
+                ) : (
+                  /* The clip in every room: a project's puts the file in its Docs,
                any other keeps it as the room's own. */
-            <>
-              {/* What you scheduled here, over the line. */}
-              <ScheduledOverLine roomId={roomId} parentId={null} projectId={room.project_id ?? null} people={members} meId={meId} />
-              <ChatComposer
-                ref={field}
-                key={roomId}
-                placeholder={W.placeholder(room.name ?? '')}
-                projectId={room.project_id ?? null}
-                roomId={roomId}
-                people={members.filter((p) => p.actor_id !== meId)}
-                clip={attach.clip}
-                tray={attach.strip}
-                holding={attach.held.length > 0 || attach.uploading}
-                dropping={attach.over}
-                onSend={(doc, text) => void send(doc, text)}
-                onGif={(g, q) => sharedGif(g.slug, q)}
-                onPaste={(data) => attach.take(data)}
-                onTyping={() => sayTyping(null)}
-                onEditLast={() => editLastIn(sheet.current, () => field.current?.focus())}
-                onSchedule={scheduleFrom({ roomId, parentId: null, attach, field })}
-                atButton={!oneOther(room)}
-              />
-            </>
-          )}
-          {/* Who is writing, in a slot that is always there. */}
-          <TypingLine typists={typists} thread={null} people={members} meId={meId} working={working} runs={runs} />
+                  <>
+                    {/* What you scheduled here, over the line. */}
+                    <ScheduledOverLine roomId={roomId} parentId={null} projectId={room.project_id ?? null} people={members} meId={meId} />
+                    <AgentField
+                      roomId={roomId}
+                      runs={runs.runs}
+                      otherId={oneOther(room) ? (room.other_id ?? null) : null}
+                      thread={null}
+                      beat={`${messages.length}|${runs.runs.map((r) => `${r.id}${r.state}${r.handed?.taken ? 1 : 0}`).join()}`}
+                      takeRef={delivery}
+                      onNamed={onNamed}
+                    >
+                      {(pill, onNames) => (
+                        <ChatComposer
+                          ref={field}
+                          key={roomId}
+                          placeholder={W.placeholder(room.name ?? '')}
+                          projectId={room.project_id ?? null}
+                          roomId={roomId}
+                          people={members.filter((p) => p.actor_id !== meId)}
+                          clip={attach.clip}
+                          tray={attach.strip}
+                          holding={attach.held.length > 0 || attach.uploading}
+                          dropping={attach.over}
+                          /* What somebody writes is answered in the present. */
+                          onSend={(doc, text) => {
+                            toPresent()
+                            void send(doc, text)
+                          }}
+                          onGif={(g, q) => sharedGif(g.slug, q)}
+                          onPaste={(data) => attach.take(data)}
+                          onTyping={() => sayTyping(null)}
+                          onEditLast={() => editLastIn(sheet.current, () => field.current?.focus())}
+                          onSchedule={scheduleFrom({ roomId, parentId: null, attach, field })}
+                          atButton={!oneOther(room)}
+                          beside={pill}
+                          onNames={onNames}
+                        />
+                      )}
+                    </AgentField>
+                  </>
+                )}
+                {/* Who is writing, in a slot that is always there. */}
+                <TypingLine typists={typists} thread={null} people={members} meId={meId} working={working} runs={runs} mine={wakes} />
+              </>
+            )}
+          </WakesOfLine>
         </div>
         {/* The line to write on stands above a phone's tabs, which float
               over the foot of the screen. Nothing inside a room, where they

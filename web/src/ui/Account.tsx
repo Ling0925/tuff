@@ -21,6 +21,8 @@ export type Token = {
   last_used_at: string | null
   expires_at: string | null
   revoked_at: string | null
+  /** It reads and never writes. */
+  read_only?: boolean
 }
 /** `proof`: what turning it on or off asks — the password, or a code from the inbox. */
 export type Factor = { enabled: boolean; recovery_left: number; proof?: 'password' | 'email' }

@@ -2,7 +2,7 @@ import { Hono } from 'hono'
 import { z } from 'zod'
 import { v7 as uuidv7 } from 'uuid'
 import { asAuthActor, withActor, withoutActor } from '../db.js'
-import { allow, type AuthContext } from '../auth/context.js'
+import { allow, allowIn, type AuthContext } from '../auth/context.js'
 import { generateToken } from '../auth/crypto.js'
 import { issueApiToken } from '../auth/flows.js'
 import { publicHttps } from '../outbound.js'
@@ -15,9 +15,9 @@ import { AgentFacePick } from '@tracker/shared-schema'
 import { record } from './activity.js'
 import { spendOn } from './limits.js'
 import { publish } from '../realtime.js'
-import { cleanDoing, inRoom, liveStatuses, sayDoing, statusByAgent, stopDoing } from '../doing.js'
-import { connectorOf, mayGive, workFromSaid, type WorkFrom } from '../intake.js'
-import { AGENT_CONCURRENCY_MOST, AGENT_MODEL, AgentThinking, RunnerCliName } from '@tracker/shared-schema'
+import { cleanDoing, inRoom, liveStatuses, sayDoing, statusByAgent, stopDoing, stoppedOn } from '../doing.js'
+import { connectorOf, mayGive, mayStopAgent, stoppableHere, workFromSaid, type WorkFrom } from '../intake.js'
+import { AGENT_CONCURRENCY_MOST, AGENT_INSTRUCTIONS_MOST, AGENT_MODEL, AgentThinking, RunnerCliName } from '@tracker/shared-schema'
 import { ON_AIR_SECONDS } from './runner.js'
 
 type Vars = { ctx: AuthContext }
@@ -82,6 +82,7 @@ agents.get('/agents', async (c) => {
                 version: string | null
                 path: string
                 outdated: boolean
+                broken?: boolean
                 others?: string[]
                 models?: { id: string; name: string }[]
               }[]
@@ -96,11 +97,28 @@ agents.get('/agents', async (c) => {
           thinking: string | null
           concurrency: number
           description: string | null
+          instructions: string | null
+          read_only: boolean
+          memory: { project_id: string; id: string; number: number; name: string }[]
         }[]
       >`
       select g.actor_id, a.name, a.avatar_key, g.reach, g.takes_work_from, g.created_by, b.name as created_by_name, g.created_at,
+             /* Whether every token of it only reads. */
+             g.read_only,
              /* How it runs and what it is for. */
              g.cli, g.model, g.thinking, g.concurrency, g.description,
+             /* How it works, as its manager wrote it, read by everybody who
+                reads the agent. */
+             g.instructions,
+             /* Its memory on each of its projects, the documents the reader
+                can read — the file's own policy decides, so a project the
+                reader is not on lists nothing. */
+             coalesce((select json_agg(json_build_object('project_id', m.project_id, 'id', f.id, 'number', f.number, 'name', f.name)
+                                       order by m.project_id)
+                       from agent_memory m
+                       join project_member mp on mp.project_id = m.project_id and mp.actor_id = m.agent_id and mp.deleted_at is null
+                       join file f on f.id = agent_memory_here(m.agent_id, m.project_id)
+                       where m.workspace_id = g.workspace_id and m.agent_id = g.actor_id), '[]') as memory,
              /* The people it takes work from when it takes it from chosen
                 people, besides its connector: those who still count — in
                 the workspace and on one of its projects — by name. */
@@ -205,6 +223,8 @@ agents.get('/agents', async (c) => {
                         name: x.name,
                         version: x.version ?? null,
                         outdated: x.outdated === true,
+                        /* There and not starting — its page says so, with the fix. */
+                        ...(x.broken === true ? { broken: true } : {}),
                         /* The models it offers there, to everybody who
                            reads the list: the Model line names the
                            agent's model by them, read only too. */
@@ -256,6 +276,7 @@ const Connect = z.discriminatedUnion('reach', [
     name: z.string().trim().min(1).max(60),
     project_ids: z.array(z.uuid()).min(1).max(50),
     reach: z.literal('webhook'),
+    read_only: z.boolean().optional(),
     url: z.url().max(2000),
     /* How it is sent: Tuff's signed JSON, or a Claude Code routine's
        trigger. */
@@ -269,6 +290,7 @@ const Connect = z.discriminatedUnion('reach', [
     name: z.string().trim().min(1).max(60),
     project_ids: z.array(z.uuid()).min(1).max(50),
     reach: z.literal('mcp'),
+    read_only: z.boolean().optional(),
   }),
   /* By a runner on its connector's machine, with its token.
      Nothing to give but the projects either. */
@@ -276,6 +298,7 @@ const Connect = z.discriminatedUnion('reach', [
     name: z.string().trim().min(1).max(60),
     project_ids: z.array(z.uuid()).min(1).max(50),
     reach: z.literal('runner'),
+    read_only: z.boolean().optional(),
   }),
 ])
 
@@ -314,6 +337,14 @@ agents.post('/agents', async (c) => {
       select agent_connect(${id}, ${body.data.name}, ${projects}::uuid[], ${body.data.reach}, ${AGENT_RIGHTS}::text[],
                            ${url}, ${secret}) as ok`
     if (!r?.ok) return false
+    /* Read only from the start, when the window said so — in this
+       transaction, so an agent is never left with full access when this
+       step fails. It only narrows;
+       giving full access back is the sign-in role's alone. */
+    if (body.data.read_only === true) {
+      const [ro] = await tx<{ ok: boolean }[]>`select agent_born_read_only(${id}) as ok`
+      if (!ro?.ok) throw new Error('agent_born_read_only refused the agent it was connecting')
+    }
     if (shape === 'claude_routine') await tx`select agent_webhook_shape(${id}, ${shape})`
     if (keyed) await tx`select * from agent_webhook_authorization(${id}, ${seal('webhook', keyed)})`
     /* Whether it holds the receiver's key, never the key. */
@@ -332,7 +363,11 @@ agents.post('/agents', async (c) => {
   if (!made) return c.json(notTheirs, 404)
   /* No list on its token: what an agent reaches is its places, which its
      page changes after this. A list here
-     would now bound it to the projects it was born with — migration 191. */
+     would now bound it to the projects it was born with — migration 191.
+     Not read-only of its own: the agent's word, set above in the same
+     transaction that made it, already holds it, and a token marked so
+     would stay read-only when whoever connected the agent gives it full
+     access on its page. */
   const token = await issueApiToken(id, ctx.workspaceId, body.data.name, [], TOKEN_DAYS, ctx.checkedAt ?? null)
   return c.json({ agent_id: id, token, ...(secret ? { secret } : {}) }, 201)
 })
@@ -385,7 +420,9 @@ agents.patch('/agents/:id', async (c) => {
   }
   const s = settings.data
   const runtime = (['cli', 'model', 'thinking', 'concurrency', 'description'] as const).filter((k) => s[k] !== undefined)
-  if (!named && keyed === undefined && from === undefined && s.people === undefined && runtime.length === 0) {
+  /* How it works. */
+  const instructed = s.instructions !== undefined
+  if (!named && keyed === undefined && from === undefined && s.people === undefined && runtime.length === 0 && !instructed) {
     return c.json({ error: { code: 'invalid', message: 'Give it a name.' } }, 400)
   }
   const body = z.object({ name: z.string().trim().min(1).max(60).optional() }).safeParse(raw)
@@ -413,6 +450,16 @@ agents.patch('/agents/:id', async (c) => {
       if (!r?.ok) return false
       if (was && was.name !== name) {
         await record(tx, ctx, 'agent.rename', { meta: { agent_id: id, was: was.name, renamed: name } })
+      }
+    }
+    if (instructed) {
+      const [was] = await tx<{ name: string; instructions: string | null }[]>`
+        select a.name, g.instructions from agent g join actor a on a.id = g.actor_id where g.actor_id = ${id}`
+      const [r] = await tx<{ ok: boolean }[]>`select agent_instruct(${id}, ${s.instructions ?? null}) as ok`
+      if (!was || !r?.ok) return false
+      /* That they changed, never the words: they are its manager's prose. */
+      if ((was.instructions ?? null) !== (s.instructions ?? null)) {
+        await record(tx, ctx, 'agent.settings', { meta: { agent_id: id, name: was.name, changed: ['instructions'] } })
       }
     }
     if (takes === undefined && s.people === undefined && runtime.length === 0) return true
@@ -539,6 +586,9 @@ const Settings = z.object({
   thinking: z.preprocess(orNone, AgentThinking.nullable()).optional(),
   concurrency: z.int().min(1).max(AGENT_CONCURRENCY_MOST).optional(),
   description: z.preprocess(orNone, z.string().trim().min(1).max(255).nullable()).optional(),
+  /* Its instructions: Markdown, up to `AGENT_INSTRUCTIONS_MOST` characters.
+     Lines kept; empty is none. */
+  instructions: z.preprocess(orNone, z.string().trim().min(1).max(AGENT_INSTRUCTIONS_MOST).nullable()).optional(),
 })
 /** What a refused setting says, by its field. */
 const SETTING_REFUSED: Record<string, string> = {
@@ -548,6 +598,7 @@ const SETTING_REFUSED: Record<string, string> = {
   thinking: 'Choose how hard it thinks.',
   concurrency: 'Choose from 1 to 8 at once.',
   description: 'Keep the description under 255 characters.',
+  instructions: 'Keep the instructions under 4,000 characters.',
 }
 
 /** How a reach change is asked: MCP, or a webhook at an address in a shape. */
@@ -691,6 +742,39 @@ agents.post('/agents/:id/token', async (c) => {
   if (name === null) return c.json({ error: { code: 'not_found' } }, 404)
   const token = await issueApiToken(id, ctx.workspaceId, name, [], TOKEN_DAYS, ctx.checkedAt ?? null)
   return c.json({ token }, 201)
+})
+
+/**
+ * Read only, or full access. Read only:
+ * whoever connected it or the owner (`agent.remove`, taking access away);
+ * full access: whoever connected it alone (`agent.manage`). From a session
+ * of their own, never through a token; `agent_set_read_only` asks the same
+ * again on the row. On at once: its tokens are read again on every request.
+ */
+agents.put('/agents/:id/access', async (c) => {
+  const ctx = c.get('ctx')
+  if (ctx.viaMcp || !ctx.sessionId) return c.json(forbidden, 403)
+  const id = c.req.param('id')
+  const body = z.object({ read_only: z.boolean() }).safeParse(await c.req.json().catch(() => null))
+  if (!body.success) return c.json({ error: { code: 'invalid' } }, 400)
+  const readOnly = body.data.read_only
+  const may = await mayManage(ctx, id, readOnly ? 'agent.remove' : 'agent.manage')
+  if (may === 'gone') return c.json({ error: { code: 'not_found' } }, 404)
+  if (may === 'no') {
+    return c.json({ error: { code: 'forbidden', message: 'Only whoever connected this agent can give it full access.' } }, 403)
+  }
+  /* On the sign-in connection: widening what a token may do is
+     `tracker_auth`'s, as making one is (migration 308). */
+  const done = await asAuthActor(ctx.actorId, ctx.workspaceId, async (tx) => {
+    const [was] = await tx<{ read_only: boolean }[]>`select read_only from agent where actor_id = ${id}`
+    const [r] = await tx<{ name: string | null }[]>`select agent_set_read_only(${id}, ${readOnly}) as name`
+    if (!r?.name) return false
+    if (was && was.read_only !== readOnly) {
+      await record(tx, ctx, 'agent.access', { meta: { agent_id: id, name: r.name, read_only: readOnly } })
+    }
+    return true
+  })
+  return done ? c.json({ ok: true }) : c.json({ error: { code: 'not_found' } }, 404)
 })
 
 /**
@@ -846,6 +930,10 @@ agents.put('/me/status', async (c) => {
   const thread = room ? (body.data.thread_id ?? null) : null
   const done = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
     if (doing === null) {
+      /* Its hooked runs are not closed here: the status is one row an
+         agent, which every terminal on its token shares, and one session
+         saying it stopped would end another's run. The session's own hook
+         sends its end. */
       const { tell, rooms } = await stopDoing(tx, ctx.actorId)
       for (const p of tell) await publish(`project:${p}`, 'agent.status', { agent_id: ctx.actorId, task_id: null }, tx)
       for (const r of rooms) await publish(`conversation:${r}`, 'agent.working', { conversation_id: r, agent_id: ctx.actorId }, tx)
@@ -865,6 +953,14 @@ agents.put('/me/status', async (c) => {
           select 1 from message where id = ${thread} and conversation_id = ${room} and parent_id is null and deleted_at is null`
         if (!head) return null
       }
+    }
+    /* Said about a thing a person stopped it on: not kept, and the answer
+       says so — the word an agent without a runner reads, in the call it
+       makes every two minutes while it works. */
+    for (const on of [taskId, room]) {
+      if (!on) continue
+      const stopped = await stoppedOn(tx, ctx.actorId, on)
+      if (stopped) return { status: null, stopped }
     }
     const { status, tell, rooms } = await sayDoing(tx, ctx.actorId, ctx.workspaceId, { task: taskId, room, thread }, doing)
     /* The task's id only to the project it is in: a move from A to B tells
@@ -904,8 +1000,109 @@ agents.get('/conversations/:id/working', async (c) => {
   if (!z.uuid().safeParse(id).success) return c.json({ error: { code: 'not_found' } }, 404)
   const working = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
     const [seen] = await tx<{ ok: boolean }[]>`select can_see_conversation(${id}) as ok`
-    return seen?.ok ? inRoom(tx, id) : null
+    if (!seen?.ok) return null
+    const here = await inRoom(tx, id)
+    if (here.length === 0) return here
+    /* Whether the reader may stop each — `agent.stop`, an agent without a
+       runner. */
+    const [room] = await tx<{ project_id: string | null }[]>`select project_id from conversation where id = ${id}`
+    const may = await stoppableHere(
+      tx,
+      ctx,
+      here.map((w) => w.agent_id),
+      room?.project_id ?? null,
+    )
+    return here.map((w) => ({ ...w, can_stop: may.has(w.agent_id) }))
   })
   if (!working) return c.json({ error: { code: 'not_found' } }, 404)
   return c.json({ working })
+})
+
+/**
+ * Stop, for an agent without a runner.
+ * Nothing of Tuff's runs on its machine to end, so Stop
+ * is a word it reads where it already reads (the answer to `set_status`,
+ * `my_tasks`, the task) and `agent.stopped` sent to its webhook.
+ *
+ * `agent.stop`: whoever may give it work there, a person in a session of
+ * their own — never an agent, never a token — who may write on the thing.
+ * `agent_stop_work` asks again on the rows. An agent reached by runner is
+ * `409`: its runs have their own Stop, which ends the process.
+ */
+const StopHere = z.union([z.object({ task_id: z.uuid() }).strict(), z.object({ conversation_id: z.uuid() }).strict()])
+agents.post('/agents/:id/stop', async (c) => {
+  const ctx = c.get('ctx')
+  const id = c.req.param('id')
+  if (!z.uuid().safeParse(id).success) return c.json({ error: { code: 'not_found' } }, 404)
+  /* Never an agent or a token, whatever it names: said before anything is read. */
+  if (ctx.agent || ctx.viaMcp) return c.json(forbidden, 403)
+  const body = StopHere.safeParse(await c.req.json().catch(() => null))
+  if (!body.success) return c.json({ error: { code: 'invalid', message: 'Say the task_id or the conversation_id.' } }, 400)
+  const type = 'task_id' in body.data ? ('task' as const) : ('conversation' as const)
+  const object = 'task_id' in body.data ? body.data.task_id : body.data.conversation_id
+  const done = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
+    const [a] = await tx<{ actor_id: string; name: string; takes_work_from: WorkFrom; created_by: string; reach: string }[]>`
+      select g.actor_id, x.name, g.takes_work_from, g.created_by, g.reach
+      from agent g join actor x on x.id = g.actor_id
+      where g.actor_id = ${id} and g.workspace_id = ${ctx.workspaceId} and g.deleted_at is null`
+    if (!a) return 'missing' as const
+    /* The thing as the reader sees it: one they cannot is not there. */
+    let project: string | null = null
+    if (type === 'task') {
+      const [t] = await tx<{ project_id: string }[]>`select project_id from task where id = ${object} and deleted_at is null`
+      if (!t) return 'missing' as const
+      project = t.project_id
+    } else {
+      const [seen] = await tx<{ ok: boolean }[]>`select can_see_conversation(${object}) as ok`
+      if (!seen?.ok) return 'missing' as const
+      const [room] = await tx<{ project_id: string | null }[]>`select project_id from conversation where id = ${object}`
+      project = room?.project_id ?? null
+    }
+    /* The agent where a wake would reach it — on the thing's project, or
+       in a room outside every project — or it was never at work there and
+       is not here to stop (agent_stop_work asks again). */
+    const [there] = project
+      ? await tx<{ ok: boolean }[]>`
+          select exists (select 1 from project_member
+                         where project_id = ${project} and actor_id = ${id} and deleted_at is null) as ok`
+      : await tx<{ ok: boolean }[]>`
+          select exists (select 1 from conversation_member
+                         where conversation_id = ${object} and actor_id = ${id}
+                           and deleted_at is null and joined_at is not null) as ok`
+    if (!there?.ok) return 'missing' as const
+    if (!mayStopAgent(ctx, a, await connectorOf(tx, ctx))) return 'forbidden' as const
+    if (project !== null && !allowIn(ctx, 'content.create', project)) return 'forbidden' as const
+    if (a.reach === 'runner') return 'runner' as const
+    const [s] = await tx<{ project_id: string | null; had_status: boolean; sent: boolean; fresh: boolean }[]>`
+      select * from agent_stop_work(${id}, ${type}, ${object})`
+    if (!s) return 'forbidden' as const
+    /* Pressed again while the stop holds: the first press stands, and the
+       feed says it once (migration 399). */
+    if (s.fresh)
+      await record(tx, ctx, 'agent.work_stopped', {
+        projectId: project,
+        objectType: type,
+        objectId: object,
+        meta: { agent_id: id, name: a.name },
+        feedOnly: true,
+      })
+    /* Its hooked runs there ended with the press (agent_stop_work): their
+       blocks hear it. */
+    if (type === 'task' && project) {
+      const ended = await tx<{ id: string }[]>`
+        select id from agent_run
+        where agent_id = ${id} and object_id = ${object} and workspace_id = ${ctx.workspaceId}
+          and via = 'hooks' and state = 'stopped' and stopped_by = ${ctx.actorId} and finished_at = now()`
+      for (const r of ended) await publish(`project:${project}`, 'agent.run', { run_id: r.id, task_id: object, agent_id: id }, tx)
+    }
+    /* The screens let its line go: the task's project, or the room's own topic. */
+    if (type === 'task' && project) await publish(`project:${project}`, 'agent.status', { agent_id: id, task_id: object }, tx)
+    if (type === 'conversation') await publish(`conversation:${object}`, 'agent.working', { conversation_id: object, agent_id: id }, tx)
+    return 'ok' as const
+  })
+  if (done === 'missing') return c.json({ error: { code: 'not_found' } }, 404)
+  if (done === 'forbidden') return c.json(forbidden, 403)
+  if (done === 'runner')
+    return c.json({ error: { code: 'conflict', message: 'This agent is reached by a runner: stop its run instead.' } }, 409)
+  return c.json({ ok: true })
 })

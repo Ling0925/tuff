@@ -12,7 +12,9 @@ import { now } from './words.js'
 
 /**
  * The way it is said back: `1h 30m`, `45m`, `2h` — and in French `1 h 30`,
- * `45 min`, `2 h`, the units apart from the number as French writes them.
+ * `45 min`, `2 h`, the units apart from the number as French writes them;
+ * in Brazilian Portuguese `1 h 30 min`, `45 min`, `2 h`, as CLDR's pt-BR
+ * short units write them.
  *
  * Never `90 minutes`, which is not how anybody says it, and never `1.5h`,
  * which turns a quarter of an hour into `0.25`.
@@ -23,6 +25,10 @@ export function asHours(minutes: number): string {
   if (now === 'fr') {
     if (!h) return `${m}\u00a0min`
     return m ? `${h}\u00a0h\u00a0${String(m).padStart(2, '0')}` : `${h}\u00a0h`
+  }
+  if (now === 'pt') {
+    if (!h) return `${m} min`
+    return m ? `${h} h ${m} min` : `${h} h`
   }
   if (now === 'zh') {
     if (!h) return `${m} 分钟`

@@ -1,6 +1,6 @@
 import { Hono } from 'hono'
 import { z } from 'zod'
-import { BODY_MOST, RichBody } from './body.js'
+import { BODY_MOST, RichBody, staleBody } from './body.js'
 import { applyEdits, EDITS_MOST, EditRefused, WORDS_MOST } from '../mcp/edits.js'
 import { v7 as uuidv7 } from 'uuid'
 import { withActor, type Tx } from '../db.js'
@@ -343,6 +343,9 @@ posts.patch('/posts/:id', async (c) => {
         .min(1)
         .max(EDITS_MOST)
         .optional(),
+      /* The `updated_at` the caller read: a whole body written on an older
+         read is refused as stale. */
+      base_updated_at: z.iso.datetime({ offset: true }).optional(),
     })
     .safeParse(await c.req.json().catch(() => ({})))
   if (!body.success) return c.json({ error: { code: 'invalid' } }, 400)
@@ -351,11 +354,20 @@ posts.patch('/posts/:id', async (c) => {
   let replaced: number | undefined
 
   const result = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
-    const [row] = await tx<{ author_id: string; project_id: string; audience: string; body: unknown }[]>`
-      select author_id, project_id, audience, body from post where id = ${id} and deleted_at is null
+    const [row] = await tx<{ author_id: string; project_id: string; audience: string; body: unknown; updated_at: Date }[]>`
+      select author_id, project_id, audience, body, updated_at from post where id = ${id} and deleted_at is null
       for update`
     if (!row) return 'missing' as const
     if (!mayChange(ctx, row.author_id, row.project_id, await agentsConnector(tx, ctx, row.author_id))) return 'forbidden' as const
+    /* A whole body written on a read it has moved past.
+       Any clock but the one read: a write that waited on this lock is
+       stamped with its transaction's start, which can be older. */
+    if (
+      body.data.body !== undefined &&
+      body.data.base_updated_at !== undefined &&
+      row.updated_at.getTime() !== Date.parse(body.data.base_updated_at)
+    )
+      return 'stale' as const
     /* Its words changed in place, asked after the right, on the body this row holds now. */
     if (body.data.edits) {
       try {
@@ -383,12 +395,16 @@ posts.patch('/posts/:id', async (c) => {
         objectType: 'post',
         objectId: id,
       })
-    return 'ok' as const
+    const [now] = await tx<{ updated_at: Date }[]>`select updated_at from post where id = ${id}`
+    return { updated_at: now!.updated_at }
   })
-  if (typeof result === 'object') return c.json({ error: { code: 'not_edited', message: result.not_edited } }, 400)
+  if (typeof result === 'object' && 'not_edited' in result)
+    return c.json({ error: { code: 'not_edited', message: result.not_edited } }, 400)
   if (result === 'missing') return c.json(missing, 404)
   if (result === 'forbidden') return c.json(forbidden, 403)
-  return c.json({ ok: true, ...(replaced !== undefined ? { replaced } : {}) })
+  if (result === 'stale') return c.json(staleBody('announcement'), 409)
+  /* Its clock after the write, for a caller that writes again on it. */
+  return c.json({ ok: true, updated_at: result.updated_at, ...(replaced !== undefined ? { replaced } : {}) })
 })
 
 posts.delete('/posts/:id', async (c) => {
@@ -462,7 +478,10 @@ posts.post('/posts/:id/restore', async (c) => {
 posts.post('/posts/:id/comments', async (c) => {
   const ctx = c.get('ctx')
   const id = c.req.param('id')
-  const body = z.object({ body: RichBody, parent_id: z.uuid().nullish() }).safeParse(await c.req.json().catch(() => ({})))
+  /* `note`: a note, which wakes no agent. */
+  const body = z
+    .object({ body: RichBody, parent_id: z.uuid().nullish(), note: z.boolean().optional() })
+    .safeParse(await c.req.json().catch(() => ({})))
   if (!body.success) return c.json({ error: { code: 'invalid' } }, 400)
 
   const row = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
@@ -476,6 +495,18 @@ posts.post('/posts/:id/comments', async (c) => {
   if (row.audience !== 'project') return c.json({ error: { code: 'not_published', message: 'Publish it before anyone can reply.' } }, 409)
   const projectId = row.project_id
 
-  const made = await addComment(ctx, 'post', id, projectId, body.data.body, body.data.parent_id ?? null)
+  const made = await addComment(
+    ctx,
+    'post',
+    id,
+    projectId,
+    body.data.body,
+    body.data.parent_id ?? null,
+    null,
+    null,
+    null,
+    null,
+    body.data.note === true,
+  )
   return made ? c.json(made, 201) : c.json(forbidden, 403)
 })

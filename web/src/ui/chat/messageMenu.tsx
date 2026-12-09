@@ -33,6 +33,7 @@ export function MessageMenu({
   onSelectText,
   onQuote,
   onRemind,
+  onUnread,
   reminderAt = null,
   seen,
   tall = false,
@@ -45,6 +46,8 @@ export function MessageMenu({
   seen?: MessageSeen | null
   /** A reminder for yourself on it. */
   onRemind?: () => void
+  /** The room unread again from here. */
+  onUnread?: () => void
   /** The one you set, still to come, said on its row. */
   reminderAt?: string | null
   /** The address that opens the room at it. */
@@ -127,6 +130,7 @@ export function MessageMenu({
         row('message-seen', 'eye', seenSaid(seen), () => setList(true), false, seenFaces)}
       {onQuote && row('quote-message', 'quote', W.quote, onQuote)}
       {onCopyLink && row('copy-message-link', 'link', W.copyMessageLink, onCopyLink)}
+      {onUnread && row('mark-unread', 'eyeOff', W.markUnread, onUnread)}
       {onRemind && row('remind-message', 'bell', reminderAt ? REMIND.reminderSet(writtenMoment(reminderAt)) : REMIND.remindMe, onRemind)}
       {onPromote && row('make-task-from-message', 'tasks', MORE.makeATask, onPromote)}
       {canEdit && row('edit-message', 'compose', W.editMessage, onEdit)}

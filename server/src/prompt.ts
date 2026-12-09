@@ -8,7 +8,7 @@
  */
 
 import { cleanLine, formulas, lineSays } from '@tracker/shared-schema'
-import { ALERTS } from './mcp/markdown.js'
+import { ALERTS, captionWritten } from './mcp/markdown.js'
 import { safeHref } from './docHtml.js'
 
 type Node = {
@@ -245,8 +245,15 @@ export function markdown(body: unknown, link: (fileId: string) => string | null,
           .join('\n\n')
         return `<details>\n<summary>${said}</summary>\n\n${under}\n\n</details>`
       }
-      case 'codeBlock':
-        return `\`\`\`${String(n.attrs?.language ?? '')}\n${kids.map((k) => k.text ?? '').join('')}\n\`\`\``
+      case 'codeBlock': {
+        /* A fence longer than any run of backticks in the code, so nothing
+           in it — a log, a trace an outside tool sent — closes it early and
+           carries on as Markdown. */
+        const code = kids.map((k) => k.text ?? '').join('')
+        const fence = '`'.repeat(Math.max(3, ...[...code.matchAll(/`+/g)].map((m) => m[0].length + 1)))
+        const language = String(n.attrs?.language ?? '').replace(/[\s`]/g, '')
+        return `${fence}${language}\n${code}\n${fence}`
+      }
       case 'horizontalRule':
         return '---'
       /* A table as Markdown's: its first row is the header whether or not
@@ -285,7 +292,7 @@ export function markdown(body: unknown, link: (fileId: string) => string | null,
         const kind = String(n.attrs?.kind ?? 'file')
         /* By its id, which is what a write takes back; the link to open
            it is beside the body, in the read's attachments. */
-        if (agent && id) return `![${name.replace(/[\]\n\r]/g, ' ')}](file:${id})`
+        if (agent && id) return `![${captionWritten(name)}](file:${id})`
         const url = id ? link(id) : null
         if (!url) return `[${name} — not available]`
         files.push({ name, kind, url })

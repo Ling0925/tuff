@@ -6,7 +6,7 @@ import { about, type Due } from './push.js'
 import { send } from './mail.js'
 import { LINES, remind, remindChosen, shortDay } from './notify.js'
 import { env } from './env.js'
-import { languageFor, one, say, type Language } from './words.js'
+import { HTML_LANG, languageFor, one, say, type Language } from './words.js'
 
 /**
  * What runs on a clock rather than on a request — `docs/specs/notifications.md`.
@@ -108,6 +108,7 @@ export function digestLetter(
       subject: [
         (n: number) => (n === 1 ? 'One thing is waiting for you on Tuff' : `${n} things are waiting for you on Tuff`),
         (n: number) => (one(n, 'fr') ? 'Un élément vous attend sur Tuff' : `${n} éléments vous attendent sur Tuff`),
+        (n: number) => (one(n, 'pt') ? 'Um item está esperando por você no Tuff' : `${n} itens estão esperando por você no Tuff`),
         (n: number) => `Tuff 上有 ${n} 项待处理事项`,
       ],
       /* A workspace's name is never in a subject: it is what anybody who
@@ -115,23 +116,27 @@ export function digestLetter(
       subjectBranded: [
         (n: number) => (n === 1 ? 'One thing is waiting for you' : `${n} things are waiting for you`),
         (n: number) => (one(n, 'fr') ? 'Un élément vous attend' : `${n} éléments vous attendent`),
+        (n: number) => (one(n, 'pt') ? 'Um item está esperando por você' : `${n} itens estão esperando por você`),
         (n: number) => `有 ${n} 项待处理事项`,
       ],
       hi: [
         (name: string) => `Hi ${name}, this is what you haven’t read yet.`,
         (name: string) => `Bonjour ${name}, voici ce que vous n’avez pas encore lu.`,
+        (name: string) => `Olá, ${name}, isto é o que você ainda não leu.`,
         (name: string) => `${name}，你好，这是你尚未阅读的内容。`,
       ],
       more: [
         (n: number, where: string) => `And ${n} more in ${where}.`,
         (n: number, where: string) => `Et ${n} de plus dans ${where}.`,
+        (n: number, where: string) => `E mais ${n} em ${where}.`,
         (n: number, where: string) => `${where} 中还有 ${n} 项。`,
       ],
-      stop: ['Stop these emails', 'Ne plus recevoir ces e-mails', '停止接收这些邮件'],
-      colon: [':', ' :', '：'],
+      stop: ['Stop these emails', 'Ne plus recevoir ces e-mails', 'Parar de receber estes e-mails', '停止接收这些邮件'],
+      colon: [':', ' :', ':', '：'],
       daily: [
         'One email a day, for what you haven’t read.',
         'Un e-mail par jour, pour ce que vous n’avez pas lu.',
+        'Um e-mail por dia com o que você ainda não leu.',
         '每天一封邮件，汇总你尚未阅读的内容。',
       ],
     },
@@ -150,7 +155,7 @@ export function digestLetter(
     '',
     `— ${signed}`,
   ].join('\n')
-  const html = `<!doctype html><html${language === 'en' ? '' : ` lang="${language}"`}><body style="margin:0;background:#f5f5f7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif">
+  const html = `<!doctype html><html${language === 'en' ? '' : ` lang="${HTML_LANG[language]}"`}><body style="margin:0;background:#f5f5f7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif">
 <table width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:40px 16px">
 <table width="480" cellpadding="0" cellspacing="0" style="max-width:480px;background:#fff;border-radius:16px;padding:32px">
 <tr><td style="font-size:17px;font-weight:600;color:#1d1d1f;padding-bottom:16px">${esc(signed)}</td></tr>

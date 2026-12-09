@@ -12,6 +12,9 @@ export const AUTH_DEFINERS = [
   'accept_invite',
   'agent_end_tokens',
   'agent_oauth_end',
+  /* 384: an agent or a token made read-only, or given full access back. */
+  'agent_set_read_only',
+  'api_token_set_read_only',
   /* 345: which app began a start, for the Mac app's way back. */
   'auth_app_start_client',
   'auth_app_start_once',

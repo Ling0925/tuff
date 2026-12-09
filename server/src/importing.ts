@@ -1,9 +1,23 @@
 /**
- * What the three imports share when they ask another product's API.
+ * What the imports share when they ask another product's API.
  */
 
-export type Source = 'linear' | 'jira' | 'asana'
-export const NAME: Record<Source, string> = { linear: 'Linear', jira: 'Jira', asana: 'Asana' }
+/* All eight at once, so no two builders edit them (`more-imports.md`,
+   "Base A"); a source is here before it can be started. */
+export type Source = 'linear' | 'jira' | 'asana' | 'plane' | 'clickup' | 'trello' | 'notion' | 'confluence'
+export const NAME: Record<Source, string> = {
+  linear: 'Linear',
+  jira: 'Jira',
+  asana: 'Asana',
+  plane: 'Plane',
+  clickup: 'ClickUp',
+  trello: 'Trello',
+  notion: 'Notion',
+  confluence: 'Confluence',
+}
+/** Read in the browser from an export the person chose: no key, no worker. */
+export const FROM_FILE: readonly Source[] = ['trello', 'notion']
+export const fromFile = (s: Source): boolean => FROM_FILE.includes(s)
 
 /** Refused for what was sent — a key it no longer takes, among others. */
 export class Refused extends Error {

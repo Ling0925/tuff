@@ -1,10 +1,10 @@
-import { useRef, useEffect, useCallback, useLayoutEffect, useMemo } from 'react'
+import { useRef, useEffect, useCallback, useLayoutEffect, useMemo, useState } from 'react'
 import { untilAnswered, api, readsInFlight } from '../../data/api.js'
-import { type Route, type Numbered, carrying, numbered, parse } from '../../data/route.js'
+import { type Route, type Numbered, carrying, movesMade, numbered, parse } from '../../data/route.js'
 import { edition } from '../../edition.jsx'
 import { isKey } from '../../data/keys.js'
 import { faviconDot } from '../../data/favicon.js'
-import { warmRoom } from '../../data/warm.js'
+import { roomInHand, warmRoomOnce } from '../../data/warm.js'
 import { remember } from '../../data/memory.js'
 import { badge } from '../../data/push.js'
 import { lastLook, rememberLook } from '../../data/look.js'
@@ -395,8 +395,42 @@ export function useAppPlace({
     asked.current.add(id)
     /* The room's newest page and the pictures in its last messages, so it
        opens drawn — `data/warm.ts`. */
-    void warmRoom(id).catch(() => asked.current.delete(id))
+    void warmRoomOnce(id).catch(() => asked.current.delete(id))
   }, [])
+
+  /*
+   * A room pressed opens on something: on what was kept of it, or on its
+   * newest page if that is in within 400 ms — the hover before the press
+   * has usually asked for it — and only then on its frame alone. Opened at
+   * once, a room never read in this tab stood empty for the round trip,
+   * which is the slow first open the author reported (6 December 2026). The last press wins: one
+   * landing after a later one does not take the room back.
+   *
+   * And so does any move made while it waits — another screen pressed, a
+   * palette result, Back: the address is where you are, and a room pushed
+   * over the screen somebody went to after pressing it is the app deciding
+   * for them. The row is lit as the room being read while the press waits,
+   * the selected ground the column already has, so the press is seen to
+   * land.
+   */
+  const pressedRoom = useRef(0)
+  const [pressing, setPressing] = useState<string | null>(null)
+  const pressRoom = useCallback((id: string) => {
+    const mine = ++pressedRoom.current
+    const from = movesMade()
+    setPressing(id)
+    void roomInHand(id).then(() => {
+      if (mine !== pressedRoom.current) return
+      setPressing(null)
+      if (movesMade() !== from) return
+      goRef.current({ view: 'chat', roomId: id })
+    })
+  }, [])
+  // biome-ignore lint/correctness/useExhaustiveDependencies: any move of the route lets a waiting press go
+  useEffect(() => {
+    pressedRoom.current++
+    setPressing(null)
+  }, [route])
 
   /*
    * The frame `index.html` painted is taken away in the frame the app first
@@ -501,6 +535,8 @@ export function useAppPlace({
     carriedAt,
     projectNear,
     roomNear,
+    pressRoom,
+    pressing,
     shell,
     agentIds,
     projectMarks,

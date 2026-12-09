@@ -122,7 +122,7 @@ test('a Mermaid block in a document is drawn, shows its code on Code, and a brok
   await expect(flow.locator('pre')).toBeHidden()
 
   // Broken: its code, and the line under it — never a blank.
-  await expect(broken.locator('[data-diagram-error]')).toContainText("Couldn't draw this diagram.", { timeout: 20_000 })
+  await expect(broken.locator('[data-diagram-error]')).toContainText('Couldn’t draw this diagram.', { timeout: 20_000 })
   await expect(broken.locator('pre')).toBeVisible()
   await expect(broken.locator('pre')).toContainText('A[Start] -->')
   await expect(broken.locator('[data-diagram-picture]')).toHaveCount(0)
@@ -480,7 +480,7 @@ test('the preview opens whole, zooms and pans, writes the block, and Escape clos
   await expect.poll(async () => decodeURIComponent((await shown.getAttribute('src')) ?? ''), { timeout: 10_000 }).toContain('Shipped')
   await expect.poll(() => block.locator('pre').textContent(), { timeout: 5_000 }).toContain('B --> C[Shipped]')
   await field.pressSequentially('\n  C -->')
-  await expect(preview.locator('[data-preview-status]')).toContainText("Couldn't draw this diagram.", { timeout: 10_000 })
+  await expect(preview.locator('[data-preview-status]')).toContainText('Couldn’t draw this diagram.', { timeout: 10_000 })
   await expect(shown).toBeVisible()
   for (let i = 0; i < '\n  C -->'.length; i++) await field.press('Backspace')
   await expect(preview.locator('[data-preview-status]')).toHaveText('No errors', { timeout: 10_000 })

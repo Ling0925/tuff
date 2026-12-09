@@ -1754,7 +1754,7 @@ function Bar({
               data-diamond-day
               aria-hidden
               className="absolute inset-0"
-              style={{ borderRadius: radiusOf(px), background: colour, opacity: finished ? 0.64 : undefined }}
+              style={{ borderRadius: radiusOf(px), background: colour, ['--day-shown' as string]: finished ? 0.64 : 1 }}
             >
               <Grip side="start" colour={inkOn(colour)} />
               <Grip side="end" colour={inkOn(colour)} />
@@ -1769,7 +1769,7 @@ function Bar({
               borderRadius: 2,
               transform: 'rotate(45deg)',
               background: colour,
-              opacity: finished ? 0.64 : 1,
+              ['--mark-shown' as string]: finished ? 0.64 : 1,
               boxShadow: carried ? '0 4px 12px rgb(0 0 0 / 0.16)' : undefined,
             }}
           />

@@ -158,6 +158,9 @@ test('an event is in Month, Week and Agenda, and on My Tasks for its participant
   for (const view of ['month', 'week'] as const) {
     await scale(page, s.project, view)
     await page.goto(`/${s.ws}/${s.slug}/calendar`)
+    /* Tomorrow, from a Sunday, is next week in a week that starts on Monday:
+       a press of the arrow away, not on the screen. */
+    if (view === 'week' && new Date(`${s.today}T12:00:00`).getDay() === 0) await page.getByTestId('calendar-next').click()
     const bar = page.locator(`[data-cal-event="${made.id}"]`).first()
     await expect(bar).toBeVisible()
     await expect(bar).toHaveAttribute('data-kind', 'event')
@@ -348,7 +351,9 @@ test('in a narrow week column a short event keeps its time and a long one keeps 
   const s = await stage(page)
   /* Nobody on them: My Tasks' calendar, run beside this, counts what is on
      the one signed in, and a day it crowds hides another test's event. */
-  const day = plus(s.today, 2)
+  /* Two days on, in this week — or two days back from a Saturday or a
+     Sunday, when two days on is next week and not on the screen. */
+  const day = plus(s.today, (new Date(`${s.today}T12:00:00`).getDay() + 6) % 7 >= 5 ? -2 : 2)
   const short = await eventAt(page, s, 'Sync', day, '09:30', '09:45', { participant_ids: [] })
   const long = await eventAt(page, s, 'Quarterly planning with the whole client team', day, '11:00', '12:00', { participant_ids: [] })
   await scale(page, s.project, 'week')

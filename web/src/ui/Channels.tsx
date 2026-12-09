@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
-import type { PersonInWorkspace, RoomHook } from '@tracker/shared-schema'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
+import type { PersonInWorkspace, RoomHooks } from '@tracker/shared-schema'
 import { api, unlessOffline } from '../data/api.js'
 import { offerUndo } from '../data/undo.js'
 import { Icon } from './glyphs.jsx'
@@ -13,6 +13,7 @@ import { CHANNELS as W } from '../words/channels.js'
 import { RoomHooksWindow, hooksAhead, warmHooks } from './chat/roomHooks.jsx'
 import { LeaveChannelDialog } from './Leaving.jsx'
 import { SIDEBAR } from '../words/sidebar.js'
+import { goTo } from '../data/route.js'
 
 /**
  * Channels as Slack has them.
@@ -68,6 +69,7 @@ export function PeoplePicker({
   locked,
   disabled = false,
   second,
+  aside,
 }: {
   people: PersonInWorkspace[]
   picked: Set<string>
@@ -84,6 +86,9 @@ export function PeoplePicker({
   /** A quieter line under somebody's name, where there is one to say —
       whose agent it is, in a document's list. */
   second?: ((p: PersonInWorkspace) => string | null) | undefined
+  /** Something of the row's own at its end — whether they may edit a
+      document. Its own presses are its own. */
+  aside?: ((p: PersonInWorkspace) => ReactNode) | undefined
 }) {
   const every = people.length > 0 && people.every((p) => picked.has(p.actor_id))
   /*
@@ -165,6 +170,7 @@ export function PeoplePicker({
             />
             <Avatar name={p.name} id={p.actor_id} url={p.avatar_url} size={24} />
             <PickedName name={p.name} under={second?.(p) ?? null} />
+            {aside?.(p)}
           </label>
         ))}
       </div>
@@ -381,7 +387,7 @@ export function RoomSettings({
   const [quitting, setQuitting] = useState(false)
   /* The room's incoming webhooks, in a window of their own, opened with
      their list in hand. */
-  const [hooks, setHooks] = useState<RoomHook[] | null>(null)
+  const [hooks, setHooks] = useState<RoomHooks | null>(null)
   if (may.length === 0) return null
   return (
     <span
@@ -390,7 +396,24 @@ export function RoomSettings({
         if (may.includes('hooks')) void warmHooks(room.id).catch(() => {})
       }}
     >
-      {hooks && <RoomHooksWindow roomId={room.id} roomSaid={`#${roomName(room)}`} first={hooks} onClose={() => setHooks(null)} />}
+      {hooks && (
+        <RoomHooksWindow
+          roomId={room.id}
+          roomSaid={`#${roomName(room)}`}
+          first={hooks}
+          /* A project's channel: its hooks that create tasks are in the
+             project's settings. */
+          onSettings={
+            room.project_id
+              ? () => {
+                  setHooks(null)
+                  goTo({ view: 'projects', projectId: room.project_id!, tool: 'settings' })
+                }
+              : undefined
+          }
+          onClose={() => setHooks(null)}
+        />
+      )}
       {quitting && (
         <LeaveChannelDialog
           room={{ id: room.id, name: roomName(room), chosen: Boolean(room.chosen) || !room.project_id }}

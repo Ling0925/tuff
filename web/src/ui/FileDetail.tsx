@@ -29,7 +29,7 @@ import { DOC_TEMPLATE as TEMPLATE } from '../words/docTemplates.js'
 import { readTemplates } from '../data/docTemplates.js'
 import { useCoedit } from '../data/coedit.js'
 import { collaboration } from './editor/collab.js'
-import { DocAccess, type Audience } from './DocAccess.jsx'
+import { DocAccess, type Audience, type Editors } from './DocAccess.jsx'
 import { SeenPanel, SeenRow, useSeen, type Seen } from './SeenBy.jsx'
 import { UploadInto } from '../data/upload.js'
 import { VersionHistory, nearVersions, readyVersions } from './VersionHistory.jsx'
@@ -56,6 +56,8 @@ type Full = {
   template_at?: string | null
   /** The project's instructions for agents, and whether you may say so. */
   for_agents?: boolean
+  /** Marked and the first of them, the project's instructions; false for a skill. */
+  for_agents_main?: boolean
   may_for_agents?: boolean
   /** Whether **you** follow it. */
   subscribed?: boolean
@@ -68,6 +70,10 @@ type Full = {
   audience?: Audience
   reader_ids?: string[]
   may_share?: boolean
+  /** Who may change it, its chosen editors, and whether you may say so. */
+  editors?: Editors
+  editor_ids?: string[]
+  may_choose_editors?: boolean
   /** Pictures its body shows that it does not hold. */
   loose_files?: number | null
   /** Who has seen it, and who of those who can see it has not — a
@@ -144,6 +150,11 @@ export function FileDetail({
   /* What was read ahead, or last time — the screen opens on it. */
   const [had] = useState(() => recall<Read>(`file:${fileId}`))
   const [file, setFile] = useState<Full | null>(had?.file ?? null)
+  /* Whether its words, name and mark are this reader's to change — the
+     project's write, and the document's own answer, which says who its
+     author let edit it. Commenting is not
+     an edit, and stays `canWrite`'s. */
+  const mayChange = canWrite && file?.may_edit !== false
   const [comments, setComments] = useState<Comment[]>(had?.comments ?? [])
   const [text, setText] = useState<unknown>(had?.file.body ?? null)
   const [saved, setSaved] = useState<number | null>(had?.file.version ?? null)
@@ -199,23 +210,34 @@ export function FileDetail({
       setTimeout(() => setCopied(null), 1800)
     }
   }
-  /* The project's instructions for agents, or not.
-     Said beside the menu, as a template is; the list is told so its label
-     moves, and the one it replaced loses its own there. */
+  /* Marked for agents, or not. Said beside the
+     menu, as a template is: the first of the project's documents is read
+     first, any other is a skill read when a task needs it. The list is told
+     so its label moves. */
   async function forAgents(on: boolean) {
     if (!file) return
-    const was = Boolean(file.for_agents)
+    const was = { for_agents: Boolean(file.for_agents), for_agents_main: file.for_agents_main === true }
     setFile((f) => (f ? { ...f, for_agents: on } : f))
     try {
-      const r = await api<{ for_agents: boolean; replaced?: string | null }>(`/files/${file.id}/for-agents`, {
+      const r = await api<{ for_agents: boolean; main?: boolean; editors?: Editors }>(`/files/${file.id}/for-agents`, {
         method: 'PUT',
         body: JSON.stringify({ for_agents: on }),
       })
-      setFile((f) => (f ? { ...f, for_agents: r.for_agents } : f))
-      setCopied(on ? (r.replaced ? W.agentsReadThisInstead : W.agentsReadThis) : W.noLongerForAgents)
+      const main = r.for_agents && r.main !== false
+      /* Marked on the default, it starts as its author's alone. */
+      const told: Partial<Full> = {
+        for_agents: r.for_agents,
+        for_agents_main: main,
+        ...(r.editors ? { editors: r.editors, ...(r.editors === 'chosen' ? {} : { editor_ids: [] }) } : {}),
+      }
+      setFile((f) => (f ? { ...f, ...told } : f))
+      /* And what this screen keeps of it, so opening it again draws the
+         mark it has and not the one it had when it was last read. */
+      keepFile(told)
+      setCopied(on ? (main ? W.agentsReadThis : W.agentsReadWhenNeeded) : W.noLongerForAgents)
       onChanged()
     } catch (e) {
-      setFile((f) => (f ? { ...f, for_agents: was } : f))
+      setFile((f) => (f ? { ...f, ...was } : f))
       setCopied((e as Error).message || W.couldNotForAgents)
     } finally {
       setTimeout(() => setCopied(null), 2400)
@@ -258,13 +280,14 @@ export function FileDetail({
   const nameTyped = useRef(false)
   /* What this screen keeps of the document, told the name the person gave
      it, so the next opening draws that and not the one it was made with. */
-  const keepName = useCallback(
-    (name: string) => {
+  const keepFile = useCallback(
+    (told: Partial<Full>) => {
       const had = recall<Read>(`file:${fileId}`)
-      if (had) remember<Read>(`file:${fileId}`, { ...had, file: { ...had.file, name } })
+      if (had) remember<Read>(`file:${fileId}`, { ...had, file: { ...had.file, ...told } })
     },
     [fileId],
   )
+  const keepName = useCallback((name: string) => keepFile({ name }), [keepFile])
   /** The body, for the title to hand the caret down to. */
   const into = useRef<EditorHandle | null>(null)
   const titleField = useRef<HTMLTextAreaElement | null>(null)
@@ -285,13 +308,13 @@ export function FileDetail({
      over — `docs/specs/docs.md`. Once, for the file that arrived new. */
   const named = useRef<string | null>(null)
   useEffect(() => {
-    if (!file || named.current === fileId || !canWrite) return
+    if (!file || named.current === fileId || !mayChange) return
     named.current = fileId
     if (file.name === 'Untitled' && !file.upload && !file.url) {
       titleField.current?.focus()
       titleField.current?.select()
     }
-  }, [file, fileId, canWrite])
+  }, [file, fileId, mayChange])
 
   // A different file is a different draft.
   // biome-ignore lint/correctness/useExhaustiveDependencies: a different file is a different draft
@@ -622,7 +645,7 @@ export function FileDetail({
         }
       : undefined
 
-  const drop = useDropFiles(Boolean(file && canWrite && !file.url && !file.upload), (files) => into.current?.files?.(files))
+  const drop = useDropFiles(Boolean(file && mayChange && !file.url && !file.upload), (files) => into.current?.files?.(files))
   /* Seen by: the lists from the read, and this person's own mark, sent
      once it is drawn in front of them — only where the read carries lists
      (a project's written document, published) and it is not theirs. */
@@ -667,6 +690,17 @@ export function FileDetail({
    */
   async function save(value: unknown) {
     if (!file) return
+    /*
+     * Nothing typed, nothing written. A new document is stored
+     * as `{}` and the editor holds it as one empty paragraph, so the two
+     * never compare equal: a click into the body that left it again — or
+     * the field let go as the shared editor took its place — wrote that
+     * empty paragraph back as an edit, and moved the version. The words
+     * then typed in the shared editor moved it again on its first write,
+     * and a document written once said version 3. It lost the race one
+     * run in ten under load, as the shared editor took over later there.
+     */
+    if (!touched.current) return
     if (JSON.stringify(value) === JSON.stringify(file.body)) {
       /* Typed and taken back: nothing to keep, and nothing in the way of
          the shared editor. */
@@ -729,11 +763,25 @@ export function FileDetail({
               <span data-unsaved className="min-w-px truncate text-sm text-danger">
                 {W.unsaved}
               </span>
+            ) : together && (live?.muted || live?.full || live?.unsent) ? (
+              <span data-unsaved className="min-w-px truncate text-sm text-ink-3">
+                {live.muted ? W.outOfDate : live.full ? W.full : W.offline}
+              </span>
             ) : (
-              together &&
-              (live?.muted || live?.full || live?.unsent) && (
-                <span data-unsaved className="min-w-px truncate text-sm text-ink-3">
-                  {live.muted ? W.outOfDate : live.full ? W.full : W.offline}
+              /* Kept to some editors and not yours to change: who may. */
+              !mayChange &&
+              !file.url &&
+              !file.upload &&
+              (file.editors === 'author' || file.editors === 'chosen') && (
+                <span data-who-edits className="flex min-w-px items-center gap-1 truncate text-sm text-ink-3">
+                  <Icon name="lock" size={14} />
+                  <span className="truncate">
+                    {/* Its author is counted once: an agent that wrote a
+                        document for agents may be on its own list. */}
+                    {file.editors === 'chosen' && (file.editor_ids ?? []).some((x) => x !== file.author_id)
+                      ? W.othersCanEdit(file.author_name, (file.editor_ids ?? []).filter((x) => x !== file.author_id).length)
+                      : W.onlyCanEdit(file.author_name)}
+                  </span>
                 </span>
               )
             )}
@@ -755,6 +803,15 @@ export function FileDetail({
                   readerIds={file.reader_ids ?? []}
                   looseFiles={file.loose_files ?? 0}
                   mayShare={Boolean(file.may_share)}
+                  editors={file.editors ?? 'all'}
+                  editorIds={file.editor_ids ?? []}
+                  mayChooseEditors={Boolean(file.may_choose_editors)}
+                  forAgents={Boolean(file.for_agents)}
+                  authorName={file.author_name}
+                  onEditors={(editors, editor_ids) => {
+                    setFile((f) => (f ? { ...f, editors, editor_ids } : f))
+                    keepFile({ editors, editor_ids })
+                  }}
                   onChange={(audience, reader_ids) => {
                     setFile((f) => (f ? { ...f, audience, reader_ids, ...(audience === 'project' ? {} : { public_token: null }) } : f))
                     onChanged()
@@ -859,23 +916,26 @@ export function FileDetail({
                         <>
                           {/* Only once the project has it: a draft or a
                           document of chosen people is not for anybody
-                          with a link. */}
-                          {(file.audience ?? 'project') === 'project' && (
-                            <button
-                              data-row
-                              role="switch"
-                              aria-checked={Boolean(file.public_token)}
-                              data-testid="share-to-web"
-                              disabled={sharing}
-                              onClick={() => void share(!file.public_token)}
-                              className="flex w-full items-center gap-3 px-3 text-left text-base text-ink"
-                              style={{ height: 'var(--row-h)' }}
-                            >
-                              <Icon name="globe" size={16} style={{ color: file.public_token ? 'var(--accent)' : 'var(--ink-2)' }} />
-                              <span className="min-w-px flex-1">{W.shareToWeb}</span>
-                              <Switch on={Boolean(file.public_token)} />
-                            </button>
-                          )}
+                          with a link. And
+                          kept to some editors, put on only by whoever
+                          says who sees it; taken off by any of them. */}
+                          {(file.audience ?? 'project') === 'project' &&
+                            (Boolean(file.public_token) || (file.editors ?? 'all') === 'all' || file.may_share) && (
+                              <button
+                                data-row
+                                role="switch"
+                                aria-checked={Boolean(file.public_token)}
+                                data-testid="share-to-web"
+                                disabled={sharing}
+                                onClick={() => void share(!file.public_token)}
+                                className="flex w-full items-center gap-3 px-3 text-left text-base text-ink"
+                                style={{ height: 'var(--row-h)' }}
+                              >
+                                <Icon name="globe" size={16} style={{ color: file.public_token ? 'var(--accent)' : 'var(--ink-2)' }} />
+                                <span className="min-w-px flex-1">{W.shareToWeb}</span>
+                                <Switch on={Boolean(file.public_token)} />
+                              </button>
+                            )}
                           {/* A shape to start other documents from, kept here
                           and offered across the workspace. */}
                           <button
@@ -989,7 +1049,7 @@ export function FileDetail({
         {history && (
           <VersionHistory
             fileId={file.id}
-            canWrite={canWrite}
+            canWrite={mayChange}
             onClose={() => setHistory(false)}
             onRestored={(version) => {
               setSaved(version)
@@ -1069,11 +1129,11 @@ export function FileDetail({
                     file.for_agents ? (
                       <span data-testid="for-agents-label" className="flex items-center gap-1 text-sm text-ink-3">
                         <Icon name="prompt" size={14} />
-                        {W.forAgents}
+                        {file.for_agents_main === false ? W.agentSkill : W.forAgents}
                       </span>
                     ) : null
                   }
-                  mayChange={canWrite && file.may_edit !== false}
+                  mayChange={mayChange}
                   onChange={(change) => {
                     const was = { mark_icon: file.mark_icon ?? null, mark_tint: file.mark_tint ?? null }
                     setFile((f) => (f ? { ...f, ...change } : f))
@@ -1102,7 +1162,7 @@ export function FileDetail({
                 }}
                 className="block w-full resize-none overflow-hidden bg-transparent text-xl leading-[1.3] font-medium outline-none text-ink"
                 value={file.name}
-                disabled={!canWrite}
+                disabled={!mayChange}
                 onChange={(e) => {
                   nameTyped.current = true
                   setFile({ ...file, name: e.target.value.replace(/\s*\n\s*/g, ' ') })
@@ -1212,7 +1272,7 @@ export function FileDetail({
                         value={null}
                         collab={collab}
                         projectId={projectId}
-                        editable={canWrite && live.write}
+                        editable={mayChange && live.write}
                         placeholder={MAKE.writeItHere}
                         onChange={(next) => {
                           latest.current = next
@@ -1240,7 +1300,7 @@ export function FileDetail({
                         tone="color-mix(in oklch, var(--ink) 72%, var(--ink-2))"
                         value={text}
                         projectId={projectId}
-                        editable={canWrite}
+                        editable={mayChange}
                         placeholder={MAKE.writeItHere}
                         onChange={(next) => {
                           touched.current = true

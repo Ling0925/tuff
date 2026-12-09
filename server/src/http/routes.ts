@@ -3,8 +3,10 @@ import { oneLine } from '../text.js'
 import { address } from './address.js'
 import { waysIn } from './waysIn.js'
 import { agents } from './agents.js'
+import { memory } from './memory.js'
 import { agentWork } from './agentWork.js'
 import { reachedByRunner, runner } from './runner.js'
+import { agentHooks } from './agentHooks.js'
 import { password } from './password.js'
 import { ownership } from './ownership.js'
 import { Hono, type Context } from 'hono'
@@ -17,6 +19,7 @@ import { v7 as uuidv7 } from 'uuid'
 import { API_VERSION, MAX_FILE_BYTES, MarkIcon, MarkTint, WorkspaceSettings } from '@tracker/shared-schema'
 import { asAuth, asAuthActor, authSql, bounded, sql, withActor } from '../db.js'
 import { digestOffValid } from '../digest.js'
+import { env } from '../env.js'
 import { COMMIT, VERSION } from '../version.js'
 import { chose } from '../presence.js'
 import { cookieHeaders, faced, linkFor, FILE_COOKIE, fileCookie, put, readFileCookie, whereBytesGo, whereLinksGo } from '../storage.js'
@@ -65,14 +68,18 @@ import { shared } from './shared.js'
 import { inbox } from './inbox.js'
 import { overview } from './overview.js'
 import { webhooks } from './webhooks.js'
-import { importer } from './import.js'
 import { audit } from './audit.js'
 import { linearImport } from './linearImport.js'
 import { otherImport } from './otherImport.js'
+import { planeImport } from './planeImport.js'
+import { clickupImport } from './clickupImport.js'
+import { fileImport } from './fileImport.js'
 import { csvImport } from './csvImport.js'
 import { comments } from './objects.js'
+import { approvals } from './approvals.js'
+import { pullMerge } from './pullMerge.js'
 import { push } from './push.js'
-import { frenchError, heard, zhError } from '../words.js'
+import { errorIn, heard } from '../words.js'
 import { yourData } from './yourdata.js'
 import { NO_WORKSPACE_YET, nowhere } from './nowhere.js'
 import { oauth, oauthApi } from './oauth.js'
@@ -153,7 +160,10 @@ export const answerError = (e: Error, c: Context) => {
   if (isClosed(e)) return c.json(SIGN_UP_CLOSED, 403)
   /* A board's address is its key: never written to a log whole. */
   /* Nor a room's webhook, whose address is its secret. */
-  console.error(`[api] ${c.req.method} ${c.req.path.replace(/^\/b\/[^/]+/, '/b/…').replace(/^\/hooks\/rooms\/.*/, '/hooks/rooms/…')}`, e)
+  console.error(
+    `[api] ${c.req.method} ${c.req.path.replace(/^\/b\/[^/]+/, '/b/…').replace(/^\/hooks\/(rooms|tasks)\/.*/, '/hooks/$1/…')}`,
+    e,
+  )
   return c.json({ error: { code: 'internal' } }, 500)
 }
 app.onError(answerError)
@@ -214,13 +224,13 @@ edition.headers(app)
 /*
  * An error's message in the language the screen showing it speaks.
  * After every handler rather than inside each: the
- * English stays where it is written, and the French is looked up by it.
+ * English stays where it is written, and the French or Portuguese is looked up by it.
  * The code is the contract and is never touched.
  */
 app.use('*', async (c, next) => {
   await next()
-  const tongue = heard(c)
-  if (c.res.status < 400 || (tongue !== 'fr' && tongue !== 'zh')) return
+  const language = heard(c)
+  if (c.res.status < 400 || language === 'en') return
   if (!c.res.headers.get('content-type')?.includes('application/json')) return
   const body = (await c.res
     .clone()
@@ -230,13 +240,10 @@ app.use('*', async (c, next) => {
   if (typeof message !== 'string') return
   const headers = new Headers(c.res.headers)
   headers.delete('content-length')
-  c.res = new Response(
-    JSON.stringify({ ...body, error: { ...body!.error, message: tongue === 'zh' ? zhError(message) : frenchError(message) } }),
-    {
-      status: c.res.status,
-      headers,
-    },
-  )
+  c.res = new Response(JSON.stringify({ ...body, error: { ...body!.error, message: errorIn(message, language) } }), {
+    status: c.res.status,
+    headers,
+  })
 })
 
 /*
@@ -295,6 +302,10 @@ app.use('/hooks/slack', bodyLimit({ maxSize: 1024 * 1024 }))
 /* A room's incoming webhook takes what Slack's does, a few kilobytes and
    rarely more; 64 KB bounds what the converter is ever asked to read. */
 app.use('/hooks/rooms/*', bodyLimit({ maxSize: 64 * 1024, onError: (cc) => cc.text('payload_too_large', 413) }))
+/* A hook that makes tasks reads what Sentry sends, an event with its
+   frames — tens of kilobytes, sometimes hundreds — and keeps a bounded
+   excerpt of it: a megabyte, refused before it is read. */
+app.use('/hooks/tasks/*', bodyLimit({ maxSize: 1024 * 1024, onError: (cc) => cc.text('payload_too_large', 413) }))
 /* An agent signing in from elsewhere, and the MCP server it then talks to.
    The trade is a few kilobytes; a tool call
    carries what a body of words does. Not behind the per-address ceiling:
@@ -356,6 +367,26 @@ const digestOwner = (c: { req: { query: (k: string) => string | undefined } }) =
   return /^[0-9a-f-]{36}$/i.test(u) && digestOffValid(u, t) ? u : null
 }
 const DIGEST_BAD = 'This link isn’t valid. You can turn these emails off under Notifications in your account.'
+
+/*
+ * The page's own guard rails. Registered here, before the app's guard in
+ * `main.ts`, so that guard never reaches it (the weekly audit): no script
+ * at all, inline styles, a form that posts only to itself, never framed,
+ * and no referrer, since the address carries the link's signature.
+ */
+const DIGEST_HEADERS: Record<string, string> = {
+  'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+  'x-frame-options': 'DENY',
+  'x-content-type-options': 'nosniff',
+  'referrer-policy': 'no-referrer',
+  ...(process.env.NODE_ENV === 'production' && !env.tryLocalhost
+    ? { 'strict-transport-security': 'max-age=31536000; includeSubDomains' }
+    : {}),
+}
+app.use('/digest/*', async (c, next) => {
+  await next()
+  for (const [k, v] of Object.entries(DIGEST_HEADERS)) c.header(k, v)
+})
 
 app.get('/digest/off', (c) =>
   digestOwner(c)
@@ -673,13 +704,36 @@ app.use('/api/*', async (c, next) => {
      account rather than the workspace: the password, the address, the
      second factor, the devices signed in, the ways in, an agent's
      connection, the account's data and its deletion — wherever it is used. */
-  if (ctx.host && !inviteOnItsHost(c) && (ACCOUNT_ONLY.test(c.req.path) || (c.req.method !== 'GET' && SENT_OUT.test(c.req.path))))
+  if (
+    ctx.host &&
+    !inviteOnItsHost(c) &&
+    (ACCOUNT_ONLY.test(c.req.path) ||
+      PULL_MERGE.test(c.req.path) ||
+      (c.req.method !== 'GET' && SENT_OUT.test(c.req.path)) ||
+      (c.req.method === 'DELETE' && FOREVER.test(c.req.path)))
+  )
     return c.json(NOT_ON_A_HOST, 403)
   /* A token held back by the edition does nothing, and says why, to the
      agent holding it — which says it to the person. On your own server,
      never. */
   const held = ctx.viaMcp ? agentsHeld(ctx) : null
   if (held) return c.json(held, 403)
+  /* A connection that only reads sends no change, whatever the handler
+     would have asked. Only the few
+     requests about the caller itself pass, and each asks `can()` its own
+     way: the runner's record (`agent.run`), its hooks' (`agent.hook`), its status (`agent.status`),
+     what its client spent (`spend.record`) — and, for an agent, its own
+     notes marked read. A person's read-only token does not clear the
+     person's bell: those notes are what the person has not seen yet. */
+  if (
+    ctx.readOnly &&
+    c.req.method !== 'GET' &&
+    c.req.method !== 'HEAD' &&
+    !ABOUT_ITSELF.test(c.req.path) &&
+    !(ctx.agent && AN_AGENTS_OWN.test(c.req.path)) &&
+    !allow(ctx, 'write')
+  )
+    return c.json(READ_ONLY, 403)
   /* Kept short: it travels inside an 8 kB NOTIFY payload with the event. */
   const tab = c.req.header('x-tab')
   c.set('ctx', tab ? { ...ctx, tab: tab.slice(0, 32) } : ctx)
@@ -687,6 +741,16 @@ app.use('/api/*', async (c, next) => {
      request makes as its person. */
   await bounded(ctx, next)
 })
+
+/* What a read-only connection may still send — each about the caller
+   itself, each asking `can()` in its handler. */
+const ABOUT_ITSELF = /^\/api\/(runner\/(hello|bye|claim|runs\/[^/]+\/(steps|finish))|hooks\/steps|me\/status|tasks\/[^/]+\/spend)$/
+/* And an agent's own notes marked read: an agent's inbox is its own work
+   list, and nobody else reads it. */
+const AN_AGENTS_OWN = /^\/api\/inbox\/read$/
+export const READ_ONLY = {
+  error: { code: 'read_only', message: 'This connection can only read. Whoever connected it can give it full access.' },
+} as const
 
 /* What belongs to the account, never to a session made on a host — the
    person's GitHub repositories, read with their own token, and an AppSumo
@@ -696,6 +760,12 @@ const ACCOUNT_ONLY =
 /* And, from a project, a link that sends its work out of the workspace — a
    Slack channel, a GitHub repository — made or taken away. */
 const SENT_OUT = /^\/api\/projects\/[^/]+\/(slack|github)$/
+/* And a pull request merged, which is done with the person's own GitHub. */
+const PULL_MERGE = /^\/api\/tasks\/[^/]+\/pulls\/[^/]+\/merge$/
+/* And a project or a file deleted for good, which nothing brings back —
+   the sample project among them, which goes at once rather than to the
+   bin (the weekly audit). Moving either to the bin stays the host's to do. */
+const FOREVER = /^\/api\/(projects\/[^/]+\/(forever|sample)|files\/[^/]+\/forever)$/
 /*
  * But one invitation's preview, read on the host itself: the host's
  * allow-list has already matched it to the host's workspace, and found it
@@ -744,13 +814,17 @@ app.use('/api/*', async (c, next) => {
  */
 app.use('/api/*', async (c, next) => {
   await next()
-  if (c.res.status !== 403 || !c.get('ctx')?.unproved) return
+  const ctx = c.get('ctx')
+  if (c.res.status !== 403 || !(ctx?.unproved || ctx?.readOnly)) return
   const said = (await c.res
     .clone()
     .json()
     .catch(() => null)) as { error?: { code?: string } } | null
   if (said?.error?.code !== 'forbidden') return
-  c.res = new Response(JSON.stringify(UNPROVED), { status: 403, headers: { 'content-type': 'application/json' } })
+  /* And to a connection that only reads, as that — so the agent can say
+     why to its person. */
+  const why = ctx.unproved ? UNPROVED : READ_ONLY
+  c.res = new Response(JSON.stringify(why), { status: 403, headers: { 'content-type': 'application/json' } })
 })
 
 /*
@@ -854,10 +928,30 @@ app.get('/api/me', async (c) => {
             from agent g where g.actor_id = ${ctx.actorId} and g.workspace_id = ${ctx.workspaceId}`
         )[0]
       : undefined
+    /* An agent's own instructions, to its own token alone: what MCP hands
+       it with its tasks. */
+    const instructed = ctx.agent
+      ? (
+          await tx<{ instructions: string | null }[]>`
+            select g.instructions from agent g where g.actor_id = ${ctx.actorId} and g.workspace_id = ${ctx.workspaceId}`
+        )[0]
+      : undefined
+    /* And its memory on each project it is on, to its own token alone:
+       what MCP points it at with its tasks. */
+    const remembered = ctx.agent
+      ? await tx<{ project_id: string; id: string; number: number; name: string }[]>`
+          select m.project_id, f.id, f.number, f.name
+          from agent_memory m
+          join project_member pm on pm.project_id = m.project_id and pm.actor_id = m.agent_id and pm.deleted_at is null
+          join file f on f.id = agent_memory_here(m.agent_id, m.project_id)
+          where m.workspace_id = ${ctx.workspaceId} and m.agent_id = ${ctx.actorId}
+          order by m.project_id`
+      : []
     return {
       actor: actor ? faced(actor) : actor,
       workspace,
       ...(takes ? { works_for: { takes_from: takes.takes_work_from, people: takes.takes_work_from === 'people' ? takes.people : 0 } } : {}),
+      ...(instructed ? { agent: { instructions: instructed.instructions, memory: remembered } } : {}),
     }
   })
   return c.json({
@@ -900,7 +994,7 @@ app.patch('/api/me', async (c) => {
     .object({
       title: z.string().max(80).nullable().optional(),
       name: z.string().max(200).optional(),
-      language: z.enum(['en', 'fr', 'zh']).nullable().optional(),
+      language: z.enum(['en', 'fr', 'pt', 'zh']).nullable().optional(),
     })
     .safeParse(await c.req.json().catch(() => ({})))
   if (!body.success) return c.json({ error: { code: 'invalid' } }, 400)
@@ -1308,14 +1402,19 @@ app.route('/api', roomHooks)
 app.route('/api', inbox)
 app.route('/api', overview)
 app.route('/api', webhooks)
-/* Before the closed general import, whose `/import/:kind` would answer
-   Linear's door with its 410. */
+/* Every import's doors. */
 app.route('/api', linearImport)
 app.route('/api', otherImport)
+app.route('/api', planeImport)
+app.route('/api', clickupImport)
+/* What every import shares: a file's, read in the browser, and the report. */
+app.route('/api', fileImport)
 app.route('/api', csvImport)
-app.route('/api', importer)
 app.route('/api', audit)
 app.route('/api', comments)
+app.route('/api', approvals)
+/* A pull request merged from its task. */
+app.route('/api', pullMerge)
 app.route('/api', push)
 app.route('/api', places)
 app.route('/api', labels)
@@ -1324,10 +1423,14 @@ app.route('/api', preview)
 app.route('/api', address)
 app.route('/api', waysIn)
 app.route('/api', agents)
+/* An agent's memory. */
+app.route('/api', memory)
 /* What an agent did this week. */
 app.route('/api', agentWork)
 /* The runner, and the runs it reads and stops. */
 app.route('/api', runner)
+/* An MCP agent's own CLI hooks. */
+app.route('/api', agentHooks)
 app.route('/api', password)
 app.route('/api', ownership)
 app.route('/api', oauthApi)

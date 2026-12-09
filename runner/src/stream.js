@@ -20,7 +20,8 @@
  * and the agent's own token by its value (`mask.js`); a tool given a
  * secrets file — a Read of `.env` — sends no detail but a line saying so.
  */
-import { flat, sessionId } from './fields.js'
+import { isAbsolute, relative, resolve, sep } from 'node:path'
+import { flat, sessionId } from './basics.js'
 import { mask, NOT_SENT, plain, secretsFile } from './mask.js'
 
 export const TITLE_MAX = 200
@@ -76,13 +77,50 @@ function detailOf(s, hide) {
 }
 
 /** The first line that says something, without Markdown's marks, as a title — secrets masked first. */
-function lineOf(hide, s, max = TITLE_MAX) {
+export function lineOf(hide, s, max = TITLE_MAX) {
   if (typeof s !== 'string') return null
   for (const line of hide(s).text.split('\n')) {
     const t = flat(line.replace(/^[\s#>*_-]+|[*_]+$/g, ''), max)
     if (t) return t
   }
   return null
+}
+
+/** The longest path a step carries; past it, none — a cut path names another file. */
+export const PATH_MAX = 300
+
+/**
+ * A file a tool touched, as a step may say it: relative to the run's
+ * working folder or a folder added to it, with forward slashes — or
+ * nothing, for a file outside them. Where a file is on the machine is the
+ * machine's.
+ */
+export function pathIn(p, dirs = []) {
+  if (typeof p !== 'string' || !p.trim() || !dirs.length) return undefined
+  for (const d of dirs) {
+    if (typeof d !== 'string' || !d) continue
+    const abs = isAbsolute(p) ? resolve(p) : resolve(d, p)
+    const rel = relative(resolve(d), abs)
+    if (!rel || rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) continue
+    const out = rel.split(sep).join('/')
+    return out.length <= PATH_MAX ? out : undefined
+  }
+  return undefined
+}
+
+/**
+ * What a tool did, by its name, for the CLIs that name their tools —
+ * Claude Code's, and the ones Antigravity says: ran a command, changed a
+ * file, read one. Anything else is not said.
+ */
+export function actOf(name) {
+  /* An MCP tool is another program's, whatever its name says (`mcp__tuff__edit_doc`). */
+  if (typeof name !== 'string' || name.startsWith('mcp__')) return undefined
+  if (/^(Bash|Shell)$/.test(name) || /(^|_)(run_command|command|shell|terminal)($|_)/i.test(name)) return 'command'
+  if (/^(Edit|Write|MultiEdit|NotebookEdit)$/.test(name) || /(^|_)(write|edit|replace|create_file|delete_file)($|_)/i.test(name))
+    return 'edit'
+  if (/^(Read|NotebookRead)$/.test(name) || /(^|_)(view_file|read_file)($|_)/i.test(name)) return 'read'
+  return undefined
 }
 
 /**
@@ -92,7 +130,8 @@ function lineOf(hide, s, max = TITLE_MAX) {
  * are values masked wherever they appear — the agent's own token.
  */
 export class Steps {
-  constructor({ now = () => new Date(), secrets = [] } = {}) {
+  constructor({ now = () => new Date(), secrets = [], dirs = [] } = {}) {
+    this.dirs = dirs.filter((d) => typeof d === 'string' && d)
     this.list = []
     this.seq = 0
     this.tools = new Map()
@@ -104,10 +143,20 @@ export class Steps {
   /**
    * A step. `toolId` holds it until its output arrives (`resolve`);
    * `hold` holds it until `release` says whether it gets its detail.
+   * A tool's step says its name, what it did (`act`) and, for a file
+   * changed or read, the file inside the run's folders (`pathIn`).
    */
-  add(kind, title, detail, toolId, { hold = false } = {}) {
+  add(kind, title, detail, toolId, { hold = false, tool, act, path } = {}) {
     const t = flat(this.hide(title).text, TITLE_MAX) ?? kind
     const step = { seq: ++this.seq, kind, title: t, at: this.now().toISOString() }
+    const name = typeof tool === 'string' ? flat(this.hide(tool).text, 100) : null
+    if (name) step.tool = name
+    if (act === 'command' || act === 'edit' || act === 'read') {
+      step.act = act
+      const where = act === 'command' ? undefined : pathIn(path, this.dirs)
+      const shown = where === undefined ? null : flat(this.hide(where).text, PATH_MAX)
+      if (shown && shown === where) step.path = shown
+    }
     const d = detailOf(detail, this.hide)
     if (d && d !== t) step.detail = d
     if (toolId !== undefined) {
@@ -216,8 +265,11 @@ function patchText(r) {
  * `stderr` its standard error; `outcome` says what the run came to, read
  * from what was seen.
  */
-export function reader(cli, { sendOutput = false, secrets = [], now, onUser = () => {}, onResult = () => {}, onTurn = () => {} } = {}) {
-  const steps = new Steps({ now, secrets })
+export function reader(
+  cli,
+  { sendOutput = false, secrets = [], dirs = [], now, onUser = () => {}, onResult = () => {}, onTurn = () => {} } = {},
+) {
+  const steps = new Steps({ now, secrets, dirs })
   const seen = { session: null, model: null, tokens: null, cost: undefined, result: false, isError: false, errorCode: null, failed: false }
   /* Full steps, asked again at each step: the Mac app's switch can be
      turned off while a run goes, and what comes after it is sent as
@@ -295,7 +347,11 @@ export function reader(cli, { sendOutput = false, secrets = [], now, onUser = ()
           settle(false)
           const name = flat(b.name, 100) ?? 'Tool'
           const what = flat(b.input?.description, TITLE_MAX)
-          steps.add('tool', what ? `${name} — ${what}` : name, undefined, toolId(b.id))
+          steps.add('tool', what ? `${name} — ${what}` : name, undefined, toolId(b.id), {
+            tool: name,
+            act: actOf(name),
+            path: b.input?.file_path ?? b.input?.notebook_path,
+          })
           secretFor(b.id, b.input?.file_path, b.input?.notebook_path)
         }
       }
@@ -408,9 +464,10 @@ export function reader(cli, { sendOutput = false, secrets = [], now, onUser = ()
     /* A command or an MCP call is a step when it starts, so the task shows
        what the agent is doing while it does it; one seen only completed
        becomes its step then. */
-    const begin = (title) => {
-      if (started) steps.add('tool', title, undefined, toolId(id))
-      else if (completed && !codexStarted.has(id)) steps.add('tool', title, undefined, toolId(id))
+    const begin = (title, act) => {
+      const said = { tool: title, act }
+      if (started) steps.add('tool', title, undefined, toolId(id), said)
+      else if (completed && !codexStarted.has(id)) steps.add('tool', title, undefined, toolId(id), said)
     }
     switch (item.type) {
       case 'reasoning':
@@ -420,7 +477,7 @@ export function reader(cli, { sendOutput = false, secrets = [], now, onUser = ()
         if (completed) text(item.text)
         break
       case 'command_execution':
-        begin('Shell')
+        begin('Shell', 'command')
         if (completed) output(id, item.aggregated_output)
         break
       case 'mcp_tool_call':
@@ -430,11 +487,15 @@ export function reader(cli, { sendOutput = false, secrets = [], now, onUser = ()
       case 'file_change':
         if (completed) {
           const n = Array.isArray(item.changes) ? item.changes.length : 0
-          steps.add('tool', n === 1 ? 'Edit — 1 file' : `Edit — ${n} files`)
+          steps.add('tool', n === 1 ? 'Edit — 1 file' : `Edit — ${n} files`, undefined, undefined, {
+            tool: 'Edit',
+            act: 'edit',
+            path: n === 1 ? item.changes[0]?.path : undefined,
+          })
         }
         break
       case 'web_search':
-        if (completed) steps.add('tool', 'Web search')
+        if (completed) steps.add('tool', 'Web search', undefined, undefined, { tool: 'Web search' })
         break
       case 'error':
         if (completed) steps.add('error', firstLine(item.message) ?? 'error')
@@ -502,7 +563,9 @@ export function reader(cli, { sendOutput = false, secrets = [], now, onUser = ()
         const id = index === null ? undefined : `agy:${index}`
         const done = u.state === 'DONE' || u.state === 'ERROR'
         if (!id || !agyStarted.has(id)) {
-          steps.add('tool', title, undefined, toolId(id))
+          const act = name === 'call_mcp_tool' ? undefined : actOf(name)
+          const file = Object.entries(p).find(([k, v]) => /path|file/i.test(k) && typeof v === 'string')?.[1]
+          steps.add('tool', title, undefined, toolId(id), { tool: title, act, path: file })
           if (id) remember(agyStarted, id)
         }
         /* A file's path among its parameters, under whatever name a tool gives it. */

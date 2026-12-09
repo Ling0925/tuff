@@ -23,6 +23,8 @@ const proxy = {
   '/digest/off': 'http://localhost:8787',
   /* A room's incoming webhooks, at the address its settings show. */
   '/hooks/rooms': 'http://localhost:8787',
+  /* And the ones that create tasks. */
+  '/hooks/tasks': 'http://localhost:8787',
 }
 
 /*

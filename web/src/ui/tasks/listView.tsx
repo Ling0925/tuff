@@ -2,7 +2,7 @@ import { MAKE } from '../../data/words.js'
 import { NewButton } from '../New.jsx'
 import { EmptyState, Fluid, Hairline } from '../kit.jsx'
 import { Icon } from '../glyphs.jsx'
-import { EMPTY_TASKS, ViewPanel } from './view.jsx'
+import { EMPTY_TASKS, ViewPanel, type ViewProps } from './view.jsx'
 import { ListBar } from './listBar.jsx'
 import { ListTaker } from './listTaker.jsx'
 import { Unread } from './unread.jsx'
@@ -39,7 +39,8 @@ export function listView({
   more,
   unread,
   taskWhat,
-  partsShown,
+  partsDrawn,
+  subtasks,
   allLabels,
   shut,
   bands,
@@ -57,8 +58,10 @@ export function listView({
     TaskData,
     'tasks' | 'view' | 'wide' | 'panel' | 'shows' | 'setShows' | 'people' | 'lists' | 'load' | 'more' | 'unread' | 'taskWhat'
   > &
-  Pick<ListShape, 'partsShown' | 'allLabels' | 'shut' | 'bands' | 'indexOf' | 'at' | 'setAt'> &
-  Pick<RowRenderer, 'row'> &
+  Pick<ListShape, 'partsDrawn' | 'allLabels' | 'shut' | 'bands' | 'indexOf' | 'at' | 'setAt'> & {
+    /** Expand all or Collapse all, for the panel. */
+    subtasks: ViewProps['subtasks']
+  } & Pick<RowRenderer, 'row'> &
   Pick<TaskKeys, 'fold'> &
   Pick<ColumnPanes, 'paneNode' | 'paneReady' | 'pane'>): React.ReactNode {
   return (
@@ -426,7 +429,10 @@ export function listView({
                               where a part's title starts rather than a task's:
                               the line says these are rows of their own, and
                               where it starts says whose. */}
-                                {partsShown(t).map((c) => {
+                                {/* Not while they are folded under it — the arrow at
+                              the left of its row, or Collapse all in the
+                              panel. */}
+                                {partsDrawn(t).map((c) => {
                                   const i = indexOf.get(c.id) ?? 0
                                   return (
                                     <div key={c.id} className="contents">
@@ -491,6 +497,7 @@ export function listView({
               shows={shows}
               onShows={setShows}
               onPick={onNavigate}
+              subtasks={subtasks}
             />
           )}
         </div>

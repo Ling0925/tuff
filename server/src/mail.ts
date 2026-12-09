@@ -6,7 +6,7 @@ import { sql } from './db.js'
 import { env, PLAIN_ADDRESS, readMailFrom, type MailSender } from './env.js'
 import { edition } from './edition.js'
 import { mailServerAddress } from './outbound.js'
-import type { Language } from './words.js'
+import { atOf, HTML_LANG, type Language } from './words.js'
 
 /**
  * Mail, through Resend's HTTP API on the service and through the team's own
@@ -587,15 +587,17 @@ export function letter(lines: string[], button: { label: string; url: string }, 
   const esc = (s: string) =>
     s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;')
   const fr = language === 'fr'
-  const zh = language === 'zh'
-  const linkLine = zh ? `${button.label}：${button.url}` : `${button.label}${fr ? ' :' : ':'} ${button.url}`
+  const linkLine = `${button.label}${language === 'zh' ? '：' : fr ? ' :' : ':'} ${button.url}`
   const text = [...lines, '', linkLine, '', '— Tuff'].join('\n')
-  const fallback = zh
-    ? '如果按钮无法使用，请打开此链接：'
-    : fr
-      ? 'Si le bouton ne fonctionne pas, ouvrez ce lien :'
-      : 'If the button doesn’t work, open this link:'
-  const html = `<!doctype html><html${language === 'en' ? '' : ` lang="${language}"`}><body style="margin:0;background:#f5f5f7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif">
+  const fallback = (
+    [
+      'If the button doesn’t work, open this link:',
+      'Si le bouton ne fonctionne pas, ouvrez ce lien :',
+      'Se o botão não funcionar, abra este link:',
+      '如果按钮无法使用，请打开此链接：',
+    ] as const
+  )[atOf(language)]
+  const html = `<!doctype html><html${language === 'en' ? '' : ` lang="${HTML_LANG[language]}"`}><body style="margin:0;background:#f5f5f7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif">
 <table width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:40px 16px">
 <table width="480" cellpadding="0" cellspacing="0" style="max-width:480px;background:#fff;border-radius:16px;padding:32px">
 <tr><td style="font-size:17px;font-weight:600;color:#1d1d1f;padding-bottom:16px">Tuff</td></tr>
@@ -626,7 +628,7 @@ export function note(
   const linkLine = zh ? `${link.label}：${link.url}` : `${link.label}${fr ? ' :' : ':'} ${link.url}`
   const text = [...before, linkLine, ...after].join('\n\n')
   const p = (inner: string) => `<p style="margin:0 0 16px">${inner}</p>`
-  const html = `<!doctype html><html${language === 'en' ? '' : ` lang="${language}"`}><body>
+  const html = `<!doctype html><html${language === 'en' ? '' : ` lang="${HTML_LANG[language]}"`}><body>
 <div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#222">
 ${[...before.map((l) => p(esc(l))), p(`<a href="${esc(link.url)}">${esc(link.label)}</a>`), ...after.map((l) => p(esc(l)))].join('\n')}
 </div></body></html>`

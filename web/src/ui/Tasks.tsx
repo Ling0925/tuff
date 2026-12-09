@@ -14,8 +14,8 @@ import { useCalendar } from './tasks/calendarBar.jsx'
 import { CALENDAR } from '../words/calendar.js'
 import { useWeek } from '../data/week.js'
 import { underWay, workingAgent } from '../data/agentWorking.js'
-import { WhoPick, usePhone, whoOf } from './kit.jsx'
-import { given } from './tasks/model.jsx'
+import { WhoPick, usePhone, useWide, whoOf } from './kit.jsx'
+import { given, viewOf, drawnSort } from './tasks/model.jsx'
 import { NewButton, NewDialog, type What } from './New.jsx'
 import { PageTitle, Segments, Toolbar } from './kit.jsx'
 import { TaskDetail } from './TaskDetail.jsx'
@@ -56,6 +56,10 @@ export type TasksProps = {
   canWrite: boolean
   /** `content.edit.said`: whether somebody else's words are yours to change. */
   canEditAny: boolean
+  /** `approval.answer`. */
+  canApprove?: boolean
+  /** `pull.merge` — Approve & merge on a task's pull request. */
+  canMerge?: boolean
   /** `task.create` on this project — making a task or a list to put one in. */
   canMake: boolean
   /** `task.delete` — somebody else's. Your own needs nothing. */
@@ -109,7 +113,7 @@ export type TasksProps = {
       status?: string | undefined
       list?: string | null | undefined
     },
-    how?: 'settle',
+    how?: 'settle' | 'back',
   ) => void
   /** Whose work "mine" means. */
   meId: string
@@ -120,6 +124,8 @@ export function Tasks({
   projectKey,
   canWrite,
   canEditAny,
+  canApprove = false,
+  canMerge = false,
   canMake,
   canDelete,
   canRemind = false,
@@ -131,7 +137,7 @@ export function Tasks({
   hasTasks = true,
   mode,
   group,
-  sort,
+  sort: asked,
   dir,
   who,
   labels = '',
@@ -140,6 +146,10 @@ export function Tasks({
   onNavigate,
   meId,
 }: TasksProps) {
+  /* By status settles to manual where the lists are already the groups —
+     `drawnSort`. Everything below reads the ordering as it is drawn; the
+     address keeps what was asked. */
+  const sort = drawnSort(asked, viewOf(mode, group, useWide()), group)
   /* The calendar's month or week, and the project's week it is laid out
      by — made before the read, which reads the weeks it shows. */
   const week = useWeek(projectId)
@@ -199,10 +209,11 @@ export function Tasks({
     onNavigate,
     meId,
     labels,
-    calendar: mode === 'calendar' ? { weeks: cal.grid.weeks, ahead: cal.ahead } : null,
+    calendar: mode === 'calendar' ? { weeks: cal.grid.weeks, opening: cal.opening, ahead: cal.ahead } : null,
   })
   const { moveTo, taken, setTaken, bar, anchor, carriedWith, undone, undo, setUndo, gone, back, drag, board, layer, handlers } =
     useBoardMoves({
+      projectId,
       canWrite,
       sort,
       tasks,
@@ -240,7 +251,26 @@ export function Tasks({
     back,
   })
   const [moving, setMoving] = useState<string[] | null>(null)
-  const { parts, partsShown, allLabels, setAllLabels, foldKey, shut, bands, walkable, indexOf, at, setAt, take } = useListShape({
+  const {
+    parts,
+    partsShown,
+    partsDrawn,
+    partsFolded,
+    partsFold,
+    foldParts,
+    foldAllParts,
+    quiet,
+    allLabels,
+    setAllLabels,
+    foldKey,
+    shut,
+    bands,
+    walkable,
+    indexOf,
+    at,
+    setAt,
+    take,
+  } = useListShape({
     projectId,
     group,
     sort,
@@ -249,6 +279,8 @@ export function Tasks({
     tasks,
     folds,
     justDone,
+    view,
+    open,
     setOpen,
     people,
     lists,
@@ -294,11 +326,24 @@ export function Tasks({
     anyLabels,
     setOnTask,
     parts,
+    partsShown,
+    partsFolded,
+    foldParts,
+    quiet,
     indexOf,
     at,
     setAt,
     take,
   })
+  /* Expand all or Collapse all, offered on the list while some task has
+     sub-tasks. */
+  const subtasks =
+    view === 'list' && parts.size > 0
+      ? {
+          value: partsFold.folded ? ('folded' as const) : ('shown' as const),
+          onPick: (to: 'shown' | 'folded') => foldAllParts(to === 'folded'),
+        }
+      : undefined
   const { cardFns, look, partsSaid, makeLabel, sharedLabels, toAll, fold } = useTaskKeys({
     projectId,
     projectKey,
@@ -334,11 +379,11 @@ export function Tasks({
   const columns = useMemo(
     () =>
       view === 'people'
-        ? personColumns({ lists, byColumn, people, who, meId, sort, dir })
+        ? personColumns({ lists, cycles, byColumn, people, who, meId, sort, dir })
         : view === 'labels'
-          ? labelColumns({ lists, byColumn, allLabels, labels, sort, dir })
+          ? labelColumns({ lists, cycles, byColumn, allLabels, labels, sort, dir })
           : [],
-    [view, lists, byColumn, people, who, meId, sort, dir, allLabels, labels],
+    [view, lists, cycles, byColumn, people, who, meId, sort, dir, allLabels, labels],
   )
   const walk = useMemo(() => peopleWalk(columns), [columns])
   /* The board's drag with a drop of its own: carried to a column, a card
@@ -398,7 +443,7 @@ export function Tasks({
   /* The project's events on the weeks the calendar shows, among its tasks:
      whose they are by who is on them, and none while the calendar is
      narrowed by labels or lists, which an event has neither of. */
-  const events = useCalendarEvents(view === 'calendar' ? { projectId } : null, cal.grid.weeks, revision)
+  const events = useCalendarEvents(view === 'calendar' ? { projectId } : null, cal.grid.weeks, revision, cal.opening)
   const eventItems = useMemo((): CalTask[] => {
     if (view !== 'calendar' || labels || status) return []
     const fits = (ids: readonly string[]) =>
@@ -538,6 +583,8 @@ export function Tasks({
         people={people}
         canWrite={canWrite}
         canEditAny={canEditAny}
+        canApprove={canApprove}
+        canMerge={canMerge}
         canDelete={canDelete}
         canRemind={canRemind}
         canReadActivity={canReadActivity}
@@ -551,9 +598,10 @@ export function Tasks({
         }}
         onPrev={pageTo(before)}
         onNext={pageTo(after)}
+        /* Back to the list, as a step back when it was opened from it. */
         onClose={() => {
           setTriageStart(null)
-          setOpen(null)
+          onNavigate({ objectId: null }, 'back')
         }}
         /* Every write there goes through this list's own: its row moves
            with the screen and the answer settles it in place. The project
@@ -643,9 +691,11 @@ export function Tasks({
             relates to. A round plus next to "Tasks" is the same action said
             in a quarter of the room and read without crossing the screen.
           */}
-          {/* Not on a phone, where a task is made from the menu down the
-              side and this bar holds the tabs and the view. */}
-          {canMake && wide && (
+          {/* Not on a phone's Tasks, where a task is made from the menu
+              down the side and this bar holds the tabs and the view. The
+              Calendar keeps it there: an event is made nowhere else on a
+              phone, whose list by day has no days to press. */}
+          {canMake && (wide || asCalendar) && (
             <NewButton
               /* On the Calendar it opens on an event, and says so. */
               label={asCalendar ? EVENTS.newEvent : MAKE.newTask}
@@ -738,6 +788,7 @@ export function Tasks({
           shows={shows}
           onShows={setShows}
           onPick={onNavigate}
+          subtasks={subtasks}
           {...(view === 'calendar' && !phone
             ? {
                 ...(hasTasks ? { calShow: { value: cal.show, onPick: cal.setShow } } : {}),
@@ -823,7 +874,8 @@ export function Tasks({
           more,
           unread,
           taskWhat,
-          partsShown,
+          partsDrawn,
+          subtasks,
           allLabels,
           shut,
           bands,
@@ -945,7 +997,7 @@ export function Tasks({
             <CalendarView
               makesEvent={asCalendar}
               tasks={shownOnCalendar}
-              ready={calendarReady && events.ready}
+              ready={calendarReady && (cal.opening ?? cal.grid.weeks).every(events.holds)}
               cal={cal}
               week={week}
               canWrite={canWrite}

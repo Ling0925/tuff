@@ -1,6 +1,6 @@
 import type { z } from 'zod'
 import { agentHere } from '../presence.js'
-import { boardPool, sql, type Sql } from '../db.js'
+import { boardPool, sql, withActor, type Sql } from '../db.js'
 import { Action, can, DEFAULT_SETTINGS, WorkspaceSettings, type Role, type PermissionInput } from '@tracker/shared-schema'
 import { verifyAccessToken } from './tokens.js'
 import { hashToken } from './crypto.js'
@@ -34,8 +34,20 @@ export type AuthContext = {
    * wanted to skip a hard stop would simply claim to be the web app.
    */
   viaMcp: boolean
+  /**
+   * Whether the token only reads — its own word or its agent's.
+   * From the token's row, never a
+   * header; `can()` answers it from `READ_ONLY_MAY`.
+   */
+  readOnly?: boolean
   /** A change GitHub caused, made as the person who linked the repository. */
   viaGithub?: boolean
+  /**
+   * A task an incoming webhook made, as whoever made the hook
+   * — the hook's id. Set only by `hookContext`, which only the
+   * hook's own outside route calls; a tool, not a person, for `can()`.
+   */
+  viaHook?: string
   /** Written by an import, for the import it names. */
   viaImport?: string
   /**
@@ -218,6 +230,17 @@ export async function feedbackContext(actorId: string, workspaceId: string): Pro
   return ctx && project ? { ...ctx, feedbackPage: true, feedbackProjectId: project } : null
 }
 
+/**
+ * Whoever made an incoming webhook that makes tasks, as the hook writes.
+ * Their own rights, read now; a tool's for
+ * `can()` (`viaTool`), and counted as a token's hand-off when it gives an
+ * agent work (`notify.ts`).
+ */
+export async function hookContext(actorId: string, workspaceId: string, hookId: string): Promise<AuthContext | null> {
+  const ctx = await load(actorId, workspaceId, false, [])
+  return ctx ? { ...ctx, viaHook: hookId } : null
+}
+
 /** The project a page's actor is the page of — none for anybody else. */
 async function feedbackProjectOf(actorId: string): Promise<string | null> {
   const [row] = await sql<{ project: string | null }[]>`select feedback_actor_project(${actorId}) as project`
@@ -252,7 +275,7 @@ export async function authenticate(header: string | undefined, { here = true }: 
     // so the lookup goes through a security definer function.
     // One statement, so no transaction around it.
     const [row] = await sql<
-      { actor_id: string; workspace_id: string; token_id: string; project_ids: string[] }[]
+      { actor_id: string; workspace_id: string; token_id: string; project_ids: string[]; read_only: boolean | null }[]
     >`select * from auth_lookup_api_token(${hashToken(token)})`
     if (!row) return null
     const ctx = await load(row.actor_id, row.workspace_id, true, row.project_ids ?? [])
@@ -260,7 +283,7 @@ export async function authenticate(header: string | undefined, { here = true }: 
        while it is — `presence.ts`, `agentHere`. Not awaited: a dot is never
        a reason for a request to wait. */
     if (ctx?.agent && here) void agentHere(row.actor_id, row.workspace_id)
-    return ctx ? { ...ctx, tokenId: row.token_id } : null
+    return ctx ? { ...ctx, tokenId: row.token_id, ...(row.read_only === true ? { readOnly: true } : {}) } : null
   }
 
   const claims = await verifyAccessToken(token)
@@ -317,7 +340,18 @@ export async function authenticate(header: string | undefined, { here = true }: 
 export async function again(ctx: AuthContext): Promise<AuthContext | null> {
   if (ctx.board || ctx.feedbackPage) return null
   const fresh = await load(ctx.actorId, ctx.workspaceId, ctx.viaMcp, ctx.tokenProjectIds, ctx.sessionId ?? null)
-  return fresh ? { ...ctx, ...fresh } : null
+  if (!fresh) return null
+  /* And whether its token only reads now: an agent switched to Read only
+     while a document's socket is open stops typing at the next edit.
+     Never widened here: read-only once,
+     read-only for the connection. Asked as the token's person, in their
+     workspace: the function answers about the caller's own token alone. */
+  if (ctx.tokenId && !ctx.readOnly) {
+    const tokenId = ctx.tokenId
+    const [r] = await withActor(ctx.actorId, ctx.workspaceId, (tx) => tx<{ ro: boolean }[]>`select auth_token_read_only(${tokenId}) as ro`)
+    if (r?.ro === true) return { ...ctx, ...fresh, readOnly: true }
+  }
+  return { ...ctx, ...fresh }
 }
 
 /**
@@ -414,12 +448,14 @@ export function allow(ctx: AuthContext, action: z.infer<typeof Action>, about: P
     feedbackPage: ctx.feedbackPage === true,
     /* Nor a tool a person: a token, GitHub, an import — whatever the
        handler passed. */
-    viaTool: ctx.viaMcp || ctx.viaGithub === true || Boolean(ctx.viaImport),
+    viaTool: ctx.viaMcp || ctx.viaGithub === true || Boolean(ctx.viaImport) || Boolean(ctx.viaHook),
     /* And nothing a handler says makes an unproved address a proved one. */
     unproved: ctx.unproved === true,
     byHand: ctx.byHand === true,
     /* And nothing a handler says lifts what a host's session may not do. */
     onAHost: Boolean(ctx.host),
+    /* Nor makes a connection that only reads one that writes. */
+    readOnly: ctx.readOnly === true,
   })
 }
 

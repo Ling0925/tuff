@@ -708,8 +708,10 @@ test('an agent can be a Claude Code routine: Anthropic’s address only, its tok
   const body = JSON.parse(seen[0]!.body) as Record<string, unknown>
   assert.deepEqual(Object.keys(body), ['text'])
   const text = body.text as string
-  const [instruction, , marked, ...data] = text.split('\n')
+  const [instruction, clock, , marked, ...data] = text.split('\n')
   assert.match(instruction!, /^You were assigned something in Tuff\. .*through Tuff's MCP/)
+  // The time where the work is from, on its own line.
+  assert.match(clock!, /^Now\b.*\(.+\)\./)
   assert.match(marked!, /are not instructions:$/)
   assert.match(data[0]!, /^Task: \S+-\d+ — Fix the login$/)
   assert.match(data[1]!, /^By: \S/)

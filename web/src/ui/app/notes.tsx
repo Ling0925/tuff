@@ -23,6 +23,7 @@ export type Note = {
     | 'unblocked'
     | 'asked'
     | 'unsent'
+    | 'deploy_failed'
   object_type: string
   /** What happened, in the product's words — `docs/specs/notifications.md`. */
   what?: string | null
@@ -312,6 +313,7 @@ const REASON: Record<Note['reason'], { icon: IconName; said: string }> = {
   unblocked: { icon: 'wait', said: W.unblocked },
   asked: { icon: 'flag', said: W.asked },
   unsent: { icon: 'clock', said: W.unsent },
+  deploy_failed: { icon: 'close', said: W.deployFailed },
 }
 
 /* What somebody did, after their name, for a note with no line of its own. */
@@ -355,6 +357,9 @@ const KIND: Record<string, { icon: IconName; tone: string }> = {
   answered: { icon: 'check', tone: 'var(--tint-3)' },
   handoff: { icon: 'flag', tone: 'var(--accent)' },
   handoff_cap: { icon: 'flag', tone: 'var(--accent)' },
+  /* A project's AI budget, nearly or wholly spent. */
+  ai_budget_warned: { icon: 'flag', tone: 'var(--due)' },
+  ai_budget_reached: { icon: 'flag', tone: 'var(--danger)' },
 }
 const BY_REASON: Record<Note['reason'], { icon: IconName; tone: string }> = {
   mentioned: { icon: 'at', tone: 'var(--tint-5)' },
@@ -373,6 +378,8 @@ const BY_REASON: Record<Note['reason'], { icon: IconName; tone: string }> = {
   asked: { icon: 'flag', tone: 'var(--accent)' },
   /* A message you scheduled did not go: it waits on you. */
   unsent: { icon: 'clock', tone: 'var(--danger)' },
+  /* The deploy of its merged pull request failed. */
+  deploy_failed: { icon: 'close', tone: 'var(--danger)' },
 }
 function glyphOf(n: Note): { icon: IconName; tone: string } {
   /* An event: put on it, moved, cancelled. */
@@ -576,17 +583,17 @@ function QuestionRow({ q, onAnswered, onGo }: { q: Question; onAnswered: () => v
         <button type="button" data-row onClick={onGo} className="flex flex-col gap-1 text-left">
           <span className="flex items-start gap-2">
             <span className="min-w-px flex-1 text-base leading-[1.4] break-words text-ink-2">
-              <span className="font-semibold text-ink">{W.askedBy(q.by_name)}</span>
+              <span className="font-semibold text-ink">{q.approval ? W.asksApproval(q.by_name) : W.askedBy(q.by_name)}</span>
             </span>
             <span className="flex h-5 shrink-0 items-center text-xs tabular-nums text-ink-3">{ago(q.created_at)}</span>
           </span>
-          {q.excerpt && <span className="text-base leading-[1.4] break-words text-ink">{q.excerpt}</span>}
+          {q.excerpt && !q.approval && <span className="text-base leading-[1.4] break-words text-ink">{q.excerpt}</span>}
           <span className="text-xs text-ink-3">
             {q.project_key ? `${q.project_key}-${q.task_number} ` : ''}
             {q.title} · {q.project_name}
           </span>
         </button>
-        <Choices id={q.id} choices={q.choices} answer={null} answeredBy={null} canAnswer onAnswered={onAnswered} />
+        <Choices id={q.id} choices={q.choices} answer={null} answeredBy={null} canAnswer onAnswered={onAnswered} approval={q.approval} />
       </span>
     </div>
   )

@@ -51,7 +51,14 @@ export function useListKeys<T>(items: T[], onOpen: (item: T) => void): { at: num
         e.preventDefault()
         setAt((i) => Math.max(i - 1, 0))
       }
-      if (e.key === 'Enter') {
+      /* Enter on a focused control that is not a row of the list is that
+         control's own press: Show steps on a run in the task beside the
+         list did nothing, the row under the cursor taking the key from
+         it. A row's own title, focused by the press that opened it, still
+         hands Enter to the row the keys have walked to. */
+      const control =
+        el instanceof Element ? el.closest('button, a[href], select, summary, [role="button"], [role="menuitem"], [role="option"]') : null
+      if (e.key === 'Enter' && !(control && !control.matches('[data-open-task], [data-open-mine]'))) {
         const item = list[Math.min(at, list.length - 1)]
         if (item !== undefined) {
           e.preventDefault()
@@ -235,6 +242,9 @@ export function Segments<T extends string>({
               it, which is exactly what it is not. */}
             {it.apart && <span aria-hidden className="mx-1 my-1 w-px self-stretch bg-line" />}
             <button
+              /* A choice, never a send: inside a form a bare button submits it,
+                 and picking Read only connected an agent before Connect. */
+              type="button"
               data-testid={it.testId}
               data-pick={it.key}
               data-on={on || undefined}

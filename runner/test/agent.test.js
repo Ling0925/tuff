@@ -167,6 +167,12 @@ test('which CLI: the claim’s, or the settings’ when the server sends none; o
   assert.equal(chooseCli(aRun({ agent: { cli: 'agy' } }), on, { agy }).cli.path, '/a')
   const agyOld = chooseCli(aRun({ agent: { cli: 'agy' } }), on, { agy: { ...agy, version: '1.5.7', outdated: true } })
   assert.deepEqual([agyOld.why, agyOld.said], ['cli_too_old', 'Antigravity 1.5.7 on this machine is too old'])
+  /* There and not starting: said so, not "too old" with no version. */
+  const agyBroken = chooseCli(aRun({ agent: { cli: 'agy' } }), on, { agy: { ...agy, version: null, outdated: true, broken: true } })
+  assert.deepEqual(
+    [agyBroken.why, agyBroken.said, agyBroken.cli],
+    ['cli_broken', 'Antigravity is on this machine but does not start', null],
+  )
 })
 
 /* A runner with both CLIs stubbed, and a PATH that holds neither, so only

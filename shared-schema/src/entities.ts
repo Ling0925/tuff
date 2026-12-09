@@ -6,6 +6,7 @@ import {
 import { Role, Tool, Origin } from './enums.js'
 import { WorkspaceSettings } from './permissions.js'
 import { Repeat } from './repeat.js'
+import { RepeatAt } from './schedule.js'
 
 /* ------------------------------------------------------------------ people */
 
@@ -249,6 +250,16 @@ export const Task = z.object({
   repeat: Repeat.nullable().optional(),
   /** The next one this task made when it was finished, while it is kept. */
   repeat_next_id: Uuid.nullable().optional(),
+  /**
+   * The time on its repeat, or nothing.
+   * With one, the task stays one task and wakes the agents on it at each
+   * time its rule names, as whoever set it; finishing makes no next one.
+   */
+  repeat_at: RepeatAt.nullable().optional(),
+  /** Who set the time, and so who the work is from. */
+  repeat_by: Uuid.nullable().optional(),
+  /** The next moment it runs; null with a time while it waits for somebody to set it again. */
+  repeat_run_at: z.string().nullable().optional(),
 })
 
 /**
@@ -507,6 +518,31 @@ export const TimeEntry = z.object({
   spent_on: DateOnly,
   note: z.string().max(1000).nullable(),
 })
+
+/**
+ * The most one spend line may say.
+ * More than any one run spends, and less than would
+ * spend a project's AI budget with a single made-up number. The database
+ * asks the same (`task_spend_plausible`, migration 402).
+ */
+export const SPEND_TOKENS_MOST = 1_000_000_000
+export const SPEND_COST_MOST = 10_000
+
+/**
+ * What an AI tool's client reports it spent on a task — `POST
+ * /api/tasks/:id/spend`, and MCP's `record_spend`, which sends it there.
+ * A `session` starting `run:` is refused apart, with its own words: those
+ * were the runner's keys.
+ */
+export const SpendReport = z
+  .object({
+    client: z.string().trim().min(1).max(60),
+    model: z.string().trim().min(1).max(100).nullish(),
+    tokens: z.int().min(0).max(SPEND_TOKENS_MOST),
+    cost_usd: z.number().min(0).max(SPEND_COST_MOST).nullish(),
+    session: z.string().trim().min(1).max(200).nullish(),
+  })
+  .refine((b) => b.tokens > 0 || (b.cost_usd ?? 0) > 0)
 
 /** A link from any object to any object; the reverse side is created with it. */
 export const ObjectLink = z.object({

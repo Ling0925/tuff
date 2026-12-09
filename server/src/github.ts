@@ -37,12 +37,32 @@ export async function appJwt(): Promise<string> {
    events for one installation asks once. */
 const tokens = new Map<number, { token: string; until: number }>()
 
+/*
+ * What an installation's token may do: what the server and the worker do
+ * with one, and no more.
+ * The app holds Contents: write so that a person can merge with
+ * their own GitHub through it (their token is limited to what the app was
+ * given); an installation's token minted without a list would carry that
+ * write too, and could push to every repository a customer gave the app.
+ * Issues are written (the issue sync, its comments, labels and
+ * sub-issues); pull requests, checks, contents (an issue's pictures in a
+ * private repository) and metadata are only read.
+ */
+export const INSTALLATION_PERMISSIONS = {
+  contents: 'read',
+  issues: 'write',
+  pull_requests: 'read',
+  checks: 'read',
+  metadata: 'read',
+} as const
+
 export async function installationToken(installationId: number): Promise<string> {
   const kept = tokens.get(installationId)
   if (kept && kept.until > Date.now() + 60_000) return kept.token
   const r = await call<{ token: string; expires_at: string }>(`/app/installations/${installationId}/access_tokens`, {
     method: 'POST',
     as: await appJwt(),
+    body: { permissions: INSTALLATION_PERMISSIONS },
   })
   tokens.set(installationId, { token: r.token, until: Date.parse(r.expires_at) })
   return r.token

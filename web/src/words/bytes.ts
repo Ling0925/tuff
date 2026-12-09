@@ -7,7 +7,13 @@ export const BYTES = say({
     ['B', 'KB', 'MB', 'GB'],
     ['o', 'Ko', 'Mo', 'Go'],
     ['B', 'KB', 'MB', 'GB'],
+    ['B', 'KB', 'MB', 'GB'],
   ],
-  extFile: [(ext: string) => `${ext} file`, (ext: string) => `Fichier ${ext}`, (ext: string) => `${ext} 文件`],
-  file: ['File', 'Fichier', '文件'],
+  extFile: [
+    (ext: string) => `${ext} file`,
+    (ext: string) => `Fichier ${ext}`,
+    (ext: string) => `Arquivo ${ext}`,
+    (ext: string) => `${ext} 文件`,
+  ],
+  file: ['File', 'Fichier', 'Arquivo', '文件'],
 })

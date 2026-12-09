@@ -21,6 +21,8 @@ import {
 } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { aliasesOf, allowedKinds, gitLock, lockArgVars, pushRewrites, repoOf } from './approvals.js'
 import {
   ACP_CLIS,
   acpArgv,
@@ -42,6 +44,7 @@ import {
   argv,
   flat,
   followUp,
+  waitingOf,
   isUuid,
   label,
   MCP_NAME,
@@ -54,7 +57,8 @@ import {
 } from './fields.js'
 import { agyFingerprint, agyIsolation, agySettings, bothSpellings, DOT_DIRS, isolation, realAndGiven } from './mcp.js'
 import { contentKey, hold, stillHeld } from './held.js'
-import { tuffProxy } from './proxy.js'
+import { tuffProxy, uploadRoom } from './proxy.js'
+import { PROGRAM_ENV, SOCKET_ENV } from './upload.js'
 import { checkDirs } from './settings.js'
 import { reader, TOO_OLD } from './stream.js'
 
@@ -88,14 +92,50 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
  * the environment (tried in 1.5.18: `${VAR}` reaches the server as
  * written), so its token stays in the runner, which forwards (`proxy.js`), and nothing of
  * Tuff's is in its environment.
+ *
+ * Every CLI is given the run's id as `TUFF_RUN_ID`: Tuff's plugin for
+ * Claude Code and Codex, when the person installed it, runs hooks after
+ * every tool that send the steps of a session started by hand
+ * (`hook.js`), and a hook that sees the
+ * variable exits at once — the runner already sends this run's steps, and
+ * they would arrive twice. One inherited from wherever the runner was
+ * started is dropped, so it names this run and no other.
+ *
+ * And the run's upload, when it has one (`uploadRoom`): `TUFF_UPLOAD`, the
+ * script that puts a file from the disk into Tuff, and `TUFF_UPLOAD_SOCKET`,
+ * the socket it goes through — the token stays in the runner.
+ * Inherited ones are dropped as the run's
+ * id is: they would name another run's.
  */
-export function childEnv(env, cli, token, { preset = 'careful', more = [] } = {}) {
-  const { TUFF_TOKEN, [TOKEN_ENV]: inherited, ...rest } = env
-  if (cli === 'codex') return { ...rest, [TOKEN_ENV]: token }
-  if (cli === 'agy') return rest
+export function childEnv(env, cli, token, { preset = 'careful', more = [], allowed = [], runId, upload = null } = {}) {
+  const { TUFF_TOKEN, [TOKEN_ENV]: inherited, TUFF_RUN_ID: outer, [PROGRAM_ENV]: p, [SOCKET_ENV]: s, ...kept } = env
+  const own = upload?.program && upload?.socket ? { [PROGRAM_ENV]: upload.program, [SOCKET_ENV]: upload.socket } : {}
+  const rest = { ...kept, ...(typeof runId === 'string' && runId ? { TUFF_RUN_ID: runId } : {}), ...own }
+  /* Every CLI, git's lock on pushing unless a person approved one for
+     this run (`approvals.js`). */
+  if (cli === 'codex') return gitLock({ ...rest, [TOKEN_ENV]: token }, allowed)
+  if (cli === 'agy') return gitLock(rest, allowed)
   /* Over ACP the agent's token goes down the pipe in `session/new`. */
-  if (ACP_CLIS.includes(cli)) return acpEnv(cli, rest, { preset, more })
-  return { ...rest, ENABLE_CLAUDEAI_MCP_SERVERS: 'false' }
+  if (ACP_CLIS.includes(cli)) return gitLock(acpEnv(cli, rest, { preset, more }), allowed)
+  return gitLock({ ...rest, ENABLE_CLAUDEAI_MCP_SERVERS: 'false' }, allowed)
+}
+
+/**
+ * Where Claude Code's hook finds the guard: beside this file, or — inside
+ * the Mac app's archive, which a process started by Claude Code may not
+ * read — a copy in the run's own folder, mode 600.
+ */
+export function guardFor(dir) {
+  const here = fileURLToPath(new URL('./guard.js', import.meta.url))
+  if (!/\.asar[/\\]/.test(here) || !dir) return here
+  /* Read-only, in the run's own folder (mode 700, outside the working
+     folder), and named to the hook, which refuses a write to it. */
+  for (const f of ['guard.js', 'approvals.js']) {
+    const to = join(dir, f)
+    writeFileSync(to, readFileSync(fileURLToPath(new URL(`./${f}`, import.meta.url))), { mode: 0o400, flag: 'wx' })
+    chmodSync(to, 0o400)
+  }
+  return join(dir, 'guard.js')
 }
 
 /* The folders holding a run's MCP config, while it runs. Each is removed
@@ -268,6 +308,7 @@ export function writeMcpConfig(server, token, { root = runRoot() } = {}) {
   writeFileSync(file, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600, flag: 'wx' })
   return {
     file,
+    dir,
     remove() {
       rmSync(dir, { recursive: true, force: true })
       configs.delete(dir)
@@ -485,6 +526,11 @@ const AGY_REFUSED = {
 }
 /* Why a run does not start at all, whatever its CLI: an earlier careful run planted something in its folder (`held.js`). */
 export const FOLDER_HELD = 'folder_held'
+
+/* Git config of the person's that pushes past git's lock, under a CLI the hook does not hold — `pushRewrites`. */
+export const PUSH_UNLOCKED = 'push_unlocked'
+export const PUSH_UNLOCKED_SAID = (what) =>
+  `Your git config pushes past the lock the runner puts on git (${what}), and this CLI has no hook to refuse a push, so the run did not start. Remove the pushInsteadOf or pushurl on that computer, or approve git.push for the run.`
 /* Why a run over ACP does not start (`acpIsolation`). */
 export const ACP_TUFF_SERVER = 'acp_tuff_server'
 const ACP_REFUSED = {
@@ -562,6 +608,7 @@ export function chooseCli(run, settings, found = {}) {
     return { name, agent, cli: null, why: 'cli_missing', said: 'Cursor support is not finished yet' }
   const c = found[name]
   if (!c || c.missing) return { name, agent, cli: null, why: 'cli_missing', said: `${PRODUCT[name]} is not on this machine` }
+  if (c.broken) return { name, agent, cli: null, why: 'cli_broken', said: `${PRODUCT[name]} is on this machine but does not start` }
   if (c.outdated)
     return {
       name,
@@ -611,6 +658,10 @@ export function startRun({
   /* The run's CLI, which the agent's settings may choose; everything else
      — the preset, the folder, what is sent — is the machine's. */
   const settings = { ...base, cli: cliName ?? base.cli }
+  /* What a person's approval opens for this run, kept to the runner's own
+     three kinds. Nothing else of the
+     claim's reaches a lock. */
+  const allowed = allowedKinds(run.allowed)
   /* Grok Build, Cursor, and Antigravity when the file says `"acp"`: driven over ACP (`acp.js`). */
   const acp = isAcp(settings.cli, settings)
   let iso = { ours: [], unknown: false }
@@ -693,6 +744,8 @@ export function startRun({
   const read = reader(settings.cli, {
     sendOutput: () => base.send_output === true,
     secrets,
+    /* A file a tool touched is said relative to these, and not at all outside them. */
+    dirs: realAndGiven([settings.dir, ...(Array.isArray(settings.add_dirs) ? settings.add_dirs : [])]),
     onUser,
     onResult,
     onTurn: () => turnStarts(),
@@ -713,6 +766,22 @@ export function startRun({
     if (settings.cli === 'claude' && cli && !missing) mcp = writeMcpConfig(settings.server, settings.token)
   } catch (e) {
     spawnError = e
+  }
+  /* The run's way to put a file from the disk into Tuff, the token kept in
+     the runner. Listening once `listen`
+     returns (a socket is bound there and then), so the CLI is not held for
+     it; a run that cannot have one goes without, and says so. */
+  let upload = null
+  if (cli && !missing && !spawnError) {
+    try {
+      upload = uploadRoom({ server: settings.server, token: settings.token, root: runRoot(), work: settings.dir, prefix: PREFIX })
+      if (process.platform === 'win32') secrets.push(upload.socket)
+      upload.ready.then((ok) => {
+        if (!ok) log(`  ${name}: no tuff-upload for this run — its socket would not open`)
+      })
+    } catch (e) {
+      log(`  ${name}: no tuff-upload for this run — ${e?.message ?? e}`)
+    }
   }
   const resuming = Boolean(sessionId(run.session_id))
   log(
@@ -743,7 +812,36 @@ export function startRun({
       }
     }
   }
+  /*
+   * The person's own git config that beats git's lock — a `pushInsteadOf`
+   * of theirs, a remote's `pushurl` (`pushRewrites`). Under Claude Code the
+   * hook still refuses the push, and the run is told so in a step; under
+   * any other CLI nothing would, so a run not allowed to push does not
+   * start.
+   */
+  let pushOpen = null
+  if (!missing && cli && !allowed.includes('git.push')) {
+    let keys = []
+    /* In the configured folder and every folder the Mac app gives the run beside it. */
+    const folders = [settings.dir, ...(Array.isArray(settings.add_dirs) ? settings.add_dirs : [])].filter(
+      (d) => typeof d === 'string' && d.startsWith('/'),
+    )
+    for (const d of folders) {
+      try {
+        keys = [...keys, ...pushRewrites(d, env)]
+      } catch {}
+    }
+    keys = [...new Set(keys)]
+    if (keys.length) {
+      const what = keys.slice(0, 3).join(', ')
+      if (settings.cli === 'claude') {
+        pushOpen = `Your git config can push past the lock the runner puts on git (${what}); only the hook refuses pushes in this run. Remove it to have both.`
+        log(`  ${pushOpen}`)
+      } else missing = { why: PUSH_UNLOCKED, said: PUSH_UNLOCKED_SAID(what) }
+    }
+  }
   const args = missing ? null : prepare()
+  if (pushOpen) read.steps.add('text', pushOpen)
   function prepare() {
     /* The more folders the Mac app gave, checked again now. */
     const dirs = checkDirs(settings.add_dirs, { dir: settings.dir })
@@ -775,6 +873,17 @@ export function startRun({
       dirs: dirs.ok,
       /* The runner's own settings folder, its token in it and what it holds (`held.js`): not the agent's to read or change. */
       denyPaths: realAndGiven([join(home, '.config', 'tuff')]),
+      /* Claude Code's hook and rules for what a person has not approved. */
+      allowed,
+      guard: settings.cli === 'claude' ? guardFor(mcp?.dir) : null,
+      lockEnv: lockArgVars(env, allowed),
+      ...(() => {
+        /* The run's own repository and its default branch, for the guard (`repoOf`). */
+        const own = settings.cli === 'claude' ? repoOf(settings.dir, env) : { repo: null, branch: null }
+        /* And the person's git aliases that are other git commands, read where they are used (`aliasesOf`). */
+        const aliases = settings.cli === 'claude' ? aliasesOf(settings.dir, env) : null
+        return { defaults: [own.branch].filter(Boolean), repo: own.repo, aliases }
+      })(),
     })
   }
 
@@ -978,7 +1087,7 @@ export function startRun({
       if (!spawnError && !missing && a && !stopped && !closed)
         child = spawn(cli.path, a, {
           cwd: settings.dir,
-          env: childEnv(env, settings.cli, settings.token, { preset: settings.preset, more: acpMore }),
+          env: childEnv(env, settings.cli, settings.token, { preset: settings.preset, more: acpMore, allowed, runId: id, upload }),
           stdio: [acp || input ? 'pipe' : 'ignore', 'pipe', 'pipe'],
           detached: process.platform !== 'win32',
           shell: false,
@@ -986,7 +1095,12 @@ export function startRun({
     } catch (e) {
       spawnError = e
     }
-    if (child) watchFolders()
+    if (child) {
+      watchFolders()
+      /* The messages waiting for this run went in its prompt: given over,
+         said as taken in the next hello. */
+      for (const m of waitingOf(run, settings.server)) tookIds.add(m.id)
+    }
   }
   /* Antigravity's command line waits for its forwarder to listen; every other is here now. */
   const launched = args && typeof args.then === 'function' ? args.then(launch) : launch(args)
@@ -1337,8 +1451,9 @@ export function startRun({
       await drive.done
     }
     /* The process is gone, and the file with the agent's token goes with
-       it — done, failed or stopped alike. */
+       it — done, failed or stopped alike; and the run's upload socket. */
     mcp?.remove()
+    upload?.close()
     clearTimeout(killTimer)
     clearInterval(ticker)
     if (flushing) await flushing

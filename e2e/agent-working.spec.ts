@@ -122,7 +122,7 @@ test('an agent called in a thread is seen working under its line, with its words
 
   /* Woken: the thread says so, and the room's own line does not. */
   await wake(made.agent_id)
-  const working = pane.locator('[data-working]')
+  const working = pane.locator('[data-working] [data-typing-words]')
   await expect(working).toHaveText(`${name} is working…`, { timeout: 10_000 })
   await expect(page.locator('[data-working]')).toHaveCount(1)
   await shot(page, 'working')
@@ -147,4 +147,87 @@ test('an agent called in a thread is seen working under its line, with its words
   await expect(pane.getByText('Three to close, two to merge.')).toBeVisible({ timeout: 10_000 })
   await expect(page.locator('[data-working]')).toHaveCount(0, { timeout: 10_000 })
   expect(await line.boundingBox()).toEqual(before)
+})
+
+/*
+ * Stop for an agent without a runner. At the end of the slot for whoever may stop
+ * it; pressed, the line goes, nothing moves, and the agent's next status
+ * there says it was stopped.
+ */
+test('an agent at work in a thread can be stopped from its line, and nothing moves', async ({ page }) => {
+  await login(page)
+  await page.locator('aside [data-project]').first().waitFor({ timeout: 30_000 })
+  const { projects } = await asMe<{ projects: { id: string; name: string }[] }>(page, '/projects')
+  const project = projects.find((p) => p.name === 'Acme rebrand')!.id
+  const { conversations } = await asMe<{ conversations: { id: string; project_id: string | null; created_at: string }[] }>(
+    page,
+    '/conversations',
+  )
+  const room = conversations.filter((c) => c.project_id === project).sort((a, b) => a.created_at.localeCompare(b.created_at))[0]!.id
+  const name = `Grok ${Date.now() % 100000}`
+  const made = await asMe<{ agent_id: string; token: string }>(page, '/agents', {
+    method: 'POST',
+    body: { name, project_ids: [project], reach: 'webhook', url: 'https://93.184.215.14/tuff' },
+  })
+  const root = await asMe<{ id: string }>(page, `/conversations/${room}/messages`, {
+    method: 'POST',
+    body: { body: doc(`Look at the triage ${Date.now()}`) },
+  })
+  await asMe(page, `/conversations/${room}/messages`, {
+    method: 'POST',
+    body: {
+      parent_id: root.id,
+      body: {
+        type: 'doc',
+        content: [
+          {
+            type: 'paragraph',
+            content: [
+              { type: 'mention', attrs: { id: made.agent_id, label: name } },
+              { type: 'text', text: ' take a look' },
+            ],
+          },
+        ],
+      },
+    },
+  })
+
+  await openProject(page, 'Acme rebrand')
+  await page.getByTestId('tool-messages').click()
+  const head = page.locator(`[data-history] [data-message-id="${root.id}"]`)
+  await expect(head).toBeVisible({ timeout: 30_000 })
+  await head.hover()
+  await head.getByRole('button', { name: 'Reply in thread' }).click()
+  const pane = page.locator('[data-thread]')
+  await expect(pane).toBeVisible()
+  const line = pane.locator('[data-chat-composer]').first()
+  const slot = pane.locator('[data-typing-line]')
+  const before = await line.boundingBox()
+
+  await wake(made.agent_id)
+  await asMe(page, '/me/status', {
+    method: 'PUT',
+    token: made.token,
+    body: { conversation_id: room, thread_id: root.id, doing: 'reading the triage' },
+  })
+  const stop = pane.getByTestId('room-agent-stop')
+  await expect(stop).toBeVisible({ timeout: 10_000 })
+  await expect(stop).toHaveText('Stop')
+  /* A line tall, as the slot always is. */
+  expect(Math.round((await slot.boundingBox())!.height)).toBe(20)
+  await shot(page, 'stop-agent-in-thread')
+
+  await stop.click()
+  await expect(page.locator('[data-working]')).toHaveCount(0, { timeout: 10_000 })
+  expect(await line.boundingBox()).toEqual(before)
+  expect(Math.round((await slot.boundingBox())!.height)).toBe(20)
+
+  /* The agent hears it in the answer to its next status there. */
+  const said = await asMe<{ status: unknown; stopped?: { by_name: string } }>(page, '/me/status', {
+    method: 'PUT',
+    token: made.token,
+    body: { conversation_id: room, thread_id: root.id, doing: 'still reading' },
+  })
+  expect(said.status).toBeNull()
+  expect(said.stopped).toBeTruthy()
 })

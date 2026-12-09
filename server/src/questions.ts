@@ -53,16 +53,107 @@ export async function askedNote(tx: Tx, ctx: AuthContext, taskId: string, body: 
   })
 }
 
+/**
+ * An approval's own fields on a comment read as `c` — `approval`, null for
+ * any other comment: its kind, what, ref; whether a standing approval
+ * answered it and whose; when a run used it; and whether the reader
+ * connected the agent that asks, which with `approval.answer` on the
+ * project says whether the buttons are theirs.
+ */
+export const approvalColumn = (tx: Tx) => tx`
+  case when c.approval_kind is null then null else jsonb_build_object(
+    'kind', c.approval_kind, 'what', c.approval_what, 'ref', c.approval_ref,
+    'standing', c.approval_allow is not null,
+    'standing_by_name', allow_made(c.approval_allow) ->> 'by_name',
+    'standing_at', allow_made(c.approval_allow) ->> 'at',
+    'used_at', c.approval_used_at,
+    'mine', exists (select 1 from agent g where g.actor_id = c.author_id and g.created_by = current_actor() and g.deleted_at is null)
+  ) end as approval`
+
+/**
+ * Who an approval is asked of: the person
+ * who connected the agent, and whoever holds `manage` on the project, each
+ * only if they can read the task; at most ten. With nobody left, the
+ * workspace's owner. Never an agent.
+ */
+export async function whoMayApprove(tx: Tx, ctx: AuthContext, taskId: string, projectId: string): Promise<string[]> {
+  const rows = await tx<{ id: string }[]>`
+    select x.id from (
+      select g.created_by as id, 0 as o from agent g where g.actor_id = ${ctx.actorId} and g.deleted_at is null
+      union all
+      select pm.actor_id, 1 from project_member pm
+       where pm.project_id = ${projectId} and pm.deleted_at is null and 'manage' = any (pm.rights)
+    ) x
+    where x.id <> ${ctx.actorId}
+      and not exists (select 1 from agent g where g.actor_id = x.id)
+      and may_read(x.id, 'task'::object_kind, ${taskId})
+    group by x.id
+    order by min(x.o), x.id
+    limit 10`
+  if (rows.length) return rows.map((r) => r.id)
+  const owners = await tx<{ id: string }[]>`
+    select m.actor_id as id from membership m
+     where m.workspace_id = ${ctx.workspaceId} and m.role = 'owner' and m.deleted_at is null and m.joined_at is not null
+       and may_read(m.actor_id, 'task'::object_kind, ${taskId})
+     limit 10`
+  return owners.map((r) => r.id)
+}
+
+/**
+ * What an approval of this kind lets the agent do, in the server's own
+ * words: a fixed line for the kinds the runner holds, the key itself for
+ * any other — never the agent's `what`.
+ */
+export const kindSaid = (kind: string, l: Language): string =>
+  kind === 'git.push'
+    ? LINES(l).approvalGitPush
+    : kind === 'branch.delete'
+      ? LINES(l).approvalBranchDelete
+      : kind === 'github.merge'
+        ? LINES(l).approvalGithubMerge
+        : kind
+
+/**
+ * The note for an approval: what kind it is, in the server's words — never
+ * the line the agent wrote, which a push would put on a lock screen.
+ */
+export async function askedApprovalNote(
+  tx: Tx,
+  ctx: AuthContext,
+  taskId: string,
+  body: unknown,
+  asked: string[],
+  kind: string,
+): Promise<void> {
+  const who = await doer(tx, ctx.actorId)
+  await notify(tx, ctx, {
+    objectType: 'task',
+    objectId: taskId,
+    body,
+    what: (l) => LINES(l).askedApproval(who(l), kindSaid(kind, l)),
+    whatFor: { asked: (l) => LINES(l).asksYouToApprove(who(l), kindSaid(kind, l)) },
+    also: { ids: asked, reason: 'asked' },
+    kind: 'asked',
+  })
+}
+
 const CHAIN = (l: Language) =>
   say(
     {
       said: [
         'Agents handed this task back and forth 3 times in a row, so I stopped here. Take a look.',
         'Des agents se sont passé cette tâche 3 fois de suite, je me suis donc arrêté ici. Jetez-y un œil.',
+        'Agentes passaram esta tarefa de um para o outro 3 vezes seguidas, então parei aqui. Dê uma olhada.',
         '代理已经连续 3 次来回移交此任务，所以我停在了这里。请查看。',
       ],
-      goOn: ['Let them go on', 'Les laisser continuer', '让它们继续'],
-      mine: ['I’ll take it from here', 'Je m’en occupe', '由我来处理'],
+      /* A pipeline of lists going round. */
+      passes: [
+        'Agents passed this task between lists 8 times without anybody stepping in, so I stopped here. Take a look.',
+        'Des agents se sont passé cette tâche d’une liste à l’autre 8 fois sans que personne n’intervienne, je me suis donc arrêté ici. Jetez-y un œil.',
+        'Agentes moveram esta tarefa entre listas 8 vezes sem que ninguém interviesse, então parei aqui. Dê uma olhada.',
+      ],
+      goOn: ['Let them go on', 'Les laisser continuer', 'Deixar continuar', '让它们继续'],
+      mine: ['I’ll take it from here', 'Je m’en occupe', 'Eu assumo daqui', '由我来处理'],
     },
     l,
   )
@@ -75,12 +166,18 @@ const CHAIN = (l: Language) =>
  * on the task. Pressing either answer is a person's act on the task, which
  * starts the chain again.
  */
-export async function askAboutChain(tx: Tx, ctx: AuthContext, taskId: string, connectors: string[]): Promise<void> {
+export async function askAboutChain(
+  tx: Tx,
+  ctx: AuthContext,
+  taskId: string,
+  connectors: string[],
+  why: 'chain' | 'passes' = 'chain',
+): Promise<void> {
   /* The chain's own question, still open on this task or from this agent
      anywhere: the people have it already. Any other open question is not
      this one, and does not stand in for it. */
   const [open] = await tx`
-    select 1 from comment where stops_chain and answered_at is null and deleted_at is null
+    select 1 from comment where stops_chain and answered_at is null and closed_at is null and deleted_at is null
       and ((object_type = 'task' and object_id = ${taskId}) or author_id = ${ctx.actorId})
     limit 1`
   if (open) return
@@ -91,13 +188,16 @@ export async function askAboutChain(tx: Tx, ctx: AuthContext, taskId: string, co
   const asked = await whoIsAsked(tx, ctx, taskId, candidates.length ? candidates : null)
   if (!asked.length) return
   const W = CHAIN(await languageOf(tx, asked[0]!))
-  const body = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: W.said }] }] }
+  const said = why === 'passes' ? W.passes : W.said
+  const body = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: said }] }] }
   const choices: Choice[] = [{ label: W.goOn }, { label: W.mine }]
+  /* Stopping passes, its Let them go on gives the task to its list's
+     agent as the person's own move (`passOnAnswered`). */
   await tx`
-    insert into comment (id, workspace_id, project_id, object_type, object_id, author_id, body, origin, choices, asked, stops_chain)
+    insert into comment (id, workspace_id, project_id, object_type, object_id, author_id, body, origin, choices, asked, stops_chain, stops_passes)
     values (${uuidv7()}, ${ctx.workspaceId}, ${t.project_id}, 'task', ${taskId}, ${ctx.actorId},
             ${tx.json(body as never)}, ${ctx.viaMcp ? 'mcp' : 'web'}::origin_kind,
-            ${tx.json(choices as never)}, ${asked}::uuid[], true)`
+            ${tx.json(choices as never)}, ${asked}::uuid[], true, ${why === 'passes'})`
   const who = await doer(tx, ctx.actorId)
   await notify(tx, ctx, {
     objectType: 'task',
@@ -107,4 +207,12 @@ export async function askAboutChain(tx: Tx, ctx: AuthContext, taskId: string, co
     also: { ids: asked, reason: 'asked' },
     kind: 'asked',
   })
+}
+
+/** Whoever connected these agents — the people a stopped hand-off is put
+    in front of beside the task's own. Not an agent's id, nor a person's. */
+export async function connectorsOf(tx: Tx, agentIds: string[]): Promise<string[]> {
+  const rows = await tx<{ created_by: string }[]>`
+    select distinct created_by from agent where actor_id = any(${agentIds}::uuid[]) and deleted_at is null`
+  return rows.map((r) => r.created_by)
 }

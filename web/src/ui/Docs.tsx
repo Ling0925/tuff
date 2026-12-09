@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Icon, type IconName } from './glyphs.jsx'
 import { type Brand, BrandIcon } from './brandIcons.jsx'
-import { DocMark, Dialog, FOLDER_TINT, Hairline, Panel, Popover, notALogin, linkField, usePhone } from './kit.jsx'
+import { DocMark, washOf, Dialog, FOLDER_TINT, Hairline, Panel, Popover, notALogin, linkField, usePhone } from './kit.jsx'
 import { ago } from './chat/messageRow.jsx'
 import { Edge, Lightbox } from './Doc.jsx'
 import { fileLinks } from '../data/files.js'
@@ -15,6 +15,7 @@ import { BYTES } from '../words/bytes.js'
 import { DOC_TEMPLATE } from '../words/docTemplates.js'
 import { FILE_DETAIL } from '../words/fileDetail.js'
 import { type DragKit, DRAGGED_FILE, Grip } from './filesDrag.jsx'
+import { Picture } from './pictureMark.jsx'
 
 /**
  * A project's Docs, as a list somebody works from — `docs/specs/docs.md`.
@@ -51,6 +52,8 @@ export type DocRow = {
   audience?: 'author' | 'chosen' | 'project'
   /** The project's instructions for agents. */
   for_agents?: boolean
+  /** Marked and the first of them; false for a skill. */
+  for_agents_main?: boolean
   created_at?: string
   /** What a written document wears — `docs/specs/docs.md`, "A document's mark". */
   mark_icon?: string | null
@@ -568,6 +571,17 @@ export const KIND_TINT: Record<string, string> = {
 }
 export const KIND_ICON: Record<string, IconName> = { document: 'doc', upload: 'clip', folder: 'folder' }
 
+/** A PDF's red, the one a reader's own icon has. */
+export const PDF_TINT = '#e5483f'
+
+/** A file's tile: its glyph in its colour on a wash of it, as a document's
+    and a project's marks are — `washOf` in `kit/marks.tsx`. */
+export const tileOf = (colour: string): React.CSSProperties => ({
+  background: washOf(colour),
+  borderRadius: 'var(--r-row)',
+  color: colour,
+})
+
 function sized(b: string | number | null | undefined): string {
   const n = Number(b ?? 0)
   if (!n) return ''
@@ -782,21 +796,18 @@ export function DocsRows({
                   <span className="absolute inset-0 flex items-center justify-center text-ink-3">
                     <Icon name="upload" size={18} />
                   </span>
-                  <img
+                  {/* Bytes that are not there — a disk a rebuilt
+                      environment wiped — draw the picture's mark rather
+                      than the browser's broken frame; a link that ran out
+                      is tried again with the next one — `Picture`. */}
+                  <Picture
                     data-file-thumb
                     src={f.thumb_url}
-                    alt=""
                     /* Only the rows on the screen: a long list of pictures
                        decoded at once is what a phone runs out of memory on. */
                     loading="lazy"
                     decoding="async"
                     className="relative size-full object-cover"
-                    /* Bytes that are not there — a disk a rebuilt
-                         environment wiped — draw the picture's mark rather
-                         than the browser's broken frame. */
-                    onError={(e) => {
-                      e.currentTarget.style.display = 'none'
-                    }}
                   />
                 </button>
               ) : where?.brand ? (
@@ -810,11 +821,7 @@ export function DocsRows({
               ) : (
                 <span
                   className="flex size-12 shrink-0 items-center justify-center text-base font-semibold"
-                  style={{
-                    background: where ? 'var(--n-6)' : isPdf(f) ? '#e5483f' : (KIND_TINT[f.kind] ?? 'var(--n-6)'),
-                    borderRadius: 'var(--r-row)',
-                    color: '#fff',
-                  }}
+                  style={tileOf(where ? 'var(--n-6)' : isPdf(f) ? PDF_TINT : (KIND_TINT[f.kind] ?? 'var(--n-6)'))}
                 >
                   {where ? <Icon name="link" size={20} /> : isPdf(f) ? 'PDF' : <Icon name={KIND_ICON[f.kind] ?? 'doc'} size={20} />}
                 </span>
@@ -851,7 +858,11 @@ export function DocsRows({
                       ? [f.author_name, f.updated_at ? W.updated(ago(f.updated_at)) : what(f)].filter(Boolean).join(' · ')
                       : `${what(f)}${f.author_name && f.kind !== 'folder' ? ` · ${f.author_name}` : ''}`}
                     {f.template_at ? <span data-file-template>{` · ${DOC_TEMPLATE.template}`}</span> : null}
-                    {f.for_agents ? <span data-file-for-agents>{` · ${FILE_DETAIL.forAgents}`}</span> : null}
+                    {f.for_agents ? (
+                      <span
+                        data-file-for-agents
+                      >{` · ${f.for_agents_main === false ? FILE_DETAIL.agentSkill : FILE_DETAIL.forAgents}`}</span>
+                    ) : null}
                   </span>
                   {/* Where it was sent or put, and the way back there — a
                         screenshot is about the conversation it was in. */}
@@ -1100,16 +1111,12 @@ function PictureGrid({
               <Icon name="image" size={24} />
             </span>
             {f.thumb_url && (
-              <img
+              <Picture
                 data-file-thumb
                 src={f.thumb_url}
-                alt=""
                 loading="lazy"
                 decoding="async"
                 className="absolute inset-0 size-full object-cover"
-                onError={(e) => {
-                  e.currentTarget.style.display = 'none'
-                }}
               />
             )}
             {/* Its name over a shade at the foot, so it reads on any picture. */}
@@ -1329,7 +1336,7 @@ function PinnedCard({
             ) : (
               <span
                 className="flex size-6 shrink-0 items-center justify-center text-[8px] font-semibold"
-                style={{ background: isPdf(f) ? '#e5483f' : 'var(--n-6)', borderRadius: 8, color: '#fff' }}
+                style={{ ...tileOf(isPdf(f) ? PDF_TINT : 'var(--n-6)'), borderRadius: 8 }}
               >
                 {isPdf(f) ? 'PDF' : <Icon name={where ? 'link' : isImage(f) ? 'image' : 'clip'} size={12} />}
               </span>
@@ -1337,7 +1344,7 @@ function PinnedCard({
             {/* Beside its mark, as the document's own head says it. */}
             {f.for_agents && (
               <span data-file-for-agents className="flex h-6 items-center text-xs text-ink-3">
-                {FILE_DETAIL.forAgents}
+                {f.for_agents_main === false ? FILE_DETAIL.agentSkill : FILE_DETAIL.forAgents}
               </span>
             )}
             {onPin && (
@@ -1365,12 +1372,12 @@ function PinnedCard({
             {f.name}
           </button>
           {picture ? (
-            <img
+            <Picture
               src={picture}
-              alt=""
               decoding="async"
               className="min-h-px w-full flex-1 bg-sunken object-cover"
               style={{ borderRadius: 4 }}
+              lost={<span className="min-h-px w-full flex-1 bg-sunken" style={{ borderRadius: 4 }} />}
             />
           ) : lines.length > 0 ? (
             /* Whole lines, cut only at the page's foot and faded there, as a
@@ -1473,10 +1480,7 @@ export function LinkDialog({ onClose, onAdd }: { onClose: () => void; onAdd: (ur
                   <BrandIcon brand={where.brand} size={28} />
                 </span>
               ) : (
-                <span
-                  className="flex size-10 shrink-0 items-center justify-center"
-                  style={{ background: 'var(--n-6)', borderRadius: 'var(--r-row)', color: '#fff' }}
-                >
+                <span className="flex size-10 shrink-0 items-center justify-center" style={tileOf('var(--n-6)')}>
                   <Icon name="link" size={18} />
                 </span>
               ))}

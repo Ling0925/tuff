@@ -26,6 +26,12 @@ type Staged = {
   crowd: T[]
 }
 
+/** Where a day falls in a week that starts on Monday, as the project's
+    does by default: Monday 0 … Sunday 6. */
+function weekdayOf(iso: string): number {
+  return (new Date(`${iso}T12:00:00`).getDay() + 6) % 7
+}
+
 /** A day so many days from today on this machine's calendar, as `YYYY-MM-DD`. */
 function plus(iso: string, n: number): string {
   const d = new Date(`${iso}T00:00:00Z`)
@@ -389,6 +395,16 @@ test('on a phone the calendar is a list by day, opened on today', async ({ page 
   /* A row opens its task. */
   await page.locator(`[data-cal-phone-task="${s.tasks.solo.id}"]`).click()
   await expect(page).toHaveURL(new RegExp(`/calendar/${s.tasks.solo.number}$`))
+  await page.goto(`/${s.ws}/${s.slug}/calendar`)
+  /* The round plus is on the tool's bar here, as it is on a desk: an event
+     is made nowhere else on a phone. It opens on Event, Task beside it. */
+  await page.getByTestId('create-new-event').click()
+  await expect(page.getByTestId('new-event')).toBeVisible()
+  await expect(page.getByTestId('make-as-task')).toBeVisible()
+  await page.getByTestId('new-title').fill('Standup from a phone')
+  await page.getByTestId('make').click()
+  await expect(page.getByTestId('new-event')).toHaveCount(0)
+  await expect(page.locator('[data-cal-phone] [data-cal-event]', { hasText: 'Standup from a phone' })).toBeVisible()
 })
 
 /**
@@ -552,6 +568,51 @@ test('My Tasks has the same calendar, across every project', async ({ page }) =>
   await expect(page).toHaveURL(new RegExp(`/${s.slug}/tasks/${s.tasks.mine.number}`))
 })
 
+test('a project’s Calendar, pressed the first time, opens whole: the month with its tasks on its first frame, the run’s far weeks a frame after', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await login(page)
+  const s = await stage(page, Date.now())
+  /* A page of its own, nothing of the calendar remembered: its first open
+     ("about a second the first time"). */
+  await page.goto(`/${s.ws}/${s.slug}/tasks`)
+  const tab = page.locator('[data-testid="tool-calendar"]:visible, [data-testid="side-tool-calendar"]:visible').first()
+  await expect(tab).toBeVisible()
+  await watchOpening(page)
+  /* How many days the grid's first frame draws: the weeks around the view,
+     eighteen of them — not the run's hundred-odd, which made that frame a
+     long one. */
+  await page.evaluate(() => {
+    const w = window as unknown as { firstDays: number }
+    w.firstDays = 0
+    const look = () => {
+      if (document.querySelector('[data-calendar-grid]')) w.firstDays = document.querySelectorAll('[data-cal-day]').length
+      else requestAnimationFrame(look)
+    }
+    requestAnimationFrame(look)
+  })
+  const heights = await drawnWhole(page, '[data-calendar-grid]', async () => {
+    await tab.click()
+  })
+  expect(heights.length, `drawn in pieces: ${heights.join(' → ')}`).toBe(1)
+  await page.waitForTimeout(800)
+  const opened = await page.evaluate(() =>
+    (window as unknown as { __opened: () => { bareGround: number; first: string | null; changes: string[] } }).__opened(),
+  )
+  /* The tab it left stays until the month can be drawn: never the ground
+     with nothing on it, then the month, then its tasks. */
+  expect(opened.bareGround, 'frames of the ground with no grid on it').toBe(0)
+  const three = `more:${plus(s.today, 3)}=`
+  expect(opened.first?.includes(s.tasks.brief.id) || opened.first?.includes(three), opened.first ?? '').toBe(true)
+  expect(opened.changes, `first ${opened.first}`).toEqual([])
+  const firstDays = await page.evaluate(() => (window as unknown as { firstDays: number }).firstDays)
+  expect(firstDays, 'days drawn in the first frame').toBeGreaterThan(0)
+  expect(firstDays, 'days drawn in the first frame').toBeLessThanOrEqual(18 * 7)
+  await expect(page.locator(`[data-cal-day="${s.today}"][data-today]`)).toBeInViewport()
+  await expect(page).toHaveURL(new RegExp(`/${s.slug}/calendar`))
+})
+
 /** The PATCHes sent for one task, as their bodies. */
 function patchesOf(page: Page, id: string): string[] {
   const sent: string[] = []
@@ -587,12 +648,20 @@ test('a span’s end grip, carried back two days across the week, moves its due 
   /* Its last day is in the week after its first: the end is on that week's segment. */
   const end = await gripOf(page, homepage.id, 'end')
   const lastPiece = page.locator(`[data-cal-task="${homepage.id}"]`).last()
-  const before = (await lastPiece.boundingBox())!.width
+  /* The bar's whole length, every week's piece of it: which week its end
+     lands in depends on the weekday the test runs on — from a Saturday its
+     last piece is the Monday alone and the end carries back into the week
+     before — so the length is measured over all of them. */
+  const length = () =>
+    page
+      .locator(`[data-cal-task="${homepage.id}"]`)
+      .evaluateAll((pieces) => pieces.reduce((sum, el) => sum + el.getBoundingClientRect().width, 0))
+  const before = await length()
   await carry(page, end, await cellAt(page, plus(s.today, 7)), async () => {
     /* Live, before the hand lets go: the bar itself is two days shorter,
        laid out on the days it would land on. */
     await expect(lastPiece).toHaveAttribute('data-to', plus(s.today, 7))
-    const during = (await lastPiece.boundingBox())!.width
+    const during = await length()
     expect(during).toBeLessThan(before - 40)
     expect(sent.length).toBe(0)
     await expect(page.getByTestId('calendar-said')).toContainText('→')
@@ -663,6 +732,9 @@ test('a deadline opens into its day’s bar the whole width of its item, and the
       await page.getByTestId('calendar-week').click()
       await viewAnswers(page, false)
       await expect(page.locator('[data-calendar][data-scale="week"]')).toBeVisible()
+      /* The deadline is two days on: from a Saturday or a Sunday that is
+         next week, a press of the arrow away. */
+      if (weekdayOf(s.today) >= 5) await page.getByTestId('calendar-next').click()
     }
     const item = page.locator(`[data-cal-task="${s.tasks.launch.id}"]`)
     await item.hover()
@@ -698,6 +770,33 @@ test('a deadline opens into its day’s bar the whole width of its item, and the
       expect(Math.round(t.x - ground.x), said).toBe(4)
     }
   }
+})
+
+test('a finished deadline rests as a fainter one, its day’s bar hidden until the pointer is on it, and its words then in the bar’s ink', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await login(page)
+  const s = await stage(page, Date.now())
+  await page.evaluate(async (id) => {
+    const t = JSON.parse(localStorage.getItem('session') ?? '{}') as { access_token?: string }
+    const h = { authorization: `Bearer ${t.access_token}`, 'x-api-version': '1', 'content-type': 'application/json' }
+    await fetch(`/api/tasks/${id}`, { method: 'PATCH', headers: h, body: JSON.stringify({ completed: true }) })
+  }, s.tasks.launch.id)
+  await page.goto(`/${s.ws}/${s.slug}/calendar`)
+  const item = page.locator(`[data-cal-task="${s.tasks.launch.id}"]`)
+  await expect(item).toBeVisible()
+  const day = item.locator('[data-diamond-day]')
+  /* At rest: no bar, as an unfinished deadline — the author caught a
+     finished one sitting on its colour with grey words over it. */
+  await page.mouse.move(0, 0)
+  await expect.poll(() => day.evaluate((el) => getComputedStyle(el).opacity)).toBe('0')
+  await expect.poll(() => item.locator('[data-diamond-mark]').evaluate((el) => getComputedStyle(el).opacity)).toBe('0.64')
+  /* Under the pointer: the bar, fainter, and the words on it white. */
+  await item.hover()
+  await expect.poll(() => day.evaluate((el) => getComputedStyle(el).opacity)).toBe('0.64')
+  await expect.poll(() => item.evaluate((el) => getComputedStyle(el).color)).toBe('rgb(255, 255, 255)')
+  await expect.poll(() => item.locator('[data-diamond-mark]').evaluate((el) => getComputedStyle(el).opacity)).toBe('0')
 })
 
 /** How many of the month's week rows stand whole in the grid's view. */
@@ -1158,6 +1257,13 @@ test('days drawn on empty ground open the new-task window with them set, on Even
   /* Three days with nothing on them, pressed low in their cells. */
   const from = plus(s.today, 26)
   const to = plus(s.today, 28)
+  /* Their week in the middle of the grid: on some dates it is the bottom
+     row, and a press low in it lands in the band where a drag scrolls. */
+  const middle = async () => {
+    await page.locator(`[data-cal-day="${from}"]`).evaluate((el) => el.scrollIntoView({ block: 'center' }))
+    await rested(page, '[data-calendar-grid]')
+  }
+  await middle()
   const a = await cellAt(page, from)
   const b = await cellAt(page, to)
   /* A press that does not move draws nothing. */
@@ -1201,6 +1307,7 @@ test('days drawn on empty ground open the new-task window with them set, on Even
   /* Escape lets go of a drawing: no window. */
   await page.goto(`/${s.ws}/${s.slug}/calendar`)
   await expect.poll(() => weeksInView(page)).toBe(6)
+  await middle()
   await carry(page, await cellAt(page, from), await cellAt(page, to), async () => {
     await page.keyboard.press('Escape')
   })

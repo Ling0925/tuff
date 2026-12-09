@@ -669,3 +669,44 @@ test('a token copies five projects an hour, and a person in the app is not count
   assert.equal((sixth.body.error as J).code, 'rate_limited')
   assert.equal((await rest(owner.token, 'POST', `/api/projects/${project}/copy`, { name: 'In person' })).status, 201)
 })
+
+test('repeat_at through MCP: the tool takes it, setting one is refused by name and changes nothing, and null takes it off', async () => {
+  const { owner, token: wide, project } = await world()
+  const made = await rest(owner.token, 'POST', '/api/agents', { name: 'Auditor', project_ids: [project], reach: 'mcp' })
+  assert.equal(made.status, 201, JSON.stringify(made.body))
+  const agent = made.body.agent_id as string
+  const token = made.body.token as string
+  /* A person, in the app, gives it a task that runs every day at nine. */
+  const task = await rest(owner.token, 'POST', `/api/projects/${project}/tasks`, {
+    title: 'Look at the errors',
+    assignee_ids: [agent],
+    repeat: { every: 'day' },
+    repeat_at: { time: '09:00', zone: 'Europe/Paris' },
+  })
+  assert.equal(task.status, 201, JSON.stringify(task.body))
+  const id = task.body.id as string
+  const row = async () => (await db<{ repeat: unknown; repeat_at: unknown }[]>`select repeat, repeat_at from task where id = ${id}`)[0]!
+
+  /* The agent, and a person's own token, cannot set or change a time: said, and nothing changed. */
+  assert.match(await refused(token, 'update_task', { task_id: id, repeat_at: { time: '10:00' } }), /set by a person/)
+  assert.match(await refused(wide, 'update_task', { task_id: id, repeat_at: { time: '10:00' } }), /set by a person/)
+  assert.deepEqual((await row()).repeat_at, { time: '09:00', zone: 'Europe/Paris' })
+  const before = await db`select 1 from task where project_id = ${project}`
+  assert.match(
+    await refused(wide, 'create_task', {
+      project_id: project,
+      title: 'Hourly',
+      assignee_ids: [agent],
+      repeat: { every: 'day' },
+      repeat_at: { time: '00:00', hours: 1 },
+    }),
+    /set by a person/,
+  )
+  assert.equal((await db`select 1 from task where project_id = ${project}`).length, before.length)
+  /* The shape is the endpoint's: a time it cannot read is refused before anything is asked. */
+  await refused(token, 'update_task', { task_id: id, repeat_at: { time: '9am' } })
+
+  /* Taking it off is anybody's who may edit the task, and leaves the days. */
+  await ok(token, 'update_task', { task_id: id, repeat_at: null })
+  assert.deepEqual({ ...(await row()) }, { repeat: { every: 'day' }, repeat_at: null })
+})

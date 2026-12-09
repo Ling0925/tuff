@@ -53,6 +53,8 @@ export const site = [
   '/refunds',
   '/fr',
   '/fr/*',
+  '/pt',
+  '/pt/*',
   '/signin',
   '/signup',
   '/forgot',

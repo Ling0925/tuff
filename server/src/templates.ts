@@ -1,6 +1,6 @@
 import type { z } from 'zod'
 import type { Priority, ProjectTemplate } from '@tracker/shared-schema'
-import type { Language } from './words.js'
+import { type Language } from './words.js'
 
 /** The body shape every written thing in the product shares. */
 export const doc = (...paragraphs: string[]) => ({
@@ -151,7 +151,7 @@ export const SAMPLE: Sample = {
     body: [
       'Tasks hold the work. Each list is a stage — Backlog, Todo, In Progress, In Review, Done — and a task moves through them. Switch between the list and the board at the top of Tasks.',
       'Chat is the project’s channel. Mention a task with # and a person with @.',
-      'Docs hold documents like this one, files you upload and links.',
+      'Files holds documents like this one, uploads and links.',
       'Announcements are for news and decisions everyone on the project should see.',
       'This is a sample. Delete it from the bar at the top of the project when you’re done.',
     ],
@@ -169,7 +169,7 @@ export const SAMPLE: Sample = {
     { ago: 2, text: 'The layout is done. Copy next, then a review with everyone on Thursday.' },
   ],
   comments: [
-    { task: 'Redesign the pricing page', ago: 28, text: 'Layout draft is in Docs. Copy is the next part.' },
+    { task: 'Redesign the pricing page', ago: 28, text: 'Layout draft is in Files. Copy is the next part.' },
     {
       task: 'Fix the sign-in button on small screens',
       ago: 5,
@@ -214,24 +214,7 @@ export const LABELS_FR: Record<Label, string> = {
   Improvement: 'Amélioration',
 }
 
-/** The lists and labels a new project starts with, in Simplified Chinese. */
-export const LISTS_ZH: Record<List, string> = {
-  Backlog: '待办池',
-  Todo: '待办',
-  'In Progress': '进行中',
-  'In Review': '评审中',
-  Done: '已完成',
-  Canceled: '已取消',
-}
-
-export const LABELS_ZH: Record<Label, string> = {
-  Bug: '缺陷',
-  Feature: '功能',
-  Improvement: '改进',
-}
-
-export const listName = (name: string, language: Language): string =>
-  language === 'fr' ? (LISTS_FR[name as List] ?? name) : language === 'zh' ? (LISTS_ZH[name as List] ?? name) : name
+export const listName = (name: string, language: Language): string => STARTING[language]?.lists[name as List] ?? name
 
 /**
  * A template's first tasks and its document in French, keyed by the
@@ -285,54 +268,6 @@ export const TEMPLATES_FR: Record<
     doc: {
       name: 'Objectif du sprint',
       body: ['La seule chose à laquelle sert ce sprint.', 'À quoi ressemble « terminé ».', 'Ce que nous laissons pour la prochaine fois.'],
-    },
-  },
-}
-
-/** The same first tasks and documents in Simplified Chinese, keyed the same way. */
-export const TEMPLATES_ZH: typeof TEMPLATES_FR = {
-  launch: {
-    tasks: {
-      'Write the launch brief': '撰写发布简报',
-      'Set the launch date': '确定发布日期',
-      'Invite the team to this project': '邀请团队加入此项目',
-      'List what has to be ready': '列出必须准备就绪的事项',
-      'Draft the announcement': '起草发布公告',
-      'Plan the launch day': '规划发布当天',
-      'Review the results a week after': '发布一周后复盘结果',
-    },
-    doc: {
-      name: '发布简报',
-      body: ['我们要发布什么，以及面向谁。', '日期，以及到那时必须完成的事项。', '如何判断发布是否成功。'],
-    },
-  },
-  client: {
-    tasks: {
-      'Hold the kick-off call': '召开启动会',
-      'Write the scope and the timeline': '撰写范围和时间计划',
-      'Share the plan with the client': '与客户分享计划',
-      'Make the first draft': '制作第一版草稿',
-      'Collect the client’s feedback': '收集客户反馈',
-      'Deliver the final version': '交付最终版本',
-      'Send the invoice': '发送发票',
-    },
-    doc: {
-      name: '范围和时间计划',
-      body: ['客户的要求，尽量使用他们的原话。', '包含什么，不包含什么。', '日期，以及由谁验收。'],
-    },
-  },
-  sprint: {
-    tasks: {
-      'Plan the sprint': '规划迭代',
-      'Write the sprint goal': '撰写迭代目标',
-      'Sort the backlog': '整理待办池',
-      'Check in with the team mid-sprint': '迭代中期与团队检查进度',
-      'Review what shipped': '回顾已交付的内容',
-      'Hold the retrospective': '召开复盘会',
-    },
-    doc: {
-      name: '迭代目标',
-      body: ['这次迭代唯一要达成的目标。', '「完成」是什么样子。', '哪些内容留给下一次。'],
     },
   },
 }
@@ -450,7 +385,7 @@ export const SAMPLE_FR: Sample = {
     body: [
       'Les tâches portent le travail. Chaque liste est une étape — Backlog, À faire, En cours, En revue, Terminé — et une tâche passe de l’une à l’autre. Passez de la liste au tableau en haut de Tâches.',
       'Discussion est le canal du projet. Mentionnez une tâche avec # et une personne avec @.',
-      'Documents réunit les documents comme celui-ci, les fichiers importés et les liens.',
+      'Fichiers réunit les documents comme celui-ci, les importations et les liens.',
       'Annonces sert aux nouvelles et aux décisions que tout le monde sur le projet doit voir.',
       'Ceci est un exemple. Supprimez-le depuis la barre en haut du projet quand vous aurez terminé.',
     ],
@@ -472,7 +407,7 @@ export const SAMPLE_FR: Sample = {
     { ago: 2, text: 'La mise en page est terminée. Les textes ensuite, puis une relecture avec tout le monde jeudi.' },
   ],
   comments: [
-    { task: 'Refondre la page de tarifs', ago: 28, text: 'L’esquisse est dans Documents. Les textes sont la prochaine étape.' },
+    { task: 'Refondre la page de tarifs', ago: 28, text: 'L’esquisse est dans Fichiers. Les textes sont la prochaine étape.' },
     {
       task: 'Corriger le bouton de connexion sur petit écran',
       ago: 5,
@@ -486,7 +421,291 @@ export const SAMPLE_FR: Sample = {
   },
 }
 
-/** The sample in Simplified Chinese, in the same states and with its tasks named the way the chat and the comments find them. */
+/* ------------------------------------------------------- in Portuguese */
+
+/*
+ * What a project starts with, for somebody who reads Portuguese.
+ * As the French above: chosen once, by whoever
+ * makes the project, and the project's own text after. The sample's tasks
+ * are named in its chat and comments by their Portuguese titles, as the
+ * French's are.
+ */
+export const LISTS_PT: Record<List, string> = {
+  Backlog: 'Backlog',
+  Todo: 'A fazer',
+  'In Progress': 'Em andamento',
+  'In Review': 'Em revisão',
+  Done: 'Concluído',
+  Canceled: 'Cancelado',
+}
+
+export const LABELS_PT: Record<Label, string> = {
+  Bug: 'Bug',
+  Feature: 'Recurso',
+  Improvement: 'Melhoria',
+}
+
+export const TEMPLATES_PT: Record<
+  z.infer<typeof ProjectTemplate>,
+  { readonly tasks: Readonly<Record<string, string>>; readonly doc: { readonly name: string; readonly body: readonly string[] } }
+> = {
+  launch: {
+    tasks: {
+      'Write the launch brief': 'Escrever o briefing do lançamento',
+      'Set the launch date': 'Definir a data de lançamento',
+      'Invite the team to this project': 'Convidar a equipe para este projeto',
+      'List what has to be ready': 'Listar o que precisa estar pronto',
+      'Draft the announcement': 'Rascunhar o comunicado',
+      'Plan the launch day': 'Planejar o dia do lançamento',
+      'Review the results a week after': 'Avaliar os resultados uma semana depois',
+    },
+    doc: {
+      name: 'Briefing do lançamento',
+      body: ['O que estamos lançando e para quem.', 'A data e o que precisa estar pronto até lá.', 'Como vamos saber que deu certo.'],
+    },
+  },
+  client: {
+    tasks: {
+      'Hold the kick-off call': 'Fazer a reunião de kickoff',
+      'Write the scope and the timeline': 'Escrever o escopo e o cronograma',
+      'Share the plan with the client': 'Compartilhar o plano com o cliente',
+      'Make the first draft': 'Fazer a primeira versão',
+      'Collect the client’s feedback': 'Reunir o feedback do cliente',
+      'Deliver the final version': 'Entregar a versão final',
+      'Send the invoice': 'Enviar a fatura',
+    },
+    doc: {
+      name: 'Escopo e cronograma',
+      body: ['O que o cliente pediu, com as palavras dele.', 'O que está incluído e o que não está.', 'As datas e quem aprova.'],
+    },
+  },
+  sprint: {
+    tasks: {
+      'Plan the sprint': 'Planejar o sprint',
+      'Write the sprint goal': 'Escrever o objetivo do sprint',
+      'Sort the backlog': 'Organizar o backlog',
+      'Check in with the team mid-sprint': 'Alinhar com a equipe no meio do sprint',
+      'Review what shipped': 'Revisar o que foi entregue',
+      'Hold the retrospective': 'Fazer a retrospectiva',
+    },
+    doc: {
+      name: 'Objetivo do sprint',
+      body: ['A única coisa para a qual este sprint existe.', 'Como fica quando está concluído.', 'O que vamos deixar para a próxima vez.'],
+    },
+  },
+}
+
+export const SAMPLE_PT: Sample = {
+  name: 'Projeto de exemplo',
+  description: 'Um exemplo para você explorar. Exclua quando terminar.',
+  tasks: [
+    {
+      title: 'Reunir feedback dos primeiros usuários',
+      list: 'Backlog',
+      label: 'Improvement',
+      body: [
+        'Converse com cinco pessoas que se cadastraram na primeira semana. O que elas tentaram primeiro e onde pararam?',
+        'Escreva o que você ouvir em um documento deste projeto, um título por pessoa, e coloque o link aqui.',
+      ],
+    },
+    {
+      title: 'Testar uma versão escura da página inicial',
+      list: 'Backlog',
+      label: 'Feature',
+      priority: 'low',
+      body: [
+        'Um experimento rápido, sem redesenhar nada: a mesma página com fundo escuro, para ver se as capturas de tela ficam mais legíveis.',
+      ],
+    },
+    {
+      title: 'Corrigir o botão de entrar em telas pequenas',
+      list: 'Todo',
+      label: 'Bug',
+      priority: 'high',
+      dueIn: 1,
+      body: [
+        'Em celulares com menos de 360 pixels de largura, o botão passa da borda da tela.',
+        'Teste no menor iPhone e em um Android mais antigo antes de fechar esta tarefa.',
+      ],
+    },
+    {
+      title: 'Escrever as notas da versão',
+      list: 'Todo',
+      priority: 'medium',
+      dueIn: 3,
+      body: [
+        'Curtas e simples: o que mudou e por que isso importa para quem lê.',
+        'Comece pela nova página de preços e depois liste as correções menores.',
+      ],
+    },
+    {
+      title: 'Planejar o próximo sprint',
+      list: 'Todo',
+      dueIn: 7,
+      body: [
+        'Revisem o backlog juntos e escolham o que cabe em duas semanas.',
+        'O que estiver sem responsável no fim da reunião volta para o backlog.',
+      ],
+    },
+    {
+      title: 'Redesenhar a página de preços',
+      list: 'In Progress',
+      label: 'Feature',
+      priority: 'high',
+      dueIn: 2,
+      body: [
+        'Três planos lado a lado, com o preço anual abaixo do mensal.',
+        'A página deve caber em uma tela de notebook. As perguntas que as pessoas fazem vão para um FAQ abaixo dos planos.',
+      ],
+      parts: [{ title: 'Rascunhar o layout', done: true }, { title: 'Escrever os textos' }, { title: 'Revisar com a equipe' }],
+    },
+    {
+      title: 'Atualizar a central de ajuda',
+      list: 'In Progress',
+      label: 'Improvement',
+      priority: 'medium',
+      dueIn: -1,
+      body: [
+        'Três artigos ainda mostram os preços antigos. Substitua as capturas de tela e os valores.',
+        'Esta está um dia atrasada — pode sair junto com as notas da versão.',
+      ],
+    },
+    {
+      title: 'Configurar o projeto',
+      list: 'Done',
+      doneDaysAgo: 3,
+      body: ['Listas, etiquetas e o chat da equipe. Todos que trabalham no lançamento estão no projeto.'],
+    },
+    {
+      title: 'Escolher a paleta de cores',
+      list: 'Done',
+      label: 'Feature',
+      doneDaysAgo: 2,
+      body: ['Uma cor de destaque, dois cinzas e um vermelho para erros. Os valores estão no arquivo de design.'],
+    },
+    {
+      title: 'Mudar o blog para o novo domínio',
+      list: 'Done',
+      doneDaysAgo: 1,
+      body: ['Os endereços antigos redirecionam para os novos, então os links que as pessoas compartilharam continuam funcionando.'],
+    },
+    {
+      title: 'Adicionar um chat ao vivo no site',
+      list: 'Canceled',
+      label: 'Feature',
+      doneDaysAgo: 4,
+      body: ['Deixado de lado por enquanto: um e-mail respondido em até um dia basta no nosso tamanho.'],
+    },
+  ],
+  doc: {
+    name: 'Como este projeto está organizado',
+    body: [
+      'As tarefas guardam o trabalho. Cada lista é uma etapa — Backlog, A fazer, Em andamento, Em revisão, Concluído — e uma tarefa passa por elas. Alterne entre a lista e o quadro no topo de Tarefas.',
+      'O Chat é o canal do projeto. Mencione uma tarefa com # e uma pessoa com @.',
+      'Arquivos reúne documentos como este, uploads e links.',
+      'Comunicados servem para notícias e decisões que todos no projeto devem ver.',
+      'Este é um exemplo. Exclua pela barra no topo do projeto quando terminar.',
+    ],
+  },
+  chat: [
+    { ago: 50, text: 'Bom dia! Começando hoje o redesenho da página de preços.' },
+    { ago: 49, text: 'O plano e as etapas estão aqui:', task: 'Redesenhar a página de preços' },
+    {
+      ago: 30,
+      text: 'O preço anual vem primeiro ou o mensal?',
+      reply: { ago: 29, text: 'O mensal primeiro e o anual embaixo — como está no rascunho do layout.' },
+    },
+    {
+      ago: 26,
+      text: 'Antes de terça:',
+      list: ['Textos dos três planos', 'Novas capturas de tela para a central de ajuda', 'Notas da versão'],
+    },
+    { ago: 6, text: 'Uma coisa rápida antes do almoço —', task: 'Corrigir o botão de entrar em telas pequenas' },
+    { ago: 2, text: 'O layout está pronto. Agora os textos, depois uma revisão com todo mundo na quinta.' },
+  ],
+  comments: [
+    { task: 'Redesenhar a página de preços', ago: 28, text: 'O rascunho do layout está em Arquivos. Os textos são a próxima etapa.' },
+    {
+      task: 'Corrigir o botão de entrar em telas pequenas',
+      ago: 5,
+      text: 'Reproduzido em uma tela de 320 pixels. O espaçamento é fixo, não relativo.',
+    },
+    { task: 'Atualizar a central de ajuda', ago: 20, text: 'Dois dos três artigos estão prontos.' },
+  ],
+  post: {
+    title: 'A nova página de preços entra no ar na semana que vem',
+    body: ['Vamos lançar a nova página de preços na próxima terça.', 'O que falta está em Em andamento, no quadro.'],
+  },
+}
+
+/**
+ * Each language's, for the routes that make a project; null for English,
+ * which is the shared schema's own words. Last, as it names everything above.
+ */
+/* ------------------------------------------------------- in Chinese */
+
+export const LISTS_ZH: Record<List, string> = {
+  Backlog: '待办池',
+  Todo: '待办',
+  'In Progress': '进行中',
+  'In Review': '评审中',
+  Done: '已完成',
+  Canceled: '已取消',
+}
+
+export const LABELS_ZH: Record<Label, string> = {
+  Bug: '缺陷',
+  Feature: '功能',
+  Improvement: '改进',
+}
+
+export const TEMPLATES_ZH: typeof TEMPLATES_FR = {
+  launch: {
+    tasks: {
+      'Write the launch brief': '撰写发布简报',
+      'Set the launch date': '确定发布日期',
+      'Invite the team to this project': '邀请团队加入此项目',
+      'List what has to be ready': '列出必须准备就绪的事项',
+      'Draft the announcement': '起草发布公告',
+      'Plan the launch day': '规划发布当天',
+      'Review the results a week after': '发布一周后复盘结果',
+    },
+    doc: {
+      name: '发布简报',
+      body: ['我们要发布什么，以及面向谁。', '日期，以及到那时必须完成的事项。', '如何判断发布是否成功。'],
+    },
+  },
+  client: {
+    tasks: {
+      'Hold the kick-off call': '召开启动会',
+      'Write the scope and the timeline': '撰写范围和时间计划',
+      'Share the plan with the client': '与客户分享计划',
+      'Make the first draft': '制作第一版草稿',
+      'Collect the client’s feedback': '收集客户反馈',
+      'Deliver the final version': '交付最终版本',
+      'Send the invoice': '发送发票',
+    },
+    doc: {
+      name: '范围和时间计划',
+      body: ['客户的要求，尽量使用他们的原话。', '包含什么，不包含什么。', '日期，以及由谁验收。'],
+    },
+  },
+  sprint: {
+    tasks: {
+      'Plan the sprint': '规划迭代',
+      'Write the sprint goal': '撰写迭代目标',
+      'Sort the backlog': '整理待办池',
+      'Check in with the team mid-sprint': '迭代中期与团队检查进度',
+      'Review what shipped': '回顾已交付的内容',
+      'Hold the retrospective': '召开复盘会',
+    },
+    doc: {
+      name: '迭代目标',
+      body: ['这次迭代唯一要达成的目标。', '「完成」是什么样子。', '哪些内容留给下一次。'],
+    },
+  },
+}
+
 export const SAMPLE_ZH: Sample = {
   name: '示例项目',
   description: '用于四处看看的示例。看完后删除即可。',
@@ -603,4 +822,14 @@ export const SAMPLE_ZH: Sample = {
     title: '新定价页下周上线',
     body: ['我们将在下周二上线新的定价页。', '剩余工作都在看板的「进行中」。'],
   },
+}
+
+export const STARTING: Record<
+  Language,
+  { lists: Record<List, string>; labels: Record<Label, string>; templates: typeof TEMPLATES_FR; sample: Sample } | null
+> = {
+  en: null,
+  fr: { lists: LISTS_FR, labels: LABELS_FR, templates: TEMPLATES_FR, sample: SAMPLE_FR },
+  pt: { lists: LISTS_PT, labels: LABELS_PT, templates: TEMPLATES_PT, sample: SAMPLE_PT },
+  zh: { lists: LISTS_ZH, labels: LABELS_ZH, templates: TEMPLATES_ZH, sample: SAMPLE_ZH },
 }

@@ -1,3 +1,4 @@
+import { askedOf, type Asked } from './newTaskLink.js'
 import { useCallback, useEffect, useState } from 'react'
 import { leaveFor } from './host.js'
 
@@ -26,6 +27,9 @@ export type Route =
       tab?: string
       /** `calendar` for its calendar. The list when absent. */
       mode?: string
+      /** `/new?title=…`: the new-task window, filled in, over this screen.
+          Read once and settled with `replace`. */
+      making?: Asked
     }
   | { view: 'search'; q?: string }
   | { view: 'notifications' }
@@ -133,7 +137,58 @@ export type Route =
        * somebody the link should show them Doing.
        */
       list?: string
+      /**
+       * The project's time log, a page under its settings — and which days
+       * and whose it is narrowed to.
+       */
+      timeLog?: TimeSpan
+      /** `/tasks/new?title=…`: the new-task window, filled in, over the
+          project's tasks. Read once and
+          settled with `replace`; `format` never writes it. */
+      making?: Asked
     }
+
+/**
+ * The days and the person a project's time log is narrowed to, as the
+ * address says them. `range` is one of the
+ * presets (This month when absent); `from` and `to` are a custom stretch,
+ * both days counted; `who` one person's entries.
+ */
+export type TimeSpan = { range?: string; from?: string; to?: string; who?: string }
+export const TIME_RANGES = ['this-week', 'last-week', 'this-month', 'last-month', 'custom'] as const
+const A_DAY = /^\d{4}-\d{2}-\d{2}$/
+const AN_ACTOR = /^[0-9a-f-]{36}$/i
+/** What the address says of the time log, a day that is not one read as nothing said. */
+function timeSpanOf(q: URLSearchParams): TimeSpan {
+  const day = (k: string) => {
+    const v = q.get(k) ?? ''
+    return A_DAY.test(v) && !Number.isNaN(new Date(`${v}T00:00:00`).getTime()) ? v : undefined
+  }
+  const from = day('from')
+  const to = day('to')
+  const range = q.get('range') ?? ''
+  const who = q.get('who') ?? ''
+  const custom = from && to && from <= to
+  return {
+    ...(custom
+      ? { from, to }
+      : (TIME_RANGES as readonly string[]).includes(range) && range !== 'custom' && range !== 'this-month'
+        ? { range }
+        : {}),
+    ...(AN_ACTOR.test(who) ? { who } : {}),
+  }
+}
+/** The query the time log's address carries — nothing for This month and everyone. */
+function timeSpanSaid(t: TimeSpan): string {
+  const q = new URLSearchParams()
+  if (t.from && t.to) {
+    q.set('from', t.from)
+    q.set('to', t.to)
+  } else if (t.range && t.range !== 'this-month' && t.range !== 'custom') q.set('range', t.range)
+  if (t.who) q.set('who', t.who)
+  const said = q.toString()
+  return said ? `?${said}` : ''
+}
 
 /**
  * The ten names the app uses where a project's would go.
@@ -165,6 +220,8 @@ const sharedOf = (q: URLSearchParams): SharedKind => {
 const sharedSaid = (k: SharedKind) => `/shared${k === 'media' ? '' : `?kind=${k}`}`
 
 const SCREENS = ['notifications', 'members', 'chat', 'settings', 'search', 'projects', 'more', 'admin', 'account', 'instance']
+/** The new-task window's word in an address. */
+const NEW = 'new'
 
 /**
  * What the address calls things, and what the app calls them.
@@ -179,6 +236,16 @@ const idOf = new Map<string, string>()
 const numberOf = new Map<string, number>()
 const slugOf = new Map<string, string>()
 const listeners = new Set<() => void>()
+
+/*
+ * Every move somebody makes, counted: a press that goes somewhere — even to
+ * where they already are — Back and Forward, and the app saying the place
+ * again when that changes the address. A press still waiting to go (a
+ * room's, `pressRoom` in `ui/app/useAppPlace.ts`) reads it to know it was
+ * overtaken, and does not push itself over where somebody went after it.
+ */
+let moves = 0
+export const movesMade = (): number => moves
 
 /*
  * The way a project's tasks were last looked at, on this device — list,
@@ -213,19 +280,24 @@ function overKeptMode(r: Route): Route {
   return r
 }
 
+/* The address a step was taken from, kept on the step: what `back` in
+   `useRoute` reads to tell a close that is a step back from one that is not. */
+const cameFrom = (): { from: string } => ({ from: location.pathname + location.search })
+
 /**
  * Somewhere new, from outside the shell — what `go` does inside it, for the
  * one place that moves the screen without owning it: a task made in the
  * window opens itself, whichever button the window came from.
  */
 export function goTo(to: Route): void {
+  moves++
   const r = overKeptMode(to)
   const next = withBeside(format(r))
   if (next === location.pathname + location.search) return
   /* From a workspace's own domain, another workspace is usetuff.com's. */
   const away = leaveFor(next)
   if (away) return location.assign(away)
-  history.pushState(null, '', next)
+  history.pushState(cameFrom(), '', next)
   noteMode(parse(next))
   for (const said of listeners) said()
 }
@@ -243,6 +315,7 @@ export function followHere(href: string): boolean {
     return false
   }
   if (at.origin !== location.origin) return false
+  moves++
   /* Only a message's address, and only inside the app's own shell: a
      public document drawn with nobody routing would go nowhere. */
   if (listeners.size === 0 || parse(at.href).view !== 'chat') return false
@@ -288,7 +361,9 @@ export function forget(): void {
 /** The workspace the address is asking for, which may not be the open one. */
 export function askedFor(url: string = location.href): string {
   const [, a] = new URL(url, location.origin).pathname.split('/')
-  return a && !SCREENS.includes(a) && a !== '' ? a : ''
+  /* `/new` is the new-task window's, never a workspace: the database refuses
+     it as one (`workspace_slug_allowed`). */
+  return a && !SCREENS.includes(a) && a !== '' && a !== NEW ? a : ''
 }
 
 /** One place that knows the shapes, so parse and format cannot disagree. */
@@ -304,8 +379,12 @@ export function parse(url: string): Route {
    * sent before there was one, and it still means the search screen.
    */
   const [, one, two, three, four, five] = u.pathname.split('/')
-  const [a, b, c, d] = SCREENS.includes(one ?? '') ? [one, two, three, four] : [two, three, four, five]
   const q = u.searchParams
+  /* A new task from a link with no project.
+     First and alone, where no workspace can be called `new`; after a
+     workspace it would be a project's name, which `new` may be. */
+  if (one === NEW && !two) return { view: 'my', making: askedOf(q) }
+  const [a, b, c, d] = SCREENS.includes(one ?? '') ? [one, two, three, four] : [two, three, four, five]
 
   if (a === 'search') return { view: 'search', ...(q.get('q') ? { q: q.get('q')! } : {}) }
   if (a === 'notifications') return { view: 'notifications' }
@@ -341,6 +420,16 @@ export function parse(url: string): Route {
     const [first, second] = [id(c), id(d)]
     if (first && second) return { view: 'chat', roomId: room, threadId: first, messageId: second }
     return { view: 'chat', roomId: room, ...(first ? { messageId: first } : {}) }
+  }
+  /* And into a project: its tasks, with the window over them. `new` is
+     never a task's number, so it is read here and nowhere else. */
+  if (a && b === 'tasks' && c === NEW && !d) {
+    const id = idOf.get(a)
+    return { view: 'projects', ...(id ? { projectId: id } : { unknown: a }), tool: 'tasks', making: askedOf(q) }
+  }
+  if (a && b === 'settings' && c === 'time') {
+    const id = idOf.get(a)
+    return { view: 'projects', ...(id ? { projectId: id } : { unknown: a }), tool: 'settings', timeLog: timeSpanOf(q) }
   }
   if (a) {
     const id = idOf.get(a)
@@ -501,6 +590,8 @@ export function format(r: Route): string {
           : r.tool === 'files' && r.kind
             ? r.kind.replace(/^folder:(\d+)$/, 'folder/$1')
             : undefined)
+      /* The time log, under the project's settings. */
+      if (r.tool === 'settings' && r.timeLog) return `${[here, project, 'settings', 'time'].join('/')}${timeSpanSaid(r.timeLog)}`
       const path = [here, project, r.tool, object].filter(Boolean).join('/')
       if (r.tool === 'messages' && r.objectId && r.shared) return `${path}${sharedSaid(r.shared)}`
       /* Files' Type filter, over the top level or a folder — not over a
@@ -565,6 +656,7 @@ export function useRoute(): {
   route: Route
   go: (r: Route) => void
   replace: (r: Route) => void
+  back: (r: Route) => void
 } {
   const [route, setRoute] = useState<Route>(() => {
     const r = parse(location.href)
@@ -573,17 +665,25 @@ export function useRoute(): {
   })
 
   useEffect(() => {
+    /* The same place said again keeps the route it had: Back off a run's
+       window (`?run=`, which `parse` does not read) is the task it was over,
+       and a new route object would draw that screen again under the reader. */
     const again = () => {
       const r = parse(location.href)
       noteMode(r)
-      setRoute(r)
+      setRoute((was) => (JSON.stringify(was) === JSON.stringify(r) ? was : r))
     }
-    window.addEventListener('popstate', again)
+    /* Back and Forward are moves; a name becoming readable is not. */
+    const back = () => {
+      moves++
+      again()
+    }
+    window.addEventListener('popstate', back)
     /* And when a name the address used becomes readable. The address does
        not change; what it means does. */
     listeners.add(again)
     return () => {
-      window.removeEventListener('popstate', again)
+      window.removeEventListener('popstate', back)
       listeners.delete(again)
     }
   }, [])
@@ -602,28 +702,50 @@ export function useRoute(): {
    * test is the address and not the object that was passed in.
    */
   const go = useCallback((to: Route) => {
+    moves++
     const next = withBeside(format(overKeptMode(to)))
     if (next === location.pathname + location.search) return
     /* A path into another workspace from a workspace's own domain is a full
        navigation to the same path at usetuff.com. */
     const away = leaveFor(next)
     if (away) return location.assign(away)
-    history.pushState(null, '', next)
+    history.pushState(cameFrom(), '', next)
     const r = parse(next)
     noteMode(r)
     setRoute(r)
   }, [])
 
+  /*
+   * Closing something — a task back to its list — is a step back when the
+   * list is the step it was opened from. It was a step forward to the
+   * list, so Back after it opened the task again, and the history read
+   * list, task, list (issue 3 on the public repository). Opened from
+   * anywhere else — a link, a notification, the next task — it is a step
+   * to the list, as before.
+   */
+  const back = useCallback(
+    (to: Route) => {
+      const next = withBeside(format(overKeptMode(to)))
+      if ((history.state as { from?: string } | null)?.from === next) {
+        history.back()
+        return
+      }
+      go(to)
+    },
+    [go],
+  )
+
   const replace = useCallback((r: Route) => {
-    const next = withBeside(format(r))
+    const next = withRun(withBeside(format(r)))
     if (next === location.pathname + location.search) return
+    moves++
     history.replaceState(null, '', next)
     const now = parse(next)
     noteMode(now)
     setRoute(now)
   }, [])
 
-  return { route, go, replace }
+  return { route, go, replace, back }
 }
 
 /*
@@ -678,6 +800,78 @@ export function useBeside(): string | null {
     return () => {
       window.removeEventListener('popstate', again)
       besideHeard.delete(again)
+      listeners.delete(again)
+    }
+  }, [])
+  return id
+}
+
+/*
+ * A run over its task.
+ *
+ * `?run=<runId>` is about the screen, not the window: opening it is a step
+ * in the history, so Back closes it, and it does not travel — a move made
+ * with `go` drops it. Only `replace`, the same place said more precisely,
+ * keeps it. Like `?beside=`, `format` does not know it; these do.
+ */
+const runHeard = new Set<() => void>()
+const sayRun = () => {
+  for (const said of runHeard) said()
+}
+
+/** The run the address holds open over its task, if any. */
+export function runOf(url: string = location.href): string | null {
+  const id = new URL(url, location.origin).searchParams.get('run')
+  return id && ROOM_ID.test(id) ? id.toLowerCase() : null
+}
+
+/** An address the app settles on in place, with the run still over it when it is the same path. */
+function withRun(path: string): string {
+  const id = runOf()
+  if (!id) return path
+  const u = new URL(path, location.origin)
+  if (u.pathname !== location.pathname) return path
+  u.searchParams.set('run', id)
+  return u.pathname + u.search
+}
+
+/** Open a run over the task on the screen: a step in the history. */
+export function openRun(id: string): void {
+  if (runOf() === id) return
+  const u = new URL(location.href)
+  u.searchParams.set('run', id)
+  history.pushState({ run: id }, '', u.pathname + u.search + u.hash)
+  sayRun()
+}
+
+/**
+ * Close it: back, when it was opened here — so the history holds no step
+ * forward into it — or in place, when the address arrived with it.
+ */
+export function closeRun(): void {
+  const id = runOf()
+  if (!id) return
+  if ((history.state as { run?: string } | null)?.run === id) {
+    history.back()
+    return
+  }
+  const u = new URL(location.href)
+  u.searchParams.delete('run')
+  history.replaceState(history.state, '', u.pathname + u.search + u.hash)
+  sayRun()
+}
+
+/** The run open over the task, read again whenever the address moves. */
+export function useRunOpen(): string | null {
+  const [id, setId] = useState(() => runOf())
+  useEffect(() => {
+    const again = () => setId(runOf())
+    window.addEventListener('popstate', again)
+    runHeard.add(again)
+    listeners.add(again)
+    return () => {
+      window.removeEventListener('popstate', again)
+      runHeard.delete(again)
       listeners.delete(again)
     }
   }, [])

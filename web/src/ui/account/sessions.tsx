@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect } from 'react'
+import { useState, useCallback, useEffect, useRef } from 'react'
 import { onHost } from '../../data/host.js'
 import { edition } from '../../edition.jsx'
 import { dayMonth, HEADS, MORE, SAYS } from '../../data/words.js'
@@ -113,13 +113,28 @@ export function Sessions() {
     return got ? [...got.filter((s) => s.current), ...got.filter((s) => !s.current)] : null
   })
   const [busy, setBusy] = useState(false)
-
-  const load = useCallback(async () => {
-    const got = (await ahead<{ sessions: Session[] }>('/sessions')).sessions
+  /*
+   * The last read asked is the one drawn, and a read after an ending is
+   * asked anew (`again`).
+   *
+   * The screen opens on the last answer while the door's read is still on
+   * its way, so a line could be ended before that read came back. The read
+   * after the ending joined it, and it answered with the line still in: the
+   * line came back and stayed, on a slow server every time.
+   */
+  const asked = useRef(0)
+  const load = useCallback(async (again = false) => {
+    const n = ++asked.current
+    const got = (await ahead<{ sessions: Session[] }>('/sessions', again)).sessions
+    if (n !== asked.current) return
     // This device first; the rest newest first, as they came.
     setRows([...got.filter((s) => s.current), ...got.filter((s) => !s.current)])
   }, [])
   useEffect(() => void load().catch(() => setRows([])), [load])
+  /* A press makes every read already asked one that is not drawn. */
+  const ending = () => {
+    asked.current++
+  }
   const others = (rows ?? []).filter((s) => !s.current).length
 
   return (
@@ -133,9 +148,10 @@ export function Sessions() {
             onClick={async () => {
               setBusy(true)
               // Gone from the list at the press; the server's answer agrees.
+              ending()
               setRows((had) => (had ?? []).filter((s) => s.current))
               await api('/sessions', { method: 'DELETE' }).catch(() => undefined)
-              await load().catch(() => undefined)
+              await load(true).catch(() => undefined)
               setBusy(false)
             }}
             className="inline-flex h-8 shrink-0 items-center rounded-full px-4 text-sm font-medium transition-transform active:scale-[0.97] disabled:opacity-40"
@@ -151,7 +167,11 @@ export function Sessions() {
           {(rows ?? []).map((s, i) => (
             <div key={s.id} className="contents">
               {i > 0 && <Hairline inset={16} />}
-              <div data-session data-current={s.current || undefined} className="group flex min-h-[56px] items-center gap-3 px-4 py-3">
+              <div
+                data-session={s.id}
+                data-current={s.current || undefined}
+                className="group flex min-h-[56px] items-center gap-3 px-4 py-3"
+              >
                 <div className="flex min-w-px flex-1 flex-col gap-1">
                   <span className="truncate text-base text-ink">{deviceOf(s.user_agent)}</span>
                   <span className="truncate text-sm" style={{ color: s.current ? 'var(--accent)' : 'var(--ink-3)' }}>
@@ -163,9 +183,10 @@ export function Sessions() {
                     <button
                       data-testid="end-session"
                       onClick={async () => {
+                        ending()
                         setRows((had) => (had ?? []).filter((r) => r.id !== s.id))
                         await api(`/sessions/${s.id}`, { method: 'DELETE' }).catch(() => undefined)
-                        await load().catch(() => undefined)
+                        await load(true).catch(() => undefined)
                       }}
                       className="text-sm text-ink-3"
                     >
@@ -223,7 +244,14 @@ const unreadCount = () =>
 
 function OnThisBrowser() {
   const [key, setKey] = useState<string | null>(() => known<{ key: string | null }>('/push')?.key ?? null)
-  const [devices, setDevices] = useState<{ id: string; said: string | null }[]>([])
+  /* The other machines from the same read the screen waited for (`warmPush`),
+     so their rows are drawn with the rest: started empty, they arrived a
+     beat after the screen and pushed everything under them down — 45
+     pixels a device, in every full browser run where another test had left
+     one on the account. */
+  const [devices, setDevices] = useState<{ id: string; said: string | null }[]>(
+    () => known<{ devices?: { id: string; said: string | null }[] }>('/push')?.devices ?? [],
+  )
   const [state, setState] = useState<PushState | null>(() => recall<PushState>('push:state'))
   const [drew, setDrew] = useState<Drew | null>(null)
   const [busy, setBusy] = useState(false)
@@ -231,6 +259,7 @@ function OnThisBrowser() {
   const load = useCallback(async () => {
     const r = await ahead<{ key: string | null; devices: { id: string; said: string | null }[] }>('/push')
     setKey(r.key)
+    setDevices(r.devices ?? [])
     setState(remember('push:state', await pushState(r.key)))
     /* After, not before: `pushState` may just have told the server about this
        browser, and the list read first would not have it in. */

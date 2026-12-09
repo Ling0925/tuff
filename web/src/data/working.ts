@@ -48,6 +48,11 @@ export function keepWorking(list: AgentStatus[]): void {
   tell()
 }
 
+/** Let one go at once — Stop pressed on it, before the server's word. */
+export function dropWorking(agentId: string): void {
+  if (held.some((s) => s.agent_id === agentId)) keepWorking(held.filter((s) => s.agent_id !== agentId))
+}
+
 /** From the roster the shell already read: each agent's own status. */
 export function workingFrom(people: PersonInWorkspace[]): void {
   keepWorking(people.flatMap((p) => (p.status ? [p.status] : [])))

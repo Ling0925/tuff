@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { PersonDoorsContext } from './PersonCard.jsx'
 import { CHAT } from '../words/chat.js'
 import { FEEDBACK } from '../words/feedback.js'
@@ -6,11 +6,14 @@ import { underWay, workingAgent } from '../data/agentWorking.js'
 import { FACTS, HEADS, LOCALE, MAKE, MORE, SAYS, dayMonthLong } from '../data/words.js'
 import { TASK_DETAIL as W } from '../words/taskDetail.js'
 import type { Changed, TaskData } from './tasks/useTaskData.js'
-import type { Task as Row } from './tasks/model.jsx'
+import { takenBy, type Task as Row } from './tasks/model.jsx'
+import { Waiting, waitingSaid } from './tasks/waiting.jsx'
+import { severalIn } from '../data/several.js'
 import { type PullOnTask, datesInOrder, excerptOf } from '@tracker/shared-schema'
 import { GITHUB } from '../words/github.js'
 import { PullsOnTask } from './Github.jsx'
 import { api, isGone, untilAnswered } from '../data/api.js'
+import { dropWorking, readWorking, useWorkingOn } from '../data/working.js'
 import { onABoard } from '../data/boardApi.js'
 import {
   Avatar,
@@ -74,8 +77,11 @@ import { Time } from './taskDetail/time.jsx'
 import { NewSubtask } from './taskDetail/newSubtask.jsx'
 import { Blockers } from './taskDetail/blockers.jsx'
 import { RunBlock } from './taskDetail/runs.jsx'
+import { ScheduleBlock, SchedulePick, myZone } from './taskDetail/schedule.jsx'
+import { SCHEDULE } from '../words/schedule.js'
 import { PromptDialog, promptReady, readPrompt } from './taskDetail/prompt.jsx'
 import type { Run } from '../data/runs.js'
+import { taskThing } from '../data/agentMessages.js'
 export { seen, near, taskReady } from './taskDetail/model.js'
 export { RoundFace, Round, Fact } from './taskDetail/aside.jsx'
 
@@ -98,6 +104,12 @@ function asRow(change: Partial<Full>): Partial<Row> {
   return out
 }
 
+/* What a task waits on that is still open, by handle, oldest first — the
+   handles the server keeps a row's `waiting_on` from. */
+function openHandles(blockers: { completed_at?: string | null; project_key?: string | null; number: number }[]): string[] {
+  return blockers.filter((b) => !b.completed_at && b.project_key).map((b) => `${b.project_key}-${b.number}`)
+}
+
 /**
  * The task itself.
  *
@@ -116,6 +128,8 @@ export function TaskDetail({
   onMakeLabel,
   canWrite,
   canEditAny,
+  canApprove = false,
+  canMerge = false,
   canDelete,
   canRemind = false,
   meId,
@@ -147,6 +161,10 @@ export function TaskDetail({
   canWrite: boolean
   /** `content.edit.said`: whether somebody else's words are yours to change. */
   canEditAny: boolean
+  /** `approval.answer`: whoever runs the project answers an agent's approval. */
+  canApprove?: boolean
+  /** `pull.merge`: Approve & merge on its pull requests. */
+  canMerge?: boolean
   /* Somebody else's. Your own is yours whatever the project says — the same
      shape as editing, about a stronger verb. */
   canDelete: boolean
@@ -214,10 +232,30 @@ export function TaskDetail({
   }, [tabSays])
   useEffect(() => () => setDetail(null), [])
   const [comments, setComments] = useState<Comment[]>(() => recall<Read>(`task:${taskId}`)?.comments ?? [])
+  /* Whether the read left earlier comments out — for telling a quiet run. */
+  const [commentsCut, setCommentsCut] = useState(() => Boolean(recall<Read>(`task:${taskId}`)?.comments_earlier))
   const [spent, setSpent] = useState<Spent[]>(() => recall<Read>(`task:${taskId}`)?.time ?? [])
   const [ai, setAi] = useState<AiSpent[]>(() => recall<Read>(`task:${taskId}`)?.spend ?? [])
   /* Its runs, from its own read. */
   const [runs, setRuns] = useState<Run[]>(() => recall<Read>(`task:${taskId}`)?.runs ?? [])
+  /* Who said what when, oldest first, for the runs' quiet lines. */
+  const said = useMemo(
+    () => comments.map((c) => ({ by: c.author_id ?? null, at: Date.parse(c.created_at) })).sort((a, b) => a.at - b.at),
+    [comments],
+  )
+  /* What a comment written while an agent works reaches. */
+  const agentsHere = useMemo(() => ({ thing: taskThing(taskId), runs }), [taskId, runs])
+  /* The agents given it that wait for it to be quiet. */
+  const [waking, setWaking] = useState<NonNullable<Read['waking']>>(() => recall<Read>(`task:${taskId}`)?.waking ?? [])
+  /* The agents saying they are at it whom the reader may stop — an agent
+     without a runner. */
+  const stoppableOf = (r: Read | null | undefined) => (r?.working ?? []).filter((w) => w.can_stop).map((w) => w.agent_id)
+  const [stoppable, setStoppable] = useState<string[]>(() => stoppableOf(recall<Read>(`task:${taskId}`)))
+  /* Which agents the last read knew at work here: one that starts after it
+     reads the task again, for whether it may be stopped. */
+  const knownOf = (r: Read | null | undefined) => (r?.working ?? []).map((w) => w.agent_id)
+  const known = useRef<string[]>(knownOf(recall<Read>(`task:${taskId}`)))
+  const liveHere = useWorkingOn(taskId).status?.agent_id ?? null
   /* The project's cycles, for the picker below. Loaded here rather than
      passed down: this is the only screen that sets one, and a project with
      no cycles pays a request that returns an empty list once. */
@@ -527,9 +565,13 @@ export function TaskDetail({
     setIssue(r.github?.issue ?? null)
     setAsked(r.feedback ?? null)
     setComments(r.comments)
+    setCommentsCut(Boolean(r.comments_earlier))
     setSpent(r.time ?? [])
     setAi(r.spend ?? [])
     setRuns(r.runs ?? [])
+    setWaking(r.waking ?? [])
+    setStoppable(stoppableOf(r))
+    known.current = knownOf(r)
     if (!touched.current) setBody(r.task.body ?? null)
   }
   // biome-ignore lint/correctness/useExhaustiveDependencies: show and setBody are new on every render and close over taskId, which is listed
@@ -549,6 +591,24 @@ export function TaskDetail({
     setBeat((n) => n + 1)
     if (landed.current?.id === taskId) landed.current.done()
   }, [taskId])
+  /* An agent that started saying it is at it since the last read: read the
+     task again, for whether the reader may stop it. */
+  // biome-ignore lint/correctness/useExhaustiveDependencies: load is new on every render and closes over taskId
+  useEffect(() => {
+    if (liveHere && !known.current.includes(liveHere)) {
+      known.current = [...known.current, liveHere]
+      void load().catch(() => {})
+    }
+  }, [liveHere])
+  /* An agent waiting for the task to be quiet: read again once its time is
+     past, so the line goes when it starts even with no word on the socket. */
+  // biome-ignore lint/correctness/useExhaustiveDependencies: load is new on every render and closes over taskId
+  useEffect(() => {
+    if (!waking.length) return
+    const last = Math.max(...waking.map((w) => Date.parse(w.at)))
+    const t = setTimeout(() => void load().catch(() => {}), Math.max(0, last - Date.now()) + 8_000)
+    return () => clearTimeout(t)
+  }, [waking])
   /*
    * What is on this screen is what is remembered — every change, as it is
    * made, not only what the server last said.
@@ -645,9 +705,13 @@ export function TaskDetail({
     setIssue(had?.github?.issue ?? null)
     setAsked(had?.feedback ?? null)
     setComments(had?.comments ?? [])
+    setCommentsCut(Boolean(had?.comments_earlier))
     setSpent(had?.time ?? [])
     setAi(had?.spend ?? [])
     setRuns(had?.runs ?? [])
+    setWaking(had?.waking ?? [])
+    setStoppable(stoppableOf(had))
+    known.current = knownOf(had)
     setBody(had?.task.body ?? null)
     /* Gone only when the server says so — a 404 or a 403. Anything else (a
        restart, a 500, a dropped connection) is asked again: it said "this
@@ -741,6 +805,7 @@ export function TaskDetail({
       ? undefined
       : {
           value: t.repeat ?? null,
+          scheduled: t.repeat_at ?? null,
           onPick: (rule, due) => {
             const sent = { repeat: rule, ...(due ? { due_on: due } : {}) }
             void patch(sent, sent)
@@ -792,6 +857,30 @@ export function TaskDetail({
       const rule = said.repeat !== undefined ? said.repeat : said.next ? null : undefined
       if (rule !== undefined) setTask((t) => (t && t.id === id ? { ...t, repeat: rule } : t))
     }
+    /* A time set, changed or taken off: its zone, who set it and its next
+       run are the server's to say. */
+    const after = said?.task
+    if (after && ('repeat_at' in sent || 'repeat' in sent)) {
+      setTask((t) =>
+        t && t.id === id
+          ? {
+              ...t,
+              repeat: after.repeat ?? null,
+              repeat_at: after.repeat_at ?? null,
+              repeat_by: after.repeat_by ?? null,
+              repeat_run_at: after.repeat_run_at ?? null,
+            }
+          : t,
+      )
+    }
+    /* Moved: who it is for is the server's to say — a list's agent given
+       it, the agent of the list it left taken off. */
+    if (after && 'list_id' in sent && !('assignee_ids' in sent)) {
+      setTask((t) => (t && t.id === id ? { ...t, assignee_ids: after.assignee_ids ?? [], assignee_id: after.assignee_id ?? null } : t))
+    }
+    /* Given to an agent that waits for the task to be quiet: said beside
+       who it is for, from the answer rather than a read. */
+    if (here && said?.waking) setWaking(said.waking)
     /* Again once the server has it: a read that set off while the change
        was on its way answers with the task before it. */
     editedAt.set(id, Date.now())
@@ -847,6 +936,24 @@ export function TaskDetail({
   const talkTo = doors?.beside ? (onIt.find((p) => p?.agent) ?? onIt[0]) : undefined
   /* An agent at it now. */
   const working = workingAgent(task, underWay(lists.find((l) => l.id === task.list_id)?.icon), people)
+  /* The first agent on it that waits for it to be quiet. */
+  const starting = (() => {
+    const w = waking.find((x) => assigned.includes(x.agent_id))
+    return w ? { name: people.find((p) => p.actor_id === w.agent_id)?.name ?? '' } : null
+  })()
+  /* A time on its repeat is offered on a task with an agent on it, and kept
+     on one that has a time to take off. */
+  /* The first agent on it that nothing starts — reached through MCP alone,
+     it comes for its work: said under the schedule. Unknown (an older
+     server) is not said. */
+  const unwoken = (() => {
+    const p = assigned.map((id) => people.find((x) => x.actor_id === id)).find((x) => x?.agent && x.wakeable === false)
+    return p ? { id: p.actor_id, name: p.name } : null
+  })()
+  const schedulable =
+    !task.parent_id &&
+    !(task.ancestors ?? []).length &&
+    (Boolean(task.repeat_at) || assigned.some((id) => people.find((p) => p.actor_id === id)?.agent))
 
   const historyBody = (roomy = false) => (
     <HistoryPanel
@@ -883,6 +990,10 @@ export function TaskDetail({
     />
   )
   const asideBody = (aside ?? lastAside.current) === 'history' ? historyBody() : <div className="flex flex-col py-1">{timeBody()}</div>
+  /* The card's own mark beside Status, while what it waits on is open —
+     worked out from the Blocked by panel's list, so adding a blocker or
+     finishing the last one moves it at once. */
+  const waitingHere = waitingSaid({ waiting_on: openHandles(task.blocked_by ?? []), completed_at: task.completed_at ?? null })
 
   return (
     /*
@@ -1346,7 +1457,23 @@ export function TaskDetail({
                 data-chips={chips || undefined}
                 className={chips ? 'flex flex-wrap gap-2 py-1' : 'grid grid-cols-1 gap-x-8 py-1 sm:grid-cols-2'}
               >
-                <Fact chip={chips} icon="statusDoing" label={MORE.status}>
+                <Fact
+                  chip={chips}
+                  icon="statusDoing"
+                  label={MORE.status}
+                  keep={Boolean(waitingHere)}
+                  /* The card's mark beside where it is. In half the screen's
+                     width the list's name gives way last (`keep`): it is
+                     the answer to Status, and the mark's whole words are in
+                     its title and in the panel below. */
+                  after={
+                    waitingHere && (
+                      <span data-testid="task-waiting" className="flex min-w-0 overflow-hidden">
+                        <Waiting said={waitingHere} />
+                      </span>
+                    )
+                  }
+                >
                   {/* The same ring and the same menu the list row has. */}
                   <Status
                     lists={lists}
@@ -1357,6 +1484,9 @@ export function TaskDetail({
                       const l = lists.find((x) => x.id === into)
                       void patch(
                         {
+                          /* Given to the list's agent, by the rule of a
+                             pipeline of lists. */
+                          ...takenBy(l, task, { lists, several: severalIn(projectId) }),
                           list_id: into,
                           completed_at: l?.finishes ? (task.completed_at ?? new Date().toISOString()) : null,
                         },
@@ -1406,10 +1536,31 @@ export function TaskDetail({
                     taskId={task.id}
                     people={people}
                     named
+                    stoppable={stoppable}
+                    onStop={(agentId) => {
+                      /* Gone at once; a refusal brings it back with the next read. */
+                      dropWorking(agentId)
+                      setStoppable((had) => had.filter((a) => a !== agentId))
+                      void api(`/agents/${agentId}/stop`, { method: 'POST', body: JSON.stringify({ task_id: task.id }) }).catch(
+                        () => void readWorking(),
+                      )
+                    }}
                     otherwise={
-                      <span className="truncate" style={{ color: assigned.length ? 'var(--ink)' : 'var(--ink-3)' }}>
-                        {/* Said in words beside the turning ring, while it lasts. */}
-                        {working ? W.agentWorking(working.name) : namesOf(people, assigned) || (chips ? MORE.assigned : W.noOne)}
+                      <span
+                        className="truncate"
+                        style={{ color: assigned.length ? 'var(--ink)' : 'var(--ink-3)' }}
+                        title={!working && starting ? W.agentStartsWhy(starting.name) : undefined}
+                      >
+                        {/* Said in words beside the turning ring, while it lasts —
+                            and, given while it was being written, that it starts
+                            soon, in the same place and the same way. */}
+                        {working ? (
+                          W.agentWorking(working.name)
+                        ) : starting ? (
+                          <span data-agent-starts>{W.agentStarts(starting.name)}</span>
+                        ) : (
+                          namesOf(people, assigned) || (chips ? MORE.assigned : W.noOne)
+                        )}
                       </span>
                     }
                   />
@@ -1491,19 +1642,46 @@ export function TaskDetail({
                     {/* How it repeats, beside the date it repeats from, in one
                         row — a row of its own said the date's rule twice over,
                         under a loop that looked like the sprint's. */}
-                    {task.repeat && task.due_on ? (
+                    {/* Whenever it repeats, with no date too — a rule left
+                        behind by taking a schedule's time off is in sight —
+                        and with the time when it has one, in the Schedule
+                        row's own words: one setting, read in two places. */}
+                    {task.repeat ? (
                       <span data-testid="task-repeat" className="flex min-w-0 items-center gap-2">
                         {/* The date never folds: "12 Dec" on two lines beside
                             a long rule read as a broken chip. The rule is the
                             part that gives way. */}
-                        <span className="shrink-0 whitespace-nowrap">{writtenDay(task.due_on)}</span>
+                        <span className="shrink-0 whitespace-nowrap">
+                          {task.due_on ? writtenDay(task.due_on) : chips ? FACTS.due : HEADS.none}
+                        </span>
                         <span className="flex min-w-0 truncate text-ink-3">
-                          <RepeatMark rule={task.repeat} />
+                          <RepeatMark rule={task.repeat} at={task.repeat_at ?? null} />
                         </span>
                       </span>
                     ) : undefined}
                   </DateButton>
                 </Fact>
+                {/* When it runs its agent by itself — on a task, not a part, with
+                    an agent on it, or a time already set to take off. */}
+                {schedulable && (
+                  <Fact chip={chips} lead icon="repeat" label={SCHEDULE.fact} testId="task-schedule-fact">
+                    <SchedulePick
+                      rule={task.repeat ?? null}
+                      at={task.repeat_at ?? null}
+                      said={task.title}
+                      disabled={!canWrite}
+                      onPick={(change) => {
+                        const repeat = change.repeat !== undefined ? change.repeat : (task.repeat ?? null)
+                        /* In the zone of the person setting it, as their clock reads. */
+                        const at = change.repeat_at ? { ...change.repeat_at, zone: change.repeat_at.zone ?? myZone() } : null
+                        void patch(
+                          { repeat, repeat_at: at, ...(at ? {} : { repeat_run_at: null }) },
+                          { ...(change.repeat !== undefined ? { repeat: change.repeat } : {}), repeat_at: at },
+                        )
+                      }}
+                    />
+                  </Fact>
+                )}
                 {/* Only where there are sprints to pick — a project that does not
                 use them should not grow a row of None. */}
                 {cycles.length > 0 && (
@@ -1574,7 +1752,28 @@ export function TaskDetail({
 
             {/* What an agent reached by runner is doing on it, and its runs.
                 Only on a task that has had one. */}
-            {runs.length > 0 && <RunBlock taskId={taskId} runs={runs} onRuns={setRuns} />}
+            {task.repeat && task.repeat_at && (
+              <ScheduleBlock
+                taskId={taskId}
+                title={task.title}
+                rule={task.repeat}
+                at={task.repeat_at}
+                nextAt={task.repeat_run_at ?? null}
+                setBy={task.repeat_by ? (people.find((p) => p.actor_id === task.repeat_by)?.name ?? null) : null}
+                canRun={canWrite && assigned.some((id) => people.find((p) => p.actor_id === id)?.agent)}
+                unwoken={unwoken}
+              />
+            )}
+            {runs.length > 0 && (
+              <RunBlock
+                taskId={taskId}
+                runs={runs}
+                onRuns={setRuns}
+                meName={people.find((p) => p.actor_id === meId)?.name ?? null}
+                said={said}
+                saidFrom={commentsCut ? (said[0]?.at ?? null) : null}
+              />
+            )}
 
             {/*
           Sub-tasks, and the word the spec has always used.
@@ -1740,7 +1939,7 @@ export function TaskDetail({
                   /* The row's mark, worked out from the same list the server
                      keeps it from: the open ones, by handle, oldest first. */
                   behind.settle(taskId, null, {
-                    waiting_on: next.filter((b) => !b.completed_at && b.project_key).map((b) => `${b.project_key}-${b.number}`),
+                    waiting_on: openHandles(next),
                   })
                 }}
               />
@@ -1755,7 +1954,7 @@ export function TaskDetail({
             )}
 
             {/* What GitHub says about it, above what people say about it. */}
-            <PullsOnTask pulls={pulls} issue={issue} />
+            <PullsOnTask pulls={pulls} issue={issue} taskId={taskId} canMerge={canMerge} onMerged={load} />
 
             <Discussion
               title={HEADS.comments}
@@ -1763,10 +1962,12 @@ export function TaskDetail({
               meId={meId}
               canWrite={canWrite}
               canEditAny={canEditAny}
+              canApprove={canApprove}
               projectId={projectId}
               post={`/tasks/${taskId}/comments`}
               onChanged={load}
               people={people}
+              agents={agentsHere}
             />
           </div>
 

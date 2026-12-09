@@ -3,6 +3,7 @@ import type { MiddlewareHandler } from 'hono'
 import { EVENT_EARLIEST, EVENT_LATEST } from '@tracker/shared-schema'
 import type { AuthContext } from '../auth/context.js'
 import { sql, withActor, withoutActor, type Sql } from '../db.js'
+import { insideHost } from '../tryLocalhost.js'
 
 /**
  * A ceiling per token and per workspace, which the design asks for by name.
@@ -349,7 +350,7 @@ export function fromInside(): Record<string, string> {
     .split(',')
     .map((x) => x.trim())
     .find(Boolean)
-  return first ? { 'x-origin-secret': first } : {}
+  return { ...insideHost(), ...(first ? { 'x-origin-secret': first } : {}) }
 }
 
 /**
@@ -416,7 +417,7 @@ export function pageSize(asked: string | undefined, fallback: number, most: numb
  * 500: `Date.parse` alone took "Fri Oct 23" and the thirty-first of February.
  */
 const MOMENT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z$/
-const AN_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+export const AN_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 export function isMoment(at: string): boolean {
   if (!MOMENT.test(at)) return false
   const ms = Date.parse(at)
@@ -555,13 +556,33 @@ async function sweepOccasionally(): Promise<void> {
   await withoutActor((tx) => tx`select rate_sweep()`).catch(() => {})
 }
 
+/*
+ * An agent's own CLI hooks call after every
+ * tool and before one whose answer is old: a quick agent's hooks alone
+ * were a good part of its token's three hundred a minute, and the tools it
+ * was calling through MCP — the work — were what the ceiling then refused.
+ * So the hooks spend an allowance of their own under the agent's token,
+ * beside the MCP's. Above it they spend what everything of the person's
+ * spends — their connector's twelve hundred a minute, then the workspace's
+ * — not a second person-wide allowance of their own: one member's agents
+ * stay inside the one the seventh audit set, however many there are.
+ */
+export const PER_HOOKS = 600
+const HOOKS = /^\/api\/hooks\/(steps|stop)$/
+
+/** The hooks' own key for this request, or null for any other. */
+export function hookBucket(ctx: AuthContext, path: string): string | null {
+  return ctx.tokenId && ctx.agent && HOOKS.test(path) ? `h:t:${ctx.tokenId}` : null
+}
+
 export const rateLimit: MiddlewareHandler<{ Variables: { ctx: AuthContext } }> = async (c, next) => {
   const ctx = c.get('ctx')
   if (!ctx) return next()
   void sweepOccasionally()
 
-  const caller = ctx.tokenId ? `t:${ctx.tokenId}` : `a:${ctx.actorId}`
-  const allowance = ctx.tokenId ? PER_TOKEN : PER_PERSON
+  const hook = hookBucket(ctx, c.req.path)
+  const caller = hook ?? (ctx.tokenId ? `t:${ctx.tokenId}` : `a:${ctx.actorId}`)
+  const allowance = hook ? PER_HOOKS : ctx.tokenId ? PER_TOKEN : PER_PERSON
 
   let within: boolean
   try {

@@ -672,8 +672,10 @@ export async function issueApiToken(
   ttlDays = 90,
   /** When the request asking for it was checked — `Meta.since`. */
   since: Date | null = null,
+  /** A token that only reads. */
+  readOnly = false,
 ): Promise<string> {
-  return (await mint(actorId, workspaceId, name, projectIds, ttlDays, null, since))!
+  return (await mint(actorId, workspaceId, name, projectIds, ttlDays, null, since, readOnly))!
 }
 
 /**
@@ -692,8 +694,9 @@ export function issueOwnToken(
   projectIds: string[],
   ttlDays: number,
   since: Date | null = null,
+  readOnly = false,
 ): Promise<string | null> {
-  return mint(actorId, workspaceId, name, projectIds, ttlDays, MAX_LIVE_TOKENS, since)
+  return mint(actorId, workspaceId, name, projectIds, ttlDays, MAX_LIVE_TOKENS, since, readOnly)
 }
 
 async function mint(
@@ -704,6 +707,7 @@ async function mint(
   ttlDays: number,
   most: number | null,
   since: Date | null,
+  readOnly = false,
 ): Promise<string | null> {
   const token = generateToken('tok')
   /* On the sign-in connection: a token is inserted by `tracker_auth` alone (migration 308). */
@@ -720,12 +724,12 @@ async function mint(
     }
     await tx`
       insert into api_token
-        (id, workspace_id, actor_id, name, project_ids, token_hash, expires_at, created_at)
+        (id, workspace_id, actor_id, name, project_ids, token_hash, expires_at, created_at, read_only)
       values (${uuidv7()}, ${workspaceId}, ${actorId}, ${name}, ${projectIds},
               ${hashToken(token)}, now() + ${`${ttlDays} days`}::interval,
               /* Begun no later than the request asking was checked, as a
                  session is (writeSession). */
-              least(now(), coalesce(${since}::timestamptz, now())))`
+              least(now(), coalesce(${since}::timestamptz, now())), ${readOnly})`
     return true
   })
   if (!made) return null
@@ -733,7 +737,7 @@ async function mint(
     (tx) => tx`
       insert into security_event (id, workspace_id, actor_id, kind, meta)
       values (${uuidv7()}, ${workspaceId}, ${actorId}, 'token_issued',
-              ${tx.json({ name, project_ids: projectIds } as never)})`,
+              ${tx.json({ name, project_ids: projectIds, ...(readOnly ? { read_only: true } : {}) } as never)})`,
   )
   return token
 }

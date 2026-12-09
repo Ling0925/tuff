@@ -350,6 +350,61 @@ test('the CLI picker shows a CLI its runner did not find, greyed, with how to in
   await expect(cli.locator('option[value="agy"]')).toBeDisabled()
 })
 
+/*
+ * Antigravity there and not starting — its self-update cut off
+ * halfway, which its installer will not replace. Said as installed but not
+ * starting, with the command that moves it aside and installs it again,
+ * never as how to install it; found again once its runner says it starts.
+ */
+test('a CLI its runner found but cannot start is said so, with the fix, and offered again once it starts', async ({ page }) => {
+  await login(page)
+  await page.locator('aside [data-project]').first().waitFor({ timeout: 30_000 })
+  const a = await connect(page, 'runner')
+  const agy = HELLO.clis.find((c) => c.name === 'agy')!
+  const broken = { ...HELLO, clis: [HELLO.clis[0]!, { ...agy, version: null, outdated: true, broken: true }] }
+  expect((await asRunner(page, a.token, '/runner/hello', broken)).status).toBe(200)
+  await page.goto(`/${a.ws}/members/${a.agentId}?tab=settings`)
+  const runtime = page.locator('[data-agent-runtime]')
+  await expect(runtime).toBeVisible({ timeout: 30_000 })
+  const cli = runtime.getByTestId('agent-cli')
+  await expect(cli.locator('option[value="agy"]')).toHaveText('Antigravity — Won’t start on iMac')
+  await expect(cli.locator('option[value="agy"]')).toBeDisabled()
+  await expect(cli.locator('option[value="codex"]')).toHaveText('Codex — Not on iMac')
+
+  // Under the runner's line: the fix to copy, not the update for one too old.
+  const fix =
+    'mv /Users/yuri/.local/bin/agy /Users/yuri/.local/bin/agy.broken && curl -fsSL https://antigravity.google/cli/install.sh | bash'
+  const status = page.locator('[data-runner-broken="agy"]')
+  await expect(status).toContainText('Antigravity is installed but won’t start. Reinstall it:')
+  await expect(status.getByTestId('runner-reinstall-agy')).toHaveText(fix)
+  await expect(page.locator('[data-runner-outdated="agy"]')).toHaveCount(0)
+
+  // Chosen anyway (an agent set to it before it broke): the hint says the same, with the command.
+  const saved = page.waitForResponse((r) => r.url().endsWith(`/api/agents/${a.agentId}`) && r.request().method() === 'PATCH')
+  await page.evaluate(async (id) => {
+    const s = JSON.parse(localStorage.getItem('session') ?? '{}') as { access_token?: string }
+    await fetch(`/api/agents/${id}`, {
+      method: 'PATCH',
+      headers: { authorization: `Bearer ${s.access_token}`, 'x-api-version': '1', 'content-type': 'application/json' },
+      body: JSON.stringify({ cli: 'agy' }),
+    })
+  }, a.agentId)
+  expect((await saved).status()).toBe(200)
+  await page.reload()
+  await expect(runtime.locator('[data-agent-cli-broken]')).toContainText(
+    `Antigravity is installed but won’t start. Reinstall it with ${fix}.`,
+    { timeout: 30_000 },
+  )
+  await expect(runtime.locator('[data-agent-cli-missing]')).toHaveCount(0)
+
+  // Installed again: its runner says so, and it is offered with its version.
+  expect((await asRunner(page, a.token, '/runner/hello', { ...HELLO, clis: [HELLO.clis[0]!, agy] })).status).toBe(200)
+  await page.reload()
+  await expect(cli.locator('option[value="agy"]')).toHaveText('Antigravity 1.5.21', { timeout: 30_000 })
+  await expect(runtime.locator('[data-agent-cli-broken]')).toHaveCount(0)
+  await expect(page.locator('[data-runner-broken]')).toHaveCount(0)
+})
+
 test('Antigravity chosen: Everyone on its projects becomes Only me, and while anybody else may give it work a line says why', async ({
   page,
 }) => {
@@ -386,4 +441,113 @@ test('Antigravity chosen: Everyone on its projects becomes Only me, and while an
   await page.reload()
   await expect(card.locator('[data-agent-work-from="project"]')).toHaveAttribute('aria-checked', 'true', { timeout: 30_000 })
   await expect(line).toBeVisible()
+})
+
+/**
+ * Its own instructions, the first block of Settings.
+ * Written in the field, kept on leaving it,
+ * there after a reload, and handed to the runner with the claim. Who may
+ * write them is the server's tests (`agent-instructions.test.ts`).
+ */
+test('its instructions: written on Settings, kept on leaving the field, Escape puts them back, and the claim carries them', async ({
+  page,
+}) => {
+  await login(page)
+  await page.locator('aside [data-project]').first().waitFor({ timeout: 30_000 })
+  const a = await connect(page, 'runner', true)
+  expect((await asRunner(page, a.token, '/runner/hello', HELLO)).status).toBe(200)
+  await page.goto(`/${a.ws}/members/${a.agentId}?tab=settings`)
+  const block = page.locator('[data-agent-instructions]')
+  const field = page.getByTestId('agent-instructions')
+  await expect(field).toBeVisible({ timeout: 30_000 })
+  await expect(field).toHaveValue('')
+  // It is the first block of Settings, before who can give it work.
+  const top = async (sel: string) => (await page.locator(sel).first().boundingBox())!.y
+  expect(await top('[data-agent-instructions]')).toBeLessThan(await top('[data-agent-work-from-card]'))
+  const height = (await field.boundingBox())!.height
+
+  const role = 'You review pull requests.\n- Run the tests first.\n- Never merge.'
+  await field.fill(role)
+  // Lines stay lines: Enter is a new line, not a save.
+  expect((await field.boundingBox())!.height).toBe(height)
+  const saved = page.waitForResponse((r) => r.url().endsWith(`/api/agents/${a.agentId}`) && r.request().method() === 'PATCH')
+  await block.getByText('Instructions', { exact: true }).click()
+  expect((await saved).status()).toBe(200)
+
+  // Escape puts back what was saved, and saves nothing.
+  await field.click()
+  await field.press('End')
+  await field.pressSequentially(' Also merge.')
+  let patched = false
+  page.on('request', (r) => {
+    if (r.url().endsWith(`/api/agents/${a.agentId}`) && r.method() === 'PATCH') patched = true
+  })
+  await field.press('Escape')
+  await expect(field).toHaveValue(role)
+  expect(patched).toBe(false)
+
+  // There after a reload.
+  await page.reload()
+  await expect(page.getByTestId('agent-instructions')).toHaveValue(role, { timeout: 30_000 })
+
+  // And the runner is handed them with its run.
+  const claimed = await asRunner(page, a.token, '/runner/claim', { machine: 'iMac', cli: 'claude', cli_version: '2.1.332' })
+  expect(claimed.status).toBe(200)
+  expect((claimed.body.run as { instructions: string }).instructions).toBe(role)
+})
+
+/**
+ * Its memory, under Instructions on Settings.
+ * A row for each of its projects: None yet until the agent
+ * remembers something there, then its document, which opens in Docs. Who
+ * may write it is the server's tests (`agent-memory.test.ts`).
+ */
+test('its memory: a row for each of its projects, None yet until it remembers, then its document to open', async ({ page }) => {
+  await login(page)
+  await page.locator('aside [data-project]').first().waitFor({ timeout: 30_000 })
+  const a = await connect(page, 'mcp')
+  /* On a second project too, so one row has a memory and one has none. */
+  const ids = await page.evaluate(async (agentId) => {
+    const s = JSON.parse(localStorage.getItem('session') ?? '{}') as { access_token?: string }
+    const h = { authorization: `Bearer ${s.access_token}`, 'x-api-version': '1', 'content-type': 'application/json' }
+    const { projects } = (await (await fetch('/api/projects', { headers: h })).json()) as { projects: { id: string; name: string }[] }
+    const site = projects.find((x) => x.name === 'Website')!
+    const next = projects.find((x) => x.name !== 'Website')!
+    await fetch(`/api/projects/${next.id}/members`, { method: 'POST', headers: h, body: JSON.stringify({ actor_id: agentId }) })
+    return { site: site.id, next: next.id }
+  }, a.agentId)
+  await page.goto(`/${a.ws}/members/${a.agentId}?tab=settings`)
+  const block = page.locator('[data-agent-memory]')
+  await expect(block).toBeVisible({ timeout: 30_000 })
+  await expect(block.locator(`[data-agent-memory-row="${ids.site}"] [data-agent-memory-none]`)).toBeVisible()
+  // Under Instructions, before who can give it work.
+  const top = async (sel: string) => (await page.locator(sel).first().boundingBox())!.y
+  expect(await top('[data-agent-instructions]')).toBeLessThan(await top('[data-agent-memory]'))
+  expect(await top('[data-agent-memory]')).toBeLessThan(await top('[data-agent-work-from-card]'))
+
+  // The agent remembers, with its own token.
+  const kept = await asRunner(page, a.token, '/me/memory', { project_id: ids.site, note: 'Read Linear’s changelog up to 4 Dec.' })
+  expect(kept.status).toBe(201)
+  await asRunner(page, a.token, '/me/memory', { project_id: ids.site, note: 'Proposed two tasks in Triage from it.' })
+  await page.reload()
+  const doc = block.locator(`[data-agent-memory-row="${ids.site}"] [data-agent-memory-doc]`)
+  await expect(doc).toBeVisible({ timeout: 30_000 })
+  await expect(doc).toContainText(`${a.name}’s memory`)
+  await expect(block.locator(`[data-agent-memory-row="${ids.next}"] [data-agent-memory-none]`)).toBeVisible()
+
+  if (process.env.SHOTS_DIR) {
+    await block.scrollIntoViewIfNeeded()
+    await page.mouse.move(800, 4)
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme })
+      await page.waitForTimeout(300)
+      await page.screenshot({ path: `${process.env.SHOTS_DIR}/agent-memory-${scheme}.png` })
+    }
+    await page.emulateMedia({ colorScheme: 'light' })
+  }
+
+  // It opens in Docs.
+  await doc.click()
+  await expect(page).toHaveURL(/\/files\/\d+/, { timeout: 30_000 })
+  await expect(page.getByText('Read Linear’s changelog up to 4 Dec.', { exact: false })).toBeVisible({ timeout: 30_000 })
 })

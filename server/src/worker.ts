@@ -18,6 +18,8 @@ import { slackOut, slackUnfurl } from './slackWork.js'
 import { begin, startWatchdog } from './watchdog.js'
 import { sendScheduledDue } from './http/scheduled.js'
 import { publish } from './realtime.js'
+import { schedulePass } from './schedule.js'
+import { releaseSettled } from './settle.js'
 
 /**
  * The part of the product that runs when nobody is looking.
@@ -135,6 +137,17 @@ async function purge(): Promise<void> {
     if (cleared > 0) console.log(`worker: cleared ${cleared} old notifications and deliveries`)
   } catch (e) {
     console.error('worker: clearing the queues failed', e)
+  }
+  /* Incoming webhooks' deliveries past their three days, and a removed
+     hook's. */
+  try {
+    const gone = await asWorker(async (tx) => {
+      const [r] = await tx<{ n: number }[]>`select hook_deliveries_clear() as n`
+      return r?.n ?? 0
+    })
+    if (gone > 0) console.log(`worker: cleared ${gone} incoming webhooks’ deliveries`)
+  } catch (e) {
+    console.error('worker: clearing incoming webhooks’ deliveries failed', e)
   }
   /* A run's steps after thirty days; the run stays, with its outcome,
      times and spend. */
@@ -357,6 +370,67 @@ async function lostRuns(): Promise<void> {
   }
 }
 
+/*
+ * A hooked run with neither a step, a call of its hook nor a status for
+ * three minutes — the status's own three — closed as done, and said on its
+ * task's socket; and the steps of sessions that named no task within five
+ * minutes dropped, with sessions quiet for a week.
+ * Once a minute.
+ */
+async function hookedRuns(): Promise<void> {
+  try {
+    const quiet = await asWorker(async (tx) => {
+      const rows = await tx<{ id: string; agent_id: string; project_id: string | null; object_type: string; object_id: string }[]>`
+        select * from agent_hook_runs_stale()`
+      for (const r of rows) {
+        if (r.object_type === 'task' && r.project_id)
+          await publish(`project:${r.project_id}`, 'agent.run', { run_id: r.id, task_id: r.object_id, agent_id: r.agent_id }, tx)
+      }
+      return rows.length
+    })
+    if (quiet > 0) console.log(`worker: closed ${quiet} runs whose terminal went quiet`)
+    const gone = await asWorker(async (tx) => {
+      const [r] = await tx<{ n: number }[]>`select agent_hook_clear() as n`
+      return r?.n ?? 0
+    })
+    if (gone > 0) console.log(`worker: cleared ${gone} steps and sessions no run took`)
+  } catch (e) {
+    console.error('worker: closing quiet hooked runs failed', e)
+  }
+}
+
+/*
+ * Tasks with a time on their repeat, whose time has come: the agents on
+ * them woken as whoever set it. Every
+ * thirty seconds, so 09:00 is 09:00 to within half a minute; and the
+ * scheduled runs nobody's runner took in time, ended as missed.
+ */
+async function schedules(): Promise<void> {
+  try {
+    /* The runs past their wait first, then the times — `schedulePass`. */
+    const { woke, missed } = await schedulePass()
+    if (missed > 0) console.log(`worker: ${missed} scheduled runs were missed`)
+    if (woke > 0) console.log(`worker: woke ${woke} agents on their schedules`)
+  } catch (e) {
+    console.error('worker: schedules failed', e)
+  }
+}
+
+/*
+ * Agents given a task while it was still being written, woken once it has
+ * been quiet.
+ * Every five seconds: the wait is a minute, and five seconds
+ * either side of it is nobody's business.
+ */
+async function settled(): Promise<void> {
+  try {
+    const woke = await releaseSettled()
+    if (woke > 0) console.log(`worker: woke ${woke} agents on tasks that were done being written`)
+  } catch (e) {
+    console.error('worker: held wakes failed', e)
+  }
+}
+
 /**
  * A loop that waits *between* runs rather than on a fixed schedule.
  *
@@ -443,6 +517,9 @@ await Promise.all([
   every(EVENT_REMIND_EVERY_MS, eventsSoon),
   every(5_000, scheduledLoop),
   every(60_000, lostRuns),
+  every(60_000, hookedRuns),
+  every(30_000, schedules),
+  every(5_000, settled),
   /* And the edition's own loops, if it has any. `edition.ts`. */
   ...edition.jobs({ turned: () => turned }).map((j) => every(j.every, j.run)),
 ])

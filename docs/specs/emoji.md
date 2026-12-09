@@ -38,7 +38,7 @@ order, CLDR's annotations for names and keywords in English and French.
 `web/scripts/emoji.mjs` makes `web/src/data/emoji/en.json` and `fr.json`
 from them (Unicode-3.0 licence; its notice travels inside each file); run
 it again when Unicode adds emoji. The script refuses to write an emoji the
-server would refuse as a reaction (`server/src/http/chat.ts`), in any tone,
+server would refuse as a reaction (`server/src/http/objects.ts`), in any tone,
 and `web/test/emoji.test.ts` holds the files to that.
 
 The files are not in the bundle. Each is an asset fetched the first time a

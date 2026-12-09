@@ -1,6 +1,6 @@
 import { api } from './api.js'
 import { fileLinks } from './files.js'
-import { recall, remember } from './memory.js'
+import { recall, recallKept, remember } from './memory.js'
 import { cardsWithin, tasksOnPage } from '../ui/TaskCard.jsx'
 
 /**
@@ -113,4 +113,34 @@ export async function warmRoom(roomId: string): Promise<void> {
      kept here draws its cards with it, and waits up to 400 ms for any it
      has not read. */
   await Promise.all([warmPictures(recent), cardsWithin(tasksOnPage(r.messages), 1500)])
+}
+
+/* A room's warming under way, joined by whoever asks for it meanwhile. */
+const warming = new Map<string, Promise<void>>()
+
+/** `warmRoom`, joining one already on its way for the same room. */
+export function warmRoomOnce(roomId: string): Promise<void> {
+  const was = warming.get(roomId)
+  if (was) return was
+  const now = warmRoom(roomId).finally(() => warming.delete(roomId))
+  warming.set(roomId, now)
+  return now
+}
+
+/**
+ * Settled when a room about to open has something to open on — what this
+ * tab or this machine kept of it, or its newest page read now — or after
+ * `ms`, whichever is first. A press on a room waits for it, so the room
+ * opens whole rather than as its frame standing empty for the round trip
+ * (the speed spec). The hover before the press has usually asked already, and this
+ * joins it.
+ */
+export function roomInHand(roomId: string, ms = 400): Promise<void> {
+  if (recall(`room-messages:${roomId}`) !== null) return Promise.resolve()
+  return Promise.race([
+    recallKept(`room-messages:${roomId}`)
+      .then((kept) => (kept === null ? warmRoomOnce(roomId) : undefined))
+      .catch(() => {}),
+    new Promise<void>((done) => setTimeout(done, ms)),
+  ])
 }

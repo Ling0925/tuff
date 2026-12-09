@@ -70,6 +70,7 @@ const partsOf = (slot: string) => {
  */
 export function personColumns({
   lists,
+  cycles = [],
   byColumn,
   people,
   who,
@@ -78,6 +79,8 @@ export function personColumns({
   dir,
 }: {
   lists: List[]
+  /** The project's sprints, in their order, for ordering by sprint. */
+  cycles?: readonly { id: string }[]
   byColumn: Map<string, Task[]>
   people: Member[]
   who: string
@@ -108,7 +111,7 @@ export function personColumns({
       }
     }
   }
-  if (sort !== 'manual') for (const c of columns.values()) c.open = inOrder(c.open, sort, dir)
+  if (sort !== 'manual') for (const c of columns.values()) c.open = inOrder(c.open, sort, dir, lists, cycles)
   const only = who === 'all' ? null : who === 'mine' ? meId : who === 'none' ? NOBODY : who
   const rank = (k: string) => known.get(k) ?? people.length
   /* Everybody on the project has a column, work or not (a call):
@@ -133,6 +136,7 @@ export function personColumns({
  */
 export function labelColumns({
   lists,
+  cycles = [],
   byColumn,
   allLabels,
   labels,
@@ -140,6 +144,8 @@ export function labelColumns({
   dir,
 }: {
   lists: List[]
+  /** The project's sprints, in their order, for ordering by sprint. */
+  cycles?: readonly { id: string }[]
   byColumn: Map<string, Task[]>
   allLabels: Label[]
   /** The labels picked in the menu, by id, comma-separated; empty is all. */
@@ -165,7 +171,7 @@ export function labelColumns({
     }
   }
   const out = [none, ...columns.values()]
-  if (sort !== 'manual') for (const c of out) c.open = inOrder(c.open, sort, dir)
+  if (sort !== 'manual') for (const c of out) c.open = inOrder(c.open, sort, dir, lists, cycles)
   return out
 }
 

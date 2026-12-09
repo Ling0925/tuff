@@ -297,3 +297,107 @@ test('finishing or reopening a blocker answers the tasks it blocks with what the
   assert.equal(quiet.status, 200)
   assert.deepEqual(quiet.body.rewaits, [])
 })
+
+/*
+ * Blocked, in one word. `blocked` on My Tasks' rows and on the
+ * task, true while anything it waits on is not done, and the same through
+ * `my_tasks` and `read_task` as through the endpoints they read.
+ */
+test('a task says whether it is blocked, on My Tasks and on its own read, and the agent reads the same', async () => {
+  const s = await scene()
+  const me = s.ctx.actorId
+  const first = await task(s.mob, s.token, 'Write alpha.md', { list_id: s.mobTodo, assignee_ids: [me] })
+  const second = await task(s.web, s.token, 'Write beta.md', { list_id: s.webTodo, assignee_ids: [me] })
+  const free = await task(s.web, s.token, 'Write gamma.md', { list_id: s.webTodo, assignee_ids: [me] })
+  assert.equal((await post(`/api/tasks/${second.id}/blocked-by`, s.token, { task_id: first.id })).status, 201)
+
+  const mine = async (token: string) =>
+    new Map(((await get('/api/my/tasks?tab=assigned', token)).body.tasks as J[]).map((t) => [t.id as string, t.blocked]))
+  const own = async (id: string, token: string) => (await get(`/api/tasks/${id}`, token)).body.task.blocked
+
+  let rows = await mine(s.token)
+  assert.equal(rows.get(second.id), true, 'waits on an open task')
+  assert.equal(rows.get(first.id), false, 'blocks something, waits on nothing')
+  assert.equal(rows.get(free.id), false)
+  assert.equal(await own(second.id, s.token), true)
+  assert.equal(await own(first.id, s.token), false)
+  // The other tabs read the same columns.
+  const made = (await get('/api/my/tasks?tab=created', s.token)).body.tasks as J[]
+  assert.equal(made.find((t) => t.id === second.id)?.blocked, true)
+  // Finished, it waits on nothing, whatever its blockers are: a call.
+  assert.equal((await patch(`/api/tasks/${second.id}`, s.token, { completed: true })).status, 200)
+  assert.equal(await own(second.id, s.token), false)
+  const done = (await get('/api/my/tasks?tab=created', s.token)).body.tasks as J[]
+  const doneRow = done.find((t) => t.id === second.id)
+  if (doneRow) assert.equal(doneRow.blocked, false)
+  assert.equal((await patch(`/api/tasks/${second.id}`, s.token, { completed: false })).status, 200)
+  assert.equal(await own(second.id, s.token), true)
+
+  // The agent: my_tasks and read_task say what the endpoints say.
+  const token = (await post('/api/tokens', s.token, { name: 'Claude Code' })).body.token as string
+  assert.ok(token)
+  let n = 0
+  const mcp = async (method: string, params: J) => {
+    const r = await app.request('/mcp', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: `Bearer ${token}` },
+      body: JSON.stringify({ jsonrpc: '2.0', id: ++n, method, params }),
+    })
+    return ((await r.json()) as { result: J }).result
+  }
+  const tool = async (name: string, args: J) => {
+    const out = (await mcp('tools/call', { name, arguments: args })) as { content: { text: string }[]; isError?: boolean }
+    assert.notEqual(out.isError, true, out.content[0]?.text ?? name)
+    return out.content.map((c) => c.text)
+  }
+  const data = (texts: string[], source: string): J => {
+    for (const t of texts) {
+      const m = new RegExp(`^<user_content source="${source}">\\n([\\s\\S]*)\\n</user_content>$`).exec(t)
+      if (m) return JSON.parse(m[1]!) as J
+    }
+    throw new Error(`no ${source} in ${texts.join('\n')}`)
+  }
+  const listed = async () =>
+    new Map((data(await tool('my_tasks', {}), 'my_tasks') as unknown as J[]).map((t) => [t.id as string, t.blocked]))
+  const read = async (handle: string) => data(await tool('read_task', { task: handle }), 'task').task.blocked
+
+  let agent = await listed()
+  for (const id of [first.id, second.id, free.id]) assert.equal(agent.get(id), rows.get(id), `my_tasks says what REST says of ${id}`)
+  assert.equal(await read(second.handle), true)
+  assert.equal(await read(first.handle), false)
+
+  // The two tools say what blocked means.
+  const { tools } = (await mcp('tools/list', {})) as { tools: { name: string; description: string }[] }
+  for (const name of ['my_tasks', 'read_task'])
+    assert.match(tools.find((t) => t.name === name)!.description, /blocked: true waits for its blockers/, name)
+
+  // Its blocker done: nothing holds it up, though blocked_by still lists it.
+  assert.equal((await patch(`/api/tasks/${first.id}`, s.token, { list_id: s.mobDone })).status, 200)
+  rows = await mine(s.token)
+  assert.equal(rows.get(second.id), false)
+  assert.equal(await own(second.id, s.token), false)
+  assert.equal((await get(`/api/tasks/${second.id}`, s.token)).body.task.blocked_by.length, 1)
+  agent = await listed()
+  assert.equal(agent.get(second.id), false)
+  assert.equal(await read(second.handle), false)
+
+  // Open again, then deleted: a deleted blocker holds nothing up.
+  assert.equal((await patch(`/api/tasks/${first.id}`, s.token, { list_id: s.mobTodo })).status, 200)
+  assert.equal((await mine(s.token)).get(second.id), true)
+  assert.equal((await del(`/api/tasks/${first.id}`, s.token)).status, 200)
+  assert.equal((await mine(s.token)).get(second.id), false)
+  assert.equal(await own(second.id, s.token), false)
+})
+
+test('a blocker the reader cannot see does not block for them', async () => {
+  const s = await scene()
+  const page = await task(s.web, s.token, 'Landing page', { list_id: s.webTodo, assignee_ids: [s.onlyWeb.actorId] })
+  const secret = await task(s.mob, s.token, 'Secret launch', { list_id: s.mobTodo })
+  assert.equal((await post(`/api/tasks/${page.id}/blocked-by`, s.token, { task_id: secret.id })).status, 201)
+
+  const theirs = (await get('/api/my/tasks?tab=assigned', s.onlyWeb.token)).body.tasks as J[]
+  assert.equal(theirs.find((t) => t.id === page.id)?.blocked, false)
+  assert.equal((await get(`/api/tasks/${page.id}`, s.onlyWeb.token)).body.task.blocked, false)
+  // Whoever sees both sees it blocked.
+  assert.equal((await get(`/api/tasks/${page.id}`, s.both.token)).body.task.blocked, true)
+})

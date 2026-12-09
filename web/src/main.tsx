@@ -5,14 +5,14 @@ import { createRoot } from 'react-dom/client'
 import { stored, Unreachable } from './data/api.js'
 import { watchKeyboard } from './data/keyboard.js'
 import { guardDrops } from './ui/DropFiles.jsx'
-import { now } from './data/words.js'
+import { HTML_LANG, bareOf } from './data/words.js'
 import { front } from './edition.front.jsx'
 import { wearKept } from './data/brand.js'
 watchKeyboard()
 guardDrops()
 /* The page says which language it is in, for a screen reader's voice and
-   a browser's offer to translate. */
-document.documentElement.lang = now
+   a browser's offer to translate; Portuguese as `pt-BR`. */
+document.documentElement.lang = HTML_LANG
 
 /* The app itself, and an invitation's page, fetched only by somebody who
    opens them: the landing and the site are read by people who have
@@ -29,8 +29,8 @@ const Verify = lazy(() => import('./ui/Access.jsx').then((m) => ({ default: m.Ve
 /* What the edition keeps or counts before anything is drawn — on the
    service the French front door and what its site remembers.
    `edition.front.tsx`. */
-front.boot(location.pathname.replace(/^\/fr(?=\/|$)/, '') || '/', Boolean(stored()))
-const here = location.pathname.replace(/^\/fr(?=\/|$)/, '') || '/'
+front.boot(bareOf(location.pathname), Boolean(stored()))
+const here = bareOf(location.pathname)
 /* On a workspace's own domain there is one workspace: `/` is it when signed
    in and its sign-in otherwise, and none of the site's pages are drawn. */
 const host = onHost()

@@ -1,7 +1,18 @@
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { app } from '../src/http/routes.js'
-import { closeDb, withActor, withoutActor, uuidv7, makeOwner, addPerson, makeProject, bearerFor, severalOn } from './helpers.js'
+import {
+  closeDb,
+  withActor,
+  withoutActor,
+  uuidv7,
+  makeOwner,
+  addPerson,
+  makeProject,
+  bearerFor,
+  severalOn,
+  asTableOwner,
+} from './helpers.js'
 import { remindChosenDue } from '../src/digest.js'
 import { about } from '../src/push.js'
 
@@ -68,11 +79,10 @@ const rowCount = (actorId: string, taskId: string) =>
   )
 
 /* Brought to now, as the worker's clock would find it — the API refuses a past moment. */
+/* As the tables' owner: a reminder is made due after its person may have
+   lost the task, which their own session can no longer touch. */
 const due = (actorId: string, taskId: string) =>
-  withActor(
-    actorId,
-    (tx) => tx`update task_reminder set at = now() - interval '1 second' where task_id = ${taskId} and actor_id = ${actorId}`,
-  )
+  asTableOwner()`update task_reminder set at = now() - interval '1 second' where task_id = ${taskId} and actor_id = ${actorId}`
 
 test('set, moved and cleared — one per person per task', async () => {
   const { ctx, workspaceId, token } = await makeOwner()
@@ -258,16 +268,17 @@ test('a finished task, or one no longer theirs to see, is reminded of nothing, a
   assert.equal((await call(`/api/tasks/${finished}/reminder`, token, { method: 'PUT', body: { preset: 'tomorrow' } })).status, 200)
   assert.equal((await call(`/api/tasks/${gone}/reminder`, token, { method: 'PUT', body: { preset: 'tomorrow' } })).status, 200)
   assert.equal((await call(`/api/tasks/${lost}/reminder`, samToken, { method: 'PUT', body: { preset: 'tomorrow' } })).status, 200)
-  await due(ctx.actorId, finished)
-  await due(ctx.actorId, gone)
-  await due(sam.actorId, lost)
-
   await withActor(ctx.actorId, async (tx) => {
     await tx`update task set completed_at = now() where id = ${finished}`
     await tx`update task set deleted_at = now() where id = ${gone}`
   })
   // Taken off the project before the moment.
   assert.equal((await call(`/api/projects/${p}/members/${sam.actorId}`, token, { method: 'DELETE' })).status, 200)
+  /* Due only now, after the changes: a pass another test file runs on the
+     shared database meanwhile would otherwise send them between the two. */
+  await due(ctx.actorId, finished)
+  await due(ctx.actorId, gone)
+  await due(sam.actorId, lost)
 
   await remindChosenDue()
   assert.deepEqual(await notesAbout(ctx.actorId, finished), [])

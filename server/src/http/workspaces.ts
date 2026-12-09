@@ -4,7 +4,8 @@ import { withActor, withActorEverywhere, withoutActor } from '../db.js'
 import { edition } from '../edition.js'
 import { allow, type AuthContext } from '../auth/context.js'
 import { newWorkspace, startSession } from '../auth/flows.js'
-import { MarkIcon, MarkTint } from '@tracker/shared-schema'
+import { MarkIcon, MarkTint, zoneOrNull } from '@tracker/shared-schema'
+import { workZoneOf } from '../day.js'
 import { linkFor, put } from '../storage.js'
 import { rasterOf } from './files.js'
 import { metaOf, pageSize, rangeOf, spendOn } from './limits.js'
@@ -315,7 +316,25 @@ workspaces.get('/my/tasks', async (c) => {
              -- its colour with it.
              l.icon, l.color, l.name as list_name,
              -- Your own reminder on it, by the key the table is kept by.
-             (select r.at from task_reminder r where r.task_id = t.id and r.actor_id = ${ctx.actorId}) as reminder_at
+             (select r.at from task_reminder r where r.task_id = t.id and r.actor_id = ${ctx.actorId}) as reminder_at,
+             -- Whether something it waits on is not done yet, of what this
+             -- reader can see, on a task not itself done: the table's policy hides a relation whose
+             -- other end is out of sight. One probe of task_block's key a
+             -- row, in this query.
+             t.completed_at is null and exists (select 1 from task_block tb
+                     join task b on b.id = tb.blocker_id
+                     join project bp on bp.id = b.project_id
+                     where tb.task_id = t.id and b.deleted_at is null and b.completed_at is null
+                       and bp.deleted_at is null) as blocked
+             ${
+               /* To an agent, the tasks a person stopped it on, and who. */
+               ctx.agent
+                 ? tx`, (select json_build_object('by_name', sb.name, 'at', s.at) from agent_stop s
+                         left join actor sb on sb.id = s.stopped_by
+                         where s.agent_id = ${ctx.actorId} and s.object_id = t.id) as stopped,
+                       ${workZoneOf(tx, ctx.actorId, tx.unsafe('t.id'))} as work_zone`
+                 : tx``
+             }
              ${range ? tx`, coalesce(t.starts_on, t.due_on)::text as first_day` : tx``}
       -- Not a project that was put away: its work is not on anybody any
       -- more, until it is brought back. Nor the sample, which is nobody's
@@ -376,11 +395,26 @@ workspaces.get('/my/tasks', async (c) => {
       default:
         return tx`${select}
           where t.workspace_id = ${ctx.workspaceId} and t.deleted_at is null and t.assignee_ids @> array[${ctx.actorId}]::uuid[]
+          ${
+            /* Not to an agent, a task it was given while it was still being
+               written: it is woken when the task is quiet. */
+            ctx.agent
+              ? tx`and not exists (select 1 from agent_wake_wait w where w.workspace_id = t.workspace_id and w.task_id = t.id and w.agent_id = ${ctx.actorId})`
+              : tx``
+          }
           -- Undated work sits after dated work rather than being hidden by it.
           order by t.completed_at nulls first, t.due_on nulls last, t.created_at
           limit 200`
     }
   })
+  /* `stopped` only where there is one: absent, not null, on every other row. */
+  /* And the zone its work on each is given in, one the runtime knows or
+     null. */
+  if (ctx.agent)
+    for (const r of rows as unknown as Record<string, unknown>[]) {
+      if (r.stopped == null) delete r.stopped
+      r.work_zone = zoneOrNull(r.work_zone)
+    }
   if (!range) return c.json({ tasks: rows })
   const page = rows.slice(0, limit) as unknown as ({ id: string; first_day: string } & Record<string, unknown>)[]
   const last = page[page.length - 1]

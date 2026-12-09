@@ -16,7 +16,7 @@ import { CONNECT as W } from '../words/connect.jsx'
 
 type Me = { actor: { id: string; name: string; avatar_url?: string | null }; workspace: { id: string; name: string } }
 /** An agent the person manages, and may sign the connection in as. */
-type Managed = { id: string; name: string; avatar_url: string | null }
+type Managed = { id: string; name: string; avatar_url: string | null; read_only?: boolean }
 
 /* What the server said, or ours when all it gave was a status. */
 const said = (e: Error, fallback: string) => (e.message && !/^\d+$|^unauthorized$/.test(e.message) ? e.message : fallback)
@@ -36,6 +36,9 @@ export function Connect() {
   /* Whom it signs in as: null is the person. A `login_hint` naming one of
      their agents picks it here; only Allow sends it. */
   const [as, setAs] = useState<string | null>(null)
+  /* Read only or full access. Full
+     access chosen; only Allow sends it, never the address. */
+  const [readOnly, setReadOnly] = useState(false)
   const [me, setMe] = useState<Me | null>(null)
   const [all, setAll] = useState<Workspace[]>([])
   const [wrong, setWrong] = useState<string | null>(null)
@@ -95,12 +98,13 @@ export function Connect() {
   }
 
   async function allow() {
+    const picked = managed.find((g) => g.id === as) ?? null
     if (busy) return
     setBusy(true)
     try {
       const r = await api<{ redirect: string }>('/oauth/authorize', {
         method: 'POST',
-        body: JSON.stringify({ ...asked, agent_id: as }),
+        body: JSON.stringify({ ...asked, agent_id: as, read_only: readOnly || picked?.read_only === true }),
       })
       location.assign(r.redirect)
     } catch (e) {
@@ -154,6 +158,9 @@ export function Connect() {
   /* Drawn whole or not at all: the name and the workspace arrive together. */
   if (!agent || !me) return null
   const picked = managed.find((g) => g.id === as) ?? null
+  /* An agent that only reads signs in reading, whatever is picked here. */
+  const fixed = picked?.read_only === true
+  const reads = readOnly || fixed
 
   return (
     <AuthShell title={W.connectNamed(agent)}>
@@ -192,8 +199,8 @@ export function Connect() {
             </span>
             <div role="radiogroup" aria-labelledby="connect-as-label" data-testid="connect-as" className="flex flex-col gap-1">
               {[
-                { id: null, name: W.you(me.actor.name), avatar_url: me.actor.avatar_url ?? null, face: me.actor.id },
-                ...managed.map((g) => ({ ...g, face: g.id })),
+                { id: null, name: me.actor.name, label: W.you(me.actor.name), avatar_url: me.actor.avatar_url ?? null, face: me.actor.id },
+                ...managed.map((g) => ({ ...g, label: g.name, face: g.id })),
               ].map((o) => {
                 const on = as === o.id
                 return (
@@ -208,15 +215,56 @@ export function Connect() {
                     style={{ background: on ? 'var(--hover)' : 'var(--sunken)', boxShadow: on ? 'inset 0 0 0 2px var(--accent)' : 'none' }}
                   >
                     <Avatar id={o.face} name={o.name} url={o.avatar_url} size={24} on={on ? 'var(--hover)' : 'var(--sunken)'} />
-                    <span className="min-w-px flex-1 truncate">{o.name}</span>
+                    <span className="min-w-px flex-1 truncate">{o.label}</span>
                   </button>
                 )
               })}
             </div>
           </div>
         )}
+        <div className="flex flex-col gap-2">
+          <span id="connect-access-label" className="text-sm text-ink-3">
+            {W.access}
+          </span>
+          <div
+            role="radiogroup"
+            aria-labelledby="connect-access-label"
+            data-testid="connect-access"
+            className="grid grid-cols-2 gap-1 rounded-[var(--r-field)] p-1 bg-sunken"
+          >
+            {[
+              { on: false, label: W.fullAccess, key: 'full' },
+              { on: true, label: W.readOnly, key: 'read' },
+            ].map((o) => {
+              const chosen = reads === o.on
+              return (
+                <button
+                  key={o.key}
+                  type="button"
+                  role="radio"
+                  aria-checked={chosen}
+                  aria-disabled={fixed && !chosen}
+                  disabled={fixed && !chosen}
+                  data-connect-access={o.key}
+                  onClick={() => setReadOnly(o.on)}
+                  className="h-9 rounded-[var(--r-field)] text-base font-medium transition-colors disabled:opacity-40"
+                  style={{ background: chosen ? 'var(--surface)' : 'transparent', color: chosen ? 'var(--ink)' : 'var(--ink-2)' }}
+                >
+                  {o.label}
+                </button>
+              )
+            })}
+          </div>
+          {fixed && picked && (
+            <span data-testid="connect-agent-reads" className="text-sm text-ink-3">
+              {W.agentOnlyReads(picked.name)}
+            </span>
+          )}
+        </div>
         <ul className="flex flex-col gap-2 text-base leading-[1.5] text-ink-2">
-          <li>{picked ? W.agentCanChange(picked.name) : W.canChange}</li>
+          <li data-testid="connect-promise">
+            {picked ? (reads ? W.agentCanRead(picked.name) : W.agentCanChange(picked.name)) : reads ? W.canOnlyRead : W.canChange}
+          </li>
           <li>{W.cantDelete}</li>
           <li>{picked ? W.agentUnderName(picked.name) : W.underYourName}</li>
         </ul>

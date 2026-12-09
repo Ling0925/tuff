@@ -6,6 +6,8 @@ import { publish } from '../realtime.js'
 import { LINES, notify } from '../notify.js'
 import { forbidden, mayEdit, missing } from './objects.js'
 import { pageSize } from './limits.js'
+import { agentsAmong } from '../schedule.js'
+import type { Language } from '../words.js'
 
 /**
  * Blocked by.
@@ -107,15 +109,56 @@ export async function tellUnblocked(tx: Tx, ctx: AuthContext, taskId: string): P
       where may_read(x, 'task'::object_kind, ${w.task_id}) and may_read(x, 'task'::object_kind, ${taskId})`
     if (may.length === 0) continue
     const handle = `${w.project_key}-${w.number}`
-    await notify(tx, ctx, {
-      objectType: 'task',
-      objectId: w.task_id,
-      also: { ids: may.map((m) => m.id), reason: 'unblocked' },
-      watchers: false,
-      kind: 'unblocked',
-      what: (l) => LINES(l).unblocked(doneHandle, handle),
-    })
+    const line = (l: Language) => LINES(l).unblocked(doneHandle, handle)
+    const agents = new Set(
+      await agentsAmong(
+        tx,
+        may.map((m) => m.id),
+      ),
+    )
+    const people = may.map((m) => m.id).filter((id) => !agents.has(id))
+    if (people.length) {
+      await notify(tx, ctx, {
+        objectType: 'task',
+        objectId: w.task_id,
+        also: { ids: people, reason: 'unblocked' },
+        watchers: false,
+        kind: 'unblocked',
+        what: line,
+      })
+    }
+    if (agents.size) await wakeUnblocked(tx, ctx, w.task_id, [...agents], line)
   }
+}
+
+/**
+ * The agents on a task that can start now, given it again,
+ * As whoever
+ * finished the blocker, through `notify`, so whom each takes work from, the
+ * chain (an agent's finish is a hand-off), Duo and the backstop decide as
+ * for any assignment. Not by somebody who cannot read the task itself, and
+ * not an agent a person stopped there: finishing some other task is no
+ * press about this agent.
+ */
+async function wakeUnblocked(tx: Tx, ctx: AuthContext, taskId: string, agents: string[], line: (l: Language) => string): Promise<void> {
+  const [reads] = await tx<{ ok: boolean }[]>`select may_read(${ctx.actorId}, 'task'::object_kind, ${taskId}) as ok`
+  if (!reads?.ok) return
+  const stopped = new Set(
+    (
+      await tx<{ agent_id: string }[]>`
+      select agent_id from agent_stop where object_id = ${taskId} and agent_id = any(${agents}::uuid[])`
+    ).map((r) => r.agent_id),
+  )
+  const woken = agents.filter((a) => !stopped.has(a))
+  if (!woken.length) return
+  await notify(tx, ctx, {
+    objectType: 'task',
+    objectId: taskId,
+    assignees: woken,
+    watchers: false,
+    kind: 'unblocked',
+    whatFor: { assigned: line },
+  })
 }
 
 /** The screens watching either end read again. Nothing reaches the feed. */

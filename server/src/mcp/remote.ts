@@ -4,6 +4,7 @@ import { authenticate } from '../auth/context.js'
 import { origin } from '../http/oauth.js'
 import { PER_TOKEN, personOf, spend, workspaceAllowance } from '../http/limits.js'
 import { tuffServer, type Call } from './tools.js'
+import { insideHost } from '../tryLocalhost.js'
 
 /**
  * The MCP server at an address.
@@ -47,6 +48,8 @@ remote.post('/mcp', async (c) => {
     const res = await app.request(path, {
       ...init,
       headers: {
+        /* Tried on this computer, the gate wants to see localhost — `tryLocalhost.ts`. */
+        ...insideHost(),
         ...edge,
         /* A file goes up as a form, which says its own type and boundary. */
         ...(init.body instanceof FormData ? {} : { 'content-type': 'application/json' }),
@@ -79,7 +82,8 @@ remote.post('/mcp', async (c) => {
         .then((person) => spend(`t:${ctx.tokenId}`, PER_TOKEN, `w:${ctx.workspaceId}`, workspaceAllowance(ctx.workspaceId), `a:${person}`))
         .catch(() => true),
   }
-  await tuffServer(call, origin(c), reader).connect(transport)
+  /* A token that only reads is offered only the tools that read. */
+  await tuffServer(call, origin(c), reader, { readOnly: ctx.readOnly === true }).connect(transport)
   return transport.handleRequest(c.req.raw)
 })
 

@@ -7,11 +7,25 @@ import { PROJECT_TEMPLATES } from '@tracker/shared-schema'
 import { app } from '../src/http/routes.js'
 import { outbox } from '../src/mail.js'
 import { issueApiToken, registerUser } from '../src/auth/flows.js'
-import { ERRORS_FR, ERRORS_FR_LIKE, frenchError, ERRORS_ZH, zhError } from '../src/words.js'
+import { ERRORS_FR, ERRORS_FR_LIKE, ERRORS_PT, ERRORS_PT_LIKE, frenchError, portugueseError, ERRORS_ZH, zhError } from '../src/words.js'
 import { applyEdits, type Edit, EDITS_MOST, EditRefused, WORDS_MOST } from '../src/mcp/edits.js'
 import { EditIdReused } from '../src/editIds.js'
 import { edition } from '../src/edition.js'
-import { LABELS_FR, LABELS_ZH, LISTS_FR, LISTS_ZH, SAMPLE, SAMPLE_FR, SAMPLE_ZH, TEMPLATES_FR, TEMPLATES_ZH } from '../src/templates.js'
+import {
+  LABELS_FR,
+  LABELS_PT,
+  LABELS_ZH,
+  LISTS_FR,
+  LISTS_PT,
+  LISTS_ZH,
+  SAMPLE,
+  SAMPLE_FR,
+  SAMPLE_PT,
+  SAMPLE_ZH,
+  TEMPLATES_FR,
+  TEMPLATES_PT,
+  TEMPLATES_ZH,
+} from '../src/templates.js'
 import { addPerson, bearerFor, closeDb, makeOwner, makeProject, stamp, uuidv7, withActor } from './helpers.js'
 
 after(async () => {
@@ -29,6 +43,9 @@ function sources(dir = SRC): { file: string; text: string }[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
     const path = join(dir, e.name)
     if (e.isDirectory()) return relative(SRC, path) === 'mcp' ? [] : sources(path)
+    /* hookTasks.ts reads an outside tool's delivery: its `message` is the
+       tool's own words for a task, never an error this server answers. */
+    if (relative(SRC, path) === 'hookTasks.ts') return []
     return e.name.endsWith('.ts') ? [{ file: relative(SRC, path), text: readFileSync(path, 'utf8') }] : []
   })
 }
@@ -85,8 +102,9 @@ const NOT_WORDS = new Set([
   'string',
   '(e as Error).message',
   'frenchError(message)',
-  "tongue === 'zh' ? zhError(message) : frenchError(message)",
+  'errorIn(message, language)',
   'message.slice(0, 8000)',
+  'm.id',
   '',
 ])
 
@@ -187,7 +205,8 @@ test('every message an error can carry has its Chinese', () => {
   }
 })
 
-test('every refusal of a point edit has its French, made as the caller would meet it', () => {
+/** Each refusal of a point edit, made as the caller would meet it. */
+function pointEditRefusals(): string[] {
   const body = {
     type: 'doc',
     content: [
@@ -204,7 +223,7 @@ test('every refusal of a point edit has its French, made as the caller would mee
     }
     assert.fail('should be refused')
   }
-  const refused = [
+  return [
     said([{ old: 'nowhere', new: 'x' }]),
     said([{ old: 'Ship', new: 'Send' }]),
     said([{ old: 'it.\n\nThen', new: 'x' }]),
@@ -227,6 +246,10 @@ test('every refusal of a point edit has its French, made as the caller would mee
     new EditIdReused().message,
     `${said([{ old: 'nowhere', new: 'x' }])} The document changed since it was read: read it again.`,
   ]
+}
+
+test('every refusal of a point edit has its French, made as the caller would meet it', () => {
+  const refused = pointEditRefusals()
   for (const message of refused) assert.notEqual(frenchError(message), message, message)
   assert.match(frenchError(refused[6]!), /^Modification 2 : "gone" ne figure pas dans le contenu\./)
 })
@@ -244,6 +267,64 @@ test('the French is written to the rules of the web’s', () => {
     assert.ok(!f.includes("'"), `${f}: the apostrophe is ’`)
     assert.ok(!f.includes('...'), `${f}: the ellipsis is one character`)
     assert.ok(!/ [?!;:]/.test(f), `${f}: a no-break space before ? ! ; :`)
+  }
+})
+
+/* --------------------------------------------------------- in Portuguese */
+
+/*
+ * The tables are the French's, key for key, and
+ * every value starts as `todoPt(<the English>)`, which reads the English.
+ *
+ * THE TRANSLATORS' FINISH LINE: the two tests below fail until every
+ * message has its Portuguese — the error tables in `src/words.ts` and
+ * `src/cloud/words.ts` (`ERRORS_PT`, `ERRORS_PT_LIKE`, `EDIT_REFUSALS_PT`,
+ * `CLOUD_ERRORS_PT`, `CLOUD_ERRORS_PT_LIKE`). Failing is intended while
+ * they are written; `web/test/portuguese.test.ts` is the same line for
+ * every other word.
+ */
+const SAME_IN_PORTUGUESE = new Set<string>([])
+
+test('every message an error can carry has its Portuguese', () => {
+  const found = messages()
+  assert.ok(found.length > 100, `only ${found.length} messages found`)
+  const unheard = found.filter(({ message }) => !SAME_IN_PORTUGUESE.has(message) && portugueseError(message) === message)
+  assert.deepEqual(
+    unheard.map((u) => u.message),
+    [],
+    `${new Set(unheard.map((u) => u.message)).size} messages still read in English in Portuguese`,
+  )
+  for (const message of refusals()) assert.notEqual(portugueseError(message), message, `the database's "${message}"`)
+  assert.notEqual(portugueseError('That file is too big. Files can be up to 0.5 MB.'), 'That file is too big. Files can be up to 0.5 MB.')
+})
+
+test('every refusal of a point edit has its Portuguese, made as the caller would meet it', () => {
+  for (const message of pointEditRefusals()) assert.notEqual(portugueseError(message), message, message)
+})
+
+test('the Portuguese tables are the French’s, key for key, and written to the rules', () => {
+  /* Key for key, so a message added in French and not in Portuguese is found here and not on a screen. */
+  assert.deepEqual(Object.keys(ERRORS_PT).sort(), Object.keys(ERRORS_FR).sort())
+  assert.deepEqual(Object.keys(edition.errorsPt).sort(), Object.keys(edition.errorsFr).sort())
+  assert.deepEqual(
+    ERRORS_PT_LIKE.map(([p]) => String(p)),
+    ERRORS_FR_LIKE.map(([p]) => String(p)),
+  )
+  assert.deepEqual(
+    edition.errorsPtLike.map(([p]) => String(p)),
+    edition.errorsFrLike.map(([p]) => String(p)),
+  )
+  const portuguese = [
+    ...Object.values(ERRORS_PT),
+    ...Object.values(edition.errorsPt),
+    ...[...ERRORS_PT_LIKE, ...edition.errorsPtLike].map(([, write]) => write(['2', '2'] as unknown as RegExpExecArray)),
+  ]
+  for (const p of portuguese) {
+    assert.ok(p.endsWith('.'), `${p}: an error ends with a full stop`)
+    assert.ok(!p.includes('...'), `${p}: the ellipsis is one character`)
+    /* Brazilian typography: nothing before ? ! ; :, and “aspas”, never « ». */
+    assert.ok(!/[   ][?!;:]/.test(p), `${p}: no space before ? ! ; :`)
+    assert.ok(!/[«»]/.test(p), `${p}: quotes are “ ”`)
   }
 })
 
@@ -475,4 +556,65 @@ test('a browser’s first language is read by its weight, not its order', async 
   assert.equal(firstLanguage('en;q=0.5, fr-CA'), 'fr')
   assert.equal(firstLanguage('*'), '')
   assert.equal(firstLanguage(''), '')
+  assert.equal(firstLanguage('pt-BR,pt;q=0.9,en;q=0.8'), 'pt')
+  assert.equal(firstLanguage('pt-PT'), 'pt', 'Portugal reads the Brazilian Portuguese')
+})
+
+/* ---------------------------------------- Portuguese, as the French is */
+
+test('a person may say they read Portuguese, and a request may ask in it', async () => {
+  const me = await someone('lang-pt')
+  assert.equal((await request('/api/me', { method: 'PATCH', token: me.access_token, body: { language: 'pt' } })).status, 200)
+  assert.equal(await languageIn(me.access_token), 'pt')
+  /* One code for Portuguese: the column holds `pt`, never `pt-BR`. */
+  const tagged = await request('/api/me', { method: 'PATCH', token: me.access_token, body: { language: 'pt-BR' } })
+  assert.equal(tagged.status, 400)
+  assert.equal(await languageIn(me.access_token), 'pt')
+
+  /* Asked in Portuguese, an error is looked up in the Portuguese table, its code untouched. */
+  const blank = await request('/api/me', { method: 'PATCH', token: me.access_token, body: { name: '   ' }, tongue: 'pt' })
+  assert.equal(blank.status, 400)
+  const error = ((await blank.json()) as { error: { code: string; message: string } }).error
+  assert.equal(error.code, 'invalid')
+  assert.equal(error.message, portugueseError('Enter your name.'))
+})
+
+test('a mail to somebody who reads Portuguese says so', async () => {
+  const pt = await someone('reset-pt')
+  await request('/api/me', { method: 'PATCH', token: pt.access_token, body: { language: 'pt' } })
+  assert.equal((await request('/auth/password/forgot', { method: 'POST', body: { email: pt.email } })).status, 200)
+  assert.match(last(pt.email)!.html, /<html lang="pt-BR">/)
+})
+
+test('a project made by somebody who reads Portuguese starts in its Portuguese', async () => {
+  const { token } = await makeOwner()
+  await request('/api/me', { method: 'PATCH', token, body: { language: 'pt' } })
+  const made = await request('/api/projects', { method: 'POST', token, body: { name: 'Lançamento', template: 'launch' } })
+  assert.equal(made.status, 201)
+  const { id } = (await made.json()) as { id: string }
+  const lists = (await (await request(`/api/projects/${id}/lists`, { token })).json()) as { lists: { name: string }[] }
+  assert.deepEqual(
+    lists.lists.map((l) => l.name),
+    ['Backlog', 'Todo', 'In Progress', 'In Review', 'Done', 'Canceled'].map((l) => LISTS_PT[l as keyof typeof LISTS_PT]),
+  )
+  const sample = await request('/api/projects/sample', { method: 'POST', token })
+  assert.equal(sample.status, 201)
+  assert.equal(((await sample.json()) as { name: string }).name, SAMPLE_PT.name)
+})
+
+test('the Portuguese for what a project starts with is all there', () => {
+  assert.deepEqual(Object.keys(LISTS_PT).sort(), Object.keys(LISTS_FR).sort())
+  assert.deepEqual(Object.keys(LABELS_PT).sort(), Object.keys(LABELS_FR).sort())
+  for (const [key, plan] of Object.entries(PROJECT_TEMPLATES)) {
+    const pt = TEMPLATES_PT[key as keyof typeof TEMPLATES_PT]
+    assert.deepEqual(Object.keys(pt.tasks).sort(), plan.tasks.map((t) => t.title).sort(), key)
+    assert.equal(pt.doc.body.length, plan.doc.body.length, key)
+  }
+  const shape = (s: typeof SAMPLE) =>
+    s.tasks.map((t) => [t.list, t.label, t.priority, t.dueIn, t.doneDaysAgo, t.parts?.map((x) => Boolean(x.done))])
+  assert.deepEqual(shape(SAMPLE_PT), shape(SAMPLE))
+  const titles = new Set(SAMPLE_PT.tasks.map((t) => t.title))
+  for (const named of [...SAMPLE_PT.chat.map((m) => m.task), ...SAMPLE_PT.comments.map((c) => c.task)]) {
+    if (named) assert.ok(titles.has(named), named)
+  }
 })

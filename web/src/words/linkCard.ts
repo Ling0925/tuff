@@ -2,5 +2,5 @@ import { say } from '../data/words.js'
 
 /** A link's card — `ui/LinkCard.tsx`. */
 export const LINK_CARD = say({
-  removePreview: ['Remove preview', 'Retirer l’aperçu', '移除预览'],
+  removePreview: ['Remove preview', 'Retirer l’aperçu', 'Remover prévia', '移除预览'],
 })

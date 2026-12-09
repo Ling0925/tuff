@@ -45,6 +45,7 @@ import { useAppPlace } from './app/useAppPlace.js'
 import { useAppEvents } from './app/useAppEvents.js'
 import { useAppLoad } from './app/useAppLoad.js'
 import { useAppState } from './app/useAppState.js'
+import { useAskedTask } from './app/askedTask.js'
 
 /*
  * Back in the browser after a sign-in the Mac app began: the page that
@@ -76,6 +77,7 @@ export function App() {
     route,
     navigate,
     replace,
+    back: stepBack,
     phone,
     under,
     beneath,
@@ -152,30 +154,49 @@ export function App() {
     setStranded,
     fromShelf,
   })
-  const { onProject, forgetProject, goTab, look, keepLook, at, key, carriedAt, projectNear, roomNear, shell, agentIds, projectMarks } =
-    useAppPlace({
-      me,
-      projects,
-      archivedProjects,
-      people,
-      route,
-      navigate,
-      replace,
-      phone,
-      beneath,
-      view,
-      rooms,
-      loaded,
-      found,
-      setFound,
-      setMaking,
-      toggleSidebar,
-      unread,
-      signedIn,
-      loadInvites,
-      stranded,
-      kept,
-    })
+  const {
+    onProject,
+    forgetProject,
+    goTab,
+    look,
+    keepLook,
+    at,
+    key,
+    carriedAt,
+    projectNear,
+    roomNear,
+    pressRoom,
+    pressing,
+    shell,
+    agentIds,
+    projectMarks,
+  } = useAppPlace({
+    me,
+    projects,
+    archivedProjects,
+    people,
+    route,
+    navigate,
+    replace,
+    phone,
+    beneath,
+    view,
+    rooms,
+    loaded,
+    found,
+    setFound,
+    setMaking,
+    toggleSidebar,
+    unread,
+    signedIn,
+    loadInvites,
+    stranded,
+    kept,
+  })
+
+  /* A new task from a link, its fields filled in and nothing made until
+     Create is pressed. */
+  const { asked, done: askedDone } = useAskedTask({ route, replace, projects, loaded, setMaking })
 
   /*
    * An announcement opened is its notes read. The Announcements tab counts
@@ -434,11 +455,19 @@ export function App() {
                 open={making}
                 what={{
                   kind: 'task',
-                  projectId: current,
+                  /* From a link, the project it named when this person may
+                     make tasks there, and none when not. */
+                  projectId: asked ? asked.projectId : current,
                   list: null,
+                  ...(asked ? { asked: asked.asked } : {}),
                 }}
-                onClose={() => setMaking(false)}
+                onClose={() => {
+                  setMaking(false)
+                  askedDone()
+                }}
                 onMade={async () => {
+                  /* A link's words are for the one task it asked for. */
+                  askedDone()
                   /* Where it landed is opened by the window itself — the task, at
              its own address; what is left here is
              telling the lists behind it. */
@@ -587,7 +616,11 @@ export function App() {
                     replace(under.current)
                     return setShownPerson(n.object_id)
                   }
-                  if (n.object_type === 'project') return replace(keepLook({ view: 'projects', projectId: n.object_id, tool: 'tasks' }))
+                  /* A project's AI budget is read and raised in its Settings. */
+                  if (n.object_type === 'project')
+                    return replace(
+                      keepLook({ view: 'projects', projectId: n.object_id, tool: n.kind?.startsWith('ai_budget') ? 'settings' : 'tasks' }),
+                    )
                   if (!n.project_id) return replace(under.current)
                   /* An event opens over its project's calendar; a cancelled
                      one, the calendar it was on. */
@@ -637,6 +670,8 @@ export function App() {
                 onProject,
                 projectNear,
                 roomNear,
+                pressRoom,
+                pressing,
                 created,
                 current,
                 reading,
@@ -817,7 +852,8 @@ export function App() {
                       rooms={listed}
                       left={left}
                       loaded={loaded}
-                      onOpen={(id) => navigate({ view: 'chat', roomId: id })}
+                      onOpen={pressRoom}
+                      onNear={roomNear}
                       onNew={() => setChannelDraft(true)}
                     />
                   ))}
@@ -827,6 +863,7 @@ export function App() {
                   projects,
                   navigate,
                   replace,
+                  back: stepBack,
                   beneath,
                   view,
                   rooms,

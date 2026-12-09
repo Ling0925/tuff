@@ -9,7 +9,8 @@ import { allow, type AuthContext, allowIn } from '../auth/context.js'
 import { record } from './activity.js'
 import { LINES, doer, linkMentionedObjects, mentionedIds, notify, veilDocrefs } from '../notify.js'
 import { publishTo } from '../realtime.js'
-import { askedNote, whoIsAsked, type Choice } from '../questions.js'
+import { approvalColumn, askedNote, whoIsAsked, type Choice } from '../questions.js'
+import { type Delivery, mayRestartOn, pausedOn, restarted, sayingTo, workingOn } from './runner.js'
 
 /**
  * What every object a person creates has in common.
@@ -31,13 +32,49 @@ export type ObjectKind = 'post' | 'task' | 'file' | 'message'
  * Authorship first, then the switch: a member editing somebody else's document
  * is the one place the workspace gets a say, and `can` already folds it in.
  */
-export function mayEdit(ctx: AuthContext, authorId: string, projectId?: string): boolean {
-  if (authorId === ctx.actorId) return allow(ctx, 'content.edit.own', { inProject: true, isAuthor: true })
+export function mayEdit(ctx: AuthContext, authorId: string, projectId?: string, about: DocEditing = {}): boolean {
+  // The author with what the document says, too: an agent that wrote a
+  // document now for agents and kept to some editors edits it only when
+  // picked by name.
+  if (authorId === ctx.actorId) return allow(ctx, 'content.edit.own', { inProject: true, isAuthor: true, ...editingOf(ctx, about) })
   // Editing what somebody else wrote is one of the things running a project
   // carries, so the project has to be named. Without it only the owner and
   // the workspace switch answer — which is the old behaviour, and the right
   // fallback for a caller that has not got the project to hand.
-  return allowIn(ctx, 'content.edit.any', projectId, { isAuthor: false })
+  // `agentMemory`: a file that is an agent's memory, which no other agent
+  // edits. `editors` and `editorIds`: who
+  // its author let change it. Every caller
+  // about a document says them.
+  return allowIn(ctx, 'content.edit.any', projectId, { isAuthor: false, ...editingOf(ctx, about) })
+}
+
+/**
+ * What a written document says about who changes it, as every place that
+ * decides a change to one reads it from the row: whether it is an agent's
+ * memory, who its author let edit it (`file.editors`), and its chosen
+ * editors (`file_editor`). Unsaid is what
+ * every document was: everyone who can see it.
+ */
+export type DocEditing = {
+  agentMemory?: boolean
+  editors?: string | null
+  editorIds?: readonly string[] | null
+  /** Marked for agents. */
+  forAgents?: boolean | null
+}
+
+/** The same, as `can()` takes it, for the one asking. */
+export function editingOf(
+  ctx: AuthContext,
+  about: DocEditing,
+): { agentMemory: boolean; editors: 'all' | 'author' | 'chosen'; chosenEditor: boolean; forAgents: boolean } {
+  const editors = about.editors === 'author' || about.editors === 'chosen' ? about.editors : 'all'
+  return {
+    agentMemory: about.agentMemory === true,
+    editors,
+    chosenEditor: editors === 'chosen' && (about.editorIds ?? []).includes(ctx.actorId),
+    forAgents: about.forAgents === true,
+  }
 }
 
 /**
@@ -188,6 +225,28 @@ export async function follow(ctx: AuthContext, kind: 'post' | 'file', id: string
 
 export const CommentBody = z.object({ body: RichBody })
 
+/**
+ * One emoji, as a reaction takes it — on a message (`docs/specs/chat-threads.md`)
+ * or on a comment. Up to sixteen
+ * characters of pictographs and what joins them; anything else is a 400.
+ */
+export const Emoji = z
+  .string()
+  .min(1)
+  .max(16)
+  .regex(/^[\p{Extended_Pictographic}\p{Emoji_Component}\u200d\ufe0f\u20e3]+$/u)
+
+/** The emoji in an address, URL-encoded or not, read by `Emoji`. */
+export function emojiFrom(raw: string) {
+  let said = raw
+  try {
+    said = decodeURIComponent(raw)
+  } catch {
+    // Already decoded, or not an escape at all; the schema decides.
+  }
+  return Emoji.safeParse(said)
+}
+
 /*
  * How many comments one answer carries, and how much of them,
  * finding 5. A task read with its comments sent
@@ -263,8 +322,34 @@ export async function commentsIn(tx: Tx, objectType: ObjectKind, objectId: strin
               case when c.updated_at > c.created_at then c.updated_at end as edited_at,
               /* On words in a document, and whether it is settled. */
               c.quote, c.resolved_at, c.resolved_by, rb.name as resolved_by_name,
+              /* A note, which woke no agent. */
+              c.note,
               /* A question with choices, and its answer. */
               c.choices, c.asked, c.answer, c.answered_by, c.answered_at, ab.name as answered_by_name,
+              /* An approval, and a question folded. */
+              ${approvalColumn(tx)},
+              /* Folded by a merge pressed here says closed on the wire,
+                 which the apps decode as a closed set, and closed_merged
+                 beside it. */
+              c.closed_at, case when c.closed_why = 'merged' then 'closed' else c.closed_why end as closed_why,
+              case when c.closed_why = 'merged' then true end as closed_merged, c.closed_pull as merged_pull,
+              /* Merged on GitHub: nobody here closed it, and GitHub's
+                 login says who merged it. */
+              coalesce(cb.name, '@' || c.closed_login, case when c.closed_why = 'merged' then 'GitHub' end) as closed_by_name,
+              /* Each emoji once, with who put it there and their names, in
+                 the order they first arrived -- the chat's own reactions,
+                 Through the reactions'
+                 policy, which asks the comment's. */
+              coalesce((
+                select json_agg(json_build_object('emoji', g.emoji, 'actors', g.actors, 'names', g.names)
+                                order by g.first)
+                from (select x.emoji, array_agg(x.actor_id order by x.created_at) as actors,
+                             array_agg(xa.name order by x.created_at) as names,
+                             min(x.created_at) as first
+                      from message_reaction x join actor xa on xa.id = x.actor_id
+                      where x.comment_id = c.id
+                      group by x.emoji) g
+              ), '[]'::json) as reactions,
               to_char(c.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as at_key,
               k.n, k.running, k.total
        from kept k
@@ -272,6 +357,7 @@ export async function commentsIn(tx: Tx, objectType: ObjectKind, objectId: strin
        join actor a on a.id = c.author_id
        left join actor rb on rb.id = c.resolved_by
        left join actor ab on ab.id = c.answered_by
+       left join actor cb on cb.id = c.closed_by
        where k.n <= ${COMMENTS_MOST} and (k.n = 1 or k.running <= ${COMMENT_BYTES_MOST})
        order by c.created_at, c.id`
   const oldest = rows[0]
@@ -302,7 +388,13 @@ export async function addComment(
   /** A question with choices, on a task, asked of these people or of the
       task's. */
   question: { choices: Choice[]; to: string[] | null } | null = null,
-): Promise<{ id: string; quote?: string; asked?: string[] } | null | 'anchor_gone' | 'anchor_empty' | 'nobody_to_ask'> {
+  /** How it reaches an agent at work on the thing — into its run, the next
+      run, or a restart. Null: as before. */
+  delivery: Delivery | null = null,
+  /** A note: written for people, it wakes no
+      agent. Everybody else hears of it as of any comment. */
+  note = false,
+): Promise<{ id: string; quote?: string; asked?: string[] } | null | 'anchor_gone' | 'anchor_empty' | 'nobody_to_ask' | 'restart_refused'> {
   if (!allow(ctx, 'content.create', { inProject: true })) return null
   const id = uuidv7()
   return withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
@@ -334,18 +426,24 @@ export async function addComment(
       asked = await whoIsAsked(tx, ctx, objectId, question.to)
       if (!asked.length) return 'nobody_to_ask' as const
     }
+    /* Restart ends somebody's run: a person in person who may stop one
+       going here, asked before anything is written. */
+    if (delivery === 'restart' && !(await mayRestartOn(tx, ctx, objectId))) return 'restart_refused' as const
+    /* A note is for no agent: it is not sent to one at work either, and is
+       no question to anybody. */
+    if (note && (delivery || question)) return null
     /* A draft it names is named without its title. */
     const said = await veilDocrefs(tx, body)
     await tx`
       insert into comment
         (id, workspace_id, project_id, object_type, object_id, author_id, body, origin, parent_id, said_as, quote,
-         choices, asked)
+         choices, asked, note)
       values (${id}, ${ctx.workspaceId}, ${projectId}, ${objectType}::object_kind,
               ${objectId}, ${ctx.actorId}, ${tx.json(said as never)},
               ${ctx.viaGithub ? 'github' : ctx.viaMcp ? 'mcp' : 'web'}::origin_kind, ${parent},
               ${ctx.viaGithub ? saidAs : null}, ${quote},
               ${question ? tx.json(question.choices.map((c) => ({ label: c.label, recommended: c.recommended === true })) as never) : null},
-              ${asked}::uuid[])`
+              ${asked}::uuid[], ${note})`
     await subscribe(tx, ctx, objectType, objectId)
     // A comment notifies about the thing it is on rather than about itself:
     // people subscribe to a task, not to each remark made on it.
@@ -353,7 +451,34 @@ export async function addComment(
       await askedNote(tx, ctx, objectId, body, asked)
     } else {
       const who = await doer(tx, ctx.actorId)
-      await notify(tx, ctx, { objectType, objectId, body, what: (l) => LINES(l).commented(who(l)), kind: 'commented' })
+      /* Written with a choice while agents work on the task: it is for
+         them, named or not — the task is what their run is about. Every
+         gate a mention meets stands. */
+      const going = delivery && objectType === 'task' ? await workingOn(tx, ctx, objectId) : []
+      /* And while an agent is paused on the task, a person's comment on it,
+         written in person, is for it as the composer's would be to a run at
+         work: it waits for the run Continue queues (`agent_hears`, migration
+         455). Not another agent's, a token's, a
+         tool's, GitHub's or an import's — those would be hand-offs nobody
+         made; one that names the agent reaches it as a mention does. */
+      const inPerson = !ctx.agent && !ctx.viaMcp && !ctx.viaGithub && !ctx.viaImport
+      const paused = objectType === 'task' && inPerson && !note ? await pausedOn(tx, ctx, objectId) : []
+      const working = [...new Set([...going, ...paused])]
+      /* And the comment its notes are about, for `agent_hears`: a mention
+         of an agent at work here is handed to its run, waits, or restarts
+         it, as its writer chose (migration 430). */
+      await sayingTo(tx, { comment: id, delivery }, () =>
+        notify(tx, ctx, {
+          objectType,
+          objectId,
+          body,
+          what: (l) => LINES(l).commented(who(l)),
+          kind: 'commented',
+          ...(working.length ? { also: { ids: working, reason: 'mentioned' as const } } : {}),
+          ...(note ? { toAgents: false } : {}),
+        }),
+      )
+      if (delivery === 'restart') await restarted(tx, ctx, objectId)
     }
     await linkMentionedObjects(tx, ctx, { type: objectType, id: objectId }, body)
     if (await toldToProject(tx, objectType, objectId))
@@ -412,6 +537,60 @@ async function held(ctx: AuthContext, id: string) {
   })
 }
 
+/**
+ * Whether a comment waits for an agent: handed to a run going, queued for
+ * the next, or kept on a run a pause ended for the run Continue queues
+ *  — read under the writer's name either way.
+ */
+async function waitsForAgent(ctx: AuthContext, id: string): Promise<boolean> {
+  const [r] = await withActor(
+    ctx.actorId,
+    ctx.workspaceId,
+    (tx) => tx<{ waits: boolean }[]>`
+      select exists (
+        select 1 from agent_run_message h join agent_run r on r.id = h.run_id
+        where h.workspace_id = ${ctx.workspaceId} and h.comment_id = ${id}
+          and h.taken_at is null and h.removed_at is null and h.fell_back_at is null
+          and (r.state in ('queued', 'running')
+               or exists (select 1 from agent_pause p
+                          where p.run_id = r.id and p.workspace_id = ${ctx.workspaceId}))) as waits`,
+  )
+  return r?.waits === true
+}
+
+/*
+ * One comment, as the reader may see it. What an
+ * agent changing its own comment reads first, so the blocks it did not
+ * change stay as they are. Found as `held` finds one, so a comment on
+ * something out of the reader's sight is a 404.
+ */
+comments.get('/comments/:id', async (c) => {
+  const ctx = c.get('ctx')
+  const id = c.req.param('id')
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return c.json(missing, 404)
+  const row = await held(ctx, id)
+  if (!row) return c.json(missing, 404)
+  const [comment] = await withActor(
+    ctx.actorId,
+    ctx.workspaceId,
+    /* Said as the list says it: an imported comment's author is the words
+       it was said as, never the person who imported it. And only on a task
+       or an announcement still there — the list of a trashed one is a 404. */
+    (tx) => tx`
+      select c.id, c.object_type, c.object_id, c.project_id, c.parent_id,
+             case when c.said_as is null then c.author_id end as author_id,
+             c.body, c.created_at, c.updated_at
+      from comment c where c.id = ${id} and c.deleted_at is null
+        and case c.object_type
+              when 'task' then exists (select 1 from task t where t.id = c.object_id and t.deleted_at is null)
+              when 'post' then exists (select 1 from post p where p.id = c.object_id and p.deleted_at is null)
+              else true
+            end`,
+  )
+  if (!comment) return c.json(missing, 404)
+  return c.json({ comment })
+})
+
 comments.patch('/comments/:id', async (c) => {
   const ctx = c.get('ctx')
   const id = c.req.param('id')
@@ -430,14 +609,20 @@ comments.patch('/comments/:id', async (c) => {
      deleting it, which no token does. One's own stays a token's to fix,
      which is what `update_comment` is for. As an announcement is; */
   if (row.author_id !== ctx.actorId && (ctx.viaMcp || ctx.viaGithub || ctx.viaImport)) return c.json(forbidden, 403)
+  /* While it waits for an agent, only its writer changes its words: they go
+     into the agent's prompt under the writer's name. */
+  if (row.author_id !== ctx.actorId && (await waitsForAgent(ctx, id))) return c.json(forbidden, 403)
 
   const done = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
     /* What it said before, held until the write, so two edits at once each
        compare against the words they replace and a name is not told twice
        — or not at all. */
-    const [was] = await tx<{ body: unknown }[]>`
-      select body from comment where id = ${id} and deleted_at is null for update`
+    const [was] = await tx<{ body: unknown; approval_kind: string | null; note: boolean }[]>`
+      select body, approval_kind, note from comment where id = ${id} and deleted_at is null for update`
     if (!was) return false
+    /* An approval keeps the words it was answered on;
+       the database holds it too. */
+    if (was.approval_kind) return 'approval' as const
     await tx`
       update comment set body = ${tx.json((await veilDocrefs(tx, body.data.body)) as never)}, updated_at = now()
       where id = ${id}`
@@ -459,6 +644,8 @@ comments.patch('/comments/:id', async (c) => {
         watchers: false,
         what: (l) => LINES(l).commented(who(l)),
         kind: 'commented',
+        /* A note's names stay a note's: an agent named in an edit is not woken. */
+        ...(was.note ? { toAgents: false } : {}),
       })
     }
     if (await toldToProject(tx, row.object_type, row.object_id))
@@ -469,6 +656,8 @@ comments.patch('/comments/:id', async (c) => {
       })
     return true
   })
+  if (done === 'approval')
+    return c.json({ error: { code: 'approval_fixed', message: 'An approval keeps the words it was asked with.' } }, 409)
   if (!done) return c.json(missing, 404)
   return c.json({ ok: true })
 })
@@ -592,6 +781,77 @@ comments.put('/comments/:id/resolved', async (c) => {
 })
 
 /*
+ * An emoji on a comment, and taking it back.
+ *
+ * The chat's reaction (`docs/specs/chat-threads.md`), on a comment instead
+ * of a chat message. Whoever can read the comment may react, which its
+ * policies say and nothing else does — no right of its own, so nobody who can see a comment
+ * is kept from reacting to it and nobody who cannot is told it exists (404).
+ * One per person per emoji; adding twice is adding once. Nobody is notified
+ * and no line goes in the feed: a thumbs-up is not news. The screens
+ * looking at the thing hear it, so it lands for everybody — not for a file
+ * kept to a room's people or a document or an announcement still its
+ * author's, which the project's socket is never told of (`record`).
+ */
+async function reactToComment(ctx: AuthContext, id: string, raw: string, on: boolean): Promise<400 | 404 | 204> {
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return 404
+  const emoji = emojiFrom(raw)
+  if (!emoji.success) return 400
+  const row = await held(ctx, id)
+  if (!row) return 404
+  return withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
+    if (on) {
+      const put = await tx`
+        insert into message_reaction (id, workspace_id, comment_id, actor_id, emoji)
+        select ${uuidv7()}, ${ctx.workspaceId}, c.id, ${ctx.actorId}, ${emoji.data}
+        from comment c where c.id = ${id} and c.deleted_at is null
+        on conflict (comment_id, actor_id, emoji) where comment_id is not null do nothing
+        returning id`
+      /* Not there for the insert either: gone between the two reads. A
+         reaction already there is not a 404, so ask again. */
+      if (put.length === 0) {
+        const [still] = await tx`select 1 from comment where id = ${id} and deleted_at is null`
+        if (!still) return 404 as const
+      }
+    } else {
+      await tx`
+        delete from message_reaction
+        where comment_id = ${id} and actor_id = ${ctx.actorId} and emoji = ${emoji.data}`
+    }
+    if (row.project_id && (await toldOfReaction(tx, row.object_type, row.object_id)))
+      await publishTo(tx, [`project:${row.project_id}`], `${row.object_type}.comment.react`, {
+        object_type: row.object_type,
+        object_id: row.object_id,
+        actor_id: ctx.actorId,
+        tab: ctx.tab ?? null,
+      })
+    return 204 as const
+  })
+}
+
+/** Whether the project's screens may hear about the thing — as `record` decides for its socket. */
+async function toldOfReaction(tx: Tx, objectType: ObjectKind, objectId: string): Promise<boolean> {
+  if (objectType === 'file') return toldToProject(tx, objectType, objectId)
+  if (objectType === 'post') {
+    const [p] = await tx<{ apart: boolean }[]>`select post_apart(${objectId}) as apart`
+    return p?.apart !== true
+  }
+  return true
+}
+
+for (const [verb, on] of [
+  ['put', true],
+  ['delete', false],
+] as const) {
+  comments[verb]('/comments/:id/reactions/:emoji', async (c) => {
+    const r = await reactToComment(c.get('ctx'), c.req.param('id'), c.req.param('emoji'), on)
+    if (r === 400) return c.json({ error: { code: 'invalid', message: 'One emoji' } }, 400)
+    if (r === 404) return c.json(missing, 404)
+    return c.body(null, 204)
+  })
+}
+
+/*
  * A question answered. A person's press:
  * `question.answer` is never an agent's and never a token's. Once: a second
  * answer is `409 answered` with the one that stands. Through
@@ -604,12 +864,31 @@ type Answered = {
   answered_by: string | null
   answered_by_name: string | null
   answered_at: string | null
+  approval: { kind: string; ref: string | null; standing: boolean } | null
+  approved: boolean | null
+  closed_why: 'replaced' | 'closed' | null
+  closed_merged: boolean | null
+  merged_pull: number | null
 }
 const answeredIn = async (tx: Tx, id: string): Promise<Answered | undefined> =>
   (
-    await tx<Answered[]>`select c.choices, c.answer, c.answered_by, a.name as answered_by_name, c.answered_at
+    await tx<Answered[]>`select c.choices, c.answer, c.answered_by, a.name as answered_by_name, c.answered_at,
+        ${approvalColumn(tx)},
+        case when c.approval_kind is null or c.answered_at is null then null
+             else approval_meaning(c.choices, c.answer) in ('approve', 'always') end as approved,
+        case when c.closed_why = 'merged' then 'closed' else c.closed_why end as closed_why,
+        case when c.closed_why = 'merged' then true end as closed_merged, c.closed_pull as merged_pull
       from comment c left join actor a on a.id = c.answered_by where c.id = ${id}`
   )[0]
+
+/** Whether the person asking connected this agent — `approval.answer`'s `connectedIt`. */
+export async function connectedBy(ctx: AuthContext, agentId: string): Promise<boolean> {
+  if (ctx.agent) return false
+  return withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
+    const [r] = await tx`select 1 from agent where actor_id = ${agentId} and created_by = ${ctx.actorId} and deleted_at is null`
+    return Boolean(r)
+  })
+}
 
 comments.put('/comments/:id/answer', async (c) => {
   const ctx = c.get('ctx')
@@ -618,15 +897,29 @@ comments.put('/comments/:id/answer', async (c) => {
   if (!body.success) return c.json({ error: { code: 'invalid' } }, 400)
   const row = await held(ctx, id)
   if (!row) return c.json(missing, 404)
-  if (!allowIn(ctx, 'question.answer', row.project_id ?? undefined, { inProject: true })) return c.json(forbidden, 403)
+  /* An approval is answered by whoever connected the agent or runs the
+     project, in person; any other
+     question by anybody who may comment. */
+  const [kind] = await withActor(
+    ctx.actorId,
+    ctx.workspaceId,
+    (tx) => tx<{ approval_kind: string | null }[]>`select approval_kind from comment where id = ${id} and deleted_at is null`,
+  )
+  const approval = Boolean(kind?.approval_kind)
+  if (approval) {
+    const connectedIt = await connectedBy(ctx, row.author_id)
+    if (!allowIn(ctx, 'approval.answer', row.project_id ?? undefined, { inProject: true, connectedIt })) return c.json(forbidden, 403)
+  } else if (!allowIn(ctx, 'question.answer', row.project_id ?? undefined, { inProject: true })) return c.json(forbidden, 403)
 
   const done = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
-    const [q] = await tx<{ choices: unknown; author_id: string; asked: string[] | null }[]>`
-      select choices, author_id, asked from comment where id = ${id} and deleted_at is null`
+    const [q] = await tx<{ choices: unknown; author_id: string; asked: string[] | null; stops_passes: boolean }[]>`
+      select choices, author_id, asked, stops_passes from comment where id = ${id} and deleted_at is null`
     if (!q) return { said: 'missing' as const }
     if (!q.choices) return { said: 'not_a_question' as const }
-    const [r] = await tx<{ said: string }[]>`select answer_question(${id}, ${body.data.choice}) as said`
-    const said = (r?.said ?? 'missing') as 'done' | 'missing' | 'answered' | 'out_of_range'
+    const [r] = approval
+      ? await tx<{ said: string }[]>`select answer_approval(${id}, ${body.data.choice}) as said`
+      : await tx<{ said: string }[]>`select answer_question(${id}, ${body.data.choice}) as said`
+    const said = (r?.said ?? 'missing') as 'done' | 'missing' | 'answered' | 'out_of_range' | 'closed' | 'forbidden'
     if (said !== 'done') return { said, now: await answeredIn(tx, id) }
     /* My own note about it is read: the press was the reading. */
     await tx`
@@ -645,9 +938,16 @@ comments.put('/comments/:id/answer', async (c) => {
       /* From somebody it asked, whoever it takes work from: the choices
          are its own. Anybody else's answer is a word from somebody it may
          not take work from, and asked as one (the review of). */
-      answers: (q.asked ?? []).includes(ctx.actorId),
+      answers: approval || (q.asked ?? []).includes(ctx.actorId),
       what: (l) => LINES(l).answered(who(l)),
     })
+    /* Agents stopped passing the task between lists, and the person lets
+       them go on: their own move, the list's agent given the task. */
+    if (q.stops_passes && body.data.choice === 0 && row.object_type === 'task') {
+      /* Asked for when needed: the tasks' routes import this file. */
+      const { passOnAnswered } = await import('./tasks.js')
+      await passOnAnswered(tx, ctx, row.object_id)
+    }
     /* And everybody else asked reads their Needs you again: it is answered. */
     const others = (q.asked ?? []).filter((x) => x !== ctx.actorId)
     if (others.length) {
@@ -662,11 +962,14 @@ comments.put('/comments/:id/answer', async (c) => {
       projectId: row.project_id,
       objectType: 'task',
       objectId: row.object_id,
-      meta: { comment_id: id, choice: body.data.choice },
+      meta: { comment_id: id, choice: body.data.choice, ...(kind?.approval_kind ? { approval_kind: kind.approval_kind } : {}) },
     })
     return { said, now: await answeredIn(tx, id) }
   })
   if (done.said === 'missing') return c.json(missing, 404)
+  if (done.said === 'forbidden') return c.json(forbidden, 403)
+  if (done.said === 'closed')
+    return c.json({ error: { code: 'closed', message: 'This question was closed without an answer.' }, ...done.now }, 409)
   if (done.said === 'not_a_question')
     return c.json({ error: { code: 'not_a_question', message: 'Only a question with choices is answered.' } }, 409)
   if (done.said === 'out_of_range') return c.json({ error: { code: 'invalid', message: 'No such choice.' } }, 400)

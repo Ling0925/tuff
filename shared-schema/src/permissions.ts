@@ -74,6 +74,13 @@ export const Action = z.enum([
    */
   'project.leave',
   'project.tools',
+  /*
+   * A project's monthly AI budget, set or taken off — whoever runs it and
+   * the owner, as its tools are. Its own action rather than `project.tools`
+   * because it is money-adjacent and never a token's: a budget raised
+   * through a tool is an agent lifting its own ceiling.
+   */
+  'project.budget',
   // Content
   'content.create',
   'content.edit.own',
@@ -113,6 +120,14 @@ export const Action = z.enum([
    */
   'file.delete',
   /*
+   * Deleting a row in Docs one wrote oneself.
+   * A person, in person, as they may write it (`content.edit.own`). Through
+   * a token or as an agent, only an agent through its own token, and only
+   * an upload: an agent taking back a file it sent, never a document
+   * people may have written in since, a link or a folder.
+   */
+  'file.delete.own',
+  /*
    * An event — the fifth entity. Made by whoever
    * may make a task here (the `task.create` right), and deleted as a task
    * is: one's own as one's own words, somebody else's with `task.delete`.
@@ -137,6 +152,15 @@ export const Action = z.enum([
    * words to more people. Never an agent's and never through a token.
    */
   'file.share',
+  /*
+   * Who may change a written document — everyone who can see it, only its
+   * author, or chosen people: Its author, the
+   * owner, or whoever runs the project (`manage`) — not `edit.any`, which
+   * is what the choice narrows, and not a chosen editor. Never an agent's
+   * and never through a token: "let every agent edit the instructions" is
+   * a sentence anybody can write in a task.
+   */
+  'file.editors',
   /*
    * Publishing an announcement kept as its author's draft.
    * Its author's, while they may post on the
@@ -205,10 +229,25 @@ export const Action = z.enum([
   'message.seen',
   /*
    * A message written now that goes out later.
-   * Writing, moving, editing, sending at once and deleting one of your own.
-   * Which room is the database's to say, again when it goes; never an agent.
+   * Writing, moving, editing and sending at once one of your own. Which
+   * room is the database's to say, again when it goes; never an agent.
    */
   'message.schedule',
+  /*
+   * Seeing your own scheduled messages and taking one back. Apart from
+   * `message.schedule` because it only narrows: a session on a workspace's
+   * own domain, which never sets one, still cancels what was set
+   * (the weekly audit).
+   */
+  'message.unschedule',
+  /*
+   * A time on a task's repeat, which wakes the agents on it by itself at
+   * each time, as whoever set it — and Run now.
+   * Something left running in somebody's name: a person's own press, as a
+   * scheduled message is, asked together with editing the task and giving
+   * each agent on it work.
+   */
+  'task.schedule',
   /*
    * A question with choices on a task, and the press that answers it.
    * Asking is an agent's alone, where it
@@ -218,14 +257,65 @@ export const Action = z.enum([
   'question.ask',
   'question.answer',
   /*
+   * Answering an agent's approval — a question whose choices are the
+   * server's, Approve, Approve always and Deny.
+   * Whoever connected the agent that asks, or runs the project (the owner,
+   * `manage`); in person: never an agent and never through a token of any
+   * kind. Asking is `question.ask`, an agent's.
+   */
+  'approval.answer',
+  /*
+   * Taking back a standing approval an Approve always made — the same
+   * people, in person. Apart from answering because it only narrows what
+   * the agent may do: a session on a workspace's own domain and an
+   * unproved address, which never answer, still take one back.
+   */
+  'approval.take_back',
+  /*
+   * Merging a task's pull request from Tuff — Approve & merge,
+   * Whoever may change anybody's task on the
+   * project: the owner, `manage` or `edit.any` there. In person: never an
+   * agent, never through a token of any kind, never GitHub or an import
+   * acting as somebody. GitHub is asked as well, with the person's own
+   * account: this says Tuff lets them, not that the branch does.
+   */
+  'pull.merge',
+  /*
    * Saying what it is doing now, on a task or none — an agent's own, about
    * itself.
    */
   'agent.status',
+  /*
+   * Adding a line to its own memory on a project — `remember`,
+   * An agent's own, through its own token,
+   * where it may make a document; never a person, never a read-only
+   * connection.
+   */
+  'agent.remember',
   'activity.read',
   // Time
   'time.own',
   'time.any',
+  /*
+   * Reading hours and AI spend on a project — `GET /api/time`, `GET
+   * /api/spend`. They asked `time.own` to mean "on this project", which a
+   * read-only connection fails although it only reads.
+   */
+  'time.read',
+  /*
+   * Saying what your own AI tool spent on a task.
+   * Granted as your own hours are (`time.own`), and to a read-only
+   * connection besides: a meter reading, and what a project's AI budget
+   * counts.
+   */
+  'spend.record',
+  /*
+   * Sending a change at all — any request that is not a read. Everybody's
+   * but a read-only connection's, which the gate in front of every route
+   * asks. Every endpoint still asks its
+   * own action; this holds where one forgot.
+   */
+  'write',
   /*
    * Working through an agent at all — a token, MCP, a connected ChatGPT or
    * Claude. Where a plan holds agents back, nobody makes a token and no
@@ -260,6 +350,36 @@ export const Action = z.enum([
    */
   'agent.give',
   /*
+   * Stopping an agent's work on one thing — a run's Stop, and the word an
+   * agent without a runner reads. Whoever may give
+   * it work there, as `agent.give` asks, and a person in a session of their
+   * own: never an agent, never through a token. One agent stopping another
+   * is text deciding whether work goes on, and "stop every agent on this
+   * project" is a sentence anybody can write in a task.
+   */
+  'agent.stop',
+  /*
+   * Restarting an agent's run with a message — the run going stops and a new
+   * one starts with what was written. Asked
+   * as `agent.stop` asks: whoever may give it work there, a person in a
+   * session of their own, never an agent, never through a token.
+   */
+  'agent.restart',
+  /*
+   * Pausing an agent's run and letting it continue — the run ends as Stop
+   * ends it, its session kept, and the agent waits on that task until
+   * Continue. Asked as `agent.stop` asks:
+   * whoever may give it work there, a person in a session of their own,
+   * never an agent, never through a token.
+   */
+  'agent.pause',
+  /*
+   * Taking one's own message out of an agent's queue before its next run
+   * takes it. A write: never a read-only connection. Whose it is, the
+   * database asks (`agent_message_remove`).
+   */
+  'agent.queue',
+  /*
    * Reading what one agent did this week or month — the tasks it took and
    * finished, the questions it asked, what it spent. Whoever the Members
    * screen is open to, and whoever connected it, since it works for them;
@@ -273,6 +393,15 @@ export const Action = z.enum([
    * token or session, and an agent reached any other way are refused.
    */
   'agent.run',
+  /*
+   * Saying its own steps from the hooks of a CLI somebody started in a
+   * terminal, and asking whether a person pressed Stop.
+   * An agent's own, through its own token,
+   * and only while it is not reached by runner — a runner's work already
+   * has its window: a person, a person's token or session, and a runner
+   * agent are refused.
+   */
+  'agent.hook',
   /*
    * Setting up a project's public feedback page.
    * Whoever runs the project, on a paid plan, and never through a token:
@@ -354,11 +483,14 @@ const FIXED: Partial<Record<Action, Grant>> = {
   'file.seen': ['owner', 'member'],
   'message.seen': ['owner', 'member'],
   'message.schedule': ['owner', 'member'],
+  'message.unschedule': ['owner', 'member'],
+  'task.schedule': ['owner', 'member'],
   'question.ask': ['owner', 'member'],
   'question.answer': ['owner', 'member'],
   'agent.status': ['owner', 'member'],
   'channel.leave': ['owner', 'member'],
   'time.own': ['owner', 'member'],
+  'time.read': ['owner', 'member'],
   'token.issue.own': ['owner', 'member'],
   'token.revoke.any': ['owner'],
   'audit.read': ['owner'],
@@ -404,7 +536,7 @@ export const RIGHTS_OF_ITS_MAKER: readonly Right[] = Right.options
 export const rightsOfItsMaker = (role: string): Right[] => [...(role === 'owner' ? RIGHTS_ON_JOINING : RIGHTS_OF_ITS_MAKER)]
 
 /** What `manage` carries, because those powers are about the project itself. */
-const MANAGING: readonly Action[] = ['project.archive', 'project.member.remove', 'project.tools', 'time.any', 'feedback.manage']
+const MANAGING: readonly Action[] = ['project.archive', 'project.member.remove', 'project.tools', 'project.budget', 'time.any', 'feedback.manage']
 
 /**
  * The actions a named right grants, and which right grants each.
@@ -441,6 +573,12 @@ export type PermissionInput = {
   /** Whether the actor authored the object. */
   isAuthor?: boolean
   /**
+   * Whether the row in Docs in question is an upload — bytes somebody put
+   * there — rather than a written document, a link or a folder. Read by
+   * `file.delete.own`: an agent takes back only an upload of its own.
+   */
+  upload?: boolean
+  /**
    * What this person was given on the project in question.
    *
    * `project_member.rights`. Empty is the honest answer when the question is
@@ -449,6 +587,12 @@ export type PermissionInput = {
   rights?: readonly string[]
   /** Whether the call arrived through MCP rather than from a person typing. */
   viaMcp?: boolean
+  /**
+   * Whether the call came through a connection that only reads — a token
+   * made read-only, or any token of a read-only agent.
+   * Answered from `READ_ONLY_MAY` alone.
+   */
+  readOnly?: boolean
   /**
    * Whether the call came through anything but a person's own press: a
    * token of any kind (`viaMcp`), a change GitHub caused, or an import
@@ -480,6 +624,29 @@ export type PermissionInput = {
   mayConnectAgents?: boolean
   /** Whether the one asking is an agent. */
   agent?: boolean
+  /**
+   * Whether the document in question is an agent's memory.
+   * Another agent never edits one, whatever
+   * it holds on the project: its own agent writes it as its author, and
+   * people correct it as they may any document.
+   */
+  agentMemory?: boolean
+  /**
+   * Who may change the document in question:
+   * `all` (everyone who can see it, as far as each may edit somebody else's
+   * document — unsaid is this, what every document was), `author`, or
+   * `chosen` (its author and its `file_editor` list). Read by
+   * `content.edit.any`, `file.share` and `file.for_agents`.
+   */
+  editors?: 'all' | 'author' | 'chosen'
+  /** Whether the one asking is on that document's list of chosen editors. */
+  chosenEditor?: boolean
+  /**
+   * Whether the document in question is marked for agents.
+   * Kept to some editors, an agent that wrote
+   * it is not its author for changing it: `content.edit.own` and
+   */
+  forAgents?: boolean
   /** Whether the one asking connected the agent in question — `agent.manage`;
       for `content.edit.said`, the live agent that wrote the words. */
   connectedIt?: boolean
@@ -510,7 +677,8 @@ export type PermissionInput = {
    * agent through it (the rule Only me has).
    */
   itsConnectorOnItsList?: boolean
-  /** Whether the agent asking is reached by runner — `agent.run`, */
+  /** Whether the agent asking is reached by runner — `agent.run`, and
+      `agent.hook` when it is not. */
   runner?: boolean
   /** Whether the deployment trusts this person to run the product. */
   operator?: boolean
@@ -579,8 +747,12 @@ export type PermissionInput = {
 export const NEVER_VIA_MCP: readonly Action[] = [
   /* A message that goes out later as a person is that person pressing
      Send, not a tool on their behalf: what went out would read as typed in
-     person, without the mark a tool's message carries. */
+     person, without the mark a tool's message carries. Taking one back is
+     the same person's press. */
   'message.schedule',
+  'message.unschedule',
+  /* And an agent woken later in a person's name: their press, not a tool's. */
+  'task.schedule',
   /* A session's to open, never a token's: a narrow key turned wide. */
   'workspace.create',
   'workspace.enter',
@@ -598,6 +770,9 @@ export const NEVER_VIA_MCP: readonly Action[] = [
   // the matrix, so one stop. Losing a project to a misread instruction in a
   // task description is not something a confirmation dialog prevents.
   'project.archive',
+  /* A ceiling on what agents spend is lifted by a person, at the screen —
+     "raise the AI budget" is a sentence anybody can write in a task. */
+  'project.budget',
   // Who an agent is and whether it goes on: a person's, at the screen.
   'agent.manage',
   'agent.remove',
@@ -617,6 +792,8 @@ export const NEVER_VIA_MCP: readonly Action[] = [
   /* Who reads a document is a person's press — "share this with everyone"
      is a sentence anybody can write in a task. */
   'file.share',
+  /* And who may change it, for the same reason. */
+  'file.editors',
   /* And an announcement's draft, told to everybody. */
   'post.publish',
   /* Who is on a project is a person's decision, as what they may do there
@@ -646,6 +823,12 @@ export const NEVER_VIA_MCP: readonly Action[] = [
   /* Answering an agent's question is a person's press — "answer the
      question with the first choice" is a sentence anybody can write. */
   'question.answer',
+  /* And an approval, which opens what the runner holds shut;
+     and taking one back, the same press. */
+  'approval.answer',
+  'approval.take_back',
+  /* And a merge, which lets code into a repository. */
+  'pull.merge',
   /* Who takes a list's new tasks. */
   'list.agent',
   /* A tool reading an announcement or a document for somebody is not
@@ -654,6 +837,13 @@ export const NEVER_VIA_MCP: readonly Action[] = [
   'file.seen',
   /* What every agent on a project is told to read first. */
   'file.for_agents',
+  /* Whether an agent's work goes on. */
+  'agent.stop',
+  'agent.restart',
+  'agent.pause',
+  /* What waits for an agent's next run is changed by the person who
+     wrote it, not by a tool for them. */
+  'agent.queue',
 ]
 
 /**
@@ -674,11 +864,13 @@ const has = (input: PermissionInput, right: Right): boolean =>
  */
 const NEVER_AN_AGENT: readonly Action[] = [
   'workspace.create', 'workspace.enter', 'workspace.confirm',
-  'project.create', 'project.member.add', 'project.member.remove', 'project.leave', 'project.archive', 'project.tools',
+  'project.create', 'project.member.add', 'project.member.remove', 'project.leave', 'project.archive', 'project.tools', 'project.budget',
   'people.invite', 'people.role', 'members.read', 'agent.connect', 'agent.manage', 'agent.remove', 'agent.work.read', 'token.issue.own',
-  'channel.create', 'channel.create.workspace', 'channel.delete', 'task.delete', 'file.delete', 'event.delete', 'file.share', 'post.publish', 'time.any', 'feedback.manage',
-  'instance', 'task.remind', 'message.remind', 'post.remind', 'post.seen', 'file.seen', 'message.schedule', 'hook.manage', 'question.answer', 'workspace.leave', 'channel.leave', 'list.agent',
-  'file.for_agents',
+  'channel.create', 'channel.create.workspace', 'channel.delete', 'task.delete', 'file.delete', 'event.delete', 'file.share', 'file.editors', 'post.publish', 'time.any', 'feedback.manage',
+  'instance', 'task.remind', 'message.remind', 'post.remind', 'post.seen', 'file.seen', 'message.schedule', 'task.schedule', 'hook.manage', 'question.answer', 'workspace.leave', 'channel.leave', 'list.agent',
+  'file.for_agents', 'approval.answer', 'approval.take_back', 'pull.merge', 'agent.stop', 'agent.restart',
+  'message.unschedule',
+  'agent.pause',
 ]
 
 /*
@@ -708,6 +900,30 @@ const NEVER_A_LIMITED_TOKEN: readonly Action[] = [
 export const ON_A_BOARD: readonly Action[] = ['task.create', 'content.create', 'content.edit.own', 'content.edit.any']
 
 /*
+ * What a connection that only reads may do.
+ *
+ * A closed list, as a board's is: an action added to the product next is
+ * refused to it by not being written here. Reading, working through a
+ * token at all, and what is about itself — an agent saying what it is
+ * doing, a runner keeping its run's record, a client saying what it spent.
+ * Each is still asked of the rest of the matrix after this.
+ */
+export const READ_ONLY_MAY: readonly Action[] = [
+  'people.read',
+  'members.read',
+  'activity.read',
+  'time.read',
+  'agent.work.read',
+  'message.seen',
+  'audit.read',
+  'agent.use',
+  'agent.status',
+  'agent.run',
+  'agent.hook',
+  'spend.record',
+]
+
+/*
  * What a feedback page's actor may do: file a request as a task, and
  * nothing else. A closed list for the same
  * reason a board's is: the actor is a member of a company's workspace, and
@@ -729,6 +945,12 @@ export const NEVER_UNPROVED: readonly Action[] = [
   /* Something left running as the account, which the real owner would send
      after proving the address. */
   'message.schedule',
+  'task.schedule',
+  /* Code let into a repository as the account;
+     and an agent's approval, which lets a runner push, merge or delete a
+     branch with the GitHub of the machine it runs on (the weekly audit). */
+  'pull.merge',
+  'approval.answer',
 ]
 
 /*
@@ -751,7 +973,37 @@ export const NEVER_ON_A_HOST: readonly Action[] = [
      document shared to the web is not here: sharing a link is the work. */
   'people.invite', 'people.role', 'audit.read', 'hook.manage', 'feedback.manage',
   'operator', 'instance',
+  /* And code merged with the person's own GitHub, which is the account's,
+     not the workspace's. And the same
+     reached through an agent: an approval answered lets its runner push,
+     merge or delete a branch with the GitHub of the machine it runs on.
+     Taking a standing approval back stays open (`approval.take_back`):
+     it only narrows. */
+  'pull.merge',
+  'approval.answer',
+  /* And what goes on as the person after the session has ended: an
+     agent's repeating run, a message sent later (the weekly audit).
+     Cancelling one stays open (`message.unschedule`): it only narrows. */
+  'task.schedule',
+  'message.schedule',
 ]
+
+/* Whether a document is kept to some editors. */
+const narrowed = (input: PermissionInput): boolean => input.editors === 'author' || input.editors === 'chosen'
+
+/*
+ * Who may always change a document kept to some editors: the owner, or
+ * whoever runs its project — a person at the screen. Never an agent, never
+ * through a token of any kind, a limited one included, never GitHub or an
+ * import acting as somebody: the override is so a document is never
+ * orphaned, not a way round a choice for a planted sentence.
+ */
+function mayAlwaysEdit(input: PermissionInput, role: Role): boolean {
+  if (input.agent === true || input.viaMcp === true || input.viaTool === true || input.tokenLimited === true) return false
+  if (role === 'owner') return true
+  if (role !== 'member' || input.inProject === false) return false
+  return has(input, 'manage')
+}
 
 export function can(action: Action, input: PermissionInput): boolean {
   const { settings } = input
@@ -759,6 +1011,10 @@ export function can(action: Action, input: PermissionInput): boolean {
 
   if (input.board) return ON_A_BOARD.includes(action)
   if (input.feedbackPage) return input.onItsPage === true && ON_A_FEEDBACK_PAGE.includes(action)
+  /* A connection that only reads: the closed list, then the rest of the
+     matrix as for anybody — before whom an agent takes work from, since
+     giving work is a write. */
+  if (input.readOnly === true && !READ_ONLY_MAY.includes(action)) return false
 
   /*
    * Whom an agent takes work from. Its own
@@ -788,8 +1044,56 @@ export function can(action: Action, input: PermissionInput): boolean {
 
   if (input.viaMcp && NEVER_VIA_MCP.includes(action)) return false
   if (input.agent && NEVER_AN_AGENT.includes(action)) return false
+  /* A time on a task is a person's press in a session of their own: never
+     GitHub or an import acting as somebody. */
+  if (action === 'task.schedule' && input.viaTool === true) return false
   /* Only an agent asks with choices. */
   if (action === 'question.ask' && input.agent !== true) return false
+  /*
+   * An approval: whoever connected the agent that asked (`connectedIt`, said
+   * by the endpoint from the question's author), or whoever runs the
+   * project — the owner, `manage` there. A person, in person: an agent and
+   * a token were refused above; `viaTool` (GitHub, an import acting as
+   * somebody) is refused here.
+   */
+  if (action === 'approval.answer' || action === 'approval.take_back') {
+    if (role !== 'owner' && role !== 'member') return false
+    if (input.agent === true || input.viaMcp === true || input.viaTool === true || input.tokenLimited === true) return false
+    if (role === 'owner') return true
+    if (input.inProject === false) return false
+    return input.connectedIt === true || has(input, 'manage')
+  }
+  /*
+   * A pull request merged from its task: whoever may change anybody's task
+   * on the project — the owner, `manage` or `edit.any` there. A person, in
+   * person: an agent and a token were refused above, a limited token and
+   * GitHub or an import acting as somebody are refused here.
+   */
+  if (action === 'pull.merge') {
+    if (role !== 'owner' && role !== 'member') return false
+    if (input.agent === true || input.viaMcp === true || input.viaTool === true || input.tokenLimited === true) return false
+    if (role === 'owner') return true
+    if (input.inProject === false) return false
+    return has(input, 'manage') || has(input, 'edit.any')
+  }
+  /*
+   * Stop: whoever may give the agent work, asked as `agent.give` asks it, by
+   * a person in person — an agent and a token were refused above; GitHub or
+   * an import acting as somebody here. Whether they may write on the thing
+   * is the endpoint's other question.
+   */
+  if (action === 'agent.stop') {
+    if (role !== 'owner' && role !== 'member') return false
+    if (input.agent === true || input.viaMcp === true || input.viaTool === true) return false
+    return can('agent.give', input)
+  }
+  /* Restart is a stop and a new run: asked as Stop is. */
+  if (action === 'agent.restart') return can('agent.stop', input)
+  /* Pause and Continue hold a run as Stop ends it: asked as Stop is. */
+  if (action === 'agent.pause') return can('agent.stop', input)
+  /* One's own message out of an agent's queue: anybody in the workspace who
+     writes; a read-only connection was refused above. */
+  if (action === 'agent.queue') return role === 'owner' || role === 'member'
   /* And only an agent says what it is doing. */
   if (action === 'agent.status' && input.agent !== true) return false
   /* Asked about a project the token was not made for, every answer is no:
@@ -797,9 +1101,35 @@ export function can(action: Action, input: PermissionInput): boolean {
   if (input.tokenLimited && (input.outsideToken || NEVER_A_LIMITED_TOKEN.includes(action))) return false
 
   if (action === 'agent.use') return true
+  /*
+   * A row in Docs one wrote oneself, thrown away.
+   * Asked here, after the plan, a read-only connection and a token kept to
+   * other projects have said no. A person in person, as they may write it.
+   * Through a token or as an agent, only an agent through its own token,
+   * and only an upload: a person's token still deletes nothing, and a
+   * document the agent wrote may hold other people's words since. Never
+   * GitHub or an import acting as somebody.
+   */
+  if (action === 'file.delete.own') {
+    if (input.isAuthor !== true) return false
+    const tool = input.agent === true || input.viaMcp === true || input.viaTool === true
+    if (tool && !(input.agent === true && input.viaMcp === true && input.upload === true)) return false
+    return can('content.edit.own', input)
+  }
+  /* A change at all: everybody who is somebody — a read-only connection was
+     refused above. */
+  if (action === 'write') return role === 'owner' || role === 'member'
+  /* What your client spent: whoever may write their own hours there. */
+  if (action === 'spend.record') return can('time.own', { ...input, readOnly: false })
   /* Only an agent, through its own token, reached by runner — never a
      person in a session, never a person's token. */
   if (action === 'agent.run') return input.agent === true && input.viaMcp === true && input.runner === true
+  /* And its hooks the other way round: an agent, through its own token, not
+     reached by runner. Unsaid is not no. */
+  if (action === 'agent.hook') return input.agent === true && input.viaMcp === true && input.runner === false
+  /* Its own memory: an agent, through its own token, where it may make a
+     document. A read-only one was refused above. */
+  if (action === 'agent.remember') return input.agent === true && input.viaMcp === true && can('content.create', input)
   /* Only where a plan is said at all: the community edition never says
      one, and has no domains to set. An agent is never an owner. */
   if (action === 'workspace.domain') return role === 'owner' && input.plan !== undefined && input.agent !== true
@@ -918,7 +1248,22 @@ export function can(action: Action, input: PermissionInput): boolean {
   /* Who a document is for: its author as they may edit their own, anybody
      else as they may edit somebody else's. */
   if (action === 'file.share') {
-    return can(input.isAuthor ? 'content.edit.own' : 'content.edit.any', input)
+    if (input.isAuthor) return can('content.edit.own', input)
+    /* Kept to some editors, who sees it is its author's and the people
+       who may always put it right — never a chosen editor's, never
+       `edit.any`'s: */
+    if (narrowed(input)) return can('file.editors', input)
+    return can('content.edit.any', input)
+  }
+
+  /*
+   * Who may change a written document: its author, the owner, or whoever
+   * runs the project — a person, in person (an agent and a token were
+   * refused above).
+   */
+  if (action === 'file.editors') {
+    if (input.isAuthor) return can('content.edit.own', input)
+    return mayAlwaysEdit(input, role)
   }
 
   /* An announcement's draft: its author's, as posting is. */
@@ -932,7 +1277,33 @@ export function can(action: Action, input: PermissionInput): boolean {
     return can('project.tools', input) && can(input.isAuthor ? 'content.edit.own' : 'content.edit.any', input)
   }
 
+  /*
+   * A document for agents, kept to some editors, that an agent wrote: what
+   * every agent on the project reads first is not that agent's to rewrite
+   * because it wrote the first words. It edits only when picked by name
+   * under Chosen people, as any agent does.
+   * An agent's memory is never one (marking it forgets it,
+   * migration 450), so `remember` and its own document tools are untouched.
+   */
+  if (action === 'content.edit.own' && input.isAuthor === true && input.agent === true && input.forAgents === true && narrowed(input)) {
+    return input.editors === 'chosen' && input.chosenEditor === true && can('content.edit.own', { ...input, forAgents: false })
+  }
+
   if (action === 'content.edit.any' || action === 'content.edit.said') {
+    /* One agent's notes are no other agent's to rewrite: what it wrote
+       there reaches the next run of the agent whose memory it is. */
+    if (input.agent === true && input.agentMemory === true) return false
+    /*
+     * Kept to its author or to chosen people.
+     * A chosen editor changes it as their own words; otherwise only the
+     * owner and whoever runs the project, in person, so it is never a
+     * document nobody can put right. Not `edit.any`, not the switch: those
+     * are what the choice narrows. Only a document's question.
+     */
+    if (action === 'content.edit.any' && narrowed(input)) {
+      if (input.editors === 'chosen' && input.chosenEditor === true) return can('content.edit.own', { ...input, isAuthor: true })
+      return mayAlwaysEdit(input, role)
+    }
     if (role === 'owner' || has(input, 'edit.any') || has(input, 'manage')) return true
     /*
      * An agent's words are its connector's to change, as their own are —
@@ -1004,6 +1375,7 @@ export function can(action: Action, input: PermissionInput): boolean {
   if (input.inProject === false && role !== 'owner') {
     const projectScoped: Action[] = [
       'project.member.add',
+      'time.read',
       'content.create',
       'content.edit.own',
       'time.own',

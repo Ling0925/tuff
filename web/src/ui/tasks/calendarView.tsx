@@ -1,4 +1,4 @@
-import { memo, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Repeat } from '@tracker/shared-schema'
 import { LOCALE } from '../../data/words.js'
 import { CALENDAR as W } from '../../words/calendar.js'
@@ -285,10 +285,17 @@ export function CalendarView({
      weeks around the view first, the rest a frame after, out of the way of
      the screen's own first frame (a tab opened drew in 70 ms with the
      eighteen and 170 with all of them at once). */
+  /* And only once the grid is drawn: begun at the mount, a cold start
+     still waiting for its weeks had them all by the time it drew, and drew
+     the run's hundred-odd weeks in its first frame — 237 ms of one frame
+     on a laptop, a second at a quarter of its speed. Not as a
+     transition any more: begun after the first frame, it was set aside for
+     every week that landed after it, and a fling in the first moments
+     found the far weeks bare. */
   const [whole, setWhole] = useState(false)
   useEffect(() => {
-    if (scale !== 'month' || whole) return
-    const all = () => startTransition(() => setWhole(true))
+    if (scale !== 'month' || whole || !shown) return
+    const all = () => setWhole(true)
     const id = requestAnimationFrame(all)
     /* And by the clock: a window hidden or covered gets no frames, and the
        far weeks waited for one. */
@@ -297,7 +304,7 @@ export function CalendarView({
       cancelAnimationFrame(id)
       clearTimeout(t)
     }
-  }, [scale, whole])
+  }, [scale, whole, shown])
   const allWeeks = useMemo(
     () => (whole ? Array.from({ length: cal.count }, (_, i) => cal.range.first + 7 * i) : grid.weeks),
     [whole, cal.count, cal.range.first, grid.weeks],
@@ -1490,7 +1497,11 @@ function Task({
             data-diamond-day
             aria-hidden
             className="absolute inset-0 rounded-lg"
-            style={{ background: colour, opacity: finished ? 0.64 : undefined }}
+            /* Finished, the day's bar is fainter when it shows — through a
+               variable the theme reads, never an opacity written here, which
+               beat the theme's hiding and left a finished deadline sitting
+               on its colour with grey words over it. */
+            style={{ background: colour, ['--day-shown' as string]: finished ? 0.64 : 1 }}
           >
             <EndGrip side="start" colour={inkOn(t.color)} />
             <EndGrip side="end" colour={inkOn(t.color)} />
@@ -1507,7 +1518,7 @@ function Task({
             transform: 'rotate(45deg)',
             background: ghost ? 'transparent' : colour,
             boxShadow: ghost ? `inset 0 0 0 1px ${colour}` : undefined,
-            opacity: finished ? 0.64 : 1,
+            ['--mark-shown' as string]: finished ? 0.64 : 1,
           }}
         />
         <span className="relative flex min-w-0 flex-1 items-center gap-2">{name}</span>

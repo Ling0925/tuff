@@ -97,7 +97,9 @@ sleep 1
 # Letters go to a file too, which the browser tests read to follow a link
 # from an email as a person would (`letterTo` in `e2e/helpers.ts`).
 rm -f /tmp/tuff-outbox.jsonl
-(MAIL_OUTBOX_FILE=/tmp/tuff-outbox.jsonl pnpm --filter @tracker/server start >/dev/null 2>&1 </dev/null &)
+# And an agent given a task wakes at once, rather than when the task has been
+# quiet a minute: the browser tests give a task and take its run in the next line.
+(MAIL_OUTBOX_FILE=/tmp/tuff-outbox.jsonl WAKE_SETTLE_SECONDS=0 pnpm --filter @tracker/server start >/dev/null 2>&1 </dev/null &)
 # Built, not the dev server. The browser tests are tests of what ships, and
 # the dev server is a different thing answering for it — one that compiles on
 # demand and holds an HMR socket while it proxies every API call. CI failed
