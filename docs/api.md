@@ -1676,6 +1676,9 @@ oldest first, the same bounds; `400 invalid` for a cursor that is not one,
 | POST | `/api/tasks/:id/steps` | a part of that task — a task with `parent_id`, made the short way; answers `StepMade` — `{ id, task }`, the part as a row of the project's list. Giving it to an agent that does not take work from the caller is `403 agent_takes_work_from_connector`, as below |
 | POST | `/api/tasks/:id/duplicate` | `task.create`; a copy of the plan, under the original; answers `TaskDuplicated` — `{ id, tasks }`, the copy and its parts as rows of the project's list |
 | POST | `/api/tasks/:id/copy` | into a project of this workspace, this one included — `{ project_id, list_id?, dry? }` → `201 TaskCopied` (`200`, `id` and `number` null, for `dry`). The original readable (row-level security: 404 otherwise, a limited token's projects included) and `task.create` where it goes. See "Copying a task" below |
+| POST | `/api/tasks/:id/template` | `task.create`; `{ title? }` → `201 TaskTemplate`: a copy of the task kept as its project's template, the original as it was. A subtask on its own `400`; a scratch board's project `400`. See "Task templates" below |
+| GET | `/api/projects/:id/task-templates` | `task.create` there (`403`); `TaskTemplates` — `{ templates }`, newest first, a hundred at most |
+| PATCH | `/api/task-templates/:id` | `task.create` in its project, and the asker's own or `content.edit.any`; `{ title }` → `TaskTemplate`. `404` for anything that is not a template the asker can see |
 | PATCH | `/api/steps/:id` | `{ done }`, the boolean shape the checklist had; answers `StepChanged` — `{ ok, task, rewaits }`, the part as a row of the project's list and, when it changed state, the tasks it blocks as `TaskChanged` gives them |
 | GET POST | `/api/projects/:id/lists` | POST needs `task.create`; at most fifty lists a project, for every caller — past it `409 too_many_lists`; GET carries `tasks`, how many are in each, `intake`, whether it is the project's triage, and `agent_id` and `agent_gone` — the agent that takes its new tasks, and whether it has since left the project or been disconnected (see "A list an agent takes") |
 | POST | `/api/projects/:id/import/tasks` | `task.create` there, never through a token; `{ tasks: [{ title, body?, list_id?, assignee?, due_on?, priority?, labels?, key? }] }` (two hundred at most, sixteen megabytes) → `{ written }`; `413 too_large`, nothing written, when its bodies as documents come to more than ten times the words sent and a megabyte, or twenty megabytes; `422 too_complex`, nothing written, when a body is one the server could not read in half a second, and `503 busy` (with `Retry-After`), nothing read or written, when too much is waiting to be read already; the web app sends a page refused `413` again in halves. A list not this project's goes to the first list after Triage; `assignee` is a person on the project or the owner, by email or a name only one has, else said in the body, and nobody is added; a hundred new labels a page; one `task.import` line in the feed. 120 pages an hour a person. The csv import spec |
@@ -4952,6 +4955,59 @@ cannot see the original's project; and `task.copied` on the original,
 `meta: { to_task_id, to_project_id, to_number }`, not sent anywhere and
 listed only to readers who can see the copy's project, and not published
 to the original's screens.
+
+### Task templates
+
+A task kept as its project's template,
+migration 477. A row of `task` with `template_at` set, and its parts too:
+the plan only — `assignee_ids` empty, no dates, no repeat, no sprint, which
+the database holds (`task_template_is_a_plan`). A row is never made a
+template, nor a template a task, after it is written, and a template's
+parts are templates (`task_template_holds`).
+
+**Out of sight.** `task`'s policies (`o_read`, `o_update`) pass a template
+only to a transaction that set `app.templates` to `on`, which only the
+endpoints below do; every other read — the project's tasks, a task by id or
+number, My Tasks, the overview, search (`search_tasks`), the inbox, counts,
+handles, `may_read` (who a note, a mention or a link reaches), MCP, the
+runner, a Tuff link previewed in Slack (`slack_preview`), an agent hook's
+bind (`agent_hook_heard`) — answers as if there were none: a template's id
+is `404` wherever a task's would be. It takes a number from the project's
+counter, as any task, and so do its parts; the numbers are gaps nobody
+reads. Deleting a list (or turning Triage off) moves the templates in it
+with its tasks.
+
+**Who may**: `task.create` in its project for saving, listing and using
+one. Renaming one is the asker's own, or anybody's with `content.edit.any`;
+deleting one is the asker's own, or anybody's with `task.delete` — a task's
+rules.
+
+- `POST /api/tasks/:id/template { title? }` → `201 TaskTemplate` — `{ id,
+  project_id, number, title, body, priority, list_id, author_id,
+  template_at, labels: [LabelOnTask], subtasks: [{ title }], can }` —
+  `can` is what the asker may do to it: `rename`, `delete`. `list_id` is
+  `null` when its list was deleted. A copy, as
+  a duplicate is: the title (or `title`), the description, the list, the
+  priority, the labels and the parts in order with theirs. The original is
+  read as the asker (`404` when they cannot see it); a part on its own is
+  `400`, a scratch board's project `400`. Records nothing, sends nothing.
+- `GET /api/projects/:id/task-templates` → `TaskTemplates` — `{ templates }`,
+  newest first, a hundred at most; `404` for a project the asker is not on,
+  `403` without `task.create`.
+- `PATCH /api/task-templates/:id { title }` → `TaskTemplate` (`403`
+  without the right above).
+- `DELETE /api/tasks/:id` deletes a template and its parts, soft, as a task
+  — by the rule above, never through a token (`403`). Records a
+  `task.delete` line in the project's feed with `meta.title` and
+  `meta.template: true`, sent nowhere else (no webhook, Slack, GitHub or
+  socket). `POST /api/tasks/:id/restore` does not reach one.
+- `POST /api/projects/:id/tasks` with `template_id` — a template of that
+  project (`404` otherwise; `400 invalid` beside `parent_id`): the task is
+  made from what the request says, and the template's parts are made under
+  it, in their order, open and with nobody on them, with their words,
+  priority and labels. A `list_id` that is no longer a list of the
+  project, sent with `template_id`, is read as none: the task goes to the
+  first list, rather than `400`.
 
 ### Recurring tasks
 

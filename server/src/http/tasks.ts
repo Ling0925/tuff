@@ -17,7 +17,7 @@ import {
 import { workZoneOf } from '../day.js'
 import { v7 as uuidv7 } from 'uuid'
 import { generateKeyBetween, generateNKeysBetween } from 'fractional-indexing'
-import { withActor, type Tx } from '../db.js'
+import { seeTemplates, withActor, type Tx } from '../db.js'
 import { facedAs, faceLink, linkFor, linkForReader } from '../storage.js'
 import { fenced, markdown, QUOTED, type Linked } from '../prompt.js'
 import { FROM_HOOK_SAID, fromHookLine, fromHookOf } from '../hookTasks.js'
@@ -739,6 +739,11 @@ tasks.get('/projects/:projectId/tasks', async (c) => {
   })
 })
 
+/* Made from a template: its subtasks are made under the new task. What
+   else the task carries is what the request says — the window sends the
+   template's fields as it holds them, changed or not. */
+const CreateBody = Body.extend({ template_id: z.uuid().nullish() })
+
 tasks.post('/projects/:projectId/tasks', async (c) => {
   const ctx = c.get('ctx')
   const projectId = c.req.param('projectId')
@@ -746,7 +751,7 @@ tasks.post('/projects/:projectId/tasks', async (c) => {
   // be taken away here without taking away posting.
   if (!allowIn(ctx, 'task.create', projectId)) return c.json(forbidden, 403)
 
-  const body = Body.safeParse(await c.req.json().catch(() => ({})))
+  const body = CreateBody.safeParse(await c.req.json().catch(() => ({})))
   if (!body.success) return c.json({ error: { code: 'invalid' } }, 400)
 
   const id = uuidv7()
@@ -795,6 +800,29 @@ tasks.post('/projects/:projectId/tasks', async (c) => {
       if (into?.parent_id) return 'nested' as const
       /* A part's steps come with its task; a part does not repeat on its own. */
       if (parent && body.data.repeat) return 'part_repeat' as const
+      /* The template's parts, read while templates are seen and hidden
+         again at once: one of this project's, or not found. A part has
+         no parts to take. */
+      let fromTemplate: { title: string; body: unknown; priority: string | null; labels: string[] }[] = []
+      if (body.data.template_id) {
+        if (parent) return 'nested' as const
+        await seeTemplates(tx, true)
+        const [tpl] = await tx`
+          select 1 from task
+          where id = ${body.data.template_id} and project_id = ${projectId}
+            and template_at is not null and parent_id is null and deleted_at is null`
+        fromTemplate = tpl
+          ? await tx<{ title: string; body: unknown; priority: string | null; labels: string[] }[]>`
+              select p.title, p.body, p.priority,
+                     coalesce((select array_agg(tl.label_id) from task_label tl
+                               join label l on l.id = tl.label_id and l.deleted_at is null
+                               where tl.task_id = p.id), '{}') as labels
+              from task p where p.parent_id = ${body.data.template_id} and p.deleted_at is null
+              order by p.sort_key`
+          : []
+        await seeTemplates(tx, false)
+        if (!tpl) return 'missing' as const
+      }
       if (!(await labelsBelong(tx, projectId, body.data.labels))) return 'labels' as const
       const assignees = assigneesOf(body.data) ?? []
       if (!(await assigneesBelong(tx, ctx, projectId, assignees))) return 'assignee' as const
@@ -830,7 +858,11 @@ tasks.post('/projects/:projectId/tasks', async (c) => {
       /* And what a feedback page files. */
       const fromOutside = ctx.viaMcp || Boolean(ctx.viaGithub) || ctx.feedbackPage === true
       const firstList = (fromOutside && intake) || lists.find((l) => !l.intake) || lists[0]
-      const into_list = into ? into.list_id : (body.data.list_id ?? firstList?.id ?? null)
+      /* Made from a template whose list has gone since it was saved: where
+         a task goes, rather than refused — the window only sent what the
+         template said. */
+      const sent = body.data.template_id && body.data.list_id && !lists.some((l) => l.id === body.data.list_id) ? null : body.data.list_id
+      const into_list = into ? into.list_id : (sent ?? firstList?.id ?? null)
       /* Made with nobody on it in a list an agent takes: given to that
          agent, as the person's own assignment.
          Never a subtask, which is a step of its task. */
@@ -914,6 +946,19 @@ tasks.post('/projects/:projectId/tasks', async (c) => {
        * 201 with nothing missing from it looks exactly like success.
        */
       await putLabelsOn(tx, ctx, id, body.data.labels)
+      /* The template's subtasks, in its order, under the new task: open,
+         nobody on them — the plan, as a duplicate's parts are. */
+      let partKey: string | null = null
+      for (const part of fromTemplate) {
+        partKey = generateKeyBetween(partKey, null)
+        const partId = uuidv7()
+        await tx`
+          insert into task (id, workspace_id, project_id, author_id, parent_id, list_id, title, body, priority, sort_key)
+          values (${partId}, ${ctx.workspaceId}, ${projectId}, ${ctx.actorId}, ${id}, ${into_list},
+                  ${part.title}, ${part.body ? tx.json(part.body as never) : null}, ${part.priority}::task_priority, ${partKey})`
+        if (part.labels.length) await putLabelsOn(tx, ctx, partId, part.labels)
+        if (part.body) await linkMentionedObjects(tx, ctx, { type: 'task', id: partId }, part.body)
+      }
       await subscribe(tx, ctx, 'task', id)
       /* What a feedback page files is a stranger's words, and words only: an
        `@<id>` or a `/tasks/<id>` spelled out in them mentions nobody and
@@ -2491,7 +2536,7 @@ function withFiles(body: unknown, swap: Map<string, string>): unknown {
   }
 }
 
-type Refusal = 'missing' | 'forbidden' | 'archived' | 'list' | 'subtask' | 'importing' | 'full'
+type Refusal = 'missing' | 'forbidden' | 'archived' | 'list' | 'subtask' | 'importing' | 'full' | 'board'
 
 function refused(c: Context, why: Refusal) {
   if (why === 'missing') return c.json(missing, 404)
@@ -2500,6 +2545,7 @@ function refused(c: Context, why: Refusal) {
   if (why === 'list') return c.json({ error: { code: 'invalid', message: 'That list belongs to another project.' } }, 400)
   if (why === 'subtask') return c.json({ error: { code: 'invalid', message: 'A subtask is copied with its task.' } }, 400)
   if (why === 'full') return c.json(storageRefusal(), 413)
+  if (why === 'board') return c.json({ error: { code: 'invalid', message: 'A board keeps no templates.' } }, 400)
   return c.json({ error: { code: 'conflict', message: 'This project is still being imported. Try again when it’s done.' } }, 409)
 }
 
@@ -2510,13 +2556,20 @@ function refused(c: Context, why: Refusal) {
  * its sprint and its parts' places, and saying nothing more than that a
  * task was made. Two writers of the same thing were two chances for them to
  * disagree about what a copy carries.
+ *
+ * And a template: a duplicate kept out of
+ * sight, with nobody on it, no dates, no repeat and no sprint — the plan
+ * and nothing of the next piece of work — that says nothing to anybody.
  */
 async function copyTask(
   tx: Tx,
   ctx: AuthContext,
   id: string,
-  o: { duplicate: true; dry: false } | { duplicate?: false; target: string; listId?: string | null; dry: boolean },
+  o:
+    | { duplicate: true; dry: false; template?: { title?: string | undefined } }
+    | { duplicate?: false; target: string; listId?: string | null; dry: boolean },
 ) {
+  const template = o.duplicate ? o.template : undefined
   type Row = {
     id: string
     project_id: string
@@ -2551,7 +2604,7 @@ async function copyTask(
   /* A part is copied with its task; on its own it would be a part with no
      task, or a task that was a part. Duplicated,
      it is the next part beside it. */
-  if (!o.duplicate && from.parent_id) return 'subtask' as const
+  if ((!o.duplicate || template) && from.parent_id) return 'subtask' as const
   const [busy] = await tx<{ on: boolean }[]>`select project_importing(${target}) as on`
   if (busy?.on) return 'importing' as const
 
@@ -2675,9 +2728,12 @@ async function copyTask(
   if (bytes > 0 && !(await roomFor(tx, ctx.workspaceId, bytes))) return 'full' as const
 
   /* A duplicate directly under the original, where the eye already is; a
-     copy at the top of the list it lands in, where a new task goes. */
+     copy at the top of the list it lands in, where a new task goes. A
+     template is in no list anybody draws, so its place is its own. */
   let sortKey: string
-  if (o.duplicate) {
+  if (template) {
+    sortKey = generateKeyBetween(null, null)
+  } else if (o.duplicate) {
     const [below] = await tx<{ sort_key: string }[]>`
       select sort_key from task
       where project_id = ${from.project_id} and deleted_at is null and sort_key > ${from.sort_key}
@@ -2701,17 +2757,26 @@ async function copyTask(
     /* Its own list and sprint when duplicated beside itself; the list it
        was given and no sprint when copied. */
     const list = o.duplicate ? t.list_id : (into?.id ?? null)
-    const sprint = o.duplicate ? t.cycle_id : null
+    /* A template: the plan, and nothing that belongs to the next piece of
+       work — the database refuses anything else (`task_template_is_a_plan`). */
+    const sprint = o.duplicate && !template ? t.cycle_id : null
+    const plan = template ? { title: newId === madeId ? (template.title ?? t.title) : t.title } : null
     await tx`
       insert into task (id, workspace_id, project_id, author_id, parent_id, list_id, cycle_id,
-                        title, body, assignee_ids, due_on, starts_on, priority, starts_at, ends_at, sort_key)
+                        title, body, assignee_ids, due_on, starts_on, priority, starts_at, ends_at, sort_key, template_at)
       values (${newId}, ${ctx.workspaceId}, ${target}, ${ctx.actorId}, ${parent}, ${list}, ${sprint},
-              ${t.title}, ${words ? tx.json(words as never) : null},
-              ${keepOn(t.assignee_ids)}::uuid[], ${t.due_on}, ${t.starts_on}, ${t.priority}::task_priority,
-              ${t.starts_at}, ${t.ends_at}, ${key})`
-    if (words) await linkMentionedObjects(tx, ctx, { type: 'task', id: newId }, words)
+              ${plan ? plan.title : t.title}, ${words ? tx.json(words as never) : null},
+              ${plan ? [] : keepOn(t.assignee_ids)}::uuid[], ${plan ? null : t.due_on}, ${plan ? null : t.starts_on},
+              ${t.priority}::task_priority,
+              ${plan ? null : t.starts_at}, ${plan ? null : t.ends_at}, ${key}, ${plan ? tx`now()` : null})`
+    /* A template names nobody: whoever it mentions hears when a task made
+       from it is written, not now. */
+    if (words && !plan) await linkMentionedObjects(tx, ctx, { type: 'task', id: newId }, words)
   }
-  await write(madeId, from, o.duplicate ? from.parent_id : null, sortKey)
+  /* Out of sight from here on, to every query that did not ask — the
+     template's parts are written under it, which needs it seen. */
+  if (template) await seeTemplates(tx, true)
+  await write(madeId, from, o.duplicate && !template ? from.parent_id : null, sortKey)
   /* Its parts, in the order they were written. Copied, each as finished as
      it was — a part is finished or not on its own, and the list it lands in
      would otherwise decide it on the way in. Duplicated, the plan without
@@ -2756,6 +2821,9 @@ async function copyTask(
   }
 
   const [made] = await tx<{ number: number }[]>`select number from task where id = ${madeId}`
+  /* Nothing said to anybody: no line, no webhook, no screen told — a
+     template is the team's tool, not news. */
+  if (template) return { ...said, id: madeId, number: made?.number ?? null }
   if (o.duplicate) {
     /* What a duplicate always said: a task was made. */
     await record(tx, ctx, 'task.create', { projectId: target, objectType: 'task', objectId: madeId })
@@ -2823,10 +2891,140 @@ tasks.post('/tasks/:id/copy', async (c) => {
   return c.json(result, body.data.dry ? 200 : 201)
 })
 
+/* ------------------------------------------------------------- templates */
+
+type TemplateRow = {
+  id: string
+  project_id: string
+  number: number
+  title: string
+  body: unknown
+  priority: string | null
+  list_id: string | null
+  author_id: string
+  template_at: string
+  labels: { id: string; name: string; color: string | null }[]
+  subtasks: { title: string }[]
+  can: string[]
+}
+
+/*
+ * Who may change a template, by a task's rule.
+ * Only where one may make tasks, which is what templates are for; then
+ * renaming is editing (your own, or anybody's with `content.edit.any`, as
+ * `mayEdit` answers for a task) and deleting is a task's deleting (your
+ * own, or anybody's with `task.delete`). Never through a token.
+ */
+function mayRenameTemplate(ctx: AuthContext, t: { author_id: string; project_id: string }): boolean {
+  return allowIn(ctx, 'task.create', t.project_id) && mayEdit(ctx, t.author_id, t.project_id)
+}
+function mayDeleteTemplate(ctx: AuthContext, t: { author_id: string; project_id: string }): boolean {
+  return (
+    !ctx.viaMcp && allowIn(ctx, 'task.create', t.project_id) && (t.author_id === ctx.actorId || allowIn(ctx, 'task.delete', t.project_id))
+  )
+}
+
+/** A project's templates, newest first, as the picker draws them — or the
+    ones named — with what the one asking may do to each, so the picker
+    offers only that. Asked with templates seen. */
+async function templatesOf(tx: Tx, ctx: AuthContext, projectId: string, ids?: string[]): Promise<TemplateRow[]> {
+  const rows = await tx<Omit<TemplateRow, 'can'>[]>`
+    select t.id, t.project_id, t.number, t.title, t.body, t.priority,
+           /* Its list while the project has it; one deleted since is none. */
+           (select l.id from task_list l where l.id = t.list_id and l.deleted_at is null) as list_id,
+           t.author_id, t.template_at,
+           coalesce((select json_agg(json_build_object('id', l.id, 'name', l.name::text, 'color', l.color) order by l.name)
+                     from task_label tl join label l on l.id = tl.label_id and l.deleted_at is null
+                     where tl.task_id = t.id), '[]') as labels,
+           coalesce((select json_agg(json_build_object('title', p.title) order by p.sort_key)
+                     from task p where p.parent_id = t.id and p.deleted_at is null), '[]') as subtasks
+    from task t
+    where t.project_id = ${projectId} and t.template_at is not null and t.parent_id is null and t.deleted_at is null
+      ${ids ? tx`and t.id = any(${ids}::uuid[])` : tx``}
+    order by t.template_at desc, t.id desc
+    limit 100`
+  return rows.map((t) => ({
+    ...t,
+    can: [...(mayRenameTemplate(ctx, t) ? ['rename'] : []), ...(mayDeleteTemplate(ctx, t) ? ['delete'] : [])],
+  }))
+}
+
+const TemplateBody = z.object({ title: z.string().trim().min(1).max(300).optional() })
+
+/**
+ * Save as template: a copy of the task, kept out of sight as its project's
+ * template, and the task itself as it was.
+ * `task.create`, as a duplicate, because a template is a way of making
+ * tasks. A subtask is saved with its task (400).
+ */
+tasks.post('/tasks/:id/template', async (c) => {
+  const ctx = c.get('ctx')
+  const body = TemplateBody.safeParse(await c.req.json().catch(() => ({})))
+  if (!body.success) return c.json({ error: { code: 'invalid' } }, 400)
+  const result = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
+    const made = await copyTask(tx, ctx, c.req.param('id'), {
+      duplicate: true,
+      dry: false,
+      template: { title: body.data.title },
+    })
+    if (typeof made === 'string' || !made.id) return made
+    const [saved] = await templatesOf(tx, ctx, made.project_id, [made.id])
+    return saved ?? ('missing' as const)
+  }).catch((e: unknown) => {
+    /* The trigger's refusal, as an answer: a scratch board keeps none. */
+    if (e instanceof Error && e.message.includes('a board keeps no templates')) return 'board' as const
+    throw e
+  })
+  if (typeof result === 'string') return refused(c, result)
+  return c.json(result, 201)
+})
+
+tasks.get('/projects/:projectId/task-templates', async (c) => {
+  const ctx = c.get('ctx')
+  const projectId = c.req.param('projectId')
+  const result = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
+    if (!(await isInProject(tx, projectId))) return 'missing' as const
+    /* Whoever may make a task there, which is what a template is for. */
+    if (!allowIn(ctx, 'task.create', projectId)) return 'forbidden' as const
+    await seeTemplates(tx, true)
+    return templatesOf(tx, ctx, projectId)
+  })
+  if (result === 'missing') return c.json(missing, 404)
+  if (result === 'forbidden') return c.json(forbidden, 403)
+  return c.json({ templates: result })
+})
+
+/** Renaming one, where it is picked: `task.create` in its project, and
+    then a task's rule — your own, or anybody's with the right that edits
+    other people's tasks (`content.edit.any`, through `mayEdit`). */
+tasks.patch('/task-templates/:id', async (c) => {
+  const ctx = c.get('ctx')
+  const id = c.req.param('id')
+  const body = z.object({ title: z.string().trim().min(1).max(300) }).safeParse(await c.req.json().catch(() => ({})))
+  if (!body.success) return c.json({ error: { code: 'invalid' } }, 400)
+  const result = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
+    await seeTemplates(tx, true)
+    const [row] = await tx<{ project_id: string; author_id: string }[]>`
+      select project_id, author_id from task
+      where id = ${id} and template_at is not null and parent_id is null and deleted_at is null
+      for update`
+    if (!row) return 'missing' as const
+    if (!mayRenameTemplate(ctx, row)) return 'forbidden' as const
+    await tx`update task set title = ${body.data.title} where id = ${id}`
+    const [saved] = await templatesOf(tx, ctx, row.project_id, [id])
+    return saved ?? ('missing' as const)
+  })
+  if (result === 'missing') return c.json(missing, 404)
+  if (result === 'forbidden') return c.json(forbidden, 403)
+  return c.json(result)
+})
+
 tasks.delete('/tasks/:id', async (c) => {
   const ctx = c.get('ctx')
   const id = c.req.param('id')
   const result = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
+    /* A template is found here as well, and hidden again at once for a task. */
+    await seeTemplates(tx, true)
     const [row] = await tx<
       {
         author_id: string
@@ -2846,12 +3044,39 @@ tasks.delete('/tasks/:id', async (c) => {
         parent_id: string | null
         completed_at: string | null
         repeat_at: unknown
+        template_at: string | null
       }[]
     >`
       select author_id, project_id, title, body, number, assignee_ids, priority, due_on, starts_on, starts_at, ends_at,
-             repeat, list_id, sort_key, parent_id, completed_at, repeat_at
+             repeat, list_id, sort_key, parent_id, completed_at, repeat_at, template_at
       from task where id = ${id} and deleted_at is null for update`
     if (!row) return 'missing' as const
+    /*
+     * A template is deleted here too, from the picker's own menu.
+     * By the rule a task has: your own, or
+     * anybody's with `task.delete` — and only where you may make tasks,
+     * since that is what templates are for. Never through a token, as any
+     * delete. Its parts go with it.
+     *
+     * A line in the project's feed, named as it was and without its body,
+     * as a task's deletion has; sent nowhere else (`feedOnly`): it was in
+     * no list, so no screen, channel, repository or webhook has it to drop.
+     */
+    if (row.template_at) {
+      if (!mayDeleteTemplate(ctx, row)) return 'forbidden' as const
+      await tx`
+        update task set deleted_at = now(), deleted_by = ${ctx.actorId}
+        where id = ${id} or (parent_id = ${id} and deleted_at is null)`
+      await record(tx, ctx, 'task.delete', {
+        projectId: row.project_id,
+        objectType: 'task',
+        objectId: id,
+        meta: { title: row.title, template: true },
+        feedOnly: true,
+      })
+      return {}
+    }
+    await seeTemplates(tx, false)
     /*
      * Your own, always. Somebody else's needs `task.delete`.
      *
@@ -3608,7 +3833,10 @@ tasks.put('/projects/:projectId/triage', async (c) => {
     const next = lists.find((l) => !l.intake)
     /* Every task in it, deleted ones too, as taking a list away moves them:
        one restored later would come back into a list that is gone. */
+    /* Templates too, which only a transaction that asks can see. */
+    await seeTemplates(tx, true)
     await tx`update task set list_id = ${next?.id ?? null}, updated_at = now() where list_id = ${intake.id}`
+    await seeTemplates(tx, false)
     await tx`update task_list set deleted_at = now(), updated_at = now() where id = ${intake.id}`
     await record(tx, ctx, 'list.delete', { projectId, meta: { list_id: intake.id, into: next?.id ?? null } })
     return null
@@ -3813,7 +4041,12 @@ tasks.delete('/lists/:id', async (c) => {
      * `completed_at` follows by itself: the trigger on `list_id` stamps a
      * task moving into a finishing list and clears one moving out.
      */
+    /* The project's templates too, out of sight of everything else: a
+       template's list goes where its tasks went, and nothing is left
+       pointing here. */
+    await seeTemplates(tx, true)
     await tx`update task set list_id = ${dest} where list_id = ${id}`
+    await seeTemplates(tx, false)
     await tx`update task_list set deleted_at = now() where id = ${id}`
     await record(tx, ctx, 'list.delete', {
       projectId: row.project_id,

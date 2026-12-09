@@ -11,6 +11,8 @@ import { Waiting, waitingSaid } from './tasks/waiting.jsx'
 import { severalIn } from '../data/several.js'
 import { type PullOnTask, datesInOrder, excerptOf } from '@tracker/shared-schema'
 import { GITHUB } from '../words/github.js'
+import { DOC_TEMPLATE } from '../words/docTemplates.js'
+import { saveAsTemplate } from '../data/taskTemplates.js'
 import { PullsOnTask } from './Github.jsx'
 import { api, isGone, untilAnswered } from '../data/api.js'
 import { dropWorking, readWorking, useWorkingOn } from '../data/working.js'
@@ -131,6 +133,7 @@ export function TaskDetail({
   canApprove = false,
   canMerge = false,
   canDelete,
+  canMake = false,
   canRemind = false,
   meId,
   lists,
@@ -168,6 +171,8 @@ export function TaskDetail({
   /* Somebody else's. Your own is yours whatever the project says — the same
      shape as editing, about a stronger verb. */
   canDelete: boolean
+  /** `task.create` here — what saving one as a template asks. */
+  canMake?: boolean
   /** `task.remind` — a reminder for yourself on it. */
   canRemind?: boolean
   meId: string
@@ -1319,6 +1324,27 @@ export function TaskDetail({
                               >
                                 <Icon name="folder" size={16} className="text-ink-2" />
                                 {W.copyToProject}
+                              </button>
+                            )}
+                            {/* A copy kept as the project's template, offered
+                            in the new-task window; this task stays as it is.
+                            Not a part, which is saved with its task. */}
+                            {canMake && !task.ancestors?.length && !onABoard() && (
+                              <button
+                                data-row
+                                data-testid="save-as-template"
+                                onClick={() => {
+                                  close()
+                                  void saveAsTemplate(taskId)
+                                    .then(() => setCopied(DOC_TEMPLATE.savedAsTemplate))
+                                    .catch(() => setCopied(DOC_TEMPLATE.couldNotSave))
+                                    .finally(() => setTimeout(() => setCopied(null), 1800))
+                                }}
+                                className="flex w-full items-center gap-3 px-3 text-left text-base text-ink"
+                                style={{ height: 'var(--row-h)' }}
+                              >
+                                <Icon name="doc" size={16} className="text-ink-2" />
+                                {DOC_TEMPLATE.saveAsTemplate}
                               </button>
                             )}
                             {(canDelete || task.author_id === meId) && (

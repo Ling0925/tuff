@@ -152,6 +152,10 @@ const RESPONSES: Record<string, z.ZodType> = {
   Created: S.Created,
   AtNumber: S.AtNumber,
   TaskCopied: S.TaskCopied,
+  // A task kept as a template.
+  TaskTemplate: S.TaskTemplate,
+  TaskTemplates: S.TaskTemplates,
+  TaskTemplatePart: S.TaskTemplatePart,
   FeedbackSettings: S.FeedbackSettings,
   FeedbackPublic: S.FeedbackPublic,
   // A workspace's own name and mark.

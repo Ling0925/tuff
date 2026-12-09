@@ -96,6 +96,7 @@ read by the reviewer" are the ones least sure.
 | Load more · Show all | Afficher plus · Tout afficher | Carregar mais · Mostrar tudo | Slack, Notion | Slack, Notion |
 | Cancel · Save · Close · Done · Continue · Back · Next | Annuler · Enregistrer · Fermer · Terminé · Continuer · Retour · Suivant | Cancelar · Salvar · Fechar · Concluído · Continuar · Voltar · Avançar | Slack, Google, Microsoft | Google, Microsoft |
 | Delete · Remove · Edit · Duplicate | Supprimer · Retirer · Modifier · Dupliquer | Excluir · Remover · Editar · Duplicar | — | Google, Microsoft |
+| Template · Save as template · Rename | Modèle · Enregistrer comme modèle · Renommer | Modelo · Salvar como modelo · Renomear | Notion, Asana | Notion, Asana |
 | Leave (a project, a channel) | Quitter (*Quitter le projet*) | Sair (*Sair do projeto*) | Slack, Asana | Slack, Asana |
 | Try again | Réessayez. | Tente novamente. | Google, Microsoft | Google, Microsoft |
 | Version · Release notes · Security update | Version · Notes de version · Mise à jour de sécurité | Versão · Notas da versão · Atualização de segurança | Apple, Microsoft | Apple, Microsoft |

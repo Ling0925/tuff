@@ -825,6 +825,15 @@ data class Contract (
     @SerialName("TasksImported")
     val tasksImported: TasksImported? = null,
 
+    @SerialName("TaskTemplate")
+    val taskTemplate: TaskTemplate? = null,
+
+    @SerialName("TaskTemplatePart")
+    val taskTemplatePart: TaskTemplatePart? = null,
+
+    @SerialName("TaskTemplates")
+    val taskTemplates: TaskTemplates? = null,
+
     @SerialName("TaskTryRun")
     val taskTryRun: TaskTryRun? = null,
 
@@ -6775,6 +6784,43 @@ data class TaskRunNow (
     val nextRunAt: String? = null,
 
     val ok: Boolean
+)
+
+@Serializable
+data class TaskTemplate (
+    @SerialName("author_id")
+    val authorID: String,
+
+    val body: JsonObject? = null,
+    val can: List<String>,
+    val id: String,
+    val labels: List<LabelOnTask>,
+
+    @SerialName("list_id")
+    val listID: String? = null,
+
+    val number: Long,
+    val priority: Priority? = null,
+
+    @SerialName("project_id")
+    val projectID: String,
+
+    val subtasks: List<TaskTemplatePart>,
+
+    @SerialName("template_at")
+    val templateAt: String,
+
+    val title: String
+)
+
+@Serializable
+data class TaskTemplatePart (
+    val title: String
+)
+
+@Serializable
+data class TaskTemplates (
+    val templates: List<TaskTemplate>
 )
 
 @Serializable

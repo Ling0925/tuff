@@ -32,7 +32,7 @@ import { z } from 'zod'
 import { RichText, Uuid } from './primitives.js'
 import { Action, WorkspaceSettings } from './permissions.js'
 import { Presence, Role } from './enums.js'
-import { Project, Task, Message, Comment, Post } from './entities.js'
+import { Project, Task, Message, Comment, Post, Priority } from './entities.js'
 import { Repeat } from './repeat.js'
 import { RepeatAt } from './schedule.js'
 
@@ -3483,6 +3483,37 @@ export const TaskCopied = z.object({
   tasks: z.array(TaskInProject).optional(),
 })
 export type TaskCopied = z.infer<typeof TaskCopied>
+
+/**
+ * A task kept as its project's template.
+ * What `POST /api/tasks/:id/template` saved, `PATCH
+ * /api/task-templates/:id` renamed, and each of `GET
+ * /api/projects/:id/task-templates`. The plan only: nobody on it, no
+ * dates. `subtasks` are its parts, in order, by their titles — made under
+ * the task `POST /api/projects/:id/tasks` makes with `template_id`.
+ */
+export const TaskTemplate = z.object({
+  id: Uuid,
+  project_id: Uuid,
+  number: z.number().int(),
+  title: z.string(),
+  body: RichText.nullable(),
+  priority: Priority.nullable(),
+  list_id: Uuid.nullable(),
+  author_id: Uuid,
+  template_at: z.string(),
+  labels: z.array(LabelOnTask),
+  subtasks: z.array(z.lazy(() => TaskTemplatePart)),
+  /** What the one asking may do with it: `rename` (their own, or with
+      `content.edit.any`) and `delete` (their own, or with `task.delete`). */
+  can: z.array(z.string()),
+})
+/** One of a template's subtasks, by its title. */
+export const TaskTemplatePart = z.object({ title: z.string() })
+export type TaskTemplate = z.infer<typeof TaskTemplate>
+/** A project's templates, newest first, a hundred at most. */
+export const TaskTemplates = z.object({ templates: z.array(TaskTemplate) })
+export type TaskTemplates = z.infer<typeof TaskTemplates>
 
 /**
  * A project's feedback page, as its settings section reads it — `GET

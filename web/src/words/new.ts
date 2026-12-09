@@ -29,4 +29,23 @@ export const NEW = say({
   createMore: ['Create more', 'Créer d’autres', 'Criar outras'],
   taskCreated: ['Task created', 'Tâche créée', 'Tarefa criada'],
   openIt: ['Open', 'Ouvrir', 'Abrir'],
+  /* The head's second half, which picks a template.
+     "Template" and "modèle", as Asana and Notion say it. */
+  startFrom: ['Start from a template', 'Partir d’un modèle', 'Começar de um modelo'],
+  noTemplates: ['No templates yet', 'Aucun modèle pour l’instant', 'Nenhum modelo ainda'],
+  noTemplatesHint: [
+    'Save a task as a template from its ⋯ menu.',
+    'Enregistrez une tâche comme modèle depuis son menu ⋯.',
+    'Salve uma tarefa como modelo pelo menu ⋯ dela.',
+  ],
+  templateOptions: [(name: string) => `Options for ${name}`, (name: string) => `Options de ${name}`, (name: string) => `Opções de ${name}`],
+  templateName: ['Template name', 'Nom du modèle', 'Nome do modelo'],
+  rename: ['Rename', 'Renommer', 'Renomear'],
+  deleteTemplate: ['Delete template', 'Supprimer le modèle', 'Excluir modelo'],
+  /* Under the facts, when the template has subtasks: they are made with the task. */
+  addsSubtasks: [
+    (n: number) => (n === 1 ? 'Adds 1 subtask' : `Adds ${n} subtasks`),
+    (n: number) => (one(n) ? `Ajoute ${n} sous-tâche` : `Ajoute ${n} sous-tâches`),
+    (n: number) => (one(n) ? `Adiciona ${n} subtarefa` : `Adiciona ${n} subtarefas`),
+  ],
 })
