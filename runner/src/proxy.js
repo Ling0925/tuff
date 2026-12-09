@@ -140,7 +140,7 @@ const shq = (s) => `'${String(s).replaceAll("'", `'\\''`)}'`
 export function uploadScript(socket) {
   return [
     '#!/bin/sh',
-    '# A file from the disk into Tuff, for one run of Tuff’s runner (docs/specs/agent-files.md).',
+    '# A file from the disk into Tuff, for one run of Tuff’s runner.',
     '# The runner reads the file, checks it and sends it with the agent’s token: this only hands it the words.',
     'c=',
     'for x in /usr/bin/curl /bin/curl; do if [ -x "$x" ]; then c=$x; break; fi; done',
