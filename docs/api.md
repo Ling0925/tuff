@@ -3291,7 +3291,7 @@ from then on the application role may not execute any of them, whatever
 actor it sets, an operator's or a server owner's included.
 
 **The sign-in role's definers.** `accept_invite`, `agent_end_tokens`,
-`agent_oauth_end`, `agent_set_read_only` (384), `api_token_set_read_only` (384), `auth_app_start_client` (345), `auth_app_start_once`, `auth_change_password`,
+`agent_oauth_end`, `agent_run_trial_token` (475), `agent_set_read_only` (384), `api_token_set_read_only` (384), `auth_app_start_client` (345), `auth_app_start_once`, `auth_change_password`,
 `auth_claim_email`, `auth_confirm_email`, `auth_confirm_if_invited`,
 `auth_email_cancel`, `auth_email_confirm`, `auth_email_ticket`,
 `auth_email_ticket_peek`, `auth_email_weak` (321), `auth_end_session`, `auth_hold_account`, `auth_identity_forget`,

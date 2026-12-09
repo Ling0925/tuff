@@ -1,7 +1,7 @@
 import { Hono } from 'hono'
 import { z } from 'zod'
 import { v7 as uuidv7 } from 'uuid'
-import { withActor, type Tx } from '../db.js'
+import { asAuthActor, withActor, type Tx } from '../db.js'
 import { generateToken, hashToken } from '../auth/crypto.js'
 import { allow, allowIn, type AuthContext } from '../auth/context.js'
 import { origin } from '../publicUrl.js'
@@ -395,7 +395,38 @@ type Taken = {
  * room for one. The run is the agent's
  * CLI, as its manager set it.
  */
-function take(ctx: AuthContext, b: z.infer<typeof Claim>): Promise<Taken | null> {
+async function take(ctx: AuthContext, b: z.infer<typeof Claim>): Promise<Taken | null> {
+  const r = await takeRun(ctx, b)
+  if (!r?.trial) return r
+  /*
+   * A trial's CLI holds a token of its own that only reads, keeps to the
+   * task's project and dies with the run (`agent_run_trial_token`,
+   * migration 475). Made on the sign-in connection, as every token is: a
+   * definer that writes `api_token` is `tracker_auth`'s alone (308, 311).
+   * After the claim's own transaction, which made the run `running` — the
+   * function asks that of the run, for the agent asking. No token, no run:
+   * it ends here rather than go out with the agent's own.
+   */
+  const token = generateToken('tok')
+  const made = await asAuthActor(
+    ctx.actorId,
+    ctx.workspaceId,
+    (tx) => tx<{ ok: boolean }[]>`select agent_run_trial_token(${r.id}, ${hashToken(token)}) as ok`,
+  ).catch(() => [])
+  if (made[0]?.ok === true) {
+    r.trial_token = token
+    return r
+  }
+  await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
+    await tx`
+      update agent_run set state = 'failed', error_code = 'trial_no_token'
+      where id = ${r.id} and state = 'running'`
+    await told(tx, r)
+  })
+  return null
+}
+
+function takeRun(ctx: AuthContext, b: z.infer<typeof Claim>): Promise<Taken | null> {
   return withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
     await tx`select pg_advisory_xact_lock(hashtextextended(${`agent_claim:${ctx.actorId}`}, 0))`
     const [r] = await tx<Taken[]>`
@@ -462,22 +493,11 @@ function take(ctx: AuthContext, b: z.infer<typeof Claim>): Promise<Taken | null>
     if (!r) return null
     /* A trial: no approval is spent on it, no message carried into it and
        no note of the agent's marked read — it changes nothing, its own
-       record aside. Its CLI holds a token of its own, made here, that only
-       reads, keeps to the task's project and dies with the run
-       (`agent_run_trial_token`, migration 475). No token, no run: it ends
-       here rather than go out with the agent's own. */
+       record aside. Its token is made once this is committed (`take`). */
     if (r.trial) {
       r.allowed = []
       r.messages = []
       r.from_hook = r.object_type === 'task' ? await fromHookOf(tx, ctx.workspaceId, r.object_id) : null
-      const token = generateToken('tok')
-      const [made] = await tx<{ ok: boolean }[]>`select agent_run_trial_token(${r.id}, ${hashToken(token)}) as ok`
-      if (made?.ok !== true) {
-        await tx`update agent_run set state = 'failed', error_code = 'trial_no_token' where id = ${r.id}`
-        await told(tx, r)
-        return null
-      }
-      r.trial_token = token
       await told(tx, r)
       return r
     }
@@ -815,7 +835,7 @@ const Finish = z.object({
   cost_usd: z.number().min(0).lt(100_000_000).nullish(),
   /* Messages handed to the run that it gave the CLI and no hello has said yet. */
   took: z.array(z.uuid()).max(50).optional(),
-  /* A trial's last message: what it would have done.
+  /* A trial's last words: what it would have done.
      Refused well past what is kept, so it is never cut character by
      character from a megabyte; kept only for a trial. */
   answer: z.string().max(32_768).nullish(),

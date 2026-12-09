@@ -4,7 +4,7 @@ import postgres from 'postgres'
 import { app } from '../src/http/routes.js'
 import { RUNNER, keptAnswer } from '../src/http/runner.js'
 import { scheduleDue } from '../src/schedule.js'
-import { withActor } from '../src/db.js'
+import { asAuthActor, withActor } from '../src/db.js'
 import { closeRealtime } from '../src/realtime.js'
 import { issueApiToken, startSession } from '../src/auth/flows.js'
 import { addPerson, closeDb, makeOwner, makeProject } from './helpers.js'
@@ -227,6 +227,38 @@ test('a trial goes only to a claim that names its CLI, with a token of its own t
   /* The control: the agent reading the room as itself marks it read, so the check above means something. */
   assert.equal((await send('GET', `/api/conversations/${room}/messages`, agent.token)).status, 200)
   assert.equal((await memberRow()).length, 1)
+})
+
+/*
+ * The trial's token is the sign-in role's to make, as every token is (308,
+ * 311): the application cannot run the function at all, and the sign-in
+ * role makes one only for the agent asking, for its own running trial,
+ * once — never for a person, a real run or a second time.
+ */
+test('a trial token is made by the sign-in role alone, for the agent’s own running trial, once', async () => {
+  const { boss, yuri, yuriT, agent, task } = await setUp()
+  const ws = boss.workspaceId
+  const hash = `probe-${crypto.randomUUID()}`
+  const mint = (actor: string, run: string) =>
+    asAuthActor(actor, ws, (tx) => tx<{ ok: boolean }[]>`select agent_run_trial_token(${run}, ${hash}) as ok`).then((r) => r[0]!.ok)
+
+  const run = await aTrialRunning(yuriT, agent, task)
+  /* The application role: refused outright. */
+  await assert.rejects(
+    withActor(agent.id, ws, (tx) => tx`select agent_run_trial_token(${run.id}, ${hash})`),
+    /permission denied/,
+  )
+  /* Its run has its token already: no second. */
+  assert.equal(await mint(agent.id, run.id), false)
+  /* Nobody else's to make, whoever asks. */
+  assert.equal(await mint(yuri.actorId, run.id), false)
+  /* A real run: never. */
+  const [real] = await runsOn(task)
+  assert.equal(real!.trial, false)
+  assert.equal(await mint(agent.id, real!.id), false)
+  const [{ n }] = (await owner<{ n: number }[]>`
+    select count(*)::int as n from api_token where run_id = ${run.id}`) as unknown as [{ n: number }]
+  assert.equal(n, 1)
 })
 
 test('an ordinary run keeps no answer; a real wake ends a trial still waiting', async () => {

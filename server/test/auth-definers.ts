@@ -12,6 +12,8 @@ export const AUTH_DEFINERS = [
   'accept_invite',
   'agent_end_tokens',
   'agent_oauth_end',
+  /* 475: a trial run's own token, made at its claim. */
+  'agent_run_trial_token',
   /* 384: an agent or a token made read-only, or given full access back. */
   'agent_set_read_only',
   'api_token_set_read_only',

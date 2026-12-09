@@ -377,6 +377,9 @@ export const ERRORS_FR: Record<string, string> = {
     'Une heure nécessite que la tâche se répète certains jours, pas à compter de sa fin.',
   'This task doesn’t run at a time.': 'Cette tâche ne s’exécute pas à heure fixe.',
   'No agent is on this task.': 'Aucun agent n’est sur cette tâche.',
+  'A trial run can’t be paused. Stop it instead.': 'Un essai ne peut pas être mis en pause. Arrêtez-le plutôt.',
+  'No agent here can take a trial now. One may already be working on this task, or its runner can’t do a trial.':
+    'Aucun agent ne peut faire d’essai maintenant. Un agent travaille peut-être déjà sur cette tâche, ou son runner ne peut pas faire d’essai.',
   'An agent can run at most 20 tasks at a time.': 'Un agent peut exécuter au plus 20 tâches à heure fixe.',
   'A workspace can have at most 200 tasks that run at a time.':
     'Un espace de travail peut avoir au plus 200 tâches qui s’exécutent à heure fixe.',
@@ -953,6 +956,9 @@ export const ERRORS_PT: Record<string, string> = {
     'Um horário exige que a tarefa se repita em dias definidos, não contados a partir da conclusão.',
   'This task doesn’t run at a time.': 'Esta tarefa não é executada em um horário.',
   'No agent is on this task.': 'Nenhum agente está nesta tarefa.',
+  'A trial run can’t be paused. Stop it instead.': 'Um teste não pode ser pausado. Pare o teste.',
+  'No agent here can take a trial now. One may already be working on this task, or its runner can’t do a trial.':
+    'Nenhum agente pode fazer um teste agora. Talvez um já esteja trabalhando nesta tarefa, ou o runner dele não faz testes.',
   'An agent can run at most 20 tasks at a time.': 'Um agente pode executar no máximo 20 tarefas com horário.',
   'A workspace can have at most 200 tasks that run at a time.':
     'Um espaço de trabalho pode ter no máximo 200 tarefas executadas em um horário.',

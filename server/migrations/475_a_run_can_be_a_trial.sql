@@ -245,7 +245,8 @@ grant execute on function agent_run_trials_give_way() to tracker_app;
 /* ------------------------------------------------------------ its token */
 
 /*
- * Made by the agent's own claim, for its own trial while it runs, once. The
+ * Made by the agent's own claim — on the sign-in connection, as the agent —
+ * for its own trial while it runs, once. The
  * hash is the server's; the token itself never reaches the database.
  */
 create function agent_run_trial_token(p_run uuid, p_hash text) returns boolean
@@ -269,7 +270,10 @@ begin
   return true;
 end $$;
 revoke all on function agent_run_trial_token(uuid, text) from public;
-grant execute on function agent_run_trial_token(uuid, text) to tracker_app;
+/* The sign-in role's alone, as every definer that writes a token (308, 311): the claim
+   makes it on that connection, for the agent asking — `auth-definers.ts`. */
+grant execute on function agent_run_trial_token(uuid, text) to tracker_auth;
+revoke execute on function agent_run_trial_token(uuid, text) from tracker_app;
 
 /* ------------------------------------------- a trial is stopped, not paused */
 
