@@ -578,6 +578,14 @@ agent is not set to be reached by a runner on its page.
 
 ## Changes
 
+- **0.7.2** — A run is no longer cut off without a word when somebody
+  changes the agent's settings in the desktop app while it works. Run
+  commands without asking reaches the runner as a message and holds from
+  the next run; a new main folder lets the run in hand finish in the old
+  one, taking no new work meanwhile, for ten minutes at most; and when the
+  runner must go at once, its runs finish as stopped with the step
+  "Stopped: the agent settings changed". `drain()` and `shutdown(step)`
+  are the runner's own for this. `npx @usetuff/runner` is unchanged.
 - **0.7.1** — In the desktop app, Claude Code's hook did nothing from
   desktop 0.1.12 (4 December 2026). The runner started the hook as
   `ELECTRON_RUN_AS_NODE=1` and the app's own executable, which the app's
