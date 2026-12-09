@@ -96,6 +96,13 @@ export function createRunner(settings, deps = {}) {
      empty `found` means not looked yet, never none here. */
   let probed = false
   let closing = false
+  /* `drain()`: no more work is claimed, and the runs in hand finish as they would. */
+  let draining = false
+  let drained
+  const drainedSignal = new Promise((r) => {
+    drained = r
+  })
+  const loops = []
   let exitCode = 0
   let finish
   const ended = new Promise((r) => {
@@ -112,6 +119,8 @@ export function createRunner(settings, deps = {}) {
     return h
   }
   const sleep = (ms) => new Promise((r) => later(ms, r))
+  /* A claim loop's wait, cut short by a drain: with nothing in hand it has nothing to wait for. */
+  const nap = (ms) => Promise.race([sleep(ms), drainedSignal])
 
   const taken = () => found[settings.cli]
   const ready = (c) => Boolean(c && !c.missing && !c.outdated)
@@ -327,7 +336,7 @@ export function createRunner(settings, deps = {}) {
   let crowded = false
   async function claimLoop() {
     let failures = 0
-    while (!closing) {
+    while (!closing && !draining) {
       if (!usable()) {
         await new Promise((r) => {
           const prev = wake
@@ -354,11 +363,11 @@ export function createRunner(settings, deps = {}) {
         )
       } catch (e) {
         claims.delete(c)
-        if (closing) return
+        if (closing || draining) return
         if (e instanceof AuthError) return fatal(e)
         const wait = backoff(failures++)
         log(`Cannot reach ${settings.server} (${e.message ?? e}). Trying again in ${Math.ceil(wait / 1000)} s.`)
-        await sleep(wait)
+        await nap(wait)
         continue
       }
       claims.delete(c)
@@ -370,21 +379,21 @@ export function createRunner(settings, deps = {}) {
         if (!crowded) log("Another runner is already taking this agent's work. Run one runner per agent.")
         crowded = true
         const wait = Math.max((res.retryAfter ?? 5) * 1000, backoff(0))
-        await sleep(wait)
+        await nap(wait)
         continue
       }
       crowded = false
       if (res.status !== 200 && res.status !== 204) {
         const wait = backoff(failures++)
         log(`Tuff answered ${res.status}. Trying again in ${Math.ceil(wait / 1000)} s.`)
-        await sleep(wait)
+        await nap(wait)
         continue
       }
       failures = 0
       const run = res.status === 200 ? res.body?.run : null
       if (!run) {
         const quick = timings.claimGap - (Date.now() - asked)
-        if (quick > 0) await sleep(quick)
+        if (quick > 0) await nap(quick)
         continue
       }
       if (!isUuid(run.id)) {
@@ -453,17 +462,44 @@ export function createRunner(settings, deps = {}) {
     clearTimeout(timer)
   }
 
-  function shutdown() {
+  /**
+   * Stop the runs, finish them as stopped, say goodbye and exit. `step`, if
+   * given, is said on each run before its finish — why it was stopped
+   * (`SETTINGS_CHANGED`, from the Mac app).
+   */
+  function shutdown(step) {
     if (closing) return ended
     closing = true
     for (const c of claims) c.abort(new Error('shutting down'))
-    for (const r of runs.values()) r.stop('stopped')
+    for (const r of runs.values()) r.stop('stopped', step)
     Promise.allSettled([...runs.values()].map((r) => r.done)).then(async () => {
       for (const h of timers) clearTimeout(h)
       timers.clear()
       await bye()
       finish(exitCode)
     })
+    return ended
+  }
+
+  /**
+   * The way out that waits: no more work is claimed, the runs in hand
+   * finish as they would — the hellos go on meanwhile, so Stop and
+   * messages still reach them — and then the goodbye and the exit, as
+   * `shutdown`. The Mac app's, when a setting the runner cannot be told
+   * changes.
+   */
+  function drain() {
+    if (closing || draining) return ended
+    draining = true
+    drained()
+    log(runs.size ? 'Taking no more work: stopping once the run in hand is finished.' : 'Taking no more work.')
+    for (const c of claims) c.abort(new Error('draining'))
+    const w = wake
+    wake = () => {}
+    w()
+    /* Each claim loop ends once the run it holds is finished — one claimed
+       as the drain began is run too, rather than left taken. */
+    Promise.allSettled(loops).then(() => shutdown())
     return ended
   }
 
@@ -481,7 +517,7 @@ export function createRunner(settings, deps = {}) {
       helloLoop()
       probeLoop()
       recheckLoop()
-      for (let i = 0; i < settings.max; i++) claimLoop()
+      for (let i = 0; i < settings.max; i++) loops.push(claimLoop())
     }
     return ended
   }
@@ -489,6 +525,7 @@ export function createRunner(settings, deps = {}) {
   return {
     start,
     shutdown,
+    drain,
     kill,
     recheck,
     runs,

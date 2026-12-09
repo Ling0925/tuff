@@ -134,6 +134,10 @@ export const PREFIX = 'tuff-runner-'
 export const GUARD_TAMPERED =
   'Stopped: the guard of this run was tampered with. The folders of its guard and its upload changed while the run went, so the run was ended at once.'
 
+/* The step a run ends on when the Mac app's settings for the agent changed
+   and the runner could not wait for it to finish (`shutdown(step)`). */
+export const SETTINGS_CHANGED = 'Stopped: the agent settings changed'
+
 /** As many of a run's processes as are looked for and ended. */
 export const TREE_MOST = 1024
 
@@ -1213,11 +1217,13 @@ export function startRun({
     } catch {}
   }
 
-  function stop(why = 'stopped') {
+  /* `step`: a line said on the run, before its finish, of why it stopped. */
+  function stop(why = 'stopped', step) {
     if (exited || stopped || closed) return
     listening = false
     if (why === 'closed') closed = true
     else stopped = true
+    if (step && why !== 'closed') read.steps.add('text', String(step))
     if (drive) {
       /* Over ACP the turn is cancelled first, so the program can put its session away; the process is ended after a moment either way. */
       drive.cancel()
