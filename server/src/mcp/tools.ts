@@ -211,7 +211,14 @@ export type Reader = { key: string; spend: () => Promise<boolean> }
  */
 const READ_ONLY_KEEPS = new Set(['set_status', 'record_spend'])
 
-export function tuffServer(given: Call, site: string, reader?: Reader, { readOnly = false }: { readOnly?: boolean } = {}): McpServer {
+export function tuffServer(
+  given: Call,
+  site: string,
+  reader?: Reader,
+  /* `trial`: a trial run's token, which may not say even what is about
+     itself — its status, its spend. */
+  { readOnly = false, trial = false }: { readOnly?: boolean; trial?: boolean } = {},
+): McpServer {
   const server = new McpServer({ name: 'tuff', version: VERSION }, { instructions: readOnly ? READ_ONLY_INSTRUCTIONS : INSTRUCTIONS })
   const call: Call = (path, init = {}) => {
     const at = calling.getStore()
@@ -2739,9 +2746,9 @@ export function tuffServer(given: Call, site: string, reader?: Reader, { readOnl
      two about itself; the server refuses the rest whatever a client calls.
      A tool with no word about it is
      taken as one that writes. */
-  if (readOnly) {
+  if (readOnly || trial) {
     for (const [name, registered] of every) {
-      if (ABOUT[name]?.readOnlyHint !== true && !READ_ONLY_KEEPS.has(name)) registered.remove()
+      if (ABOUT[name]?.readOnlyHint !== true && (trial || !READ_ONLY_KEEPS.has(name))) registered.remove()
     }
   }
   return server

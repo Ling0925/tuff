@@ -1761,6 +1761,7 @@ export function TaskDetail({
                 nextAt={task.repeat_run_at ?? null}
                 setBy={task.repeat_by ? (people.find((p) => p.actor_id === task.repeat_by)?.name ?? null) : null}
                 canRun={canWrite && assigned.some((id) => people.find((p) => p.actor_id === id)?.agent)}
+                canTry={assigned.some((id) => people.find((p) => p.actor_id === id)?.can_try === true)}
                 unwoken={unwoken}
               />
             )}

@@ -147,7 +147,12 @@ test('a run: claimed, started in the folder, its steps sent, finished with the s
     tuff.of('/api/runner/hello').some((h) => h.body.running.includes(RUN_ID)),
     'a hello lists the running run',
   )
-  assert.deepEqual(tuff.of('/api/runner/claim')[0].body, { machine: 'test-mac', cli: 'claude', cli_version: '2.1.332' })
+  assert.deepEqual(tuff.of('/api/runner/claim')[0].body, {
+    machine: 'test-mac',
+    cli: 'claude',
+    cli_version: '2.1.332',
+    trial: ['claude', 'codex'],
+  })
   assert.ok(log.some((l) => l.startsWith('Took ACM-41 — Fix the login')))
   /* Said once the finish is answered, which may land a moment after Tuff heard it. */
   await until(() => log.some((l) => /^Done ACM-41 — Fix the login in \d+ s$/.test(l)), 5000, 'the Done line')

@@ -215,6 +215,12 @@ export const PersonInWorkspace = z.object({
    * screen says so beside a schedule.
    */
   wakeable: z.boolean().optional(),
+  /**
+   * Whether a trial can be started for this agent now: reached by runner,
+   * and its runner's last hello said the CLI it runs keeps a no-change mode.
+   * True or absent; for agents only.
+   */
+  can_try: z.boolean().optional(),
   /** What an agent is for, as its manager wrote it, up to 255 characters.
       For agents only. */
   description: z.string().nullable().optional(),
@@ -1477,6 +1483,17 @@ export const RunRow = z.object({
    */
   scheduled_for: z.string().nullable().optional(),
   run_now: z.boolean().optional(),
+  /**
+   * A trial: a person pressed Try run, and the run read and changed nothing.
+   * Absent from a server from before it.
+   */
+  trial: z.boolean().optional(),
+  /**
+   * A trial's last message — what the agent would have done — as plain
+   * text, at most 8 000 characters. Null until a trial finishes with one,
+   * and on every other run. Agent text: drawn as text, never as Markdown.
+   */
+  answer: z.string().nullable().optional(),
   state: z.enum(['queued', 'running', 'done', 'failed', 'stopped']),
   queued_at: z.string(),
   started_at: z.string().nullable().optional(),
@@ -1780,6 +1797,15 @@ export const RunnerRun = z.object({
   messages: z.array(RunnerWaitingMessage).optional(),
   /** Its task's incoming webhook, or null. Absent from a server before migration 454. */
   from_hook: TaskFromHook.nullable().optional(),
+  /**
+   * A trial: the runner starts the CLI in its
+   * no-change mode and gives it `trial_token`, made for this run alone,
+   * which only reads and stops working when the run ends — never the
+   * agent's own. Only to a claim that named the CLI among those it runs a
+   * trial for; absent on every other run.
+   */
+  trial: z.literal(true).optional(),
+  trial_token: z.string().optional(),
 })
 export const RunnerClaimed = z.object({ run: RunnerRun })
 /** `POST /api/runner/runs/:id/steps` — and whether somebody asked to stop it. */
@@ -3397,6 +3423,8 @@ export const TaskChanged = z.object({
 /** `POST /api/tasks/:id/run`: the agents on a task with a time woken now,
     and its next run after. */
 export const TaskRunNow = z.object({ ok: z.literal(true), next_run_at: z.string().nullable() })
+/** `POST /api/tasks/:id/try` — a trial queued for the task's agents. */
+export const TaskTryRun = z.object({ ok: z.literal(true) })
 
 /** `POST /api/tasks/:id/duplicate`: the copy, and it and its parts as the
     project's list draws them. */

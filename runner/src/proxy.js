@@ -509,13 +509,17 @@ export function runRoom({
       ready,
       /**
        * The guard's rules for the run: its kinds, the default branch, its
-       * repository and the person's aliases, and the folders beside the
-       * runner's own and the room's that no run writes to.
+       * repository and the person's aliases, the folders beside the
+       * runner's own and the room's that no run writes to, and whether it is
+       * a trial.
        */
-      guard({ allowed = [], defaults = [], repo = null, aliases = null, guarded = [], home: own = home } = {}) {
+      guard({ allowed = [], defaults = [], repo = null, aliases = null, guarded = [], home: own = home, trial = false } = {}) {
         rules = {
           home: own,
-          allowed,
+          /* A trial: no command and no file written, whatever else is let by. */
+          trial: trial === true,
+          /* And no held kind granted to it. */
+          allowed: trial === true ? [] : allowed,
           defaults,
           repo,
           aliases,

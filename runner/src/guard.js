@@ -52,6 +52,9 @@ if (!isMainThread && workerData?.[MARK]) {
 export const LIMIT_MS = 6000
 /** The most of Claude Code's JSON that is read; past it the call is refused unread. */
 export const MOST = 4 * 1024 * 1024
+/** What the agent is told when a trial run tries to run a command or write a file. */
+export const TRIAL_REFUSED =
+  'Refused by the Tuff runner: this is a trial run, so nothing is run or written. Say what you would do instead, in your final message.'
 /** What the agent is told when the call itself could not be read. */
 export const UNREADABLE = 'Refused by the Tuff runner: the command could not be read.'
 
@@ -61,7 +64,8 @@ export const UNREADABLE = 'Refused by the Tuff runner: the command could not be 
  * never rejects. `allowed` is the run's kinds; `defaults` the default
  * branch the runner found, which no run deletes; `repo` the run's own
  * `owner/name`, the only one a branch is deleted in through the API;
- * `aliases` the person's git aliases (`aliasesOf`); `guarded` the folders
+ * `aliases` the person's git aliases (`aliasesOf`); `trial` a trial run,
+ * which runs and writes nothing; `guarded` the folders
  * no run writes to, the runner's own beside the run's; `upload` the path
  * of the run's upload program, named in the refusal of a command that
  * wrote `TUFF_UPLOAD`: the judge reads the program by its path alone, and
@@ -69,13 +73,27 @@ export const UNREADABLE = 'Refused by the Tuff runner: the command could not be 
  */
 export function judge(
   text,
-  { allowed = [], defaults = [], repo = null, aliases = null, guarded = [HERE], upload = null, home = undefined, limit = LIMIT_MS } = {},
+  {
+    allowed = [],
+    defaults = [],
+    repo = null,
+    aliases = null,
+    guarded = [HERE],
+    upload = null,
+    home = undefined,
+    limit = LIMIT_MS,
+    trial = false,
+  } = {},
 ) {
   let call = null
   try {
     if (typeof text === 'string' && text.length <= MOST) call = JSON.parse(text)
   } catch {}
   if (!call || typeof call !== 'object') return Promise.resolve({ deny: UNREADABLE })
+  /* A trial run: every command and every file
+     written refused, before anything else is read — whatever a deny rule
+     or the CLI's mode would have said. */
+  if (trial === true && (call.tool_name === 'Bash' || WRITES.includes(call.tool_name))) return Promise.resolve({ deny: TRIAL_REFUSED })
   const kinds = allowedKinds(allowed)
   const branches = (Array.isArray(defaults) ? defaults : []).filter((b) => typeof b === 'string' && /^[A-Za-z0-9._/-]{1,100}$/.test(b))
   const own = typeof repo === 'string' && /^[A-Za-z0-9._-]{1,100}\/[A-Za-z0-9._-]{1,100}$/.test(repo) ? repo : null

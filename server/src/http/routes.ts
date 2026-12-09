@@ -729,8 +729,8 @@ app.use('/api/*', async (c, next) => {
     ctx.readOnly &&
     c.req.method !== 'GET' &&
     c.req.method !== 'HEAD' &&
-    !ABOUT_ITSELF.test(c.req.path) &&
-    !(ctx.agent && AN_AGENTS_OWN.test(c.req.path)) &&
+    /* A trial run's token sends none of them: a trial changes nothing. */
+    (ctx.trialRun || (!ABOUT_ITSELF.test(c.req.path) && !(ctx.agent && AN_AGENTS_OWN.test(c.req.path)))) &&
     !allow(ctx, 'write')
   )
     return c.json(READ_ONLY, 403)

@@ -2,6 +2,7 @@ import { Hono } from 'hono'
 import { z } from 'zod'
 import { v7 as uuidv7 } from 'uuid'
 import { withActor, type Tx } from '../db.js'
+import { generateToken, hashToken } from '../auth/crypto.js'
 import { allow, allowIn, type AuthContext } from '../auth/context.js'
 import { origin } from '../publicUrl.js'
 import { publish, subscribe } from '../realtime.js'
@@ -207,6 +208,10 @@ const Hello = z.object({
         others: z.array(z.string().max(500)).max(10).default([]),
         /* Absent from a runner from before them, and for a CLI that offers no list. */
         models: z.array(Model).max(40).optional(),
+        /* The CLI keeps a no-change mode the runner starts a trial in.
+           Absent from a runner from before it,
+           and for a CLI without one: no Try run. */
+        trial: z.boolean().optional(),
       }),
     )
     .max(5),
@@ -292,7 +297,14 @@ runner.post('/runner/hello', async (c) => {
       update agent_run set listening = (id = any(${b.listening}::uuid[]))
       where agent_id = ${ctx.actorId} and workspace_id = ${ctx.workspaceId} and state = 'running'
         and id = any(${b.running}::uuid[])
+        /* A trial takes no message while it works: one would be spent on a
+           run that may answer nothing. */
+        and not trial
         and listening is distinct from (id = any(${b.listening}::uuid[]))`
+    /* A trial of its own still working where a real run of its own waits —
+       one a wake left alone as it was being claimed or finished — gives way
+       now, and is in the stop list below. */
+    await tx`select agent_run_trials_give_way()`
     const stop = await tx<{ id: string }[]>`
       select id from agent_run
       where agent_id = ${ctx.actorId} and workspace_id = ${ctx.workspaceId}
@@ -339,6 +351,9 @@ const Claim = z.object({
      version that is, when they are the same. */
   cli: RunnerCliName.optional(),
   cli_version: z.string().max(40).nullable().default(null),
+  /* The CLIs this runner starts a trial in.
+     A runner from before trials says none, and is never handed one. */
+  trial: z.array(RunnerCliName).max(5).default([]),
 })
 
 type Taken = {
@@ -365,6 +380,9 @@ type Taken = {
   messages: { id: string; by_name: string | null; text: string | null; path: string | null; restart: boolean }[]
   /* The incoming webhook that made its task. */
   from_hook?: FromHook | null
+  /* A trial, and the token its CLI holds. */
+  trial: boolean
+  trial_token?: string | null
 }
 
 /**
@@ -395,6 +413,9 @@ function take(ctx: AuthContext, b: z.infer<typeof Claim>): Promise<Taken | null>
              it waits, and says why (held), until the month turns or the
              budget is raised. */
           and (q.project_id is null or not ai_budget_spent(q.project_id))
+          /* A trial only to a runner that starts one in this CLI's
+             no-change mode; any other leaves it to be skipped. */
+          and (not q.trial or (select cli from me) = any(${b.trial}::text[]))
           and not exists (
             select 1 from agent_run x
             where x.agent_id = q.agent_id and x.object_id = q.object_id and x.state = 'running')
@@ -415,12 +436,14 @@ function take(ctx: AuthContext, b: z.infer<typeof Claim>): Promise<Taken | null>
         returning r.*
       )
       select t.id, t.reason, t.object_type::text as object_type, t.object_id, t.project_id, t.agent_id,
-             t.handle, t.title, t.path, a.name as by_name,
+             t.handle, t.title, t.path, a.name as by_name, t.trial,
              ${tx.unsafe(at('t.scheduled_for'))} as scheduled_for,
              /* A scheduled run starts afresh: a weekly job read through every
                 week before it would cost more each time and see less. */
              (select p.session_id from agent_run p
               where t.scheduled_for is null
+                /* A trial starts afresh, and no run resumes a trial's. */
+                and not t.trial and not p.trial
                 and p.agent_id = t.agent_id and p.object_id = t.object_id and p.id <> t.id
                 and p.state in ('done', 'failed', 'stopped') and p.session_id is not null
                 /* A session resumes only in the CLI that made it. */
@@ -432,11 +455,32 @@ function take(ctx: AuthContext, b: z.infer<typeof Claim>): Promise<Taken | null>
                 a scheduled run's own zone, or
                 the account's of whoever woke it, read as a colleague's
                 card reads it (between joined members). */
-             case when t.scheduled_for is not null and t.object_type::text = 'task'
+             case when (t.scheduled_for is not null or t.trial) and t.object_type::text = 'task'
                   then (select k.repeat_at->>'zone' from task k where k.id = t.object_id)
                   else (select cc.timezone from colleague_card(t.by_id) cc) end as zone
       from taken t left join actor a on a.id = t.by_id`
     if (!r) return null
+    /* A trial: no approval is spent on it, no message carried into it and
+       no note of the agent's marked read — it changes nothing, its own
+       record aside. Its CLI holds a token of its own, made here, that only
+       reads, keeps to the task's project and dies with the run
+       (`agent_run_trial_token`, migration 475). No token, no run: it ends
+       here rather than go out with the agent's own. */
+    if (r.trial) {
+      r.allowed = []
+      r.messages = []
+      r.from_hook = r.object_type === 'task' ? await fromHookOf(tx, ctx.workspaceId, r.object_id) : null
+      const token = generateToken('tok')
+      const [made] = await tx<{ ok: boolean }[]>`select agent_run_trial_token(${r.id}, ${hashToken(token)}) as ok`
+      if (made?.ok !== true) {
+        await tx`update agent_run set state = 'failed', error_code = 'trial_no_token' where id = ${r.id}`
+        await told(tx, r)
+        return null
+      }
+      r.trial_token = token
+      await told(tx, r)
+      return r
+    }
     /* What this run may do that the runner holds shut: the kinds a person
        approved on its task, each approval used by this run and no other,
        and those a standing approval holds in its project — read from the
@@ -487,7 +531,7 @@ function take(ctx: AuthContext, b: z.infer<typeof Claim>): Promise<Taken | null>
  * agent itself (`my_agent_brief`, migration 391). Each document with its
  * whole link; the runner keeps a link only on the server's own origin.
  */
-async function briefOf(ctx: AuthContext, kind: string, objectId: string, site: string) {
+async function briefOf(ctx: AuthContext, kind: string, objectId: string, site: string, trial = false) {
   type Doc = { id: string; name: string; about?: string | null; path: string }
   const [b] = await withActor(
     ctx.actorId,
@@ -516,7 +560,7 @@ async function briefOf(ctx: AuthContext, kind: string, objectId: string, site: s
        Not through a token made read-only,
        which the agent's own flag does not say. */
     memory: brief.memory ? { id: brief.memory.id, name: brief.memory.name, link: `${site}${brief.memory.path}` } : null,
-    may_remember: brief.may_remember === true && ctx.readOnly !== true,
+    may_remember: brief.may_remember === true && ctx.readOnly !== true && !trial,
   }
 }
 
@@ -603,6 +647,9 @@ runner.post('/runner/claim', async (c) => {
             allowed: r.allowed,
             /* The incoming webhook that made its task, or null. */
             from_hook: r.from_hook ?? null,
+            /* A trial, and the token its CLI holds instead of the agent's.
+               On a trial alone. */
+            ...(r.trial ? { trial: true, trial_token: r.trial_token } : {}),
             /* Messages waiting for it. */
             messages: r.messages.map((m) => ({
               id: m.id,
@@ -612,7 +659,7 @@ runner.post('/runner/claim', async (c) => {
               restart: m.restart,
             })),
             /* What it is told to read. */
-            ...(await briefOf(ctx, r.object_type, r.object_id, site)),
+            ...(await briefOf(ctx, r.object_type, r.object_id, site, r.trial)),
           },
         })
       }
@@ -706,10 +753,11 @@ async function ownRun(tx: Tx, ctx: AuthContext, id: string) {
       object_id: string
       agent_id: string
       cli: string | null
+      trial: boolean
     }[]
   >`
     select id, state, stop_asked_at is not null as stop_asked, project_id, object_type::text as object_type,
-           object_id, agent_id, cli
+           object_id, agent_id, cli, trial
     from agent_run where id = ${id} and agent_id = ${ctx.actorId} and workspace_id = ${ctx.workspaceId}
       /* A run its hooks said is the server's to open and close, never a
          runner's. */
@@ -767,7 +815,32 @@ const Finish = z.object({
   cost_usd: z.number().min(0).lt(100_000_000).nullish(),
   /* Messages handed to the run that it gave the CLI and no hello has said yet. */
   took: z.array(z.uuid()).max(50).optional(),
+  /* A trial's last message: what it would have done.
+     Refused well past what is kept, so it is never cut character by
+     character from a megabyte; kept only for a trial. */
+  answer: z.string().max(32_768).nullish(),
 })
+
+/** The most of a trial's answer kept: 8 000 characters. */
+export const ANSWER_KEPT = 8_000
+
+/*
+ * What a trial's answer may not carry: control characters but line breaks
+ * and tabs; every invisible format character (`\p{Cf}`: zero-width ones,
+ * direction marks and overrides, the soft hyphen, the byte-order mark);
+ * the tag characters, which spell hidden words; and the variation
+ * selectors. An emoji stays, drawn without its selector; the zero-width
+ * joiner stays always (`keptJoiner`), so a joined emoji is not split —
+ * harmless with everything else around it gone.
+ */
+const HIDDEN = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u2028\u2029\p{Cf}\u{e0000}-\u{e007f}\ufe00-\ufe0f\u{e0100}-\u{e01ef}]/gu
+const keptJoiner = (c: string) => (c === '\u200d' ? c : '')
+
+export function keptAnswer(s: string | null | undefined): string | null {
+  if (typeof s !== 'string') return null
+  const clean = s.replace(/\r\n?/g, '\n').replace(HIDDEN, keptJoiner).trim()
+  return clean ? [...clean].slice(0, ANSWER_KEPT).join('').trim() : null
+}
 
 /**
  * A run's spend line on its task — keyed by the run, so it is said again
@@ -852,9 +925,12 @@ runner.post('/runner/runs/:id/finish', async (c) => {
     /* What the CLI had, said before the run ends: what it never had goes
        back to the queue as the state changes (`agent_run_messages_fall_back`). */
     if (b.took?.length) await tx`select agent_run_messages_took(${b.took}::uuid[])`
+    /* What a trial would have done: its last message, kept on a trial alone,
+       in the same write — a finished run is not changed after. */
+    const answer = run.trial ? keptAnswer(b.answer) : null
     await tx`
       update agent_run set
-        state = ${b.outcome}, finished_at = now(),
+        state = ${b.outcome}, finished_at = now(), answer = ${answer},
         session_id = ${b.session_id ?? null}, error_code = ${b.error_code ?? null}, model = ${b.model ?? null},
         tokens_input = ${b.tokens?.input ?? null}, tokens_output = ${b.tokens?.output ?? null},
         tokens_cache_read = ${b.tokens?.cache_read ?? null}, tokens_cache_write = ${b.tokens?.cache_write ?? null},
@@ -921,6 +997,9 @@ type Row = {
   listening: boolean
   /** A pause it ended, while the pause stands: who and when — migration 455. */
   paused: { by_name: string | null; at: string } | null
+  /** A trial, and what it would have done — migration 475. */
+  trial: boolean
+  answer: string | null
 }
 
 /** A moment as the cursors write it, to the microsecond. */
@@ -949,7 +1028,7 @@ function runRows(tx: Tx, which: Which, cursor: { at: string; id: string | null }
            ${tx.unsafe(at('r.scheduled_for'))} as scheduled_for, r.run_now,
            ${tx.unsafe(at('r.queued_at'))} as queued_at, ${tx.unsafe(at('r.started_at'))} as started_at,
            ${tx.unsafe(at('r.finished_at'))} as finished_at,
-           r.machine, r.cli, r.cli_version, r.session_id, r.model,
+           r.machine, r.cli, r.cli_version, r.session_id, r.model, r.trial, r.answer,
            r.tokens_input::text, r.tokens_output::text, r.tokens_cache_read::text, r.tokens_cache_write::text,
            r.cost_usd::float8 as cost_usd, r.error_code, sb.name as stopped_by_name,
            r.stop_asked_at is not null as stop_asked,
@@ -1413,8 +1492,12 @@ runner.post('/runs/:id/pause', async (c) => {
     if (!r) return 'missing' as const
     if (!mayStop(ctx, r, await connectorOf(tx, ctx), 'agent.pause')) return 'forbidden' as const
     if (r.via !== 'runner' || r.object_type !== 'task' || r.state !== 'running' || r.stop_asked) return 'conflict' as const
+    /* A trial is stopped, never paused: Continue would queue a real run in
+       its place, and its pause would hold every real one — trial-run.md. */
+    if (r.trial) return 'trial' as const
     const [s] = await tx<{ out: string | null }[]>`select agent_run_pause(${id}) as out`
     if (!s?.out) return 'forbidden' as const
+    if (s.out === 'trial') return 'trial' as const
     if (s.out !== 'paused') return 'conflict' as const
     await record(tx, ctx, 'agent.run_paused', {
       projectId: r.project_id,
@@ -1430,6 +1513,7 @@ runner.post('/runs/:id/pause', async (c) => {
   if (done === 'forbidden') return c.json(forbidden, 403)
   if (done === 'conflict')
     return c.json({ error: { code: 'conflict', message: 'Only a run working through a runner on a task can be paused.' } }, 409)
+  if (done === 'trial') return c.json({ error: { code: 'conflict', message: 'A trial run can’t be paused. Stop it instead.' } }, 409)
   return c.json(done)
 })
 
@@ -1453,7 +1537,8 @@ runner.post('/runs/:id/continue', async (c) => {
     const [r] = await runRows(tx, { run: id }, null, 1)
     if (!r) return 'missing' as const
     if (!mayStop(ctx, r, await connectorOf(tx, ctx), 'agent.pause')) return 'forbidden' as const
-    if (!r.paused) return 'conflict' as const
+    /* Never from a trial: it would go on as a real run (trial-run.md). */
+    if (!r.paused || r.trial) return 'conflict' as const
     const [s] = await tx<{ outcome: string; queued: string | null }[]>`select * from agent_run_continue(${id})`
     if (!s) return 'forbidden' as const
     if (s.outcome === 'capped') return 'capped' as const

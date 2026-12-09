@@ -3068,6 +3068,64 @@ tasks.post('/tasks/:id/run', async (c) => {
   return c.json({ ok: true, next_run_at: result.next ? new Date(result.next).toISOString() : null })
 })
 
+/**
+ * Try run — a trial of the task's agents, as the person pressing:
+ * Asked as Run now is (`task.schedule`, editing
+ * the task, a session of their own, the agents that take work from them);
+ * each agent on it that can take a trial — reached by runner, its runner's
+ * CLI keeping a no-change mode, nothing of its own waiting or going on the
+ * task — gets one queued by `agent_run_try`, which asks all of it again.
+ * Not the schedule's run: nothing of the schedule is written, and the
+ * fifteen minutes between wakes do not apply.
+ */
+tasks.post('/tasks/:id/try', async (c) => {
+  const ctx = c.get('ctx')
+  const id = c.req.param('id')
+  if (!z.uuid().safeParse(id).success) return c.json(missing, 404)
+  const result = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
+    const [t] = await tx<{ id: string; project_id: string; author_id: string; assignee_ids: string[]; repeat_at: unknown }[]>`
+      select id, project_id, author_id, assignee_ids, repeat_at
+      from task where id = ${id} and deleted_at is null and parent_id is null`
+    if (!t) return 'missing' as const
+    if (!mayEdit(ctx, t.author_id, t.project_id) || !allowIn(ctx, 'task.schedule', t.project_id) || !ctx.sessionId)
+      return 'forbidden' as const
+    if (!t.repeat_at) return 'not_scheduled' as const
+    const agents = await tx<{ actor_id: string }[]>`
+      select actor_id from agent where actor_id = any(${t.assignee_ids}::uuid[]) and deleted_at is null`
+    if (!agents.length) return 'no_agent' as const
+    const refused = await notTaking(
+      tx,
+      ctx,
+      agents.map((a) => a.actor_id),
+    )
+    if (refused.length === agents.length) return { not_taken: refused[0]! }
+    const no = new Set(refused.map((n) => n.agent_id))
+    let queued = 0
+    for (const a of agents) {
+      if (no.has(a.actor_id)) continue
+      const [r] = await tx<{ id: string | null }[]>`select agent_run_try(${id}, ${a.actor_id}) as id`
+      if (r?.id) queued++
+    }
+    return queued ? ('ok' as const) : ('none' as const)
+  })
+  if (result === 'missing') return c.json(missing, 404)
+  if (result === 'forbidden') return c.json(forbidden, 403)
+  if (result === 'not_scheduled') return c.json({ error: { code: 'invalid', message: 'This task doesn’t run at a time.' } }, 400)
+  if (result === 'no_agent') return c.json({ error: { code: 'invalid', message: 'No agent is on this task.' } }, 400)
+  if (result === 'none')
+    return c.json(
+      {
+        error: {
+          code: 'conflict',
+          message: 'No agent here can take a trial now. One may already be working on this task, or its runner can’t do a trial.',
+        },
+      },
+      409,
+    )
+  if (isNotTaken(result)) return c.json(notTakenAnswer(result.not_taken), 403)
+  return c.json({ ok: true })
+})
+
 tasks.post('/tasks/:id/comments', async (c) => {
   const ctx = c.get('ctx')
   const id = c.req.param('id')

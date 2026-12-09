@@ -1621,7 +1621,8 @@ chat.get('/conversations/:id/messages', async (c) => {
    * somewhere in the past or a search saw part of the room, and a person's
    * token reads for a tool, not for the person: none of them marks anything.
    */
-  if (ctx.agent && !from && !placed && parent === null) {
+  /* Not a trial run, which leaves no mark of having read. */
+  if (ctx.agent && !ctx.trialRun && !from && !placed && parent === null) {
     await withActor(ctx.actorId, ctx.workspaceId, (tx) => tx`select mark_read(${room}, ${ctx.actorId}, ${ctx.workspaceId})`)
   }
   return c.json({

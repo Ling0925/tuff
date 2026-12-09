@@ -2480,6 +2480,9 @@
         "wakeable": {
           "type": "boolean"
         },
+        "can_try": {
+          "type": "boolean"
+        },
         "description": {
           "type": [
             "string",
@@ -2635,6 +2638,9 @@
           "type": "boolean"
         },
         "wakeable": {
+          "type": "boolean"
+        },
+        "can_try": {
           "type": "boolean"
         },
         "description": {
@@ -9025,6 +9031,19 @@
         "next_run_at"
       ]
     },
+    "TaskTryRun": {
+      "title": "TaskTryRun",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean",
+          "const": true
+        }
+      },
+      "required": [
+        "ok"
+      ]
+    },
     "StepMade": {
       "title": "StepMade",
       "type": "object",
@@ -12632,6 +12651,15 @@
         "run_now": {
           "type": "boolean"
         },
+        "trial": {
+          "type": "boolean"
+        },
+        "answer": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "state": {
           "type": "string",
           "enum": [
@@ -13711,6 +13739,13 @@
               "type": "null"
             }
           ]
+        },
+        "trial": {
+          "type": "boolean",
+          "const": true
+        },
+        "trial_token": {
+          "type": "string"
         }
       },
       "required": [

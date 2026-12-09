@@ -8,7 +8,7 @@ import { hostname } from 'node:os'
 import { AuthError, client } from './api.js'
 import { capabilities } from './capabilities.js'
 import { forHello, LOOKED_FOR, NAMES, pathFor, probe, shellCache } from './cli.js'
-import { isUuid } from './fields.js'
+import { isUuid, TRIAL_CLIS } from './fields.js'
 import { modelLists } from './models.js'
 import { chooseCli, startRun, sweepStale } from './run.js'
 import { TOO_OLD } from './stream.js'
@@ -357,8 +357,9 @@ export function createRunner(settings, deps = {}) {
         res = await call(
           '/api/runner/claim',
           older && !OLDER_CLIS.includes(settings.cli)
-            ? { machine, cli_version: cli?.version ?? null }
-            : { machine, cli: settings.cli, cli_version: cli?.version ?? null },
+            ? { machine, cli_version: cli?.version ?? null }:
+            /* `trial`: the CLIs it starts a trial in — a server hands a trial only to a claim that names its CLI. */
+              { machine, cli: settings.cli, cli_version: cli?.version ?? null, trial: TRIAL_CLIS },
           { signal: c.signal, timeoutMs: timings.claimTimeout },
         )
       } catch (e) {

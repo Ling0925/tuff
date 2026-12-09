@@ -218,8 +218,8 @@ test('the hello carries each CLI’s models beside it, and none for a CLI withou
     codex: { name: 'codex', version: '0.80.0', path: '/x', outdated: false, others: [] },
   }
   assert.deepEqual(forHello(found, { claude: CLAUDE_MODELS, codex: [] }), [
-    { name: 'claude', version: '2.1.332', path: '/c', outdated: false, others: [], models: CLAUDE_MODELS },
-    { name: 'codex', version: '0.80.0', path: '/x', outdated: false, others: [] },
+    { name: 'claude', version: '2.1.332', path: '/c', outdated: false, others: [], models: CLAUDE_MODELS, trial: true },
+    { name: 'codex', version: '0.80.0', path: '/x', outdated: false, others: [], trial: true },
   ])
   assert.equal(forHello(found)[0].models, undefined)
 })

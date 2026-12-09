@@ -825,6 +825,9 @@ data class Contract (
     @SerialName("TasksImported")
     val tasksImported: TasksImported? = null,
 
+    @SerialName("TaskTryRun")
+    val taskTryRun: TaskTryRun? = null,
+
     @SerialName("TemplateChanged")
     val templateChanged: TemplateChanged? = null,
 
@@ -4344,6 +4347,9 @@ data class PersonInWorkspace (
     @SerialName("avatar_url")
     val avatarURL: String? = null,
 
+    @SerialName("can_try")
+    val canTry: Boolean? = null,
+
     @SerialName("chosen_others")
     val chosenOthers: Long? = null,
 
@@ -4440,6 +4446,9 @@ data class PersonInProject (
 
     @SerialName("avatar_url")
     val avatarURL: String? = null,
+
+    @SerialName("can_try")
+    val canTry: Boolean? = null,
 
     @SerialName("chosen_others")
     val chosenOthers: Long? = null,
@@ -5353,6 +5362,8 @@ data class RunRow (
     @SerialName("agent_name")
     val agentName: String,
 
+    val answer: String? = null,
+
     @SerialName("by_name")
     val byName: String? = null,
 
@@ -5431,6 +5442,7 @@ data class RunRow (
 
     val title: String? = null,
     val tokens: Tokens? = null,
+    val trial: Boolean? = null,
     val via: String? = null,
     val why: String? = null
 )
@@ -5581,6 +5593,11 @@ data class RunnerRun (
     val sessionID: String? = null,
 
     val title: String,
+    val trial: Boolean? = null,
+
+    @SerialName("trial_token")
+    val trialToken: String? = null,
+
     val zone: String? = null
 )
 
@@ -6757,6 +6774,11 @@ data class TaskRunNow (
     @SerialName("next_run_at")
     val nextRunAt: String? = null,
 
+    val ok: Boolean
+)
+
+@Serializable
+data class TaskTryRun (
     val ok: Boolean
 )
 

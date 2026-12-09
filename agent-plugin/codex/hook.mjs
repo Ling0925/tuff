@@ -512,7 +512,18 @@ function reader(
   { sendOutput = false, secrets = [], dirs = [], now, onUser = () => {}, onResult = () => {}, onTurn = () => {} } = {},
 ) {
   const steps = new Steps({ now, secrets, dirs })
-  const seen = { session: null, model: null, tokens: null, cost: undefined, result: false, isError: false, errorCode: null, failed: false }
+  /* `words`: the last text the model wrote, whole — a trial's answer. */
+  const seen = {
+    session: null,
+    model: null,
+    tokens: null,
+    cost: undefined,
+    result: false,
+    isError: false,
+    errorCode: null,
+    failed: false,
+    words: null,
+  }
   /* Full steps, asked again at each step: the Mac app's switch can be
      turned off while a run goes, and what comes after it is sent as
      without. `sendOutput` is a boolean, or a function the runner reads
@@ -558,6 +569,7 @@ function reader(
   }
   const text = (s) => {
     settle(false)
+    if (typeof s === 'string' && s.trim()) seen.words = s
     if (full()) steps.add('text', firstLine(s), s)
     else lastText = { step: steps.add('text', firstLine(s), undefined, undefined, { hold: true }), text: s }
   }

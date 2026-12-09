@@ -234,6 +234,7 @@ export function ScheduleBlock({
   nextAt,
   setBy,
   canRun,
+  canTry = false,
   unwoken = null,
 }: {
   taskId: string
@@ -243,6 +244,8 @@ export function ScheduleBlock({
   nextAt: string | null
   setBy: string | null
   canRun: boolean
+  /** Try run: an agent on it whose runner can start a trial, which changes nothing. */
+  canTry?: boolean
   /** An agent on it that nothing starts — reached through MCP alone — whose
       settings say how to give it a runner. */
   unwoken?: { id: string; name: string } | null
@@ -271,6 +274,29 @@ export function ScheduleBlock({
               {second}
             </span>
           </div>
+          {canRun && canTry && (
+            <Button
+              data-testid="schedule-try-run"
+              aria-label={W.tryRunOf(title)}
+              title={W.tryRunOf(title)}
+              disabled={busy}
+              onClick={async () => {
+                setBusy(true)
+                setSaid(null)
+                try {
+                  await api(`/tasks/${taskId}/try`, { method: 'POST' })
+                  setSaid({ words: W.tried, bad: false })
+                } catch (e) {
+                  const status = e instanceof Refused ? e.status : 0
+                  setSaid({ words: status === 409 ? W.cantTry : W.couldntTry, bad: true })
+                } finally {
+                  setBusy(false)
+                }
+              }}
+            >
+              {W.tryRun}
+            </Button>
+          )}
           {canRun && (
             <Button
               data-testid="schedule-run-now"

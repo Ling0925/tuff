@@ -170,6 +170,7 @@ const RESPONSES: Record<string, z.ZodType> = {
   TaskChanged: S.TaskChanged,
   TaskDuplicated: S.TaskDuplicated,
   TaskRunNow: S.TaskRunNow,
+  TaskTryRun: S.TaskTryRun,
   StepMade: S.StepMade,
   StepChanged: S.StepChanged,
   TaskDeleted: S.TaskDeleted,

@@ -719,7 +719,9 @@ async function mint(
       const [n] = await tx<{ n: number }[]>`
         select count(*)::int as n from api_token
         where actor_id = ${actorId} and workspace_id = ${workspaceId}
-          and revoked_at is null and deleted_at is null and expires_at > now()`
+          and revoked_at is null and deleted_at is null and expires_at > now()
+          /* A trial run's own token is not one of the person's. */
+          and run_id is null`
       if ((n?.n ?? 0) >= most) return false
     }
     await tx`

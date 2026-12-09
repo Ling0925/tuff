@@ -40,6 +40,7 @@ import {
 } from './acp.js'
 import {
   agentOf,
+  answerOf,
   argv,
   flat,
   followUp,
@@ -52,6 +53,9 @@ import {
   RUNS_CLIS,
   sessionId,
   TOKEN_ENV,
+  TRIAL_CLIS,
+  trialOf,
+  trialToken,
   userLine,
 } from './fields.js'
 import { agyFingerprint, agyIsolation, agySettings, bothSpellings, DOT_DIRS, isolation, realAndGiven } from './mcp.js'
@@ -521,6 +525,11 @@ export const PUSH_UNLOCKED = 'push_unlocked'
 export const PUSH_UNLOCKED_SAID = (what) =>
   `Your git config pushes past the lock the runner puts on git (${what}), and this CLI has no hook to refuse a push, so the run did not start. Remove the pushInsteadOf or pushurl on that computer, or approve git.push for the run.`
 /* Why a run over ACP does not start (`acpIsolation`). */
+/* A trial run that cannot be one here: its CLI
+   has no no-change mode the runner starts, or its claim carried no token
+   of its own. Either ends before anything is read or started. */
+export const TRIAL_UNSUPPORTED = 'trial_unsupported'
+export const TRIAL_NO_TOKEN = 'trial_no_token'
 export const ACP_TUFF_SERVER = 'acp_tuff_server'
 const ACP_REFUSED = {
   clash: () =>
@@ -650,9 +659,24 @@ export function startRun({
   /* What a person's approval opens for this run, kept to the runner's own
      three kinds. Nothing else of the
      claim's reaches a lock. */
-  const allowed = allowedKinds(run.allowed)
+  /* A trial is the server's word, read here
+     and nowhere decided: it is granted nothing a person approved. */
+  const trial = trialOf(run)
+  const allowed = trial ? [] : allowedKinds(run.allowed)
   /* Grok Build, Cursor, and Antigravity when the file says `"acp"`: driven over ACP (`acp.js`). */
   const acp = isAcp(settings.cli, settings)
+  /* The token the CLI holds: a trial's own, which only reads and dies
+     with the run — never the agent's own, which stays with the runner for
+     the run's record. */
+  const runToken = trial ? trialToken(run.trial_token) : settings.token
+  if (trial && !missing) {
+    if (acp || !TRIAL_CLIS.includes(settings.cli))
+      missing = {
+        why: TRIAL_UNSUPPORTED,
+        said: `${PRODUCT[settings.cli] ?? settings.cli} has no mode that changes nothing, so it can't do a trial run`,
+      }
+    else if (!runToken) missing = { why: TRIAL_NO_TOKEN, said: 'This trial run came without a token of its own, so it did not start' }
+  }
   let iso = { ours: [], unknown: false }
   let acpMore = []
   let drive = null
@@ -729,7 +753,7 @@ export function startRun({
     } catch {}
   }
   /* Masked wherever a step or the terminal would carry them: the token, and for Antigravity its forwarder's address and secret once it listens. */
-  const secrets = [settings.token]
+  const secrets = [settings.token, ...(trial && runToken ? [runToken] : [])]
   const read = reader(settings.cli, {
     sendOutput: () => base.send_output === true,
     secrets,
@@ -752,7 +776,7 @@ export function startRun({
   let broke = null
   let spawnError = null
   try {
-    if (settings.cli === 'claude' && cli && !missing) mcp = writeMcpConfig(settings.server, settings.token)
+    if (settings.cli === 'claude' && cli && !missing) mcp = writeMcpConfig(settings.server, runToken)
   } catch (e) {
     spawnError = e
   }
@@ -767,11 +791,11 @@ export function startRun({
   let upload = null
   let roomless = null
   /* How its prompt names the upload: Claude Code's by the program's path, which its guard reads; another CLI's by `"$TUFF_UPLOAD"` (`prompt`). */
-  const uploadTold = () => (upload ? (settings.cli === 'claude' ? upload.program : true) : null)
+  const uploadTold = () => (upload && !trial ? (settings.cli === 'claude' ? upload.program : true) : null)
   let tamperSeen = false
   if (cli && !missing && !spawnError) {
     try {
-      upload = runRoom({ server: settings.server, token: settings.token, root: runRoot(), work: settings.dir, prefix: PREFIX })
+      upload = runRoom({ server: settings.server, token: runToken, root: runRoot(), work: settings.dir, prefix: PREFIX })
       if (process.platform === 'win32') secrets.push(upload.socket, upload.uploadSocket)
       upload.onTamper(() => guardTampered())
       upload.ready.then((ok) => {
@@ -784,7 +808,7 @@ export function startRun({
   }
   const resuming = Boolean(sessionId(run.session_id))
   log(
-    `Took ${name}${run.by_name ? ` (${run.reason ?? 'sent'} by ${flat(run.by_name, 40)})` : ''}${resuming ? ', continuing its session' : ''}`,
+    `Took ${name}${trial ? ', a trial run' : ''}${run.by_name ? ` (${trial ? 'tried' : (run.reason ?? 'sent')} by ${flat(run.by_name, 40)})` : ''}${resuming ? ', continuing its session' : ''}`,
   )
   /* A run whose CLI cannot start reads nothing of the machine's config
      and builds no command: it ends at once, saying why. */
@@ -850,6 +874,7 @@ export function startRun({
     const own = repoOf(settings.dir, env)
     room.guard({
       allowed,
+      trial,
       defaults: [own.branch].filter(Boolean),
       repo: own.repo,
       aliases: aliasesOf(settings.dir, env),
@@ -869,7 +894,8 @@ export function startRun({
     /* The person's own servers that reach this Tuff, cut off for the run;
        under trusted, unless the settings file says `"isolate_mcp": false`,
        every server of theirs, since nothing asks before a tool is used. */
-    const all = settings.preset === 'trusted' && settings.isolate_mcp !== false
+    /* A trial too, under either preset: a server of theirs could post or push for it. */
+    const all = trial || (settings.preset === 'trusted' && settings.isolate_mcp !== false)
     if (acp) return prepareAcp(dirs.ok)
     if (settings.cli === 'agy') return prepareAgy(dirs.ok, all)
     /* Claude Code's hook asks the run's room about every call, and a call
@@ -904,6 +930,7 @@ export function startRun({
       allowed,
       guard: settings.cli === 'claude' ? guardOf(upload) : null,
       lockEnv: lockArgVars(env, allowed),
+      trial,
     })
   }
 
@@ -1107,7 +1134,14 @@ export function startRun({
       if (!spawnError && !missing && a && !stopped && !closed)
         child = spawn(cli.path, a, {
           cwd: settings.dir,
-          env: childEnv(env, settings.cli, settings.token, { preset: settings.preset, more: acpMore, allowed, runId: id, upload }),
+          env: childEnv(env, settings.cli, runToken, {
+            preset: settings.preset,
+            more: acpMore,
+            allowed,
+            runId: id,
+            /* A trial puts nothing into Tuff: no upload program in its environment. */
+            upload: trial ? null : upload,
+          }),
           stdio: [acp || input ? 'pipe' : 'ignore', 'pipe', 'pipe'],
           detached: process.platform !== 'win32',
           shell: false,
@@ -1148,6 +1182,8 @@ export function startRun({
    * comes after goes back to Tuff's queue when the run finishes.
    */
   function give(m) {
+    /* A trial takes no message: it would be spent on a run that may answer nothing. */
+    if (trial) return false
     if (!listening || exited || stopped || closed || !m || !isUuid(m.id) || written.has(m.id)) return false
     written.add(m.id)
     try {
@@ -1560,6 +1596,11 @@ export function startRun({
     if (model) body.model = model
     if (seen.tokens) body.tokens = seen.tokens
     if (seen.cost !== undefined) body.cost_usd = seen.cost
+    /* A trial's last message — what it would have done — masked and cut as untrusted text. */
+    if (trial) {
+      const answer = answerOf(seen.words, read.say.mask)
+      if (answer) body.answer = answer
+    }
 
     for (let tries = 0; tries < 4; tries++) {
       try {
@@ -1608,7 +1649,7 @@ export function startRun({
     },
     /** Whether a message handed to it now would reach the CLI. */
     get listening() {
-      return listening
+      return listening && !trial
     },
   }
 }
