@@ -77,7 +77,7 @@ export const workspaceSettingsReads = (can: string[]) => [
   /* What the edition puts in the settings beside the core's — `edition.tsx`. */
   ...edition.settingsReads(can),
   ...(can.includes('workspace.transfer') ? ['/people', '/me/email'] : []),
-  ...(can.includes('audit.read') ? ['/webhooks', '/github', '/github/me', '/slack', '/import/linear'] : []),
+  ...(can.includes('audit.read') ? ['/webhooks', '/github', '/github/me', '/slack', '/import'] : []),
 ]
 export const projectSettingsReads = (id: string, can: string[]) => [
   `/projects/${id}/members`,
@@ -86,6 +86,7 @@ export const projectSettingsReads = (id: string, can: string[]) => [
   `/projects/${id}/cycles`,
   `/time?project=${id}`,
   `/spend?project=${id}`,
+  `/projects/${id}/ai-budget`,
   '/github',
   `/projects/${id}/github`,
   '/slack',

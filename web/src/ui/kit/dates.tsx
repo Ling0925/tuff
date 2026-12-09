@@ -7,7 +7,7 @@ import { Icon } from '../glyphs.jsx'
 import { Glass } from '../Glass.jsx'
 import { Over, Fluid } from './rows.jsx'
 import { inWindow } from './labels.jsx'
-import type { Repeat } from '@tracker/shared-schema'
+import type { Repeat, RepeatAt } from '@tracker/shared-schema'
 import { REPEAT, repeatSaid } from '../../words/repeat.js'
 import { RepeatPanel, RepeatMark, PANEL_HEIGHT, PANEL_WIDTH } from './repeat.jsx'
 
@@ -18,6 +18,8 @@ import { RepeatPanel, RepeatMark, PANEL_HEIGHT, PANEL_WIDTH } from './repeat.jsx
  */
 export type RepeatField = {
   value: Repeat | null
+  /** The time on it, when the task runs its agent on these days. */
+  scheduled?: RepeatAt | null
   onPick: (rule: Repeat | null, due: string | null) => void
 }
 
@@ -44,7 +46,7 @@ const WEEKDAYS = Array.from({ length: 7 }, (_, i) => new Date(2024, 0, 1 + i, 12
 const monthAndYear = (d: Date) => d.toLocaleDateString(LOCALE, { month: 'long', year: 'numeric' })
 
 /** `2026-11-20`, which is what the server speaks, from a local date. */
-function asDay(d: Date): string {
+export function asDay(d: Date): string {
   const m = `${d.getMonth() + 1}`.padStart(2, '0')
   const day = `${d.getDate()}`.padStart(2, '0')
   return `${d.getFullYear()}-${m}-${day}`
@@ -83,7 +85,7 @@ function monthGrid(year: number, month: number, starts = 1): (Date | null)[] {
  * with arrows where months are and nothing of this product in it. One
  * calendar now, opened from whatever cell or field the date is in.
  */
-function CalendarMenu({
+export function CalendarMenu({
   at,
   value,
   said,
@@ -304,7 +306,7 @@ function CalendarMenu({
             >
               <span className="flex min-w-0 flex-1 items-center gap-2" style={{ color: repeat.value ? 'var(--ink)' : 'var(--ink-2)' }}>
                 {repeat.value ? (
-                  <RepeatMark rule={repeat.value} />
+                  <RepeatMark rule={repeat.value} at={repeat.scheduled ?? null} />
                 ) : (
                   <>
                     <Icon name="repeat" size={14} />
@@ -320,6 +322,7 @@ function CalendarMenu({
       {repeat && repeating && (
         <RepeatPanel
           value={repeat.value}
+          scheduled={repeat.scheduled ?? null}
           anchor={value ?? todayKey}
           said={said}
           at={{ left: side, top: sideTop }}

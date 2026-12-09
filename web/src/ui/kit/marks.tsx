@@ -5,10 +5,18 @@ import { Fragment } from 'react'
 import { Icon, type IconName } from '../glyphs.jsx'
 
 /**
- * A written document's mark: its glyph, white, on its colour — the doc on
- * the accent until somebody chooses — `docs/specs/docs.md`, "A document's
- * mark". Filled, as every tile in the Files list is; one place draws it,
- * so the list, the card, the document's head and the palette agree.
+ * A tile's ground: a wash of the colour its glyph is drawn in, as a
+ * project's mark has (`ProjectMark` in `icons.tsx`) — the theme says how
+ * much, and in which space, so the two grounds each get the mix they need.
+ */
+export const washOf = (colour: string): string => `color-mix(in var(--mark-space), ${colour} var(--mark-wash-pct), transparent)`
+
+/**
+ * A written document's mark: its glyph in its colour, on a wash of it —
+ * the doc in the accent until somebody chooses — `docs/specs/docs.md`, "A
+ * document's mark". Drawn as a project's mark is, and as every tile in the
+ * Files list is; one place draws it, so the list, the card, the
+ * document's head and the palette agree.
  */
 export function DocMark({ icon, tint, size }: { icon: string | null; tint: number | null; size: number }) {
   return (
@@ -19,12 +27,17 @@ export function DocMark({ icon, tint, size }: { icon: string | null; tint: numbe
       style={{
         width: size,
         height: size,
-        background: tint == null ? 'var(--accent)' : `var(--tint-${tint})`,
+        background: washOf(tint == null ? 'var(--accent)' : `var(--tint-${tint})`),
         borderRadius: size >= 40 ? 'var(--r-row)' : 8,
-        color: '#fff',
+        /* A chosen tint's glyph is the tint walked until it reads on its
+           own wash, as a project's is — a yellow glyph on yellow is 1.4:1. */
+        color: tint == null ? 'var(--accent)' : `var(--tint-${tint}-ink)`,
       }}
     >
-      <Icon name={(icon ?? 'doc') as IconName} size={Math.round(size * 0.42)} />
+      {/* Larger on a small tile, as a project's mark is: a coloured glyph on
+          a wash reads by its size where a white one on a fill read by its
+          contrast. */}
+      <Icon name={(icon ?? 'doc') as IconName} size={Math.round(size * (size >= 40 ? 0.42 : 0.6))} />
     </span>
   )
 }

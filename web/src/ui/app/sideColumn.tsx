@@ -32,6 +32,8 @@ export function sideColumn({
   onProject,
   projectNear,
   roomNear,
+  pressRoom,
+  pressing,
   created,
   current,
   reading,
@@ -58,7 +60,7 @@ export function sideColumn({
   | 'wide'
   | 'column'
   | 'setMaking'
-> & { me: NonNullable<AppState['me']> } & Pick<AppPlace, 'onProject' | 'projectNear' | 'roomNear'> &
+> & { me: NonNullable<AppState['me']> } & Pick<AppPlace, 'onProject' | 'projectNear' | 'roomNear' | 'pressRoom' | 'pressing'> &
   Pick<
     ShellParts,
     'created' | 'current' | 'reading' | 'reloadRooms' | 'startDirect' | 'roomBeside' | 'besideRoom' | 'listed' | 'tabTitle'
@@ -154,7 +156,8 @@ export function sideColumn({
         workspaceSettingsAway={doorsAway(me).settings}
         view={view}
         project={current}
-        room={reading}
+        /* A room pressed and still waiting for its page is lit already. */
+        room={pressing ?? reading}
         projects={projects}
         /*
          * The room on the screen has nothing unread in it.
@@ -201,7 +204,7 @@ export function sideColumn({
               : { view: 'projects', projectId: id },
           )
         }
-        onRoom={(id) => navigate({ view: 'chat', roomId: id })}
+        onRoom={pressRoom}
         onRoomNear={roomNear}
         onRoomBeside={wide ? roomBeside : undefined}
         besideRoom={besideRoom}

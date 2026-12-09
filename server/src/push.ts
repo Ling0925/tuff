@@ -250,6 +250,7 @@ export type Due = {
     | 'unblocked'
     | 'asked'
     | 'unsent'
+    | 'deploy_failed'
   object_type: 'post' | 'task' | 'file' | 'message' | 'conversation' | 'actor' | 'project' | 'event'
   object_id: string
   /** What happened, in the product's words — `docs/specs/notifications.md`. */
@@ -259,24 +260,25 @@ export type Due = {
 /* Why, in the words of whoever it is for. A task
    is feminine, which is what is given to somebody. */
 const WHY_SAID = {
-  mentioned: ['Mentioned you', 'Vous a mentionné'],
-  assigned: ['Assigned to you', 'Vous a été attribuée'],
-  subscribed: ['New activity', 'Nouvelle activité'],
-  messaged: ['Sent you a message', 'Vous a envoyé un message'],
-  joined: ['Accepted your invitation', 'A accepté votre invitation'],
-  posted: ['New announcement', 'Nouvelle annonce'],
-  replied: ['Replied in a thread', 'A répondu dans un fil de discussion'],
-  due: ['Due soon', 'Échéance proche'],
-  added: ['Added you to a project', 'Vous a ajouté à un projet'],
-  shared: ['Shared a document with you', 'A partagé un document avec vous'],
-  reminder: ['Reminder', 'Rappel'],
-  unblocked: ['Ready to start', 'Prête à commencer'],
-  asked: ['Asked you a question', 'Vous pose une question'],
-  unsent: ['Message not sent', 'Message non envoyé'],
+  mentioned: ['Mentioned you', 'Vous a mentionné', 'Mencionou você'],
+  assigned: ['Assigned to you', 'Vous a été attribuée', 'Atribuída a você'],
+  subscribed: ['New activity', 'Nouvelle activité', 'Nova atividade'],
+  messaged: ['Sent you a message', 'Vous a envoyé un message', 'Enviou uma mensagem para você'],
+  joined: ['Accepted your invitation', 'A accepté votre invitation', 'Aceitou seu convite'],
+  posted: ['New announcement', 'Nouvelle annonce', 'Novo comunicado'],
+  replied: ['Replied in a thread', 'A répondu dans un fil de discussion', 'Respondeu em um tópico'],
+  due: ['Due soon', 'Échéance proche', 'Prazo próximo'],
+  added: ['Added you to a project', 'Vous a ajouté à un projet', 'Adicionou você a um projeto'],
+  shared: ['Shared a document with you', 'A partagé un document avec vous', 'Compartilhou um documento com você'],
+  reminder: ['Reminder', 'Rappel', 'Lembrete'],
+  unblocked: ['Ready to start', 'Prête à commencer', 'Pronta para começar'],
+  asked: ['Asked you a question', 'Vous pose une question', 'Fez uma pergunta para você'],
+  unsent: ['Message not sent', 'Message non envoyé', 'Mensagem não enviada'],
+  deploy_failed: ['Deploy failed', 'Échec du déploiement', 'Falha no deploy'],
   /* What stands in for a title there is none of. */
-  aMessage: ['A message', 'Un message'],
-  something: ['Something', 'Sans titre'],
-} as const satisfies Record<Due['reason'] | 'aMessage' | 'something', readonly [string, string]>
+  aMessage: ['A message', 'Un message', 'Uma mensagem'],
+  something: ['Something', 'Sans titre', 'Sem título'],
+} as const satisfies Record<Due['reason'] | 'aMessage' | 'something', readonly [string, string, string]>
 const why = (language: Language) => say<Record<keyof typeof WHY_SAID, string>>(WHY_SAID, language)
 
 /**

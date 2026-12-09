@@ -18,7 +18,7 @@ const { asAuthActor, withActor } = await import('../src/db.js')
 const { githubWork } = await import('../src/githubWork.js')
 const { githubOut } = await import('../src/githubIssues.js')
 const { branchName, forwardTo, handlesIn } = await import('../src/github.js')
-const { closeDb, makeOwner, makeProject } = await import('./helpers.js')
+const { alone, asTableOwner, closeDb, makeOwner, makeProject } = await import('./helpers.js')
 
 after(async () => {
   await closeDb()
@@ -59,19 +59,22 @@ test('a branch is named as Linear names it', () => {
 })
 
 const sign = (body: string) => `sha256=${createHmac('sha256', 'test-secret').update(body).digest('hex')}`
-const hook = (event: string, payload: unknown, signature?: string) => {
+const hook = (event: string, payload: unknown, signature?: string, delivery = uuidv7()) => {
   const body = JSON.stringify(payload)
   return app.request('/hooks/github', {
     method: 'POST',
     headers: {
       'content-type': 'application/json',
       'x-github-event': event,
-      'x-github-delivery': uuidv7(),
+      'x-github-delivery': delivery,
       'x-hub-signature-256': signature ?? sign(body),
     },
     body,
   })
 }
+/* The worker applying what was sent — one test file at a time (`alone`
+   in helpers.ts), so all of it is applied when this returns. */
+const applied = () => alone('github', () => githubWork(20, '0'))
 
 test('the webhook believes only what GitHub signed', async () => {
   assert.equal((await hook('pull_request', { installation: { id: 1 } }, 'sha256=00')).status, 403)
@@ -135,7 +138,7 @@ test('a pull request that names a task is on it, and moves it, as the person who
     (await withActor(ctx.actorId, workspaceId, (tx) => tx<{ list_id: string }[]>`select list_id from task where id = ${task}`))[0]!.list_id
 
   assert.equal((await hook('pull_request', { action: 'opened', ...pr({}) })).status, 202)
-  await githubWork(20, '0')
+  await applied()
   assert.equal(await listOf(), review, 'ready for review: into the review list')
 
   const read = await app.request(`/api/tasks/${task}`, { headers: { authorization: `Bearer ${token}` } })
@@ -165,7 +168,7 @@ test('a pull request that names a task is on it, and moves it, as the person who
     check_suite: { head_sha: 'abc', conclusion: 'failure' },
   })
   await hook('pull_request', { action: 'closed', ...pr({ state: 'closed', merged: true, merged_at: new Date().toISOString() }) })
-  await githubWork(20, '0')
+  await applied()
   assert.equal(await listOf(), done)
   const [pull] = await withActor(
     ctx.actorId,
@@ -180,7 +183,7 @@ test('a pull request that names a task is on it, and moves it, as the person who
     action: 'opened',
     ...pr({ number: 99, head: { ref: 'x', sha: 'zzz', repo: { id: repo + 7 } }, author_association: 'NONE' }),
   })
-  await githubWork(20, '0')
+  await applied()
   const strangers = await withActor(
     ctx.actorId,
     workspaceId,
@@ -189,8 +192,12 @@ test('a pull request that names a task is on it, and moves it, as the person who
   assert.equal(strangers.length, 0)
 
   // A repository nobody linked is nobody's business.
-  await hook('pull_request', { action: 'opened', ...pr({}), repository: { id: repo + 1 } })
-  assert.equal(await githubWork(20, '0'), 1)
+  const delivery = uuidv7()
+  await hook('pull_request', { action: 'opened', ...pr({}), repository: { id: repo + 1 } }, undefined, delivery)
+  await applied()
+  const [dropped] = await asTableOwner()<{ done: boolean; error: string | null }[]>`
+    select done_at is not null as done, error from github_event where id = ${delivery}`
+  assert.deepEqual(dropped, { done: true, error: null })
 })
 
 test('a person links their own GitHub only from their own session', async () => {
@@ -440,7 +447,7 @@ test('issues and tasks are kept the same both ways', async () => {
 
   // Opened on GitHub: a task, with its label made in the project.
   await hook('issues', { action: 'opened', issue: issue({}), ...base })
-  await githubWork(20, '0')
+  await applied()
   const [made] = await tasks()
   assert.equal(made?.title, 'Login breaks on Safari')
   // Our change GitHub caused is not owed back to it.
@@ -457,7 +464,7 @@ test('issues and tasks are kept the same both ways', async () => {
     comment: { id: 77, body: 'Same here', user: { id: 5, login: 'octo' } },
     ...base,
   })
-  await githubWork(20, '0')
+  await applied()
   const [after] = await tasks()
   assert.equal(after?.title, 'Login breaks')
   assert.equal(after?.list_id, stopped)
@@ -483,7 +490,7 @@ test('issues and tasks are kept the same both ways', async () => {
     ...base,
     sender: { type: 'User', id: 6 },
   })
-  await githubWork(20, '0')
+  await applied()
   assert.ok(!(await said()).some((b) => b.includes('Forged')))
   // By octo: it is changed.
   await hook('issue_comment', {
@@ -493,7 +500,7 @@ test('issues and tasks are kept the same both ways', async () => {
     ...base,
     sender: { type: 'User', id: 5 },
   })
-  await githubWork(20, '0')
+  await applied()
   assert.ok((await said()).some((b) => b.includes('on 18')))
 
   // Renamed here: the issue renamed there, and only that.
@@ -545,7 +552,7 @@ test('a person named on GitHub is a mention here, and a link stops when its pers
     sender: { type: 'User' },
     issue: { number: 3, title: 'Ask', body: `cc @yuri${githubId} please`, state: 'open', assignees: [], labels: [] },
   })
-  await githubWork(20, '0')
+  await applied()
   const [t] = await withActor(
     ctx.actorId,
     workspaceId,
@@ -593,7 +600,7 @@ test('a picture in an issue is a file here, and goes back as the address it came
       body: 'Looks like this:\n\n<img width="300" alt="shot" src="https://github.com/user-attachments/assets/shot" />',
     },
   })
-  await githubWork(20, '0')
+  await applied()
   const [t] = await withActor(
     ctx.actorId,
     workspaceId,
@@ -808,7 +815,7 @@ test('a repository linked again finds its issues’ tasks, and a task finished m
     sender: { type: 'User', login: 'octo' },
     issue: { ...openIssue(shipped.issue, 'Shipped'), user: undefined },
   })
-  await githubWork(20, '0')
+  await applied()
   const reopened = await w.tasks()
   assert.equal(reopened.length, 4)
   const back = reopened.find((t) => t.id === shipped.id)
@@ -1010,7 +1017,7 @@ test('a sub-issue added or removed on GitHub nests the task here, one level deep
   openOn.set(repo.full_name, [])
   await w.link(w.project, repo.id)
   for (const n of [1, 2, 3]) await event(w, repo, { action: 'opened', issue: openIssue(n, `Issue ${n}`) })
-  await githubWork(20, '0')
+  await applied()
   const [one, two, three] = (await w.tasks()).sort((x, y) => (x.issue ?? 0) - (y.issue ?? 0))
   assert.deepEqual([one?.issue, two?.issue, three?.issue], [1, 2, 3])
 
@@ -1027,7 +1034,7 @@ test('a sub-issue added or removed on GitHub nests the task here, one level deep
     sub_issue: openIssue(2, 'Issue 2'),
     parent_issue_repo: { id: repo.id },
   })
-  await githubWork(20, '0')
+  await applied()
   assert.equal(await parentOf(w, two!.id), one!.id)
   sent.length = 0
   await drain()
@@ -1041,7 +1048,7 @@ test('a sub-issue added or removed on GitHub nests the task here, one level deep
       sub_issue: openIssue(3, 'Issue 3'),
       sub_issue_repo: { id: repo.id },
     })
-    await githubWork(20, '0')
+    await applied()
   }
   assert.equal(await parentOf(w, three!.id), null)
   assert.equal((await saidOn(w, three!.id)).filter((b) => b.includes('one level deep')).length, 1)
@@ -1058,7 +1065,7 @@ test('a sub-issue added or removed on GitHub nests the task here, one level deep
     parent_issue_repo: { id: repo.id + 1 },
     sub_issue: openIssue(3, 'Issue 3'),
   })
-  await githubWork(20, '0')
+  await applied()
   assert.equal(await parentOf(w, three!.id), null)
 
   // Our own change, come back as the app: nothing.
@@ -1073,7 +1080,7 @@ test('a sub-issue added or removed on GitHub nests the task here, one level deep
     },
     'Bot',
   )
-  await githubWork(20, '0')
+  await applied()
   assert.equal(await parentOf(w, two!.id), one!.id)
   // Removed by somebody else's app: a change like anybody's, made here.
   await hook('sub_issues', {
@@ -1085,7 +1092,7 @@ test('a sub-issue added or removed on GitHub nests the task here, one level deep
     sub_issue: openIssue(2, 'Issue 2'),
     sub_issue_repo: { id: repo.id },
   })
-  await githubWork(20, '0')
+  await applied()
   assert.equal(await parentOf(w, two!.id), null)
 
   // A sub-issue nobody had here yet, added to a synced issue: a subtask made for it.
@@ -1095,14 +1102,14 @@ test('a sub-issue added or removed on GitHub nests the task here, one level deep
     sub_issue: openIssue(4, 'Filed as a sub-issue'),
     sub_issue_repo: { id: repo.id },
   })
-  await githubWork(20, '0')
+  await applied()
   const four = (await w.tasks()).find((t) => t.issue === 4)
   assert.equal(four?.title, 'Filed as a sub-issue')
   assert.equal(await parentOf(w, four!.id), one!.id)
 
   // The parent issue deleted: its task goes, its sub-issues' tasks stand alone.
   await event(w, repo, { action: 'deleted', issue: openIssue(1, 'Issue 1') })
-  await githubWork(20, '0')
+  await applied()
   const left = await w.tasks()
   assert.ok(!left.some((t) => t.id === one!.id))
   assert.equal(await parentOf(w, four!.id), null)
@@ -1204,7 +1211,7 @@ test('sub-issues reach no other project and no other workspace', async () => {
     await event(w, ours, { action: 'opened', issue: openIssue(n, `Ours ${n}`) })
     await event(y, theirs, { action: 'opened', issue: openIssue(n, `Theirs ${n}`) })
   }
-  await githubWork(20, '0')
+  await applied()
   // #2 under #1 in our repository: only our task moves, though theirs has the same numbers.
   await event(w, ours, {
     action: 'sub_issue_added',
@@ -1212,7 +1219,7 @@ test('sub-issues reach no other project and no other workspace', async () => {
     sub_issue: openIssue(2, 'Ours 2'),
     sub_issue_repo: { id: ours.id },
   })
-  await githubWork(20, '0')
+  await applied()
   const [o1, o2] = (await w.tasks()).sort((x, z) => (x.issue ?? 0) - (z.issue ?? 0))
   const [t1, t2] = (await y.tasks()).sort((x, z) => (x.issue ?? 0) - (z.issue ?? 0))
   assert.equal(await parentOf(w, o2!.id), o1!.id)
@@ -1227,7 +1234,7 @@ test('sub-issues reach no other project and no other workspace', async () => {
     sub_issue: openIssue(2, 'Ours 2'),
     sub_issue_repo: { id: ours.id },
   })
-  await githubWork(20, '0')
+  await applied()
   assert.equal(await parentOf(w, o2!.id), o1!.id)
 
   // Here, a task cannot be put under another project's, nor another workspace's.
@@ -1489,7 +1496,7 @@ test('a task whose issue another task holds now sends nothing, and deleting eith
     sender: { type: 'User', login: 'octo' },
     issue: openIssue(original!.issue, 'Renamed on GitHub'),
   })
-  await githubWork(20, '0')
+  await applied()
   assert.equal((await w.tasks()).find((t) => t.id === original!.id)?.title, 'Renamed on GitHub')
 
   // Paired with another repository's issue, then the project moved to a new one: deleting closes nothing there.
@@ -1530,7 +1537,7 @@ test('a comment on an issue closed before linking again finds its task, and is s
     issue: { ...openIssue(shipped!.issue, 'Shipped'), state: 'closed', state_reason: 'completed' },
     comment,
   })
-  await githubWork(20, '0')
+  await applied()
 
   assert.equal((await w.tasks()).length, 1, 'no second task')
   const p = await pairingOf(w, shipped!.id)
@@ -1934,4 +1941,17 @@ test('a sample project is refused a repository, and Delete sample still goes in 
   const [left] = await H.asTableOwner()`select id from project where id = ${sample}`
   assert.equal(left, undefined, 'the sample is gone for good')
   assert.equal(await links(w.project), 1, 'and the other project’s link is untouched')
+})
+
+/* The app holds Contents
+   write for a person's merge, and an installation's token never carries it. */
+test('an installation’s token is minted with only what the server does with one: issues written, the rest read', async () => {
+  const { installationToken } = await import('../src/github.js')
+  const id = Math.floor(Math.random() * 1e9)
+  await installationToken(id)
+  const asked = sent.find((s) => s.path === `/app/installations/${id}/access_tokens`)
+  assert.equal(asked?.method, 'POST')
+  assert.deepEqual(asked?.body, {
+    permissions: { contents: 'read', issues: 'write', pull_requests: 'read', checks: 'read', metadata: 'read' },
+  })
 })

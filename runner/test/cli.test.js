@@ -14,6 +14,7 @@ import {
   probe,
   shellCache,
   whichAll,
+  wontStart,
 } from '../src/cli.js'
 import { stub, tmp } from './helpers.js'
 
@@ -72,12 +73,54 @@ test('a copy the system will not load is a copy with no version, and the next on
   assert.equal(found.path, fresh)
   assert.equal(found.version, '2.1.332')
   assert.deepEqual(
-    found.copies.map((x) => [x.path, x.version]),
+    found.copies.map((x) => [x.path, x.version, x.broken === true]),
     [
-      [broken, null],
-      [fresh, '2.1.332'],
+      [broken, null, true],
+      [fresh, '2.1.332', false],
     ],
   )
+  assert.equal(found.broken, undefined, 'the copy taken starts')
+})
+
+/*
+ * Antigravity's self-update cut off halfway leaves `~/.local/bin/agy`
+ * there and unable to start, and its installer will not replace it while it
+ * is. Said as missing, the page offered "How to install", which did nothing.
+ * It is reported as there and broken — taken for no run, and looked for
+ * again every minute like one too old — and once it starts again, it is
+ * found as any other.
+ */
+test('a copy that is there but will not start is reported as broken, not missing, and found once it starts', async () => {
+  const home = tmp()
+  const bin = join(home, '.local', 'bin')
+  mkdirSync(bin, { recursive: true })
+  const agy = join(bin, 'agy')
+  writeFileSync(agy, Buffer.from([0xcf, 0xfa, 0xed, 0xfe, 7, 0, 0, 1, 3, 0, 0, 0, 2, 0, 0, 0]))
+  chmodSync(agy, 0o755)
+  const env = { PATH: '', HOME: home, TUFF_RUNNER_NO_SYSTEM_DIRS: '1' }
+  const found = await findCli('agy', { env })
+  assert.deepEqual([found.path, found.version, found.outdated, found.broken], [agy, null, true, true])
+  assert.deepEqual(forHello({ agy: found }), [{ name: 'agy', version: null, path: agy, outdated: true, broken: true, others: [] }])
+
+  /* One that starts and says no version is not broken: it answered. */
+  const quiet = stub(tmp(), 'agy', { version: 'no version here' })
+  const mute = await findCli('agy', { env: { PATH: '', HOME: home }, explicit: quiet })
+  assert.deepEqual([mute.version, mute.outdated, mute.broken], [null, true, undefined])
+
+  /* Installed again: found, with its version, and nothing broken said. */
+  stub(bin, 'agy', { version: `${AGY_MIN} (Antigravity)` })
+  const again = await findCli('agy', { env })
+  assert.deepEqual([again.version, again.outdated, again.broken], [AGY_MIN, false, undefined])
+  assert.equal('broken' in forHello({ agy: again })[0], false)
+})
+
+test('what counts as not starting: the spawn refused, or the system killed it — not an exit status, not our own timeout', () => {
+  assert.equal(wontStart({ code: 'Unknown system error -88' }), true)
+  assert.equal(wontStart({ code: 'EACCES' }), true)
+  assert.equal(wontStart({ code: null, signal: 'SIGKILL', killed: false }), true, 'a signature macOS refuses is killed on exec')
+  assert.equal(wontStart({ code: 1, signal: null, killed: false }), false)
+  assert.equal(wontStart({ code: null, signal: 'SIGTERM', killed: true }), false, 'our own timeout')
+  assert.equal(wontStart(null), false)
 })
 
 test('a path in the settings wins, even over a newer copy on PATH', async () => {

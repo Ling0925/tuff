@@ -5,56 +5,79 @@ export const ADMIN = say({
   webhooksHint: [
     'Sends every change in the workspace to a URL. Each delivery is signed, so the receiver can check it came from Tuff.',
     'Envoie chaque modification de l’espace de travail à une URL. Chaque envoi est signé, pour que le destinataire puisse vérifier qu’il vient de Tuff.',
+    'Envia cada alteração do espaço de trabalho para uma URL. Cada entrega é assinada, para que o destinatário possa verificar que veio do Tuff.',
     '将工作区的每一次变更发送到一个 URL。每次投递都会签名，接收方可验证其来自 Tuff。',
   ],
   lastResponse: [
     (status: number) => `Last response ${status}`,
     (status: number) => `Dernière réponse ${status}`,
+    (status: number) => `Última resposta ${status}`,
     (status: number) => `上次响应 ${status}`,
   ],
-  noDeliveries: ['No deliveries yet', 'Aucun envoi pour l’instant', '还没有投递'],
-  off: ['Off', 'Désactivé', '已关闭'],
+  noDeliveries: ['No deliveries yet', 'Aucun envoi pour l’instant', 'Nenhuma entrega ainda', '还没有投递'],
+  off: ['Off', 'Désactivé', 'Desativado', '已关闭'],
   /* Turned off when the account that made it changed hands. */
   offFromBefore: [
     'Off · Made before its account changed hands',
     'Désactivé · Créé avant que son compte change de main',
+    'Desativado · Criado antes de a conta dele mudar de dono',
     '已关闭 · 在其账户易主前创建',
   ],
-  reviveAsk: ['Turn on this webhook?', 'Activer ce webhook ?', '开启此 Webhook？'],
+  reviveAsk: ['Turn on this webhook?', 'Activer ce webhook ?', 'Ativar este webhook?', '开启此 Webhook？'],
   reviveSays: [
     (host: string) =>
       `It was made before the account that made it changed hands. Once it’s on, changes in this workspace are sent to ${host}. It gets a new secret, shown once.`,
     (host: string) =>
       `Il a été créé avant que le compte qui l’a créé change de main. Une fois activé, les modifications de cet espace de travail sont envoyées à ${host}. Il reçoit un nouveau secret, affiché une seule fois.`,
+    (host: string) =>
+      `Ele foi criado antes de a conta que o criou mudar de dono. Depois de ativado, as alterações deste espaço de trabalho são enviadas para ${host}. Ele recebe um novo segredo, exibido uma vez.`,
     (host: string) => `它是在创建它的账户易主之前创建的。开启后，此工作区中的变更将发送到 ${host}。它会获得一个只显示一次的新密钥。`,
   ],
-  turnOff: ['Turn off', 'Désactiver', '关闭'],
+  turnOff: ['Turn off', 'Désactiver', 'Desativar', '关闭'],
   /* Off and on again, its events, a test and deleting it. */
-  turnOn: ['Turn on', 'Activer', '开启'],
-  events: ['Events', 'Événements', '事件'],
-  allEvents: ['All events', 'Tous les événements', '所有事件'],
+  turnOn: ['Turn on', 'Activer', 'Ativar', '开启'],
+  events: ['Events', 'Événements', 'Eventos', '事件'],
+  allEvents: ['All events', 'Tous les événements', 'Todos os eventos', '所有事件'],
   nEvents: [
     (n: number) => (n === 1 ? '1 event' : `${n} events`),
     (n: number) => (one(n) ? `${n} événement` : `${n} événements`),
+    (n: number) => (one(n) ? `${n} evento` : `${n} eventos`),
     (n: number) => `${n} 个事件`,
   ],
-  sendTest: ['Send test', 'Envoyer un test', '发送测试'],
+  sendTest: ['Send test', 'Envoyer un test', 'Enviar teste', '发送测试'],
   /* The receiver's own key. */
-  key: ['Authorization', 'Authorization', 'Authorization'],
-  withKey: ['Authorization set', 'Authorization définie', '已设置 Authorization'],
+  key: ['Authorization', 'Authorization', 'Authorization', 'Authorization'],
+  withKey: ['Authorization set', 'Authorization définie', 'Authorization definido', '已设置 Authorization'],
   testSent: [
     'Test sent. Its response shows here in a moment.',
     'Test envoyé. Sa réponse s’affiche ici dans un instant.',
+    'Teste enviado. A resposta aparece aqui em instantes.',
     '测试已发送。其响应稍后会显示在这里。',
   ],
-  couldntTest: ['Couldn’t send a test. Try again.', 'Impossible d’envoyer un test. Réessayez.', '无法发送测试，请重试。'],
-  tooManyTests: ['Too many tests. Try again later.', 'Trop de tests. Réessayez plus tard.', '测试次数过多，请稍后再试。'],
-  couldntChange: ['Couldn’t change the webhook. Try again.', 'Impossible de modifier le webhook. Réessayez.', '无法更改 Webhook，请重试。'],
-  deleteWebhook: ['Delete', 'Supprimer', '删除'],
-  deleteWebhookAsk: ['Delete this webhook?', 'Supprimer ce webhook ?', '删除此 Webhook？'],
+  couldntTest: [
+    'Couldn’t send a test. Try again.',
+    'Impossible d’envoyer un test. Réessayez.',
+    'Não foi possível enviar um teste. Tente novamente.',
+    '无法发送测试，请重试。',
+  ],
+  tooManyTests: [
+    'Too many tests. Try again later.',
+    'Trop de tests. Réessayez plus tard.',
+    'Testes demais. Tente novamente mais tarde.',
+    '测试次数过多，请稍后再试。',
+  ],
+  couldntChange: [
+    'Couldn’t change the webhook. Try again.',
+    'Impossible de modifier le webhook. Réessayez.',
+    'Não foi possível alterar o webhook. Tente novamente.',
+    '无法更改 Webhook，请重试。',
+  ],
+  deleteWebhook: ['Delete', 'Supprimer', 'Excluir', '删除'],
+  deleteWebhookAsk: ['Delete this webhook?', 'Supprimer ce webhook ?', 'Excluir este webhook?', '删除此 Webhook？'],
   deleteWebhookSays: [
     (url: string) => `Nothing more will be sent to ${url}, and its secret is gone. To pause it instead, turn it off.`,
     (url: string) => `Plus rien ne sera envoyé à ${url}, et son secret est supprimé. Pour le mettre en pause, désactivez-le plutôt.`,
+    (url: string) => `Nada mais será enviado para ${url}, e o segredo dele é apagado. Para pausar, desative-o.`,
     (url: string) => `不会再向 ${url} 发送任何内容，其密钥也会被删除。若只想暂停，请将其关闭。`,
   ],
   /* The events, as the list of them names them. */
@@ -104,6 +127,28 @@ export const ADMIN = say({
       'time.log': 'Temps saisi',
     },
     {
+      'task.create': 'Tarefa criada',
+      'task.update': 'Tarefa alterada',
+      'task.delete': 'Tarefa excluída',
+      'task.comment': 'Comentário em uma tarefa',
+      'post.create': 'Comunicado publicado',
+      'post.update': 'Comunicado editado',
+      'post.delete': 'Comunicado excluído',
+      'post.comment': 'Resposta a um comunicado',
+      'file.create': 'Documento criado',
+      'file.upload': 'Upload de arquivo',
+      'file.update': 'Documento ou arquivo alterado',
+      'file.delete': 'Documento ou arquivo excluído',
+      'file.purge': 'Documento ou arquivo excluído permanentemente',
+      'file.comment': 'Comentário em um documento',
+      'file.publish': 'Documento publicado',
+      'file.access': 'Quem pode ver um documento mudou',
+      'project.create': 'Projeto criado',
+      'project.archive': 'Projeto arquivado',
+      'project.member.add': 'Alguém adicionado a um projeto',
+      'time.log': 'Tempo registrado',
+    },
+    {
       'task.create': '任务已创建',
       'task.update': '任务已更改',
       'task.delete': '任务已删除',
@@ -129,90 +174,124 @@ export const ADMIN = say({
 
   /* The security log's lines in sentences — what each means, not its code.
      The audit log reads them, beside its own in `audit.ts`. */
-  logToday: ['Today', 'Aujourd’hui', '今天'],
-  logYesterday: ['Yesterday', 'Hier', '昨天'],
-  logSomebody: ['Someone', 'Quelqu’un', '某人'],
-  logLogin: [(who: string) => `${who} signed in`, (who: string) => `Connexion de ${who}`, (who: string) => `${who} 登录了`],
+  logToday: ['Today', 'Aujourd’hui', 'Hoje', '今天'],
+  logYesterday: ['Yesterday', 'Hier', 'Ontem', '昨天'],
+  logSomebody: ['Someone', 'Quelqu’un', 'Alguém', '某人'],
+  logLogin: [
+    (who: string) => `${who} signed in`,
+    (who: string) => `Connexion de ${who}`,
+    (who: string) => `${who} entrou`,
+    (who: string) => `${who} 登录了`,
+  ],
   logRegister: [
     (who: string) => `${who} created an account`,
     (who: string) => `${who} a créé un compte`,
+    (who: string) => `${who} criou uma conta`,
     (who: string) => `${who} 创建了账户`,
   ],
   logWorkspace: [
     (who: string) => `${who} created the workspace`,
     (who: string) => `${who} a créé l’espace de travail`,
+    (who: string) => `${who} criou o espaço de trabalho`,
     (who: string) => `${who} 创建了工作区`,
   ],
   logTokenIssued: [
     (who: string, what: string) => `${who} connected ${what}`,
     (who: string, what: string) => `${who} a connecté ${what}`,
+    (who: string, what: string) => `${who} conectou ${what}`,
     (who: string, what: string) => `${who} 连接了 ${what}`,
   ],
-  logATool: ['a tool', 'un outil', '一个工具'],
+  logATool: ['a tool', 'un outil', 'uma ferramenta', '一个工具'],
   logTokenRevoked: [
     (who: string) => `${who} disconnected a tool`,
     (who: string) => `${who} a déconnecté un outil`,
+    (who: string) => `${who} desconectou uma ferramenta`,
     (who: string) => `${who} 断开了一个工具`,
   ],
   logInvited: [
     (who: string, role: string) => `${who} invited someone as ${role}`,
     (who: string, role: string) => `${who} a invité quelqu’un comme ${role}`,
+    (who: string, role: string) => `${who} convidou alguém como ${role}`,
     (who: string, role: string) => `${who} 邀请了某人（${role}）`,
   ],
   logJoined: [
     (who: string, role: string) => `${who} joined as ${role}`,
     (who: string, role: string) => `${who} a rejoint comme ${role}`,
+    (who: string, role: string) => `${who} entrou como ${role}`,
     (who: string, role: string) => `${who} 以 ${role} 身份加入`,
   ],
   logHandedOver: [
     (who: string, to: string) => `${who} made ${to} the owner`,
     (who: string, to: string) => `${who} a fait de ${to} le propriétaire`,
+    (who: string, to: string) => `${who} transferiu a propriedade para ${to}`,
     (who: string, to: string) => `${who} 将所有权交给了 ${to}`,
   ],
   logEmail: [
     (who: string) => `${who} changed their email`,
     (who: string) => `${who} a changé son e-mail`,
+    (who: string) => `${who} alterou o e-mail`,
     (who: string) => `${who} 更改了邮箱`,
   ],
   logPassword: [
     (who: string) => `${who} changed their password`,
     (who: string) => `${who} a changé son mot de passe`,
+    (who: string) => `${who} alterou a senha`,
     (who: string) => `${who} 更改了密码`,
   ],
   logReset: [
     (who: string) => `${who} reset their password`,
     (who: string) => `${who} a réinitialisé son mot de passe`,
+    (who: string) => `${who} redefiniu a senha`,
     (who: string) => `${who} 重置了密码`,
   ],
   logPurged: [
     (who: string, what: string) => `${who} deleted ${what} for good`,
     (who: string, what: string) => `${who} a supprimé ${what} définitivement`,
+    (who: string, what: string) => `${who} excluiu ${what} permanentemente`,
     (who: string, what: string) => `${who} 永久删除了 ${what}`,
   ],
-  logAProject: ['a project', 'un projet', '一个项目'],
+  logAProject: ['a project', 'un projet', 'um projeto', '一个项目'],
   logRole: [
     { owner: 'owner', admin: 'admin', member: 'member', guest: 'guest', client: 'client' } as Record<string, string>,
     { owner: 'propriétaire', admin: 'administrateur', member: 'membre', guest: 'invité', client: 'client' } as Record<string, string>,
+    { owner: 'proprietário', admin: 'administrador', member: 'membro', guest: 'convidado', client: 'cliente' } as Record<string, string>,
     { owner: '所有者', admin: '管理员', member: '成员', guest: '访客', client: '客户' } as Record<string, string>,
   ],
   logOn: [
     (browser: string, system: string) => `${browser} on ${system}`,
     (browser: string, system: string) => `${browser} sur ${system}`,
+    (browser: string, system: string) => `${browser} no ${system}`,
     (browser: string, system: string) => `${system} 上的 ${browser}`,
   ],
 
-  importFrom: ['From Basecamp, Asana or Trello', 'Depuis Basecamp, Asana ou Trello', '从 Basecamp、Asana 或 Trello 导入'],
+  /* Local. */
+  importFrom: [
+    'From Basecamp, Asana or Trello',
+    'Depuis Basecamp, Asana ou Trello',
+    'From Basecamp, Asana or Trello',
+    '从 Basecamp、Asana 或 Trello 导入',
+  ],
+
+  /* Local. */
   importHint: [
     'Paste the export. If any part of it can’t be read, nothing is imported.',
     'Collez l’export. Si une partie ne peut pas être lue, rien n’est importé.',
+    'Paste the export. If any part of it can’t be read, nothing is imported.',
     '粘贴导出内容。若其中有任何部分无法读取，则不会导入任何内容。',
   ],
+
+  /* Local. */
   imported: [
     (projects: number, tasks: number) => `Imported ${projects} projects and ${tasks} tasks.`,
     (projects: number, tasks: number) =>
       `${projects} ${one(projects) ? 'projet' : 'projets'} et ${tasks} ${one(tasks) ? 'tâche' : 'tâches'} importés.`,
+    (projects: number, tasks: number) => `Imported ${projects} projects and ${tasks} tasks.`,
     (projects: number, tasks: number) => `已导入 ${projects} 个项目和 ${tasks} 个任务。`,
   ],
-  importing: ['Importing…', 'Importation…', '正在导入…'],
-  import: ['Import', 'Importer', '导入'],
+
+  /* Local. */
+  importing: ['Importing…', 'Importation…', 'Importing…', '正在导入…'],
+
+  /* Local. */
+  import: ['Import', 'Importer', 'Import', '导入'],
 })

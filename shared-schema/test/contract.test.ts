@@ -56,6 +56,7 @@ const MATRIX: [Action, Record<Who, boolean>][] = [
   ['post.seen', { owner: true, member: true }],
   ['file.seen', { owner: true, member: true }],
   ['message.schedule', { owner: true, member: true }],
+  ['task.schedule', { owner: true, member: true }],
 ]
 
 for (const [action, expected] of MATRIX) {
@@ -127,6 +128,38 @@ test('deleting others’ documents is the task.delete right', () => {
   assert.equal(can('file.delete', base('member', { inProject: false, rights: [] })), false)
   assert.equal(can('file.delete', base('owner', { viaMcp: true })), false)
   assert.equal(can('file.delete', base('member', { agent: true, rights: ['task.delete'] })), false)
+})
+
+/* One's own row in Docs: a person's, in person; through a token only an
+   agent's own upload. */
+test('deleting one’s own row in Docs: a person in person, and an agent only its own upload', () => {
+  const agent = { agent: true, viaMcp: true, viaTool: true }
+  /* A person, in person, any row of theirs — holding nothing but being on the project. */
+  assert.equal(can('file.delete.own', base('member', { rights: [] })), true)
+  assert.equal(can('file.delete.own', base('member', { upload: true })), true)
+  assert.equal(can('file.delete.own', base('owner', { upload: false })), true)
+  /* Not somebody else's, and not off the project. */
+  assert.equal(can('file.delete.own', base('member', { isAuthor: false, upload: true })), false)
+  assert.equal(can('file.delete.own', base('member', { inProject: false })), false)
+  /* A person's token: nothing of theirs either, an upload included. */
+  assert.equal(can('file.delete.own', base('member', { viaMcp: true, viaTool: true, upload: true })), false)
+  assert.equal(can('file.delete.own', base('owner', { viaMcp: true, viaTool: true, upload: true })), false)
+  /* GitHub or an import acting as somebody: no. */
+  assert.equal(can('file.delete.own', base('member', { viaTool: true, upload: true })), false)
+  /* An agent through its own token: its upload, and nothing else of its own. */
+  assert.equal(can('file.delete.own', base('member', { ...agent, upload: true })), true)
+  assert.equal(can('file.delete.own', base('member', { ...agent, upload: false })), false, 'a document, a link or a folder')
+  assert.equal(can('file.delete.own', base('member', { ...agent })), false, 'unsaid is not an upload')
+  assert.equal(can('file.delete.own', base('member', { ...agent, upload: true, isAuthor: false })), false)
+  assert.equal(can('file.delete.own', base('member', { ...agent, upload: true, inProject: false })), false)
+  /* An agent outside a token — a session — is not one. */
+  assert.equal(can('file.delete.own', base('member', { agent: true, upload: true })), false)
+  /* What holds everything else back holds this. */
+  assert.equal(can('file.delete.own', base('member', { ...agent, upload: true, readOnly: true })), false)
+  assert.equal(can('file.delete.own', base('member', { ...agent, upload: true, tokenLimited: true, outsideToken: true })), false)
+  assert.equal(can('file.delete.own', base('member', { ...agent, upload: true, plan: 'solo' })), false)
+  /* And somebody else's stays the right's, never a token's or an agent's. */
+  assert.equal(can('file.delete', base('member', { ...agent, upload: true, rights: ['task.delete', 'manage'] })), false)
 })
 
 /* Who a document is for: its author's, and whoever may edit somebody
@@ -378,9 +411,35 @@ test('every action is reachable by somebody', () => {
         can(action, base(role, { plan: 'company' })) ||
         can(action, base(role, { agent: true, viaMcp: true, plan: 'team' })) ||
         /* `agent.run` by an agent reached by runner alone. */
-        can(action, base(role, { agent: true, viaMcp: true, plan: 'team', runner: true })),
+        can(action, base(role, { agent: true, viaMcp: true, plan: 'team', runner: true })) ||
+        /* `agent.hook` by an agent said not to be. */
+        can(action, base(role, { agent: true, viaMcp: true, plan: 'team', runner: false })),
     )
     assert.ok(anyone, `${action} is granted to no role at all`)
+  }
+})
+
+test('a pull request is merged from its task by whoever may change anybody’s task there, in person', () => {
+  assert.equal(can('pull.merge', base('owner')), true)
+  assert.equal(can('pull.merge', base('member', { rights: ['manage'] })), true)
+  assert.equal(can('pull.merge', base('member', { rights: ['edit.any'] })), true)
+  // The task's own author with nothing more, a member off the project, and a member with the usual two.
+  assert.equal(can('pull.merge', base('member', { rights: ['task.create', 'channel.create'], isAuthor: true })), false)
+  assert.equal(can('pull.merge', base('member', { rights: ['manage'], inProject: false })), false)
+  // Never an agent, a token of any kind, GitHub or an import, a board, a page or an unproved address.
+  for (const over of [
+    { agent: true },
+    { viaMcp: true, plan: 'team' },
+    { viaTool: true },
+    { tokenLimited: true },
+    { board: true },
+    { feedbackPage: true, onItsPage: true },
+    { unproved: true },
+    /* A session made on a workspace's own domain: the person's own GitHub is the account's. */
+    { onAHost: true },
+  ] as Partial<PermissionInput>[]) {
+    assert.equal(can('pull.merge', base('owner', over)), false, JSON.stringify(over))
+    assert.equal(can('pull.merge', base('member', { rights: ['manage'], ...over })), false, JSON.stringify(over))
   }
 })
 
@@ -624,6 +683,18 @@ test('a reminder is for a person, through a token too, and never an agent’s or
   }
 })
 
+test('a task’s time is a person’s own press: never a token’s, an agent’s, a link’s or an unproved address’s', () => {
+  for (const role of Role.options) {
+    assert.equal(can('task.schedule', base(role, { inProject: true })), true, `${role}`)
+    assert.equal(can('task.schedule', base(role, { viaMcp: true, plan: 'team' })), false, `${role} through a token`)
+    assert.equal(can('task.schedule', base(role, { agent: true })), false, `${role} as an agent`)
+    assert.equal(can('task.schedule', base(role, { board: true })), false, `${role} on a board`)
+    assert.equal(can('task.schedule', base(role, { feedbackPage: true, onItsPage: true })), false, `${role} on a feedback page`)
+    assert.equal(can('task.schedule', base(role, { unproved: true })), false, `${role} unproved`)
+    assert.equal(can('task.schedule', base(role, { inProject: true, viaTool: true })), false, `${role} through GitHub or an import`)
+  }
+})
+
 test('a scheduled message is a person’s own press: never a token’s, an agent’s, a link’s or an unproved address’s', () => {
   for (const role of Role.options) {
     assert.equal(can('message.schedule', base(role, { inProject: false })), true, `${role}`)
@@ -710,6 +781,21 @@ test('only an agent reached by runner works as a runner', () => {
   }
 })
 
+/* Only an agent not reached by runner, through its own token, sends its hooks' steps. */
+test('only an agent not reached by runner sends its hooks’ steps', () => {
+  for (const role of Role.options) {
+    assert.equal(can('agent.hook', base(role)), false, `${role} in person`)
+    assert.equal(can('agent.hook', base(role, { runner: false })), false, `${role} in person, saying no runner`)
+    assert.equal(can('agent.hook', base(role, { viaMcp: true, plan: 'team', runner: false })), false, `${role}'s own token`)
+    assert.equal(can('agent.hook', base(role, { agent: true, viaMcp: true, plan: 'team', runner: true })), false, `${role} runner agent`)
+    /* Unsaid is not no: whoever asks must have asked the database. */
+    assert.equal(can('agent.hook', base(role, { agent: true, viaMcp: true, plan: 'team' })), false, `${role} agent, unasked`)
+    assert.equal(can('agent.hook', base(role, { agent: true, viaMcp: true, plan: 'team', runner: false })), true, `${role} agent`)
+    /* A read-only agent's work is still a picture of its work. */
+    assert.equal(can('agent.hook', base(role, { agent: true, viaMcp: true, plan: 'team', runner: false, readOnly: true })), true)
+  }
+})
+
 /* Only an agent says what it is doing. */
 test('only an agent says what it is doing', () => {
   for (const role of ['owner', 'member'] as const) {
@@ -734,4 +820,97 @@ test('a session made on a workspace’s own domain does nothing that outlives it
   assert.equal(can('workspace.domain', base('owner', { plan: 'company' })), true)
   assert.equal(can('workspace.domain', base('owner')), false, 'no plan said: the community edition')
   assert.equal(can('workspace.domain', base('member', { plan: 'company' })), false)
+})
+
+test('an agent’s memory is no other agent’s to edit, whatever it holds; people correct it as any document', () => {
+  const other = { isAuthor: false, agentMemory: true, rights: ['edit.any', 'manage'] }
+  for (const role of WHO) {
+    assert.equal(can('content.edit.any', base(role, { ...other, agent: true, viaMcp: true, plan: 'team' })), false, `${role} agent`)
+    assert.equal(can('file.share', base(role, { ...other, agent: true, viaMcp: true, plan: 'team' })), false, `${role} agent shares`)
+    assert.equal(can('content.edit.any', base(role, other)), true, `${role} person`)
+  }
+  // Its own agent writes it as its author.
+  assert.equal(can('content.edit.own', base('member', { agentMemory: true, agent: true, viaMcp: true, plan: 'team' })), true)
+  // A document that is not a memory is what it was.
+  assert.equal(
+    can('content.edit.any', base('member', { isAuthor: false, rights: ['edit.any'], agent: true, viaMcp: true, plan: 'team' })),
+    true,
+  )
+})
+
+test('whoever wrote a document chooses who edits it; the owner and its managers always may, in person', () => {
+  const any = { isAuthor: false, rights: ['edit.any'] }
+  const agent = { agent: true, viaMcp: true, plan: 'team' }
+  // Everyone who can see it — the default, and unsaid — is what it was.
+  for (const said of [{}, { editors: 'all' as const }]) {
+    assert.equal(can('content.edit.any', base('member', { ...any, ...said })), true)
+    assert.equal(can('content.edit.any', base('member', { ...any, ...agent, ...said })), true, 'an agent with edit.any')
+    assert.equal(can('file.share', base('member', { ...any, ...said })), true)
+  }
+  for (const editors of ['author', 'chosen'] as const) {
+    // edit.any and the switch are what the choice narrows.
+    assert.equal(can('content.edit.any', base('member', { ...any, editors })), false, `${editors}: edit.any`)
+    assert.equal(can('content.edit.any', base('member', { isAuthor: false, editors })), false, `${editors}: the switch`)
+    // Only me refuses an agent whatever it holds — manage included.
+    assert.equal(can('content.edit.any', base('member', { ...any, ...agent, rights: ['edit.any', 'manage'], editors })), false)
+    assert.equal(can('content.edit.any', base('owner', { isAuthor: false, ...agent, editors })), false, 'an agent is never an owner')
+    // The owner and whoever runs the project, in person.
+    assert.equal(can('content.edit.any', base('owner', { isAuthor: false, editors })), true, `${editors}: owner`)
+    assert.equal(can('content.edit.any', base('member', { isAuthor: false, rights: ['manage'], editors })), true, `${editors}: manager`)
+    assert.equal(can('content.edit.any', base('member', { isAuthor: false, rights: ['manage'], inProject: false, editors })), false)
+    // Never through a token, nor an unproved owner as an owner.
+    assert.equal(can('content.edit.any', base('owner', { isAuthor: false, viaMcp: true, editors })), false, `${editors}: owner's token`)
+    assert.equal(can('content.edit.any', base('member', { isAuthor: false, rights: ['manage'], viaTool: true, editors })), false)
+    assert.equal(can('content.edit.any', base('owner', { isAuthor: false, unproved: true, editors })), false)
+    // The author is the author.
+    assert.equal(can('content.edit.own', base('member', { isAuthor: true, editors })), true)
+    assert.equal(can('content.edit.own', base('member', { isAuthor: true, ...agent, editors })), true, 'an agent’s own brief')
+  }
+  // Chosen people: a person or an agent picked by name, as their own words.
+  const picked = { isAuthor: false, editors: 'chosen' as const, chosenEditor: true }
+  assert.equal(can('content.edit.any', base('member', picked)), true)
+  assert.equal(can('content.edit.any', base('member', { ...picked, ...agent })), true, 'an agent picked by name')
+  assert.equal(can('content.edit.any', base('member', { ...picked, viaMcp: true })), true, 'a chosen person’s token')
+  assert.equal(can('content.edit.any', base('member', { ...picked, readOnly: true })), false, 'a connection that only reads')
+  assert.equal(can('content.edit.any', base('member', { ...picked, inProject: false })), false)
+  assert.equal(can('content.edit.any', base('member', { ...picked, ...agent, agentMemory: true })), false, 'never another agent’s memory')
+  // Picked under Only me means nothing.
+  assert.equal(can('content.edit.any', base('member', { ...picked, editors: 'author' })), false)
+  // Who chooses: the author, the owner, whoever runs it — never edit.any, a chosen editor, an agent or a token.
+  assert.equal(can('file.editors', base('member', { isAuthor: true })), true)
+  assert.equal(can('file.editors', base('owner', { isAuthor: false })), true)
+  assert.equal(can('file.editors', base('member', { isAuthor: false, rights: ['manage'] })), true)
+  assert.equal(can('file.editors', base('member', any)), false)
+  assert.equal(can('file.editors', base('member', { ...picked })), false)
+  assert.equal(can('file.editors', base('member', { isAuthor: true, viaMcp: true })), false)
+  assert.equal(can('file.editors', base('member', { isAuthor: true, ...agent })), false)
+  assert.equal(can('file.editors', base('owner', { isAuthor: false, viaMcp: true })), false)
+  // Who sees a narrowed document follows who chooses.
+  assert.equal(can('file.share', base('member', { ...any, editors: 'author' })), false)
+  assert.equal(can('file.share', base('member', { ...picked })), false)
+  assert.equal(can('file.share', base('member', { isAuthor: false, rights: ['manage'], editors: 'author' })), true)
+  assert.equal(can('file.share', base('member', { isAuthor: true, editors: 'author' })), true)
+  // Marking for agents asks the narrowed edit too: a manager still may.
+  assert.equal(can('file.for_agents', base('member', { isAuthor: false, rights: ['manage'], editors: 'author' })), true)
+  // A document for agents an agent wrote, kept to some editors: the agent is
+  // not its author, and edits only when picked by name.
+  const itsOwn = { isAuthor: true, ...agent, forAgents: true }
+  for (const editors of ['author', 'chosen'] as const)
+    assert.equal(
+      can('content.edit.own', base('member', { ...itsOwn, editors })),
+      false,
+      `${editors}: an agent author of a document for agents`,
+    )
+  assert.equal(can('content.edit.own', base('member', { ...itsOwn, editors: 'chosen', chosenEditor: true })), true, 'picked by name')
+  assert.equal(
+    can('content.edit.own', base('member', { ...itsOwn, editors: 'chosen', chosenEditor: true, readOnly: true })),
+    false,
+    'picked, through a connection that only reads',
+  )
+  assert.equal(can('content.edit.own', base('member', { ...itsOwn, editors: 'author', chosenEditor: true })), false)
+  assert.equal(can('content.edit.own', base('member', { ...itsOwn, editors: 'all' })), true, 'opened to everyone')
+  assert.equal(can('content.edit.own', base('member', { ...itsOwn })), true, 'unsaid is everyone')
+  // A person who wrote one is its author whatever it is.
+  assert.equal(can('content.edit.own', base('member', { isAuthor: true, forAgents: true, editors: 'author' })), true)
+  assert.equal(can('content.edit.own', base('member', { isAuthor: true, forAgents: true, editors: 'author', viaMcp: true })), true)
 })

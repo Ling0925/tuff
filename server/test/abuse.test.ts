@@ -84,12 +84,12 @@ test('invitation mail has a ceiling per address and per sender, and workspaces o
   assert.equal((await as(sender.access_token, '/api/workspaces', { method: 'POST', body: { name: 'One too many' } })).status, 429)
 })
 
-test('a nonsense page size is the default, not a 500; the importer is closed', async () => {
+test('a nonsense page size is the default, not a 500; the old paste import is gone', async () => {
   const owner = await makeOwner()
   for (const limit of ['abc', '-3', '0', '1e9']) {
     assert.equal((await as(owner.token, `/api/inbox?limit=${limit}`)).status, 200, `limit=${limit}`)
   }
-  assert.equal((await as(owner.token, '/api/import/trello', { method: 'POST', body: {} })).status, 410)
+  assert.equal((await as(owner.token, '/api/import/trello', { method: 'POST', body: {} })).status, 404)
 })
 
 test('a copied project keeps its parts under their parents and moves its dates', async () => {

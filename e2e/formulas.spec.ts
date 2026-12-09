@@ -122,7 +122,7 @@ test('a formula block and a formula in a line are drawn in a document; Code and 
   await expect(good.locator('pre')).toBeHidden()
 
   // Broken: its code, and the line under it.
-  await expect(broken.locator('[data-formula-error]')).toContainText("Couldn't show this formula.")
+  await expect(broken.locator('[data-formula-error]')).toContainText('Couldn’t show this formula.')
   await expect(broken.locator('pre')).toBeVisible()
   await expect(broken.locator('[data-formula]')).toHaveCount(0)
 

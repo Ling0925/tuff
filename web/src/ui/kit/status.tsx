@@ -173,6 +173,8 @@ export type Placed = {
   agent_gone?: boolean
   /** That agent does not take work from the reader. */
   agent_refuses?: boolean
+  /** That agent may only read. */
+  agent_read_only?: boolean
 }
 
 export function Status({

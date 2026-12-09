@@ -1,4 +1,4 @@
-import type { Repeat } from '@tracker/shared-schema'
+import type { AgentStatus, Repeat, RepeatAt } from '@tracker/shared-schema'
 import { type PullOnTask, type PersonInWorkspace } from '@tracker/shared-schema'
 import { api } from '../../data/api.js'
 import { type Priority, type Label, whoOf } from '../kit.jsx'
@@ -73,6 +73,10 @@ export type Full = {
   parent_id?: string | null
   /** How it repeats, or nothing. */
   repeat?: Repeat | null
+  /** The time on its repeat, who set it and its next run. */
+  repeat_at?: RepeatAt | null
+  repeat_by?: string | null
+  repeat_run_at?: string | null
 }
 /**
  * What a list already knows about a task, kept for the screen that opens it.
@@ -283,11 +287,17 @@ export type Read = {
   task: Full
   steps: Step[]
   comments: Comment[]
+  /** Where the comments not carried start, or null when all are here. */
+  comments_earlier?: string | null
   time: Spent[]
   /** What AI tools reported spending on it. */
   spend?: AiSpent[]
   /** Its latest runs of an agent reached by runner. */
   runs?: Run[]
+  /** The agents saying they are at it now, with whether the reader may stop each. */
+  working?: AgentStatus[]
+  /** The agents given it that wait for it to be quiet before they start. */
+  waking?: { agent_id: string; at: string }[]
   /** Signed links for the files its body and comments hold. */
   files?: Record<string, string>
   /** The copies to draw, for the pictures that have one. */

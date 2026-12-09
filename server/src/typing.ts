@@ -21,10 +21,14 @@ const FRAME = /^typing(?: ([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a
 
 /**
  * One word from a room's socket. Answers whether it was passed on, for the
- * tests: a frame of another shape, one inside the throttle, or one from
- * somebody who may no longer read the room is dropped.
+ * tests: a frame of another shape, one inside the throttle, one from a
+ * read-only connection, or one from somebody who may no longer read the
+ * room is dropped.
  */
 export async function typed(ctx: AuthContext, conversationId: string, frame: string, now = Date.now()): Promise<boolean> {
+  /* A connection that only reads sends nothing:
+     "typing…" over a room it cannot write in says something it will never do. */
+  if (ctx.readOnly) return false
   const said = FRAME.exec(frame)
   if (!said) return false
   const key = `${ctx.workspaceId}:${conversationId}:${ctx.actorId}`

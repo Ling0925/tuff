@@ -4,9 +4,9 @@ import { APP } from '../words/app.js'
 import { MORE, now } from '../data/words.js'
 import { api, Refused, stored } from '../data/api.js'
 import { ahead, known } from '../data/ahead.js'
-import { recall } from '../data/memory.js'
+import { recall, remember } from '../data/memory.js'
 import { pictureFor } from '../data/picture.js'
-import { AGENT_PROMPT, CLIENTS, mcpSetup, type AgentClient } from '../data/agentSetup.js'
+import { AGENT_PROMPT, CLIENTS, mcpSetup, pluginSetup, STEPS_ON, type AgentClient } from '../data/agentSetup.js'
 import {
   AgentDoingOf,
   AgentFaceMark,
@@ -17,6 +17,7 @@ import {
   Popover,
   quietLook,
   SecretInput,
+  Segments,
   findField,
   notALogin,
   urlField,
@@ -24,7 +25,7 @@ import {
 } from './kit.jsx'
 import { readWorking } from '../data/working.js'
 import { AGENT_FACES, AGENT_FACE_IDS, agentFaceOf } from '../data/agentFaces.js'
-import type { AgentFace } from '@tracker/shared-schema'
+import type { AgentAllow, AgentFace } from '@tracker/shared-schema'
 import { Icon } from './glyphs.jsx'
 import { ProjectMark, markOf } from './icons.jsx'
 import { Stats, readPerson, type PersonRead } from './Stats.jsx'
@@ -41,7 +42,10 @@ import {
   Capabilities,
   ChosenPeople,
   Description,
+  Instructions,
+  Memory,
   Runtime,
+  AgentAccess,
   chosenNames,
   tabShown,
   tabsOf,
@@ -90,11 +94,16 @@ type Agent_ = {
   chosen_people?: { actor_id: string; name: string }[]
   /** What it is for. */
   description?: string | null
+  instructions?: string | null
   /** How it runs, for a runner agent: the CLI, the model, thinking, how many at once. */
   cli?: string
   model?: string | null
   thinking?: string | null
   concurrency?: number
+  /** Whether every token of it only reads. */
+  read_only?: boolean
+  /** Its memory on each of its projects the reader can read. */
+  memory?: { project_id: string; id: string; number: number; name: string }[]
 }
 export type Agent = Agent_
 type Listed = { agents: Agent[] }
@@ -177,6 +186,7 @@ function Copyable({ label, text, testId }: { label: string; text: string; testId
  */
 export function McpSteps({ token }: { token?: string }) {
   const [client, setClient] = useState<AgentClient>('claude')
+  const plugin = pluginSetup(location.origin, client, token)
   return (
     <div data-agent-mcp-steps className="flex flex-col gap-3 text-sm">
       <div className="flex flex-wrap gap-2">
@@ -201,6 +211,26 @@ export function McpSteps({ token }: { token?: string }) {
       </ol>
       <Copyable label={W.serverLabel} text={mcpSetup(location.origin, client, token)} testId="agent-mcp-setup" />
       <Copyable label={W.promptLabel} text={AGENT_PROMPT} testId="agent-prompt" />
+      {plugin && (
+        <>
+          <div className="flex flex-col gap-2">
+            <Copyable label={W.pluginLabel} text={plugin} testId="agent-plugin-setup" />
+            <p className="leading-5 text-ink-2">{W.pluginLine}</p>
+            <p data-testid="agent-plugin-alone" className="leading-5 text-ink-2">
+              {W.pluginAlone}
+            </p>
+            {client === 'codex' && (
+              <p data-testid="agent-plugin-env" className="leading-5 text-ink-2">
+                {W.codexEnvLine}
+              </p>
+            )}
+          </div>
+          <div className="flex flex-col gap-2">
+            <Copyable label={W.stepsLabel} text={STEPS_ON} testId="agent-steps-on" />
+            <p className="leading-5 text-ink-2">{W.stepsLine}</p>
+          </div>
+        </>
+      )}
     </div>
   )
 }
@@ -853,6 +883,13 @@ export function AgentPage({
       </div>
 
       <div data-agent-panel="settings" hidden={shown !== 'settings'}>
+        {/* How it works, sent with every task.
+            First: what it does comes before who gives it work. */}
+        <Instructions agent={agent} onChanged={onChanged} />
+
+        {/* What it keeps between runs, a document in each project. */}
+        <Memory agent={agent} projects={where} onOpen={(projectId, fileId) => onOpenIn?.(projectId, 'files', fileId)} />
+
         {/* Who can give it work. Chosen by
             whoever manages it; anybody else sees the one chosen, with its
             connector's name. */}
@@ -991,6 +1028,14 @@ export function AgentPage({
           </div>
         </div>
 
+        {/* Read only or full access. */}
+        <div className="mt-5" data-agent-access-card>
+          <GroupLabel>{W.accessHead}</GroupLabel>
+          <div className="mt-2 px-4 py-4 bg-panel" style={{ borderRadius: 'var(--r-card)' }}>
+            <AgentAccess agent={agent} onChanged={onChanged} />
+          </div>
+        </div>
+
         {/* What Tuff's connector signed in as it, for whoever may take it
             away — its connector, and the owner: seen, and ended one by one. */}
         {agent.can_disconnect && (connections.length > 0 || endSaid) && (
@@ -1041,6 +1086,10 @@ export function AgentPage({
             </div>
           </div>
         )}
+
+        {/* What it may do without asking, last on the page so nothing
+            under it moves when its rows arrive. */}
+        <Allows agentId={agent.actor_id} runner={agent.reach === 'runner'} />
       </div>
 
       {tabs.includes('capabilities') && (
@@ -1140,6 +1189,8 @@ export function useConnect({ projects, onClose, onMade, onChanged }: ConnectProp
   const [chosen, setChosen] = useState<string[]>(() => (projects.length === 1 ? [projects[0]!.id] : []))
   const [url, setUrl] = useState('')
   const [find, setFind] = useState('')
+  /* Read only or full access. */
+  const [readOnly, setReadOnly] = useState(false)
   const [busy, setBusy] = useState(false)
   const [said, setSaid] = useState<string | null>(null)
   const [made, setMade] = useState<{ agent_id: string; token: string; secret?: string; routine?: boolean; runner?: boolean } | null>(null)
@@ -1168,6 +1219,7 @@ export function useConnect({ projects, onClose, onMade, onChanged }: ConnectProp
           ...(reach === 'mcp' || reach === 'runner' ? {} : { url: url.trim() }),
           ...(reach === 'routine' ? { shape: 'claude_routine' } : {}),
           ...((reach === 'webhook' || reach === 'routine') && key.trim() ? { authorization: key.trim() } : {}),
+          ...(readOnly ? { read_only: true } : {}),
         }),
       })
       /* Its face, once it is there to wear one. A face that does not
@@ -1316,6 +1368,19 @@ export function useConnect({ projects, onClose, onMade, onChanged }: ConnectProp
                 </button>
               )
             })}
+          </div>
+        </Part>
+
+        <Part title={W.accessHead} hint={readOnly ? W.readOnlyHint : W.fullAccessHint}>
+          <div className="flex" data-agent-connect-access={readOnly ? 'read' : 'full'}>
+            <Segments
+              items={[
+                { key: 'full', label: W.fullAccess, testId: 'agent-connect-full' },
+                { key: 'read', label: W.readOnly, testId: 'agent-connect-read' },
+              ]}
+              value={readOnly ? 'read' : 'full'}
+              onPick={(k) => setReadOnly(k === 'read')}
+            />
           </div>
         </Part>
 
@@ -1588,5 +1653,87 @@ function NewToken({ agent, onClose, onChanged }: { agent: Agent; onClose: () => 
         </p>
       )}
     </Dialog>
+  )
+}
+
+/**
+ * Allowed without asking. The standing
+ * approvals the reader may take back (the server reads no others), each
+ * with Take back; and in one line what Tuff holds: the runner refuses the
+ * irreversible kinds until approved, and any other agent's own setup is
+ * what obeys an approval. Opened on the last answer, so the rows are there
+ * when the page is.
+ */
+function Allows({ agentId, runner }: { agentId: string; runner: boolean }) {
+  const key = `allows:${agentId}`
+  const [rows, setRows] = useState<AgentAllow[] | null>(() => recall<AgentAllow[]>(key))
+  const [gone, setGone] = useState<string[]>([])
+  const [said, setSaid] = useState<string | null>(null)
+  useEffect(() => {
+    let live = true
+    api<{ allows: AgentAllow[] }>(`/agents/${agentId}/allows`)
+      .then((r) => {
+        if (live) setRows(remember(key, r.allows))
+      })
+      .catch(() => {
+        if (live) setRows((had) => had ?? [])
+      })
+    return () => {
+      live = false
+    }
+  }, [agentId, key])
+  async function takeBack(id: string) {
+    setSaid(null)
+    setGone((was) => [...was, id])
+    try {
+      await api(`/agents/${agentId}/allows/${id}`, { method: 'DELETE' })
+      setRows((had) =>
+        remember(
+          key,
+          (had ?? []).filter((r) => r.id !== id),
+        ),
+      )
+    } catch {
+      setGone((was) => was.filter((x) => x !== id))
+      setSaid(W.couldntTakeBack)
+    }
+  }
+  /* Drawn once it has its rows — last on the page, so nothing under it
+     moves when it comes — and whole: never a frame that fills. */
+  if (rows === null) return null
+  const shown = rows.filter((r) => !gone.includes(r.id))
+  return (
+    <div className="mt-5" data-agent-allows>
+      <GroupLabel>{W.allowsHead}</GroupLabel>
+      <div className="mt-2 flex flex-col bg-panel" style={{ borderRadius: 'var(--r-card)' }}>
+        {shown.map((r) => (
+          <div key={r.id} data-agent-allow={r.id} className="flex items-center gap-3 py-3 pr-2 pl-4">
+            <span className="flex min-w-px flex-1 flex-col gap-1">
+              <code className="truncate text-base text-ink">{r.kind}</code>
+              <span className="truncate text-sm text-ink-3">{W.allowsBy(r.project_name, r.made_by_name ?? '—', since(r.made_at))}</span>
+            </span>
+            <button
+              type="button"
+              data-testid="agent-allow-take-back"
+              aria-label={W.allowsTakeBackOf(r.kind)}
+              onClick={() => void takeBack(r.id)}
+              className="shrink-0 rounded-full px-4 text-sm font-medium bg-hover text-ink"
+              style={{ height: 'var(--control-h)' }}
+            >
+              {W.allowsTakeBack}
+            </button>
+          </div>
+        ))}
+        <p className="px-4 py-3 text-sm leading-5 text-ink-3">
+          {shown.length === 0 && <span className="block pb-1">{W.allowsNone}</span>}
+          {runner ? W.holdsRunner : W.holdsNot}
+        </p>
+      </div>
+      {said && (
+        <p role="alert" className="mt-2 px-3 text-sm text-danger">
+          {said}
+        </p>
+      )}
+    </div>
   )
 }

@@ -19,6 +19,8 @@
  * body from one `all` before any size was asked.
  */
 
+import { captionRoundTrip } from './markdown.js'
+
 type Mark = { type: string; attrs?: Record<string, unknown> }
 export type Node = { type: string; text?: string; attrs?: Record<string, unknown>; marks?: Mark[]; content?: Node[] }
 export type Edit = { old: string; new: string; all?: boolean | undefined }
@@ -533,7 +535,7 @@ export function keepSaid(now: unknown, incoming: Node, say: (n: Node) => string)
           }
         }
       }
-      if (c < cur.length) out[i] = cur[c]!
+      if (c < cur.length) out[i] = recaptioned(cur[c]!, inc[i]!)
       pc = c
       pi = i
     }
@@ -541,6 +543,33 @@ export function keepSaid(now: unknown, incoming: Node, say: (n: Node) => string)
   }
   const was = now as Node
   return { ...incoming, content: merge(was.content ?? [], incoming.content ?? [], 0) }
+}
+
+/*
+ * What was written between a picture's brackets, by the incoming block it
+ * was read into: a caption, or null for `![](file:<id>)`. Kept beside the
+ * block rather than in it, so nothing of it is ever stored. A block with no
+ * note says its caption by its name, as one built by hand does.
+ */
+const captions = new WeakMap<object, string | null>()
+export function captionSaid(block: Node, caption: string | null): void {
+  captions.set(block, caption)
+}
+
+/* A picture is one block whatever it is called, so it is kept whole —
+   its size, its width — and only its caption is the one written, when one
+   was and it says something other than the name read: The name is compared as a read and a write leave
+   it — a `]` or a line break a space, runs of spaces one, a narrow space a
+   plain one, 300 characters — or every rewrite around a picture called
+   `report [final].png` would rename it. An empty caption names nothing, and
+   leaves the one a person gave. A file that is not a picture keeps the name
+   it downloads under. */
+function recaptioned(cur: Node, inc: Node): Node {
+  if (cur.type !== 'attachment' || cur.attrs?.kind !== 'image') return cur
+  const said = captions.has(inc) ? captions.get(inc) : inc.attrs?.name
+  if (typeof said !== 'string' || !said) return cur
+  if (said === captionRoundTrip(String(cur.attrs?.name ?? 'file'))) return cur
+  return { ...cur, attrs: { ...cur.attrs, name: said } }
 }
 
 /* The lines `say` writes as blocks of their own. */

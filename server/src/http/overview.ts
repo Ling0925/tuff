@@ -1,10 +1,11 @@
-import { rightsOfItsMaker } from '@tracker/shared-schema'
+import { rightsOfItsMaker, SPEND_COST_MOST, SPEND_TOKENS_MOST, SpendReport } from '@tracker/shared-schema'
 import { Hono } from 'hono'
 import { z } from 'zod'
 import { v7 as uuidv7 } from 'uuid'
 import { withActor } from '../db.js'
 import { todayFor } from '../day.js'
 import { allow, type AuthContext, allowIn } from '../auth/context.js'
+import { aiBudgetCrossed } from '../notify.js'
 import { record } from './activity.js'
 import { forbidden, missing } from './objects.js'
 import { COPIES_A_TOKEN_AN_HOUR, spendOn } from './limits.js'
@@ -153,11 +154,29 @@ overview.post('/time', async (c) => {
   return made ? c.json({ id }, 201) : c.json(missing, 404)
 })
 
+/**
+ * Which days a read of the hours is about.
+ *
+ * `from` and `to` are days, both counted, either left out for an open end.
+ * A day is `spent_on`, a date with no time and no zone, written from the
+ * logger's own calendar, so it is compared as it is. Null for a day that is
+ * not one, or a `from` after `to`: a `400`.
+ */
+function daysAsked(from: string | undefined, to: string | undefined): { from: string | null; to: string | null } | null {
+  const day = z.iso.date()
+  if (from !== undefined && !day.safeParse(from).success) return null
+  if (to !== undefined && !day.safeParse(to).success) return null
+  if (from && to && from > to) return null
+  return { from: from ?? null, to: to ?? null }
+}
+
 /** By project and by person, which are the two questions anybody asks. */
 overview.get('/time', async (c) => {
   const ctx = c.get('ctx')
-  if (!allow(ctx, 'time.own', { inProject: true })) return c.json(forbidden, 403)
+  if (!allow(ctx, 'time.read', { inProject: true })) return c.json(forbidden, 403)
   const projectId = c.req.query('project')
+  const days = daysAsked(c.req.query('from'), c.req.query('to'))
+  if (!days) return c.json({ error: { code: 'invalid' } }, 400)
   /* Everybody's hours across every project are the Members screen's, and
      where the owner keeps it to themselves a member is answered their own. */
   const onlyMine = !projectId && !allow(ctx, 'members.read')
@@ -174,10 +193,109 @@ overview.get('/time', async (c) => {
        where e.deleted_at is null
          ${projectId ? tx`and e.project_id = ${projectId}` : tx``}
          ${onlyMine ? tx`and e.actor_id = ${ctx.actorId}` : tx``}
+         ${days.from ? tx`and e.spent_on >= ${days.from}::date` : tx``}
+         ${days.to ? tx`and e.spent_on <= ${days.to}::date` : tx``}
        group by e.project_id, p.name, e.actor_id, a.name
        order by p.name, a.name`,
   )
   return c.json({ time: rows })
+})
+
+/** `<day>_<id>`, the time log's cursor: the last entry's day and id. */
+function entryCursor(raw: string): { day: string; id: string } | null {
+  const [day, id, ...rest] = raw.split('_')
+  if (rest.length || !day || !id) return null
+  return z.iso.date().safeParse(day).success && z.uuid().safeParse(id).success ? { day, id } : null
+}
+
+/**
+ * One project's time log.
+ *
+ * Its entries in a stretch of days, newest day first and then by id, a
+ * page at a time; and on the first page the sum by person over the whole
+ * stretch and its total, so the page is one read.
+ *
+ * Whose is today's: `time.read` on the project reads everybody's there, as
+ * a task's own read shows every entry on it and `?project=` every
+ * person's sum. Not on the project is `404` — that it exists is
+ * information.
+ */
+overview.get('/time/entries', async (c) => {
+  const ctx = c.get('ctx')
+  const projectId = c.req.query('project') ?? ''
+  const who = c.req.query('who')
+  const rawCursor = c.req.query('cursor')
+  const rawLimit = c.req.query('limit')
+  const days = daysAsked(c.req.query('from'), c.req.query('to'))
+  const cursor = rawCursor === undefined ? null : entryCursor(rawCursor)
+  const limit = rawLimit === undefined ? 100 : Number(rawLimit)
+  if (
+    !z.uuid().safeParse(projectId).success ||
+    (who !== undefined && !z.uuid().safeParse(who).success) ||
+    !days ||
+    (rawCursor !== undefined && !cursor) ||
+    !Number.isInteger(limit) ||
+    limit < 1 ||
+    limit > 500
+  )
+    return c.json({ error: { code: 'invalid' } }, 400)
+
+  const page = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
+    const [seen] = await tx<{ ok: boolean }[]>`
+      select (p.workspace_id = ${ctx.workspaceId} and p.deleted_at is null and in_project(p.id)) as ok
+      from project p where p.id = ${projectId}`
+    if (!seen?.ok) return 'missing' as const
+    if (!allowIn(ctx, 'time.read', projectId)) return 'forbidden' as const
+
+    /* A fragment each time it is used, never one object in two queries. */
+    const inStretch = () => tx`
+      e.workspace_id = ${ctx.workspaceId} and e.project_id = ${projectId} and e.deleted_at is null
+      ${days.from ? tx`and e.spent_on >= ${days.from}::date` : tx``}
+      ${days.to ? tx`and e.spent_on <= ${days.to}::date` : tx``}`
+
+    const rows = await tx<
+      {
+        id: string
+        actor_id: string
+        actor_name: string | null
+        minutes: number
+        spent_on: string
+        note: string | null
+        task_id: string | null
+        task_number: number | null
+        task_title: string | null
+      }[]
+    >`
+      select e.id, e.actor_id, a.name as actor_name, e.minutes, e.spent_on::text as spent_on, e.note,
+             case when e.object_type = 'task' then e.object_id end as task_id,
+             t.number as task_number,
+             -- A task in the bin, or one the reader cannot open, is named by nothing.
+             case when t.deleted_at is null then t.title end as task_title
+      from time_entry e
+      join actor a on a.id = e.actor_id
+      left join task t on e.object_type = 'task' and t.id = e.object_id
+      where ${inStretch()}
+        ${who ? tx`and e.actor_id = ${who}` : tx``}
+        ${cursor ? tx`and (e.spent_on, e.id) < (${cursor.day}::date, ${cursor.id}::uuid)` : tx``}
+      order by e.spent_on desc, e.id desc
+      limit ${limit + 1}`
+    const more = rows.length > limit
+    const entries = more ? rows.slice(0, limit) : rows
+    const last = entries[entries.length - 1]
+    const next_cursor = more && last ? `${last.spent_on}_${last.id}` : null
+    if (cursor) return { entries, next_cursor }
+
+    const people = await tx<{ actor_id: string; actor_name: string | null; minutes: number }[]>`
+      select e.actor_id, a.name as actor_name, sum(e.minutes)::int as minutes
+      from time_entry e join actor a on a.id = e.actor_id
+      where ${inStretch()}
+      group by e.actor_id, a.name
+      order by minutes desc, a.name, e.actor_id`
+    return { entries, next_cursor, people, minutes: people.reduce((n, p) => n + p.minutes, 0) }
+  })
+  if (page === 'missing') return c.json(missing, 404)
+  if (page === 'forbidden') return c.json(forbidden, 403)
+  return c.json(page)
 })
 
 /**
@@ -289,31 +407,45 @@ overview.delete('/time/:id', async (c) => {
 
 /* ------------------------------------------------------------- AI spend */
 
+const runSession = {
+  error: { code: 'invalid', message: 'A session can’t start with “run:”. Those lines are written by the runner.' },
+} as const
+const tooMuch = {
+  error: { code: 'invalid', message: 'One report can say at most 1,000,000,000 tokens and $10,000.' },
+} as const
+
 /**
  * What an AI tool spent on a task, sent by the tool's own client — Tuff
  * cannot see tokens. Kept beside the hours and asked the same right:
- * your own with `time.own`.
+ * your own with `spend.record`, granted as `time.own` is.
  *
  * Always the caller's: a spend line is what *your* client did. With a
  * `session`, a report replaces the earlier one from the same person,
  * client and session on the task — a hook sends the running total after
  * every reply, and adding them up would count the first reply twenty times.
+ * A runner's line is keyed by its run in a column of its own and has no
+ * session, so no report lands on it; a session starting `run:`, which is
+ * how those lines were keyed until migration 402, is refused outright.
+ *
+ * One line says at most `SPEND_TOKENS_MOST` tokens and `SPEND_COST_MOST`
+ * dollars: a project's AI budget counts every line, and one made-up number
+ * spent it for the month.
  *
  * Not in the feed: a hook reporting after every reply would bury it.
  */
 overview.post('/tasks/:id/spend', async (c) => {
   const ctx = c.get('ctx')
   const taskId = c.req.param('id')
-  const body = z
-    .object({
-      client: z.string().trim().min(1).max(60),
-      model: z.string().trim().min(1).max(100).nullish(),
-      tokens: z.int().min(0).max(Number.MAX_SAFE_INTEGER),
-      cost_usd: z.number().min(0).lt(100_000_000).nullish(),
-      session: z.string().trim().min(1).max(200).nullish(),
-    })
-    .refine((b) => b.tokens > 0 || (b.cost_usd ?? 0) > 0)
-    .safeParse(await c.req.json().catch(() => ({})))
+  const raw = (await c.req.json().catch(() => ({}))) as unknown
+  const session = (raw as { session?: unknown } | null)?.session
+  if (typeof session === 'string' && /^run:/i.test(session.trim())) return c.json(runSession, 400)
+  const said = raw as { tokens?: unknown; cost_usd?: unknown } | null
+  if (
+    (typeof said?.tokens === 'number' && said.tokens > SPEND_TOKENS_MOST) ||
+    (typeof said?.cost_usd === 'number' && said.cost_usd > SPEND_COST_MOST)
+  )
+    return c.json(tooMuch, 400)
+  const body = SpendReport.safeParse(raw)
   if (!body.success || !z.uuid().safeParse(taskId).success) return c.json({ error: { code: 'invalid' } }, 400)
   const b = body.data
 
@@ -322,7 +454,7 @@ overview.post('/tasks/:id/spend', async (c) => {
       select project_id from task where id = ${taskId} and deleted_at is null`
     // Not there and not yours to see are one answer — the design's 404.
     if (!task) return 'missing' as const
-    if (!allowIn(ctx, 'time.own', task.project_id)) return 'forbidden' as const
+    if (!allowIn(ctx, 'spend.record', task.project_id)) return 'forbidden' as const
     const cost = b.cost_usd == null ? null : Math.round(b.cost_usd * 1e6) / 1e6
     const [row] = await tx<{ id: string }[]>`
       insert into task_spend (id, workspace_id, project_id, task_id, actor_id, client, model, tokens, cost_usd, session)
@@ -331,6 +463,8 @@ overview.post('/tasks/:id/spend', async (c) => {
       on conflict (task_id, actor_id, client, session) where session is not null and deleted_at is null
       do update set tokens = excluded.tokens, cost_usd = excluded.cost_usd, model = excluded.model
       returning id`
+    /* Whether it crossed the project's AI budget. */
+    await aiBudgetCrossed(tx, ctx, task.project_id)
     return row!.id
   })
   if (made === 'missing') return c.json(missing, 404)
@@ -341,7 +475,7 @@ overview.post('/tasks/:id/spend', async (c) => {
 /** By person and client, in one project or every visible one — the hours' two questions. */
 overview.get('/spend', async (c) => {
   const ctx = c.get('ctx')
-  if (!allow(ctx, 'time.own', { inProject: true })) return c.json(forbidden, 403)
+  if (!allow(ctx, 'time.read', { inProject: true })) return c.json(forbidden, 403)
   const projectId = c.req.query('project')
   if (projectId && !z.uuid().safeParse(projectId).success) return c.json({ error: { code: 'invalid' } }, 400)
   /* Everybody's across every project is the Members screen's, as with hours. */
@@ -365,6 +499,106 @@ overview.get('/spend', async (c) => {
        order by p.name, tokens desc`,
   )
   return c.json({ spend: rows })
+})
+
+/* ------------------------------------------------------------- AI budget */
+
+/**
+ * A project's monthly AI budget and what this month has spent against it,
+ * by who spent it and by the tool that reported it.
+ * Read by anybody on the project, as its spend is; `budget` null when it
+ * has none, which is every project until somebody sets one.
+ */
+overview.get('/projects/:id/ai-budget', async (c) => {
+  const ctx = c.get('ctx')
+  const projectId = c.req.param('id')
+  if (!z.uuid().safeParse(projectId).success) return c.json(missing, 404)
+  const got = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
+    const [project] = await tx<{ id: string }[]>`select id from project where id = ${projectId} and deleted_at is null`
+    if (!project) return null
+    if (!allowIn(ctx, 'time.read', projectId)) return 'forbidden' as const
+    const [b] = await tx<{ tokens: string | null; cost_usd: number | null; warned_month: string | null; reached_month: string | null }[]>`
+      select tokens::text, cost_usd::float8 as cost_usd, warned_month::text, reached_month::text
+      from project_ai_budget where project_id = ${projectId}`
+    const [month] = await tx<{ month: string; from: Date }[]>`
+      select ai_budget_month()::text as month, ai_budget_month()::timestamp at time zone 'UTC' as from`
+    const since = month!.from
+    const byActor = await tx<
+      { actor_id: string; name: string; agent: boolean; connector_name: string | null; tokens: number; cost_usd: number | null }[]
+    >`
+      select s.actor_id, a.name, g.actor_id is not null as agent, cb.name as connector_name,
+             sum(s.tokens)::float8 as tokens, sum(s.cost_usd)::float8 as cost_usd
+      from task_spend s
+      join actor a on a.id = s.actor_id
+      left join agent g on g.actor_id = s.actor_id
+      left join actor cb on cb.id = g.created_by
+      where s.project_id = ${projectId} and s.deleted_at is null and s.created_at >= ${since}
+      group by s.actor_id, a.name, g.actor_id, cb.name
+      order by tokens desc, a.name`
+    const byClient = await tx<{ client: string; tokens: number; cost_usd: number | null }[]>`
+      select s.client, sum(s.tokens)::float8 as tokens, sum(s.cost_usd)::float8 as cost_usd
+      from task_spend s
+      where s.project_id = ${projectId} and s.deleted_at is null and s.created_at >= ${since}
+      group by s.client
+      order by tokens desc, s.client`
+    const tokens = byActor.reduce((n, r) => n + r.tokens, 0)
+    const cost = byActor.reduce((n, r) => n + (r.cost_usd ?? 0), 0)
+    const limit = b ? { tokens: b.tokens === null ? null : Number(b.tokens), cost_usd: b.cost_usd } : null
+    const used = limit ? Math.max(limit.tokens ? tokens / limit.tokens : 0, limit.cost_usd ? cost / limit.cost_usd : 0) : null
+    return {
+      budget: limit,
+      month: month!.month.slice(0, 7),
+      spent: { tokens, cost_usd: Math.round(cost * 1e6) / 1e6 },
+      used,
+      reached: used !== null && used >= 1,
+      by_actor: byActor,
+      by_client: byClient,
+      can_change: allowIn(ctx, 'project.budget', projectId),
+    }
+  })
+  if (got === null) return c.json(missing, 404)
+  if (got === 'forbidden') return c.json(forbidden, 403)
+  return c.json(got)
+})
+
+/**
+ * Setting it, changing it, or taking it off with both null. Whoever runs
+ * the project and the owner (`project.budget`), in person: never a token's,
+ * so an agent cannot lift its own ceiling. A runner's queued runs on the
+ * project are taken again as soon as the budget is raised past the month's
+ * spend — the claim asks every time.
+ */
+overview.put('/projects/:id/ai-budget', async (c) => {
+  const ctx = c.get('ctx')
+  const projectId = c.req.param('id')
+  if (!z.uuid().safeParse(projectId).success) return c.json(missing, 404)
+  const body = z
+    .object({
+      tokens: z.int().min(1).max(Number.MAX_SAFE_INTEGER).nullable(),
+      cost_usd: z.number().min(0.01).lt(1_000_000_000).nullable(),
+    })
+    .safeParse(await c.req.json().catch(() => null))
+  if (!body.success)
+    return c.json({ error: { code: 'invalid', message: 'Give tokens, dollars or both, or null to take the budget off.' } }, 400)
+  const b = body.data
+  const cost = b.cost_usd === null ? null : Math.round(b.cost_usd * 100) / 100
+  const done = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
+    const [project] = await tx<{ id: string }[]>`select id from project where id = ${projectId} and deleted_at is null`
+    if (!project) return 'missing' as const
+    if (!allowIn(ctx, 'project.budget', projectId)) return 'forbidden' as const
+    const [set] = await tx<{ ok: boolean }[]>`select ai_budget_set(${projectId}, ${b.tokens}, ${cost}) as ok`
+    if (!set?.ok) return 'forbidden' as const
+    await record(tx, ctx, 'project.ai_budget', {
+      objectType: 'project',
+      objectId: projectId,
+      projectId,
+      meta: { tokens: b.tokens, cost_usd: cost },
+    })
+    return 'ok' as const
+  })
+  if (done === 'missing') return c.json(missing, 404)
+  if (done === 'forbidden') return c.json(forbidden, 403)
+  return c.json({ ok: true })
 })
 
 /** Taking one back: your own, or anybody's with `time.any` — like an hour. */

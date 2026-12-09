@@ -165,6 +165,12 @@ kinds as if it were the whole. Only the words moved: the address is still
 names (`Docs.tsx`, `DocsRows`) stay, because renaming them buys nothing a
 person sees.
 
+## Who can edit a document
+
+Whoever wrote a document chooses who changes it — everyone who can see it
+(the default), only them, or chosen people — and the owner and the
+project's managers always may: Who sees it is
+
 ## Four kinds and whose
 
 > **Since the kinds are a Type filter over one list, not tabs and
@@ -255,8 +261,13 @@ before; the pin and Download sit in its top corner.
 A written document can wear a colour and an icon, as a project does:
 one of the same sixteen glyphs (`MarkIcon`) and one
 of the ten tints, both nullable on `file` (`mark_icon`, `mark_tint`,
-migration 276). Null is a document's own look — the doc glyph, white, on
-the accent — and what every document wore until now.
+migration 276). Null is a document's own look — the doc glyph in the
+accent, on a wash of it — and what every document wore until now.
+
+The tile is drawn as a project's mark is: the colour in the glyph and a
+wash of it behind, not a white glyph on a filled square. Every tile in
+Files does the same — a PDF's red, an upload's and a link's grey — by decision of 5 December 2026: the filled squares were the loudest
+things on the screen, next to project marks that had already gone quiet.
 
 It is changed on the document's own screen, from the mark over its name:
 pressed, the rails unfold under it — the project's picker itself

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { HEADS, MAKE, MORE, SAYS, WRITING } from '../data/words.js'
+import { HEADS, MAKE, MORE, SAYS } from '../data/words.js'
 import { ADMIN as W } from '../words/admin.js'
 import { api, Refused } from '../data/api.js'
 import { WEBHOOK_EVENTS, type WebhookEvent } from '@tracker/shared-schema'
@@ -7,7 +7,7 @@ import { ahead, known } from '../data/ahead.js'
 import { Create } from './Create.jsx'
 import { WebhookKey } from './WebhookKey.jsx'
 import { WEBHOOK_KEY } from '../words/webhookKey.js'
-import { Button, Dialog, Hairline, Panel, Popover, SectionHead, Select } from './kit.jsx'
+import { Button, Dialog, Hairline, Panel, Popover, SectionHead } from './kit.jsx'
 
 type Hook = {
   id: string
@@ -307,81 +307,5 @@ function HookRow({
         </button>
       </span>
     </div>
-  )
-}
-
-/**
- * Moving in.
- *
- * An export from Basecamp, Asana or Trello, pasted in. Never through a token:
- * an import that arrives through a tool is somebody else's data landing in
- * your workspace with nobody having looked.
- */
-export function Import() {
-  const [source, setSource] = useState('basecamp')
-  const [text, setText] = useState('')
-  const [result, setResult] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
-
-  return (
-    <section className="mt-9 flex flex-col gap-3">
-      <SectionHead>{HEADS.importing}</SectionHead>
-      <Panel>
-        <div className="flex min-h-[56px] flex-wrap items-center gap-4 px-4 py-3">
-          <div className="flex min-w-[200px] flex-1 flex-col gap-1">
-            <span className="text-base text-ink">{W.importFrom}</span>
-            <span className="text-sm text-ink-3">{W.importHint}</span>
-          </div>
-          <Select
-            label={WRITING.source}
-            testId="import-source"
-            value={source}
-            onPick={setSource}
-            options={[
-              { id: 'basecamp', label: 'Basecamp' },
-              { id: 'asana', label: 'Asana' },
-              { id: 'trello', label: 'Trello' },
-            ]}
-          />
-        </div>
-        <div className="px-4 pb-4">
-          <textarea
-            data-testid="import-body"
-            className="h-32 w-full resize-none rounded-[var(--r-row)] px-4 py-3 font-mono text-xs outline-none bg-sunken text-ink"
-            placeholder="{ … }"
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-          />
-          <div className="mt-3 flex items-center gap-3">
-            <button
-              data-testid="run-import"
-              disabled={!text.trim() || busy}
-              onClick={async () => {
-                setBusy(true)
-                try {
-                  const r = await api<{ projects: number; tasks: number }>(`/import/${source}`, {
-                    method: 'POST',
-                    body: text,
-                  })
-                  setResult(W.imported(r.projects ?? 0, r.tasks ?? 0))
-                } catch (e) {
-                  setResult((e as Error).message)
-                } finally {
-                  setBusy(false)
-                }
-              }}
-              className="inline-flex h-8 shrink-0 items-center rounded-full px-4 text-sm font-medium transition-transform active:scale-[0.97] disabled:opacity-40 bg-accent text-on-accent"
-            >
-              {busy ? W.importing : W.import}
-            </button>
-            {result && (
-              <span data-testid="import-result" className="text-sm text-ink-2">
-                {result}
-              </span>
-            )}
-          </div>
-        </div>
-      </Panel>
-    </section>
   )
 }

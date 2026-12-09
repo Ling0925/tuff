@@ -2,7 +2,7 @@ import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { app } from '../src/http/routes.js'
 import { emit } from '../src/webhooks.js'
-import { asAuthEverywhere, asWorker, closeDb, makeOwner, makeProject, uuidv7, withActor, withoutActor } from './helpers.js'
+import { asAuthEverywhere, asTableOwner, asWorker, closeDb, makeOwner, makeProject, uuidv7, withActor, withoutActor } from './helpers.js'
 
 after(async () => {
   await closeDb()
@@ -25,7 +25,8 @@ test('a delivery is claimed by the pass that reads it, and given up after ten tr
   assert.equal(first.length, 2)
   assert.equal((await due()).length, 0, 'a second pass finds them taken')
 
-  await withoutActor((tx) => tx`update webhook_delivery set deliver_after = now(), attempts = 10 where workspace_id = ${workspaceId}`)
+  /* As the tables' owner: the application writes no delivery (migration 456). */
+  await asTableOwner()`update webhook_delivery set deliver_after = now(), attempts = 10 where workspace_id = ${workspaceId}`
   assert.equal((await due()).length, 0, 'ten tries is enough')
 })
 

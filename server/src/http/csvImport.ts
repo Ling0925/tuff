@@ -55,11 +55,13 @@ const SAID = {
   from: {
     en: (k: string) => `Imported from ${k}.`,
     fr: (k: string) => `Importée depuis ${k}.`,
+    pt: (k: string) => `Importada de ${k}.`,
     zh: (k: string) => `导入自 ${k}。`,
   },
   to: {
     en: (w: string) => `Assigned to ${w}.`,
     fr: (w: string) => `Attribuée à ${w}.`,
+    pt: (w: string) => `Atribuída a ${w}.`,
     zh: (w: string) => `指派给 ${w}。`,
   },
 }

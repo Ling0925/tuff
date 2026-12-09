@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
-import type { PullOnTask } from '@tracker/shared-schema'
+import type { PullDeploy, PullOnTask, PullToMerge } from '@tracker/shared-schema'
 import { api, Refused } from '../data/api.js'
+import { dayMonth } from '../data/words.js'
 import { ahead, known } from '../data/ahead.js'
 import { GITHUB as W } from '../words/github.js'
 import { Icon } from './glyphs.jsx'
-import { Button, Hairline, Panel, SectionHead, Switch } from './kit.jsx'
+import { Button, Dialog, Hairline, Panel, SectionHead, Switch } from './kit.jsx'
 
 /**
  * GitHub: the workspace's installation, a
@@ -329,10 +330,20 @@ export function ProjectGithub({ projectId, may }: { projectId: string; may: bool
 export function PullsOnTask({
   pulls,
   issue = null,
+  taskId,
+  canMerge = false,
+  onMerged,
 }: {
   pulls: PullOnTask[]
   issue?: { number: number; repo_name: string; url: string } | null
+  /** The task they are on, for Approve & merge. */
+  taskId?: string
+  /** `pull.merge` on the project. GitHub is asked as well, when the window opens. */
+  canMerge?: boolean
+  /** Read the task again once one is merged: its row, its list, its approvals. */
+  onMerged?: () => void | Promise<void>
 }) {
+  const [merging, setMerging] = useState<{ pull: PullOnTask; first: PullToMerge | null } | null>(null)
   if (pulls.length === 0 && !issue) return null
   return (
     <section data-testid="task-pulls" className="flex flex-col gap-2">
@@ -352,36 +363,323 @@ export function PullsOnTask({
           </a>
         )}
         {issue && pulls.length > 0 && <Hairline inset={16} />}
-        {pulls.map((p, i) => (
-          <div key={`${p.repo_name}#${p.number}`} className="contents">
-            {i > 0 && <Hairline inset={16} />}
-            <a
-              data-pull={p.number}
-              href={p.url}
-              target="_blank"
-              rel="noreferrer"
-              className="@container flex min-h-[48px] items-center gap-3 px-4 py-2 text-base mouse:hover:bg-[var(--hover)]"
-            >
-              <Icon name={standing(p).glyph} size={16} style={{ color: standing(p).color }} />
-              {/* Only the title gives way; what stands after it is short and
-                  is kept whole, the pill above all — a review cut to
-                  "Approv…" says less than a shorter title does. On a phone
-                  "Closes it" goes, to leave the title some room. */}
-              <span className="min-w-0 grow truncate text-ink">{p.title}</span>
-              <span className="flex shrink-0 items-center gap-2">
-                <span className="shrink-0 text-sm tabular-nums text-ink-3">#{p.number}</span>
-                <StatePill p={p} />
-                {review(p) && <span className="whitespace-nowrap text-sm text-ink-2">{review(p)}</span>}
-                <ChecksMark p={p} />
-                {p.closes && p.state !== 'closed' && (
-                  <span className="whitespace-nowrap text-sm text-ink-3 @max-[480px]:hidden">{W.closes}</span>
+        {pulls.map((p, i) => {
+          const mayMerge = Boolean(taskId) && canMerge && mergeOffered(p)
+          return (
+            <div key={`${p.repo_name}#${p.number}`} className="contents">
+              {i > 0 && <Hairline inset={16} />}
+              <div className="@container flex min-h-[48px] items-center gap-2 pr-4 mouse:hover:bg-[var(--hover)]">
+                <a
+                  data-pull={p.number}
+                  href={p.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="flex min-h-[48px] min-w-0 flex-1 items-center gap-3 py-2 pl-4 text-base"
+                >
+                  <Icon name={standing(p).glyph} size={16} style={{ color: standing(p).color }} />
+                  {/* Only the title gives way; what stands after it is short and
+                      is kept whole, the pill above all — a review cut to
+                      "Approv…" says less than a shorter title does. On a phone
+                      "Closes it", the size and who merged it go, to leave the
+                      title some room. */}
+                  <span className="min-w-0 grow truncate text-ink">{p.title}</span>
+                  {/* Whose it is: who opened it and from which branch —
+                      a fork's says so by its owner. Gives way before the
+                      title does, and goes on a narrow row. */}
+                  {(p.author_login || p.head_label) && (
+                    <span data-whose className="min-w-0 max-w-[240px] shrink truncate text-sm text-ink-3 @max-[640px]:hidden">
+                      {whose(p.author_login, p.head_label)}
+                    </span>
+                  )}
+                  <span className="flex shrink-0 items-center gap-2">
+                    <span className="shrink-0 text-sm tabular-nums text-ink-3">#{p.number}</span>
+                    <StatePill p={p} />
+                    {review(p) && <span className="whitespace-nowrap text-sm text-ink-2">{review(p)}</span>}
+                    <ChecksMark p={p} />
+                    {p.state === 'open' && p.mergeable === false && (
+                      <span data-conflicts className="whitespace-nowrap text-sm" style={{ color: 'var(--gh-closed)' }}>
+                        {W.conflicts}
+                      </span>
+                    )}
+                    {p.state === 'open' && <Size p={p} />}
+                    {p.state === 'merged' && merged(p) && (
+                      <span data-merged-by className="whitespace-nowrap text-sm text-ink-3 @max-[480px]:hidden">
+                        {merged(p)}
+                      </span>
+                    )}
+                    {p.closes && p.state !== 'closed' && (
+                      <span className="whitespace-nowrap text-sm text-ink-3 @max-[480px]:hidden">{W.closes}</span>
+                    )}
+                  </span>
+                </a>
+                {p.state === 'merged' && <Deploys deploys={p.deploys ?? []} />}
+                {mayMerge && taskId && (
+                  <button
+                    type="button"
+                    data-testid="approve-merge"
+                    aria-label={W.approveMerge}
+                    data-control
+                    /* Read ahead on the way to the press, so the window opens whole. */
+                    onPointerEnter={() => void readAhead(taskId, p.number)}
+                    onFocus={() => void readAhead(taskId, p.number)}
+                    onClick={() => {
+                      const key = `${taskId}#${p.number}`
+                      const had = ready.get(key) ?? null
+                      if (had) {
+                        setMerging({ pull: p, first: had })
+                        return
+                      }
+                      /* Not read yet: up to ~400 ms for it, then the window
+                         with its line saying GitHub is being asked. */
+                      let opened = false
+                      const late = setTimeout(() => {
+                        opened = true
+                        setMerging({ pull: p, first: null })
+                      }, 400)
+                      void readAhead(taskId, p.number).finally(() => {
+                        clearTimeout(late)
+                        if (!opened) setMerging({ pull: p, first: ready.get(key) ?? null })
+                      })
+                    }}
+                    className="inline-flex h-7 shrink-0 items-center rounded-full px-3 text-sm font-medium whitespace-nowrap transition-transform active:scale-[0.97]"
+                    style={{ background: 'var(--accent)', color: 'var(--on-accent)' }}
+                  >
+                    {/* On a phone the short word, so the row keeps its title. */}
+                    <span className="@max-[480px]:hidden">{W.approveMerge}</span>
+                    <span className="hidden @max-[480px]:inline">{W.merge}</span>
+                  </button>
                 )}
-              </span>
-            </a>
-          </div>
-        ))}
+              </div>
+            </div>
+          )
+        })}
       </Panel>
+      {merging && taskId && (
+        <MergeDialog
+          taskId={taskId}
+          pull={merging.pull}
+          first={merging.first}
+          onClose={() => setMerging(null)}
+          onMerged={() => {
+            ready.delete(`${taskId}#${merging.pull.number}`)
+            setMerging(null)
+            void onMerged?.()
+          }}
+        />
+      )}
     </section>
+  )
+}
+
+/* Offered only while GitHub last said it could be: open, not a draft,
+   checks not failed, no conflict, into the project's repository as linked
+   now. The window asks GitHub again, and the server again after that. */
+function mergeOffered(p: PullOnTask): boolean {
+  return p.state === 'open' && !p.draft && p.checks !== 'failure' && p.mergeable !== false && p.linked !== false && p.from_fork !== true
+}
+
+/* @login · owner:branch, whichever is known. */
+function whose(login: string | null | undefined, label: string | null | undefined): string {
+  return [login ? `@${login}` : null, label].filter(Boolean).join(' · ')
+}
+
+/* +120 −14 · 6 files — GitHub's own counts; the code stays on GitHub. */
+function Size({ p }: { p: Pick<PullOnTask, 'additions' | 'deletions' | 'changed_files'> }) {
+  if (p.additions == null || p.deletions == null) return null
+  return (
+    <span data-size className="whitespace-nowrap text-sm tabular-nums text-ink-3 @max-[480px]:hidden">
+      <span style={{ color: 'var(--gh-open)' }}>+{p.additions}</span> <span style={{ color: 'var(--gh-closed)' }}>−{p.deletions}</span>
+      {p.changed_files != null && ` · ${W.size(p.changed_files)}`}
+    </span>
+  )
+}
+
+/* Who merged it: the person, when it was pressed here; GitHub's login otherwise. */
+function merged(p: PullOnTask): string | null {
+  if (p.merged_by_name) return W.mergedBy(p.merged_by_name, p.merged_at ? dayMonth(new Date(p.merged_at)) : '')
+  if (p.merged_login) return W.mergedByLogin(p.merged_login)
+  return null
+}
+
+/* What GitHub said last, kept for the window: read on the way to the press. */
+const ready = new Map<string, PullToMerge>()
+const reading = new Map<string, Promise<void>>()
+function readAhead(taskId: string, number: number): Promise<void> {
+  const key = `${taskId}#${number}`
+  const going = reading.get(key)
+  if (going) return going
+  const p = api<PullToMerge>(`/tasks/${taskId}/pulls/${number}/merge`)
+    .then((r) => {
+      ready.set(key, r)
+    })
+    .catch(() => {})
+    .finally(() => {
+      reading.delete(key)
+    })
+  reading.set(key, p)
+  return p
+}
+
+const codeOf = (e: unknown): string => {
+  const said = e instanceof Refused ? (e.said as { error?: { code?: unknown } } | undefined) : undefined
+  return typeof said?.error?.code === 'string' ? said.error.code : 'other'
+}
+const whyIs = (code: string): string => W.why[code] ?? W.why.other ?? ''
+/* A refusal by GitHub itself is said in GitHub's own words, which the
+   server passes on; every other one in ours. */
+const refusalOf = (e: unknown): string => {
+  const code = codeOf(e)
+  const said = e instanceof Refused ? (e.said as { error?: { github?: unknown } } | undefined) : undefined
+  const github = typeof said?.error?.github === 'string' && said.error.github ? said.error.github : null
+  return (code === 'refused_by_github' || code === 'github_forbidden') && github ? W.githubRefused(github) : whyIs(code)
+}
+
+/**
+ * The window that says exactly what a merge does:
+ * what goes into what, how, how big, whether its checks passed — and the
+ * press, which is the only thing that merges. Read live from GitHub as the
+ * person; the commit it shows is the one merged, or nothing is.
+ */
+function MergeDialog({
+  taskId,
+  pull,
+  first,
+  onClose,
+  onMerged,
+}: {
+  taskId: string
+  pull: PullOnTask
+  first: PullToMerge | null
+  onClose: () => void
+  onMerged: () => void
+}) {
+  const [now, setNow] = useState<PullToMerge | null>(first)
+  const [refusal, setRefusal] = useState<string | null>(null)
+  const [method, setMethod] = useState<string | null>(first?.methods[0] ?? null)
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    /* Asked again on opening, so what is pressed is what GitHub has now. */
+    let gone = false
+    api<PullToMerge>(`/tasks/${taskId}/pulls/${pull.number}/merge`)
+      .then((r) => {
+        if (gone) return
+        ready.set(`${taskId}#${pull.number}`, r)
+        setNow(r)
+        setMethod((m) => (m && r.methods.includes(m) ? m : (r.methods[0] ?? null)))
+      })
+      .catch((e) => {
+        if (!gone) setRefusal(refusalOf(e))
+      })
+    return () => {
+      gone = true
+    }
+  }, [taskId, pull.number])
+
+  const go = async () => {
+    if (!now || !method) return
+    setBusy(true)
+    setRefusal(null)
+    try {
+      await api(`/tasks/${taskId}/pulls/${pull.number}/merge`, {
+        method: 'POST',
+        body: JSON.stringify({ merge: true, method, head_sha: now.head_sha }),
+      })
+      onMerged()
+    } catch (e) {
+      setRefusal(refusalOf(e))
+      setBusy(false)
+    }
+  }
+
+  const why = now && !now.may ? whyIs(now.why_not ?? 'other') : null
+  const off = busy || !now?.may || !method
+  const ways: Record<string, { word: string; hint: (base: string) => string }> = {
+    squash: { word: W.squash, hint: W.squashHint },
+    merge: { word: W.mergeCommit, hint: W.mergeCommitHint },
+    rebase: { word: W.rebase, hint: W.rebaseHint },
+  }
+  return (
+    <Dialog
+      title={W.mergeTitle(pull.number)}
+      testId="merge-dialog"
+      onClose={onClose}
+      footer={
+        <div className="flex flex-1 items-center justify-end gap-2">
+          {/* In the footer, whose height is fixed, so a refusal does not
+              grow the window under the pointer. */}
+          <p
+            role="alert"
+            data-testid="merge-refusal"
+            className="mr-auto min-w-px truncate text-sm text-danger"
+            title={refusal ?? why ?? ''}
+          >
+            {refusal ?? why}
+          </p>
+          <button type="button" onClick={onClose} className="h-8 px-3 text-base font-medium text-ink-2">
+            {W.cancel}
+          </button>
+          <Button tone="primary" data-testid="merge-go" disabled={off} onClick={() => void go()} style={{ opacity: off ? 0.5 : 1 }}>
+            {busy ? W.merging : W.merge}
+          </Button>
+        </div>
+      }
+    >
+      {/* Its height kept from the first frame, whatever GitHub answers:
+          room for the title, what into what, the size and three ways. */}
+      <div className="flex min-h-[256px] flex-col gap-3 px-4 pt-2 pb-4">
+        {/* The title, and who opened it — on one line, so the window keeps its height. */}
+        <p className="flex min-w-0 items-baseline gap-2">
+          <span className="min-w-0 truncate text-base text-ink">{now?.title ?? pull.title}</span>
+          {(now?.author_login ?? pull.author_login) && (
+            <span data-testid="merge-who" className="shrink-0 text-sm text-ink-3">
+              {W.openedBy(`@${now?.author_login ?? pull.author_login}`)}
+            </span>
+          )}
+        </p>
+        {now ? (
+          <>
+            {/* What goes into what: the branch, then its base. */}
+            <p data-testid="merge-what" className="flex min-w-0 items-center gap-2 text-sm text-ink-2">
+              {/* owner:branch, so a fork's is seen for one. */}
+              <code className="min-w-0 truncate rounded-[var(--r-tile)] bg-sunken px-1 font-mono text-sm">{now.head_label}</code>
+              <span className="shrink-0 text-ink-3" role="img" aria-label={W.into}>
+                →
+              </span>
+              <code className="min-w-0 truncate rounded-[var(--r-tile)] bg-sunken px-1 font-mono text-sm">{now.base_ref}</code>
+            </p>
+            <p className="flex min-h-5 items-center gap-2 text-sm text-ink-3">
+              <ChecksMark p={{ ...pull, state: 'open', checks: now.checks }} />
+              <Size p={now} />
+              <a href={now.files_url} target="_blank" rel="noreferrer" className="ml-auto whitespace-nowrap text-sm text-accent">
+                {W.viewChanges}
+              </a>
+            </p>
+            {now.may && (
+              <fieldset className="flex flex-col gap-1">
+                <legend className="pb-1 text-sm text-ink-3">{W.how}</legend>
+                {now.methods.map((m) => (
+                  <label key={m} className="flex min-h-8 cursor-pointer items-center gap-2 text-sm text-ink">
+                    <input
+                      type="radio"
+                      name="merge-method"
+                      value={m}
+                      data-method={m}
+                      checked={method === m}
+                      onChange={() => setMethod(m)}
+                    />
+                    <span className="shrink-0">{ways[m]?.word ?? m}</span>
+                    <span className="min-w-px truncate text-ink-3">{ways[m]?.hint(now.base_ref)}</span>
+                  </label>
+                ))}
+              </fieldset>
+            )}
+          </>
+        ) : (
+          !refusal && <p className="text-sm text-ink-3">{W.reading}</p>
+        )}
+      </div>
+    </Dialog>
   )
 }
 
@@ -458,6 +756,75 @@ function ChecksMark({ p }: { p: PullOnTask }) {
       ) : (
         <span className="size-2 rounded-full" style={{ background: color }} />
       )}
+    </span>
+  )
+}
+
+/*
+ * After the merge, where it went and how that ended — the latest deploy in
+ * each environment, two at most, as GitHub reported it:
+ * an amber dot while it deploys,
+ * GitHub's green tick deployed, a red cross failed. Each opens the
+ * environment, or the deploy's log, on its own; a phone keeps the word and
+ * drops the environment.
+ */
+/** Where a deploy's link goes, said in its tooltip before it is pressed. */
+function hostOf(url: string): string {
+  try {
+    return new URL(url).host
+  } catch {
+    return url
+  }
+}
+
+function Deploys({ deploys }: { deploys: PullDeploy[] }) {
+  const shown = deploys.filter((d) => d.state === 'deploying' || d.state === 'deployed' || d.state === 'failed').slice(0, 2)
+  if (!shown.length) return null
+  return (
+    <span className="flex shrink-0 items-center gap-3">
+      {shown.map((d) => {
+        const [long, short, color] =
+          d.state === 'deployed'
+            ? [W.deployed(d.environment), W.deployedShort, 'var(--gh-open)']
+            : d.state === 'failed'
+              ? [W.deployFailed(d.environment), W.deployFailedShort, 'var(--gh-closed)']
+              : [W.deploying(d.environment), W.deployingShort, 'var(--gh-running)']
+        const inner = (
+          <>
+            <span className="flex size-4 shrink-0 items-center justify-center" style={{ color }} aria-hidden>
+              {d.state === 'deployed' ? (
+                <Icon name="check" size={16} />
+              ) : d.state === 'failed' ? (
+                <Icon name="close" size={16} />
+              ) : (
+                <span className="size-2 rounded-full" style={{ background: color }} />
+              )}
+            </span>
+            <span className="max-w-[240px] truncate @max-[480px]:hidden">{long}</span>
+            <span className="hidden @max-[480px]:inline">{short}</span>
+          </>
+        )
+        const look = `flex h-7 min-w-0 items-center gap-1 whitespace-nowrap text-sm ${d.state === 'failed' ? '' : 'text-ink-2'}`
+        const style = d.state === 'failed' ? { color } : undefined
+        return d.url ? (
+          <a
+            key={d.environment}
+            data-deploy={d.state}
+            href={d.url}
+            target="_blank"
+            rel="noreferrer"
+            title={`${long} — ${hostOf(d.url)}`}
+            className={`${look} mouse:hover:underline`}
+            style={style}
+          >
+            {inner}
+          </a>
+        ) : (
+          <span key={d.environment} data-deploy={d.state} title={long} className={look} style={style}>
+            {inner}
+          </span>
+        )
+      })}
     </span>
   )
 }

@@ -1,46 +1,33 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { api, Refused } from '../data/api.js'
+import { api } from '../data/api.js'
 import { ahead, known } from '../data/ahead.js'
+import { fromFile, IMPORTS, type Import, type Source } from '../data/imports.js'
 import { IMPORT_FROM as W } from '../words/importFrom.js'
-import { Button, Hairline, Panel, SectionHead, Segments, SecretInput, linkField, notALogin } from './kit.jsx'
+import { Report } from './import/Report.jsx'
+import { SOURCES } from './import/sources.js'
+import { Button, Hairline, Panel, SectionHead, Segments } from './kit.jsx'
 
 /**
- * Bringing work across from Linear, Jira or Asana.
+ * Bringing work across from another product, in the workspace's settings.
  *
- * The key goes to the server twice — to list what it can see and to
- * start — and is never kept on this page: the fields are emptied once the
- * import starts. The server holds it sealed while the import runs, and
- * drops it after.
+ * The pill picks where from, and that source's panel starts it
+ * (`import/sources.ts`). Below, every import still running and the last
+ * that ended: how far each has got, what it brought and left behind, Stop
+ * under a running one and Go on under one that failed. An import read
+ * from a file keeps its panel while it runs — this page is what sends it,
+ * and a paused one is gone on with by choosing its file again.
  */
-
-type Source = 'linear' | 'jira' | 'asana'
-type Team = { id: string; key: string; name: string; issues: number }
-type Import = {
-  id: string
-  source: Source
-  teams: Team[]
-  progress: Record<string, { project_id?: string; issues?: number; reading?: number; done?: boolean }>
-  state: 'running' | 'done' | 'failed'
-  error: string | null
-}
-
 export function ImportFrom({ onChanged }: { onChanged: () => Promise<void> | void }) {
-  const [imports, setImports] = useState<Import[]>(() => known<{ imports: Import[] }>('/import/linear')?.imports ?? [])
+  const [imports, setImports] = useState<Import[]>(() => known<{ imports: Import[] }>(IMPORTS)?.imports ?? [])
   const [source, setSource] = useState<Source>('linear')
-  const [key, setKey] = useState('')
-  const [site, setSite] = useState('')
-  const [email, setEmail] = useState('')
-  const [teams, setTeams] = useState<Team[] | null>(null)
-  const [chosen, setChosen] = useState<Set<string>>(new Set())
-  const [busy, setBusy] = useState(false)
-  const [trouble, setTrouble] = useState<string | null>(null)
+  const [again, setAgain] = useState<Import | null>(null)
 
   /* What the sidebar has to hear: a project made for a team, and an import
      that ended. The worker makes them in another process, whose news does
      not reach this page's socket, so the page says it when it sees it. */
   const seen = useRef<string>('')
   const load = useCallback(async () => {
-    const next = (await ahead<{ imports: Import[] }>('/import/linear')).imports
+    const next = (await ahead<{ imports: Import[] }>(IMPORTS, true)).imports
     setImports(next)
     const now = next
       .map(
@@ -56,64 +43,19 @@ export function ImportFrom({ onChanged }: { onChanged: () => Promise<void> | voi
   useEffect(() => void load().catch(() => {}), [load])
 
   /* While one runs, how far it has got, every few seconds. */
-  const running = imports.some((i) => i.state === 'running')
+  const running = imports.find((i) => i.state === 'running') ?? null
   useEffect(() => {
     if (!running) return
     const t = setInterval(() => void load().catch(() => {}), 3000)
     return () => clearInterval(t)
   }, [running, load])
-
-  /* What each product is asked with: Jira's key is three things. */
-  const said = () =>
-    source === 'jira'
-      ? { site: site.trim(), email: email.trim(), token: key.trim() }
-      : source === 'asana'
-        ? { token: key.trim() }
-        : { key: key.trim() }
-  const ready = key.trim().length >= 20 && (source !== 'jira' || (site.trim() && email.includes('@')))
-
-  async function find() {
-    setBusy(true)
-    setTrouble(null)
-    try {
-      const r = await api<{ teams: Team[] }>(`/import/${source}/${source === 'linear' ? 'teams' : 'projects'}`, {
-        method: 'POST',
-        body: JSON.stringify(said()),
-      })
-      setTeams(r.teams)
-      setChosen(new Set(r.teams.filter((t) => t.issues > 0).map((t) => t.id)))
-    } catch (e) {
-      setTrouble(e instanceof Refused ? e.message : String(e))
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  async function start() {
-    setBusy(true)
-    setTrouble(null)
-    try {
-      await api(`/import/${source}`, { method: 'POST', body: JSON.stringify({ ...said(), teams: [...chosen] }) })
-      setKey('')
-      setSite('')
-      setEmail('')
-      setTeams(null)
-      await load()
-    } catch (e) {
-      setTrouble(e instanceof Refused ? e.message : String(e))
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const field = 'h-8 min-w-px flex-1 rounded-[var(--r-tile)] px-3 text-base outline-none placeholder:text-[var(--ink-3)]'
-  const look = { background: 'var(--sunken)', color: 'var(--ink)' }
-  const label = source === 'jira' ? W.jiraKey : source === 'asana' ? W.asanaKey : W.linearKey
-  const where = source === 'jira' ? W.jiraWhere : source === 'asana' ? W.asanaWhere : W.linearWhere
-  const typed = (set: (v: string) => void) => (e: React.ChangeEvent<HTMLInputElement>) => {
-    set(e.target.value)
-    setTeams(null)
-  }
+  /* A file import running is this page's to send, or to go on with. */
+  /* A file import of this person's running is this page's to send, or to go
+     on with; one somebody else started is only shown, with Stop. */
+  const runningFile = running && fromFile(running.source) && running.mine !== false ? running : null
+  const shown = runningFile?.source ?? source
+  const entry = SOURCES.find((s) => s.key === shown)
+  const Shown = entry?.panel
   return (
     <section data-testid="import-from" className="mt-9 flex flex-col gap-3">
       <SectionHead>{W.head}</SectionHead>
@@ -121,107 +63,27 @@ export function ImportFrom({ onChanged }: { onChanged: () => Promise<void> | voi
         {!running && (
           <div className="px-4 pt-3">
             <Segments<Source>
-              items={[
-                { key: 'linear', label: 'Linear', testId: 'import-linear' },
-                { key: 'jira', label: 'Jira', testId: 'import-jira' },
-                { key: 'asana', label: 'Asana', testId: 'import-asana' },
-              ]}
+              items={SOURCES.map((s) => ({ key: s.key, label: s.label, testId: `import-${s.key}` }))}
               value={source}
               onPick={(next) => {
                 setSource(next)
-                setKey('')
-                setTeams(null)
-                setTrouble(null)
+                setAgain(null)
               }}
             />
           </div>
         )}
-        <div className="flex flex-col gap-1 px-4 py-3">
-          <span className="text-base text-ink">{label}</span>
-          <span className="text-sm" style={{ color: trouble ? 'var(--danger)' : 'var(--ink-3)' }}>
-            {trouble ?? where}
-          </span>
-        </div>
-        {!running && (
-          <form
-            className="flex flex-col gap-2 px-4 pb-3 sm:flex-row sm:flex-wrap sm:items-center"
-            onSubmit={(e) => {
-              e.preventDefault()
-              void find()
+        {Shown && (!running || runningFile) && (
+          <Shown
+            /* A source of its own each: what was typed for one is not left in another. */
+            key={`${shown}:${again?.id ?? ''}`}
+            source={shown}
+            again={again?.source === shown ? again : null}
+            running={runningFile}
+            onStarted={async () => {
+              setAgain(null)
+              await load()
             }}
-          >
-            {source === 'jira' && (
-              <>
-                <input
-                  data-testid="import-site"
-                  name="jira-site"
-                  {...linkField}
-                  aria-label={W.jiraSite}
-                  placeholder="acme.atlassian.net"
-                  value={site}
-                  onChange={typed(setSite)}
-                  className={`${field} w-full sm:w-auto`}
-                  style={look}
-                />
-                <input
-                  data-testid="import-email"
-                  type="email"
-                  name="jira-email"
-                  {...notALogin}
-                  aria-label={W.jiraEmail}
-                  placeholder={W.jiraEmail}
-                  value={email}
-                  onChange={typed(setEmail)}
-                  className={`${field} w-full sm:w-auto`}
-                  style={look}
-                />
-              </>
-            )}
-            <div className="flex min-w-px flex-[2] items-center gap-2">
-              <SecretInput
-                data-testid="import-key"
-                name={`${source}-api-key`}
-                aria-label={source === 'jira' ? W.jiraToken : label}
-                placeholder={source === 'linear' ? 'lin_api_…' : source === 'jira' ? W.jiraToken : '2/…'}
-                value={key}
-                onChange={typed(setKey)}
-                className={field}
-                style={look}
-              />
-              <Button type="submit" data-testid="import-find" disabled={busy || !ready}>
-                {source === 'linear' ? W.findTeams : W.findProjects}
-              </Button>
-            </div>
-          </form>
-        )}
-        {teams && !running && (
-          <>
-            <Hairline inset={16} />
-            {teams.map((t) => (
-              <label key={t.id} className="flex min-h-[44px] cursor-pointer items-center gap-3 px-4">
-                <input
-                  type="checkbox"
-                  data-testid={`import-team-${t.id}`}
-                  checked={chosen.has(t.id)}
-                  onChange={(e) => {
-                    const next = new Set(chosen)
-                    if (e.target.checked) next.add(t.id)
-                    else next.delete(t.id)
-                    setChosen(next)
-                  }}
-                />
-                <span className="min-w-px flex-1 truncate text-base text-ink">
-                  {t.name} <span className="text-ink-3">{t.key}</span>
-                </span>
-                <span className="text-sm tabular-nums text-ink-3">{source === 'asana' ? W.tasks(t.issues) : W.issues(t.issues)}</span>
-              </label>
-            ))}
-            <div className="flex justify-end px-4 py-3">
-              <Button tone="primary" data-testid="import-start" disabled={busy || chosen.size === 0} onClick={() => void start()}>
-                {W.start}
-              </Button>
-            </div>
-          </>
+          />
         )}
         {/* Every one still running, and the last that ended. */}
         {imports
@@ -229,12 +91,13 @@ export function ImportFrom({ onChanged }: { onChanged: () => Promise<void> | voi
           .map((i) => (
             <div key={i.id}>
               <Hairline inset={16} />
+              {i.mine === false && <div className="px-4 pt-3 text-sm text-ink-3">{W.someoneElses}</div>}
               {i.teams.map((t) => {
                 const p = i.progress[t.id]
                 /* How far, as a bar: brought and being read against the
                  product's count — Linear's takes in its archive, so it is a
                  ceiling. */
-                const moving = i.state === 'running' && !p?.done
+                const moving = i.state === 'running' && !p?.done && !i.paused
                 const share = p?.done ? 1 : Math.min(1, ((p?.issues ?? 0) + (p?.reading ?? 0)) / Math.max(t.issues, 1))
                 return (
                   <div
@@ -246,7 +109,13 @@ export function ImportFrom({ onChanged }: { onChanged: () => Promise<void> | voi
                     {/* Brought, not "of": Linear's count of a team's issues
                       takes in what it has archived, which is not brought. */}
                     <span className="text-sm tabular-nums" style={{ color: i.state === 'failed' ? 'var(--danger)' : 'var(--ink-3)' }}>
-                      {p?.done ? W.done : i.state === 'failed' ? (i.error ?? W.failed) : `${W.running} ${W.brought(p?.issues ?? 0)}`}
+                      {p?.done
+                        ? W.done
+                        : i.state === 'failed'
+                          ? (i.error ?? W.failed)
+                          : i.paused
+                            ? W.paused
+                            : `${W.running} ${W.brought(p?.issues ?? 0)}`}
                     </span>
                     {moving && (
                       <span
@@ -276,6 +145,7 @@ export function ImportFrom({ onChanged }: { onChanged: () => Promise<void> | voi
                   </div>
                 )
               })}
+              {i.state !== 'running' && <Report of={i} />}
               {i.state === 'running' && (
                 <div className="flex justify-end px-4 pb-3">
                   <Button
@@ -289,10 +159,26 @@ export function ImportFrom({ onChanged }: { onChanged: () => Promise<void> | voi
                   </Button>
                 </div>
               )}
+              {/* Gone on with: the key asked again, the same choice ticked;
+                 the projects it made are taken up and what came is not
+                 brought twice. */}
+              {i.state === 'failed' && !running && i.mine !== false && SOURCES.some((s) => s.key === i.source) && (
+                <div className="flex justify-end px-4 pb-3">
+                  <Button
+                    data-testid="import-go-on"
+                    onClick={() => {
+                      setSource(i.source)
+                      setAgain(i)
+                    }}
+                  >
+                    {W.goOn}
+                  </Button>
+                </div>
+              )}
             </div>
           ))}
       </Panel>
-      <p className="px-1 text-sm text-ink-3">{source === 'jira' ? W.jiraHint : source === 'asana' ? W.asanaHint : W.linearHint}</p>
+      <p className="px-1 text-sm text-ink-3">{entry?.hint}</p>
     </section>
   )
 }

@@ -1,3 +1,5 @@
+import { AgentMessagesThing } from './agentMessages.jsx'
+import { roomThing } from '../data/agentMessages.js'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { BAR, SAYS } from '../data/words.js'
 import { CHAT as W } from '../words/chat.js'
@@ -143,9 +145,15 @@ export function Chat({
     setRoomId,
     readsAsked,
     readDrawn,
+    unreadHeld,
     heard,
     load,
     older,
+    ahead,
+    place,
+    newer,
+    toPresent,
+    pin,
     beat,
     setBeat,
     typists,
@@ -162,6 +170,7 @@ export function Chat({
     firstNew,
     attach,
     send,
+    delivery,
     head,
     shutThread,
     paneHead,
@@ -173,9 +182,12 @@ export function Chat({
     hitsNext,
     moreHits,
     reach,
+    jumpToDay,
+    toRecent,
     frame,
     beside,
     react,
+    markUnread,
     made,
     canPromote,
     promote,
@@ -223,8 +235,13 @@ export function Chat({
     setRoomId,
     readsAsked,
     readDrawn,
+    unreadHeld,
     heard,
     load,
+    ahead,
+    place,
+    toPresent,
+    pin,
     setBeat,
   })
 
@@ -486,7 +503,7 @@ export function Chat({
   }, [barBox, roomIds, counts, broad])
 
   return (
-    <>
+    <AgentMessagesThing.Provider value={roomId ? roomThing(roomId) : null}>
       {/*
         The room's head inside a project, across the sheet on the project's
         own head, where the tool's bar is — one row, or two when one will
@@ -630,18 +647,25 @@ export function Chat({
             roomId,
             load,
             older,
+            ahead,
+            newer,
+            toPresent,
             room,
             newCount,
             firstNew,
             attach,
             send,
+            delivery,
             openThread,
             asked,
             hits,
             hitsNext,
             moreHits,
             reach,
+            jumpToDay,
+            toRecent,
             react,
+            markUnread,
             made,
             canPromote,
             promote,
@@ -682,6 +706,7 @@ export function Chat({
               onClose={shutThread}
               onSent={() => void load()}
               onReact={react}
+              onUnread={markUnread}
               onPromote={canPromote ? promote : undefined}
               made={made}
               mayDelete={mayDeleteSaid}
@@ -693,6 +718,7 @@ export function Chat({
               onTyping={() => sayTyping(paneHead.id)}
               alsoTo={(room.channel ?? Boolean(room.project_id)) ? `#${roomName(room)}` : roomName(room)}
               atButton={!alone}
+              otherId={alone ? (room.other_id ?? null) : null}
               onAlso={{
                 put: (m) => setMessages((had) => [...had, m].sort((a, b) => a.created_at.localeCompare(b.created_at))),
                 drop: (id) => setMessages((had) => had.filter((m) => m.id !== id)),
@@ -701,7 +727,7 @@ export function Chat({
           </Beside>
         )}
       </div>
-    </>
+    </AgentMessagesThing.Provider>
   )
 }
 

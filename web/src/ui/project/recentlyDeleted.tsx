@@ -5,8 +5,9 @@ import { DOCS as W } from '../../words/docs.js'
 import { ACTIVITY } from '../../words/activity.js'
 import { Icon } from '../glyphs.jsx'
 import { BrandIcon } from '../brandIcons.jsx'
+import { Picture } from '../pictureMark.jsx'
 import { Dialog, DocMark, Hairline, Panel } from '../kit.jsx'
-import { type DocRow, KIND_ICON, KIND_TINT, isImage, isPdf, linkInfo, what } from '../Docs.jsx'
+import { type DocRow, KIND_ICON, KIND_TINT, PDF_TINT, isImage, isPdf, linkInfo, tileOf, what } from '../Docs.jsx'
 
 /**
  * A project's Recently Deleted.
@@ -188,7 +189,7 @@ function Mark({ f }: { f: BinRow }) {
   if (isImage(f) && f.thumb_url)
     return (
       <span className="relative size-12 shrink-0 overflow-hidden bg-sunken" style={{ borderRadius: 'var(--r-row)' }}>
-        <img src={f.thumb_url} alt="" loading="lazy" decoding="async" className="size-full object-cover" />
+        <Picture src={f.thumb_url} loading="lazy" decoding="async" className="size-full object-cover" />
       </span>
     )
   if (where?.brand)
@@ -201,11 +202,7 @@ function Mark({ f }: { f: BinRow }) {
   return (
     <span
       className="flex size-12 shrink-0 items-center justify-center text-base font-semibold"
-      style={{
-        background: where ? 'var(--n-6)' : isPdf(f) ? '#e5483f' : (KIND_TINT[f.kind] ?? 'var(--n-6)'),
-        borderRadius: 'var(--r-row)',
-        color: '#fff',
-      }}
+      style={tileOf(where ? 'var(--n-6)' : isPdf(f) ? PDF_TINT : (KIND_TINT[f.kind] ?? 'var(--n-6)'))}
     >
       {where ? (
         <Icon name="link" size={20} />

@@ -44,6 +44,27 @@ export { asAuth, asAuthEverywhere }
 let tableOwner: postgres.Sql | null = null
 export const asTableOwner = (): postgres.Sql => (tableOwner ??= postgres(process.env.DATABASE_URL!, { max: 2, onnotice: () => {} }))
 
+/*
+ * A queue the whole database shares, worked by one test file at a time.
+ *
+ * GitHub's events wait in one table for every workspace, and the worker's
+ * claim takes whatever is waiting, whoever put it there — rightly, since
+ * in production there is one worker. Test files run side by side, though,
+ * and each applied the queue itself: one file's call took the other's
+ * event, and the other, finding nothing left to claim, read its task
+ * before the first had finished applying it — four failed-deploy notes
+ * of five, a title not yet renamed. Under one lock, whatever is
+ * claimed is applied before anybody else may claim or look, so an event
+ * is done by the time the file that sent it holds the lock, whoever
+ * applied it.
+ */
+export async function alone<T>(queue: string, work: () => Promise<T>): Promise<T> {
+  return asTableOwner().begin(async (tx) => {
+    await tx`select pg_advisory_xact_lock(hashtextextended(${`test-queue:${queue}`}, 0))`
+    return work()
+  }) as Promise<T>
+}
+
 export async function closeDb(): Promise<void> {
   if (tableOwner) await tableOwner.end()
   tableOwner = null

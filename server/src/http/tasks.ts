@@ -1,14 +1,27 @@
 import { Hono, type Context } from 'hono'
 import { z } from 'zod'
-import { BODY_MOST, RichBody } from './body.js'
+import { BODY_MOST, RichBody, staleBody } from './body.js'
 import { applyEdits, EDITS_MOST, EditRefused, WORDS_MOST } from '../mcp/edits.js'
 import { doneBefore, EditIdReused, editHash } from '../editIds.js'
-import { defaultTaskList, ListColor, ListIcon, Priority, Repeat, datesInOrder } from '@tracker/shared-schema'
+import {
+  defaultTaskList,
+  ListColor,
+  ListIcon,
+  Priority,
+  Repeat,
+  RepeatAtInput,
+  SCHEDULE_GAP_MINUTES,
+  datesInOrder,
+  type RepeatAt,
+  zoneOrNull,
+} from '@tracker/shared-schema'
+import { workZoneOf } from '../day.js'
 import { v7 as uuidv7 } from 'uuid'
 import { generateKeyBetween, generateNKeysBetween } from 'fractional-indexing'
 import { withActor, type Tx } from '../db.js'
 import { facedAs, faceLink, linkFor, linkForReader } from '../storage.js'
 import { fenced, markdown, QUOTED, type Linked } from '../prompt.js'
+import { FROM_HOOK_SAID, fromHookLine, fromHookOf } from '../hookTasks.js'
 import { oneLine } from '../text.js'
 import { origin as originOf } from './access.js'
 import { allowIn, type AuthContext } from '../auth/context.js'
@@ -20,11 +33,25 @@ import { roomFor, storageRefusal } from '../ceilings.js'
 import { relationsOf, tellUnblocked, waitingOnNow, type Waiting } from './blocks.js'
 import { makeNext, ruleToStore, takeNextBack, type Finished } from '../repeat.js'
 import { used } from './used.js'
-import { notTaking, notTakenAnswer, type NotTaken } from '../intake.js'
-import { liveStatuses } from '../doing.js'
+import { notTaking, notTakenAnswer, stoppableHere, type NotTaken } from '../intake.js'
+import { liveStatuses, stopsOn } from '../doing.js'
+import { AgentDelivery, pausedOn, pausesOn, runsOfTask } from './runner.js'
+import {
+  BY_PERSON,
+  agentsAmong,
+  capAnswer,
+  maySchedule,
+  nextRealRun,
+  nextRunOf,
+  runNowUntil,
+  scheduleToStore,
+  tooSoon,
+  wakeAgents,
+} from '../schedule.js'
 import { publish } from '../realtime.js'
-import { runsOfTask } from './runner.js'
 import { keptOf, oneAssignee, refusesSeveral, severalAllowed } from '../oneAssignee.js'
+import { passPlan, passesSpent } from '../pipeline.js'
+import { askAboutChain, connectorsOf } from '../questions.js'
 
 type Vars = { ctx: AuthContext }
 export const tasks = new Hono<{ Variables: Vars }>()
@@ -98,15 +125,64 @@ export async function assigneesBelong(
 export async function listTaker(tx: Tx, ctx: AuthContext, projectId: string, listId: string | null | undefined): Promise<string | null> {
   if (!listId) return null
   if (ctx.viaGithub || ctx.viaImport || ctx.board || ctx.feedbackPage) return null
+  /* Not a read-only agent: it can write nothing, so a step of a
+     pipeline it cannot take — the task stays with whoever has it. */
   const [l] = await tx<{ agent_id: string }[]>`
     select l.agent_id from task_list l
-    join agent g on g.actor_id = l.agent_id and g.workspace_id = l.workspace_id and g.deleted_at is null
+    join agent g on g.actor_id = l.agent_id and g.workspace_id = l.workspace_id and g.deleted_at is null and not g.read_only
     where l.id = ${listId} and l.project_id = ${projectId} and l.deleted_at is null and not l.finishes`
   if (!l) return null
   /* Nor from somebody it does not take work from: the task arrives with
      nobody on it. */
   if ((await notTaking(tx, ctx, [l.agent_id])).length) return null
   return (await assigneesBelong(tx, ctx, projectId, [l.agent_id])) ? l.agent_id : null
+}
+
+/** The agents given a task that wait for it to be quiet, as the reader sees them. */
+export async function wakingOn(tx: Tx, taskId: string): Promise<{ agent_id: string; at: string }[]> {
+  const rows = await tx<{ agent_id: string; at: Date }[]>`
+    select agent_id, due_at as at from agent_wake_wait
+    where workspace_id = current_workspace() and task_id = ${taskId} order by due_at, agent_id`
+  return rows.map((r) => ({ agent_id: r.agent_id, at: new Date(r.at).toISOString() }))
+}
+
+/**
+ * "Let them go on", pressed on the question that stopped agents passing a
+ * task between lists:
+ * the person's own move, as if they had carried the task into the list it
+ * is in. The list's agent is given it by the rule a move follows, the
+ * person's hand-off starting the count again; nothing when the list names
+ * no agent now, the agent takes no work from them, or it has the task.
+ */
+export async function passOnAnswered(tx: Tx, ctx: AuthContext, taskId: string): Promise<void> {
+  if (ctx.agent || ctx.viaMcp) return
+  const [t] = await tx<{ project_id: string; list_id: string | null; assignee_ids: string[]; author_id: string }[]>`
+    select project_id, list_id, assignee_ids, author_id from task
+    where id = ${taskId} and deleted_at is null and parent_id is null and completed_at is null
+    for update`
+  if (!t?.list_id || !mayEdit(ctx, t.author_id, t.project_id)) return
+  const taker = await listTaker(tx, ctx, t.project_id, t.list_id)
+  if (!taker) return
+  const plan = await passPlan(tx, ctx, { ...t, list_id: null }, t.list_id, taker)
+  if (!plan) return
+  await tx`update task set assignee_ids = ${plan.next}::uuid[] where id = ${taskId}`
+  const [a] = await tx<{ name: string }[]>`select name from actor where id = ${taker}`
+  await record(tx, ctx, 'task.update', {
+    projectId: t.project_id,
+    objectType: 'task',
+    objectId: taskId,
+    meta: { given_to: a?.name ?? null, given_ids: [taker] },
+  })
+  const who = await doer(tx, ctx.actorId)
+  await notify(tx, ctx, {
+    objectType: 'task',
+    objectId: taskId,
+    assignees: [taker],
+    watchers: false,
+    kind: 'passed',
+    passed: true,
+    whatFor: { assigned: (l) => LINES(l).gaveYou(who(l)) },
+  })
 }
 
 /**
@@ -211,6 +287,9 @@ const Body = z.object({
   /* How it repeats, or null to stop. Stored
      whole: a part left out is read off the due date it is saved with. */
   repeat: Repeat.nullish(),
+  /* The time on it, which wakes the agents on it by itself, or null to take
+     it off. A person's, in a session. */
+  repeat_at: RepeatAtInput.nullish(),
 })
 
 /** A uuid as the database writes one. */
@@ -237,6 +316,8 @@ const listColumns = (tx: Tx) => tx`
              t.priority, t.starts_at, t.ends_at, t.sort_key, t.cycle_id,
              t.completed_at, t.decided_at, t.author_id, t.parent_id, t.updated_at,
              t.created_at, t.repeat,
+             /* The time on it, who set it and when it runs next. */
+             t.repeat_at, t.repeat_by, t.repeat_run_at,
              /* The start of its description as plain words, kept by the
                 database beside the body (migration 332) -- not the body,
                 which a list of ten thousand would carry whole. */
@@ -794,12 +875,23 @@ tasks.post('/projects/:projectId/tasks', async (c) => {
         { starts_on: body.data.starts_on ?? null, due_on: body.data.due_on ?? null },
       )
       const rule = await ruleToStore(tx, ctx, body.data.repeat ?? null, dates.due_on)
+      /* The time on it: beside a rule with days, a person's, and every agent
+         on it taking work from them. */
+      let at: RepeatAt | null = null
+      if (body.data.repeat_at) {
+        if (!rule || rule.from === 'done' || parent) return 'schedule_invalid' as const
+        const may = await maySchedule(tx, ctx, projectId, assignees, null)
+        if (may === 'forbidden') return 'forbidden' as const
+        if (may !== 'ok') return may
+        at = await scheduleToStore(tx, ctx, body.data.repeat_at)
+      }
+      const runAt = at ? nextRunOf(rule, at) : null
       /* A draft it names is named without its title. */
       if (body.data.body) body.data.body = await veilDocrefs(tx, body.data.body)
       await tx`
       insert into task (id, workspace_id, project_id, author_id, parent_id, list_id,
                         title, body, assignee_ids, due_on, starts_on, priority, starts_at, ends_at,
-                        cycle_id, sort_key, repeat)
+                        cycle_id, sort_key, repeat, repeat_at, repeat_run_at)
       values (${id}, ${ctx.workspaceId}, ${projectId}, ${ctx.actorId}, ${parent},
               ${into_list},
               ${body.data.title}, ${body.data.body ? tx.json(body.data.body as never) : null},
@@ -808,7 +900,8 @@ tasks.post('/projects/:projectId/tasks', async (c) => {
               ${body.data.starts_at ?? null}, ${body.data.ends_at ?? null},
               /* Validated and then dropped, as the labels once were: the
                  sprint was in the schema and never in the row. */
-              ${body.data.cycle_id ?? null}, ${sortKey}, ${rule ? tx.json(rule as never) : null})`
+              ${body.data.cycle_id ?? null}, ${sortKey}, ${rule ? tx.json(rule as never) : null},
+              ${at ? tx.json(at as never) : null}, ${runAt})`
       /*
        * The words on it, which this did not write.
        *
@@ -837,6 +930,9 @@ tasks.post('/projects/:projectId/tasks', async (c) => {
         body: said,
         assignees,
         whatFor: { assigned: (l) => LINES(l).gaveYou(who(l)) },
+        /* Made by a person: its agents wait for it to be quiet — it may be
+           the first line of what they are writing. */
+        settle: { since: new Date() },
       })
       /* With who it was given to, by id: an agent's week counts what it
          took from these lines. */
@@ -865,12 +961,21 @@ tasks.post('/projects/:projectId/tasks', async (c) => {
   if (made === 'one_assignee') return c.json(oneAssignee, 422)
   if (isNotTaken(made)) return c.json(notTakenAnswer(made.not_taken), 403)
   if (made === 'part_repeat') return c.json(partRepeats, 400)
+  if (made === 'schedule_invalid') return c.json(scheduleInvalid, 400)
+  if (made === 'by_person') return c.json(BY_PERSON, 403)
+  if (made === 'cap_agent' || made === 'cap_workspace') return c.json(capAnswer(made), 422)
+  if (made === 'forbidden') return c.json(forbidden, 403)
   if (made === 'cycle') return c.json({ error: { code: 'invalid', message: 'That sprint belongs to another project.' } }, 400)
   return made === 'ok' ? c.json({ id, number }, 201) : c.json(missing, 404)
 })
 
 /* A subtask is repeated with its task, never on its own. */
 const partRepeats = { error: { code: 'invalid', message: 'A subtask repeats with its task.' } }
+
+/* A time goes on a task's repeat that has days. */
+const scheduleInvalid = {
+  error: { code: 'invalid', message: 'A time needs the task to repeat on days, not counted from when it’s done.' },
+}
 
 /* One level, from each end. */
 const subtaskNested = { error: { code: 'nested', message: 'A subtask can’t have subtasks.' } }
@@ -1031,7 +1136,25 @@ tasks.get('/tasks/:id', async (c) => {
    * the answer is decided by the first.
    */
   const row = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
-    const [found, steps, time, watched, comments, pictures, pulls, issue, spend, asked, reminded, working, runs] = await Promise.all([
+    const [
+      found,
+      steps,
+      time,
+      watched,
+      comments,
+      pictures,
+      pulls,
+      issue,
+      spend,
+      asked,
+      reminded,
+      working,
+      runs,
+      stops,
+      waking,
+      hook,
+      pauses,
+    ] = await Promise.all([
       tx`
       select t.*, a.name as author_name,
              /* The words on it, with the task rather than behind a second
@@ -1129,10 +1252,30 @@ tasks.get('/tasks/:id', async (c) => {
        Newest first. */
       tx`
       select p.number, p.title, p.url, p.state, p.draft, p.review, p.checks,
-             p.author_login, p.author_avatar, p.head_ref, pt.closes, l.repo_name
+             p.author_login, p.author_avatar, p.head_ref, pt.closes, l.repo_name,
+             /* Its size, whether it conflicts, and who merged it. */
+             p.base_ref, p.additions, p.deletions, p.changed_files, p.mergeable,
+             p.merged_at, mb.name as merged_by_name, p.merged_login,
+             /* Whose branch it is, and whether a fork's — never merged from here. */
+             p.head_label, p.from_fork,
+             /* Whether it is the task's project's live, unstopped
+                repository's, which a merge from here needs — as the
+                merge itself asks it. */
+             (l.deleted_at is null and l.stopped_at is null and l.project_id = p.project_id
+              and l.project_id = (select project_id from task where id = ${id})) as linked,
+             /* After the merge, the latest deploy carrying it in each
+                environment, newest first. */
+             coalesce((
+               select json_agg(json_build_object('environment', d.environment, 'state', d.state, 'url', d.url,
+                                                 'at', d.updated_at) order by d.deployment_id desc)
+               from (select distinct on (x.environment) x.environment, x.state, x.url, x.updated_at, x.deployment_id
+                     from github_deploy_pull dp join github_deploy x on x.id = dp.deploy_id
+                     where dp.pull_id = p.id
+                     order by x.environment, x.deployment_id desc) d), '[]') as deploys
       from github_pull_task pt
       join github_pull p on p.id = pt.pull_id
       join github_link l on l.id = p.link_id
+      left join actor mb on mb.id = p.merged_by
       where pt.task_id = ${id}
       order by p.updated_at desc
       limit 20`,
@@ -1161,12 +1304,34 @@ tasks.get('/tasks/:id', async (c) => {
       /* Its latest runs, so the run block opens whole with the task.
          As the reader, under the run's policy. */
       runsOfTask(tx, ctx, id),
+      /* Who a person stopped on it.
+         As the reader, under the stop's policy. */
+      stopsOn(tx, id),
+      /* The agents given it that wait for it to be quiet.
+         As the reader. */
+      wakingOn(tx, id),
+      /* The incoming webhook that made it, if one did.
+           As the reader. */
+      fromHookOf(tx, ctx.workspaceId, id),
+      /* The agents a person paused on it, and whether the reader may let
+         each continue. As the reader. */
+      pausesOn(tx, ctx, id),
     ])
     const [whole] = found
     if (!whole) return null
+    /* Whether the reader may stop each agent saying it is at it — an agent
+       without a runner; a runner's runs say their own. */
+    const stoppable = await stoppableHere(
+      tx,
+      ctx,
+      working.map((w) => w.agent_id),
+      String((whole as { project_id: string }).project_id),
+    )
     /* What it waits on and what waits on it.
        After the task is known to be there, and as the reader. */
     const related = await relationsOf(tx, id)
+    /* To an agent, the zone its work here is given in. */
+    const [zoned] = ctx.agent ? await tx<{ zone: string | null }[]>`select ${workZoneOf(tx, ctx.actorId, id)} as zone` : []
     /* Not its words drawn out for search: the body is here already, and
        `said` is the index's, not the contract's. */
     const { said: _said, ...t } = whole as Record<string, unknown>
@@ -1185,13 +1350,28 @@ tasks.get('/tasks/:id', async (c) => {
     const feedback = asked[0] ? { email: seesWho ? asked[0].email : null } : null
     const my_reminder = reminded[0] ? { at: reminded[0].at.toISOString() } : null
     return {
-      task: { ...t, subscribed: Boolean(watched[0]), my_reminder, ...related },
+      task: {
+        ...t,
+        subscribed: Boolean(watched[0]),
+        my_reminder,
+        ...related,
+        /* Whether any of what it waits on is not done, on a task not itself
+           done — from the list just read, readable ones only. */
+        blocked: t.completed_at === null && related.blocked_by.some((b) => b.completed_at === null),
+      },
       feedback,
       steps,
       time,
       spend,
-      working,
+      working: working.map((w) => ({ ...w, can_stop: stoppable.has(w.agent_id) })),
       runs,
+      stops,
+      pauses,
+      waking,
+      /* To the agent reading it: whether a person stopped it here. */
+      ...(ctx.agent ? mineStopped(stops, ctx.actorId) : {}),
+      /* And the zone its work here is given in, or null for UTC. */
+      ...(ctx.agent ? { work_zone: zoneOrNull(zoned?.zone) } : {}),
       comments: comments.comments,
       /* Where the comments not carried here start. */
       comments_earlier: comments.earlier,
@@ -1202,6 +1382,7 @@ tasks.get('/tasks/:id', async (c) => {
         pulls,
         issue: issue[0] ? { ...issue[0], url: `https://github.com/${issue[0].repo_name}/issues/${issue[0].number}` } : null,
       },
+      from_hook: hook,
     }
   })
   if (!row) return c.json(missing, 404)
@@ -1264,7 +1445,7 @@ tasks.get('/tasks/:id/prompt', async (c) => {
       /* The day as text: the driver hands a timestamp back as a Date, and
          `.slice` on one made every task with a comment fail to copy. */
       tx<{ id: string; parent_id: string | null; author: string; body: unknown; day: string }[]>`
-        select c.id, c.parent_id, a.name as author, c.body,
+        select c.id, c.parent_id, coalesce(c.said_as, a.name) as author, c.body,
                to_char(c.created_at at time zone 'UTC', 'YYYY-MM-DD') as day
         from comment c join actor a on a.id = c.author_id
         where c.object_type = 'task' and c.object_id = ${id} and c.deleted_at is null
@@ -1279,10 +1460,10 @@ tasks.get('/tasks/:id/prompt', async (c) => {
                 select v from comment c, jsonb_path_query(c.body, '$.**.fileId') v
                 where c.object_type = 'task' and c.object_id = ${id} and c.deleted_at is null) ids(v))`,
     ])
-    return { t, parts, said, stored }
+    return { t, parts, said, stored, hook: await fromHookOf(tx, ctx.workspaceId, id) }
   })
   if (!read) return c.json(missing, 404)
-  const { t, parts, said, stored } = read
+  const { t, parts, said, stored, hook } = read
   const keys = new Map(stored.filter((f) => f.storage_key).map((f) => [f.id, f.storage_key as string]))
   const link = (fileId: string) => {
     const key = keys.get(fileId)
@@ -1305,6 +1486,9 @@ tasks.get('/tasks/:id/prompt', async (c) => {
     `# ${handle}: ${oneLine(t.title)}`,
     `${origin}/${t.workspace_slug}/${t.project_slug}/tasks/${t.number}`,
     oneLine(facts.join(' · ')),
+    /* Made by an incoming webhook: said as that, and the description as a
+       report, not the request of the person it is made as. */
+    ...(hook ? [fromHookLine(oneLine(hook.name), hook.source, hook.for_name ? oneLine(hook.for_name) : null), FROM_HOOK_SAID] : []),
   ]
   const description = markdown(t.body, link, files)
   if (description || said.length) out.push(QUOTED)
@@ -1367,6 +1551,17 @@ const Patch = Body.partial()
     /* The caller's name for these edits: sent again within ten minutes,
        they are answered as the first time and nothing is done (`editIds.ts`). */
     edit_id: z.string().min(1).max(100).optional(),
+    /* A change of the sets rather than the sets, applied on what the task
+       carries under this request's lock. An
+       agent that meant to add one label sent the set it had read, and took
+       off the one a person had put on since. Never beside the whole set. */
+    labels_add: z.array(z.uuid()).max(50).optional(),
+    labels_remove: z.array(z.uuid()).max(50).optional(),
+    assignee_ids_add: z.array(z.uuid()).max(10).optional(),
+    assignee_ids_remove: z.array(z.uuid()).max(50).optional(),
+    /* The `updated_at` the caller read: a whole `body` written on an older
+       read is refused as stale, not written over what people changed since. */
+    base_updated_at: z.iso.datetime({ offset: true }).optional(),
   })
 
 tasks.patch('/tasks/:id', async (c) => {
@@ -1376,6 +1571,13 @@ tasks.patch('/tasks/:id', async (c) => {
   if (!body.success) return c.json({ error: { code: 'invalid' } }, 400)
   if (body.data.edits && body.data.body !== undefined)
     return c.json({ error: { code: 'invalid', message: 'Send a body or edits, not both.' } }, 400)
+  /* A set, or a change of it — never both in one request. */
+  const setsLabels = body.data.labels !== undefined
+  const changesLabels = body.data.labels_add !== undefined || body.data.labels_remove !== undefined
+  const setsPeople = body.data.assignee_ids !== undefined || body.data.assignee_id !== undefined
+  const changesPeople = body.data.assignee_ids_add !== undefined || body.data.assignee_ids_remove !== undefined
+  if ((setsLabels && changesLabels) || (setsPeople && changesPeople))
+    return c.json({ error: { code: 'invalid', message: 'Send the whole set or what to add and take off, not both.' } }, 400)
   /* What the change was, for the operators' counts. */
   const d = body.data
   let replaced: number | undefined
@@ -1385,7 +1587,7 @@ tasks.patch('/tasks/:id', async (c) => {
       ? 'task.move'
       : d.completed !== undefined
         ? 'task.complete'
-        : d.assignee_ids !== undefined || d.assignee_id !== undefined
+        : setsPeople || changesPeople
           ? 'task.assign'
           : 'task.edit',
   )
@@ -1416,11 +1618,14 @@ tasks.patch('/tasks/:id', async (c) => {
           parent_id: string | null
           repeat: unknown
           repeat_next_id: string | null
+          repeat_at: unknown
+          repeat_ran_at: Date | null
+          updated_at: Date
         }[]
       >`
       select author_id, project_id, list_id, assignee_ids, due_on::text as due_on, starts_on::text as starts_on,
              priority, title, body,
-             completed_at, starts_at, ends_at, sort_key, parent_id, repeat, repeat_next_id
+             completed_at, starts_at, ends_at, sort_key, parent_id, repeat, repeat_next_id, repeat_at, repeat_ran_at, updated_at
       from task where id = ${id} and deleted_at is null
       /* Held until this is written: two presses of done at once make one
          next task, not two — the second finds it finished. */
@@ -1428,6 +1633,31 @@ tasks.patch('/tasks/:id', async (c) => {
       if (!row) return 'missing' as const
       if (!mayEdit(ctx, row.author_id, row.project_id)) return 'forbidden' as const
       if (body.data.repeat && row.parent_id) return 'part_repeat' as const
+      /* A whole description written on a read this task has moved past:
+         refused, so a person's change since is not written over unseen.
+         The row's clock, to the millisecond a
+         read gives it, and any other than the one read: the trigger stamps
+         a write with its transaction's start, so one that waited on this
+         lock can land with a clock older than the agent's read. */
+      if (
+        body.data.body !== undefined &&
+        body.data.base_updated_at !== undefined &&
+        row.updated_at.getTime() !== Date.parse(body.data.base_updated_at)
+      )
+        return 'stale' as const
+      /* The sets changed on what the task carries now, under this row's lock. */
+      if (changesPeople) {
+        const off = new Set(body.data.assignee_ids_remove ?? [])
+        body.data.assignee_ids = [...row.assignee_ids.filter((x) => !off.has(x)), ...(body.data.assignee_ids_add ?? [])]
+      }
+      if (changesLabels) {
+        /* The ones a screen draws, as a whole set from a screen would be. */
+        const had = await tx<{ label_id: string }[]>`
+          select tl.label_id from task_label tl join label l on l.id = tl.label_id
+          where tl.task_id = ${id} and l.deleted_at is null and l.project_id = ${row.project_id}`
+        const off = new Set(body.data.labels_remove ?? [])
+        body.data.labels = [...new Set([...had.map((h) => h.label_id).filter((x) => !off.has(x)), ...(body.data.labels_add ?? [])])]
+      }
       /* Its words changed in place, asked after the right: on the body this
          row holds now, which nobody can change until this is written. */
       if (body.data.edits) {
@@ -1457,18 +1687,25 @@ tasks.patch('/tasks/:id', async (c) => {
       /* Only the people new to it are asked about: somebody who has left the
        project since stays on until they are taken off. */
       let assignees = assigneesOf(body.data)
-      /* Moved with nobody on it into a list an agent takes, the request not
-         saying who: given to that agent, as the mover's own assignment.
-         A move that says who is that answer. */
-      if (
-        assignees === undefined &&
-        row.parent_id === null &&
-        row.assignee_ids.length === 0 &&
-        body.data.list_id &&
-        body.data.list_id !== row.list_id
-      ) {
+      /* Moved into a list an agent takes, the request not saying who: given
+         to that agent, as the mover's own assignment, whoever is on it —
+         the agent that moved it and the other lists' agents coming off,
+         people staying.
+         A move that says who is that answer. An agent's move is a pass,
+         counted on the task: past eight since a person last handed it on,
+         it is not given and the people are asked. */
+      let passTo: string | null = null
+      let passesStopped: string | null = null
+      if (assignees === undefined && row.parent_id === null && body.data.list_id && body.data.list_id !== row.list_id) {
         const taker = await listTaker(tx, ctx, row.project_id, body.data.list_id)
-        if (taker) assignees = [taker]
+        const plan = taker ? await passPlan(tx, ctx, row, body.data.list_id, taker) : null
+        if (taker && plan) {
+          if (ctx.agent && (await passesSpent(tx, id))) passesStopped = taker
+          else {
+            assignees = plan.next
+            passTo = taker
+          }
+        }
       }
       const added = (assignees ?? []).filter((x) => !row.assignee_ids.includes(x))
       const removed = assignees ? row.assignee_ids.filter((x) => !assignees.includes(x)) : []
@@ -1589,6 +1826,42 @@ tasks.patch('/tasks/:id', async (c) => {
       /* Whole, read off the date it is saved beside. */
       const rule =
         d.repeat !== undefined ? await ruleToStore(tx, ctx, d.repeat, (d.due_on !== undefined ? d.due_on : row.due_on) ?? null) : undefined
+      /*
+       * The time on it. On a task with a
+       * time, a new time, new days, or an agent put on it is a change of the
+       * schedule, and it is the sender's: `task.schedule` in a session of
+       * their own, every agent on the task as it will be after this taking
+       * work from them, and room under the caps — and from then on the work
+       * is from them (`task_schedule_by`, migration 377). Taking it off, by
+       * the time, the rule or the task, asks no more than editing. Its next
+       * run is worked out again whenever the days or the time change.
+       */
+      const ruleAfter = (rule !== undefined ? rule : (row.repeat as Repeat | null)) ?? null
+      let at: RepeatAt | null | undefined
+      const canonAt = (v: unknown) => (v && typeof v === 'object' ? JSON.stringify(v, Object.keys(v).sort()) : 'null')
+      const ruleChanged = rule !== undefined && canonAt(rule) !== canonAt(row.repeat ?? null)
+      if (d.repeat_at === null) at = null
+      else if (d.repeat_at) {
+        if (!ruleAfter || ruleAfter.from === 'done' || row.parent_id) return 'schedule_invalid' as const
+        const wanted = await scheduleToStore(tx, ctx, d.repeat_at)
+        if (canonAt(wanted) !== canonAt(row.repeat_at ?? null)) at = wanted
+      }
+      /* A rule taken off, or now counted from when it's done, takes the time with it. */
+      if (at === undefined && row.repeat_at && (!ruleAfter || ruleAfter.from === 'done')) at = null
+      const atAfter = at !== undefined ? at : (row.repeat_at ?? null)
+      const agentsAdded = row.repeat_at && added.length ? await agentsAmong(tx, added) : []
+      if (atAfter && (at !== undefined || ruleChanged || agentsAdded.length > 0)) {
+        const may = await maySchedule(tx, ctx, row.project_id, assignees ?? row.assignee_ids, id)
+        if (may === 'forbidden') return 'forbidden' as const
+        if (may !== 'ok') return may
+      }
+      /* Never inside the gap after its last wake, which would skip it: the next run said is the one that runs. */
+      const runAt =
+        at !== undefined || (ruleChanged && atAfter)
+          ? ruleAfter && atAfter
+            ? nextRealRun(ruleAfter, atAfter, row.repeat_ran_at)
+            : null
+          : undefined
       // The board shows age since the last decision rather than since creation,
       // so moving a card is what resets the clock — a card nobody has touched is
       // the one worth seeing.
@@ -1700,7 +1973,11 @@ tasks.patch('/tasks/:id', async (c) => {
           else null end,
         decided_at = case when ${decided} then now() else decided_at end,
         repeat = case when ${rule !== undefined} then ${rule ? tx.json(rule as never) : null}::jsonb
-                      else repeat end
+                      else repeat end,
+        repeat_at = case when ${at !== undefined} then ${at ? tx.json(at as never) : null}::jsonb
+                         else repeat_at end,
+        repeat_run_at = case when ${runAt !== undefined} then ${runAt ?? null}::timestamptz
+                             else repeat_run_at end
       where id = ${id}`
 
       /*
@@ -1785,6 +2062,7 @@ tasks.patch('/tasks/:id', async (c) => {
        re-sorted, and the same rule is not a change. */
       const canon = (v: unknown) => (v && typeof v === 'object' ? JSON.stringify(v, Object.keys(v).sort()) : 'null')
       if (rule !== undefined && canon(rule) !== canon(row.repeat ?? null)) meta.repeat = rule
+      if (at !== undefined && canon(at) !== canon(row.repeat_at ?? null)) meta.repeat_at = at
 
       /*
        * Done makes the next one, undone takes it back.
@@ -1806,13 +2084,15 @@ tasks.patch('/tasks/:id', async (c) => {
           starts_on: string | null
           starts_at: string | null
           ends_at: string | null
+          repeat_at: unknown
         }[]
       >`select completed_at, list_id, repeat, number, title, body, assignee_ids, priority, due_on::text as due_on,
-             starts_on::text as starts_on, starts_at, ends_at
+             starts_on::text as starts_on, starts_at, ends_at, repeat_at
       from task where id = ${id}`
       let nextId: string | null = null
       let withdrawn: string | null = null
-      if (now && row.completed_at === null && now.completed_at !== null && now.repeat && row.parent_id === null) {
+      /* A task with a time stays one task: finishing it makes no next one. */
+      if (now && row.completed_at === null && now.completed_at !== null && now.repeat && !now.repeat_at && row.parent_id === null) {
         const finished: Finished = {
           id,
           project_id: row.project_id,
@@ -1953,12 +2233,16 @@ tasks.patch('/tasks/:id', async (c) => {
                   : meta.wrote
                     ? 'wrote'
                     : undefined
-      const given = added
+      /* The list's agent hears it apart, as a pass of the pipeline. */
+      const given = added.filter((x) => x !== passTo)
       /* Only the names the description did not have: every save of a body
        told everybody named in it again. */
       const before = new Set(mentionedIds(row.body))
       const fresh = meta.wrote ? mentionedIds(d.body).filter((x) => !before.has(x)) : []
       const calledIn = fresh.length ? { type: 'doc', content: fresh.map((x) => ({ type: 'mention', attrs: { id: x } })) } : undefined
+      /* A person giving it while it may still be being written: the agents
+         wait for it to be quiet, from its last change before this one. */
+      const settle = { since: row.updated_at }
       if (what || given.length || calledIn) {
         await notify(tx, ctx, {
           objectType: 'task',
@@ -1969,8 +2253,22 @@ tasks.patch('/tasks/:id', async (c) => {
           watchers: what !== null,
           ...(kind ? { kind } : {}),
           whatFor: { assigned: (l) => LINES(l).gaveYou(who(l)) },
+          settle,
         })
       }
+      if (passTo) {
+        await notify(tx, ctx, {
+          objectType: 'task',
+          objectId: id,
+          assignees: [passTo],
+          watchers: false,
+          kind: 'passed',
+          passed: true,
+          whatFor: { assigned: (l) => LINES(l).gaveYou(who(l)) },
+          settle,
+        })
+      }
+      if (passesStopped) await askAboutChain(tx, ctx, id, await connectorsOf(tx, [ctx.actorId, passesStopped]), 'passes')
       if (Object.keys(meta).length > 0) {
         await record(tx, ctx, 'task.update', {
           projectId: row.project_id,
@@ -2024,6 +2322,8 @@ tasks.patch('/tasks/:id', async (c) => {
         ...(changed ? { task: changed } : {}),
         ...(parts ? { parts } : {}),
         ...(replaced !== undefined ? { replaced } : {}),
+        /* Who waits for it to be quiet now, when anybody was given it. */
+        ...(added.length ? { waking: await wakingOn(tx, id) } : {}),
       }
     }),
   )
@@ -2033,7 +2333,11 @@ tasks.patch('/tasks/:id', async (c) => {
     return c.json({ error: { code: 'not_edited', message: result.not_edited } }, 400)
   if (result === 'missing') return c.json(missing, 404)
   if (result === 'forbidden') return c.json(forbidden, 403)
+  if (result === 'stale') return c.json(staleBody('task'), 409)
   if (result === 'part_repeat') return c.json(partRepeats, 400)
+  if (result === 'schedule_invalid') return c.json(scheduleInvalid, 400)
+  if (result === 'by_person') return c.json(BY_PERSON, 403)
+  if (result === 'cap_agent' || result === 'cap_workspace') return c.json(capAnswer(result), 422)
   if (result === 'labels') return c.json({ error: { code: 'invalid', message: 'That label belongs to another project.' } }, 400)
   if (result === 'assignee') return c.json(notOnIt, 400)
   if (result === 'one_assignee') return c.json(oneAssignee, 422)
@@ -2931,10 +3235,11 @@ tasks.delete('/tasks/:id', async (c) => {
         sort_key: string
         parent_id: string | null
         completed_at: string | null
+        repeat_at: unknown
       }[]
     >`
       select author_id, project_id, title, body, number, assignee_ids, priority, due_on, starts_on, starts_at, ends_at,
-             repeat, list_id, sort_key, parent_id, completed_at
+             repeat, list_id, sort_key, parent_id, completed_at, repeat_at
       from task where id = ${id} and deleted_at is null for update`
     if (!row) return 'missing' as const
     /*
@@ -2974,7 +3279,9 @@ tasks.delete('/tasks/:id', async (c) => {
      * back. Stopping is clearing the rule.
      */
     const nextId =
-      row.repeat && row.parent_id === null && row.completed_at === null
+      /* A task with a time is not a series: deleting it stops it, and
+         putting it back starts it again. */
+      row.repeat && !row.repeat_at && row.parent_id === null && row.completed_at === null
         ? await makeNext(tx, ctx, { ...row, id, list_before: row.list_id, key_before: row.sort_key, list_now: null })
         : null
     /* The one it made, with its parts, as the list draws them — so the
@@ -3036,14 +3343,35 @@ tasks.post('/tasks/:id/restore', async (c) => {
         and (t.id = p.id
              or (t.parent_id = p.id and t.deleted_at = p.deleted_at
                  and t.deleted_by is not distinct from p.deleted_by))`
+      /* The next one its deleting made goes, and the rule comes back with it.
+       A finished one's next was made by finishing it, and stays. */
+      if (row.completed_at === null) await takeNextBack(tx, ctx, id)
+      /* A task with a time starts again from now, rather than running at
+         once for a time that passed while it was gone; one that was paused
+         stays paused until somebody sets the time again. */
+      /* And within the caps, counted again as it comes back: with no room
+         it comes back paused rather than not at all. */
+      const [timed] = await tx<{ repeat: unknown; repeat_at: unknown; repeat_ran_at: Date | null; assignee_ids: string[] }[]>`
+        select repeat, repeat_at, repeat_ran_at, assignee_ids from task where id = ${id} and repeat_at is not null and repeat_run_at is not null`
+      let paused = false
+      /* And only by somebody who may set a time: brought back by a session
+         on a workspace's own domain, which never leaves a schedule running
+         (`NEVER_ON_A_HOST`), it comes back paused — the weekly audit. */
+      if (timed) {
+        const agents = await agentsAmong(tx, timed.assignee_ids)
+        const [room] = await tx<{ room: string }[]>`select task_schedule_room(${id}, ${agents}::uuid[]) as room`
+        const arms = room?.room === 'ok' && allowIn(ctx, 'task.schedule', row.project_id) && Boolean(ctx.sessionId)
+        await tx`update task set repeat_run_at = ${arms ? nextRealRun(timed.repeat, timed.repeat_at, timed.repeat_ran_at) : null} where id = ${id}`
+        paused = !arms
+      }
+      /* Written once what it came back as is known, so a time it came back
+         without leaves a trace: `schedule_paused` in the line's meta. */
       await record(tx, ctx, 'task.create', {
         projectId: row.project_id,
         objectType: 'task',
         objectId: id,
+        ...(paused ? { meta: { schedule_paused: true } } : {}),
       })
-      /* The next one its deleting made goes, and the rule comes back with it.
-       A finished one's next was made by finishing it, and stays. */
-      if (row.completed_at === null) await takeNextBack(tx, ctx, id)
       return 'ok' as const
     }),
   )
@@ -3052,6 +3380,82 @@ tasks.post('/tasks/:id/restore', async (c) => {
   if (result === 'nested' || result === 'invalid_nest') return c.json(subtaskNested, 400)
   if (result === 'has_subtasks') return c.json(hasSubtasks, 400)
   return c.json({ ok: true })
+})
+
+/**
+ * Run now — the agents on a task with a time woken at once, as the person
+ * pressing, as its time would wake them.
+ *
+ * `task.schedule` and editing the task; the agents on it that take work
+ * from the presser are woken, and none that does is `403`. Fifteen
+ * minutes between two wakes of one task, by the clock or by this: sooner
+ * is `429 too_soon`. The run waits for its runner as a scheduled one does:
+ * its wait, or until the next run.
+ */
+tasks.post('/tasks/:id/run', async (c) => {
+  const ctx = c.get('ctx')
+  const id = c.req.param('id')
+  if (!z.uuid().safeParse(id).success) return c.json(missing, 404)
+  const result = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
+    const [t] = await tx<
+      {
+        id: string
+        project_id: string
+        author_id: string
+        assignee_ids: string[]
+        repeat: unknown
+        repeat_at: unknown
+        repeat_run_at: Date | null
+        repeat_ran_at: Date | null
+      }[]
+    >`
+      select id, project_id, author_id, assignee_ids, repeat, repeat_at, repeat_run_at, repeat_ran_at
+      from task where id = ${id} and deleted_at is null and parent_id is null
+      /* Two presses at once: the second waits, then finds it too soon. */
+      for update`
+    if (!t) return 'missing' as const
+    if (!mayEdit(ctx, t.author_id, t.project_id) || !allowIn(ctx, 'task.schedule', t.project_id) || !ctx.sessionId)
+      return 'forbidden' as const
+    if (!t.repeat_at) return 'not_scheduled' as const
+    const agents = await tx<{ actor_id: string }[]>`
+      select actor_id from agent where actor_id = any(${t.assignee_ids}::uuid[]) and deleted_at is null`
+    if (!agents.length) return 'no_agent' as const
+    const refused = await notTaking(
+      tx,
+      ctx,
+      agents.map((a) => a.actor_id),
+    )
+    if (refused.length === agents.length) return { not_taken: refused[0]! }
+    /* Every agent it would wake is paused here: nothing would run, so it
+       says so rather than answering as if it had. */
+    const held = new Set(await pausedOn(tx, ctx, id))
+    if (agents.every((a) => refused.some((n) => n.agent_id === a.actor_id) || held.has(a.actor_id))) return 'paused' as const
+    if (tooSoon(t.repeat_ran_at)) return 'too_soon' as const
+    const now = new Date()
+    /* A next run inside the fifteen minutes from now would be skipped: the
+       one after it is the next that runs, and the one said. A
+       paused schedule stays paused. */
+    const next =
+      t.repeat_run_at && new Date(t.repeat_run_at).getTime() < now.getTime() + SCHEDULE_GAP_MINUTES * 60_000
+        ? nextRealRun(t.repeat, t.repeat_at, now, now.getTime())
+        : t.repeat_run_at
+    await wakeAgents(tx, ctx, t, { for: now, until: runNowUntil(t.repeat_at, now, next), now: true })
+    /* Not a change to the task: its "Last updated" stays (migration 376). */
+    await tx`select set_config('app.schedule_tick', '1', true)`
+    await tx`update task set repeat_ran_at = now(), repeat_run_at = ${next} where id = ${id}`
+    await tx`select set_config('app.schedule_tick', '', true)`
+    return { next }
+  })
+  if (result === 'missing') return c.json(missing, 404)
+  if (result === 'forbidden') return c.json(forbidden, 403)
+  if (result === 'not_scheduled') return c.json({ error: { code: 'invalid', message: 'This task doesn’t run at a time.' } }, 400)
+  if (result === 'no_agent') return c.json({ error: { code: 'invalid', message: 'No agent is on this task.' } }, 400)
+  if (result === 'paused')
+    return c.json({ error: { code: 'conflict', message: 'The agent is paused on this task. Press Continue to let it go on.' } }, 409)
+  if (result === 'too_soon')
+    return c.json({ error: { code: 'too_soon', message: 'It ran less than 15 minutes ago. Try again in a few minutes.' } }, 429)
+  if (isNotTaken(result)) return c.json(notTakenAnswer(result.not_taken), 403)
+  return c.json({ ok: true, next_run_at: result.next ? new Date(result.next).toISOString() : null })
 })
 
 tasks.post('/tasks/:id/comments', async (c) => {
@@ -3069,10 +3473,18 @@ tasks.post('/tasks/:id/comments', async (c) => {
         .max(4)
         .optional(),
       to: z.array(z.uuid()).min(1).max(10).optional(),
+      /* How it reaches an agent at work on the task. */
+      agent_delivery: AgentDelivery.optional(),
+      /* A note, which wakes no agent. */
+      note: z.boolean().optional(),
     })
     .safeParse(await c.req.json().catch(() => ({})))
   if (!body.success) return c.json({ error: { code: 'invalid' } }, 400)
   const { choices, to } = body.data
+  /* A note reaches no agent, so it is neither sent to one at work nor a question. */
+  if (body.data.note && (choices || body.data.agent_delivery)) return c.json({ error: { code: 'invalid' } }, 400)
+  /* A question is asked, not sent to work. */
+  if (choices && body.data.agent_delivery) return c.json({ error: { code: 'invalid' } }, 400)
   /* A question starts a thread, has at most one choice recommended, and
      `to` means nothing without choices. */
   if ((to && !choices) || (choices && (body.data.parent_id || choices.filter((x) => x.recommended).length > 1)))
@@ -3095,7 +3507,11 @@ tasks.post('/tasks/:id/comments', async (c) => {
     body.data.said_as ?? null,
     null,
     choices ? { choices, to: to ?? null } : null,
+    body.data.agent_delivery ?? null,
+    body.data.note === true,
   )
+  if (made === 'restart_refused')
+    return c.json({ error: { code: 'forbidden', message: 'Only someone who can stop this agent here can restart it.' } }, 403)
   if (made === 'nobody_to_ask')
     return c.json({ error: { code: 'nobody_to_ask', message: 'No one who can see this task can be asked.' } }, 409)
   return made && typeof made === 'object' ? c.json(made, 201) : c.json(forbidden, 403)
@@ -3398,6 +3814,10 @@ tasks.get('/projects/:projectId/lists', async (c) => {
                 select 1 from agent g
                 join project_member pm on pm.actor_id = g.actor_id and pm.project_id = l.project_id and pm.deleted_at is null
                 where g.actor_id = l.agent_id and g.deleted_at is null)) as agent_gone,
+              /* Its agent may only read: it takes no step of a
+                 pipeline, so nothing moved here is given to it. */
+              (l.agent_id is not null and exists (
+                select 1 from agent g where g.actor_id = l.agent_id and g.read_only)) as agent_read_only,
               count(t.id)::int as tasks
        from task_list l
        left join task t on t.list_id = l.id and t.deleted_at is null
@@ -3744,3 +4164,9 @@ tasks.delete('/lists/:id', async (c) => {
   }
   return c.json({ ok: true })
 })
+
+/** The reading agent's own stop on a task, as `stopped` — absent when there is none. */
+function mineStopped(stops: { agent_id: string; by_name: string | null; at: string }[], me: string) {
+  const mine = stops.find((s) => s.agent_id === me)
+  return mine ? { stopped: { by_name: mine.by_name, at: mine.at } } : {}
+}

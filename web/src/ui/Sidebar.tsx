@@ -62,6 +62,8 @@ export type Room = {
   /** The project's own name in an address, which a channel's name begins with. */
   project_slug?: string | null
   created_by?: string | null
+  /** When it was made: a project's oldest channel is the one it started with. */
+  created_at?: string
   /** What this reader may do to it: rename and choose its people, throw it
       away, and its incoming webhooks. */
   can?: ('edit' | 'delete' | 'hooks' | 'leave')[]

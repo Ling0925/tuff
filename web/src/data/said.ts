@@ -9,7 +9,7 @@
  */
 import { LABEL } from './tools.js'
 import { asHours } from './hours.js'
-import { dayMonth, CLOCK } from './words.js'
+import { dayMonth, CLOCK, now as tongue } from './words.js'
 import { PRIORITY_SAID, type Priority } from '../ui/kit.jsx'
 import { ALONE, DETAIL, DONE, SAID as WORDS, VERBS } from '../words/said.js'
 import { recall } from './memory.js'
@@ -168,6 +168,9 @@ export function alsoSaid(e: Event): string | null {
   if (e.action === 'task.copied') parts.push(DETAIL.copiedTo(handleIn(m.to_project_id, m.to_number)))
   if (e.action === 'task.move') parts.push(DETAIL.copiedFrom(handleIn(m.from_project_id, m.from_number)))
   if (e.action === 'task.moved') parts.push(DETAIL.copiedTo(handleIn(m.to_project_id, m.to_number)))
+  /* A pull request merged from the task: which, and into what. */
+  if (e.action === 'task.merge' && typeof m.number === 'number')
+    parts.push(said(m.base) ? DETAIL.pullInto(m.number, said(m.base)!) : `#${m.number}`)
   /* The next one of a series names the one it came after, and its date. */
   if (e.action === 'task.repeat') {
     if (typeof m.from_number === 'number') parts.push(DETAIL.repeatedFrom(handleIn(e.project_id, m.from_number)))
@@ -274,8 +277,10 @@ export const clock = (iso: string) => new Date(iso).toLocaleTimeString(CLOCK, { 
 export function verbAlone(e: Event): string {
   const alone = ALONE[which(e)]
   /* French agrees with the thing: a task and an announcement are feminine,
-     a document masculine. */
-  return alone ? alone[e.object_type === 'task' || e.object_type === 'post' ? 1 : 0] : verb(e)
+     a document masculine. Portuguese too, except that an announcement —
+     o comunicado — is masculine there. */
+  const feminine = e.object_type === 'task' || (e.object_type === 'post' && tongue !== 'pt')
+  return alone ? alone[feminine ? 1 : 0] : verb(e)
 }
 
 /**

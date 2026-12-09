@@ -143,7 +143,14 @@ async function issueOf(token: string, kit: Kit, projectId: string, r: { t: Task;
     const name = (a.name ?? 'File').slice(0, 120)
     /* Kept elsewhere — Drive, Dropbox — it is a link in Asana, and stays one there. */
     if (a.host !== 'asana') continue
+    /* *Bring attachments* off: named, not fetched. */
+    if (!kit.files) {
+      missed.push(name)
+      kit.left('files_named')
+      continue
+    }
     const bytes = await download(a)
+    if (!bytes) kit.left('files_withheld')
     const id = bytes ? await kit.put(projectId, fileOf(bytes, 'application/octet-stream', name)) : null
     if (id) files.push(`![${name.replace(/[[\]]/g, '')}](file:${id})`)
     else missed.push(name)

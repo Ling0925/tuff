@@ -236,3 +236,144 @@ test('an entry is changed by whoever may remove it, and the feed says what it wa
   await call(`/api/time/${mine}`, samToken, { method: 'DELETE' })
   assert.equal((await call(`/api/time/${mine}`, samToken, { method: 'PATCH', body: { minutes: 30 } })).status, 404)
 })
+
+/* The sums and the log, asked of a stretch of days. */
+test('the hours are asked of a stretch of days, both ends counted', async () => {
+  const { ctx, workspaceId, token } = await makeOwner()
+  const project = await makeProject(ctx, workspaceId, 'Acme')
+  const t = await task(ctx.actorId, workspaceId, project, 'The work')
+  for (const [minutes, spent_on] of [
+    [15, '2026-10-31'],
+    [30, '2026-11-01'],
+    [45, '2026-11-15'],
+    [60, '2026-11-30'],
+    [90, '2026-12-01'],
+  ] as const)
+    await call('/api/time', token, { method: 'POST', body: { project_id: project, object_type: 'task', object_id: t, minutes, spent_on } })
+
+  const sum = async (q: string) =>
+    ((await call(`/api/time?project=${project}${q}`, token)).body.time as { minutes: number }[]).reduce((n, r) => n + r.minutes, 0)
+  // Without days, every day — as it always was.
+  assert.equal(await sum(''), 240)
+  assert.equal(await sum('&from=2026-11-01&to=2026-11-30'), 135)
+  // An open end either way.
+  assert.equal(await sum('&from=2026-11-30'), 150)
+  assert.equal(await sum('&to=2026-11-01'), 45)
+  // One day is a stretch too.
+  assert.equal(await sum('&from=2026-11-15&to=2026-11-15'), 45)
+
+  const log = await call(`/api/time/entries?project=${project}&from=2026-11-01&to=2026-11-30`, token)
+  assert.equal(log.status, 200, JSON.stringify(log.body))
+  const entries = log.body.entries as { minutes: number; spent_on: string; task_id: string; task_title: string; task_number: number }[]
+  // Newest day first.
+  assert.deepEqual(
+    entries.map((e) => [e.spent_on, e.minutes]),
+    [
+      ['2026-11-30', 60],
+      ['2026-11-15', 45],
+      ['2026-11-01', 30],
+    ],
+  )
+  assert.equal(entries[0]?.task_id, t)
+  assert.equal(entries[0]?.task_title, 'The work')
+  assert.equal(log.body.minutes, 135)
+  assert.deepEqual(
+    (log.body.people as { actor_id: string; minutes: number }[]).map((p) => [p.actor_id, p.minutes]),
+    [[ctx.actorId, 135]],
+  )
+
+  // Not a day, a day that does not exist, and the ends the wrong way round.
+  for (const q of ['&from=Tuesday', '&to=2026-02-30', '&from=2026-12-01&to=2026-11-01']) {
+    assert.equal((await call(`/api/time?project=${project}${q}`, token)).status, 400, q)
+    assert.equal((await call(`/api/time/entries?project=${project}${q}`, token)).status, 400, q)
+  }
+  // The log is always one project's.
+  assert.equal((await call('/api/time/entries', token)).status, 400)
+  assert.equal((await call(`/api/time/entries?project=${project}&cursor=nonsense`, token)).status, 400)
+  assert.equal((await call(`/api/time/entries?project=${project}&limit=0`, token)).status, 400)
+})
+
+test('the time log reads on from a cursor, and one person narrows the entries but not the sums', async () => {
+  const { ctx, workspaceId, token } = await makeOwner()
+  const project = await makeProject(ctx, workspaceId, 'Acme')
+  const t = await task(ctx.actorId, workspaceId, project, 'The work')
+  const sam = await addPerson(ctx, workspaceId, 'member', [project])
+  const samToken = await bearerFor(sam.actorId, workspaceId)
+  // Five of the owner's on two days — two of them on one day, so a page
+  // ends inside a day — and two of Sam's, one on the project itself.
+  for (const spent_on of ['2026-11-02', '2026-11-03', '2026-11-03', '2026-11-04', '2026-11-05'])
+    await call('/api/time', token, {
+      method: 'POST',
+      body: { project_id: project, object_type: 'task', object_id: t, minutes: 60, spent_on },
+    })
+  await call('/api/time', samToken, {
+    method: 'POST',
+    body: { project_id: project, object_type: 'task', object_id: t, minutes: 15, spent_on: '2026-11-03' },
+  })
+  await call('/api/time', samToken, { method: 'POST', body: { project_id: project, minutes: 30, spent_on: '2026-11-04' } })
+
+  const seen: string[] = []
+  let cursor: string | null = null
+  let pages = 0
+  do {
+    const q: string = `/api/time/entries?project=${project}&from=2026-11-01&to=2026-11-30&limit=2${cursor ? `&cursor=${cursor}` : ''}`
+    const r = await call(q, token)
+    assert.equal(r.status, 200, JSON.stringify(r.body))
+    // The sums come with the first page, not with the rest.
+    assert.equal(r.body.people !== undefined, pages === 0)
+    seen.push(...(r.body.entries as { id: string }[]).map((e) => e.id))
+    cursor = (r.body.next_cursor as string | null) ?? null
+    pages += 1
+  } while (cursor && pages < 10)
+  assert.equal(pages, 4)
+  assert.equal(seen.length, 7)
+  assert.equal(new Set(seen).size, 7)
+
+  // Sam's alone: their two entries, the project's own hour named by no task.
+  const theirs = await call(`/api/time/entries?project=${project}&who=${sam.actorId}`, token)
+  const rows = theirs.body.entries as { actor_id: string; task_id: string | null; minutes: number }[]
+  assert.deepEqual(
+    rows.map((e) => [e.minutes, e.task_id]),
+    [
+      [30, null],
+      [15, t],
+    ],
+  )
+  assert.ok(rows.every((e) => e.actor_id === sam.actorId))
+  // The column of people is the whole stretch, the most first.
+  assert.deepEqual(
+    (theirs.body.people as { actor_id: string; minutes: number }[]).map((p) => [p.actor_id, p.minutes]),
+    [
+      [ctx.actorId, 300],
+      [sam.actorId, 45],
+    ],
+  )
+  assert.equal(theirs.body.minutes, 345)
+})
+
+test("the time log is everybody's on the project to read, and nobody's outside it", async () => {
+  const { ctx, workspaceId, token } = await makeOwner()
+  const project = await makeProject(ctx, workspaceId, 'Acme')
+  const elsewhere = await makeProject(ctx, workspaceId, 'Elsewhere')
+  const t = await task(ctx.actorId, workspaceId, project, 'The work')
+  await call('/api/time', token, {
+    method: 'POST',
+    body: { project_id: project, object_type: 'task', object_id: t, minutes: 45, spent_on: '2026-11-03' },
+  })
+
+  // On the project: everybody's, as the task's own read and the sum show it.
+  const sam = await addPerson(ctx, workspaceId, 'member', [project])
+  const samToken = await bearerFor(sam.actorId, workspaceId)
+  const read = await call(`/api/time/entries?project=${project}`, samToken)
+  assert.equal(read.status, 200)
+  assert.equal((read.body.entries as unknown[]).length, 1)
+  assert.equal(read.body.minutes, 45)
+
+  // A project of the same workspace they are not on: not there.
+  assert.equal((await call(`/api/time/entries?project=${elsewhere}`, samToken)).status, 404)
+  // Another workspace's: not there either, and no less so for its owner's token elsewhere.
+  const stranger = await makeOwner()
+  assert.equal((await call(`/api/time/entries?project=${project}`, stranger.token)).status, 404)
+  // A project that does not exist at all answers the same.
+  assert.equal((await call(`/api/time/entries?project=${uuidv7()}`, token)).status, 404)
+})

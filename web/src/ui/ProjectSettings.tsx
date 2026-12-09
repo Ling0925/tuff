@@ -8,8 +8,16 @@ import { pictureFor } from '../data/picture.js'
 import { onHost } from '../data/host.js'
 import { FACTS, HEADS, MAKE, MORE, PROJECT, SAYS, now } from '../data/words.js'
 import { PROJECT_SETTINGS as W } from '../words/projectSettings.js'
+import { TIME_LOG } from '../words/timeLog.js'
+import { warmTimeLog } from './TimeLog.jsx'
 import { TOP_BAR } from '../words/topBar.js'
-import type { FeedbackSettings as FeedbackSettingsRead, PersonInProject, PersonInWorkspace } from '@tracker/shared-schema'
+import type {
+  AiBudget,
+  FeedbackSettings as FeedbackSettingsRead,
+  PersonInProject,
+  PersonInWorkspace,
+  RoomHooks,
+} from '@tracker/shared-schema'
 import { api, stored } from '../data/api.js'
 import { ahead, known } from '../data/ahead.js'
 import { ON_JOINING, rightsFor } from '../data/rights.js'
@@ -42,6 +50,10 @@ import { CycleRow, NewCycle } from './projectSettings/cycles.jsx'
 import { MemberRow, AddMember } from './projectSettings/members.jsx'
 import { CopyProject } from './projectSettings/copyProject.jsx'
 import { EmptyChannels } from './projectSettings/emptyChannels.jsx'
+import { AiBudgetSection } from './projectSettings/aiBudget.jsx'
+import { TaskHooks, keptTaskHooks, warmTaskHooks } from './chat/roomHooks.jsx'
+import { CHANNELS } from '../words/channels.js'
+import type { Room } from './Sidebar.jsx'
 
 /* From the contract — `shared-schema/src/responses.ts`. */
 /* A project's weekend when its answer has not arrived: Saturday and Sunday. */
@@ -69,6 +81,8 @@ export type List = {
       project since. */
   agent_id?: string | null
   agent_gone?: boolean
+  /** That agent may only read, so the list gives it nothing. */
+  agent_read_only?: boolean
 }
 
 /* The four, named where the tabs are named — `web/src/words/tools.ts`. This
@@ -82,7 +96,14 @@ export function ProjectSettings({
   onChanged,
   onGone,
   inviteAway = null,
+  onTimeLog,
+  rooms = [],
 }: {
+  /** Every room this person is in: the project's channels hold its
+      incoming webhooks that create tasks. */
+  rooms?: Room[]
+  /** Opens the time log under these settings. */
+  onTimeLog?: () => void
   project: {
     id: string
     name: string
@@ -144,8 +165,28 @@ export function ProjectSettings({
 
   /* What AI tools reported on its tasks. */
   const [spend, setSpend] = useState<SpendRow[] | null>(() => known<{ spend: SpendRow[] }>(`/spend?project=${project.id}`)?.spend ?? null)
+  /* Its monthly AI budget, read with the rest so the section never arrives
+     after them. False when it could not be read. */
+  const [budget, setBudget] = useState<AiBudget | null | false>(() => known<AiBudget>(`/projects/${project.id}/ai-budget`) ?? null)
 
   const [lists, setLists] = useState<List[] | null>(() => known<{ lists: List[] }>(`/projects/${project.id}/lists`)?.lists ?? null)
+
+  /* Its incoming webhooks that create tasks: kept on its
+     channels, so read from each one whose hooks this person may manage,
+     the oldest first — the one the project started with, where a new one
+     is made. Read with the rest, so the section never arrives after them. */
+  const hookRooms = rooms
+    .filter((r) => r.project_id === project.id && r.channel && r.can?.includes('hooks'))
+    .sort((a, b) => (a.created_at ?? '').localeCompare(b.created_at ?? ''))
+    .map((r) => r.id)
+  const hookRoomsSaid = hookRooms.join(',')
+  const [taskHooks, setTaskHooks] = useState<RoomHooks | null>(() => keptTaskHooks(project.id))
+  useEffect(() => {
+    if (!hookRoomsSaid) return
+    void warmTaskHooks(project.id, hookRoomsSaid.split(','))
+      .then(setTaskHooks)
+      .catch(() => setTaskHooks({ hooks: [], lists: null }))
+  }, [project.id, hookRoomsSaid])
 
   /* Read again when the feedback page added Triage. */
   const [triageBeat, setTriageBeat] = useState(0)
@@ -225,6 +266,13 @@ export function ProjectSettings({
       void ahead<{ spend: SpendRow[] }>(`/spend?project=${project.id}`)
         .then((r) => setSpend(r.spend ?? []))
         .catch(() => setSpend([])),
+    [project.id],
+  )
+  useEffect(
+    () =>
+      void ahead<AiBudget>(`/projects/${project.id}/ai-budget`)
+        .then(setBudget)
+        .catch(() => setBudget(false)),
     [project.id],
   )
 
@@ -334,7 +382,18 @@ export function ProjectSettings({
 
   /* All five, labels and sprints among them: the two left out of this used
      to arrive after the rest and push Hours down as it was read. */
-  if (!members || !hours || !spend || !lists || !labels || !cycles || (tools.includes('tasks') && feedbackRead === null)) return head
+  if (
+    !members ||
+    !hours ||
+    !spend ||
+    budget === null ||
+    !lists ||
+    !labels ||
+    !cycles ||
+    (tools.includes('tasks') && feedbackRead === null) ||
+    (tools.includes('tasks') && hookRooms.length > 0 && taskHooks === null)
+  )
+    return head
 
   return (
     /*
@@ -703,6 +762,24 @@ export function ProjectSettings({
         )}
 
         {/*
+          Incoming webhooks that create tasks, under the lists they put
+          them in — moved here from a channel's settings. For somebody who may make tasks
+          here, or who looks after a hook that does already.
+        */}
+        {tools.includes('tasks') &&
+          hookRooms.length > 0 &&
+          taskHooks &&
+          (Boolean(taskHooks.lists?.length) || taskHooks.hooks.length > 0) && (
+            <section data-testid="project-hooks" className="flex flex-col gap-3">
+              <SectionHead>{CHANNELS.hooks}</SectionHead>
+              <Said>{W.hooksHint}</Said>
+              <Panel>
+                <TaskHooks projectId={project.id} rooms={hookRooms} first={taskHooks} />
+              </Panel>
+            </section>
+          )}
+
+        {/*
           Cycles, under the lists.
           
           A list is where a task *is* and a cycle is *when* — two placements
@@ -819,7 +896,25 @@ export function ProjectSettings({
         </section>
 
         <section className="flex flex-col gap-3">
-          <SectionHead>{HEADS.hours}</SectionHead>
+          <div className="flex items-center justify-between gap-3">
+            <SectionHead>{HEADS.hours}</SectionHead>
+            {onTimeLog && (
+              <button
+                type="button"
+                data-testid="open-time-log"
+                data-control
+                /* Its first page asked while the pointer is on it, so the
+                   page opens whole. */
+                onPointerEnter={() => warmTimeLog(project.id)}
+                onFocus={() => warmTimeLog(project.id)}
+                onClick={onTimeLog}
+                className="inline-flex h-8 shrink-0 items-center rounded-full px-4 text-sm font-medium transition-transform active:scale-[0.97]"
+                style={quietLook}
+              >
+                {TIME_LOG.open}
+              </button>
+            )}
+          </div>
           <Said>{W.hoursHint}</Said>
           {hours.length === 0 ? (
             <Empty>{SAYS.nothingLogged}</Empty>
@@ -880,6 +975,8 @@ export function ProjectSettings({
             </Panel>
           </section>
         )}
+
+        {budget && <AiBudgetSection projectId={project.id} read={budget} onRead={setBudget} />}
 
         {can.includes('project.create') && (
           <section className="flex flex-col gap-3">

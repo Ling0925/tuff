@@ -19,6 +19,19 @@ test('every built-in template is written in French and Chinese too, block for bl
   }
 })
 
+/* The Portuguese, block for block — its words are the translators', and `web/test/portuguese.test.ts` says which are left. */
+test('every built-in template has its Portuguese, block for block', () => {
+  for (const key of DocTemplate.options) {
+    const { en, pt } = DOC_TEMPLATES[key]
+    assert.ok(pt.name && pt.said, key)
+    assert.deepEqual(
+      pt.blocks.map((b) => b[0]),
+      en.blocks.map((b) => b[0]),
+      key,
+    )
+  }
+})
+
 test('a template is the editor’s document, and its placeholders are filled in its words only', () => {
   const { name, body } = templateDoc('report', 'en')
   assert.equal(name, 'Client report {date}')
@@ -34,7 +47,7 @@ test('a template is the editor’s document, and its placeholders are filled in 
   assert.equal(fillTemplate('A {project} B', { date: 'd', project: "$& $` $' $$" }), "A $& $` $' $$ B")
   /* No text is left empty, which a document may not hold. */
   for (const key of DocTemplate.options) {
-    for (const lang of ['en', 'fr', 'zh'] as const) {
+    for (const lang of ['en', 'fr', 'pt', 'zh'] as const) {
       assert.doesNotMatch(JSON.stringify(templateDoc(key, lang).body), /"text":""/)
     }
   }

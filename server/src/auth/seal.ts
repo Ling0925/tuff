@@ -31,11 +31,19 @@ import { env } from '../env.js'
  */
 /** `webhook`: the receiver's own key a webhook sends as `Authorization` (migration 266).
     `mail`: the SMTP password or Resend key Server settings keeps (migration 301).
-    `vapid`: the private half of the push key your own server makes for itself (migration 305). */
-export type Sealing = 'totp' | 'github' | 'webhook' | 'mail' | 'vapid'
+    `vapid`: the private half of the push key your own server makes for itself (migration 305).
+    `hook`: the secret a tool signs what it sends a task hook with (migration 454). */
+export type Sealing = 'totp' | 'github' | 'webhook' | 'mail' | 'vapid' | 'hook'
 
 /** The labels version 0 derived its keys under — unchanged, or nothing old opens. */
-const V0: Record<Sealing, string> = { totp: 'totp-v1', github: 'github-v1', webhook: 'webhook-v1', mail: 'mail-v1', vapid: 'vapid-v1' }
+const V0: Record<Sealing, string> = {
+  totp: 'totp-v1',
+  github: 'github-v1',
+  webhook: 'webhook-v1',
+  mail: 'mail-v1',
+  vapid: 'vapid-v1',
+  hook: 'hook-v1',
+}
 
 /** What a sealing can be opened or made with: the session secret, and the keys at rest. */
 export type Ring = { jwt: string; current: string; previous: string }

@@ -526,21 +526,33 @@ async function mailInvite(
     {
       /* A person's note, not an announcement: "You're invited" is how
            a sale opens, and Gmail reads the subject too. */
-      subject: ['Invitation to join a workspace on Tuff', 'Invitation à rejoindre un espace de travail sur Tuff', '加入 Tuff 工作区的邀请'],
+      subject: [
+        'Invitation to join a workspace on Tuff',
+        'Invitation à rejoindre un espace de travail sur Tuff',
+        'Convite para participar de um espaço de trabalho no Tuff',
+        '加入 Tuff 工作区的邀请',
+      ],
       /* A branded workspace's: the same, with nobody's name — the
          workspace's least of all, which is what a stranger would type
          to look like somebody else. */
-      subjectBranded: ['Invitation to join a workspace', 'Invitation à rejoindre un espace de travail', '加入工作区的邀请'],
-      someone: ['Someone', 'Quelqu’un', '有人'],
-      theirs: ['their workspace', 'son espace de travail', '其工作区'],
+      subjectBranded: [
+        'Invitation to join a workspace',
+        'Invitation à rejoindre un espace de travail',
+        'Convite para participar de um espaço de trabalho',
+        '加入工作区的邀请',
+      ],
+      someone: ['Someone', 'Quelqu’un', 'Alguém', '有人'],
+      theirs: ['their workspace', 'son espace de travail', 'o espaço de trabalho dele', '其工作区'],
       invited: [
         (sender: string, ws: string) => `${sender} invited you to join “${ws}” on Tuff.`,
         (sender: string, ws: string) => `${sender} vous invite à rejoindre « ${ws} » sur Tuff.`,
+        (sender: string, ws: string) => `${sender} convidou você para participar de “${ws}” no Tuff.`,
         (sender: string, ws: string) => `${sender} 邀请你加入 Tuff 上的「${ws}」。`,
       ],
       invitedBranded: [
         (sender: string, ws: string) => `${sender} invited you to join “${ws}”.`,
         (sender: string, ws: string) => `${sender} vous invite à rejoindre « ${ws} ».`,
+        (sender: string, ws: string) => `${sender} convidou você para participar de “${ws}”.`,
       ],
       project: [
         (names: string[]) =>
@@ -552,18 +564,23 @@ async function mailInvite(
             ? `Vous aurez accès au projet « ${names[0]} ».`
             : `Vous aurez accès à ces projets : ${names.map((n) => `« ${n} »`).join(', ')}.`,
         (names: string[]) =>
+          names.length === 1
+            ? `Você terá acesso ao projeto “${names[0]}”.`
+            : `Você terá acesso a estes projetos: ${names.map((n) => `“${n}”`).join(', ')}.`,
+        (names: string[]) =>
           names.length === 1 ? `你将可以访问项目「${names[0]}」。` : `你将可以访问这些项目：${names.map((n) => `「${n}」`).join('、')}。`,
       ],
       expires: [
         (n: number) => `The invitation expires in ${n} ${n === 1 ? 'day' : 'days'}.`,
         (n: number) => `L’invitation expire dans ${n} ${one(n, 'fr') ? 'jour' : 'jours'}.`,
+        (n: number) => `O convite expira em ${n} ${one(n, 'pt') ? 'dia' : 'dias'}.`,
         (n: number) => `邀请将在 ${n} 天后过期。`,
       ],
-      join: ['Accept the invitation', 'Accepter l’invitation', '接受邀请'],
+      join: ['Accept the invitation', 'Accepter l’invitation', 'Aceitar o convite', '接受邀请'],
       /* A branded invitation's foot: the product it was sent with, so a
          letter that opens a password form under a stranger's uploaded logo
          always says whose form it is. */
-      sentWith: ['Sent with Tuff.', 'Envoyé avec Tuff.', '由 Tuff 发送。'],
+      sentWith: ['Sent with Tuff.', 'Envoyé avec Tuff.', 'Enviado com o Tuff.', '由 Tuff 发送。'],
     },
     language,
   )

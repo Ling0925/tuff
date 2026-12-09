@@ -13,7 +13,7 @@ const en = read('en')
 const fr = read('fr')
 const zh = read('zh')
 
-/* The server's test for a reaction, `server/src/http/chat.ts`. */
+/* The server's test for a reaction, `server/src/http/objects.ts` (`Emoji`). */
 const SERVER = /^[\p{Extended_Pictographic}\p{Emoji_Component}‍️⃣]+$/u
 
 test('every emoji offered is one the server takes as a reaction, in every tone', () => {

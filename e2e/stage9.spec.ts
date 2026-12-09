@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test'
+import { test, expect, type APIRequest, type Page } from '@playwright/test'
 import {
   pickType,
   add,
@@ -728,6 +728,12 @@ test('a document can be written into, and says which version it is', async ({ pa
    * looked saved. Press Tab quickly enough and the line was gone. It failed
    * about one run in three and read as a slow test.
    */
+  /* And in and out of the body before a word is typed is no edit either,
+     while the shared editor is still taking the field's place: a new
+     document is stored as `{}` and drawn as one empty paragraph, and that
+     paragraph was written back as a version. */
+  await page.getByTestId('file-body').click()
+  await page.getByTestId('file-name').click()
   await page.getByTestId('file-body').click()
   await page.keyboard.type('The first draft.')
   await page.getByTestId('file-name').click()
@@ -972,7 +978,23 @@ test('the security log can be read by the people who must produce it', async ({ 
   await expect(page.locator('[data-audit]').first()).not.toContainText('login')
 })
 
-test('the sessions this account has open can be seen and ended', async ({ page }) => {
+/**
+ * Another device of this account, signed in beside the browser in a
+ * context of its own, and the id of its line.
+ */
+async function otherDevice(playwright: { request: APIRequest }): Promise<string> {
+  const other = await playwright.request.newContext({ baseURL: 'http://localhost:5180' })
+  const signed = (await (await other.post('/auth/login', { data: { email: account(), password: PASSWORD } })).json()) as {
+    access_token: string
+  }
+  const theirs = (await (
+    await other.get('/api/sessions', { headers: { authorization: `Bearer ${signed.access_token}`, 'x-api-version': '1' } })
+  ).json()) as { sessions: { id: string; current: boolean }[] }
+  await other.dispose()
+  return theirs.sessions.find((s) => s.current)!.id
+}
+
+test('the sessions this account has open can be seen and ended', async ({ page, playwright }) => {
   await login(page)
   await openAccount(page)
 
@@ -985,14 +1007,66 @@ test('the sessions this account has open can be seen and ended', async ({ page }
   await expect(rows.first()).toContainText('This device')
   await expect(rows.first()).toContainText(/Chrome on|Safari on|Firefox on/)
 
-  /* Another device of this account, signed in beside it. */
-  await page.request.post('/auth/login', { data: { email: account(), password: PASSWORD } })
+  /* Another device of this account, signed in beside it. Its line is found
+     and ended by its id: the second line is whoever is newest, and the
+     screen opens on its last answer before the new one moves the lines —
+     the line read as the second was not the one pressed a moment later,
+     and other tests sign this account in beside this one. */
+  const ended = await otherDevice(playwright)
   await page.reload()
-  await expect.poll(() => rows.count(), { timeout: 15_000 }).toBeGreaterThan(1)
-  const before = await rows.count()
-  await rows.nth(1).hover()
-  await rows.nth(1).getByTestId('end-session').click()
-  await expect(rows).toHaveCount(before - 1, { timeout: 15_000 })
+  const line = page.locator(`[data-session="${ended}"]`)
+  await expect(line).toHaveCount(1, { timeout: 15_000 })
+  await line.hover()
+  await line.getByTestId('end-session').click()
+  await expect(line).toHaveCount(0, { timeout: 15_000 })
+  await expect(rows.first()).toHaveAttribute('data-current', 'true')
+})
+
+test('a line ended while the list is still being read stays ended', async ({ page, playwright }) => {
+  /*
+   * The screen opens on the last answer while its own read is on the way,
+   * so a line can be ended before that read is back. The read after the
+   * ending joined it and drew the line again, for good: on a busy server
+   * the test above failed every time and never alone. Here the read is
+   * held by hand until the ending has landed, so it is slow every time.
+   */
+  await login(page)
+  const ended = await otherDevice(playwright)
+  await openAccount(page)
+  const line = page.locator(`[data-session="${ended}"]`)
+  await expect(line).toHaveCount(1, { timeout: 15_000 })
+
+  /* Away and back: the screen opens on what it read, and reads again. */
+  let release: () => void = () => {}
+  const released = new Promise<void>((r) => (release = r))
+  let held: Promise<void> | null = null
+  await page.route('**/api/sessions', async (route) => {
+    if (route.request().method() !== 'GET' || held) return route.fallback()
+    held = (async () => {
+      const answer = await route.fetch()
+      await released
+      await route.fulfill({ response: answer })
+    })()
+    await held
+  })
+  await page.getByTestId('nav-my').click()
+  await openAccount(page)
+  await expect(line).toHaveCount(1, { timeout: 15_000 })
+  await expect.poll(() => held !== null, { timeout: 15_000 }).toBe(true)
+
+  const gone = page.waitForResponse((r) => r.url().includes(`/api/sessions/${ended}`) && r.request().method() === 'DELETE')
+  await line.hover()
+  await line.getByTestId('end-session').click()
+  await gone
+  await expect(line).toHaveCount(0)
+  /* The read sent before the ending lands now, and is not drawn. */
+  const landed = page.waitForEvent('requestfinished', (r) => r.url().endsWith('/api/sessions') && r.method() === 'GET')
+  release()
+  await held
+  await landed
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+  await expect(line).toHaveCount(0)
+  await page.unroute('**/api/sessions')
 })
 
 test('the open tab survives the project list being refetched', async ({ page }) => {
@@ -1973,7 +2047,7 @@ test('a column is as wide as somebody made it, and stays that way', async ({ pag
    * laptop is not a question the team has one of. It never leaves the device.
    */
   const aside = page.locator('aside')
-  const handle = page.locator('[data-resizer="Sidebar Width"]')
+  const handle = page.locator('[data-resizer="Sidebar width"]')
 
   /*
    * And it is not a line down the side of the column.
@@ -7574,7 +7648,16 @@ test('a task opened from My tasks arrives rather than appearing twice', async ({
   await page.locator('[data-open-task]').filter({ hasText: title }).click()
   await expect(page.getByTestId('task-title')).toHaveValue(title, { timeout: 15_000 })
   await page.getByTestId('task-assignees').click()
-  await page.locator('[data-who-pick]').nth(1).click()
+  /* The person signed in, by id: the second row is whoever sorts there,
+     and an agent another test put on Website (`Auditor …`, from
+     `agent-schedule.spec.ts`) sorts before them — the task went to it and
+     never reached My tasks, every time the two shared a studio. */
+  const me = await page.evaluate(async () => {
+    const s = JSON.parse(localStorage.getItem('session') ?? '{}') as { access_token?: string }
+    const r = await fetch('/api/me', { headers: { authorization: `Bearer ${s.access_token}`, 'x-api-version': '1' } })
+    return ((await r.json()) as { actor: { id: string } }).actor.id
+  })
+  await page.locator(`[data-who-menu] [data-who-pick="${me}"]`).click()
   // One person on a task: a pick is the answer and closes the menu.
   // Words on it, so "the body arrived late" is a thing that can be seen.
   await page.locator('.prose-body .ProseMirror').first().click()
@@ -8525,6 +8608,8 @@ test('one bar across the top holds what is about the window, and the column does
   expect(theme).toBeLessThan(me!)
   // On the right of search, not beside the workspace it used to sit under.
   expect(compose).toBeGreaterThan((await page.getByTestId('nav-search').boundingBox())!.x)
+  // With its word on a wide window, by decision: the pencil alone read as editing.
+  await expect(bar.getByTestId('new-anything')).toHaveText('New task')
 
   // The bar is above the column as well as the work: one horizon.
   const seen = (await page.evaluate(
@@ -11739,6 +11824,48 @@ test('a project hears changes again after its socket drops', async ({ page }) =>
 })
 
 /*
+ * A change made through the person's own token — an agent connected over
+ * MCP as them — is news to the open task, not this tab's echo. A word
+ * naming no tab fell back to the person, and the task's Status stayed
+ * where it was until a reload.
+ */
+test('the open task hears a move made through its person’s own token', async ({ page }) => {
+  await login(page)
+  await openProject(page, 'Website')
+  await page.getByTestId('tool-tasks').click()
+  const session = await page.evaluate(() => JSON.parse(localStorage.getItem('session')!).access_token as string)
+  const h = { authorization: `Bearer ${session}`, 'x-api-version': '1' }
+  const projects = (await (await page.request.get('/api/projects', { headers: h })).json()) as { projects: { id: string; name: string }[] }
+  const projectId = projects.projects.find((p) => p.name === 'Website')!.id
+  const { lists } = (await (await page.request.get(`/api/projects/${projectId}/lists`, { headers: h })).json()) as {
+    lists: { id: string; name: string }[]
+  }
+  const title = `Moved by my agent ${Date.now()}`
+  const made = await page.request.post(`/api/projects/${projectId}/tasks`, {
+    headers: { ...h, 'x-tab': 'elsewhere' },
+    data: { title, list_id: lists[0]!.id },
+  })
+  const taskId = ((await made.json()) as { id: string }).id
+  await page.locator('[data-task]').filter({ hasText: title }).click()
+  const facts = page.locator('[data-task-facts]')
+  await expect(facts).toContainText(lists[0]!.name)
+  /* The read the task's own creation set off has come and gone, so the
+     move below is heard by the socket or not at all. */
+  await page.waitForTimeout(1500)
+
+  // The person's own token, as an MCP client holds it: no tab of any window.
+  const token = ((await (await page.request.post('/api/tokens', { headers: h, data: { name: 'My agent' } })).json()) as { token: string })
+    .token
+  const into = lists[1]!
+  const moved = await page.request.patch(`/api/tasks/${taskId}`, {
+    headers: { authorization: `Bearer ${token}`, 'x-api-version': '1' },
+    data: { list_id: into.id },
+  })
+  expect(moved.ok()).toBe(true)
+  await expect(facts).toContainText(into.name, { timeout: 15_000 })
+})
+
+/*
  * And one that went quiet without closing — dropped somewhere in between,
  * so neither end was told. The server says something every twenty-five
  * seconds; a socket that has heard nothing for a minute is opened again.
@@ -13798,8 +13925,20 @@ test('an agent is connected from the plus in Members, opened beside the list, of
   const token = (await shown.getByTestId('agent-token').innerText()).trim()
   await expect(shown.getByTestId('agent-mcp-setup')).toContainText(`claude mcp add --transport http tuff-agent`)
   await expect(shown.getByTestId('agent-mcp-setup')).toContainText(token)
+  // And Tuff's plugin, the other way in for Claude Code, with its token and the steps' own switch.
+  await expect(shown.getByTestId('agent-plugin-setup')).toContainText('claude plugin install tuff@tuff')
+  await expect(shown.getByTestId('agent-plugin-setup')).toContainText(token)
+  // Its token in a file only its person reads, not in every program's environment.
+  await expect(shown.getByTestId('agent-plugin-setup')).toContainText(
+    `rm -f ~/.config/tuff/token && (umask 077 && printf '%s' '${token}' > ~/.config/tuff/token)`,
+  )
+  await expect(shown.getByTestId('agent-plugin-setup')).not.toContainText('export TUFF_AGENT_TOKEN')
+  await expect(shown.getByTestId('agent-steps-on')).toContainText('"send_steps": true')
+  // A second way in to the same Tuff is a second identity the model may pick: said beside the plugin.
+  await expect(shown.getByTestId('agent-plugin-alone')).toContainText('remove that connection first')
   await shown.locator('[data-agent-client="cursor"]').click()
   await expect(shown.getByTestId('agent-mcp-setup')).toContainText('"mcpServers"')
+  await expect(shown.getByTestId('agent-plugin-setup')).toHaveCount(0)
   await expect(shown.getByTestId('agent-prompt')).toContainText('my_tasks')
   await shown.getByRole('button', { name: 'Done' }).click()
   await expect(page.locator('[data-members-column] [data-agent]').filter({ hasText: mcpName })).toContainText('MCP')

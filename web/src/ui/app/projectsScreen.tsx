@@ -19,6 +19,7 @@ export function projectsScreen({
   projects,
   navigate,
   replace,
+  back,
   beneath,
   view,
   rooms,
@@ -35,7 +36,10 @@ export function projectsScreen({
   project,
   reloadRooms,
   canCreate,
-}: Pick<AppState, 'projects' | 'navigate' | 'replace' | 'beneath' | 'view' | 'rooms' | 'loaded' | 'revision' | 'found' | 'notes'> & {
+}: Pick<
+  AppState,
+  'projects' | 'navigate' | 'replace' | 'back' | 'beneath' | 'view' | 'rooms' | 'loaded' | 'revision' | 'found' | 'notes'
+> & {
   me: NonNullable<AppState['me']>
 } & Pick<AppLoad, 'load'> &
   Pick<AppPlace, 'onProject' | 'look' | 'at' | 'key' | 'carriedAt'> &
@@ -194,6 +198,8 @@ export function projectsScreen({
             /* Files' Type filter. */
             type={beneath.view === 'projects' ? (beneath.type ?? null) : null}
             shared={beneath.view === 'projects' ? beneath.shared : undefined}
+            /* The time log under the settings. */
+            timeLog={beneath.view === 'projects' ? beneath.timeLog : undefined}
             onNavigate={(to, how) => {
               /* From the screen underneath, which is this one: a
                    navigation made while the palette is open is a
@@ -237,7 +243,8 @@ export function projectsScreen({
               /* A default the screen settled on — which room the Chat tab
                    opened on — is the same place said more precisely, not a
                    step for back to walk through. */
-              ;(how === 'settle' ? replace : navigate)({
+              /* A close that is a step back from where it was opened. */
+              ;(how === 'settle' ? replace : how === 'back' ? back : navigate)({
                 view: 'projects',
                 projectId: was,
                 ...(tool ? { tool } : {}),
@@ -249,6 +256,9 @@ export function projectsScreen({
                 /* What was shared in the room, only when asked for: any
                    other step in the project closes it. */
                 ...(to.shared && tool === 'messages' ? { shared: to.shared } : {}),
+                /* The time log, only when asked for, with every word of its
+                   narrowing: any other step in the project leaves it. */
+                ...(to.timeLog && tool === 'settings' ? { timeLog: to.timeLog } : {}),
                 ...kept,
               })
             }}

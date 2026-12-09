@@ -29,6 +29,7 @@ import { generateKeyBetween } from 'fractional-indexing'
 import { withActor, type Tx } from '../src/db.js'
 import { registerUser, issueApiToken } from '../src/auth/flows.js'
 import { asOwner, actorFor, makeOperator, ownWorkspace } from './owner.js'
+import { nextRunOf } from '../src/schedule.js'
 import { Right, STARTING_LISTS } from '@tracker/shared-schema'
 
 const EMAIL = 'dev@example.com'
@@ -287,6 +288,10 @@ const TASKS: Task[] = [
   { project: site, by: dev, title: 'Move the journal off the subdomain', column: 'Backlog', dueIn: 19, age: 11 },
   { project: site, by: emily, title: 'Case study: Acme, once it ships', column: 'Backlog', age: 5 },
   { project: site, by: dev, title: 'Take 200 KB of unused font weights off every page', column: 'Done', doneDaysAgo: 3, age: 10 },
+  /* Given to the agent below, with a time on its repeat: it runs every Monday at 09:00. */
+  { project: site, by: dev, title: 'Weekly security audit', column: 'Todo', age: 30,
+    body: ['Run the dependency audit and the OWASP checks against the site, and say on this task what is new since last week.',
+           'Nothing to say is a fine answer. Open a task for anything that needs fixing.'] },
 
   // Redesign — one per screen, in the order somebody meets them.
   { project: redesign, by: dev, column: 'Backlog', age: 12, assignee: dev, title: 'Sign in',
@@ -933,6 +938,152 @@ for (const [reason, type, object, what, minutes, read, by, kind] of NOTES) {
             ${what}, ${read ? at : null}, ${at}, ${at}, ${at}, ${by}, ${kind})`
 }
 await notes.end()
+
+/*
+ * An agent reached by runner, and one run it finished on a task, with its
+ * steps as a runner says them — what the task's run block and the run's
+ * window draw. Written as the owner, as the
+ * notes are: a run is a service record nobody makes by hand, and the app's
+ * role has nothing to insert one with. The agent's actor goes with the
+ * studio, by the orphan sweep, since its only membership is here.
+ */
+const runs = asOwner()
+const runner = uuidv7()
+await runs`insert into actor (id, name) values (${runner}, 'Claude')`
+await runs`
+  insert into membership (id, workspace_id, actor_id, role, joined_at)
+  values (${uuidv7()}, ${ws}, ${runner}, 'member', now())`
+await runs`
+  insert into agent (actor_id, workspace_id, created_by, reach, takes_work_from)
+  values (${runner}, ${ws}, ${dev}, 'runner', 'project')`
+await runs`
+  insert into project_member (id, workspace_id, project_id, actor_id, added_by)
+  values (${uuidv7()}, ${ws}, ${site}, ${runner}, ${dev})`
+const carousel = taskNamed('Cut the carousel on the home page')
+const ran = uuidv7()
+const ranAt = now - 2 * 3600_000
+await runs`
+  insert into agent_run (id, workspace_id, agent_id, project_id, object_type, object_id, reason, by_id, chain,
+                         state, queued_at, started_at, finished_at, machine, cli, cli_version, session_id, model,
+                         tokens_input, tokens_output, tokens_cache_read, tokens_cache_write, cost_usd)
+  values (${ran}, ${ws}, ${runner}, ${site}, 'task'::object_kind, ${carousel}, 'mentioned', ${dev}, 0,
+          'done', ${new Date(ranAt - 5000)}, ${new Date(ranAt)}, ${new Date(ranAt + 281_000)}, 'MacBook-Pro', 'claude',
+          '2.1.332', ${'4b8e1f0a-7c2d-4e9b-a1f3-0d5c6e7f8a9b'}, 'claude-opus-5-5', 182000, 9400, 1210000, 64000, 1.84)`
+type Said = [at: number, kind: string, title: string, tool?: string | null, act?: string | null, path?: string | null, detail?: string]
+const tests = [
+  '> site@1.4.0 test',
+  '> vitest run',
+  '',
+  ' ✓ src/nav/nav.spec.ts (6)',
+  ' ✓ src/cases/cases.spec.ts (9)',
+  ' ✓ src/contact/form.spec.ts (11)',
+  ' ✓ src/footer/footer.spec.ts (3)',
+  ' ❯ src/home/home.spec.ts (8)',
+  '   ✓ renders the hero',
+  '   ✓ links every case study',
+  '   × shows three case studies',
+  '     → expected 5 to be 3',
+  '   ✓ keeps the contact link in view',
+  '   ✓ loads no script past the fold',
+  '',
+  ' Test Files  1 failed | 4 passed (5)',
+  '      Tests  1 failed | 36 passed (37)',
+  '   Duration  4.12s',
+].join('\n')
+const STEPS: Said[] = [
+  [0, 'thought', 'Reading the task and what Dev asked in the thread'],
+  [4, 'tool', 'mcp__tuff__read_task', 'mcp__tuff__read_task'],
+  [11, 'tool', 'Bash — Find where the carousel is used', 'Bash', 'command'],
+  [14, 'tool', 'Read', 'Read', 'read', 'src/home/Carousel.tsx'],
+  [19, 'tool', 'Read', 'Read', 'read', 'src/home/Home.tsx'],
+  [31, 'text', 'The carousel is only on the home page. I’ll put the three case studies in a static grid instead.'],
+  [40, 'tool', 'Edit', 'Edit', 'edit', 'src/home/Home.tsx',
+    '@@ -12,7 +12,7 @@\n-      <Carousel slides={cases} interval={6000} />\n+      <CaseGrid cases={cases.slice(0, 3)} />'],
+  [58, 'tool', 'Write', 'Write', 'edit', 'src/home/CaseGrid.tsx'],
+  [66, 'tool', 'Bash — Remove the carousel and its styles', 'Bash', 'command'],
+  [71, 'tool', 'Bash — Run the type check', 'Bash', 'command', null, '> tsc --noEmit\n\nNo errors.'],
+  [95, 'tool', 'Bash — Run the tests', 'Bash', 'command', null, tests],
+  [128, 'error', 'home.spec.ts: shows three case studies — expected 5 to be 3'],
+  [133, 'thought', 'The test still counts the five slides. It should count the grid’s three cards.'],
+  [140, 'tool', 'Edit', 'Edit', 'edit', 'src/home/home.spec.ts'],
+  [151, 'tool', 'Bash — Run the tests again', 'Bash', 'command', null, ' Test Files  5 passed (5)\n      Tests  37 passed (37)'],
+  [178, 'tool', 'Bash — Build the site', 'Bash', 'command'],
+  [196, 'tool', 'Bash — Screenshot the home page', 'Bash', 'command'],
+  [205, 'tool', 'Read', 'Read', 'read', 'shots/home.png'],
+  [218, 'text', 'The home page shows three case studies in a grid, and the carousel’s script is gone from the bundle.'],
+  [232, 'tool', 'mcp__tuff__comment', 'mcp__tuff__comment'],
+  [251, 'tool', 'Bash — Commit the change', 'Bash', 'command'],
+  [266, 'tool', 'mcp__tuff__update_task', 'mcp__tuff__update_task'],
+  [274, 'text', 'Cut the carousel. The home page now shows three case studies in a grid. Tests and the build pass.',
+    null, null, null,
+    'Cut the carousel. The home page now shows three case studies in a grid. Tests and the build pass.\n\n- Replaced Carousel with CaseGrid on the home page\n- Removed the carousel and its styles\n- Updated home.spec.ts to count three cards'],
+]
+for (const [i, [at, kind, title, tool, act, path, detail]] of STEPS.entries()) {
+  await runs`
+    insert into agent_run_step (run_id, workspace_id, seq, kind, title, detail, at, tool, act, path)
+    values (${ran}, ${ws}, ${i + 1}, ${kind}, ${title}, ${detail ?? null}, ${new Date(ranAt + at * 1000)},
+            ${tool ?? null}, ${act ?? null}, ${path ?? null})`
+}
+await runs.end()
+
+/*
+ * A task with a time on its repeat, given to that agent: the weekly audit,
+ * every Monday at 09:00 in Paris, set by the account, and the runs its time
+ * woke — three that finished and one skipped while the runner was off.
+ * What the task's schedule block and its
+ * runs draw. The time is set as the account, since a time on a repeat is a
+ * person's to set (migration 377); the runs as the owner, as the one above.
+ */
+const audit = taskNamed('Weekly security audit')
+const weekly = { every: 'week', weekdays: [1] }
+const nine = { time: '09:00', zone: 'Europe/Paris' }
+const monday = nextRunOf(weekly, nine)!
+await as(dev, async (tx) => {
+  await tx`
+    update task set assignee_ids = ${[runner]}::uuid[], due_on = ${monday.toISOString().slice(0, 10)},
+                    repeat = ${tx.json(weekly as never)}, repeat_at = ${tx.json(nine as never)}, repeat_run_at = ${monday}
+    where id = ${audit}`
+})
+const audits = asOwner()
+const AUDITS: [weeksAgo: number, state: string, seconds: number, tokens: number, cost: number | null][] = [
+  [4, 'done', 412, 61000, 0.94],
+  [3, 'done', 386, 58000, 0.88],
+  [2, 'failed', 0, 0, null],
+  [1, 'done', 451, 66000, 1.02],
+]
+for (const [weeksAgo, state, seconds, tokens, cost] of AUDITS) {
+  const at = nextRunOf(weekly, nine, now - weeksAgo * 7 * 86_400_000)!
+  const ran = state === 'done'
+  const id = uuidv7()
+  await audits`
+    insert into agent_run (id, workspace_id, agent_id, project_id, object_type, object_id, reason, by_id, chain,
+                           state, queued_at, started_at, finished_at, machine, cli, cli_version, session_id, model,
+                           tokens_input, tokens_output, tokens_cache_read, tokens_cache_write, cost_usd,
+                           scheduled_for, error_code)
+    values (${id}, ${ws}, ${runner}, ${site}, 'task'::object_kind, ${audit}, 'assigned', ${dev}, 0,
+            ${state}, ${at}, ${ran ? new Date(at.getTime() + 4000) : null},
+            ${new Date(at.getTime() + (ran ? 4000 + seconds * 1000 : 3600_000))},
+            ${ran ? 'MacBook-Pro' : null}, ${ran ? 'claude' : null}, ${ran ? '2.1.332' : null}, ${ran ? uuidv7() : null},
+            ${ran ? 'claude-opus-5-5' : null}, ${Math.round(tokens * 0.9)}, ${Math.round(tokens * 0.1)}, 0, 0, ${cost},
+            ${at}, ${ran ? null : 'missed'})`
+  /* The last one's steps, so the block the task opens on has some to show. */
+  if (weeksAgo !== 1) continue
+  const said: Said[] = [
+    [0, 'thought', 'Reading the task and last week’s comment'],
+    [9, 'tool', 'Bash — Audit the dependencies', 'Bash', 'command', null, 'found 0 vulnerabilities'],
+    [96, 'tool', 'Bash — Run the OWASP checks on the contact form', 'Bash', 'command'],
+    [301, 'tool', 'mcp__tuff__comment', 'mcp__tuff__comment'],
+    [318, 'text', 'Nothing new since last week. The contact form still rate-limits and escapes what it is sent.'],
+  ]
+  for (const [i, [after, kind, title, tool, act, path, detail]] of said.entries()) {
+    await audits`
+      insert into agent_run_step (run_id, workspace_id, seq, kind, title, detail, at, tool, act, path)
+      values (${id}, ${ws}, ${i + 1}, ${kind}, ${title}, ${detail ?? null}, ${new Date(at.getTime() + 4000 + after * 1000)},
+              ${tool ?? null}, ${act ?? null}, ${path ?? null})`
+  }
+}
+await audits`update task set repeat_ran_at = ${nextRunOf(weekly, nine, now - 7 * 86_400_000)} where id = ${audit}`
+await audits.end()
 
 console.log(before ? 'Studio:    rebuilt' : 'Studio:    created')
 console.log(`           ${PROJECTS.length} projects, ${ROOMS.length} rooms, ` +

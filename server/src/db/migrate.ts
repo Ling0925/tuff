@@ -44,6 +44,21 @@ export function outsideATransaction(body: string): boolean {
 }
 
 /**
+ * Whether a migration runs outside any transaction block: one that builds
+ * or drops an index `concurrently`, which Postgres refuses inside one — so
+ * a table stays open to writes while a large index is built, as migration
+ * 392 does. Such a file holds that one statement and nothing else (a
+ * string of several is a transaction block too), with `if not exists` or
+ * `if exists` so that running it twice is nothing. Every other file that
+ * cannot share a transaction (`outsideATransaction`) still runs in one of
+ * its own.
+ */
+export function onItsOwn(body: string): boolean {
+  const code = body.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/--[^\n]*/g, ' ')
+  return /\bconcurrently\b/i.test(code)
+}
+
+/**
  * The migrators' lock, asked for until it is free or `wait` runs out.
  * `pg_advisory_lock` would wait inside Postgres, saying nothing, for as
  * long as the other start takes; this says that it waits, and stops.
@@ -126,7 +141,8 @@ export type Pending = {
  * transaction — `create index concurrently`, `alter type … add value` (a
  * value added cannot be used before its transaction commits), `vacuum`,
  * `alter system`, a database made or dropped — puts the run back to one
- * transaction per file. Between files, every deferrable constraint is
+ * transaction per file, and a file that builds an index `concurrently`
+ * runs in none (`onItsOwn`). Between files, every deferrable constraint is
  * checked then and there and put back to how it was declared
  * (`settleConstraints`), as a commit between them would have. A new
  * database is migrated one file at a time, as it always was, and so is the
@@ -180,10 +196,19 @@ export async function migrate(
       applied.push(...pending)
     } else {
       for (const { file, body } of bodies) {
-        await sql.begin(async (tx) => {
-          await tx.unsafe(body)
-          await tx`insert into schema_migration (name) values (${file})`
-        })
+        if (onItsOwn(body)) {
+          /* Not in a transaction block, which `concurrently` refuses: the
+             file's one statement, then the note that it ran. A start that
+             dies between the two runs it again, which `if not exists`
+             makes nothing. */
+          await sql.unsafe(body)
+          await sql`insert into schema_migration (name) values (${file})`
+        } else {
+          await sql.begin(async (tx) => {
+            await tx.unsafe(body)
+            await tx`insert into schema_migration (name) values (${file})`
+          })
+        }
         applied.push(file)
       }
     }

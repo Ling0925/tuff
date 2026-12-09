@@ -167,7 +167,9 @@ export async function upload(key: string, url: string): Promise<{ bytes: ArrayBu
   } catch {
     return null
   }
-  if (u.protocol !== 'https:' || u.hostname !== 'uploads.linear.app') return null
+  /* The origin whole — no other port — and no name or password in it, as
+     ClickUp's and Plane's are read: the key goes with the request. */
+  if (u.origin !== 'https://uploads.linear.app' || u.username || u.password) return null
   const r = await fetch(u, { headers: { authorization: key }, redirect: 'manual', signal: AbortSignal.timeout(30_000) }).catch(() => null)
   if (!r || !r.ok || !r.body) return null
   const type = (r.headers.get('content-type') ?? 'application/octet-stream').split(';')[0]!.trim()

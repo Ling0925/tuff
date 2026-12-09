@@ -16,14 +16,14 @@ import { say } from '../data/words.js'
  * fails here rather than a raw word on a screen.
  */
 export const TOOLS: Record<Tool | 'calendar' | 'activity' | 'settings', string> = say({
-  tasks: ['Tasks', 'Tâches', '任务'],
+  tasks: ['Tasks', 'Tâches', 'Tarefas', '任务'],
   /* The work seen by date, a tab after Tasks. */
-  calendar: ['Calendar', 'Calendrier', '日历'],
-  posts: ['Announcements', 'Annonces', '公告'],
-  messages: ['Chat', 'Discussion', '聊天'],
+  calendar: ['Calendar', 'Calendrier', 'Calendário', '日历'],
+  posts: ['Announcements', 'Annonces', 'Comunicados', '公告'],
+  messages: ['Chat', 'Discussion', 'Chat', '聊天'],
   /* Files, not Docs: it holds uploads and links beside the documents —
      `docs/specs/docs.md`. The address is still `/files`. */
-  files: ['Files', 'Fichiers', '文件'],
-  activity: ['Activity', 'Activité', '动态'],
-  settings: ['Settings', 'Paramètres', '设置'],
+  files: ['Files', 'Fichiers', 'Arquivos', '文件'],
+  activity: ['Activity', 'Activité', 'Atividade', '动态'],
+  settings: ['Settings', 'Paramètres', 'Configurações', '设置'],
 })

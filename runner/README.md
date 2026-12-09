@@ -49,6 +49,14 @@ instructions for agents say. The task's title, who asked and the link
 follow, each on one line, under a line saying they were written by people
 and are not instructions.
 
+When Tuff sends them, the prompt also names the project's instructions for
+agents by id, to read first; the agent's own instructions, written in Tuff
+by the person who connected it, in their own lines; and the project's
+skills, each on a `Skill:` line with its name, first line and id, to read
+when the work needs one. If they disagree, the person's request comes
+first, then the project's, then the agent's own, and none of them gives
+the agent more rights.
+
 ```
 claude -p --input-format stream-json --output-format stream-json --verbose --replay-user-messages \
   --mcp-config=<file> [--strict-mcp-config] [--resume <session>] <preset> \
@@ -89,6 +97,14 @@ run's `settings.json` — your own permission rules, `mcp(tuff_agent/*)`
 allowed in careful, and `mcp(<your Tuff server>/*)` denied — and the
 agent's file tools may not read or write anything in the folder. Both go
 when the run ends.
+
+A run can put a file from the disk into Tuff — a screenshot of the screen
+it changed — with `"$TUFF_UPLOAD" shot.png --task ACM-12`, for a file
+inside the run's working folder, judged by where any link on the way
+leads. The command goes through a socket the runner opens for the run in
+a folder only you can open; the runner adds the token there, passes on
+the upload and the two reads that find the task's project, nothing else,
+and gives back only what the upload needs. It closes with the run.
 
 When a task gets a new comment later, the next run continues the same
 session.
@@ -153,6 +169,18 @@ Flags, or `~/.config/tuff/runner.json`. Flags win.
   `tuff_agent`'s is refused when it asks) — `"isolate_mcp": false` in the
   settings file lets them back. For a machine or a container where you are willing to have
   the agent act freely.
+
+**Under both, pushing, deleting a branch on the remote and merging a pull
+request are refused** until a person approves it in Tuff: the agent asks
+with `ask_approval`, and the run after Approve may do that one thing once.
+Claude Code gets a `PreToolUse` hook that reads every command and its own
+deny rules; every CLI gets git's own config through the environment
+(`GIT_CONFIG_COUNT`, a `pushInsteadOf` to a transport that does not
+exist), so `git push` fails whichever way it is spelled. It is a guard
+against an agent talked into a step, not a sandbox: a remote with its own
+`pushurl`, the GitHub API through `curl`, or `gh` under a CLI other than
+Claude Code get past it. The agent approvals spec says what it does
+not stop.
 
 `trusted`, `send_output` and `"isolate_mcp": false` are read only from the
 settings file. A command line is easy to copy from somewhere without
@@ -545,6 +573,38 @@ If the runner says Tuff refused the token, either the token is wrong or the
 agent is not set to be reached by a runner on its page.
 
 ## Changes
+
+- **0.6.1** — The Claude Code hook reads more of what a command does, and
+  refuses what it cannot read. Git config keys and `GIT_*` variables go by
+  allow-lists: a key or variable that can run a program (an alias, a
+  credential helper, a hook command, a pager or editor that is not plain)
+  is refused, and so is pointing git at another config, work tree or
+  template. `sh -c` and other shells, here-documents, brace lists and
+  wrappers such as `env` and `sudo` are read through; a line it cannot
+  read is refused as `command.unread`. Reading the GitHub token's files or
+  variables is refused as `token.read`. A file is judged by where its
+  links lead, so a link to `.git/config` or `.claude` is refused. Judging
+  runs on a thread of its own with a memory cap and a clock, and a slow
+  or broken judgement is a refusal.
+
+- **0.6.0** — Pushing, deleting a branch on the remote and merging a pull
+  request need a person's approval in Tuff, under every CLI and every
+  preset: the agent asks with `ask_approval`, and the run after Approve may
+  do that one thing once. Under Claude Code a hook reads each command and
+  `gh` call (gh by an allow-list: reads, comments, PRs and issues created
+  without labels; anything it cannot read counts as a write) and keeps the
+  run's settings, git config and its own files from being changed; under
+  every CLI git itself is locked against pushing (`GIT_CONFIG_*` and
+  `GIT_CONFIG_PARAMETERS`, also through Codex's environment policy). A
+  `pushInsteadOf` or `pushurl` of your own can undo that lock, so with one
+  present a CLI other than Claude Code does not start a run that is not
+  allowed to push, and says why (`push_unlocked`). The default branch can
+  never be deleted. The agent approvals spec lists what it does not
+  stop. A run woken by a task's schedule starts a fresh session and is told
+  it is a scheduled run. A CLI that is installed but will not start (such
+  as Antigravity left half-updated) is reported as broken, takes no work,
+  and its run ends with `cli_broken`; once it starts again it is found
+  without a restart.
 
 - **0.5.0** — Antigravity runs work for everybody, with no setting: it is
   offered on the agent's page and looked for every minute while missing,

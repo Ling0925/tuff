@@ -43,7 +43,7 @@
  * they are shown to anybody who would notice.
  */
 
-export type Tongue = 'en' | 'es' | 'fr' | 'zh'
+export type Tongue = 'en' | 'es' | 'fr' | 'pt' | 'zh'
 
 const KEY = 'tongue'
 
@@ -59,7 +59,7 @@ export type Chosen = Tongue | 'system'
 export function readTongue(): Chosen {
   try {
     const v = localStorage.getItem(KEY)
-    return v === 'en' || v === 'es' || v === 'fr' || v === 'zh' ? v : 'system'
+    return v === 'en' || v === 'es' || v === 'fr' || v === 'pt' || v === 'zh' ? v : 'system'
   } catch {
     return 'system'
   }
@@ -71,19 +71,21 @@ export function readTongue(): Chosen {
  * The first two letters only. A browser set to `es-419` or `fr-CA` is asking
  * for Spanish or French, and a product with one Spanish does not need to
  * know which one — matching the whole tag would answer English to most of
- * the people who asked for Spanish.
+ * the people who asked for Spanish. The same for Portuguese: the product's
+ * is Brazil's, and a browser set to `pt-PT` reads it too.
  */
 export function fromSystem(): Tongue {
   try {
     const said = (navigator.language || 'en').slice(0, 2).toLowerCase()
-    return said === 'es' || said === 'fr' || said === 'zh' ? said : 'en'
+    return said === 'es' || said === 'fr' || said === 'pt' || said === 'zh' ? said : 'en'
   } catch {
     return 'en'
   }
 }
 
 /*
- * The languages the product speaks: English and French.
+ * The languages the product speaks: English, French and Brazilian
+ * Portuguese.
  *
  * The Spanish below is still a draft nobody fluent has read, and a product
  * that greets a Madrid browser in a draft looks unfinished to exactly the
@@ -95,27 +97,42 @@ export function fromSystem(): Tongue {
  * from the machine, and taking a language out of it is how one is held
  * back from people who never asked for it.
  */
-const SPOKEN: readonly Tongue[] = ['en', 'fr', 'zh']
+const SPOKEN: readonly Tongue[] = ['en', 'fr', 'pt', 'zh']
+/* Portuguese is spoken to whoever chooses it and not yet heard from a
+   browser: the translation is the machines' until a native speaker has
+   read it. Chinese is this fork's own language and is heard. */
 const HEARD: readonly Tongue[] = ['en', 'fr', 'zh']
+
+/** The languages with a spelling of their own on the public site, `/fr/…` and `/pt/…`. */
+export const SITE_TONGUES = ['fr', 'pt'] as const
+export type SiteTongue = (typeof SITE_TONGUES)[number]
+const PREFIX = /^\/(fr|pt)(?=\/|$)/
 
 /** The public site's pages in English: the landing, Help, the comparisons, the legal pages, what changed, the download. */
 const SITE_PAGE = /^\/(welcome|pricing|about|download|compare|alternatives|for|help|privacy|terms|refunds|changelog)(\/|$)/
 
 /**
  * The language a page of the public site is in, which is its address's —
- * `/fr/…` French, the rest English — whoever reads it and whatever they
+ * `/fr/…` French, `/pt/…` Portuguese, the rest English — whoever reads it
+ * and whatever they
  * chose: a link to a page is a link to the words on it, and a search
  * engine has to find the same page at the same address every time. Null
  * for the app's own screens, which speak what the person chose.
  *
- * `/` and `/fr` are the landing only for somebody with no session; for
- * anybody else they are the app.
+ * `/`, `/fr` and `/pt` are the landing only for somebody with no session;
+ * for anybody else they are the app.
  */
 export function siteTongue(path: string, signedIn: boolean): Tongue | null {
-  if (path === '/' || path === '/fr' || path === '/fr/') return signedIn ? null : path === '/' ? 'en' : 'fr'
-  if (/^\/fr\//.test(path)) return 'fr'
+  if (path === '/') return signedIn ? null : 'en'
+  const front = /^\/(fr|pt)\/?$/.exec(path)
+  if (front) return signedIn ? null : (front[1] as SiteTongue)
+  const spelled = /^\/(fr|pt)\//.exec(path)
+  if (spelled) return spelled[1] as SiteTongue
   return SITE_PAGE.test(path) ? 'en' : null
 }
+
+/** An address without its language: `/pt/help/chat` is `/help/chat`, `/fr` is `/`. */
+export const bareOf = (path: string): string => path.replace(PREFIX, '') || '/'
 
 /* Whether this browser holds a session — read here rather than from
    `api.ts`, which reads this module. The same key. */
@@ -186,13 +203,13 @@ export function herePath(): string {
 }
 
 /**
- * The same page of the public site in the other language: `/compare/notion`
- * and `/fr/compare/notion`, `/` and `/fr`.
+ * The same page of the public site in another language: `/compare/notion`,
+ * `/fr/compare/notion` and `/pt/compare/notion`; `/`, `/fr` and `/pt`.
  */
 export function inTongue(path: string, to: Tongue): string {
-  const bare = path.replace(/^\/fr(?=\/|$)/, '') || '/'
-  if (to !== 'fr') return bare
-  return bare === '/' ? '/fr' : `/fr${bare}`
+  const bare = bareOf(path)
+  if (to !== 'fr' && to !== 'pt') return bare
+  return bare === '/' ? `/${to}` : `/${to}${bare}`
 }
 
 /**
@@ -204,10 +221,10 @@ export function inTongue(path: string, to: Tongue): string {
 export const APP_STORE = 'https://apps.apple.com/app/id6827503722'
 
 export function site(path: string): string {
-  if (now !== 'fr') return path
+  if (now !== 'fr' && now !== 'pt') return path
   const [bare, hash] = path.split('#') as [string, string | undefined]
   if (bare === '' || (bare !== '/' && !SITE_PAGE.test(bare))) return path
-  return `${inTongue(bare, 'fr')}${hash !== undefined ? `#${hash}` : ''}`
+  return `${inTongue(bare, now)}${hash !== undefined ? `#${hash}` : ''}`
 }
 
 /** The bar across the top, and what hangs off it. */
@@ -218,10 +235,10 @@ const BARS = {
     reply: 'Reply',
     close: 'Close',
     openTheNavigation: 'Open the navigation',
-    sidebarWidth: 'Sidebar Width',
-    toolsWidth: 'Tools Width',
-    besideWidth: 'Conversation Width',
-    threadWidth: 'Thread Width',
+    sidebarWidth: 'Sidebar width',
+    toolsWidth: 'Tools width',
+    besideWidth: 'Conversation width',
+    threadWidth: 'Thread width',
   },
   es: {
     search: 'Buscar',
@@ -244,6 +261,17 @@ const BARS = {
     toolsWidth: 'Largeur des outils',
     besideWidth: 'Largeur de la conversation',
     threadWidth: 'Largeur du fil',
+  },
+  pt: {
+    search: 'Pesquisar',
+    send: 'Enviar',
+    reply: 'Responder',
+    close: 'Fechar',
+    openTheNavigation: 'Abrir a navegação',
+    sidebarWidth: 'Largura da barra lateral',
+    toolsWidth: 'Largura das ferramentas',
+    besideWidth: 'Largura da conversa',
+    threadWidth: 'Largura do tópico',
   },
   zh: {
     search: '搜索',
@@ -289,6 +317,16 @@ const PLACESES = {
     findOrMakeOne: 'Trouver ou créer une étiquette',
     findSomebody: 'Trouver quelqu’un',
     findASprint: 'Trouver un sprint',
+  },
+  pt: {
+    myTasks: 'Minhas tarefas',
+    members: 'Pessoas e agentes',
+    project: 'Projeto',
+    startAConversation: 'Iniciar uma conversa',
+    goAnywhere: 'Pesquise ou vá para um projeto ou uma tela',
+    findOrMakeOne: 'Encontrar ou criar uma etiqueta',
+    findSomebody: 'Encontrar alguém',
+    findASprint: 'Encontrar um sprint',
   },
   zh: {
     myTasks: '我的任务',
@@ -379,6 +417,31 @@ const MAKES = {
     message: 'Message',
     cycleExample: 'Ajouter un sprint',
   },
+  pt: {
+    newTask: 'Nova tarefa',
+    newProject: 'Novo projeto',
+    newPost: 'Novo comunicado',
+    newDocument: 'Novo documento',
+    newFolder: 'Nova pasta',
+    newToken: 'Novo token',
+    newWebhook: 'Novo webhook',
+    addTask: 'Adicionar tarefa',
+    addLink: 'Adicionar link',
+    addAList: 'Adicionar uma lista',
+    addALabel: 'Adicionar uma etiqueta',
+    addSomebody: 'Adicionar alguém',
+    attachAFile: 'Anexar um arquivo',
+    callItWhatItIs: 'Dê um nome',
+    whatIsItAbout: 'Sobre o que é?',
+    whatIsThisAbout: 'Sobre o que é isto?',
+    whatIsItFor: 'Para que serve?',
+    whatGoesInIt: 'O que vai nele?',
+    nameForTheCopy: 'Nome da cópia',
+    subTaskTitle: 'Título da subtarefa',
+    writeItHere: 'Escreva aqui.',
+    message: 'Mensagem',
+    cycleExample: 'Adicionar um sprint',
+  },
   zh: {
     newTask: '新建任务',
     newProject: '新建项目',
@@ -444,6 +507,18 @@ const FACTSES = {
     addADescription: 'Ajouter une description',
     addDescription: 'Ajouter une description…',
   },
+  pt: {
+    assignee: 'Responsável',
+    priority: 'Prioridade',
+    labels: 'Etiquetas',
+    due: 'Prazo',
+    start: 'Início',
+    starts: 'Início',
+    cycle: 'Sprint',
+    role: 'Função',
+    addADescription: 'Adicionar uma descrição',
+    addDescription: 'Adicionar descrição…',
+  },
   zh: {
     assignee: '负责人',
     priority: '优先级',
@@ -477,6 +552,12 @@ const PROJECTS = {
     itsColour: 'Couleur',
     copyThisProject: 'Copier ce projet',
     workspaceName: 'Nom de l’espace de travail',
+  },
+  pt: {
+    itsMark: 'Ícone',
+    itsColour: 'Cor',
+    copyThisProject: 'Copiar este projeto',
+    workspaceName: 'Nome do espaço de trabalho',
   },
   zh: {
     itsMark: '图标',
@@ -533,6 +614,21 @@ const WRITINGS = {
     source: 'Source',
     addBlock: 'Ajouter un bloc',
   },
+  pt: {
+    bold: 'Negrito',
+    italic: 'Itálico',
+    underline: 'Sublinhado',
+    strike: 'Tachado',
+    code: 'Código',
+    link: 'Link',
+    quote: 'Citação',
+    heading: 'Título',
+    subheading: 'Subtítulo',
+    bulleted: 'Com marcadores',
+    numbered: 'Numerada',
+    source: 'Código-fonte',
+    addBlock: 'Adicionar um bloco',
+  },
   zh: {
     bold: '粗体',
     italic: '斜体',
@@ -581,6 +677,16 @@ const ACTSES = {
     list: 'Liste',
     close: 'Fermer',
     moveToProject: 'Déplacer vers un projet…',
+  },
+  pt: {
+    edit: 'Editar',
+    delete: 'Excluir',
+    duplicate: 'Duplicar',
+    undo: 'Desfazer',
+    view: 'Visualização',
+    list: 'Lista',
+    close: 'Fechar',
+    moveToProject: 'Mover para o projeto…',
   },
   zh: {
     edit: '编辑',
@@ -709,6 +815,42 @@ const HEADINGS = {
     none: 'Aucune',
     noCycle: 'Sans sprint',
     importing: 'Importer',
+  },
+  pt: {
+    tasks: 'Tarefas',
+    activity: 'Atividade',
+    settings: 'Configurações',
+    tools: 'Ferramentas',
+    lists: 'Listas',
+    cycles: 'Sprints',
+    comments: 'Comentários',
+    replies: 'Respostas',
+    projects: 'Projetos',
+    everyProject: 'Todos os projetos',
+    notifications: 'Notificações',
+    tokens: 'Tokens',
+    webhooks: 'Webhooks',
+    hours: 'Horas',
+    bin: 'Lixeira',
+    archived: 'Arquivados',
+    mentionedIn: 'Mencionado em',
+    whoIsOnIt: 'Pessoas',
+    theProject: 'O projeto',
+    useAsATemplate: 'Usar como modelo',
+    archiveAndDelete: 'Arquivar e excluir',
+    securityLog: 'Registro de auditoria',
+    signedIn: 'Sessões ativas',
+    signIn: 'Entrar',
+    signOut: 'Sair',
+    newWorkspace: 'Novo espaço de trabalho',
+    invitationsOut: 'Convites pendentes',
+    onThem: 'Tarefas abertas',
+    messageSomebody: 'Enviar mensagem a alguém',
+    quietFrom: 'Silêncio a partir de',
+    nobody: 'Ninguém',
+    none: 'Nenhuma',
+    noCycle: 'Sem sprint',
+    importing: 'Importar',
   },
   zh: {
     tasks: '任务',
@@ -907,6 +1049,56 @@ const MOREY = {
     newTaskTip: 'Nouvelle tâche — c',
     make: 'Créer',
   },
+  pt: {
+    addCycle: 'Adicionar sprint',
+    addSubTask: 'Adicionar uma subtarefa',
+    addSomebody: 'Adicionar alguém',
+    allFiles: 'Todos os arquivos',
+    allOfIt: 'Tudo',
+    archive: 'Arquivar',
+    assign: 'Atribuir',
+    assigned: 'Atribuída',
+    backToTheLetter: 'Remover foto',
+    backToTheChannel: 'Voltar ao canal',
+    backToTheMark: 'Remover imagem',
+    backToTheProject: 'Voltar ao projeto',
+    cancel: 'Cancelar',
+    clear: 'Limpar',
+    create: 'Criar',
+    deleteTask: 'Excluir tarefa',
+    duplicateTask: 'Duplicar tarefa',
+    subscribe: 'Seguir',
+    subscribed: 'Seguindo',
+    history: 'Histórico',
+    language: 'Idioma',
+    logTime: 'Registrar tempo',
+    makeALink: 'Criar um link',
+    makeATask: 'Criar uma tarefa',
+    markAllRead: 'Marcar tudo como lido',
+    newChannel: 'Novo canal',
+    openTheFile: 'Abrir o arquivo',
+    save: 'Salvar',
+    putItBack: 'Desarquivar',
+    remove: 'Remover',
+    removeTheList: 'Remover a lista',
+    reset: 'Redefinir',
+    seeTheProjects: 'Ver seus projetos',
+    setUp: 'Configurar',
+    showMeOne: 'Enviar um teste',
+    status: 'Status',
+    upload: 'Fazer upload',
+    watching: 'Seguindo',
+    yourPicture: 'Sua foto',
+    profile: 'Perfil',
+    subTasks: 'Subtarefas',
+    twoFactor: 'Autenticação de dois fatores',
+    loading: 'Carregando…',
+    pickAPerson: 'Escolher alguém…',
+    onlyHere: 'Somente neste dispositivo.',
+    searchTip: 'Pesquisar — ⌘K',
+    newTaskTip: 'Nova tarefa — c',
+    make: 'Criar',
+  },
   zh: {
     addCycle: '添加迭代',
     addSubTask: '添加子任务',
@@ -1096,6 +1288,47 @@ const SAYSES = {
     chat: 'Discussion',
     time: 'Temps',
   },
+  pt: {
+    nothingHereYet: 'Nada aqui ainda.',
+    nobodyByThatName: 'Ninguém encontrado.',
+    deleted: 'Excluída',
+    sortedBy: 'Ordenado por',
+    nothingPostedYet: 'Nenhum comunicado ainda.',
+    nothingSaidYet: 'Nenhuma mensagem ainda.',
+    nothingLogged: 'Nenhum tempo registrado ainda.',
+    nothingWaiting: 'Nenhuma notificação.',
+    nothingYet: 'Nada ainda.',
+    nothingOpenHere: 'Nenhuma tarefa aberta aqui.',
+    nothingHappenedHere: 'Nenhuma atividade ainda.',
+    noProjectsYet: 'Nenhum projeto ainda.',
+    noConversations: 'Nenhuma conversa.',
+    noChannelHere: 'Nenhum canal aqui.',
+    noLabelsYet: 'Nenhuma etiqueta ainda.',
+    noneYet: 'Nenhum ainda.',
+    none: 'Nenhum.',
+    pickSomebody: 'Escolha alguém para ver o perfil.',
+    whenSomethingNeedsYou: 'Quando algo precisar de você, vai aparecer aqui.',
+    projectNotHere: 'Projeto não encontrado.',
+    mayBeInAnother: 'Talvez tenha sido excluído ou esteja em outro projeto.',
+    mayBeOneYouAreNotOn: 'Talvez tenha sido excluído ou você não tenha acesso.',
+    clearedOutAfterThirty: 'Os projetos daqui são excluídos permanentemente após 30 dias.',
+    copyItNow: 'Copie agora. Você não vai vê-lo de novo.',
+    singleUse: 'Funciona uma vez e expira. Você não vai vê-lo de novo.',
+    couldNotMakeIt: 'Não foi possível criar. Tente novamente.',
+    addToAuthenticator:
+      'Escaneie este código com seu app autenticador, ou adicione a chave abaixo dele, e digite o código de 6 dígitos que ele mostrar.',
+    everyDeliverySigned: 'Cada entrega é assinada. A assinatura cobre o horário, o ID e o corpo.',
+    tooBigToSend: 'grande demais para enviar',
+    people: 'Pessoas',
+    storage: 'Armazenamento',
+    browserWouldNotDraw: 'Seu navegador não a exibiu. As notificações não são mais permitidas para este site.',
+    nothingToDrawWith: 'Ative as notificações primeiro.',
+    tellMeAboutChat: 'Também me notificar sobre mensagens do chat',
+    enterToKeep: 'Enter para salvar · Esc para cancelar',
+    nothingIsNumber: 'Nada aqui tem o número',
+    chat: 'Chat',
+    time: 'Tempo',
+  },
   zh: {
     nothingHereYet: '这里还没有内容。',
     nobodyByThatName: '没有找到成员。',
@@ -1142,29 +1375,53 @@ const SAYSES = {
 export const now = tongue()
 
 /**
+ * Which of a tuple `[en, fr, pt, zh]` this page reads. The dormant Spanish
+ * reads the English, as it always has outside its own dictionaries.
+ */
+export const AT: 0 | 1 | 2 | 3 = now === 'fr' ? 1 : now === 'pt' ? 2 : now === 'zh' ? 3 : 0
+
+/** The page's language as `<html lang>`, `hreflang` and a feed name it: the Portuguese is Brazil's. */
+export const HTML_LANG = now === 'fr' ? 'fr' : now === 'pt' ? 'pt-BR' : now === 'zh' ? 'zh-CN' : 'en'
+
+/**
+ * Portuguese not written yet: the English, standing in the third place of a
+ * triple until a translator replaces the whole call with the Portuguese.
+ * It says the
+ * English, so a page built before the translation reads as it did; and
+ * `web/test/portuguese.test.ts` fails while one is left anywhere in the
+ * repository, so none goes live by accident.
+ */
+export function todoPt<T>(en: T): T {
+  return en
+}
+
+/**
  * The locale dates and numbers are written in, so a month is named in the
  * language the rest of the screen speaks. British English rather than the
  * machine's own: the product has always written "3 Mar", and a browser set
  * to American English was not asking for "Mar 3" on a screen that says
  * "Sprint" and "Colour".
  */
-export const LOCALE = now === 'fr' ? 'fr-FR' : now === 'zh' ? 'zh-CN' : 'en-GB'
+export const LOCALE = now === 'fr' ? 'fr-FR' : now === 'pt' ? 'pt-BR' : now === 'zh' ? 'zh-CN' : 'en-GB'
 
 /**
  * The locale a time of day is written in. English leaves it to the machine,
- * which knows whether its person reads "14:05" or "2:05 PM"; French writes
- * the twenty-four hours, whatever the machine was set up for.
+ * which knows whether its person reads "14:05" or "2:05 PM"; French and
+ * Brazilian Portuguese write the twenty-four hours, whatever the machine
+ * was set up for.
  */
-export const CLOCK: string[] = now === 'fr' ? ['fr-FR'] : []
+export const CLOCK: string[] = now === 'fr' ? ['fr-FR'] : now === 'pt' ? ['pt-BR'] : now === 'zh' ? ['zh-CN'] : []
 
 const SHORT_MONTHS = {
   en: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'],
   fr: ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'],
+  /* CLDR's pt-BR abbreviations. */
+  pt: ['jan.', 'fev.', 'mar.', 'abr.', 'mai.', 'jun.', 'jul.', 'ago.', 'set.', 'out.', 'nov.', 'dez.'],
   zh: ['1月', '2月', '3月', '4月', '5月', '6月', '7月', '8月', '9月', '10月', '11月', '12月'],
 }
 
 /**
- * `5 Oct`, `5 oct.` — a day and its month, and the year when asked for.
+ * `5 Oct`, `5 oct.`, `5 de out.` — a day and its month, and the year when asked for.
  *
  * Written out rather than left to `toLocaleDateString`, which in British
  * English has started saying "Sept", and a product that wrote "Sep" for a
@@ -1173,13 +1430,15 @@ const SHORT_MONTHS = {
  */
 export function dayMonth(d: Date, year = false): string {
   if (now === 'zh') return `${year ? `${d.getFullYear()}年` : ''}${d.getMonth() + 1}月${d.getDate()}日`
-  const months = SHORT_MONTHS[now === 'fr' ? 'fr' : 'en']
+  const months = SHORT_MONTHS[now === 'fr' || now === 'pt' ? now : 'en']
+  /* Portuguese joins them with "de", as CLDR's pt-BR does: 5 de out. de 2026. */
+  if (now === 'pt') return `${d.getDate()} de ${months[d.getMonth()]}${year ? ` de ${d.getFullYear()}` : ''}`
   /* The first of the month is "1er" in French. */
   const day = now === 'fr' && d.getDate() === 1 ? '1er' : String(d.getDate())
   return `${day} ${months[d.getMonth()]}${year ? ` ${d.getFullYear()}` : ''}`
 }
 
-/** `5 October`, `5 octobre`, and the year when asked for. */
+/** `5 October`, `5 octobre`, `5 de outubro`, and the year when asked for. */
 export function dayMonthLong(d: Date, year = false): string {
   const said = d.toLocaleDateString(LOCALE, { day: 'numeric', month: 'long', ...(year ? { year: 'numeric' } : {}) })
   /* "1er novembre": the locale writes the first of the month as any other day. */
@@ -1187,55 +1446,69 @@ export function dayMonthLong(d: Date, year = false): string {
 }
 
 /**
- * A screen's own words, each with its French beside it.
+ * A screen's own words, each with its French and its Portuguese beside it.
  *
- * `{ save: ['Save', 'Enregistrer'] }` — the English first and the French
- * next to it on the same line, because the person reading the French is
- * reading it against the English, and two blocks a screen apart is how a
- * key gets one language and not the other. A sentence with something in it
- * is a function, and the French one takes the same arguments — the type
- * says so, so a word missing in one language is a build that fails rather
- * than a screen that shows a key.
+ * `{ save: ['Save', 'Enregistrer', 'Salvar'] }` — the English first and the
+ * others after it on the same line, because the person reading the French
+ * or the Portuguese is reading it against the English, and two blocks a
+ * screen apart is how a key gets one language and not the other. A sentence
+ * with something in it is a function, and the others take the same
+ * arguments — the type says so, so a word missing in one language is a
+ * build that fails rather than a screen that shows a key.
  *
  * The grouped dictionaries above came first and keep their three columns;
  * everything lifted out since lives under `web/src/words/`, a file a
  * screen.
  */
-export function say<T extends Record<string, unknown>>(words: { [K in keyof T]: readonly [T[K], NoInfer<T[K]>, NoInfer<T[K]>?] }): T {
+export function say<T extends Record<string, unknown>>(
+  words: { [K in keyof T]: readonly [T[K], NoInfer<T[K]>, NoInfer<T[K]>, NoInfer<T[K]>?] },
+): T {
   const out = {} as T
-  /* English first, French second, Simplified Chinese third. A line whose
-     Chinese has not been written yet says its English, so a screen is
-     never half in a language nobody speaks. */
-  const at = now === 'fr' ? 1 : now === 'zh' ? 2 : 0
+  const at = AT
   for (const k in words) out[k] = words[k][at] ?? words[k][0]
   return out
 }
 
 /**
- * One or many. French counts nothing and one as one — "0 tâche", "1 tâche",
- * "2 tâches" — and English counts only one as one.
+ * Whether the page is Tuff's desktop app on Linux, as its bridge says:
+ * there the app's words say this computer where the Mac's say this Mac.
+ * Read once, as the words are; the
+ * bridge is in the window before the page's first script runs.
  */
-export const one = (n: number): boolean => (now === 'fr' ? Math.abs(n) < 2 : n === 1)
+export const onLinuxApp = (): boolean =>
+  typeof window !== 'undefined' && (window as Window & { tuffDesktop?: { platform?: unknown } }).tuffDesktop?.platform === 'linux'
+
+/**
+ * One or many. French counts nothing and one as one — "0 tâche", "1 tâche",
+ * "2 tâches" — and so does Brazilian Portuguese (CLDR's `one` for pt is
+ * i = 0..1: "0 tarefa", "1 tarefa", "2 tarefas"); English counts only one
+ * as one.
+ */
+export const one = (n: number): boolean => (now === 'fr' || now === 'pt' ? Math.abs(n) < 2 : n === 1)
 
 /** Names in a line as either tongue writes a choice: *Claude Code, Codex or Grok Build* — `or` is the tongue's own word. */
 export const orList = (names: readonly string[], or: string): string =>
   names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} ${or} ${names[names.length - 1]}`
 
-export const BAR = BARS[now]
-export const PLACES = PLACESES[now]
-export const MAKE = MAKES[now]
-export const FACTS = FACTSES[now]
-export const PROJECT = PROJECTS[now]
-export const WRITING = WRITINGS[now]
-export const ACTS = ACTSES[now]
-export const HEADS = HEADINGS[now]
-export const MORE = MOREY[now]
-export const SAYS = SAYSES[now]
+/** A dictionary in the page's language, with the English standing in for any key it does not have yet. */
+const said = <T extends object>(en: T, words: unknown): T => ({ ...en, ...((words as Partial<T> | undefined) ?? {}) })
+
+export const BAR = said(BARS.en, BARS[now])
+export const PLACES = said(PLACESES.en, PLACESES[now])
+export const MAKE = said(MAKES.en, MAKES[now])
+export const FACTS = said(FACTSES.en, FACTSES[now])
+export const PROJECT = said(PROJECTS.en, PROJECTS[now])
+export const WRITING = said(WRITINGS.en, WRITINGS[now])
+export const ACTS = said(ACTSES.en, ACTSES[now])
+export const HEADS = said(HEADINGS.en, HEADINGS[now])
+export const MORE = said(MOREY.en, MOREY[now])
+export const SAYS = said(SAYSES.en, SAYSES[now])
 
 /** What each language calls itself, for the switch. */
 export const TONGUES: { id: Chosen; said: string }[] = [
-  { id: 'system', said: now === 'fr' ? 'Système' : now === 'zh' ? '系统' : 'System' },
+  { id: 'system', said: (['System', 'Système', 'Sistema', '系统'] as const)[AT] },
   { id: 'en', said: 'English' },
   { id: 'fr', said: 'Français' },
+  { id: 'pt', said: 'Português (Brasil)' },
   { id: 'zh', said: '简体中文' },
 ]

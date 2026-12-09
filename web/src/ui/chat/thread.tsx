@@ -18,6 +18,9 @@ import { type Typist, TypingLine } from './typing.jsx'
 import type { RoomRuns } from './roomRuns.jsx'
 import { quoteOf } from './quote.js'
 import { ScheduledOverLine, scheduleFrom } from './scheduledRows.jsx'
+import { pick, roomThing, settle, unpick } from '../../data/agentMessages.js'
+import { AgentField, type TakeDelivery } from './agentField.jsx'
+import { WakesOfLine } from './wakes.jsx'
 
 /**
  * A thread, beside the room rather than instead of it — TRA-102,
@@ -40,6 +43,7 @@ export function ThreadPane({
   onClose,
   onSent,
   onReact,
+  onUnread,
   onPromote,
   made,
   mayDelete,
@@ -52,7 +56,10 @@ export function ThreadPane({
   onAlso,
   alsoTo,
   atButton = true,
+  otherId = null,
 }: {
+  /** The one other in a conversation of two, who hears every line — an agent at work among them is offered the choice. */
+  otherId?: string | null
   roomId: string
   head: Message
   roomName: string
@@ -65,6 +72,8 @@ export function ThreadPane({
   onClose: () => void
   onSent: () => void
   onReact: (m: Message, emoji: string, on: boolean) => void
+  /** Unread again from this one. */
+  onUnread?: (m: Message) => void
   onPromote?: ((m: Message) => void) | undefined
   made: Record<string, string>
   mayDelete: boolean
@@ -170,7 +179,9 @@ export function ThreadPane({
   alsoNow.current = also
   // biome-ignore lint/correctness/useExhaustiveDependencies: another thread starts with the box off
   useEffect(() => setAlso(false), [head.id])
+  const delivery = useRef<TakeDelivery | null>(null)
   const send = useSend({
+    delivery,
     roomId,
     parentId: head.id,
     people,
@@ -255,6 +266,7 @@ export function ThreadPane({
           people={people}
           inThread
           onReact={onReact}
+          {...(onUnread ? { onUnread } : {})}
           {...(onPromote ? { onPromote } : {})}
           made={made[head.id]}
           mayDelete={mayDelete}
@@ -283,6 +295,7 @@ export function ThreadPane({
               people={people}
               inThread
               onReact={onReact}
+              {...(onUnread ? { onUnread } : {})}
               {...(onPromote ? { onPromote } : {})}
               made={made[m.id]}
               mayDelete={mayDelete}
@@ -314,26 +327,47 @@ export function ThreadPane({
         </label>
         {/* This thread's scheduled replies. */}
         <ScheduledOverLine roomId={roomId} parentId={head.id} projectId={projectId} people={people} meId={meId} />
-        <ChatComposer
-          ref={field}
-          key={head.id}
-          placeholder={W.reply}
-          projectId={projectId}
-          roomId={roomId}
-          people={people.filter((p) => p.actor_id !== meId)}
-          clip={attach.clip}
-          tray={attach.strip}
-          holding={attach.held.length > 0 || attach.uploading}
-          dropping={attach.over}
-          onSend={(doc, text) => void send(doc, text)}
-          onGif={(g, q) => sharedGif(g.slug, q)}
-          onPaste={(data) => attach.take(data)}
-          {...(onTyping ? { onTyping } : {})}
-          onEditLast={() => editLastIn(bottom.current?.parentElement, () => field.current?.focus())}
-          onSchedule={scheduleFrom({ roomId, parentId: head.id, attach, field, also: alsoNow })}
-          atButton={atButton}
-        />
-        <TypingLine typists={typists} thread={head.id} people={people} meId={meId} working={working} runs={runs} />
+        {/* Who the line wakes, said in the typing line's slot under it. */}
+        <WakesOfLine people={people} meId={meId} two={otherId !== null} place={head.id}>
+          {(onNamed, wakes) => (
+            <>
+              <AgentField
+                roomId={roomId}
+                onNamed={onNamed}
+                runs={runs?.runs ?? []}
+                otherId={otherId}
+                thread={head.id}
+                beat={`${beat}|${(runs?.runs ?? []).map((r) => `${r.id}${r.state}${r.handed?.taken ? 1 : 0}`).join()}`}
+                takeRef={delivery}
+              >
+                {(pill, onNames) => (
+                  <ChatComposer
+                    ref={field}
+                    key={head.id}
+                    placeholder={W.reply}
+                    projectId={projectId}
+                    roomId={roomId}
+                    people={people.filter((p) => p.actor_id !== meId)}
+                    clip={attach.clip}
+                    tray={attach.strip}
+                    holding={attach.held.length > 0 || attach.uploading}
+                    dropping={attach.over}
+                    onSend={(doc, text) => void send(doc, text)}
+                    onGif={(g, q) => sharedGif(g.slug, q)}
+                    onPaste={(data) => attach.take(data)}
+                    {...(onTyping ? { onTyping } : {})}
+                    onEditLast={() => editLastIn(bottom.current?.parentElement, () => field.current?.focus())}
+                    onSchedule={scheduleFrom({ roomId, parentId: head.id, attach, field, also: alsoNow })}
+                    atButton={atButton}
+                    beside={pill}
+                    onNames={onNames}
+                  />
+                )}
+              </AgentField>
+              <TypingLine typists={typists} thread={head.id} people={people} meId={meId} working={working} runs={runs} mine={wakes} />
+            </>
+          )}
+        </WakesOfLine>
       </div>
       {/* Above a phone's tabs, as the room's own line is. */}
       <div aria-hidden className="shrink-0" style={{ height: 'var(--foot)' }} />
@@ -372,7 +406,10 @@ export function useSend({
   onSent,
   also,
   onAlso,
+  delivery,
 }: {
+  /** How it reaches an agent at work here, read when it is sent. */
+  delivery?: React.RefObject<TakeDelivery | null>
   roomId: string | null
   parentId: string | null
   people: PersonInWorkspace[]
@@ -402,6 +439,10 @@ export function useSend({
     let doc = { type: 'doc', content: [...written.content, ...asDoc('', held).content] }
     const mine = people.find((p) => p.actor_id === meId)
     const alsoInRoom = Boolean(parentId && also?.current)
+    /* The choice made beside the send button, said under the message from
+       the moment it is drawn. */
+    const chose = delivery?.current?.() ?? null
+    if (chose) pick(roomThing(roomId), id, chose)
     const drawn = {
       id,
       conversation_id: roomId,
@@ -449,8 +490,15 @@ export function useSend({
       if (parentId) await afterSent(parentId)
       await api(`/conversations/${roomId}/messages`, {
         method: 'POST',
-        body: JSON.stringify({ id, body: doc, parent_id: parentId, ...(alsoInRoom ? { also_in_room: true } : {}) }),
+        body: JSON.stringify({
+          id,
+          body: doc,
+          parent_id: parentId,
+          ...(alsoInRoom ? { also_in_room: true } : {}),
+          ...(chose ? { agent_delivery: chose.mode } : {}),
+        }),
       })
+      if (chose) void settle(roomThing(roomId), id)
       onSent?.()
     } catch {
       /*
@@ -462,6 +510,7 @@ export function useSend({
        */
       setMessages((had) => had.filter((m) => m.id !== id))
       if (alsoInRoom) onAlso?.drop(id)
+      unpick(roomThing(roomId), id)
       field.current?.set(written)
       // And the picture that was on it: the bytes are uploaded already, so
       // this is the strip remembering them rather than another upload.

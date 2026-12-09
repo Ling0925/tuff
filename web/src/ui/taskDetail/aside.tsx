@@ -136,6 +136,7 @@ export function Fact({
   lead = false,
   snug = false,
   after,
+  keep = false,
   children,
 }: {
   icon: IconName
@@ -153,6 +154,9 @@ export function Fact({
   /** Beside the fact, outside its pressable ground: a button of its own,
       on a ground of its own, so pressing it is never pressing the fact. */
   after?: React.ReactNode
+  /** The value keeps its width and what is after it gives way — Status
+      beside a "Waiting on" mark, in half the screen's width. */
+  keep?: boolean
   children: React.ReactNode
 }) {
   if (chip)
@@ -180,7 +184,7 @@ export function Fact({
       <span
         data-testid={testId}
         onClick={pressInside}
-        className="flex h-8 min-w-px cursor-default items-center gap-2 rounded-[var(--r-row)] px-2 text-base transition-colors mouse:hover:bg-[var(--hover)] text-ink"
+        className={`flex h-8 min-w-px cursor-default items-center gap-2 rounded-[var(--r-row)] px-2 text-base transition-colors mouse:hover:bg-[var(--hover)] text-ink ${keep ? 'max-w-[calc(100%-108px)] shrink-0' : ''}`}
       >
         {children}
       </span>

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { AGENT_CONCURRENCY_MOST, AGENT_MODEL, type RunnerPresence } from '@tracker/shared-schema'
+import { AGENT_CONCURRENCY_MOST, AGENT_INSTRUCTIONS_MOST, AGENT_MODEL, type RunnerPresence } from '@tracker/shared-schema'
 import { ahead, known } from '../data/ahead.js'
 import { AGENTS as W } from '../words/agents.js'
 import { api } from '../data/api.js'
@@ -8,7 +8,8 @@ import { edition } from '../edition.jsx'
 import { Avatar, GroupLabel, Hairline, Panel, Segments, Select, findField, notALogin } from './kit.jsx'
 import { Line } from './account/line.jsx'
 import { Icon } from './glyphs.jsx'
-import { INSTALL, cliOffers, installHelp } from './agentCli.js'
+import { ProjectMark, markOf } from './icons.jsx'
+import { INSTALL, cliOffers, installHelp, reinstall } from './agentCli.js'
 
 /**
  * An agent's settings: its page
@@ -31,11 +32,18 @@ export type AgentSettingsRow = {
   created_by_name: string
   chosen_people?: { actor_id: string; name: string }[]
   description?: string | null
+  instructions?: string | null
   cli?: string
   model?: string | null
   thinking?: string | null
   concurrency?: number
   runner?: RunnerPresence | null
+  /** `agent.remove`: the owner too — may make it read only. */
+  can_disconnect?: boolean
+  /** Whether every token of it only reads. */
+  read_only?: boolean
+  /** Its memory on each of its projects the reader can read. */
+  memory?: { project_id: string; id: string; number: number; name: string }[]
 }
 
 /** The tabs this reader sees: Capabilities only for a runner agent its manager opens. */
@@ -58,6 +66,76 @@ export function AgentTabs({ tabs, value, onPick }: { tabs: readonly AgentTab[]; 
         onPick={onPick}
       />
     </nav>
+  )
+}
+
+/* ----------------------------------------------------------------- access */
+
+/**
+ * Read only or full access. Whoever
+ * connected it switches either way; the owner may make it read only and
+ * not give full access back (taking away hands nothing over); anybody else
+ * reads which it is. Moved before the server answers, and put back if it
+ * refuses. One height whichever is shown.
+ */
+export function AgentAccess({ agent, onChanged }: { agent: AgentSettingsRow; onChanged: () => Promise<void> }) {
+  const said = agent.read_only === true
+  const [reads, setReads] = useState(said)
+  const [failed, setFailed] = useState(false)
+  useEffect(() => setReads(said), [said])
+  async function choose(to: boolean) {
+    if (to === reads) return
+    setFailed(false)
+    setReads(to)
+    try {
+      await api(`/agents/${agent.actor_id}/access`, { method: 'PUT', body: JSON.stringify({ read_only: to }) })
+    } catch {
+      setReads(!to)
+      setFailed(true)
+    }
+    await onChanged()
+  }
+  const key = reads ? 'read' : 'full'
+  return (
+    <div className="flex flex-col gap-3" data-agent-access={key}>
+      {agent.can_manage ? (
+        <div className="flex">
+          <Segments
+            items={[
+              { key: 'full', label: W.fullAccess, testId: 'agent-access-full' },
+              { key: 'read', label: W.readOnly, testId: 'agent-access-read' },
+            ]}
+            value={key}
+            onPick={(k) => void choose(k === 'read')}
+          />
+        </div>
+      ) : (
+        <div className="flex min-h-8 items-center justify-between gap-3">
+          <span className="text-base font-medium text-ink" data-testid="agent-access-shown">
+            {reads ? W.readOnly : W.fullAccess}
+          </span>
+          {agent.can_disconnect && !reads && (
+            <button
+              type="button"
+              data-testid="agent-make-read-only"
+              onClick={() => void choose(true)}
+              className="h-8 shrink-0 rounded-full px-4 text-sm font-medium bg-hover text-ink transition-transform active:scale-[0.97]"
+            >
+              {W.makeReadOnly}
+            </button>
+          )}
+        </div>
+      )}
+      <p className="text-sm leading-5 text-ink-3">
+        {reads ? W.readOnlyHint : W.fullAccessHint}
+        {!agent.can_manage && agent.can_disconnect && reads && ` ${W.onlyConnectorWidens(agent.created_by_name)}`}
+      </p>
+      {failed && (
+        <p role="alert" className="text-sm text-danger">
+          {W.accessFailed}
+        </p>
+      )}
+    </div>
   )
 }
 
@@ -117,6 +195,133 @@ export function Description({ agent, onChanged }: { agent: AgentSettingsRow; onC
           {W.couldntSaveDescription}
         </p>
       )}
+    </div>
+  )
+}
+
+/* ----------------------------------------------------------- instructions */
+
+/**
+ * How it works, the first block of Settings.
+ * A field of eight lines for whoever manages it, which
+ * scrolls inside itself rather than growing, kept when it is left; Escape
+ * puts back what was there. Anybody else reads them as they were written.
+ */
+export function Instructions({ agent, onChanged }: { agent: AgentSettingsRow; onChanged: () => Promise<void> }) {
+  const said = agent.instructions ?? ''
+  const [text, setText] = useState(said)
+  useEffect(() => setText(said), [said])
+  const [failed, setFailed] = useState(false)
+  async function save(to: string) {
+    const next = to.trim()
+    if (next === said) return
+    setFailed(false)
+    try {
+      await api(`/agents/${agent.actor_id}`, { method: 'PATCH', body: JSON.stringify({ instructions: next || null }) })
+    } catch {
+      setText(said)
+      setFailed(true)
+    }
+    await onChanged()
+  }
+  return (
+    <div className="mt-5" data-agent-instructions>
+      <GroupLabel>{W.instructionsHead}</GroupLabel>
+      <div className="mt-2 px-4 py-4 bg-panel" style={{ borderRadius: 'var(--r-card)' }}>
+        {agent.can_manage ? (
+          <textarea
+            {...notALogin}
+            data-testid="agent-instructions"
+            aria-label={W.instructionsHead}
+            placeholder={W.instructionsPlaceholder}
+            value={text}
+            maxLength={AGENT_INSTRUCTIONS_MOST}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') {
+                setText(said)
+                requestAnimationFrame(() => (document.activeElement as HTMLElement | null)?.blur())
+              }
+            }}
+            onBlur={(e) => void save(e.target.value)}
+            className="block h-52 w-full resize-none rounded-[var(--r-row)] bg-[var(--sunken)] px-3 py-2 text-base leading-6 text-ink outline-none placeholder:text-[var(--ink-3)]"
+          />
+        ) : said ? (
+          <p data-agent-instructions-shown className="whitespace-pre-wrap text-base leading-6 text-ink-2">
+            {said}
+          </p>
+        ) : (
+          <p className="text-base leading-6 text-ink-3">{W.noInstructions}</p>
+        )}
+        {agent.can_manage && <p className="mt-2 text-sm leading-5 text-ink-3">{W.instructionsHint}</p>}
+        {failed && (
+          <p role="alert" className="mt-2 text-sm leading-5 text-danger">
+            {W.couldntSaveInstructions}
+          </p>
+        )}
+      </div>
+    </div>
+  )
+}
+
+/* ----------------------------------------------------------------- memory */
+
+/** A project as the memory block draws it: its mark and its name. */
+type MemoryProject = Parameters<typeof markOf>[0] & { id: string; name: string }
+
+/**
+ * Its memory, under Instructions. A row for
+ * each of its projects the reader is on: the project, and its memory there
+ * to open, or None yet. Read from the agents' list the page already holds,
+ * so it opens whole; the agent writes the documents, nobody here does.
+ */
+export function Memory({
+  agent,
+  projects,
+  onOpen,
+}: {
+  agent: AgentSettingsRow
+  projects: MemoryProject[]
+  onOpen: (projectId: string, fileId: string) => void
+}) {
+  const kept = agent.memory ?? []
+  return (
+    <div className="mt-5" data-agent-memory>
+      <GroupLabel>{W.memoryHead}</GroupLabel>
+      <div className="mt-2 px-4 py-4 bg-panel" style={{ borderRadius: 'var(--r-card)' }}>
+        {projects.length === 0 ? (
+          <p className="text-base leading-6 text-ink-3">{W.memoryNoProjects}</p>
+        ) : (
+          <div className="flex flex-col gap-1">
+            {projects.map((p) => {
+              const doc = kept.find((m) => m.project_id === p.id)
+              return (
+                <div key={p.id} className="flex h-9 min-w-px items-center gap-3" data-agent-memory-row={p.id}>
+                  <ProjectMark {...markOf(p)} size={20} />
+                  <span className="min-w-px flex-1 truncate text-base text-ink">{p.name}</span>
+                  {doc ? (
+                    <button
+                      data-agent-memory-doc={doc.id}
+                      aria-label={W.memoryOpen(doc.name)}
+                      title={doc.name}
+                      onClick={() => onOpen(p.id, doc.id)}
+                      className="flex h-8 min-w-0 max-w-[60%] shrink items-center gap-2 rounded-[var(--r-row)] px-2 text-base text-accent transition-colors mouse:hover:bg-[var(--hover)]"
+                    >
+                      <Icon name="doc" size={16} />
+                      <span className="min-w-0 truncate">{doc.name}</span>
+                    </button>
+                  ) : (
+                    <span className="shrink-0 px-2 text-base text-ink-3" data-agent-memory-none>
+                      {W.memoryNone}
+                    </span>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        )}
+        <p className="mt-2 text-sm leading-5 text-ink-3">{W.memoryHint}</p>
+      </div>
     </div>
   )
 }
@@ -327,9 +532,13 @@ export function Runtime({ agent, onChanged }: { agent: AgentSettingsRow; onChang
   const offered = offers.map((o) => {
     if (o.found) return { id: o.id, label: [o.name, o.version].filter(Boolean).join(' ') }
     if (!heard) return { id: o.id, label: o.name }
+    if (o.broken && machine) return { id: o.id, label: `${o.name} — ${W.cliWontStart(machine)}`, disabled: o.disabled }
     return { id: o.id, label: `${o.name} — ${machine ? W.cliNotThere(machine) : W.cliNotSeen}`, disabled: o.disabled }
   })
-  const missing = heard && !offers.find((o) => o.id === cli)?.found
+  const chosen = offers.find((o) => o.id === cli)
+  const missing = heard && !chosen?.found
+  /* There and not starting: the fix, not the install line, which would do nothing. */
+  const broken = heard && Boolean(chosen?.broken)
   const Folders = edition.desktop?.here() ? edition.desktop.Folders : null
   /* Grok Build runs only with “Run commands without asking” on: said under the CLI
      while it is chosen — in the Mac app only while this Mac's switch is off, in a browser always, since it cannot know. */
@@ -445,7 +654,19 @@ export function Runtime({ agent, onChanged }: { agent: AgentSettingsRow; onChang
           <Line
             label={W.cliLabel}
             hint={
-              missing ? (
+              broken ? (
+                <span data-agent-cli-broken>
+                  {W.cliBroken(cliName(cli), reinstall(cli, chosen?.path))}
+                  {edition.help && (
+                    <>
+                      {' '}
+                      <a href={installHelp(cli)} target="_blank" rel="noreferrer" className="underline underline-offset-4">
+                        {W.cliFixHelp}
+                      </a>
+                    </>
+                  )}
+                </span>
+              ) : missing ? (
                 <span data-agent-cli-missing>
                   {W.cliInstall(cliName(cli), INSTALL[cli] ?? '')}
                   {/* Help is the service's: on your own server there is none to link to. */}

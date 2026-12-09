@@ -47,6 +47,28 @@ test('the interface speaks French to someone who chooses it, on every device the
   await expect(page.getByTestId('nav-my')).toContainText('My Tasks')
 })
 
+/* Brazilian Portuguese is chosen the same way.
+   The page names it `pt-BR`; the account keeps `pt`. Its words are asserted
+   once they are written: until then a `todoPt` reads the English. */
+test('Português (Brasil) is offered beside English and French, and the page says pt-BR', async ({ page }) => {
+  await login(page)
+  try {
+    await openAccount(page)
+    await expect(page.getByTestId('tongue').locator('option[value="pt"]')).toHaveText('Português (Brasil)')
+    await Promise.all([page.waitForEvent('load'), page.getByTestId('tongue').selectOption('pt')])
+    await expect(page.locator('html')).toHaveAttribute('lang', 'pt-BR')
+    const language = await page.evaluate(async () => {
+      const raw = localStorage.getItem('session')
+      const token = raw ? (JSON.parse(raw) as { access_token?: string }).access_token : undefined
+      const me = await fetch('/api/me', { headers: { authorization: `Bearer ${token}` } }).then((r) => r.json())
+      return (me as { actor?: { language?: string } }).actor?.language
+    })
+    expect(language).toBe('pt')
+  } finally {
+    await backToEnglish(page)
+  }
+})
+
 test('a project’s settings name its tools as its tabs do, in French too', async ({ page }) => {
   await login(page)
   const name = `Outils ${Date.now()}`

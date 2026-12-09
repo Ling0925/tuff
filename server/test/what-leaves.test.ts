@@ -34,7 +34,11 @@ const SENT: Record<string, string> = {
   'challenges.cloudflare.com': "a feedback page's Turnstile, with its keys",
   'api.klipy.com': 'the GIF button, from the browser, with KLIPY_API_KEY',
   'api.linear.app': 'importing from Linear, with the token somebody pastes',
+  'uploads.linear.app': "a Linear issue's files, fetched during its import with the same token",
   'app.asana.com': 'importing from Asana, with the token somebody pastes',
+  'api.plane.so': 'importing from Plane Cloud, with the key somebody pastes',
+  'planefs-uploads.s3.amazonaws.com': "Plane Cloud's files, at the signed addresses Plane's API answers, with no key",
+  'api.clickup.com': 'importing from ClickUp, with the token somebody pastes',
   'api.anthropic.com': "a Claude Code routine's URL, which somebody pastes; the code names it to check one",
 }
 
@@ -45,6 +49,11 @@ const NAMED: Record<string, string> = {
   'www.rfc-editor.org': 'a link to the standard a discovery document follows',
   'www.w3.org': "SVG's namespace",
   'tuff.example.com': 'an example address in a message',
+  'app.clickup.com':
+    'a link to a task in ClickUp, in the first line of a task brought from it; and to where its token is made, beside the import',
+  'linear.app': "a link to where Linear's key is made, beside the import's field",
+  'id.atlassian.com': "a link to where Atlassian's API token is made, beside Jira's import",
+  'developers.plane.so': "a link to Plane's reference, which says where its key is made, beside the import",
   'apps.apple.com': 'a link to the iPhone app',
   'mail.google.com': 'a button that opens your inbox',
   'mail.yahoo.com': 'a button that opens your inbox',
@@ -53,6 +62,8 @@ const NAMED: Record<string, string> = {
   'x.ai': "Grok Build's install command, shown on an agent's page when its runner did not find it",
   'cursor.com': "Cursor's install command, shown on an agent's page when its runner did not find it",
   'antigravity.google': "Antigravity's install command, shown on an agent's page when its runner did not find it",
+  'usetuff.com':
+    "compared with the page's own address on an agent's connect window, which offers Codex's plugin only there since the plugin names no other server; nothing is asked of it",
   'cloudflareinsights.com': "allowed by the page's policy only on usetuff.com's own pages, which this edition does not have",
   'static.cloudflareinsights.com': "allowed by the page's policy only on usetuff.com's own pages, which this edition does not have",
 }

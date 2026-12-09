@@ -4,6 +4,7 @@ import { app } from './http/routes.js'
 import { fromInside } from './http/limits.js'
 import { sniff } from './http/files.js'
 import { Later, NAME, Refused, type Source } from './importing.js'
+import { bringsFiles, type Options, type ReportKey } from './importBase.js'
 
 /**
  * The worker's half of every import.
@@ -30,6 +31,8 @@ export type Claimed = {
   source: Source
   teams: { id: string; key: string; name: string; issues: number }[]
   progress: Record<string, Progress>
+  /** What was chosen on the start — `more-imports.md`, *Bring attachments*. */
+  options?: Options | null
 }
 
 export const PAGES_A_TURN = 8
@@ -40,11 +43,22 @@ export type Kit = {
   ours: <T>(path: string, body: unknown) => Promise<T>
   put: (projectId: string, file: File) => Promise<string | null>
   save: (release?: boolean) => Promise<unknown>
+  /** Whether files are fetched at all: *Bring attachments* off names them instead. */
+  files: boolean
+  /** Something left behind, for the report — said with the next save. */
+  left: (what: ReportKey, n?: number) => void
 }
 
 export function kitOf(job: Claimed): Kit {
   const token = () => issueAccessToken({ sub: job.actor_id, workspace_id: job.workspace_id, via: 'import', imp: job.id })
-  return {
+  /* What the report is owed, sent with the next save rather than a
+     request a file. */
+  const owed: Partial<Record<ReportKey, number>> = {}
+  const kit: Kit = {
+    files: bringsFiles(job.options),
+    left(what, n = 1) {
+      owed[what] = (owed[what] ?? 0) + n
+    },
     async ours<T>(path: string, body: unknown): Promise<T> {
       const r = await app.request(`/api${path}`, {
         method: 'POST',
@@ -71,11 +85,20 @@ export function kitOf(job: Claimed): Kit {
         headers: { ...fromInside(), authorization: `Bearer ${await token()}` },
         body: form,
       })
-      return r.ok ? ((await r.json()) as { id: string }).id : null
+      const id = r.ok ? ((await r.json()) as { id: string }).id : null
+      kit.left(id ? 'files' : r.status === 413 ? 'files_big' : 'files_withheld')
+      return id
     },
-    save: (release = false) =>
-      asWorker((tx) => tx`select linear_import_progress(${job.id}, ${tx.json(job.progress as never)}, ${release})`),
+    async save(release = false) {
+      const add = { ...owed }
+      if (Object.keys(add).length) {
+        for (const k of Object.keys(owed)) delete owed[k as ReportKey]
+        await kit.ours('/import/linear/report', { add })
+      }
+      return asWorker((tx) => tx`select linear_import_progress(${job.id}, ${tx.json(job.progress as never)}, ${release})`)
+    },
   }
+  return kit
 }
 
 export const finish = (id: string, error: string | null) => asWorker((tx) => tx`select linear_import_finish(${id}, ${error})`)
@@ -230,10 +253,10 @@ export async function writePage<T extends { comments: unknown[]; body: string }>
   p: Progress,
   issues: T[],
 ): Promise<void> {
-  for (const part of byBytes(
-    issues.map((i) => fits(i, job.source)),
-    2_000_000,
-  )) {
+  const fitted = issues.map((i) => fits(i, job.source))
+  const cutShort = issues.reduce((n, i, at) => n + i.comments.length - fitted[at]!.comments.length, 0)
+  if (cutShort) kit.left('comments_capped', cutShort)
+  for (const part of byBytes(fitted, 2_000_000)) {
     const { written } = await kit.ours<{ written: number }>('/import/linear/issues', { project_id: p.project_id, issues: part })
     p.issues = (p.issues ?? 0) + written
     /* Moving: not a turn that keeps dying. */

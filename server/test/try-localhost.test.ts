@@ -1,13 +1,15 @@
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
+import { readdirSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { env, readTryLocalhost } from '../src/env.js'
 import { loopbackHost, secureAttr } from '../src/tryLocalhost.js'
 import { cookieHeader } from '../src/storage.js'
 import { app } from '../src/http/routes.js'
-import { closeDb } from './helpers.js'
+import { closeDb, makeOwner, makeProject } from './helpers.js'
+import { fromInside } from '../src/http/limits.js'
 
 after(async () => {
   await closeDb()
@@ -156,6 +158,54 @@ test('the Host check reads only localhost and 127.0.0.1', () => {
   assert.equal(loopbackHost('localhost:8081, evil.example'), false)
   assert.equal(loopbackHost('127.0.0.1.nip.io'), false)
   assert.equal(loopbackHost('localhost:99999999'), false)
+})
+
+test('trying it, what the server asks of itself is answered: MCP’s tools and every inside call', async () => {
+  const boss = await makeOwner()
+  const project = await makeProject(boss.ctx, boss.workspaceId, 'Tried here')
+  /* An agent's own token, as the report had it: MCP is for agents. */
+  const made = await app.request('/api/agents', {
+    method: 'POST',
+    headers: { authorization: `Bearer ${boss.token}`, 'content-type': 'application/json', 'x-api-version': '1' },
+    body: JSON.stringify({ name: 'Claude Code', project_ids: [project], reach: 'mcp' }),
+  })
+  assert.equal(made.status, 201)
+  const token = ((await made.json()) as { token: string }).token
+  await trying(true, async () => {
+    /* An inside call carries localhost, as the gate wants. */
+    const inside = await app.request('/api/me', { headers: { ...fromInside(), authorization: `Bearer ${token}` } })
+    assert.equal(inside.status, 200)
+    /* MCP asks the API in-process for every tool; each one was 421 here. */
+    const r = await app.request('http://localhost/mcp', {
+      method: 'POST',
+      headers: {
+        host: 'localhost:8081',
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+        authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'list_projects', arguments: {} } }),
+    })
+    assert.equal(r.status, 200)
+    const said = (await r.json()) as { result: { content: { text: string }[]; isError?: boolean } }
+    assert.notEqual(said.result.isError, true, said.result.content[0]!.text)
+  })
+  /* And off, an inside call says no Host of its own. */
+  assert.equal(fromInside().host, undefined)
+})
+
+test('every call the server makes to itself says the host it is tried at', () => {
+  /* The next one written without it would be 421 for whoever tries Tuff. */
+  const files = readdirSync(src, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.ts'))
+  const bare: string[] = []
+  for (const f of files) {
+    const text = readFileSync(join(src, f), 'utf8')
+    for (const m of text.matchAll(/app\.request\(/g)) {
+      const call = text.slice(m.index, m.index + 600)
+      if (!/fromInside\(\)|insideHost\(\)/.test(call)) bare.push(`${f}:${text.slice(0, m.index).split('\n').length}`)
+    }
+  }
+  assert.deepEqual(bare, [])
 })
 
 test('cookies lose Secure only while trying it on this computer', async () => {

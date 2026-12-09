@@ -1223,6 +1223,9 @@ export function rpc({ input, output, onRequest = async () => ({}), onNotify = ()
 
 /* ----------------------------------------------------------------- a run */
 
+/* What a tool of each ACP kind did, as a step says it. */
+const ACT_OF_KIND = { execute: 'command', edit: 'edit', delete: 'edit', move: 'edit', read: 'read' }
+
 const KIND_WORD = {
   read: 'Read',
   edit: 'Edit',
@@ -1566,7 +1569,8 @@ export function driveAcp({
     calls.set(k, tc)
     if (show && !before) {
       say.settle(false)
-      steps.add('tool', toolTitle(tc), undefined, say.toolId(id))
+      const act = mcpTarget(tc) ? undefined : ACT_OF_KIND[typeof tc.kind === 'string' ? tc.kind.toLowerCase() : '']
+      steps.add('tool', toolTitle(tc), undefined, say.toolId(id), { tool: toolTitle(tc), act, path: act ? pathsOf(tc)[0] : undefined })
     }
     /* A secrets file named in its input sends no detail. */
     if (show) say.secretFor?.(id, ...pathsOf(tc))

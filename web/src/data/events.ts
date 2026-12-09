@@ -140,7 +140,7 @@ export function eventsAhead(source: Source, weeks: readonly number[], again = tr
  * The events on the weeks shown, read a week at a time and kept; what was
  * changed here laid over them until the server says otherwise.
  */
-export function useCalendarEvents(source: Source | null, weeks: readonly number[], revision = 0) {
+export function useCalendarEvents(source: Source | null, weeks: readonly number[], revision = 0, first: readonly number[] | null = null) {
   const where = source ? keyOf(source) : ''
   const weekKey = useCallback((w: number) => weekKeyOf(where, w), [where])
   const [byWeek, setByWeek] = useState<Map<number, EventInList[]>>(() => new Map())
@@ -175,20 +175,24 @@ export function useCalendarEvents(source: Source | null, weeks: readonly number[
   useEffect(() => {
     if (!source) return
     let live = true
-    void Promise.all(
-      weeks.map(async (w) => {
-        /* Read ahead a moment ago and laid in before the paint: not asked
-           again on the visit's first look. A change heard asks again. */
-        const just =
-          revision === firstRevision.current && !read.current.has(weekKey(w)) && Date.now() - (landed.get(weekKey(w)) ?? 0) < FRESH_MS
-        const got = just ? recall<EventInList[]>(weekKey(w)) : await readWeek(w, revision === firstRevision.current).catch(() => null)
-        if (!got || !live) return
-        read.current.add(weekKey(w))
-        setByWeek((was) => new Map(was).set(w, got))
-      }),
-    ).then(() => {
-      if (live) setReady(true)
-    })
+    /* The weeks a month opens on, `first`, asked first and the rest once
+       they are in: they are what its grid waits for. */
+    const opening = new Set(first ?? [])
+    const readIn = async (w: number) => {
+      /* Read ahead a moment ago and laid in before the paint: not asked
+         again on the visit's first look. A change heard asks again. */
+      const just =
+        revision === firstRevision.current && !read.current.has(weekKey(w)) && Date.now() - (landed.get(weekKey(w)) ?? 0) < FRESH_MS
+      const got = just ? recall<EventInList[]>(weekKey(w)) : await readWeek(w, revision === firstRevision.current).catch(() => null)
+      if (!got || !live) return
+      read.current.add(weekKey(w))
+      setByWeek((was) => new Map(was).set(w, got))
+    }
+    void Promise.all(weeks.filter((w) => opening.has(w)).map(readIn))
+      .then(() => Promise.all(weeks.filter((w) => !opening.has(w)).map(readIn)))
+      .then(() => {
+        if (live) setReady(true)
+      })
     return () => {
       live = false
     }

@@ -63,7 +63,7 @@ export async function record(
       (id, workspace_id, project_id, actor_id, action, object_type, object_id, origin, meta, kept)
     values (${uuidv7()}, ${ctx.workspaceId}, ${about.projectId ?? null}, ${ctx.actorId},
             ${action}, ${about.objectType ?? null}::object_kind, ${about.objectId ?? null},
-            ${ctx.viaGithub ? 'github' : ctx.viaMcp ? 'mcp' : 'web'}::origin_kind,
+            ${ctx.viaGithub ? 'github' : ctx.viaHook ? 'system' : ctx.viaMcp ? 'mcp' : 'web'}::origin_kind,
             ${tx.json((about.meta ?? {}) as never)}, ${kept})`
 
   /*
@@ -111,7 +111,7 @@ export async function record(
       object_type: about.objectType ?? null,
       object_id: about.objectId ?? null,
       actor_id: ctx.actorId,
-      origin: ctx.viaGithub ? 'github' : ctx.viaMcp ? 'mcp' : 'web',
+      origin: ctx.viaGithub ? 'github' : ctx.viaHook ? 'system' : ctx.viaMcp ? 'mcp' : 'web',
       ...(about.meta ?? {}),
     })
 

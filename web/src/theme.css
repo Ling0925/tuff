@@ -60,6 +60,15 @@
     }
   }
 }
+/* The arrow that folds a task's sub-tasks, lit under the pointer across the
+   whole margin it is pressed in. */
+@custom-variant on-fold-hover {
+  @media (hover: hover) and (pointer: fine) {
+    .group\/fold:hover & {
+      @slot;
+    }
+  }
+}
 @custom-variant on-pic-hover {
   @media (hover: hover) {
     .group\/pic:hover & {
@@ -268,6 +277,7 @@
   --color-bd-seg-on: var(--bd-seg-on);
   --color-bd-seg-on-fg: var(--bd-seg-on-fg);
   --color-bd-sel: var(--bd-sel);
+  --color-bd-hover: var(--bd-hover);
 }
 
 /*
@@ -944,6 +954,43 @@
     outline: 2px solid var(--accent);
     outline-offset: -1px;
     border-radius: var(--r-tile);
+  }
+  /*
+   * A row on a card's edge takes the card's corners, and inside a card the
+   * ring is drawn wholly inside the row — `docs/specs/keyboard.md`, "The
+   * ring, on a card's edge".
+   *
+   * A card (`Panel`, `data-round`) clips what it holds to its corners, so
+   * the ring's outer pixel was cut off on every row, and on a row at the
+   * top or bottom the card's sixteen-pixel corners cut the ring's own
+   * corners away. Said here once, about where a row sits, and not on the
+   * rows: the first one is the one right after the light (`data-glow`),
+   * the last is the last in the card's flow — what follows it, if anything,
+   * laid over it (`absolute`), as a note's own buttons are. A row up to two
+   * wrappers deep stands where its wrappers do: a list of runs wraps each
+   * row with its hairline in a `contents`, and a note's row sits in a
+   * `relative` beside the buttons laid over it. Always, not only under the
+   * ring, so the light under the pointer, which copies a row's corners, has
+   * them too.
+   */
+  :is(
+    [data-round] > [data-glow] + [data-row],
+    [data-round] > [data-glow] + * > [data-row]:first-child,
+    [data-round] > [data-glow] + * > :first-child > [data-row]:first-child
+  ) {
+    border-top-left-radius: var(--round);
+    border-top-right-radius: var(--round);
+  }
+  :is(
+    [data-round] > [data-row]:last-child,
+    [data-round] > :last-child > [data-row]:not(:has(~ :not(.absolute))),
+    [data-round] > :last-child > :not(:has(~ :not(.absolute))) > [data-row]:not(:has(~ :not(.absolute)))
+  ) {
+    border-bottom-left-radius: var(--round);
+    border-bottom-right-radius: var(--round);
+  }
+  [data-round] [data-row]:focus-visible {
+    outline-offset: -2px;
   }
   /*
    * A control's words are not a passage.
@@ -3794,6 +3841,8 @@ aside[data-moving] > [data-fluid] {
   --bd-panel: #111111;
   --bd-col: #0d0d0d;
   --bd-sel: #1f1f1f;
+  /* A place in the demo's column under the pointer, a step short of lit. */
+  --bd-hover: #161616;
   --bd-search: #151515;
   --bd-seg: #1e1e20;
   --bd-seg-on: #48484c;
@@ -3812,6 +3861,7 @@ aside[data-moving] > [data-fluid] {
   --bd-panel: #ffffff;
   --bd-col: #f4f4f6;
   --bd-sel: #ececef;
+  --bd-hover: #f0f0f2;
   --bd-search: #e9e9ec;
   --bd-seg: #ececef;
   --bd-seg-on: #ffffff;
@@ -3892,6 +3942,26 @@ aside[data-moving] > [data-fluid] {
     transform 240ms var(--ease-out),
     opacity 240ms var(--ease-out);
 }
+/* A place the visitor opens in the hero's product comes up over the one it
+   replaces — opacity alone, so what both draw (the bar, a sheet's head)
+   does not move by a pixel; 200 ms, the strong ease-out. A place opened
+   by them is drawn still: what the story plays on arrival does not play
+   there. A key's press, at once. */
+.lp-screen {
+  animation: lp-screen 200ms var(--ease-out) both;
+}
+@keyframes lp-screen {
+  from {
+    opacity: 0;
+  }
+}
+[data-still] .lp-swap,
+[data-still] .lp-arrive {
+  animation: none;
+}
+[data-instant] .lp-push {
+  transition: none;
+}
 .lp-line {
   opacity: 0;
   transition: opacity 200ms var(--ease-out);
@@ -3952,7 +4022,8 @@ aside[data-moving] > [data-fluid] {
   transform: none;
 }
 @media (prefers-reduced-motion: reduce) {
-  .lp-arrive {
+  .lp-arrive,
+  .lp-screen {
     animation: none;
   }
   .lp-push,
@@ -4659,12 +4730,18 @@ aside[data-moving] > [data-fluid] {
     opacity 150ms var(--ease-out),
     transform 150ms var(--ease-out);
 }
+/* A finished deadline's diamond is fainter, through a variable: an
+   opacity written on the mark beat the rules below that hide it under the
+   day's bar, and the two stood one over the other. */
+[data-diamond-mark] {
+  opacity: var(--mark-shown, 1);
+}
 [data-bar][data-opens] [data-diamond-mark] {
   transition: opacity 150ms var(--ease-out);
 }
 [data-bar][data-opens][data-held] [data-diamond-day],
 [data-bar][data-opens][data-carried] [data-diamond-day] {
-  opacity: 1;
+  opacity: var(--day-shown, 1);
   transform: none;
 }
 [data-bar][data-opens][data-held] [data-diamond-mark],
@@ -4673,7 +4750,7 @@ aside[data-moving] > [data-fluid] {
 }
 @media (hover: hover) and (pointer: fine) {
   [data-bar][data-opens]:hover [data-diamond-day] {
-    opacity: 1;
+    opacity: var(--day-shown, 1);
     transform: none;
   }
   [data-bar][data-opens]:hover [data-diamond-mark] {
@@ -4816,7 +4893,7 @@ aside[data-moving] > [data-fluid] {
 }
 [data-cal-task][data-opens][data-held] [data-diamond-day],
 [data-cal-task][data-opens][data-carried] [data-diamond-day] {
-  opacity: 1;
+  opacity: var(--day-shown, 1);
 }
 [data-cal-task][data-opens][data-held],
 [data-cal-task][data-opens][data-carried] {
@@ -4831,7 +4908,7 @@ aside[data-moving] > [data-fluid] {
     opacity: 1;
   }
   [data-cal-task][data-opens]:hover [data-diamond-day] {
-    opacity: 1;
+    opacity: var(--day-shown, 1);
   }
   [data-cal-task][data-opens]:hover {
     color: var(--cal-on) !important;

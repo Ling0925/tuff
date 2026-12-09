@@ -3,7 +3,7 @@ import { publish, publishTo } from './realtime.js'
 import { withActor, type Tx } from './db.js'
 import type { AuthContext } from './auth/context.js'
 import { notTaking } from './intake.js'
-import { asLanguage, languageOf, say, type Language } from './words.js'
+import { asLanguage, atOf, LOCALES, languageOf, say, type Language } from './words.js'
 
 /**
  * One inbox.
@@ -32,6 +32,8 @@ export type Reason =
   | 'asked'
   /* A message you scheduled could not be sent. */
   | 'unsent'
+  /* The deploy of a task's merged pull request failed. */
+  | 'deploy_failed'
 
 /* A reason addressed to the person outranks one about something they watch,
    when one thing earns somebody two. */
@@ -47,6 +49,7 @@ const RANK: Record<Reason, number> = {
   reminder: 3,
   unblocked: 3,
   unsent: 3,
+  deploy_failed: 3,
   messaged: 2,
   joined: 2,
   subscribed: 1,
@@ -58,7 +61,7 @@ const RANK: Record<Reason, number> = {
  */
 export async function doer(tx: Tx, actorId: string): Promise<(language: Language) => string> {
   const [a] = await tx<{ name: string }[]>`select name from actor where id = ${actorId}`
-  return (language) => a?.name ?? (language === 'fr' ? 'Quelqu’un' : language === 'zh' ? '某人' : 'Somebody')
+  return (language) => a?.name ?? (['Somebody', 'Quelqu’un', 'Alguém', '某人'] as const)[atOf(language)]
 }
 
 /**
@@ -74,126 +77,247 @@ export type Line = string | null | ((language: Language) => string | null)
 export const LINES = (language: Language) =>
   say(
     {
-      commented: [(who: string) => `${who} commented`, (who: string) => `${who} a commenté`, (who: string) => `${who} 发表了评论`],
-      addedYou: [(who: string) => `${who} added you`, (who: string) => `${who} vous a ajouté`, (who: string) => `${who} 添加了你`],
+      commented: [
+        (who: string) => `${who} commented`,
+        (who: string) => `${who} a commenté`,
+        (who: string) => `${who} comentou`,
+        (who: string) => `${who} 发表了评论`,
+      ],
+      addedYou: [
+        (who: string) => `${who} added you`,
+        (who: string) => `${who} vous a ajouté`,
+        (who: string) => `${who} adicionou você`,
+        (who: string) => `${who} 添加了你`,
+      ],
       /* Chosen for a document. */
       sharedYou: [
         (who: string) => `${who} shared a document with you`,
         (who: string) => `${who} a partagé un document avec vous`,
+        (who: string) => `${who} compartilhou um documento com você`,
         (who: string) => `${who} 与你分享了一个文档`,
       ],
-      posted: [(who: string) => `${who} posted`, (who: string) => `${who} a publié une annonce`, (who: string) => `${who} 发布了公告`],
+      posted: [
+        (who: string) => `${who} posted`,
+        (who: string) => `${who} a publié une annonce`,
+        (who: string) => `${who} publicou um comunicado`,
+        (who: string) => `${who} 发布了公告`,
+      ],
       replied: [
         (who: string) => `${who} replied in a thread`,
         (who: string) => `${who} a répondu dans un fil de discussion`,
+        (who: string) => `${who} respondeu em um tópico`,
         (who: string) => `${who} 在话题中回复了`,
       ],
       gaveYou: [
         (who: string) => `${who} gave it to you`,
         (who: string) => `${who} vous l’a attribuée`,
+        (who: string) => `${who} atribuiu a tarefa a você`,
         (who: string) => `${who} 把它指派给了你`,
       ],
-      finished: [(who: string) => `${who} finished it`, (who: string) => `${who} l’a terminée`, (who: string) => `${who} 完成了它`],
-      reopened: [(who: string) => `${who} reopened it`, (who: string) => `${who} l’a rouverte`, (who: string) => `${who} 重新打开了它`],
+      /* A task an incoming webhook made and gave its list's agent — the hook
+         by its name and tool, `Errors (Sentry)`. */
+      hookGaveYou: [
+        (hook: string) => `Webhook ${hook} gave it to you`,
+        (hook: string) => `Le webhook ${hook} vous l’a attribuée`,
+        (hook: string) => `O webhook ${hook} atribuiu a tarefa a você`,
+      ],
+      finished: [
+        (who: string) => `${who} finished it`,
+        (who: string) => `${who} l’a terminée`,
+        (who: string) => `${who} concluiu a tarefa`,
+        (who: string) => `${who} 完成了它`,
+      ],
+      reopened: [
+        (who: string) => `${who} reopened it`,
+        (who: string) => `${who} l’a rouverte`,
+        (who: string) => `${who} reabriu a tarefa`,
+        (who: string) => `${who} 重新打开了它`,
+      ],
       moved: [
         (who: string, list: string) => `${who} moved it to ${list}`,
         (who: string, list: string) => `${who} l’a déplacée dans ${list}`,
+        (who: string, list: string) => `${who} moveu a tarefa para ${list}`,
         (who: string, list: string) => `${who} 把它移动到了${list}`,
       ],
       gave: [
         (who: string, to: string) => `${who} gave it to ${to}`,
         (who: string, to: string) => `${who} l’a attribuée à ${to}`,
+        (who: string, to: string) => `${who} atribuiu a tarefa a ${to}`,
         (who: string, to: string) => `${who} 把它指派给了 ${to}`,
       ],
       tookOff: [
         (who: string, off: string | null) => `${who} took ${off ?? 'the assignee'} off it`,
         (who: string, off: string | null) => (off ? `${who} a retiré ${off} de la tâche` : `${who} a retiré le responsable`),
+        (who: string, off: string | null) => (off ? `${who} removeu ${off} da tarefa` : `${who} removeu o responsável`),
         (who: string, off: string | null) => (off ? `${who} 移除了负责人 ${off}` : `${who} 移除了负责人`),
       ],
       dated: [
         (who: string, day: string) => `${who} set the due date to ${day}`,
         (who: string, day: string) => `${who} a fixé l’échéance au ${day}`,
+        (who: string, day: string) => `${who} definiu o prazo para ${day}`,
         (who: string, day: string) => `${who} 将到期日设为 ${day}`,
       ],
       undated: [
         (who: string) => `${who} took the due date off`,
         (who: string) => `${who} a retiré l’échéance`,
+        (who: string) => `${who} removeu o prazo`,
         (who: string) => `${who} 移除了到期日`,
       ],
       wrote: [
         (who: string) => `${who} wrote in the description`,
         (who: string) => `${who} a écrit dans la description`,
+        (who: string) => `${who} escreveu na descrição`,
         (who: string) => `${who} 在描述中写了内容`,
       ],
-      dueTomorrow: ['Due tomorrow', 'Échéance demain', '明天到期'],
+      dueTomorrow: ['Due tomorrow', 'Échéance demain', 'Prazo amanhã', '明天到期'],
       overdue: [
         (day: string) => `Overdue since ${day}`,
         (day: string) => `En retard depuis le ${day}`,
+        (day: string) => `Atrasada desde ${day}`,
         (day: string) => `自 ${day} 起已逾期`,
       ],
-      reminder: ['Reminder', 'Rappel', '提醒'],
+      reminder: ['Reminder', 'Rappel', 'Lembrete', '提醒'],
       /* No room and no words — the room
          may be one the person can no longer read the name of. */
-      unsent: ['A scheduled message wasn’t sent', 'Un message programmé n’a pas été envoyé', '定时消息未能发送'],
+      unsent: [
+        'A scheduled message wasn’t sent',
+        'Un message programmé n’a pas été envoyé',
+        'Uma mensagem agendada não foi enviada',
+        '定时消息未能发送',
+      ],
       /* The handles, never a title, so a lock
          screen says no more than the inbox's subject does. */
       unblocked: [
         (done: string, task: string) => `${done} is done — you can start ${task}`,
         (done: string, task: string) => `${done} est terminée — vous pouvez commencer ${task}`,
+        (done: string, task: string) => `${done} foi concluída — você pode começar ${task}`,
         (done: string, task: string) => `${done} 已完成——可以开始 ${task} 了`,
       ],
+      /* The environment, GitHub's word for
+         where it went, and never the pull request's title. */
+      deployFailed: [
+        (environment: string) => `Deploy to ${environment} failed`,
+        (environment: string) => `Échec du déploiement sur ${environment}`,
+        (environment: string) => `Falha no deploy para ${environment}`,
+      ],
+      /* What an agent woken by it is told: no environment, which is
+         GitHub's text and nobody here wrote. */
+      deployFailedAgent: ['A deploy of this task failed', 'Un déploiement de cette tâche a échoué', 'Um deploy desta tarefa falhou'],
       /* Never the question itself: a push
          puts the line on a lock screen. */
       asked: [
         (who: string) => `${who} asked a question`,
         (who: string) => `${who} a posé une question`,
+        (who: string) => `${who} fez uma pergunta`,
         (who: string) => `${who} 提出了一个问题`,
       ],
       askedYou: [
         (who: string) => `${who} asked you a question`,
         (who: string) => `${who} vous pose une question`,
+        (who: string) => `${who} fez uma pergunta para você`,
         (who: string) => `${who} 向你提出了一个问题`,
       ],
       answered: [
         (who: string) => `${who} answered your question`,
         (who: string) => `${who} a répondu à votre question`,
+        (who: string) => `${who} respondeu à sua pergunta`,
         (who: string) => `${who} 回答了你的问题`,
+      ],
+      /* Never what it asks to do, for the same reason. */
+      askedApproval: [
+        (who: string, what: string) => `${who} asked for approval: ${what}`,
+        (who: string, what: string) => `${who} a demandé une autorisation : ${what}`,
+        (who: string, what: string) => `${who} pediu uma aprovação: ${what}`,
+      ],
+      asksYouToApprove: [
+        (who: string, what: string) => `${who} asks for your approval: ${what}`,
+        (who: string, what: string) => `${who} vous demande votre autorisation : ${what}`,
+        (who: string, what: string) => `${who} pede sua aprovação: ${what}`,
+      ],
+      /* What an approval of a kind the runner holds lets the agent do — the
+         server's words, never the agent's; any other kind is its key. */
+      approvalGitPush: [
+        'lets it push to the remote, once',
+        'lui permet de pousser vers le dépôt distant, une fois',
+        'permite que ele faça push para o remoto, uma vez',
+      ],
+      approvalBranchDelete: [
+        'lets it delete a branch on the remote, once',
+        'lui permet de supprimer une branche distante, une fois',
+        'permite que ele exclua um branch no remoto, uma vez',
+      ],
+      approvalGithubMerge: [
+        'lets it merge a pull request, once',
+        'lui permet de fusionner une pull request, une fois',
+        'permite que ele faça o merge de um pull request, uma vez',
       ],
       handedOff: [
         'Agents handed this back and forth 3 times. Take a look.',
         'Des agents se sont passé ceci 3 fois de suite. Jetez-y un œil.',
+        'Agentes passaram isto de um para o outro 3 vezes. Dê uma olhada.',
         '代理已经连续 3 次来回移交这项工作。请查看。',
       ],
       /* An event's participants. Never its name:
          a push puts the line on a lock screen, and the title says it. */
-      addedToEvent: [(who: string) => `${who} added you to an event`, (who: string) => `${who} vous a ajouté à un événement`],
+      addedToEvent: [
+        (who: string) => `${who} added you to an event`,
+        (who: string) => `${who} vous a ajouté à un événement`,
+        (who: string) => `${who} adicionou você a um evento`,
+      ],
       movedEvent: [
         (who: string, day: string) => (day ? `${who} moved an event to ${day}` : `${who} moved an event`),
         (who: string, day: string) => (day ? `${who} a déplacé un événement au ${day}` : `${who} a déplacé un événement`),
+        (who: string, day: string) => (day ? `${who} moveu um evento para ${day}` : `${who} moveu um evento`),
       ],
-      cancelledEvent: [(who: string) => `${who} cancelled an event`, (who: string) => `${who} a annulé un événement`],
+      cancelledEvent: [
+        (who: string) => `${who} cancelled an event`,
+        (who: string) => `${who} a annulé un événement`,
+        (who: string) => `${who} cancelou um evento`,
+      ],
       /* Its link changed — the security review of 2 December 2026: where
          everybody joins is not changed without a word to them. */
-      linkedEvent: [(who: string) => `${who} changed the link of an event`, (who: string) => `${who} a modifié le lien d’un événement`],
+      linkedEvent: [
+        (who: string) => `${who} changed the link of an event`,
+        (who: string) => `${who} a modifié le lien d’un événement`,
+        (who: string) => `${who} alterou o link de um evento`,
+      ],
       /* Before it starts.
          Never its name either: the title says it. French from
          Google Agenda's and Apple's. */
-      startsNow: ['Starts now', 'Commence maintenant'],
+      startsNow: ['Starts now', 'Commence maintenant', 'Começa agora'],
       startsInMinutes: [
         (n: number) => (n === 1 ? 'Starts in 1 minute' : `Starts in ${n} minutes`),
         (n: number) => (n === 1 ? 'Commence dans 1 minute' : `Commence dans ${n} minutes`),
+        (n: number) => (n === 1 ? 'Começa em 1 minuto' : `Começa em ${n} minutos`),
       ],
       startsInHours: [
         (n: number) => (n === 1 ? 'Starts in 1 hour' : `Starts in ${n} hours`),
         (n: number) => (n === 1 ? 'Commence dans 1 heure' : `Commence dans ${n} heures`),
+        (n: number) => (n === 1 ? 'Começa em 1 hora' : `Começa em ${n} horas`),
       ],
-      tomorrowAt: [(time: string) => `Tomorrow at ${time}`, (time: string) => `Demain à ${time}`],
-      today: ['Today', 'Aujourd’hui'],
-      tomorrow: ['Tomorrow', 'Demain'],
+      tomorrowAt: [(time: string) => `Tomorrow at ${time}`, (time: string) => `Demain à ${time}`, (time: string) => `Amanhã às ${time}`],
+      today: ['Today', 'Aujourd’hui', 'Hoje'],
+      tomorrow: ['Tomorrow', 'Demain', 'Amanhã'],
+      /* A task's time came, to the agent it wakes.
+         An agent reads it; nobody's phone does. */
+      scheduledRun: ['It’s time for its scheduled run', 'C’est l’heure de son exécution programmée', 'Chegou a hora da execução agendada'],
       handoffCap: [
         'Agents handed work to each other 60 times in the last hour, so they were paused. Take a look.',
         'Des agents se sont passé du travail 60 fois en une heure, ils ont donc été mis en pause. Jetez-y un œil.',
+        'Agentes passaram trabalho uns para os outros 60 vezes na última hora, então foram pausados. Dê uma olhada.',
         '代理在过去一小时内互相移交工作 60 次，因此已被暂停。请查看。',
+      ],
+      /* A project's AI budget. The project's
+         name is the push's title; the line says the rest. */
+      aiBudgetWarned: [
+        '80% of this month’s AI budget is used',
+        '80 % du budget IA du mois est utilisé',
+        '80% do orçamento de IA deste mês foi usado',
+      ],
+      aiBudgetReached: [
+        'This month’s AI budget is used up. Agents won’t start new runs until it’s raised or the month ends.',
+        'Le budget IA du mois est épuisé. Les agents ne lanceront plus d’exécutions avant qu’il soit augmenté ou que le mois se termine.',
+        'O orçamento de IA deste mês acabou. Os agentes não vão começar novas execuções até que ele seja aumentado ou o mês termine.',
       ],
     },
     language,
@@ -201,14 +325,11 @@ export const LINES = (language: Language) =>
 
 /** A date as a line says it — `3 Nov`, `3 nov.` — read as a day, not a moment. */
 export const shortDay = (on: string | Date, language: Language) =>
-  new Date(typeof on === 'string' ? `${on.slice(0, 10)}T00:00:00Z` : on).toLocaleDateString(
-    language === 'fr' ? 'fr-FR' : language === 'zh' ? 'zh-CN' : 'en-GB',
-    {
-      day: 'numeric',
-      month: 'short',
-      timeZone: 'UTC',
-    },
-  )
+  new Date(typeof on === 'string' ? `${on.slice(0, 10)}T00:00:00Z` : on).toLocaleDateString(LOCALES[language], {
+    day: 'numeric',
+    month: 'short',
+    timeZone: 'UTC',
+  })
 
 /** What was done, as the inbox draws it — the names of the lines above. */
 export type Kind =
@@ -239,6 +360,13 @@ export type Kind =
   | 'starts'
   /* An event's link changed, told to its participants — the same spec. */
   | 'linked'
+  /* A task's time came: the agents on it woken. */
+  | 'scheduled'
+  /* A task moved into a list an agent takes, given to that agent — a step of
+     a pipeline, counted on the task. */
+  | 'passed'
+  /* The deploy of its merged pull request failed. */
+  | 'deploy_failed'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
@@ -396,6 +524,24 @@ export async function notify(
         the same thing, rather than beside it — an event moved over and over
         is one note (`notify_replacing`, migration 364). */
     replaces?: boolean
+    /** A task moved into a list an agent takes: the agent's move carries
+        its chain rather than adding a hop, the task's own count of passes
+        being what stops a loop.
+        The caller has asked `task_passes` already. */
+    passed?: boolean
+    /** A wake no person handed — a failed deploy's:
+        the hop the caller counted for the agent (`agent_deploy_hop`), at
+        least 1, written on the note in place of the person's 0, so the
+        chain goes on counting and the backstop counts it. */
+    hop?: number
+    /** A person's own giving of a task, while it may still be being
+        written: the agents it wakes wait until the task has had no change
+        for a minute since `since`, its last change before this write. */
+    settle?: { since: Date | string }
+    /** False for a note: no agent is told, for any
+        reason, so none is woken by runner, webhook, routine or MCP. Every
+        person it reaches is told as before. */
+    toAgents?: boolean
   },
 ): Promise<void> {
   const targets = new Map<string, Reason>()
@@ -462,6 +608,15 @@ export async function notify(
   }
 
   targets.delete(ctx.actorId)
+
+  /* A note wakes no agent: whatever it would have been told for, it is not.
+     People are left as they were. */
+  if (about.toAgents === false && targets.size) {
+    const agents = await tx<{ actor_id: string }[]>`
+      select actor_id from agent where actor_id = any(${[...targets.keys()]}::uuid[])`
+    for (const a of agents) targets.delete(a.actor_id)
+    if (targets.size === 0) return
+  }
 
   /*
    * An agent hears what is handed to it only from whom it takes work.
@@ -537,19 +692,65 @@ export async function notify(
          agent's id could name it as often as they liked (migration 259). */
       for (const a of agents) targets.delete(a.actor_id)
       await tx`select set_config('app.agent_chain', 'none', true)`
+    } else if (!ctx.agent && about.hop !== undefined) {
+      /* Made as a person, handed by nobody: the caller's count, and the
+         backstop over it. The caller has stopped it at three already. */
+      if (waking.length && (await lately()) >= HANDOFFS_PER_HOUR) {
+        for (const a of agents) targets.delete(a.actor_id)
+        await chainStopped(tx, ctx, about.objectType, about.objectId, waking, 'cap')
+      } else {
+        await tx`select set_config('app.agent_chain', ${String(Math.max(1, Math.floor(about.hop)))}, true)`
+      }
     } else if (!ctx.agent) {
       /* A person's own token handing work to agents is 0, but counted by
          the backstop: a loop of tools driven by somebody's token is a loop. */
-      if (ctx.viaMcp && waking.length && (await lately()) >= HANDOFFS_PER_HOUR) {
+      /* And an incoming webhook's task, given to its list's agent: a
+         person's standing choice, counted as a token's is — a storm of
+         errors stops waking agents at the backstop (`hook-tasks.md`) —
+         and at ten an hour for one hook, sooner, so one hook cannot spend
+         the workspace's hand-offs. Counted in this transaction: nothing
+         here takes a second connection from the pool. */
+      const counted = ctx.viaMcp || Boolean(ctx.viaHook)
+      const hookSpent = async () => {
+        if (!ctx.viaHook) return false
+        const [r] = await tx<{ ok: boolean }[]>`
+          select rate_spend(${`hookin:wake:${ctx.viaHook}`}, ${HOOK_WAKES_PER_HOUR}, 3600) as ok`
+        return r?.ok === false
+      }
+      if (counted && waking.length && (await lately()) >= HANDOFFS_PER_HOUR) {
         for (const a of waking) targets.delete(a.actor_id)
         await chainStopped(tx, ctx, about.objectType, about.objectId, waking, 'cap')
+      } else if (counted && waking.length && (await hookSpent())) {
+        /* One hook's ten: the agent is not woken, and nobody is alarmed —
+           the alarm's words are the workspace's sixty, which did not
+           happen, and the task stands assigned in the list where people
+           see it (the second review of). */
+        for (const a of waking) targets.delete(a.actor_id)
+        await tx`select set_config('app.agent_chain', '0t', true)`
       } else {
-        await tx`select set_config('app.agent_chain', ${ctx.viaMcp ? '0t' : '0'}, true)`
+        await tx`select set_config('app.agent_chain', ${counted ? '0t' : '0'}, true)`
       }
     } else {
       const [c] = await tx<{ n: number }[]>`select agent_chain(${about.objectType}::object_kind, ${about.objectId}) as n`
       const depth = c?.n ?? 1
-      if (depth >= CHAIN_MOST) {
+      /* A pass down a pipeline of lists carries the chain the moving
+         agent had, at least 1, rather than one more: a pipeline's third
+         list is not a loop. What stops one is the task's count of passes,
+         asked by the caller, and the backstop below. Only when the agent
+         was handed this task itself, in its current chain: a task it made
+         and moved on carries nothing, and is a hop like any — or two
+         agents making tasks and moving them into each other's lists hand
+         work back and forth at chain 2 for ever (migration 410). */
+      const carries = about.passed && (await tx<{ ok: boolean }[]>`select agent_was_handed(${about.objectId}) as ok`)[0]?.ok === true
+      if (carries) {
+        const carried = Math.max(1, depth - 1)
+        if (waking.length && (await lately()) >= HANDOFFS_PER_HOUR) {
+          for (const a of agents) targets.delete(a.actor_id)
+          await chainStopped(tx, ctx, about.objectType, about.objectId, waking, 'cap')
+        } else {
+          await tx`select set_config('app.agent_chain', ${String(carried)}, true)`
+        }
+      } else if (depth >= CHAIN_MOST) {
         for (const a of agents) targets.delete(a.actor_id)
         if (waking.length) await chainStopped(tx, ctx, about.objectType, about.objectId, waking, 'chain')
       } else if (waking.length && (await lately()) >= HANDOFFS_PER_HOUR) {
@@ -659,6 +860,45 @@ export async function notify(
     }
     told.set(reason, [...(told.get(reason) ?? []), h.actor_id])
   }
+  /*
+   * A person's giving while the task may still be being written waits for
+   * it to be quiet.
+   * The agents' notes are not written now: a row in
+   * `agent_wake_wait` holds each, pushed on by every change to the task's
+   * words, and the worker writes it as this person when the minute is up
+   * (`settle.ts`). Only from a person's own session — what an agent or a
+   * token gives is whole — and only an assignment, or a name in the
+   * description written in the same request.
+   */
+  if (about.settle && SETTLE.quiet > 0 && about.objectType === 'task' && !ctx.agent && !ctx.viaMcp && plain.length) {
+    const held = plain.filter((p) => handedOff.has(p.actor) && (p.reason === 'assigned' || p.reason === 'mentioned'))
+    if (held.length) {
+      const since = new Date(about.settle.since)
+      const [w] = await tx<{ due: Date | null; until: Date }[]>`
+        select case when ${since}::timestamptz + make_interval(secs => ${SETTLE.quiet}) > now()
+                    then least(${since}::timestamptz + make_interval(secs => ${SETTLE.quiet}),
+                               now() + make_interval(secs => ${SETTLE.most})) end as due,
+               now() + make_interval(secs => ${SETTLE.most}) as until`
+      if (w?.due) {
+        for (const h of held) {
+          await tx`
+            insert into agent_wake_wait (agent_id, task_id, workspace_id, by_id, reason, what, kind, quiet_s, due_at, until_at)
+            values (${h.actor}, ${about.objectId}, ${ctx.workspaceId}, ${ctx.actorId}, ${h.reason}, ${h.what}, ${kind},
+                    ${SETTLE.quiet}, ${w.due}, ${w.until})
+            on conflict (workspace_id, agent_id, task_id) do update
+              set due_at = least(greatest(agent_wake_wait.due_at, excluded.due_at), agent_wake_wait.until_at),
+                  by_id = excluded.by_id, reason = excluded.reason, what = excluded.what, kind = excluded.kind`
+        }
+        const out = new Set(held.map((h) => h.actor))
+        for (let i = plain.length - 1; i >= 0; i--) if (out.has(plain[i]!.actor)) plain.splice(i, 1)
+        for (const [reason, who] of told)
+          told.set(
+            reason,
+            who.filter((id) => !out.has(id)),
+          )
+      }
+    }
+  }
   if (plain.length && about.replaces && kind) {
     /* Pushed again only when the one it replaces went more than ten minutes
        ago. */
@@ -680,6 +920,7 @@ export async function notify(
   /* With what it is about, so a socket held by a token made for some
      projects can leave out the words about others. */
   for (const [reason, who] of told) {
+    if (!who.length) continue
     await publishTo(
       tx,
       who.map((id) => `actor:${id}`),
@@ -691,8 +932,29 @@ export async function notify(
 
 /** How many agents in a row may hand work on before it goes to the people. */
 export const CHAIN_MOST = 3
+/** How many times agents may pass one task between lists before the people are asked. */
+export const PASSES_MOST = 8
+/**
+ * How long a task a person gave an agent must be quiet before the agent is
+ * woken, and the most it waits, in seconds.
+ * Settings, so a test can make them a
+ * second rather than wait on a clock.
+ */
+export const SETTLE = {
+  quiet: seconds(process.env.WAKE_SETTLE_SECONDS, 60),
+  most: seconds(process.env.WAKE_SETTLE_MOST_SECONDS, 180),
+}
+/** A whole number of seconds from the environment, 0 included — 0 wakes at
+    once, which is what the server's and the browser's tests run with,
+    the settle's own tests setting it. */
+function seconds(said: string | undefined, otherwise: number): number {
+  const n = said === undefined || said.trim() === '' ? NaN : Number(said)
+  return Number.isInteger(n) && n >= 0 ? n : otherwise
+}
 /** Agent-to-agent hand-offs a workspace sends in an hour, at most — the backstop under the chain. */
 export const HANDOFFS_PER_HOUR = 60
+/** Agents one incoming webhook wakes in an hour, at most — under the workspace's sixty (`hook-tasks.md`). */
+export const HOOK_WAKES_PER_HOUR = 10
 /** Hand-off alarms one person is sent in an hour, at most, whatever they are about. */
 export const HANDOFF_ALARMS_PER_HOUR = 5
 
@@ -757,6 +1019,41 @@ async function chainStopped(
 }
 
 /**
+ * After a spend line on a project: if this month's spend has just crossed
+ * 80% or 100% of its AI budget, whoever runs the project and the owner are
+ * told, once a month each line (`ai_budget_cross` marks it in the same
+ * statement). Written straight, as
+ * `chainStopped` is: the one whose spend crossed it may be one of them.
+ */
+export async function aiBudgetCrossed(tx: Tx, ctx: AuthContext, projectId: string): Promise<void> {
+  const [crossed] = await tx<{ line: string | null }[]>`select ai_budget_cross(${projectId}) as line`
+  if (!crossed?.line) return
+  const told = await tx<{ id: string }[]>`select ai_budget_told(${projectId}) as id`
+  if (!told.length) return
+  const hours = await tx<{ actor_id: string; at: Date }[]>`select actor_id, at from notify_when(${told.map((t) => t.id)}::uuid[])`
+  const ids = hours.map((h) => h.actor_id)
+  if (!ids.length) return
+  const reached = crossed.line === 'reached'
+  const whats = await Promise.all(
+    ids.map(async (id) => {
+      const W = LINES(await languageOf(tx, id))
+      return reached ? W.aiBudgetReached : W.aiBudgetWarned
+    }),
+  )
+  const kind = reached ? 'ai_budget_reached' : 'ai_budget_warned'
+  await tx`
+    select notify_many(${ctx.workspaceId}, ${ids.map(() => uuidv7())}::uuid[], ${ids}::uuid[],
+                       ${ids.map(() => 'asked')}::notify_reason[], 'project'::object_kind, ${projectId},
+                       ${whats}::text[], ${hours.map((h) => new Date(h.at).toISOString())}::timestamptz[], ${ids.map(() => kind)}::text[])`
+  await publishTo(
+    tx,
+    ids.map((id) => `actor:${id}`),
+    'notification',
+    { reason: 'asked', object_type: 'project', object_id: projectId, workspace_id: ctx.workspaceId },
+  )
+}
+
+/**
  * A note from no request — a reminder of a date, which the worker writes
  * as the person it is for (`docs/specs/notifications.md`). Quiet hours hold
  * it like any other.
@@ -782,6 +1079,35 @@ export async function remind(
       { reason: 'due', object_type: 'task', object_id: taskId, workspace_id: workspaceId },
       tx,
     )
+  })
+}
+
+/**
+ * A deploy of a task's merged pull request failed, told to one person on
+ * it. From no request: the worker writes
+ * it as the person it is for, after asking as them that they still read
+ * the task. Quiet hours hold it; never merged, since each is news. Answers
+ * whether it was written.
+ */
+export async function tellDeployFailed(workspaceId: string, actorId: string, taskId: string, environment: string): Promise<boolean> {
+  return withActor(actorId, workspaceId, async (tx) => {
+    const [open] = await tx<{ id: string }[]>`
+      select t.id from task t join project p on p.id = t.project_id and p.deleted_at is null
+      where t.id = ${taskId} and t.deleted_at is null`
+    if (!open) return false
+    const when = await deliverAfter(tx, await prefsFor(tx, actorId))
+    const what = LINES(await languageOf(tx, actorId)).deployFailed(environment)
+    await tx`
+      select notify_once(${uuidv7()}, ${workspaceId}, ${actorId}, 'deploy_failed'::notify_reason,
+                         'task'::object_kind, ${taskId}, ${what},
+                         ${when === 'now' ? tx`now()` : when}::timestamptz, false, 'deploy_failed', false)`
+    await publish(
+      `actor:${actorId}`,
+      'notification',
+      { reason: 'deploy_failed', object_type: 'task', object_id: taskId, workspace_id: workspaceId },
+      tx,
+    )
+    return true
   })
 }
 
