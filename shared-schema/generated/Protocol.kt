@@ -1869,6 +1869,9 @@ enum class Type(val value: String) {
 data class CommentOnObject (
     val answer: Long? = null,
 
+    @SerialName("answer_text")
+    val answerText: String? = null,
+
     @SerialName("answered_at")
     val answeredAt: String? = null,
 
@@ -1891,6 +1894,10 @@ data class CommentOnObject (
     val authorName: String,
 
     val body: JsonObject,
+
+    @SerialName("can_answer_text")
+    val canAnswerText: Boolean? = null,
+
     val choices: List<QuestionChoice>? = null,
 
     @SerialName("closed_at")
@@ -3237,6 +3244,9 @@ data class QuestionInInbox (
 
     @SerialName("by_name")
     val byName: String,
+
+    @SerialName("can_answer_text")
+    val canAnswerText: Boolean? = null,
 
     val choices: List<QuestionChoice>,
 
@@ -5144,6 +5154,9 @@ data class PushTriedDevice (
 @Serializable
 data class QuestionAnswer (
     val answer: Long? = null,
+
+    @SerialName("answer_text")
+    val answerText: String? = null,
 
     @SerialName("answered_at")
     val answeredAt: String? = null,

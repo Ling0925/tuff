@@ -389,6 +389,14 @@ export const CommentOnObject = Comment.partial({
   asked: z.array(Uuid).nullable().optional(),
   /** The index of the choice pressed; null until somebody answers. */
   answer: z.number().int().nullable().optional(),
+  /** What the person wrote when none of the choices fitted ("Other…");
+      an answered question has this or `answer`, never both. Absent from a
+      server before migration 472. */
+  answer_text: z.string().nullable().optional(),
+  /** Whether the reader may answer it in words: only somebody the agent
+      that asks takes work from. Null on
+      any other comment and on an approval; absent before migration 473. */
+  can_answer_text: z.boolean().nullable().optional(),
   answered_by: Uuid.nullable().optional(),
   answered_by_name: z.string().nullable().optional(),
   answered_at: z.string().nullable().optional(),
@@ -441,6 +449,8 @@ export const QuestionInInbox = z.object({
   project_slug: z.string(),
   /** An approval's own, when it is one. */
   approval: QuestionApproval.nullable().optional(),
+  /** Whether the reader may answer it in words, as on a comment. */
+  can_answer_text: z.boolean().nullable().optional(),
 })
 
 /** `PUT` and `GET /api/comments/:id/answer` — the question's answer, or none yet. */
@@ -450,6 +460,9 @@ export const QuestionAnswer = z.object({
   object_id: Uuid.optional(),
   choices: z.array(QuestionChoice),
   answer: z.number().int().nullable(),
+  /** Words of the person's own instead of a choice — `answer` is then
+      null. Absent from a server before migration 472. */
+  answer_text: z.string().nullable().optional(),
   answered_by: Uuid.nullable(),
   answered_by_name: z.string().nullable(),
   answered_at: z.string().nullable(),

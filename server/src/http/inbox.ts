@@ -7,7 +7,7 @@ import { pageSize, timeCursor } from './limits.js'
 import { readsAudit } from './audit.js'
 import { publish } from '../realtime.js'
 import { owesCount } from '../push.js'
-import { approvalColumn } from '../questions.js'
+import { answerTextColumn, approvalColumn } from '../questions.js'
 
 type Vars = { ctx: AuthContext }
 export const inbox = new Hono<{ Variables: Vars }>()
@@ -279,7 +279,7 @@ inbox.get('/inbox', async (c) => {
              c.author_id as by_id, a.name as by_name, a.avatar_key as by_avatar,
              t.title, t.number as task_number, t.project_id,
              pj.name as project_name, pj.key as project_key, pj.slug as project_slug,
-             ${approvalColumn(tx)}
+             ${approvalColumn(tx)}, ${answerTextColumn(tx)}
       from comment c
       join task t on t.id = c.object_id and t.deleted_at is null
       join project pj on pj.id = t.project_id and pj.deleted_at is null

@@ -3635,6 +3635,18 @@
             }
           ]
         },
+        "answer_text": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "can_answer_text": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "answered_by": {
           "anyOf": [
             {
@@ -7727,6 +7739,12 @@
               "type": "null"
             }
           ]
+        },
+        "can_answer_text": {
+          "type": [
+            "boolean",
+            "null"
+          ]
         }
       },
       "required": [
@@ -7777,6 +7795,12 @@
             {
               "type": "null"
             }
+          ]
+        },
+        "answer_text": {
+          "type": [
+            "string",
+            "null"
           ]
         },
         "answered_by": {

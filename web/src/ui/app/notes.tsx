@@ -593,7 +593,16 @@ function QuestionRow({ q, onAnswered, onGo }: { q: Question; onAnswered: () => v
             {q.title} · {q.project_name}
           </span>
         </button>
-        <Choices id={q.id} choices={q.choices} answer={null} answeredBy={null} canAnswer onAnswered={onAnswered} approval={q.approval} />
+        <Choices
+          id={q.id}
+          choices={q.choices}
+          answer={null}
+          answeredBy={null}
+          canAnswer
+          canAnswerText={q.can_answer_text}
+          onAnswered={onAnswered}
+          approval={q.approval}
+        />
       </span>
     </div>
   )

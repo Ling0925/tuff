@@ -2390,7 +2390,7 @@ public enum API {
     // MARK: - CommentOnObject
     public struct CommentOnObject: Codable, Sendable {
         public let answer: Int?
-        public let answeredAt: String?
+        public let answerText, answeredAt: String?
         public let answeredBy: String?
         public let answeredByName: String?
         public let approval: QuestionApproval?
@@ -2399,6 +2399,7 @@ public enum API {
         public let authorID: String
         public let authorName: String
         public let body: [String: JSONAny]
+        public let canAnswerText: Bool?
         public let choices: [QuestionChoice]?
         public let closedAt, closedByName: String?
         public let closedMerged: Bool?
@@ -2421,6 +2422,7 @@ public enum API {
 
         public enum CodingKeys: String, CodingKey {
             case answer
+            case answerText = "answer_text"
             case answeredAt = "answered_at"
             case answeredBy = "answered_by"
             case answeredByName = "answered_by_name"
@@ -2428,7 +2430,9 @@ public enum API {
             case authorAvatarURL = "author_avatar_url"
             case authorID = "author_id"
             case authorName = "author_name"
-            case body, choices
+            case body
+            case canAnswerText = "can_answer_text"
+            case choices
             case closedAt = "closed_at"
             case closedByName = "closed_by_name"
             case closedMerged = "closed_merged"
@@ -2452,8 +2456,9 @@ public enum API {
             case workspaceID = "workspace_id"
         }
 
-        public init(answer: Int?, answeredAt: String?, answeredBy: String?, answeredByName: String?, approval: QuestionApproval?, asked: [String]?, authorAvatarURL: String?, authorID: String, authorName: String, body: [String: JSONAny], choices: [QuestionChoice]?, closedAt: String?, closedByName: String?, closedMerged: Bool?, closedWhy: ClosedWhy?, createdAt: String, deletedAt: String?, editedAt: String?, id: String, mergedPull: Int?, note: Bool?, objectID: String?, objectType: ObjectTypeEnum?, onDeletedText: Bool?, origin: Origin, parentID: String?, quote: String?, reactions: [CommentOnObjectReaction]?, resolvedAt: String?, resolvedBy: String?, resolvedByName: String?, updatedAt: String?, workspaceID: String?) {
+        public init(answer: Int?, answerText: String?, answeredAt: String?, answeredBy: String?, answeredByName: String?, approval: QuestionApproval?, asked: [String]?, authorAvatarURL: String?, authorID: String, authorName: String, body: [String: JSONAny], canAnswerText: Bool?, choices: [QuestionChoice]?, closedAt: String?, closedByName: String?, closedMerged: Bool?, closedWhy: ClosedWhy?, createdAt: String, deletedAt: String?, editedAt: String?, id: String, mergedPull: Int?, note: Bool?, objectID: String?, objectType: ObjectTypeEnum?, onDeletedText: Bool?, origin: Origin, parentID: String?, quote: String?, reactions: [CommentOnObjectReaction]?, resolvedAt: String?, resolvedBy: String?, resolvedByName: String?, updatedAt: String?, workspaceID: String?) {
             self.answer = answer
+            self.answerText = answerText
             self.answeredAt = answeredAt
             self.answeredBy = answeredBy
             self.answeredByName = answeredByName
@@ -2463,6 +2468,7 @@ public enum API {
             self.authorID = authorID
             self.authorName = authorName
             self.body = body
+            self.canAnswerText = canAnswerText
             self.choices = choices
             self.closedAt = closedAt
             self.closedByName = closedByName
@@ -4318,6 +4324,7 @@ public enum API {
         public let byAvatarURL: String?
         public let byID: String
         public let byName: String
+        public let canAnswerText: Bool?
         public let choices: [QuestionChoice]
         public let createdAt: String
         public let excerpt: String?
@@ -4333,6 +4340,7 @@ public enum API {
             case byAvatarURL = "by_avatar_url"
             case byID = "by_id"
             case byName = "by_name"
+            case canAnswerText = "can_answer_text"
             case choices
             case createdAt = "created_at"
             case excerpt, id
@@ -4345,12 +4353,13 @@ public enum API {
             case title
         }
 
-        public init(approval: QuestionApproval?, body: [String: JSONAny], byAvatarURL: String?, byID: String, byName: String, choices: [QuestionChoice], createdAt: String, excerpt: String?, id: String, projectID: String, projectKey: String?, projectName: String, projectSlug: String, taskID: String, taskNumber: Int, title: String) {
+        public init(approval: QuestionApproval?, body: [String: JSONAny], byAvatarURL: String?, byID: String, byName: String, canAnswerText: Bool?, choices: [QuestionChoice], createdAt: String, excerpt: String?, id: String, projectID: String, projectKey: String?, projectName: String, projectSlug: String, taskID: String, taskNumber: Int, title: String) {
             self.approval = approval
             self.body = body
             self.byAvatarURL = byAvatarURL
             self.byID = byID
             self.byName = byName
+            self.canAnswerText = canAnswerText
             self.choices = choices
             self.createdAt = createdAt
             self.excerpt = excerpt
@@ -7128,6 +7137,7 @@ public enum API {
     // MARK: - QuestionAnswer
     public struct QuestionAnswer: Codable, Sendable {
         public let answer: Int?
+        public let answerText: String?
         public let answeredAt: String?
         public let answeredBy: String?
         public let answeredByName: String?
@@ -7143,6 +7153,7 @@ public enum API {
 
         public enum CodingKeys: String, CodingKey {
             case answer
+            case answerText = "answer_text"
             case answeredAt = "answered_at"
             case answeredBy = "answered_by"
             case answeredByName = "answered_by_name"
@@ -7155,8 +7166,9 @@ public enum API {
             case ok
         }
 
-        public init(answer: Int?, answeredAt: String?, answeredBy: String?, answeredByName: String?, approval: QuestionApproval?, approved: Bool?, choices: [QuestionChoice], closedMerged: Bool?, closedWhy: ClosedWhy?, id: String?, mergedPull: Int?, objectID: String?, ok: Bool?) {
+        public init(answer: Int?, answerText: String?, answeredAt: String?, answeredBy: String?, answeredByName: String?, approval: QuestionApproval?, approved: Bool?, choices: [QuestionChoice], closedMerged: Bool?, closedWhy: ClosedWhy?, id: String?, mergedPull: Int?, objectID: String?, ok: Bool?) {
             self.answer = answer
+            self.answerText = answerText
             self.answeredAt = answeredAt
             self.answeredBy = answeredBy
             self.answeredByName = answeredByName

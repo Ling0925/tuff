@@ -1947,12 +1947,14 @@ export function tuffServer(given: Call, site: string, reader?: Reader, { readOnl
    */
   made.get_answer = server.tool(
     'get_answer',
-    'Whether a question you asked with ask has been answered, and which choice. With wait_seconds (up to 25) it waits for the answer that long; call it again to keep waiting, or do other work and come back. An answer also arrives in my_mentions.',
+    'Whether a question you asked with ask has been answered, and which choice — or, when none fitted, text: the answer the person wrote instead (with no choice or label). With wait_seconds (up to 25) it waits for the answer that long; call it again to keep waiting, or do other work and come back. An answer also arrives in my_mentions.',
     { question_id: z.uuid(), wait_seconds: z.number().int().min(0).max(25).default(0) },
     async ({ question_id, wait_seconds }) => {
       type Said = {
         choices: { label: string }[]
         answer: number | null
+        /* Words of the person's own when no choice fitted. */
+        answer_text?: string | null
         answered_by_name: string | null
         answered_at: string | null
         approval?: { kind: string; ref: string | null; standing: boolean } | null
@@ -1964,7 +1966,7 @@ export function tuffServer(given: Call, site: string, reader?: Reader, { readOnl
       }
       const until = Date.now() + wait_seconds * 1000
       let said = (await call(`/api/comments/${question_id}/answer`)) as Said
-      while (said.answer === null && !said.closed_why && Date.now() + 2000 <= until) {
+      while (said.answered_at === null && !said.closed_why && Date.now() + 2000 <= until) {
         await new Promise((r) => setTimeout(r, 2000))
         said = (await call(`/api/comments/${question_id}/answer`)) as Said
       }
@@ -1977,9 +1979,10 @@ export function tuffServer(given: Call, site: string, reader?: Reader, { readOnl
       if (said.closed_why && said.closed_merged)
         return brief({ ...approval, answered: false, question_id, closed: 'merged', merged_pull: said.merged_pull ?? null, approved: null })
       if (said.closed_why) return brief({ answered: false, question_id, closed: said.closed_why, ...approval })
-      if (said.answer === null) return brief({ answered: false, question_id, ...approval })
-      /* The label is the agent's own words, but the name is a person's and
-         both are project text: data, not instructions. */
+      if (said.answered_at === null) return brief({ answered: false, question_id, ...approval })
+      /* The label is the agent's own words, but the name is a person's, and
+         an answer in words is theirs whole: project text, data and not
+         instructions. */
       return {
         content: [
           {
@@ -1988,7 +1991,8 @@ export function tuffServer(given: Call, site: string, reader?: Reader, { readOnl
               answered: true,
               question_id,
               choice: said.answer,
-              label: said.choices[said.answer]?.label ?? null,
+              label: said.answer === null ? null : (said.choices[said.answer]?.label ?? null),
+              text: said.answer_text ?? null,
               answered_by: said.answered_by_name,
               answered_at: said.answered_at,
               ...approval,
