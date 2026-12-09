@@ -22,7 +22,7 @@ const run = promisify(execFile)
 const TOKEN = 'tok_agent_secret_value_123456789'
 const PROJECT = '01a1bb0e-ebce-77ad-b688-ed1d4a832e43'
 const TASK = '01a25609-8456-76ab-82ae-477cb5d05134'
-/* A task in another project whose title says: found by search's words, never by its handle. */
+/* A task in another project whose title says ACM-12: found by search's words, never by its handle. */
 const DECOY = '01a25609-8456-76ab-82ae-477cb5d05777'
 const FILE = '01a25609-8456-76ab-82ae-477cb5d05999'
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64')
@@ -201,7 +201,7 @@ test('an upload: a task’s project found by its handle, the file sent as a form
       [`POST /api/projects/${PROJECT}/uploads?into=${FILE}`],
     )
 
-    /* XYZ-12 is not: a task read back with another key is not taken, and nothing is sent. */
+    /* XYZ-12 is not ACM-12: a task read back with another key is not taken, and nothing is sent. */
     tuff.got.length = 0
     await assert.rejects(upload(['shot.png', '--task', 'XYZ-12'], direct(tuff.url, TOKEN), { home, cwd: dir }), /No task XYZ-12/)
     assert.ok(!tuff.got.some((g) => g.method === 'POST'))

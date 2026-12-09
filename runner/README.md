@@ -99,7 +99,7 @@ agent's file tools may not read or write anything in the folder. Both go
 when the run ends.
 
 A run can put a file from the disk into Tuff — a screenshot of the screen
-it changed — with `"$TUFF_UPLOAD" shot.png --task`, for a file
+it changed — with `"$TUFF_UPLOAD" shot.png --task ACM-12`, for a file
 inside the run's working folder, judged by where any link on the way
 leads. The command goes through a socket the runner opens for the run in
 a folder only you can open; the runner adds the token there, passes on
