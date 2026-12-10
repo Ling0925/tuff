@@ -1927,6 +1927,29 @@ and from `<details><summary>…</summary> … </details>`; Markdown written out
 (View as prompt, GitHub) writes them back the same way, and a callout that
 is not one of the five alerts as a quote with its emoji first.
 
+**A paragraph's anchor.** In a document's body, a `paragraph` or a
+`heading` — anywhere, a list item's line or a cell's included — may carry
+`blockId`, four to thirty-two letters, digits, `-` or `_` (the server and
+the web make eight lowercase letters and digits), unique in the document:
+
+```json
+{ "type": "paragraph", "attrs": { "blockId": "k3j9x2ab" }, "content": [{ "type": "text", "text": "Refunds are…" }] }
+```
+
+It is the block's address in the document: `/:ws/:project/files/7#k3j9x2ab`
+opens it at that block. Nothing new in the API — no endpoint, no column,
+no migration; it is an attribute of the body like a heading's `level`. The
+server gives every paragraph and heading one the first time the document
+is opened, and the stored `body` carries them from its next write. A body
+sent with `PATCH` need not carry them: blocks are compared without their
+anchors, a block that replaces one keeps that one's anchor where it is the
+same kind of block in the same place (`edits` keep the line's), and a block
+added is given a new one; one that repeats another's is given its own. A
+client should send back the anchors it read, and never make them up for
+blocks it did not add. Not in Markdown (`read_doc`, `update_doc`), not in a
+public document's body (`GET /api/public/docs/:token`), and not in a task's,
+a post's, a comment's or a message's body.
+
 **An attachment is a node holding a file id, never a URL.**
 
 ```json

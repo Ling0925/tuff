@@ -11,7 +11,20 @@ import { edition } from './edition.js'
 import { keepVersion } from './versions.js'
 import { applyEdits, type Edit, EditRefused } from './mcp/edits.js'
 import { doneBefore } from './editIds.js'
-import { bodyOf, carryRich, isEmpty, key, markThread, mergeInto, replaceLines, stateFrom, stretchAt, stretchOf, wordsOf } from './yjson.js'
+import {
+  anchorState,
+  bodyOf,
+  carryRich,
+  isEmpty,
+  key,
+  markThread,
+  mergeInto,
+  replaceLines,
+  stateFrom,
+  stretchAt,
+  stretchOf,
+  wordsOf,
+} from './yjson.js'
 
 /*
  * Writing a document together.
@@ -198,6 +211,13 @@ export async function readable(ctx: AuthContext, fileId: string): Promise<Writte
  * document. Under the lock and asked again inside it: two people opening it
  * at once must not both make one, or the words would merge in twice. With
  * it, the stored body, for the room to see whether it was left behind.
+ *
+ * And its paragraphs and headings each given an anchor where they have
+ * none (`anchorState`): that is how a
+ * document written before anchors gets them, the first time anybody —
+ * a reader too — opens it. Written as an update of nobody's, as the state
+ * itself is, and said to the rooms elsewhere; the stored body takes them
+ * at its next write, so opening a document does not rewrite it.
  */
 export async function ensureState(ctx: AuthContext, fileId: string): Promise<{ state: Uint8Array; body: unknown } | null> {
   return as(ctx, async (tx) => {
@@ -206,23 +226,43 @@ export async function ensureState(ctx: AuthContext, fileId: string): Promise<{ s
       if (!rows.length) return null
       const [f] = await tx<{ body: unknown }[]>`select body from file where id = ${fileId}`
       const doc = docOf(rows)
+      const bare = anchorState(doc, true)
       const state = Y.encodeStateAsUpdate(doc)
       doc.destroy()
-      return { state, body: f?.body ?? null }
+      return { state, body: f?.body ?? null, bare }
     }
     const had = await read()
-    if (had) return had
+    if (had && !had.bare) return { state: had.state, body: had.body }
     await lock(tx, fileId)
-    const now = await read()
-    if (now) return now
     const [f] = await tx<{ body: unknown; workspace_id: string }[]>`
       select body, workspace_id from file
       where id = ${fileId} and deleted_at is null and body is not null and storage_key is null and url is null`
-    if (!f) return null
-    const state = stateFrom(f.body)
-    await tx`insert into file_yjs (id, workspace_id, file_id, bytes, actor_id)
-             values (${uuidv7()}, ${f.workspace_id}, ${fileId}, ${Buffer.from(state)}, null)`
-    return { state, body: f.body }
+    let rows = await rowsOf(tx, fileId)
+    if (!rows.length) {
+      if (!f) return null
+      await tx`insert into file_yjs (id, workspace_id, file_id, bytes, actor_id)
+               values (${uuidv7()}, ${f.workspace_id}, ${fileId}, ${Buffer.from(stateFrom(f.body))}, null)`
+      rows = await rowsOf(tx, fileId)
+    }
+    let doc = docOf(rows)
+    try {
+      const before = Y.encodeStateVector(doc)
+      if (f && anchorState(doc)) {
+        /* Not past the cap a person's typing is held to. */
+        if (Y.encodeStateAsUpdate(doc).length > STATE_MOST) {
+          doc.destroy()
+          doc = docOf(rows)
+        } else {
+          const u = Y.encodeStateAsUpdate(doc, before)
+          await tx`insert into file_yjs (id, workspace_id, file_id, bytes, actor_id)
+                   values (${uuidv7()}, ${f.workspace_id}, ${fileId}, ${Buffer.from(u)}, null)`
+          await publish(topicOf(fileId), 'yjs', word(u, INSTANCE), tx)
+        }
+      }
+      return { state: Y.encodeStateAsUpdate(doc), body: f?.body ?? had?.body ?? null }
+    } finally {
+      doc.destroy()
+    }
   })
 }
 

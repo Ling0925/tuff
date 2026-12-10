@@ -304,8 +304,10 @@ export function goTo(to: Route): void {
 
 /**
  * A link to this product pressed in something somebody wrote — a quote's
- * *View message* (`docs/specs/chat-composer.md`): opened here, as a step in
- * the history, rather than in a new tab. Answers whether it was ours.
+ * *View message* (`docs/specs/chat-composer.md`), or a document of this
+ * workspace, to one of its paragraphs or not:
+ * opened here, as a step in the history, rather than in a new tab. Back
+ * returns to where it was pressed. Answers whether it was ours.
  */
 export function followHere(href: string): boolean {
   let at: URL
@@ -316,12 +318,19 @@ export function followHere(href: string): boolean {
   }
   if (at.origin !== location.origin) return false
   moves++
-  /* Only a message's address, and only inside the app's own shell: a
-     public document drawn with nobody routing would go nowhere. */
-  if (listeners.size === 0 || parse(at.href).view !== 'chat') return false
-  const next = withBeside(at.pathname + at.search)
-  if (next !== location.pathname + location.search) history.pushState(null, '', next)
+  /* Only inside the app's own shell: a public document drawn with nobody
+     routing would go nowhere. */
+  if (listeners.size === 0) return false
+  const r = parse(at.href)
+  /* A message's address, or a document's in the workspace that is open —
+     another workspace's is a new session, which a new tab asks for. */
+  const doc = r.view === 'projects' && r.tool === 'files' && (r.at !== undefined || r.objectId !== undefined) && askedFor(at.href) === ws
+  if (r.view !== 'chat' && !doc) return false
+  const path = withBeside(at.pathname + at.search)
+  const hash = doc ? at.hash : ''
+  if (path + hash !== location.pathname + location.search + location.hash) history.pushState(doc ? cameFrom() : null, '', path + hash)
   for (const said of listeners) said()
+  sayAnchor()
   return true
 }
 
@@ -739,7 +748,9 @@ export function useRoute(): {
     const next = withRun(withBeside(format(r)))
     if (next === location.pathname + location.search) return
     moves++
-    history.replaceState(null, '', next)
+    /* The same place said more precisely keeps the paragraph it was
+       opened at — `/files/<id>#k3j9x2ab` settling on `/files/7#k3j9x2ab`. */
+    history.replaceState(null, '', next + location.hash)
     const now = parse(next)
     noteMode(now)
     setRoute(now)
@@ -876,4 +887,44 @@ export function useRunOpen(): string | null {
     }
   }, [])
   return id
+}
+
+/*
+ * The paragraph of a document an address points at — `#k3j9x2ab` after a
+ * document's address.
+ *
+ * Not part of the route: `parse` and `format` never read it, so a document
+ * is the same place with or without one, a move made with `go` drops it as
+ * it drops `?run=`, and `replace` keeps it. The screen that draws the
+ * document reads it here and scrolls to the block it names.
+ */
+const anchorHeard = new Set<() => void>()
+const sayAnchor = () => {
+  for (const said of anchorHeard) said()
+}
+
+/**
+ * The `#…` of the address, and how many times it was arrived at: a link
+ * followed twice to the same paragraph is two arrivals, each scrolled to.
+ */
+export function useAnchorFollowed(): { hash: string; arrival: number } {
+  const [now, setNow] = useState(() => ({ hash: location.hash, arrival: 0 }))
+  useEffect(() => {
+    /* A link followed is an arrival even to the anchor already there; a
+       step back or forward only when it moves the anchor — Back from a
+       picture opened over the document is not a reason to scroll it. */
+    const again = (followed: boolean) =>
+      setNow((was) => (followed || location.hash !== was.hash ? { hash: location.hash, arrival: was.arrival + 1 } : was))
+    const moved = () => again(false)
+    const followed = () => again(true)
+    window.addEventListener('popstate', moved)
+    window.addEventListener('hashchange', moved)
+    anchorHeard.add(followed)
+    return () => {
+      window.removeEventListener('popstate', moved)
+      window.removeEventListener('hashchange', moved)
+      anchorHeard.delete(followed)
+    }
+  }, [])
+  return now
 }

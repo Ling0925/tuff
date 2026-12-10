@@ -52,6 +52,15 @@ export const EDITOR = say({
      Google Docs' and Asana's French. */
   comment: ['Comment', 'Commenter', 'Comentar'],
   makeTask: ['Make a task', 'Créer une tâche', 'Criar uma tarefa'],
+  /* A link to one paragraph or heading of a document.
+     Notion's "Copy link to block" said with the
+     block's own name; the bar's button says only what it does. */
+  copyLink: ['Copy link', 'Copier le lien', 'Copiar link'],
+  copyLineLink: ['Copy link to this line', 'Copier le lien vers cette ligne', 'Copiar link para esta linha'],
+  copyParagraphLink: ['Copy link to this paragraph', 'Copier le lien vers ce paragraphe', 'Copiar link para este parágrafo'],
+  copyHeadingLink: ['Copy link to this heading', 'Copier le lien vers ce titre', 'Copiar link para este título'],
+  lineLinkCopied: ['Link copied', 'Lien copié', 'Link copiado'],
+  lineLinkNotCopied: ['Couldn’t copy link', 'Impossible de copier le lien', 'Não foi possível copiar o link'],
   /* The chip a line became. */
   makingTask: ['Making…', 'Création…', 'Criando…'],
   completeTask: ['Mark complete', 'Marquer comme terminée', 'Marcar como concluída'],

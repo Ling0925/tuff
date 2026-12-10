@@ -33,6 +33,7 @@ import { Toggle, ToggleKeys } from './editor/toggle.js'
 import { Wraps } from './editor/wraps.js'
 import type { Collab } from './editor/collab.js'
 import { CommentMark } from './editor/comment.js'
+import { Anchors } from './editor/anchors.js'
 import type { EditorView } from '@tiptap/pm/view'
 
 /** What the screen around a body may ask of it. */
@@ -57,6 +58,9 @@ export type OnWords = {
   comment?: (e: Tip) => void
   /** Make a task of each line of them. */
   task?: (e: Tip) => void
+  /** Copy a link to the line they start on — a document's, where there is
+      no hand to hover with. */
+  link?: (e: Tip) => void
 }
 
 export function Editor({
@@ -76,6 +80,7 @@ export function Editor({
   collab,
   onWords,
   room = false,
+  anchors = false,
 }: {
   value: unknown
   /** Where an inserted file becomes a row. */
@@ -130,6 +135,12 @@ export function Editor({
    * a callout, a table or a picture.
    */
   room?: boolean
+  /**
+   * A document's: each paragraph and heading keeps an anchor, which a link
+   * to it ends with. Not a description's or a
+   * comment's, which nobody links into.
+   */
+  anchors?: boolean
 }) {
   const pick = useRef<HTMLInputElement | null>(null)
   /* The sends in flight, and who wants to know. A ref, because `insert` and
@@ -295,6 +306,7 @@ export function Editor({
       Wraps,
       /* The words a thread is on. */
       CommentMark,
+      ...(anchors ? [Anchors.configure({ name: true })] : []),
       ...(collab ? [collab.extension] : []),
     ],
     content: ((collab ? collab.content : value) as never) ?? undefined,
@@ -595,7 +607,7 @@ export function Editor({
        answers to a question nobody asked. */
     const inCode = s.$from.parent.type.name === 'codeBlock' || s.$to.parent.type.name === 'codeBlock'
     /* Read-only, the bar holds what a reader may do — comment — or is not drawn. */
-    if (s.empty || isNodeSelection(s) || (!e.isEditable && !words.current?.comment) || inCode) {
+    if (s.empty || isNodeSelection(s) || (!e.isEditable && !words.current?.comment && !words.current?.link) || inCode) {
       setBar(null)
       return
     }
@@ -1215,7 +1227,7 @@ export function Editor({
       )}
       {/* On a phone the dock has the marks; the bar comes up only to take
           an address, over the words it goes on. */}
-      {(editable || onWords?.comment) &&
+      {(editable || onWords?.comment || onWords?.link) &&
         (phone ? linking || (bar && !editable) : bar || linking) &&
         createPortal(
           <TextBar

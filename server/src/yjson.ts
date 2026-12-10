@@ -1,5 +1,15 @@
 import * as Y from 'yjs'
-import { cleanLine, lineSays, lineThreads, lineWords, type LineNode } from '@tracker/shared-schema'
+import {
+  ANCHORED,
+  BLOCK_ID,
+  cleanLine,
+  isBlockId,
+  lineSays,
+  lineThreads,
+  lineWords,
+  newBlockId,
+  type LineNode,
+} from '@tracker/shared-schema'
 
 /*
  * A document's body as Yjs, and back.
@@ -185,6 +195,11 @@ export function bodyOf(doc: Y.Doc): Doc {
  * The stored body may have been written by the editor (every attribute,
  * nulls included), by this file (nulls left out) or from Markdown (only
  * what Markdown says) — the same paragraph three ways.
+ *
+ * And without its anchor: a block is given
+ * one the first time anybody opens the document, and the body a caller
+ * read before that is the same body without them. Compared with anchors,
+ * every block of it would have read as changed by the people.
  */
 function norm(n: unknown): unknown {
   if (!isObject(n)) return n
@@ -193,7 +208,7 @@ function norm(n: unknown): unknown {
   if (isObject(n.attrs)) {
     const a = Object.fromEntries(
       Object.entries(n.attrs)
-        .filter(([k, v]) => v !== null && v !== undefined && k !== 'uploadId')
+        .filter(([k, v]) => v !== null && v !== undefined && k !== 'uploadId' && !(k === BLOCK_ID && ANCHORED.includes(String(n.type))))
         .sort(([x], [y]) => (x < y ? -1 : 1)),
     )
     if (Object.keys(a).length) out.attrs = a
@@ -373,7 +388,11 @@ export function mergeInto(doc: Y.Doc, base: unknown, theirs: unknown, markdown =
       if (peopleToo && fresh.length > 0) conflicts++
       else {
         for (const at of gone) edits.push({ at, del: true })
-        if (fresh.length) edits.push({ at: gone[0] ?? lo, del: false, blocks: fresh })
+        /* A block rewritten keeps its anchor: the caller's block standing
+           where a live one goes takes that one's, where the two are the
+           same kind of block. */
+        const named = fresh.map((b, k) => (gone[k] === undefined ? b : carryAnchors(nodes[gone[k]!]!, b)))
+        if (fresh.length) edits.push({ at: gone[0] ?? lo, del: false, blocks: named })
       }
     }
     pb = nb
@@ -394,6 +413,13 @@ export function mergeInto(doc: Y.Doc, base: unknown, theirs: unknown, markdown =
   })
   edits.length = 0
   edits.push(...placed)
+  /* Every block put in has an anchor, and none it shares with a block
+     that stays: a caller's copy of a paragraph is a second paragraph. */
+  const taken = new Set<string>()
+  nodes.forEach((n, j) => {
+    if (!whole(fragAt[j]!)) anchorsIn(n, taken)
+  })
+  for (const e of edits) if (e.blocks) e.blocks = e.blocks.map((b) => nameBlocks(b, taken))
   /* From the end, so every place still means what it meant; at one place
      the block goes before what replaces it, and of two stretches put at
      one place the later goes in first, so the earlier stands before it —
@@ -414,6 +440,91 @@ export function mergeInto(doc: Y.Doc, base: unknown, theirs: unknown, markdown =
     }
   })
   return { changed: true, conflicts }
+}
+
+/* --------------------------------------------------------------- anchors */
+
+/** Every anchor in a node and under it, added to `into`. */
+function anchorsIn(n: PmNode, into: Set<string>): void {
+  if (ANCHORED.includes(String(n.type))) {
+    const id = isObject(n.attrs) ? n.attrs[BLOCK_ID] : null
+    if (isBlockId(id)) into.add(id)
+    return
+  }
+  for (const c of Array.isArray(n.content) ? n.content : []) if (isObject(c)) anchorsIn(c, into)
+}
+
+/**
+ * `onto`, with each anchored block that has no anchor given the one of the
+ * block standing in its place in `from` — the same kind of block at the
+ * same place under the same kinds of block. A paragraph rewritten from
+ * outside is still the paragraph a link points at.
+ */
+export function carryAnchors(from: PmNode | undefined, onto: PmNode): PmNode {
+  if (!isObject(from) || from.type !== onto.type) return onto
+  if (ANCHORED.includes(String(onto.type))) {
+    const had = isObject(from.attrs) ? from.attrs[BLOCK_ID] : null
+    const has = isObject(onto.attrs) ? onto.attrs[BLOCK_ID] : null
+    return isBlockId(has) || !isBlockId(had) ? onto : { ...onto, attrs: { ...(onto.attrs ?? {}), [BLOCK_ID]: had } }
+  }
+  if (!Array.isArray(onto.content) || !Array.isArray(from.content)) return onto
+  const kids = from.content
+  return { ...onto, content: onto.content.map((c, i) => (isObject(c) ? carryAnchors(kids[i], c) : c)) }
+}
+
+/** A new anchor none of `taken` is, taken. */
+function fresh(taken: Set<string>): string {
+  let id = newBlockId()
+  while (taken.has(id)) id = newBlockId()
+  taken.add(id)
+  return id
+}
+
+/** `n`, with every anchored block in it holding an anchor of its own: none, or one already `taken`, is given a new one. */
+export function nameBlocks(n: PmNode, taken: Set<string>): PmNode {
+  if (ANCHORED.includes(String(n.type))) {
+    const id = isObject(n.attrs) ? n.attrs[BLOCK_ID] : null
+    if (isBlockId(id) && !taken.has(id)) {
+      taken.add(id)
+      return n
+    }
+    return { ...n, attrs: { ...(isObject(n.attrs) ? n.attrs : {}), [BLOCK_ID]: fresh(taken) } }
+  }
+  if (!Array.isArray(n.content)) return n
+  return { ...n, content: n.content.map((c) => (isObject(c) ? nameBlocks(c, taken) : c)) }
+}
+
+/**
+ * Every paragraph and heading in the state given an anchor of its own —
+ * those with none, and the second of two that share one. Answers whether
+ * any was given, so the caller writes the update only then; `look` only
+ * asks. Asked when a document is opened (`ensureState`), which is how a
+ * document written before anchors gets them, without its stored body
+ * being rewritten for it.
+ */
+export function anchorState(doc: Y.Doc, look = false): boolean {
+  const seen = new Set<string>()
+  let named = false
+  const walk = (parent: Y.XmlFragment | Y.XmlElement) => {
+    for (const k of parent.toArray()) {
+      if (look && named) return
+      if (!(k instanceof Y.XmlElement)) continue
+      if (!ANCHORED.includes(k.nodeName)) {
+        walk(k)
+        continue
+      }
+      const id = k.getAttribute(BLOCK_ID) as unknown
+      if (isBlockId(id) && !seen.has(id)) {
+        seen.add(id)
+        continue
+      }
+      named = true
+      if (!look) k.setAttribute(BLOCK_ID, fresh(seen))
+    }
+  }
+  if (look) walk(doc.getXmlFragment(FRAGMENT))
+  else doc.transact(() => walk(doc.getXmlFragment(FRAGMENT)))
+  return named
 }
 
 /**
@@ -465,8 +576,10 @@ export function replaceLines(doc: Y.Doc, body: unknown, paths: readonly (readonl
   if (places.some((p) => !p.where || !isObject(p.node))) return false
   doc.transact(() => {
     for (const { where, node } of places) {
+      /* The line rewritten is the same line: it keeps its anchor. */
+      const was = nodeOf(where!.parent.get(where!.at))[0]
       where!.parent.delete(where!.at, 1)
-      where!.parent.insert(where!.at, [toElement(node!)])
+      where!.parent.insert(where!.at, [toElement(carryAnchors(was, node!))])
     }
   })
   return true
@@ -541,11 +654,17 @@ export function withoutThreads<T>(body: T): T {
 /**
  * A body for somebody outside the project, a reader by link: no thread's
  * mark, and a task named in it as its title in words — not its id, its
- * project or where it stands.
+ * project or where it stands. And no block's anchor: the page a link
+ * opens does not go to a paragraph.
  */
 export function forStrangers<T>(body: T): T {
   const walk = (n: unknown): unknown => {
     if (!isObject(n)) return n
+    if (ANCHORED.includes(String(n.type)) && isObject(n.attrs) && BLOCK_ID in n.attrs) {
+      const { [BLOCK_ID]: _, ...rest } = n.attrs
+      const { attrs: __, ...bare } = n
+      return walk(Object.keys(rest).length ? { ...bare, attrs: rest } : bare)
+    }
     /* A task or another document named in it: its title, not its id or its project's. */
     if (n.type === 'taskref' || n.type === 'docref') {
       const title = isObject(n.attrs) && typeof n.attrs.title === 'string' ? n.attrs.title : ''
