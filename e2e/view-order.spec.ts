@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
-import { add, drawnWhole, login, make, openProject, shownAs, viewAnswers } from './helpers.js'
+import { add, drawnWhole, login, make, openProject, pickChoice, shownAs, viewAnswers } from './helpers.js'
 
 /* An 80 × 40 PNG of one colour: twice as wide as it is tall, so its frame
    on a card is half the card's width high. */
@@ -200,7 +200,7 @@ test('tasks ordered by Created stand newest first, in the list and on the board'
   const mine = (all: string[]) => all.filter((t) => t.endsWith(String(stamp)))
 
   await viewAnswers(page, true)
-  await page.getByTestId('view-sort').selectOption('created')
+  await pickChoice(page, 'view-sort', 'created')
   await expect(page).toHaveURL(/sort=created/)
   await expect.poll(async () => mine(await rows())).toEqual(newest)
   await shot(page, 'list-ordered-by-created')

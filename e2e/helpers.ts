@@ -263,7 +263,27 @@ export async function narrowTo(page: Page, name: string | null) {
   await viewAnswers(page, true)
   const field = page.getByTestId('view-which-list')
   await expect(field).toBeVisible({ timeout: 10_000 })
-  await field.selectOption({ label: name ?? 'All lists' })
+  await field.click()
+  await page.getByRole('option', { name: name ?? 'All lists', exact: true }).click()
+}
+
+/**
+ * One answer from a `Choice` menu: open the button, press the row.
+ *
+ * It is a menu of rows rather than the platform's select — the same shape
+ * as the assignee's — so picking is two presses and not `selectOption`.
+ */
+export async function pickChoice(page: Page, testId: string, id: string) {
+  await page.getByTestId(testId).click()
+  await page.locator(`[data-choice-menu] [role="option"][data-pick="${id}"]`).click()
+}
+
+/** What a `Choice` menu offers, read by opening it and closing it again. */
+export async function choiceOptions(page: Page, testId: string): Promise<string[]> {
+  await page.getByTestId(testId).click()
+  const labels = await page.locator('[data-choice-menu] [role="option"]').allTextContents()
+  await page.keyboard.press('Escape')
+  return labels
 }
 
 /**

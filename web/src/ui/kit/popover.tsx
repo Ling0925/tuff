@@ -6,6 +6,8 @@ import { asHours } from '../../data/hours.js'
 import { usePhone } from './layout.jsx'
 import { Over, Fluid } from './rows.jsx'
 import { Segments } from './lists.jsx'
+import { inWindow } from './labels.jsx'
+import { Glass } from '../Glass.jsx'
 
 /* --------------------------------------------------------------- popover */
 
@@ -512,6 +514,32 @@ export function Choice<T extends string>({
       read at a glance: the calendar's Month · Week · Agenda (the author's). */
   segmented?: boolean
 }) {
+  const [at, setAt] = useState<{ x: number; y: number; top: number; right: number; width: number } | null>(null)
+  const mark = useRef<HTMLButtonElement>(null)
+  const menu = useRef<HTMLDivElement>(null)
+
+  /* Escape closes from anywhere, and puts the keyboard back on the button
+     that opened the menu rather than leaving it on a row that is gone. */
+  useEffect(() => {
+    if (!at) return
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      setAt(null)
+      mark.current?.focus()
+    }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  }, [at])
+
+  /* The answer takes the focus as the menu opens, so the keyboard is on the
+     list rather than on the button now behind it. */
+  useEffect(() => {
+    if (!at) return
+    const on = menu.current?.querySelector<HTMLElement>('[role="option"][aria-selected="true"]')
+    const first = menu.current?.querySelector<HTMLElement>('[role="option"]')
+    ;(on ?? first)?.focus()
+  }, [at])
+
   if (options.length === 2 || segmented) {
     return (
       <div data-testid={testId} role="radiogroup" aria-label={said} className="flex flex-col gap-2 px-4 pt-3 pb-1">
@@ -535,24 +563,109 @@ export function Choice<T extends string>({
     )
   }
 
+  const label = options.find((o) => o.id === value)?.label ?? ''
+  /* Wide enough for the answer and never narrower than the button it hangs
+     from, which is the width the control has on the panel. */
+  const width = Math.max(at?.width ?? 0, 200)
+  /* As many rows as fit before the menu wants a scroll, for the flip. */
+  const tall = Math.min(options.length, 8) * 36 + 12
+
   return (
-    <label className="flex flex-col gap-2 px-4 pt-3 pb-1">
+    <div className="flex flex-col gap-2 px-4 pt-3 pb-1">
       <span className="text-base text-ink-2">{said}</span>
-      <select
+      {/*
+        A menu of rows, not the platform's select.
+
+        The select was the easy half of the job — the keyboard, a phone's
+        own picker and a screen reader came with it — and it was the one
+        control on the panel that did not look like Tuff: a box the width
+        of the column with an arrow from the operating system, beside an
+        assignee's menu that opens as a glass sheet with a tick on the
+        answer. Two shapes for one question, and the odd one out was the
+        one nobody here had drawn.
+
+        The menu is the shape the rest of the product uses for "one of
+        these", and the keyboard is kept: the answer takes the focus as it
+        opens, the arrows walk the rows, Escape goes back to the button.
+      */}
+      <button
+        ref={mark}
+        type="button"
         data-testid={testId}
+        data-choice={value}
         aria-label={said}
-        value={value}
-        onChange={(e) => onPick(e.target.value as T)}
-        className="w-full rounded-[var(--r-row)] px-2 text-base outline-none bg-track text-ink"
-        style={{ height: '32px' }}
+        aria-haspopup="listbox"
+        aria-expanded={at !== null}
+        onClick={() => {
+          if (at) return setAt(null)
+          const box = mark.current?.getBoundingClientRect()
+          if (box) setAt({ x: box.left, y: box.bottom, top: box.top, right: box.right, width: box.width })
+        }}
+        className="flex h-8 w-full items-center gap-2 rounded-[var(--r-row)] px-2 text-base bg-track text-ink"
       >
-        {options.map((o) => (
-          <option key={o.id} value={o.id}>
-            {o.label}
-          </option>
-        ))}
-      </select>
-    </label>
+        <span className="min-w-px flex-1 truncate text-left">{label}</span>
+        <Icon name="chevron" size={10} className="text-ink-3" />
+      </button>
+      {at && <Over onClose={() => setAt(null)} />}
+      {at && (
+        <div
+          ref={menu}
+          data-over
+          data-choice-menu
+          role="listbox"
+          aria-label={said}
+          className="fixed z-40"
+          style={{
+            left: inWindow(at.x, width, at.right),
+            top: at.y + 6 + tall > window.innerHeight ? undefined : at.y + 6,
+            bottom: at.y + 6 + tall > window.innerHeight ? window.innerHeight - at.top + 6 : undefined,
+            width,
+          }}
+          onKeyDown={(e) => {
+            const rows = [...(menu.current?.querySelectorAll<HTMLElement>('[role="option"]') ?? [])]
+            const here = rows.indexOf(document.activeElement as HTMLElement)
+            let to = here
+            if (e.key === 'ArrowDown') to = Math.min(rows.length - 1, here + 1)
+            else if (e.key === 'ArrowUp') to = Math.max(0, here - 1)
+            else if (e.key === 'Home') to = 0
+            else if (e.key === 'End') to = rows.length - 1
+            else return
+            e.preventDefault()
+            rows[to]?.focus()
+          }}
+        >
+          <Glass radius={16} className="overflow-hidden py-1">
+            <div className="relative max-h-[288px] overflow-y-auto py-1" data-fluid data-menu data-reads-down>
+              <Fluid />
+              {options.map((o) => {
+                const on = o.id === value
+                return (
+                  <button
+                    key={o.id}
+                    type="button"
+                    role="option"
+                    aria-selected={on}
+                    data-testid={o.testId}
+                    data-pick={o.id}
+                    data-on={on || undefined}
+                    onClick={() => {
+                      setAt(null)
+                      onPick(o.id)
+                      mark.current?.focus()
+                    }}
+                    className="flex w-full items-center gap-3 px-3 text-left text-base text-ink"
+                    style={{ height: 'var(--row-h)' }}
+                  >
+                    <span className="min-w-px flex-1 truncate">{o.label}</span>
+                    {on && <Icon name="tasks" size={14} className="text-ink-2" />}
+                  </button>
+                )
+              })}
+            </div>
+          </Glass>
+        </div>
+      )}
+    </div>
   )
 }
 
