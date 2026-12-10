@@ -15,6 +15,7 @@ import {
   shownAs,
   statusOf,
   viewAnswers,
+  pickChoice,
   pickDate,
   drawnWhole,
   PASSWORD,
@@ -1875,10 +1876,7 @@ test('a task can say which cycle it is in, and the list can group by it', async 
   await page.getByTestId('close-task').click()
   await expect(page.locator('[data-sheet]')).toBeVisible({ timeout: 20_000 })
   await viewAnswers(page, true)
-  /* `Choice` is buttons where there is room and a `select` where there is
-     not, so the grouping is chosen by value rather than by pressing one of
-     them. */
-  await page.getByTestId('view-group').selectOption('cycle')
+  await pickChoice(page, 'view-group', 'cycle')
   await expect(page.locator('[data-band]').filter({ hasText: `Sprint ${stamp}` })).toHaveCount(1, {
     timeout: 20_000,
   })
@@ -3102,9 +3100,9 @@ test('a task can be thrown away, and a list can be given a better name', async (
      across the top are a field in the View panel now. */
   await page.getByTestId('tool-tasks').click()
   await viewAnswers(page, true)
-  await expect(page.getByTestId('view-which-list')).toContainText(`Week one ${stamp}`, {
-    timeout: 15_000,
-  })
+  await page.getByTestId('view-which-list').click()
+  await expect(page.getByRole('option', { name: `Week one ${stamp}`, exact: true })).toBeVisible({ timeout: 15_000 })
+  await page.keyboard.press('Escape')
 
   // And a task made by mistake was a row somebody looked at every day:
   // `DELETE /api/tasks/:id` was never called either.
@@ -3215,7 +3213,8 @@ test('a list is not taken away without saying where its tasks go', async ({ page
   const asked = page.getByTestId('where-tasks-go')
   await expect(asked).toBeVisible({ timeout: 15_000 })
   await expect(asked).toContainText('This list has 1 task.')
-  await asked.getByTestId('into').selectOption({ label: 'Todo' })
+  await asked.getByTestId('into').click()
+  await page.getByRole('option', { name: 'Todo', exact: true }).click()
   await asked.getByTestId('really-delete-list').click()
   await expect(page.locator('[data-list-row][data-said="Backlog"]')).toHaveCount(0, {
     timeout: 15_000,
@@ -4384,8 +4383,8 @@ test('how a list is looked at rides in the address; how it is drawn does not', a
   await page.getByTestId('view-menu').click()
   await expect(page.getByTestId('view-panel')).toBeVisible()
   await expect(page.getByTestId('view-menu')).toHaveAttribute('aria-pressed', 'true')
-  await page.getByTestId('view-sort').selectOption('title')
-  await page.getByTestId('view-group').selectOption('due')
+  await pickChoice(page, 'view-sort', 'title')
+  await pickChoice(page, 'view-group', 'due')
 
   await expect(page).toHaveURL(/sort=title/)
   await expect(page).toHaveURL(/group=due/)
@@ -4528,11 +4527,12 @@ test('how a list is looked at rides in the address; how it is drawn does not', a
    * either, so the button undid everything except the thing somebody could
    * see.
    */
-  await page.getByTestId('view-which-list').selectOption({ index: 1 })
+  await page.getByTestId('view-which-list').click()
+  await page.locator('[data-choice-menu] [role="option"]').nth(1).click()
   await expect(page).toHaveURL(/list=/)
   await expect(page.locator('[data-view-changed]')).toHaveCount(1, { timeout: 15_000 })
   await page.getByTestId('view-reset').click()
-  await expect(page.getByTestId('view-which-list')).toHaveValue('all', { timeout: 15_000 })
+  await expect(page.getByTestId('view-which-list')).toHaveAttribute('data-choice', 'all', { timeout: 15_000 })
   await expect(page.locator('[data-view-changed]')).toHaveCount(0)
 })
 
@@ -5758,9 +5758,9 @@ test('a list carries the mark it is given', async ({ page }) => {
   })
   await page.getByTestId('tool-tasks').click()
   await viewAnswers(page, true)
-  await expect(page.getByTestId('view-which-list')).toContainText(`Waiting ${stamp}`, {
-    timeout: 15_000,
-  })
+  await page.getByTestId('view-which-list').click()
+  await expect(page.getByRole('option', { name: `Waiting ${stamp}`, exact: true })).toBeVisible({ timeout: 15_000 })
+  await page.keyboard.press('Escape')
 
   // A task put in it wears that mark, and the six defaults all differ.
   await make(page, page.getByTestId('create-new-task'), `Held ${stamp}`)
@@ -7660,7 +7660,7 @@ test('a task is given a priority from the list, and the list can be ordered by i
   /* Ordered by it, urgent first — and the untriaged work after both of them
      rather than hidden by them. */
   await viewAnswers(page, true)
-  await page.getByTestId('view-sort').selectOption('priority')
+  await pickChoice(page, 'view-sort', 'priority')
   await viewAnswers(page, false)
   const titles = await page.locator('[data-task] [data-open-task]').allTextContents()
   const urgent = titles.findIndex((t) => t.includes(`Urgent ${stamp}`))

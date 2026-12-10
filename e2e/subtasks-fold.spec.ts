@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
-import { add, drawnWhole, login, make, openProject, viewAnswers } from './helpers.js'
+import { add, drawnWhole, login, make, openProject, pickChoice, viewAnswers } from './helpers.js'
 
 /*
  * A parent's sub-tasks fold in the list.
@@ -169,7 +169,7 @@ test('folding works in another grouping, and the board has nothing to fold', asy
   await expect(parts).toHaveCount(1, { timeout: 20_000 })
 
   await viewAnswers(page, true)
-  await page.getByTestId('view-group').selectOption('priority')
+  await pickChoice(page, 'view-group', 'priority')
   await expect(page).toHaveURL(/group=priority/)
   await page.locator('[data-parts-fold]').click()
   await expect(parts).toHaveCount(0)
