@@ -200,6 +200,12 @@ test('tasks ordered by Created stand newest first, in the list and on the board'
   const mine = (all: string[]) => all.filter((t) => t.endsWith(String(stamp)))
 
   await viewAnswers(page, true)
+  /* The menu lights the row under the pointer: `Fluid` finds rows by
+     `data-row`, and without it the wash never moved off nothing. */
+  await page.getByTestId('view-group').click()
+  await page.locator('[data-choice-menu] [role="option"][data-pick="who"]').hover()
+  await expect.poll(async () => (await page.locator('[data-choice-menu] [data-glow]').boundingBox())?.height ?? 0).toBeGreaterThan(20)
+  await page.keyboard.press('Escape')
   await pickChoice(page, 'view-sort', 'created')
   await expect(page).toHaveURL(/sort=created/)
   await expect.poll(async () => mine(await rows())).toEqual(newest)

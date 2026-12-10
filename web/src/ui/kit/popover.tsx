@@ -645,6 +645,7 @@ export function Choice<T extends string>({
                     type="button"
                     role="option"
                     aria-selected={on}
+                    data-row
                     data-testid={o.testId}
                     data-pick={o.id}
                     data-on={on || undefined}
