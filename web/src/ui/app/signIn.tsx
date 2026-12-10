@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react'
 import { edition } from '../../edition.jsx'
 import { HEADS } from '../../data/words.js'
 import { APP as W } from '../../words/app.js'
-import { whyRemoved, authHeaders, setSession, type Session, signIn } from '../../data/api.js'
+import { whyRemoved, signInHeaders, setSession, type Session, signIn } from '../../data/api.js'
 import {
   providerTrouble,
   AuthShell,
@@ -73,7 +73,7 @@ export function SignIn({ onDone }: { onDone: () => void }) {
     if (!handoff || forTheApp) return
     const r = await fetch('/auth/oauth/exchange', {
       method: 'POST',
-      headers: authHeaders(),
+      headers: signInHeaders(),
       body: JSON.stringify({ handoff, nowhere: true, ...(totp ? { totp } : {}) }),
     }).catch(() => null)
     if (r?.ok) {

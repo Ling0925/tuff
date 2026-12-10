@@ -52,6 +52,29 @@ type Session = {
   last_used_at: string | null
   /** The device asking. */
   current?: boolean
+  /** Its sign-in was told to the other devices as new, in the last week — `docs/specs/new-sign-in.md`. */
+  new_sign_in?: boolean
+}
+
+/* A sign-in told as new and not this device: drawn first, marked, its Sign
+   out always shown — `docs/specs/new-sign-in.md`. */
+const flagged = (s: Session) => Boolean(s.new_sign_in && !s.current)
+/* New sign-ins first, then this device, then the rest newest first, as they came. */
+const ordered = (got: Session[]) => [
+  ...got.filter(flagged),
+  ...got.filter((s) => s.current),
+  ...got.filter((s) => !s.current && !flagged(s)),
+]
+
+/*
+ * Asked by "This wasn't me" — the banner's, or a note's — before Account
+ * opens: the list brings itself into view once, with the new sign-in first.
+ * Held for the one opening, not in the address: it changes nothing but
+ * where the screen is scrolled.
+ */
+let lookAt = false
+export function lookAtNewSignIns(): void {
+  lookAt = true
 }
 
 /**
@@ -86,7 +109,9 @@ export function deviceOf(ua: string | null): string {
               ? 'Linux'
               : null
   if (browser && system) return W.browserOn(browser, system)
-  return browser ?? system ?? ua.split(/[\s/]/)[0] ?? W.unknownDevice
+  /* Whatever the browser wrote, at most its first word, and short. */
+  const first = ua.split(/[\s/]/)[0] ?? ''
+  return browser ?? system ?? (/^[A-Za-z0-9._-]{1,24}$/.test(first) ? first : W.unknownDevice)
 }
 
 /** "Active today", "yesterday", "3 days ago", then the date. */
@@ -110,8 +135,9 @@ function lastSeen(at: string): string {
 export function Sessions() {
   const [rows, setRows] = useState<Session[] | null>(() => {
     const got = known<{ sessions: Session[] }>('/sessions')?.sessions
-    return got ? [...got.filter((s) => s.current), ...got.filter((s) => !s.current)] : null
+    return got ? ordered(got) : null
   })
+  const section = useRef<HTMLElement>(null)
   const [busy, setBusy] = useState(false)
   /*
    * The last read asked is the one drawn, and a read after an ending is
@@ -127,8 +153,7 @@ export function Sessions() {
     const n = ++asked.current
     const got = (await ahead<{ sessions: Session[] }>('/sessions', again)).sessions
     if (n !== asked.current) return
-    // This device first; the rest newest first, as they came.
-    setRows([...got.filter((s) => s.current), ...got.filter((s) => !s.current)])
+    setRows(ordered(got))
   }, [])
   useEffect(() => void load().catch(() => setRows([])), [load])
   /* A press makes every read already asked one that is not drawn. */
@@ -136,9 +161,16 @@ export function Sessions() {
     asked.current++
   }
   const others = (rows ?? []).filter((s) => !s.current).length
+  const anyNew = (rows ?? []).some(flagged)
+  /* Brought into view once, when "This wasn't me" asked for it. */
+  useEffect(() => {
+    if (!lookAt || !rows) return
+    lookAt = false
+    if (rows.some(flagged)) section.current?.scrollIntoView({ block: 'start' })
+  }, [rows])
 
   return (
-    <section className="mt-9 flex flex-col gap-3">
+    <section ref={section} data-sessions className="mt-9 flex flex-col gap-3">
       <div className="flex items-center justify-between gap-4">
         <SectionHead>{HEADS.signedIn}</SectionHead>
         {others > 0 && (
@@ -170,34 +202,62 @@ export function Sessions() {
               <div
                 data-session={s.id}
                 data-current={s.current || undefined}
+                data-new-sign-in={flagged(s) || undefined}
                 className="group flex min-h-[56px] items-center gap-3 px-4 py-3"
               >
                 <div className="flex min-w-px flex-1 flex-col gap-1">
                   <span className="truncate text-base text-ink">{deviceOf(s.user_agent)}</span>
-                  <span className="truncate text-sm" style={{ color: s.current ? 'var(--accent)' : 'var(--ink-3)' }}>
-                    {[s.current ? W.thisDevice : lastSeen(s.last_used_at ?? s.created_at), s.ip].filter(Boolean).join(' · ')}
+                  <span className="truncate text-sm" style={{ color: s.current || flagged(s) ? 'var(--accent)' : 'var(--ink-3)' }}>
+                    {[
+                      s.current ? W.thisDevice : flagged(s) ? W.newSignIn : null,
+                      s.current ? null : lastSeen(s.last_used_at ?? s.created_at),
+                      s.ip,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
                   </span>
                 </div>
-                {!s.current && (
-                  <RowActions>
-                    <button
-                      data-testid="end-session"
-                      onClick={async () => {
-                        ending()
-                        setRows((had) => (had ?? []).filter((r) => r.id !== s.id))
-                        await api(`/sessions/${s.id}`, { method: 'DELETE' }).catch(() => undefined)
-                        await load(true).catch(() => undefined)
-                      }}
-                      className="text-sm text-ink-3"
-                    >
-                      {W.signOut}
-                    </button>
-                  </RowActions>
-                )}
+                {!s.current &&
+                  (() => {
+                    const end = (
+                      <button
+                        data-testid="end-session"
+                        onClick={async () => {
+                          ending()
+                          setRows((had) => (had ?? []).filter((r) => r.id !== s.id))
+                          await api(`/sessions/${s.id}`, { method: 'DELETE' }).catch(() => undefined)
+                          await load(true).catch(() => undefined)
+                        }}
+                        className={flagged(s) ? 'shrink-0 text-sm font-medium text-accent' : 'text-sm text-ink-3'}
+                      >
+                        {W.signOut}
+                      </button>
+                    )
+                    /* A new sign-in's is shown without the pointer on it. */
+                    return flagged(s) ? end : <RowActions>{end}</RowActions>
+                  })()}
               </div>
             </div>
           ))}
         </Panel>
+      )}
+      {anyNew && (
+        <div data-not-you className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 text-sm text-ink-3">
+          <span className="min-w-px flex-1">{W.notYouHint}</span>
+          {/* The password is changed above, in the account's own panel: this brings it to hand. */}
+          <button
+            type="button"
+            data-testid="not-you-password"
+            onClick={() => {
+              const change = document.querySelector<HTMLElement>('[data-testid="password-change"], [data-testid="password-set"]')
+              change?.scrollIntoView({ block: 'center' })
+              change?.focus()
+            }}
+            className="shrink-0 text-sm font-medium text-accent"
+          >
+            {W.changePassword}
+          </button>
+        </div>
       )}
     </section>
   )

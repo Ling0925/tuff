@@ -9,7 +9,8 @@ import { allow, type AuthContext, allowIn } from '../auth/context.js'
 import { record } from './activity.js'
 import { LINES, doer, linkMentionedObjects, mentionedIds, notify, veilDocrefs } from '../notify.js'
 import { publishTo } from '../realtime.js'
-import { approvalColumn, askedNote, whoIsAsked, type Choice } from '../questions.js'
+import { answerTextColumn, answerWords, approvalColumn, askedNote, whoIsAsked, type Choice } from '../questions.js'
+import { notTaking } from '../intake.js'
 import { type Delivery, mayRestartOn, pausedOn, restarted, sayingTo, workingOn } from './runner.js'
 
 /**
@@ -325,9 +326,12 @@ export async function commentsIn(tx: Tx, objectType: ObjectKind, objectId: strin
               /* A note, which woke no agent. */
               c.note,
               /* A question with choices, and its answer. */
-              c.choices, c.asked, c.answer, c.answered_by, c.answered_at, ab.name as answered_by_name,
+              c.choices, c.asked, c.answer, c.answer_text, c.answered_by, c.answered_at, ab.name as answered_by_name,
               /* An approval, and a question folded. */
               ${approvalColumn(tx)},
+              /* Whether the reader may answer it in words — only somebody
+                 the agent takes work from. */
+              ${answerTextColumn(tx)},
               /* Folded by a merge pressed here says closed on the wire,
                  which the apps decode as a closed set, and closed_merged
                  beside it. */
@@ -852,15 +856,17 @@ for (const [verb, on] of [
 }
 
 /*
- * A question answered. A person's press:
+ * A question answered. A person's press,
+ * or their words when none of the choices fits ("When none of them fits"):
  * `question.answer` is never an agent's and never a token's. Once: a second
- * answer is `409 answered` with the one that stands. Through
+ * answer, either way, is `409 answered` with the one that stands. Through
  * `answer_question`, a definer, because the question is the agent's comment
  * and `cmt_update` lets only its author and the project's runners change it.
  */
 type Answered = {
   choices: Choice[] | null
   answer: number | null
+  answer_text: string | null
   answered_by: string | null
   answered_by_name: string | null
   answered_at: string | null
@@ -872,7 +878,7 @@ type Answered = {
 }
 const answeredIn = async (tx: Tx, id: string): Promise<Answered | undefined> =>
   (
-    await tx<Answered[]>`select c.choices, c.answer, c.answered_by, a.name as answered_by_name, c.answered_at,
+    await tx<Answered[]>`select c.choices, c.answer, c.answer_text, c.answered_by, a.name as answered_by_name, c.answered_at,
         ${approvalColumn(tx)},
         case when c.approval_kind is null or c.answered_at is null then null
              else approval_meaning(c.choices, c.answer) in ('approve', 'always') end as approved,
@@ -890,11 +896,29 @@ export async function connectedBy(ctx: AuthContext, agentId: string): Promise<bo
   })
 }
 
+/* An answer in words from somebody the agent does not take work from. */
+const notTakingWords = {
+  error: {
+    code: 'not_taking',
+    message: 'This agent takes written answers only from the people it takes work from. Choose one of its answers.',
+  },
+}
+
 comments.put('/comments/:id/answer', async (c) => {
   const ctx = c.get('ctx')
   const id = c.req.param('id')
-  const body = z.object({ choice: z.int().min(0).max(3) }).safeParse(await c.req.json().catch(() => ({})))
+  /* A choice, or words of the person's own — one of the two. */
+  const body = z
+    .object({
+      choice: z.int().min(0).max(3).optional(),
+      /* Long enough to be cleaned and then measured. */
+      text: z.string().max(2000).transform(answerWords).pipe(z.string().min(1).max(500)).optional(),
+    })
+    .refine((b) => (b.choice === undefined) !== (b.text === undefined))
+    .safeParse(await c.req.json().catch(() => ({})))
   if (!body.success) return c.json({ error: { code: 'invalid' } }, 400)
+  const choice = body.data.choice ?? null
+  const words = body.data.text ?? null
   const row = await held(ctx, id)
   if (!row) return c.json(missing, 404)
   /* An approval is answered by whoever connected the agent or runs the
@@ -910,6 +934,14 @@ comments.put('/comments/:id/answer', async (c) => {
     const connectedIt = await connectedBy(ctx, row.author_id)
     if (!allowIn(ctx, 'approval.answer', row.project_id ?? undefined, { inProject: true, connectedIt })) return c.json(forbidden, 403)
   } else if (!allowIn(ctx, 'question.answer', row.project_id ?? undefined, { inProject: true })) return c.json(forbidden, 403)
+  /* An approval's choices are what the runner reads: never words. */
+  if (approval && choice === null) return c.json({ error: { code: 'invalid', message: 'An approval is answered with a choice.' } }, 400)
+  /* Words reach the agent as work does: only from somebody it takes work
+     from. Anybody else presses a choice. */
+  if (words !== null) {
+    const refused = await withActor(ctx.actorId, ctx.workspaceId, (tx) => notTaking(tx, ctx, [row.author_id]))
+    if (refused.length) return c.json(notTakingWords, 403)
+  }
 
   const done = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
     const [q] = await tx<{ choices: unknown; author_id: string; asked: string[] | null; stops_passes: boolean }[]>`
@@ -917,9 +949,9 @@ comments.put('/comments/:id/answer', async (c) => {
     if (!q) return { said: 'missing' as const }
     if (!q.choices) return { said: 'not_a_question' as const }
     const [r] = approval
-      ? await tx<{ said: string }[]>`select answer_approval(${id}, ${body.data.choice}) as said`
-      : await tx<{ said: string }[]>`select answer_question(${id}, ${body.data.choice}) as said`
-    const said = (r?.said ?? 'missing') as 'done' | 'missing' | 'answered' | 'out_of_range' | 'closed' | 'forbidden'
+      ? await tx<{ said: string }[]>`select answer_approval(${id}, ${choice}) as said`
+      : await tx<{ said: string }[]>`select answer_question(${id}, ${choice}::int, ${words}::text) as said`
+    const said = (r?.said ?? 'missing') as 'done' | 'missing' | 'answered' | 'out_of_range' | 'closed' | 'forbidden' | 'not_taking'
     if (said !== 'done') return { said, now: await answeredIn(tx, id) }
     /* My own note about it is read: the press was the reading. */
     await tx`
@@ -938,12 +970,12 @@ comments.put('/comments/:id/answer', async (c) => {
       /* From somebody it asked, whoever it takes work from: the choices
          are its own. Anybody else's answer is a word from somebody it may
          not take work from, and asked as one (the review of). */
-      answers: approval || (q.asked ?? []).includes(ctx.actorId),
+      answers: approval || (choice !== null && (q.asked ?? []).includes(ctx.actorId)),
       what: (l) => LINES(l).answered(who(l)),
     })
     /* Agents stopped passing the task between lists, and the person lets
        them go on: their own move, the list's agent given the task. */
-    if (q.stops_passes && body.data.choice === 0 && row.object_type === 'task') {
+    if (q.stops_passes && choice === 0 && row.object_type === 'task') {
       /* Asked for when needed: the tasks' routes import this file. */
       const { passOnAnswered } = await import('./tasks.js')
       await passOnAnswered(tx, ctx, row.object_id)
@@ -962,12 +994,17 @@ comments.put('/comments/:id/answer', async (c) => {
       projectId: row.project_id,
       objectType: 'task',
       objectId: row.object_id,
-      meta: { comment_id: id, choice: body.data.choice, ...(kind?.approval_kind ? { approval_kind: kind.approval_kind } : {}) },
+      meta: {
+        comment_id: id,
+        ...(words === null ? { choice } : { text: words }),
+        ...(kind?.approval_kind ? { approval_kind: kind.approval_kind } : {}),
+      },
     })
     return { said, now: await answeredIn(tx, id) }
   })
   if (done.said === 'missing') return c.json(missing, 404)
   if (done.said === 'forbidden') return c.json(forbidden, 403)
+  if (done.said === 'not_taking') return c.json(notTakingWords, 403)
   if (done.said === 'closed')
     return c.json({ error: { code: 'closed', message: 'This question was closed without an answer.' }, ...done.now }, 409)
   if (done.said === 'not_a_question')

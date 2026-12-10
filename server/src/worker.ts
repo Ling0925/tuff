@@ -184,6 +184,18 @@ async function purge(): Promise<void> {
   } catch (e) {
     console.error('worker: taking signed-out devices off push failed', e)
   }
+  /* The devices a new sign-in's note was to be pushed to, copied when it
+     was written: they go when it is pushed, and any left a day on here —
+     `docs/specs/new-sign-in.md`. */
+  try {
+    const left = await asWorker(async (tx) => {
+      const [r] = await tx<{ n: number }[]>`select sign_in_push_sweep() as n`
+      return r?.n ?? 0
+    })
+    if (left > 0) console.log(`worker: cleared ${left} copied sign-in push targets`)
+  } catch (e) {
+    console.error('worker: clearing copied sign-in push targets failed', e)
+  }
   /* Sessions nothing reads any more, a week on: every refresh spends a row
      and writes the next, a hundred a day per open browser, and nothing took
      the spent ones (migration 314). In

@@ -594,6 +594,12 @@ export type PermissionInput = {
    */
   readOnly?: boolean
   /**
+   * Whether the call came through the token a trial run's CLI holds.
+   * Answered from `ON_A_TRIAL_MAY` alone: it
+   * reads, and nothing about itself is written either.
+   */
+  trialRun?: boolean
+  /**
    * Whether the call came through anything but a person's own press: a
    * token of any kind (`viaMcp`), a change GitHub caused, or an import
    * writing as somebody. Set by the server after whatever a handler says,
@@ -924,6 +930,23 @@ export const READ_ONLY_MAY: readonly Action[] = [
 ]
 
 /*
+ * What a trial run's token may do. Reading,
+ * and working through a token at all; none of the writes about itself that
+ * `READ_ONLY_MAY` lets a reader send — its status, its spend, its runner's
+ * record — since a trial changes nothing. A closed list, as that one is.
+ */
+export const ON_A_TRIAL_MAY: readonly Action[] = [
+  'people.read',
+  'members.read',
+  'activity.read',
+  'time.read',
+  'agent.work.read',
+  'message.seen',
+  'audit.read',
+  'agent.use',
+]
+
+/*
  * What a feedback page's actor may do: file a request as a task, and
  * nothing else. A closed list for the same
  * reason a board's is: the actor is a member of a company's workspace, and
@@ -1015,6 +1038,8 @@ export function can(action: Action, input: PermissionInput): boolean {
      matrix as for anybody — before whom an agent takes work from, since
      giving work is a write. */
   if (input.readOnly === true && !READ_ONLY_MAY.includes(action)) return false
+  /* A trial run's token: narrower still — it reads, and that is all. */
+  if (input.trialRun === true && !ON_A_TRIAL_MAY.includes(action)) return false
 
   /*
    * Whom an agent takes work from. Its own

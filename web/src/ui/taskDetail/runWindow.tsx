@@ -89,7 +89,7 @@ function whySaid(r: Run): string {
   /* Started in a terminal: the machine is on the line below, beside the CLI. */
   if (r.via === 'hooks') return R.inTerminal
   const by = r.by_name ?? '—'
-  if (!r.run_now && !r.scheduled_for) {
+  if (!r.run_now && !r.scheduled_for && !r.trial) {
     if (r.why === 'passed') return W.passedBy(by)
     if (r.why === 'unblocked') return W.unblockedBy(by)
     if (r.object_type === 'conversation' && r.reason === 'mentioned') return W.messageFrom(by)

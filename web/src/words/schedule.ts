@@ -64,6 +64,29 @@ export const SCHEDULE = say({
     'Son agent est en pause sur cette tâche. Appuyez sur Reprendre pour qu’il continue.',
     'O agente está pausado nesta tarefa. Clique em Continuar para ele seguir.',
   ],
+  /* Try run, beside Run now: the agent reads and says what it would do,
+     and changes nothing. */
+  tryRun: ['Try run', 'Essai', 'Teste'],
+  tryRunOf: [
+    (what: string) => `Try a run of ${what}: the agent changes nothing and says what it would do`,
+    (what: string) => `Essayer ${what} : l’agent ne modifie rien et dit ce qu’il ferait`,
+    (what: string) => `Testar ${what}: o agente não altera nada e diz o que faria`,
+  ],
+  tried: [
+    'Trial started. Its agent will say what it would do, and change nothing.',
+    'Essai lancé. Son agent dira ce qu’il ferait, sans rien modifier.',
+    'Teste iniciado. O agente vai dizer o que faria, sem alterar nada.',
+  ],
+  cantTry: [
+    'No agent here can do a trial now. One may already be working on this task.',
+    'Aucun agent ne peut faire d’essai maintenant. Un agent travaille peut-être déjà sur cette tâche.',
+    'Nenhum agente pode fazer um teste agora. Talvez um já esteja trabalhando nesta tarefa.',
+  ],
+  couldntTry: [
+    'Couldn’t start the trial. Try again.',
+    'Impossible de lancer l’essai. Réessayez.',
+    'Não foi possível iniciar o teste. Tente novamente.',
+  ],
   /* Why a run began, in the task's runs. */
   scheduledBy: [
     (name: string) => `On schedule · set by ${name}`,
@@ -74,6 +97,27 @@ export const SCHEDULE = say({
     (name: string) => `Run now by ${name}`,
     (name: string) => `Exécutée maintenant par ${name}`,
     (name: string) => `Executada agora por ${name}`,
+  ],
+  tryRunBy: [(name: string) => `Try run by ${name}`, (name: string) => `Essai par ${name}`, (name: string) => `Teste por ${name}`],
+  /* A trial's last message, under its steps. */
+  wouldDo: ['What it would do', 'Ce qu’il ferait', 'O que faria'],
+  /* Under it: the answer is no more private than a comment. */
+  wouldDoSeen: [
+    'Everyone who can see this task can read this.',
+    'Toute personne qui voit cette tâche peut lire ceci.',
+    'Todos que podem ver esta tarefa podem ler isto.',
+  ],
+  /* How a trial ended, when it did not answer. */
+  trialGaveWay: [
+    'Stopped: a real run took its place',
+    'Arrêté : une vraie exécution a pris sa place',
+    'Interrompido: uma execução real tomou o lugar',
+  ],
+  trialUnsupported: ['Its CLI can’t do a trial run', 'Son CLI ne peut pas faire d’essai', 'O CLI dele não faz testes'],
+  trialNoToken: [
+    'The trial couldn’t get its read-only access',
+    'L’essai n’a pas pu obtenir son accès en lecture seule',
+    'O teste não conseguiu o acesso somente leitura',
   ],
   missed: ['Skipped: its runner wasn’t connected', 'Ignorée : son runner n’était pas connecté', 'Ignorada: o runner não estava conectado'],
   skipped: ['Skipped', 'Ignorée', 'Ignorada'],

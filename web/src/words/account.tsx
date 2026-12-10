@@ -268,9 +268,9 @@ export const ACCOUNT = say({
   ],
   revoke: ['Revoke', 'Révoquer', 'Revogar', '撤销'],
   /* Read only or full access. */
-  readOnly: ['Read only', 'Lecture seule', 'Somente leitura'],
-  makeReadOnly: ['Make read only', 'Passer en lecture seule', 'Tornar somente leitura'],
-  giveFullAccess: ['Give full access', 'Donner l’accès complet', 'Dar acesso total'],
+  readOnly: ['Read only', 'Lecture seule', 'Somente leitura', 'Somente leitura'],
+  makeReadOnly: ['Make read only', 'Passer en lecture seule', 'Tornar somente leitura', 'Tornar somente leitura'],
+  giveFullAccess: ['Give full access', 'Donner l’accès complet', 'Dar acesso total', 'Dar acesso total'],
 
   qrCode: [
     'QR code for your authenticator app',
@@ -454,6 +454,13 @@ export const ACCOUNT = say({
   ],
   thisDevice: ['This device', 'Cet appareil', 'Este dispositivo', '此设备'],
   signOut: ['Sign out', 'Déconnecter', 'Encerrar sessão', '退出登录'],
+  /* A line whose sign-in was told to the others as new — docs/specs/new-sign-in.md. */
+  newSignIn: ['New sign-in', 'Nouvelle connexion', 'Novo login'],
+  notYouHint: [
+    'Don’t recognize a sign-in? Sign out of that device and change your password.',
+    'Vous ne reconnaissez pas une connexion ? Déconnectez cet appareil et changez votre mot de passe.',
+    'Não reconhece um login? Encerre a sessão nesse dispositivo e altere sua senha.',
+  ],
 
   pushUnsupported: [
     'This browser can’t show notifications. On iPhone, they work only after you add Tuff to the Home Screen.',

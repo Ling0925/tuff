@@ -1,4 +1,4 @@
-import { createHmac } from 'node:crypto'
+import { createHash, createHmac } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { expect, test, type Locator, type Page, type Request } from '@playwright/test'
 
@@ -77,6 +77,31 @@ export function account(): string {
   return pool[hash % pool.length]!
 }
 
+/**
+ * The one browser an account is signed in from in these tests: its id and
+ * its own secret, the same in every test — `docs/specs/new-sign-in.md`.
+ * A test's sign-in is then a browser the account knows, and none of them
+ * tells the others about a new device: each test opens a fresh browser, and
+ * every one was a sign-in on a new device to the tests before it.
+ * `seed` names another browser, for a test that wants one.
+ */
+export function browserOf(seed: string): { device: string; key: string } {
+  const id = createHash('sha256').update(`e2e-device:${seed}`).digest('hex').slice(0, 32)
+  return { device: `e2e-${id}`, key: createHash('sha256').update(`e2e-key:${seed}`).digest('base64url') }
+}
+
+/** A page signed in as `email` from its one browser (`browserOf`), from its first load. */
+export async function asTheBrowserOf(page: Page, email: string): Promise<void> {
+  await page.addInitScript((b) => {
+    try {
+      localStorage.setItem('device', b.device)
+      localStorage.setItem('device-key', b.key)
+    } catch {
+      // A frame with no storage signs nobody in.
+    }
+  }, browserOf(email))
+}
+
 export async function login(page: Page, who: 'anyone' | 'operator' = 'anyone') {
   /** When each request went out, so one that never comes back can say so. */
   const started = new Map<Request, number>()
@@ -153,10 +178,11 @@ export async function login(page: Page, who: 'anyone' | 'operator' = 'anyone') {
       // A frame with no storage has no room to offer anything in.
     }
   })
-  /* `/signin`: `/` is the landing for somebody with no session. */
-  await page.goto('/signin')
   /* The seed makes the first studio's owner an operator and nobody else. */
   const email = who === 'operator' ? (process.env.E2E_EMAIL ?? '').split(',')[0]! : account()
+  await asTheBrowserOf(page, email)
+  /* `/signin`: `/` is the landing for somebody with no session. */
+  await page.goto('/signin')
   await page.getByPlaceholder('email').fill(email)
   await page.getByPlaceholder('password').fill(PASSWORD)
   await page.getByRole('button', { name: 'Sign in' }).click()
@@ -263,7 +289,27 @@ export async function narrowTo(page: Page, name: string | null) {
   await viewAnswers(page, true)
   const field = page.getByTestId('view-which-list')
   await expect(field).toBeVisible({ timeout: 10_000 })
-  await field.selectOption({ label: name ?? 'All lists' })
+  await field.click()
+  await page.getByRole('option', { name: name ?? 'All lists', exact: true }).click()
+}
+
+/**
+ * One answer from a `Choice` menu: open the button, press the row.
+ *
+ * It is a menu of rows rather than the platform's select — the same shape
+ * as the assignee's — so picking is two presses and not `selectOption`.
+ */
+export async function pickChoice(page: Page, testId: string, id: string) {
+  await page.getByTestId(testId).click()
+  await page.locator(`[data-choice-menu] [role="option"][data-pick="${id}"]`).click()
+}
+
+/** What a `Choice` menu offers, read by opening it and closing it again. */
+export async function choiceOptions(page: Page, testId: string): Promise<string[]> {
+  await page.getByTestId(testId).click()
+  const labels = await page.locator('[data-choice-menu] [role="option"]').allTextContents()
+  await page.keyboard.press('Escape')
+  return labels
 }
 
 /**

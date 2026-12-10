@@ -86,3 +86,80 @@ test('a question from an agent is answered from Needs you and on the task', asyn
   await page.reload()
   await expect(page.locator('[data-question] [data-answered]')).toHaveText(/Answered: Remove it/, { timeout: 15_000 })
 })
+
+/**
+ * None of the choices fits.
+ * Other… opens a field in its own place and height, so the
+ * question does not grow; what is sent there is the answer, in the
+ * buttons' place, and the question leaves Needs you.
+ */
+test('a question is answered in words through Other…', async ({ page }) => {
+  await login(page)
+  await openProject(page, 'Website')
+  const stamp = Date.now()
+
+  const made = await page.evaluate(async (n) => {
+    const s = JSON.parse(localStorage.getItem('session') ?? '{}') as { access_token?: string }
+    const h = { authorization: `Bearer ${s.access_token}`, 'x-api-version': '1', 'content-type': 'application/json' }
+    const me = (await (await fetch('/api/me', { headers: h })).json()) as { actor: { id: string } }
+    const projects = (await (await fetch('/api/projects', { headers: h })).json()) as { projects: { id: string; name: string }[] }
+    const p = projects.projects.find((x) => x.name === 'Website')!
+    const agent = await fetch('/api/agents', {
+      method: 'POST',
+      headers: h,
+      body: JSON.stringify({ name: `Asker ${String(n).slice(-5)}`, project_ids: [p.id], reach: 'mcp' }),
+    })
+    if (!agent.ok) return { error: `agents ${agent.status}` }
+    const { token } = (await agent.json()) as { token: string }
+    const t = await fetch(`/api/projects/${p.id}/tasks`, {
+      method: 'POST',
+      headers: h,
+      body: JSON.stringify({ title: `Other question ${n}`, assignee_ids: [me.actor.id] }),
+    })
+    if (!t.ok) return { error: `task ${t.status}` }
+    const { id } = (await t.json()) as { id: string }
+    const body = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: `Drop the old route ${n}?` }] }] }
+    const q = await fetch(`/api/tasks/${id}/comments`, {
+      method: 'POST',
+      headers: { ...h, authorization: `Bearer ${token}` },
+      body: JSON.stringify({ body, choices: [{ label: 'Keep it' }, { label: 'Remove it', recommended: true }] }),
+    })
+    if (!q.ok) return { error: `ask ${q.status}` }
+    return { ok: true }
+  }, stamp)
+  expect(made, JSON.stringify(made)).toEqual({ ok: true })
+  await page.reload()
+
+  await page
+    .locator('[data-open-task]')
+    .filter({ hasText: `Other question ${stamp}` })
+    .click()
+  const asked = page.locator('[data-question]')
+  await expect(asked.locator('[data-other]')).toBeVisible({ timeout: 15_000 })
+
+  /* The field opens where the line was, and the question keeps its height. */
+  const heights = await drawnWhole(page, '[data-question]', () => asked.locator('[data-other]').click())
+  expect(heights).toHaveLength(1)
+  const field = asked.locator('[data-other-text]')
+  await expect(field).toBeFocused()
+
+  /* Escape puts the line back; nothing was sent. */
+  await field.press('Escape')
+  await expect(asked.locator('[data-other]')).toBeVisible()
+  await expect(asked.locator('[data-choice]')).toHaveCount(2)
+
+  await asked.locator('[data-other]').click()
+  await asked.locator('[data-other-text]').fill('Keep it until March')
+  await asked.locator('[data-other-text]').press('Enter')
+  /* The answer takes the buttons' place. */
+  await expect(asked.locator('[data-answered]')).toHaveText(/Answered: Keep it until March/)
+  await expect(asked.locator('[data-choice]')).toHaveCount(0)
+  await expect(asked.locator('[data-other], [data-other-field]')).toHaveCount(0)
+
+  /* The server has it, and it is not waiting on anybody. */
+  await page.reload()
+  await expect(page.locator('[data-question] [data-answered]')).toHaveText(/Answered: Keep it until March/, { timeout: 15_000 })
+  await page.getByTestId('nav-notifications').click()
+  await page.getByTestId('notes-needs-you').click()
+  await expect(page.locator('[data-question-row]').filter({ hasText: `Drop the old route ${stamp}?` })).toHaveCount(0)
+})

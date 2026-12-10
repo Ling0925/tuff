@@ -46,10 +46,41 @@ export function device(): string {
   }
 }
 
+/**
+ * The browser's own secret, made here once and kept through signing out
+ * as `device` is. Said only to the ways in and the renewal — never with an
+ * ordinary request — so a sign-in from a browser that showed it before is
+ * not news to the person's other devices. The server keeps only its hash.
+ * `docs/specs/new-sign-in.md`.
+ */
+export function deviceKey(): string {
+  try {
+    let k = localStorage.getItem('device-key')
+    if (!k || !/^[A-Za-z0-9_-]{32,128}$/.test(k)) {
+      const bytes = crypto.getRandomValues(new Uint8Array(32))
+      k = btoa(String.fromCharCode(...bytes))
+        .replaceAll('+', '-')
+        .replaceAll('/', '_')
+        .replace(/=+$/, '')
+      localStorage.setItem('device-key', k)
+    }
+    return k
+  } catch {
+    return ''
+  }
+}
+
 /** The headers every way in carries — and the language an error is to be
     answered in. */
 export function authHeaders(): Record<string, string> {
   return { 'content-type': 'application/json', 'x-device': device(), 'x-tongue': now }
+}
+
+/** Those, and the browser's own secret: for the calls that sign in and the
+    refresh, and nothing else — `docs/specs/new-sign-in.md`. */
+export function signInHeaders(): Record<string, string> {
+  const key = deviceKey()
+  return { ...authHeaders(), ...(key ? { 'x-device-key': key } : {}) }
 }
 
 export function stored(): Session | null {
@@ -210,7 +241,7 @@ async function renew(): Promise<boolean> {
        with the same session. */
     const r = await fetch(`${BASE.replace('/api', '')}/auth/refresh`, {
       method: 'POST',
-      headers: authHeaders(),
+      headers: signInHeaders(),
       body: JSON.stringify({ refresh_token: mine.refresh_token }),
     })
     if (r.ok) {
@@ -567,7 +598,7 @@ export async function apiFile(path: string): Promise<{ blob: Blob; name: string 
 export async function signIn(email: string, password: string, totp?: string): Promise<Session> {
   const res = await fetch('/auth/login', {
     method: 'POST',
-    headers: authHeaders(),
+    headers: signInHeaders(),
     /* This client can show the screen of a session in no workspace. */
     body: JSON.stringify({ email, password, nowhere: true, ...(totp ? { totp } : {}) }),
   })
@@ -599,7 +630,7 @@ export async function acceptInvite(
 ): Promise<Session> {
   const res = await fetch(`/auth/invite/${encodeURIComponent(token)}/accept`, {
     method: 'POST',
-    headers: authHeaders(),
+    headers: signInHeaders(),
     body: JSON.stringify(input),
   })
   const body = (await res.json().catch(() => ({}))) as Session & { error?: { code?: string; message?: string } }

@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
-import { add, login, make, openProject, viewAnswers } from './helpers.js'
+import { add, login, make, openProject, pickChoice, choiceOptions, viewAnswers } from './helpers.js'
 
 /*
  * Ordered by sprint.
@@ -69,7 +69,7 @@ test('the list orders by sprint in the order the sprints stand as bands', async 
 
   await viewAnswers(page, true)
   const sort = page.getByTestId('view-sort')
-  await sort.selectOption('cycle')
+  await pickChoice(page, 'view-sort', 'cycle')
   await expect(page).toHaveURL(/sort=cycle/)
   const bySprint = [...manual, t('Cherry'), t('Cherry part'), t('Apple')]
   await expect.poll(rows).toEqual(bySprint)
@@ -81,11 +81,11 @@ test('the list orders by sprint in the order the sprints stand as bands', async 
 
   /* Grouped by sprint, every band is one sprint: not offered, drawn as
      manual, the address keeping it for the way back. */
-  await page.getByTestId('view-group').selectOption('cycle')
-  await expect(sort.locator('option[value="cycle"]')).toHaveCount(0)
-  await expect(sort).toHaveValue('manual')
+  await pickChoice(page, 'view-group', 'cycle')
+  expect(await choiceOptions(page, 'view-sort')).not.toContain('Cycle')
+  await expect(sort).toHaveAttribute('data-choice', 'manual')
   await expect(page).toHaveURL(/sort=cycle/)
-  await page.getByTestId('view-group').selectOption('list')
-  await expect(sort).toHaveValue('cycle')
+  await pickChoice(page, 'view-group', 'list')
+  await expect(sort).toHaveAttribute('data-choice', 'cycle')
   await expect.poll(rows).toEqual(bySprint)
 })

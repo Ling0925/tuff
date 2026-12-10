@@ -3,6 +3,7 @@ import { approvalMeaning, type QuestionApproval, type QuestionChoice } from '@tr
 import { api, Refused } from '../data/api.js'
 import { COMMENTS as W } from '../words/comments.js'
 import { Icon } from './glyphs.jsx'
+import { notALogin } from './kit.jsx'
 
 /**
  * An agent's question, answered with one press.
@@ -17,13 +18,20 @@ import { Icon } from './glyphs.jsx'
  * the line it asks about above the buttons, and its fixed choices in the
  * reader's words; Deny quiet, not red — denying is not a mistake. A
  * question folded without an answer says so in the buttons' place.
+ *
+ * When none of the choices fits, **Other…** under them opens a field in
+ * its own place and height, and what is sent there is the answer, drawn
+ * the same way — "When none of them fits". Never on an approval, and only
+ * for somebody the agent takes work from.
  */
 export function Choices({
   id,
   choices,
   answer,
+  answerText = null,
   answeredBy,
   canAnswer,
+  canAnswerText = false,
   onAnswered,
   meName,
   approval = null,
@@ -35,8 +43,13 @@ export function Choices({
   id: string
   choices: readonly QuestionChoice[]
   answer: number | null | undefined
+  /** The person's own words, when they answered with those. */
+  answerText?: string | null | undefined
   answeredBy: string | null | undefined
   canAnswer: boolean
+  /** Whether Other… is offered: only to somebody the agent takes work from.
+      Anybody else presses a choice. */
+  canAnswerText?: boolean | null | undefined
   /** Read again once the server has said. */
   onAnswered?: () => void | Promise<void>
   /** Who is pressing, said beside the answer before the server says it. */
@@ -49,30 +62,40 @@ export function Choices({
   closedMerged?: boolean | null | undefined
   closedBy?: string | null | undefined
 }) {
-  /* What this press said, before the server has, or the answer that stands
-     when it was refused because somebody was first. */
-  const [picked, setPicked] = useState<{ answer: number; by: string | null } | null>(null)
+  /* What this press or these words said, before the server has, or the
+     answer that stands when it was refused because somebody was first. */
+  type Said = { answer: number | null; text: string | null; by: string | null }
+  const [picked, setPicked] = useState<Said | null>(null)
   const [failed, setFailed] = useState(false)
-  const shown = answer ?? picked?.answer ?? null
-  const by = answer != null ? answeredBy : (picked?.by ?? null)
+  /* The field under the buttons: null while it is the line "Other…". */
+  const [other, setOther] = useState<string | null>(null)
+  const given = answer != null || answerText != null
+  const said: Said | null = given ? { answer: answer ?? null, text: answerText ?? null, by: answeredBy ?? null } : picked
 
-  async function press(i: number) {
+  async function send(sent: { choice: number } | { text: string }) {
     setFailed(false)
-    setPicked({ answer: i, by: meName ?? null })
+    setPicked({ answer: 'choice' in sent ? sent.choice : null, text: 'text' in sent ? sent.text : null, by: meName ?? null })
     try {
-      await api(`/comments/${id}/answer`, { method: 'PUT', body: JSON.stringify({ choice: i }) })
+      await api(`/comments/${id}/answer`, { method: 'PUT', body: JSON.stringify(sent) })
       await onAnswered?.()
     } catch (e) {
-      const stands = e instanceof Refused ? (e.said as { answer?: number; answered_by_name?: string } | undefined) : undefined
-      if (stands && typeof stands.answer === 'number') {
-        setPicked({ answer: stands.answer, by: stands.answered_by_name ?? null })
-        await onAnswered?.()
+      const stands =
+        e instanceof Refused
+          ? (e.said as { answer?: number | null; answer_text?: string | null; answered_by_name?: string } | undefined)
+          : undefined
+      if (stands && (typeof stands.answer === 'number' || typeof stands.answer_text === 'string')) {
+        setPicked({ answer: stands.answer ?? null, text: stands.answer_text ?? null, by: stands.answered_by_name ?? null })
       } else {
         setPicked(null)
         setFailed(true)
-        await onAnswered?.()
       }
+      await onAnswered?.()
     }
+  }
+  const press = (i: number) => void send({ choice: i })
+  const write = () => {
+    const text = (other ?? '').trim()
+    if (text) void send({ text })
   }
 
   /* An approval's choices in the reader's words, by what each means. */
@@ -81,7 +104,8 @@ export function Choices({
     const meant = approvalMeaning(choices, i)
     return meant === 'approve' ? W.approve : meant === 'always' ? W.approveAlways : meant === 'deny' ? W.deny : c.label
   }
-  const answeredLine = (i: number) => {
+  const answeredLine = (i: number | null, text: string | null) => {
+    if (i === null) return W.answered(text ?? '')
     if (!approval) return W.answered(choices[i]?.label ?? '')
     if (approval.standing)
       return approval.standing_by_name ? W.allowedWithoutAsking(approval.standing_by_name) : W.allowedWithoutAskingNobody
@@ -126,16 +150,16 @@ export function Choices({
     </div>
   )
 
-  if (shown !== null) {
-    const denied = approval ? approvalMeaning(choices, shown) === 'deny' : false
+  if (said) {
+    const denied = approval && said.answer !== null ? approvalMeaning(choices, said.answer) === 'deny' : false
     return (
       <div className="flex flex-col gap-1">
         {asks}
         <div data-answered className="flex min-h-8 items-center gap-2 text-sm text-ink-2">
           <Icon name={denied ? 'close' : 'check'} size={14} className={`shrink-0 ${denied ? 'text-ink-3' : 'text-accent'}`} />
           <span className="min-w-px break-words">
-            <span className="text-ink">{answeredLine(shown)}</span>
-            {by && !approval?.standing && <span className="text-ink-3"> · {by}</span>}
+            <span className="text-ink">{answeredLine(said.answer, said.text)}</span>
+            {said.by && !approval?.standing && <span className="text-ink-3"> · {said.by}</span>}
           </span>
         </div>
         {/* An Approve the merge on the task spent before any run used it. */}
@@ -172,7 +196,7 @@ export function Choices({
               type="button"
               data-choice={i}
               data-recommended={c.recommended || undefined}
-              onClick={() => void press(i)}
+              onClick={() => press(i)}
               className="flex min-h-8 items-center gap-2 px-3 text-left text-sm text-ink mouse:hover:brightness-110"
               style={{
                 borderRadius: 'var(--r-field)',
@@ -196,6 +220,60 @@ export function Choices({
           )
         })}
       </div>
+      {/* None of them fits: a line, and pressed, a field in its place and
+          height — nothing under it moves. Not on an approval. */}
+      {canAnswer &&
+        canAnswerText &&
+        !approval &&
+        (other === null ? (
+          <button
+            type="button"
+            data-other
+            onClick={() => setOther('')}
+            className="flex h-8 items-center self-start px-3 text-left text-sm text-ink-3 mouse:hover:text-ink"
+            style={{ borderRadius: 'var(--r-field)' }}
+          >
+            {W.other}
+          </button>
+        ) : (
+          <form
+            data-other-field
+            className="flex h-8 items-center gap-2"
+            onSubmit={(e) => {
+              e.preventDefault()
+              write()
+            }}
+          >
+            <input
+              {...notALogin}
+              autoFocus
+              data-other-text
+              aria-label={W.yourAnswer}
+              placeholder={W.yourAnswer}
+              maxLength={500}
+              value={other}
+              onChange={(e) => setOther(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key !== 'Escape') return
+                e.stopPropagation()
+                setOther(null)
+              }}
+              className="h-8 min-w-px flex-1 px-3 text-sm text-ink outline-none bg-track"
+              style={{ borderRadius: 'var(--r-field)' }}
+            />
+            <button
+              type="submit"
+              data-other-send
+              disabled={!other.trim()}
+              aria-label={W.sendAnswer}
+              title={W.sendAnswer}
+              className="flex size-8 shrink-0 items-center justify-center text-accent disabled:text-ink-3"
+              style={{ borderRadius: 'var(--r-field)', background: 'var(--hover)' }}
+            >
+              <Icon name="send" size={16} />
+            </button>
+          </form>
+        ))}
       {failed && <span className="text-xs text-danger">{W.couldNotAnswer}</span>}
     </div>
   )

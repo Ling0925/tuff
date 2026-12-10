@@ -4995,3 +4995,49 @@ aside[data-moving] > [data-fluid] {
     transition: none;
   }
 }
+
+/*
+ * The paragraph a link opened a document at.
+ * A wash behind it, in the accent, that comes in, stays long enough for
+ * the eye to land, and goes: 200 ms in and 250 ms out of 1.8 s, on
+ * opacity alone, on the strong ease-out. Behind the words — its body is a
+ * stack of its own — so they keep their ink. Reduced motion: the same
+ * wash, there and then gone, with nothing in between.
+ */
+[data-block-flash] {
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: var(--r-row);
+  background: color-mix(in oklch, var(--accent) 14%, transparent);
+  opacity: 0;
+  animation: block-flash 1800ms var(--ease-out) both;
+}
+@keyframes block-flash {
+  0% {
+    opacity: 0;
+  }
+  11% {
+    opacity: 1;
+  }
+  86% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes block-flash-still {
+  0%,
+  99.9% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-block-flash] {
+    animation: block-flash-still 1800ms step-end both;
+  }
+}

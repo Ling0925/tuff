@@ -40,6 +40,12 @@ export type AuthContext = {
    * header; `can()` answers it from `READ_ONLY_MAY`.
    */
   readOnly?: boolean
+  /**
+   * The run a trial's token was made for. From
+   * the token's row, never a header; `can()` answers it from
+   * `ON_A_TRIAL_MAY`, and the gate lets none of its writes by.
+   */
+  trialRun?: string
   /** A change GitHub caused, made as the person who linked the repository. */
   viaGithub?: boolean
   /**
@@ -275,7 +281,14 @@ export async function authenticate(header: string | undefined, { here = true }: 
     // so the lookup goes through a security definer function.
     // One statement, so no transaction around it.
     const [row] = await sql<
-      { actor_id: string; workspace_id: string; token_id: string; project_ids: string[]; read_only: boolean | null }[]
+      {
+        actor_id: string
+        workspace_id: string
+        token_id: string
+        project_ids: string[]
+        read_only: boolean | null
+        run_id: string | null
+      }[]
     >`select * from auth_lookup_api_token(${hashToken(token)})`
     if (!row) return null
     const ctx = await load(row.actor_id, row.workspace_id, true, row.project_ids ?? [])
@@ -283,7 +296,15 @@ export async function authenticate(header: string | undefined, { here = true }: 
        while it is — `presence.ts`, `agentHere`. Not awaited: a dot is never
        a reason for a request to wait. */
     if (ctx?.agent && here) void agentHere(row.actor_id, row.workspace_id)
-    return ctx ? { ...ctx, tokenId: row.token_id, ...(row.read_only === true ? { readOnly: true } : {}) } : null
+    return ctx
+      ? {
+          ...ctx,
+          tokenId: row.token_id,
+          ...(row.read_only === true || row.run_id ? { readOnly: true } : {}),
+          /* A trial run's own token. */
+          ...(row.run_id ? { trialRun: row.run_id } : {}),
+        }
+      : null
   }
 
   const claims = await verifyAccessToken(token)
@@ -456,6 +477,8 @@ export function allow(ctx: AuthContext, action: z.infer<typeof Action>, about: P
     onAHost: Boolean(ctx.host),
     /* Nor makes a connection that only reads one that writes. */
     readOnly: ctx.readOnly === true,
+    /* Nor a trial's token one that writes anything at all. */
+    trialRun: Boolean(ctx.trialRun),
   })
 }
 

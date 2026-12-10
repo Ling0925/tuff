@@ -586,6 +586,7 @@ export function Tasks({
         canApprove={canApprove}
         canMerge={canMerge}
         canDelete={canDelete}
+        canMake={canMake}
         canRemind={canRemind}
         canReadActivity={canReadActivity}
         onAllActivity={() => onNavigate({ tool: 'activity', objectId: null })}
