@@ -38,8 +38,12 @@ const browser = (ua = CHROME_MAC): Browser => ({
   ua,
 })
 
+/* An address of this file's own: it signs in more than any other file, and
+   on the shared `local` address it spent the sign-in doors' 300 a minute
+   for every file running beside it in the suite. */
 const headersOf = (b: Partial<Browser>) => ({
   'content-type': 'application/json',
+  'x-forwarded-for': '203.0.113.49, 10.0.0.1',
   ...(b.device ? { 'x-device': b.device } : {}),
   ...(b.key ? { 'x-device-key': b.key } : {}),
   ...(b.ua ? { 'user-agent': b.ua } : {}),
