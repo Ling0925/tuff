@@ -248,6 +248,7 @@ export const ERRORS_FR: Record<string, string> = {
   'This agent takes written answers only from the people it takes work from. Choose one of its answers.':
     'Cet agent n’accepte de réponses écrites que des personnes dont il prend le travail. Choisissez une de ses réponses.',
   'An approval is answered with a choice.': 'Une approbation se répond par un choix.',
+  'A board keeps no templates.': 'Un tableau ne garde pas de modèles.',
   'Only an agent asks a question with choices.': 'Seul un agent pose une question à choix.',
   'No one who can see this task can be asked.': 'Personne qui voit cette tâche ne peut être interrogé.',
   /* An agent's approval. */
@@ -829,6 +830,7 @@ export const ERRORS_PT: Record<string, string> = {
   'This agent takes written answers only from the people it takes work from. Choose one of its answers.':
     'Este agente só aceita respostas escritas das pessoas de quem recebe trabalho. Escolha uma das respostas dele.',
   'An approval is answered with a choice.': 'Uma aprovação é respondida com uma opção.',
+  'A board keeps no templates.': 'Um quadro não guarda modelos.',
   'Only an agent asks a question with choices.': 'Só um agente faz uma pergunta com opções.',
   'No one who can see this task can be asked.': 'Ninguém que possa ver esta tarefa pode ser consultado.',
   /* An agent's approval. */
