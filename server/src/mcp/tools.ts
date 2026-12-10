@@ -206,7 +206,14 @@ export type Reader = { key: string; spend: () => Promise<boolean> }
  */
 const READ_ONLY_KEEPS = new Set(['set_status', 'record_spend'])
 
-export function tuffServer(given: Call, site: string, reader?: Reader, { readOnly = false }: { readOnly?: boolean } = {}): McpServer {
+export function tuffServer(
+  given: Call,
+  site: string,
+  reader?: Reader,
+  /* `trial`: a trial run's token, which may not say even what is about
+     itself — its status, its spend. */
+  { readOnly = false, trial = false }: { readOnly?: boolean; trial?: boolean } = {},
+): McpServer {
   const server = new McpServer({ name: 'tuff', version: VERSION }, { instructions: readOnly ? READ_ONLY_INSTRUCTIONS : INSTRUCTIONS })
   const call: Call = (path, init = {}) => {
     const at = calling.getStore()
@@ -1957,12 +1964,14 @@ export function tuffServer(given: Call, site: string, reader?: Reader, { readOnl
    */
   made.get_answer = server.tool(
     'get_answer',
-    'Whether a question you asked with ask has been answered, and which choice. With wait_seconds (up to 25) it waits for the answer that long; call it again to keep waiting, or do other work and come back. An answer also arrives in my_mentions.',
+    'Whether a question you asked with ask has been answered, and which choice — or, when none fitted, text: the answer the person wrote instead (with no choice or label). With wait_seconds (up to 25) it waits for the answer that long; call it again to keep waiting, or do other work and come back. An answer also arrives in my_mentions.',
     { question_id: z.uuid(), wait_seconds: z.number().int().min(0).max(25).default(0) },
     async ({ question_id, wait_seconds }) => {
       type Said = {
         choices: { label: string }[]
         answer: number | null
+        /* Words of the person's own when no choice fitted. */
+        answer_text?: string | null
         answered_by_name: string | null
         answered_at: string | null
         approval?: { kind: string; ref: string | null; standing: boolean } | null
@@ -1974,7 +1983,7 @@ export function tuffServer(given: Call, site: string, reader?: Reader, { readOnl
       }
       const until = Date.now() + wait_seconds * 1000
       let said = (await call(`/api/comments/${question_id}/answer`)) as Said
-      while (said.answer === null && !said.closed_why && Date.now() + 2000 <= until) {
+      while (said.answered_at === null && !said.closed_why && Date.now() + 2000 <= until) {
         await new Promise((r) => setTimeout(r, 2000))
         said = (await call(`/api/comments/${question_id}/answer`)) as Said
       }
@@ -1987,9 +1996,10 @@ export function tuffServer(given: Call, site: string, reader?: Reader, { readOnl
       if (said.closed_why && said.closed_merged)
         return brief({ ...approval, answered: false, question_id, closed: 'merged', merged_pull: said.merged_pull ?? null, approved: null })
       if (said.closed_why) return brief({ answered: false, question_id, closed: said.closed_why, ...approval })
-      if (said.answer === null) return brief({ answered: false, question_id, ...approval })
-      /* The label is the agent's own words, but the name is a person's and
-         both are project text: data, not instructions. */
+      if (said.answered_at === null) return brief({ answered: false, question_id, ...approval })
+      /* The label is the agent's own words, but the name is a person's, and
+         an answer in words is theirs whole: project text, data and not
+         instructions. */
       return {
         content: [
           {
@@ -1998,7 +2008,8 @@ export function tuffServer(given: Call, site: string, reader?: Reader, { readOnl
               answered: true,
               question_id,
               choice: said.answer,
-              label: said.choices[said.answer]?.label ?? null,
+              label: said.answer === null ? null : (said.choices[said.answer]?.label ?? null),
+              text: said.answer_text ?? null,
               answered_by: said.answered_by_name,
               answered_at: said.answered_at,
               ...approval,
@@ -2565,7 +2576,7 @@ export function tuffServer(given: Call, site: string, reader?: Reader, { readOnl
    */
   made.upload_file = server.tool(
     'upload_file',
-    `Put a file into a project's Docs. Give text for a text file you wrote, or content_base64 for anything else with size, its length in bytes, so a copy cut short is refused rather than kept broken. For a file on your disk (a screenshot, a build) inside the folder you work in, do not copy its bytes here: run "$TUFF_UPLOAD" <path> --task <handle or id> from that folder in a shell where TUFF_UPLOAD is set (a run Tuff's runner started), or the upload command Tuff's plugin for Claude Code or Codex named when the session started — --project <id> in place of --task, --doc <document id> to put it in a document. It takes only a file inside the working folder, and prints the file's id. For a picture, upload the original file's bytes exactly as they were saved, at full resolution: never downscale, recompress or re-encode it to make it smaller — a screenshot is read for its words, so prefer PNG or another lossless format over JPEG for one, and small or heavily compressed pictures are illegible to everybody. Either way, to show the file in a task, comment, document, post or message, pass the id in attachments, or write ![caption](file:<id>) on a line of its own.`,
+    `Put a file into a project's Docs. Give text for a text file you wrote, or content_base64 for anything else with size, its length in bytes, so a copy cut short is refused rather than kept broken. For a file on your disk (a screenshot, a build) inside the folder you work in, do not copy its bytes here: from that folder run the upload command your run's prompt names (a run Tuff's runner started; "$TUFF_UPLOAD" if it names none), or the one Tuff's plugin for Claude Code or Codex named when the session started, with <path> --task <handle or id> — --project <id> in place of --task, --doc <document id> to put it in a document. It takes only a file inside the working folder, and prints the file's id. For a picture, upload the original file's bytes exactly as they were saved, at full resolution: never downscale, recompress or re-encode it to make it smaller — a screenshot is read for its words, so prefer PNG or another lossless format over JPEG for one, and small or heavily compressed pictures are illegible to everybody. Either way, to show the file in a task, comment, document, post or message, pass the id in attachments, or write ![caption](file:<id>) on a line of its own.`,
     {
       project_id: z.uuid(),
       name: z.string().min(1).max(300),
@@ -2770,9 +2781,9 @@ export function tuffServer(given: Call, site: string, reader?: Reader, { readOnl
      two about itself; the server refuses the rest whatever a client calls.
      A tool with no word about it is
      taken as one that writes. */
-  if (readOnly) {
+  if (readOnly || trial) {
     for (const [name, registered] of every) {
-      if (ABOUT[name]?.readOnlyHint !== true && !READ_ONLY_KEEPS.has(name)) registered.remove()
+      if (ABOUT[name]?.readOnlyHint !== true && (trial || !READ_ONLY_KEEPS.has(name))) registered.remove()
     }
   }
   return server

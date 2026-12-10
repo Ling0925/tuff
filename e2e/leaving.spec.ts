@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
-import { PASSWORD, account, letterTo, login, openAccount, openProject } from './helpers.js'
+import { PASSWORD, account, browserOf, letterTo, login, openAccount, openProject } from './helpers.js'
 
 /*
  * Three ways to leave: the workspace, a channel,
@@ -42,13 +42,20 @@ test('the owner is told to hand over; a member leaves and lands in their other w
   const mine = account()
   const other = (process.env.E2E_EMAIL ?? '').split(',').find((e) => e && e !== mine)!
   const h = await asked(page)
+  /* From the other studio's own browser (`browserOf`): a sign-in its pages
+     know, not a new device told to the tests running in it. */
+  const theirs = browserOf(other)
   const joined = await page.evaluate(
-    async ({ h, other, password }) => {
+    async ({ h, other, password, theirs }) => {
       const invite = (await (
         await fetch('/api/invites', { method: 'POST', headers: h, body: JSON.stringify({ role: 'member', project_ids: [], rights: [] }) })
       ).json()) as { token: string }
       const them = (await (
-        await fetch('/auth/login', { method: 'POST', headers: h, body: JSON.stringify({ email: other, password }) })
+        await fetch('/auth/login', {
+          method: 'POST',
+          headers: { ...h, 'x-device': theirs.device, 'x-device-key': theirs.key },
+          body: JSON.stringify({ email: other, password }),
+        })
       ).json()) as { access_token: string }
       const r = await fetch(`/api/invite/${invite.token}/join`, {
         method: 'POST',
@@ -57,7 +64,7 @@ test('the owner is told to hand over; a member leaves and lands in their other w
       const me = (await (await fetch('/api/me', { headers: h })).json()) as { workspace: { slug: string; name: string } }
       return { status: r.status, session: await r.json(), here: me.workspace }
     },
-    { h, other, password: PASSWORD },
+    { h, other, password: PASSWORD, theirs },
   )
   expect(joined.status, JSON.stringify(joined.session)).toBe(200)
   await page.evaluate((s) => localStorage.setItem('session', JSON.stringify(s)), joined.session)

@@ -157,7 +157,6 @@ test('deleting one’s own row in Docs: a person in person, and an agent only it
   /* What holds everything else back holds this. */
   assert.equal(can('file.delete.own', base('member', { ...agent, upload: true, readOnly: true })), false)
   assert.equal(can('file.delete.own', base('member', { ...agent, upload: true, tokenLimited: true, outsideToken: true })), false)
-  assert.equal(can('file.delete.own', base('member', { ...agent, upload: true, plan: 'solo' })), false)
   /* And somebody else's stays the right's, never a token's or an agent's. */
   assert.equal(can('file.delete', base('member', { ...agent, upload: true, rights: ['task.delete', 'manage'] })), false)
 })

@@ -592,7 +592,7 @@ app.post('/auth/login', async (c) => {
   /* Right password, right code, and in no workspace: a session for nowhere
      to a client that can show its screen, said to one that cannot. */
   if ('nowhere' in session) {
-    if (canShowNowhere) return c.json(await startNowhereSession(session.nowhere, { ...metaOf(c), since: session.since }))
+    if (canShowNowhere) return c.json(await startNowhereSession(session.nowhere, { ...metaOf(c), since: session.since }, 'password'))
     return c.json(NO_WORKSPACE_YET, 403)
   }
   return c.json(session)
@@ -729,8 +729,8 @@ app.use('/api/*', async (c, next) => {
     ctx.readOnly &&
     c.req.method !== 'GET' &&
     c.req.method !== 'HEAD' &&
-    !ABOUT_ITSELF.test(c.req.path) &&
-    !(ctx.agent && AN_AGENTS_OWN.test(c.req.path)) &&
+    /* A trial run's token sends none of them: a trial changes nothing. */
+    (ctx.trialRun || (!ABOUT_ITSELF.test(c.req.path) && !(ctx.agent && AN_AGENTS_OWN.test(c.req.path)))) &&
     !allow(ctx, 'write')
   )
     return c.json(READ_ONLY, 403)
@@ -1108,25 +1108,18 @@ app.delete('/api/me/avatar', async (c) => {
  */
 app.get('/api/sessions', async (c) => {
   const ctx = c.get('ctx')
-  const [rows, here] = await withActor(
+  const rows = await withActor(
     ctx.actorId,
     ctx.workspaceId,
-    async (tx) =>
-      [
-        await tx<{ id: string; device: string | null }[]>`select * from auth_sessions(${ctx.actorId})`,
-        ctx.sessionId
-          ? ((await tx<{ device: string | null }[]>`select auth_device_of(${ctx.actorId}, ${ctx.sessionId}) as device`)[0]?.device ?? null)
-          : null,
-      ] as const,
+    (tx) => tx<{ id: string; device: string | null; current: boolean }[]>`
+      select * from auth_sessions(${ctx.actorId}, ${ctx.sessionId ?? null}::uuid)`,
   )
   /* Which line is the browser asking: its own session, or another of its
-     tabs'. The device id is the browser's own,
-     so it is not sent back. */
+     tabs' — by what its session proved, not by
+     the id alone (`session_line`, `docs/specs/new-sign-in.md`). The device
+     id is the browser's own, so it is not sent back. */
   return c.json({
-    sessions: rows.map(({ device, ...r }) => ({
-      ...r,
-      current: r.id === ctx.sessionId || (here !== null && device === here),
-    })),
+    sessions: rows.map(({ device: _, ...r }) => ({ ...r, current: r.current || r.id === ctx.sessionId })),
   })
 })
 

@@ -17,13 +17,15 @@ import {
   viewAnswers,
   pickDate,
   drawnWhole,
-  account,
   PASSWORD,
   totp,
   swipeUp,
   backFromMade,
   readToEnd,
   withoutMail,
+  browserOf,
+  letterTo,
+  NEEDS_MAIL,
 } from './helpers.js'
 
 test('the keyboard reaches every project without touching the sidebar', async ({ page }) => {
@@ -979,23 +981,76 @@ test('the security log can be read by the people who must produce it', async ({ 
 })
 
 /**
- * Another device of this account, signed in beside the browser in a
- * context of its own, and the id of its line.
+ * Somebody of this test's own, signed up and signed in from `page`.
+ *
+ * A sign-in on another device is told to every other window of the
+ * account, and the note stays until it is read (`docs/specs/new-sign-in.md`).
+ * Made on a studio's account, it was a card over whatever the next tests in
+ * that studio were pressing, from other files, for as long as nobody read
+ * it. An account no other test signs in to is told only here.
  */
-async function otherDevice(playwright: { request: APIRequest }): Promise<string> {
-  const other = await playwright.request.newContext({ baseURL: 'http://localhost:5180' })
-  const signed = (await (await other.post('/auth/login', { data: { email: account(), password: PASSWORD } })).json()) as {
+async function ownAccount(page: Page): Promise<string> {
+  const own = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+  const email = `devices-${own}@example.com`
+  await page.goto('/signup')
+  /* A name of its own as well: two sign-ups by one name in one moment
+     reach for one workspace address, and the second was answered as if
+     its letter had gone, with no account and no letter. */
+  await page.getByTestId('signup-name').fill(`Dana ${own}`)
+  await page.getByTestId('signup-email').fill(email)
+  await page.getByTestId('signup-go').click()
+  await expect(page.getByTestId('check-email')).toContainText(email, { timeout: 15_000 })
+  await page.goto(await letterTo(email, 'reset'))
+  await page.getByTestId('reset-password').fill(PASSWORD)
+  await page.getByRole('button', { name: 'Set password' }).click()
+  await expect(page.getByTestId('nav-my')).toBeVisible({ timeout: 20_000 })
+  return email
+}
+
+/**
+ * Another device of `email`, signed in beside the browser in a context of
+ * its own with a browser of its own (`browserOf`), and the id of its line.
+ *
+ * A device this account has not signed in from, so the browser is told
+ * about it (`docs/specs/new-sign-in.md`); unless `told`, what it was told is
+ * read at once, so the notice does not stand over the rest of the test.
+ */
+async function otherDevice(playwright: { request: APIRequest }, page: Page, email: string, told = false): Promise<string> {
+  const other = await playwright.request.newContext({ baseURL: test.info().project.use.baseURL ?? 'http://localhost:5180' })
+  const second = browserOf(`${email}:another`)
+  const signed = (await (
+    await other.post('/auth/login', {
+      headers: { 'x-device': second.device, 'x-device-key': second.key },
+      data: { email, password: PASSWORD },
+    })
+  ).json()) as {
     access_token: string
   }
   const theirs = (await (
     await other.get('/api/sessions', { headers: { authorization: `Bearer ${signed.access_token}`, 'x-api-version': '1' } })
   ).json()) as { sessions: { id: string; current: boolean }[] }
   await other.dispose()
+  if (!told) await readSignIns(page)
   return theirs.sessions.find((s) => s.current)!.id
 }
 
+/** Every sign-in this page's account was told about, read. */
+async function readSignIns(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    const s = JSON.parse(localStorage.getItem('session') ?? '{}') as { access_token?: string }
+    const h = { authorization: `Bearer ${s.access_token}`, 'x-api-version': '1', 'content-type': 'application/json' }
+    const got = (await (await fetch('/api/inbox', { headers: h })).json()) as {
+      notifications: { id: string; reason: string; read_at: string | null }[]
+    }
+    for (const n of got.notifications.filter((n) => n.reason === 'signed_in' && !n.read_at)) {
+      await fetch('/api/inbox/read', { method: 'POST', headers: h, body: JSON.stringify({ id: n.id }) })
+    }
+  })
+}
+
 test('the sessions this account has open can be seen and ended', async ({ page, playwright }) => {
-  await login(page)
+  test.skip(await withoutMail(), NEEDS_MAIL)
+  const email = await ownAccount(page)
   await openAccount(page)
 
   // "End the one on the laptop I left at the office" is the whole point, and
@@ -1010,9 +1065,8 @@ test('the sessions this account has open can be seen and ended', async ({ page, 
   /* Another device of this account, signed in beside it. Its line is found
      and ended by its id: the second line is whoever is newest, and the
      screen opens on its last answer before the new one moves the lines —
-     the line read as the second was not the one pressed a moment later,
-     and other tests sign this account in beside this one. */
-  const ended = await otherDevice(playwright)
+     the line read as the second was not the one pressed a moment later. */
+  const ended = await otherDevice(playwright, page, email)
   await page.reload()
   const line = page.locator(`[data-session="${ended}"]`)
   await expect(line).toHaveCount(1, { timeout: 15_000 })
@@ -1020,6 +1074,40 @@ test('the sessions this account has open can be seen and ended', async ({ page, 
   await line.getByTestId('end-session').click()
   await expect(line).toHaveCount(0, { timeout: 15_000 })
   await expect(rows.first()).toHaveAttribute('data-current', 'true')
+})
+
+test('a sign-in on a new device is told here, and "This wasn’t me" opens it first among the devices', async ({ page, playwright }) => {
+  /* `docs/specs/new-sign-in.md`: this browser is open, another device signs
+     in, and this one says so over whatever screen it is on. */
+  test.skip(await withoutMail(), NEEDS_MAIL)
+  const email = await ownAccount(page)
+  const notice = page.locator('[data-sign-in-notice]')
+  await expect(notice).toHaveCount(0)
+  const theirs = await otherDevice(playwright, page, email, true)
+  await expect(notice).toBeVisible({ timeout: 15_000 })
+  await expect(notice).toContainText('New sign-in to your account')
+  /* Two presses, neither of which signs anything out by itself. */
+  await expect(page.getByTestId('sign-in-was-me')).toBeVisible()
+
+  /* "This wasn't me": the device list, that sign-in first and marked, its
+     Sign out there without a pointer on it, and the way to a new password. */
+  await page.getByTestId('sign-in-not-me').click()
+  await expect(page).toHaveURL(/\/account$/, { timeout: 15_000 })
+  await expect(notice).toHaveCount(0)
+  const first = page.locator('[data-session]').first()
+  await expect(first).toHaveAttribute('data-session', theirs, { timeout: 15_000 })
+  await expect(first).toHaveAttribute('data-new-sign-in', 'true')
+  await expect(first).toContainText('New sign-in')
+  await expect(page.locator('[data-not-you]')).toBeVisible()
+  const end = first.getByTestId('end-session')
+  await expect(end).toBeVisible()
+  await end.click()
+  await expect(page.locator(`[data-session="${theirs}"]`)).toHaveCount(0, { timeout: 15_000 })
+
+  /* Read, it does not come back on the next load. */
+  await page.reload()
+  await expect(page.locator('[data-session]').first()).toHaveAttribute('data-current', 'true', { timeout: 15_000 })
+  await expect(notice).toHaveCount(0)
 })
 
 test('a line ended while the list is still being read stays ended', async ({ page, playwright }) => {
@@ -1030,8 +1118,9 @@ test('a line ended while the list is still being read stays ended', async ({ pag
    * the test above failed every time and never alone. Here the read is
    * held by hand until the ending has landed, so it is slow every time.
    */
-  await login(page)
-  const ended = await otherDevice(playwright)
+  test.skip(await withoutMail(), NEEDS_MAIL)
+  const email = await ownAccount(page)
+  const ended = await otherDevice(playwright, page, email)
   await openAccount(page)
   const line = page.locator(`[data-session="${ended}"]`)
   await expect(line).toHaveCount(1, { timeout: 15_000 })

@@ -19,6 +19,8 @@ import { CreateButton, type Variant } from './Create.jsx'
 import { Editor, type Callable, type EditorHandle } from './Editor.jsx'
 import { DropHere, useDropFiles } from './DropFiles.jsx'
 import { FromList } from './tasks/fromList.jsx'
+import { TemplatePick } from './TemplatePick.jsx'
+import { useTemplates, type TaskTemplate } from '../data/taskTemplates.js'
 import { readList, isAList, type ReadList } from '../data/taskList.js'
 import { TASKS } from '../words/tasks.js'
 import { EDITOR } from '../words/editor.js'
@@ -181,6 +183,9 @@ type Draft = {
   labels: Label[]
   cycle: string
   tools: string[]
+  /** The template it was started from, whose subtasks are made with it.
+      A project's own, so it goes with it. */
+  template: TaskTemplate | null
 }
 
 const EMPTY: Draft = {
@@ -195,11 +200,12 @@ const EMPTY: Draft = {
   labels: [],
   cycle: '',
   tools: [...TOOL_ORDER],
+  template: null,
 }
 
 /** What follows the project when it changes: each belonged to the one it
     was chosen in. */
-const OF_THE_PROJECT: Partial<Draft> = { list: '', assignees: [], labels: [], cycle: '' }
+const OF_THE_PROJECT: Partial<Draft> = { list: '', assignees: [], labels: [], cycle: '', template: null }
 
 /**
  * The dialog, which outlives being closed.
@@ -941,8 +947,9 @@ export function Writing<D extends Written>({
   )
 }
 
-/** The head's place and what is being made: "▣ Website › New task". */
-export function Where({ place, making }: { place: React.ReactNode; making: string }) {
+/** The head's place and what is being made: "▣ Website › New task" — the
+    second half a picker of templates, on a task. */
+export function Where({ place, making }: { place: React.ReactNode; making: React.ReactNode }) {
   return (
     <span className="flex min-w-px items-center gap-2">
       {place}
@@ -984,6 +991,32 @@ function useTaskMaking({ what, d, setD, onClose, onMade, onMore, tabs }: TaskMak
   const chips = usePhone()
   const projects = useProjects()
   const { lists, people, labels, cycles, makeLabel } = useOffered(d.project)
+  /*
+   * The project's templates, and the window filled from one.
+   * Picking one puts its title, words,
+   * list, labels and priority in the window, all still to be changed;
+   * picking New task again takes them out. Each fill draws the words
+   * afresh, which the editor otherwise reads only once.
+   */
+  const templates = useTemplates(d.project)
+  const [fills, setFills] = useState(0)
+  const fillFrom = (t: TaskTemplate | null) => {
+    setFills((n) => n + 1)
+    if (!t) {
+      set({ template: null, title: '', doc: undefined, list: what.list ?? '', labels: [], priority: null })
+      return
+    }
+    set({
+      template: t,
+      title: t.title,
+      doc: t.body ?? undefined,
+      /* Its list once the project's lists are read and it is among them;
+         else where a task goes. */
+      list: t.list_id && lists.some((l) => l.id === t.list_id) ? t.list_id : '',
+      labels: t.labels.map((l) => ({ id: l.id, name: l.name, color: l.color ?? null })),
+      priority: t.priority,
+    })
+  }
   /* The top project, once the list has been read for the first time —
      before that there was nothing remembered to take it from. Asked of the
      draft as it is now, not as this render saw it: on the frame the window
@@ -1081,7 +1114,7 @@ function useTaskMaking({ what, d, setD, onClose, onMade, onMore, tabs }: TaskMak
       <>
         {tabs}
         <Where
-          making={MAKE.newTask}
+          making={<TemplatePick projectId={d.project} templates={templates} value={d.template} onPick={fillFrom} />}
           place={
             <ProjectPick
               projects={projects}
@@ -1102,7 +1135,7 @@ function useTaskMaking({ what, d, setD, onClose, onMade, onMore, tabs }: TaskMak
     titleSaid: W.taskTitle,
     bodySaid: MAKE.whatIsThisAbout,
     bodyTestId: 'new-task-body',
-    bodyKey: 'task',
+    bodyKey: `task:${fills}`,
     more: { on: more, set: setMore },
     again,
     people,
@@ -1218,6 +1251,20 @@ function useTaskMaking({ what, d, setD, onClose, onMade, onMore, tabs }: TaskMak
             />
           </Fact>
         )}
+        {/* What the template adds besides what the window shows: its
+            subtasks, made with the task. */}
+        {d.template && d.template.subtasks.length > 0 && (
+          <div
+            data-testid="new-template-parts"
+            className="flex min-w-px items-center gap-2 text-sm text-ink-3 sm:col-span-2"
+            style={{ height: 'var(--row-h)' }}
+          >
+            <Icon name="list" size={14} style={{ flexShrink: 0 }} />
+            <span className="truncate">
+              {W.addsSubtasks(d.template.subtasks.length)} · {d.template.subtasks.map((p) => p.title).join(', ')}
+            </span>
+          </div>
+        )}
       </div>
     ),
   }
@@ -1315,6 +1362,8 @@ async function make(what: What, d: Draft, title: string, kept = false): Promise<
       labels: d.labels.map((l) => l.id),
       cycle_id: d.cycle || null,
       body: written(d.doc) ? d.doc : null,
+      /* Its subtasks are made under it. */
+      ...(d.template ? { template_id: d.template.id } : {}),
     }),
   })
   /* Its number, so the address it opens at is the one a person reads. */

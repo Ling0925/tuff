@@ -7,6 +7,7 @@
  */
 import { allowedKinds, claudeRules, codexLockSet, hookSettings, promptLine } from './approvals.js'
 import { flat, isLocalHost, isUuid, sessionId } from './basics.js'
+import { PROGRAM_ENV, uploadWord } from './upload.js'
 
 export { flat, isLocalHost, isUuid, sessionId }
 
@@ -33,6 +34,83 @@ export const THINKING = ['low', 'medium', 'high', 'max']
    refused here too: it is written `--model=<id>`, so it could not be read
    as a flag, but nothing the server sends should even look like one. */
 const MODEL = /^[A-Za-z0-9._:/-]{1,100}$/
+
+/**
+ * The CLIs this runner starts a trial run in:
+ * those with a no-change mode of their own, which the runner turns on for
+ * the trial. Claude Code's plan mode with its writing tools denied, Codex's
+ * read-only sandbox. Said per CLI in the hello and named in the claim, so
+ * the server offers Try run, and hands a trial over, only where this list
+ * says; the one list.
+ */
+export const TRIAL_CLIS = ['claude', 'codex']
+
+/** Claude Code's tools a trial is denied outright: every one that runs a command or writes a file. */
+export const TRIAL_DENIED = ['Bash', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit']
+
+/**
+ * Codex in a trial, pinned past whatever the person's `config.toml` says:
+ * no approval asked, so nothing is ever let
+ * out of the read-only sandbox — and a person, not Codex's auto review, as
+ * whoever would be asked; no web search; and its built-in servers and
+ * tools that act outside the sandbox off — the ChatGPT apps (connectors,
+ * the `codex_apps` server), plugins, the browser and the computer, and
+ * installing a skill's server. Each key and value was checked against
+ * Codex 0.172.0, which refuses a value it does not know.
+ */
+export const TRIAL_CODEX = [
+  '-c',
+  'approval_policy="never"',
+  '-c',
+  'approvals_reviewer="user"',
+  '-c',
+  'web_search="disabled"',
+  ...[
+    'apps',
+    'plugins',
+    'remote_plugin',
+    'browser_use',
+    'browser_use_external',
+    'in_app_browser',
+    'computer_use',
+    'skill_mcp_dependency_install',
+    'tool_suggest',
+  ].flatMap((f) => ['-c', `features.${f}=false`]),
+]
+
+/** Whether the server sent this run as a trial. Only its own `true`; nothing else in a claim turns one on or off. */
+export const trialOf = (run) => run?.trial === true
+
+/** A trial's own token, as the server makes one (`tok_` and base64url), or null. */
+export const trialToken = (v) => (typeof v === 'string' && /^tok_[A-Za-z0-9_-]{20,200}$/.test(v) ? v : null)
+
+/** The most of a trial's answer sent: the server keeps 8 000 characters. */
+export const ANSWER_MOST = 8000
+
+/*
+ * What a trial's answer may not carry: control characters but line breaks
+ * and tabs; every invisible format character (`\p{Cf}`: zero-width ones,
+ * direction marks and overrides, the soft hyphen, the byte-order mark);
+ * the tag characters, which spell hidden words; and the variation
+ * selectors. An emoji stays, drawn without its selector; the zero-width
+ * joiner stays always (`keptJoiner`), so a joined emoji is not split —
+ * harmless with everything else around it gone.
+ */
+export const HIDDEN =
+  /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u2028\u2029\p{Cf}\u{e0000}-\u{e007f}\ufe00-\ufe0f\u{e0100}-\u{e01ef}]/gu
+/** What `HIDDEN` takes, but the zero-width joiner, which joins emoji. */
+export const keptJoiner = (c) => (c === '\u200d' ? c : '')
+
+/**
+ * A trial's last message, as the finish sends it: untrusted text the model
+ * wrote — control characters but line breaks and tabs taken out, the
+ * secrets masked (`mask`), cut to `ANSWER_MOST` — or null.
+ */
+export function answerOf(words, mask = (s) => s) {
+  if (typeof words !== 'string') return null
+  const clean = mask(words).replace(/\r\n?/g, '\n').replace(HIDDEN, keptJoiner).trim()
+  return clean ? [...clean].slice(0, ANSWER_MOST).join('').trim() || null : null
+}
 
 export const modelId = (v) => (typeof v === 'string' && MODEL.test(v) && !v.startsWith('-') ? v : null)
 export const thinking = (v) => (typeof v === 'string' && THINKING.includes(v) ? v : null)
@@ -127,6 +205,14 @@ const WHY = {
   /* A person pressed Continue on the run a pause ended. */
   continue: 'A person paused your last run on this in Tuff and pressed Continue. Go on from where you stopped.',
 }
+
+/* A trial run. Its own first words, so the
+   agent knows before anything else that nothing is to change; the CLI's
+   no-change mode and the token that only reads hold it either way. */
+export const TRIAL_WHY =
+  'This is a trial run in Tuff. Change nothing: don’t write to Tuff, don’t edit files, don’t run commands that change anything, don’t push.'
+const TRIAL_WHAT =
+  'read the task and its whole thread there, and the project’s instructions for agents if there are any. Then describe step by step what you would do if this were a real run — what you would read, change, write in Tuff, run or push — as your final message. It is shown to the person as what you would do.'
 
 /* A run woken by its task's time. The
    server sends the moment it was for; only its being there is read. */
@@ -311,13 +397,31 @@ export function clockLine(zone, at = Date.now()) {
  *
  * `now` is the moment its clock line says, for a test.
  */
-export function prompt(run, server, { mentions = true, now = Date.now() } = {}) {
+/*
+ * How the run puts a file from its disk into Tuff, when it has an upload
+ * (`runRoom`): Claude Code's by the program's path, written out, since its
+ * guard reads no variable as a program; any other CLI's, with no guard to
+ * read it, by `"$TUFF_UPLOAD"`, the same program.
+ */
+function uploadLine(upload) {
+  const word = typeof upload === 'string' && upload ? uploadWord(upload) : upload === true ? `"$${PROGRAM_ENV}"` : null
+  return word
+    ? [
+        `To put a file from your disk into Tuff (a screenshot, a build), run ${word} <file> --task <handle> from the folder you work in, rather than sending its bytes to upload_file: --project <id> in place of --task, --doc <document id> to put it in a document. It prints the file's id.`,
+      ]
+    : []
+}
+
+export function prompt(run, server, { mentions = true, now = Date.now(), upload = null } = {}) {
   const kind = KINDS[run.object_type] ?? 'Item'
+  const trial = trialOf(run)
   const scheduled = run.object_type === 'task' && typeof run.scheduled_for === 'string' && run.scheduled_for !== ''
-  const what = scheduled
-    ? SCHEDULED_WHAT
-    : (WHAT[run.object_type] ?? 'read it and its thread there, do what is asked of you, and answer there.')
-  const why = scheduled ? SCHEDULED_WHY : (WHY[run.reason] ?? 'Tuff sent you work.')
+  const what = trial
+    ? TRIAL_WHAT
+    : scheduled
+      ? SCHEDULED_WHAT
+      : (WHAT[run.object_type] ?? 'read it and its thread there, do what is asked of you, and answer there.')
+  const why = trial ? TRIAL_WHY : scheduled ? SCHEDULED_WHY : (WHY[run.reason] ?? 'Tuff sent you work.')
   const h = handle(run.handle)
   const safe = (s) => (mentions || typeof s !== 'string' ? s : s.replaceAll('@', '＠'))
   const title = safe(flat(run.title))
@@ -337,8 +441,10 @@ export function prompt(run, server, { mentions = true, now = Date.now() } = {}) 
        Its own words around a zone checked to be a zone's name. */
     clockLine(run.zone, now),
     `For anything in Tuff use only the ${MCP_NAME} server’s tools: it is Tuff signed in as you, the agent. Another Tuff connection on this machine may be signed in as a person, and nothing should be written as them.`,
-    /* What the runner refuses unless approved, and what was — `approvals.js`. */
-    ...promptLine(run?.allowed),
+    /* What the runner refuses unless approved, and what was — `approvals.js`;
+       a trial does none of it, and puts no file into Tuff. */
+    ...(trial ? [] : promptLine(run?.allowed)),
+    ...(trial ? [] : uploadLine(upload)),
     ...(brief.forAgents
       ? [`Before you start, read the project’s instructions for agents with read_doc, doc_id ${brief.forAgents.id}.`]
       : []),
@@ -459,15 +565,12 @@ export function argv(
     settings,
     denyPaths = [],
     allowed = [],
+    /* The run's socket, where the runner judges every call the hook hands it (`runRoom`). */
     guard = null,
     /* Git's lock (`lockArgVars`), said again where the CLI's own settings could unset it. */
     lockEnv = {},
-    /* The default branch the runner found in the folder, for the guard. */
-    defaults = [],
-    /* The run's own repository, `owner/name`, for the guard. */
-    repo = null,
-    /* The person's git aliases that are other git commands, for the guard (`aliasesOf`). */
-    aliases = null,
+    /* A trial run: the CLI's own no-change mode, whatever the preset. */
+    trial = false,
   },
 ) {
   const resume = sessionId(session)
@@ -487,10 +590,11 @@ export function argv(
        server is allowed whole; `mcp__<server>__*` is the rule Claude Code
        documents for that, and the same rule denies a whole server of the
        person's that reaches this Tuff as them. */
-    const isolate = mcpConfig && strict
+    /* A trial loads no server of the person's: one of theirs could post or push for it. */
+    const isolate = mcpConfig && (strict || trial)
     /* Folders its file tools may not read or edit in careful — the runner's own settings, its token in them (`run.js`) — as Claude Code writes an absolute path in a rule, `//path`. One with a comma, a bracket or a space is left out: it would not stay one rule. */
     const paths =
-      preset === 'trusted'
+      preset === 'trusted' && !trial
         ? []
         : denyPaths.filter((p) => typeof p === 'string' && /^\/[^,()\s]*$/.test(p)).flatMap((p) => [`Read(/${p}/**)`, `Edit(/${p}/**)`])
     /* What a person has not approved for this run — `approvals.js`: Claude
@@ -500,18 +604,23 @@ export function argv(
        gives nothing in a runner's run (`TUFF_RUN_ID`), and a rule here holds
        should an older copy of the plugin still give the token. */
     const tools = [
+      /* A trial: every tool that runs a command or writes a file, denied —
+         a deny beats an allow in any settings file, and a denied tool is
+         not in the model's list at all. */
+      ...(trial ? TRIAL_DENIED : []),
       `mcp__${PLUGIN_MCP_NAME}__*`,
       ...(!isolate && cut.length ? cut.filter((p) => p !== PLUGIN_MCP_NAME).map((p) => `mcp__${p}__*`) : []),
       ...paths,
       ...claudeRules(allowedKinds(allowed)),
     ]
     const deny = [`--disallowedTools=${tools.join(',')}`]
-    /* And the hook that reads every command for them, as a JSON string
-       rather than a file, so nothing on disk takes it off. The guard is a
-       path of the runner's own, never anything a claim said. */
+    /* And the hook that hands every command to the runner's judge, as a
+       JSON string rather than a file, so nothing on disk takes it off. The
+       socket is the runner's own, never anything a claim said: a path, or
+       on Windows the pipe it named. */
     const hook =
-      typeof guard === 'string' && guard.startsWith('/')
-        ? [`--settings=${hookSettings(guard, allowedKinds(allowed), { env: lockEnv, defaults, repo, aliases })}`]
+      typeof guard === 'string' && (guard.startsWith('/') || /^\\\\\.\\pipe\\tuff-run-[0-9a-f]{48}$/.test(guard))
+        ? [`--settings=${hookSettings(guard, { env: lockEnv })}`]
         : []
     /* Streaming input (2.1.332's `--help`: `--input-format stream-json`,
        `--replay-user-messages`): the prompt is the first message on its
@@ -534,9 +643,14 @@ export function argv(
       ...more,
       ...(isolate ? ['--strict-mcp-config'] : []),
       ...(resume ? ['--resume', resume] : []),
-      ...(preset === 'trusted'
-        ? ['--dangerously-skip-permissions']
-        : ['--permission-mode', 'acceptEdits', ...(mcpConfig ? [`--allowedTools=mcp__${MCP_NAME}__*`] : [])]),
+      /* A trial is plan mode, under either preset: the command line's mode
+         beats a settings file's `defaultMode`. The agent's own Tuff stays
+         allowed — its token only reads. */
+      ...(trial
+        ? ['--permission-mode', 'plan', ...(mcpConfig ? [`--allowedTools=mcp__${MCP_NAME}__*`] : [])]
+        : preset === 'trusted'
+          ? ['--dangerously-skip-permissions']
+          : ['--permission-mode', 'acceptEdits', ...(mcpConfig ? [`--allowedTools=mcp__${MCP_NAME}__*`] : [])]),
       ...hook,
       ...deny,
     ]
@@ -546,7 +660,13 @@ export function argv(
        and the bypass are global and could go either side. `--full-auto`,
        which the spec first named for trusted, is gone from Codex and was
        only the workspace-write sandbox, which careful already is. */
-    const mode = preset === 'trusted' ? ['--dangerously-bypass-approvals-and-sandbox'] : ['--sandbox', 'workspace-write']
+    /* A trial: the read-only sandbox, under either preset — no file
+       written and no network for what it runs. */
+    const mode = trial
+      ? ['--sandbox', 'read-only', ...TRIAL_CODEX]
+      : preset === 'trusted'
+        ? ['--dangerously-bypass-approvals-and-sandbox']
+        : ['--sandbox', 'workspace-write']
     /* The agent's server as config overrides for this one process: its
        address, and the name of the variable its token is read from — the
        token itself only in the child's environment, never here, where
@@ -574,6 +694,8 @@ export function argv(
     const lock = codexLockSet(lockEnv, policy)
     return ['exec', '--json', ...mode, ...tuning, ...more, ...mcp, ...off, ...lock, ...(resume ? ['resume', resume] : []), text]
   }
+  /* No other CLI has a no-change mode the runner starts a trial in. */
+  if (trial) throw new Error(`no trial for ${cli}`)
   if (cli === 'agy') {
     /* Antigravity takes no MCP server on its command line. It reads one
        from a workspace folder's `.agents/mcp_config.json`, and every

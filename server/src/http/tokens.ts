@@ -38,6 +38,8 @@ tokens.get('/tokens', async (c) => {
       tx`select id, name, project_ids, created_at, last_used_at, expires_at, revoked_at, read_only
        from api_token
        where actor_id = ${ctx.actorId} and deleted_at is null
+         /* Not a trial run's own, made and spent by the runner. */
+         and run_id is null
        order by created_at desc`,
   )
   return c.json({ tokens: rows })

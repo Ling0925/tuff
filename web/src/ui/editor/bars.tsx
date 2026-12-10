@@ -96,7 +96,7 @@ export function PhoneDock({
   editor: Tip
   onLink: () => void
   onFile: () => void
-  words?: { comment?: (e: Tip) => void; task?: (e: Tip) => void } | undefined
+  words?: { comment?: (e: Tip) => void; task?: (e: Tip) => void; link?: (e: Tip) => void } | undefined
 }) {
   const [lift, setLift] = useState(0)
   const [styles, setStyles] = useState(false)
@@ -178,6 +178,7 @@ export function PhoneDock({
           {tool(WRITING.bulleted, editor.isActive('bulletList'), () => c().toggleBulletList().run(), <Icon name="list" size={18} />)}
           {words?.comment && tool(W.comment, false, () => words.comment?.(editor), <Icon name="bubble" size={18} />)}
           {words?.task && tool(W.makeTask, false, () => words.task?.(editor), <Icon name="check" size={18} />)}
+          {words?.link && tool(W.copyLineLink, false, () => words.link?.(editor), <Icon name="hash" size={18} />)}
         </>
       ) : editor.isActive('table') && !styles ? (
         /* In a table, the table's own: what the bar over it does on a
@@ -278,8 +279,8 @@ export function TextBar({
   editor: Tip
   /** A reader's: only what may be done to words without changing them. */
   readOnly?: boolean
-  /** Comment on the words, make a task of them — `OnWords` in `Editor`. */
-  words?: { comment?: (e: Tip) => void; task?: (e: Tip) => void }
+  /** Comment on the words, make a task of them, link to their line — `OnWords` in `Editor`. */
+  words?: { comment?: (e: Tip) => void; task?: (e: Tip) => void; link?: (e: Tip) => void }
   at: number
   shelf: React.RefObject<HTMLDivElement | null>
   linking: { from: number; to: number; href: string } | null
@@ -307,7 +308,12 @@ export function TextBar({
       }}
     >
       {readOnly ? (
-        words?.comment && <WordsActions editor={editor} words={{ comment: words.comment }} />
+        (words?.comment || words?.link) && (
+          <WordsActions
+            editor={editor}
+            words={{ ...(words.comment ? { comment: words.comment } : {}), ...(words.link ? { link: words.link } : {}) }}
+          />
+        )
       ) : linking ? (
         <>
           <span className="flex size-7 items-center justify-center text-ink-3">
@@ -397,7 +403,7 @@ export function TextBar({
           <Mark label={WRITING.link} on={editor.isActive('link')} onPress={onLink}>
             <Icon name="link" size={16} />
           </Mark>
-          {(words?.comment || words?.task) && (
+          {(words?.comment || words?.task || words?.link) && (
             <>
               <span className="mx-1 h-4 w-px shrink-0 bg-line-strong" />
               <WordsActions editor={editor} words={words} />
@@ -414,7 +420,13 @@ export function TextBar({
  * them, or make work of them. Words on the buttons, not glyphs — neither
  * has a drawing everybody reads the same way.
  */
-function WordsActions({ editor, words }: { editor: Tip; words: { comment?: (e: Tip) => void; task?: (e: Tip) => void } }) {
+function WordsActions({
+  editor,
+  words,
+}: {
+  editor: Tip
+  words: { comment?: (e: Tip) => void; task?: (e: Tip) => void; link?: (e: Tip) => void }
+}) {
   return (
     <>
       {words.comment && (
@@ -430,6 +442,15 @@ function WordsActions({ editor, words }: { editor: Tip; words: { comment?: (e: T
           <span data-testid="task-from-words" className="flex items-center gap-1 text-sm">
             <Icon name="check" size={16} />
             {W.makeTask}
+          </span>
+        </Mark>
+      )}
+      {/* Where there is no hand to hover a line with. */}
+      {words.link && (
+        <Mark label={W.copyLineLink} on={false} onPress={() => words.link?.(editor)}>
+          <span data-testid="link-to-line" className="flex items-center gap-1 text-sm">
+            <Icon name="hash" size={16} />
+            {W.copyLink}
           </span>
         </Mark>
       )}

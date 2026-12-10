@@ -112,6 +112,13 @@ function linked(text: string): React.ReactNode {
         rel="noreferrer noopener"
         data-autolink
         className="[overflow-wrap:anywhere] text-accent"
+        /* An address of this product written as words opens here too, as
+           a link made with the bar does — a message's, or a document's at
+           one of its paragraphs. */
+        onClick={(e) => {
+          if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return
+          if (followHere(a.href)) e.preventDefault()
+        }}
       >
         {a.text}
       </a>,

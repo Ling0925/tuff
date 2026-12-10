@@ -828,6 +828,18 @@ data class Contract (
     @SerialName("TasksImported")
     val tasksImported: TasksImported? = null,
 
+    @SerialName("TaskTemplate")
+    val taskTemplate: TaskTemplate? = null,
+
+    @SerialName("TaskTemplatePart")
+    val taskTemplatePart: TaskTemplatePart? = null,
+
+    @SerialName("TaskTemplates")
+    val taskTemplates: TaskTemplates? = null,
+
+    @SerialName("TaskTryRun")
+    val taskTryRun: TaskTryRun? = null,
+
     @SerialName("TemplateChanged")
     val templateChanged: TemplateChanged? = null,
 
@@ -1872,6 +1884,9 @@ enum class Type(val value: String) {
 data class CommentOnObject (
     val answer: Long? = null,
 
+    @SerialName("answer_text")
+    val answerText: String? = null,
+
     @SerialName("answered_at")
     val answeredAt: String? = null,
 
@@ -1894,6 +1909,10 @@ data class CommentOnObject (
     val authorName: String,
 
     val body: JsonObject,
+
+    @SerialName("can_answer_text")
+    val canAnswerText: Boolean? = null,
+
     val choices: List<QuestionChoice>? = null,
 
     @SerialName("closed_at")
@@ -3174,6 +3193,9 @@ data class NotificationInInbox (
 
     val kind: String? = null,
 
+    @SerialName("may_read")
+    val mayRead: Boolean? = null,
+
     @SerialName("object_id")
     val objectID: String,
 
@@ -3240,6 +3262,9 @@ data class QuestionInInbox (
 
     @SerialName("by_name")
     val byName: String,
+
+    @SerialName("can_answer_text")
+    val canAnswerText: Boolean? = null,
 
     val choices: List<QuestionChoice>,
 
@@ -4337,6 +4362,9 @@ data class PersonInWorkspace (
     @SerialName("avatar_url")
     val avatarURL: String? = null,
 
+    @SerialName("can_try")
+    val canTry: Boolean? = null,
+
     @SerialName("chosen_others")
     val chosenOthers: Long? = null,
 
@@ -4433,6 +4461,9 @@ data class PersonInProject (
 
     @SerialName("avatar_url")
     val avatarURL: String? = null,
+
+    @SerialName("can_try")
+    val canTry: Boolean? = null,
 
     @SerialName("chosen_others")
     val chosenOthers: Long? = null,
@@ -5148,6 +5179,9 @@ data class PushTriedDevice (
 data class QuestionAnswer (
     val answer: Long? = null,
 
+    @SerialName("answer_text")
+    val answerText: String? = null,
+
     @SerialName("answered_at")
     val answeredAt: String? = null,
 
@@ -5343,6 +5377,8 @@ data class RunRow (
     @SerialName("agent_name")
     val agentName: String,
 
+    val answer: String? = null,
+
     @SerialName("by_name")
     val byName: String? = null,
 
@@ -5421,6 +5457,7 @@ data class RunRow (
 
     val title: String? = null,
     val tokens: Tokens? = null,
+    val trial: Boolean? = null,
     val via: String? = null,
     val why: String? = null
 )
@@ -5571,6 +5608,11 @@ data class RunnerRun (
     val sessionID: String? = null,
 
     val title: String,
+    val trial: Boolean? = null,
+
+    @SerialName("trial_token")
+    val trialToken: String? = null,
+
     val zone: String? = null
 )
 
@@ -5816,6 +5858,9 @@ data class SessionRow (
 
     @SerialName("last_used_at")
     val lastUsedAt: String? = null,
+
+    @SerialName("new_sign_in")
+    val newSignIn: Boolean? = null,
 
     val sessions: Count? = null,
 
@@ -6805,6 +6850,48 @@ data class TaskRunNow (
     @SerialName("next_run_at")
     val nextRunAt: String? = null,
 
+    val ok: Boolean
+)
+
+@Serializable
+data class TaskTemplate (
+    @SerialName("author_id")
+    val authorID: String,
+
+    val body: JsonObject? = null,
+    val can: List<String>,
+    val id: String,
+    val labels: List<LabelOnTask>,
+
+    @SerialName("list_id")
+    val listID: String? = null,
+
+    val number: Long,
+    val priority: Priority? = null,
+
+    @SerialName("project_id")
+    val projectID: String,
+
+    val subtasks: List<TaskTemplatePart>,
+
+    @SerialName("template_at")
+    val templateAt: String,
+
+    val title: String
+)
+
+@Serializable
+data class TaskTemplatePart (
+    val title: String
+)
+
+@Serializable
+data class TaskTemplates (
+    val templates: List<TaskTemplate>
+)
+
+@Serializable
+data class TaskTryRun (
     val ok: Boolean
 )
 

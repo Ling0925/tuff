@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { AuthShell, CheckEmail, ProviderButtons, field, fieldLook, primaryLook, useNoMail } from './Access.jsx'
-import { authHeaders } from '../data/api.js'
+import { signInHeaders } from '../data/api.js'
 import { SIGN_UP as W } from '../words/signUp.jsx'
 import { edition } from '../edition.jsx'
 
@@ -59,7 +59,7 @@ export function SignUp() {
   const ask = () =>
     fetch('/auth/register', {
       method: 'POST',
-      headers: authHeaders(),
+      headers: signInHeaders(),
       body: JSON.stringify({ name: name.trim(), email: email.trim() }),
     })
 

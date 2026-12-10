@@ -246,6 +246,10 @@ export const ERRORS_FR: Record<string, string> = {
   'Only a question with choices is answered.': 'Seule une question à choix peut recevoir une réponse.',
   'No such choice.': 'Ce choix n’existe pas.',
   'Someone already answered this question.': 'Quelqu’un a déjà répondu à cette question.',
+  'This agent takes written answers only from the people it takes work from. Choose one of its answers.':
+    'Cet agent n’accepte de réponses écrites que des personnes dont il prend le travail. Choisissez une de ses réponses.',
+  'An approval is answered with a choice.': 'Une approbation se répond par un choix.',
+  'A board keeps no templates.': 'Un tableau ne garde pas de modèles.',
   'Only an agent asks a question with choices.': 'Seul un agent pose une question à choix.',
   'No one who can see this task can be asked.': 'Personne qui voit cette tâche ne peut être interrogé.',
   /* An agent's approval. */
@@ -375,6 +379,9 @@ export const ERRORS_FR: Record<string, string> = {
     'Une heure nécessite que la tâche se répète certains jours, pas à compter de sa fin.',
   'This task doesn’t run at a time.': 'Cette tâche ne s’exécute pas à heure fixe.',
   'No agent is on this task.': 'Aucun agent n’est sur cette tâche.',
+  'A trial run can’t be paused. Stop it instead.': 'Un essai ne peut pas être mis en pause. Arrêtez-le plutôt.',
+  'No agent here can take a trial now. One may already be working on this task, or its runner can’t do a trial.':
+    'Aucun agent ne peut faire d’essai maintenant. Un agent travaille peut-être déjà sur cette tâche, ou son runner ne peut pas faire d’essai.',
   'An agent can run at most 20 tasks at a time.': 'Un agent peut exécuter au plus 20 tâches à heure fixe.',
   'A workspace can have at most 200 tasks that run at a time.':
     'Un espace de travail peut avoir au plus 200 tâches qui s’exécutent à heure fixe.',
@@ -832,6 +839,10 @@ export const ERRORS_PT: Record<string, string> = {
   'Only a question with choices is answered.': 'Só uma pergunta com opções pode ser respondida.',
   'No such choice.': 'Essa opção não existe.',
   'Someone already answered this question.': 'Alguém já respondeu a esta pergunta.',
+  'This agent takes written answers only from the people it takes work from. Choose one of its answers.':
+    'Este agente só aceita respostas escritas das pessoas de quem recebe trabalho. Escolha uma das respostas dele.',
+  'An approval is answered with a choice.': 'Uma aprovação é respondida com uma opção.',
+  'A board keeps no templates.': 'Um quadro não guarda modelos.',
   'Only an agent asks a question with choices.': 'Só um agente faz uma pergunta com opções.',
   'No one who can see this task can be asked.': 'Ninguém que possa ver esta tarefa pode ser consultado.',
   /* An agent's approval. */
@@ -959,6 +970,9 @@ export const ERRORS_PT: Record<string, string> = {
     'Um horário exige que a tarefa se repita em dias definidos, não contados a partir da conclusão.',
   'This task doesn’t run at a time.': 'Esta tarefa não é executada em um horário.',
   'No agent is on this task.': 'Nenhum agente está nesta tarefa.',
+  'A trial run can’t be paused. Stop it instead.': 'Um teste não pode ser pausado. Pare o teste.',
+  'No agent here can take a trial now. One may already be working on this task, or its runner can’t do a trial.':
+    'Nenhum agente pode fazer um teste agora. Talvez um já esteja trabalhando nesta tarefa, ou o runner dele não faz testes.',
   'An agent can run at most 20 tasks at a time.': 'Um agente pode executar no máximo 20 tarefas com horário.',
   'A workspace can have at most 200 tasks that run at a time.':
     'Um espaço de trabalho pode ter no máximo 200 tarefas executadas em um horário.',
@@ -1923,6 +1937,14 @@ export const ERRORS_ZH: Record<string, string> = {
   'Plane couldn’t find that workspace.': 'Plane 找不到该工作区。',
   'Plane asked us to wait. Try again in a minute.': 'Plane 要求我们稍候。请过一分钟再试。',
   'Couldn’t reach Plane. Try again.': '无法连接 Plane。请重试。',
+
+  'This agent takes written answers only from the people it takes work from. Choose one of its answers.':
+    '此代理只接受其工作来源者的书面回答。请选择它的一个回答。',
+  'An approval is answered with a choice.': '批准需通过选择一个选项来回答。',
+  'A trial run can’t be paused. Stop it instead.': '试用运行不能暂停。请改为停止它。',
+  'A board keeps no templates.': '看板不保留模板。',
+  'No agent here can take a trial now. One may already be working on this task, or its runner can’t do a trial.':
+    '目前没有代理可以接手试用。可能已有代理在处理此任务，或其 runner 不支持试用。',
 }
 
 export const ERRORS_ZH_LIKE: [RegExp, (m: RegExpExecArray) => string][] = [
