@@ -7587,6 +7587,9 @@
         "kept_unread": {
           "type": "boolean"
         },
+        "may_read": {
+          "type": "boolean"
+        },
         "conversation_id": {
           "anyOf": [
             {
@@ -10632,6 +10635,9 @@
             "string",
             "null"
           ]
+        },
+        "new_sign_in": {
+          "type": "boolean"
         }
       },
       "required": [

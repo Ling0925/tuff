@@ -195,7 +195,12 @@ nowhere.post(
     if (took === 'full') return c.json(fullRefusal('invited'), 413)
     if (took === 'on_host') return c.json(ON_HOST, 403)
     if (typeof took === 'string') return c.json({ error: { code: 'not_found', message: 'This invitation is no longer valid.' } }, 404)
-    const session = await startSession(who.actorId, took.workspaceId, { ...metaOf(c), since: who.ctx.checkedAt ?? null }, 'invite')
+    const session = await startSession(
+      who.actorId,
+      took.workspaceId,
+      { ...metaOf(c), since: who.ctx.checkedAt ?? null, fromSession: true, parent: who.ctx.sessionId ?? null },
+      'invite',
+    )
     await endNowhere(who)
     return c.json(session)
   }),
@@ -212,7 +217,7 @@ nowhere.post(
   '/me/unconfirmed/:id',
   only((c, who) =>
     unconfirmedAnswer(c as unknown as Context<{ Variables: { ctx: AuthContext } }>, who.ctx, async (workspaceId) => {
-      const session = await sessionFor(c, who.actorId)(workspaceId)
+      const session = await sessionFor(c, who.actorId, who.ctx.sessionId ?? null)(workspaceId)
       await endNowhere(who)
       return session
     }),

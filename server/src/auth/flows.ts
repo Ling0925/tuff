@@ -6,6 +6,7 @@ import { orClosed } from '../instance.js'
 import { hashPassword, verifyPassword, hashToken, generateToken } from './crypto.js'
 import { keyFor, mac, same } from './keys.js'
 import { tellInviter } from '../notify.js'
+import { type Decided, decideNewSignIn, tellNewSignIn } from '../newSignIn.js'
 import { issueAccessToken, issueNowhereToken, ACCESS_TTL_SECONDS, REFRESH_TTL_DAYS } from './tokens.js'
 import { generateRecoveryCodes, generateSecret, open, otpauthUrl, seal, totpStep } from './totp.js'
 
@@ -25,13 +26,17 @@ export type NowhereSession = Omit<Session, 'workspace_id'> & { workspace_id: nul
  * (`issueNowhereToken`): nothing that asks for a workspace session takes it.
  * No line in an audit log — there is no workspace to write it in.
  */
-export async function startNowhereSession(actorId: string, meta: Meta): Promise<NowhereSession> {
+export async function startNowhereSession(actorId: string, meta: Meta, signIn: string | null = null): Promise<NowhereSession> {
   const refreshToken = generateToken('rft')
   const sid = uuidv7()
   /* As the person, on the sign-in connection: `sess_write` is the sign-in
      role's alone and takes a session only for the actor of its transaction
      (migrations 306, 308). */
-  await asAuthEverywhere(actorId, (tx) => writeSession(tx, { sid, actorId, workspaceId: null, refreshToken, meta, tradedFrom: null }))
+  const decided = await asAuthEverywhere(actorId, async (tx) => {
+    await writeSession(tx, { sid, actorId, workspaceId: null, refreshToken, meta, tradedFrom: null })
+    return decideSignIn(tx, actorId, sid, meta, signIn)
+  })
+  await afterSignIn(actorId, sid, null, meta, decided)
   return nowhereAnswer(actorId, sid, refreshToken)
 }
 
@@ -86,6 +91,10 @@ async function writeSession(
                credential_after_put_out. */
             least(now(), coalesce(${s.meta.since ?? null}::timestamptz, now())),
             ${s.meta.host ?? null})`
+  /* What the session it came from proved, carried on: the refresh it was
+     traded for, or the session it was made from — `docs/specs/new-sign-in.md`. */
+  const from = s.tradedFrom ?? s.meta.parent ?? null
+  if (from) await tx`select auth_session_carry(${s.sid}, ${from})`
 }
 
 /** Who is signing in from where: the address, the browser's name, and
@@ -110,6 +119,19 @@ export type Meta = {
       through every refresh and never cleared.
       From `metaOf`, which reads it only from the edition's signed pair. */
   host?: string | null
+  /** The browser's own secret (`x-device-key`), as the request said it;
+      only its hash is kept — `docs/specs/new-sign-in.md`. */
+  deviceKey?: string | null
+  /** Two letters, from our Cloudflare only (`countryOf`). */
+  country?: string | null
+  /** Made on an access token already held — entering a workspace, taking
+      an invitation while signed in: the same browser, not a sign-in to
+      tell the others about. Set by those routes, never by a client. */
+  fromSession?: boolean
+  /** The session of that access token, when there is one: what it proved
+      and the sign-in it descends from are carried onto this one
+      (`auth_session_carry`). Implies `fromSession`. */
+  parent?: string | null
 }
 
 /**
@@ -127,7 +149,7 @@ export async function startSession(actorId: string, workspaceId: string, meta: M
   const refreshToken = generateToken('rft')
   const sid = uuidv7()
   /* As the person, on the sign-in connection, as above. */
-  await asAuthEverywhere(actorId, async (tx) => {
+  const decided = await asAuthEverywhere(actorId, async (tx) => {
     await writeSession(tx, { sid, actorId, workspaceId, refreshToken, meta, tradedFrom: null })
     if (signIn) {
       await tx`
@@ -135,8 +157,32 @@ export async function startSession(actorId: string, workspaceId: string, meta: M
         values (${uuidv7()}, ${workspaceId}, ${actorId}, 'login', ${meta.ip ?? null}, ${meta.userAgent ?? null},
                 ${tx.json({ method: signIn } as never)})`
     }
+    return decideSignIn(tx, actorId, sid, meta, signIn)
   })
+  await afterSignIn(actorId, sid, workspaceId, meta, decided)
   return sessionAnswer(actorId, workspaceId, sid, refreshToken, meta.host ?? null)
+}
+
+/**
+ * A sign-in on a new browser, decided in the transaction that writes its
+ * session — `docs/specs/new-sign-in.md`: known, or new and recorded, the
+ * record committing with the session or not at all. Only somebody signing
+ * in: not a refresh, not a workspace entered or made, not an invitation
+ * taken on a session already held (`fromSession`).
+ */
+async function decideSignIn(tx: Tx, actorId: string, sid: string, meta: Meta, signIn: string | null): Promise<Decided | null> {
+  if (!signIn || signIn === 'switch' || meta.fromSession || meta.parent) return null
+  return decideNewSignIn(tx, actorId, sid, meta)
+}
+
+/**
+ * And told, once it has committed: the notes, their pushes and the mail.
+ * A fault there is logged as an error and never fails the sign-in, which
+ * is already recorded and flagged in Account.
+ */
+async function afterSignIn(actorId: string, sid: string, workspaceId: string | null, meta: Meta, decided: Decided | null): Promise<void> {
+  if (!decided) return
+  await tellNewSignIn(actorId, sid, workspaceId, meta, decided).catch((e: unknown) => console.error('new sign-in: not told', e))
 }
 
 /**
@@ -620,12 +666,24 @@ async function tradeFor(
     const [alive] = await tx<{ name: string }[]>`select name from auth_nowhere(${row.actor_id})`
     if (!alive) return null
     await writeSession(tx, { ...next, workspaceId: null })
+    await remember(tx, row.actor_id, sid, meta)
     return nowhereAnswer(row.actor_id, sid, refreshToken)
   }
   if (!workspaceId) return null
   /* A refresh rotating, every quarter of an hour: nobody signed in. */
   await writeSession(tx, { ...next, workspaceId })
+  await remember(tx, row.actor_id, sid, meta)
   return sessionAnswer(row.actor_id, workspaceId, sid, refreshToken, host)
+}
+
+/**
+ * A browser that holds a live session is known from now on, without a
+ * word: its refresh token is the proof, and the key is the one its session
+ * proved, or becomes it when it proved none — `docs/specs/new-sign-in.md`.
+ */
+async function remember(tx: Tx, actorId: string, sid: string, meta: Meta): Promise<void> {
+  if (!meta.deviceKey || !meta.device) return
+  await tx`select auth_device_remember(${actorId}, ${sid}, ${hashToken(meta.deviceKey)}, ${meta.device})`
 }
 
 /**

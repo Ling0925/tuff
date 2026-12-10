@@ -3190,6 +3190,9 @@ data class NotificationInInbox (
 
     val kind: String? = null,
 
+    @SerialName("may_read")
+    val mayRead: Boolean? = null,
+
     @SerialName("object_id")
     val objectID: String,
 
@@ -5852,6 +5855,9 @@ data class SessionRow (
 
     @SerialName("last_used_at")
     val lastUsedAt: String? = null,
+
+    @SerialName("new_sign_in")
+    val newSignIn: Boolean? = null,
 
     val sessions: Count? = null,
 

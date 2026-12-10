@@ -11,6 +11,7 @@ import {
   openSettings,
   PASSWORD,
   withoutMail,
+  asTheBrowserOf,
 } from './helpers.js'
 
 test('signing in lands on a workspace with its projects', async ({ page }) => {
@@ -230,6 +231,8 @@ test('an agent asking to be connected is allowed, refused, and waited for throug
 
   // Nobody signed in: sign in, and the same question again.
   const them = await (await browser.newContext()).newPage()
+  /* The account's own browser, as every test signs in from (`browserOf`). */
+  await asTheBrowserOf(them, account())
   await them.goto(asking('three'))
   await them.getByTestId('connect-sign-in').click()
   await them.getByPlaceholder('email').fill(account())

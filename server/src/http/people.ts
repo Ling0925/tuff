@@ -479,7 +479,8 @@ people.post('/me/leave', async (c) => {
       order by w.name limit 1`,
   )
   /* Dated from the check of the session this came from (`Meta.since`). */
-  const meta = { ...metaOf(c), since: ctx.checkedAt ?? null }
+  /* Made from this session: what it proved goes with it (`docs/specs/new-sign-in.md`). */
+  const meta = { ...metaOf(c), since: ctx.checkedAt ?? null, parent: ctx.sessionId ?? null, fromSession: true }
   if (!elsewhere) return c.json({ ok: true, session: await startNowhereSession(ctx.actorId, meta), workspace: null })
   const session = await startSession(ctx.actorId, elsewhere.id, meta, 'switch')
   return c.json({ ok: true, session, workspace: elsewhere })

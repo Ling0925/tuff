@@ -346,6 +346,13 @@ export const ACCOUNT = say({
   ],
   thisDevice: ['This device', 'Cet appareil', 'Este dispositivo'],
   signOut: ['Sign out', 'Déconnecter', 'Encerrar sessão'],
+  /* A line whose sign-in was told to the others as new — docs/specs/new-sign-in.md. */
+  newSignIn: ['New sign-in', 'Nouvelle connexion', 'Novo login'],
+  notYouHint: [
+    'Don’t recognize a sign-in? Sign out of that device and change your password.',
+    'Vous ne reconnaissez pas une connexion ? Déconnectez cet appareil et changez votre mot de passe.',
+    'Não reconhece um login? Encerre a sessão nesse dispositivo e altere sua senha.',
+  ],
 
   pushUnsupported: [
     'This browser can’t show notifications. On iPhone, they work only after you add Tuff to the Home Screen.',

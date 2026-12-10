@@ -4255,6 +4255,7 @@ public enum API {
         public let id: String
         public let keptUnread: Bool?
         public let kind: String?
+        public let mayRead: Bool?
         public let objectID: String
         public let objectType: String
         public let projectID: String?
@@ -4277,6 +4278,7 @@ public enum API {
             case excerpt, id
             case keptUnread = "kept_unread"
             case kind
+            case mayRead = "may_read"
             case objectID = "object_id"
             case objectType = "object_type"
             case projectID = "project_id"
@@ -4297,7 +4299,7 @@ public enum API {
             case title, what
         }
 
-        public init(byAvatarURL: String?, byID: String?, byName: String?, conversationID: String?, createdAt: String, excerpt: String?, id: String, keptUnread: Bool?, kind: String?, objectID: String, objectType: String, projectID: String?, projectKey: String?, projectName: String?, projectSlug: String?, readAt: String?, reason: String, roomChannel: Bool?, roomName: String?, roomOthers: String?, said: String?, saidBy: String?, saidFiles: [String]?, saidID: String?, saidThread: String?, taskNumber: Int?, title: String?, what: String?) {
+        public init(byAvatarURL: String?, byID: String?, byName: String?, conversationID: String?, createdAt: String, excerpt: String?, id: String, keptUnread: Bool?, kind: String?, mayRead: Bool?, objectID: String, objectType: String, projectID: String?, projectKey: String?, projectName: String?, projectSlug: String?, readAt: String?, reason: String, roomChannel: Bool?, roomName: String?, roomOthers: String?, said: String?, saidBy: String?, saidFiles: [String]?, saidID: String?, saidThread: String?, taskNumber: Int?, title: String?, what: String?) {
             self.byAvatarURL = byAvatarURL
             self.byID = byID
             self.byName = byName
@@ -4307,6 +4309,7 @@ public enum API {
             self.id = id
             self.keptUnread = keptUnread
             self.kind = kind
+            self.mayRead = mayRead
             self.objectID = objectID
             self.objectType = objectType
             self.projectID = projectID
@@ -8149,6 +8152,7 @@ public enum API {
         public let expiresAt, host: String?
         public let id: String
         public let ip, lastUsedAt: String?
+        public let newSignIn: Bool?
         public let sessions: Count?
         public let userAgent: String?
 
@@ -8158,11 +8162,12 @@ public enum API {
             case expiresAt = "expires_at"
             case host, id, ip
             case lastUsedAt = "last_used_at"
+            case newSignIn = "new_sign_in"
             case sessions
             case userAgent = "user_agent"
         }
 
-        public init(createdAt: String, current: Bool?, expiresAt: String?, host: String?, id: String, ip: String?, lastUsedAt: String?, sessions: Count?, userAgent: String?) {
+        public init(createdAt: String, current: Bool?, expiresAt: String?, host: String?, id: String, ip: String?, lastUsedAt: String?, newSignIn: Bool?, sessions: Count?, userAgent: String?) {
             self.createdAt = createdAt
             self.current = current
             self.expiresAt = expiresAt
@@ -8170,6 +8175,7 @@ public enum API {
             self.id = id
             self.ip = ip
             self.lastUsedAt = lastUsedAt
+            self.newSignIn = newSignIn
             self.sessions = sessions
             self.userAgent = userAgent
         }

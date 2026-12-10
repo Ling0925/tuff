@@ -287,6 +287,11 @@ export const APP = say({
   /* The deploy of a task's merged pull request failed. */
   deployFailed: ['deploy failed', 'échec du déploiement', 'falha na implantação'],
   scheduledMessages: ['Scheduled messages', 'Messages programmés', 'Mensagens agendadas'],
+  /* A sign-in on a new device, told to the others — docs/specs/new-sign-in.md. */
+  newSignIn: ['New sign-in', 'Nouvelle connexion', 'Novo login'],
+  newSignInTitle: ['New sign-in to your account', 'Nouvelle connexion à votre compte', 'Novo login na sua conta'],
+  notMe: ['This wasn’t me', 'Ce n’était pas moi', 'Não fui eu'],
+  wasMe: ['It was me', 'C’était moi', 'Fui eu'],
   /* The inbox's two views. */
   /* One note read, or put back to unread — docs/specs/inbox.md, "Unread again". */
   markRead: ['Mark as read', 'Marquer comme lu', 'Marcar como lida'],

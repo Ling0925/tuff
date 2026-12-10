@@ -24,6 +24,8 @@ export const AUTH_DEFINERS = [
   'auth_claim_email',
   'auth_confirm_email',
   'auth_confirm_if_invited',
+  /* 476: a browser known by its own secret, and a new sign-in told — `docs/specs/new-sign-in.md`. */
+  'auth_device_remember',
   'auth_email_cancel',
   /* 316: a new address confirmed from the account's own session. */
   'auth_email_confirm',
@@ -43,6 +45,7 @@ export const AUTH_DEFINERS = [
   'auth_lookup_user',
   /* 315: Join or Leave a workspace joined before the proof. */
   'auth_membership_answer',
+  'auth_new_sign_in',
   /* 317: whether an account was put out since a provider's callback found it. */
   'auth_not_put_out_since',
   'auth_password_hash',
@@ -52,6 +55,7 @@ export const AUTH_DEFINERS = [
   'auth_refresh_again',
   'auth_revoke_others',
   'auth_revoke_session',
+  'auth_session_carry',
   'auth_session_host',
   'auth_set_password',
   'auth_spend_refresh',

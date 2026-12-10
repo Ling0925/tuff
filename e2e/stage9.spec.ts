@@ -949,8 +949,13 @@ test('the security log can be read by the people who must produce it', async ({ 
 /**
  * Another device of this account, signed in beside the browser in a
  * context of its own, and the id of its line.
+ *
+ * A device this account has not signed in from, so the browser is told
+ * about it (`docs/specs/new-sign-in.md`); unless `told`, what it was told is
+ * read at once, so the notice does not stand over this test's screen or the
+ * next test's in this studio.
  */
-async function otherDevice(playwright: { request: APIRequest }): Promise<string> {
+async function otherDevice(playwright: { request: APIRequest }, page: Page, told = false): Promise<string> {
   const other = await playwright.request.newContext({ baseURL: 'http://localhost:5180' })
   const signed = (await (await other.post('/auth/login', { data: { email: account(), password: PASSWORD } })).json()) as {
     access_token: string
@@ -959,7 +964,22 @@ async function otherDevice(playwright: { request: APIRequest }): Promise<string>
     await other.get('/api/sessions', { headers: { authorization: `Bearer ${signed.access_token}`, 'x-api-version': '1' } })
   ).json()) as { sessions: { id: string; current: boolean }[] }
   await other.dispose()
+  if (!told) await readSignIns(page)
   return theirs.sessions.find((s) => s.current)!.id
+}
+
+/** Every sign-in this page's account was told about, read. */
+async function readSignIns(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    const s = JSON.parse(localStorage.getItem('session') ?? '{}') as { access_token?: string }
+    const h = { authorization: `Bearer ${s.access_token}`, 'x-api-version': '1', 'content-type': 'application/json' }
+    const got = (await (await fetch('/api/inbox', { headers: h })).json()) as {
+      notifications: { id: string; reason: string; read_at: string | null }[]
+    }
+    for (const n of got.notifications.filter((n) => n.reason === 'signed_in' && !n.read_at)) {
+      await fetch('/api/inbox/read', { method: 'POST', headers: h, body: JSON.stringify({ id: n.id }) })
+    }
+  })
 }
 
 test('the sessions this account has open can be seen and ended', async ({ page, playwright }) => {
@@ -980,7 +1000,7 @@ test('the sessions this account has open can be seen and ended', async ({ page, 
      screen opens on its last answer before the new one moves the lines —
      the line read as the second was not the one pressed a moment later,
      and other tests sign this account in beside this one. */
-  const ended = await otherDevice(playwright)
+  const ended = await otherDevice(playwright, page)
   await page.reload()
   const line = page.locator(`[data-session="${ended}"]`)
   await expect(line).toHaveCount(1, { timeout: 15_000 })
@@ -988,6 +1008,39 @@ test('the sessions this account has open can be seen and ended', async ({ page, 
   await line.getByTestId('end-session').click()
   await expect(line).toHaveCount(0, { timeout: 15_000 })
   await expect(rows.first()).toHaveAttribute('data-current', 'true')
+})
+
+test('a sign-in on a new device is told here, and "This wasn’t me" opens it first among the devices', async ({ page, playwright }) => {
+  /* `docs/specs/new-sign-in.md`: this browser is open, another device signs
+     in, and this one says so over whatever screen it is on. */
+  await login(page)
+  const notice = page.locator('[data-sign-in-notice]')
+  await expect(notice).toHaveCount(0)
+  const theirs = await otherDevice(playwright, page, true)
+  await expect(notice).toBeVisible({ timeout: 15_000 })
+  await expect(notice).toContainText('New sign-in to your account')
+  /* Two presses, neither of which signs anything out by itself. */
+  await expect(page.getByTestId('sign-in-was-me')).toBeVisible()
+
+  /* "This wasn't me": the device list, that sign-in first and marked, its
+     Sign out there without a pointer on it, and the way to a new password. */
+  await page.getByTestId('sign-in-not-me').click()
+  await expect(page).toHaveURL(/\/account$/, { timeout: 15_000 })
+  await expect(notice).toHaveCount(0)
+  const first = page.locator('[data-session]').first()
+  await expect(first).toHaveAttribute('data-session', theirs, { timeout: 15_000 })
+  await expect(first).toHaveAttribute('data-new-sign-in', 'true')
+  await expect(first).toContainText('New sign-in')
+  await expect(page.locator('[data-not-you]')).toBeVisible()
+  const end = first.getByTestId('end-session')
+  await expect(end).toBeVisible()
+  await end.click()
+  await expect(page.locator(`[data-session="${theirs}"]`)).toHaveCount(0, { timeout: 15_000 })
+
+  /* Read, it does not come back on the next load. */
+  await page.reload()
+  await expect(page.locator('[data-session]').first()).toHaveAttribute('data-current', 'true', { timeout: 15_000 })
+  await expect(notice).toHaveCount(0)
 })
 
 test('a line ended while the list is still being read stays ended', async ({ page, playwright }) => {
@@ -999,7 +1052,7 @@ test('a line ended while the list is still being read stays ended', async ({ pag
    * held by hand until the ending has landed, so it is slow every time.
    */
   await login(page)
-  const ended = await otherDevice(playwright)
+  const ended = await otherDevice(playwright, page)
   await openAccount(page)
   const line = page.locator(`[data-session="${ended}"]`)
   await expect(line).toHaveCount(1, { timeout: 15_000 })

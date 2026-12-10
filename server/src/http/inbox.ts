@@ -52,6 +52,26 @@ const standing = (tx: Tx) => tx`(
                and (x.deleted_at is null or n.kind = 'cancelled'))
 )`
 
+/*
+ * Not a note about the asking session's own sign-in — `docs/specs/new-sign-in.md`.
+ * The browser that signed in does not hear about itself: a `signed_in`
+ * note is about one sign-in (`notification.sign_in`), and
+ * `auth_own_sign_ins` says which are this session's — its sign-in, its
+ * line, the key it proved. Every other note passes.
+ */
+const notOwn = (tx: Tx, actorId: string, sessionId: string | null) =>
+  sessionId ? tx`(n.sign_in is null or n.sign_in <> all(auth_own_sign_ins(${actorId}, ${sessionId})))` : tx`true`
+
+/*
+ * And a note this session may mark read: a `signed_in` one not from that
+ * sign-in's own lineage, nor from a later browser nobody had known when it
+ * was told (`auth_sign_ins_kept`) — so whoever signed in cannot clear what
+ * the others were told, through a token, another browser of theirs or a
+ * workspace entered. Every other note passes.
+ */
+const mayRead = (tx: Tx, actorId: string, sessionId: string | null) =>
+  tx`(n.sign_in is null or n.sign_in <> all(auth_sign_ins_kept(${actorId}, ${sessionId}::uuid)))`
+
 /**
  * What the bell counts — the reasons `GET /inbox` answers `unread` by, and
  * the dot on another workspace's mark asks about. One list, so the dot and
@@ -72,23 +92,25 @@ const BELL = [
   'asked',
   'unsent',
   'deploy_failed',
+  'signed_in',
 ] as const
 
 /** The notes the bell counts, for this person, in this workspace. */
-const ringing = (tx: Tx, actorId: string, workspaceId: string) => tx`
+const ringing = (tx: Tx, actorId: string, workspaceId: string, sessionId: string | null) => tx`
   n.actor_id = ${actorId} and n.workspace_id = ${workspaceId}
   and n.read_at is null and n.deleted_at is null
   and n.deliver_after <= now()
   and n.reason::text = any(${BELL as unknown as string[]})
-  and ${standing(tx)}`
+  and ${standing(tx)}
+  and ${notOwn(tx, actorId, sessionId)}`
 
 /** What the bell counts, by reason, as strings as they always were — '0'
     where nothing is waiting. */
-async function bellCounts(tx: Tx, actorId: string, workspaceId: string): Promise<Record<string, string>> {
+async function bellCounts(tx: Tx, actorId: string, workspaceId: string, sessionId: string | null): Promise<Record<string, string>> {
   const counted = await tx<{ reason: string; n: string }[]>`
     select n.reason::text as reason, count(*) as n
     from notification n
-    where ${ringing(tx, actorId, workspaceId)}
+    where ${ringing(tx, actorId, workspaceId, sessionId)}
     group by n.reason`
   return Object.fromEntries(BELL.map((r) => [r, String(counted.find((x) => x.reason === r)?.n ?? '0')]))
 }
@@ -108,7 +130,11 @@ async function bellCounts(tx: Tx, actorId: string, workspaceId: string): Promise
  * The workspaces are the caller's to have checked: the ones this person is
  * a joined member of. Membership is what the policies read in any case.
  */
-export async function bellsWaiting(actorId: string, workspaceIds: readonly string[]): Promise<Set<string>> {
+export async function bellsWaiting(
+  actorId: string,
+  workspaceIds: readonly string[],
+  sessionId: string | null = null,
+): Promise<Set<string>> {
   if (workspaceIds.length === 0) return new Set()
   return withActorEverywhere(actorId, async (tx) => {
     const asked: Promise<{ waits: boolean }[]>[] = []
@@ -116,7 +142,9 @@ export async function bellsWaiting(actorId: string, workspaceIds: readonly strin
       /* Its failure is the transaction's, and the answers after it say so. */
       tx`select set_config('app.workspace_id', ${ws}, true)`.execute().catch(() => {})
       asked.push(
-        tx<{ waits: boolean }[]>`select exists (select 1 from notification n where ${ringing(tx, actorId, ws)}) as waits`.execute(),
+        tx<
+          { waits: boolean }[]
+        >`select exists (select 1 from notification n where ${ringing(tx, actorId, ws, sessionId)}) as waits`.execute(),
       )
     }
     const answers = await Promise.all(asked)
@@ -140,6 +168,9 @@ inbox.get('/inbox', async (c) => {
       select n.id, n.reason, n.object_type, n.object_id, n.read_at, n.created_at, n.what, n.kind,
              /* Put back to unread by hand — docs/specs/inbox.md, "Unread again". */
              n.kept_unread,
+             /* Whether this session may mark it read — false only on a
+                sign-in's note it may not clear, docs/specs/new-sign-in.md. */
+             ${mayRead(tx, ctx.actorId, ctx.sessionId ?? null)} as may_read,
              to_char(n.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as at_key,
              /* Who did it, with their face — docs/specs/inbox.md, "Who, and
                 what kind". An agent is an actor like anybody, face and all. */
@@ -179,6 +210,7 @@ inbox.get('/inbox', async (c) => {
         where n.actor_id = ${ctx.actorId} and n.workspace_id = ${ctx.workspaceId}
           and n.deleted_at is null
           and ${standing(tx)}
+          and ${notOwn(tx, ctx.actorId, ctx.sessionId ?? null)}
           /* A direct message is read in its conversation; its notification
              is for the phone. */
           and n.reason <> 'messaged'
@@ -260,7 +292,7 @@ inbox.get('/inbox', async (c) => {
          could be read from here, but listed. */
       order by n.created_at desc, n.id desc`,
   )
-  const unread = await withActor(ctx.actorId, ctx.workspaceId, (tx) => bellCounts(tx, ctx.actorId, ctx.workspaceId))
+  const unread = await withActor(ctx.actorId, ctx.workspaceId, (tx) => bellCounts(tx, ctx.actorId, ctx.workspaceId, ctx.sessionId ?? null))
   /*
    * Needs you: the questions still open
    * that were asked of this person, newest first, read under their own
@@ -318,17 +350,19 @@ inbox.post('/inbox/read', async (c) => {
   const unread = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
     if (id) {
       await tx`
-        update notification set read_at = coalesce(read_at, now()), kept_unread = false
-        where id = ${id} and actor_id = ${ctx.actorId} and (read_at is null or kept_unread)`
+        update notification n set read_at = coalesce(read_at, now()), kept_unread = false
+        where id = ${id} and actor_id = ${ctx.actorId} and (read_at is null or kept_unread)
+          and ${mayRead(tx, ctx.actorId, ctx.sessionId ?? null)}`
     } else {
       await tx`
-        update notification set read_at = now(), kept_unread = false
+        update notification n set read_at = now(), kept_unread = false
         where actor_id = ${ctx.actorId} and workspace_id = ${ctx.workspaceId}
           and read_at is null and deliver_after <= now()
+          and ${mayRead(tx, ctx.actorId, ctx.sessionId ?? null)}
           ${all ? tx`` : tx`and not kept_unread`}`
     }
     await owesCount(tx, ctx.actorId, ctx.workspaceId)
-    return bellCounts(tx, ctx.actorId, ctx.workspaceId)
+    return bellCounts(tx, ctx.actorId, ctx.workspaceId, ctx.sessionId ?? null)
   })
   /*
    * Said to the person's other windows and devices, as a room read is: the
@@ -364,10 +398,11 @@ inbox.post('/inbox/unread', async (c) => {
            room, and one about something gone is never shown. */
         and n.reason <> 'messaged'
         and ${standing(tx)}
+        and ${notOwn(tx, ctx.actorId, ctx.sessionId ?? null)}
       returning n.id`
     if (!n) return null
     await owesCount(tx, ctx.actorId, ctx.workspaceId)
-    return bellCounts(tx, ctx.actorId, ctx.workspaceId)
+    return bellCounts(tx, ctx.actorId, ctx.workspaceId, ctx.sessionId ?? null)
   })
   if (!unread) return c.json({ error: { code: 'not_found' } }, 404)
   /* The other windows read the inbox again on the same word a read is. */

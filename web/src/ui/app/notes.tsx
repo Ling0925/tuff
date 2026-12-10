@@ -24,6 +24,7 @@ export type Note = {
     | 'asked'
     | 'unsent'
     | 'deploy_failed'
+    | 'signed_in'
   object_type: string
   /** What happened, in the product's words — `docs/specs/notifications.md`. */
   what?: string | null
@@ -58,7 +59,14 @@ export type Note = {
   /** Put back to unread by hand: opening the panel passes over it —
       `docs/specs/inbox.md`, "Unread again". */
   kept_unread?: boolean
+  /** False on a note about a sign-in this session may not mark read —
+      `docs/specs/new-sign-in.md`. Absent means it may. */
+  may_read?: boolean
 }
+
+/** Whether this window may mark it read: nothing is cleared on the screen
+    that the server would put back. */
+export const readable = (n: Note): boolean => n.may_read !== false
 
 /**
  * What is addressed to you, over the screen rather than instead of it.
@@ -314,6 +322,7 @@ const REASON: Record<Note['reason'], { icon: IconName; said: string }> = {
   asked: { icon: 'flag', said: W.asked },
   unsent: { icon: 'clock', said: W.unsent },
   deploy_failed: { icon: 'close', said: W.deployFailed },
+  signed_in: { icon: 'lock', said: W.newSignIn },
 }
 
 /* What somebody did, after their name, for a note with no line of its own. */
@@ -380,6 +389,8 @@ const BY_REASON: Record<Note['reason'], { icon: IconName; tone: string }> = {
   unsent: { icon: 'clock', tone: 'var(--danger)' },
   /* The deploy of its merged pull request failed. */
   deploy_failed: { icon: 'close', tone: 'var(--danger)' },
+  /* A sign-in on a new device — docs/specs/new-sign-in.md. */
+  signed_in: { icon: 'lock', tone: 'var(--accent)' },
 }
 function glyphOf(n: Note): { icon: IconName; tone: string } {
   /* An event: put on it, moved, cancelled. */
@@ -400,6 +411,8 @@ const NEW_GROUND = 'color-mix(in srgb, var(--accent) 8%, var(--panel))'
 function noteSubject(n: Note): string {
   /* About you, and naming no room: where the message waits. */
   if (n.reason === 'unsent') return W.scheduledMessages
+  /* The device and where, as the server said them. */
+  if (n.reason === 'signed_in') return n.what ?? ''
   if (n.object_type === 'task' && n.project_key && n.task_number) return `${n.project_key}-${n.task_number} ${n.title ?? ''}`.trim()
   /* A room, or one message in it — a reminder on a message says its room. */
   if (n.object_type === 'conversation' || n.object_type === 'message') {
@@ -438,17 +451,19 @@ function NoteRow({ n, fresh, onGo, onToggleRead }: { n: Note; fresh: boolean; on
   return (
     <div data-note-id={n.id} className="group relative">
       <NoteFace n={n} fresh={fresh} onGo={onGo} />
-      <button
-        type="button"
-        data-testid="note-toggle-read"
-        data-read={n.read_at ? 'read' : 'unread'}
-        aria-label={toggle}
-        title={`${toggle} (U)`}
-        onClick={onToggleRead}
-        className="absolute top-3 right-4 flex size-5 items-center justify-center rounded-full text-ink-3 opacity-0 transition-opacity on-group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 mouse:hover:bg-[var(--hover)]"
-      >
-        {n.read_at ? <span aria-hidden className="size-2 rounded-full bg-current" /> : <Icon name="check" size={12} />}
-      </button>
+      {readable(n) && (
+        <button
+          type="button"
+          data-testid="note-toggle-read"
+          data-read={n.read_at ? 'read' : 'unread'}
+          aria-label={toggle}
+          title={`${toggle} (U)`}
+          onClick={onToggleRead}
+          className="absolute top-3 right-4 flex size-5 items-center justify-center rounded-full text-ink-3 opacity-0 transition-opacity on-group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 mouse:hover:bg-[var(--hover)]"
+        >
+          {n.read_at ? <span aria-hidden className="size-2 rounded-full bg-current" /> : <Icon name="check" size={12} />}
+        </button>
+      )}
     </div>
   )
 }
@@ -468,7 +483,8 @@ function NoteFace({ n, fresh, onGo }: { n: Note; fresh: boolean; onGo: () => voi
      "Emily Brooks moved it to Done" — so the name is set in weight and
      the rest follows it; a line that does not ("Due tomorrow") is said
      as it is. */
-  const line = n.what ?? (who ? (DID[n.reason] ?? why.said) : why.said)
+  /* A sign-in's `what` is the device, said as its subject. */
+  const line = (n.reason === 'signed_in' ? null : n.what) ?? (who ? (DID[n.reason] ?? why.said) : why.said)
   const named = who && (n.what ? n.what.startsWith(who) : true)
   const rest = named && n.what ? n.what.slice(who!.length) : named ? ` ${line}` : line
   const ground = fresh ? NEW_GROUND : 'var(--panel)'

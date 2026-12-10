@@ -2000,7 +2000,7 @@ export type PullMerged = z.infer<typeof PullMerged>
  */
 export const NotificationInInbox = z.object({
   id: Uuid,
-  /** Why it is here: `mentioned`, `assigned`, `subscribed`, `due`, `replied`, `posted`, `joined`, `added`, `shared`, `reminder`, `unblocked`, `asked`, `unsent`, `deploy_failed`. */
+  /** Why it is here: `mentioned`, `assigned`, `subscribed`, `due`, `replied`, `posted`, `joined`, `added`, `shared`, `reminder`, `unblocked`, `asked`, `unsent`, `deploy_failed`, `signed_in`. */
   reason: z.string(),
   object_type: z.string(),
   object_id: Uuid,
@@ -2043,6 +2043,13 @@ export const NotificationInInbox = z.object({
    * reading it by its id, or `{ all: true }`, reads it. `docs/specs/inbox.md`.
    */
   kept_unread: z.boolean().optional(),
+  /**
+   * Whether the asking session may mark it read: false only on a
+   * `signed_in` note it may not clear — the sign-in's own, or one before a
+   * browser nobody had known — `docs/specs/new-sign-in.md`. Absent on
+   * older servers, where every note may be.
+   */
+  may_read: z.boolean().optional(),
   /**
    * The room, for a note about a room or about one message in it. A
    * reminder on a message (`object_type` `message`)
@@ -3152,6 +3159,8 @@ export const SessionRow = z.object({
   current: z.boolean().optional(),
   /** The workspace's own domain the session was made on — "Safari on iPhone · projects.agency.com". */
   host: z.string().nullable().optional(),
+  /** A sign-in on this device was told to the others as new in the last week — `docs/specs/new-sign-in.md`. Drawn first, marked. */
+  new_sign_in: z.boolean().optional(),
 })
 export const Sessions = z.object({ sessions: z.array(SessionRow) })
 

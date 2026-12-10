@@ -224,9 +224,10 @@ repeated across a page; one that is not a cursor this server wrote is
 | POST | `/auth/password/forgot` | `{ email }`; always `200`; at most five links an hour per account |
 | POST | `/auth/password/reset` | `{ token, password }` (twelve or more); `410` once used or past its hour (a day for a `chs_` sign-up token); ends every session at once, and confirms the address — the link came to it. When the account had a password, tokens for tools are revoked too. A second factor turned on in the last seven days goes with its recovery codes; an older one stays (migration 242). Every Google and Apple sign-in is unlinked (migration 151). `password_reset` in the security log and a note to the address. **The first password of an address nobody had proved** (the sign-up letter): `{ ok: true }` plus a session in the account's first workspace (`PasswordSet`, `email_link` in the audit log) when the request carries the `tuff_bind` cookie the sign-up set for that account, `{ ok: true }` alone anywhere else; no note to the address. With that cookie and no workspace to land in because every one waits for the person's word (joined before the proof, migration 315), a `NowhereSession` instead, so the question is the next screen |
 | — | every way in | sends `x-device`, the browser's own id for itself (8–64 letters, digits and hyphens), written on the session it makes |
+| — | every way in, and `/auth/refresh` | may send `x-device-key`, the browser's own secret (32–128 base64url characters, made once from 32 random bytes and kept through signing out); only its SHA-256 is kept (`known_device`, and `refresh_session.key_hash` on the session that showed it, migration 476). Never with any other request. A sign-in by password, a provider, an email link or a domain's code whose `x-device` and `x-device-key` were seen together for this person in the last year is **known**; any other is **new**, and is told to the person's other devices (below). A refresh that carries a key gives it to a session that proved none and remembers it, so a browser signed in before this is known from its next refresh; a key other than the one its session proved is not taken. Missing or malformed is no key: the sign-in is new. Not for agents, nor for a session made from another one (entering, making or leaving for a workspace, taking an invitation or answering Join while signed in), which carries on what that one proved (`auth_session_carry`). Setting a password, turning a second factor on or off, changing the address or putting a holder out forgets every key of the person — `docs/specs/new-sign-in.md` |
 | POST | `/auth/login` | answers `totp_required` when a second factor is set, after the password check so a wrong password reveals nothing; `403 email_unverified` for the right password on an address not confirmed (an account from before the password came after the proof, or one a link with no address made), and the choose-a-password letter goes to it (five an hour) — confirming takes the old password (migration 212); an account in no workspace is answered a `NowhereSession` when the body says `nowhere: true`, else `403 no_workspace` |
 | POST | `/auth/refresh` | rotates: the old token is spent in the statement that reads it, and comes back in the workspace the session was in, with the device asking written on it. `401 removed` with `error.workspace` `{ id, name }` when the person was removed from that workspace — never a session in another one — so the device clears what it kept of it and says so (`docs/specs/removing-someone.md`); `401 unauthorized` for anything else. **Asked again with a token spent in the last ten seconds**, by the same `x-device` it was spent with (none for none), it answers the session the token was spent for — the same `refresh_token`, a fresh `access_token` for the same session — while that session is live (not spent again, not ended, not run out); so a lost answer is given again and two tabs racing end on one session. After the window, or from another device, or after a sign-out, `401 unauthorized` as before; a late reuse ends nothing else |
-| POST | `/auth/logout` | ends every session of the browser the refresh token belongs to, and of the line it is in (the sign-in and the refreshes traded from it), waiting first for a refresh of the same token in flight so the session it writes ends too (migration 314); their access tokens answer `401` from the next request, not when they run out |
+| POST | `/auth/logout` | ends every session of the browser the refresh token belongs to — those of its `x-device` that proved the same key, never one that only says the same id (`session_line`, migration 476) — and of the line it is in (the sign-in and the refreshes traded from it), waiting first for a refresh of the same token in flight so the session it writes ends too (migration 314); their access tokens answer `401` from the next request, not when they run out |
 | — | every signed-in request | `401` when the session the access token came from was ended — signed out, ended from Account, a password reset or changed — even inside its fifteen minutes |
 | GET | `/auth/invite/:token` | `InvitePreview` — what the link says before anyone types a password: `state`, `workspace_name`, `role`, `email`, and `brand`, the workspace's where it wears one (`invite_brand`); `host` for one mailed to a workspace's own domain and read anywhere else — it is taken there (below) |
 | GET | `/.well-known/assetlinks.json` | Digital Asset Links: which addresses the Android app opens and that the site's passwords are its (`handle_all_urls`, `get_login_creds`), with Apple's exclusions as `dynamic_app_link_components`; `[]` until `ANDROID_CERT_SHA256` names a certificate |
@@ -238,9 +239,9 @@ repeated across a page; one that is not a cursor this server wrote is
 
 | Method | Path | Notes |
 | --- | --- | --- |
-| GET | `/api/sessions` | where this account is signed in — one line a browser (`x-device`), each `{ id, user_agent, ip, created_at, last_used_at, expires_at, sessions, current }`: the newest of its sessions, how many it holds, and whether it is the browser asking |
-| DELETE | `/api/sessions/:id` | end that browser's sessions, scoped to the caller |
-| DELETE | `/api/sessions` | end every other session, the one asking and its own line kept — the refreshes it traded into (`refresh_session.family`, set by the server and carried only by a refresh, migration 242); sessions it entered or made other workspaces with, or took an invitation with, are lines of their own and end too, never a session that only says the same `x-device`; `{ ok, ended }` |
+| GET | `/api/sessions` | where this account is signed in — one line a browser (`x-device` and the key its sessions proved; a keyless sign-in told as new is a line of its own, so another browser saying the same id is never folded into this one — `session_line`, migration 476), each `{ id, user_agent, ip, created_at, last_used_at, expires_at, sessions, current, new_sign_in }`: the newest of its sessions, how many it holds, whether it is the browser asking, and whether a sign-in in it was told as new in the last seven days (`docs/specs/new-sign-in.md`; optional, absent from older servers) |
+| DELETE | `/api/sessions/:id` | end that line's sessions, scoped to the caller — never another line that says the same `x-device` — and forget its key: its next sign-in is new again (migration 476) |
+| DELETE | `/api/sessions` | end every other session, the one asking and its own line kept, and forget every key but the one the asking session proved (migration 476) — the refreshes it traded into (`refresh_session.family`, set by the server and carried only by a refresh, migration 242); sessions it entered or made other workspaces with, or took an invitation with, are lines of their own and end too, never a session that only says the same `x-device`; `{ ok, ended }` |
 
 A session row is a credential, so the application role cannot select it: both
 session calls go through definer functions scoped to the person asking, and
@@ -2969,7 +2970,7 @@ person could not open.
 
 | Method | Path | Notes |
 | --- | --- | --- |
-| GET | `/api/inbox` | split by reason; `?unread=1`; newest first, then by id, `next_cursor` `<moment in UTC>_<id>` (a bare moment from before reads to the end of its millisecond; anything else `400 invalid`); on the first page (no `cursor`), `questions` — Needs you: the open questions asked of the reader, newest first, at most fifty, read under their own policies (`QuestionInInbox`: `id` the comment, `task_id`, `body`, `excerpt`, `choices`, `by_id`/`by_name`/`by_avatar_url`, the task's `title` and `task_number`, the project's `project_id`, `project_name`, `project_key`, `project_slug`, `approval` as a comment carries it, and `can_answer_text`), the agent questions spec — not one closed (`closed_at`); a mention in a room carries `said_by`, `said`, and `said_id` and `said_thread` — the message and the thread it is in, to answer there — and `said_files`, the ids of the files that message shows (null for none); every note carries `by_id`, `by_name` and `by_avatar_url` — who did it, a person or an agent, none for a reminder — and `kind`, what they did (`commented`, `finished`, `moved`, `due`…), and a note about a comment its `excerpt`, read under the reader's own policies (`notification.by_id`, `notification.kind`, migration 181); a note about a task, announcement or file in the bin — or in a project that is — is neither listed nor counted (`docs/specs/inbox.md`), nor one about a message deleted or in a room the reader may no longer open; a note about a room or a message in it carries `conversation_id`, and one about a message (a reminder on it, "Remind me") its `said_id`, `said_thread`, `said` and `said_by`; each note says `kept_unread`, whether it was put back to unread by hand |
+| GET | `/api/inbox` | split by reason; `?unread=1`; newest first, then by id, `next_cursor` `<moment in UTC>_<id>` (a bare moment from before reads to the end of its millisecond; anything else `400 invalid`); on the first page (no `cursor`), `questions` — Needs you: the open questions asked of the reader, newest first, at most fifty, read under their own policies (`QuestionInInbox`: `id` the comment, `task_id`, `body`, `excerpt`, `choices`, `by_id`/`by_name`/`by_avatar_url`, the task's `title` and `task_number`, the project's `project_id`, `project_name`, `project_key`, `project_slug`, `approval` as a comment carries it, and `can_answer_text`), the agent questions spec — not one closed (`closed_at`); a mention in a room carries `said_by`, `said`, and `said_id` and `said_thread` — the message and the thread it is in, to answer there — and `said_files`, the ids of the files that message shows (null for none); every note carries `by_id`, `by_name` and `by_avatar_url` — who did it, a person or an agent, none for a reminder — and `kind`, what they did (`commented`, `finished`, `moved`, `due`…), and a note about a comment its `excerpt`, read under the reader's own policies (`notification.by_id`, `notification.kind`, migration 181); a note about a task, announcement or file in the bin — or in a project that is — is neither listed nor counted (`docs/specs/inbox.md`), nor one about a message deleted or in a room the reader may no longer open; a note about a room or a message in it carries `conversation_id`, and one about a message (a reminder on it, "Remind me") its `said_id`, `said_thread`, `said` and `said_by`; each note says `kept_unread`, whether it was put back to unread by hand, and `may_read`, false on a sign-in's note this session may not mark read (`docs/specs/new-sign-in.md`) |
 | POST | `/api/inbox/read` | `{ id }` one note (and no longer kept unread); `{}` everything that has arrived but the notes put back to unread by hand — what opening the inbox sends; `{ all: true }` everything, those too — Mark all as read. Answers `{ ok, unread }`, what the bell counts after it, by reason as `GET /api/inbox` says it. Said as `read` on `/ws/me` — `{ id, workspace_id }`, or `{ workspace_id }` for everything — so the person's other devices clear it too |
 | POST | `/api/inbox/unread` | `{ id }`: one of the caller's own notes, in this workspace, that the inbox lists (not a direct message's `messaged`, not one about something in the bin), back to unread — `read_at` null and `kept_unread` true, so `{}` above passes over it until it is read by its id or with `{ all: true }`. Answers `{ ok, unread }`; anybody else's note, or none, `404`; said as `read` on `/ws/me` with `{ id, workspace_id }` so the other devices read their inbox again. `notification.kept_unread`, migration 333 — `docs/specs/inbox.md`, "Unread again" |
 | GET PATCH | `/api/inbox/settings` | chat on or off, quiet hours, timezone, `email_digest` |
@@ -3058,10 +3059,40 @@ Your own actions are never reported back to you.
   once an hour a pull request, held through the person's quiet hours, and
   never merged. A client that does not know the reason says it as *new
   activity*.
+- `signed_in` — a sign-in on a device this person had not signed in from
+  (`x-device-key` above; `docs/specs/new-sign-in.md`). One note in each
+  workspace of the person's other live sessions — all but the sign-in's
+  own and those that proved its key;
+  `object_type` is `actor` and `object_id` the person themselves, `kind`
+  `signed_in`, no `by_id`, and `what` the device, the country and nothing
+  else — *Chrome on Mac · France*, in fixed words whatever the browser
+  wrote (`deviceName`, `placeName` in `server/src/newSignIn.ts`); the
+  country only from Cloudflare's own header on a request proven to come
+  through it, never a city. The sign-in never sees it: not listed,
+  counted or put back to unread by a session that is that sign-in, its
+  line or proved its key (`auth_own_sign_ins`). Marked read
+  (`POST /api/inbox/read`, by id or all) from any session but one that
+  descends from that sign-in, or from a later sign-in whose key nobody had
+  known when it was told (`sign_in_notice.known_keys`) — a keyless
+  sign-in after it among them; a token marks none
+  (`auth_sign_ins_kept`). `GET /api/inbox` says `may_read: false` on such
+  a note, so a client does not clear on the screen what the server keeps.
+  Sent at once, through quiet hours,
+  and pushed even once read, to the devices taken when it was written —
+  copied (`sign_in_push`, gone once pushed, or after a day), so ending
+  sessions after it does not take them away; not the phone or Mac that
+  signed in. The push opens
+  `/:ws/account`. At most ten sign-ins an hour a person are told,
+  counting only those whose note reached a workspace. A mail goes too —
+  security mail, whatever the day's email (`email_digest`) says — to a
+  person whose account is over an hour old, at most three an hour and ten
+  a day; it says the device, the place and the time, and links to
+  Account. A client that does not know the reason says it as *new
+  activity*.
 
 Each is listed and counted: `unread` carries `mentioned`, `assigned`,
 `subscribed`, `joined`, `posted`, `replied`, `due`, `added`, `shared`, `reminder`,
-`unblocked`, `asked`, `unsent` and `deploy_failed`. A client
+`unblocked`, `asked`, `unsent`, `deploy_failed` and `signed_in`. A client
 adds up what it is given rather than the keys it knows.
 
 **`what`** on a notification says what happened, in the product's words:
@@ -3296,13 +3327,13 @@ actor it sets, an operator's or a server owner's included.
 **The sign-in role's definers.** `accept_invite`, `agent_end_tokens`,
 `agent_oauth_end`, `agent_run_trial_token` (475), `agent_set_read_only` (384), `api_token_set_read_only` (384), `auth_app_start_client` (345), `auth_app_start_once`, `auth_change_password`,
 `auth_claim_email`, `auth_confirm_email`, `auth_confirm_if_invited`,
-`auth_email_cancel`, `auth_email_confirm`, `auth_email_ticket`,
+`auth_device_remember` (476), `auth_email_cancel`, `auth_email_confirm`, `auth_email_ticket`,
 `auth_email_ticket_peek`, `auth_email_weak` (321), `auth_end_session`, `auth_hold_account`, `auth_identity_forget`,
 `auth_identity_link`, `auth_identity_remove`, `auth_invite_delivered`,
-`auth_lookup_user`, `auth_membership_answer`,
+`auth_lookup_user`, `auth_membership_answer`, `auth_new_sign_in` (476),
 `auth_not_put_out_since`, `auth_password_hash`, `auth_recovery_replace`, `auth_recovery_spend`,
 `auth_refresh_again`, `auth_revoke_others`, `auth_revoke_session`, `auth_set_password`,
-`auth_session_host` (325), `auth_spend_refresh`, `auth_ticket_binding`, `auth_ticket_make`,
+`auth_session_carry` (476), `auth_session_host` (325), `auth_spend_refresh`, `auth_ticket_binding`, `auth_ticket_make`,
 `auth_ticket_make_bound`, `auth_ticket_peek`, `auth_ticket_recent`,
 `auth_ticket_spend`, `auth_ticket_start`, `auth_ticket_started`,
 `auth_totp_begin`, `auth_totp_disable`, `auth_totp_enable`,

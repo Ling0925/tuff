@@ -669,7 +669,13 @@ export async function joinAsMe(c: Context<{ Variables: Vars }>) {
     await startSession(
       ctx.actorId,
       took.workspaceId,
-      { ...metaOf(c), host: ctx.host ?? metaOf(c).host, since: ctx.checkedAt ?? null },
+      {
+        ...metaOf(c),
+        host: ctx.host ?? metaOf(c).host,
+        since: ctx.checkedAt ?? null,
+        fromSession: true,
+        parent: ctx.sessionId ?? null,
+      },
       'invite',
     ),
   )

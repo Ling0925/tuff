@@ -34,6 +34,9 @@ export type Reason =
   | 'unsent'
   /* The deploy of a task's merged pull request failed. */
   | 'deploy_failed'
+  /* A sign-in on a new device, told to the person's others — `docs/specs/new-sign-in.md`.
+     Written by `newSignIn.ts`, never through `notify`. */
+  | 'signed_in'
 
 /* A reason addressed to the person outranks one about something they watch,
    when one thing earns somebody two. */
@@ -50,6 +53,7 @@ const RANK: Record<Reason, number> = {
   unblocked: 3,
   unsent: 3,
   deploy_failed: 3,
+  signed_in: 3,
   messaged: 2,
   joined: 2,
   subscribed: 1,
