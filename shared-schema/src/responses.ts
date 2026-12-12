@@ -779,6 +779,33 @@ export const Instance = z.object({
 })
 export type ServerRelease = z.infer<typeof ServerRelease>
 export type ServerVersion = z.infer<typeof ServerVersion>
+/**
+ * Whether a server of one's own is working, for its owners —
+ * `GET /api/instance/health`.
+ * Booleans, times and words only: never a path, a bucket, an environment
+ * value or an address.
+ */
+export const InstanceHealth = z.object({
+  /** The worker's last beat (once a minute) and its last clear-out (hourly). */
+  worker: z.object({
+    seen_at: z.string().nullable(),
+    cleared_at: z.string().nullable(),
+    /** Seen in the last three minutes, by the database's clock. */
+    alive: z.boolean(),
+    /** Cleared out in the last two hours. */
+    clearing: z.boolean(),
+  }),
+  /** A probe that saves, reads back and deletes a few bytes, and which step failed, if any. */
+  storage: z.object({
+    kind: z.enum(['disk', 'bucket']),
+    failed: z.enum(['write', 'read', 'remove']).nullable(),
+  }),
+  /** `APP_URL` against the origin the page sent in `?origin=`; `unset` only off production. */
+  app_url: z.enum(['same', 'other', 'unset']),
+  /** Whether the newest migration this build carries has run. */
+  database: z.object({ current: z.boolean() }),
+})
+export type InstanceHealth = z.infer<typeof InstanceHealth>
 /** `POST /api/instance/test-letter`: whether the letter left, and whether mail is set up at all. */
 export const InstanceLetter = z.object({ sent: z.boolean(), mail: z.boolean() })
 

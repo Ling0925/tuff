@@ -12,13 +12,15 @@ import { MAIL_SETTINGS as M } from '../words/mailSettings.js'
 import { STAR } from '../words/star.js'
 import { REPO } from '../data/star.js'
 import { Icon } from './glyphs.jsx'
+import { Health } from './InstanceHealth.jsx'
 
 /**
  * Your own server's owner screen, `/:ws/instance`.
  *
- * Four things about the machine and nothing about a workspace: whether
- * anybody may sign up, who owns the server, whether mail leaves it, and
- * which version it runs — with a newer one when there is. At
+ * Five things about the machine and nothing about a workspace: whether
+ * anybody may sign up, who owns the server, whether mail leaves it,
+ * whether it is working (`InstanceHealth.tsx`), and which version
+ * it runs — with a newer one when there is. At
  * its foot, a line asking for a star on GitHub.
  * Drawn only for an owner; every answer behind it is the server's to
  * refuse, and on the service there is no such screen.
@@ -219,6 +221,9 @@ export function Instance({ meId }: { meId: string }) {
           )}
         </Panel>
       </section>
+
+      {/* Whether the server is working. */}
+      <Health />
 
       {whole.version && <Version v={whole.version} onDismiss={() => void dismiss()} />}
 

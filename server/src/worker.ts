@@ -56,6 +56,9 @@ mailFrom()
 let stopping = false
 /* When a delivery pass last came round, whatever it found. */
 let turned = Date.now()
+/* When the clear-out last finished a pass, whatever each part of it found —
+   for a server of one's own to tell its owners. Null until the first. */
+let clearedAt: number | null = null
 
 async function deliver(): Promise<void> {
   try {
@@ -249,6 +252,7 @@ async function purge(): Promise<void> {
   } catch (e) {
     console.error('worker: removing files failed', e)
   }
+  clearedAt = Date.now()
 }
 
 /*
@@ -533,6 +537,6 @@ await Promise.all([
   every(30_000, schedules),
   every(5_000, settled),
   /* And the edition's own loops, if it has any. `edition.ts`. */
-  ...edition.jobs({ turned: () => turned }).map((j) => every(j.every, j.run)),
+  ...edition.jobs({ turned: () => turned, cleared: () => clearedAt }).map((j) => every(j.every, j.run)),
 ])
 await closeDb()

@@ -1,4 +1,4 @@
-import { createHmac, randomUUID } from 'node:crypto'
+import { createHmac, randomBytes, randomUUID } from 'node:crypto'
 import { mkdir, readFile, stat, unlink, writeFile } from 'node:fs/promises'
 import { createReadStream } from 'node:fs'
 import { Readable } from 'node:stream'
@@ -265,6 +265,63 @@ export function cookieHeader(value: string | null, path: (typeof COOKIE_PATHS)[n
 
 /** Every `Set-Cookie` the pass takes — one a path. */
 export const cookieHeaders = (value: string | null): string[] => COOKIE_PATHS.map((p) => cookieHeader(value, p))
+
+/** Which step of the probe failed, or null when it saved, read and deleted. */
+export type ProbeFailed = 'write' | 'read' | 'remove' | null
+
+/**
+ * Whether bytes can be stored here, read back and deleted — the owner's
+ * health row. Sixteen random bytes
+ * under `health-<uuid>`, at the root of the folder or the bucket: never in
+ * a workspace's prefix, never named in the database, so nothing else can
+ * reach them and the clear-out never sees them. The delete is tried
+ * whatever happened before it, so a write that half-succeeded is not left
+ * behind. Each step has `ms` to answer — `send` has no deadline of its own.
+ */
+export async function probe(ms = 10_000): Promise<ProbeFailed> {
+  const key = `health-${randomUUID()}`
+  const bytes = new Uint8Array(randomBytes(16))
+  const within = <T>(work: Promise<T>): Promise<T> =>
+    Promise.race([
+      work,
+      new Promise<never>((_, no) => {
+        setTimeout(() => no(new Error('storage: no answer')), ms).unref()
+      }),
+    ])
+  let failed: ProbeFailed = null
+  try {
+    if (bucket) {
+      const r = await within(send(bucket, 'PUT', key, bytes, { 'content-type': 'application/octet-stream' }))
+      if (!r.ok) failed = 'write'
+    } else {
+      await within(mkdir(root, { recursive: true }).then(() => writeFile(join(root, key), bytes)))
+    }
+  } catch {
+    failed = 'write'
+  }
+  if (!failed) {
+    try {
+      const back = await within(get(key))
+      if (!back || Buffer.compare(Buffer.from(back), Buffer.from(bytes)) !== 0) failed = 'read'
+    } catch {
+      failed = 'read'
+    }
+  }
+  try {
+    await within(remove(key))
+    /* Gone, as asked — and gone for certain on the disk, where `remove`
+       takes a missing file as done. */
+    if (!bucket && (await stat(join(root, key)).catch(() => null))) failed ??= 'remove'
+  } catch {
+    failed ??= 'remove'
+  }
+  return failed
+}
+
+/** Where bytes are kept, by kind and never by name. */
+export function storageKind(): 'disk' | 'bucket' {
+  return bucket ? 'bucket' : 'disk'
+}
 
 /** Where readers get bytes from, for the line `/health` says. */
 export function whereLinksGo(): 'edge' | 'server' {

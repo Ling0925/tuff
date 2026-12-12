@@ -327,6 +327,9 @@ data class Contract (
     @SerialName("Instance")
     val instance: Instance? = null,
 
+    @SerialName("InstanceHealth")
+    val instanceHealth: InstanceHealth? = null,
+
     @SerialName("InstanceLetter")
     val instanceLetter: InstanceLetter? = null,
 
@@ -3438,6 +3441,60 @@ enum class NoBackup(val value: String) {
 }
 
 @Serializable
+data class InstanceHealth (
+    @SerialName("app_url")
+    val appURL: AppURL,
+
+    val database: Database,
+    val storage: Storage,
+    val worker: Worker
+)
+
+@Serializable
+enum class AppURL(val value: String) {
+    @SerialName("other") Other("other"),
+    @SerialName("same") Same("same"),
+    @SerialName("unset") Unset("unset");
+}
+
+@Serializable
+data class Database (
+    val current: Boolean
+)
+
+@Serializable
+data class Storage (
+    val failed: Failed? = null,
+    val kind: StorageKind
+)
+
+@Serializable
+enum class Failed(val value: String) {
+    @SerialName("read") Read("read"),
+    @SerialName("remove") Remove("remove"),
+    @SerialName("write") Write("write");
+}
+
+@Serializable
+enum class StorageKind(val value: String) {
+    @SerialName("bucket") Bucket("bucket"),
+    @SerialName("disk") Disk("disk");
+}
+
+@Serializable
+data class Worker (
+    val alive: Boolean,
+
+    @SerialName("cleared_at")
+    val clearedAt: String? = null,
+
+    val clearing: Boolean,
+
+    @SerialName("seen_at")
+    val seenAt: String? = null
+)
+
+@Serializable
 data class InstanceLetter (
     val mail: Boolean,
     val sent: Boolean
@@ -5527,7 +5584,7 @@ data class RunStep (
     val act: String? = null,
     val at: String,
     val detail: String? = null,
-    val kind: Kind,
+    val kind: RunStepKind,
     val path: String? = null,
     val seq: Long,
     val title: String,
@@ -5535,7 +5592,7 @@ data class RunStep (
 )
 
 @Serializable
-enum class Kind(val value: String) {
+enum class RunStepKind(val value: String) {
     @SerialName("error") Error("error"),
     @SerialName("text") Text("text"),
     @SerialName("thought") Thought("thought"),

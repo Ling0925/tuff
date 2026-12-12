@@ -933,6 +933,27 @@ whether the address has an account here — an owner's to know.
 | DELETE | `/api/instance/owners/:actorId` | `instance`; `Instance`, or `204` when you took yourself off; `409 last_owner` for the last; removals are taken one at a time, so two owners removing each other leave one |
 | POST | `/api/instance/test-letter` | `instance`; a letter to the caller's own address and nobody else's → `InstanceLetter` `{ sent, mail }`; five a quarter of an hour (`429`) |
 | DELETE | `/api/instance/update` | `instance`; dismisses the notice of the last update (`ServerVersion.updated`, below) for every owner → `Instance`. The backup it named is not touched |
+| GET | `/api/instance/health` | `instance`; never through a token; `?origin=` the origin the page was opened from → `InstanceHealth` `{ worker: { seen_at, cleared_at, alive, clearing }, storage: { kind, failed }, app_url, database: { current } }` — below. Each read writes sixteen random bytes to the file storage under a key of its own, reads them back and deletes them; thirty a quarter of an hour (`429`) |
+
+**Health** (migration 484).
+`instance_setting` gains `worker_seen_at` and `worker_cleared_at`. Once a
+minute the community edition's worker, while its delivery loop has come
+round in the last five minutes, calls `instance_worker_beat(cleared_secs_ago)`
+— the worker role's alone — which sets `worker_seen_at` to now and, given
+a number, `worker_cleared_at` to that many seconds before now (the
+database's clock for both; null keeps the last). `instance_health()`,
+granted to the application role, answers an owner `{ seen_at, cleared_at,
+alive, clearing }` — `alive` seen in the last three minutes, `clearing`
+cleared out in the last two hours — and anybody else null. On the service
+neither is called. `InstanceHealth`: `worker` as that; `storage.kind`
+`disk` or `bucket` and `storage.failed` `write`, `read`, `remove` or null
+— the probe's key is `health-<uuid>` at the storage's root, never in a
+workspace's prefix and never named in the database; `app_url` `same`,
+`other` or `unset` — `APP_URL`'s origin against `?origin=`, never the
+value itself; `database.current` whether the newest migration of this
+build is in `schema_migration`. Whether the websocket reaches is the
+browser's to find out: the screen opens `/ws/me` and closes it before
+signing in.
 
 **Mail set up from the screen** (migration 301). `instance_mail` holds one row: `via` (`smtp` or
 `resend`), `smtp_host`, `smtp_port` (25, 465, 587 or 2525 only),

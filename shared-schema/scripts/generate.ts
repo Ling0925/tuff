@@ -87,6 +87,7 @@ const RESPONSES: Record<string, z.ZodType> = {
   Instance: S.Instance,
   InstanceOwner: S.InstanceOwner,
   InstanceLetter: S.InstanceLetter,
+  InstanceHealth: S.InstanceHealth,
   MailSetup: S.MailSetup,
   SetupState: S.SetupState,
   SetupMail: S.SetupMail,
