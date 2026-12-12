@@ -1566,7 +1566,9 @@ setting; what was missing was any way to say so, or to stop.
 
 A 👍 on a task, one per person. A field
 on Task kept in `task_vote` (migration 486): `workspace_id`, `task_id`,
-`actor_id`, `created_at`, keyed `(workspace_id, task_id, actor_id)`. Not an
+`actor_id`, `created_at`, keyed `(workspace_id, task_id, actor_id)`, with
+indexes on `task_id` and on `actor_id` (migration 487) for the cascade from
+a purged task and account deletion. Not an
 entity: no address, no `deleted_at`; it goes with its task when the
 clear-out deletes the task.
 
