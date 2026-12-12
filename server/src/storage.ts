@@ -289,13 +289,15 @@ export async function probe(ms = 10_000): Promise<ProbeFailed> {
       }),
     ])
   let failed: ProbeFailed = null
+  /* The write itself, kept: a deadline stops the waiting and not the work,
+     and a write that lands after the delete would leave the file behind. */
+  const writing: Promise<unknown> = bucket
+    ? send(bucket, 'PUT', key, bytes, { 'content-type': 'application/octet-stream' }).then((r) => {
+        if (!r.ok) throw new Error('storage: write refused')
+      })
+    : mkdir(root, { recursive: true }).then(() => writeFile(join(root, key), bytes))
   try {
-    if (bucket) {
-      const r = await within(send(bucket, 'PUT', key, bytes, { 'content-type': 'application/octet-stream' }))
-      if (!r.ok) failed = 'write'
-    } else {
-      await within(mkdir(root, { recursive: true }).then(() => writeFile(join(root, key), bytes)))
-    }
+    await within(writing)
   } catch {
     failed = 'write'
   }
@@ -307,6 +309,9 @@ export async function probe(ms = 10_000): Promise<ProbeFailed> {
       failed = 'read'
     }
   }
+  /* A write that ran out of time may still land: give it as long again to
+     settle before deleting, so the delete comes after it. */
+  if (failed === 'write') await within(writing).catch(() => {})
   try {
     await within(remove(key))
     /* Gone, as asked — and gone for certain on the disk, where `remove`
