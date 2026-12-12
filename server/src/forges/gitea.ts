@@ -1,6 +1,6 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import { idOf, SHA, text, ZEROS, type Fact } from '../forge.js'
-import { bodyId, hostJson, HostRefused, onBase, PATH, type Provider } from './reach.js'
+import { bodyId, hostJson, HostRefused, PATH, repositoryPage, type Provider } from './reach.js'
 
 /**
  * Gitea (and Forgejo, which speaks the same).
@@ -94,7 +94,6 @@ export const gitea: Provider = {
           number,
           title,
           body: text(pr.body, 20_000) ?? '',
-          url: typeof pr.html_url === 'string' ? pr.html_url : null,
           author: text(pr.user?.login, 255),
           headRef: text(pr.head?.ref, 255),
           headSha: typeof pr.head?.sha === 'string' && SHA.test(pr.head.sha) ? pr.head.sha : null,
@@ -145,7 +144,7 @@ export const gitea: Provider = {
     return {
       id,
       name,
-      webUrl: onBase(base, r.html_url) ?? `${base}/${name}`,
+      webUrl: repositoryPage(base, name, r.html_url),
       private: r.private !== false,
       defaultBranch: text(r.default_branch, 255),
       mayHook: r.permissions?.admin === true,

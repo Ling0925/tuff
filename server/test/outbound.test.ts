@@ -148,11 +148,15 @@ test('the metadata address is never asked, whatever IPv6 form carries it', () =>
     assert.equal(hostAddressAllowed(ip, true, false), false, ip)
   }
   // Private ones carried the same way are the machine's to allow, and only then.
-  for (const ip of ['64:ff9b::a00:5', '2002:a00:5::1', '64:ff9b::7f00:1']) {
+  for (const ip of ['64:ff9b::a00:5', '2002:a00:5::1', '64:ff9b::7f00:1', '::1']) {
     assert.equal(neverAsked(ip), false, ip)
     assert.equal(hostAddressAllowed(ip, true, false), true, ip)
     assert.equal(hostAddressAllowed(ip, false, false), false, ip)
   }
+  // `::1` is loopback, not the compatible `0.0.0.1`; a mail relay there is allowed where the machine says so.
+  assert.equal(mailAddressAllowed('::1', true), true)
+  assert.equal(mailAddressAllowed('::1', false), false)
+  assert.equal(privateAddress('::1'), true)
   assert.equal(neverAsked('64:ff9b::808:808'), false)
   assert.equal(neverAsked('2002:808:808::1'), false)
 })

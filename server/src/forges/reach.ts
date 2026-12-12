@@ -82,15 +82,51 @@ export function addressOf(host: Host, typed: string): { base: string; path: stri
 /** A repository's path as a host names it: segments of letters, digits, `_`, `.` and `-`. */
 export const PATH = /^[A-Za-z0-9_.][A-Za-z0-9_.-]*(\/[A-Za-z0-9_.][A-Za-z0-9_.-]*)+$/
 
-/** Whether a page the host named is on the host itself — kept only then. */
-export function onBase(base: string, url: unknown): string | null {
-  if (typeof url !== 'string' || url.length > 600) return null
-  try {
-    const u = new URL(url)
-    return u.host === new URL(base).host && (u.protocol === 'https:' || u.protocol === 'http:') ? u.href : null
-  } catch {
-    return null
+/**
+ * The repository's own page, as the host names it answering the linker's
+ * token: an `http(s)` address, no credentials, query or fragment, whose
+ * path ends in the repository's own path. It may be on another host than
+ * the one Tuff asks — a server reached inside its network as
+ * `http://gitea:3000` is opened by people at `https://git.example.com`, and
+ * the address Tuff asks would be a dead link in their browser. Anything
+ * else: the page at the address Tuff asks. At most 560 characters as it is
+ * kept — a path the parser percent-encodes grows — so the change's page
+ * after it stays inside the 600 its row allows; the fallback is at most
+ * 300 + 1 + 255.
+ */
+export function repositoryPage(base: string, name: string, url: unknown): string {
+  if (typeof url === 'string' && url.length <= 600) {
+    try {
+      const u = new URL(url)
+      const path = u.pathname.replace(/\/+$/, '')
+      if (
+        (u.protocol === 'https:' || u.protocol === 'http:') &&
+        !u.username &&
+        !u.password &&
+        !u.search &&
+        !u.hash &&
+        path.toLowerCase().endsWith(`/${name.toLowerCase()}`)
+      ) {
+        const page = `${u.protocol}//${u.host}${path}`
+        if (page.length <= 560) return page
+      }
+    } catch {
+      /* not an address: the one Tuff asks */
+    }
   }
+  return `${base}/${name}`
+}
+
+/**
+ * A merge or pull request's page, made from the repository's page kept on
+ * the link and its number — never the address a delivery names, which is
+ * text in a payload and could point anywhere. A page kept before
+ * `repositoryPage` could end in a slash, a query or a fragment; they are
+ * left off.
+ */
+export function changePage(host: Host, repository: string, number: number): string {
+  const page = repository.replace(/[?#].*$/s, '').replace(/\/+$/, '')
+  return host === 'gitlab' ? `${page}/-/merge_requests/${number}` : `${page}/pulls/${number}`
 }
 
 /** Two secrets compared in time that says nothing about where they differ, or how long either is. */

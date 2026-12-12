@@ -1,5 +1,5 @@
 import { idOf, SHA, text, ZEROS, type Fact } from '../forge.js'
-import { bodyId, hostJson, HostRefused, onBase, PATH, sameSecret, type Provider } from './reach.js'
+import { bodyId, hostJson, HostRefused, PATH, repositoryPage, sameSecret, type Provider } from './reach.js'
 
 /**
  * GitLab — gitlab.com or one of your own.
@@ -68,7 +68,6 @@ export const gitlab: Provider = {
           number,
           title: text(a.title, 300) ?? '',
           body: text(a.description, 20_000) ?? '',
-          url: typeof a.url === 'string' ? a.url : null,
           /* The event's user is whoever acted; on `open` that is its author. */
           author: action === 'open' ? text(p.user?.username, 255) : null,
           headRef: text(a.source_branch, 255),
@@ -123,7 +122,7 @@ export const gitlab: Provider = {
     return {
       id,
       name,
-      webUrl: onBase(base, p.web_url) ?? `${base}/${name}`,
+      webUrl: repositoryPage(base, name, p.web_url),
       private: p.visibility !== 'public',
       defaultBranch: text(p.default_branch, 255),
       /* Maintainer is 40; adding a webhook needs it. */

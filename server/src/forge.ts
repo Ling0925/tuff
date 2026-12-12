@@ -82,8 +82,6 @@ export type ChangeFact = {
   number: number
   title: string
   body: string
-  /** Its page on the host; checked against the link's own host before it is kept. */
-  url: string | null
   author: string | null
   headRef: string | null
   headSha: string | null

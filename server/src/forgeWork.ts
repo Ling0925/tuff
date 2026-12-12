@@ -7,7 +7,7 @@ import { app } from './http/routes.js'
 import { fromInside } from './http/limits.js'
 import { forwardTo, handlesIn, type ChangeFact, type ChecksFact, type Fact, type Host, type PushFact } from './forge.js'
 import { PROVIDERS } from './forges/index.js'
-import { onBase } from './forges/reach.js'
+import { changePage } from './forges/reach.js'
 
 /**
  * What a code host said, applied, and the part of
@@ -107,9 +107,10 @@ type Route = {
   host: Host
   repo_id: string
   base_url: string
+  web_url: string
   default_branch: string | null
 }
-type Routed = Linked & { host: Host; repo_id: number; base_url: string; default_branch: string | null }
+type Routed = Linked & { host: Host; repo_id: number; base_url: string; web_url: string; default_branch: string | null }
 
 /** The queue GitLab's and Gitea's deliveries wait in, applied in the order they came. */
 export async function forgeWork(n = 20, wait = '3 seconds'): Promise<number> {
@@ -181,7 +182,8 @@ async function change(r: Routed, f: ChangeFact): Promise<void> {
   const found = handlesIn(`${f.title}\n${f.body}\n${f.headRef ?? ''}`, r.project_key)
   const named = found.named.slice(0, 10)
   const closes = found.closes.filter((n) => named.includes(n))
-  const url = onBase(r.base_url, f.url) ?? r.base_url
+  /* `web_url ??`: a worker on this code before migration 492 has run. */
+  const url = changePage(r.host, r.web_url ?? r.base_url, f.number)
   const tasks = await asLinker(r, async (tx) => {
     const tasks = named.length
       ? await tx<{ id: string; number: number }[]>`

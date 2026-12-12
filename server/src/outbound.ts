@@ -215,6 +215,9 @@ export function neverAsked(ip: string): boolean {
   if (isIP(ip) === 6) {
     const w = words(ip)
     if (!w) return true
+    /* `::1` is loopback, IPv6's `127.0.0.1` — not the compatible form of
+       `0.0.0.1` it is written like. `localhost` resolves to it first. */
+    if (w.slice(0, 7).every((x) => x === 0) && w[7] === 1) return false
     if (w.slice(0, 5).every((x) => x === 0) && (w[5] === 0xffff || w[5] === 0) && (w[6] || w[7])) {
       return neverAsked(`${w[6]! >> 8}.${w[6]! & 255}.${w[7]! >> 8}.${w[7]! & 255}`)
     }

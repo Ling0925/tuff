@@ -8,7 +8,7 @@ import { v7 as uuidv7 } from 'uuid'
 const { app } = await import('../src/http/routes.js')
 const { withActor } = await import('../src/db.js')
 const { forgeWork } = await import('../src/forgeWork.js')
-const { reach, addressOf } = await import('../src/forges/reach.js')
+const { reach, addressOf, repositoryPage, changePage } = await import('../src/forges/reach.js')
 const { askHost, hostAddressAllowed } = await import('../src/outbound.js')
 const { gitlab } = await import('../src/forges/gitlab.js')
 const { gitea } = await import('../src/forges/gitea.js')
@@ -34,7 +34,8 @@ const TOKEN = 'glpat-THE-SECRET-TOKEN-0123456789'
 const GITEA_TOKEN = 'gitea0123456789abcdefTHESECRET'
 
 type Hook = { id: number; host: 'gitlab' | 'gitea'; repo: string; url: string; secret: string; gone: boolean }
-type Project = { id: number; path: string; maintainer: boolean }
+/* `web`: the page the host names for it, when people open it at another address than Tuff asks. */
+type Project = { id: number; path: string; maintainer: boolean; web?: string }
 const hooks: Hook[] = []
 const projects = new Map<string, Project>()
 let fake: Server
@@ -66,7 +67,7 @@ before(async () => {
         return send(200, {
           id: p.id,
           path_with_namespace: p.path,
-          web_url: `${base}/${p.path}`,
+          web_url: p.web ?? `${base}/${p.path}`,
           visibility: 'private',
           default_branch: 'main',
           permissions: { project_access: { access_level: p.maintainer ? 40 : 30 }, group_access: null },
@@ -95,7 +96,7 @@ before(async () => {
         return send(200, {
           id: p.id,
           full_name: p.path,
-          html_url: `${base}/${p.path}`,
+          html_url: p.web ?? `${base}/${p.path}`,
           private: true,
           default_branch: 'main',
           permissions: { admin: p.maintainer, push: true, pull: true },
@@ -166,10 +167,10 @@ async function setUp(name = 'Code') {
   return { ...owner, project, task, handle, lists: { backlog, doing, review, done }, listOf }
 }
 
-const newRepo = (host: 'gitlab' | 'gitea', maintainer = true) => {
+const newRepo = (host: 'gitlab' | 'gitea', maintainer = true, web?: (path: string) => string) => {
   const id = Math.floor(Math.random() * 1e9) + 1
   const path = `acme${id}/web`
-  projects.set(host === 'gitea' ? `gitea:${path}` : `gitlab:${path}`, { id, path, maintainer })
+  projects.set(host === 'gitea' ? `gitea:${path}` : `gitlab:${path}`, { id, path, maintainer, ...(web ? { web: web(path) } : {}) })
   return { id, path }
 }
 
@@ -266,6 +267,11 @@ test('a code host is asked only at an address the edition allows', async () => {
   // Never the metadata address or link-local, whatever is allowed.
   assert.equal(hostAddressAllowed('169.254.169.254', true, false), false)
   assert.equal(hostAddressAllowed('fe80::1', true, false), false)
+  // `::1` is loopback, where `localhost` resolves first: your own server's to allow, as 127.0.0.1 is.
+  assert.equal(hostAddressAllowed('::1', true, true), true)
+  assert.equal(hostAddressAllowed('::1', false, false), false)
+  assert.equal(hostAddressAllowed('::0.0.0.1', true, true), true, 'the same address, written otherwise')
+  assert.equal(hostAddressAllowed('::ffff:0:1', true, true), false, 'mapped 0.0.0.1 is not loopback')
 
   await assert.rejects(askHost('https://127.0.0.1/api/v4/projects/1', {}, { allowPrivate: false }), { why: 'private' })
   await assert.rejects(askHost('http://gitlab.example.com/x', {}, { allowPrivate: false }), { why: 'refused' })
@@ -402,10 +408,10 @@ test('only someone who may change the project’s tools connects it, and only in
 })
 
 /** Connected through the API, as a person presses it; the webhook GitLab was given. */
-async function connected(host: 'gitlab' | 'gitea', name?: string) {
+async function connected(host: 'gitlab' | 'gitea', name?: string, web?: (path: string) => string) {
   onTheLan()
   const s = await setUp(name)
-  const repo = newRepo(host)
+  const repo = newRepo(host, true, web)
   const r = await api(s.token, `/projects/${s.project}/forge`, {
     method: 'PUT',
     body: { host, url: `${base}/${repo.path}`, token: host === 'gitea' ? GITEA_TOKEN : TOKEN },
@@ -540,7 +546,7 @@ test('a fork’s merge request, and a page on another host, are not believed', a
     [8],
     'a fork’s is not even kept',
   )
-  assert.ok(rows[0]!.url.startsWith(base), 'a page elsewhere is not drawn as its link')
+  assert.equal(rows[0]!.url, `${base}/${s.repo.path}/-/merge_requests/8`, 'a page elsewhere is not drawn as its link')
 })
 
 test('a push: a new branch starts a task, a closing commit on the default branch finishes it', async () => {
@@ -785,6 +791,90 @@ test('a workspace deleted: its links go with their token and secret, and the doo
   const { asWorker } = await import('../src/db.js')
   const linkId = t.path.split('/').pop()!
   assert.equal((await asWorker((tx) => tx`select * from forge_route(${linkId})`)).length, 0)
+})
+
+test('a server opened at another address than Tuff asks: its changes link to the page people open', async () => {
+  // Tuff asks `http://127.0.0.1:…`; people open `https://git.example.com`, which the host names as the repository's page.
+  const s = await connected('gitea', undefined, (path) => `https://git.example.com/${path}`)
+  const link = (await (await api(s.token, `/projects/${s.project}/forge`)).json()) as { link: { web_url: string } }
+  assert.equal(link.link.web_url, `https://git.example.com/${s.repo.path}`)
+  await fromGitea(
+    s.path,
+    'pull_request',
+    {
+      action: 'opened',
+      number: 5,
+      pull_request: {
+        number: 5,
+        title: `x ${s.handle}`,
+        state: 'open',
+        // Whatever the delivery says its page is, the link's own page is what is kept.
+        html_url: 'https://evil.example.com/phish',
+        head: { ref: 'x', repo_id: s.repo.id },
+        base: { ref: 'main', repo_id: s.repo.id },
+      },
+      repository: { id: s.repo.id, full_name: s.repo.path },
+    },
+    s.hook.secret,
+  )
+  await applied()
+  const [row] = await withActor(
+    s.ctx.actorId,
+    s.workspaceId,
+    (tx) => tx<{ url: string }[]>`select url from forge_change where project_id = ${s.project}`,
+  )
+  assert.equal(row!.url, `https://git.example.com/${s.repo.path}/pulls/5`)
+})
+
+test('a repository’s page is believed only as its own path', () => {
+  const base = 'http://gitea:3000'
+  assert.equal(repositoryPage(base, 'acme/web', 'https://git.example.com/acme/web'), 'https://git.example.com/acme/web')
+  assert.equal(
+    repositoryPage(base, 'acme/web', 'https://example.com/git/Acme/Web/'),
+    'https://example.com/git/Acme/Web',
+    'under a sub-path, any case',
+  )
+  for (const page of [
+    'https://evil.example.com/phish',
+    'https://evil.example.com/acme/web-not',
+    'https://evil.example.com/notacme/web',
+    'javascript:alert(1)//acme/web',
+    'ftp://git.example.com/acme/web',
+    'https://u:p@git.example.com/acme/web',
+    'https://git.example.com/x?r=/acme/web',
+    'https://git.example.com/acme/web?x=1',
+    'https://git.example.com/acme/web#x',
+    `https://git.example.com/${'a'.repeat(600)}/acme/web`,
+    42,
+    null,
+  ])
+    assert.equal(repositoryPage(base, 'acme/web', page), `${base}/acme/web`, String(page))
+  // Percent-encoded, a path grows: past what a change's row allows after it, the address Tuff asks.
+  assert.equal(repositoryPage(base, 'acme/web', `https://git.example.com/${'é'.repeat(250)}/acme/web`), `${base}/acme/web`)
+  const long = `https://git.example.com/${'a'.repeat(560 - 'https://git.example.com//acme/web'.length)}/acme/web`
+  assert.equal(repositoryPage(base, 'acme/web', long), long)
+  assert.equal(repositoryPage(base, 'acme/web', long.replace('/acme/web', 'x/acme/web')), `${base}/acme/web`)
+  assert.equal(changePage('gitea', 'https://git.example.com/acme/web', 3), 'https://git.example.com/acme/web/pulls/3')
+  // A page kept before: its slash, query and fragment left off.
+  assert.equal(changePage('gitea', 'https://git.example.com/acme/web/?x=1#y', 3), 'https://git.example.com/acme/web/pulls/3')
+  assert.equal(changePage('gitlab', 'https://gitlab.example.com/g/s/p', 7), 'https://gitlab.example.com/g/s/p/-/merge_requests/7')
+})
+
+test('your own server’s GitLab or Gitea at `localhost`: asked at `::1` where its owner allows it', async () => {
+  const six = createServer((_req, res) => {
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.end('{"ok":true}')
+  })
+  await new Promise<void>((r) => six.listen(0, '::1', r))
+  try {
+    const url = `http://localhost:${(six.address() as AddressInfo).port}/api/v1/version`
+    const resolve: Parameters<typeof askHost>[2]['resolve'] = (_h, done) => done(null, [{ address: '::1', family: 6 }])
+    const r = await askHost(url, {}, { allowPrivate: true, resolve })
+    assert.equal(r.status, 200)
+    await assert.rejects(askHost(url, {}, { allowPrivate: false, resolve }), { why: 'refused' })
+  } finally {
+    six.close()
+  }
 })
 
 test('the providers read the documented payloads', () => {
