@@ -41,7 +41,12 @@ export function StarCard({ shut }: { shut: boolean }) {
         className="relative flex flex-col items-start gap-2 rounded-xl p-3 bg-surface"
         style={{ boxShadow: 'inset 0 0 0 1px var(--line)' }}
       >
-        <p className="pr-6 text-sm leading-[1.4] text-pretty text-ink-2">{W.said}</p>
+        {/* Room for the cross on the first line only, so the second runs
+            the card's full width and the sentence fits in two. */}
+        <p className="text-sm leading-[1.4] text-pretty text-ink-2">
+          <span aria-hidden className="float-right h-4 w-6" />
+          {W.said}
+        </p>
         <a
           data-control
           data-testid="star-card-star"
