@@ -1968,6 +1968,13 @@ a post's, a comment's or a message's body.
 
 `size` is optional: the file's bytes, said under a file's name.
 
+`head` is optional: the first lines of a text file (`.txt`, `.log`,
+`.json`, `.md`) — at most six lines and 480 characters — written by the
+client that attached it from the bytes in hand, so a reader draws the
+file's card with its start and nothing to fetch. It is the sender's words
+about the file, like `name`, not read back from storage; a client that
+does not draw it ignores it.
+
 `pixelWidth` and `pixelHeight` are optional: the picture's own size, read
 from the file when it was put in, so a reader can keep the room for it
 before its bytes arrive. A picture put in before they existed has neither.

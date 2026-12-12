@@ -1,5 +1,6 @@
 import type * as en from '../kit.js'
 import type { Words } from '../../data/words.js'
+import { count } from './grammar.js'
 
 export const KIT: Words<typeof en.KIT> = {
   backlog: 'Backlog',
@@ -75,6 +76,9 @@ export const KIT: Words<typeof en.KIT> = {
   sprintDates: (from: string, to: string) => `${from.slice(8)}/${from.slice(5, 7)}–${to.slice(8)}/${to.slice(5, 7)}`,
   uploading: (name: string) => `Mengunggah ${name}`,
   removeNamed: (name: string) => `Hapus ${name}`,
+  nLines: (n: number) => `${count(n)} baris`,
+  pasteAsText: 'Tempel sebagai teks',
+  pastedText: 'Teks yang ditempel',
   couldNotSendCode: 'Tidak dapat mengirim kode. Coba lagi.',
   sixDigitCode: 'Kode 6 digit',
   sendAgain: 'Kirim lagi',

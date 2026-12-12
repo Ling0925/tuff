@@ -93,7 +93,9 @@ type Props = {
       it is plain where they will land. */
   dropping?: boolean
   onSend: (doc: { type: 'doc'; content: unknown[] }, text: string) => void
-  onPaste?: (data: DataTransfer | null) => boolean
+  /** Given what was pasted and, for a long paste held as a file, how to
+      put it back as words. */
+  onPaste?: (data: DataTransfer | null, back: (p: { text: string; html?: string }) => void) => boolean
   /** What is in the line to begin with — a message being edited. */
   initial?: unknown
   /** Editing a message in place: Cancel and Save rather than the arrow, and
@@ -356,7 +358,19 @@ export const ChatComposer = forwardRef<ChatComposerHandle, Props>(function ChatC
         'data-message-field': '',
         'aria-label': W.message,
       },
-      handlePaste: (_v, e) => onPaste?.(e.clipboardData) ?? false,
+      /*
+       * Paste as text puts the words in through the editor's own paste, so
+       * they land as the paste would have — formatting, a code block the
+       * caret is in, and all. That paste has no clipboard, so it is never
+       * taken as a file a second time.
+       */
+      handlePaste: (view, e) =>
+        onPaste?.(e.clipboardData, (p) => {
+          if (view.isDestroyed) return
+          view.focus()
+          if (p.html) view.pasteHTML(p.html)
+          else view.pasteText(p.text)
+        }) ?? false,
       handleKeyDown: (view, e) => {
         const now = live.current
         const rows = now.calling?.kind === '#' ? now.tasks.length : now.calling?.kind === ':' ? now.faces.length : now.found.length

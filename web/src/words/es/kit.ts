@@ -1,6 +1,6 @@
 import type * as en from '../kit.js'
 import type { Words } from '../../data/words.js'
-import { one } from './grammar.js'
+import { count, one } from './grammar.js'
 
 export const KIT: Words<typeof en.KIT> = {
   backlog: 'Backlog',
@@ -78,6 +78,9 @@ export const KIT: Words<typeof en.KIT> = {
   sprintDates: (from: string, to: string) => `${from.slice(8)}/${from.slice(5, 7)}–${to.slice(8)}/${to.slice(5, 7)}`,
   uploading: (name: string) => `Subiendo ${name}`,
   removeNamed: (name: string) => `Quitar ${name}`,
+  nLines: (n: number) => `${count(n)} ${one(n) ? 'línea' : 'líneas'}`,
+  pasteAsText: 'Pegar como texto',
+  pastedText: 'Texto pegado',
   couldNotSendCode: 'No se pudo enviar el código. Inténtalo de nuevo.',
   sixDigitCode: 'Código de 6 dígitos',
   sendAgain: 'Volver a enviar',

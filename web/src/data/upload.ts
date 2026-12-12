@@ -14,6 +14,7 @@
 import { createContext } from 'react'
 import { stored } from './api.js'
 import { boardSays, boardSecret } from './boardApi.js'
+import { TEXT_NAME, headOf } from './pasted.js'
 
 /** A file already sent, waiting to be part of what is written. */
 export type Attached = {
@@ -34,6 +35,8 @@ export type Attached = {
   pixelWidth?: number
   pixelHeight?: number
   blur?: string
+  /** A text file's first lines, for its card. */
+  head?: string
   /** Kept on this machine for the tile it waits on, and never sent: what it
       was called while it went up, and how big it is. */
   key?: string
@@ -50,7 +53,11 @@ export type Attached = {
  * body, on the attachment node, so every reader draws them at once with
  * nothing to ask for: under a kilobyte.
  */
-export type Measured = { pixelWidth?: number; pixelHeight?: number; blur?: string }
+export type Measured = { pixelWidth?: number; pixelHeight?: number; blur?: string; head?: string }
+
+/* The most of a text file read for its first lines: a few lines' worth,
+   never the whole of a big log. */
+const HEAD_BYTES = 4096
 
 export async function measure(file: File): Promise<Measured> {
   const kind = kindOf(file.type)
@@ -63,6 +70,16 @@ export async function measure(file: File): Promise<Measured> {
       return blur ? { ...out, blur } : out
     }
     if (kind === 'video') return await firstFrame(file)
+    /* A text file's first lines travel with it as a picture's glance does,
+       so its card shows its start with nothing to fetch.
+       Not UTF-8, or no words: none. */
+    if (TEXT_NAME.test(file.name)) {
+      const bytes = new Uint8Array(await file.slice(0, HEAD_BYTES).arrayBuffer())
+      if (bytes.includes(0)) return {}
+      const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes, { stream: true })
+      const head = headOf(text)
+      return head ? { head } : {}
+    }
   } catch {
     // A format the browser cannot read here is drawn as it always was.
   }

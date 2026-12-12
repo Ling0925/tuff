@@ -1,5 +1,6 @@
 import type * as en from '../kit.js'
 import type { Words } from '../../data/words.js'
+import { count } from './grammar.js'
 
 /* `2026-10-29` → `10/29`, month first, as the mainland writes a short date. */
 const md = (iso: string) => `${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10))}`
@@ -77,6 +78,9 @@ export const KIT: Words<typeof en.KIT> = {
   sprintDates: (from: string, to: string) => `${md(from)}–${md(to)}`,
   uploading: (name: string) => `正在上传 ${name}`,
   removeNamed: (name: string) => `移除 ${name}`,
+  nLines: (n: number) => `${count(n)} 行`,
+  pasteAsText: '以文本形式粘贴',
+  pastedText: '粘贴的文本',
   couldNotSendCode: '无法发送验证码，请重试。',
   sixDigitCode: '6 位验证码',
   sendAgain: '重新发送',
