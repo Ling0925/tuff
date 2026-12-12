@@ -77,6 +77,10 @@ export type Full = {
   repeat_at?: RepeatAt | null
   repeat_by?: string | null
   repeat_run_at?: string | null
+  /** Its 👍: how many, who and their names. */
+  votes?: number
+  voter_ids?: string[]
+  voter_names?: string[]
 }
 /**
  * What a list already knows about a task, kept for the screen that opens it.
@@ -102,6 +106,9 @@ export function seen(row: {
   labels?: Label[]
   completed_at?: string | null
   list_id?: string | null
+  votes?: number
+  voter_ids?: string[]
+  voter_names?: string[]
 }): void {
   const had = recall<Read>(`task:${row.id}`)
   if (had) return
@@ -125,6 +132,8 @@ export function seen(row: {
       list_id: row.list_id ?? null,
       author_id: '',
       author_name: '',
+      /* The count the row said, so the fact opens on it. */
+      ...(row.voter_ids ? { votes: row.votes ?? row.voter_ids.length, voter_ids: row.voter_ids, voter_names: row.voter_names ?? [] } : {}),
     },
   })
 }

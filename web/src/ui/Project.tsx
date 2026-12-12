@@ -488,6 +488,8 @@ export function Project({
                 canMake={can.includes('task.create')}
                 canDelete={can.includes('task.delete')}
                 canRemind={can.includes('task.remind')}
+                /* A 👍 on a task. */
+                canVote={can.includes('task.vote')}
                 /* A task's own history is drawn beside it, behind the same
                permission as the project's feed. */
                 canReadActivity={canReadActivity}

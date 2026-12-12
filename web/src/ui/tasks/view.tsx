@@ -513,6 +513,8 @@ function ViewAnswers({
               ...(group === 'cycle' ? [] : [{ id: 'cycle', label: FACTS.cycle }]),
               { id: 'recent', label: W.lastUpdated },
               { id: 'created', label: W.createdOrder },
+              /* Most votes first. */
+              { id: 'votes', label: W.votesWord },
             ]}
           />
           <Choice
@@ -646,6 +648,8 @@ function ViewAnswers({
               { id: 'cycle', label: FACTS.cycle },
               { id: 'recent', label: W.lastUpdated },
               { id: 'created', label: W.createdOrder },
+              /* Most votes first. */
+              { id: 'votes', label: W.votesWord },
             ]}
           />
           <Choice

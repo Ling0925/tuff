@@ -1,7 +1,8 @@
 import { workingAgent, underWay } from '../../data/agentWorking.js'
 import { Status, LabelChip, PriorityPick, DuePick, WhoPick, whoOf, AgentDoing } from '../kit.jsx'
 import { near } from '../TaskDetail.jsx'
-import { type Task, short, given } from './model.jsx'
+import { type Task, short, given, votesOf } from './model.jsx'
+import { VotePill } from '../Votes.jsx'
 import { soon } from './view.jsx'
 import { Waiting, waitingSaid } from './waiting.jsx'
 import { Icon } from '../glyphs.jsx'
@@ -29,6 +30,10 @@ export function rowRenderer({
   patch,
   move,
   setPriority,
+  vote,
+  meId,
+  canVote,
+  votesShown,
   taken,
   setTaken,
   today,
@@ -43,9 +48,14 @@ export function rowRenderer({
   at,
   setAt,
   take,
-}: Pick<TasksProps, 'projectId' | 'projectKey' | 'canWrite'> &
-  Pick<TaskData, 'phone' | 'drawn' | 'setOpen' | 'people' | 'lists' | 'cycles' | 'patch' | 'move' | 'setPriority'> &
-  Pick<BoardMoves, 'taken' | 'setTaken'> &
+}: Pick<TasksProps, 'projectId' | 'projectKey' | 'canWrite' | 'meId'> &
+  Pick<TaskData, 'phone' | 'drawn' | 'setOpen' | 'people' | 'lists' | 'cycles' | 'patch' | 'move' | 'setPriority' | 'vote'> & {
+    /** `task.vote` here. */
+    canVote: boolean
+    /** Whether the list has the votes column: once any task has a vote,
+        or the list is ordered by them. */
+    votesShown: boolean
+  } & Pick<BoardMoves, 'taken' | 'setTaken'> &
   Pick<TaskActions, 'today' | 'anyLabels' | 'setOnTask'> &
   Pick<ListShape, 'parts' | 'partsShown' | 'partsFolded' | 'foldParts' | 'quiet' | 'indexOf' | 'at' | 'setAt' | 'take'>) {
   function row(t: Task, depth: number) {
@@ -361,6 +371,18 @@ export function rowRenderer({
                    it follows rather than a word to take. */
                 <span className="shrink-0 cursor-default text-sm select-none text-ink-3">+{(t.labels?.length ?? 0) - 2}</span>
               )}
+            </span>
+          )}
+          {/*
+            The 👍 and how many. A column of its own
+            for every row once the list has one, so a count arriving on one
+            row moves nothing on the next; a row with none holds it open and
+            shows the thumb under the pointer. On a phone only a row that
+            has votes, as only a date that is soon.
+          */}
+          {votesShown && (!phone || votesOf(t) > 0) && (
+            <span data-no-drag data-votes-on-row className="relative flex h-5 shrink-0 items-center justify-end sm:w-12">
+              <VotePill task={t} title={t.title} meId={meId} disabled={!canVote} quiet onVote={(on) => vote(t, on)} />
             </span>
           )}
           {drawn.priority && (

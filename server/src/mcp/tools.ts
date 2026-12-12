@@ -787,6 +787,8 @@ export function tuffServer(
     completed_at?: string | null
     parent_id?: string | null
     labels?: { name: string }[] | null
+    /** Its 👍, counted. */
+    votes?: number | null
   }
   /* The people of a project by name, read once per call: whom a task can be given to. */
   const namesIn = (projectId: string) =>
@@ -809,6 +811,9 @@ export function tuffServer(
       due_on: t.due_on ?? null,
       priority: t.priority ?? null,
       ...(t.labels?.length ? { labels: t.labels.map((l) => l.name) } : {}),
+      /* How many people voted for it, when anybody has — an agent reads
+         the count and never adds to it. */
+      ...(t.votes ? { votes: t.votes } : {}),
       ...(t.completed_at ? { done: true } : {}),
       ...(t.parent_id ? { subtask_of: t.parent_id } : {}),
       url: await url(projectId, 'tasks', t.number),
@@ -933,7 +938,7 @@ export function tuffServer(
    */
   made.list_tasks = server.tool(
     'list_tasks',
-    "A project's tasks as short rows (id, handle, title, list, people, due date, url), a page at a time: pass next_cursor back as cursor for the next page. list_id reads one list in its order, done ones included; without it, the project's open tasks unless include_done. assignee_id keeps one person's tasks. A subtask says subtask_of; read_task reads a task whole.",
+    "A project's tasks as short rows (id, handle, title, list, people, due date, votes when people voted for it, url), a page at a time: pass next_cursor back as cursor for the next page. list_id reads one list in its order, done ones included; without it, the project's open tasks unless include_done. assignee_id keeps one person's tasks. A subtask says subtask_of; read_task reads a task whole.",
     {
       project_id: z.uuid(),
       list_id: z.uuid().optional(),
@@ -1150,7 +1155,7 @@ export function tuffServer(
 
   made.read_task = server.tool(
     'read_task',
-    `One task with its description, subtasks, comments and labels, what it is blocked by and what it blocks, plus the lists of its project and its instructions for agents when it has them. Takes the task id or its handle, like ACM-41. ${BLOCKED_SAID} With stopped, a person asked you to stop working on it: stop, and leave it until somebody mentions you there or gives it to you again. ${CLOCK_SAID}`,
+    `One task with its description, subtasks, comments and labels, its votes (how many people voted for it, and their names), what it is blocked by and what it blocks, plus the lists of its project and its instructions for agents when it has them. Takes the task id or its handle, like ACM-41. ${BLOCKED_SAID} With stopped, a person asked you to stop working on it: stop, and leave it until somebody mentions you there or gives it to you again. ${CLOCK_SAID}`,
     { task: z.string() },
     async ({ task }) => {
       const id = await taskNamed(task)
@@ -1177,7 +1182,9 @@ export function tuffServer(
       const lists = listed.lists.map((l) => ({ id: l.id, name: l.name }))
       /* The local time its work is given in, beside the task. */
       const { work_zone, ...rest } = read as typeof read & { work_zone?: string | null }
-      const opened = { ...read.task, url: await url(read.task.project_id, 'tasks', read.task.number), ...clockOf(work_zone) }
+      /* Its votes by the voters' names: their ids are noise to a model. */
+      const { voter_ids: _voters, ...asked } = read.task as typeof read.task & { voter_ids?: unknown }
+      const opened = { ...asked, url: await url(read.task.project_id, 'tasks', read.task.number), ...clockOf(work_zone) }
       /* Links of its own that open for up to an hour, which a model can hand on. */
       const shown = await attachmentsOf(read)
       const told = toldOf(pointer)

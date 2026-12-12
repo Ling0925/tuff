@@ -6,7 +6,8 @@ import { useWorkingOn } from '../../data/working.js'
 import type { PersonInWorkspace } from '@tracker/shared-schema'
 import { Icon } from '../glyphs.jsx'
 import { Picture } from '../pictureMark.jsx'
-import { type Task, type TaskPicture, given, days, short } from './model.jsx'
+import { type Task, type TaskPicture, given, days, short, votesOf } from './model.jsx'
+import { VotePill } from '../Votes.jsx'
 import { Waiting, waitingSaid } from './waiting.jsx'
 import { RunLine } from './runLine.jsx'
 import { type TasksProps } from '../Tasks.jsx'
@@ -55,11 +56,17 @@ export function cardRenderer({
   patch,
   move,
   setPriority,
+  vote,
+  meId,
+  canVote,
+  sort,
   today,
   parts,
-}: Pick<TasksProps, 'projectId' | 'projectKey' | 'canWrite'> &
-  Pick<TaskData, 'shows' | 'byKey' | 'setOpen' | 'people' | 'lists' | 'cycles' | 'patch' | 'move' | 'setPriority'> &
-  Pick<TaskActions, 'today'> &
+}: Pick<TasksProps, 'projectId' | 'projectKey' | 'canWrite' | 'meId' | 'sort'> &
+  Pick<TaskData, 'shows' | 'byKey' | 'setOpen' | 'people' | 'lists' | 'cycles' | 'patch' | 'move' | 'setPriority' | 'vote'> & {
+    /** `task.vote` here. */
+    canVote: boolean
+  } & Pick<TaskActions, 'today'> &
   Pick<ListShape, 'parts'>) {
   /**
    * A card, written once because it is drawn twice: in the column, and again
@@ -249,6 +256,15 @@ export function cardRenderer({
              people put it. */
           const waits = waitingSaid(t)
           if (waits) chips.push({ node: <Waiting key="wait" said={waits} size={12} /> })
+          /* The 👍 and how many, once it has one — or on every card while
+             the board is ordered by them, so the first vote is one press.
+             A pill already, so not inside another. */
+          if (votesOf(t) > 0 || sort === 'votes') {
+            chips.push({
+              node: <VotePill key="votes" task={t} title={t.title} meId={meId} disabled={!canVote} onVote={(on) => vote(t, on)} />,
+              bare: true,
+            })
+          }
           if (shows.priority) {
             /* Changed where it is read. A chip that only displays makes
                somebody open the task to alter a fact they are already

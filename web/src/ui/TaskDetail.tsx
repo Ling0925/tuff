@@ -7,6 +7,8 @@ import { FACTS, HEADS, MAKE, MORE, SAYS, dayMonthLong, dayFirst, numericDay, day
 import { TASK_DETAIL as W } from '../words/taskDetail.js'
 import type { Changed, TaskData } from './tasks/useTaskData.js'
 import { takenBy, type Task as Row } from './tasks/model.jsx'
+import { TASKS as TASKS_SAID } from '../words/tasks.js'
+import { VotePill, turnedVote, type Voted } from './Votes.jsx'
 import { Waiting, waitingSaid } from './tasks/waiting.jsx'
 import { severalIn } from '../data/several.js'
 import { type PullOnTask, datesInOrder, excerptOf } from '@tracker/shared-schema'
@@ -146,6 +148,7 @@ export function TaskDetail({
   canDelete,
   canMake = false,
   canRemind = false,
+  canVote = false,
   meId,
   lists,
   triageStart,
@@ -186,6 +189,8 @@ export function TaskDetail({
   canMake?: boolean
   /** `task.remind` — a reminder for yourself on it. */
   canRemind?: boolean
+  /** `task.vote` — a 👍 on it. */
+  canVote?: boolean
   meId: string
   /** Where this task can be, which is the whole of its status. */
   lists: Placed[]
@@ -1719,6 +1724,35 @@ export function TaskDetail({
                     />
                   </Fact>
                 )}
+                {/* Its 👍 and who, always here — the one place a vote is never
+                    hidden. Through the list's own write, so the row behind
+                    says the same count at once. */}
+                <Fact chip={chips} snug icon="thumb" label={TASKS_SAID.votesWord} testId="task-votes">
+                  <VotePill
+                    task={task}
+                    title={task.title}
+                    meId={meId}
+                    disabled={!canVote}
+                    onVote={(on) => {
+                      const id = task.id
+                      const had = turnedVote(task, meId, '', task.voter_ids?.includes(meId) ?? false)
+                      const meName = people.find((p) => p.actor_id === meId)?.name ?? ''
+                      const next = turnedVote(task, meId, meName, on)
+                      setTask((t) => (t && t.id === id ? { ...t, ...next } : t))
+                      behind
+                        .write(id, next, () => api<Changed & Voted>(`/tasks/${id}/vote`, { method: on ? 'PUT' : 'DELETE' }))
+                        .then((v) => {
+                          if (typeof v.votes === 'number')
+                            setTask((t) =>
+                              t && t.id === id
+                                ? { ...t, votes: v.votes ?? 0, voter_ids: v.voter_ids ?? [], voter_names: v.voter_names ?? [] }
+                                : t,
+                            )
+                        })
+                        .catch(() => setTask((t) => (t && t.id === id ? { ...t, ...had } : t)))
+                    }}
+                  />
+                </Fact>
                 {/* Only where there are sprints to pick — a project that does not
                 use them should not grow a row of None. */}
                 {cycles.length > 0 && (

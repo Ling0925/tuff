@@ -840,6 +840,9 @@ data class Contract (
     @SerialName("TaskTryRun")
     val taskTryRun: TaskTryRun? = null,
 
+    @SerialName("TaskVoted")
+    val taskVoted: TaskVoted? = null,
+
     @SerialName("TemplateChanged")
     val templateChanged: TemplateChanged? = null,
 
@@ -6208,6 +6211,14 @@ data class TaskInProject (
     @SerialName("updated_at")
     val updatedAt: String? = null,
 
+    @SerialName("voter_ids")
+    val voterIDS: List<String>? = null,
+
+    @SerialName("voter_names")
+    val voterNames: List<String>? = null,
+
+    val votes: Long? = null,
+
     @SerialName("waiting_on")
     val waitingOn: List<String>? = null
 )
@@ -6605,6 +6616,14 @@ data class TaskInDetail (
     @SerialName("updated_at")
     val updatedAt: String? = null,
 
+    @SerialName("voter_ids")
+    val voterIDS: List<String>? = null,
+
+    @SerialName("voter_names")
+    val voterNames: List<String>? = null,
+
+    val votes: Long? = null,
+
     @SerialName("workspace_id")
     val workspaceID: String? = null
 )
@@ -6695,6 +6714,14 @@ data class TaskInList (
 
     @SerialName("updated_at")
     val updatedAt: String? = null,
+
+    @SerialName("voter_ids")
+    val voterIDS: List<String>? = null,
+
+    @SerialName("voter_names")
+    val voterNames: List<String>? = null,
+
+    val votes: Long? = null,
 
     @SerialName("workspace_id")
     val workspaceID: String? = null
@@ -6909,6 +6936,19 @@ data class TaskTemplates (
 @Serializable
 data class TaskTryRun (
     val ok: Boolean
+)
+
+@Serializable
+data class TaskVoted (
+    val task: TaskInProject? = null,
+
+    @SerialName("voter_ids")
+    val voterIDS: List<String>,
+
+    @SerialName("voter_names")
+    val voterNames: List<String>,
+
+    val votes: Long
 )
 
 @Serializable

@@ -24,6 +24,7 @@ import { FROM_HOOK_SAID, fromHookLine, fromHookOf } from '../hookTasks.js'
 import { oneLine } from '../text.js'
 import { origin as originOf } from './access.js'
 import { allowIn, type AuthContext } from '../auth/context.js'
+import { publishTo } from '../realtime.js'
 import { record } from './activity.js'
 import { LINES, doer, linkMentionedObjects, mentionedIds, notify, shortDay, veilDocrefs, type Kind, type Line } from '../notify.js'
 import { addComment, commentCursor, commentsIn, forbidden, isInProject, mayEdit, mayTakeBack, missing, subscribe } from './objects.js'
@@ -337,7 +338,27 @@ const listColumns = (tx: Tx) => tx`
                        join task b on b.id = tb.blocker_id
                        join project bp on bp.id = b.project_id
                        where tb.task_id = t.id and b.deleted_at is null and b.completed_at is null
-                         and bp.deleted_at is null), '[]') as waiting_on`
+                         and bp.deleted_at is null), '[]') as waiting_on,
+             ${voteColumns(tx)}`
+
+/*
+ * The 👍 on a task: how many, who in the order they voted, and their names
+ * beside them. Each read by the key, workspace first,
+ * so a project of ten thousand pays three probes of an index a row. No
+ * backticks in here.
+ */
+const voteColumns = (tx: Tx) => tx`
+             (select count(*)::int from task_vote v
+               where v.workspace_id = t.workspace_id and v.task_id = t.id) as votes,
+             coalesce((select json_agg(v.actor_id order by v.created_at, v.actor_id)
+                       from task_vote v
+                       where v.workspace_id = t.workspace_id and v.task_id = t.id), '[]') as voter_ids,
+             coalesce((select json_agg(a.name order by v.created_at, v.actor_id)
+                       from task_vote v join actor a on a.id = v.actor_id
+                       where v.workspace_id = t.workspace_id and v.task_id = t.id), '[]') as voter_names`
+
+/** How many votes a task has, for the order by them. */
+const voteCount = (tx: Tx) => tx`(select count(*)::int from task_vote v where v.workspace_id = t.workspace_id and v.task_id = t.id)`
 
 /** A file a picture names, as this reader may open it. */
 type Readable = { id: string; key: string; pixel_width: number | null; pixel_height: number | null }
@@ -588,7 +609,7 @@ tasks.get('/projects/:projectId/tasks', async (c) => {
      which is the project's own order across every list. */
   const oneList = c.req.query('list')
   if (oneList !== undefined || c.req.query('by') === 'list') {
-    if (c.req.query('order') === 'created') return c.json({ error: { code: 'invalid' } }, 400)
+    if (c.req.query('order') === 'created' || c.req.query('order') === 'votes') return c.json({ error: { code: 'invalid' } }, 400)
     if (oneList !== undefined && !UUID_RE.test(oneList)) return c.json({ error: { code: 'invalid' } }, 400)
     return byList(c, oneList?.toLowerCase() ?? null)
   }
@@ -601,6 +622,13 @@ tasks.get('/projects/:projectId/tasks', async (c) => {
    */
   const created = c.req.query('order') === 'created'
   const oldest = created && c.req.query('dir') === 'asc'
+  /*
+   * Most votes first, and newest first among the same count — ids are made
+   * in time order, so the order is total; `dir=asc` is the whole of it the
+   * other way round.
+   */
+  const byVotes = c.req.query('order') === 'votes'
+  const fewest = byVotes && c.req.query('dir') === 'asc'
   /* A card's picture, only when asked: a client that does not draw one
      does not pay for finding it. */
   const pictures = c.req.query('pictures') === '1'
@@ -615,7 +643,7 @@ tasks.get('/projects/:projectId/tasks', async (c) => {
    */
   const datedAsked = c.req.query('dated')
   const dated = datedAsked === '1' ? true : datedAsked === '0' ? false : null
-  if (dated !== null && c.req.query('order') === 'created') return c.json({ error: { code: 'invalid' } }, 400)
+  if (dated !== null && (created || byVotes)) return c.json({ error: { code: 'invalid' } }, 400)
   /*
    * `key|id`, and a bare key from an older client still works.
    *
@@ -658,17 +686,27 @@ tasks.get('/projects/:projectId/tasks', async (c) => {
   if (created && at && (!UUID_RE.test(at.id) || !MOMENT_RE.test(at.key))) {
     return c.json({ error: { code: 'invalid' } }, 400)
   }
-  type Row = { id: string; sort_key: string; created_mark?: string } & Pictured & Record<string, unknown>
+  /* By votes it is `count|id`: a count is a small whole number. */
+  if (byVotes && at && (!UUID_RE.test(at.id) || !/^\d{1,9}$/.test(at.key))) {
+    return c.json({ error: { code: 'invalid' } }, 400)
+  }
+  type Row = { id: string; sort_key: string; created_mark?: string; vote_mark?: number } & Pictured & Record<string, unknown>
   const [rows, readable, undated] = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
+    /* `vote_n` is the inner read's own column, and the outer's input. */
     const order = () =>
-      !created
-        ? tx`order by (t.completed_at is not null), t.sort_key, t.id`
-        : oldest
-          ? tx`order by t.created_at, t.id`
-          : tx`order by t.created_at desc, t.id desc`
+      byVotes
+        ? fewest
+          ? tx`order by vote_n, t.id`
+          : tx`order by vote_n desc, t.id desc`
+        : !created
+          ? tx`order by (t.completed_at is not null), t.sort_key, t.id`
+          : oldest
+            ? tx`order by t.created_at, t.id`
+            : tx`order by t.created_at desc, t.id desc`
     const page = await tx<Row[]>`
       select ${listColumns(tx)}
              ${created ? tx`, t.created_at::text as created_mark` : tx``}
+             ${byVotes ? tx`, t.vote_n as vote_mark` : tx``}
              ${pictures ? pictureColumns(tx) : tx``}
       /*
        * The page first, and only then what is read for each row of it.
@@ -679,7 +717,7 @@ tasks.get('/projects/:projectId/tasks', async (c) => {
        * the limit stop early. No backticks in here.
        */
       from (
-        select t.* from task t
+        select t.* ${byVotes ? tx`, ${voteCount(tx)} as vote_n` : tx``} from task t
         where t.project_id = ${c.req.param('projectId')} and t.deleted_at is null
           ${
             dated === null
@@ -691,11 +729,15 @@ tasks.get('/projects/:projectId/tasks', async (c) => {
           ${
             !at
               ? tx``
-              : !created
-                ? tx`and ((t.completed_at is not null), t.sort_key, t.id) > (${at.done}, ${at.key}, ${at.id}::uuid)`
-                : oldest
-                  ? tx`and (t.created_at, t.id) > (${at.key}::text::timestamptz, ${at.id}::uuid)`
-                  : tx`and (t.created_at, t.id) < (${at.key}::text::timestamptz, ${at.id}::uuid)`
+              : byVotes
+                ? fewest
+                  ? tx`and (${voteCount(tx)}, t.id) > (${Number(at.key)}::int, ${at.id}::uuid)`
+                  : tx`and (${voteCount(tx)}, t.id) < (${Number(at.key)}::int, ${at.id}::uuid)`
+                : !created
+                  ? tx`and ((t.completed_at is not null), t.sort_key, t.id) > (${at.done}, ${at.key}, ${at.id}::uuid)`
+                  : oldest
+                    ? tx`and (t.created_at, t.id) > (${at.key}::text::timestamptz, ${at.id}::uuid)`
+                    : tx`and (t.created_at, t.id) < (${at.key}::text::timestamptz, ${at.id}::uuid)`
           }
         ${order()}
         limit ${limit}
@@ -713,7 +755,7 @@ tasks.get('/projects/:projectId/tasks', async (c) => {
   })
   const last = rows[rows.length - 1]
   return c.json({
-    tasks: rows.map(({ created_mark: _mark, ...t }) => (pictures ? withPicture(t, readable, ctx.actorId) : t)),
+    tasks: rows.map(({ created_mark: _mark, vote_mark: _votes, ...t }) => (pictures ? withPicture(t, readable, ctx.actorId) : t)),
     ...(undated !== undefined ? { undated } : {}),
     /*
      * The key and the id, because the key alone is no longer unique here.
@@ -732,9 +774,11 @@ tasks.get('/projects/:projectId/tasks', async (c) => {
      */
     next_cursor:
       rows.length === limit && last
-        ? created
-          ? `${last.created_mark}|${last.id}`
-          : `${last.completed_at ? 'd' : 'o'}:${last.sort_key}|${last.id}`
+        ? byVotes
+          ? `${last.vote_mark}|${last.id}`
+          : created
+            ? `${last.created_mark}|${last.id}`
+            : `${last.completed_at ? 'd' : 'o'}:${last.sort_key}|${last.id}`
         : null,
   })
 })
@@ -1228,7 +1272,8 @@ tasks.get('/tasks/:id', async (c) => {
                )
                select json_agg(json_build_object('id', id, 'number', number, 'title', title)
                                order by depth desc)
-               from up), '[]') as ancestors
+               from up), '[]') as ancestors,
+             ${voteColumns(tx)}
       from task t join actor a on a.id = t.author_id
       where t.id = ${id} and t.deleted_at is null`,
       /*
@@ -2455,6 +2500,59 @@ tasks.delete('/tasks/:id/subscription', async (c) => {
      about it, and a task they cannot see is a task they will not hear about. */
   return c.json({ ok: true })
 })
+
+/* ------------------------------------------------------------------ votes */
+
+/*
+ * A 👍 on a task, and taking it back.
+ *
+ * Whoever can read the task, which its policies say: a task out of sight is
+ * a 404, asked first so a refusal says nothing about whether it exists.
+ * Then `task.vote`, which a token, an agent, and GitHub or an import acting
+ * as somebody never hold — a vote is a person's own press. Once per person:
+ * twice is once, and taking back one that is not there is nothing taken.
+ *
+ * Nobody is told and no line goes in the feed; the project's screens hear
+ * it and read again. The answer is the count and who, and the row as the
+ * list draws it, so the screen settles that one row in place.
+ */
+for (const [verb, on] of [
+  ['put', true],
+  ['delete', false],
+] as const) {
+  tasks[verb]('/tasks/:id/vote', async (c) => {
+    const ctx = c.get('ctx')
+    const id = c.req.param('id')
+    if (!UUID_RE.test(id)) return c.json(missing, 404)
+    const done = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
+      const [t] = await tx<{ project_id: string; workspace_id: string }[]>`
+        select project_id, workspace_id from task where id = ${id} and deleted_at is null`
+      if (!t) return 'missing' as const
+      if (!allowIn(ctx, 'task.vote', t.project_id)) return 'forbidden' as const
+      if (on)
+        await tx`
+          insert into task_vote (workspace_id, task_id, actor_id)
+          values (${t.workspace_id}, ${id}, ${ctx.actorId})
+          on conflict do nothing`
+      else
+        await tx`
+          delete from task_vote
+          where workspace_id = ${t.workspace_id} and task_id = ${id} and actor_id = ${ctx.actorId}`
+      const [row] = await listRows(tx, ctx.actorId, { ids: [id] })
+      if (!row) return 'missing' as const
+      await publishTo(tx, [`project:${t.project_id}`], 'task.vote', {
+        object_type: 'task',
+        object_id: id,
+        actor_id: ctx.actorId,
+        tab: ctx.tab ?? null,
+      })
+      return row
+    })
+    if (done === 'missing') return c.json(missing, 404)
+    if (done === 'forbidden') return c.json(forbidden, 403)
+    return c.json({ votes: done.votes, voter_ids: done.voter_ids, voter_names: done.voter_names, task: done })
+  })
+}
 
 /* ------------------------------------------------------------- remind me */
 

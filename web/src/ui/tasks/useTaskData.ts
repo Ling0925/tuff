@@ -6,7 +6,8 @@ import { useWide, usePhone, holdUntilMoved, type Priority, whoOf } from '../kit.
 import { seen } from '../TaskDetail.jsx'
 import { recall, remember } from '../../data/memory.js'
 import { numbered } from '../../data/route.js'
-import { type Task, type List, inOrder, takenBy, viewOf } from './model.jsx'
+import { type Task, type List, inOrder, takenBy, viewOf, holdVotes, onVotesLetGo } from './model.jsx'
+import { turnedVote } from '../Votes.jsx'
 import { severalIn } from '../../data/several.js'
 import { isoOf } from './timeline/scale.js'
 import { spanOf } from './calendar/month.js'
@@ -1048,6 +1049,30 @@ export function useTaskData({
     void patch(t.id, { priority: to }, { priority: to })
   }
 
+  /*
+   * A 👍 on, or taken back. The count and the pill
+   * change at once and the request follows, through the same write every
+   * edit here goes through: refused, it is put back; answered, the row the
+   * server sends settles in place.
+   *
+   * Ordered by votes, the order is held first, so the row just pressed
+   * stays under the pointer that pressed it — "Nothing moves under the
+   * pointer". It settles when the pointer leaves the list.
+   */
+  const vote = useCallback(
+    (t: Task, on: boolean) => {
+      if (sort === 'votes') holdVotes(tasks ?? [])
+      const meName = people.find((p) => p.actor_id === meId)?.name ?? ''
+      void write(t.id, turnedVote(t, meId, meName, on), () => api<Changed>(`/tasks/${t.id}/vote`, { method: on ? 'PUT' : 'DELETE' })).catch(
+        () => {},
+      )
+    },
+    [sort, tasks, people, meId, write],
+  )
+  /* Let go of a held order, and every drawing sorts again — the list's, the
+     board's columns and the people's, each from the rows. */
+  useEffect(() => onVotesLetGo(() => setTasks((prev) => (prev ? [...prev] : prev))), [])
+
   /**
    * The board's columns, and what the menu above them decided.
    *
@@ -1157,6 +1182,7 @@ export function useTaskData({
     taskWhat,
     move,
     setPriority,
+    vote,
     fitsWho,
     fitsLabels,
     byColumn,

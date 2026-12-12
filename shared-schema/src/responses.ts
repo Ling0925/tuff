@@ -277,6 +277,18 @@ export const ProjectInList = Project.partial({
     .optional(),
 })
 
+/**
+ * The 👍 on a task. How many, who in the order they
+ * voted, and their names beside them, as a reaction says its `actors` and
+ * `names`. On every task a list, a write or `GET /api/tasks/:id` answers;
+ * optional, so an answer from a server before migration 486 decodes.
+ */
+const TaskVoteFields = {
+  votes: z.number().int().optional(),
+  voter_ids: z.array(Uuid).optional(),
+  voter_names: z.array(z.string()).optional(),
+}
+
 /** A task as a list answers it: the row, with the names it is read beside. */
 export const TaskInList = Task.partial({
   created_at: true,
@@ -286,6 +298,7 @@ export const TaskInList = Task.partial({
 }).extend({
   author_name: z.string().optional(),
   author_avatar_url: SignedLink.nullable().optional(),
+  ...TaskVoteFields,
 })
 
 /** A message, with its author's face — `docs/specs/avatar.md`. */
@@ -1056,6 +1069,7 @@ export const TaskInProject = z.object({
   repeat_at: RepeatAt.nullable().optional(),
   repeat_by: Uuid.nullable().optional(),
   repeat_run_at: z.string().nullable().optional(),
+  ...TaskVoteFields,
 })
 /** One *blocked by* between two tasks of a project: `task_id` waits on
  *  `blocked_by`. */
@@ -1372,6 +1386,7 @@ export const TaskInDetail = Task.partial({
   /** The sprint it is in. */
   cycle_id: Uuid.nullable().optional(),
   decided_at: z.string().nullable().optional(),
+  ...TaskVoteFields,
 })
 
 /** Time logged on something, with who logged it. */
@@ -3469,6 +3484,15 @@ export const TaskChanged = z.object({
   waking: z.array(AgentWaking).optional(),
   /** Its parts, when it moved to another list and took them along. */
   parts: z.array(TaskInProject).optional(),
+})
+
+/** `PUT` and `DELETE /api/tasks/:id/vote`: the task's 👍 after yours went on
+    or came off, and the task as the project's list draws it. */
+export const TaskVoted = z.object({
+  votes: z.number().int(),
+  voter_ids: z.array(Uuid),
+  voter_names: z.array(z.string()),
+  task: TaskInProject.optional(),
 })
 
 /** `POST /api/tasks/:id/run`: the agents on a task with a time woken now,
