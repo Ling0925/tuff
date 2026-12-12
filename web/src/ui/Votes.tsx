@@ -69,7 +69,13 @@ export function VotePill({
     soon.current = null
     setTip(null)
   }
-  useEffect(() => away, [])
+  /* Unmounted: the beat stops, so no tip is set on a row that is gone. */
+  useEffect(
+    () => () => {
+      if (soon.current) clearTimeout(soon.current)
+    },
+    [],
+  )
   useEffect(() => {
     if (!tip || tip.on) return
     const f = requestAnimationFrame(() => setTip((t) => t && { ...t, on: true }))

@@ -1211,7 +1211,11 @@ test('a short Agenda still steps: › again and again goes on from where it stan
     localStorage.setItem(`calendar-show:${p.id}`, 'both')
     localStorage.setItem(`calendar-scale:${p.id}`, 'agenda')
     for (const by of [1, 8, 15])
-      await fetch(`/api/projects/${p.id}/tasks`, { method: 'POST', headers: h, body: JSON.stringify({ title: `Due in ${by}`, due_on: day(by) }) })
+      await fetch(`/api/projects/${p.id}/tasks`, {
+        method: 'POST',
+        headers: h,
+        body: JSON.stringify({ title: `Due in ${by}`, due_on: day(by) }),
+      })
     return { slug: p.slug, days: [day(1), day(8), day(15)] }
   }, Date.now())
   await page.goto(`/${ws}/${made.slug}/calendar`)
