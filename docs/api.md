@@ -953,7 +953,8 @@ workspace's prefix and never named in the database; `app_url` `same`,
 value itself; `database.current` whether the newest migration of this
 build is in `schema_migration`. Whether the websocket reaches is the
 browser's to find out: the screen opens `/ws/me` and closes it before
-signing in.
+signing in. Both are security definers with `search_path = public, pg_temp`
+(migration 491).
 
 **Mail set up from the screen** (migration 301). `instance_mail` holds one row: `via` (`smtp` or
 `resend`), `smtp_host`, `smtp_port` (25, 465, 587 or 2525 only),

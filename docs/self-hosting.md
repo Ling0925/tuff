@@ -410,6 +410,9 @@ Everything else goes out only once you set it up:
 And to addresses that people on your server give it:
 
 - links posted in chat, read for a preview, as `TuffBot/1.0 (+APP_URL)`;
+- the GitLab or Gitea a project is linked to — gitlab.com or your own —
+  with the token pasted there, to read the repository and add or remove
+  its webhook (`CODE_HOSTS_ALLOW_PRIVATE=1` lets it be on your network);
 - a project's webhooks, and a Claude Code routine's URL on
   `api.anthropic.com` when an agent is one;
 - the push service a browser names when somebody turns on notifications;
