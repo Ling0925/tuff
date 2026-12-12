@@ -4759,6 +4759,28 @@ server. A link whose person may no longer edit the project stops
 (`forge_link.stopped_at`, `stopped_why`) and moves nothing more; it is
 disconnected and connected again by whoever takes it over.
 
+**When a link stops, and what it keeps** (migration 490). A stopped link
+keeps no token and no secret: `token_enc` and `secret_enc` are cleared in
+the statement that stops it, so its deliveries are `403` and disconnecting
+it later has nothing to take the webhook off with.
+- The worker finds its person may no longer edit the project:
+  `forge_link_stop` stops it (`stopped_why` `linker`) and hands the sealed
+  token back once, and the worker removes the webhook from the host with it,
+  best effort, through `askHost`.
+- Its person is removed from the workspace or leaves it
+  (`workspace_member_end`), or deletes their account (`account_deletion`,
+  in every workspace they stay a name in): stopped as `linker_removed`,
+  cleared in the database at once. The webhook is left on the host.
+- An account's previous holder put out (`before_proof_held`): stopped as `linker_unproved`, as
+  their GitHub and Slack links are. The token is kept, so a project admin's
+  disconnect can still take the webhook off.
+- The workspace deleted (`workspace_deletion`): stopped as
+  `workspace_deleted` and gone (`deleted_at`), which clears both columns.
+  `forge_hook_secret`, `forge_event_put` and `forge_route` answer nothing
+  for a link in a deleted workspace, whatever its row says.
+
+`stopped_why` is a free word, not an enum, and is not in any answer yet.
+
 **Where a host may be.** `base_url` is asked through one guard
 (`askHost`, `server/src/outbound.ts`): https only, no user or password in
 the address, no redirect followed, fifteen seconds and a megabyte at most,
@@ -4775,7 +4797,9 @@ may link the same repository with its own webhook and secret),
 the application cannot read: written by `forge_event_put` once
 `forge_hook_secret` has given the door the secret to check, and worked by
 the worker's `forge_events_claim`, `forge_event_done`,
-`forge_events_clear`, `forge_route` and `forge_link_stop`. Disconnecting is
+`forge_events_clear`, `forge_route` and `forge_link_stop` (which returns
+`(host, base_url, repo_id, repo_name, hook_id, token_enc)` for the link it
+stopped, nothing for one already stopped or gone). Disconnecting is
 `forge_link_let_go`, which clears `token_enc` and `secret_enc` (a trigger
 clears them on any `deleted_at`). Every row carries `workspace_id` and is
 read under the same policy as the project's other rows; a project deleted

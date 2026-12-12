@@ -218,6 +218,14 @@ export function neverAsked(ip: string): boolean {
     if (w.slice(0, 5).every((x) => x === 0) && (w[5] === 0xffff || w[5] === 0) && (w[6] || w[7])) {
       return neverAsked(`${w[6]! >> 8}.${w[6]! & 255}.${w[7]! >> 8}.${w[7]! & 255}`)
     }
+    /* NAT64's well-known prefix, 64:ff9b::/96, carries an IPv4 address in
+       its last two words, and 6to4, 2002::/16, in its second and third: a
+       gateway that translates either reaches the address carried, so it is
+       judged as that address is. */
+    if (w[0] === 0x64 && w[1] === 0xff9b && w.slice(2, 6).every((x) => x === 0)) {
+      return neverAsked(`${w[6]! >> 8}.${w[6]! & 255}.${w[7]! >> 8}.${w[7]! & 255}`)
+    }
+    if (w[0] === 0x2002) return neverAsked(`${w[1]! >> 8}.${w[1]! & 255}.${w[2]! >> 8}.${w[2]! & 255}`)
     if (w.every((x) => x === 0)) return true
     if ((w[0]! & 0xffc0) === 0xfe80) return true
     if ((w[0]! & 0xff00) === 0xff00) return true

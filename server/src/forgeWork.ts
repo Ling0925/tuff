@@ -2,6 +2,7 @@ import { v7 as uuidv7 } from 'uuid'
 import { can, DEFAULT_SETTINGS, type Role } from '@tracker/shared-schema'
 import { asWorker, withActor, withoutActor, type Tx } from './db.js'
 import { issueAccessToken } from './auth/tokens.js'
+import { open } from './auth/seal.js'
 import { app } from './http/routes.js'
 import { fromInside } from './http/limits.js'
 import { forwardTo, handlesIn, type ChangeFact, type ChecksFact, type Fact, type Host, type PushFact } from './forge.js'
@@ -144,7 +145,7 @@ async function apply(e: Event): Promise<void> {
     return
   }
   if (!(await linkerMay(r.linked_by, r.workspace_id, r.project_id))) {
-    await asWorker((tx) => tx`select forge_link_stop(${r.link_id}, ${'linker'})`)
+    await stop(r.link_id, 'linker')
     console.log(`forge: link ${r.link_id} stopped, its person can no longer act there`)
     return
   }
@@ -153,6 +154,24 @@ async function apply(e: Event): Promise<void> {
     else if (f.kind === 'checks') await checks(r, f)
     else if (f.kind === 'push') await push(r, f)
   }
+}
+
+type Stopped = { host: Host; base_url: string; repo_id: string; repo_name: string; hook_id: string | null; token_enc: string | null }
+
+/**
+ * A link stopped: its token and secret forgotten in the same statement
+ * (`forge_link_stop`), and the webhook taken off the host once with the
+ * token handed back on the way out — best effort, through `askHost` as
+ * every call to a host is. A host that does not answer keeps the webhook,
+ * and what it sends is refused here from now on.
+ */
+async function stop(link: string, why: string): Promise<void> {
+  const [gone] = await asWorker((tx) => tx<Stopped[]>`select * from forge_link_stop(${link}, ${why})`)
+  const token = open('forge', gone?.token_enc ?? null)
+  if (!gone || !gone.hook_id || !token) return
+  await PROVIDERS[gone.host]
+    .unhook(gone.base_url, { id: Number(gone.repo_id), name: gone.repo_name }, token, Number(gone.hook_id))
+    .catch(() => console.log(`forge: the webhook on ${gone.host} was not taken off; its deliveries are refused here`))
 }
 
 async function change(r: Routed, f: ChangeFact): Promise<void> {

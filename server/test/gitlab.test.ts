@@ -12,6 +12,7 @@ const { reach, addressOf } = await import('../src/forges/reach.js')
 const { askHost, hostAddressAllowed } = await import('../src/outbound.js')
 const { gitlab } = await import('../src/forges/gitlab.js')
 const { gitea } = await import('../src/forges/gitea.js')
+const { seal } = await import('../src/auth/seal.js')
 const { addPerson, alone, asTableOwner, closeDb, makeOwner, makeProject } = await import('./helpers.js')
 
 /*
@@ -666,9 +667,14 @@ test('the link stops when its person may no longer act on the project', async ()
   await api(s.token, `/projects/${s.project}/forge`, { method: 'DELETE' })
   const admin = await addPerson(s.ctx, s.workspaceId, 'member', [s.project], ['task.create', 'manage'])
   const linkId = uuidv7()
+  /* With a token and a webhook on the fake GitLab, as a link made by a press has. */
+  const hook: Hook = { id: hooks.length + 1, host: 'gitlab', repo: s.repo.path, url: `x/${linkId}`, secret: 'x', gone: false }
+  hooks.push(hook)
   await asTableOwner()`
-    insert into forge_link (id, workspace_id, project_id, host, base_url, repo_id, repo_name, web_url, private, linked_by, secret_enc)
-    values (${linkId}, ${s.workspaceId}, ${s.project}, 'gitlab', ${base}, ${s.repo.id}, ${s.repo.path}, ${base}, true, ${admin.actorId}, 'x')`
+    insert into forge_link (id, workspace_id, project_id, host, base_url, repo_id, repo_name, web_url, private, linked_by,
+                            hook_id, token_enc, secret_enc)
+    values (${linkId}, ${s.workspaceId}, ${s.project}, 'gitlab', ${base}, ${s.repo.id}, ${s.repo.path}, ${base}, true, ${admin.actorId},
+            ${hook.id}, ${seal('forge', TOKEN)}, ${seal('forge', 'x')})`
   await asTableOwner()`update project_member set deleted_at = now() where project_id = ${s.project} and actor_id = ${admin.actorId}`
   await asTableOwner()`
     insert into forge_event (id, link_id, event, payload)
@@ -676,8 +682,109 @@ test('the link stops when its person may no longer act on the project', async ()
             ${asTableOwner().json(mergeRequest(s.repo.id, { title: `x ${s.handle}`, action: 'open' }) as never)})`
   await applied()
   assert.equal(await s.listOf(), s.lists.backlog)
-  const [link] = await asTableOwner()<{ stopped: boolean }[]>`select stopped_at is not null as stopped from forge_link where id = ${linkId}`
-  assert.equal(link!.stopped, true)
+  const [link] = await asTableOwner()<{ stopped: boolean; token_enc: string | null; secret_enc: string | null }[]>`
+    select stopped_at is not null as stopped, token_enc, secret_enc from forge_link where id = ${linkId}`
+  assert.deepEqual({ ...link }, { stopped: true, token_enc: null, secret_enc: null }, 'stopped, and keeps no token')
+  assert.equal(hook.gone, true, 'the webhook was taken off GitLab with the token, once, on the way out')
+})
+
+/** A link made by somebody other than the owner, with a token, a secret the test knows, and a webhook on the fake. */
+async function linkedBy(s: Awaited<ReturnType<typeof setUp>>, actor: string, repo = newRepo('gitlab')) {
+  const id = uuidv7()
+  const secret = `secret-${id}`
+  const hook: Hook = { id: hooks.length + 1, host: 'gitlab', repo: repo.path, url: `x/${id}`, secret, gone: false }
+  hooks.push(hook)
+  await asTableOwner()`
+    insert into forge_link (id, workspace_id, project_id, host, base_url, repo_id, repo_name, web_url, private, linked_by,
+                            hook_id, token_enc, secret_enc)
+    values (${id}, ${s.workspaceId}, ${s.project}, 'gitlab', ${base}, ${repo.id}, ${repo.path}, ${base}, true, ${actor},
+            ${hook.id}, ${seal('forge', TOKEN)}, ${seal('forge', secret)})`
+  const state = async () =>
+    (
+      await asTableOwner()<{ stopped: boolean; why: string | null; gone: boolean; token_enc: string | null; secret_enc: string | null }[]>`
+      select stopped_at is not null as stopped, stopped_why as why, deleted_at is not null as gone, token_enc, secret_enc
+      from forge_link where id = ${id}`
+    )[0]!
+  const deliver = () => fromGitlab(`/hooks/gitlab/${id}`, 'Merge Request Hook', mergeRequest(repo.id), secret)
+  return { id, secret, hook, repo, state, deliver }
+}
+
+test('a linker taken out of the workspace: the link stops, and the token and secret are forgotten at once', async () => {
+  onTheLan()
+  const s = await setUp()
+  const admin = await addPerson(s.ctx, s.workspaceId, 'member', [s.project], ['task.create', 'manage'])
+  const l = await linkedBy(s, admin.actorId)
+  assert.equal((await l.deliver()).status, 202, 'live before')
+  assert.equal(
+    await withActor(
+      s.ctx.actorId,
+      s.workspaceId,
+      async (tx) => (await tx<{ ok: boolean }[]>`select remove_from_workspace(${admin.actorId}) as ok`)[0]!.ok,
+    ),
+    true,
+  )
+  assert.deepEqual({ ...(await l.state()) }, { stopped: true, why: 'linker_removed', gone: false, token_enc: null, secret_enc: null })
+  assert.equal((await l.deliver()).status, 403)
+  // Taken out in the database alone: the webhook is left on the host, refused here.
+  assert.equal(l.hook.gone, false)
+})
+
+test('an account deleted: the links it made stop, where it is a member and where it had already gone', async () => {
+  onTheLan()
+  const s = await setUp()
+  const join = async () => {
+    const person = await makeOwner()
+    await asTableOwner()`
+      insert into membership (id, workspace_id, actor_id, role, joined_at)
+      values (${uuidv7()}, ${s.workspaceId}, ${person.ctx.actorId}, 'member', now())`
+    await asTableOwner()`
+      insert into project_member (id, workspace_id, project_id, actor_id, added_by, rights)
+      values (${uuidv7()}, ${s.workspaceId}, ${s.project}, ${person.ctx.actorId}, ${s.ctx.actorId}, ${['task.create', 'manage']})`
+    return person.ctx.actorId
+  }
+  const stopped = { stopped: true, why: 'linker_removed', gone: false, token_enc: null, secret_enc: null }
+  for (const gone of [false, true]) {
+    const actor = await join()
+    const l = await linkedBy(s, actor)
+    /* Out of the workspace already, as somebody who left before this was
+       written was: the link still holds the token they gave. */
+    if (gone) await asTableOwner()`update membership set deleted_at = now() where workspace_id = ${s.workspaceId} and actor_id = ${actor}`
+    const [r] = await asTableOwner()<{ answer: { ok: boolean } }[]>`select account_deletion(${actor}, false) as answer`
+    assert.equal(r!.answer.ok, true)
+    assert.deepEqual({ ...(await l.state()) }, stopped, gone ? 'gone before' : 'a member')
+    assert.equal((await l.deliver()).status, 403)
+    // The next one on a project without a link.
+    await asTableOwner()`update forge_link set deleted_at = now() where id = ${l.id}`
+  }
+  // A dry run changes nothing.
+  const actor = await join()
+  const l = await linkedBy(s, actor)
+  await asTableOwner()`select account_deletion(${actor}, true)`
+  assert.equal((await l.state()).stopped, false)
+  assert.notEqual((await l.state()).token_enc, null)
+})
+
+test('a workspace deleted: its links go with their token and secret, and the door refuses their deliveries', async () => {
+  const s = await connected('gitlab')
+  assert.equal((await fromGitlab(s.path, 'Merge Request Hook', mergeRequest(s.repo.id), s.hook.secret)).status, 202, 'live before')
+  const [r] = await withActor(
+    s.ctx.actorId,
+    s.workspaceId,
+    (tx) => tx<{ answer: { ok: boolean } }[]>`select delete_workspace(false) as answer`,
+  )
+  assert.equal(r!.answer.ok, true)
+  const [row] = await asTableOwner()<{ why: string | null; gone: boolean; token_enc: string | null; secret_enc: string | null }[]>`
+    select stopped_why as why, deleted_at is not null as gone, token_enc, secret_enc from forge_link where project_id = ${s.project}`
+  assert.deepEqual({ ...row }, { why: 'workspace_deleted', gone: true, token_enc: null, secret_enc: null })
+  assert.equal((await fromGitlab(s.path, 'Merge Request Hook', mergeRequest(s.repo.id), s.hook.secret)).status, 403)
+
+  // And a link whose own row still stands is refused too, once its workspace is deleted.
+  const t = await connected('gitlab')
+  await asTableOwner()`update workspace set deleted_at = now() where id = ${t.workspaceId}`
+  assert.equal((await fromGitlab(t.path, 'Merge Request Hook', mergeRequest(t.repo.id), t.hook.secret)).status, 403)
+  const { asWorker } = await import('../src/db.js')
+  const linkId = t.path.split('/').pop()!
+  assert.equal((await asWorker((tx) => tx`select * from forge_route(${linkId})`)).length, 0)
 })
 
 test('the providers read the documented payloads', () => {
