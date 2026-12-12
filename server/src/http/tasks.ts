@@ -1241,6 +1241,7 @@ tasks.get('/tasks/:id', async (c) => {
       waking,
       hook,
       pauses,
+      changes,
     ] = await Promise.all([
       tx`
       select t.*, a.name as author_name,
@@ -1404,6 +1405,17 @@ tasks.get('/tasks/:id', async (c) => {
       /* The agents a person paused on it, and whether the reader may let
          each continue. As the reader. */
       pausesOn(tx, ctx, id),
+      /* The merge and pull requests on GitLab or Gitea that name it.
+         Newest first, as the reader. */
+      tx`
+      select l.host, c.number, c.title, c.url, c.state, c.draft, c.review, c.checks,
+             c.author_login, c.head_ref, ct.closes, l.repo_name
+      from forge_change_task ct
+      join forge_change c on c.id = ct.change_id
+      join forge_link l on l.id = c.link_id
+      where ct.task_id = ${id}
+      order by c.updated_at desc
+      limit 20`,
     ])
     const [whole] = found
     if (!whole) return null
@@ -1471,6 +1483,7 @@ tasks.get('/tasks/:id', async (c) => {
         issue: issue[0] ? { ...issue[0], url: `https://github.com/${issue[0].repo_name}/issues/${issue[0].number}` } : null,
       },
       from_hook: hook,
+      forge: { changes },
     }
   })
   if (!row) return c.json(missing, 404)

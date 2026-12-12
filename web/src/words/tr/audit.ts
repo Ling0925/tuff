@@ -24,6 +24,8 @@ export const AUDIT: Words<typeof en.AUDIT> = {
   couldNotLoad: 'Denetim kaydı yüklenemedi. Tekrar deneyin.',
   viaAgent: 'yapay zekâ ajanıyla',
   viaGithub: 'GitHub’dan',
+  viaGitlab: 'GitLab’dan',
+  viaGitea: 'Gitea’dan',
   removed: (who: string, them: string) => `${who}, ${them} adlı kişiyi çalışma alanından çıkardı`,
   rightsChanged: (who: string, them: string) => `${who}, ${them} için çalışma alanındaki yetkileri değiştirdi`,
   projectRights: (who: string, them: string, project: string) => `${who}, ${them} için yetkileri değiştirdi (proje: ${project})`,

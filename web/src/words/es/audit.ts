@@ -22,6 +22,8 @@ export const AUDIT: Words<typeof en.AUDIT> = {
   couldNotLoad: 'No se pudo cargar el registro de auditoría. Inténtalo de nuevo.',
   viaAgent: 'a través de un agente de IA',
   viaGithub: 'desde GitHub',
+  viaGitlab: 'desde GitLab',
+  viaGitea: 'desde Gitea',
   removed: (who: string, them: string) => `${who} quitó a ${them} del espacio de trabajo`,
   rightsChanged: (who: string, them: string) => `${who} cambió lo que ${them} puede hacer en el espacio de trabajo`,
   projectRights: (who: string, them: string, project: string) => `${who} cambió lo que ${them} puede hacer en ${project}`,

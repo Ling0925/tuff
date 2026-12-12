@@ -22,6 +22,8 @@ export const AUDIT: Words<typeof en.AUDIT> = {
   couldNotLoad: 'Tidak dapat memuat log audit. Coba lagi.',
   viaAgent: 'melalui agen AI',
   viaGithub: 'dari GitHub',
+  viaGitlab: 'dari GitLab',
+  viaGitea: 'dari Gitea',
   removed: (who: string, them: string) => `${who} mengeluarkan ${them} dari ruang kerja`,
   rightsChanged: (who: string, them: string) => `${who} mengubah hak ${them} di ruang kerja`,
   projectRights: (who: string, them: string, project: string) => `${who} mengubah hak ${them} di ${project}`,

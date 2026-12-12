@@ -317,7 +317,15 @@ export function AuditLog({
               const heading = at === 0 || dayOf(rows[at - 1]!.at) !== dayOf(e.at) ? dayOf(e.at) : null
               const where = [
                 time(new Date(e.at), { hour: '2-digit', page: true }),
-                e.origin === 'mcp' ? W.viaAgent : e.origin === 'github' ? W.viaGithub : null,
+                e.origin === 'mcp'
+                  ? W.viaAgent
+                  : e.origin === 'github'
+                    ? W.viaGithub
+                    : e.origin === 'gitlab'
+                      ? W.viaGitlab
+                      : e.origin === 'gitea'
+                        ? W.viaGitea
+                        : null,
                 device(e.user_agent),
                 e.ip,
               ].filter(Boolean)

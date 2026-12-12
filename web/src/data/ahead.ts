@@ -115,6 +115,7 @@ export const projectSettingsReads = (id: string, can: string[]) => [
   `/projects/${id}/ai-budget`,
   '/github',
   `/projects/${id}/github`,
+  `/projects/${id}/forge`,
   '/slack',
   `/projects/${id}/slack`,
   `/projects/${id}/feedback`,

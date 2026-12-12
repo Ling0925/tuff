@@ -22,6 +22,8 @@ export const AUDIT: Words<typeof en.AUDIT> = {
   couldNotLoad: '无法加载审计日志，请重试。',
   viaAgent: '通过 AI 智能体',
   viaGithub: '来自 GitHub',
+  viaGitlab: '来自 GitLab',
+  viaGitea: '来自 Gitea',
   removed: (who: string, them: string) => `${who} 将 ${them} 移出了工作区`,
   rightsChanged: (who: string, them: string) => `${who} 更改了 ${them} 在工作区中的权限`,
   projectRights: (who: string, them: string, project: string) => `${who} 更改了 ${them} 在 ${project} 中的权限`,

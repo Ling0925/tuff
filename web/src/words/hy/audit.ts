@@ -22,6 +22,8 @@ export const AUDIT: Words<typeof en.AUDIT> = {
   couldNotLoad: 'Չհաջողվեց բեռնել աուդիտի մատյանը։ Նորից փորձեք։',
   viaAgent: 'ԱԲ գործակալի միջոցով',
   viaGithub: 'GitHub-ից',
+  viaGitlab: 'GitLab-ից',
+  viaGitea: 'Gitea-ից',
   removed: (who: string, them: string) => `${who} հեռացրեց աշխատանքային տարածքից՝ ${them}`,
   rightsChanged: (who: string, them: string) => `${who} փոխեց աշխատանքային տարածքում իրավունքները՝ ${them}`,
   projectRights: (who: string, them: string, project: string) => `${who} փոխեց իրավունքները «${project}» նախագծում՝ ${them}`,

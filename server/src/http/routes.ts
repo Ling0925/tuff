@@ -95,6 +95,7 @@ import { instanceApi } from './instance.js'
 import { serverVersion } from '../updates.js'
 import { feedback, feedbackPublic } from './feedback.js'
 import { githubApi, githubHooks, githubReturns } from './github.js'
+import { forgeApi, forgeHooks } from './forge.js'
 import { incomingHooks, roomHooks } from './hooks.js'
 import { slackApi, slackHooks, slackReturns } from './slack.js'
 import { watching } from '../watchdog.js'
@@ -297,6 +298,10 @@ app.use('/auth/*', authLimit)
    signature is checked: bounded at what GitHub may send (25 MB), not left
    open. */
 app.use('/hooks/*', bodyLimit({ maxSize: 25 * 1024 * 1024 }))
+/* GitLab's and Gitea's deliveries: a push carries twenty commits at most,
+   a merge request a few kilobytes. */
+app.use('/hooks/gitlab/*', bodyLimit({ maxSize: 5 * 1024 * 1024 }))
+app.use('/hooks/gitea/*', bodyLimit({ maxSize: 5 * 1024 * 1024 }))
 /* Slack's events are a few kilobytes. */
 app.use('/hooks/slack', bodyLimit({ maxSize: 1024 * 1024 }))
 /* A room's incoming webhook takes what Slack's does, a few kilobytes and
@@ -1428,6 +1433,7 @@ app.route('/api', password)
 app.route('/api', ownership)
 app.route('/api', oauthApi)
 app.route('/api', githubApi)
+app.route('/api', forgeApi)
 app.route('/api', slackApi)
 app.route('/api', feedback)
 /* Your own server's owner screen — 404 on the service. */
@@ -1435,6 +1441,7 @@ app.route('/api', instanceApi)
 /* What only the edition has, signed in, if anything. `edition.ts`. */
 edition.api(app)
 app.route('/', githubHooks)
+app.route('/', forgeHooks)
 app.route('/', incomingHooks)
 app.route('/', slackHooks)
 app.route('/', oauth)

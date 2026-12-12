@@ -144,6 +144,9 @@ data class Contract (
     @SerialName("Brand")
     val brand: Brand? = null,
 
+    @SerialName("ChangeOnTask")
+    val changeOnTask: ChangeOnTask? = null,
+
     @SerialName("Comment")
     val comment: Comment? = null,
 
@@ -269,6 +272,12 @@ data class Contract (
 
     @SerialName("ForAgentsChanged")
     val forAgentsChanged: ForAgentsChanged? = null,
+
+    @SerialName("ForgeConnected")
+    val forgeConnected: ForgeConnected? = null,
+
+    @SerialName("ForgeLink")
+    val forgeLink: ForgeLink? = null,
 
     @SerialName("GifKey")
     val gifKey: GIFKey? = null,
@@ -521,6 +530,9 @@ data class Contract (
 
     @SerialName("ProjectBin")
     val projectBin: ProjectBin? = null,
+
+    @SerialName("ProjectForge")
+    val projectForge: ProjectForge? = null,
 
     @SerialName("ProjectGithub")
     val projectGithub: ProjectGithub? = null,
@@ -975,7 +987,9 @@ data class ActivityEvent (
 @Serializable
 enum class Origin(val value: String) {
     @SerialName("android") Android("android"),
+    @SerialName("gitea") Gitea("gitea"),
     @SerialName("github") Github("github"),
+    @SerialName("gitlab") Gitlab("gitlab"),
     @SerialName("import") Import("import"),
     @SerialName("ios") Ios("ios"),
     @SerialName("mcp") MCP("mcp"),
@@ -1863,6 +1877,30 @@ data class Brand (
     val markTint: Long,
 
     val name: String
+)
+
+@Serializable
+data class ChangeOnTask (
+    @SerialName("author_login")
+    val authorLogin: String? = null,
+
+    val checks: String? = null,
+    val closes: Boolean,
+    val draft: Boolean,
+
+    @SerialName("head_ref")
+    val headRef: String? = null,
+
+    val host: String,
+    val number: Long,
+
+    @SerialName("repo_name")
+    val repoName: String,
+
+    val review: String? = null,
+    val state: String,
+    val title: String,
+    val url: String
 )
 
 @Serializable
@@ -3009,6 +3047,45 @@ data class ForAgentsChanged (
     val main: Boolean? = null,
     val ok: Boolean,
     val replaced: String? = null
+)
+
+@Serializable
+data class ForgeConnected (
+    val host: String,
+
+    @SerialName("repo_name")
+    val repoName: String,
+
+    @SerialName("web_url")
+    val webURL: String
+)
+
+@Serializable
+data class ForgeLink (
+    @SerialName("base_url")
+    val baseURL: String,
+
+    @SerialName("created_at")
+    val createdAt: String,
+
+    val host: String,
+
+    @SerialName("linked_by")
+    val linkedBy: String,
+
+    @SerialName("linked_by_name")
+    val linkedByName: String,
+
+    val private: Boolean,
+
+    @SerialName("repo_name")
+    val repoName: String,
+
+    @SerialName("stopped_at")
+    val stoppedAt: String? = null,
+
+    @SerialName("web_url")
+    val webURL: String
 )
 
 @Serializable
@@ -4921,6 +4998,12 @@ data class ProjectInBin (
 )
 
 @Serializable
+data class ProjectForge (
+    val github: Boolean,
+    val link: ForgeLink? = null
+)
+
+@Serializable
 data class ProjectGithub (
     val link: GithubLink? = null
 )
@@ -6816,6 +6899,7 @@ data class TaskRead (
     val displays: Map<String, String>? = null,
     val feedback: Feedback? = null,
     val files: Map<String, String>? = null,
+    val forge: Forge? = null,
 
     @SerialName("from_hook")
     val fromHook: TaskFromHook? = null,
@@ -6841,6 +6925,11 @@ data class TaskRead (
 @Serializable
 data class Feedback (
     val email: String? = null
+)
+
+@Serializable
+data class Forge (
+    val changes: List<ChangeOnTask>
 )
 
 @Serializable

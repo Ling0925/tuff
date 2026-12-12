@@ -351,6 +351,24 @@ export const ERRORS_UK: ErrorWords = {
     'Only whoever installed the app on GitHub can connect it.': 'Підключити застосунок може лише той, хто встановив його на GitHub.',
     'That repository is linked to another project.': 'Цей репозиторій пов’язано з іншим проєктом.',
     'A sample project can’t be linked to a repository.': 'Демонстраційний проєкт не можна пов’язати з репозиторієм.',
+    'Choose GitLab or Gitea, and give the repository’s address and an access token.':
+      'Виберіть GitLab або Gitea та вкажіть адресу репозиторію і токен доступу.',
+    'That isn’t a repository address. Use one like https://gitlab.com/group/project.':
+      'Це не адреса репозиторію. Використайте адресу на кшталт https://gitlab.com/group/project.',
+    'Tuff can’t reach addresses on a private network from here.': 'Tuff не може звертатися звідси до адрес приватної мережі.',
+    'Use an https address.': 'Використайте адресу https.',
+    'Couldn’t reach that server. Check the address and try again.':
+      'Не вдалося зв’язатися із сервером. Перевірте адресу та спробуйте знову.',
+    'That token wasn’t accepted.': 'Цей токен не прийнято.',
+    'Couldn’t find that repository with this token.': 'З цим токеном репозиторій не знайдено.',
+    'That server didn’t accept the request. Try again.': 'Сервер не прийняв запит. Спробуйте знову.',
+    'The token needs the Maintainer role (admin rights on Gitea) to add a webhook.':
+      'Щоб додати вебхук, токену потрібна роль Maintainer (у Gitea — права адміністратора).',
+    'This project is linked to a GitHub repository. Unlink it first.':
+      'Цей проєкт пов’язано з репозиторієм GitHub. Спершу від’єднайте його.',
+    'This project already has a repository. Disconnect it first.': 'Цей проєкт уже має репозиторій. Спершу від’єднайте його.',
+    'This project is linked to a GitLab or Gitea repository. Disconnect it first.':
+      'Цей проєкт пов’язано з репозиторієм GitLab або Gitea. Спершу від’єднайте його.',
     'Somebody you chose isn’t on this project.': 'Когось із вибраних вами немає в цьому проєкті.',
     'A project needs at least one tool.': 'Проєкту потрібен принаймні один інструмент.',
     'A link starts with http:// or https://.': 'Посилання починається з http:// або https://.',

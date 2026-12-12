@@ -27,6 +27,8 @@ export const DONE: Words<typeof en.DONE> = {
   'project.archive': 'mengarsipkan proyek',
   'project.unarchive': 'membatalkan pengarsipan proyek',
   'project.github': 'menautkan repositori GitHub ke proyek',
+  'project.forge': 'menghubungkan repositori GitLab atau Gitea ke proyek',
+  'project.forge.remove': 'memutuskan repositori GitLab atau Gitea dari proyek',
   'project.ai_budget': 'mengubah anggaran AI proyek',
   'github.install': 'menghubungkan GitHub',
   'project.slack': 'memilih saluran Slack proyek',
@@ -244,6 +246,8 @@ export const SAID: Words<typeof en.SAID> = {
   viaAgent: 'melalui agen AI',
   agent: 'Agen',
   viaGithub: 'melalui GitHub',
+  viaGitlab: 'melalui GitLab',
+  viaGitea: 'melalui Gitea',
   imported: 'diimpor',
   feminine: (_thing: string): boolean => false,
 }

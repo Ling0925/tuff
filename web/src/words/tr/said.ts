@@ -28,6 +28,8 @@ export const DONE: Words<typeof en.DONE> = {
   'project.archive': 'projeyi arşivledi',
   'project.unarchive': 'projeyi arşivden çıkardı',
   'project.github': 'projeye bir GitHub deposu bağladı',
+  'project.forge': 'projeye bir GitLab veya Gitea deposu bağladı',
+  'project.forge.remove': 'projenin GitLab veya Gitea deposuyla bağlantısını kesti',
   'project.ai_budget': 'projenin yapay zekâ bütçesini değiştirdi',
   'github.install': 'GitHub’ı bağladı',
   'project.slack': 'projenin Slack kanalını seçti',
@@ -243,6 +245,8 @@ export const SAID: Words<typeof en.SAID> = {
   viaAgent: 'yapay zekâ ajanı aracılığıyla',
   agent: 'Ajan',
   viaGithub: 'GitHub aracılığıyla',
+  viaGitlab: 'GitLab aracılığıyla',
+  viaGitea: 'Gitea aracılığıyla',
   imported: 'içe aktarıldı',
   feminine: (_thing: string): boolean => false,
 }

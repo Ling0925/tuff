@@ -352,6 +352,23 @@ export const ERRORS_IT: ErrorWords = {
     'Only whoever installed the app on GitHub can connect it.': 'Solo chi ha installato l’app su GitHub può collegarla.',
     'That repository is linked to another project.': 'Questo repository è collegato a un altro progetto.',
     'A sample project can’t be linked to a repository.': 'Un progetto di esempio non può essere collegato a un repository.',
+    'Choose GitLab or Gitea, and give the repository’s address and an access token.':
+      'Scegli GitLab o Gitea e indica l’indirizzo del repository e un token di accesso.',
+    'That isn’t a repository address. Use one like https://gitlab.com/group/project.':
+      'Questo non è l’indirizzo di un repository. Usane uno come https://gitlab.com/group/project.',
+    'Tuff can’t reach addresses on a private network from here.': 'Tuff non può raggiungere indirizzi di una rete privata da qui.',
+    'Use an https address.': 'Usa un indirizzo https.',
+    'Couldn’t reach that server. Check the address and try again.': 'Impossibile raggiungere quel server. Controlla l’indirizzo e riprova.',
+    'That token wasn’t accepted.': 'Quel token non è stato accettato.',
+    'Couldn’t find that repository with this token.': 'Impossibile trovare quel repository con questo token.',
+    'That server didn’t accept the request. Try again.': 'Quel server non ha accettato la richiesta. Riprova.',
+    'The token needs the Maintainer role (admin rights on Gitea) to add a webhook.':
+      'Il token deve avere il ruolo Maintainer (diritti di amministratore su Gitea) per aggiungere un webhook.',
+    'This project is linked to a GitHub repository. Unlink it first.':
+      'Questo progetto è collegato a un repository GitHub. Scollegalo prima.',
+    'This project already has a repository. Disconnect it first.': 'Questo progetto ha già un repository. Scollegalo prima.',
+    'This project is linked to a GitLab or Gitea repository. Disconnect it first.':
+      'Questo progetto è collegato a un repository GitLab o Gitea. Scollegalo prima.',
     'Somebody you chose isn’t on this project.': 'Una delle persone scelte non fa parte di questo progetto.',
     'A project needs at least one tool.': 'Un progetto ha bisogno di almeno uno strumento.',
     'A link starts with http:// or https://.': 'Un link inizia con http:// o https://.',

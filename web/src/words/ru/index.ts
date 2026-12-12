@@ -31,6 +31,7 @@ import * as events from './events.js'
 import * as feedback from './feedback.js'
 import * as fileDetail from './fileDetail.js'
 import * as firstProject from './firstProject.js'
+import * as forge from './forge.js'
 import * as github from './github.js'
 import * as hostJoin from './hostJoin.js'
 import * as hostSignIn from './hostSignIn.js'
@@ -125,6 +126,7 @@ const words: Dictionary = {
   feedback,
   fileDetail,
   firstProject,
+  forge,
   github,
   hostJoin,
   hostSignIn,

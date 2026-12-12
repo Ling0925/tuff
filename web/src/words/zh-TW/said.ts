@@ -28,6 +28,8 @@ export const DONE: Words<typeof en.DONE> = {
   'project.archive': '封存了專案',
   'project.unarchive': '取消封存了專案',
   'project.github': '為專案連結了 GitHub 存放庫',
+  'project.forge': '為專案連結了 GitLab 或 Gitea 存放庫',
+  'project.forge.remove': '中斷了專案的 GitLab 或 Gitea 存放庫連結',
   'project.ai_budget': '變更了專案的 AI 預算',
   'github.install': '連結了 GitHub',
   'project.slack': '選擇了專案的 Slack 頻道',
@@ -247,6 +249,8 @@ export const SAID: Words<typeof en.SAID> = {
   viaAgent: '透過 AI 代理程式',
   agent: '代理程式',
   viaGithub: '透過 GitHub',
+  viaGitlab: '透過 GitLab',
+  viaGitea: '透過 Gitea',
   imported: '已匯入',
   feminine: (_thing: string) => false,
 }

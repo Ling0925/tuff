@@ -321,6 +321,21 @@ export const ERRORS_ZH_TW: ErrorWords = {
     'Only whoever installed the app on GitHub can connect it.': '只有在 GitHub 上安裝這個應用程式的人才能連結它。',
     'That repository is linked to another project.': '這個存放庫已連結到另一個專案。',
     'A sample project can’t be linked to a repository.': '範例專案不能連結存放庫。',
+    'Choose GitLab or Gitea, and give the repository’s address and an access token.':
+      '請選擇 GitLab 或 Gitea，並填寫存放庫位址和存取權杖。',
+    'That isn’t a repository address. Use one like https://gitlab.com/group/project.':
+      '這不是存放庫位址。請使用類似 https://gitlab.com/group/project 的位址。',
+    'Tuff can’t reach addresses on a private network from here.': 'Tuff 無法從這裡連線到私人網路中的位址。',
+    'Use an https address.': '請使用 https 位址。',
+    'Couldn’t reach that server. Check the address and try again.': '無法連線到這個伺服器。請檢查位址後再試一次。',
+    'That token wasn’t accepted.': '這個權杖未被接受。',
+    'Couldn’t find that repository with this token.': '無法用這個權杖找到該存放庫。',
+    'That server didn’t accept the request. Try again.': '這個伺服器未接受請求。請再試一次。',
+    'The token needs the Maintainer role (admin rights on Gitea) to add a webhook.':
+      '權杖需要 Maintainer 角色（在 Gitea 上需要管理員權限）才能新增 Webhook。',
+    'This project is linked to a GitHub repository. Unlink it first.': '這個專案已連結 GitHub 存放庫。請先解除連結。',
+    'This project already has a repository. Disconnect it first.': '這個專案已有存放庫。請先中斷連結。',
+    'This project is linked to a GitLab or Gitea repository. Disconnect it first.': '這個專案已連結 GitLab 或 Gitea 存放庫。請先中斷連結。',
     'Somebody you chose isn’t on this project.': '你選擇的人當中有人不在這個專案中。',
     'A project needs at least one tool.': '專案至少需要一個工具。',
     'A link starts with http:// or https://.': '連結必須以 http:// 或 https:// 開頭。',

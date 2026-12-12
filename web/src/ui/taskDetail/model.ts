@@ -1,5 +1,5 @@
 import type { AgentStatus, Repeat, RepeatAt } from '@tracker/shared-schema'
-import { type PullOnTask, type PersonInWorkspace } from '@tracker/shared-schema'
+import { type ChangeOnTask, type PullOnTask, type PersonInWorkspace } from '@tracker/shared-schema'
 import { api } from '../../data/api.js'
 import { type Priority, type Label, whoOf } from '../kit.jsx'
 import { primeUrls } from '../../data/files.js'
@@ -315,6 +315,8 @@ export type Read = {
   sizes?: Record<string, number>
   /** What GitHub says about it. */
   github?: { pulls: PullOnTask[]; issue?: { number: number; repo_name: string; url: string } | null }
+  /** What GitLab or Gitea says about it. */
+  forge?: { changes: ChangeOnTask[] }
   /** Asked for on the project's feedback page. */
   feedback?: { email: string | null } | null
 }

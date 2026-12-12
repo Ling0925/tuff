@@ -25,6 +25,8 @@ export const DONE: Words<typeof en.DONE> = {
   'project.archive': 'arquivou o projeto',
   'project.unarchive': 'desarquivou o projeto',
   'project.github': 'vinculou um repositório do GitHub ao projeto',
+  'project.forge': 'conectou o projeto a um repositório do GitLab ou do Gitea',
+  'project.forge.remove': 'desconectou o repositório do GitLab ou do Gitea do projeto',
   'project.ai_budget': 'alterou o orçamento de IA do projeto',
   'github.install': 'conectou o GitHub',
   'project.slack': 'escolheu o canal do Slack do projeto',
@@ -240,6 +242,8 @@ export const SAID: Words<typeof en.SAID> = {
   viaAgent: 'via agente de IA',
   agent: 'Agente',
   viaGithub: 'via GitHub',
+  viaGitlab: 'via GitLab',
+  viaGitea: 'via Gitea',
   imported: 'importado',
   /* A tarefa; o comunicado, o documento. */
   feminine: (thing: string) => thing === 'task',

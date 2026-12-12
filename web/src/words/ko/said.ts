@@ -32,6 +32,8 @@ export const DONE: Words<typeof en.DONE> = {
   'project.archive': '프로젝트를 보관함',
   'project.unarchive': '프로젝트 보관을 취소함',
   'project.github': '프로젝트에 GitHub 저장소를 연결함',
+  'project.forge': '프로젝트에 GitLab 또는 Gitea 저장소를 연결함',
+  'project.forge.remove': '프로젝트의 GitLab 또는 Gitea 저장소 연결을 해제함',
   'project.ai_budget': '프로젝트 AI 예산을 변경함',
   'github.install': 'GitHub를 연결함',
   'project.slack': '프로젝트의 Slack 채널을 선택함',
@@ -249,6 +251,8 @@ export const SAID: Words<typeof en.SAID> = {
   viaAgent: 'AI 에이전트를 통해',
   agent: '에이전트',
   viaGithub: 'GitHub를 통해',
+  viaGitlab: 'GitLab을 통해',
+  viaGitea: 'Gitea를 통해',
   imported: '가져옴',
   feminine: (_thing: string): boolean => false,
 }

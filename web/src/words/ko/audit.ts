@@ -23,6 +23,8 @@ export const AUDIT: Words<typeof en.AUDIT> = {
   couldNotLoad: '감사 로그를 불러오지 못했어요. 다시 시도해 주세요.',
   viaAgent: 'AI 에이전트를 통해',
   viaGithub: 'GitHub에서',
+  viaGitlab: 'GitLab에서',
+  viaGitea: 'Gitea에서',
   removed: (who: string, them: string) => `${josa(who, '이')} ${josa(them, '을')} 워크스페이스에서 제거했어요`,
   rightsChanged: (who: string, them: string) => `${josa(who, '이')} 워크스페이스에서 ${them}의 권한을 변경했어요`,
   projectRights: (who: string, them: string, project: string) => `${josa(who, '이')} ${project}에서 ${them}의 권한을 변경했어요`,

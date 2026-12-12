@@ -361,6 +361,22 @@ export const ERRORS_RU: ErrorWords = {
     'Only whoever installed the app on GitHub can connect it.': 'Подключить приложение может только тот, кто установил его в GitHub.',
     'That repository is linked to another project.': 'Этот репозиторий привязан к другому проекту.',
     'A sample project can’t be linked to a repository.': 'Демо-проект нельзя привязать к репозиторию.',
+    'Choose GitLab or Gitea, and give the repository’s address and an access token.':
+      'Выберите GitLab или Gitea и укажите адрес репозитория и токен доступа.',
+    'That isn’t a repository address. Use one like https://gitlab.com/group/project.':
+      'Это не адрес репозитория. Используйте адрес вида https://gitlab.com/group/project.',
+    'Tuff can’t reach addresses on a private network from here.': 'Tuff не может обращаться отсюда к адресам частной сети.',
+    'Use an https address.': 'Используйте адрес https.',
+    'Couldn’t reach that server. Check the address and try again.': 'Не удалось связаться с сервером. Проверьте адрес и попробуйте снова.',
+    'That token wasn’t accepted.': 'Этот токен не принят.',
+    'Couldn’t find that repository with this token.': 'С этим токеном репозиторий не найден.',
+    'That server didn’t accept the request. Try again.': 'Сервер не принял запрос. Попробуйте снова.',
+    'The token needs the Maintainer role (admin rights on Gitea) to add a webhook.':
+      'Чтобы добавить вебхук, токену нужна роль Maintainer (в Gitea — права администратора).',
+    'This project is linked to a GitHub repository. Unlink it first.': 'Этот проект привязан к репозиторию GitHub. Сначала отвяжите его.',
+    'This project already has a repository. Disconnect it first.': 'У этого проекта уже есть репозиторий. Сначала отключите его.',
+    'This project is linked to a GitLab or Gitea repository. Disconnect it first.':
+      'Этот проект привязан к репозиторию GitLab или Gitea. Сначала отключите его.',
     'Somebody you chose isn’t on this project.': 'Кого-то из выбранных людей нет в этом проекте.',
     'A project needs at least one tool.': 'В проекте должен быть хотя бы один инструмент.',
     'A link starts with http:// or https://.': 'Ссылка должна начинаться с http:// или https://.',

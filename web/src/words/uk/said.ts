@@ -29,6 +29,8 @@ export const DONE: Words<typeof en.DONE> = {
   'project.archive': 'архівував(-ла) проєкт',
   'project.unarchive': 'повернув(-ла) проєкт з архіву',
   'project.github': 'зв’язав(-ла) з проєктом репозиторій GitHub',
+  'project.forge': 'підключив(-ла) до проєкту репозиторій GitLab або Gitea',
+  'project.forge.remove': 'відключив(-ла) від проєкту репозиторій GitLab або Gitea',
   'project.ai_budget': 'змінив(-ла) бюджет ШІ проєкту',
   'github.install': 'підключив(-ла) GitHub',
   'project.slack': 'вибрав(-ла) канал Slack для проєкту',
@@ -249,6 +251,8 @@ export const SAID: Words<typeof en.SAID> = {
   viaAgent: 'через ШІ-агента',
   agent: 'Агент',
   viaGithub: 'через GitHub',
+  viaGitlab: 'через GitLab',
+  viaGitea: 'через Gitea',
   imported: 'імпортовано',
   /* Завдання and оголошення are neuter, документ and файл masculine: *його* for all. */
   feminine: (_thing: string): boolean => false,

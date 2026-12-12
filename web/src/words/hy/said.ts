@@ -27,6 +27,8 @@ export const DONE: Words<typeof en.DONE> = {
   'project.archive': 'արխիվացրեց նախագիծը',
   'project.unarchive': 'հանեց նախագիծն արխիվից',
   'project.github': 'կապեց GitHub-ի պահոց նախագծին',
+  'project.forge': 'կապեց GitLab-ի կամ Gitea-ի պահոց նախագծին',
+  'project.forge.remove': 'անջատեց նախագծի GitLab-ի կամ Gitea-ի պահոցը',
   'project.ai_budget': 'փոխեց նախագծի ԱԲ բյուջեն',
   'github.install': 'միացրեց GitHub-ը',
   'project.slack': 'ընտրեց նախագծի Slack ալիքը',
@@ -246,6 +248,8 @@ export const SAID: Words<typeof en.SAID> = {
   viaAgent: 'ԱԲ գործակալի միջոցով',
   agent: 'Գործակալ',
   viaGithub: 'GitHub-ի միջոցով',
+  viaGitlab: 'GitLab-ի միջոցով',
+  viaGitea: 'Gitea-ի միջոցով',
   imported: 'ներմուծված',
   /* Armenian has no gender: nothing agrees with the thing. */
   feminine: (_thing: string): boolean => false,

@@ -28,6 +28,8 @@ export const DONE: Words<typeof en.DONE> = {
   'project.archive': '归档了项目',
   'project.unarchive': '取消归档了项目',
   'project.github': '为项目关联了 GitHub 仓库',
+  'project.forge': '为项目连接了 GitLab 或 Gitea 仓库',
+  'project.forge.remove': '断开了项目的 GitLab 或 Gitea 仓库',
   'project.ai_budget': '更改了项目的 AI 预算',
   'github.install': '连接了 GitHub',
   'project.slack': '选择了项目的 Slack 频道',
@@ -247,6 +249,8 @@ export const SAID: Words<typeof en.SAID> = {
   viaAgent: '通过 AI 智能体',
   agent: '智能体',
   viaGithub: '通过 GitHub',
+  viaGitlab: '通过 GitLab',
+  viaGitea: '通过 Gitea',
   imported: '已导入',
   feminine: (_thing: string) => false,
 }

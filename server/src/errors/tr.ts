@@ -323,6 +323,22 @@ export const ERRORS_TR: ErrorWords = {
     'Only whoever installed the app on GitHub can connect it.': 'Uygulamayı yalnızca GitHub’da onu kuran kişi bağlayabilir.',
     'That repository is linked to another project.': 'Bu depo başka bir projeye bağlı.',
     'A sample project can’t be linked to a repository.': 'Örnek proje bir depoya bağlanamaz.',
+    'Choose GitLab or Gitea, and give the repository’s address and an access token.':
+      'GitLab veya Gitea’yı seçin, depo adresini ve bir erişim token’ı girin.',
+    'That isn’t a repository address. Use one like https://gitlab.com/group/project.':
+      'Bu bir depo adresi değil. https://gitlab.com/group/project gibi bir adres kullanın.',
+    'Tuff can’t reach addresses on a private network from here.': 'Tuff buradan özel ağdaki adreslere erişemez.',
+    'Use an https address.': 'https ile başlayan bir adres kullanın.',
+    'Couldn’t reach that server. Check the address and try again.': 'Bu sunucuya ulaşılamadı. Adresi kontrol edip yeniden deneyin.',
+    'That token wasn’t accepted.': 'Bu token kabul edilmedi.',
+    'Couldn’t find that repository with this token.': 'Bu token ile o depo bulunamadı.',
+    'That server didn’t accept the request. Try again.': 'Sunucu isteği kabul etmedi. Yeniden deneyin.',
+    'The token needs the Maintainer role (admin rights on Gitea) to add a webhook.':
+      'Webhook eklemek için token’ın Maintainer rolüne (Gitea’da yönetici haklarına) sahip olması gerekir.',
+    'This project is linked to a GitHub repository. Unlink it first.': 'Bu proje bir GitHub deposuna bağlı. Önce bağlantısını kaldırın.',
+    'This project already has a repository. Disconnect it first.': 'Bu projenin zaten bir deposu var. Önce bağlantısını kesin.',
+    'This project is linked to a GitLab or Gitea repository. Disconnect it first.':
+      'Bu proje bir GitLab veya Gitea deposuna bağlı. Önce bağlantısını kesin.',
     'Somebody you chose isn’t on this project.': 'Seçtiğiniz biri bu projede değil.',
     'A project needs at least one tool.': 'Bir projenin en az bir aracı olmalıdır.',
     'A link starts with http:// or https://.': 'Bağlantı http:// veya https:// ile başlar.',

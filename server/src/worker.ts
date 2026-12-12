@@ -12,6 +12,7 @@ import { newestMigration } from './db/migrate.js'
 import { remindChosenDue, remindDue, sendDigests } from './digest.js'
 import { EVENT_REMIND_EVERY_MS, remindEventsDue } from './eventReminders.js'
 import { githubWork } from './githubWork.js'
+import { forgeWork } from './forgeWork.js'
 import { githubOut } from './githubIssues.js'
 import { importWork } from './importWork.js'
 import { slackOut, slackUnfurl } from './slackWork.js'
@@ -134,7 +135,9 @@ async function purge(): Promise<void> {
      deliveries, spent codes — `124_the_queues_are_cleared_and_claimed.sql`. */
   try {
     const cleared = await asWorker(async (tx) => {
-      const [r] = await tx<{ n: number }[]>`select purge_queues() + github_events_clear() + linear_imports_clear() + slack_clear() as n`
+      const [r] = await tx<
+        { n: number }[]
+      >`select purge_queues() + github_events_clear() + forge_events_clear() + linear_imports_clear() + slack_clear() as n`
       return r?.n ?? 0
     })
     if (cleared > 0) console.log(`worker: cleared ${cleared} old notifications and deliveries`)
@@ -269,6 +272,13 @@ async function github(): Promise<void> {
     if (sent > 0) console.log(`worker: sent ${sent} changes to GitHub`)
   } catch (e) {
     console.error('worker: GitHub events failed', e)
+  }
+  /* And GitLab's and Gitea's, in the same loop. */
+  try {
+    const applied = await forgeWork(20)
+    if (applied > 0) console.log(`worker: applied ${applied} GitLab and Gitea events`)
+  } catch (e) {
+    console.error('worker: GitLab and Gitea events failed', e)
   }
 }
 

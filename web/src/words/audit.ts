@@ -22,6 +22,8 @@ export const AUDIT = say('audit', 'AUDIT', {
   couldNotLoad: 'Couldn’t load the audit log. Try again.',
   viaAgent: 'via AI agent',
   viaGithub: 'from GitHub',
+  viaGitlab: 'from GitLab',
+  viaGitea: 'from Gitea',
 
   /* The lines that are new with this log; the security log's own are in `admin.ts`. */
   removed: (who: string, them: string) => `${who} removed ${them} from the workspace`,

@@ -95,8 +95,8 @@ export const MarkIcon = z.enum([
  */
 export const MarkTint = z.number().int().min(0).max(9)
 
-/** How a request reached the server. */
-export const Origin = z.enum(['web', 'macos', 'ios', 'android', 'mcp', 'system', 'import', 'github'])
+/** How a request reached the server. `gitlab` and `gitea`: a change their webhook caused. */
+export const Origin = z.enum(['web', 'macos', 'ios', 'android', 'mcp', 'system', 'import', 'github', 'gitlab', 'gitea'])
 
 export type MarkIcon = z.infer<typeof MarkIcon>
 export type Role = z.infer<typeof Role>

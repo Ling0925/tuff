@@ -16,6 +16,8 @@ import { GITHUB } from '../words/github.js'
 import { DOC_TEMPLATE } from '../words/docTemplates.js'
 import { saveAsTemplate } from '../data/taskTemplates.js'
 import { PullsOnTask } from './Github.jsx'
+import { ChangesOnTask } from './Forge.jsx'
+import type { ChangeOnTask } from '@tracker/shared-schema'
 import { api, isGone, untilAnswered } from '../data/api.js'
 import { dropWorking, readWorking, useWorkingOn } from '../data/working.js'
 import { onABoard } from '../data/boardApi.js'
@@ -244,6 +246,7 @@ export function TaskDetail({
   const [steps, setSteps] = useState<Step[]>(() => recall<Read>(`task:${taskId}`)?.steps ?? [])
   const [pulls, setPulls] = useState<PullOnTask[]>(() => recall<Read>(`task:${taskId}`)?.github?.pulls ?? [])
   const [issue, setIssue] = useState(() => recall<Read>(`task:${taskId}`)?.github?.issue ?? null)
+  const [changes, setChanges] = useState<ChangeOnTask[]>(() => recall<Read>(`task:${taskId}`)?.forge?.changes ?? [])
   const [asked, setAsked] = useState(() => recall<Read>(`task:${taskId}`)?.feedback ?? null)
   /* The tab says which task, as Linear's does: `ACM-41 Homepage hero`.
      `docs/specs/window-title.md`. */
@@ -584,6 +587,7 @@ export function TaskDetail({
     setSteps(r.steps)
     setPulls(r.github?.pulls ?? [])
     setIssue(r.github?.issue ?? null)
+    setChanges(r.forge?.changes ?? [])
     setAsked(r.feedback ?? null)
     setComments(r.comments)
     setCommentsCut(Boolean(r.comments_earlier))
@@ -724,6 +728,7 @@ export function TaskDetail({
     setSteps(had?.steps ?? [])
     setPulls(had?.github?.pulls ?? [])
     setIssue(had?.github?.issue ?? null)
+    setChanges(had?.forge?.changes ?? [])
     setAsked(had?.feedback ?? null)
     setComments(had?.comments ?? [])
     setCommentsCut(Boolean(had?.comments_earlier))
@@ -2023,6 +2028,8 @@ export function TaskDetail({
 
             {/* What GitHub says about it, above what people say about it. */}
             <PullsOnTask pulls={pulls} issue={issue} taskId={taskId} canMerge={canMerge} onMerged={load} />
+            {/* And what GitLab or Gitea says. */}
+            <ChangesOnTask changes={changes} />
 
             <Discussion
               title={HEADS.comments}

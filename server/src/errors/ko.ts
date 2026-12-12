@@ -338,6 +338,23 @@ export const ERRORS_KO: ErrorWords = {
     'Only whoever installed the app on GitHub can connect it.': 'GitHub에 앱을 설치한 사람만 연결할 수 있어요.',
     'That repository is linked to another project.': '이 저장소는 다른 프로젝트에 연결되어 있어요.',
     'A sample project can’t be linked to a repository.': '샘플 프로젝트는 저장소에 연결할 수 없어요.',
+    'Choose GitLab or Gitea, and give the repository’s address and an access token.':
+      'GitLab 또는 Gitea를 선택하고 저장소 주소와 액세스 토큰을 입력하세요.',
+    'That isn’t a repository address. Use one like https://gitlab.com/group/project.':
+      '저장소 주소가 아니에요. https://gitlab.com/group/project 같은 주소를 사용하세요.',
+    'Tuff can’t reach addresses on a private network from here.': 'Tuff는 여기서 사설 네트워크의 주소에 연결할 수 없어요.',
+    'Use an https address.': 'https 주소를 사용하세요.',
+    'Couldn’t reach that server. Check the address and try again.': '서버에 연결할 수 없어요. 주소를 확인하고 다시 시도하세요.',
+    'That token wasn’t accepted.': '토큰이 승인되지 않았어요.',
+    'Couldn’t find that repository with this token.': '이 토큰으로 저장소를 찾을 수 없어요.',
+    'That server didn’t accept the request. Try again.': '서버가 요청을 받아들이지 않았어요. 다시 시도하세요.',
+    'The token needs the Maintainer role (admin rights on Gitea) to add a webhook.':
+      '웹훅을 추가하려면 토큰에 Maintainer 역할(Gitea에서는 관리자 권한)이 필요해요.',
+    'This project is linked to a GitHub repository. Unlink it first.':
+      '이 프로젝트는 GitHub 저장소에 연결되어 있어요. 먼저 연결을 해제하세요.',
+    'This project already has a repository. Disconnect it first.': '이 프로젝트에는 이미 저장소가 있어요. 먼저 연결을 해제하세요.',
+    'This project is linked to a GitLab or Gitea repository. Disconnect it first.':
+      '이 프로젝트는 GitLab 또는 Gitea 저장소에 연결되어 있어요. 먼저 연결을 해제하세요.',
     'Somebody you chose isn’t on this project.': '선택한 사람 중 이 프로젝트에 없는 사람이 있어요.',
     'A project needs at least one tool.': '프로젝트에는 도구가 하나 이상 있어야 해요.',
     'A link starts with http:// or https://.': '링크는 http:// 또는 https://로 시작해야 해요.',

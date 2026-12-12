@@ -1,9 +1,9 @@
-import { can, DEFAULT_SETTINGS, type Role } from '@tracker/shared-schema'
 import { withoutNewAgentsIfTimed } from './schedule.js'
-import { asWorker, type Tx, withActor, withoutActor } from './db.js'
+import { asWorker, type Tx, withActor } from './db.js'
 import { issueAccessToken } from './auth/tokens.js'
 import { app } from './http/routes.js'
 import { fromInside } from './http/limits.js'
+import { linkerMay } from './forgeWork.js'
 import { appSlug, asInstallation, GithubRefused, personToken } from './github.js'
 import { plainDoc, readMarkdownOrPlain } from './mcp/markdownPool.js'
 import { markdown } from './prompt.js'
@@ -67,26 +67,13 @@ async function target(projectId: string): Promise<Target | null> {
  * when not, the link stops, with why, and nothing more is done as them.
  */
 export async function linkerCan(link: string, actor: string, workspace: string, project: string): Promise<boolean> {
-  const [ctx] = await withoutActor(
-    (tx) =>
-      tx<{ role: Role; rights: { p: string; r: string[] }[] | null; unproved: boolean }[]>`
-      select role, rights, auth_email_confirmed(${actor}) is false as unproved from auth_context(${actor}, ${workspace})`,
-  )
-  /* Asked of `can()`, so an owner's role held by an unproved address counts
-     as a member's here too. */
-  const may =
-    ctx &&
-    can('content.edit.own', {
-      role: ctx.role,
-      settings: DEFAULT_SETTINGS,
-      inProject: (ctx.rights ?? []).some((x) => x.p === project),
-      unproved: ctx.unproved,
-    })
+  /* Asked of `can()` — every host's rule (`forgeWork.ts`). */
+  const may = await linkerMay(actor, workspace, project)
   if (!may) {
     await asWorker((tx) => tx`select github_link_stop(${link}, ${'linker'})`)
     console.log(`github: link ${link} stopped, its person can no longer act there`)
   }
-  return Boolean(may)
+  return may
 }
 
 async function people(workspaceId: string): Promise<Person[]> {

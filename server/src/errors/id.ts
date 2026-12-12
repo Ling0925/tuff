@@ -350,6 +350,24 @@ export const ERRORS_ID: ErrorWords = {
     'Only whoever installed the app on GitHub can connect it.': 'Hanya orang yang memasang aplikasi di GitHub yang dapat menghubungkannya.',
     'That repository is linked to another project.': 'Repositori itu tertaut ke proyek lain.',
     'A sample project can’t be linked to a repository.': 'Proyek contoh tidak dapat ditautkan ke repositori.',
+    'Choose GitLab or Gitea, and give the repository’s address and an access token.':
+      'Pilih GitLab atau Gitea, lalu masukkan alamat repositori dan token akses.',
+    'That isn’t a repository address. Use one like https://gitlab.com/group/project.':
+      'Itu bukan alamat repositori. Gunakan alamat seperti https://gitlab.com/group/project.',
+    'Tuff can’t reach addresses on a private network from here.': 'Tuff tidak dapat menjangkau alamat di jaringan pribadi dari sini.',
+    'Use an https address.': 'Gunakan alamat https.',
+    'Couldn’t reach that server. Check the address and try again.': 'Tidak dapat menjangkau server itu. Periksa alamatnya dan coba lagi.',
+    'That token wasn’t accepted.': 'Token itu tidak diterima.',
+    'Couldn’t find that repository with this token.': 'Repositori itu tidak ditemukan dengan token ini.',
+    'That server didn’t accept the request. Try again.': 'Server itu tidak menerima permintaan. Coba lagi.',
+    'The token needs the Maintainer role (admin rights on Gitea) to add a webhook.':
+      'Token memerlukan peran Maintainer (hak admin di Gitea) untuk menambahkan webhook.',
+    'This project is linked to a GitHub repository. Unlink it first.':
+      'Proyek ini tertaut ke repositori GitHub. Putuskan tautannya terlebih dahulu.',
+    'This project already has a repository. Disconnect it first.':
+      'Proyek ini sudah memiliki repositori. Putuskan sambungannya terlebih dahulu.',
+    'This project is linked to a GitLab or Gitea repository. Disconnect it first.':
+      'Proyek ini tertaut ke repositori GitLab atau Gitea. Putuskan sambungannya terlebih dahulu.',
     'Somebody you chose isn’t on this project.': 'Seseorang yang Anda pilih tidak ada di proyek ini.',
     'A project needs at least one tool.': 'Proyek memerlukan setidaknya satu alat.',
     'A link starts with http:// or https://.': 'Tautan diawali dengan http:// atau https://.',

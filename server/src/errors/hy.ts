@@ -352,6 +352,22 @@ export const ERRORS_HY: ErrorWords = {
     'Only whoever installed the app on GitHub can connect it.': 'Միայն նա, ով տեղադրել է հավելվածը GitHub-ում, կարող է միացնել այն։',
     'That repository is linked to another project.': 'Այդ պահոցը կապված է այլ նախագծի։',
     'A sample project can’t be linked to a repository.': 'Օրինակ նախագիծը հնարավոր չէ կապել պահոցի։',
+    'Choose GitLab or Gitea, and give the repository’s address and an access token.':
+      'Ընտրեք GitLab կամ Gitea և նշեք պահոցի հասցեն ու մուտքի թոքենը։',
+    'That isn’t a repository address. Use one like https://gitlab.com/group/project.':
+      'Սա պահոցի հասցե չէ։ Օգտագործեք այսպիսի հասցե՝ https://gitlab.com/group/project',
+    'Tuff can’t reach addresses on a private network from here.': 'Tuff-ն այստեղից չի կարող հասնել մասնավոր ցանցի հասցեներին։',
+    'Use an https address.': 'Օգտագործեք https հասցե։',
+    'Couldn’t reach that server. Check the address and try again.': 'Չհաջողվեց կապվել այդ սերվերի հետ։ Ստուգեք հասցեն և նորից փորձեք։',
+    'That token wasn’t accepted.': 'Այդ թոքենը չընդունվեց։',
+    'Couldn’t find that repository with this token.': 'Այս թոքենով այդ պահոցը չգտնվեց։',
+    'That server didn’t accept the request. Try again.': 'Սերվերը չընդունեց հարցումը։ Նորից փորձեք։',
+    'The token needs the Maintainer role (admin rights on Gitea) to add a webhook.':
+      'Webhook ավելացնելու համար թոքենին անհրաժեշտ է Maintainer դերը (Gitea-ում՝ ադմինիստրատորի իրավունքներ)։',
+    'This project is linked to a GitHub repository. Unlink it first.': 'Այս նախագիծը կապված է GitHub-ի պահոցի։ Նախ անջատեք այն։',
+    'This project already has a repository. Disconnect it first.': 'Այս նախագիծն արդեն ունի պահոց։ Նախ անջատեք այն։',
+    'This project is linked to a GitLab or Gitea repository. Disconnect it first.':
+      'Այս նախագիծը կապված է GitLab-ի կամ Gitea-ի պահոցի։ Նախ անջատեք այն։',
     'Somebody you chose isn’t on this project.': 'Ձեր ընտրած մարդկանցից մեկն այս նախագծում չէ։',
     'A project needs at least one tool.': 'Նախագծին անհրաժեշտ է առնվազն մեկ գործիք։',
     'A link starts with http:// or https://.': 'Հղումը սկսվում է http://-ով կամ https://-ով։',

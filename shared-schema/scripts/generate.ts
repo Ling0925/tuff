@@ -130,6 +130,8 @@ const RESPONSES: Record<string, z.ZodType> = {
   // The second step: a task whole, the inbox, the search and the people.
   LabelOnTask: S.LabelOnTask,
   PullOnTask: S.PullOnTask,
+  // A merge or pull request on GitLab or Gitea.
+  ChangeOnTask: S.ChangeOnTask,
   // A pull request merged from its task.
   PullToMerge: S.PullToMerge,
   PullMerged: S.PullMerged,
@@ -243,6 +245,9 @@ const RESPONSES: Record<string, z.ZodType> = {
   GithubRepos: S.GithubRepos,
   GithubLink: S.GithubLink,
   ProjectGithub: S.ProjectGithub,
+  ForgeLink: S.ForgeLink,
+  ProjectForge: S.ProjectForge,
+  ForgeConnected: S.ForgeConnected,
   SlackHello: S.SlackHello,
   SlackChannel: S.SlackChannel,
   SlackChannels: S.SlackChannels,

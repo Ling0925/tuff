@@ -24,6 +24,8 @@ export const AUDIT: Words<typeof en.AUDIT> = {
   couldNotLoad: 'Не удалось загрузить журнал аудита. Попробуйте ещё раз.',
   viaAgent: 'через ИИ-агента',
   viaGithub: 'из GitHub',
+  viaGitlab: 'из GitLab',
+  viaGitea: 'из Gitea',
   removed: (who: string, them: string) => `${who} убрал(а) из рабочего пространства: ${them}`,
   rightsChanged: (who: string, them: string) => `${who} изменил(а) права в рабочем пространстве: ${them}`,
   projectRights: (who: string, them: string, project: string) => `${who} изменил(а) права в проекте «${project}»: ${them}`,

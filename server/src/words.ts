@@ -525,6 +525,22 @@ export const ERRORS_FR: Record<string, string> = {
     'Seule la personne qui a installé l’application sur GitHub peut la connecter.',
   'That repository is linked to another project.': 'Ce dépôt est lié à un autre projet.',
   'A sample project can’t be linked to a repository.': 'Un projet d’exemple ne peut pas être lié à un dépôt.',
+  'Choose GitLab or Gitea, and give the repository’s address and an access token.':
+    'Choisissez GitLab ou Gitea, puis indiquez l’adresse du dépôt et un jeton d’accès.',
+  'That isn’t a repository address. Use one like https://gitlab.com/group/project.':
+    'Ce n’est pas l’adresse d’un dépôt. Utilisez une adresse comme https://gitlab.com/group/project.',
+  'Tuff can’t reach addresses on a private network from here.': 'Tuff ne peut pas joindre les adresses d’un réseau privé depuis ici.',
+  'Use an https address.': 'Utilisez une adresse https.',
+  'Couldn’t reach that server. Check the address and try again.': 'Impossible de joindre ce serveur. Vérifiez l’adresse et réessayez.',
+  'That token wasn’t accepted.': 'Ce jeton n’a pas été accepté.',
+  'Couldn’t find that repository with this token.': 'Impossible de trouver ce dépôt avec ce jeton.',
+  'That server didn’t accept the request. Try again.': 'Ce serveur n’a pas accepté la demande. Réessayez.',
+  'The token needs the Maintainer role (admin rights on Gitea) to add a webhook.':
+    'Le jeton doit avoir le rôle Maintainer (droits d’administration sur Gitea) pour ajouter un webhook.',
+  'This project is linked to a GitHub repository. Unlink it first.': 'Ce projet est lié à un dépôt GitHub. Dissociez-le d’abord.',
+  'This project already has a repository. Disconnect it first.': 'Ce projet a déjà un dépôt. Déconnectez-le d’abord.',
+  'This project is linked to a GitLab or Gitea repository. Disconnect it first.':
+    'Ce projet est lié à un dépôt GitLab ou Gitea. Déconnectez-le d’abord.',
   'Somebody you chose isn’t on this project.': 'Une des personnes choisies ne fait pas partie de ce projet.',
   'A project needs at least one tool.': 'Un projet a besoin d’au moins un outil.',
   'A link starts with http:// or https://.': 'Un lien commence par http:// ou https://.',
@@ -1103,6 +1119,24 @@ export const ERRORS_PT: Record<string, string> = {
   'Only whoever installed the app on GitHub can connect it.': 'Só quem instalou o app no GitHub pode conectá-lo.',
   'That repository is linked to another project.': 'Esse repositório está vinculado a outro projeto.',
   'A sample project can’t be linked to a repository.': 'Um projeto de exemplo não pode ser vinculado a um repositório.',
+  'Choose GitLab or Gitea, and give the repository’s address and an access token.':
+    'Escolha GitLab ou Gitea e informe o endereço do repositório e um token de acesso.',
+  'That isn’t a repository address. Use one like https://gitlab.com/group/project.':
+    'Isso não é o endereço de um repositório. Use um como https://gitlab.com/group/project.',
+  'Tuff can’t reach addresses on a private network from here.': 'O Tuff não consegue acessar endereços de uma rede privada daqui.',
+  'Use an https address.': 'Use um endereço https.',
+  'Couldn’t reach that server. Check the address and try again.':
+    'Não foi possível acessar esse servidor. Verifique o endereço e tente de novo.',
+  'That token wasn’t accepted.': 'Esse token não foi aceito.',
+  'Couldn’t find that repository with this token.': 'Não foi possível encontrar esse repositório com este token.',
+  'That server didn’t accept the request. Try again.': 'Esse servidor não aceitou a solicitação. Tente de novo.',
+  'The token needs the Maintainer role (admin rights on Gitea) to add a webhook.':
+    'O token precisa do papel Maintainer (direitos de administrador no Gitea) para adicionar um webhook.',
+  'This project is linked to a GitHub repository. Unlink it first.':
+    'Este projeto está vinculado a um repositório do GitHub. Desvincule-o primeiro.',
+  'This project already has a repository. Disconnect it first.': 'Este projeto já tem um repositório. Desconecte-o primeiro.',
+  'This project is linked to a GitLab or Gitea repository. Disconnect it first.':
+    'Este projeto está vinculado a um repositório do GitLab ou do Gitea. Desconecte-o primeiro.',
   'Somebody you chose isn’t on this project.': 'Alguém que você escolheu não está neste projeto.',
   'A project needs at least one tool.': 'Um projeto precisa de pelo menos uma ferramenta.',
   'A link starts with http:// or https://.': 'Um link começa com http:// ou https://.',

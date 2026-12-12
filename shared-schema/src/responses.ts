@@ -1925,6 +1925,8 @@ export const TaskRead = z.object({
     .optional(),
   /** The incoming webhook that made it, or null. Absent from a server before migration 454. */
   from_hook: TaskFromHook.nullable().optional(),
+  /** What GitLab or Gitea says about it. Absent from a server before migration 489. */
+  forge: z.object({ changes: z.array(z.lazy(() => ChangeOnTask)) }).optional(),
 })
 
 /** A pull request that names a task, as GitHub last said it stands. */
@@ -1972,6 +1974,33 @@ export const PullOnTask = z.object({
   deploys: z.array(z.lazy(() => PullDeploy)).optional(),
 })
 export type PullOnTask = z.infer<typeof PullOnTask>
+
+/**
+ * A merge request (GitLab) or pull request (Gitea) that names a task, as
+ * the host last said it stands. Its words are
+ * strings, so a host or a state added later decodes.
+ */
+export const ChangeOnTask = z.object({
+  /** `gitlab` or `gitea`. */
+  host: z.string(),
+  /** GitLab's `!7`, Gitea's `#7`: the number, without its mark. */
+  number: z.number().int(),
+  title: z.string(),
+  url: z.string(),
+  /** `open`, `closed` or `merged`. */
+  state: z.string(),
+  draft: z.boolean(),
+  /** `requested`, `approved`, `changes`, or none yet. */
+  review: z.string().nullable(),
+  /** `pending`, `success`, `failure`, or none reported. */
+  checks: z.string().nullable(),
+  author_login: z.string().nullable(),
+  head_ref: z.string().nullable(),
+  /** Whether it says it closes the task — "Fixes RED-12". */
+  closes: z.boolean(),
+  repo_name: z.string(),
+})
+export type ChangeOnTask = z.infer<typeof ChangeOnTask>
 
 /** One environment's latest deploy of a merged pull request. */
 export const PullDeploy = z.object({
@@ -2879,6 +2908,27 @@ export const GithubLink = z.object({
   stopped_at: z.string().nullable(),
 })
 export const ProjectGithub = z.object({ link: GithubLink.nullable() })
+
+/**
+ * A project's repository on GitLab or Gitea — `GET /api/projects/:id/forge`,
+ * Which host and repository, who connected it, and
+ * when it stopped (its person can no longer act there). Never the token.
+ * `github` is whether the project has a GitHub repository instead.
+ */
+export const ForgeLink = z.object({
+  host: z.string(),
+  base_url: z.string(),
+  repo_name: z.string(),
+  web_url: z.string(),
+  private: z.boolean(),
+  linked_by: Uuid,
+  linked_by_name: z.string(),
+  created_at: z.string(),
+  stopped_at: z.string().nullable(),
+})
+export const ProjectForge = z.object({ link: ForgeLink.nullable(), github: z.boolean() })
+/** `PUT /api/projects/:id/forge` — connected. */
+export const ForgeConnected = z.object({ host: z.string(), repo_name: z.string(), web_url: z.string() })
 
 /**
  * Slack, as the server holds it for this workspace — `GET /api/slack`,

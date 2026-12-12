@@ -4719,6 +4719,69 @@ GitHub will not hand an app stays the link it was. Whether a description
 changed here is asked of `seen.here`, this side's own drawing of it at the
 last sync, not of GitHub's text.
 
+## GitLab and Gitea
+
+Migration 489. A project's repository on
+GitLab (gitlab.com or a GitLab of your own) or on Gitea, connected with an
+access token, and what it says about a task: the code half of GitHub's —
+merge and pull requests, branches, pushes and pipelines on the task and
+moving it. Issues are not synced. A change it causes is made **as the
+person who connected it**, with `via: "gitlab"` or `via: "gitea"` on the
+token the worker carries, so the line it leaves has `origin: "gitlab"` or
+`"gitea"`; such a token is refused everywhere GitHub's is.
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET | `/api/projects/:id/forge` | `{ link: { host, base_url, repo_name, web_url, private, linked_by, linked_by_name, created_at, stopped_at } \| null, github }` — `host` is `gitlab` or `gitea`; `github` whether the project has a GitHub repository instead. Never the token or the webhook's secret: the application's role cannot select either column |
+| PUT | `/api/projects/:id/forge` | `project.tools` there, from a person's own session only — never a token, an agent, MCP, an import, a code host's change, a board, a feedback page or a workspace's own domain (`403`). `{ host, url, token }`; `url` is the repository's address, `https://gitlab.com/group/project` or `https://gitea.example.com/owner/repo`. The server reads the repository with the token, needs a maintainer's rights to add a webhook (GitLab access level 40, Gitea `permissions.admin`; `403` otherwise), adds one pointing at `/hooks/:host/:link` with a secret of its own, and keeps the token and the secret sealed. `201 { host, repo_name, web_url }`. `409` a sample project, a project with a GitHub repository or one already linked, or a repository another project here has; `400` an address that is not a repository's, a private one where it may not be asked (below), or a token the host refused; `502` a host that could not be reached. The host's own words are never passed on |
+| DELETE | `/api/projects/:id/forge` | `project.tools` there, in person as above; the link is let go, its token and secret cleared at once, and the webhook taken off the host — best effort, since a delivery to a link let go is refused anyway. `204` |
+| POST | `/hooks/gitlab/:link` | GitLab's webhook, believed only with `X-Gitlab-Token` equal to the link's secret, compared in constant time before the body is read; `Push Hook`, `Merge Request Hook` and `Pipeline Hook` are queued (`forge_event`, by `Idempotency-Key`) and `202`, anything else `202` and dropped. `403` for no secret, a wrong one, an unknown link and one let go or stopped, alike. Five megabytes at most (`413`) |
+| POST | `/hooks/gitea/:link` | Gitea's, believed only with `X-Gitea-Signature` (or `X-Hub-Signature-256`) the HMAC-SHA256 of the body under the link's secret; `push`, `pull_request`, `pull_request_sync`, the review events and `status` are queued, by `X-Gitea-Delivery`. As GitLab's otherwise |
+
+**A task's changes.** `GET /api/tasks/:id` answers `forge: { changes:
+[{ host, number, title, url, state, draft, review, checks, author_login,
+head_ref, closes, repo_name }] }` — every merge request (GitLab, `!7`) or
+pull request (Gitea, `#7`) of the project's repository whose title,
+description or branch names the task's handle, newest first, twenty at
+most. `state` is `open`, `closed` or `merged`; `review` `requested`,
+`approved`, `changes` or null; `checks` `pending`, `success`, `failure` or
+null; `closes` whether it says "Fixes RED-12". Absent from a server before
+migration 489. The words are strings in the schema, so a value added later
+decodes.
+
+**What moves a task**, forward only, as GitHub's do: a branch created
+naming it, or a draft opened, to started; one opened or marked ready to
+review; merged with "Fixes RED-12" to done; a commit pushed to the default
+branch saying it fixes it, to done. A delivery is applied only if the
+repository it names is its link's (`forge_route`); a change from a fork is
+not kept; ten tasks a change at most; `url` is kept only on the link's own
+server. A link whose person may no longer edit the project stops
+(`forge_link.stopped_at`, `stopped_why`) and moves nothing more; it is
+disconnected and connected again by whoever takes it over.
+
+**Where a host may be.** `base_url` is asked through one guard
+(`askHost`, `server/src/outbound.ts`): https only, no user or password in
+the address, no redirect followed, fifteen seconds and a megabyte at most,
+and the address checked at the socket after the name is resolved. On the
+service a private, loopback or link-local address is refused, always. On
+your own server it is refused too unless `CODE_HOSTS_ALLOW_PRIVATE=1` —
+then a LAN address is allowed, and plain http to it; never the metadata
+or link-local ranges, and never http to a public address.
+
+**Tables.** `forge_link` (one live a project, and one a repository in a
+workspace — `(workspace_id, host, base_url, repo_id)`; another workspace
+may link the same repository with its own webhook and secret),
+`forge_change`, `forge_change_task` and `forge_event`, the queue, which
+the application cannot read: written by `forge_event_put` once
+`forge_hook_secret` has given the door the secret to check, and worked by
+the worker's `forge_events_claim`, `forge_event_done`,
+`forge_events_clear`, `forge_route` and `forge_link_stop`. Disconnecting is
+`forge_link_let_go`, which clears `token_enc` and `secret_enc` (a trigger
+clears them on any `deleted_at`). Every row carries `workspace_id` and is
+read under the same policy as the project's other rows; a project deleted
+for good takes them with it. `origin_kind` gains `gitlab` and `gitea`, and
+`Origin` in the schema with it.
+
 ## Slack
 
 The workspace's Slack, the owner's to connect, and

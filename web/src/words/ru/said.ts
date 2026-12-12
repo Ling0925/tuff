@@ -28,6 +28,8 @@ export const DONE: Words<typeof en.DONE> = {
   'project.archive': 'архивировал(а) проект',
   'project.unarchive': 'вернул(а) проект из архива',
   'project.github': 'привязал(а) к проекту репозиторий GitHub',
+  'project.forge': 'подключил(а) к проекту репозиторий GitLab или Gitea',
+  'project.forge.remove': 'отключил(а) от проекта репозиторий GitLab или Gitea',
   'project.ai_budget': 'изменил(а) бюджет ИИ проекта',
   'github.install': 'подключил(а) GitHub',
   'project.slack': 'выбрал(а) канал Slack для проекта',
@@ -248,6 +250,8 @@ export const SAID: Words<typeof en.SAID> = {
   viaAgent: 'через ИИ-агента',
   agent: 'Агент',
   viaGithub: 'через GitHub',
+  viaGitlab: 'через GitLab',
+  viaGitea: 'через Gitea',
   imported: 'импортирован',
   /* Задача is feminine; документ, файл, проект masculine; объявление and
      событие neuter, which take the masculine's его. */

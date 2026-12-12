@@ -22,6 +22,8 @@ export const DONE = say<Record<string, string>>('said', 'DONE', {
   'project.archive': 'archived the project',
   'project.unarchive': 'unarchived the project',
   'project.github': 'linked a GitHub repository to the project',
+  'project.forge': 'connected the project to a GitLab or Gitea repository',
+  'project.forge.remove': 'disconnected the project’s GitLab or Gitea repository',
   'project.ai_budget': 'changed the project’s AI budget',
   'github.install': 'connected GitHub',
   'project.slack': 'chose the project’s Slack channel',
@@ -283,6 +285,8 @@ export const SAID = say('said', 'SAID', {
   agent: 'Agent',
   /** A change GitHub caused, made as the person who linked the repository. */
   viaGithub: 'via GitHub',
+  viaGitlab: 'via GitLab',
+  viaGitea: 'via Gitea',
   imported: 'imported',
   /** Whether a thing — task, post, file — is feminine, for `ALONE`'s pairs. English does not agree. */
   feminine: (_thing: string): boolean => false,

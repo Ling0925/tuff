@@ -22,6 +22,8 @@ export const AUDIT: Words<typeof en.AUDIT> = {
   couldNotLoad: '無法載入稽核記錄，請再試一次。',
   viaAgent: '透過 AI 代理程式',
   viaGithub: '來自 GitHub',
+  viaGitlab: '來自 GitLab',
+  viaGitea: '來自 Gitea',
   removed: (who: string, them: string) => `${who} 將 ${them} 移出了工作區`,
   rightsChanged: (who: string, them: string) => `${who} 變更了 ${them} 在工作區中的權限`,
   projectRights: (who: string, them: string, project: string) => `${who} 變更了 ${them} 在 ${project} 中的權限`,
