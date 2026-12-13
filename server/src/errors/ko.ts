@@ -370,6 +370,9 @@ export const ERRORS_KO: ErrorWords = {
     'Not a reminder this event can have.': '이 일정에 설정할 수 없는 알림이에요.',
     'Not a time zone.': '올바른 시간대가 아니에요.',
     'This event can’t be saved as it is.': '이 일정은 지금 상태로 저장할 수 없어요.',
+    'This event changed after you read it. Read it again and write its notes or its people on what it says now.':
+      '읽은 후에 이 일정이 변경되었습니다. 다시 읽고 지금 내용을 기준으로 메모나 참석자를 작성하세요.',
+    'You can put up to 20 reactions on a task.': '작업 하나에 반응을 최대 20개까지 남길 수 있습니다.',
     'The end is before the start.': '끝이 시작보다 앞서 있어요.',
     'That sprint belongs to another project.': '다른 프로젝트의 스프린트예요.',
     'A task can’t wait on itself.': '작업은 자기 자신을 기다릴 수 없어요.',

@@ -2702,7 +2702,8 @@ for (const [verb, on] of [
     if (done === 'missing') return c.json(missing, 404)
     if (done === 'forbidden') return c.json(forbidden, 403)
     if (done === 'too_many')
-      return c.json({ error: { code: 'too_many', message: `You can put up to ${REACTIONS_EACH} reactions on a task.` } }, 409)
+      /* Written out rather than built from REACTIONS_EACH, so the words test finds it and every language has it. */
+      return c.json({ error: { code: 'too_many', message: 'You can put up to 20 reactions on a task.' } }, 409)
     return c.body(null, 204)
   })
 }

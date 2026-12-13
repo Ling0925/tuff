@@ -392,6 +392,9 @@ export const ERRORS_RU: ErrorWords = {
     'Not a reminder this event can have.': 'Такое напоминание для этого события недоступно.',
     'Not a time zone.': 'Такого часового пояса нет.',
     'This event can’t be saved as it is.': 'Это событие нельзя сохранить в таком виде.',
+    'This event changed after you read it. Read it again and write its notes or its people on what it says now.':
+      'Это событие изменилось после того, как вы его прочитали. Прочитайте его снова и пишите заметки или участников по тому, что в нём сейчас.',
+    'You can put up to 20 reactions on a task.': 'На задачу можно поставить до 20 реакций.',
     'The end is before the start.': 'Конец раньше начала.',
     'That sprint belongs to another project.': 'Этот спринт из другого проекта.',
     'A task can’t wait on itself.': 'Задача не может ждать саму себя.',

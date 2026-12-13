@@ -383,6 +383,9 @@ export const ERRORS_ID: ErrorWords = {
     'Not a reminder this event can have.': 'Acara ini tidak dapat memiliki pengingat itu.',
     'Not a time zone.': 'Itu bukan zona waktu.',
     'This event can’t be saved as it is.': 'Acara ini tidak dapat disimpan seperti ini.',
+    'This event changed after you read it. Read it again and write its notes or its people on what it says now.':
+      'Acara ini berubah setelah Anda membacanya. Baca lagi dan tulis catatan atau orangnya berdasarkan isinya sekarang.',
+    'You can put up to 20 reactions on a task.': 'Anda dapat memberi hingga 20 reaksi pada satu tugas.',
     'The end is before the start.': 'Waktu selesai lebih awal dari waktu mulai.',
     'That sprint belongs to another project.': 'Sprint itu milik proyek lain.',
     'A task can’t wait on itself.': 'Tugas tidak dapat menunggu dirinya sendiri.',

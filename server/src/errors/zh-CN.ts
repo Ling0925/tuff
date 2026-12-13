@@ -348,6 +348,9 @@ export const ERRORS_ZH_CN: ErrorWords = {
     'Not a reminder this event can have.': '此日程不能设置这种提醒。',
     'Not a time zone.': '这不是有效的时区。',
     'This event can’t be saved as it is.': '此日程按当前内容无法保存。',
+    'This event changed after you read it. Read it again and write its notes or its people on what it says now.':
+      '你读取后此活动已更改。请重新读取，并根据当前内容填写备注或参与者。',
+    'You can put up to 20 reactions on a task.': '一个任务最多可添加 20 个回应。',
     'The end is before the start.': '结束时间早于开始时间。',
     'That sprint belongs to another project.': '该迭代属于另一个项目。',
     'A task can’t wait on itself.': '任务不能等待它自己。',

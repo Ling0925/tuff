@@ -383,6 +383,9 @@ export const ERRORS_HY: ErrorWords = {
     'Not a reminder this event can have.': 'Այս միջոցառումը չի կարող ունենալ այդպիսի հիշեցում։',
     'Not a time zone.': 'Սա ժամային գոտի չէ։',
     'This event can’t be saved as it is.': 'Այս միջոցառումը հնարավոր չէ պահել այնպես, ինչպես կա։',
+    'This event changed after you read it. Read it again and write its notes or its people on what it says now.':
+      'Այս միջոցառումը փոխվել է այն կարդալուց հետո։ Կարդացեք նորից և գրեք նշումները կամ մասնակիցներին ըստ այն բանի, ինչ կա հիմա։',
+    'You can put up to 20 reactions on a task.': 'Առաջադրանքին կարող եք դնել մինչև 20 արձագանք։',
     'The end is before the start.': 'Ավարտը սկզբից առաջ է։',
     'That sprint belongs to another project.': 'Այդ սպրինտը պատկանում է այլ նախագծի։',
     'A task can’t wait on itself.': 'Առաջադրանքը չի կարող սպասել ինքն իրեն։',

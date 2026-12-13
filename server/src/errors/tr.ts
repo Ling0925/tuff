@@ -354,6 +354,9 @@ export const ERRORS_TR: ErrorWords = {
     'Not a reminder this event can have.': 'Bu etkinliğin alabileceği bir hatırlatıcı değil.',
     'Not a time zone.': 'Geçerli bir saat dilimi değil.',
     'This event can’t be saved as it is.': 'Bu etkinlik bu haliyle kaydedilemez.',
+    'This event changed after you read it. Read it again and write its notes or its people on what it says now.':
+      'Bu etkinlik siz okuduktan sonra değişti. Yeniden okuyun ve notlarını ya da kişilerini şu anki haline göre yazın.',
+    'You can put up to 20 reactions on a task.': 'Bir göreve en fazla 20 tepki ekleyebilirsiniz.',
     'The end is before the start.': 'Bitiş, başlangıçtan önce.',
     'That sprint belongs to another project.': 'Bu sprint başka bir projeye ait.',
     'A task can’t wait on itself.': 'Bir görev kendini bekleyemez.',

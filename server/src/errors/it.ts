@@ -384,6 +384,9 @@ export const ERRORS_IT: ErrorWords = {
     'Not a reminder this event can have.': 'Questo evento non può avere questo promemoria.',
     'Not a time zone.': 'Non è un fuso orario.',
     'This event can’t be saved as it is.': 'Questo evento non può essere salvato così com’è.',
+    'This event changed after you read it. Read it again and write its notes or its people on what it says now.':
+      'Questo evento è cambiato dopo che l’hai letto. Rileggilo e scrivi le note o le persone in base a ciò che dice ora.',
+    'You can put up to 20 reactions on a task.': 'Puoi aggiungere fino a 20 reazioni a un’attività.',
     'The end is before the start.': 'La fine è prima dell’inizio.',
     'That sprint belongs to another project.': 'Questo sprint appartiene a un altro progetto.',
     'A task can’t wait on itself.': 'Un’attività non può attendere se stessa.',

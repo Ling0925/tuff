@@ -384,6 +384,9 @@ export const ERRORS_UK: ErrorWords = {
     'Not a reminder this event can have.': 'Ця подія не підтримує такого нагадування.',
     'Not a time zone.': 'Це не часовий пояс.',
     'This event can’t be saved as it is.': 'Цю подію не можна зберегти в такому вигляді.',
+    'This event changed after you read it. Read it again and write its notes or its people on what it says now.':
+      'Ця подія змінилася після того, як ви її прочитали. Прочитайте її знову й пишіть нотатки чи учасників за тим, що в ній зараз.',
+    'You can put up to 20 reactions on a task.': 'На завдання можна поставити до 20 реакцій.',
     'The end is before the start.': 'Кінець раніше за початок.',
     'That sprint belongs to another project.': 'Цей спринт належить іншому проєкту.',
     'A task can’t wait on itself.': 'Завдання не може чекати саме на себе.',
