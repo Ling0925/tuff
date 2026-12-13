@@ -1160,7 +1160,7 @@ export function tuffServer(
 
   made.read_task = server.tool(
     'read_task',
-    `One task with its description, subtasks, comments and labels, its votes (how many people voted for it, and their names), what it is blocked by and what it blocks, plus the lists of its project and its instructions for agents when it has them. Takes the task id or its handle, like ACM-41. ${BLOCKED_SAID} With stopped, a person asked you to stop working on it: stop, and leave it until somebody mentions you there or gives it to you again. ${CLOCK_SAID}`,
+    `One task with its description, subtasks, comments and labels, its votes (how many people voted for it, and their names), its reactions (each emoji with who put it there, the plain 👍 being the votes), what it is blocked by and what it blocks, plus the lists of its project and its instructions for agents when it has them. Takes the task id or its handle, like ACM-41. ${BLOCKED_SAID} With stopped, a person asked you to stop working on it: stop, and leave it until somebody mentions you there or gives it to you again. ${CLOCK_SAID}`,
     { task: z.string() },
     async ({ task }) => {
       const id = await taskNamed(task)

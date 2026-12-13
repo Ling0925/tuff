@@ -1387,6 +1387,14 @@ export const TaskInDetail = Task.partial({
   cycle_id: Uuid.nullable().optional(),
   decided_at: z.string().nullable().optional(),
   ...TaskVoteFields,
+  /** Each emoji on it once, with who put it there and their names in the
+      same order, in the order they first arrived — a comment's reactions,
+      on the task. The plain 👍 among them is its vote, read from the same
+      rows as `votes`. On `GET /api/tasks/:id`; absent from a server before
+      migration 493. */
+  reactions: z
+    .array(z.object({ emoji: z.string(), actors: z.array(z.string()), names: z.array(z.string()).optional() }))
+    .optional(),
 })
 
 /** Time logged on something, with who logged it. */

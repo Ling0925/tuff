@@ -1599,6 +1599,54 @@ task's `object_id`, so the screens open on the project read again.
 **Agents** read the count — `list_tasks` rows carry `votes` when there are
 any, `read_task` carries `votes` and `voter_names` — and no tool votes.
 
+### Reactions on a task
+
+| Method | Path | Action |
+| --- | --- | --- |
+| PUT | `/api/tasks/:id/reactions/:emoji` | your emoji on it → `204`; twice is once |
+| DELETE | `/api/tasks/:id/reactions/:emoji` | yours taken back → `204`; taking back one that is not there takes nothing |
+
+Any emoji on a task, one per person per emoji — a comment's reaction on the
+task itself. `:emoji` URL-encoded, one
+emoji of up to sixteen characters, else `400 invalid`; a 👍 followed by
+anything but a skin tone is `400 invalid` too. Up to twenty different emoji
+per person per task besides the vote, `409 too_many` past that; a task's
+read carries the first fifty emoji.
+
+**The plain 👍 is the vote.** `PUT`/`DELETE …/reactions/👍` (with or
+without U+FE0F) writes or takes back the task's `task_vote` row, exactly as
+`/vote` does, and needs `task.vote`: `403` to an agent, a token, GitHub or
+an import acting as somebody. Every other emoji — a 👍 with a skin tone too
+— is a row of `message_reaction` with `task_id` set (migration 493): the
+row is on exactly one of `message_id`, `comment_id` and `task_id`
+(`message_reaction_on_one`), once per `(task_id, actor_id, emoji)`
+(`message_reaction_once_on_task`), and goes with its task when the
+clear-out deletes it (`on delete cascade`). Nobody holds a vote and a 👍
+row both, so nobody is counted twice.
+
+**Who:** whoever can read the task, and only that — no right of its own
+for any emoji but the 👍. The task's policies decide (`mr_read_task`,
+`mr_write_task`: the task's own policies answer the `exists`, the
+session's workspace bounds the row, only your own is written; `mr_delete`
+takes back only your own), so `404` for a task the asker cannot see or
+that is deleted, asked before the permission. A read-only connection is
+refused as for every write (`403 read_only`).
+
+**What it reads:** `GET /api/tasks/:id` carries `task.reactions: [{ emoji,
+actors, names }]`, each emoji once in the order it first arrived, `actors`
+and their `names` in the order they reacted — a comment's shape. The 👍 in
+it is read from `task_vote`, so it says what `votes`, `voter_ids` and
+`voter_names` say, in its place among the others. Optional in the schema:
+absent from a server before 493. The project lists do not carry it; they
+carry the votes.
+
+**Nobody is told.** No notification, no line in the feed, no webhook. The
+project's socket hears `task.react` (and `task.vote` for the 👍) with
+`object_type: "task"` and the task's `object_id`.
+
+**Agents:** `read_task` carries `reactions` with the names; `react` takes a
+`task_id` beside `message_id` and `comment_id`, and is refused the 👍.
+
 ### A project's picture
 
 | Method | Path | Action |
@@ -2921,8 +2969,10 @@ Both travel round the room's socket. `docs/specs/message-edit.md`.
 **Reactions.** One emoji per person per message per emoji, from anyone who
 can read the room (`message_reaction`, bounded by workspace, visible exactly
 when its message is). A comment takes them too, in the same table
-(`comment_id` beside `message_id`, exactly one of the two — migration 461;
-`PUT`, `DELETE /api/comments/:id/reactions/:emoji`). `PUT` adds yours and is idempotent; `DELETE` takes
+(`comment_id` beside `message_id` — migration 461;
+`PUT`, `DELETE /api/comments/:id/reactions/:emoji`),
+and so does a task (`task_id`, exactly one of the three — migration 493;
+"Reactions on a task" above). `PUT` adds yours and is idempotent; `DELETE` takes
 yours back. `:emoji` is the emoji, URL-encoded — one emoji, up to sixteen
 characters, anything else is 400. A message you cannot see is 404. Nobody is
 notified; the room's socket hears it like a message. Each message in a list

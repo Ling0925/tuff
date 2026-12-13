@@ -581,6 +581,7 @@ export const ERRORS_FR: Record<string, string> = {
   'Couldn’t get that file from Slack.': 'Impossible de récupérer ce fichier depuis Slack.',
   'That id is taken': 'Cet identifiant est déjà pris.',
   'One emoji': 'Un seul emoji.',
+  'You can put up to 20 reactions on a task.': 'Vous pouvez mettre jusqu’à 20 réactions sur une tâche.',
   'Only messages in a project can become tasks or posts.': 'Seuls les messages d’un projet peuvent devenir des tâches ou des annonces.',
   /* Docs, files and pictures. */
   'Too many picture uploads. Try again later.': 'Trop d’images importées. Réessayez plus tard.',
@@ -1178,6 +1179,7 @@ export const ERRORS_PT: Record<string, string> = {
   'Couldn’t get that file from Slack.': 'Não foi possível obter esse arquivo do Slack.',
   'That id is taken': 'Esse id já está em uso.',
   'One emoji': 'Um emoji.',
+  'You can put up to 20 reactions on a task.': 'Você pode colocar até 20 reações em uma tarefa.',
   'Only messages in a project can become tasks or posts.': 'Só mensagens de um projeto podem virar tarefas ou comunicados.',
   /* Docs, files and pictures. */
   'Too many picture uploads. Try again later.': 'Muitos envios de imagens. Tente novamente mais tarde.',

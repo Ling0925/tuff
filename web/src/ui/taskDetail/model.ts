@@ -6,6 +6,7 @@ import { primeUrls } from '../../data/files.js'
 import { warmPictures as warmFiles } from '../../data/warm.js'
 import { recall, remember } from '../../data/memory.js'
 import { type Comment } from '../Comments.jsx'
+import type { Reaction } from '../Reactions.jsx'
 import { type Event } from '../../data/said.js'
 import { SHOWN } from './time.jsx'
 import type { Run } from '../../data/runs.js'
@@ -81,6 +82,8 @@ export type Full = {
   votes?: number
   voter_ids?: string[]
   voter_names?: string[]
+  /** Every emoji on it, the 👍 among them being its votes. */
+  reactions?: Reaction[]
 }
 /**
  * What a list already knows about a task, kept for the screen that opens it.

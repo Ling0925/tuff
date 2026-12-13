@@ -27,7 +27,18 @@ import { allowIn, type AuthContext } from '../auth/context.js'
 import { publishTo } from '../realtime.js'
 import { record } from './activity.js'
 import { LINES, doer, linkMentionedObjects, mentionedIds, notify, shortDay, veilDocrefs, type Kind, type Line } from '../notify.js'
-import { addComment, commentCursor, commentsIn, forbidden, isInProject, mayEdit, mayTakeBack, missing, subscribe } from './objects.js'
+import {
+  addComment,
+  commentCursor,
+  commentsIn,
+  emojiFrom,
+  forbidden,
+  isInProject,
+  mayEdit,
+  mayTakeBack,
+  missing,
+  subscribe,
+} from './objects.js'
 import { LISTS_A_PROJECT, pageSize, rangeOf } from './limits.js'
 import { roomFor, storageRefusal } from '../ceilings.js'
 import { relationsOf, tellUnblocked, waitingOnNow, type Waiting } from './blocks.js'
@@ -356,6 +367,49 @@ const voteColumns = (tx: Tx) => tx`
              coalesce((select json_agg(a.name order by v.created_at, v.actor_id)
                        from task_vote v join actor a on a.id = v.actor_id
                        where v.workspace_id = t.workspace_id and v.task_id = t.id), '[]') as voter_names`
+
+/** The plain 👍, which on a task is its vote. */
+const THUMB = '\u{1F44D}'
+/** Whether an emoji is the vote: the plain 👍, with or without the
+    selector that asks for it drawn in colour. A skin tone is another emoji. */
+const isVote = (emoji: string) => emoji.replace(/\uFE0F/g, '') === THUMB
+/** A 👍 that is not the vote: one with a skin tone, and nothing else after
+    it. A thumb with anything more — a joiner, a keycap, a tag — draws as a
+    second 👍 beside the vote, for somebody who may not vote (the security
+    review of 13 December 2026). */
+const otherThumb = (emoji: string) => /^\u{1F44D}[\u{1F3FB}-\u{1F3FF}]\uFE0F?$/u.test(emoji)
+const thumbLike = (emoji: string) => emoji.startsWith(THUMB) && !isVote(emoji) && !otherThumb(emoji)
+/** How many different emoji one person may put on one task, and how many a read carries. */
+const REACTIONS_EACH = 20
+const REACTIONS_READ = 50
+
+/*
+ * Every emoji on a task once, with who put it there and their names, in the
+ * order they first arrived -- a comment's reactions, on the task:
+ * The plain thumbs-up is its vote, read from
+ * task_vote and standing in its place among the others; one kept in
+ * message_reaction would be counted twice, so none is read from there.
+ * Through both tables' policies, which ask the task's. No backticks in here.
+ */
+const reactionColumn = (tx: Tx) => tx`
+             coalesce((
+               select json_agg(json_build_object('emoji', g.emoji, 'actors', g.actors, 'names', g.names)
+                               order by g.first)
+               from (select x.emoji, array_agg(x.actor_id order by x.at, x.actor_id) as actors,
+                            array_agg(xa.name order by x.at, x.actor_id) as names,
+                            min(x.at) as first
+                     from (select ${THUMB}::text as emoji, v.actor_id, v.created_at as at
+                           from task_vote v
+                           where v.workspace_id = t.workspace_id and v.task_id = t.id
+                           union all
+                           select r.emoji, r.actor_id, r.created_at
+                           from message_reaction r
+                           where r.workspace_id = t.workspace_id and r.task_id = t.id and r.emoji <> ${THUMB}) x
+                     join actor xa on xa.id = x.actor_id
+                     group by x.emoji
+                     /* The first fifty, so a read stays a read however many are put on. */
+                     order by min(x.at) limit ${REACTIONS_READ}) g
+             ), '[]'::json) as reactions`
 
 /** How many votes a task has, for the order by them. */
 const voteCount = (tx: Tx) => tx`(select count(*)::int from task_vote v where v.workspace_id = t.workspace_id and v.task_id = t.id)`
@@ -1274,7 +1328,8 @@ tasks.get('/tasks/:id', async (c) => {
                select json_agg(json_build_object('id', id, 'number', number, 'title', title)
                                order by depth desc)
                from up), '[]') as ancestors,
-             ${voteColumns(tx)}
+             ${voteColumns(tx)},
+             ${reactionColumn(tx)}
       from task t join actor a on a.id = t.author_id
       where t.id = ${id} and t.deleted_at is null`,
       /*
@@ -2564,6 +2619,91 @@ for (const [verb, on] of [
     if (done === 'missing') return c.json(missing, 404)
     if (done === 'forbidden') return c.json(forbidden, 403)
     return c.json({ votes: done.votes, voter_ids: done.voter_ids, voter_names: done.voter_names, task: done })
+  })
+}
+
+/* -------------------------------------------------------------- reactions */
+
+/*
+ * An emoji on a task, and taking it back.
+ *
+ * A comment's reaction (`objects.ts`), on the task itself. Whoever can read
+ * the task, which its policies say: a task out of sight is a 404, asked
+ * first so a refusal says nothing about whether it exists. One per person
+ * per emoji; twice is once, and taking back one that is not there is
+ * nothing taken.
+ *
+ * The plain 👍 is the vote, and goes where a vote goes: `task_vote`, through
+ * `task.vote`, which a token, an agent and GitHub or an import acting as
+ * somebody never hold — so it is refused to them
+ * here as it is at `/vote`, and nobody holds both a vote and a 👍. Every
+ * other emoji is a row of `message_reaction` on the task.
+ *
+ * Nobody is told and no line goes in the feed; the project's screens hear
+ * it and read again.
+ */
+for (const [verb, on] of [
+  ['put', true],
+  ['delete', false],
+] as const) {
+  tasks[verb]('/tasks/:id/reactions/:emoji', async (c) => {
+    const ctx = c.get('ctx')
+    const id = c.req.param('id')
+    if (!UUID_RE.test(id)) return c.json(missing, 404)
+    const emoji = emojiFrom(c.req.param('emoji'))
+    if (!emoji.success) return c.json({ error: { code: 'invalid', message: 'One emoji' } }, 400)
+    if (thumbLike(emoji.data)) return c.json({ error: { code: 'invalid', message: 'One emoji' } }, 400)
+    const vote = isVote(emoji.data)
+    const done = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
+      const [t] = await tx<{ project_id: string; workspace_id: string }[]>`
+        select project_id, workspace_id from task where id = ${id} and deleted_at is null`
+      if (!t) return 'missing' as const
+      if (vote) {
+        if (!allowIn(ctx, 'task.vote', t.project_id)) return 'forbidden' as const
+        if (on)
+          await tx`
+            insert into task_vote (workspace_id, task_id, actor_id)
+            values (${t.workspace_id}, ${id}, ${ctx.actorId})
+            on conflict do nothing`
+        else
+          await tx`
+            delete from task_vote
+            where workspace_id = ${t.workspace_id} and task_id = ${id} and actor_id = ${ctx.actorId}`
+      } else if (on) {
+        const [mine] = await tx<{ n: number; had: boolean }[]>`
+          select count(*)::int as n, bool_or(emoji = ${emoji.data}) as had from message_reaction
+          where workspace_id = ${t.workspace_id} and task_id = ${id} and actor_id = ${ctx.actorId}`
+        if (!mine?.had && (mine?.n ?? 0) >= REACTIONS_EACH) return 'too_many' as const
+        /* From the task as this statement sees it, so one trashed, or out
+           of reach, since the read above is a 404 and not a refused row. */
+        const [put] = await tx<{ id: string }[]>`
+          insert into message_reaction (id, workspace_id, task_id, actor_id, emoji)
+          select ${uuidv7()}, t.workspace_id, t.id, ${ctx.actorId}, ${emoji.data}
+          from task t where t.id = ${id} and t.workspace_id = ${t.workspace_id} and t.deleted_at is null
+          on conflict (workspace_id, task_id, actor_id, emoji) where task_id is not null do nothing
+          returning id`
+        if (!put && !mine?.had) {
+          const [still] = await tx`select 1 from task where id = ${id} and deleted_at is null`
+          if (!still) return 'missing' as const
+        }
+      } else {
+        await tx`
+          delete from message_reaction
+          where workspace_id = ${t.workspace_id} and task_id = ${id} and actor_id = ${ctx.actorId} and emoji = ${emoji.data}`
+      }
+      await publishTo(tx, [`project:${t.project_id}`], vote ? 'task.vote' : 'task.react', {
+        object_type: 'task',
+        object_id: id,
+        actor_id: ctx.actorId,
+        tab: ctx.tab ?? null,
+      })
+      return 'done' as const
+    })
+    if (done === 'missing') return c.json(missing, 404)
+    if (done === 'forbidden') return c.json(forbidden, 403)
+    if (done === 'too_many')
+      return c.json({ error: { code: 'too_many', message: `You can put up to ${REACTIONS_EACH} reactions on a task.` } }, 409)
+    return c.body(null, 204)
   })
 }
 

@@ -9249,6 +9249,7 @@ public enum API {
         public let parentID: String?
         public let priority: String?
         public let projectID: String
+        public let reactions: [TaskInDetailReaction]?
         public let taskInDetailRepeat: Repeat?
         public let repeatAt: RepeatAt?
         public let repeatBy, repeatNextID: String?
@@ -9287,6 +9288,7 @@ public enum API {
             case parentID = "parent_id"
             case priority
             case projectID = "project_id"
+            case reactions
             case taskInDetailRepeat = "repeat"
             case repeatAt = "repeat_at"
             case repeatBy = "repeat_by"
@@ -9303,7 +9305,7 @@ public enum API {
             case workspaceID = "workspace_id"
         }
 
-        public init(ancestors: [Ancestor]?, assigneeID: String?, assigneeIDS: [String], authorID: String, authorName: String?, blocked: Bool?, blockedBy: [TaskRelated]?, blocks: [TaskRelated]?, body: [String: JSONAny]?, completedAt: String?, createdAt: String?, cycleID: String?, decidedAt: String?, deletedAt: String?, dueOn: String?, endsAt: String?, id: String, labels: [LabelOnTask]?, listID: String?, myReminder: TaskReminder?, number: Int, parentID: String?, priority: String?, projectID: String, taskInDetailRepeat: Repeat?, repeatAt: RepeatAt?, repeatBy: String?, repeatNextID: String?, repeatRunAt: String?, sortKey: String, startsAt: String?, startsOn: String?, subscribed: Bool?, title: String, updatedAt: String?, voterIDS: [String]?, voterNames: [String]?, votes: Int?, workspaceID: String?) {
+        public init(ancestors: [Ancestor]?, assigneeID: String?, assigneeIDS: [String], authorID: String, authorName: String?, blocked: Bool?, blockedBy: [TaskRelated]?, blocks: [TaskRelated]?, body: [String: JSONAny]?, completedAt: String?, createdAt: String?, cycleID: String?, decidedAt: String?, deletedAt: String?, dueOn: String?, endsAt: String?, id: String, labels: [LabelOnTask]?, listID: String?, myReminder: TaskReminder?, number: Int, parentID: String?, priority: String?, projectID: String, reactions: [TaskInDetailReaction]?, taskInDetailRepeat: Repeat?, repeatAt: RepeatAt?, repeatBy: String?, repeatNextID: String?, repeatRunAt: String?, sortKey: String, startsAt: String?, startsOn: String?, subscribed: Bool?, title: String, updatedAt: String?, voterIDS: [String]?, voterNames: [String]?, votes: Int?, workspaceID: String?) {
             self.ancestors = ancestors
             self.assigneeID = assigneeID
             self.assigneeIDS = assigneeIDS
@@ -9328,6 +9330,7 @@ public enum API {
             self.parentID = parentID
             self.priority = priority
             self.projectID = projectID
+            self.reactions = reactions
             self.taskInDetailRepeat = taskInDetailRepeat
             self.repeatAt = repeatAt
             self.repeatBy = repeatBy
@@ -9356,6 +9359,19 @@ public enum API {
             self.id = id
             self.number = number
             self.title = title
+        }
+    }
+
+    // MARK: - TaskInDetailReaction
+    public struct TaskInDetailReaction: Codable, Sendable {
+        public let actors: [String]
+        public let emoji: String
+        public let names: [String]?
+
+        public init(actors: [String], emoji: String, names: [String]?) {
+            self.actors = actors
+            self.emoji = emoji
+            self.names = names
         }
     }
 

@@ -6670,6 +6670,7 @@ data class TaskInDetail (
     @SerialName("project_id")
     val projectID: String,
 
+    val reactions: List<TaskInDetailReaction>? = null,
     val repeat: Repeat? = null,
 
     @SerialName("repeat_at")
@@ -6716,6 +6717,13 @@ data class Ancestor (
     val id: String,
     val number: Long? = null,
     val title: String
+)
+
+@Serializable
+data class TaskInDetailReaction (
+    val actors: List<String>,
+    val emoji: String,
+    val names: List<String>? = null
 )
 
 @Serializable
