@@ -580,6 +580,11 @@ agent is not set to be reached by a runner on its page.
 
 ## Changes
 
+- **0.7.4** — On Windows, a path with a drive letter or a share is a
+  path: Antigravity gets the folder that holds `tuff_agent` and the run's
+  permission rules, the folders given beside the configured one reach
+  every CLI and ACP, and the check on pushing reads each of them. Before,
+  a run under `agy` started without Tuff's tools.
 - **0.7.3** — A trial run, from **Try run** beside **Run now** on a task: the
   agent reads and works as it would, changes nothing in Tuff or in the
   folder, and what it would have done is kept on the task. A trial gives
