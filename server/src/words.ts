@@ -700,6 +700,8 @@ export const ERRORS_FR: Record<string, string> = {
     'Cette tâche a changé depuis votre lecture. Relisez-la et rédigez la description à partir de son contenu actuel.',
   'This announcement changed after you read it. Read it again and write the body on what it says now.':
     'Cette annonce a changé depuis votre lecture. Relisez-la et rédigez le contenu à partir de son contenu actuel.',
+  'This event changed after you read it. Read it again and write its notes or its people on what it says now.':
+    'Cet événement a changé depuis votre lecture. Relisez-le et rédigez ses notes ou ses participants à partir de son contenu actuel.',
   'Send the whole set or what to add and take off, not both.':
     'Envoyez l’ensemble complet ou ce qu’il faut ajouter et retirer, pas les deux.',
   'Read the document first and send its rev as base_rev.': 'Lisez d’abord le document et envoyez sa rev comme base_rev.',
@@ -1293,6 +1295,8 @@ export const ERRORS_PT: Record<string, string> = {
     'Esta tarefa mudou depois que você a leu. Leia-a de novo e escreva a descrição sobre o que ela diz agora.',
   'This announcement changed after you read it. Read it again and write the body on what it says now.':
     'Este comunicado mudou depois que você o leu. Leia-o de novo e escreva o corpo sobre o que ele diz agora.',
+  'This event changed after you read it. Read it again and write its notes or its people on what it says now.':
+    'Este evento mudou depois que você o leu. Leia-o de novo e escreva as notas ou as pessoas sobre o que ele diz agora.',
   'Send the whole set or what to add and take off, not both.': 'Envie o conjunto inteiro ou o que adicionar e remover, não os dois.',
   'Read the document first and send its rev as base_rev.': 'Leia o documento primeiro e envie a rev dele como base_rev.',
   'Couldn’t move it there. Try again.': 'Não foi possível mover para lá. Tente novamente.',
