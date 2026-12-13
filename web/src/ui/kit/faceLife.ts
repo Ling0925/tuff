@@ -107,7 +107,11 @@ function draw(p: Parts, pose: Pose) {
   const still = pose.yaw === 0 && pose.pitch === 0
   set(p.shell, still ? '' : about(cx, cy, wide(yaw), wide(pitch)))
   set(p.top, still ? '' : about(cx, cy, thin(c), thin(cp)))
-  set(p.side, still ? '' : about(cx, cy, thin(c), thin(cp)))
+  /* The ears keep to the shell's edges as it narrows. Drawn in from the
+     middle by the turn's cosine they went in faster than the shell did and
+     slid under it, gone by a third of a turn (the author: the ears were
+     cut off while it moved). Edge on from above, they still thin. */
+  set(p.side, still ? '' : about(cx, cy, wide(yaw), thin(cp)))
   if (p.front) {
     const tx = depth * Math.sin(yaw)
     const ty = -depth * Math.sin(pitch)
