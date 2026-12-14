@@ -60,6 +60,14 @@ export const Action = z.enum([
    * need it whatever this says.
    */
   'members.read',
+  /*
+   * Reports: everybody's open and late work across the projects.
+   * Its own right, by decision of 14
+   * December 2026, so the owner can open it for one person and not the
+   * Members screen, or the other way round. Its default is the Members
+   * screen's switch, `who_sees_members`.
+   */
+  'reports.read',
   // Projects
   'project.create',
   'project.archive',
@@ -651,6 +659,9 @@ export type PermissionInput = {
       wins over them. */
   maySeeMembers?: boolean | null
   mayInvitePeople?: boolean | null
+  /** And about Reports: unset or null follows `who_sees_members` as the
+      Members screen does; true or false wins over it. */
+  maySeeReports?: boolean | null
   /** And about connecting agents: false unless the owner said yes. */
   mayConnectAgents?: boolean
   /** Whether the one asking is an agent. */
@@ -905,7 +916,7 @@ const has = (input: PermissionInput, right: Right): boolean =>
 const NEVER_AN_AGENT: readonly Action[] = [
   'workspace.create', 'workspace.enter', 'workspace.confirm', 'workspace.export',
   'project.create', 'project.member.add', 'project.member.remove', 'project.leave', 'project.archive', 'project.tools', 'project.budget',
-  'people.invite', 'people.role', 'members.read', 'agent.connect', 'agent.manage', 'agent.remove', 'agent.work.read', 'token.issue.own',
+  'people.invite', 'people.role', 'members.read', 'reports.read', 'agent.connect', 'agent.manage', 'agent.remove', 'agent.work.read', 'token.issue.own',
   'channel.create', 'channel.create.workspace', 'channel.delete', 'task.delete', 'file.delete', 'event.delete', 'file.share', 'file.editors', 'post.publish', 'time.any', 'feedback.manage',
   'instance', 'task.remind', 'message.remind', 'post.remind', 'post.seen', 'file.seen', 'message.schedule', 'task.schedule', 'hook.manage', 'question.answer', 'workspace.leave', 'channel.leave', 'list.agent',
   'file.for_agents', 'approval.answer', 'approval.take_back', 'pull.merge', 'agent.stop', 'agent.restart',
@@ -926,7 +937,7 @@ const NEVER_AN_AGENT: readonly Action[] = [
 const NEVER_A_LIMITED_TOKEN: readonly Action[] = [
   'workspace.create', 'workspace.enter', 'workspace.confirm',
   'workspace.billing', 'workspace.transfer', 'workspace.delete', 'workspace.domain', 'workspace.export',
-  'people.invite', 'people.role', 'members.read',
+  'people.invite', 'people.role', 'members.read', 'reports.read',
   'project.create', 'channel.create.workspace',
   'agent.connect', 'agent.manage', 'agent.remove', 'agent.work.read',
   'token.issue.own', 'token.revoke.any', 'audit.read', 'operator', 'instance', 'hook.manage',
@@ -956,6 +967,7 @@ export const ON_A_BOARD: readonly Action[] = ['task.create', 'content.create', '
 export const READ_ONLY_MAY: readonly Action[] = [
   'people.read',
   'members.read',
+  'reports.read',
   'activity.read',
   'time.read',
   'agent.work.read',
@@ -977,6 +989,7 @@ export const READ_ONLY_MAY: readonly Action[] = [
 export const ON_A_TRIAL_MAY: readonly Action[] = [
   'people.read',
   'members.read',
+  'reports.read',
   'activity.read',
   'time.read',
   'agent.work.read',
@@ -1432,6 +1445,14 @@ export function can(action: Action, input: PermissionInput): boolean {
   if (action === 'members.read') {
     if (role === 'owner') return true
     if (input.maySeeMembers != null) return input.maySeeMembers && role === 'member'
+    return role === 'member' && settings.who_sees_members === 'members'
+  }
+  /* Reports, the same shape: the owner always; anybody else as the owner
+     said about them, or else as the Members screen's switch says for
+     everybody. */
+  if (action === 'reports.read') {
+    if (role === 'owner') return true
+    if (input.maySeeReports != null) return input.maySeeReports && role === 'member'
     return role === 'member' && settings.who_sees_members === 'members'
   }
 

@@ -470,12 +470,20 @@ const SAID = {
   may_create_projects: 'projects',
   may_create_channels: 'channels',
   may_see_members: 'members',
+  may_see_reports: 'reports',
   may_invite_people: 'invites',
   may_connect_agents: 'agents',
 } as const
 
 function MayStart({ who, onChanged }: { who: Person; onChanged: () => Promise<void> }) {
-  const [said, setSaid] = useState<{ projects?: boolean; channels?: boolean; members?: boolean; invites?: boolean; agents?: boolean }>({})
+  const [said, setSaid] = useState<{
+    projects?: boolean
+    channels?: boolean
+    members?: boolean
+    reports?: boolean
+    invites?: boolean
+    agents?: boolean
+  }>({})
   // biome-ignore lint/correctness/useExhaustiveDependencies: what was said is about one person, and goes with them
   useEffect(() => setSaid({}), [who.actor_id])
   const projects = said.projects ?? who.creates_projects ?? false
@@ -483,6 +491,7 @@ function MayStart({ who, onChanged }: { who: Person; onChanged: () => Promise<vo
   /* The answer, as Projects shows it: lit where the switch lets them before
      the owner has said anything about this person. */
   const members = said.members ?? who.sees_members ?? true
+  const reports = said.reports ?? who.sees_reports ?? true
   const invites = said.invites ?? who.invites_people ?? false
   const agents = said.agents ?? who.connects_agents ?? false
   const set = (field: keyof typeof SAID, on: boolean) => {
@@ -527,6 +536,17 @@ function MayStart({ who, onChanged }: { who: Person; onChanged: () => Promise<vo
               hint={members ? W.canMembers : W.cantMembers}
               on={members}
               onChange={(on) => set('may_see_members', on)}
+            />
+            <Hairline inset={16} />
+            {/* Reports, everybody's open and late work across the projects
+                they are on — its own word since 14 December 2026, with
+                the Members screen's switch as its default. */}
+            <Allowed
+              testId="may-see-reports"
+              label={W.reportsPage}
+              hint={reports ? W.canReports : W.cantReports}
+              on={reports}
+              onChange={(on) => set('may_see_reports', on)}
             />
             <Hairline inset={16} />
             <Allowed

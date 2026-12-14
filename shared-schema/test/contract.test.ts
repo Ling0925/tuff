@@ -260,6 +260,7 @@ test('a token made for some projects does nothing outside them, nor about the wo
     'project.create',
     'channel.create.workspace',
     'members.read',
+    'reports.read',
     'people.invite',
     'audit.read',
     'agent.connect',
@@ -299,6 +300,22 @@ test('switch: the Members screen, and not the people in it', () => {
   assert.equal(can('members.read', base('owner', { settings })), true)
   // Who is in the workspace is another question: the pickers still ask it.
   assert.equal(can('people.read', base('member', { settings })), true)
+})
+
+test('Reports: its own right, the Members switch its default, the word about one person over both', () => {
+  const closed = { ...DEFAULT_SETTINGS, who_sees_members: 'owner' as const }
+  assert.equal(can('reports.read', base('member')), true)
+  assert.equal(can('reports.read', base('member', { settings: closed })), false)
+  assert.equal(can('reports.read', base('owner', { settings: closed })), true)
+  assert.equal(can('reports.read', base('member', { settings: closed, maySeeReports: true })), true)
+  assert.equal(can('reports.read', base('member', { maySeeReports: false })), false)
+  assert.equal(can('reports.read', base('member', { settings: closed, maySeeReports: null })), false)
+  // The Members screen's word is its own, and Reports' is its own.
+  assert.equal(can('reports.read', base('member', { maySeeMembers: false })), true)
+  assert.equal(can('members.read', base('member', { maySeeReports: false })), true)
+  // The owner always; an agent never, whatever was said.
+  assert.equal(can('reports.read', base('owner', { maySeeReports: false })), true)
+  assert.equal(can('reports.read', base('member', { agent: true, maySeeReports: true })), false)
 })
 
 test("the owner's word about one person wins over the Members and invite switches", () => {

@@ -2176,7 +2176,7 @@ export function tuffServer(
      to. There was no way to turn a name into the id every tool takes. */
   made.list_people = server.tool(
     'list_people',
-    'The people in the workspace, with the ids that assignee_ids and the conversations use. Each says what they may do in the workspace, as the server decides it: creates_projects, sees_members (the Members screen), invites_people and connects_agents. An agent carries may_give_work: whether you can assign it a task or reach it with a mention.',
+    'The people in the workspace, with the ids that assignee_ids and the conversations use. Each says what they may do in the workspace, as the server decides it: creates_projects, sees_members (the Members screen), sees_reports (Reports), invites_people and connects_agents. An agent carries may_give_work: whether you can assign it a task or reach it with a mention.',
     {},
     async () => {
       /* The owner's flags beside what the server decides from them are two
@@ -2185,7 +2185,8 @@ export function tuffServer(
          connects_agents true. The decided one only. */
       const said = (await call('/api/people')) as { people: Record<string, unknown>[] }
       const people = said.people.map(
-        ({ may_create_projects: _p, may_see_members: _s, may_invite_people: _i, may_connect_agents: _c, ...person }) => person,
+        ({ may_create_projects: _p, may_see_members: _s, may_invite_people: _i, may_connect_agents: _c, may_see_reports: _r, ...person }) =>
+          person,
       )
       return { content: [{ type: 'text' as const, text: asData('people', { people }) }] }
     },

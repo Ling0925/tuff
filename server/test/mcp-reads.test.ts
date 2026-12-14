@@ -662,9 +662,9 @@ test('list_conversations names each room by its project and counts in numbers; l
   for (const gone of ['can', 'notify', 'read_through', 'hidden', 'left', 'name', 'project_slug']) assert.ok(!(gone in main), gone)
   const { people } = (await ok(w.token, 'list_people')) as { people: J[] }
   for (const person of people) {
-    for (const gone of ['may_create_projects', 'may_see_members', 'may_invite_people', 'may_connect_agents'])
+    for (const gone of ['may_create_projects', 'may_see_members', 'may_see_reports', 'may_invite_people', 'may_connect_agents'])
       assert.ok(!(gone in person), gone)
-    for (const kept of ['creates_projects', 'sees_members', 'invites_people', 'connects_agents'])
+    for (const kept of ['creates_projects', 'sees_members', 'sees_reports', 'invites_people', 'connects_agents'])
       assert.equal(typeof person[kept], 'boolean', kept)
   }
 })

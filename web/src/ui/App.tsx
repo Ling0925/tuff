@@ -839,20 +839,20 @@ export function App() {
 
                 {view === 'reports' &&
                   (reportsDoor(me.can) ? (
-                    /* The open work of everybody, by one lens.
-                       Drawn when that lens's answer is in, so it opens whole. */
+                    /* Everybody's work on one page, and the list a press opened.
+                       Drawn when its answers are in, so it
+                       opens whole. */
                     reportsWhole &&
                     beneath.view === 'reports' && (
                       <Reports
-                        lens={beneath.lens ?? 'people'}
+                        lens={beneath.lens}
                         who={beneath.who}
                         people={people}
                         everywhere={me.role === 'owner'}
-                        onLens={(lens, who) =>
-                          navigate({ view: 'reports', ...(lens === 'people' ? {} : { lens }), ...(who ? { who } : {}) })
-                        }
+                        onLens={(lens, who) => navigate({ view: 'reports', ...(lens ? { lens } : {}), ...(who ? { who } : {}) })}
                         onPerson={(actorId) => navigate({ view: 'members', actorId })}
                         onTask={(projectId, taskId) => navigate({ view: 'projects', projectId, tool: 'tasks', objectId: taskId })}
+                        onProject={(projectId) => navigate({ view: 'projects', projectId })}
                       />
                     )
                   ) : (

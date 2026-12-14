@@ -2,9 +2,9 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
 /*
- * Reports' address: `/:ws/reports`, the lens in
- * `?view=`, People saying nothing, and one person only where the lens is a
- * list that can be narrowed to them.
+ * Reports' address: `/:ws/reports`, the dashboard;
+ * the list a press opened in `?view=`, and whose — a person, or nobody — in
+ * `who` wherever the list can be narrowed.
  */
 ;(globalThis as { location?: unknown }).location = new URL('https://usetuff.test/')
 const { format, known, parse } = await import('../src/data/route.js')
@@ -13,27 +13,39 @@ const A = '0190a000-0000-7000-8000-0000000000aa'
 const R = '0190a000-0000-7000-8000-0000000000bb'
 known({ workspace: 'acme', projects: [{ id: R, slug: 'reports-2' }] })
 
-test('Reports is a screen of its own, People saying nothing', () => {
+test('Reports is a screen of its own, the dashboard saying nothing', () => {
   assert.deepEqual(parse('/acme/reports'), { view: 'reports' })
   assert.equal(format({ view: 'reports' }), '/acme/reports')
-  assert.equal(format({ view: 'reports', lens: 'people' }), '/acme/reports')
+  // The first version's lens, and an old link to it, are the dashboard.
   assert.deepEqual(parse('/acme/reports?view=people'), { view: 'reports' })
 })
 
-test('each lens is read and written back, and a person with the lists that take one', () => {
-  for (const lens of ['overdue', 'upcoming', 'unassigned'] as const) {
+test('each list is read and written back, and whose where a list takes one', () => {
+  for (const lens of ['open', 'overdue', 'week', 'later', 'undated', 'upcoming', 'unassigned', 'done'] as const) {
     assert.deepEqual(parse(`/acme/reports?view=${lens}`), { view: 'reports', lens })
     assert.equal(format({ view: 'reports', lens }), `/acme/reports?view=${lens}`)
   }
-  const theirs = parse(`/acme/reports?view=overdue&who=${A}`)
-  assert.deepEqual(theirs, { view: 'reports', lens: 'overdue', who: A })
-  assert.equal(format(theirs), `/acme/reports?view=overdue&who=${A}`)
+  for (const lens of ['open', 'overdue', 'week', 'later', 'undated', 'upcoming', 'done'] as const) {
+    const theirs = parse(`/acme/reports?view=${lens}&who=${A}`)
+    assert.deepEqual(theirs, { view: 'reports', lens, who: A })
+    assert.equal(format(theirs), `/acme/reports?view=${lens}&who=${A}`)
+  }
+  // Nobody's, a workload's last row.
+  const nobodys = parse('/acme/reports?view=overdue&who=nobody')
+  assert.deepEqual(nobodys, { view: 'reports', lens: 'overdue', who: 'nobody' })
+  assert.equal(format(nobodys), '/acme/reports?view=overdue&who=nobody')
+})
+
+test('everything open on nobody is Unassigned: one address for one list', () => {
+  assert.deepEqual(parse('/acme/reports?view=open&who=nobody'), { view: 'reports', lens: 'unassigned' })
+  assert.equal(format({ view: 'reports', lens: 'open', who: 'nobody' }), '/acme/reports?view=unassigned')
 })
 
 test('what means nothing where it lands is not carried', () => {
   assert.deepEqual(parse('/acme/reports?view=progress'), { view: 'reports' })
   assert.deepEqual(parse(`/acme/reports?who=${A}`), { view: 'reports' })
   assert.deepEqual(parse(`/acme/reports?view=unassigned&who=${A}`), { view: 'reports', lens: 'unassigned' })
+  assert.deepEqual(parse('/acme/reports?view=unassigned&who=nobody'), { view: 'reports', lens: 'unassigned' })
   assert.deepEqual(parse('/acme/reports?view=overdue&who=somebody'), { view: 'reports', lens: 'overdue' })
   assert.equal(format({ view: 'reports', who: A }), '/acme/reports')
 })

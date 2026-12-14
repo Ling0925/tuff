@@ -27,7 +27,7 @@ Two words on the membership, set on the person's page under **May start**:
   decide, which is the finer control and stays where it was. Off also
   keeps them from opening channels outside projects.
 
-And two more, under **People**, asked for the same way — "whether a member
+And three more, under **People**, asked for the same way — "whether a member
 sees the Members page and whether they may invite others", looked for on
 the person and not in the workspace's settings:
 
@@ -41,7 +41,15 @@ the person and not in the workspace's settings:
   workspace where only the owner invites can still have the one office
   manager who does.
 
-Both are shaped as Projects is, because each has one workspace-wide
+- **Reports page.** Whether they may open Reports — everybody's open and
+  late work across the projects they are on. Asked for by us on 14 December 2026, beside Members page, so the owner can
+  give one without the other: a lead who should see what is late everywhere
+  without every colleague's weeks and hours, or the other way round. Null
+  follows the same switch as Members page, `who_sees_members`, which is
+  what Reports followed before it had a word of its own, so nobody's answer
+  changed the day it shipped; on or off wins over it either way.
+
+All three are shaped as Projects is, because each has one workspace-wide
 default to override.
 
 The two are not shaped the same because the things under them are not:
@@ -63,6 +71,9 @@ writes the word down.
 - Decided in `can()`, from flags `auth_context` returns with the role, so
   every path — web, MCP, `/api/me`'s `can` — answers the same.
 - `PATCH /api/people/:id { may_create_projects?, may_create_channels?,
-  may_see_members?, may_invite_people? }`, logged as `people.rights`; the
-  roster answers each person's `sees_members` and `invites_people` as it
-  answers `creates_projects`. `docs/api.md`.
+  may_see_members?, may_see_reports?, may_invite_people? }`, logged as
+  `people.rights` with what was said; the roster answers each person's
+  `sees_members`, `sees_reports` and `invites_people` as it answers
+  `creates_projects`. `docs/api.md`.
+- Reports is `reports.read` in `can()`: the owner always, never an agent
+  and never a token made for some projects, as `members.read`.

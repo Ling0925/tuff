@@ -630,11 +630,26 @@ data class Contract (
     @SerialName("Report")
     val report: Report? = null,
 
+    @SerialName("ReportDashboard")
+    val reportDashboard: ReportDashboard? = null,
+
+    @SerialName("ReportDay")
+    val reportDay: ReportDay? = null,
+
+    @SerialName("ReportDeadline")
+    val reportDeadline: ReportDeadline? = null,
+
     @SerialName("ReportPerson")
     val reportPerson: ReportPerson? = null,
 
+    @SerialName("ReportProject")
+    val reportProject: ReportProject? = null,
+
     @SerialName("ReportTask")
     val reportTask: ReportTask? = null,
+
+    @SerialName("ReportWeek")
+    val reportWeek: ReportWeek? = null,
 
     @SerialName("Rewait")
     val rewait: Rewait? = null,
@@ -4652,12 +4667,18 @@ data class PersonInWorkspace (
     @SerialName("may_see_members")
     val maySeeMembers: Boolean? = null,
 
+    @SerialName("may_see_reports")
+    val maySeeReports: Boolean? = null,
+
     val name: String,
     val presence: Presence? = null,
     val role: String? = null,
 
     @SerialName("sees_members")
     val seesMembers: Boolean? = null,
+
+    @SerialName("sees_reports")
+    val seesReports: Boolean? = null,
 
     val status: AgentStatus? = null,
 
@@ -4754,6 +4775,9 @@ data class PersonInProject (
     @SerialName("may_see_members")
     val maySeeMembers: Boolean? = null,
 
+    @SerialName("may_see_reports")
+    val maySeeReports: Boolean? = null,
+
     val name: String,
     val presence: Presence? = null,
     val rights: List<String>,
@@ -4761,6 +4785,9 @@ data class PersonInProject (
 
     @SerialName("sees_members")
     val seesMembers: Boolean? = null,
+
+    @SerialName("sees_reports")
+    val seesReports: Boolean? = null,
 
     val status: AgentStatus? = null,
 
@@ -5513,13 +5540,84 @@ data class RepeatAt (
 
 @Serializable
 data class Report (
+    val dashboard: ReportDashboard? = null,
+
     @SerialName("next_cursor")
     val nextCursor: String? = null,
 
-    val people: List<ReportPerson>? = null,
     val tasks: List<ReportTask>? = null,
-    val unassigned: Unassigned? = null,
     val view: View
+)
+
+@Serializable
+data class ReportDashboard (
+    val days: List<ReportDay>,
+
+    @SerialName("deadline_projects")
+    val deadlineProjects: List<DeadlineProject>,
+
+    val numbers: Numbers,
+    val people: List<ReportPerson>,
+    val projects: List<ReportProject>,
+    val today: String,
+    val unassigned: Unassigned,
+
+    @SerialName("week_ends")
+    val weekEnds: String,
+
+    val weeks: List<ReportWeek>
+)
+
+@Serializable
+data class ReportDay (
+    val count: Long,
+    val day: String,
+    val tasks: List<ReportDeadline>
+)
+
+@Serializable
+data class ReportDeadline (
+    val id: String,
+    val number: Long,
+
+    @SerialName("project_id")
+    val projectID: String,
+
+    val title: String
+)
+
+@Serializable
+data class DeadlineProject (
+    val count: Long,
+    val name: String,
+
+    @SerialName("project_id")
+    val projectID: String
+)
+
+@Serializable
+data class Numbers (
+    val done: Long,
+
+    @SerialName("done_before")
+    val doneBefore: Long,
+
+    @SerialName("oldest_overdue_days")
+    val oldestOverdueDays: Long? = null,
+
+    val open: Long,
+    val overdue: Long,
+
+    @SerialName("this_week")
+    val thisWeek: Long,
+
+    @SerialName("this_week_unassigned")
+    val thisWeekUnassigned: Long,
+
+    val unassigned: Long,
+
+    @SerialName("unassigned_dated")
+    val unassignedDated: Long
 )
 
 @Serializable
@@ -5528,9 +5626,45 @@ data class ReportPerson (
     val actorID: String,
 
     val agent: Boolean,
+    val later: Long,
     val name: String,
     val open: Long,
-    val overdue: Long
+    val overdue: Long,
+
+    @SerialName("this_week")
+    val thisWeek: Long,
+
+    val undated: Long
+)
+
+@Serializable
+data class ReportProject (
+    val done: Long,
+    val id: String,
+    val key: String,
+    val late: Long,
+    val name: String,
+    val total: Long
+)
+
+@Serializable
+data class Unassigned (
+    val later: Long,
+    val open: Long,
+    val overdue: Long,
+
+    @SerialName("this_week")
+    val thisWeek: Long,
+
+    val undated: Long
+)
+
+@Serializable
+data class ReportWeek (
+    val added: Long,
+    val done: Long,
+    val from: String,
+    val to: String
 )
 
 @Serializable
@@ -5539,6 +5673,9 @@ data class ReportTask (
     val assigneeIDS: List<String>,
 
     val color: String? = null,
+
+    @SerialName("done_on")
+    val doneOn: String? = null,
 
     @SerialName("due_on")
     val dueOn: String? = null,
@@ -5560,17 +5697,16 @@ data class ReportTask (
 )
 
 @Serializable
-data class Unassigned (
-    val open: Long,
-    val overdue: Long
-)
-
-@Serializable
 enum class View(val value: String) {
+    @SerialName("dashboard") Dashboard("dashboard"),
+    @SerialName("done") Done("done"),
+    @SerialName("later") Later("later"),
+    @SerialName("open") Open("open"),
     @SerialName("overdue") Overdue("overdue"),
-    @SerialName("people") People("people"),
     @SerialName("unassigned") Unassigned("unassigned"),
-    @SerialName("upcoming") Upcoming("upcoming");
+    @SerialName("undated") Undated("undated"),
+    @SerialName("upcoming") Upcoming("upcoming"),
+    @SerialName("week") Week("week");
 }
 
 @Serializable

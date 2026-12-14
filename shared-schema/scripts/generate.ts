@@ -351,6 +351,11 @@ const RESPONSES: Record<string, z.ZodType> = {
   // Reports.
   ReportPerson: S.ReportPerson,
   ReportTask: S.ReportTask,
+  ReportWeek: S.ReportWeek,
+  ReportProject: S.ReportProject,
+  ReportDeadline: S.ReportDeadline,
+  ReportDay: S.ReportDay,
+  ReportDashboard: S.ReportDashboard,
   Report: S.Report,
   SpendList: S.SpendList,
   PostInProject: S.PostInProject,

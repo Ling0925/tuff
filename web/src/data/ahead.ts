@@ -136,10 +136,12 @@ export const membersReads = (can: string[]) => [
   ...(membersDoor(can) ? ['/agents'] : []),
   ...(can.includes('people.invite') ? ['/invites'] : []),
 ]
-/* Reports opens on People, or on the lens its address asks for — read on
-   the way to its row, so it is drawn whole. */
-export const reportsReads = (lens = 'people', who?: string) => [
-  lens === 'people' ? '/overview' : `/overview?view=${lens}${who && (lens === 'overdue' || lens === 'upcoming') ? `&who=${who}` : ''}`,
-]
+/* Reports: the dashboard, one answer for the whole page, and the list its
+   address asks for under its numbers — read on the way to its row, so it is
+   drawn whole. */
+export const REPORTS_DASHBOARD = '/overview?view=dashboard'
+export const reportsListPath = (lens: string, who?: string) =>
+  `/overview?view=${lens}${who && lens !== 'unassigned' ? `&who=${encodeURIComponent(who)}` : ''}`
+export const reportsReads = (lens?: string, who?: string) => [REPORTS_DASHBOARD, ...(lens ? [reportsListPath(lens, who)] : [])]
 /* Your own server's owner screen. */
 export const instanceReads = ['/instance']

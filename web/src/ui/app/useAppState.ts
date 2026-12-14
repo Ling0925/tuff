@@ -76,11 +76,11 @@ export function useAppState() {
   /* Your own server's, for its owner. */
   const instanceOpen = view === 'instance' && Boolean(me?.can.includes('instance'))
   const instanceWhole = useWhole(instanceOpen ? instanceReads : [], instanceOpen)
-  /* Reports, drawn when the lens its address asks for is read.
-     Its other lenses wait for a press. */
+  /* Reports, drawn when its dashboard and the list its address asks for
+     are read. Other lists wait for a press. */
   const reportsOpen = view === 'reports' && Boolean(me && reportsDoor(me.can))
   const reportsWhole = useWhole(
-    reportsOpen && beneath.view === 'reports' ? reportsReads(beneath.lens ?? 'people', beneath.who) : [],
+    reportsOpen && beneath.view === 'reports' ? reportsReads(beneath.lens, beneath.who) : [],
     reportsOpen,
   )
   const [rooms, setRooms] = useState<Room[]>([])

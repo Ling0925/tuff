@@ -10,13 +10,13 @@ export function membersDoor(can: readonly string[]): boolean {
 }
 
 /**
- * Whether somebody may open Reports. The Members
- * screen's right and nothing else: how much is on each colleague is what
- * that screen shows one person at a time. Not `agent.connect`, which opens
- * Members for its Agents group alone.
+ * Whether somebody may open Reports. Its own
+ * right, `reports.read`, which follows the Members screen's switch until
+ * the owner says otherwise about one person. The column's row, More's row,
+ * the palette and the address all ask here.
  */
 export function reportsDoor(can: readonly string[]): boolean {
-  return can.includes('members.read')
+  return can.includes('reports.read')
 }
 
 /**

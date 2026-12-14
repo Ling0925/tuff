@@ -39,7 +39,7 @@ people.get('/people', async (c) => {
       tx`select m.actor_id, a.name, a.avatar_key, case when m.joined_at is not null then a.title end as title,
               m.role, m.joined_at,
               m.may_create_projects, m.may_create_channels,
-              m.may_see_members, m.may_invite_people, m.may_connect_agents,
+              m.may_see_members, m.may_invite_people, m.may_connect_agents, m.may_see_reports,
               -- An agent is in the workspace as a person is, and drawn
               -- apart from the people.
               exists (select 1 from agent g where g.actor_id = m.actor_id and g.deleted_at is null) as agent,
@@ -103,6 +103,11 @@ people.get('/people', async (c) => {
         role: r.role,
         settings: ctx.settings,
         maySeeMembers: r.may_see_members,
+      }),
+      sees_reports: can('reports.read', {
+        role: r.role,
+        settings: ctx.settings,
+        maySeeReports: r.may_see_reports,
       }),
       invites_people: can('people.invite', {
         role: r.role,
@@ -334,6 +339,8 @@ people.patch('/people/:actorId', async (c) => {
       may_create_channels: z.boolean().optional(),
       may_see_members: z.boolean().nullable().optional(),
       may_invite_people: z.boolean().nullable().optional(),
+      /* Whether they may open Reports. */
+      may_see_reports: z.boolean().nullable().optional(),
       /* Whether they may connect agents. */
       may_connect_agents: z.boolean().optional(),
     })
@@ -360,6 +367,7 @@ people.patch('/people/:actorId', async (c) => {
         may_create_channels = coalesce(${b.may_create_channels ?? null}::boolean, may_create_channels),
         may_see_members = ${'may_see_members' in b ? (b.may_see_members ?? null) : tx`may_see_members`},
         may_invite_people = ${'may_invite_people' in b ? (b.may_invite_people ?? null) : tx`may_invite_people`},
+        may_see_reports = ${'may_see_reports' in b ? (b.may_see_reports ?? null) : tx`may_see_reports`},
         may_connect_agents = coalesce(${b.may_connect_agents ?? null}::boolean, may_connect_agents)
       where workspace_id = ${ctx.workspaceId} and actor_id = ${target} and deleted_at is null
         /* Not an agent: what it may do is its connector's, not the owner's word. */

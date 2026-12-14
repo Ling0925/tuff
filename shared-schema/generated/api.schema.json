@@ -2437,6 +2437,15 @@
         "invites_people": {
           "type": "boolean"
         },
+        "may_see_reports": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "sees_reports": {
+          "type": "boolean"
+        },
         "may_connect_agents": {
           "type": "boolean"
         },
@@ -2595,6 +2604,15 @@
           "type": "boolean"
         },
         "invites_people": {
+          "type": "boolean"
+        },
+        "may_see_reports": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "sees_reports": {
           "type": "boolean"
         },
         "may_connect_agents": {
@@ -2834,6 +2852,7 @@
                   "people.role",
                   "people.read",
                   "members.read",
+                  "reports.read",
                   "project.create",
                   "project.archive",
                   "project.member.add",
@@ -16106,6 +16125,21 @@
           "type": "integer",
           "minimum": -9007199254740991,
           "maximum": 9007199254740991
+        },
+        "this_week": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "later": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "undated": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
         }
       },
       "required": [
@@ -16113,7 +16147,10 @@
         "name",
         "agent",
         "open",
-        "overdue"
+        "overdue",
+        "this_week",
+        "later",
+        "undated"
       ]
     },
     "ReportTask": {
@@ -16134,6 +16171,12 @@
           "type": "string"
         },
         "due_on": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "done_on": {
           "type": [
             "string",
             "null"
@@ -16182,17 +16225,205 @@
         "assignee_ids"
       ]
     },
-    "Report": {
-      "title": "Report",
+    "ReportWeek": {
+      "title": "ReportWeek",
       "type": "object",
       "properties": {
-        "view": {
+        "from": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        },
+        "done": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "added": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "from",
+        "to",
+        "done",
+        "added"
+      ]
+    },
+    "ReportProject": {
+      "title": "ReportProject",
+      "type": "object",
+      "properties": {
+        "id": {
           "type": "string",
-          "enum": [
-            "people",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "name": {
+          "type": "string"
+        },
+        "key": {
+          "type": "string"
+        },
+        "total": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "done": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "late": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "key",
+        "total",
+        "done",
+        "late"
+      ]
+    },
+    "ReportDeadline": {
+      "title": "ReportDeadline",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "number": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "title": {
+          "type": "string"
+        },
+        "project_id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        }
+      },
+      "required": [
+        "id",
+        "number",
+        "title",
+        "project_id"
+      ]
+    },
+    "ReportDay": {
+      "title": "ReportDay",
+      "type": "object",
+      "properties": {
+        "day": {
+          "type": "string"
+        },
+        "count": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "tasks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ReportDeadline"
+          }
+        }
+      },
+      "required": [
+        "day",
+        "count",
+        "tasks"
+      ]
+    },
+    "ReportDashboard": {
+      "title": "ReportDashboard",
+      "type": "object",
+      "properties": {
+        "today": {
+          "type": "string"
+        },
+        "week_ends": {
+          "type": "string"
+        },
+        "numbers": {
+          "type": "object",
+          "properties": {
+            "open": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "overdue": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "oldest_overdue_days": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "this_week": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "this_week_unassigned": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "unassigned": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "unassigned_dated": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "done": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "done_before": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "open",
             "overdue",
-            "upcoming",
-            "unassigned"
+            "oldest_overdue_days",
+            "this_week",
+            "this_week_unassigned",
+            "unassigned",
+            "unassigned_dated",
+            "done",
+            "done_before"
           ]
         },
         "people": {
@@ -16213,12 +16444,108 @@
               "type": "integer",
               "minimum": -9007199254740991,
               "maximum": 9007199254740991
+            },
+            "this_week": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "later": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "undated": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
             }
           },
           "required": [
             "open",
-            "overdue"
+            "overdue",
+            "this_week",
+            "later",
+            "undated"
           ]
+        },
+        "weeks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ReportWeek"
+          }
+        },
+        "projects": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ReportProject"
+          }
+        },
+        "days": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ReportDay"
+          }
+        },
+        "deadline_projects": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "project_id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "name": {
+                "type": "string"
+              },
+              "count": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "project_id",
+              "name",
+              "count"
+            ]
+          }
+        }
+      },
+      "required": [
+        "today",
+        "week_ends",
+        "numbers",
+        "people",
+        "unassigned",
+        "weeks",
+        "projects",
+        "days",
+        "deadline_projects"
+      ]
+    },
+    "Report": {
+      "title": "Report",
+      "type": "object",
+      "properties": {
+        "view": {
+          "type": "string",
+          "enum": [
+            "dashboard",
+            "open",
+            "overdue",
+            "week",
+            "later",
+            "undated",
+            "upcoming",
+            "unassigned",
+            "done"
+          ]
+        },
+        "dashboard": {
+          "$ref": "#/$defs/ReportDashboard"
         },
         "tasks": {
           "type": "array",
@@ -18131,6 +18458,7 @@
     "people.role",
     "people.read",
     "members.read",
+    "reports.read",
     "project.create",
     "project.archive",
     "project.member.add",

@@ -93,6 +93,9 @@ export const APP: Words<typeof en.APP> = {
   canMembers: 'Peut ouvrir Personnes et agents, avec le travail, les semaines et les heures de chacun.',
   cantMembers:
     'Ne peut pas ouvrir Personnes et agents. Peut tout de même attribuer des tâches à tout le monde et ajouter des personnes aux projets.',
+  reportsPage: 'Page Rapports',
+  canReports: 'Peut ouvrir Rapports, avec le travail ouvert et en retard de chacun dans les projets.',
+  cantReports: 'Ne peut pas ouvrir Rapports.',
   canInvite: 'Peut inviter des personnes dans l’espace de travail.',
   cantInvite: 'Ne peut pas inviter de personnes dans l’espace de travail.',
   connectAgents: 'Connecter des agents',

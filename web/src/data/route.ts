@@ -69,9 +69,10 @@ export type Route =
   | { view: 'search'; q?: string }
   | { view: 'notifications' }
   /**
-   * Reports — the open work of everybody across every project, by one of
-   * its lenses; the reports spec. People when `lens` is absent; `who`
-   * narrows Overdue or Upcoming to one person's.
+   * Reports — the dashboard of everybody's work across every project, and
+   * under its numbers the list a press opened; the reports spec.
+   * The dashboard alone when `lens` is absent; `who` — a person's id, or
+   * `nobody` — narrows any list but Unassigned.
    */
   | { view: 'reports'; lens?: ReportLens; who?: string }
   | {
@@ -260,13 +261,15 @@ const sharedOf = (q: URLSearchParams): SharedKind => {
 const sharedSaid = (k: SharedKind) => `/shared${k === 'media' ? '' : `?kind=${k}`}`
 
 /**
- * Reports' lenses, in the order its control draws them — the words in
- * `?view=`, never translated. People, the first, says nothing.
+ * Reports' lists — what a press on the dashboard opens, the words in
+ * `?view=`, never translated. The dashboard itself says nothing.
  */
-export const REPORT_LENSES = ['people', 'overdue', 'upcoming', 'unassigned'] as const
+export const REPORT_LENSES = ['open', 'overdue', 'week', 'later', 'undated', 'upcoming', 'unassigned', 'done'] as const
 export type ReportLens = (typeof REPORT_LENSES)[number]
-/** The lenses that are lists of tasks, and so can be narrowed to one person. */
-export const lensNarrows = (lens: ReportLens | undefined): boolean => lens === 'overdue' || lens === 'upcoming'
+/** The lists that can be narrowed to one person's, or to nobody's. */
+export const lensNarrows = (lens: ReportLens | undefined): boolean => lens !== undefined && lens !== 'unassigned'
+/** Whose a list is narrowed to: a person, or `nobody`. */
+export const REPORT_NOBODY = 'nobody'
 
 const SCREENS = ['notifications', 'members', 'chat', 'settings', 'search', 'projects', 'more', 'admin', 'account', 'instance', 'reports']
 /** The new-task window's word in an address. */
@@ -475,14 +478,20 @@ export function parse(url: string): Route {
 
   if (a === 'search') return { view: 'search', ...(q.get('q') ? { q: q.get('q')! } : {}) }
   if (a === 'notifications') return { view: 'notifications' }
-  /* A lens that is not one is People, and a person only where the lens is a
-     list that can be narrowed to them: a parameter that means nothing where
-     it lands is not carried. */
+  /* A list that is not one is the dashboard, and a person only where the
+     list can be narrowed to them: a parameter that means nothing where it
+     lands is not carried. Everything open on nobody is Unassigned, one
+     address for one list. */
   if (a === 'reports') {
     const asked = q.get('view') ?? ''
-    const lens = (REPORT_LENSES as readonly string[]).includes(asked) && asked !== 'people' ? (asked as ReportLens) : undefined
+    const lens = (REPORT_LENSES as readonly string[]).includes(asked) ? (asked as ReportLens) : undefined
     const who = q.get('who') ?? ''
-    return { view: 'reports', ...(lens ? { lens } : {}), ...(lensNarrows(lens) && AN_ACTOR.test(who) ? { who } : {}) }
+    if (lens === 'open' && who === REPORT_NOBODY) return { view: 'reports', lens: 'unassigned' }
+    return {
+      view: 'reports',
+      ...(lens ? { lens } : {}),
+      ...(lensNarrows(lens) && (AN_ACTOR.test(who) || who === REPORT_NOBODY) ? { who } : {}),
+    }
   }
   /* The agents' tab; an agent opened has the address a person has. */
   if (a === 'members' && b === 'agents') return { view: 'members', agents: true }
@@ -661,8 +670,9 @@ export function format(r: Route): string {
       return `${here}/notifications`
     case 'reports': {
       const q = new URLSearchParams()
-      if (r.lens && r.lens !== 'people') q.set('view', r.lens)
-      if (r.who && lensNarrows(r.lens)) q.set('who', r.who)
+      const nobodys = r.lens === 'open' && r.who === REPORT_NOBODY
+      if (r.lens) q.set('view', nobodys ? 'unassigned' : r.lens)
+      if (r.who && lensNarrows(r.lens) && !nobodys) q.set('who', r.who)
       const said = q.toString()
       return `${here}/reports${said ? `?${said}` : ''}`
     }
