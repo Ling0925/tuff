@@ -622,7 +622,7 @@ agent is not set to be reached by a runner on its page.
 
 ## Changes
 
-- **Unreleased** — OpenCode (`opencode acp`), driven over ACP like Grok
+- **0.8.0** — OpenCode (`opencode acp`), driven over ACP like Grok
   Build and Cursor, offered on the agent's page: the agent's Tuff handed in `session/new`, every tool
   asked about under the runner's own config, careful refused beside a
   config that lets a tool through or an *Always allow* OpenCode 2 saved,
