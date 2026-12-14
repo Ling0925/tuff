@@ -10,7 +10,8 @@ import { oneLine } from '../text.js'
 import { origin } from './access.js'
 import { record } from './activity.js'
 import { reask } from './limits.js'
-import { heard, languageFor, say, type Language } from '../words.js'
+import { heard, languageFor, type Tongue } from '../words.js'
+import { sentIn } from '../sent/index.js'
 
 type Vars = { ctx: AuthContext }
 
@@ -95,47 +96,11 @@ ownership.post('/workspace/transfer', async (c) => {
   const { email: theirs } = await emailOf(body.data.to)
   /* Each in their own language: the one handing over is at the screen
      that asked, the one handed to is not. */
-  const words = (language: Language) =>
-    say(
-      {
-        open: ['Open Tuff', 'Ouvrir Tuff', 'Abrir o Tuff', '打开 Tuff'],
-        yours: ['your workspace', 'votre espace de travail', 'seu espaço de trabalho', '你的工作区'],
-        them: ['them', 'cette personne', 'essa pessoa', '对方'],
-        gaveSubject: [
-          'You handed over a workspace on Tuff',
-          'Vous avez transféré un espace de travail sur Tuff',
-          'Você transferiu um espaço de trabalho no Tuff',
-          '你已转让 Tuff 上的一个工作区',
-        ],
-        gave: [
-          (who: string, where: string) => `You made ${who} the owner of “${where}”. You’re a member now, on every project you could open.`,
-          (who: string, where: string) =>
-            `Vous avez fait de ${who} le propriétaire de « ${where} ». Vous êtes désormais membre, sur tous les projets que vous pouviez ouvrir.`,
-          (who: string, where: string) =>
-            `Você tornou ${who} proprietário de “${where}”. Agora você é membro, em todos os projetos que podia abrir.`,
-          (who: string, where: string) => `你已让 ${who} 成为「${where}」的所有者。你现在是成员，仍可访问原先可打开的所有项目。`,
-        ],
-        gaveThen: [
-          'If this wasn’t you, ask them to hand it back and change your password.',
-          'Si ce n’était pas vous, demandez-lui de vous le rendre et changez votre mot de passe.',
-          'Se não foi você, peça a essa pessoa que devolva o espaço de trabalho e altere sua senha.',
-          '如果这不是你本人操作，请要求对方转回并修改你的密码。',
-        ],
-        tookSubject: [
-          'You’re the owner of a workspace on Tuff',
-          'Vous êtes propriétaire d’un espace de travail sur Tuff',
-          'Você é proprietário de um espaço de trabalho no Tuff',
-          '你已成为 Tuff 上一个工作区的所有者',
-        ],
-        /* With its plan, where the edition has plans. */
-        took: edition.planMail?.took ?? [
-          (where: string) => `You’re now the owner of “${where}”: its people and every project in it.`,
-          (where: string) => `Vous êtes désormais propriétaire de « ${where} » : ses membres et tous ses projets.`,
-          (where: string) => `Agora você é proprietário de “${where}”: das pessoas e de todos os projetos dele.`,
-        ],
-      },
-      language,
-    )
+  const words = (language: Tongue) => ({
+    ...sentIn(language).handOver,
+    /* With its plan, where the edition has plans. */
+    ...(edition.planMail ? { took: edition.planMail(language).took } : {}),
+  })
   const [askerReads, ownerReads] = await Promise.all([languageFor(ctx.actorId, heard(c)), languageFor(body.data.to)])
   const [toAsker, toOwner] = [words(askerReads), words(ownerReads)]
   const where = (w: typeof toAsker) => (done.workspace ? oneLine(done.workspace) : w.yours)
@@ -295,69 +260,16 @@ ownership.post('/workspace/delete', async (c) => {
   const people = Array.isArray(done.people) ? done.people : []
 
   const support = edition.vendor?.support ?? null
-  const words = (language: Language) =>
-    say(
-      {
-        open: ['Open Tuff', 'Ouvrir Tuff', 'Abrir o Tuff', '打开 Tuff'],
-        subject: [
-          'A workspace was deleted on Tuff',
-          'Un espace de travail a été supprimé sur Tuff',
-          'Um espaço de trabalho foi excluído no Tuff',
-          'Tuff 上的一个工作区已被删除',
-        ],
-        mineSubject: [
-          'You deleted a workspace on Tuff',
-          'Vous avez supprimé un espace de travail sur Tuff',
-          'Você excluiu um espaço de trabalho no Tuff',
-          '你删除了 Tuff 上的一个工作区',
-        ],
-        gone: [
-          (place: string, by: string | null) =>
-            by
-              ? `${by} deleted the workspace “${place}”. Its projects, tasks, chats and files are gone with it.`
-              : `The workspace “${place}” was deleted. Its projects, tasks, chats and files are gone with it.`,
-          (place: string, by: string | null) =>
-            by
-              ? `${by} a supprimé l’espace de travail « ${place} ». Ses projets, tâches, discussions et fichiers ont disparu avec lui.`
-              : `L’espace de travail « ${place} » a été supprimé. Ses projets, tâches, discussions et fichiers ont disparu avec lui.`,
-          (place: string, by: string | null) =>
-            by
-              ? `${by} excluiu o espaço de trabalho “${place}”. Os projetos, tarefas, conversas e arquivos dele foram excluídos junto.`
-              : `O espaço de trabalho “${place}” foi excluído. Os projetos, tarefas, conversas e arquivos dele foram excluídos junto.`,
-          (place: string, by: string | null) =>
-            by
-              ? `${by} 删除了工作区「${place}」。其中的项目、任务、聊天和文件也已一并删除。`
-              : `工作区「${place}」已被删除。其中的项目、任务、聊天和文件也已一并删除。`,
-        ],
-        yoursStay: [
-          'Your account, and any other workspace you’re in, are untouched.',
-          'Votre compte et vos autres espaces de travail ne sont pas touchés.',
-          'Sua conta e os outros espaços de trabalho de que você participa não foram afetados.',
-          '你的账户以及你所在的其他工作区不受影响。',
-        ],
+  const words = (language: Tongue) =>
+    (() => {
+      const said = sentIn(language).workspaceDeleted
+      return {
+        ...said,
         /* A plan only where there are plans — `edition.planMail`. */
-        mine: edition.planMail?.deletedMine ?? [
-          (place: string) => `You deleted the workspace “${place}”. Everybody in it has been told.`,
-          (place: string) => `Vous avez supprimé l’espace de travail « ${place} ». Tous ses membres ont été prévenus.`,
-          (place: string) => `Você excluiu o espaço de trabalho “${place}”. Todos os membros foram avisados.`,
-        ],
-        /* The service's own address, or on your own server its owner, who
-           can bring it back before the clear-out — whose days are theirs
-           to set (`PURGE_AFTER_DAYS`), so no number is promised there. */
-        back: support
-          ? [
-              `We keep it for 30 days. To bring it back, write to ${support}. If this wasn’t you, write to us now and change your password.`,
-              `Nous le gardons 30 jours. Pour le récupérer, écrivez à ${support}. Si ce n’était pas vous, écrivez-nous tout de suite et changez votre mot de passe.`,
-              `Ficamos com ele por 30 dias. Para recuperá-lo, escreva para ${support}. Se não foi você, escreva para nós agora e altere sua senha.`,
-            ]
-          : [
-              'It isn’t gone for good straight away. To bring it back, ask the owner of this server. If this wasn’t you, tell them now and change your password.',
-              'Il n’est pas supprimé définitivement tout de suite. Pour le récupérer, demandez au propriétaire de ce serveur. Si ce n’était pas vous, prévenez-le tout de suite et changez votre mot de passe.',
-              'Ele não é excluído permanentemente de imediato. Para recuperá-lo, peça ao proprietário deste servidor. Se não foi você, avise-o agora e altere sua senha.',
-            ],
-      },
-      language,
-    )
+        mine: edition.planMail ? edition.planMail(language).deletedMine : said.mine,
+        back: support ? said.backSupport(support) : said.backOwner,
+      }
+    })()
   const ownerReads = await languageFor(ctx.actorId, heard(c))
   const tell = async (id: string) => {
     const { email: theirs } = await emailOf(id).catch(() => ({ email: null }))

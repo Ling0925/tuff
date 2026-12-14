@@ -1409,7 +1409,9 @@
             "mcp",
             "system",
             "import",
-            "github"
+            "github",
+            "gitlab",
+            "gitea"
           ]
         },
         "edited_at": {
@@ -1694,7 +1696,9 @@
             "mcp",
             "system",
             "import",
-            "github"
+            "github",
+            "gitlab",
+            "gitea"
           ]
         }
       },
@@ -1965,7 +1969,9 @@
             "mcp",
             "system",
             "import",
-            "github"
+            "github",
+            "gitlab",
+            "gitea"
           ]
         },
         "at": {
@@ -2855,6 +2861,7 @@
                   "channel.leave",
                   "hook.manage",
                   "task.remind",
+                  "task.vote",
                   "message.remind",
                   "post.remind",
                   "post.seen",
@@ -3248,6 +3255,25 @@
             "string",
             "null"
           ]
+        },
+        "votes": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "voter_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          }
+        },
+        "voter_names": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       },
       "required": [
@@ -3353,7 +3379,9 @@
             "mcp",
             "system",
             "import",
-            "github"
+            "github",
+            "gitlab",
+            "gitea"
           ]
         },
         "edited_at": {
@@ -3547,7 +3575,9 @@
             "mcp",
             "system",
             "import",
-            "github"
+            "github",
+            "gitlab",
+            "gitea"
           ]
         },
         "author_name": {
@@ -4596,6 +4626,97 @@
       "required": [
         "sent",
         "mail"
+      ]
+    },
+    "InstanceHealth": {
+      "title": "InstanceHealth",
+      "type": "object",
+      "properties": {
+        "worker": {
+          "type": "object",
+          "properties": {
+            "seen_at": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "cleared_at": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "alive": {
+              "type": "boolean"
+            },
+            "clearing": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "seen_at",
+            "cleared_at",
+            "alive",
+            "clearing"
+          ]
+        },
+        "storage": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "disk",
+                "bucket"
+              ]
+            },
+            "failed": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "write",
+                    "read",
+                    "remove"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "failed"
+          ]
+        },
+        "app_url": {
+          "type": "string",
+          "enum": [
+            "same",
+            "other",
+            "unset"
+          ]
+        },
+        "database": {
+          "type": "object",
+          "properties": {
+            "current": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "current"
+          ]
+        }
+      },
+      "required": [
+        "worker",
+        "storage",
+        "app_url",
+        "database"
       ]
     },
     "MailSetup": {
@@ -5754,6 +5875,25 @@
             "string",
             "null"
           ]
+        },
+        "votes": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "voter_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          }
+        },
+        "voter_names": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       },
       "required": [
@@ -6653,6 +6793,76 @@
         "repo_name"
       ]
     },
+    "ChangeOnTask": {
+      "title": "ChangeOnTask",
+      "type": "object",
+      "properties": {
+        "host": {
+          "type": "string"
+        },
+        "number": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "title": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        },
+        "draft": {
+          "type": "boolean"
+        },
+        "review": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "checks": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "author_login": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "head_ref": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "closes": {
+          "type": "boolean"
+        },
+        "repo_name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "host",
+        "number",
+        "title",
+        "url",
+        "state",
+        "draft",
+        "review",
+        "checks",
+        "author_login",
+        "head_ref",
+        "closes",
+        "repo_name"
+      ]
+    },
     "PullToMerge": {
       "title": "PullToMerge",
       "type": "object",
@@ -7195,6 +7405,52 @@
               "type": "null"
             }
           ]
+        },
+        "votes": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "voter_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          }
+        },
+        "voter_names": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "reactions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "emoji": {
+                "type": "string"
+              },
+              "actors": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "names": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "emoji",
+              "actors"
+            ]
+          }
         }
       },
       "required": [
@@ -7403,6 +7659,20 @@
             {
               "type": "null"
             }
+          ]
+        },
+        "forge": {
+          "type": "object",
+          "properties": {
+            "changes": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ChangeOnTask"
+              }
+            }
+          },
+          "required": [
+            "changes"
           ]
         }
       },
@@ -9283,6 +9553,39 @@
       },
       "required": [
         "ok"
+      ]
+    },
+    "TaskVoted": {
+      "title": "TaskVoted",
+      "type": "object",
+      "properties": {
+        "votes": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "voter_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          }
+        },
+        "voter_names": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "task": {
+          "$ref": "#/$defs/TaskInProject"
+        }
+      },
+      "required": [
+        "votes",
+        "voter_ids",
+        "voter_names"
       ]
     },
     "TaskDuplicated": {
@@ -11658,6 +11961,98 @@
         "link"
       ]
     },
+    "ForgeLink": {
+      "title": "ForgeLink",
+      "type": "object",
+      "properties": {
+        "host": {
+          "type": "string"
+        },
+        "base_url": {
+          "type": "string"
+        },
+        "repo_name": {
+          "type": "string"
+        },
+        "web_url": {
+          "type": "string"
+        },
+        "private": {
+          "type": "boolean"
+        },
+        "linked_by": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "linked_by_name": {
+          "type": "string"
+        },
+        "created_at": {
+          "type": "string"
+        },
+        "stopped_at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "host",
+        "base_url",
+        "repo_name",
+        "web_url",
+        "private",
+        "linked_by",
+        "linked_by_name",
+        "created_at",
+        "stopped_at"
+      ]
+    },
+    "ProjectForge": {
+      "title": "ProjectForge",
+      "type": "object",
+      "properties": {
+        "link": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ForgeLink"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "github": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "link",
+        "github"
+      ]
+    },
+    "ForgeConnected": {
+      "title": "ForgeConnected",
+      "type": "object",
+      "properties": {
+        "host": {
+          "type": "string"
+        },
+        "repo_name": {
+          "type": "string"
+        },
+        "web_url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "host",
+        "repo_name",
+        "web_url"
+      ]
+    },
     "SlackHello": {
       "title": "SlackHello",
       "type": "object",
@@ -12482,6 +12877,12 @@
             "null"
           ]
         },
+        "avatar_tint": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "reach": {
           "type": "string"
         },
@@ -12792,6 +13193,30 @@
             "geo-2",
             "geo-3",
             "geo-4"
+          ]
+        },
+        "tint": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "porcelain",
+                "graphite",
+                "red",
+                "orange",
+                "yellow",
+                "green",
+                "mint",
+                "teal",
+                "blue",
+                "indigo",
+                "purple",
+                "pink"
+              ]
+            },
+            {
+              "type": "null"
+            }
           ]
         }
       },
@@ -17201,6 +17626,7 @@
     "channel.leave",
     "hook.manage",
     "task.remind",
+    "task.vote",
     "message.remind",
     "post.remind",
     "post.seen",
@@ -17244,6 +17670,7 @@
   "x-never-via-mcp": [
     "message.schedule",
     "message.unschedule",
+    "task.vote",
     "task.schedule",
     "workspace.create",
     "workspace.enter",

@@ -6,7 +6,8 @@ import { sql } from './db.js'
 import { env, PLAIN_ADDRESS, readMailFrom, type MailSender } from './env.js'
 import { edition } from './edition.js'
 import { mailServerAddress } from './outbound.js'
-import { atOf, HTML_LANG, type Language } from './words.js'
+import { HTML_LANG, type Tongue } from './words.js'
+import { sentIn } from './sent/index.js'
 
 /**
  * Mail, through Resend's HTTP API on the service and through the team's own
@@ -583,20 +584,14 @@ async function sendSmtp(mail: Mail, smtp: SmtpWay): Promise<boolean> {
  * letter adds of its own — the colon before the link, the line under the
  * button — follows it. The sign-off is the product's name and needs none.
  */
-export function letter(lines: string[], button: { label: string; url: string }, language: Language = 'en'): { text: string; html: string } {
+export function letter(lines: string[], button: { label: string; url: string }, language: Tongue = 'en'): { text: string; html: string } {
   const esc = (s: string) =>
     s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;')
-  const fr = language === 'fr'
-  const linkLine = `${button.label}${language === 'zh' ? '：' : fr ? ' :' : ':'} ${button.url}`
-  const text = [...lines, '', linkLine, '', '— Tuff'].join('\n')
-  const fallback = (
-    [
-      'If the button doesn’t work, open this link:',
-      'Si le bouton ne fonctionne pas, ouvrez ce lien :',
-      'Se o botão não funcionar, abra este link:',
-      '如果按钮无法使用，请打开此链接：',
-    ] as const
-  )[atOf(language)]
+  const w = sentIn(language).letter
+  const text = [...lines, '', `${button.label}${w.colon} ${button.url}`, '', '— Tuff'].join('\n')
+  /* Escaped like every other word: it is a language file's now, thirteen
+     of them, and none is HTML. */
+  const fallback = esc(w.fallback)
   const html = `<!doctype html><html${language === 'en' ? '' : ` lang="${HTML_LANG[language]}"`}><body style="margin:0;background:#f5f5f7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif">
 <table width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:40px 16px">
 <table width="480" cellpadding="0" cellspacing="0" style="max-width:480px;background:#fff;border-radius:16px;padding:32px">
@@ -619,14 +614,11 @@ export function note(
   before: string[],
   link: { label: string; url: string },
   after: string[] = [],
-  language: Language = 'en',
+  language: Tongue = 'en',
 ): { text: string; html: string } {
   const esc = (s: string) =>
     s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;')
-  const fr = language === 'fr'
-  const zh = language === 'zh'
-  const linkLine = zh ? `${link.label}：${link.url}` : `${link.label}${fr ? ' :' : ':'} ${link.url}`
-  const text = [...before, linkLine, ...after].join('\n\n')
+  const text = [...before, `${link.label}${sentIn(language).letter.noteColon} ${link.url}`, ...after].join('\n\n')
   const p = (inner: string) => `<p style="margin:0 0 16px">${inner}</p>`
   const html = `<!doctype html><html${language === 'en' ? '' : ` lang="${HTML_LANG[language]}"`}><body>
 <div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#222">

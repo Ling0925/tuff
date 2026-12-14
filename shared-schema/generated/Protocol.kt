@@ -144,6 +144,9 @@ data class Contract (
     @SerialName("Brand")
     val brand: Brand? = null,
 
+    @SerialName("ChangeOnTask")
+    val changeOnTask: ChangeOnTask? = null,
+
     @SerialName("Comment")
     val comment: Comment? = null,
 
@@ -270,6 +273,12 @@ data class Contract (
     @SerialName("ForAgentsChanged")
     val forAgentsChanged: ForAgentsChanged? = null,
 
+    @SerialName("ForgeConnected")
+    val forgeConnected: ForgeConnected? = null,
+
+    @SerialName("ForgeLink")
+    val forgeLink: ForgeLink? = null,
+
     @SerialName("GifKey")
     val gifKey: GIFKey? = null,
 
@@ -326,6 +335,9 @@ data class Contract (
 
     @SerialName("Instance")
     val instance: Instance? = null,
+
+    @SerialName("InstanceHealth")
+    val instanceHealth: InstanceHealth? = null,
 
     @SerialName("InstanceLetter")
     val instanceLetter: InstanceLetter? = null,
@@ -518,6 +530,9 @@ data class Contract (
 
     @SerialName("ProjectBin")
     val projectBin: ProjectBin? = null,
+
+    @SerialName("ProjectForge")
+    val projectForge: ProjectForge? = null,
 
     @SerialName("ProjectGithub")
     val projectGithub: ProjectGithub? = null,
@@ -840,6 +855,9 @@ data class Contract (
     @SerialName("TaskTryRun")
     val taskTryRun: TaskTryRun? = null,
 
+    @SerialName("TaskVoted")
+    val taskVoted: TaskVoted? = null,
+
     @SerialName("TemplateChanged")
     val templateChanged: TemplateChanged? = null,
 
@@ -972,7 +990,9 @@ data class ActivityEvent (
 @Serializable
 enum class Origin(val value: String) {
     @SerialName("android") Android("android"),
+    @SerialName("gitea") Gitea("gitea"),
     @SerialName("github") Github("github"),
+    @SerialName("gitlab") Gitlab("gitlab"),
     @SerialName("import") Import("import"),
     @SerialName("ios") Ios("ios"),
     @SerialName("mcp") MCP("mcp"),
@@ -1110,7 +1130,8 @@ enum class AgentDeliveryMode(val value: String) {
 
 @Serializable
 data class AgentFacePick (
-    val preset: Preset
+    val preset: Preset,
+    val tint: Tint? = null
 )
 
 @Serializable
@@ -1133,6 +1154,22 @@ enum class Preset(val value: String) {
     @SerialName("geo-2") Geo2("geo-2"),
     @SerialName("geo-3") Geo3("geo-3"),
     @SerialName("geo-4") Geo4("geo-4");
+}
+
+@Serializable
+enum class Tint(val value: String) {
+    @SerialName("blue") Blue("blue"),
+    @SerialName("graphite") Graphite("graphite"),
+    @SerialName("green") Green("green"),
+    @SerialName("indigo") Indigo("indigo"),
+    @SerialName("mint") Mint("mint"),
+    @SerialName("orange") Orange("orange"),
+    @SerialName("pink") Pink("pink"),
+    @SerialName("porcelain") Porcelain("porcelain"),
+    @SerialName("purple") Purple("purple"),
+    @SerialName("red") Red("red"),
+    @SerialName("teal") Teal("teal"),
+    @SerialName("yellow") Yellow("yellow");
 }
 
 @Serializable
@@ -1176,6 +1213,9 @@ data class AgentRow (
 
     @SerialName("authorization_set")
     val authorizationSet: Boolean? = null,
+
+    @SerialName("avatar_tint")
+    val avatarTint: String? = null,
 
     @SerialName("avatar_url")
     val avatarURL: String? = null,
@@ -1840,6 +1880,30 @@ data class Brand (
     val markTint: Long,
 
     val name: String
+)
+
+@Serializable
+data class ChangeOnTask (
+    @SerialName("author_login")
+    val authorLogin: String? = null,
+
+    val checks: String? = null,
+    val closes: Boolean,
+    val draft: Boolean,
+
+    @SerialName("head_ref")
+    val headRef: String? = null,
+
+    val host: String,
+    val number: Long,
+
+    @SerialName("repo_name")
+    val repoName: String,
+
+    val review: String? = null,
+    val state: String,
+    val title: String,
+    val url: String
 )
 
 @Serializable
@@ -2989,6 +3053,45 @@ data class ForAgentsChanged (
 )
 
 @Serializable
+data class ForgeConnected (
+    val host: String,
+
+    @SerialName("repo_name")
+    val repoName: String,
+
+    @SerialName("web_url")
+    val webURL: String
+)
+
+@Serializable
+data class ForgeLink (
+    @SerialName("base_url")
+    val baseURL: String,
+
+    @SerialName("created_at")
+    val createdAt: String,
+
+    val host: String,
+
+    @SerialName("linked_by")
+    val linkedBy: String,
+
+    @SerialName("linked_by_name")
+    val linkedByName: String,
+
+    val private: Boolean,
+
+    @SerialName("repo_name")
+    val repoName: String,
+
+    @SerialName("stopped_at")
+    val stoppedAt: String? = null,
+
+    @SerialName("web_url")
+    val webURL: String
+)
+
+@Serializable
 data class GIFKey (
     val key: String? = null
 )
@@ -3419,6 +3522,60 @@ enum class NoBackup(val value: String) {
     @SerialName("postgres_newer") PostgresNewer("postgres_newer"),
     @SerialName("skipped") Skipped("skipped");
 }
+
+@Serializable
+data class InstanceHealth (
+    @SerialName("app_url")
+    val appURL: AppURL,
+
+    val database: Database,
+    val storage: Storage,
+    val worker: Worker
+)
+
+@Serializable
+enum class AppURL(val value: String) {
+    @SerialName("other") Other("other"),
+    @SerialName("same") Same("same"),
+    @SerialName("unset") Unset("unset");
+}
+
+@Serializable
+data class Database (
+    val current: Boolean
+)
+
+@Serializable
+data class Storage (
+    val failed: Failed? = null,
+    val kind: StorageKind
+)
+
+@Serializable
+enum class Failed(val value: String) {
+    @SerialName("read") Read("read"),
+    @SerialName("remove") Remove("remove"),
+    @SerialName("write") Write("write");
+}
+
+@Serializable
+enum class StorageKind(val value: String) {
+    @SerialName("bucket") Bucket("bucket"),
+    @SerialName("disk") Disk("disk");
+}
+
+@Serializable
+data class Worker (
+    val alive: Boolean,
+
+    @SerialName("cleared_at")
+    val clearedAt: String? = null,
+
+    val clearing: Boolean,
+
+    @SerialName("seen_at")
+    val seenAt: String? = null
+)
 
 @Serializable
 data class InstanceLetter (
@@ -4844,6 +5001,12 @@ data class ProjectInBin (
 )
 
 @Serializable
+data class ProjectForge (
+    val github: Boolean,
+    val link: ForgeLink? = null
+)
+
+@Serializable
 data class ProjectGithub (
     val link: GithubLink? = null
 )
@@ -5510,7 +5673,7 @@ data class RunStep (
     val act: String? = null,
     val at: String,
     val detail: String? = null,
-    val kind: Kind,
+    val kind: RunStepKind,
     val path: String? = null,
     val seq: Long,
     val title: String,
@@ -5518,7 +5681,7 @@ data class RunStep (
 )
 
 @Serializable
-enum class Kind(val value: String) {
+enum class RunStepKind(val value: String) {
     @SerialName("error") Error("error"),
     @SerialName("text") Text("text"),
     @SerialName("thought") Thought("thought"),
@@ -6134,6 +6297,14 @@ data class TaskInProject (
     @SerialName("updated_at")
     val updatedAt: String? = null,
 
+    @SerialName("voter_ids")
+    val voterIDS: List<String>? = null,
+
+    @SerialName("voter_names")
+    val voterNames: List<String>? = null,
+
+    val votes: Long? = null,
+
     @SerialName("waiting_on")
     val waitingOn: List<String>? = null
 )
@@ -6502,6 +6673,7 @@ data class TaskInDetail (
     @SerialName("project_id")
     val projectID: String,
 
+    val reactions: List<TaskInDetailReaction>? = null,
     val repeat: Repeat? = null,
 
     @SerialName("repeat_at")
@@ -6531,6 +6703,14 @@ data class TaskInDetail (
     @SerialName("updated_at")
     val updatedAt: String? = null,
 
+    @SerialName("voter_ids")
+    val voterIDS: List<String>? = null,
+
+    @SerialName("voter_names")
+    val voterNames: List<String>? = null,
+
+    val votes: Long? = null,
+
     @SerialName("workspace_id")
     val workspaceID: String? = null
 )
@@ -6540,6 +6720,13 @@ data class Ancestor (
     val id: String,
     val number: Long? = null,
     val title: String
+)
+
+@Serializable
+data class TaskInDetailReaction (
+    val actors: List<String>,
+    val emoji: String,
+    val names: List<String>? = null
 )
 
 @Serializable
@@ -6621,6 +6808,14 @@ data class TaskInList (
 
     @SerialName("updated_at")
     val updatedAt: String? = null,
+
+    @SerialName("voter_ids")
+    val voterIDS: List<String>? = null,
+
+    @SerialName("voter_names")
+    val voterNames: List<String>? = null,
+
+    val votes: Long? = null,
 
     @SerialName("workspace_id")
     val workspaceID: String? = null
@@ -6773,6 +6968,7 @@ data class TaskRead (
     val displays: Map<String, String>? = null,
     val feedback: Feedback? = null,
     val files: Map<String, String>? = null,
+    val forge: Forge? = null,
 
     @SerialName("from_hook")
     val fromHook: TaskFromHook? = null,
@@ -6798,6 +6994,11 @@ data class TaskRead (
 @Serializable
 data class Feedback (
     val email: String? = null
+)
+
+@Serializable
+data class Forge (
+    val changes: List<ChangeOnTask>
 )
 
 @Serializable
@@ -6893,6 +7094,19 @@ data class TaskTemplates (
 @Serializable
 data class TaskTryRun (
     val ok: Boolean
+)
+
+@Serializable
+data class TaskVoted (
+    val task: TaskInProject? = null,
+
+    @SerialName("voter_ids")
+    val voterIDS: List<String>,
+
+    @SerialName("voter_names")
+    val voterNames: List<String>,
+
+    val votes: Long
 )
 
 @Serializable

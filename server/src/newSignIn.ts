@@ -5,7 +5,8 @@ import type { Meta } from './auth/flows.js'
 import { letter, send } from './mail.js'
 import { publicUrl } from './publicUrl.js'
 import { publish } from './realtime.js'
-import { asLanguage, LOCALES, say, type Language } from './words.js'
+import { LOCALES, tongueOf, type Tongue } from './words.js'
+import { sentIn } from './sent/index.js'
 
 /**
  * A sign-in on a new browser, told to the person's other devices, `docs/specs/new-sign-in.md`.
@@ -25,39 +26,7 @@ import { asLanguage, LOCALES, say, type Language } from './words.js'
  */
 
 /* The words, in the reader's language. */
-const WORDS = {
-  newSignIn: ['New sign-in', 'Nouvelle connexion', 'Novo login'],
-  unknownDevice: ['Unknown device', 'Appareil inconnu', 'Dispositivo desconhecido'],
-  app: ['Tuff app', 'App Tuff', 'App do Tuff'],
-  on: [
-    (browser: string, system: string) => `${browser} on ${system}`,
-    (browser: string, system: string) => `${browser} sur ${system}`,
-    (browser: string, system: string) => `${browser} no ${system}`,
-  ],
-  subject: ['New sign-in to your Tuff account', 'Nouvelle connexion à votre compte Tuff', 'Novo login na sua conta do Tuff'],
-  what: [
-    (where: string, when: string) => `Your Tuff account was signed in on ${where}, ${when}.`,
-    (where: string, when: string) => `Votre compte Tuff a été connecté sur ${where}, ${when}.`,
-    (where: string, when: string) => `Sua conta do Tuff foi acessada em ${where}, ${when}.`,
-  ],
-  then: [
-    'If this was you, there’s nothing to do. If it wasn’t, sign out of that device in Account and change your password.',
-    'Si c’était vous, vous n’avez rien à faire. Sinon, déconnectez cet appareil dans Compte et changez votre mot de passe.',
-    'Se foi você, não precisa fazer nada. Se não foi, encerre a sessão nesse dispositivo em Conta e altere sua senha.',
-  ],
-  review: ['Review devices', 'Voir les appareils', 'Ver dispositivos'],
-} as const
-export const signInWords = (language: Language) =>
-  say<{
-    newSignIn: string
-    unknownDevice: string
-    app: string
-    on: (browser: string, system: string) => string
-    subject: string
-    what: (where: string, when: string) => string
-    then: string
-    review: string
-  }>(WORDS, language)
+export const signInWords = (language: Tongue) => sentIn(language).signIn
 
 /**
  * The device, said as a person names it — "Chrome on Mac" — from the
@@ -65,7 +34,7 @@ export const signInWords = (language: Language) =>
  * words from the lists below come out of it, so nothing of the User-Agent
  * itself ever reaches a note, a lock screen or a mail.
  */
-export function deviceName(ua: string | null | undefined, language: Language = 'en'): string {
+export function deviceName(ua: string | null | undefined, language: Tongue = 'en'): string {
   const w = signInWords(language)
   const said = (ua ?? '').slice(0, 400)
   if (!said) return w.unknownDevice
@@ -105,7 +74,7 @@ export function deviceName(ua: string | null | undefined, language: Language = '
 }
 
 /** A country's name in the reader's language, from its two letters — no lookup anywhere. */
-export function placeName(country: string | null | undefined, language: Language = 'en'): string | null {
+export function placeName(country: string | null | undefined, language: Tongue = 'en'): string | null {
   if (!country || !/^[A-Z]{2}$/.test(country)) return null
   try {
     const name = new Intl.DisplayNames([LOCALES[language]], { type: 'region', fallback: 'none' }).of(country)
@@ -116,12 +85,12 @@ export function placeName(country: string | null | undefined, language: Language
 }
 
 /** What a note about it says: the device, and where when it is known. */
-export function signInLine(meta: Pick<Meta, 'userAgent' | 'country'>, language: Language): string {
+export function signInLine(meta: Pick<Meta, 'userAgent' | 'country'>, language: Tongue): string {
   return [deviceName(meta.userAgent, language), placeName(meta.country, language)].filter(Boolean).join(' · ')
 }
 
 /** The moment, in the person's own zone, as a mail says it. */
-function momentIn(at: Date, zone: string | null, language: Language): string {
+export function momentIn(at: Date, zone: string | null, language: Tongue): string {
   const say = (timeZone: string) =>
     at.toLocaleString(LOCALES[language], {
       timeZone,
@@ -131,6 +100,9 @@ function momentIn(at: Date, zone: string | null, language: Language): string {
       hour: '2-digit',
       minute: '2-digit',
       timeZoneName: 'short',
+      /* Node's ICU writes a Korean afternoon as `PM 06:05`, which no Korean
+         letter says; the twenty-four-hour clock is what Korean mail uses. */
+      ...(language === 'ko' ? { hourCycle: 'h23' as const } : {}),
     })
   try {
     return say(zone || 'UTC')
@@ -164,7 +136,7 @@ export async function decideNewSignIn(tx: Tx, actorId: string, sid: string, meta
  * logged as an error, and never takes the sign-in or the others with it.
  */
 export async function tellNewSignIn(actorId: string, sid: string, workspaceId: string | null, meta: Meta, r: Decided): Promise<Told> {
-  const language = asLanguage(r.language)
+  const language = tongueOf(r.language) ?? 'en'
   const line = signInLine(meta, language)
 
   /* A note in each workspace another of the person's devices is in: the

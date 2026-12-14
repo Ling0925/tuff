@@ -2,7 +2,7 @@ import { v7 as uuidv7 } from 'uuid'
 import type { Tx } from './db.js'
 import type { AuthContext } from './auth/context.js'
 import { LINES, doer, notify } from './notify.js'
-import { languageOf, say, type Language } from './words.js'
+import { languageOf, say, type Tongue } from './words.js'
 
 /**
  * A question with choices. A comment on a
@@ -124,7 +124,7 @@ export async function whoMayApprove(tx: Tx, ctx: AuthContext, taskId: string, pr
  * words: a fixed line for the kinds the runner holds, the key itself for
  * any other — never the agent's `what`.
  */
-export const kindSaid = (kind: string, l: Language): string =>
+export const kindSaid = (kind: string, l: Tongue): string =>
   kind === 'git.push'
     ? LINES(l).approvalGitPush
     : kind === 'branch.delete'
@@ -157,14 +157,13 @@ export async function askedApprovalNote(
   })
 }
 
-const CHAIN = (l: Language) =>
+const CHAIN = (l: Tongue) =>
   say(
     {
       said: [
         'Agents handed this task back and forth 3 times in a row, so I stopped here. Take a look.',
         'Des agents se sont passé cette tâche 3 fois de suite, je me suis donc arrêté ici. Jetez-y un œil.',
         'Agentes passaram esta tarefa de um para o outro 3 vezes seguidas, então parei aqui. Dê uma olhada.',
-        '代理已经连续 3 次来回移交此任务，所以我停在了这里。请查看。',
       ],
       /* A pipeline of lists going round. */
       passes: [
@@ -172,8 +171,8 @@ const CHAIN = (l: Language) =>
         'Des agents se sont passé cette tâche d’une liste à l’autre 8 fois sans que personne n’intervienne, je me suis donc arrêté ici. Jetez-y un œil.',
         'Agentes moveram esta tarefa entre listas 8 vezes sem que ninguém interviesse, então parei aqui. Dê uma olhada.',
       ],
-      goOn: ['Let them go on', 'Les laisser continuer', 'Deixar continuar', '让它们继续'],
-      mine: ['I’ll take it from here', 'Je m’en occupe', 'Eu assumo daqui', '由我来处理'],
+      goOn: ['Let them go on', 'Les laisser continuer', 'Deixar continuar'],
+      mine: ['I’ll take it from here', 'Je m’en occupe', 'Eu assumo daqui'],
     },
     l,
   )

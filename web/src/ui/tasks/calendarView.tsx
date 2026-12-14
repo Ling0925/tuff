@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Repeat } from '@tracker/shared-schema'
-import { LOCALE } from '../../data/words.js'
+import { LOCALE, fullDay, monthName, shortDay, weekday } from '../../data/words.js'
 import { CALENDAR as W } from '../../words/calendar.js'
 import { EVENTS } from '../../words/events.js'
 import type { Drawn } from '../../data/events.js'
@@ -161,8 +161,7 @@ const inkOn = (color: string | null | undefined) => (color === 'yellow' || color
 /** A day with its weekday, as the label says it: *Mon 30 Nov*. */
 export function dayWithWeekday(day: number): string {
   const on = isoOf(day)
-  const weekday = new Date(`${on}T12:00:00`).toLocaleDateString(LOCALE, { weekday: 'short' })
-  return `${weekday} ${writtenDay(on)}`
+  return `${weekday(new Date(`${on}T12:00:00`))} ${writtenDay(on)}`
 }
 const spanSaid = (from: number, to: number) => (from === to ? dayWithWeekday(from) : `${dayWithWeekday(from)} → ${dayWithWeekday(to)}`)
 
@@ -839,20 +838,12 @@ export function CalendarView({
   const title = (() => {
     const first = scale === 'week' ? grid.from : monthStart(cal.anchor)
     const d = new Date(first * 86_400_000)
-    const name = d.toLocaleDateString(LOCALE, {
-      month: 'long',
-      timeZone: 'UTC',
-      ...(d.getUTCFullYear() === year ? {} : { year: 'numeric' }),
-    })
+    const name = monthName(d, 'long', { zone: 'UTC', year: d.getUTCFullYear() !== year })
     if (scale !== 'week') return capital(name)
     /* A week across two months names both. */
     const last = new Date(grid.to * 86_400_000)
     if (last.getUTCMonth() === d.getUTCMonth()) return capital(name)
-    return `${capital(d.toLocaleDateString(LOCALE, { month: 'short', timeZone: 'UTC' }))} – ${last.toLocaleDateString(LOCALE, {
-      month: 'short',
-      timeZone: 'UTC',
-      ...(last.getUTCFullYear() === year ? {} : { year: 'numeric' }),
-    })}`
+    return `${capital(monthName(d, 'short', { zone: 'UTC' }))} – ${monthName(last, 'short', { zone: 'UTC', year: last.getUTCFullYear() !== year })}`
   })()
   const weekdays = Array.from({ length: 7 }, (_, i) => grid.from + i)
 
@@ -953,7 +944,7 @@ export function CalendarView({
                       className="flex items-center justify-center text-xs"
                       style={{ color: off(d) ? 'var(--ink-3)' : 'var(--ink-2)' }}
                     >
-                      {capital(new Date(`${isoOf(d)}T12:00:00`).toLocaleDateString(LOCALE, { weekday: 'short' }))}
+                      {capital(weekday(new Date(`${isoOf(d)}T12:00:00`)))}
                     </span>
                   ))}
                 </div>
@@ -1254,9 +1245,8 @@ const DayCell = memo(function DayCell({
   const n = dateOf(day)
   /* The first of a month says which month, so the weeks either side of it
      read without counting. */
-  const said =
-    n === 1 ? new Date(day * 86_400_000).toLocaleDateString(LOCALE, { day: 'numeric', month: 'short', timeZone: 'UTC' }) : String(n)
-  const month = n === 1 ? new Date(day * 86_400_000).toLocaleDateString(LOCALE, { month: 'short', timeZone: 'UTC' }) : null
+  const said = n === 1 ? shortDay(new Date(day * 86_400_000), { zone: 'UTC' }) : String(n)
+  const month = n === 1 ? monthName(new Date(day * 86_400_000), 'short', { zone: 'UTC' }) : null
   return (
     <div
       data-cal-day={isoOf(day)}
@@ -1675,9 +1665,7 @@ function DayList({
   useEffect(() => {
     box.current?.focus()
   }, [])
-  const heading = capital(
-    new Date(`${isoOf(at.day)}T12:00:00`).toLocaleDateString(LOCALE, { weekday: 'long', day: 'numeric', month: 'long' }),
-  )
+  const heading = capital(fullDay(new Date(`${isoOf(at.day)}T12:00:00`)))
   return (
     <>
       <Over onClose={onClose} />
@@ -1810,6 +1798,35 @@ function Agenda({
   const want = useRef<number | null>(today)
   const blocks = () => [...(scroller.current?.querySelectorAll<HTMLElement>('[data-cal-agenda-day]') ?? [])]
   const dayOfBlock = (el: HTMLElement) => dayOf(el.dataset.calAgendaDay!)
+  /** Room under the last day, so any day can stand at the top. */
+  const foot = useRef<HTMLDivElement | null>(null)
+  /* Just enough of it for the last day to reach the top, and none when it
+     already can: a short agenda did not scroll at all, and ‹ › had nowhere
+     to take it. Set on the element, not in state, so it costs no render. */
+  const fitFoot = () => {
+    const box = scroller.current
+    const room = foot.current
+    if (!box || !room) return
+    const last = blocks().at(-1)
+    if (!last) {
+      room.style.height = '0px'
+      return
+    }
+    /* What stands from the last day's top to the room's, the gap before
+       the room counted — not the scroll height, which is never less than
+       the box and so read a short list as already filling it. */
+    room.style.height = `${Math.max(0, box.clientHeight - (room.offsetTop - last.offsetTop))}px`
+  }
+  /** Watches the scroller and every block in it: a block's rows drawn
+      after its day was, or the window's height, move what the room needs. */
+  const sizes = useRef<ResizeObserver | null>(null)
+  /** The first day in view, read from the page — what ‹ › count from. */
+  const firstInView = () => {
+    const box = scroller.current
+    if (!box) return null
+    const el = blocks().find((b) => b.offsetTop + b.offsetHeight > box.scrollTop)
+    return el ? dayOfBlock(el) : null
+  }
   /* Before the paint: a day asked for is brought to the top — the first day
      on or after it with something on it — and otherwise the day that was on
      top stays where it stood, whatever was read in above it. */
@@ -1817,15 +1834,22 @@ function Agenda({
   useLayoutEffect(() => {
     const box = scroller.current
     if (!box) return
+    fitFoot()
+    if (sizes.current) for (const el of box.children) if (el !== foot.current) sizes.current.observe(el)
     const all = blocks()
     if (want.current !== null) {
       const target = want.current
       /* Held until a day on or after it is drawn; a hand on the scroll
-         lets it go. */
+         lets it go. Once the weeks read reach it and still nothing is on
+         or after it, there is nothing further: it stays where it is. */
       const el = all.find((b) => dayOfBlock(b) >= target)
-      if (!el) return
+      if (!el) {
+        if (target <= grid.to) want.current = null
+        return
+      }
       want.current = null
       box.scrollTop = el.offsetTop
+      top.current = { day: dayOfBlock(el), delta: 0 }
       return
     }
     const was = top.current
@@ -1833,6 +1857,20 @@ function Agenda({
     const el = all.find((b) => dayOfBlock(b) === was.day)
     if (el) box.scrollTop = el.offsetTop - was.delta
   }, [days])
+  /* The room under the last day follows the window's height and the blocks'. */
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once, for the scroller's life
+  useEffect(() => {
+    const box = scroller.current
+    if (!box) return
+    const watch = new ResizeObserver(() => fitFoot())
+    watch.observe(box)
+    for (const el of box.children) if (el !== foot.current) watch.observe(el)
+    sizes.current = watch
+    return () => {
+      watch.disconnect()
+      sizes.current = null
+    }
+  }, [])
   /* Read as it scrolls, a frame at a time: the first day in view — what the
      head names and ‹ › count from — and whether an end is near. */
   const frame = useRef(0)
@@ -1863,10 +1901,25 @@ function Agenda({
       if (el && scroller.current && day >= grid.from && day <= grid.to) {
         want.current = null
         scroller.current.scrollTo({ top: el.offsetTop, behavior: 'auto' })
+        /* Known at once, not at the next scroll: a list that did not move
+           sends none, and every › counted from today again. */
+        top.current = { day: dayOfBlock(el), delta: 0 }
       }
     }
     cal.jump.current = to
-    cal.stepBy.current = (by: number) => to((top.current?.day ?? today) + 7 * by)
+    cal.stepBy.current = (by: number) => {
+      const from = firstInView() ?? top.current?.day ?? today
+      const day = from + 7 * by
+      /* Back a week with nothing in it lands on the day already on top:
+         the nearest day before it instead. */
+      if (by < 0 && !blocks().some((b) => dayOfBlock(b) >= day && dayOfBlock(b) < from)) {
+        const before = blocks()
+          .filter((b) => dayOfBlock(b) < from)
+          .at(-1)
+        if (before) return to(dayOfBlock(before))
+      }
+      to(day)
+    }
     return () => {
       cal.jump.current = null
       cal.stepBy.current = null
@@ -1938,9 +1991,7 @@ function Agenda({
               className="flex items-center gap-2 pr-4 pl-4 text-base font-medium"
               style={{ height: HEAD_H, color: d < today ? 'var(--ink-2)' : 'var(--ink)' }}
             >
-              <span>
-                {capital(new Date(`${isoOf(d)}T12:00:00`).toLocaleDateString(LOCALE, { weekday: 'long', day: 'numeric', month: 'long' }))}
-              </span>
+              <span>{capital(fullDay(new Date(`${isoOf(d)}T12:00:00`)))}</span>
               {/* Today's word in the mark's red, as Apple Calendar's list says
                   it; tomorrow's quiet. */}
               {(d === today || d === today + 1) && (
@@ -1984,6 +2035,7 @@ function Agenda({
             <div style={panelStyle}>{days.undated.map((t, i) => row(t, false, Number.NaN, Number.NaN, i))}</div>
           </div>
         )}
+        {days.dated.length > 0 && <div ref={foot} aria-hidden data-cal-agenda-foot className="shrink-0" style={{ height: 0 }} />}
       </div>
     </div>
   )
@@ -2075,9 +2127,7 @@ function PhoneDays({
             style={{ background: BODY, borderRadius: 'var(--r-card)', padding: INSET }}
           >
             <div className="flex items-center gap-2 pr-4 pl-4 text-base font-medium" style={{ height: HEAD_H, color: 'var(--ink)' }}>
-              <span>
-                {capital(new Date(`${isoOf(d)}T12:00:00`).toLocaleDateString(LOCALE, { weekday: 'long', day: 'numeric', month: 'long' }))}
-              </span>
+              <span>{capital(fullDay(new Date(`${isoOf(d)}T12:00:00`)))}</span>
               {d === today && (
                 <span data-today-word className="text-sm font-medium" style={{ color: 'var(--today)' }}>
                   {TIMELINE.today}

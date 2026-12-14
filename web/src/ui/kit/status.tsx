@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from 'react'
 import { PLACES, HEADS } from '../../data/words.js'
 import { KIT as W } from '../../words/kit.js'
+import { TASKS } from '../../words/tasks.js'
 import { Icon } from '../glyphs.jsx'
 import { Glass } from '../Glass.jsx'
 import { Over, Fluid } from './rows.jsx'
@@ -346,7 +347,7 @@ export function ListPick({
         /* The answer is in the name, as the project chip's is: a native
            select says what is chosen when it is read out, and this is
            what stands in for one. */
-        aria-label={W.statusIs(text)}
+        aria-label={TASKS.statusIs(text)}
         aria-haspopup="menu"
         aria-expanded={at !== null}
         data-control
