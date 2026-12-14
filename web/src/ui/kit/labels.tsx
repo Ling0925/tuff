@@ -291,6 +291,16 @@ export function LabelPick({
                   e.preventDefault()
                   make()
                 }
+                /* A name typed in full is that label: Enter ticks it or
+                   takes it off, as a press on its row does, and the field
+                   is cleared for the next — so labels are given from the
+                   keyboard without leaving the field. */
+                if (e.key === 'Enter' && exact) {
+                  e.preventDefault()
+                  const l = all.find((x) => x.name.toLowerCase() === typed.trim().toLowerCase())
+                  if (l) toggle(l)
+                  setTyped('')
+                }
               }}
               placeholder={PLACES.findOrMakeOne}
               className="w-full bg-transparent px-3 py-2 text-base outline-none text-ink"

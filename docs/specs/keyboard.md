@@ -10,11 +10,17 @@ act on its own.
 
 | | |
 | --- | --- |
-| `x` | take the row, or put it back — `docs/specs/many-at-once.md` |
+| `x` | take the row, or put it back — `docs/specs/many-at-once.md`; with Shift, the run from the last one taken |
 | `s` | where it is: the same ring and menu the row draws |
 | `p` | how urgent: the same mark and menu |
 | `a` | who has it |
+| `l` | its labels — only while something is taken, the row having no control for them |
 | `Enter` | open it |
+
+**While anything is taken the letters open the selection bar's controls
+instead**, and the pick goes to every task taken rather than to the row the
+cursor is on — `many-at-once.md`, "From the keyboard". They pressed the
+row's, so after `x` they changed only the last task taken.
 
 That each letter opens a menu rather than doing something is the rule, not a
 shortcut taken. A letter that acts on its own is a letter somebody presses by
@@ -88,8 +94,9 @@ folds the parent the cursor is on, → opens it, and ← on a sub-task moves
 the cursor up to its parent. A folded sub-task is not walked. These keys
 page through tasks only while one is open, so on the list they were free.
 
-**Nothing on the board.** There is no cursor to stand on: the arrow keys walk
-a list, and a board is walked with the eye. A task opened from the board
+**Nothing on the board**, until something is taken. There is no cursor to
+stand on: the arrow keys walk a list, and a board is walked with the eye.
+Cards taken with the pointer are answered by the letters as a list's are. A task opened from the board
 is paged through in the board's order all the same — see "Paging through
 an open task" below.
 

@@ -1,5 +1,6 @@
 import { useRef, useMemo, useEffect, useCallback } from 'react'
 import { api } from '../../data/api.js'
+import { isKey } from '../../data/keys.js'
 import { type Label } from '../kit.jsx'
 import { type Task } from './model.jsx'
 import { FOLDS_KEY } from './view.jsx'
@@ -89,7 +90,9 @@ export function useTaskKeys({
         const row = walkable[at]
         if (!row) return
         e.preventDefault()
-        take(row.id, 'one')
+        /* Shift takes the run from the last one taken to here, as Shift
+           and a press does. */
+        take(row.id, e.shiftKey ? 'range' : 'one')
       }
     }
     /* Heard first, in the capture phase. A menu shuts on Escape too, and
@@ -117,6 +120,14 @@ export function useTaskKeys({
   }, [taken.size, at, walkable, take])
 
   /*
+   * While anything is taken, the letters are the bar's — `docs/specs/many-at-once.md`,
+   * "From the keyboard". They pressed the control on the row the cursor
+   * stood on, which after `x` is the last row taken: a pick there changed
+   * that one task and left the rest of the selection as it was.
+   */
+  const takenNow = useRef(0)
+  takenNow.current = taken.size
+  /*
    * A letter opens the control that is already on the row — `docs/specs/keyboard.md`.
    *
    * It presses the thing the row draws rather than doing the work itself,
@@ -131,6 +142,9 @@ export function useTaskKeys({
       s: '[data-status]',
       p: '[data-priority]',
       a: '[data-who]',
+      /* The bar's alone: a row draws its labels and has no control for
+         them, so with nothing taken this letter finds nothing. */
+      l: '[data-labels]',
     }
     const key = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null
@@ -139,11 +153,14 @@ export function useTaskKeys({
       if (e.metaKey || e.ctrlKey || e.altKey) return
       /* While a menu is open its own digits are picking; a second menu over
          the first is two questions and one answer. */
-      if (document.querySelector('[data-status-menu],[data-priority-menu],[data-who-menu]')) return
-      const want = WHICH[e.key.toLowerCase()]
-      if (!want) return
-      const row = document.querySelector('[data-task][data-lit]')
-      const control = row?.querySelector<HTMLElement>(want)
+      if (document.querySelector('[data-status-menu],[data-priority-menu],[data-who-menu],[data-label-menu],[data-cycle-menu]')) return
+      const letter = Object.keys(WHICH).find((k) => isKey(e, k))
+      if (!letter) return
+      /* What is taken, when anything is, and not the row under the cursor:
+         the cursor can stand on a row that is not in the selection, and
+         the bar is what says which tasks a pick will change. */
+      const on = takenNow.current > 0 ? document.querySelector('[data-taken-bar]') : document.querySelector('[data-task][data-lit]')
+      const control = on?.querySelector<HTMLElement>(WHICH[letter]!)
       if (!control || (control as HTMLButtonElement).disabled) return
       e.preventDefault()
       control.click()
