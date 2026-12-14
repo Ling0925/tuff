@@ -16,6 +16,57 @@ before the update: the app takes one before it migrates, and
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-14
+
+### Added
+
+- **Move a whole workspace between servers.** The owner exports it from
+  Settings › Export › Export workspace…, after proving it is them, and
+  gets one archive. On another Tuff, Settings › Import › Tuff reads the
+  archive and shows what it will add, to whom, and what stays behind,
+  before anything starts. Projects, tasks, documents, files, chat and
+  events come across with their numbers, so old addresses keep working.
+  People are invited again when you press to send the invitations.
+- **OpenCode for agents.** On an agent's page, choose OpenCode beside
+  Claude Code, Codex, Grok Build and Antigravity. It needs runner 0.8.0
+  or Tuff for the desktop 0.1.16. Under the careful preset OpenCode asks
+  the runner before every tool, works only in the agent's folders and
+  runs no shell command.
+- **GitLab and Gitea.** A project's admin connects a repository in
+  Project settings › GitLab or Gitea with an access token. Commits and
+  merge requests that name a task move it, as GitHub's do.
+- **Your server's health.** The server owner's screen shows five rows, green or
+  red: the worker, storage, websockets, the app's address and the
+  database. A red row says what to do.
+- **Reactions on tasks.** A task takes any emoji, and its 👍 is a vote.
+- **A long paste becomes a file.** Pasting more than 40 lines or 4,000
+  characters into a message or a comment attaches it as a text file.
+- Agents through MCP write an event's notes and people, read a room
+  newest first, and tell rooms with the same name apart.
+
+### Changed
+
+- Agents have new faces and colours, and the window that adds one was
+  redrawn.
+- A room's faces show people first, then agents.
+- The Agenda's ‹ › also step through a short list.
+- On your own server, a small card at the sidebar's foot asks for a star
+  on GitHub. Close it and it does not come back on that browser.
+
+### Fixed
+
+- `tuff-runner install` saves `--preset careful`, `--grok-path` and
+  `--cursor-path` (runner 0.7.3).
+- On Windows, a run under Antigravity reaches Tuff when the agent's
+  folder is on a drive letter or a share (runner 0.7.4).
+- Through MCP, `update_task` can clear a due date, and the stdio server
+  works with a trailing slash in `TUFF_URL`.
+- A link from a GitLab or Gitea change opens the repository's page, and
+  a code host on your own machine is reached at `::1` as well.
+- The project's column comes back at its own width after it is folded
+  by its edge, and a project with its tools in the sidebar no longer
+  flashes a sheet of tools while the app loads.
+
 ## [1.7.0] - 2026-12-11
 
 ### Security
@@ -613,7 +664,8 @@ The first public release of Tuff for your own server.
 - A release with a `### Security` section in this changelog is a security
   release.
 
-[Unreleased]: https://github.com/usetuff/tuff/compare/v1.7.0...HEAD
+[Unreleased]: https://github.com/usetuff/tuff/compare/v1.8.0...HEAD
+[1.8.0]: https://github.com/usetuff/tuff/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/usetuff/tuff/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/usetuff/tuff/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/usetuff/tuff/compare/v1.4.0...v1.5.0
