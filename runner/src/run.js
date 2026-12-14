@@ -35,6 +35,7 @@ import {
   NEEDS_TRUSTED,
   NEEDS_TRUSTED_SAID,
   needsTrusted,
+  opencodePreflight,
   PROTECTED_DIRS,
   PROTECTED_FILES,
 } from './acp.js'
@@ -42,6 +43,7 @@ import {
   agentOf,
   answerOf,
   argv,
+  cliSession,
   flat,
   followUp,
   waitingOf,
@@ -51,7 +53,6 @@ import {
   mcpUrl,
   prompt,
   RUNS_CLIS,
-  sessionId,
   TOKEN_ENV,
   TRIAL_CLIS,
   trialOf,
@@ -72,6 +73,7 @@ export const PRODUCT = {
   gemini: 'Gemini CLI',
   grok: 'Grok Build',
   cursor: 'Cursor',
+  opencode: 'OpenCode',
 }
 
 export const minutes = (ms) => (ms < 60000 ? `${Math.max(1, Math.round(ms / 1000))} s` : `${Math.round(ms / 60000)} min`)
@@ -428,7 +430,9 @@ const ROOM_FILES = ['mcp_config.json', 'hooks.json', 'plugins', 'plugins.json', 
  *   rewrites itself, are not compared, `contentKey`) and `.claude/hooks/`;
  *   Gemini CLI's `.gemini/settings.json` and `.gemini/extensions/`; Codex's
  *   `.codex/config.toml`; Cursor's `.cursor/mcp.json` and `hooks.json`;
- *   Grok Build's `.grok/config.toml` and `settings.json`;
+ *   Grok Build's `.grok/config.toml` and `settings.json`; OpenCode's
+ *   `.opencode/opencode.json(c)` and its plugins', agents' and tools'
+ *   folders, and `opencode.json(c)`;
  * - the next install's, commit's or shell's: `.envrc`, `.npmrc`, `.yarnrc`,
  *   `.yarnrc.yml`, `.pnpmfile.cjs`, `.mcp.json`, `.pre-commit-config.yaml`,
  *   lefthook's files, mise's; VS Code's `.vscode/tasks.json` (a task can run
@@ -474,12 +478,32 @@ export function guardPaths(folders) {
     within(join(d, '.claude', 'hooks'))
     out.push(join(d, '.gemini', 'settings.json'))
     within(join(d, '.gemini', 'extensions'))
+    /* OpenCode's folder: its plugins, agents, modes, commands, skills, tools and the packages it installs there run at its next start. */
+    within(join(d, '.opencode'))
+    for (const sub of [
+      'plugin',
+      'plugins',
+      'agent',
+      'agents',
+      'mode',
+      'modes',
+      'command',
+      'commands',
+      'skill',
+      'skills',
+      'tool',
+      'tools',
+      'node_modules',
+    ])
+      within(join(d, '.opencode', sub))
     out.push(
       join(d, '.codex', 'config.toml'),
       join(d, '.cursor', 'mcp.json'),
       join(d, '.cursor', 'hooks.json'),
       join(d, '.grok', 'config.toml'),
       join(d, '.grok', 'settings.json'),
+      join(d, '.opencode', 'opencode.json'),
+      join(d, '.opencode', 'opencode.jsonc'),
       join(d, '.vscode', 'tasks.json'),
       join(d, '.devcontainer', 'devcontainer.json'),
       join(d, '.devcontainer.json'),
@@ -534,6 +558,10 @@ export const ACP_TUFF_SERVER = 'acp_tuff_server'
 const ACP_REFUSED = {
   clash: () =>
     `You have an MCP server called ${MCP_NAME}, or a name a CLI would make ${MCP_NAME}, the name the agent's own Tuff takes for a run. Rename it.`,
+  prefix: (product, r) =>
+    `You have an MCP server called ${flat(r.names[0], 60) ?? 'tuff'}, and ${product} would name its tools like its own or like the agent's own Tuff's. Rename it.`,
+  unsure: (product, r) =>
+    `Your MCP server ${r.names.join(', ')} takes its address or command from {env:…} or {file:…}, so whether it reaches this Tuff cannot be told. Write it out, or remove it.`,
   unasked: (product, r) =>
     `${product} was not seen asking before it runs an MCP tool, and your MCP server ${r.names.length ? r.names.join(', ') : 'in a config that cannot be read'} reaches this Tuff as you. Remove it, or point it elsewhere.`,
   unread: () => 'The MCP configs on this machine could not be read, so a server of yours that reaches this Tuff could not be ruled out.',
@@ -604,6 +632,9 @@ export function chooseCli(run, settings, found = {}) {
   /* Cursor was not seen in a live run: only for somebody who said so in the settings file, never because the server asked. */
   if (name === 'cursor' && settings.experimental_cursor !== true)
     return { name, agent, cli: null, why: 'cli_missing', said: 'Cursor support is not finished yet' }
+  /* Nor OpenCode: built from its source and documentation, tried against the fake agent only. */
+  if (name === 'opencode' && settings.experimental_opencode !== true)
+    return { name, agent, cli: null, why: 'cli_missing', said: 'OpenCode support is not finished yet' }
   const c = found[name]
   if (!c || c.missing) return { name, agent, cli: null, why: 'cli_missing', said: `${PRODUCT[name]} is not on this machine` }
   if (c.broken) return { name, agent, cli: null, why: 'cli_broken', said: `${PRODUCT[name]} is on this machine but does not start` }
@@ -806,7 +837,7 @@ export function startRun({
       log(`  ${name}: no tuff-upload for this run — ${e?.message ?? e}`)
     }
   }
-  const resuming = Boolean(sessionId(run.session_id))
+  const resuming = Boolean(cliSession(settings.cli, run.session_id))
   log(
     `Took ${name}${trial ? ', a trial run' : ''}${run.by_name ? ` (${trial ? 'tried' : (run.reason ?? 'sent')} by ${flat(run.by_name, 40)})` : ''}${resuming ? ', continuing its session' : ''}`,
   )
@@ -1104,26 +1135,41 @@ export function startRun({
     /* Careful: Grok Build does not start while a setting of the person's
        would let it run a tool without asking. Kept for the follow-up that
        lets careful run it; `needsTrusted` stops it above meanwhile. */
-    if (settings.cli === 'grok' && settings.preset !== 'trusted') {
+    /* And OpenCode does not while a config of the person's that outranks the runner's would (`opencodePreflight`). */
+    if ((settings.cli === 'grok' || settings.cli === 'opencode') && settings.preset !== 'trusted') {
       let found
       try {
-        found = grokPreflight({ dir: settings.dir, home: env.HOME || homedir(), env })
+        found =
+          settings.cli === 'grok'
+            ? grokPreflight({ dir: settings.dir, home: env.HOME || homedir(), env })
+            : opencodePreflight({ dir: settings.dir, home: env.HOME || homedir(), env, version: cli?.version })
       } catch {
-        found = [{ file: 'Grok Build’s and Claude Code’s settings', rule: 'a file that cannot be read' }]
+        found = [
+          {
+            file: settings.cli === 'grok' ? 'Grok Build’s and Claude Code’s settings' : 'OpenCode’s settings',
+            rule: 'a file that cannot be read',
+          },
+        ]
       }
       if (found.length) {
         for (const f of found) log(`  ${f.file}: ${f.rule}`)
         const f = found[0]
         missing = {
           why: AUTO_ALLOWED,
-          said: `${f.file} has ${f.rule}, which lets Grok Build run tools without asking or as an agent of its own, and careful does not allow that. Remove it, then try again.${found.length > 1 ? ` (${found.length - 1} more on the runner’s terminal.)` : ''}`,
+          said: `${f.file} has ${f.rule}, which lets ${PRODUCT[settings.cli]} run tools without asking or as an agent of its own, and careful does not allow that. Remove it, then try again.${found.length > 1 ? ` (${found.length - 1} more on the runner’s terminal.)` : ''}`,
         }
         return null
       }
     }
     if (iso.ours.length) log(`  Refused for this run: any tool of ${iso.ours.join(', ')} — it reaches Tuff as you`)
     acpMore = more
-    return acpArgv(settings.cli, { model: agent?.model, effort: agent?.thinking, dirs: more, preset: settings.preset })
+    return acpArgv(settings.cli, {
+      model: agent?.model,
+      effort: agent?.thinking,
+      dirs: more,
+      preset: settings.preset,
+      version: cli?.version,
+    })
   }
 
   if (missing) log(`  ${missing.said}`)
@@ -1589,7 +1635,7 @@ export function startRun({
     if (closed) return { outcome: 'closed' }
 
     const body = { outcome }
-    const session = sessionId(seen.session)
+    const session = cliSession(settings.cli, seen.session)
     if (session) body.session_id = session
     if (errorCode) body.error_code = errorCode
     const model = flat(seen.model, 100)

@@ -917,6 +917,7 @@ const CLIENT: Record<RunnerCliName, string> = {
   gemini: 'Gemini CLI',
   grok: 'Grok Build',
   cursor: 'Cursor',
+  opencode: 'OpenCode',
 }
 
 /**

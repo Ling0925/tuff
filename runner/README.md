@@ -71,9 +71,10 @@ agy -p <prompt> --output-format stream-json --disable-slash-commands \
   [--conversation <session>] <preset>
 grok agent --no-leader [--model=<id>] [--reasoning-effort=<level>] stdio   # over ACP, trusted only
 agent acp                                                                 # Cursor, over ACP
+opencode acp                                                              # OpenCode, over ACP
 ```
 
-Grok Build and Cursor are driven over the Agent Client Protocol (*ACP*,
+Grok Build, Cursor and OpenCode are driven over the Agent Client Protocol (*ACP*,
 below): the prompt, the agent's Tuff and every permission go over the
 program's own input and output, and its token goes nowhere else.
 
@@ -124,7 +125,7 @@ Flags, or `~/.config/tuff/runner.json`. Flags win.
 |---|---|---|---|
 | `--token` | `token` | `TUFF_TOKEN` | The agent's token. Better in `TUFF_TOKEN` or the file. |
 | `--server` | `server` | `https://usetuff.com` | Your own Tuff server, if you run one. |
-| `--cli` | `cli` | `claude` | `claude`, `codex`, `grok`, `cursor` or `agy`. |
+| `--cli` | `cli` | `claude` | `claude`, `codex`, `grok`, `cursor`, `opencode` or `agy`. |
 | `--dir` | `dir` | this folder | Where the agent works. |
 | `--max` | `max` | `8` | Runs at once on this machine, up to 8. The agent's *How many at once* in Tuff caps it too, so by default that setting decides. |
 | `--preset` | `preset` | `careful` | See below. |
@@ -133,6 +134,7 @@ Flags, or `~/.config/tuff/runner.json`. Flags win.
 | `--agy-path` | `agy_path` | found | Use this copy of Antigravity. |
 | `--grok-path` | `grok_path` | found | Use this copy of Grok Build. |
 | `--cursor-path` | `cursor_path` | found | Use this copy of Cursor's CLI. |
+| `--opencode-path` | `opencode_path` | found | Use this copy of OpenCode. |
 | — | `send_output` | `false` | Send every thought and text whole, and each tool's output. |
 | — | `isolate_mcp` | `true` | Under `trusted`, load none of your own MCP servers. |
 | `--config` | — | | Another settings file, for a second agent on one machine. |
@@ -279,21 +281,22 @@ given Tuff only as the agent: your own Tuff connections are cut off.
 The agent's page may choose, for each run, among values and nothing else
 (`run.agent` in the claim):
 
-- **`cli`**: `claude`, `codex`, `grok`, `cursor` or `agy` — which of
+- **`cli`**: `claude`, `codex`, `grok`, `cursor`, `opencode` or `agy` — which of
   those found here it starts. `gemini` is an accepted name that this runner does not run
   (*CLIs*, below). One not found or not run ends the run as `cli_missing`,
   with a step naming it; nothing is started.
 - **`model`**: a model's id, `^[A-Za-z0-9._:/-]{1,100}$` and not beginning
   with `-`, passed as one argument, `--model=<id>`, to Claude Code, Codex,
-  Antigravity and Grok Build alike; to Cursor over its ACP session, when
-  the session offers that model.
+  Antigravity and Grok Build alike; to Cursor and OpenCode over their ACP
+  session, when the session offers that model (OpenCode's ids are
+  `provider/model`).
 - **`thinking`**: `low`, `medium`, `high` or `max` — Claude Code's and
   Antigravity's `--effort=<level>` (each takes `low`, `medium`, `high`,
   `xhigh` and `max`), Codex's `-c model_reasoning_effort="<level>"` (the
   same four are among its efforts, `max` its own, on the models that offer
   them), Grok Build's `--reasoning-effort=<level>` (`max` sent as `xhigh`,
-  its highest), and Cursor's thought level on its ACP session when it has
-  one.
+  its highest), and Cursor's and OpenCode's thought level on their ACP
+  session when it has one.
 
 Each value is checked on its own, and one that fails is dropped — the
 CLI's own default holds — never passed on. Without `run.agent` (an older
@@ -487,6 +490,47 @@ gives to Cursor ends `cli_missing`, *Cursor support is not finished yet*.
 Grok Build's `--reasoning-effort` tops out at `xhigh`, which `max` is
 sent as. It reports tokens and a cost; Cursor, what ACP's `usage` says.
 
+**OpenCode** (`opencode acp`) is started only with
+`"experimental_opencode": true` in the settings file, for the same
+reason: it was built from OpenCode's source and documentation (1.19 and
+2.5) and tried against a fake agent only. Otherwise a run the server
+gives to OpenCode ends `cli_missing`, *OpenCode support is not finished
+yet*. OpenCode allows every tool without asking unless a config says
+otherwise, so it is started with every `OPENCODE_*` variable of the
+machine's taken out and the runner's own config in
+`OPENCODE_CONFIG_CONTENT`, which outranks every config file of yours but
+an administrator's: every tool asks, its built-in `build` agent runs,
+Code Mode (`execute`, OpenCode 2) is off so its tools are offered by
+name, nothing is shared and it does not update itself. OpenCode 1's HTTP
+server beside it is held to `127.0.0.1` with no mDNS and a password new
+for each run. Then:
+
+- careful does not start (`acp_auto_allowed`) while a config of yours
+  — `~/.config/opencode/opencode.json(c)` or `config.json`, its
+  `project/` folders, `~/.opencode`, `opencode.json(c)` and
+  `.opencode/opencode.json(c)` in the working folder and above, the
+  managed ones in `/Library/Application Support/opencode` or
+  `/etc/opencode`, or an agent's or a mode's own file — allows any tool
+  but reading, searching or its to-do list without asking (an old
+  `"tools": { "bash": true }` included), fills a rule in from
+  `{env:…}` or `{file:…}`, while macOS's managed preferences for
+  OpenCode are there, or while OpenCode 2 saved an *Always allow*
+  beyond reading — read from its database with Node's own `node:sqlite`;
+  one that cannot be read refuses careful too;
+- each call is judged by OpenCode's own name for its tool, kept from its
+  first report: `tuff_agent_<tool>` is the agent's Tuff, any other MCP or
+  plugin tool is refused under both presets, a shell or a fetch under
+  careful;
+- a run does not start beside an MCP server of yours in OpenCode's
+  configs that reaches this Tuff, one whose address is filled in from
+  `{env:…}` or `{file:…}`, or one called `tuff` (`acp_tuff_server`);
+- its tokens are ACP's `usage`; its cost only on a new session, as
+  OpenCode says the whole session's.
+
+What the runner cannot see: plugins (`.opencode/plugin`), which run
+inside it. Careful refuses an edit there, but one already on the machine
+runs.
+
 **The name `agent`.** Cursor's CLI is also called `agent`, and so is a
 link Grok Build installs to itself. The runner takes an `agent` for
 Cursor only when it really is `cursor-agent` or says a version the way
@@ -495,8 +539,8 @@ Cursor's does, and never one that says grok.
 Antigravity can be driven over ACP too (`agy acp`), only with
 `"experimental_agy": "acp"` in the settings file: that way was not run
 live against a real account, and the checks above were made on its direct
-launch. Cursor was not run live at
-all.
+launch. Cursor and OpenCode were
+not run live at all.
 
 - **Gemini CLI** has no MCP flag for a run. A settings file can be put in
   front with `GEMINI_CLI_SYSTEM_SETTINGS_PATH`, but that file takes the
@@ -510,13 +554,13 @@ work outside a git repository.
 
 ## Finding the CLI
 
-The runner looks for `claude`, `codex`, `agy`, `grok` and `cursor-agent`
-(or a Cursor `agent`) on `PATH`. A service
+The runner looks for `claude`, `codex`, `agy`, `grok`, `cursor-agent`
+(or a Cursor `agent`) and `opencode` on `PATH`. A service
 started at sign-in does not see the `PATH` your shell sets up (nvm, fnm,
 volta, `~/.local/bin`), so for a name not found it asks your login shell
 once and keeps the answer for half an hour, and then looks where the
 installers put them (`~/.gemini/bin` for Antigravity, `~/.grok/bin` for
-Grok Build). A path in the
+Grok Build, `~/.opencode/bin` for OpenCode). A path in the
 settings wins over all of it.
 
 While Claude Code, Codex, Grok Build or Antigravity is not found, or too
@@ -580,6 +624,15 @@ agent is not set to be reached by a runner on its page.
 
 ## Changes
 
+- **Unreleased** — OpenCode (`opencode acp`), driven over ACP like Grok
+  Build and Cursor, behind `"experimental_opencode": true` in the
+  settings file: the agent's Tuff handed in `session/new`, every tool
+  asked about under the runner's own config, careful refused beside a
+  config that lets a tool through or an *Always allow* OpenCode 2 saved,
+  Code Mode off, OpenCode 1's server held to loopback with a password,
+  the model and the effort on the session, tokens and a new session's
+  cost. `--cli opencode` and `--opencode-path`. Not run against OpenCode
+  itself yet.
 - **0.7.4** — On Windows, a path with a drive letter or a share is a
   path: Antigravity gets the folder that holds `tuff_agent` and the run's
   permission rules, the folders given beside the configured one reach

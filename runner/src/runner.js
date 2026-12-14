@@ -51,18 +51,31 @@ export const TIMINGS = {
   byeTimeout: 3000,
 }
 
-export const PRODUCT = { claude: 'Claude Code', codex: 'Codex', agy: 'Antigravity', grok: 'Grok Build', cursor: 'Cursor' }
+export const PRODUCT = {
+  claude: 'Claude Code',
+  codex: 'Codex',
+  agy: 'Antigravity',
+  grok: 'Grok Build',
+  cursor: 'Cursor',
+  opencode: 'OpenCode',
+}
 const UPDATE = {
   claude: 'claude update',
   codex: 'npm install -g @openai/codex@latest',
   agy: 'agy update',
   grok: 'grok update',
   cursor: 'agent update',
+  opencode: 'opencode upgrade',
 }
 
 /* The CLIs a server older than runner 0.4.0 knows: one that refuses a
    hello naming another is said hello to with these alone. */
 const OLDER_CLIS = ['claude', 'codex', 'agy']
+
+/* The CLIs a server from before does not know: one that refuses a
+   hello naming them is said hello to without them, and from then on —
+   before falling back to `OLDER_CLIS`, which would drop Grok Build too. */
+const NEWER_CLIS = ['opencode']
 
 export const machineName = () => hostname().split('.')[0] || 'this machine'
 
@@ -239,6 +252,7 @@ export function createRunner(settings, deps = {}) {
 
   let helloFailing = false
   let older = false
+  let newerUnknown = false
   let onAir = false
   /* The hellos on their way, so the goodbye is sent after them: a hello
      landing after it would put the agent back on air. */
@@ -252,13 +266,13 @@ export function createRunner(settings, deps = {}) {
     if (closing) return
     const offers = models.get(found)
     /* A server that does not know Grok Build or Cursor yet refuses the
-       whole hello: it is said again with the CLIs it knows, and from then on. */
-    const known = (list) => (older ? list.filter((c) => OLDER_CLIS.includes(c.name)) : list)
+       whole hello: it is said again with the CLIs it knows, and from then on
+       — first without OpenCode alone (`NEWER_CLIS`), then with the oldest. */
+    const knows = (c) => (older ? OLDER_CLIS.includes(c) : !(newerUnknown && NEWER_CLIS.includes(c)))
+    const known = (list) => list.filter((c) => knows(c.name))
     const knownLists = (v) =>
-      older && v
-        ? Object.fromEntries(
-            Object.entries(v).map(([k, x]) => [k, Object.fromEntries(Object.entries(x).filter(([c]) => OLDER_CLIS.includes(c)))]),
-          )
+      (older || newerUnknown) && v
+        ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, Object.fromEntries(Object.entries(x).filter(([c]) => knows(c)))]))
         : v
     /* Which runs take a message now, and the messages their CLIs took
        since the last hello Tuff answered — "A message while it works". A
@@ -282,6 +296,14 @@ export function createRunner(settings, deps = {}) {
     asking.catch(() => {}).finally(() => helloing.delete(asking))
     try {
       let res = await asking
+      const namesNewer = () => known(forHello(found, offers)).some((c) => NEWER_CLIS.includes(c.name))
+      if (res.status === 400 && !older && !newerUnknown && namesNewer()) {
+        newerUnknown = true
+        asking = call('/api/runner/hello', body())
+        helloing.add(asking)
+        asking.catch(() => {}).finally(() => helloing.delete(asking))
+        res = await asking
+      }
       if (res.status === 400 && !older) {
         older = true
         asking = call('/api/runner/hello', body())
@@ -294,7 +316,11 @@ export function createRunner(settings, deps = {}) {
       helloFailing = false
       if (!onAir) {
         onAir = true
-        log(usable() ? 'On air. Waiting for work.' : 'On air, but not taking work until Claude Code, Codex, Grok Build or Cursor is ready.')
+        log(
+          usable()
+            ? 'On air. Waiting for work.'
+            : 'On air, but not taking work until Claude Code, Codex, Grok Build, Cursor or OpenCode is ready.',
+        )
       }
       if (!older) for (const r of runs.values()) r.told?.(took)
       for (const id of Array.isArray(res.body?.stop) ? res.body.stop : []) {
@@ -362,7 +388,7 @@ export function createRunner(settings, deps = {}) {
         const cli = taken()
         res = await call(
           '/api/runner/claim',
-          older && !OLDER_CLIS.includes(settings.cli)
+          (older && !OLDER_CLIS.includes(settings.cli)) || (newerUnknown && NEWER_CLIS.includes(settings.cli))
             ? { machine, cli_version: cli?.version ?? null }:
             /* `trial`: the CLIs it starts a trial in — a server hands a trial only to a claim that names its CLI. */
               { machine, cli: settings.cli, cli_version: cli?.version ?? null, trial: TRIAL_CLIS },

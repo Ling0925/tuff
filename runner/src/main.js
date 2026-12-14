@@ -24,7 +24,7 @@ machine for each piece.
 Settings (flags win over ${configPath('~').replace(homedir(), '~')}):
   --token <token>       the agent's token — better in TUFF_TOKEN, off the command line
   --server <address>    default https://usetuff.com
-  --cli claude|codex|grok|cursor|agy  default claude
+  --cli claude|codex|grok|cursor|opencode|agy  default claude
   --dir <folder>        where the agent works; default this folder
   --max <n>             runs at once, 1 to 8; default 8, and the agent's
                         "How many at once" in Tuff caps it too
@@ -34,6 +34,7 @@ Settings (flags win over ${configPath('~').replace(homedir(), '~')}):
   --agy-path <path>     this copy of Antigravity, not the one found
   --grok-path <path>    this copy of Grok Build, not the one found
   --cursor-path <path>  this copy of Cursor's CLI, not the one found
+  --opencode-path <path>  this copy of OpenCode, not the one found
   --config <file>       another settings file
 
 Only in the settings file:

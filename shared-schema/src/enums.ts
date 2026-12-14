@@ -146,7 +146,7 @@ export type WebhookEvent = z.infer<typeof WebhookEvent>
  * offers only these. A runner that does not have the one the server sends
  * fails the run with `cli_missing`. A word, never a path or a flag.
  */
-export const RUNNER_CLIS = ['claude', 'codex', 'agy', 'gemini', 'grok', 'cursor'] as const
+export const RUNNER_CLIS = ['claude', 'codex', 'agy', 'gemini', 'grok', 'cursor', 'opencode'] as const
 export const RunnerCliName = z.enum(RUNNER_CLIS)
 export type RunnerCliName = z.infer<typeof RunnerCliName>
 /**
@@ -155,7 +155,9 @@ export type RunnerCliName = z.infer<typeof RunnerCliName>
  * `session/new`; Antigravity runs from runner 0.5.0, its own Tuff
  * denied for the session. Cursor is driven over
  * ACP too but waits for a live run, and its own Tuff connection lives in the
- * Cursor app's storage, where the runner cannot see it ("ACP" there). The
+ * Cursor app's storage, where the runner cannot see it ("ACP" there).
+ * OpenCode is driven over ACP too, and waits for a live run as
+ * Cursor does ("OpenCode" there). The
  * runner ends a run of `gemini` with `cli_missing` — it takes no MCP server
  * for one run — so neither of those two is offered yet.
  */
