@@ -731,6 +731,8 @@ const budget: [string, number, () => Promise<unknown>][] = [
   ['reports: what nobody has across every project', 200, asked('/overview?view=unassigned')],
   ['reports: nobody’s with no due date', 200, asked('/overview?view=undated&who=nobody')],
   ['reports: done in the last seven days', 200, asked('/overview?view=done')],
+  ['reports: one day of the next two weeks', 200, asked(`/overview?view=day&on=${new Date().toISOString().slice(0, 10)}`)],
+  ['reports: the assign menu’s load', 200, asked('/overview?view=load')],
   ['reports: one person’s overdue', 200, asked(`/overview?view=overdue&who=${me}`)],
   ['audit log: the newest page', 200, asked('/audit')],
   ['audit log: who was taken out', 200, asked('/audit?type=people')],

@@ -23,23 +23,51 @@ export const REPORTS: Words<typeof en.REPORTS> = {
   openCount: (n: number) => `${n} ouvertes`,
   showAll: (n: number) => `Tout afficher (${n})`,
   showFewer: 'Afficher moins',
-  weeks: 'Terminées et ajoutées',
-  weeksNote: 'Tâches par semaine, 8 dernières semaines',
+  workloadSay: (name: string, open: number, overdue: number) =>
+    overdue
+      ? `${name} a le plus de travail ouvert : ${open}, dont ${overdue} en retard.`
+      : `${name} a le plus de travail ouvert : ${open}.`,
+  nobodyBusy: 'Personne n’a de travail ouvert.',
+  queue: 'Sans responsable',
+  queueSay: (n: number) => (one(n) ? '1 tâche ouverte n’a personne.' : `${n} tâches ouvertes n’ont personne.`),
+  queueHint: 'Glissez une tâche sur une personne pour la lui assigner.',
+  theirTasks: (name: string) => `Tâches ouvertes de ${name}`,
+  showTheirs: (name: string) => `Afficher les tâches de ${name}`,
+  hideTheirs: (name: string) => `Masquer les tâches de ${name}`,
+  openPage: 'Ouvrir le profil',
+  noneOnThem: (name: string) => `Rien d’ouvert pour ${name}.`,
+  gaveTo: (name: string) => `Assignée à ${name}.`,
+  gaveToNobody: 'Plus personne dessus.',
+  undone: 'Annulé.',
+  notGiven: 'Impossible de l’assigner. Tout est revenu comme avant.',
+  weeks: 'Terminées et nouvelles',
+  weeksNote: (n: number) => (one(n) ? 'Tâches cette semaine' : `Tâches par semaine, ${n} dernières semaines`),
   done: 'Terminées',
-  added: 'Ajoutées',
+  added: 'Nouvelles',
+  finished: 'Terminées',
+  weeksSay: (done: number, added: number) => `7 derniers jours : ${done} terminées, ${added} nouvelles.`,
+  inflow: 'Il arrive plus de travail qu’il n’en est terminé.',
   weekOf: (from: string, to: string) => `${from} – ${to}`,
   projects: 'Projets',
-  doneOf: (done: number, total: number) => `${done} sur ${total}`,
+  doneOf: (done: number, total: number) => `${done} sur ${total} terminées`,
   late: (n: number) => `${n} en retard`,
+  lateHead: 'En retard',
   progressOf: (name: string, done: number, total: number, late: number) =>
     `${name} : ${done} sur ${total} terminées${late ? `, ${late} en retard` : ''}`,
   next: 'Deux prochaines semaines',
   allUpcoming: 'Toutes les échéances',
-  other: 'Autres',
   today: 'Aujourd’hui',
-  more: (n: number) => `+${n}`,
   dueOn: (n: number, day: string) => (one(n) ? `${day} : 1 échéance` : `${day} : ${n} échéances`),
   noDeadlines: 'Aucune échéance dans les deux prochaines semaines.',
+  nextSay: (n: number, week: number) =>
+    one(n)
+      ? week
+        ? '1 tâche à échéance, cette semaine.'
+        : '1 tâche à échéance, après cette semaine.'
+      : week === 0
+        ? `${n} tâches à échéance, aucune cette semaine.`
+        : `${n} tâches à échéance, dont ${week} cette semaine.`,
+  andMore: (n: number) => `et ${n} de plus`,
   person: 'Personne',
   week: 'Semaine',
   day: 'Jour',
@@ -53,6 +81,7 @@ export const REPORTS: Words<typeof en.REPORTS> = {
   listUpcoming: 'À venir',
   listUnassigned: 'Non attribuées',
   listDone: 'Terminées ces 7 derniers jours',
+  listDay: (day: string) => `Échéance le ${day}`,
   close: 'Retour aux rapports',
   assignedTo: (name: string) => `Attribuées à ${name}`,
   nobody: 'Non attribuées',
@@ -65,6 +94,7 @@ export const REPORTS: Words<typeof en.REPORTS> = {
   noneUpcoming: 'Rien n’arrive à échéance.',
   noneUnassigned: 'Chaque tâche ouverte a un responsable.',
   noneDone: 'Rien n’a été terminé ces 7 derniers jours.',
+  noneDay: 'Rien d’ouvert n’arrive à échéance ce jour-là.',
   noneForThem: (name: string) => `Rien ici n’est attribué à ${name}.`,
   loadMore: 'Afficher plus',
   onlyYours: 'Compté sur les projets dont vous faites partie.',

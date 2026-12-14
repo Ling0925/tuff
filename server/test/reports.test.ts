@@ -71,7 +71,7 @@ async function world() {
   return { owner, acme, web, sam, ann }
 }
 
-test('who may open Reports: its own right, decided in can(), defaulting to the Members screen’s switch', async () => {
+test('who may open Reports: its own right, decided in can(), defaulting to the person’s Members answer', async () => {
   const { owner, acme, sam, ann } = await world()
   const { ctx, workspaceId, token } = owner
   const samToken = await bearerFor(sam.actorId, workspaceId)
@@ -115,15 +115,56 @@ test('who may open Reports: its own right, decided in can(), defaulting to the M
   assert.equal((await get('/api/overview', samToken)).status, 403)
   assert.equal((await can(samToken)).includes('reports.read'), false)
   assert.equal((await can(samToken)).includes('members.read'), true)
-  // And the Members screen's own word is not Reports'.
+  // A word about Reports wins over the Members screen's.
   assert.equal((await send('PATCH', `/api/people/${ann.actorId}`, token, { may_see_members: false })).status, 200)
   assert.equal((await get('/api/overview', annToken)).status, 200)
-  // Null hands it back to the switch.
+  // Null hands it back to the person's Members answer: the switch, here.
   assert.equal((await send('PATCH', `/api/people/${sam.actorId}`, token, { may_see_reports: null })).status, 200)
   assert.equal((await get('/api/overview', samToken)).status, 200)
+  // With nothing said about Reports, the word about the Members screen
+  // carries it, either way — what Sam had before Reports had its own right.
+  assert.equal((await send('PATCH', `/api/people/${sam.actorId}`, token, { may_see_members: false })).status, 200)
+  assert.equal((await get('/api/overview', samToken)).status, 403)
+  assert.equal((await roster()).find((p) => p.actor_id === sam.actorId)?.sees_reports, false)
+  await withActor(
+    ctx.actorId,
+    (tx) => tx`update workspace set settings = settings || '{"who_sees_members":"owner"}' where id = ${workspaceId}`,
+  )
+  assert.equal((await send('PATCH', `/api/people/${sam.actorId}`, token, { may_see_members: true })).status, 200)
+  assert.equal((await get('/api/overview', samToken)).status, 200)
+  assert.equal((await roster()).find((p) => p.actor_id === sam.actorId)?.sees_reports, true)
+  assert.equal((await send('PATCH', `/api/people/${sam.actorId}`, token, { may_see_members: null })).status, 200)
+  assert.equal((await get('/api/overview', samToken)).status, 403)
+  await withActor(
+    ctx.actorId,
+    (tx) => tx`update workspace set settings = settings || '{"who_sees_members":"members"}' where id = ${workspaceId}`,
+  )
 
-  // Never said about the owner, who always may; nobody says it about themselves.
+  // The owner's words about each person are the owner's to read; a member
+  // reads the answers, never that somebody was singled out.
+  const asSam = (await get('/api/people', samToken)).body.people as Record<string, unknown>[]
+  for (const p of asSam) {
+    for (const word of [
+      'may_create_projects',
+      'may_create_channels',
+      'may_see_members',
+      'may_invite_people',
+      'may_connect_agents',
+      'may_see_reports',
+    ])
+      assert.equal(word in p, false, word)
+    assert.equal(typeof p.sees_reports, 'boolean')
+  }
+  assert.equal((await roster()).find((p) => p.actor_id === ann.actorId)?.may_see_reports, true)
+
+  // Never said about the owner, who always may; nobody says it about
+  // themselves, their id in capitals included.
   assert.equal((await send('PATCH', `/api/people/${ctx.actorId}`, token, { may_see_reports: false })).status, 403)
+  assert.equal((await send('PATCH', `/api/people/${ctx.actorId.toUpperCase()}`, token, { may_see_reports: false })).status, 403)
+  assert.equal((await send('DELETE', `/api/people/${ctx.actorId.toUpperCase()}`, token, {})).status, 403)
+  const [own] = await asTableOwner()<{ may_see_reports: boolean | null; deleted_at: Date | null }[]>`
+    select may_see_reports, deleted_at from membership where workspace_id = ${workspaceId} and actor_id = ${ctx.actorId}`
+  assert.deepEqual(own, { may_see_reports: null, deleted_at: null })
   await asTableOwner()`update membership set may_see_reports = false where workspace_id = ${workspaceId} and actor_id = ${ctx.actorId}`
   assert.equal((await get('/api/overview', token)).status, 200)
 
@@ -142,8 +183,18 @@ test('who may open Reports: its own right, decided in can(), defaulting to the M
   // Never an agent, whoever connected it, whatever was said about it.
   const made = await send('POST', '/api/agents', token, { name: 'Claude Code', project_ids: [acme], reach: 'mcp' })
   assert.equal(made.status, 201)
-  await asTableOwner()`update membership set may_see_reports = true where workspace_id = ${workspaceId} and actor_id = ${made.body.agent_id as string}`
+  const agentId = made.body.agent_id as string
+  // Connected with Reports said no, and the roster says what its token gets.
+  const [connected] = await asTableOwner()<{ may_see_reports: boolean | null }[]>`
+    select may_see_reports from membership where workspace_id = ${workspaceId} and actor_id = ${agentId}`
+  assert.equal(connected?.may_see_reports, false)
+  await asTableOwner()`update membership set may_see_reports = true where workspace_id = ${workspaceId} and actor_id = ${agentId}`
   assert.equal((await get('/api/overview', made.body.token as string)).status, 403)
+  const agentRow = ((await get('/api/people', token)).body.people as Record<string, unknown>[]).find((p) => p.actor_id === agentId)!
+  assert.deepEqual(
+    { reports: agentRow.sees_reports, members: agentRow.sees_members, projects: agentRow.creates_projects },
+    { reports: false, members: false, projects: false },
+  )
 
   // A token made for some projects is no project's answer; the owner's own
   // token for everything is the owner.
@@ -163,7 +214,7 @@ type Dash = {
   weeks: { from: string; to: string; done: number; added: number }[]
   projects: { id: string; name: string; total: number; done: number; late: number }[]
   days: { day: string; count: number; tasks: { id: string; title: string; project_id: string }[] }[]
-  deadline_projects: { project_id: string; name: string; count: number }[]
+  started_on: string | null
 }
 const dashboard = async (token: string) => {
   const r = await get('/api/overview?view=dashboard', token)
@@ -257,7 +308,7 @@ test('the workload: each person’s open work split by when it is due, the most 
   // Somebody with nothing on them is listed: who is free is half the question.
   assert.deepEqual(split(by(ctx.actorId)), { open: 0, overdue: 0, this_week: 0, later: 0, undated: 0 })
   assert.deepEqual(d.unassigned, { open: 2, overdue: 1, this_week: 0, later: 0, undated: 1 })
-  // The most open work first.
+  // The most pressing work first (late and this week), then the most work.
   assert.deepEqual(
     d.people.map((p) => p.actor_id),
     [sam.actorId, ann.actorId, ctx.actorId],
@@ -303,6 +354,13 @@ test('done and added by week: eight weeks ending today, the last one the Done nu
   )
   assert.equal(d.numbers.done, d.weeks[7]!.done)
   assert.equal(d.numbers.done_before, d.weeks[6]!.done)
+  // The first counted task's day, where the screen starts the weeks.
+  assert.equal(d.started_on, plus(today, -120))
+})
+
+test('a workspace with no tasks has no first day', async () => {
+  const { owner } = await world()
+  assert.equal((await dashboard(owner.token)).started_on, null)
 })
 
 test('projects: done of all, and how many are late, the most late first', async () => {
@@ -345,7 +403,11 @@ test('the next two weeks: every day from today, eight deadlines a day at most, a
     Array.from({ length: 14 }, (_, i) => plus(today, i)),
   )
   assert.equal(d.days[0]!.count, 10)
-  assert.equal(d.days[0]!.tasks.length, 8)
+  // The first eight named, by project and then by number, for the readout.
+  assert.deepEqual(
+    d.days[0]!.tasks.map((t) => t.title),
+    Array.from({ length: 8 }, (_, i) => `Acme ${i}`),
+  )
   assert.deepEqual(
     d.days[7]!.tasks.map((t) => t.title),
     ['Web next week'],
@@ -354,13 +416,13 @@ test('the next two weeks: every day from today, eight deadlines a day at most, a
     d.days.reduce((n, x) => n + x.count, 0),
     11,
   )
-  assert.deepEqual(
-    d.deadline_projects.map(({ name, count }) => ({ name, count })),
-    [
-      { name: 'Acme', count: 10 },
-      { name: 'Website', count: 1 },
-    ],
-  )
+  // A day's column opens its list: every open task due that day, all ten.
+  const day = await get(`/api/overview?view=day&on=${today}`, token)
+  assert.equal(day.status, 200)
+  assert.equal(day.body.view, 'day')
+  assert.deepEqual((day.body.tasks as Row[]).map((t) => t.title).sort(), Array.from({ length: 10 }, (_, i) => `Acme ${i}`).sort())
+  // Finished is not due: the day after has nothing open on it.
+  assert.deepEqual((await get(`/api/overview?view=day&on=${plus(today, 1)}`, token)).body.tasks, [])
 })
 
 test('steps are part of their task: not counted, not listed', async () => {
@@ -412,7 +474,6 @@ test('a reader’s Reports count only what they can open', async () => {
     d.weeks.reduce((n, w) => n + w.added, 0),
     1,
   )
-  assert.deepEqual(d.deadline_projects, [])
   assert.equal(
     d.days.reduce((n, x) => n + x.count, 0),
     0,
@@ -520,6 +581,16 @@ test('a question Reports cannot answer is 400', async () => {
     // A date to ISO and not to Postgres: refused here, not a 500 there.
     'view=overdue&cursor=0000-01-01_' + sam.actorId,
     'view=dashboard&cursor=2020-01-01_' + sam.actorId,
+    // A day's list says which day, and only it does.
+    'view=day',
+    'view=day&on=tomorrow',
+    'view=day&on=0000-01-01',
+    'view=overdue&on=2026-12-18',
+    'view=dashboard&on=2026-12-18',
+    // The assign menu's load is everybody's, whole, in one answer.
+    'view=load&who=' + sam.actorId,
+    'view=load&cursor=2020-01-01_' + sam.actorId,
+    'view=load&on=2026-12-18',
   ]) {
     assert.equal((await get(`/api/overview?${q}`, token)).status, 400, q)
   }
@@ -533,4 +604,115 @@ test('a project called Reports steps aside from the screen’s address', async (
   // `/:ws/reports` is the screen; the project is still a place of its own.
   assert.equal(row!.slug, 'reports-2')
   await assert.rejects(asTableOwner()`update project set slug = 'reports' where id = ${made.body.id as string}`)
+})
+
+test('the workload leads with what is pressing: late and due this week before a pile of later work', async () => {
+  const { owner, acme, sam, ann } = await world()
+  const { ctx, workspaceId, token } = owner
+  for (const n of [1, 2, 3, 4]) await task(ctx.actorId, workspaceId, acme, `Sam later ${n}`, { due: AHEAD, assignees: [sam.actorId] })
+  await task(ctx.actorId, workspaceId, acme, 'Ann late', { due: LATE, assignees: [ann.actorId] })
+  const d = await dashboard(token)
+  assert.deepEqual(
+    d.people.map((p) => p.actor_id),
+    [ann.actorId, sam.actorId, ctx.actorId],
+  )
+})
+
+/*
+ * Handing work out from Reports.
+ * The screen sends the task's own `PATCH`, so the server decides it
+ * as it decides any assignment; the list says ahead whether it will.
+ */
+test('handing work out: the list says who may give each task and to whom, and the write is the task’s own', async () => {
+  const { owner, acme, web, sam, ann } = await world()
+  const { ctx, workspaceId, token } = owner
+  const ownerTask = await task(ctx.actorId, workspaceId, acme, 'The owner’s')
+  const samToken = await bearerFor(sam.actorId, workspaceId)
+  const annToken = await bearerFor(ann.actorId, workspaceId)
+  const samsOwn = await send('POST', `/api/projects/${acme}/tasks`, samToken, { title: 'Sam’s own' })
+  assert.equal(samsOwn.status, 201)
+  const samTask = samsOwn.body.id as string
+  // Members edit only their own here, so giving somebody else's is not theirs.
+  await withActor(
+    ctx.actorId,
+    (tx) => tx`update workspace set settings = settings || '{"edit_others_content":"own_only"}' where id = ${workspaceId}`,
+  )
+
+  type Listed = Row & { may_assign?: boolean }
+  const queue = async (t: string) =>
+    (await get('/api/overview?view=unassigned', t)).body as {
+      tasks: Listed[]
+      project_people: { project_id: string; actor_ids: string[] }[]
+    }
+  // The owner may give anybody's; a member their own, not somebody else's.
+  const asOwner = await queue(token)
+  assert.deepEqual(Object.fromEntries(asOwner.tasks.map((t) => [t.title, t.may_assign])), { 'The owner’s': true, 'Sam’s own': true })
+  const asSam = await queue(samToken)
+  assert.deepEqual(Object.fromEntries(asSam.tasks.map((t) => [t.title, t.may_assign])), { 'The owner’s': false, 'Sam’s own': true })
+  // Who Acme's tasks may go to: its people and the owner — not Website's.
+  const acmePeople = asOwner.project_people.find((p) => p.project_id === acme)?.actor_ids ?? []
+  assert.deepEqual(new Set(acmePeople), new Set([ctx.actorId, sam.actorId, ann.actorId]))
+  assert.equal(
+    asOwner.project_people.some((p) => p.project_id === web),
+    false,
+    'no task of Website on the page',
+  )
+
+  // The write is the task's own, and refuses what the list said no to.
+  assert.equal((await send('PATCH', `/api/tasks/${ownerTask}`, samToken, { assignee_ids: [sam.actorId] })).status, 403)
+  // Nor to somebody who is not on the project.
+  const onlyWeb = await addPerson(ctx, workspaceId, 'member', [web])
+  assert.equal((await send('PATCH', `/api/tasks/${ownerTask}`, token, { assignee_ids: [onlyWeb.actorId] })).status, 400)
+  // A drop the list allowed lands, and the queue and the load both move.
+  assert.equal((await send('PATCH', `/api/tasks/${samTask}`, samToken, { assignee_ids: [ann.actorId] })).status, 200)
+  assert.deepEqual(
+    (await queue(token)).tasks.map((t) => t.title),
+    ['The owner’s'],
+  )
+  const load = (await get('/api/overview?view=load', annToken)).body.load as { actor_id: string; open: number; overdue: number }[]
+  assert.deepEqual(
+    load.find((l) => l.actor_id === ann.actorId),
+    { actor_id: ann.actorId, open: 1, overdue: 0 },
+  )
+})
+
+test('the assign menu’s load: open and late a person, only what the reader sees, only who has anything', async () => {
+  const { owner, acme, web, sam, ann } = await world()
+  const { ctx, workspaceId, token } = owner
+  await task(ctx.actorId, workspaceId, acme, 'Sam late on Acme', { due: LATE, assignees: [sam.actorId] })
+  await task(ctx.actorId, workspaceId, web, 'Sam on Website', { due: AHEAD, assignees: [sam.actorId] })
+  await task(ctx.actorId, workspaceId, web, 'Sam late on Website', { due: LATE, assignees: [sam.actorId] })
+  await task(ctx.actorId, workspaceId, acme, 'Sam done', { due: LATE, assignees: [sam.actorId], done: true })
+  const parent = await task(ctx.actorId, workspaceId, acme, 'Nobody’s parent')
+  await task(ctx.actorId, workspaceId, acme, 'A step on Sam', { assignees: [sam.actorId], under: parent })
+  const made = await send('POST', '/api/agents', token, { name: 'Claude Code', project_ids: [acme], reach: 'mcp' })
+  const agent = made.body.agent_id as string
+  await task(ctx.actorId, workspaceId, acme, 'For the agent', { assignees: [agent] })
+
+  const loadOf = async (t: string) =>
+    new Map(
+      ((await get('/api/overview?view=load', t)).body.load as { actor_id: string; open: number; overdue: number }[]).map((l) => [
+        l.actor_id,
+        { open: l.open, overdue: l.overdue },
+      ]),
+    )
+  const all = await loadOf(token)
+  assert.deepEqual(all.get(sam.actorId), { open: 3, overdue: 2 })
+  // An agent is somebody to give work to, and its load is said too.
+  assert.deepEqual(all.get(agent), { open: 1, overdue: 0 })
+  // Nobody with nothing open, and no step counted.
+  assert.equal(all.has(ann.actorId), false)
+  assert.equal(all.has(ctx.actorId), false)
+  // Ann is not on Website: Sam's work there is not in her answer.
+  const annToken = await bearerFor(ann.actorId, workspaceId)
+  assert.deepEqual((await loadOf(annToken)).get(sam.actorId), { open: 1, overdue: 1 })
+  // Somebody who left is nobody's load to read.
+  await asTableOwner()`update membership set deleted_at = now() where workspace_id = ${workspaceId} and actor_id = ${sam.actorId}`
+  assert.equal((await loadOf(token)).has(sam.actorId), false)
+  // And it is Reports' own answer: without the right, refused.
+  await withActor(
+    ctx.actorId,
+    (tx) => tx`update workspace set settings = settings || '{"who_sees_members":"owner"}' where id = ${workspaceId}`,
+  )
+  assert.equal((await get('/api/overview?view=load', annToken)).status, 403)
 })

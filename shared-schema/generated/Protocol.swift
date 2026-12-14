@@ -7645,19 +7645,24 @@ public enum API {
     // MARK: - Report
     public struct Report: Codable, Sendable {
         public let dashboard: ReportDashboard?
+        public let load: [Load]?
         public let nextCursor: String?
+        public let projectPeople: [ProjectPersonElement]?
         public let tasks: [ReportTask]?
         public let view: View
 
         public enum CodingKeys: String, CodingKey {
-            case dashboard
+            case dashboard, load
             case nextCursor = "next_cursor"
+            case projectPeople = "project_people"
             case tasks, view
         }
 
-        public init(dashboard: ReportDashboard?, nextCursor: String?, tasks: [ReportTask]?, view: View) {
+        public init(dashboard: ReportDashboard?, load: [Load]?, nextCursor: String?, projectPeople: [ProjectPersonElement]?, tasks: [ReportTask]?, view: View) {
             self.dashboard = dashboard
+            self.load = load
             self.nextCursor = nextCursor
+            self.projectPeople = projectPeople
             self.tasks = tasks
             self.view = view
         }
@@ -7666,29 +7671,29 @@ public enum API {
     // MARK: - ReportDashboard
     public struct ReportDashboard: Codable, Sendable {
         public let days: [ReportDay]
-        public let deadlineProjects: [DeadlineProject]
         public let numbers: Numbers
         public let people: [ReportPerson]
         public let projects: [ReportProject]
+        public let startedOn: String?
         public let today: String
         public let unassigned: Unassigned
         public let weekEnds: String
         public let weeks: [ReportWeek]
 
         public enum CodingKeys: String, CodingKey {
-            case days
-            case deadlineProjects = "deadline_projects"
-            case numbers, people, projects, today, unassigned
+            case days, numbers, people, projects
+            case startedOn = "started_on"
+            case today, unassigned
             case weekEnds = "week_ends"
             case weeks
         }
 
-        public init(days: [ReportDay], deadlineProjects: [DeadlineProject], numbers: Numbers, people: [ReportPerson], projects: [ReportProject], today: String, unassigned: Unassigned, weekEnds: String, weeks: [ReportWeek]) {
+        public init(days: [ReportDay], numbers: Numbers, people: [ReportPerson], projects: [ReportProject], startedOn: String?, today: String, unassigned: Unassigned, weekEnds: String, weeks: [ReportWeek]) {
             self.days = days
-            self.deadlineProjects = deadlineProjects
             self.numbers = numbers
             self.people = people
             self.projects = projects
+            self.startedOn = startedOn
             self.today = today
             self.unassigned = unassigned
             self.weekEnds = weekEnds
@@ -7727,24 +7732,6 @@ public enum API {
             self.number = number
             self.projectID = projectID
             self.title = title
-        }
-    }
-
-    // MARK: - DeadlineProject
-    public struct DeadlineProject: Codable, Sendable {
-        public let count: Int
-        public let name: String
-        public let projectID: String
-
-        public enum CodingKeys: String, CodingKey {
-            case count, name
-            case projectID = "project_id"
-        }
-
-        public init(count: Int, name: String, projectID: String) {
-            self.count = count
-            self.name = name
-            self.projectID = projectID
         }
     }
 
@@ -7863,6 +7850,40 @@ public enum API {
         }
     }
 
+    // MARK: - Load
+    public struct Load: Codable, Sendable {
+        public let actorID: String
+        public let loadOpen, overdue: Int
+
+        public enum CodingKeys: String, CodingKey {
+            case actorID = "actor_id"
+            case loadOpen = "open"
+            case overdue
+        }
+
+        public init(actorID: String, loadOpen: Int, overdue: Int) {
+            self.actorID = actorID
+            self.loadOpen = loadOpen
+            self.overdue = overdue
+        }
+    }
+
+    // MARK: - ProjectPersonElement
+    public struct ProjectPersonElement: Codable, Sendable {
+        public let actorIDS: [String]
+        public let projectID: String
+
+        public enum CodingKeys: String, CodingKey {
+            case actorIDS = "actor_ids"
+            case projectID = "project_id"
+        }
+
+        public init(actorIDS: [String], projectID: String) {
+            self.actorIDS = actorIDS
+            self.projectID = projectID
+        }
+    }
+
     // MARK: - ReportTask
     public struct ReportTask: Codable, Sendable {
         public let assigneeIDS: [String]
@@ -7870,6 +7891,7 @@ public enum API {
         public let dueOn: String?
         public let icon: String?
         public let id: String
+        public let mayAssign: Bool?
         public let number: Int
         public let projectID: String
         public let projectKey, projectName, title: String
@@ -7879,20 +7901,23 @@ public enum API {
             case color
             case doneOn = "done_on"
             case dueOn = "due_on"
-            case icon, id, number
+            case icon, id
+            case mayAssign = "may_assign"
+            case number
             case projectID = "project_id"
             case projectKey = "project_key"
             case projectName = "project_name"
             case title
         }
 
-        public init(assigneeIDS: [String], color: String?, doneOn: String?, dueOn: String?, icon: String?, id: String, number: Int, projectID: String, projectKey: String, projectName: String, title: String) {
+        public init(assigneeIDS: [String], color: String?, doneOn: String?, dueOn: String?, icon: String?, id: String, mayAssign: Bool?, number: Int, projectID: String, projectKey: String, projectName: String, title: String) {
             self.assigneeIDS = assigneeIDS
             self.color = color
             self.doneOn = doneOn
             self.dueOn = dueOn
             self.icon = icon
             self.id = id
+            self.mayAssign = mayAssign
             self.number = number
             self.projectID = projectID
             self.projectKey = projectKey
@@ -7903,8 +7928,10 @@ public enum API {
 
     public enum View: String, Codable, Sendable {
         case dashboard = "dashboard"
+        case day = "day"
         case done = "done"
         case later = "later"
+        case load = "load"
         case overdue = "overdue"
         case unassigned = "unassigned"
         case undated = "undated"

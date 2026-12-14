@@ -1,14 +1,16 @@
-import type { Report, ReportDashboard, ReportTask } from '@tracker/shared-schema'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ahead, known, REPORTS_DASHBOARD, reportsListPath, whenRead } from '../data/ahead.js'
+import type { PersonInWorkspace, Report, ReportDashboard, ReportTask } from '@tracker/shared-schema'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { ahead, known, REPORTS_DASHBOARD, REPORTS_QUEUE, reportsListPath, whenRead } from '../data/ahead.js'
 import { api } from '../data/api.js'
 import { today as todayHere } from '../data/calendar.js'
 import { numbered, REPORT_NOBODY, type ReportLens } from '../data/route.js'
-import { PLACES } from '../data/words.js'
+import { dayMonthLong, PLACES } from '../data/words.js'
 import { REPORTS as W } from '../words/reports.js'
 import { Icon } from './glyphs.jsx'
 import { Avatar, Dot, EmptyState, Hairline, PageTitle, Panel, ProjectChip, useListKeys } from './kit.jsx'
 import { short } from './MyTasks.jsx'
+import { Carried, TaskLine, useHanding } from './reports/Hand.jsx'
+import { Card, More } from './reports/parts.jsx'
 import { NextTwoWeeks } from './reports/NextTwoWeeks.jsx'
 import { Projects } from './reports/Projects.jsx'
 import { Weeks } from './reports/Weeks.jsx'
@@ -16,14 +18,27 @@ import { Workload } from './reports/Workload.jsx'
 import { readPerson } from './Stats.jsx'
 import { near, seen, taskReady } from './TaskDetail.jsx'
 
-/** A face the screen can draw: who is in the workspace, from the shell. */
-type Face = { actor_id: string; name: string; avatar_url?: string | null | undefined }
+/** Who is in the workspace, from the shell: their faces, and whom a task
+    may be given to. */
+type Person = PersonInWorkspace
+
+/** How many of the queue are drawn before Show all. */
+const QUEUED = 8
 
 /** What a list reads — its first page, kept for the next visit. */
-export const lensPath = (lens: ReportLens, who?: string): string => reportsListPath(lens, who)
+export const lensPath = (lens: ReportLens, who?: string, on?: string): string => reportsListPath(lens, who, on)
+
+/** A day as a day's list names it: "18 December". */
+const dayOf = (day: string) => {
+  const [y, m, d] = day.split('-').map(Number)
+  return dayMonthLong(new Date(y!, m! - 1, d!, 12))
+}
+
+/** A tile's second line, kept when it has nothing to say. */
+const NBSP = '\u00a0'
 
 /** Each list's name over it, and what it says with nothing in it. */
-const LISTS: Record<ReportLens, { title: () => string; empty: () => string }> = {
+const LISTS: Record<ReportLens, { title: (on?: string) => string; empty: () => string }> = {
   open: { title: () => W.listOpen, empty: () => W.noneOpen },
   overdue: { title: () => W.listOverdue, empty: () => W.noneOverdue },
   week: { title: () => W.listWeek, empty: () => W.noneWeek },
@@ -32,6 +47,7 @@ const LISTS: Record<ReportLens, { title: () => string; empty: () => string }> = 
   upcoming: { title: () => W.listUpcoming, empty: () => W.noneUpcoming },
   unassigned: { title: () => W.listUnassigned, empty: () => W.noneUnassigned },
   done: { title: () => W.listDone, empty: () => W.noneDone },
+  day: { title: (on) => W.listDay(on ? dayOf(on) : ''), empty: () => W.noneDay },
 }
 
 /* Where each address was scrolled to, so Back lands where the press was. */
@@ -53,6 +69,9 @@ const scrolled = new Map<string, number>()
 export function Reports({
   lens,
   who,
+  on,
+  person,
+  onPersonOpen,
   people,
   everywhere,
   onLens,
@@ -64,12 +83,18 @@ export function Reports({
   lens?: ReportLens | undefined
   /** A person's id, or `nobody` — from the address. */
   who?: string | undefined
+  /** The day a day's list is of — from the address. */
+  on?: string | undefined
+  /** The workload's row opened into that person's tasks — from the address. */
+  person?: string | undefined
+  /** A row opened, or closed with nothing. */
+  onPersonOpen: (actorId?: string) => void
   /** Everybody in the workspace, for their faces. */
-  people: readonly Face[]
+  people: readonly Person[]
   /** Whether the reader sees every project — the owner. Anybody else reads
       a slice, and the screen says so. */
   everywhere: boolean
-  onLens: (lens?: ReportLens, who?: string) => void
+  onLens: (lens?: ReportLens, who?: string, on?: string) => void
   onPerson: (actorId: string) => void
   onTask: (projectId: string, taskId: string) => void
   onProject: (projectId: string) => void
@@ -83,9 +108,13 @@ export function Reports({
    */
   const [fresh, setFresh] = useState<Map<string, Report>>(() => new Map())
   const read = (path: string) => fresh.get(path) ?? known<Report>(path)
-  const dashboard = read(REPORTS_DASHBOARD)?.dashboard ?? null
-  const path = lens ? lensPath(lens, who) : null
+  const served = read(REPORTS_DASHBOARD)?.dashboard ?? null
+  const path = lens ? lensPath(lens, who, on) : null
   const answer = path ? read(path) : null
+  /* Beside the workload: what nobody has, and the opened row's tasks. */
+  const queue = read(REPORTS_QUEUE)
+  const theirsPath = person && !lens ? lensPath('open', person) : null
+  const theirs = theirsPath ? read(theirsPath) : null
 
   const keep = (p: string, r: Report) => {
     numbered(r.tasks ?? [], undefined, 'task')
@@ -95,15 +124,27 @@ export function Reports({
   // biome-ignore lint/correctness/useExhaustiveDependencies: once a visit, the page's own answer
   useEffect(() => {
     let live = true
-    void ahead<Report>(REPORTS_DASHBOARD, true)
-      .then((r) => live && keep(REPORTS_DASHBOARD, r))
-      .catch(() => {})
+    for (const p of [REPORTS_DASHBOARD, REPORTS_QUEUE])
+      void ahead<Report>(p, true)
+        .then((r) => live && keep(p, r))
+        .catch(() => {})
     /* And what the five numbers open, so a press on one draws it whole. */
     for (const l of ['open', 'overdue', 'week', 'unassigned', 'done'] as const) void ahead(lensPath(l)).catch(() => {})
     return () => {
       live = false
     }
   }, [])
+  // biome-ignore lint/correctness/useExhaustiveDependencies: on the opened row, not on each draw
+  useEffect(() => {
+    if (!theirsPath) return
+    let live = true
+    void ahead<Report>(theirsPath, true)
+      .then((r) => live && keep(theirsPath, r))
+      .catch(() => {})
+    return () => {
+      live = false
+    }
+  }, [theirsPath])
   // biome-ignore lint/correctness/useExhaustiveDependencies: on the address's list, not on each draw
   useEffect(() => {
     if (!path) return
@@ -122,15 +163,15 @@ export function Reports({
    * the page still on the screen. The last press is the one that goes.
    */
   const going = useRef<string | null>(null)
-  const go = (next?: ReportLens, nextWho?: string) => {
-    const p = next ? lensPath(next, nextWho) : REPORTS_DASHBOARD
+  const go = (next?: ReportLens, nextWho?: string, nextOn?: string) => {
+    const p = next ? lensPath(next, nextWho, nextOn) : REPORTS_DASHBOARD
     /* A list opened afresh starts at its top. */
     if (next) scrolled.delete(p)
     going.current = p
     void whenRead([p]).then(() => {
       if (going.current !== p) return
       going.current = null
-      onLens(next, nextWho)
+      onLens(next, nextWho, nextOn)
     })
   }
   useEffect(
@@ -139,7 +180,55 @@ export function Reports({
     },
     [],
   )
-  const warmList = (l: ReportLens, w?: string) => void ahead(lensPath(l, w)).catch(() => {})
+  const warmList = (l: ReportLens, w?: string, d?: string) => void ahead(lensPath(l, w, d)).catch(() => {})
+
+  /*
+   * A row opened when its tasks can be drawn, as a list is: read on the
+   * way to the name, waited for up to 400 ms. Pressed again, it closes.
+   */
+  const openingRow = useRef<string | null>(null)
+  const openPerson = (id: string) => {
+    if (person === id) {
+      openingRow.current = null
+      return onPersonOpen()
+    }
+    const p = lensPath('open', id)
+    openingRow.current = p
+    void whenRead([p]).then(() => {
+      if (openingRow.current !== p) return
+      openingRow.current = null
+      onPersonOpen(id)
+    })
+  }
+
+  /* Everything the hand-out draws, read again after a write and kept. */
+  const theirsNow = useRef(theirsPath)
+  theirsNow.current = theirsPath
+  // biome-ignore lint/correctness/useExhaustiveDependencies: keep only sets state
+  const reread = useCallback(async () => {
+    const paths = [REPORTS_DASHBOARD, REPORTS_QUEUE, ...(theirsNow.current ? [theirsNow.current] : [])]
+    const got = await Promise.all(paths.map((p) => ahead<Report>(p, true)))
+    paths.forEach((p, i) => keep(p, got[i]!))
+  }, [])
+  const hand = useHanding({ dashboard: served, queue, theirs, person: theirsPath ? person : undefined, people, reread })
+
+  /*
+   * The workload's rows in the order they had when the page opened: the
+   * most pressing first, and held there while work is handed out, so a row
+   * never moves from under the pointer that is about to drop on it. The
+   * next visit sorts them again.
+   */
+  const order = useRef<Map<string, number> | null>(null)
+  if (served && !order.current) order.current = new Map(served.people.map((p, i) => [p.actor_id, i]))
+  const dashboard = hand.dashboard
+    ? {
+        ...hand.dashboard,
+        people: [...hand.dashboard.people].sort(
+          (a, b) => (order.current?.get(a.actor_id) ?? 1e9) - (order.current?.get(b.actor_id) ?? 1e9),
+        ),
+      }
+    : null
+  const [allQueued, setAllQueued] = useState(false)
 
   /* Where this address was scrolled to, put back before the first paint. */
   const scroller = useRef<HTMLDivElement>(null)
@@ -201,6 +290,8 @@ export function Reports({
   }, [at, tasks])
 
   const day = todayHere()
+  /* A pointer that carries rows; a finger gives a task from its face. */
+  const fine = typeof matchMedia === 'function' && matchMedia('(pointer: fine)').matches
 
   return (
     <div className="flex h-full flex-col">
@@ -210,11 +301,15 @@ export function Reports({
         data-reads-down
         data-steady
         data-foot
-        className="min-h-0 flex-1 overflow-y-auto px-[var(--gutter)] pt-7 pb-6 [scrollbar-gutter:stable] max-sm:pt-3"
+        /* `relative`: whatever in it is positioned is placed in it, so the
+           window never grows past the screen and scrolls the panel away.
+           And its gutter kept with nothing to scroll, so a short list and
+           the dashboard put the column at the same x. */
+        className="relative min-h-0 flex-1 overflow-y-auto px-[var(--gutter)] pt-7 pb-6 [scrollbar-gutter:stable] max-sm:pt-3"
         onScroll={(e) => scrolled.set(here, e.currentTarget.scrollTop)}
         onPointerLeave={() => setAt(-1)}
       >
-        <div className="mx-auto flex w-full max-w-[800px] flex-col gap-4">
+        <div className="mx-auto flex w-full max-w-[960px] flex-col gap-4">
           <div className="flex flex-col gap-2 empty:hidden">
             {/* The same word the column says to get here. */}
             <PageTitle>{PLACES.reports}</PageTitle>
@@ -233,23 +328,107 @@ export function Reports({
 
           {!lens && dashboard && (
             <div data-reports-dashboard className="flex flex-col gap-4">
-              <Workload
-                people={dashboard.people}
-                nobody={dashboard.unassigned}
-                faces={faces}
-                onPart={(l, w) => go(l, w || undefined)}
-                onNear={(l, w) => warmList(l, w || undefined)}
-                onPerson={(id) => {
-                  void readPerson(id).catch(() => {})
-                  onPerson(id)
-                }}
-              />
-              <Weeks weeks={dashboard.weeks} />
+              {/* The workload and the queue beside it — one place a task is
+                  carried across, so the drag's own machinery measures them
+                  together. */}
+              <div
+                ref={hand.board}
+                data-reports-hand
+                className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_336px]"
+                {...hand.handlers}
+              >
+                <Workload
+                  people={dashboard.people}
+                  nobody={dashboard.unassigned}
+                  faces={faces}
+                  onPart={(l, w) => go(l, w || undefined)}
+                  onNear={(l, w) => warmList(l, w || undefined)}
+                  open={theirsPath ? person : undefined}
+                  onOpen={openPerson}
+                  onOpenNear={(id) => warmList('open', id)}
+                  dropping={hand.dropping}
+                  landing={hand.landing}
+                  opened={
+                    person && (
+                      <>
+                        {hand.theirs?.length === 0 && (
+                          <p data-workload-none className="flex h-10 items-center text-base text-ink-3">
+                            {W.noneOnThem(nameOf(person))}
+                          </p>
+                        )}
+                        {hand.theirs?.map((t) => (
+                          <TaskLine
+                            key={t.id}
+                            task={t}
+                            from={person}
+                            hand={hand}
+                            today={dashboard.today}
+                            onOpen={(x) => openTask(x.project_id, x.id)}
+                          />
+                        ))}
+                        <div className="flex">
+                          <button
+                            type="button"
+                            data-workload-page
+                            onClick={() => {
+                              void readPerson(person).catch(() => {})
+                              onPerson(person)
+                            }}
+                            className="-ml-2 h-8 rounded-full px-2 text-sm text-ink-2 mouse:hover:bg-[var(--hover)]"
+                          >
+                            {W.openPage}
+                          </button>
+                        </div>
+                      </>
+                    )
+                  }
+                />
+                <Card
+                  title={W.queue}
+                  testId="queue"
+                  say={
+                    dashboard.numbers.unassigned
+                      ? `${W.queueSay(dashboard.numbers.unassigned)}${fine ? ` ${W.queueHint}` : ''}`
+                      : W.noneUnassigned
+                  }
+                >
+                  <div data-hand-queue className="flex flex-col">
+                    {(allQueued ? hand.queued : hand.queued.slice(0, QUEUED)).map((t) => (
+                      <TaskLine
+                        key={t.id}
+                        task={t}
+                        from="nobody"
+                        hand={hand}
+                        today={dashboard.today}
+                        onOpen={(x) => openTask(x.project_id, x.id)}
+                      />
+                    ))}
+                  </div>
+                  <More
+                    shown={QUEUED}
+                    all={hand.queued.length}
+                    open={allQueued}
+                    onToggle={() => setAllQueued((a) => !a)}
+                    label={W.showAll(hand.queued.length)}
+                    fewer={W.showFewer}
+                  />
+                  {hand.failed && (
+                    <p data-hand-failed className="text-sm text-ink-2">
+                      {W.notGiven}
+                    </p>
+                  )}
+                </Card>
+              </div>
+              <Carried hand={hand} />
+              <p role="status" className="sr-only">
+                {hand.said}
+              </p>
+              <Weeks weeks={dashboard.weeks} startedOn={dashboard.started_on} />
               <Projects projects={dashboard.projects} onProject={onProject} />
               <NextTwoWeeks
                 dashboard={dashboard}
-                onTask={openTask}
-                onNear={near}
+                onDay={(d) => go('day', undefined, d)}
+                onDayNear={(d) => warmList('day', undefined, d)}
                 onAll={() => go('upcoming')}
                 onAllNear={() => warmList('upcoming')}
               />
@@ -260,14 +439,14 @@ export function Reports({
             <div data-reports-list={who ? `${lens}:${who}` : lens} className="flex flex-col gap-4">
               <div className="flex min-h-8 flex-wrap items-center gap-3">
                 <h2 className="text-xl font-medium text-ink" style={{ letterSpacing: 'var(--track-title)' }}>
-                  {LISTS[lens].title()}
+                  {LISTS[lens].title(on)}
                 </h2>
                 {who && (
                   /* Narrowed to one person or to nobody, said, and undone in one press. */
                   <button
                     type="button"
                     data-report-who={who}
-                    onClick={() => go(lens)}
+                    onClick={() => go(lens, undefined, on)}
                     title={W.showEveryone}
                     className="flex h-8 items-center gap-2 rounded-full pr-2 pl-1 text-base text-ink mouse:hover:bg-[var(--hover)]"
                     style={{ background: 'var(--track)' }}
@@ -442,7 +621,7 @@ function Numbers({
           onClick={() => onOpen(t.lens)}
           onPointerEnter={() => onNear(t.lens)}
           onFocus={() => onNear(t.lens)}
-          className={`flex h-28 min-w-0 flex-col justify-between p-4 text-left transition-transform duration-150 ease-[var(--ease-out)] active:scale-[0.98] mouse:hover:bg-[var(--hover)] motion-reduce:transition-none ${
+          className={`flex min-w-0 flex-col p-4 text-left transition-transform duration-150 ease-[var(--ease-out)] active:scale-[0.98] mouse:hover:bg-[var(--hover)] motion-reduce:transition-none ${
             i === tiles.length - 1 ? 'max-sm:col-span-2' : ''
           }`}
           style={{
@@ -451,16 +630,18 @@ function Numbers({
             boxShadow: lens === t.lens ? 'inset 0 0 0 2px var(--accent)' : undefined,
           }}
         >
-          <span className="truncate text-sm text-ink-2">{t.label}</span>
+          <span className="truncate text-sm leading-5 text-ink-2">{t.label}</span>
           <span
             className="text-display leading-10 font-medium tabular-nums"
             style={{ color: t.danger ? 'var(--danger)' : 'var(--ink)', letterSpacing: 'var(--track-display)' }}
           >
             {t.value}
           </span>
-          {/* Whole on hover where a narrow tile cuts it: "Oldest is 120 days late". */}
-          <span className="truncate text-sm text-ink-3" title={t.sub || undefined}>
-            {t.sub || ' '}
+          {/* Two lines kept for it in every tile, so "Oldest is 2538 days
+              late" wraps on a narrow tile rather than being cut, and the
+              tiles stay one height. */}
+          <span data-tile-sub className="line-clamp-2 h-10 text-sm leading-5 text-ink-3">
+            {t.sub || NBSP}
           </span>
         </button>
       ))}

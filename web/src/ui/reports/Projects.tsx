@@ -11,6 +11,7 @@ const SHOWN = 6
  * a meter of its tasks done out of all of them, the figure beside it, and
  * how many are late. The most late first, then the most still open — the
  * order a manager reads them in, the project that needs them at the top.
+ * A press opens the project's tasks.
  *
  * A meter, not a bar chart: each project is measured against its own
  * whole, not against the others, so the bars are not on one scale and do
@@ -20,9 +21,18 @@ export function Projects({ projects, onProject }: { projects: readonly ReportPro
   const [all, setAll] = useState(false)
   const shown = all ? projects : projects.slice(0, SHOWN)
   if (projects.length === 0) return null
+  const anyLate = projects.some((p) => p.late > 0)
+  const grid = 'max-sm:grid-cols-[1fr_112px_64px] sm:grid-cols-[176px_1fr_120px_64px]'
   return (
     <Card title={W.projects} testId="projects">
       <div className="-mx-2 flex flex-col">
+        {/* What the figures are, once over them. */}
+        <div aria-hidden data-projects-head className={`grid h-6 items-center gap-x-3 px-2 text-xs text-ink-3 ${grid}`}>
+          <span className="max-sm:hidden">{W.project}</span>
+          <span className="max-sm:hidden" />
+          <span className="text-right max-sm:col-start-2">{W.done}</span>
+          <span className="text-right">{anyLate ? W.lateHead : ''}</span>
+        </div>
         {shown.map((p) => (
           <button
             key={p.id}
@@ -30,7 +40,7 @@ export function Projects({ projects, onProject }: { projects: readonly ReportPro
             data-report-project={p.id}
             aria-label={W.progressOf(p.name, p.done, p.total, p.late)}
             onClick={() => onProject(p.id)}
-            className="grid items-center gap-x-3 rounded-[var(--r-row)] px-2 text-left mouse:hover:bg-[var(--hover)] max-sm:grid-cols-[1fr_auto_auto] max-sm:gap-y-2 max-sm:py-2 sm:h-8 sm:grid-cols-[176px_1fr_80px_64px]"
+            className={`grid items-center gap-x-3 rounded-[var(--r-row)] px-2 text-left mouse:hover:bg-[var(--hover)] max-sm:gap-y-2 max-sm:py-2 sm:h-8 ${grid}`}
           >
             <span className="truncate text-sm text-ink">{p.name}</span>
             <span
@@ -43,8 +53,8 @@ export function Projects({ projects, onProject }: { projects: readonly ReportPro
                 style={{ width: `${p.total ? (p.done / p.total) * 100 : 0}%`, background: 'var(--accent)' }}
               />
             </span>
-            <span className="text-right text-sm tabular-nums text-ink-2">{W.doneOf(p.done, p.total)}</span>
-            <span className="text-right text-sm tabular-nums" style={{ color: p.late ? 'var(--due)' : 'transparent' }}>
+            <span className="whitespace-nowrap text-right text-sm tabular-nums text-ink-2">{W.doneOf(p.done, p.total)}</span>
+            <span className="whitespace-nowrap text-right text-sm tabular-nums" style={{ color: 'var(--danger)' }}>
               {p.late ? W.late(p.late) : ''}
             </span>
           </button>

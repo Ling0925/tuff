@@ -72,9 +72,12 @@ export type Route =
    * Reports — the dashboard of everybody's work across every project, and
    * under its numbers the list a press opened; the reports spec.
    * The dashboard alone when `lens` is absent; `who` — a person's id, or
-   * `nobody` — narrows any list but Unassigned.
+   * `nobody` — narrows any list but Unassigned and a day's; `on` is the
+   * day a day's list is of, and nothing anywhere else. `person` is the
+   * workload's row opened into that person's tasks, on the dashboard only
+   * — "Handing work out".
    */
-  | { view: 'reports'; lens?: ReportLens; who?: string }
+  | { view: 'reports'; lens?: ReportLens; who?: string; on?: string; person?: string }
   | {
       view: 'members'
       actorId?: string
@@ -264,10 +267,11 @@ const sharedSaid = (k: SharedKind) => `/shared${k === 'media' ? '' : `?kind=${k}
  * Reports' lists — what a press on the dashboard opens, the words in
  * `?view=`, never translated. The dashboard itself says nothing.
  */
-export const REPORT_LENSES = ['open', 'overdue', 'week', 'later', 'undated', 'upcoming', 'unassigned', 'done'] as const
+export const REPORT_LENSES = ['open', 'overdue', 'week', 'later', 'undated', 'upcoming', 'unassigned', 'done', 'day'] as const
 export type ReportLens = (typeof REPORT_LENSES)[number]
-/** The lists that can be narrowed to one person's, or to nobody's. */
-export const lensNarrows = (lens: ReportLens | undefined): boolean => lens !== undefined && lens !== 'unassigned'
+/** The lists that can be narrowed to one person's, or to nobody's. A
+    day's is a column's list, and the column is everybody's. */
+export const lensNarrows = (lens: ReportLens | undefined): boolean => lens !== undefined && lens !== 'unassigned' && lens !== 'day'
 /** Whose a list is narrowed to: a person, or `nobody`. */
 export const REPORT_NOBODY = 'nobody'
 
@@ -484,9 +488,15 @@ export function parse(url: string): Route {
      address for one list. */
   if (a === 'reports') {
     const asked = q.get('view') ?? ''
-    const lens = (REPORT_LENSES as readonly string[]).includes(asked) ? (asked as ReportLens) : undefined
+    const known = (REPORT_LENSES as readonly string[]).includes(asked) ? (asked as ReportLens) : undefined
+    const on = q.get('on') ?? ''
+    /* A day's list without its day is the dashboard. */
+    const lens = known === 'day' && !A_DAY.test(on) ? undefined : known
     const who = q.get('who') ?? ''
+    if (lens === 'day') return { view: 'reports', lens, on }
     if (lens === 'open' && who === REPORT_NOBODY) return { view: 'reports', lens: 'unassigned' }
+    const person = q.get('person') ?? ''
+    if (!lens && AN_ACTOR.test(person)) return { view: 'reports', person }
     return {
       view: 'reports',
       ...(lens ? { lens } : {}),
@@ -673,6 +683,8 @@ export function format(r: Route): string {
       const nobodys = r.lens === 'open' && r.who === REPORT_NOBODY
       if (r.lens) q.set('view', nobodys ? 'unassigned' : r.lens)
       if (r.who && lensNarrows(r.lens) && !nobodys) q.set('who', r.who)
+      if (r.lens === 'day' && r.on) q.set('on', r.on)
+      if (!r.lens && r.person) q.set('person', r.person)
       const said = q.toString()
       return `${here}/reports${said ? `?${said}` : ''}`
     }

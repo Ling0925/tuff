@@ -170,7 +170,9 @@ export const PersonInWorkspace = z.object({
   may_invite_people: z.boolean().nullable().optional(),
   sees_members: z.boolean().optional(),
   invites_people: z.boolean().optional(),
-  /** And about Reports: null follows the Members screen's switch. */
+  /** And about Reports: null follows the person's Members answer.
+      The `may_*` words reach only the owner, who
+      says them; everybody reads the `sees_*` answers. */
   may_see_reports: z.boolean().nullable().optional(),
   sees_reports: z.boolean().optional(),
   /** Connecting agents: the owner's word about this person, and the answer. */
@@ -2756,6 +2758,24 @@ export const ReportTask = z.object({
   /** The mark of the list it is in. */
   icon: z.string().nullable().optional(),
   color: z.string().nullable().optional(),
+  /** Whether the reader may give it to somebody — editing it, decided in
+      `can()` as `PATCH /tasks/:id` decides it. Reports' queue drags only
+      what this says yes to. */
+  may_assign: z.boolean().optional(),
+})
+/** Who a task in a project on this page may be given to: its people who
+    joined, and the owner, who is on every project — as `PATCH /tasks/:id`
+    asks of an assignee. */
+export const ReportProjectPeople = z.object({
+  project_id: Uuid,
+  actor_ids: z.array(Uuid),
+})
+/** How much is on one person, for the assign menu: open tasks and how many
+    of them are late. Only somebody with anything open is listed. */
+export const ReportLoadOf = z.object({
+  actor_id: Uuid,
+  open: z.number().int(),
+  overdue: z.number().int(),
 })
 /** A week of the last eight: the seven days ending `to`, oldest first. */
 export const ReportWeek = z.object({
@@ -2786,7 +2806,8 @@ export const ReportDeadline = z.object({
 })
 export const ReportDay = z.object({
   day: z.string(),
-  /** Every open task due that day; `tasks` holds at most eight of them. */
+  /** Every open task due that day; `tasks` names at most eight of them,
+      by project and number — `?view=day&on=` lists them all. */
   count: z.number().int(),
   tasks: z.array(ReportDeadline),
 })
@@ -2815,22 +2836,41 @@ export const ReportDashboard = z.object({
   /** The open work nobody has, split as a person's is. */
   unassigned: z.object({ open: z.number().int(), ...ReportLoad }),
   weeks: z.array(ReportWeek),
+  /** `YYYY-MM-DD`, the reader's day the first of the counted tasks was
+      made; null with none. The weeks are drawn from the one it is in. */
+  started_on: z.string().nullable(),
   /** Active projects with tasks, the most late first, then the most open. */
   projects: z.array(ReportProject),
   /** Today and the thirteen days after it. */
   days: z.array(ReportDay),
-  /** The projects with a deadline in those days, the most deadlines first. */
-  deadline_projects: z.array(z.object({ project_id: Uuid, name: z.string(), count: z.number().int() })),
 })
-export const REPORT_VIEWS = ['dashboard', 'open', 'overdue', 'week', 'later', 'undated', 'upcoming', 'unassigned', 'done'] as const
+export const REPORT_VIEWS = [
+  'dashboard',
+  'open',
+  'overdue',
+  'week',
+  'later',
+  'undated',
+  'upcoming',
+  'unassigned',
+  'done',
+  'day',
+  'load',
+] as const
 export const Report = z.object({
   view: z.enum(REPORT_VIEWS),
   dashboard: ReportDashboard.optional(),
   tasks: z.array(ReportTask).optional(),
+  /** A list's: who each of its tasks' projects may give them to. */
+  project_people: z.array(ReportProjectPeople).optional(),
   next_cursor: z.string().nullable().optional(),
+  /** `view=load`: everybody's open work, for the assign menu. */
+  load: z.array(ReportLoadOf).optional(),
 })
 export type ReportPerson = z.infer<typeof ReportPerson>
 export type ReportTask = z.infer<typeof ReportTask>
+export type ReportLoadOf = z.infer<typeof ReportLoadOf>
+export type ReportProjectPeople = z.infer<typeof ReportProjectPeople>
 export type ReportWeek = z.infer<typeof ReportWeek>
 export type ReportProject = z.infer<typeof ReportProject>
 export type ReportDay = z.infer<typeof ReportDay>

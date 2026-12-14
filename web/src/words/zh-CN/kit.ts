@@ -52,6 +52,7 @@ export const KIT: Words<typeof en.KIT> = {
   minutes: (n: number) => `${n} 分钟`,
   hours: (h: number, m: number) => (m ? `${h} 小时 ${m} 分钟` : `${h} 小时`),
   noOne: '无人',
+  loadOf: (open: number, late: number) => `${count(open)} 未完成${late ? ` · ${count(late)} 逾期` : ''}`,
   agent: '智能体',
   agentAwaySince: (when: string) => `智能体 · ${when}起离线`,
   agentNotYet: '智能体 · 尚未连接',

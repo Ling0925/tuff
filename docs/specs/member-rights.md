@@ -45,9 +45,12 @@ the person and not in the workspace's settings:
   late work across the projects they are on. Asked for by us on 14 December 2026, beside Members page, so the owner can
   give one without the other: a lead who should see what is late everywhere
   without every colleague's weeks and hours, or the other way round. Null
-  follows the same switch as Members page, `who_sees_members`, which is
-  what Reports followed before it had a word of its own, so nobody's answer
-  changed the day it shipped; on or off wins over it either way.
+  follows who may see the Members screen until the owner says otherwise:
+  the word about Members page when there is one, or else the switch,
+  `who_sees_members` — what Reports followed before it had a word of its
+  own, so nobody's answer changed the day it shipped. On or off wins over
+  it either way. An agent is connected with it said no, as its other words
+  are, and never opens Reports whatever its row says.
 
 All three are shaped as Projects is, because each has one workspace-wide
 default to override.
@@ -74,6 +77,13 @@ writes the word down.
   may_see_members?, may_see_reports?, may_invite_people? }`, logged as
   `people.rights` with what was said; the roster answers each person's
   `sees_members`, `sees_reports` and `invites_people` as it answers
-  `creates_projects`. `docs/api.md`.
+  `creates_projects`. The stored words themselves (`may_*`, true, false
+  or null) go only to the owner, who says them: anybody else reads the
+  answers, and not that somebody was singled out. An agent's answers are
+  worked out as an agent's, so the roster never says an agent sees what
+  its token is refused. `docs/api.md`.
+- The id in the address is compared as an id, any case: the owner's own
+  in capitals is still themselves, and refused, and the update says so
+  again in its own `where`.
 - Reports is `reports.read` in `can()`: the owner always, never an agent
   and never a token made for some projects, as `members.read`.

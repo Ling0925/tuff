@@ -633,18 +633,24 @@ word about one person — `docs/specs/member-rights.md`.
   `people.invite`); true or false wins over the switch either way.
 - `membership.may_see_reports` (boolean, nullable, migration 497) is the
   same word about Reports (`reports.read`): **null**
-  follows `who_sees_members`, the Members screen's switch, which is what
-  Reports followed before it had a word of its own; true or false wins over
-  it either way. It is about Reports alone: `may_see_members` no longer
-  opens or closes it.
+  follows the person's Members answer — `may_see_members` when set, or
+  else `who_sees_members` — which is what Reports followed before it had a
+  word of its own; true or false wins over it either way and does nothing
+  to the Members screen. An agent's is written false when it is connected
+  (migration 498; migration 497 wrote it for the agents already there).
 
 Set with `PATCH /api/people/:id`, by the owner, never on yourself; a body may
 carry any of `role`, `may_create_projects`, `may_see_members`,
 `may_see_reports`, `may_invite_people` (null hands each back to its switch)
-and `may_create_channels`. `GET /api/people` returns the flags per person and
+and `may_create_channels`; the id is compared as an id, any case, so the
+owner's own in capitals is refused as their own. `GET /api/people` returns
 the answers once the switches are applied — `creates_projects`,
-`sees_members`, `sees_reports`, `invites_people` — so no client works them
-out. `can` in
+`sees_members`, `sees_reports`, `invites_people`, `connects_agents`, an
+agent's worked out as an agent's — so no client works them out, and the
+stored flags per person (`may_create_projects`, `may_create_channels`,
+`may_see_members`, `may_see_reports`, `may_invite_people`,
+`may_connect_agents`) only to a caller with `people.role`, the owner: a
+member reads the answers, not that somebody was singled out. `can` in
 `/api/me` already reflects them for the asker.
 Changing them is `people.rights` in the activity log.
 
@@ -3668,7 +3674,7 @@ no query behind them, and an index nobody reads is a write nobody asked for.
 
 | Method | Path | Notes |
 | --- | --- | --- |
-| GET | `/api/overview` | Reports. `reports.read`: the owner always; anybody else as `may_see_reports` says, or else as `who_sees_members` does; never an agent, never a token made for some projects (`403`). Open work only: tasks, not steps (a step counts in its task), not finished, not in the bin, in a project not archived, in the bin or the sample. Read as the reader, so a project they are not on counts nowhere. Days are the reader's (their zone); their week is Monday to Sunday. `?view=` → `Report`. **dashboard** (the default): `{ view, dashboard: { today, week_ends, numbers: { open, overdue, oldest_overdue_days, this_week, this_week_unassigned, unassigned, unassigned_dated, done, done_before }, people: [{ actor_id, name, agent, open, overdue, this_week, later, undated }], unassigned: { open, overdue, this_week, later, undated }, weeks: [{ from, to, done, added }], projects: [{ id, name, key, total, done, late }], days: [{ day, count, tasks: [{ id, number, title, project_id }] }], deadline_projects: [{ project_id, name, count }] } }` — overdue is due before today, this week due today to `week_ends`, later after it; `people` is everybody joined, the most open work first, an agent only while it holds open work, a task on two people counted for each; `weeks` are the eight seven-day spans ending today, oldest first, `done` finished in them and `added` made in them and still there (`numbers.done` and `done_before` are the last two); `projects` the active ones with a task, `total` every task finished or not, `late` open and overdue, the most late first; `days` today and the 13 after it, `count` every deadline that day and `tasks` at most eight of them; `deadline_projects` the projects with a deadline in those days, the most first. **Lists**, each counting what its number counts: `open`, `overdue`, `week`, `later`, `undated`, `upcoming` (due today or later), `unassigned` (nobody on it) and `done` (finished in the last seven days): `{ view, tasks: [{ id, number, title, due_on, project_id, project_name, project_key, assignee_ids, icon, color }], next_cursor }`, by due day and then id, the undated last; `done` by the day it was finished, newest first, each with `done_on`. `?limit=` (100, at most 500), `?cursor=` `<day>_<id>` (`infinity` for undated); `?who=<actor>` or `?who=nobody` narrows any list but `unassigned` to one person's or nobody's. A view that is not one (`people`, the first version's, is gone), `who` on the dashboard or unassigned or neither an id nor `nobody`, a cursor on the dashboard or malformed: `400 invalid` |
+| GET | `/api/overview` | Reports. `reports.read`: the owner always; anybody else as `may_see_reports` says, or else as their Members answer does (`may_see_members`, or else `who_sees_members`); never an agent, never a token made for some projects (`403`). Open work only: tasks, not steps (a step counts in its task), not finished, not in the bin, in a project not archived, in the bin or the sample. Read as the reader, so a project they are not on counts nowhere. Days are the reader's (their zone); their week is Monday to Sunday. `?view=` → `Report`. **dashboard** (the default): `{ view, dashboard: { today, week_ends, numbers: { open, overdue, oldest_overdue_days, this_week, this_week_unassigned, unassigned, unassigned_dated, done, done_before }, people: [{ actor_id, name, agent, open, overdue, this_week, later, undated }], unassigned: { open, overdue, this_week, later, undated }, weeks: [{ from, to, done, added }], started_on, projects: [{ id, name, key, total, done, late }], days: [{ day, count, tasks: [{ id, number, title, project_id }] }] } }` — overdue is due before today, this week due today to `week_ends`, later after it; `people` is everybody joined, the most pressing first — overdue and this week added up — then the most open work, an agent only while it holds open work, a task on two people counted for each; `weeks` are the eight seven-day spans ending today, oldest first, `done` finished in them and `added` made in them and still there (`numbers.done` and `done_before` are the last two); `started_on` the reader's day the first counted task was made, null with none — the screen draws the weeks from the one it is in; `projects` the active ones with a task, `total` every task finished or not, `late` open and overdue, the most late first; `days` today and the 13 after it, `count` every deadline that day and `tasks` the first eight of them by project and number. **Lists**, each counting what its number counts: `open`, `overdue`, `week`, `later`, `undated`, `upcoming` (due today or later), `unassigned` (nobody on it), `done` (finished in the last seven days) and `day` (`?on=YYYY-MM-DD`, open and due that day — a column of the next two weeks): `{ view, tasks: [{ id, number, title, due_on, project_id, project_name, project_key, assignee_ids, icon, color, may_assign }], project_people: [{ project_id, actor_ids }], next_cursor }`, by due day and then id, the undated last; `may_assign` whether the reader may give the task to somebody (editing it, as `PATCH /tasks/:id` decides), `project_people` who each project on the page may give its tasks to — its people who joined, and the owner — so Reports' queue lights only the rows a task can be dropped on (the drop is the task's own `PATCH`); `done` by the day it was finished, newest first, each with `done_on`. `?limit=` (100, at most 500), `?cursor=` `<day>_<id>` (`infinity` for undated); `?who=<actor>` or `?who=nobody` narrows any list but `unassigned` to one person's or nobody's. **load**: `{ view, load: [{ actor_id, open, overdue }] }`, the open work on everybody still in the workspace who has any, counted as the workload counts it and only from what the reader sees — the assign menu says it beside each name. A view that is not one, `who`, `cursor` or `on` on `load`, `day` without `on` or `on` with any other view or not a day, (`people`, the first version's, is gone), `who` on the dashboard or unassigned or neither an id nor `nobody`, a cursor on the dashboard or malformed: `400 invalid` |
 | GET POST | `/api/time` | own hours, or anybody's with `time.any`. `GET` without `?project=` answers everybody's hours in every visible project only with `members.read`, and otherwise the asker's own . `GET` takes `?from=` and `?to=`, days (`YYYY-MM-DD`), both counted and either left out for an open end, compared with the day each entry was for (`spent_on`); a day that is not one, or `from` after `to`, `400 invalid`. Without them it answers every day, as it always did |
 | GET | `/api/time/entries` | one project's time log. `?project=` (required), `?from=`/`?to=` as `/api/time`, `?who=` an actor's entries only, `?limit=` (100, at most 500), `?cursor=`. `time.read` on the project (granted as `time.own` is, and to a read-only connection), which reads everybody's entries there, as a task's read does (`403`); a project not in the asker's sight `404`. → `TimeLogPage` — `{ entries, next_cursor }`, newest day first and then by id, cursor `<day>_<id>`; each entry `{ id, actor_id, actor_name, minutes, spent_on, note, task_id, task_number, task_title }` — `task_id` null for an hour on the project itself, `task_title` and `task_number` null for a task in the bin or out of sight. The first page (no `cursor`) also carries `people`, `[{ actor_id, actor_name, minutes }]` summed over the whole stretch whatever `who` says, the most first, and `minutes`, the stretch's total. Anything malformed `400 invalid` |
 | PATCH | `/api/time/:id` | your own, or anybody's with `time.any` (`403`); `404` for one removed or not the asker's to see. `{ minutes?, spent_on?, note? }` — minutes 1–1440, a `YYYY-MM-DD` day, a note up to 1000 (empty or `null` takes it off) → `{ ok }`. Logs `time.edit` on what it was spent on, `meta: { minutes, was_minutes?, spent_on?, was_spent_on?, noted? }` — only what changed beside `minutes`, and nothing when nothing did. The time spec |
@@ -3692,10 +3698,10 @@ at. Unassigned is the work nobody has picked up, which is the thing that
 quietly does not happen.
 
 The whole screen is behind `reports.read`, a right of its own since 14
-December 2026. Its default is the Members screen's switch — how much is on
-each colleague is what that screen shows one person at a time, and an owner
-who keeps it to themselves keeps this too — and the owner's word about one
-person, `may_see_reports`, wins over it either way. It reaches only the
+December 2026. Its default is the person's answer about the Members screen
+— how much is on each colleague is what that screen shows one person at a
+time, and an owner who keeps it from somebody keeps this too — and the
+owner's word about one person, `may_see_reports`, wins over it either way. It reaches only the
 projects the caller is on: Reports are a sum of what you can already open,
 never a window past it.
 

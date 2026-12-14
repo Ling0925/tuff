@@ -16212,6 +16212,9 @@
             "string",
             "null"
           ]
+        },
+        "may_assign": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -16475,6 +16478,12 @@
             "$ref": "#/$defs/ReportWeek"
           }
         },
+        "started_on": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "projects": {
           "type": "array",
           "items": {
@@ -16486,32 +16495,6 @@
           "items": {
             "$ref": "#/$defs/ReportDay"
           }
-        },
-        "deadline_projects": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "project_id": {
-                "type": "string",
-                "format": "uuid",
-                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-              },
-              "name": {
-                "type": "string"
-              },
-              "count": {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              }
-            },
-            "required": [
-              "project_id",
-              "name",
-              "count"
-            ]
-          }
         }
       },
       "required": [
@@ -16521,9 +16504,9 @@
         "people",
         "unassigned",
         "weeks",
+        "started_on",
         "projects",
-        "days",
-        "deadline_projects"
+        "days"
       ]
     },
     "Report": {
@@ -16541,7 +16524,9 @@
             "undated",
             "upcoming",
             "unassigned",
-            "done"
+            "done",
+            "day",
+            "load"
           ]
         },
         "dashboard": {
@@ -16553,11 +16538,64 @@
             "$ref": "#/$defs/ReportTask"
           }
         },
+        "project_people": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "project_id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "actor_ids": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                }
+              }
+            },
+            "required": [
+              "project_id",
+              "actor_ids"
+            ]
+          }
+        },
         "next_cursor": {
           "type": [
             "string",
             "null"
           ]
+        },
+        "load": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "actor_id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "open": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "overdue": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "actor_id",
+              "open",
+              "overdue"
+            ]
+          }
         }
       },
       "required": [

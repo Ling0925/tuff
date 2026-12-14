@@ -5,11 +5,12 @@ import { drawnWhole, login } from './helpers.js'
  * Reports. The path a manager walks: the row under
  * My Tasks, the dashboard drawn whole with its numbers, a tile pressed
  * through to its list and Back, a workload segment through to one person's
- * list, a deadline's dot through to the task, and a list's address
- * reloaded. Who may open it and what is counted are the server's tests
+ * list, a day of the next two weeks through to its list and a task, and a
+ * list's address reloaded; the page scrolled to its end inside the panel,
+ * and the column at one x on the dashboard and on a short list. Who may open it and what is counted are the server's tests
  * (`reports.test.ts`).
  */
-test('Reports: the numbers, a tile, a workload segment, a deadline, and back', async ({ page }) => {
+test('Reports: the numbers, a tile, a workload segment, a day, and back', async ({ page }) => {
   test.setTimeout(60_000)
   await login(page)
   const stamp = Date.now()
@@ -32,10 +33,10 @@ test('Reports: the numbers, a tile, a workload segment, a deadline, and back', a
       if (!t.ok) return { error: `task ${t.status}` }
       ids.push(((await t.json()) as { id: string }).id)
     }
-    return { me: me.actor.id, ws: me.workspace.slug, late: ids[0]!, soon: ids[1]! }
+    return { me: me.actor.id, ws: me.workspace.slug, late: ids[0]!, soon: ids[1]!, day }
   }, stamp)
   expect(made, JSON.stringify(made)).toHaveProperty('me')
-  const { me, ws, soon } = made as { me: string; ws: string; late: string; soon: string }
+  const { me, ws, day } = made as { me: string; ws: string; late: string; soon: string; day: string }
 
   /* The row right under My Tasks, opened whole, with its numbers in it. */
   const door = page.getByTestId('nav-reports')
@@ -56,6 +57,32 @@ test('Reports: the numbers, a tile, a workload segment, a deadline, and back', a
   for (const card of ['workload', 'weeks', 'projects', 'next']) {
     await expect(page.locator(`[data-report-card="${card}"]`)).toBeVisible()
   }
+  // Each chart says what it shows in a sentence over it; Projects' labels do.
+  for (const card of ['workload', 'weeks', 'next']) {
+    await expect(page.locator(`[data-report-card="${card}"] [data-report-say]`)).not.toBeEmpty()
+  }
+  // A tile's second line is never cut: two lines are kept for it.
+  for (const sub of await page.locator('[data-tile-sub]').all()) {
+    expect(await sub.evaluate((el) => el.scrollHeight <= el.clientHeight + 1)).toBe(true)
+  }
+
+  /* Scrolled to its end, the page scrolls inside the panel, and the panel
+     still reaches the window's foot: the window itself never scrolls. */
+  const footGap = () =>
+    page.evaluate(() => {
+      const panel = document.querySelector('[data-reports]')!.closest('[data-panel]')!
+      return { gap: Math.round(innerHeight - panel.getBoundingClientRect().bottom), window: document.scrollingElement!.scrollTop }
+    })
+  const atTop = await footGap()
+  await page.locator('[data-reports]').evaluate((el) => el.scrollTo(0, el.scrollHeight))
+  await page.mouse.wheel(0, 4000)
+  const atEnd = await footGap()
+  expect(atEnd).toEqual({ gap: atTop.gap, window: 0 })
+  expect(atEnd.gap).toBeLessThanOrEqual(16)
+  expect(await page.evaluate(() => document.scrollingElement!.scrollHeight <= innerHeight)).toBe(true)
+  await page.locator('[data-reports]').evaluate((el) => el.scrollTo(0, 0))
+  const column = () => page.locator('[data-report-numbers]').evaluate((el) => el.getBoundingClientRect().left)
+  const dashboardX = await column()
 
   /* A tile: its list in place of the charts, drawn whole, the tile lit; Back to the charts. */
   const listed = await drawnWhole(page, '[data-reports-list="overdue"]', () => overdueTile.click())
@@ -97,25 +124,141 @@ test('Reports: the numbers, a tile, a workload segment, a deadline, and back', a
   await expect(page).toHaveURL(new RegExp(`/${ws}/reports\\?view=overdue&who=${me}$`))
   await expect(task).toBeVisible()
 
-  /* Back to the charts, and tomorrow's dot through to its task. */
+  /* Back to the charts, and tomorrow's column: what is due on it under
+     the pointer, and a press opens the day's list at its own address. */
   await page.locator('[data-reports-close]').click()
   await expect(page).toHaveURL(new RegExp(`/${ws}/reports$`))
-  const dot = page.locator(`[data-deadline="${soon}"]`)
-  if ((await dot.count()) === 0) {
-    // A busy day shows eight dots; the rest are in All upcoming.
-    await page.locator('[data-report-upcoming]').click()
-    await expect(page.locator('[data-reports-list="upcoming"]')).toBeVisible()
-    await page
-      .locator('[data-report-task]')
-      .filter({ hasText: `Nobody's report ${stamp}` })
-      .click()
-  } else {
-    await dot.hover()
-    await expect(page.locator('[data-report-tip]')).toContainText(`Nobody's report ${stamp}`)
-    await dot.click()
-  }
+  const tomorrow = page.locator(`[data-day-open="${day}"]`)
+  expect(Number(await page.locator(`[data-day="${day}"]`).getAttribute('data-count'))).toBeGreaterThanOrEqual(1)
+  await tomorrow.hover()
+  await expect(page.locator('[data-report-tip]')).toBeVisible()
+  const dayList = await drawnWhole(page, '[data-reports-list="day"]', () => tomorrow.click())
+  expect(dayList).toHaveLength(1)
+  await expect(page).toHaveURL(new RegExp(`/${ws}/reports\\?view=day&on=${day}$`))
+  const due = page.locator('[data-report-task]').filter({ hasText: `Nobody's report ${stamp}` })
+  await expect(due).toBeVisible()
+  // The column does not move sideways between the dashboard and a short list.
+  expect(await column()).toBe(dashboardX)
+  await page.reload()
+  await expect(page.locator('[data-reports-list="day"]')).toBeVisible({ timeout: 15_000 })
+  await due.click()
   await expect(page).toHaveURL(new RegExp(`/${ws}/website/tasks/\\d+`))
   await expect(page.getByText(`Nobody's report ${stamp}`).first()).toBeVisible()
+})
+
+/**
+ * Handing work out. A task nobody has carried from
+ * the queue onto a colleague's row is theirs, their bar grows, and ⌘Z puts
+ * it back; a person's row opened into their tasks, drawn whole, at its own
+ * address; a task carried from it onto somebody else's row moves to them;
+ * and `a` on a task opens the assign menu with each person's load in it.
+ * That the write is the task's own and refuses what it should is the
+ * server's test (`reports.test.ts`).
+ */
+test('Reports: handing work out by dragging, ⌘Z, an opened row, and the a menu', async ({ page }) => {
+  test.setTimeout(90_000)
+  await login(page)
+  const stamp = Date.now()
+  const made = await page.evaluate(async (n) => {
+    const s = JSON.parse(localStorage.getItem('session') ?? '{}') as { access_token?: string }
+    const h = { authorization: `Bearer ${s.access_token}`, 'x-api-version': '1', 'content-type': 'application/json' }
+    const me = (await (await fetch('/api/me', { headers: h })).json()) as { actor: { id: string }; workspace: { slug: string } }
+    const projects = (await (await fetch('/api/projects', { headers: h })).json()) as { projects: { id: string; name: string }[] }
+    const p = projects.projects.find((x) => x.name === 'Website')!
+    const members = (await (await fetch(`/api/projects/${p.id}/members`, { headers: h })).json()) as {
+      members: { actor_id: string; agent?: boolean; joined?: boolean }[]
+    }
+    const other = members.members.find((m) => m.actor_id !== me.actor.id && !m.agent && m.joined !== false)
+    if (!other) return { error: 'nobody else on Website' }
+    const ids: string[] = []
+    for (const body of [
+      { title: `Queued ${n}`, due_on: '2020-01-03' },
+      { title: `Mine ${n}`, due_on: '2020-01-04', assignee_ids: [me.actor.id] },
+    ]) {
+      const t = await fetch(`/api/projects/${p.id}/tasks`, { method: 'POST', headers: h, body: JSON.stringify(body) })
+      if (!t.ok) return { error: `task ${t.status}` }
+      ids.push(((await t.json()) as { id: string }).id)
+    }
+    return { me: me.actor.id, ws: me.workspace.slug, other: other.actor_id, queued: ids[0]!, mine: ids[1]! }
+  }, stamp)
+  expect(made, JSON.stringify(made)).toHaveProperty('me')
+  const { me, ws, other, queued, mine } = made as { me: string; ws: string; other: string; queued: string; mine: string }
+  const whoHas = (id: string) =>
+    page.evaluate(async (task) => {
+      const s = JSON.parse(localStorage.getItem('session') ?? '{}') as { access_token?: string }
+      const r = await fetch(`/api/tasks/${task}`, { headers: { authorization: `Bearer ${s.access_token}`, 'x-api-version': '1' } })
+      const b = (await r.json()) as { task?: { assignee_ids?: string[] }; assignee_ids?: string[] }
+      return (b.task?.assignee_ids ?? b.assignee_ids ?? []).join(',')
+    }, id)
+
+  await page.goto(`/${ws}/reports`)
+  await expect(page.locator('[data-reports-dashboard]')).toBeVisible({ timeout: 15_000 })
+  const workload = page.locator('[data-report-card="workload"]')
+  const row = (id: string) => workload.locator(`[data-workload-row="${id}"]`)
+  if ((await row(other).count()) === 0 || (await row(me).count()) === 0) await workload.locator('[data-report-more]').click()
+  const count = async (id: string) => Number(await row(id).locator('[data-workload-open-count]').getAttribute('data-workload-open-count'))
+  const queue = page.locator('[data-hand-queue]')
+  const inQueue = queue.locator(`[data-hand-task="${queued}"]`)
+  // The oldest late first, so it is at the head of the queue.
+  await expect(inQueue).toBeVisible()
+
+  /* Carried by the mouse onto a colleague's row: the rows it may land on
+     say so while it is carried, it is theirs on the server, their bar
+     grows, and the queue lets it go. */
+  const carry = async (from: ReturnType<typeof page.locator>, onto: ReturnType<typeof page.locator>) => {
+    const a = (await from.locator('[data-open-task]').boundingBox())!
+    const b = (await onto.boundingBox())!
+    await page.mouse.move(a.x + 8, a.y + a.height / 2)
+    await page.mouse.down()
+    for (let i = 1; i <= 12; i++)
+      await page.mouse.move(
+        a.x + 8 + ((b.x + b.width / 2 - a.x - 8) * i) / 12,
+        a.y + a.height / 2 + ((b.y + b.height / 2 - a.y - a.height / 2) * i) / 12,
+      )
+    await expect(onto).toHaveAttribute('data-drop', 'over')
+    await page.mouse.up()
+  }
+  const before = await count(other)
+  await carry(inQueue, row(other))
+  await expect(inQueue).toHaveCount(0)
+  await expect.poll(() => count(other)).toBe(before + 1)
+  await expect.poll(() => whoHas(queued)).toBe(other)
+
+  /* ⌘Z: another write putting it back on nobody. */
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect(inQueue).toBeVisible()
+  await expect.poll(() => count(other)).toBe(before)
+  await expect.poll(() => whoHas(queued)).toBe('')
+
+  /* My row opened into my tasks: drawn whole, at its own address. */
+  const opened = await drawnWhole(page, `[data-workload-open="${me}"]`, () => row(me).locator('[data-workload-name]').click())
+  expect(opened).toHaveLength(1)
+  await expect(page).toHaveURL(new RegExp(`/${ws}/reports\\?person=${me}$`))
+  const myTask = page.locator(`[data-workload-open="${me}"] [data-hand-task="${mine}"]`)
+  await expect(myTask).toBeVisible()
+  await page.reload()
+  await expect(myTask).toBeVisible({ timeout: 15_000 })
+
+  /* Carried from my row onto the colleague's: off me, on them. */
+  const mineBefore = await count(me)
+  const theirsBefore = await count(other)
+  await carry(myTask, row(other))
+  await expect(myTask).toHaveCount(0)
+  await expect.poll(() => whoHas(mine)).toBe(other)
+  await expect.poll(() => count(me)).toBe(mineBefore - 1)
+  await expect.poll(() => count(other)).toBe(theirsBefore + 1)
+
+  /* `a` on a task in the queue: the assign menu, with how much is on each. */
+  await inQueue.locator('[data-open-task]').focus()
+  await page.keyboard.press('a')
+  const menu = page.locator('[data-who-menu]')
+  await expect(menu).toBeVisible()
+  await expect(menu.locator(`[data-who-pick="${other}"] [data-who-load]`)).toHaveText(/\d+/)
+  await page.keyboard.press('Escape')
+  await expect(menu).toHaveCount(0)
+  // And back to me, so the fixture is as it was.
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect.poll(() => whoHas(mine)).toBe(me)
 })
 
 /* Who is not offered it — a member the owner keeps the Members screen from —

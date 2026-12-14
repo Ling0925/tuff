@@ -49,6 +49,7 @@ export const KIT: Words<typeof en.KIT> = {
   minutes: (n: number) => `${count(n)} мин`,
   hours: (h: number, m: number) => (m ? `${count(h)} ч ${count(m)} мин` : `${count(h)} ч`),
   noOne: 'Никто',
+  loadOf: (open: number, late: number) => `${count(open)} открыто${late ? ` · ${count(late)} просрочено` : ''}`,
   agent: 'Агент',
   agentAwaySince: (when: string) => `Агент · не в сети с ${when}`,
   agentNotYet: 'Агент · ещё не подключён',

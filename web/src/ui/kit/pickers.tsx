@@ -9,6 +9,7 @@ import { Glass } from '../Glass.jsx'
 import { Avatar, agentLabel } from './avatar.jsx'
 import { useWorkingOn } from '../../data/working.js'
 import { useSeveral } from '../../data/several.js'
+import { readLoad, useLoad } from '../../data/load.js'
 import { Over, Fluid } from './rows.jsx'
 import { inWindow } from './labels.jsx'
 import { Hairline } from './page.jsx'
@@ -167,7 +168,12 @@ export function WhoPick({
   /* Wider where there are agents, so *Claude Code is on it too* fits under
      a name — and by whether there are any, never by what is picked, so the
      menu does not change size under the pointer. */
-  const wide = people.some((p) => p.agent) ? 260 : 220
+  /* How much is on each of them, for whoever may open Reports: "10 open ·
+     2 late" beside the name, from what was last read, never waited on —
+     `data/load.ts`. Wider for it, by whether the reader reads it at all,
+     so the figures arriving move nothing. */
+  const load = useLoad()
+  const wide = (people.some((p) => p.agent) ? 260 : 220) + (load ? 96 : 0)
 
   useEffect(() => {
     if (!at) return
@@ -198,6 +204,7 @@ export function WhoPick({
         disabled={disabled}
         onClick={() => {
           if (at) return setAt(null)
+          readLoad()
           const box = face.current?.getBoundingClientRect()
           if (box) setAt({ x: box.left, y: box.bottom, r: box.right })
         }}
@@ -359,6 +366,11 @@ export function WhoPick({
                               </span>
                             ))}
                         </span>
+                        {p && load && (
+                          <span data-who-load className="shrink-0 text-sm text-ink-3 tabular-nums">
+                            {W.loadOf(load.get(p.actor_id)?.open ?? 0, load.get(p.actor_id)?.overdue ?? 0)}
+                          </span>
+                        )}
                         {(p ? on.includes(p.actor_id) : !one && on.length === 0) && <Icon name="tasks" size={14} className="text-ink-2" />}
                         {/* The digits are the shortcut for the list as it stands, so
                   they go while it is being narrowed. */}

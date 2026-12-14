@@ -5,6 +5,7 @@ import { UndoToast } from './UndoToast.jsx'
 import { MorePage, PhoneTabs } from './PhoneTabs.jsx'
 import { Chats } from './chat/Chats.jsx'
 import { membersDoor, reportsDoor } from '../data/doors.js'
+import { mayReadLoad } from '../data/load.js'
 import { PLACES } from '../data/words.js'
 import { APP as W } from '../words/app.js'
 import { api, AFTER_SIGN_IN, signOut, stored } from '../data/api.js'
@@ -231,6 +232,13 @@ export function App() {
    * some, their screen comes first. A session in no workspace asks on its
    * own screen (`Nowhere.tsx`).
    */
+  /* How much is on each person, for every assign menu — `data/load.ts`.
+     Read when the workspace opens, for whoever may open Reports. */
+  const loadsFor = me && reportsDoor(me.can) ? me.workspace.id : null
+  useEffect(() => {
+    mayReadLoad(loadsFor !== null, loadsFor ?? '')
+  }, [loadsFor])
+
   const [unanswered, setUnanswered] = useState<Unanswered[]>([])
   useEffect(() => {
     if (!signedIn || stored()?.workspace_id == null) return
@@ -847,12 +855,19 @@ export function App() {
                       <Reports
                         lens={beneath.lens}
                         who={beneath.who}
+                        on={beneath.on}
+                        person={beneath.person}
                         people={people}
                         everywhere={me.role === 'owner'}
-                        onLens={(lens, who) => navigate({ view: 'reports', ...(lens ? { lens } : {}), ...(who ? { who } : {}) })}
+                        onLens={(lens, who, on) =>
+                          navigate({ view: 'reports', ...(lens ? { lens } : {}), ...(who ? { who } : {}), ...(on ? { on } : {}) })
+                        }
+                        /* A row opened or closed is the same screen: `replace`, so
+                           Back leaves Reports rather than walking the rows. */
+                        onPersonOpen={(person) => replace({ view: 'reports', ...(person ? { person } : {}) })}
                         onPerson={(actorId) => navigate({ view: 'members', actorId })}
                         onTask={(projectId, taskId) => navigate({ view: 'projects', projectId, tool: 'tasks', objectId: taskId })}
-                        onProject={(projectId) => navigate({ view: 'projects', projectId })}
+                        onProject={(projectId) => navigate({ view: 'projects', projectId, tool: 'tasks' })}
                       />
                     )
                   ) : (

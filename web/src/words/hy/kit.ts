@@ -49,6 +49,7 @@ export const KIT: Words<typeof en.KIT> = {
   minutes: (n: number) => `${n} ր`,
   hours: (h: number, m: number) => (m ? `${h} ժ ${m} ր` : `${h} ժ`),
   noOne: 'Ոչ ոք',
+  loadOf: (open: number, late: number) => `${count(open)} բաց${late ? ` · ${count(late)} ուշացած` : ''}`,
   agent: 'Գործակալ',
   agentAwaySince: (when: string) => `Գործակալ · բացակա է՝ սկսած ${when}`,
   agentNotYet: 'Գործակալ · դեռ միացված չէ',

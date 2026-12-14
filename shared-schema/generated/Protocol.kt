@@ -5541,9 +5541,13 @@ data class RepeatAt (
 @Serializable
 data class Report (
     val dashboard: ReportDashboard? = null,
+    val load: List<Load>? = null,
 
     @SerialName("next_cursor")
     val nextCursor: String? = null,
+
+    @SerialName("project_people")
+    val projectPeople: List<ProjectPersonElement>? = null,
 
     val tasks: List<ReportTask>? = null,
     val view: View
@@ -5552,13 +5556,13 @@ data class Report (
 @Serializable
 data class ReportDashboard (
     val days: List<ReportDay>,
-
-    @SerialName("deadline_projects")
-    val deadlineProjects: List<DeadlineProject>,
-
     val numbers: Numbers,
     val people: List<ReportPerson>,
     val projects: List<ReportProject>,
+
+    @SerialName("started_on")
+    val startedOn: String? = null,
+
     val today: String,
     val unassigned: Unassigned,
 
@@ -5584,15 +5588,6 @@ data class ReportDeadline (
     val projectID: String,
 
     val title: String
-)
-
-@Serializable
-data class DeadlineProject (
-    val count: Long,
-    val name: String,
-
-    @SerialName("project_id")
-    val projectID: String
 )
 
 @Serializable
@@ -5668,6 +5663,24 @@ data class ReportWeek (
 )
 
 @Serializable
+data class Load (
+    @SerialName("actor_id")
+    val actorID: String,
+
+    val open: Long,
+    val overdue: Long
+)
+
+@Serializable
+data class ProjectPersonElement (
+    @SerialName("actor_ids")
+    val actorIDS: List<String>,
+
+    @SerialName("project_id")
+    val projectID: String
+)
+
+@Serializable
 data class ReportTask (
     @SerialName("assignee_ids")
     val assigneeIDS: List<String>,
@@ -5682,6 +5695,10 @@ data class ReportTask (
 
     val icon: String? = null,
     val id: String,
+
+    @SerialName("may_assign")
+    val mayAssign: Boolean? = null,
+
     val number: Long,
 
     @SerialName("project_id")
@@ -5699,8 +5716,10 @@ data class ReportTask (
 @Serializable
 enum class View(val value: String) {
     @SerialName("dashboard") Dashboard("dashboard"),
+    @SerialName("day") Day("day"),
     @SerialName("done") Done("done"),
     @SerialName("later") Later("later"),
+    @SerialName("load") Load("load"),
     @SerialName("open") Open("open"),
     @SerialName("overdue") Overdue("overdue"),
     @SerialName("unassigned") Unassigned("unassigned"),

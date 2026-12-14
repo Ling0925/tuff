@@ -162,6 +162,11 @@ neighbour now is. Not while typing — a field's own undo is the one meant
 there — and not under a dialog. A drop back where a single card was picked
 up is not a move and is not kept.
 
+Reports hands tasks out by dragging them onto people, and ⌘Z there takes the last hand-out back the same
+way: another `PATCH /tasks/:id`, giving the task to whoever had it. One
+task's writes go one after another, so a drop and its ⌘Z cannot land in
+the other order.
+
 There is no `x` on the board, because there is no cursor to stand on: the
 arrow keys walk a list, and a board is walked with the eye.
 

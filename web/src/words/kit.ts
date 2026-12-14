@@ -56,6 +56,8 @@ export const KIT = say('kit', 'KIT', {
   minutes: (n: number) => `${n} min`,
   hours: (h: number, m: number) => (m ? `${h} h ${m} min` : `${h} h`),
   noOne: 'No one',
+  /* Beside each name in the assign menu: how much is on them. */
+  loadOf: (open: number, late: number) => (late ? `${open} open · ${late} late` : `${open} open`),
   agent: 'Agent',
   agentAwaySince: (when: string) => `Agent · away since ${when}`,
   agentNotYet: 'Agent · not connected yet',

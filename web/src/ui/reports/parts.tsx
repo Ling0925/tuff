@@ -14,16 +14,25 @@ import { useLayoutEffect, useRef, useState } from 'react'
 /**
  * A card on the page: flat, like every content surface (`glass.md`), with
  * its name and what it counts over it, and its legend or a link beside.
+ * Under them, what the chart says in a sentence, worked out from the
+ * numbers: a chart that needs explaining is read as that sentence first.
+ *
+ * `relative`, so the table a screen reader reads, which is out of sight
+ * and positioned, is placed inside the card and the screen's scroller.
+ * Placed against the page, four of them made the window itself taller
+ * than the screen, and the window scrolled past the panel's foot.
  */
 export function Card({
   title,
   note,
+  say,
   aside,
   children,
   testId,
 }: {
   title: string
   note?: string
+  say?: string | undefined
   aside?: React.ReactNode
   children: React.ReactNode
   testId?: string
@@ -32,7 +41,7 @@ export function Card({
     <section
       data-report-card={testId}
       aria-label={title}
-      className="flex flex-col gap-4 p-4"
+      className="relative flex flex-col gap-4 p-4"
       style={{ background: 'var(--panel)', borderRadius: 'var(--r-card)' }}
     >
       <div className="flex min-h-8 flex-wrap items-center gap-x-4 gap-y-2">
@@ -45,6 +54,11 @@ export function Card({
         </h2>
         {aside}
       </div>
+      {say && (
+        <p data-report-say className="-mt-2 text-base text-ink-2" style={{ letterSpacing: 'var(--track-body)' }}>
+          {say}
+        </p>
+      )}
       {children}
     </section>
   )
@@ -187,4 +201,13 @@ export function niceTop(n: number): number {
   const step = 10 ** Math.floor(Math.log10(n))
   for (const m of [1, 2, 4, 5, 10]) if (m * step >= n) return m * step
   return 10 * step
+}
+
+/**
+ * A column standing on the baseline: square at its foot, its top corners
+ * rounded 4 — less where it is narrower or shorter than that.
+ */
+export function column(x: number, y: number, w: number, h: number): string {
+  const r = Math.max(0, Math.min(4, w / 2, h))
+  return `M${x},${y + h}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h}Z`
 }

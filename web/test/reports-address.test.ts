@@ -36,6 +36,19 @@ test('each list is read and written back, and whose where a list takes one', () 
   assert.equal(format(nobodys), '/acme/reports?view=overdue&who=nobody')
 })
 
+test("a day's list is the day it is of, and everybody's", () => {
+  const day = parse('/acme/reports?view=day&on=2026-12-18')
+  assert.deepEqual(day, { view: 'reports', lens: 'day', on: '2026-12-18' })
+  assert.equal(format(day), '/acme/reports?view=day&on=2026-12-18')
+  // Without its day, or with one that is not a day, it is the dashboard.
+  assert.deepEqual(parse('/acme/reports?view=day'), { view: 'reports' })
+  assert.deepEqual(parse('/acme/reports?view=day&on=friday'), { view: 'reports' })
+  // Whose is not carried onto it, and its day onto nothing else.
+  assert.deepEqual(parse(`/acme/reports?view=day&on=2026-12-18&who=${A}`), day)
+  assert.deepEqual(parse('/acme/reports?view=overdue&on=2026-12-18'), { view: 'reports', lens: 'overdue' })
+  assert.equal(format({ view: 'reports', lens: 'overdue', on: '2026-12-18' }), '/acme/reports?view=overdue')
+})
+
 test('everything open on nobody is Unassigned: one address for one list', () => {
   assert.deepEqual(parse('/acme/reports?view=open&who=nobody'), { view: 'reports', lens: 'unassigned' })
   assert.equal(format({ view: 'reports', lens: 'open', who: 'nobody' }), '/acme/reports?view=unassigned')
@@ -63,4 +76,15 @@ test('an old link under /reports/ is the project that was called that, now repor
   // Reports itself is still Reports, with or without a lens.
   assert.deepEqual(parse('/acme/reports'), { view: 'reports' })
   assert.deepEqual(parse('/acme/reports/'), { view: 'reports' })
+})
+
+test('a workload row opened is the dashboard’s, and only the dashboard’s', () => {
+  // Handing work out.
+  assert.deepEqual(parse(`/acme/reports?person=${A}`), { view: 'reports', person: A })
+  assert.equal(format({ view: 'reports', person: A }), `/acme/reports?person=${A}`)
+  // Under a list it means nothing, and is not carried.
+  assert.deepEqual(parse(`/acme/reports?view=overdue&person=${A}`), { view: 'reports', lens: 'overdue' })
+  assert.equal(format({ view: 'reports', lens: 'overdue', person: A }), '/acme/reports?view=overdue')
+  // Nor anything that is not an id.
+  assert.deepEqual(parse('/acme/reports?person=nobody'), { view: 'reports' })
 })

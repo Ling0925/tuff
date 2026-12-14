@@ -82,6 +82,11 @@ marks — and it appears under the pointer when nobody is on the task, for the
 same reason the priority mark does: a column of empty circles down a list
 nobody has assigned says nothing about any of it.
 
+On Reports, `a` does the same for a task in the queue of what nobody has
+or in a person's opened row: it opens
+the task's face, the menu that says how much is on each person — the
+keyboard's way to do what the drag does.
+
 ## What has no letter, and why
 
 **Dates.** A date wants a calendar, which is a different kind of control from

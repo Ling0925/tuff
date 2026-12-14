@@ -302,7 +302,7 @@ test('switch: the Members screen, and not the people in it', () => {
   assert.equal(can('people.read', base('member', { settings })), true)
 })
 
-test('Reports: its own right, the Members switch its default, the word about one person over both', () => {
+test("Reports: its own right, the Members screen's answer its default, the word about one person over both", () => {
   const closed = { ...DEFAULT_SETTINGS, who_sees_members: 'owner' as const }
   assert.equal(can('reports.read', base('member')), true)
   assert.equal(can('reports.read', base('member', { settings: closed })), false)
@@ -310,8 +310,14 @@ test('Reports: its own right, the Members switch its default, the word about one
   assert.equal(can('reports.read', base('member', { settings: closed, maySeeReports: true })), true)
   assert.equal(can('reports.read', base('member', { maySeeReports: false })), false)
   assert.equal(can('reports.read', base('member', { settings: closed, maySeeReports: null })), false)
-  // The Members screen's word is its own, and Reports' is its own.
-  assert.equal(can('reports.read', base('member', { maySeeMembers: false })), true)
+  // Nothing said about Reports: the person's Members answer, so nobody's
+  // answer changed the day Reports got a right of its own.
+  assert.equal(can('reports.read', base('member', { maySeeMembers: false })), false)
+  assert.equal(can('reports.read', base('member', { settings: closed, maySeeMembers: true })), true)
+  // Something said about Reports wins over the Members answer, both ways.
+  assert.equal(can('reports.read', base('member', { maySeeMembers: false, maySeeReports: true })), true)
+  assert.equal(can('reports.read', base('member', { settings: closed, maySeeMembers: true, maySeeReports: false })), false)
+  // And the word about Reports does nothing to the Members screen.
   assert.equal(can('members.read', base('member', { maySeeReports: false })), true)
   // The owner always; an agent never, whatever was said.
   assert.equal(can('reports.read', base('owner', { maySeeReports: false })), true)

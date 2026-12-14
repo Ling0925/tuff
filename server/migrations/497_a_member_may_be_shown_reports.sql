@@ -4,17 +4,23 @@
  *
  * Reports followed the Members screen's right until we asked, on
  * 14 December 2026, for a switch of its own on a person's page. Null until
- * the owner says something: then the workspace's `who_sees_members`
- * decides, which is what everybody had before this column. True or false
- * is the owner's word about this person and wins over it either way, the
- * shape `may_see_members` has. Nothing is written for anybody: every row
- * starts null, so nobody's answer changes on the day it ships.
+ * the owner says something: then the person's answer about the Members
+ * screen decides — `may_see_members`, or else the workspace's
+ * `who_sees_members` — which is what everybody had before this column.
+ * True or false is the owner's word about this person and wins over it
+ * either way, the shape `may_see_members` has. Nothing is written for a
+ * person: their rows start null, so nobody's answer changes on the day it
+ * ships. An agent's is written false, as its other words are when it is
+ * connected (`agent_connect`, migration 498 for the ones after this): an
+ * agent never opens Reports, and the roster says so.
  */
 /* A column on a table every request reads: wait a moment for its lock, not
    behind a long transaction while every request waits behind this one. */
 set local lock_timeout = '3s';
 
 alter table membership add column may_see_reports boolean;
+update membership m set may_see_reports = false
+where exists (select 1 from agent g where g.actor_id = m.actor_id);
 
 /* Answered with the role, as the words before it are, so `can()` reads it
    on every path — web, MCP and `/api/me` — without a second query. The

@@ -140,8 +140,17 @@ export const membersReads = (can: string[]) => [
    address asks for under its numbers — read on the way to its row, so it is
    drawn whole. */
 export const REPORTS_DASHBOARD = '/overview?view=dashboard'
-export const reportsListPath = (lens: string, who?: string) =>
-  `/overview?view=${lens}${who && lens !== 'unassigned' ? `&who=${encodeURIComponent(who)}` : ''}`
-export const reportsReads = (lens?: string, who?: string) => [REPORTS_DASHBOARD, ...(lens ? [reportsListPath(lens, who)] : [])]
+export const reportsListPath = (lens: string, who?: string, on?: string) =>
+  lens === 'day'
+    ? `/overview?view=day&on=${encodeURIComponent(on ?? '')}`
+    : `/overview?view=${lens}${who && lens !== 'unassigned' ? `&who=${encodeURIComponent(who)}` : ''}`
+/* The dashboard draws the queue of what nobody has beside the workload,
+   and a person's row opened into their tasks — read with it, so the page
+   is whole when it draws. */
+export const REPORTS_QUEUE = reportsListPath('unassigned')
+export const reportsReads = (lens?: string, who?: string, on?: string, person?: string) => [
+  REPORTS_DASHBOARD,
+  ...(lens ? [reportsListPath(lens, who, on)] : [REPORTS_QUEUE, ...(person ? [reportsListPath('open', person)] : [])]),
+]
 /* Your own server's owner screen. */
 export const instanceReads = ['/instance']

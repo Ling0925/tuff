@@ -75,52 +75,86 @@ people.get('/people', async (c) => {
     ]),
   )
   /* What each of them may start, said once here rather than worked out by
-     every client from a switch and a flag — `docs/specs/member-rights.md`. */
+     every client from a switch and a flag — `docs/specs/member-rights.md`.
+     The owner's own words about each person go only to whoever may say
+     them: anybody else reads the answers, and not that the owner singled
+     somebody out. */
+  const saysWords = allow(ctx, 'people.role')
   return c.json({
-    people: rows.map(({ active_at, takes_work_from, connected_by, connected_by_name, agent_description, chosen_others, ...r }) => ({
-      ...faced(r),
-      ...(r.agent
-        ? {
-            active_at: active_at ? (active_at as Date).toISOString() : null,
-            status: doing.get(String(r.actor_id)) ?? null,
-            connected_by_name: (connected_by_name as string | null) ?? null,
-            description: (agent_description as string | null) ?? null,
-            takes_work_from: workFromSaid(takes_work_from as WorkFrom),
-            ...othersSaid(takes_work_from as WorkFrom, chosen_others),
-            may_give_work: mayGive(
-              ctx,
-              { actor_id: String(r.actor_id), takes_work_from: takes_work_from as WorkFrom, created_by: String(connected_by) },
-              mine,
-            ),
-          }
-        : {}),
-      creates_projects: can('project.create', {
-        role: r.role,
-        settings: ctx.settings,
-        mayCreateProjects: r.may_create_projects,
-      }),
-      sees_members: can('members.read', {
-        role: r.role,
-        settings: ctx.settings,
-        maySeeMembers: r.may_see_members,
-      }),
-      sees_reports: can('reports.read', {
-        role: r.role,
-        settings: ctx.settings,
-        maySeeReports: r.may_see_reports,
-      }),
-      invites_people: can('people.invite', {
-        role: r.role,
-        settings: ctx.settings,
-        mayInvitePeople: r.may_invite_people,
-      }),
-      connects_agents: can('agent.connect', {
-        role: r.role,
-        settings: ctx.settings,
-        ...planSaid(ctx),
-        mayConnectAgents: r.may_connect_agents === true,
-      }),
-    })),
+    people: rows.map(
+      ({
+        active_at,
+        takes_work_from,
+        connected_by,
+        connected_by_name,
+        agent_description,
+        chosen_others,
+        may_create_projects,
+        may_create_channels,
+        may_see_members,
+        may_invite_people,
+        may_connect_agents,
+        may_see_reports,
+        ...r
+      }) => {
+        /* An agent's answers are an agent's: `can()` refuses it every one of
+           these whatever its row says, and the roster says what it would. */
+        const agent = r.agent === true
+        return {
+          ...faced(r),
+          ...(saysWords
+            ? { may_create_projects, may_create_channels, may_see_members, may_invite_people, may_connect_agents, may_see_reports }
+            : {}),
+          ...(r.agent
+            ? {
+                active_at: active_at ? (active_at as Date).toISOString() : null,
+                status: doing.get(String(r.actor_id)) ?? null,
+                connected_by_name: (connected_by_name as string | null) ?? null,
+                description: (agent_description as string | null) ?? null,
+                takes_work_from: workFromSaid(takes_work_from as WorkFrom),
+                ...othersSaid(takes_work_from as WorkFrom, chosen_others),
+                may_give_work: mayGive(
+                  ctx,
+                  { actor_id: String(r.actor_id), takes_work_from: takes_work_from as WorkFrom, created_by: String(connected_by) },
+                  mine,
+                ),
+              }
+            : {}),
+          creates_projects: can('project.create', {
+            role: r.role,
+            settings: ctx.settings,
+            agent,
+            mayCreateProjects: may_create_projects,
+          }),
+          sees_members: can('members.read', {
+            role: r.role,
+            settings: ctx.settings,
+            agent,
+            maySeeMembers: may_see_members,
+          }),
+          sees_reports: can('reports.read', {
+            role: r.role,
+            settings: ctx.settings,
+            agent,
+            maySeeMembers: may_see_members,
+            maySeeReports: may_see_reports,
+          }),
+          invites_people: can('people.invite', {
+            role: r.role,
+            settings: ctx.settings,
+            agent,
+            mayInvitePeople: may_invite_people,
+          }),
+          connects_agents: can('agent.connect', {
+            role: r.role,
+            settings: ctx.settings,
+            agent,
+            ...planSaid(ctx),
+            mayConnectAgents: may_connect_agents === true,
+          }),
+        }
+      },
+    ),
   })
 })
 
@@ -328,6 +362,9 @@ people.get('/people/:actorId', async (c) => {
   return c.json(found)
 })
 
+/** An id as Postgres takes one: any case, compared lowercased. */
+const AN_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+
 people.patch('/people/:actorId', async (c) => {
   const ctx = c.get('ctx')
   if (!allow(ctx, 'people.role')) return c.json({ error: { code: 'forbidden' } }, 403)
@@ -354,8 +391,11 @@ people.patch('/people/:actorId', async (c) => {
   if (body.data.role !== undefined) {
     return c.json({ error: { code: 'invalid', message: 'A workspace has one owner. Hand it over in the workspace’s settings.' } }, 400)
   }
-  const target = c.req.param('actorId')
-  if (target === ctx.actorId) {
+  /* An id, as Postgres reads it: compared as written, an owner's own id in
+     capitals was somebody else here and themselves to the database. */
+  const target = c.req.param('actorId').toLowerCase()
+  if (!AN_ID.test(target)) return c.json({ error: { code: 'not_found' } }, 404)
+  if (target === ctx.actorId.toLowerCase()) {
     return c.json({ error: { code: 'forbidden', message: 'You can’t change your own role or permissions.' } }, 403)
   }
 
@@ -370,6 +410,8 @@ people.patch('/people/:actorId', async (c) => {
         may_see_reports = ${'may_see_reports' in b ? (b.may_see_reports ?? null) : tx`may_see_reports`},
         may_connect_agents = coalesce(${b.may_connect_agents ?? null}::boolean, may_connect_agents)
       where workspace_id = ${ctx.workspaceId} and actor_id = ${target} and deleted_at is null
+        /* Never their own row, asked again where the ids are compared as ids. */
+        and actor_id <> ${ctx.actorId}
         /* Not an agent: what it may do is its connector's, not the owner's word. */
         and not exists (select 1 from agent g where g.actor_id = membership.actor_id)
       returning actor_id`
@@ -396,9 +438,11 @@ people.delete('/people/:actorId', async (c) => {
   if (!allow(ctx, 'people.role') || ctx.viaMcp || ctx.viaGithub || ctx.viaImport) {
     return c.json({ error: { code: 'forbidden' } }, 403)
   }
-  const target = c.req.param('actorId')
-  if (!/^[0-9a-f-]{36}$/i.test(target)) return c.json({ error: { code: 'not_found' } }, 404)
-  if (target === ctx.actorId) {
+  /* Lowercased, so the owner's own id in capitals is still themselves;
+     `remove_from_workspace` refuses it again, comparing uuids. */
+  const target = c.req.param('actorId').toLowerCase()
+  if (!AN_ID.test(target)) return c.json({ error: { code: 'not_found' } }, 404)
+  if (target === ctx.actorId.toLowerCase()) {
     return c.json({ error: { code: 'forbidden', message: 'You can’t remove yourself.' } }, 403)
   }
 

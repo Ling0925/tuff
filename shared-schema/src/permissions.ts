@@ -1448,11 +1448,13 @@ export function can(action: Action, input: PermissionInput): boolean {
     return role === 'member' && settings.who_sees_members === 'members'
   }
   /* Reports, the same shape: the owner always; anybody else as the owner
-     said about them, or else as the Members screen's switch says for
-     everybody. */
+     said about them, or else as they are answered about the Members
+     screen — which Reports followed before it had a right of its own, so
+     nobody's answer changed the day it did. */
   if (action === 'reports.read') {
     if (role === 'owner') return true
     if (input.maySeeReports != null) return input.maySeeReports && role === 'member'
+    if (input.maySeeMembers != null) return input.maySeeMembers && role === 'member'
     return role === 'member' && settings.who_sees_members === 'members'
   }
 

@@ -31,29 +31,57 @@ export const REPORTS = say('reports', 'REPORTS', {
   openCount: (n: number) => `${n} open`,
   showAll: (n: number) => `Show all ${n}`,
   showFewer: 'Show fewer',
+  workloadSay: (name: string, open: number, overdue: number) =>
+    overdue ? `${name} has the most open work: ${open}, ${overdue} overdue.` : `${name} has the most open work: ${open}.`,
+  nobodyBusy: 'Nobody has open work.',
+  /* Handing work out: the queue of what nobody has, a person's row
+     opened into their tasks, and what a drop says. */
+  queue: 'On nobody',
+  queueSay: (n: number) => (one(n) ? '1 open task has nobody on it.' : `${n} open tasks have nobody on them.`),
+  queueHint: 'Drag a task onto a person to assign it.',
+  theirTasks: (name: string) => `${name}’s open tasks`,
+  showTheirs: (name: string) => `Show ${name}’s tasks`,
+  hideTheirs: (name: string) => `Hide ${name}’s tasks`,
+  openPage: 'Open their page',
+  noneOnThem: (name: string) => `Nothing open on ${name}.`,
+  gaveTo: (name: string) => `Assigned to ${name}.`,
+  gaveToNobody: 'Now on nobody.',
+  undone: 'Undone.',
+  notGiven: 'Couldn’t assign it. Everything is back as it was.',
 
-  /* Done and added, eight weeks. */
-  weeks: 'Done and added',
-  weeksNote: 'Tasks a week, last 8 weeks',
+  /* Finished and new, a column each a week. */
+  weeks: 'Finished and new',
+  weeksNote: (n: number) => (one(n) ? 'Tasks this week' : `Tasks a week, last ${n} weeks`),
   done: 'Done',
-  added: 'Added',
+  added: 'New',
+  finished: 'Finished',
+  weeksSay: (done: number, added: number) => `Last 7 days: ${done} finished, ${added} new.`,
+  inflow: 'More is coming in than getting done.',
   weekOf: (from: string, to: string) => `${from} – ${to}`,
 
   /* Projects. */
   projects: 'Projects',
-  doneOf: (done: number, total: number) => `${done} of ${total}`,
+  doneOf: (done: number, total: number) => `${done} of ${total} done`,
   late: (n: number) => `${n} late`,
+  lateHead: 'Late',
   progressOf: (name: string, done: number, total: number, late: number) =>
     `${name}: ${done} of ${total} done${late ? `, ${late} late` : ''}`,
 
   /* The next two weeks' deadlines. */
   next: 'Next two weeks',
   allUpcoming: 'All upcoming',
-  other: 'Other',
   today: 'Today',
-  more: (n: number) => `+${n}`,
   dueOn: (n: number, day: string) => (one(n) ? `${day}: 1 due` : `${day}: ${n} due`),
   noDeadlines: 'Nothing is due in the next two weeks.',
+  nextSay: (n: number, week: number) =>
+    one(n)
+      ? week
+        ? '1 task due, this week.'
+        : '1 task due, after this week.'
+      : week === 0
+        ? `${n} tasks due, none this week.`
+        : `${n} tasks due, ${week} of them this week.`,
+  andMore: (n: number) => `and ${n} more`,
 
   /* The table each chart reads as to a screen reader. */
   person: 'Person',
@@ -71,6 +99,7 @@ export const REPORTS = say('reports', 'REPORTS', {
   listUpcoming: 'Upcoming',
   listUnassigned: 'Unassigned',
   listDone: 'Done in the last 7 days',
+  listDay: (day: string) => `Due ${day}`,
   close: 'Back to Reports',
   /* A list narrowed to one person or to nobody, and the way back to everyone. */
   assignedTo: (name: string) => `Assigned to ${name}`,
@@ -85,6 +114,7 @@ export const REPORTS = say('reports', 'REPORTS', {
   noneUpcoming: 'Nothing is due ahead.',
   noneUnassigned: 'Every open task has someone on it.',
   noneDone: 'Nothing was done in the last 7 days.',
+  noneDay: 'Nothing open is due that day.',
   noneForThem: (name: string) => `Nothing here is assigned to ${name}.`,
   loadMore: 'Load more',
   /* Under the title, for someone who may not see every project: the

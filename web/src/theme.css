@@ -499,21 +499,18 @@
    * The workload is one bar a person split by when the work is due:
    * overdue in the danger red, the status it is; this week in the accent,
    * later a lighter step of the same blue (an order, so one hue lighter);
-   * no date the quiet grey. The four projects of the next two weeks are
-   * Tuff's own tints, stepped into the band a mark needs and in an order
-   * where any two of them can sit side by side, which is the most four
-   * colours can do; a fifth project is Other, in the grey.
+   * no date the quiet grey. Finished and new are a pair of columns a
+   * week, the accent and an orange: blue and orange are the pair every
+   * kind of colour vision tells apart, and the grey they were first read
+   * as one series. The next two weeks are columns of the accent alone, a
+   * count a day with no series to tell apart.
    */
   --chart-overdue: var(--danger);
   --chart-week: var(--accent);
   --chart-later: #73a6ef;
   --chart-quiet: #aeaeb2;
-  --chart-1: #0a7fff;
-  --chart-2: #fc9405;
-  --chart-3: #30b0c7;
-  --chart-4: #ff2d55;
   --chart-done: var(--accent);
-  --chart-added: var(--ink-3);
+  --chart-added: #e08002;
   /*
    * A pull request's state, in GitHub's own colours.
    * Not the theme's: somebody who works in GitHub all day reads green as
@@ -1733,10 +1730,6 @@ html:lang(ko) {
      than lighter, as an order reads away from the ground here. */
   --chart-later: #256498;
   --chart-quiet: #636368;
-  --chart-1: #0a84ff;
-  --chart-2: #e08002;
-  --chart-3: #03abc2;
-  --chart-4: #d90466;
   --gh-open: #3fb950;
   --gh-merged: #ab7df8;
   --gh-closed: #f85149;

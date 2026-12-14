@@ -80,7 +80,7 @@ export function useAppState() {
      are read. Other lists wait for a press. */
   const reportsOpen = view === 'reports' && Boolean(me && reportsDoor(me.can))
   const reportsWhole = useWhole(
-    reportsOpen && beneath.view === 'reports' ? reportsReads(beneath.lens, beneath.who) : [],
+    reportsOpen && beneath.view === 'reports' ? reportsReads(beneath.lens, beneath.who, beneath.on, beneath.person) : [],
     reportsOpen,
   )
   const [rooms, setRooms] = useState<Room[]>([])
