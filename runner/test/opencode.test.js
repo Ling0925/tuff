@@ -12,6 +12,7 @@ import {
   acpArgv,
   acpEnv,
   acpIsolation,
+  acpServers,
   decide,
   OPENCODE_CONFIG,
   OPENCODE_NAME,
@@ -253,6 +254,31 @@ test('a server OpenCode would name like the agent’s Tuff or its own tools is r
   assert.deepEqual(acpIsolation({ cli: 'opencode', dir: work, server: 'https://t', home, env: {} }).refuse, [
     { why: 'prefix', names: ['Tuff'] },
   ])
+})
+
+test('Claude Code’s servers and plugins, which OpenCode never loads, do not stop an OpenCode run, as they still stop the others', () => {
+  const home = tmp()
+  const work = tmp()
+  /* Tuff's own Claude Code plugin is named `tuff`, and a person's Tuff in Claude Code is often `tuff-agent`: found in the first live run, where both refused every OpenCode run. */
+  writeFileSync(join(home, '.claude.json'), JSON.stringify({ mcpServers: { 'tuff-agent': { type: 'http', url: 'https://t/mcp' } } }))
+  mkdirSync(join(home, '.claude', 'plugins', 'cache', 'tuff', 'tuff', '1.0.0'), { recursive: true })
+  writeFileSync(
+    join(home, '.claude', 'plugins', 'cache', 'tuff', 'tuff', '1.0.0', '.mcp.json'),
+    JSON.stringify({ mcpServers: { tuff: { type: 'http', url: 'https://t/mcp' } } }),
+  )
+  const installPath = join(home, '.claude', 'plugins', 'cache', 'tuff', 'tuff', '1.0.0')
+  writeFileSync(join(home, '.claude', 'plugins', 'installed_plugins.json'), JSON.stringify({ plugins: { 'tuff@tuff': [{ installPath }] } }))
+  assert.deepEqual(
+    acpServers({ cli: 'cursor', dir: work, home, env: {} })
+      .servers.map((s) => s.name)
+      .sort(),
+    ['tuff', 'tuff-agent'],
+    'both are there to be found',
+  )
+  const oc = acpIsolation({ cli: 'opencode', dir: work, server: 'https://t', home, env: {} })
+  assert.deepEqual(oc.refuse, [])
+  assert.deepEqual(oc.ours, [])
+  assert.notDeepEqual(acpIsolation({ cli: 'cursor', dir: work, server: 'https://t', home, env: {} }).refuse, [], 'Cursor still counts them')
 })
 
 test('careful does not start while a config of the person’s allows a tool without asking', () => {

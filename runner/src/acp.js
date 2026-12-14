@@ -559,14 +559,17 @@ export function acpServers({ cli, dir, more = [], home = homedir(), env = {}, pl
   const out = []
   const unreadable = []
   const unsure = []
+  /* OpenCode loads its own config's servers and the ones handed to it over ACP, and no other
+     program's: neither Claude Code's, its plugins', Cursor's nor Grok Build's (the 1.19 and 2.5
+     sources). Counted for it, Tuff's own Claude Code plugin, named `tuff`, refused every OpenCode
+     run on a machine that has it — found in the first live run. */
+  if (cli === 'opencode') {
+    const got = opencodeServers({ dirs, home, env, ...(plists ? { plists } : {}) })
+    return { servers: got.servers, unreadable: got.unreadable, unsure: got.unsure ?? [] }
+  }
   for (const d of dirs) for (const [name, config] of claudeServers({ dir: d, home, env })) out.push({ name, config })
-  /* OpenCode's own are read for OpenCode: no other of these programs loads them. */
-  for (const got of [
-    cursorServers({ dirs, home }),
-    grokServers({ dirs, home, env }),
-    ...(cli === 'opencode' ? [opencodeServers({ dirs, home, env, ...(plists ? { plists } : {}) })] : []),
-    claudePluginServers({ home, env }),
-  ]) {
+  /* OpenCode's are not read for the others: none of them loads them. */
+  for (const got of [cursorServers({ dirs, home }), grokServers({ dirs, home, env }), claudePluginServers({ home, env })]) {
     out.push(...got.servers)
     unreadable.push(...got.unreadable)
     unsure.push(...(got.unsure ?? []))
