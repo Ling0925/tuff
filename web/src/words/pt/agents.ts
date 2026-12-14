@@ -215,7 +215,7 @@ export const AGENTS: Words<typeof en.AGENTS> = {
   runnerStepConnect: 'Conecte',
   runnerStepToken: 'Você recebe o token dele, mostrado uma única vez, e o comando a executar.',
   runnerStepRunHead: 'Execute o comando no seu computador',
-  runnerStepRun: 'Ele fica esperando trabalho. É preciso ter Claude Code, Codex, Grok Build ou Antigravity instalado.',
+  runnerStepRun: 'Ele fica esperando trabalho. É preciso ter Claude Code, Codex, Grok Build, Antigravity ou OpenCode instalado.',
   runnerStepGiveHead: 'Atribua uma tarefa a ele',
   runnerStepGive: 'Ele inicia a CLI dele para cada uma, e você vê as etapas na tarefa.',
   runnerCommand: 'Execute isto no seu computador',

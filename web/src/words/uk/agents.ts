@@ -212,7 +212,7 @@ export const AGENTS: Words<typeof en.AGENTS> = {
   runnerStepConnect: 'Підключіть',
   runnerStepToken: 'Ви отримаєте його токен, який показують один раз, і команду для запуску.',
   runnerStepRunHead: 'Запустіть команду на своєму комп’ютері',
-  runnerStepRun: 'Він чекає на роботу. Потрібно встановити Claude Code, Codex, Grok Build або Antigravity.',
+  runnerStepRun: 'Він чекає на роботу. Потрібно встановити Claude Code, Codex, Grok Build, Antigravity або OpenCode.',
   runnerStepGiveHead: 'Дайте йому завдання',
   runnerStepGive: 'Він запускає свій CLI для кожного завдання, а ви бачите кроки в завданні.',
   runnerCommand: 'Запустіть це на своєму комп’ютері',

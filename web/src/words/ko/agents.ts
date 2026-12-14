@@ -209,7 +209,7 @@ export const AGENTS: Words<typeof en.AGENTS> = {
   runnerStepConnect: '연결',
   runnerStepToken: '한 번만 표시되는 토큰과 실행할 명령을 받아요.',
   runnerStepRunHead: '내 컴퓨터에서 명령 실행',
-  runnerStepRun: '작업을 기다려요. Claude Code, Codex, Grok Build 또는 Antigravity가 설치되어 있어야 해요.',
+  runnerStepRun: '작업을 기다려요. Claude Code, Codex, Grok Build, Antigravity 또는 OpenCode가 설치되어 있어야 해요.',
   runnerStepGiveHead: '작업 맡기기',
   runnerStepGive: '작업마다 CLI를 실행하고, 작업에서 단계를 볼 수 있어요.',
   runnerCommand: '내 컴퓨터에서 실행하세요',

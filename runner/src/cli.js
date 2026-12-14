@@ -50,10 +50,10 @@ export const NAMES = ['claude', 'codex', 'agy', 'grok', 'cursor', 'opencode']
  * The CLIs a person is offered on the agent's page (`RUNNER_CLIS_OFFERED`
  * in the shared schema): while one of these is not here, or too old, the
  * runner looks again every minute, so one installed meanwhile is offered
- * without a restart. Cursor and OpenCode are opted into in the settings
- * file, and are not waited for.
+ * without a restart. Cursor is opted into in the settings file, and is not
+ * waited for.
  */
-export const LOOKED_FOR = ['claude', 'codex', 'grok', 'agy']
+export const LOOKED_FOR = ['claude', 'codex', 'grok', 'agy', 'opencode']
 
 /**
  * The file names each CLI goes by, when not its own name. Cursor's CLI is

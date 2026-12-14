@@ -156,12 +156,12 @@ export type RunnerCliName = z.infer<typeof RunnerCliName>
  * denied for the session. Cursor is driven over
  * ACP too but waits for a live run, and its own Tuff connection lives in the
  * Cursor app's storage, where the runner cannot see it ("ACP" there).
- * OpenCode is driven over ACP too, and waits for a live run as
- * Cursor does ("OpenCode" there). The
+ * OpenCode is driven over ACP too, and is offered from runner
+ * 0.8.0, after its first live run on 14 December 2026 ("OpenCode" there). The
  * runner ends a run of `gemini` with `cli_missing` — it takes no MCP server
  * for one run — so neither of those two is offered yet.
  */
-export const RUNNER_CLIS_OFFERED: readonly RunnerCliName[] = ['claude', 'codex', 'grok', 'agy']
+export const RUNNER_CLIS_OFFERED: readonly RunnerCliName[] = ['claude', 'codex', 'grok', 'agy', 'opencode']
 
 /** How hard an agent's CLI thinks — each CLI's own effort setting, mapped by the runner. None is the CLI's own. */
 export const AGENT_THINKING = ['low', 'medium', 'high', 'max'] as const

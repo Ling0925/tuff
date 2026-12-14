@@ -9,8 +9,8 @@ import { configPath, load, parseFlags, SettingsError } from './settings.js'
 export const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version
 
 export const HELP = `Tuff runner ${VERSION} — waits for work given to your Tuff agent and starts
-a fresh Claude Code, Codex, Grok Build, Cursor or Antigravity process on this
-machine for each piece.
+a fresh Claude Code, Codex, Grok Build, Cursor, Antigravity or OpenCode
+process on this machine for each piece.
 
   TUFF_TOKEN=tok_… npx -y @usetuff/runner
   TUFF_TOKEN=tok_… npx -y @usetuff/runner install

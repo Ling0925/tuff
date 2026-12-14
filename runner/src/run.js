@@ -632,9 +632,6 @@ export function chooseCli(run, settings, found = {}) {
   /* Cursor was not seen in a live run: only for somebody who said so in the settings file, never because the server asked. */
   if (name === 'cursor' && settings.experimental_cursor !== true)
     return { name, agent, cli: null, why: 'cli_missing', said: 'Cursor support is not finished yet' }
-  /* Nor OpenCode: built from its source and documentation, tried against the fake agent only. */
-  if (name === 'opencode' && settings.experimental_opencode !== true)
-    return { name, agent, cli: null, why: 'cli_missing', said: 'OpenCode support is not finished yet' }
   const c = found[name]
   if (!c || c.missing) return { name, agent, cli: null, why: 'cli_missing', said: `${PRODUCT[name]} is not on this machine` }
   if (c.broken) return { name, agent, cli: null, why: 'cli_broken', said: `${PRODUCT[name]} is on this machine but does not start` }

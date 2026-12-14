@@ -29,7 +29,7 @@ import {
   theirsOwn,
 } from '../src/acp.js'
 import { inventory } from '../src/capabilities.js'
-import { findCli } from '../src/cli.js'
+import { findCli, LOOKED_FOR } from '../src/cli.js'
 import { cliSession, KNOWN_CLIS, RUNS_CLIS } from '../src/fields.js'
 import { chooseCli, guardPaths } from '../src/run.js'
 import { load, parseFlags } from '../src/settings.js'
@@ -118,15 +118,15 @@ test('OpenCode’s command line is `opencode acp`; its own variables go, the run
   assert.ok(!acpEnv('grok', env).OPENCODE_CONFIG_CONTENT, 'OpenCode’s variables go from every ACP CLI')
 })
 
-test('OpenCode is not started unless the settings file says "experimental_opencode": true', () => {
+test('OpenCode starts when the agent is set to it, with no setting of its own — offered after its live run', () => {
   const found = { opencode: { path: '/x/opencode', version: '1.19.6' } }
-  const off = chooseCli(aRun({ agent: { cli: 'opencode' } }), { cli: 'claude' }, found)
-  assert.equal(off.why, 'cli_missing')
-  assert.match(off.said, /OpenCode support is not finished yet/)
+  assert.equal(chooseCli(aRun({ agent: { cli: 'opencode' } }), { cli: 'claude' }, found).why, null)
+  /* A settings file that still says "experimental_opencode" changes nothing. */
   assert.equal(chooseCli(aRun({ agent: { cli: 'opencode' } }), { cli: 'claude', experimental_opencode: true }, found).why, null)
+  assert.ok(LOOKED_FOR.includes('opencode'), 'looked for again while missing, as the other offered ones are')
 })
 
-test('the settings take --cli opencode, --opencode-path and "experimental_opencode"', () => {
+test('the settings take --cli opencode and --opencode-path', () => {
   const dir = tmp()
   const file = join(dir, 'runner.json')
   writeFileSync(file, JSON.stringify({ token: TOKEN, experimental_opencode: true, opencode_path: '/x/opencode' }))
@@ -134,7 +134,6 @@ test('the settings take --cli opencode, --opencode-path and "experimental_openco
   const s = at('--cli', 'opencode')
   assert.equal(s.cli, 'opencode')
   assert.equal(s.opencode_path, '/x/opencode')
-  assert.equal(s.experimental_opencode, true)
   assert.equal(at('--opencode-path', '/y/opencode').opencode_path, '/y/opencode')
 })
 

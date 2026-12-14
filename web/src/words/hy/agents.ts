@@ -212,7 +212,7 @@ export const AGENTS: Words<typeof en.AGENTS> = {
   runnerStepConnect: 'Միացրեք այն',
   runnerStepToken: 'Ստանում եք նրա թոքենը, որը ցույց է տրվում միայն մեկ անգամ, և գործարկելու հրամանը։',
   runnerStepRunHead: 'Գործարկեք հրամանը Ձեր համակարգչում',
-  runnerStepRun: 'Այն սպասում է աշխատանքի։ Անհրաժեշտ է տեղադրված Claude Code, Codex, Grok Build կամ Antigravity։',
+  runnerStepRun: 'Այն սպասում է աշխատանքի։ Անհրաժեշտ է տեղադրված Claude Code, Codex, Grok Build, Antigravity կամ OpenCode։',
   runnerStepGiveHead: 'Նշանակեք նրան առաջադրանք',
   runnerStepGive: 'Այն գործարկում է իր CLI-ը յուրաքանչյուրի համար, և Դուք տեսնում եք քայլերն առաջադրանքում։',
   runnerCommand: 'Գործարկեք սա Ձեր համակարգչում',

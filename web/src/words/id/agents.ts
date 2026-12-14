@@ -210,7 +210,7 @@ export const AGENTS: Words<typeof en.AGENTS> = {
   runnerStepConnect: 'Hubungkan',
   runnerStepToken: 'Anda mendapat tokennya, ditampilkan sekali, dan perintah untuk dijalankan.',
   runnerStepRunHead: 'Jalankan perintah di komputer Anda',
-  runnerStepRun: 'Runner menunggu pekerjaan. Claude Code, Codex, Grok Build, atau Antigravity harus sudah terinstal.',
+  runnerStepRun: 'Runner menunggu pekerjaan. Claude Code, Codex, Grok Build, Antigravity, atau OpenCode harus sudah terinstal.',
   runnerStepGiveHead: 'Berikan tugas',
   runnerStepGive: 'Runner menjalankan CLI-nya untuk setiap tugas, dan Anda melihat langkahnya di tugas.',
   runnerCommand: 'Jalankan ini di komputer Anda',

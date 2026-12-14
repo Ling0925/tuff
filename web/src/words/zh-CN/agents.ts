@@ -209,7 +209,7 @@ export const AGENTS: Words<typeof en.AGENTS> = {
   runnerStepConnect: '连接它',
   runnerStepToken: '你会得到它的令牌（只显示一次）和要运行的命令。',
   runnerStepRunHead: '在你的电脑上运行命令',
-  runnerStepRun: '它会等待工作。需要已安装 Claude Code、Codex、Grok Build 或 Antigravity。',
+  runnerStepRun: '它会等待工作。需要已安装 Claude Code、Codex、Grok Build、Antigravity 或 OpenCode。',
   runnerStepGiveHead: '给它分配任务',
   runnerStepGive: '它会为每个任务启动 CLI，你可以在任务上看到步骤。',
   runnerCommand: '在你的电脑上运行',

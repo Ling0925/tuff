@@ -238,7 +238,7 @@ export const AGENTS = say('agents', 'AGENTS', {
   runnerStepConnect: 'Connect',
   runnerStepToken: 'You get its token, shown once, and the command to run.',
   runnerStepRunHead: 'Run the command on your computer',
-  runnerStepRun: 'It waits for work. Claude Code, Codex, Grok Build or Antigravity needs to be installed.',
+  runnerStepRun: 'It waits for work. Claude Code, Codex, Grok Build, Antigravity or OpenCode needs to be installed.',
   runnerStepGiveHead: 'Give it a task',
   runnerStepGive: 'It starts its CLI for each one, and you see the steps on the task.',
   runnerCommand: 'Run this on your computer',

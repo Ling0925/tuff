@@ -288,7 +288,6 @@ export function runnerFor(tuff, { cli = 'claude', cliPath, dir = tmp(), settings
     opencode_path: cli === 'opencode' ? cliPath : null,
 
     experimental_cursor: cli === 'cursor',
-    experimental_opencode: cli === 'opencode',
     ...settings,
   }
   const runner = createRunner(s, {

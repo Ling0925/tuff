@@ -208,7 +208,7 @@ export const AGENTS: Words<typeof en.AGENTS> = {
   runnerStepConnect: 'Bağla',
   runnerStepToken: 'Bir kez gösterilen token’ını ve çalıştırılacak komutu alırsınız.',
   runnerStepRunHead: 'Komutu bilgisayarınızda çalıştırın',
-  runnerStepRun: 'İş bekler. Claude Code, Codex, Grok Build veya Antigravity kurulu olmalıdır.',
+  runnerStepRun: 'İş bekler. Claude Code, Codex, Grok Build, Antigravity veya OpenCode kurulu olmalıdır.',
   runnerStepGiveHead: 'Ona bir görev verin',
   runnerStepGive: 'Her görev için kendi CLI’ını başlatır; adımları görevde görürsünüz.',
   runnerCommand: 'Bunu bilgisayarınızda çalıştırın',

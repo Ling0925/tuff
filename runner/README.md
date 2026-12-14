@@ -2,8 +2,8 @@
 
 Runs your [Tuff](https://usetuff.com) agent on your own machine. It waits for
 work given to the agent — a task assigned to it, a mention, an answer to its
-question — and starts a fresh Claude Code, Codex, Grok Build, Cursor or
-Antigravity process for each piece. The runner itself has no model in it and spends no tokens while
+question — and starts a fresh Claude Code, Codex, Grok Build, Cursor, Antigravity or
+OpenCode process for each piece. The runner itself has no model in it and spends no tokens while
 it waits.
 
 ```
@@ -22,7 +22,7 @@ Node 20 or later. No dependencies. On a Mac and on Linux, `/bin/sh` and
 
 1. **Set the agent to be reached by a runner.** On the agent's page in Tuff,
    under "How it's reached", choose Runner. The page gives the token.
-2. **Install Claude Code, Codex, Grok Build or Cursor** on this machine,
+2. **Install Claude Code, Codex, Grok Build, Cursor or OpenCode** on this machine,
    signed in as you normally are.
 
 There is nothing to connect by hand. Each run is given its own connection
@@ -490,12 +490,10 @@ gives to Cursor ends `cli_missing`, *Cursor support is not finished yet*.
 Grok Build's `--reasoning-effort` tops out at `xhigh`, which `max` is
 sent as. It reports tokens and a cost; Cursor, what ACP's `usage` says.
 
-**OpenCode** (`opencode acp`) is started only with
-`"experimental_opencode": true` in the settings file, for the same
-reason: it was built from OpenCode's source and documentation (1.19 and
-2.5) and tried against a fake agent only. Otherwise a run the server
-gives to OpenCode ends `cli_missing`, *OpenCode support is not finished
-yet*. OpenCode allows every tool without asking unless a config says
+**OpenCode** (`opencode acp`) runs when the agent is set to it, as the
+others do. It was built from OpenCode's source and documentation (1.19
+and 2.5) and run live on OpenCode 1.19.6; OpenCode 2 has not been run
+yet. OpenCode allows every tool without asking unless a config says
 otherwise, so it is started with every `OPENCODE_*` variable of the
 machine's taken out and the runner's own config in
 `OPENCODE_CONFIG_CONTENT`, which outranks every config file of yours but
@@ -625,14 +623,15 @@ agent is not set to be reached by a runner on its page.
 ## Changes
 
 - **Unreleased** — OpenCode (`opencode acp`), driven over ACP like Grok
-  Build and Cursor, behind `"experimental_opencode": true` in the
-  settings file: the agent's Tuff handed in `session/new`, every tool
+  Build and Cursor, offered on the agent's page: the agent's Tuff handed in `session/new`, every tool
   asked about under the runner's own config, careful refused beside a
   config that lets a tool through or an *Always allow* OpenCode 2 saved,
   Code Mode off, OpenCode 1's server held to loopback with a password,
   the model and the effort on the session, tokens and a new session's
-  cost. `--cli opencode` and `--opencode-path`. Not run against OpenCode
-  itself yet.
+  cost. `--cli opencode` and `--opencode-path`; looked for again every
+  minute while missing, as the others the page offers are. Only
+  OpenCode's own MCP servers are counted for it, so Tuff's Claude Code
+  plugin no longer stops its runs. Run live on OpenCode 1.19.6.
 - **0.7.4** — On Windows, a path with a drive letter or a share is a
   path: Antigravity gets the folder that holds `tuff_agent` and the run's
   permission rules, the folders given beside the configured one reach

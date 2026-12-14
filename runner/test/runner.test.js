@@ -1410,17 +1410,18 @@ test('a search asked for again within the gap does nothing', async (t) => {
 test('while a CLI the page offers is missing, it is looked for every minute; once all are here, no more', async (t) => {
   const { bin, hellos, asked, probes } = await lookingAgain(t, { timings: { recheckEvery: 40 } })
   const first = asked()
-  await until(() => asked() >= first + 3, 5000, 'searches while Codex, Grok Build and Antigravity are missing')
+  await until(() => asked() >= first + 3, 5000, 'searches while Codex, Grok Build, Antigravity and OpenCode are missing')
   assert.deepEqual(hellos(), [['claude']], 'the same found, so no hello')
 
   stub(bin, 'codex', { version: 'codex-cli 0.52.0' })
   stub(bin, 'grok', { version: 'grok 1.0.95' })
   stub(bin, 'agy', { version: '1.5.21' })
-  await until(() => hellos().some((h) => h.includes('grok') && h.includes('codex') && h.includes('agy')), 5000, 'a hello with all four')
+  stub(bin, 'opencode', { version: '1.19.6' })
+  await until(() => hellos().some((h) => ['grok', 'codex', 'agy', 'opencode'].every((n) => h.includes(n))), 5000, 'a hello with all five')
   assert.ok(probes.at(-1).includes('grok'))
   const settled = asked()
   await new Promise((r) => setTimeout(r, 300))
-  assert.equal(asked(), settled, 'all four here: no search every minute')
+  assert.equal(asked(), settled, 'all five here: no search every minute')
   assert.equal(hellos().length, 2)
 })
 

@@ -120,8 +120,6 @@ export function load({ values = {}, env = process.env, home = env.HOME || homedi
     /* Cursor was not seen in a live run ('s second review, L8): the
        runner starts it only for somebody who said so in the settings file. */
     experimental_cursor: f.experimental_cursor === true,
-    /* Nor was OpenCode: the same, `"experimental_opencode": true`. */
-    experimental_opencode: f.experimental_opencode === true,
   }
 
   let url
