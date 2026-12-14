@@ -4331,6 +4331,17 @@ aside[data-moving] > [data-fluid] {
   --staged-ground: var(--n-2);
   --staged-group: #ffffff;
 }
+/*
+ * A quiet control on the page's own ground rather than on a panel. The
+ * dark ground and the dark control are one #111111, so the audit log's
+ * filters, which stand above its panel, had no shape at all: two words and
+ * two arrows. There they take the panel's grey, a step up from the ground,
+ * as the same control on a panel is a step down from it.
+ */
+:root[data-theme='dark'] [data-on-ground] {
+  --control: var(--card);
+}
+
 :root[data-theme='dark'] [data-staged] {
   --staged-ground: #0d0d0d;
   --staged-group: #1d1d1d;

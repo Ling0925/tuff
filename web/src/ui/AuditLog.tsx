@@ -302,7 +302,8 @@ export function AuditLog({
 
   return (
     <div data-audit-log>
-      <div className="flex flex-wrap items-center gap-2">
+      {/* On the page's own ground, not a panel: its selects take the panel's grey (`theme.css`, `data-on-ground`). */}
+      <div data-on-ground className="flex flex-wrap items-center gap-2">
         <Select
           label={W.kind}
           testId="audit-type"
