@@ -10,6 +10,16 @@ export function membersDoor(can: readonly string[]): boolean {
 }
 
 /**
+ * Whether somebody may open Reports. The Members
+ * screen's right and nothing else: how much is on each colleague is what
+ * that screen shows one person at a time. Not `agent.connect`, which opens
+ * Members for its Agents group alone.
+ */
+export function reportsDoor(can: readonly string[]): boolean {
+  return can.includes('members.read')
+}
+
+/**
  * Whether somebody is offered the workspace's sections of Settings.
  *
  * Only somebody who may change something there: its owner — the plan, the

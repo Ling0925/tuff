@@ -1098,12 +1098,14 @@ the maker is not on included, so a name taken by one of them steps aside to
 `website-2` and `WEB2` rather than failing (migration 100) — and **stable** —
 renaming a project does not move it. A slug worked out from the name every
 time it is read is not an address but a rendering of a name, and every link
-anybody sent would break the first time somebody fixed a typo in a title. Nine
+anybody sent would break the first time somebody fixed a typo in a title. Eleven
 names are refused, because they are the app's own screens at that level:
 `notifications`, `members`, `chat`, `settings`, `search`, `projects`, `more`
 (a phone's More tab), `admin` (the product's
-admin) and `account` (a person's own settings
-). The
+admin), `account` (a person's own settings
+), `instance` (your own server's owner
+) and `reports` (Reports,
+migration 496, which moved a project already called that to `reports-2`). The
 check is in the database, because the seed and the import write projects
 without going through an endpoint.
 
@@ -3659,7 +3661,7 @@ no query behind them, and an index nobody reads is a write nobody asked for.
 
 | Method | Path | Notes |
 | --- | --- | --- |
-| GET | `/api/overview?view=` | deadlines, overdue, unassigned, by_person, progress |
+| GET | `/api/overview` | Reports. `members.read`, the Members screen's right: never an agent, never a token made for some projects (`403`). Open work only: tasks, not steps (a step counts in its task), not finished, not in the bin, in a project not archived, in the bin or the sample; overdue is open and due before the reader's today. Read as the reader, so a project they are not on counts nowhere. `?view=` `people` (the default), `overdue`, `upcoming` or `unassigned` → `Report`. **people**: `{ view, people: [{ actor_id, name, agent, open, overdue }], unassigned: { open, overdue } }` — everybody joined in the workspace, by name, with nothing open too; an agent only while it holds open work; a task on two people counts for each. **overdue** (due before today), **upcoming** (due today or later) and **unassigned** (nobody on it): `{ view, tasks: [{ id, number, title, due_on, project_id, project_name, project_key, assignee_ids, icon, color }], next_cursor }`, by due day and then id, the undated last; `?limit=` (100, at most 500), `?cursor=` `<day>_<id>` (`infinity` for undated); `?who=<actor>` narrows overdue and upcoming to one person's. A view that is not one, `who` on people or unassigned or not an id, a cursor on people or malformed: `400 invalid`. The old `deadlines`, `by_person` and `progress` views are gone |
 | GET POST | `/api/time` | own hours, or anybody's with `time.any`. `GET` without `?project=` answers everybody's hours in every visible project only with `members.read`, and otherwise the asker's own . `GET` takes `?from=` and `?to=`, days (`YYYY-MM-DD`), both counted and either left out for an open end, compared with the day each entry was for (`spent_on`); a day that is not one, or `from` after `to`, `400 invalid`. Without them it answers every day, as it always did |
 | GET | `/api/time/entries` | one project's time log. `?project=` (required), `?from=`/`?to=` as `/api/time`, `?who=` an actor's entries only, `?limit=` (100, at most 500), `?cursor=`. `time.read` on the project (granted as `time.own` is, and to a read-only connection), which reads everybody's entries there, as a task's read does (`403`); a project not in the asker's sight `404`. → `TimeLogPage` — `{ entries, next_cursor }`, newest day first and then by id, cursor `<day>_<id>`; each entry `{ id, actor_id, actor_name, minutes, spent_on, note, task_id, task_number, task_title }` — `task_id` null for an hour on the project itself, `task_title` and `task_number` null for a task in the bin or out of sight. The first page (no `cursor`) also carries `people`, `[{ actor_id, actor_name, minutes }]` summed over the whole stretch whatever `who` says, the most first, and `minutes`, the stretch's total. Anything malformed `400 invalid` |
 | PATCH | `/api/time/:id` | your own, or anybody's with `time.any` (`403`); `404` for one removed or not the asker's to see. `{ minutes?, spent_on?, note? }` — minutes 1–1440, a `YYYY-MM-DD` day, a note up to 1000 (empty or `null` takes it off) → `{ ok }`. Logs `time.edit` on what it was spent on, `meta: { minutes, was_minutes?, spent_on?, was_spent_on?, noted? }` — only what changed beside `minutes`, and nothing when nothing did. The time spec |
@@ -3672,18 +3674,20 @@ no query behind them, and an index nobody reads is a write nobody asked for.
 | POST | `/api/projects/:id/copy` | a template is a snapshot of a project; `project.create`. Through a token, five copies an hour a token, then `429 rate_limited` with `Retry-After` |
 | POST | `/api/checkins/run` | what a timer calls; idempotent per day |
 
-**One endpoint, one screen.** Five questions of the same rows rather than four
+**One endpoint, one screen.** Four questions of the same rows rather than four
 sections of reporting — four endpoints would have become four screens, and the
-design is explicit that they are one.
+design is explicit that they are one. The screen is Reports, at `/:ws/reports`.
 
 Overdue means late **and still open**. Something finished late is history, not
 a problem, and counting it is how a dashboard becomes something nobody looks
 at. Unassigned is the work nobody has picked up, which is the thing that
 quietly does not happen.
 
-The whole screen is behind `activity.read`, the same permission that gates
-the feed, and it reaches only the projects the caller is on — the overview is
-a sum of what you can already open, never a window past it.
+The whole screen is behind `members.read`, the Members screen's right — how
+much is on each colleague is what that screen shows one person at a time, and
+an owner who keeps it to themselves keeps this too. It reaches only the
+projects the caller is on: Reports are a sum of what you can already open,
+never a window past it.
 
 A member logs their own hours; logging somebody else's needs `time.any`,
 because it is a claim about what another person did.

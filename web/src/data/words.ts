@@ -380,6 +380,8 @@ export const BAR = say('common', 'BAR', {
 /** The column down the side, and the screens it reaches. */
 export const PLACES = say('common', 'PLACES', {
   myTasks: 'My Tasks',
+  /* The open work of everybody, by person and by date. */
+  reports: 'Reports',
   members: 'People & Agents',
   project: 'Project',
   startAConversation: 'Start a conversation',

@@ -4,7 +4,7 @@ import { HostSignIn } from './app/hostSignIn.jsx'
 import { UndoToast } from './UndoToast.jsx'
 import { MorePage, PhoneTabs } from './PhoneTabs.jsx'
 import { Chats } from './chat/Chats.jsx'
-import { membersDoor } from '../data/doors.js'
+import { membersDoor, reportsDoor } from '../data/doors.js'
 import { PLACES } from '../data/words.js'
 import { APP as W } from '../words/app.js'
 import { api, AFTER_SIGN_IN, signOut, stored } from '../data/api.js'
@@ -17,6 +17,7 @@ import { Palette } from './Palette.jsx'
 import { NewDialog } from './New.jsx'
 import { roomCount } from './Sidebar.jsx'
 import { MyTasks, myTab } from './MyTasks.jsx'
+import { Reports } from './Reports.jsx'
 import { FirstProject } from './FirstProject.jsx'
 import { Projects } from './Projects.jsx'
 import { AddMembers } from './AddMembers.jsx'
@@ -81,6 +82,7 @@ export function App() {
     beneath,
     view,
     instanceWhole,
+    reportsWhole,
     rooms,
     setRooms,
     roomsNow,
@@ -760,6 +762,7 @@ export function App() {
                   <MorePage
                     workspace={me.workspace}
                     canPeople={membersDoor(me.can)}
+                    canReports={reportsDoor(me.can)}
                     stopped={Boolean(me.workspace.domain_stopped && me.can.includes('workspace.domain'))}
                     canMakeWorkspace={me.can.includes('workspace.create')}
                     runsIt={edition.admin?.may(me.can) === true}
@@ -833,6 +836,32 @@ export function App() {
                     onOpen={(projectId, taskId) => navigate({ view: 'projects', projectId, tool: 'tasks', objectId: taskId })}
                   />
                 )}
+
+                {view === 'reports' &&
+                  (reportsDoor(me.can) ? (
+                    /* The open work of everybody, by one lens.
+                       Drawn when that lens's answer is in, so it opens whole. */
+                    reportsWhole &&
+                    beneath.view === 'reports' && (
+                      <Reports
+                        lens={beneath.lens ?? 'people'}
+                        who={beneath.who}
+                        people={people}
+                        everywhere={me.role === 'owner'}
+                        onLens={(lens, who) =>
+                          navigate({ view: 'reports', ...(lens === 'people' ? {} : { lens }), ...(who ? { who } : {}) })
+                        }
+                        onPerson={(actorId) => navigate({ view: 'members', actorId })}
+                        onTask={(projectId, taskId) => navigate({ view: 'projects', projectId, tool: 'tasks', objectId: taskId })}
+                      />
+                    )
+                  ) : (
+                    /* Without the Members screen's right: the same nothing a
+                       wrong address gets, and no row to have come from. */
+                    <div data-reports-closed className="px-[var(--gutter)] py-6 text-ink-3">
+                      {W.nothingHere}
+                    </div>
+                  ))}
 
                 {view === 'chat' &&
                   (room ? (

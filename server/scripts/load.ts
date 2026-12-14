@@ -719,7 +719,14 @@ const budget: [string, number, () => Promise<unknown>][] = [
   ['a project’s Activity of documents, files only', 200, asked(`/activity?project=${big}&in=files`)],
   ['My tasks: given to me', 200, asked('/my/tasks?tab=assigned')],
   ['My tasks: what I touched', 200, asked('/my/tasks?tab=activity')],
+  /* Reports, each lens on its own: a thousand
+     people's open work counted across five hundred projects, and the three
+     lists' first pages. */
+  ['reports: open and overdue by person, a thousand of them', 200, asked('/overview?view=people')],
   ['overview: overdue across every project', 200, asked('/overview?view=overdue')],
+  ['reports: what is due next across every project', 200, asked('/overview?view=upcoming')],
+  ['reports: what nobody has across every project', 200, asked('/overview?view=unassigned')],
+  ['reports: one person’s overdue', 200, asked(`/overview?view=overdue&who=${me}`)],
   ['audit log: the newest page', 200, asked('/audit')],
   ['audit log: who was taken out', 200, asked('/audit?type=people')],
   ['audit log: rights, a page deep', 200, asked(`/audit?type=rights&cursor=${encodeURIComponent(`${deep}_00000000-0000-0000-0000-000000000000`)}`)],

@@ -8,88 +8,147 @@ import { allow, type AuthContext, allowIn } from '../auth/context.js'
 import { aiBudgetCrossed } from '../notify.js'
 import { record } from './activity.js'
 import { forbidden, missing } from './objects.js'
-import { COPIES_A_TOKEN_AN_HOUR, spendOn } from './limits.js'
+import { COPIES_A_TOKEN_AN_HOUR, pageSize, spendOn } from './limits.js'
 
 type Vars = { ctx: AuthContext }
 export const overview = new Hono<{ Variables: Vars }>()
 
 /**
- * One screen with a switchable view, not four sections of reporting.
+ * Reports — one screen with a switchable view, not four sections of
+ * reporting.
  *
- * Every view below answers from the same rows; what changes is the question.
- * Four separate endpoints would have become four screens, and the design is
- * explicit that they are one.
+ * Every lens below answers from the same rows, the open tasks of the
+ * workspace; what changes is the question. Four endpoints would have become
+ * four screens, and the design is explicit that they are one.
  *
- * A client never reaches this: `activity.read` is the same permission that
- * gates the feed, because "what is late across the company" is exactly the
- * kind of thing an outside party should not be reading.
+ * Behind `members.read`, the Members screen's right: how much is on each
+ * colleague is the same thing that screen shows one person at a time, and
+ * the owner who keeps that screen to themselves keeps this one too. Never an
+ * agent's and never a token made for some projects — both are in `can()`.
+ *
+ * The rows are the reader's: the query runs as them under row-level
+ * security, so a project they are not on adds nothing to anybody's count.
+ * Reports are a sum of what the reader can already open, never a window
+ * past it.
  */
+export const LENSES = ['people', 'overdue', 'upcoming', 'unassigned'] as const
+type Lens = (typeof LENSES)[number]
+
+/** `<day>_<id>`, a task lens's cursor: the last row's due day — `infinity`
+    for one with none — and its id. */
+function lensCursor(raw: string): { day: string; id: string } | null {
+  const [day, id, ...rest] = raw.split('_')
+  if (rest.length || !day || !id) return null
+  /* Year 0 is a date to ISO and not to Postgres, which would answer 500. */
+  if (day !== 'infinity' && (!z.iso.date().safeParse(day).success || day.startsWith('0000'))) return null
+  return z.uuid().safeParse(id).success ? { day, id } : null
+}
+
 overview.get('/overview', async (c) => {
   const ctx = c.get('ctx')
-  if (!allow(ctx, 'activity.read')) return c.json(forbidden, 403)
+  if (!allow(ctx, 'members.read')) return c.json(forbidden, 403)
 
-  const view = c.req.query('view') ?? 'deadlines'
+  const view = (c.req.query('view') ?? 'people') as Lens
+  const who = c.req.query('who')
+  const rawCursor = c.req.query('cursor')
+  const cursor = rawCursor === undefined ? null : lensCursor(rawCursor)
+  if (
+    !LENSES.includes(view) ||
+    (who !== undefined && (view === 'people' || view === 'unassigned' || !z.uuid().safeParse(who).success)) ||
+    (rawCursor !== undefined && (view === 'people' || !cursor))
+  )
+    return c.json({ error: { code: 'invalid' } }, 400)
+  const limit = pageSize(c.req.query('limit'), 100, 500)
 
-  const data = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
-    switch (view) {
-      case 'overdue':
-        return tx`
-          select t.id, t.title, t.due_on, t.project_id, p.name as project_name,
-                 t.assignee_id, t.assignee_ids
-          from task t join project p on p.id = t.project_id
-          where t.workspace_id = ${ctx.workspaceId}
-            and t.deleted_at is null and t.completed_at is null
-            and t.due_on is not null and t.due_on < ${todayFor(tx, ctx.actorId)}
-          order by t.due_on limit 200`
+  return withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
+    const today = () => todayFor(tx, ctx.actorId)
+    /* Open work: not finished, not in the bin, in a project that is not put
+       away or in the bin, and not the sample, which is nobody's work. And a
+       task, not a step: a step is part of the task it sits under and counts
+       there, as a project's progress counts it (`progress.md`) — counted
+       again it would make one late task three, and a step nobody took under
+       a task somebody owns would read as work nobody has. */
+    const openWork = (also = tx``) => tx`
+      task t join project p on p.id = t.project_id
+        and p.archived_at is null and p.deleted_at is null and not p.sample
+      ${also}
+      where t.workspace_id = ${ctx.workspaceId} and t.deleted_at is null and t.completed_at is null
+        and t.parent_id is null`
 
-      case 'unassigned':
-        // Work nobody has picked up is the thing that quietly does not happen.
-        return tx`
-          select t.id, t.title, t.due_on, t.project_id, p.name as project_name
-          from task t join project p on p.id = t.project_id
-          where t.workspace_id = ${ctx.workspaceId}
-            and t.deleted_at is null and t.completed_at is null
-            and t.assignee_ids = '{}'
-          order by t.created_at desc limit 200`
-
-      case 'by_person':
-        return tx`
-          select a.id as actor_id, a.name,
-                 count(*) filter (where t.completed_at is null) as open,
-                 count(*) filter (where t.completed_at is null
-                                    and t.due_on < ${todayFor(tx, ctx.actorId)}) as overdue
-          from actor a
-          join task t on t.assignee_ids @> array[a.id] and t.deleted_at is null
-           and t.workspace_id = ${ctx.workspaceId}
-          group by a.id, a.name
-          order by open desc`
-
-      case 'progress':
-        // The curve is a field on the list with a history, so "where is this"
-        // is answered by the position somebody set, not inferred from counts.
-        return tx`
-          select l.id, l.name, l.progress, l.project_id, p.name as project_name,
-                 count(t.id) filter (where t.completed_at is null) as open,
-                 count(t.id) as total
-          from task_list l
-          join project p on p.id = l.project_id
-          left join task t on t.list_id = l.id and t.deleted_at is null
-          where l.deleted_at is null
-          group by l.id, l.name, l.progress, l.project_id, p.name
-          order by p.name, l.sort_key limit 200`
-
-      default:
-        // Deadlines across every project on one timeline.
-        return tx`
-          select t.id, t.title, t.due_on, t.starts_at, t.ends_at,
-                 t.project_id, p.name as project_name, t.assignee_id, t.assignee_ids
-          from task t join project p on p.id = t.project_id
-          where t.deleted_at is null and t.completed_at is null
-            and (t.due_on is not null or t.starts_at is not null)
-          order by coalesce(t.starts_at::date, t.due_on) limit 200`
+    if (view === 'people') {
+      /*
+       * Everybody in the workspace, whether or not anything is on them —
+       * who is free is half of what a manager opens this for — and an
+       * agent only when it holds open work. Read whole, as `GET /people`
+       * is: the roll-up is one row a member, not a list that grows.
+       */
+      const [rows, [nobody]] = await Promise.all([
+        tx<{ actor_id: string; name: string; agent: boolean; open: number; overdue: number }[]>`
+          with mine as (
+            select a.id, count(*)::int as open,
+                   count(*) filter (where t.due_on < ${today()})::int as overdue
+            from ${openWork(tx`cross join lateral unnest(t.assignee_ids) a(id)`)}
+            group by 1
+          )
+          select m.actor_id, a.name,
+                 exists (select 1 from agent g where g.actor_id = m.actor_id and g.deleted_at is null) as agent,
+                 coalesce(mine.open, 0) as open, coalesce(mine.overdue, 0) as overdue
+          from membership m
+          join actor a on a.id = m.actor_id
+          left join mine on mine.id = m.actor_id
+          where m.workspace_id = ${ctx.workspaceId} and m.deleted_at is null and m.joined_at is not null
+            and not page_actor(m.actor_id)
+            and (mine.open is not null
+                 or not exists (select 1 from agent g where g.actor_id = m.actor_id and g.deleted_at is null))
+          order by lower(a.name), m.actor_id`,
+        tx<{ open: number; overdue: number }[]>`
+          select count(*)::int as open, count(*) filter (where t.due_on < ${today()})::int as overdue
+          from ${openWork()} and t.assignee_ids = '{}'`,
+      ])
+      return c.json({ view, people: rows, unassigned: nobody ?? { open: 0, overdue: 0 } })
     }
+
+    /* The three lists of tasks, by due day and then by id, a page at a time;
+       the undated last, as `infinity`. */
+    const key = tx`coalesce(t.due_on, 'infinity'::date)`
+    const which =
+      view === 'overdue'
+        ? tx`and t.due_on < ${today()}`
+        : view === 'upcoming'
+          ? tx`and t.due_on >= ${today()}`
+          : /* As `task_unassigned_in` is written, so it is used. */
+            tx`and t.assignee_ids = '{}'`
+    const rows = await tx<
+      {
+        id: string
+        number: number
+        title: string
+        due_on: string | null
+        project_id: string
+        project_name: string
+        project_key: string
+        assignee_ids: string[]
+        icon: string | null
+        color: string | null
+        day: string
+      }[]
+    >`
+      select t.id, t.number, t.title, t.due_on, t.project_id,
+             p.name as project_name, p.key as project_key, t.assignee_ids,
+             l.icon, l.color, ${key}::text as day
+      from ${openWork(tx`left join task_list l on l.id = t.list_id`)} ${which}
+      ${who ? tx`and t.assignee_ids @> array[${who}]::uuid[]` : tx``}
+      ${cursor ? tx`and (${key}, t.id) > (${cursor.day}::date, ${cursor.id}::uuid)` : tx``}
+      order by ${key}, t.id
+      limit ${limit + 1}`
+    const page = rows.slice(0, limit)
+    const last = page[page.length - 1]
+    return c.json({
+      view,
+      tasks: page.map(({ day: _day, ...t }) => t),
+      next_cursor: rows.length > limit && last ? `${last.day}_${last.id}` : null,
+    })
   })
-  return c.json({ view, rows: data })
 })
 
 /* -------------------------------------------------------------- the hours */

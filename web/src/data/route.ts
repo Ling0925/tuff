@@ -68,6 +68,12 @@ export type Route =
     }
   | { view: 'search'; q?: string }
   | { view: 'notifications' }
+  /**
+   * Reports — the open work of everybody across every project, by one of
+   * its lenses; the reports spec. People when `lens` is absent; `who`
+   * narrows Overdue or Upcoming to one person's.
+   */
+  | { view: 'reports'; lens?: ReportLens; who?: string }
   | {
       view: 'members'
       actorId?: string
@@ -225,9 +231,9 @@ function timeSpanSaid(t: TimeSpan): string {
 }
 
 /**
- * The ten names the app uses where a project's would go.
+ * The eleven names the app uses where a project's would go.
  *
- * `is_a_screen` in the database holds the same ten and refuses them as
+ * `is_a_screen` in the database holds the same eleven and refuses them as
  * slugs, because the seed and the import write projects without going
  * through an endpoint. Neither list is allowed to grow alone.
  */
@@ -253,7 +259,16 @@ const sharedOf = (q: URLSearchParams): SharedKind => {
 }
 const sharedSaid = (k: SharedKind) => `/shared${k === 'media' ? '' : `?kind=${k}`}`
 
-const SCREENS = ['notifications', 'members', 'chat', 'settings', 'search', 'projects', 'more', 'admin', 'account', 'instance']
+/**
+ * Reports' lenses, in the order its control draws them — the words in
+ * `?view=`, never translated. People, the first, says nothing.
+ */
+export const REPORT_LENSES = ['people', 'overdue', 'upcoming', 'unassigned'] as const
+export type ReportLens = (typeof REPORT_LENSES)[number]
+/** The lenses that are lists of tasks, and so can be narrowed to one person. */
+export const lensNarrows = (lens: ReportLens | undefined): boolean => lens === 'overdue' || lens === 'upcoming'
+
+const SCREENS = ['notifications', 'members', 'chat', 'settings', 'search', 'projects', 'more', 'admin', 'account', 'instance', 'reports']
 /** The new-task window's word in an address. */
 const NEW = 'new'
 
@@ -451,10 +466,24 @@ export function parse(url: string): Route {
      First and alone, where no workspace can be called `new`; after a
      workspace it would be a project's name, which `new` may be. */
   if (one === NEW && !two) return { view: 'my', making: askedOf(q) }
+  /* A link from before `reports` was a screen, into a project that was
+     called that: migration 496 moved it to `reports-2`, and Reports has no
+     path under it, so anything after `/reports/` is that project's. */
+  if (one && !SCREENS.includes(one) && one !== NEW && two === 'reports' && three)
+    return parse(`/${one}/reports-2/${u.pathname.split('/').slice(3).join('/')}${u.search}${u.hash}`)
   const [a, b, c, d] = SCREENS.includes(one ?? '') ? [one, two, three, four] : [two, three, four, five]
 
   if (a === 'search') return { view: 'search', ...(q.get('q') ? { q: q.get('q')! } : {}) }
   if (a === 'notifications') return { view: 'notifications' }
+  /* A lens that is not one is People, and a person only where the lens is a
+     list that can be narrowed to them: a parameter that means nothing where
+     it lands is not carried. */
+  if (a === 'reports') {
+    const asked = q.get('view') ?? ''
+    const lens = (REPORT_LENSES as readonly string[]).includes(asked) && asked !== 'people' ? (asked as ReportLens) : undefined
+    const who = q.get('who') ?? ''
+    return { view: 'reports', ...(lens ? { lens } : {}), ...(lensNarrows(lens) && AN_ACTOR.test(who) ? { who } : {}) }
+  }
   /* The agents' tab; an agent opened has the address a person has. */
   if (a === 'members' && b === 'agents') return { view: 'members', agents: true }
   /* `?tab=` belongs to the one opened, and travels nowhere else. */
@@ -630,6 +659,13 @@ export function format(r: Route): string {
       return r.q ? `${here}/search?q=${encodeURIComponent(r.q)}` : `${here}/search`
     case 'notifications':
       return `${here}/notifications`
+    case 'reports': {
+      const q = new URLSearchParams()
+      if (r.lens && r.lens !== 'people') q.set('view', r.lens)
+      if (r.who && lensNarrows(r.lens)) q.set('who', r.who)
+      const said = q.toString()
+      return `${here}/reports${said ? `?${said}` : ''}`
+    }
     case 'members':
       /* An agent's tab, and only one that is not the default. */
       if (r.actorId) return `${here}/members/${r.actorId}${r.tab && r.tab !== 'overview' ? `?tab=${encodeURIComponent(r.tab)}` : ''}`

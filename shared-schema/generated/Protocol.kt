@@ -627,6 +627,15 @@ data class Contract (
     @SerialName("RepeatAt")
     val repeatAt: RepeatAt? = null,
 
+    @SerialName("Report")
+    val report: Report? = null,
+
+    @SerialName("ReportPerson")
+    val reportPerson: ReportPerson? = null,
+
+    @SerialName("ReportTask")
+    val reportTask: ReportTask? = null,
+
     @SerialName("Rewait")
     val rewait: Rewait? = null,
 
@@ -5501,6 +5510,68 @@ data class RepeatAt (
     val wait: Long? = null,
     val zone: String
 )
+
+@Serializable
+data class Report (
+    @SerialName("next_cursor")
+    val nextCursor: String? = null,
+
+    val people: List<ReportPerson>? = null,
+    val tasks: List<ReportTask>? = null,
+    val unassigned: Unassigned? = null,
+    val view: View
+)
+
+@Serializable
+data class ReportPerson (
+    @SerialName("actor_id")
+    val actorID: String,
+
+    val agent: Boolean,
+    val name: String,
+    val open: Long,
+    val overdue: Long
+)
+
+@Serializable
+data class ReportTask (
+    @SerialName("assignee_ids")
+    val assigneeIDS: List<String>,
+
+    val color: String? = null,
+
+    @SerialName("due_on")
+    val dueOn: String? = null,
+
+    val icon: String? = null,
+    val id: String,
+    val number: Long,
+
+    @SerialName("project_id")
+    val projectID: String,
+
+    @SerialName("project_key")
+    val projectKey: String,
+
+    @SerialName("project_name")
+    val projectName: String,
+
+    val title: String
+)
+
+@Serializable
+data class Unassigned (
+    val open: Long,
+    val overdue: Long
+)
+
+@Serializable
+enum class View(val value: String) {
+    @SerialName("overdue") Overdue("overdue"),
+    @SerialName("people") People("people"),
+    @SerialName("unassigned") Unassigned("unassigned"),
+    @SerialName("upcoming") Upcoming("upcoming");
+}
 
 @Serializable
 data class Rewait (

@@ -2710,6 +2710,48 @@ export const TimeLogPage = z.object({
 export type TimeLogEntry = z.infer<typeof TimeLogEntry>
 export type TimeLogPage = z.infer<typeof TimeLogPage>
 
+/**
+ * Reports — `GET /api/overview`. One answer for
+ * the four lenses: `people` and `unassigned` for the people lens, `tasks`
+ * and `next_cursor` for the other three.
+ */
+/** One person's open work across every project the reader can see. */
+export const ReportPerson = z.object({
+  actor_id: Uuid,
+  name: z.string(),
+  /** An agent, listed only while it holds open work. */
+  agent: z.boolean(),
+  open: z.number().int(),
+  /** Open and due before the reader's today. */
+  overdue: z.number().int(),
+})
+/** One open task in a lens's list. */
+export const ReportTask = z.object({
+  id: Uuid,
+  number: z.number().int(),
+  title: z.string(),
+  /** `YYYY-MM-DD`, or null for undated — only in Unassigned. */
+  due_on: z.string().nullable(),
+  project_id: Uuid,
+  project_name: z.string(),
+  project_key: z.string(),
+  assignee_ids: z.array(Uuid),
+  /** The mark of the list it is in. */
+  icon: z.string().nullable().optional(),
+  color: z.string().nullable().optional(),
+})
+export const Report = z.object({
+  view: z.enum(['people', 'overdue', 'upcoming', 'unassigned']),
+  people: z.array(ReportPerson).optional(),
+  /** The open work nobody has, counted as a person's is. */
+  unassigned: z.object({ open: z.number().int(), overdue: z.number().int() }).optional(),
+  tasks: z.array(ReportTask).optional(),
+  next_cursor: z.string().nullable().optional(),
+})
+export type ReportPerson = z.infer<typeof ReportPerson>
+export type ReportTask = z.infer<typeof ReportTask>
+export type Report = z.infer<typeof Report>
+
 /** AI spend summed by project, person and client — `GET /api/spend`, or one
     project's with `?project=`. */
 export const SpendByPerson = z.object({

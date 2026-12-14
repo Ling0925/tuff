@@ -1,6 +1,6 @@
 import { Fragment, useLayoutEffect, useRef, useState } from 'react'
-import { membersDoor } from '../data/doors.js'
-import { warm, membersReads } from '../data/ahead.js'
+import { membersDoor, reportsDoor } from '../data/doors.js'
+import { warm, membersReads, reportsReads } from '../data/ahead.js'
 import { readPutAway } from './Projects.jsx'
 import { BAR, HEADS, MAKE, PLACES, SAYS, dayMonth, weekday } from '../data/words.js'
 import { CHANNELS as CH } from '../words/channels.js'
@@ -21,6 +21,7 @@ import { StarCard } from './StarCard.jsx'
 
 export type View =
   | 'my'
+  | 'reports'
   | 'projects-all'
   | 'search'
   | 'notifications'
@@ -528,6 +529,28 @@ export function Sidebar({
             on={view === 'my'}
             onClick={() => leaving(onView)('my')}
           />
+          {/* What is on everybody, right under what is on you — the same
+            question asked of the team, by decision of 14
+            December 2026. The Members screen's right, so the same people
+            have both doors. */}
+          {reportsDoor(can) && (
+            <Item
+              testId="nav-reports"
+              glyph={
+                shut ? (
+                  <Tile>
+                    <Icon name="chart" size={18} />
+                  </Tile>
+                ) : (
+                  <Icon name="chart" />
+                )
+              }
+              label={PLACES.reports}
+              on={view === 'reports'}
+              onNear={() => warm(reportsReads())}
+              onClick={() => leaving(onView)('reports')}
+            />
+          )}
           {/* The screen, not the people: `members.read` is the fourth switch,
             and who is in the workspace is still in every picker.
             Somebody who may connect agents

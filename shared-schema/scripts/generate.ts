@@ -348,6 +348,10 @@ const RESPONSES: Record<string, z.ZodType> = {
   TimeLogEntry: S.TimeLogEntry,
   TimeLogPerson: S.TimeLogPerson,
   TimeLogPage: S.TimeLogPage,
+  // Reports.
+  ReportPerson: S.ReportPerson,
+  ReportTask: S.ReportTask,
+  Report: S.Report,
   SpendList: S.SpendList,
   PostInProject: S.PostInProject,
   PostPage: S.PostPage,

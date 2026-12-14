@@ -66,6 +66,7 @@ sure. A language after these adds its column here before its words.
 | Invite · Invitation | Inviter · Invitation | Convidar · Convite | Invitar · Invitación | Asana | Asana, Slack | Slack, Asana |
 | Project · Projects | Projet · Projets | Projeto · Projetos | Proyecto · Proyectos | all | all | all |
 | My Tasks | Mes tâches | Minhas tarefas | Mis tareas | Asana | Asana | Asana |
+| Reports (the place) | Rapports | Relatórios | Informes | Jira, Microsoft | Jira, Microsoft | Jira, Microsoft |
 | Task · Sub-task | Tâche · Sous-tâche | Tarefa · Subtarefa | Tarea · Subtarea | Asana, Todoist | Asana, Todoist | Asana |
 | Assignee · Assign · Unassigned | Responsable · Attribuer · Non attribuée | Responsável · Atribuir · Sem responsável | Responsable · Asignar · Sin asignar | Asana, Todoist, Microsoft | Asana | Asana |
 | Subscribe / Unsubscribe · Subscribed | Suivre / Ne plus suivre · Suivie | Seguir / Deixar de seguir · Seguindo | Seguir / Dejar de seguir · Siguiendo | Slack, Asana | Asana, Slack | Asana, Slack |
@@ -148,6 +149,7 @@ Portuguese and Spanish, these wait for a native speaker's reading.
 | Invite · Invitation | Undang · Undangan | 초대 · 초대장 | 邀请 · 邀请 | 邀請 · 邀請 | Slack, Asana |
 | Project · Projects | Proyek | 프로젝트 | 项目 | 專案 | Asana, Microsoft |
 | My Tasks | Tugas saya | 내 작업 | 我的任务 | 我的任務 | Asana |
+| Reports (the place) | Laporan | 보고서 | 报表 | 報表 | Jira, Microsoft |
 | Task · Sub-task | Tugas · Subtugas | 작업 · 하위 작업 | 任务 · 子任务 | 任務 · 子任務 | Asana, Microsoft Planner |
 | Assignee · Assign · Unassigned | Penerima tugas · Tugaskan · Belum ditugaskan | 담당자 · 담당자 지정 · 담당자 없음 | 负责人 · 分配 · 未分配 | 負責人 · 指派 · 未指派 | Asana, Feishu, Microsoft |
 | Subscribe / Unsubscribe · Subscribed | Ikuti / Berhenti mengikuti · Mengikuti | 팔로우 / 팔로우 취소 · 팔로우 중 | 关注 / 取消关注 · 已关注 | 追蹤 / 取消追蹤 · 追蹤中 | Slack, Asana |
@@ -306,6 +308,7 @@ Asana and Telegram decided.
 | Invite · Invitation | Invita · Invito | Пригласить · Приглашение | Запросити · Запрошення | Davet et · Davet |
 | Project · Projects | Progetto · Progetti | Проект · Проекты | Проєкт · Проєкти | Proje · Projeler |
 | My Tasks | Le mie attività | Мои задачи | Мої завдання | Görevlerim |
+| Reports (the place) | Report | Отчёты | Звіти | Raporlar |
 | Task · Sub-task | Attività · Sottoattività | Задача · Подзадача | Завдання · Підзавдання | Görev · Alt görev |
 | Assignee · Assign · Unassigned | Assegnatario · Assegna · Non assegnata | Исполнитель · Назначить · Без исполнителя | Виконавець · Призначити · Без виконавця | Atanan kişi · Ata · Atanmamış |
 | Subscribe / Unsubscribe · Subscribed | Segui / Non seguire più · Seguita | Подписаться / Отписаться · Вы подписаны | Підписатися / Відписатися · Ви підписані | Takip et / Takibi bırak · Takip ediliyor |
@@ -565,6 +568,7 @@ coined one. Like the others, it waits for a native speaker's reading.
 | Invite · Invitation | Հրավիրել · Հրավեր | Google, Telegram |
 | Project · Projects | Նախագիծ · Նախագծեր | Microsoft |
 | My Tasks | Իմ առաջադրանքները | Google Tasks |
+| Reports (the place) | Հաշվետվություններ | — |
 | Task · Sub-task | Առաջադրանք · Ենթաառաջադրանք | Google Tasks, Microsoft To Do |
 | Assignee · Assign · Unassigned | Պատասխանատու · Նշանակել · Առանց պատասխանատուի | Google Docs (assign) |
 | Subscribe / Unsubscribe · Subscribed | Հետևել / Չհետևել · Հետևում եք | Facebook |

@@ -136,5 +136,10 @@ export const membersReads = (can: string[]) => [
   ...(membersDoor(can) ? ['/agents'] : []),
   ...(can.includes('people.invite') ? ['/invites'] : []),
 ]
+/* Reports opens on People, or on the lens its address asks for — read on
+   the way to its row, so it is drawn whole. */
+export const reportsReads = (lens = 'people', who?: string) => [
+  lens === 'people' ? '/overview' : `/overview?view=${lens}${who && (lens === 'overdue' || lens === 'upcoming') ? `&who=${who}` : ''}`,
+]
 /* Your own server's owner screen. */
 export const instanceReads = ['/instance']

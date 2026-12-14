@@ -197,9 +197,8 @@ function calendarAhead(tab: MyTab, again: boolean): Promise<unknown> {
  * overdue" could not be sent to anybody, reloaded into, or left by pressing
  * back.
  *
- * `/api/overview` is still there and still tested; the screen it belongs to
- * is stage 6 in the design and will come back with a row and an address of
- * its own.
+ * It came back as a screen of its own, Reports, with its row under this
+ * one and its address at `/reports`.
  */
 export function MyTasks({
   tab,

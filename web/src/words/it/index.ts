@@ -67,6 +67,7 @@ import * as push from './push.js'
 import * as pushOffer from './pushOffer.js'
 import * as remind from './remind.js'
 import * as repeat from './repeat.js'
+import * as reports from './reports.js'
 import * as rights from './rights.js'
 import * as runWindow from './runWindow.js'
 import * as runs from './runs.js'
@@ -164,6 +165,7 @@ const words: Dictionary = {
   pushOffer,
   remind,
   repeat,
+  reports,
   rights,
   runWindow,
   runs,
