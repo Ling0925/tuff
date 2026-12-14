@@ -126,6 +126,8 @@ export const APP = say('app', 'APP', {
   /* A sign-in on a new device, told to the others — docs/specs/new-sign-in.md. */
   newSignIn: 'New sign-in',
   newSignInTitle: 'New sign-in to your account',
+  calendarLinkMade: 'Calendar link made',
+  calendarLinkStopped: 'Calendar link stopped',
   notMe: 'This wasn’t me',
   wasMe: 'It was me',
   /* The inbox's two views. */

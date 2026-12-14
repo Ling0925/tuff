@@ -221,6 +221,8 @@ export const SENT_PT: Sent = {
     unsent: 'Mensagem não enviada',
     deploy_failed: 'Falha no deploy',
     signed_in: 'Novo login',
+    calendar_link_made: 'Link do calendário criado',
+    calendar_link_stopped: 'Link do calendário desativado',
     aMessage: 'Uma mensagem',
     something: 'Sem título',
   },
@@ -233,6 +235,22 @@ export const SENT_PT: Sent = {
     what: (where: string, when: string) => `Sua conta do Tuff foi acessada em ${where}, ${when}.`,
     then: 'Se foi você, não precisa fazer nada. Se não foi, encerre a sessão nesse dispositivo em Conta e altere sua senha.',
     review: 'Ver dispositivos',
+  },
+  calendarLink: {
+    madeLine: 'Um link privado para suas tarefas e eventos foi criado. Não foi você? Desative-o em Configurações › Calendário.',
+    unreadLine: 'Nenhum calendário o leu em 90 dias, então ele foi desativado. Gere um novo link em Configurações › Calendário.',
+    signedOutLine: 'Sair de todos os dispositivos o desativou. Gere um novo link em Configurações › Calendário.',
+    madeSubject: 'Um link de calendário foi criado para sua conta Tuff',
+    madeWhat:
+      'Um link de calendário privado para suas tarefas e eventos do Tuff acabou de ser criado. Qualquer pessoa com o link pode ver os títulos e as datas deles.',
+    madeThen: 'Se não foi você, desative-o em Configurações › Calendário e saia dos seus outros dispositivos.',
+    stoppedSubject: 'Seu link de calendário do Tuff foi desativado',
+    stoppedUnread:
+      'Nenhum calendário leu seu link de calendário do Tuff em 90 dias, então ele foi desativado. Seu app de calendário não vai mais receber novas tarefas e eventos por ele.',
+    stoppedSignedOut:
+      'Sair de todos os dispositivos também desativou seu link de calendário do Tuff. Seu app de calendário não vai mais receber novas tarefas e eventos por ele.',
+    stoppedThen: 'Para vê-los no seu calendário de novo, gere um novo link em Configurações › Calendário e assine-o.',
+    open: 'Abrir configurações do calendário',
   },
   digest: {
     subject: (n: number) => (one(n, 'pt') ? 'Um item está esperando por você no Tuff' : `${n} itens estão esperando por você no Tuff`),

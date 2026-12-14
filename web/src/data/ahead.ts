@@ -87,8 +87,11 @@ export function sectionReads(section: SettingsSection, can: readonly string[]): 
       return host ? [] : ['/me/email', '/github/me']
     case 'notifications':
       return host ? [] : ['/inbox/settings']
+    case 'calendar':
+      return host || !can.includes('calendar.feed') ? [] : [CALENDAR_FEED]
     case 'security':
-      return host ? [] : ['/2fa', '/me/ways-in', '/sessions']
+      /* And the calendar link, said beside the devices. */
+      return host ? [] : ['/2fa', '/me/ways-in', '/sessions', ...(can.includes('calendar.feed') ? [CALENDAR_FEED] : [])]
     case 'tokens':
       return can.includes('agent.use') ? ['/tokens'] : []
     case 'general':
@@ -107,6 +110,8 @@ export function sectionReads(section: SettingsSection, can: readonly string[]): 
       return []
   }
 }
+/** Your calendar link's state. */
+export const CALENDAR_FEED = '/me/calendar-feed'
 export const projectSettingsReads = (id: string, can: string[]) => [
   `/projects/${id}/members`,
   `/projects/${id}/lists`,

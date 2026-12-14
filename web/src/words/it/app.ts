@@ -105,6 +105,8 @@ export const APP: Words<typeof en.APP> = {
   scheduledMessages: 'Messaggi programmati',
   newSignIn: 'Nuovo accesso',
   newSignInTitle: 'Nuovo accesso al tuo account',
+  calendarLinkMade: 'Link del calendario creato',
+  calendarLinkStopped: 'Link del calendario disattivato',
   notMe: 'Non sono stato io',
   wasMe: 'Sono stato io',
   markRead: 'Segna come letto',

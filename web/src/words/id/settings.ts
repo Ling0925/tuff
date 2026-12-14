@@ -19,6 +19,8 @@ export const SETTINGS: Words<typeof en.SETTINGS> = {
   themeDark: 'Gelap',
   notifications: 'Notifikasi',
   notificationsAbout: 'Hal yang diberitahukan kepada Anda, dan kapan.',
+  calendar: 'Kalender',
+  calendarAbout: 'Tugas dan acara Anda di Google Kalender, Kalender Apple, atau Outlook.',
   security: 'Keamanan',
   securityAbout: 'Autentikasi dua faktor, cara masuk, dan perangkat tempat Anda masuk.',
   tokens: 'Token API',

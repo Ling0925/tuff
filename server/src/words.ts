@@ -326,6 +326,8 @@ export const ERRORS_FR: Record<string, string> = {
   /* Account: the name, the password, the address, the second factor, the data. */
   'Enter your name.': 'Saisissez votre nom.',
   'Connected tools can’t change your password.': 'Les outils connectés ne peuvent pas changer votre mot de passe.',
+  'You can only manage your calendar link from Tuff itself, signed in.':
+    'Vous ne pouvez gérer votre lien de calendrier que depuis Tuff, connecté.',
   'Fill in both passwords.': 'Saisissez les deux mots de passe.',
   'Use at least 12 characters.': 'Utilisez au moins 12 caractères.',
   'Your account doesn’t have a password yet.': 'Votre compte n’a pas encore de mot de passe.',
@@ -941,6 +943,8 @@ export const ERRORS_PT: Record<string, string> = {
   /* Account: the name, the password, the address, the second factor, the data. */
   'Enter your name.': 'Digite seu nome.',
   'Connected tools can’t change your password.': 'Ferramentas conectadas não podem mudar sua senha.',
+  'You can only manage your calendar link from Tuff itself, signed in.':
+    'Você só pode gerenciar seu link do calendário pelo próprio Tuff, com a sessão iniciada.',
   'Fill in both passwords.': 'Preencha as duas senhas.',
   'Use at least 12 characters.': 'Use pelo menos 12 caracteres.',
   'Your account doesn’t have a password yet.': 'Sua conta ainda não tem senha.',

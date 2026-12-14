@@ -58,6 +58,8 @@ export const AUDIT: Words<typeof en.AUDIT> = {
   webhookKeyRemoved: (who: string, host: string) => `${who} 移除了指向 ${host} 的 webhook 的 Authorization 请求头`,
   agentReach: (who: string, what: string) => `${who} 更改了 ${what} 的联系方式`,
   webhookChanged: (who: string, host: string) => `${who} 更改了指向 ${host} 的 webhook`,
+  calendarLinkOn: (who: string) => `${who} 开启了日历链接`,
+  calendarLinkOff: (who: string) => `${who} 关闭了日历链接`,
   anAgent: '一个智能体',
   someone: '某人',
   aProject: '一个项目',

@@ -2079,7 +2079,7 @@ export type PullMerged = z.infer<typeof PullMerged>
  */
 export const NotificationInInbox = z.object({
   id: Uuid,
-  /** Why it is here: `mentioned`, `assigned`, `subscribed`, `due`, `replied`, `posted`, `joined`, `added`, `shared`, `reminder`, `unblocked`, `asked`, `unsent`, `deploy_failed`, `signed_in`. */
+  /** Why it is here: `mentioned`, `assigned`, `subscribed`, `due`, `replied`, `posted`, `joined`, `added`, `shared`, `reminder`, `unblocked`, `asked`, `unsent`, `deploy_failed`, `signed_in`, `calendar_link_made`, `calendar_link_stopped`. */
   reason: z.string(),
   object_type: z.string(),
   object_id: Uuid,
@@ -3278,7 +3278,11 @@ export const WorkspaceErasing = z.object({
  * is the index's predicate; one added here and not there is never shown.
  */
 export const AUDIT_TYPES = {
-  sign_ins: ['login', 'register', 'password_changed', 'password_reset', 'email_changed', 'token_issued', 'token_revoked'],
+  sign_ins: [
+    'login', 'register', 'password_changed', 'password_reset', 'email_changed', 'token_issued', 'token_revoked',
+    /* A calendar link made, replaced or turned off. */
+    'calendar_feed_on', 'calendar_feed_off',
+  ],
   people: [
     'invite_created', 'invite_accepted', 'workspace_created', 'people.remove', 'people.leave',
     'project.member.add', 'project.member.remove', 'project.leave',
@@ -3380,7 +3384,11 @@ export const SessionRow = z.object({
   /** A sign-in on this device was told to the others as new in the last week — `docs/specs/new-sign-in.md`. Drawn first, marked. */
   new_sign_in: z.boolean().optional(),
 })
-export const Sessions = z.object({ sessions: z.array(SessionRow) })
+export const Sessions = z.object({
+  sessions: z.array(SessionRow),
+  /** How many calendar links this person has, in every workspace — what signing the others out ends too, asked first when there are any. */
+  calendar_links: z.number().int().optional(),
+})
 
 /** An agent's token — `GET /api/tokens`. Its value is said once, when it is made. */
 export const TokenRow = z.object({
@@ -3933,3 +3941,32 @@ export type EventRead = z.infer<typeof EventRead>
 /** A change written — `PATCH /api/events/:id`: the event after it. */
 export const EventChanged = z.object({ ok: z.boolean(), event: EventInDetail })
 export type EventChanged = z.infer<typeof EventChanged>
+
+/**
+ * Your calendar link in this workspace, as Settings › Calendar reads it —
+ * `GET /api/me/calendar-feed`. `feed` is
+ * null while there is none; the link itself is never here — it is shown
+ * once, in `CalendarFeedMade`, and only its hash is kept.
+ */
+export const CalendarFeed = z.object({
+  feed: z
+    .object({
+      created_at: z.string(),
+      /** When a calendar app last read it, to fifteen minutes; null until one has. */
+      last_read_at: z.string().nullable(),
+    })
+    .nullable(),
+})
+export type CalendarFeed = z.infer<typeof CalendarFeed>
+
+/**
+ * A link just made or replaced — `POST /api/me/calendar-feed`. `url` is the
+ * `https` address a calendar app subscribes to; `webcal` the same address
+ * for the button that hands it to the device's own calendar. Shown once.
+ */
+export const CalendarFeedMade = z.object({
+  url: z.string(),
+  webcal: z.string(),
+  created_at: z.string(),
+})
+export type CalendarFeedMade = z.infer<typeof CalendarFeedMade>

@@ -158,6 +158,8 @@ export const ERRORS_UK: ErrorWords = {
     /* Account: the name, the password, the address, the second factor, the data. */
     'Enter your name.': 'Введіть своє ім’я.',
     'Connected tools can’t change your password.': 'Підключені інструменти не можуть змінювати ваш пароль.',
+    'You can only manage your calendar link from Tuff itself, signed in.':
+      'Керувати посиланням на календар можна лише в самому Tuff, увійшовши в обліковий запис.',
     'Fill in both passwords.': 'Заповніть обидва паролі.',
     'Use at least 12 characters.': 'Використайте щонайменше 12 символів.',
     'Your account doesn’t have a password yet.': 'У вашого акаунта ще немає пароля.',

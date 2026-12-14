@@ -19,6 +19,8 @@ export const SETTINGS: Words<typeof en.SETTINGS> = {
   themeDark: '深色',
   notifications: '通知',
   notificationsAbout: '通知你哪些內容，以及何時通知。',
+  calendar: '日曆',
+  calendarAbout: '在 Google 日曆、Apple 行事曆或 Outlook 中查看你的任務和活動。',
   security: '安全性',
   securityAbout: '雙重驗證、登入方式和已登入的裝置。',
   tokens: 'API 權杖',

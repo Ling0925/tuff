@@ -141,6 +141,8 @@ export const ERRORS_TR: ErrorWords = {
     'Connected tools can’t join workspaces.': 'Bağlı araçlar çalışma alanlarına katılamaz.',
     'Enter your name.': 'Adınızı girin.',
     'Connected tools can’t change your password.': 'Bağlı araçlar şifrenizi değiştiremez.',
+    'You can only manage your calendar link from Tuff itself, signed in.':
+      'Takvim bağlantınızı yalnızca Tuff’ın kendisinden, oturum açarak yönetebilirsiniz.',
     'Fill in both passwords.': 'İki şifreyi de girin.',
     'Use at least 12 characters.': 'En az 12 karakter kullanın.',
     'Your account doesn’t have a password yet.': 'Hesabınızın henüz şifresi yok.',

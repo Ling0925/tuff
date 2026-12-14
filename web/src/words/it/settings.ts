@@ -19,6 +19,8 @@ export const SETTINGS: Words<typeof en.SETTINGS> = {
   themeDark: 'Scuro',
   notifications: 'Notifiche',
   notificationsAbout: 'Di cosa ricevi notifiche, e quando.',
+  calendar: 'Calendario',
+  calendarAbout: 'Le tue attività e i tuoi eventi in Google Calendar, Calendario di Apple o Outlook.',
   security: 'Sicurezza',
   securityAbout: 'Autenticazione a due fattori, modi per accedere e dove hai effettuato l’accesso.',
   tokens: 'Token API',

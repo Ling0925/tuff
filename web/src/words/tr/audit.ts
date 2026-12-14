@@ -61,6 +61,8 @@ export const AUDIT: Words<typeof en.AUDIT> = {
   webhookKeyRemoved: (who: string, host: string) => `${who} webhook’un Authorization başlığını kaldırdı: ${host}`,
   agentReach: (who: string, what: string) => `${who} ajana nasıl ulaşılacağını değiştirdi: ${what}`,
   webhookChanged: (who: string, host: string) => `${who} webhook’u değiştirdi: ${host}`,
+  calendarLinkOn: (who: string) => `${who} bir takvim bağlantısını açtı`,
+  calendarLinkOff: (who: string) => `${who} bir takvim bağlantısını kapattı`,
   anAgent: 'bir ajan',
   someone: 'biri',
   aProject: 'bir proje',

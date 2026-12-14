@@ -219,6 +219,8 @@ export const SENT_KO: Sent = {
     unsent: '메시지를 보내지 못함',
     deploy_failed: '배포 실패',
     signed_in: '새 로그인',
+    calendar_link_made: '캘린더 링크가 만들어졌어요',
+    calendar_link_stopped: '캘린더 링크가 꺼졌어요',
     aMessage: '메시지',
     something: '제목 없음',
   },
@@ -231,6 +233,21 @@ export const SENT_KO: Sent = {
     what: (where: string, when: string) => `${where}에서 Tuff 계정에 로그인했어요. 시간: ${when}.`,
     then: '본인이라면 아무것도 하지 않아도 돼요. 본인이 아니라면 계정에서 그 기기를 로그아웃하고 비밀번호를 변경하세요.',
     review: '기기 확인',
+  },
+  calendarLink: {
+    madeLine: '내 작업과 일정에 대한 비공개 링크가 만들어졌어요. 본인이 아니라면 설정 › 캘린더에서 끄세요.',
+    unreadLine: '90일 동안 어떤 캘린더도 읽지 않아 꺼졌어요. 설정 › 캘린더에서 새 링크를 받으세요.',
+    signedOutLine: '모든 기기에서 로그아웃해서 꺼졌어요. 설정 › 캘린더에서 새 링크를 받으세요.',
+    madeSubject: 'Tuff 계정에 캘린더 링크가 만들어졌어요',
+    madeWhat: 'Tuff 작업과 일정에 대한 비공개 캘린더 링크가 방금 만들어졌어요. 링크가 있는 사람은 누구나 제목과 날짜를 볼 수 있어요.',
+    madeThen: '본인이 아니라면 설정 › 캘린더에서 링크를 끄고 다른 기기에서 로그아웃하세요.',
+    stoppedSubject: 'Tuff 캘린더 링크가 꺼졌어요',
+    stoppedUnread:
+      '90일 동안 어떤 캘린더도 Tuff 캘린더 링크를 읽지 않아 링크가 꺼졌어요. 이제 캘린더 앱에 이 링크로 새 작업과 일정이 들어오지 않아요.',
+    stoppedSignedOut:
+      '모든 기기에서 로그아웃하면서 Tuff 캘린더 링크도 꺼졌어요. 이제 캘린더 앱에 이 링크로 새 작업과 일정이 들어오지 않아요.',
+    stoppedThen: '캘린더에서 다시 보려면 설정 › 캘린더에서 새 링크를 받아 구독하세요.',
+    open: '캘린더 설정 열기',
   },
   digest: {
     subject: (n: number) => `Tuff에서 항목 ${n}개가 기다리고 있어요`,

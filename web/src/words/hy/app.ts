@@ -114,6 +114,8 @@ export const APP: Words<typeof en.APP> = {
   scheduledMessages: 'Պլանավորված հաղորդագրություններ',
   newSignIn: 'Նոր մուտք',
   newSignInTitle: 'Նոր մուտք Ձեր հաշիվ',
+  calendarLinkMade: 'Օրացույցի հղումը ստեղծվել է',
+  calendarLinkStopped: 'Օրացույցի հղումն անջատվել է',
   notMe: 'Ես չէի',
   wasMe: 'Ես էի',
   markRead: 'Նշել որպես կարդացված',

@@ -22,6 +22,7 @@ import { sendScheduledDue } from './http/scheduled.js'
 import { publish } from './realtime.js'
 import { schedulePass } from './schedule.js'
 import { releaseSettled } from './settle.js'
+import { sweepCalendarLinks } from './calendarNotice.js'
 
 /**
  * The part of the product that runs when nobody is looking.
@@ -131,6 +132,14 @@ async function purge(): Promise<void> {
     if (gone > 0) console.log(`worker: cleared ${gone} unconfirmed feedback requests`)
   } catch (e) {
     console.error('worker: clearing feedback requests failed', e)
+  }
+  /* Calendar links no calendar has read for ninety days, each person told
+     once. */
+  try {
+    const gone = await sweepCalendarLinks()
+    if (gone > 0) console.log(`worker: turned off ${gone} calendar links nothing read for ninety days`)
+  } catch (e) {
+    console.error('worker: turning off unread calendar links failed', e)
   }
   /* And the two queues, which only ever grew: old notifications, old
      deliveries, spent codes — `124_the_queues_are_cleared_and_claimed.sql`. */

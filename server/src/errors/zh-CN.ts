@@ -140,6 +140,7 @@ export const ERRORS_ZH_CN: ErrorWords = {
     /* Account: the name, the password, the address, the second factor, the data. */
     'Enter your name.': '请输入你的姓名。',
     'Connected tools can’t change your password.': '已连接的工具无法更改你的密码。',
+    'You can only manage your calendar link from Tuff itself, signed in.': '日历链接只能在 Tuff 本身登录后管理。',
     'Fill in both passwords.': '请填写两个密码。',
     'Use at least 12 characters.': '请至少使用 12 个字符。',
     'Your account doesn’t have a password yet.': '你的账号还没有密码。',

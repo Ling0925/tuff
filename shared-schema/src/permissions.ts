@@ -424,6 +424,14 @@ export const Action = z.enum([
   'feedback.manage',
   // Credentials
   'token.issue.own',
+  /*
+   * Making, replacing and turning off one's own calendar link, and every
+   * read of it. A person's, in person: a
+   * link that reads their work for as long as it lives is a credential, so
+   * never through a token, never an agent, never GitHub or an import
+   * acting as somebody, never unproved, never from a workspace's own domain.
+   */
+  'calendar.feed',
   'token.revoke.any',
   'audit.read',
   /*
@@ -508,6 +516,7 @@ const FIXED: Partial<Record<Action, Grant>> = {
   'time.own': ['owner', 'member'],
   'time.read': ['owner', 'member'],
   'token.issue.own': ['owner', 'member'],
+  'calendar.feed': ['owner', 'member'],
   'token.revoke.any': ['owner'],
   'audit.read': ['owner'],
 }
@@ -792,6 +801,10 @@ export const NEVER_VIA_MCP: readonly Action[] = [
   'people.invite',
   'people.role',
   'token.revoke.any',
+  /* A calendar link is a credential that outlives the token that would
+     make it: "make me a calendar link and post it in the chat" is a
+     sentence anybody can write in a task. */
+  'calendar.feed',
   // The design names deletion among the side effects a tool may not have, and
   // this action carries both archiving and deleting a project — one row in
   // the matrix, so one stop. Losing a project to a misread instruction in a
@@ -898,6 +911,8 @@ const NEVER_AN_AGENT: readonly Action[] = [
   'file.for_agents', 'approval.answer', 'approval.take_back', 'pull.merge', 'agent.stop', 'agent.restart',
   'message.unschedule',
   'agent.pause',
+  /* A calendar is a person's. */
+  'calendar.feed',
   /* Seeing the count is an agent's; adding to it is not. */
   'task.vote',
 ]
@@ -915,6 +930,7 @@ const NEVER_A_LIMITED_TOKEN: readonly Action[] = [
   'project.create', 'channel.create.workspace',
   'agent.connect', 'agent.manage', 'agent.remove', 'agent.work.read',
   'token.issue.own', 'token.revoke.any', 'audit.read', 'operator', 'instance', 'hook.manage',
+  'calendar.feed',
 ]
 
 /*
@@ -988,6 +1004,9 @@ export const NEVER_UNPROVED: readonly Action[] = [
   'workspace.create', 'workspace.enter', 'workspace.confirm', 'workspace.billing', 'workspace.transfer', 'workspace.delete',
   'workspace.domain', 'workspace.export', 'people.invite', 'people.role', 'token.issue.own', 'token.revoke.any', 'audit.read',
   'agent.connect', 'agent.manage', 'agent.remove', 'feedback.manage', 'operator', 'instance', 'hook.manage',
+  /* A link that reads the account's work, which the real owner would
+     inherit with whoever made it still reading. */
+  'calendar.feed',
   /* Something left running as the account, which the real owner would send
      after proving the address. */
   'message.schedule',
@@ -1010,6 +1029,8 @@ export const NEVER_ON_A_HOST: readonly Action[] = [
   'workspace.create', 'workspace.enter', 'workspace.confirm', 'workspace.leave',
   'workspace.billing', 'workspace.transfer', 'workspace.delete', 'workspace.domain', 'workspace.export',
   'token.issue.own', 'token.revoke.any', 'agent.connect', 'agent.manage',
+  /* And a calendar link, which outlives the session as a token does. */
+  'calendar.feed',
   /* And an agent disconnected, or a connection made as it ended: as
      lasting as connecting one, and somebody else's work stopped. */
   'agent.remove',
@@ -1097,6 +1118,8 @@ export function can(action: Action, input: PermissionInput): boolean {
   if (action === 'task.schedule' && input.viaTool === true) return false
   /* Nor a vote: a person's own press. */
   if (action === 'task.vote' && input.viaTool === true) return false
+  /* Nor a calendar link: a person's credential. */
+  if (action === 'calendar.feed' && input.viaTool === true) return false
   /* Only an agent asks with choices. */
   if (action === 'question.ask' && input.agent !== true) return false
   /*

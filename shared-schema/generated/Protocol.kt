@@ -144,6 +144,12 @@ data class Contract (
     @SerialName("Brand")
     val brand: Brand? = null,
 
+    @SerialName("CalendarFeed")
+    val calendarFeed: CalendarFeed? = null,
+
+    @SerialName("CalendarFeedMade")
+    val calendarFeedMade: CalendarFeedMade? = null,
+
     @SerialName("ChangeOnTask")
     val changeOnTask: ChangeOnTask? = null,
 
@@ -1910,6 +1916,29 @@ data class Brand (
     val markTint: Long,
 
     val name: String
+)
+
+@Serializable
+data class CalendarFeed (
+    val feed: Feed? = null
+)
+
+@Serializable
+data class Feed (
+    @SerialName("created_at")
+    val createdAt: String,
+
+    @SerialName("last_read_at")
+    val lastReadAt: String? = null
+)
+
+@Serializable
+data class CalendarFeedMade (
+    @SerialName("created_at")
+    val createdAt: String,
+
+    val url: String,
+    val webcal: String
 )
 
 @Serializable
@@ -6087,6 +6116,9 @@ data class SessionRow (
 
 @Serializable
 data class Sessions (
+    @SerialName("calendar_links")
+    val calendarLinks: Long? = null,
+
     val sessions: List<SessionRow>
 )
 

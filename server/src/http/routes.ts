@@ -41,6 +41,8 @@ import {
 } from '../auth/flows.js'
 import { invites, publicInvites } from './invites.js'
 import { publicDocs } from './publicDocs.js'
+import { calendarFeed, calendarFeedPublic } from './calendarFeed.js'
+import { calendarLinksEnded, calendarLinksOf } from '../calendarNotice.js'
 import { access, bindBrowser, origin, sendAlreadyHere, sendChoosePassword } from './access.js'
 import { setup } from './setup.js'
 import { addCookies } from './afterward.js'
@@ -161,13 +163,24 @@ export const answerError = (e: Error, c: Context) => {
      server with sign-up closed — migration 202.
      Wherever it came from: the database decides, not the route. */
   if (isClosed(e)) return c.json(SIGN_UP_CLOSED, 403)
-  /* A board's address is its key: never written to a log whole. */
-  /* Nor a room's webhook, whose address is its secret. */
-  console.error(
-    `[api] ${c.req.method} ${c.req.path.replace(/^\/b\/[^/]+/, '/b/…').replace(/^\/hooks\/(rooms|tasks)\/.*/, '/hooks/$1/…')}`,
-    e,
-  )
+  console.error(`[api] ${c.req.method} ${loggedPath(c.req.path)}`, e)
   return c.json({ error: { code: 'internal' } }, 500)
+}
+
+/**
+ * A request's path as a log may hold it: every address that is its own
+ * secret cut at the secret. A board's address is its key; a room's
+ * webhook's is its secret; a calendar
+ * link, a shared document's link, an
+ * invitation and a feedback page's confirmation are each their token.
+ */
+export function loggedPath(path: string): string {
+  return path
+    .replace(/^\/b\/[^/]+/, '/b/…')
+    .replace(/^\/hooks\/(rooms|tasks)\/.*/, '/hooks/$1/…')
+    .replace(/^\/api\/public\/(calendar|docs)\/.*/, '/api/public/$1/…')
+    .replace(/^\/(api|auth)\/invite\/[^/]+/, '/$1/invite/…')
+    .replace(/^\/api\/f\/([^/]+)\/confirm\/.*/, '/api/f/$1/confirm/…')
 }
 app.onError(answerError)
 
@@ -682,6 +695,8 @@ app.route('/', slackReturns)
  * property the whole thing was for.
  */
 app.route('/api/public', publicDocs)
+/* A person's calendar by its secret link, read as them. */
+app.route('/api/public', calendarFeedPublic)
 /* What the edition answers before anybody signs in, if anything.
    `edition.ts`. */
 edition.open(app)
@@ -1132,6 +1147,9 @@ app.get('/api/sessions', async (c) => {
      id is the browser's own, so it is not sent back. */
   return c.json({
     sessions: rows.map(({ device: _, ...r }) => ({ ...r, current: r.current || r.id === ctx.sessionId })),
+    /* How many calendar links signing the others out would end, in every
+       workspace — so the press can say so first. */
+    calendar_links: ctx.viaMcp ? 0 : await calendarLinksOf(ctx.actorId),
   })
 })
 
@@ -1139,12 +1157,18 @@ app.get('/api/sessions', async (c) => {
 app.delete('/api/sessions', async (c) => {
   const ctx = c.get('ctx')
   if (ctx.viaMcp || !ctx.sessionId) return c.json({ error: { code: 'forbidden' } }, 403)
-  const [r] = await asAuthActor(
-    ctx.actorId,
-    ctx.workspaceId,
-    (tx) => tx<{ n: number }[]>`select auth_revoke_others(${ctx.actorId}, ${ctx.sessionId!}) as n`,
-  )
-  return c.json({ ok: true, ended: r?.n ?? 0 })
+  /* And every calendar link of the person's, in the same transaction: the
+     press that throws everybody else out leaves nothing reading their work
+     by a secret, or ends nothing. A
+     password changed signs the others out inside `auth_change_password`
+     and keeps the link. */
+  const [ended, links] = await asAuthActor(ctx.actorId, ctx.workspaceId, async (tx) => {
+    const [r] = await tx<{ n: number }[]>`select auth_revoke_others(${ctx.actorId}, ${ctx.sessionId!}) as n`
+    const gone = await tx<{ feed_workspace: string }[]>`select feed_workspace from auth_calendar_links_end(${ctx.actorId})`
+    return [r?.n ?? 0, gone.map((g) => g.feed_workspace)] as const
+  })
+  await calendarLinksEnded(ctx.actorId, links, metaOf(c))
+  return c.json({ ok: true, ended, calendar_links_ended: links.length })
 })
 
 app.delete('/api/sessions/:id', async (c) => {
@@ -1386,6 +1410,8 @@ app.route('/api', workspaces)
 app.route('/api', projects)
 app.route('/api', people)
 app.route('/api', tokens)
+/* And the person's own calendar link. */
+app.route('/api', calendarFeed)
 app.route('/api', posts)
 app.route('/api', tasks)
 /* The fifth entity. */

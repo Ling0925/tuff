@@ -60,6 +60,8 @@ export const AUDIT: Words<typeof en.AUDIT> = {
   webhookKeyRemoved: (who: string, host: string) => `${josa(who, '이')} ${host}(으)로 가는 웹훅의 Authorization 헤더를 제거했어요`,
   agentReach: (who: string, what: string) => `${josa(who, '이')} ${what}의 연결 방식을 변경했어요`,
   webhookChanged: (who: string, host: string) => `${josa(who, '이')} ${host}(으)로 가는 웹훅을 변경했어요`,
+  calendarLinkOn: (who: string) => `${josa(who, '이')} 캘린더 링크를 켰어요`,
+  calendarLinkOff: (who: string) => `${josa(who, '이')} 캘린더 링크를 껐어요`,
   anAgent: '에이전트',
   someone: '누군가',
   aProject: '프로젝트',

@@ -218,6 +218,8 @@ export const SENT_TR: Sent = {
     unsent: 'Mesaj gönderilmedi',
     deploy_failed: 'Dağıtım başarısız',
     signed_in: 'Yeni giriş',
+    calendar_link_made: 'Takvim bağlantısı oluşturuldu',
+    calendar_link_stopped: 'Takvim bağlantısı kapatıldı',
     aMessage: 'Bir mesaj',
     something: 'Başlıksız',
   },
@@ -230,6 +232,22 @@ export const SENT_TR: Sent = {
     what: (where: string, when: string) => `Tuff hesabınıza giriş yapıldı: ${where}, ${when}.`,
     then: 'Bunu siz yaptıysanız bir şey yapmanız gerekmez. Yapmadıysanız Hesap bölümünden o cihazda oturumu kapatın ve şifrenizi değiştirin.',
     review: 'Cihazları gözden geçir',
+  },
+  calendarLink: {
+    madeLine: 'Görevlerinize ve etkinliklerinize özel bir bağlantı oluşturuldu. Siz değil miydiniz? Ayarlar › Takvim bölümünden kapatın.',
+    unreadLine: '90 gündür hiçbir takvim okumadığı için kapatıldı. Ayarlar › Takvim bölümünden yeni bir bağlantı alın.',
+    signedOutLine: 'Tüm cihazlardan çıkış yapmak onu kapattı. Ayarlar › Takvim bölümünden yeni bir bağlantı alın.',
+    madeSubject: 'Tuff hesabınız için bir takvim bağlantısı oluşturuldu',
+    madeWhat:
+      'Tuff görevlerinize ve etkinliklerinize özel bir takvim bağlantısı az önce oluşturuldu. Bağlantıya sahip herkes başlıklarını ve tarihlerini görebilir.',
+    madeThen: 'Bu siz değilseniz, Ayarlar › Takvim bölümünden kapatın ve diğer cihazlarınızdan çıkış yapın.',
+    stoppedSubject: 'Tuff takvim bağlantınız kapatıldı',
+    stoppedUnread:
+      'Tuff takvim bağlantınızı 90 gündür hiçbir takvim okumadığı için bağlantı kapatıldı. Takvim uygulamanız artık bu bağlantıdan yeni görev ve etkinlik almayacak.',
+    stoppedSignedOut:
+      'Tüm cihazlardan çıkış yapmak Tuff takvim bağlantınızı da kapattı. Takvim uygulamanız artık bu bağlantıdan yeni görev ve etkinlik almayacak.',
+    stoppedThen: 'Bunları takviminizde yeniden görmek için Ayarlar › Takvim bölümünden yeni bir bağlantı alın ve ona abone olun.',
+    open: 'Takvim ayarlarını aç',
   },
   digest: {
     subject: (n: number) => `Tuff’ta sizi bekleyen ${n} öğe var`,

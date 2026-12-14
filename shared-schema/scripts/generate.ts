@@ -160,6 +160,9 @@ const RESPONSES: Record<string, z.ZodType> = {
   TaskTemplates: S.TaskTemplates,
   TaskTemplatePart: S.TaskTemplatePart,
   FeedbackSettings: S.FeedbackSettings,
+  // Your calendar by link.
+  CalendarFeed: S.CalendarFeed,
+  CalendarFeedMade: S.CalendarFeedMade,
   FeedbackPublic: S.FeedbackPublic,
   // A workspace's own name and mark.
   Brand: S.Brand,

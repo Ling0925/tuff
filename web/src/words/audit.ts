@@ -65,6 +65,8 @@ export const AUDIT = say('audit', 'AUDIT', {
   webhookKeyRemoved: (who: string, host: string) => `${who} removed the Authorization header of a webhook to ${host}`,
   agentReach: (who: string, what: string) => `${who} changed how ${what} is reached`,
   webhookChanged: (who: string, host: string) => `${who} changed a webhook to ${host}`,
+  calendarLinkOn: (who: string) => `${who} turned on a calendar link`,
+  calendarLinkOff: (who: string) => `${who} turned off a calendar link`,
   anAgent: 'an agent',
   someone: 'someone',
   aProject: 'a project',

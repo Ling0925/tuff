@@ -18,6 +18,8 @@ export const SETTINGS_SECTIONS = [
   'profile',
   'preferences',
   'notifications',
+  /* Your calendar by link. */
+  'calendar',
   'security',
   'tokens',
   'leave',

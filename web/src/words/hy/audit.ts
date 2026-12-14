@@ -58,6 +58,8 @@ export const AUDIT: Words<typeof en.AUDIT> = {
   webhookKeyRemoved: (who: string, host: string) => `${who} հեռացրեց webhook-ի Authorization վերնագիրը՝ ${host}`,
   agentReach: (who: string, what: string) => `${who} փոխեց, թե ինչպես է կապվում՝ ${what}`,
   webhookChanged: (who: string, host: string) => `${who} փոխեց webhook՝ ${host}`,
+  calendarLinkOn: (who: string) => `${who} միացրեց օրացույցի հղում`,
+  calendarLinkOff: (who: string) => `${who} անջատեց օրացույցի հղում`,
   anAgent: 'գործակալ',
   someone: 'ինչ-որ մեկը',
   aProject: 'նախագիծ',

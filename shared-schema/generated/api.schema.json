@@ -2898,6 +2898,7 @@
                   "agent.hook",
                   "feedback.manage",
                   "token.issue.own",
+                  "calendar.feed",
                   "token.revoke.any",
                   "audit.read",
                   "operator",
@@ -8837,6 +8838,60 @@
         "triage"
       ]
     },
+    "CalendarFeed": {
+      "title": "CalendarFeed",
+      "type": "object",
+      "properties": {
+        "feed": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "created_at": {
+                  "type": "string"
+                },
+                "last_read_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "created_at",
+                "last_read_at"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "feed"
+      ]
+    },
+    "CalendarFeedMade": {
+      "title": "CalendarFeedMade",
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string"
+        },
+        "webcal": {
+          "type": "string"
+        },
+        "created_at": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "url",
+        "webcal",
+        "created_at"
+      ]
+    },
     "FeedbackPublic": {
       "title": "FeedbackPublic",
       "type": "object",
@@ -10958,6 +11013,11 @@
           "items": {
             "$ref": "#/$defs/SessionRow"
           }
+        },
+        "calendar_links": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
         }
       },
       "required": [
@@ -17980,6 +18040,7 @@
     "agent.hook",
     "feedback.manage",
     "token.issue.own",
+    "calendar.feed",
     "token.revoke.any",
     "audit.read",
     "operator",
@@ -18001,6 +18062,7 @@
     "people.invite",
     "people.role",
     "token.revoke.any",
+    "calendar.feed",
     "project.archive",
     "project.budget",
     "agent.manage",

@@ -19,6 +19,8 @@ export const SETTINGS: Words<typeof en.SETTINGS> = {
   themeDark: 'Մուգ',
   notifications: 'Ծանուցումներ',
   notificationsAbout: 'Ինչի մասին և երբ եք ծանուցումներ ստանում։',
+  calendar: 'Օրացույց',
+  calendarAbout: 'Ձեր առաջադրանքներն ու միջոցառումները Google Calendar-ում, Apple Calendar-ում կամ Outlook-ում։',
   security: 'Անվտանգություն',
   securityAbout: 'Երկքայլ վավերացում, մուտքի եղանակներ և սարքեր, որոնցով մուտք եք գործել։',
   tokens: 'API թոքեններ',

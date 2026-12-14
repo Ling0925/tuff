@@ -120,6 +120,8 @@ export const APP: Words<typeof en.APP> = {
   scheduledMessages: 'Заплановані повідомлення',
   newSignIn: 'Новий вхід',
   newSignInTitle: 'Новий вхід у ваш акаунт',
+  calendarLinkMade: 'Створено посилання на календар',
+  calendarLinkStopped: 'Посилання на календар вимкнено',
   notMe: 'Це був не я',
   wasMe: 'Це був я',
   markRead: 'Позначити як прочитане',

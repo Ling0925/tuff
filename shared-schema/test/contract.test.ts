@@ -913,3 +913,25 @@ test('whoever wrote a document chooses who edits it; the owner and its managers 
   assert.equal(can('content.edit.own', base('member', { isAuthor: true, forAgents: true, editors: 'author' })), true)
   assert.equal(can('content.edit.own', base('member', { isAuthor: true, forAgents: true, editors: 'author', viaMcp: true })), true)
 })
+
+test('a calendar link is a person’s own, in person', () => {
+  for (const role of ['owner', 'member'] as const) {
+    assert.equal(can('calendar.feed', base(role)), true, role)
+    /* On the free plan too: it is not an agent's feature. */
+    assert.equal(can('calendar.feed', base(role, { plan: 'solo' })), true, `${role} on solo`)
+    for (const [why, over] of [
+      ['a token', { viaMcp: true, plan: 'team' }],
+      ['an agent', { agent: true, viaMcp: true, plan: 'team' }],
+      ['a tool acting as somebody', { viaTool: true }],
+      ['a token kept to some projects', { tokenLimited: true }],
+      ['a connection that only reads', { readOnly: true }],
+      ['a trial run', { trialRun: true }],
+      ['an unproved address', { unproved: true }],
+      ['a session on a workspace’s own domain', { onAHost: true }],
+      ['a board’s link', { board: true }],
+      ['a feedback page', { feedbackPage: true, onItsPage: true }],
+    ] as const) {
+      assert.equal(can('calendar.feed', base(role, over as Partial<PermissionInput>)), false, `${role}: ${why}`)
+    }
+  }
+})

@@ -156,6 +156,8 @@ export const ERRORS_IT: ErrorWords = {
     /* Account: the name, the password, the address, the second factor, the data. */
     'Enter your name.': 'Inserisci il tuo nome.',
     'Connected tools can’t change your password.': 'Gli strumenti collegati non possono cambiare la tua password.',
+    'You can only manage your calendar link from Tuff itself, signed in.':
+      'Puoi gestire il link del calendario solo da Tuff, dopo aver effettuato l’accesso.',
     'Fill in both passwords.': 'Compila entrambe le password.',
     'Use at least 12 characters.': 'Usa almeno 12 caratteri.',
     'Your account doesn’t have a password yet.': 'Il tuo account non ha ancora una password.',

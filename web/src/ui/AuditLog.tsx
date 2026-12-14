@@ -79,6 +79,11 @@ export function sentence(e: AuditEvent): string {
       return A.logTokenIssued(who, said('name') || A.logATool)
     case 'token_revoked':
       return A.logTokenRevoked(who)
+    /* A calendar link made, replaced or turned off. */
+    case 'calendar_feed_on':
+      return W.calendarLinkOn(who)
+    case 'calendar_feed_off':
+      return W.calendarLinkOff(who)
     case 'invite_created':
       return A.logInvited(who, role)
     case 'invite_accepted':

@@ -99,8 +99,9 @@ Some actions are refused through a token whatever the person behind it may
 do: billing, transferring ownership, inviting or re-roling people, and
 revoking somebody else's credential, deleting a task, a channel, an
 announcement, a message or a comment, rewriting an announcement or a comment
-somebody else wrote (emptying one is deleting it), and taking anybody off a
-project — yourself included.
+somebody else wrote (emptying one is deleting it), taking anybody off a
+project — yourself included — and making, replacing or turning off your
+calendar link ("Your calendar, by link").
 
 A confirmation dialog is not a substitute. It relies on somebody reading it,
 and people click OK without reading. Deletion is on the list because project
@@ -239,9 +240,9 @@ repeated across a page; one that is not a cursor this server wrote is
 
 | Method | Path | Notes |
 | --- | --- | --- |
-| GET | `/api/sessions` | where this account is signed in — one line a browser (`x-device` and the key its sessions proved; a keyless sign-in told as new is a line of its own, so another browser saying the same id is never folded into this one — `session_line`, migration 476), each `{ id, user_agent, ip, created_at, last_used_at, expires_at, sessions, current, new_sign_in }`: the newest of its sessions, how many it holds, whether it is the browser asking, and whether a sign-in in it was told as new in the last seven days (`docs/specs/new-sign-in.md`; optional, absent from older servers) |
+| GET | `/api/sessions` | where this account is signed in — one line a browser (`x-device` and the key its sessions proved; a keyless sign-in told as new is a line of its own, so another browser saying the same id is never folded into this one — `session_line`, migration 476), each `{ id, user_agent, ip, created_at, last_used_at, expires_at, sessions, current, new_sign_in }`: the newest of its sessions, how many it holds, whether it is the browser asking, and whether a sign-in in it was told as new in the last seven days (`docs/specs/new-sign-in.md`; optional, absent from older servers), and `calendar_links` beside the list: how many calendar links the person has, in every workspace — what `DELETE` ends too, so a client asks first |
 | DELETE | `/api/sessions/:id` | end that line's sessions, scoped to the caller — never another line that says the same `x-device` — and forget its key: its next sign-in is new again (migration 476) |
-| DELETE | `/api/sessions` | end every other session, the one asking and its own line kept, and forget every key but the one the asking session proved (migration 476) — the refreshes it traded into (`refresh_session.family`, set by the server and carried only by a refresh, migration 242); sessions it entered or made other workspaces with, or took an invitation with, are lines of their own and end too, never a session that only says the same `x-device`; `{ ok, ended }` |
+| DELETE | `/api/sessions` | end every other session, the one asking and its own line kept, and forget every key but the one the asking session proved (migration 476) — the refreshes it traded into (`refresh_session.family`, set by the server and carried only by a refresh, migration 242); sessions it entered or made other workspaces with, or took an invitation with, are lines of their own and end too, never a session that only says the same `x-device`. Ends every calendar link of the person's too, in every workspace — signing out is the account's — in the same transaction as the sessions (`auth_calendar_links_end`, which also writes `app_user.calendar_links_after`: a link made at or before it is dead, so one being made by a request already in is dead on arrival), logging `calendar_feed_off` with `meta.signed_out` in each and telling them (`calendar_link_stopped`); a password changed or reset does not ("Your calendar, by link"); `{ ok, ended, calendar_links_ended }` |
 
 A session row is a credential, so the application role cannot select it: both
 session calls go through definer functions scoped to the person asking, and
@@ -3245,10 +3246,21 @@ Your own actions are never reported back to you.
   a day; it says the device, the place and the time, and links to
   Account. A client that does not know the reason says it as *new
   activity*.
+- `calendar_link_made`, `calendar_link_stopped` — the person's own
+  calendar link was made (or replaced), or stopped by itself: ninety days
+  unread, or signing out of every device. In the workspace the link is in; `object_type` `actor` and
+  `object_id` the person, no `by_id`; `kind` `made`, `unread` or
+  `signed_out`; `what` the line in the person's language, which a client
+  shows as it is. Not for a link the person turned off themselves. Pushed
+  like any note, opening `/:ws/settings/calendar`; a security letter goes
+  too, whatever `email_digest` says, at most three an hour a person,
+  never with the address in it. A client that does not know the reason
+  says it as *new activity*.
 
 Each is listed and counted: `unread` carries `mentioned`, `assigned`,
 `subscribed`, `joined`, `posted`, `replied`, `due`, `added`, `shared`, `reminder`,
-`unblocked`, `asked`, `unsent`, `deploy_failed` and `signed_in`. A client
+`unblocked`, `asked`, `unsent`, `deploy_failed`, `signed_in`,
+`calendar_link_made` and `calendar_link_stopped`. A client
 adds up what it is given rather than the keys it knows.
 
 **`what`** on a notification says what happened, in the product's words:
@@ -3481,7 +3493,7 @@ from then on the application role may not execute any of them, whatever
 actor it sets, an operator's or a server owner's included.
 
 **The sign-in role's definers.** `accept_invite`, `agent_end_tokens`,
-`agent_oauth_end`, `agent_run_trial_token` (475), `agent_set_read_only` (384), `api_token_set_read_only` (384), `auth_app_start_client` (345), `auth_app_start_once`, `auth_change_password`,
+`agent_oauth_end`, `agent_run_trial_token` (475), `agent_set_read_only` (384), `api_token_set_read_only` (384), `auth_app_start_client` (345), `auth_app_start_once`, `auth_calendar_links_end` (495), `auth_change_password`,
 `auth_claim_email`, `auth_confirm_email`, `auth_confirm_if_invited`,
 `auth_device_remember` (476), `auth_email_cancel`, `auth_email_confirm`, `auth_email_ticket`,
 `auth_email_ticket_peek`, `auth_email_weak` (321), `auth_end_session`, `auth_hold_account`, `auth_identity_forget`,
@@ -3494,7 +3506,7 @@ actor it sets, an operator's or a server owner's included.
 `auth_ticket_spend`, `auth_ticket_start`, `auth_ticket_started`,
 `auth_totp_begin`, `auth_totp_disable`, `auth_totp_enable`,
 `auth_totp_secret`, `auth_totp_secret_for`, `auth_totp_spend`,
-`delete_my_account`, `digest_off`, `github_person_retoken`,
+`calendar_feed_make` (495), `delete_my_account`, `digest_off`, `github_person_retoken`,
 `github_person_token`, `host_code_ask` (328), `host_code_live` (327), `host_code_live_for` (328), `host_code_make`, `host_code_spend`, `host_code_try` (325; 328 with an invitation), `auth_invite_bind` (328), `instance_add_owner`, `instance_mail_clear`,
 `instance_mail_write`, `instance_remove_owner`, `instance_setup_owner`,
 `nowhere_session_end`, `oauth_agent_link`, `oauth_code_make`,
@@ -3504,7 +3516,7 @@ actor it sets, an operator's or a server owner's included.
 That is every definer that writes a password, an address, a second
 factor, a provider's identity, a ticket or a recovery code; that hands
 back what a way in is made of (a password's hash, a factor's sealed
-secret); that makes, trades, widens or ends a session, an OAuth code or a token;
+secret); that makes, trades, widens or ends a session, an OAuth code or a token, or makes a calendar link (495);
 that deletes an account; that confirms or ends a membership the person
 was given before their address was proved (315); a person's GitHub token by request
 (`github_person_retoken` is the worker's too, as it was); and the server's
@@ -5034,6 +5046,10 @@ connection ended from its page; `meta.actor_id` is the agent (migration
   security event; `ip` and `user_agent` are a security event's.
 - The cursor is `<at>_<id>` of the last line, to the microsecond. A bare
   moment, as this answered before, still reads as "before it".
+
+Migration 495: `sign_ins` holds `calendar_feed_on` (`meta.replaced`:
+whether a link was there before) and `calendar_feed_off` — a person's
+calendar link made, replaced or turned off; never the link itself.
 
 Migration 183: `audit_page`, and the indexes `security_by_workspace` and
 `activity_audit` (partial, over the actions above). `github.remove`,

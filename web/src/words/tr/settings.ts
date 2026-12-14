@@ -19,6 +19,8 @@ export const SETTINGS: Words<typeof en.SETTINGS> = {
   themeDark: 'Koyu',
   notifications: 'Bildirimler',
   notificationsAbout: 'Neyle ilgili ve ne zaman bildirim aldığınız.',
+  calendar: 'Takvim',
+  calendarAbout: 'Görevleriniz ve etkinlikleriniz Google Takvim, Apple Takvim veya Outlook’ta.',
   security: 'Güvenlik',
   securityAbout: 'İki adımlı doğrulama, giriş yöntemleri ve oturum açtığınız cihazlar.',
   tokens: 'API token’ları',

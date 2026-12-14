@@ -114,6 +114,8 @@ export const APP: Words<typeof en.APP> = {
   scheduledMessages: 'Zamanlanmış mesajlar',
   newSignIn: 'Yeni giriş',
   newSignInTitle: 'Hesabınıza yeni giriş',
+  calendarLinkMade: 'Takvim bağlantısı oluşturuldu',
+  calendarLinkStopped: 'Takvim bağlantısı kapatıldı',
   notMe: 'Bu ben değildim',
   wasMe: 'Bendim',
   markRead: 'Okundu olarak işaretle',

@@ -631,6 +631,10 @@ export function App() {
                     lookAtNewSignIns()
                     return replace({ view: 'settings', section: 'security' })
                   }
+                  /* A calendar link made or stopped opens where it is turned
+                     off or made again. */
+                  if (n.reason === 'calendar_link_made' || n.reason === 'calendar_link_stopped')
+                    return replace({ view: 'settings', section: 'calendar' })
                   if (n.object_type === 'actor') {
                     if (canMembers) return replace({ view: 'members', actorId: n.object_id })
                     replace(under.current)

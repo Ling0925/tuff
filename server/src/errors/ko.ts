@@ -150,6 +150,7 @@ export const ERRORS_KO: ErrorWords = {
     /* Account: the name, the password, the address, the second factor, the data. */
     'Enter your name.': '이름을 입력하세요.',
     'Connected tools can’t change your password.': '연결된 도구는 비밀번호를 바꿀 수 없어요.',
+    'You can only manage your calendar link from Tuff itself, signed in.': '캘린더 링크는 Tuff에 직접 로그인해서만 관리할 수 있어요.',
     'Fill in both passwords.': '비밀번호를 두 칸 모두 입력하세요.',
     'Use at least 12 characters.': '12자 이상 입력하세요.',
     'Your account doesn’t have a password yet.': '계정에 아직 비밀번호가 없어요.',

@@ -13,6 +13,7 @@ import * as app from './app.js'
 import * as audit from './audit.js'
 import * as bytes from './bytes.js'
 import * as calendar from './calendar.js'
+import * as calendarFeed from './calendarFeed.js'
 import * as channels from './channels.js'
 import * as chat from './chat.js'
 import * as chatComposer from './chatComposer.js'
@@ -109,6 +110,7 @@ const words: Dictionary = {
   audit,
   bytes,
   calendar,
+  calendarFeed,
   channels,
   chat,
   chatComposer,

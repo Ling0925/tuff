@@ -223,6 +223,8 @@ export const SENT_FR: Sent = {
     unsent: 'Message non envoyé',
     deploy_failed: 'Échec du déploiement',
     signed_in: 'Nouvelle connexion',
+    calendar_link_made: 'Lien de calendrier créé',
+    calendar_link_stopped: 'Lien de calendrier désactivé',
     aMessage: 'Un message',
     something: 'Sans titre',
   },
@@ -235,6 +237,23 @@ export const SENT_FR: Sent = {
     what: (where: string, when: string) => `Votre compte Tuff a été connecté sur ${where}, ${when}.`,
     then: 'Si c’était vous, vous n’avez rien à faire. Sinon, déconnectez cet appareil dans Compte et changez votre mot de passe.',
     review: 'Voir les appareils',
+  },
+  calendarLink: {
+    madeLine: 'Un lien privé vers vos tâches et événements a été créé. Ce n’était pas vous ? Désactivez-le dans Paramètres › Calendrier.',
+    unreadLine:
+      'Aucun calendrier ne l’a lu depuis 90 jours, il a donc été désactivé. Obtenez un nouveau lien dans Paramètres › Calendrier.',
+    signedOutLine: 'La déconnexion de tous les appareils l’a désactivé. Obtenez un nouveau lien dans Paramètres › Calendrier.',
+    madeSubject: 'Un lien de calendrier a été créé pour votre compte Tuff',
+    madeWhat:
+      'Un lien de calendrier privé vers vos tâches et événements Tuff vient d’être créé. Toute personne disposant du lien peut voir leurs titres et leurs dates.',
+    madeThen: 'Si ce n’était pas vous, désactivez-le dans Paramètres › Calendrier et déconnectez vos autres appareils.',
+    stoppedSubject: 'Votre lien de calendrier Tuff a été désactivé',
+    stoppedUnread:
+      'Aucun calendrier n’a lu votre lien de calendrier Tuff depuis 90 jours, il a donc été désactivé. Votre application de calendrier ne recevra plus de nouvelles tâches ni de nouveaux événements par ce lien.',
+    stoppedSignedOut:
+      'La déconnexion de tous vos appareils a aussi désactivé votre lien de calendrier Tuff. Votre application de calendrier ne recevra plus de nouvelles tâches ni de nouveaux événements par ce lien.',
+    stoppedThen: 'Pour les revoir dans votre calendrier, obtenez un nouveau lien dans Paramètres › Calendrier et abonnez-vous-y.',
+    open: 'Ouvrir les paramètres du calendrier',
   },
   digest: {
     subject: (n: number) => (one(n, 'fr') ? 'Un élément vous attend sur Tuff' : `${n} éléments vous attendent sur Tuff`),

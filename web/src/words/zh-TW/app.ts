@@ -112,6 +112,8 @@ export const APP: Words<typeof en.APP> = {
   scheduledMessages: '已排定的訊息',
   newSignIn: '新的登入',
   newSignInTitle: '你的帳號有新的登入',
+  calendarLinkMade: '已建立日曆連結',
+  calendarLinkStopped: '日曆連結已關閉',
   notMe: '不是我',
   wasMe: '是我',
   markRead: '標示為已讀',

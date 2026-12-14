@@ -112,6 +112,8 @@ export const APP: Words<typeof en.APP> = {
   scheduledMessages: '예약된 메시지',
   newSignIn: '새 로그인',
   newSignInTitle: '내 계정에 새 로그인',
+  calendarLinkMade: '캘린더 링크가 만들어졌어요',
+  calendarLinkStopped: '캘린더 링크가 꺼졌어요',
   notMe: '내가 아니에요',
   wasMe: '내가 맞아요',
   markRead: '읽음으로 표시',

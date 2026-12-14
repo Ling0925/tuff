@@ -158,6 +158,8 @@ export const ERRORS_HY: ErrorWords = {
     /* Account: the name, the password, the address, the second factor, the data. */
     'Enter your name.': 'Մուտքագրեք Ձեր անունը։',
     'Connected tools can’t change your password.': 'Միացված գործիքները չեն կարող փոխել Ձեր գաղտնաբառը։',
+    'You can only manage your calendar link from Tuff itself, signed in.':
+      'Օրացույցի հղումը կարող եք կառավարել միայն Tuff-ից՝ մուտք գործած։',
     'Fill in both passwords.': 'Լրացրեք երկու գաղտնաբառերը։',
     'Use at least 12 characters.': 'Օգտագործեք առնվազն 12 նիշ։',
     'Your account doesn’t have a password yet.': 'Ձեր հաշիվը դեռ գաղտնաբառ չունի։',

@@ -152,6 +152,8 @@ export const ERRORS_ID: ErrorWords = {
     /* Account: the name, the password, the address, the second factor, the data. */
     'Enter your name.': 'Masukkan nama Anda.',
     'Connected tools can’t change your password.': 'Alat yang terhubung tidak dapat mengubah kata sandi Anda.',
+    'You can only manage your calendar link from Tuff itself, signed in.':
+      'Tautan kalender hanya dapat dikelola dari Tuff sendiri, dalam keadaan masuk.',
     'Fill in both passwords.': 'Isi kedua kata sandi.',
     'Use at least 12 characters.': 'Gunakan setidaknya 12 karakter.',
     'Your account doesn’t have a password yet.': 'Akun Anda belum memiliki kata sandi.',

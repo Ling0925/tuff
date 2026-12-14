@@ -19,6 +19,8 @@ export const SETTINGS: Words<typeof en.SETTINGS> = {
   themeDark: '다크',
   notifications: '알림',
   notificationsAbout: '어떤 알림을 언제 받을지.',
+  calendar: '캘린더',
+  calendarAbout: 'Google 캘린더, Apple 캘린더 또는 Outlook에서 보는 내 작업과 일정.',
   security: '보안',
   securityAbout: '2단계 인증, 로그인 방법, 로그인된 기기.',
   tokens: 'API 토큰',
