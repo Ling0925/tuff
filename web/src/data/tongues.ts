@@ -24,15 +24,18 @@ export type Tongue = (typeof TONGUE_CODES)[number]
  */
 export const UNWRITTEN: readonly Tongue[] = []
 
-/**
- * The languages heard from the browser or the system — answered in, for
- * somebody who never chose. The rest are spoken only to whoever picks them
- * in Account → Language, until a native speaker has read them.
- */
-export const HEARD: readonly Tongue[] = ['en', 'fr', 'es']
-
 /** Whether a language is written, and so offered. */
 export const written = (t: Tongue): boolean => !UNWRITTEN.includes(t)
+
+/**
+ * The languages heard from the browser or the system — answered in, for
+ * somebody who never chose. Every written one, by decision of
+ * 14 December 2026: a team whose phones are in Turkish was reading English
+ * until each of them found the setting. A native speaker's reading improves
+ * a language from then on; it no longer holds it back
+ * (`docs/specs/languages.md`, "Offered, written, heard").
+ */
+export const HEARD: readonly Tongue[] = TONGUE_CODES.filter(written)
 
 /** What each language calls itself, in the order Account → Language offers them. */
 export const SELF_NAMES: Record<Tongue, string> = {

@@ -107,13 +107,11 @@ with `<html lang>`, `og:locale`, a `hreflang` for each of the thirteen and
 `x-default` on English, and a line in the sitemap. The switcher at the foot
 lists the thirteen by their own names, as the product's picker does. The
 front door sends a browser that has chosen no language and asks for one
-a native speaker has read — `HEARD`, French and Spanish today — to that
-language's front page (`frontTongue` and `FRONT_DOOR` in
-And `siteBoot` in `cloud/pages.tsx` for a
-page the service worker answers). The others are offered at their
-addresses and at the foot, never imposed, as Portuguese has been since it
-went live; a language joins the front door
-when it joins `HEARD`.
+of the twelve to that language's front page (`frontTongue` and
+`FRONT_DOOR` in the hosted service's own code, and `siteBoot` in
+`cloud/pages.tsx` for a page the service worker answers). Until 14
+December 2026 it did so only for French and Spanish, the languages in
+`HEARD`; it follows `HEARD` still.
 
 The changelog, the legal pages, the admin screens and AppSumo's stay in
 English beyond French and Portuguese. Their addresses exist in every
@@ -167,16 +165,24 @@ Three lists, in `tongues.ts`:
   language that is in `UNWRITTEN` and has every word ("take it off
   `UNWRITTEN`"), and on a written one that is missing any.
 - **Heard** (`HEARD`) is the languages a browser's or a system's own
-  language chooses, for somebody who never picked one. English, French and
-  Spanish.
+  language chooses, for somebody who never picked one. Every written
+  language.
 
-Portuguese set the rule: it went live before a native speaker had read it,
-so it was offered to whoever chose it and not imposed on everybody whose
-browser is in Portuguese. Each language after it is the same: written and
-offered, then heard once somebody who speaks it has read it through.
-Spanish is the exception, by decision of 10 December 2026: it
-is heard on the strength of the translation, with no native reading first. Hearing one is a line in `HEARD`, and in the desktop's
-`HEARD` beside it.
+Every written language is heard, by decision of 14 December
+2026. Until then a language was written and offered, and heard only once
+somebody who speaks it had read it through: Portuguese set that rule by
+going live before a native reading, and Spanish was its one exception. It
+was lifted when a Turkish team on its own server asked for it: their
+phones were in Turkish, the product answered in English, and people who
+do not look for settings were left reading a language they had not
+chosen. A machine's Turkish read them better than English did. A native
+speaker's reading now corrects a language after it is heard, not before.
+
+A language written later is heard in the commit that writes its last
+word, as it leaves `UNWRITTEN`. In the desktop it is also a line in
+`electronLanguages`, or macOS gives the app and its page English; Chromium
+has no Armenian, so a Mac in Armenian reads English until somebody
+chooses.
 
 ## What stays English
 
@@ -278,10 +284,9 @@ What a new project starts with stays in English, French and Portuguese
 Its own words — the menus, the folder picker, the notices — are
 `desktop/src/words/<code>.js`, a file a language with the Mac's words and
 Linux's over them (`desktop/src/words.js`). It picks by the system's
-language among its `HEARD`, which is the web's: a language written there
-and not heard yet stays in its file and is not said. For a heard language
-beyond English and French, `electron-builder.yml`'s `electronLanguages`
-needs it too, or macOS gives the app English. `desktop/test/words.test.js`
+language among its `HEARD`, which is every language written there, as
+the web's is. Each needs a line in `electron-builder.yml`'s
+`electronLanguages` too, or macOS gives the app English. `desktop/test/words.test.js`
 holds every file to the English's keys.
 
 ## Grammar
@@ -420,6 +425,6 @@ For a language in `UNWRITTEN` — Italian, say, `it`:
    `ui/taskDetail/aside.tsx`). Look in Chrome as well as Safari: Chrome
    lacks some locales (above), and a page that reads well in one can
    write American English dates in the other.
-9. **Hear it** — `HEARD`, in the web's `tongues.ts` and the desktop's
-   `words.js` (and `electronLanguages`) — only when somebody who speaks it
-   has read it through.
+9. **Hear it** — it is heard once written, through `HEARD` in the web's
+   `tongues.ts` and the desktop's `words.js`; add it to `electronLanguages`.
+   Then ask somebody who speaks it to read it through.
