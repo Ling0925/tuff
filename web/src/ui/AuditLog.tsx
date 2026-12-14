@@ -119,6 +119,13 @@ export function sentence(e: AuditEvent): string {
       return W.workspaceDeleted(who)
     case 'workspace.restore':
       return W.workspaceRestored
+    /* The whole workspace out, and an archive in. */
+    case 'workspace.export':
+      return W.exported(who)
+    case 'workspace.export.download':
+      return W.exportDownloaded(who)
+    case 'workspace.import':
+      return W.imported(who, said('from'))
     case 'slack.connect':
       return W.connected(who, named('Slack', said('team')))
     case 'slack.disconnect':

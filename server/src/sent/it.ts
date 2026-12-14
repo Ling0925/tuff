@@ -21,7 +21,16 @@ export const SENT_IT: Sent = {
       'Qualcuno che ha effettuato l’accesso al tuo account Tuff ha chiesto di cambiare il modo in cui questo server invia le email. Se non sei stato tu, non condividere il codice e disconnetti gli altri dispositivi dal tuo account.',
     whoLeave:
       'Qualcuno che ha effettuato l’accesso al tuo account Tuff ha chiesto di eliminarlo o di trasferire un’area di lavoro. Se non sei stato tu, non condividere il codice e disconnetti gli altri dispositivi dal tuo account.',
+    whoExport:
+      'Qualcuno che ha effettuato l’accesso al tuo account Tuff ha chiesto di esportare un’intera area di lavoro di cui sei proprietario. Se non sei stato tu, non condividere il codice e disconnetti gli altri dispositivi dal tuo account.',
     open: 'Apri Tuff',
+  },
+  /* A whole workspace's archive is ready — `workspaceExport.ts`. */
+  exportReady: {
+    subject: (name: string) => `La tua esportazione di ${name} è pronta`,
+    ready: (mb: number) => `L’intera area di lavoro è in un file di ${mb} MB. Puoi scaricarlo da Impostazioni per 7 giorni.`,
+    who: 'Se non l’hai esportata tu, cambia la password e disconnetti gli altri dispositivi dal tuo account.',
+    open: 'Apri Impostazioni',
   },
   factorOn: {
     subject: 'Autenticazione a due fattori attiva sul tuo account Tuff',

@@ -20,7 +20,16 @@ export const SENT_TR: Sent = {
       'Tuff hesabınızda oturum açmış biri bu sunucunun e-posta gönderme şeklini değiştirmek istedi. Bunu siz yapmadıysanız kodu kimseyle paylaşmayın ve hesabınızdan diğer cihazlarınızdaki oturumu kapatın.',
     whoLeave:
       'Tuff hesabınızda oturum açmış biri hesabı silmek veya bir çalışma alanını devretmek istedi. Bunu siz yapmadıysanız kodu kimseyle paylaşmayın ve hesabınızdan diğer cihazlarınızdaki oturumu kapatın.',
+    whoExport:
+      'Tuff hesabınızda oturum açmış biri, sahibi olduğunuz bir çalışma alanının tamamını dışa aktarmak istedi. Bunu siz yapmadıysanız kodu kimseyle paylaşmayın ve hesabınızdan diğer cihazlarınızdaki oturumu kapatın.',
     open: 'Tuff’u aç',
+  },
+  /* A whole workspace's archive is ready — `workspaceExport.ts`. */
+  exportReady: {
+    subject: (name: string) => `${name} dışa aktarımınız hazır`,
+    ready: (mb: number) => `Çalışma alanının tamamı ${mb} MB boyutunda tek bir dosyada. Ayarlar’dan 7 gün boyunca indirebilirsiniz.`,
+    who: 'Dışa aktarmayı siz yapmadıysanız şifrenizi değiştirin ve hesabınızdan diğer cihazlarınızdaki oturumu kapatın.',
+    open: 'Ayarlar’ı aç',
   },
   factorOn: {
     subject: 'Tuff hesabınızda iki faktörlü kimlik doğrulama açıldı',

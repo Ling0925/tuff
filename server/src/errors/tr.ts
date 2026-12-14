@@ -15,6 +15,20 @@ const number = (written: string) => written.replace(/,/g, '.')
  */
 export const ERRORS_TR: ErrorWords = {
   exact: {
+    /* A whole workspace moved. */
+    'An export is already being made.': 'Zaten bir dışa aktarma hazırlanıyor.',
+    'Choose the .zip Tuff made.': 'Tuff’un oluşturduğu .zip dosyasını seçin.',
+    'Couldn’t read that file. Choose the .zip Tuff made.': 'Bu dosya okunamadı. Tuff’un oluşturduğu .zip dosyasını seçin.',
+    'Only the owner can export the workspace.': 'Çalışma alanını yalnızca sahibi dışa aktarabilir.',
+    'Part of the archive is missing.': 'Arşivin bir kısmı eksik.',
+    'That archive is too large to import here.': 'Bu arşiv buraya içe aktarılamayacak kadar büyük.',
+    'That isn’t a Tuff archive.': 'Bu bir Tuff arşivi değil.',
+    'The file is still being read. Try again in a moment.': 'Dosya hâlâ okunuyor. Birazdan tekrar deneyin.',
+    'There’s nothing in that archive to import.': 'Bu arşivde içe aktarılacak bir şey yok.',
+    'These people were already invited.': 'Bu kişiler zaten davet edildi.',
+    'This archive is from a newer version of Tuff. Update this server and try again.':
+      'Bu arşiv Tuff’un daha yeni bir sürümünden. Bu sunucuyu güncelleyip tekrar deneyin.',
+    'You can export three times a day. Try again tomorrow.': 'Günde üç kez dışa aktarabilirsiniz. Yarın tekrar deneyin.',
     'One to five hundred room ids': '1 ile 500 arasında sohbet kimliği girin.',
     'A schedule’s time is set by a person, in Tuff.': 'Bir zamanlamanın saatini Tuff’ta bir kişi belirler.',
     'Passwords aren’t used here. Sign in with a code sent to your email.':

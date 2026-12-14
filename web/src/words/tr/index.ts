@@ -93,6 +93,7 @@ import * as unconfirmed from './unconfirmed.js'
 import * as versionHistory from './versionHistory.js'
 import * as wakes from './wakes.js'
 import * as webhookKey from './webhookKey.js'
+import * as workspaceMove from './workspaceMove.js'
 import * as workspaceSettings from './workspaceSettings.js'
 
 const words: Dictionary = {
@@ -188,6 +189,7 @@ const words: Dictionary = {
   versionHistory,
   wakes,
   webhookKey,
+  workspaceMove,
   workspaceSettings,
 }
 

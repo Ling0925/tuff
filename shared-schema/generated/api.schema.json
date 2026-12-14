@@ -2826,6 +2826,7 @@
                   "workspace.billing",
                   "workspace.transfer",
                   "workspace.delete",
+                  "workspace.export",
                   "workspace.domain",
                   "workspace.leave",
                   "workspace.confirm",
@@ -12338,6 +12339,480 @@
         "imports"
       ]
     },
+    "TuffPreview": {
+      "title": "TuffPreview",
+      "type": "object",
+      "properties": {
+        "from": {
+          "type": "string"
+        },
+        "from_slug": {
+          "type": "string"
+        },
+        "exported_at": {
+          "type": "string"
+        },
+        "projects": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "ref": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "slug": {
+                "type": "string"
+              },
+              "tasks": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "posts": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "docs": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "events": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "messages": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "people": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "email": {
+                      "type": "string"
+                    },
+                    "rights": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "email",
+                    "rights"
+                  ]
+                }
+              },
+              "exists": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "ref",
+              "name",
+              "slug",
+              "tasks",
+              "posts",
+              "docs",
+              "events",
+              "messages",
+              "people",
+              "exists"
+            ]
+          }
+        },
+        "partial": {
+          "type": "boolean"
+        },
+        "channels": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "matched": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "absent": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "email": {
+                "type": "string"
+              },
+              "projects": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "name",
+              "email",
+              "projects"
+            ]
+          }
+        },
+        "unmatched": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "left_behind": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        }
+      },
+      "required": [
+        "from",
+        "from_slug",
+        "exported_at",
+        "projects",
+        "partial",
+        "channels",
+        "matched",
+        "absent",
+        "unmatched",
+        "left_behind"
+      ]
+    },
+    "TuffImport": {
+      "title": "TuffImport",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "waiting",
+            "running",
+            "done",
+            "failed"
+          ]
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "created_at": {
+          "type": "string"
+        },
+        "finished_at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "preview": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TuffPreview"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "done": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "of": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "report": {
+          "$ref": "#/$defs/ImportReport"
+        },
+        "invited": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "id",
+        "state",
+        "error",
+        "created_at",
+        "finished_at",
+        "preview",
+        "done",
+        "of",
+        "report",
+        "invited"
+      ]
+    },
+    "TuffImports": {
+      "title": "TuffImports",
+      "type": "object",
+      "properties": {
+        "imports": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TuffImport"
+          }
+        }
+      },
+      "required": [
+        "imports"
+      ]
+    },
+    "ImportWaiting": {
+      "title": "ImportWaiting",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "TuffInvited": {
+      "title": "TuffInvited",
+      "type": "object",
+      "properties": {
+        "invited": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "skipped": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "not_sent": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "invited",
+        "skipped",
+        "not_sent"
+      ]
+    },
+    "ExportLeftOut": {
+      "title": "ExportLeftOut",
+      "type": "object",
+      "properties": {
+        "ref": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "size": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "why": {
+          "type": "string",
+          "enum": [
+            "too_large",
+            "missing"
+          ]
+        }
+      },
+      "required": [
+        "ref",
+        "name",
+        "size",
+        "why"
+      ]
+    },
+    "WorkspaceExport": {
+      "title": "WorkspaceExport",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "running",
+            "ready",
+            "failed",
+            "expired"
+          ]
+        },
+        "size": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "counts": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "number"
+          }
+        },
+        "left_out": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ExportLeftOut"
+          }
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "created_at": {
+          "type": "string"
+        },
+        "finished_at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "expires_at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "state",
+        "size",
+        "counts",
+        "left_out",
+        "error",
+        "created_at",
+        "finished_at",
+        "expires_at"
+      ]
+    },
+    "WorkspaceExports": {
+      "title": "WorkspaceExports",
+      "type": "object",
+      "properties": {
+        "exports": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/WorkspaceExport"
+          }
+        }
+      },
+      "required": [
+        "exports"
+      ]
+    },
+    "WorkspaceExportFacts": {
+      "title": "WorkspaceExportFacts",
+      "type": "object",
+      "properties": {
+        "projects": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "people": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "asks": {
+          "type": "string",
+          "enum": [
+            "password",
+            "password_and_code",
+            "code",
+            "email"
+          ]
+        }
+      },
+      "required": [
+        "projects",
+        "people",
+        "asks"
+      ]
+    },
+    "WorkspaceExportLink": {
+      "title": "WorkspaceExportLink",
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string"
+        },
+        "expires_in": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "url",
+        "expires_in"
+      ]
+    },
+    "MoveStarted": {
+      "title": "MoveStarted",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
     "MessagesImported": {
       "title": "MessagesImported",
       "type": "object",
@@ -17433,6 +17908,7 @@
     "workspace.billing",
     "workspace.transfer",
     "workspace.delete",
+    "workspace.export",
     "workspace.domain",
     "workspace.leave",
     "workspace.confirm",
@@ -17520,6 +17996,7 @@
     "workspace.billing",
     "workspace.transfer",
     "workspace.delete",
+    "workspace.export",
     "workspace.domain",
     "people.invite",
     "people.role",

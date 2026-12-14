@@ -16,6 +16,7 @@ export const AUDIT: Words<typeof en.AUDIT> = {
     settings: 'Ayarlar',
     deletions: 'Silmeler',
     integrations: 'Entegrasyonlar',
+    data: 'Dışa ve içe aktarmalar',
   } as Record<string, string>,
   nothing: 'Burada henüz bir şey yok.',
   nothingNarrowed: 'Eşleşen bir şey yok.',
@@ -39,6 +40,10 @@ export const AUDIT: Words<typeof en.AUDIT> = {
   restored: (who: string, project: string) => `${who} projeyi geri yükledi: ${project}`,
   workspaceDeleted: (who: string) => `${who} çalışma alanını sildi`,
   workspaceRestored: 'Çalışma alanı geri yüklendi',
+  exported: (who: string) => `${who} çalışma alanını dışa aktardı`,
+  exportDownloaded: (who: string) => `${who} çalışma alanının dışa aktarımını indirdi`,
+  imported: (who: string, from: string) =>
+    from ? `${who}, ${from} için bir Tuff dışa aktarımını içe aktardı` : `${who} bir Tuff dışa aktarımını içe aktardı`,
   connected: (who: string, what: string) => `${who} bağladı: ${what}`,
   disconnected: (who: string, what: string) => `${who} bağlantıyı kesti: ${what}`,
   linkedAs: (who: string, client: string, agent: string) => `${who} bağladı: ${client} (ajan: ${agent})`,

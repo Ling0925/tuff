@@ -17,7 +17,15 @@ export const SENT_ZH_CN: Sent = {
       '已登录你的 Tuff 账号的人请求更改此服务器发送邮件的方式。如果不是你本人，请不要透露验证码，并在“账号”中让你的其他设备退出登录。',
     whoLeave:
       '已登录你的 Tuff 账号的人请求删除此账号或移交一个工作区。如果不是你本人，请不要透露验证码，并在“账号”中让你的其他设备退出登录。',
+    whoExport: '已登录你的 Tuff 账号的人请求导出你拥有的整个工作区。如果不是你本人，请不要透露验证码，并在“账号”中让你的其他设备退出登录。',
     open: '打开 Tuff',
+  },
+  /* A whole workspace's archive is ready — `workspaceExport.ts`. */
+  exportReady: {
+    subject: (name: string) => `${name} 的导出已就绪`,
+    ready: (mb: number) => `整个工作区已打包成一个 ${mb} 兆字节 的文件。你可以在 7 天内从“设置”下载。`,
+    who: '如果不是你导出的，请修改密码，并在“账号”中让你的其他设备退出登录。',
+    open: '打开设置',
   },
   factorOn: {
     subject: '你的 Tuff 账号已开启双重验证',

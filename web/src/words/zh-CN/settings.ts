@@ -35,6 +35,8 @@ export const SETTINGS: Words<typeof en.SETTINGS> = {
   integrationsAbout: 'GitHub、Slack 和 Webhook。',
   import: '导入',
   importAbout: '从其他工具导入项目和任务。',
+  export: '导出',
+  exportAbout: '将整个工作区下载为一个文件。',
   audit: '审计日志',
   auditAbout: '谁在此工作区做了什么。',
 }

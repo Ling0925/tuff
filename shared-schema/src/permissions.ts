@@ -23,6 +23,12 @@ export const Action = z.enum([
   'workspace.transfer',
   'workspace.delete',
   /*
+   * Taking the whole workspace out as one archive — every project, every
+   * file, everybody's name and email. The owner's, and never a key's: it is
+   * the company's work leaving.
+   */
+  'workspace.export',
+  /*
    * The workspace's own address. The
    * owner's, as billing is: the domain comes with the plan and is the
    * company's face. Never through a token, an agent, an unproved address or
@@ -477,6 +483,7 @@ const FIXED: Partial<Record<Action, Grant>> = {
   'workspace.billing': ['owner'],
   'workspace.transfer': ['owner'],
   'workspace.delete': ['owner'],
+  'workspace.export': ['owner'],
   'people.invite': ['owner'],
   'people.role': ['owner'],
   'people.read': ['owner', 'member'],
@@ -779,6 +786,8 @@ export const NEVER_VIA_MCP: readonly Action[] = [
   'workspace.billing',
   'workspace.transfer',
   'workspace.delete',
+  /* Everything at once, to wherever the key's holder sends it. */
+  'workspace.export',
   'workspace.domain',
   'people.invite',
   'people.role',
@@ -881,7 +890,7 @@ const has = (input: PermissionInput, right: Right): boolean =>
  * project").
  */
 const NEVER_AN_AGENT: readonly Action[] = [
-  'workspace.create', 'workspace.enter', 'workspace.confirm',
+  'workspace.create', 'workspace.enter', 'workspace.confirm', 'workspace.export',
   'project.create', 'project.member.add', 'project.member.remove', 'project.leave', 'project.archive', 'project.tools', 'project.budget',
   'people.invite', 'people.role', 'members.read', 'agent.connect', 'agent.manage', 'agent.remove', 'agent.work.read', 'token.issue.own',
   'channel.create', 'channel.create.workspace', 'channel.delete', 'task.delete', 'file.delete', 'event.delete', 'file.share', 'file.editors', 'post.publish', 'time.any', 'feedback.manage',
@@ -901,7 +910,7 @@ const NEVER_AN_AGENT: readonly Action[] = [
  */
 const NEVER_A_LIMITED_TOKEN: readonly Action[] = [
   'workspace.create', 'workspace.enter', 'workspace.confirm',
-  'workspace.billing', 'workspace.transfer', 'workspace.delete', 'workspace.domain',
+  'workspace.billing', 'workspace.transfer', 'workspace.delete', 'workspace.domain', 'workspace.export',
   'people.invite', 'people.role', 'members.read',
   'project.create', 'channel.create.workspace',
   'agent.connect', 'agent.manage', 'agent.remove', 'agent.work.read',
@@ -977,7 +986,7 @@ export const ON_A_FEEDBACK_PAGE: readonly Action[] = ['task.create', 'content.cr
  */
 export const NEVER_UNPROVED: readonly Action[] = [
   'workspace.create', 'workspace.enter', 'workspace.confirm', 'workspace.billing', 'workspace.transfer', 'workspace.delete',
-  'workspace.domain', 'people.invite', 'people.role', 'token.issue.own', 'token.revoke.any', 'audit.read',
+  'workspace.domain', 'workspace.export', 'people.invite', 'people.role', 'token.issue.own', 'token.revoke.any', 'audit.read',
   'agent.connect', 'agent.manage', 'agent.remove', 'feedback.manage', 'operator', 'instance', 'hook.manage',
   /* Something left running as the account, which the real owner would send
      after proving the address. */
@@ -999,7 +1008,7 @@ export const NEVER_UNPROVED: readonly Action[] = [
  */
 export const NEVER_ON_A_HOST: readonly Action[] = [
   'workspace.create', 'workspace.enter', 'workspace.confirm', 'workspace.leave',
-  'workspace.billing', 'workspace.transfer', 'workspace.delete', 'workspace.domain',
+  'workspace.billing', 'workspace.transfer', 'workspace.delete', 'workspace.domain', 'workspace.export',
   'token.issue.own', 'token.revoke.any', 'agent.connect', 'agent.manage',
   /* And an agent disconnected, or a connection made as it ended: as
      lasting as connecting one, and somebody else's work stopped. */

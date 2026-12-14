@@ -35,6 +35,8 @@ export const SETTINGS = say('settings', 'SETTINGS', {
   integrationsAbout: 'GitHub, Slack and webhooks.',
   import: 'Import',
   importAbout: 'Bring in projects and tasks from another tool.',
+  export: 'Export',
+  exportAbout: 'Download the whole workspace as one file.',
   audit: 'Audit log',
   auditAbout: 'Who did what in this workspace.',
 })

@@ -29,7 +29,8 @@ export function sectionHere(s: SettingsSection): boolean {
  * Whether this person may open it, from `/api/me`'s answers and nothing
  * else. Everybody has their own; the workspace's are the owner's — the
  * plan and the switches are `workspace.billing`, the machinery (GitHub,
- * Slack, webhooks, importing, the audit log) is `audit.read`. The server
+ * Slack, webhooks, importing, the audit log) is `audit.read`, and the
+ * export of the whole workspace is `workspace.export`, its owner's. The server
  * still decides every change.
  */
 export function sectionOpen(s: SettingsSection, can: readonly string[]): boolean {
@@ -43,6 +44,9 @@ export function sectionOpen(s: SettingsSection, can: readonly string[]): boolean
     case 'import':
     case 'audit':
       return can.includes('audit.read')
+    /* The whole workspace leaving: its owner's alone. */
+    case 'export':
+      return can.includes('workspace.export')
     default:
       return true
   }

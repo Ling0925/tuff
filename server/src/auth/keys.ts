@@ -35,6 +35,8 @@ export type Purpose =
   /* A provider's start sealed on a workspace's own domain for usetuff.com
      to open. */
   | 'host-handoff'
+  /* A link to a workspace's whole archive, for its one person. */
+  | 'export-link'
 
 const made = new Map<Purpose, Buffer>()
 

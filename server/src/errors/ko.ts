@@ -15,6 +15,20 @@ const number = (written: string) => written
  */
 export const ERRORS_KO: ErrorWords = {
   exact: {
+    /* A whole workspace moved. */
+    'An export is already being made.': '이미 내보내기를 만들고 있어요.',
+    'Choose the .zip Tuff made.': 'Tuff에서 만든 .zip 파일을 선택하세요.',
+    'Couldn’t read that file. Choose the .zip Tuff made.': '파일을 읽을 수 없어요. Tuff에서 만든 .zip 파일을 선택하세요.',
+    'Only the owner can export the workspace.': '워크스페이스는 소유자만 내보낼 수 있어요.',
+    'Part of the archive is missing.': '아카이브의 일부가 없어요.',
+    'That archive is too large to import here.': '아카이브가 너무 커서 여기로 가져올 수 없어요.',
+    'That isn’t a Tuff archive.': 'Tuff 아카이브가 아니에요.',
+    'The file is still being read. Try again in a moment.': '파일을 아직 읽고 있어요. 잠시 후 다시 시도하세요.',
+    'There’s nothing in that archive to import.': '이 아카이브에는 가져올 항목이 없어요.',
+    'These people were already invited.': '이 사람들은 이미 초대했어요.',
+    'This archive is from a newer version of Tuff. Update this server and try again.':
+      '이 아카이브는 더 최신 버전의 Tuff에서 만들어졌어요. 이 서버를 업데이트한 후 다시 시도하세요.',
+    'You can export three times a day. Try again tomorrow.': '하루에 세 번까지 내보낼 수 있어요. 내일 다시 시도하세요.',
     /* Mark all as read. */
     'One to five hundred room ids': '대화 ID를 1~500개 입력하세요.',
     'A schedule’s time is set by a person, in Tuff.': '예약 시간은 사람이 Tuff에서 정해요.',

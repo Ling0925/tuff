@@ -14,6 +14,7 @@ export const AUDIT: Words<typeof en.AUDIT> = {
     settings: 'Configurações',
     deletions: 'Exclusões',
     integrations: 'Integrações',
+    data: 'Exportações e importações',
   } as Record<string, string>,
   nothing: 'Nada aqui ainda.',
   nothingNarrowed: 'Nenhum resultado.',
@@ -37,6 +38,10 @@ export const AUDIT: Words<typeof en.AUDIT> = {
   restored: (who: string, project: string) => `${who} restaurou ${project}`,
   workspaceDeleted: (who: string) => `${who} excluiu o espaço de trabalho`,
   workspaceRestored: 'O espaço de trabalho foi restaurado',
+  exported: (who: string) => `${who} exportou o espaço de trabalho`,
+  exportDownloaded: (who: string) => `${who} baixou a exportação do espaço de trabalho`,
+  imported: (who: string, from: string) =>
+    from ? `${who} importou uma exportação do Tuff de ${from}` : `${who} importou uma exportação do Tuff`,
   connected: (who: string, what: string) => `${who} conectou ${what}`,
   disconnected: (who: string, what: string) => `${who} desconectou ${what}`,
   linkedAs: (who: string, client: string, agent: string) => `${who} conectou ${client} como ${agent}`,

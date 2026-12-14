@@ -26,6 +26,20 @@ const of = (written: string, one: string, other: string) => plural(written, { on
  */
 export const ERRORS_RU: ErrorWords = {
   exact: {
+    /* A whole workspace moved. */
+    'An export is already being made.': 'Экспорт уже выполняется.',
+    'Choose the .zip Tuff made.': 'Выберите файл .zip, созданный Tuff.',
+    'Couldn’t read that file. Choose the .zip Tuff made.': 'Не удалось прочитать файл. Выберите файл .zip, созданный Tuff.',
+    'Only the owner can export the workspace.': 'Экспортировать рабочее пространство может только владелец.',
+    'Part of the archive is missing.': 'Часть архива отсутствует.',
+    'That archive is too large to import here.': 'Этот архив слишком большой для импорта сюда.',
+    'That isn’t a Tuff archive.': 'Это не архив Tuff.',
+    'The file is still being read. Try again in a moment.': 'Файл ещё читается. Повторите попытку через минуту.',
+    'There’s nothing in that archive to import.': 'В этом архиве нечего импортировать.',
+    'These people were already invited.': 'Эти люди уже приглашены.',
+    'This archive is from a newer version of Tuff. Update this server and try again.':
+      'Этот архив создан в более новой версии Tuff. Обновите этот сервер и повторите попытку.',
+    'You can export three times a day. Try again tomorrow.': 'Экспортировать можно три раза в день. Повторите попытку завтра.',
     /* Mark all as read. */
     'One to five hundred room ids': 'Укажите от 1 до 500 ID чатов.',
     'A schedule’s time is set by a person, in Tuff.': 'Время расписания задаёт человек в Tuff.',

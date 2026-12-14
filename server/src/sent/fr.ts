@@ -21,7 +21,17 @@ export const SENT_FR: Sent = {
       'Une personne connectée à votre compte Tuff a demandé à modifier la façon dont ce serveur envoie les e-mails. Si ce n’était pas vous, ne communiquez pas ce code et déconnectez vos autres appareils depuis votre compte.',
     whoLeave:
       'Une personne connectée à votre compte Tuff a demandé à le supprimer ou à transférer un espace de travail. Si ce n’était pas vous, ne communiquez pas ce code et déconnectez vos autres appareils depuis votre compte.',
+    whoExport:
+      'Une personne connectée à votre compte Tuff a demandé à exporter un espace de travail entier dont vous êtes propriétaire. Si ce n’était pas vous, ne communiquez pas ce code et déconnectez vos autres appareils depuis votre compte.',
     open: 'Ouvrir Tuff',
+  },
+  /* A whole workspace's archive is ready — `workspaceExport.ts`. */
+  exportReady: {
+    subject: (name: string) => `Votre exportation de ${name} est prête`,
+    ready: (mb: number) =>
+      `Tout l’espace de travail tient dans un fichier de ${mb} Mo. Vous pouvez le télécharger depuis les Paramètres pendant 7 jours.`,
+    who: 'Si vous n’êtes pas à l’origine de cette exportation, changez votre mot de passe et déconnectez vos autres appareils depuis votre compte.',
+    open: 'Ouvrir les Paramètres',
   },
   factorOn: {
     subject: 'L’authentification à deux facteurs est activée sur votre compte Tuff',

@@ -17,6 +17,20 @@ const number = (written: string) => {
  */
 export const ERRORS_UK: ErrorWords = {
   exact: {
+    /* A whole workspace moved. */
+    'An export is already being made.': 'Експорт уже виконується.',
+    'Choose the .zip Tuff made.': 'Виберіть файл .zip, створений Tuff.',
+    'Couldn’t read that file. Choose the .zip Tuff made.': 'Не вдалося прочитати файл. Виберіть файл .zip, створений Tuff.',
+    'Only the owner can export the workspace.': 'Експортувати робочий простір може лише власник.',
+    'Part of the archive is missing.': 'Частина архіву відсутня.',
+    'That archive is too large to import here.': 'Цей архів завеликий для імпорту сюди.',
+    'That isn’t a Tuff archive.': 'Це не архів Tuff.',
+    'The file is still being read. Try again in a moment.': 'Файл ще читається. Спробуйте ще раз за мить.',
+    'There’s nothing in that archive to import.': 'У цьому архіві немає чого імпортувати.',
+    'These people were already invited.': 'Цих людей уже запрошено.',
+    'This archive is from a newer version of Tuff. Update this server and try again.':
+      'Цей архів створено в новішій версії Tuff. Оновіть цей сервер і спробуйте ще раз.',
+    'You can export three times a day. Try again tomorrow.': 'Експортувати можна тричі на день. Спробуйте ще раз завтра.',
     /* Mark all as read. */
     'One to five hundred room ids': 'Вкажіть від 1 до 500 ідентифікаторів розмов.',
     'A schedule’s time is set by a person, in Tuff.': 'Час розкладу задає людина в Tuff.',

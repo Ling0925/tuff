@@ -35,6 +35,8 @@ export const SETTINGS: Words<typeof en.SETTINGS> = {
   integrationsAbout: 'GitHub, Slack և webhook-ներ։',
   import: 'Ներմուծել',
   importAbout: 'Բերեք նախագծեր և առաջադրանքներ այլ գործիքից։',
+  export: 'Արտահանում',
+  exportAbout: 'Ներբեռնեք ամբողջ աշխատանքային տարածքը մեկ ֆայլով։',
   audit: 'Աուդիտի մատյան',
   auditAbout: 'Ով ինչ է արել այս աշխատանքային տարածքում։',
 }

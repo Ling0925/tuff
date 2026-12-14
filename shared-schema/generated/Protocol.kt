@@ -234,6 +234,9 @@ data class Contract (
     @SerialName("EventRead")
     val eventRead: EventRead? = null,
 
+    @SerialName("ExportLeftOut")
+    val exportLeftOut: ExportLeftOut? = null,
+
     @SerialName("FeedbackPublic")
     val feedbackPublic: FeedbackPublic? = null,
 
@@ -323,6 +326,9 @@ data class Contract (
 
     @SerialName("ImportTeams")
     val importTeams: ImportTeams? = null,
+
+    @SerialName("ImportWaiting")
+    val importWaiting: ImportWaiting? = null,
 
     @SerialName("Inbox")
     val inbox: Inbox? = null,
@@ -435,6 +441,9 @@ data class Contract (
     @SerialName("MeWorkspace")
     val meWorkspace: MeWorkspace? = null,
 
+    @SerialName("MoveStarted")
+    val moveStarted: MoveStarted? = null,
+
     @SerialName("MyTask")
     val myTask: MyTask? = null,
 
@@ -526,7 +535,7 @@ data class Contract (
     val postRead: PostRead? = null,
 
     @SerialName("Project")
-    val project: ProjectClass? = null,
+    val project: Project? = null,
 
     @SerialName("ProjectBin")
     val projectBin: ProjectBin? = null,
@@ -879,6 +888,18 @@ data class Contract (
     @SerialName("Tokens")
     val tokens: TokensClass? = null,
 
+    @SerialName("TuffImport")
+    val tuffImport: TuffImport? = null,
+
+    @SerialName("TuffImports")
+    val tuffImports: TuffImports? = null,
+
+    @SerialName("TuffInvited")
+    val tuffInvited: TuffInvited? = null,
+
+    @SerialName("TuffPreview")
+    val tuffPreview: TuffPreview? = null,
+
     @SerialName("TwoFactor")
     val twoFactor: TwoFactor? = null,
 
@@ -935,6 +956,18 @@ data class Contract (
 
     @SerialName("WorkspaceErasing")
     val workspaceErasing: WorkspaceErasing? = null,
+
+    @SerialName("WorkspaceExport")
+    val workspaceExport: WorkspaceExport? = null,
+
+    @SerialName("WorkspaceExportFacts")
+    val workspaceExportFacts: WorkspaceExportFacts? = null,
+
+    @SerialName("WorkspaceExportLink")
+    val workspaceExportLink: WorkspaceExportLink? = null,
+
+    @SerialName("WorkspaceExports")
+    val workspaceExports: WorkspaceExports? = null,
 
     @SerialName("WorkspaceImport")
     val workspaceImport: WorkspaceImport? = null,
@@ -1804,11 +1837,11 @@ data class AuditPage (
 
 @Serializable
 data class AuditPeople (
-    val people: List<Person>
+    val people: List<AuditPeoplePerson>
 )
 
 @Serializable
-data class Person (
+data class AuditPeoplePerson (
     @SerialName("actor_id")
     val actorID: String,
 
@@ -2624,6 +2657,20 @@ data class EventRead (
 )
 
 @Serializable
+data class ExportLeftOut (
+    val name: String,
+    val ref: String,
+    val size: Double? = null,
+    val why: Why
+)
+
+@Serializable
+enum class Why(val value: String) {
+    @SerialName("missing") Missing("missing"),
+    @SerialName("too_large") TooLarge("too_large");
+}
+
+@Serializable
 data class FeedbackPublic (
     val available: Boolean,
     val brand: Brand? = null,
@@ -3256,6 +3303,11 @@ data class ImportRuns (
 @Serializable
 data class ImportTeams (
     val teams: List<ImportTeam>
+)
+
+@Serializable
+data class ImportWaiting (
+    val id: String
 )
 
 @Serializable
@@ -4188,6 +4240,11 @@ data class MessagesImported (
 )
 
 @Serializable
+data class MoveStarted (
+    val id: String
+)
+
+@Serializable
 data class MyTask (
     val blocked: Boolean? = null,
     val color: String? = null,
@@ -4702,13 +4759,13 @@ data class PersonPage (
     val hours: List<PersonHours>? = null,
     val open: List<OpenOnPerson>? = null,
     val person: PersonOnPage,
-    val projects: List<Project>? = null,
+    val projects: List<PersonPageProject>? = null,
     val shared: List<SharedProject>? = null,
     val weeks: List<PersonWeek>? = null
 )
 
 @Serializable
-data class Project (
+data class PersonPageProject (
     val id: String,
     val key: String? = null,
     val name: String,
@@ -4934,7 +4991,7 @@ data class TaskReminder (
 )
 
 @Serializable
-data class ProjectClass (
+data class Project (
     @SerialName("archived_at")
     val archivedAt: String? = null,
 
@@ -7144,6 +7201,98 @@ data class TokensClass (
 )
 
 @Serializable
+data class TuffImport (
+    @SerialName("created_at")
+    val createdAt: String,
+
+    val done: Long,
+    val error: String? = null,
+
+    @SerialName("finished_at")
+    val finishedAt: String? = null,
+
+    val id: String,
+    val invited: Long,
+    val of: Long,
+    val preview: TuffPreview? = null,
+    val report: Map<String, Long>,
+    val state: TuffImportState
+)
+
+@Serializable
+data class TuffPreview (
+    val absent: List<Absent>,
+    val channels: Long,
+
+    @SerialName("exported_at")
+    val exportedAt: String,
+
+    val from: String,
+
+    @SerialName("from_slug")
+    val fromSlug: String,
+
+    @SerialName("left_behind")
+    val leftBehind: Map<String, Long>,
+
+    val matched: Long,
+    val partial: Boolean,
+    val projects: List<TuffPreviewProject>,
+    val unmatched: Long
+)
+
+@Serializable
+data class Absent (
+    val email: String,
+    val name: String,
+    val projects: List<String>
+)
+
+@Serializable
+data class TuffPreviewProject (
+    val docs: Long,
+    val events: Long,
+    val exists: Boolean,
+    val messages: Long,
+    val name: String,
+    val people: List<ProjectPerson>,
+    val posts: Long,
+    val ref: String,
+    val slug: String,
+    val tasks: Long
+)
+
+@Serializable
+data class ProjectPerson (
+    val email: String,
+    val name: String,
+    val rights: List<String>
+)
+
+@Serializable
+enum class TuffImportState(val value: String) {
+    @SerialName("done") Done("done"),
+    @SerialName("failed") Failed("failed"),
+    @SerialName("running") Running("running"),
+    @SerialName("waiting") Waiting("waiting");
+}
+
+@Serializable
+data class TuffImports (
+    val imports: List<TuffImport>
+)
+
+@Serializable
+data class TuffInvited (
+    val invited: Long,
+
+    @SerialName("not_sent")
+    val notSent: Long,
+
+    val skipped: Long
+)
+
+@Serializable
 data class TwoFactor (
     val enabled: Boolean,
     val proof: Proof? = null,
@@ -7296,7 +7445,7 @@ data class WayInStart (
 
 @Serializable
 data class WaysIn (
-    val asks: AsksEnum,
+    val asks: WaysInAsks,
     val offered: List<Provider>,
 
     @SerialName("oidc_name")
@@ -7307,7 +7456,7 @@ data class WaysIn (
 )
 
 @Serializable
-enum class AsksEnum(val value: String) {
+enum class WaysInAsks(val value: String) {
     @SerialName("email") Email("email"),
     @SerialName("password") Password("password"),
     @SerialName("password_and_code") PasswordAndCode("password_and_code");
@@ -7406,6 +7555,66 @@ data class WorkspaceErasing (
     val paid: Boolean,
     val people: Long,
     val projects: Long
+)
+
+@Serializable
+data class WorkspaceExport (
+    val counts: Map<String, Double>,
+
+    @SerialName("created_at")
+    val createdAt: String,
+
+    val error: String? = null,
+
+    @SerialName("expires_at")
+    val expiresAt: String? = null,
+
+    @SerialName("finished_at")
+    val finishedAt: String? = null,
+
+    val id: String,
+
+    @SerialName("left_out")
+    val leftOut: List<ExportLeftOut>,
+
+    val size: Double? = null,
+    val state: WorkspaceExportState
+)
+
+@Serializable
+enum class WorkspaceExportState(val value: String) {
+    @SerialName("expired") Expired("expired"),
+    @SerialName("failed") Failed("failed"),
+    @SerialName("ready") Ready("ready"),
+    @SerialName("running") Running("running");
+}
+
+@Serializable
+data class WorkspaceExportFacts (
+    val asks: WorkspaceExportFactsAsks,
+    val people: Long,
+    val projects: Long
+)
+
+@Serializable
+enum class WorkspaceExportFactsAsks(val value: String) {
+    @SerialName("code") Code("code"),
+    @SerialName("email") Email("email"),
+    @SerialName("password") Password("password"),
+    @SerialName("password_and_code") PasswordAndCode("password_and_code");
+}
+
+@Serializable
+data class WorkspaceExportLink (
+    @SerialName("expires_in")
+    val expiresIn: Long,
+
+    val url: String
+)
+
+@Serializable
+data class WorkspaceExports (
+    val exports: List<WorkspaceExport>
 )
 
 @Serializable

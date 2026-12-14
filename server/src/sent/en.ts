@@ -34,7 +34,16 @@ export const SENT = {
       'Someone signed in to your Tuff account asked to change how this server sends email. If this wasn’t you, don’t share the code, and sign out your other devices from your account.',
     whoLeave:
       'Someone signed in to your Tuff account asked to delete it or to hand a workspace over. If this wasn’t you, don’t share the code, and sign out your other devices from your account.',
+    whoExport:
+      'Someone signed in to your Tuff account asked to export a whole workspace you own. If this wasn’t you, don’t share the code, and sign out your other devices from your account.',
     open: 'Open Tuff',
+  },
+  /* A whole workspace's archive is ready — `workspaceExport.ts`. */
+  exportReady: {
+    subject: (name: string) => `Your export of ${name} is ready`,
+    ready: (mb: number) => `The whole workspace is in one file of ${mb} MB. You can download it from Settings for 7 days.`,
+    who: 'If you didn’t export it, change your password and sign out your other devices from your account.',
+    open: 'Open Settings',
   },
   /* Two-factor authentication turned on — `auth/address.ts`. */
   factorOn: {

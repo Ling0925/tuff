@@ -3024,6 +3024,107 @@ export const ImportRun = WorkspaceImport.extend({
 export const ImportRuns = z.object({ imports: z.array(ImportRun) })
 
 /**
+ * What another Tuff's archive would add, and whom it puts on which project
+ * with which rights — shown before the press.
+ */
+export const TuffPreview = z.object({
+  /** The archive's workspace: its name and the address it had there. */
+  from: z.string(),
+  from_slug: z.string(),
+  exported_at: z.string(),
+  projects: z.array(
+    z.object({
+      ref: z.string(),
+      name: z.string(),
+      /** The address it will have here: its own when it is free, otherwise the one given. */
+      slug: z.string(),
+      tasks: z.number().int(),
+      posts: z.number().int(),
+      docs: z.number().int(),
+      events: z.number().int(),
+      messages: z.number().int(),
+      people: z.array(z.object({ name: z.string(), email: z.string(), rights: z.array(z.string()) })),
+      /** Already here from an import of the same archive: this one adds to it. */
+      exists: z.boolean(),
+    }),
+  ),
+  /** Too much to read through: whom its tasks assign is at least the people listed. */
+  partial: z.boolean(),
+  channels: z.number().int(),
+  /** People of the archive who are in this workspace, by email. */
+  matched: z.number().int(),
+  /** And those who are not, with the projects they were on — at most 500 listed. */
+  absent: z.array(z.object({ name: z.string(), email: z.string(), projects: z.array(z.string()) })),
+  unmatched: z.number().int(),
+  /** What the archive's workspace had that never travels — agents, webhooks, integrations — each a count. */
+  left_behind: z.record(z.string(), z.number().int()),
+})
+/**
+ * One of the person's imports of a Tuff archive — `GET /api/import/tuff`.
+ * Its own door, so `ImportRun`'s sources and states stay what the apps decode.
+ */
+export const TuffImport = z.object({
+  id: Uuid,
+  state: z.enum(['waiting', 'running', 'done', 'failed']),
+  error: z.string().nullable(),
+  created_at: z.string(),
+  finished_at: z.string().nullable(),
+  /** Null until the worker has read the archive through; then what the screen shows before the press. */
+  preview: TuffPreview.nullable(),
+  /** Projects brought whole, of how many. */
+  done: z.number().int(),
+  of: z.number().int(),
+  report: ImportReport,
+  /** People of the archive invited after it came, by the press that does that. */
+  invited: z.number().int(),
+})
+export const TuffImports = z.object({ imports: z.array(TuffImport) })
+/** An archive uploaded and checked, waiting for the worker's reading and then for its press. */
+export const ImportWaiting = z.object({ id: Uuid })
+/** Invitations sent to the archive's people who are not here — `POST /api/import/tuff/:id/invite`. */
+export const TuffInvited = z.object({
+  /** Invited and mailed. */
+  invited: z.number().int(),
+  skipped: z.number().int(),
+  /** Invitations made past what the mail may send now: on the Members screen to send again, not counted as invited. */
+  not_sent: z.number().int(),
+})
+
+/** A file an export could not hold. */
+export const ExportLeftOut = z.object({
+  ref: z.string(),
+  name: z.string(),
+  size: z.number().nullable(),
+  why: z.enum(['too_large', 'missing']),
+})
+/**
+ * One of the owner's exports of the whole workspace — `GET /api/workspace/exports`.
+ * Never the archive's key: a link to it is `POST /api/workspace/exports/:id/link`.
+ */
+export const WorkspaceExport = z.object({
+  id: Uuid,
+  state: z.enum(['running', 'ready', 'failed', 'expired']),
+  size: z.number().nullable(),
+  counts: z.record(z.string(), z.number()),
+  left_out: z.array(ExportLeftOut),
+  error: z.string().nullable(),
+  created_at: z.string(),
+  finished_at: z.string().nullable(),
+  expires_at: z.string().nullable(),
+})
+export const WorkspaceExports = z.object({ exports: z.array(WorkspaceExport) })
+/** What an export would hold, and what the owner proves it with — `POST /api/workspace/export { dry: true }`. */
+export const WorkspaceExportFacts = z.object({
+  projects: z.number().int(),
+  people: z.number().int(),
+  asks: z.enum(['password', 'password_and_code', 'code', 'email']),
+})
+/** A link to an export's archive, good for ten minutes and only for its reader. */
+export const WorkspaceExportLink = z.object({ url: z.string(), expires_in: z.number().int() })
+/** An export or an import started — `202 { id }`. */
+export const MoveStarted = z.object({ id: Uuid })
+
+/**
  * A room's history brought from Slack — `POST /api/conversations/:id/import`,
  * Each message's key and the id it was given.
  */
@@ -3191,6 +3292,8 @@ export const AUDIT_TYPES = {
     'agent_linked', 'agent_unlinked',
     'import.start', 'import.stop', 'import.end',
   ],
+  /* The whole workspace out, and an archive in. */
+  data: ['workspace.export', 'workspace.export.download', 'workspace.import'],
 } as const satisfies Record<string, readonly string[]>
 export type AuditType = keyof typeof AUDIT_TYPES
 export const AuditTypeKey = z.enum(Object.keys(AUDIT_TYPES) as [AuditType, ...AuditType[]])

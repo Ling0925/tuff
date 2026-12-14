@@ -35,6 +35,8 @@ export const SETTINGS: Words<typeof en.SETTINGS> = {
   integrationsAbout: 'GitHub, Slack, 웹후크.',
   import: '가져오기',
   importAbout: '다른 도구에서 프로젝트와 작업을 가져옵니다.',
+  export: '내보내기',
+  exportAbout: '워크스페이스 전체를 파일 하나로 다운로드하세요.',
   audit: '감사 로그',
   auditAbout: '이 워크스페이스에서 누가 무엇을 했는지.',
 }

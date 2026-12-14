@@ -20,7 +20,17 @@ export const SENT_ID: Sent = {
       'Seseorang yang masuk ke akun Tuff Anda meminta untuk mengubah cara server ini mengirim email. Jika ini bukan Anda, jangan bagikan kode ini, dan keluar dari perangkat lain melalui akun Anda.',
     whoLeave:
       'Seseorang yang masuk ke akun Tuff Anda meminta untuk menghapus akun ini atau menyerahkan ruang kerja. Jika ini bukan Anda, jangan bagikan kode ini, dan keluar dari perangkat lain melalui akun Anda.',
+    whoExport:
+      'Seseorang yang masuk ke akun Tuff Anda meminta untuk mengekspor seluruh ruang kerja milik Anda. Jika ini bukan Anda, jangan bagikan kode ini, dan keluar dari perangkat lain melalui akun Anda.',
     open: 'Buka Tuff',
+  },
+  /* A whole workspace's archive is ready — `workspaceExport.ts`. */
+  exportReady: {
+    subject: (name: string) => `Ekspor ${name} Anda sudah siap`,
+    ready: (mb: number) =>
+      `Seluruh ruang kerja ada dalam satu file berukuran ${mb} MB. Anda dapat mengunduhnya dari Pengaturan selama 7 hari.`,
+    who: 'Jika bukan Anda yang mengekspornya, ubah kata sandi Anda dan keluar dari perangkat lain melalui akun Anda.',
+    open: 'Buka Pengaturan',
   },
   factorOn: {
     subject: 'Autentikasi dua faktor aktif di akun Tuff Anda',

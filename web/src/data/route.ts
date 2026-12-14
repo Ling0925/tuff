@@ -28,6 +28,7 @@ export const SETTINGS_SECTIONS = [
   'permissions',
   'integrations',
   'import',
+  'export',
   'audit',
 ] as const
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number]

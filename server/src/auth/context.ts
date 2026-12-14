@@ -275,6 +275,16 @@ export async function contextIn(ctx: AuthContext, workspaceId: string): Promise<
 }
 
 /**
+ * The person who started a job, as they stand now — for the worker, asking
+ * again before it builds a workspace's export whether they may still.
+ * Never a token's context: a person's,
+ * in the job's own workspace, or null where they are no longer in it.
+ */
+export async function personIn(actorId: string, workspaceId: string): Promise<AuthContext | null> {
+  return load(actorId, workspaceId, false, [])
+}
+
+/**
  * `here: false` for a call that must not count as its agent being here —
  * the runner's goodbye, which says the opposite (`POST /api/runner/bye`).
  */

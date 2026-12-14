@@ -212,7 +212,16 @@
       "mailCode.whoWays": "Someone signed in to your Tuff account asked to add or remove a way to sign in. If this wasn’t you, don’t share the code, and sign out your other devices from your account.",
       "mailCode.whoMail": "Someone signed in to your Tuff account asked to change how this server sends email. If this wasn’t you, don’t share the code, and sign out your other devices from your account.",
       "mailCode.whoLeave": "Someone signed in to your Tuff account asked to delete it or to hand a workspace over. If this wasn’t you, don’t share the code, and sign out your other devices from your account.",
+      "mailCode.whoExport": "Someone signed in to your Tuff account asked to export a whole workspace you own. If this wasn’t you, don’t share the code, and sign out your other devices from your account.",
       "mailCode.open": "Open Tuff",
+      "exportReady.subject": [
+        "Your export of ⟨a⟩ is ready"
+      ],
+      "exportReady.ready": [
+        "The whole workspace is in one file of ⟨a⟩ MB. You can download it from Settings for 7 days."
+      ],
+      "exportReady.who": "If you didn’t export it, change your password and sign out your other devices from your account.",
+      "exportReady.open": "Open Settings",
       "factorOn.subject": "Two-factor authentication is on for your Tuff account",
       "factorOn.what": "Signing in to your Tuff account now asks for a code from an authenticator app.",
       "factorOn.then": "If this wasn’t you, reset your password from the sign-in page within seven days. That turns two-factor authentication off and signs everyone out.",
@@ -764,7 +773,16 @@
       "mailCode.whoWays": "Une personne connectée à votre compte Tuff a demandé à ajouter ou à retirer un moyen de connexion. Si ce n’était pas vous, ne communiquez pas ce code et déconnectez vos autres appareils depuis votre compte.",
       "mailCode.whoMail": "Une personne connectée à votre compte Tuff a demandé à modifier la façon dont ce serveur envoie les e-mails. Si ce n’était pas vous, ne communiquez pas ce code et déconnectez vos autres appareils depuis votre compte.",
       "mailCode.whoLeave": "Une personne connectée à votre compte Tuff a demandé à le supprimer ou à transférer un espace de travail. Si ce n’était pas vous, ne communiquez pas ce code et déconnectez vos autres appareils depuis votre compte.",
+      "mailCode.whoExport": "Une personne connectée à votre compte Tuff a demandé à exporter un espace de travail entier dont vous êtes propriétaire. Si ce n’était pas vous, ne communiquez pas ce code et déconnectez vos autres appareils depuis votre compte.",
       "mailCode.open": "Ouvrir Tuff",
+      "exportReady.subject": [
+        "Votre exportation de ⟨a⟩ est prête"
+      ],
+      "exportReady.ready": [
+        "Tout l’espace de travail tient dans un fichier de ⟨a⟩ Mo. Vous pouvez le télécharger depuis les Paramètres pendant 7 jours."
+      ],
+      "exportReady.who": "Si vous n’êtes pas à l’origine de cette exportation, changez votre mot de passe et déconnectez vos autres appareils depuis votre compte.",
+      "exportReady.open": "Ouvrir les Paramètres",
       "factorOn.subject": "L’authentification à deux facteurs est activée sur votre compte Tuff",
       "factorOn.what": "La connexion à votre compte Tuff demande maintenant un code d’une application d’authentification.",
       "factorOn.then": "Si ce n’était pas vous, réinitialisez votre mot de passe depuis la page de connexion dans les sept jours. Cela désactive l’authentification à deux facteurs et déconnecte tout le monde.",
@@ -1316,7 +1334,16 @@
       "mailCode.whoWays": "Alguém conectado à sua conta do Tuff pediu para adicionar ou remover uma forma de entrar. Se não foi você, não compartilhe o código e encerre a sessão nos seus outros dispositivos pela sua conta.",
       "mailCode.whoMail": "Alguém conectado à sua conta do Tuff pediu para mudar a forma como este servidor envia e-mails. Se não foi você, não compartilhe o código e encerre a sessão nos seus outros dispositivos pela sua conta.",
       "mailCode.whoLeave": "Alguém conectado à sua conta do Tuff pediu para excluí-la ou para transferir um espaço de trabalho. Se não foi você, não compartilhe o código e encerre a sessão nos seus outros dispositivos pela sua conta.",
+      "mailCode.whoExport": "Alguém conectado à sua conta do Tuff pediu para exportar um espaço de trabalho inteiro do qual você é proprietário. Se não foi você, não compartilhe o código e encerre a sessão nos seus outros dispositivos pela sua conta.",
       "mailCode.open": "Abrir o Tuff",
+      "exportReady.subject": [
+        "Sua exportação de ⟨a⟩ está pronta"
+      ],
+      "exportReady.ready": [
+        "O espaço de trabalho inteiro está em um arquivo de ⟨a⟩ MB. Você pode baixá-lo nas Configurações por 7 dias."
+      ],
+      "exportReady.who": "Se não foi você que exportou, altere sua senha e encerre a sessão nos seus outros dispositivos pela sua conta.",
+      "exportReady.open": "Abrir as Configurações",
       "factorOn.subject": "A autenticação de dois fatores está ativada na sua conta do Tuff",
       "factorOn.what": "Para entrar na sua conta do Tuff, agora é preciso um código de um app autenticador.",
       "factorOn.then": "Se não foi você, redefina sua senha na página de entrada em até sete dias. Isso desativa a autenticação de dois fatores e encerra a sessão de todos.",

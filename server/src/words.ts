@@ -185,6 +185,20 @@ export function todoPt<T>(en: T): T {
  * fails on one this table has not heard of.
  */
 export const ERRORS_FR: Record<string, string> = {
+  /* A whole workspace moved. */
+  'An export is already being made.': 'Une exportation est déjà en cours.',
+  'Choose the .zip Tuff made.': 'Choisissez le fichier .zip créé par Tuff.',
+  'Couldn’t read that file. Choose the .zip Tuff made.': 'Impossible de lire ce fichier. Choisissez le fichier .zip créé par Tuff.',
+  'Only the owner can export the workspace.': 'Seul le propriétaire peut exporter l’espace de travail.',
+  'Part of the archive is missing.': 'Une partie de l’archive est manquante.',
+  'That archive is too large to import here.': 'Cette archive est trop volumineuse pour être importée ici.',
+  'That isn’t a Tuff archive.': 'Ce n’est pas une archive Tuff.',
+  'The file is still being read. Try again in a moment.': 'Le fichier est en cours de lecture. Réessayez dans un instant.',
+  'There’s nothing in that archive to import.': 'Cette archive ne contient rien à importer.',
+  'These people were already invited.': 'Ces personnes ont déjà été invitées.',
+  'This archive is from a newer version of Tuff. Update this server and try again.':
+    'Cette archive provient d’une version plus récente de Tuff. Mettez à jour ce serveur et réessayez.',
+  'You can export three times a day. Try again tomorrow.': 'Vous pouvez exporter trois fois par jour. Réessayez demain.',
   /* Mark all as read. */
   'One to five hundred room ids': 'Indiquez de 1 à 500 identifiants de conversation.',
   'A schedule’s time is set by a person, in Tuff.': 'L’heure d’une planification est réglée par une personne, dans Tuff.',
@@ -788,6 +802,20 @@ export const ERRORS_FR: Record<string, string> = {
 
 /* The Portuguese, keyed the same way. */
 export const ERRORS_PT: Record<string, string> = {
+  /* A whole workspace moved. */
+  'An export is already being made.': 'Já há uma exportação em andamento.',
+  'Choose the .zip Tuff made.': 'Escolha o arquivo .zip criado pelo Tuff.',
+  'Couldn’t read that file. Choose the .zip Tuff made.': 'Não foi possível ler esse arquivo. Escolha o arquivo .zip criado pelo Tuff.',
+  'Only the owner can export the workspace.': 'Somente o proprietário pode exportar o espaço de trabalho.',
+  'Part of the archive is missing.': 'Falta uma parte do arquivo compactado.',
+  'That archive is too large to import here.': 'Esse arquivo compactado é grande demais para importar aqui.',
+  'That isn’t a Tuff archive.': 'Esse não é um arquivo compactado do Tuff.',
+  'The file is still being read. Try again in a moment.': 'O arquivo ainda está sendo lido. Tente de novo em instantes.',
+  'There’s nothing in that archive to import.': 'Não há nada para importar nesse arquivo compactado.',
+  'These people were already invited.': 'Essas pessoas já foram convidadas.',
+  'This archive is from a newer version of Tuff. Update this server and try again.':
+    'Esse arquivo compactado é de uma versão mais recente do Tuff. Atualize este servidor e tente de novo.',
+  'You can export three times a day. Try again tomorrow.': 'Você pode exportar três vezes por dia. Tente de novo amanhã.',
   /* Mark all as read. */
   'One to five hundred room ids': 'Informe de 1 a 500 ids de conversa.',
   'A schedule’s time is set by a person, in Tuff.': 'O horário de um agendamento é definido por uma pessoa, no Tuff.',

@@ -74,6 +74,8 @@ import { otherImport } from './otherImport.js'
 import { planeImport } from './planeImport.js'
 import { clickupImport } from './clickupImport.js'
 import { fileImport } from './fileImport.js'
+import { tuffImport } from './tuffImport.js'
+import { workspaceExport } from './workspaceExport.js'
 import { csvImport } from './csvImport.js'
 import { comments } from './objects.js'
 import { approvals } from './approvals.js'
@@ -257,6 +259,9 @@ app.use('*', async (c, next) => {
 const UPLOAD = /\/(uploads|icon|avatar|display|import\/[a-z]+)$/
 app.use('/auth/*', bodyLimit({ maxSize: 64 * 1024 }))
 app.use('/api/*', async (c, next) => {
+  /* A Tuff archive is gigabytes, streamed to disk with its own ceiling
+     kept as it arrives — `http/tuffImport.ts`, never read here. */
+  if (c.req.path === '/api/import/tuff/archive' && c.req.method === 'POST') return next()
   const max = UPLOAD.test(c.req.path) ? MAX_FILE_BYTES + 1024 * 1024 : 5 * 1024 * 1024
   return bodyLimit({ maxSize: max, onError: (cc) => cc.json({ error: { code: 'too_large' } }, 413) })(c, next)
 })
@@ -692,6 +697,8 @@ app.use('/api/*', async (c, next) => {
   /* And a link card's picture, which an `<img>` asks for with no header
      either — signed over its address instead. `preview.ts`. */
   if (c.req.path.startsWith('/api/blob/') || c.req.path === '/api/preview/image') return next()
+  /* A workspace's archive, by its own signed link to its own person — `workspaceExport.ts`. */
+  if (c.req.method === 'GET' && /^\/api\/workspace\/exports\/[0-9a-f-]{36}\/file$/.test(c.req.path)) return next()
   /* A document shared to the web, read by its token. */
   if (c.req.path.startsWith('/api/public/')) return next()
   /* A feedback page, asked by anybody. Answered above; never past here. */
@@ -1407,6 +1414,9 @@ app.route('/api', planeImport)
 app.route('/api', clickupImport)
 /* What every import shares: a file's, read in the browser, and the report. */
 app.route('/api', fileImport)
+/* A whole workspace out, and another Tuff's archive in. */
+app.route('/api', tuffImport)
+app.route('/api', workspaceExport)
 app.route('/api', csvImport)
 app.route('/api', audit)
 app.route('/api', comments)

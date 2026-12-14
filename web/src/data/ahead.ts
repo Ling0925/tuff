@@ -100,7 +100,9 @@ export function sectionReads(section: SettingsSection, can: readonly string[]): 
     case 'integrations':
       return can.includes('audit.read') ? ['/github', '/github/me', '/slack', '/webhooks'] : []
     case 'import':
-      return can.includes('audit.read') ? ['/import'] : []
+      return can.includes('audit.read') ? ['/import', '/import/tuff'] : []
+    case 'export':
+      return can.includes('workspace.export') ? ['/workspace/exports'] : []
     default:
       return []
   }

@@ -20,7 +20,16 @@ export const SENT_KO: Sent = {
       'Tuff 계정에 로그인한 누군가가 이 서버의 이메일 발송 방식을 변경하도록 요청했어요. 본인이 아니라면 코드를 알려 주지 말고, 계정에서 다른 기기를 로그아웃하세요.',
     whoLeave:
       'Tuff 계정에 로그인한 누군가가 계정을 삭제하거나 워크스페이스를 넘기도록 요청했어요. 본인이 아니라면 코드를 알려 주지 말고, 계정에서 다른 기기를 로그아웃하세요.',
+    whoExport:
+      'Tuff 계정에 로그인한 누군가가 내가 소유한 워크스페이스 전체를 내보내도록 요청했어요. 본인이 아니라면 코드를 알려 주지 말고, 계정에서 다른 기기를 로그아웃하세요.',
     open: 'Tuff 열기',
+  },
+  /* A whole workspace's archive is ready — `workspaceExport.ts`. */
+  exportReady: {
+    subject: (name: string) => `${name} 내보내기가 준비됐어요`,
+    ready: (mb: number) => `워크스페이스 전체가 ${mb}메가바이트 파일 하나에 담겼어요. 설정에서 7일 동안 다운로드할 수 있어요.`,
+    who: '본인이 내보내지 않았다면 비밀번호를 바꾸고, 계정에서 다른 기기를 로그아웃하세요.',
+    open: '설정 열기',
   },
   factorOn: {
     subject: 'Tuff 계정에 2단계 인증이 켜졌어요',

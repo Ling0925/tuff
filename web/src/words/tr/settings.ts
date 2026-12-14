@@ -35,6 +35,8 @@ export const SETTINGS: Words<typeof en.SETTINGS> = {
   integrationsAbout: 'GitHub, Slack ve webhook’lar.',
   import: 'İçe aktar',
   importAbout: 'Başka bir araçtan proje ve görev aktarın.',
+  export: 'Dışa aktar',
+  exportAbout: 'Tüm çalışma alanını tek bir dosya olarak indirin.',
   audit: 'Denetim kaydı',
   auditAbout: 'Bu çalışma alanında kimin ne yaptığı.',
 }

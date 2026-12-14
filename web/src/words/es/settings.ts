@@ -35,6 +35,8 @@ export const SETTINGS: Words<typeof en.SETTINGS> = {
   integrationsAbout: 'GitHub, Slack y webhooks.',
   import: 'Importar',
   importAbout: 'Trae proyectos y tareas de otra herramienta.',
+  export: 'Exportar',
+  exportAbout: 'Descarga todo el espacio de trabajo en un solo archivo.',
   audit: 'Registro de auditoría',
   auditAbout: 'Quién hizo qué en este espacio de trabajo.',
 }

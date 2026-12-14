@@ -16,7 +16,15 @@ export const SENT_ZH_TW: Sent = {
     whoMail:
       '已登入你 Tuff 帳號的人要求變更這部伺服器寄送電子郵件的方式。如果不是你本人，請不要透露驗證碼，並在「帳號」中登出你的其他裝置。',
     whoLeave: '已登入你 Tuff 帳號的人要求刪除這個帳號或移交一個工作區。如果不是你本人，請不要透露驗證碼，並在「帳號」中登出你的其他裝置。',
+    whoExport: '已登入你 Tuff 帳號的人要求匯出你擁有的整個工作區。如果不是你本人，請不要透露驗證碼，並在「帳號」中登出你的其他裝置。',
     open: '開啟 Tuff',
+  },
+  /* A whole workspace's archive is ready — `workspaceExport.ts`. */
+  exportReady: {
+    subject: (name: string) => `${name} 的匯出已就緒`,
+    ready: (mb: number) => `整個工作區已打包成一個 ${mb} 百萬位元組 的檔案。你可以在 7 天內從「設定」下載。`,
+    who: '如果不是你匯出的，請更改密碼，並在「帳號」中登出你的其他裝置。',
+    open: '開啟設定',
   },
   factorOn: {
     subject: '你的 Tuff 帳號已開啟雙重驗證',

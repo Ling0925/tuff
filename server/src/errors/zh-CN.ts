@@ -10,6 +10,19 @@ const edit = (m: RegExpExecArray) => (m[1] ? `第 ${m[1]} 处编辑：` : '')
  */
 export const ERRORS_ZH_CN: ErrorWords = {
   exact: {
+    /* A whole workspace moved. */
+    'An export is already being made.': '已有一个导出正在进行。',
+    'Choose the .zip Tuff made.': '请选择 Tuff 生成的 .zip 文件。',
+    'Couldn’t read that file. Choose the .zip Tuff made.': '无法读取该文件。请选择 Tuff 生成的 .zip 文件。',
+    'Only the owner can export the workspace.': '只有所有者可以导出工作区。',
+    'Part of the archive is missing.': '存档缺少一部分。',
+    'That archive is too large to import here.': '该存档太大，无法在此导入。',
+    'That isn’t a Tuff archive.': '这不是 Tuff 存档。',
+    'The file is still being read. Try again in a moment.': '仍在读取文件。请稍后再试。',
+    'There’s nothing in that archive to import.': '该存档中没有可导入的内容。',
+    'These people were already invited.': '这些人已被邀请。',
+    'This archive is from a newer version of Tuff. Update this server and try again.': '该存档来自更新版本的 Tuff。请更新此服务器后重试。',
+    'You can export three times a day. Try again tomorrow.': '每天最多可导出三次。请明天再试。',
     /* Mark all as read. */
     'One to five hundred room ids': '请提供 1 到 500 个聊天 ID。',
     'A schedule’s time is set by a person, in Tuff.': '定时的时间由人在 Tuff 中设置。',

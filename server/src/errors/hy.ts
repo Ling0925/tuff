@@ -16,6 +16,20 @@ const number = (written: string) => {
  */
 export const ERRORS_HY: ErrorWords = {
   exact: {
+    /* A whole workspace moved. */
+    'An export is already being made.': 'Արտահանումն արդեն ընթացքում է։',
+    'Choose the .zip Tuff made.': 'Ընտրեք Tuff-ի ստեղծած .zip ֆայլը։',
+    'Couldn’t read that file. Choose the .zip Tuff made.': 'Չհաջողվեց կարդալ ֆայլը։ Ընտրեք Tuff-ի ստեղծած .zip ֆայլը։',
+    'Only the owner can export the workspace.': 'Աշխատանքային տարածքը կարող է արտահանել միայն սեփականատերը։',
+    'Part of the archive is missing.': 'Արխիվի մի մասը բացակայում է։',
+    'That archive is too large to import here.': 'Այս արխիվը չափազանց մեծ է այստեղ ներմուծելու համար։',
+    'That isn’t a Tuff archive.': 'Սա Tuff-ի արխիվ չէ։',
+    'The file is still being read. Try again in a moment.': 'Ֆայլը դեռ կարդացվում է։ Փորձեք մի փոքր ուշ։',
+    'There’s nothing in that archive to import.': 'Այս արխիվում ներմուծելու բան չկա։',
+    'These people were already invited.': 'Այս մարդիկ արդեն հրավիրված են։',
+    'This archive is from a newer version of Tuff. Update this server and try again.':
+      'Այս արխիվը Tuff-ի ավելի նոր տարբերակից է։ Թարմացրեք այս սերվերը և նորից փորձեք։',
+    'You can export three times a day. Try again tomorrow.': 'Կարող եք արտահանել օրական երեք անգամ։ Փորձեք վաղը։',
     /* Mark all as read. */
     'One to five hundred room ids': 'Նշեք 1-ից 500 չատի ID։',
     'A schedule’s time is set by a person, in Tuff.': 'Ժամանակացույցի ժամը սահմանում է մարդը՝ Tuff-ում։',
