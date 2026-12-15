@@ -10,6 +10,7 @@ import { Line } from './account/line.jsx'
 import { Icon } from './glyphs.jsx'
 import { ProjectMark, markOf } from './icons.jsx'
 import { INSTALL, cliOffers, installHelp, reinstall } from './agentCli.js'
+import { isIme } from './kit/ime.js'
 
 /**
  * An agent's settings: its page
@@ -181,6 +182,7 @@ export function Description({ agent, onChanged }: { agent: AgentSettingsRow; onC
         maxLength={255}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {
+          if (isIme(e)) return
           if (e.key === 'Enter') e.currentTarget.blur()
           if (e.key === 'Escape') {
             setText(said)
@@ -620,6 +622,7 @@ export function Runtime({ agent, onChanged }: { agent: AgentSettingsRow; onChang
         spellCheck={false}
         onChange={(e) => setModel(e.target.value)}
         onKeyDown={(e) => {
+          if (isIme(e)) return
           if (e.key === 'Enter') e.currentTarget.blur()
           if (e.key === 'Escape') {
             setModel(said.model)

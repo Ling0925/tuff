@@ -17,6 +17,7 @@ import {
 import { Icon } from '../glyphs.jsx'
 import { asDoc } from '../../data/doc.js'
 import { type Person } from './model.js'
+import { isIme } from '../kit/ime.js'
 
 /** A fact about the task: its name on the left, the value it holds on the right. */
 /**
@@ -140,6 +141,7 @@ export function NewSubtask({
         value={title}
         onChange={(e) => setTitle(e.target.value)}
         onKeyDown={(e) => {
+          if (isIme(e)) return
           /* Enter makes it, because the fast way to add three in a row is to
              type and press Enter — the one thing the old line was good at. */
           if (e.key === 'Enter') void make()

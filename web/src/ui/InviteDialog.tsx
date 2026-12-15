@@ -9,6 +9,7 @@ import { ProjectMark, markOf } from './icons.jsx'
 import { Dialog, type Framed, notALogin, asTyped, findField } from './kit.jsx'
 import { INVITE_DIALOG as W } from '../words/inviteDialog.js'
 import { edition } from '../edition.jsx'
+import { isIme } from './kit/ime.js'
 
 /**
  * Inviting people.
@@ -107,6 +108,7 @@ export function EmailChips({
           }
         }}
         onKeyDown={(e) => {
+          if (isIme(e)) return
           if (e.key === 'Enter') {
             e.preventDefault()
             if (typing.trim() && take(typing)) setTyping('')

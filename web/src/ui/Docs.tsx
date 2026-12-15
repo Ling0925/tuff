@@ -16,6 +16,7 @@ import { DOC_TEMPLATE } from '../words/docTemplates.js'
 import { FILE_DETAIL } from '../words/fileDetail.js'
 import { type DragKit, DRAGGED_FILE, Grip } from './filesDrag.jsx'
 import { Picture } from './pictureMark.jsx'
+import { isIme } from './kit/ime.js'
 
 /**
  * A project's Docs, as a list somebody works from — `docs/specs/docs.md`.
@@ -1467,7 +1468,7 @@ export function LinkDialog({ onClose, onAdd }: { onClose: () => void; onAdd: (ur
               /* The name follows the address until somebody types one. */
               if (!named && /^https?:\/\/\S+\.\S+/i.test(v.trim())) setName(linkInfo(v.trim()).name)
             }}
-            onKeyDown={(e) => e.key === 'Enter' && go()}
+            onKeyDown={(e) => !isIme(e) && e.key === 'Enter' && go()}
             className="h-10 rounded-[var(--r-row)] px-3 text-base outline-none bg-sunken text-ink"
           />
         </label>
@@ -1493,7 +1494,7 @@ export function LinkDialog({ onClose, onAdd }: { onClose: () => void; onAdd: (ur
                 setName(e.target.value)
                 setNamed(true)
               }}
-              onKeyDown={(e) => e.key === 'Enter' && go()}
+              onKeyDown={(e) => !isIme(e) && e.key === 'Enter' && go()}
               className="h-10 min-w-px flex-1 rounded-[var(--r-row)] px-3 text-base outline-none bg-sunken text-ink"
             />
           </span>

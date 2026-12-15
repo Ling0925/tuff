@@ -9,6 +9,7 @@ import { type Card, LinkCard } from '../LinkCard.jsx'
 import { Avatar, NotTold } from './avatar.jsx'
 import { type Pasted, useAttach } from './attach.jsx'
 import { notALogin } from './fields.jsx'
+import { isIme } from './ime.js'
 
 /**
  * A line to write on at the foot of a conversation.
@@ -61,6 +62,7 @@ export function useNaming(value: string, onChange: (v: string) => void, people: 
   }
   /** The list's keys, taken before the line's own; true when one was. */
   const key = (e: React.KeyboardEvent): boolean => {
+    if (isIme(e)) return false
     if (!open) return false
     if (e.key === 'ArrowDown') setCalled((i) => (i + 1) % callable.length)
     else if (e.key === 'ArrowUp') setCalled((i) => (i - 1 + callable.length) % callable.length)
@@ -300,6 +302,7 @@ export function Composer({
           // From the field, never from state: pressing Enter in the same
           // movement as the last keystroke used to send the render before it.
           onKeyDown={(e) => {
+            if (isIme(e)) return
             if (call.key(e)) return
             if (listing) {
               if (e.key === 'ArrowDown') {

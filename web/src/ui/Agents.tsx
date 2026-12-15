@@ -54,6 +54,7 @@ import {
   tabsOf,
   type AgentTab,
 } from './AgentSettings.jsx'
+import { isIme } from './kit/ime.js'
 
 type Agent_ = {
   actor_id: string
@@ -781,6 +782,7 @@ export function AgentPage({
               maxLength={60}
               onChange={(e) => setName(e.target.value)}
               onKeyDown={(e) => {
+                if (isIme(e)) return
                 if (e.key === 'Enter') e.currentTarget.blur()
                 if (e.key === 'Escape') {
                   setName(agent.name)

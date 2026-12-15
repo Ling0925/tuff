@@ -5,6 +5,7 @@ import { emojiNow, find, loadEmoji, setSkinTone, skinTone, toned, TONES, type Em
 import { recent } from '../data/frequent.js'
 import { EMOJI as W } from '../words/emoji.js'
 import { findField } from './kit.jsx'
+import { isIme } from './kit/ime.js'
 
 /**
  * Every emoji — the composer's and a reaction's. `docs/specs/emoji.md`.
@@ -210,6 +211,7 @@ export function EmojiPicker({ onPick, autoFocus = true }: { onPick: (emoji: stri
                 placeholder={W.search}
                 aria-label={W.search}
                 onKeyDown={(e) => {
+                  if (isIme(e)) return
                   if (e.key === 'ArrowDown') move(active < 0 ? 0 : COLS)
                   else if (e.key === 'ArrowUp') move(-COLS)
                   else if (e.key === 'ArrowRight' && active >= 0) move(1)

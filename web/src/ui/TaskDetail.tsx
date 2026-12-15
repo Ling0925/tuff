@@ -49,6 +49,7 @@ import {
   type Label,
   type Placed,
   AgentDoing,
+  isIme,
 } from './kit.jsx'
 import { Icon } from './glyphs.jsx'
 import { plain } from '../data/doc.js'
@@ -1498,7 +1499,7 @@ export function TaskDetail({
                Not while a word is still being composed: Enter there accepts
                the composition. */
                 onKeyDown={(e) => {
-                  if (e.nativeEvent.isComposing) return
+                  if (isIme(e)) return
                   if (e.key === 'Enter' || e.key === 'ArrowDown') {
                     e.preventDefault()
                     // Leaving the title saves it, as any blur does.

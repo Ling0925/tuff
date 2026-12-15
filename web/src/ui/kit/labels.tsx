@@ -8,6 +8,7 @@ import { Over, Fluid } from './rows.jsx'
 import { Hairline } from './page.jsx'
 import { findField } from './fields.jsx'
 import { Button } from './controls.jsx'
+import { isIme } from './ime.js'
 
 /** A label's colour, from its own id — the way a face's tint and a project's
     mark are. A workspace that has to agree on a colour for "bug" is a
@@ -286,6 +287,7 @@ export function LabelPick({
               value={typed}
               onChange={(e) => setTyped(e.target.value)}
               onKeyDown={(e) => {
+                if (isIme(e)) return
                 if (e.key === 'Escape') setAt(null)
                 if (e.key === 'Enter' && typed.trim() && !exact) {
                   e.preventDefault()
