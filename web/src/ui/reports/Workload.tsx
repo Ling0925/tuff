@@ -40,9 +40,13 @@ const reduced = () => typeof matchMedia === 'function' && matchMedia('(prefers-r
 /**
  * Workload. One bar a person, split by when their
  * open work is due, the most work first, with the work nobody has at the
- * foot. Every bar on one scale, the largest load across the bar, so a bar
- * twice as long is twice the work — and the scale is everybody's, shown or
- * not, so Show all adds rows and moves none.
+ * foot. Every bar on one scale, the largest person's load across the bar,
+ * so a bar twice as long is twice the work — and the scale is everybody's,
+ * shown or not, so Show all adds rows and moves none.
+ *
+ * Unassigned is a count and no bar, by decision of 15 December
+ * 2026: the bars are for setting people beside each other, and a backlog of
+ * a hundred drawn on their scale shrank every person to a sliver.
  *
  * A press on a part opens that person's tasks of that kind; a press on a
  * name, their page (Unassigned's, its list). The bars are one stop for Tab
@@ -89,15 +93,16 @@ export function Workload({
     ...shown.map((p) => ({ id: p.actor_id, name: faces.get(p.actor_id)?.name ?? p.name, load: p })),
     { id: 'nobody', name: W.unassigned, load: nobody },
   ]
-  /* Everybody's scale, so a row shown later is drawn on the same one. */
-  const most = Math.max(1, nobody.open, ...people.map((p) => p.open))
+  /* Everybody's scale, so a row shown later is drawn on the same one —
+     people only: Unassigned has no bar to measure. */
+  const most = Math.max(1, ...people.map((p) => p.open))
 
   const [box, width] = useWidth<HTMLDivElement>()
   const [lit, setLit] = useState<{ row: number; part: number; x: number; y: number } | null>(null)
   /* The part the keys are on; the first one there is until they move. */
   const [at, setAt] = useState<[number, number] | null>(null)
   const parts = useRef(new Map<string, HTMLButtonElement>())
-  const has = (r: number, p: number) => (rows[r]?.load[PARTS[p]!.key] ?? 0) > 0
+  const has = (r: number, p: number) => rows[r]?.id !== 'nobody' && (rows[r]?.load[PARTS[p]!.key] ?? 0) > 0
   const first = (() => {
     for (let r = 0; r < rows.length; r++) for (let p = 0; p < PARTS.length; p++) if (has(r, p)) return [r, p] as [number, number]
     return null
@@ -250,64 +255,65 @@ export function Workload({
                   data-bar-track={row.id}
                   data-sink
                   className="relative h-5"
-                  style={{ background: total ? undefined : 'var(--track)', borderRadius: total ? undefined : 2 }}
+                  style={{ background: total || nobodyRow ? undefined : 'var(--track)', borderRadius: total ? undefined : 2 }}
                 >
-                  {PARTS.map((part, p) => {
-                    const n = row.load[part.key]
-                    if (!n) return null
-                    const left = (from / most) * 100
-                    const span = (n / most) * 100
-                    from += n
-                    const end = p === last
-                    const who = row.id
-                    const label = W.partOf(row.name, part.label(), n)
-                    const show = (el: HTMLElement) => {
-                      const b = el.getBoundingClientRect()
-                      const o = box.current?.getBoundingClientRect()
-                      if (o) setLit({ row: r, part: p, x: b.left - o.left + b.width / 2, y: b.top - o.top })
-                      onNear(part.lens, who === 'nobody' ? 'nobody' : who)
-                    }
-                    return (
-                      <button
-                        key={part.key}
-                        type="button"
-                        ref={(el) => {
-                          if (el) parts.current.set(`${r}:${p}`, el)
-                          else parts.current.delete(`${r}:${p}`)
-                        }}
-                        data-part={part.lens}
-                        data-count={n}
-                        tabIndex={focusAt && focusAt[0] === r && focusAt[1] === p ? 0 : -1}
-                        aria-label={label}
-                        onPointerEnter={(e) => show(e.currentTarget)}
-                        onFocus={(e) => {
-                          setAt([r, p])
-                          show(e.currentTarget)
-                        }}
-                        onBlur={() => setLit(null)}
-                        onClick={() => onPart(part.lens, who === 'nobody' ? 'nobody' : who)}
-                        /* The row's height is the target; the mark is the 16 in its middle. */
-                        className="group absolute -top-2 -bottom-2 outline-none"
-                        style={{ left: `${left}%`, width: `${span}%` }}
-                      >
-                        <span
-                          data-bar-part={`${row.id}:${part.key}`}
-                          className="absolute inset-y-2 left-0 group-focus-visible:outline-2 group-focus-visible:outline-offset-4 group-focus-visible:outline-[var(--accent)]"
-                          style={{
-                            /* A gap of the card's own ground between parts: four,
-                             the grid's smallest step. */
-                            right: end ? 0 : 4,
-                            minWidth: 4,
-                            background: part.color,
-                            /* Every part rounded all round, by decision: the gaps already part them, and a square
-                               edge read as a part cut off. */
-                            borderRadius: 4,
-                            opacity: lit && (lit.row !== r || lit.part !== p) ? 0.6 : 1,
+                  {!nobodyRow &&
+                    PARTS.map((part, p) => {
+                      const n = row.load[part.key]
+                      if (!n) return null
+                      const left = (from / most) * 100
+                      const span = (n / most) * 100
+                      from += n
+                      const end = p === last
+                      const who = row.id
+                      const label = W.partOf(row.name, part.label(), n)
+                      const show = (el: HTMLElement) => {
+                        const b = el.getBoundingClientRect()
+                        const o = box.current?.getBoundingClientRect()
+                        if (o) setLit({ row: r, part: p, x: b.left - o.left + b.width / 2, y: b.top - o.top })
+                        onNear(part.lens, who === 'nobody' ? 'nobody' : who)
+                      }
+                      return (
+                        <button
+                          key={part.key}
+                          type="button"
+                          ref={(el) => {
+                            if (el) parts.current.set(`${r}:${p}`, el)
+                            else parts.current.delete(`${r}:${p}`)
                           }}
-                        />
-                      </button>
-                    )
-                  })}
+                          data-part={part.lens}
+                          data-count={n}
+                          tabIndex={focusAt && focusAt[0] === r && focusAt[1] === p ? 0 : -1}
+                          aria-label={label}
+                          onPointerEnter={(e) => show(e.currentTarget)}
+                          onFocus={(e) => {
+                            setAt([r, p])
+                            show(e.currentTarget)
+                          }}
+                          onBlur={() => setLit(null)}
+                          onClick={() => onPart(part.lens, who === 'nobody' ? 'nobody' : who)}
+                          /* The row's height is the target; the mark is the 16 in its middle. */
+                          className="group absolute -top-2 -bottom-2 outline-none"
+                          style={{ left: `${left}%`, width: `${span}%` }}
+                        >
+                          <span
+                            data-bar-part={`${row.id}:${part.key}`}
+                            className="absolute inset-y-2 left-0 group-focus-visible:outline-2 group-focus-visible:outline-offset-4 group-focus-visible:outline-[var(--accent)]"
+                            style={{
+                              /* A gap of the card's own ground between parts: four,
+                             the grid's smallest step. */
+                              right: end ? 0 : 4,
+                              minWidth: 4,
+                              background: part.color,
+                              /* Every part rounded all round, by decision: the gaps already part them, and a square
+                               edge read as a part cut off. */
+                              borderRadius: 4,
+                              opacity: lit && (lit.row !== r || lit.part !== p) ? 0.6 : 1,
+                            }}
+                          />
+                        </button>
+                      )
+                    })}
                 </div>
                 <span
                   data-workload-open-count={total}
