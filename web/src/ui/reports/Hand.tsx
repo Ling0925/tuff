@@ -314,7 +314,7 @@ export function TaskLine({
         e.preventDefault()
         face.click()
       }}
-      className="-mx-2 flex h-14 items-start gap-3 rounded-[var(--r-row)] px-2 py-2 mouse:hover:bg-[var(--hover)]"
+      className="-mx-2 flex h-14 items-center gap-3 rounded-[var(--r-row)] px-2 mouse:hover:bg-[var(--hover)]"
       style={{ opacity: mine ? 0 : 1, cursor: carried ? 'grab' : undefined }}
     >
       <span className="flex size-5 shrink-0 items-center justify-center">
@@ -334,7 +334,7 @@ export function TaskLine({
         </button>
         <Under task={t} today={today} />
       </span>
-      <span data-no-drag className="flex shrink-0 self-center">
+      <span data-no-drag className="flex shrink-0">
         <WhoPick
           people={hand.peopleFor(t)}
           value={t.assignee_ids}
@@ -383,7 +383,7 @@ export function Carried({ hand }: { hand: Handing }) {
     >
       <div
         data-lift
-        className="flex h-14 items-start gap-3 px-2 py-2"
+        className="flex h-14 items-center gap-3 px-2"
         style={{
           background: 'color-mix(in oklch, var(--ink) 4%, var(--surface))',
           borderRadius: 'var(--r-row)',

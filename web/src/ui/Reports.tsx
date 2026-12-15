@@ -1,5 +1,5 @@
 import type { PersonInWorkspace, Report, ReportDashboard, ReportTask } from '@tracker/shared-schema'
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ahead, known, REPORTS_DASHBOARD, REPORTS_QUEUE, reportsListPath, whenRead } from '../data/ahead.js'
 import { api } from '../data/api.js'
 import { today as todayHere } from '../data/calendar.js'
@@ -289,6 +289,12 @@ export function Reports({
     if (t) near(t.id)
   }, [at, tasks])
 
+  /* The charts' ways out, kept current without being new props: a drag
+     draws the page again on every row it crosses, and the charts — which
+     a drag never changes — were most of that frame. */
+  const act = useRef<Acts>({ go, warmList, onProject })
+  act.current = { go, warmList, onProject }
+
   const day = todayHere()
   /* A pointer that carries rows; a finger gives a task from its face. */
   const fine = typeof matchMedia === 'function' && matchMedia('(pointer: fine)').matches
@@ -388,17 +394,15 @@ export function Reports({
                       )
                     }
                   />
-                  <div className="flex flex-col gap-4 max-lg:order-1">
-                    <Weeks weeks={dashboard.weeks} startedOn={dashboard.started_on} />
-                    <Projects projects={dashboard.projects} onProject={onProject} />
-                    <NextTwoWeeks
-                      dashboard={dashboard}
-                      onDay={(d) => go('day', undefined, d)}
-                      onDayNear={(d) => warmList('day', undefined, d)}
-                      onAll={() => go('upcoming')}
-                      onAllNear={() => warmList('upcoming')}
-                    />
-                  </div>
+                  <Charts
+                    weeks={dashboard.weeks}
+                    startedOn={dashboard.started_on}
+                    projects={dashboard.projects}
+                    days={dashboard.days}
+                    today={dashboard.today}
+                    weekEnds={dashboard.week_ends}
+                    act={act}
+                  />
                 </div>
                 {/* Held in sight while the charts scroll past, so a task can
                     be carried from it to a row at any depth; a long queue
@@ -597,6 +601,52 @@ export function Reports({
  * it again puts the charts back. Figures that line up in columns, so a
  * number changing from 9 to 10 moves nothing beside it.
  */
+type Acts = {
+  go: (l?: ReportLens, w?: string, d?: string) => void
+  warmList: (l: ReportLens, w?: string, d?: string) => void
+  onProject: (id: string) => void
+}
+
+/**
+ * The charts under the workload, drawn again only when their numbers are.
+ *
+ * Carrying a task from the queue draws the page on every row the pointer
+ * crosses, so the row can open under it; with the charts in that render a
+ * crossing cost two frames (24 to 34 ms measured), and the copy in the
+ * hand stuttered at every row.
+ */
+const Charts = memo(function Charts({
+  weeks,
+  startedOn,
+  projects,
+  days,
+  today,
+  weekEnds,
+  act,
+}: {
+  weeks: ReportDashboard['weeks']
+  startedOn: ReportDashboard['started_on']
+  projects: ReportDashboard['projects']
+  days: ReportDashboard['days']
+  today: ReportDashboard['today']
+  weekEnds: ReportDashboard['week_ends']
+  act: React.RefObject<Acts>
+}) {
+  return (
+    <div className="flex flex-col gap-4 max-lg:order-1">
+      <Weeks weeks={weeks} startedOn={startedOn} />
+      <Projects projects={projects} onProject={(id) => act.current.onProject(id)} />
+      <NextTwoWeeks
+        dashboard={{ days, today, week_ends: weekEnds }}
+        onDay={(d) => act.current.go('day', undefined, d)}
+        onDayNear={(d) => act.current.warmList('day', undefined, d)}
+        onAll={() => act.current.go('upcoming')}
+        onAllNear={() => act.current.warmList('upcoming')}
+      />
+    </div>
+  )
+})
+
 function Numbers({
   d,
   lens,
