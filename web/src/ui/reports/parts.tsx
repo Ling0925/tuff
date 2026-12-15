@@ -57,7 +57,7 @@ export function Card({
         {aside}
       </div>
       {say && (
-        <p data-report-say className="-mt-2 text-base text-ink-2" style={{ letterSpacing: 'var(--track-body)' }}>
+        <p data-report-say className="-mt-3 text-base text-ink-2" style={{ letterSpacing: 'var(--track-body)' }}>
           {say}
         </p>
       )}
