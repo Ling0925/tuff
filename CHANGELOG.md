@@ -16,6 +16,44 @@ before the update: the app takes one before it migrates, and
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-15
+
+### Added
+
+- **Reports.** A screen after My Tasks with how much is open on each
+  person, what nobody has, what got finished against what came in each
+  week, each project's progress and the next two weeks. Drag a task from
+  "On nobody" onto a person to assign it, and ⌘Z takes it back, or pick
+  someone at the end of a task's row in any of its lists. The owner
+  sees it; anyone else sees it when the owner turns on "Reports page" on
+  their page, and by default whoever may see People & Agents.
+- **Your calendar by link.** Settings › Security makes a private address
+  a phone's or a computer's calendar subscribes to: the tasks given to
+  you with a date, and the events you are on. Make a new one to stop the
+  old. It stops by itself after 90 days unread and when you sign out of
+  your other devices, and you get an email when it is made or stops.
+- **Every language opens by itself.** A browser, phone or Mac set to any
+  of Tuff's thirteen languages gets Tuff in it.
+- **Invitations say what the person may.** The owner sets, when inviting,
+  what they set on a person's page: whether they may create projects and
+  channels, open People & Agents and Reports, invite people and connect
+  agents. A project's rights are switches now, with a line saying each.
+- The assign menu shows how many open and late tasks each person has.
+- Help's "Install an AI" has a section for OpenCode.
+
+### Changed
+
+- The installed web app takes the current icon.
+- A project whose address was `…/reports` moves to `…/reports-2`, since
+  Reports takes that address. Its name and everything in it stay.
+
+### Fixed
+
+- A room's people show with its messages, not a moment after.
+- The audit log's filters have a ground in the dark theme.
+- With several tasks selected, the keyboard letters change all of them.
+- Today's number sits in the middle of its red circle on the calendar.
+
 ## [1.8.0] - 2026-12-14
 
 ### Added
@@ -664,7 +702,8 @@ The first public release of Tuff for your own server.
 - A release with a `### Security` section in this changelog is a security
   release.
 
-[Unreleased]: https://github.com/usetuff/tuff/compare/v1.8.0...HEAD
+[Unreleased]: https://github.com/usetuff/tuff/compare/v1.9.0...HEAD
+[1.9.0]: https://github.com/usetuff/tuff/compare/v1.8.0...v1.9.0
 [1.8.0]: https://github.com/usetuff/tuff/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/usetuff/tuff/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/usetuff/tuff/compare/v1.5.0...v1.6.0
