@@ -23,9 +23,6 @@ export const REPORTS: Words<typeof en.REPORTS> = {
   openCount: (n: number) => `${n} aperte`,
   showAll: (n: number) => `Mostra tutti (${n})`,
   showFewer: 'Mostra meno',
-  workloadSay: (name: string, open: number, overdue: number) =>
-    overdue ? `${name} ha più lavoro aperto: ${open}, ${overdue} in ritardo.` : `${name} ha più lavoro aperto: ${open}.`,
-  nobodyBusy: 'Nessuno ha lavoro aperto.',
   queue: 'Senza assegnatario',
   queueSay: (n: number) => (one(n) ? '1 attività aperta non ha nessuno.' : `${n} attività aperte non hanno nessuno.`),
   queueHint: 'Trascina un’attività su una persona per assegnargliela.',

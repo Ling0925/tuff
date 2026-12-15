@@ -24,11 +24,6 @@ export const REPORTS: Words<typeof en.REPORTS> = {
   openCount: (n: number) => `Відкрито: ${n}`,
   showAll: (n: number) => `Показати всі (${n})`,
   showFewer: 'Показати менше',
-  workloadSay: (name: string, open: number, overdue: number) =>
-    overdue
-      ? `${name} — найбільше відкритих завдань: ${open}, з них прострочено ${overdue}.`
-      : `${name} — найбільше відкритих завдань: ${open}.`,
-  nobodyBusy: 'Відкритих завдань немає ні в кого.',
   queue: 'Без виконавця',
   queueSay: (n: number) =>
     `${count(n)} ${plural(n, { one: 'відкрите завдання', few: 'відкриті завдання', many: 'відкритих завдань', other: 'відкритого завдання' })} без виконавця.`,

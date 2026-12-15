@@ -31,9 +31,6 @@ export const REPORTS = say('reports', 'REPORTS', {
   openCount: (n: number) => `${n} open`,
   showAll: (n: number) => `Show all ${n}`,
   showFewer: 'Show fewer',
-  workloadSay: (name: string, open: number, overdue: number) =>
-    overdue ? `${name} has the most open work: ${open}, ${overdue} overdue.` : `${name} has the most open work: ${open}.`,
-  nobodyBusy: 'Nobody has open work.',
   /* Handing work out: the queue of what nobody has, a person's row
      opened into their tasks, and what a drop says. */
   queue: 'On nobody',

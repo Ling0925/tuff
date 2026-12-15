@@ -247,7 +247,7 @@ export function useHanding({
           : reassigned(was, from, spot.column, new Set(people.map((p) => p.actor_id)), one)
     assign(t, next)
   }
-  const { drag, board, layer, handlers } = useBoardDrag({ enabled: true, resolve, onDrop: drop })
+  const { drag, board, layer, handlers } = useBoardDrag({ enabled: true, resolve, onDrop: drop, into: true })
   /* A mouse or a pen carries a row; a finger gives a task from its face's
      menu, which is the screen's way on a phone. */
   const onPointerDown = (e: React.PointerEvent) => {

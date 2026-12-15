@@ -22,11 +22,6 @@ export const REPORTS: Words<typeof en.REPORTS> = {
   openCount: (n: number) => `진행 중 ${n}개`,
   showAll: (n: number) => `모두 보기(${n})`,
   showFewer: '간단히 보기',
-  workloadSay: (name: string, open: number, overdue: number) =>
-    overdue
-      ? `${name}님의 진행 중인 작업이 가장 많습니다: ${open}개, 기한 지남 ${overdue}개.`
-      : `${name}님의 진행 중인 작업이 가장 많습니다: ${open}개.`,
-  nobodyBusy: '진행 중인 작업이 있는 사람이 없습니다.',
   queue: '담당자 없음',
   queueSay: (n: number) => `열린 작업 ${n}개에 담당자가 없습니다.`,
   queueHint: '작업을 사람에게 끌어다 놓으면 배정됩니다.',

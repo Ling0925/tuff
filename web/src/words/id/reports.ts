@@ -22,11 +22,6 @@ export const REPORTS: Words<typeof en.REPORTS> = {
   openCount: (n: number) => `${n} terbuka`,
   showAll: (n: number) => `Tampilkan semua (${n})`,
   showFewer: 'Tampilkan lebih sedikit',
-  workloadSay: (name: string, open: number, overdue: number) =>
-    overdue
-      ? `${name} punya pekerjaan terbuka terbanyak: ${open}, ${overdue} terlambat.`
-      : `${name} punya pekerjaan terbuka terbanyak: ${open}.`,
-  nobodyBusy: 'Tidak ada yang punya pekerjaan terbuka.',
   queue: 'Belum ditugaskan',
   queueSay: (n: number) => `${n} tugas terbuka belum ada yang mengerjakan.`,
   queueHint: 'Seret tugas ke seseorang untuk menugaskannya.',

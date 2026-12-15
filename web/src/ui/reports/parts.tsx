@@ -33,7 +33,7 @@ export function Card({
 }: {
   className?: string
   title: string
-  note?: string
+  note?: string | undefined
   say?: string | undefined
   aside?: React.ReactNode
   children: React.ReactNode

@@ -22,9 +22,6 @@ export const REPORTS: Words<typeof en.REPORTS> = {
   openCount: (n: number) => `${n} açık`,
   showAll: (n: number) => `Tümünü göster (${n})`,
   showFewer: 'Daha az göster',
-  workloadSay: (name: string, open: number, overdue: number) =>
-    overdue ? `En çok açık iş ${name} üzerinde: ${open}, ${overdue} tanesi gecikmiş.` : `En çok açık iş ${name} üzerinde: ${open}.`,
-  nobodyBusy: 'Kimsenin açık işi yok.',
   queue: 'Atanmamış',
   queueSay: (n: number) => `${n} açık görevin atananı yok.`,
   queueHint: 'Atamak için bir görevi bir kişinin üzerine sürükleyin.',

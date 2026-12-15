@@ -22,9 +22,6 @@ export const REPORTS: Words<typeof en.REPORTS> = {
   openCount: (n: number) => `Բաց՝ ${n}`,
   showAll: (n: number) => `Ցույց տալ բոլորը (${n})`,
   showFewer: 'Ցույց տալ ավելի քիչ',
-  workloadSay: (name: string, open: number, overdue: number) =>
-    overdue ? `${name}՝ ամենաշատ բաց աշխատանքը՝ ${open}, որից ժամկետանց՝ ${overdue}։` : `${name}՝ ամենաշատ բաց աշխատանքը՝ ${open}։`,
-  nobodyBusy: 'Ոչ ոք բաց աշխատանք չունի։',
   queue: 'Առանց կատարողի',
   queueSay: (n: number) => `${n} բաց առաջադրանք կատարող չունի։`,
   queueHint: 'Քաշեք առաջադրանքը մարդու վրա՝ այն հանձնարարելու համար։',

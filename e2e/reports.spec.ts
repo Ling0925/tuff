@@ -58,7 +58,7 @@ test('Reports: the numbers, a tile, a workload segment, a day, and back', async 
     await expect(page.locator(`[data-report-card="${card}"]`)).toBeVisible()
   }
   // Each chart says what it shows in a sentence over it; Projects' labels do.
-  for (const card of ['workload', 'weeks', 'next']) {
+  for (const card of ['weeks', 'next']) {
     await expect(page.locator(`[data-report-card="${card}"] [data-report-say]`)).not.toBeEmpty()
   }
   // A tile's second line is never cut: two lines are kept for it.

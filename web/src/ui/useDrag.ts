@@ -247,8 +247,18 @@ export function useBoardDrag({
   enabled,
   resolve,
   onDrop,
+  into = false,
 }: {
   enabled: boolean
+  /**
+   * The slot is a place a card goes into rather than where it sits: a
+   * person's row on Reports, which gains a task and shows no card for it.
+   * The copy is set down into the slot's `[data-sink]` — smaller and
+   * fading, by transform and opacity — instead of stretched over the slot
+   * and taken away, which is a width animated on every frame and a box
+   * the size of a row that vanishes at once.
+   */
+  into?: boolean
   /** Where the pointer is pointing, in the board's terms. */
   /**
    * Where the pointer is, and where the card it is carrying actually sits.
@@ -305,8 +315,8 @@ export function useBoardDrag({
   } | null>(null)
   const board = useRef<HTMLDivElement | null>(null)
   const layer = useRef<HTMLDivElement | null>(null)
-  const fns = useRef({ resolve, onDrop })
-  fns.current = { resolve, onDrop }
+  const fns = useRef({ resolve, onDrop, into })
+  fns.current = { resolve, onDrop, into }
 
   const put = useCallback((d: Drag | null) => {
     const was = live.current
@@ -723,8 +733,23 @@ export function useBoardDrag({
       const node = layer.current
       const slot = document.querySelector(`[data-slot="${id}"]`)
       if (!node || !(slot instanceof HTMLElement) || reduced()) return stop()
-      const to = slot.getBoundingClientRect()
       const at = node.getBoundingClientRect()
+      if (fns.current.into) {
+        const to = (slot.querySelector('[data-sink]') ?? slot).getBoundingClientRect()
+        const dx = to.left + to.width / 2 - (at.left + at.width / 2)
+        const dy = to.top + to.height / 2 - (at.top + at.height / 2)
+        const sink = node.animate(
+          [
+            { transform: 'translate(0px, 0px) scale(1)', opacity: 1 },
+            { transform: `translate(${dx}px, ${dy}px) scale(0.4)`, opacity: 0 },
+          ],
+          { duration: 200, easing: 'cubic-bezier(0.23, 1, 0.32, 1)', fill: 'forwards' },
+        )
+        sink.onfinish = stop
+        sink.oncancel = stop
+        return
+      }
+      const to = slot.getBoundingClientRect()
       const move = node.animate(
         [{ transform: 'translate(0px, 0px)' }, { transform: `translate(${to.left - at.left}px, ${to.top - at.top}px)` }],
         { duration: 170, easing: 'cubic-bezier(0.23, 1, 0.32, 1)', fill: 'forwards' },

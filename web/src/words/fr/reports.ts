@@ -23,11 +23,6 @@ export const REPORTS: Words<typeof en.REPORTS> = {
   openCount: (n: number) => `${n} ouvertes`,
   showAll: (n: number) => `Tout afficher (${n})`,
   showFewer: 'Afficher moins',
-  workloadSay: (name: string, open: number, overdue: number) =>
-    overdue
-      ? `${name} a le plus de travail ouvert : ${open}, dont ${overdue} en retard.`
-      : `${name} a le plus de travail ouvert : ${open}.`,
-  nobodyBusy: 'Personne n’a de travail ouvert.',
   queue: 'Sans responsable',
   queueSay: (n: number) => (one(n) ? '1 tâche ouverte n’a personne.' : `${n} tâches ouvertes n’ont personne.`),
   queueHint: 'Glissez une tâche sur une personne pour la lui assigner.',

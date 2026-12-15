@@ -174,15 +174,9 @@ export function Workload({
     marks.current = now
   })
 
-  /* What it says: who carries the most, and how much of it is late. The
-     rows lead with what is pressing, so the most is looked for. */
-  const top = people.reduce<ReportPerson | undefined>((m, p) => (!m || p.open > m.open ? p : m), undefined)
-  const say = top && top.open > 0 ? W.workloadSay(faces.get(top.actor_id)?.name ?? top.name, top.open, top.overdue) : W.nobodyBusy
-
   return (
     <Card
       title={W.workload}
-      say={say}
       testId="workload"
       aside={
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1" aria-hidden>
@@ -251,6 +245,7 @@ export function Workload({
                 </button>
                 <div
                   data-bar-track={row.id}
+                  data-sink
                   className="relative h-5"
                   style={{ background: total ? undefined : 'var(--track)', borderRadius: total ? undefined : 2 }}
                 >

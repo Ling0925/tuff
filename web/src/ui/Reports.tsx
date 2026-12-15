@@ -412,11 +412,12 @@ export function Reports({
                     className="min-h-0"
                     title={W.queue}
                     testId="queue"
-                    say={
-                      dashboard.numbers.unassigned
-                        ? `${W.queueSay(dashboard.numbers.unassigned)}${fine ? ` ${W.queueHint}` : ''}`
-                        : W.noneUnassigned
-                    }
+                    /* The count beside the title and the one thing to do under
+                     it: a sentence saying the count over again took two
+                     lines of a narrow column. A finger cannot carry, so a
+                     phone keeps the sentence and no hint. */
+                    note={dashboard.numbers.unassigned && fine ? String(dashboard.numbers.unassigned) : undefined}
+                    say={!dashboard.numbers.unassigned ? W.noneUnassigned : fine ? W.queueHint : W.queueSay(dashboard.numbers.unassigned)}
                   >
                     <div data-hand-queue className="-mx-4 flex min-h-0 flex-col overflow-y-auto px-4">
                       {(allQueued ? hand.queued : hand.queued.slice(0, QUEUED)).map((t) => (

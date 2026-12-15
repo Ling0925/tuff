@@ -22,9 +22,6 @@ export const REPORTS: Words<typeof en.REPORTS> = {
   openCount: (n: number) => `进行中 ${n} 个`,
   showAll: (n: number) => `全部显示（${n}）`,
   showFewer: '收起',
-  workloadSay: (name: string, open: number, overdue: number) =>
-    overdue ? `${name} 的未完成任务最多：${open} 个，其中 ${overdue} 个逾期。` : `${name} 的未完成任务最多：${open} 个。`,
-  nobodyBusy: '没有人有未完成的任务。',
   queue: '无负责人',
   queueSay: (n: number) => `${n} 个未完成任务没有负责人。`,
   queueHint: '把任务拖到某人身上即可分配。',
