@@ -309,6 +309,38 @@ test('Reports: the queue searched and narrowed to a project, and a carry given u
   const queue = page.locator('[data-hand-queue]')
   const task = (id: string) => queue.locator(`[data-hand-task="${id}"]`)
 
+  /* Show all shows as many as the head counts — past the first page of a
+     hundred, which it once showed under "Show all 100" over 121. A project
+     of its own with a hundred and five nobody has, put away at the end. */
+  const crowd = await page.evaluate(async (n) => {
+    const s = JSON.parse(localStorage.getItem('session') ?? '{}') as { access_token?: string }
+    const h = { authorization: `Bearer ${s.access_token}`, 'x-api-version': '1', 'content-type': 'application/json' }
+    const made = await fetch('/api/projects', { method: 'POST', headers: h, body: JSON.stringify({ name: `Crowded ${n}` }) })
+    if (!made.ok) return null
+    const id = ((await made.json()) as { id: string }).id
+    for (let i = 0; i < 105; i += 15)
+      await Promise.all(
+        Array.from({ length: Math.min(15, 105 - i) }, (_, k) =>
+          fetch(`/api/projects/${id}/tasks`, { method: 'POST', headers: h, body: JSON.stringify({ title: `Crowd ${i + k} ${n}` }) }),
+        ),
+      )
+    return id
+  }, stamp)
+  expect(crowd).toBeTruthy()
+  await page.reload()
+  await expect(queue).toBeVisible({ timeout: 15_000 })
+  const more = page.locator('[data-report-card="queue"] [data-report-more]')
+  const head = Number(await page.locator('[data-report-card="queue"] h2 span').nth(1).textContent())
+  expect(head).toBeGreaterThan(105)
+  await expect(more).toHaveText(`Show all ${head}`)
+  await more.click()
+  await expect(queue.locator('[data-hand-task]')).toHaveCount(Math.min(head, 600), { timeout: 15_000 })
+  await more.click()
+  await page.evaluate(async (id) => {
+    const s = JSON.parse(localStorage.getItem('session') ?? '{}') as { access_token?: string }
+    await fetch(`/api/projects/${id}`, { method: 'DELETE', headers: { authorization: `Bearer ${s.access_token}`, 'x-api-version': '1' } })
+  }, crowd)
+
   /* Words: the two made, and nothing else. */
   await page.getByTestId('queue-find').click()
   await page.getByTestId('queue-find-field').fill(`Findable`)

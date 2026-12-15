@@ -139,7 +139,58 @@ export function Reports({
   const queueRead = read(queuePath)
   const lastQueue = useRef<Report | null>(null)
   if (queueRead) lastQueue.current = queueRead
-  const queue = queueRead ?? lastQueue.current
+  const queueFirst = queueRead ?? lastQueue.current
+  /*
+   * The queue past its first page, read when Show all is pressed: it said
+   * "Show all 100" over 121 and showed the hundred the first page held.
+   * Up to five hundred more at once, and Load more after them — a queue of
+   * ten thousand is not drawn whole on one press. Of the path it was read
+   * for, so new words or another project start from their own first page.
+   */
+  const [queueMore, setQueueMore] = useState<{
+    path: string
+    tasks: ReportTask[]
+    people: NonNullable<Report['project_people']>
+    next: string | null
+  } | null>(null)
+  const [queueLoading, setQueueLoading] = useState(false)
+  const queueRest = queueMore?.path === queuePath ? queueMore : null
+  const queue = useMemo<Report | null>(
+    () =>
+      queueFirst && queueRest
+        ? {
+            ...queueFirst,
+            tasks: [...(queueFirst.tasks ?? []), ...queueRest.tasks],
+            project_people: [...(queueFirst.project_people ?? []), ...(queueRest.people ?? [])],
+            next_cursor: queueRest.next,
+          }
+        : queueFirst,
+    [queueFirst, queueRest],
+  )
+  const queueNext = queue?.next_cursor ?? null
+  const readQueueMore = async () => {
+    if (!queueNext || queueLoading) return
+    const p = queuePath
+    setQueueLoading(true)
+    try {
+      const page = await api<Report>(`${p}&limit=500&cursor=${encodeURIComponent(queueNext)}`)
+      numbered(page.tasks ?? [], undefined, 'task')
+      for (const t of page.tasks ?? []) seen(t)
+      setQueueMore((m) => {
+        const had = m?.path === p ? m : null
+        return {
+          path: p,
+          tasks: [...(had?.tasks ?? []), ...(page.tasks ?? [])],
+          people: [...(had?.people ?? []), ...(page.project_people ?? [])],
+          next: page.next_cursor ?? null,
+        }
+      })
+    } catch {
+      // The button stays, to try again.
+    } finally {
+      setQueueLoading(false)
+    }
+  }
   const theirsPath = person && !lens ? lensPath('open', person) : null
   const theirs = theirsPath ? read(theirsPath) : null
 
@@ -309,6 +360,14 @@ export function Reports({
       }
     : null
   const [allQueued, setAllQueued] = useState(false)
+  /* What Show all promises: the whole queue's count, as the head says it —
+     or, narrowed, what was found, which is known whole only once the last
+     page is in. */
+  const queueTotal = dashboard
+    ? narrowed
+      ? hand.queued.length
+      : Math.max(dashboard.numbers.unassigned, hand.queued.length)
+    : hand.queued.length
 
   /* Where this address was scrolled to, put back before the first paint. */
   const scroller = useRef<HTMLDivElement>(null)
@@ -509,12 +568,28 @@ export function Reports({
                       {W.queueNoMatch}
                     </p>
                   )}
+                  {allQueued && queueNext && (
+                    <div className="flex">
+                      <button
+                        type="button"
+                        data-queue-more
+                        onClick={() => void readQueueMore()}
+                        disabled={queueLoading}
+                        className="-ml-2 h-8 rounded-full px-2 text-sm text-ink-2 mouse:hover:bg-[var(--hover)]"
+                      >
+                        {W.loadMore}
+                      </button>
+                    </div>
+                  )}
                   <More
                     shown={QUEUED}
-                    all={hand.queued.length}
+                    all={queueTotal}
                     open={allQueued}
-                    onToggle={() => setAllQueued((a) => !a)}
-                    label={W.showAll(hand.queued.length)}
+                    onToggle={() => {
+                      if (!allQueued && queueNext) void readQueueMore()
+                      setAllQueued((a) => !a)
+                    }}
+                    label={W.showAll(queueTotal)}
                     fewer={W.showFewer}
                   />
                   {hand.failed && (
