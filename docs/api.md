@@ -3443,7 +3443,7 @@ absolute and the three places that must step around it are named, granted and
 scoped to one workspace.
 
 **Each says `set search_path = public, pg_temp`**, `pg_temp` last
-(migrations 297 and 298). A path that does not name `pg_temp`
+(migrations 297 and 298; 500 put it back on `auth_context` after 497 made the function again without it). A path that does not name `pg_temp`
 reads it *first*: a temporary table of the application's own called
 `membership` was what a definer function read, and a deletion's dry run
 listed another company's workspace. `create or replace` takes whatever the
