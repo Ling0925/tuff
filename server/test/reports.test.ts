@@ -563,6 +563,55 @@ test('the lists: by due day and a page at a time, one person’s or nobody’s',
   assert.equal(done.pages, 2)
 })
 
+test('the queue found by words and narrowed to a project, on every page, and a reader’s projects only', async () => {
+  const { owner, acme, web, ann } = await world()
+  const { ctx, workspaceId, token } = owner
+  await task(ctx.actorId, workspaceId, acme, 'Post about pricing', { due: LATE })
+  await task(ctx.actorId, workspaceId, web, 'Pricing page', { due: AHEAD })
+  await task(ctx.actorId, workspaceId, web, 'Pricing table')
+  await task(ctx.actorId, workspaceId, web, 'Logo')
+  await task(ctx.actorId, workspaceId, web, '50% off banner')
+  await task(ctx.actorId, workspaceId, web, '500 errors')
+  await task(ctx.actorId, workspaceId, web, 'Pricing, Ann’s', { assignees: [ann.actorId] })
+
+  const titles = async (q: string, t = token) =>
+    ((await get(`/api/overview?view=unassigned&${q}`, t)).body.tasks as Row[]).map((r) => r.title)
+  // Any case, anywhere in the title; nobody's only, as the queue is.
+  assert.deepEqual(await titles('q=PRICING'), ['Post about pricing', 'Pricing page', 'Pricing table'])
+  assert.deepEqual(await titles(`q=pricing&project=${web}`), ['Pricing page', 'Pricing table'])
+  assert.deepEqual(await titles(`project=${acme}`), ['Post about pricing'])
+  // A percent is a percent, not everything.
+  assert.deepEqual(await titles(`q=${encodeURIComponent('50%')}`), ['50% off banner'])
+  // Spaces round the words are nothing; an empty search is no search.
+  assert.deepEqual(await titles('q=%20logo%20'), ['Logo'])
+  assert.equal((await titles('q=')).length, 6)
+  // By its handle, as the row shows it.
+  const number = ((await get(`/api/overview?view=unassigned&q=logo`, token)).body.tasks as (Row & J)[])[0]!
+  assert.deepEqual(await titles(`q=${number.project_key}-${number.number}`), ['Logo'])
+  // A page at a time, still narrowed.
+  const first = await get(`/api/overview?view=unassigned&q=pricing&limit=1`, token)
+  assert.deepEqual(
+    (first.body.tasks as Row[]).map((r) => r.title),
+    ['Post about pricing'],
+  )
+  const next = await get(
+    `/api/overview?view=unassigned&q=pricing&limit=1&cursor=${encodeURIComponent(first.body.next_cursor as string)}`,
+    token,
+  )
+  assert.deepEqual(
+    (next.body.tasks as Row[]).map((r) => r.title),
+    ['Pricing page'],
+  )
+  // The other lists take them too.
+  assert.deepEqual(
+    ((await get(`/api/overview?view=open&q=pricing&project=${web}`, token)).body.tasks as Row[]).map((r) => r.title),
+    ['Pricing page', 'Pricing table', 'Pricing, Ann’s'],
+  )
+  // A project the reader is not on is a project with nothing in it.
+  const annToken = await bearerFor(ann.actorId, workspaceId)
+  assert.deepEqual(await titles(`project=${web}`, annToken), [])
+})
+
 test('a question Reports cannot answer is 400', async () => {
   const { owner, sam } = await world()
   const { token } = owner
@@ -591,6 +640,12 @@ test('a question Reports cannot answer is 400', async () => {
     'view=load&who=' + sam.actorId,
     'view=load&cursor=2020-01-01_' + sam.actorId,
     'view=load&on=2026-12-18',
+    // The dashboard's numbers are the whole: no search, no one project.
+    'view=dashboard&q=late',
+    'view=load&q=late',
+    'view=dashboard&project=' + sam.actorId,
+    'view=unassigned&project=acme',
+    'view=unassigned&q=' + 'x'.repeat(201),
   ]) {
     assert.equal((await get(`/api/overview?${q}`, token)).status, 400, q)
   }

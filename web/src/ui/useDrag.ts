@@ -526,8 +526,11 @@ export function useBoardDrag({
         h: o.rect.height,
         // Over a gap between columns the answer is nothing, and nothing is
         // not the same as "back where you started": the last place it could
-        // have landed stays shown until there is a better one.
-        spot: spot ?? live.current?.spot ?? null,
+        // have landed stays shown until there is a better one. Not where a
+        // card is put into a row rather than among cards (Reports' people):
+        // there nowhere is nowhere, and a task carried off a person and let
+        // go of over the queue was given to them anyway.
+        spot: spot ?? (fns.current.into ? null : (live.current?.spot ?? null)),
         settling: false,
         /* `pan` exists only for a finger — it is what performs the pan a
            mouse never needs — so its presence is the answer. */
@@ -863,7 +866,7 @@ export function useBoardDrag({
         if (now !== asked) {
           asked = now
           const spot = fns.current.resolve(d.x, d.y, d.id, d.y - d.grabY + d.h / 2, d.h)
-          if (spot && (spot.column !== d.spot?.column || spot.index !== d.spot?.index)) {
+          if (spot ? spot.column !== d.spot?.column || spot.index !== d.spot?.index : fns.current.into && d.spot) {
             put({ ...d, spot })
           }
         }
@@ -954,7 +957,7 @@ export function useBoardDrag({
             grabY: o.y - o.rect.top,
             w: o.rect.width,
             h: o.rect.height,
-            spot: spot ?? live.current?.spot ?? null,
+            spot: spot ?? (fns.current.into ? null : (live.current?.spot ?? null)),
             settling: false,
             touch: true,
           })

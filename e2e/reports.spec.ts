@@ -261,6 +261,104 @@ test('Reports: handing work out by dragging, ⌘Z, an opened row, and the a menu
   await expect.poll(() => whoHas(mine)).toBe(me)
 })
 
+/*
+ * The queue found by words and narrowed to a project — asked of the server,
+ * so a task past the first hundred is found too — and a task carried over a
+ * person and back, let go of over nothing, stays nobody's
+ * (`reports.md`, "Finding one in the queue").
+ */
+test('Reports: the queue searched and narrowed to a project, and a carry given up on', async ({ page }) => {
+  test.setTimeout(90_000)
+  await login(page)
+  const stamp = Date.now()
+  const made = await page.evaluate(async (n) => {
+    const s = JSON.parse(localStorage.getItem('session') ?? '{}') as { access_token?: string }
+    const h = { authorization: `Bearer ${s.access_token}`, 'x-api-version': '1', 'content-type': 'application/json' }
+    const me = (await (await fetch('/api/me', { headers: h })).json()) as { actor: { id: string }; workspace: { slug: string } }
+    const projects = (await (await fetch('/api/projects', { headers: h })).json()) as { projects: { id: string; name: string }[] }
+    const web = projects.projects.find((x) => x.name === 'Website')
+    const elsewhere = projects.projects.find((x) => x.name !== 'Website')
+    if (!web || !elsewhere) return { error: 'two projects wanted' }
+    const ids: string[] = []
+    for (const [p, title] of [
+      [web.id, `Findable ${n}`],
+      [elsewhere.id, `Findable elsewhere ${n}`],
+    ] as const) {
+      const t = await fetch(`/api/projects/${p}/tasks`, {
+        method: 'POST',
+        headers: h,
+        body: JSON.stringify({ title, due_on: '2020-01-02' }),
+      })
+      if (!t.ok) return { error: `task ${t.status}` }
+      ids.push(((await t.json()) as { id: string }).id)
+    }
+    return { me: me.actor.id, ws: me.workspace.slug, web: web.id, here: ids[0]!, there: ids[1]! }
+  }, stamp)
+  expect(made, JSON.stringify(made)).toHaveProperty('me')
+  const { me, ws, web, here, there } = made as { me: string; ws: string; web: string; here: string; there: string }
+  const whoHas = (id: string) =>
+    page.evaluate(async (task) => {
+      const s = JSON.parse(localStorage.getItem('session') ?? '{}') as { access_token?: string }
+      const r = await fetch(`/api/tasks/${task}`, { headers: { authorization: `Bearer ${s.access_token}`, 'x-api-version': '1' } })
+      const b = (await r.json()) as { task?: { assignee_ids?: string[] }; assignee_ids?: string[] }
+      return (b.task?.assignee_ids ?? b.assignee_ids ?? []).join(',')
+    }, id)
+
+  await page.goto(`/${ws}/reports`)
+  await expect(page.locator('[data-reports-dashboard]')).toBeVisible({ timeout: 15_000 })
+  const queue = page.locator('[data-hand-queue]')
+  const task = (id: string) => queue.locator(`[data-hand-task="${id}"]`)
+
+  /* Words: the two made, and nothing else. */
+  await page.getByTestId('queue-find').click()
+  await page.getByTestId('queue-find-field').fill(`Findable`)
+  await page.getByTestId('queue-find-field').fill(`${stamp}`)
+  await expect(task(here)).toBeVisible()
+  await expect(task(there)).toBeVisible()
+  await expect(queue.locator('[data-hand-task]')).toHaveCount(2)
+
+  /* One project: Website's alone, and back to all of them. */
+  await page.getByTestId('queue-project').click()
+  await page.locator(`[data-project-menu] [data-project-option="${web}"]`).click()
+  await expect(task(there)).toHaveCount(0)
+  await expect(task(here)).toBeVisible()
+  await page.getByTestId('queue-project').click()
+  await page.locator('[data-project-menu] [data-project-option=""]').click()
+  await expect(task(there)).toBeVisible()
+
+  /* Words nothing has: said so. */
+  await page.getByTestId('queue-find-field').fill(`nothing has this ${stamp}`)
+  await expect(page.locator('[data-queue-none]')).toBeVisible()
+  await page.getByTestId('queue-find-field').fill(`${stamp}`)
+  await expect(task(here)).toBeVisible()
+
+  /* Carried over my row, and back over the queue: let go there, it is
+     still nobody's. */
+  const workload = page.locator('[data-report-card="workload"]')
+  const row = workload.locator(`[data-workload-row="${me}"]`)
+  if ((await row.count()) === 0) await workload.locator('[data-report-more]').click()
+  const a = (await task(here).locator('[data-open-task]').boundingBox())!
+  const b = (await row.boundingBox())!
+  await page.mouse.move(a.x + 8, a.y + a.height / 2)
+  await page.mouse.down()
+  for (let i = 1; i <= 12; i++)
+    await page.mouse.move(
+      a.x + 8 + ((b.x + b.width / 2 - a.x - 8) * i) / 12,
+      a.y + a.height / 2 + ((b.y + b.height / 2 - a.y - a.height / 2) * i) / 12,
+    )
+  await expect(row).toHaveAttribute('data-drop', 'over')
+  for (let i = 1; i <= 12; i++)
+    await page.mouse.move(
+      b.x + b.width / 2 + ((a.x + 8 - b.x - b.width / 2) * i) / 12,
+      b.y + b.height / 2 + ((a.y + a.height / 2 - b.y - b.height / 2) * i) / 12,
+    )
+  await expect(row).not.toHaveAttribute('data-drop', 'over')
+  await page.mouse.up()
+  await expect(task(here)).toBeVisible()
+  await page.waitForTimeout(500)
+  expect(await whoHas(here)).toBe('')
+})
+
 /* Who is not offered it — a member the owner keeps the Members screen from —
    is walked in `stage5.spec.ts`, beside the Members screen's own door. */
 

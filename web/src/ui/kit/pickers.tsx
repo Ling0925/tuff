@@ -403,11 +403,15 @@ export function ProjectPick({
   value,
   onPick,
   testId,
+  any,
 }: {
   projects: Marked[]
   value: string
   onPick: (id: string) => void
   testId?: string
+  /** A filter's, not a choice's: the row at the top that means every
+      project — picked, the value is ''. Reports' queue. */
+  any?: string
 }) {
   const [at, setAt] = useState<{ x: number; y: number; r: number } | null>(null)
   const [typed, setTyped] = useState('')
@@ -454,7 +458,7 @@ export function ProjectPick({
         }}
       >
         {here && <Mark {...markOf(here)} size={20} />}
-        <span className="truncate">{here?.name ?? W.chooseAProject}</span>
+        <span className="truncate">{here?.name ?? any ?? W.chooseAProject}</span>
         <Icon name="updown" size={12} className="text-ink-3" style={{ flexShrink: 0 }} />
       </button>
       {at && <Over onClose={() => setAt(null)} />}
@@ -490,6 +494,24 @@ export function ProjectPick({
             )}
             <div className="relative max-h-[288px] overflow-y-auto py-1" data-fluid data-menu data-reads-down>
               <Fluid />
+              {any && !q && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-row
+                  data-project-option=""
+                  onClick={() => {
+                    setAt(null)
+                    onPick('')
+                  }}
+                  className="flex w-full items-center gap-3 px-3 text-left text-base text-ink"
+                  style={{ height: 'var(--row-h)' }}
+                >
+                  <Icon name="folder" size={16} className="text-ink-2" style={{ width: 20, flexShrink: 0 }} />
+                  <span className="min-w-px flex-1 truncate">{any}</span>
+                  {value === '' && <Icon name="tasks" size={14} className="text-ink-2" />}
+                </button>
+              )}
               {rows.map((p) => (
                 <button
                   key={p.id}

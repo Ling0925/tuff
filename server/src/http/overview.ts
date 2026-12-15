@@ -69,6 +69,14 @@ overview.get('/overview', async (c) => {
   const on = c.req.query('on')
   const rawCursor = c.req.query('cursor')
   const cursor = rawCursor === undefined ? null : lensCursor(rawCursor)
+  /* A list narrowed by words in its title or handle, and to one project —
+     the queue's search and its project menu (`reports.md`, "Finding one in
+     the queue"). Never the dashboard's: its numbers are the whole. */
+  const q = c.req.query('q')?.trim() || undefined
+  const project = c.req.query('project')
+  const listsOnly = view === 'dashboard' || view === 'load'
+  if ((q !== undefined && (listsOnly || q.length > 200)) || (project !== undefined && (listsOnly || !z.uuid().safeParse(project).success)))
+    return c.json({ error: { code: 'invalid' } }, 400)
   if (
     !LENSES.includes(view) ||
     (who !== undefined &&
@@ -346,6 +354,11 @@ overview.get('/overview', async (c) => {
                       tx`and t.assignee_ids = '{}'`
                     : tx``
     const whose = who === 'nobody' ? tx`and t.assignee_ids = '{}'` : who ? tx`and t.assignee_ids @> array[${who}]::uuid[]` : tx``
+    /* `%` and `_` are words here, not wildcards: a title with "50%" in it
+       is found by "50%" and not by everything. */
+    const like = q ? `%${q.replace(/[\\%_]/g, (m) => `\\${m}`)}%` : null
+    const words = like ? tx`and (t.title ilike ${like} or (p.key || '-' || t.number) ilike ${like})` : tx``
+    const inProject = project ? tx`and t.project_id = ${project}::uuid` : tx``
     const rows = await tx<
       {
         id: string
@@ -370,7 +383,7 @@ overview.get('/overview', async (c) => {
       left join task_list l on l.id = t.list_id
       where t.workspace_id = ${ctx.workspaceId} and t.deleted_at is null and t.parent_id is null
         ${done ? tx`and t.completed_at >= (${dayAfter(today, -6)}::date::timestamp at time zone ${zone})` : tx`and t.completed_at is null`}
-        ${which} ${whose}
+        ${which} ${whose} ${words} ${inProject}
       ${
         cursor
           ? done

@@ -28,6 +28,9 @@ export const REPORTS: Words<typeof en.REPORTS> = {
   queueSay: (n: number) =>
     `${count(n)} ${plural(n, { one: 'открытая задача', few: 'открытые задачи', many: 'открытых задач', other: 'открытой задачи' })} без исполнителя.`,
   queueHint: 'Перетащите задачу на человека, чтобы назначить её.',
+  queueFind: 'Найти в очереди',
+  queueAnyProject: 'Все проекты',
+  queueNoMatch: 'Нет подходящих задач.',
   theirTasks: (name: string) => `Открытые задачи: ${name}`,
   showTheirs: (name: string) => `Показать задачи: ${name}`,
   hideTheirs: (name: string) => `Скрыть задачи: ${name}`,

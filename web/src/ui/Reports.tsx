@@ -7,7 +7,8 @@ import { numbered, REPORT_NOBODY, type ReportLens } from '../data/route.js'
 import { dayMonthLong, PLACES } from '../data/words.js'
 import { REPORTS as W } from '../words/reports.js'
 import { Icon } from './glyphs.jsx'
-import { Avatar, Dot, EmptyState, Fluid, Hairline, PageTitle, Panel, ProjectChip, useListKeys, WhoPick } from './kit.jsx'
+import { Avatar, Dot, EmptyState, Find, Fluid, Hairline, PageTitle, Panel, ProjectChip, ProjectPick, useListKeys, WhoPick } from './kit.jsx'
+import { type Marked } from './icons.jsx'
 import { short } from './MyTasks.jsx'
 import { Carried, TaskLine, useHanding } from './reports/Hand.jsx'
 import { Card, More } from './reports/parts.jsx'
@@ -73,6 +74,7 @@ export function Reports({
   person,
   onPersonOpen,
   people,
+  projects,
   everywhere,
   onLens,
   onPerson,
@@ -91,6 +93,8 @@ export function Reports({
   onPersonOpen: (actorId?: string) => void
   /** Everybody in the workspace, for their faces. */
   people: readonly Person[]
+  /** The reader's projects, for the queue's project menu. */
+  projects: readonly Marked[]
   /** Whether the reader sees every project — the owner. Anybody else reads
       a slice, and the screen says so. */
   everywhere: boolean
@@ -111,8 +115,31 @@ export function Reports({
   const served = read(REPORTS_DASHBOARD)?.dashboard ?? null
   const path = lens ? lensPath(lens, who, on) : null
   const answer = path ? read(path) : null
-  /* Beside the workload: what nobody has, and the opened row's tasks. */
-  const queue = read(REPORTS_QUEUE)
+  /*
+   * Beside the workload: what nobody has, and the opened row's tasks.
+   *
+   * The queue found by words and narrowed to a project is the server's
+   * answer to that, not the drawn rows filtered — it comes a hundred at a
+   * time (`reports.md`, "Finding one in the queue"). The words are asked a
+   * moment after the last key, and until the answer lands the queue shows
+   * what it showed: a field that blanks the list on every key jerks.
+   */
+  const [findWords, setFindWords] = useState('')
+  const [asked, setAsked] = useState('')
+  const [findIn, setFindIn] = useState('')
+  useEffect(() => {
+    const t = setTimeout(() => setAsked(findWords.trim()), 150)
+    return () => clearTimeout(t)
+  }, [findWords])
+  const queuePath =
+    asked || findIn
+      ? `${REPORTS_QUEUE}${asked ? `&q=${encodeURIComponent(asked)}` : ''}${findIn ? `&project=${findIn}` : ''}`
+      : REPORTS_QUEUE
+  const narrowed = queuePath !== REPORTS_QUEUE
+  const queueRead = read(queuePath)
+  const lastQueue = useRef<Report | null>(null)
+  if (queueRead) lastQueue.current = queueRead
+  const queue = queueRead ?? lastQueue.current
   const theirsPath = person && !lens ? lensPath('open', person) : null
   const theirs = theirsPath ? read(theirsPath) : null
 
@@ -134,6 +161,17 @@ export function Reports({
       live = false
     }
   }, [])
+  // biome-ignore lint/correctness/useExhaustiveDependencies: on the words and the project, not on each draw
+  useEffect(() => {
+    if (!narrowed) return
+    let live = true
+    void ahead<Report>(queuePath, true)
+      .then((r) => live && keep(queuePath, r))
+      .catch(() => {})
+    return () => {
+      live = false
+    }
+  }, [queuePath])
   // biome-ignore lint/correctness/useExhaustiveDependencies: on the opened row, not on each draw
   useEffect(() => {
     if (!theirsPath) return
@@ -204,9 +242,16 @@ export function Reports({
   /* Everything the hand-out draws, read again after a write and kept. */
   const theirsNow = useRef(theirsPath)
   theirsNow.current = theirsPath
+  const queueNow = useRef(queuePath)
+  queueNow.current = queuePath
   // biome-ignore lint/correctness/useExhaustiveDependencies: keep only sets state
   const reread = useCallback(async () => {
-    const paths = [REPORTS_DASHBOARD, REPORTS_QUEUE, ...(theirsNow.current ? [theirsNow.current] : [])]
+    const paths = [
+      REPORTS_DASHBOARD,
+      REPORTS_QUEUE,
+      ...(queueNow.current !== REPORTS_QUEUE ? [queueNow.current] : []),
+      ...(theirsNow.current ? [theirsNow.current] : []),
+    ]
     const got = await Promise.all(paths.map((p) => ahead<Report>(p, true)))
     paths.forEach((p, i) => keep(p, got[i]!))
   }, [])
@@ -429,6 +474,22 @@ export function Reports({
                      phone keeps the sentence and no hint. */
                   note={dashboard.numbers.unassigned && fine ? String(dashboard.numbers.unassigned) : undefined}
                   say={!dashboard.numbers.unassigned ? W.noneUnassigned : fine ? W.queueHint : W.queueSay(dashboard.numbers.unassigned)}
+                  aside={
+                    dashboard.numbers.unassigned > 0 && (
+                      <div data-queue-find className="flex min-w-0 items-center gap-2">
+                        <Find value={findWords} onChange={setFindWords} label={W.queueFind} testId="queue-find" quiet />
+                        {projects.length > 1 && (
+                          <ProjectPick
+                            projects={[...projects]}
+                            value={findIn}
+                            onPick={setFindIn}
+                            any={W.queueAnyProject}
+                            testId="queue-project"
+                          />
+                        )}
+                      </div>
+                    )
+                  }
                 >
                   <div data-hand-queue className="relative flex flex-col">
                     {!hand.drag && <Fluid what="[data-hand-task]" />}
@@ -443,6 +504,11 @@ export function Reports({
                       />
                     ))}
                   </div>
+                  {narrowed && queueRead && hand.queued.length === 0 && (
+                    <p data-queue-none className="text-base text-ink-2">
+                      {W.queueNoMatch}
+                    </p>
+                  )}
                   <More
                     shown={QUEUED}
                     all={hand.queued.length}

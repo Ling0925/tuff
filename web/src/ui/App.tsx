@@ -858,6 +858,7 @@ export function App() {
                         on={beneath.on}
                         person={beneath.person}
                         people={people}
+                        projects={projects}
                         everywhere={me.role === 'owner'}
                         onLens={(lens, who, on) =>
                           navigate({ view: 'reports', ...(lens ? { lens } : {}), ...(who ? { who } : {}), ...(on ? { on } : {}) })
