@@ -85,11 +85,17 @@ export function useHanding({
   dashboard,
   queue,
   theirs,
+  list = null,
+  saved,
   person,
   people,
   reread,
 }: {
   dashboard: ReportDashboard | null
+  /** An open list's answer, every page of it: its rows carry the face too. */
+  list?: Report | null
+  /** What the server took, for the screen to write into the list it keeps. */
+  saved?: (id: string, next: string[]) => void
   /** The queue's answer: open tasks nobody has. */
   queue: Report | null
   /** The opened row's answer: that person's open tasks. */
@@ -105,15 +111,16 @@ export function useHanding({
   /* Every task the screen knows, as the server last said it. */
   const server = useMemo(() => {
     const m = new Map<string, ReportTask>()
-    for (const t of [...(queue?.tasks ?? []), ...(theirs?.tasks ?? [])]) m.set(t.id, t)
+    for (const t of [...(queue?.tasks ?? []), ...(theirs?.tasks ?? []), ...(list?.tasks ?? [])]) m.set(t.id, t)
     return m
-  }, [queue, theirs])
+  }, [queue, theirs, list])
   /* Who each project's tasks may go to, from both answers. */
   const reach = useMemo(() => {
     const m = new Map<string, Set<string>>()
-    for (const p of [...(queue?.project_people ?? []), ...(theirs?.project_people ?? [])]) m.set(p.project_id, new Set(p.actor_ids))
+    for (const p of [...(queue?.project_people ?? []), ...(theirs?.project_people ?? []), ...(list?.project_people ?? [])])
+      m.set(p.project_id, new Set(p.actor_ids))
     return m
-  }, [queue, theirs])
+  }, [queue, theirs, list])
   const now = (t: ReportTask): string[] => moves.get(t.id)?.next ?? server.get(t.id)?.assignee_ids ?? t.assignee_ids
   const drawn = (t: ReportTask): ReportTask => ({ ...t, assignee_ids: now(t) })
 
@@ -166,6 +173,7 @@ export function useHanding({
       .then(
         async () => {
           setFailed(false)
+          saved?.(t.id, next)
           await reread().catch(() => {})
           settle()
           readLoad(true)
@@ -262,6 +270,8 @@ export function useHanding({
 
   return {
     dashboard: shown,
+    /** A task as it stands with the moves not yet counted — a list's row. */
+    drawn,
     queued,
     theirs: theirsNow,
     assign,
@@ -314,7 +324,7 @@ export function TaskLine({
         e.preventDefault()
         face.click()
       }}
-      className="-mx-2 flex h-14 items-center gap-3 rounded-[var(--r-row)] px-2 mouse:hover:bg-[var(--hover)]"
+      className="-mx-2 flex h-14 items-center gap-3 rounded-[var(--r-row)] px-2"
       style={{ opacity: mine ? 0 : 1, cursor: carried ? 'grab' : undefined }}
     >
       <span className="flex size-5 shrink-0 items-center justify-center">

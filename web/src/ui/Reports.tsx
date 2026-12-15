@@ -1,5 +1,5 @@
 import type { PersonInWorkspace, Report, ReportDashboard, ReportTask } from '@tracker/shared-schema'
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ahead, known, REPORTS_DASHBOARD, REPORTS_QUEUE, reportsListPath, whenRead } from '../data/ahead.js'
 import { api } from '../data/api.js'
 import { today as todayHere } from '../data/calendar.js'
@@ -7,7 +7,7 @@ import { numbered, REPORT_NOBODY, type ReportLens } from '../data/route.js'
 import { dayMonthLong, PLACES } from '../data/words.js'
 import { REPORTS as W } from '../words/reports.js'
 import { Icon } from './glyphs.jsx'
-import { Avatar, Dot, EmptyState, Hairline, PageTitle, Panel, ProjectChip, useListKeys } from './kit.jsx'
+import { Avatar, Dot, EmptyState, Fluid, Hairline, PageTitle, Panel, ProjectChip, useListKeys, WhoPick } from './kit.jsx'
 import { short } from './MyTasks.jsx'
 import { Carried, TaskLine, useHanding } from './reports/Hand.jsx'
 import { Card, More } from './reports/parts.jsx'
@@ -210,7 +210,42 @@ export function Reports({
     const got = await Promise.all(paths.map((p) => ahead<Report>(p, true)))
     paths.forEach((p, i) => keep(p, got[i]!))
   }, [])
-  const hand = useHanding({ dashboard: served, queue, theirs, person: theirsPath ? person : undefined, people, reread })
+  /* Pages after the first, read by Load more — this list's only. */
+  const [more, setMore] = useState<{ path: string; tasks: ReportTask[]; next: string | null } | null>(null)
+  /* The open list, every page of it, for the face at the end of each row:
+     a task given from a list is given the way a drop gives it. */
+  const listed = useMemo<Report | null>(
+    () => (answer?.tasks ? { ...answer, tasks: [...answer.tasks, ...(more?.path === path ? more.tasks : [])] } : null),
+    [answer, more, path],
+  )
+  /*
+   * What the server took, written into the open list as it is kept, so the
+   * row shows its new face and stays where it is. Unassigned is the queue's
+   * own answer and is read again with it, so a task given from there leaves
+   * it, as a task dropped on a person leaves the queue.
+   */
+  const pathNow = useRef(path)
+  pathNow.current = path
+  const saved = useCallback((id: string, next: string[]) => {
+    const p = pathNow.current
+    if (!p) return
+    const put = (ts: ReportTask[]) => ts.map((x) => (x.id === id ? { ...x, assignee_ids: next } : x))
+    setFresh((m) => {
+      const was = m.get(p) ?? known<Report>(p)
+      return was?.tasks ? new Map(m).set(p, { ...was, tasks: put(was.tasks) }) : m
+    })
+    setMore((m) => (m && m.path === p ? { ...m, tasks: put(m.tasks) } : m))
+  }, [])
+  const hand = useHanding({
+    dashboard: served,
+    queue,
+    theirs,
+    list: listed,
+    saved,
+    person: theirsPath ? person : undefined,
+    people,
+    reread,
+  })
 
   /*
    * The workload's rows in the order they had when the page opened: the
@@ -241,8 +276,6 @@ export function Reports({
   const nameOf = (id: string) =>
     id === REPORT_NOBODY ? W.nobody : (faces.get(id)?.name ?? dashboard?.people.find((p) => p.actor_id === id)?.name ?? '')
 
-  /* Pages after the first, read by Load more — this list's only. */
-  const [more, setMore] = useState<{ path: string; tasks: ReportTask[]; next: string | null } | null>(null)
   const [loading, setLoading] = useState(false)
   const [failed, setFailed] = useState<string | null>(null)
   const tasks = answer?.tasks ? [...answer.tasks, ...(more?.path === path ? more.tasks : [])] : []
@@ -315,7 +348,7 @@ export function Reports({
         onScroll={(e) => scrolled.set(here, e.currentTarget.scrollTop)}
         onPointerLeave={() => setAt(-1)}
       >
-        <div className="mx-auto flex w-full max-w-[960px] flex-col gap-4">
+        <div className="mx-auto flex w-full max-w-[800px] flex-col gap-4">
           <div className="flex flex-col gap-2 empty:hidden">
             {/* The same word the column says to get here. */}
             <PageTitle>{PLACES.reports}</PageTitle>
@@ -357,6 +390,9 @@ export function Reports({
                             {W.noneOnThem(nameOf(person))}
                           </p>
                         )}
+                        {/* Lit by the light every list has, travelling
+                            between rows — not while a task is carried. */}
+                        {!hand.drag && <Fluid what="[data-hand-task]" />}
                         {hand.theirs?.map((t) => (
                           <TaskLine
                             key={t.id}
@@ -394,7 +430,8 @@ export function Reports({
                   note={dashboard.numbers.unassigned && fine ? String(dashboard.numbers.unassigned) : undefined}
                   say={!dashboard.numbers.unassigned ? W.noneUnassigned : fine ? W.queueHint : W.queueSay(dashboard.numbers.unassigned)}
                 >
-                  <div data-hand-queue className="flex flex-col">
+                  <div data-hand-queue className="relative flex flex-col">
+                    {!hand.drag && <Fluid what="[data-hand-task]" />}
                     {(allQueued ? hand.queued : hand.queued.slice(0, QUEUED)).map((t) => (
                       <TaskLine
                         key={t.id}
@@ -525,14 +562,6 @@ export function Reports({
                         <span data-id className="w-[72px] shrink-0 font-mono text-sm text-ink-3 max-sm:hidden">
                           {t.project_key}-{t.number}
                         </span>
-                        {/* Who has it — the question this screen is asked. */}
-                        <span className="flex w-[56px] shrink-0 items-center justify-end">
-                          {t.assignee_ids.slice(0, 3).map((a, n) => (
-                            <span key={a} className="flex" style={{ marginLeft: n ? -8 : 0 }} title={nameOf(a)}>
-                              <Avatar name={nameOf(a)} id={a} url={faces.get(a)?.avatar_url ?? null} size={20} on="var(--panel)" />
-                            </span>
-                          ))}
-                        </span>
                         <span className="flex h-5 w-[104px] shrink-0 items-center justify-end max-sm:w-auto">
                           {date && (
                             <span
@@ -547,6 +576,19 @@ export function Reports({
                         </span>
                         <span className="flex w-auto shrink-0 items-center overflow-hidden max-sm:hidden sm:w-[148px]">
                           <ProjectChip id={t.project_id} name={t.project_name} />
+                        </span>
+                        {/* Who has it, and the menu that gives it — the face
+                            a project's list ends its row with, and the
+                            question this screen is asked. */}
+                        <span data-no-drag className="flex shrink-0">
+                          <WhoPick
+                            people={hand.peopleFor(t)}
+                            value={hand.drawn(t).assignee_ids}
+                            said={t.title}
+                            project={t.project_id}
+                            disabled={t.may_assign !== true}
+                            onPick={(to) => hand.assign(t, to)}
+                          />
                         </span>
                       </div>
                     </div>
@@ -669,7 +711,8 @@ function Numbers({
           onClick={() => onOpen(t.lens)}
           onPointerEnter={() => onNear(t.lens)}
           onFocus={() => onNear(t.lens)}
-          className={`flex min-w-0 flex-col p-4 text-left transition-transform duration-150 ease-[var(--ease-out)] active:scale-[0.98] mouse:hover:bg-[var(--hover)] motion-reduce:transition-none ${
+          data-control
+          className={`flex min-w-0 flex-col p-4 text-left transition-transform duration-150 ease-[var(--ease-out)] active:scale-[0.98] motion-reduce:transition-none ${
             i === tiles.length - 1 ? 'max-sm:col-span-2' : ''
           }`}
           style={{
@@ -685,10 +728,11 @@ function Numbers({
           >
             {t.value}
           </span>
-          {/* Two lines kept for it in every tile, so "Oldest is 2538 days
-              late" wraps on a narrow tile rather than being cut, and the
-              tiles stay one height. */}
-          <span data-tile-sub className="line-clamp-2 h-10 text-sm leading-5 text-ink-3">
+          {/* Two lines at most, so "Oldest is 2538 days late" wraps on a
+              narrow tile rather than being cut; the grid's row keeps the
+              tiles one height, so a tile with one line has no empty second
+              one under it. */}
+          <span data-tile-sub className="line-clamp-2 text-sm leading-5 text-ink-3">
             {t.sub || NBSP}
           </span>
         </button>

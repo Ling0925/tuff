@@ -3,7 +3,7 @@ import { useLayoutEffect, useRef, useState } from 'react'
 import type { ReportLens } from '../../data/route.js'
 import { REPORTS as W } from '../../words/reports.js'
 import { Icon } from '../glyphs.jsx'
-import { Avatar } from '../kit.jsx'
+import { Avatar, Fluid } from '../kit.jsx'
 import { Card, Key, More, Table, Tip, useWidth } from './parts.jsx'
 
 /** A person's open work, or nobody's, split as the bar draws it. */
@@ -187,6 +187,9 @@ export function Workload({
       }
     >
       <div ref={box} className="relative flex flex-col" onKeyDown={onKey} onPointerLeave={() => setLit(null)}>
+        {/* The row lit end to end, travelling between rows as every list's
+            light does — `Fluid`; not while a task is carried over them. */}
+        {!dropping && <Fluid what="[data-workload-row]" />}
         {rows.map((row, r) => {
           const total = row.load.open
           let from = 0
@@ -221,7 +224,7 @@ export function Workload({
                   onClick={() => (nobodyRow ? onPart('unassigned', '') : onOpen(row.id))}
                   onPointerEnter={() => (nobodyRow ? onNear('unassigned', '') : onOpenNear(row.id))}
                   onFocus={() => !nobodyRow && onOpenNear(row.id)}
-                  className="-ml-1 flex h-8 min-w-0 items-center gap-2 rounded-[var(--r-row)] pr-2 pl-1 text-left text-base text-ink mouse:hover:bg-[var(--hover)]"
+                  className="-ml-1 flex h-8 min-w-0 items-center gap-2 rounded-[var(--r-row)] pr-2 pl-1 text-left text-base text-ink"
                 >
                   {/* Turned, not animated: what a key opens opens at once. */}
                   <span
@@ -316,7 +319,7 @@ export function Workload({
                 </span>
               </div>
               {isOpen && (
-                <div data-workload-open={row.id} className="flex flex-col pt-1 pb-2 sm:pl-8">
+                <div data-workload-open={row.id} className="relative flex flex-col pt-1 pb-2 sm:pl-8">
                   {opened}
                 </div>
               )}
