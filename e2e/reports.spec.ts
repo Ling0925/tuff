@@ -157,6 +157,9 @@ test('Reports: the numbers, a tile, a workload segment, a day, and back', async 
  */
 test('Reports: handing work out by dragging, ⌘Z, an opened row, and the a menu', async ({ page }) => {
   test.setTimeout(90_000)
+  /* Tall enough for the people and the queue under them at once: a carry
+     runs from one to the other. */
+  await page.setViewportSize({ width: 1280, height: 1000 })
   await login(page)
   const stamp = Date.now()
   const made = await page.evaluate(async (n) => {
@@ -206,6 +209,10 @@ test('Reports: handing work out by dragging, ⌘Z, an opened row, and the a menu
      say so while it is carried, it is theirs on the server, their bar
      grows, and the queue lets it go. */
   const carry = async (from: ReturnType<typeof page.locator>, onto: ReturnType<typeof page.locator>) => {
+    /* On the screen before it is pressed: a studio these tests ran in
+       before holds their tasks too, and the queue can reach past the foot
+       of the window, where a press lands on nothing. */
+    await from.scrollIntoViewIfNeeded()
     const a = (await from.locator('[data-open-task]').boundingBox())!
     const b = (await onto.boundingBox())!
     await page.mouse.move(a.x + 8, a.y + a.height / 2)
@@ -269,6 +276,9 @@ test('Reports: handing work out by dragging, ⌘Z, an opened row, and the a menu
  */
 test('Reports: the queue searched and narrowed to a project, and a carry given up on', async ({ page }) => {
   test.setTimeout(90_000)
+  /* Tall enough for the people and the queue under them at once: a carry
+     runs from one to the other. */
+  await page.setViewportSize({ width: 1280, height: 1000 })
   await login(page)
   const stamp = Date.now()
   const made = await page.evaluate(async (n) => {
@@ -327,19 +337,27 @@ test('Reports: the queue searched and narrowed to a project, and a carry given u
     return id
   }, stamp)
   expect(crowd).toBeTruthy()
-  await page.reload()
-  await expect(queue).toBeVisible({ timeout: 15_000 })
-  const more = page.locator('[data-report-card="queue"] [data-report-more]')
-  const head = Number(await page.locator('[data-report-card="queue"] h2 span').nth(1).textContent())
-  expect(head).toBeGreaterThan(105)
-  await expect(more).toHaveText(`Show all ${head}`)
-  await more.click()
-  await expect(queue.locator('[data-hand-task]')).toHaveCount(Math.min(head, 600), { timeout: 15_000 })
-  await more.click()
-  await page.evaluate(async (id) => {
-    const s = JSON.parse(localStorage.getItem('session') ?? '{}') as { access_token?: string }
-    await fetch(`/api/projects/${id}`, { method: 'DELETE', headers: { authorization: `Bearer ${s.access_token}`, 'x-api-version': '1' } })
-  }, crowd)
+  /* Put away whatever happens below: a crowd left behind by a failed try is
+     in the next test's queue in this studio, and in the retry's count. */
+  try {
+    await page.reload()
+    await expect(queue).toBeVisible({ timeout: 15_000 })
+    const more = page.locator('[data-report-card="queue"] [data-report-more]')
+    /* The screen opens on what it showed last and the answer replaces it in
+       place, so the head is read once it has the crowd in it. */
+    const headNow = async () => Number(await page.locator('[data-report-card="queue"] h2 span').nth(1).textContent())
+    await expect.poll(headNow, { timeout: 15_000 }).toBeGreaterThan(105)
+    const head = await headNow()
+    await expect(more).toHaveText(`Show all ${head}`)
+    await more.click()
+    await expect(queue.locator('[data-hand-task]')).toHaveCount(Math.min(head, 600), { timeout: 15_000 })
+    await more.click()
+  } finally {
+    await page.evaluate(async (id) => {
+      const s = JSON.parse(localStorage.getItem('session') ?? '{}') as { access_token?: string }
+      await fetch(`/api/projects/${id}`, { method: 'DELETE', headers: { authorization: `Bearer ${s.access_token}`, 'x-api-version': '1' } })
+    }, crowd)
+  }
 
   /* Words: the two made, and nothing else. */
   await page.getByTestId('queue-find').click()
@@ -369,6 +387,7 @@ test('Reports: the queue searched and narrowed to a project, and a carry given u
   const workload = page.locator('[data-report-card="workload"]')
   const row = workload.locator(`[data-workload-row="${me}"]`)
   if ((await row.count()) === 0) await workload.locator('[data-report-more]').click()
+  await task(here).scrollIntoViewIfNeeded()
   const a = (await task(here).locator('[data-open-task]').boundingBox())!
   const b = (await row.boundingBox())!
   await page.mouse.move(a.x + 8, a.y + a.height / 2)
