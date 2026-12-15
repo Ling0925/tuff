@@ -391,6 +391,38 @@ test('Reports: the queue searched and narrowed to a project, and a carry given u
   expect(await whoHas(here)).toBe('')
 })
 
+/* The three groups fold at their names, as My Tasks' Stats does, and stay
+   folded on this device; folded, the numbers keep a line beside the name. */
+test('Reports: the groups fold and open at their names, and stay as they were left', async ({ page }) => {
+  await login(page)
+  const ws = await page.evaluate(async () => {
+    const s = JSON.parse(localStorage.getItem('session') ?? '{}') as { access_token?: string }
+    const me = await fetch('/api/me', { headers: { authorization: `Bearer ${s.access_token}`, 'x-api-version': '1' } })
+    return ((await me.json()) as { workspace: { slug: string } }).workspace.slug
+  })
+  await page.goto(`/${ws}/reports`)
+  await expect(page.locator('[data-reports-dashboard]')).toBeVisible({ timeout: 15_000 })
+  const head = (id: string) => page.getByTestId(`lane-fold-${id}`)
+  for (const id of ['numbers', 'people', 'charts']) await expect(head(id)).toHaveAttribute('aria-expanded', 'true')
+
+  await head('numbers').click()
+  await expect(head('numbers')).toHaveAttribute('aria-expanded', 'false')
+  await expect(head('numbers')).toContainText('Open ')
+  await expect(page.locator('[data-report-tile="open"]')).not.toBeInViewport()
+  await head('charts').click()
+  await expect(head('charts')).toHaveAttribute('aria-expanded', 'false')
+
+  await page.reload()
+  await expect(head('numbers')).toHaveAttribute('aria-expanded', 'false', { timeout: 15_000 })
+  await expect(head('charts')).toHaveAttribute('aria-expanded', 'false')
+  await expect(head('people')).toHaveAttribute('aria-expanded', 'true')
+
+  await head('numbers').click()
+  await head('charts').click()
+  await expect(page.locator('[data-report-tile="open"]')).toBeVisible()
+  await expect(head('charts')).toHaveAttribute('aria-expanded', 'true')
+})
+
 /* Who is not offered it — a member the owner keeps the Members screen from —
    is walked in `stage5.spec.ts`, beside the Members screen's own door. */
 

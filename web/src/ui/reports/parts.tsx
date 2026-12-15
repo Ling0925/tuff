@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react'
+import { Icon } from '../glyphs.jsx'
 
 /*
  * The pieces Reports' charts are made of.
@@ -24,17 +25,94 @@ import { useLayoutEffect, useRef, useState } from 'react'
  */
 /**
  * A group of cards on the list's ground, as My Tasks' Stats is: the ground
- * (`--lane`) four pixels round them, the cards on it white, their corners
- * four tighter so the two curves run side by side — the author's, 15
- * December 2026. Three of them: the numbers, the hand-out, the charts.
+ * (`--lane`) four pixels round them, the cards on it, their corners four
+ * tighter so the two curves run side by side, and the group's name at its
+ * head — the switch that folds it (the author's, 15 December 2026). Three
+ * of them: the numbers, the people, the charts.
+ *
+ * Folded or not is kept on this device, a group at a time: somebody who
+ * folds the charts has said they come here to hand work out. Folded, a
+ * group may keep a line of what it counts beside its name, as Stats does.
+ * It opens and closes as Stats does — the row grows into its height while
+ * what is in it fades, 200 ms on the strong ease-out — and is kept drawn
+ * while shut, unreachable, so the close has something to close.
  */
 export const LANE: React.CSSProperties = { background: 'var(--lane)', borderRadius: 'var(--r-card)' }
 
-export function Lane({ children, className, ...rest }: React.HTMLAttributes<HTMLDivElement>) {
+const shutKey = (id: string) => `tuff:reports-shut-${id}`
+const wasShut = (id: string) => {
+  try {
+    return localStorage.getItem(shutKey(id)) === '1'
+  } catch {
+    return false
+  }
+}
+
+export function Lane({
+  id,
+  title,
+  folded,
+  children,
+}: {
+  /** Which group, for what is kept and for tests. */
+  id: string
+  title: string
+  /** Said beside the name while folded. */
+  folded?: React.ReactNode
+  children: React.ReactNode
+}) {
+  const [shut, setShut] = useState(() => wasShut(id))
+  const fold = () => {
+    const next = !shut
+    setShut(next)
+    try {
+      if (next) localStorage.setItem(shutKey(id), '1')
+      else localStorage.removeItem(shutKey(id))
+    } catch {
+      /* Private window: folded until the page goes. */
+    }
+  }
   return (
-    <div {...rest} className={`flex flex-col gap-1 p-1 ${className ?? ''}`} style={LANE}>
-      {children}
-    </div>
+    <section data-report-lane={id} data-fold-block aria-label={title} className="flex flex-col p-1" style={LANE}>
+      <button
+        type="button"
+        data-fold-head
+        data-testid={`lane-fold-${id}`}
+        aria-expanded={!shut}
+        onClick={fold}
+        className="flex h-10 min-w-0 items-center gap-2 px-3 text-left text-base font-medium text-[var(--ink-2)] transition-colors mouse:hover:text-[var(--ink)]"
+        style={{ letterSpacing: 'var(--track-body)' }}
+      >
+        <span className="flex size-4 shrink-0 items-center justify-center">
+          <Icon
+            name="chevR"
+            size={14}
+            tone="quiet"
+            style={{ transform: shut ? undefined : 'rotate(90deg)', transition: 'transform 140ms var(--ease-out)' }}
+          />
+        </span>
+        <span className="shrink-0">{title}</span>
+        {shut && folded && (
+          <span className="min-w-0 truncate font-normal tabular-nums text-ink-3 transition-opacity duration-200 starting:opacity-0 motion-reduce:transition-none">
+            {folded}
+          </span>
+        )}
+      </button>
+      <div
+        data-lane-body
+        aria-hidden={shut || undefined}
+        {...(shut ? { inert: '' as unknown as boolean } : {})}
+        className="grid motion-reduce:transition-none"
+        style={{ gridTemplateRows: shut ? '0fr' : '1fr', transition: 'grid-template-rows 200ms var(--ease-out)' }}
+      >
+        <div
+          className="flex min-h-0 flex-col overflow-hidden motion-reduce:transition-none"
+          style={{ opacity: shut ? 0 : 1, transition: 'opacity 200ms var(--ease-out)' }}
+        >
+          {children}
+        </div>
+      </div>
+    </section>
   )
 }
 

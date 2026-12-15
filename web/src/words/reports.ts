@@ -34,6 +34,9 @@ export const REPORTS = say('reports', 'REPORTS', {
   /* Handing work out: the queue of what nobody has, a person's row
      opened into their tasks, and what a drop says. */
   queue: 'Unassigned Tasks',
+  laneNumbers: 'Overview',
+  lanePeople: 'Team',
+  laneCharts: 'Progress',
   queueSay: (n: number) => (one(n) ? '1 open task has nobody on it.' : `${n} open tasks have nobody on them.`),
   queueHint: 'Drag a task onto a person to assign it.',
   queueFind: 'Find in the queue',

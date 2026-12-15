@@ -25,6 +25,9 @@ export const REPORTS: Words<typeof en.REPORTS> = {
   showAll: (n: number) => `Показати всі (${n})`,
   showFewer: 'Показати менше',
   queue: 'Непризначені завдання',
+  laneNumbers: 'Огляд',
+  lanePeople: 'Команда',
+  laneCharts: 'Прогрес',
   queueSay: (n: number) =>
     `${count(n)} ${plural(n, { one: 'відкрите завдання', few: 'відкриті завдання', many: 'відкритих завдань', other: 'відкритого завдання' })} без виконавця.`,
   queueHint: 'Перетягніть завдання на людину, щоб призначити його.',

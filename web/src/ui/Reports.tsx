@@ -11,7 +11,7 @@ import { Avatar, Dot, EmptyState, Find, Fluid, Hairline, PageTitle, Panel, Proje
 import { type Marked } from './icons.jsx'
 import { short } from './MyTasks.jsx'
 import { Carried, TaskLine, useHanding } from './reports/Hand.jsx'
-import { Card, LANE, Lane, More } from './reports/parts.jsx'
+import { Card, Lane, More } from './reports/parts.jsx'
 import { NextTwoWeeks } from './reports/NextTwoWeeks.jsx'
 import { Projects } from './reports/Projects.jsx'
 import { Weeks } from './reports/Weeks.jsx'
@@ -474,131 +474,137 @@ export function Reports({
               {/* The workload and the queue under it, at every width: one
                   place a task is carried across, so the drag's own machinery
                   measures both. The charts follow, outside it. */}
-              <div ref={hand.board} data-reports-hand className="flex flex-col gap-1 p-1" style={LANE} {...hand.handlers}>
-                <Workload
-                  people={dashboard.people}
-                  nobody={dashboard.unassigned}
-                  faces={faces}
-                  onPart={(l, w) => go(l, w || undefined)}
-                  onNear={(l, w) => warmList(l, w || undefined)}
-                  open={theirsPath ? person : undefined}
-                  onOpen={openPerson}
-                  onOpenNear={(id) => warmList('open', id)}
-                  dropping={hand.dropping}
-                  landing={hand.landing}
-                  opened={
-                    person && (
-                      <>
-                        {hand.theirs?.length === 0 && (
-                          <p data-workload-none className="flex h-10 items-center text-base text-ink-3">
-                            {W.noneOnThem(nameOf(person))}
-                          </p>
-                        )}
-                        {/* Lit by the light every list has, travelling
+              <Lane
+                id="people"
+                title={W.lanePeople}
+                folded={dashboard.numbers.unassigned ? `${W.queue} ${dashboard.numbers.unassigned}` : undefined}
+              >
+                <div ref={hand.board} data-reports-hand className="flex flex-col gap-1" {...hand.handlers}>
+                  <Workload
+                    people={dashboard.people}
+                    nobody={dashboard.unassigned}
+                    faces={faces}
+                    onPart={(l, w) => go(l, w || undefined)}
+                    onNear={(l, w) => warmList(l, w || undefined)}
+                    open={theirsPath ? person : undefined}
+                    onOpen={openPerson}
+                    onOpenNear={(id) => warmList('open', id)}
+                    dropping={hand.dropping}
+                    landing={hand.landing}
+                    opened={
+                      person && (
+                        <>
+                          {hand.theirs?.length === 0 && (
+                            <p data-workload-none className="flex h-10 items-center text-base text-ink-3">
+                              {W.noneOnThem(nameOf(person))}
+                            </p>
+                          )}
+                          {/* Lit by the light every list has, travelling
                             between rows — not while a task is carried. */}
-                        {!hand.drag && <Fluid what="[data-hand-task]" />}
-                        {hand.theirs?.map((t) => (
-                          <TaskLine
-                            key={t.id}
-                            task={t}
-                            from={person}
-                            hand={hand}
-                            today={dashboard.today}
-                            onOpen={(x) => openTask(x.project_id, x.id)}
-                          />
-                        ))}
-                        <div className="flex">
-                          <button
-                            type="button"
-                            data-workload-page
-                            onClick={() => {
-                              void readPerson(person).catch(() => {})
-                              onPerson(person)
-                            }}
-                            className="-ml-2 h-8 rounded-full px-2 text-sm text-ink-2 mouse:hover:bg-[var(--hover)]"
-                          >
-                            {W.openPage}
-                          </button>
-                        </div>
-                      </>
-                    )
-                  }
-                />
-                <Card
-                  title={W.queue}
-                  testId="queue"
-                  /* The count beside the title and the one thing to do under
+                          {!hand.drag && <Fluid what="[data-hand-task]" />}
+                          {hand.theirs?.map((t) => (
+                            <TaskLine
+                              key={t.id}
+                              task={t}
+                              from={person}
+                              hand={hand}
+                              today={dashboard.today}
+                              onOpen={(x) => openTask(x.project_id, x.id)}
+                            />
+                          ))}
+                          <div className="flex">
+                            <button
+                              type="button"
+                              data-workload-page
+                              onClick={() => {
+                                void readPerson(person).catch(() => {})
+                                onPerson(person)
+                              }}
+                              className="-ml-2 h-8 rounded-full px-2 text-sm text-ink-2 mouse:hover:bg-[var(--hover)]"
+                            >
+                              {W.openPage}
+                            </button>
+                          </div>
+                        </>
+                      )
+                    }
+                  />
+                  <Card
+                    title={W.queue}
+                    testId="queue"
+                    /* The count beside the title and the one thing to do under
                      it: a sentence saying the count over again took two
                      lines of a narrow column. A finger cannot carry, so a
                      phone keeps the sentence and no hint. */
-                  note={dashboard.numbers.unassigned && fine ? String(dashboard.numbers.unassigned) : undefined}
-                  say={!dashboard.numbers.unassigned ? undefined : fine ? W.queueHint : W.queueSay(dashboard.numbers.unassigned)}
-                  aside={
-                    dashboard.numbers.unassigned > 0 && (
-                      <div data-queue-find className="flex min-w-0 items-center gap-2">
-                        <Find value={findWords} onChange={setFindWords} label={W.queueFind} testId="queue-find" quiet />
-                        {projects.length > 1 && (
-                          <ProjectPick
-                            projects={[...projects]}
-                            value={findIn}
-                            onPick={setFindIn}
-                            any={W.queueAnyProject}
-                            testId="queue-project"
-                          />
-                        )}
-                      </div>
-                    )
-                  }
-                >
-                  <div data-hand-queue className="relative flex flex-col">
-                    {!hand.drag && <Fluid what="[data-hand-task]" />}
-                    {(allQueued ? hand.queued : hand.queued.slice(0, QUEUED)).map((t) => (
-                      <TaskLine
-                        key={t.id}
-                        task={t}
-                        from="nobody"
-                        hand={hand}
-                        today={dashboard.today}
-                        onOpen={(x) => openTask(x.project_id, x.id)}
-                      />
-                    ))}
-                  </div>
-                  {narrowed && queueRead && hand.queued.length === 0 && (
-                    <p data-queue-none className="text-base text-ink-2">
-                      {W.queueNoMatch}
-                    </p>
-                  )}
-                  {allQueued && queueNext && (
-                    <div className="flex">
-                      <button
-                        type="button"
-                        data-queue-more
-                        onClick={() => void readQueueMore()}
-                        disabled={queueLoading}
-                        className="-ml-2 h-8 rounded-full px-2 text-sm text-ink-2 mouse:hover:bg-[var(--hover)]"
-                      >
-                        {W.loadMore}
-                      </button>
+                    note={dashboard.numbers.unassigned && fine ? String(dashboard.numbers.unassigned) : undefined}
+                    say={!dashboard.numbers.unassigned ? undefined : fine ? W.queueHint : W.queueSay(dashboard.numbers.unassigned)}
+                    aside={
+                      dashboard.numbers.unassigned > 0 && (
+                        <div data-queue-find className="flex min-w-0 items-center gap-2">
+                          <Find value={findWords} onChange={setFindWords} label={W.queueFind} testId="queue-find" quiet />
+                          {projects.length > 1 && (
+                            <ProjectPick
+                              projects={[...projects]}
+                              value={findIn}
+                              onPick={setFindIn}
+                              any={W.queueAnyProject}
+                              testId="queue-project"
+                            />
+                          )}
+                        </div>
+                      )
+                    }
+                  >
+                    <div data-hand-queue className="relative flex flex-col">
+                      {!hand.drag && <Fluid what="[data-hand-task]" />}
+                      {(allQueued ? hand.queued : hand.queued.slice(0, QUEUED)).map((t) => (
+                        <TaskLine
+                          key={t.id}
+                          task={t}
+                          from="nobody"
+                          hand={hand}
+                          today={dashboard.today}
+                          onOpen={(x) => openTask(x.project_id, x.id)}
+                        />
+                      ))}
                     </div>
-                  )}
-                  <More
-                    shown={QUEUED}
-                    all={queueTotal}
-                    open={allQueued}
-                    onToggle={() => {
-                      if (!allQueued && queueNext) void readQueueMore()
-                      setAllQueued((a) => !a)
-                    }}
-                    label={W.showAll(queueTotal)}
-                    fewer={W.showFewer}
-                  />
-                  {hand.failed && (
-                    <p data-hand-failed className="text-sm text-ink-2">
-                      {W.notGiven}
-                    </p>
-                  )}
-                </Card>
-              </div>
+                    {narrowed && queueRead && hand.queued.length === 0 && (
+                      <p data-queue-none className="text-base text-ink-2">
+                        {W.queueNoMatch}
+                      </p>
+                    )}
+                    {allQueued && queueNext && (
+                      <div className="flex">
+                        <button
+                          type="button"
+                          data-queue-more
+                          onClick={() => void readQueueMore()}
+                          disabled={queueLoading}
+                          className="-ml-2 h-8 rounded-full px-2 text-sm text-ink-2 mouse:hover:bg-[var(--hover)]"
+                        >
+                          {W.loadMore}
+                        </button>
+                      </div>
+                    )}
+                    <More
+                      shown={QUEUED}
+                      all={queueTotal}
+                      open={allQueued}
+                      onToggle={() => {
+                        if (!allQueued && queueNext) void readQueueMore()
+                        setAllQueued((a) => !a)
+                      }}
+                      label={W.showAll(queueTotal)}
+                      fewer={W.showFewer}
+                    />
+                    {hand.failed && (
+                      <p data-hand-failed className="text-sm text-ink-2">
+                        {W.notGiven}
+                      </p>
+                    )}
+                  </Card>
+                </div>
+              </Lane>
               <Charts
                 weeks={dashboard.weeks}
                 startedOn={dashboard.started_on}
@@ -800,16 +806,18 @@ const Charts = memo(function Charts({
   act: React.RefObject<Acts>
 }) {
   return (
-    <Lane>
-      <Weeks weeks={weeks} startedOn={startedOn} />
-      <Projects projects={projects} onProject={(id) => act.current.onProject(id)} />
-      <NextTwoWeeks
-        dashboard={{ days, today, week_ends: weekEnds }}
-        onDay={(d) => act.current.go('day', undefined, d)}
-        onDayNear={(d) => act.current.warmList('day', undefined, d)}
-        onAll={() => act.current.go('upcoming')}
-        onAllNear={() => act.current.warmList('upcoming')}
-      />
+    <Lane id="charts" title={W.laneCharts}>
+      <div className="flex flex-col gap-1">
+        <Weeks weeks={weeks} startedOn={startedOn} />
+        <Projects projects={projects} onProject={(id) => act.current.onProject(id)} />
+        <NextTwoWeeks
+          dashboard={{ days, today, week_ends: weekEnds }}
+          onDay={(d) => act.current.go('day', undefined, d)}
+          onDayNear={(d) => act.current.warmList('day', undefined, d)}
+          onAll={() => act.current.go('upcoming')}
+          onAllNear={() => act.current.warmList('upcoming')}
+        />
+      </div>
     </Lane>
   )
 })
@@ -840,44 +848,46 @@ function Numbers({
     { lens: 'done', label: W.doneWeek, value: n.done, sub: W.weekBefore(n.done_before) },
   ]
   return (
-    <div data-report-numbers className="grid gap-1 p-1 max-sm:grid-cols-2 sm:grid-cols-5" style={LANE}>
-      {tiles.map((t, i) => (
-        <button
-          key={t.lens}
-          type="button"
-          data-report-tile={t.lens}
-          data-count={t.value}
-          aria-pressed={lens === t.lens}
-          aria-label={`${t.label}: ${t.value}${t.sub ? `. ${t.sub}` : ''}`}
-          onClick={() => onOpen(t.lens)}
-          onPointerEnter={() => onNear(t.lens)}
-          onFocus={() => onNear(t.lens)}
-          data-control
-          className={`flex min-w-0 flex-col p-4 text-left transition-transform duration-150 ease-[var(--ease-out)] active:scale-[0.98] motion-reduce:transition-none ${
-            i === tiles.length - 1 ? 'max-sm:col-span-2' : ''
-          }`}
-          style={{
-            background: lens === t.lens ? 'var(--accent-soft)' : 'var(--card)',
-            borderRadius: 'calc(var(--r-card) - 4px)',
-            boxShadow: lens === t.lens ? 'inset 0 0 0 2px var(--accent)' : undefined,
-          }}
-        >
-          <span className="truncate text-sm leading-5 text-ink-2">{t.label}</span>
-          <span
-            className="text-display leading-10 font-medium tabular-nums"
-            style={{ color: t.danger ? 'var(--danger)' : 'var(--ink)', letterSpacing: 'var(--track-display)' }}
+    <Lane id="numbers" title={W.laneNumbers} folded={tiles.map((t) => `${t.label} ${t.value}`).join(' · ')}>
+      <div data-report-numbers className="grid gap-1 max-sm:grid-cols-2 sm:grid-cols-5">
+        {tiles.map((t, i) => (
+          <button
+            key={t.lens}
+            type="button"
+            data-report-tile={t.lens}
+            data-count={t.value}
+            aria-pressed={lens === t.lens}
+            aria-label={`${t.label}: ${t.value}${t.sub ? `. ${t.sub}` : ''}`}
+            onClick={() => onOpen(t.lens)}
+            onPointerEnter={() => onNear(t.lens)}
+            onFocus={() => onNear(t.lens)}
+            data-control
+            className={`flex min-w-0 flex-col p-4 text-left transition-transform duration-150 ease-[var(--ease-out)] active:scale-[0.98] motion-reduce:transition-none ${
+              i === tiles.length - 1 ? 'max-sm:col-span-2' : ''
+            }`}
+            style={{
+              background: lens === t.lens ? 'var(--accent-soft)' : 'var(--card)',
+              borderRadius: 'calc(var(--r-card) - 4px)',
+              boxShadow: lens === t.lens ? 'inset 0 0 0 2px var(--accent)' : undefined,
+            }}
           >
-            {t.value}
-          </span>
-          {/* Two lines at most, so "Oldest is 2538 days late" wraps on a
+            <span className="truncate text-sm leading-5 text-ink-2">{t.label}</span>
+            <span
+              className="text-display leading-10 font-medium tabular-nums"
+              style={{ color: t.danger ? 'var(--danger)' : 'var(--ink)', letterSpacing: 'var(--track-display)' }}
+            >
+              {t.value}
+            </span>
+            {/* Two lines at most, so "Oldest is 2538 days late" wraps on a
               narrow tile rather than being cut; the grid's row keeps the
               tiles one height, so a tile with one line has no empty second
               one under it. */}
-          <span data-tile-sub className="line-clamp-2 text-sm leading-5 text-ink-3">
-            {t.sub || NBSP}
-          </span>
-        </button>
-      ))}
-    </div>
+            <span data-tile-sub className="line-clamp-2 text-sm leading-5 text-ink-3">
+              {t.sub || NBSP}
+            </span>
+          </button>
+        ))}
+      </div>
+    </Lane>
   )
 }
