@@ -22,6 +22,22 @@ import { useLayoutEffect, useRef, useState } from 'react'
  * Placed against the page, four of them made the window itself taller
  * than the screen, and the window scrolled past the panel's foot.
  */
+/**
+ * A group of cards on the list's ground, as My Tasks' Stats is: the ground
+ * (`--lane`) four pixels round them, the cards on it white, their corners
+ * four tighter so the two curves run side by side — the author's, 15
+ * December 2026. Three of them: the numbers, the hand-out, the charts.
+ */
+export const LANE: React.CSSProperties = { background: 'var(--lane)', borderRadius: 'var(--r-card)' }
+
+export function Lane({ children, className, ...rest }: React.HTMLAttributes<HTMLDivElement>) {
+  return (
+    <div {...rest} className={`flex flex-col gap-1 p-1 ${className ?? ''}`} style={LANE}>
+      {children}
+    </div>
+  )
+}
+
 export function Card({
   title,
   note,
@@ -44,7 +60,7 @@ export function Card({
       data-report-card={testId}
       aria-label={title}
       className={`relative flex flex-col gap-4 p-4 ${className ?? ''}`}
-      style={{ background: 'var(--panel)', borderRadius: 'var(--r-card)' }}
+      style={{ background: 'var(--card)', borderRadius: 'calc(var(--r-card) - 4px)' }}
     >
       <div className="flex min-h-8 flex-wrap items-center gap-x-4 gap-y-2">
         <h2

@@ -23,7 +23,7 @@ export const REPORTS: Words<typeof en.REPORTS> = {
   openCount: (n: number) => `${n} abiertas`,
   showAll: (n: number) => `Mostrar todo (${n})`,
   showFewer: 'Mostrar menos',
-  queue: 'Sin responsable',
+  queue: 'Tareas sin asignar',
   queueSay: (n: number) => (one(n) ? '1 tarea abierta no tiene responsable.' : `${n} tareas abiertas no tienen responsable.`),
   queueHint: 'Arrastra una tarea sobre una persona para asignársela.',
   queueFind: 'Buscar en la cola',

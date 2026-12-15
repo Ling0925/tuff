@@ -242,7 +242,7 @@ export function Workload({
                       <Icon name="person" size={14} />
                     </span>
                   ) : (
-                    <Avatar name={row.name} id={row.id} url={faces.get(row.id)?.avatar_url ?? null} size={24} on="var(--panel)" />
+                    <Avatar name={row.name} id={row.id} url={faces.get(row.id)?.avatar_url ?? null} size={24} on="var(--card)" />
                   )}
                   <span className="truncate">{row.name}</span>
                 </button>

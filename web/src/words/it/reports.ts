@@ -23,7 +23,7 @@ export const REPORTS: Words<typeof en.REPORTS> = {
   openCount: (n: number) => `${n} aperte`,
   showAll: (n: number) => `Mostra tutti (${n})`,
   showFewer: 'Mostra meno',
-  queue: 'Senza assegnatario',
+  queue: 'Attività non assegnate',
   queueSay: (n: number) => (one(n) ? '1 attività aperta non ha nessuno.' : `${n} attività aperte non hanno nessuno.`),
   queueHint: 'Trascina un’attività su una persona per assegnargliela.',
   queueFind: 'Cerca nella coda',

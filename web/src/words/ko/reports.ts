@@ -22,7 +22,7 @@ export const REPORTS: Words<typeof en.REPORTS> = {
   openCount: (n: number) => `진행 중 ${n}개`,
   showAll: (n: number) => `모두 보기(${n})`,
   showFewer: '간단히 보기',
-  queue: '담당자 없음',
+  queue: '미배정 작업',
   queueSay: (n: number) => `열린 작업 ${n}개에 담당자가 없습니다.`,
   queueHint: '작업을 사람에게 끌어다 놓으면 배정됩니다.',
   queueFind: '대기열에서 찾기',

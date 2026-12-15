@@ -22,7 +22,7 @@ export const REPORTS: Words<typeof en.REPORTS> = {
   openCount: (n: number) => `${n} terbuka`,
   showAll: (n: number) => `Tampilkan semua (${n})`,
   showFewer: 'Tampilkan lebih sedikit',
-  queue: 'Belum ditugaskan',
+  queue: 'Tugas belum ditugaskan',
   queueSay: (n: number) => `${n} tugas terbuka belum ada yang mengerjakan.`,
   queueHint: 'Seret tugas ke seseorang untuk menugaskannya.',
   queueFind: 'Cari di antrean',

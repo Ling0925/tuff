@@ -11,7 +11,7 @@ import { Avatar, Dot, EmptyState, Find, Fluid, Hairline, PageTitle, Panel, Proje
 import { type Marked } from './icons.jsx'
 import { short } from './MyTasks.jsx'
 import { Carried, TaskLine, useHanding } from './reports/Hand.jsx'
-import { Card, More } from './reports/parts.jsx'
+import { Card, LANE, Lane, More } from './reports/parts.jsx'
 import { NextTwoWeeks } from './reports/NextTwoWeeks.jsx'
 import { Projects } from './reports/Projects.jsx'
 import { Weeks } from './reports/Weeks.jsx'
@@ -474,7 +474,7 @@ export function Reports({
               {/* The workload and the queue under it, at every width: one
                   place a task is carried across, so the drag's own machinery
                   measures both. The charts follow, outside it. */}
-              <div ref={hand.board} data-reports-hand className="flex flex-col gap-4" {...hand.handlers}>
+              <div ref={hand.board} data-reports-hand className="flex flex-col gap-1 p-1" style={LANE} {...hand.handlers}>
                 <Workload
                   people={dashboard.people}
                   nobody={dashboard.unassigned}
@@ -532,7 +532,7 @@ export function Reports({
                      lines of a narrow column. A finger cannot carry, so a
                      phone keeps the sentence and no hint. */
                   note={dashboard.numbers.unassigned && fine ? String(dashboard.numbers.unassigned) : undefined}
-                  say={!dashboard.numbers.unassigned ? W.noneUnassigned : fine ? W.queueHint : W.queueSay(dashboard.numbers.unassigned)}
+                  say={!dashboard.numbers.unassigned ? undefined : fine ? W.queueHint : W.queueSay(dashboard.numbers.unassigned)}
                   aside={
                     dashboard.numbers.unassigned > 0 && (
                       <div data-queue-find className="flex min-w-0 items-center gap-2">
@@ -800,7 +800,7 @@ const Charts = memo(function Charts({
   act: React.RefObject<Acts>
 }) {
   return (
-    <div className="flex flex-col gap-4">
+    <Lane>
       <Weeks weeks={weeks} startedOn={startedOn} />
       <Projects projects={projects} onProject={(id) => act.current.onProject(id)} />
       <NextTwoWeeks
@@ -810,7 +810,7 @@ const Charts = memo(function Charts({
         onAll={() => act.current.go('upcoming')}
         onAllNear={() => act.current.warmList('upcoming')}
       />
-    </div>
+    </Lane>
   )
 })
 
@@ -840,7 +840,7 @@ function Numbers({
     { lens: 'done', label: W.doneWeek, value: n.done, sub: W.weekBefore(n.done_before) },
   ]
   return (
-    <div data-report-numbers className="grid gap-4 max-sm:grid-cols-2 sm:grid-cols-5">
+    <div data-report-numbers className="grid gap-1 p-1 max-sm:grid-cols-2 sm:grid-cols-5" style={LANE}>
       {tiles.map((t, i) => (
         <button
           key={t.lens}
@@ -857,8 +857,8 @@ function Numbers({
             i === tiles.length - 1 ? 'max-sm:col-span-2' : ''
           }`}
           style={{
-            background: lens === t.lens ? 'var(--accent-soft)' : 'var(--panel)',
-            borderRadius: 'var(--r-card)',
+            background: lens === t.lens ? 'var(--accent-soft)' : 'var(--card)',
+            borderRadius: 'calc(var(--r-card) - 4px)',
             boxShadow: lens === t.lens ? 'inset 0 0 0 2px var(--accent)' : undefined,
           }}
         >

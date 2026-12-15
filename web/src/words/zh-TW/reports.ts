@@ -22,7 +22,7 @@ export const REPORTS: Words<typeof en.REPORTS> = {
   openCount: (n: number) => `進行中 ${n} 個`,
   showAll: (n: number) => `全部顯示（${n}）`,
   showFewer: '收合',
-  queue: '無負責人',
+  queue: '未指派的任務',
   queueSay: (n: number) => `${n} 個未完成任務沒有負責人。`,
   queueHint: '把任務拖到某人身上即可指派。',
   queueFind: '在佇列中尋找',

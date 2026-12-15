@@ -22,7 +22,7 @@ export const REPORTS: Words<typeof en.REPORTS> = {
   openCount: (n: number) => `${n} açık`,
   showAll: (n: number) => `Tümünü göster (${n})`,
   showFewer: 'Daha az göster',
-  queue: 'Atanmamış',
+  queue: 'Atanmamış görevler',
   queueSay: (n: number) => `${n} açık görevin atananı yok.`,
   queueHint: 'Atamak için bir görevi bir kişinin üzerine sürükleyin.',
   queueFind: 'Kuyrukta ara',

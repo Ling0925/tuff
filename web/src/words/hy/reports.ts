@@ -22,7 +22,7 @@ export const REPORTS: Words<typeof en.REPORTS> = {
   openCount: (n: number) => `Բաց՝ ${n}`,
   showAll: (n: number) => `Ցույց տալ բոլորը (${n})`,
   showFewer: 'Ցույց տալ ավելի քիչ',
-  queue: 'Առանց կատարողի',
+  queue: 'Չհանձնարարված առաջադրանքներ',
   queueSay: (n: number) => `${n} բաց առաջադրանք կատարող չունի։`,
   queueHint: 'Քաշեք առաջադրանքը մարդու վրա՝ այն հանձնարարելու համար։',
   queueFind: 'Որոնել հերթում',
