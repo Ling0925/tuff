@@ -29,7 +29,9 @@ export function Card({
   aside,
   children,
   testId,
+  className,
 }: {
+  className?: string
   title: string
   note?: string
   say?: string | undefined
@@ -41,7 +43,7 @@ export function Card({
     <section
       data-report-card={testId}
       aria-label={title}
-      className="relative flex flex-col gap-4 p-4"
+      className={`relative flex flex-col gap-4 p-4 ${className ?? ''}`}
       style={{ background: 'var(--panel)', borderRadius: 'var(--r-card)' }}
     >
       <div className="flex min-h-8 flex-wrap items-center gap-x-4 gap-y-2">

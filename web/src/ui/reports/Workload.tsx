@@ -301,8 +301,9 @@ export function Workload({
                             right: end ? 0 : 4,
                             minWidth: 4,
                             background: part.color,
-                            /* Square at the baseline, rounded where the bar ends. */
-                            borderRadius: end ? '0 4px 4px 0' : 0,
+                            /* Every part rounded all round, by decision: the gaps already part them, and a square
+                               edge read as a part cut off. */
+                            borderRadius: 4,
                             opacity: lit && (lit.row !== r || lit.part !== p) ? 0.6 : 1,
                           }}
                         />

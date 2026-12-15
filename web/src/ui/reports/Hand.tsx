@@ -314,34 +314,27 @@ export function TaskLine({
         e.preventDefault()
         face.click()
       }}
-      className="-mx-2 flex h-10 items-center gap-3 rounded-[var(--r-row)] px-2 mouse:hover:bg-[var(--hover)]"
+      className="-mx-2 flex h-14 items-start gap-3 rounded-[var(--r-row)] px-2 py-2 mouse:hover:bg-[var(--hover)]"
       style={{ opacity: mine ? 0 : 1, cursor: carried ? 'grab' : undefined }}
     >
       <span className="flex size-5 shrink-0 items-center justify-center">
         <Dot icon={t.icon ?? null} color={t.color} />
       </span>
-      <button
-        type="button"
-        data-open-task
-        onClick={() => onOpen(t)}
-        className="min-w-px flex-1 truncate text-left text-base text-ink"
-        style={{ letterSpacing: 'var(--track-body)' }}
-      >
-        {t.title}
-      </button>
-      <span className="shrink-0 font-mono text-sm text-ink-3 max-sm:hidden">
-        {t.project_key}-{t.number}
-      </span>
-      {t.due_on && (
-        <span
-          data-due={t.due_on}
-          className="shrink-0 text-sm whitespace-nowrap tabular-nums"
-          style={{ color: t.due_on < today ? 'var(--due)' : 'var(--ink-3)' }}
+      {/* The title has the width to itself; its number and date under it,
+          where a long title cut short is no longer what they cost. */}
+      <span className="flex min-w-px flex-1 flex-col">
+        <button
+          type="button"
+          data-open-task
+          onClick={() => onOpen(t)}
+          className="truncate text-left text-base leading-5 text-ink"
+          style={{ letterSpacing: 'var(--track-body)' }}
         >
-          {short(t.due_on)}
-        </span>
-      )}
-      <span data-no-drag className="flex shrink-0">
+          {t.title}
+        </button>
+        <Under task={t} today={today} />
+      </span>
+      <span data-no-drag className="flex shrink-0 self-center">
         <WhoPick
           people={hand.peopleFor(t)}
           value={t.assignee_ids}
@@ -352,6 +345,26 @@ export function TaskLine({
         />
       </span>
     </div>
+  )
+}
+
+/** A task's line under its title: its number, and its date when it has one. */
+function Under({ task: t, today }: { task: ReportTask; today: string | undefined }) {
+  return (
+    <span className="flex min-w-0 items-center gap-2 text-sm leading-5 text-ink-3">
+      <span className="font-mono">
+        {t.project_key}-{t.number}
+      </span>
+      {t.due_on && (
+        <span
+          data-due={t.due_on}
+          className="whitespace-nowrap tabular-nums"
+          style={{ color: today && t.due_on < today ? 'var(--due)' : undefined }}
+        >
+          {short(t.due_on)}
+        </span>
+      )}
+    </span>
   )
 }
 
@@ -370,7 +383,7 @@ export function Carried({ hand }: { hand: Handing }) {
     >
       <div
         data-lift
-        className="flex h-10 items-center gap-3 px-2"
+        className="flex h-14 items-start gap-3 px-2 py-2"
         style={{
           background: 'color-mix(in oklch, var(--ink) 4%, var(--surface))',
           borderRadius: 'var(--r-row)',
@@ -382,9 +395,9 @@ export function Carried({ hand }: { hand: Handing }) {
         <span className="flex size-5 shrink-0 items-center justify-center">
           <Dot icon={t.icon ?? null} color={t.color} />
         </span>
-        <span className="min-w-px flex-1 truncate text-base text-ink">{t.title}</span>
-        <span className="shrink-0 font-mono text-sm text-ink-3">
-          {t.project_key}-{t.number}
+        <span className="flex min-w-px flex-1 flex-col">
+          <span className="truncate text-base leading-5 text-ink">{t.title}</span>
+          <Under task={t} today={hand.dashboard?.today} />
         </span>
       </div>
     </div>
