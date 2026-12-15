@@ -74,6 +74,7 @@ export function rowRenderer({
           setOnTask({ id: t.id, x: e.clientX, y: e.clientY })
         }}
         data-task
+        data-task-row={t.id}
         data-part={depth > 0 ? '' : undefined}
         data-selected={i === at || undefined}
         /* Marked, not painted: one highlight slides between the rows. */

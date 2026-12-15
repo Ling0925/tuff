@@ -248,6 +248,21 @@ test('⌘⌫ deletes the row under the cursor, or every task taken, and ⌘Z put
   await page.getByTestId('undo-delete').click()
   for (const t of [a, c]) await expect(rowOf(t)).toHaveCount(1, { timeout: 15_000 })
 
+  /* A held chord is one press: the keyboard's repeats delete nothing. */
+  await walkTo(page, d)
+  await expect(rowOf(d)).toHaveAttribute('data-lit', '')
+  await page.evaluate(() =>
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', metaKey: true, ctrlKey: true, repeat: true, bubbles: true })),
+  )
+  await expect(rowOf(d)).toHaveCount(1)
+
+  /* The cursor left on a row of the list deletes nothing on the board,
+     which draws no cursor. */
+  await shownAs(page, 'board')
+  await page.keyboard.press('ControlOrMeta+Backspace')
+  await shownAs(page, 'list')
+  for (const t of order) await expect(rowOf(t)).toHaveCount(1, { timeout: 15_000 })
+
   /* After a reload, the four are all there: nothing was deleted for good. */
   await page.reload()
   for (const t of order) await expect(rowOf(t)).toHaveCount(1, { timeout: 15_000 })

@@ -185,17 +185,21 @@ export function useTaskKeys({
    * looking at. Not while a menu or a window is over the list, whose keys
    * are its own; not in a field, where ⌘⌫ takes a line of words out.
    */
-  const deleting = useRef({ canWrite, openId, walkable, at, remove })
-  deleting.current = { canWrite, openId, walkable, at, remove }
+  const deleting = useRef({ canWrite, openId, tasks, remove })
+  deleting.current = { canWrite, openId, tasks, remove }
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.key !== 'Backspace' && e.key !== 'Delete') return
       if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return
+      /* One press, one delete: a held chord went down the list at the
+         keyboard's repeat, each row sliding under the cursor in turn. */
+      if (e.repeat || e.defaultPrevented) return
       const el = e.target as HTMLElement | null
-      if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return
+      if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)) return
       const now = deleting.current
       if (!now.canWrite || now.openId) return
-      if (document.querySelector('[role="menu"],[data-scrim],[data-over]')) return
+      if (document.querySelector('[data-over],[data-scrim],[data-lightbox],[role="menu"],[role="dialog"],[data-testid="palette-input"]'))
+        return
       if (takenNow.current > 0) {
         const bar = document.querySelector<HTMLButtonElement>('[data-taken-bar] [data-testid="taken-delete"]')
         if (!bar || bar.disabled) return
@@ -203,7 +207,11 @@ export function useTaskKeys({
         bar.click()
         return
       }
-      const row = now.at >= 0 ? now.walkable[now.at] : undefined
+      /* The row lit on the screen, by its id, and not the cursor's index:
+         the index outlives the list — a board, the calendar, a task come
+         in above it — and a delete has to be of the task somebody sees. */
+      const id = document.querySelector<HTMLElement>('[data-task][data-lit]')?.dataset.taskRow
+      const row = id ? (now.tasks ?? []).find((t) => t.id === id) : undefined
       if (!row) return
       e.preventDefault()
       void now.remove(row.id, row.title)
