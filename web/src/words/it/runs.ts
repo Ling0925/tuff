@@ -46,6 +46,9 @@ export const RUNS: Words<typeof en.RUNS> = {
   unaskedTool: 'La sua CLI ha usato uno strumento senza chiedere, quindi l’esecuzione è stata interrotta',
   otherMcp: 'La sua CLI ha collegato un altro server MCP, quindi l’esecuzione è stata interrotta',
   needsTrusted: 'Grok Build funziona solo con “Esegui comandi senza chiedere” attivo. Attivalo per questo agente sul computer su cui gira.',
+  /* Antigravity under careful asked for a permission nobody can answer during a run. */
+  agyDenied:
+    'Antigravity ha richiesto un’autorizzazione a cui nessuno può rispondere durante un’esecuzione, quindi l’esecuzione è terminata. Attiva “Esegui comandi senza chiedere” per questo agente, oppure consentila nelle impostazioni di Antigravity',
   autoAllowed: 'La sua CLI è impostata per usare strumenti senza chiedere, quindi l’esecuzione non è partita',
   escapedRun: 'La sua CLI ha provato ad avviare lavoro fuori dall’esecuzione, quindi l’esecuzione è stata interrotta',
   notSignedIn: 'La sua CLI non ha effettuato l’accesso su quel computer',

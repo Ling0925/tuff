@@ -45,6 +45,9 @@ export const RUNS: Words<typeof en.RUNS> = {
   otherMcp: 'CLI-nya terhubung ke server MCP lain, jadi run dihentikan',
   needsTrusted:
     'Grok Build hanya berjalan jika “Run commands without asking” aktif. Aktifkan untuk agen ini di komputer tempat agen berjalan.',
+  /* Antigravity under careful asked for a permission nobody can answer during a run. */
+  agyDenied:
+    'Antigravity memerlukan izin yang tak bisa dijawab siapa pun selama run, jadi run berakhir. Aktifkan “Run commands without asking” untuk agen ini, atau izinkan di pengaturan Antigravity',
   autoAllowed: 'CLI-nya diatur untuk memakai alat tanpa bertanya, jadi run tidak dimulai',
   escapedRun: 'CLI-nya mencoba memulai pekerjaan di luar run, jadi run dihentikan',
   notSignedIn: 'CLI-nya belum masuk di komputer itu',

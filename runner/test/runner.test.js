@@ -1250,7 +1250,7 @@ test('Antigravity that needed a permission nobody can give ends as failed, sayin
   ]
   const cliPath = stub(dir, 'agy', { lines, record, version: '1.5.21' })
   const tuff = await fakeTuff({ runs: [] })
-  const { runner } = runnerFor(tuff, { cli: 'agy', cliPath, env: { HOME: agyHome(tuff.url), PATH: tmp() } })
+  const { runner, log } = runnerFor(tuff, { cli: 'agy', cliPath, env: { HOME: agyHome(tuff.url), PATH: tmp() } })
   runner.start()
   t.after(async () => {
     await runner.shutdown()
@@ -1258,8 +1258,13 @@ test('Antigravity that needed a permission nobody can give ends as failed, sayin
   })
   tuff.queue.push(aRun({ agent: { cli: 'agy' } }))
   await until(() => tuff.of(/\/finish$/).length, 5000, 'finish')
-  assert.equal(tuff.of(/\/finish$/)[0].body.error_code, 'cli_error')
+  assert.equal(tuff.of(/\/finish$/)[0].body.error_code, 'agy_denied')
   assert.equal(allSteps(tuff).at(-1).title, 'Refused, since nobody can answer during a run: a command')
+  await until(
+    () => log.some((l) => l === '  Refused, since nobody can answer during a run: a command'),
+    5000,
+    'the refusal on the terminal',
+  )
 })
 
 test('at start, run folders a hard exit left are swept: this user’s, older than a day, never through a link', () => {
