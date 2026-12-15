@@ -10,6 +10,7 @@ import { inWindow } from './labels.jsx'
 import type { Repeat, RepeatAt } from '@tracker/shared-schema'
 import { REPEAT, repeatSaid } from '../../words/repeat.js'
 import { RepeatPanel, RepeatMark, PANEL_HEIGHT, PANEL_WIDTH } from './repeat.jsx'
+import { isIme } from './ime.js'
 
 /**
  * How the date repeats, when the date is a task's due date.
@@ -129,6 +130,7 @@ export function CalendarMenu({
   // biome-ignore lint/correctness/useExhaustiveDependencies: the keys walk from the cursor; take and onClose are the opener's, read when a key is pressed
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
+      if (isIme(e)) return
       /* Heard first and kept: inside a dialog, Escape is the calendar's
          before it is the dialog's — one press, one thing closed. With the
          repeat panel open, that panel is the one thing. */

@@ -6,6 +6,7 @@ import { api, unlessOffline } from '../../data/api.js'
 import { Icon } from '../glyphs.jsx'
 import { Dialog, Button, Avatar, notALogin, findField } from '../kit.jsx'
 import { asChannelName } from '../Channels.jsx'
+import { isIme } from '../kit/ime.js'
 
 /**
  * A channel, and who is in it, decided together.
@@ -132,6 +133,7 @@ export function NewChannel({
               /* Written the way it will be kept. */
               onChange={(e) => setName(asChannelName(e.target.value))}
               onKeyDown={(e) => {
+                if (isIme(e)) return
                 if (e.key === 'Enter') {
                   e.preventDefault()
                   void make()

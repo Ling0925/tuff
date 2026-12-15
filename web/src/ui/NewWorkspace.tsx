@@ -10,6 +10,7 @@ import { pictureFor } from '../data/picture.js'
 import type { InviteMade } from '@tracker/shared-schema'
 import { EmailChips, HandedLinks, linkOf } from './InviteDialog.jsx'
 import { NEW_WORKSPACE as W } from '../words/newWorkspace.js'
+import { isIme } from './kit/ime.js'
 
 type Address = { slug: string; free: boolean; suggestion: string } | null
 
@@ -259,7 +260,7 @@ export function NewWorkspace({ onClose }: { onClose: () => void }) {
             maxLength={80}
             placeholder="Acme Studio"
             onChange={(e) => setName(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && void create()}
+            onKeyDown={(e) => !isIme(e) && e.key === 'Enter' && void create()}
             className="h-10 rounded-[var(--r-row)] px-3 text-base outline-none bg-sunken text-ink"
           />
         </label>
@@ -280,7 +281,7 @@ export function NewWorkspace({ onClose }: { onClose: () => void }) {
                 setOwnSlug(e.target.value.trim() !== '')
                 setSlug(e.target.value.toLowerCase().replace(/\s+/g, '-'))
               }}
-              onKeyDown={(e) => e.key === 'Enter' && void create()}
+              onKeyDown={(e) => !isIme(e) && e.key === 'Enter' && void create()}
               className="h-full min-w-px flex-1 bg-transparent pr-3 outline-none text-ink"
             />
           </span>

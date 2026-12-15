@@ -36,6 +36,7 @@ import { WaysIn } from '../WaysIn.jsx'
 import { HostSecurity } from './hostSignIn.jsx'
 import { ThemeChoice } from '../account/theme.jsx'
 import { type AppState } from './useAppState.js'
+import { isIme } from '../kit/ime.js'
 
 /**
  * Settings.
@@ -217,6 +218,7 @@ export function SettingsScreen({
             value={find}
             onChange={(e) => setFind(e.target.value)}
             onKeyDown={(e) => {
+              if (isIme(e)) return
               if (e.key === 'Escape' && find) {
                 e.stopPropagation()
                 setFind('')

@@ -12,7 +12,7 @@ import { anyAgent, wakesOf } from '../data/wakes.js'
 import { WakeLine, wakeSaid } from './WakeLine.jsx'
 import { Doc } from './Doc.jsx'
 import { Origin } from './Origin.jsx'
-import { Avatar, Composer, GroupLabel, Hairline, Panel, Popover, useNaming, notALogin } from './kit.jsx'
+import { Avatar, Composer, GroupLabel, Hairline, Panel, Popover, useNaming, notALogin, isIme } from './kit.jsx'
 import { Icon } from './glyphs.jsx'
 import { Choices } from './Choices.jsx'
 import type { Callable } from './Editor.jsx'
@@ -779,6 +779,7 @@ function Said({
                 value={editing}
                 onChange={(e) => setEditing(e.target.value)}
                 onKeyDown={(e) => {
+                  if (isIme(e)) return
                   if (call.key(e)) return
                   if (e.key === 'Enter') {
                     void keep(e.currentTarget.value)

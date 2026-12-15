@@ -14,6 +14,7 @@ import { RoomHooksWindow, hooksAhead, warmHooks } from './chat/roomHooks.jsx'
 import { LeaveChannelDialog } from './Leaving.jsx'
 import { SIDEBAR } from '../words/sidebar.js'
 import { goTo } from '../data/route.js'
+import { isIme } from './kit/ime.js'
 
 /**
  * Channels as Slack has them.
@@ -295,7 +296,7 @@ export function NewChat({
                 placeholder={W.nameExample}
                 value={name}
                 onChange={(e) => setName(asChannelName(e.target.value))}
-                onKeyDown={(e) => e.key === 'Enter' && void make()}
+                onKeyDown={(e) => !isIme(e) && e.key === 'Enter' && void make()}
               />
             </label>
             <Hairline inset={16} />
@@ -321,6 +322,7 @@ export function NewChat({
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
                 onKeyDown={(e) => {
+                  if (isIme(e)) return
                   if (e.key === 'Enter' && found[0]) onDirect(found[0].actor_id)
                 }}
               />
@@ -542,7 +544,7 @@ function RoomSettingsBody({
               className="min-w-px flex-1 bg-transparent text-base outline-none text-ink"
               value={name}
               onChange={(e) => setName(asChannelName(e.target.value))}
-              onKeyDown={(e) => e.key === 'Enter' && void save()}
+              onKeyDown={(e) => !isIme(e) && e.key === 'Enter' && void save()}
             />
           </label>
           <Hairline inset={16} />

@@ -56,6 +56,7 @@ export {
 export { useListKeys, useSideFade, Segments, ToolbarSlot, Toolbar, Find } from './kit/lists.jsx'
 export { Popup, Select } from './kit/select.jsx'
 export { useNaming, Composer } from './kit/composer.jsx'
+export { isIme } from './kit/ime.js'
 export { WIDE, useWide, PHONE, usePhone, useWidth, SHUT, COLUMN_MS, useColumn, Resizer } from './kit/layout.jsx'
 export { Scrim, Dialog } from './kit/dialog.jsx'
 export type { Framed } from './kit/dialog.jsx'

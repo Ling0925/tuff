@@ -6,6 +6,7 @@ import { LABEL } from '../../data/tools.js'
 import { DOCS as W } from '../../words/docs.js'
 import { type DocRow, Slot } from '../Docs.jsx'
 import { type DragKit, Grip, dropTarget } from '../filesDrag.jsx'
+import { isIme } from '../kit/ime.js'
 
 /**
  * Folders in a project's Files.
@@ -417,7 +418,7 @@ export function FolderNameDialog({
           placeholder={W.untitledFolder}
           onFocus={(e) => e.currentTarget.select()}
           onChange={(e) => setName(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && go()}
+          onKeyDown={(e) => !isIme(e) && e.key === 'Enter' && go()}
           className="h-10 rounded-[var(--r-row)] px-3 text-base outline-none bg-sunken text-ink"
         />
       </label>

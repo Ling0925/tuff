@@ -17,6 +17,7 @@ import {
   WhoPick,
 } from '../kit.jsx'
 import { type List, type Person } from '../ProjectSettings.jsx'
+import { isIme } from '../kit/ime.js'
 
 /**
  * One list: its name, its mark, and the way to take it away.
@@ -104,7 +105,7 @@ export function LabelRow({ label, may, onChanged }: { label: Label & { used: num
             setName(e.target.value)
             setClash(false)
           }}
-          onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+          onKeyDown={(e) => !isIme(e) && e.key === 'Enter' && e.currentTarget.blur()}
           onBlur={async (e) => {
             const next = e.target.value.trim()
             if (!next || next === label.name) return setName(label.name)
@@ -383,7 +384,7 @@ export function ListRow({
           value={name}
           disabled={!may}
           onChange={(e) => setName(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+          onKeyDown={(e) => !isIme(e) && e.key === 'Enter' && e.currentTarget.blur()}
           /* Read from the field, and put the old name back when it is left
              empty: a list with no name is a band with no heading, and the
              server would refuse it anyway. */

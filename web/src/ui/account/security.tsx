@@ -8,6 +8,7 @@ import { Create } from '../Create.jsx'
 import { SectionHead, Button, Empty, Panel, Hairline, RowActions, InboxCode } from '../kit.jsx'
 import { type Token, day, type Factor, field, fieldStyle } from '../Account.jsx'
 import { Line } from './line.jsx'
+import { isIme } from '../kit/ime.js'
 
 /**
  * Tokens: how an agent gets in, under the person's own name.
@@ -416,7 +417,7 @@ export function SecondFactor() {
                   inputMode="numeric"
                   value={code}
                   onChange={(e) => setCode(e.target.value)}
-                  onKeyDown={(e) => e.key === 'Enter' && void enable(e.currentTarget.value)}
+                  onKeyDown={(e) => !isIme(e) && e.key === 'Enter' && void enable(e.currentTarget.value)}
                 />
                 <Button tone="primary" data-testid="2fa-enable" onClick={() => void enable()}>
                   {W.turnOn}

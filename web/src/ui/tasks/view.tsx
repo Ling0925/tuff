@@ -25,6 +25,7 @@ import { Icon } from '../glyphs.jsx'
 import { Glass } from '../Glass.jsx'
 import { ShowSwitches } from './calendarShow.jsx'
 import { daysAfter } from '../../data/calendar.js'
+import { isIme } from '../kit/ime.js'
 
 /* ------------------------------------------------------------- the view */
 
@@ -1251,6 +1252,7 @@ function WhoFilter({
               value={typed}
               onChange={(e) => setTyped(e.target.value)}
               onKeyDown={(e) => {
+                if (isIme(e)) return
                 if (e.key === 'Escape') setAt(null)
                 if (e.key === 'Enter' && rows.length === 1) {
                   e.preventDefault()

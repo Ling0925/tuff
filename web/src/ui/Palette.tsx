@@ -15,6 +15,7 @@ import { recall, remember } from '../data/memory.js'
 import { Avatar, DocMark, Hairline, Kbd, Panel, Scrim, folderColor, notALogin } from './kit.jsx'
 import { Icon, type IconName } from './glyphs.jsx'
 import { ProjectMark, markOf } from './icons.jsx'
+import { isIme } from './kit/ime.js'
 
 type Project = {
   id: string
@@ -672,6 +673,7 @@ export function Palette({
     onQuery?.(said)
   }
   const keys = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (isIme(e)) return
     if (e.key === 'Escape') setOpen(false)
     if (e.key === 'ArrowDown') {
       e.preventDefault()

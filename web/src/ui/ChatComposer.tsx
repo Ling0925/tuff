@@ -18,6 +18,7 @@ import { used } from '../data/frequent.js'
 import { RemindMenu } from './RemindMe.jsx'
 import { SCHEDULED as WS } from '../words/scheduled.js'
 import { ShortPick } from './agentMessages.jsx'
+import { isIme } from './kit/ime.js'
 
 /**
  * The line a message is written on, with what a chat needs — TRA-97,
@@ -372,6 +373,7 @@ export const ChatComposer = forwardRef<ChatComposerHandle, Props>(function ChatC
           else view.pasteText(p.text)
         }) ?? false,
       handleKeyDown: (view, e) => {
+        if (isIme(e)) return false
         const now = live.current
         const rows = now.calling?.kind === '#' ? now.tasks.length : now.calling?.kind === ':' ? now.faces.length : now.found.length
         if (now.calling && rows) {
