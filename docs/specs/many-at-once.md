@@ -217,7 +217,8 @@ the selection; the next one puts it down.
 What has no letter. **The cycle**, because `c` makes a task everywhere in
 the product; it and **Delete** are the bar's buttons, reached with Tab.
 Delete especially: a letter opens a control and never acts on its own
-(`keyboard.md`). **Dates**, for the reason `keyboard.md` gives, and the bar
+(`keyboard.md`) — Delete has the chord ⌘⌫ instead (`keyboard.md`,
+"Deleting"). **Dates**, for the reason `keyboard.md` gives, and the bar
 has no date to open.
 
 Nothing the letters open is animated, as nothing a key does is: the menu is

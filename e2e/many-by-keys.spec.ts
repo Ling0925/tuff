@@ -205,3 +205,50 @@ test('cards taken on the board answer the letters too', async ({ page }) => {
   for (const t of [order[0]!, order[2]!]) await expect(rowOf(t).locator('[data-priority]')).toHaveAttribute('data-priority', 'medium')
   for (const t of [order[1]!, order[3]!]) await expect(rowOf(t).locator('[data-priority]')).toHaveAttribute('data-priority', '')
 })
+
+/*
+ * ⌘⌫ deletes — `docs/specs/keyboard.md`, "Deleting" (issue #26). The row
+ * the cursor is on with nothing taken, every taken one with something
+ * taken; soft, so the toast's Undo and ⌘Z put them back.
+ */
+test('⌘⌫ deletes the row under the cursor, or every task taken, and ⌘Z puts them back', async ({ page }) => {
+  const { order, rowOf } = await fourTasks(page, 'Delete by key')
+  const [a, b, c, d] = order as [string, string, string, string]
+
+  /* A letter alone does nothing of the kind: Backspace without the chord
+     leaves the row where it is. */
+  await walkTo(page, b)
+  await expect(rowOf(b)).toHaveAttribute('data-lit', '')
+  await page.keyboard.press('Backspace')
+  await expect(rowOf(b)).toHaveCount(1)
+
+  /* The cursor's row, with nothing taken. */
+  await page.keyboard.press('ControlOrMeta+Backspace')
+  await expect(rowOf(b)).toHaveCount(0)
+  await expect(page.locator('[data-undo-toast]')).toBeVisible()
+  await expect(rowOf(a)).toHaveCount(1)
+  await expect(rowOf(c)).toHaveCount(1)
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect(rowOf(b)).toHaveCount(1, { timeout: 15_000 })
+
+  /* Two taken, the cursor on a third that is not: the taken ones go, the
+     cursor's stays — the bar says which tasks a key changes. */
+  await page.mouse.move(0, 0)
+  await walkTo(page, a)
+  await page.keyboard.press('x')
+  await walkTo(page, c)
+  await page.keyboard.press('x')
+  await expect(page.locator('[data-taken-bar]')).toContainText('2 selected')
+  await walkTo(page, d)
+  await page.keyboard.press('ControlOrMeta+Backspace')
+  await expect(rowOf(a)).toHaveCount(0)
+  await expect(rowOf(c)).toHaveCount(0)
+  await expect(rowOf(d)).toHaveCount(1)
+  await expect(page.locator('[data-undo-toast]')).toContainText('2 tasks')
+  await page.getByTestId('undo-delete').click()
+  for (const t of [a, c]) await expect(rowOf(t)).toHaveCount(1, { timeout: 15_000 })
+
+  /* After a reload, the four are all there: nothing was deleted for good. */
+  await page.reload()
+  for (const t of order) await expect(rowOf(t)).toHaveCount(1, { timeout: 15_000 })
+})

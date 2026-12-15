@@ -105,6 +105,22 @@ Cards taken with the pointer are answered by the letters as a list's are. A task
 is paged through in the board's order all the same — see "Paging through
 an open task" below.
 
+## Deleting
+
+**⌘⌫ deletes** on a project's task list and board — Ctrl+Backspace off a
+Mac, and Delete as well as Backspace. With tasks taken it is the bar's
+Delete, every one of them; with none, it is the Delete in the row's own
+menu, on the row the cursor is on. Soft either way: the toast's Undo and
+⌘Z put them back, as after a press of either (issue #26 on the public
+repository asked for it).
+
+A chord and never a letter. A letter opens a control and does not act on
+its own, and Backspace alone is the key a hand reaches for when it thinks
+it is in a field. Not while a task is open — the row the cursor stands on
+and the task on the screen can be two tasks, and a delete has to be of the
+one somebody is looking at — nor under a menu or a window, nor in a field,
+where ⌘⌫ takes a line of words out.
+
 ## Escape shuts the task, once nothing nearer wants it
 
 The key already closes things all over the product, and each of those

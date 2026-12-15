@@ -45,13 +45,15 @@ export function useTaskKeys({
   setAt,
   take,
   card,
-}: Pick<TasksProps, 'projectId' | 'projectKey' | 'canWrite'> &
+  openId,
+  remove,
+}: Pick<TasksProps, 'projectId' | 'projectKey' | 'canWrite' | 'openId'> &
   Pick<
     TaskData,
     'tasks' | 'shows' | 'folds' | 'setFoldsState' | 'byKey' | 'setOpen' | 'people' | 'lists' | 'cycles' | 'patch' | 'byColumn'
   > &
   Pick<BoardMoves, 'taken' | 'setTaken'> &
-  Pick<TaskActions, 'today' | 'setOnTask'> &
+  Pick<TaskActions, 'today' | 'setOnTask' | 'remove'> &
   Pick<ListShape, 'parts' | 'allLabels' | 'setAllLabels' | 'foldKey' | 'walkable' | 'at' | 'setAt' | 'take'> &
   Pick<CardRenderer, 'card'>) {
   /*
@@ -164,6 +166,47 @@ export function useTaskKeys({
       if (!control || (control as HTMLButtonElement).disabled) return
       e.preventDefault()
       control.click()
+    }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  }, [])
+
+  /*
+   * ⌘⌫ deletes — Ctrl+Backspace off a Mac, and Delete as well as Backspace
+   * — `docs/specs/keyboard.md`, "Deleting". With tasks taken it presses the
+   * bar's own Delete; with none, it is the Delete of the row's own menu, on
+   * the row the cursor stands on. Soft either way, with the toast's Undo
+   * and ⌘Z, as a press of either is. A chord and never a letter: a letter
+   * opens a control and does not act on its own, and a delete is the one
+   * act a stray key must not reach.
+   *
+   * Not while a task is open: the cursor's row and the task on the screen
+   * can be two tasks, and a delete has to be of the one somebody is
+   * looking at. Not while a menu or a window is over the list, whose keys
+   * are its own; not in a field, where ⌘⌫ takes a line of words out.
+   */
+  const deleting = useRef({ canWrite, openId, walkable, at, remove })
+  deleting.current = { canWrite, openId, walkable, at, remove }
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== 'Backspace' && e.key !== 'Delete') return
+      if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return
+      const el = e.target as HTMLElement | null
+      if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return
+      const now = deleting.current
+      if (!now.canWrite || now.openId) return
+      if (document.querySelector('[role="menu"],[data-scrim],[data-over]')) return
+      if (takenNow.current > 0) {
+        const bar = document.querySelector<HTMLButtonElement>('[data-taken-bar] [data-testid="taken-delete"]')
+        if (!bar || bar.disabled) return
+        e.preventDefault()
+        bar.click()
+        return
+      }
+      const row = now.at >= 0 ? now.walkable[now.at] : undefined
+      if (!row) return
+      e.preventDefault()
+      void now.remove(row.id, row.title)
     }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
