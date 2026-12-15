@@ -3019,6 +3019,15 @@ export const InviteRow = z.object({
   /** Mailed to the workspace's own domain, which no longer opens it: it can
       be taken nowhere, and must be sent again. */
   send_again: z.boolean().optional(),
+  /** What it says about the person, as the owner says it on their page;
+      null is the workspace's default — `docs/specs/member-rights.md`,
+      "Said on the invitation". */
+  may_create_projects: z.boolean().nullable().optional(),
+  may_create_channels: z.boolean().nullable().optional(),
+  may_see_members: z.boolean().nullable().optional(),
+  may_invite_people: z.boolean().nullable().optional(),
+  may_see_reports: z.boolean().nullable().optional(),
+  may_connect_agents: z.boolean().nullable().optional(),
 })
 export const InviteList = z.object({ invites: z.array(InviteRow) })
 /**

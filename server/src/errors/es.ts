@@ -271,6 +271,8 @@ export const ERRORS_ES: ErrorWords = {
       'Un espacio de trabajo tiene un solo propietario. Invita a esta persona como miembro y luego transfiérele el espacio de trabajo en su configuración.',
     'Choose at least one project for these permissions.': 'Elige al menos un proyecto para estos permisos.',
     'You can only give these permissions on projects you manage.': 'Solo puedes dar estos permisos en proyectos que gestionas.',
+    'Only the owner can set what someone may do in the workspace.':
+      'Solo el propietario puede decidir qué puede hacer alguien en el espacio de trabajo.',
     'Only the owner can hand the workspace over.': 'Solo el propietario puede transferir el espacio de trabajo.',
     'Choose who to hand it to.': 'Elige a quién transferirlo.',
     'You’re the owner already.': 'Ya eres el propietario.',

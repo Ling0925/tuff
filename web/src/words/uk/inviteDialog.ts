@@ -30,6 +30,7 @@ export const INVITE_DIALOG: Words<typeof en.INVITE_DIALOG> = {
   noProjects: 'Проєктів поки немає.',
   permissions: 'Права',
   permissionsHint: 'Дати більше, ніж створення завдань і каналів, може лише той, хто керує цими проєктами.',
+  inTheWorkspace: 'У робочому просторі',
   copy: 'Копіювати',
   byHandTitle: 'Цей сервер не може надсилати листи',
   byHandHint:

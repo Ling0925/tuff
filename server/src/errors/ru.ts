@@ -276,6 +276,8 @@ export const ERRORS_RU: ErrorWords = {
       'У рабочего пространства один владелец. Пригласите этого человека как участника, а затем передайте ему рабочее пространство в настройках.',
     'Choose at least one project for these permissions.': 'Выберите хотя бы один проект для этих прав.',
     'You can only give these permissions on projects you manage.': 'Эти права можно давать только в проектах, которыми вы управляете.',
+    'Only the owner can set what someone may do in the workspace.':
+      'Решать, что человеку можно делать в рабочем пространстве, может только владелец.',
     'Only the owner can hand the workspace over.': 'Передать рабочее пространство может только владелец.',
     'Choose who to hand it to.': 'Выберите, кому его передать.',
     'You’re the owner already.': 'Вы уже владелец.',

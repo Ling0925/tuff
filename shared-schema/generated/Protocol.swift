@@ -5040,6 +5040,8 @@ public enum API {
         public let deletedAt, email: String?
         public let expiresAt: String
         public let id: String
+        public let mayConnectAgents, mayCreateChannels, mayCreateProjects, mayInvitePeople: Bool?
+        public let maySeeMembers, maySeeReports: Bool?
         public let projectIDS: [String]
         public let rights: [String]
         public let role: String
@@ -5053,6 +5055,12 @@ public enum API {
             case email
             case expiresAt = "expires_at"
             case id
+            case mayConnectAgents = "may_connect_agents"
+            case mayCreateChannels = "may_create_channels"
+            case mayCreateProjects = "may_create_projects"
+            case mayInvitePeople = "may_invite_people"
+            case maySeeMembers = "may_see_members"
+            case maySeeReports = "may_see_reports"
             case projectIDS = "project_ids"
             case rights, role
             case sendAgain = "send_again"
@@ -5060,12 +5068,18 @@ public enum API {
             case usedBy = "used_by"
         }
 
-        public init(createdAt: String, deletedAt: String?, email: String?, expiresAt: String, id: String, projectIDS: [String], rights: [String], role: String, sendAgain: Bool?, usedAt: String?, usedBy: String?) {
+        public init(createdAt: String, deletedAt: String?, email: String?, expiresAt: String, id: String, mayConnectAgents: Bool?, mayCreateChannels: Bool?, mayCreateProjects: Bool?, mayInvitePeople: Bool?, maySeeMembers: Bool?, maySeeReports: Bool?, projectIDS: [String], rights: [String], role: String, sendAgain: Bool?, usedAt: String?, usedBy: String?) {
             self.createdAt = createdAt
             self.deletedAt = deletedAt
             self.email = email
             self.expiresAt = expiresAt
             self.id = id
+            self.mayConnectAgents = mayConnectAgents
+            self.mayCreateChannels = mayCreateChannels
+            self.mayCreateProjects = mayCreateProjects
+            self.mayInvitePeople = mayInvitePeople
+            self.maySeeMembers = maySeeMembers
+            self.maySeeReports = maySeeReports
             self.projectIDS = projectIDS
             self.rights = rights
             self.role = role

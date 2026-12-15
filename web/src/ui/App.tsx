@@ -998,6 +998,9 @@ export function App() {
                     owner={me.role === 'owner'}
                     mayInvite={mayInvite}
                     mayConnect={mayConnect}
+                    /* What one person may is the owner's to say, on an
+                       invitation as on their page — `docs/specs/member-rights.md`. */
+                    sayAbout={me.can.includes('people.role') ? me.settings : null}
                     {...(agentsHeld ? { locked: agentsHeld } : {})}
                     start={adding}
                     onClose={() => setAdding(null)}

@@ -10,6 +10,7 @@ import { Avatar, writtenDay, Popover, Dialog, Button, GroupLabel, Panel, Hairlin
 import { recall } from '../../data/memory.js'
 import { type PersonInWorkspace } from '@tracker/shared-schema'
 import { Icon } from '../glyphs.jsx'
+import { Allowed } from '../Allowed.jsx'
 import { type Project } from './model.js'
 
 /* From the contract, not written again here — `shared-schema/src/responses.ts`.
@@ -570,53 +571,6 @@ function MayStart({ who, onChanged }: { who: Person; onChanged: () => Promise<vo
         </div>
       </div>
     </div>
-  )
-}
-
-/** One yes-or-no about a person: what it is, what it means now, and the switch. */
-function Allowed({
-  testId,
-  label,
-  hint,
-  on,
-  onChange,
-}: {
-  testId: string
-  label: string
-  hint: string
-  on: boolean
-  onChange: (on: boolean) => void
-}) {
-  return (
-    <label className="flex cursor-pointer items-center gap-4 px-4 py-3">
-      <span className="flex min-w-px flex-1 flex-col gap-1">
-        <span className="text-base font-medium text-ink">{label}</span>
-        <span className="text-sm text-ink-3">{hint}</span>
-      </span>
-      <button
-        type="button"
-        role="switch"
-        aria-checked={on}
-        aria-pressed={on}
-        aria-label={label}
-        data-testid={testId}
-        onClick={() => onChange(!on)}
-        className="relative h-6 w-10 shrink-0 rounded-full transition-colors"
-        /* Off is a track you can see and a white knob, as the account's
-           switches are: the surface's own grey for both read as switched
-           off and greyed out at once, which is "not allowed to touch". */
-        style={{ background: on ? 'var(--accent)' : 'color-mix(in oklch, var(--ink) 18%, transparent)' }}
-      >
-        <span
-          className="absolute top-1 left-1 size-4 rounded-full transition-transform"
-          style={{
-            background: '#fff',
-            boxShadow: '0 1px 2px rgb(0 0 0 / 0.2)',
-            transform: on ? 'translateX(16px)' : 'none',
-          }}
-        />
-      </button>
-    </label>
   )
 }
 

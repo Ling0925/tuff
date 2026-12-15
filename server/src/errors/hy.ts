@@ -268,6 +268,8 @@ export const ERRORS_HY: ErrorWords = {
       'Աշխատանքային տարածքն ունի մեկ սեփականատեր։ Հրավիրեք նրան որպես անդամ, ապա փոխանցեք աշխատանքային տարածքը դրա կարգավորումներում։',
     'Choose at least one project for these permissions.': 'Ընտրեք առնվազն մեկ նախագիծ այս իրավունքների համար։',
     'You can only give these permissions on projects you manage.': 'Այս իրավունքները կարող եք տալ միայն Ձեր կառավարած նախագծերում։',
+    'Only the owner can set what someone may do in the workspace.':
+      'Միայն սեփականատերը կարող է որոշել, թե ինչ կարող է անել մարդն աշխատանքային տարածքում։',
     'Only the owner can hand the workspace over.': 'Միայն սեփականատերը կարող է փոխանցել աշխատանքային տարածքը։',
     'Choose who to hand it to.': 'Ընտրեք, թե ում փոխանցել։',
     'You’re the owner already.': 'Դուք արդեն սեփականատերն եք։',

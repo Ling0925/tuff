@@ -263,6 +263,8 @@ export const ERRORS_ID: ErrorWords = {
       'Ruang kerja memiliki satu pemilik. Undang orang ini sebagai anggota, lalu serahkan ruang kerja di pengaturannya.',
     'Choose at least one project for these permissions.': 'Pilih setidaknya satu proyek untuk izin ini.',
     'You can only give these permissions on projects you manage.': 'Anda hanya dapat memberikan izin ini di proyek yang Anda kelola.',
+    'Only the owner can set what someone may do in the workspace.':
+      'Hanya pemilik yang dapat menentukan apa yang boleh dilakukan seseorang di ruang kerja.',
     'Only the owner can hand the workspace over.': 'Hanya pemilik yang dapat menyerahkan ruang kerja.',
     'Choose who to hand it to.': 'Pilih siapa yang akan menerimanya.',
     'You’re the owner already.': 'Anda sudah menjadi pemilik.',

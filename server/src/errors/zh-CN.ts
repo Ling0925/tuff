@@ -238,6 +238,7 @@ export const ERRORS_ZH_CN: ErrorWords = {
       '一个工作区只有一位所有者。请先邀请对方成为成员，再在工作区设置中将工作区转让给对方。',
     'Choose at least one project for these permissions.': '请为这些权限至少选择一个项目。',
     'You can only give these permissions on projects you manage.': '你只能在你管理的项目中授予这些权限。',
+    'Only the owner can set what someone may do in the workspace.': '只有所有者可以设置成员在工作区中能做什么。',
     'Only the owner can hand the workspace over.': '只有所有者可以转让工作区。',
     'Choose who to hand it to.': '请选择要转让给谁。',
     'You’re the owner already.': '你已经是所有者。',

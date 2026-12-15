@@ -15827,6 +15827,42 @@
         },
         "send_again": {
           "type": "boolean"
+        },
+        "may_create_projects": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "may_create_channels": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "may_see_members": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "may_invite_people": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "may_see_reports": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "may_connect_agents": {
+          "type": [
+            "boolean",
+            "null"
+          ]
         }
       },
       "required": [

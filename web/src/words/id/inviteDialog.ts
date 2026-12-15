@@ -28,6 +28,7 @@ export const INVITE_DIALOG: Words<typeof en.INVITE_DIALOG> = {
   noProjects: 'Belum ada proyek.',
   permissions: 'Izin',
   permissionsHint: 'Hanya orang yang mengelola proyek ini yang dapat memberi izin lebih dari tugas dan saluran baru.',
+  inTheWorkspace: 'Di ruang kerja',
   copy: 'Salin',
   byHandTitle: 'Server ini tidak dapat mengirim email',
   byHandHint:

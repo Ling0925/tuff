@@ -3771,6 +3771,24 @@ data class InviteRow (
 
     val id: String,
 
+    @SerialName("may_connect_agents")
+    val mayConnectAgents: Boolean? = null,
+
+    @SerialName("may_create_channels")
+    val mayCreateChannels: Boolean? = null,
+
+    @SerialName("may_create_projects")
+    val mayCreateProjects: Boolean? = null,
+
+    @SerialName("may_invite_people")
+    val mayInvitePeople: Boolean? = null,
+
+    @SerialName("may_see_members")
+    val maySeeMembers: Boolean? = null,
+
+    @SerialName("may_see_reports")
+    val maySeeReports: Boolean? = null,
+
     @SerialName("project_ids")
     val projectIDS: List<String>,
 

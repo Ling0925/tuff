@@ -438,6 +438,8 @@ export const ERRORS_FR: Record<string, string> = {
   'Choose at least one project for these permissions.': 'Choisissez au moins un projet pour ces autorisations.',
   'You can only give these permissions on projects you manage.':
     'Vous ne pouvez donner ces autorisations que sur les projets que vous gérez.',
+  'Only the owner can set what someone may do in the workspace.':
+    'Seul le propriétaire peut décider de ce qu’une personne peut faire dans l’espace de travail.',
   'Only the owner can hand the workspace over.': 'Seul le propriétaire peut transférer l’espace de travail.',
   'Choose who to hand it to.': 'Choisissez à qui le transférer.',
   'You’re the owner already.': 'Vous êtes déjà le propriétaire.',
@@ -1053,6 +1055,8 @@ export const ERRORS_PT: Record<string, string> = {
     'Um espaço de trabalho tem um único proprietário. Convide a pessoa como membro e depois transfira o espaço de trabalho nas configurações dele.',
   'Choose at least one project for these permissions.': 'Escolha pelo menos um projeto para essas permissões.',
   'You can only give these permissions on projects you manage.': 'Você só pode dar essas permissões em projetos que você gerencia.',
+  'Only the owner can set what someone may do in the workspace.':
+    'Só o proprietário pode decidir o que alguém pode fazer no espaço de trabalho.',
   'Only the owner can hand the workspace over.': 'Só o proprietário pode transferir o espaço de trabalho.',
   'Choose who to hand it to.': 'Escolha para quem transferir.',
   'You’re the owner already.': 'Você já é o proprietário.',

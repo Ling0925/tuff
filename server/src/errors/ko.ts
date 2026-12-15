@@ -255,6 +255,7 @@ export const ERRORS_KO: ErrorWords = {
       '워크스페이스의 소유자는 한 명이에요. 이 사람을 멤버로 초대한 다음 워크스페이스 설정에서 넘기세요.',
     'Choose at least one project for these permissions.': '이 권한을 줄 프로젝트를 하나 이상 선택하세요.',
     'You can only give these permissions on projects you manage.': '내가 관리하는 프로젝트에서만 이 권한을 줄 수 있어요.',
+    'Only the owner can set what someone may do in the workspace.': '워크스페이스에서 무엇을 할 수 있는지는 소유자만 정할 수 있어요.',
     'Only the owner can hand the workspace over.': '소유자만 워크스페이스를 넘길 수 있어요.',
     'Choose who to hand it to.': '넘겨받을 사람을 선택하세요.',
     'You’re the owner already.': '이미 소유자예요.',

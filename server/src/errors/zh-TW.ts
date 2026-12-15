@@ -241,6 +241,7 @@ export const ERRORS_ZH_TW: ErrorWords = {
       '一個工作區只有一位擁有者。請先邀請對方成為成員，再在工作區設定中將工作區轉移給對方。',
     'Choose at least one project for these permissions.': '請為這些權限至少選擇一個專案。',
     'You can only give these permissions on projects you manage.': '你只能在你管理的專案中授予這些權限。',
+    'Only the owner can set what someone may do in the workspace.': '只有擁有者可以設定成員在工作區中能做什麼。',
     'Only the owner can hand the workspace over.': '只有擁有者可以轉移工作區。',
     'Choose who to hand it to.': '請選擇要轉移給誰。',
     'You’re the owner already.': '你已經是擁有者。',

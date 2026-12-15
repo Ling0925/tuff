@@ -243,6 +243,8 @@ export const ERRORS_TR: ErrorWords = {
       'Bir çalışma alanının tek bir sahibi vardır. Bu kişiyi üye olarak davet edin, ardından çalışma alanını ayarlarından devredin.',
     'Choose at least one project for these permissions.': 'Bu izinler için en az bir proje seçin.',
     'You can only give these permissions on projects you manage.': 'Bu izinleri yalnızca yönettiğiniz projelerde verebilirsiniz.',
+    'Only the owner can set what someone may do in the workspace.':
+      'Birinin çalışma alanında neler yapabileceğini yalnızca sahip belirleyebilir.',
     'Only the owner can hand the workspace over.': 'Çalışma alanını yalnızca sahip devredebilir.',
     'Choose who to hand it to.': 'Kime devredileceğini seçin.',
     'You’re the owner already.': 'Zaten sahipsiniz.',
