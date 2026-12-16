@@ -6610,6 +6610,12 @@ data class TaskInProject (
     @SerialName("repeat_by")
     val repeatBy: String? = null,
 
+    @SerialName("repeat_on_date")
+    val repeatOnDate: Boolean? = null,
+
+    @SerialName("repeat_opens_on")
+    val repeatOpensOn: String? = null,
+
     @SerialName("repeat_run_at")
     val repeatRunAt: String? = null,
 
@@ -6740,6 +6746,15 @@ data class Task (
 
     @SerialName("repeat_next_id")
     val repeatNextID: String? = null,
+
+    @SerialName("repeat_on_date")
+    val repeatOnDate: Boolean? = null,
+
+    @SerialName("repeat_opens_by")
+    val repeatOpensBy: String? = null,
+
+    @SerialName("repeat_opens_on")
+    val repeatOpensOn: LocalDate? = null,
 
     @SerialName("repeat_run_at")
     val repeatRunAt: String? = null,
@@ -7015,6 +7030,15 @@ data class TaskInDetail (
     @SerialName("repeat_next_id")
     val repeatNextID: String? = null,
 
+    @SerialName("repeat_on_date")
+    val repeatOnDate: Boolean? = null,
+
+    @SerialName("repeat_opens_by")
+    val repeatOpensBy: String? = null,
+
+    @SerialName("repeat_opens_on")
+    val repeatOpensOn: LocalDate? = null,
+
     @SerialName("repeat_run_at")
     val repeatRunAt: String? = null,
 
@@ -7121,6 +7145,15 @@ data class TaskInList (
 
     @SerialName("repeat_next_id")
     val repeatNextID: String? = null,
+
+    @SerialName("repeat_on_date")
+    val repeatOnDate: Boolean? = null,
+
+    @SerialName("repeat_opens_by")
+    val repeatOpensBy: String? = null,
+
+    @SerialName("repeat_opens_on")
+    val repeatOpensOn: LocalDate? = null,
 
     @SerialName("repeat_run_at")
     val repeatRunAt: String? = null,

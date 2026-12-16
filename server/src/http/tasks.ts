@@ -42,7 +42,7 @@ import {
 import { LISTS_A_PROJECT, pageSize, rangeOf } from './limits.js'
 import { roomFor, storageRefusal } from '../ceilings.js'
 import { relationsOf, tellUnblocked, waitingOnNow, type Waiting } from './blocks.js'
-import { makeNext, ruleToStore, takeNextBack, type Finished } from '../repeat.js'
+import { armOpening, makeNext, ruleToStore, takeNextBack, type Finished } from '../repeat.js'
 import { used } from './used.js'
 import { notTaking, notTakenAnswer, stoppableHere, type NotTaken } from '../intake.js'
 import { liveStatuses, stopsOn } from '../doing.js'
@@ -297,6 +297,11 @@ const Body = z.object({
   /* How it repeats, or null to stop. Stored
      whole: a part left out is read off the due date it is saved with. */
   repeat: Repeat.nullish(),
+  /* Whether the next one opens when its date comes, done or not.
+     Kept only beside a rule
+     counted from the due date with no time on it; the row turns it off
+     anywhere else (migration 502), and the answer says so. */
+  repeat_on_date: z.boolean().optional(),
   /* The time on it, which wakes the agents on it by itself, or null to take
      it off. A person's, in a session. */
   repeat_at: RepeatAtInput.nullish(),
@@ -326,6 +331,8 @@ const listColumns = (tx: Tx) => tx`
              t.priority, t.starts_at, t.ends_at, t.sort_key, t.cycle_id,
              t.completed_at, t.decided_at, t.author_id, t.parent_id, t.updated_at,
              t.created_at, t.repeat,
+             /* Whether the next one opens on its date, and the day it does. */
+             t.repeat_on_date, t.repeat_opens_on,
              /* The time on it, who set it and when it runs next. */
              t.repeat_at, t.repeat_by, t.repeat_run_at,
              /* The start of its description as plain words, kept by the
@@ -1019,7 +1026,7 @@ tasks.post('/projects/:projectId/tasks', async (c) => {
       await tx`
       insert into task (id, workspace_id, project_id, author_id, parent_id, list_id,
                         title, body, assignee_ids, due_on, starts_on, priority, starts_at, ends_at,
-                        cycle_id, sort_key, repeat, repeat_at, repeat_run_at)
+                        cycle_id, sort_key, repeat, repeat_at, repeat_run_at, repeat_on_date, repeat_opens_by)
       values (${id}, ${ctx.workspaceId}, ${projectId}, ${ctx.actorId}, ${parent},
               ${into_list},
               ${body.data.title}, ${body.data.body ? tx.json(body.data.body as never) : null},
@@ -1029,7 +1036,11 @@ tasks.post('/projects/:projectId/tasks', async (c) => {
               /* Validated and then dropped, as the labels once were: the
                  sprint was in the schema and never in the row. */
               ${body.data.cycle_id ?? null}, ${sortKey}, ${rule ? tx.json(rule as never) : null},
-              ${at ? tx.json(at as never) : null}, ${runAt})`
+              ${at ? tx.json(at as never) : null}, ${runAt}, ${body.data.repeat_on_date ?? false},
+              /* Made as whoever turned it on. */
+              ${body.data.repeat_on_date ? ctx.actorId : null})`
+      /* The day its next one opens, when it opens on its date. */
+      if (body.data.repeat_on_date) await armOpening(tx, ctx, id)
       /*
        * The words on it, which this did not write.
        *
@@ -1774,6 +1785,7 @@ tasks.patch('/tasks/:id', async (c) => {
           parent_id: string | null
           repeat: unknown
           repeat_next_id: string | null
+          repeat_on_date: boolean
           repeat_at: unknown
           repeat_ran_at: Date | null
           updated_at: Date
@@ -1781,7 +1793,8 @@ tasks.patch('/tasks/:id', async (c) => {
       >`
       select author_id, project_id, list_id, assignee_ids, due_on::text as due_on, starts_on::text as starts_on,
              priority, title, body,
-             completed_at, starts_at, ends_at, sort_key, parent_id, repeat, repeat_next_id, repeat_at, repeat_ran_at, updated_at
+             completed_at, starts_at, ends_at, sort_key, parent_id, repeat, repeat_next_id, repeat_on_date, repeat_at,
+             repeat_ran_at, updated_at
       from task where id = ${id} and deleted_at is null
       /* Held until this is written: two presses of done at once make one
          next task, not two — the second finds it finished. */
@@ -2133,8 +2146,20 @@ tasks.patch('/tasks/:id', async (c) => {
         repeat_at = case when ${at !== undefined} then ${at ? tx.json(at as never) : null}::jsonb
                          else repeat_at end,
         repeat_run_at = case when ${runAt !== undefined} then ${runAt ?? null}::timestamptz
-                             else repeat_run_at end
+                             else repeat_run_at end,
+        repeat_on_date = case when ${d.repeat_on_date !== undefined} then ${d.repeat_on_date ?? false}
+                              else repeat_on_date end,
+        -- Turned on, it is the sender's: the next ones are made as them.
+        repeat_opens_by = case when ${d.repeat_on_date === true} then ${ctx.actorId}::uuid
+                               else repeat_opens_by end
       where id = ${id}`
+      /* Its rule, its date or its switch changed: the day its next one
+         opens, again. */
+      if (
+        (row.repeat_on_date || d.repeat_on_date) &&
+        (rule !== undefined || d.due_on !== undefined || d.repeat_on_date !== undefined || at !== undefined)
+      )
+        await armOpening(tx, ctx, id)
 
       /*
        * Moving a task takes its parts with it.
@@ -2241,10 +2266,17 @@ tasks.patch('/tasks/:id', async (c) => {
           starts_at: string | null
           ends_at: string | null
           repeat_at: unknown
+          repeat_on_date: boolean
+          repeat_opens_by: string | null
         }[]
       >`select completed_at, list_id, repeat, number, title, body, assignee_ids, priority, due_on::text as due_on,
-             starts_on::text as starts_on, starts_at, ends_at, repeat_at
+             starts_on::text as starts_on, starts_at, ends_at, repeat_at, repeat_on_date, repeat_opens_by
       from task where id = ${id}`
+      /* The switch turned, said as a change of the repeat it belongs to. */
+      if (now && d.repeat_on_date !== undefined && now.repeat_on_date !== row.repeat_on_date) {
+        meta.repeat_on_date = now.repeat_on_date
+        if (meta.repeat === undefined) meta.repeat = now.repeat ?? null
+      }
       let nextId: string | null = null
       let withdrawn: string | null = null
       /* A task with a time stays one task: finishing it makes no next one. */
@@ -2263,6 +2295,8 @@ tasks.patch('/tasks/:id', async (c) => {
           starts_at: now.starts_at,
           ends_at: now.ends_at,
           repeat: now.repeat,
+          repeat_on_date: now.repeat_on_date,
+          repeat_opens_by: now.repeat_opens_by,
           list_before: row.list_id,
           key_before: row.sort_key,
           list_now: now.list_id,
@@ -3291,6 +3325,8 @@ tasks.delete('/tasks/:id', async (c) => {
         starts_at: string | null
         ends_at: string | null
         repeat: unknown
+        repeat_on_date: boolean
+        repeat_opens_by: string | null
         list_id: string | null
         sort_key: string
         parent_id: string | null
@@ -3300,7 +3336,7 @@ tasks.delete('/tasks/:id', async (c) => {
       }[]
     >`
       select author_id, project_id, title, body, number, assignee_ids, priority, due_on, starts_on, starts_at, ends_at,
-             repeat, list_id, sort_key, parent_id, completed_at, repeat_at, template_at
+             repeat, repeat_on_date, repeat_opens_by, list_id, sort_key, parent_id, completed_at, repeat_at, template_at
       from task where id = ${id} and deleted_at is null for update`
     if (!row) return 'missing' as const
     /*

@@ -21,6 +21,7 @@ import { begin, startWatchdog } from './watchdog.js'
 import { sendScheduledDue } from './http/scheduled.js'
 import { publish } from './realtime.js'
 import { schedulePass } from './schedule.js'
+import { openOnDates } from './repeat.js'
 import { releaseSettled } from './settle.js'
 import { sweepCalendarLinks } from './calendarNotice.js'
 
@@ -452,8 +453,9 @@ async function hookedRuns(): Promise<void> {
 /*
  * Tasks with a time on their repeat, whose time has come: the agents on
  * them woken as whoever set it. Every
- * thirty seconds, so 09:00 is 09:00 to within half a minute; and the
- * scheduled runs nobody's runner took in time, ended as missed.
+ * thirty seconds, so 09:00 is 09:00 to within half a minute; the
+ * scheduled runs nobody's runner took in time, ended as missed; and the
+ * next ones of repeating tasks that open on their dates.
  */
 async function schedules(): Promise<void> {
   try {
@@ -463,6 +465,14 @@ async function schedules(): Promise<void> {
     if (woke > 0) console.log(`worker: woke ${woke} agents on their schedules`)
   } catch (e) {
     console.error('worker: schedules failed', e)
+  }
+  /* And the repeating tasks whose next one opens on its date, when the
+     date has come. */
+  try {
+    const opened = await openOnDates()
+    if (opened > 0) console.log(`worker: opened ${opened} repeating tasks on their dates`)
+  } catch (e) {
+    console.error('worker: opening repeating tasks on their dates failed', e)
   }
 }
 

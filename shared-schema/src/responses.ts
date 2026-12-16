@@ -1070,6 +1070,9 @@ export const TaskInProject = z.object({
   waiting_on: z.array(z.string()).optional(),
   /** How it repeats, or null. */
   repeat: Repeat.nullable().optional(),
+  /** Whether the next one opens on its date, and the day it does. */
+  repeat_on_date: z.boolean().optional(),
+  repeat_opens_on: z.string().nullable().optional(),
   /** The time on its repeat, who set it and the next run. */
   repeat_at: RepeatAt.nullable().optional(),
   repeat_by: Uuid.nullable().optional(),

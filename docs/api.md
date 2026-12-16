@@ -5452,6 +5452,33 @@ true`; a rule set or cleared is `task.update` with `repeat` (the rule, or
 `update_task` take `repeat`, and `update_task` answers `next: { id,
 number }` when finishing made one.
 
+**Open on its date**, migration 502. A task
+also carries `repeat_on_date` (boolean), `repeat_opens_on` (a day, or
+`null`) and `repeat_opens_by` (an actor id, or `null`), optional in the
+schema; the first two are on a row of `/api/projects/:id/tasks` too.
+`POST /api/projects/:id/tasks` and `PATCH /api/tasks/:id` take
+`repeat_on_date`. True, the next one is made when its date comes, whether
+this one is finished or not: the worker, every thirty seconds, makes it as
+finishing would — due on that date, in the list the open one is in and
+under it, with the rule and the switch handed on — and takes the rule off
+the open one, which stays open and keeps no `repeat_next_id`. It is kept
+only beside a rule counted from the due date, on a task (not a part) with
+no `repeat_at`: anywhere else the row turns it off and the answer says
+`false`, and a rule from `done`, a rule taken off or a time set turns it
+off. Without a due date it is kept and opens nothing. `repeat_on_date:
+true` makes the sender `repeat_opens_by`, as whom the next ones are made,
+and works out `repeat_opens_on` again: the rule's next date after the due
+date, walked on to today when it is behind; changing the rule or the due
+date works it out again too. It comes at midnight in the zone of
+`repeat_opens_by` (UTC for an agent). Somebody who can no longer read the
+task makes nothing, and `repeat_opens_on` goes `null` until somebody sends
+`repeat_on_date: true` again. Finishing before the date makes the next one
+at once, as always, and the date then makes none: both read the open task
+`for update`, so one date never has two. Reopening one whose next one's
+date has come leaves that next one. The feed and webhooks: `task.repeat`
+with `on_date: true` in `meta`; turning it on or off is `task.update` with
+`repeat_on_date` and `repeat`. Nobody is woken or notified.
+
 ### A time on a repeat
 
 Migrations 376, 377 and 378.
