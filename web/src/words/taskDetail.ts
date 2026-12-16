@@ -34,6 +34,19 @@ export const TASK_DETAIL = say('taskDetail', 'TASK_DETAIL', {
   copyLabels: (names: string) => `Labels left off: ${names}.`,
   copyUnassigned: (names: string, p: string) => `Not assigned to ${names}. They aren’t on ${p}.`,
   copyNotCarried: 'Comments, history, time and the sprint stay with the original.',
+  /* With "Copy the comments too" on. */
+  copyNotCarriedButComments: 'History, time and the sprint stay with the original.',
+  copyComments: 'Copy the comments too',
+  copyCommentsGo: (n: number) =>
+    n === 1
+      ? '1 comment is copied, under its author’s name. No one is notified.'
+      : `${n} comments are copied, under their authors’ names. No one is notified.`,
+  copyCommentFiles: (n: number) => (n === 1 ? '1 file in the comments is copied.' : `${n} files in the comments are copied.`),
+  copyTooManyComments: 'Too many comments to copy. Copy the task without them.',
+  /* Its repeat goes with it, not its schedule. */
+  copyRepeats: 'It repeats like the original. If the copy replaces it, set the original to “Doesn’t repeat”, or both will keep repeating.',
+  copyRepeatTime: 'The schedule stays with the original. Set it again on the copy.',
+  copyRepeatDropped: (l: string) => `It arrives done in ${l}, so it won’t repeat.`,
   copyGithubTo: (p: string) => `It becomes an issue in ${p}’s GitHub repository.`,
   copy: 'Copy',
   copying: 'Copying…',

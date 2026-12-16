@@ -2595,6 +2595,8 @@ public enum API {
         public let closedAt, closedByName: String?
         public let closedMerged: Bool?
         public let closedWhy: ClosedWhy?
+        public let copied: Bool?
+        public let copiedFrom: String?
         public let createdAt: String
         public let deletedAt: String?
         public let editedAt: String?
@@ -2628,6 +2630,8 @@ public enum API {
             case closedByName = "closed_by_name"
             case closedMerged = "closed_merged"
             case closedWhy = "closed_why"
+            case copied
+            case copiedFrom = "copied_from"
             case createdAt = "created_at"
             case deletedAt = "deleted_at"
             case editedAt = "edited_at"
@@ -2647,7 +2651,7 @@ public enum API {
             case workspaceID = "workspace_id"
         }
 
-        public init(answer: Int?, answerText: String?, answeredAt: String?, answeredBy: String?, answeredByName: String?, approval: QuestionApproval?, asked: [String]?, authorAvatarURL: String?, authorID: String, authorName: String, body: [String: JSONAny], canAnswerText: Bool?, choices: [QuestionChoice]?, closedAt: String?, closedByName: String?, closedMerged: Bool?, closedWhy: ClosedWhy?, createdAt: String, deletedAt: String?, editedAt: String?, id: String, mergedPull: Int?, note: Bool?, objectID: String?, objectType: ObjectTypeEnum?, onDeletedText: Bool?, origin: Origin, parentID: String?, quote: String?, reactions: [CommentOnObjectReaction]?, resolvedAt: String?, resolvedBy: String?, resolvedByName: String?, updatedAt: String?, workspaceID: String?) {
+        public init(answer: Int?, answerText: String?, answeredAt: String?, answeredBy: String?, answeredByName: String?, approval: QuestionApproval?, asked: [String]?, authorAvatarURL: String?, authorID: String, authorName: String, body: [String: JSONAny], canAnswerText: Bool?, choices: [QuestionChoice]?, closedAt: String?, closedByName: String?, closedMerged: Bool?, closedWhy: ClosedWhy?, copied: Bool?, copiedFrom: String?, createdAt: String, deletedAt: String?, editedAt: String?, id: String, mergedPull: Int?, note: Bool?, objectID: String?, objectType: ObjectTypeEnum?, onDeletedText: Bool?, origin: Origin, parentID: String?, quote: String?, reactions: [CommentOnObjectReaction]?, resolvedAt: String?, resolvedBy: String?, resolvedByName: String?, updatedAt: String?, workspaceID: String?) {
             self.answer = answer
             self.answerText = answerText
             self.answeredAt = answeredAt
@@ -2665,6 +2669,8 @@ public enum API {
             self.closedByName = closedByName
             self.closedMerged = closedMerged
             self.closedWhy = closedWhy
+            self.copied = copied
+            self.copiedFrom = copiedFrom
             self.createdAt = createdAt
             self.deletedAt = deletedAt
             self.editedAt = editedAt
@@ -9615,6 +9621,7 @@ public enum API {
     // MARK: - TaskCopied
     public struct TaskCopied: Codable, Sendable {
         public let assigneesDropped: [AssigneesDropped]
+        public let commentFiles, comments, commentsCopied: Int?
         public let cycle: String?
         public let files: Int
         public let fromProjectID: String
@@ -9625,11 +9632,16 @@ public enum API {
         public let listName: String?
         public let number: Int?
         public let projectID: String
+        public let taskCopiedRepeat: Repeat?
+        public let repeatDropped, repeatTimeLeft: Bool?
         public let subtasks: Int
         public let tasks: [TaskInProject]?
 
         public enum CodingKeys: String, CodingKey {
             case assigneesDropped = "assignees_dropped"
+            case commentFiles = "comment_files"
+            case comments
+            case commentsCopied = "comments_copied"
             case cycle, files
             case fromProjectID = "from_project_id"
             case githubTo = "github_to"
@@ -9640,11 +9652,17 @@ public enum API {
             case listName = "list_name"
             case number
             case projectID = "project_id"
+            case taskCopiedRepeat = "repeat"
+            case repeatDropped = "repeat_dropped"
+            case repeatTimeLeft = "repeat_time_left"
             case subtasks, tasks
         }
 
-        public init(assigneesDropped: [AssigneesDropped], cycle: String?, files: Int, fromProjectID: String, githubTo: Bool, id: String?, labelsDropped: [String], labelsKept: [String], listID: String?, listName: String?, number: Int?, projectID: String, subtasks: Int, tasks: [TaskInProject]?) {
+        public init(assigneesDropped: [AssigneesDropped], commentFiles: Int?, comments: Int?, commentsCopied: Int?, cycle: String?, files: Int, fromProjectID: String, githubTo: Bool, id: String?, labelsDropped: [String], labelsKept: [String], listID: String?, listName: String?, number: Int?, projectID: String, taskCopiedRepeat: Repeat?, repeatDropped: Bool?, repeatTimeLeft: Bool?, subtasks: Int, tasks: [TaskInProject]?) {
             self.assigneesDropped = assigneesDropped
+            self.commentFiles = commentFiles
+            self.comments = comments
+            self.commentsCopied = commentsCopied
             self.cycle = cycle
             self.files = files
             self.fromProjectID = fromProjectID
@@ -9656,6 +9674,9 @@ public enum API {
             self.listName = listName
             self.number = number
             self.projectID = projectID
+            self.taskCopiedRepeat = taskCopiedRepeat
+            self.repeatDropped = repeatDropped
+            self.repeatTimeLeft = repeatTimeLeft
             self.subtasks = subtasks
             self.tasks = tasks
         }

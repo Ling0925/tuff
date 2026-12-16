@@ -397,6 +397,12 @@ export const CommentOnObject = Comment.partial({
   /** A note: written for people, or for an agent to read later, it woke no
       agent. Absent from a server from before it. */
   note: z.boolean().optional(),
+  /** Copied with its task from another task:
+      its author's words, said there, fixed. Absent before migration 503. */
+  copied: z.boolean().optional(),
+  /** The handle of the task it was copied from, like `ACM-41` — null for a
+      reader who cannot read that task, and on every comment not copied. */
+  copied_from: z.string().nullable().optional(),
   /** On words in a document: the words as they were when it was said, and
       whether the thread is settled.
       Null on every other comment. */
@@ -3901,6 +3907,22 @@ export const TaskCopied = z.object({
   files: z.number().int(),
   /** Whether that project keeps its tasks as GitHub issues, so the copy becomes one. */
   github_to: z.boolean(),
+  /** The comments on it and its parts the copy can take with `comments: true` —
+      every one the copier reads but an agent's question or approval and the
+      replies under them. Absent from a server before migration 503. */
+  comments: z.number().int().optional(),
+  /** Files of the original's own project those comments show beyond the
+      description's, copied with them. */
+  comment_files: z.number().int().optional(),
+  /** How many comments were copied: 0 unless asked, and for `dry`. */
+  comments_copied: z.number().int().optional(),
+  /** The repeat rule the copy carries — the original's — or null. */
+  repeat: Repeat.nullable().optional(),
+  /** The original repeats and the copy will not: it lands finished, in a
+      list that finishes its tasks. */
+  repeat_dropped: z.boolean().optional(),
+  /** The original's repeat has a time (`repeat_at`), which stays with it. */
+  repeat_time_left: z.boolean().optional(),
   /** The copy and its parts as that project's list draws them; absent for
       `dry`. */
   tasks: z.array(TaskInProject).optional(),

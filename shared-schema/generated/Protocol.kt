@@ -2074,6 +2074,11 @@ data class CommentOnObject (
     @SerialName("closed_why")
     val closedWhy: ClosedWhy? = null,
 
+    val copied: Boolean? = null,
+
+    @SerialName("copied_from")
+    val copiedFrom: String? = null,
+
     @SerialName("created_at")
     val createdAt: String,
 
@@ -6898,6 +6903,14 @@ data class TaskCopied (
     @SerialName("assignees_dropped")
     val assigneesDropped: List<AssigneesDropped>,
 
+    @SerialName("comment_files")
+    val commentFiles: Long? = null,
+
+    val comments: Long? = null,
+
+    @SerialName("comments_copied")
+    val commentsCopied: Long? = null,
+
     val cycle: String? = null,
     val files: Long,
 
@@ -6925,6 +6938,14 @@ data class TaskCopied (
 
     @SerialName("project_id")
     val projectID: String,
+
+    val repeat: Repeat? = null,
+
+    @SerialName("repeat_dropped")
+    val repeatDropped: Boolean? = null,
+
+    @SerialName("repeat_time_left")
+    val repeatTimeLeft: Boolean? = null,
 
     val subtasks: Long,
     val tasks: List<TaskInProject>? = null

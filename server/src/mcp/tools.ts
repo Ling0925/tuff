@@ -1604,18 +1604,29 @@ export function tuffServer(
    */
   made.copy_task = server.tool(
     'copy_task',
-    'Copy a task — by its id or its handle, like ACM-41 — with its subtasks and dates into a project (the same one makes a duplicate). The original stays as it is. Files put into it in its own project are copied as files of the new one; any other file it shows keeps opening only for whoever could open it. Comments, history, time and the sprint are not copied; labels the project does not have and people not on it are left off, and the answer says which. Into a project that keeps its tasks as GitHub issues, the copy opens an issue there. Lists come back from read_project.',
+    "Copy a task — by its id or its handle, like ACM-41 — with its subtasks, dates and repeat rule into a project (the same one makes a duplicate). The original stays as it is. Files put into it in its own project are copied as files of the new one; any other file it shows keeps opening only for whoever could open it. With comments: true its comments come too, each under its author's name and marked as copied, and nobody is notified — only when the person asked for the conversation to go with it; an agent's questions and approvals stay. History, time, the sprint and a repeat's time are not copied; labels the project does not have and people not on it are left off, and the answer says which. A repeating copy repeats beside the original until one is cancelled. Into a project that keeps its tasks as GitHub issues, the copy opens an issue there. Lists come back from read_project.",
     {
       task_id: z.string(),
       project_id: z.uuid(),
       /** A list of that project; unsaid, the one with the same name, else the first open one. */
       list_id: z.uuid().optional(),
+      /** The original's comments too — the window's box, off unless said. */
+      comments: z.boolean().optional(),
     },
-    async ({ task_id, project_id, list_id }) => {
+    async ({ task_id, project_id, list_id, comments }) => {
       const made = (await call(`/api/tasks/${await taskNamed(task_id)}/copy`, {
         method: 'POST',
-        body: JSON.stringify({ project_id, ...(list_id ? { list_id } : {}) }),
-      })) as { id: string; number: number; list_name: string | null; labels_dropped: string[]; assignees_dropped: { name: string }[] }
+        body: JSON.stringify({ project_id, ...(list_id ? { list_id } : {}), ...(comments ? { comments: true } : {}) }),
+      })) as {
+        id: string
+        number: number
+        list_name: string | null
+        labels_dropped: string[]
+        assignees_dropped: { name: string }[]
+        comments_copied?: number
+        repeat?: unknown
+        repeat_time_left?: boolean
+      }
       return brief({
         id: made.id,
         number: made.number,
@@ -1623,6 +1634,9 @@ export function tuffServer(
         list: made.list_name,
         labels_dropped: made.labels_dropped,
         assignees_dropped: made.assignees_dropped.map((a) => a.name),
+        comments_copied: made.comments_copied ?? 0,
+        repeats: Boolean(made.repeat),
+        ...(made.repeat_time_left ? { repeat_time_left: true } : {}),
       })
     },
   )

@@ -3679,6 +3679,15 @@
         "note": {
           "type": "boolean"
         },
+        "copied": {
+          "type": "boolean"
+        },
+        "copied_from": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "quote": {
           "type": [
             "string",
@@ -8721,6 +8730,37 @@
           "maximum": 9007199254740991
         },
         "github_to": {
+          "type": "boolean"
+        },
+        "comments": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "comment_files": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "comments_copied": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "repeat": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Repeat"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "repeat_dropped": {
+          "type": "boolean"
+        },
+        "repeat_time_left": {
           "type": "boolean"
         },
         "tasks": {

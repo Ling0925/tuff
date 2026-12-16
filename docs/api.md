@@ -1819,7 +1819,7 @@ oldest first, the same bounds; `400 invalid` for a cursor that is not one,
 | POST | `/api/tasks/:id/comments`, `/api/posts/:id/comments`, `/api/files/:id/comments` with `note: true` | a note. Whoever may comment; through MCP too (`comment`'s `note`). It wakes no agent: no agent is written a notification for it, for any reason — named, in its thread, at work on the task, paused there — so no run is queued, no webhook or routine is sent and nothing is in `my_mentions`; an edit that adds a name to a note wakes none either. Every person is told of it exactly as of any comment. Never with `agent_delivery` or `choices` (`400`). Column `comment.note` (boolean, default false, migration 471); every comment read carries `note` |
 | POST | `/api/tasks/:id/steps` | a part of that task — a task with `parent_id`, made the short way; answers `StepMade` — `{ id, task }`, the part as a row of the project's list. Giving it to an agent that does not take work from the caller is `403 agent_takes_work_from_connector`, as below |
 | POST | `/api/tasks/:id/duplicate` | `task.create`; a copy of the plan, under the original; answers `TaskDuplicated` — `{ id, tasks }`, the copy and its parts as rows of the project's list |
-| POST | `/api/tasks/:id/copy` | into a project of this workspace, this one included — `{ project_id, list_id?, dry? }` → `201 TaskCopied` (`200`, `id` and `number` null, for `dry`). The original readable (row-level security: 404 otherwise, a limited token's projects included) and `task.create` where it goes. See "Copying a task" below |
+| POST | `/api/tasks/:id/copy` | into a project of this workspace, this one included — `{ project_id, list_id?, dry?, comments? }` → `201 TaskCopied` (`200`, `id` and `number` null, for `dry`). The original readable (row-level security: 404 otherwise, a limited token's projects included) and `task.create` where it goes. See "Copying a task" below |
 | POST | `/api/tasks/:id/template` | `task.create`; `{ title? }` → `201 TaskTemplate`: a copy of the task kept as its project's template, the original as it was. A subtask on its own `400`; a scratch board's project `400`. See "Task templates" below |
 | GET | `/api/projects/:id/task-templates` | `task.create` there (`403`); `TaskTemplates` — `{ templates }`, newest first, a hundred at most |
 | PATCH | `/api/task-templates/:id` | `task.create` in its project, and the asker's own or `content.edit.any`; `{ title }` → `TaskTemplate`. `404` for anything that is not a template the asker can see |
@@ -1846,7 +1846,7 @@ oldest first, the same bounds; `400 invalid` for a cursor that is not one,
 | GET | `/api/public/docs/:token` | **no session**; `PublicDocument`: `{ name, body, updated_at, pictures: { [fileId]: { url, display_url } }, brand }` for a shared, standing, written document — the pictures its body names, each signed for an hour over its key alone; `404 not_found` for anything else; `X-Robots-Tag: noindex`, `Cache-Control: private, no-store`. Read through `public_document(token)` and `public_document_files(token)`, definer functions (migration 134). `brand` is the workspace's, where it wears one, else null — and then nothing about who (`public_document_brand`, migration 323). The page is `/d/:token` |
 | POST | `/api/files/:id/comments` | `content.create`. On words of a written document: `anchor` — `{ from, to }`, two encoded Yjs relative positions (base64) from a page's selection, or `{ text }`, the first stretch of one block saying exactly that — starting a thread, never with `parent_id` (`400 invalid`). The server marks the words with the thread's id (`{ type: "comment", attrs: { ids } }` in the body, as one Yjs update in the person's name, the version not moved) and keeps them as `quote`; answers `{ id, quote }`. `409 anchor_gone` when the words are not there (positions are looked for for up to a second); `400 invalid` for a stretch with no words. The selection comments spec |
 | GET | `/api/comments/:id` | `CommentRead` — `{ comment: { id, object_type, object_id, project_id, parent_id, author_id, body, created_at, updated_at } }`, found as PATCH finds one: `404` for one deleted, on something the reader cannot read, or on a task or an announcement in the trash. `author_id` is null for an imported comment said as somebody who is not a member, as in the lists. What `update_comment` reads first, to keep the blocks it does not change |
-| PATCH DELETE | `/api/comments/:id` | your own; somebody else's needs `content.edit.said` (owner, `edit.any`, `manage`). PATCH of somebody else's comment never through a token — an agent's, a personal or project-limited token, the owner's own — nor by GitHub or an import acting as somebody (`403 forbidden`); one's own stays a token's to change (`update_comment`). DELETE never through a personal, project-limited or agent token, one's own included, and somebody else's never by GitHub or an import (`403`); GitHub carrying a deletion made there acts as the comment's author. `404` when the comment, or the thing it is on, is not readable — a file sent in a room with chosen people hides its comments from everybody outside the room, the owner included. Row policies `cmt_read` and `cmt_update` ask for a file comment's file as well (migrations 237–238; a task's or an announcement's is as visible as its project); `cmt_update` lets through the author and who `content.edit.said` does (`may_edit_said`, migrations 236–237, an unproved owner counted a member); a comment's author, workspace, project, object and `created_at` never change (a trigger, migration 237) |
+| PATCH DELETE | `/api/comments/:id` | your own; somebody else's needs `content.edit.said` (owner, `edit.any`, `manage`). PATCH of somebody else's comment never through a token — an agent's, a personal or project-limited token, the owner's own — nor by GitHub or an import acting as somebody (`403 forbidden`); one's own stays a token's to change (`update_comment`). DELETE never through a personal, project-limited or agent token, one's own included, and somebody else's never by GitHub or an import (`403`); GitHub carrying a deletion made there acts as the comment's author. `404` when the comment, or the thing it is on, is not readable — a file sent in a room with chosen people hides its comments from everybody outside the room, the owner included. Row policies `cmt_read` and `cmt_update` ask for a file comment's file as well (migrations 237–238; a task's or an announcement's is as visible as its project); `cmt_update` lets through the author and who `content.edit.said` does (`may_edit_said`, migrations 236–237, an unproved owner counted a member); a comment's author, workspace, project, object and `created_at` never change (a trigger, migration 237). PATCH of a comment copied with its task (`copied`, "Copying a task") is `409 copied_fixed`, its author's own too — its words stay the ones said on the original (`comment_copy_holds`, migration 503); DELETE of one is as of any comment |
 | POST | `/api/tasks/:id/comments` with `choices` | a question. `question.ask`: an agent only, where it may comment (`403` for a person or a person's token). `choices`: 2–4 `{ label (1–80), recommended? }`, at most one recommended; never with `parent_id` (`400 invalid`). `to`: up to ten person ids to ask; otherwise the people the task is given to, and when it is given to nobody but agents, whoever connected the agent. Never an agent, the asker, or somebody who cannot read the task (`may_read`); none left is `409 nobody_to_ask`. Answers `201 { id, asked }`. Each person asked gets a note `asked` (kind `asked`, *… asked you a question*, pushed, never merged); watchers hear it as a comment (*… asked a question*). Columns `comment.choices`, `asked`, `answer`, `answered_by`, `answered_at` (migration 254), and `answer_text` (migration 472): only on a task comment that starts a thread; what was asked and of whom never changes, an answered question has exactly one of `answer` and `answer_text`, and a question read carries `can_answer_text` — whether the reader may answer it in words, null on an approval (migration 473) — never `answer_text` on an approval (`comment_question_shape`, `comment_answer_text_shape`), and an answer is written once (a trigger). A comment read anywhere carries them, with `answered_by_name`; and, from migration 374, `approval` — null, or for an approval `{ kind, what, ref, standing, standing_by_name, standing_at, used_at, mine }` (`QuestionApproval`: `standing` when a standing approval answered it, and whose — through `allow_made`, which says it only in a project the reader can see (migration 379); `used_at` when a run took it; `mine` whether the reader connected the agent that asks, which with `approval.answer` in the project's `can` says whether the buttons are theirs) — and `closed_at`, `closed_why` (`"replaced"` or `"closed"`) and `closed_by_name` for a question folded without an answer; `closed_merged: true` and `merged_pull` beside `"closed"` for a `github.merge` approval folded, or an unused Approve spent, by a merge pressed on its task or made on GitHub — `closed_by_name` then `"@login"` for the second (migrations 380, 381 and 453 — kept `"closed"` on the wire because the apps decode `closed_why` as a closed set) |
 | POST | `/api/comments/:id/restore` | → `{ ok }`; puts a deleted comment back in its thread — the toast's **Undo**. Whoever deleted it (`comment.deleted_by`, migration 263) or whoever holds `content.edit.said` — not its author as such (`403` otherwise, through a token, and by GitHub or an import); `404` when it is not deleted, the task, announcement or file it is on is not standing or not readable, or it is not the asker's to see. Logs `{task,post,file}.comment.restore` — none of a comment's lines (made, edited, deleted, restored) for a file sent in a room with chosen people. A restore the row's policy (`cmt_update`) refuses, or one already made, is `404` and logs nothing. DELETE records `deleted_by`. The undo spec |
 | PUT | `/api/comments/:id/answer` | `{ choice }` (the index), or `{ text }` when none of the choices fits — control characters but the line break, zero-width characters and direction overrides taken out, then trimmed, 1–500 characters of what is left — exactly one of the two → `{ ok, choices, answer, answer_text, answered_by, answered_by_name, answered_at }` (`QuestionAnswer`; `answer` null for an answer in words, `answer_text` null for a press). `question.answer`: anybody who can see the task and may comment on it, never an agent and never through a token (`403`), in words as with a press; words only from somebody the agent that asks takes work from — anybody else is `403 not_taking` and may still press a choice; `404` when the question is not readable; `409 not_a_question` for a comment without choices; `400 invalid` for a choice that is not one, words empty or past 500, both or neither, and words on an approval; once — a second answer, by anybody, either way, is `409 answered` carrying the answer that stands. Through `answer_question(q, pick, said)` (migrations 472 and 473; the two-argument `answer_question(q, pick)` calls it with no words), a definer that writes the answer's columns and nothing else, refuses an agent and a tool's request (`via_tool()`), refuses words from somebody the agent does not take work from (`agent_takes_from`), and sets `answered_by` to the asker; a trigger refuses any other write of an answer — words included — that is not the current person's own (migrations 256, 472). Reads the answerer's own `asked` notes on the task, tells the agent that asked (`mentioned`, kind `answered`), says `notification` to the others asked, and logs `task.comment.answer` with `{ comment_id, choice }`, or `{ comment_id, text }` for an answer in words — what a webhook of that event is sent |
@@ -4189,10 +4189,11 @@ PNG, JPEG, GIF or WebP as an MCP image, a text file, a PDF or a
 spreadsheet as its words (cut to a size, and said to be), anything else as
 its link.
 
-`copy_task { task_id, project_id, list_id? }` is `POST
+`copy_task { task_id, project_id, list_id?, comments? }` is `POST
 /api/tasks/:id/copy`, and answers the copy's id, number and `url` with
 what it left off — `labels_dropped`, `assignees_dropped` — since a model
-has no window to read them in first.
+has no window to read them in first, and `comments_copied`, `repeats`
+and `repeat_time_left` when the original's time stayed behind.
 
 `my_tasks` is what is assigned to the person across every project, open
 ones unless `include_done`, each with its handle and `list_name`.
@@ -5290,12 +5291,19 @@ what the toast's **Undo** presses.
 
 ### Copying a task
 
-`POST /api/tasks/:id/copy { project_id, list_id?, dry? }` makes a task in
+`POST /api/tasks/:id/copy { project_id, list_id?, dry?, comments? }` makes a task in
 `project_id` from the original and answers `TaskCopied`: `{ id,
 from_project_id, project_id, number, list_id, list_name, subtasks,
 labels_kept, labels_dropped, cycle, assignees_dropped: [{ actor_id, name
-}], files, github_to, tasks }`, `tasks` being the copy and its parts as
-rows of the target's list (`TaskInProject`). With `dry: true` it makes
+}], files, github_to, comments, comment_files, comments_copied, repeat,
+repeat_dropped, repeat_time_left, tasks }`, `tasks` being the copy and its parts as
+rows of the target's list (`TaskInProject`). `comments` counts the comments
+the copy can take and `comment_files` the files of the original's project
+they show beyond the description's, asked or not; `comments_copied` how
+many it took (0 unless `comments: true`, and for `dry`). `repeat` is the
+rule the copy carries or null; `repeat_dropped` says the original repeats
+and the copy will not; `repeat_time_left` that the original's time stays
+with it (all from migration 503, absent before). With `dry: true` it makes
 nothing and answers the same with `id` and `number` null and no `tasks`:
 the window reads it before the press.
 
@@ -5313,7 +5321,10 @@ What the copy is: the title, the description, its subtasks in order (each
 with the `completed_at` it had), priority, due date, `starts_at` and `ends_at`; labels matched by
 name, a missing one left off; the list of the same name, else the first
 open one, at the top; assignees who are on the target, told as on a task
-made there. Each file the bodies show that belongs to the original's
+made there; the original's `repeat` on the copy (never a part's), unless
+the copy lands in a list that finishes it — a finished task keeps no rule —
+and never `repeat_at`: a time is set by a person (`repeat_by`), and the
+copier did not set it. Each file the bodies show that belongs to the original's
 project (`project_id` the original's, `conversation_id` null) gets a new
 `file` row in the target — same `storage_key`, `origin_type = 'task'` and
 the copy's id — and the body points at it; any other file id is left as it
@@ -5322,8 +5333,35 @@ re-homed. The bytes go only when no row names them (`storage_orphans`);
 the copy's rows count toward the workspace's ceiling where the edition
 has one, so a copy whose files would cross it is refused `413 limit`
 (`roomFor`).
-Not copied: comments,
-history, time, the sprint, GitHub links. No Slack line.
+Not copied: history, time, the sprint, GitHub links, a repeat's time — and
+comments unless asked. No Slack line.
+
+**Comments, with `comments: true`** (migration 503). Every comment
+on the original and on each part that the copier reads — not a question
+with `choices`, not an approval, not a reply under either, not one deleted;
+no reactions, runs or hand-offs to an agent — is written onto the task's
+copy under its author (`author_id`, `said_as`, `origin`, `note` and
+`created_at`/`updated_at` as they were), replies under the copy of what
+they answer, with `comment.copied_from` (the comment it copies; not a key)
+and `comment.copied_by` (the copier; `on delete set null`). A file of the
+original's project its words show is re-homed as the description's are,
+counted toward storage in the same `roomFor` (`413`). More than 1 000 is
+`400 too_many_comments`, and nothing is made. Nothing is notified,
+recorded, sent to a webhook or a socket, or woken for them. Written only by
+`copy_task_comments(from, to, files)` — security definer, `tracker_app`
+only: the caller (`current_actor`, `current_workspace`) reads `from` and
+each comment (`visible_projects()`, as `cmt_read`), made `to` in this
+transaction (`created_at = now()`, `author_id` theirs) and nothing is said
+on it yet; `files` maps an original file of `from`'s project to its twin
+made now by the caller in `to`'s project over the same `storage_key`,
+`url` and `checksum`, or the call fails. `comment_copy_holds` refuses
+`copied_from` on any other insert (`app.copying_comments`, set only inside
+the function), any change to `copied_from` or `copied_by` (but
+`copied_by` let go to null), and any change to a copy's `body`;
+`comment_copied_is_words` keeps `choices`, `approval_kind` and `quote` off
+a copy. Every comment read (`GET /api/tasks/:id` and the other lists)
+carries `copied` and `copied_from` — the original task's handle, like
+`ACM-41`, only to a reader who can read that task, else null.
 
 Two lines: `task.copy` on the copy, `meta: { from_task_id,
 from_project_id, from_number }`, the one webhooks, GitHub and the screens

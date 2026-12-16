@@ -2784,8 +2784,11 @@ tasks.post('/tasks/:id/duplicate', async (c) => {
  * project it goes to, by the person copying, so everything about it is
  * asked the way making a task is: the original is theirs to read (row-level
  * security — another project's, another workspace's or outside a limited
- * token is 404), and `task.create` where it goes, through `can()`. Nothing
- * here reaches past the policies, so there is no definer to say them again.
+ * token is 404), and `task.create` where it goes, through `can()`. Every
+ * row of the copy is written as the copier, through the policies — but the
+ * comments, when asked for: they stay their authors', and are written by
+ * one definer that asks the rules again (`copy_task_comments`, migration
+ * 503; "The comments, when asked").
  *
  * `dry` answers what the copy would be and makes nothing — the window reads
  * it before the press, from the same function the copy is then made by.
@@ -2795,7 +2798,12 @@ const CopyBody = z.object({
   /* Where in it; unsaid, the list of the same name, else the first open one. */
   list_id: z.uuid().nullish(),
   dry: z.boolean().optional(),
+  /* The original's comments too — off unless asked. */
+  comments: z.boolean().optional(),
 })
+
+/* The most comments one copy carries: every row is written in the one request. */
+const COPIED_COMMENTS_MOST = 1000
 
 /* An id as a body carries one — the same pattern `claimFiles` reads with,
    so a node with something else in it is just not a file. */
@@ -2822,7 +2830,7 @@ function withFiles(body: unknown, swap: Map<string, string>): unknown {
   }
 }
 
-type Refusal = 'missing' | 'forbidden' | 'archived' | 'list' | 'subtask' | 'importing' | 'full' | 'board'
+type Refusal = 'missing' | 'forbidden' | 'archived' | 'list' | 'subtask' | 'importing' | 'full' | 'board' | 'comments'
 
 function refused(c: Context, why: Refusal) {
   if (why === 'missing') return c.json(missing, 404)
@@ -2832,6 +2840,13 @@ function refused(c: Context, why: Refusal) {
   if (why === 'subtask') return c.json({ error: { code: 'invalid', message: 'A subtask is copied with its task.' } }, 400)
   if (why === 'full') return c.json(storageRefusal(), 413)
   if (why === 'board') return c.json({ error: { code: 'invalid', message: 'A board keeps no templates.' } }, 400)
+  if (why === 'comments')
+    return c.json(
+      {
+        error: { code: 'too_many_comments', message: `A task with more than ${COPIED_COMMENTS_MOST} comments can’t be copied with them.` },
+      },
+      400,
+    )
   return c.json({ error: { code: 'conflict', message: 'This project is still being imported. Try again when it’s done.' } }, 409)
 }
 
@@ -2853,7 +2868,7 @@ async function copyTask(
   id: string,
   o:
     | { duplicate: true; dry: false; template?: { title?: string | undefined } }
-    | { duplicate?: false; target: string; listId?: string | null; dry: boolean },
+    | { duplicate?: false; target: string; listId?: string | null; dry: boolean; comments?: boolean },
 ) {
   const template = o.duplicate ? o.template : undefined
   type Row = {
@@ -2873,9 +2888,11 @@ async function copyTask(
     starts_at: string | null
     ends_at: string | null
     sort_key: string
+    repeat: unknown
+    repeat_at: unknown
   }
   const columns = tx`id, project_id, parent_id, list_id, title, body, number, assignee_ids, due_on, starts_on, priority,
-                     cycle_id, completed_at, starts_at, ends_at, sort_key`
+                     cycle_id, completed_at, starts_at, ends_at, sort_key, repeat, repeat_at`
   /* Read as the person, so what they cannot see is not there. */
   const [from] = await tx<Row[]>`select ${columns} from task where id = ${id} and deleted_at is null`
   if (!from) return 'missing' as const
@@ -2903,7 +2920,7 @@ async function copyTask(
     select id, name, finishes, intake from task_list
     where project_id = ${target} and deleted_at is null order by sort_key`
   const [was] = from.list_id ? await tx<{ name: string }[]>`select name from task_list where id = ${from.list_id}` : []
-  let into: { id: string; name: string } | null =
+  let into: { id: string; name: string; finishes: boolean } | null =
     (same ? lists.find((l) => l.id === from.list_id) : undefined) ??
     lists.find((l) => was && l.name.toLowerCase() === was.name.toLowerCase()) ??
     lists.find((l) => !l.finishes && !l.intake) ??
@@ -2971,13 +2988,40 @@ async function copyTask(
    */
   const shown = new Set<string>()
   for (const t of [from, ...parts]) fileIdsIn(t.body, shown)
-  const files =
-    shown.size && !same
+
+  /*
+   * The comments a copy can take, read as the copier (row-level security:
+   * a comment is read as its task is), on the task and on each part: all
+   * but an agent's question or approval, a reply under one, and anything
+   * deleted — `copy_task_comments` takes the same and asks again. Counted
+   * for the window either way, and the files their words show, so turning
+   * the box over reads nothing; their bodies are never read here.
+   */
+  const talk = o.duplicate
+    ? null
+    : (
+        await tx<{ n: number; files: string[] }[]>`
+          with said as (
+            select c.body from comment c
+            where c.object_type = 'task' and c.object_id = any(${[id, ...parts.map((p) => p.id)]}::uuid[])
+              and c.deleted_at is null and c.choices is null and c.approval_kind is null
+              and (c.parent_id is null or exists (
+                select 1 from comment p
+                where p.id = c.parent_id and p.deleted_at is null and p.choices is null and p.approval_kind is null)))
+          select (select count(*)::int from said) as n,
+                 coalesce((select array_agg(distinct f #>> '{}') from said, jsonb_path_query(said.body, 'lax $.**.attrs.fileId') f
+                           where jsonb_typeof(f) = 'string'), '{}') as files`
+      )[0]
+  const inTalk = new Set((talk?.files ?? []).filter((f) => FILE_ID.test(f) && !shown.has(f)))
+  const takeTalk = !o.duplicate && o.comments === true
+  const asked = new Set([...shown, ...inTalk])
+  const carriedFiles =
+    asked.size && !same
       ? await tx<Record<string, unknown>[]>`
         select id, name, body, storage_key, content_type, size_bytes, uploaded_at, checksum, url,
                display_key, display_bytes, pixel_width, pixel_height
         from file
-        where id = any(${[...shown]}::uuid[]) and deleted_at is null
+        where id = any(${[...asked]}::uuid[]) and deleted_at is null
           and project_id = ${from.project_id} and conversation_id is null
           -- Only what the project has: a copy is the project's, and a
           -- document kept to some people, or a picture put into one, must
@@ -2985,6 +3029,20 @@ async function copyTask(
           -- document is that document's and is never re-homed.
           and audience = 'project' and held_by is null`
       : []
+  /* The description's own, and the comments' that the description does not show. */
+  const files = carriedFiles.filter((f) => shown.has(f.id as string) || (takeTalk && inTalk.has(f.id as string)))
+  const talkFiles = carriedFiles.filter((f) => inTalk.has(f.id as string)).length
+
+  /*
+   * The repeat, on the task — never a part's. Not when the copy
+   * lands finished, in a list that finishes its tasks: a finished task
+   * keeps no rule (`recurring.md`). Never the time on it (`repeat_at`):
+   * setting one is a person's act, and whoever sets it gives the work it
+   * wakes — the copier did not, and an agent may not
+   * (`agent-schedule.md`). The window says both.
+   */
+  const landsDone = into?.finishes === true
+  const rule = !o.duplicate && from.repeat && !landsDone ? from.repeat : null
 
   const [cycle] = from.cycle_id
     ? await tx<{ name: string }[]>`select name from cycle where id = ${from.cycle_id} and deleted_at is null`
@@ -3003,10 +3061,18 @@ async function copyTask(
     labels_dropped: dropped,
     cycle: cycle?.name ?? null,
     assignees_dropped: notOnNames,
-    files: files.length,
+    files: files.filter((f) => shown.has(f.id as string)).length,
     github_to: github?.on === true,
+    /* The comments it can take, and the files they show beyond the description's. */
+    comments: talk?.n ?? 0,
+    comment_files: talkFiles,
+    comments_copied: 0,
+    repeat: rule,
+    repeat_dropped: !o.duplicate && Boolean(from.repeat) && landsDone,
+    repeat_time_left: Boolean(rule && from.repeat_at),
   }
   if (o.dry) return said
+  if (takeTalk && said.comments > COPIED_COMMENTS_MOST) return 'comments' as const
 
   /* The bytes it adds count against the plan as an upload's would, asked
      under the same lock (`roomFor`). */
@@ -3049,12 +3115,14 @@ async function copyTask(
     const plan = template ? { title: newId === madeId ? (template.title ?? t.title) : t.title } : null
     await tx`
       insert into task (id, workspace_id, project_id, author_id, parent_id, list_id, cycle_id,
-                        title, body, assignee_ids, due_on, starts_on, priority, starts_at, ends_at, sort_key, template_at)
+                        title, body, assignee_ids, due_on, starts_on, priority, starts_at, ends_at, sort_key, template_at,
+                        repeat)
       values (${newId}, ${ctx.workspaceId}, ${target}, ${ctx.actorId}, ${parent}, ${list}, ${sprint},
               ${plan ? plan.title : t.title}, ${words ? tx.json(words as never) : null},
               ${plan ? [] : keepOn(t.assignee_ids)}::uuid[], ${plan ? null : t.due_on}, ${plan ? null : t.starts_on},
               ${t.priority}::task_priority,
-              ${plan ? null : t.starts_at}, ${plan ? null : t.ends_at}, ${key}, ${plan ? tx`now()` : null})`
+              ${plan ? null : t.starts_at}, ${plan ? null : t.ends_at}, ${key}, ${plan ? tx`now()` : null},
+              ${newId === madeId && rule ? tx.json(rule as never) : null})`
     /* A template names nobody: whoever it mentions hears when a task made
        from it is written, not now. */
     if (words && !plan) await linkMentionedObjects(tx, ctx, { type: 'task', id: newId }, words)
@@ -3106,6 +3174,22 @@ async function copyTask(
              on conflict (task_id, label_id) do nothing`
   }
 
+  /*
+   * The comments, when asked: copied under their authors' names, each
+   * task's onto its copy, by the one function that may — it takes the two
+   * ids and the files' swap, never words, and asks again that the caller
+   * reads the original and has just made the copy. Nobody is told: no
+   * notification, no line, no webhook, no wake.
+   */
+  let copiedTalk = 0
+  if (takeTalk && said.comments > 0) {
+    const twins = tx.json(Object.fromEntries(swap) as never)
+    for (const [old, fresh] of byOld) {
+      const [r] = await tx<{ n: number }[]>`select copy_task_comments(${old}, ${fresh}, ${twins}) as n`
+      copiedTalk += r?.n ?? 0
+    }
+  }
+
   const [made] = await tx<{ number: number }[]>`select number from task where id = ${madeId}`
   /* Nothing said to anybody: no line, no webhook, no screen told — a
      template is the team's tool, not news. */
@@ -3151,7 +3235,7 @@ async function copyTask(
       })
     }
   }
-  return { ...said, id: madeId, number: made?.number ?? null }
+  return { ...said, id: madeId, number: made?.number ?? null, comments_copied: copiedTalk }
 }
 
 tasks.post('/tasks/:id/copy', async (c) => {
@@ -3163,6 +3247,7 @@ tasks.post('/tasks/:id/copy', async (c) => {
       target: body.data.project_id,
       listId: body.data.list_id ?? null,
       dry: body.data.dry === true,
+      comments: body.data.comments === true,
     })
     if (typeof made === 'string' || !made.id) return made
     /* The copy and its parts as its project's list draws them: copied into
