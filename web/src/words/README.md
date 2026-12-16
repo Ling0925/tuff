@@ -316,7 +316,7 @@ Asana and Telegram decided.
 | List · Board · Column · Card | Lista · Bacheca · Colonna · Scheda | Список · Доска · Колонка · Карточка | Список · Дошка · Колонка · Картка | Liste · Pano · Sütun · Kart |
 | Label | Etichetta | Метка | Мітка | Etiket |
 | Priority | Priorità | Приоритет | Пріоритет | Öncelik |
-| Due · Due date · Starts | Scadenza · Data di scadenza · Inizio | Срок · Срок выполнения · Начало | Термін · Термін виконання · Початок | Son tarih · Bitiş tarihi · Başlangıç |
+| Due · Due date · Starts | Scadenza · Data di scadenza · Inizio | Срок · Срок выполнения · Начало | Термін · Термін виконання · Початок | Son tarih · Son tarih · Başlangıç |
 | Done · Finish · Reopen | Completata · Completa · Riapri | Выполнена · Выполнить · Открыть снова | Виконано · Виконати · Відкрити знову | Tamamlandı · Tamamla · Yeniden aç |
 | Overdue | In ritardo | Просрочена | Прострочено | Gecikmiş |
 | Repeat · Doesn’t repeat · Every day · Every weekday · Every Friday | Ripeti · Non si ripete · Tutti i giorni · Tutti i giorni feriali · Ogni venerdì | Повторять · Не повторяется · Каждый день · По будням · Каждую пятницу | Повторювати · Не повторюється · Щодня · У робочі дні · Щоп’ятниці | Tekrarla · Tekrarlanmaz · Her gün · Hafta içi her gün · Her cuma |
@@ -338,7 +338,7 @@ Asana and Telegram decided.
 | Recent · My documents · Shared with me | Recenti · I miei documenti · Condivisi con me | Недавние · Мои документы · Доступные мне | Нещодавні · Мої документи · Доступні мені | Son kullanılanlar · Belgelerim · Benimle paylaşılanlar |
 | Type · All types · Filter (Files' filters) | Tipo · Tutti i tipi · Filtra | Тип · Все типы · Фильтр | Тип · Усі типи · Фільтр | Tür · Tüm türler · Filtrele |
 | Move to… · Moved to Brand | Sposta in… · Spostato in Brand | Переместить в… · Перемещено в «Brand» | Перемістити до… · Переміщено до «Brand» | Taşı… · Taşındı: Brand |
-| Recently Deleted (a project's Files) · 30 days left | Eliminati di recente · Mancano 30 giorni | Недавно удалённые · Осталось 30 дней | Нещодавно видалені · Залишилося 30 днів | Son Silinenler · 30 gün kaldı |
+| Recently Deleted (a project's Files) · 30 days left | Eliminati di recente · Mancano 30 giorni | Недавно удалённые · Осталось 30 дней | Нещодавно видалені · Залишилося 30 днів | Son silinenler · 30 gün kaldı |
 | Document · Folder · File · Link | Documento · Cartella · File · Link | Документ · Папка · Файл · Ссылка | Документ · Папка · Файл · Посилання | Belge · Klasör · Dosya · Bağlantı |
 | Upload | Carica | Загрузить | Завантажити | Yükle |
 | Download | Scarica | Скачать | Скачати | İndir |

@@ -71,7 +71,7 @@ export const KIT: Words<typeof en.KIT> = {
   previousMonth: 'Önceki ay',
   nextMonth: 'Sonraki ay',
   today: 'Bugün',
-  dueDateOf: (what: string) => `Bitiş tarihi: ${what}`,
+  dueDateOf: (what: string) => `Son tarih: ${what}`,
   sprintOf: (what: string) => `Sprint: ${what}`,
   noMatchingSprints: 'Eşleşen sprint yok.',
   sprintDates: (from: string, to: string) => `${from.slice(8)}.${from.slice(5, 7)}–${to.slice(8)}.${to.slice(5, 7)}`,
