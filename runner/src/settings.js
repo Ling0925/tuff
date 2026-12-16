@@ -78,11 +78,19 @@ export function readFile(path) {
 }
 
 /**
+ * Which settings file: `--config` from where the command was given, `~`
+ * as home, else the default. Alone, so `uninstall` can find its service
+ * without a token or anything else in the file.
+ */
+export const settingsFile = ({ values = {}, home = homedir(), cwd = process.cwd() } = {}) =>
+  values.config ? resolve(cwd, expand(values.config, home)) : configPath(home)
+
+/**
  * The settings a run uses, checked. `values` are the parsed flags; `cwd`
  * is where a folder that is not given defaults to.
  */
 export function load({ values = {}, env = process.env, home = env.HOME || homedir(), cwd = process.cwd() } = {}) {
-  const file = values.config ? resolve(cwd, expand(values.config, home)) : configPath(home)
+  const file = settingsFile({ values, home, cwd })
   const f = readFile(file)
 
   if (values.preset === 'trusted') {

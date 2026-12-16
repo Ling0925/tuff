@@ -137,7 +137,7 @@ Flags, or `~/.config/tuff/runner.json`. Flags win.
 | `--opencode-path` | `opencode_path` | found | Use this copy of OpenCode. |
 | — | `send_output` | `false` | Send every thought and text whole, and each tool's output. |
 | — | `isolate_mcp` | `true` | Under `trusted`, load none of your own MCP servers. |
-| `--config` | — | | Another settings file, for a second agent on one machine. |
+| `--config` | — | | Another settings file, for a second agent on one machine. Installed, it is a service of its own — see [Several agents on one machine](#several-agents-on-one-machine). |
 
 ```json
 {
@@ -600,6 +600,36 @@ npx -y @usetuff/runner uninstall
 
 takes it away. Windows is not supported as a service yet; run it in a
 terminal there.
+
+### Several agents on one machine
+
+Each agent has its own settings file, and each settings file installed is
+a service of its own:
+
+```
+TUFF_TOKEN=tok_… npx -y @usetuff/runner install --config ~/.config/tuff/runner-codex.json --cli codex
+npx -y @usetuff/runner uninstall --config ~/.config/tuff/runner-codex.json
+```
+
+The default file keeps the names above. Any other is named after the file,
+less `.json`: `runner-codex.json` is `com.usetuff.runner.runner-codex`
+(log in `~/Library/Logs/tuff-runner-runner-codex.log`) or
+`tuff-runner-runner-codex.service`. Characters other than letters, digits,
+`_`, `.` and `-` become `-`. Any other file called `runner.json`, or one
+whose name keeps nothing, takes eight characters of a hash of its full
+path as well (`runner-1a2b3c4d`), so two folders that each hold a
+`runner.json` are two services.
+
+Installing the same file again replaces its own service and no other.
+Two files with the same name in different folders would share one: the
+second `install` is refused and changes nothing, and says which file has
+the service — rename one, or `uninstall --config` the other first.
+`uninstall` needs only the file's path, not its token; with no `--config`
+it removes the default file's service.
+
+Up to 0.8.0 every file was installed as `com.usetuff.runner`. Installing
+such a file again moves it to its own service, and `uninstall --config`
+with it removes the old one.
 
 ## On the terminal
 

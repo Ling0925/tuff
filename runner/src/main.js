@@ -4,7 +4,7 @@ import { homedir } from 'node:os'
 import { release } from './held.js'
 import { createRunner } from './runner.js'
 import { install, uninstall } from './service.js'
-import { configPath, load, parseFlags, SettingsError } from './settings.js'
+import { configPath, load, parseFlags, SettingsError, settingsFile } from './settings.js'
 
 export const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version
 
@@ -17,7 +17,8 @@ process on this machine for each piece.
 
   tuff-runner [settings]            run in this terminal
   tuff-runner install [settings]    run at every sign-in (macOS, Linux)
-  tuff-runner uninstall             stop running at sign-in
+  tuff-runner uninstall [--config <file>]
+                                    stop running that settings file at sign-in
   tuff-runner release               let runs start again in a folder an earlier
                                     careful run changed, once you have checked it
 
@@ -35,7 +36,8 @@ Settings (flags win over ${configPath('~').replace(homedir(), '~')}):
   --grok-path <path>    this copy of Grok Build, not the one found
   --cursor-path <path>  this copy of Cursor's CLI, not the one found
   --opencode-path <path>  this copy of OpenCode, not the one found
-  --config <file>       another settings file
+  --config <file>       another settings file, for another agent here;
+                        installed, it is a service of its own
 
 Only in the settings file:
   "preset": "trusted"   no questions at all — for a machine you are willing
@@ -76,7 +78,8 @@ export async function main(args, { env = process.env, log = (l) => console.log(l
     log(`Unknown command: ${positionals.join(' ')}. See tuff-runner --help.`)
     return 2
   }
-  if (cmd === 'uninstall') return uninstall({ home, log, ...deps.service })
+  /* The file's path alone: its service is found without a token or the rest of the settings. */
+  if (cmd === 'uninstall') return uninstall({ home, file: settingsFile({ values, home, cwd }), log, ...deps.service })
   /* What an earlier careful run changed, let go (`held.js`): said, so it is let go knowingly. */
   if (cmd === 'release') {
     const { held, broken } = release(home)
