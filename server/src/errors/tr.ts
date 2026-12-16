@@ -386,6 +386,9 @@ export const ERRORS_TR: ErrorWords = {
     'Couldn’t move the task there. Try again.': 'Görev oraya taşınamadı. Tekrar deneyin.',
     'Couldn’t put the task there. Try again.': 'Görev oraya konulamadı. Tekrar deneyin.',
     'The end date can’t be before the start date.': 'Bitiş tarihi başlangıç tarihinden önce olamaz.',
+    'A copied comment keeps the words it was copied with.': 'Kopyalanan bir yorum, kopyalandığı sözcükleri korur.',
+    'A task with more than 1,000 comments can’t be copied with them.':
+      '1.000’den fazla yorumu olan bir görev yorumlarıyla birlikte kopyalanamaz.',
     'Choose another list to move the tasks to.': 'Görevlerin taşınacağı başka bir liste seçin.',
     'Choose where to move this list’s tasks.': 'Bu listenin görevlerinin nereye taşınacağını seçin.',
     'Import isn’t available yet.': 'İçe aktarma henüz kullanılamıyor.',
@@ -506,6 +509,7 @@ export const ERRORS_TR: ErrorWords = {
     'a sprint from another project': 'Bu sprint başka bir projeye ait.',
     'a task from another project': 'Bu görev başka bir projeye ait.',
     'a folder from another project': 'Bu klasör başka bir projeye ait.',
+    'a copied comment keeps the words it was copied with': 'Kopyalanan bir yorum, kopyalandığı sözcükleri korur.',
     'not a folder': 'Bu bir klasör değil.',
     'a deleted folder': 'Bu klasör silindi.',
     'a folder inside itself': 'Bir klasör kendi içine konamaz.',

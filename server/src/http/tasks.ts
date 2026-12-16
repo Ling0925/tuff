@@ -2804,7 +2804,8 @@ const CopyBody = z.object({
   comments: z.boolean().optional(),
 })
 
-/* The most comments one copy carries: every row is written in the one request. */
+/* The most comments one copy carries: every row is written in the one request.
+   Its refusal says 1,000 in words, translated as it stands: change both. */
 const COPIED_COMMENTS_MOST = 1000
 
 /* An id as a body carries one — the same pattern `claimFiles` reads with,
@@ -2845,7 +2846,7 @@ function refused(c: Context, why: Refusal) {
   if (why === 'comments')
     return c.json(
       {
-        error: { code: 'too_many_comments', message: `A task with more than ${COPIED_COMMENTS_MOST} comments can’t be copied with them.` },
+        error: { code: 'too_many_comments', message: 'A task with more than 1,000 comments can’t be copied with them.' },
       },
       400,
     )

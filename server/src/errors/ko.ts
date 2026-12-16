@@ -400,6 +400,8 @@ export const ERRORS_KO: ErrorWords = {
     'Couldn’t move the task there. Try again.': '작업을 그곳으로 옮기지 못했어요. 다시 시도해 주세요.',
     'Couldn’t put the task there. Try again.': '작업을 그곳에 놓지 못했어요. 다시 시도해 주세요.',
     'The end date can’t be before the start date.': '종료일은 시작일보다 앞설 수 없어요.',
+    'A copied comment keeps the words it was copied with.': '복사된 댓글은 복사될 때의 내용을 그대로 유지합니다.',
+    'A task with more than 1,000 comments can’t be copied with them.': '댓글이 1,000개를 넘는 작업은 댓글과 함께 복사할 수 없습니다.',
     'Choose another list to move the tasks to.': '작업을 옮길 다른 목록을 선택하세요.',
     'Choose where to move this list’s tasks.': '이 목록의 작업을 옮길 곳을 선택하세요.',
     'Import isn’t available yet.': '가져오기는 아직 사용할 수 없어요.',
@@ -545,6 +547,7 @@ export const ERRORS_KO: ErrorWords = {
     'a sprint from another project': '다른 프로젝트의 스프린트예요.',
     'a task from another project': '다른 프로젝트의 작업이에요.',
     'a folder from another project': '다른 프로젝트의 폴더예요.',
+    'a copied comment keeps the words it was copied with': '복사된 댓글은 복사될 때의 내용을 그대로 유지합니다.',
     /* A tree that would not be one — migration 353. */
     'not a folder': '폴더가 아니에요.',
     'a deleted folder': '삭제된 폴더예요.',

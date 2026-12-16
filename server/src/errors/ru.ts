@@ -424,6 +424,9 @@ export const ERRORS_RU: ErrorWords = {
     'Couldn’t move the task there. Try again.': 'Не удалось переместить туда задачу. Попробуйте ещё раз.',
     'Couldn’t put the task there. Try again.': 'Не удалось поместить туда задачу. Попробуйте ещё раз.',
     'The end date can’t be before the start date.': 'Дата окончания не может быть раньше даты начала.',
+    'A copied comment keeps the words it was copied with.': 'Скопированный комментарий сохраняет слова, с которыми его скопировали.',
+    'A task with more than 1,000 comments can’t be copied with them.':
+      'Задачу с более чем 1000 комментариев нельзя скопировать вместе с ними.',
     'Choose another list to move the tasks to.': 'Выберите другой список, куда переместить задачи.',
     'Choose where to move this list’s tasks.': 'Выберите, куда переместить задачи из этого списка.',
     'Import isn’t available yet.': 'Импорт пока недоступен.',
@@ -574,6 +577,7 @@ export const ERRORS_RU: ErrorWords = {
     'a sprint from another project': 'Этот спринт из другого проекта.',
     'a task from another project': 'Эта задача из другого проекта.',
     'a folder from another project': 'Эта папка из другого проекта.',
+    'a copied comment keeps the words it was copied with': 'Скопированный комментарий сохраняет слова, с которыми его скопировали.',
     /* A tree that would not be one — migration 353. */
     'not a folder': 'Это не папка.',
     'a deleted folder': 'Эта папка удалена.',

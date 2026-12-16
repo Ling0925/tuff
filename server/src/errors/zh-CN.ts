@@ -377,6 +377,8 @@ export const ERRORS_ZH_CN: ErrorWords = {
     'Couldn’t move the task there. Try again.': '无法将任务移到那里，请重试。',
     'Couldn’t put the task there. Try again.': '无法将任务放到那里，请重试。',
     'The end date can’t be before the start date.': '结束日期不能早于开始日期。',
+    'A copied comment keeps the words it was copied with.': '复制的评论保留复制时的内容。',
+    'A task with more than 1,000 comments can’t be copied with them.': '评论超过 1,000 条的任务无法连同评论一起复制。',
     'Choose another list to move the tasks to.': '请选择另一个列表来移入这些任务。',
     'Choose where to move this list’s tasks.': '请选择此列表中的任务要移到哪里。',
     'Import isn’t available yet.': '暂不支持导入。',
@@ -516,6 +518,7 @@ export const ERRORS_ZH_CN: ErrorWords = {
     'a sprint from another project': '该迭代属于另一个项目。',
     'a task from another project': '该任务属于另一个项目。',
     'a folder from another project': '该文件夹属于另一个项目。',
+    'a copied comment keeps the words it was copied with': '复制的评论保留复制时的内容。',
     /* A tree that would not be one — migration 353. */
     'not a folder': '这不是文件夹。',
     'a deleted folder': '该文件夹已被删除。',

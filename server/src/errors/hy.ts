@@ -415,6 +415,9 @@ export const ERRORS_HY: ErrorWords = {
     'Couldn’t move the task there. Try again.': 'Չհաջողվեց տեղափոխել առաջադրանքն այնտեղ։ Նորից փորձեք։',
     'Couldn’t put the task there. Try again.': 'Չհաջողվեց տեղադրել առաջադրանքն այնտեղ։ Նորից փորձեք։',
     'The end date can’t be before the start date.': 'Ավարտի ամսաթիվը չի կարող լինել սկզբի ամսաթվից առաջ։',
+    'A copied comment keeps the words it was copied with.': 'Պատճենված մեկնաբանությունը պահպանում է այն բառերը, որոնցով պատճենվել է։',
+    'A task with more than 1,000 comments can’t be copied with them.':
+      '1000-ից ավելի մեկնաբանություն ունեցող առաջադրանքը չի կարող պատճենվել դրանց հետ։',
     'Choose another list to move the tasks to.': 'Ընտրեք այլ ցուցակ՝ առաջադրանքներն այնտեղ տեղափոխելու համար։',
     'Choose where to move this list’s tasks.': 'Ընտրեք, թե ուր տեղափոխել այս ցուցակի առաջադրանքները։',
     'Import isn’t available yet.': 'Ներմուծումը դեռ հասանելի չէ։',
@@ -563,6 +566,7 @@ export const ERRORS_HY: ErrorWords = {
     'a sprint from another project': 'այլ նախագծի սպրինտ',
     'a task from another project': 'այլ նախագծի առաջադրանք',
     'a folder from another project': 'այլ նախագծի թղթապանակ',
+    'a copied comment keeps the words it was copied with': 'Պատճենված մեկնաբանությունը պահպանում է այն բառերը, որոնցով պատճենվել է։',
     /* A tree that would not be one — migration 353. */
     'not a folder': 'թղթապանակ չէ',
     'a deleted folder': 'ջնջված թղթապանակ',

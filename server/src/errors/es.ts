@@ -422,6 +422,9 @@ export const ERRORS_ES: ErrorWords = {
     'Couldn’t move the task there. Try again.': 'No se pudo mover la tarea ahí. Inténtalo de nuevo.',
     'Couldn’t put the task there. Try again.': 'No se pudo poner la tarea ahí. Inténtalo de nuevo.',
     'The end date can’t be before the start date.': 'La fecha de fin no puede ser anterior a la fecha de inicio.',
+    'A copied comment keeps the words it was copied with.': 'Un comentario copiado conserva las palabras con las que se copió.',
+    'A task with more than 1,000 comments can’t be copied with them.':
+      'Una tarea con más de 1000 comentarios no se puede copiar con ellos.',
     'Choose another list to move the tasks to.': 'Elige otra lista a la que mover las tareas.',
     'Choose where to move this list’s tasks.': 'Elige adónde mover las tareas de esta lista.',
     'Import isn’t available yet.': 'La importación aún no está disponible.',
@@ -572,6 +575,7 @@ export const ERRORS_ES: ErrorWords = {
     'a sprint from another project': 'Ese sprint pertenece a otro proyecto.',
     'a task from another project': 'Esa tarea pertenece a otro proyecto.',
     'a folder from another project': 'Esa carpeta pertenece a otro proyecto.',
+    'a copied comment keeps the words it was copied with': 'Un comentario copiado conserva las palabras con las que se copió.',
     /* A tree that would not be one — migration 353. */
     'not a folder': 'Eso no es una carpeta.',
     'a deleted folder': 'Esa carpeta se ha eliminado.',

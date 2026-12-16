@@ -415,6 +415,9 @@ export const ERRORS_ID: ErrorWords = {
     'Couldn’t move the task there. Try again.': 'Tidak dapat memindahkan tugas ke sana. Coba lagi.',
     'Couldn’t put the task there. Try again.': 'Tidak dapat menempatkan tugas di sana. Coba lagi.',
     'The end date can’t be before the start date.': 'Tanggal selesai tidak boleh lebih awal dari tanggal mulai.',
+    'A copied comment keeps the words it was copied with.': 'Komentar yang disalin mempertahankan kata-kata saat disalin.',
+    'A task with more than 1,000 comments can’t be copied with them.':
+      'Tugas dengan lebih dari 1.000 komentar tidak dapat disalin bersama komentarnya.',
     'Choose another list to move the tasks to.': 'Pilih daftar lain untuk tujuan pemindahan tugas.',
     'Choose where to move this list’s tasks.': 'Pilih ke mana tugas di daftar ini dipindahkan.',
     'Import isn’t available yet.': 'Impor belum tersedia.',
@@ -565,6 +568,7 @@ export const ERRORS_ID: ErrorWords = {
     'a sprint from another project': 'Sprint itu milik proyek lain.',
     'a task from another project': 'Tugas itu milik proyek lain.',
     'a folder from another project': 'Folder itu milik proyek lain.',
+    'a copied comment keeps the words it was copied with': 'Komentar yang disalin mempertahankan kata-kata saat disalin.',
     /* A tree that would not be one — migration 353. */
     'not a folder': 'Itu bukan folder.',
     'a deleted folder': 'Folder itu sudah dihapus.',

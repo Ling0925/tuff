@@ -586,6 +586,9 @@ export const ERRORS_FR: Record<string, string> = {
   'Couldn’t move the task there. Try again.': 'Impossible de déplacer la tâche à cet endroit. Réessayez.',
   'Couldn’t put the task there. Try again.': 'Impossible de placer la tâche à cet endroit. Réessayez.',
   'The end date can’t be before the start date.': 'La date de fin ne peut pas être antérieure à la date de début.',
+  'A copied comment keeps the words it was copied with.': 'Un commentaire copié garde les mots avec lesquels il a été copié.',
+  'A task with more than 1,000 comments can’t be copied with them.':
+    'Une tâche de plus de 1 000 commentaires ne peut pas être copiée avec eux.',
   'Choose another list to move the tasks to.': 'Choisissez une autre liste où déplacer les tâches.',
   'Choose where to move this list’s tasks.': 'Choisissez où déplacer les tâches de cette liste.',
   'Import isn’t available yet.': 'L’importation n’est pas encore disponible.',
@@ -739,6 +742,7 @@ export const ERRORS_FR: Record<string, string> = {
   'a sprint from another project': 'Ce sprint appartient à un autre projet.',
   'a task from another project': 'Cette tâche appartient à un autre projet.',
   'a folder from another project': 'Ce dossier appartient à un autre projet.',
+  'a copied comment keeps the words it was copied with': 'Un commentaire copié garde les mots avec lesquels il a été copié.',
   /* A tree that would not be one — migration 353. */
   'not a folder': 'Ce n’est pas un dossier.',
   'a deleted folder': 'Ce dossier a été supprimé.',
@@ -1202,6 +1206,9 @@ export const ERRORS_PT: Record<string, string> = {
   'Couldn’t move the task there. Try again.': 'Não foi possível mover a tarefa para lá. Tente novamente.',
   'Couldn’t put the task there. Try again.': 'Não foi possível colocar a tarefa lá. Tente novamente.',
   'The end date can’t be before the start date.': 'A data de término não pode ser anterior à data de início.',
+  'A copied comment keeps the words it was copied with.': 'Um comentário copiado mantém as palavras com que foi copiado.',
+  'A task with more than 1,000 comments can’t be copied with them.':
+    'Uma tarefa com mais de 1.000 comentários não pode ser copiada com eles.',
   'Choose another list to move the tasks to.': 'Escolha outra lista para onde mover as tarefas.',
   'Choose where to move this list’s tasks.': 'Escolha para onde mover as tarefas desta lista.',
   'Import isn’t available yet.': 'A importação ainda não está disponível.',
@@ -1352,6 +1359,7 @@ export const ERRORS_PT: Record<string, string> = {
   'a sprint from another project': 'Esse sprint pertence a outro projeto.',
   'a task from another project': 'Essa tarefa pertence a outro projeto.',
   'a folder from another project': 'Essa pasta pertence a outro projeto.',
+  'a copied comment keeps the words it was copied with': 'Um comentário copiado mantém as palavras com que foi copiado.',
   /* A tree that would not be one — migration 353. */
   'not a folder': 'Isso não é uma pasta.',
   'a deleted folder': 'Essa pasta foi excluída.',

@@ -381,6 +381,8 @@ export const ERRORS_ZH_TW: ErrorWords = {
     'Couldn’t move the task there. Try again.': '無法將任務移到那裡，請再試一次。',
     'Couldn’t put the task there. Try again.': '無法將任務放到那裡，請再試一次。',
     'The end date can’t be before the start date.': '結束日期不能早於開始日期。',
+    'A copied comment keeps the words it was copied with.': '複製的留言會保留複製時的內容。',
+    'A task with more than 1,000 comments can’t be copied with them.': '留言超過 1,000 則的工作無法連同留言一起複製。',
     'Choose another list to move the tasks to.': '請選擇另一個清單來移入這些任務。',
     'Choose where to move this list’s tasks.': '請選擇這個清單中的任務要移到哪裡。',
     'Import isn’t available yet.': '目前尚不支援匯入。',
@@ -521,6 +523,7 @@ export const ERRORS_ZH_TW: ErrorWords = {
     'a sprint from another project': '這個衝刺屬於另一個專案。',
     'a task from another project': '這個任務屬於另一個專案。',
     'a folder from another project': '這個資料夾屬於另一個專案。',
+    'a copied comment keeps the words it was copied with': '複製的留言會保留複製時的內容。',
     /* A tree that would not be one — migration 353. */
     'not a folder': '這不是資料夾。',
     'a deleted folder': '這個資料夾已被刪除。',
