@@ -1109,7 +1109,10 @@ filled from the name by a trigger when nothing supplies one — chosen, like
 the key, against every project in the workspace, those in the bin and those
 the maker is not on included, so a name taken by one of them steps aside to
 `website-2` and `WEB2` rather than failing (migration 100) — and **stable** —
-renaming a project does not move it. A slug worked out from the name every
+renaming a project does not move it. The name is put in plain letters
+first, `latinise()`: Cyrillic transliterated, and a Latin letter with a mark
+as the letter under it — `Yazılım ve Altyapı` is `yazilim-ve-altyapi`, `YAZ`
+(migrations 052 and 501). A slug worked out from the name every
 time it is read is not an address but a rendering of a name, and every link
 anybody sent would break the first time somebody fixed a typo in a title. Eleven
 names are refused, because they are the app's own screens at that level:
