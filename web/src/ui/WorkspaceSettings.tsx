@@ -11,6 +11,7 @@ import { pictureFor } from '../data/picture.js'
 import { Icon } from './glyphs.jsx'
 import { Button, Dialog, Hairline, InboxCode, Panel, MARK_SAID, PROJECT_MARKS, SectionHead, Select, quietLook, notALogin } from './kit.jsx'
 import { WorkspaceMark } from './WorkspaceMark.jsx'
+import { isIme } from './kit/ime.js'
 
 /**
  * The workspace's own settings page, the parts that are not the edition's
@@ -147,7 +148,7 @@ export function Identity({ look, onChanged }: { look: Look; onChanged: () => Pro
               style={{ letterSpacing: 'var(--track-title)' }}
               value={name}
               onChange={(e) => setName(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+              onKeyDown={(e) => !isIme(e) && e.key === 'Enter' && e.currentTarget.blur()}
               // Read from the field rather than from state: leaving it in the
               // same tick as the last keystroke sends what was there before.
               onBlur={(e) => {

@@ -3,10 +3,14 @@ import { PersonDoorsContext } from './PersonCard.jsx'
 import { CHAT } from '../words/chat.js'
 import { FEEDBACK } from '../words/feedback.js'
 import { underWay, workingAgent } from '../data/agentWorking.js'
-import { FACTS, HEADS, LOCALE, MAKE, MORE, SAYS, dayMonthLong } from '../data/words.js'
+import { FACTS, HEADS, MAKE, MORE, SAYS, dayMonthLong, dayFirst, numericDay, dayTime } from '../data/words.js'
 import { TASK_DETAIL as W } from '../words/taskDetail.js'
 import type { Changed, TaskData } from './tasks/useTaskData.js'
 import { takenBy, type Task as Row } from './tasks/model.jsx'
+import { turnedVote, type Voted } from './Votes.jsx'
+import { AddReaction, ReactionPills, reactedBy, turned, type Reaction } from './Reactions.jsx'
+import { isVote, reactionsOn } from './taskDetail/reactions.js'
+import { used } from '../data/frequent.js'
 import { Waiting, waitingSaid } from './tasks/waiting.jsx'
 import { severalIn } from '../data/several.js'
 import { type PullOnTask, datesInOrder, excerptOf } from '@tracker/shared-schema'
@@ -14,6 +18,8 @@ import { GITHUB } from '../words/github.js'
 import { DOC_TEMPLATE } from '../words/docTemplates.js'
 import { saveAsTemplate } from '../data/taskTemplates.js'
 import { PullsOnTask } from './Github.jsx'
+import { ChangesOnTask } from './Forge.jsx'
+import type { ChangeOnTask } from '@tracker/shared-schema'
 import { api, isGone, untilAnswered } from '../data/api.js'
 import { dropWorking, readWorking, useWorkingOn } from '../data/working.js'
 import { onABoard } from '../data/boardApi.js'
@@ -43,6 +49,7 @@ import {
   type Label,
   type Placed,
   AgentDoing,
+  isIme,
 } from './kit.jsx'
 import { Icon } from './glyphs.jsx'
 import { plain } from '../data/doc.js'
@@ -90,6 +97,17 @@ export { RoundFace, Round, Fact } from './taskDetail/aside.jsx'
 /** The list behind the task's screen, as the screen writes through it. */
 export type Behind = Pick<TaskData, 'write' | 'lay' | 'takeOff' | 'settle'>
 
+/**
+ * A sub-task's due day, short: `14.12` where the locale puts the day first,
+ * as it always read; the locale's own numbers where the month comes first —
+ * `12. 14.`, `12/14` — so Korean and Chinese do not read it backwards
+ * (`docs/specs/languages.md`, "Grammar").
+ */
+function subDue(on: string): string {
+  const d = new Date(Number(on.slice(0, 4)), Number(on.slice(5, 7)) - 1, Number(on.slice(8, 10)))
+  return dayFirst ? `${on.slice(8, 10)}.${on.slice(5, 7)}` : numericDay(d)
+}
+
 /*
  * A change to the task as its row in the list says it: the body is not on
  * a row, the first of whoever it is given to is, and a move is a decision
@@ -135,6 +153,7 @@ export function TaskDetail({
   canDelete,
   canMake = false,
   canRemind = false,
+  canVote = false,
   meId,
   lists,
   triageStart,
@@ -175,6 +194,8 @@ export function TaskDetail({
   canMake?: boolean
   /** `task.remind` — a reminder for yourself on it. */
   canRemind?: boolean
+  /** `task.vote` — a 👍 on it. */
+  canVote?: boolean
   meId: string
   /** Where this task can be, which is the whole of its status. */
   lists: Placed[]
@@ -228,6 +249,7 @@ export function TaskDetail({
   const [steps, setSteps] = useState<Step[]>(() => recall<Read>(`task:${taskId}`)?.steps ?? [])
   const [pulls, setPulls] = useState<PullOnTask[]>(() => recall<Read>(`task:${taskId}`)?.github?.pulls ?? [])
   const [issue, setIssue] = useState(() => recall<Read>(`task:${taskId}`)?.github?.issue ?? null)
+  const [changes, setChanges] = useState<ChangeOnTask[]>(() => recall<Read>(`task:${taskId}`)?.forge?.changes ?? [])
   const [asked, setAsked] = useState(() => recall<Read>(`task:${taskId}`)?.feedback ?? null)
   /* The tab says which task, as Linear's does: `ACM-41 Homepage hero`.
      `docs/specs/window-title.md`. */
@@ -423,6 +445,41 @@ export function TaskDetail({
   /* The search for what it waits on, when the button beside Add a sub-task
      opened it. */
   const [blocking, setBlocking] = useState(false)
+  /*
+   * Its reactions. The 👍 is its vote, so
+   * it goes the vote's way: through the list's own write, so the row behind
+   * says the same count at once, and back if the server refuses. Every
+   * other emoji is the screen's guess at once, sent in the order pressed;
+   * the project's socket brings the read that settles it.
+   */
+  const reacting = useRef<Promise<unknown>>(Promise.resolve())
+  const react = (emoji: string, on: boolean) => {
+    if (!task) return
+    const id = task.id
+    if (on) used(emoji)
+    if (isVote(emoji)) {
+      if (!canVote) return
+      const had = turnedVote(task, meId, '', task.voter_ids?.includes(meId) ?? false)
+      const meName = people.find((p) => p.actor_id === meId)?.name ?? ''
+      const next = turnedVote(task, meId, meName, on)
+      setTask((t) => (t && t.id === id ? { ...t, ...next } : t))
+      behind
+        .write(id, next, () => api<Changed & Voted>(`/tasks/${id}/vote`, { method: on ? 'PUT' : 'DELETE' }))
+        .then((v) => {
+          if (typeof v.votes === 'number')
+            setTask((t) =>
+              t && t.id === id ? { ...t, votes: v.votes ?? 0, voter_ids: v.voter_ids ?? [], voter_names: v.voter_names ?? [] } : t,
+            )
+        })
+        .catch(() => setTask((t) => (t && t.id === id ? { ...t, ...had } : t)))
+      return
+    }
+    const had = task.reactions ?? []
+    setTask((t) => (t && t.id === id ? { ...t, reactions: turned(t.reactions ?? [], emoji, meId, on) } : t))
+    reacting.current = reacting.current
+      .then(() => api(`/tasks/${id}/reactions/${encodeURIComponent(emoji)}`, { method: on ? 'PUT' : 'DELETE' }))
+      .catch(() => setTask((t) => (t && t.id === id ? { ...t, reactions: had } : t)))
+  }
   let [aside, setAsideState] = useState<'history' | 'time' | null>(readAside)
   const setAside = (to: 'history' | 'time' | null) => {
     /* The press is what the column's slide answers — not the task arriving
@@ -568,6 +625,7 @@ export function TaskDetail({
     setSteps(r.steps)
     setPulls(r.github?.pulls ?? [])
     setIssue(r.github?.issue ?? null)
+    setChanges(r.forge?.changes ?? [])
     setAsked(r.feedback ?? null)
     setComments(r.comments)
     setCommentsCut(Boolean(r.comments_earlier))
@@ -708,6 +766,7 @@ export function TaskDetail({
     setSteps(had?.steps ?? [])
     setPulls(had?.github?.pulls ?? [])
     setIssue(had?.github?.issue ?? null)
+    setChanges(had?.forge?.changes ?? [])
     setAsked(had?.feedback ?? null)
     setComments(had?.comments ?? [])
     setCommentsCut(Boolean(had?.comments_earlier))
@@ -932,6 +991,30 @@ export function TaskDetail({
   if (!task || !whole) return null
 
   const assigned = whoOf(task)
+  /*
+   * Its reactions, the 👍 among them being its votes, drawn by the pills a
+   * comment's are, then the face that adds one — small at the end of them
+   * once there are some, as a comment's.
+   * A board's link reads them and adds none.
+   */
+  const reactionsHere = reactionsOn(task)
+  const mayReact = !onABoard()
+  const reactedNamed = (r: Reaction) =>
+    reactedBy(r.actors, meId, (id, at) => r.names?.[at] || people.find((p) => p.actor_id === id)?.name || CHAT.someone)
+  const pickReaction = (e: string) => react(e, !reactionsHere.find((r) => r.emoji === e)?.actors.includes(meId))
+  const reactionRow =
+    reactionsHere.length > 0 ? (
+      <ReactionPills
+        inRow
+        reactions={reactionsHere}
+        meId={meId}
+        named={reactedNamed}
+        onReact={(e, on) => mayReact && react(e, on)}
+        add={mayReact ? <AddReaction testId="task-add-reaction-more" small onPick={pickReaction} /> : null}
+      />
+    ) : mayReact ? (
+      <AddReaction testId="task-add-reaction" small={false} onPick={pickReaction} />
+    ) : null
   /* The first agent it is given to, to talk to without leaving it. */
   /* Who a message beside the task goes to: an agent on it first, as it
      always was — it is the one asked about its work — and otherwise
@@ -1273,7 +1356,7 @@ export function TaskDetail({
                                     {
                                       heading: HEADS.comments,
                                       items: comments.map((c) => ({
-                                        head: `${c.author_name}, ${new Date(c.created_at).toLocaleString(LOCALE, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}`,
+                                        head: `${c.author_name}, ${dayTime(new Date(c.created_at))}`,
                                         text: plain(c.body),
                                       })),
                                     },
@@ -1416,7 +1499,7 @@ export function TaskDetail({
                Not while a word is still being composed: Enter there accepts
                the composition. */
                 onKeyDown={(e) => {
-                  if (e.nativeEvent.isComposing) return
+                  if (isIme(e)) return
                   if (e.key === 'Enter' || e.key === 'ArrowDown') {
                     e.preventDefault()
                     // Leaving the title saves it, as any blur does.
@@ -1810,10 +1893,45 @@ export function TaskDetail({
           itself about what these are. They are tasks inside a task; that is
           what they are called.
         */}
+            {/* On a part, or on a board's link, there is no section of parts:
+                its reactions stand on their own in the same place. */}
+            {((task.ancestors?.length ?? 0) > 0 || onABoard()) && (reactionsHere.length > 0 || mayReact) && (
+              <div data-task-actions className="flex shrink-0 flex-wrap items-center gap-2">
+                {reactionRow}
+              </div>
+            )}
             {/* Not on a part: a part cannot have parts — the database refuses
             it — so offering to add one was a button that could only fail. */}
             {(task.ancestors?.length ?? 0) === 0 && !onABoard() && (
               <section className="flex shrink-0 flex-col gap-3">
+                {/* Under the description: the two things to add there side by
+                    side, then its reactions and the face that adds one — one
+                    row, wrapping as it needs. */}
+                <div data-task-actions className="flex flex-wrap items-center gap-2">
+                  {canWrite && steps.length === 0 && !adding && (
+                    <button
+                      type="button"
+                      data-testid="add-subtask"
+                      onClick={() => setAdding(true)}
+                      className="flex h-8 items-center gap-2 rounded-[var(--r-row)] bg-[var(--track)] pr-3 pl-2 text-base transition-colors mouse:hover:bg-[var(--badge)] text-ink-2"
+                    >
+                      <Icon name="plusThin" size={16} />
+                      {MORE.addSubTask}
+                    </button>
+                  )}
+                  {canWrite && steps.length === 0 && (task.blocked_by ?? []).length === 0 && !blocking && (
+                    <button
+                      type="button"
+                      data-testid="add-blocker"
+                      onClick={() => setBlocking(true)}
+                      className="flex h-8 items-center gap-2 rounded-[var(--r-row)] bg-[var(--track)] pr-3 pl-2 text-base transition-colors mouse:hover:bg-[var(--badge)] text-ink-2"
+                    >
+                      <Icon name="wait" size={16} />
+                      {W.addBlocker}
+                    </button>
+                  )}
+                  {reactionRow}
+                </div>
                 {/* With parts already, the way to add one more is beside the
               heading that names them, not a second button under the list. */}
                 {steps.length > 0 && (
@@ -1869,11 +1987,7 @@ export function TaskDetail({
                           >
                             {s.title}
                           </button>
-                          {s.due_on && (
-                            <span className="shrink-0 text-base tabular-nums text-ink-3">
-                              {s.due_on.slice(8, 10)}.{s.due_on.slice(5, 7)}
-                            </span>
-                          )}
+                          {s.due_on && <span className="shrink-0 text-base tabular-nums text-ink-3">{subDue(s.due_on)}</span>}
                           {whoOf(s).map((id) => (
                             <Avatar
                               key={id}
@@ -1887,34 +2001,6 @@ export function TaskDetail({
                       </div>
                     ))}
                   </Panel>
-                )}
-                {/* Nothing under the description yet: the two things to add
-                    there sit side by side, one row, not one above the other. */}
-                {canWrite && steps.length === 0 && (!adding || ((task.blocked_by ?? []).length === 0 && !blocking)) && (
-                  <div className="flex flex-wrap gap-2">
-                    {!adding && (
-                      <button
-                        type="button"
-                        data-testid="add-subtask"
-                        onClick={() => setAdding(true)}
-                        className="flex h-8 items-center gap-2 rounded-[var(--r-row)] bg-[var(--track)] pr-3 pl-2 text-base transition-colors mouse:hover:bg-[var(--badge)] text-ink-2"
-                      >
-                        <Icon name="plusThin" size={16} />
-                        {MORE.addSubTask}
-                      </button>
-                    )}
-                    {(task.blocked_by ?? []).length === 0 && !blocking && (
-                      <button
-                        type="button"
-                        data-testid="add-blocker"
-                        onClick={() => setBlocking(true)}
-                        className="flex h-8 items-center gap-2 rounded-[var(--r-row)] bg-[var(--track)] pr-3 pl-2 text-base transition-colors mouse:hover:bg-[var(--badge)] text-ink-2"
-                      >
-                        <Icon name="wait" size={16} />
-                        {W.addBlocker}
-                      </button>
-                    )}
-                  </div>
                 )}
                 {canWrite && (
                   <NewSubtask
@@ -1982,6 +2068,8 @@ export function TaskDetail({
 
             {/* What GitHub says about it, above what people say about it. */}
             <PullsOnTask pulls={pulls} issue={issue} taskId={taskId} canMerge={canMerge} onMerged={load} />
+            {/* And what GitLab or Gitea says. */}
+            <ChangesOnTask changes={changes} />
 
             <Discussion
               title={HEADS.comments}

@@ -48,13 +48,14 @@ export const site = [
   '/compare/*',
   '/alternatives/*',
   '/for/*',
+  /* The free tools. */
+  '/tools',
+  '/tools/*',
   '/privacy',
   '/terms',
   '/refunds',
-  '/fr',
-  '/fr/*',
-  '/pt',
-  '/pt/*',
+  /* The site in each of its other languages — `docs/specs/languages.md`, "The public site". */
+  ...['fr', 'pt', 'es', 'it', 'ru', 'uk', 'tr', 'id', 'ko', 'zh-CN', 'zh-TW', 'hy'].flatMap((t) => [`/${t}`, `/${t}/*`]),
   '/signin',
   '/signup',
   '/forgot',

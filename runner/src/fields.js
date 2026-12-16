@@ -5,9 +5,20 @@
  * UUID, a handle only if it is a handle, a link only if it is on the
  * server's own address. Anything else is dropped.
  */
+import { isAbsolute } from 'node:path'
 import { allowedKinds, claudeRules, codexLockSet, hookSettings, promptLine } from './approvals.js'
 import { flat, isLocalHost, isUuid, sessionId } from './basics.js'
 import { PROGRAM_ENV, uploadWord } from './upload.js'
+
+/**
+ * A whole path on this machine, as its system writes one: `/…`, and on
+ * Windows `C:\…` or `\\server\…` too. Only paths the runner made or checked
+ * reach a command line through it, and never one with a NUL or a line break.
+ * `abs` is the platform's `isAbsolute`, given in a test as `path.win32`'s.
+ */
+export function fullPath(p, abs = isAbsolute) {
+  return typeof p === 'string' && abs(p) && !/[\0\n\r]/.test(p)
+}
 
 export { flat, isLocalHost, isUuid, sessionId }
 
@@ -579,8 +590,8 @@ export function argv(
   const m = modelId(model)
   const e = EFFORT[cli]?.[thinking(effort)] ?? null
   /* More folders, from the Mac app: absolute paths the runner has checked
-     (`run.js`, `folders`). One beginning with anything but `/` is not one. */
-  const more = dirs.filter((d) => typeof d === 'string' && d.startsWith('/') && !/[\0\n\r]/.test(d)).map((d) => `--add-dir=${d}`)
+     (`run.js`, `folders`). One that is not a whole path is not one. */
+  const more = dirs.filter((d) => fullPath(d)).map((d) => `--add-dir=${d}`)
   if (cli === 'claude') {
     /* `--mcp-config`, `--allowedTools` and `--disallowedTools` take
        several values, so each is written `--flag=value`, as one argument,
@@ -706,8 +717,8 @@ export function argv(
        permission rules that deny the person's own servers that reach
        this Tuff (`agySettings`). Both are absolute paths under the
        temporary directory; neither is anything the server sent. */
-    const room = typeof workspace === 'string' && workspace.startsWith('/') ? [`--add-dir=${workspace}`] : []
-    const rules = typeof settings === 'string' && settings.startsWith('/') ? [`--settings=${settings}`] : []
+    const room = fullPath(workspace) ? [`--add-dir=${workspace}`] : []
+    const rules = fullPath(settings) ? [`--settings=${settings}`] : []
     /* `--disable-slash-commands`: a `/word` in the prompt is never a
        command or a skill (the prompt begins with fixed words anyway). */
     return [

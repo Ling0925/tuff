@@ -5,7 +5,7 @@ import { Editor, type EditorHandle } from './Editor.jsx'
 import { DropHere, useDropFiles } from './DropFiles.jsx'
 import { EDITOR } from '../words/editor.js'
 import { Discussion, type Comment } from './Comments.jsx'
-import { Avatar, Button, MentionedIn, Popover, Toolbar, readLinks, notALogin } from './kit.jsx'
+import { Avatar, Button, MentionedIn, Popover, Toolbar, readLinks, notALogin, isIme } from './kit.jsx'
 import { recall, remember } from '../data/memory.js'
 import { Round, RoundFace } from './TaskDetail.jsx'
 import { Icon } from './glyphs.jsx'
@@ -529,7 +529,7 @@ export function PostDetail({
               /* Enter or down at the end goes into the words, as in a
                  document; a title is one line of thought however it wraps. */
               onKeyDown={(e) => {
-                if (e.nativeEvent.isComposing) return
+                if (isIme(e)) return
                 if (e.key === 'Enter' || e.key === 'ArrowDown') {
                   e.preventDefault()
                   into.current?.enter()

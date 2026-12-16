@@ -1,3 +1,4 @@
+import { grammarOf } from './grammar.js'
 import { now } from './words.js'
 
 /**
@@ -27,16 +28,15 @@ export function asHours(minutes: number): string {
     return m ? `${h}\u00a0h\u00a0${String(m).padStart(2, '0')}` : `${h}\u00a0h`
   }
   if (now === 'pt') {
-    if (!h) return `${m} min`
-    return m ? `${h} h ${m} min` : `${h} h`
+    if (!h) return `${m}\u00a0min`
+    return m ? `${h}\u00a0h\u00a0${m}\u00a0min` : `${h}\u00a0h`
   }
-  if (now === 'zh') {
-    if (!h) return `${m} 分钟`
-    return m ? `${h} 小时 ${m} 分钟` : `${h} 小时`
-  }
-  if (!h) return `${m}m`
-  return m ? `${h}h ${m}m` : `${h}h`
+  if (now === 'en') return h ? (m ? `${h}h ${m}m` : `${h}h`) : `${m}m`
+  /* Every language since, as CLDR's short units write it: `1 h 30 min`, `1 ч 30 мин`, `1시간 30분`. */
+  return grammar.duration(minutes)
 }
+
+const grammar = grammarOf(now)
 
 /* Today, where the person is: an hour logged at half past midnight in Paris
    belongs to the day it was logged on. */

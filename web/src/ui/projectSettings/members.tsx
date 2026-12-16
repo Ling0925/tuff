@@ -6,6 +6,7 @@ import { Icon } from '../icons.jsx'
 import { usePhone, Popover, Hairline, Fluid, Avatar, agentLabel, findField } from '../kit.jsx'
 import { type Person, type Member } from '../ProjectSettings.jsx'
 import { Rights } from './rights.jsx'
+import { isIme } from '../kit/ime.js'
 
 /**
  * One person on the project.
@@ -62,6 +63,7 @@ export function AddMember({ offered, onPick }: { offered: Person[]; onPick: (who
                 value={typed}
                 onChange={(e) => setTyped(e.target.value)}
                 onKeyDown={(e) => {
+                  if (isIme(e)) return
                   /* Enter takes the only one left. */
                   if (e.key === 'Enter' && rows.length === 1 && rows[0]) {
                     e.preventDefault()

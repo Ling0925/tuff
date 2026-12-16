@@ -7,6 +7,7 @@ import { Icon } from '../glyphs.jsx'
 import { Glass } from '../Glass.jsx'
 import { Button, Hairline, Over, Fluid, Panel, Switch, inWindow } from '../kit.jsx'
 import { writtenMoment } from '../RemindMe.jsx'
+import { isIme } from '../kit/ime.js'
 
 /**
  * A task that runs its agent at a time.
@@ -176,6 +177,7 @@ export function SchedulePick({
                   keep({ time, ...(at?.hours ? { hours: at.hours } : {}) })
                 }}
                 onKeyDown={(e) => {
+                  if (isIme(e)) return
                   /* Enter is a press: it saves what the field says. */
                   if (e.key !== 'Enter' || time === at?.time) return
                   typed.current = false

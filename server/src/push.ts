@@ -19,7 +19,8 @@ import { env } from './env.js'
 import { edition } from './edition.js'
 import { apnsConfigured, countToPhone, phones, sendToPhone, type Post } from './apns.js'
 import { fcmConfigured, sendToAndroid, type Send } from './fcm.js'
-import { languageFor, say, type Language } from './words.js'
+import { languageFor, type Tongue } from './words.js'
+import { sentIn } from './sent/index.js'
 import { freshPushKey, keptSubject, vapidPair, type VapidPair } from './pushKey.js'
 import { publish } from './realtime.js'
 import { fitted, jsonBytes } from './pushSize.js'
@@ -258,30 +259,9 @@ export type Due = {
   what?: string | null
 }
 
-/* Why, in the words of whoever it is for. A task
-   is feminine, which is what is given to somebody. */
-const WHY_SAID = {
-  mentioned: ['Mentioned you', 'Vous a mentionné', 'Mencionou você'],
-  assigned: ['Assigned to you', 'Vous a été attribuée', 'Atribuída a você'],
-  subscribed: ['New activity', 'Nouvelle activité', 'Nova atividade'],
-  messaged: ['Sent you a message', 'Vous a envoyé un message', 'Enviou uma mensagem para você'],
-  joined: ['Accepted your invitation', 'A accepté votre invitation', 'Aceitou seu convite'],
-  posted: ['New announcement', 'Nouvelle annonce', 'Novo comunicado'],
-  replied: ['Replied in a thread', 'A répondu dans un fil de discussion', 'Respondeu em um tópico'],
-  due: ['Due soon', 'Échéance proche', 'Prazo próximo'],
-  added: ['Added you to a project', 'Vous a ajouté à un projet', 'Adicionou você a um projeto'],
-  shared: ['Shared a document with you', 'A partagé un document avec vous', 'Compartilhou um documento com você'],
-  reminder: ['Reminder', 'Rappel', 'Lembrete'],
-  unblocked: ['Ready to start', 'Prête à commencer', 'Pronta para começar'],
-  asked: ['Asked you a question', 'Vous pose une question', 'Fez uma pergunta para você'],
-  unsent: ['Message not sent', 'Message non envoyé', 'Mensagem não enviada'],
-  deploy_failed: ['Deploy failed', 'Échec du déploiement', 'Falha no deploy'],
-  signed_in: ['New sign-in', 'Nouvelle connexion', 'Novo login'],
-  /* What stands in for a title there is none of. */
-  aMessage: ['A message', 'Un message', 'Uma mensagem'],
-  something: ['Something', 'Sans titre', 'Sem título'],
-} as const satisfies Record<Due['reason'] | 'aMessage' | 'something', readonly [string, string, string]>
-const why = (language: Language) => say<Record<keyof typeof WHY_SAID, string>>(WHY_SAID, language)
+/* Why, in the words of whoever it is for: a push's
+   body where it has no line of its own (`sent/said.ts`, `why`). */
+export const why = (language: Tongue) => sentIn(language).why
 
 /**
  * The title of the thing and where it is — and not what anybody said.
@@ -322,7 +302,7 @@ async function stillSees(d: Due): Promise<boolean> {
  * `language` is the reader's, which is who `d.actor_id` is; asked for when
  * not given. The digest, writing ten of these to one person, says it once.
  */
-export async function about(d: Due, language?: Language): Promise<Told | null> {
+export async function about(d: Due, language?: Tongue): Promise<Told | null> {
   const WHY = why(language ?? (await languageFor(d.actor_id)))
   /* Somebody who followed your invitation: their name, and their page —
      read as the person told, so somebody gone from the workspace since

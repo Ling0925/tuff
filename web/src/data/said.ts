@@ -9,9 +9,10 @@
  */
 import { LABEL } from './tools.js'
 import { asHours } from './hours.js'
-import { dayMonth, CLOCK, now as tongue } from './words.js'
+import { dayMonth, time } from './words.js'
 import { PRIORITY_SAID, type Priority } from '../ui/kit.jsx'
 import { ALONE, DETAIL, DONE, SAID as WORDS, VERBS } from '../words/said.js'
+import { FORK } from './forkWords.js'
 import { recall } from './memory.js'
 import type { Repeat } from '@tracker/shared-schema'
 import { repeatSaid } from '../words/repeat.js'
@@ -69,7 +70,7 @@ const SAID = DONE
  */
 export function verb(e: Event): string {
   const id = which(e)
-  return VERBS[id as keyof typeof VERBS] ?? SAID[id] ?? e.action.replace(/\./g, ' ')
+  return VERBS[id as keyof typeof VERBS] ?? SAID[id] ?? FORK[id as 'task.move' | 'task.moved'] ?? e.action.replace(/\./g, ' ')
 }
 
 /**
@@ -256,7 +257,7 @@ export function day(iso: string): string {
 }
 
 /** The hour, because a page about what happened is read with a clock. */
-export const clock = (iso: string) => new Date(iso).toLocaleTimeString(CLOCK, { hour: 'numeric', minute: '2-digit' })
+export const clock = (iso: string) => time(new Date(iso))
 
 /**
  * The verb for a line that does not name what it happened to.
@@ -276,11 +277,8 @@ export const clock = (iso: string) => new Date(iso).toLocaleTimeString(CLOCK, { 
  */
 export function verbAlone(e: Event): string {
   const alone = ALONE[which(e)]
-  /* French agrees with the thing: a task and an announcement are feminine,
-     a document masculine. Portuguese too, except that an announcement —
-     o comunicado — is masculine there. */
-  const feminine = e.object_type === 'task' || (e.object_type === 'post' && tongue !== 'pt')
-  return alone ? alone[feminine ? 1 : 0] : verb(e)
+  /* A language that agrees says which things are feminine in it — `SAID.feminine`. */
+  return alone ? alone[WORDS.feminine(e.object_type ?? '') ? 1 : 0] : verb(e)
 }
 
 /**

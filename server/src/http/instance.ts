@@ -6,10 +6,12 @@ import { allow, type AuthContext } from '../auth/context.js'
 import { asksOf, byInbox, codeFromInbox, emailOf, itIsThem } from '../auth/address.js'
 import { letter, mailOn, mailSetup, send } from '../mail.js'
 import { clearMail, mailChanged, MailInput, refusalBody, saveMail } from './mailSettings.js'
-import { heard, languageFor, say } from '../words.js'
+import { heard, languageFor } from '../words.js'
+import { sentIn } from '../sent/index.js'
 import { reask, spendOn } from './limits.js'
 import { origin } from './access.js'
 import { serverVersion } from '../updates.js'
+import { healthOf } from '../instanceHealth.js'
 
 /*
  * Your own server's owner screen, `/:ws/instance`.
@@ -142,6 +144,24 @@ instanceApi.delete('/instance/update', async (c) => {
 })
 
 /*
+ * Whether the server is working. The
+ * worker's last beat, a probe of the file storage that deletes what it
+ * wrote, `APP_URL` against the origin the page sends, and whether the
+ * database is up to date with this build. The socket is the browser's to
+ * check. Thirty a quarter of an hour: the probe writes to a bucket.
+ */
+instanceApi.get('/instance/health', async (c) => {
+  const ctx = c.get('ctx')
+  if (mayNot(ctx)) return c.json(hidden, 404)
+  if (!(await spendOn(`instance-health:${ctx.actorId}`, 30, 900))) {
+    return c.json({ error: { code: 'rate_limited', message: 'Too many attempts. Try again in a few minutes.' } }, 429)
+  }
+  const opened = c.req.query('origin')?.slice(0, 2048)
+  const h = await healthOf(ctx.actorId, ctx.workspaceId, opened)
+  return h ? c.json(h) : c.json(hidden, 404)
+})
+
+/*
  * A letter to the owner who pressed, and nobody else: the address is the
  * account's own, never one typed here, so this cannot be made to mail a
  * stranger. Five a quarter of an hour.
@@ -155,19 +175,7 @@ instanceApi.post('/instance/test-letter', async (c) => {
   const { email } = await emailOf(ctx.actorId)
   if (!email) return c.json({ error: { code: 'invalid', message: 'Your account has no email.' } }, 400)
   const language = await languageFor(ctx.actorId, heard(c))
-  const w = say(
-    {
-      subject: ['A test letter from Tuff', 'Un e-mail de test de Tuff', 'Um e-mail de teste do Tuff', '来自 Tuff 的测试邮件'],
-      line: [
-        'Mail from your Tuff server works. You asked for this letter in Server settings.',
-        'L’envoi d’e-mails de votre serveur Tuff fonctionne. Vous avez demandé cet e-mail depuis les paramètres du serveur.',
-        'O envio de e-mails do seu servidor Tuff funciona. Você pediu este e-mail nas configurações do servidor.',
-        '你的 Tuff 服务器可以正常发送邮件。你在服务器设置中请求了这封邮件。',
-      ],
-      open: ['Open Tuff', 'Ouvrir Tuff', 'Abrir o Tuff', '打开 Tuff'],
-    },
-    language,
-  )
+  const w = sentIn(language).instanceTest
   const sent = await send({ to: email, subject: w.subject, ...letter([w.line], { label: w.open, url: origin(c) }, language) })
   return c.json({ sent, mail: await mailOn() })
 })

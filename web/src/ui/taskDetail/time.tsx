@@ -7,6 +7,7 @@ import { Icon } from '../glyphs.jsx'
 import { today, asHours } from '../../data/hours.js'
 import { asTokens, asDollars, sumOf } from '../../data/spend.js'
 import { type AiSpent, type Spent } from './model.js'
+import { isIme } from '../kit/ime.js'
 
 /**
  * Enough to answer "why is this like this", not enough to be the screen.
@@ -291,6 +292,7 @@ function NoteField({ note, onSave }: { note: string | null; onSave: (note: strin
       maxLength={1000}
       onChange={(ev) => setText(ev.target.value)}
       onKeyDown={(ev) => {
+        if (isIme(ev)) return
         if (ev.key === 'Enter') ev.currentTarget.blur()
         if (ev.key === 'Escape') {
           ev.stopPropagation()

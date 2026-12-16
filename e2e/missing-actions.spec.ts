@@ -3,7 +3,7 @@ import { add, login, make, NEEDS_MAIL, openProject, openSettings, withoutMail } 
 
 test('a webhook is turned off and on, sent only the events picked, tested, and deleted after asking', async ({ page }) => {
   await login(page)
-  await openSettings(page)
+  await openSettings(page, 'integrations')
   const url = `https://example.com/hook-${Date.now()}`
   await page.getByTestId('create-new-webhook').click()
   await page.getByTestId('draft-new-webhook').fill(url)
@@ -63,6 +63,7 @@ test('an agent is renamed on its page and given a new token there, shown once', 
   const asked = page.getByTestId('agent-connect')
   const name = `Typo bot ${Date.now()}`
   await asked.getByTestId('agent-name').fill(name)
+  await asked.getByTestId('agent-connect-next').click()
   await asked.locator('[data-agent-project]').filter({ hasText: 'Website' }).click()
   await asked.getByTestId('agent-connect-go').click()
   const first = (await page.getByTestId('agent-made').getByTestId('agent-token').innerText()).trim()

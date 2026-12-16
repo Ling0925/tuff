@@ -1,7 +1,8 @@
 import { workingAgent, underWay } from '../../data/agentWorking.js'
 import { Status, LabelChip, PriorityPick, DuePick, WhoPick, whoOf, AgentDoing } from '../kit.jsx'
 import { near } from '../TaskDetail.jsx'
-import { type Task, short, given } from './model.jsx'
+import { type Task, short, given, votesOf } from './model.jsx'
+import { VotePill } from '../Votes.jsx'
 import { soon } from './view.jsx'
 import { Waiting, waitingSaid } from './waiting.jsx'
 import { Icon } from '../glyphs.jsx'
@@ -29,6 +30,10 @@ export function rowRenderer({
   patch,
   move,
   setPriority,
+  vote,
+  meId,
+  canVote,
+  votesShown,
   taken,
   setTaken,
   today,
@@ -43,9 +48,14 @@ export function rowRenderer({
   at,
   setAt,
   take,
-}: Pick<TasksProps, 'projectId' | 'projectKey' | 'canWrite'> &
-  Pick<TaskData, 'phone' | 'drawn' | 'setOpen' | 'people' | 'lists' | 'cycles' | 'patch' | 'move' | 'setPriority'> &
-  Pick<BoardMoves, 'taken' | 'setTaken'> &
+}: Pick<TasksProps, 'projectId' | 'projectKey' | 'canWrite' | 'meId'> &
+  Pick<TaskData, 'phone' | 'drawn' | 'setOpen' | 'people' | 'lists' | 'cycles' | 'patch' | 'move' | 'setPriority' | 'vote'> & {
+    /** `task.vote` here. */
+    canVote: boolean
+    /** Whether the list has the votes column: once any task has a vote,
+        or the list is ordered by them. */
+    votesShown: boolean
+  } & Pick<BoardMoves, 'taken' | 'setTaken'> &
   Pick<TaskActions, 'today' | 'anyLabels' | 'setOnTask'> &
   Pick<ListShape, 'parts' | 'partsShown' | 'partsFolded' | 'foldParts' | 'quiet' | 'indexOf' | 'at' | 'setAt' | 'take'>) {
   function row(t: Task, depth: number) {
@@ -194,11 +204,13 @@ export function rowRenderer({
             so the thing that draws it is the thing that changes it. */}
         <Status lists={lists} value={t.list_id} said={t.title} disabled={!canWrite} onPick={(into) => move(t, into)} />
         {/* The title's line, and under it the start of the description
-            when that is asked for and there is one — one line, cut with an
-            ellipsis. Nothing at all when there is none, so a row without a
-            description is the row it always was. */}
+            when that is asked for and there is one. Both wrap as far as
+            they need and the row takes the height they add, so a long
+            name or description is read whole in the list rather than
+            opened to be read. Nothing at all when there is none, so a row
+            without a description is the row it always was. */}
         <span className="flex min-w-px flex-1 flex-col">
-          <span className="flex min-w-px items-center gap-2">
+          <span className="flex min-w-px items-start gap-2">
             <button
               data-open-task
               /* A modifier means the row is being taken, not opened — and the
@@ -219,7 +231,7 @@ export function rowRenderer({
                commit. The row is a link, so without this it would lose
                selection with the rest of the chrome. */
               data-text
-              className="min-w-px truncate text-left text-base"
+              className="min-w-px text-left text-base [overflow-wrap:anywhere]"
               style={{
                 color: t.completed_at ? 'var(--ink-3)' : 'var(--ink)',
                 letterSpacing: 'var(--track-body)',
@@ -260,7 +272,7 @@ export function rowRenderer({
               data-excerpt
               data-task-excerpt
               data-text
-              className="mt-0.5 line-clamp-2 min-w-px text-sm leading-5 text-ink-3 [overflow-wrap:anywhere]"
+              className="mt-0.5 min-w-px text-sm leading-5 text-ink-3 [overflow-wrap:anywhere]"
               style={{ letterSpacing: 'var(--track-body)' }}
             >
               {t.excerpt}
@@ -371,6 +383,18 @@ export function rowRenderer({
                    it follows rather than a word to take. */
                 <span className="shrink-0 cursor-default text-sm select-none text-ink-3">+{(t.labels?.length ?? 0) - 2}</span>
               )}
+            </span>
+          )}
+          {/*
+            The 👍 and how many. A column of its own
+            for every row once the list has one, so a count arriving on one
+            row moves nothing on the next; a row with none holds it open and
+            shows the thumb under the pointer. On a phone only a row that
+            has votes, as only a date that is soon.
+          */}
+          {votesShown && (!phone || votesOf(t) > 0) && (
+            <span data-no-drag data-votes-on-row className="relative flex h-5 shrink-0 items-center justify-end sm:w-12">
+              <VotePill task={t} title={t.title} meId={meId} disabled={!canVote} quiet onVote={(on) => vote(t, on)} />
             </span>
           )}
           {drawn.priority && (

@@ -4,6 +4,7 @@ import { BAR, HEADS, MORE, PLACES, SAYS } from '../data/words.js'
 import { TOOLS } from '../words/tools.js'
 import { EVENTS } from '../words/events.js'
 import { PALETTE as W } from '../words/palette.js'
+import { SETTINGS } from '../words/settings.js'
 import { INSTANCE } from '../words/instance.js'
 import { AGENTS } from '../words/agents.js'
 import { edition } from '../edition.jsx'
@@ -14,6 +15,7 @@ import { recall, remember } from '../data/memory.js'
 import { Avatar, DocMark, Hairline, Kbd, Panel, Scrim, folderColor, notALogin } from './kit.jsx'
 import { Icon, type IconName } from './glyphs.jsx'
 import { ProjectMark, markOf } from './icons.jsx'
+import { isIme } from './kit/ime.js'
 
 type Project = {
   id: string
@@ -66,8 +68,7 @@ function screenName(v: string): string {
     'projects-all': HEADS.projects,
     notifications: HEADS.notifications,
     members: PLACES.members,
-    settings: W.workspaceSettings,
-    account: W.accountSettings,
+    settings: SETTINGS.title,
     ...(edition.admin ? { admin: edition.admin.label } : {}),
     instance: INSTANCE.title,
   }
@@ -672,6 +673,7 @@ export function Palette({
     onQuery?.(said)
   }
   const keys = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (isIme(e)) return
     if (e.key === 'Escape') setOpen(false)
     if (e.key === 'ArrowDown') {
       e.preventDefault()

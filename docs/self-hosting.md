@@ -84,9 +84,9 @@ container.
 
 Files people attach go to the `uploads` volume unless you set up a bucket.
 
-### Three database roles
+### Four database roles
 
-The database has three roles, and each process uses the narrowest one:
+The database has four roles, and each process uses the narrowest one:
 
 - `tracker` owns the tables and runs the migrations. It skips row-level
   security, so it never answers a request. The app uses it to migrate and
@@ -196,6 +196,7 @@ change them.
 | `MAIL_FROM` | none | Who emails are from: `tuff@example.com` or `Tuff <tuff@example.com>`. Required whenever mail is set up, with `SMTP_URL` or `RESEND_API_KEY`: without it the app and the worker refuse to start. There is no default sender. |
 | `RESEND_API_KEY` | none | Send through [Resend](https://resend.com) instead. Used only when `SMTP_URL` is not set. |
 | `SMTP_ALLOW_PRIVATE` | off | `1` lets a mail server saved in Server settings be at a private address — a relay of your own, like a `postfix` container. Never link-local or a cloud's metadata address. |
+| `CODE_HOSTS_ALLOW_PRIVATE` | off | `1` lets a project connect to a GitLab or Gitea of your own at a private address, over https or plain http. Never link-local or a cloud's metadata address, and never plain http to a public one. |
 
 A password is never sent in the clear: `smtp://` with a password must
 upgrade with STARTTLS, or the email is not sent. A relay on the same
@@ -409,6 +410,9 @@ Everything else goes out only once you set it up:
 And to addresses that people on your server give it:
 
 - links posted in chat, read for a preview, as `TuffBot/1.0 (+APP_URL)`;
+- the GitLab or Gitea a project is linked to — gitlab.com or your own —
+  with the token pasted there, to read the repository and add or remove
+  its webhook (`CODE_HOSTS_ALLOW_PRIVATE=1` lets it be on your network);
 - a project's webhooks, and a Claude Code routine's URL on
   `api.anthropic.com` when an agent is one;
 - the push service a browser names when somebody turns on notifications;

@@ -30,7 +30,7 @@ export function emojiNow(): EmojiGroup[] | null {
 export function loadEmoji(): Promise<EmojiGroup[]> {
   if (ready) return Promise.resolve(ready)
   if (!coming) {
-    coming = fetch(tongue() === 'fr' ? frUrl : tongue() === 'zh' ? zhUrl : enUrl)
+    coming = fetch(tongue() === 'fr' ? frUrl : tongue() === 'zh-CN' || tongue() === 'zh-TW' ? zhUrl : enUrl)
       .then((r) => {
         if (!r.ok) throw new Error(String(r.status))
         return r.json() as Promise<File>

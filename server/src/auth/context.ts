@@ -46,8 +46,14 @@ export type AuthContext = {
    * `ON_A_TRIAL_MAY`, and the gate lets none of its writes by.
    */
   trialRun?: string
-  /** A change GitHub caused, made as the person who linked the repository. */
+  /**
+   * A change a code host caused, made as the person who linked the
+   * repository — GitHub, or GitLab or Gitea (`viaForge` says which):
+   * every rule that holds for GitHub's changes holds for theirs.
+   */
   viaGithub?: boolean
+  /** Which code host, when it is not GitHub. */
+  viaForge?: 'gitlab' | 'gitea'
   /**
    * A task an incoming webhook made, as whoever made the hook
    * — the hook's id. Set only by `hookContext`, which only the
@@ -344,6 +350,7 @@ export async function authenticate(header: string | undefined, { here = true }: 
         ...(claims.sid ? { sessionId: claims.sid } : {}),
         ...(claims.host ? { host: claims.host } : {}),
         ...(claims.via === 'github' ? { viaGithub: true } : {}),
+        ...(claims.via === 'gitlab' || claims.via === 'gitea' ? { viaGithub: true, viaForge: claims.via } : {}),
         ...(claims.via === 'import' && claims.imp ? { viaImport: claims.imp } : {}),
         ...(claims.via === 'feedback' ? { feedbackPage: true, feedbackProjectId: feedbackProject! } : {}),
       }
@@ -426,6 +433,11 @@ export const UNPROVED = {
  * Asked here and nowhere else, so every
  * question about a plan goes through the edition once.
  */
+/** The channel a write came through, as `origin_kind` keeps it: a code host by name, a hook, a tool, or the web. */
+export function originOf(ctx: Pick<AuthContext, 'viaGithub' | 'viaForge' | 'viaHook' | 'viaMcp'>): string {
+  return ctx.viaForge ?? (ctx.viaGithub ? 'github' : ctx.viaHook ? 'system' : ctx.viaMcp ? 'mcp' : 'web')
+}
+
 export function planAsked(ctx: Pick<AuthContext, 'plan'>): string | undefined {
   return edition.plans ? ctx.plan : undefined
 }

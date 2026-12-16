@@ -6,6 +6,7 @@ import { deleteTemplate, readTemplates, renameTemplate, type TaskTemplate } from
 import { Icon } from './glyphs.jsx'
 import { Glass } from './Glass.jsx'
 import { Fluid, Hairline, Over, inWindow, notALogin } from './kit.jsx'
+import { isIme } from './kit/ime.js'
 
 /**
  * The new-task window's "New task ▾": the blank window, or one of the
@@ -120,6 +121,7 @@ export function TemplatePick({
                     onChange={(e) => setName(e.target.value)}
                     onFocus={(e) => e.currentTarget.select()}
                     onKeyDown={(e) => {
+                      if (isIme(e)) return
                       if (e.key === 'Enter') {
                         e.preventDefault()
                         rename()

@@ -206,6 +206,14 @@ export const Action = z.enum([
    */
   'task.remind',
   /*
+   * A 👍 on a task, and taking it back. Anybody who
+   * can read the task, which the database decides; a person, in person:
+   * never an agent, never through a token, never GitHub or an import acting
+   * as somebody. A vote is somebody saying they want it, and "upvote
+   * everything in Triage" is a sentence anybody can write in a task.
+   */
+  'task.vote',
+  /*
    * The same on a message and on an announcement.
    * Anybody who can read it, which the
    * database decides again when the moment comes; never an agent.
@@ -477,6 +485,7 @@ const FIXED: Partial<Record<Action, Grant>> = {
   'content.edit.own': ['owner', 'member'],
   'activity.read': ['owner', 'member'],
   'task.remind': ['owner', 'member'],
+  'task.vote': ['owner', 'member'],
   'message.remind': ['owner', 'member'],
   'post.remind': ['owner', 'member'],
   'post.seen': ['owner', 'member'],
@@ -757,6 +766,9 @@ export const NEVER_VIA_MCP: readonly Action[] = [
      the same person's press. */
   'message.schedule',
   'message.unschedule',
+  /* A vote is a person saying they want something, not a tool counting
+     itself in for them. */
+  'task.vote',
   /* And an agent woken later in a person's name: their press, not a tool's. */
   'task.schedule',
   /* A session's to open, never a token's: a narrow key turned wide. */
@@ -877,6 +889,8 @@ const NEVER_AN_AGENT: readonly Action[] = [
   'file.for_agents', 'approval.answer', 'approval.take_back', 'pull.merge', 'agent.stop', 'agent.restart',
   'message.unschedule',
   'agent.pause',
+  /* Seeing the count is an agent's; adding to it is not. */
+  'task.vote',
 ]
 
 /*
@@ -1072,6 +1086,8 @@ export function can(action: Action, input: PermissionInput): boolean {
   /* A time on a task is a person's press in a session of their own: never
      GitHub or an import acting as somebody. */
   if (action === 'task.schedule' && input.viaTool === true) return false
+  /* Nor a vote: a person's own press. */
+  if (action === 'task.vote' && input.viaTool === true) return false
   /* Only an agent asks with choices. */
   if (action === 'question.ask' && input.agent !== true) return false
   /*
