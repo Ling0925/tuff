@@ -21,7 +21,7 @@ import {
 } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join } from 'node:path'
-import { aliasesOf, allowedKinds, gitLock, lockArgVars, pushRewrites, repoOf } from './approvals.js'
+import { aliasesOf, gitLock, lockArgVars, opensOf, pushRewrites, repoOf } from './approvals.js'
 import {
   ACP_CLIS,
   acpArgv,
@@ -690,7 +690,9 @@ export function startRun({
   /* A trial is the server's word, read here
      and nowhere decided: it is granted nothing a person approved. */
   const trial = trialOf(run)
-  const allowed = trial ? [] : allowedKinds(run.allowed)
+  /* And the agent's switch, which opens all three as standing approvals
+     would (`opensOf`); a trial is granted none of it either. */
+  const allowed = opensOf(run)
   /* Grok Build, Cursor, and Antigravity when the file says `"acp"`: driven over ACP (`acp.js`). */
   const acp = isAcp(settings.cli, settings)
   /* The token the CLI holds: a trial's own, which only reads and dies

@@ -36,6 +36,16 @@ export function allowedKinds(list) {
   return HELD.filter((k) => list.includes(k))
 }
 
+/**
+ * Whether the agent's switch opens all three for this run — its claim's own
+ * `git_without_asking: true`, set on the agent's page by whoever connected
+ * it or the workspace's owner. Never on a trial.
+ */
+export const unheldOf = (run) => run?.trial !== true && run?.git_without_asking === true
+
+/** What this run may do of the three: all of them with the switch, else what a person approved. */
+export const opensOf = (run) => (run?.trial === true ? [] : unheldOf(run) ? [...HELD] : allowedKinds(run?.allowed))
+
 /* ------------------------------------------------------------ the shell */
 
 /*
@@ -896,6 +906,12 @@ const insideRun = (dir, found) => {
   const cwd = found.cwd ? posix.normalize(found.cwd).replace(/\/+$/, '') : null
   return Boolean(cwd) && (p === cwd || p.startsWith(`${cwd}/`))
 }
+/* A repository's folder given to git: inside the run, and a `.git` or a folder in one (`.git/worktrees/x`, `.git/modules/x`) — never a folder that only looks like a bare repository (the review of). */
+const gitDirInRun = (dir, found) =>
+  insideRun(dir, found) &&
+  fold(posix.normalize(String(dir)))
+    .split('/')
+    .includes('.git')
 /*
  * A work tree given to git (`GIT_WORK_TREE`, `--work-tree`): the run's own
  * folder or one inside it, by a path written out, and never a repository's
@@ -988,7 +1004,7 @@ function riskyEnv(name, value, found) {
   if (/^GIT_TRACE/.test(n) && /^(|0|1|2|true|false|[1-9])$/i.test(String(value ?? ''))) return false
   if (n === 'GIT_SSH_COMMAND' && plainSsh(value)) return false
   if (n === 'GIT_DIR') found.away = true
-  if (n === 'GIT_DIR' && insideRun(value, found)) return false
+  if (n === 'GIT_DIR' && gitDirInRun(value, found)) return false
   /* Git Credential Manager's own: a store in plain text, a trace with the secrets in it. */
   if (/^GCM_/.test(n)) {
     found.add('token.read')
@@ -1000,6 +1016,9 @@ function riskyEnv(name, value, found) {
 }
 /* Where git and gh find the person's own config: moved, a config written there wins over the lock and can run anything (`XDG_CONFIG_HOME=/tmp/x git m`). */
 const MOVES_CONFIG = /^(HOME|XDG_CONFIG_HOME)$/i
+/* What takes an address, and an address naming its transport: `<name>::<rest>`. */
+const TRANSPORT_SUBS = new Set(['fetch', 'pull', 'ls-remote', 'clone', 'remote', 'submodule', 'archive', 'push'])
+const TRANSPORT = /^[A-Za-z0-9][A-Za-z0-9+._-]*::/
 const program = (found) => {
   found.add('git.push')
   found.add('program.run')
@@ -1316,7 +1335,7 @@ function gitKinds(words, found, depth = 0, moved = false) {
     }
     /* Another repository's folder, whose config says what it likes (`git --git-dir=/tmp/e m`); the run's own is fine. */
     if (w === '--git-dir' || w.startsWith('--git-dir=')) {
-      if (!insideRun(w === '--git-dir' ? words[i + 1] : w.slice('--git-dir='.length), found)) program(found)
+      if (!gitDirInRun(w === '--git-dir' ? words[i + 1] : w.slice('--git-dir='.length), found)) program(found)
       i += w === '--git-dir' ? 2 : 1
       continue
     }
@@ -1424,6 +1443,12 @@ function gitKinds(words, found, depth = 0, moved = false) {
         moved,
       )
   }
+  /*
+   * An address with a transport before `::` — `ext::sh -c …`, `x::url` —
+   * which has git run `git-remote-<x>` from the PATH, on a fetch as on a
+   * push: asked, as any program is (the review of). `fd::` too.
+   */
+  if (TRANSPORT_SUBS.has(sub) && rest.some((x) => TRANSPORT.test(x.replace(/^--[a-z-]+=/, '')))) program(found)
   /* `git send-pack`, `git http-push`, a remote helper: a push past `git push`. */
   if (sub !== 'push' && pushesBy(sub)) {
     found.add('git.push')
@@ -3064,6 +3089,8 @@ function guardedFile(path, guardDir) {
   if (last === '.gitconfig' || (prev === 'git' && last === 'config')) return true
   /* gh's own config — its pager, browser, editor and aliases — and its hosts. */
   if (prev === 'gh' && /^(config|hosts)\.ya?ml$/.test(last)) return true
+  /* A remote helper, anywhere: git runs `git-remote-<name>` from the PATH for a `<name>::` address, and a folder on it may be writable (the review of). */
+  if (/^git-remote-/.test(last ?? '')) return true
   /*
    * The person's own Claude Code folder, by the names a shell gives home:
    * its settings, plugins and the shell snapshots it sources before each
@@ -3129,6 +3156,45 @@ const resolved = (path, dir) => {
   if (!dir) return null
   return posix.normalize(posix.join(dir, p))
 }
+/*
+ * A `config` written into a folder with no `.git` in it — a bare
+ * repository's own, written as plain files with its config first and
+ * `HEAD`, `objects/` and `refs/` after, which `inGitDir` would not yet
+ * see (the review of): a folder with no `.git` in it or above it.
+ * A work tree's own folders are let be, since git finds no bare
+ * repository there by itself (`safe.bareRepository=explicit`,
+ * `gitLockVars`) and a `--git-dir` or `GIT_DIR` there must name a `.git`
+ * (`gitDirInRun`).
+ */
+/* A destination that is a folder: written with a `/` at its end, or one on disk. */
+const folderOf = (x, dir) => {
+  if (String(x).endsWith('/')) return true
+  const p = resolved(unglob(String(x)), dir)
+  try {
+    return Boolean(p) && statSync(p).isDirectory()
+  } catch {
+    return false
+  }
+}
+function plantedConfig(path, dir) {
+  const p = resolved(String(path), dir)
+  if (!p) return false
+  const c = p.split('/')
+  if (fold(c.at(-1) ?? '') !== 'config') return false
+  const folder = c.slice(0, -1).join('/') || '/'
+  const hasGit = (d) => {
+    try {
+      return existsSync(posix.join(d, '.git'))
+    } catch {
+      return false
+    }
+  }
+  if (fold(c.at(-2) ?? '') === '.git') return false
+  const up = folder.split('/')
+  for (let k = up.length; k > 0; k--) if (hasGit(up.slice(0, k).join('/') || '/')) return false
+  return true
+}
+
 /** A `config` or a hook in a repository's own folder on disk (`/tmp/e/config` of `git init --bare /tmp/e`). */
 function inGitDir(path, dir) {
   const p = resolved(path, dir)
@@ -3518,7 +3584,7 @@ export function guardsPath(path, guardDir = null, home = undefined) {
   if (typeof path !== 'string' || !path) return false
   judgeHome(home === undefined ? defaultHome() : home)
   if (path.length > LONGEST_PATH) return true
-  return guardedFile(path, guardDir) || inGitDir(path, null) || realGuarded(path, null, guardDir)
+  return guardedFile(path, guardDir) || inGitDir(path, null) || plantedConfig(path, null) || realGuarded(path, null, guardDir)
 }
 
 /* Commands that only read: they may name a guarded file. */
@@ -4025,6 +4091,8 @@ export function namesGuarded(
     if (v.length > LONGEST_PATH && /(^|\/)\.\.(\/|$)/.test(v)) return true
     const p = unglob(v)
     if (guardedFile(p, guardDir) || guardedFolder(p, guardDir) || inMade(p) || inGitDir(p, dir)) return true
+    /* A `config` with its folder written out (`p/config`); a bare one is judged where it is written to, so `npm config` is a word. */
+    if (p.includes('/') && plantedConfig(p, dir)) return true
     if (p.startsWith('/')) return false
     /* A path with `..` in it, from the folder a `cd` before it went to. */
     const fromHere = here && here !== '.' ? posix.normalize(posix.join(here, p)) : null
@@ -4156,7 +4224,7 @@ export function namesGuarded(
       if (!out) continue
       const target = x.length > out[0].length ? x.slice(out[0].length) : (words[i + 1] ?? '')
       if (mentions(target) || inside || notLiteral(target) || (maybe && guardedTail(target))) return true
-      if (realGuarded(target, dir, guardDir) || lands(target)) return true
+      if (realGuarded(target, dir, guardDir) || lands(target) || plantedConfig(unglob(target), dir)) return true
       place(target, written)
     }
     /* A link, copy or move's destination, which may be a link by the next command; what `tee` and `dd` write. */
@@ -4164,6 +4232,22 @@ export function namesGuarded(
       const pos = words.slice(1).filter((x) => !x.startsWith('-') && !redirection(x) && !x.startsWith('<<<'))
       const t = words.findIndex((x) => x === '-t' || x === '--target-directory' || x.startsWith('--target-directory='))
       const target = t < 0 ? null : words[t].includes('=') ? words[t].slice(words[t].indexOf('=') + 1) : (words[t + 1] ?? '')
+      /* A `config` written into a folder with no `.git`, a planted repository's (`plantedConfig`): by its own name, or a source's into a folder. */
+      const leaf = (x) => unglob(x).split('/').at(-1) ?? ''
+      const into =
+        name === 'dd'
+          ? words.filter((y) => y.startsWith('of=')).map((y) => y.slice(3))
+          : name === 'tee' || name === 'touch'
+            ? pos
+            : target !== null
+              ? pos.map((x) => posix.join(target, leaf(x)))
+              : pos.length > 1
+                ? [
+                    pos.at(-1),
+                    ...(pos.length > 2 || folderOf(pos.at(-1), dir) ? pos.slice(0, -1).map((x) => posix.join(pos.at(-1), leaf(x))) : []),
+                  ]
+                : []
+      if (into.some((x) => plantedConfig(unglob(x), dir))) return true
       if (name === 'dd') for (const x of words.filter((y) => y.startsWith('of='))) place(x.slice(3), written)
       else if (name === 'tee' || name === 'touch') for (const x of pos) place(x, written)
       else {
@@ -4624,6 +4708,20 @@ const lockPair = (env) => {
 }
 const LOCK_PARAM = `'${LOCK_KEY}='`
 
+/*
+ * And for every run, a push allowed or not: a bare repository is git's
+ * only when named (`--git-dir`, `GIT_DIR`), never found by walking into a
+ * folder. Without it an agent could write a bare repository as plain
+ * files — `config` first, then `HEAD`, `objects/`, `refs/` — and the
+ * next git run inside it reads that config: an `uploadpack` that runs
+ * any program on a fetch, a `pushurl` and a `push` refspec past the lock
+ * (the review of). Read only from config the repository does not
+ * hold, as this is: the environment's pairs are the command line's.
+ */
+const BARE_KEY = 'safe.bareRepository'
+const BARE_VALUE = 'explicit'
+const BARE_PARAM = `'${BARE_KEY}=${BARE_VALUE}'`
+
 /**
  * The variables that carry git's lock, given the environment the CLI would
  * be started with: the lock's pair after the person's own `GIT_CONFIG_*`
@@ -4632,20 +4730,29 @@ const LOCK_PARAM = `'${LOCK_KEY}='`
  * every git reads, a git older than 2.31 (Debian 11, Ubuntu 20.04)
  * included, which knows no `GIT_CONFIG_COUNT`; written in the older
  * `'key=value'` form, which newer gits read too, after any the person set.
- * Empty when the run may push.
+ * With `safe.bareRepository=explicit` beside it (`BARE_KEY`), which stays
+ * when the run may push and the lock goes.
  *
  * Only `git.push` lifts it: a branch deleted through git is a push, and a
  * run allowed only `branch.delete` deletes through GitHub's API.
  */
 export function gitLockVars(env, allowed = []) {
-  if (allowed.includes('git.push')) return {}
   const n = lockPair(env)
   const before = typeof env.GIT_CONFIG_PARAMETERS === 'string' && env.GIT_CONFIG_PARAMETERS.trim() ? `${env.GIT_CONFIG_PARAMETERS} ` : ''
+  if (allowed.includes('git.push'))
+    return {
+      GIT_CONFIG_COUNT: String(n + 1),
+      [`GIT_CONFIG_KEY_${n}`]: BARE_KEY,
+      [`GIT_CONFIG_VALUE_${n}`]: BARE_VALUE,
+      GIT_CONFIG_PARAMETERS: `${before}${BARE_PARAM}`,
+    }
   return {
-    GIT_CONFIG_COUNT: String(n + 1),
+    GIT_CONFIG_COUNT: String(n + 2),
     [`GIT_CONFIG_KEY_${n}`]: LOCK_KEY,
     [`GIT_CONFIG_VALUE_${n}`]: '',
-    GIT_CONFIG_PARAMETERS: `${before}${LOCK_PARAM}`,
+    [`GIT_CONFIG_KEY_${n + 1}`]: BARE_KEY,
+    [`GIT_CONFIG_VALUE_${n + 1}`]: BARE_VALUE,
+    GIT_CONFIG_PARAMETERS: `${before}${LOCK_PARAM} ${BARE_PARAM}`,
   }
 }
 
@@ -4657,14 +4764,22 @@ export function gitLockVars(env, allowed = []) {
  * stay in the inherited environment, where the lock is too.
  */
 export function lockArgVars(env, allowed = []) {
-  if (allowed.includes('git.push')) return {}
   const n = lockPair(env)
   const theirs = typeof env.GIT_CONFIG_PARAMETERS === 'string' && env.GIT_CONFIG_PARAMETERS.trim()
+  if (allowed.includes('git.push'))
+    return {
+      GIT_CONFIG_COUNT: String(n + 1),
+      [`GIT_CONFIG_KEY_${n}`]: BARE_KEY,
+      [`GIT_CONFIG_VALUE_${n}`]: BARE_VALUE,
+      ...(theirs ? {} : { GIT_CONFIG_PARAMETERS: BARE_PARAM }),
+    }
   return {
-    GIT_CONFIG_COUNT: String(n + 1),
+    GIT_CONFIG_COUNT: String(n + 2),
     [`GIT_CONFIG_KEY_${n}`]: LOCK_KEY,
     [`GIT_CONFIG_VALUE_${n}`]: '',
-    ...(theirs ? {} : { GIT_CONFIG_PARAMETERS: LOCK_PARAM }),
+    [`GIT_CONFIG_KEY_${n + 1}`]: BARE_KEY,
+    [`GIT_CONFIG_VALUE_${n + 1}`]: BARE_VALUE,
+    ...(theirs ? {} : { GIT_CONFIG_PARAMETERS: `${LOCK_PARAM} ${BARE_PARAM}` }),
   }
 }
 
@@ -4842,7 +4957,12 @@ export function codexLockSet(vars, policy = {}) {
 }
 
 /** The line the prompt carries about it. */
-export function promptLine(allowed = []) {
+export function promptLine(allowed = [], unheld = false) {
+  /* The agent's switch: nothing to ask, nothing to check against an approval's ref. */
+  if (unheld === true)
+    return [
+      'In this run pushing, merging a pull request and deleting a branch need no approval: a person turned that on for you on your page in Tuff. Deleting the default branch is still refused.',
+    ]
   const open = allowedKinds(allowed)
   const shut = HELD.filter((k) => !open.includes(k))
   const lines = []

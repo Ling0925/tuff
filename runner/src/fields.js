@@ -6,7 +6,7 @@
  * server's own address. Anything else is dropped.
  */
 import { isAbsolute } from 'node:path'
-import { allowedKinds, claudeRules, codexLockSet, hookSettings, promptLine } from './approvals.js'
+import { allowedKinds, claudeRules, codexLockSet, hookSettings, promptLine, unheldOf } from './approvals.js'
 import { flat, isLocalHost, isUuid, sessionId } from './basics.js'
 import { PROGRAM_ENV, uploadWord } from './upload.js'
 
@@ -464,7 +464,7 @@ export function prompt(run, server, { mentions = true, now = Date.now(), upload 
     `For anything in Tuff use only the ${MCP_NAME} server’s tools: it is Tuff signed in as you, the agent. Another Tuff connection on this machine may be signed in as a person, and nothing should be written as them.`,
     /* What the runner refuses unless approved, and what was — `approvals.js`;
        a trial does none of it, and puts no file into Tuff. */
-    ...(trial ? [] : promptLine(run?.allowed)),
+    ...(trial ? [] : promptLine(run?.allowed, unheldOf(run))),
     ...(trial ? [] : uploadLine(upload)),
     ...(brief.forAgents
       ? [`Before you start, read the project’s instructions for agents with read_doc, doc_id ${brief.forAgents.id}.`]
