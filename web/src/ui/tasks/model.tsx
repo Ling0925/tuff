@@ -48,6 +48,9 @@ export type Task = {
   waiting_on?: string[]
   /** How it repeats, or nothing. */
   repeat?: Repeat | null
+  /** Whether its next one opens on its date, and the day it does. */
+  repeat_on_date?: boolean
+  repeat_opens_on?: string | null
   /** The time on its repeat, who set it and its next run. */
   repeat_at?: RepeatAt | null
   repeat_by?: string | null

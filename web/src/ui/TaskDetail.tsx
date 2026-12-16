@@ -871,7 +871,13 @@ export function TaskDetail({
           scheduled: t.repeat_at ?? null,
           onPick: (rule, due) => {
             const sent = { repeat: rule, ...(due ? { due_on: due } : {}) }
-            void patch(sent, sent)
+            /* No rule, or one counted from done, opens nothing on its date: the server turns it off. */
+            void patch({ ...sent, ...(rule && rule.from !== 'done' ? {} : { repeat_on_date: false }) }, sent)
+          },
+          /* Whether the next one opens on its date — "Open on its date". */
+          onDate: {
+            on: t.repeat_on_date ?? false,
+            set: (on) => void patch({ repeat_on_date: on }, { repeat_on_date: on }),
           },
         }
 
@@ -1783,7 +1789,8 @@ export function TaskDetail({
                         /* In the zone of the person setting it, as their clock reads. */
                         const at = change.repeat_at ? { ...change.repeat_at, zone: change.repeat_at.zone ?? myZone() } : null
                         void patch(
-                          { repeat, repeat_at: at, ...(at ? {} : { repeat_run_at: null }) },
+                          /* A time makes it one task, which opens nothing on its date: the server turns that off. */
+                          { repeat, repeat_at: at, ...(at ? { repeat_on_date: false } : { repeat_run_at: null }) },
                           { ...(change.repeat !== undefined ? { repeat: change.repeat } : {}), repeat_at: at },
                         )
                       }}
