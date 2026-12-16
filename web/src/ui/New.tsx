@@ -1166,8 +1166,9 @@ function useTaskMaking({ what, d, setD, onClose, onMade, onMore, tabs }: TaskMak
             {namesOf(people, d.assignees) || takes?.name || (chips ? MORE.assigned : W.noOne)}
           </span>
         </Fact>
-        <Fact chip={chips} icon="tag" label={FACTS.labels} testId="new-labels">
+        <Fact chip={chips} grow icon="tag" label={FACTS.labels} testId="new-labels">
           <LabelPick
+            wrap={!chips}
             all={labels}
             value={d.labels}
             said={named}

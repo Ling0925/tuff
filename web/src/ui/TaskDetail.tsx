@@ -1679,8 +1679,9 @@ export function TaskDetail({
                     }
                   />
                 </Fact>
-                <Fact chip={chips} snug={(task.labels ?? []).length === 1} icon="tag" label={FACTS.labels}>
+                <Fact chip={chips} grow snug={(task.labels ?? []).length === 1} icon="tag" label={FACTS.labels}>
                   <LabelPick
+                    wrap={!chips}
                     all={allLabels}
                     value={task.labels ?? []}
                     said={task.title}

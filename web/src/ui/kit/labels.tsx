@@ -182,6 +182,7 @@ export function LabelPick({
   onMake,
   disabled = false,
   face,
+  wrap = false,
 }: {
   all: Label[]
   value: Label[]
@@ -201,6 +202,10 @@ export function LabelPick({
   /** What the trigger draws instead of the chips — the selection bar's
       glyph, where the chips of several tasks are no one answer. */
   face?: React.ReactNode
+  /** The chips go onto more lines when the row has not the width for
+      them, and one longer than the row is shortened — in a task's facts,
+      whose column is about 190 wide. */
+  wrap?: boolean
 }) {
   const [at, setAt] = useState<{ x: number; y: number; r: number } | null>(null)
   const [typed, setTyped] = useState('')
@@ -248,7 +253,7 @@ export function LabelPick({
           const box = trigger.current?.getBoundingClientRect()
           if (box) setAt({ x: box.left, y: box.bottom, r: box.right })
         }}
-        className="flex min-w-px items-center gap-2 text-base"
+        className={`flex min-w-px items-center gap-2 text-base ${wrap ? 'flex-wrap' : ''}`}
         style={{ color: face ? 'var(--ink-3)' : value.length ? 'var(--ink)' : 'var(--ink-3)' }}
       >
         {face ? (
@@ -256,7 +261,7 @@ export function LabelPick({
         ) : value.length === 0 ? (
           <span>{HEADS.none}</span>
         ) : (
-          value.slice(0, 3).map((l) => <LabelChip key={l.id} label={l} size={14} />)
+          value.slice(0, 3).map((l) => <LabelChip key={l.id} label={l} size={14} tight={wrap} />)
         )}
         {!face && value.length > 3 && <span className="text-ink-3">+{value.length - 3}</span>}
       </button>

@@ -8450,6 +8450,58 @@ test('a letter opens the control on the row the cursor is standing on', async ({
   })
 })
 
+test('three long labels wrap inside their fact and push the facts under them down, over nothing beside them (issue #34)', async ({
+  page,
+}) => {
+  await login(page)
+  await openProject(page, 'Website')
+  const stamp = `${Date.now()}`.slice(-6)
+  const title = `Wrapped ${stamp}`
+  await add(page, 'new-task', title)
+  await page.locator('[data-open-task]').filter({ hasText: title }).click()
+  await expect(page.getByTestId('task-title')).toHaveValue(title, { timeout: 15_000 })
+
+  for (const name of [`bot-reviewed-${stamp}`, `needs-human-review-${stamp}`, `needs-info-${stamp}`]) {
+    await page.locator('[data-labels]').click()
+    await page.getByTestId('label-search').fill(name)
+    await page.getByTestId('label-make').click()
+    await expect(page.locator('[data-labels]')).toContainText(name)
+    if (await page.locator('[data-label-menu]').isVisible()) await page.keyboard.press('Escape')
+  }
+  await expect(page.locator('[data-labels] [data-label]')).toHaveCount(3)
+
+  /* Every chip is inside the fact, the fact is more than one line, and no
+     other fact's box meets it — they ran over Priority beside them. */
+  const laid = await page.evaluate(() => {
+    const fact = (e: Element) => {
+      let at: Element | null = e
+      while (at && !at.querySelector(':scope > [data-fact-label]')) at = at.parentElement
+      return at
+    }
+    const labels = document.querySelector('[data-labels]')
+    const own = labels && fact(labels)
+    if (!own) return null
+    const box = own.getBoundingClientRect()
+    const chips = [...labels.querySelectorAll('[data-label]')].map((c) => c.getBoundingClientRect())
+    const others = [...document.querySelectorAll('[data-fact-label]')]
+      .map((l) => l.parentElement!)
+      .filter((f) => f !== own)
+      .map((f) => f.getBoundingClientRect())
+    const meet = (a: DOMRect, b: DOMRect) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1
+    return {
+      inside: chips.every((c) => c.left >= box.left - 1 && c.right <= box.right + 1 && c.bottom <= box.bottom + 1),
+      lines: new Set(chips.map((c) => Math.round(c.top))).size,
+      tall: Math.round(box.height),
+      over: others.some((o) => meet(o, box)) || others.some((o) => chips.some((c) => meet(o, c))),
+    }
+  })
+  expect(laid).not.toBeNull()
+  expect(laid!.inside).toBe(true)
+  expect(laid!.lines).toBeGreaterThan(1)
+  expect(laid!.tall).toBeGreaterThan(36)
+  expect(laid!.over).toBe(false)
+})
+
 test('a label is made where it is needed, offered before it is remade, and shown on the row', async ({ page }) => {
   await login(page)
   await openProject(page, 'Website')
