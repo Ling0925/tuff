@@ -126,6 +126,8 @@ export function CopyTaskDialog({
           plan.files > 0 ? W.copyFiles(plan.files) : null,
           withTalk ? W.copyCommentsGo(talkable) : null,
           withTalk && (plan.comment_files ?? 0) > 0 ? W.copyCommentFiles(plan.comment_files ?? 0) : null,
+          /* Said beside the box too when it is off for want of any other. */
+          (withTalk || talkable === 0) && (plan.comments_edited ?? 0) > 0 ? W.copyCommentsEdited(plan.comments_edited ?? 0) : null,
           plan.repeat ? W.copyRepeats : null,
           plan.repeat && plan.repeat_time_left ? W.copyRepeatTime : null,
           plan.repeat_dropped && plan.list_name ? W.copyRepeatDropped(plan.list_name) : null,

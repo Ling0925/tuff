@@ -1265,6 +1265,10 @@ async function commentsOut(t: Target, project: string, taskId: string, number: n
            wrote before was not written for GitHub, and goes there under
            their names only by their saying so now. */
         and (c.created_at >= (select created_at from github_link where id = ${t.link_id}) or g.github_id is not null)
+        /* Nor what a copy carried from another task: said there,
+           and kept here for history at the moment it was said, which can
+           fall after the link. */
+        and c.copied_from is null
       order by c.created_at`,
   )
   const comments = `/repos/${t.repo_name}/issues/${number}/comments`

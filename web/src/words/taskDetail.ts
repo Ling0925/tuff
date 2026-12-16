@@ -43,6 +43,9 @@ export const TASK_DETAIL = say('taskDetail', 'TASK_DETAIL', {
       : `${n} comments are copied, under their authors’ names. No one is notified.`,
   copyCommentFiles: (n: number) => (n === 1 ? '1 file in the comments is copied.' : `${n} files in the comments are copied.`),
   copyTooManyComments: 'Too many comments to copy. Copy the task without them.',
+  /* Words somebody other than their author changed last stay behind. */
+  copyCommentsEdited: (n: number) =>
+    n === 1 ? '1 comment edited by someone else stays with the original.' : `${n} comments edited by someone else stay with the original.`,
   /* Its repeat goes with it, not its schedule. */
   copyRepeats: 'It repeats like the original. If the copy replaces it, set the original to “Doesn’t repeat”, or both will keep repeating.',
   copyRepeatTime: 'The schedule stays with the original. Set it again on the copy.',

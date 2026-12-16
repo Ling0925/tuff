@@ -5295,11 +5295,13 @@ what the toast's **Undo** presses.
 `project_id` from the original and answers `TaskCopied`: `{ id,
 from_project_id, project_id, number, list_id, list_name, subtasks,
 labels_kept, labels_dropped, cycle, assignees_dropped: [{ actor_id, name
-}], files, github_to, comments, comment_files, comments_copied, repeat,
+}], files, github_to, comments, comments_edited, comment_files, comments_copied, repeat,
 repeat_dropped, repeat_time_left, tasks }`, `tasks` being the copy and its parts as
 rows of the target's list (`TaskInProject`). `comments` counts the comments
 the copy can take and `comment_files` the files of the original's project
-they show beyond the description's, asked or not; `comments_copied` how
+they show beyond the description's, asked or not; `comments_edited` the
+comments left for having been changed last by somebody other than their
+author; `comments_copied` how
 many it took (0 unless `comments: true`, and for `dry`). `repeat` is the
 rule the copy carries or null; `repeat_dropped` says the original repeats
 and the copy will not; `repeat_time_left` that the original's time stays
@@ -5338,16 +5340,22 @@ comments unless asked. No Slack line.
 
 **Comments, with `comments: true`** (migration 503). Every comment
 on the original and on each part that the copier reads — not a question
-with `choices`, not an approval, not a reply under either, not one deleted;
-no reactions, runs or hand-offs to an agent — is written onto the task's
-copy under its author (`author_id`, `said_as`, `origin`, `note` and
+with `choices`, not an approval, not one deleted, not one whose last change
+was somebody else's than its author's (`changed_by` neither null nor
+`author_id`; counted in `comments_edited`), and not a reply under any of
+those; no reactions, runs or hand-offs to an agent — is written onto the
+task's copy under its author (`author_id`, `said_as`, `origin`, `note` and
 `created_at`/`updated_at` as they were), replies under the copy of what
-they answer, with `comment.copied_from` (the comment it copies; not a key)
+they answer at any depth, with `comment.copied_from` (the comment it copies; not a key)
 and `comment.copied_by` (the copier; `on delete set null`). A file of the
 original's project its words show is re-homed as the description's are,
-counted toward storage in the same `roomFor` (`413`). More than 1 000 is
-`400 too_many_comments`, and nothing is made. Nothing is notified,
-recorded, sent to a webhook or a socket, or woken for them. Written only by
+counted toward storage in the same `roomFor` (`413`). Asks
+`content.create` on the target besides `task.create` (`403`). More than
+1 000 is `400 too_many_comments`, and nothing is made — counted first, and
+refused again by the function (SQLSTATE `54000`) when a comment said
+meanwhile carries it past. Nothing is notified, recorded, sent to a webhook
+or a socket, or woken for them, and the GitHub sync never sends a copied
+comment (`copied_from is null` beside its "said since the link"). Written only by
 `copy_task_comments(from, to, files)` — security definer, `tracker_app`
 only: the caller (`current_actor`, `current_workspace`) reads `from` and
 each comment (`visible_projects()`, as `cmt_read`), made `to` in this
@@ -5356,12 +5364,16 @@ on it yet; `files` maps an original file of `from`'s project to its twin
 made now by the caller in `to`'s project over the same `storage_key`,
 `url` and `checksum`, or the call fails. `comment_copy_holds` refuses
 `copied_from` on any other insert (`app.copying_comments`, set only inside
-the function), any change to `copied_from` or `copied_by` (but
+the function, and `current_user` the function's owner and never
+`tracker_app`), any change to `copied_from` or `copied_by` (but
 `copied_by` let go to null), and any change to a copy's `body`;
 `comment_copied_is_words` keeps `choices`, `approval_kind` and `quote` off
 a copy. Every comment read (`GET /api/tasks/:id` and the other lists)
 carries `copied` and `copied_from` — the original task's handle, like
-`ACM-41`, only to a reader who can read that task, else null.
+`ACM-41`, only to a reader who can read that task, else null. MCP
+`read_task` says, outside the task's data, that comments marked `copied`
+are another task's history and ask nothing now; `GET /api/tasks/:id/prompt`
+marks each *(copied)* under the same sentence.
 
 Two lines: `task.copy` on the copy, `meta: { from_task_id,
 from_project_id, from_number }`, the one webhooks, GitHub and the screens

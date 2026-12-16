@@ -19,7 +19,7 @@ import { v7 as uuidv7 } from 'uuid'
 import { generateKeyBetween, generateNKeysBetween } from 'fractional-indexing'
 import { seeTemplates, withActor, type Tx } from '../db.js'
 import { facedAs, faceLink, linkFor, linkForReader } from '../storage.js'
-import { fenced, markdown, QUOTED, type Linked } from '../prompt.js'
+import { COPIED_SAID, fenced, markdown, QUOTED, type Linked } from '../prompt.js'
 import { FROM_HOOK_SAID, fromHookLine, fromHookOf } from '../hookTasks.js'
 import { oneLine } from '../text.js'
 import { origin as originOf } from './access.js'
@@ -1611,8 +1611,8 @@ tasks.get('/tasks/:id/prompt', async (c) => {
         where parent_id = ${id} and deleted_at is null order by sort_key`,
       /* The day as text: the driver hands a timestamp back as a Date, and
          `.slice` on one made every task with a comment fail to copy. */
-      tx<{ id: string; parent_id: string | null; author: string; body: unknown; day: string }[]>`
-        select c.id, c.parent_id, coalesce(c.said_as, a.name) as author, c.body,
+      tx<{ id: string; parent_id: string | null; author: string; body: unknown; day: string; copied: boolean }[]>`
+        select c.id, c.parent_id, coalesce(c.said_as, a.name) as author, c.body, c.copied_from is not null as copied,
                to_char(c.created_at at time zone 'UTC', 'YYYY-MM-DD') as day
         from comment c join actor a on a.id = c.author_id
         where c.object_type = 'task' and c.object_id = ${id} and c.deleted_at is null
@@ -1669,13 +1669,15 @@ tasks.get('/tasks/:id/prompt', async (c) => {
   if (said.length) {
     const tops = said.filter((s) => !s.parent_id)
     const lines: string[] = []
+    /* A copy's comments say so on their own line, outside the words. */
+    const was = (s: { copied: boolean }) => (s.copied ? ' (copied)' : '')
     for (const top of tops) {
-      lines.push(`**${oneLine(top.author)}**, ${top.day}:\n${fenced(markdown(top.body, link, files))}`)
+      lines.push(`**${oneLine(top.author)}**, ${top.day}${was(top)}:\n${fenced(markdown(top.body, link, files))}`)
       for (const r of said.filter((s) => s.parent_id === top.id)) {
-        lines.push(`↳ **${oneLine(r.author)}** answered, ${r.day}:\n${fenced(markdown(r.body, link, files))}`)
+        lines.push(`↳ **${oneLine(r.author)}** answered, ${r.day}${was(r)}:\n${fenced(markdown(r.body, link, files))}`)
       }
     }
-    out.push('## Comments', lines.join('\n\n'))
+    out.push('## Comments', ...(said.some((s) => s.copied) ? [COPIED_SAID] : []), lines.join('\n\n'))
   }
   if (files.length) {
     out.push(
@@ -2992,28 +2994,39 @@ async function copyTask(
   /*
    * The comments a copy can take, read as the copier (row-level security:
    * a comment is read as its task is), on the task and on each part: all
-   * but an agent's question or approval, a reply under one, and anything
-   * deleted — `copy_task_comments` takes the same and asks again. Counted
-   * for the window either way, and the files their words show, so turning
-   * the box over reads nothing; their bodies are never read here.
+   * but an agent's question or approval, anything deleted, and words whose
+   * last change was not their author's — and nothing under one of those
+   * (`copy_task_comments` takes the same, by the same rule, and asks
+   * again). Counted for the window either way, with the files their words
+   * show and how many stay for having been edited by somebody else, so
+   * turning the box over reads nothing; their bodies are never read here.
    */
   const talk = o.duplicate
     ? null
     : (
-        await tx<{ n: number; files: string[] }[]>`
-          with said as (
-            select c.body from comment c
+        await tx<{ n: number; files: string[]; edited: number }[]>`
+          with recursive said as (
+            select c.id, c.body, 0 as depth from comment c
             where c.object_type = 'task' and c.object_id = any(${[id, ...parts.map((p) => p.id)]}::uuid[])
-              and c.deleted_at is null and c.choices is null and c.approval_kind is null
-              and (c.parent_id is null or exists (
-                select 1 from comment p
-                where p.id = c.parent_id and p.deleted_at is null and p.choices is null and p.approval_kind is null)))
+              and c.parent_id is null and c.deleted_at is null and c.choices is null and c.approval_kind is null
+              and (c.changed_by is null or c.changed_by = c.author_id)
+            union all
+            select c.id, c.body, s.depth + 1 from comment c join said s on c.parent_id = s.id
+            where c.object_type = 'task' and c.deleted_at is null and c.choices is null and c.approval_kind is null
+              and (c.changed_by is null or c.changed_by = c.author_id) and s.depth < 50)
           select (select count(*)::int from said) as n,
                  coalesce((select array_agg(distinct f #>> '{}') from said, jsonb_path_query(said.body, 'lax $.**.attrs.fileId') f
-                           where jsonb_typeof(f) = 'string'), '{}') as files`
+                           where jsonb_typeof(f) = 'string'), '{}') as files,
+                 (select count(*)::int from comment c
+                  where c.object_type = 'task' and c.object_id = any(${[id, ...parts.map((p) => p.id)]}::uuid[])
+                    and c.deleted_at is null and c.choices is null and c.approval_kind is null
+                    and c.changed_by is not null and c.changed_by <> c.author_id) as edited`
       )[0]
   const inTalk = new Set((talk?.files ?? []).filter((f) => FILE_ID.test(f) && !shown.has(f)))
   const takeTalk = !o.duplicate && o.comments === true
+  /* Saying something on the copy, which is what carrying a conversation
+     there is: `content.create` where it goes, besides making the task. */
+  if (takeTalk && !allowIn(ctx, 'content.create', target)) return 'forbidden' as const
   const asked = new Set([...shown, ...inTalk])
   const carriedFiles =
     asked.size && !same
@@ -3043,6 +3056,8 @@ async function copyTask(
    */
   const landsDone = into?.finishes === true
   const rule = !o.duplicate && from.repeat && !landsDone ? from.repeat : null
+  /* Nor "Open on its date" (migration 502): its next ones are made as
+     whoever turned it on, which is that person's act, as the time is. */
 
   const [cycle] = from.cycle_id
     ? await tx<{ name: string }[]>`select name from cycle where id = ${from.cycle_id} and deleted_at is null`
@@ -3070,6 +3085,8 @@ async function copyTask(
     repeat: rule,
     repeat_dropped: !o.duplicate && Boolean(from.repeat) && landsDone,
     repeat_time_left: Boolean(rule && from.repeat_at),
+    /* Comments edited last by somebody other than their author, which stay. */
+    comments_edited: talk?.edited ?? 0,
   }
   if (o.dry) return said
   if (takeTalk && said.comments > COPIED_COMMENTS_MOST) return 'comments' as const
@@ -3242,6 +3259,9 @@ tasks.post('/tasks/:id/copy', async (c) => {
   const ctx = c.get('ctx')
   const body = CopyBody.safeParse(await c.req.json().catch(() => ({})))
   if (!body.success) return c.json({ error: { code: 'invalid' } }, 400)
+  /* A comment said meanwhile can carry the thread past the thousand the
+     count let through: `copy_task_comments` refuses it, and the copy with
+     it, as the count would have. */
   const result = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
     const made = await copyTask(tx, ctx, c.req.param('id'), {
       target: body.data.project_id,
@@ -3257,6 +3277,9 @@ tasks.post('/tasks/:id/copy', async (c) => {
       ...made,
       tasks: [...(await listRows(tx, ctx.actorId, { ids: [made.id] })), ...(await listRows(tx, ctx.actorId, { parent: made.id }))],
     }
+  }).catch((e: unknown) => {
+    if ((e as { code?: string })?.code === '54000') return 'comments' as const
+    throw e
   })
   if (typeof result === 'string') return refused(c, result)
   return c.json(result, body.data.dry ? 200 : 201)

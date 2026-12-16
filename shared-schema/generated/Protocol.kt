@@ -6911,6 +6911,9 @@ data class TaskCopied (
     @SerialName("comments_copied")
     val commentsCopied: Long? = null,
 
+    @SerialName("comments_edited")
+    val commentsEdited: Long? = null,
+
     val cycle: String? = null,
     val files: Long,
 

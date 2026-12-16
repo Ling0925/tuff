@@ -3908,9 +3908,13 @@ export const TaskCopied = z.object({
   /** Whether that project keeps its tasks as GitHub issues, so the copy becomes one. */
   github_to: z.boolean(),
   /** The comments on it and its parts the copy can take with `comments: true` —
-      every one the copier reads but an agent's question or approval and the
-      replies under them. Absent from a server before migration 503. */
+      every one the copier reads but an agent's question or approval, one
+      whose words somebody other than its author changed last, and the
+      replies under those. Absent from a server before migration 503. */
   comments: z.number().int().optional(),
+  /** Comments it cannot take because somebody other than their author
+      changed their words last: they stay with the original. */
+  comments_edited: z.number().int().optional(),
   /** Files of the original's own project those comments show beyond the
       description's, copied with them. */
   comment_files: z.number().int().optional(),

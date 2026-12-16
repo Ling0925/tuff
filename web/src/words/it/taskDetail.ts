@@ -43,6 +43,10 @@ export const TASK_DETAIL: Words<typeof en.TASK_DETAIL> = {
       : `Vengono copiati ${n} commenti, con il nome dei loro autori. Nessuno riceve una notifica.`,
   copyCommentFiles: (n: number) => (one(n) ? 'Viene copiato 1 file dei commenti.' : `Vengono copiati ${n} file dei commenti.`),
   copyTooManyComments: 'Ci sono troppi commenti da copiare. Copia l’attività senza commenti.',
+  copyCommentsEdited: (n: number) =>
+    one(n)
+      ? '1 commento modificato da qualcun altro resta con l’originale.'
+      : `${n} commenti modificati da qualcun altro restano con l’originale.`,
   copyRepeats:
     'Si ripete come l’originale. Se la copia la sostituisce, imposta l’originale su “Non si ripete”, altrimenti si ripeteranno entrambe.',
   copyRepeatTime: 'La pianificazione resta con l’originale. Impostala di nuovo sulla copia.',

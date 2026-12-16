@@ -8737,6 +8737,11 @@
           "minimum": -9007199254740991,
           "maximum": 9007199254740991
         },
+        "comments_edited": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
         "comment_files": {
           "type": "integer",
           "minimum": -9007199254740991,

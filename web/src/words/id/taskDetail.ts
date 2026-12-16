@@ -35,6 +35,7 @@ export const TASK_DETAIL: Words<typeof en.TASK_DETAIL> = {
   copyCommentsGo: (n: number) => `${n} komentar disalin dengan nama penulisnya. Tidak ada yang diberi tahu.`,
   copyCommentFiles: (n: number) => `${n} file di komentar disalin.`,
   copyTooManyComments: 'Terlalu banyak komentar untuk disalin. Salin tugas tanpa komentar.',
+  copyCommentsEdited: (n: number) => `${n} komentar yang diedit orang lain tetap di tugas asli.`,
   copyRepeats:
     'Salinan berulang seperti aslinya. Jika salinan menggantikan aslinya, atur tugas aslinya ke “Tidak berulang”, atau keduanya akan terus berulang.',
   copyRepeatTime: 'Jadwal tetap di tugas aslinya. Atur lagi di salinan.',

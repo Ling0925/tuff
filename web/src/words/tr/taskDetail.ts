@@ -36,6 +36,7 @@ export const TASK_DETAIL: Words<typeof en.TASK_DETAIL> = {
   copyCommentsGo: (n: number) => `${count(n)} yorum, yazarlarının adıyla kopyalanır. Kimseye bildirim gitmez.`,
   copyCommentFiles: (n: number) => `Yorumlardaki ${count(n)} dosya kopyalanır.`,
   copyTooManyComments: 'Kopyalanacak çok fazla yorum var. Görevi yorumlar olmadan kopyalayın.',
+  copyCommentsEdited: (n: number) => `Başka biri tarafından düzenlenen ${count(n)} yorum orijinalde kalır.`,
   copyRepeats:
     'Kopya, orijinal gibi tekrarlanır. Kopya orijinalin yerini alıyorsa orijinali “Tekrarlanmaz” olarak ayarlayın, yoksa ikisi de tekrarlanır.',
   copyRepeatTime: 'Zamanlama orijinalde kalır. Kopyada yeniden ayarlayın.',

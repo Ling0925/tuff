@@ -36,6 +36,7 @@ export const TASK_DETAIL: Words<typeof en.TASK_DETAIL> = {
   copyCommentsGo: (n: number) => `댓글 ${n}개가 작성자 이름 그대로 복사돼요. 아무에게도 알림이 가지 않아요.`,
   copyCommentFiles: (n: number) => `댓글에 있는 파일 ${n}개가 복사돼요.`,
   copyTooManyComments: '복사할 댓글이 너무 많아요. 댓글 없이 작업을 복사해 주세요.',
+  copyCommentsEdited: (n: number) => `다른 사람이 수정한 댓글 ${n}개는 원래 작업에 남아요.`,
   copyRepeats: '사본도 원본처럼 반복돼요. 사본이 원본을 대신한다면 원본을 ‘반복 안함’으로 바꿔 주세요. 그렇지 않으면 둘 다 반복돼요.',
   copyRepeatTime: '예약 실행은 원본에 남아요. 사본에서 다시 설정해 주세요.',
   copyRepeatDropped: (l: string) => `사본이 ${l}에 완료 상태로 들어가서 반복되지 않아요.`,

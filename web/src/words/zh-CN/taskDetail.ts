@@ -35,6 +35,7 @@ export const TASK_DETAIL: Words<typeof en.TASK_DETAIL> = {
   copyCommentsGo: (n: number) => `复制 ${n} 条评论，保留各自作者的名字。不会通知任何人。`,
   copyCommentFiles: (n: number) => `复制评论中的 ${n} 个文件。`,
   copyTooManyComments: '评论太多，无法复制。请不带评论复制任务。',
+  copyCommentsEdited: (n: number) => `${n} 条由他人编辑过的评论留在原任务中。`,
   copyRepeats: '副本会像原任务一样重复。如果副本要取代原任务，请把原任务设为“不重复”，否则两者都会继续重复。',
   copyRepeatTime: '定时保留在原任务上。请在副本上重新设置。',
   copyRepeatDropped: (l: string) => `副本进入 ${l} 时已完成，因此不会重复。`,

@@ -40,6 +40,10 @@ export const TASK_DETAIL: Words<typeof en.TASK_DETAIL> = {
       : `${n} comentários são copiados, com o nome de quem escreveu cada um. Ninguém é notificado.`,
   copyCommentFiles: (n: number) => (n === 1 ? '1 arquivo dos comentários é copiado.' : `${n} arquivos dos comentários são copiados.`),
   copyTooManyComments: 'Há comentários demais para copiar. Copie a tarefa sem eles.',
+  copyCommentsEdited: (n: number) =>
+    n === 1
+      ? '1 comentário editado por outra pessoa fica com a original.'
+      : `${n} comentários editados por outra pessoa ficam com a original.`,
   copyRepeats:
     'Ela se repete como a original. Se a cópia substituir a original, mude a original para “Não se repete”, ou as duas vão continuar se repetindo.',
   copyRepeatTime: 'O agendamento fica com a original. Defina-o de novo na cópia.',

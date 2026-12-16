@@ -9621,7 +9621,7 @@ public enum API {
     // MARK: - TaskCopied
     public struct TaskCopied: Codable, Sendable {
         public let assigneesDropped: [AssigneesDropped]
-        public let commentFiles, comments, commentsCopied: Int?
+        public let commentFiles, comments, commentsCopied, commentsEdited: Int?
         public let cycle: String?
         public let files: Int
         public let fromProjectID: String
@@ -9642,6 +9642,7 @@ public enum API {
             case commentFiles = "comment_files"
             case comments
             case commentsCopied = "comments_copied"
+            case commentsEdited = "comments_edited"
             case cycle, files
             case fromProjectID = "from_project_id"
             case githubTo = "github_to"
@@ -9658,11 +9659,12 @@ public enum API {
             case subtasks, tasks
         }
 
-        public init(assigneesDropped: [AssigneesDropped], commentFiles: Int?, comments: Int?, commentsCopied: Int?, cycle: String?, files: Int, fromProjectID: String, githubTo: Bool, id: String?, labelsDropped: [String], labelsKept: [String], listID: String?, listName: String?, number: Int?, projectID: String, taskCopiedRepeat: Repeat?, repeatDropped: Bool?, repeatTimeLeft: Bool?, subtasks: Int, tasks: [TaskInProject]?) {
+        public init(assigneesDropped: [AssigneesDropped], commentFiles: Int?, comments: Int?, commentsCopied: Int?, commentsEdited: Int?, cycle: String?, files: Int, fromProjectID: String, githubTo: Bool, id: String?, labelsDropped: [String], labelsKept: [String], listID: String?, listName: String?, number: Int?, projectID: String, taskCopiedRepeat: Repeat?, repeatDropped: Bool?, repeatTimeLeft: Bool?, subtasks: Int, tasks: [TaskInProject]?) {
             self.assigneesDropped = assigneesDropped
             self.commentFiles = commentFiles
             self.comments = comments
             self.commentsCopied = commentsCopied
+            self.commentsEdited = commentsEdited
             self.cycle = cycle
             self.files = files
             self.fromProjectID = fromProjectID

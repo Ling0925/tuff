@@ -13,21 +13,28 @@
  * - `comment_copied_is_words` — a copy is words: never a question, an
  *   approval, or a thread on a document's words.
  * - `comment_copy_holds` — `copied_from` written only inside
- *   `copy_task_comments`, neither column changed after, and a copy's words
- *   never changed by anybody, its author included: "Copied from ACM-41"
- *   vouches they are the words said there.
+ *   `copy_task_comments` (its flag set, and the statement running as the
+ *   function's owner, never as the application's role), neither column
+ *   changed after, and a copy's words never changed by anybody, its author
+ *   included: "Copied from ACM-41" vouches they are the words said there.
  * - `copy_task_comments(from, to, files)` — copies the comments the caller
  *   can read from one task onto a task the caller made in this same
  *   transaction, with nothing said on it yet, under their authors' names
- *   and at the moments they were said. It takes ids, never words. A body's
+ *   and at the moments they were said — only words whose last change was
+ *   their author's (`changed_by`), so nobody who may edit a colleague's
+ *   comment can copy words the colleague never said under their name. Each
+ *   reply under the copy of what it answers, at any depth. It takes ids,
+ *   never words. A body's
  *   file is swapped only for a twin of the same bytes made in this
  *   transaction by the caller in the copy's project, from a file of the
  *   original's own project. Nothing is notified: a row is written, and
  *   nothing else.
  *
- * Rows: none changed. Locks: ACCESS EXCLUSIVE on `comment` for the columns
- * (nullable, no default — no rewrite), the check (`not valid`, validated
- * after under a lighter lock) and the trigger.
+ * Rows: none changed. Locks: ACCESS EXCLUSIVE on `comment`, held to the
+ * end of the transaction, for the columns (nullable, no default — no
+ * rewrite), the check and the trigger. The check reads every row once
+ * under that lock — each has `copied_from` null, so it is a scan and no
+ * more.
  */
 
 set local lock_timeout = '3s';
@@ -37,15 +44,20 @@ alter table comment
   add column copied_by uuid references actor(id) on delete set null;
 
 alter table comment add constraint comment_copied_is_words check (
-  copied_from is null or (choices is null and approval_kind is null and quote is null)) not valid;
-alter table comment validate constraint comment_copied_is_words;
+  copied_from is null or (choices is null and approval_kind is null and quote is null));
 
 create function comment_copy_holds() returns trigger
 language plpgsql set search_path = public, pg_temp as $$
 begin
   if tg_op = 'INSERT' then
     if new.copied_from is not null or new.copied_by is not null then
-      if current_setting('app.copying_comments', true) is distinct from '1' or new.copied_from is null then
+      /* The flag alone is a setting any statement may set; the role is not:
+         inside `copy_task_comments` the statement runs as its owner. */
+      if current_setting('app.copying_comments', true) is distinct from '1' or new.copied_from is null
+         or current_user = 'tracker_app'
+         or current_user is distinct from (
+           select pg_get_userbyid(p.proowner) from pg_proc p
+           where p.oid = 'copy_task_comments(uuid, uuid, jsonb)'::regprocedure) then
         raise exception 'a comment is copied only with its task' using errcode = 'insufficient_privilege';
       end if;
       new.copied_by := current_actor();
@@ -132,19 +144,29 @@ begin
   end loop;
 
   perform set_config('app.copying_comments', '1', true);
-  /* What the caller reads of it (`cmt_read`: the project in their sight),
-     in the order said, each thread before its replies; never a question or
-     an approval, nor a reply under one, nor anything deleted. */
+  /* What the caller reads of it (`cmt_read`: the project in their sight):
+     never a question or an approval, anything deleted, or words whose last
+     change was somebody else's than their author's — and nothing under
+     one of those. Each thread before its replies, at whatever depth an
+     import or GitHub left it, in the order said. */
   for c in
-    select x.id, x.author_id, x.body, x.origin, x.parent_id, x.said_as, x.created_at, x.updated_at, x.note
-    from comment x
-    where x.object_type = 'task' and x.object_id = p_from and x.workspace_id = ws and x.deleted_at is null
-      and x.project_id in (select visible_projects())
-      and x.choices is null and x.approval_kind is null
-      and (x.parent_id is null or exists (
-        select 1 from comment p
-        where p.id = x.parent_id and p.deleted_at is null and p.choices is null and p.approval_kind is null))
-    order by (x.parent_id is not null), x.created_at, x.id
+    with recursive kept as (
+      select x.id, x.author_id, x.body, x.origin, x.parent_id, x.said_as, x.created_at, x.updated_at, x.note, 0 as depth
+      from comment x
+      where x.object_type = 'task' and x.object_id = p_from and x.workspace_id = ws and x.parent_id is null
+        and x.deleted_at is null and x.project_id in (select visible_projects())
+        and x.choices is null and x.approval_kind is null
+        and (x.changed_by is null or x.changed_by = x.author_id)
+      union all
+      select x.id, x.author_id, x.body, x.origin, x.parent_id, x.said_as, x.created_at, x.updated_at, x.note, k.depth + 1
+      from comment x join kept k on x.parent_id = k.id
+      where x.object_type = 'task' and x.object_id = p_from and x.workspace_id = ws
+        and x.deleted_at is null and x.project_id in (select visible_projects())
+        and x.choices is null and x.approval_kind is null
+        and (x.changed_by is null or x.changed_by = x.author_id)
+        and k.depth < 50
+    )
+    select * from kept order by depth, created_at, id
   loop
     n := n + 1;
     if n > 1000 then
@@ -160,9 +182,7 @@ begin
     values (made, ws, dst_project, 'task', p_to, c.author_id, words::jsonb, c.origin,
             case when c.parent_id is not null then (parents ->> c.parent_id::text)::uuid end,
             c.said_as, c.created_at, c.updated_at, c.note, c.id, me);
-    if c.parent_id is null then
-      parents := parents || jsonb_build_object(c.id::text, made);
-    end if;
+    parents := parents || jsonb_build_object(c.id::text, made);
   end loop;
   perform set_config('app.copying_comments', '', true);
   return n;

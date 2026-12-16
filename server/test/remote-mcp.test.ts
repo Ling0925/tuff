@@ -547,8 +547,17 @@ test('the rest of what a person does is there for an agent too', async () => {
     unknown
   >
   assert.equal(talked.comments_copied, 1)
-  const readCopy = await tool('read_task', { task: talked.id as string })
+  /* Each its author's and marked copied — and said, outside the data, to be the other task's history. */
+  const readWhole = await json(
+    await mcp(token, { jsonrpc: '2.0', id: ++id, method: 'tools/call', params: { name: 'read_task', arguments: { task: talked.id } } }),
+  )
+  const texts = (readWhole.result as { content: { text: string }[] }).content.map((c) => c.text)
+  const readCopy = texts.join('\n---\n')
   assert.ok(readCopy.includes('Said on the original.') && readCopy.includes('"copied":true'), readCopy)
+  assert.ok(
+    texts.some((t) => t.startsWith('Comments marked copied')),
+    readCopy,
+  )
   /* What the agent spent, on the task by its id. */
   const spent = JSON.parse(
     await tool('record_spend', { task: task.id, client: 'Claude Code', tokens: 52000, cost_usd: 0.31, session: 'run-1' }),

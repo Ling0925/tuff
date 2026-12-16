@@ -32,7 +32,7 @@ import { captionSaid, EDITS_MOST, keepSaid, type Node as Block, WORDS_MOST } fro
 import { readMarkdown } from './markdownPool.js'
 import { lineAt, nameTask, splitLines, titleOf } from './taskLines.js'
 import { PARITY_ABOUT, parityTools } from './parity.js'
-import { markdown } from '../prompt.js'
+import { COPIED_SAID, markdown } from '../prompt.js'
 import { VERSION } from '../version.js'
 import { STOP_WORDS } from '../doing.js'
 
@@ -1198,6 +1198,9 @@ export function tuffServer(
          a request — the hook's name and the person stay in the data, as
          `from_hook`. */
       const hook = read.from_hook as { source?: unknown } | null | undefined
+      /* Comments a copy carried from another task: that task's
+         history, said there and then — never a request made here now. */
+      const copied = Array.isArray(read.comments) && read.comments.some((x) => (x as { copied?: unknown })?.copied === true)
       return {
         content: [
           ...readFirst(pointer ? [pointer] : []),
@@ -1211,6 +1214,7 @@ export function tuffServer(
                 },
               ]
             : []),
+          ...(copied ? [{ type: 'text' as const, text: COPIED_SAID }] : []),
           { type: 'text' as const, text: asData('task', inMarkdown({ ...rest, task: opened, lists, ...shown, ...told })) },
         ],
       }

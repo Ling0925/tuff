@@ -537,6 +537,11 @@ test('comments go only when asked — under their authors’ names and moments, 
   assert.equal((await get(`/api/files/${shown}`, s.onlyTo.token)).status, 200)
   assert.equal((await get(`/api/files/${picture}`, s.onlyTo.token)).status, 404)
 
+  // For an agent, the other task's history: each marked, under one sentence.
+  const prompt = (await get(`/api/tasks/${done.body.id}/prompt`, s.both.token)).body.text as string
+  assert.match(prompt, /Comments marked copied/)
+  assert.equal(prompt.match(/\(copied\):/g)?.length, 2)
+
   // Fixed words for everybody, the author included; deleting is a comment's.
   const words = { body: doc({ type: 'paragraph', content: [{ type: 'text', text: 'Never said this' }] }) }
   const mine = await call('PATCH', `/api/comments/${c2!.id}`, s.both.token, words)
@@ -602,6 +607,18 @@ test('a copied comment is written only by the copy, onto a task just made, from 
     ),
     /copied only with its task/,
   )
+  // Nor by the application's role setting the copy's flag itself: the flag
+  // opens it only inside the function, running as its owner.
+  await assert.rejects(
+    inWorkspace(s.onlyFrom.actorId, s.workspaceId, async (tx) => {
+      await tx`select set_config('app.copying_comments', '1', true)`
+      await tx`
+        insert into comment (id, workspace_id, project_id, object_type, object_id, author_id, body, copied_from)
+        values (${uuidv7()}, ${s.workspaceId}, ${s.from}, 'task', ${id}, ${s.onlyFrom.actorId},
+                ${tx.json(doc() as never)}, ${said.body.id})`
+    }),
+    /copied only with its task/,
+  )
   // A copy's words stay, in the database too.
   const c = await post(`/api/tasks/${id}/copy`, s.both.token, { project_id: s.to, comments: true })
   assert.equal(c.status, 201, JSON.stringify(c.body))
@@ -661,4 +678,79 @@ test('the repeat goes with the copy, not its time, and not into a list that fini
   const dup = await post(`/api/tasks/${id}/duplicate`, s.token, {})
   const [d] = await asTableOwner()<{ repeat: unknown }[]>`select repeat from task where id = ${dup.body.id}`
   assert.equal(d!.repeat, null)
+})
+
+test('words somebody else changed last stay with the original, and so does what answers them; a deeper thread stays a thread', async () => {
+  const s = await scene()
+  const t = await post(`/api/projects/${s.from}/tasks`, s.token, { title: 'Argued over' })
+  const id = t.body.id as string
+  const say = (token: string, text: string, parent?: string) =>
+    post(`/api/tasks/${id}/comments`, token, {
+      body: doc({ type: 'paragraph', content: [{ type: 'text', text }] }),
+      ...(parent ? { parent_id: parent } : {}),
+    })
+  // onlyFrom says something; the owner rewrites it; both answers it.
+  const theirs = await say(s.onlyFrom.token, 'What I said')
+  const rewritten = await call('PATCH', `/api/comments/${theirs.body.id}`, s.token, {
+    body: doc({ type: 'paragraph', content: [{ type: 'text', text: 'What the owner says I said' }] }),
+  })
+  assert.equal(rewritten.status, 200, JSON.stringify(rewritten.body))
+  assert.equal((await say(s.both.token, 'Agreed', theirs.body.id)).status, 201)
+  // both says something and fixes it themselves: theirs still.
+  const fixed = await say(s.both.token, 'Typo')
+  assert.equal(
+    (
+      await call('PATCH', `/api/comments/${fixed.body.id}`, s.both.token, {
+        body: doc({ type: 'paragraph', content: [{ type: 'text', text: 'Fixed' }] }),
+      })
+    ).status,
+    200,
+  )
+  // A reply and a reply to it, as an import leaves them.
+  const answer = await say(s.onlyFrom.token, 'Answer', fixed.body.id)
+  const deeper = uuidv7()
+  await asTableOwner()`
+    insert into comment (id, workspace_id, project_id, object_type, object_id, author_id, body, parent_id)
+    values (${deeper}, ${s.workspaceId}, ${s.from}, 'task', ${id}, ${s.both.actorId},
+            ${asTableOwner().json(doc({ type: 'paragraph', content: [{ type: 'text', text: 'Deeper' }] }) as never)},
+            ${answer.body.id})`
+
+  const dry = await post(`/api/tasks/${id}/copy`, s.both.token, { project_id: s.to, dry: true })
+  assert.equal(dry.body.comments, 3, 'the one fixed by its author, its answer, and the answer to that')
+  assert.equal(dry.body.comments_edited, 1)
+  const c = await post(`/api/tasks/${id}/copy`, s.both.token, { project_id: s.to, comments: true })
+  assert.equal(c.status, 201, JSON.stringify(c.body))
+  assert.equal(c.body.comments_copied, 3)
+  const copied = (await get(`/api/tasks/${c.body.id}`, s.both.token)).body.comments as Said[]
+  const text = (x: Said) => JSON.stringify(x.body)
+  assert.ok(!copied.some((x) => /owner says|Agreed/.test(text(x))), 'nothing of the rewritten thread')
+  const top = copied.find((x) => text(x).includes('Fixed'))!
+  const mid = copied.find((x) => text(x).includes('Answer'))!
+  const low = copied.find((x) => text(x).includes('Deeper'))!
+  assert.equal(top.parent_id, null)
+  assert.equal(mid.parent_id, top.id)
+  assert.equal(low.parent_id, mid.id, 'under the copy of what it answers')
+})
+
+test('more than a thousand comments: the function refuses, as the count does', async () => {
+  const s = await scene()
+  const t = await post(`/api/projects/${s.from}/tasks`, s.token, { title: 'Busy' })
+  const id = t.body.id as string
+  await asTableOwner()`
+    insert into comment (id, workspace_id, project_id, object_type, object_id, author_id, body)
+    select gen_random_uuid(), ${s.workspaceId}, ${s.from}, 'task', ${id}, ${s.ctx.actorId}, '{"type":"doc","content":[]}'::jsonb
+    from generate_series(1, 1001)`
+  const said = await post(`/api/tasks/${id}/copy`, s.token, { project_id: s.to, comments: true })
+  assert.equal(said.status, 400)
+  assert.equal(said.body.error.code, 'too_many_comments')
+  // The function itself, past a count that let it through: the limit's own code, which the route answers the same.
+  await assert.rejects(
+    inWorkspace(s.ctx.actorId, s.workspaceId, async (tx) => {
+      const fresh = uuidv7()
+      await tx`insert into task (id, workspace_id, project_id, author_id, title, sort_key)
+               values (${fresh}, ${s.workspaceId}, ${s.to}, ${s.ctx.actorId}, 'Fresh', 'a0')`
+      await tx`select copy_task_comments(${id}, ${fresh}, '{}'::jsonb)`
+    }),
+    (e: { code?: string }) => e.code === '54000',
+  )
 })
