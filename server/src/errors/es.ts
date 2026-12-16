@@ -575,6 +575,10 @@ export const ERRORS_ES: ErrorWords = {
     'a sprint from another project': 'Ese sprint pertenece a otro proyecto.',
     'a task from another project': 'Esa tarea pertenece a otro proyecto.',
     'a folder from another project': 'Esa carpeta pertenece a otro proyecto.',
+    'Say on: true or false.': 'Indica on: true o false.',
+    'Only an agent with a runner can do this.': 'Solo un agente con runner puede hacer esto.',
+    'Only whoever connected this agent or the owner can change this.':
+      'Solo quien conectó este agente o el propietario puede cambiar esto.',
     'a copied comment keeps the words it was copied with': 'Un comentario copiado conserva las palabras con las que se copió.',
     /* A tree that would not be one — migration 353. */
     'not a folder': 'Eso no es una carpeta.',

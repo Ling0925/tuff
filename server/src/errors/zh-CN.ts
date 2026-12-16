@@ -518,6 +518,9 @@ export const ERRORS_ZH_CN: ErrorWords = {
     'a sprint from another project': '该迭代属于另一个项目。',
     'a task from another project': '该任务属于另一个项目。',
     'a folder from another project': '该文件夹属于另一个项目。',
+    'Say on: true or false.': '请将 on 设为 true 或 false。',
+    'Only an agent with a runner can do this.': '只有带 runner 的代理才能这样做。',
+    'Only whoever connected this agent or the owner can change this.': '只有连接此代理的人或所有者才能更改此项。',
     'a copied comment keeps the words it was copied with': '复制的评论保留复制时的内容。',
     /* A tree that would not be one — migration 353. */
     'not a folder': '这不是文件夹。',

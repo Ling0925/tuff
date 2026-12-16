@@ -523,6 +523,9 @@ export const ERRORS_ZH_TW: ErrorWords = {
     'a sprint from another project': '這個衝刺屬於另一個專案。',
     'a task from another project': '這個任務屬於另一個專案。',
     'a folder from another project': '這個資料夾屬於另一個專案。',
+    'Say on: true or false.': '請將 on 設為 true 或 false。',
+    'Only an agent with a runner can do this.': '只有具備 runner 的代理程式才能這麼做。',
+    'Only whoever connected this agent or the owner can change this.': '只有連接此代理程式的人或擁有者才能變更此項目。',
     'a copied comment keeps the words it was copied with': '複製的留言會保留複製時的內容。',
     /* A tree that would not be one — migration 353. */
     'not a folder': '這不是資料夾。',

@@ -565,6 +565,9 @@ export const ERRORS_UK: ErrorWords = {
     'a sprint from another project': 'Цей спринт належить іншому проєкту.',
     'a task from another project': 'Це завдання належить іншому проєкту.',
     'a folder from another project': 'Ця папка належить іншому проєкту.',
+    'Say on: true or false.': 'Вкажіть on: true або false.',
+    'Only an agent with a runner can do this.': 'Це може лише агент із runner.',
+    'Only whoever connected this agent or the owner can change this.': 'Змінити це може лише той, хто підключив агента, або власник.',
     'a copied comment keeps the words it was copied with': 'Скопійований коментар зберігає слова, з якими його скопіювали.',
     /* A tree that would not be one — migration 353. */
     'not a folder': 'Це не папка.',

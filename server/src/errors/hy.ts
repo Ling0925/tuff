@@ -566,6 +566,9 @@ export const ERRORS_HY: ErrorWords = {
     'a sprint from another project': 'այլ նախագծի սպրինտ',
     'a task from another project': 'այլ նախագծի առաջադրանք',
     'a folder from another project': 'այլ նախագծի թղթապանակ',
+    'Say on: true or false.': 'Նշեք on՝ true կամ false։',
+    'Only an agent with a runner can do this.': 'Դա կարող է անել միայն runner ունեցող գործակալը։',
+    'Only whoever connected this agent or the owner can change this.': 'Սա կարող է փոխել միայն այս գործակալին միացնողը կամ սեփականատերը։',
     'a copied comment keeps the words it was copied with': 'Պատճենված մեկնաբանությունը պահպանում է այն բառերը, որոնցով պատճենվել է։',
     /* A tree that would not be one — migration 353. */
     'not a folder': 'թղթապանակ չէ',

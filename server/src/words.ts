@@ -742,6 +742,10 @@ export const ERRORS_FR: Record<string, string> = {
   'a sprint from another project': 'Ce sprint appartient à un autre projet.',
   'a task from another project': 'Cette tâche appartient à un autre projet.',
   'a folder from another project': 'Ce dossier appartient à un autre projet.',
+  'Say on: true or false.': 'Indiquez on : true ou false.',
+  'Only an agent with a runner can do this.': 'Seul un agent doté d’un runner peut faire cela.',
+  'Only whoever connected this agent or the owner can change this.':
+    'Seule la personne qui a connecté cet agent ou le propriétaire peut modifier cela.',
   'a copied comment keeps the words it was copied with': 'Un commentaire copié garde les mots avec lesquels il a été copié.',
   /* A tree that would not be one — migration 353. */
   'not a folder': 'Ce n’est pas un dossier.',
@@ -1359,6 +1363,9 @@ export const ERRORS_PT: Record<string, string> = {
   'a sprint from another project': 'Esse sprint pertence a outro projeto.',
   'a task from another project': 'Essa tarefa pertence a outro projeto.',
   'a folder from another project': 'Essa pasta pertence a outro projeto.',
+  'Say on: true or false.': 'Informe on: true ou false.',
+  'Only an agent with a runner can do this.': 'Só um agente com runner pode fazer isso.',
+  'Only whoever connected this agent or the owner can change this.': 'Só quem conectou este agente ou o proprietário pode alterar isso.',
   'a copied comment keeps the words it was copied with': 'Um comentário copiado mantém as palavras com que foi copiado.',
   /* A tree that would not be one — migration 353. */
   'not a folder': 'Isso não é uma pasta.',

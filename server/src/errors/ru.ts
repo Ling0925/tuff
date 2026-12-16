@@ -577,6 +577,9 @@ export const ERRORS_RU: ErrorWords = {
     'a sprint from another project': 'Этот спринт из другого проекта.',
     'a task from another project': 'Эта задача из другого проекта.',
     'a folder from another project': 'Эта папка из другого проекта.',
+    'Say on: true or false.': 'Укажите on: true или false.',
+    'Only an agent with a runner can do this.': 'Это может только агент с runner.',
+    'Only whoever connected this agent or the owner can change this.': 'Изменить это может только тот, кто подключил агента, или владелец.',
     'a copied comment keeps the words it was copied with': 'Скопированный комментарий сохраняет слова, с которыми его скопировали.',
     /* A tree that would not be one — migration 353. */
     'not a folder': 'Это не папка.',

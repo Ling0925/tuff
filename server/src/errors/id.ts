@@ -568,6 +568,10 @@ export const ERRORS_ID: ErrorWords = {
     'a sprint from another project': 'Sprint itu milik proyek lain.',
     'a task from another project': 'Tugas itu milik proyek lain.',
     'a folder from another project': 'Folder itu milik proyek lain.',
+    'Say on: true or false.': 'Isi on: true atau false.',
+    'Only an agent with a runner can do this.': 'Hanya agen dengan runner yang bisa melakukan ini.',
+    'Only whoever connected this agent or the owner can change this.':
+      'Hanya orang yang menghubungkan agen ini atau pemilik yang bisa mengubah ini.',
     'a copied comment keeps the words it was copied with': 'Komentar yang disalin mempertahankan kata-kata saat disalin.',
     /* A tree that would not be one — migration 353. */
     'not a folder': 'Itu bukan folder.',

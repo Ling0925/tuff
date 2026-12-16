@@ -547,6 +547,9 @@ export const ERRORS_KO: ErrorWords = {
     'a sprint from another project': '다른 프로젝트의 스프린트예요.',
     'a task from another project': '다른 프로젝트의 작업이에요.',
     'a folder from another project': '다른 프로젝트의 폴더예요.',
+    'Say on: true or false.': 'on에 true 또는 false를 지정하세요.',
+    'Only an agent with a runner can do this.': 'runner가 있는 에이전트만 할 수 있습니다.',
+    'Only whoever connected this agent or the owner can change this.': '이 에이전트를 연결한 사람이나 소유자만 변경할 수 있습니다.',
     'a copied comment keeps the words it was copied with': '복사된 댓글은 복사될 때의 내용을 그대로 유지합니다.',
     /* A tree that would not be one — migration 353. */
     'not a folder': '폴더가 아니에요.',
