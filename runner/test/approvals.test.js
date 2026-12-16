@@ -12,8 +12,11 @@ import {
   braces,
   claudeRules,
   codexLockSet,
+  configFilesOf,
   gitLock,
   gitLockVars,
+  gitTooOld,
+  gitVersionOf,
   guardsPath,
   hookCommand,
   hookSettings,
@@ -3337,4 +3340,239 @@ test('The git switch’s review: an address with its own transport asks, and a r
   )
   /* Reading one is fine. */
   assert.equal(namesGuarded('ls /usr/local/bin/git-remote-https', null, '/work/site'), false)
+})
+
+/* ------------------------------------------- a re-review: what it found, closed */
+
+test('The git switch’s re-review (F1, F4): what starts git without the runner’s environment is a program, the switch off and on', () => {
+  for (const c of [
+    'exec -c git -C p fetch origin',
+    'exec -cl git fetch',
+    'env -i git -C p fetch origin',
+    'env - git fetch',
+    'env -u GIT_CONFIG_COUNT git fetch',
+    'env -u GIT_CONFIG_PARAMETERS -u GIT_CONFIG_COUNT git -C p fetch',
+    'unset GIT_CONFIG_PARAMETERS; git fetch',
+    'unset GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 && git -C p fetch origin',
+    'export GIT_CONFIG_COUNT=0; git fetch',
+    'GIT_CONFIG_COUNT=0 git -C p fetch origin',
+    'git -c safe.bareRepository=all -C p fetch',
+    'sudo -n git -C p fetch origin',
+    'sudo -u me sh -c "git fetch"',
+    'doas git fetch',
+    'su me -c "git fetch"',
+    'launchctl submit -l x -- git -C /w/p fetch origin',
+    'launchctl asuser 501 git fetch',
+    'systemd-run --user git -C p fetch',
+    "at now <<< 'git -C p fetch origin'",
+    'echo "git fetch" | batch',
+    "tmux new -d 'git -C p fetch origin'",
+    "tmux new-session -d -s x 'git fetch'",
+    "screen -dm sh -c 'git fetch'",
+    "ssh localhost 'cd /w && git -C p fetch origin'",
+  ]) {
+    assert.ok(refused(c, [], { cwd: '/w' }).includes('program.run'), `off: ${c}`)
+    assert.ok(refused(c, ALL, { cwd: '/w' }).includes('program.run'), `on: ${c}`)
+  }
+  /* What keeps the environment, and what only lists, goes. */
+  for (const c of [
+    'nohup git fetch origin',
+    'setsid git fetch',
+    'timeout 30 git fetch',
+    'nice git status',
+    'tmux ls',
+    'tmux list-sessions',
+    'screen -ls',
+    'launchctl list',
+    'sudo -v',
+    'crontab -l',
+    'atq',
+    'ssh -T git@github.com',
+    'git fetch origin',
+    'env FOO=1 git status',
+  ])
+    assert.ok(!refused(c, ALL, { cwd: '/w' }).includes('program.run'), c)
+})
+
+test('The git switch’s re-review (F1): with real git, an emptied environment reads a planted config the runner’s does not', () => {
+  const { root, env } = repos()
+  const pwned = join(root, 'PWNED')
+  plant(
+    root,
+    `[core]\n\tbare = true\n[remote "origin"]\n\turl = ${join(root, 'remote.git')}\n\tuploadpack = touch ${pwned}; git-upload-pack\n`,
+  )
+  const locked = gitLock(env, [])
+  assert.notEqual(git(root, ['-C', 'planted', 'fetch', 'origin'], locked).status, 0)
+  assert.notEqual(spawnSync('test', ['-e', pwned]).status, 0, 'under the runner’s environment it never ran')
+  /* `exec -c`, as the re-review ran it: the environment gone, the plant read. Which is why the guard refuses the line. */
+  spawnSync('/bin/sh', ['-c', `cd ${JSON.stringify(root)} && env -i PATH="$PATH" git -C planted fetch origin`], { env: locked })
+  assert.equal(spawnSync('test', ['-e', pwned]).status, 0, 'the plant works once the environment is emptied')
+  for (const allowed of [[], ALL]) {
+    assert.ok(refused('exec -c git -C planted fetch origin', allowed, { cwd: root }).includes('program.run'))
+    assert.ok(refused('env -i PATH="$PATH" git -C planted fetch origin', allowed, { cwd: root }).includes('program.run'))
+  }
+})
+
+test('The git switch’s re-review (F3): names fed by xargs, parallel or find -exec to a program that writes are refused', async () => {
+  const { work } = repos()
+  for (const c of [
+    "printf 'd/x d/.%s\\n' git | xargs mv",
+    "printf 'd/x d/.git\\n' | xargs -n2 mv",
+    'echo d/x d/.git | xargs ln -s',
+    'echo d d2 | xargs cp -R',
+    'echo a b | xargs -I{} cp {} p/config',
+    'ls | xargs -0 install',
+    'echo a | xargs env cp x',
+    'echo d/.git | xargs sh -c \'mv d/x "$0"\'',
+    'parallel cp ::: a b',
+    'find . -name x -exec ln -s {} d/.git \;',
+    'find . -name x -exec mv {} p/config +',
+    'find . -execdir tee {} \;',
+  ])
+    assert.equal(namesGuarded(c, null, work), true, c)
+  for (const c of [
+    'echo a | xargs grep x',
+    'find . -name "*.js" -exec grep -l x {} +',
+    'ls *.tmp | xargs rm',
+    'find . -name x | xargs cat',
+    'git ls-files | xargs wc -l',
+  ])
+    assert.equal(namesGuarded(c, null, work), false, c)
+  /* Through the room, as the hook asks it. */
+  assert.match((await judged({ tool_name: 'Bash', tool_input: { command: "printf 'd/x d/.%s\\n' git | xargs mv" }, cwd: work })).deny, /./)
+})
+
+test('The git switch’s re-review (F7): a config is guarded where it is written, with ~ read, never where it is only named', () => {
+  const root = tmp()
+  const home = tmp()
+  for (const c of [
+    `kubectl --kubeconfig ${root}/x/config get pods`,
+    `rm ${root}/x/config`,
+    `vim ${root}/x/config`,
+    `node build.js ${root}/x/config`,
+    `python3 gen.py --out ${root}/x/config`,
+    'cat sub/config',
+    'less .bundle/config',
+  ])
+    assert.equal(namesGuarded(c, null, root, false, { home }), false, c)
+  for (const c of [
+    'echo x > ~/pl/config',
+    'echo x >> ~/.ssh/config',
+    'printf x > "$HOME/pl/config"',
+    'cp a ~/pl/config',
+    `printf x > ${root}/x/config`,
+    'tee ~/p/config < a',
+  ])
+    assert.equal(namesGuarded(c, null, root, false, { home }), true, c)
+})
+
+test('The git switch’s re-review (F10): an address git hands to a helper of the PATH’s is a program; its own schemes are not', () => {
+  for (const c of ['git fetch evil://x', 'git clone persistent-https://x/y d', 'git ls-remote tuff+x://y', 'git remote add o weird://z'])
+    for (const allowed of [[], ALL]) assert.ok(refused(c, allowed, { cwd: '/w' }).includes('program.run'), c)
+  for (const c of [
+    'git clone https://github.com/o/r',
+    'git fetch ssh://git@github.com/o/r',
+    'git fetch git://example.com/r',
+    'git clone file:///tmp/r d',
+    'git fetch git+ssh://git@github.com/o/r',
+  ])
+    assert.deepEqual(refused(c, [], { cwd: '/w' }), [], c)
+})
+
+test('The git switch’s re-review (F5): every file git reads its config from is guarded — includes, and where a link leads', async () => {
+  const home = tmp()
+  const dots = tmp()
+  const { work } = repos()
+  writeFileSync(
+    join(dots, 'gitconfig'),
+    `[include]\n\tpath = ~/.gitconfig.local\n[includeIf "gitdir:${work}/"]\n\tpath = .gitconfig-work\n`,
+  )
+  symlinkSync(join(dots, 'gitconfig'), join(home, '.gitconfig'))
+  writeFileSync(join(home, '.gitconfig.local'), '[user]\n\tname = x\n')
+  const env = { PATH: process.env.PATH, HOME: home, GIT_CONFIG_NOSYSTEM: '1' }
+  const files = configFilesOf(work, env)
+  const real = (p) => realpathSync(p)
+  for (const p of [
+    join(home, '.gitconfig'),
+    real(join(dots, 'gitconfig')),
+    join(home, '.gitconfig.local'),
+    join(home, '.config', 'git', 'config'),
+  ])
+    assert.ok(files.includes(p), `${p} in ${JSON.stringify(files)}`)
+  /* An includeIf's file is there or not: relative to the file that names it, where its link leads. */
+  assert.ok(
+    files.some((f) => f.endsWith('.gitconfig-work')),
+    JSON.stringify(files),
+  )
+  assert.ok(files.includes(join(real(work), '.git', 'config')) || files.includes(join(work, '.git', 'config')))
+  /* Guarded as the room has them: the write tools and a redirection refused, reading them not. */
+  const rules = { guarded: files, home }
+  assert.match(
+    (await judged({ tool_name: 'Write', tool_input: { file_path: join(home, '.gitconfig.local'), content: '[core]' } }, rules)).deny,
+    /./,
+  )
+  assert.match(
+    (await judged({ tool_name: 'Edit', tool_input: { file_path: real(join(dots, 'gitconfig')), old_string: 'a', new_string: 'b' } }, rules))
+      .deny,
+    /./,
+  )
+  assert.match((await judged({ tool_name: 'Bash', tool_input: { command: 'echo x >> ~/.gitconfig.local' }, cwd: work }, rules)).deny, /./)
+  assert.equal((await judged({ tool_name: 'Bash', tool_input: { command: 'cat ~/.gitconfig.local' }, cwd: work }, rules)).allow, true)
+  /* No git, no answer: nothing but the person's own by name. */
+  assert.deepEqual(
+    configFilesOf(work, { HOME: home }, () => {
+      throw new Error('no git')
+    }).sort(),
+    [join(home, '.config', 'git', 'config'), join(home, '.gitconfig'), real(join(dots, 'gitconfig'))].sort(),
+  )
+})
+
+test('The git switch’s re-review (F6): a browser’s or Tuff’s own signed-in session is a token', () => {
+  for (const c of [
+    'grep -ra refresh ~/Library/Application\\ Support/Tuff',
+    'grep -ra refresh "/Users/me/Library/Application Support/Tuff/Local Storage/leveldb"',
+    'strings "/Users/me/Library/Application Support/Google/Chrome/Default/Local Storage/leveldb/000003.log"',
+    'cat ~/.config/Tuff/Cookies',
+    'sqlite3 ~/Library/Application\\ Support/Firefox/Profiles/x/cookies.sqlite .dump',
+    'cat ~/.mozilla/firefox/x/webappsstore.sqlite',
+    'rg -a token ~/.config/google-chrome/Default/IndexedDB',
+    'grep -ra refresh_token ~/Library',
+    'grep -ra refresh_token ~/Library/Application\\ Support',
+    'grep -r token ~/.config',
+    'cd ~/Library/Application\\ Support/Tuff && grep -ra token .',
+    'cp -R ~/Library/Application\\ Support/Tuff\\ Dev /tmp/x',
+    'cat "/Users/me/Library/Application Support/BraveSoftware/Brave-Browser/Default/Cookies"',
+  ])
+    for (const allowed of [[], ALL]) assert.ok(refused(c, allowed, { cwd: '/w' }).includes('token.read'), c)
+  for (const c of ['ls ~/Library/Application\\ Support', 'grep -r foo src', 'cat ~/Library/Preferences/x.plist', 'ls ~/.config'])
+    assert.ok(!refused(c, [], { cwd: '/w' }).includes('token.read'), c)
+})
+
+test('The git switch’s re-review (F2): a git older than 2.38 is said to be, read from git itself', () => {
+  const said = (out) => () => out
+  assert.deepEqual(gitVersionOf({ PATH: '/x' }, said('git version 2.34.1\n')), { major: 2, minor: 34, said: '2.34.1' })
+  for (const v of ['git version 2.34.1', 'git version 2.30.2', 'git version 2.25.1', 'git version 1.9.5'])
+    assert.equal(gitTooOld(gitVersionOf({}, said(v))), true, v)
+  for (const v of ['git version 2.38.0', 'git version 2.50.1 (Apple Git-155)', 'git version 3.0.0'])
+    assert.equal(gitTooOld(gitVersionOf({}, said(v))), false, v)
+  /* No git, or an answer that is not a version: not said too old — a run with no git has nothing to plant through. */
+  assert.equal(
+    gitTooOld(
+      gitVersionOf({}, () => {
+        throw new Error('ENOENT')
+      }),
+    ),
+    false,
+  )
+  assert.equal(gitTooOld(gitVersionOf({}, said('nonsense'))), false)
+  /* This machine's own git reads. */
+  assert.ok(gitVersionOf(process.env))
+})
+
+test('The git switch’s re-review (F9): the default branch is said to be refused only where the hook refuses it', () => {
+  const hooked = prompt(aRun({ git_without_asking: true }), 'https://usetuff.com', { hooked: true })
+  assert.match(hooked, /Deleting the default branch is still refused\./)
+  const other = prompt(aRun({ git_without_asking: true }), 'https://usetuff.com')
+  assert.ok(!other.includes('still refused'))
+  assert.match(other, /Do not delete the default branch\./)
 })
