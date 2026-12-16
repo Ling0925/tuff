@@ -59,8 +59,9 @@ export const AUDIT: Words<typeof en.AUDIT> = {
   webhookKeyChanged: (who: string, host: string) => `${josa(who, '이')} ${host}(으)로 가는 웹훅의 Authorization 헤더를 바꿨어요`,
   webhookKeyRemoved: (who: string, host: string) => `${josa(who, '이')} ${host}(으)로 가는 웹훅의 Authorization 헤더를 제거했어요`,
   agentReach: (who: string, what: string) => `${josa(who, '이')} ${what}의 연결 방식을 변경했어요`,
-  agentPushOwnOn: (who: string, what: string) => `${josa(who, '이')} ${what}에게 묻지 않고 자기 브랜치에 푸시하도록 허용했어요`,
-  agentPushOwnOff: (who: string, what: string) => `${josa(who, '이')} ${what}에게 푸시할 때마다 승인을 받도록 했어요`,
+  agentGitWithoutAskingOn: (who: string, what: string) =>
+    `${josa(who, '이')} ${what}에게 묻지 않고 푸시, 병합, 브랜치 삭제를 하도록 허용했어요`,
+  agentGitWithoutAskingOff: (who: string, what: string) => `${josa(who, '이')} ${what}에게 푸시, 병합, 브랜치 삭제 전에 묻도록 했어요`,
   webhookChanged: (who: string, host: string) => `${josa(who, '이')} ${host}(으)로 가는 웹훅을 변경했어요`,
   calendarLinkOn: (who: string) => `${josa(who, '이')} 캘린더 링크를 켰어요`,
   calendarLinkOff: (who: string) => `${josa(who, '이')} 캘린더 링크를 껐어요`,

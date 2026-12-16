@@ -145,9 +145,9 @@ export function sentence(e: AuditEvent): string {
       return W.disconnected(who, W.anAgent)
     case 'agent.reach':
       return W.agentReach(who, said('name') || W.anAgent)
-    /* Its switch to push to its own branches, either way. */
-    case 'agent.push_own':
-      return (e.meta?.on === true ? W.agentPushOwnOn : W.agentPushOwnOff)(who, said('name') || W.anAgent)
+    /* Its switch to push, merge and delete branches without asking, either way. */
+    case 'agent.git_without_asking':
+      return (e.meta?.on === true ? W.agentGitWithoutAskingOn : W.agentGitWithoutAskingOff)(who, said('name') || W.anAgent)
     case 'agent_linked':
       return W.linkedAs(who, said('client') || W.anAgent, e.subject_name || W.anAgent)
     case 'agent_unlinked':

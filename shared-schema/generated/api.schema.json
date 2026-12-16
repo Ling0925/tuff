@@ -2921,8 +2921,8 @@
                   "question.answer",
                   "approval.answer",
                   "approval.take_back",
-                  "agent.push_own",
-                  "agent.push_own.off",
+                  "agent.git_without_asking",
+                  "agent.git_without_asking.off",
                   "pull.merge",
                   "agent.status",
                   "agent.remember",
@@ -13618,13 +13618,13 @@
             ]
           }
         },
-        "push_own_branches": {
+        "git_without_asking": {
           "type": "boolean"
         },
-        "can_push_own": {
+        "can_git_without_asking": {
           "type": "boolean"
         },
-        "can_push_own_off": {
+        "can_git_without_asking_off": {
           "type": "boolean"
         }
       },
@@ -14892,7 +14892,7 @@
             "type": "string"
           }
         },
-        "push_own_branches": {
+        "git_without_asking": {
           "type": "boolean"
         },
         "instructions": {
@@ -18723,8 +18723,8 @@
     "question.answer",
     "approval.answer",
     "approval.take_back",
-    "agent.push_own",
-    "agent.push_own.off",
+    "agent.git_without_asking",
+    "agent.git_without_asking.off",
     "pull.merge",
     "agent.status",
     "agent.remember",
@@ -18793,8 +18793,8 @@
     "question.answer",
     "approval.answer",
     "approval.take_back",
-    "agent.push_own",
-    "agent.push_own.off",
+    "agent.git_without_asking",
+    "agent.git_without_asking.off",
     "pull.merge",
     "list.agent",
     "post.seen",

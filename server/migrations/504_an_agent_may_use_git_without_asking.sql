@@ -1,27 +1,30 @@
 /*
- * An agent's switch to push to its own branches without asking
- * (issue #33, a decision of 16 December 2026).
+ * An agent's switch to push, merge and delete branches without asking
+ * (issue #33, a decision of 16
+ * December 2026).
  *
- * - `agent.push_own_branches` — the switch, off by default, so every agent
- *   connected before this asks for each push as it did. Read from the
- *   agent's own row as its run is taken, and handed to its runner in the
- *   claim; the runner lets by only pushes to branches other than the
- *   repository's default one, never forced.
- * - `agent.push_own_by`, `agent.push_own_at` — who turned it on last, and
- *   when; kept when it is turned off, as what was last said. Let go only
- *   to null, when that actor is deleted.
- * - `agent_push_own(agent, on)` — the one way to change it. `can()` asked
- *   first (`agent.push_own`, `agent.push_own.off`); this asks again on the
- *   row: never an agent, never a tool's request (`via_tool()`: a token of
- *   any kind, GitHub, an import), and the agent's connector or the
- *   workspace's owner, the agent live in this workspace. Turning it on
- *   asks besides that the agent is reached by a runner, the only one Tuff
- *   holds. Answers the agent's name, for the audit line; null when it may
- *   not.
+ * - `agent.git_without_asking` — the switch, off by default, so every
+ *   agent connected before this asks for each push, merge and branch
+ *   deleted as it did. Read from the agent's own row as its run is taken
+ *   and handed to its runner in the claim, which starts the run as one a
+ *   person approved all three for.
+ * - `agent.git_without_asking_by`, `agent.git_without_asking_at` — who
+ *   turned it on last, and when; kept when it is turned off, as what was
+ *   last said. Let go only to null, when that actor is deleted.
+ * - `agent_git_without_asking(agent, on)` — the one way to change it.
+ *   `can()` asked first (`agent.git_without_asking`,
+ *   `agent.git_without_asking.off`); this asks again on the row: never an
+ *   agent, never a tool's request (`via_tool()`: a token of any kind,
+ *   GitHub, an import), and the agent's connector or the workspace's
+ *   owner, the agent live in this workspace. Turning it on asks besides
+ *   that the agent is reached by a runner, the only one Tuff holds. The
+ *   row is locked and its old value read in the statement's own
+ *   transaction; answers the agent's name and what the switch was, for the
+ *   audit line, or no row when it may not.
  *
- * - `audit_page` — 370's, reading `agent.push_own` too: each change of the
- *   switch, with who and which way, is in the audit log under
- *   Integrations, beside an agent's reach.
+ * - `audit_page` — 370's, reading `agent.git_without_asking` too: each
+ *   change of the switch, with who and which way, is in the audit log
+ *   under Integrations, beside an agent's reach.
  *
  * Rows: none changed. Locks: ACCESS EXCLUSIVE on `agent` for the columns —
  * a default that is a constant and two nullable columns, so no rewrite.
@@ -30,46 +33,47 @@
 set local lock_timeout = '3s';
 
 alter table agent
-  add column push_own_branches boolean not null default false,
-  add column push_own_by uuid references actor(id) on delete set null,
-  add column push_own_at timestamptz;
-comment on column agent.push_own_branches is
-  'Pushes to branches other than the default one go through without an approval.';
+  add column git_without_asking boolean not null default false,
+  add column git_without_asking_by uuid references actor(id) on delete set null,
+  add column git_without_asking_at timestamptz;
+comment on column agent.git_without_asking is
+  'Its runner pushes, merges pull requests and deletes branches without an approval.';
 
-create function agent_push_own(p_agent uuid, p_on boolean) returns text
+create function agent_git_without_asking(p_agent uuid, p_on boolean)
+returns table (named text, was boolean)
 language plpgsql volatile security definer set search_path = public, pg_temp as $$
 declare
-  named text;
+  before boolean;
 begin
   if p_on is null or current_workspace() is null or current_actor() is null or via_tool() then
-    return null;
+    return;
   end if;
   if exists (select 1 from agent d where d.actor_id = current_actor()) then
-    return null;
+    return;
   end if;
-  if not exists (
-    select 1 from agent g
-    where g.actor_id = p_agent and g.workspace_id = current_workspace() and g.deleted_at is null
-      and (not p_on or g.reach = 'runner')
-      and (g.created_by = current_actor() or exists (
-        select 1 from membership m
-        where m.workspace_id = current_workspace() and m.actor_id = current_actor()
-          and m.role = 'owner' and m.deleted_at is null))
-  ) then
-    return null;
+  select g.git_without_asking into before
+  from agent g
+  where g.actor_id = p_agent and g.workspace_id = current_workspace() and g.deleted_at is null
+    and (not p_on or g.reach = 'runner')
+    and (g.created_by = current_actor() or exists (
+      select 1 from membership m
+      where m.workspace_id = current_workspace() and m.actor_id = current_actor()
+        and m.role = 'owner' and m.deleted_at is null))
+  for update of g;
+  if not found then
+    return;
   end if;
   update agent
-  set push_own_branches = p_on,
-      push_own_by = case when p_on then current_actor() else push_own_by end,
-      push_own_at = case when p_on then now() else push_own_at end
+  set git_without_asking = p_on,
+      git_without_asking_by = case when p_on then current_actor() else git_without_asking_by end,
+      git_without_asking_at = case when p_on then now() else git_without_asking_at end
   where actor_id = p_agent and workspace_id = current_workspace() and deleted_at is null;
-  select a.name into named from actor a where a.id = p_agent;
-  return named;
+  return query select a.name, before from actor a where a.id = p_agent;
 end $$;
-revoke all on function agent_push_own(uuid, boolean) from public;
-grant execute on function agent_push_own(uuid, boolean) to tracker_app;
+revoke all on function agent_git_without_asking(uuid, boolean) from public;
+grant execute on function agent_git_without_asking(uuid, boolean) to tracker_app;
 
-/* 370's, with `agent.push_own` among the lines of the feed it reads. */
+/* 370's, with `agent.git_without_asking` among the lines of the feed it reads. */
 create or replace function audit_page(p_kinds text[], p_who uuid, p_at timestamptz, p_id uuid, p_limit int)
 returns table (
   id uuid, kind text, at timestamptz, ip text, user_agent text, meta jsonb, origin text,
@@ -103,7 +107,7 @@ language sql stable security definer set search_path = public, pg_temp as $$
          'project.delete', 'project.restore',
          'slack.connect', 'slack.disconnect', 'github.install', 'github.remove',
          'agent.connect', 'agent.disconnect', 'webhook.create', 'webhook.remove',
-         'webhook.update', 'agent.reach', 'agent.push_own',
+         'webhook.update', 'agent.reach', 'agent.git_without_asking',
          'import.start', 'import.stop', 'import.end'
        )
        and (p_kinds is null or a.action = any(p_kinds))

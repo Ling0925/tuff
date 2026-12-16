@@ -1393,8 +1393,9 @@ public enum API {
         public let actorID: String
         public let authorizationSet: Bool?
         public let avatarTint, avatarURL: String?
-        public let canDisconnect, canManage: Bool
-        public let canPushOwn, canPushOwnOff: Bool?
+        public let canDisconnect: Bool
+        public let canGitWithoutAsking, canGitWithoutAskingOff: Bool?
+        public let canManage: Bool
         public let chosenPeople: [ChosenPerson]?
         public let cli: String?
         public let concurrency: Int?
@@ -1402,13 +1403,14 @@ public enum API {
         public let createdAt: String
         public let createdBy: String
         public let createdByName: String
-        public let description, instructions: String?
+        public let description: String?
+        public let gitWithoutAsking: Bool?
+        public let instructions: String?
         public let mayGiveWork: Bool?
         public let memory: [AgentRowMemory]?
         public let model: String?
         public let name: String
         public let offeredProjectIDS, projectIDS: [String]
-        public let pushOwnBranches: Bool?
         public let reach: String
         public let readOnly: Bool?
         public let runner: RunnerPresence?
@@ -1427,20 +1429,21 @@ public enum API {
             case avatarTint = "avatar_tint"
             case avatarURL = "avatar_url"
             case canDisconnect = "can_disconnect"
+            case canGitWithoutAsking = "can_git_without_asking"
+            case canGitWithoutAskingOff = "can_git_without_asking_off"
             case canManage = "can_manage"
-            case canPushOwn = "can_push_own"
-            case canPushOwnOff = "can_push_own_off"
             case chosenPeople = "chosen_people"
             case cli, concurrency, connections
             case createdAt = "created_at"
             case createdBy = "created_by"
             case createdByName = "created_by_name"
-            case description, instructions
+            case description
+            case gitWithoutAsking = "git_without_asking"
+            case instructions
             case mayGiveWork = "may_give_work"
             case memory, model, name
             case offeredProjectIDS = "offered_project_ids"
             case projectIDS = "project_ids"
-            case pushOwnBranches = "push_own_branches"
             case reach
             case readOnly = "read_only"
             case runner, status, stopped
@@ -1451,16 +1454,16 @@ public enum API {
             case webhookURL = "webhook_url"
         }
 
-        public init(activeAt: String?, actorID: String, authorizationSet: Bool?, avatarTint: String?, avatarURL: String?, canDisconnect: Bool, canManage: Bool, canPushOwn: Bool?, canPushOwnOff: Bool?, chosenPeople: [ChosenPerson]?, cli: String?, concurrency: Int?, connections: [ConnectionElement]?, createdAt: String, createdBy: String, createdByName: String, description: String?, instructions: String?, mayGiveWork: Bool?, memory: [AgentRowMemory]?, model: String?, name: String, offeredProjectIDS: [String], projectIDS: [String], pushOwnBranches: Bool?, reach: String, readOnly: Bool?, runner: RunnerPresence?, status: AgentStatus?, stopped: Bool?, takesWorkFrom: TakesWorkFrom?, thinking: String?, webhookShape: String?, webhookStopped: Bool?, webhookURL: String?) {
+        public init(activeAt: String?, actorID: String, authorizationSet: Bool?, avatarTint: String?, avatarURL: String?, canDisconnect: Bool, canGitWithoutAsking: Bool?, canGitWithoutAskingOff: Bool?, canManage: Bool, chosenPeople: [ChosenPerson]?, cli: String?, concurrency: Int?, connections: [ConnectionElement]?, createdAt: String, createdBy: String, createdByName: String, description: String?, gitWithoutAsking: Bool?, instructions: String?, mayGiveWork: Bool?, memory: [AgentRowMemory]?, model: String?, name: String, offeredProjectIDS: [String], projectIDS: [String], reach: String, readOnly: Bool?, runner: RunnerPresence?, status: AgentStatus?, stopped: Bool?, takesWorkFrom: TakesWorkFrom?, thinking: String?, webhookShape: String?, webhookStopped: Bool?, webhookURL: String?) {
             self.activeAt = activeAt
             self.actorID = actorID
             self.authorizationSet = authorizationSet
             self.avatarTint = avatarTint
             self.avatarURL = avatarURL
             self.canDisconnect = canDisconnect
+            self.canGitWithoutAsking = canGitWithoutAsking
+            self.canGitWithoutAskingOff = canGitWithoutAskingOff
             self.canManage = canManage
-            self.canPushOwn = canPushOwn
-            self.canPushOwnOff = canPushOwnOff
             self.chosenPeople = chosenPeople
             self.cli = cli
             self.concurrency = concurrency
@@ -1469,6 +1472,7 @@ public enum API {
             self.createdBy = createdBy
             self.createdByName = createdByName
             self.description = description
+            self.gitWithoutAsking = gitWithoutAsking
             self.instructions = instructions
             self.mayGiveWork = mayGiveWork
             self.memory = memory
@@ -1476,7 +1480,6 @@ public enum API {
             self.name = name
             self.offeredProjectIDS = offeredProjectIDS
             self.projectIDS = projectIDS
-            self.pushOwnBranches = pushOwnBranches
             self.reach = reach
             self.readOnly = readOnly
             self.runner = runner
@@ -8420,6 +8423,7 @@ public enum API {
         public let byName: String
         public let forAgents: RunnerRunForAgents?
         public let fromHook: TaskFromHook?
+        public let gitWithoutAsking: Bool?
         public let handle: String?
         public let id: String
         public let instructions: String?
@@ -8430,7 +8434,6 @@ public enum API {
         public let objectID: String
         public let objectType: ObjectType
         public let path: String
-        public let pushOwnBranches: Bool?
         public let reason: RunnerRunReason
         public let scheduledFor: String?
         public let sessionID: String?
@@ -8446,14 +8449,13 @@ public enum API {
             case byName = "by_name"
             case forAgents = "for_agents"
             case fromHook = "from_hook"
+            case gitWithoutAsking = "git_without_asking"
             case handle, id, instructions, link
             case mayRemember = "may_remember"
             case memory, messages
             case objectID = "object_id"
             case objectType = "object_type"
-            case path
-            case pushOwnBranches = "push_own_branches"
-            case reason
+            case path, reason
             case scheduledFor = "scheduled_for"
             case sessionID = "session_id"
             case title, trial
@@ -8461,13 +8463,14 @@ public enum API {
             case zone
         }
 
-        public init(agent: RunnerRunAgent, agentSkills: [RunnerRunAgentSkill]?, allowed: [String]?, byName: String, forAgents: RunnerRunForAgents?, fromHook: TaskFromHook?, handle: String?, id: String, instructions: String?, link: String, mayRemember: Bool?, memory: RunnerRunMemory?, messages: [RunnerWaitingMessage]?, objectID: String, objectType: ObjectType, path: String, pushOwnBranches: Bool?, reason: RunnerRunReason, scheduledFor: String?, sessionID: String?, title: String, trial: Bool?, trialToken: String?, zone: String?) {
+        public init(agent: RunnerRunAgent, agentSkills: [RunnerRunAgentSkill]?, allowed: [String]?, byName: String, forAgents: RunnerRunForAgents?, fromHook: TaskFromHook?, gitWithoutAsking: Bool?, handle: String?, id: String, instructions: String?, link: String, mayRemember: Bool?, memory: RunnerRunMemory?, messages: [RunnerWaitingMessage]?, objectID: String, objectType: ObjectType, path: String, reason: RunnerRunReason, scheduledFor: String?, sessionID: String?, title: String, trial: Bool?, trialToken: String?, zone: String?) {
             self.agent = agent
             self.agentSkills = agentSkills
             self.allowed = allowed
             self.byName = byName
             self.forAgents = forAgents
             self.fromHook = fromHook
+            self.gitWithoutAsking = gitWithoutAsking
             self.handle = handle
             self.id = id
             self.instructions = instructions
@@ -8478,7 +8481,6 @@ public enum API {
             self.objectID = objectID
             self.objectType = objectType
             self.path = path
-            self.pushOwnBranches = pushOwnBranches
             self.reason = reason
             self.scheduledFor = scheduledFor
             self.sessionID = sessionID

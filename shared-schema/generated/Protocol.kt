@@ -1283,14 +1283,14 @@ data class AgentRow (
     @SerialName("can_disconnect")
     val canDisconnect: Boolean,
 
+    @SerialName("can_git_without_asking")
+    val canGitWithoutAsking: Boolean? = null,
+
+    @SerialName("can_git_without_asking_off")
+    val canGitWithoutAskingOff: Boolean? = null,
+
     @SerialName("can_manage")
     val canManage: Boolean,
-
-    @SerialName("can_push_own")
-    val canPushOwn: Boolean? = null,
-
-    @SerialName("can_push_own_off")
-    val canPushOwnOff: Boolean? = null,
 
     @SerialName("chosen_people")
     val chosenPeople: List<ChosenPerson>? = null,
@@ -1309,6 +1309,10 @@ data class AgentRow (
     val createdByName: String,
 
     val description: String? = null,
+
+    @SerialName("git_without_asking")
+    val gitWithoutAsking: Boolean? = null,
+
     val instructions: String? = null,
 
     @SerialName("may_give_work")
@@ -1323,9 +1327,6 @@ data class AgentRow (
 
     @SerialName("project_ids")
     val projectIDS: List<String>,
-
-    @SerialName("push_own_branches")
-    val pushOwnBranches: Boolean? = null,
 
     val reach: String,
 
@@ -6085,6 +6086,9 @@ data class RunnerRun (
     @SerialName("from_hook")
     val fromHook: TaskFromHook? = null,
 
+    @SerialName("git_without_asking")
+    val gitWithoutAsking: Boolean? = null,
+
     val handle: String? = null,
     val id: String,
     val instructions: String? = null,
@@ -6103,10 +6107,6 @@ data class RunnerRun (
     val objectType: ObjectType,
 
     val path: String,
-
-    @SerialName("push_own_branches")
-    val pushOwnBranches: Boolean? = null,
-
     val reason: RunnerRunReason,
 
     @SerialName("scheduled_for")

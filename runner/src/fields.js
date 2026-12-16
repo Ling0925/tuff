@@ -433,7 +433,7 @@ function uploadLine(upload) {
     : []
 }
 
-export function prompt(run, server, { mentions = true, now = Date.now(), upload = null, ownPush = null } = {}) {
+export function prompt(run, server, { mentions = true, now = Date.now(), upload = null } = {}) {
   const kind = KINDS[run.object_type] ?? 'Item'
   const trial = trialOf(run)
   const scheduled = run.object_type === 'task' && typeof run.scheduled_for === 'string' && run.scheduled_for !== ''
@@ -464,7 +464,7 @@ export function prompt(run, server, { mentions = true, now = Date.now(), upload 
     `For anything in Tuff use only the ${MCP_NAME} server’s tools: it is Tuff signed in as you, the agent. Another Tuff connection on this machine may be signed in as a person, and nothing should be written as them.`,
     /* What the runner refuses unless approved, and what was — `approvals.js`;
        a trial does none of it, and puts no file into Tuff. */
-    ...(trial ? [] : promptLine(run?.allowed, ownPush)),
+    ...(trial ? [] : promptLine(run?.allowed)),
     ...(trial ? [] : uploadLine(upload)),
     ...(brief.forAgents
       ? [`Before you start, read the project’s instructions for agents with read_doc, doc_id ${brief.forAgents.id}.`]
@@ -592,8 +592,6 @@ export function argv(
     lockEnv = {},
     /* A trial run: the CLI's own no-change mode, whatever the preset. */
     trial = false,
-    /* The agent's switch held for this run: a plain `git push` goes on to git's lock and the runner's helper (`approvals.js`). */
-    ownPush = false,
   },
 ) {
   const resume = sessionId(session)
@@ -634,7 +632,7 @@ export function argv(
       `mcp__${PLUGIN_MCP_NAME}__*`,
       ...(!isolate && cut.length ? cut.filter((p) => p !== PLUGIN_MCP_NAME).map((p) => `mcp__${p}__*`) : []),
       ...paths,
-      ...claudeRules(allowedKinds(allowed), { ownPush: ownPush === true && !trial }),
+      ...claudeRules(allowedKinds(allowed)),
     ]
     const deny = [`--disallowedTools=${tools.join(',')}`]
     /* And the hook that hands every command to the runner's judge, as a

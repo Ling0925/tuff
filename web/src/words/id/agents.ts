@@ -89,11 +89,15 @@ export const AGENTS: Words<typeof en.AGENTS> = {
   allowsNone: 'Belum ada. Selalu setujui pada permintaan akan menambahkannya di sini.',
   holdsRunner: 'Runner-nya menolak push, merge, dan menghapus branch sampai seseorang menyetujui.',
   holdsNot: 'Tuff mencatat persetujuan. Penyiapan agen sendiri yang menentukan apakah agen menunggunya.',
-  pushOwn: 'Push ke branch sendiri tanpa bertanya',
-  pushOwnHint:
-    'Push ke branch selain branch utama langsung berjalan. Push ke branch utama, push paksa, dan menghapus branch tetap meminta persetujuan.',
-  pushOwnWho: (name: string) => `Hanya ${name} atau pemilik ruang kerja yang dapat mengubah ini.`,
-  pushOwnFailed: 'Tidak dapat mengubahnya. Coba lagi.',
+  gitWithoutAsking: 'Push, merge, dan hapus branch tanpa bertanya',
+  gitWithoutAskingHint:
+    'Runner-nya melakukan push, merge pull request, dan menghapus branch di semua proyek tanpa bertanya kepada siapa pun.',
+  gitWithoutAskingWho: (name: string) => `Hanya ${name} atau pemilik ruang kerja yang dapat mengubah ini.`,
+  gitWithoutAskingFailed: 'Tidak dapat mengubahnya. Coba lagi.',
+  gitWithoutAskingAsk: (name: string) => `Izinkan ${name} push, merge, dan menghapus branch tanpa bertanya?`,
+  gitWithoutAskingSays:
+    'Runner-nya akan push ke branch mana pun, merge pull request, dan menghapus branch di semua proyeknya, tanpa bertanya kepada siapa pun lebih dulu. Anda dapat menonaktifkannya kapan saja.',
+  gitWithoutAskingGo: 'Izinkan',
   givesHead: 'Siapa yang dapat memberinya pekerjaan',
   givesMe: 'Hanya saya',
   givesMeLine: 'Orang lain tidak dapat menugaskan atau menyebutnya',

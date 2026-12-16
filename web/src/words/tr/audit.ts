@@ -60,8 +60,10 @@ export const AUDIT: Words<typeof en.AUDIT> = {
   webhookKeyChanged: (who: string, host: string) => `${who} webhook’un Authorization başlığını değiştirdi: ${host}`,
   webhookKeyRemoved: (who: string, host: string) => `${who} webhook’un Authorization başlığını kaldırdı: ${host}`,
   agentReach: (who: string, what: string) => `${who} ajana nasıl ulaşılacağını değiştirdi: ${what}`,
-  agentPushOwnOn: (who: string, what: string) => `${who}, ${what} için kendi dallarına sormadan göndermeye izin verdi`,
-  agentPushOwnOff: (who: string, what: string) => `${who}, ${what} için her gönderimden önce onay istenmesini sağladı`,
+  agentGitWithoutAskingOn: (who: string, what: string) =>
+    `${who}, ${what} için sormadan göndermeye, birleştirmeye ve dal silmeye izin verdi`,
+  agentGitWithoutAskingOff: (who: string, what: string) =>
+    `${who}, ${what} için göndermeden, birleştirmeden veya dal silmeden önce sorulmasını sağladı`,
   webhookChanged: (who: string, host: string) => `${who} webhook’u değiştirdi: ${host}`,
   calendarLinkOn: (who: string) => `${who} bir takvim bağlantısını açtı`,
   calendarLinkOff: (who: string) => `${who} bir takvim bağlantısını kapattı`,

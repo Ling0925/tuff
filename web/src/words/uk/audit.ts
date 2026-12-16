@@ -72,8 +72,10 @@ export const AUDIT: Words<typeof en.AUDIT> = {
   webhookKeyChanged: (who: string, host: string) => `${who} замінив(-ла) заголовок Authorization для вебхука${to(host)}`,
   webhookKeyRemoved: (who: string, host: string) => `${who} прибрав(-ла) заголовок Authorization для вебхука${to(host)}`,
   agentReach: (who: string, what: string) => `${who} змінив(-ла) спосіб зв’язку з ${what === AN_AGENT ? 'агентом' : `агентом ${what}`}`,
-  agentPushOwnOn: (who: string, what: string) => `${who} дозволив(-ла) push у власні гілки без запиту для ${ofAgent(what)}`,
-  agentPushOwnOff: (who: string, what: string) => `${who} увімкнув(-ла) запит перед кожним push для ${ofAgent(what)}`,
+  agentGitWithoutAskingOn: (who: string, what: string) =>
+    `${who} дозволив(-ла) push, злиття і видалення гілок без запиту для ${ofAgent(what)}`,
+  agentGitWithoutAskingOff: (who: string, what: string) =>
+    `${who} увімкнув(-ла) запит перед push, злиттям і видаленням гілок для ${ofAgent(what)}`,
   webhookChanged: (who: string, host: string) => `${who} змінив(-ла) вебхук${to(host)}`,
   calendarLinkOn: (who: string) => `${who} увімкнув(-ла) посилання на календар`,
   calendarLinkOff: (who: string) => `${who} вимкнув(-ла) посилання на календар`,

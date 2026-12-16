@@ -95,12 +95,15 @@ export const AGENTS = say('agents', 'AGENTS', {
   allowsNone: 'Nothing yet. Approve always on a request adds it here.',
   holdsRunner: 'Its runner refuses pushing, merging and deleting branches until someone approves.',
   holdsNot: 'Tuff records approvals. The agent’s own setup decides whether it waits for them.',
-  /* An agent's switch to push to its own branches. */
-  pushOwn: 'Push to its own branches without asking',
-  pushOwnHint:
-    'Pushes to branches other than the default one go through. Pushing to the default branch, forcing a push and deleting a branch still ask.',
-  pushOwnWho: (name: string) => `Only ${name} or the workspace owner can change this.`,
-  pushOwnFailed: 'Couldn’t change it. Try again.',
+  /* An agent's switch to push, merge and delete branches without asking. */
+  gitWithoutAsking: 'Push, merge and delete branches without asking',
+  gitWithoutAskingHint: 'Its runner pushes, merges pull requests and deletes branches in every project without asking anyone.',
+  gitWithoutAskingWho: (name: string) => `Only ${name} or the workspace owner can change this.`,
+  gitWithoutAskingFailed: 'Couldn’t change it. Try again.',
+  gitWithoutAskingAsk: (name: string) => `Let ${name} push, merge and delete branches without asking?`,
+  gitWithoutAskingSays:
+    'Its runner will push to any branch, merge pull requests and delete branches in every project it is on, and nobody will be asked first. You can turn this off at any time.',
+  gitWithoutAskingGo: 'Allow',
   /* Whom it takes work from. */
   givesHead: 'Who can give it work',
   givesMe: 'Only me',

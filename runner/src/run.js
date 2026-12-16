@@ -20,7 +20,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
-import { basename, delimiter, dirname, isAbsolute, join } from 'node:path'
+import { basename, dirname, isAbsolute, join } from 'node:path'
 import { aliasesOf, allowedKinds, gitLock, lockArgVars, pushRewrites, repoOf } from './approvals.js'
 import {
   ACP_CLIS,
@@ -112,12 +112,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
  * inherited one is dropped as the run's id is: it would name another
  * run's; and so is `TUFF_UPLOAD_SOCKET`, which a runner before 0.7.1 set.
  */
-export function childEnv(env, cli, token, { preset = 'careful', more = [], allowed = [], runId, upload = null, gate = null } = {}) {
-  const { TUFF_TOKEN, [TOKEN_ENV]: inherited, TUFF_RUN_ID: outer, [PROGRAM_ENV]: p, [SOCKET_ENV]: s, TUFF_PUSH_GATE: g, ...kept } = env
+export function childEnv(env, cli, token, { preset = 'careful', more = [], allowed = [], runId, upload = null } = {}) {
+  const { TUFF_TOKEN, [TOKEN_ENV]: inherited, TUFF_RUN_ID: outer, [PROGRAM_ENV]: p, [SOCKET_ENV]: s, ...kept } = env
   const own = upload?.program ? { [PROGRAM_ENV]: upload.program } : {}
-  /* The agent's own branches: the room's folder with git's helper for the lock's transport, first on the PATH. */
-  const path = typeof gate === 'string' && isAbsolute(gate) ? { PATH: kept.PATH ? `${gate}${delimiter}${kept.PATH}` : gate } : {}
-  const rest = { ...kept, ...(typeof runId === 'string' && runId ? { TUFF_RUN_ID: runId } : {}), ...own, ...path }
+  const rest = { ...kept, ...(typeof runId === 'string' && runId ? { TUFF_RUN_ID: runId } : {}), ...own }
   /* Every CLI, git's lock on pushing unless a person approved one for
      this run (`approvals.js`). */
   if (cli === 'codex') return gitLock({ ...rest, [TOKEN_ENV]: token }, allowed)
@@ -546,12 +544,6 @@ const AGY_REFUSED = {
 /* Why a run does not start at all, whatever its CLI: an earlier careful run planted something in its folder (`held.js`). */
 export const FOLDER_HELD = 'folder_held'
 
-/* What a run's first step says when the agent's switch to push to its own branches opens nothing in it. */
-export const OWN_PUSH_OFF =
-  'Pushing to its own branches without asking is on for this agent, but not in this run: every push asks, since your git config pushes past the runner’s lock.'
-export const OWN_PUSH_UNKNOWN =
-  'Pushing to its own branches without asking is on for this agent, but not in this run: the runner could not tell its repository and default branch on GitHub, so every push asks.'
-
 /* Git config of the person's that pushes past git's lock, under a CLI the hook does not hold — `pushRewrites`. */
 export const PUSH_UNLOCKED = 'push_unlocked'
 export const PUSH_UNLOCKED_SAID = (what) =>
@@ -699,12 +691,6 @@ export function startRun({
      and nowhere decided: it is granted nothing a person approved. */
   const trial = trialOf(run)
   const allowed = trial ? [] : allowedKinds(run.allowed)
-  /* The agent's switch, pushing to its own branches without asking — the
-     claim's word, never on a trial, nothing to add when the run may push
-     already, and no room folders on Windows. Narrowed below to nothing
-     when the run's repository or its default branch is not known, or the
-     person's git config beats the lock. */
-  let ownPush = !trial && run.push_own_branches === true && !allowed.includes('git.push') && process.platform !== 'win32'
   /* Grok Build, Cursor, and Antigravity when the file says `"acp"`: driven over ACP (`acp.js`). */
   const acp = isAcp(settings.cli, settings)
   /* The token the CLI holds: a trial's own, which only reads and dies
@@ -837,7 +823,7 @@ export function startRun({
   let tamperSeen = false
   if (cli && !missing && !spawnError) {
     try {
-      upload = runRoom({ server: settings.server, token: runToken, root: runRoot(), work: settings.dir, prefix: PREFIX, gate: ownPush })
+      upload = runRoom({ server: settings.server, token: runToken, root: runRoot(), work: settings.dir, prefix: PREFIX })
       if (process.platform === 'win32') secrets.push(upload.socket, upload.uploadSocket)
       upload.onTamper(() => guardTampered())
       upload.ready.then((ok) => {
@@ -903,30 +889,8 @@ export function startRun({
         pushOpen = `Your git config can push past the lock the runner puts on git (${what}); only the hook refuses pushes in this run. Remove it to have both.`
         log(`  ${pushOpen}`)
       } else missing = { why: PUSH_UNLOCKED, said: PUSH_UNLOCKED_SAID(what) }
-      /* A push that goes past the lock goes past the helper behind it: the switch opens nothing here. */
-      if (ownPush) {
-        ownPush = false
-        pushOpen = `${pushOpen ?? ''}${pushOpen ? ' ' : ''}${OWN_PUSH_OFF}`
-      }
     }
   }
-  /* The run's repository and its default branch, from GitHub's own answer
-     (`repoOf`), asked once: for the guard, and for the helper. */
-  let ownRepo = null
-  const repoHere = () => {
-    ownRepo ??= repoOf(settings.dir, env)
-    return ownRepo
-  }
-  if (ownPush && !missing) {
-    const r = repoHere()
-    if (!r.repo || !r.branch || !upload?.gateDir) {
-      ownPush = false
-      pushOpen = `${pushOpen ?? ''}${pushOpen ? ' ' : ''}${OWN_PUSH_UNKNOWN}`
-      log(`  ${OWN_PUSH_UNKNOWN}`)
-    } else upload.gate({ repo: r.repo, branch: r.branch })
-  } else ownPush = false
-  /* How the prompt names it: the repository and its default branch, when the switch holds in this run. */
-  const ownTold = () => (ownPush ? repoHere() : null)
   const args = missing ? null : prepare()
   if (pushOpen) read.steps.add('text', pushOpen)
   /* The guard's rules for the run, given to its room, and the socket Claude
@@ -935,11 +899,9 @@ export function startRun({
      where they are used (`aliasesOf`), and the MCP config's folder beside
      the runner's own and the room's as folders no run writes to. */
   function guardOf(room) {
-    const own = repoHere()
+    const own = repoOf(settings.dir, env)
     room.guard({
       allowed,
-      /* A plain push left to git's lock and the helper behind it (`plainOwnPush`). */
-      ownPush,
       trial,
       defaults: [own.branch].filter(Boolean),
       repo: own.repo,
@@ -979,7 +941,7 @@ export function startRun({
     if (cut.cut.length && !strict) log(`  Not for this run: ${cut.cut.join(', ')} — it reaches Tuff as you`)
     if (cut.clash && !all) log(`  Your own server is called ${MCP_NAME}; this run loads none of your servers`)
     return argv(settings.cli, {
-      prompt: prompt(run, settings.server, { upload: uploadTold(), ownPush: ownTold() }),
+      prompt: prompt(run, settings.server, { upload: uploadTold() }),
       session: run.session_id,
       preset: settings.preset,
       mcpConfig: mcp?.file,
@@ -994,7 +956,6 @@ export function startRun({
       denyPaths: realAndGiven([join(home, '.config', 'tuff')]),
       /* Claude Code's hook and rules for what a person has not approved. */
       allowed,
-      ownPush,
       guard: settings.cli === 'claude' ? guardOf(upload) : null,
       lockEnv: lockArgVars(env, allowed),
       trial,
@@ -1127,7 +1088,7 @@ export function startRun({
           dirs: [...new Set([...folders, ...folders.flatMap((d) => DOT_DIRS.map((s) => join(d, s))), ownDot])],
         }
         return argv('agy', {
-          prompt: prompt(run, settings.server, { mentions: false, upload: uploadTold(), ownPush: ownTold() }),
+          prompt: prompt(run, settings.server, { mentions: false, upload: uploadTold() }),
           session: run.session_id,
           preset: settings.preset,
           model: agent?.model,
@@ -1223,8 +1184,6 @@ export function startRun({
             runId: id,
             /* A trial puts nothing into Tuff: no upload program in its environment. */
             upload: trial ? null : upload,
-            /* Git's helper for the agent's own branches, first on the PATH. */
-            gate: ownPush ? upload?.gateDir : null,
           }),
           stdio: [acp || input ? 'pipe' : 'ignore', 'pipe', 'pipe'],
           detached: process.platform !== 'win32',
@@ -1252,7 +1211,7 @@ export function startRun({
   if (input && child && !spawnError) {
     child.stdin.on('error', () => {})
     try {
-      write(prompt(run, settings.server, { upload: uploadTold(), ownPush: ownTold() }))
+      write(prompt(run, settings.server, { upload: uploadTold() }))
       listening = true
     } catch (e) {
       spawnError = e
@@ -1556,7 +1515,7 @@ export function startRun({
         cli: settings.cli,
         read,
         product: PRODUCT[settings.cli],
-        prompt: prompt(run, settings.server, { upload: uploadTold(), ownPush: ownTold() }),
+        prompt: prompt(run, settings.server, { upload: uploadTold() }),
         session: run.session_id,
         server: settings.server,
         token: settings.token,

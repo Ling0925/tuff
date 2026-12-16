@@ -30,7 +30,6 @@ import { createServer, request as httpRequest } from 'node:http'
 import { request as httpsRequest } from 'node:https'
 import { basename, dirname, isAbsolute, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { GATE_PROGRAM, GATE_UNREAD, gateSays, gateScript } from './approvals.js'
 import { HERE, judge, MOST, UNREADABLE } from './guard.js'
 import { direct, Refused, upload } from './upload.js'
 
@@ -285,14 +284,6 @@ function served(handle) {
  *   passed, and nothing the token could read beyond the new file's id
  *   comes back.
  *
- * - With `gate`, a third: git's helper for the lock's transport,
- *   `git-remote-tuff-approval-needed-for-git-push` (`gateScript`) and
- *   nothing else, for an agent whose switch lets it push to its own
- *   branches without asking — its folder goes first on the run's `PATH`.
- *   It asks over the upload's socket, `POST /push`, answered `allow` or
- *   `deny <reason>` by `gateSays` with the rules `gate()` gives; none, and
- *   every push is held.
- *
  * Two folders, because the program is the agent's to read, and what it
  * reads names its socket: a socket the agent could find and replace with
  * a listener of its own answering `allow` would be a guard that allows
@@ -308,8 +299,8 @@ function served(handle) {
  * upload. Nothing of the runner's own writes in either after the sockets.
  * On Windows a pipe is no file and nothing is watched.
  *
- * Answers `{ dir, guardDir, gateDir, socket, uploadSocket, program, ready,
- * guard, gate, onTamper, close }`; `program` goes into the run's environment
+ * Answers `{ dir, guardDir, socket, uploadSocket, program, ready, guard,
+ * onTamper, close }`; `program` goes into the run's environment
  * (`childEnv`), `socket` into Claude Code's hook (`hookSettings`). Throws
  * when it cannot be made: the run goes without an upload, and Claude
  * Code's does not start.
@@ -326,8 +317,6 @@ export function runRoom({
   home,
   fetchImpl = globalThis.fetch,
   lookEvery = LOOK_EVERY_MS,
-  /* A third folder, holding git's helper for the agent's own branches — `gateScript`. Never on Windows. */
-  gate = false,
 }) {
   if (typeof work !== 'string' || !isAbsolute(work)) throw new Error('the run has no working folder to upload from')
   const windows = platform === 'win32'
@@ -349,7 +338,6 @@ export function runRoom({
   try {
     const dir = folder()
     const guardDir = windows ? null : folder()
-    const gateDir = windows || gate !== true ? null : folder()
     const pipe = () => `\\\\.\\pipe\\tuff-run-${randomBytes(24).toString('hex')}`
     const socket = windows ? pipe() : join(guardDir, 'run.sock')
     const uploadSocket = windows ? pipe() : join(dir, 'upload.sock')
@@ -367,11 +355,6 @@ export function runRoom({
       program = join(dir, 'tuff-upload')
       writeFileSync(program, uploadScript(uploadSocket), { mode: 0o500, flag: 'wx' })
     }
-    /* Git's helper for the agent's own branches, asking over the upload's socket: alone in its folder, which goes first on the run's PATH. */
-    const gateProgram = gateDir ? join(gateDir, GATE_PROGRAM) : null
-    if (gateProgram) writeFileSync(gateProgram, gateScript(uploadSocket), { mode: 0o500, flag: 'wx' })
-    /* What the helper's pushes are judged by (`gateSays`), once the runner knows them; none, and every push is held. */
-    let gateRules = null
     /* The guard's rules for this run, once the runner knows them; none, and every call is refused. */
     let rules = null
     let judging = 0
@@ -407,27 +390,6 @@ export function runRoom({
       }
     })
     const uploadSrv = served(async (req, res) => {
-      /* The helper's question: one push, answered `allow` or `deny <why>` — only while the room is as it was made. */
-      if (req.method === 'POST' && req.url === '/push') {
-        try {
-          const text = await bodyOf(req, WORDS_MAX)
-          if (text === null || tampered || !gateProgram) return answer(res, `deny ${GATE_UNREAD}`)
-          const words = new URLSearchParams(text)
-          const said = gateSays(
-            {
-              stage: words.get('stage'),
-              url: words.get('url'),
-              real: words.get('real'),
-              cas: Boolean(words.get('cas')),
-              push: words.getAll('push'),
-            },
-            gateRules,
-          )
-          return answer(res, said.allow === true && !tampered ? 'allow' : `deny ${(said.deny ?? GATE_UNREAD).replace(/[\r\n]+/g, ' ')}`)
-        } catch {
-          return answer(res, `deny ${GATE_UNREAD}`)
-        }
-      }
       if (req.method !== 'POST' || req.url !== '/upload') {
         req.resume()
         return answer(res, 'not found', 404)
@@ -472,14 +434,7 @@ export function runRoom({
     const watchers = []
     let ticker = null
     const stat = (p) => lstatSync(p, { bigint: true })
-    const mark = () => ({
-      g: stat(guardDir),
-      s: stat(socket),
-      u: stat(dir),
-      us: stat(uploadSocket),
-      p: stat(program),
-      ...(gateDir ? { k: stat(gateDir), kp: stat(gateProgram) } : {}),
-    })
+    const mark = () => ({ g: stat(guardDir), s: stat(socket), u: stat(dir), us: stat(uploadSocket), p: stat(program) })
     const same = (a, b, keys) => keys.every((k) => a[k] === b[k])
     const FOLDER = ['dev', 'ino', 'mode', 'mtimeNs', 'ctimeNs']
     const SOCKET = ['dev', 'ino', 'nlink']
@@ -500,13 +455,7 @@ export function runRoom({
           same(now.us, was.us, SOCKET) &&
           same(now.p, was.p, FILE) &&
           readdirSync(guardDir).join('/') === 'run.sock' &&
-          readdirSync(dir).sort().join('/') === 'tuff-upload/upload.sock' &&
-          (!gateDir ||
-            (now.k.isDirectory() &&
-              now.kp.isFile() &&
-              same(now.k, was.k, FOLDER) &&
-              same(now.kp, was.kp, FILE) &&
-              readdirSync(gateDir).join('/') === GATE_PROGRAM))
+          readdirSync(dir).sort().join('/') === 'tuff-upload/upload.sock'
         )
       } catch {
         return false
@@ -537,7 +486,7 @@ export function runRoom({
         marks = null
         return
       }
-      for (const d of [guardDir, dir, ...(gateDir ? [gateDir] : [])])
+      for (const d of [guardDir, dir])
         try {
           const w = fsWatch(d, { persistent: false }, () => look())
           w.on('error', () => look())
@@ -553,8 +502,6 @@ export function runRoom({
     return {
       dir,
       guardDir,
-      /* The helper's folder, for the run's PATH, or null when the room has none. */
-      gateDir,
       socket,
       uploadSocket,
       program,
@@ -566,19 +513,8 @@ export function runRoom({
        * runner's own and the room's that no run writes to, and whether it is
        * a trial.
        */
-      guard({
-        allowed = [],
-        defaults = [],
-        repo = null,
-        aliases = null,
-        guarded = [],
-        home: own = home,
-        trial = false,
-        ownPush = false,
-      } = {}) {
+      guard({ allowed = [], defaults = [], repo = null, aliases = null, guarded = [], home: own = home, trial = false } = {}) {
         rules = {
-          /* The agent's switch held for this run: a plain push is left to git's lock and the helper (`plainOwnPush`). Never on a trial. */
-          ownPush: trial !== true && ownPush === true,
           home: own,
           /* A trial: no command and no file written, whatever else is let by. */
           trial: trial === true,
@@ -594,22 +530,6 @@ export function runRoom({
           }),
           upload: program,
         }
-      },
-      /**
-       * What the helper's pushes are judged by — the run's repository and
-       * its default branch from GitHub's answer (`repoOf`), and for a test
-       * exact URLs counted as its own (`also`) — or null, and every push is
-       * held (`gateSays`).
-       */
-      gate(rules) {
-        gateRules =
-          rules && typeof rules === 'object'
-            ? {
-                repo: typeof rules.repo === 'string' ? rules.repo : null,
-                branch: typeof rules.branch === 'string' ? rules.branch : null,
-                also: Array.isArray(rules.also) ? rules.also.filter((u) => typeof u === 'string') : [],
-              }
-            : null
       },
       /** `fn` is called once should the room's folders change; at once, should they have already. */
       onTamper(fn) {

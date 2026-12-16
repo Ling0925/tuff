@@ -294,17 +294,17 @@ export const Action = z.enum([
    */
   'approval.take_back',
   /*
-   * An agent's switch to push to its own branches without asking.
+   * An agent's switch to push, merge and delete branches without asking.
    * Whoever connected the agent, or the workspace's
    * owner: the two who answer its approvals in every project. In person:
    * never an agent, never through a token of any kind, never GitHub or an
    * import acting as somebody. Turning it on is refused to an unproved
    * address and on a workspace's own domain, as answering an approval is;
-   * turning it off (`agent.push_own.off`) is not — it only narrows, as
+   * turning it off (`agent.git_without_asking.off`) is not — it only narrows, as
    * taking a standing approval back does.
    */
-  'agent.push_own',
-  'agent.push_own.off',
+  'agent.git_without_asking',
+  'agent.git_without_asking.off',
   /*
    * Merging a task's pull request from Tuff — Approve & merge,
    * Whoever may change anybody's task on the
@@ -890,10 +890,10 @@ export const NEVER_VIA_MCP: readonly Action[] = [
      and taking one back, the same press. */
   'approval.answer',
   'approval.take_back',
-  /* And an agent's switch to push to its own branches, either way — the
-     same press. */
-  'agent.push_own',
-  'agent.push_own.off',
+  /* And an agent's switch to push, merge and delete branches without
+     asking, either way — the same press. */
+  'agent.git_without_asking',
+  'agent.git_without_asking.off',
   /* And a merge, which lets code into a repository. */
   'pull.merge',
   /* Who takes a list's new tasks. */
@@ -936,7 +936,7 @@ const NEVER_AN_AGENT: readonly Action[] = [
   'channel.create', 'channel.create.workspace', 'channel.delete', 'task.delete', 'file.delete', 'event.delete', 'file.share', 'file.editors', 'post.publish', 'time.any', 'feedback.manage',
   'instance', 'task.remind', 'message.remind', 'post.remind', 'post.seen', 'file.seen', 'message.schedule', 'task.schedule', 'hook.manage', 'question.answer', 'workspace.leave', 'channel.leave', 'list.agent',
   'file.for_agents', 'approval.answer', 'approval.take_back', 'pull.merge', 'agent.stop', 'agent.restart',
-  'agent.push_own', 'agent.push_own.off',
+  'agent.git_without_asking', 'agent.git_without_asking.off',
   'message.unschedule',
   'agent.pause',
   /* A calendar is a person's. */
@@ -957,7 +957,7 @@ const NEVER_A_LIMITED_TOKEN: readonly Action[] = [
   'people.invite', 'people.role', 'members.read', 'reports.read',
   'project.create', 'channel.create.workspace',
   'agent.connect', 'agent.manage', 'agent.remove', 'agent.work.read',
-  'agent.push_own', 'agent.push_own.off',
+  'agent.git_without_asking', 'agent.git_without_asking.off',
   'token.issue.own', 'token.revoke.any', 'audit.read', 'operator', 'instance', 'hook.manage',
   'calendar.feed',
 ]
@@ -1047,9 +1047,9 @@ export const NEVER_UNPROVED: readonly Action[] = [
      branch with the GitHub of the machine it runs on (the weekly audit). */
   'pull.merge',
   'approval.answer',
-  /* And an agent's standing leave to push to its own branches, for the same
-     reason. Turning it off stays open: it only narrows. */
-  'agent.push_own',
+  /* And an agent's standing leave to push, merge and delete branches, for
+     the same reason. Turning it off stays open: it only narrows. */
+  'agent.git_without_asking',
 ]
 
 /*
@@ -1082,9 +1082,9 @@ export const NEVER_ON_A_HOST: readonly Action[] = [
      it only narrows. */
   'pull.merge',
   'approval.answer',
-  /* And an agent's standing leave to push to its own branches with that
-     machine's GitHub. Turning it off stays open: it only narrows. */
-  'agent.push_own',
+  /* And an agent's standing leave to push, merge and delete branches with
+     that machine's GitHub. Turning it off stays open: it only narrows. */
+  'agent.git_without_asking',
   /* And what goes on as the person after the session has ended: an
      agent's repeating run, a message sent later (the weekly audit).
      Cancelling one stays open (`message.unschedule`): it only narrows. */
@@ -1174,14 +1174,14 @@ export function can(action: Action, input: PermissionInput): boolean {
     return input.connectedIt === true || has(input, 'manage')
   }
   /*
-   * An agent's switch to push to its own branches without asking: whoever
+   * An agent's switch to push, merge and delete branches without asking: whoever
    * connected it (`connectedIt`, said by the endpoint from its row) or the
    * workspace's owner — not a project's manager, who answers its approvals
    * in one project and does not decide for the others. A person, in
    * person: an agent and a token were refused above; `viaTool` and a
    * limited token here. The agent approvals spec.
    */
-  if (action === 'agent.push_own' || action === 'agent.push_own.off') {
+  if (action === 'agent.git_without_asking' || action === 'agent.git_without_asking.off') {
     if (role !== 'owner' && role !== 'member') return false
     if (input.agent === true || input.viaMcp === true || input.viaTool === true || input.tokenLimited === true) return false
     return role === 'owner' || input.connectedIt === true

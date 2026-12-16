@@ -57,8 +57,10 @@ export const AUDIT: Words<typeof en.AUDIT> = {
   webhookKeyChanged: (who: string, host: string) => `${who} փոխարինեց webhook-ի Authorization վերնագիրը՝ ${host}`,
   webhookKeyRemoved: (who: string, host: string) => `${who} հեռացրեց webhook-ի Authorization վերնագիրը՝ ${host}`,
   agentReach: (who: string, what: string) => `${who} փոխեց, թե ինչպես է կապվում՝ ${what}`,
-  agentPushOwnOn: (who: string, what: string) => `${who} թույլ տվեց ${what}-ին push անել իր ճյուղերում առանց հարցնելու`,
-  agentPushOwnOff: (who: string, what: string) => `${who} պահանջեց, որ ${what}-ը հարցնի ամեն push-ից առաջ`,
+  agentGitWithoutAskingOn: (who: string, what: string) =>
+    `${who} թույլ տվեց ${what}-ին push անել, միաձուլել և ջնջել ճյուղեր առանց հարցնելու`,
+  agentGitWithoutAskingOff: (who: string, what: string) =>
+    `${who} պահանջեց, որ ${what}-ը հարցնի push անելուց, միաձուլելուց կամ ճյուղ ջնջելուց առաջ`,
   webhookChanged: (who: string, host: string) => `${who} փոխեց webhook՝ ${host}`,
   calendarLinkOn: (who: string) => `${who} միացրեց օրացույցի հղում`,
   calendarLinkOff: (who: string) => `${who} անջատեց օրացույցի հղում`,

@@ -58,8 +58,10 @@ export const AUDIT: Words<typeof en.AUDIT> = {
   webhookKeyChanged: (who: string, host: string) => `${who} ha sostituito l’intestazione Authorization di un webhook verso ${host}`,
   webhookKeyRemoved: (who: string, host: string) => `${who} ha rimosso l’intestazione Authorization di un webhook verso ${host}`,
   agentReach: (who: string, what: string) => `${who} ha cambiato il modo in cui viene raggiunto: ${what}`,
-  agentPushOwnOn: (who: string, what: string) => `${who} ha permesso a ${what} di fare push sui propri branch senza chiedere`,
-  agentPushOwnOff: (who: string, what: string) => `${who} ha fatto sì che ${what} chieda prima di ogni push`,
+  agentGitWithoutAskingOn: (who: string, what: string) =>
+    `${who} ha permesso a ${what} di fare push, merge ed eliminare branch senza chiedere`,
+  agentGitWithoutAskingOff: (who: string, what: string) =>
+    `${who} ha fatto sì che ${what} chieda prima di fare push, merge o eliminare branch`,
   webhookChanged: (who: string, host: string) => `${who} ha modificato un webhook verso ${host}`,
   calendarLinkOn: (who: string) => `${who} ha attivato un link del calendario`,
   calendarLinkOff: (who: string) => `${who} ha disattivato un link del calendario`,

@@ -1008,8 +1008,6 @@ const program = (found) => {
 function assigned(word, found, moved) {
   const eq = word.indexOf('=')
   const name = word.slice(0, eq)
-  /* Where git finds the runner's helper, or a name nobody can read: no push on this line is left to the helper (`plainOwnPush`). */
-  if (/^PATH\+?$/i.test(name) || notLiteral(name)) found.ownPushEnv = true
   if (riskyEnv(name, word.slice(eq + 1), found)) program(found)
   return moved || MOVES_CONFIG.test(name)
 }
@@ -1432,8 +1430,6 @@ function gitKinds(words, found, depth = 0, moved = false) {
     return
   }
   if (sub === 'push') {
-    /* The agent's switch on, and a push plain enough to be left to git's lock and the runner's helper behind it (`plainOwnPush`). */
-    if (found.ownPush && plainOwnPush(words.slice(1, i), rest, found)) return
     let deletes = false
     let pushes = false
     let deleteAll = false
@@ -1522,50 +1518,6 @@ function configCommand(rest, found) {
 const isDefault = (branch, found) => {
   const b = fold(branch)
   return b === 'main' || b === 'master' || Boolean(found.defaults?.has(b))
-}
-
-/* `git push`'s options a push to the agent's own branch may carry: none that forces, deletes, pushes more than named, or skips anything. */
-const OWN_PUSH_FLAGS = new Set(['-u', '--set-upstream', '-q', '--quiet', '-v', '--verbose', '--progress', '--no-progress', '--porcelain'])
-/* A branch's name as git takes one, or `HEAD`; nothing a shell or git reads as more. */
-const BRANCH_WORD = /^(?!-)(?!.*\.\.)(?!.*\/\/)(?!.*@\{)(?!\/)(?!.*\/$)(?!.*\.lock$)(?!.*(^|\/)\.)[A-Za-z0-9._/@-]{1,200}$/
-
-/*
- * A push the agent's switch leaves to git:
- * nothing between `git` and
- * `push` but what the caller already judged harmless (a `-c` that is not,
- * `-C` to another repository, a work tree elsewhere — anything that is not
- * one of git's plain switches — is not plain), options only from
- * `OWN_PUSH_FLAGS` (short ones bundled), and refspecs that push a branch by
- * name to a branch that is not the default one. The lock and the runner's
- * helper behind it decide what actually goes (`gateSays`); this only keeps
- * the plain refusal for what would be held there anyway.
- */
-function plainOwnPush(before, rest, found) {
-  if (found.ownPushEnv) return false
-  for (const w of before) if (w !== '--no-pager' && w !== '-P' && w !== '--no-replace-objects') return false
-  const positional = []
-  for (const w of rest) {
-    if (notLiteral(w) || /[*?[{]/.test(w)) return false
-    if (w.startsWith('--')) {
-      if (!OWN_PUSH_FLAGS.has(w)) return false
-    } else if (w.startsWith('-')) {
-      if (!/^-[uqv]+$/.test(w)) return false
-    } else positional.push(w)
-  }
-  const [remote, ...specs] = positional
-  if (remote !== undefined && !/^(?!-)[A-Za-z0-9._-]{1,100}$/.test(remote)) return false
-  for (const r of specs) {
-    const at = r.indexOf(':')
-    const src = at < 0 ? r : r.slice(0, at)
-    const dst = at < 0 ? r : r.slice(at + 1)
-    if (!BRANCH_WORD.test(src) || !BRANCH_WORD.test(dst)) return false
-    if (/^refs\//.test(src) && !/^refs\/heads\/./.test(src)) return false
-    if (/^refs\//.test(dst) && !/^refs\/heads\/./.test(dst)) return false
-    const name = dst.replace(/^refs\/heads\//, '')
-    /* `git push origin HEAD` names the branch it is on, which the hook cannot see: the helper reads it. */
-    if (name !== 'HEAD' && isDefault(name, found)) return false
-  }
-  return true
 }
 
 /*
@@ -2462,7 +2414,6 @@ function simple(words, found, depth, moved = false) {
     if (['export', 'declare', 'typeset', 'local', 'readonly'].includes(name)) {
       for (const x of w.slice(1).filter((y) => !/^[-+][a-zA-Z]*$/.test(y))) {
         const n = keyOf(x)
-        if (/^PATH$/i.test(n)) found.ownPushEnv = true
         if (notLiteral(n) || MOVES_CONFIG.test(n)) program(found)
         if (x.includes('=')) assigned(x, found, false)
         else if (/^GIT_/i.test(n) && !DATA_ONLY.has(n.toUpperCase())) found.add('git.push')
@@ -3002,10 +2953,8 @@ export const NEVER = {
 }
 
 /** The kinds a shell command line would do, as a set. `defaults` — the default branch the runner found, beside main and master. */
-export function kindsOf(command, { defaults = [], repo = null, cwd = null, aliases = null, within = 3000, ownPush = false } = {}) {
+export function kindsOf(command, { defaults = [], repo = null, cwd = null, aliases = null, within = 3000 } = {}) {
   const found = new Set()
-  /* The agent's switch, pushing to its own branches without asking, held for this run (`plainOwnPush`). */
-  found.ownPush = ownPush === true
   /* A judgement that runs past three seconds ends as one nobody reads; the hook's own timer stops at eight. */
   found.until = Date.now() + within
   clock = found.until
@@ -3055,10 +3004,9 @@ export function refusal(kinds) {
 /* ------------------------------------------------------- Claude Code's own */
 
 /** Claude Code's deny rules for the plain spellings, beside the hook. */
-export function claudeRules(allowed = [], { ownPush = false } = {}) {
+export function claudeRules(allowed = []) {
   return [
-    /* With the agent's switch held, a plain `git push` goes on to git's lock and the runner's helper: only `send-pack` stays denied by name. */
-    ...(allowed.includes('git.push') ? [] : ownPush === true ? ['Bash(git send-pack:*)'] : ['Bash(git push:*)', 'Bash(git send-pack:*)']),
+    ...(allowed.includes('git.push') ? [] : ['Bash(git push:*)', 'Bash(git send-pack:*)']),
     ...(allowed.includes('github.merge') ? [] : ['Bash(gh pr merge:*)']),
   ]
 }
@@ -4857,173 +4805,6 @@ export function defaultBranch(dir, env = process.env, run = execFileSync) {
   }
 }
 
-/* ------------------------------------------- the agent's own branches */
-
-/*
- * Pushing to its own branches without asking,
- * The lock stays; for a run whose agent has the switch on, the
- * transport it rewrites every push to exists: a remote helper of the
- * runner's, `GATE_PROGRAM`, in a folder of the run's room put first on the
- * run's `PATH`. Git hands it the URL and its own list of the refs the push
- * changes; it asks the runner (`gateSays`), and only on `allow` pushes,
- * itself, the same refs, never forced.
- */
-
-/** The helper's name, which git runs for the lock's transport: `git-remote-<scheme>`. */
-export const GATE_PROGRAM = `git-remote-${LOCK_SCHEME}`
-/** The most ref lines one push may carry through the helper. */
-export const GATE_MOST = 50
-
-/** What a push the switch does not let by is told: what, and how to ask. */
-export const GATE_ASK = 'needs a person’s approval: ask with the tuff_agent tool ask_approval (kind git.push), then end your turn'
-const gateDeny = (why) => ({ deny: `Refused by the Tuff runner: ${why} ${GATE_ASK}.` })
-/** What the helper is told when its question could not be read, or the room changed. */
-export const GATE_UNREAD = `Refused by the Tuff runner: a push it could not read ${GATE_ASK}.`
-
-/*
- * The run's own repository, by a URL a push goes to: GitHub's three
- * spellings of `owner/name`, `.git` or not, in any letter case — or one of
- * `also`, exact strings the runner itself counts as the run's own (a test's
- * folder; never anything a run or a claim said). Nothing that `-c` or a
- * shell would read as more: no `=`, space, quote or backslash, never a
- * leading `-`.
- */
-const GH_OWNER = '[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})'
-const GH_NAME = '[A-Za-z0-9._-]{1,100}?'
-const GH_URLS = [
-  new RegExp(`^https://(?:[A-Za-z0-9._~%!$&()*+,;:-]+@)?github\\.com/(${GH_OWNER})/(${GH_NAME})(?:\\.git)?/?$`, 'i'),
-  new RegExp(`^ssh://git@github\\.com(?::22)?/(${GH_OWNER})/(${GH_NAME})(?:\\.git)?/?$`, 'i'),
-  new RegExp(`^git@github\\.com:(${GH_OWNER})/(${GH_NAME})(?:\\.git)?/?$`, 'i'),
-]
-function ownUrl(url, rules) {
-  if (typeof url !== 'string' || !url || url.length > 1000 || url.startsWith('-') || /[\s='"\\`$]/.test(url)) return false
-  if (Array.isArray(rules.also) && rules.also.includes(url)) return true
-  if (typeof rules.repo !== 'string') return false
-  for (const re of GH_URLS) {
-    const m = re.exec(url)
-    if (m && `${m[1]}/${m[2]}`.toLowerCase() === rules.repo.toLowerCase()) return true
-  }
-  return false
-}
-
-/* A ref's name git would take, for what a push names. */
-const REF_WORD = /^(?!-)(?!.*\.\.)(?!.*\/\/)(?!.*@\{)(?!\/)(?!.*\/$)(?!.*\.lock(\/|$))(?!.*(^|\/)\.)[A-Za-z0-9._/@^~-]{1,250}$/
-
-/**
- * The runner's answer to its helper — `{ allow: true }` or `{ deny }`, the
- * line git shows. `said` is what the helper sends: `stage` (`list`, before
- * git is told the remote's refs, or `push`), `url` (what git handed it),
- * `real` (that URL after the person's `insteadOf`, where the push goes),
- * `push` (git's lines, `[+]<src>:<dst>`) and `cas` (`--force-with-lease`
- * was asked). `rules` the run's: `repo` (`owner/name`) and `branch` (its
- * default) from GitHub's answer at the start (`repoOf`), or none — and
- * every push is held. All of a push, or none of it.
- */
-export function gateSays(said, rules) {
-  if (!rules || typeof rules.branch !== 'string' || !rules.branch || (typeof rules.repo !== 'string' && !rules.also?.length))
-    return gateDeny('this run could not tell its repository’s default branch, so every push')
-  const s = said && typeof said === 'object' ? said : {}
-  if (!ownUrl(s.url, rules)) return gateDeny(`a push anywhere but ${rules.repo ?? 'this run’s own repository'}`)
-  if (s.stage === 'list') return { allow: true }
-  if (s.stage !== 'push') return gateDeny('a push it could not read')
-  if (s.real !== s.url && !ownUrl(s.real, rules)) return gateDeny(`a push anywhere but ${rules.repo ?? 'this run’s own repository'}`)
-  if (s.cas) return gateDeny('a forced push')
-  const lines = Array.isArray(s.push) ? s.push : []
-  if (!lines.length || lines.length > GATE_MOST) return gateDeny('a push of that many refs')
-  const branch = fold(rules.branch)
-  for (const line of lines) {
-    if (typeof line !== 'string') return gateDeny('a push it could not read')
-    if (line.startsWith('+')) return gateDeny('a forced push')
-    const at = line.indexOf(':')
-    if (at < 0) return gateDeny('a push it could not read')
-    const src = line.slice(0, at)
-    const dst = line.slice(at + 1)
-    if (!src) return gateDeny('deleting a branch')
-    if (!REF_WORD.test(src)) return gateDeny('a push it could not read')
-    if (!dst.startsWith('refs/heads/')) return gateDeny(dst.startsWith('refs/tags/') ? 'pushing a tag' : 'a push to anything but a branch')
-    const name = dst.slice('refs/heads/'.length)
-    if (!REF_WORD.test(name) || name === 'HEAD' || /[\^~]/.test(name)) return gateDeny('a push it could not read')
-    const f = fold(name)
-    if (f === branch || f === 'main' || f === 'master') return gateDeny(`a push to ${name}, the default branch,`)
-  }
-  return { allow: true }
-}
-
-/**
- * The helper, as a `/bin/sh` program: the remote-helper protocol
- * (`gitremote-helpers(7)`: `capabilities`, `option`, `list for-push`,
- * `push`), the asking over the room's socket with curl named by its path,
- * and the push itself. It decides nothing: whatever the runner does not
- * answer `allow` to is refused.
- */
-export function gateScript(socket) {
-  const S = shellQuote(socket)
-  return [
-    '#!/bin/sh',
-    '# Tuff’s runner: a push to the agent’s own branches, asked of the runner for one run.',
-    '# docs/specs/agent-approvals.md, "Pushing to its own branches without asking".',
-    'url=$2',
-    'no() { printf "%s\\n" "$*" >&2; exit 1; }',
-    `if [ -n "\${TUFF_PUSH_GATE:-}" ]; then no "Refused by the Tuff runner: this push went round its own check, and ${GATE_ASK}."; fi`,
-    `case $url in ""|-*) no "Refused by the Tuff runner: a push it could not read ${GATE_ASK}." ;; esac`,
-    'c=',
-    'for x in /usr/bin/curl /bin/curl; do if [ -x "$x" ]; then c=$x; break; fi; done',
-    `if [ -z "$c" ]; then no "Refused by the Tuff runner: curl is not installed, so this push could not be checked and ${GATE_ASK}."; fi`,
-    'cas=',
-    'real=',
-    'specs=',
-    "nl='",
-    "'",
-    /* Asked of the runner: `allow`, or `deny <why>`; anything else is a refusal. */
-    'ask() {',
-    `  a=$("$c" -q -s -f --noproxy "*" --connect-timeout 2 --max-time 20 --unix-socket ${S} -H "Expect:" --data-urlencode "url=$url" --data-urlencode "real=$real" --data-urlencode "cas=$cas" "$@" http://tuff-runner/push 2>/dev/null) || a=`,
-    `  case $a in allow) return 0 ;; "deny "*) said=\${a#deny } ;; *) said="Refused by the Tuff runner: its check did not answer, so this push ${GATE_ASK}." ;; esac`,
-    '  return 1',
-    '}',
-    'set --',
-    'while IFS= read -r line; do',
-    '  case $line in',
-    '    capabilities) printf "push\\noption\\n\\n" ;;',
-    '    "option cas "*) cas=1; echo ok ;;',
-    '    "option progress "*|"option verbosity "*) echo ok ;;',
-    '    "option "*) echo unsupported ;;',
-    '    list|"list for-push")',
-    '      ask --data-urlencode "stage=list" || no "$said"',
-    '      refs=$(git ls-remote "$url" </dev/null) || no "Refused by the Tuff runner: the remote did not answer."',
-    `      if [ -n "$refs" ]; then printf "%s\\n" "$refs" | sed -e "/\\^{}\$/d" -e "s/\t/ /"; fi`,
-    '      echo',
-    '      real=$(git ls-remote --get-url "$url" 2>/dev/null </dev/null) || real=',
-    '      ;;',
-    '    "push "*)',
-    '      spec=${line#push }',
-    '      set -- "$@" --data-urlencode "push=$spec"',
-    '      specs="$specs$spec$nl"',
-    '      ;;',
-    '    "")',
-    '      if [ -z "$specs" ]; then exit 0; fi',
-    '      if ask --data-urlencode "stage=push" "$@"; then',
-    '        set --',
-    '        rest=$specs',
-    '        while [ -n "$rest" ]; do one=${rest%%"$nl"*}; rest=${rest#*"$nl"}; set -- "$@" "$one"; done',
-    /* The same refs, never forced, the lock beaten by the longest prefix for this one push; the hooks ran in git's own push before this. */
-    '        if TUFF_PUSH_GATE=1 git -c "url.$real.pushInsteadOf=$url" push --no-verify --no-follow-tags --recurse-submodules=no "$url" "$@" </dev/null >&2; then st=ok; else st=fail; fi',
-    '      else st=deny; fi',
-    '      rest=$specs',
-    '      while [ -n "$rest" ]; do',
-    '        one=${rest%%"$nl"*}; rest=${rest#*"$nl"}; dst=${one#*:}',
-    '        case $st in ok) echo "ok $dst" ;; fail) echo "error $dst the push failed" ;; *) echo "error $dst $said" ;; esac',
-    '      done',
-    '      echo',
-    '      specs=',
-    '      set --',
-    '      ;;',
-    '    *) exit 1 ;;',
-    '  esac',
-    'done',
-    '',
-  ].join('\n')
-}
-
 /**
  * The environment to start the CLI with: the one given, with git's lock
  * (`gitLockVars`). Every push is rewritten to `LOCK_SCHEME::` and fails —
@@ -5060,25 +4841,14 @@ export function codexLockSet(vars, policy = {}) {
   ]
 }
 
-/**
- * The line the prompt carries about it. `own` the run's repository and its
- * default branch when the agent's switch holds in this run — pushing to its
- * own branches without asking (`gateSays`) — or null.
- */
-export function promptLine(allowed = [], own = null) {
+/** The line the prompt carries about it. */
+export function promptLine(allowed = []) {
   const open = allowedKinds(allowed)
   const shut = HELD.filter((k) => !open.includes(k))
   const lines = []
-  const repo = typeof own?.repo === 'string' && /^[A-Za-z0-9._-]{1,100}\/[A-Za-z0-9._-]{1,100}$/.test(own.repo) ? own.repo : null
-  const branch = typeof own?.branch === 'string' && /^[A-Za-z0-9._/-]{1,100}$/.test(own.branch) ? own.branch : null
   if (shut.length)
     lines.push(
       `In this run ${shut.map((k) => KINDS[k]).join(', ')} ${shut.length > 1 ? 'are' : 'is'} refused unless a person approved it: ask with ask_approval (kind ${shut.join(', ')}), then end your turn; the run after the approval may do it once.`,
-    )
-  /* The exception the agent's switch makes to the line above, said after it. */
-  if (repo && branch && !open.includes('git.push'))
-    lines.push(
-      `In this run you may push to branches of ${repo} other than ${branch} without asking — a new branch or a fast-forward. Pushing to ${branch}, forcing a push, deleting a branch or pushing a tag still needs an approval.`,
     )
   if (open.includes('branch.delete') && !open.includes('git.push'))
     lines.push(
