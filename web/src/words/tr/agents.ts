@@ -88,6 +88,11 @@ export const AGENTS: Words<typeof en.AGENTS> = {
   allowsNone: 'Henüz bir şey yok. Bir istekte Her zaman onayla’ya basınca buraya eklenir.',
   holdsRunner: 'Runner’ı, biri onaylayana kadar dal gönderme, birleştirme ve silmeyi reddeder.',
   holdsNot: 'Tuff onayları kaydeder. Onları bekleyip beklemeyeceğine ajanın kendi kurulumu karar verir.',
+  pushOwn: 'Kendi dallarına sormadan gönder',
+  pushOwnHint:
+    'Varsayılan dal dışındaki dallara gönderimler sormadan yapılır. Varsayılan dala gönderme, zorla gönderme ve dal silme hâlâ onay ister.',
+  pushOwnWho: (name: string) => `Bunu yalnızca ${name} veya çalışma alanının sahibi değiştirebilir.`,
+  pushOwnFailed: 'Değiştirilemedi. Tekrar deneyin.',
   givesHead: 'Kim iş verebilir',
   givesMe: 'Yalnızca ben',
   givesMeLine: 'Başkaları atayamaz veya bahsedemez',

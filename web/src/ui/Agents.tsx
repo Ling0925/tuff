@@ -107,6 +107,11 @@ type Agent_ = {
   read_only?: boolean
   /** Its memory on each of its projects the reader can read. */
   memory?: { project_id: string; id: string; number: number; name: string }[]
+  /** Whether it pushes to its own branches without asking, and whether the
+      reader may turn that on or off. */
+  push_own_branches?: boolean
+  can_push_own?: boolean
+  can_push_own_off?: boolean
 }
 export type Agent = Agent_
 type Listed = { agents: Agent[] }
@@ -1132,7 +1137,11 @@ export function AgentPage({
 
         {/* What it may do without asking, last on the page so nothing
             under it moves when its rows arrive. */}
-        <Allows agentId={agent.actor_id} runner={agent.reach === 'runner'} />
+        <Allows
+          agentId={agent.actor_id}
+          runner={agent.reach === 'runner'}
+          head={agent.reach === 'runner' ? <PushOwn agent={agent} onChanged={onChanged} /> : null}
+        />
       </div>
 
       {tabs.includes('capabilities') && (
@@ -1867,7 +1876,51 @@ function NewToken({ agent, onClose, onChanged }: { agent: Agent; onClose: () => 
  * what obeys an approval. Opened on the last answer, so the rows are there
  * when the page is.
  */
-function Allows({ agentId, runner }: { agentId: string; runner: boolean }) {
+/**
+ * Its switch to push to its own branches without asking — the first row of
+ * Allowed without asking, for an agent reached by runner.
+ * Everybody who reads the page sees which way it is; the switch
+ * moves for whoever the server says may move it, at once, and goes back
+ * if the server refuses.
+ */
+function PushOwn({ agent, onChanged }: { agent: Agent_; onChanged: () => Promise<void> }) {
+  const said = agent.push_own_branches === true
+  const [on, setOn] = useState(said)
+  const [failed, setFailed] = useState(false)
+  useEffect(() => setOn(said), [said])
+  const may = on ? agent.can_push_own_off === true : agent.can_push_own === true
+  async function flip(to: boolean) {
+    if (to === on) return
+    setFailed(false)
+    setOn(to)
+    try {
+      await api(`/agents/${agent.actor_id}/push-own`, { method: 'PUT', body: JSON.stringify({ on: to }) })
+    } catch {
+      setOn(!to)
+      setFailed(true)
+    }
+    await onChanged()
+  }
+  return (
+    <div className="flex flex-col gap-1 py-3 pr-4 pl-4" data-agent-push-own={on ? 'on' : 'off'}>
+      <div className="flex min-h-8 items-center gap-3">
+        <span className="min-w-px flex-1 text-base text-ink">{W.pushOwn}</span>
+        <Switch on={on} onChange={(to) => void flip(to)} testId="agent-push-own" said={W.pushOwn} disabled={!may} />
+      </div>
+      <p className="text-sm leading-5 text-ink-3">
+        {W.pushOwnHint}
+        {!may && ` ${W.pushOwnWho(agent.created_by_name)}`}
+      </p>
+      {failed && (
+        <p role="alert" className="text-sm text-danger">
+          {W.pushOwnFailed}
+        </p>
+      )}
+    </div>
+  )
+}
+
+function Allows({ agentId, runner, head = null }: { agentId: string; runner: boolean; head?: ReactNode }) {
   const key = `allows:${agentId}`
   const [rows, setRows] = useState<AgentAllow[] | null>(() => recall<AgentAllow[]>(key))
   const [gone, setGone] = useState<string[]>([])
@@ -1909,6 +1962,7 @@ function Allows({ agentId, runner }: { agentId: string; runner: boolean }) {
     <div className="mt-5" data-agent-allows>
       <GroupLabel>{W.allowsHead}</GroupLabel>
       <div className="mt-2 flex flex-col bg-panel" style={{ borderRadius: 'var(--r-card)' }}>
+        {head}
         {shown.map((r) => (
           <div key={r.id} data-agent-allow={r.id} className="flex items-center gap-3 py-3 pr-2 pl-4">
             <span className="flex min-w-px flex-1 flex-col gap-1">

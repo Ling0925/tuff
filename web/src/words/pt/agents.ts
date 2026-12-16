@@ -89,6 +89,11 @@ export const AGENTS: Words<typeof en.AGENTS> = {
   allowsNone: 'Nada ainda. “Sempre aprovar” em uma solicitação adiciona o item aqui.',
   holdsRunner: 'O runner dele recusa push, merge e exclusão de branches até alguém aprovar.',
   holdsNot: 'O Tuff registra as aprovações. É a configuração do próprio agente que decide se ele espera por elas.',
+  pushOwn: 'Fazer push nos próprios branches sem perguntar',
+  pushOwnHint:
+    'Push em branches que não são o principal passa sem perguntar. Push no branch principal, push forçado e exclusão de branch ainda pedem aprovação.',
+  pushOwnWho: (name: string) => `Só ${name} ou o proprietário do espaço de trabalho pode alterar isso.`,
+  pushOwnFailed: 'Não foi possível alterar. Tente novamente.',
   givesHead: 'Quem pode passar trabalho a ele',
   givesMe: 'Só eu',
   givesMeLine: 'Outras pessoas não podem atribuir tarefas a ele nem mencioná-lo',

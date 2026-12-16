@@ -89,6 +89,11 @@ export const AGENTS: Words<typeof en.AGENTS> = {
   allowsNone: 'Ancora niente. Approva sempre su una richiesta lo aggiunge qui.',
   holdsRunner: 'Il suo runner rifiuta push, merge ed eliminazione di branch finché qualcuno non approva.',
   holdsNot: 'Tuff registra le approvazioni. È la configurazione dell’agente a decidere se aspettarle.',
+  pushOwn: 'Fare push sui propri branch senza chiedere',
+  pushOwnHint:
+    'I push sui branch diversi da quello predefinito passano senza chiedere. Il push sul branch predefinito, il push forzato e l’eliminazione di un branch chiedono ancora l’approvazione.',
+  pushOwnWho: (name: string) => `Solo ${name} o il proprietario dello spazio di lavoro può modificarlo.`,
+  pushOwnFailed: 'Impossibile modificarlo. Riprova.',
   givesHead: 'Chi può assegnargli lavoro',
   givesMe: 'Solo io',
   givesMeLine: 'Gli altri non possono assegnarlo né menzionarlo',

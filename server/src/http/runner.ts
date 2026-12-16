@@ -376,6 +376,9 @@ type Taken = {
   agent_thinking: string | null
   /* What a person's approval opens for this run. */
   allowed: string[]
+  /* Whether its switch lets it push to its own branches without asking.
+     Never on a trial. */
+  push_own_branches: boolean
   /* Messages waiting for this run. */
   messages: { id: string; by_name: string | null; text: string | null; path: string | null; restart: boolean }[]
   /* The incoming webhook that made its task. */
@@ -431,7 +434,7 @@ function takeRun(ctx: AuthContext, b: z.infer<typeof Claim>): Promise<Taken | nu
     await tx`select pg_advisory_xact_lock(hashtextextended(${`agent_claim:${ctx.actorId}`}, 0))`
     const [r] = await tx<Taken[]>`
       with me as (
-        select g.cli, g.model, g.thinking, g.concurrency from agent g
+        select g.cli, g.model, g.thinking, g.concurrency, g.push_own_branches from agent g
         where g.actor_id = ${ctx.actorId} and g.workspace_id = ${ctx.workspaceId} and g.deleted_at is null
       ),
       picked as (
@@ -482,6 +485,9 @@ function takeRun(ctx: AuthContext, b: z.infer<typeof Claim>): Promise<Taken | nu
               order by p.finished_at desc nulls last
               limit 1) as session_id,
              (select cli from me) as agent_cli, (select model from me) as agent_model, (select thinking from me) as agent_thinking,
+             /* Its own row's switch, read as the run is taken — never
+                another agent's. */
+             coalesce((select push_own_branches from me), false) as push_own_branches,
              /* Where its work is from, for the clock its prompt says:
                 a scheduled run's own zone, or
                 the account's of whoever woke it, read as a colleague's
@@ -496,6 +502,7 @@ function takeRun(ctx: AuthContext, b: z.infer<typeof Claim>): Promise<Taken | nu
        record aside. Its token is made once this is committed (`take`). */
     if (r.trial) {
       r.allowed = []
+      r.push_own_branches = false
       r.messages = []
       r.from_hook = r.object_type === 'task' ? await fromHookOf(tx, ctx.workspaceId, r.object_id) : null
       await told(tx, r)
@@ -665,6 +672,10 @@ runner.post('/runner/claim', async (c) => {
                maps itself, never a flag. */
             agent: { cli: r.agent_cli, model: r.agent_model, thinking: r.agent_thinking },
             allowed: r.allowed,
+            /* Its switch to push to its own branches without asking: the
+               runner's helper lets by only what is not the default branch,
+               never forced. */
+            push_own_branches: r.push_own_branches === true && !r.trial,
             /* The incoming webhook that made its task, or null. */
             from_hook: r.from_hook ?? null,
             /* A trial, and the token its CLI holds instead of the agent's.

@@ -89,6 +89,11 @@ export const AGENTS: Words<typeof en.AGENTS> = {
   allowsNone: 'Rien pour l’instant. « Toujours approuver » sur une demande l’ajoute ici.',
   holdsRunner: 'Son exécuteur refuse les push, les fusions et la suppression de branches tant que personne n’a approuvé.',
   holdsNot: 'Tuff enregistre les autorisations. C’est la configuration de l’agent qui décide s’il les attend.',
+  pushOwn: 'Faire des push sur ses propres branches sans demander',
+  pushOwnHint:
+    'Les push vers les branches autres que la branche par défaut passent sans demander. Un push sur la branche par défaut, un push forcé et la suppression d’une branche demandent toujours une autorisation.',
+  pushOwnWho: (name: string) => `Seul ${name} ou le propriétaire de l’espace de travail peut modifier ce réglage.`,
+  pushOwnFailed: 'Impossible de le modifier. Réessayez.',
   givesHead: 'Qui peut lui confier du travail',
   givesMe: 'Moi seulement',
   givesMeLine: 'Les autres ne peuvent ni l’attribuer ni le mentionner',

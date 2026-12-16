@@ -1286,6 +1286,12 @@ data class AgentRow (
     @SerialName("can_manage")
     val canManage: Boolean,
 
+    @SerialName("can_push_own")
+    val canPushOwn: Boolean? = null,
+
+    @SerialName("can_push_own_off")
+    val canPushOwnOff: Boolean? = null,
+
     @SerialName("chosen_people")
     val chosenPeople: List<ChosenPerson>? = null,
 
@@ -1317,6 +1323,9 @@ data class AgentRow (
 
     @SerialName("project_ids")
     val projectIDS: List<String>,
+
+    @SerialName("push_own_branches")
+    val pushOwnBranches: Boolean? = null,
 
     val reach: String,
 
@@ -6094,6 +6103,10 @@ data class RunnerRun (
     val objectType: ObjectType,
 
     val path: String,
+
+    @SerialName("push_own_branches")
+    val pushOwnBranches: Boolean? = null,
+
     val reason: RunnerRunReason,
 
     @SerialName("scheduled_for")

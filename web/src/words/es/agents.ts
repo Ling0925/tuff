@@ -89,6 +89,11 @@ export const AGENTS: Words<typeof en.AGENTS> = {
   allowsNone: 'Aún no hay nada. “Aprobar siempre” en una solicitud lo añade aquí.',
   holdsRunner: 'Su runner rechaza hacer push, fusionar y eliminar ramas hasta que alguien lo apruebe.',
   holdsNot: 'Tuff registra las aprobaciones. La configuración del propio agente decide si las espera.',
+  pushOwn: 'Hacer push a sus propias ramas sin preguntar',
+  pushOwnHint:
+    'Los push a ramas que no son la principal se hacen sin preguntar. Hacer push a la rama principal, forzar un push y eliminar una rama siguen pidiendo aprobación.',
+  pushOwnWho: (name: string) => `Solo ${name} o el propietario del espacio de trabajo pueden cambiarlo.`,
+  pushOwnFailed: 'No se pudo cambiar. Inténtalo de nuevo.',
   givesHead: 'Quién puede darle trabajo',
   givesMe: 'Solo yo',
   givesMeLine: 'Los demás no pueden asignarlo ni mencionarlo',

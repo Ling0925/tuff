@@ -89,6 +89,11 @@ export const AGENTS: Words<typeof en.AGENTS> = {
   allowsNone: 'Belum ada. Selalu setujui pada permintaan akan menambahkannya di sini.',
   holdsRunner: 'Runner-nya menolak push, merge, dan menghapus branch sampai seseorang menyetujui.',
   holdsNot: 'Tuff mencatat persetujuan. Penyiapan agen sendiri yang menentukan apakah agen menunggunya.',
+  pushOwn: 'Push ke branch sendiri tanpa bertanya',
+  pushOwnHint:
+    'Push ke branch selain branch utama langsung berjalan. Push ke branch utama, push paksa, dan menghapus branch tetap meminta persetujuan.',
+  pushOwnWho: (name: string) => `Hanya ${name} atau pemilik ruang kerja yang dapat mengubah ini.`,
+  pushOwnFailed: 'Tidak dapat mengubahnya. Coba lagi.',
   givesHead: 'Siapa yang dapat memberinya pekerjaan',
   givesMe: 'Hanya saya',
   givesMeLine: 'Orang lain tidak dapat menugaskan atau menyebutnya',

@@ -1832,6 +1832,14 @@ export const RunnerRun = z.object({
    */
   allowed: z.array(z.string()).optional(),
   /**
+   * Whether the agent's switch lets this run push to branches other than
+   * its repository's default one without asking — never forced, never a
+   * deletion or a tag (the runner's helper decides each push). Read from
+   * the agent's own row as the run is taken; false on a trial.
+   * Absent from a server before migration 504.
+   */
+  push_own_branches: z.boolean().optional(),
+  /**
    * What the agent is told to read, read when the run is taken:
    * its own
    * instructions (null for none), the project's first document for agents
@@ -3412,6 +3420,18 @@ export const AgentRow = z.object({
   /** Its memory on each of its projects, the documents the reader can read.
       Absent from a server before migration 420. */
   memory: z.array(AgentMemoryDoc).optional(),
+  /** Whether it pushes to branches other than the default one without
+      asking.
+      Read by everybody who reads the agent; changed with
+      `PUT /api/agents/:id/push-own`. Absent from a server before migration
+      504, which is off. */
+  push_own_branches: z.boolean().optional(),
+  /** Whether the reader may turn that on (`agent.push_own`: whoever
+      connected it or the owner, in person; an agent reached by runner) and
+      off (`agent.push_own.off`, which an unproved address and a session on
+      a workspace's own domain may too). Absent is no. */
+  can_push_own: z.boolean().optional(),
+  can_push_own_off: z.boolean().optional(),
 })
 export const AgentList = z.object({ agents: z.array(AgentRow) })
 /** A new token for an agent, the old one ended — `POST /api/agents/:id/token`. Said once. */
@@ -3478,6 +3498,8 @@ export const AUDIT_TYPES = {
   integrations: [
     'slack.connect', 'slack.disconnect', 'github.install', 'github.remove',
     'agent.connect', 'agent.disconnect', 'webhook.create', 'webhook.remove', 'webhook.update', 'agent.reach',
+    /* An agent's switch to push to its own branches. */
+    'agent.push_own',
     'agent_linked', 'agent_unlinked',
     'import.start', 'import.stop', 'import.end',
   ],

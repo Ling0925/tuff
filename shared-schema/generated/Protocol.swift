@@ -1394,6 +1394,7 @@ public enum API {
         public let authorizationSet: Bool?
         public let avatarTint, avatarURL: String?
         public let canDisconnect, canManage: Bool
+        public let canPushOwn, canPushOwnOff: Bool?
         public let chosenPeople: [ChosenPerson]?
         public let cli: String?
         public let concurrency: Int?
@@ -1407,6 +1408,7 @@ public enum API {
         public let model: String?
         public let name: String
         public let offeredProjectIDS, projectIDS: [String]
+        public let pushOwnBranches: Bool?
         public let reach: String
         public let readOnly: Bool?
         public let runner: RunnerPresence?
@@ -1426,6 +1428,8 @@ public enum API {
             case avatarURL = "avatar_url"
             case canDisconnect = "can_disconnect"
             case canManage = "can_manage"
+            case canPushOwn = "can_push_own"
+            case canPushOwnOff = "can_push_own_off"
             case chosenPeople = "chosen_people"
             case cli, concurrency, connections
             case createdAt = "created_at"
@@ -1436,6 +1440,7 @@ public enum API {
             case memory, model, name
             case offeredProjectIDS = "offered_project_ids"
             case projectIDS = "project_ids"
+            case pushOwnBranches = "push_own_branches"
             case reach
             case readOnly = "read_only"
             case runner, status, stopped
@@ -1446,7 +1451,7 @@ public enum API {
             case webhookURL = "webhook_url"
         }
 
-        public init(activeAt: String?, actorID: String, authorizationSet: Bool?, avatarTint: String?, avatarURL: String?, canDisconnect: Bool, canManage: Bool, chosenPeople: [ChosenPerson]?, cli: String?, concurrency: Int?, connections: [ConnectionElement]?, createdAt: String, createdBy: String, createdByName: String, description: String?, instructions: String?, mayGiveWork: Bool?, memory: [AgentRowMemory]?, model: String?, name: String, offeredProjectIDS: [String], projectIDS: [String], reach: String, readOnly: Bool?, runner: RunnerPresence?, status: AgentStatus?, stopped: Bool?, takesWorkFrom: TakesWorkFrom?, thinking: String?, webhookShape: String?, webhookStopped: Bool?, webhookURL: String?) {
+        public init(activeAt: String?, actorID: String, authorizationSet: Bool?, avatarTint: String?, avatarURL: String?, canDisconnect: Bool, canManage: Bool, canPushOwn: Bool?, canPushOwnOff: Bool?, chosenPeople: [ChosenPerson]?, cli: String?, concurrency: Int?, connections: [ConnectionElement]?, createdAt: String, createdBy: String, createdByName: String, description: String?, instructions: String?, mayGiveWork: Bool?, memory: [AgentRowMemory]?, model: String?, name: String, offeredProjectIDS: [String], projectIDS: [String], pushOwnBranches: Bool?, reach: String, readOnly: Bool?, runner: RunnerPresence?, status: AgentStatus?, stopped: Bool?, takesWorkFrom: TakesWorkFrom?, thinking: String?, webhookShape: String?, webhookStopped: Bool?, webhookURL: String?) {
             self.activeAt = activeAt
             self.actorID = actorID
             self.authorizationSet = authorizationSet
@@ -1454,6 +1459,8 @@ public enum API {
             self.avatarURL = avatarURL
             self.canDisconnect = canDisconnect
             self.canManage = canManage
+            self.canPushOwn = canPushOwn
+            self.canPushOwnOff = canPushOwnOff
             self.chosenPeople = chosenPeople
             self.cli = cli
             self.concurrency = concurrency
@@ -1469,6 +1476,7 @@ public enum API {
             self.name = name
             self.offeredProjectIDS = offeredProjectIDS
             self.projectIDS = projectIDS
+            self.pushOwnBranches = pushOwnBranches
             self.reach = reach
             self.readOnly = readOnly
             self.runner = runner
@@ -8422,6 +8430,7 @@ public enum API {
         public let objectID: String
         public let objectType: ObjectType
         public let path: String
+        public let pushOwnBranches: Bool?
         public let reason: RunnerRunReason
         public let scheduledFor: String?
         public let sessionID: String?
@@ -8442,7 +8451,9 @@ public enum API {
             case memory, messages
             case objectID = "object_id"
             case objectType = "object_type"
-            case path, reason
+            case path
+            case pushOwnBranches = "push_own_branches"
+            case reason
             case scheduledFor = "scheduled_for"
             case sessionID = "session_id"
             case title, trial
@@ -8450,7 +8461,7 @@ public enum API {
             case zone
         }
 
-        public init(agent: RunnerRunAgent, agentSkills: [RunnerRunAgentSkill]?, allowed: [String]?, byName: String, forAgents: RunnerRunForAgents?, fromHook: TaskFromHook?, handle: String?, id: String, instructions: String?, link: String, mayRemember: Bool?, memory: RunnerRunMemory?, messages: [RunnerWaitingMessage]?, objectID: String, objectType: ObjectType, path: String, reason: RunnerRunReason, scheduledFor: String?, sessionID: String?, title: String, trial: Bool?, trialToken: String?, zone: String?) {
+        public init(agent: RunnerRunAgent, agentSkills: [RunnerRunAgentSkill]?, allowed: [String]?, byName: String, forAgents: RunnerRunForAgents?, fromHook: TaskFromHook?, handle: String?, id: String, instructions: String?, link: String, mayRemember: Bool?, memory: RunnerRunMemory?, messages: [RunnerWaitingMessage]?, objectID: String, objectType: ObjectType, path: String, pushOwnBranches: Bool?, reason: RunnerRunReason, scheduledFor: String?, sessionID: String?, title: String, trial: Bool?, trialToken: String?, zone: String?) {
             self.agent = agent
             self.agentSkills = agentSkills
             self.allowed = allowed
@@ -8467,6 +8478,7 @@ public enum API {
             self.objectID = objectID
             self.objectType = objectType
             self.path = path
+            self.pushOwnBranches = pushOwnBranches
             self.reason = reason
             self.scheduledFor = scheduledFor
             self.sessionID = sessionID

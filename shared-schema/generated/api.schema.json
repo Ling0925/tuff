@@ -2921,6 +2921,8 @@
                   "question.answer",
                   "approval.answer",
                   "approval.take_back",
+                  "agent.push_own",
+                  "agent.push_own.off",
                   "pull.merge",
                   "agent.status",
                   "agent.remember",
@@ -13615,6 +13617,15 @@
               "name"
             ]
           }
+        },
+        "push_own_branches": {
+          "type": "boolean"
+        },
+        "can_push_own": {
+          "type": "boolean"
+        },
+        "can_push_own_off": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -14880,6 +14891,9 @@
           "items": {
             "type": "string"
           }
+        },
+        "push_own_branches": {
+          "type": "boolean"
         },
         "instructions": {
           "type": [
@@ -18709,6 +18723,8 @@
     "question.answer",
     "approval.answer",
     "approval.take_back",
+    "agent.push_own",
+    "agent.push_own.off",
     "pull.merge",
     "agent.status",
     "agent.remember",
@@ -18777,6 +18793,8 @@
     "question.answer",
     "approval.answer",
     "approval.take_back",
+    "agent.push_own",
+    "agent.push_own.off",
     "pull.merge",
     "list.agent",
     "post.seen",

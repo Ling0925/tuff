@@ -95,6 +95,12 @@ export const AGENTS = say('agents', 'AGENTS', {
   allowsNone: 'Nothing yet. Approve always on a request adds it here.',
   holdsRunner: 'Its runner refuses pushing, merging and deleting branches until someone approves.',
   holdsNot: 'Tuff records approvals. The agent’s own setup decides whether it waits for them.',
+  /* An agent's switch to push to its own branches. */
+  pushOwn: 'Push to its own branches without asking',
+  pushOwnHint:
+    'Pushes to branches other than the default one go through. Pushing to the default branch, forcing a push and deleting a branch still ask.',
+  pushOwnWho: (name: string) => `Only ${name} or the workspace owner can change this.`,
+  pushOwnFailed: 'Couldn’t change it. Try again.',
   /* Whom it takes work from. */
   givesHead: 'Who can give it work',
   givesMe: 'Only me',
