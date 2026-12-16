@@ -37,14 +37,14 @@ const MARK = 'tuffGuard'
 
 if (!isMainThread && workerData?.[MARK]) {
   /* The judgement, on its own thread: the runner's keeps the clock. */
-  const { path, command, cwd, allowed, defaults, repo, aliases, guarded, home } = workerData
+  const { path, command, cwd, allowed, defaults, repo, aliases, guarded, home, ownPush } = workerData
   if (path !== undefined) parentPort.postMessage({ guarded: guardsPath(path, guarded, home) })
   else {
     /* Refused for running out of time or budget is told as a command not read, not as a guarded file. */
     const said = {}
     if (namesGuarded(command, guarded, cwd, false, { aliases, said, home }))
       parentPort.postMessage(said.unread ? { kinds: ['command.unread'] } : said.token ? { kinds: ['token.read'] } : { guarded: true })
-    else parentPort.postMessage({ kinds: refused(command, allowed, { defaults, repo, cwd, aliases }) })
+    else parentPort.postMessage({ kinds: refused(command, allowed, { defaults, repo, cwd, aliases, ownPush: ownPush === true }) })
   }
 }
 
@@ -69,7 +69,9 @@ export const UNREADABLE = 'Refused by the Tuff runner: the command could not be 
  * no run writes to, the runner's own beside the run's; `upload` the path
  * of the run's upload program, named in the refusal of a command that
  * wrote `TUFF_UPLOAD`: the judge reads the program by its path alone, and
- * the agent is told it.
+ * the agent is told it; `ownPush` the agent's switch held for this run, when
+ * a plain `git push` goes on to git's lock and the runner's helper behind
+ * it.
  */
 export function judge(
   text,
@@ -83,6 +85,7 @@ export function judge(
     home = undefined,
     limit = LIMIT_MS,
     trial = false,
+    ownPush = false,
   } = {},
 ) {
   let call = null
@@ -122,7 +125,17 @@ export function judge(
   const program = typeof upload === 'string' && isAbsolute(upload) && upload.length <= 4096 && !/[\r\n]/.test(upload) ? upload : null
   const told = (deny) => (program && command.includes('TUFF_UPLOAD') ? `${deny} ${uploadSaid(program)}` : deny)
   return thread(
-    { command, cwd, allowed: kinds, defaults: branches, repo: own, aliases: plain(aliases), guarded: dirs, home: mine },
+    {
+      command,
+      cwd,
+      allowed: kinds,
+      defaults: branches,
+      repo: own,
+      aliases: plain(aliases),
+      guarded: dirs,
+      home: mine,
+      ownPush: ownPush === true && !kinds.includes('git.push'),
+    },
     clock,
   ).then((said) => {
     if (said.guarded) return { deny: told(GUARDED) }
