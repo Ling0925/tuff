@@ -95,7 +95,7 @@ export const AGENTS: Words<typeof en.AGENTS> = {
   gitWithoutAskingFailed: '변경하지 못했어요. 다시 시도해 주세요.',
   gitWithoutAskingAsk: (name: string) => `${josa(name, '이')} 묻지 않고 푸시, 병합, 브랜치 삭제를 하도록 허용할까요?`,
   gitWithoutAskingSays:
-    '러너가 참여한 모든 프로젝트에서 어떤 브랜치에든 푸시하고, 풀 리퀘스트를 병합하고, 브랜치를 삭제하며, 누구에게도 먼저 묻지 않아요. 언제든지 끌 수 있어요.',
+    '러너가 참여한 모든 프로젝트에서 어떤 브랜치에든 푸시하고, 풀 리퀘스트를 병합하고, 브랜치를 삭제하며, 누구에게도 먼저 묻지 않아요. 강제 푸시와 기본 브랜치의 기록을 다시 쓰는 것도 포함돼요. 끄면 이미 진행 중인 실행에도 적용돼요.',
   gitWithoutAskingGo: '허용',
   givesHead: '작업을 맡길 수 있는 사람',
   givesMe: '나만',

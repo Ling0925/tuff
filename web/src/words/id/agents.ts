@@ -96,7 +96,7 @@ export const AGENTS: Words<typeof en.AGENTS> = {
   gitWithoutAskingFailed: 'Tidak dapat mengubahnya. Coba lagi.',
   gitWithoutAskingAsk: (name: string) => `Izinkan ${name} push, merge, dan menghapus branch tanpa bertanya?`,
   gitWithoutAskingSays:
-    'Runner-nya akan push ke branch mana pun, merge pull request, dan menghapus branch di semua proyeknya, tanpa bertanya kepada siapa pun lebih dulu. Anda dapat menonaktifkannya kapan saja.',
+    'Runner-nya akan push ke branch mana pun, merge pull request, dan menghapus branch di semua proyeknya, tanpa bertanya kepada siapa pun lebih dulu. Termasuk force push dan menulis ulang riwayat branch utama. Menonaktifkannya juga berlaku untuk run yang sedang berjalan.',
   gitWithoutAskingGo: 'Izinkan',
   givesHead: 'Siapa yang dapat memberinya pekerjaan',
   givesMe: 'Hanya saya',

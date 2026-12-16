@@ -8589,10 +8589,17 @@ public enum API {
 
     // MARK: - RunnerHelloAnswer
     public struct RunnerHelloAnswer: Codable, Sendable {
+        public let gitWithoutAsking: Bool?
         public let messages: [MessageElement]?
         public let stop: [String]
 
-        public init(messages: [MessageElement]?, stop: [String]) {
+        public enum CodingKeys: String, CodingKey {
+            case gitWithoutAsking = "git_without_asking"
+            case messages, stop
+        }
+
+        public init(gitWithoutAsking: Bool?, messages: [MessageElement]?, stop: [String]) {
+            self.gitWithoutAsking = gitWithoutAsking
             self.messages = messages
             self.stop = stop
         }

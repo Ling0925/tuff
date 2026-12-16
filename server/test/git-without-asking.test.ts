@@ -236,3 +236,24 @@ test('the claim carries it from the agent’s own row: on for its runs, never fo
   assert.ok(next?.id)
   assert.equal(next.git_without_asking, false)
 })
+
+test('every hello says the switch as it is now, so a run that started with it on is held again once it is off', async () => {
+  const s = await setUp()
+  const HELLO = {
+    machine: 'MacBook-Pro',
+    version: '0.1.0',
+    clis: [{ name: 'claude', version: '2.1.332', path: '/Users/yuri/.local/bin/claude', outdated: false, others: [] }],
+    running: [],
+  }
+  const said = async (token: string) => {
+    const hi = await send('POST', '/api/runner/hello', token, HELLO)
+    assert.equal(hi.status, 200, JSON.stringify(hi.body))
+    return hi.body.git_without_asking
+  }
+  assert.equal(await said(s.agent.token), false)
+  assert.equal((await flip(s.yuriT, s.agent.id, true)).status, 200)
+  assert.equal(await said(s.agent.token), true)
+  assert.equal(await said(s.other.token), false, 'another agent’s switch is not this one’s')
+  assert.equal((await flip(s.boss.token, s.agent.id, false)).status, 200)
+  assert.equal(await said(s.agent.token), false)
+})

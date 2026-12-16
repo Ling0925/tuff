@@ -1766,6 +1766,8 @@ export const RunnerPresence = z.object({
  */
 export const RunnerHelloAnswer = z.object({
   stop: z.array(Uuid),
+  /* The agent's switch to push, merge and delete branches without asking, as it is now: off, a run started with it on is held again. */
+  git_without_asking: z.boolean().optional(),
   messages: z
     .array(z.object({ id: Uuid, run_id: Uuid, by_name: z.string(), text: z.string(), link: z.string().nullable() }))
     .optional(),

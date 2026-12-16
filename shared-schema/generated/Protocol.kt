@@ -6183,6 +6183,9 @@ enum class RunnerRunReason(val value: String) {
 
 @Serializable
 data class RunnerHelloAnswer (
+    @SerialName("git_without_asking")
+    val gitWithoutAsking: Boolean? = null,
+
     val messages: List<MessageElement>? = null,
     val stop: List<String>
 )

@@ -268,7 +268,7 @@ runner.post('/runner/hello', async (c) => {
   if (!body.success) return c.json({ error: { code: 'invalid' } }, 400)
   const b = body.data
   const site = origin(c)
-  const { stop, messages } = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
+  const { stop, messages, gitWithoutAsking } = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
     await tx`
       insert into agent_runner (agent_id, workspace_id, machine, version, clis, skills, mcp, hello_at)
       values (${ctx.actorId}, ${ctx.workspaceId}, ${b.machine}, ${b.version}, ${tx.json(b.clis as never)},
@@ -311,10 +311,14 @@ runner.post('/runner/hello', async (c) => {
         and ((state = 'running' and stop_asked_at is not null)
              or (id = any(${b.running}::uuid[]) and state <> 'running'))
       order by queued_at`
-    return { stop, messages: await waiting(tx, ctx) }
+    /* The agent's switch as it is now: a run that started with it on is held again once it is off. */
+    const [me] = await tx<{ on: boolean }[]>`
+      select git_without_asking as on from agent where actor_id = ${ctx.actorId} and workspace_id = ${ctx.workspaceId} and deleted_at is null`
+    return { stop, messages: await waiting(tx, ctx), gitWithoutAsking: me?.on === true }
   })
   return c.json({
     stop: stop.map((r) => r.id),
+    git_without_asking: gitWithoutAsking,
     messages: messages.map((m) => ({
       id: m.id,
       run_id: m.run_id,

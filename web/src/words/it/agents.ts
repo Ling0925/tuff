@@ -95,7 +95,7 @@ export const AGENTS: Words<typeof en.AGENTS> = {
   gitWithoutAskingFailed: 'Impossibile modificarlo. Riprova.',
   gitWithoutAskingAsk: (name: string) => `Permettere a ${name} di fare push, merge ed eliminare branch senza chiedere?`,
   gitWithoutAskingSays:
-    'Il suo runner farà push su qualsiasi branch, unirà le pull request ed eliminerà branch in tutti i suoi progetti, senza chiedere prima a nessuno. Puoi disattivarlo in qualsiasi momento.',
+    'Il suo runner farà push su qualsiasi branch, unirà le pull request ed eliminerà branch in tutti i suoi progetti, senza chiedere prima a nessuno. Questo include il force push e la riscrittura della cronologia del branch principale. Disattivarlo vale anche per le esecuzioni in corso.',
   gitWithoutAskingGo: 'Permetti',
   givesHead: 'Chi può assegnargli lavoro',
   givesMe: 'Solo io',

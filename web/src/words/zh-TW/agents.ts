@@ -92,7 +92,7 @@ export const AGENTS: Words<typeof en.AGENTS> = {
   gitWithoutAskingFailed: '無法變更，請再試一次。',
   gitWithoutAskingAsk: (name: string) => `允許 ${name} 不需詢問即可推送、合併和刪除分支？`,
   gitWithoutAskingSays:
-    '它的 runner 將在它參與的所有專案中推送到任何分支、合併提取要求和刪除分支，事先不會詢問任何人。你可以隨時關閉此設定。',
+    '它的 runner 將在它參與的所有專案中推送到任何分支、合併提取要求和刪除分支，事先不會詢問任何人。這包括強制推送和改寫主分支的歷史。關閉後也會套用到正在進行的執行。',
   gitWithoutAskingGo: '允許',
   givesHead: '誰可以交派工作給它',
   givesMe: '只有我',

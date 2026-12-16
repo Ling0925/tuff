@@ -1633,3 +1633,125 @@ test('the third review: the upload program replaced ends the run at once, stoppe
   await until(() => !alive(said.pid), 2000, 'the process to end')
   assert.equal(existsSync(dirname(said.program)), false, 'the room is gone with the run')
 })
+
+/* ------------------------------------------- a re-review: the runner's part */
+
+/* A git on the PATH that says it is 2.34, as Ubuntu 22.04's does, and is otherwise the real one. */
+function oldGit() {
+  const bin = tmp()
+  const real = execFileSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim()
+  writeFileSync(join(bin, 'git'), `#!/bin/sh\nif [ "$1" = "--version" ]; then echo "git version 2.34.1"; exit 0; fi\nexec ${real} "$@"\n`, {
+    mode: 0o755,
+  })
+  return { PATH: `${bin}:${process.env.PATH}` }
+}
+
+test('The git switch’s re-review (F2): below git 2.38 no run starts, the switch on or off, and it says why', async (t) => {
+  for (const [cli, runs, stubCfg] of [
+    ['claude', [aRun()], {}],
+    ['codex', [aRun({ git_without_asking: true })], { lines: CODEX_LINES, version: 'codex-cli 0.63.0' }],
+  ]) {
+    const { tuff, record, log } = await scenario(t, { cli, runs, stubCfg, env: oldGit() })
+    await until(() => tuff.of(/\/finish$/).length, 5000, `finish (${cli})`)
+    const [finish] = tuff.of(/\/finish$/)
+    assert.equal(finish.body.outcome, 'failed')
+    assert.equal(finish.body.error_code, 'git_too_old')
+    assert.ok(
+      allSteps(tuff).some((s) => s.kind === 'error' && /git on this computer is 2\.34\.1/.test(s.title) && /2\.38 or newer/.test(s.title)),
+      JSON.stringify(allSteps(tuff)),
+    )
+    assert.equal(records(record).length, 0, 'the CLI was never started')
+    assert.ok(
+      log.some((l) => /Git 2\.34\.1 is older than 2\.38/.test(l)),
+      log.join('\n'),
+    )
+  }
+})
+
+/* A Claude Code that asks its hook about a push, then again until it is refused, recording each answer. */
+const pusher = (dir, record) => {
+  const p = join(dir, 'claude')
+  writeFileSync(
+    p,
+    `#!${process.execPath}
+const fs = require('fs')
+const { spawn } = require('child_process')
+if (process.argv[2] === '--version') { console.log('2.1.332 (Claude Code)'); process.exit(0) }
+const rec = (o) => fs.appendFileSync(${JSON.stringify(record)}, JSON.stringify(o) + '\\n')
+const settings = JSON.parse(process.argv.find((a) => a.startsWith('--settings=')).slice('--settings='.length))
+const hook = settings.hooks.PreToolUse[0].hooks[0].command
+const ask = (command) => new Promise((done) => {
+  const c = spawn('/bin/sh', ['-c', hook], { stdio: ['pipe', 'ignore', 'pipe'] })
+  c.on('close', (code) => done(code))
+  c.stdin.end(JSON.stringify({ tool_name: 'Bash', tool_input: { command }, cwd: process.cwd() }))
+})
+;(async () => {
+  rec({ pid: process.pid, first: await ask('git push origin HEAD:feature') })
+  for (let k = 0; k < 40; k++) {
+    await new Promise((r) => setTimeout(r, 100))
+    const code = await ask('git push origin HEAD:feature')
+    if (code !== 0) { rec({ second: code, status: await ask('git status') }); break }
+  }
+  setInterval(() => {}, 1000)
+})()
+`,
+  )
+  chmodSync(p, 0o755)
+  return p
+}
+
+test('The git switch’s re-review (F8): the switch turned off reaches a Claude Code run going — the hook asks again from the next command', async (t) => {
+  const dir = tmp()
+  const record = join(dir, 'record.jsonl')
+  const asked = () => existsSync(record) && records(record).some((r) => r.first !== undefined)
+  const tuff = await fakeTuff({
+    runs: [aRun({ git_without_asking: true })],
+    handle: (path) => (path === '/api/runner/hello' && asked() ? { status: 200, body: { stop: [], git_without_asking: false } } : null),
+  })
+  const { runner, log } = runnerFor(tuff, { cliPath: pusher(dir, record) })
+  runner.start()
+  t.after(async () => {
+    await runner.shutdown()
+    await tuff.close()
+  })
+  await until(() => existsSync(record) && records(record).some((r) => r.second !== undefined), 8000, 'the push refused again')
+  const said = Object.assign({}, ...records(record))
+  assert.equal(said.first, 0, 'with the switch on the push went')
+  assert.notEqual(said.second, 0, 'off, the hook refuses it')
+  assert.equal(said.status, 0, 'and lets everything else by')
+  assert.ok(
+    allSteps(tuff).some((s) => /turned off, so from now on each of them needs approval from a person again/.test(s.title)),
+    JSON.stringify(allSteps(tuff)),
+  )
+  assert.ok(log.some((l) => /switch was turned off: pushing, merging and deleting branches ask again/.test(l)))
+  assert.equal(tuff.of(/\/finish$/).length, 0, 'the run goes on')
+})
+
+test('The git switch’s re-review (F8): turned off, a run under a CLI with no hook is stopped, saying why; on, nothing happens', async (t) => {
+  for (const off of [true, false]) {
+    let claimed = false
+    let ran = null
+    const { tuff } = await scenario(t, {
+      cli: 'codex',
+      runs: [aRun({ git_without_asking: true })],
+      stubCfg: { lines: CODEX_LINES.slice(0, 1), version: 'codex-cli 0.63.0', sleep: true },
+      handle: (path) => {
+        if (path === '/api/runner/claim') claimed = true
+        if (path === '/api/runner/hello' && claimed) return { status: 200, body: { stop: [], git_without_asking: !off } }
+        return null
+      },
+    })
+    if (off) {
+      await until(() => tuff.of(/\/finish$/).length, 5000, 'finish')
+      assert.equal(tuff.of(/\/finish$/)[0].body.outcome, 'stopped')
+      assert.ok(
+        allSteps(tuff).some((s) => /turned off, and this CLI cannot be held again while it runs, so the run was stopped/.test(s.title)),
+        JSON.stringify(allSteps(tuff)),
+      )
+    } else {
+      ran = tuff
+      await new Promise((r) => setTimeout(r, 600))
+      assert.equal(ran.of(/\/finish$/).length, 0, 'still on: the run goes on')
+    }
+  }
+})

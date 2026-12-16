@@ -6,6 +6,7 @@
  */
 import { hostname } from 'node:os'
 import { AuthError, client } from './api.js'
+import { gitTooOld, gitVersionOf } from './approvals.js'
 import { capabilities } from './capabilities.js'
 import { forHello, LOOKED_FOR, NAMES, pathFor, probe, shellCache } from './cli.js'
 import { isUuid, TRIAL_CLIS } from './fields.js'
@@ -330,6 +331,8 @@ export function createRunner(settings, deps = {}) {
           r.stop('stopped')
         }
       }
+      /* The agent's switch, as Tuff has it now: turned off, a run going without asking is held again (`holdAgain`). */
+      if (res.body?.git_without_asking === false) for (const r of runs.values()) r.holdAgain?.()
       /* Messages handed to a run that takes them: each written to its CLI
          once (`give`), as data; one for a run not here, or one it can no
          longer take, is left — Tuff queues it when the run finishes. */
@@ -541,6 +544,9 @@ export function createRunner(settings, deps = {}) {
     log(
       `Working in ${settings.dir} · ${settings.preset}${settings.send_output ? ' · sending tool output' : ''}${settings.max > 1 ? ` · up to ${settings.max} at once` : ''}`,
     )
+    /* Said once as it starts: a git older than 2.38 starts no run (`GIT_TOO_OLD`). */
+    const git = gitVersionOf(env)
+    if (gitTooOld(git)) log(`  Git ${git.said} is older than 2.38, so no run will start here until git is updated.`)
     sweepStale(tmpRoot ? { root: tmpRoot } : {})
     lists.refresh()
     await reprobe(true)

@@ -21,7 +21,19 @@ import {
 } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join } from 'node:path'
-import { aliasesOf, gitLock, lockArgVars, opensOf, pushRewrites, repoOf } from './approvals.js'
+import {
+  aliasesOf,
+  allowedKinds,
+  configFilesOf,
+  gitLock,
+  gitTooOld,
+  gitVersionOf,
+  lockArgVars,
+  opensOf,
+  pushRewrites,
+  repoOf,
+  unheldOf,
+} from './approvals.js'
 import {
   ACP_CLIS,
   acpArgv,
@@ -548,6 +560,10 @@ export const FOLDER_HELD = 'folder_held'
 export const PUSH_UNLOCKED = 'push_unlocked'
 export const PUSH_UNLOCKED_SAID = (what) =>
   `Your git config pushes past the lock the runner puts on git (${what}), and this CLI has no hook to refuse a push, so the run did not start. Remove the pushInsteadOf or pushurl on that computer, or approve git.push for the run.`
+/* A git older than 2.38, which ignores `safe.bareRepository` (`gitVersionOf`): no run starts, whatever its CLI. */
+export const GIT_TOO_OLD = 'git_too_old'
+export const GIT_TOO_OLD_SAID = (version) =>
+  `The git on this computer is ${version}, and the runner needs 2.38 or newer to keep a run from using a repository it made itself, so the run did not start. Update git on that computer, then try again.`
 /* Why a run over ACP does not start (`acpIsolation`). */
 /* A trial run that cannot be one here: its CLI
    has no no-change mode the runner starts, or its claim carried no token
@@ -872,6 +888,11 @@ export function startRun({
    * any other CLI nothing would, so a run not allowed to push does not
    * start.
    */
+  /* A git too old to hold `safe.bareRepository=explicit`: every run, the switch on or off. */
+  if (!missing && cli) {
+    const git = gitVersionOf(env)
+    if (gitTooOld(git)) missing = { why: GIT_TOO_OLD, said: GIT_TOO_OLD_SAID(git.said) }
+  }
   let pushOpen = null
   if (!missing && cli && !allowed.includes('git.push')) {
     let keys = []
@@ -893,6 +914,8 @@ export function startRun({
       } else missing = { why: PUSH_UNLOCKED, said: PUSH_UNLOCKED_SAID(what) }
     }
   }
+  /* The guard's rules as given to the run's room (`guardOf`), kept to hold the run again when the agent's switch is turned off (`holdAgain`). */
+  let rules = null
   const args = missing ? null : prepare()
   if (pushOpen) read.steps.add('text', pushOpen)
   /* The guard's rules for the run, given to its room, and the socket Claude
@@ -902,7 +925,7 @@ export function startRun({
      the runner's own and the room's as folders no run writes to. */
   function guardOf(room) {
     const own = repoOf(settings.dir, env)
-    room.guard({
+    rules = {
       allowed,
       trial,
       defaults: [own.branch].filter(Boolean),
@@ -911,10 +934,16 @@ export function startRun({
       /* Home, which `~` and `$HOME` are in a command the guard reads. */
       home,
       /* The person's own Claude Code folder too — its settings, plugins and the shell snapshots it sources before each command, all but its memory — and `~/.claude.json`, with the MCP servers a later session starts. */
-      guarded: [mcp?.dir, join(home, '.claude'), join(home, '.claude.json'), env.CLAUDE_CONFIG_DIR].filter(
-        (d) => typeof d === 'string' && isAbsolute(d),
-      ),
-    })
+      /* And every file git reads its config from, includes and links followed (`configFilesOf`). */
+      guarded: [
+        mcp?.dir,
+        join(home, '.claude'),
+        join(home, '.claude.json'),
+        env.CLAUDE_CONFIG_DIR,
+        ...configFilesOf(settings.dir, env),
+      ].filter((d) => typeof d === 'string' && isAbsolute(d)),
+    }
+    room.guard(rules)
     return room.socket
   }
   function prepare() {
@@ -943,7 +972,7 @@ export function startRun({
     if (cut.cut.length && !strict) log(`  Not for this run: ${cut.cut.join(', ')} — it reaches Tuff as you`)
     if (cut.clash && !all) log(`  Your own server is called ${MCP_NAME}; this run loads none of your servers`)
     return argv(settings.cli, {
-      prompt: prompt(run, settings.server, { upload: uploadTold() }),
+      prompt: prompt(run, settings.server, { upload: uploadTold(), hooked: settings.cli === 'claude' }),
       session: run.session_id,
       preset: settings.preset,
       mcpConfig: mcp?.file,
@@ -1213,7 +1242,7 @@ export function startRun({
   if (input && child && !spawnError) {
     child.stdin.on('error', () => {})
     try {
-      write(prompt(run, settings.server, { upload: uploadTold() }))
+      write(prompt(run, settings.server, { upload: uploadTold(), hooked: settings.cli === 'claude' }))
       listening = true
     } catch (e) {
       spawnError = e
@@ -1298,6 +1327,33 @@ export function startRun({
     } catch {}
   }
 
+  /*
+   * The agent's switch turned off while the run goes — the hello's
+   * `git_without_asking: false` (`runner.js`). Under Claude Code the hook
+   * holds the three again from the next command, as a run with only what
+   * a person approved; git's lock cannot be put back into a CLI already
+   * started, and a CLI with no hook has nothing else to hold them, so
+   * that run is stopped, saying why.
+   */
+  let heldAgain = false
+  function holdAgain() {
+    if (heldAgain || !unheldOf(run) || exited || stopped || closed) return
+    heldAgain = true
+    if (settings.cli === 'claude' && upload && rules) {
+      upload.guard({ ...rules, allowed: allowedKinds(run.allowed) })
+      log('  The agent’s switch was turned off: pushing, merging and deleting branches ask again.')
+      read.steps.add(
+        'text',
+        'The switch to push, merge and delete branches without asking was turned off, so from now on each of them needs approval from a person again.',
+      )
+      return
+    }
+    log('  The agent’s switch was turned off, and this CLI has no hook to hold pushes again: stopping the run.')
+    stop(
+      'stopped',
+      'The switch to push, merge and delete branches without asking was turned off, and this CLI cannot be held again while it runs, so the run was stopped.',
+    )
+  }
   /* `step`: a line said on the run, before its finish, of why it stopped. */
   function stop(why = 'stopped', step) {
     if (exited || stopped || closed) return
@@ -1517,7 +1573,7 @@ export function startRun({
         cli: settings.cli,
         read,
         product: PRODUCT[settings.cli],
-        prompt: prompt(run, settings.server, { upload: uploadTold() }),
+        prompt: prompt(run, settings.server, { upload: uploadTold(), hooked: settings.cli === 'claude' }),
         session: run.session_id,
         server: settings.server,
         token: settings.token,
@@ -1680,6 +1736,7 @@ export function startRun({
     kill,
     done,
     give,
+    holdAgain,
     took: taken,
     /** Tuff heard these: they are not said again. */
     told(ids) {

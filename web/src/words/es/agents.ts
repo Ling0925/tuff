@@ -95,7 +95,7 @@ export const AGENTS: Words<typeof en.AGENTS> = {
   gitWithoutAskingFailed: 'No se pudo cambiar. Inténtalo de nuevo.',
   gitWithoutAskingAsk: (name: string) => `¿Permitir que ${name} haga push, fusione y elimine ramas sin preguntar?`,
   gitWithoutAskingSays:
-    'Su runner hará push a cualquier rama, fusionará pull requests y eliminará ramas en todos sus proyectos, y no se preguntará a nadie antes. Puedes desactivarlo en cualquier momento.',
+    'Su runner hará push a cualquier rama, fusionará pull requests y eliminará ramas en todos sus proyectos, y no se preguntará a nadie antes. Eso incluye hacer force push y reescribir el historial de la rama principal. Al desactivarlo, también se aplica a las ejecuciones en curso.',
   gitWithoutAskingGo: 'Permitir',
   givesHead: 'Quién puede darle trabajo',
   givesMe: 'Solo yo',

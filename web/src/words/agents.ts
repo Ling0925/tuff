@@ -102,7 +102,7 @@ export const AGENTS = say('agents', 'AGENTS', {
   gitWithoutAskingFailed: 'Couldn’t change it. Try again.',
   gitWithoutAskingAsk: (name: string) => `Let ${name} push, merge and delete branches without asking?`,
   gitWithoutAskingSays:
-    'Its runner will push to any branch, merge pull requests and delete branches in every project it is on, and nobody will be asked first. You can turn this off at any time.',
+    'Its runner will push to any branch, merge pull requests and delete branches in every project it is on, and nobody will be asked first. That includes force-pushing and rewriting the history of the main branch. Turning this off reaches runs already going.',
   gitWithoutAskingGo: 'Allow',
   /* Whom it takes work from. */
   givesHead: 'Who can give it work',

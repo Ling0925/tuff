@@ -433,7 +433,8 @@ function uploadLine(upload) {
     : []
 }
 
-export function prompt(run, server, { mentions = true, now = Date.now(), upload = null } = {}) {
+/* `hooked`: Claude Code's hook judges the run's commands, so what it refuses can be said as refused (`promptLine`). */
+export function prompt(run, server, { mentions = true, now = Date.now(), upload = null, hooked = false } = {}) {
   const kind = KINDS[run.object_type] ?? 'Item'
   const trial = trialOf(run)
   const scheduled = run.object_type === 'task' && typeof run.scheduled_for === 'string' && run.scheduled_for !== ''
@@ -464,7 +465,7 @@ export function prompt(run, server, { mentions = true, now = Date.now(), upload 
     `For anything in Tuff use only the ${MCP_NAME} server’s tools: it is Tuff signed in as you, the agent. Another Tuff connection on this machine may be signed in as a person, and nothing should be written as them.`,
     /* What the runner refuses unless approved, and what was — `approvals.js`;
        a trial does none of it, and puts no file into Tuff. */
-    ...(trial ? [] : promptLine(run?.allowed, unheldOf(run))),
+    ...(trial ? [] : promptLine(run?.allowed, unheldOf(run), { hooked })),
     ...(trial ? [] : uploadLine(upload)),
     ...(brief.forAgents
       ? [`Before you start, read the project’s instructions for agents with read_doc, doc_id ${brief.forAgents.id}.`]

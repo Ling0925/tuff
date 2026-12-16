@@ -94,7 +94,7 @@ export const AGENTS: Words<typeof en.AGENTS> = {
   gitWithoutAskingFailed: 'Değiştirilemedi. Tekrar deneyin.',
   gitWithoutAskingAsk: (name: string) => `${name} sormadan gönderebilsin, birleştirebilsin ve dal silebilsin mi?`,
   gitWithoutAskingSays:
-    'Runner’ı bulunduğu tüm projelerde herhangi bir dala gönderecek, pull request’leri birleştirecek ve dalları silecek; önce kimseye sorulmayacak. Bunu istediğiniz zaman kapatabilirsiniz.',
+    'Runner’ı bulunduğu tüm projelerde herhangi bir dala gönderecek, pull request’leri birleştirecek ve dalları silecek; önce kimseye sorulmayacak. Buna zorla göndermek ve ana dalın geçmişini yeniden yazmak da dahil. Kapatmak, sürmekte olan çalıştırmalara da uygulanır.',
   gitWithoutAskingGo: 'İzin ver',
   givesHead: 'Kim iş verebilir',
   givesMe: 'Yalnızca ben',

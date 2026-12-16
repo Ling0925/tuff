@@ -96,7 +96,7 @@ export const AGENTS: Words<typeof en.AGENTS> = {
   gitWithoutAskingFailed: 'Impossible de le modifier. Réessayez.',
   gitWithoutAskingAsk: (name: string) => `Autoriser ${name} à faire des push, fusionner et supprimer des branches sans demander ?`,
   gitWithoutAskingSays:
-    'Son exécuteur fera des push sur n’importe quelle branche, fusionnera les pull requests et supprimera des branches dans tous ses projets, sans demander à personne avant. Vous pouvez désactiver ce réglage à tout moment.',
+    'Son exécuteur fera des push sur n’importe quelle branche, fusionnera les pull requests et supprimera des branches dans tous ses projets, sans demander à personne avant. Cela inclut le force push et la réécriture de l’historique de la branche principale. Le désactiver s’applique aussi aux exécutions en cours.',
   gitWithoutAskingGo: 'Autoriser',
   givesHead: 'Qui peut lui confier du travail',
   givesMe: 'Moi seulement',
