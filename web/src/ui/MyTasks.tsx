@@ -507,7 +507,7 @@ export function MyTasks({
                    same list seen from two places. A thirty-two pixel row
                    here against a forty-four pixel one there read as a
                    smaller product on the screen you open first. */
-                  className="flex items-center gap-3 py-3 pr-4"
+                  className="flex items-start gap-3 py-3 pr-4"
                   style={{ paddingLeft: 16 }}
                 >
                   <span className="flex size-5 shrink-0 items-center justify-center">
@@ -519,12 +519,12 @@ export function MyTasks({
                     className="flex min-w-px flex-1 flex-col text-left text-base text-ink"
                     style={{ letterSpacing: 'var(--track-body)' }}
                   >
-                    <span className="flex min-w-px items-center gap-2">
-                      <span className="truncate">{t.title}</span>
+                    <span className="flex min-w-px items-start gap-2">
+                      <span className="min-w-px [overflow-wrap:anywhere]">{t.title}</span>
                       {/* A reminder of yours waits on it: a bell and no more,
                         since the time is in the task. */}
                       {t.reminder_at && Date.parse(t.reminder_at) > Date.now() && (
-                        <span data-reminder title={REMIND.reminder} className="flex shrink-0 text-ink-3">
+                        <span data-reminder title={REMIND.reminder} className="mt-1 flex shrink-0 text-ink-3">
                           <Icon name="bell" size={12} />
                         </span>
                       )}

@@ -204,11 +204,13 @@ export function rowRenderer({
             so the thing that draws it is the thing that changes it. */}
         <Status lists={lists} value={t.list_id} said={t.title} disabled={!canWrite} onPick={(into) => move(t, into)} />
         {/* The title's line, and under it the start of the description
-            when that is asked for and there is one — one line, cut with an
-            ellipsis. Nothing at all when there is none, so a row without a
-            description is the row it always was. */}
+            when that is asked for and there is one. Both wrap as far as
+            they need and the row takes the height they add, so a long
+            name or description is read whole in the list rather than
+            opened to be read. Nothing at all when there is none, so a row
+            without a description is the row it always was. */}
         <span className="flex min-w-px flex-1 flex-col">
-          <span className="flex min-w-px items-center gap-2">
+          <span className="flex min-w-px items-start gap-2">
             <button
               data-open-task
               /* A modifier means the row is being taken, not opened — and the
@@ -229,7 +231,7 @@ export function rowRenderer({
                commit. The row is a link, so without this it would lose
                selection with the rest of the chrome. */
               data-text
-              className="min-w-px truncate text-left text-base"
+              className="min-w-px text-left text-base [overflow-wrap:anywhere]"
               style={{
                 color: t.completed_at ? 'var(--ink-3)' : 'var(--ink)',
                 letterSpacing: 'var(--track-body)',
@@ -270,7 +272,7 @@ export function rowRenderer({
               data-excerpt
               data-task-excerpt
               data-text
-              className="mt-0.5 line-clamp-2 min-w-px text-sm leading-5 text-ink-3 [overflow-wrap:anywhere]"
+              className="mt-0.5 min-w-px text-sm leading-5 text-ink-3 [overflow-wrap:anywhere]"
               style={{ letterSpacing: 'var(--track-body)' }}
             >
               {t.excerpt}
