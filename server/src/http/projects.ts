@@ -1001,8 +1001,10 @@ projects.get('/projects/:id/members', async (c) => {
          /* Not the project's feedback page, which is on it only to file
             requests. */
          and not page_actor(pm.actor_id)
-       /* People first, the agents under them. */
-       order by 6, a.name`,
+       /* People first, the agents under them. By
+          name, not by a column's place: "order by 6" was the agent column
+          until joined came before it, and agents sorted in among people. */
+       order by agent, a.name`,
       statusByAgent(tx),
       connectorOf(tx, ctx),
     ]),

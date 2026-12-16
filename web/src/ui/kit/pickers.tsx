@@ -173,7 +173,7 @@ export function WhoPick({
      `data/load.ts`. Wider for it, by whether the reader reads it at all,
      so the figures arriving move nothing. */
   const load = useLoad()
-  const wide = (people.some((p) => p.agent) ? 260 : 220) + (load ? 96 : 0)
+  const wide = (people.some((p) => p.agent) ? 240 : 200) + (load ? 80 : 0)
 
   useEffect(() => {
     if (!at) return
