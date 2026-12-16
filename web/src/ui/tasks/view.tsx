@@ -813,8 +813,8 @@ function ViewAnswers({
               /* Board-only for the same reason: a row has no room for a
                picture. */
               ...(arranging ? [] : [['pictures', W.images] as const]),
-              /* On both: a card has room under its title for two lines of
-               it, and a row for one. */
+              /* On both: under the title, the whole excerpt, the card or
+               row growing to fit what it says. */
               ['excerpt', W.description] as const,
               /* On both: a card and a row each have room for one line under
                the title. */

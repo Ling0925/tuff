@@ -231,9 +231,10 @@ test('tasks ordered by Created stand newest first, in the list and on the board'
 
 /**
  * The start of a description under the title.
- * Off until it is turned on, each view its own answer; on, a card says two
- * lines of it at most and a row one, a task with none takes no room, the
- * card is drawn whole, and this machine remembers.
+ * Off until it is turned on, each view its own answer; on, a card and a row
+ * say the excerpt whole and grow to fit it, a long title wraps instead of
+ * being cut, a task with none takes no room, the card is drawn whole, and
+ * this machine remembers.
  */
 test('a card and a row say the start of the description, when asked', async ({ page }) => {
   await page.setViewportSize({ width: 1400, height: 900 })
@@ -243,7 +244,9 @@ test('a card and a row say the start of the description, when asked', async ({ p
   await add(page, 'new-project', name)
   await openProject(page, name)
   await page.getByTestId('tool-tasks').click()
-  await make(page, page.getByTestId('create-new-task'), `Described ${stamp}`, `Bare ${stamp}`)
+  const longTitle =
+    `A long title that has to wrap on a row rather than end in an ellipsis, ` + `so the whole of the work is read where it stands ${stamp}`
+  await make(page, page.getByTestId('create-new-task'), `Described ${stamp}`, `Bare ${stamp}`, longTitle)
 
   const said =
     'The logo overlaps the menu on a phone, and the header jumps by eight pixels when the search opens. ' +
@@ -296,14 +299,26 @@ test('a card and a row say the start of the description, when asked', async ({ p
   await expect(toggle).toHaveAttribute('aria-pressed', 'true')
   const rowSays = row.locator('[data-excerpt]')
   await expect(rowSays).toHaveText(/^The logo overlaps the menu on a phone, and the header/)
-  // One line on a row, cut with an ellipsis.
+  // Wrapped as far as it needs and not cut: the row takes the height.
   const rowLine = await rowSays.evaluate((el) => ({
     height: el.getBoundingClientRect().height,
     line: Number.parseFloat(getComputedStyle(el).lineHeight),
-    ellipsis: getComputedStyle(el).textOverflow,
+    cut: el.scrollHeight > el.clientHeight + 1,
   }))
-  expect(rowLine.height).toBeLessThanOrEqual(rowLine.line + 1)
-  expect(rowLine.ellipsis).toBe('ellipsis')
+  expect(rowLine.height).toBeGreaterThan(rowLine.line * 1.5)
+  expect(rowLine.cut).toBe(false)
+  // A long title wraps whole in the list too, and its row grows with it.
+  const longRow = page.locator('[data-task]').filter({ hasText: longTitle })
+  await expect(longRow).toBeVisible()
+  const longText = longRow.locator('[data-open-task]')
+  const longBox = await longText.evaluate((el) => ({
+    height: el.getBoundingClientRect().height,
+    line: Number.parseFloat(getComputedStyle(el).lineHeight),
+    cut: el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1,
+  }))
+  expect(longBox.height).toBeGreaterThan(longBox.line * 1.5)
+  expect(longBox.cut).toBe(false)
+  expect((await longRow.boundingBox())!.height).toBeGreaterThan(bareHeight)
   // A task with no description takes no room.
   await expect(bareRow.locator('[data-excerpt]')).toHaveCount(0)
   expect((await bareRow.boundingBox())!.height).toBe(bareHeight)
@@ -322,15 +337,14 @@ test('a card and a row say the start of the description, when asked', async ({ p
   await page.getByTestId('shows-excerpt').click()
   const cardSays = card.locator('[data-excerpt]')
   await expect(cardSays).toHaveText(/^The logo overlaps the menu on a phone/)
-  // Two lines at most on a card, and the rest cut.
+  // The whole excerpt on the card, as many lines as it takes, nothing cut.
   const cardLines = await cardSays.evaluate((el) => ({
     height: el.getBoundingClientRect().height,
     line: Number.parseFloat(getComputedStyle(el).lineHeight),
-    cut: el.scrollHeight > el.clientHeight,
+    cut: el.scrollHeight > el.clientHeight + 1,
   }))
-  expect(cardLines.height).toBeLessThanOrEqual(cardLines.line * 2 + 1)
-  expect(cardLines.height).toBeGreaterThan(cardLines.line * 1.5)
-  expect(cardLines.cut).toBe(true)
+  expect(cardLines.height).toBeGreaterThan(cardLines.line * 2)
+  expect(cardLines.cut).toBe(false)
   await expect(bareCard.locator('[data-excerpt]')).toHaveCount(0)
   expect((await bareCard.boundingBox())!.height).toBe(bareCardHeight)
   await shot(page, 'board-with-descriptions')
