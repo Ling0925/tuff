@@ -8,6 +8,7 @@ import { SENT_ID } from './id.js'
 import { SENT_IT } from './it.js'
 import { SENT_JA } from './ja.js'
 import { SENT_KO } from './ko.js'
+import { SENT_PL } from './pl.js'
 import { SENT_PT } from './pt.js'
 import { SENT_RU } from './ru.js'
 import { SENT_TR } from './tr.js'
@@ -36,6 +37,7 @@ export const SENT_IN: Record<Tongue, Sent> = {
   'zh-CN': SENT_ZH_CN,
   'zh-TW': SENT_ZH_TW,
   hy: SENT_HY,
+  pl: SENT_PL,
   hi: SENT_HI,
   ja: SENT_JA,
 }
