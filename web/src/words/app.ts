@@ -105,6 +105,10 @@ export const APP = say('app', 'APP', {
   connectAgents: 'Connect agents',
   canAgents: 'Can connect AI agents to their projects.',
   cantAgents: 'Can’t connect AI agents.',
+  /* Somebody the team works for, left out of Reports. */
+  client: 'Client',
+  isClient: 'Not shown in Reports. Can still be assigned tasks.',
+  notClient: 'Shown in Reports with the team.',
   agents: 'Agents',
   agent: 'Agent',
 

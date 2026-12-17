@@ -235,6 +235,10 @@ overview.get('/overview', async (c) => {
              left join mine on mine.id = m.actor_id
              where m.workspace_id = ${ctx.workspaceId} and m.deleted_at is null and m.joined_at is not null
                and not page_actor(m.actor_id)
+               /* Not a client, whom the owner marked as somebody the team
+                  works for: Reports reads the team. Their tasks still
+                  count in the numbers above. */
+               and not m.client
                and (mine.open is not null
                     or not exists (select 1 from agent g where g.actor_id = m.actor_id and g.deleted_at is null))
            ) x) as people,

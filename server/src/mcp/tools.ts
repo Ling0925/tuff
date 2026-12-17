@@ -2194,7 +2194,7 @@ export function tuffServer(
      to. There was no way to turn a name into the id every tool takes. */
   made.list_people = server.tool(
     'list_people',
-    'The people in the workspace, with the ids that assignee_ids and the conversations use. Each says what they may do in the workspace, as the server decides it: creates_projects, sees_members (the Members screen), sees_reports (Reports), invites_people and connects_agents. An agent carries may_give_work: whether you can assign it a task or reach it with a mention.',
+    'The people in the workspace, with the ids that assignee_ids and the conversations use. Each says what they may do in the workspace, as the server decides it: creates_projects, sees_members (the Members screen), sees_reports (Reports), invites_people and connects_agents. client is true for somebody the owner marked as a client the team works for. An agent carries may_give_work: whether you can assign it a task or reach it with a mention.',
     {},
     async () => {
       /* The owner's flags beside what the server decides from them are two

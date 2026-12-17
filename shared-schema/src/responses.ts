@@ -178,6 +178,10 @@ export const PersonInWorkspace = z.object({
   /** Connecting agents: the owner's word about this person, and the answer. */
   may_connect_agents: z.boolean().optional(),
   connects_agents: z.boolean().optional(),
+  /** A client the team works for, as the owner said: left out of Reports'
+      people, and a member in every other way. Sent to everybody; false for
+      an agent. */
+  client: z.boolean().optional(),
   /** An agent, not a person: drawn apart, takes no seat. */
   agent: z.boolean().optional(),
   /** An agent's last visit, sent for agents only — a task it has in progress shows it working while it keeps coming. */
@@ -3047,6 +3051,8 @@ export const InviteRow = z.object({
   may_invite_people: z.boolean().nullable().optional(),
   may_see_reports: z.boolean().nullable().optional(),
   may_connect_agents: z.boolean().nullable().optional(),
+  /** True when the person arrives as a client; null says nothing. */
+  client: z.boolean().nullable().optional(),
 })
 export const InviteList = z.object({ invites: z.array(InviteRow) })
 /**

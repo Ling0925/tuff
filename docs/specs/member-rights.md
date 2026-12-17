@@ -88,6 +88,16 @@ writes the word down.
 - Reports is `reports.read` in `can()`: the owner always, never an agent
   and never a token made for some projects, as `members.read`.
 
+## Client
+
+One more row under **People**, asked for by us on 17 December
+2026: whether this person is a client the team works for.
+It is not a right and has no workspace default — off until the owner says
+otherwise — and nothing they may do changes with it: it leaves them out of
+the people in Reports. Said by the owner as the rest are, `client` on
+`PATCH /api/people/:id`, logged as `people.rights`; the roster says it to
+everybody, and People & Agents marks them *Client*.
+
 ## Said on the invitation
 
 Asked for by us on 15 December 2026: everything the person's page
@@ -100,7 +110,8 @@ later leaves a window exactly long enough to use.
 - **What.** The same six words, on the invitation: `may_create_projects`,
   `may_create_channels`, `may_see_members`, `may_see_reports`,
   `may_invite_people`, `may_connect_agents` — columns on `invite`
-  (migration 499). Null on every one means "the workspace's default",
+  (migration 499) — and whether they are a client, `client`, true or
+  nothing (migration 507). Null on every one means "the workspace's default",
   which is what the person would get with nothing said: null on the four
   that follow a switch, and the column's own default — channels on,
   agents off — on the two that do not.

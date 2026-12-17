@@ -40,6 +40,9 @@ people.get('/people', async (c) => {
               m.role, m.joined_at,
               m.may_create_projects, m.may_create_channels,
               m.may_see_members, m.may_invite_people, m.may_connect_agents, m.may_see_reports,
+              -- A client the team works for: the owner's word, read by
+              -- everybody.
+              m.client,
               -- An agent is in the workspace as a person is, and drawn
               -- apart from the people.
               exists (select 1 from agent g where g.actor_id = m.actor_id and g.deleted_at is null) as agent,
@@ -95,6 +98,7 @@ people.get('/people', async (c) => {
         may_invite_people,
         may_connect_agents,
         may_see_reports,
+        client,
         ...r
       }) => {
         /* An agent's answers are an agent's: `can()` refuses it every one of
@@ -102,6 +106,10 @@ people.get('/people', async (c) => {
         const agent = r.agent === true
         return {
           ...faced(r),
+          /* Said to everybody, unlike the words below: who the workspace
+             works for is not a right somebody was singled out for, and the
+             Members screen marks them. Never an agent. */
+          client: !agent && client === true,
           ...(saysWords
             ? { may_create_projects, may_create_channels, may_see_members, may_invite_people, may_connect_agents, may_see_reports }
             : {}),
@@ -380,6 +388,8 @@ people.patch('/people/:actorId', async (c) => {
       may_see_reports: z.boolean().nullable().optional(),
       /* Whether they may connect agents. */
       may_connect_agents: z.boolean().optional(),
+      /* Whether they are a client, left out of Reports' people. */
+      client: z.boolean().optional(),
     })
     .refine((b) => Object.keys(b).length > 0)
     .safeParse(await c.req.json().catch(() => ({})))
@@ -408,7 +418,8 @@ people.patch('/people/:actorId', async (c) => {
         may_see_members = ${'may_see_members' in b ? (b.may_see_members ?? null) : tx`may_see_members`},
         may_invite_people = ${'may_invite_people' in b ? (b.may_invite_people ?? null) : tx`may_invite_people`},
         may_see_reports = ${'may_see_reports' in b ? (b.may_see_reports ?? null) : tx`may_see_reports`},
-        may_connect_agents = coalesce(${b.may_connect_agents ?? null}::boolean, may_connect_agents)
+        may_connect_agents = coalesce(${b.may_connect_agents ?? null}::boolean, may_connect_agents),
+        client = coalesce(${b.client ?? null}::boolean, client)
       where workspace_id = ${ctx.workspaceId} and actor_id = ${target} and deleted_at is null
         /* Never their own row, asked again where the ids are compared as ids. */
         and actor_id <> ${ctx.actorId}

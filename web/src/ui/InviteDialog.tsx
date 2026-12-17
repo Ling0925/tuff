@@ -193,6 +193,7 @@ const WORDS = [
   'may_see_reports',
   'may_invite_people',
   'may_connect_agents',
+  'client',
 ] as const
 type Word = (typeof WORDS)[number]
 
@@ -212,6 +213,8 @@ export function joiningWith(settings: Record<string, unknown>, maySeeMembers?: b
     may_see_reports: can('reports.read', { ...at, maySeeMembers: maySeeMembers ?? null }),
     may_invite_people: can('people.invite', at),
     may_connect_agents: can('agent.connect', { ...at, mayConnectAgents: false }),
+    /* Nobody arrives a client unless the owner says so. */
+    client: false,
   }
 }
 
@@ -562,6 +565,14 @@ export function useInvite({ projects, owner, onClose, onMade, onto: from = [], a
                     hint={shown('may_connect_agents') ? APP.canAgents : APP.cantAgents}
                     on={shown('may_connect_agents')}
                     onChange={(on) => setSaid((s) => ({ ...s, may_connect_agents: on }))}
+                  />,
+                  <Allowed
+                    key="client"
+                    testId="invite-client"
+                    label={APP.client}
+                    hint={shown('client') ? APP.isClient : APP.notClient}
+                    on={shown('client')}
+                    onChange={(on) => setSaid((s) => ({ ...s, client: on }))}
                   />,
                 ]}
               </Rows>

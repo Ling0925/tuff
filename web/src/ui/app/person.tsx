@@ -474,6 +474,7 @@ const SAID = {
   may_see_reports: 'reports',
   may_invite_people: 'invites',
   may_connect_agents: 'agents',
+  client: 'client',
 } as const
 
 function MayStart({ who, onChanged }: { who: Person; onChanged: () => Promise<void> }) {
@@ -484,6 +485,7 @@ function MayStart({ who, onChanged }: { who: Person; onChanged: () => Promise<vo
     reports?: boolean
     invites?: boolean
     agents?: boolean
+    client?: boolean
   }>({})
   // biome-ignore lint/correctness/useExhaustiveDependencies: what was said is about one person, and goes with them
   useEffect(() => setSaid({}), [who.actor_id])
@@ -495,6 +497,7 @@ function MayStart({ who, onChanged }: { who: Person; onChanged: () => Promise<vo
   const reports = said.reports ?? who.sees_reports ?? true
   const invites = said.invites ?? who.invites_people ?? false
   const agents = said.agents ?? who.connects_agents ?? false
+  const client = said.client ?? who.client ?? false
   const set = (field: keyof typeof SAID, on: boolean) => {
     setSaid((s) => ({ ...s, [SAID[field]]: on }))
     void api(`/people/${who.actor_id}`, { method: 'PATCH', body: JSON.stringify({ [field]: on }) })
@@ -566,6 +569,16 @@ function MayStart({ who, onChanged }: { who: Person; onChanged: () => Promise<vo
               hint={agents ? W.canAgents : W.cantAgents}
               on={agents}
               onChange={(on) => set('may_connect_agents', on)}
+            />
+            <Hairline inset={16} />
+            {/* Somebody the team works for: left out of Reports, and a
+                member in every other way. */}
+            <Allowed
+              testId="person-client"
+              label={W.client}
+              hint={client ? W.isClient : W.notClient}
+              on={client}
+              onChange={(on) => set('client', on)}
             />
           </Panel>
         </div>

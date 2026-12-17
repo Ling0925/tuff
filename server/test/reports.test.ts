@@ -500,6 +500,66 @@ test('the agent with nothing on it is not a row; with work, it is', async () => 
   assert.equal(row?.open, 1)
 })
 
+test('a client is left out of Reports’ people; their work still counts, and they may still be given it', async () => {
+  const { owner, acme, sam, ann } = await world()
+  const { ctx, workspaceId, token } = owner
+  const samToken = await bearerFor(sam.actorId, workspaceId)
+  await task(ctx.actorId, workspaceId, acme, 'Approve the logo', { due: LATE, assignees: [ann.actorId] })
+  await task(ctx.actorId, workspaceId, acme, 'Draw the logo', { assignees: [sam.actorId] })
+  const roster = async (t: string) => (await get('/api/people', t)).body.people as { actor_id: string; client?: boolean; agent?: boolean }[]
+  const row = async () => (await dashboard(token)).people.find((p) => p.actor_id === ann.actorId)
+
+  // Nobody is a client until the owner says so.
+  assert.equal((await row())?.overdue, 1)
+  assert.equal((await roster(token)).find((p) => p.actor_id === ann.actorId)?.client, false)
+
+  // Only the owner says it, never about themselves.
+  assert.equal((await send('PATCH', `/api/people/${ann.actorId}`, samToken, { client: true })).status, 403)
+  assert.equal((await send('PATCH', `/api/people/${ctx.actorId}`, token, { client: true })).status, 403)
+  assert.equal((await send('PATCH', `/api/people/${ann.actorId}`, token, { client: 'yes' })).status, 400)
+  assert.equal((await send('PATCH', `/api/people/${ann.actorId}`, token, { client: true })).status, 200)
+
+  // Said to everybody, the owner's other words about Ann left as they were.
+  const seen = (await roster(samToken)).find((p) => p.actor_id === ann.actorId)
+  assert.equal(seen?.client, true)
+  assert.equal((await roster(samToken)).find((p) => p.actor_id === sam.actorId)?.client, false)
+
+  // Gone from the people; the late task on her still counts as late work.
+  const dash = await dashboard(token)
+  assert.equal(
+    dash.people.find((p) => p.actor_id === ann.actorId),
+    undefined,
+  )
+  assert.equal(dash.numbers.overdue, 1)
+  assert.equal(dash.people.find((p) => p.actor_id === sam.actorId)?.open, 1)
+  // One person's list still answers for her, and the assign menu still counts her work.
+  assert.equal(((await get(`/api/overview?view=overdue&who=${ann.actorId}`, token)).body.tasks as Row[]).length, 1)
+  const load = (await get('/api/overview?view=load', token)).body.load as { actor_id: string; open: number }[]
+  assert.equal(load.find((l) => l.actor_id === ann.actorId)?.open, 1)
+
+  // A member in every other way: given a task as anybody is.
+  const more = await task(ctx.actorId, workspaceId, acme, 'Sign off the copy')
+  assert.equal((await send('PATCH', `/api/tasks/${more}`, token, { assignee_ids: [ann.actorId] })).status, 200)
+
+  // Changing it is in the log, and said back takes her into Reports again.
+  const [logged] = await asTableOwner()<{ meta: { client?: boolean } }[]>`
+    select meta from activity_event where workspace_id = ${workspaceId} and action = 'people.rights'
+    order by id desc limit 1`
+  assert.equal(logged?.meta.client, true)
+  assert.equal((await send('PATCH', `/api/people/${ann.actorId}`, token, { client: false })).status, 200)
+  assert.equal((await row())?.open, 2)
+})
+
+test('an agent is never a client', async () => {
+  const { owner, acme } = await world()
+  const { token } = owner
+  const made = await send('POST', '/api/agents', token, { name: 'Claude Code', project_ids: [acme], reach: 'mcp' })
+  const agent = made.body.agent_id as string
+  assert.equal((await send('PATCH', `/api/people/${agent}`, token, { client: true })).status, 404)
+  const people = (await get('/api/people', token)).body.people as { actor_id: string; client?: boolean }[]
+  assert.equal(people.find((p) => p.actor_id === agent)?.client, false)
+})
+
 test('the lists: by due day and a page at a time, one person’s or nobody’s', async () => {
   const { owner, acme, web, sam, ann } = await world()
   const { ctx, workspaceId, token } = owner

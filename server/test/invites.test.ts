@@ -748,3 +748,73 @@ test('sent again, an invitation still says what the person may', async () => {
   assert.equal(joined.status, 200)
   assert.deepEqual(await wordsOn(workspaceId, joined.body.actor_id as string), SAID)
 })
+
+/*
+ * Whether the person arrives as a client. True or
+ * nothing: false is what everybody is unsaid, so it is taken from anybody.
+ */
+test('the owner invites a client, who arrives as one; sent again it still says so; nobody else may say it', async () => {
+  const { addPerson, bearerFor, asTableOwner } = await import('./helpers.js')
+  const { ctx, workspaceId, token } = await makeOwner()
+  const clientOf = async (actorId: string) => {
+    const [m] = await asTableOwner()<{ client: boolean }[]>`
+      select client from membership where workspace_id = ${workspaceId} and actor_id = ${actorId} and deleted_at is null`
+    return m?.client
+  }
+
+  const made = await send('/api/invites', token, { rights: [], client: true })
+  assert.equal(made.status, 200, JSON.stringify(made.body))
+  const again = await send(`/api/invites/${made.body.id as string}/resend`, token, {})
+  assert.equal(again.status, 200, JSON.stringify(again.body))
+  const listed = (await send('/api/invites', token)).body.invites as { id: string; client: boolean | null }[]
+  assert.equal(listed.find((i) => i.id === again.body.id)?.client, true)
+  const joined = await send(`/auth/invite/${again.body.token as string}/accept`, null, {
+    name: 'Client',
+    email: `client${stamp()}@example.com`,
+    password: 'correct-horse-battery-staple',
+  })
+  assert.equal(joined.status, 200, JSON.stringify(joined.body))
+  assert.equal(await clientOf(joined.body.actor_id as string), true)
+
+  // One that says nothing makes somebody who is not.
+  const plain = await send('/api/invites', token, { rights: [], client: false })
+  assert.equal(
+    ((await send('/api/invites', token)).body.invites as { id: string; client: boolean | null }[]).find((i) => i.id === plain.body.id)
+      ?.client,
+    null,
+  )
+  const them = await send(`/auth/invite/${plain.body.token as string}/accept`, null, {
+    name: 'Colleague',
+    email: `colleague${stamp()}@example.com`,
+    password: 'correct-horse-battery-staple',
+  })
+  assert.equal(await clientOf(them.body.actor_id as string), false)
+
+  // A member who may invite cannot make somebody a client, and false is saying nothing.
+  const member = await addPerson(ctx, workspaceId, 'member')
+  const let_ = await app.request(`/api/people/${member.actorId}`, {
+    method: 'PATCH',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+    body: JSON.stringify({ may_invite_people: true }),
+  })
+  assert.equal(let_.status, 200)
+  const theirs = await bearerFor(member.actorId, workspaceId)
+  assert.equal((await send('/api/invites', theirs, { rights: [], client: true })).status, 403)
+  assert.equal((await send('/api/invites', theirs, { rights: [], client: false })).status, 200)
+  // Nor sends the owner's again.
+  assert.equal((await send(`/api/invites/${again.body.id as string}/resend`, theirs, {})).status !== 200, true)
+
+  // And the database asks again.
+  const { withActor: bounded } = await import('../src/db.js')
+  await assert.rejects(
+    bounded(
+      member.actorId,
+      workspaceId,
+      (tx) => tx`
+        insert into invite (id, workspace_id, role, project_ids, rights, token_hash, created_by, expires_at, client)
+        values (gen_random_uuid(), ${workspaceId}, 'member', '{}', '{}', ${`h-${stamp()}`}, ${member.actorId},
+                now() + interval '1 day', true)`,
+    ),
+    /row-level security/,
+  )
+})

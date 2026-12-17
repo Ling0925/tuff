@@ -89,7 +89,7 @@ function guard(ctx: AuthContext): string | null {
 }
 
 /**
- * What an invitation may say about the person — the six words the owner
+ * What an invitation may say about the person — the words the owner
  * says on a person's page (`PATCH /api/people/:id`), each null for "the
  * workspace's default". `docs/specs/member-rights.md`, "Said on the
  * invitation".
@@ -101,10 +101,12 @@ const PERSON_WORDS = {
   may_invite_people: z.boolean().nullish(),
   may_see_reports: z.boolean().nullish(),
   may_connect_agents: z.boolean().nullish(),
+  /* Whether they are a client. */
+  client: z.boolean().nullish(),
 }
 type Words = { [K in keyof typeof PERSON_WORDS]: boolean | null }
 
-/** The six, absent said as null — what the row stores. */
+/** The words, absent said as null — what the row stores. */
 function wordsOf(b: { [K in keyof typeof PERSON_WORDS]?: boolean | null | undefined }): Words {
   return {
     may_create_projects: b.may_create_projects ?? null,
@@ -113,6 +115,9 @@ function wordsOf(b: { [K in keyof typeof PERSON_WORDS]?: boolean | null | undefi
     may_invite_people: b.may_invite_people ?? null,
     may_see_reports: b.may_see_reports ?? null,
     may_connect_agents: b.may_connect_agents ?? null,
+    /* True or nothing: not a client is what everybody is unsaid, so false
+       says nothing and is taken from anybody. */
+    client: b.client === true ? true : null,
   }
 }
 
@@ -163,7 +168,7 @@ invites.get('/invites', async (c) => {
       >`select id, role, project_ids, email, rights, created_at, expires_at,
                used_at, used_by, deleted_at,
                may_create_projects, may_create_channels, may_see_members,
-               may_invite_people, may_see_reports, may_connect_agents,
+               may_invite_people, may_see_reports, may_connect_agents, client,
                -- Mailed to the workspace's own domain, which no longer opens
                -- it — released, paused, dropped or taken: taken nowhere now
                -- (migration 328), so it must be sent again. The server says
@@ -273,13 +278,13 @@ invites.post('/invites', async (c) => {
       insert into invite (id, workspace_id, role, project_ids, email, rights,
                           token_hash, created_by, expires_at,
                           may_create_projects, may_create_channels, may_see_members,
-                          may_invite_people, may_see_reports, may_connect_agents)
+                          may_invite_people, may_see_reports, may_connect_agents, client)
       values (${id}, ${ctx.workspaceId}, ${body.data.role}::role_kind,
               ${body.data.project_ids}, ${body.data.email ?? null}, ${body.data.rights},
               ${hashToken(token)},
               ${ctx.actorId}, now() + ${`${body.data.ttl_hours} hours`}::interval,
               ${words.may_create_projects}, ${words.may_create_channels}, ${words.may_see_members},
-              ${words.may_invite_people}, ${words.may_see_reports}, ${words.may_connect_agents})`
+              ${words.may_invite_people}, ${words.may_see_reports}, ${words.may_connect_agents}, ${words.client})`
   })
   if (byHand) await delivered(id, token, body.data.email!, 'by hand')
   await withoutActor(
@@ -400,7 +405,7 @@ invites.post('/invites/:id/resend', async (c) => {
         select role, project_ids, email, rights,
                greatest(1, least(720, round(extract(epoch from (expires_at - created_at)) / 3600)))::int as ttl_hours,
                may_create_projects, may_create_channels, may_see_members,
-               may_invite_people, may_see_reports, may_connect_agents
+               may_invite_people, may_see_reports, may_connect_agents, client
         from invite where id = ${old} and deleted_at is null and used_at is null`
       if (!row) return 'missing' as const
       /* What it says about the person, only by somebody who may say it —
@@ -431,11 +436,11 @@ invites.post('/invites/:id/resend', async (c) => {
         insert into invite (id, workspace_id, role, project_ids, email, rights,
                             token_hash, created_by, expires_at,
                             may_create_projects, may_create_channels, may_see_members,
-                            may_invite_people, may_see_reports, may_connect_agents)
+                            may_invite_people, may_see_reports, may_connect_agents, client)
         values (${id}, ${ctx.workspaceId}, ${row.role}::role_kind, ${row.project_ids}, ${row.email}, ${row.rights},
                 ${hashToken(token)}, ${ctx.actorId}, now() + ${`${row.ttl_hours} hours`}::interval,
                 ${row.may_create_projects}, ${row.may_create_channels}, ${row.may_see_members},
-                ${row.may_invite_people}, ${row.may_see_reports}, ${row.may_connect_agents})`
+                ${row.may_invite_people}, ${row.may_see_reports}, ${row.may_connect_agents}, ${row.client})`
       return row
     })
   } catch (e) {

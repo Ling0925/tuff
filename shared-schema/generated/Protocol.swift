@@ -5053,6 +5053,7 @@ public enum API {
 
     // MARK: - InviteRow
     public struct InviteRow: Codable, Sendable {
+        public let client: Bool?
         public let createdAt: String
         public let deletedAt, email: String?
         public let expiresAt: String
@@ -5067,6 +5068,7 @@ public enum API {
         public let usedBy: String?
 
         public enum CodingKeys: String, CodingKey {
+            case client
             case createdAt = "created_at"
             case deletedAt = "deleted_at"
             case email
@@ -5085,7 +5087,8 @@ public enum API {
             case usedBy = "used_by"
         }
 
-        public init(createdAt: String, deletedAt: String?, email: String?, expiresAt: String, id: String, mayConnectAgents: Bool?, mayCreateChannels: Bool?, mayCreateProjects: Bool?, mayInvitePeople: Bool?, maySeeMembers: Bool?, maySeeReports: Bool?, projectIDS: [String], rights: [String], role: String, sendAgain: Bool?, usedAt: String?, usedBy: String?) {
+        public init(client: Bool?, createdAt: String, deletedAt: String?, email: String?, expiresAt: String, id: String, mayConnectAgents: Bool?, mayCreateChannels: Bool?, mayCreateProjects: Bool?, mayInvitePeople: Bool?, maySeeMembers: Bool?, maySeeReports: Bool?, projectIDS: [String], rights: [String], role: String, sendAgain: Bool?, usedAt: String?, usedBy: String?) {
+            self.client = client
             self.createdAt = createdAt
             self.deletedAt = deletedAt
             self.email = email
@@ -6350,6 +6353,7 @@ public enum API {
         public let avatarURL: String?
         public let canTry: Bool?
         public let chosenOthers: Int?
+        public let client: Bool?
         public let connectedByName: String?
         public let connectsAgents, createsProjects: Bool?
         public let description: String?
@@ -6375,6 +6379,7 @@ public enum API {
             case avatarURL = "avatar_url"
             case canTry = "can_try"
             case chosenOthers = "chosen_others"
+            case client
             case connectedByName = "connected_by_name"
             case connectsAgents = "connects_agents"
             case createsProjects = "creates_projects"
@@ -6396,13 +6401,14 @@ public enum API {
             case title, wakeable
         }
 
-        public init(activeAt: String?, actorID: String, agent: Bool?, avatarURL: String?, canTry: Bool?, chosenOthers: Int?, connectedByName: String?, connectsAgents: Bool?, createsProjects: Bool?, description: String?, invitesPeople: Bool?, joinedAt: String?, mayConnectAgents: Bool?, mayCreateChannels: Bool?, mayCreateProjects: Bool?, mayGiveWork: Bool?, mayInvitePeople: Bool?, maySeeMembers: Bool?, maySeeReports: Bool?, name: String, presence: Presence?, role: String?, seesMembers: Bool?, seesReports: Bool?, status: AgentStatus?, takesWorkFrom: TakesWorkFrom?, title: String?, wakeable: Bool?) {
+        public init(activeAt: String?, actorID: String, agent: Bool?, avatarURL: String?, canTry: Bool?, chosenOthers: Int?, client: Bool?, connectedByName: String?, connectsAgents: Bool?, createsProjects: Bool?, description: String?, invitesPeople: Bool?, joinedAt: String?, mayConnectAgents: Bool?, mayCreateChannels: Bool?, mayCreateProjects: Bool?, mayGiveWork: Bool?, mayInvitePeople: Bool?, maySeeMembers: Bool?, maySeeReports: Bool?, name: String, presence: Presence?, role: String?, seesMembers: Bool?, seesReports: Bool?, status: AgentStatus?, takesWorkFrom: TakesWorkFrom?, title: String?, wakeable: Bool?) {
             self.activeAt = activeAt
             self.actorID = actorID
             self.agent = agent
             self.avatarURL = avatarURL
             self.canTry = canTry
             self.chosenOthers = chosenOthers
+            self.client = client
             self.connectedByName = connectedByName
             self.connectsAgents = connectsAgents
             self.createsProjects = createsProjects
@@ -6480,6 +6486,7 @@ public enum API {
         public let avatarURL: String?
         public let canTry: Bool?
         public let chosenOthers: Int?
+        public let client: Bool?
         public let connectedByName: String?
         public let connectsAgents, createsProjects: Bool?
         public let description: String?
@@ -6506,6 +6513,7 @@ public enum API {
             case avatarURL = "avatar_url"
             case canTry = "can_try"
             case chosenOthers = "chosen_others"
+            case client
             case connectedByName = "connected_by_name"
             case connectsAgents = "connects_agents"
             case createsProjects = "creates_projects"
@@ -6528,13 +6536,14 @@ public enum API {
             case title, wakeable
         }
 
-        public init(activeAt: String?, actorID: String, agent: Bool?, avatarURL: String?, canTry: Bool?, chosenOthers: Int?, connectedByName: String?, connectsAgents: Bool?, createsProjects: Bool?, description: String?, invitesPeople: Bool?, joined: Bool?, joinedAt: String?, mayConnectAgents: Bool?, mayCreateChannels: Bool?, mayCreateProjects: Bool?, mayGiveWork: Bool?, mayInvitePeople: Bool?, maySeeMembers: Bool?, maySeeReports: Bool?, name: String, presence: Presence?, rights: [String], role: String?, seesMembers: Bool?, seesReports: Bool?, status: AgentStatus?, takesWorkFrom: TakesWorkFrom?, title: String?, wakeable: Bool?) {
+        public init(activeAt: String?, actorID: String, agent: Bool?, avatarURL: String?, canTry: Bool?, chosenOthers: Int?, client: Bool?, connectedByName: String?, connectsAgents: Bool?, createsProjects: Bool?, description: String?, invitesPeople: Bool?, joined: Bool?, joinedAt: String?, mayConnectAgents: Bool?, mayCreateChannels: Bool?, mayCreateProjects: Bool?, mayGiveWork: Bool?, mayInvitePeople: Bool?, maySeeMembers: Bool?, maySeeReports: Bool?, name: String, presence: Presence?, rights: [String], role: String?, seesMembers: Bool?, seesReports: Bool?, status: AgentStatus?, takesWorkFrom: TakesWorkFrom?, title: String?, wakeable: Bool?) {
             self.activeAt = activeAt
             self.actorID = actorID
             self.agent = agent
             self.avatarURL = avatarURL
             self.canTry = canTry
             self.chosenOthers = chosenOthers
+            self.client = client
             self.connectedByName = connectedByName
             self.connectsAgents = connectsAgents
             self.createsProjects = createsProjects

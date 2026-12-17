@@ -3773,6 +3773,8 @@ data class InviteList (
 
 @Serializable
 data class InviteRow (
+    val client: Boolean? = null,
+
     @SerialName("created_at")
     val createdAt: String,
 
@@ -4665,6 +4667,8 @@ data class PersonInWorkspace (
     @SerialName("chosen_others")
     val chosenOthers: Long? = null,
 
+    val client: Boolean? = null,
+
     @SerialName("connected_by_name")
     val connectedByName: String? = null,
 
@@ -4770,6 +4774,8 @@ data class PersonInProject (
 
     @SerialName("chosen_others")
     val chosenOthers: Long? = null,
+
+    val client: Boolean? = null,
 
     @SerialName("connected_by_name")
     val connectedByName: String? = null,

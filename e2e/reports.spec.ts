@@ -530,3 +530,74 @@ test('the owner turns Reports off for one person, and their row and address go',
   await expect(them.getByTestId('nav-reports')).toBeVisible()
   await them.context().close()
 })
+
+/*
+ * A client. The owner marks one member as a
+ * client on their page: People & Agents says so beside the name, and
+ * their row leaves Reports' workload; said back, the row returns.
+ */
+test('the owner marks somebody a client, who leaves the workload and is marked on People & Agents', async ({ page, browser }) => {
+  test.setTimeout(90_000)
+  await login(page)
+  await page.goto('/')
+  const stamp = Date.now()
+  /* A workspace of its own, so nobody else's Reports changes under the suite. */
+  const made = await page.evaluate(async (n) => {
+    const s = JSON.parse(localStorage.getItem('session') ?? 'null') as { access_token: string }
+    const ask = (path: string, token: string, body?: unknown) =>
+      fetch(path, {
+        method: body === undefined ? 'GET' : 'POST',
+        headers: { authorization: `Bearer ${token}`, 'x-api-version': '1', 'content-type': 'application/json' },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      }).then((r) => r.json())
+    const ws = await ask('/api/workspaces', s.access_token, { name: `Studio ${n}` })
+    const me = await ask('/api/me', ws.access_token)
+    const into = (await ask('/api/invites', ws.access_token, { rights: [] })).token as string
+    return { session: ws, slug: me.workspace.slug as string, into }
+  }, stamp)
+
+  const them = await (await browser.newContext()).newPage()
+  await them.goto(`/invite/${made.into}`)
+  await them.getByTestId('join-name').fill(`Dana ${stamp}`)
+  await them.getByTestId('join-email').fill(`dana${stamp}@example.com`)
+  await them.getByTestId('join-password').fill('correct-horse-battery-staple')
+  await them.getByTestId('join').click()
+  await expect(them.getByTestId('nav-my')).toBeVisible({ timeout: 20_000 })
+  const theirs = await them.evaluate(async () => {
+    const s = JSON.parse(localStorage.getItem('session') ?? 'null') as { access_token: string }
+    const r = await fetch('/api/me', { headers: { authorization: `Bearer ${s.access_token}`, 'x-api-version': '1' } })
+    return ((await r.json()) as { actor: { id: string } }).actor.id
+  })
+  await them.context().close()
+
+  await page.evaluate((s) => localStorage.setItem('session', JSON.stringify(s)), made.session)
+  await page.goto(`/${made.slug}/reports`)
+  await expect(page.locator(`[data-workload-row="${theirs}"]`)).toBeVisible({ timeout: 15_000 })
+
+  /* On Dana's page: off until the owner says so, and on with a press. */
+  await page.goto(`/${made.slug}/members/${theirs}`)
+  const client = page.getByTestId('person-client')
+  await expect(client).toHaveAttribute('aria-pressed', 'false', { timeout: 15_000 })
+  await expect(page.locator('[data-may-people]')).toContainText('Shown in Reports with the team.')
+  const saved = page.waitForResponse((r) => r.url().includes(`/api/people/${theirs}`) && r.request().method() === 'PATCH')
+  await client.click()
+  expect((await saved).status()).toBe(200)
+  await expect(client).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('[data-may-people]')).toContainText('Not shown in Reports. Can still be assigned tasks.')
+  // Marked beside the name on People & Agents.
+  await expect(page.locator(`[data-actor="${theirs}"]`)).toContainText('Client')
+
+  /* Reports reads the team: no row for Dana. */
+  await page.goto(`/${made.slug}/reports`)
+  await expect(page.locator('[data-reports-dashboard]')).toBeVisible({ timeout: 15_000 })
+  await expect(page.locator(`[data-workload-row="${theirs}"]`)).toHaveCount(0)
+
+  /* Said back, the row returns. */
+  await page.goto(`/${made.slug}/members/${theirs}`)
+  await expect(page.getByTestId('person-client')).toHaveAttribute('aria-pressed', 'true', { timeout: 15_000 })
+  const again = page.waitForResponse((r) => r.url().includes(`/api/people/${theirs}`) && r.request().method() === 'PATCH')
+  await page.getByTestId('person-client').click()
+  await again
+  await page.goto(`/${made.slug}/reports`)
+  await expect(page.locator(`[data-workload-row="${theirs}"]`)).toBeVisible({ timeout: 15_000 })
+})

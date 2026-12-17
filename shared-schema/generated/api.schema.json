@@ -2479,6 +2479,9 @@
         "connects_agents": {
           "type": "boolean"
         },
+        "client": {
+          "type": "boolean"
+        },
         "agent": {
           "type": "boolean"
         },
@@ -2646,6 +2649,9 @@
           "type": "boolean"
         },
         "connects_agents": {
+          "type": "boolean"
+        },
+        "client": {
           "type": "boolean"
         },
         "agent": {
@@ -16011,6 +16017,12 @@
           ]
         },
         "may_connect_agents": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "client": {
           "type": [
             "boolean",
             "null"
