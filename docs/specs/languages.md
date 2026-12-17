@@ -144,6 +144,7 @@ language that does not have one.
 | `zh-TW` | Chinese, traditional | 繁體中文 | `zh-TW` | `zh-TW` |
 | `hy` | Armenian | Հայերեն | `hy-AM` | `hy` |
 | `hi` | Hindi | हिन्दी | `hi-IN` | `hi` |
+| `ja` | Japanese | 日本語 | `ja-JP` | `ja` |
 
 A code is the language alone, as `pt` is, except Chinese: simplified and
 traditional are two written languages that share a spoken one, so they are
@@ -265,7 +266,7 @@ What holds it:
 - `server/test/sent-languages.test.ts` (and its `cloud/` counterpart):
   every language has every key; every name, number, link and address the
   English says comes through; nothing is left in English; Russian,
-  Ukrainian, Korean, Chinese, Armenian and Hindi carry no Latin word but a name;
+  Ukrainian, Korean, Chinese, Armenian, Hindi and Japanese carry no Latin word but a name;
   the letter's `lang` and its text; the subjects' length; the dates.
 - the hosted service's own code: every letter in every language
   with a stranger's text in each name, workspace, project and address —
@@ -377,6 +378,16 @@ the headline that joins a word's letters into one. Its digits are Latin,
 as `Intl` writes them in `hi-IN` and as Indian screens use them, grouped
 in lakhs and crores (*12,34,567*); every browser carries Hindi, so it
 needs no `Spelled` table.
+
+Japanese is drawn as Chinese and Korean are: the Latin face first, then
+Hiragino Sans on a Mac, iPhone and iPad, Yu Gothic UI or Meiryo on
+Windows, Noto Sans CJK JP or Source Han Sans JP on Linux, by
+`<html lang="ja">` — which is also what makes a browser draw a Han
+character the Japanese way rather than the Chinese — and no tracking.
+It has no spaces between words, so it breaks between any two characters,
+as it is written, under `line-break: strict`: never before a small kana,
+the long-vowel mark or a closing bracket, never after an opening one.
+`ja-JP` writes a twenty-four-hour clock, and every browser carries it.
 
 ## Writing a language
 
