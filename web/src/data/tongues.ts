@@ -13,7 +13,7 @@
  * people say when they pick one: Simplified as it is written in mainland
  * China, Traditional as in Taiwan.
  */
-export const TONGUE_CODES = ['en', 'fr', 'pt', 'es', 'it', 'ru', 'uk', 'tr', 'id', 'ko', 'zh-CN', 'zh-TW', 'hy', 'hi', 'ja'] as const
+export const TONGUE_CODES = ['en', 'fr', 'pt', 'es', 'it', 'ru', 'uk', 'tr', 'id', 'ko', 'zh-CN', 'zh-TW', 'hy', 'pl', 'hi', 'ja'] as const
 export type Tongue = (typeof TONGUE_CODES)[number]
 
 /**
@@ -22,7 +22,7 @@ export type Tongue = (typeof TONGUE_CODES)[number]
  * `web/test/languages.test.ts`. A language leaves this list in the commit
  * that writes its last word.
  */
-export const UNWRITTEN: readonly Tongue[] = []
+export const UNWRITTEN: readonly Tongue[] = ['pl']
 
 /** Whether a language is written, and so offered. */
 export const written = (t: Tongue): boolean => !UNWRITTEN.includes(t)
@@ -52,6 +52,7 @@ export const SELF_NAMES: Record<Tongue, string> = {
   'zh-CN': '简体中文',
   'zh-TW': '繁體中文',
   hy: 'Հայերեն',
+  pl: 'Polski',
   hi: 'हिन्दी',
   ja: '日本語',
 }
@@ -76,6 +77,7 @@ export const LOCALES: Record<Tongue, string> = {
   'zh-CN': 'zh-CN',
   'zh-TW': 'zh-TW',
   hy: 'hy-AM',
+  pl: 'pl-PL',
   hi: 'hi-IN',
   ja: 'ja-JP',
 }

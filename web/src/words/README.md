@@ -679,6 +679,137 @@ people say it, where Telegram's *զրույց* is a conversation of any kind.
   *MCP*, *webhook*, *prompt*, *pull request*, *issue* and *commit* stay in
   Latin letters, as Armenian developers write them.
 
+## The glossary in Polish
+
+Polish, in a table of its own. Taken from what Slack, Asana, Trello,
+Todoist, Google Workspace, Microsoft 365 and Apple say in Polish, from
+their screens and help and from memory of them; Notion has no Polish.
+Where tools disagree, the column says which one decided. Like the others,
+it waits for a native speaker's reading.
+
+| English | Polish | Taken from |
+| --- | --- | --- |
+| Sign in / Sign out | Zaloguj się / Wyloguj się | Google, Slack, Microsoft |
+| Sign up / Create an account | Zarejestruj się / Utwórz konto | Google, Asana |
+| Password · Forgot your password? | Hasło · Nie pamiętasz hasła? | Google |
+| Two-factor authentication | Uwierzytelnianie dwuskładnikowe | Slack, Microsoft |
+| Verification code · code | Kod weryfikacyjny · kod | Google, Slack |
+| Recovery codes | Kody zapasowe | Google, Slack |
+| Passkey | Klucz dostępu | Google, Apple |
+| Account · Settings | Konto · Ustawienia | Slack, Google |
+| Workspace | Przestrzeń robocza | Slack (Asana's *obszar roboczy* reads as a region) |
+| Owner · Admin · Member · Guest · Client | Właściciel · Administrator · Członek · Gość · Klient | Slack, Google |
+| People & Agents (the place) | Osoby i agenci | Slack's *Osoby* |
+| People (a project's) | Osoby | Slack, Asana |
+| Invite · Invitation | Zaproś · Zaproszenie | Slack, Asana |
+| Project · Projects | Projekt · Projekty | Asana, Microsoft |
+| My Tasks | Moje zadania | Asana |
+| Reports (the place) | Raporty | Jira, Microsoft |
+| Task · Sub-task | Zadanie · Podzadanie | Asana, Todoist |
+| Assignee · Assign · Unassigned | Przypisane do (a label) · osoba przypisana (in a sentence) · Przypisz · Nieprzypisane | Asana, Microsoft Planner |
+| Subscribe / Unsubscribe · Subscribed | Obserwuj / Przestań obserwować · Obserwujesz | Asana, Slack |
+| Mention · @everyone | Wzmianka · @wszyscy | Slack |
+| List · Board · Column · Card | Lista · Tablica · Kolumna · Karta | Trello |
+| Label | Etykieta | Trello, Todoist, Gmail |
+| Priority | Priorytet | Todoist, Asana |
+| Due · Due date · Starts | Termin · Termin wykonania · Początek | Asana, Trello |
+| Done · Finish · Reopen | Ukończone · Ukończ · Otwórz ponownie | Asana, Microsoft To Do |
+| Overdue | Zaległe | Todoist, Microsoft To Do |
+| Repeat · Doesn’t repeat · Every day · Every weekday · Every Friday | Powtarzaj · Nie powtarza się · Codziennie · W dni robocze · W każdy piątek | Google Calendar |
+| Sprint | Sprint | Jira |
+| Archive / Unarchive · Restore | Archiwizuj / Przywróć z archiwum · Przywróć | Gmail, Google Drive |
+| Bin · Delete forever | Kosz · Usuń na zawsze | Google Drive |
+| Notifications · Mark all as read | Powiadomienia · Oznacz wszystkie jako przeczytane | Gmail, Microsoft |
+| Activity (a project's tab, the feed) | Aktywność | Slack, Microsoft |
+| Event · Calendar | Wydarzenie · Kalendarz | Google Calendar |
+| Chat (the place, every room) | Czaty | Microsoft Teams |
+| Chat (a project's tab) | Czat | Microsoft Teams, Google Chat |
+| Channel · Direct message | Kanał · Wiadomość bezpośrednia | Slack |
+| Thread · Reply · Replies | Wątek · Odpowiedz · Odpowiedzi | Slack, Gmail |
+| Pin / Unpin | Przypnij / Odepnij | Slack |
+| Message · Send | Wiadomość · Wyślij | Slack |
+| Reaction · Comment | Reakcja · Komentarz | Slack, Google Docs |
+| Announcements · Announcement · Post (verb) | Ogłoszenia · Ogłoszenie · Opublikuj | Microsoft Teams |
+| Files (the tab) · Docs · Images · Uploads · Links (its types) | Pliki · Dokumenty · Obrazy · Przesłane · Linki | Google Drive |
+| Recent · My documents · Shared with me | Ostatnie · Moje dokumenty · Udostępnione dla mnie | Google Drive |
+| Type · All types · Filter (Files' filters) | Typ · Wszystkie typy · Filtruj | Google Drive |
+| Move to… · Moved to Brand | Przenieś do… · Przeniesiono do „Brand” | Google Drive |
+| Recently Deleted (a project's Files) · 30 days left | Ostatnio usunięte · Zostało 30 dni | Apple |
+| Document · Folder · File · Link | Dokument · Folder · Plik · Link | Google Drive |
+| Upload | Prześlij | Google Drive |
+| Download | Pobierz | Google |
+| Search | Szukaj | Google, Slack |
+| Keyboard shortcuts | Skróty klawiszowe | Google, Todoist |
+| Undo | Cofnij | Gmail, Slack |
+| Copy link | Kopiuj link | Google, Slack |
+| Plan · Free plan · Upgrade | Plan · Plan bezpłatny · Przejdź na wyższy plan | Slack, Google One |
+| Billing · Seat | Rozliczenia · Licencja | Slack, Microsoft |
+| Token | Token | GitHub |
+| Agent · MCP server | Agent · Serwer MCP | Microsoft Copilot |
+| Offline | Offline (a state) · Brak połączenia (a notice) | Google |
+| Theme · Light · Dark · System | Motyw · Jasny · Ciemny · Systemowy | Google, Microsoft |
+| Time · Log time | Czas · Zarejestruj czas | Jira |
+| Time log | Rejestr czasu | Jira |
+| Today · Tomorrow · Yesterday | Dzisiaj · Jutro · Wczoraj | Google Calendar, Todoist |
+| Just now · 5m ago · 2h ago | Przed chwilą · 5 min temu · 2 godz. temu | CLDR |
+| Load more · Show all | Wczytaj więcej · Pokaż wszystko | Google, Slack |
+| Cancel · Save · Close · Done · Continue · Back · Next | Anuluj · Zapisz · Zamknij · Gotowe · Kontynuuj · Wstecz · Dalej | Google, Microsoft |
+| Delete · Remove · Edit · Duplicate | Usuń · Usuń (*Usuń z projektu*) · Edytuj · Duplikuj | Google, Microsoft |
+| Template · Save as template · Rename | Szablon · Zapisz jako szablon · Zmień nazwę | Google Docs, Asana |
+| Leave (a project, a channel) | Opuść (*Opuść projekt*) | Slack |
+| Try again | Spróbuj ponownie. | Google, Microsoft |
+| Version · Release notes · Security update | Wersja · Informacje o wersji · Aktualizacja zabezpieczeń | Microsoft, Apple |
+| Backup · Dismiss (a notice) | Kopia zapasowa · Zamknij | Google, Microsoft |
+| Timeline | Oś czasu | Microsoft Project, Asana |
+| Members (the screen) | Członkowie | Slack, Google |
+| Feedback (a project's page) | Opinie | Google |
+
+Three choices worth knowing. The workspace is *przestrzeń robocza*, as
+Slack says it, not Asana's *obszar roboczy*. An assignee is a label
+*Przypisane do*, as Planner writes it beside a name, and *osoba
+przypisana* in a sentence; a task with nobody on it is *nieprzypisane*.
+And overdue is *zaległe*, as Todoist and To Do mark it, where *po
+terminie* is kept for a sentence (*3 dni po terminie*).
+
+## How the Polish is written
+
+- **ty**, lowercase, as Google, Slack and Microsoft speak Polish now —
+  never *Pan/Pani*, never *Państwo*. Plain and short: *Nie udało się
+  zapisać*, not *Wystąpił błąd podczas zapisywania*.
+- **Buttons are imperatives of ty**, as Polish interfaces write them —
+  *Zapisz*, *Dodaj zadanie*, *Oznacz jako przeczytane*. **Instructions are
+  the same imperative, with a full stop** — *Wybierz czat.*, *Wpisz kod.*
+- **Sentence case**: *Nowe zadanie*.
+- **Empty states**: *Nie ma jeszcze zadań*, *Brak wiadomości*.
+- **Errors**: *Nie udało się zapisać. Spróbuj ponownie.*
+- **Counts**: `plural(n, { one, few, many, other })` wherever a number
+  counts something — *1 zadanie*, *2 zadania*, *5 zadań*, *1,5 godziny*
+  for the fractions (`other`) — never `n === 1`. Twelve to fourteen are
+  `many` (*12 zadań*), twenty-two to twenty-four `few` (*22 zadania*):
+  CLDR decides, not the last digit.
+- **A thing's name in a slot** never has to inflect: *Zadanie: …*,
+  *w projekcie „…”*, *na kanale „…”*. A noun in front of a name takes its
+  case (*w projekcie*), the name stays as it was typed.
+- **Who did it.** The past tense agrees with the person, whose gender the
+  product does not know, so a verb about somebody carries both, as Polish
+  interfaces write it: *utworzył(a)*, *dodał(a)*, *zmienił(a)*. Where the
+  feminine is not an ending on the masculine, the masculine is followed
+  by the feminine's ending: *usunął(-ęła)*, *przeniósł(-osła)*.
+- **Gender of things**: a project, a document, a file, a folder and a
+  channel are masculine (*go*); a task (*zadanie*), an announcement
+  (*ogłoszenie*) and an event (*wydarzenie*) neuter (*je*); a list
+  feminine. `ALONE`'s pairs are the masculine's pronoun then the neuter's
+  (*usunął(-ęła) go*, *usunął(-ęła) je*), and `SAID.feminine` is true for
+  the neuter things — the second of the pair is whatever is not
+  masculine.
+- **Typography**: quotes „ ” (U+201E, U+201D); the dash —; no space
+  before `?`, `!` or `:`; the ellipsis `…`. Numbers and dates from
+  `LOCALE` (`pl-PL`: *5 paź*, *5 października*, *1234*, *12 345*, a
+  24-hour clock). Chromium carries Polish, so no CLDR table is kept.
+- Product names, code and what people type stay as written; *token*,
+  *webhook*, *prompt*, *runner*, *pull request*, *issue* and *commit* as
+  Polish developers write them.
+
 ## The glossary in Hindi
 
 Hindi as India's product screens write it, in Devanagari, in a table of its
