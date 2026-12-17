@@ -11,6 +11,7 @@ import { ERRORS_KO } from './errors/ko.js'
 import { ERRORS_ZH_CN } from './errors/zh-CN.js'
 import { ERRORS_ZH_TW } from './errors/zh-TW.js'
 import { ERRORS_HY } from './errors/hy.js'
+import { ERRORS_HI } from './errors/hi.js'
 
 /**
  * What the server says in a person's language — `docs/specs/languages.md`.
@@ -35,7 +36,7 @@ export type Language = 'en' | 'fr' | 'pt'
  * the rest. The web's list is `web/src/data/tongues.ts`; the column's is
  * migration 505, which also takes `pl`, `hi` and `ja` ahead of their words.
  */
-export const TONGUES = ['en', 'fr', 'pt', 'es', 'it', 'ru', 'uk', 'tr', 'id', 'ko', 'zh-CN', 'zh-TW', 'hy'] as const
+export const TONGUES = ['en', 'fr', 'pt', 'es', 'it', 'ru', 'uk', 'tr', 'id', 'ko', 'zh-CN', 'zh-TW', 'hy', 'hi'] as const
 export type Tongue = (typeof TONGUES)[number]
 
 /**
@@ -82,13 +83,13 @@ export const asLanguage = (v: unknown): Language => {
  * The language a request asks to be answered in. The web sends `x-tongue`
  * with every request; the native apps and agents send nothing and are
  * answered in English, which is what their own screens are written in.
- * Any of the thirteen — the same as `heardTongue`.
+ * Any of the sixteen — the same as `heardTongue`.
  */
 export const heard = heardTongue
 
 /**
  * Somebody's own language, for what is sent to them — `language_of`: any
- * of the thirteen, and English for an account that never said one.
+ * of the sixteen, and English for an account that never said one.
  */
 export async function languageOf(tx: Tx, actorId: string): Promise<Tongue> {
   const [row] = await tx<{ language: string }[]>`select language_of(${actorId}) as language`
@@ -99,7 +100,7 @@ export async function languageOf(tx: Tx, actorId: string): Promise<Tongue> {
  * Somebody's language for a mail, read outside any transaction — the
  * routes that send mail mostly have none.
  *
- * What the account said wins, whichever of the thirteen; an account that
+ * What the account said wins, whichever of the sixteen; an account that
  * never said is `fallback`, which is English for somebody who is not the
  * one asking and the screen's own language (`heard(c)`) for the person who
  * pressed the button — a reset, a confirmation, a code. An invitation is
@@ -125,6 +126,7 @@ export const LOCALES: Record<Tongue, string> = {
   'zh-CN': 'zh-CN',
   'zh-TW': 'zh-TW',
   hy: 'hy-AM',
+  hi: 'hi-IN',
 }
 
 /** A language as an HTML `lang` names it: the Portuguese is Brazil's, the Chinese by region. */
@@ -142,6 +144,7 @@ export const HTML_LANG: Record<Tongue, string> = {
   'zh-CN': 'zh-CN',
   'zh-TW': 'zh-TW',
   hy: 'hy',
+  hi: 'hi',
 }
 
 /** Which of a triple `[en, fr, pt]` a language reads: any language but those two reads the English. */
@@ -1651,6 +1654,7 @@ export const ERRORS: Partial<Record<Tongue, ErrorWords>> = {
   'zh-CN': ERRORS_ZH_CN,
   'zh-TW': ERRORS_ZH_TW,
   hy: ERRORS_HY,
+  hi: ERRORS_HI,
 }
 
 /** An error's message in a language: the English as it is, or looked up by it. */

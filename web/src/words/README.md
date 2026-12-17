@@ -678,3 +678,152 @@ people say it, where Telegram's *զրույց* is a conversation of any kind.
 - Product names, code and things people type are never translated;
   *MCP*, *webhook*, *prompt*, *pull request*, *issue* and *commit* stay in
   Latin letters, as Armenian developers write them.
+
+## The glossary in Hindi
+
+Hindi as India's product screens write it, in Devanagari, in a table of its
+own. Taken from what Google (Gmail, Drive, Docs, Calendar, Tasks, Android),
+Microsoft 365, WhatsApp and Instagram say in Hindi, from their screens and
+help and from memory of them; Slack, Notion and Asana have no Hindi. Like
+Google's Hindi, an English word that Indian offices say every day —
+*टास्क*, *प्रोजेक्ट*, *फ़ाइल*, *लिंक*, *सेव करें* — is the word, written in
+Devanagari, not a Sanskrit coinage nobody speaks; a plain Hindi word stays
+where people use it — *सूची*, *टिप्पणी*, *घोषणा*, *प्राथमिकता*. Like the
+others, it waits for a native speaker's reading.
+
+| English | Hindi | Taken from |
+| --- | --- | --- |
+| Sign in / Sign out | साइन इन करें / साइन आउट करें | Google |
+| Sign up / Create an account | साइन अप करें / खाता बनाएं | Google |
+| Password · Forgot your password? | पासवर्ड · पासवर्ड भूल गए? | Google |
+| Two-factor authentication | दो-चरणीय सत्यापन | WhatsApp, Microsoft |
+| Verification code · code | सत्यापन कोड · कोड | WhatsApp, Google |
+| Recovery codes | बैकअप कोड | Google |
+| Passkey | पासकी | Google |
+| Account · Settings | खाता · सेटिंग | Google |
+| Workspace | वर्कस्पेस | Google Workspace |
+| Owner · Admin · Member · Guest · Client | मालिक · एडमिन · सदस्य · मेहमान · क्लाइंट | Google, WhatsApp |
+| People & Agents (the place) | लोग और एजेंट | — |
+| People (a project's) | लोग | — |
+| Invite · Invitation | न्योता भेजें · न्योता | Google |
+| Project · Projects | प्रोजेक्ट | Microsoft, Google |
+| My Tasks | मेरे टास्क | Google Tasks |
+| Reports (the place) | रिपोर्ट | Microsoft |
+| Task · Sub-task | टास्क · सबटास्क | Google Tasks |
+| Assignee · Assign · Unassigned | ज़िम्मेदार · असाइन करें · असाइन नहीं | Google Docs (assign) |
+| Subscribe / Unsubscribe · Subscribed | फ़ॉलो करें / अनफ़ॉलो करें · फ़ॉलो कर रहे हैं | Instagram |
+| Mention · @everyone | मेंशन · @सभी | WhatsApp |
+| List · Board · Column · Card | सूची · बोर्ड · कॉलम · कार्ड | Google Tasks, Microsoft |
+| Label | लेबल | Gmail |
+| Priority | प्राथमिकता | Microsoft |
+| Due · Due date · Starts | नियत · नियत तारीख · शुरुआत | Google Tasks, Microsoft To Do |
+| Done · Finish · Reopen | पूरा हुआ · पूरा करें · फिर से खोलें | Google Tasks |
+| Overdue | अतिदेय | Microsoft To Do |
+| Repeat · Doesn’t repeat · Every day · Every weekday · Every Friday | दोहराएं · दोहराया नहीं जाता · हर दिन · हर कामकाजी दिन · हर शुक्रवार | Google Calendar |
+| Sprint | स्प्रिंट | Jira |
+| Archive / Unarchive · Restore | संग्रहित करें / संग्रह से निकालें · वापस लाएं | Gmail, Google Drive |
+| Bin · Delete forever | ट्रैश · हमेशा के लिए मिटाएं | Google Drive |
+| Notifications · Mark all as read | सूचनाएं · सभी को पढ़ा हुआ मार्क करें | Gmail, Android |
+| Activity (a project's tab, the feed) | गतिविधि | Google, Microsoft |
+| Event · Calendar | इवेंट · कैलेंडर | Google Calendar |
+| Chat (the place, every room) | चैट | Google Chat, WhatsApp |
+| Chat (a project's tab) | चैट | Google Chat |
+| Channel · Direct message | चैनल · डायरेक्ट मैसेज | WhatsApp, Instagram |
+| Thread · Reply · Replies | थ्रेड · जवाब दें · जवाब | Google Chat, Gmail |
+| Pin / Unpin | पिन करें / अनपिन करें | WhatsApp |
+| Message · Send | मैसेज · भेजें | WhatsApp, Google Messages |
+| Reaction · Comment | प्रतिक्रिया · टिप्पणी | Google Docs, WhatsApp |
+| Announcements · Announcement · Post (verb) | घोषणाएं · घोषणा · पोस्ट करें | Google Classroom |
+| Files (the tab) · Docs · Images · Uploads · Links (its types) | फ़ाइलें · दस्तावेज़ · इमेज · अपलोड · लिंक | Google Drive |
+| Recent · My documents · Shared with me | हाल ही के · मेरे दस्तावेज़ · मेरे साथ शेयर किए गए | Google Drive |
+| Type · All types · Filter (Files' filters) | टाइप · सभी टाइप · फ़िल्टर करें | Google Drive |
+| Move to… · Moved to Brand | इसमें ले जाएं… · Brand में ले जाया गया | Google Drive |
+| Recently Deleted (a project's Files) · 30 days left | हाल ही में मिटाए गए · 30 दिन बाकी | Apple, Google Photos |
+| Document · Folder · File · Link | दस्तावेज़ · फ़ोल्डर · फ़ाइल · लिंक | Google Drive |
+| Upload | अपलोड करें | Google Drive |
+| Download | डाउनलोड करें | Google |
+| Search | खोजें | Google |
+| Keyboard shortcuts | कीबोर्ड शॉर्टकट | Google |
+| Undo | पहले जैसा करें | Gmail, Google Docs |
+| Copy link | लिंक कॉपी करें | Google |
+| Plan · Free plan · Upgrade | प्लान · मुफ़्त प्लान · अपग्रेड करें | Google One |
+| Billing · Seat | बिलिंग · सीट | Google Workspace |
+| Token | टोकन | — |
+| Agent · MCP server | एजेंट · MCP सर्वर | Microsoft Copilot |
+| Offline | ऑफ़लाइन | Google |
+| Theme · Light · Dark · System | थीम · लाइट · डार्क · सिस्टम के हिसाब से | Google, Android |
+| Time · Log time | समय · समय दर्ज करें | — |
+| Time log | समय का लॉग | — |
+| Today · Tomorrow · Yesterday | आज · कल · कल | Google Calendar, CLDR |
+| Just now · 5m ago · 2h ago | अभी-अभी · 5 मिनट पहले · 2 घंटे पहले | CLDR |
+| Load more · Show all | और लोड करें · सभी दिखाएं | Google |
+| Cancel · Save · Close · Done · Continue · Back · Next | रद्द करें · सेव करें · बंद करें · हो गया · जारी रखें · वापस जाएं · आगे बढ़ें | Google |
+| Delete · Remove · Edit · Duplicate | मिटाएं · हटाएं · बदलाव करें · डुप्लीकेट बनाएं | Google |
+| Template · Save as template · Rename | टेंप्लेट · टेंप्लेट के तौर पर सेव करें · नाम बदलें | Google Docs |
+| Leave (a project, a channel) | छोड़ें (*प्रोजेक्ट छोड़ें*) | WhatsApp |
+| Try again | फिर से कोशिश करें। | Google |
+| Version · Release notes · Security update | वर्शन · नया क्या है · सुरक्षा अपडेट | Google, Android |
+| Backup · Dismiss (a notice) | बैकअप · खारिज करें | Google, Android |
+| Timeline | टाइमलाइन | — |
+| Members (the screen) | सदस्य | WhatsApp, Google |
+| Feedback (a project's page) | सुझाव | Google |
+
+Three choices worth knowing. A task is *टास्क*, as Google Tasks and every
+Indian office say it, not *कार्य*, which is also work of any kind. Delete
+is *मिटाएं* and Remove *हटाएं*, as Google keeps them apart: what is
+deleted is gone, what is removed is only taken off. And *कल* is both
+tomorrow and yesterday in Hindi, as `Intl` writes it too; the line around
+it says which, and where it cannot, the date is written.
+
+## How the Hindi is written
+
+- **आप**, always — never *तुम* or *तू*. Plain and short, as Google's
+  Hindi is: *सेव नहीं हो सका*, not *सहेजने की प्रक्रिया में त्रुटि उत्पन्न
+  हुई*. Everyday words over Sanskrit ones: *मिटाएं*, not *विलोपित करें*;
+  *बदलें*, not *संशोधित करें*.
+- **Buttons and instructions are the polite imperative** in *-एं* —
+  *सेव करें*, *टास्क जोड़ें*, *पढ़ा हुआ मार्क करें*, *कोड डालें।* — the same
+  form for both, as Google writes them; *-ें* is spelled without a
+  chandrabindu (*करें*, *जोड़ें*), and plurals in *-एं* (*सूचनाएं*,
+  *घोषणाएं*), as Google spells them.
+- **Sentence case** does not exist in Devanagari; a name in Latin letters
+  inside a line keeps its own case.
+- **Empty states**: *अभी कोई टास्क नहीं है*, *कोई मैसेज नहीं*.
+- **Errors**: *सेव नहीं हो सका। फिर से कोशिश करें।*
+- **Punctuation.** A sentence ends on the purna viram `।` (U+0964), as
+  Google's Hindi does, never a Latin full stop; `?` and `!` are Latin.
+  Quotes “ ”, the ellipsis `…`, a colon between a label and its value
+  (*ज़िम्मेदार: Sam*). Nothing at the end of a button or a label.
+- **Nukta** where the sound has it, as Google spells: *फ़ाइल*, *फ़िल्टर*,
+  *ज़िम्मेदार*, *ज़्यादा*; *खाली* without one, as Google writes it.
+- **Counts**: `one(n)` (CLDR: nought and one) for a word that changes —
+  *1 टास्क*, *5 टास्क* is the same, but *1 घंटा*, *5 घंटे*; *1 फ़ाइल*,
+  *5 फ़ाइलें*. Never `n === 1`.
+- **Gender is the thing's, not the person's.** In a past line with *ने*
+  the verb agrees with the thing done, not with who did it — *Sam ने टास्क
+  बनाया*, *Sam ने घोषणा पोस्ट की* — so the feed's lines are all written
+  with *ने* and a verb that takes it, and never say whether the person is a
+  man or a woman. Where a line speaks of a person on their own (*X जुड़
+  गए*, *X ने छोड़ा*), the polite plural *गए* stands for anybody, as Hindi
+  apps write it. Masculine: टास्क, प्रोजेक्ट, दस्तावेज़, इवेंट, मैसेज,
+  लिंक, कॉलम, लेबल, चैनल, वर्कस्पेस. Feminine: घोषणा, फ़ाइल, सूची,
+  टिप्पणी, इमेज, तारीख, प्राथमिकता, सेटिंग.
+- **The feed's order is fixed** — who, these words, the thing's name, the
+  detail — and Hindi puts the verb last. So a line is a short past
+  sentence with *ने* that ends on its verb, and where the thing's name
+  follows it, a colon before it: *Sam ने टिप्पणी की: Fix the login*; the
+  detail after it with an arrow, *→ Done*, as Korean does.
+- **Somebody else's word takes a postposition, not an ending.** Hindi
+  marks case with a separate word after the noun (*Brand में*, *Sam को*,
+  *Tuff का*), so a name, a title or a number put into a line stands
+  untouched before it. *का/के/की* agree with what follows, not with the
+  name: *Sam का टास्क*, *Sam की फ़ाइल*.
+- Numbers and dates from `LOCALE` (`hi-IN`: *5 अक्टू॰*, *19 दिसंबर*,
+  *12,34,567*, *2:03 pm*). Digits stay Latin, as `Intl` writes them in
+  `hi-IN` and as Indian screens use them, and the thousands are grouped
+  the Indian way, in lakhs and crores. Chromium carries Hindi, so no
+  `Spelled` table is needed.
+- Product names, code and things people type are never translated;
+  *MCP*, *webhook*, *prompt*, *pull request*, *issue*, *commit*, *GitHub*
+  and *Tuff* stay in Latin letters, as Indian developers write them. Mail
+  carries no other Latin word (`server/test/sent-languages.test.ts`).

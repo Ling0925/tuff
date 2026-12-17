@@ -13,7 +13,7 @@
  * people say when they pick one: Simplified as it is written in mainland
  * China, Traditional as in Taiwan.
  */
-export const TONGUE_CODES = ['en', 'fr', 'pt', 'es', 'it', 'ru', 'uk', 'tr', 'id', 'ko', 'zh-CN', 'zh-TW', 'hy'] as const
+export const TONGUE_CODES = ['en', 'fr', 'pt', 'es', 'it', 'ru', 'uk', 'tr', 'id', 'ko', 'zh-CN', 'zh-TW', 'hy', 'hi'] as const
 export type Tongue = (typeof TONGUE_CODES)[number]
 
 /**
@@ -52,6 +52,7 @@ export const SELF_NAMES: Record<Tongue, string> = {
   'zh-CN': '简体中文',
   'zh-TW': '繁體中文',
   hy: 'Հայերեն',
+  hi: 'हिन्दी',
 }
 
 /**
@@ -74,6 +75,7 @@ export const LOCALES: Record<Tongue, string> = {
   'zh-CN': 'zh-CN',
   'zh-TW': 'zh-TW',
   hy: 'hy-AM',
+  hi: 'hi-IN',
 }
 
 /**

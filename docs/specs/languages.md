@@ -3,7 +3,8 @@
 Tuff speaks English, French and Brazilian Portuguese. This adds nine, in the web app and the desktop app:
 Spanish, Italian, Russian, Ukrainian, Turkish, Indonesian, Korean and
 Chinese, simplified and traditional; and Armenian (`hy`), a thirteenth,
-added after them. The Apple and Android apps stay in English; Arabic and
+added after them; and Polish (`pl`), Hindi (`hi`) and Japanese (`ja`),
+written side by side after that, which make sixteen. The Apple and Android apps stay in English; Arabic and
 Farsi, which run right to left, are a task of their own,
 because a layout that mirrors is a different job from words.
 
@@ -82,7 +83,7 @@ The words that are not a screen's — the bar, the places, the shared verbs
 
 ## The public site
 
-The public site speaks all thirteen, by decision of
+The public site speaks all sixteen, by decision of
 10 December 2026. English, French and Portuguese keep the old one-line
 form through `sayOnSite`; every other language is a file per page,
 `web/src/cloud/words/<code>/<file>.ts`, exporting the parts the English
@@ -103,9 +104,9 @@ only for a device that reads that language.
 
 Every translated page is at `/<code>/…` — `/es/pricing`,
 `/zh-CN/compare/notion`, `/hy/help/tasks` — prerendered in each language,
-with `<html lang>`, `og:locale`, a `hreflang` for each of the thirteen and
+with `<html lang>`, `og:locale`, a `hreflang` for each of the sixteen and
 `x-default` on English, and a line in the sitemap. The switcher at the foot
-lists the thirteen by their own names, as the product's picker does. The
+lists the sixteen by their own names, as the product's picker does. The
 front door sends a browser that has chosen no language and asks for one
 of the twelve to that language's front page (`frontTongue` and
 `FRONT_DOOR` in the hosted service's own code, and `siteBoot` in
@@ -124,7 +125,7 @@ language that does not have one.
 ## Which languages there are
 
 `web/src/data/tongues.ts` is the one list; the server's `TONGUES` in
-`server/src/words.ts` and the column's constraint, migration 482, are held to it by
+`server/src/words.ts` and the column's constraint, migration 505, are held to it by
 `server/test/languages.test.ts`.
 
 | Code | Language | Self-name | Locale (`Intl`) | `<html lang>` |
@@ -142,6 +143,7 @@ language that does not have one.
 | `zh-CN` | Chinese, simplified | 简体中文 | `zh-CN` | `zh-CN` |
 | `zh-TW` | Chinese, traditional | 繁體中文 | `zh-TW` | `zh-TW` |
 | `hy` | Armenian | Հայերեն | `hy-AM` | `hy` |
+| `hi` | Hindi | हिन्दी | `hi-IN` | `hi` |
 
 A code is the language alone, as `pt` is, except Chinese: simplified and
 traditional are two written languages that share a spoken one, so they are
@@ -191,7 +193,7 @@ Plainly, so nobody looks for it:
 - **The public site's changelog, legal pages, admin, AppSumo and usage
   screens** (`web/src/cloud/**`): English, French and Portuguese. The rest
   of the site, and the plan and domain screens inside the app that
-  are written with it, speak all thirteen ("The public site", above).
+  are written with it, speak all sixteen ("The public site", above).
 - **The MCP layer** — what an agent reads: tool descriptions, its
   answers. An agent works in English whatever its person reads.
 - **Emoji names** in the picker's search: English, and French where there
@@ -221,8 +223,8 @@ every message the code can send, so a table that has the French's keys has
 every one; `server/test/languages.test.ts` holds each language's table to
 the French's, and a language written on the web to having a table.
 
-`app_user.language` takes the thirteen codes (migration 478 the twelve,
-482 Armenian), so that the
+`app_user.language` takes the sixteen codes (migration 478 the twelve,
+482 Armenian, 505 Polish, Hindi and Japanese), so that the
 choice follows a person to another device. `language_of` answers it as it
 is.
 
@@ -230,7 +232,7 @@ is.
 
 Everything the server sends to somebody who is not looking — every
 letter, every push, the line a notification carries, the digest — is in
-all thirteen languages, by decision of 10 December 2026.
+all sixteen languages, by decision of 10 December 2026.
 
 The words are one file a language, as the errors are:
 `server/src/sent/<code>.ts`, the English (`en.ts`) the source of the keys
@@ -242,7 +244,7 @@ hands a handler its language's words.
 Whose language a letter is in:
 
 - **Somebody with an account** reads what they chose, any of the
-  thirteen (`languageOf` inside a transaction, `languageFor` outside one).
+  sixteen (`languageOf` inside a transaction, `languageFor` outside one).
 - **The person who pressed the button** — a reset, a code, a
   confirmation — and never chose: the language of the screen they
   pressed it on (`x-tongue`, `heard(c)`).
@@ -250,7 +252,7 @@ Whose language a letter is in:
 - **An invitee**, who has no account yet, reads the inviter's language.
 
 Dates and times in a letter are in its reader's language and zone,
-through Node's own ICU, which carries every one of the thirteen — Armenian
+through Node's own ICU, which carries every one of the sixteen — Armenian
 included, which the browsers lack. Korean is written on the twenty-four
 hour clock, because Node's ICU writes a Korean afternoon as `PM`.
 
@@ -263,7 +265,7 @@ What holds it:
 - `server/test/sent-languages.test.ts` (and its `cloud/` counterpart):
   every language has every key; every name, number, link and address the
   English says comes through; nothing is left in English; Russian,
-  Ukrainian, Korean, Chinese and Armenian carry no Latin word but a name;
+  Ukrainian, Korean, Chinese, Armenian and Hindi carry no Latin word but a name;
   the letter's `lang` and its text; the subjects' length; the dates.
 - the hosted service's own code: every letter in every language
   with a stranger's text in each name, workspace, project and address —
@@ -323,7 +325,7 @@ holds every file to the English's keys.
   `data/words.ts` gives the screens in the page's language. A screen
   never calls `toLocaleDateString` or `Intl` itself.
   `web/test/formatting.test.ts` holds each one to the call it replaced,
-  in all thirteen languages.
+  in all sixteen languages.
 - **A locale the browser lacks.** Chromium — Chrome, Edge and the desktop
   app — is built with no Armenian and no Georgian:
   `Intl.DateTimeFormat.supportedLocalesOf(['hy-AM'])` is empty there, and
@@ -366,6 +368,15 @@ lines between words (`word-break: keep-all`), as it is written.
 Chinese and Korean are shorter than English on a line, and the languages
 that run longer — Spanish, Russian, Indonesian — are what truncation is
 measured against: a label that fits in Spanish fits in the others.
+
+Hindi, in Devanagari, is drawn the same way: the Latin face first, then
+the system's Devanagari by the page's `lang` — Kohinoor Devanagari on a
+Mac, iPhone and iPad, Nirmala UI on Windows, Noto Sans Devanagari on
+Android and Linux — and no tracking, because letters spaced apart break
+the headline that joins a word's letters into one. Its digits are Latin,
+as `Intl` writes them in `hi-IN` and as Indian screens use them, grouped
+in lakhs and crores (*12,34,567*); every browser carries Hindi, so it
+needs no `Spelled` table.
 
 ## Writing a language
 
