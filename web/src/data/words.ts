@@ -285,6 +285,7 @@ const LANGUAGES: Record<Exclude<Tongue, 'en'>, () => Promise<Chunk>> = {
   'zh-TW': () => import('../words/zh-TW/index.js'),
   hy: () => import('../words/hy/index.js'),
   hi: () => import('../words/hi/index.js'),
+  ja: () => import('../words/ja/index.js'),
 }
 
 /**

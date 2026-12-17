@@ -136,7 +136,7 @@ const LATIN = new Set([
   'usetuff',
 ])
 
-for (const t of ['ru', 'uk', 'ko', 'zh-CN', 'zh-TW', 'hy', 'hi'] as const) {
+for (const t of ['ru', 'uk', 'ko', 'zh-CN', 'zh-TW', 'hy', 'hi', 'ja'] as const) {
   test(`${t}: no Latin words but names`, () => {
     for (const [key, said] of written(SENT_IN[t] as never, SENT as never)) {
       const words = said.replace(KEPT, ' ').match(/[A-Za-z]{2,}/g) ?? []

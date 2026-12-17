@@ -142,6 +142,7 @@ test('a machine’s language is one of ours by the language, and Chinese by its 
   assert.equal(tongueOf('uk-UA'), 'uk')
   assert.equal(tongueOf('hy-AM'), 'hy')
   assert.equal(tongueOf('hi-IN'), 'hi')
+  assert.equal(tongueOf('ja-JP'), 'ja')
   assert.equal(tongueOf('de-DE'), null)
   assert.equal(tongueOf(undefined), null)
 })

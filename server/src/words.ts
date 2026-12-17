@@ -12,6 +12,7 @@ import { ERRORS_ZH_CN } from './errors/zh-CN.js'
 import { ERRORS_ZH_TW } from './errors/zh-TW.js'
 import { ERRORS_HY } from './errors/hy.js'
 import { ERRORS_HI } from './errors/hi.js'
+import { ERRORS_JA } from './errors/ja.js'
 
 /**
  * What the server says in a person's language — `docs/specs/languages.md`.
@@ -36,7 +37,7 @@ export type Language = 'en' | 'fr' | 'pt'
  * the rest. The web's list is `web/src/data/tongues.ts`; the column's is
  * migration 505, which also takes `pl`, `hi` and `ja` ahead of their words.
  */
-export const TONGUES = ['en', 'fr', 'pt', 'es', 'it', 'ru', 'uk', 'tr', 'id', 'ko', 'zh-CN', 'zh-TW', 'hy', 'hi'] as const
+export const TONGUES = ['en', 'fr', 'pt', 'es', 'it', 'ru', 'uk', 'tr', 'id', 'ko', 'zh-CN', 'zh-TW', 'hy', 'hi', 'ja'] as const
 export type Tongue = (typeof TONGUES)[number]
 
 /**
@@ -127,6 +128,7 @@ export const LOCALES: Record<Tongue, string> = {
   'zh-TW': 'zh-TW',
   hy: 'hy-AM',
   hi: 'hi-IN',
+  ja: 'ja-JP',
 }
 
 /** A language as an HTML `lang` names it: the Portuguese is Brazil's, the Chinese by region. */
@@ -145,6 +147,7 @@ export const HTML_LANG: Record<Tongue, string> = {
   'zh-TW': 'zh-TW',
   hy: 'hy',
   hi: 'hi',
+  ja: 'ja',
 }
 
 /** Which of a triple `[en, fr, pt]` a language reads: any language but those two reads the English. */
@@ -1655,6 +1658,7 @@ export const ERRORS: Partial<Record<Tongue, ErrorWords>> = {
   'zh-TW': ERRORS_ZH_TW,
   hy: ERRORS_HY,
   hi: ERRORS_HI,
+  ja: ERRORS_JA,
 }
 
 /** An error's message in a language: the English as it is, or looked up by it. */

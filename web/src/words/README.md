@@ -827,3 +827,142 @@ it says which, and where it cannot, the date is written.
   *MCP*, *webhook*, *prompt*, *pull request*, *issue*, *commit*, *GitHub*
   and *Tuff* stay in Latin letters, as Indian developers write them. Mail
   carries no other Latin word (`server/test/sent-languages.test.ts`).
+
+## The glossary in Japanese
+
+Japan's Japanese, in a table of its own. Taken from what Slack, Asana,
+Notion, Google Workspace and Microsoft 365 say in Japanese, from their
+screens and help and from memory of them, with Trello for the board and
+Apple for what the system names. Where Japanese software keeps the
+English word in katakana — *タスク*, *プロジェクト*, *ワークスペース* — it
+is the word, not a coined one in kanji. Like the others, it waits for a
+native speaker's reading.
+
+| English | Japanese | Taken from |
+| --- | --- | --- |
+| Sign in / Sign out | ログイン / ログアウト | Slack, Notion, Google |
+| Sign up / Create an account | 新規登録 / アカウントを作成 | Notion, Google |
+| Password · Forgot your password? | パスワード · パスワードをお忘れですか？ | Google, Slack |
+| Two-factor authentication | 2要素認証 | Slack, Notion |
+| Verification code · code | 確認コード · コード | Google, Slack |
+| Recovery codes | バックアップコード | Slack, Google |
+| Passkey | パスキー | Google, Apple |
+| Account · Settings | アカウント · 設定 | Slack, Notion, Google |
+| Workspace | ワークスペース | Slack, Notion |
+| Owner · Admin · Member · Guest · Client | オーナー · 管理者 · メンバー · ゲスト · クライアント | Slack, Notion |
+| People & Agents (the place) | メンバーとエージェント | Slack's メンバー |
+| People (a project's) | メンバー | Asana, Slack |
+| Invite · Invitation | 招待する · 招待 | Slack, Asana |
+| Project · Projects | プロジェクト | Asana, Notion |
+| My Tasks | マイタスク | Asana |
+| Reports (the place) | レポート | Asana, Jira |
+| Task · Sub-task | タスク · サブタスク | Asana, Todoist |
+| Assignee · Assign · Unassigned | 担当者 · 割り当てる · 未割り当て | Asana |
+| Subscribe / Unsubscribe · Subscribed | フォロー / フォロー解除 · フォロー中 | Slack, Asana |
+| Mention · @everyone | メンション · @全員 | Slack |
+| List · Board · Column · Card | リスト · ボード · 列 · カード | Trello |
+| Label | ラベル | Todoist, Gmail |
+| Priority | 優先度 | Todoist, Asana |
+| Due · Due date · Starts | 期限 · 期日 · 開始 | Asana, Microsoft To Do |
+| Done · Finish · Reopen | 完了 · 完了にする · 未完了に戻す | Asana, Microsoft To Do |
+| Overdue | 期限切れ | Asana, Todoist |
+| Repeat · Doesn’t repeat · Every day · Every weekday · Every Friday | 繰り返し · 繰り返さない · 毎日 · 平日（月〜金） · 毎週金曜日 | Google Calendar |
+| Sprint | スプリント | Jira |
+| Archive / Unarchive · Restore | アーカイブ / アーカイブを解除 · 復元 | Notion, Gmail |
+| Bin · Delete forever | ゴミ箱 · 完全に削除 | Google Drive |
+| Notifications · Mark all as read | 通知 · すべて既読にする | Gmail, Slack |
+| Activity (a project's tab, the feed) | アクティビティ | Slack, Microsoft |
+| Event · Calendar | 予定 · カレンダー | Google Calendar |
+| Chat (the place, every room) | チャット | Google Chat, Microsoft Teams |
+| Chat (a project's tab) | チャット | Microsoft Teams |
+| Channel · Direct message | チャンネル · ダイレクトメッセージ | Slack |
+| Thread · Reply · Replies | スレッド · 返信 · 返信 | Slack |
+| Pin / Unpin | ピン留め / ピン留めを外す | Slack |
+| Message · Send | メッセージ · 送信 | Slack |
+| Reaction · Comment | リアクション · コメント | Slack, Notion |
+| Announcements · Announcement · Post (verb) | お知らせ · お知らせ · 投稿 | Microsoft Teams |
+| Files (the tab) · Docs · Images · Uploads · Links (its types) | ファイル · ドキュメント · 画像 · アップロード · リンク | Google Drive |
+| Recent · My documents · Shared with me | 最近 · マイドキュメント · 共有アイテム | Google Drive |
+| Type · All types · Filter (Files' filters) | 種類 · すべての種類 · 絞り込み | Google Drive |
+| Move to… · Moved to Brand | 移動… · 「Brand」に移動しました | Google Drive |
+| Recently Deleted (a project's Files) · 30 days left | 最近削除した項目 · 残り30日 | Apple |
+| Document · Folder · File · Link | ドキュメント · フォルダ · ファイル · リンク | Google Drive |
+| Upload | アップロード | Google Drive, Slack |
+| Download | ダウンロード | Google |
+| Search | 検索 | Slack, Notion, Google |
+| Keyboard shortcuts | キーボードショートカット | Google, Slack |
+| Undo | 元に戻す | Gmail, Slack |
+| Copy link | リンクをコピー | Google, Notion |
+| Plan · Free plan · Upgrade | プラン · フリープラン · アップグレード | Slack, Notion |
+| Billing · Seat | 請求 · シート | Slack, Notion |
+| Token | トークン | GitHub |
+| Agent · MCP server | エージェント · MCPサーバー | Notion, Microsoft |
+| Offline | オフライン | Notion, Google |
+| Theme · Light · Dark · System | テーマ · ライト · ダーク · システム設定に合わせる | Google, Slack |
+| Time · Log time | 時間 · 時間を記録 | — |
+| Time log | 作業時間 | — |
+| Today · Tomorrow · Yesterday | 今日 · 明日 · 昨日 | Todoist, Google |
+| Just now · 5m ago · 2h ago | たった今 · 5 分前 · 2 時間前 | CLDR |
+| Load more · Show all | さらに読み込む · すべて表示 | Slack, Notion |
+| Cancel · Save · Close · Done · Continue · Back · Next | キャンセル · 保存 · 閉じる · 完了 · 続行 · 戻る · 次へ | Google, Microsoft |
+| Delete · Remove · Edit · Duplicate | 削除 · 外す · 編集 · 複製 | Google, Microsoft |
+| Template · Save as template · Rename | テンプレート · テンプレートとして保存 · 名前を変更 | Notion, Asana |
+| Leave (a project, a channel) | 退出 (*プロジェクトから退出*) | Slack |
+| Try again | もう一度お試しください。 | Google, Microsoft |
+| Version · Release notes · Security update | バージョン · リリースノート · セキュリティアップデート | Apple, Microsoft |
+| Backup · Dismiss (a notice) | バックアップ · 閉じる | Google, Apple |
+| Timeline | タイムライン | Asana, Notion |
+| Members (the screen) | メンバー | Slack, Notion |
+| Feedback (a project's page) | フィードバック | Google, Microsoft |
+
+Three choices worth knowing. An event is *予定*, as Google Calendar
+says it, where *イベント* reads as a party or a conference. An
+announcement is *お知らせ*, Teams' word, which is a notice rather than a
+press release. And a task reopened goes back to *未完了*, as Asana says
+it, rather than a coined *再オープン*.
+
+## How the Japanese is written
+
+- **です・ます** in every sentence that speaks to the reader —
+  *保存しました*, *もう一度お試しください*, *このタスクを削除しますか？* — as
+  Slack, Notion and Google write Japanese. Polite and short: no
+  *させていただきます*, no *〜でございます*.
+- **Buttons and labels are a noun or a short verb phrase**, as Japanese
+  apps write them: *保存*, *キャンセル*, *削除*, *タスクを追加*, *既読にする*,
+  *さらに表示*. No full stop at the end of a button or a label.
+- **Empty states**: *タスクはまだありません*, *メッセージはありません*.
+- **Errors** say what happened and what to do: *保存できませんでした。もう
+  一度お試しください。*
+- **Punctuation is full width**: 、。？！（）「」 and 『』 inside 「」;
+  the long dash ー inside a word. A title, a file's or a project's name put
+  into a sentence is in 「」: *「Brand」に移動しました*. A colon between a
+  label and its value is full width: *担当者：Sam*.
+- **No spaces** between Japanese and a number or a Latin word, as
+  Microsoft and Notion write it: *5件のタスク*, *Slackで*, *3日前* — except
+  the spaces `Intl` writes itself (*5 分前*), which are left as they come.
+- **No plural and no gender**: a counter where Japanese needs one —
+  *タスク5件*, *5人*, *3日*, *2個* — and `one()` is never true;
+  `SAID.feminine` is false.
+- **Particles do not change with the word before them**, so a name goes
+  into a line as it is: *Samがタスクを作成しました*. A person is *さん* only
+  where a letter or a line addresses them (*Samさん、*); a feed line names
+  them bare.
+- **Word order is Japanese's**: the thing before the verb, the verb last —
+  *「Fix the login」を完了にしました*. A sentence built from parts is a
+  function in the language's file for that reason (`REPEAT.said`,
+  `SCHEDULE.said`).
+- **Katakana for the words Japanese software keeps in English**, with the
+  long vowel as Microsoft has written it since 2008: *サーバー*,
+  *ユーザー*, *メンバー*. *フォルダ* keeps Google Drive's spelling, the one
+  people meet among their own files. *Webhook*, *MCP*,
+  *API*, *prompt*, *pull request*, *issue* and *commit* stay in Latin
+  letters, as Japanese developers write them.
+- Numbers and dates from `LOCALE` (`ja-JP`: *10月5日*, *12/5*, *14:05*,
+  *12,345*); Japan writes a 24-hour clock.
+- **On screen**: the system's Japanese face (Hiragino Sans on a Mac, Yu
+  Gothic UI or Meiryo on Windows, Noto Sans CJK JP on Linux) by
+  `<html lang="ja">`, which is also what makes a browser draw a Han
+  character the Japanese way; no letter-spacing; lines break between any
+  two characters, as Japanese does, under `line-break: strict` — never
+  before a small kana, *ー* or a closing bracket (`theme.css`).
+- Product names, code and things people type are never translated.
