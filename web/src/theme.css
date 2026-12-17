@@ -890,6 +890,12 @@ html:lang(ko) {
 html:lang(ja) {
   line-break: strict;
 }
+/* A headline is broken between phrases, not inside a word: "ひと / つ" read
+   as two words. Chromium finds the phrases; other browsers keep
+   the rule above. */
+html:lang(ja) :is(h1, h2, h3) {
+  word-break: auto-phrase;
+}
 
 @layer base {
   html {
