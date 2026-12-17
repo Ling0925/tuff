@@ -156,7 +156,8 @@ Flags, or `~/.config/tuff/runner.json`. Flags win.
   `mcp(tuff_agent/*)` allowed, `toolPermission: request-review` whatever
   yours says, and no writing to `.agents/`, `.git/` and the other files an
   agent or git starts from next time — a command or anything else it would
-  ask about ends its turn, and the run fails saying what it needed. Your other MCP servers are loaded, less any
+  ask about ends its turn, and the run fails saying what it needed
+  (`agy_denied`). Your other MCP servers are loaded, less any
   that reach this Tuff. Cursor asks the runner before each tool, and it
   allows reading and editing files inside the working folders and the
   `tuff_agent` server's tools, and refuses the rest. **Grok Build does not

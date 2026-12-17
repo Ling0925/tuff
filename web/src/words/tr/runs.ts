@@ -45,6 +45,9 @@ export const RUNS: Words<typeof en.RUNS> = {
   unaskedTool: 'CLI’ı sormadan bir araç kullandı, bu yüzden çalıştırma durduruldu',
   otherMcp: 'CLI’ı başka bir MCP sunucusuna bağlandı, bu yüzden çalıştırma durduruldu',
   needsTrusted: 'Grok Build yalnızca “Run commands without asking” açıkken çalışır. Çalıştığı bilgisayarda bu ajan için açın.',
+  /* Antigravity under careful asked for a permission nobody can answer during a run. */
+  agyDenied:
+    'Antigravity, çalıştırma sırasında kimsenin yanıtlayamayacağı bir izin istedi, bu yüzden çalıştırma sona erdi. Bu ajan için “Run commands without asking” seçeneğini açın veya Antigravity ayarlarında izin verin',
   autoAllowed: 'CLI’ı araçları sormadan kullanacak şekilde ayarlı, bu yüzden çalıştırma başlamadı',
   escapedRun: 'CLI’ı çalıştırmanın dışında iş başlatmaya çalıştı, bu yüzden çalıştırma durduruldu',
   notSignedIn: 'CLI’ı o bilgisayarda giriş yapmamış',
