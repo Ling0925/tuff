@@ -33,7 +33,7 @@ export type Language = 'en' | 'fr' | 'pt'
  * answers an error and writes mail and pushes in every one; a new project's
  * contents are written in the first three (`Language`) and in English for
  * the rest. The web's list is `web/src/data/tongues.ts`; the column's is
- * migration 482.
+ * migration 505, which also takes `pl`, `hi` and `ja` ahead of their words.
  */
 export const TONGUES = ['en', 'fr', 'pt', 'es', 'it', 'ru', 'uk', 'tr', 'id', 'ko', 'zh-CN', 'zh-TW', 'hy'] as const
 export type Tongue = (typeof TONGUES)[number]

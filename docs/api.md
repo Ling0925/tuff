@@ -666,7 +666,9 @@ device while it is still the default `UTC`.
 ### A person's language
 
 `app_user.language` (migration 142; `pt` from migration 458, the nine
-after it from migration 478, `hy` from migration 482) is what somebody
+after it from migration 478, `hy` from migration 482; `pl`, `hi` and `ja`
+are taken by the column from migration 505, and by `PATCH /api/me` once
+each is written) is what somebody
 reads the product in: `en`, `fr`, `pt` — Brazilian Portuguese, the one
 Portuguese there is — `es`, `it`, `ru`, `uk`, `tr`, `id`, `ko`, `zh-CN`
 (simplified Chinese), `zh-TW` (traditional) or `hy` (Armenian), or null
