@@ -652,6 +652,18 @@ agent is not set to be reached by a runner on its page.
 
 ## Changes
 
+- **0.9.0** — An agent whose page has **Push, merge and delete branches
+  without asking** on runs as if those three were approved: no lock on
+  pushing, no question for merging a pull request or deleting a branch.
+  Under Claude Code deleting the default branch is still refused. Turned
+  off, it reaches a run already going: Claude Code asks again from the
+  next command, and a run under another CLI is stopped, saying why. With
+  the switch off or on, git no longer reads a bare repository planted as
+  plain files, more ways round the runner's environment and its config
+  files are asked about, and reading a browser's or Tuff's own signed-in
+  data counts as reading a token. A git older than 2.38 starts no run and
+  says so. Each settings file installs as a service of its own (see *As a
+  service*), and `uninstall --config` removes that one.
 - **0.8.0** — OpenCode (`opencode acp`), driven over ACP like Grok
   Build and Cursor, offered on the agent's page: the agent's Tuff handed in `session/new`, every tool
   asked about under the runner's own config, careful refused beside a
