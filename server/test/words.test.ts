@@ -339,6 +339,8 @@ test('a person says what they read, and only they can', async () => {
   // Any of the sixteen, Chinese by its script — docs/specs/languages.md; nothing else.
   assert.equal((await request('/api/me', { method: 'PATCH', token: me.access_token, body: { language: 'hy' } })).status, 200)
   assert.equal(await languageIn(me.access_token), 'hy')
+  assert.equal((await request('/api/me', { method: 'PATCH', token: me.access_token, body: { language: 'pl' } })).status, 200)
+  assert.equal(await languageIn(me.access_token), 'pl')
   assert.equal((await request('/api/me', { method: 'PATCH', token: me.access_token, body: { language: 'hi' } })).status, 200)
   assert.equal(await languageIn(me.access_token), 'hi')
   assert.equal((await request('/api/me', { method: 'PATCH', token: me.access_token, body: { language: 'ja' } })).status, 200)

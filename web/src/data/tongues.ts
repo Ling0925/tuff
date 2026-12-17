@@ -22,7 +22,7 @@ export type Tongue = (typeof TONGUE_CODES)[number]
  * `web/test/languages.test.ts`. A language leaves this list in the commit
  * that writes its last word.
  */
-export const UNWRITTEN: readonly Tongue[] = ['pl']
+export const UNWRITTEN: readonly Tongue[] = []
 
 /** Whether a language is written, and so offered. */
 export const written = (t: Tongue): boolean => !UNWRITTEN.includes(t)

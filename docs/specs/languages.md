@@ -143,6 +143,7 @@ language that does not have one.
 | `zh-CN` | Chinese, simplified | 简体中文 | `zh-CN` | `zh-CN` |
 | `zh-TW` | Chinese, traditional | 繁體中文 | `zh-TW` | `zh-TW` |
 | `hy` | Armenian | Հայերեն | `hy-AM` | `hy` |
+| `pl` | Polish | Polski | `pl-PL` | `pl` |
 | `hi` | Hindi | हिन्दी | `hi-IN` | `hi` |
 | `ja` | Japanese | 日本語 | `ja-JP` | `ja` |
 

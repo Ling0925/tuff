@@ -87,6 +87,7 @@ test('a header names a language as the web does', () => {
   assert.equal(tongueOf('zh-Hant-TW'), 'zh-TW')
   assert.equal(tongueOf('zh-CN'), 'zh-CN')
   assert.equal(tongueOf('hy-AM'), 'hy')
+  assert.equal(tongueOf('pl-PL'), 'pl')
   assert.equal(tongueOf('hi-IN'), 'hi')
   assert.equal(tongueOf('ja-JP'), 'ja')
   assert.equal(tongueOf('de'), null)
