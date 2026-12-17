@@ -550,6 +550,22 @@ test('a client is left out of Reports’ people; their work still counts, and th
   assert.equal((await row())?.open, 2)
 })
 
+test('the owner is never a client, though the workspace was handed to somebody marked one', async () => {
+  const { owner, ann } = await world()
+  const { ctx, workspaceId, token } = owner
+  assert.equal((await send('PATCH', `/api/people/${ann.actorId}`, token, { client: true })).status, 200)
+  // Handed over as transfer_workspace does it: the old owner a member, Ann the owner.
+  await asTableOwner()`update membership set role = 'member' where workspace_id = ${workspaceId} and actor_id = ${ctx.actorId}`
+  await asTableOwner()`update membership set role = 'owner' where workspace_id = ${workspaceId} and actor_id = ${ann.actorId}`
+  const annToken = await bearerFor(ann.actorId, workspaceId)
+  const people = (await get('/api/people', annToken)).body.people as { actor_id: string; client?: boolean }[]
+  assert.equal(people.find((p) => p.actor_id === ann.actorId)?.client, false)
+  assert.notEqual(
+    (await dashboard(annToken)).people.find((p) => p.actor_id === ann.actorId),
+    undefined,
+  )
+})
+
 test('an agent is never a client', async () => {
   const { owner, acme } = await world()
   const { token } = owner

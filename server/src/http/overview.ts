@@ -237,8 +237,10 @@ overview.get('/overview', async (c) => {
                and not page_actor(m.actor_id)
                /* Not a client, whom the owner marked as somebody the team
                   works for: Reports reads the team. Their tasks still
-                  count in the numbers above. */
-               and not m.client
+                  count in the numbers above.
+                  Never the owner, who may have been handed the workspace
+                  while marked one. */
+               and (not m.client or m.role = 'owner')
                and (mine.open is not null
                     or not exists (select 1 from agent g where g.actor_id = m.actor_id and g.deleted_at is null))
            ) x) as people,

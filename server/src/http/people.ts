@@ -108,8 +108,10 @@ people.get('/people', async (c) => {
           ...faced(r),
           /* Said to everybody, unlike the words below: who the workspace
              works for is not a right somebody was singled out for, and the
-             Members screen marks them. Never an agent. */
-          client: !agent && client === true,
+             Members screen marks them. Never an agent, and never the
+             owner: a workspace handed to somebody marked a client leaves
+             the mark on a row nobody may change. */
+          client: !agent && r.role !== 'owner' && client === true,
           ...(saysWords
             ? { may_create_projects, may_create_channels, may_see_members, may_invite_people, may_connect_agents, may_see_reports }
             : {}),
@@ -375,7 +377,10 @@ const AN_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 people.patch('/people/:actorId', async (c) => {
   const ctx = c.get('ctx')
-  if (!allow(ctx, 'people.role')) return c.json({ error: { code: 'forbidden' } }, 403)
+  /* The owner's press, and not a bearer that speaks as the owner for a door
+     of its own — GitHub's, an import's, a room's hook — as an invitation's
+     words and a removal refuse them too. */
+  if (!allow(ctx, 'people.role') || ctx.viaGithub || ctx.viaImport || ctx.viaHook) return c.json({ error: { code: 'forbidden' } }, 403)
 
   const body = z
     .object({

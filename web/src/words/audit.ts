@@ -29,6 +29,8 @@ export const AUDIT = say('audit', 'AUDIT', {
   /* The lines that are new with this log; the security log's own are in `admin.ts`. */
   removed: (who: string, them: string) => `${who} removed ${them} from the workspace`,
   rightsChanged: (who: string, them: string) => `${who} changed what ${them} can do in the workspace`,
+  clientMarked: (who: string, them: string) => `${who} marked ${them} as a client`,
+  clientCleared: (who: string, them: string) => `${who} said ${them} is not a client`,
   projectRights: (who: string, them: string, project: string) => `${who} changed what ${them} can do on ${project}`,
   addedTo: (who: string, them: string, project: string) => `${who} added ${them} to ${project}`,
   removedFrom: (who: string, them: string, project: string) => `${who} removed ${them} from ${project}`,

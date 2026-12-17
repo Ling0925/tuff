@@ -27,6 +27,8 @@ export const AUDIT: Words<typeof en.AUDIT> = {
   viaGitea: '来自 Gitea',
   removed: (who: string, them: string) => `${who} 将 ${them} 移出了工作区`,
   rightsChanged: (who: string, them: string) => `${who} 更改了 ${them} 在工作区中的权限`,
+  clientMarked: (who: string, them: string) => `${who} 将 ${them} 标记为客户`,
+  clientCleared: (who: string, them: string) => `${who} 取消了 ${them} 的客户标记`,
   projectRights: (who: string, them: string, project: string) => `${who} 更改了 ${them} 在 ${project} 中的权限`,
   addedTo: (who: string, them: string, project: string) => `${who} 将 ${them} 添加到了 ${project}`,
   removedFrom: (who: string, them: string, project: string) => `${who} 将 ${them} 移出了 ${project}`,

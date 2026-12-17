@@ -28,6 +28,8 @@ export const AUDIT: Words<typeof en.AUDIT> = {
 
   removed: (who: string, them: string) => `${who} ने ${them} को वर्कस्पेस से हटाया`,
   rightsChanged: (who: string, them: string) => `${who} ने बदला कि ${them} वर्कस्पेस में क्या कर सकते हैं`,
+  clientMarked: (who: string, them: string) => `${who} ने ${them} को क्लाइंट के रूप में चिह्नित किया`,
+  clientCleared: (who: string, them: string) => `${who} ने ${them} से क्लाइंट का चिह्न हटाया`,
   projectRights: (who: string, them: string, project: string) => `${who} ने बदला कि ${them} ${project} में क्या कर सकते हैं`,
   addedTo: (who: string, them: string, project: string) => `${who} ने ${them} को ${project} में जोड़ा`,
   removedFrom: (who: string, them: string, project: string) => `${who} ने ${them} को ${project} से हटाया`,

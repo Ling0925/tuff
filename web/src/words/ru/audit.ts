@@ -29,6 +29,8 @@ export const AUDIT: Words<typeof en.AUDIT> = {
   viaGitea: 'из Gitea',
   removed: (who: string, them: string) => `${who} убрал(а) из рабочего пространства: ${them}`,
   rightsChanged: (who: string, them: string) => `${who} изменил(а) права в рабочем пространстве: ${them}`,
+  clientMarked: (who: string, them: string) => `${who} отметил(а) как клиента: ${them}`,
+  clientCleared: (who: string, them: string) => `${who} снял(а) отметку клиента: ${them}`,
   projectRights: (who: string, them: string, project: string) => `${who} изменил(а) права в проекте «${project}»: ${them}`,
   addedTo: (who: string, them: string, project: string) => `${who} добавил(а) в проект «${project}»: ${them}`,
   removedFrom: (who: string, them: string, project: string) => `${who} убрал(а) из проекта «${project}»: ${them}`,

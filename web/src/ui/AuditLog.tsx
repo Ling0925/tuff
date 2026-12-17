@@ -102,8 +102,14 @@ export function sentence(e: AuditEvent): string {
       return W.removed(who, them)
     case 'people.leave':
       return W.leftWorkspace(who)
-    case 'people.rights':
+    case 'people.rights': {
+      /* A client marked or cleared alone is said as that, not as a change
+         to what somebody may do. */
+      const words = Object.keys(e.meta ?? {}).filter((k) => k !== 'actor_id')
+      if (words.length === 1 && typeof e.meta?.client === 'boolean')
+        return e.meta.client ? W.clientMarked(who, them) : W.clientCleared(who, them)
       return W.rightsChanged(who, them)
+    }
     case 'project.member.rights':
       return W.projectRights(who, them, project)
     case 'project.member.add':

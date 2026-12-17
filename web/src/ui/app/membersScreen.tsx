@@ -192,7 +192,7 @@ export function membersScreen({
                         everybody else a member, "member" said nothing. */}
                     {/* And a client, whom the owner marked as somebody the
                         team works for. */}
-                    {p.agent ? W.agent : p.client ? W.client : p.role !== 'member' && W.role(p.role)}
+                    {p.agent ? W.agent : p.role !== 'member' ? W.role(p.role) : p.client && W.client}
                   </span>
                 </button>
               )

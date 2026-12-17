@@ -646,7 +646,7 @@ word about one person — `docs/specs/member-rights.md`.
   Reports' `people`; their tasks still count in its numbers. An agent is
   never one.
 
-Set with `PATCH /api/people/:id`, by the owner, never on yourself; a body may
+Set with `PATCH /api/people/:id`, by the owner, never on yourself, and never by a bearer that speaks as the owner for GitHub, an import or a room's hook (`403`); a body may
 carry any of `role`, `may_create_projects`, `may_see_members`,
 `may_see_reports`, `may_invite_people` (null hands each back to its switch),
 `may_create_channels` and `client` (true or false); the id is compared as an id, any case, so the
@@ -658,7 +658,7 @@ stored flags per person (`may_create_projects`, `may_create_channels`,
 `may_see_members`, `may_see_reports`, `may_invite_people`,
 `may_connect_agents`) only to a caller with `people.role`, the owner: a
 member reads the answers, not that somebody was singled out. `client`
-goes to everybody, true or false (false for an agent): who the workspace
+goes to everybody, true or false (false for an agent, and for the owner — a workspace handed to somebody marked a client leaves the mark on a row nobody may change, so it is not read there): who the workspace
 works for is not a right, and the Members screen marks them. `can` in
 `/api/me` already reflects them for the asker.
 Changing them is `people.rights` in the activity log.

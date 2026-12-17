@@ -28,6 +28,8 @@ export const AUDIT: Words<typeof en.AUDIT> = {
   viaGitea: 'Gitea에서',
   removed: (who: string, them: string) => `${josa(who, '이')} ${josa(them, '을')} 워크스페이스에서 제거했어요`,
   rightsChanged: (who: string, them: string) => `${josa(who, '이')} 워크스페이스에서 ${them}의 권한을 변경했어요`,
+  clientMarked: (who: string, them: string) => `${josa(who, '이')} ${josa(them, '을')} 클라이언트로 표시했어요`,
+  clientCleared: (who: string, them: string) => `${josa(who, '이')} ${them}의 클라이언트 표시를 해제했어요`,
   projectRights: (who: string, them: string, project: string) => `${josa(who, '이')} ${project}에서 ${them}의 권한을 변경했어요`,
   addedTo: (who: string, them: string, project: string) => `${josa(who, '이')} ${josa(them, '을')} ${project}에 추가했어요`,
   removedFrom: (who: string, them: string, project: string) => `${josa(who, '이')} ${josa(them, '을')} ${project}에서 제거했어요`,
