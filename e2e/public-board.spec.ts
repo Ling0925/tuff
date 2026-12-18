@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { drawnWhole, login, openProject } from './helpers.js'
+import { drawnWhole, login, make, openProject } from './helpers.js'
 
 /*
  * A project's board anybody can see by its link,
@@ -14,7 +14,9 @@ test('a board is shared to the web with a password, read by somebody with no acc
   await login(page)
   /* Never in `ours`, our kept workspace: the fixture is the studio. */
   if (/^\/ours(\/|-|$)/.test(new URL(page.url()).pathname)) await page.goto('/studio')
-  await openProject(page, 'Onboarding')
+  await openProject(page, 'Website')
+  /* The fixture's projects start empty: one card for the stranger to open. */
+  await make(page, page.getByTestId('create-new-task'), `Shown to a client ${Date.now()}`)
   const heights = await drawnWhole(page, '[data-testid="board-sharing"]', () => page.getByTestId('tool-settings').click())
   expect(heights.length, `the section drew at ${heights.join(', ')} px`).toBe(1)
 
@@ -43,13 +45,13 @@ test('a board is shared to the web with a password, read by somebody with no acc
   await reads.goto(path)
   await expect(reads.getByRole('heading', { name: 'Enter the password' })).toBeVisible({ timeout: 15_000 })
   // Nothing of the project before the password.
-  await expect(reads.getByText('Onboarding')).toHaveCount(0)
+  await expect(reads.getByText('Website')).toHaveCount(0)
   await reads.getByTestId('public-board-password').fill('not it')
   await reads.getByTestId('public-board-unlock').click()
   await expect(reads.getByTestId('public-board-said')).toHaveText('Wrong password.')
   await reads.getByTestId('public-board-password').fill('open sesame')
   await reads.getByTestId('public-board-unlock').click()
-  await expect(reads.getByRole('heading', { name: 'Onboarding' })).toBeVisible({ timeout: 15_000 })
+  await expect(reads.getByRole('heading', { name: 'Website' })).toBeVisible({ timeout: 15_000 })
   await expect(reads.getByText('View only')).toBeVisible()
 
   /* Read-only: no field, no menu, nothing to drag. */
@@ -72,7 +74,7 @@ test('a board is shared to the web with a password, read by somebody with no acc
 
   /* The grant outlives a reload: the password is not asked again in this browser. */
   await reads.reload()
-  await expect(reads.getByRole('heading', { name: 'Onboarding' })).toBeVisible({ timeout: 15_000 })
+  await expect(reads.getByRole('heading', { name: 'Website' })).toBeVisible({ timeout: 15_000 })
 
   /* Off, and the link is dead — for the reader who had the password too. */
   await on.click()
