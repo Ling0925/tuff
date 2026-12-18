@@ -79,7 +79,7 @@ test('turned on in Settings, the project opens on its cards with its tools put a
   await expect(column).toHaveAttribute('data-resting', '')
   await expect(page.getByTestId('tool-tasks')).toBeHidden()
   await expect(page.getByTestId('tools-fold')).toBeHidden()
-  await expect(home.getByTestId('home-settings')).toBeVisible()
+  await expect(page.getByTestId('home-settings')).toBeVisible()
 
   /* Each card is one press: nothing inside it is a button, a link or a
      stop for Tab of its own. */
