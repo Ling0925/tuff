@@ -308,6 +308,90 @@ test('a column reads past its first page by cursor', async () => {
   assert.deepEqual((await look(`/api/public/boards/${link}?list=${s.elsewhere}`)).body.tasks, [])
 })
 
+test('the board reads as the app draws it: handle, week, priority, dates, steps as rows, and its people and labels by name', async () => {
+  const s = await scene()
+  const release = (await post(`/api/projects/${s.project}/labels`, s.token, { name: 'Release' })).body.id as string
+  const unused = (await post(`/api/projects/${s.project}/labels`, s.token, { name: 'Unused idea' })).body.id as string
+  const made = await post(`/api/projects/${s.project}/tasks`, s.token, {
+    title: 'Redo the pricing page',
+    list_id: s.doing,
+    labels: [release],
+    assignee_ids: [s.member.actorId],
+    starts_on: '2026-12-20',
+    due_on: '2026-12-24',
+    priority: 'high',
+  })
+  assert.equal(made.status, 201, JSON.stringify(made.body))
+  // A step given to somebody on no card, and a task in Triage given to the manager.
+  const step = await post(`/api/tasks/${made.body.id}/steps`, s.token, { title: 'Draft the copy', assignee_ids: [s.ctx.actorId] })
+  assert.equal(step.status, 201, JSON.stringify(step.body))
+  const triage = await put(`/api/projects/${s.project}/triage`, s.token, { on: true })
+  await post(`/api/projects/${s.project}/tasks`, s.token, {
+    title: 'Raw request',
+    list_id: triage.body.list_id,
+    assignee_ids: [s.manager.actorId],
+    labels: [unused],
+  })
+  // Another project's people and labels, beside it.
+  await post(`/api/projects/${s.other}/tasks`, s.token, {
+    title: 'The acquisition',
+    list_id: s.elsewhere,
+    assignee_ids: [s.outsider.actorId],
+  })
+
+  const link = await share(s)
+  const board = await look(`/api/public/boards/${link}`)
+  assert.equal(board.status, 200, JSON.stringify(board.body))
+  const project = (await get(`/api/projects/${s.project}`, s.token)).body
+  assert.equal(board.body.key, project.key)
+  assert.deepEqual(board.body.week, { starts: 1, weekend: [6, 7] })
+  assert.ok((board.body.lists as { narrow: unknown }[]).every((l) => typeof l.narrow === 'boolean'))
+  const card = (board.body.tasks as Record<string, any>[])[0]!
+  assert.equal(card.priority, 'high')
+  assert.equal(card.starts_on, '2026-12-20')
+  assert.equal(typeof card.sort_key, 'string')
+  assert.ok(Date.parse(card.created_at) > 0 && Date.parse(card.decided_at) > 0)
+  // Its step as a row of its own, under its card's number.
+  const steps = board.body.steps as Record<string, any>[]
+  assert.equal(steps.length, 1)
+  assert.equal(steps[0]!.title, 'Draft the copy')
+  assert.equal(steps[0]!.parent, card.number)
+  assert.equal(steps[0]!.list_id, s.doing)
+  assert.notEqual(steps[0]!.number, card.number)
+  assert.deepEqual(Object.keys(steps[0]!.assignees[0]).sort(), ['avatar_url', 'name'])
+  // Everybody on a card or a step, and every label on one — by name, and
+  // nobody and nothing else: not Triage's, not another project's.
+  const names = (board.body.people as { name: string }[]).map((p) => p.name).sort()
+  const named = async (id: string) => (await asTableOwner()<{ name: string }[]>`select name from actor where id = ${id}`)[0]?.name
+  assert.deepEqual(names, [await named(s.member.actorId), await named(s.ctx.actorId)].sort())
+  assert.ok((board.body.people as Record<string, unknown>[]).every((p) => !('id' in p) && 'avatar_url' in p))
+  assert.deepEqual(board.body.labels, card.labels)
+  const said = JSON.stringify(board.body)
+  for (const id of [release, unused, made.body.id, step.body.id, s.member.actorId, s.manager.actorId, s.outsider.actorId, s.ctx.actorId]) {
+    assert.ok(!said.includes(id), `the board says the id ${id}`)
+  }
+  for (const kept of ['Unused idea', 'Raw request', 'The acquisition', 'author', 'votes'])
+    assert.ok(!said.includes(kept), `the board says ${kept}`)
+
+  // A column's page, with its cards' steps, and a limit up to two hundred.
+  const page = await look(`/api/public/boards/${link}?list=${s.doing}&limit=200`)
+  assert.equal(page.status, 200, JSON.stringify(page.body))
+  assert.deepEqual(
+    (page.body.tasks as { number: number }[]).map((t) => t.number),
+    [card.number],
+  )
+  assert.deepEqual(
+    (page.body.steps as { parent: number }[]).map((t) => t.parent),
+    [card.number],
+  )
+  assert.equal(page.body.next_cursor, null)
+  for (const bad of ['0', '201', 'x', '-1']) {
+    assert.equal((await look(`/api/public/boards/${link}?list=${s.doing}&limit=${bad}`)).status, 400, bad)
+  }
+  // A limit is a column's: the board's head takes none.
+  assert.equal((await look(`/api/public/boards/${link}?limit=10`)).status, 400)
+})
+
 test('pictures are only the description’s own, of the project, and not sent in a room', async () => {
   const s = await scene()
   const made = await post(`/api/projects/${s.project}/tasks`, s.token, { title: 'With a picture', list_id: s.todo })

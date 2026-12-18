@@ -9264,6 +9264,31 @@
         "name": {
           "type": "string"
         },
+        "key": {
+          "type": "string"
+        },
+        "week": {
+          "type": "object",
+          "properties": {
+            "starts": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "weekend": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            }
+          },
+          "required": [
+            "starts",
+            "weekend"
+          ]
+        },
         "lists": {
           "type": "array",
           "items": {
@@ -9292,6 +9317,9 @@
               "finishes": {
                 "type": "boolean"
               },
+              "narrow": {
+                "type": "boolean"
+              },
               "total": {
                 "type": "integer",
                 "minimum": -9007199254740991,
@@ -9310,6 +9338,7 @@
               "icon",
               "color",
               "finishes",
+              "narrow",
               "total",
               "next_cursor"
             ]
@@ -9333,6 +9362,9 @@
                 "format": "uuid",
                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
               },
+              "sort_key": {
+                "type": "string"
+              },
               "due_on": {
                 "type": [
                   "string",
@@ -9350,6 +9382,28 @@
                   "string",
                   "null"
                 ]
+              },
+              "priority": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "urgent",
+                      "high",
+                      "medium",
+                      "low"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "created_at": {
+                "type": "string"
+              },
+              "decided_at": {
+                "type": "string"
               },
               "labels": {
                 "type": "array",
@@ -9408,13 +9462,185 @@
               "number",
               "title",
               "list_id",
+              "sort_key",
               "due_on",
               "starts_on",
               "completed_at",
+              "priority",
+              "created_at",
+              "decided_at",
               "labels",
               "assignees",
               "steps",
               "steps_done"
+            ]
+          }
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "number": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "title": {
+                "type": "string"
+              },
+              "list_id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "sort_key": {
+                "type": "string"
+              },
+              "due_on": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "starts_on": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "completed_at": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "priority": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "urgent",
+                      "high",
+                      "medium",
+                      "low"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "created_at": {
+                "type": "string"
+              },
+              "decided_at": {
+                "type": "string"
+              },
+              "labels": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "color": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "color"
+                  ]
+                }
+              },
+              "assignees": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "avatar_url": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "avatar_url"
+                  ]
+                }
+              },
+              "parent": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "number",
+              "title",
+              "list_id",
+              "sort_key",
+              "due_on",
+              "starts_on",
+              "completed_at",
+              "priority",
+              "created_at",
+              "decided_at",
+              "labels",
+              "assignees",
+              "parent"
+            ]
+          }
+        },
+        "people": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "avatar_url": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "name",
+              "avatar_url"
+            ]
+          }
+        },
+        "labels": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "color": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "name",
+              "color"
             ]
           }
         },
@@ -9431,8 +9657,13 @@
       },
       "required": [
         "name",
+        "key",
+        "week",
         "lists",
         "tasks",
+        "steps",
+        "people",
+        "labels",
         "brand"
       ]
     },
@@ -9458,6 +9689,9 @@
                 "format": "uuid",
                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
               },
+              "sort_key": {
+                "type": "string"
+              },
               "due_on": {
                 "type": [
                   "string",
@@ -9475,6 +9709,28 @@
                   "string",
                   "null"
                 ]
+              },
+              "priority": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "urgent",
+                      "high",
+                      "medium",
+                      "low"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "created_at": {
+                "type": "string"
+              },
+              "decided_at": {
+                "type": "string"
               },
               "labels": {
                 "type": "array",
@@ -9533,13 +9789,143 @@
               "number",
               "title",
               "list_id",
+              "sort_key",
               "due_on",
               "starts_on",
               "completed_at",
+              "priority",
+              "created_at",
+              "decided_at",
               "labels",
               "assignees",
               "steps",
               "steps_done"
+            ]
+          }
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "number": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "title": {
+                "type": "string"
+              },
+              "list_id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "sort_key": {
+                "type": "string"
+              },
+              "due_on": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "starts_on": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "completed_at": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "priority": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "urgent",
+                      "high",
+                      "medium",
+                      "low"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "created_at": {
+                "type": "string"
+              },
+              "decided_at": {
+                "type": "string"
+              },
+              "labels": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "color": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "color"
+                  ]
+                }
+              },
+              "assignees": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "avatar_url": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "avatar_url"
+                  ]
+                }
+              },
+              "parent": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "number",
+              "title",
+              "list_id",
+              "sort_key",
+              "due_on",
+              "starts_on",
+              "completed_at",
+              "priority",
+              "created_at",
+              "decided_at",
+              "labels",
+              "assignees",
+              "parent"
             ]
           }
         },
@@ -9552,6 +9938,7 @@
       },
       "required": [
         "tasks",
+        "steps",
         "next_cursor"
       ]
     },

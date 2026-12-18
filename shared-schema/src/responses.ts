@@ -4076,19 +4076,32 @@ export type PublicDocument = z.infer<typeof PublicDocument>
 /** A person and a label by name: no id of anybody's or anything's reaches a stranger. */
 export const PublicBoardPerson = z.object({ name: z.string(), avatar_url: SignedLink.nullable() })
 export const PublicBoardLabel = z.object({ name: z.string(), color: z.string().nullable() })
-export const PublicBoardCard = z.object({
+/**
+ * What a row draws, a card's or a step's — what the app's List, Board and
+ * Timeline order, group and narrow by (migration 511): its place in its
+ * column (`sort_key`, the cursor's half), its priority and its two dates.
+ */
+const PublicBoardRow = z.object({
   number: z.number().int(),
   title: z.string(),
   list_id: Uuid,
+  sort_key: z.string(),
   due_on: z.string().nullable(),
   starts_on: z.string().nullable(),
   completed_at: z.string().nullable(),
+  priority: z.enum(['urgent', 'high', 'medium', 'low']).nullable(),
+  created_at: z.string(),
+  decided_at: z.string(),
   labels: z.array(PublicBoardLabel),
   assignees: z.array(PublicBoardPerson),
+})
+export const PublicBoardCard = PublicBoardRow.extend({
   /** How many steps it has, and how many of them are done. */
   steps: z.number().int(),
   steps_done: z.number().int(),
 })
+/** A card's step as a row of its own, under its card's number — `parent`. */
+export const PublicBoardStep = PublicBoardRow.extend({ parent: z.number().int() })
 /**
  * A column: a list, how many cards it holds, and where its next page
  * starts — `sort_key|number`, the card at the cut by its number. The
@@ -4100,22 +4113,44 @@ export const PublicBoardList = z.object({
   icon: z.string().nullable(),
   color: z.string().nullable(),
   finishes: z.boolean(),
+  /** Drawn narrowed until somebody opens it — Canceled, in a new project. */
+  narrow: z.boolean(),
   total: z.number().int(),
   next_cursor: z.string().nullable(),
 })
 export const PublicBoard = z.object({
   name: z.string(),
+  /** The project's short name, for a card's handle: `WEB` for `WEB-41`. */
+  key: z.string(),
+  /** The project's week: the ISO day it starts on and its weekend's days. */
+  week: z.object({ starts: z.number().int(), weekend: z.array(z.number().int()) }),
   lists: z.array(PublicBoardList),
   /** The first page of every column, in the board's order. */
   tasks: z.array(PublicBoardCard),
+  /** Those cards' steps. */
+  steps: z.array(PublicBoardStep),
+  /** Everybody on a card or a step of the board, and every label on one — what its filters choose from. */
+  people: z.array(PublicBoardPerson),
+  labels: z.array(PublicBoardLabel),
   /** The workspace's brand where its plan wears one, else null. */
   brand: Brand.nullable(),
 })
-/** One column's next page — `?list=<id>&cursor=`. */
-export const PublicBoardPage = z.object({ tasks: z.array(PublicBoardCard), next_cursor: z.string().nullable() })
+/** One column's next page — `?list=<id>&cursor=` and, up to 200, `limit` — with its cards' steps. */
+export const PublicBoardPage = z.object({
+  tasks: z.array(PublicBoardCard),
+  steps: z.array(PublicBoardStep),
+  next_cursor: z.string().nullable(),
+})
 /** A card's window: the card, its description for strangers, its steps, and a link for each picture it names. */
 export const PublicBoardTask = z.object({
-  task: PublicBoardCard.omit({ steps: true, steps_done: true }).extend({
+  task: PublicBoardCard.omit({
+    steps: true,
+    steps_done: true,
+    sort_key: true,
+    priority: true,
+    created_at: true,
+    decided_at: true,
+  }).extend({
     body: z.record(z.string(), z.unknown()).nullable(),
     list_name: z.string(),
     steps: z.array(z.object({ title: z.string(), done: z.boolean() })),
@@ -4127,6 +4162,8 @@ export const PublicBoardShared = z.object({ token: z.string().nullable() })
 export const PublicBoardPassword = z.object({ password: z.boolean() })
 export type PublicBoardPerson = z.infer<typeof PublicBoardPerson>
 export type PublicBoardCard = z.infer<typeof PublicBoardCard>
+export type PublicBoardStep = z.infer<typeof PublicBoardStep>
+export type PublicBoardLabel = z.infer<typeof PublicBoardLabel>
 export type PublicBoardList = z.infer<typeof PublicBoardList>
 export type PublicBoard = z.infer<typeof PublicBoard>
 export type PublicBoardPage = z.infer<typeof PublicBoardPage>

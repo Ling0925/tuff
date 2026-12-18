@@ -4,9 +4,10 @@ import { drawnWhole, login, make, openProject } from './helpers.js'
 /*
  * A project's board anybody can see by its link,
  * Turned on with a password in the project's settings, opened by
- * somebody with no session, who is asked the password, reads the board
- * with nothing on it that writes, and opens a card; turned off, the link
- * is dead. What the board leaves out — comments, Triage, another project's
+ * somebody with no session, who is asked the password, reads the board as
+ * the app's own Tasks screen draws it — List, Board and Timeline, the View
+ * panel — with nothing on it that writes, and opens a card; turned off, the
+ * link is dead. What the board leaves out — comments, Triage, another project's
  * work — is the server tests' (`server/test/public-board.test.ts`).
  */
 test('a board is shared to the web with a password, read by somebody with no account, and turned off', async ({ page, browser }) => {
@@ -54,17 +55,38 @@ test('a board is shared to the web with a password, read by somebody with no acc
   await expect(reads.getByRole('heading', { name: 'Website' })).toBeVisible({ timeout: 15_000 })
   await expect(reads.getByText('View only')).toBeVisible()
 
-  /* Read-only: no field, no menu, nothing to drag. */
-  const columns = reads.locator('[data-public-column]')
+  /* The app's own screen: its head, its columns, its cards with their handles. */
+  await expect(reads.getByTestId('view-board')).toBeVisible()
+  await expect(reads.getByTestId('view-list-mode')).toBeVisible()
+  await expect(reads.getByTestId('view-timeline')).toBeVisible()
+  const columns = reads.locator('[data-board] [data-column]')
   await expect(columns.first()).toBeVisible()
+  const card = reads.locator('[data-card]').filter({ hasText: 'Shown to a client' }).first()
+  await expect(card).toBeVisible()
+  await expect(card.locator('[data-id]')).toHaveText(/^[A-Z]+\d*-\d+$/)
+
+  /* Read-only: no field, no +, no menu, nothing to drag, nothing to take. */
   await expect(reads.locator('[data-public-board] input, [data-public-board] textarea, [contenteditable="true"]')).toHaveCount(0)
   await expect(reads.locator('[draggable="true"]')).toHaveCount(0)
+  await expect(reads.locator('[data-testid^="add-in-column-"], [data-testid="create-new-task"]')).toHaveCount(0)
+  await expect(reads.locator('[data-moves]')).toHaveCount(0)
+  await card.click({ button: 'right' })
+  await expect(reads.locator('[role="menu"]')).toHaveCount(0)
+  await card.click({ modifiers: ['Meta'] })
+  await expect(reads.locator('[data-taken]')).toHaveCount(0)
+  // Carried across the board, it stays where it is.
+  const from = await card.boundingBox()
+  const to = await columns.last().boundingBox()
+  await reads.mouse.move(from!.x + 20, from!.y + 20)
+  await reads.mouse.down()
+  await reads.mouse.move(to!.x + 40, to!.y + 80, { steps: 8 })
+  await reads.mouse.up()
+  await expect(reads.locator('[data-in-flight]')).toHaveCount(0)
+  expect(await card.boundingBox()).toEqual(from)
 
   /* A card's window opens whole, read-only. */
-  const card = reads.locator('[data-public-card]').first()
-  await expect(card).toBeVisible()
-  const title = (await card.locator('span').first().textContent())!.trim()
-  const drawn = await drawnWhole(reads, '[data-testid="public-board-task"]', () => card.click())
+  const title = (await card.locator('[data-open-task]').textContent())!.trim()
+  const drawn = await drawnWhole(reads, '[data-testid="public-board-task"]', () => card.locator('[data-open-task]').click())
   expect(drawn.length, `the window drew at ${drawn.join(', ')} px`).toBe(1)
   const opened = reads.getByTestId('public-board-task')
   await expect(opened).toContainText(title)
@@ -74,6 +96,29 @@ test('a board is shared to the web with a password, read by somebody with no acc
   await expect(opened.locator('input, textarea, [contenteditable="true"]')).toHaveCount(0)
   await reads.keyboard.press('Escape')
   await expect(opened).toHaveCount(0)
+
+  /* List, Timeline and back, in the address and drawn at once: the switch is
+     the visitor's and never the server's. */
+  await reads.getByTestId('view-list-mode').click()
+  await expect(reads).toHaveURL(/[?&]view=list/)
+  await expect(reads.locator('[data-task-row]').filter({ hasText: title })).toBeVisible()
+  await expect(reads.locator('[data-task-row] input, [data-task-row] [contenteditable="true"]')).toHaveCount(0)
+  await reads.getByTestId('view-timeline').click()
+  await expect(reads).toHaveURL(/[?&]view=timeline/)
+  await expect(reads.locator('[data-timeline]')).toBeVisible()
+  await reads.getByTestId('view-board').click()
+  await expect(reads).not.toHaveURL(/view=/)
+  await expect(card).toBeVisible()
+
+  /* The View panel: whose and which labels, by name — and nobody is "Mine". */
+  await reads.getByTestId('view-menu').click()
+  const panel = reads.getByTestId('view-panel')
+  await expect(panel).toBeVisible()
+  await expect(panel.getByTestId('view-columns')).toBeVisible()
+  await panel.getByTestId('view-who').click()
+  await expect(reads.getByText('Mine', { exact: true })).toHaveCount(0)
+  await reads.keyboard.press('Escape')
+  await reads.getByTestId('view-menu').click()
 
   /* The grant outlives a reload: the password is not asked again in this browser. */
   await reads.reload()

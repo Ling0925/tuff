@@ -1,7 +1,22 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { PublicBoard as Board, PublicBoardCard as Card, PublicBoardPage, PublicBoardTask } from '@tracker/shared-schema'
+import type { PublicBoard as Board, PublicBoardTask } from '@tracker/shared-schema'
 import { wearBrand } from '../data/brand.js'
 import { seedLinks } from '../data/files.js'
+import {
+  cardOf,
+  nameOf,
+  offSharedBoard,
+  onSharedBoard,
+  primeShared,
+  sharedAhead,
+  sharedHead,
+  sharedLabelId,
+  sharedNumber,
+  sharedPersonId,
+  sharedProjectId,
+  type SharedSaid,
+} from '../data/sharedBoard.js'
+import { setWeek } from '../data/week.js'
 import { shortDay } from '../data/words.js'
 import { PUBLIC_BOARD as W } from '../words/publicBoard.js'
 import { Doc } from './Doc.jsx'
@@ -9,70 +24,125 @@ import { Icon } from './glyphs.jsx'
 import { Looks, MadeBy } from './PublicDoc.jsx'
 import { Avatar } from './kit/avatar.jsx'
 import { LabelChip } from './kit/labels.jsx'
-import { Button, Dialog, SecretInput } from './kit.jsx'
+import { Button, Dialog, SecretInput, ToolbarSlot } from './kit.jsx'
+import { Tasks } from './Tasks.jsx'
 
 /**
  * A project's board anybody can see by its link.
  *
- * Its columns and cards, and a card's window over them, and nothing that
- * writes: no menu, no drag, no field but the password's. Read again when
- * the tab comes back into view and every minute while it is in view, so a
- * board kept open on a wall is at most a minute behind. No session: the
- * password, when there is one, leaves a grant for this link alone, kept by
- * the browser where this page cannot read it.
+ * The app's own Tasks screen — its List, Board and Timeline, its View
+ * panel, its columns, cards and rows — on the sheet a project's tasks are
+ * drawn on, read-only, with every read it makes answered from the board's
+ * public reads (`data/sharedBoard.ts`). A card or a row opens the card's
+ * window over it; nothing writes. What the view controls change is the
+ * visitor's: the drawing, the grouping, the order and the filters are in
+ * the address, a person and a label by name, and the rest on the device.
+ *
+ * Read again when the tab comes back into view and every minute while it
+ * is in view, so a board kept open on a wall is at most a minute behind.
+ * No session: the password, when there is one, leaves a grant for this
+ * link alone, kept by the browser where this page cannot read it.
  */
 
 const LIVE_EVERY = 60_000
 
-type State =
-  | { at: 'loading' }
-  | { at: 'missing' }
-  | { at: 'locked' }
-  | { at: 'trouble' }
-  | { at: 'board'; board: Board; more: Record<string, { tasks: Card[]; next: string | null }> }
+type State = { at: 'loading' } | { at: 'missing' } | { at: 'locked' } | { at: 'trouble' } | { at: 'board'; board: Board }
 
 const day = (s: string) => shortDay(new Date(`${s}T12:00:00`))
 
+/* What the address may say, and what it says by default: a board opens on
+   Board. The orders and groupings a stranger's read cannot answer — by
+   sprint, by votes — are not taken from it. */
+const MODES = ['list', 'board', 'timeline']
+const GROUPS = ['list', 'who', 'priority', 'label', 'due']
+const SORTS = ['manual', 'status', 'priority', 'title', 'due', 'start', 'recent', 'created']
+
+/** How the board is being looked at, as the screen's props: a person and a
+    label by the ids the page made for them from their names. */
+type Look = { mode: string; group: string; sort: string; dir: string; who: string; labels: string; list: string | null }
+
+function readLook(): Look {
+  const q = new URLSearchParams(location.search)
+  const one = (key: string, of: string[], or: string) => {
+    const v = q.get(key)
+    return v && of.includes(v) ? v : or
+  }
+  const who = q.get('who')
+  return {
+    mode: one('view', MODES, 'board'),
+    group: one('group', GROUPS, 'list'),
+    sort: one('sort', SORTS, 'manual'),
+    dir: one('dir', ['asc', 'desc'], 'asc'),
+    who: !who || who === 'all' || who === 'mine' ? 'all' : who === 'none' ? 'none' : sharedPersonId(who),
+    labels: (q.get('labels') ?? '').split(',').filter(Boolean).map(sharedLabelId).join(','),
+    list: q.get('list') || null,
+  }
+}
+
+/** And back into the address, leaving out what is as it starts. */
+function addressOf(look: Look): string {
+  const q = new URLSearchParams()
+  if (look.mode !== 'board') q.set('view', look.mode)
+  if (look.group !== 'list') q.set('group', look.group)
+  if (look.sort !== 'manual') q.set('sort', look.sort)
+  if (look.dir !== 'asc') q.set('dir', look.dir)
+  if (look.who !== 'all') q.set('who', nameOf(look.who))
+  if (look.labels) q.set('labels', look.labels.split(',').map(nameOf).join(','))
+  if (look.list) q.set('list', look.list)
+  const said = q.toString()
+  return `${location.pathname}${said ? `?${said}` : ''}`
+}
+
 export function PublicBoard({ token }: { token: string }) {
   const base = `/api/public/boards/${encodeURIComponent(token)}`
+  const [projectId] = useState(() => sharedProjectId(token))
   const [state, setState] = useState<State>({ at: 'loading' })
+  const [revision, setRevision] = useState(0)
+  const [look, setLook] = useState<Look>(readLook)
   const [open, setOpen] = useState<PublicBoardTask | null>(null)
   const [gone, setGone] = useState(false)
-  /* A card's window, read ahead on the pointer's way to it and kept, so it
-     opens whole on the press. */
-  const read = useRef(new Map<number, Promise<PublicBoardTask | null>>())
+  const [slot, setSlot] = useState<HTMLDivElement | null>(null)
+  /* Whether the screen has been drawn: until it has, a board's answer is
+     laid into its memory first, so it opens on the board. */
+  const drawn = useRef(false)
 
-  const load = useCallback(async () => {
-    try {
-      const r = await fetch(base, { headers: { 'x-api-version': '1' } })
-      if (r.status === 401) return setState({ at: 'locked' })
-      if (r.status === 404) return setState({ at: 'missing' })
-      if (!r.ok) return setState((s) => (s.at === 'board' ? s : { at: 'trouble' }))
-      const board = (await r.json()) as Board
-      read.current.clear()
-      /* What Show more brought stays, less what the first pages hold now —
-         a minute's read does not take back what somebody asked to see. */
-      setState((s) => {
-        const first = new Set(board.tasks.map((t) => t.number))
-        const more: Record<string, { tasks: Card[]; next: string | null }> = {}
-        if (s.at === 'board') {
-          for (const l of board.lists) {
-            const had = s.more[l.id]
-            if (had) more[l.id] = { tasks: had.tasks.filter((t) => !first.has(t.number)), next: had.next }
-          }
-        }
-        return { at: 'board', board, more }
-      })
-    } catch {
-      setState((s) => (s.at === 'board' ? s : { at: 'trouble' }))
-    }
-  }, [base])
-
+  /* What the screen's reads say about the board, said here: the name, the
+     brand and the week as they read now, or that the password is asked
+     again, or that the link stopped. */
+  const told = useCallback(
+    (said: SharedSaid) => {
+      if (said.at !== 'board') return setState(said)
+      setWeek(projectId, { starts: said.board.week.starts, weekend: said.board.week.weekend })
+      if (!drawn.current) {
+        primeShared(said.board)
+        drawn.current = true
+      }
+      setState({ at: 'board', board: said.board })
+    },
+    [projectId],
+  )
+  /* The screen's `api` is the board's while the page is open — set before
+     the board is first read, so before the screen is ever drawn. */
   useEffect(() => {
-    void load()
-    const again = () => {
-      if (document.visibilityState === 'visible') void load()
-    }
+    onSharedBoard(token, projectId, told)
+    return () => offSharedBoard()
+  }, [token, projectId, told])
+
+  /* The board read whole, with nothing on the screen yet or after the
+     password: what the screen draws from. */
+  const load = useCallback(() => {
+    void sharedHead(0).catch(() => setState((s) => (s.at === 'board' || s.at === 'locked' || s.at === 'missing' ? s : { at: 'trouble' })))
+  }, [])
+  /* Again, while the board is on the screen: the screen reads itself. */
+  const again = useCallback(() => {
+    if (document.visibilityState !== 'visible') return
+    if (state.at === 'board') setRevision((r) => r + 1)
+    else if (state.at === 'trouble') load()
+  }, [state.at, load])
+  useEffect(() => {
+    load()
+  }, [load])
+  useEffect(() => {
     const every = setInterval(again, LIVE_EVERY)
     document.addEventListener('visibilitychange', again)
     window.addEventListener('focus', again)
@@ -81,7 +151,14 @@ export function PublicBoard({ token }: { token: string }) {
       document.removeEventListener('visibilitychange', again)
       window.removeEventListener('focus', again)
     }
-  }, [load])
+  }, [again])
+
+  /* Back and forward walk the views as they do inside. */
+  useEffect(() => {
+    const back = () => setLook(readLook())
+    window.addEventListener('popstate', back)
+    return () => window.removeEventListener('popstate', back)
+  }, [])
 
   const board = state.at === 'board' ? state.board : null
   useEffect(() => {
@@ -95,27 +172,37 @@ export function PublicBoard({ token }: { token: string }) {
     wearBrand(board?.brand ?? null)
   }, [board, state.at])
 
-  const task = (number: number) => {
-    let got = read.current.get(number)
-    if (!got) {
-      got = fetch(`${base}/tasks/${number}`, { headers: { 'x-api-version': '1' } })
-        .then(async (r) => {
-          if (r.status === 401) {
-            setState({ at: 'locked' })
-            return null
-          }
-          if (!r.ok) return null
-          const t = (await r.json()) as PublicBoardTask
-          seedLinks(t.pictures)
-          return t
-        })
-        .catch(() => null)
-      read.current.set(number, got)
-      /* Read once for the press it was read ahead of; the next opening reads again. */
-      void got.then(() => setTimeout(() => read.current.delete(number), 30_000))
-    }
-    return got
-  }
+  /* A card's window, read ahead on the hand's way to it and kept, so it
+     opens whole on the press. */
+  const read = useRef(new Map<number, Promise<PublicBoardTask | null>>())
+  const task = useCallback(
+    (number: number) => {
+      let got = read.current.get(number)
+      if (!got) {
+        got = fetch(`${base}/tasks/${number}`, { headers: { 'x-api-version': '1' } })
+          .then(async (r) => {
+            if (r.status === 401) {
+              setState({ at: 'locked' })
+              return null
+            }
+            if (!r.ok) return null
+            const t = (await r.json()) as PublicBoardTask
+            seedLinks(t.pictures)
+            return t
+          })
+          .catch(() => null)
+        read.current.set(number, got)
+        /* Read once for the press it was read ahead of; the next opening reads again. */
+        void got.then(() => setTimeout(() => read.current.delete(number), 30_000))
+      }
+      return got
+    },
+    [base],
+  )
+  useEffect(() => {
+    sharedAhead((n) => void task(n))
+    return () => sharedAhead(null)
+  }, [task])
   const press = async (number: number) => {
     const t = await task(number)
     read.current.delete(number)
@@ -123,76 +210,97 @@ export function PublicBoard({ token }: { token: string }) {
     else setGone(true)
   }
 
-  const more = async (listId: string, cursor: string) => {
-    const r = await fetch(`${base}?list=${encodeURIComponent(listId)}&cursor=${encodeURIComponent(cursor)}`, {
-      headers: { 'x-api-version': '1' },
-    }).catch(() => null)
-    if (!r?.ok) return
-    const page = (await r.json()) as PublicBoardPage
-    setState((s) => {
-      if (s.at !== 'board') return s
-      const had = s.more[listId]?.tasks ?? []
-      return { ...s, more: { ...s.more, [listId]: { tasks: [...had, ...page.tasks], next: page.next_cursor } } }
-    })
+  /* What the screen asks to go to: a task opens its card's window; a view,
+     a grouping, an order or a filter goes into the address. Nothing else is
+     anywhere to go on this page. */
+  const navigate = (to: Record<string, string | null | undefined>, how?: 'settle' | 'back') => {
+    if (to.objectId !== undefined) {
+      const n = to.objectId ? sharedNumber(to.objectId) : null
+      if (n === null) setOpen(null)
+      else void press(cardOf(n))
+    }
+    const next: Look = { ...look }
+    let moved = false
+    for (const key of ['mode', 'group', 'sort', 'dir', 'who', 'labels', 'list'] as const) {
+      const v = to[key]
+      if (v === undefined) continue
+      if (key === 'list') next.list = v ?? null
+      else next[key] = v ?? ''
+      moved = true
+    }
+    if (!moved) return
+    setLook(next)
+    const at = addressOf(next)
+    if (at === `${location.pathname}${location.search}`) return
+    if (how === 'settle') history.replaceState(history.state, '', at)
+    else history.pushState(history.state, '', at)
   }
 
   return (
-    <div data-public-board data-page className="flex min-h-screen flex-col bg-surface text-ink">
+    <div data-public-board data-page className={`flex flex-col bg-canvas text-ink ${board ? 'h-dvh overflow-hidden' : 'min-h-screen'}`}>
       {state.at === 'locked' ? (
-        <Unlock base={base} onOpen={() => void load()} />
+        <Unlock base={base} onOpen={load} />
       ) : state.at === 'missing' || state.at === 'trouble' ? (
         <main className="mx-auto flex max-w-[720px] flex-col gap-3 px-4 pt-32 text-center">
           <h1 className="text-title font-semibold">{state.at === 'missing' ? W.notShared : W.couldntLoad}</h1>
           {state.at === 'missing' && <p className="text-md text-ink-2">{W.notSharedBody}</p>}
         </main>
       ) : board ? (
-        <main className="flex min-h-0 flex-1 flex-col pt-8">
-          <header className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-4 pb-6 sm:px-8">
-            <h1 className="text-display leading-[1.15] font-semibold" style={{ letterSpacing: '-0.02em' }}>
+        <>
+          <header className="flex flex-wrap items-center gap-3 px-4 pt-4 pb-3 sm:px-8">
+            <h1 data-public-name className="min-w-0 flex-1 truncate px-2 text-lg font-semibold">
               {board.name}
             </h1>
-            <span className="text-sm text-ink-3">{W.viewOnly}</span>
+            <span data-testid="public-board-view-only" className="rounded-full px-3 py-1 text-sm whitespace-nowrap bg-track text-ink-2">
+              {W.viewOnly}
+            </span>
           </header>
-          <div data-public-columns className="flex min-h-0 flex-1 items-start gap-4 overflow-x-auto px-4 pb-8 sm:px-8">
-            {board.lists.map((l) => {
-              const first = board.tasks.filter((t) => t.list_id === l.id)
-              const extra = state.at === 'board' ? state.more[l.id] : undefined
-              const cards = [...first, ...(extra?.tasks ?? [])]
-              const next = extra ? extra.next : l.next_cursor
-              return (
-                <section
-                  key={l.id}
-                  data-public-column={l.name}
-                  aria-label={l.name}
-                  className="flex w-[272px] shrink-0 flex-col gap-2 rounded-[var(--r-card)] p-2 bg-sunken"
-                >
-                  <h2 className="flex items-center gap-2 px-2 pt-1 text-base font-medium">
-                    <span className="min-w-px flex-1 truncate">{l.name}</span>
-                    <span className="text-sm text-ink-3 tabular-nums">{l.total}</span>
-                  </h2>
-                  {cards.length === 0 && <p className="px-2 pb-2 text-sm text-ink-3">{W.noTasks}</p>}
-                  {cards.map((c) => (
-                    <CardFace key={c.number} card={c} onAhead={() => void task(c.number)} onOpen={() => void press(c.number)} />
-                  ))}
-                  {next && (
-                    <button
-                      type="button"
-                      data-public-more
-                      onClick={() => void more(l.id, next)}
-                      className="h-8 rounded-[var(--r-tile)] px-2 text-left text-sm text-ink-2"
-                    >
-                      {W.showMore}
-                    </button>
-                  )}
-                </section>
-              )
-            })}
+          {/* The sheet a project's tasks are drawn on in the app (`ui/Project.tsx`:
+              `--chrome`, `--r-lift`, `--lift` from the window's edges), with
+              the bar the screen puts its head in — Tasks, the switch between
+              List, Board and Timeline, and View — as a board by link has it. */}
+          <div
+            data-board-sheet
+            className="flex min-h-0 flex-1 flex-col overflow-hidden bg-chrome"
+            style={{ borderRadius: 'var(--r-lift)', margin: '0 var(--lift)' }}
+          >
+            <div
+              ref={setSlot}
+              data-tool-bar
+              className="flex h-9 shrink-0 items-center justify-end gap-3 px-4 pt-4 sm:px-6"
+              style={{ boxSizing: 'content-box' }}
+            />
+            <main data-public-tasks className="mx-auto flex min-h-0 w-full flex-1 flex-col px-4 pt-3 pb-4 sm:px-6">
+              <ToolbarSlot value={slot}>
+                <Tasks
+                  projectId={projectId}
+                  projectKey={board.key}
+                  canWrite={false}
+                  canEditAny={false}
+                  canMake={false}
+                  canDelete={false}
+                  canReadActivity={false}
+                  revision={revision}
+                  openId={null}
+                  mode={look.mode}
+                  group={look.group}
+                  sort={look.sort}
+                  dir={look.dir}
+                  who={look.who}
+                  labels={look.labels}
+                  list={look.list}
+                  /* Nobody on a shared board is "me". */
+                  meId=""
+                  onNavigate={navigate}
+                />
+              </ToolbarSlot>
+            </main>
           </div>
-        </main>
+        </>
       ) : (
         <main className="flex-1" />
       )}
-      <footer className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 pt-6 pb-8 text-sm text-ink-3 sm:px-8">
+      <footer className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 px-4 py-4 text-sm text-ink-3 sm:px-8">
         <span className="ml-auto flex items-center gap-4">
           <Looks />
           <MadeBy known={state.at !== 'loading'} brand={board?.brand} />
@@ -210,55 +318,6 @@ export function PublicBoard({ token }: { token: string }) {
         </Dialog>
       )}
     </div>
-  )
-}
-
-function People({ people, size = 20 }: { people: Card['assignees']; size?: number }) {
-  return (
-    <span className="flex items-center -space-x-1">
-      {people.slice(0, 4).map((p) => (
-        <span key={`${p.name}.${p.avatar_url}`} title={p.name} className="rounded-full" style={{ boxShadow: '0 0 0 2px var(--surface)' }}>
-          <Avatar name={p.name} url={p.avatar_url} size={size} />
-        </span>
-      ))}
-    </span>
-  )
-}
-
-function CardFace({ card, onAhead, onOpen }: { card: Card; onAhead: () => void; onOpen: () => void }) {
-  const done = Boolean(card.completed_at)
-  return (
-    <button
-      type="button"
-      data-public-card={card.number}
-      onPointerEnter={onAhead}
-      onFocus={onAhead}
-      onClick={onOpen}
-      className="flex w-full flex-col gap-2 rounded-[var(--r-tile)] p-3 text-left bg-surface transition-transform active:scale-[0.99]"
-      style={{ boxShadow: '0 0 0 1px var(--line)' }}
-    >
-      <span className={`text-base ${done ? 'text-ink-3 line-through' : 'text-ink'}`}>{card.title}</span>
-      {card.labels.length > 0 && (
-        <span className="flex flex-wrap gap-1">
-          {card.labels.map((l) => (
-            <LabelChip key={l.name} label={{ ...l, id: l.name }} />
-          ))}
-        </span>
-      )}
-      {(card.due_on || card.steps > 0 || card.assignees.length > 0) && (
-        <span className="flex items-center gap-3 text-sm text-ink-3">
-          {card.due_on && <span>{W.due(day(card.due_on))}</span>}
-          {card.steps > 0 && (
-            <span aria-label={W.stepsDone(card.steps_done, card.steps)} className="tabular-nums">
-              {card.steps_done}/{card.steps}
-            </span>
-          )}
-          <span className="ml-auto">
-            <People people={card.assignees} />
-          </span>
-        </span>
-      )}
-    </button>
   )
 }
 

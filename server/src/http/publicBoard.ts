@@ -33,6 +33,8 @@ const TOKEN = /^[A-Za-z0-9_-]{24}$/
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 /** A column's page: as the app's board reads one (`columns-load.md`). */
 const PAGE = 50
+/** The most a column's page may ask for, when the page reads a whole column. */
+const MOST = 200
 /** Eight characters at least: it is all that stands between the board and anybody holding its link. */
 const PASSWORD = z.string().min(8).max(200)
 
@@ -86,11 +88,16 @@ type CardRow = {
   due_on: string | null
   starts_on: string | null
   completed_at: Date | string | null
+  priority: string | null
+  created_at: Date | string
+  decided_at: Date | string
   labels: Label[]
   assignees: Person[]
   steps: number
   steps_done: number
 }
+/* A step as a row of its own, under its card's number — migration 511. */
+type StepRow = Omit<CardRow, 'steps' | 'steps_done'> & { parent: number }
 
 const faces = (people: Person[]) => people.map((p) => ({ name: p.name, avatar_url: p.avatar_key ? faceLink(p.avatar_key) : null }))
 /* The app's ten, in its order — `web/src/ui/kit/marks.tsx`, `LIST_TINTS`. */
@@ -104,20 +111,28 @@ const tinted = (labels: Label[]) =>
     return { name: l.name, color: l.color ?? TINTS[hash % 10]! }
   })
 const when = (at: Date | string | null) => (at instanceof Date ? at.toISOString() : at)
+const at = (d: Date | string) => (d instanceof Date ? d.toISOString() : d)
 
-/* What a stranger is shown of a card: no id, no author, no votes. */
-const card = (t: CardRow) => ({
+/* What a row draws, a card's or a step's: no id, no author, no votes. Its
+   place in its column (`sort_key`, the cursor's half already), its
+   priority and its two dates are what the app's List orders and groups
+   by. */
+const row = (t: Omit<CardRow, 'steps' | 'steps_done'>) => ({
   number: t.number,
   title: t.title,
   list_id: t.list_id,
+  sort_key: t.sort_key,
   due_on: t.due_on,
   starts_on: t.starts_on,
   completed_at: when(t.completed_at),
+  priority: t.priority,
+  created_at: at(t.created_at),
+  decided_at: at(t.decided_at),
   labels: tinted(t.labels),
   assignees: faces(t.assignees),
-  steps: t.steps,
-  steps_done: t.steps_done,
 })
+const card = (t: CardRow) => ({ ...row(t), steps: t.steps, steps_done: t.steps_done })
+const step = (t: StepRow) => ({ ...row(t), parent: t.parent })
 
 /* ------------------------------------------------------- in the product */
 
@@ -249,15 +264,19 @@ publicBoards.use('/boards/*', async (c, next) => {
 })
 
 /**
- * The board: its name, its columns, the first page of each, and the
- * workspace's brand where its plan wears one. With `?list=` and
- * `cursor`, one column's next page.
+ * The board: its name, its short name and its week, its columns, the first
+ * page of each with those cards' steps, everybody on a card and every
+ * label on one, and the workspace's brand where its plan wears one. With
+ * `?list=` and `cursor`, one column's next page and its cards' steps —
+ * `limit` of them, fifty unless asked for up to two hundred, which is how
+ * the page reads a whole column when a filter needs every card.
  */
 publicBoards.get('/boards/:token', async (c) => {
   const token = c.req.param('token')
   if (!TOKEN.test(token)) return c.json(unshared, 404)
   const list = c.req.query('list')
   const cursor = c.req.query('cursor')
+  const asked = c.req.query('limit')
   let after: { key: string; number: number } | null = null
   if (list !== undefined && !UUID.test(list)) return c.json({ error: { code: 'invalid' } }, 400)
   if (cursor) {
@@ -265,45 +284,65 @@ publicBoards.get('/boards/:token', async (c) => {
     if (list === undefined || cut < 1 || !/^\d{1,9}$/.test(cursor.slice(cut + 1))) return c.json({ error: { code: 'invalid' } }, 400)
     after = { key: cursor.slice(0, cut), number: Number(cursor.slice(cut + 1)) }
   }
+  if (asked !== undefined && (list === undefined || !/^\d{1,3}$/.test(asked) || Number(asked) < 1 || Number(asked) > MOST)) {
+    return c.json({ error: { code: 'invalid' } }, 400)
+  }
+  const page = asked === undefined ? PAGE : Number(asked)
   const read = await withoutActor(async (tx) => {
     const head = await headOf(tx, token)
     if (!head) return 'unshared' as const
     if (head.password_hash && !granted(c, token, head.password_hash)) return 'locked' as const
+    /* The steps of the cards an answer draws, and of no other. */
+    const stepsOf = (cards: CardRow[]) =>
+      cards.length ? tx<StepRow[]>`select * from public_board_steps(${token}, ${cards.map((t) => t.number)}::int[])` : Promise.resolve([])
     /* One more than the page, to know whether there is a next one. */
     if (list !== undefined) {
       const rows = await tx<CardRow[]>`
-        select * from public_board_tasks(${token}, ${list}::uuid, ${after?.key ?? null}, ${after?.number ?? null}::int, ${PAGE + 1})`
-      return { page: rows }
+        select * from public_board_tasks(${token}, ${list}::uuid, ${after?.key ?? null}, ${after?.number ?? null}::int, ${page + 1})`
+      return { page: rows, steps: await stepsOf(rows.slice(0, page)) }
     }
     const lists = await tx<
-      { id: string; name: string; icon: string | null; color: string | null; finishes: boolean; total: number }[]
+      { id: string; name: string; icon: string | null; color: string | null; finishes: boolean; narrow: boolean; total: number }[]
     >`select * from public_board_lists(${token})`
     const rows = await tx<CardRow[]>`select * from public_board_tasks(${token}, null, null, null, ${PAGE + 1})`
+    const byList = new Map<string, CardRow[]>()
+    for (const r of rows) byList.set(r.list_id, [...(byList.get(r.list_id) ?? []), r])
+    const first = lists.flatMap((l) => (byList.get(l.id) ?? []).slice(0, PAGE))
+    const steps = await stepsOf(first)
+    const [about] = await tx<{ key: string; week_starts: number; weekend: number[] }[]>`select * from public_board_about(${token})`
+    const people = await tx<Person[]>`select * from public_board_people(${token})`
+    const labels = await tx<Label[]>`select * from public_board_labels(${token})`
     const brand = await brandOfBoard(tx, token)
-    return { head, lists, rows, brand }
+    return { head, lists, byList, first, steps, about, people, labels, brand }
   })
   if (read === 'unshared') return c.json(unshared, 404)
   if (read === 'locked') return c.json(locked, 401)
-  const nextOf = (rows: CardRow[]) => {
-    const last = rows[PAGE - 1]
+  const nextOf = (rows: CardRow[], size: number) => {
+    const last = rows[size - 1]
     /* The card's number, not its id: the definer finds the id at the cut. */
-    return rows.length > PAGE && last ? `${last.sort_key}|${last.number}` : null
+    return rows.length > size && last ? `${last.sort_key}|${last.number}` : null
   }
-  if ('page' in read) return c.json({ tasks: read.page.slice(0, PAGE).map(card), next_cursor: nextOf(read.page) })
-  const byList = new Map<string, CardRow[]>()
-  for (const r of read.rows) byList.set(r.list_id, [...(byList.get(r.list_id) ?? []), r])
+  if ('page' in read) {
+    return c.json({ tasks: read.page.slice(0, page).map(card), steps: read.steps.map(step), next_cursor: nextOf(read.page, page) })
+  }
   return c.json({
     name: read.head.name,
+    key: read.about?.key ?? '',
+    week: { starts: read.about?.week_starts ?? 1, weekend: read.about?.weekend ?? [6, 7] },
     lists: read.lists.map((l) => ({
       id: l.id,
       name: l.name,
       icon: l.icon,
       color: l.color,
       finishes: l.finishes,
+      narrow: l.narrow,
       total: l.total,
-      next_cursor: nextOf(byList.get(l.id) ?? []),
+      next_cursor: nextOf(read.byList.get(l.id) ?? [], PAGE),
     })),
-    tasks: read.lists.flatMap((l) => (byList.get(l.id) ?? []).slice(0, PAGE).map(card)),
+    tasks: read.first.map(card),
+    steps: read.steps.map(step),
+    people: faces(read.people),
+    labels: tinted(read.labels),
     brand: read.brand,
   })
 })
