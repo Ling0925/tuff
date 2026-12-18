@@ -14,6 +14,7 @@
 import { createContext } from 'react'
 import { stored } from './api.js'
 import { boardSays, boardSecret } from './boardApi.js'
+import { onASharedBoard } from './sharedBoard.js'
 import { TEXT_NAME, headOf } from './pasted.js'
 
 /** A file already sent, waiting to be part of what is written. */
@@ -189,6 +190,11 @@ export function uploadsTo(home: string): string {
 export const UploadInto = createContext<string | null>(null)
 
 export async function upload(projectId: string, file: File, watch?: Watch): Promise<Attached | null> {
+  /* Nothing is sent from a board read by its link: the visitor's own
+     session, if this browser has one, is not who is looking at it.
+     Uploads go round `api()`, which refuses
+     everything there, so they are refused here too. */
+  if (onASharedBoard()) return null
   const form = new FormData()
   form.append('file', file)
   /* On a board: pictures only, to the board's own route, with its secret. */
@@ -272,6 +278,7 @@ export async function upload(projectId: string, file: File, watch?: Watch): Prom
 const LONGEST = 1600
 
 export function showLater(fileId: string, file: File): void {
+  if (onASharedBoard()) return
   if (kindOf(file.type) !== 'image' || /gif|svg/.test(file.type)) return
   void copyForShowing(file)
     .then((copy) => {

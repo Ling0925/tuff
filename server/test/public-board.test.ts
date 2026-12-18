@@ -392,6 +392,56 @@ test('the board reads as the app draws it: handle, week, priority, dates, steps 
   assert.equal((await look(`/api/public/boards/${link}?limit=10`)).status, 400)
 })
 
+test('every card on the first pages has its steps, past the two hundred one read of them takes', async () => {
+  const s = await scene()
+  /* Five columns of fifty: the last column's cards come after the first two hundred. */
+  const lists: string[] = []
+  for (let i = 0; i < 5; i++)
+    lists.push((await post(`/api/projects/${s.project}/lists`, s.token, { name: `Column ${i}` })).body.id as string)
+  for (const list of lists) {
+    for (let i = 0; i < 50; i += 25) {
+      const made = await Promise.all(
+        Array.from({ length: 25 }, (_, j) => post(`/api/projects/${s.project}/tasks`, s.token, { title: `Card ${i + j}`, list_id: list })),
+      )
+      assert.ok(made.every((r) => r.status === 201))
+    }
+  }
+  const last = (await get(`/api/projects/${s.project}/tasks?list=${lists[4]}`, s.token)).body.tasks as { id: string; number: number }[]
+  const card = last.at(-1)!
+  assert.equal((await post(`/api/tasks/${card.id}/steps`, s.token, { title: 'Late step' })).status, 201)
+  const link = await share(s)
+  const board = await look(`/api/public/boards/${link}`)
+  assert.equal(board.status, 200, JSON.stringify(board.body))
+  const tasks = board.body.tasks as { number: number }[]
+  assert.equal(tasks.length, 250)
+  assert.ok(tasks.findIndex((t) => t.number === card.number) >= 201, 'the card is past the first two hundred and one')
+  assert.deepEqual(
+    (board.body.steps as { parent: number; title: string }[]).map((t) => [t.parent, t.title]),
+    [[card.number, 'Late step']],
+  )
+})
+
+test('the head’s answer kept for a crowd still stops at once when the link is turned off or locked', async () => {
+  const s = await scene()
+  await post(`/api/projects/${s.project}/tasks`, s.token, { title: 'Shown', list_id: s.todo })
+  const link = await share(s)
+  assert.equal((await look(`/api/public/boards/${link}`)).status, 200)
+  assert.equal((await look(`/api/public/boards/${link}`)).status, 200)
+  // A password on a board read a moment ago: asked for, not served from what was kept.
+  assert.equal((await put(`/api/projects/${s.project}/public/password`, s.token, { password: 'open sesame' })).status, 200)
+  assert.equal((await look(`/api/public/boards/${link}`)).status, 401)
+  assert.equal((await put(`/api/projects/${s.project}/public/password`, s.token, { password: null })).status, 200)
+  assert.equal((await look(`/api/public/boards/${link}`)).status, 200)
+  // Archived, and off: not shared, at once.
+  const owner = asTableOwner()
+  await owner`update project set archived_at = now() where id = ${s.project}`
+  assert.equal((await look(`/api/public/boards/${link}`)).status, 404)
+  await owner`update project set archived_at = null where id = ${s.project}`
+  assert.equal((await look(`/api/public/boards/${link}`)).status, 200)
+  await put(`/api/projects/${s.project}/public`, s.token, { public: false })
+  assert.equal((await look(`/api/public/boards/${link}`)).status, 404)
+})
+
 test('pictures are only the description’s own, of the project, and not sent in a room', async () => {
   const s = await scene()
   const made = await post(`/api/projects/${s.project}/tasks`, s.token, { title: 'With a picture', list_id: s.todo })

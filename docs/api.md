@@ -1864,16 +1864,22 @@ included; `password` whether one is asked.
 
 Every answer under `/api/public/boards/` is `Cache-Control: private,
 no-store`, `X-Robots-Tag: noindex` and `Referrer-Policy: no-referrer`, and
-600 a minute from one address (`429`). The reads go through definer
+600 a minute from one address and 3 000 a minute on one link from
+everywhere (`429`). The board's head answer — `GET` without `?list=` — is
+kept for thirty seconds by link and password, and served only after the
+link's row is read again: off, archived, binned or given a new password,
+it stops at once. The reads go through definer
 functions that start from the token and reach only the one project it
 opens — a shared, standing, unarchived project with `tasks` among its
 tools, in a standing workspace that is not a board's: `public_board_head`,
 `public_board_lists`, `public_board_tasks`, `public_board_steps`,
 `public_board_task`, `public_board_task_files`, `public_board_about`,
-`public_board_people`, `public_board_labels`, `public_board_brand`
-(migrations 508, 510, 511).
+`public_board_names` (the people and the labels on the board, from one
+walk of it, a card's first two hundred steps with it), `public_board_brand`
+(migrations 508, 510, 511, 512).
 None takes a project's or a workspace's id, and a column's cursor names
-the card at the cut by its number, its id looked up inside. The page is
+the card at the cut by its number, its id looked up inside among that
+column's own cards. The page is
 `/s/:token`.
 
 ## The five entities

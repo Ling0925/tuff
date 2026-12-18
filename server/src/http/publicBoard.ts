@@ -35,6 +35,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const PAGE = 50
 /** The most a column's page may ask for, when the page reads a whole column. */
 const MOST = 200
+/** The cards whose steps one read of `public_board_steps` takes: it cuts at two hundred and one. */
+const STEPS_OF = 200
 /** Eight characters at least: it is all that stands between the board and anybody holding its link. */
 const PASSWORD = z.string().min(8).max(200)
 
@@ -250,6 +252,8 @@ type Head = { project_id: string; workspace_id: string; name: string; password_h
 const headOf = async (tx: Tx, token: string): Promise<Head | null> =>
   (await tx<Head[]>`select * from public_board_head(${token})`)[0] ?? null
 
+const busy = { error: { code: 'rate_limited', message: 'Too many requests. Try again in a minute.' } } as const
+
 publicBoards.use('/boards/*', async (c, next) => {
   /* Read by whoever has the link, never kept by a shared cache: turned
      off, it has to stop at once. */
@@ -257,11 +261,64 @@ publicBoards.use('/boards/*', async (c, next) => {
   c.header('x-robots-tag', 'noindex')
   /* A wall that reads it every minute is one reader; this is far past
      that and short of a flood. */
-  if (!(await spendOn(`ipboard:${clientOf(c)}`, 600, 60))) {
-    return c.json({ error: { code: 'rate_limited', message: 'Too many requests. Try again in a minute.' } }, 429)
-  }
+  if (!(await spendOn(`ipboard:${clientOf(c)}`, 600, 60))) return c.json(busy, 429)
+  /* And one link, from however many addresses: a board posted somewhere
+     busy is read by a crowd, which the head's answer kept below serves
+     for next to nothing; a flood from many places is stopped here. By the
+     link's hash, which is no secret in the counters' table. */
+  const link = /\/boards\/([A-Za-z0-9_-]{24})(?:\/|$)/.exec(c.req.path)?.[1]
+  if (link && !(await spendOn(`board:${hashToken(link).slice(0, 22)}`, PER_LINK, 60))) return c.json(busy, 429)
   await next()
 })
+
+/** Reads of one link a minute, from everywhere together. */
+const PER_LINK = 3000
+
+/*
+ * The head's answer — a board's columns, first pages, people and labels —
+ * kept for half a minute, by link and by the password it was read under.
+ *
+ * It is the one read a crowd makes all at once, and the costliest: it
+ * counts every column and walks the whole board for its names. The link's
+ * row is still read on every request before anything kept is served, so
+ * turning sharing off, archiving the project or binning it stops the
+ * board at once; a new password is a new key, so nothing read under the
+ * old one is served to a grant for the new. What is kept is at most half
+ * a minute behind, and the page reads itself every minute.
+ */
+type Kept = { until: number; body: unknown }
+const kept = new Map<string, Kept>()
+let keepFor = 30_000
+/** The most links' answers kept at once: the oldest goes first. */
+const KEPT_MOST = 500
+
+/** For the tests: how long a head's answer is kept, `0` for not at all. */
+export function keepBoardHeadsFor(ms: number): void {
+  keepFor = ms
+  kept.clear()
+}
+
+function keep(key: string, body: unknown): void {
+  if (!keepFor) return
+  kept.delete(key)
+  kept.set(key, { until: Date.now() + keepFor, body })
+  while (kept.size > KEPT_MOST) kept.delete(kept.keys().next().value!)
+}
+
+function keptFor(key: string): unknown {
+  const k = kept.get(key)
+  if (!k) return undefined
+  if (k.until <= Date.now()) {
+    kept.delete(key)
+    return undefined
+  }
+  return k.body
+}
+
+/** A link's kept answers, forgotten — when it reads as not shared. */
+function forget(token: string): void {
+  for (const key of kept.keys()) if (key.startsWith(`${token}:`)) kept.delete(key)
+}
 
 /**
  * The board: its name, its short name and its week, its columns, the first
@@ -292,9 +349,21 @@ publicBoards.get('/boards/:token', async (c) => {
     const head = await headOf(tx, token)
     if (!head) return 'unshared' as const
     if (head.password_hash && !granted(c, token, head.password_hash)) return 'locked' as const
-    /* The steps of the cards an answer draws, and of no other. */
-    const stepsOf = (cards: CardRow[]) =>
-      cards.length ? tx<StepRow[]>`select * from public_board_steps(${token}, ${cards.map((t) => t.number)}::int[])` : Promise.resolve([])
+    const key = `${token}:${head.password_hash ?? ''}`
+    if (list === undefined) {
+      const had = keptFor(key)
+      if (had !== undefined) return { kept: had }
+    }
+    /* The steps of the cards an answer draws, and of no other — two
+       hundred cards a read, as the definer takes them. */
+    const stepsOf = async (cards: CardRow[]) => {
+      const all: StepRow[] = []
+      for (let i = 0; i < cards.length; i += STEPS_OF) {
+        const numbers = cards.slice(i, i + STEPS_OF).map((t) => t.number)
+        all.push(...(await tx<StepRow[]>`select * from public_board_steps(${token}, ${numbers}::int[])`))
+      }
+      return all
+    }
     /* One more than the page, to know whether there is a next one. */
     if (list !== undefined) {
       const rows = await tx<CardRow[]>`
@@ -310,13 +379,20 @@ publicBoards.get('/boards/:token', async (c) => {
     const first = lists.flatMap((l) => (byList.get(l.id) ?? []).slice(0, PAGE))
     const steps = await stepsOf(first)
     const [about] = await tx<{ key: string; week_starts: number; weekend: number[] }[]>`select * from public_board_about(${token})`
-    const people = await tx<Person[]>`select * from public_board_people(${token})`
-    const labels = await tx<Label[]>`select * from public_board_labels(${token})`
+    /* Everybody and every label on the board, from one walk of it. */
+    const names = await tx<(Person & Label & { kind: 'person' | 'label'; ord: number })[]>`
+      select * from public_board_names(${token})`
+    const people = names.filter((n) => n.kind === 'person').sort((a, b) => a.ord - b.ord)
+    const labels = names.filter((n) => n.kind === 'label').sort((a, b) => a.ord - b.ord)
     const brand = await brandOfBoard(tx, token)
-    return { head, lists, byList, first, steps, about, people, labels, brand }
+    return { key, head, lists, byList, first, steps, about, people, labels, brand }
   })
-  if (read === 'unshared') return c.json(unshared, 404)
+  if (read === 'unshared') {
+    forget(token)
+    return c.json(unshared, 404)
+  }
   if (read === 'locked') return c.json(locked, 401)
+  if ('kept' in read) return c.json(read.kept as Record<string, unknown>)
   const nextOf = (rows: CardRow[], size: number) => {
     const last = rows[size - 1]
     /* The card's number, not its id: the definer finds the id at the cut. */
@@ -325,7 +401,7 @@ publicBoards.get('/boards/:token', async (c) => {
   if ('page' in read) {
     return c.json({ tasks: read.page.slice(0, page).map(card), steps: read.steps.map(step), next_cursor: nextOf(read.page, page) })
   }
-  return c.json({
+  const answer = {
     name: read.head.name,
     key: read.about?.key ?? '',
     week: { starts: read.about?.week_starts ?? 1, weekend: read.about?.weekend ?? [6, 7] },
@@ -344,7 +420,9 @@ publicBoards.get('/boards/:token', async (c) => {
     people: faces(read.people),
     labels: tinted(read.labels),
     brand: read.brand,
-  })
+  }
+  keep(read.key, answer)
+  return c.json(answer)
 })
 
 /**

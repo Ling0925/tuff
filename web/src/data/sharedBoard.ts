@@ -180,9 +180,25 @@ async function page(list: string, cursor: string, limit: number): Promise<Public
   return get<PublicBoardPage>(`?${q}`)
 }
 
-/** Every card and step, each column read to its end two hundred at a time —
-    what a filter or an order needs. */
-async function whole(): Promise<Task[]> {
+/**
+ * Every card and step, each column read to its end two hundred at a time —
+ * what a filter, an order or a grouping other than by list needs. The
+ * screen asks for it only then (`useTaskData`'s `byList`): the Board, the
+ * Timeline and the List by list read each column's head and page on as
+ * somebody scrolls. One walk at a time: a second ask while one is under
+ * way is answered by it.
+ */
+let walking: Promise<Task[]> | null = null
+function whole(): Promise<Task[]> {
+  if (walking) return walking
+  const going = walk().finally(() => {
+    if (walking === going) walking = null
+  })
+  walking = going
+  return going
+}
+
+async function walk(): Promise<Task[]> {
   const board = await sharedHead()
   const rows = sharedTasks(board.tasks, board.steps)
   for (const l of board.lists) {
@@ -252,6 +268,7 @@ export function onSharedBoard(token: string, projectId: string, tell: (said: Sha
 }
 export function offSharedBoard(): void {
   shared = null
+  walking = null
   keepApart(null)
 }
 /** Where a card's window is read ahead. */

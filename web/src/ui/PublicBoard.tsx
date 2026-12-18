@@ -45,6 +45,8 @@ import { Tasks } from './Tasks.jsx'
  */
 
 const LIVE_EVERY = 60_000
+/** The least time between two reads the page starts itself. */
+const AGAIN_AFTER = 10_000
 
 type State = { at: 'loading' } | { at: 'missing' } | { at: 'locked' } | { at: 'trouble' } | { at: 'board'; board: Board }
 
@@ -133,9 +135,15 @@ export function PublicBoard({ token }: { token: string }) {
   const load = useCallback(() => {
     void sharedHead(0).catch(() => setState((s) => (s.at === 'board' || s.at === 'locked' || s.at === 'missing' ? s : { at: 'trouble' })))
   }, [])
-  /* Again, while the board is on the screen: the screen reads itself. */
+  /* Again, while the board is on the screen: the screen reads itself.
+     Never in a tab nobody is looking at, and once for a return — coming
+     back to a tab is a focus and a change of visibility together, and a
+     minute's tick may land beside them. */
+  const lastRead = useRef(Date.now())
   const again = useCallback(() => {
     if (document.visibilityState !== 'visible') return
+    if (Date.now() - lastRead.current < AGAIN_AFTER) return
+    lastRead.current = Date.now()
     if (state.at === 'board') setRevision((r) => r + 1)
     else if (state.at === 'trouble') load()
   }, [state.at, load])
