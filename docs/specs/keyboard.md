@@ -41,6 +41,10 @@ tabs are drawn: by default `1` Tasks, `2` Chat, `3` Calendar, `4` Files,
 has no hole in its keyboard and nobody learns a different number per
 project. A project carried into another order has its keys in that order, the moment the drag lets go.
 
+**0 opens the project's home**, while the project has it on:
+the key before the tabs, so turning the home on moves
+none of theirs. With the home off `0` does nothing.
+
 **Inside an open menu the digits pick**, which they have always done. The
 two never meet: the tab shortcut stands down while any row menu is open,
 the same way it stands down for a field, for anything editable, and for a

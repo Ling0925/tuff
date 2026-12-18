@@ -942,9 +942,9 @@ tuffImport.post('/import/tuff/project', async (c) => {
     const weekend = [...new Set(p.weekend)].filter((d) => d >= 1 && d <= 7).sort()
     const insert = (slug: string | null, key: string | null, sp: Tx = tx) => sp`
       insert into project (id, workspace_id, name, description, tools, key, slug, mark_icon, mark_tint, import_id, imported_from,
-                           tool_order, calendar, several_assignees, week_starts, weekend)
+                           tool_order, calendar, home, several_assignees, week_starts, weekend)
       values (${projectId}, ${ctx.workspaceId}, ${p.name}, ${p.description}, ${tools}::tool_kind[], ${key}, ${slug},
-              ${markIcon}, ${markTint}, ${it.id}, ${from}, ${order}::text[], ${p.calendar}, ${p.several_assignees},
+              ${markIcon}, ${markTint}, ${it.id}, ${from}, ${order}::text[], ${p.calendar}, ${p.home}, ${p.several_assignees},
               ${p.week_starts}, ${weekend.length < 7 ? weekend : [6, 7]}::smallint[])`
     /* Its address and its key when they are free — the address first, it is
        what a link carries. The database sees every project, this person may

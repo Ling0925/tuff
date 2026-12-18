@@ -141,6 +141,8 @@ export const VERBS: Words<typeof en.VERBS> = {
   clearedProjectBody: 'borró la descripción del proyecto',
   severalOn: 'permitió varias personas en una tarea',
   severalOff: 'limitó las tareas a un solo responsable',
+  homeOn: 'activó el inicio del proyecto',
+  homeOff: 'desactivó el inicio del proyecto',
   changedWeek: 'cambió la semana del proyecto',
   restoredVersion: 'restauró una versión anterior de',
   madeFolder: 'creó la carpeta',

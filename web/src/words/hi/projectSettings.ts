@@ -91,6 +91,8 @@ export const PROJECT_SETTINGS: Words<typeof en.PROJECT_SETTINGS> = {
   weekendHint: 'कैलेंडर और टाइमलाइन में छुट्टी के तौर पर दिखाए जाने वाले दिन।',
   severalOn: 'एक टास्क पर कई लोग',
   severalHint: 'आप एक टास्क एक से ज़्यादा लोगों को असाइन कर सकते हैं।',
+  homeOn: 'प्रोजेक्ट होम',
+  homeHint: 'प्रोजेक्ट को ऐसे पेज पर खोलता है जिसमें हर टूल का एक कार्ड होता है।',
   makeACopy: 'कॉपी बनाएं',
   copy: 'कॉपी करें',
   copyOf: (name: string) => `${name} की कॉपी`,

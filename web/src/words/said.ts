@@ -159,6 +159,9 @@ export const VERBS = say('said', 'VERBS', {
   /* Several people on a task, or one. */
   severalOn: 'allowed several people on a task',
   severalOff: 'limited tasks to one assignee',
+  /* A project's home turned on or off. */
+  homeOn: 'turned on the project home',
+  homeOff: 'turned off the project home',
   /* The day the project's week starts on, or its weekend. */
   changedWeek: 'changed the project’s week',
   /* An earlier version put back. */

@@ -148,6 +148,8 @@ export const VERBS: Words<typeof en.VERBS> = {
   clearedProjectBody: 'プロジェクトの説明をクリア',
   severalOn: 'タスクに複数の担当者を許可',
   severalOff: 'タスクの担当者を1人に制限',
+  homeOn: 'プロジェクトのホームをオンにしました',
+  homeOff: 'プロジェクトのホームをオフにしました',
   changedWeek: 'プロジェクトの週の設定を変更',
   restoredVersion: '以前のバージョンを復元：',
   madeFolder: 'フォルダを作成：',

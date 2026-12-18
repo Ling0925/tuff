@@ -144,6 +144,8 @@ export const VERBS: Words<typeof en.VERBS> = {
   clearedProjectBody: '清除了项目描述',
   severalOn: '允许一个任务有多位负责人',
   severalOff: '将任务限制为一位负责人',
+  homeOn: '开启了项目主页',
+  homeOff: '关闭了项目主页',
   changedWeek: '更改了项目的周设置',
   restoredVersion: '恢复了早期版本：',
   madeFolder: '创建了文件夹',

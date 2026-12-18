@@ -1094,18 +1094,19 @@ and null at `0.0.0`. Null once an owner dismisses it
 
 | Method | Path | Action |
 | --- | --- | --- |
-| GET | `/api/projects` | membership; cursor paged; each row carries `can` for that project, `sample`, `several_assignees`, `week_starts`, `weekend`, `calendar` and `tool_order` |
+| GET | `/api/projects` | membership; cursor paged; each row carries `can` for that project, `sample`, `several_assignees`, `week_starts`, `weekend`, `calendar`, `tool_order` and `home` |
 | POST | `/api/projects` | `project.create`; `template?: launch \| client \| sprint` makes its first tasks too — on the maker, the first in Todo and the rest in Backlog, subscribed — its document, and its mark; one feed line, the project's. `mark_icon?`, `mark_tint?` set the mark it is made with, over the template's. The plans are `PROJECT_TEMPLATES` in `shared-schema`. `tools?` (the four kinds) and `calendar?` (on when absent) say which tools it starts with; `400` when they leave it none of the five |
 | POST | `/api/projects/sample` | `project.create`, never through a token; a sample to look around in — `201` made, its maker holding every right on it, or `200` and the workspace's existing one with the asker put on it holding the ordinary two (`join_sample`, migration 322). One per workspace. Nothing in it is on anybody, it is left out of `/api/my/tasks`, and making it writes no feed lines, notifications or subscriptions |
 | DELETE | `/api/projects/:id/sample` | on the project, never through a token, never on a workspace's own domain (`403 not_on_a_host`); the sample out for good at once, through `purge_project_rows` like Delete for good (`drop_sample`) — `404` for a project that is not one. A sample never has a repository to take with it: `PUT /api/projects/:id/github` refuses one |
-| GET | `/api/projects/:id` | membership; returns `can` — what the caller may do **in this project**, which `/api/me` cannot answer — `several_assignees`, `week_starts`, `weekend`, `calendar`, `tool_order`, `for_agents`, the project's instructions for agents: `{ id, number, name }` of the first written document marked so, or `null` (absent from a server before migration 310), and `agent_skills`, the others in the order they were marked: `[{ id, number, name, about }]`, `about` the document's opening words (160 characters, as `excerpt_of` cuts a task's) or `null` (absent from a server before migration 390) |
-| PATCH | `/api/projects/:id` | `project.tools` — the settings right (`manage`), or the owner — for every field: the name, the description, the tools (`tools`, possibly empty, and `calendar`; `400` when they would leave none of the five), the mark, `several_assignees`, `week_starts`, `weekend` (`400` for a day out of 1–7, a weekend day twice, or seven of them) and `tool_order` (all five, each once; `400` otherwise); never an agent (`403`). `tool_order` is never taken through a token, an import or GitHub (`403`), even a person's. `404` for a project the caller cannot see, before any right is asked. A person's token may, when its person holds the right. It asked only membership for all but the tools, so anybody on the project, an agent included, could rename it from a token |
+| GET | `/api/projects/:id` | membership; returns `can` — what the caller may do **in this project**, which `/api/me` cannot answer — `several_assignees`, `week_starts`, `weekend`, `calendar`, `tool_order`, `home`, `for_agents`, the project's instructions for agents: `{ id, number, name }` of the first written document marked so, or `null` (absent from a server before migration 310), and `agent_skills`, the others in the order they were marked: `[{ id, number, name, about }]`, `about` the document's opening words (160 characters, as `excerpt_of` cuts a task's) or `null` (absent from a server before migration 390) |
+| PATCH | `/api/projects/:id` | `project.tools` — the settings right (`manage`), or the owner — for every field: the name, the description, the tools (`tools`, possibly empty, and `calendar`; `400` when they would leave none of the five), the mark, `several_assignees`, `home`, `week_starts`, `weekend` (`400` for a day out of 1–7, a weekend day twice, or seven of them) and `tool_order` (all five, each once; `400` otherwise); never an agent (`403`). `tool_order` is never taken through a token, an import or GitHub (`403`), even a person's. `404` for a project the caller cannot see, before any right is asked. A person's token may, when its person holds the right. It asked only membership for all but the tools, so anybody on the project, an agent included, could rename it from a token |
 | POST | `/api/projects/:id/archive` | `project.archive` |
 | GET | `/api/projects/:id/members` | membership; `{ members: PersonInProject[] }`, people first, agents after; each with `joined` — whether they are in the workspace and have joined it (`membership.joined_at`), which is whom a task may be given to and an event may name: somebody put on the project who never joined, or has left, is listed with `false` and refused by both (`assigneesBelong`); an agent carries `agent: true`, `active_at`, `status` and `connected_by_name` — whose agent it is, the name of whoever connected it (null when not known), which the panel choosing a document's people says under its name — and `takes_work_from`, `chosen_others` and `may_give_work`, as in `/api/people`, and `wakeable`: whether Tuff can start it when it is given work — true for one reached by runner or webhook (a routine is a webhook), false for one reached through MCP alone, which comes for its work; the task's screen says so beside a schedule; and `can_try`, true or absent: a trial can be started for it — reached by runner, its runner's last hello saying `trial` for the CLI it runs |
 | POST | `/api/projects/:id/members` | `project.member.add`, from people already in the workspace; `rights` defaults to what joining grants; never through a token (`403`) — who is on a project is a person's decision, as taking them off is (`NEVER_VIA_MCP`) |
 | PATCH | `/api/projects/:id/members/:actorId` | whoever runs it; `{ rights }` — never on yourself or an owner |
 | DELETE | `/api/projects/:id/members/:actorId` | `project.member.remove` — the owner (on the project or not) and whoever runs it; never through a token or by an agent. `403 forbidden` without it; `404` when nobody was taken off — somebody not on the project, or a project that is not there. A member who may add and does not run the project is refused, not answered `200` with nobody removed. **With your own id it is leaving**: `project.leave`, anybody on the project's list of people, holding nothing there; never through a token or by an agent; the feed says `project.leave`. The row's policy says the same (`pm_leave`, and `pm_leave_only`, which lets the leaver change nothing but when their row ended — migration 182) |
 | GET | `/api/projects/:id/at/:number` | membership; what that number is in this project: `{ id, kind }`; `?kind=` picks the counter |
+| GET | `/api/projects/:id/home` | membership; `ProjectHome`, everything a project's home draws in one read — below, "A project's home" |
 
 **`project.key`** is what a sentence calls it: two to five upper-case
 letters, unique in its workspace, made by a trigger from the same name —
@@ -1730,6 +1731,51 @@ keeps its place (a check in the database). The project's, the same for
 everybody; set by whoever holds `project.tools`, never through a token.
 Changing it is a `project.update` line with `meta.tool_order`, the new
 order. Copied with the project. The apps do not follow it yet.
+
+### A project's home
+
+**`project.home`**, a boolean, `false` for every project, those made before
+it included — whether the project opens on its home, a page of cards, one
+per tool that is on, instead of its first tool (migration 509). A flag beside `tools`, as `calendar` is. The
+project's, the same for everybody; set through `PATCH /api/projects/:id` by
+whoever holds `project.tools`, a person's token included. Changing it is a
+`project.update` line with `meta.home`, the new value. Copied with the
+project, and carried by a workspace's export and import. Optional in
+`ProjectInList`, read as off when absent. The apps do not draw the home yet.
+
+**`GET /api/projects/:id/home?from=&to=`** → `ProjectHome`: what the home
+draws, in one read, under the reader's own row-level security. `from` and
+`to` are days (`YYYY-MM-DD`, at most a hundred days apart, `400` otherwise)
+— the reader's own month, which the small calendar draws; six weeks
+around today in UTC when both are absent. Answered whether or not the home
+is on. `404` for a project the reader cannot see, or not an id. A part is
+`null` when its tool is off; every part is bounded:
+
+- `faces` — up to six people who did something in the project in the last
+  thirty days, the latest first, from its Activity: `[{ id, name,
+  avatar_url }]`; empty unless the reader holds `activity.read`.
+- `tasks` — `{ lists, next }`: up to eight lists in their order, each
+  `{ id, name, icon, color, finishes, tasks }` with how many open
+  top-level tasks are in it, and the next five open top-level tasks, the soonest due first and then
+  the newest undated: `{ id, number, title, list_id, due_on, assignee_ids }`.
+- `messages` — `{ room, messages }`: the project's first room as the reader
+  sees it (`{ id, name }`, or `null`), and its five newest lines as the
+  room draws them — replies only when also said in the room, nothing
+  deleted: `{ id, author_id, author_name, author_avatar_url, excerpt,
+  created_at }`, `excerpt` as `excerpt_of` cuts it, `null` for a message
+  with no words.
+- `calendar` — `{ due, events }`, `null` when the Calendar is off: the days
+  between `from` and `to` with open top-level tasks due, `[{ day, tasks }]`
+  (empty without Tasks), and up to twenty events on those days as
+  `GET /api/projects/:id/events` gives them, `EventInList` with their
+  `occurrences`.
+- `files` — six rows of the top level, folders first, then pinned, then
+  the latest changed: `{ id, number, name, kind, content_type, mark_icon,
+  mark_tint, updated_at }`, `kind` one of `folder`, `document`, `upload`,
+  `link`. A document the reader may not open is not among them.
+- `posts` — the three newest published announcements, never a draft:
+  `{ id, number, title, excerpt, author_id, author_name,
+  author_avatar_url, created_at }`.
 
 ### Several people on a task
 
@@ -3431,7 +3477,7 @@ withheld by a screen; it is not there.
 It also carries `meta`, which is what the change was: `moved_to` and
 `moved_from` for a task that went somewhere, `given_to` or `taken_off`, `due`,
 `renamed` and `was`, the `tools` a project now has (the Calendar among
-them as `calendar`), its new `tool_order`. **Names as they were at
+them as `calendar`), its new `tool_order`, its `home` turned on or off. **Names as they were at
 the time**, written where the change is made — the log is immutable and read
 months later, and a list renamed since would turn an entry into a blank.
 

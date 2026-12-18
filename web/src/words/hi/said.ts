@@ -152,6 +152,8 @@ export const VERBS: Words<typeof en.VERBS> = {
   clearedProjectBody: 'ने प्रोजेक्ट का ब्योरा हटाया',
   severalOn: 'ने एक टास्क पर कई लोगों को अनुमति दी',
   severalOff: 'ने टास्क को एक ज़िम्मेदार तक सीमित किया',
+  homeOn: 'ने प्रोजेक्ट होम चालू किया',
+  homeOff: 'ने प्रोजेक्ट होम बंद किया',
   changedWeek: 'ने प्रोजेक्ट का हफ़्ता बदला',
   restoredVersion: 'ने पुराना वर्शन वापस लाया:',
   madeFolder: 'ने फ़ोल्डर बनाया:',

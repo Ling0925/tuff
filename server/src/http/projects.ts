@@ -78,7 +78,7 @@ projects.get('/projects', async (c) => {
     ctx.workspaceId,
     (tx) =>
       tx<{ id: string; name: string; created_at: string; icon_key: string | null; cursor_at: string }[]>`
-      select p.id, p.slug, p.key, p.name, p.description, p.tools, p.calendar, p.tool_order, p.archived_at, p.sample,
+      select p.id, p.slug, p.key, p.name, p.description, p.tools, p.calendar, p.tool_order, p.home, p.archived_at, p.sample,
              p.several_assignees, p.week_starts, p.weekend, p.created_at, p.icon_key, p.mark_icon, p.mark_tint, sp.sort_key,
              to_char(p.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as cursor_at
       from project p
@@ -697,7 +697,7 @@ projects.get('/projects/:id', async (c) => {
   const id = c.req.param('id')
   const row = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
     const [p] = await tx`
-      select id, slug, key, name, description, tools, calendar, tool_order, archived_at, sample, several_assignees, week_starts, weekend, created_at,
+      select id, slug, key, name, description, tools, calendar, tool_order, home, archived_at, sample, several_assignees, week_starts, weekend, created_at,
              /* Its instructions for agents and its skills, read as the
                 asker reads any document of the project: the first, and
                 the others in order. */
@@ -738,6 +738,8 @@ projects.patch('/projects/:id', async (c) => {
         .length(5)
         .refine((t) => new Set(t).size === 5)
         .optional(),
+      /* Whether it opens on its home. */
+      home: z.boolean().optional(),
       /* What the mark looks like. */
       mark_icon: MarkIcon.nullish(),
       mark_tint: MarkTint.nullish(),
@@ -783,6 +785,7 @@ projects.patch('/projects/:id', async (c) => {
         tools: string[]
         calendar: boolean
         tool_order: string[] | null
+        home: boolean
         mark_icon: string | null
         mark_tint: number | null
         several_assignees: boolean
@@ -790,7 +793,7 @@ projects.patch('/projects/:id', async (c) => {
         weekend: number[]
       }[]
     >`
-      select name, description, tools, calendar, tool_order, mark_icon, mark_tint, several_assignees, week_starts, weekend from project
+      select name, description, tools, calendar, tool_order, home, mark_icon, mark_tint, several_assignees, week_starts, weekend from project
       where id = ${id} and deleted_at is null`
     /* At least one of the five, as it will be. */
     if (was && (body.data.tools ?? was.tools).length === 0 && !(body.data.calendar ?? was.calendar)) return 'no_tools' as const
@@ -801,6 +804,7 @@ projects.patch('/projects/:id', async (c) => {
         tools = coalesce(${body.data.tools ?? null}::tool_kind[], tools),
         calendar = coalesce(${body.data.calendar ?? null}::boolean, calendar),
         tool_order = coalesce(${body.data.tool_order ?? null}::text[], tool_order),
+        home = coalesce(${body.data.home ?? null}::boolean, home),
         mark_icon = ${setsIcon ? (body.data.mark_icon ?? null) : tx`mark_icon`},
         mark_tint = ${setsTint ? (body.data.mark_tint ?? null) : tx`mark_tint`},
         several_assignees = coalesce(${body.data.several_assignees ?? null}::boolean, several_assignees),
@@ -832,6 +836,10 @@ projects.patch('/projects/:id', async (c) => {
     /* The tools' new order, when it moved. */
     if (body.data.tool_order && was && body.data.tool_order.join() !== (was.tool_order ?? []).join()) {
       meta.tool_order = body.data.tool_order
+    }
+    /* Its home turned on or off, and only if it moved. */
+    if (body.data.home !== undefined && was && body.data.home !== was.home) {
+      meta.home = body.data.home
     }
     /* Which half of the mark moved, and only if it did: picking the colour
        it already was is not a change. */

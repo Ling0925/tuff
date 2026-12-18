@@ -143,6 +143,8 @@ export const VERBS: Words<typeof en.VERBS> = {
   clearedProjectBody: 'մաքրեց նախագծի նկարագրությունը',
   severalOn: 'թույլատրեց մի քանի մարդ մեկ առաջադրանքում',
   severalOff: 'սահմանափակեց առաջադրանքները մեկ պատասխանատուով',
+  homeOn: 'միացրեց նախագծի գլխավոր էջը',
+  homeOff: 'անջատեց նախագծի գլխավոր էջը',
   changedWeek: 'փոխեց նախագծի շաբաթը',
   restoredVersion: 'վերականգնեց նախկին տարբերակը՝',
   madeFolder: 'ստեղծեց թղթապանակը՝',

@@ -97,6 +97,8 @@ export const Project = z.object({
   tools: z.array(z.enum(['posts', 'tasks', 'files', 'messages'])).max(4),
   tool_order: z.array(z.string().max(20)).max(5).nullable().default(null),
   calendar: z.boolean().default(true),
+  /** Whether it opens on its home. */
+  home: z.boolean().default(false),
   several_assignees: z.boolean().default(false),
   week_starts: z.number().int().min(1).max(7).default(1),
   weekend: z.array(z.number().int().min(1).max(7)).max(7).default([6, 7]),

@@ -193,6 +193,7 @@ export function Sidebar({
   onLeave,
   view,
   project,
+  onHome = false,
   room,
   projects,
   rooms,
@@ -225,6 +226,8 @@ export function Sidebar({
 }: {
   view: View
   project: string | null
+  /** The open project's home is on the screen. */
+  onHome?: boolean
   /** The room on the screen, from the column or a project's Chat tab. */
   room: string | null
   projects: Project[]
@@ -629,8 +632,9 @@ export function Sidebar({
                   label={p.name}
                   /* Lit while it is the open project — unless its tools are
                      folded under it, where the lit tool says where you are
-                     and a second lit row above it said it twice. */
-                  on={view === 'projects' && project === p.id && !(wide && toolsHere)}
+                     and a second lit row above it said it twice. On its
+                     home no tool is lit, and the row is where you are. */
+                  on={view === 'projects' && project === p.id && (!(wide && toolsHere) || onHome)}
                   onClick={() => leaving(onProject)(p.id)}
                   onNear={() => onProjectNear(p.id)}
                 />

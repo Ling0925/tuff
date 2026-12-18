@@ -192,14 +192,9 @@ export function toolsNav({
               {/* A row's height, not a band of its own: the column beside this one
             starts with a row, and a head eight pixels taller puts the two
             columns' first lines apart by four. */}
-              <div
-                /* A gap under the name, where two pixels separate one tab from
-             the next. The column's own gap is the spacing between rows in a
-             list, and the heading is not one of them — with it the name sat
-             on the tabs as though it were the first of them. */
-                className="mb-2 flex items-center gap-2 pl-3"
-                style={{ height: 'var(--row-h)' }}
-              >
+              {/* With the project's home on, the name is the way to it, lit
+            while it is open. */}
+              <Head home={project.home === true} on={shown === 'home'} onHome={() => onNavigate({ tool: 'home', objectId: null })}>
                 <ProjectMark {...markOf(project)} size={20} />
                 {/*
             The name and nothing behind it. It opened a menu that held one
@@ -210,7 +205,7 @@ export function toolsNav({
                 <h1 className="min-w-0 flex-1 truncate text-xl font-medium text-ink" style={{ letterSpacing: 'var(--track-title)' }}>
                   {project.name}
                 </h1>
-              </div>
+              </Head>
 
               {/* Only for somebody who may read it: a tab that answers 403 is a
             door painted on a wall. */}
@@ -396,5 +391,37 @@ export function toolsNav({
           )}
       </>
     )
+  )
+}
+
+/**
+ * The column's head: the project's mark and name. A gap under it, where two
+ * pixels separate one tab from the next — the column's own gap is the
+ * spacing between rows in a list, and the heading is not one of them; with
+ * it the name sat on the tabs as though it were the first of them.
+ *
+ * A press to the project's home when that is on, lit while the home is
+ * open.
+ */
+function Head({ home, on, onHome, children }: { home: boolean; on: boolean; onHome: () => void; children: React.ReactNode }) {
+  if (!home)
+    return (
+      <div className="mb-2 flex items-center gap-2 pl-3" style={{ height: 'var(--row-h)' }}>
+        {children}
+      </div>
+    )
+  /* The sidebar's own row, so it lights and presses as the tabs under it do. */
+  return (
+    <div className="mb-2">
+      <Row
+        selected={on}
+        onClick={onHome}
+        data-testid="column-home"
+        aria-current={on ? 'page' : undefined}
+        className="group relative flex w-full shrink-0 items-center gap-2 rounded-[var(--r-tile)] pr-2 pl-3 text-left"
+      >
+        {children}
+      </Row>
+    </div>
   )
 }

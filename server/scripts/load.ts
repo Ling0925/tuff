@@ -646,6 +646,9 @@ const budget: [string, number, () => Promise<unknown>][] = [
   ['My tasks: a month of mine by days', 200, asked(`/my/tasks?from=${dayIso(-35)}&to=${dayIso(6)}&limit=500`)],
   ['project screen: its first page of tasks', 200, asked(`/projects/${big}/tasks`)],
   ['project screen: its lists', 200, asked(`/projects/${big}/lists`)],
+  /* A project's home: every card in one read, on ten thousand tasks and a
+     room of a million messages. */
+  ['project home: every card in one read', 200, asked(`/projects/${big}/home`)],
   /* The board reads every page with each card's picture, five hundred at a
      time. */
   ['board: five hundred tasks with their pictures', 200, asked(`/projects/${big}/tasks?pictures=1&limit=500`)],

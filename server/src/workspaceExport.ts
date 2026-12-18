@@ -380,6 +380,7 @@ async function write(job: Job, zip: ZipWriter): Promise<{ counts: Record<string,
         tools: string[]
         tool_order: string[] | null
         calendar: boolean
+        home: boolean
         several_assignees: boolean
         week_starts: number
         weekend: number[]
@@ -389,7 +390,7 @@ async function write(job: Job, zip: ZipWriter): Promise<{ counts: Record<string,
       }[]
     >`
     select id, name, key, slug::text as slug, description, tools::text[] as tools, tool_order::text[] as tool_order,
-           calendar, several_assignees, week_starts, weekend::int[] as weekend, archived_at, mark_icon, mark_tint
+           calendar, home, several_assignees, week_starts, weekend::int[] as weekend, archived_at, mark_icon, mark_tint
     from project where workspace_id = ${job.workspace_id} and deleted_at is null
     order by created_at, id`,
   )
@@ -439,6 +440,7 @@ async function write(job: Job, zip: ZipWriter): Promise<{ counts: Record<string,
         tools: p.tools,
         tool_order: p.tool_order,
         calendar: p.calendar,
+        home: p.home,
         several_assignees: p.several_assignees,
         week_starts: p.week_starts,
         weekend: p.weekend,

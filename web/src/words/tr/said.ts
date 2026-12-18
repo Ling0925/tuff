@@ -144,6 +144,8 @@ export const VERBS: Words<typeof en.VERBS> = {
   clearedProjectBody: 'proje açıklamasını temizledi',
   severalOn: 'bir görevde birden fazla kişiye izin verdi',
   severalOff: 'görevleri tek atanan kişiyle sınırladı',
+  homeOn: 'proje ana sayfasını açtı',
+  homeOff: 'proje ana sayfasını kapattı',
   changedWeek: 'projenin haftasını değiştirdi',
   restoredVersion: 'önceki bir sürümü geri yükledi:',
   madeFolder: 'klasörü oluşturdu',

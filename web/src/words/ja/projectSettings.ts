@@ -90,6 +90,8 @@ export const PROJECT_SETTINGS: Words<typeof en.PROJECT_SETTINGS> = {
   weekendHint: 'カレンダーとタイムラインで休日として表示する曜日です。',
   severalOn: '1つのタスクに複数の担当者',
   severalHint: 'タスクを複数の人に割り当てられます。',
+  homeOn: 'プロジェクトのホーム',
+  homeHint: 'ツールごとのカードが並ぶページでプロジェクトを開きます。',
   makeACopy: 'コピーを作成',
   copy: 'コピー',
   copyOf: (name: string) => `${name}のコピー`,

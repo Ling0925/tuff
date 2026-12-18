@@ -4161,6 +4161,90 @@ export type EventInList = z.infer<typeof EventInList>
 export const EventPage = z.object({ events: z.array(EventInList), next_cursor: z.string().nullable() })
 export type EventPage = z.infer<typeof EventPage>
 
+/* ------------------------------------------------------------ the home
+ * A project's home. */
+
+/** Somebody who did something in the project in the last thirty days. */
+export const HomeFace = z.object({ id: Uuid, name: z.string(), avatar_url: SignedLink.nullable() })
+/** A list on the Tasks card, with how many open top-level tasks are in it. */
+export const HomeList = z.object({
+  id: Uuid,
+  name: z.string(),
+  icon: z.string().nullable(),
+  color: z.string().nullable(),
+  finishes: z.boolean(),
+  tasks: Count,
+})
+/** An open task on the Tasks card. */
+export const HomeTask = z.object({
+  id: Uuid,
+  number: z.number().int().nullable(),
+  title: z.string(),
+  list_id: Uuid.nullable(),
+  due_on: z.string().nullable(),
+  assignee_ids: z.array(Uuid),
+})
+/** A message on the Chat card: who said it and its first words, null when
+    it said none (a picture, a file). */
+export const HomeMessage = z.object({
+  id: Uuid,
+  author_id: Uuid.nullable(),
+  author_name: z.string().nullable(),
+  author_avatar_url: SignedLink.nullable(),
+  excerpt: z.string().nullable(),
+  created_at: z.string(),
+})
+/** A row on the Files card: a folder, a document, an upload or a link. */
+export const HomeFile = z.object({
+  id: Uuid,
+  number: z.number().int().nullable(),
+  name: z.string(),
+  kind: z.string(),
+  content_type: z.string().nullable(),
+  mark_icon: z.string().nullable(),
+  mark_tint: z.number().int().nullable(),
+  updated_at: z.string(),
+})
+/** An announcement on its card: who wrote it, when, and its first words. */
+export const HomePost = z.object({
+  id: Uuid,
+  number: z.number().int().nullable(),
+  title: z.string(),
+  excerpt: z.string().nullable(),
+  author_id: Uuid.nullable(),
+  author_name: z.string().nullable(),
+  author_avatar_url: SignedLink.nullable(),
+  created_at: z.string(),
+})
+/** A day with open tasks due on it, and how many. */
+export const HomeDueDay = z.object({ day: z.string(), tasks: Count })
+
+/**
+ * Everything a project's home draws, in one read —
+ * `GET /api/projects/:id/home?from=&to=`. A part is null when its tool is
+ * off; every part is bounded and read as the reader reads the tool.
+ * `faces` is empty unless the reader may read the project's Activity.
+ */
+/** The Tasks card: its lists and the next open tasks. */
+export const HomeTasks = z.object({ lists: z.array(HomeList), next: z.array(HomeTask) })
+/** The room the Chat card is about, as the reader sees it. */
+export const HomeRoom = z.object({ id: Uuid, name: z.string().nullable() })
+/** The Chat card: the project's own room, null when the reader sees none, and its newest lines. */
+export const HomeChat = z.object({ room: HomeRoom.nullable(), messages: z.array(HomeMessage) })
+/** The Calendar card: the days with open tasks due, and the events on the days asked. */
+export const HomeCalendar = z.object({ due: z.array(HomeDueDay), events: z.array(EventInList) })
+export const ProjectHome = z.object({
+  from: z.string(),
+  to: z.string(),
+  faces: z.array(HomeFace),
+  tasks: HomeTasks.nullable(),
+  messages: HomeChat.nullable(),
+  calendar: HomeCalendar.nullable(),
+  files: z.array(HomeFile).nullable(),
+  posts: z.array(HomePost).nullable(),
+})
+export type ProjectHome = z.infer<typeof ProjectHome>
+
 /** One event whole — `GET /api/events/:id`: its notes and who made it. */
 export const EventInDetail = EventInList.omit({ occurrences: true }).extend({
   body: RichText.nullable(),

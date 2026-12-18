@@ -1,3 +1,4 @@
+import { ProjectHome } from './project/ProjectHome.jsx'
 import type { ProjectInList } from '@tracker/shared-schema'
 import { numbered, type Numbered, type SharedKind, type TimeSpan } from '../data/route.js'
 import { Tasks } from './Tasks.jsx'
@@ -649,6 +650,11 @@ export function Project({
                 shared={shared}
                 onShared={(k, id) => onNavigate({ objectId: id, ...(k ? { shared: k } : {}) })}
               />
+            )}
+
+            {/* Its home, a page of cards. */}
+            {shown === 'home' && (
+              <ProjectHome project={project} canReadActivity={canReadActivity} revision={revision + beat} onNavigate={onNavigate} />
             )}
 
             {shown === 'activity' && (

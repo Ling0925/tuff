@@ -148,6 +148,8 @@ export const VERBS: Words<typeof en.VERBS> = {
   clearedProjectBody: '프로젝트 설명을 지움',
   severalOn: '작업에 여러 담당자를 허용함',
   severalOff: '작업 담당자를 한 명으로 제한함',
+  homeOn: '프로젝트 홈을 켬',
+  homeOff: '프로젝트 홈을 끔',
   changedWeek: '프로젝트의 한 주 설정을 변경함',
   restoredVersion: '이전 버전을 복원함:',
   madeFolder: '폴더를 만듦:',

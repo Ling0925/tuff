@@ -94,6 +94,8 @@ export const PROJECT_SETTINGS: Words<typeof en.PROJECT_SETTINGS> = {
   weekendHint: 'Takvimlerde ve zaman çizelgesinde tatil olarak gösterilen günler.',
   severalOn: 'Görevde birden fazla kişi',
   severalHint: 'Bir görevi birden fazla kişiye atamanızı sağlar.',
+  homeOn: 'Proje ana sayfası',
+  homeHint: 'Projeyi her araç için bir kart içeren bir sayfada açar.',
   makeACopy: 'Kopya oluştur',
   copy: 'Kopyala',
   copyOf: (name: string) => `${name} (kopya)`,

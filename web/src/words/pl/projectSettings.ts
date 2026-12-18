@@ -98,6 +98,8 @@ export const PROJECT_SETTINGS: Words<typeof en.PROJECT_SETTINGS> = {
   weekendHint: 'Dni pokazywane jako wolne w kalendarzach i na osi czasu.',
   severalOn: 'Kilka osób w zadaniu',
   severalHint: 'Pozwala przypisać zadanie więcej niż jednej osobie.',
+  homeOn: 'Strona główna projektu',
+  homeHint: 'Otwiera projekt na stronie z kartą dla każdego narzędzia.',
   makeACopy: 'Utwórz kopię',
   copy: 'Kopiuj',
   copyOf: (name: string) => `${name} (kopia)`,

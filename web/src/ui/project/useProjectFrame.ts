@@ -8,7 +8,8 @@ import { digit } from '../../data/keys.js'
 import { roomCount } from '../Sidebar.jsx'
 import { recall } from '../../data/memory.js'
 import { fold, useFold } from './fold.js'
-import { type Post, firstTool, type ProjectProps } from '../Project.jsx'
+import { settledTab } from '../../data/home.js'
+import { type Post, type ProjectProps } from '../Project.jsx'
 
 /**
  * The frame of an open project: which tool is shown, how wide its columns
@@ -126,16 +127,15 @@ export function useProjectFrame({
     void saveOrder(project.id, carried(order, arranged, id, to), order, onChanged)
   })
   useOrderUndo()
-  const has = (t: string) => five.includes(t)
+  /* Its home, a page of cards, when the project has it on. */
+  const home = project.home === true
   /* The Calendar is a tab of a project with tasks — the work seen by date,
      its events among it — and an event's address opens it with the event's
-     window over it: `events` is a word in the address, not a tab. */
-  const shown =
-    (tool === 'events' || tool === 'calendar') && has('calendar')
-      ? 'calendar'
-      : tool && ((tool === 'settings' && canSettings) || tool === 'activity' || has(tool))
-        ? tool
-        : firstTool(five)
+     window over it: `events` is a word in the address, not a tab.
+     A project opened on
+     no tab, or on one it lacks, is drawn on its home when that is on and
+     on its first tool when it is not (`data/home.ts`). */
+  const shown = settledTab(tool, { tools: five, home, canSettings })
 
   /*
    * 1…7 open the tabs, in the order they are drawn.
@@ -155,17 +155,22 @@ export function useProjectFrame({
   /* The tabs in the project's order as drawn now, a drag's included. */
   const keyed = useRef<string[]>([])
   keyed.current = tabs(five, canReadActivity, canSettings)
+  /* And `0` the home, while it is on: the key before the tabs, so turning
+     it on moves none of theirs. */
+  const homeKeyed = useRef(home)
+  homeKeyed.current = home
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return
-      const n = digit(e)
+      const zero = e.code === 'Digit0' || e.code === 'Numpad0' || (e.key === '0' && !/^(?:Digit|Numpad)/.test(e.code))
+      const n = zero ? 0 : digit(e)
       if (n === null) return
       const el = e.target as HTMLElement | null
       if (el?.isContentEditable) return
       if (el && ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName)) return
       if (document.querySelector('[role="dialog"], [data-testid="palette-input"]')) return
       if (document.querySelector('[data-status-menu],[data-priority-menu],[data-who-menu]')) return
-      const where = keyed.current[n - 1]
+      const where = n === 0 ? (homeKeyed.current ? 'home' : undefined) : keyed.current[n - 1]
       if (!where) return
       e.preventDefault()
       onNavigate({ tool: where, objectId: null })
@@ -207,6 +212,9 @@ export function useProjectFrame({
      it is held to the measure by `.reads`, padding rather than a width. A
      room centres itself. */
   const held = shown === 'messages' ? 'max-w-[calc(824px+var(--thread-w,360px)+2*var(--gutter))]' : ''
+  /* The home's cards run three across, held to 1200 as the reading tools
+     are — its bar with them, so the name sits over the cards. */
+  const homeHeld = 'max-w-[calc(1200px+2*var(--gutter))]'
   /* A thread open beside the room widens the room's column, and the bar
      over it with it, over the same fast ease — `docs/specs/chat-threads.md`. */
   const [threadWide, setThreadWide] = useState(false)
@@ -222,9 +230,11 @@ export function useProjectFrame({
   const barHeld =
     shown === 'tasks' || shown === 'calendar' || objectHead || roomBar
       ? ''
-      : shown === 'messages'
-        ? `thread-ease ${threadWide ? 'max-w-[calc(824px+var(--thread-w,360px)+2*var(--gutter))]' : measure}`
-        : measure
+      : shown === 'home'
+        ? homeHeld
+        : shown === 'messages'
+          ? `thread-ease ${threadWide ? 'max-w-[calc(824px+var(--thread-w,360px)+2*var(--gutter))]' : measure}`
+          : measure
 
   /*
    * What is waiting behind each tab.
@@ -261,18 +271,13 @@ export function useProjectFrame({
     idle(warmRooms)
   }, [warmRooms, shown])
 
-  const available = [...five].sort().join(',')
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a project opened without a tab, or on one it no longer has, goes to its first: asked when the project, its tools or the tab change
+  const available = `${[...five].sort().join(',')}${home ? '+home' : ''}`
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a project opened without a tab, or on one it no longer has, goes to its home or its first: asked when the project, its tools, its home or the tab change
   useEffect(() => {
-    if (
-      tool &&
-      ((tool === 'settings' && canSettings) ||
-        tool === 'activity' ||
-        has(tool) ||
-        ((tool === 'events' || tool === 'calendar') && has('calendar')))
-    )
-      return
-    onNavigate({ tool: firstTool(five) })
+    if (shown === tool || (tool === 'events' && shown === 'calendar')) return
+    /* Settled, not a step: back leaves the project rather than walking
+       through the app deciding what it meant. */
+    onNavigate({ tool: shown }, 'settle')
   }, [project.id, available, tool])
 
   /*

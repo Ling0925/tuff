@@ -303,6 +303,39 @@ data class Contract (
     @SerialName("GithubRepos")
     val githubRepos: GithubRepos? = null,
 
+    @SerialName("HomeCalendar")
+    val homeCalendar: HomeCalendar? = null,
+
+    @SerialName("HomeChat")
+    val homeChat: HomeChat? = null,
+
+    @SerialName("HomeDueDay")
+    val homeDueDay: HomeDueDay? = null,
+
+    @SerialName("HomeFace")
+    val homeFace: HomeFace? = null,
+
+    @SerialName("HomeFile")
+    val homeFile: HomeFile? = null,
+
+    @SerialName("HomeList")
+    val homeList: HomeList? = null,
+
+    @SerialName("HomeMessage")
+    val homeMessage: HomeMessage? = null,
+
+    @SerialName("HomePost")
+    val homePost: HomePost? = null,
+
+    @SerialName("HomeRoom")
+    val homeRoom: HomeRoom? = null,
+
+    @SerialName("HomeTask")
+    val homeTask: HomeTask? = null,
+
+    @SerialName("HomeTasks")
+    val homeTasks: HomeTasks? = null,
+
     @SerialName("HookAnswer")
     val hookAnswer: HookAnswer? = null,
 
@@ -551,6 +584,9 @@ data class Contract (
 
     @SerialName("ProjectGithub")
     val projectGithub: ProjectGithub? = null,
+
+    @SerialName("ProjectHome")
+    val projectHome: ProjectHome? = null,
 
     @SerialName("ProjectInBin")
     val projectInBin: ProjectInBin? = null,
@@ -3264,6 +3300,131 @@ data class GithubRepos (
 )
 
 @Serializable
+data class HomeCalendar (
+    val due: List<HomeDueDay>,
+    val events: List<EventInList>
+)
+
+@Serializable
+data class HomeDueDay (
+    val day: String,
+    val tasks: Count
+)
+
+@Serializable
+data class HomeChat (
+    val messages: List<HomeMessage>,
+    val room: HomeRoom? = null
+)
+
+@Serializable
+data class HomeMessage (
+    @SerialName("author_avatar_url")
+    val authorAvatarURL: String? = null,
+
+    @SerialName("author_id")
+    val authorID: String? = null,
+
+    @SerialName("author_name")
+    val authorName: String? = null,
+
+    @SerialName("created_at")
+    val createdAt: String,
+
+    val excerpt: String? = null,
+    val id: String
+)
+
+@Serializable
+data class HomeRoom (
+    val id: String,
+    val name: String? = null
+)
+
+@Serializable
+data class HomeFace (
+    @SerialName("avatar_url")
+    val avatarURL: String? = null,
+
+    val id: String,
+    val name: String
+)
+
+@Serializable
+data class HomeFile (
+    @SerialName("content_type")
+    val contentType: String? = null,
+
+    val id: String,
+    val kind: String,
+
+    @SerialName("mark_icon")
+    val markIcon: String? = null,
+
+    @SerialName("mark_tint")
+    val markTint: Long? = null,
+
+    val name: String,
+    val number: Long? = null,
+
+    @SerialName("updated_at")
+    val updatedAt: String
+)
+
+@Serializable
+data class HomeList (
+    val color: String? = null,
+    val finishes: Boolean,
+    val icon: String? = null,
+    val id: String,
+    val name: String,
+    val tasks: Count
+)
+
+@Serializable
+data class HomePost (
+    @SerialName("author_avatar_url")
+    val authorAvatarURL: String? = null,
+
+    @SerialName("author_id")
+    val authorID: String? = null,
+
+    @SerialName("author_name")
+    val authorName: String? = null,
+
+    @SerialName("created_at")
+    val createdAt: String,
+
+    val excerpt: String? = null,
+    val id: String,
+    val number: Long? = null,
+    val title: String
+)
+
+@Serializable
+data class HomeTask (
+    @SerialName("assignee_ids")
+    val assigneeIDS: List<String>,
+
+    @SerialName("due_on")
+    val dueOn: String? = null,
+
+    val id: String,
+
+    @SerialName("list_id")
+    val listID: String? = null,
+
+    val number: Long? = null,
+    val title: String
+)
+
+@Serializable
+data class HomeTasks (
+    val lists: List<HomeList>,
+    val next: List<HomeTask>
+)
+
+@Serializable
 data class HookAnswer (
     val at: String? = null,
 
@@ -5108,6 +5269,7 @@ data class Project (
     val deletedAt: String? = null,
 
     val description: String? = null,
+    val home: Boolean? = null,
     val id: String,
     val key: String,
     val name: String,
@@ -5170,6 +5332,18 @@ data class ProjectGithub (
 )
 
 @Serializable
+data class ProjectHome (
+    val calendar: HomeCalendar? = null,
+    val faces: List<HomeFace>,
+    val files: List<HomeFile>? = null,
+    val from: String,
+    val messages: HomeChat? = null,
+    val posts: List<HomePost>? = null,
+    val tasks: HomeTasks? = null,
+    val to: String
+)
+
+@Serializable
 data class ProjectInList (
     @SerialName("agent_skills")
     val agentSkills: List<ProjectInListAgentSkill>? = null,
@@ -5190,6 +5364,8 @@ data class ProjectInList (
 
     @SerialName("for_agents")
     val forAgents: ProjectInListForAgents? = null,
+
+    val home: Boolean? = null,
 
     @SerialName("icon_url")
     val iconURL: String? = null,

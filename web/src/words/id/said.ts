@@ -143,6 +143,8 @@ export const VERBS: Words<typeof en.VERBS> = {
   clearedProjectBody: 'menghapus deskripsi proyek',
   severalOn: 'mengizinkan beberapa orang dalam satu tugas',
   severalOff: 'membatasi tugas ke satu penerima tugas',
+  homeOn: 'mengaktifkan beranda proyek',
+  homeOff: 'menonaktifkan beranda proyek',
   changedWeek: 'mengubah minggu proyek',
   restoredVersion: 'memulihkan versi lama',
   madeFolder: 'membuat folder',

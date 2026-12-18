@@ -1010,20 +1010,21 @@ overview.post('/projects/:id/copy', async (c) => {
         tools: string[]
         calendar: boolean
         tool_order: string[] | null
+        home: boolean
         several_assignees: boolean
         week_starts: number
         weekend: number[]
       }[]
     >`
-      select description, tools, calendar, tool_order, several_assignees, week_starts, weekend from project where id = ${sourceId} and deleted_at is null`
+      select description, tools, calendar, tool_order, home, several_assignees, week_starts, weekend from project where id = ${sourceId} and deleted_at is null`
     if (!source) return false
 
     /* Its switch for several people on a task comes with it: it is how the
        work is shaped, not a fact about the tasks. */
     await tx`
-      insert into project (id, workspace_id, name, description, tools, calendar, tool_order, several_assignees, week_starts, weekend)
+      insert into project (id, workspace_id, name, description, tools, calendar, tool_order, home, several_assignees, week_starts, weekend)
       values (${newId}, ${ctx.workspaceId}, ${body.data.name}, ${source.description},
-              ${source.tools}::tool_kind[], ${source.calendar}, ${source.tool_order}::text[], ${source.several_assignees},
+              ${source.tools}::tool_kind[], ${source.calendar}, ${source.tool_order}::text[], ${source.home}, ${source.several_assignees},
               ${source.week_starts}, ${source.weekend}::smallint[])`
     await tx`
       insert into project_member (id, workspace_id, project_id, actor_id, added_by, rights)
