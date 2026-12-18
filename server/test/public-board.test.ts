@@ -1,6 +1,9 @@
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { app } from '../src/http/routes.js'
+import { hashToken } from '../src/auth/crypto.js'
+import { attempt } from '../src/http/limits.js'
+import { origin } from '../src/publicUrl.js'
 import { closeRealtime } from '../src/realtime.js'
 import { addManager, addPerson, asTableOwner, bearerFor, closeDb, makeOwner, makeProject, severalOn, uuidv7, withActor } from './helpers.js'
 
@@ -38,9 +41,18 @@ const put = (path: string, token: string, body: unknown) => call('PUT', path, to
 const get = (path: string, token: string) => call('GET', path, token)
 /** As a stranger reads it: no session, and a grant's cookie when there is one. */
 const look = (path: string, cookie?: string) => call('GET', path, null, undefined, cookie ? { cookie } : {})
-/** The password, as the page sends it. */
-const unlock = (link: string, password: string) =>
-  call('POST', `/api/public/boards/${link}/unlock`, null, { password }, { origin: 'http://localhost:5180' })
+/** An address of its own for each test, so one test's tries are not another's. */
+const somewhere = () => `203.0.113.${Math.floor(Math.random() * 250) + 1}`
+let from = somewhere()
+/** The password, as the page sends it, from this test's address. */
+const unlock = (link: string, password: string, at = from) =>
+  call(
+    'POST',
+    `/api/public/boards/${link}/unlock`,
+    null,
+    { password },
+    { origin: 'http://localhost:5180', 'x-forwarded-for': `${at}, 10.0.0.1` },
+  )
 /** What a right password left, as the browser would send it back. */
 const cookieOf = (a: Answer) => (a.headers.get('set-cookie') ?? '').split(';')[0]!
 
@@ -48,6 +60,7 @@ const doc = (...content: unknown[]) => ({ type: 'doc', content })
 const line = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] })
 
 async function scene() {
+  from = `198.51.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250) + 1}`
   const owner = await makeOwner()
   const { ctx, workspaceId, token } = owner
   const project = await makeProject(ctx, workspaceId, 'Website')
@@ -123,15 +136,41 @@ test('only whoever runs the project turns it on; a token may turn it off and nev
   assert.equal(on.status, 200)
   const link = on.body.token as string
 
-  // The link itself only to whoever may take it off; the rest are told it is there.
+  // The link itself only to a person who may put it on the web; the rest are told it is there.
   assert.deepEqual((await get(`/api/projects/${s.project}`, s.member.token)).body.public_board, { token: null, password: false })
   assert.equal((await get(`/api/projects/${s.project}`, s.manager.token)).body.public_board.token, link)
+  assert.equal((await get(`/api/projects/${s.project}`, s.token)).body.public_board.token, link)
   // Nor may a member set its password or take it off.
   assert.equal((await put(`/api/projects/${s.project}/public/password`, s.member.token, { password: 'open sesame' })).status, 403)
   assert.equal((await put(`/api/projects/${s.project}/public`, s.member.token, { public: false })).status, 403)
 
-  // A token, even the owner's own: off, yes; on, no; the password, no.
+  // A token, even the owner's own: told it is there, never the link; off, yes; on, no; the password, no.
   const tool = (await post('/api/tokens', s.token, { name: 'Script' })).body.token as string
+  assert.deepEqual((await get(`/api/projects/${s.project}`, tool)).body.public_board, { token: null, password: false })
+  const listed = (await get('/api/projects', tool)).body.projects as { id: string; public_board: unknown }[]
+  assert.deepEqual(listed.find((p) => p.id === s.project)?.public_board, { token: null, password: false })
+  // Nor an agent reading the project through MCP.
+  const agent = await post('/api/agents', s.token, { name: 'Builder', project_ids: [s.project], reach: 'mcp' })
+  assert.equal(agent.status, 201, JSON.stringify(agent.body))
+  const mcp = await app.request('/mcp', {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      authorization: `Bearer ${agent.body.token}`,
+      accept: 'application/json, text/event-stream',
+    },
+    body: JSON.stringify({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/call',
+      params: { name: 'read_project', arguments: { project_id: s.project } },
+    }),
+  })
+  const read = (await mcp.json()) as { result: { content: { text?: string }[]; isError?: boolean } }
+  assert.notEqual(read.result.isError, true, JSON.stringify(read))
+  const saidToAgent = read.result.content.map((c) => c.text ?? '').join('\n')
+  assert.match(saidToAgent, /public_board/)
+  assert.ok(!saidToAgent.includes(link), 'the link is not in what an agent reads')
   assert.equal((await put(`/api/projects/${s.project}/public/password`, tool, { password: 'open sesame' })).status, 403)
   assert.equal((await put(`/api/projects/${s.project}/public`, tool, { public: false })).status, 200)
   assert.equal((await look(`/api/public/boards/${link}`)).status, 404)
@@ -191,6 +230,14 @@ test('the board shows the cards and nothing around them: no Triage, no template,
   )
   assert.equal(card.assignees.length, 2)
   assert.ok(card.assignees.every((p: Record<string, unknown>) => typeof p.name === 'string' && 'avatar_url' in p && !('email' in p)))
+  // No id of anybody's or anything's: people and labels by name, and the
+  // colour the app draws an unchosen label in, worked out here.
+  assert.ok(card.assignees.every((p: Record<string, unknown>) => !('id' in p)))
+  assert.deepEqual(Object.keys(card.labels[0]).sort(), ['color', 'name'])
+  assert.match(card.labels[0].color, /^(red|orange|yellow|green|teal|blue|indigo|purple|pink|grey)$/)
+  for (const id of [label, task.id, s.member.actorId, s.manager.actorId, s.ctx.actorId]) {
+    assert.ok(!said.includes(id), `the board says the id ${id}`)
+  }
   assert.deepEqual([card.steps, card.steps_done], [2, 1])
   assert.equal((board.body.lists as { name: string; total: number }[]).find((l) => l.name === 'Doing')?.total, 1)
   for (const kept of [
@@ -212,6 +259,10 @@ test('the board shows the cards and nothing around them: no Triage, no template,
   // A card's window: its words for strangers, its steps — and no comment.
   const open = await look(`/api/public/boards/${link}/tasks/${task.number}`)
   assert.equal(open.status, 200, JSON.stringify(open.body))
+  for (const id of [label, task.id, s.member.actorId, s.manager.actorId]) {
+    assert.ok(!JSON.stringify(open.body).includes(id), `the window says the id ${id}`)
+  }
+  assert.deepEqual(open.body.task.labels, card.labels)
   assert.equal(open.body.task.title, 'Redo the pricing page')
   assert.equal(open.body.task.list_name, 'Doing')
   assert.match(JSON.stringify(open.body.task.body), /The new prices, for the client/)
@@ -243,6 +294,10 @@ test('a column reads past its first page by cursor', async () => {
   assert.equal(todo.total, 53)
   assert.equal((board.body.tasks as unknown[]).length, 50)
   assert.ok(todo.next_cursor)
+  // After the card at the cut by its number, not its id.
+  const atCut = (board.body.tasks as { number: number }[]).filter((t) => t.number).at(-1)!.number
+  assert.match(todo.next_cursor!, new RegExp(`\\|${atCut}$`))
+  assert.equal((await look(`/api/public/boards/${link}?list=${s.todo}&cursor=x|${uuidv7()}`)).status, 400)
   const more = await look(`/api/public/boards/${link}?list=${s.todo}&cursor=${encodeURIComponent(todo.next_cursor!)}`)
   assert.equal(more.status, 200, JSON.stringify(more.body))
   assert.equal((more.body.tasks as unknown[]).length, 3)
@@ -290,6 +345,8 @@ test('a password is asked before anything, wrong ones are counted, and a grant e
   assert.equal((await put(`/api/projects/${s.project}/public/password`, s.token, { password: 'open sesame' })).status, 409)
   const link = await share(s)
   assert.equal((await put(`/api/projects/${s.project}/public/password`, s.token, { password: 'abc' })).status, 400)
+  // Eight characters at least.
+  assert.equal((await put(`/api/projects/${s.project}/public/password`, s.token, { password: 'seven77' })).status, 400)
   const set = await put(`/api/projects/${s.project}/public/password`, s.token, { password: 'open sesame' })
   assert.deepEqual(set.body, { password: true })
   assert.deepEqual((await get(`/api/projects/${s.project}`, s.token)).body.public_board, { token: link, password: true })
@@ -316,6 +373,9 @@ test('a password is asked before anything, wrong ones are counted, and a grant e
   const setCookie = right.headers.get('set-cookie') ?? ''
   assert.match(setCookie, new RegExp(`Path=/api/public/boards/${link};`))
   assert.match(setCookie, /HttpOnly/)
+  // Secure wherever this server is reached over https, and only there.
+  const https = origin({ req: { url: 'http://localhost/', header: () => undefined } } as never).startsWith('https:')
+  assert.equal(/; Secure/.test(setCookie), https, setCookie)
   const grant = cookieOf(right)
   assert.equal((await look(`/api/public/boards/${link}`, grant)).status, 200)
   // A grant for this link is nothing on another.
@@ -353,6 +413,28 @@ test('wrong passwords stop being checked after ten from one place', async () => 
   // Past the ceiling, nothing is checked — the right one included.
   assert.equal((await unlock(link, 'guess 11')).status, 429)
   assert.equal((await unlock(link, 'open sesame')).status, 429)
+})
+
+test('two hundred wrong on one link in a day stop it being checked, from anywhere', async () => {
+  const s = await scene()
+  const link = await share(s)
+  await put(`/api/projects/${s.project}/public/password`, s.token, { password: 'open sesame' })
+  /* A day's guessing from many places, counted as the server counts it. */
+  const key = `fail:board:${hashToken(link).slice(0, 22)}:day`
+  for (let i = 0; i < 200; i++) assert.equal((await attempt(key, 200, 86_400)).ok, true, `try ${i}`)
+  assert.equal((await unlock(link, 'open sesame', somewhere())).status, 429)
+  // And refused there, the walls before it are given back: this address may still try elsewhere.
+  const fresh = await share({ ...s, project: s.other })
+  await put(`/api/projects/${s.other}/public/password`, s.token, { password: 'open sesame' })
+  assert.equal((await unlock(fresh, 'open sesame')).status, 204)
+})
+
+test('thirty tries a minute from one address, whatever the answer', async () => {
+  const at = somewhere().replace('203.0.113', '192.0.2')
+  for (let i = 0; i < 30; i++) assert.equal((await unlock('b'.repeat(24), 'anything at all', at)).status, 404, `try ${i}`)
+  assert.equal((await unlock('b'.repeat(24), 'anything at all', at)).status, 429)
+  // Another address is not held up by it.
+  assert.equal((await unlock('b'.repeat(24), 'anything at all', somewhere())).status, 404)
 })
 
 test('the password is never the application’s to read, and never answered', async () => {

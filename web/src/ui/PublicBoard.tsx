@@ -217,8 +217,8 @@ function People({ people, size = 20 }: { people: Card['assignees']; size?: numbe
   return (
     <span className="flex items-center -space-x-1">
       {people.slice(0, 4).map((p) => (
-        <span key={p.id} title={p.name} className="rounded-full" style={{ boxShadow: '0 0 0 2px var(--surface)' }}>
-          <Avatar name={p.name} id={p.id} url={p.avatar_url} size={size} />
+        <span key={`${p.name}.${p.avatar_url}`} title={p.name} className="rounded-full" style={{ boxShadow: '0 0 0 2px var(--surface)' }}>
+          <Avatar name={p.name} url={p.avatar_url} size={size} />
         </span>
       ))}
     </span>
@@ -241,7 +241,7 @@ function CardFace({ card, onAhead, onOpen }: { card: Card; onAhead: () => void; 
       {card.labels.length > 0 && (
         <span className="flex flex-wrap gap-1">
           {card.labels.map((l) => (
-            <LabelChip key={l.id} label={l} />
+            <LabelChip key={l.name} label={{ ...l, id: l.name }} />
           ))}
         </span>
       )}
@@ -262,41 +262,67 @@ function CardFace({ card, onAhead, onOpen }: { card: Card; onAhead: () => void; 
   )
 }
 
+/** One of the window's rows: what it is, and what the card says. */
+function Fact({ said, children }: { said: string; children: React.ReactNode }) {
+  return (
+    <div className="flex min-h-[32px] items-center gap-4">
+      <dt className="w-24 shrink-0 text-sm text-ink-3">{said}</dt>
+      <dd className="flex min-w-px flex-1 flex-wrap items-center gap-x-4 gap-y-2 text-base text-ink">{children}</dd>
+    </div>
+  )
+}
+
+/**
+ * A card's window: read like the card it opens — the list it is in at the
+ * head, the title as the window's heading, its dates, people and labels as
+ * rows, then its description and its steps. The window that grows with
+ * what it holds, to the height of the screen, the rest scrolling in it.
+ */
 function TaskWindow({ task, onClose }: { task: PublicBoardTask; onClose: () => void }) {
   const t = task.task
   return (
-    <Dialog title={t.title} testId="public-board-task" size="large" onClose={onClose} footer={<Button onClick={onClose}>{W.close}</Button>}>
-      <div className="flex flex-col gap-6">
-        <dl className="grid grid-cols-[max-content_1fr] items-center gap-x-6 gap-y-3 text-base">
-          <dt className="text-ink-3">{t.list_name}</dt>
-          <dd className="text-ink-2">
-            {t.completed_at ? W.done : null}
-            {t.due_on && <span className={t.completed_at ? 'ml-3' : ''}>{W.due(day(t.due_on))}</span>}
-          </dd>
-          {t.assignees.length > 0 && (
-            <>
-              <dt className="text-ink-3">{W.assignees}</dt>
-              <dd className="flex flex-wrap items-center gap-x-4 gap-y-2">
+    <Dialog
+      title={t.title}
+      testId="public-board-task"
+      head={
+        <span data-public-task-list className="truncate text-ink-2" style={{ letterSpacing: 'var(--track-body)' }}>
+          {t.completed_at ? `${t.list_name} · ${W.done}` : t.list_name}
+        </span>
+      }
+      onClose={onClose}
+      footer={<Button onClick={onClose}>{W.close}</Button>}
+    >
+      <div className="flex flex-col gap-6 px-4 pt-2 pb-6">
+        <h2
+          className={`text-xl leading-[1.3] font-semibold ${t.completed_at ? 'text-ink-3' : 'text-ink'}`}
+          style={{ letterSpacing: '-0.01em' }}
+        >
+          {t.title}
+        </h2>
+        {(t.due_on || t.assignees.length > 0 || t.labels.length > 0) && (
+          <dl className="flex flex-col gap-1">
+            {t.due_on && <Fact said={W.dueLabel}>{day(t.due_on)}</Fact>}
+            {t.assignees.length > 0 && (
+              <Fact said={W.assignees}>
                 {t.assignees.map((p) => (
-                  <span key={p.id} className="flex items-center gap-2">
-                    <Avatar name={p.name} id={p.id} url={p.avatar_url} size={20} />
+                  <span key={`${p.name}.${p.avatar_url}`} className="flex items-center gap-2">
+                    <Avatar name={p.name} url={p.avatar_url} size={20} />
                     {p.name}
                   </span>
                 ))}
-              </dd>
-            </>
-          )}
-          {t.labels.length > 0 && (
-            <>
-              <dt className="text-ink-3">{W.labels}</dt>
-              <dd className="flex flex-wrap gap-1">
-                {t.labels.map((l) => (
-                  <LabelChip key={l.id} label={l} />
-                ))}
-              </dd>
-            </>
-          )}
-        </dl>
+              </Fact>
+            )}
+            {t.labels.length > 0 && (
+              <Fact said={W.labels}>
+                <span className="flex flex-wrap gap-1">
+                  {t.labels.map((l) => (
+                    <LabelChip key={l.name} label={{ ...l, id: l.name }} />
+                  ))}
+                </span>
+              </Fact>
+            )}
+          </dl>
+        )}
         {t.body != null && (
           <div className="reads">
             <Doc body={t.body} />
@@ -307,7 +333,7 @@ function TaskWindow({ task, onClose }: { task: PublicBoardTask; onClose: () => v
             <h3 className="text-sm font-medium text-ink-3">{W.steps}</h3>
             <ul className="flex flex-col gap-2">
               {t.steps.map((s, i) => (
-                <li key={i} data-public-step={s.done ? 'done' : 'open'} className="flex items-start gap-2 text-base">
+                <li key={`${i}.${s.title}`} data-public-step={s.done ? 'done' : 'open'} className="flex items-start gap-2 text-base">
                   <span
                     aria-hidden
                     className="mt-1 flex size-4 shrink-0 items-center justify-center rounded-full"

@@ -17,6 +17,7 @@ export const PUBLIC_BOARD: Words<typeof en.PUBLIC_BOARD> = {
   showMore: 'Mostrar más',
   noTasks: 'No hay tareas',
   due: (day: string) => `Vence: ${day}`,
+  dueLabel: 'Vencimiento',
   done: 'Completada',
   steps: 'Pasos',
   stepsDone: (done: number, all: number) => `${done} de ${all} pasos completados`,
@@ -45,7 +46,7 @@ export const BOARD_SHARING: Words<typeof en.BOARD_SHARING> = {
   newPassword: 'Nueva contraseña',
   save: 'Guardar',
   cancel: 'Cancelar',
-  tooShort: 'Usa al menos 4 caracteres.',
+  tooShort: 'Usa al menos 8 caracteres.',
   couldntSave: 'No se pudo guardar. Inténtalo de nuevo.',
   shared: 'Tablero compartido en la web',
 }

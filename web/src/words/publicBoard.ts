@@ -18,6 +18,7 @@ export const PUBLIC_BOARD = say('publicBoard', 'PUBLIC_BOARD', {
   showMore: 'Show more',
   noTasks: 'No tasks',
   due: (day: string) => `Due ${day}`,
+  dueLabel: 'Due',
   done: 'Done',
   steps: 'Steps',
   stepsDone: (done: number, all: number) => `${done} of ${all} steps done`,
@@ -47,7 +48,7 @@ export const BOARD_SHARING = say('publicBoard', 'BOARD_SHARING', {
   newPassword: 'New password',
   save: 'Save',
   cancel: 'Cancel',
-  tooShort: 'Use at least 4 characters.',
+  tooShort: 'Use at least 8 characters.',
   couldntSave: 'Couldn’t save. Try again.',
   /* The globe beside a project's name. */
   shared: 'Board shared to the web',

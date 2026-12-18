@@ -17,6 +17,7 @@ export const PUBLIC_BOARD: Words<typeof en.PUBLIC_BOARD> = {
   showMore: 'Daha fazla göster',
   noTasks: 'Görev yok',
   due: (day: string) => `Son tarih: ${day}`,
+  dueLabel: 'Son tarih',
   done: 'Tamamlandı',
   steps: 'Adımlar',
   stepsDone: (done: number, all: number) => `${all} adımdan ${done} tanesi tamamlandı`,
@@ -45,7 +46,7 @@ export const BOARD_SHARING: Words<typeof en.BOARD_SHARING> = {
   newPassword: 'Yeni şifre',
   save: 'Kaydet',
   cancel: 'İptal',
-  tooShort: 'En az 4 karakter kullanın.',
+  tooShort: 'En az 8 karakter kullanın.',
   couldntSave: 'Kaydedilemedi. Tekrar deneyin.',
   shared: 'Pano web’de paylaşıldı',
 }

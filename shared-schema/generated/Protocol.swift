@@ -7686,17 +7686,15 @@ public enum API {
     // MARK: - PurpleAssignee
     public struct PurpleAssignee: Codable, Sendable {
         public let avatarURL: String?
-        public let id: String
         public let name: String
 
         public enum CodingKeys: String, CodingKey {
             case avatarURL = "avatar_url"
-            case id, name
+            case name
         }
 
-        public init(avatarURL: String?, id: String, name: String) {
+        public init(avatarURL: String?, name: String) {
             self.avatarURL = avatarURL
-            self.id = id
             self.name = name
         }
     }
@@ -7704,12 +7702,10 @@ public enum API {
     // MARK: - PurpleLabel
     public struct PurpleLabel: Codable, Sendable {
         public let color: String?
-        public let id: String
         public let name: String
 
-        public init(color: String?, id: String, name: String) {
+        public init(color: String?, name: String) {
             self.color = color
-            self.id = id
             self.name = name
         }
     }
@@ -7771,17 +7767,15 @@ public enum API {
     // MARK: - FluffyAssignee
     public struct FluffyAssignee: Codable, Sendable {
         public let avatarURL: String?
-        public let id: String
         public let name: String
 
         public enum CodingKeys: String, CodingKey {
             case avatarURL = "avatar_url"
-            case id, name
+            case name
         }
 
-        public init(avatarURL: String?, id: String, name: String) {
+        public init(avatarURL: String?, name: String) {
             self.avatarURL = avatarURL
-            self.id = id
             self.name = name
         }
     }
@@ -7789,12 +7783,10 @@ public enum API {
     // MARK: - FluffyLabel
     public struct FluffyLabel: Codable, Sendable {
         public let color: String?
-        public let id: String
         public let name: String
 
-        public init(color: String?, id: String, name: String) {
+        public init(color: String?, name: String) {
             self.color = color
-            self.id = id
             self.name = name
         }
     }
@@ -7887,17 +7879,15 @@ public enum API {
     // MARK: - TentacledAssignee
     public struct TentacledAssignee: Codable, Sendable {
         public let avatarURL: String?
-        public let id: String
         public let name: String
 
         public enum CodingKeys: String, CodingKey {
             case avatarURL = "avatar_url"
-            case id, name
+            case name
         }
 
-        public init(avatarURL: String?, id: String, name: String) {
+        public init(avatarURL: String?, name: String) {
             self.avatarURL = avatarURL
-            self.id = id
             self.name = name
         }
     }
@@ -7905,12 +7895,10 @@ public enum API {
     // MARK: - TentacledLabel
     public struct TentacledLabel: Codable, Sendable {
         public let color: String?
-        public let id: String
         public let name: String
 
-        public init(color: String?, id: String, name: String) {
+        public init(color: String?, name: String) {
             self.color = color
-            self.id = id
             self.name = name
         }
     }

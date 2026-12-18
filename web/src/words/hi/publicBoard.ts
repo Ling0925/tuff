@@ -17,6 +17,7 @@ export const PUBLIC_BOARD: Words<typeof en.PUBLIC_BOARD> = {
   showMore: 'और दिखाएं',
   noTasks: 'कोई टास्क नहीं',
   due: (day: string) => `नियत तारीख ${day}`,
+  dueLabel: 'नियत तारीख',
   done: 'पूरा हुआ',
   steps: 'चरण',
   stepsDone: (done: number, all: number) => `${all} में से ${done} चरण पूरे`,
@@ -45,7 +46,7 @@ export const BOARD_SHARING: Words<typeof en.BOARD_SHARING> = {
   newPassword: 'नया पासवर्ड',
   save: 'सेव करें',
   cancel: 'रद्द करें',
-  tooShort: 'कम से कम 4 अक्षर डालें।',
+  tooShort: 'कम से कम 8 अक्षर डालें।',
   couldntSave: 'सेव नहीं हो सका। फिर से कोशिश करें।',
   shared: 'बोर्ड वेब पर शेयर किया गया',
 }

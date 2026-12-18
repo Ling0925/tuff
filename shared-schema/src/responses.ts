@@ -4073,8 +4073,9 @@ export type PublicDocument = z.infer<typeof PublicDocument>
  * is what the board draws and nothing that belongs to the people around
  * it: no comments, votes, time or anybody's email.
  */
-export const PublicBoardPerson = z.object({ id: Uuid, name: z.string(), avatar_url: SignedLink.nullable() })
-export const PublicBoardLabel = z.object({ id: Uuid, name: z.string(), color: z.string().nullable() })
+/** A person and a label by name: no id of anybody's or anything's reaches a stranger. */
+export const PublicBoardPerson = z.object({ name: z.string(), avatar_url: SignedLink.nullable() })
+export const PublicBoardLabel = z.object({ name: z.string(), color: z.string().nullable() })
 export const PublicBoardCard = z.object({
   number: z.number().int(),
   title: z.string(),
@@ -4088,7 +4089,11 @@ export const PublicBoardCard = z.object({
   steps: z.number().int(),
   steps_done: z.number().int(),
 })
-/** A column: a list, how many cards it holds, and where its next page starts. */
+/**
+ * A column: a list, how many cards it holds, and where its next page
+ * starts — `sort_key|number`, the card at the cut by its number. The
+ * list's id is kept: it is what the next page is asked by.
+ */
 export const PublicBoardList = z.object({
   id: Uuid,
   name: z.string(),

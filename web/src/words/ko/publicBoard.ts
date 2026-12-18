@@ -17,6 +17,7 @@ export const PUBLIC_BOARD: Words<typeof en.PUBLIC_BOARD> = {
   showMore: '더 보기',
   noTasks: '작업 없음',
   due: (day: string) => `마감 ${day}`,
+  dueLabel: '마감일',
   done: '완료',
   steps: '단계',
   stepsDone: (done: number, all: number) => `${all}단계 중 ${done}단계 완료`,
@@ -45,7 +46,7 @@ export const BOARD_SHARING: Words<typeof en.BOARD_SHARING> = {
   newPassword: '새 비밀번호',
   save: '저장',
   cancel: '취소',
-  tooShort: '4자 이상 입력하세요.',
+  tooShort: '8자 이상 입력하세요.',
   couldntSave: '저장하지 못했어요. 다시 시도하세요.',
   shared: '웹에 공유된 보드',
 }

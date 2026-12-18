@@ -67,7 +67,7 @@ export function BoardSharing({
   }
 
   const keep = async (value: string | null) => {
-    if (value !== null && value.length < 4) return setTrouble(W.tooShort)
+    if (value !== null && value.length < 8) return setTrouble(W.tooShort)
     setTrouble(null)
     busy.current = true
     try {

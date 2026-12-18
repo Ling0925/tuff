@@ -17,6 +17,7 @@ export const PUBLIC_BOARD: Words<typeof en.PUBLIC_BOARD> = {
   showMore: 'Показати більше',
   noTasks: 'Немає завдань',
   due: (day: string) => `Термін: ${day}`,
+  dueLabel: 'Термін',
   done: 'Виконано',
   steps: 'Кроки',
   stepsDone: (done: number, all: number) => `Виконано кроків: ${done} з ${all}`,
@@ -45,7 +46,7 @@ export const BOARD_SHARING: Words<typeof en.BOARD_SHARING> = {
   newPassword: 'Новий пароль',
   save: 'Зберегти',
   cancel: 'Скасувати',
-  tooShort: 'Щонайменше 4 символи.',
+  tooShort: 'Щонайменше 8 символів.',
   couldntSave: 'Не вдалося зберегти. Спробуйте ще раз.',
   shared: 'Дошку опубліковано в інтернеті',
 }

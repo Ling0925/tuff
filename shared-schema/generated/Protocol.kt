@@ -5580,14 +5580,12 @@ data class PurpleAssignee (
     @SerialName("avatar_url")
     val avatarURL: String? = null,
 
-    val id: String,
     val name: String
 )
 
 @Serializable
 data class PurpleLabel (
     val color: String? = null,
-    val id: String,
     val name: String
 )
 
@@ -5632,14 +5630,12 @@ data class FluffyAssignee (
     @SerialName("avatar_url")
     val avatarURL: String? = null,
 
-    val id: String,
     val name: String
 )
 
 @Serializable
 data class FluffyLabel (
     val color: String? = null,
-    val id: String,
     val name: String
 )
 
@@ -5700,14 +5696,12 @@ data class TentacledAssignee (
     @SerialName("avatar_url")
     val avatarURL: String? = null,
 
-    val id: String,
     val name: String
 )
 
 @Serializable
 data class TentacledLabel (
     val color: String? = null,
-    val id: String,
     val name: String
 )
 

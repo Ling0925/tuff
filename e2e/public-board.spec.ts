@@ -68,6 +68,9 @@ test('a board is shared to the web with a password, read by somebody with no acc
   expect(drawn.length, `the window drew at ${drawn.join(', ')} px`).toBe(1)
   const opened = reads.getByTestId('public-board-task')
   await expect(opened).toContainText(title)
+  // Read like the card: its title the window's heading, its list at the head.
+  await expect(opened.getByRole('heading', { name: title })).toBeVisible()
+  await expect(opened.locator('[data-public-task-list]')).not.toBeEmpty()
   await expect(opened.locator('input, textarea, [contenteditable="true"]')).toHaveCount(0)
   await reads.keyboard.press('Escape')
   await expect(opened).toHaveCount(0)

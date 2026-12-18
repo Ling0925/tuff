@@ -17,6 +17,7 @@ export const PUBLIC_BOARD: Words<typeof en.PUBLIC_BOARD> = {
   showMore: '顯示更多',
   noTasks: '沒有任務',
   due: (day: string) => `截止 ${day}`,
+  dueLabel: '截止日期',
   done: '已完成',
   steps: '步驟',
   stepsDone: (done: number, all: number) => `已完成 ${done}/${all} 個步驟`,
@@ -45,7 +46,7 @@ export const BOARD_SHARING: Words<typeof en.BOARD_SHARING> = {
   newPassword: '新密碼',
   save: '儲存',
   cancel: '取消',
-  tooShort: '至少使用 4 個字元。',
+  tooShort: '至少使用 8 個字元。',
   couldntSave: '無法儲存，請再試一次。',
   shared: '看板已發布到網路',
 }

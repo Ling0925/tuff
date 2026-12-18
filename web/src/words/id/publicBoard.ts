@@ -17,6 +17,7 @@ export const PUBLIC_BOARD: Words<typeof en.PUBLIC_BOARD> = {
   showMore: 'Tampilkan lainnya',
   noTasks: 'Tidak ada tugas',
   due: (day: string) => `Tenggat ${day}`,
+  dueLabel: 'Tenggat',
   done: 'Selesai',
   steps: 'Langkah',
   stepsDone: (done: number, all: number) => `${done} dari ${all} langkah selesai`,
@@ -45,7 +46,7 @@ export const BOARD_SHARING: Words<typeof en.BOARD_SHARING> = {
   newPassword: 'Kata sandi baru',
   save: 'Simpan',
   cancel: 'Batal',
-  tooShort: 'Gunakan minimal 4 karakter.',
+  tooShort: 'Gunakan minimal 8 karakter.',
   couldntSave: 'Tidak dapat menyimpan. Coba lagi.',
   shared: 'Papan dibagikan ke web',
 }

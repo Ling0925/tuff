@@ -17,6 +17,7 @@ export const PUBLIC_BOARD: Words<typeof en.PUBLIC_BOARD> = {
   showMore: 'Показать ещё',
   noTasks: 'Нет задач',
   due: (day: string) => `Срок: ${day}`,
+  dueLabel: 'Срок',
   done: 'Выполнена',
   steps: 'Шаги',
   stepsDone: (done: number, all: number) => `Выполнено шагов: ${done} из ${all}`,
@@ -45,7 +46,7 @@ export const BOARD_SHARING: Words<typeof en.BOARD_SHARING> = {
   newPassword: 'Новый пароль',
   save: 'Сохранить',
   cancel: 'Отмена',
-  tooShort: 'Минимум 4 символа.',
+  tooShort: 'Минимум 8 символов.',
   couldntSave: 'Не удалось сохранить. Попробуйте ещё раз.',
   shared: 'Доска опубликована в интернете',
 }

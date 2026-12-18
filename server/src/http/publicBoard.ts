@@ -7,6 +7,7 @@ import { hashPassword, hashToken, verifyPassword } from '../auth/crypto.js'
 import { keyFor } from '../auth/keys.js'
 import { brandOfBoard } from '../brand.js'
 import { faceLink, linkFor } from '../storage.js'
+import { origin } from '../publicUrl.js'
 import { forStrangers } from '../yjson.js'
 import { record } from './activity.js'
 import { attempt, clientOf, spendOn } from './limits.js'
@@ -32,8 +33,8 @@ const TOKEN = /^[A-Za-z0-9_-]{24}$/
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 /** A column's page: as the app's board reads one (`columns-load.md`). */
 const PAGE = 50
-/** Four characters at least: a password a client is given by somebody, not an account's. */
-const PASSWORD = z.string().min(4).max(200)
+/** Eight characters at least: it is all that stands between the board and anybody holding its link. */
+const PASSWORD = z.string().min(8).max(200)
 
 /* ------------------------------------------------------------- the grant */
 
@@ -71,10 +72,13 @@ function granted(c: Context, token: string, hash: string): boolean {
 
 /* ------------------------------------------------------------- shapes */
 
-type Person = { id: string; name: string; avatar_key: string | null }
+/* No ids: a stranger is shown names, never what the workspace keys them by. */
+type Person = { name: string; avatar_key: string | null }
+/* A label's id reaches this server and goes no further: it is what the
+   app works a colour out from when nobody chose one, and the colour is
+   what is handed on. */
 type Label = { id: string; name: string; color: string | null }
 type CardRow = {
-  id: string
   number: number
   title: string
   list_id: string
@@ -88,8 +92,17 @@ type CardRow = {
   steps_done: number
 }
 
-const faces = (people: Person[]) =>
-  people.map((p) => ({ id: p.id, name: p.name, avatar_url: p.avatar_key ? faceLink(p.avatar_key) : null }))
+const faces = (people: Person[]) => people.map((p) => ({ name: p.name, avatar_url: p.avatar_key ? faceLink(p.avatar_key) : null }))
+/* The app's ten, in its order — `web/src/ui/kit/marks.tsx`, `LIST_TINTS`. */
+const TINTS = ['red', 'orange', 'yellow', 'green', 'teal', 'blue', 'indigo', 'purple', 'pink', 'grey'] as const
+/* The colour the app draws a label in: the one chosen, or the one its id
+   works out, as `LabelChip` does. */
+const tinted = (labels: Label[]) =>
+  labels.map((l) => {
+    let hash = 0
+    for (const ch of l.id) hash = (hash * 31 + ch.charCodeAt(0)) % 100_000
+    return { name: l.name, color: l.color ?? TINTS[hash % 10]! }
+  })
 const when = (at: Date | string | null) => (at instanceof Date ? at.toISOString() : at)
 
 /* What a stranger is shown of a card: no id, no author, no votes. */
@@ -100,7 +113,7 @@ const card = (t: CardRow) => ({
   due_on: t.due_on,
   starts_on: t.starts_on,
   completed_at: when(t.completed_at),
-  labels: t.labels,
+  labels: tinted(t.labels),
   assignees: faces(t.assignees),
   steps: t.steps,
   steps_done: t.steps_done,
@@ -169,7 +182,7 @@ boardSharing.put('/projects/:id/public/password', async (c) => {
   const ctx = c.get('ctx')
   const id = c.req.param('id')
   const body = z.object({ password: PASSWORD.nullable() }).safeParse(await c.req.json().catch(() => ({})))
-  if (!body.success) return c.json({ error: { code: 'invalid', message: 'Use a password of 4 to 200 characters.' } }, 400)
+  if (!body.success) return c.json({ error: { code: 'invalid', message: 'Use a password of 8 to 200 characters.' } }, 400)
   if (!UUID.test(id)) return c.json(missing, 404)
   const may = allowIn(ctx, 'project.share', id)
   const visible = await withActor(ctx.actorId, ctx.workspaceId, (tx) => isInProject(tx, id))
@@ -205,9 +218,10 @@ export function boardSaid(
 ): { token: string | null; password: boolean } | null {
   if (!row.public_token) return null
   return {
-    /* The link itself only to whoever may take it off the web; everybody
-       else is told it is there. */
-    token: allowIn(ctx, 'project.unshare', projectId) ? row.public_token : null,
+    /* The link itself only to whoever may put it on the web — a person,
+       in person. A token, an agent or MCP reads that it is there and not
+       the link, which would open the board to whatever it is handed to. */
+    token: allowIn(ctx, 'project.share', projectId) ? row.public_token : null,
     password: Boolean(row.public_password_at),
   }
 }
@@ -244,12 +258,12 @@ publicBoards.get('/boards/:token', async (c) => {
   if (!TOKEN.test(token)) return c.json(unshared, 404)
   const list = c.req.query('list')
   const cursor = c.req.query('cursor')
-  let after: { key: string; id: string } | null = null
+  let after: { key: string; number: number } | null = null
   if (list !== undefined && !UUID.test(list)) return c.json({ error: { code: 'invalid' } }, 400)
   if (cursor) {
     const cut = cursor.lastIndexOf('|')
-    if (list === undefined || cut < 1 || !UUID.test(cursor.slice(cut + 1))) return c.json({ error: { code: 'invalid' } }, 400)
-    after = { key: cursor.slice(0, cut), id: cursor.slice(cut + 1) }
+    if (list === undefined || cut < 1 || !/^\d{1,9}$/.test(cursor.slice(cut + 1))) return c.json({ error: { code: 'invalid' } }, 400)
+    after = { key: cursor.slice(0, cut), number: Number(cursor.slice(cut + 1)) }
   }
   const read = await withoutActor(async (tx) => {
     const head = await headOf(tx, token)
@@ -258,7 +272,7 @@ publicBoards.get('/boards/:token', async (c) => {
     /* One more than the page, to know whether there is a next one. */
     if (list !== undefined) {
       const rows = await tx<CardRow[]>`
-        select * from public_board_tasks(${token}, ${list}::uuid, ${after?.key ?? null}, ${after?.id ?? null}::uuid, ${PAGE + 1})`
+        select * from public_board_tasks(${token}, ${list}::uuid, ${after?.key ?? null}, ${after?.number ?? null}::int, ${PAGE + 1})`
       return { page: rows }
     }
     const lists = await tx<
@@ -272,7 +286,8 @@ publicBoards.get('/boards/:token', async (c) => {
   if (read === 'locked') return c.json(locked, 401)
   const nextOf = (rows: CardRow[]) => {
     const last = rows[PAGE - 1]
-    return rows.length > PAGE && last ? `${last.sort_key}|${last.id}` : null
+    /* The card's number, not its id: the definer finds the id at the cut. */
+    return rows.length > PAGE && last ? `${last.sort_key}|${last.number}` : null
   }
   if ('page' in read) return c.json({ tasks: read.page.slice(0, PAGE).map(card), next_cursor: nextOf(read.page) })
   const byList = new Map<string, CardRow[]>()
@@ -296,8 +311,12 @@ publicBoards.get('/boards/:token', async (c) => {
 /**
  * The password, for this browser. Counted before it is checked and given
  * back when right (`attempt`): ten wrong from one address and fifty from
- * everywhere on one link in a quarter of an hour, and past either nothing
- * is checked. Right, a grant for this link alone, as an httpOnly cookie.
+ * everywhere on one link in a quarter of an hour, two hundred on one link
+ * in a day, and past any of them nothing is checked. And whatever the
+ * answer, thirty tries a minute from one address, never given back: each
+ * is a scrypt on the pool signing in uses. Right, a grant for this link
+ * alone, as an httpOnly cookie — `Secure` wherever this server is reached
+ * over https, so your own server on plain http can still be unlocked.
  */
 publicBoards.post('/boards/:token/unlock', async (c) => {
   if (!(c.req.header('content-type') ?? '').startsWith('application/json') || !fromOurPage(c)) {
@@ -307,26 +326,36 @@ publicBoards.post('/boards/:token/unlock', async (c) => {
   if (!TOKEN.test(token)) return c.json(unshared, 404)
   const body = z.object({ password: z.string().max(200) }).safeParse(await c.req.json().catch(() => ({})))
   if (!body.success) return c.json({ error: { code: 'invalid' } }, 400)
+  const tooMany = { error: { code: 'rate_limited', message: 'Too many tries. Try again later.' } }
+  if (!(await spendOn(`unlock:board:${clientOf(c)}`, 30, 60))) return c.json(tooMany, 429)
   const head = await withoutActor((tx) => headOf(tx, token))
   if (!head) return c.json(unshared, 404)
   if (!head.password_hash) return c.body(null, 204)
   /* The link by its hash: the counters' table is no place for a token. */
   const link = hashToken(token).slice(0, 22)
-  const source = await attempt(`fail:board:${link}:${clientOf(c)}`, 10, 900)
-  const tooMany = { error: { code: 'rate_limited', message: 'Too many tries. Try again later.' } }
-  if (!source.ok) return c.json(tooMany, 429)
-  const whole = await attempt(`fail:board:${link}`, 50, 900)
-  if (!whole.ok) {
-    await source.right()
-    return c.json(tooMany, 429)
+  const counted: { right: () => Promise<void> }[] = []
+  const giveBack = () => Promise.all(counted.map((a) => a.right()))
+  for (const [key, allowance, seconds] of [
+    [`fail:board:${link}:${clientOf(c)}`, 10, 900],
+    [`fail:board:${link}`, 50, 900],
+    [`fail:board:${link}:day`, 200, 86_400],
+  ] as const) {
+    const a = await attempt(key, allowance, seconds)
+    if (!a.ok) {
+      /* Refused by a later wall: the earlier ones checked nothing. */
+      await giveBack()
+      return c.json(tooMany, 429)
+    }
+    counted.push(a)
   }
   if (!(await verifyPassword(body.data.password, head.password_hash))) {
     return c.json({ error: { code: 'wrong_password', message: 'Wrong password.' } }, 403)
   }
-  await Promise.all([source.right(), whole.right()])
+  await giveBack()
+  const secure = origin(c).startsWith('https:') ? '; Secure' : ''
   c.header(
     'set-cookie',
-    `${GRANT}=${grantFor(token, head.password_hash)}; Path=/api/public/boards/${token}; Max-Age=${GRANT_DAYS * 86_400}; HttpOnly; Secure; SameSite=Lax`,
+    `${GRANT}=${grantFor(token, head.password_hash)}; Path=/api/public/boards/${token}; Max-Age=${GRANT_DAYS * 86_400}; HttpOnly${secure}; SameSite=Lax`,
   )
   return c.body(null, 204)
 })
@@ -374,7 +403,7 @@ publicBoards.get('/boards/:token/tasks/:number', async (c) => {
       due_on: t.due_on,
       starts_on: t.starts_on,
       completed_at: when(t.completed_at),
-      labels: t.labels,
+      labels: tinted(t.labels),
       assignees: faces(t.assignees),
       body: t.body ? forStrangers(t.body) : null,
       steps: t.steps,

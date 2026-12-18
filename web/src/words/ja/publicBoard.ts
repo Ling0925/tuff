@@ -17,6 +17,7 @@ export const PUBLIC_BOARD: Words<typeof en.PUBLIC_BOARD> = {
   showMore: 'さらに表示',
   noTasks: 'タスクはありません',
   due: (day: string) => `期日 ${day}`,
+  dueLabel: '期日',
   done: '完了',
   steps: 'ステップ',
   stepsDone: (done: number, all: number) => `${all}ステップ中${done}完了`,
@@ -45,7 +46,7 @@ export const BOARD_SHARING: Words<typeof en.BOARD_SHARING> = {
   newPassword: '新しいパスワード',
   save: '保存',
   cancel: 'キャンセル',
-  tooShort: '4文字以上にしてください。',
+  tooShort: '8文字以上にしてください。',
   couldntSave: '保存できませんでした。もう一度お試しください。',
   shared: 'Webで共有中のボード',
 }

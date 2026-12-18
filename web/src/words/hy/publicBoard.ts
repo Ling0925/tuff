@@ -17,6 +17,7 @@ export const PUBLIC_BOARD: Words<typeof en.PUBLIC_BOARD> = {
   showMore: 'Ցույց տալ ավելին',
   noTasks: 'Առաջադրանքներ չկան',
   due: (day: string) => `Ժամկետ՝ ${day}`,
+  dueLabel: 'Ժամկետ',
   done: 'Ավարտված է',
   steps: 'Քայլեր',
   stepsDone: (done: number, all: number) => `${all} քայլից ${done}-ն ավարտված է`,
@@ -45,7 +46,7 @@ export const BOARD_SHARING: Words<typeof en.BOARD_SHARING> = {
   newPassword: 'Նոր գաղտնաբառ',
   save: 'Պահել',
   cancel: 'Չեղարկել',
-  tooShort: 'Օգտագործեք առնվազն 4 նիշ։',
+  tooShort: 'Օգտագործեք առնվազն 8 նիշ։',
   couldntSave: 'Չհաջողվեց պահել։ Փորձեք նորից։',
   shared: 'Տախտակը կիսված է համացանցում',
 }

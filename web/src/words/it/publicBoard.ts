@@ -17,6 +17,7 @@ export const PUBLIC_BOARD: Words<typeof en.PUBLIC_BOARD> = {
   showMore: 'Mostra altro',
   noTasks: 'Nessuna attività',
   due: (day: string) => `Scadenza: ${day}`,
+  dueLabel: 'Scadenza',
   done: 'Completata',
   steps: 'Passaggi',
   stepsDone: (done: number, all: number) => `${done} di ${all} passaggi completati`,
@@ -45,7 +46,7 @@ export const BOARD_SHARING: Words<typeof en.BOARD_SHARING> = {
   newPassword: 'Nuova password',
   save: 'Salva',
   cancel: 'Annulla',
-  tooShort: 'Usa almeno 4 caratteri.',
+  tooShort: 'Usa almeno 8 caratteri.',
   couldntSave: 'Impossibile salvare. Riprova.',
   shared: 'Bacheca condivisa sul web',
 }
