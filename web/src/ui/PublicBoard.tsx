@@ -357,6 +357,7 @@ function TaskWindow({ task, onClose }: { task: PublicBoardTask; onClose: () => v
         </span>
       }
       onClose={onClose}
+      onWork
       footer={<Button onClick={onClose}>{W.close}</Button>}
     >
       <div className="flex flex-col gap-6 px-4 pt-2 pb-6">
@@ -390,8 +391,11 @@ function TaskWindow({ task, onClose }: { task: PublicBoardTask; onClose: () => v
             )}
           </dl>
         )}
+        {/* The window's own column, not `.reads`: that one reaches out over a
+            screen's gutter for its scrollbar, and inside a window it reached
+            past the window's edge and scrolled it sideways. */}
         {t.body != null && (
-          <div className="reads">
+          <div className="min-w-0">
             <Doc body={t.body} />
           </div>
         )}
