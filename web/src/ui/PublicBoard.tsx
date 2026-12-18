@@ -272,8 +272,9 @@ export function PublicBoard({ token }: { token: string }) {
       ) : board ? (
         <>
           <header className="flex flex-wrap items-center gap-3 px-4 pt-4 pb-3 sm:px-8">
-            {/* The project's mark as the sidebar draws it, beside its name. */}
-            <span className="flex min-w-0 flex-1 items-center gap-2 px-2">
+            {/* The project's mark as the sidebar draws it, beside its name —
+                its edge on the line "Tasks" starts on under it. */}
+            <span className="flex min-w-0 flex-1 items-center gap-2">
               <ProjectMark id="" name={board.name} url={board.mark.url} icon={board.mark.icon} tint={board.mark.tint} size={24} />
               <h1 data-public-name className="min-w-0 truncate text-lg font-semibold">
                 {board.name}
@@ -372,14 +373,23 @@ function TaskWindow({ task, board, projectId, onClose }: { task: PublicBoardTask
   const labels: Label[] = t.labels.map((l) => ({ id: sharedLabelId(l.name), name: l.name, color: l.color }))
   const nothing = () => {}
   return (
-    <Dialog title={t.title} testId="public-board-task" head={<span aria-hidden />} onClose={onClose} onWork>
-      <div className="flex flex-col gap-6 px-4 pt-2 pb-6">
+    <Dialog
+      title={t.title}
+      testId="public-board-task"
+      /* The title is the window's head, level with its ×: a head of its own
+         over it held nothing but the × and stood the title a row lower. */
+      head={
         <h2
-          className={`text-xl leading-[1.3] font-semibold ${t.completed_at ? 'text-ink-3' : 'text-ink'}`}
+          className={`min-w-0 flex-1 text-xl leading-[1.3] font-semibold ${t.completed_at ? 'text-ink-3' : 'text-ink'}`}
           style={{ letterSpacing: '-0.01em' }}
         >
           {t.title}
         </h2>
+      }
+      onClose={onClose}
+      onWork
+    >
+      <div className="flex flex-col gap-6 px-4 pt-4 pb-6">
         <div
           data-task-facts
           data-chips={chips || undefined}

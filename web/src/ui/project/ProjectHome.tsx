@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useContext, useEffect, useMemo, useState } from 'react'
 import type { EventInList, ProjectHome as Home } from '@tracker/shared-schema'
 import { unlessOffline } from '../../data/api.js'
 import { ahead, known, whenRead } from '../../data/ahead.js'
@@ -12,7 +12,8 @@ import { PROJECT_SAID as W } from '../../words/project.js'
 import { ago } from '../chat/messageRow.jsx'
 import { Icon, type IconName } from '../glyphs.jsx'
 import type { ProjectProps } from '../Project.jsx'
-import { Avatar, Dot, DocMark, PageTitle, Toolbar, folderColor, writtenDay } from '../kit.jsx'
+import { Avatar, Dot, DocMark, PageTitle, Popover, Toolbar, folderColor, writtenDay } from '../kit.jsx'
+import { PersonDoorsContext, personOf } from '../PersonCard.jsx'
 import { calendarAhead } from '../tasks/useTaskData.js'
 import { Picture } from '../pictureMark.jsx'
 
@@ -91,19 +92,7 @@ export function ProjectHome({
       <span className="mr-auto flex min-w-px items-center gap-3">
         <PageTitle>{project.name}</PageTitle>
       </span>
-      {home && home.faces.length > 0 && (
-        <span className="flex shrink-0 items-center -space-x-1" data-testid="home-faces" title={W.activeLately}>
-          {home.faces.map((f) => (
-            <span
-              key={f.id}
-              className="flex size-6 shrink-0 items-center justify-center rounded-full"
-              style={{ boxShadow: '0 0 0 2px var(--chrome)' }}
-            >
-              <Avatar name={f.name} id={f.id} url={f.avatar_url} size={24} />
-            </span>
-          ))}
-        </span>
-      )}
+      {home && home.faces.length > 0 && <Faces faces={home.faces} />}
       {canReadActivity && (
         <button
           type="button"
@@ -132,7 +121,14 @@ export function ProjectHome({
   )
 
   return (
-    <div data-testid="project-home" className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto" data-foot>
+    /* Its own top, where every other tool takes twelve from the body: the
+       description stands close under the name it describes, as a subtitle,
+       and without one the cards start where any tool's work does. */
+    <div
+      data-testid="project-home"
+      className={`flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto ${project.description ? '' : 'pt-3'}`}
+      data-foot
+    >
       {head}
       {project.description && <p className="shrink-0 text-base text-ink-2">{project.description}</p>}
       {ready && (
@@ -244,6 +240,55 @@ function Empty({ children }: { children: React.ReactNode }) {
   return <span className="block px-2 py-2 text-base text-ink-3">{children}</span>
 }
 
+/**
+ * The faces of who was active lately, and on a press the list of them with
+ * their names, each opening that person's window — as a room's faces do.
+ */
+function Faces({ faces }: { faces: Home['faces'] }) {
+  const doors = useContext(PersonDoorsContext)
+  const face = (
+    <span className="flex shrink-0 items-center -space-x-1" data-testid="home-faces" title={W.activeLately}>
+      {faces.map((f) => (
+        <span
+          key={f.id}
+          className="flex size-6 shrink-0 items-center justify-center rounded-full"
+          style={{ boxShadow: '0 0 0 2px var(--chrome)' }}
+        >
+          <Avatar name={f.name} id={f.id} url={f.avatar_url} size={24} />
+        </span>
+      ))}
+    </span>
+  )
+  return (
+    <Popover shape="bare" width={280} align="right" testId="home-people" said={W.activeLately} label={face}>
+      {(close) => (
+        <div data-home-people className="flex max-h-[420px] flex-col">
+          <div className="px-4 pt-4 pb-2 text-sm text-ink-3">{W.activeLately}</div>
+          <div className="flex min-h-0 flex-col gap-1 overflow-y-auto px-2 pb-2">
+            {faces.map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                data-testid="home-person"
+                onPointerEnter={() => void personOf(f.id)}
+                onClick={() => {
+                  close()
+                  if (doors?.show) doors.show(f.id)
+                  else doors?.open?.(f.id)
+                }}
+                className="flex h-12 shrink-0 items-center gap-3 rounded-[var(--r-row)] px-2 text-left mouse:hover:bg-[var(--hover)]"
+              >
+                <Avatar name={f.name} id={f.id} url={f.avatar_url} size={32} />
+                <span className="min-w-px flex-1 truncate text-base font-medium text-ink">{f.name}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+    </Popover>
+  )
+}
+
 /* ------------------------------------------------------------- the cards */
 
 function TasksCard({ home }: { home: Home | null }) {
@@ -270,20 +315,6 @@ function TasksCard({ home }: { home: Home | null }) {
           </Row>
         )
       })}
-      {part.lists.length > 0 && (
-        <span className="mt-auto flex max-h-[64px] w-full flex-wrap gap-2 overflow-hidden border-t border-[var(--line)] px-2 pt-3">
-          {part.lists.map((l) => (
-            <span
-              key={l.id}
-              data-testid="home-list"
-              className="flex h-6 min-w-0 max-w-full items-center gap-1 rounded-[var(--r-row)] bg-[var(--hover)] px-2 text-sm text-ink-2"
-            >
-              <span className="min-w-0 truncate">{l.name}</span>
-              <span className="shrink-0 tabular-nums text-ink-3">{l.tasks}</span>
-            </span>
-          ))}
-        </span>
-      )}
     </>
   )
 }
