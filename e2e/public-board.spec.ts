@@ -136,3 +136,56 @@ test('a board is shared to the web with a password, read by somebody with no acc
   await expect(reads.getByRole('heading', { name: 'This board isn’t shared.' })).toBeVisible({ timeout: 15_000 })
   await stranger.close()
 })
+
+/* A reader who had the board open when a password was set is asked for it on
+   their next read, and the password opens the board again; so does the owner,
+   signed in, in their own browser. Both once opened on nothing — the author's
+   report of 18 December 2026. */
+test('a password set while the board is open is asked for, and opens it, for a stranger and for the owner signed in', async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(90_000)
+  await login(page)
+  if (/^\/ours(\/|-|$)/.test(new URL(page.url()).pathname)) await page.goto('/studio')
+  await openProject(page, 'Website')
+  await make(page, page.getByTestId('create-new-task'), `Behind a password ${Date.now()}`)
+  await page.getByTestId('tool-settings').click()
+  const on = page.getByTestId('board-sharing-switch')
+  if (await on.isChecked()) {
+    await on.click()
+    await expect(on).not.toBeChecked()
+  }
+  await on.click()
+  const link = page.getByTestId('board-sharing-link')
+  await expect(link).toContainText('/s/', { timeout: 15_000 })
+  const path = new URL(`http://${(await link.textContent())!.trim()}`).pathname
+
+  const stranger = await browser.newContext()
+  const reads = await stranger.newPage()
+  await reads.goto(path)
+  await expect(reads.getByRole('heading', { name: 'Website' })).toBeVisible({ timeout: 15_000 })
+
+  await page.getByTestId('board-sharing-set').click()
+  await page.getByTestId('board-sharing-password').fill('open sesame')
+  await page.getByTestId('board-sharing-save').click()
+  await expect(page.getByTestId('board-sharing-change')).toBeVisible({ timeout: 15_000 })
+
+  // The stranger reads again.
+  await reads.reload()
+  await expect(reads.getByRole('heading', { name: 'Enter the password' })).toBeVisible({ timeout: 15_000 })
+  await reads.getByTestId('public-board-password').fill('open sesame')
+  await reads.getByTestId('public-board-unlock').click()
+  await expect(reads.getByRole('heading', { name: 'Website' })).toBeVisible({ timeout: 15_000 })
+  await expect(reads.locator('[data-card]').first()).toBeVisible({ timeout: 15_000 })
+
+  // The owner, signed in, opens the link in their own browser.
+  const own = await page.context().newPage()
+  await own.goto(path)
+  await expect(own.getByRole('heading', { name: 'Enter the password' })).toBeVisible({ timeout: 15_000 })
+  await own.getByTestId('public-board-password').fill('open sesame')
+  await own.getByTestId('public-board-unlock').click()
+  await expect(own.getByRole('heading', { name: 'Website' })).toBeVisible({ timeout: 15_000 })
+  await expect(own.locator('[data-card]').first()).toBeVisible({ timeout: 15_000 })
+  await stranger.close()
+})
