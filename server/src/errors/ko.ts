@@ -15,6 +15,15 @@ const number = (written: string) => written
  */
 export const ERRORS_KO: ErrorWords = {
   exact: {
+    /* A board shared to the web. */
+    'Unarchive this project before sharing its board.': '보드를 공유하려면 먼저 프로젝트 보관을 해제하세요.',
+    'Turn on Tasks before sharing the board.': '보드를 공유하려면 먼저 작업을 켜세요.',
+    'Use a password of 8 to 200 characters.': '비밀번호는 8~200자로 입력하세요.',
+    'Share the board to the web first.': '먼저 보드를 웹에 공유하세요.',
+    'This board isn’t shared.': '공유되지 않은 보드예요.',
+    'Enter the password to see this board.': '이 보드를 보려면 비밀번호를 입력하세요.',
+    'Too many tries. Try again later.': '시도 횟수가 너무 많아요. 나중에 다시 시도하세요.',
+    'Wrong password.': '비밀번호가 틀렸어요.',
     /* A whole workspace moved. */
     'An export is already being made.': '이미 내보내기를 만들고 있어요.',
     'Choose the .zip Tuff made.': 'Tuff에서 만든 .zip 파일을 선택하세요.',

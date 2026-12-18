@@ -194,6 +194,15 @@ export function todoPt<T>(en: T): T {
  * fails on one this table has not heard of.
  */
 export const ERRORS_FR: Record<string, string> = {
+  /* A board shared to the web. */
+  'Unarchive this project before sharing its board.': 'Désarchivez ce projet avant de partager son tableau.',
+  'Turn on Tasks before sharing the board.': 'Activez Tâches avant de partager le tableau.',
+  'Use a password of 8 to 200 characters.': 'Utilisez un mot de passe de 8 à 200 caractères.',
+  'Share the board to the web first.': 'Partagez d’abord le tableau sur le web.',
+  'This board isn’t shared.': 'Ce tableau n’est pas partagé.',
+  'Enter the password to see this board.': 'Saisissez le mot de passe pour voir ce tableau.',
+  'Too many tries. Try again later.': 'Trop de tentatives. Réessayez plus tard.',
+  'Wrong password.': 'Mot de passe incorrect.',
   /* A whole workspace moved. */
   'An export is already being made.': 'Une exportation est déjà en cours.',
   'Choose the .zip Tuff made.': 'Choisissez le fichier .zip créé par Tuff.',
@@ -823,6 +832,15 @@ export const ERRORS_FR: Record<string, string> = {
 
 /* The Portuguese, keyed the same way. */
 export const ERRORS_PT: Record<string, string> = {
+  /* A board shared to the web. */
+  'Unarchive this project before sharing its board.': 'Desarquive este projeto antes de compartilhar o quadro.',
+  'Turn on Tasks before sharing the board.': 'Ative Tarefas antes de compartilhar o quadro.',
+  'Use a password of 8 to 200 characters.': 'Use uma senha de 8 a 200 caracteres.',
+  'Share the board to the web first.': 'Compartilhe o quadro na web primeiro.',
+  'This board isn’t shared.': 'Este quadro não está compartilhado.',
+  'Enter the password to see this board.': 'Digite a senha para ver este quadro.',
+  'Too many tries. Try again later.': 'Muitas tentativas. Tente novamente mais tarde.',
+  'Wrong password.': 'Senha incorreta.',
   /* A whole workspace moved. */
   'An export is already being made.': 'Já há uma exportação em andamento.',
   'Choose the .zip Tuff made.': 'Escolha o arquivo .zip criado pelo Tuff.',

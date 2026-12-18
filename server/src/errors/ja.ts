@@ -15,6 +15,15 @@ const number = (written: string) => written
  */
 export const ERRORS_JA: ErrorWords = {
   exact: {
+    /* A board shared to the web. */
+    'Unarchive this project before sharing its board.': 'ボードを共有する前に、このプロジェクトのアーカイブを解除してください。',
+    'Turn on Tasks before sharing the board.': 'ボードを共有する前に、タスクをオンにしてください。',
+    'Use a password of 8 to 200 characters.': 'パスワードは8〜200文字にしてください。',
+    'Share the board to the web first.': '先にボードをWebで共有してください。',
+    'This board isn’t shared.': 'このボードは共有されていません。',
+    'Enter the password to see this board.': 'このボードを見るにはパスワードを入力してください。',
+    'Too many tries. Try again later.': '試行回数が多すぎます。しばらくしてからもう一度お試しください。',
+    'Wrong password.': 'パスワードが違います。',
     /* A whole workspace moved. */
     'An export is already being made.': 'エクスポートはすでに作成中です。',
     'Choose the .zip Tuff made.': 'Tuffで作成した.zipファイルを選んでください。',

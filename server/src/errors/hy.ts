@@ -16,6 +16,15 @@ const number = (written: string) => {
  */
 export const ERRORS_HY: ErrorWords = {
   exact: {
+    /* A board shared to the web. */
+    'Unarchive this project before sharing its board.': 'Տախտակով կիսվելուց առաջ նախագիծը հանեք արխիվից։',
+    'Turn on Tasks before sharing the board.': 'Տախտակով կիսվելուց առաջ միացրեք Առաջադրանքները։',
+    'Use a password of 8 to 200 characters.': 'Օգտագործեք 8-ից 200 նիշից բաղկացած գաղտնաբառ։',
+    'Share the board to the web first.': 'Նախ կիսվեք տախտակով համացանցում։',
+    'This board isn’t shared.': 'Այս տախտակը կիսված չէ։',
+    'Enter the password to see this board.': 'Մուտքագրեք գաղտնաբառը՝ այս տախտակը տեսնելու համար։',
+    'Too many tries. Try again later.': 'Չափազանց շատ փորձեր։ Փորձեք ավելի ուշ։',
+    'Wrong password.': 'Սխալ գաղտնաբառ։',
     /* A whole workspace moved. */
     'An export is already being made.': 'Արտահանումն արդեն ընթացքում է։',
     'Choose the .zip Tuff made.': 'Ընտրեք Tuff-ի ստեղծած .zip ֆայլը։',

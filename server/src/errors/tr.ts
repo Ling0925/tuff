@@ -15,6 +15,15 @@ const number = (written: string) => written.replace(/,/g, '.')
  */
 export const ERRORS_TR: ErrorWords = {
   exact: {
+    /* A board shared to the web. */
+    'Unarchive this project before sharing its board.': 'Panosunu paylaşmadan önce bu projeyi arşivden çıkarın.',
+    'Turn on Tasks before sharing the board.': 'Panoyu paylaşmadan önce Görevler’i açın.',
+    'Use a password of 8 to 200 characters.': '8 ile 200 karakter arasında bir şifre kullanın.',
+    'Share the board to the web first.': 'Önce panoyu web’de paylaşın.',
+    'This board isn’t shared.': 'Bu pano paylaşılmıyor.',
+    'Enter the password to see this board.': 'Bu panoyu görmek için şifreyi girin.',
+    'Too many tries. Try again later.': 'Çok fazla deneme. Daha sonra tekrar deneyin.',
+    'Wrong password.': 'Şifre yanlış.',
     /* A whole workspace moved. */
     'An export is already being made.': 'Zaten bir dışa aktarma hazırlanıyor.',
     'Choose the .zip Tuff made.': 'Tuff’un oluşturduğu .zip dosyasını seçin.',

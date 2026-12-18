@@ -11,6 +11,15 @@ const edit = (m: RegExpExecArray) => (m[1] ? `बदलाव ${m[1]}: ` : '')
  */
 export const ERRORS_HI: ErrorWords = {
   exact: {
+    /* A board shared to the web. */
+    'Unarchive this project before sharing its board.': 'बोर्ड शेयर करने से पहले इस प्रोजेक्ट को आर्काइव से निकालें।',
+    'Turn on Tasks before sharing the board.': 'बोर्ड शेयर करने से पहले टास्क चालू करें।',
+    'Use a password of 8 to 200 characters.': '8 से 200 अक्षरों का पासवर्ड डालें।',
+    'Share the board to the web first.': 'पहले बोर्ड को वेब पर शेयर करें।',
+    'This board isn’t shared.': 'यह बोर्ड शेयर नहीं किया गया है।',
+    'Enter the password to see this board.': 'यह बोर्ड देखने के लिए पासवर्ड डालें।',
+    'Too many tries. Try again later.': 'बहुत ज़्यादा कोशिशें। बाद में फिर से कोशिश करें।',
+    'Wrong password.': 'पासवर्ड गलत है।',
     /* A whole workspace moved. */
     'An export is already being made.': 'एक्सपोर्ट पहले से बन रहा है।',
     'Choose the .zip Tuff made.': 'Tuff की बनाई हुई .zip फ़ाइल चुनें।',

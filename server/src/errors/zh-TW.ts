@@ -11,6 +11,15 @@ const edit = (m: RegExpExecArray) => (m[1] ? `第 ${m[1]} 處編輯：` : '')
  */
 export const ERRORS_ZH_TW: ErrorWords = {
   exact: {
+    /* A board shared to the web. */
+    'Unarchive this project before sharing its board.': '請先取消封存這個專案，再發布看板。',
+    'Turn on Tasks before sharing the board.': '請先開啟「任務」，再發布看板。',
+    'Use a password of 8 to 200 characters.': '密碼長度須為 8 到 200 個字元。',
+    'Share the board to the web first.': '請先將看板發布到網路。',
+    'This board isn’t shared.': '這個看板未共用。',
+    'Enter the password to see this board.': '輸入密碼以查看這個看板。',
+    'Too many tries. Try again later.': '嘗試次數過多，請稍後再試。',
+    'Wrong password.': '密碼錯誤。',
     /* A whole workspace moved. */
     'An export is already being made.': '已有一個匯出正在進行。',
     'Choose the .zip Tuff made.': '請選擇 Tuff 產生的 .zip 檔案。',

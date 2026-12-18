@@ -24,6 +24,15 @@ const plural = (written: string, forms: { one: string; few: string; many: string
  */
 export const ERRORS_PL: ErrorWords = {
   exact: {
+    /* A board shared to the web. */
+    'Unarchive this project before sharing its board.': 'Przywróć ten projekt z archiwum, zanim udostępnisz jego tablicę.',
+    'Turn on Tasks before sharing the board.': 'Włącz Zadania, zanim udostępnisz tablicę.',
+    'Use a password of 8 to 200 characters.': 'Użyj hasła o długości od 8 do 200 znaków.',
+    'Share the board to the web first.': 'Najpierw udostępnij tablicę w internecie.',
+    'This board isn’t shared.': 'Ta tablica nie jest udostępniona.',
+    'Enter the password to see this board.': 'Wpisz hasło, aby zobaczyć tę tablicę.',
+    'Too many tries. Try again later.': 'Zbyt wiele prób. Spróbuj później.',
+    'Wrong password.': 'Nieprawidłowe hasło.',
     /* A whole workspace moved. */
     'An export is already being made.': 'Eksport jest już w toku.',
     'Choose the .zip Tuff made.': 'Wybierz plik .zip utworzony przez Tuff.',

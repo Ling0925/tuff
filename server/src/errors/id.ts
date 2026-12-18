@@ -13,6 +13,15 @@ const number = (written: string) => written.replace(/,/g, '.')
  */
 export const ERRORS_ID: ErrorWords = {
   exact: {
+    /* A board shared to the web. */
+    'Unarchive this project before sharing its board.': 'Keluarkan proyek ini dari arsip sebelum membagikan papannya.',
+    'Turn on Tasks before sharing the board.': 'Aktifkan Tugas sebelum membagikan papan.',
+    'Use a password of 8 to 200 characters.': 'Gunakan kata sandi 8 sampai 200 karakter.',
+    'Share the board to the web first.': 'Bagikan papan ke web terlebih dahulu.',
+    'This board isn’t shared.': 'Papan ini tidak dibagikan.',
+    'Enter the password to see this board.': 'Masukkan kata sandi untuk melihat papan ini.',
+    'Too many tries. Try again later.': 'Terlalu banyak percobaan. Coba lagi nanti.',
+    'Wrong password.': 'Kata sandi salah.',
     /* A whole workspace moved. */
     'An export is already being made.': 'Ekspor sedang dibuat.',
     'Choose the .zip Tuff made.': 'Pilih file .zip yang dibuat Tuff.',

@@ -16,6 +16,15 @@ const number = (written: string) => {
  */
 export const ERRORS_ES: ErrorWords = {
   exact: {
+    /* A board shared to the web. */
+    'Unarchive this project before sharing its board.': 'Desarchiva este proyecto antes de compartir su tablero.',
+    'Turn on Tasks before sharing the board.': 'Activa Tareas antes de compartir el tablero.',
+    'Use a password of 8 to 200 characters.': 'Usa una contraseña de 8 a 200 caracteres.',
+    'Share the board to the web first.': 'Primero comparte el tablero en la web.',
+    'This board isn’t shared.': 'Este tablero no está compartido.',
+    'Enter the password to see this board.': 'Introduce la contraseña para ver este tablero.',
+    'Too many tries. Try again later.': 'Demasiados intentos. Inténtalo más tarde.',
+    'Wrong password.': 'Contraseña incorrecta.',
     /* A whole workspace moved. */
     'An export is already being made.': 'Ya se está creando una exportación.',
     'Choose the .zip Tuff made.': 'Elige el archivo .zip que creó Tuff.',

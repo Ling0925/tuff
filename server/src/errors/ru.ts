@@ -26,6 +26,15 @@ const of = (written: string, one: string, other: string) => plural(written, { on
  */
 export const ERRORS_RU: ErrorWords = {
   exact: {
+    /* A board shared to the web. */
+    'Unarchive this project before sharing its board.': 'Верните проект из архива, чтобы опубликовать доску.',
+    'Turn on Tasks before sharing the board.': 'Включите Задачи, чтобы опубликовать доску.',
+    'Use a password of 8 to 200 characters.': 'Пароль должен быть от 8 до 200 символов.',
+    'Share the board to the web first.': 'Сначала опубликуйте доску в интернете.',
+    'This board isn’t shared.': 'Доступ к этой доске закрыт.',
+    'Enter the password to see this board.': 'Введите пароль, чтобы открыть эту доску.',
+    'Too many tries. Try again later.': 'Слишком много попыток. Попробуйте позже.',
+    'Wrong password.': 'Неверный пароль.',
     /* A whole workspace moved. */
     'An export is already being made.': 'Экспорт уже выполняется.',
     'Choose the .zip Tuff made.': 'Выберите файл .zip, созданный Tuff.',

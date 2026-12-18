@@ -17,6 +17,15 @@ const number = (written: string) => {
  */
 export const ERRORS_UK: ErrorWords = {
   exact: {
+    /* A board shared to the web. */
+    'Unarchive this project before sharing its board.': 'Поверніть проєкт з архіву, щоб опублікувати дошку.',
+    'Turn on Tasks before sharing the board.': 'Увімкніть Завдання, щоб опублікувати дошку.',
+    'Use a password of 8 to 200 characters.': 'Пароль має бути від 8 до 200 символів.',
+    'Share the board to the web first.': 'Спочатку опублікуйте дошку в інтернеті.',
+    'This board isn’t shared.': 'Доступ до цієї дошки закрито.',
+    'Enter the password to see this board.': 'Введіть пароль, щоб відкрити цю дошку.',
+    'Too many tries. Try again later.': 'Забагато спроб. Спробуйте пізніше.',
+    'Wrong password.': 'Неправильний пароль.',
     /* A whole workspace moved. */
     'An export is already being made.': 'Експорт уже виконується.',
     'Choose the .zip Tuff made.': 'Виберіть файл .zip, створений Tuff.',
