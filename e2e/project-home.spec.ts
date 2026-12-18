@@ -53,6 +53,9 @@ test('turned on in Settings, the project opens on its cards; a head opens the to
   await toggle.click()
   await expect(toggle).toBeChecked()
   await saved
+  /* Enabled again once the app has read its projects back, so the
+     project's row knows its home is on. */
+  await expect(toggle).toBeEnabled({ timeout: 15_000 })
 
   /* The project's row opens the home, drawn whole: the cards' height never
      changes after it first appears. */

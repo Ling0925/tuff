@@ -272,12 +272,25 @@ export function useProjectFrame({
   }, [warmRooms, shown])
 
   const available = `${[...five].sort().join(',')}${home ? '+home' : ''}`
+  /* Where this frame settled the address itself, and from what. A window
+     opens on the project as it was last kept, and the server's answer can
+     say otherwise a moment later — the home turned on since, a tool
+     turned off — so a tab this frame chose is chosen again from what the
+     address first said; a tab somebody chose is left alone. */
+  const settledHere = useRef<{ project: string; from: string | null | undefined; to: string } | null>(null)
   // biome-ignore lint/correctness/useExhaustiveDependencies: a project opened without a tab, or on one it no longer has, goes to its home or its first: asked when the project, its tools, its home or the tab change
   useEffect(() => {
-    if (shown === tool || (tool === 'events' && shown === 'calendar')) return
+    const mine = settledHere.current
+    const ours = mine && mine.project === project.id && mine.to === tool
+    const want = ours ? settledTab(mine.from, { tools: five, home, canSettings }) : shown
+    if (want === tool || (tool === 'events' && want === 'calendar')) {
+      if (!ours) settledHere.current = null
+      return
+    }
+    settledHere.current = { project: project.id, from: ours ? mine.from : tool, to: want }
     /* Settled, not a step: back leaves the project rather than walking
        through the app deciding what it meant. */
-    onNavigate({ tool: shown }, 'settle')
+    onNavigate({ tool: want }, 'settle')
   }, [project.id, available, tool])
 
   /*
