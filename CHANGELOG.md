@@ -16,6 +16,59 @@ before the update: the app takes one before it migrates, and
 
 ## [Unreleased]
 
+## [1.10.0] - 2026-12-18
+
+### Added
+
+- **Share a board to the web.** A project's Settings › Share board to web
+  makes a link anyone can open without signing in. They see the board
+  as it is inside, with List, Board and Timeline and the View panel, and
+  open its tasks, and can't change anything. A password is optional.
+  Turn it off, or make a new link, to stop the old one.
+- **Project home.** A project's Settings can open it on a page with a
+  card for each tool: the next tasks, the latest messages, the month,
+  recent files and announcements. A card opens its tool. The faces at
+  the top are who was active in the last 30 days.
+- **Agents can push without asking.** An agent's page has a switch to
+  let it push, merge and delete branches without asking first. It's off
+  by default, and only whoever connected the agent or the owner can turn
+  it on. Needs runner 0.9.0.
+- **A repeating task can open on its date.** Turn on "Open on its date"
+  in a task's repeat and the next one opens when its day comes, even if
+  this one isn't done.
+- **Copy a task with its comments.** "Copy to project" carries the repeat
+  rule, and with "Copy the comments too" ticked, the comments.
+- **Clients.** The owner can mark a person as a client on their page or
+  when inviting them. A client isn't shown in Reports and can still be
+  assigned tasks.
+- **Polish, Hindi and Japanese.** Tuff is in sixteen languages.
+- **Traefik.** `PROXY=traefik` in `setup.sh` runs Tuff behind a Traefik
+  already on the machine, in place of Caddy — see
+  [Behind Traefik](docs/self-hosting.md#behind-traefik).
+- ⌘⌫ deletes the selected tasks on a list or a board, with Undo.
+- Reports' queue of unassigned tasks has a search and a project menu, and
+  shows all of them with Load more.
+
+### Changed
+
+- Reports is in three groups — Overview, Team and Progress — each one
+  folds, and the device remembers it.
+- A value you can't change — a person, a status, a priority, a label or
+  a date — no longer looks faded.
+- The assign menu is narrower, and a project's people come before its
+  agents again.
+
+### Fixed
+
+- A letter with an accent, like ş, ü or é, becomes the plain letter in a
+  project's address and key.
+- Turkish reads better, from a native speaker's corrections.
+- My Tasks doesn't write the year on a date in the coming twelve months,
+  so the date stays on one line.
+- Long labels in a task's details wrap inside their column instead of
+  running over Priority.
+- Reports' Workload scales to the busiest person.
+
 ## [1.9.0] - 2026-12-15
 
 ### Added
@@ -702,7 +755,8 @@ The first public release of Tuff for your own server.
 - A release with a `### Security` section in this changelog is a security
   release.
 
-[Unreleased]: https://github.com/usetuff/tuff/compare/v1.9.0...HEAD
+[Unreleased]: https://github.com/usetuff/tuff/compare/v1.10.0...HEAD
+[1.10.0]: https://github.com/usetuff/tuff/compare/v1.9.0...v1.10.0
 [1.9.0]: https://github.com/usetuff/tuff/compare/v1.8.0...v1.9.0
 [1.8.0]: https://github.com/usetuff/tuff/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/usetuff/tuff/compare/v1.6.0...v1.7.0
